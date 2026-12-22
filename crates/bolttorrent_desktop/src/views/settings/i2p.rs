@@ -472,7 +472,7 @@ impl SettingsView {
                 ui::button(
                     "set-i2p-copy",
                     Some("copy"),
-                    L("Copy address", "Копировать адрес"),
+                    L("Copy address", "Скопировать адрес"),
                     p,
                 )
                 .on_click(cx.listener(move |this, _, _, cx| {

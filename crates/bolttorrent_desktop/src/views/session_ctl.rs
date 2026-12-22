@@ -22,6 +22,8 @@ use crate::{
 #[derive(Clone)]
 pub struct Confirm {
     pub title: String,
+    /// The torrent it is about, under the title.
+    pub about: Option<String>,
     pub text: String,
     pub ok: String,
     pub danger: bool,
@@ -105,7 +107,7 @@ pub fn pause_in(m: &mut AppModel, paused: bool, cx: &mut Context<AppModel>) {
         } else {
             L(
                 "Couldn't resume the session",
-                "Не удалось возобновить сессию",
+                "Не удалось продолжить сессию",
             )
         };
         let task = m.act(what, call, cx);
@@ -270,6 +272,7 @@ pub fn leave(m: &mut AppModel, cx: &mut Context<AppModel>) {
 /// The question before quitting while files are being moved or deleted.
 fn exit_after_moves(run: ToastRun) -> Confirm {
     Confirm {
+        about: None,
         title: L("Quit BoltTorrent?", "Выйти из BoltTorrent?").to_owned(),
         text: L(
             "Files are being moved or deleted now. BoltTorrent will close by itself when that is done.",
@@ -286,6 +289,7 @@ fn exit_after_moves(run: ToastRun) -> Confirm {
 /// The question before quitting with `n` torrents active.
 pub fn exit_question(n: usize, run: ToastRun) -> Confirm {
     Confirm {
+        about: None,
         title: L("Quit BoltTorrent?", "Выйти из BoltTorrent?").to_owned(),
         text: match lang() {
             Lang::En => format!(
@@ -329,6 +333,7 @@ pub fn quit<V: 'static>(model: &Entity<AppModel>, cx: &mut Context<V>) {
 /// The question before checking files again, when the option asks for it; `go` checks.
 pub fn recheck_question(n: usize, go: ToastRun) -> Confirm {
     Confirm {
+        about: None,
         title: L("Check the files again?", "Проверить файлы заново?").to_owned(),
         text: match lang() {
             Lang::En => format!(

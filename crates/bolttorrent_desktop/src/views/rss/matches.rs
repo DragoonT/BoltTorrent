@@ -216,7 +216,7 @@ impl RssView {
         for (i, x) in items.iter().take(LINES).enumerate() {
             let fate = self.fate(x, cx);
             let (words, color) = match fate {
-                Fate::Now => (L("will download", "скачается").to_owned(), p.k),
+                Fate::Now => (L("will download", "скачается").to_owned(), p.k_text()),
                 Fate::Had => (L("downloaded before", "уже скачано").to_owned(), p.text_3),
                 Fate::InList => (
                     self.have

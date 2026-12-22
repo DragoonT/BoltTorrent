@@ -24,12 +24,12 @@ use crate::{
     theme::{self, Palette},
     trouble,
     views::{
-        dialogs::{Btn, DialogFocus, Frame, Shown, Size, btn, dialog_acting, svg_btn, tip},
+        dialogs::{Btn, DialogFocus, Frame, Shown, Size, dialog_acting, svg_btn, tip},
         hero::since,
     },
 };
 
-const WIDTH: f32 = 980.;
+const WIDTH: f32 = super::TABLE_W;
 /// The column of the checks and the room between it and the day.
 const CHECKS_W: f32 = 430.;
 const COLUMNS_GAP: f32 = 28.;
@@ -592,7 +592,7 @@ fn story(lines: Vec<Line>, now: u64, p: &Palette) -> Div {
             .text_size(theme::fs(12.))
             .text_color(p.text_3)
             .child(L(
-                "The journal has no losses of the adapter, moved ports or silent trackers.",
+                "The log has no losses of the adapter, moved ports or silent trackers.",
                 "В журнале нет пропаж адаптера, смен порта и молчащих трекеров.",
             ));
     }
@@ -743,7 +743,7 @@ impl Render for HealthView {
                 Btn::Ghost,
                 Size::Md,
                 "history",
-                L("Journal", "Журнал"),
+                L("Log", "Журнал"),
                 false,
                 &p,
             )
@@ -765,19 +765,6 @@ impl Render for HealthView {
                     m.open_settings(true, Some(SettingsSection::Network), cx)
                 });
             }))
-            .into_any_element(),
-            div().flex_1().into_any_element(),
-            btn(
-                "health-done",
-                Btn::Ghost,
-                Size::Md,
-                None,
-                L("Close", "Закрыть"),
-                false,
-                &p,
-            )
-            .debug_selector(|| "health-done".into())
-            .on_click(cx.listener(|this, _, window, cx| this.close(window, cx)))
             .into_any_element(),
         ];
         dialog_acting(

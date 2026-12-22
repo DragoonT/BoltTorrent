@@ -425,7 +425,7 @@ impl RemoteScreen {
 fn frame(id: &'static str, title: String, sub: Option<String>, body: AnyElement, footer: Vec<AnyElement>, at: At) -> Frame {
     Frame {
         id,
-        width: 460.,
+        width: crate::views::dialogs::QUESTION_W,
         title: title.into(),
         sub: sub.map(Into::into),
         body,

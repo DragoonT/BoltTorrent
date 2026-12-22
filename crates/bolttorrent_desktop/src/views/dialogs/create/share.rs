@@ -117,8 +117,8 @@ impl CreateView {
         let m = self.model.read(cx);
         let dht = m.snap.as_deref().is_none_or(|s| s.settings.intake_dht);
         let mut words = L(
-            "You get a link. Your friend opens it in any torrent app, and the files go straight from this computer.",
-            "Получится ссылка. Друг откроет её в любой торрент-программе, и файлы пойдут к нему прямо с этого компьютера.",
+            "You will get a link. Your friend opens it in any torrent app and downloads straight from this computer.",
+            "Вы получите ссылку. Друг откроет её в\u{a0}любой торрент-программе и\u{a0}скачает файлы прямо с\u{a0}вашего компьютера.",
         )
         .to_owned();
         if m.air_on() {
@@ -290,8 +290,8 @@ impl CreateView {
         } else {
             (glyph::COPY, L("Copy the link", "Скопировать ссылку"))
         };
-        let (kind, size) = if primary { (Btn::Primary, Size::Lg) } else { (Btn::Ghost, Size::Md) };
-        btn("cr-copy", kind, size, Some(icon), label, self.link.is_none(), p)
+        let kind = if primary { Btn::Primary } else { Btn::Ghost };
+        btn("cr-copy", kind, Size::Md, Some(icon), label, self.link.is_none(), p)
             .font_weight(FontWeight::SEMIBOLD)
             .when(self.link.is_some(), |b| {
                 b.on_click(cx.listener(|this, _, _, cx| this.copy_link(cx)))

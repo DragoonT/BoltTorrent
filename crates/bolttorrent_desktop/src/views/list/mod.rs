@@ -1332,7 +1332,7 @@ impl ListView {
                             // Four groups side by side have to fit the smallest window.
                             .gap(px(if wide { 7. } else { 10. }))
                             .px(px(if wide { 6. } else { 10. }))
-                            .py(px(6.))
+                            .min_h(theme::menu_line(p))
                             .rounded(theme::r(5.))
                             .text_color(fg)
                             .when(disabled, |s| s.opacity(0.4))
@@ -1350,7 +1350,7 @@ impl ListView {
                                         s.child(theme::icon_inherit_as(g, 16., it.on))
                                     })
                                     .when(it.on && it.glyph.is_none(), |s| {
-                                        s.child(icon(glyph::CHECK, 12.).text_color(p.k))
+                                        s.child(icon(glyph::CHECK, 12.).text_color(p.k_text()))
                                     })
                                     .when(reset, |s| {
                                         s.child(theme::svg_icon_inherit("rotate-ccw", 16.))
@@ -1542,7 +1542,7 @@ impl ListView {
                         Variant::Ghost,
                         false,
                         Some(glyph::FIND),
-                        L("Find a torrent", "Найти торрент"),
+                        L("Find torrents", "Найти торрент"),
                         p,
                     )
                     .on_click(cx.listener(|this, _, _, cx| {

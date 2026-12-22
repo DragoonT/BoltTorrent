@@ -75,7 +75,7 @@ impl SettingsView {
         self.titles.insert(Key::Blocklist, list_title.into());
         let list_focus = list_state.read(cx).focus_handle(cx);
         let list_error = self.fields.get(&Key::Blocklist).and_then(|f| f.error.clone());
-        let file_btn = ui::button("set-list-file", Some("file"), L("File…", "Файл…"), p)
+        let file_btn = ui::button("set-list-file", Some("file"), L("Choose file…", "Выбрать файл…"), p)
             .on_click(cx.listener(|this, _, _, cx| {
                 this.pick_path(false, cx, |this, f, cx| {
                     this.save_engine(
@@ -523,7 +523,7 @@ impl SettingsView {
         );
         let folder_label = match &self.cat_folder {
             Some(f) => leaf(f).to_owned(),
-            None => L("Folder…", "Папка…").to_owned(),
+            None => L("Choose folder…", "Выбрать папку…").to_owned(),
         };
         let folder_tip = self.cat_folder.clone().unwrap_or_else(|| {
             L(

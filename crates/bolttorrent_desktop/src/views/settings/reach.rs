@@ -145,7 +145,7 @@ impl SettingsView {
         ))
     }
 
-    /// «Подключаются ли к вам», while the regular network is up. Through a proxy nobody can.
+    /// «Входящие подключения», while the regular network is up. Through a proxy nobody can.
     pub(super) fn reach_row(
         &self,
         s: &EngineSettings,
@@ -162,13 +162,13 @@ impl SettingsView {
         let sharing = snap.torrents.iter().any(|t| {
             t.kind == Kind::Intake && matches!(t.state, StateName::Seeding | StateName::Downloading)
         });
-        let row = ui::Row::new("set-in-reach", L("Do others connect to you", "Подключаются ли к\u{a0}вам"))
-            .keywords("incoming reachable connectable check port входящие доступен проверить порт");
+        let row = ui::Row::new("set-in-reach", L("Incoming connections", "Входящие подключения"))
+            .keywords("do others connect to you reachable connectable check port подключаются ли к вам доступен проверить порт");
         let advice = match reach(st, sharing) {
             Reach::Yes(n) => {
                 return Some(row.hint(tr(
-                    format!("Yes. Connections since the start: {}", super::fmt_num(n)),
-                    format!("Да. Подключений с\u{a0}запуска: {}", super::fmt_num(n)),
+                    format!("{} since the start", super::fmt_num(n)),
+                    format!("{} с\u{a0}запуска", super::fmt_num(n)),
                 )));
             }
             Reach::Unknown => {

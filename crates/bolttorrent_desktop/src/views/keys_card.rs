@@ -72,14 +72,15 @@ fn words(keys: &str, table: &[(&'static str, Vec<settings::KeyLine>)]) -> String
         "F2" => L("Rename", "Переименовать"),
         "Ctrl+Shift+U" => L("Announce now", "Обновить трекеры"),
         "Ctrl+Shift+C" => L("Copy the link", "Скопировать ссылку"),
-        "Ctrl+Alt+P" => L("Pause all", "Остановить все"),
+        "Ctrl+Alt+P" => L("Pause all", "Приостановить все"),
         "Ctrl+Alt+R" => L("Resume all", "Продолжить все"),
         "Alt+↑ / Alt+↓" => L("Up, down the queue", "Выше, ниже в очереди"),
-        "Alt+Home / Alt+End" => L("To its top, bottom", "Первой, последней"),
+        "Alt+Home / Alt+End" => L("First or last in the queue", "Первой или последней в очереди"),
         "Ctrl+O / Ctrl+N" => L("Add a torrent", "Добавить торрент"),
         "Ctrl+V" => L("Paste a link", "Вставить ссылку"),
-        "Ctrl+1 / 2 / 3" => L("Tabs", "Вкладки"),
-        "Ctrl+H" => L("Fold the speed chart", "Свернуть график"),
+        "Ctrl+Shift+O" => L("Add several links", "Добавить ссылки"),
+        "Ctrl+1 / 2" | "Ctrl+1 / 2 / 3" => L("Tabs", "Вкладки"),
+        "Ctrl+H" => L("Fold the tiles", "Свернуть плитки"),
         "Ctrl+J" => L("Show or hide the details", "Показать подробности"),
         "Ctrl+Shift+J" => L("Details below or beside", "Подробности сбоку"),
         "Ctrl+Shift+Q" => L("Quiet mode", "Тихий режим"),
@@ -107,7 +108,8 @@ pub fn groups(m: &AppModel, cx: &App) -> Vec<(String, Lines)> {
         ];
         return vec![(L("In this window", "В этом окне").to_owned(), dialog)];
     }
-    let table = settings::key_groups();
+    let tabs = m.tabs_by_keys();
+    let table = settings::key_groups(tabs);
     // Whether it works now, whether it is rare, the keys.
     let some = |of: &[(bool, bool, &'static str)]| -> Lines {
         (of.iter().filter(|(now, ..)| *now))
@@ -180,7 +182,7 @@ pub fn groups(m: &AppModel, cx: &App) -> Vec<(String, Lines)> {
         L("The window", "Окно").to_owned(),
         some(&[
             (now, often, "Ctrl+P"),
-            (now, often, "Ctrl+1 / 2 / 3"),
+            (now, often, settings::tab_keys(tabs)),
             (!classic, rare, "Ctrl+H"),
             (classic, rare, "Ctrl+J"),
             (classic, rare, "Ctrl+Shift+J"),

@@ -4,7 +4,7 @@
 
 use gpui_kit::{
     AnyElement, Context, Div, Entity, FontWeight, InteractiveElement as _, IntoElement,
-    ParentElement as _, StatefulInteractiveElement as _, Styled as _, div,
+    ParentElement as _, StatefulInteractiveElement as _, Styled as _, Window, div,
     prelude::FluentBuilder as _, px, relative,
 };
 
@@ -82,6 +82,7 @@ pub fn render<V: 'static>(
     list: &[&Torrent],
     width: f32,
     p: &Palette,
+    window: &mut Window,
     cx: &mut Context<V>,
 ) -> AnyElement {
     let s = Sum::of(list);
@@ -111,61 +112,38 @@ pub fn render<V: 'static>(
     }
 
     // One button does one thing to all of them; what would change nothing is asleep.
-    let button = |id: &'static str, icon: &'static str, label: &str, act: RowAct, on: bool, cx: &mut Context<V>| {
-        let m = model.clone();
-        ui::tool_button(id, Btn::Outline, icon, Some(label), on, p)
-            .debug_selector(move || id.to_owned())
-            .when(on, |b| {
-                b.on_click(cx.listener(move |_, _, _, cx| row_actions::run(&m, act, None, cx)))
-            })
-    };
     let can_start = list.iter().any(|t| starts(t));
     let can_pause = list.iter().any(|t| !starts(t));
-    let buttons = div()
-        .flex()
-        .flex_wrap()
-        .gap(px(8.))
-        .child(button("cl-many-start", "play", L("Start", "Старт"), RowAct::Resume, can_start, cx))
-        .child(button("cl-many-pause", "pause", L("Pause", "Пауза"), RowAct::Pause, can_pause, cx))
-        .child(button(
-            "cl-many-edit",
-            "square-pen",
-            L("Category, tags, limits…", "Категория, метки, пределы…"),
-            RowAct::Edit,
-            true,
-            cx,
-        ))
-        .child(button(
-            "cl-many-check",
-            "file-check",
-            L("Check files", "Проверить файлы"),
-            RowAct::Check,
-            true,
-            cx,
-        ))
-        .child(button(
-            "cl-many-magnets",
-            "magnet",
-            L("Copy magnet links", "Скопировать magnet-ссылки"),
-            RowAct::CopyMagnet,
-            true,
-            cx,
-        ))
-        .child(button(
-            "cl-many-remove",
-            "trash",
-            L("Remove…", "Удалить…"),
-            RowAct::Remove,
-            true,
-            cx,
-        ));
+    let edit = L("Category, tags, limits…", "Категория, метки, пределы…");
+    let magnets = L("Copy magnet links", "Скопировать magnet-ссылки");
+    let all = [
+        ("cl-many-start", "play", L("Resume", "Продолжить"), RowAct::Resume, can_start),
+        ("cl-many-pause", "pause", L("Pause", "Пауза"), RowAct::Pause, can_pause),
+        ("cl-many-edit", "square-pen", edit, RowAct::Edit, true),
+        ("cl-many-check", "file-check", L("Check files", "Проверить файлы"), RowAct::Check, true),
+        ("cl-many-magnets", "magnet", magnets, RowAct::CopyMagnet, true),
+        ("cl-many-remove", "trash", L("Remove…", "Убрать…"), RowAct::Remove, true),
+    ];
+    let said = with_words(&all.map(|b| b.2), width - 2. * 16., window);
+    let mut buttons = div().flex().flex_wrap().gap(px(BETWEEN));
+    for ((id, icon, label, act, on), said) in all.into_iter().zip(said) {
+        let m = model.clone();
+        buttons = buttons.child(
+            ui::tool_button(id, Btn::Outline, icon, said.then_some(label), on, p)
+                .debug_selector(move || id.to_owned())
+                .when(!said, |b| b.tooltip(ui::tip(label.trim_end_matches('…'))))
+                .when(on, |b| {
+                    b.on_click(cx.listener(move |_, _, _, cx| row_actions::run(&m, act, None, cx)))
+                }),
+        );
+    }
 
     // Two and two that belong together, read downwards as on «Общее»: what there is, what came,
     // what went out, how it is given.
     let facts = [
         (L("Size", "Размер"), bytes(s.size)),
         (L("Left to download", "Осталось скачать"), if s.left > 0 { bytes(s.left) } else { "—".into() }),
-        (L("Received", "Принято"), bytes(s.received)),
+        (L("Received", "Скачано"), bytes(s.received)),
         (L("Download", "Приём"), speed(s.down)),
         (L("Sent", "Отдано"), bytes(s.sent)),
         (L("Upload", "Отдача"), speed(s.up)),
@@ -244,6 +222,29 @@ pub fn render<V: 'static>(
                 .child(buttons),
         )
         .into_any_element()
+}
+
+/// The room between two buttons.
+const BETWEEN: f32 = 8.;
+
+/// Which of the buttons have their words where they stand in one line `room` px wide: a second line
+/// lay under the status bar in a low window. The three that say what one signs for («Категория…»,
+/// the check, the links) are signs first, then all of them.
+fn with_words(labels: &[&str; 6], room: f32, window: &mut Window) -> [bool; 6] {
+    // As `ui::tool_button` draws them: the sides, the hairlines, the sign and the gap.
+    let sign = theme::ctl(32.).as_f32();
+    let size = theme::fs(12.5).as_f32();
+    let words = labels.map(|l| {
+        2. * 11. + 2. + 16. + 7. + ui::text_w_in(window, l, size, FontWeight::MEDIUM).ceil()
+    });
+    let gaps = BETWEEN * (labels.len() - 1) as f32;
+    [[true; 6], [true, true, false, false, false, true]]
+        .into_iter()
+        .find(|said| {
+            let need: f32 = said.iter().zip(words).map(|(on, w)| if *on { w } else { sign }).sum();
+            need + gaps <= room
+        })
+        .unwrap_or([false; 6])
 }
 
 /// A column of facts: the values begin right after the longest label.

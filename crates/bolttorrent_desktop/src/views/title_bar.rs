@@ -7,7 +7,7 @@ use crate::theme::KeyStop as _;
 use std::{cell::Cell, rc::Rc};
 
 use gpui_kit::component::input::{Input, InputEvent, InputState};
-use gpui_kit::component::menu::{PopupMenu, PopupMenuItem};
+use gpui_kit::component::menu::PopupMenu;
 use gpui_kit::{
     AnyElement, App, AppContext as _, Bounds, ClickEvent, Context, DismissEvent, DragMoveEvent,
     Entity, Focusable as _, FontWeight, Hsla, InteractiveElement as _, IntoElement, MouseButton,
@@ -146,14 +146,14 @@ impl TitleBarView {
             };
             let mut menu = menu
                 .label(tabs.name(t))
-                .item(PopupMenuItem::new(L("Rename…", "Переименовать…")).on_click(rename))
+                .item(theme::menu_item(L("Rename…", "Переименовать…")).on_click(rename))
                 .item(
-                    PopupMenuItem::new(L("Move left", "Сдвинуть влево"))
+                    theme::menu_item(L("Move left", "Сдвинуть влево"))
                         .disabled(i == 0)
                         .on_click(edit(|tabs, t| tabs.step(t, true))),
                 )
                 .item(
-                    PopupMenuItem::new(L("Move right", "Сдвинуть вправо"))
+                    theme::menu_item(L("Move right", "Сдвинуть вправо"))
                         .disabled(i + 1 >= shown.len())
                         .on_click(edit(|tabs, t| tabs.step(t, false))),
                 )
@@ -172,12 +172,12 @@ impl TitleBarView {
                     }
                 };
                 menu = menu.item(
-                    PopupMenuItem::new(label).on_click(edit(|tabs, _| tabs.merged = !tabs.merged)),
+                    theme::menu_item(label).on_click(edit(|tabs, _| tabs.merged = !tabs.merged)),
                 );
             }
             if t == TabId::Stats {
                 menu = menu.item(
-                    PopupMenuItem::new(L("Hide this tab", "Скрыть вкладку"))
+                    theme::menu_item(L("Hide this tab", "Скрыть вкладку"))
                         .on_click(edit(|tabs, _| tabs.stats_hidden = true)),
                 );
             } else if tabs.stats_hidden {
@@ -186,7 +186,7 @@ impl TitleBarView {
                     Lang::Ru => format!("Показать «{}»", tabs.name(TabId::Stats)),
                 };
                 menu = menu.item(
-                    PopupMenuItem::new(label).on_click(edit(|tabs, _| tabs.stats_hidden = false)),
+                    theme::menu_item(label).on_click(edit(|tabs, _| tabs.stats_hidden = false)),
                 );
             }
             if tabs.renamed(t) {
@@ -195,12 +195,12 @@ impl TitleBarView {
                     Lang::Ru => format!("Вернуть название «{}»", t.default_name()),
                 };
                 menu = menu
-                    .item(PopupMenuItem::new(label).on_click(edit(|tabs, t| tabs.set_name(t, ""))));
+                    .item(theme::menu_item(label).on_click(edit(|tabs, t| tabs.set_name(t, ""))));
             }
             let open = model.clone();
             menu.separator()
                 .item(
-                    PopupMenuItem::new(L("Tab settings…", "Настроить вкладки…")).on_click(
+                    theme::menu_item(L("Tab settings…", "Настроить вкладки…")).on_click(
                         move |_, _, cx| {
                             open.update(cx, |m, cx| {
                                 m.open_settings(true, Some(SettingsSection::Layout), cx)
@@ -1252,7 +1252,7 @@ impl Render for TitleBarView {
         )
         .tooltip(tip(L(
             "Command palette — search actions, torrents & settings (Ctrl+P)",
-            "Палитра команд — быстрый поиск действий, торрентов и настроек (Ctrl+P)",
+            "Палитра команд: быстрый поиск действий, раздач и настроек (Ctrl+P)",
         )))
         .on_click(cx.listener(|this, _, _, cx| {
             this.model.update(cx, |m, cx| m.toggle_palette(cx));

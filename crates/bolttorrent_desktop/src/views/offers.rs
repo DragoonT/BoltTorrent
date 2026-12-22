@@ -179,14 +179,14 @@ pub fn take(id: impl Into<SharedString>, what: Take, title: &str, lit: bool, p: 
     // Said without the pointer too: what is here already, what is on its way.
     let speaks = lit || !matches!(what, Take::Get | Take::Page);
     let (bg, fg) = match (lit && !here && !busy, p.dark) {
-        (true, true) => (Some(p.k.opacity(0.15)), p.k),
+        (true, true) => (Some(p.k.opacity(theme::TINT)), p.k_text()),
         (true, false) => (Some(theme::mix(p.k, gpui_kit::white(), 0.13)), theme::mix(p.k, gpui_kit::black(), 0.75)),
         (false, _) if here || busy || matches!(what, Take::Again) => (None, p.text_2),
         (false, _) => (None, p.text_3),
     };
     let rest = bg.unwrap_or(gpui_kit::transparent_black());
     let hover = match (lit && !here && !busy, p.dark) {
-        (true, true) => p.k.opacity(0.24),
+        (true, true) => p.k.opacity(theme::TINT_HOVER),
         (true, false) => theme::mix(p.k, gpui_kit::white(), 0.22),
         _ => p.raise_2,
     };

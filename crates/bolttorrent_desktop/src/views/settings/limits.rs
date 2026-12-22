@@ -117,7 +117,7 @@ impl SettingsView {
                 self.change_engine(
                     L(
                         "Couldn't change the Quiet mode's limits",
-                        "Не удалось сменить пределы режима «Тихо»",
+                        "Не удалось сменить пределы тихого режима",
                     ),
                     cx,
                     move |s| {
@@ -313,7 +313,7 @@ impl SettingsView {
             self.num_row(
                 Num::new(
                     Key::AltDown,
-                    L("Download in Quiet mode", "Загрузка в\u{a0}тихом режиме"),
+                    L("Download in Quiet mode", "Приём в\u{a0}тихом режиме"),
                     s.alt.down_kib,
                 )
                 .hint(L(
@@ -518,7 +518,7 @@ impl SettingsView {
             self.num_row(
                 Num::new(
                     Key::SlowDown,
-                    L("Download slower than", "Загрузка медленнее"),
+                    L("Download slower than", "Приём медленнее"),
                     Some(share.slow_down_kib),
                 )
                 .unit(L("KB/s", "КБ/с"))

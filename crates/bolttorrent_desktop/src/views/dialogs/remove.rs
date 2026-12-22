@@ -300,15 +300,13 @@ impl Render for RemoveView {
         let for_good = with_files && !bin;
 
         let mut body = div().flex().flex_col().gap(px(12.)).pt(px(4.)).pb(px(8.));
-        body = match list.as_slice() {
-            [one] => body.child(
-                div()
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .line_clamp(2)
-                    .text_ellipsis()
-                    .child(one.name.clone()),
-            ),
-            many => body.child(names(many, &self.scroll, &p)),
+        // One is named under the title, as in every question.
+        let about_one = match list.as_slice() {
+            [one] => Some(one.name.clone()),
+            many => {
+                body = body.child(names(many, &self.scroll, &p));
+                None
+            }
         };
         // Room for the longer of the two texts: nothing moves when the box is ticked.
         let lines = if about.some_air && !about.air { 3. } else { 2. };
@@ -363,9 +361,9 @@ impl Render for RemoveView {
         ];
         let frame = Frame {
             id: "remove",
-            width: 460.,
+            width: super::QUESTION_W,
             title: said.title.into(),
-            sub: None,
+            sub: about_one.map(Into::into),
             body: body.into_any_element(),
             footer: Some(footer),
             at,

@@ -59,13 +59,14 @@ fn answer(m: &mut AppModel, reports: &[CompleteReport], cx: &mut Context<AppMode
 /// The question before marking: what it claims, what it does not do, what guards the peers.
 pub(crate) fn question(reports: &[CompleteReport], go: ToastRun) -> Confirm {
     let size = format::bytes(reports.iter().map(|r| r.claimed_bytes).sum());
-    let what = match (lang(), reports) {
-        (Lang::En, [one]) => format!("“{}”, {size}", one.name),
-        (Lang::Ru, [one]) => format!("«{}», {size}", one.name),
-        (Lang::En, many) => format!("Torrents: {}, {size}", many.len()),
-        (Lang::Ru, many) => format!("Раздач: {}, {size}", many.len()),
+    let (about, what) = match (lang(), reports) {
+        (Lang::En, [one]) => (Some(one.name.clone()), format!("Size: {size}")),
+        (Lang::Ru, [one]) => (Some(one.name.clone()), format!("Размер: {size}")),
+        (Lang::En, many) => (None, format!("Torrents: {}, {size}", many.len())),
+        (Lang::Ru, many) => (None, format!("Раздач: {}, {size}", many.len())),
     };
     Confirm {
+        about,
         title: L(
             "Mark as complete without a check?",
             "Отметить завершённой без проверки?",
@@ -210,7 +211,8 @@ mod tests {
         set_lang(Lang::En);
         assert_eq!(refusal(std::slice::from_ref(&fine)), None);
         let q = question(std::slice::from_ref(&fine), go.clone());
-        assert!(q.text.starts_with("“Film”, 2"), "{}", q.text);
+        assert_eq!(q.about.as_deref(), Some("Film"));
+        assert!(q.text.starts_with("Size: 2"), "{}", q.text);
         assert!(q.text.contains("never sent"), "{}", q.text);
         assert_eq!(q.ok, "Mark complete");
 

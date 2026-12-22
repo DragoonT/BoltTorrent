@@ -673,8 +673,8 @@ impl CreateView {
             },
             self.errors.path.clone().or_else(|| self.weight_words()).map(Into::into),
             vec![
-                button("cr-folder", L("Folder…", "Папка…"), true, cx),
-                button("cr-file", L("File…", "Файл…"), false, cx),
+                button("cr-folder", L("Choose folder…", "Выбрать папку…"), true, cx),
+                button("cr-file", L("Choose file…", "Выбрать файл…"), false, cx),
             ],
             p,
         )
@@ -1230,7 +1230,7 @@ impl Render for CreateView {
                     Btn::Primary,
                     Size::Md,
                     None,
-                    L("Close", "Закрыть"),
+                    L("Done", "Готово"),
                     false,
                     &p,
                 )
@@ -1277,7 +1277,7 @@ impl Render for CreateView {
                 btn(
                     "cr-go",
                     Btn::Primary,
-                    Size::Lg,
+                    Size::Md,
                     Some(if link { glyph::LINK } else { glyph::CREATE }),
                     match (busy, link) {
                         (true, _) => L("Creating…", "Создаём…"),
@@ -1334,7 +1334,7 @@ impl Render for CreateView {
         let card = dialog(
             Frame {
                 id: "create",
-                width: 620.,
+                width: super::LIST_W,
                 title: title.into(),
                 sub: sub.map(Into::into),
                 body: scroll_body,

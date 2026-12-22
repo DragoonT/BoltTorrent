@@ -240,8 +240,8 @@ fn nothing(of: &Of) -> &'static str {
     match of.rank {
         Rank::Seeding => L("Nothing has seeded yet.", "Пока ничего не раздавалось."),
         Rank::Downloaded => L(
-            "None of the torrents in the list was downloaded here.",
-            "Среди торрентов в списке скачанных здесь нет.",
+            "Nothing in the list was downloaded with BoltTorrent.",
+            "В\u{a0}списке нет ничего, что скачано в\u{a0}BoltTorrent.",
         ),
         Rank::Uploaded if kept(of.period).is_some() => quiet(of.period, Flow::Up),
         _ => L("No uploads yet.", "Пока ничего не отдано."),
@@ -353,7 +353,7 @@ pub fn card(
             .children(tabs.map(|d| d.my(px(-2.))))
     } else {
         let title = match flow {
-            Flow::All => L("Torrents", "Торренты"),
+            Flow::All => L("Torrents", "Раздачи"),
             Flow::Up => L("Top uploads", "Лучшие раздачи"),
             Flow::Down => L("Biggest downloads", "Самые большие загрузки"),
         };

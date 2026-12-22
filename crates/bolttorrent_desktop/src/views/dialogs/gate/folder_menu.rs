@@ -144,6 +144,7 @@ fn line(of: Option<&str>, folder: &str, first: bool, looks: &Looks) -> PopupMenu
             .debug_selector(move || selector)
             .flex_1()
             .min_w_0()
+            .min_h(theme::menu_line(&p))
             .flex()
             .items_center()
             .gap(px(8.))
@@ -173,8 +174,11 @@ fn line(of: Option<&str>, folder: &str, first: bool, looks: &Looks) -> PopupMenu
 
 /// A line of plain words; `id` is for the tests.
 fn words(id: &'static str, text: &'static str) -> PopupMenuItem {
-    PopupMenuItem::element(move |_, _| div().debug_selector(move || id.into()).child(text))
-        .accessibility_label(text)
+    PopupMenuItem::element(move |_, cx| {
+        let h = theme::menu_line(&theme::colors(cx));
+        div().debug_selector(move || id.into()).min_h(h).flex().items_center().child(text)
+    })
+    .accessibility_label(text)
 }
 
 impl GateView {
@@ -312,7 +316,8 @@ impl GateView {
                         .on_click(move |_, _, cx| m.update(cx, |m, cx| m.clear_recent_folders(cx))),
                 );
             }
-            menu.min_w(width).max_w(width).max_h(px(420.)).scrollable(true)
+            // A dozen of folders with the commands under them, and no bar in most windows.
+            menu.min_w(width).max_w(width).max_h(px(560.)).scrollable(true)
         });
         let sub = cx.subscribe_in(&menu, window, |this, _, _: &DismissEvent, window, cx| {
             let folders = &mut this.folders;

@@ -11,10 +11,10 @@
 use gpui_kit::component::{
     Selectable as _, Sizable as _,
     button::{Button, ButtonCustomVariant, ButtonVariants as _},
-    menu::{PopupMenu, PopupMenuItem},
+    menu::PopupMenu,
 };
 use gpui_kit::{
-    Action, Anchor, AnyElement, Context, Div, Focusable as _, FontWeight, Hsla,
+    Action, Anchor, AnyElement, Context, Div, FocusHandle, Focusable as _, FontWeight, Hsla,
     InteractiveElement as _, IntoElement, MouseButton, ParentElement as _,
     StatefulInteractiveElement as _, Styled as _, Window, WindowControlArea, canvas, div, point,
     prelude::FluentBuilder as _, px,
@@ -306,7 +306,7 @@ fn lines(which: Menu, n: &Now) -> Vec<Line> {
             Line::Sep,
             item(L("RSS feeds…", "RSS-ленты…"), "rss", OpenRss),
             item(
-                L("Search torrents…", "Поиск торрентов…"),
+                L("Find torrents…", "Найти торрент…"),
                 "telescope",
                 OpenSearch,
             ),
@@ -324,7 +324,7 @@ fn lines(which: Menu, n: &Now) -> Vec<Line> {
             item(L("Quit", "Выход"), "power", Quit),
         ],
         Menu::Edit => vec![
-            item_if(L("Start", "Старт"), "play", StartSelected, n.can_start),
+            item_if(L("Resume", "Продолжить"), "play", StartSelected, n.can_start),
             item_if(L("Pause", "Пауза"), "pause", PauseSelected, n.can_pause),
             item_if(
                 t.map_or(L("Force start", "Запустить вне очереди"), force_label),
@@ -332,12 +332,12 @@ fn lines(which: Menu, n: &Now) -> Vec<Line> {
                 ForceStart,
                 any && t.is_none_or(can_force),
             ),
-            item_if(L("Remove…", "Удалить…"), "trash", RemoveSelected, n.can_remove),
+            item_if(L("Remove…", "Убрать…"), "trash", RemoveSelected, n.can_remove),
             // Ctrl+Z: what left the list a moment ago comes back whole.
             item_if(L("Bring back the removed", "Вернуть убранное"), "undo-2", BringBack, n.gone),
             Line::Sep,
-            item(L("Start all", "Запустить все"), "circle-play", ResumeAll),
-            item(L("Pause all", "Пауза для всех"), "hand", PauseAll),
+            item(L("Resume all", "Продолжить все"), "circle-play", ResumeAll),
+            item(L("Pause all", "Приостановить все"), "hand", PauseAll),
             check(
                 L("Pause the session", "Приостановить сессию"),
                 n.session_paused,
@@ -560,8 +560,8 @@ fn lines(which: Menu, n: &Now) -> Vec<Line> {
             }
             v.extend([
                 item(L("Statistics", "Статистика"), "chart-column", ShowStats),
-                item(L("Event journal", "Журнал событий"), "history", ShowEvents),
-                item(L("App log", "Журнал программы"), "scroll-text", OpenLog),
+                item(L("Event log", "Журнал событий"), "history", ShowEvents),
+                item(L("Technical log", "Технический журнал"), "scroll-text", OpenLog),
                 Line::Sep,
                 item(L("Switch theme", "Сменить тему"), "sun-moon", CycleTheme),
                 check(
@@ -589,7 +589,7 @@ fn lines(which: Menu, n: &Now) -> Vec<Line> {
                 "picture-in-picture-2",
                 ToggleMini,
             ),
-            check(L("Quiet upload", "Тихая отдача"), n.quiet, ToggleQuiet),
+            check(L("Quiet mode", "Тихий режим"), n.quiet, ToggleQuiet),
             item(L("Lock BoltTorrent", "Заблокировать BoltTorrent"), "lock", LockWindow),
             if n.air {
                 item(L("Air health…", "Здоровье Эфира…"), "heart-pulse", ShowHealth)
@@ -650,7 +650,7 @@ fn lines(which: Menu, n: &Now) -> Vec<Line> {
                 "keyboard",
                 ShowKeys,
             ),
-            item(L("App log", "Журнал программы"), "scroll-text", OpenLog),
+            item(L("Technical log", "Технический журнал"), "scroll-text", OpenLog),
             Line::Sep,
             item(&n.update.menu(), "package", LookForUpdates),
             item(
@@ -663,10 +663,22 @@ fn lines(which: Menu, n: &Now) -> Vec<Line> {
     }
 }
 
-/// Draws the lines into a gpui-component menu.
+/// The keys that run `action` in the layout, the shorter of two (the palette has Ctrl+P and
+/// Ctrl+Shift+P).
+fn keys_of(action: &dyn Action, layout: &FocusHandle, window: &Window) -> Option<String> {
+    let mut all = window.bindings_for_action_in(action, layout);
+    if all.is_empty() {
+        all = window.bindings_for_action(action);
+    }
+    all.iter().filter_map(crate::keys::written).min_by_key(|k| k.chars().count())
+}
+
+/// Draws the lines into a gpui-component menu. `layout`: what their actions are run on. The keys
+/// are written as everywhere in the program, which gpui-kit would write its own way.
 fn build(
     mut menu: PopupMenu,
     lines: Vec<Line>,
+    layout: &FocusHandle,
     window: &mut Window,
     cx: &mut Context<PopupMenu>,
 ) -> PopupMenu {
@@ -682,41 +694,40 @@ fn build(
             Line::Sep => menu.separator(),
             Line::Item {
                 label,
-                action,
-                disabled,
-                check: Some(on),
-                ..
-            } if !slots => menu.menu_with_check_and_disabled(label, on, action, disabled),
-            Line::Item {
-                label,
                 icon,
                 action,
                 disabled,
                 check,
-            } if slots => menu.item(
-                PopupMenuItem::new(label)
-                    .icon(theme::menu_icon(icon, check == Some(true)))
-                    .checked(check == Some(true))
-                    .disabled(disabled)
-                    .action(action),
-            ),
-            Line::Item {
-                label,
-                action,
-                disabled,
-                ..
-            } => menu.menu_with_disabled(label, action, disabled),
+            } => {
+                let on = check == Some(true);
+                let item = match keys_of(&*action, layout, window) {
+                    Some(keys) => theme::menu_keyed(label, keys, disabled),
+                    None => theme::menu_item(label).disabled(disabled),
+                };
+                let layout = layout.clone();
+                let mut item = item.checked(on).on_click(move |_, window, cx| {
+                    layout.focus(window, cx);
+                    window.dispatch_action(action.boxed_clone(), cx);
+                });
+                if slots {
+                    item = item.icon(theme::menu_icon(icon, on));
+                }
+                menu.item(item)
+            }
             Line::Sub {
                 label,
                 icon: i,
                 lines,
-            } => menu.submenu_with_icon(
-                Some(theme::menu_icon(Some(i), false)),
-                label,
-                window,
-                cx,
-                move |m, w, cx| build(m.min_w(px(220.)), lines.clone(), w, cx),
-            ),
+            } => {
+                let layout = layout.clone();
+                menu.submenu_with_icon(
+                    Some(theme::menu_icon(Some(i), false)),
+                    label,
+                    window,
+                    cx,
+                    move |m, w, cx| build(m.min_w(px(220.)), lines.clone(), &layout, w, cx),
+                )
+            }
         };
     }
     menu
@@ -823,11 +834,11 @@ impl ClassicView {
         let ctx = self.focus.clone();
         let menu = PopupMenu::build(window, cx, move |menu, window, cx| {
             let menu =
-                menu.action_context(ctx)
+                menu.action_context(ctx.clone())
                     // No bar over a menu that fits, and none taller than the window.
                     .max_h(window.viewport_size().height - at.y - px(8.))
                     .min_w(px(if which == Menu::Help { 230. } else { 260. }));
-            build(menu, lines(which, &n), window, cx)
+            build(menu, lines(which, &n), &ctx, window, cx)
         });
         let sub = cx.subscribe_in(
             &menu,

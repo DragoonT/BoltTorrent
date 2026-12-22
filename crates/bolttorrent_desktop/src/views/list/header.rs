@@ -534,7 +534,7 @@ impl ListView {
                 .child(
                     quiet("list-tsearch", glyph::FIND, find_label(), fit.find)
                         .tooltip(tip(L(
-                            "Find a torrent on the web",
+                            "Find torrents on the web",
                             "Найти торрент в интернете",
                         )))
                         .on_click(cx.listener(|this, _, _, cx| {

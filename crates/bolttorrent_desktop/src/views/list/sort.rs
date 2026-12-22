@@ -227,7 +227,7 @@ pub fn filter_label(kind: Kind, f: Filter) -> &'static str {
         (Kind::Air, Filter::Active) => L("Seeding", "Отдают"),
         (Kind::Air, Filter::Waiting) => L("Stopped", "Стоят"),
         (Kind::Intake, Filter::Active) => L("Downloading", "Качаются"),
-        (Kind::Intake, Filter::Waiting) => L("Waiting", "Ждут"),
+        (Kind::Intake, Filter::Waiting) => L("Stopped", "Стоят"),
         (_, Filter::Done) => L("Completed", "Завершены"),
         (_, Filter::Attention) => L("Errors", "Ошибки"),
     }
@@ -298,7 +298,7 @@ pub fn sort_label(k: SortKey) -> &'static str {
             Column::Peers => L("By peers", "по пирам"),
             Column::Seeds => L("By seeds", "по сидам"),
             Column::Uploaded => L("By bytes sent", "по объёму отданного"),
-            Column::Downloaded => L("By bytes received", "по принятому"),
+            Column::Downloaded => L("By bytes received", "по скачанному"),
             Column::Left => L("By bytes left", "по остатку"),
             Column::Eta => L("By time left", "по времени до конца"),
             Column::Category => L("By category", "по категории"),
@@ -472,7 +472,7 @@ pub fn filter_label_in(scope: Option<Kind>, f: Filter) -> &'static str {
     match (scope, f) {
         (Some(k), f) => filter_label(k, f),
         (None, Filter::Active) => L("Active", "Активные"),
-        (None, Filter::Waiting) => L("Waiting", "Ждут"),
+        (None, Filter::Waiting) => L("Stopped", "Стоят"),
         (None, f) => filter_label(Kind::Intake, f),
     }
 }

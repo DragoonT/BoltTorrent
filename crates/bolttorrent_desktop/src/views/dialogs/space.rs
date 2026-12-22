@@ -431,6 +431,7 @@ impl SpaceView {
         let view = cx.entity().downgrade();
         let question = Confirm {
             title,
+            about: None,
             text,
             ok: L("Delete", "Удалить").to_owned(),
             danger: !bin,
@@ -1045,7 +1046,7 @@ impl Render for SpaceView {
         dialog(
             Frame {
                 id: "space",
-                width: 640.,
+                width: super::LIST_W,
                 title: L("Free up space", "Освободить место").into(),
                 sub: None,
                 body,

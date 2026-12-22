@@ -197,8 +197,8 @@ fn more_actions(after: AfterDone, air: bool, say: &Say) -> Vec<Command<PaletteAc
     let mut out: Vec<Command<PaletteAction>> = vec![
         (
             "history",
-            L("Open the event journal", "Открыть журнал событий").to_owned(),
-            "events journal history adapter tracker события журнал история",
+            L("Open the event log", "Открыть журнал событий").to_owned(),
+            "events journal log history adapter tracker события журнал история",
             Some("Ctrl+Shift+E"),
             PaletteAction::Events,
         ),
@@ -337,7 +337,7 @@ pub(crate) fn selection_commands(t: &Torrent, many: bool) -> Vec<Command<RowAct>
         (
             "square-pen",
             L("Category, tags, limits…", "Категория, метки, пределы…").to_owned(),
-            "category tags limits edit speed options категория метки пределы скорость параметры опции",
+            "category tags limits edit speed options категория метки пределы лимит лимиты скорость параметры опции",
             Some("Alt+Enter"),
             RowAct::Edit,
         ),
@@ -876,16 +876,16 @@ impl PaletteView {
             Lang::Ru => format!("Что починить: {}", super::fixes::count_text(fixes_n)),
         };
         let pause_all = match m.scope() {
-            None => L("Pause all", "Поставить всё на паузу").to_owned(),
+            None => L("Pause all", "Приостановить все").to_owned(),
             Some(k) => format!(
                 "{}: {}",
-                L("Pause all", "Поставить всё на паузу"),
+                L("Pause all", "Приостановить все"),
                 m.kind_name(k)
             ),
         };
         let resume_all = match m.scope() {
-            None => L("Resume all", "Возобновить всё").to_owned(),
-            Some(k) => format!("{}: {}", L("Resume all", "Возобновить всё"), m.kind_name(k)),
+            None => L("Resume all", "Продолжить все").to_owned(),
+            Some(k) => format!("{}: {}", L("Resume all", "Продолжить все"), m.kind_name(k)),
         };
         // A tab a network has its key; what the tiles tell of has none.
         let net_key = |t: TabId| if tabs.merged { None } else { key_of(t) };
@@ -979,12 +979,9 @@ impl PaletteView {
             (
                 if quiet_on { "rocket" } else { "feather" },
                 if quiet_on {
-                    L(
-                        "Disable Quiet speed mode (Full speed)",
-                        "Выключить тихий режим (полная скорость)",
-                    )
+                    L("Turn off Quiet mode", "Выключить тихий режим")
                 } else {
-                    L("Enable Quiet speed mode", "Включить тихий режим скорости")
+                    L("Turn on Quiet mode", "Включить тихий режим")
                 },
                 "quiet full speed cap тихий полная скорость",
                 Some("Ctrl+Shift+Q"),
@@ -1158,8 +1155,8 @@ impl PaletteView {
             ),
             (
                 "telescope",
-                L("Search for torrents…", "Найти торрент…"),
-                "search tracker indexer plugin поиск трекер плагин",
+                L("Find torrents…", "Найти торрент…"),
+                "search for torrents tracker indexer plugin поиск торрентов трекер плагин индексатор",
                 Some("Ctrl+K"),
                 PaletteAction::OpenSearch,
             ),
@@ -1189,8 +1186,8 @@ impl PaletteView {
             ),
             (
                 "scroll-text",
-                L("Open App Log", "Открыть журнал программы"),
-                "log debug errors журнал лог",
+                L("Open the technical log", "Открыть технический журнал"),
+                "app program log debug errors журнал программы лог",
                 Some("Ctrl+L"),
                 PaletteAction::OpenLogs,
             ),
@@ -1204,14 +1201,14 @@ impl PaletteView {
             (
                 "pause",
                 &pause_all,
-                "pause stop all пауза все",
+                "pause stop all пауза поставить на паузу всё остановить",
                 Some("Ctrl+Alt+P"),
                 PaletteAction::PauseAll(m.scope()),
             ),
             (
                 "play",
                 &resume_all,
-                "resume start all продолжить возобновить",
+                "resume start all продолжить возобновить запустить всё",
                 Some("Ctrl+Alt+R"),
                 PaletteAction::ResumeAll(m.scope()),
             ),

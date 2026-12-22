@@ -512,7 +512,7 @@ fn the_keys_at_hand_open_and_close_with_a_key(cx: &mut TestAppContext) {
         w.keys("escape");
         // Every line has its words, all of them in Settings' list.
         let all: Vec<&str> =
-            crate::views::settings::key_groups().iter().flat_map(|(_, l)| l.iter().map(|(k, _)| *k)).collect();
+            crate::views::settings::key_groups(2).iter().flat_map(|(_, l)| l.iter().map(|(k, _)| *k)).collect();
         let now = list(&mut w);
         assert_eq!(now.len(), 4, "{look:?}");
         for l in now.iter().flat_map(|(_, l)| l) {

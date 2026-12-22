@@ -63,28 +63,35 @@ fn verdict(t: &Torrent, dht: bool) -> String {
         .to_owned();
     }
     if !matches!(t.state, StateName::Seeding | StateName::Downloading | StateName::Checking) {
-        return L("They are not asked while it stands.", "Пока раздача стоит, их не спрашиваем.")
-            .to_owned();
+        return if t.state == StateName::Paused {
+            L("Not contacted while paused.", "На паузе трекеры не опрашиваются.")
+        } else {
+            L("Not contacted now.", "Сейчас трекеры не опрашиваются.")
+        }
+        .to_owned();
     }
     let s = tracker_summary(&t.trackers);
     match s.state {
         TrackerState::Working if s.working == n && n > 1 => {
-            l2(format!("All {n} answer."), format!("Отвечают все {n}."))
+            let of = plural(n as u64, [""; 2], ["трекер", "трекера", "трекеров"]);
+            l2(format!("All {n} trackers respond."), format!("Все {n} {of} отвечают."))
         }
-        TrackerState::Working if n > 1 => l2(
-            format!("{} of {n} answer.", s.working),
-            format!("Отвечают {} из {n}.", s.working),
-        ),
-        TrackerState::Working => L("It answers.", "Отвечает.").to_owned(),
+        TrackerState::Working if n > 1 => {
+            let k = s.working;
+            let answer = plural(k as u64, [""; 2], ["Отвечает", "Отвечают", "Отвечают"]);
+            let of = plural(k as u64, [""; 2], ["трекер", "трекера", "трекеров"]);
+            l2(format!("{k} of {n} trackers respond."), format!("{answer} {k} {of} из {n}."))
+        }
+        TrackerState::Working => L("The tracker responds.", "Трекер отвечает.").to_owned(),
         TrackerState::Updating => L("Asking them…", "Спрашиваем…").to_owned(),
         TrackerState::NotContacted => {
-            L("Not asked yet.", "Их ещё не спрашивали.").to_owned()
+            L("Not contacted yet.", "Ещё не опрашивались.").to_owned()
         }
         TrackerState::NotWorking | TrackerState::Disabled if n > 1 => {
-            L("None of them answers.", "Ни один не отвечает.").to_owned()
+            L("No tracker responds.", "Ни один трекер не отвечает.").to_owned()
         }
         TrackerState::NotWorking | TrackerState::Disabled => {
-            L("It does not answer.", "Не отвечает.").to_owned()
+            L("The tracker does not respond.", "Трекер не отвечает.").to_owned()
         }
     }
 }
@@ -567,18 +574,21 @@ mod tests {
         t.private = true;
         assert!(verdict(&t, true).contains("закрытая"));
         for (trackers, said) in [
-            (vec![good.clone()], "Отвечает."),
-            (vec![good.clone(), good.clone()], "Отвечают все 2."),
-            (vec![good.clone(), bad.clone(), bad.clone()], "Отвечают 1 из 3."),
-            (vec![bad.clone()], "Не отвечает."),
-            (vec![bad.clone(), bad], "Ни один не отвечает."),
-            (vec![tr()], "Их ещё не спрашивали."),
+            (vec![good.clone()], "Трекер отвечает."),
+            (vec![good.clone(), good.clone()], "Все 2 трекера отвечают."),
+            (vec![good.clone(), bad.clone(), bad.clone()], "Отвечает 1 трекер из 3."),
+            (vec![good.clone(), good.clone(), bad.clone()], "Отвечают 2 трекера из 3."),
+            (vec![bad.clone()], "Трекер не отвечает."),
+            (vec![bad.clone(), bad], "Ни один трекер не отвечает."),
+            (vec![tr()], "Ещё не опрашивались."),
         ] {
             t.trackers = trackers;
             assert_eq!(verdict(&t, true), said);
         }
         t.state = StateName::Paused;
-        assert!(verdict(&t, true).starts_with("Пока раздача стоит"));
+        assert_eq!(verdict(&t, true), "На паузе трекеры не опрашиваются.");
+        t.state = StateName::Queued;
+        assert_eq!(verdict(&t, true), "Сейчас трекеры не опрашиваются.");
         set_lang(Lang::En);
     }
 

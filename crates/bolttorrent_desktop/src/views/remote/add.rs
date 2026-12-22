@@ -445,7 +445,7 @@ impl RemoteScreen {
         dialog(
             Frame {
                 id: "rq-add",
-                width: 560.,
+                width: crate::views::dialogs::FORM_W,
                 title: L("Add to the server", "Добавить на сервер").into(),
                 sub: Some(sub.into()),
                 body: body.into_any_element(),

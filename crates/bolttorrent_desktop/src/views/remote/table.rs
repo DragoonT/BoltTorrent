@@ -355,7 +355,7 @@ impl RemoteScreen {
             Col::Queue => if t.queue > 0 { soft(t.queue.to_string()) } else { none() },
             Col::Name => {
                 let room = if tablo { w - ICON - ICON_GAP } else { w };
-                let cut = cl::text_w(window, &t.name, theme::fs(12.5).as_f32()) > room;
+                let cut = cl::figures_w(window, &t.name, theme::fs(12.5).as_f32()) > room;
                 let name = t.name.clone();
                 let name = div()
                     .id(SharedString::from(format!("rq-name-{}", t.hash)))

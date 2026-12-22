@@ -30,9 +30,6 @@ use super::{
 const BARS_H: f32 = 84.;
 const LOW_H: f32 = 56.;
 const LOW_WINDOW: f32 = 720.;
-/// A download that has only begun shows this many minutes at least: one bar in a box of thirty
-/// looks as if something were missing.
-const FEWEST: usize = 10;
 
 /// What is known of a torrent's traffic one way.
 #[derive(Clone, Copy, Default)]
@@ -46,8 +43,6 @@ struct Past<'a> {
     days: Option<&'a UploadDays>,
     /// More came than is counted (`Received::at_least`).
     at_least: bool,
-    /// A wide place: the whole half hour, however young the download is.
-    wide: bool,
 }
 
 /// The chart of a span, ready to draw.
@@ -79,10 +74,6 @@ impl Past<'_> {
                         *x = 0;
                     }
                 }
-                if self.receiving && !self.wide {
-                    let first = v.iter().position(|x| *x > 0).unwrap_or(n);
-                    v.drain(..first.min(n.saturating_sub(FEWEST)));
-                }
                 Some(v)
             }
         }
@@ -103,25 +94,25 @@ impl Past<'_> {
     /// Nothing moved in it.
     fn quiet(&self, span: ChartSpan) -> &'static str {
         match (self.receiving, span) {
-            (true, ChartSpan::Day) => L("Nothing came in the last day", "За сутки ничего не пришло"),
+            (true, ChartSpan::Day) => L("Nothing received in the last day", "За сутки ничего не скачано"),
             (true, ChartSpan::Week) => {
-                L("Nothing came in the last week", "За неделю ничего не пришло")
+                L("Nothing received in the last week", "За неделю ничего не скачано")
             }
             (true, ChartSpan::Month) => {
-                L("Nothing came in the last month", "За месяц ничего не пришло")
+                L("Nothing received in the last month", "За месяц ничего не скачано")
             }
-            (true, _) => L("Nothing came in the last half hour", "За полчаса ничего не пришло"),
+            (true, _) => L("Nothing received in the last half hour", "За полчаса ничего не скачано"),
             (false, ChartSpan::Day) => {
-                L("Nothing went out in the last day", "За сутки ничего не ушло")
+                L("Nothing sent in the last day", "За сутки ничего не отдано")
             }
             (false, ChartSpan::Week) => {
-                L("Nothing went out in the last week", "За неделю ничего не ушло")
+                L("Nothing sent in the last week", "За неделю ничего не отдано")
             }
             (false, ChartSpan::Month) => {
-                L("Nothing went out in the last month", "За месяц ничего не ушло")
+                L("Nothing sent in the last month", "За месяц ничего не отдано")
             }
             (false, _) => {
-                L("Nothing went out in the last half hour", "За полчаса ничего не ушло")
+                L("Nothing sent in the last half hour", "За полчаса ничего не отдано")
             }
         }
     }
@@ -354,7 +345,7 @@ impl DetailsView {
 
     /// `color`: of the way it goes.
     pub(super) fn traffic(&self, t: &Torrent, color: Hsla, tall: f32, p: &Palette) -> AnyElement {
-        let past = Past { wide: true, ..self.past(t) };
+        let past = self.past(t);
         let span = self.chart.unwrap_or_else(|| past.opens_on());
         chart_of(&past, span, (color.opacity(0.55), color), tall, p)
     }
@@ -431,22 +422,19 @@ mod tests {
         Past { receiving: true, now: 1_800_000_000, minutes, ..Past::default() }
     }
 
-    /// A download four minutes old has ten minutes of axis, not a box of thirty with a bar in
-    /// its corner; one that goes on for long has them all.
+    /// «30 мин» is half an hour, however young the download is.
     #[test]
-    fn a_young_download_has_a_short_axis() {
+    fn a_young_download_has_the_half_hour_it_says() {
         let _g = TEST_LOCK.lock();
         set_lang(Lang::Ru);
         let mut m = [0u64; 30];
         m[26..].copy_from_slice(&[60 * MB, 120 * MB, 180 * MB, 30 * MB]);
         let b = past(&m).bars(ChartSpan::HalfHour).unwrap();
-        assert_eq!(b.vals.len(), 10);
-        assert_eq!(b.axis, ["10 мин назад", "5", "сейчас"]);
+        assert_eq!(b.vals.len(), 30);
+        assert_eq!(b.axis, ["30 мин назад", "15", "сейчас"]);
         assert_eq!(b.caption, "За 4 мин 390\u{a0}МБ, в среднем 1,6\u{a0}МБ/с");
-        assert_eq!(b.tips[7], "2–3 мин назад: 2,0\u{a0}МБ/с");
-        assert_eq!(b.tips[9], format!("последняя минута: {}", bytes(30 * MB)));
-        let full = [MB; 30];
-        assert_eq!(past(&full).bars(ChartSpan::HalfHour).unwrap().vals.len(), 30);
+        assert_eq!(b.tips[27], "2–3 мин назад: 2,0\u{a0}МБ/с");
+        assert_eq!(b.tips[29], format!("последняя минута: {}", bytes(30 * MB)));
         // The first minute: no average of it yet.
         let mut one = [0u64; 30];
         one[29] = 5 * MB;
@@ -479,7 +467,7 @@ mod tests {
         let p = Past { hours: &hours, at_least: true, ..past(&[]) };
         let said = p.bars(ChartSpan::Day).unwrap().caption;
         assert!(said.starts_with("at least 40.0\u{a0}MB in the last day"), "{said}");
-        assert_eq!(p.quiet(ChartSpan::Week), "Nothing came in the last week");
+        assert_eq!(p.quiet(ChartSpan::Week), "Nothing received in the last week");
         assert!(p.bars(ChartSpan::HalfHour).is_none(), "not loaded");
         // What went out before the torrent was added is not its own.
         let m = [MB; 30];

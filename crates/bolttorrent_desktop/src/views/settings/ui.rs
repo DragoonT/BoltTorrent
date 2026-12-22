@@ -2306,10 +2306,10 @@ pub fn file_control(
 }
 
 /// The width of a field that holds a path, with the button after it.
-const PATH_W: f32 = 312.;
+const PATH_W: f32 = 360.;
 
 /// `.c-path` with its icon, what an empty one says and its tail: a quiet icon button (×, or
-/// open) inside the field, only when there is one. So «Обзор…» always ends the row, and the
+/// open) inside the field, only when there is one. So the button always ends the row, and the
 /// paths of a card line up.
 fn path_control(
     id: &str,
@@ -2324,6 +2324,11 @@ fn path_control(
         let which = if glyph == "x" { "clear" } else { glyph };
         field_btn(format!("{id}-{which}"), glyph, label, p).on_click(f)
     });
+    let pick = if icon == "file" {
+        L("Choose file…", "Выбрать файл…")
+    } else {
+        L("Choose folder…", "Выбрать папку…")
+    };
     // What an empty field says may be a path too (the Python that was found).
     let whole = path.or(Some(empty).filter(|e| e.contains(['\\', '/'])));
     let value = div()
@@ -2363,7 +2368,7 @@ fn path_control(
         .gap(px(6.))
         .child(value)
         .child(
-            button(SharedString::from(format!("{id}-pick")), None, L("Browse…", "Обзор…"), p)
+            button(SharedString::from(format!("{id}-pick")), None, pick, p)
                 .on_click(browse),
         )
 }

@@ -438,11 +438,11 @@ fn unlimited_text(m: &AppModel, hashes: &[String]) -> Option<String> {
     Some(match (m.torrent(first), hashes.len()) {
         (Some(t), 1) => l2(
             format!("“{}” seeds on with no limit. You can set a new one in its options", t.name),
-            format!("«{}» раздаётся дальше, без лимита. Новый можно задать в её настройках", t.name),
+            format!("«{}» раздаётся дальше, без предела. Новый можно задать в её настройках", t.name),
         ),
         (_, n) => l2(
             format!("Seeding on with no limit: {n}"),
-            format!("Раздаются дальше, без лимита: {n}"),
+            format!("Раздаются дальше, без предела: {n}"),
         ),
     })
 }

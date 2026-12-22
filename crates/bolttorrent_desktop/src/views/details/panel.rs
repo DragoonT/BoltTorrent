@@ -137,7 +137,7 @@ fn status(t: &Torrent, place: Option<u32>, p: &Palette) -> (Hsla, bool, String, 
         StateName::Loading => (
             p.text_2,
             false,
-            L("Waiting to load", "Ещё не открыт").into(),
+            L("Waiting to load", "Ещё не открыта").into(),
             L("the list loads in steps", "список открывается по частям").into(),
         ),
         StateName::Queued => (
@@ -296,13 +296,14 @@ fn row_with(
 }
 
 /// A value and a quieter tail: "41 GB · 3.4 copies".
-fn val(main: String, tail: Option<String>, p: &Palette) -> Div {
-    div()
-        .flex()
-        .flex_wrap()
-        .gap_x(px(4.))
-        .child(main)
-        .when_some(tail, |d, t| d.child(div().max_w_full().text_color(p.text_3).child(t)))
+/// When it was added: how long ago within a day, the date alone further back. Together they said
+/// the day twice («вт, 22 дек · сегодня в 07:49»).
+fn added_words(at: u64, now: u64) -> String {
+    if now.saturating_sub(at) < 86_400 {
+        ago(at, now)
+    } else {
+        crate::format::day(local(at).date_naive())
+    }
 }
 
 /// A line of a section with buttons at its end. In a column this narrow (`tight`) the label
@@ -896,7 +897,8 @@ impl DetailsView {
             let one_line = STATUS_DOT + 2. * STATUS_GAP
                 + text_width(window, &word, size, FontWeight::SEMIBOLD)
                 + figures_width(window, &format!("· {rest}"), size, FontWeight::NORMAL);
-            let split = !rest.is_empty() && one_line > room;
+            // Each of the two is laid out in whole pixels.
+            let split = !rest.is_empty() && one_line + 2. > room;
             if split {
                 self.status_split = Some(key);
             }
@@ -1953,7 +1955,7 @@ impl DetailsView {
                     .text_color(p.text_3)
                     .child(l2(
                         format!("At {} seeding stops: the limit is in Options", ratio(l)),
-                        format!("На\u{a0}{} раздача остановится: предел задан в\u{a0}«Опциях»", ratio(l)),
+                        format!("На\u{a0}{} раздача остановится: предел задан в\u{a0}«Параметрах»", ratio(l)),
                     )),
             )
         });
@@ -2176,22 +2178,7 @@ impl DetailsView {
                 .into_any_element(),
             );
         }
-        let added = local(t.added_unix);
-        // "3 h ago" says something the date does not; a day further back it would only say
-        // the date again ("Wed, 9 Dec · Wed at 01:12").
-        let fresh = now.saturating_sub(t.added_unix) < 86_400;
-        items.push(
-            row(
-                L("Added", "Добавлена"),
-                val(
-                    crate::format::day(added.date_naive()),
-                    fresh.then(|| format!("· {}", ago(t.added_unix, now))),
-                    p,
-                ),
-                p,
-            )
-            .into_any_element(),
-        );
+        items.push(row(L("Added", "Добавлена"), added_words(t.added_unix, now), p).into_any_element());
         if let Some(at) = t.finished_unix.filter(|_| t.kind == Kind::Intake) {
             items.push(row(L("Downloaded", "Скачана"), ago(at, now), p).into_any_element());
         }
@@ -2401,7 +2388,7 @@ impl DetailsView {
         if let Some(files) = self.files.as_ref().filter(|f| f.len() > 1) {
             items.push(self.files_row(t, files, p, cx));
         }
-        sec(L("Where it lies", "Где лежит"), None, top, p)
+        sec(L("Location", "Где лежит"), None, top, p)
             .child(rows(items, p))
             .into_any_element()
     }
@@ -2470,7 +2457,7 @@ impl DetailsView {
             let d = local(at);
             items.push(
                 row(
-                    L("Created", "Создан"),
+                    L("Created", "Создана"),
                     format!(
                         "{} {}",
                         crate::format::day(d.date_naive()),
@@ -2482,7 +2469,7 @@ impl DetailsView {
             );
         }
         if let Some(by) = &info.created_by {
-            items.push(row(L("Created with", "Чем создан"), by.clone(), p).into_any_element());
+            items.push(row(L("Created with", "Чем создана"), by.clone(), p).into_any_element());
         }
         let pieces = count(
             u64::from(info.pieces),
@@ -2501,12 +2488,8 @@ impl DetailsView {
         if t.web_seeds > 0 {
             items.push(
                 row(
-                    L("Web seeds", "Веб-сиды"),
-                    count(
-                        u64::from(t.web_seeds),
-                        ["HTTP source", "HTTP sources"],
-                        ["HTTP-источник", "HTTP-источника", "HTTP-источников"],
-                    ),
+                    L("HTTP sources", "HTTP-источники"),
+                    t.web_seeds.to_string(),
                     p,
                 )
                 .into_any_element(),
@@ -2514,7 +2497,7 @@ impl DetailsView {
         }
         if info.private {
             let what = L("yes: no DHT and no peer exchange", "да: без DHT и обмена пирами");
-            items.push(row(L("Private", "Закрытый"), what, p).into_any_element());
+            items.push(row(L("Private", "Закрытая"), what, p).into_any_element());
         }
         for (k, v) in super::v2::v2_facts(&t.info_hash, info) {
             items.push(row(k, v, p).into_any_element());
@@ -2628,6 +2611,20 @@ fn tabs_beside_more(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_day_it_was_added_is_said_once() {
+        let _g = crate::i18n::TEST_LOCK.lock();
+        crate::i18n::set_lang(crate::i18n::Lang::Ru);
+        let now = 1_800_000_000;
+        let days = |s: &str| ["сегодня", "вчера", "янв"].iter().filter(|d| s.contains(**d)).count();
+        for back in [10, 600, 3 * 3600, 20 * 3600, 5 * 86_400] {
+            let said = added_words(now - back, now);
+            assert!(days(&said) <= 1 && !said.contains('·'), "{said}");
+        }
+        assert!(added_words(now - 3 * 3600, now).contains(" в "), "the hour, while it says something");
+        crate::i18n::set_lang(crate::i18n::Lang::En);
+    }
 
     #[test]
     fn a_peer_goes_by_its_address_without_the_port() {

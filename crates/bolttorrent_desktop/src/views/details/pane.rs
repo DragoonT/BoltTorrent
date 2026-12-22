@@ -352,7 +352,7 @@ impl DetailsView {
             if picked.len() > 1 {
                 let w = self.pane_width(window, cx);
                 let list: Vec<&Torrent> = picked.iter().collect();
-                return crate::views::classic::many::render(&m, &list, w, &p, cx);
+                return crate::views::classic::many::render(&m, &list, w, &p, window, cx);
             }
         }
         if tab == PaneTab::Options {
@@ -687,7 +687,7 @@ impl DetailsView {
                         cx,
                     );
                 }),
-            Fact::new("pane-added", L("Added", "Добавлен"), ago(t.added_unix, now)),
+            Fact::new("pane-added", L("Added", "Добавлена"), ago(t.added_unix, now)),
             Fact::new("pane-seeding", L("Seeding time", "Время раздачи"), seeding),
             Fact::new("pane-pieces-all", L("Pieces", "Куски"), pieces).help(
                 Explain::new("pane-pieces", &[Term::Piece], p).note(L(
@@ -836,21 +836,21 @@ impl DetailsView {
             if let Some(at) = i.creation_unix {
                 let d = local(at);
                 let at = format!("{} {}", day(d.date_naive()), d.year());
-                made.push(Fact::new("pane-created", L("Created", "Создан"), at));
+                made.push(Fact::new("pane-created", L("Created", "Создана"), at));
             }
             if let Some(by) = i.created_by.clone().filter(|b| !b.is_empty()) {
-                made.push(Fact::new("pane-created-by", L("Created with", "Чем создан"), by));
+                made.push(Fact::new("pane-created-by", L("Created with", "Чем создана"), by));
             }
             let private = if i.private {
                 L("yes: no DHT, no PEX", "да: без DHT и PEX")
             } else {
                 L("no", "нет")
             };
-            rest.push(Fact::new("pane-private", L("Private", "Закрытый"), private.to_owned()));
+            rest.push(Fact::new("pane-private", L("Private", "Закрытая"), private.to_owned()));
         }
         if t.web_seeds > 0 {
             let n = t.web_seeds.to_string();
-            rest.push(Fact::new("pane-web-seeds", L("Web seeds", "Веб-сиды"), n));
+            rest.push(Fact::new("pane-web-seeds", L("HTTP sources", "HTTP-источники"), n));
         }
         if let Some(i) = &self.info {
             let v2 = super::v2::v2_facts(&t.info_hash, i);
@@ -966,7 +966,7 @@ impl DetailsView {
         let live = rows.iter().filter(|x| x.state == "live").count();
         let all = self.peers_all;
         let h = t.info_hash.clone();
-        let k = p.k;
+        let k = p.k_text();
         let head = div()
             .min_h(px(34.))
             .px(px(16.))

@@ -93,6 +93,7 @@ impl SpaceView {
         let folder = folder.to_owned();
         let question = Confirm {
             title,
+            about: None,
             text,
             ok: L("Move", "Перенести").to_owned(),
             danger: false,

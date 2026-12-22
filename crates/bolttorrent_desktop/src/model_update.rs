@@ -191,6 +191,7 @@ impl AppModel {
         self.win.confirm = Some(if can_move {
             Confirm {
                 title: title.to_owned(),
+                about: None,
                 text: L(
                     "It runs from the disk image and can't update itself there. It will move to Applications, open from there and eject the image. Your torrents and settings stay.",
                     "Он запущен с\u{a0}образа диска и\u{a0}обновляться там не\u{a0}может. BoltTorrent переместит себя в\u{a0}«Программы», откроется оттуда и\u{a0}извлечёт образ. Раздачи и\u{a0}настройки останутся.",
@@ -204,6 +205,7 @@ impl AppModel {
         } else {
             Confirm {
                 title: title.to_owned(),
+                about: None,
                 text: L(
                     "It runs from the disk image and can't update itself there. Quit it, drag it to Applications in the image's window and open it from there.",
                     "Он запущен с\u{a0}образа диска и\u{a0}обновляться там не\u{a0}может. Завершите его, перетащите в\u{a0}«Программы» в\u{a0}окне образа и\u{a0}откройте оттуда.",

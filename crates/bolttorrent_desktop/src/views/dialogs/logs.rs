@@ -24,7 +24,7 @@ use crate::{
     format::{clock, day},
     i18n::{L, Lang, lang},
     model::{AppModel, SettingsSection, ToastAction, ToastTone},
-    present::{EventTone, event_text, event_tone},
+    present::{EventTone, event_icon, event_text, event_tone},
     theme::{self, Palette, glyph},
     views::dialogs::{
         Btn, DialogFocus, Frame, Shown, Size, btn, dialog, glyph_el, scroll_thumb, svg_btn, tip,
@@ -176,6 +176,18 @@ pub struct LogsView {
 
 /// The newest lines drawn at first, and how many more each «Show earlier» adds.
 const LOG_PAGE: usize = 300;
+
+/// The colour and the sign of an event, here and in the journal beside the list.
+pub(crate) fn event_sign(e: &EngineEvent, p: &Palette) -> (Hsla, &'static str) {
+    let c = match event_tone(e) {
+        EventTone::Red => p.red,
+        EventTone::Amber => p.amber,
+        EventTone::Green => p.green,
+        EventTone::Blue => p.blue,
+        EventTone::Gray => p.text_3,
+    };
+    (c, event_icon(e.kind))
+}
 
 impl LogsView {
     pub fn new(model: Entity<AppModel>, cx: &mut Context<Self>) -> Self {
@@ -402,13 +414,7 @@ impl LogsView {
         cx: &mut Context<Self>,
     ) -> gpui_kit::Div {
         let e = entry.newest();
-        let (c, svg) = match event_tone(e) {
-            EventTone::Red => (p.red, "triangle-alert"),
-            EventTone::Amber => (p.amber, "triangle-alert"),
-            EventTone::Green => (p.green, "circle-check"),
-            EventTone::Blue => (p.blue, "circle-arrow-down"),
-            EventTone::Gray => (p.text_3, "info"),
-        };
+        let (c, svg) = event_sign(e, p);
         let tab = match e.scope {
             Some(Kind::Air) => L("Air", "Эфир"),
             Some(Kind::Intake) => L("Downloads", "Загрузки"),
@@ -630,7 +636,7 @@ impl LogsView {
         let (label, question) = if whole {
             (
                 L("Clear all…", "Очистить всё…"),
-                L("Clear the event journal?", "Очистить журнал событий?"),
+                L("Clear the event log?", "Очистить журнал событий?"),
             )
         } else {
             (
@@ -645,8 +651,9 @@ impl LogsView {
                 model.update(cx, |m, cx| {
                     let question = Confirm {
                         title: question.into(),
+                        about: None,
                         text: L(
-                            "The entries leave the journals but are not deleted: the charts, Health and Awards go on counting them.",
+                            "The entries leave the logs but are not deleted: the charts, Health and Awards go on counting them.",
                             "Записи уйдут из журналов, но не удалятся: графики, «Здоровье» и «Награды» по-прежнему их учитывают.",
                         )
                         .into(),
@@ -683,7 +690,7 @@ impl LogsView {
         if shown.is_empty() {
             rows = rows.child(if none_at_all {
                 empty_note(
-                    L("No peers refused", "Отказов пока нет"),
+                    L("No blocked peers yet", "Заблокированных пока нет"),
                     L(
                         "Addresses banned in Settings → Privacy show up here when the engine turns them away.",
                         "Здесь появятся адреса, запрещённые в настройках, раздел «Приватность», когда движок им откажет.",
@@ -1079,7 +1086,7 @@ impl Render for LogsView {
         for (id, label, on) in [
             ("pg-events", L("Events", "События"), events),
             ("pg-log", L("Technical", "Технический"), log_page),
-            ("pg-peers", L("Refused", "Отказано"), peers),
+            ("pg-peers", L("Blocked", "Заблокированные"), peers),
         ] {
             // Who bans nobody never sees the page of the refused.
             if id == "pg-peers" && !refused {
@@ -1216,17 +1223,6 @@ impl Render for LogsView {
             )
             .on_click(cx.listener(|this, _, _, cx| this.copy(cx)))
             .into_any_element(),
-            btn(
-                "logs-close",
-                Btn::Ghost,
-                Size::Md,
-                None,
-                L("Close", "Закрыть"),
-                false,
-                &p,
-            )
-            .on_click(cx.listener(|this, _, window, cx| this.close(window, cx)))
-            .into_any_element(),
         ];
 
         if log_page && total > 0 {
@@ -1240,8 +1236,8 @@ impl Render for LogsView {
                 &p,
             )
             .tooltip(tip(L(
-                "The version, the system and the last 200 lines, ready for GitHub. Names of torrents, addresses and folders are taken out",
-                "Версия, система и последние 200 строк в готовом для GitHub виде. Без названий торрентов, адресов и папок",
+                "The version, your system and the last 200 lines, ready for GitHub, without names of torrents, addresses or folders",
+                "Версия, система и последние 200 строк для GitHub, без названий раздач, адресов и папок",
             )))
             .on_click(cx.listener(|this, _, _, cx| this.copy_report(cx)));
             footer.insert(3, report.into_any_element());
@@ -1318,7 +1314,7 @@ impl Render for LogsView {
         dialog(
             Frame {
                 id: "logs",
-                width: 980.,
+                width: super::TABLE_W,
                 title: L("Log", "Журнал").into(),
                 sub: Some(
                     if peers {
@@ -1330,12 +1326,12 @@ impl Render for LogsView {
                         if air_on {
                             L(
                                 "What happened to the VPN adapter and the torrents. Click an entry to see its torrent.",
-                                "Что происходило с адаптером VPN и торрентами. Щёлкните запись, чтобы открыть её торрент.",
+                                "Что происходило с адаптером VPN и раздачами. Щёлкните запись, чтобы открыть раздачу.",
                             )
                         } else {
                             L(
                                 "What happened to the torrents. Click an entry to see its torrent.",
-                                "Что происходило с торрентами. Щёлкните запись, чтобы открыть её торрент.",
+                                "Что происходило с раздачами. Щёлкните запись, чтобы открыть раздачу.",
                             )
                         }
                     } else {

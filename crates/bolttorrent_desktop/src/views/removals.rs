@@ -138,13 +138,13 @@ fn question_for(
     let size = bytes(list.iter().map(|t| t.selected_bytes).sum());
     let many = |n: usize| count(n as u64, ["download", "downloads"], ["загрузку", "загрузки", "загрузок"]);
     let (title, what) = match (list.as_slice(), lang()) {
-        ([one], Lang::En) => (
+        ([_], Lang::En) => (
             if files { "Delete the download with its files?" } else { "Remove the download from the list?" }.to_owned(),
-            format!("“{}”, {size}. It has already reached this limit, so it goes at once.", one.name),
+            format!("{size}. It has already reached this limit, so it goes at once."),
         ),
-        ([one], Lang::Ru) => (
+        ([_], Lang::Ru) => (
             if files { "Удалить загрузку вместе с\u{a0}файлами?" } else { "Убрать загрузку из\u{a0}списка?" }.to_owned(),
-            format!("«{}», {size}. Она уже дошла до\u{a0}этого предела, поэтому уйдёт сразу.", one.name),
+            format!("{size}. Она уже дошла до\u{a0}этого предела, поэтому уйдёт сразу."),
         ),
         (list, Lang::En) => (
             match files {
@@ -162,9 +162,14 @@ fn question_for(
         ),
     };
     let text = format!("{what}{}", files_go(files, bin, list.len() == 1));
+    let about = match list.as_slice() {
+        [one] => Some(one.name.clone()),
+        _ => None,
+    };
     let tx = RefCell::new(Some(tx));
     m.win.confirm = Some(Confirm {
         title,
+        about,
         text,
         ok: if files { L("Delete", "Удалить") } else { L("Remove", "Убрать") }.to_owned(),
         danger: files && !bin,
@@ -225,6 +230,7 @@ fn question(
     };
     m.win.confirm = Some(Confirm {
         title,
+        about: None,
         text: format!("{why}{gone}{later}"),
         ok: if files {
             L("Delete", "Удалить")

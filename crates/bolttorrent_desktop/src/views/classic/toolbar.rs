@@ -246,10 +246,10 @@ impl ClassicView {
             ),
             Tool::Search => f(
                 "telescope",
-                L("Search torrents", "Поиск торрентов"),
+                L("Find torrents", "Найти торрент"),
                 L(
-                    "Search for torrents through plugins and indexers",
-                    "Искать торренты через плагины и индексаторы",
+                    "In the Internet Archive and on the sites you add",
+                    "В Архиве Интернета и на сайтах, которые вы добавите",
                 )
                 .to_owned(),
                 true,
@@ -262,8 +262,8 @@ impl ClassicView {
             ),
             Tool::Start => f(
                 "play",
-                L("Start", "Старт"),
-                L("Resume the selected torrents", "Запустить выбранные раздачи").to_owned(),
+                L("Resume", "Продолжить"),
+                L("Resume the selected torrents", "Продолжить выбранные раздачи").to_owned(),
                 can_start,
             ),
             Tool::Pause => f(
@@ -274,9 +274,9 @@ impl ClassicView {
             ),
             Tool::Remove => f(
                 "trash",
-                L("Remove", "Удалить"),
+                L("Remove…", "Убрать…"),
                 key(
-                    L("Remove the selected torrents", "Удалить выбранные раздачи"),
+                    L("Remove the selected torrents", "Убрать выбранные раздачи"),
                     "Del",
                 ),
                 any,
@@ -339,14 +339,14 @@ impl ClassicView {
                     on,
                     ..f(
                         "feather",
-                        L("Quiet upload", "Тихая отдача"),
+                        L("Quiet mode", "Тихий режим"),
                         key(
                             if on {
-                                L("Quiet upload is on", "Тихая отдача включена")
+                                L("Quiet mode is on", "Тихий режим включён")
                             } else {
                                 L(
-                                    "Quiet upload: leave the line to others",
-                                    "Тихая отдача: уступить канал другим",
+                                    "Quiet mode: leave the line to others",
+                                    "Тихий режим: уступить канал другим",
                                 )
                             },
                             "Ctrl+Shift+Q",
@@ -366,8 +366,8 @@ impl ClassicView {
             },
             Tool::Journal => f(
                 "history",
-                L("Event journal", "Журнал событий"),
-                key(L("Event journal", "Журнал событий"), "Ctrl+Shift+E"),
+                L("Event log", "Журнал событий"),
+                key(L("Event log", "Журнал событий"), "Ctrl+Shift+E"),
                 true,
             ),
             Tool::Mini => f(
@@ -948,9 +948,9 @@ impl ClassicView {
             )
             .when(!open, |d| {
                 d.tooltip(tip(match (quiet, lang()) {
-                    (true, Lang::En) => "Quiet upload is on. Click to change the speed limits",
+                    (true, Lang::En) => "Quiet mode is on. Click to change the speed limits",
                     (true, Lang::Ru) => {
-                        "Включена тихая отдача. Нажмите, чтобы сменить пределы скорости"
+                        "Включён тихий режим. Нажмите, чтобы сменить пределы скорости"
                     }
                     (false, Lang::En) => "Speed limits: click to change them",
                     (false, Lang::Ru) => "Пределы скорости: нажмите, чтобы сменить",

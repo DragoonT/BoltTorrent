@@ -671,8 +671,8 @@ impl SettingsView {
         let removing = ui::Group::new(L("Removing", "Удаление"))
             .icon("eraser")
             .about(L(
-                "What “Remove with files” does. Only a download's own files go",
-                "Что делает команда «Удалить с файлами». Посторонние файлы в папке она не трогает",
+                "What “Delete the files too” does. Only a download's own files go",
+                "Что делает галочка «Удалить и файлы». Посторонние файлы в папке она не трогает",
             ))
             .row(remove);
 

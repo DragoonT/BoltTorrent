@@ -814,7 +814,7 @@ impl SettingsView {
             L("Port trackers see", "Порт, который видят трекеры"),
             L(
                 "0: the port BoltTorrent listens on. Set another when the router forwards a different outside port.",
-                "0: порт, который слушает BoltTorrent. Другой нужен, если роутер пробрасывает иной внешний порт",
+                "0: порт, который слушает BoltTorrent. Другой нужен, если внешний порт на роутере другой",
             )
             .to_owned(),
             "0",
@@ -846,7 +846,7 @@ impl SettingsView {
             L("Wait for trackers on stop", "Ждать трекеры при остановке"),
             L(
                 "How long a stopped download may take to tell its trackers it left, up to 60 s. 0: it doesn't tell them.",
-                "До 60 с на то, чтобы остановленная загрузка сообщила трекерам, что ушла. 0: не сообщать",
+                "Сколько ждать, пока остановленная раздача сообщит об этом трекерам, до 60\u{a0}с. 0: не сообщать",
             )
             .to_owned(),
             "5",

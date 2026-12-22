@@ -76,10 +76,10 @@ fn title(task: Task) -> &'static str {
             "Добавить magnet-ссылку из буфера обмена",
         ),
         Task::Create => L("Share a folder or file…", "Поделиться папкой или файлом…"),
-        Task::Search => L("Search torrents", "Поиск торрентов"),
+        Task::Search => L("Find torrents", "Найти торрент"),
         Task::Rss => L("RSS feeds", "Ленты RSS"),
         Task::PauseAll => L("Pause all", "Приостановить все"),
-        Task::ResumeAll => L("Resume all", "Возобновить все"),
+        Task::ResumeAll => L("Resume all", "Продолжить все"),
         Task::Quiet => L("Quiet mode", "Тихий режим"),
         Task::Quit => L("Quit", "Выход"),
     }
@@ -440,7 +440,7 @@ mod win {
                         .as_ref()
                         .filter(|_| error)
                         .map_or(HICON::default(), |i| i.0);
-                    let label = HSTRING::from(L("Torrent error", "Ошибка торрента"));
+                    let label = HSTRING::from(L("Torrent error", "Ошибка раздачи"));
                     taskbar.SetOverlayIcon(
                         self.hwnd,
                         icon,
@@ -509,7 +509,7 @@ mod win {
             };
             let label = match task {
                 Task::Add => L("Add torrent", "Добавить торрент"),
-                Task::Quiet if quiet => L("Turn quiet mode off", "Выключить тихий режим"),
+                Task::Quiet if quiet => L("Turn off Quiet mode", "Выключить тихий режим"),
                 _ => title(task),
             };
             for (dest, ch) in button.szTip.iter_mut().zip(label.encode_utf16()) {

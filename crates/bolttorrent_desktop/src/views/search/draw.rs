@@ -18,7 +18,7 @@ use crate::{
     theme::{self, KeyStop as _, Palette, glyph},
     views::{
         dialogs::{
-            Btn, DIALOG_EDGE, Frame, Size, btn, dialog, dialog_top, focus_later, glyph_el, tinted,
+            Btn, DIALOG_EDGE, Frame, Size, WINDOW_W, btn, dialog, dialog_top, focus_later, glyph_el, tinted,
             tip, wait,
         },
         have::Have,
@@ -100,7 +100,7 @@ impl Render for SearchView {
         let card = dialog(
             Frame {
                 id: "search",
-                width: 1100.,
+                width: WINDOW_W,
                 title: L("Search", "Поиск").into(),
                 sub: None,
                 body: div()
@@ -216,7 +216,7 @@ impl SearchView {
                 .into_any_element();
         }
         // The card's width less its padding.
-        let body_w = (window.viewport_size().width.as_f32() - 2. * DIALOG_EDGE).min(1100.) - 2. * 24.;
+        let body_w = (window.viewport_size().width.as_f32() - 2. * DIALOG_EDGE).min(WINDOW_W) - 2. * 24.;
         out.child(self.table(&rows, &keys, body_w, window, p, cx)).into_any_element()
     }
 

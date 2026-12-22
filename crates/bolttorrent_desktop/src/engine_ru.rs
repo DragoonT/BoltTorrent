@@ -134,9 +134,9 @@ const SAYS: &[(&str, &str)] = &[
     ),
     (
         "Saved, but the torrent could not switch to the new web seeds. Pause and resume it",
-        "Сохранено, но раздача не перешла на новые веб-сиды. Поставьте её на паузу и продолжите",
+        "Сохранено, но раздача не перешла на новые HTTP-источники. Поставьте её на паузу и продолжите",
     ),
-    ("Air does not use web seeds", "Эфир не берёт веб-сиды"),
+    ("Air does not use web seeds", "Эфир не берёт файлы с HTTP-источников"),
     (
         "they would go around the adapter",
         "они пошли бы мимо адаптера",
@@ -685,7 +685,7 @@ const SAYS: &[(&str, &str)] = &[
     ),
     (
         "The indexer answered with error {}",
-        "Индексатор ответил ошибкой {}",
+        "Место поиска ответило ошибкой {}",
     ),
     ("the address is not valid", "адрес неверный"),
     ("the server answered {}", "сервер ответил {}"),
@@ -721,13 +721,13 @@ const SAYS: &[(&str, &str)] = &[
     ("\"{}\" is not a rule", "«{}» — не правило"),
     (
         "No search indexers are switched on. Add a Jackett or Prowlarr indexer in Settings",
-        "Ни один индексатор не включён. Добавьте Jackett или Prowlarr в настройках",
+        "Все места поиска выключены. Добавьте Jackett или Prowlarr в настройках",
     ),
     (
         "the indexer did not answer in time",
-        "индексатор не ответил вовремя",
+        "ответ не пришёл вовремя",
     ),
-    ("Indexer \"{}\"", "Индексатор «{}»"),
+    ("Indexer \"{}\"", "Место поиска «{}»"),
     (
         "use the http:// address of its Torznab feed",
         "нужен адрес http:// его ленты Torznab",
@@ -977,7 +977,7 @@ mod tests {
             assert_eq!(said, ru.replace("{}", "D7"), "{en:?}");
             // As it comes: with a full stop, and after another reason.
             let after = engine_text(&format!("Torrent error: {}.", en.replace("{}", "D7")));
-            let after = after.strip_prefix("Ошибка торрента: ").expect(en);
+            let after = after.strip_prefix("Ошибка раздачи: ").expect(en);
             assert!(
                 after.to_lowercase() == said.to_lowercase(),
                 "{en:?}: {after}"

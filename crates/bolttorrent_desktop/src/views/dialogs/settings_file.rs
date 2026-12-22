@@ -869,7 +869,7 @@ impl Render for SettingsFileView {
         let card = dialog(
             Frame {
                 id: "settings-file",
-                width: 620.,
+                width: super::LIST_W,
                 title: title.into(),
                 sub: sub.map(Into::into),
                 body,

@@ -80,7 +80,7 @@ impl SettingsView {
         .warn(scheduled_now(s))
         .keywords(LIMIT_WORDS);
         let down = self.num_row(
-            Num::new(Key::Down, L("Download limit", "Предел загрузки"), normal_down)
+            Num::new(Key::Down, L("Download limit", "Предел приёма"), normal_down)
                 .hint(L(
                     "For all downloads together.",
                     "На все загрузки вместе",
@@ -310,7 +310,7 @@ impl SettingsView {
         let down = self.num_row(
             Num::new(
                 Key::SchDown,
-                L("Download on the schedule", "Загрузка по расписанию"),
+                L("Download on the schedule", "Приём по расписанию"),
                 s.down_kib,
             )
             .unit(kbs)

@@ -487,7 +487,7 @@ impl SettingsView {
 
         // ---- speed limits, tags, the names and files it takes ----
         let up_title = L("Upload limit of each download", "Предел отдачи каждой загрузки");
-        let down_title = L("Download limit of each download", "Предел загрузки каждой загрузки");
+        let down_title = L("Download limit of each download", "Предел приёма каждой загрузки");
         for (b, title) in [(CatBox::Up, up_title), (CatBox::Down, down_title)] {
             let key = Key::Cat(b);
             let empty = L("no limit", "без предела");

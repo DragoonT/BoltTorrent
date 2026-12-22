@@ -29,7 +29,7 @@ pub mod thumb;
 pub mod use_folder;
 
 use crate::theme::KeyStop as _;
-use std::{collections::HashSet, path::PathBuf, rc::Rc};
+use std::{cell::Cell, collections::HashSet, path::PathBuf, rc::Rc};
 
 use gpui_kit::{
     Anchor, AnyElement, App, AsyncApp, Bounds, Context, Div, Entity, FocusHandle, FontWeight, Hsla,
@@ -207,6 +207,15 @@ impl DialogFocus {
 pub fn focus_later<V: 'static>(h: FocusHandle, window: &mut Window, cx: &mut Context<V>) {
     window.defer(cx, move |window, cx| window.focus(&h, cx));
 }
+
+/// How wide a dialog is, by what it is: a question, a form of a few boxes, a list or a card with
+/// a long path, the windows with a table (the log, Health) and those with two columns (Search,
+/// RSS).
+pub const QUESTION_W: f32 = 460.;
+pub const FORM_W: f32 = 560.;
+pub const LIST_W: f32 = 640.;
+pub const TABLE_W: f32 = 980.;
+pub const WINDOW_W: f32 = 1100.;
 
 /// The parts of one dialog (`Dialog` of Dialog.tsx).
 pub struct Frame {
@@ -413,7 +422,7 @@ pub fn dialog<V: 'static>(
     cx: &mut Context<V>,
     close: OnClose<V>,
 ) -> AnyElement {
-    dialog_with(f, None, focus, p, window, cx, close, None)
+    dialog_with(f, None, None, focus, p, window, cx, close, None)
 }
 
 /// `dialog` with a button in its header, left of the close button.
@@ -426,7 +435,51 @@ pub fn dialog_acting<V: 'static>(
     cx: &mut Context<V>,
     close: OnClose<V>,
 ) -> AnyElement {
-    dialog_with(f, Some(act), focus, p, window, cx, close, None)
+    dialog_with(f, Some(act), None, focus, p, window, cx, close, None)
+}
+
+/// Where the foot of a dialog stands. A dialog stands in the middle of the window and grows both
+/// ways with what it holds; one whose content comes while the pointer is on its button keeps its
+/// foot in place instead and grows upward (the files of a link, found at last).
+#[derive(Clone, Default)]
+pub struct Foot(Rc<Cell<Option<(Pixels, Pixels)>>>);
+
+impl Foot {
+    /// The foot, if the window is as high as it was then.
+    fn at(&self, window: &Window) -> Option<Pixels> {
+        let h = window.viewport_size().height;
+        self.0.get().filter(|x| x.0 == h).map(|x| x.1)
+    }
+
+    /// Remembers where the foot of the card it is put into was drawn.
+    fn probe(&self) -> impl IntoElement + use<> {
+        let at = self.0.clone();
+        canvas(
+            // Inside the card's hairline.
+            move |b, window, _| at.set(Some((window.viewport_size().height, b.bottom() + px(1.)))),
+            |_, _, _, _| {},
+        )
+        .absolute()
+        .top_0()
+        .left_0()
+        .size_full()
+    }
+}
+
+/// `dialog` that keeps its foot where it stood when `stays` began to hold; `act`: a button in its
+/// header, as in `dialog_acting`.
+#[allow(clippy::too_many_arguments)]
+pub fn dialog_on_foot<V: 'static>(
+    f: Frame,
+    act: Option<AnyElement>,
+    (foot, stays): (&Foot, bool),
+    focus: &FocusHandle,
+    p: &Palette,
+    window: &mut Window,
+    cx: &mut Context<V>,
+    close: OnClose<V>,
+) -> AnyElement {
+    dialog_with(f, act, Some((foot, stays)), focus, p, window, cx, close, None)
 }
 
 /// `dialog` for a question (remove, quit, check again): Enter answers it with its main button
@@ -443,13 +496,14 @@ pub fn question<V: 'static>(
     close: OnClose<V>,
     ok: OnClose<V>,
 ) -> AnyElement {
-    dialog_with(f, None, focus, p, window, cx, close, Some(ok))
+    dialog_with(f, None, None, focus, p, window, cx, close, Some(ok))
 }
 
 #[allow(clippy::too_many_arguments)]
 fn dialog_with<V: 'static>(
     f: Frame,
     act: Option<AnyElement>,
+    foot: Option<(&Foot, bool)>,
     focus: &FocusHandle,
     p: &Palette,
     window: &mut Window,
@@ -461,7 +515,12 @@ fn dialog_with<V: 'static>(
     let At { v, leaving } = f.at;
     let (c1, c2, c3, c4) = (close.clone(), close.clone(), close.clone(), close);
     let caps = crate::chrome::captions();
-    let max_h = (window.viewport_size().height - px(dialog_top() + DIALOG_EDGE)).max(px(200.));
+    let window_h = window.viewport_size().height;
+    let held = foot.filter(|x| x.1).and_then(|x| x.0.at(window));
+    let below = held.map_or(px(DIALOG_EDGE), |y| window_h - y);
+    let max_h = (window_h - px(dialog_top()) - below).max(px(200.));
+    // Read while nothing holds it, and only where it stands: on its way in it is still rising.
+    let probe = foot.filter(|x| !x.1 && v >= 1.).map(|x| x.0.probe());
     let body_scrolls = f.body_scrolls;
     // The scroll of a body the dialog scrolls itself: kept while the dialog is drawn, so its
     // thumb shows how much is below (a short window, bigger text); a new opening starts at
@@ -521,6 +580,7 @@ fn dialog_with<V: 'static>(
         .children(act)
         .child(
             close_button(SharedString::from(format!("{id}-close")), p)
+                .debug_selector(move || format!("{id}-close"))
                 .on_click(cx.listener(move |this, _, window, cx| c1(this, window, cx))),
         );
     let card = div()
@@ -609,6 +669,7 @@ fn dialog_with<V: 'static>(
                     .children(footer),
             )
         })
+        .children(probe)
         .when(leaving, |this| this.child(inert_cover(id)));
     // Tab and Shift+Tab go round the card's boxes, never to one of the window under the smoke.
     let card = if leaving {
@@ -661,10 +722,11 @@ fn dialog_with<V: 'static>(
                 .size_full()
                 .flex()
                 .items_center()
+                .when(held.is_some(), |d| d.items_end())
                 .justify_center()
                 .pt(px(dialog_top()))
                 .px(px(DIALOG_EDGE))
-                .pb(px(DIALOG_EDGE))
+                .pb(below)
                 .child(card),
         )
         .into_any_element()
@@ -703,8 +765,8 @@ pub enum Btn {
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Size {
     Sm,
+    /// A foot's buttons, the main one too.
     Md,
-    Lg,
 }
 
 /// The pressed shade of a control: one step past its hover shade, away from its resting colour
@@ -801,7 +863,6 @@ fn btn_with(
     let (h, pad, font) = match size {
         Size::Sm => (28., 10., 12.),
         Size::Md => (32., 14., 13.),
-        Size::Lg => (36., 22., 14.),
     };
     div()
         .id(id)
@@ -1084,9 +1145,9 @@ impl Menus {
 /// What picking a choice does.
 pub type OnPick<V> = Rc<dyn Fn(&mut V, usize, &mut Window, &mut Context<V>)>;
 
-/// The height of a select's list of `n` choices (rows of 28, padding 4, border 1).
-fn list_height(n: usize) -> f32 {
-    n as f32 * 28. + 10.
+/// The height of a select's list of `n` choices (its lines, padding 4, border 1).
+fn list_height(n: usize, p: &Palette) -> f32 {
+    n as f32 * theme::menu_line(p).as_f32() + 10.
 }
 
 /// Whether a list `list_h` tall under a box at `b` would leave the window, while above it there
@@ -1127,7 +1188,7 @@ pub fn select<V: 'static>(
     let up = seen.get().is_some_and(|b| {
         opens_up(
             b,
-            list_height(choices.len()),
+            list_height(choices.len(), p),
             window.viewport_size().height.as_f32(),
         )
     });
@@ -1248,14 +1309,14 @@ pub fn select<V: 'static>(
                 div()
                     .id(SharedString::from(format!("{id}-opt-{i}")))
                     .debug_selector(move || format!("{id}-opt-{i}"))
-                    .h(px(28.))
+                    .h(theme::menu_line(p))
                     .px(px(8.))
                     .rounded(theme::r(5.))
                     .flex()
                     .items_center()
                     .gap(px(8.))
                     .whitespace_nowrap()
-                    .text_color(if on { p.k } else { p.text })
+                    .text_color(if on { p.k_text() } else { p.text })
                     .child(
                         div()
                             .w(px(12.))
@@ -1599,8 +1660,8 @@ mod tests {
             origin: gpui_kit::point(px(100.), px(top)),
             size: gpui_kit::size(px(120.), px(30.)),
         };
-        let h = list_height(6);
-        assert_eq!(h, 178.);
+        // Tablo's lines at the text's own size: 32 px each.
+        let h = 6. * 32. + 10.;
         assert!(!opens_up(at(200.), h, 820.));
         assert!(opens_up(at(700.), h, 820.));
         // No room either way: it stays under the box (and the window keeps it inside).

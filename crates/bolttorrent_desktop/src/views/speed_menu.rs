@@ -4,7 +4,7 @@
 
 use std::{cell::Cell, rc::Rc};
 
-use gpui_kit::component::menu::{PopupMenu, PopupMenuItem};
+use gpui_kit::component::menu::PopupMenu;
 use gpui_kit::{
     Anchor, AnyElement, App, Bounds, Context, DismissEvent, Entity, FocusHandle,
     Focusable as _, InteractiveElement as _, IntoElement, ParentElement as _, Pixels, Point,
@@ -51,10 +51,10 @@ pub fn limits_text(s: &EngineSettings) -> Option<String> {
 fn quiet_text(s: &EngineSettings) -> String {
     let up = kib(s.quiet_up_kib());
     match (s.alt.down_kib, lang()) {
-        (None, Lang::En) => format!("Quiet: upload up to {up}"),
-        (None, Lang::Ru) => format!("Тихо: отдача до {up}"),
-        (Some(d), Lang::En) => format!("Quiet: ↓ {} · ↑ {up}", kib(d)),
-        (Some(d), Lang::Ru) => format!("Тихо: ↓ {} · ↑ {up}", kib(d)),
+        (None, Lang::En) => format!("Quiet mode: upload up to {up}"),
+        (None, Lang::Ru) => format!("Тихий режим: отдача до {up}"),
+        (Some(d), Lang::En) => format!("Quiet mode: ↓ {} · ↑ {up}", kib(d)),
+        (Some(d), Lang::Ru) => format!("Тихий режим: ↓ {} · ↑ {up}", kib(d)),
     }
 }
 
@@ -89,7 +89,7 @@ pub fn build(
     let up = (!quiet).then_some(s.upload_limit_kib);
     let lists = [
         (
-            L("Download", "Загрузка"),
+            L("Download", "Приём"),
             false,
             choices(down, &DOWN_STEPS),
         ),
@@ -113,7 +113,7 @@ pub fn build(
             for (label, k, on) in choices {
                 let m = model.clone();
                 menu = menu.item(
-                    PopupMenuItem::new(label)
+                    theme::menu_item(label)
                         .checked(on)
                         .icon(theme::menu_icon(None, on))
                         .on_click(move |_, _, cx| {
@@ -125,7 +125,7 @@ pub fn build(
         }
         let m = model.clone();
         menu.item(
-            PopupMenuItem::new(L("Speed settings…", "Настройки скорости…"))
+            theme::menu_item(L("Speed settings…", "Настройки скорости…"))
                 .icon(theme::menu_icon(Some("gauge"), false))
                 .on_click(move |_, _, cx| {
                     m.update(cx, |m, cx| {

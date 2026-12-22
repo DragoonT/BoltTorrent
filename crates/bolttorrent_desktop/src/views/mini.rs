@@ -283,26 +283,9 @@ fn busiest(torrents: &[Torrent], scope: Option<Kind>) -> Vec<&Torrent> {
     rows
 }
 
-fn queue_eta(torrents: &[Torrent]) -> Option<u64> {
-    let bytes: u128 = torrents
-        .iter()
-        .filter(|t| downloads(t) || queued(t))
-        .map(|t| u128::from(t.selected_bytes.saturating_sub(t.progress_bytes)))
-        .sum();
-    let bps: u128 = torrents
-        .iter()
-        .filter(|t| downloads(t))
-        .map(|t| u128::from(t.down_bps))
-        .sum();
-    if bytes == 0 || bps == 0 {
-        return None;
-    }
-    Some(u64::try_from(bytes.div_ceil(bps)).unwrap_or(u64::MAX))
-}
-
 /// The queue's time left; nothing while there is none.
 fn eta_line(torrents: &[Torrent], scope: Option<Kind>) -> Option<String> {
-    let secs = queue_eta(torrents).filter(|_| scope != Some(Kind::Air))?;
+    let secs = crate::present::all_done_in(torrents).filter(|_| scope != Some(Kind::Air))?;
     Some(format!("≈ {}", duration(secs)))
 }
 
@@ -499,7 +482,7 @@ impl Render for MiniView {
                     .children(pause.map(|pause| {
                         let (icon, hint) = match pause {
                             true => ("pause", L("Pause all", "Приостановить все")),
-                            false => ("play", L("Resume all", "Возобновить все")),
+                            false => ("play", L("Resume all", "Продолжить все")),
                         };
                         tool("mini-pause", icon, hint)
                             .on_click(cx.listener(move |this, _, _, cx| {
@@ -805,7 +788,6 @@ mod tests {
         let mut finished = downloading.clone();
         finished.finished = true;
         let torrents = [downloading, queued, paused, finished];
-        assert_eq!(queue_eta(&torrents), Some(18));
         assert_eq!(
             eta_line(&torrents, None).as_deref(),
             Some(L("≈ 18\u{a0}s", "≈ 18\u{a0}с"))

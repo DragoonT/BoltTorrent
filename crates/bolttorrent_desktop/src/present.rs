@@ -46,7 +46,7 @@ pub fn state_word(t: &Torrent) -> &'static str {
         StateName::WaitingAdapter => L("waiting for adapter", "ждёт адаптер"),
         StateName::WaitingNetwork => L("waiting for network", "ждёт сеть"),
         // Issue #24: «загрузка» reads as downloading in Russian; BoltTorrent opens its own list.
-        StateName::Loading => L("waiting to load", "ещё не открыт"),
+        StateName::Loading => L("waiting to load", "ещё не открыта"),
     }
 }
 
@@ -331,6 +331,29 @@ pub fn no_time_left(t: &Torrent) -> bool {
         )
 }
 
+/// Seconds until all of `list` that runs or waits its turn is here, at the speeds of now: what the
+/// queue's tile, the mini window and the panel of several picked say. No sooner than the slowest
+/// of them says of itself in the list, and no sooner than all that is to come takes at their speeds
+/// together (the rest of the queue comes after those that run). None while nothing comes in.
+pub fn all_done_in<'a>(list: impl IntoIterator<Item = &'a Torrent>) -> Option<u64> {
+    let (mut left, mut rate, mut slowest) = (0u128, 0u128, 0u64);
+    for t in list.into_iter().filter(|t| t.kind == Kind::Intake && !t.finished) {
+        match t.state {
+            StateName::Downloading => {
+                rate += u128::from(t.down_bps);
+                slowest = slowest.max(t.eta_secs.filter(|_| t.down_bps > 0).unwrap_or(0));
+            }
+            StateName::Queued => {}
+            _ => continue,
+        }
+        left += u128::from(t.selected_bytes.saturating_sub(t.progress_bytes));
+    }
+    if left == 0 || rate == 0 {
+        return None;
+    }
+    Some(u64::try_from(left.div_ceil(rate)).unwrap_or(u64::MAX).max(slowest))
+}
+
 /// A check that reads nothing now, as the details say it: the word, then what follows. The same
 /// words in Tablo's status line and under Classic's bars.
 pub fn check_aside(t: &Torrent) -> Option<(&'static str, &'static str)> {
@@ -500,7 +523,7 @@ pub fn line(t: &Torrent, queue_no: Option<u32>) -> String {
                 // Issue #24: what comes once it is open (it downloads on), not a «0 B of» that
                 // reads as lost.
                 let size = bytes(t.selected_bytes);
-                l2(format!("not finished · {size}"), format!("не докачан · {size}"))
+                l2(format!("not finished · {size}"), format!("не докачана · {size}"))
             } else {
                 of(t.progress_bytes, t.selected_bytes)
             })
@@ -613,9 +636,9 @@ pub fn startup_text(s: &Startup) -> String {
         (StartupStep::Opening, Lang::En) => "Opening the network…".to_owned(),
         (StartupStep::Opening, Lang::Ru) => "Открываем сеть…".to_owned(),
         (StartupStep::Loading, Lang::En) => format!("Loading torrents {done} / {total} · {part}"),
-        (StartupStep::Loading, Lang::Ru) => format!("Открываем торренты: {done} из {total} · {part}"),
+        (StartupStep::Loading, Lang::Ru) => format!("Открываем раздачи: {done} из {total} · {part}"),
         (StartupStep::Checking, Lang::En) => format!("Checking torrents {done} / {total} · {part}"),
-        (StartupStep::Checking, Lang::Ru) => format!("Проверяем торренты: {done} из {total} · {part}"),
+        (StartupStep::Checking, Lang::Ru) => format!("Проверяем раздачи: {done} из {total} · {part}"),
     }
 }
 
@@ -935,7 +958,7 @@ fn ru_part(s: &str) -> Option<String> {
         ("qBittorrent's list is empty", "Список qBittorrent пуст"),
         // BEP 52 (v2 and hybrid torrents) and the torrent creator.
         ("Torrent creation cancelled", "Создание торрента отменено"),
-        ("Invalid web seed URL", "Неверный адрес веб-сида"),
+        ("Invalid web seed URL", "Неверный адрес HTTP-источника"),
         ("Magnet link has no info hash", "В magnet-ссылке нет хеша"),
         (
             "no peer sent the v2 piece layers of this torrent",
@@ -1012,7 +1035,7 @@ fn ru_part(s: &str) -> Option<String> {
             "Файлы Эфира не переименовываются: Эфир раздаёт ваши оригиналы как есть",
         ),
         ("Internal error", "Внутренняя ошибка"),
-        ("Torrent error", "Ошибка торрента"),
+        ("Torrent error", "Ошибка раздачи"),
         ("Torrent not found in the list", "Раздачи нет в списке"),
         (
             "It is not kept any more. Add it again",
@@ -1511,11 +1534,11 @@ pub fn event_words(kind: EventKind, text: &str) -> String {
 fn share_limit_ru(text: &str) -> String {
     // In the words of the state it leaves the torrent in (issue #39).
     let limit = if text.starts_with("Seeding time") {
-        "Лимит достигнут: время раздачи"
+        "Предел достигнут: время раздачи"
     } else if text.starts_with("Inactive") {
-        "Лимит достигнут: время без отдачи"
+        "Предел достигнут: время без отдачи"
     } else {
-        "Лимит достигнут: рейтинг"
+        "Предел достигнут: рейтинг"
     };
     let done = if text.ends_with("removing with files") {
         " · убрано вместе с файлами"
@@ -1551,6 +1574,24 @@ pub enum EventTone {
     Green,
     Blue,
     Amber,
+}
+
+/// The sign of an event, one for each kind: in the log, in the journal beside the list and in the
+/// torrent's own.
+pub fn event_icon(kind: EventKind) -> &'static str {
+    match kind {
+        EventKind::Added => "circle-plus",
+        EventKind::DownloadDone => "package-check",
+        EventKind::CheckDone => "badge-check",
+        EventKind::Removed => "trash",
+        EventKind::FirstCopy | EventKind::Copies => "flag",
+        EventKind::Upload => "upload",
+        EventKind::RatioReached => "medal",
+        EventKind::AdapterLost => "unplug",
+        EventKind::AdapterBack => "plug",
+        EventKind::TrackerError => "server-off",
+        EventKind::PortFallback | EventKind::TorrentError | EventKind::SessionError => "circle-alert",
+    }
 }
 
 pub fn event_tone(e: &EngineEvent) -> EventTone {
@@ -1771,7 +1812,7 @@ mod tests {
     /// A download not loaded yet at a start says so in its row, as one waiting for its check does,
     /// and what comes once it is open. A finished one keeps what it had; of an unfinished one the
     /// list kept no share (the engine sends 0): a dash, not «0 B of 922 MB» (issue #24). In
-    /// Russian it is «ещё не открыт», not «ждёт загрузки», which reads as waiting to download.
+    /// Russian it is «ещё не открыта», not «ждёт загрузки», which reads as waiting to download.
     #[test]
     fn a_download_waiting_to_load_says_so_and_what_comes_next() {
         let _g = TEST_LOCK.lock();
@@ -1781,10 +1822,10 @@ mod tests {
         assert!(share_unknown(&t) && no_time_left(&t));
         assert_eq!(line(&t, None), "waiting to load · not finished · 922\u{a0}MB");
         set_lang(Lang::Ru);
-        assert_eq!(line(&t, None), "ещё не открыт · не докачан · 922\u{a0}МБ");
+        assert_eq!(line(&t, None), "ещё не открыта · не докачана · 922\u{a0}МБ");
         (t.progress_bytes, t.finished, t.uploaded_bytes) = (922 << 20, true, 0);
         assert!(!share_unknown(&t));
-        assert_eq!(line(&t, None), "ещё не открыт · скачано · пока ничего не отдано");
+        assert_eq!(line(&t, None), "ещё не открыта · скачано · пока ничего не отдано");
         set_lang(Lang::En);
         assert_eq!(line(&t, None), "waiting to load · downloaded · nothing sent yet");
     }
@@ -1804,7 +1845,7 @@ mod tests {
         set_lang(Lang::Ru);
         let (text, details) = (startup_text(&s), startup_details(&s));
         set_lang(Lang::En);
-        assert!(text.starts_with("Открываем торренты: 65 из 3164 · "), "{text}");
+        assert!(text.starts_with("Открываем раздачи: 65 из 3164 · "), "{text}");
         assert_eq!(details, "Ещё не открыты 3099");
         for words in [text, details] {
             assert!(!words.to_lowercase().contains("загруз"), "{words}");

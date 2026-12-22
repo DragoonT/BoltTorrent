@@ -531,8 +531,8 @@ pub fn chart(
 
     let what = match a.flow {
         Flow::All => L("Traffic", "Трафик"),
-        Flow::Up => L("Sent", "Отдача"),
-        Flow::Down => L("Received", "Загрузка"),
+        Flow::Up => L("Sent", "Отдано"),
+        Flow::Down => L("Received", "Скачано"),
     };
     let caption = match a.unit {
         Unit::Hour => L("by hour", "по часам"),

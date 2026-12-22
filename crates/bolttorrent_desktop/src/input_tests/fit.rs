@@ -53,6 +53,7 @@ use crate::{
     views::{mini, popout},
 };
 
+mod figures;
 mod letters;
 mod menus;
 mod proofs;

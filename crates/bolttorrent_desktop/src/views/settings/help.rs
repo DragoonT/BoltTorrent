@@ -591,8 +591,8 @@ pub fn help(t: Term) -> Help {
         Jackett => h(
             L("Jackett and Prowlarr", "Jackett и Prowlarr"),
             L(
-                "Free programs that search dozens of torrent sites at once. Install one, add the sites in it, then copy each indexer's Torznab address and its API key here.",
-                "Бесплатные программы, которые ищут сразу по десяткам торрент-сайтов. Поставьте одну, добавьте в ней сайты и перенесите сюда адрес Torznab и API-ключ каждого индексатора.",
+                "Free programs that search dozens of torrent sites at once. Install one, add the sites in it, then copy the Torznab address of each site and the API key here.",
+                "Бесплатные программы, которые ищут сразу по десяткам торрент-сайтов. Поставьте одну, добавьте в ней сайты и перенесите сюда адрес Torznab каждого сайта и API-ключ.",
             ),
             None,
             None,

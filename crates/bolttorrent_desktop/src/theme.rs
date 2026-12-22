@@ -1008,6 +1008,29 @@ impl Palette {
         }
     }
 
+    /// The tab's colour for words («Скачать» in a row, a link, «скачается»): `k` itself where it
+    /// reads at 4.5:1 on every ground, else moved toward the text until it does. The grounds are
+    /// those of a picked row too and, in the dark, of a button tinted with `k` under the pointer
+    /// (none stands in a menu). `k` alone is a fill: dark Classic's blue was made for white words
+    /// on it.
+    pub fn k_text(&self) -> Hsla {
+        let tinted = [self.bg, self.bg_2, self.surface, self.card].map(|g| {
+            let g = picked_over(self, g);
+            luminance(if self.dark { over(self.k.opacity(TINT_HOVER), g) } else { g })
+        });
+        let grounds = tinted.into_iter().chain([luminance(picked_over(self, self.menu))]);
+        // The one nearest to the words decides.
+        let near = grounds.reduce(if self.dark { f32::max } else { f32::min });
+        let near = near.unwrap_or_default();
+        std::iter::once(self.k)
+            .chain((1..=20).map(|i| mix(self.text, self.k, i as f32 / 20.)))
+            .find(|m| {
+                let l = luminance(*m);
+                (l.max(near) + 0.05) / (l.min(near) + 0.05) >= 4.5
+            })
+            .unwrap_or(self.text)
+    }
+
     /// The window background: `--bg`, see-through on Mica.
     pub fn window_bg(&self) -> Hsla {
         if self.mica {
@@ -1028,6 +1051,10 @@ impl Palette {
     }
 }
 
+/// How much of the tab's colour a tinted button has in a dark theme: at rest, under the pointer.
+pub const TINT: f32 = 0.15;
+pub const TINT_HOVER: f32 = 0.24;
+
 fn shadow_of((color, y, blur): (u32, f32, f32)) -> BoxShadow {
     BoxShadow {
         color: hsla(color),
@@ -1042,6 +1069,9 @@ thread_local! {
     /// The palette's third grey, for `key_wash` (`KeyStop`'s builders have no palette at hand);
     /// set with the palette.
     static KEY_INK: std::cell::Cell<Hsla> =
+        const { std::cell::Cell::new(gpui_kit::hsla(0., 0., 0.6, 1.)) };
+    /// The accent of a menu's check, for `menu_icon`, which has no palette at hand either.
+    static TICK: std::cell::Cell<Hsla> =
         const { std::cell::Cell::new(gpui_kit::hsla(0., 0., 0.6, 1.)) };
     /// Somebody walks the window with Tab: its last press has not been followed by one of the
     /// pointer's buttons.
@@ -1849,8 +1879,35 @@ pub fn icon_path(name: &str, filled: bool) -> SharedString {
     crate::icons::path(name, filled)
 }
 
-/// A gpui-kit menu line's icon at 16 px: `name` as a line, else the check when `checked`, else a
-/// blank 16 px slot. Give one to every line of a menu that has icons: gpui-kit's own check and
+/// The height of a line in every menu and list of choices of a look: roomy in Tablo; in Classic
+/// that of gpui-kit's own menus (1.625 of its text), which its menu bar and rows open.
+pub fn menu_line(p: &Palette) -> Pixels {
+    match p.look {
+        Look::Tablo => px(12.) + fs(20.),
+        Look::Classic => fs(14.) * 1.625,
+    }
+}
+
+/// A line of a gpui-kit menu, [`menu_line`] high. Give it a `menu_icon`, a blank one too, where
+/// another line of the menu has one.
+pub fn menu_item(label: impl Into<SharedString>) -> gpui_kit::component::menu::PopupMenuItem {
+    use gpui_kit::{ParentElement as _, Styled as _, div};
+    let label = label.into();
+    let name = label.clone();
+    gpui_kit::component::menu::PopupMenuItem::element(move |_, cx| {
+        div()
+            .flex_1()
+            .min_w_0()
+            .min_h(menu_line(&colors(cx)))
+            .flex()
+            .items_center()
+            .child(div().min_w_0().truncate().child(label.clone()))
+    })
+    .accessibility_label(name)
+}
+
+/// A gpui-kit menu line's icon at 16 px: `name` as a line, else the check when `checked` (in the
+/// accent, as in every list of choices), else a blank 16 px slot. Give one to every line of a menu that has icons: gpui-kit's own check and
 /// blank are 12 px, and the labels would not line up. The menu puts only 4 px between an icon
 /// and its text, too tight beside a label: 4 more here, so the two read as one item but do not
 /// touch.
@@ -1859,7 +1916,7 @@ pub fn menu_icon(name: Option<&str>, checked: bool) -> gpui_kit::component::Icon
     let icon = gpui_kit::component::Icon::empty();
     match (name, checked) {
         (Some(n), _) => icon.path(icon_path(n, false)),
-        (None, true) => icon.path(icon_path("check", false)),
+        (None, true) => icon.path(icon_path("check", false)).text_color(TICK.with(std::cell::Cell::get)),
         (None, false) => icon,
     }
     .with_size(px(16.))
@@ -1881,14 +1938,25 @@ pub fn menu_hinted(
     keys: &'static str,
     disabled: bool,
 ) -> gpui_kit::component::menu::PopupMenuItem {
+    menu_keyed(label, crate::keys::shown(keys), disabled)
+}
+
+/// [`menu_hinted`] with the keys as they are written here already.
+pub fn menu_keyed(
+    label: impl Into<SharedString>,
+    keys: String,
+    disabled: bool,
+) -> gpui_kit::component::menu::PopupMenuItem {
     use gpui_kit::{ParentElement as _, Styled as _, div};
     let label = label.into();
+    let keys = SharedString::from(keys);
     let name = label.clone();
     gpui_kit::component::menu::PopupMenuItem::element(move |_, cx| {
         let p = colors(cx);
         div()
             .flex_1()
             .min_w_0()
+            .min_h(menu_line(&p))
             .flex()
             .items_center()
             .justify_between()
@@ -1899,7 +1967,7 @@ pub fn menu_hinted(
                     .flex_shrink_0()
                     .text_size(fs(11.5))
                     .text_color(if disabled { p.faint } else { p.text_3 })
-                    .child(crate::keys::shown(keys)),
+                    .child(keys.clone()),
             )
     })
     .accessibility_label(name)
@@ -2029,6 +2097,7 @@ pub fn apply(
     set_live(cx, appearance);
     let p = Palette::themed(dark, kind, mica, look, appearance);
     KEY_INK.with(|k| k.set(p.text_3));
+    TICK.with(|k| k.set(p.k_text()));
     cx.set_global(p);
     Theme::change(
         if dark {
@@ -2393,7 +2462,24 @@ mod tests {
                 let r = contrast(pal.blue_text, hsla(under));
                 assert!(r >= 4.5, "{k}: blue text on {g}: {r:.2}");
             }
+            // Words in the tab's colour: on the grounds, on a picked row, and in a dark theme on
+            // a tinted button in it.
+            for (g, under) in grounds {
+                let picked = picked_over(&pal, hsla(under));
+                let mut on = vec![("", hsla(under)), (", picked", picked)];
+                if p.dark && g != "menu" {
+                    on.push((", a tinted button", over(pal.k.opacity(TINT), picked)));
+                    on.push((", the pointer on it", over(pal.k.opacity(TINT_HOVER), picked)));
+                }
+                for (what, under) in on {
+                    let r = contrast(pal.k_text(), under);
+                    assert!(r >= 4.5, "{k}: the tab's colour as words on {g}{what}: {r:.2}");
+                }
+            }
         }
+        // Where the colour reads as it is, it stays as it is.
+        let tablo = Palette::new(true, Kind::Intake, false, Look::Tablo);
+        assert_eq!(tablo.k_text(), tablo.k);
     }
 
     /// Words on a filled blue read at 4.5:1 in every preset (round 13): a blue button (Classic's

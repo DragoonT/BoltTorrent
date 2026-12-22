@@ -490,7 +490,7 @@ fn section_often(
         ],
         Speed => vec![
             ("set-num-Up", L("Upload limit", "Предел отдачи")),
-            ("set-num-Down", L("Download limit", "Предел загрузки")),
+            ("set-num-Down", L("Download limit", "Предел приёма")),
             ("set-sch-on", L("Schedule", "Расписание")),
         ],
         Connections => vec![
@@ -515,9 +515,9 @@ fn section_often(
             ("set-net-anon", L("Anonymous mode", "Анонимный режим")),
         ],
         Search => vec![
-            ("set-plug-row", L("Search plugins", "Плагины")),
+            ("set-plug-row", L("Where to search", "Где искать")),
             ("set-plug-py-row", L("Python", "Python")),
-            ("set-idx-how", L("Torznab indexers", "Индексаторы Torznab")),
+            ("set-idx-how", L("Jackett and Prowlarr", "Jackett и Prowlarr")),
         ],
         Rss => vec![
             ("set-rss-open-row", L("Feeds and rules", "Ленты и правила")),
@@ -531,7 +531,7 @@ fn section_often(
         ],
         Advanced => vec![
             ("set-log-level-row", L("Log detail", "Подробность журнала")),
-            ("set-open-log-row", L("Program log", "Журнал программы")),
+            ("set-open-log-row", L("Technical log", "Технический журнал")),
             ("set-num-RefreshMs", L("Window refresh", "Обновление окна")),
         ],
         Keys => Vec::new(),
@@ -558,7 +558,7 @@ pub(crate) fn section_svg(s: SettingsSection) -> &'static str {
 }
 
 #[allow(unused_imports)] // the palette's (Ctrl+P), when it takes it
-pub use access::{KeyLine, key_groups};
+pub use access::{KeyLine, key_groups, tab_keys};
 pub use found::find_pages;
 
 fn section_desc(s: SettingsSection) -> &'static str {
@@ -602,8 +602,8 @@ fn section_desc(s: SettingsSection) -> &'static str {
             "С\u{a0}кем не соединяться, прокси и анонимный режим",
         ),
         SettingsSection::Search => L(
-            "Search plugins, Python, search tabs and Torznab indexers",
-            "Поисковые плагины, Python, вкладки поиска и индексаторы Torznab",
+            "Where to search, Python, Jackett and Prowlarr, search tabs",
+            "Где искать, Python, Jackett и Prowlarr, вкладки поиска",
         ),
         SettingsSection::Rss => L(
             "Feed checks, items kept, auto-download and the episode filter",
@@ -1568,7 +1568,7 @@ impl SettingsView {
                         old_down,
                         L(
                             "Couldn't change the download limit",
-                            "Не удалось сменить предел загрузки",
+                            "Не удалось сменить предел приёма",
                         ),
                     )
                 };
@@ -3047,7 +3047,7 @@ impl SettingsView {
             SettingsSection::Rss => self.rss_settings(app, p, window, cx),
             SettingsSection::Access => self.access(app, p, window, cx),
             SettingsSection::Advanced => self.advanced(app, es, p, window, cx),
-            SettingsSection::Keys => access::keys(p),
+            SettingsSection::Keys => access::keys(self.model.read(cx).tabs_by_keys(), p),
         }
     }
 

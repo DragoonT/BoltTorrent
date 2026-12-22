@@ -305,7 +305,7 @@ impl Render for ReplaceTrackersView {
         dialog(
             Frame {
                 id: "replace-trackers",
-                width: 520.,
+                width: super::FORM_W,
                 title: label().trim_end_matches('…').into(),
                 sub: Some(sub.into()),
                 body: body.into_any_element(),

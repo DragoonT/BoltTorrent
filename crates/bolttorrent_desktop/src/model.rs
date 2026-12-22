@@ -1411,7 +1411,7 @@ impl AppModel {
         }
         let call = self.backend.hide_events(ids.clone(), hidden);
         let what = if hidden {
-            L("Couldn't clear the journal", "Не удалось очистить журнал")
+            L("Couldn't clear the log", "Не удалось очистить журнал")
         } else {
             L("Couldn't bring the entries back", "Не удалось вернуть записи")
         };
@@ -1540,7 +1540,7 @@ impl AppModel {
             && let Err(e) = crate::prefs::save_journal_cleared(path, &all)
         {
             self.failed(
-                L("Couldn't clear the journal", "Не удалось очистить журнал"),
+                L("Couldn't clear the log", "Не удалось очистить журнал"),
                 &e,
                 cx,
             );
@@ -1838,6 +1838,12 @@ impl AppModel {
             None if self.tabs().stats_hidden => self.open_stats(cx),
             None => {}
         }
+    }
+
+    /// How many tabs Ctrl and a number open: a hidden Statistics too.
+    pub fn tabs_by_keys(&self) -> usize {
+        let tabs = self.tabs();
+        tabs.shown().len() + usize::from(tabs.stats_hidden)
     }
 
     /// Changes the tabs' arrangement (and saves it with the layout). Merging carries the
@@ -4000,8 +4006,8 @@ impl AppModel {
             let call = self.backend.set_indexers(Vec::new());
             self.act(
                 L(
-                    "Couldn't change the indexers",
-                    "Не удалось изменить индексаторы",
+                    "Couldn't change where to search",
+                    "Не удалось изменить места поиска",
                 ),
                 call,
                 cx,

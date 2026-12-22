@@ -137,8 +137,9 @@ pub fn bind_keys(cx: &mut App) {
         keys::bind("ctrl-1", ShowTab1, w),
         keys::bind("ctrl-2", ShowTab2, w),
         keys::bind("ctrl-3", ShowTab3, w),
-        keys::bind("ctrl-o", AddTorrent, w),
+        // The last one is the one menus show: the buttons say Ctrl+O too.
         keys::bind("ctrl-n", AddTorrent, w),
+        keys::bind("ctrl-o", AddTorrent, w),
         keys::bind("ctrl-f", FindTorrent, w),
         keys::bind("ctrl-l", OpenLog, w),
         keys::bind("ctrl-,", OpenSettings, w),

@@ -74,8 +74,8 @@ pub fn ways(kind: Kind) -> Vec<Way> {
                 icon: "telescope",
                 title: L("Find it in Search", "Найдите в\u{a0}Поиске"),
                 text: L(
-                    "Through qBittorrent search plugins and Jackett or Prowlarr",
-                    "Через плагины qBittorrent и\u{a0}Jackett или Prowlarr",
+                    "In the Internet Archive and on the sites you add",
+                    "В\u{a0}Архиве Интернета и\u{a0}на\u{a0}сайтах, которые вы\u{a0}добавите",
                 ),
                 go: Some((L("Open Search", "Открыть Поиск"), Open::Search)),
             },
@@ -104,7 +104,7 @@ pub fn ways(kind: Kind) -> Vec<Way> {
                     "Make a .torrent of a folder or a file and seed it on Air",
                     "Сделайте .torrent из\u{a0}папки или файла и\u{a0}раздайте его через\u{a0}VPN",
                 ),
-                go: Some((L("Create torrent…", "Создать торрент…"), Open::Create)),
+                go: Some((L("Create .torrent…", "Создать .torrent…"), Open::Create)),
             },
         ],
     }

@@ -38,9 +38,16 @@ pub fn probe(probes: Probes, key: &'static str) -> impl IntoElement {
     .size_full()
 }
 
-/// How wide `text` is in the body font at `size` px: whether a name fits its cell.
+/// How wide `text` is in the body font at `size` px, its figures as they come. For a text drawn
+/// with figures of one width (`theme::tnum`: a row of the table) it is [`figures_w`].
 pub fn text_w(window: &mut Window, text: &str, size: f32) -> f32 {
     text_w_in(window, text, size, FontWeight::NORMAL)
+}
+
+/// How wide `text` is where its figures are all of one width, as the rows of the table draw them:
+/// «11 ч 11 мин» is a good deal wider there than in the font's own figures.
+pub fn figures_w(window: &Window, text: &str, size: f32) -> f32 {
+    crate::views::tablo::figures_width(window, text, px(size), FontWeight::NORMAL)
 }
 
 /// [`text_w`] in another weight.
@@ -268,7 +275,7 @@ pub fn look_of(t: &Torrent, p: &Palette) -> Look {
         StateName::Moving => l(p.amber, "folder-input", L("Moving", "Перенос")),
         StateName::WaitingAdapter => l(p.gray, "unplug", L("No adapter", "Ждёт адаптер")),
         StateName::WaitingNetwork => l(p.gray, "wifi-off", L("No network", "Ждёт сеть")),
-        StateName::Loading => l(p.gray, "hourglass", L("Waiting to load", "Ещё не открыт")),
+        StateName::Loading => l(p.gray, "hourglass", L("Waiting to load", "Ещё не открыта")),
         StateName::Error => {
             let missing = t
                 .error
@@ -460,7 +467,7 @@ mod tests {
         assert_eq!(two(12.044), "12.04");
     }
 
-    /// «Ждёт проверки» in the Status column is told from «В очереди», «Ещё не открыт» and
+    /// «Ждёт проверки» in the Status column is told from «В очереди», «Ещё не открыта» and
     /// «Проверка» by its icon alone, and the icon is in the set.
     #[test]
     fn waiting_for_a_check_has_an_icon_of_its_own() {

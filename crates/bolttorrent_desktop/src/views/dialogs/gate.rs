@@ -22,7 +22,7 @@ use crate::{
     theme::{self, Palette, glyph},
     views::{
         dialogs::{
-            self, Btn, DialogFocus, Frame, Menus, Shown, Size, btn, dialog, field_err,
+            self, Btn, DialogFocus, Frame, Menus, Shown, Size, btn, field_err,
             folder_box, glyph_el, note, scroll_thumb, tinted, tip,
         },
         explain::{Explain, Term},
@@ -42,7 +42,7 @@ mod one;
 /// Several at once: the list, and one press for all of them.
 mod several;
 /// The folder it goes into, and what the disk says of it.
-mod folder;
+pub(crate) mod folder;
 /// The folders it offers: the last ones, the categories' («Недавние папки»).
 mod folder_menu;
 /// A torrent that is in the list already.
@@ -931,8 +931,8 @@ impl GateView {
             _ => (
                 L("Looking for the files…", "Ищем файлы…"),
                 Some(L(
-                    "No need to wait: press “Download”, and all of them are taken once they are found",
-                    "Ждать не обязательно: нажмите «Скачать», и возьмём всё, что найдётся",
+                    "No need to wait: press Download, and all files are added as soon as they are found",
+                    "Ждать не нужно: нажмите «Скачать», и загрузка начнётся, как только найдутся файлы",
                 )),
             ),
         };
@@ -1257,7 +1257,7 @@ impl Render for GateView {
                                 Size::Sm,
                                 None,
                                 if check_res.is_some() {
-                                    L("Choose another folder…", "Другая папка…")
+                                    L("Another folder…", "Другая папка…")
                                 } else {
                                     L("Choose folder…", "Выбрать папку…")
                                 },
@@ -1350,8 +1350,8 @@ impl Render for GateView {
                 f.push(
                     btn("g-trackers", Btn::Ghost, Size::Md, None, words, self.busy, &p)
                         .tooltip(tip(L(
-                            "The torrent in the list also asks the trackers it does not have yet",
-                            "Раздача из списка будет спрашивать и трекеры, которых у неё ещё нет",
+                            "Gives the torrent in your list the trackers it doesn't have yet",
+                            "Добавит раздаче из списка трекеры, которых у неё нет",
                         )))
                         .when(!self.busy, |b| {
                             b.on_click(cx.listener(|this, _, _, cx| this.give_trackers(cx)))
@@ -1393,7 +1393,7 @@ impl Render for GateView {
                 btn(
                     "g-start",
                     Btn::Primary,
-                    Size::Lg,
+                    Size::Md,
                     match (already.filter(|_| !list), air) {
                         (Some(_), _) => None,
                         (None, true) => Some(glyph::AIR),
@@ -1413,7 +1413,7 @@ impl Render for GateView {
 
         let frame = Frame {
             id: "gate",
-            width: 640.,
+            width: dialogs::LIST_W,
             title,
             sub,
             body,
@@ -1424,12 +1424,21 @@ impl Render for GateView {
         let close = Rc::new(|this: &mut Self, window: &mut Window, cx: &mut Context<Self>| {
             this.close(window, cx)
         });
-        let card = match self.rename_act(&p, cx) {
-            Some(act) => {
-                dialogs::dialog_acting(frame, act, &self.focus.handle, &p, window, cx, close)
-            }
-            None => dialog(frame, &self.focus.handle, &p, window, cx, close),
-        };
+        let act = self.rename_act(&p, cx);
+        // «Скачать» is pressed while a link's files are looked for: it stays under the pointer
+        // whatever is found.
+        let stays = !list && self.one.is_link() && !self.one.sought();
+        let foot = self.one.foot.clone();
+        let card = dialogs::dialog_on_foot(
+            frame,
+            act,
+            (&foot, stays),
+            &self.focus.handle,
+            &p,
+            window,
+            cx,
+            close,
+        );
         div()
             .absolute()
             .top_0()

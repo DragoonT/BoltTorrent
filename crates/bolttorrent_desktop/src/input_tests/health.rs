@@ -161,7 +161,7 @@ fn it_fits_a_small_window_and_keeps_tab(cx: &mut TestAppContext) {
     w.cx.simulate_resize(gpui_kit::size(px(960.), px(640.)));
     w.update_model(|m, cx| m.open_health(true, cx));
     w.frames(3);
-    for id in ["health-journal", "health-network", "health-done", "health-again"] {
+    for id in ["health-journal", "health-network", "health-close", "health-again"] {
         let b = w.place(id);
         assert!(
             b.left() >= px(0.) && b.right() <= px(960.) && b.bottom() <= px(640.),

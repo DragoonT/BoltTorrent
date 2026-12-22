@@ -25,7 +25,7 @@ use std::{
     time::UNIX_EPOCH,
 };
 
-use gpui_kit::component::menu::{PopupMenu, PopupMenuItem};
+use gpui_kit::component::menu::PopupMenu;
 use gpui_kit::{
     AnyElement, Bounds, ClickEvent, Context, DismissEvent, DispatchPhase, Div, DragMoveEvent, Entity,
     FocusHandle, Focusable as _, FontWeight, Hsla, InteractiveElement as _, IntoElement,
@@ -113,17 +113,17 @@ fn after_label(v: AfterDone) -> &'static str {
     match v {
         AfterDone::Nothing => L("Then: nothing", "Потом: ничего"),
         AfterDone::Sleep => L("Then: sleep", "Потом: сон"),
-        AfterDone::Shutdown => L("Then: shut down", "Потом: выключить"),
-        AfterDone::Quit => L("Then: quit", "Потом: выйти"),
+        AfterDone::Shutdown => L("Then: shut down", "Потом: выключение"),
+        AfterDone::Quit => L("Then: quit", "Потом: выход"),
     }
 }
 
 /// The same in the tile's menu, which has room to say whom quitting closes.
 fn after_menu_label(v: AfterDone) -> &'static str {
     match v {
-        AfterDone::Nothing => L("Nothing", "Ничего"),
-        AfterDone::Sleep => L("Sleep", "Сон"),
-        AfterDone::Shutdown => L("Shut down", "Выключить"),
+        AfterDone::Nothing => L("Do nothing", "Ничего не делать"),
+        AfterDone::Sleep => L("Sleep", "Перевести в сон"),
+        AfterDone::Shutdown => L("Shut down", "Выключить компьютер"),
         AfterDone::Quit => L("Quit BoltTorrent", "Выйти из BoltTorrent"),
     }
 }
@@ -583,7 +583,8 @@ impl HeroView {
         for span in ChartSpan::ALL {
             let m = model.clone();
             menu = menu.item(
-                PopupMenuItem::new(span_name(span))
+                theme::menu_item(span_name(span))
+                    .icon(theme::menu_icon(None, span == now))
                     .checked(span == now)
                     .on_click(move |_, _, cx| {
                         m.update(cx, |m, cx| m.set_chart(ChartAt::Tile, Some(span), cx))
@@ -661,19 +662,20 @@ impl HeroView {
         let menu = PopupMenu::build(window, cx, move |mut menu, _, _| {
             let (m1, m2, m3) = (model.clone(), model.clone(), model.clone());
             if t == Tile::Speed {
-                menu = menu.label(L("Chart for", "График за"));
+                menu = menu.item(theme::menu_title(L("Chart for", "График за")));
                 menu = Self::span_items(menu, &model, now).separator();
             }
-            menu.label(t.name())
+            let blank = || theme::menu_icon(None, false);
+            menu.item(theme::menu_title(t.name()))
                 .item(
-                    PopupMenuItem::new(L("Hide this tile", "Скрыть плитку")).on_click(
+                    theme::menu_item(L("Hide this tile", "Скрыть плитку")).icon(blank()).on_click(
                         move |_, _, cx| {
                             m1.update(cx, |m, cx| m.edit_layout(|l| l.tablo.toggle_tile(t), cx))
                         },
                     ),
                 )
                 .item(
-                    PopupMenuItem::new(L("Hide the row of tiles", "Скрыть ряд плиток")).on_click(
+                    theme::menu_item(L("Hide the row of tiles", "Скрыть ряд плиток")).icon(blank()).on_click(
                         move |_, _, cx| {
                             m2.update(cx, |m, cx| m.edit_layout(|l| l.tablo.hero = false, cx))
                         },
@@ -681,7 +683,7 @@ impl HeroView {
                 )
                 .separator()
                 .item(
-                    PopupMenuItem::new(L("Layout settings…", "Настроить раскладку…")).on_click(
+                    theme::menu_item(L("Layout settings…", "Настроить раскладку…")).icon(blank()).on_click(
                         move |_, _, cx| {
                             m3.update(cx, |m, cx| {
                                 m.open_settings(true, Some(SettingsSection::Layout), cx)
@@ -707,11 +709,12 @@ impl HeroView {
     ) {
         let model = self.model.clone();
         let menu = PopupMenu::build(window, cx, move |mut menu, _, _| {
-            menu = menu.label(L("When the queue is done", "Когда очередь скачается"));
+            menu = menu.item(theme::menu_title(L("When the queue is done", "Когда очередь скачается")));
             for v in [AfterDone::Nothing, AfterDone::Sleep, AfterDone::Shutdown, AfterDone::Quit] {
                 let m = model.clone();
                 menu = menu.item(
-                    PopupMenuItem::new(after_menu_label(v))
+                    theme::menu_item(after_menu_label(v))
+                        .icon(theme::menu_icon(None, v == now))
                         .checked(v == now)
                         .on_click(move |_, _, cx| m.update(cx, |m, cx| m.set_after_done(v, cx))),
                 );
@@ -1061,7 +1064,7 @@ fn kind_switch(mode: Kind, p: &Palette, cx: &Context<HeroView>) -> Div {
             "inbox",
             L(
                 "Downloads: the speed coming in, the queue and what all torrents upload",
-                "Загрузки: приём, очередь и отдача всех торрентов",
+                "Загрузки: приём, очередь и отдача всех раздач",
             ),
         ))
         .child(item(
@@ -1768,7 +1771,7 @@ impl Render for HeroView {
         let sent = if mode == Kind::Air {
             L("sent since midnight", "отдано с полуночи")
         } else {
-            L("received since midnight", "принято с полуночи")
+            L("received since midnight", "скачано с полуночи")
         };
         let short = L("since midnight", "с полуночи");
         let sent = first_that_fits(window, &[sent, short], 11.5, FontWeight::NORMAL, small_room(small));
@@ -2298,12 +2301,12 @@ fn event_mark(
         })
         .child(div().text_color(p.text_2).child(if to_torrent {
             L(
-                "Click to open the journal at this event",
+                "Click to open the log at this event",
                 "Щёлкните\u{a0}— откроется журнал на\u{a0}этом событии",
             )
         } else {
             L(
-                "Click to open the event journal at this event",
+                "Click to open the event log at this event",
                 "Щёлкните\u{a0}— откроется общий журнал на\u{a0}этом событии",
             )
         }));
@@ -2535,7 +2538,7 @@ fn bubble(
         // Hours taken from the daily totals at the first start with a long history.
         (Some(_), None) if sum > 0 => L(
             "which torrents those were was not kept",
-            "какие это были торренты, не записано",
+            "какие это были раздачи, не записано",
         )
         .to_owned(),
         (Some(_), None) if !ran => L(

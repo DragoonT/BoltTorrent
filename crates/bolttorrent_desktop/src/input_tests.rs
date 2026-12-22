@@ -97,6 +97,8 @@ mod polish_feel;
 mod polish_rest;
 /// What a walk through the window as somebody who only wants a film stumbled over.
 mod polish_person;
+/// What a design review of the whole window found (December 2026).
+mod polish_look;
 /// Issue #23: every text of the window seen whole, in every language.
 mod fit;
 /// Polish of 2026-12-22: Settings' search, moves, states with a way out.
@@ -787,6 +789,7 @@ fn escape_closes_a_question_before_the_dialog_under_it(cx: &mut TestAppContext) 
     w.update_model(|m, cx| {
         m.win.confirm = Some(crate::views::session_ctl::Confirm {
             title: "Quit?".into(),
+            about: None,
             text: "".into(),
             ok: "Quit".into(),
             danger: false,
@@ -804,6 +807,7 @@ fn escape_closes_a_question_before_the_dialog_under_it(cx: &mut TestAppContext) 
     w.update_model(|m, cx| {
         m.win.confirm = Some(crate::views::session_ctl::Confirm {
             title: "Quit?".into(),
+            about: None,
             text: "".into(),
             ok: "Quit".into(),
             danger: false,
