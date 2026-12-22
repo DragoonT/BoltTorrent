@@ -618,6 +618,10 @@ pub struct AppModel {
     pub remote_saved: bool,
     /// The search window's query.
     pub search_query: String,
+    /// Words Search opens with and looks for at once (`search_for`), taken by it.
+    pub search_words: Option<String>,
+    /// Links added in this run and the torrents they gave (`views::have`).
+    pub added_links: HashMap<String, String>,
     pub create_open: bool,
     /// The file or folder the create dialog opens with (dropped on «Раздать свои файлы»), taken
     /// by it once.
@@ -812,6 +816,8 @@ impl AppModel {
             remote_open: false,
             remote_saved,
             search_query: String::new(),
+            search_words: None,
+            added_links: HashMap::new(),
             create_open: false,
             create_path: None,
             details_called: 0,
@@ -2299,6 +2305,14 @@ impl AppModel {
     pub fn open_rss(&mut self, open: bool, cx: &mut Context<Self>) {
         self.rss_open = open;
         cx.notify();
+    }
+
+    /// Opens Search with `query` in its box and looks for it at once, when there is a source to ask;
+    /// without one the words wait in the box.
+    pub fn search_for(&mut self, query: String, cx: &mut Context<Self>) {
+        let query = query.trim();
+        self.search_words = (!query.is_empty()).then(|| query.to_owned());
+        self.open_search(true, cx);
     }
 
     pub fn open_search(&mut self, open: bool, cx: &mut Context<Self>) {
