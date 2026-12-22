@@ -2644,7 +2644,7 @@ impl State {
             }
             let a = &self.settings.adding;
             t.t.auto_tmm = req.opts.auto_tmm.unwrap_or(a.auto_tmm);
-            t.t.category = req.opts.category.clone();
+            t.t.category = req.opts.category.clone().filter(|c| !c.is_empty());
             let base = match (&t.t.category, t.t.auto_tmm) {
                 (Some(c), true) => self
                     .settings
