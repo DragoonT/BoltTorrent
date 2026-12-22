@@ -377,8 +377,7 @@ impl Shared {
         if let Source::Magnet(link) = &req.source {
             urls.extend(magnet_trackers(link));
         }
-        let _guard = self.op_lock.lock().await;
-        ensure!(!self.shutdown.is_cancelled(), "Engine stopped");
+        let _guard = self.lock_open().await?;
         let seed = self.seed(&hash)?;
         ensure!(
             seed.kind == Kind::Intake,

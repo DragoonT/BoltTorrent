@@ -77,8 +77,7 @@ impl Shared {
         };
         let share = Arc::new(MoveShare::default());
         let (seed, meta, new_folder) = {
-            let _guard = self.op_lock.lock().await;
-            ensure!(!self.shutdown.is_cancelled(), "Engine stopped");
+            let _guard = self.lock_open().await?;
             let session = self.session(Kind::Intake);
             if let Some(session) = &session {
                 // A recheck can invalidate the saved completion while this move waits.

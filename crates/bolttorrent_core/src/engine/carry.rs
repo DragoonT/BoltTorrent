@@ -572,8 +572,7 @@ impl Shared {
         let mut list = list.into_iter().peekable();
         while list.peek().is_some() {
             let batch: Vec<Returning> = list.by_ref().take(BATCH).collect();
-            let guard = self.op_lock.lock().await;
-            ensure!(!self.shutdown.is_cancelled(), "Engine stopped");
+            let guard = self.lock_open().await?;
             let names: Vec<String> =
                 batch.iter().map(|r| r.seed.shown_name().to_owned()).collect();
             let seeds = match self.restore_batch(batch, &mut taken, &mut keys, &mut out).await {

@@ -79,16 +79,7 @@ impl Shared {
         update: impl FnOnce(&mut EngineSettings) -> anyhow::Result<()>,
     ) -> anyhow::Result<EngineSettings> {
         let _guard = self.op_lock.lock().await;
-        let (before, after) = {
-            let mut store = self.store.lock();
-            let before = store.settings.clone();
-            update(&mut store.settings)?;
-            if let Err(e) = store.save() {
-                store.settings = before;
-                return Err(e);
-            }
-            (before, store.settings.clone())
-        };
+        let (before, after) = self.edit_settings(update)?;
         let up = upload_limit(&self.cfg, &after);
         if upload_limit(&self.cfg, &before) != up {
             self.upload_limiter.set_upload_bps(up);
@@ -155,12 +146,8 @@ impl Shared {
             new_list = Some(blocklist::fetch_blocklist(source, &self.app_http_route()).await?);
         }
 
-        let _guard = self.op_lock.lock().await;
-        ensure!(!self.shutdown.is_cancelled(), "Engine stopped");
-        let (before, after) = {
-            let mut store = self.store.lock();
-            let before = store.settings.clone();
-            let s = &mut store.settings;
+        let _guard = self.lock_open().await?;
+        let (before, after) = self.edit_settings(|s| {
             s.peer_limit_global = opts.peer_limit_global;
             s.peer_limit_default = opts.peer_limit_default;
             s.max_active_seeds = opts.max_active_seeds;
@@ -168,12 +155,8 @@ impl Shared {
             s.move_completed_to = move_completed_to;
             s.blocklist = blocklist;
             s.intake_proxy = intake_proxy;
-            if let Err(e) = store.save() {
-                store.settings = before;
-                return Err(e);
-            }
-            (before, store.settings.clone())
-        };
+            Ok(())
+        })?;
         if after.blocklist != old_blocklist {
             if let (Some(source), Some(list)) = (&after.blocklist, new_list) {
                 self.install_blocklist(source, list);

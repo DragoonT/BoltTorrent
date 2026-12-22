@@ -197,8 +197,7 @@ impl Shared {
         let meta = Metainfo::from_torrent(created.meta)?;
         let pieces = meta.pieces;
         let path = {
-            let _guard = self.op_lock.lock().await;
-            ensure!(!self.shutdown.is_cancelled(), "Engine stopped");
+            let _guard = self.lock_open().await?;
             let output = output.clone();
             let shared = self.clone();
             let is_dir = source.is_dir();

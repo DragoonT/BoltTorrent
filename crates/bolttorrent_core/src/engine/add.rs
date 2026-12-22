@@ -150,8 +150,7 @@ impl Shared {
             }
             tokio::time::sleep(Duration::from_millis(250)).await;
         }
-        let _guard = self.op_lock.lock().await;
-        ensure!(!self.shutdown.is_cancelled(), "Engine stopped");
+        let _guard = self.lock_open().await?;
         if req.kind == Kind::Intake {
             self.check_download_paths(&folder, &meta)?;
             if let Some(target) = &final_folder {

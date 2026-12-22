@@ -483,8 +483,7 @@ impl Shared {
 
         // Out of its session; the folder is held for it while it is read.
         {
-            let _guard = self.op_lock.lock().await;
-            ensure!(!self.shutdown.is_cancelled(), "Engine stopped");
+            let _guard = self.lock_open().await?;
             let now = self.seed(hash)?;
             ensure!(
                 now.folder == seed.folder

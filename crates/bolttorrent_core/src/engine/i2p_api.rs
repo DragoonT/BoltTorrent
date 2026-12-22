@@ -34,21 +34,15 @@ impl Shared {
         next.sam_host = next.sam_host.trim().to_owned();
         next.validate()?;
         let _options = self.options_lock.lock().await;
-        let _guard = self.op_lock.lock().await;
-        ensure!(!self.shutdown.is_cancelled(), "Engine stopped");
-        let before = {
-            let mut store = self.store.lock();
-            let before = store.settings.i2p.clone();
-            if before == next {
-                return Ok(());
-            }
-            store.settings.i2p = next.clone();
-            if let Err(e) = store.save() {
-                store.settings.i2p = before;
-                return Err(e);
-            }
-            before
-        };
+        let _guard = self.lock_open().await?;
+        let before = self.store.lock().settings.i2p.clone();
+        if before == next {
+            return Ok(());
+        }
+        self.edit_settings(|s| {
+            s.i2p = next.clone();
+            Ok(())
+        })?;
         // While I2P stays off, nothing of it is in the session.
         if before.enabled || next.enabled {
             self.restart_session(Kind::Intake, "Changing the I2P settings")

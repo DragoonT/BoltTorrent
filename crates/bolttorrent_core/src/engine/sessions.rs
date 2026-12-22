@@ -207,18 +207,17 @@ impl Shared {
             match self.open_session(options(port)).await {
                 Ok(session) => {
                     if fixed == 0 {
-                        let mut store = self.store.lock();
-                        let before = store.settings.clone();
-                        let s = &mut store.settings;
-                        let (slot, lost) = match kind {
-                            Kind::Air => (&mut s.air_port, &mut s.air_port_lost),
-                            Kind::Intake => (&mut s.intake_port, &mut s.intake_port_lost),
-                        };
-                        *slot = Some(port);
-                        // Busy twice in a row: the first one is the one that was chosen.
-                        *lost = lost.or(remembered);
-                        if let Err(e) = store.save() {
-                            store.settings = before;
+                        let saved = self.edit_settings(|s| {
+                            let (slot, lost) = match kind {
+                                Kind::Air => (&mut s.air_port, &mut s.air_port_lost),
+                                Kind::Intake => (&mut s.intake_port, &mut s.intake_port_lost),
+                            };
+                            *slot = Some(port);
+                            // Busy twice in a row: the first one is the one that was chosen.
+                            *lost = lost.or(remembered);
+                            Ok(())
+                        });
+                        if let Err(e) = saved {
                             session.cancellation_token().cancel();
                             return Err(e);
                         }

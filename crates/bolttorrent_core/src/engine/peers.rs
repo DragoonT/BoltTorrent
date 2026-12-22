@@ -217,23 +217,20 @@ impl Shared {
         // An address, a CIDR block or a from-to range (qBittorrent 5.3).
         let rule = crate::netx::BanRule::parse(addr)?;
         let _guard = self.op_lock.lock().await;
-        {
-            let mut store = self.store.lock();
-            let before = store.settings.banned.clone();
-            let list = &mut store.settings.banned;
-            list.retain(|known| crate::netx::BanRule::parse(known).ok() != Some(rule));
-            if banned {
-                list.push(rule.to_text());
-                tracing::info!("Banned {} in both sessions", rule.to_text());
-            }
-            if *list == before {
-                return Ok(());
-            }
-            if let Err(e) = store.save() {
-                store.settings.banned = before;
-                return Err(e);
-            }
+        let mut list = self.store.lock().settings.banned.clone();
+        let before = list.clone();
+        list.retain(|known| crate::netx::BanRule::parse(known).ok() != Some(rule));
+        if banned {
+            list.push(rule.to_text());
+            tracing::info!("Banned {} in both sessions", rule.to_text());
         }
+        if list == before {
+            return Ok(());
+        }
+        self.edit_settings(|s| {
+            s.banned = list;
+            Ok(())
+        })?;
         self.apply_filters_to_sessions();
         self.publish();
         Ok(())

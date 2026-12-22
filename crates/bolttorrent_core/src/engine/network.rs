@@ -82,37 +82,31 @@ impl Shared {
             kind != Kind::Air || !(lsd || upnp),
             "LSD and UPnP are not available on Air: they would bypass the adapter"
         );
-        let _guard = self.op_lock.lock().await;
-        ensure!(!self.shutdown.is_cancelled(), "Engine stopped");
+        let _guard = self.lock_open().await?;
         let air_before = self.network();
-        let changed = {
-            let mut store = self.store.lock();
-            let previous = store.settings.clone();
+        let (before, after) = self.edit_settings(|s| {
             match kind {
                 // Only the one switched becomes the window's: config.toml still holds the other.
                 Kind::Air => {
                     if dht != air_before.0 {
-                        store.settings.dht = Some(dht);
+                        s.dht = Some(dht);
                     }
                     if utp != air_before.1 {
-                        store.settings.utp = Some(utp);
+                        s.utp = Some(utp);
                     }
                 }
                 Kind::Intake => {
-                    store.settings.intake_dht = dht;
-                    store.settings.intake_utp = utp;
-                    store.settings.intake_lsd = lsd;
-                    store.settings.intake_upnp = upnp;
+                    s.intake_dht = dht;
+                    s.intake_utp = utp;
+                    s.intake_lsd = lsd;
+                    s.intake_upnp = upnp;
                 }
             }
-            if let Err(e) = store.save() {
-                store.settings = previous;
-                return Err(e);
-            }
-            match kind {
-                Kind::Air => air_before != (dht, utp),
-                Kind::Intake => previous != store.settings,
-            }
+            Ok(())
+        })?;
+        let changed = match kind {
+            Kind::Air => air_before != (dht, utp),
+            Kind::Intake => before != after,
         };
         if changed {
             let reason = match kind {
@@ -132,8 +126,7 @@ impl Shared {
     ) -> anyhow::Result<()> {
         let air = validate_port(air)?;
         let intake = validate_port(intake)?;
-        let _guard = self.op_lock.lock().await;
-        ensure!(!self.shutdown.is_cancelled(), "Engine stopped");
+        let _guard = self.lock_open().await?;
 
         let previous = self.store.lock().settings.clone();
         // A port set in config.toml is the one used: another one would be saved, never opened.
@@ -176,22 +169,18 @@ impl Shared {
                 [previous.intake_port, Some(air)],
             )?,
         };
-        {
-            let mut store = self.store.lock();
-            store.settings.air_port = Some(air);
-            store.settings.intake_port = Some(intake);
+        self.edit_settings(|s| {
+            s.air_port = Some(air);
+            s.intake_port = Some(intake);
             // A port the owner sets is the one to keep from now on.
             if previous.air_port != Some(air) {
-                store.settings.air_port_lost = None;
+                s.air_port_lost = None;
             }
             if previous.intake_port != Some(intake) {
-                store.settings.intake_port_lost = None;
+                s.intake_port_lost = None;
             }
-            if let Err(e) = store.save() {
-                store.settings = previous;
-                return Err(e);
-            }
-        }
+            Ok(())
+        })?;
 
         let air_changed = self.cfg.listen_port == 0 && previous.air_port != Some(air);
         let intake_changed =
@@ -213,8 +202,7 @@ impl Shared {
 
     async fn set_intake_port(self: &Arc<Self>, port: i64) -> anyhow::Result<()> {
         let port = validate_port(Some(port))?;
-        let _guard = self.op_lock.lock().await;
-        ensure!(!self.shutdown.is_cancelled(), "Engine stopped");
+        let _guard = self.lock_open().await?;
         // A port set in config.toml is the one used: another one would be saved, never opened.
         let fixed = self.cfg.intake_listen_port;
         if fixed != 0 && port == Some(fixed) {
@@ -224,23 +212,16 @@ impl Shared {
             fixed == 0,
             "The port is set in config.toml (intake_listen_port = {fixed}). Change it there and restart BoltTorrent"
         );
-        {
-            let mut store = self.store.lock();
-            if store.settings.intake_port == port {
-                return Ok(());
-            }
-            ensure!(
-                store.settings.air_port != port,
-                "Air uses this port: choose another one for downloads"
-            );
-            let previous = store.settings.clone();
-            store.settings.intake_port = port;
-            store.settings.intake_port_lost = None;
-            if let Err(e) = store.save() {
-                store.settings = previous;
-                return Err(e);
-            }
+        let had = self.store.lock().settings.clone();
+        if had.intake_port == port {
+            return Ok(());
         }
+        ensure!(had.air_port != port, "Air uses this port: choose another one for downloads");
+        self.edit_settings(|s| {
+            s.intake_port = port;
+            s.intake_port_lost = None;
+            Ok(())
+        })?;
         self.restart_session(Kind::Intake, "Changing the port")
             .await;
         self.publish();
@@ -266,25 +247,20 @@ impl Shared {
             name.as_deref() != Some(""),
             "Choose a network adapter for Air"
         );
-        let _guard = self.op_lock.lock().await;
-        ensure!(!self.shutdown.is_cancelled(), "Engine stopped");
+        let _guard = self.lock_open().await?;
         let wanted = name.clone().unwrap_or_else(|| self.cfg.interface.clone());
         let intake = self.store.lock().settings.intake_adapter.clone();
         ensure!(
             !intake.is_some_and(|intake| adapter::same_adapter(&wanted, &intake)),
             "Downloads use this adapter: choose another one for them first"
         );
-        {
-            let mut store = self.store.lock();
-            if store.settings.air_adapter == name {
-                return Ok(());
-            }
-            let previous = std::mem::replace(&mut store.settings.air_adapter, name);
-            if let Err(e) = store.save() {
-                store.settings.air_adapter = previous;
-                return Err(e);
-            }
+        if self.store.lock().settings.air_adapter == name {
+            return Ok(());
         }
+        self.edit_settings(|s| {
+            s.air_adapter = name;
+            Ok(())
+        })?;
         // Air leaves the old adapter before anything looks at the new one.
         if self.session(Kind::Air).is_some() {
             self.stop_session(Kind::Air, "Changing Air's adapter").await;
@@ -305,25 +281,20 @@ impl Shared {
             name.as_deref() != Some(""),
             "Choose an adapter or use system routing"
         );
-        let _guard = self.op_lock.lock().await;
-        ensure!(!self.shutdown.is_cancelled(), "Engine stopped");
+        let _guard = self.lock_open().await?;
         if let Some(name) = name.as_deref() {
             ensure!(
                 !adapter::same_adapter(&self.air_adapter(), name),
                 "Downloads cannot use Air's adapter"
             );
         }
-        {
-            let mut store = self.store.lock();
-            if store.settings.intake_adapter == name {
-                return Ok(());
-            }
-            let previous = std::mem::replace(&mut store.settings.intake_adapter, name);
-            if let Err(e) = store.save() {
-                store.settings.intake_adapter = previous;
-                return Err(e);
-            }
+        if self.store.lock().settings.intake_adapter == name {
+            return Ok(());
         }
+        self.edit_settings(|s| {
+            s.intake_adapter = name;
+            Ok(())
+        })?;
         self.restart_session(Kind::Intake, "Changing the adapter")
             .await;
         self.publish();
@@ -335,24 +306,15 @@ impl Shared {
         kind: Kind,
         mode: EncryptionMode,
     ) -> anyhow::Result<()> {
-        let _guard = self.op_lock.lock().await;
-        ensure!(!self.shutdown.is_cancelled(), "Engine stopped");
-        let changed = {
-            let mut store = self.store.lock();
-            let previous = store.settings.clone();
-            let slot = match kind {
-                Kind::Air => &mut store.settings.air_encryption,
-                Kind::Intake => &mut store.settings.intake_encryption,
-            };
-            let changed = *slot != mode;
-            *slot = mode;
-            if let Err(e) = store.save() {
-                store.settings = previous;
-                return Err(e);
-            }
-            changed
-        };
-        if changed {
+        let _guard = self.lock_open().await?;
+        let (before, after) = self.edit_settings(|s| {
+            *match kind {
+                Kind::Air => &mut s.air_encryption,
+                Kind::Intake => &mut s.intake_encryption,
+            } = mode;
+            Ok(())
+        })?;
+        if before != after {
             let reason = match kind {
                 Kind::Air => "Changing Air encryption",
                 Kind::Intake => "Changing encryption",

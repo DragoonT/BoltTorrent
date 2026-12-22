@@ -229,8 +229,7 @@ impl Shared {
         files: Vec<usize>,
         cut_extra: bool,
     ) -> anyhow::Result<Asked> {
-        let _guard = self.op_lock.lock().await;
-        ensure!(!self.shutdown.is_cancelled(), "Engine stopped");
+        let _guard = self.lock_open().await?;
         let seed = self.seed(hash)?;
         ensure!(
             !cut_extra || seed.kind == Kind::Intake,

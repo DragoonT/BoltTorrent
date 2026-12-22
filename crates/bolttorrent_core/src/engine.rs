@@ -689,6 +689,30 @@ impl Shared {
         }
     }
 
+    /// `op_lock` for a change that an engine about to stop takes no more.
+    async fn lock_open(&self) -> anyhow::Result<tokio::sync::MutexGuard<'_, ()>> {
+        let guard = self.op_lock.lock().await;
+        ensure!(!self.shutdown.is_cancelled(), "Engine stopped");
+        Ok(guard)
+    }
+
+    /// Changes the settings and saves them. What `edit` refuses, or what cannot be saved, leaves
+    /// them as they were. Returns them before and after.
+    fn edit_settings(
+        &self,
+        edit: impl FnOnce(&mut EngineSettings) -> anyhow::Result<()>,
+    ) -> anyhow::Result<(EngineSettings, EngineSettings)> {
+        let mut store = self.store.lock();
+        let before = store.settings.clone();
+        if let Err(e) = edit(&mut store.settings).and_then(|()| store.save()) {
+            store.settings = before;
+            return Err(e);
+        }
+        Ok((before, store.settings.clone()))
+    }
+
+    /// Changes one torrent's record and saves the list, on the terms of `edit_settings`. Returns
+    /// the record as it is now.
     fn edit_seed(
         &self,
         hash: &str,
