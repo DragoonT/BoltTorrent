@@ -533,6 +533,10 @@ fn a_resume_past_the_limit_asks_once_from_everywhere(cx: &mut TestAppContext) {
         one(&mut w, "the menu");
         command(&mut w, RowAct::Force, Some(&at_limit));
         one(&mut w, "force start");
+        // "Resume all" starts what "Pause all" stopped; pressed again, it means the others too.
+        w.keys("ctrl-alt-r");
+        w.settle();
+        assert_eq!(asked(&mut w), None, "{look:?}");
         w.keys("ctrl-alt-r");
         one(&mut w, "Resume all");
         let now = states(&mut w, &[at_limit.clone(), by_hand.clone()]);
