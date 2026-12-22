@@ -14,7 +14,7 @@ use std::{
     time::{Duration, UNIX_EPOCH},
 };
 
-use anyhow::{anyhow, bail};
+use anyhow::{Context as _, anyhow, bail};
 use chrono::{Datelike as _, TimeZone as _};
 use futures_timer::Delay;
 use parking_lot::Mutex;
@@ -1112,6 +1112,8 @@ struct State {
     now: u64,
     started: u64,
     torrents: Vec<MockTorrent>,
+    /// Removed without their files a moment ago, with their places: they can come back.
+    kept: Vec<(usize, MockTorrent)>,
     link: Link,
     /// Intake runs on the regular network: the adapter coming and going never touches it.
     intake_link: IntakeLink,
@@ -1198,6 +1200,7 @@ impl State {
             now,
             started: now,
             torrents: Vec::new(),
+            kept: Vec::new(),
             link: Link::Up {
                 adapter: "TorrentVPN".into(),
                 address: "10.8.0.6".into(),
@@ -2740,7 +2743,13 @@ impl State {
             bail!("Files of Air torrents are never deleted");
         }
         let (hash, name, kind) = (t.t.info_hash.clone(), t.t.name.clone(), t.t.kind);
-        self.torrents.retain(|x| x.t.info_hash != h);
+        if let Some(at) = self.torrents.iter().position(|x| x.t.info_hash == h) {
+            let t = self.torrents.remove(at);
+            self.kept.retain(|(_, k)| k.t.info_hash != h);
+            if !delete_files {
+                self.kept.push((at, t));
+            }
+        }
         self.event_raw(
             EventKind::Removed,
             "Torrent removed",
@@ -4136,6 +4145,30 @@ impl Backend for DemoBackend {
 
     fn remove_many(&self, hashes: Vec<String>, delete_files: bool) -> Call<Batch> {
         self.now(|s| Ok(s.each(hashes, |s, h| s.remove(h, delete_files))))
+    }
+
+    fn bring_back(&self, hashes: Vec<String>) -> Call<Batch> {
+        // The last one gone first: each finds the place it left.
+        let last_first = hashes.into_iter().rev().collect();
+        self.now(|s| {
+            Ok(s.each(last_first, |s, h| {
+                let i = s.kept.iter().position(|(_, k)| k.t.info_hash == h);
+                let (at, t) = s.kept.remove(i.context("It is not kept any more. Add it again")?);
+                if s.torrents.iter().any(|x| x.t.info_hash == h) {
+                    bail!("\"{}\" is already in the list", t.t.name);
+                }
+                s.torrents.insert(at.min(s.torrents.len()), t);
+                let left = s.log.iter_mut().find(|e| {
+                    e.kind == EventKind::Removed && e.info_hash.as_deref() == Some(h)
+                });
+                if let Some(e) = left {
+                    e.hidden = true;
+                    s.events_rev += 1;
+                }
+                s.emit();
+                Ok(())
+            }))
+        })
     }
 
     fn set_files(&self, hash: &str, files: Vec<u32>) -> Call<()> {

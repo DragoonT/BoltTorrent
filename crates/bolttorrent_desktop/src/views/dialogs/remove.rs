@@ -17,7 +17,7 @@ use crate::{
     theme::{self, glyph},
     views::{
         dialogs::{Btn, DialogFocus, Frame, Shown, Size, btn, check, question, rich},
-        list::actions::report_batch,
+        list::actions::{names_of, report_batch, told_removed},
     },
 };
 
@@ -76,22 +76,23 @@ impl RemoveView {
         let hashes = |l: Vec<(String, Kind)>| l.into_iter().map(|(h, _)| h).collect::<Vec<_>>();
         let (with, without) = (hashes(with), hashes(without));
         let backend = model.read(cx).backend();
+        let names = names_of(model.read(cx), &without);
         cx.spawn(async move |_: WeakEntity<Self>, cx: &mut AsyncApp| {
-            let what = L("Couldn't remove", "Не удалось убрать");
-            let mut gone = [0, 0];
-            for (i, hashes) in [with, without].into_iter().enumerate() {
-                if hashes.is_empty() {
-                    continue;
-                }
-                let result = backend.remove_many(hashes, i == 0).await;
+            if !with.is_empty() {
+                let result = backend.remove_many(with, true).await;
                 // Those whose files stayed are told by `report_batch`.
-                gone[i] = result.as_ref().map_or(0, |b| b.done.len() - b.left.len());
-                model.update(cx, |m, cx| report_batch(m, what, result, None, cx));
-            }
-            if let Some(text) = removed_text(gone[0], gone[1], recycles) {
+                let gone = result.as_ref().map_or(0, |b| b.done.len() - b.left.len());
                 model.update(cx, |m, cx| {
-                    m.toast(text, ToastTone::Ok, None, None, cx);
+                    report_batch(m, L("Couldn't remove", "Не удалось убрать"), result, None, cx);
+                    if gone > 0 {
+                        m.toast(deleted_text(gone, recycles), ToastTone::Ok, None, None, cx);
+                    }
                 });
+            }
+            // These can come back, so they are told of by themselves, with the way back.
+            if !without.is_empty() {
+                let result = backend.remove_many(without, false).await;
+                model.update(cx, |m, cx| told_removed(m, result, names, cx));
             }
         })
         .detach();
@@ -99,30 +100,17 @@ impl RemoveView {
 }
 
 /// Whether deleted files go to the Recycle Bin (Settings → Downloads).
-fn to_bin(m: &AppModel) -> bool {
+pub(crate) fn to_bin(m: &AppModel) -> bool {
     (m.snap.as_deref()).is_some_and(|s| s.settings.adding.remove_mode == RemoveMode::RecycleBin)
 }
 
-/// The toast after removing: how many went with their files (`bin`: into the Recycle Bin) and
-/// how many only left the list (Air's files are never deleted, so a mixed list says both).
-fn removed_text(deleted: usize, removed: usize, bin: bool) -> Option<String> {
-    let with = match (lang(), bin) {
-        (Lang::En, false) => format!("Deleted with files: {deleted}"),
-        (Lang::Ru, false) => format!("Удалено с файлами: {deleted}"),
-        (Lang::En, true) => here(format!("Removed, files in the Recycle Bin: {deleted}")),
-        (Lang::Ru, true) => format!("Удалено, файлы в\u{a0}корзине: {deleted}"),
-    };
-    let only = |first: bool| match (lang(), first) {
-        (Lang::En, true) => format!("Removed from the list: {removed}"),
-        (Lang::En, false) => format!("removed from the list: {removed}"),
-        (Lang::Ru, true) => format!("Убрано из списка: {removed}"),
-        (Lang::Ru, false) => format!("убрано из списка: {removed}"),
-    };
-    match (deleted, removed) {
-        (0, 0) => None,
-        (_, 0) => Some(with),
-        (0, _) => Some(only(true)),
-        _ => Some(format!("{with}; {}", only(false))),
+/// The toast after removing with the files: how many (`bin`: they are in the Recycle Bin).
+pub(crate) fn deleted_text(n: usize, bin: bool) -> String {
+    match (lang(), bin) {
+        (Lang::En, false) => format!("Deleted with files: {n}"),
+        (Lang::Ru, false) => format!("Удалено с файлами: {n}"),
+        (Lang::En, true) => here(format!("Removed, files in the Recycle Bin: {n}")),
+        (Lang::Ru, true) => format!("Удалено, файлы в\u{a0}корзине: {n}"),
     }
 }
 
@@ -353,27 +341,5 @@ impl Render for RemoveView {
             Rc::new(|this: &mut Self, window, cx| this.close(window, cx)),
             Rc::new(|this: &mut Self, _, cx| this.remove(cx)),
         )
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_mixed_list_says_what_lost_its_files_and_what_only_left() {
-        let _g = crate::i18n::TEST_LOCK.lock();
-        crate::i18n::set_lang(Lang::Ru);
-        assert_eq!(removed_text(0, 0, false), None);
-        assert_eq!(removed_text(2, 0, false).unwrap(), "Удалено с файлами: 2");
-        assert_eq!(removed_text(0, 3, true).unwrap(), "Убрано из списка: 3");
-        // Two Intake downloads with their files and an Air torrent, whose files stay.
-        assert_eq!(
-            removed_text(2, 1, false).unwrap(),
-            "Удалено с файлами: 2; убрано из списка: 1"
-        );
-        // «В корзину» of Settings: not "deleted", the files can be put back.
-        assert_eq!(removed_text(2, 0, true).unwrap(), "Удалено, файлы в\u{a0}корзине: 2");
-        crate::i18n::set_lang(Lang::En);
     }
 }

@@ -174,6 +174,11 @@ impl Services {
         self.state.engine.remove_many(hashes, delete_files, true).await
     }
 
+    /// Torrents this window removed a moment ago, back in the list as they were.
+    pub async fn bring_back(&self, hashes: Vec<String>) -> Result<Batch> {
+        self.state.engine.bring_back(hashes).await
+    }
+
     pub async fn set_torrents_meta(&self, edits: Vec<TorrentMeta>) -> Result<Batch> {
         self.state.engine.set_torrents_meta(edits).await
     }

@@ -662,6 +662,8 @@ pub struct AppModel {
     pub events_focus: Option<EngineEvent>,
     pub toasts: Vec<Toast>,
     pub(crate) next_toast: u64,
+    /// Torrents just removed from the list that can come back (`model_undo.rs`).
+    pub gone: Vec<crate::model_undo::Gone>,
     /// The time of the toasts (`model_toasts.rs`).
     pub toast_clock: crate::model_toasts::ToastClock,
     /// The toast of the after-done countdown, to replace when it is cancelled.
@@ -829,6 +831,7 @@ impl AppModel {
             toasts: Vec::new(),
             next_toast: 0,
             toast_clock: Default::default(),
+            gone: Vec::new(),
             countdown: None,
             after_toast: None,
             lost_toast: None,

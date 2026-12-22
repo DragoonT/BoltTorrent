@@ -222,3 +222,68 @@ fn tooltips_wait_once_and_not_after_a_press(cx: &mut TestAppContext) {
     ms(&mut w, 900);
     assert!(!seen(&mut w), "a press said it already");
 }
+
+/// Removed from the list by mistake: «Вернуть» in the toast, or Ctrl+Z, brings the torrents back
+/// to their places, picked. Those removed one after another are one removal.
+#[gpui_kit::test]
+fn a_removal_is_taken_back(cx: &mut TestAppContext) {
+    let mut w = open_with(cx, Look::Tablo, Scenario::Plain, Prefs::default(), StartOptions::default());
+    let list = |m: &AppModel| -> Vec<String> {
+        m.snap.as_ref().unwrap().torrents.iter().map(|t| t.info_hash.clone()).collect()
+    };
+    let before = w.read(list);
+    let name = w.read(|m| m.torrent(&list(m)[2]).unwrap().name.clone());
+    // Asked and answered with Enter.
+    let one = before[2].clone();
+    w.update_model(|m, cx| m.ask_remove(Some(vec![one]), cx));
+    w.keys("enter");
+    w.tick_until("it is gone", |w| w.read(list).len() == before.len() - 1);
+    w.tick_until("the toast", |w| w.read(|m| m.toasts.iter().any(|t| t.action.is_some())));
+    assert!(w.toast_texts()[0].contains(&name), "{:?}", w.toast_texts());
+    let id = w.read(|m| m.toasts[0].id);
+    w.update_model(|m, cx| m.run_toast_action(id, cx));
+    w.tick_until("it is back", |w| w.read(list) == before);
+    w.tick_until("picked", |w| {
+        w.read(|m| m.selected_torrent().is_some_and(|t| t.info_hash == before[2]))
+    });
+    assert!(w.toast_texts().is_empty(), "the list tells the rest");
+    // Without the question, one after another, and Ctrl+Z.
+    for i in [0, 4] {
+        let hash = before[i].clone();
+        w.update_model(|m, cx| crate::views::list::actions::remove_now(m, vec![hash], cx));
+        w.tick_until("it is gone", |w| !w.read(list).contains(&before[i]));
+    }
+    w.tick_until("one toast", |w| {
+        w.read(|m| m.toasts.iter().map(|t| t.items.len()).collect::<Vec<_>>() == [2])
+    });
+    // Not from a text box: there it is the box's own.
+    w.keys("ctrl-f");
+    w.keys("ctrl-z");
+    w.run_ms(300);
+    assert_eq!(w.read(list).len(), before.len() - 2);
+    w.keys("escape");
+    w.keys("ctrl-z");
+    w.tick_until("both are back", |w| w.read(list) == before);
+    w.tick_until("picked", |w| w.read(|m| m.picked.len() == 2));
+    w.keys("ctrl-z");
+    w.run_ms(300);
+    assert_eq!(w.read(list), before, "nothing is left to bring back");
+}
+
+/// The offer ends before the engine lets go of the torrent.
+#[gpui_kit::test]
+fn an_offer_to_bring_back_ends_with_its_time(cx: &mut TestAppContext) {
+    let mut w = open_with(cx, Look::Tablo, Scenario::Plain, Prefs::default(), StartOptions::default());
+    let hash = first_hash(&mut w);
+    w.update_model(|m, cx| crate::views::list::actions::remove_now(m, vec![hash], cx));
+    w.tick_until("the toast", |w| !w.toast_texts().is_empty());
+    w.run_ms(60_000);
+    assert!(w.toast_texts().is_empty());
+    let offered = |w: &mut Win| {
+        let model = w.model.clone();
+        w.cx.update(|_, cx| model.read(cx).last_gone(cx).is_some())
+    };
+    assert!(offered(&mut w), "Ctrl+Z still works");
+    w.run_ms(600_000);
+    assert!(!offered(&mut w));
+}

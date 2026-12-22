@@ -18,7 +18,7 @@ use std::{
     time::Duration,
 };
 
-use gpui_kit::component::TitleBar;
+use gpui_kit::component::{TitleBar, input::Undo};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     App, AppContext as _, AsyncApp, Bounds, Context, Div, DragMoveEvent, Entity, ExternalPaths,
@@ -112,6 +112,8 @@ actions!(
         CloseTop,
         /// Ctrl+V with a magnet or http(s) link (or a .torrent path) outside a text box
         PasteLink,
+        /// Ctrl+Z outside a text box: the torrents just removed come back
+        BringBack,
         /// Ctrl+Shift+L, demo only: drop or bring back the adapter
         ToggleAdapter,
     ]
@@ -151,6 +153,7 @@ pub fn bind_keys(cx: &mut App) {
         keys::bind("ctrl-shift-m", ToggleMini, None),
         keys::bind("escape", CloseTop, w),
         keys::bind("ctrl-v", PasteLink, w),
+        keys::bind("ctrl-z", BringBack, w),
         keys::bind("ctrl-shift-l", ToggleAdapter, w),
     ]);
     cx.on_action(|_: &ToggleMini, cx| cx.defer(mini::toggle));
@@ -502,6 +505,14 @@ impl AppView {
         }
     }
 
+    /// Ctrl+Z: what was just removed is back. Not from a text box, whose own Undo has nothing
+    /// left to do there, and not under a dialog.
+    fn bring_back(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.free(cx) && !typing(window) {
+            self.model.update(cx, |m, cx| m.bring_last_back(cx));
+        }
+    }
+
     fn paste(&mut self, cx: &mut Context<Self>) {
         if !self.free(cx) {
             return;
@@ -529,6 +540,11 @@ impl AppView {
             m.open_gate(Some(gate), cx)
         });
     }
+}
+
+/// Whether a text box has the keys now.
+fn typing(window: &Window) -> bool {
+    window.context_stack().iter().any(|c| c.contains("Input"))
 }
 
 /// Tablo's inspector edge being dragged.
@@ -932,6 +948,9 @@ impl Render for AppView {
                 this.model.update(cx, |m, cx| m.escape(cx));
             }))
             .on_action(cx.listener(|this, _: &PasteLink, _, cx| this.paste(cx)))
+            .on_action(cx.listener(|this, _: &BringBack, window, cx| this.bring_back(window, cx)))
+            // A Mac's menu «Правка → Отменить» takes ⌘Z first and says it so.
+            .on_action(cx.listener(|this, _: &Undo, window, cx| this.bring_back(window, cx)))
             .on_action(cx.listener(|this, _: &ToggleAdapter, _, cx| {
                 this.model.read(cx).backend().toggle_adapter();
             }))

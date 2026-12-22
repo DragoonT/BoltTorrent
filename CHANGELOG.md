@@ -13,6 +13,11 @@ items into the signed update file. -->
 
 ### New
 
+- A torrent removed from the list by mistake comes back: press Bring back in the note or Ctrl+Z within ten
+  minutes. It returns to its place with its category, limits, queue position and counters, and its files are
+  not checked from the start. Several removed one after another come back together. A removal with the files
+  cannot be undone.
+
 ### Easier
 
 - Tooltips are quicker to read in a row: only the first one waits, the next button answers at once. After
