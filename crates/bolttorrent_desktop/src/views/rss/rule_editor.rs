@@ -22,7 +22,11 @@ use crate::{
     format::ago,
     i18n::L,
     theme::{self, KeyStop as _, Palette, glyph},
-    views::dialogs::{Btn, Size, btn, check, field_err, hint, scroll_thumb, select, tip},
+    views::dialogs::{
+        Btn, Size, btn, check, field_err,
+        gate::folder::{self, Tone},
+        hint, scroll_thumb, select, tip,
+    },
 };
 
 impl RssView {
@@ -400,50 +404,29 @@ impl RssView {
             }),
             self.menus.open == Some("rr-cat"),
         );
-        // Where it goes, and over it, small, whose folder that is.
+        // Where it goes, and whose folder that is.
         let (whose, folder) = match (&rule.folder, &cat) {
             (Some(f), _) => (None, f.clone()),
-            (None, Some(Category { folder: Some(f), .. })) => (Some(L("the category's folder", "папка категории")), f.clone()),
+            (None, Some(Category { folder: Some(f), .. })) => (Some(L("The category's folder", "Папка категории")), f.clone()),
             _ => {
                 let usual = self.model.read(cx).app.as_ref().map(|a| a.download_dir.clone()).filter(|d| !d.is_empty());
-                (Some(L("the download folder", "папка загрузок")), usual.unwrap_or_default())
+                (Some(L("The download folder", "Папка загрузок")), usual.unwrap_or_default())
             }
         };
         let own = rule.folder.is_some();
+        let (tone, room) = self.room_in(&folder, cx);
+        let said = match whose {
+            Some(w) if tone != Tone::Bad => format!("{w} · {room}"),
+            _ => room,
+        };
         let row = div()
-            .min_h(px(32.))
             .flex()
             .items_center()
             .gap(px(8.))
             .child(
-                div()
-                    .id("rr-folder-t")
+                folder::card("rr-folder", folder, (tone, said), false, p)
                     .flex_1()
                     .min_w_0()
-                    .flex()
-                    .flex_col()
-                    .tooltip(tip(folder.clone()))
-                    .when_some(whose, |d, w| {
-                        d.child(
-                            div()
-                                .truncate()
-                                .text_size(theme::fs(11.5))
-                                .line_height(theme::fs(14.))
-                                .text_color(p.text_3)
-                                .child(w),
-                        )
-                    })
-                    .child(
-                        div()
-                            .truncate()
-                            .text_size(theme::fs(13.))
-                            .line_height(theme::fs(18.))
-                            .text_color(p.text)
-                            .child(folder),
-                    ),
-            )
-            .child(
-                btn("rr-folder", Btn::Ghost, Size::Sm, Some(glyph::FOLDER), L("Choose\u{2026}", "Выбрать\u{2026}"), false, p)
                     .on_click(cx.listener(|this, _, _, cx| this.pick_folder(cx))),
             )
             .when(own, |d| {
@@ -458,13 +441,38 @@ impl RssView {
                     ),
                 )
             });
-        // Side by side when there is room; else the folder goes under the category.
         div()
-            .flex()
-            .flex_wrap()
-            .gap_x(px(16.))
             .child(ed_field(L("Category", "Категория"), div().flex().child(cat_select), p))
-            .child(ed_field(L("Save to", "Куда сохранять"), row, p).flex_1().min_w(px(250.)))
+            .child(ed_field(L("Save to", "Куда сохранять"), row, p))
+    }
+
+    /// What the disk says of the folder a rule saves to, asked once for each folder of a page.
+    fn room_in(&self, folder: &str, cx: &mut Context<Self>) -> (Tone, String) {
+        let known = {
+            let d = self.disk.borrow();
+            (d.0 == self.page && d.1 == folder).then_some(d.2)
+        };
+        let Some(look) = known else {
+            let of = (self.page, folder.to_owned());
+            self.disk.replace((of.0, of.1.clone(), None));
+            if !folder.is_empty() {
+                let call = self.model.read(cx).backend().look_at_dir(folder, false);
+                cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
+                    let Ok(look) = call.await else { return };
+                    let _ = this.update(cx, |this, cx| {
+                        let mut d = this.disk.borrow_mut();
+                        if (d.0, &d.1) == (of.0, &of.1) {
+                            d.2 = Some(look);
+                            cx.notify();
+                        }
+                    });
+                })
+                .detach();
+            }
+            // Held for the answer, which mostly comes at once.
+            return (Tone::Calm, "\u{a0}".to_owned());
+        };
+        look.map_or((Tone::Calm, "\u{a0}".to_owned()), |l| folder::says(&l, folder, None, None))
     }
 
     /// What few rules need, last.

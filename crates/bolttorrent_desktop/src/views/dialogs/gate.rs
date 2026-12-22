@@ -42,7 +42,7 @@ mod one;
 /// Several at once: the list, and one press for all of them.
 mod several;
 /// The folder it goes into, and what the disk says of it.
-mod folder;
+pub(crate) mod folder;
 /// The folders it offers: the last ones, the categories' («Недавние папки»).
 mod folder_menu;
 /// A torrent that is in the list already.

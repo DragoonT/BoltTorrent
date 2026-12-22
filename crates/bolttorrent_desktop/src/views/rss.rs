@@ -4,7 +4,7 @@
 //!
 //! The parts it shares with Search (`.fx-*`, `.empty`, `.btn-tint`) are here too.
 
-use std::{rc::Rc, time::UNIX_EPOCH};
+use std::{cell::RefCell, rc::Rc, time::UNIX_EPOCH};
 
 use chrono::{Datelike as _, Timelike as _};
 use gpui_kit::component::input::{Input, InputEvent, InputState};
@@ -16,7 +16,7 @@ use gpui_kit::{
 };
 
 use crate::{
-    api::{Call, FeedOp, Kind, RssFeed, RssItem, RssOptions, RssRule, Source},
+    api::{Call, DirLook, FeedOp, Kind, RssFeed, RssItem, RssOptions, RssRule, Source},
     format::local,
     i18n::{L, Lang, lang},
     model::{AppModel, Gate, ToastAction, ToastTone},
@@ -671,6 +671,8 @@ pub struct RssView {
     draft: Option<Draft>,
     /// Counts the pages opened: the boxes are filled anew for each.
     page: u64,
+    /// The folder a rule saves to and what the disk says of it, for the page it was asked on.
+    disk: RefCell<(u64, String, Option<DirLook>)>,
     filled: u64,
     /// A refresh under way: Some(None) for all feeds.
     refreshing: Option<Option<String>>,
@@ -824,6 +826,7 @@ impl RssView {
             tab: Tab::Items,
             draft: None,
             page: 0,
+            disk: RefCell::default(),
             filled: 0,
             refreshing: None,
             confirm: None,

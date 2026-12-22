@@ -5,8 +5,8 @@
 use std::collections::HashMap;
 
 use gpui_kit::{
-    App, AsyncApp, Context, Div, FontWeight, InteractiveElement as _, ParentElement as _, Stateful,
-    StatefulInteractiveElement as _, Styled as _, WeakEntity, canvas, div,
+    AsyncApp, Context, Div, FontWeight, InteractiveElement as _, ParentElement as _, SharedString,
+    Stateful, StatefulInteractiveElement as _, Styled as _, WeakEntity, canvas, div,
     prelude::FluentBuilder as _, px,
 };
 
@@ -34,7 +34,7 @@ pub(super) struct Place {
 
 /// How a line about the folder reads.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum Tone {
+pub(crate) enum Tone {
     Calm,
     /// It goes in, but something follows from it.
     Mind,
@@ -137,27 +137,13 @@ impl GateView {
 
     /// The card: the folder, what the disk says of it, and the way to another one.
     pub(super) fn render_folder(&self, p: &Palette, cx: &mut Context<Self>) -> Stateful<Div> {
-        let (tone, says) = self.folder_says(cx);
-        let (edge, icon, words) = match tone {
-            Tone::Calm => (p.line_2, p.text_2, p.text_3),
-            Tone::Mind => (p.line_2, p.text_2, p.amber),
-            Tone::Bad => (p.red.opacity(0.55), p.red, p.red),
-        };
         let path = if self.folder.is_empty() {
             L("No folder chosen", "Папка не выбрана").to_owned()
         } else {
             self.folder.clone()
         };
-        let (hover, press) = (p.raise, p.raise_2);
         let spot = self.folders.card.clone();
-        div()
-            .id("g-folder")
-            .debug_selector(|| "g-folder".into())
-            .relative()
-            .key_stop()
-            .cursor_pointer()
-            .hover(move |s| s.bg(hover))
-            .active(move |s| s.bg(press))
+        card("g-folder", path, self.folder_says(cx), self.offers_folders(cx), p)
             .child(
                 canvas(move |b, _, _| spot.set(b), |_, _, _, _| {})
                     .absolute()
@@ -165,64 +151,8 @@ impl GateView {
                     .left_0()
                     .size_full(),
             )
-            .flex()
-            .items_center()
-            .gap(px(12.))
-            .px(px(12.))
-            .py(px(10.))
             .mb(px(8.))
-            .rounded(theme::r(8.))
-            .border_1()
-            .border_color(edge)
-            .child(theme::icon(glyph::FOLDER, 20., icon))
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .flex()
-                    .flex_col()
-                    .child(
-                        div()
-                            .id("g-folder-path")
-                            .overflow_hidden()
-                            .whitespace_nowrap()
-                            // Both ends say something: the drive, and the folder itself.
-                            .text_ellipsis_middle()
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .text_color(p.text)
-                            .child(path.clone())
-                            .tooltip(tip(path)),
-                    )
-                    .child(
-                        div()
-                            .text_size(theme::fs(12.))
-                            .line_height(theme::fs(16.))
-                            .font_features(theme::tnum())
-                            .text_color(words)
-                            .child(says),
-                    ),
-            )
-            .child(self.change_face(p, cx))
             .on_click(cx.listener(|this, _, window, cx| this.press_folder(window, cx)))
-    }
-
-    /// The words on the card that say what a press on it does.
-    fn change_face(&self, p: &Palette, cx: &App) -> Div {
-        let menu = self.offers_folders(cx);
-        div()
-            .flex_shrink_0()
-            .h(px(28.))
-            .px(px(10.))
-            .rounded(theme::r(6.))
-            .bg(p.raise_2)
-            .flex()
-            .items_center()
-            .gap(px(6.))
-            .text_size(theme::fs(12.))
-            .line_height(theme::fs(12.))
-            .font_weight(FontWeight::SEMIBOLD)
-            .child(if menu { L("Change", "Изменить") } else { L("Change…", "Изменить…") })
-            .when(menu, |d| d.child(theme::icon(glyph::CHEVRON_DOWN, 12., p.text_2)))
     }
 
     /// The folder is there because of the category, not by hand.
@@ -240,9 +170,87 @@ impl GateView {
     }
 }
 
+/// The card of a folder things are saved to, in the add dialog and in a rule of RSS: its sign, the
+/// path, `said` under it, and at the end the word that says what a press on the card does. `menu`:
+/// it opens a menu of folders and not the system's dialog.
+pub(crate) fn card(
+    id: &'static str,
+    path: String,
+    (tone, said): (Tone, String),
+    menu: bool,
+    p: &Palette,
+) -> Stateful<Div> {
+    let (edge, icon, words) = match tone {
+        Tone::Calm => (p.line_2, p.text_2, p.text_3),
+        Tone::Mind => (p.line_2, p.text_2, p.amber),
+        Tone::Bad => (p.red.opacity(0.55), p.red, p.red),
+    };
+    let (hover, press) = (p.raise, p.raise_2);
+    let change = div()
+        .flex_shrink_0()
+        .h(px(28.))
+        .px(px(10.))
+        .rounded(theme::r(6.))
+        .bg(p.raise_2)
+        .flex()
+        .items_center()
+        .gap(px(6.))
+        .text_size(theme::fs(12.))
+        .line_height(theme::fs(12.))
+        .font_weight(FontWeight::SEMIBOLD)
+        .text_color(p.text)
+        .child(if menu { L("Change", "Изменить") } else { L("Change…", "Изменить…") })
+        .when(menu, |d| d.child(theme::icon(glyph::CHEVRON_DOWN, 12., p.text_2)));
+    div()
+        .id(id)
+        .debug_selector(move || id.into())
+        .relative()
+        .key_stop()
+        .cursor_pointer()
+        .hover(move |s| s.bg(hover))
+        .active(move |s| s.bg(press))
+        .flex()
+        .items_center()
+        .gap(px(12.))
+        .px(px(12.))
+        .py(px(10.))
+        .rounded(theme::r(8.))
+        .border_1()
+        .border_color(edge)
+        .child(theme::icon(glyph::FOLDER, 20., icon))
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .flex()
+                .flex_col()
+                .child(
+                    div()
+                        .id(SharedString::from(format!("{id}-path")))
+                        .overflow_hidden()
+                        .whitespace_nowrap()
+                        // Both ends say something: the drive, and the folder itself.
+                        .text_ellipsis_middle()
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(p.text)
+                        .child(path.clone())
+                        .tooltip(tip(path)),
+                )
+                .child(
+                    div()
+                        .text_size(theme::fs(12.))
+                        .line_height(theme::fs(16.))
+                        .font_features(theme::tnum())
+                        .text_color(words)
+                        .child(said),
+                ),
+        )
+        .child(change)
+}
+
 /// The disk's word about `folder` for files that take `need` more bytes; downloads stop by
 /// themselves when less than `keep` is free (Settings → Downloads).
-fn says(look: &DirLook, folder: &str, need: Option<u64>, keep: Option<u64>) -> (Tone, String) {
+pub(crate) fn says(look: &DirLook, folder: &str, need: Option<u64>, keep: Option<u64>) -> (Tone, String) {
     if !look.drive {
         return (Tone::Bad, away(folder));
     }
