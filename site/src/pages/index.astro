@@ -1,0 +1,162 @@
+---
+import Base from '../layouts/Base.astro';
+import Edge from '../components/Edge.astro';
+import Footer from '../components/Footer.astro';
+import Get from '../components/Get.astro';
+import Still from '../components/Still.astro';
+import { awards } from '../data/awards';
+import { wordmark } from '../data/letters';
+import { daily, home } from '../data/site';
+
+const shots = ['tablo-dark', 'tablo-light', 'classic-dark', 'classic-light'] as const;
+const steps = [null, [0.1, 0.27], [0.33, 0.5], [0.56, 0.73], [0.79, 0.96]] as const;
+---
+<Base theme="lemon" home>
+  <section class="sec hero" data-ground="lemon" aria-labelledby="h1">
+    <div class="hero__bolt" data-form="bolt"><Still name="bolt" /></div>
+    <svg class="hero__word hero__word--l" viewBox="0 0 251.75 100" aria-hidden="true" focusable="false"><path d={wordmark.left} fill="currentColor" /></svg>
+    <svg class="hero__word hero__word--r" viewBox="337.57 0 398.36 100" aria-hidden="true" focusable="false"><path d={wordmark.right} fill="currentColor" /></svg>
+    <div class="hero__say">
+      <h1 id="h1"><span class="sr-only">BoltTorrent: </span>{home.h1}</h1>
+      <Get />
+    </div>
+    <p class="hero__note">{home.note}</p>
+  </section>
+
+  <section class="sec how" data-ground="lemon" aria-label="How a torrent works">
+    <div class="how__text">
+      {home.statement.map((p) => <p data-split="lines">{p}</p>)}
+    </div>
+    <figure class="how__peers">
+      <div data-form="peers"><Still name="peers" /></div>
+      <figcaption>{home.peers}</figcaption>
+    </figure>
+  </section>
+
+  <section class="sec win" data-ground="lemon" data-track aria-labelledby="win-h">
+    <div class="win__stage">
+      <h2 id="win-h" data-split="lines">{home.window.title}</h2>
+      <form class="win__pick" data-looks>
+        <fieldset>
+          <legend class="sr-only">Look</legend>
+          <label><input type="radio" name="look" value="tablo" checked /><span>Tablo</span></label>
+          <label><input type="radio" name="look" value="classic" /><span>Classic</span></label>
+        </fieldset>
+        <fieldset>
+          <legend class="sr-only">Theme</legend>
+          <label><input type="radio" name="theme" value="dark" checked /><span>Dark</span></label>
+          <label><input type="radio" name="theme" value="light" /><span>Light</span></label>
+        </fieldset>
+        <p class="win__about win__about--tablo">{home.window.tablo}</p>
+        <p class="win__about win__about--classic">{home.window.classic}</p>
+      </form>
+      <div class="shot" data-form="window">
+        {shots.map((s) => (
+          <img
+            data-shot={s} src={`/media/${s}.webp`} srcset={`/media/${s}-960.webp 960w, /media/${s}.webp 1684w`}
+            sizes="(max-width: 899px) 168vw, 72vw" width="1684" height="1055" alt={home.window.alt[s]} loading="lazy" decoding="async"
+          />
+        ))}
+      </div>
+    </div>
+    <Edge to="chalk" seed={3} />
+  </section>
+
+  <section class="sec day" data-ground="chalk" aria-labelledby="day-h">
+    <h2 id="day-h" data-split="lines">What you will use it for</h2>
+    <div class="day__grid">
+      <ul class="day__list">
+        {daily.map((d, i) => (
+          <li class:list={[{ 'is-on': i === 0 }]} data-day={d.id}>
+            <h3>{d.title}</h3>
+            <p>{d.text}</p>
+            <img class="day__own" src={`/media/${d.id}.webp`} width="960" height="800" alt={d.alt} loading="lazy" decoding="async" />
+          </li>
+        ))}
+      </ul>
+      <div class="day__screen">
+        <div class="day__frame">
+          {daily.map((d, i) => <img class:list={[{ 'is-on': i === 0 }]} data-screen={d.id} src={`/media/${d.id}.webp`} width="960" height="800" alt={d.alt} loading="lazy" decoding="async" />)}
+        </div>
+      </div>
+    </div>
+    <Edge to="ink" seed={5} />
+  </section>
+
+  <section class="sec vpn" id="vpn" data-ground="ink" data-track aria-labelledby="vpn-h">
+    <div class="vpn__stage">
+      <h2 id="vpn-h" data-split="lines">{home.vpn.title}</h2>
+      <div class="vpn__text">
+        {home.vpn.text.map((p) => <p>{p}</p>)}
+        <p class="soft">{home.vpn.note}</p>
+      </div>
+      <div class="vpn__lanes" data-form="lanes">
+        <Still name="lanes" two />
+        <div class="vpn__mid">
+          <p class="vpn__label"><strong>{home.vpn.regular}</strong><span>{home.vpn.regularState}</span></p>
+          <p class="vpn__label vpn__label--air"><strong>{home.vpn.air}</strong><span data-vpn-state aria-live="polite" data-on={home.vpn.on} data-off={home.vpn.off}>{home.vpn.on}</span></p>
+          <button class="switch" type="button" role="switch" aria-checked="true" data-vpn><i aria-hidden="true"></i><span>VPN</span></button>
+        </div>
+      </div>
+    </div>
+    <Edge to="lemon" seed={8} />
+  </section>
+
+  <section class="sec grow" data-ground="lemon" data-track data-grow aria-labelledby="grow-h">
+    <div class="grow__stage">
+      <div class="grow__head">
+        <h2 id="grow-h" data-split="lines">{home.growth.title}</h2>
+        <p>{home.growth.text}</p>
+      </div>
+      <p class="grow__count" aria-hidden="true"><b data-grow-count>1</b><i>×</i><span data-grow-name>Sprout</span></p>
+      <ol class="grow__ranks">
+        {home.growth.ranks.map((r, i) => (
+          <li class:list={[{ 'is-on': i === 0 }]}>
+            <Still name={r.form} aspect={1} />
+            <span>{r.name}</span> <span>{r.at} {r.at === '1' ? 'copy' : 'copies'}</span>
+          </li>
+        ))}
+      </ol>
+      <div class="grow__scene" aria-hidden="true">
+        {home.growth.ranks.map((r, i) => <div data-form={r.form} data-from={steps[i]?.[0]} data-to={steps[i]?.[1]}></div>)}
+      </div>
+    </div>
+    <Edge to="chalk" seed={13} />
+  </section>
+
+  <section class="sec wall" data-ground="chalk" aria-labelledby="wall-h">
+    <div class="wall__head">
+      <h2 id="wall-h" data-split="lines">{home.awards.title}</h2>
+      <p>{home.awards.text}</p>
+    </div>
+    <ul class="wall__shelf" data-awards>
+      {awards.map((a) => (
+        <li data-award={a.id}>
+          <div class="wall__pic"><img src={`/trophies/${a.id}.webp`} width="400" height="400" alt="" loading="lazy" decoding="async" /></div>
+          <div><h3>{a.name}</h3><p>{a.how}</p></div>
+        </li>
+      ))}
+    </ul>
+    <div class="facts">
+      <h2 class="sr-only">Plain facts</h2>
+      <div class="facts__bar" data-form="bar"><Still name="bar" aspect={30} /></div>
+      <ul>
+        {home.facts.map((f) => <li><h3>{f.t}</h3><p>{f.d}</p></li>)}
+      </ul>
+    </div>
+    <Edge to="lemon" seed={21} />
+  </section>
+
+  <section class="sec end" data-ground="lemon" aria-labelledby="end-h">
+    <div class="end__top" data-last>
+      <div class="end__say">
+        <h2 id="end-h" data-map-title>{home.end.title}</h2>
+        <p data-map-text>{home.end.text}</p>
+        <button class="btn btn--line" type="button" data-map-fetch hidden><span>Fetch the missing pieces</span></button>
+        <Get />
+      </div>
+      <div class="end__bolt" data-form="bolt" data-mine><Still name="bolt" /></div>
+    </div>
+    <Footer />
+  </section>
+</Base>

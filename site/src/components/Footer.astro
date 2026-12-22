@@ -1,0 +1,16 @@
+---
+import { site } from '../data/site';
+const columns = [
+  { t: 'Site', links: [['Features', '/features/'], ['VPN seeding', '/#vpn'], ['Download', '/download/']] },
+  { t: 'Project', links: [['Source on GitHub', site.repo], ['What is new', site.links.changelog], ['Report a problem', site.links.issues], ['Licence', site.links.licence]] },
+];
+---
+<footer class="foot">
+  <p class="foot__note">Share what you have the right to share: your own work, open media, Linux images.</p>
+  {columns.map((c) => (
+    <nav aria-label={c.t}>
+      <ul>{c.links.map(([label, href]) => <li><a class="dash" href={href}>{label}</a></li>)}</ul>
+    </nav>
+  ))}
+  <p class="foot__credit">BoltTorrent {site.version}. The engine is built on rqbit by Igor Katson. Set in Archivo.</p>
+</footer>

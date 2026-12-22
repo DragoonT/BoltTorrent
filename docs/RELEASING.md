@@ -41,7 +41,10 @@ For maintainers. A release is a tag; GitHub Actions builds it, signs it and leav
    "Next release" takes what is still in work.
 
 Between releases, issues and pull requests move with the same script: `take N` when work on them starts (In progress),
-`ready N` when the change is in the code (In review). `list` shows where everything stands. With `--quiet` they only mark
+`ready N` when the change is in the code (In review). `list` shows where everything stands. Labels come from the form's
+answers and from the changed files (the [Labels workflow](../.github/workflows/labels.yml) runs `label N` on everything
+new); `label N --add "area: window"` adds what they could not tell. The table of labels is `LABELS` in the script, and
+`labels` gives it to GitHub. With `--quiet` they only mark
 the task, and that is how they are used since 2026-12-22. When a note is wanted (`--note-file`, or `released … --notes
 notes.json` with `{"12": "…"}`, where `{url}` becomes the release link), it is written for that one issue or pull request:
 the script refuses a very short note, one that repeats an earlier note, and one that fails the unslop lint (its path in `UNSLOP_LINT`; `--no-lint` for a note written without it).
@@ -63,7 +66,9 @@ is new should be seen in about two screens.
 - **Pictures.** `tools\release-art\<version>\media.psd1` lists what to photograph and film in the demo window;
   `cards.html` beside it lays the pictures out, one `<section class="card">` each. Start from the last version's two files:
   keep the way a card is written, make new cards. GitHub shows a card about 400 px wide, so show a small part of the window,
-  close up; use a film where something changes when you press it.
+  close up.
+- **Films.** The version's main feature, and any other one that a film explains better than a picture, is a film made of
+  pieces (below): one to three in a version. The rest are pictures or short films of the window, where people see what to press.
 
 ```powershell
 tools\release-media.ps1 -Version 2.5.0                        # photographs, films, draws: docs\media\releases\2.5.0
@@ -71,8 +76,48 @@ tools\release-media.ps1 -Version 2.5.0 -Reuse -Only cover     # draws again with
 tools\release-notes.ps1 -Version 2.5.0 -Out notes.md          # the release page as it will be
 ```
 
-Nothing appears on screen. Look at every picture before committing. Films are WebP, a third of a GIF's weight; a version
-should stay under 3 MB. Pictures of the Mac's window come from a Mac (`tools/mac/shots.sh` with the version's `mac-views`).
+Nothing appears on screen. Look at every picture before committing. Films are WebP, a third of a GIF's weight. The pictures
+and films of the window stay under 3 MB together, and a version with its films made of pieces under 6 MB. Pictures of the Mac's window come from a Mac (`tools/mac/shots.sh` with the version's `mac-views`).
+
+### Films made of pieces
+
+A torrent is made of pieces, and so are these films. They have a style in common, not a story. **No two of them may look like
+one film with another feature put in**: each feature gets a scene thought up for it.
+
+What they share:
+
+- **The material.** Everything that happens, happens to tiles. A lemon tile is a piece that is here, an outline is one that is
+  not, a white tile is on its way, a red one is being deleted or is wrong. Ink behind them, chalk words in Inter Display.
+- **Calm.** Slow to start and slow to stop, one thing at a time. No flashes, shaking, explosions or bouncing. A small feature
+  gets a small film.
+- **Truth.** Names, numbers and buttons are the app's own, and what can be counted is right: 32 peers are 32 dots.
+- **Small and round.** It is understood at 400 px from its last picture alone, lasts 5 to 7.5 seconds, and its end runs into its
+  beginning. It weighs up to 2.5 MB; what costs most is a moving camera, because then every tile changes in every frame.
+
+What is thought up anew each time: what the tiles build; where it is seen from, and whether the camera moves at all; the one
+event; what else is in the picture (a card of the app, a window, a caption, nothing); the words and their place, if there are any.
+
+To find the scene, say in one sentence what the pieces do that only this feature makes them do. If the sentence still works with
+another feature's name in it, look for another scene. These are taken; a new film adds its line and repeats none:
+
+| Film | The tiles are | Seen | What happens | Words |
+|---|---|---|---|---|
+| delete | four files on a table | from above at a slant, the camera draws back once | one file turns red and leaves, its place says how much is free | the app's question; two lines at the end |
+| rename | the letters of a file's name | straight on, still | outlines regroup into the new name, then the download fills them | the ending and the per cent |
+| remote | the torrents of another computer, in the dark | straight on, still | a window slides over them, lights what it covers and opens wide | the window's own |
+| cache | a hard disk | from above, the disk turns and stops | one piece is read once and goes out to 32 peers | two lines under the arch of peers |
+| category | piles on shelves | from the side, still | a torrent comes down on the pile whose rule its name fits | names and rules under the piles |
+
+A film is a page of its own, `tools/release-art/<version>/<name>.film.html`. `film.css`, `film.js` and `pieces.js` in
+`tools/release-art/films` (from a version's folder: `../films/`) give it the tiles, the words, the camera and the blur. The five
+films there are samples: take code from them, never the scene. `release-media.ps1` draws a version's films with its pictures, and
+`release.ps1` stops when it has none.
+
+```powershell
+py -3.12 tools\release-art\film.py 2.7.0\cache.film.html --at 0,1500,2500,4700      # moments on one sheet, and whether the loop closes
+py -3.12 tools\release-art\film.py wall                                          # one picture of every film so far: is the new one its own?
+py -3.12 tools\release-art\film.py 2.7.0 --out docs\media\releases\2.7.0           # the films of a version
+```
 
 The text of a published release can still be changed (`gh release edit v2.5.0 --notes-file notes.md`). When the pictures came after
 the tag, give `-Ref` the commit that has them.

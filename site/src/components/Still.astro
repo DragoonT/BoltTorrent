@@ -1,0 +1,15 @@
+---
+// A shape of the 333 pieces drawn on the server. Without the script or under reduced motion this is the picture; with
+// motion the canvas draws the same strips and this one is hidden.
+import { ASPECT, form, toPath, type FormName } from '../lib/forms';
+
+interface Props { name: FormName; aspect?: number; two?: boolean }
+const { name, aspect = ASPECT[name], two = false } = Astro.props;
+const h = 1000, w = Math.round(h * aspect);
+const strips = form(name, aspect);
+---
+<svg class="still" viewBox={`0 0 ${w} ${h}`} preserveAspectRatio="xMidYMax meet" aria-hidden="true" focusable="false">
+  {two
+    ? <><path d={toPath(strips, w, h, (s) => s.group === 0)} fill="currentColor" /><path class="still__two" d={toPath(strips, w, h, (s) => s.group === 1)} /></>
+    : <path d={toPath(strips, w, h)} fill="currentColor" />}
+</svg>

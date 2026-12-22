@@ -1,0 +1,12 @@
+---
+// The download buttons. Without the script both systems are offered; the script puts the visitor's own first.
+import { builds, site } from '../data/site';
+interface Props { light?: boolean }
+const { light = false } = Astro.props;
+---
+<div class:list={['get', { 'get--light': light }]} data-get>
+  <a class="btn" href={builds.setup.href} data-os="windows"><span>{builds.setup.label}</span></a>
+  <a class="btn btn--line" href={builds.arm.href} data-os="mac"><span>{builds.arm.label}</span></a>
+  <a class="btn" href="/download/" data-os="any" hidden><span>See the downloads</span></a>
+  <p class="get__note" data-get-note>Version {site.version}, free. Windows {builds.setup.size}, Mac {builds.arm.size}. <a href="/download/">All files</a></p>
+</div>
