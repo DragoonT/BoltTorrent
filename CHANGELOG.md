@@ -189,6 +189,8 @@ items into the signed update file. -->
   added once its files are found. “Add links” opens the same window, and a link pasted into it opens at once.
 - “Create .torrent” shows how many files you chose and what they weigh, starts with Enter, and gives a magnet link
   when the torrent is ready, unless it is private.
+- While you drag files over the window, it says how many torrents you are adding. This works over the open add dialog
+  too, and “Create .torrent” takes a folder dropped on it.
 
 ### Fixed
 
@@ -224,6 +226,7 @@ items into the signed update file. -->
   lets you edit the link or pick another file.
 - A long file name in the add dialog takes one line and keeps its end, so the episode number stays in sight.
 - When a .torrent can't be created, the reason is said in your language.
+- The list no longer shows through the area for dropped files.
 
 ## 2.6.0 — 2026-12-22
 

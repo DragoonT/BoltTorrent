@@ -52,7 +52,7 @@ use crate::{
         hero::HeroView,
         list::ListView,
         mini,
-        drop_halves::{DropHalves, FileDrag},
+        drop_halves::{DropHalves, Over},
         fixes::FixesView,
         palette::PaletteView,
         popout,
@@ -476,17 +476,31 @@ impl AppView {
     /// an open dialog keeps its own drop: the add dialog takes them all, any other lets the add
     /// dialog come over it.
     fn on_drop(&mut self, paths: &ExternalPaths, window: &mut Window, cx: &mut Context<Self>) {
-        self.dropping.clear();
+        let drag = self.dropping.let_go(paths);
         cx.notify();
         let m = self.model.read(cx);
-        if !m.modal_open() {
-            let left = crate::views::drop_halves::is_left(
-                window.mouse_position().x,
-                window.viewport_size().width,
-            );
-            let drag = FileDrag::of(paths);
-            self.model.update(cx, |m, cx| drag.drop_on(left, m, cx));
-            return;
+        match Over::of(m) {
+            Over::Window => {
+                let left = crate::views::drop_halves::is_left(
+                    window.mouse_position().x,
+                    window.viewport_size().width,
+                );
+                self.model.update(cx, |m, cx| drag.drop_on(left, m, cx));
+                return;
+            }
+            Over::Create if drag.is_own() => {
+                let busy = self.create.read(cx).busy();
+                self.model.update(cx, |m, cx| {
+                    if busy {
+                        let text = L("Wait until this torrent is made", "Дождитесь, пока создастся этот торрент");
+                        m.toast(text.to_owned(), crate::model::ToastTone::Info, None, None, cx);
+                    } else {
+                        drag.share(m, cx);
+                    }
+                });
+                return;
+            }
+            _ => {}
         }
         if m.win.locked || m.picking_look {
             return;
@@ -810,15 +824,16 @@ impl Render for AppView {
         };
 
         // Files dragged over the window cover everything under the title bar (in Classic, under
-        // the toolbar) with two halves. A dialog has the window to itself: there the drop is
-        // only caught, so that it is not lost on what lies over the window's own ground.
+        // the toolbar) with two halves, or with one area where a dialog takes them. Another dialog
+        // has the window to itself: there the drop is only caught, so that it is not lost on what
+        // lies over the window's own ground.
         if !cx.has_active_drag() {
             self.dropping.clear();
         }
-        let modal = self.model.read(cx).modal_open();
+        let over = Over::of(self.model.read(cx));
         let halves = self
             .dropping
-            .render(&self.model, modal, look, window, cx)
+            .render(&self.model, over, look, window, cx)
             .map(|d| {
                 let to = self.model.read(cx).remote_on_top().then(|| self.remote.read(cx).drop_card(&p));
                 d.children(to.flatten()).on_drop(cx.listener(|this, paths: &ExternalPaths, window, cx| {

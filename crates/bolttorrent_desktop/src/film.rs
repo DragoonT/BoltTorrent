@@ -47,7 +47,8 @@ pub enum Act {
     Type(String),
     /// Files brought over the window from outside, as Explorer does it: `drag <path> x,y`. The
     /// path need not exist (a folder is told from a file only if it does).
-    Drag(PathBuf, f32, f32),
+    /// Several with `|` between them.
+    Drag(Vec<PathBuf>, f32, f32),
     /// They move on: `dragto x,y`.
     DragTo(f32, f32),
     /// They are let go there: `drop x,y`.
@@ -139,7 +140,7 @@ pub fn parse_acts(s: &str) -> Result<Vec<(u64, Act)>, String> {
                     .rsplit_once(' ')
                     .ok_or_else(|| format!("«{part}»: drag <path> x,y"))?;
                 let (x, y) = xy(at)?;
-                Act::Drag(PathBuf::from(path), x, y)
+                Act::Drag(path.split('|').map(PathBuf::from).collect(), x, y)
             }
             "dragto" => {
                 let (x, y) = xy(&arg)?;
@@ -283,12 +284,12 @@ pub fn perform(act: &Act, model: &Entity<AppModel>, window: &mut Window, cx: &mu
                 }),
             );
         }
-        Act::Drag(path, x, y) => pointer(
+        Act::Drag(paths, x, y) => pointer(
             window,
             cx,
             PlatformInput::FileDrop(FileDropEvent::Entered {
                 position: at(*x, *y),
-                paths: ExternalPaths([path.clone()].into_iter().collect()),
+                paths: ExternalPaths(paths.iter().cloned().collect()),
             }),
         ),
         Act::DragTo(x, y) => pointer(
@@ -383,7 +384,7 @@ mod tests {
         assert_eq!(
             parse_acts("10 drag D:\\My files 300,200; 20 dragto 900,300; 30 drop 900,300").unwrap(),
             vec![
-                (10, Act::Drag("D:\\My files".into(), 300., 200.)),
+                (10, Act::Drag(vec!["D:\\My files".into()], 300., 200.)),
                 (20, Act::DragTo(900., 300.)),
                 (30, Act::Drop(900., 300.)),
             ]

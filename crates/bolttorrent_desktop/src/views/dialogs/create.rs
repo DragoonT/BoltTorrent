@@ -395,6 +395,11 @@ impl CreateView {
         .detach();
     }
 
+    /// The files are being hashed: another folder has to wait.
+    pub fn busy(&self) -> bool {
+        self.busy
+    }
+
     /// What is to be shared.
     fn choose(&mut self, path: String, cx: &mut Context<Self>) {
         self.path = path;
