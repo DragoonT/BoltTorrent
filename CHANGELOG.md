@@ -34,6 +34,7 @@ items into the signed update file. -->
   address is no longer cut. “Connected” and “All” are a switch. To ban a peer, right-click it: the icon for that is gone.
 - The Trackers page begins with whether they answer, with the button that asks them again beside it. Each tracker has a
   sign of its state and says in plain words what is wrong. The box for new ones opens from “Add trackers…”.
+- The log of a torrent begins right under its switch: clearing it is a small icon at the end of that line.
 
 ### Fixed
 

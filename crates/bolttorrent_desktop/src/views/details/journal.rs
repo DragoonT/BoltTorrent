@@ -11,7 +11,8 @@ use std::{cell::Cell, rc::Rc};
 use chrono::{Datelike as _, NaiveDate};
 use gpui_kit::{
     AnyElement, Context, FontWeight, Hsla, InteractiveElement as _, IntoElement,
-    ParentElement as _, SharedString, Styled as _, canvas, div, point, prelude::FluentBuilder as _,
+    ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _, canvas, div,
+    point, prelude::FluentBuilder as _,
     px,
 };
 
@@ -24,7 +25,10 @@ use crate::{
     prefs::{JournalCleared, JournalKey},
     present::{copies_given, event_text},
     theme::{self, Palette},
-    views::dialogs::{clear_all, clear_row},
+    views::{
+        dialogs::clear_row,
+        session_ctl::{Confirm, ask},
+    },
 };
 
 use super::{DetailsView, ui, unix_now};
@@ -67,6 +71,8 @@ pub(crate) fn shows(e: &Entry, t: &Torrent, cleared: Option<&JournalCleared>) ->
 pub struct Lit {
     at: Option<(String, EngineEvent)>,
     scroll: Rc<Cell<bool>>,
+    /// The entries drawn last: up to when, and how many.
+    clears: Option<(u64, usize)>,
 }
 
 /// How far from an event an entry may be and still be its own (a copy milestone is kept by the
@@ -235,6 +241,41 @@ fn icon_dot(icon: &'static str, mark: Mark, p: &Palette) -> AnyElement {
 }
 
 impl DetailsView {
+    /// «Очистить» at the end of the tab's switch: seldom wanted, so a quiet icon, and it asks.
+    pub(super) fn clear_journal(&self, p: &Palette, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let (upto, n) = self.journal.clears?;
+        let hash = self.hash.clone()?;
+        let label = L("Clear the highlights…", "Очистить журнал раздачи…");
+        Some(
+            ui::icon_button("journal-clear-all", crate::theme::glyph::DELETE, false, label, p)
+                .debug_selector(|| "journal-clear-all".into())
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    let hash = hash.clone();
+                    let question = Confirm {
+                        title: L(
+                            "Clear this torrent’s journal?",
+                            "Очистить журнал этой раздачи?",
+                        )
+                        .into(),
+                        text: L(
+                            "The entries leave this tab only: the event journal, the charts and the statistics keep them.",
+                            "Записи уйдут только с этой вкладки: в журнале событий, на графиках и в статистике они останутся.",
+                        )
+                        .into(),
+                        ok: L("Clear", "Очистить").into(),
+                        danger: true,
+                        other: None,
+                        // New ones that come while the question is open stay.
+                        run: Rc::new(move |m: &mut AppModel, cx: &mut Context<AppModel>| {
+                            m.clear_journal_upto(&hash, upto, n, cx)
+                        }),
+                    };
+                    this.model.update(cx, |m, cx| ask(m, question, cx));
+                }))
+                .into_any_element(),
+        )
+    }
+
     pub(super) fn render_journal(
         &mut self,
         t: &Torrent,
@@ -279,26 +320,8 @@ impl DetailsView {
         let me = cx.entity().downgrade();
         let today = local(unix_now()).date_naive();
         let mut body = div().flex().flex_col().px(px(16.)).pt(px(12.)).pb(px(16.));
-        if let Some(upto) = list.iter().map(|e| e.at).max() {
-            let (hash, n) = (t.info_hash.clone(), list.len());
-            body = body.child(div().flex().justify_end().child(clear_all(
-                "journal-clear-all",
-                L("Clear all", "Очистить всё"),
-                L(
-                    "Clear this torrent’s journal?",
-                    "Очистить журнал этой раздачи?",
-                ),
-                L(
-                    "The entries leave this tab only: the event journal, the charts and the statistics keep them.",
-                    "Записи уйдут только с этой вкладки: в журнале событий, на графиках и в статистике они останутся.",
-                ),
-                self.model.clone(),
-                Rc::new(move |m: &mut AppModel, cx: &mut Context<AppModel>| {
-                    m.clear_journal_upto(&hash, upto, n, cx)
-                }),
-                p,
-            )));
-        }
+        // What «Очистить» of the head takes: the entries drawn now (`log_head`).
+        self.journal.clears = list.iter().map(|e| e.at).max().map(|upto| (upto, list.len()));
         let mut i = 0;
         while i < list.len() {
             let d = local(list[i].at).date_naive();
