@@ -9,7 +9,7 @@ use gpui_kit::{
 
 use super::{GateView, one::One};
 use crate::{
-    api::{Kind, Preview, Torrent},
+    api::{Kind, Preview, Source, Torrent},
     format::percent,
     i18n::{L, Lang, lang},
     model::{AppModel, ToastAction, ToastTone},
@@ -83,9 +83,10 @@ impl GateView {
         let Some(hash) = self.twin(self.model.read(cx)).map(|t| t.info_hash.clone()) else {
             return;
         };
+        let done: Vec<Source> = self.one.source.iter().cloned().collect();
         self.model.update(cx, |m, cx| {
-            // What else was opened with it stays in its turn.
-            m.open_gate(None, cx);
+            // What else was opened with it stays.
+            m.leave_gate(&done, cx);
             if m.gate.is_none() {
                 have::show(m, hash, cx);
             }
@@ -98,6 +99,7 @@ impl GateView {
             return;
         };
         let Some(mut req) = self.request(&self.one, cx) else { return };
+        let done = req.source.clone();
         req.opts.merge_trackers = Some(true);
         self.busy = true;
         cx.notify();
@@ -122,7 +124,7 @@ impl GateView {
                 let text = crate::views::dialogs::quick::merged_text(&p.name);
                 m.toast(text, ToastTone::Ok, None, Some(show_action(hash)), cx);
                 if same {
-                    m.open_gate(None, cx);
+                    m.leave_gate(&[done], cx);
                 }
             });
         })

@@ -1,11 +1,18 @@
 //! What a review found where downloads could be lost or come unasked (22 December 2026).
 
-use std::time::Duration;
+use std::{rc::Rc, sync::Arc, time::Duration};
 
 use gpui_kit::TestAppContext;
 
-use super::{Win, open};
-use crate::prefs::Look;
+use super::{Win, add_names::Temp, open, open_on, open_with};
+use crate::{
+    api::{
+        Kind, ShareAction, Source, ThemePref,
+        demo::{DemoBackend, DemoOptions, Scenario},
+    },
+    model::{DetailsTab, StartOptions},
+    prefs::{Look, Prefs},
+};
 
 /// Lets the demo answer (some of it takes real time) until `done`, for at most six seconds.
 fn until(w: &mut Win, what: &str, mut done: impl FnMut(&mut Win) -> bool) {
@@ -117,4 +124,39 @@ fn a_silent_source_makes_no_rule(cx: &mut TestAppContext) {
     w.frames(2);
     assert!(w.drawn("rr-looking") && !w.drawn("rr-silent"));
     until(&mut w, "it is silent again", |w| w.drawn("rr-silent"));
+}
+
+// ---- the add dialog -----------------------------------------------------------------------------
+
+fn demo() -> Arc<DemoBackend> {
+    Arc::new(DemoBackend::without_clock(DemoOptions {
+        scenario: Scenario::Normal,
+        reach_none: false,
+        theme: ThemePref::Dark,
+    }))
+}
+
+/// A second .torrent opened while the first is being added is asked about next.
+#[gpui_kit::test]
+fn a_torrent_opened_while_another_is_added_is_not_lost(cx: &mut TestAppContext) {
+    let dir = Temp::new("late");
+    for look in [Look::Tablo, Look::Classic] {
+        let mut w = open(cx, look);
+        w.add_dialog(Kind::Intake, dir.film(), "g-file-1");
+        w.keys("enter");
+        let late = Source::File("C:\\nowhere\\The second one.torrent".into());
+        let same = late.clone();
+        w.update_model(|m, cx| m.receive(vec![late], cx));
+        w.frames(2);
+        until(&mut w, "the first one is in", |w| {
+            w.read(|m| m.snap.as_ref().unwrap().torrents.iter().any(|t| t.original_name == "Film.2026"))
+        });
+        w.frames(5);
+        let asked = w.read(|m| (m.gate.as_ref().and_then(|g| g.source.clone()), m.inbox.len()));
+        assert_eq!(asked, (Some(same), 0), "{look:?}");
+        until(&mut w, "its files", |w| w.drawn("g-go") || w.drawn("g-file-0"));
+        w.keys("escape");
+        w.frames(2);
+        assert!(w.read(|m| m.gate.is_none()));
+    }
 }

@@ -556,7 +556,8 @@ impl GateView {
         if self.can_start_early() {
             // The dialog goes, the search goes on.
             self.start_early(&[self.one.id], cx);
-            self.model.update(cx, |m, cx| m.open_gate(None, cx));
+            let done: Vec<Source> = self.one.source.iter().cloned().collect();
+            self.model.update(cx, |m, cx| m.leave_gate(&done, cx));
             return;
         }
         // A name still in its box counts; one that cannot be holds the start back.
@@ -623,7 +624,7 @@ impl GateView {
                     m.remember_add_folder(folder, cx);
                 }
                 if same_gate {
-                    m.open_gate(None, cx);
+                    m.leave_gate(&[source], cx);
                     m.set_mode(kind, cx);
                     m.select(Some(hash.clone()), cx);
                 }
