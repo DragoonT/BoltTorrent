@@ -876,6 +876,7 @@ fn hit(r: meta::ResultLine, p: &SearchPlugin) -> Hit {
             u.starts_with("https://") || u.starts_with("http://")
         }),
         plugin: Some(p.id.clone()),
+        info_hash: None,
     }
 }
 
@@ -1081,6 +1082,7 @@ mod tests {
             pub_unix: None,
             info_url: None,
             plugin: Some("e".into()),
+            info_hash: None,
         };
         let s = SearchSession {
             tabs: vec![SavedTab {

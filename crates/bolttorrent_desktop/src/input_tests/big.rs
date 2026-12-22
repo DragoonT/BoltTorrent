@@ -299,6 +299,7 @@ fn with_results(cx: &mut TestAppContext, n: usize) -> Win {
             pub_unix: None,
             info_url: None,
             plugin: None,
+            info_hash: None,
         })
         .collect();
     let tab = SavedTab {

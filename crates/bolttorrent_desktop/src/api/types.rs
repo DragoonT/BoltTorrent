@@ -898,6 +898,8 @@ pub struct RssItem {
     /// `link` is only a web page, not a torrent.
     pub page_link: bool,
     pub read: bool,
+    /// The info hash the feed names beside the link.
+    pub info_hash: Option<String>,
 }
 
 /// RSS settings besides the interval, feed list changes, and the notification and e-mail

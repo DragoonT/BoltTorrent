@@ -2327,6 +2327,7 @@ mod tests {
             pub_unix: date,
             info_url: None,
             plugin: None,
+            info_hash: None,
         }
     }
 

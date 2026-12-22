@@ -50,6 +50,7 @@ pub fn add_now(m: &mut AppModel, sources: Vec<Source>, cx: &mut Context<AppModel
         .unwrap_or((false, Some(2.0)));
     cx.spawn(async move |this: WeakEntity<AppModel>, cx: &mut AsyncApp| {
         for source in sources {
+            let from = source.clone();
             let result: anyhow::Result<(String, String, bool)> = async {
                 // The file list first: the name for the note, and a torrent already here.
                 let p = b.preview(source.clone(), None, Kind::Intake).await?;
@@ -69,6 +70,7 @@ pub fn add_now(m: &mut AppModel, sources: Vec<Source>, cx: &mut Context<AppModel
             .await;
             let _ = this.update(cx, |m, cx| match result {
                 Ok((name, hash, here)) => {
+                    crate::views::have::added(m, &from, &hash);
                     m.show_added(hash, cx);
                     m.toast(added_text(&name, here), ToastTone::Ok, None, None, cx);
                 }

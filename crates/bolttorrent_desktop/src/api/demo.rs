@@ -3246,6 +3246,7 @@ impl State {
                 content_links: Vec::new(),
                 page_link: false,
                 read: i == 0 || h > 25,
+                info_hash: None,
             });
         }
         for (i, (title, size, h)) in films.into_iter().enumerate() {
@@ -3275,6 +3276,7 @@ impl State {
                 },
                 page_link: i == 2,
                 read: i == 1,
+                info_hash: None,
             });
         }
         for (i, (title, size, h, done)) in series.into_iter().enumerate() {
@@ -3294,6 +3296,7 @@ impl State {
                 content_links: Vec::new(),
                 page_link: false,
                 read: done,
+                info_hash: None,
             });
         }
         self.rss_list = list;
@@ -3381,6 +3384,7 @@ impl State {
                 pub_unix: Some(self.now - (i as u64 + 1) * 86400 * 7),
                 info_url: None,
                 plugin: None,
+                info_hash: None,
             });
         }
         results.sort_by_key(|r| std::cmp::Reverse(r.seeders));

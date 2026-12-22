@@ -50,6 +50,9 @@ pub struct Hit {
     /// The search plugin that found it (its file name); None for Torznab.
     #[serde(default)]
     pub plugin: Option<String>,
+    /// The info hash the source names beside the link.
+    #[serde(default)]
+    pub info_hash: Option<String>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
@@ -127,6 +130,7 @@ fn hit(item: feed::ParsedItem, indexer: &str) -> Hit {
         pub_unix: item.pub_unix,
         info_url: item.info_url,
         plugin: None,
+        info_hash: item.info_hash,
     }
 }
 

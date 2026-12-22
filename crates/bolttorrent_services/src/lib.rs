@@ -77,8 +77,8 @@ pub use remote::{
     RemoteWay, RemotesCarried, normalize_url as remote_url, remote_way,
 };
 pub use rss::{
-    FOLDER_SEP, FeedOp, MAX_MAX_ARTICLES, PreviewItem, RssOptions, clean_folder, rule_preview,
-    validate_expr,
+    FOLDER_SEP, FeedOp, MAX_MAX_ARTICLES, PreviewItem, RssOptions, clean_folder, link_hash,
+    rule_preview, validate_expr,
 };
 pub use rss::{NO_FEEDS, RssCarried, RssFeed, RssItem, Rule, validate_pattern};
 pub use rss_match::{

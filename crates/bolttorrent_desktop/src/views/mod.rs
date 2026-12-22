@@ -34,6 +34,7 @@ pub mod drag;
 pub mod drop_halves;
 pub mod explain;
 pub mod fixes;
+pub mod have;
 pub mod health_mark;
 pub mod heatmap;
 pub mod hero;

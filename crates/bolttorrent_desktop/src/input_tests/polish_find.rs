@@ -41,3 +41,50 @@ fn words_from_elsewhere_are_searched_at_once(cx: &mut TestAppContext) {
     w.update_model(|m, cx| m.search_for(" ".into(), cx));
     assert!(w.read(|m| m.search_open && m.search_words.is_none()));
 }
+
+/// `views::have`: an offer is known by its hash, by the link it was added from, or by its name and
+/// its size together; never by the name alone, and never against a hash that says otherwise.
+#[gpui_kit::test]
+fn an_offer_that_is_in_the_list_is_known(cx: &mut TestAppContext) {
+    use crate::{
+        api::Source,
+        views::have::{self, Have, Offer},
+    };
+    let mut w = open(cx, Look::Tablo);
+    let (hash, name, size) = w.read(|m| {
+        let t = m.snap.as_ref().and_then(|s| s.torrents.first()).expect("the demo has torrents");
+        (t.info_hash.clone(), t.original_name.clone(), t.total_bytes)
+    });
+    let found = |w: &mut Win, o: Offer| {
+        w.read(|m| {
+            let mut h = Have::default();
+            h.follow(m);
+            h.find(o, m).map(|t| t.info_hash.clone())
+        })
+    };
+    let me = Some(hash.clone());
+    let upper = hash.to_uppercase();
+    let magnet = format!("magnet:?dn=x&xt=urn:btih:{upper}");
+    assert_eq!(found(&mut w, Offer { hash: Some(&upper), ..Default::default() }), me);
+    assert_eq!(found(&mut w, Offer { link: &magnet, title: "Another name", ..Default::default() }), me);
+    // Its name as a site writes it, and a size rounded by the feed.
+    let dotted = format!("{}.torrent", name.replace(' ', "."));
+    let near = Some(size + size / 100);
+    let url = "https://example.org/dl/7.torrent";
+    assert_eq!(found(&mut w, Offer { link: url, title: &dotted, size: near, ..Default::default() }), me);
+    for (title, size) in [
+        (dotted.as_str(), None),
+        (dotted.as_str(), Some(size * 2)),
+        ("Something else", Some(size)),
+    ] {
+        let o = Offer { link: url, title, size, ..Default::default() };
+        assert_eq!(found(&mut w, o), None, "{title}, {size:?}");
+    }
+    let other = format!("magnet:?xt=urn:btih:{}", "ab".repeat(20));
+    let o = Offer { link: &other, title: &name, size: Some(size), ..Default::default() };
+    assert_eq!(found(&mut w, o), None, "the hash says it is another torrent");
+    // Added from the link in this run: known by it.
+    let h = hash.clone();
+    w.update_model(move |m, _| have::added(m, &Source::Url(format!(" {url} ")), &h));
+    assert_eq!(found(&mut w, Offer { link: url, title: "Something else", ..Default::default() }), me);
+}

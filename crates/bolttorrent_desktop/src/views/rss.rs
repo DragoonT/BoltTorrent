@@ -3834,6 +3834,7 @@ mod tests {
             content_links: Vec::new(),
             page_link: false,
             read: false,
+            info_hash: None,
         }
     }
 

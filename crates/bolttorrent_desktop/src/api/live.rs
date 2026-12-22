@@ -1607,6 +1607,7 @@ impl From<service::RssItem> for RssItem {
             content_links: v.content_links,
             page_link: v.page_link,
             read: v.read,
+            info_hash: v.info_hash,
         }
     }
 }

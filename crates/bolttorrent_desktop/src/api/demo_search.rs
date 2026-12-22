@@ -290,6 +290,7 @@ impl DemoPlugins {
                     pub_unix: Some(now.saturating_sub(days * 86400)),
                     info_url: Some(format!("{base}/details/{slug}")),
                     plugin: Some((*pid).into()),
+                    info_hash: None,
                 }
             })
             .collect()

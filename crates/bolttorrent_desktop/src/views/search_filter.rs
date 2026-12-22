@@ -162,6 +162,7 @@ mod tests {
             pub_unix: None,
             info_url: None,
             plugin: None,
+            info_hash: None,
         }
     }
 
