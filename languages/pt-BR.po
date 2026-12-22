@@ -6221,7 +6221,7 @@ msgstr "Encontrar arquivo"
 #: crates/bolttorrent_desktop/src/views/details/mod.rs
 msgctxt "in an empty narrow box: no limit"
 msgid "none"
-msgstr "nenhum"
+msgstr "sem"
 
 #. Russian: например, linux, iso
 #: crates/bolttorrent_desktop/src/views/details/mod.rs
@@ -6465,7 +6465,7 @@ msgstr "{ratio} → meta {ratio2}"
 #: crates/bolttorrent_desktop/src/views/details/pane.rs
 #, python-brace-format
 msgid " · {left} to {m}"
-msgstr " · mais {left} para {m}"
+msgstr " · {left} até {m}"
 
 #. Russian: работает
 #. Russian: ОК
@@ -6962,12 +6962,12 @@ msgstr "Tem"
 #. Russian: Даёт ↓
 #: crates/bolttorrent_desktop/src/views/details/panel.rs
 msgid "Gives ↓"
-msgstr "Recebemos ↓"
+msgstr "Recebido ↓"
 
 #. Russian: Отдаём ↑
 #: crates/bolttorrent_desktop/src/views/details/panel.rs
 msgid "We send ↑"
-msgstr "Enviamos ↑"
+msgstr "Enviado ↑"
 
 #. Russian: без имени
 #: crates/bolttorrent_desktop/src/views/details/panel.rs
@@ -6979,7 +6979,7 @@ msgstr ""
 #: crates/bolttorrent_desktop/src/views/hero.rs
 #, python-brace-format
 msgid "{left} more"
-msgstr "mais {left}"
+msgstr "+{left}"
 
 #. Russian: На {ratio} раздача остановится: предел задан в «Параметрах»
 #: crates/bolttorrent_desktop/src/views/details/panel.rs
@@ -7459,7 +7459,7 @@ msgstr "Tempo de semeadura, minutos"
 #. Russian: Раздача без отдачи, минут
 #: crates/bolttorrent_desktop/src/views/details/share.rs
 msgid "Inactive seeding time, minutes"
-msgstr "Tempo de semeadura inativa, minutos"
+msgstr "Semeadura inativa, minutos"
 
 #. Russian: Суперсид
 #: crates/bolttorrent_desktop/src/views/details/share.rs
@@ -7499,7 +7499,7 @@ msgstr "Nenhum"
 #: crates/bolttorrent_desktop/src/views/details/share.rs
 #: crates/bolttorrent_desktop/src/views/settings/category_rules.rs
 msgid "Own"
-msgstr "Próprio"
+msgstr "Seu"
 
 #. Russian: Введите рейтинг больше нуля, например 1,5.
 #: crates/bolttorrent_desktop/src/views/details/share.rs
@@ -11427,7 +11427,7 @@ msgstr "os arquivos estão faltando"
 #: crates/bolttorrent_desktop/src/views/fixes.rs
 #: crates/bolttorrent_desktop/src/present.rs
 msgid "the files do not match"
-msgstr "os arquivos não correspondem"
+msgstr "arquivos diferentes"
 
 #. Russian: Нужно ещё {need}, свободно {size}
 #: crates/bolttorrent_desktop/src/views/fixes.rs
@@ -19970,7 +19970,7 @@ msgstr "Uma porta de 1024 a 65535."
 #. Russian: Найти настройку
 #: crates/bolttorrent_desktop/src/views/settings/mod.rs
 msgid "Find a setting"
-msgstr "Buscar uma configuração"
+msgstr "Buscar configuração"
 
 #. Russian: Скопировано: {text}
 #: crates/bolttorrent_desktop/src/views/settings/mod.rs
@@ -19981,7 +19981,7 @@ msgstr ""
 #. Russian: Изменено вами
 #: crates/bolttorrent_desktop/src/views/settings/mod.rs
 msgid "Changed by you"
-msgstr "Alterado por você"
+msgstr "Suas mudanças"
 
 #. Russian: На этой странице
 #: crates/bolttorrent_desktop/src/views/settings/mod.rs
