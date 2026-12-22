@@ -884,46 +884,140 @@ def pawn(t, parent, x, y, k, mat, act, name="pawn", tie=None, small=False, floor
     return root, l
 
 
-@trophy("crowd_25", fit=(0.935, (256, 484)))
+def fellow(t, name, x, y, k, mat, turn, act, tie=None, ip=0, busy=130):
+    """A person of the board who can turn round: the face slides over the ball of the head, the arms stand at the two
+    ends of the shoulders, the tie sits on the front of the neck. (x, y): the middle of the foot, k: the size."""
+    every = beats(t, ip, busy, 3)
+    fine = beats(t, ip, busy, 2)
+    slow = grid(t, turn, busy)
+    sh = t.layer("shade", pivot=(x, y), ip=ip, d=B(lambda f: (act.x(f), 0), fine), s=B(lambda f: (100 * act.size(f) * clamp(1 + act.y(f) / 210, 0.3),) * 2, fine))
+    sh.fill(ell(x, y, 68 * k, 15 * k), "#000000", o=30)
+    root = pose(t, name, None, (x, y + 6 * k), d=lambda f: (act.x(f), act.y(f)), r=act.r, squash=act.q, k=act.size, step=fine)
+    l = t.layer(name, root, pivot=(x, y), s=(100 * k, 100 * k), ip=ip)
+    long, sleeve, palm = 84, mix(mat.fill[1], mat.fill[2], 0.35), mix(mat.fill[0], mat.fill[1], 0.5)
+
+    # The arms: 0 hangs at the side, 1 is straight up; the elbow follows a little behind the hand.
+    def arm(f, side):
+        u, v, a = act.arms(f), act.arms(max(0, f - 3)) if t.enters else act.arms(f), turn(f)
+        lo, up, half = math.radians(lerp(66, -58, v)), math.radians(lerp(56, -60, u)), long * 0.5 * (1 - 0.62 * math.sin(math.pi * clamp(u)) ** 0.7)
+
+        def out(r, h):
+            """r from the axis of the body, h above the foot; one arm comes nearer as he turns, the other goes back."""
+            return x + side * r * cos(a), y - h - side * r * sin(a) * 0.3
+        e = (31 + half * math.cos(lo), 106 - long * 0.5 * math.sin(lo))
+        return out(31, 106), out(*e), out(e[0] + half * math.cos(up), e[1] - long * 0.5 * math.sin(up))
+    arms = [Morph(lambda f, s=s: spline(*arm(f, s), closed=False), every) for s in (-1, 1)]
+    hands = [Morph(lambda f, s=s: ell(*arm(f, s)[2], 13.5), every) for s in (-1, 1)]
+    l.stroke(arms, mat.dark, 35)
+    l.stroke(hands, mat.dark, 13)
+    l.stroke(arms, sleeve, 20)
+    l.fill(hands, palm)
+    b = spline((x - 26, y - 128), (x + 26, y - 128), (x + 34, y - 92), (x + 62, y - 26), (x + 62, y - 4), (x + 30, y + 10),
+               (x - 30, y + 10), (x - 62, y - 4), (x - 62, y - 26), (x - 34, y - 92))
+    head = ell(x, y - 168, 52)
+    l.stroke([b, head], mat.dark, 15 / max(k, 0.7))
+    body(l, b, mat, w=6, edge=6, ang=50)
+    base = arc(x, y - 20, 60, 15, 14, 166, 4)
+    l.stroke(base, mat.dark, 5, o=60)
+    l.stroke(base.move(0, 5), mat.hi, 3.4, o=70)
+    col = ell(x, y - 124, 38, 11)
+    l.stroke(col, mat.dark, 12)
+    l.fill(col, lin((x - 38, y - 130), (x + 38, y - 116), mat.hi, mat.fill[0], mat.fill[-1]))
+    if tie:
+        g = l.group(pivot=(x, y - 100), d=B(lambda f: (40 * sin(turn(f)), 0), slow), s=B(lambda f: (100 * max(0.1, cos(turn(f))), 100), slow))
+        bow = poly((x - 28, y - 118), (x, y - 105), (x + 28, y - 118), (x + 33, y - 82), (x, y - 94), (x - 33, y - 82), r=6)
+        g.stroke(bow, enamel(tie[0]).dark, 9)
+        body(g, bow, enamel(tie[0]), w=5, edge=3)
+    # The head nods on the neck by itself.
+    hd = l.group(pivot=(x, y - 124), r=B(act.tilt, every))
+    body(hd, head, mat, w=6, edge=6)
+    hd.fill(head, rad((x - 18, y - 190), 82, (0, "#ffffff", 0.55), (0.4, "#ffffff", 0), (1, mat.dark, 0.4)))
+    if tie:
+        jewel(g, x, y - 100, 8, tie[1])
+
+    def on_ball(px, py, more=lambda f: (0.0, 0.0), high=lambda f: 1.0, step=slow):
+        """A group for a feature drawn at (px, py) on the front of the head: it slides, and grows narrow at the far side."""
+        r = math.sqrt(52 ** 2 - (py - y + 168) ** 2)
+        az = math.degrees(math.asin((px - x) / r))
+        return hd.group(pivot=(px, py), d=B(lambda f: (r * sin(az + turn(f)) - (px - x) + more(f)[0], more(f)[1]), step),
+                        s=B(lambda f: (100 * max(0.0, cos(clamp(az + turn(f), -90, 90)) / cos(az)), 100 * high(f)), step))
+    look = sorted({*every, *slow})
+    for s in (-1, 1):
+        on_ball(x + s * 33, y - 150).fill(ell(x + s * 33, y - 150, 8.5, 5.5), "#ff91ac", o=82)
+    blink = sorted({*look, *[f for a in act.blinks for f in (a, a + 2, a + 4, a + 6, a + 9, a + 12)]})
+    shut = blinks(*act.blinks)
+    for s in (-1, 1):
+        px, py = x + s * 18, y - 167
+        e = on_ball(px, py, act.look, lambda f: 1 - 0.92 * shut(f), blink)
+        if t.enters:
+            g = on_ball(px, py).group(o=B(lambda f: 100 if act.glad(f) else 0, 1))
+            g.stroke(arc(px, py + 5.6, 9.6, 11, 200, 340, 4), "#1d1426", 5)
+            e = e.group(o=B(lambda f: 0 if act.glad(f) else 100, 1))
+        e.fill(ell(px, py, 8, 12.5), "#1d1426")
+        e.fill(ell(px - 2.2, py - 5.2, 3.2, 4.1), "#ffffff")
+    m = on_ball(x, y - 145)
+    if t.enters:
+        mouth_of(m, x, y - 149, 10.5, act.gape, ink="#39112d", line=4.8, spans=((0, 6), (max(ip, 6), 3), (busy, 25)))
+    else:
+        m.stroke(Path([(x - 10.5, y - 149, x - 10.5, y - 149, x - 6.5, y - 141.4), (x + 10.5, y - 149, x + 6.5, y - 141.4, x + 10.5, y - 149)], False), "#39112d", 4.8)
+    return root
+
+
+@trophy("crowd_25", fit=(0.935, (256, 484)), acts=True)
 def company(t):
-    """A wave as in a stadium: one after another they crouch and leap with their arms up, the last landing
-    squeezes the one in the middle, and the wave runs home again."""
-    ground(t, y=474, r=200)
-    who = {"left": (121, 440, 1.10, "#2f8cff", 74, 8), "mid": (256, 466, 1.40, None, 96, 24), "right": (391, 440, 1.10, "#34c77b", 74, 40)}
-    # Everyone looks at the one whose turn it is.
-    eye_x = keyed((0, 256), (3, 256), (9, 100), (24, 112), (33, 256), (44, 256), (52, 400), (84, 400), (94, 256), (106, 256), (112, 400), (124, 256), (136, 112), (150, 256), (END, 256))
-    bang = 88                                    # the last one is down: the two at the sides lean in
-    squeeze = (lambda f: during(f, bang - 2, bang + 18, 7))
+    """The first one hops in from afar, two friends look out from behind him and jump to his sides, and all three cheer."""
+    shadow_of(t, 474, 200, wide=(lambda f: smooth((f - 30) / 45) - 1) if t.enters else None)
+    lands, cheer = 22, 82
 
-    def one(name, back, mat, tie=None):
-        x, y, k, _, h, t0 = who[name]
-        jump, bend = leap(h, t0, 36, wind=13, crouch=0.17, stretch=0.13, land=0.18 if name == "mid" else 0.13)
-        again, bend2 = leap(16 if name != "mid" else 20, back, 20, wind=8, crouch=0.08, stretch=0.05, land=0.07)
-        up, down = t0 + 13, t0 + 49
-        side = {"left": -1, "mid": 0, "right": 1}[name]
+    class Act:
+        pass
 
-        def look(f):
-            d = eye_x(f) - x
-            return clamp(d / 24, -6, 6) if name != "mid" else clamp(d / 24, -6.5, 6.5), -5 * during(f, 22, 84, 12) * (0 if up < f < down else 1) + 2.5 * during(f, bang, bang + 22, 6) * abs(side)
-        act = Act(y=lambda f: jump(f) + again(f),
-                  q=lambda f: bend(f) + bend2(f) + (-0.17 if name == "mid" else 0.03) * squeeze(f) + (0.09 * settle(f, bang + 20, 1, 18, 0.1) * smooth((f - bang - 18) / 4) if name == "mid" else 0),
-                  x=lambda f: -side * 20 * squeeze(f) + side * 7 * settle(f, bang + 20, 1, 22, 0.09) * smooth((f - bang - 18) / 4) * calm(f),
-                  lean=lambda f: -side * 0.17 * squeeze(f) + side * 0.09 * settle(f, bang + 21, 1, 24, 0.07) * smooth((f - bang - 18) / 5) * calm(f) + 0.05 * math.sin((f - up) / 5.5) * during(f, up, down, 5),
-                  arms=lambda f: 1.0 * during(f, up - 5, down + 5, 10) + 0.92 * during(f, back + 5, back + 34, 10) - 0.12 * during(f, t0, up - 2, 6),
-                  look=look,
-                  shut=blinks(*{"left": (74, 164), "mid": (18, 108), "right": (30, 160)}[name]),
-                  glad=lambda f: up + 6 <= f < down - 2 or back + 8 <= f < back + 32,
-                  gape=lambda f: 0.95 * during(f, up - 4, down + 4, 7) + 0.9 * during(f, back + 5, back + 34, 7) + (0.75 * during(f, bang, bang + 24, 5) if name == "mid" else 0),
-                  narrow=lambda f: during(f, bang - 2, bang + 26, 4) if name == "mid" else 0.0,
-                  wide=lambda f: 1 + (0.35 * during(f, bang, bang + 22, 5) if name == "mid" else 0))
-        dust(t, None, x, y + 6, down, 0.9 * k)
-        burst(t, None, (x, y - 200 * k - h * 0.5), 7, up + 13, confetti(w=20, h=12), power=120, up=0.6, spread_=170, dur=52, seed=len(name) + back, stagger=0.7, fall=1.0, flip=True)
-        return pawn(t, None, x, y, k, mat, act, name=name, tie=tie)
-    one("left", 126, enamel("#2f8cff"))
-    one("right", 106, enamel("#34c77b"))
-    mid, _ = one("mid", 116, BRONZE, ("#2d62ca", "#1acde8"))
-    spark(t, 214, 190, 0, 40, parent=mid, dur=24)
-    spark(t, 330, 440, 150, 36, parent=mid, dur=28)
+    def one(name, x, y, k, mat, side, ip, wink_, tie=None):
+        a = Act()
+        a.blinks = wink_
+        # Up with a jump at `up`, down again at `down`.
+        up, down = cheer + 3 * abs(side) + (2 if side > 0 else 0), cheer + 22 + 3 * abs(side) + (2 if side > 0 else 0)
+        hop = 58 if side else 74
+        if side:
+            peek, go = (28, 48) if side < 0 else (37, 58)
+            there = go + 16
+            a.x = come(t, (0, -side * 135), (peek, -side * 135, "out"), (peek + 10, -side * 70), (go, -side * 74, "lin"), (there, 0), (END, 0))
+            a.y = come(t, (0, 0), (go, 0, "out"), (go + 8, -44, "in"), (there, 0), (up, 0, "out"), (up + 11, -hop, "in"), (down, 0), (END, 0))
+            a.r = come(t, (0, 0), (peek, 0, "out"), (peek + 11, side * 15), (go - 5, side * 13), (go + 6, side * 5), (there, -side * 3), (there + 10, 0), (END, 0))
+            a.r = add(a.r, t.live(sway(1.7, 1, 0.05 - 0.13 * side)))
+            a.q = add(come(t, (0, 0), (go - 7, 0), (go - 1, 0.10, "out"), (go + 5, -0.09), (there, 0, "out"), (there + 4, 0.11), (there + 11, -0.035), (up - 8, 0), (up - 1, 0.13, "out"), (up + 6, -0.10), (down - 1, -0.03, "out"),
+                           (down + 4, 0.10), (down + 12, -0.03), (down + 21, 0.01), (down + 29, 0), (END, 0)), t.live(sway(0.022, 2, 0.12 * side)))
+            turn = add(come(t, (0, side * 30), (peek, side * 30), (peek + 11, side * 8), (go, side * 8), (there, -side * 30), (up, -side * 26), (up + 8, 0), (down + 6, -side * 4), (down + 22, -side * 7), (END, -side * 7)), t.live(sway(16, 1, -0.10 if side < 0 else 0.12)))
+            a.size = (lambda f: 1.0)
+        else:
+            a.x = come(t, (0, 0), (END, 0))
+            a.y = come(t, (0, -60, "out"), (9, -128, "in"), (lands, 0, "out"), (up, 0, "out"), (up + 11, -hop, "in"), (down, 0), (END, 0))
+            a.r = come(t, (0, -16), (9, -10), (lands, 0), (34, 0), (42, 4), (52, -4), (66, 0), (END, 0))
+            a.r = add(a.r, t.live(sway(1.5, 1, 0.02)))
+            a.q = add(come(t, (0, -0.06), (lands - 2, -0.08), (lands, 0, "out"), (lands + 4, 0.12), (lands + 12, -0.04), (lands + 20, 0), (up - 8, 0), (up - 1, 0.13, "out"), (up + 6, -0.10), (down - 1, -0.03, "out"),
+                           (down + 4, 0.10), (down + 12, -0.03), (down + 21, 0.01), (down + 29, 0), (END, 0)), t.live(sway(0.022, 2, 0.25)))
+            turn = add(come(t, (0, -70, "out"), (lands, 6), (lands + 8, 0), (34, 0), (43, -30), (49, -30), (58, 32), (68, 30), (up, 0), (END, 0)), t.live(sway(18)))
+            a.size = come(t, (0, 0), (lands - 3, 0.97), (lands, 1), (END, 1))
+        a.tilt = add(come(t, (0, 0), (up, 0), (up + 6, 5 * (side or 1)), (down, -4 * (side or 1)), (down + 9, 2 * (side or 1)), (down + 20, 0), (END, 0)), t.live(sway(2.2, 1, 0.3 + 0.2 * side)))
+        a.arms = add(come(t, (0, 0.55 if not side else 0), (9 if not side else 1, 0.5 if not side else 0), (lands, 0.42 if not side else 0), (lands + 9, -0.05 if not side else 0), (lands + 16, 0), (up - 6, -0.06, "out"), (up + 4, 1.04), (down + 2, 1.0),
+                          (down + 16, -0.07), (down + 26, 0), (END, 0)) if not side else
+                     come(t, (0, 0), (go, 0, "out"), (go + 7, 0.40), (there, 0.3), (there + 8, -0.04), (up - 5, -0.05, "out"), (up + 5, 1.04), (down + 2, 1.0), (down + 16, -0.07), (down + 26, 0), (END, 0)), t.live(sway(0.03, 1, 0.2 * side - 0.1)))
+        gaze = come(t, (0, 0), (34, 0), (42, 0 if side else -4), (50, 0 if side else -4), (58, 0 if side else 4), (68, 0 if side else 4), (up, 0), (END, 0))
+        a.look = (lambda f: (gaze(f), 0.0))
+        a.glad = (lambda f: up + 3 <= f < down + 12)
+        a.gape = come(t, (0, 0.5 if not side else 0), (lands, 0.35 if not side else 0), (lands + 10, 0), (up - 4, 0, "out"), (up + 4, 1), (down + 8, 0.9), (down + 20, 0), (END, 0))
+        if t.enters:
+            for when in ([lands] if not side else [there]) + [down]:
+                dust(t, None, x, y + 6, when, 0.75 * k, side, dur=24)
+        return fellow(t, name, x, y, k, mat, turn, a, tie, ip, down + 30)
+    if t.enters:
+        burst(t, None, (256, 200), 6, cheer + 3, confetti(w=24, h=14), power=226, up=0.82, spread_=170, dur=66, seed=5, stagger=0.7, fall=0.75, flip=True)
+    one("left", 121, 440, 1.10, enamel("#2f8cff"), -1, 27 if t.enters else 0, (56, 150) if t.enters else (34, 128))
+    one("right", 391, 440, 1.10, enamel("#34c77b"), 1, 36 if t.enters else 0, (52, 158) if t.enters else (70, 160))
+    mid = one("mid", 256, 466, 1.40, BRONZE, 0, 0, (32, 140) if t.enters else (12, 104), ("#2d62ca", "#1acde8"))
+    if not t.enters:
+        spark(t, 212, 196, 44, 34, parent=mid, dur=38)
+        spark(t, 330, 434, 138, 32, parent=mid, dur=36)
 
 
 def coronet(g, x, y, k, yaw, keys, tilt=17):
