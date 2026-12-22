@@ -801,12 +801,12 @@ impl ClassicLayout {
     /// left). A narrow window lets the minor ones go; before the time left and the size go the
     /// roomy ones become narrower; then others go from the right. A short name gets some of the
     /// roomy ones' width too.
+    #[cfg(test)]
     pub fn fit(&self, width: f32) -> Vec<(Column, f32)> {
         self.fit_words(width, 106.)
     }
 
-    /// [`Self::fit`] where the longest word of the Status column wants `status` px: it is never cut
-    /// for the room.
+    /// The longest word of the Status column wants `status` px: it is never cut for the room.
     pub fn fit_words(&self, width: f32, status: f32) -> Vec<(Column, f32)> {
         let mut cols = self.shown();
         let sum = |cols: &[Column], of: &dyn Fn(Column) -> f32| {

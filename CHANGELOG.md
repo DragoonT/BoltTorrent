@@ -13,39 +13,37 @@ items into the signed update file. -->
 
 ### New
 
-- Classic: when filters narrow each other (a state, a category, a tag, a tracker, the search), a line over the table
-  names them and says how many torrents are left. A click removes one, “Reset” removes all. The status bar counts them
-  too.
-- Classic: type a few letters over the table to go to the torrent that begins with them. Page Up and Page Down move by
-  a page, with Shift they select it. Shift+Del asks to remove the torrent together with its files. Alt or F10 goes to
+- Classic: when several filters are on (a state, a category, a tag, a tracker, the search), a line over the table
+  names them and says how many torrents are left. Click one to remove it, or “Reset” to remove them all.
+- Classic: type the first letters of a name over the table to go to that torrent. Page Up and Page Down move by a
+  page, and with Shift they select it. Shift+Del asks whether to remove the torrent with its files. Alt or F10 goes to
   the menu bar, and the arrows walk along it.
 
 ### Easier
 
-- Classic: the share of a torrent stands beside its bar in the text of the table, and is easy to read in every theme.
-  Finished torrents have quieter bars, and one whose files are gone no longer says 100%.
-- Classic: “Compact” rows are really compact. The table shows 20 torrents where it showed 13, and the sidebar and the
-  table's header follow.
-- Classic: columns, row height, groups and the double click are in the View menu, and in the right click on the
-  table's header. The toolbar has fewer buttons. Quiet upload is the first line of the speed limits next to it, and a
-  right click on the toolbar brings its button back.
-- Classic: the Torrent menu can rename (F2), search the DHT, check a torrent first and mark it complete. “Fit all the
-  columns” makes each as wide as what it shows.
-- Classic: in a narrow window the table keeps the time left and more of each name. The numbers in a column line up,
-  whether the unit after them is KB, MB or GB.
-- Classic: the sidebar reaches every tracker and folder, a long list opens under its first eight. The small speed
-  graph says how high it goes and how long it is, and the speeds stand once, in the status bar under it.
-- Classic: on the General tab each value stands right beside its label, and related facts are together: the download,
-  the swarm, the torrent's place and dates.
+- Classic: the percentage stands beside its bar and is easy to read in every theme. Finished torrents have paler bars,
+  and a torrent whose files are gone no longer says 100%.
+- Classic: “Compact” rows show 20 torrents where they showed 13. The table's header and the sidebar are lower too.
+- Classic: columns, row height, groups and the double click are in the View menu and in the right click on the table's
+  header, not behind a toolbar button. Quiet upload is the first line of the speed limits menu; a right click on the
+  toolbar brings its button back.
+- Classic: the Torrent menu has Rename (F2), Search DHT, Check first and Mark as complete. “Fit all the columns” in
+  the header's menu sets each width by what the column shows.
+- Classic: a narrow window keeps the time left and shows longer names. Numbers in a column stand exactly under each
+  other.
+- Classic: the sidebar reaches every tracker and folder, a long list opens with “12 more”. The speed graph has its
+  height and time written on it, and the speeds themselves stand once, in the status bar.
+- Classic: on the General tab a value stands right after its label, and the facts are in groups: the download, the
+  swarm, the folder and dates.
 
 ### Fixed
 
 - “Move up in queue”, “Move down in queue” and Alt+↑ / Alt+↓ move a download by one place again. Once some downloads
   had finished they left it where it was or sent it to the end of the queue.
-- Classic: the menu of the toolbar opens whole, hints no longer lie over menus, and “Create torrent” names its real
-  shortcut, Ctrl+Shift+N.
+- Classic: the toolbar's right-click menu opens whole, hints no longer cover menus, and “Create torrent” names its
+  real shortcut, Ctrl+Shift+N.
 - Classic: with thousands of torrents the window no longer slows down as the pointer moves over the table. With larger
-  text the settings button stays inside the window, and a long state is not cut to make room.
+  text the settings button stays inside the window.
 - Classic: at the first start in a small window the “Add torrent” button is no longer cut in half.
 
 ## 2.6.0

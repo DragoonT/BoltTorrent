@@ -158,7 +158,8 @@ mod tests {
     /// Whether any of the changes is a press of Alt alone.
     fn tap(changes: &[Modifiers]) -> bool {
         let mut a = AltTap::default();
-        changes.iter().fold(false, |hit, m| a.change(*m) || hit)
+        let said: Vec<bool> = changes.iter().map(|m| a.change(*m)).collect();
+        said.contains(&true)
     }
 
     #[test]

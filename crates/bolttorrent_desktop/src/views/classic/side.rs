@@ -604,8 +604,8 @@ impl ClassicView {
         let mut cat_items: Vec<Item> = n
             .cats
             .iter()
-            .cloned()
             .map(|(c, count)| {
+                let (c, count) = (c.clone(), *count);
                 let (of, to, gone) = (c.clone(), c.clone(), c.clone());
                 let mut more = edit_lines(
                     NameOf::RenameCategory(c.clone()),
@@ -667,8 +667,8 @@ impl ClassicView {
         let mut tag_items: Vec<Item> = n
             .tags
             .iter()
-            .cloned()
             .map(|(x, count)| {
+                let (x, count) = (x.clone(), *count);
                 let (of, to, gone) = (x.clone(), x.clone(), x.clone());
                 Item {
                     naming: naming == Some(&NameOf::RenameTag(x.clone())),
@@ -1052,8 +1052,8 @@ impl ClassicView {
             .hover(move |s| s.bg(hover))
             .font_features(theme::tnum())
             .tooltip(ui::tip(L(
-                "The last 3 minutes: blue is download, green is upload, the line on top is the most there was. Click for the statistics, right click to hide",
-                "Последние 3 минуты: синий — приём, зелёный — отдача, верхняя линия — самое большее за это время. Щелчок открывает статистику, правый убирает график",
+                "Speeds of the last 3 minutes. Download is blue, upload is green, the top line is the highest speed. Click for the statistics, right click to hide the graph",
+                "Скорости за последние 3 минуты. Приём синий, отдача зелёная, на верхней линии наибольшая скорость. Щелчок открывает статистику, правый щелчок убирает график",
             )))
             .when(numbers, |card| {
                 card.child(

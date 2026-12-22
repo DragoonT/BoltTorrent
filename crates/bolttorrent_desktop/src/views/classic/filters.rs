@@ -178,9 +178,10 @@ impl ClassicView {
         let chips = parts.iter().enumerate().map(|(i, part)| {
             let label = part.label(self.model.read(cx));
             let whole = part.whole();
+            let act = L("Remove this filter", "Убрать этот фильтр");
             let tip = match part {
-                Part::Folder(path) => format!("{path}\n{}", L("Click to let it go", "Нажмите, чтобы убрать")),
-                _ => L("Remove this filter", "Убрать этот фильтр").to_owned(),
+                Part::Folder(path) => format!("{path}\n{act}"),
+                _ => act.to_owned(),
             };
             let gone = part.clone();
             div()
@@ -272,19 +273,22 @@ mod tests {
         let search = Part::Search("arch".into());
         assert!(!line_shows(&[], &l));
         // Lit in the sidebar, or in its own box: no line, and no jump of the table.
-        assert!(!line_shows(&[status.clone()], &l));
-        assert!(!line_shows(&[search.clone()], &l));
+        let one = |x: &Part, l: &ClassicLayout| line_shows(std::slice::from_ref(x), l);
+        assert!(!one(&status, &l));
+        assert!(!one(&search, &l));
         // Together they narrow each other.
         assert!(line_shows(&[status.clone(), linux.clone()], &l));
         assert!(line_shows(&[status.clone(), search.clone()], &l));
         l.folded_sections.push(Section::Categories);
-        assert!(line_shows(&[linux.clone()], &l), "its section is folded");
-        assert!(!line_shows(&[status.clone()], &l));
+        assert!(one(&linux, &l), "its section is folded");
+        assert!(!one(&status, &l));
         l.hidden_sections.push(Section::Status);
-        assert!(line_shows(&[status.clone()], &l), "its section is hidden");
-        let mut l = ClassicLayout::default();
-        l.side = false;
-        assert!(line_shows(&[status], &l), "the sidebar is hidden");
-        assert!(!line_shows(&[search], &l), "the box is there");
+        assert!(one(&status, &l), "its section is hidden");
+        let l = ClassicLayout {
+            side: false,
+            ..ClassicLayout::default()
+        };
+        assert!(one(&status, &l), "the sidebar is hidden");
+        assert!(!one(&search, &l), "the box is there");
     }
 }
