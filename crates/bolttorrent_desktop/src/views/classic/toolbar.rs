@@ -873,6 +873,31 @@ impl ClassicView {
                 window.prevent_default();
             })
             .on_click(cx.listener(|this, _, window, cx| this.press_find_help(window, cx)));
+        // What is typed goes, and the box is ready for other words.
+        let typed = state.clone();
+        let clear = div()
+            .id("cl-find-clear")
+            .debug_selector(|| "cl-find-clear".to_owned())
+            .flex_shrink_0()
+            .size(px(22.))
+            .mr(px(-6.))
+            .rounded(theme::r(5.))
+            .flex()
+            .items_center()
+            .justify_center()
+            .cursor_pointer()
+            .hover(move |s| s.bg(chip_hover).text_color(chip_ink))
+            .child(theme::svg_icon_inherit("x", 14.))
+            .tooltip(tip(L("Clear (Esc)", "Очистить (Esc)")))
+            .on_mouse_down(MouseButton::Left, |_, window, cx| {
+                cx.stop_propagation();
+                window.prevent_default();
+            })
+            .on_click(cx.listener(move |this, _, window, cx| {
+                this.model
+                    .update(cx, |m, cx| m.set_search(String::new(), cx));
+                typed.update(cx, |s, cx| s.focus(window, cx));
+            }));
         let field = state.clone();
         let find = div()
             .id("cl-find")
@@ -918,6 +943,7 @@ impl ClassicView {
                 ),
             )
             .when(!focused && empty, |d| d.child(kbd(&crate::keys::shown(FIND_KEY), &p)))
+            .when(!empty, |d| d.child(clear))
             .child(help);
 
         // The speed limits; a click opens their menu.

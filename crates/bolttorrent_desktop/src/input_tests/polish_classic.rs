@@ -71,3 +71,88 @@ fn compact_rows_are_as_low_as_their_text_and_still_exact(cx: &mut TestAppContext
         assert!(last.bottom() <= pane.top() + px(1.), "{at}: {last:?} over {pane:?}");
     }
 }
+
+fn plain(cx: &mut TestAppContext) -> Win {
+    let start = StartOptions::default();
+    open_with(cx, Look::Classic, Scenario::Plain, Prefs::default(), start)
+}
+
+/// Two filters stand over the table with a cross each; one that the sidebar lights needs no line,
+/// one that nothing shows does. What is let go lets its rows back.
+#[gpui_kit::test]
+fn filters_that_narrow_each_other_are_said_and_let_go(cx: &mut TestAppContext) {
+    let mut w = plain(cx);
+    w.frames(2);
+    let all = shown(&mut w).len();
+    assert!(!w.drawn("cl-filters"));
+    let first = bounds(&mut w, "cl-head").top();
+    // «Качаются» alone: lit in the sidebar, and the table stays where it is.
+    w.click_at("cl-side-status-2");
+    w.frames(2);
+    let downloading = shown(&mut w).len();
+    assert!(downloading < all && downloading > 1);
+    assert!(!w.drawn("cl-filters"));
+    assert_eq!(bounds(&mut w, "cl-head").top(), first);
+    // With a category they are two.
+    w.click_at("cl-side-cat-0");
+    w.frames(2);
+    let both = shown(&mut w).len();
+    assert!(both < downloading, "they narrow each other");
+    assert!(w.drawn("cl-filters") && w.drawn("cl-filter-1") && !w.drawn("cl-filter-2"));
+    assert!(bounds(&mut w, "cl-filters").bottom() <= bounds(&mut w, "cl-head").top());
+    // The first cross is the status's: the category stays, alone and in sight.
+    w.click_at("cl-filter-0");
+    w.frames(2);
+    assert!(!w.drawn("cl-filters"));
+    let linux = shown(&mut w);
+    assert!(linux.len() > both && linux.len() < all);
+    assert!(w.read(|m| linux.iter().all(|h| m.torrent(h).unwrap().category.as_deref() == Some("Linux"))));
+    // Without the sidebar nothing else tells of it.
+    w.keys("ctrl-b");
+    w.frames(2);
+    assert!(w.drawn("cl-filter-0") && !w.drawn("cl-filter-1"));
+    w.keys("ctrl-b");
+    w.frames(2);
+    // A word in the box is the second one; one press lets everything go.
+    w.keys("ctrl-f");
+    w.type_text("arch");
+    w.frames(2);
+    assert!(w.drawn("cl-filter-1") && w.drawn("cl-find-clear"));
+    assert_eq!(shown_of(&mut w), 1);
+    w.click_at("cl-filters-reset");
+    w.frames(2);
+    assert!(!w.drawn("cl-filters") && !w.drawn("cl-find-clear"));
+    assert_eq!(w.read(|m| m.search.clone()), "");
+    assert_eq!(shown(&mut w).len(), all);
+}
+
+/// How many rows are drawn (the short list of the demo fits whole).
+fn shown_of(w: &mut Win) -> usize {
+    let all = w.read(|m| m.list_torrents().iter().map(|t| t.info_hash.clone()).collect::<Vec<_>>());
+    all.iter().filter(|h| w.drawn(row(h).leak())).count()
+}
+
+/// The line counts the rows of folded groups too, and the cross in the search box empties it and
+/// leaves the caret there.
+#[gpui_kit::test]
+fn the_filter_line_counts_what_passes(cx: &mut TestAppContext) {
+    use crate::layout::GroupBy;
+    let mut w = plain(cx);
+    w.update_model(|m, cx| m.edit_layout(|l| l.classic.group = GroupBy::Category, cx));
+    w.click_at("cl-side-status-2");
+    w.click_at("cl-side-cat-0");
+    w.frames(2);
+    let narrow = bounds(&mut w, "cl-filters-count").size.width;
+    w.click_at("cl-group-Linux");
+    w.frames(2);
+    assert_eq!(shown_of(&mut w), 0, "the group is folded");
+    assert_eq!(bounds(&mut w, "cl-filters-count").size.width, narrow, "and still counted");
+    w.click_at("cl-filters-reset");
+    w.keys("ctrl-f");
+    w.type_text("kden");
+    w.frames(2);
+    w.click_at("cl-find-clear");
+    w.frames(2);
+    assert_eq!(w.read(|m| m.search.clone()), "");
+    assert!(w.box_in_focus().is_some(), "other words can be typed at once");
+}

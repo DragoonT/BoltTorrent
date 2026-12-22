@@ -126,7 +126,7 @@ fn toggling(
 }
 
 /// The last part of a path, and the whole of a short one.
-fn short_path(path: &str) -> String {
+pub(super) fn short_path(path: &str) -> String {
     let last = path
         .trim_end_matches(['\\', '/'])
         .rsplit(['\\', '/'])
@@ -139,19 +139,25 @@ fn short_path(path: &str) -> String {
     }
 }
 
-fn status_mark(s: Status, p: &Palette) -> Mark {
+/// The icon of a status and its colour.
+pub(super) fn status_icon(s: Status, p: &Palette) -> (&'static str, Hsla) {
     match s {
-        Status::All => Mark::Icon("layers", p.text),
-        Status::Active => Mark::Icon("arrow-up-down", p.blue),
-        Status::Stalled => Mark::Icon("hourglass", p.amber),
-        Status::Downloading => Mark::Icon("circle-arrow-down", p.blue),
-        Status::Seeding => Mark::Icon("circle-arrow-up", p.green),
-        Status::Completed => Mark::Icon("circle-check", p.green),
-        Status::Paused => Mark::Icon("circle-pause", p.gray),
-        Status::Queued => Mark::Icon("clock", p.gray),
-        Status::Checking => Mark::Icon("scan-search", p.amber),
-        Status::Errors => Mark::Icon("triangle-alert", p.red),
+        Status::All => ("layers", p.text),
+        Status::Active => ("arrow-up-down", p.blue),
+        Status::Stalled => ("hourglass", p.amber),
+        Status::Downloading => ("circle-arrow-down", p.blue),
+        Status::Seeding => ("circle-arrow-up", p.green),
+        Status::Completed => ("circle-check", p.green),
+        Status::Paused => ("circle-pause", p.gray),
+        Status::Queued => ("clock", p.gray),
+        Status::Checking => ("scan-search", p.amber),
+        Status::Errors => ("triangle-alert", p.red),
     }
+}
+
+fn status_mark(s: Status, p: &Palette) -> Mark {
+    let (icon, color) = status_icon(s, p);
+    Mark::Icon(icon, color)
 }
 
 impl ClassicView {

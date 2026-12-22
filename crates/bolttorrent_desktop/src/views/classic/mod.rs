@@ -13,6 +13,7 @@
 mod anim;
 pub mod empty_pane;
 mod filter_acts;
+mod filters;
 pub(crate) mod groups;
 mod labels;
 pub mod many;
@@ -492,6 +493,8 @@ pub(crate) struct Frame<'a> {
     pub scope: Option<Kind>,
     pub ready: bool,
     pub stats_open: bool,
+    /// How many torrents the list has without any filter.
+    pub whole: usize,
     /// The open network's torrents, in the engine's order.
     pub all: Vec<&'a Torrent>,
     /// What passes the filters, in the table's order.
@@ -502,6 +505,17 @@ pub(crate) struct Frame<'a> {
     pub selected: Option<String>,
     pub picked: Vec<String>,
     pub search: String,
+}
+
+impl Frame<'_> {
+    /// How many torrents pass the filters, those of folded groups too.
+    pub fn shown(&self) -> usize {
+        if self.groups.is_empty() {
+            self.rows.len()
+        } else {
+            self.groups.iter().map(|g| g.n).sum()
+        }
+    }
 }
 
 pub struct ClassicView {
@@ -820,6 +834,7 @@ impl ClassicView {
             scope,
             ready: m.snap.is_some(),
             stats_open: m.stats_open,
+            whole: if m.merged() { torrents.len() } else { all.len() },
             rows: Vec::new(),
             groups: Vec::new(),
             lines: Vec::new(),

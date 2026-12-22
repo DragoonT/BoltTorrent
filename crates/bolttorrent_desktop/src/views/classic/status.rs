@@ -359,20 +359,17 @@ impl ClassicView {
         let l = self.layout(cx);
         let shows = |i: StatusItem| l.shows(i);
         let mut groups: Vec<Vec<AnyElement>> = Vec::new();
-        if shows(StatusItem::Picked) && w >= NO_PICKED && !f.all.is_empty() && !f.stats_open {
+        if shows(StatusItem::Picked) && w >= NO_PICKED && f.whole > 0 && !f.stats_open {
             let picked = f.picked.len();
             let (n, size) = if picked > 1 {
                 let of: std::collections::HashSet<&String> = f.picked.iter().collect();
                 let list = f.rows.iter().filter(|t| of.contains(&t.info_hash));
                 (picked, list.map(|t| t.selected_bytes).sum::<u64>())
             } else if f.groups.is_empty() {
-                (f.rows.len(), f.rows.iter().map(|t| t.selected_bytes).sum())
+                (f.shown(), f.rows.iter().map(|t| t.selected_bytes).sum())
             } else {
                 // Folded groups count as well.
-                (
-                    f.groups.iter().map(|g| g.n).sum(),
-                    f.groups.iter().map(|g| g.bytes).sum(),
-                )
+                (f.shown(), f.groups.iter().map(|g| g.bytes).sum())
             };
             let what = match (lang(), picked > 1) {
                 (Lang::En, true) => "Selected:",
@@ -380,10 +377,17 @@ impl ClassicView {
                 (Lang::En, false) => "Torrents:",
                 (Lang::Ru, false) => "Раздач:",
             };
+            // With a filter on: of how many.
+            let of = (picked <= 1 && n < f.whole).then(|| match lang() {
+                Lang::En => format!("of {}", grouped(f.whole as u64)),
+                Lang::Ru => format!("из {}", grouped(f.whole as u64)),
+            });
             groups.push(vec![
                 part("cl-sb-picked")
+                    .debug_selector(|| "cl-sb-picked".into())
                     .child(what)
                     .child(strong(grouped(n as u64), p.text))
+                    .children(of)
                     .child("·")
                     .child(bytes(size))
                     .tooltip(tip(if picked > 1 {

@@ -13,6 +13,10 @@ items into the signed update file. -->
 
 ### New
 
+- Classic: when filters narrow each other (a state, a category, a tag, a tracker, the search), a line over the table
+  names them and says how many torrents are left. A click removes one, “Reset” removes all. The status bar counts them
+  too.
+
 ### Easier
 
 - Classic: the share of a torrent stands beside its bar in the text of the table, and is easy to read in every theme.

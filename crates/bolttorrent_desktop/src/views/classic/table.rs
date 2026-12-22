@@ -38,7 +38,7 @@ use crate::{
 };
 
 use super::{
-    ClassicView, Frame, LIST, Pop, anim,
+    ClassicView, Frame, LIST, Pop, anim, filters,
     groups::{self, Line, cmp_labels},
     labels::RowsMove,
     pop, row_actions, site, size,
@@ -1066,6 +1066,7 @@ impl ClassicView {
         let s = ui::text_scale();
         let mut head = div()
             .id("cl-head")
+            .debug_selector(|| "cl-head".to_owned())
             .relative()
             .flex_shrink_0()
             .h(px(size::head()))
@@ -1771,47 +1772,23 @@ impl ClassicView {
             .into_any_element()
     }
 
-    /// Nothing passes the filters: what hides the torrents, and the way back to all of them.
-    fn render_none(&self, f: &Frame, p: &Palette, cx: &mut Context<Self>) -> AnyElement {
-        // The filters at work, in the sidebar's and the search box's words.
-        let mut on: Vec<String> = Vec::new();
-        if self.status != super::Status::All {
-            on.push(ui::quoted(self.status.label()));
-        }
-        if let Some(c) = &self.category {
-            on.push(ui::quoted(if c.is_empty() {
-                L("No category", "Без категории")
-            } else {
-                c
-            }));
-        }
-        if let Some(x) = &self.tag {
-            on.push(ui::quoted(if x.is_empty() {
-                L("No tags", "Без меток")
-            } else {
-                x
-            }));
-        }
-        if let Some(x) = &self.folder {
-            on.push(ui::quoted(x));
-        }
-        if let Some(t) = &self.tracker {
-            on.push(ui::quoted(&t.label()));
-        }
-        let q = f.search.trim();
-        if !q.is_empty() {
-            on.push(format!("{} {}", L("search", "поиск"), ui::quoted(q)));
-        }
-        let how = if on.is_empty() {
-            L(
-                "The filters hide every torrent of this network.",
-                "Фильтры скрывают все раздачи этой сети.",
-            )
-            .to_owned()
-        } else {
-            format!("{} {}.", L("Filters:", "Фильтры:"), on.join(" · "))
+    /// Nothing passes the filters: the way back to all of them. What they are is said over the
+    /// table (`filters`), and here where one alone has no line there.
+    fn render_none(
+        &self,
+        f: &Frame,
+        parts: &[filters::Part],
+        said: bool,
+        p: &Palette,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let names = |cx: &gpui_kit::App| -> Vec<String> {
+            let m = self.model.read(cx);
+            parts.iter().map(|x| x.label(m)).collect()
         };
-        let all = f.all.len();
+        let how = (!said && !parts.is_empty())
+            .then(|| format!("{} {}", L("Filter:", "Фильтр:"), names(cx).join(" · ")));
+        let all = f.whole;
         let content = div()
             .flex_1()
             .flex()
@@ -1843,15 +1820,15 @@ impl ClassicView {
                         "Под фильтры ничего не подходит",
                     )),
             )
-            .child(
+            .children(how.map(|how| {
                 div()
                     .max_w(px(440.))
                     .text_center()
                     .text_size(theme::fs(12.5))
                     .line_height(theme::fs(18.))
                     .text_color(p.text_2)
-                    .child(how),
-            )
+                    .child(how)
+            }))
             .child(
                 ui::tool_button(
                     "cl-reset-filters",
@@ -1865,13 +1842,7 @@ impl ClassicView {
                     p,
                 )
                 .mt(px(0.))
-                .on_click(cx.listener(|this, _, _, cx| {
-                    this.clear_filters();
-                    this.net = None;
-                    this.model
-                        .update(cx, |m, cx| m.set_search(String::new(), cx));
-                    cx.notify();
-                })),
+                .on_click(cx.listener(|this, _, _, cx| this.reset_filters(cx))),
             );
         anim::fade_in(content, "cl-none-in", motion::POP_IN).into_any_element()
     }
@@ -1935,6 +1906,8 @@ impl ClassicView {
             self.scrolled_to = f.selected.clone();
         }
 
+        let parts = self.filter_parts(&f.search);
+        let line = self.render_filters(f, &parts, &p, cx);
         let body: AnyElement = if !f.ready {
             div()
                 .flex_1()
@@ -1949,7 +1922,7 @@ impl ClassicView {
         } else if f.all.is_empty() {
             self.render_empty(f.mode, &p, window, cx)
         } else if f.lines.is_empty() {
-            self.render_none(f, &p, cx)
+            self.render_none(f, &parts, line.is_some(), &p, cx)
         } else {
             let mut list = div()
                 .id("cl-rows")
@@ -2091,6 +2064,7 @@ impl ClassicView {
             }))
             .relative()
             .children(self.render_hint(f, &p, cx))
+            .children(line)
             .child(table)
             .children(theme::list_wash(
                 window.last_input_was_keyboard()
