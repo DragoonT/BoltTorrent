@@ -1,6 +1,6 @@
-"""The secret ones, and the covered trophy that stands for a secret not found yet. A bird burns and comes
-back, a seed plays the hero, a flower goes to sleep, a bolt gets away from its ring, a globe is turned over,
-and something under a cloth cannot sit still."""
+"""The secret ones, and the covered trophy that stands for a secret not found yet. A bird rises out of an egg
+in the fire, a seed lands like a hero, a flower opens over a pond, two sparks draw a ring for a bolt, a globe
+tumbles in with a storm inside, and a cloth falls over something unseen."""
 from space import *  # noqa: F403
 from art import trophy
 
