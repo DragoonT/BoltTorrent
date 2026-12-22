@@ -117,9 +117,14 @@ const pc = (s: number) => `${(s / LONG) * 100}%`;
   import { two } from '../scripts/vpn/two';
   import { second } from '../scripts/vpn/second';
   import { showSeen } from '../app/part';
-  import { $, $$ } from '../scripts/util';
+  import { $, $$, wipe } from '../scripts/util';
   knife($('#switch')); second($('#second')); two($('#networks'));
   const fig = $('.up-fig');
-  for (const i of $$<HTMLInputElement>('[name=up]')) i.addEventListener('change', () => { fig.dataset.on = String(i.value === 'on'); });
+  for (const i of $$<HTMLInputElement>('[name=up]')) i.addEventListener('change', () => {
+    // the new dialog is laid over the old one, which stays until it is covered
+    const to = $(`.up-${i.value}`, fig), old = $(`.up-${i.value === 'on' ? 'off' : 'on'}`, fig);
+    fig.dataset.on = String(i.value === 'on'); to.classList.remove('under'); old.classList.add('under');
+    void wipe(to, { ms: 260, tight: true }).then(() => old.classList.remove('under'));
+  });
   showSeen($('.up-on'), '.gt-ways > :nth-child(2)', '0px 0px -35% 0px');
 </script>

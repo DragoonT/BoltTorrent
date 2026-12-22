@@ -38,7 +38,7 @@
 .se-cursor { position: absolute; top: -.6rem; bottom: 2.45rem; left: calc(var(--at) * 100%); width: 6px; margin-left: -3px; border-radius: 3px; background: var(--lemon); box-shadow: 0 0 0 1px var(--ink); } .se-cursor::before { content: ""; position: absolute; left: 50%; translate: -50% 0; top: -.75rem; width: 1.5rem; height: 1.5rem; border-radius: 50%; background: var(--lemon); box-shadow: 0 0 0 1px var(--ink); }
 .se-over:has(input:focus-visible) .se-cursor { box-shadow: 0 0 0 3px var(--ink); }
 .se-moments { margin-top: 2rem; } .se-moments li { grid-column: span 2; padding-inline: var(--pad) 1.25rem; }
-.se-moments button { font-weight: 500; text-align: left; text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: .2em; padding: .1em .45em .16em; margin-left: -.45em; border-radius: .4em; transition: background-color .14s, color .14s; } .se-moments button:hover { background: var(--tint); } .se-moments .at button { background: var(--lemon); color: var(--on-lemon); text-decoration-color: transparent; }
+.se-moments button { font-weight: 500; text-align: left; text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: .2em; padding: .1em .45em .16em; margin-left: -.45em; border-radius: .4em; background: linear-gradient(var(--lemon), var(--lemon)) 100% 0 / 0 100% no-repeat; transition: background-size .24s var(--snap), background-color .14s, color .14s; } .se-moments button:hover { background-color: var(--tint); } .se-moments .at button { background-position: 0 0; background-size: 100% 100%; color: var(--on-lemon); text-decoration-color: transparent; }
 .se-moments p { margin-top: .4rem; }
 
 /* Two networks */
@@ -59,7 +59,7 @@
 .up-text { grid-column: 1 / 4; } .up-text ol { display: grid; gap: .5rem; margin: 2rem 0 1.75rem calc(-1 * var(--pad)); counter-reset: s; } .up-text li { counter-increment: s; position: relative; padding: .9rem 1.25rem 1.05rem 3.75rem; border: 1px solid var(--line); border-radius: 1.25rem; background: var(--card); } .up-text li::before { content: counter(s); position: absolute; left: .9rem; top: .9rem; display: grid; place-items: center; width: 2rem; height: 2rem; border-radius: 50%; background: var(--ink); color: var(--paper); font-weight: 500; line-height: 1; padding-bottom: .1rem; } .up-text b { display: block; font-weight: 500; font-size: 1.1875rem; } .up-text p + p { margin-top: .9rem; }
 .up-fig { grid-column: 4 / 9; margin-left: 1.25rem; } .up-fig .pair { margin-bottom: 1rem; }
 .up-crop { position: relative; aspect-ratio: 900 / 700; overflow: hidden; border-radius: 1.125rem; box-shadow: 0 0 0 1px var(--line-2), 0 1rem 2.5rem #1a170f1f; background: var(--card); } .up-crop .win { border-radius: 0; } .up-crop > div { position: absolute; width: 186.9%; left: -43.6%; top: -3%; }
-.up-fig[data-on="true"] .up-off, .up-fig[data-on="false"] .up-on { visibility: hidden; }
+.up-fig[data-on="true"] .up-off:not(.under), .up-fig[data-on="false"] .up-on:not(.under) { visibility: hidden; } .up-fig[data-on="true"] .up-on, .up-fig[data-on="false"] .up-off { z-index: 1; }
 
 /* Questions */
 .qa { padding: 4.5rem 0; }
