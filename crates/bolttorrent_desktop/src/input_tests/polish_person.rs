@@ -351,3 +351,45 @@ fn an_article_knows_its_torrent(cx: &mut TestAppContext) {
     // Added by hand it has no category, and none is made up of an empty word.
     assert_eq!(w.read(|m| m.torrent(&hash).unwrap().category.clone()), None);
 }
+
+/// «Перенести на E:…» frees the full disk and keeps the torrents: one question with the folder,
+/// then they lie there, and the download that had no room goes on.
+#[gpui_kit::test]
+fn a_full_disk_is_freed_by_moving(cx: &mut TestAppContext) {
+    for look in [Look::Tablo, Look::Classic] {
+        let mut w = open_with(cx, look, Scenario::Full, Prefs::default(), StartOptions::default());
+        w.update_model(|m, cx| m.open_space(None, cx));
+        w.tick_until("the finished ones are listed", |w| w.drawn("space-row-0") && w.drawn("space-move"));
+        let had = states(&mut w).len();
+        w.click_at("space-move");
+        assert!(w.read(|m| m.win.confirm.is_none()), "{look:?}: nothing is ticked");
+        w.click_at("space-row-0");
+        w.click_at("space-row-1");
+        w.click_at("space-move");
+        let (title, text) =
+            w.read(|m| m.win.confirm.as_ref().map(|c| (c.title.clone(), c.text.clone()))).expect("a question");
+        let plain = |s: String| s.replace('\u{a0}', " ");
+        assert_eq!(plain(title), "Move 2 torrents to E:?", "{look:?}");
+        assert_eq!(plain(text), "The files (110 GB) go to E:\\Video. Seeding goes on from there.");
+        w.click_at("confirm-ok");
+        // One after another, the demo takes a second for each.
+        for name in ["Blender Open Movies", "Silent films"] {
+            w.tick_until(&format!("{name} lies on E:"), |w| {
+                w.read(|m| {
+                    let all = &m.snap.as_ref().unwrap().torrents;
+                    let t = all.iter().find(|t| t.name.starts_with(name)).unwrap();
+                    t.folder.starts_with("E:\\Video\\")
+                })
+            });
+        }
+        assert_eq!(states(&mut w).len(), had, "{look:?}: nothing left the list");
+        w.tick_until("the stopped download goes on", |w| {
+            w.read(|m| {
+                let all = &m.snap.as_ref().unwrap().torrents;
+                all.iter().all(|t| t.state != StateName::Error)
+            })
+        });
+        w.keys("escape");
+        assert!(!w.read(|m| m.space_open), "{look:?}");
+    }
+}

@@ -15,7 +15,8 @@ items into the signed update file. -->
 
 - Free up space: click the free space in the status bar to see your disks and what you have finished on
   them, biggest first or longest without uploads. Tick what you no longer need: you see at once how much that
-  frees and whether your downloads will fit. Downloads that stopped for lack of space go on once there is enough.
+  frees and whether your downloads will fit. If another disk of yours has the room, “Move to E:…” takes them there, and
+  they seed on. Downloads that stopped for lack of space go on once there is enough.
 - The search in Settings and Ctrl+P understand what you want, not only what a setting is called: “at night”, “don't seed”,
   “bigger text”, “port closed”. The best match comes first, the words may stand in any order, and one it does not know
   does not get in the way: “where to save movies” finds the download folder. One wrong letter is forgiven, and a word
