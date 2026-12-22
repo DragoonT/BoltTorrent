@@ -627,6 +627,66 @@ BUOY_RED = ("#b51330", "#ee2c3a")
 BUOY_WHITE = ("#b4c2de", "#f3f6fc")
 
 
+class Torus:
+    """A ring as thick as `r` round a circle of radius R, seen any way. It is tilted by tilt(f) degrees about the
+    line at axis(f) in the picture (0 level, 90 upright: then it is a yaw), and wheel(f) is how far it has rolled
+    round its own middle. Angles on it: 0 right, 90 down. Up to 68 degrees its far side never hides behind the near one."""
+
+    def __init__(self, c, R, r, tilt, axis=None, wheel=None, step=9):
+        self.c, self.R, self.r, self.tilt, self.step = c, R, r, tilt, step
+        self.axis, self.wheel = axis or (lambda f: 90.0), wheel or (lambda f: 0.0)
+
+    def frame(self, f):
+        """Two directions in the ring and the one it looks in, as (x, y, to the eye)."""
+        a, q = self.axis(f), self.tilt(f)
+        return (cos(a), sin(a), 0.0), (-sin(a) * cos(q), cos(a) * cos(q), -sin(q)), (-sin(a) * sin(q), cos(a) * sin(q), cos(q))
+
+    def flat(self, g):
+        """A group for what is drawn flat in the plane of the ring."""
+        k = lambda f: (100, 100 * cos(self.tilt(f)))
+        outer = g.group(pivot=self.c, r=B(self.axis, self.step), s=B(k, self.step))
+        return outer.group(pivot=self.c, r=B(lambda f: self.wheel(f) - self.axis(f), self.step))
+
+    def along(self, a0=0, a1=360, dx=0.0, dy=0.0, rolls=True):
+        """Its middle line, or a part of it. `rolls`: it goes round with the ring; light does not."""
+        n = max(1, round(abs(a1 - a0) / 60))
+        whole = a1 - a0 == 360
+
+        def now(f):
+            u, v, _ = self.frame(f)
+            off = (self.wheel(f) if rolls and not whole else 0) - self.axis(f)
+            p = arc(0, 0, self.R, self.R, a0 + off, a1 + off, n).map(lambda x, y: (self.c[0] + dx + x * u[0] + y * v[0], self.c[1] + dy + x * u[1] + y * v[1]))
+            return join(p) if whole else p
+        return Morph(now, self.step)
+
+    def patch(self, a0, a1, half=90):
+        """The skin of the tube between two angles, as far as it is seen; `half`: how far down its sides it goes."""
+        def now(f):
+            u, v, n = self.frame(f)
+            off = self.wheel(f) - self.axis(f)
+
+            def spot_(a, b):
+                """The point of the tube at the angle a of the ring, b degrees from the line nearest to the eye."""
+                d = [cos(a + off) * p + sin(a + off) * q for p, q in zip(u, v)]
+                b += math.degrees(math.atan2(n[2], d[2]))
+                m = [cos(b) * p + sin(b) * q for p, q in zip(d, n)]
+                return self.c[0] + self.R * d[0] + self.r * m[0], self.c[1] + self.R * d[1] + self.r * m[1]
+
+            def line(way, k):
+                """A smooth line through way(0..1), cut into k."""
+                out, h = [], 1e-3
+                for i in range(k + 1):
+                    q = i / k
+                    x, y = way(q)
+                    (x0, y0), (x1, y1) = way(q - h), way(q + h)
+                    tx, ty = (x1 - x0) / (2 * h) / (3 * k), (y1 - y0) / (2 * h) / (3 * k)
+                    out.append((x, y, x - tx if i else x, y - ty if i else y, x + tx if i < k else x, y + ty if i < k else y))
+                return Path(out, False)
+            return join(line(lambda q: spot_(lerp(a0, a1, q), -half), 1), line(lambda q: spot_(a1, lerp(-half, half, q)), 2),
+                        line(lambda q: spot_(lerp(a1, a0, q), half), 1), line(lambda q: spot_(a0, lerp(half, -half, q)), 2))
+        return Morph(now, self.step)
+
+
 def buoy(t, name, parent, c, R, r, pitch=None, dark="#7a0f1c"):
     """A ring of four red and four white parts, a true solid: `pitch(f)` turns it about its level axis, 0 looks
     at us, 90 is seen from its edge. It is drawn as a thick line along its own middle, so its outline is right
@@ -712,115 +772,147 @@ def buoy(t, name, parent, c, R, r, pitch=None, dark="#7a0f1c"):
     return layers
 
 
-@trophy("rescuer", fit=(1.0, (256, 480)))
+@trophy("rescuer", fit=(1.0, (256, 480)), acts=True)
 def lifebuoy(t):
-    """The ring ducks, is flung up, turns right over in the air and slaps flat on the water; then it bobs up."""
-    throw, slap = 27, 70
-    c, R, r = (256, 226), 124, 43
-    pitch = keyed((0, 0), (9, 0), (throw - 2, -36, "in"), (throw + 9, 20, "lin"), (slap, 282, "out"), (slap + 9, 294), (slap + 19, 281), (slap + 31, 288, "in"), (slap + 48, 326, "lin"),
-                  (slap + 62, 372, "out"), (slap + 76, 352), (slap + 90, 363), (slap + 104, 360), (END, 360))
-    y = keyed((0, 0), (9, 0), (throw - 2, 44, "in"), (throw + 5, 0, "out"), (throw + 20, -62), (slap - 14, -44, "in"), (slap, 142, "out"), (slap + 8, 156), (slap + 18, 138), (slap + 29, 150),
-              (slap + 42, 122), (slap + 60, -20, "io"), (slap + 74, 13), (slap + 88, -5), (slap + 102, 0), (END, 0))
-    size = keyed((0, 1), (throw, 1), (throw + 16, 0.80), (slap - 8, 0.84), (slap + 4, 1.0), (END, 1))
-    tilt = (lambda f: 7 * math.sin(TAU * f / END + 0.4) * 1.0 + keyed((0, 0), (throw - 2, -9, "in"), (throw + 18, 20), (slap, -7), (slap + 14, 6), (slap + 34, -3), (slap + 56, 9), (slap + 74, -7), (slap + 90, 3), (END, 0))(f))
-    side = keyed((0, 0), (throw, -12), (throw + 24, 16), (slap, 0), (END, 0))
+    """Man overboard: the ring is thrown from far away, wobbling and rolling, plunges into the sea on its edge and
+    comes up streaming; then it rides on the swell."""
+    hit = 38
+    c, R, r = (256, 234), 124, 43
+    # Thrown like a quoit: it leans over, the lean goes round once, and it rolls about its own middle.
+    tilt = add(come(t, (0, 60), (10, 60), (hit - 6, 40), (hit + 6, -24), (hit + 20, 17), (hit + 34, -8), (hit + 46, 3), (hit + 58, 0), (END, 0)), t.live(sway(22, 1, -0.02), (84, 172)))
+    axis = come(t, (0, -150), (8, -150, "lin"), (hit - 6, 40, "out"), (hit + 10, 90), (END, 90))
+    wheel = come(t, (0, -250), (8, -250, "lin"), (hit, -42, "out"), (hit + 16, 10), (hit + 30, -5), (hit + 44, 2), (hit + 58, 0), (END, 0))
+    x = come(t, (0, -150), (6, -150, "lin"), (hit - 6, -14, "out"), (hit + 8, 6), (hit + 24, 0), (END, 0))
+    y = add(come(t, (0, -40, "out"), (18, -98, "in"), (hit, -8, "lin"), (hit + 8, 50, "out"), (hit + 13, 56), (hit + 30, -26), (hit + 46, 15), (hit + 61, -7), (hit + 76, 3), (hit + 90, 0), (END, 0)),
+            t.live(sway(-7, 1, 0.08), (84, 172)))
+    # It comes nearer at an even pace, so it grows faster and faster.
+    size = (lambda f: smooth((f - 6) / 5) / (1 + 8 * (1 - clamp((f - 6) / (hit - 7))) ** 1.6)) if t.enters else (lambda f: 1.0)
+    roll = add(come(t, (0, 0), (hit, 0), (hit + 12, 8), (hit + 30, -7), (hit + 48, 4), (hit + 64, -2), (hit + 80, 0), (END, 0)), t.live(sway(3.2, 1, 0.3), (84, 172)))
+    fine = Glide([6, 12, 17, 21, 25, *range(28, hit + 34, 3), *range(hit + 37, 100, 7), *range(105, END, 11)], None, hit + 24) if t.enters else 9
+    step = [6, *range(8, hit + 50, 2), *range(hit + 52, 130, 4), *range(134, END, 9), END] if t.enters else 9
+    well = come(t, (0, 0.0, "out"), (16, 1.04), (24, 0.985), (32, 1), (END, 1))
+    ring_ = t.null("ring", pivot=c, d=B(lambda f: (x(f), y(f)), step), r=B(roll, step), s=B(lambda f: (100 * size(f),) * 2, step))
+    torus = Torus(c, R, r, tilt, axis, wheel, fine)
 
-    def surface(f, x, base, amp, n, ph):
-        """The height of the water at x: a running swell, and what the ring does to it."""
-        k = (x - 42) / 428
-        far = abs(x - 256)
-        v = amp * math.sin(TAU * (n * k - 2 * f / END) + ph) * math.sin(math.pi * clamp(k)) ** 0.4
-        v += 14 * during(f, 9, throw + 4, 9) * math.exp(-((far - 150) / 60) ** 2) * -1        # it swells round the ducking ring
-        v += -34 * during(f, throw - 1, throw + 18, 8) * math.exp(-(far / 80) ** 2)               # and is drawn up after it
-        if f >= slap - 1:
-            q = f - slap
-            v += 30 * smooth(q / 3) * math.exp(-0.085 * q) * math.exp(-(far / 105) ** 2)
-            v += -30 * smooth((q - 2) / 6) * math.exp(-0.028 * q) * (1 - smooth((q - 70) / 30)) * math.exp(-((far - 26 - 4.0 * q) / 44) ** 2)
+    def surface(f, u, base, amp, n, ph, way):
+        """The height of the water at u: a running swell, and what the ring does to it."""
+        k = (u - 42) / 428
+        far = abs(u - 256)
+        v = amp * math.sin(TAU * (n * k - way * f / END) + ph) * math.sin(math.pi * clamp(k)) ** 0.4
+        if t.enters and f >= hit:
+            q = f - hit
+            v += 34 * smooth(q / 4) * math.exp(-0.075 * q) * math.exp(-(far / 100) ** 2)          # pressed down under the ring
+            v -= 26 * smooth((q - 2) / 7) * math.exp(-0.03 * q) * (1 - smooth((q - 64) / 30)) * math.exp(-((far - 30 - 3.6 * q) / 46) ** 2)     # and a ring of waves
         return base + v
 
-    def water(name, base, amp, n, ph, colours, dark, deep, x0, x1):
-        l = t.layer(name)
+    def water(name, base, amp, n, ph, way, colours, dark, deep_, x0, x1):
+        l = t.layer(name, pivot=(256, 480), s=B(lambda f: (100 * (0.25 + 0.75 * well(f)) if well(f) > 0.01 else 0, 100 * well(f)), [*range(0, 34, 3), END]) if t.enters else (100, 100))
+        beats = [0, 20, hit - 1, *range(hit + 1, hit + 37, 4), *range(hit + 42, 130, 8), *range(136, END, 10), END] if t.enters else 9
 
-        def crest(f, dx=0.0, dy=0.0):
-            return spline(*[(x, surface(f, x, base, amp, n, ph) + dy) for x in (lerp(x0 + dx, x1 - dx, i / 10) for i in range(11))], closed=False)
+        def crest(f, dx=0.0, dy=0.0, a=0, b=10):
+            return spline(*[(q, surface(f, q, base, amp, n, ph, way) + dy) for q in (lerp(x0 + dx, x1 - dx, i / 10) for i in range(a, b + 1))], closed=False)
 
         def whole(f):
             mid = (x0 + x1) / 2
-            return Path([*crest(f).pts, (x1, base + 8, x1, base + 8, x1 - 6, base + deep), (mid, base + deep + 24, mid + 110, base + deep + 24, mid - 110, base + deep + 24),
-                         (x0, base + 8, x0 + 6, base + deep, x0, base + 8)])
-        m = Sparse(whole, 1.1)
+            return Path([*crest(f).pts, (x1, base + 8, x1, base + 8, x1 - 6, base + deep_), (mid, base + deep_ + 24, mid + 110, base + deep_ + 24, mid - 110, base + deep_ + 24),
+                         (x0, base + 8, x0 + 6, base + deep_, x0, base + 8)])
+        m = Morph(whole, beats)
         l.stroke(m, dark, 16)
-        l.fill(m, lin((256, base - 20), (256, base + deep + 20), *colours))
-        return l, m, crest
-    back, _, crest = water("water back", 372, 13, 2, 0.6, ("#58c0f5", "#1f7fd0", "#155ba8"), "#0c3f86", 56, 48, 464)
-    back.stroke(Sparse(lambda f: crest(f, 14, 10), 1.3), "#c8f1ff", 6, o=80)
+        l.fill(m, lin((256, base - 20), (256, base + deep_ + 20), *colours))
+        return l, m, lambda *a: Morph(lambda f: crest(f, *a), beats)
+    back, _, crest = water("water back", 372, 11, 2, 0.6, 1, ("#58c0f5", "#1f7fd0", "#155ba8"), "#0c3f86", 56, 48, 464)
+    back.stroke(crest(14, 10), "#c8f1ff", 6, o=80)
 
-    def crown(name, x0, x1, base, n, high, seed, lean_):
-        """The sheet of water a slap throws up: spikes that rise, lean out and fall."""
-        rnd = random.Random(seed)
-        ks = [rnd.uniform(0.66, 1.0) for _ in range(n)]
-        up = keyed((slap - 1, 0, "out"), (slap + 12, 1), (slap + 34, -0.25), (END, -0.25))
-
-        def at(f):
-            # Broad between the spikes, thin at their tips: the crown a drop of milk throws up.
-            e = up(f)
-            pts = [(x0, base + 26, x0, base + 26, x0 - 8 * e, base)]
-            wide = 1 + 0.20 * smooth((f - slap) / 26)
-            room = (x1 - x0) / n * wide
-            for i in range(n):
-                k = (i + 0.5) / n
-                x, out = 256 + (lerp(x0, x1, k) - 256) * wide, (k - 0.5) * lean_ * e
-                h, low = high * ks[i] * (0.6 + 0.4 * abs(2 * k - 1)) * e, high * 0.24 * e
-                tip = (x + out, base - h)
-                pts.append((*tip, tip[0] - out * 0.35 - 3, tip[1] + (h - low) * 0.62, tip[0] - out * 0.35 + 3, tip[1] + (h - low) * 0.62))
-                if i < n - 1:
-                    v = (x + room / 2 + out * 0.3, base - low)
-                    pts.append((*v, v[0] - room * 0.34, v[1] + 3, v[0] + room * 0.34, v[1] + 3))
-            return Path([*pts, (x1, base + 26, x1 + 8 * e, base, x1, base + 26)])
-        l = t.layer(name, ip=slap - 1, op=slap + 34)
-        m = Sparse(at, 1.2, slap - 1, slap + 34)
-        l.stroke(m, "#1560b4", 14)
-        l.fill(m, lin((256, base - high), (256, base + 14), "#ffffff", "#c4f0ff", "#58b9f5"))
-        return l
-    crown("crown back", 88, 424, 382, 7, 138, 3, 84)
-
-    ring_ = t.null("ring", pivot=c, d=B(lambda f: (side(f), y(f)), 2), r=B(tilt, 2),
-                   s=B(lambda f: (100 * size(f) * (1 + 0.10 * settle(f, slap, 1, 16, 0.12)), 100 * size(f) * (1 - 0.12 * settle(f, slap, 1, 16, 0.12))), 2))
-    buoy(t, "buoy", ring_, c, R, r, pitch)
-
-    crown("crown", 116, 396, 412, 6, 92, 8, 96)
-
-    front, sea_, crest = water("water", 398, 14, 2, 0.0, ("#8fe4ff", "#37a7f0", "#1c70d2", "#1450a4"), "#0f4796", 66, 38, 474)
-    # What is under the water shows through it.
-    deep = t.layer("under").clip(Sparse(lambda f: sea_.at(f).map(lambda x, yy: (x, yy + 9 if yy < 440 else yy - 5)), 2.5))
-    under = deep.group(pivot=c, d=B(lambda f: (side(f), y(f)), 3), r=B(tilt, 3), s=B(lambda f: (100 * size(f),) * 2, 3))
-    under.stroke(Sparse(lambda f: ell(*c, R, R * max(0.05, abs(math.cos(math.radians(pitch(f)))))), 2.5), "#0b3f96", 2 * r - 4, o=30)
-    front = t.layer("foam")
-    front.stroke(Sparse(lambda f: crest(f, 13, 11), 1.1), "#ffffff", 9)
-    front.stroke(Sparse(lambda f: Path(crest(f, 30, 28).pts[2:7], False), 1.3), "#d9f6ff", 5, o=60)
-    for i, (x, yy, w) in enumerate(((150, 446, 34), (318, 452, 46), (226, 470, 30), (404, 440, 22))):
-        g = front.group(pivot=(x, yy), d=B(lambda f, i=i: (12 * math.sin(TAU * (f / END + i * 0.23)), 3 * math.sin(TAU * (2 * f / END + i * 0.3))), 6))
-        g.stroke(spline((x - w / 2, yy + 3), (x, yy - 4), (x + w / 2, yy + 3), closed=False), "#a8ecff", 5, o=62)
     def bead(g, i):
         k = 0.55 + 0.2 * (i % 3)
         p = Path([(0, -13, 0, -13, 0, -13), (8, 4, 8, -3, 8, 10), (0, 12, 5, 12, -5, 12), (-8, 4, -8, 10, -8, -3)]).scale(k, c=(0, 0))
         g.stroke(p, "#1560b4", 8)
         g.fill(p, lin((-8, -12), (8, 12), "#ffffff", "#9be0ff", "#2f9be8"))
-    burst(t, None, (256, 392), 9, throw + 2, bead, power=165, up=0.4, spread_=140, dur=38, fall=1.3, seed=4, stagger=0.9, turn=0)
-    for s in (-1, 1):
-        burst(t, None, (256 + s * 96, 386), 9, slap + 1, bead, power=250, up=0.5, spread_=64, dur=46, fall=1.0, seed=11 + s, stagger=0.5, turn=0, lead=-90 + s * 14)
-    # It comes up streaming.
-    for i, (x, t0) in enumerate(((150, 126), (330, 129), (214, 134), (384, 138), (276, 142))):
-        mote(t, [(x, 268 + 18 * (i % 3)), (x + 1, 300), (x, 372)], t0, t0 + 24, shape=lambda g, i=i: bead(g, i))
-    top = t.layer("shine", ring_, pivot=c, ip=140, op=END)
-    top.stroke(ell(*c, R), Grad(1, K((140, (60, 60), "soft"), (172, (420, 330), "hold"), (END, (420, 330))), K((140, (150, 130), "soft"), (172, (510, 400), "hold"), (END, (510, 400))),
-                                [(0, "#ffffff", 0), (0.35, "#ffffff", 0.25), (0.5, "#ffffff", 0.7), (0.65, "#ffffff", 0.25), (1, "#ffffff", 0)]), 2 * r)
-    spark(t, 152, 132, 0, 40, parent=ring_, dur=24)
-    spark(t, 152, 132, 146, 44, parent=ring_, dur=33)
-    spark(t, 366, 180, 134, 34, parent=ring_)
+    if t.enters:
+        # What the plunge throws up: a crown of water, the far half behind the ring and the near one before it.
+        def crown(name, x0, x1, base, n, high, seed, out):
+            rnd = random.Random(seed)
+            ks = [rnd.uniform(0.7, 1.0) for _ in range(n)]
+            up = keyed((hit - 1, 0, "out"), (hit + 13, 1), (hit + 33, -0.3), (END, -0.3))
 
+            def at(f):
+                e, wide = up(f), 1 + 0.24 * smooth((f - hit) / 28)
+                room = (x1 - x0) / n * wide
+                pts = [(x0, base + 26, x0, base + 26, x0 - 10 * e, base)]
+                for i in range(n):
+                    k = (i + 0.5) / n
+                    px, off = 256 + (lerp(x0, x1, k) - 256) * wide, (k - 0.5) * out * e
+                    h, low = high * ks[i] * (0.55 + 0.45 * abs(2 * k - 1)) * e, high * 0.22 * e
+                    tip = (px + off, base - h)
+                    pts.append((*tip, tip[0] - 15 - off * 0.1, tip[1] + 4, tip[0] + 15 - off * 0.1, tip[1] + 4))
+                    if i < n - 1:
+                        v = (px + room / 2 + off * 0.4, base - low)
+                        pts.append((*v, v[0] - room * 0.40, v[1] + 2, v[0] + room * 0.40, v[1] + 2))
+                return Path([*pts, (x1, base + 26, x1 + 10 * e, base, x1, base + 26)])
+            l = t.layer(name, ip=hit - 1, op=hit + 33)
+            m = Morph(at, 2, hit - 1, hit + 33)
+            l.stroke(m, "#1560b4", 14)
+            l.fill(m, lin((256, base - high), (256, base + 14), "#ffffff", "#c4f0ff", "#58b9f5"))
+        crown("crown back", 104, 408, 384, 5, 104, 3, 150)
+        for q in (-1, 1):
+            burst(t, None, (256 + q * 128, 372), 5, hit, bead, power=205, up=0.62, spread_=40, dur=42, fall=1.0, seed=11 + q, stagger=0.7, turn=0, lead=-90 + q * 9)
 
-# ---- the last seed ---------------------------------------------------------------------------------------
+    # The ring. Its skin is painted on the tube, so the bands bow round it as it turns; the light stands still.
+    dark = "#7a0f1c"
+    b = t.layer("buoy", ring_, ip=6 if t.enters else 0)
+    rope = torus.flat(b)
+    lines, twist = [], []
+    for i in range(4):
+        for out, n, wob in ((lines, 6, 0), (twist, 16, 3.2)):
+            pts = []
+            for j in range(n + 1):
+                k = j / n
+                a, q = 90 * i + lerp(4, 86, k), R + r + 22 * math.sin(math.pi * k) ** 0.6 - 6 + (wob if j % 2 else -wob)
+                pts.append((c[0] + q * cos(a), c[1] + q * sin(a)))
+            out.append(spline(*pts, closed=False))
+    rope.stroke(lines, "#7a4a20", r * 0.5)
+    rope.stroke(lines, lin((c[0] - R, c[1] - R), (c[0] + R, c[1] + R), "#fff1cf", "#f0cf92", "#c4935a"), r * 0.5 - 11)
+    rope.stroke(twist, "#a87440", 3)
+    whole_ = torus.along()
+    b.stroke(whole_, dark, 2 * r + 15)
+    b.stroke(whole_, BUOY_RED[0], 2 * r)
+    b.stroke(whole_, BUOY_RED[1], 1.62 * r)
+    for a in (-90, 0, 90, 180):
+        b.paint(torus.patch(a - 22, a + 22), (dark, 85, 5), BUOY_WHITE[0])
+        b.fill(torus.patch(a - 21, a + 21, 56), BUOY_WHITE[1])
+        # A blue strap is buckled round each white part, where the rope is made fast.
+        b.paint(torus.patch(a - 7.5, a + 7.5), ("#0e3f91", 100, 6), "#2f7fe0")
+        b.fill(torus.patch(a - 7, a + 7, 56), "#4aa6ff")
+    box_ = (c[0] - R - r, c[1] - R - r, c[0] + R + r, c[1] + R + r)
+    b.stroke(whole_, lin(*diag(box_), (0, "#ffffff", 0.24), (0.42, "#ffffff", 0), (0.55, "#2a1048", 0), (1, "#2a1048", 0.45)), 2.0 * r)
+    b.stroke(torus.along(0, 360, -0.16 * r, -0.24 * r), "#fff0ee", 1.1 * r, o=14)
+    b.stroke(torus.along(0, 360, -0.24 * r, -0.36 * r), "#ffffff", 0.62 * r, o=15)
+    b.stroke([torus.along(192, 284, -0.30 * r, -0.44 * r, False), torus.along(299, 311, -0.30 * r, -0.44 * r, False)], "#ffffff", 0.24 * r, o=94)
+    b.stroke(torus.along(28, 100, 0.40 * r, 0.54 * r, False), "#ffd0c8", 0.10 * r, o=45)
+    if t.enters:
+        crown("crown", 118, 394, 414, 4, 74, 8, 130)
+
+    front, sea_, crest = water("water", 398, 12, 2, 0.0, 1, ("#8fe4ff", "#37a7f0", "#1c70d2", "#1450a4"), "#0f4796", 66, 38, 474)
+    # What is under the water shows through it.
+    under = t.layer("under", ip=hit if t.enters else 0).clip(sea_.map(lambda u, v: (u, v + 9 if v < 440 else v - 5)))
+    under = under.group(pivot=c, d=B(lambda f: (x(f), y(f)), step), r=B(roll, step))
+    under.stroke(whole_, "#0b3f96", 2 * r - 4, o=30)
+    foam = t.layer("foam", pivot=(256, 480), s=front.tr["s"])
+    foam.stroke(crest(13, 11), "#ffffff", 9)
+    foam.stroke(crest(30, 28, 2, 6), "#d9f6ff", 5, o=60)
+    for i, (u, v, w) in enumerate(((150, 446, 34), (318, 452, 46), (226, 470, 30), (404, 440, 22))):
+        g = foam.group(pivot=(u, v), d=B(lambda f, i=i: (10 * math.sin(TAU * (f / END + i * 0.23)), 2.5 * math.sin(TAU * (f / END + i * 0.3))), 9))
+        g.stroke(spline((u - w / 2, v + 3), (u, v - 4), (u + w / 2, v + 3), closed=False), "#a8ecff", 5, o=62)
+
+    if t.enters:
+        # It comes up streaming.
+        for i, (u, t0) in enumerate(((168, hit + 26), (346, hit + 29), (214, hit + 34), (300, hit + 38))):
+            mote(t, [(u, 330 + 14 * (i % 2)), (u + 1, 352), (u, 392)], t0, t0 + 20, shape=lambda g, i=i: bead(g, i))
+        spark(t, 152, 140, 122, 42, parent=ring_, dur=44)
+    else:
+        spark(t, 152, 140, 26, 40, parent=ring_, dur=44)
+        spark(t, 372, 196, 112, 34, parent=ring_, dur=44)
+
 
 # ---- the last seed ---------------------------------------------------------------------------------------
 
