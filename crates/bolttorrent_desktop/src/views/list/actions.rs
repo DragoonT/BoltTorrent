@@ -620,16 +620,6 @@ pub(crate) fn play<V: 'static>(model: &Entity<AppModel>, t: &Torrent, cx: &mut C
     .detach();
 }
 
-pub(crate) fn move_in_queue<V: 'static>(
-    model: &Entity<AppModel>,
-    hash: &str,
-    pos: u32,
-    cx: &mut Context<V>,
-) {
-    let h = hash.to_owned();
-    call(model, queue_what(), move |b| b.move_in_queue(&h, pos), cx).detach();
-}
-
 /// Moves downloads in the queue by the engine's calls, one after another (`queue::steps`).
 pub(crate) fn move_in_line<V: 'static>(
     model: &Entity<AppModel>,

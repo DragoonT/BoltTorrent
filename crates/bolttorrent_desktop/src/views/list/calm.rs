@@ -2,21 +2,20 @@
 //! change all the time; while somebody aims at a row (the pointer moves over the rows, a button is
 //! down, a menu is open, a row is dragged) every row stays where it is. It settles once the pointer
 //! leaves or rests, and at once for what was asked for: another order, another filter, a place in
-//! the queue, a torrent added or removed.
+//! the queue, a torrent added or removed. For both looks.
 
 use std::{
     collections::HashMap,
     time::{Duration, Instant},
 };
 
-use crate::{api::Kind, layout::GroupBy, model::Order};
 
 /// A pointer that did not move for so long is not aiming; the order goes on under it.
 const REST: Duration = Duration::from_secs(10);
 
 /// What the hand does in the list now.
 #[derive(Default)]
-pub(super) struct Hand {
+pub(crate) struct Hand {
     moved: Option<Instant>,
     pressed: bool,
 }
@@ -43,20 +42,20 @@ impl Hand {
     }
 }
 
-/// What the order in the list was worked out for.
+/// What the order in the list was worked out for. `A`: the list, its order and its headings (in this
+/// language), as the look keeps them: the person asked for them.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
-pub(super) struct For {
-    /// The list, its order and its headings (in this language): the person asked for them.
-    pub asked: (Option<Kind>, Order, GroupBy, u8),
+pub(crate) struct For<A> {
+    pub asked: A,
     /// Which torrents there are.
     pub set: u64,
     /// The values the order goes by: only these wait.
     pub values: u64,
 }
 
-impl For {
+impl<A: PartialEq> For<A> {
     /// Whether the order has to be worked out again now; `holds`: the rows keep their places.
-    pub fn stale(self, was: Option<For>, holds: bool) -> bool {
+    pub fn stale(self, was: Option<&For<A>>, holds: bool) -> bool {
         was.is_none_or(|was| {
             was.asked != self.asked || was.set != self.set || (was.values != self.values && !holds)
         })
@@ -65,7 +64,7 @@ impl For {
 
 /// Whether the downloads that were in the queue `was` stand in another order `now`: somebody moved
 /// one. That others have finished and left it is no such move.
-pub(super) fn queue_moved<'a>(was: &[String], now: impl IntoIterator<Item = &'a str>) -> bool {
+pub(crate) fn queue_moved<'a>(was: &[String], now: impl IntoIterator<Item = &'a str>) -> bool {
     let place: HashMap<&str, usize> = was.iter().enumerate().map(|(i, h)| (h.as_str(), i)).collect();
     let places: Vec<usize> = now.into_iter().filter_map(|h| place.get(h).copied()).collect();
     !places.is_sorted()
@@ -94,15 +93,13 @@ mod tests {
 
     #[test]
     fn only_values_wait() {
-        let asked = (None, Order::default(), GroupBy::None, 0);
-        let was = For { asked, set: 1, values: 1 };
-        assert!(!was.stale(Some(was), false));
+        let was = For { asked: "by name", set: 1, values: 1 };
+        assert!(!was.stale(Some(&was), false));
         assert!(was.stale(None, true));
         let values = For { values: 2, ..was };
-        assert!(values.stale(Some(was), false) && !values.stale(Some(was), true));
-        assert!(For { set: 2, ..was }.stale(Some(was), true));
-        let asked = (Some(Kind::Air), Order::default(), GroupBy::None, 0);
-        assert!(For { asked, ..was }.stale(Some(was), true));
+        assert!(values.stale(Some(&was), false) && !values.stale(Some(&was), true));
+        assert!(For { set: 2, ..was }.stale(Some(&was), true));
+        assert!(For { asked: "by size", ..was }.stale(Some(&was), true));
     }
 
     #[test]

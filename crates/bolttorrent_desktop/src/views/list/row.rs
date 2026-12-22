@@ -30,6 +30,7 @@ use super::{
     actions::l2,
     bar,
     menu::{RowAct, pause_label, playable},
+    queue_drag::QueueList as _,
     sort::{share_of, starts},
     ui::{
         Variant, button, icon_button, mix_over, quiet_icon, state_pill, tag_pill, text_width, tip,
@@ -130,7 +131,7 @@ impl ListView {
             .bg(p.bg_2)
             .overflow_hidden()
             .child(list.children(shown.after()).children(extra))
-            .children(self.landing(p))
+            .children(self.landing(p.k))
             .children(crate::views::dialogs::scroll_thumb(&self.scroll, p.line_2))
             // A row scrolled half under a corner keeps it round.
             .child(crate::views::dialogs::round_corners(

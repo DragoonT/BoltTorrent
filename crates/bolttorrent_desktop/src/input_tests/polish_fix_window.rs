@@ -1,11 +1,16 @@
 //! What the review of the polished window found (2026-12-22): which dialog is over which, Classic's
 //! list under the hand and in the queue, thousands picked.
 
-use gpui_kit::{Context, TestAppContext};
+use gpui_kit::{Context, Modifiers, MouseButton, TestAppContext, point, px};
 
-use super::{Win, click_first_row, open_with, selected};
+use super::{
+    Win, click_first_row, open_with,
+    polish_list::{QUEUE, drop_at, noon_and, pull, queue, speeds},
+    selected,
+};
 use crate::{
-    api::demo::Scenario,
+    api::{StateName, demo::Scenario},
+    layout::{ClassicLayout, Column, GroupBy},
     model::{AppModel, StartOptions},
     prefs::{Look, Prefs},
 };
@@ -102,4 +107,279 @@ fn a_question_is_answered_before_an_incoming_torrent(cx: &mut TestAppContext) {
     assert_eq!(w.read(|m| m.snap.as_ref().unwrap().torrents.len()), n);
     w.keys("escape");
     assert!(w.read(|m| m.gate.is_none()), "then the keys are the add dialog's");
+}
+
+// ---- Classic's table under the hand --------------------------------------------------------------
+
+fn classic(cx: &mut TestAppContext, scenario: Scenario, edit: impl FnOnce(&mut ClassicLayout)) -> Win {
+    let mut prefs = Prefs::default();
+    edit(&mut prefs.layout.classic);
+    let mut w = open_with(cx, Look::Classic, scenario, prefs, StartOptions::default());
+    w.frames(2);
+    w
+}
+
+fn pick(w: &mut Win, name: &str) {
+    let at = w.row(name).center();
+    w.cx.simulate_click(at, Modifiers::none());
+    w.frames(1);
+}
+
+fn aside(w: &mut Win) {
+    w.point_at(point(px(20.), px(20.)));
+}
+
+/// Del and Enter go on down the table, without and with headings; the last one hands over to the one
+/// above it.
+#[gpui_kit::test]
+fn del_goes_on_down_classics_table(cx: &mut TestAppContext) {
+    for group in [GroupBy::None, GroupBy::Status] {
+        let mut w = classic(cx, Scenario::Plain, |l| l.group = group);
+        let names = w.names();
+        pick(&mut w, &names[1]);
+        aside(&mut w);
+        for name in &names[1..=2] {
+            let on = w.named(name);
+            w.keys("delete");
+            assert_eq!(w.read(|m| m.removing.clone()), Some(vec![on.clone()]), "{group:?}");
+            w.keys("enter");
+            w.wait(|m| m.torrent(&on).is_none());
+            w.frames(2);
+        }
+        let next = w.named(&names[3]);
+        assert_eq!(selected(&mut w), Some(next), "{group:?}");
+        w.keys("end");
+        let gone = selected(&mut w).unwrap();
+        w.engine_says(move |all| all.retain(|t| t.info_hash != gone));
+        let last = w.names().pop().unwrap();
+        let last = w.named(&last);
+        assert_eq!(selected(&mut w), Some(last), "{group:?}");
+    }
+}
+
+/// Sorted by speed, Classic's rows keep their places while the pointer aims at one or a menu is
+/// open, and settle at once when the hand goes, without waiting for the engine.
+#[gpui_kit::test]
+fn classics_rows_do_not_swap_under_the_pointer(cx: &mut TestAppContext) {
+    for group in [GroupBy::None, GroupBy::Status] {
+        noon_and(0);
+        let mut w = classic(cx, Scenario::Plain, |l| (l.sort, l.group) = ((Column::Down, true), group));
+        aside(&mut w);
+        speeds(&mut w, "Arch");
+        noon_and(6);
+        speeds(&mut w, "Arch");
+        let before = w.names();
+        let at = w.row("Arch").center();
+        w.point_at(at);
+        noon_and(12);
+        speeds(&mut w, "Kdenlive");
+        assert_eq!(w.names(), before, "{group:?}: somebody aims at a row");
+        w.cx.simulate_mouse_down(at, MouseButton::Right, Modifiers::none());
+        w.cx.simulate_mouse_up(at, MouseButton::Right, Modifiers::none());
+        aside(&mut w);
+        noon_and(20);
+        speeds(&mut w, "Kdenlive");
+        assert_eq!(w.names(), before, "{group:?}: a menu is open");
+        w.keys("escape");
+        w.frames(1);
+        let after = w.names();
+        assert!(before[0].starts_with("Arch") && after[0].starts_with("Kdenlive"), "{group:?}: {after:?}");
+        // Another order asked for comes at once.
+        let at = w.row("Arch").center();
+        w.point_at(at);
+        w.update_model(|m, cx| m.edit_layout(|l| l.classic.sort = (Column::Added, true), cx));
+        w.frames(1);
+        assert_ne!(w.names(), after, "{group:?}");
+    }
+}
+
+/// Under «Качаются» the button that pauses a row leaves it where it is until the pointer goes: a
+/// second click does not pause the next one.
+#[gpui_kit::test]
+fn a_row_paused_under_a_filter_stays_until_the_pointer_goes(cx: &mut TestAppContext) {
+    let mut w = classic(cx, Scenario::Plain, |_| ());
+    w.click_at("cl-side-status-2");
+    w.frames(1);
+    let before = w.names();
+    let h = w.named("Arch");
+    let at = w.row("Arch").center();
+    w.point_at(at);
+    w.click_at("row-tool-go");
+    w.wait(|m| m.torrent(&h).unwrap().state == StateName::Paused);
+    w.frames(1);
+    assert_eq!(w.names(), before);
+    aside(&mut w);
+    assert!(!w.names().iter().any(|n| n.starts_with("Arch")));
+}
+
+/// A waiting download is dragged to another place in the queue: a line shows where it lands. Several
+/// go together; beside the table, back on its place and after Esc nothing moves.
+#[gpui_kit::test]
+fn classics_downloads_are_dragged_in_the_queue(cx: &mut TestAppContext) {
+    let mut w = classic(cx, Scenario::Queue, |_| ());
+    assert_eq!(queue(&mut w), QUEUE);
+    let (from, to) = (w.row("Sintel").center(), w.row("Cosmos"));
+    w.point_at(from);
+    let h = w.named("Sintel");
+    assert!(w.at(format!("grip-{h}")).is_some(), "it promises the drag");
+    let over = point(to.center().x, to.top() + px(4.));
+    pull(&mut w, from, over);
+    let line = w.at("queue-landing".into()).expect("the line");
+    assert!((line.top() - to.top()).abs() < px(3.), "{line:?} {to:?}");
+    drop_at(&mut w, over);
+    assert_eq!(queue(&mut w)[..3], ["Sintel", "Cosmos", "Open"]);
+    assert_eq!(selected(&mut w), Some(h));
+    assert!(w.names()[0].starts_with("Sintel"), "it shows at once: {:?}", w.names());
+    assert!(!w.drawn("queue-landing"));
+
+    let (a, b) = (w.named("Tears"), w.named("OpenStreetMap"));
+    w.update_model(|m, cx| m.set_picked(vec![b, a], cx));
+    let (from, to) = (w.row("OpenStreetMap").center(), w.row("Sintel"));
+    let over = point(to.center().x, to.bottom() - px(4.));
+    pull(&mut w, from, over);
+    drop_at(&mut w, over);
+    assert_eq!(queue(&mut w)[..5], ["Sintel", "Tears", "OpenStreetMap", "Cosmos", "Open"]);
+    assert_eq!(w.read(|m| m.picked.len()), 2, "they stay picked");
+
+    w.update_model(|m, cx| m.set_picked(Vec::new(), cx));
+    let was = queue(&mut w);
+    // A press that slipped is a click.
+    let at = w.row("Cosmos").center();
+    pull(&mut w, at, point(at.x + px(3.), at.y + px(1.)));
+    drop_at(&mut w, at);
+    let h = w.named("Cosmos");
+    assert_eq!((queue(&mut w), selected(&mut w)), (was.clone(), Some(h)));
+    // Over the sidebar it is on its way to a category: no line, and nothing of the queue moves.
+    let side = point(px(60.), w.row("Tears").center().y);
+    pull(&mut w, at, side);
+    assert!(!w.drawn("queue-landing"));
+    drop_at(&mut w, side);
+    assert_eq!(queue(&mut w), was);
+    let to = w.row("Tears").center();
+    pull(&mut w, at, point(to.x, to.y - px(9.)));
+    assert!(w.drawn("queue-landing"));
+    w.keys("escape");
+    w.frames(1);
+    assert!(!w.drawn("queue-landing"));
+    drop_at(&mut w, to);
+    assert_eq!(queue(&mut w), was);
+    // A seed has no place in the queue.
+    let (seed, to) = (w.row("Big Buck").center(), w.row("Tears").center());
+    w.point_at(seed);
+    let h = w.named("Big Buck");
+    assert!(w.at(format!("grip-{h}")).is_none());
+    pull(&mut w, seed, to);
+    assert!(!w.drawn("queue-landing"));
+    drop_at(&mut w, to);
+    assert_eq!(queue(&mut w), was);
+    assert!(w.read(|m| m.toasts.is_empty()));
+}
+
+/// Under headings: by status a waiting one goes over the running ones, though they stand under
+/// another heading, and stops at the paused ones; by category it stays among its own.
+#[gpui_kit::test]
+fn a_drag_under_headings_lands_where_it_will_be_seen(cx: &mut TestAppContext) {
+    let mut w = classic(cx, Scenario::Queue, |l| l.group = GroupBy::Status);
+    let (from, to) = (w.row("Tears").center(), w.row("Open course"));
+    let over = point(to.center().x, to.top() + px(4.));
+    pull(&mut w, from, over);
+    let line = w.at("queue-landing".into()).expect("the line");
+    assert!((line.top() - to.top()).abs() < px(3.), "{line:?} {to:?}");
+    drop_at(&mut w, over);
+    assert_eq!(queue(&mut w)[..3], ["Cosmos", "Tears", "Open"]);
+    // Dropped far under everything it goes behind the last waiting one, not among the paused.
+    let mut w = classic(cx, Scenario::Queue, |l| l.group = GroupBy::Status);
+    w.cx.simulate_resize(gpui_kit::size(px(1300.), px(1100.)));
+    w.frames(2);
+    let (from, to) = (w.row("Tears").center(), w.row("Project").center());
+    let last = w.row("Freesound");
+    pull(&mut w, from, to);
+    let line = w.at("queue-landing".into()).expect("the line");
+    assert!((line.top() - last.bottom()).abs() < px(3.), "{line:?} {last:?}");
+    drop_at(&mut w, to);
+    assert_eq!(queue(&mut w)[5..], ["Freesound", "Tears", "Project"]);
+
+    let mut w = classic(cx, Scenario::Queue, |l| l.group = GroupBy::Category);
+    w.engine_says(|all| {
+        for t in all {
+            let films = t.name.starts_with("Tears") || t.name.starts_with("Sintel");
+            t.category = films.then(|| "Films".to_owned());
+        }
+    });
+    let (from, to) = (w.row("Sintel").center(), w.row("Cosmos").center());
+    let first = w.row("Tears");
+    // «Films» stand over «Без категории»: under them the line stops at the last of its own.
+    assert!(first.top() < to.y);
+    pull(&mut w, from, to);
+    assert!(!w.drawn("queue-landing"), "it is the last of its own already");
+    drop_at(&mut w, to);
+    assert_eq!(queue(&mut w), QUEUE);
+    let over = point(first.center().x, first.top() + px(4.));
+    pull(&mut w, from, over);
+    drop_at(&mut w, over);
+    assert_eq!(queue(&mut w)[2..5], ["Sintel", "Tears", "OpenStreetMap"]);
+}
+
+/// Sorted by something else the table cannot show the queue: it says so, with the way to it. «№»
+/// after another column is the queue's order, not that column's.
+#[gpui_kit::test]
+fn in_another_order_classic_says_where_the_queue_is(cx: &mut TestAppContext) {
+    let mut w = classic(cx, Scenario::Queue, |l| l.sort = (Column::Size, true));
+    let (from, to) = (w.row("Tears").center(), w.row("Cosmos").center());
+    pull(&mut w, from, to);
+    assert!(!w.drawn("queue-landing"));
+    drop_at(&mut w, to);
+    assert_eq!(queue(&mut w), QUEUE);
+    let show = w.read(|m| m.toasts.iter().find_map(|t| t.action.clone())).expect("the way to the queue");
+    assert_eq!(show.label, "Show the queue");
+    w.update_model(|m, cx| (show.run)(m, cx));
+    w.frames(1);
+    assert!(w.names()[0].starts_with("Cosmos"), "{:?}", w.names());
+
+    let mut w = classic(cx, Scenario::Queue, |l| {
+        (l.sort, l.then) = ((Column::Num, false), Some((Column::Size, true)));
+    });
+    assert!(w.names()[0].starts_with("Cosmos") && w.names()[1].starts_with("Open course"), "{:?}", w.names());
+}
+
+/// The keys move all the picked, by the rows one sees; a drag near the edge scrolls the table.
+#[gpui_kit::test]
+fn classics_queue_by_the_keys_and_past_the_edge(cx: &mut TestAppContext) {
+    let mut w = classic(cx, Scenario::Queue, |l| l.group = GroupBy::Status);
+    pick(&mut w, "OpenStreetMap");
+    let two = vec![w.named("OpenStreetMap"), w.named("Tears")];
+    w.update_model(|m, cx| m.set_picked(two, cx));
+    aside(&mut w);
+    w.keys("alt-down");
+    w.frames(2);
+    assert_eq!(queue(&mut w)[..5], ["Cosmos", "Open", "Sintel", "Tears", "OpenStreetMap"]);
+    for _ in 0..2 {
+        w.keys("alt-up");
+        w.frames(2);
+    }
+    assert_eq!(queue(&mut w)[..4], ["Cosmos", "Tears", "OpenStreetMap", "Open"]);
+
+    let mut w = classic(cx, Scenario::Queue, |_| ());
+    w.engine_says(|all| {
+        let t = all.iter().find(|t| t.state == StateName::Queued).unwrap().clone();
+        *all = (0..200)
+            .map(|i| {
+                let mut t = t.clone();
+                (t.info_hash, t.name) = (format!("{i:040x}"), format!("Archive {i:03}"));
+                t.queue_pos = Some(i);
+                t
+            })
+            .collect();
+    });
+    let rows = w.at("cl-table".into()).unwrap();
+    let from = w.row("Archive 002").center();
+    let edge = point(from.x, rows.bottom() - px(6.));
+    pull(&mut w, from, edge);
+    for _ in 0..200 {
+        w.cx.executor().advance_clock(std::time::Duration::from_millis(16));
+        w.settle();
+    }
+    assert!(w.at(format!("torrent-row-{:040x}", 0)).is_none(), "the head of the queue is out of sight");
+    assert!(w.drawn("queue-landing"));
+    w.keys("escape");
 }

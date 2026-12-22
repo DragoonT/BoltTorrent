@@ -30,8 +30,10 @@ use crate::{
     views::{
         drag, hints, jump,
         list::{
-            self as tablo,
+            self as tablo, calm,
             menu::{self, Entry, Item, Pick, RowAct, row_menu},
+            queue,
+            queue_drag::QueueList as _,
             sort::{cmp_names, order_key, share_of, sorted_in},
         },
     },
@@ -439,7 +441,8 @@ pub(crate) fn cmp(col: Col, a: &Torrent, b: &Torrent) -> Ordering {
 /// engine's order (`base`).
 pub fn order<'a>(base: &[&'a Torrent], sort: Sort) -> Vec<&'a Torrent> {
     let mut v = base.to_vec();
-    let Some((then, then_desc)) = sort.then else {
+    // «№» is the engine's own order: no two are equal in it.
+    let Some((then, then_desc)) = sort.then.filter(|_| sort.col != Col::Num) else {
         v.sort_by(|a, b| cmp(sort.col, a, b));
         if sort.desc {
             v.reverse();
@@ -682,8 +685,9 @@ fn row_line(it: Item, hash: &str, view: &gpui_kit::WeakEntity<ClassicView>) -> P
 
 impl ClassicView {
     /// The steady order and the "#" numbers, worked out again only when the set, a state or
-    /// the queue changes (or every few seconds for orders that follow speeds).
-    pub(super) fn reorder(&mut self, f: &Frame, now: u64) {
+    /// the queue changes (or every few seconds for orders that follow speeds). While the rows are
+    /// `held` only what somebody asked for moves them.
+    pub(super) fn reorder(&mut self, f: &Frame, held: bool, now: u64, cx: &gpui_kit::App) {
         let refs = &f.all;
         let by = if self.sort.col.steady() {
             SortKey::State
@@ -698,7 +702,6 @@ impl ClassicView {
             // Edits of what the rows are gathered by; the days turn with the hour.
             if group != GroupBy::None {
                 (now / 3600).hash(&mut h);
-                (lang() as u8).hash(&mut h);
                 for t in refs {
                     (t.state as u8).hash(&mut h);
                     groups::stamp(group, t, &mut h);
@@ -706,9 +709,38 @@ impl ClassicView {
             }
             h.finish()
         };
-        let key = (f.scope, self.sort, group, stamp);
-        if self.order_for == Some(key) {
+        let set = {
+            use std::hash::{Hash as _, Hasher as _};
+            let mut h = std::hash::DefaultHasher::new();
+            for t in refs {
+                t.info_hash.hash(&mut h);
+            }
+            h.finish()
+        };
+        let key = calm::For {
+            asked: (f.scope, self.sort, group, lang() as u8),
+            set,
+            values: stamp,
+        };
+        let by_queue = self.by_queue(cx).is_some();
+        let mut stale = key.stale(self.order_for.as_ref(), held);
+        if !stale && by_queue && self.order_for.is_some_and(|was| was.values != stamp) {
+            // It is held, but a place in the queue is what somebody asked for just now.
+            let now = queue::line(refs).into_iter().map(|t| t.info_hash.as_str());
+            stale = calm::queue_moved(&self.hand.queue_was, now);
+        }
+        if !stale {
             return;
+        }
+        // Who moves by the keys keeps the row in sight when it takes another place.
+        if self.kbd && f.selected.as_deref().is_some_and(|h| self.in_sight(h)) {
+            self.scrolled_to = None;
+        }
+        self.hand.queue_was.clear();
+        if by_queue {
+            self.hand
+                .queue_was
+                .extend(queue::line(refs).into_iter().map(|t| t.info_hash.clone()));
         }
         let base = sorted_in(refs, f.scope, SortKey::State);
         self.numbers = base
@@ -1313,6 +1345,7 @@ impl ClassicView {
             .border_b_1()
             .border_color(p.line)
             .when(odd, |d| d.bg(p.text.opacity(if p.dark { 0.022 } else { 0.026 })))
+            .when(self.hand.held.has(&h), |d| d.opacity(0.4))
             .child(
                 div()
                     .absolute()
@@ -1549,7 +1582,8 @@ impl ClassicView {
             });
         }
         let (h1, h2, h3) = (h.clone(), h.clone(), h.clone());
-        // Dragged to a category or a tag of the sidebar, with the other picked ones.
+        // Dragged to a category or a tag of the sidebar, or to another place in the queue, with
+        // the other picked ones.
         let (name, model) = (t.name.clone(), self.model.clone());
         row = row.on_drag(RowsMove(h.clone()), move |v, at, _, cx| {
             let n = row_actions::targets(model.read(cx), Some(&v.0)).len();
@@ -1565,7 +1599,7 @@ impl ClassicView {
             };
             drag::Ghost::new(label, Some("layers"), at, cx)
         });
-        row.on_hover(cx.listener(move |this, on: &bool, _, cx| {
+        row.children(self.grip(t, p, cx)).on_hover(cx.listener(move |this, on: &bool, _, cx| {
             if *on {
                 this.hovered = Some(h1.clone());
             } else if this.hovered.as_deref() == Some(h1.as_str()) {
@@ -1967,6 +2001,7 @@ impl ClassicView {
             self.scrolled_to = f.selected.clone();
         }
 
+        self.aim(&f.rows, &f.lines, &f.all, cx);
         self.units = Self::unit_slots(window);
         let parts = self.filter_parts(&f.search);
         let line = self.render_filters(f, &parts, &p, cx);
@@ -2035,6 +2070,7 @@ impl ClassicView {
                             }),
                         ),
                 ))
+                .children(self.landing(p.blue))
                 .when(!l.wide, |d| {
                     d.children(crate::views::dialogs::scroll_thumb(&self.scroll, p.line_2))
                 })
@@ -2062,6 +2098,7 @@ impl ClassicView {
 
         div()
             .id("cl-table")
+            .debug_selector(|| "cl-table".into())
             .key_context(TABLE_KEYS)
             .track_focus(&self.table_focus)
             .flex_1()
@@ -2071,11 +2108,23 @@ impl ClassicView {
             .flex_col()
             .on_mouse_down(
                 MouseButton::Left,
-                cx.listener(|this, _, window, cx| {
+                cx.listener(|this, ev: &MouseDownEvent, window, cx| {
                     this.kbd = false;
+                    this.hand.press(ev.position);
                     window.focus(&this.table_focus, cx);
                 }),
             )
+            // Before the row's own buttons, which keep the press to themselves.
+            .capture_any_mouse_up(cx.listener(|this, _, _, cx| this.hand_off(cx)))
+            .on_mouse_up_out(MouseButton::Left, cx.listener(|this, _, _, cx| this.hand_off(cx)))
+            .on_mouse_move(cx.listener(|this, ev: &gpui_kit::MouseMoveEvent, _, _| {
+                this.hand.moves(ev.pressed_button.is_some());
+            }))
+            .on_drag_move(cx.listener(|this, ev: &DragMoveEvent<RowsMove>, _, cx| {
+                let (row, at) = (ev.drag(cx).0.clone(), ev.event.position);
+                this.drag_moves(&row, at, ev.bounds.contains(&at), cx);
+            }))
+            .on_drop(cx.listener(|this, row: &RowsMove, window, cx| this.drag_ends(&row.0, window, cx)))
             .on_action(
                 cx.listener(|this, _: &tablo::SelectPrev, _, cx| this.step(false, false, cx)),
             )
@@ -2156,7 +2205,13 @@ impl ClassicView {
                 let all = this.rows.clone();
                 this.set_picked(all, cx);
             }))
-            .on_action(cx.listener(|this, _: &tablo::ClearPicked, _, cx| {
+            .on_action(cx.listener(|this, _: &tablo::ClearPicked, window, cx| {
+                if this.hand.held.let_go() {
+                    // Esc lets go of the drag, and of nothing else.
+                    cx.stop_active_drag(window);
+                    cx.notify();
+                    return;
+                }
                 if this.model.read(cx).picked.is_empty() {
                     cx.propagate();
                 } else {

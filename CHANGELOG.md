@@ -28,7 +28,7 @@ items into the signed update file. -->
 - Classic: type the first letters of a name over the table to go to that torrent. Page Up and Page Down move by a
   page, and with Shift they select it. Shift+Del asks whether to remove the torrent with its files. Alt or F10 goes to
   the menu bar, and the arrows walk along it.
-- Drag a download to its place in the queue, in Tablo's rows and in its table. A line shows where it lands, several
+- Drag a download to its place in the queue, in Tablo and in Classic. A line shows where it lands, several
   picked ones go together, and the list scrolls when you reach its edge. Alt+↑ and Alt+↓ move all the picked ones.
   Every waiting download says its place, such as “2nd in line”. When the list is in another order, it says so and
   offers to show the queue.
@@ -243,6 +243,7 @@ items into the signed update file. -->
 - When a .torrent can't be created, the reason is said in your language.
 - The list no longer shows through the area for dropped files.
 - The big figures of the Statistics window of its own are set as in the main window.
+- Classic: a click on “#” sorts by the queue again. After another column it left the order of that column.
 - A .torrent or a link opened while the awards or the command palette is open shows its dialog on top. It opened
   behind them, and Enter started the download unseen.
 

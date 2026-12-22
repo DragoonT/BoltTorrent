@@ -17,6 +17,7 @@ pub mod empty_pane;
 mod filter_acts;
 mod filters;
 pub(crate) mod groups;
+mod hand;
 mod labels;
 pub mod many;
 pub mod picker;
@@ -577,7 +578,9 @@ pub struct ClassicView {
     /// The steady order of the table, its "#" numbers, and what they were worked out for.
     order: Vec<usize>,
     numbers: HashMap<String, usize>,
-    order_for: Option<(Option<Kind>, Sort, layout::GroupBy, u64)>,
+    order_for: Option<crate::views::list::calm::For<hand::Asked>>,
+    /// The hand over the rows.
+    hand: hand::Hand,
     /// The group of each torrent of `order`, and the groups' names; empty without groups.
     group_at: Vec<usize>,
     group_names: Vec<String>,
@@ -709,6 +712,7 @@ impl ClassicView {
             order: Vec::new(),
             numbers: HashMap::new(),
             order_for: None,
+            hand: hand::Hand::default(),
             rows: Vec::new(),
             hovered: None,
             kbd: false,
@@ -905,13 +909,17 @@ impl ClassicView {
             parts: self.filter_parts(&f.search),
             folded: self.folded_groups.clone(),
         });
-        let kept = self.kept.take().filter(|k| Some(&k.key) == key.as_ref());
+        let held = self.rows_held(cx);
+        let settles = self.settles(held);
+        let kept = self.kept.take().filter(|k| !settles && Some(&k.key) == key.as_ref());
         let kept = match (kept, key) {
             (Some(k), _) => Some(k),
             (None, Some(key)) => {
-                self.reorder(&f, unix_now());
-                let k = self.pass(&f, key);
+                self.reorder(&f, held, unix_now(), cx);
+                let stay = self.staying(held, scope, &key.parts);
+                let k = self.pass(&f, key, &stay);
                 let rows: Vec<&Torrent> = k.at.iter().map(|&i| f.all[i]).collect();
+                self.pass_on(&mut f, &rows, cx);
                 crate::views::list::sort::update_rows(&mut self.rows, &rows);
                 Some(k)
             }
@@ -938,15 +946,18 @@ impl ClassicView {
                 f.picked = m.picked.clone();
             });
         }
+        self.note_frame(&f);
         f
     }
 
-    /// The torrents of `f` that pass the filters, in the table's order (`reorder`).
-    fn pass(&self, f: &Frame, key: tally::RowsKey) -> tally::Rows {
+    /// The torrents of `f` that pass the filters, and those that `stay` for the hand over them, in
+    /// the table's order (`reorder`).
+    fn pass(&self, f: &Frame, key: tally::RowsKey, stay: &[String]) -> tally::Rows {
         #[cfg(test)]
         tally::COUNTED.set(tally::COUNTED.get() + 1);
         let text = f.search.trim().to_lowercase();
         let query = crate::views::list::find::Query::new(&text);
+        let stay: std::collections::HashSet<&str> = stay.iter().map(String::as_str).collect();
         let mut groups: Vec<groups::Group> = self
             .group_names
             .iter()
@@ -959,7 +970,7 @@ impl ClassicView {
         let (mut at, mut bytes) = (Vec::new(), 0);
         for (k, &i) in self.order.iter().enumerate() {
             let t = f.all[i];
-            if !self.passes(t) || !query.matches(t) {
+            if !stay.contains(t.info_hash.as_str()) && (!self.passes(t) || !query.matches(t)) {
                 continue;
             }
             bytes += t.selected_bytes;
@@ -1084,22 +1095,6 @@ impl ClassicView {
             self.model
                 .update(cx, |m, cx| m.ask_delete(hashes, cx));
         }
-    }
-
-    fn queue_selected(&mut self, up: bool, cx: &mut Context<Self>) {
-        let Some(t) = self.cursor(cx) else { return };
-        let Some(q) = t
-            .queue_pos
-            .filter(|_| t.kind == Kind::Intake && !t.finished)
-        else {
-            return;
-        };
-        let (can_up, can_down) = self.queue_room(cx);
-        if (up && !can_up) || (!up && !can_down) {
-            return;
-        }
-        let pos = if up { q - 1 } else { q + 1 };
-        row_actions::move_in_queue(&self.model, &t.info_hash, pos, cx);
     }
 
     fn add_magnet(&mut self, cx: &mut Context<Self>) {

@@ -7,14 +7,14 @@
 
 pub(crate) mod actions;
 mod bar;
-mod calm;
+pub(crate) mod calm;
 mod header;
 mod columns;
 pub(crate) mod dht_search;
 pub(crate) mod find;
 pub(crate) mod query;
 pub(crate) mod queue;
-mod queue_drag;
+pub(crate) mod queue_drag;
 pub(crate) mod menu;
 mod row;
 pub(crate) mod viewport;
@@ -57,7 +57,7 @@ use crate::{
 use menu::{
     Cat, Entry, Pick, RowAct, TableAct, cat_menu, columns_menu, filter_menu, row_menu,
 };
-use queue_drag::QueueMove;
+use queue_drag::{Held, QueueList as _, QueueMove};
 use sort::{
     filter_label_in, filters_in, gathered, order_key, ordered, passes_in, queue_numbers,
     state_group,
@@ -253,6 +253,9 @@ struct Gone {
     up: bool,
 }
 
+/// What the list was asked for: its network, the order, the headings, the language.
+type Asked = (Option<Kind>, Order, GroupBy, u8);
+
 /// What one frame of the list reads from the model.
 struct Frame<'a> {
     /// What the tiles speak of; in the merged tab the list shows both networks (`scope`).
@@ -299,18 +302,15 @@ pub struct ListView {
     scroll: ScrollHandle,
     /// The steady order (hashes) and what it was worked out for.
     order: Vec<usize>,
-    order_for: Option<calm::For>,
+    order_for: Option<calm::For<Asked>>,
     /// The selected torrent of the last frame.
     cursor: Option<String>,
     /// The downloads in the order of the queue, as the steady order has them.
     queue_was: Vec<String>,
     /// The pointer over the rows: while it aims they keep their places (`calm.rs`).
     hand: calm::Hand,
-    /// Where the button last went down over the rows.
-    pressed_at: Option<Point<Pixels>>,
-    /// Downloads of the queue being dragged, and the list scrolling under them.
-    dragged: Option<queue_drag::Dragged>,
-    drag_scroll: queue_drag::Scrolling,
+    /// The button held over the rows, and the downloads of the queue it drags.
+    held: Held,
     /// The room the names and the lines asked for beside the bar, and the list it was for.
     names_need: (u64, f32, f32),
     /// The letters of a name being typed.
@@ -392,11 +392,9 @@ impl ListView {
             cursor: None,
             queue_was: Vec::new(),
             hand: calm::Hand::default(),
-            pressed_at: None,
             typed: jump::Typed::default(),
             names_need: (0, 0., 0.),
-            dragged: None,
-            drag_scroll: None,
+            held: Held::default(),
             shown_for: (Filter::All, Cat::All, String::new()),
             group_at: Vec::new(),
             group_names: Vec::new(),
@@ -631,7 +629,7 @@ impl ListView {
         let holds = self.popup.is_some()
             || cx.has_active_drag()
             || self.hand.holds(self.hovered.is_some(), Instant::now());
-        let mut stale = now_for.stale(self.order_for, holds);
+        let mut stale = now_for.stale(self.order_for.as_ref(), holds);
         if !stale
             && order.by == SortKey::State
             && self.order_for.is_some_and(|was| was.values != stamp)
@@ -1778,7 +1776,7 @@ fn row_height() -> f32 {
 
 /// The row that stands where `gone` stood among the rows `was`: the next one that is still there,
 /// else the last one before it.
-fn heir(was: &[String], gone: &str, now: &[&Torrent]) -> Option<String> {
+pub(crate) fn heir(was: &[String], gone: &str, now: &[&Torrent]) -> Option<String> {
     let i = was.iter().position(|h| h == gone)?;
     let here: HashSet<&str> = now.iter().map(|t| t.info_hash.as_str()).collect();
     let near = was[i..].iter().chain(was[..i].iter().rev());
@@ -1851,7 +1849,7 @@ impl Render for ListView {
         let torrents = snapshot.as_deref().map_or(&[][..], |s| &s.torrents);
         let f = self.frame(torrents, window.scale_factor(), cx);
 
-        self.aim(&f, cx);
+        self.aim(&f.rows, &f.lines, &f.all, cx);
 
         // A row menu whose torrent went away closes.
         if let Some(Popup {
@@ -1972,7 +1970,7 @@ impl Render for ListView {
                     cx.listener(|this, ev: &MouseDownEvent, window, cx| {
                         this.kbd = false;
                         this.hand.press();
-                        this.pressed_at = Some(ev.position);
+                        this.held.pressed_at = Some(ev.position);
                         window.focus(&this.focus, cx);
                     }),
                 )
@@ -1983,9 +1981,10 @@ impl Render for ListView {
                     this.hand.moves(ev.pressed_button.is_some(), Instant::now());
                 }))
                 .on_drag_move(cx.listener(|this, ev: &DragMoveEvent<QueueMove>, _, cx| {
-                    this.drag_moves(ev, cx)
+                    let (hash, at) = (ev.drag(cx).0.clone(), ev.event.position);
+                    this.drag_moves(&hash, at, ev.bounds.contains(&at), cx)
                 }))
-                .on_drop(cx.listener(|this, m: &QueueMove, window, cx| this.drag_ends(m, window, cx)))
+                .on_drop(cx.listener(|this, m: &QueueMove, window, cx| this.drag_ends(&m.0, window, cx)))
                 .on_action(cx.listener(|this, _: &SelectPrev, _, cx| this.step(false, false, cx)))
                 .on_action(cx.listener(|this, _: &SelectNext, _, cx| this.step(true, false, cx)))
                 .on_action(cx.listener(|this, _: &ExtendPrev, _, cx| this.step(false, true, cx)))
@@ -2058,7 +2057,7 @@ impl Render for ListView {
                 .on_action(cx.listener(|this, _: &PickAll, _, cx| this.pick_all(cx)))
                 .on_action(cx.listener(|this, _: &InvertPicked, _, cx| this.invert_picked(cx)))
                 .on_action(cx.listener(|this, _: &ClearPicked, window, cx| {
-                    if this.dragged.take().is_some() {
+                    if this.held.let_go() {
                         // Esc lets go of the drag, and of nothing else.
                         cx.stop_active_drag(window);
                         cx.notify();
