@@ -13,6 +13,14 @@ items into the signed update file. -->
 
 ### New
 
+### Easier
+
+### Fixed
+
+## 2.6.0
+
+### New
+
 - “Quit BoltTorrent” closes the app when downloads finish and leaves the computer on. You have a minute to cancel.
   It applies once, in both Tablo and Classic.
 - The Web API now reports the status, working count and message for each torrent's trackers in the torrent list.

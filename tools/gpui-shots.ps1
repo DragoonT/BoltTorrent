@@ -449,7 +449,7 @@ while ($next -lt $names.Count -or $running.Count) {
         if ($view -notmatch "(^|&)lang=") { $flags += @("--lang", $Lang) }
         # Views without a look show Tablo, whatever look the owner saved; views without a layout
         # show the arrangement out of the box, whatever the owner arranged.
-        if ($view -notmatch "(^|&)look=") { $flags += @("--look", "tablo") }
+        if ($view -notmatch "(^|&)(look|preset)=") { $flags += @("--look", "tablo") }
         if ($view -notmatch "(^|&)layout=") { $flags += @("--layout", "default") }
         foreach ($pair in $view.Split("&")) {
             if (-not $pair) { continue }
