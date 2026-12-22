@@ -1096,153 +1096,188 @@ def globe(t):
         spark(t, 372, 404, 112, 34, dur=44)
 
 
-@trophy("hidden", fit=(0.97, (256, 490)))
+@trophy("hidden", fit=(0.97, (256, 490)), acts=True)
 def covered(t):
-    """Something under the cloth is awake: it runs round and is gone, the cloth sinks into a heap, up it shoots
-    again; a corner lifts, two eyes look out, see that they are being looked at, and the cloth is down.
-    What it is stays its secret."""
-    flat = keyed((0, 0), (9, 0), (17, 0.07), (24, -0.03), (32, 0), (42, 0, "in"), (51, 0.50), (54, 0.455), (59, 0.52, "go"), (67, -0.055), (74, 0.045), (82, 0),
-                 (126, 0, "in"), (133, 0.10), (141, -0.045), (150, 0.022), (160, -0.008), (170, 0), (END, 0))
-    lean = keyed((0, 0), (12, 0), (21, 0.10), (30, 0), (40, -0.10), (49, 0.0), (60, 0), (67, 0.10), (74, -0.03), (80, 0), (90, -0.10), (122, -0.11, "in"), (132, 0.07), (143, -0.035), (155, 0.012), (168, 0), (END, 0))
-    push = keyed((0, 0), (59, 0, "go"), (67, 40), (75, -5), (83, 0), (END, 0))
-    tuck = keyed((0, 0), (58, -0.02, "go"), (67, 0.30), (75, -0.05), (83, 0), (END, 0))         # the hem is drawn in when the cloth is pulled up
-    where = (lambda f: 288)
-    lift = keyed((0, 0), (77, 0), (83, 0.26), (87, 0.20), (95, 1.04), (101, 1), (121, 1), (125, 1.08, "in"), (131, -0.05), (139, 0.05), (148, 0), (END, 0))
-    # The way of the bump: up one side, over the top and down the other.
-    way = ((92, 420), (124, 300), (134, 180), (190, 78), (256, 60), (322, 78), (380, 180), (390, 300), (420, 420))
-    run_ = keyed((0, 0), (20, 0, "go"), (47, len(way) - 1.001), (END, len(way) - 1.001))
-    swollen = keyed((0, 0), (18, 0), (24, 36), (43, 38), (49, 0), (END, 0))
+    """An empty stand; a cloth opens out in the air, falls on it, and hangs on something that was not to be seen. A
+    question mark claps on to it. Then a corner lifts, two eyes look out, see that they are being looked at, and the
+    cloth is down. What it is stays its secret."""
+    vio = enamel("#7a3fe0")
+    set_, opens, falls, hung, clap = 17, 9, 31, 45, 61        # the stand is there; the cloth; the sign claps on
+    peek = 80
+    yaw = add(come(t, (0, -34), (opens, -34, "out"), (hung, 12), (hung + 20, -5), (peek + 6, 0), (END, 0)), t.live(sway(14)))
+    fly = come(t, (0, 0.0), (opens, 0.0, "lin"), (opens + 9, 0.40, "lin"), (opens + 18, 1.0), (END, 1))                # how near it is
+    wide = come(t, (0, 0.42), (opens + 3, 0.42), (opens + 19, 1.05), (falls + 6, 0.98), (hung - 2, 0.90), (hung + 7, 1.07), (hung + 17, 0.975), (hung + 28, 1), (END, 1))
+    hangs = come(t, (0, 0.0), (falls - 3, 0.0, "in"), (hung, 1), (END, 1))                  # 0: a canopy in the air; 1: hung on something
+    top = come(t, (0, 150), (opens, 112), (opens + 18, 60), (falls, 56), (falls + 9, 52, "in"), (hung, 78), (hung + 8, 54), (hung + 18, 63), (hung + 28, 60), (clap + 14, 60), (peek + 38, 60, "in"),
+               (peek + 45, 68), (peek + 54, 57), (peek + 64, 60), (END, 60))
+    hem_ = come(t, (0, 200), (opens, 200), (opens + 14, 176), (falls - 2, 154, "in"), (hung, 436), (hung + 8, 415), (hung + 18, 427), (hung + 28, 424), (END, 424))
+    lean = add(come(t, (0, 0.0), (hung - 4, 0), (hung + 6, 7), (hung + 18, -4), (hung + 30, 0), (clap - 1, 0, "out"), (clap + 5, -9), (clap + 14, 5), (peek, -5), (peek + 38, -7, "in"), (peek + 46, 5), (peek + 56, -2), (peek + 66, 0), (END, 0)),
+               t.live(sway(2.2, 1, 0.3)))
+    breath = t.live(sway(1, 2, 0.1))
+    lift = add(come(t, (0, 0), (peek - 9, 0), (peek - 3, 0.26), (peek + 1, 0.18), (peek + 9, 1.04), (peek + 15, 1), (peek + 33, 1), (peek + 37, 1.08, "in"), (peek + 43, -0.05), (peek + 51, 0.05), (peek + 60, 0), (END, 0)),
+               (lambda f: 0.0) if t.enters else (lambda f: 0.15 * during(f, 84, 138, 24) * (0.8 + 0.2 * math.sin(f * 0.35))))
+    fall_rock = (lambda f: 6 * math.sin((f - peek - 42) * 0.42) * during(f, peek + 40, peek + 80, 30)) if t.enters else (lambda f: 0.0)
 
-    def bump(f):
-        i = int(run_(f))
-        k = run_(f) - i
-        return lerp(way[i][0], way[i + 1][0], k), lerp(way[i][1], way[i + 1][1], k)
+    # ---- the cloth: a bell round the axis, its hem in folds
+    bell = ((0, 60), (48, 69), (88, 94), (114, 140), (124, 200), (130, 262), (138, 322), (153, 378), (174, 424))
+    canopy = ((0, 0.0), (56, 0.03), (104, 0.11), (142, 0.23), (168, 0.38), (186, 0.54), (197, 0.70), (204, 0.86), (208, 1.0))
 
-    def P(x, y, f, up=True):
-        """Where a point of the cloth at rest is at frame f."""
-        q, h = flat(f), clamp((456 - y) / 392)
-        wide = 0.7 * min(q, 0.1) + 0.1 * max(q - 0.1, 0) - tuck(f) * (0.35 + 0.65 * smooth(1 - h * 1.4))
-        X, Y = 256 + (x - 256) * (1 + wide), 456 - (456 - y) * (1 - q)
-        X += 100 * lean(f) * h ** 1.2 * 1.4
-        p = push(f)
-        if p:
-            Y -= p * math.exp(-((x - where(f)) / 58) ** 2) * smooth((h - 0.3) / 0.6)
-            pass
-        A = swollen(f)
-        if A > 0.01:
-            bx, by = bump(f)
-            e = A * math.exp(-((x - bx) ** 2 + (y - by) ** 2) / (2 * 43 ** 2))
-            n = math.hypot(bx - 256, (by - 280) * 0.9)
-            X, Y = X + e * (bx - 256) / n, Y + e * (by - 280) * 0.9 / n * (0.3 if by > 280 else 1)
+    def ring_(f, i):
+        """Radius and height of the cloth at step i (0: the top, 8: the hem)."""
+        j = min(int(i), 7)
+        k = i - j
+        r0, y0 = [lerp(a, b, k) for a, b in zip(bell[j], bell[j + 1])]
+        r1, y1 = [lerp(a, b, k) for a, b in zip(canopy[j], canopy[j + 1])]
+        h = lerp(y1, (y0 - 60) / 364, hangs(f))
+        return lerp(r1, r0, hangs(f)) * wide(f) * (1 + 0.011 * breath(f) * math.sin(math.pi * h)), lerp(top(f), hem_(f), h) - 1.6 * breath(f) * (1 - h), h
+
+    def surf(f, az, i, up=True):
+        """Where a point of the cloth is seen: az degrees round, step i down."""
+        r, y, h = ring_(f, i)
+        a = clamp(az + yaw(f), -90, 90)
+        if i > 0:
+            fold = cos(9 * (a - yaw(f)))                # the folds go round with it
+            r *= 1 + 0.05 * h * h * fold
+            y += 9 * h ** 6 * fold
+        x, y = 256 + r * sin(a), y + r * cos(a) * 0.2 * h
+        x += lean(f) * (1 - h) ** 1.2 * 1.4 * hangs(f)
+        y += (3.2 * math.sin(TAU * 2 * f / END + az * 0.06) + fall_rock(f) * math.sin(az * 0.05)) * h ** 4
         L = lift(f) if up else 0
         if L:
             k, low = smooth((x - 164) / 184), clamp((y - 246) / 200)
-            Y -= L * 132 * k * low
-            X += L * 36 * k * low
-        return X, Y
+            y -= L * 132 * k * low
+            x += L * 36 * k * low
+        return x, y, cos(az + yaw(f))
+    if t.enters:
+        slow = [0, opens, *range(opens + 3, falls, 4), *range(falls, hung + 1, 2), *range(hung + 4, hung + 30, 4), clap + 3, clap + 8, clap + 13, *range(peek - 9, peek + 12, 3), peek + 15, peek + 24, *range(peek + 33, peek + 46, 2), *range(peek + 49, peek + 66, 4),
+                156, 165, 173, END]
+        slow = Glide([f for f in slow if f <= END], yaw, peek + 48)
+    else:
+        slow = Glide([*range(0, 84, 9), *range(84, 139, 6), *range(144, END, 9)], yaw)
 
-    def flutter(x, f):
-        return 3.5 * math.sin(TAU * 2 * f / END + x * 0.03) + 5 * math.sin(f * 0.42 + x * 0.045) * during(f, 128, 172, 26) * (f > 128)
-    side = [(304, 69), (344, 94), (370, 140), (380, 200), (386, 262), (394, 326), (410, 392)]
-    hem = [(430, 446), (396, 462), (360, 444), (322, 464), (282, 446), (242, 464), (202, 446), (160, 464), (120, 445), (82, 447)]
-
-    def low_edge(f, up=True):
-        return [(lambda q: (q[0], q[1] + flutter(x, f)))(P(x, y, f, up)) for x, y in hem]
+    def hem_line(f, up=True, dy=0.0, far=90):
+        out = []
+        for j in range(-6, 7):
+            az = 20 * j
+            x, y, _ = surf(f, clamp(az + yaw(f), -far, far) - yaw(f), 8, up)
+            out.append((x, y + dy))
+        return out
 
     def outline_(f, up=True):
-        h = low_edge(f, up)
-        return spline(P(256, 60, f), *[P(x, y, f, up) for x, y in side], (*h[0], 0), *h[1:-1], (*h[-1], 0), *[P(512 - x, y, f, up) for x, y in reversed(side)])
+        h = hem_line(f, up)
+        edge = [i for i in (1, 2, 3, 4.5, 6, 7.2)]
+        right, left = ([surf(f, s * 90 - yaw(f), i, up)[:2] for i in edge] for s in (1, -1))
+        x, y, _ = surf(f, 0, 0, up)
+        return spline((x, y), *right, (*h[-1], 0), *h[-2:0:-1], (*h[0], 0), *left[::-1])
 
-    class Still(Morph):
-        """Keys where the cloth moves, few where it only stirs."""
-        def frames(self):
-            return [0, 6, *range(12, 102, 3), *range(102, 120, 6), *range(120, 153, 3), 156, 162, 168, 174, END]
-
-    shadow_of(t, 486, 176, wide=lambda f: 1.4 * flat(f))
-    base = t.layer("base")
-    plinth(base, 256, 440, 300, 38, enamel("#3a3350"), r=12)
-    plinth(base, 256, 428, 262, 16, GOLD, r=5)
-    dust(t, None, 146, 476, 130, 1.1, side=-1, colour="#cfc4ee", dur=34)
-    dust(t, None, 366, 476, 130, 1.1, side=1, colour="#cfc4ee", dur=34)
-    vio = enamel("#7a3fe0")
+    # ---- the stand
+    far = come(t, (0, 0.0, "lin"), (4, 0.16, "in"), (set_ - 4, 1.02), (set_, 1), (END, 1))
+    at_ = come(t, (0, -140, "lin"), (4, -128, "out"), (9, -150, "in"), (set_, 0), (set_ + 6, -7), (set_ + 12, 0), (END, 0))
+    shadow_of(t, 484, 172, height=(lambda f: -190 * (1 - smooth(f / set_))) if t.enters else None)
+    stand = t.null("stand", pivot=(256, 470), d=B(lambda f: (0, at_(f)), beats(t, (0, set_ + 12, 2), rest=60)), s=B(lambda f: (100 * far(f),) * 2, beats(t, (0, set_, 2), rest=60)))
+    base = t.layer("base", stand)
+    ax = Turned(add(yaw, come(t, (0, 60), (set_ + 10, 0), (END, 0))), foot=463, step=slow if not t.enters else Glide([0, 4, 9, 14, 20, 28, 36, 44, 54, 64, 76, 90, 110, 130, 150, 165, END], yaw, 60))
+    prof = [(142, 430, 0), (148, 438), (152, 463, 0)]
+    ax.metal(base, prof, enamel("#544a7c"), up=0.25, down=0.45, strips=False)
+    base.paint(ax.ring(142, 430), ("#1d1830", 100, 6), lin((110, 400), (400, 450), "#6d6296", "#51477a", "#322a50"))
+    for y, r in ((433, 145), (461, 152)):
+        base.stroke(ax.half(r, y, a0=4, a1=176), GOLD.dark, 13)
+        base.stroke(ax.half(r, y, a0=4, a1=176), lin((104, 0), (408, 0), *round_bands(GOLD)), 7)
+    for az in range(-150, 180, 30):
+        g = ax.spot(base, 150, 449, az)
+        y_ = 449 + 150 * sin(PITCH)
+        g.fill(ell(256, y_, 7.4), GOLD.dark)
+        g.fill(ell(256, y_, 5), "#ffd24a")
 
     # The far side of the cloth, seen from within when the corner goes up, and who is in there.
-    seen = dict(ip=74, op=136)
-    lining = t.layer("lining", **seen)
-    inner = outline_(100, False).scale(0.965, None, (256, 452)).map(lambda x, y: (x, max(y, 300)))
-    lining.stroke(inner, "#1c0a48", 10)
-    lining.fill(inner, rad((330, 400), 190, (0, "#1d0b49"), (0.6, "#12062f"), (1, "#0b031f")))
-    blink_ = keyed((0, 0), (90, 0), (95, 1), (102, 1), (104, 0.06), (106, 0.06), (109, 1), (117, 1), (119, 1.16), (124, 1.16), (127, 0), (END, 0))
-    look = keyed((0, -1), (94, -1), (98, -1), (103, 1), (112, 1), (116, 0), (END, 0))
-    peep = t.null("peep", pivot=(347, 414), d=B(lambda f: (8 * look(f) * (f < 117), 14 * (1 - smooth((f - 88) / 9)) + 26 * smooth((f - 124) / 5)), 2), r=B(lambda f: 5 * look(f) + 3, 2))
-    for dx in (-31, 31):
-        e = t.layer("eye", peep, pivot=(347 + dx, 414), s=B(lambda f: (100 * (0.9 + 0.1 * blink_(f)) * (blink_(f) > 0.02), 100 * blink_(f)), 1), **seen)
-        glow(e, (347 + dx, 414), 52, "#ffd84a", 0.55)
-        w = ell(347 + dx, 414, 25, 28)
-        e.fill(w, rad((347 + dx - 6, 404), 40, "#ffffd8", "#ffe45c", "#ffab1a"))
-        pup = e.group(pivot=(347 + dx, 414), d=B(lambda f: (10 * look(f), 3 - 3 * abs(look(f)) * 0), 2), s=B(lambda f: (100 * (1 + 0.30 * smooth((f - 116) / 4)),) * 2, 2))
-        pup.fill(ell(347 + dx, 414, 11.5, 14), "#1a0638")
-        pup.fill(ell(347 + dx - 4, 408, 4.4), "#ffffff")
+    if True:
+        seen = dict(ip=peek - 12, op=peek + 48) if t.enters else {}
+        lining = t.layer("lining", **seen)
+        inner = outline_(END, False).scale(0.955, None, (256, 446)).map(lambda x, y: (x, max(y, 300)))
+        lining.stroke(inner, "#1c0a48", 10)
+        lining.fill(inner, rad((330, 400), 190, (0, "#1d0b49"), (0.6, "#12062f"), (1, "#0b031f")))
+    if t.enters:
+        p0 = peek
+        blink_ = keyed((0, 0), (p0 + 4, 0), (p0 + 9, 1), (p0 + 15, 1), (p0 + 17, 0.06), (p0 + 19, 0.06), (p0 + 22, 1), (p0 + 29, 1), (p0 + 31, 1.16), (p0 + 36, 1.16), (p0 + 39, 0), (END, 0))
+        look = keyed((0, -1), (p0 + 12, -1), (p0 + 17, 1), (p0 + 25, 1), (p0 + 28, 0), (END, 0))
+        peep = t.null("peep", pivot=(347, 414), d=B(lambda f: (8 * look(f) * (f < p0 + 29), 14 * (1 - smooth((f - p0 - 2) / 9)) + 26 * smooth((f - p0 - 36) / 5)), 2), r=B(lambda f: 5 * look(f) + 3, 2))
+        for dx in (-31, 31):
+            e = t.layer("eye", peep, pivot=(347 + dx, 414), s=B(lambda f: (100 * (0.9 + 0.1 * blink_(f)) * (blink_(f) > 0.02), 100 * blink_(f)), 1), **seen)
+            glow(e, (347 + dx, 414), 52, "#ffd84a", 0.55)
+            w = ell(347 + dx, 414, 25, 28)
+            e.fill(w, rad((347 + dx - 6, 404), 40, "#ffffd8", "#ffe45c", "#ffab1a"))
+            pup = e.group(pivot=(347 + dx, 414), d=B(lambda f: (10 * look(f), 3), 2), s=B(lambda f: (100 * (1 + 0.30 * smooth((f - p0 - 28) / 4)),) * 2, 2))
+            pup.fill(ell(347 + dx, 414, 11.5, 14), "#1a0638")
+            pup.fill(ell(347 + dx - 4, 408, 4.4), "#ffffff")
 
-    # The cloth.
-    m = Still(outline_)
-    l = t.layer("cloth")
-    l.stroke(m, vio.dark, 17)
-    l.fill(m, lin((120, 70), (420, 450), "#bb92ff", "#9560f5", "#7a3fe0", "#5a24b8", "#3f1390"))
-    folds = t.layer("folds")
+    # ---- the cloth itself
+    live = dict(ip=opens) if t.enters else {}
+    near_ = t.null("cloth in the air", pivot=(256, 130), s=B(lambda f: (100 * fly(f),) * 2, beats(t, (opens, opens + 18, 2), rest=60))) if t.enters else None
+    l = t.layer("cloth", near_, **live)
+    l.paint(Morph(once(outline_), slow), (vio.dark, 100, 17), lin((120, 70), (420, 450), "#bb92ff", "#9560f5", "#7a3fe0", "#5a24b8", "#3f1390"))
+    folds = t.layer("folds", near_, **live)
 
-    def wedge(xa, ya, xh, w):
-        def at(f):
-            a, b0, b1 = P(xa, ya, f), P(xh - w, 446, f), P(xh + w, 446, f)
-            m0, m1 = P(lerp(xa, xh, 0.55) - w * 0.42, lerp(ya, 446, 0.55), f), P(lerp(xa, xh, 0.55) + w * 0.42, lerp(ya, 446, 0.55), f)
-            return Path([(*a, *a, *a), (*b1, *m1, *b1), (*b0, *b0, *m0)])
-        return Still(at)
-    for xa, ya, xh, w in ((352, 150, 364, 22), (300, 300, 284, 19), (214, 300, 206, 20), (160, 140, 124, 22)):
-        folds.fill(wedge(xa, ya, xh, w), lin((xa, ya), (xh, 460), (0, "#2a0a72", 0), (0.4, "#2a0a72", 0.45), (1, "#22065f", 0.85)))
-    for xa, ya, xh, w in ((372, 230, 400, 11), (322, 250, 326, 13), (250, 330, 246, 12), (176, 200, 160, 14)):
-        folds.fill(wedge(xa, ya, xh, w), lin((xa, ya), (xh, 460), (0, "#dcc4ff", 0), (0.5, "#dcc4ff", 0.5), (1, "#c9a6ff", 0.55)))
-    for i, (x, y, r) in enumerate(((186, 176, 17), (330, 132, 21), (138, 330, 15), (352, 318, 16), (256, 384, 14))):
-        stitch = folds.group(pivot=(x, y), d=B(lambda f, x=x, y=y: (lambda q: (q[0] - x, q[1] - y))(P(x, y, f)), 4), r=B(wave(9, 2, i / 8), 6), o=B(wave(18, 2, i / 8, 80), 6))
-        stitch.fill(spark_path(r, 0.31).move(x, y), "#ffde81" if i % 2 else "#dccbff")
-    sheen = folds.group(pivot=(196, 118), s=B(lambda f: (100, 100 * min(1, 1 - 1.15 * flat(f))), 3), d=B(lambda f: (lambda q: (q[0] - 196 + 20 * max(flat(f), 0), q[1] - 118 + 34 * max(flat(f), 0)))(P(196, 118, f)), 4))
-    sheen.fill(ell(198, 120, 54, 31, -36), rad((198, 120), 54, (0, "#ffffff", 0.6), (1, "#ffffff", 0)))
-    # The light on whatever runs about in there.
-    lump = folds.group(pivot=(0, 0), d=B(lambda f: (lambda b, k: (lerp(256, b[0], k), lerp(280, b[1], k)))(bump(f), 0.68 + 0.20 * clamp(swollen(f) / 36)), 2), o=B(lambda f: 100 * clamp(swollen(f) / 36) ** 2, 2))
-    lump.fill(ell(0, 0, 44), rad((-4, -6), 42, (0, "#ffffff", 0.62), (0.5, "#d9beff", 0.35), (1, "#d9beff", 0)))
-    knob = folds.group(pivot=(0, 0), d=B(lambda f: P(where(f), 116, f), 2), o=B(lambda f: 100 * clamp(push(f) / 40) ** 2, 2))
-    knob.fill(ell(0, 0, 40, 44), rad((-6, -8), 42, (0, "#ffffff", 0.6), (1, "#d9beff", 0)))
+    def fold_(az, i0, half, paint):
+        def now(f):
+            a = az + yaw(f)
+            near = clamp(a, -86, 86) - yaw(f)
+            p, m0, m1, b0, b1 = surf(f, near, i0), surf(f, near - half * 0.45, 6.4), surf(f, near + half * 0.45, 6.4), surf(f, near - half, 7.9), surf(f, near + half, 7.9)
+            return Path([(*p[:2],) * 3, (*b1[:2], *m1[:2], *b1[:2]), (*b0[:2], *b0[:2], *m0[:2])])
+        folds.fill(Morph(once(now), slow), paint, o=B(lambda f: 100 * smooth((cos(az + yaw(f)) - 0.12) * 4), slow))
+    for j in range(-3, 3):
+        az = 40 * j + 20
+        fold_(az, (3.2, 5.2, 4.2)[j % 3], 8.5, lin((256, 190), (256, 460), (0, "#2a0a72", 0), (0.4, "#2a0a72", 0.45), (1, "#22065f", 0.85)))
+    for j in range(-2, 3):
+        fold_(40 * j - 4, (4.6, 5.0, 4.0)[j % 3], 4.6, lin((256, 210), (256, 460), (0, "#dcc4ff", 0), (0.5, "#dcc4ff", 0.5), (1, "#c9a6ff", 0.55)))
+    for n, (az, i, r) in enumerate(((-37, 3.2, 17), (46, 2.35, 21), (-62, 5.6, 15), (44, 5.4, 16), (2, 6.35, 14), (84, 4.3, 17), (-92, 3.9, 17))):
+        def at(f, az=az, i=i):
+            x, y, z = surf(f, az, i)
+            return x, y
+        x, y = at(END)
+        stitch = folds.group(pivot=(x, y), d=B(lambda f, at=at, x=x, y=y: (at(f)[0] - x, at(f)[1] - y), slow), s=B(lambda f, az=az: (100 * clamp(cos(az + yaw(f)) * 1.1, 0.02, 1), 100), slow),
+                             o=B(lambda f, az=az, n=n: (82 + 18 * math.sin(TAU * (2 * f / END + n / 7))) * smooth((cos(az + yaw(f)) - 0.08) * 5), beats(t, (opens, peek, 9), rest=15)))
+        stitch.fill(spark_path(r, 0.31).move(x, y), "#ffde81" if n % 2 else "#dccbff")
+    sheen = folds.group(pivot=(200, 118), d=B(lambda f: (0.8 * lean(f), top(f) - 60), slow), o=B(lambda f: 100 * hangs(f), beats(t, (falls, hung, 4), rest=60)))
+    sheen.fill(ell(202, 122, 54, 31, -36), rad((202, 122), 54, (0, "#ffffff", 0.6), (1, "#ffffff", 0)))
 
-    band = Still(lambda f: spline(*[(x, y - 9) for x, y in low_edge(f)], closed=False))
-    trim_ = t.layer("hem")
-    trim_.stroke(band, GOLD.dark, 29)
-    trim_.stroke(band, lin((82, 430), (430, 460), *GOLD.fill), 17)
-    trim_.stroke(Still(lambda f: spline(*[(x, y - 13) for x, y in low_edge(f)], closed=False)), GOLD.hi, 3.6, o=80)
-    for s, (x, y) in ((1, hem[0]), (-1, hem[-1])):
-        def at(f, x=x, y=y):
-            q = P(x, y, f)
-            return q[0] - x, q[1] + flutter(x, f) - y
+    trim_ = t.layer("hem", near_, **live)
+    band = Morph(once(lambda f: spline(*hem_line(f, dy=-8, far=74), closed=False)), slow)
+    trim_.paint(band, (GOLD.dark, 100, 29), (lin((82, 430), (430, 460), *GOLD.fill), 100, 17))
+    trim_.group(d=(0, -4)).stroke(band, GOLD.hi, 3.6, o=80)
+    for s in (1, -1):
+        def at(f, s=s):
+            return surf(f, s * 65, 8)[:2]
+        x, y = at(END)
 
-        def swing(f, at=at, s=s):
-            return clamp(1.6 * (at(max(f - 5, 0))[0] - at(f)[0]) + s * 0.55 * (at(f)[1] - at(max(f - 5, 0))[1]), -46, 46) * calm(f) + 3 * math.sin(TAU * 2 * f / END + s)
-        g = t.layer("tassel", pivot=(x, y), d=B(at, 3), r=B(swing, 3))
+        def swing_(f, at=at, s=s):
+            k = clamp(1.6 * (at(max(f - 5, 0))[0] - at(f)[0]) + s * 0.55 * (at(f)[1] - at(max(f - 5, 0))[1]), -46, 46) * clamp(f / 8) if t.enters and f < 160 else 0.0
+            return k * (1 - smooth((f - 140) / 20)) + 4 * math.sin(TAU * 2 * f / END + s)
+        g = t.layer("tassel", near_, pivot=(x, y), d=B(lambda f, at=at, x=x, y=y: (at(f)[0] - x, at(f)[1] - y), slow), r=B(swing_, beats(t, (opens, peek + 60, 4), rest=12)), **live)
         fringe = poly((x - 7, y + 10), (x + 7, y + 10), (x + 14, y + 36), (x + 5, y + 33), (x, y + 38), (x - 5, y + 33), (x - 14, y + 36))
         g.stroke(fringe, GOLD.dark, 11)
         g.fill(fringe, lin((x - 14, y), (x + 14, y), *GOLD.fill[1:]))
         g.stroke(ell(x, y, 11.5), GOLD.dark, 11)
         g.fill(ell(x, y, 11.5), rad((x - 4, y - 5), 18, "#fff7c0", GOLD.fill[1], GOLD.fill[3]))
 
-    sign = (256, 238)
+    # ---- the question mark: thick, of gold, a little off the cloth
+    sign = (256, 236)
+    comes_ = come(t, (0, 1), (clap - 20, 1, "in"), (clap, 0), (END, 0))                   # 1: far away yet
+    turn_ = add(yaw, come(t, (0, -330), (clap - 20, -330, "lin"), (clap, 0), (END, 0)))
+    face_ = come(t, (0, 0.0), (clap - 20, 0.0), (clap - 14, 0.24), (clap - 1, 1.18, "in"), (clap + 3, 0.97), (clap + 12, 1.02), (clap + 22, 1), (END, 1))
 
-    def big(f):
-        # It rides on the cloth and swells with what goes by under it.
-        k = 1 + 0.0030 * push(f) + 0.05 * clamp(swollen(f) / 36) * math.sin((f - 18) * 0.3)
-        return 100 * k * (1 + 0.6 * flat(f)), 100 * k * (1 - flat(f))
-    q = t.layer("question", pivot=sign, d=B(lambda f: (lambda p: (p[0] - sign[0], p[1] - sign[1]))(P(*sign, f)), 2),
-                r=B(lambda f: 62 * lean(f) + 6 * math.sin((f - 18) * 0.24) * during(f, 18, 50, 10) + 1.6 * math.sin(TAU * f / END), 2), s=B(big, 2))
+    def rides(f):
+        x = 118 * sin(yaw(f)) + lean(f) * 0.6
+        return x * (1 - comes_(f)) + 128 * comes_(f), -118 * math.sin(math.pi * comes_(f)) * 0.5 - 20 * comes_(f) + (top(f) - 60) * 0.6 * (1 - comes_(f)) - 1.2 * breath(f)
+    fine = beats(t, (clap - 20, clap + 24, 2), (peek - 6, peek + 66, 5), rest=9)
+    q = t.layer("question", pivot=sign, d=B(rides, fine), r=B(lambda f: 0.62 * lean(f) + 24 * comes_(f) + 1.4 * breath(f) * 0.8, fine), s=B(lambda f: (100 * face_(f),) * 2, fine), **(dict(ip=clap - 20) if t.enters else {}))
     g = text("?", FONT, 214, sign[0], sign[1] + 2)
-    q.stroke([p.move(3, 9) for p in g], "#2a0a66", 32, o=62)
-    q.stroke(g, GOLD.dark, 25)
-    q.fill(g, lin((190, 150), (330, 330), *GOLD.fill))
-    q.stroke(g, lin((190, 150), (330, 330), (0, GOLD.hi, 1), (0.5, GOLD.hi, 0.6), (1, GOLD.hi, 0.1)), 4.5)
-    spark(t, 316, 170, 0, 42, dur=30)
-    spark(t, 214, 176, 140, 46, dur=36)
+    q.group(o=B(lambda f: 62 * smooth((f - clap + 4) / 5) if t.enters else 62, fine), d=B(lambda f: (4 - 0.35 * yaw(f), 10), fine)).stroke(g, "#2a0a66", 30)
+    face = slab(q, sign, g, 22, turn_, GOLD, w=23, n=4, step=fine)
+    face.fill(g, lin((190, 150), (330, 330), *GOLD.fill))
+    face.stroke(g, lin((190, 150), (330, 330), (0, GOLD.hi, 1), (0.5, GOLD.hi, 0.6), (1, GOLD.hi, 0.1)), 4.5)
+    if t.enters:
+        spark(t, 316, 168, clap + 4, 46, dur=30)
+        spark(t, 214, 176, 146, 40, dur=30)
+    else:
+        spark(t, 316, 168, 26, 42, dur=44)
+        spark(t, 200, 300, 118, 34, dur=44)
