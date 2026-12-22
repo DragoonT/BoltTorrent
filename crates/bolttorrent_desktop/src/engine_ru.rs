@@ -38,6 +38,14 @@ const SAYS: &[(&str, &str)] = &[
         "Файлы этой загрузки переносятся. Дождитесь конца переноса",
     ),
     (
+        "The files were not deleted, because the torrent \"{}\" uses them too. To take this one off the list, remove it without its files",
+        "Файлы не удалены: они нужны и раздаче «{}». Чтобы убрать эту из списка, удалите её без файлов",
+    ),
+    (
+        "{} belongs to the download \"{}\". Choose a different folder",
+        "{} принадлежит загрузке «{}». Выберите другую папку",
+    ),
+    (
         "Files seeded in Air cannot be deleted",
         "Файлы, которые раздаёт Эфир, не удаляются",
     ),

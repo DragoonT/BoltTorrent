@@ -27,6 +27,31 @@ impl Owned {
     }
 }
 
+/// A file another torrent of the list has. Said to who looks for a folder; removing says it in
+/// words of its own (`Shared::removal_of`).
+#[derive(Debug)]
+pub(super) struct Taken {
+    path: PathBuf,
+    pub(super) by: String,
+    air: bool,
+}
+
+impl std::fmt::Display for Taken {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let (path, by) = (self.path.display(), &self.by);
+        if self.air {
+            write!(
+                f,
+                "{path} is being seeded in Air ({by}). The download would overwrite it. Choose a different folder"
+            )
+        } else {
+            write!(f, "{path} belongs to the download \"{by}\". Choose a different folder")
+        }
+    }
+}
+
+impl std::error::Error for Taken {}
+
 impl Shared {
     /// Whose files are where. A download being moved uses its files in both folders, and one
     /// whose files are in two folders for a while (`Seed::split`) has them in its own folder
@@ -250,10 +275,8 @@ impl Shared {
             // Its unfinished name too: the download writes there while the file is unfinished.
             for path in crate::disk::names_of(&folder.join(&rel), &meta.endings) {
                 if let Some(name) = air.owner(&path_key(&path)?) {
-                    anyhow::bail!(
-                        "{} is being seeded in Air ({name}). The download would overwrite it. Choose a different folder",
-                        path.display()
-                    );
+                    let by = name.to_owned();
+                    return Err(Taken { path, by, air: true }.into());
                 }
             }
         }
@@ -372,10 +395,7 @@ impl Shared {
                     if let Some(path) =
                         split_names(&other_root, &info, &split.files).find(|p| wanted.contains(p))
                     {
-                        bail!(
-                            "{} belongs to the download \"{name}\". Choose a different folder",
-                            path.display()
-                        );
+                        return Err(Taken { path, by: name, air: false }.into());
                     }
                 }
             }
@@ -396,10 +416,7 @@ impl Shared {
                         ))
                         .into());
                     }
-                    bail!(
-                        "{} belongs to the download \"{name}\". Choose a different folder",
-                        path.display()
-                    );
+                    return Err(Taken { path, by: name, air: false }.into());
                 }
             }
         }

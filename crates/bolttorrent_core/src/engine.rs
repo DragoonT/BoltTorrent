@@ -4337,7 +4337,14 @@ impl Shared {
                 Ok(meta) => meta,
                 Err(_) => Arc::new(read_seed_metainfo(&seed)?.1),
             };
-            self.check_seed_paths(&seed, &meta)?;
+            // Another torrent's files stay: said as what it means here, not as a folder to choose.
+            self.check_seed_paths(&seed, &meta).map_err(|e| match e.downcast::<paths::Taken>() {
+                Ok(taken) => anyhow!(
+                    "The files were not deleted, because the torrent \"{}\" uses them too. To take this one off the list, remove it without its files",
+                    taken.by
+                ),
+                Err(e) => e,
+            })?;
             let mode = self.store.lock().settings.adding.remove_mode;
             let originals = moves::journal::originals_without_copies(&self.data_dir, hash);
             if mode == crate::adding::RemoveMode::RecycleBin {

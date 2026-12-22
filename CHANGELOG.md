@@ -17,6 +17,9 @@ items into the signed update file. -->
 
 ### Fixed
 
+- When another torrent uses the same files, “Delete with files” now says so and keeps them. It used to ask for a
+  different folder.
+
 ## 2.6.0
 
 ### New
