@@ -45,6 +45,7 @@ pub struct Picture {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Highlight {
     pub title: String,
+    /// With `**bold**` and `` `code` ``, as in [`Section::items`].
     pub text: String,
     pub picture: Option<Picture>,
 }
@@ -53,7 +54,7 @@ pub struct Highlight {
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 pub struct Section {
     pub title: String,
-    /// Plain text, one change each.
+    /// One change each. `**bold**` and `` `code` `` stay as they are written: the window draws them.
     pub items: Vec<String>,
 }
 
@@ -395,19 +396,24 @@ pub fn sections_of(changelog: &str, version: &str) -> (String, Vec<Section>) {
         }
     }
     for item in out.iter_mut().flat_map(|s| &mut s.items) {
-        *item = plain(item);
+        *item = marked(item);
     }
     (date.unwrap_or_default(), out)
 }
 
-/// Markdown and the little HTML of a story as text.
-fn plain(s: &str) -> String {
+/// The text without any marks.
+pub fn plain(s: &str) -> String {
+    marked(s).replace("**", "").replace('`', "")
+}
+
+/// Markdown and the little HTML of a story as text that still has `**bold**` and `` `code` ``.
+fn marked(s: &str) -> String {
     static LINK: LazyLock<Regex> =
         LazyLock::new(|| Regex::new(r"\[([^\]]+)\]\([^)]*\)").expect("a pattern"));
     static TAG: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"</?[a-z]+[^>]*>").expect("a pattern"));
     let s = LINK.replace_all(s, "$1");
+    let s = s.replace("<b>", "**").replace("</b>", "**");
     let s = TAG.replace_all(&s, "");
-    let s = s.replace("**", "").replace('`', "");
     let s = s.replace("&lt;", "<").replace("&gt;", ">").replace("&amp;", "&");
     s.split_whitespace().collect::<Vec<_>>().join(" ")
 }
@@ -421,7 +427,7 @@ fn upper_first(s: &str) -> String {
 fn words(title: &str, text: &str) -> Words {
     Words {
         title: plain(title).trim_end_matches(['.', ',', ':']).to_owned(),
-        text: upper_first(&plain(text)),
+        text: upper_first(&marked(text)),
     }
 }
 
@@ -587,7 +593,8 @@ mod tests {
         let (date, s) = sections_of(LOG, "2.2.0");
         assert_eq!(date, "2027-01-10");
         assert_eq!(s.iter().map(|s| s.title.as_str()).collect::<Vec<_>>(), ["New", "Fixed"]);
-        assert_eq!(s[0].items, ["Updates: BoltTorrent updates itself", "Second, see the page"]);
+        assert_eq!(s[0].items, ["**Updates**: BoltTorrent updates `itself`", "Second, see the page"]);
+        assert_eq!(plain(&s[0].items[0]), "Updates: BoltTorrent updates itself");
         let (date, s) = sections_of(LOG, "2.1.0");
         assert_eq!((date.as_str(), s.len(), s[0].title.as_str()), ("2026-12-16", 1, ""));
         assert!(sections_of(LOG, "2.1").1.is_empty() && sections_of(LOG, "Next").0.is_empty());
@@ -604,7 +611,7 @@ mod tests {
         assert_eq!(s.features.len(), 1);
         let f = &s.features[0];
         assert_eq!((f.file.as_str(), f.words.title.as_str()), ("one.webp", "Clear the list"));
-        assert_eq!(f.words.text, "All of it. See Settings → A & B.");
+        assert_eq!(f.words.text, "All of it. See **Settings** → A & B.");
         let r = Russian::parse("<!-- x -->\n# BoltTorrent 2.2: сам\n\n- `one.webp` **Список.** Весь\n  сразу\n- no\n");
         assert_eq!((r.tagline.as_str(), r.features.len()), ("Сам", 1));
         assert_eq!(r.features[0].words.text, "Весь сразу");
