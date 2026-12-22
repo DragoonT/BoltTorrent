@@ -691,7 +691,7 @@ fn natpmp_route(
             .find(|a| a.index == index)
             .ok_or_else(|| "no router found on this network".to_owned())?;
         let is_air = air.is_some_and(|a| a.index == index)
-            || adapter.name.eq_ignore_ascii_case(air_name.trim());
+            || adapter.is_called(air_name);
         if is_air {
             return Err(
                 if cfg!(windows) {

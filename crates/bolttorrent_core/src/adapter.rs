@@ -157,7 +157,7 @@ pub(crate) fn intake_binding(name: &str) -> anyhow::Result<IntakeBinding> {
         let ipv4 = adapter.ipv4.first().copied();
         anyhow::ensure!(ipv4.is_some(), "Adapter {name:?} has no IPv4 address");
         let ipv6 = adapter.ipv6.first().copied();
-        let mut dns = adapter.dns_servers;
+        let mut dns = adapter.dns();
         dns.retain(|server| !server.ip().is_unspecified() && (server.is_ipv4() || ipv6.is_some()));
         if dns.is_empty() {
             dns = vec![([1, 1, 1, 1], 53).into(), ([8, 8, 8, 8], 53).into()];

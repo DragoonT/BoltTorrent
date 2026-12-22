@@ -1,10 +1,10 @@
 //! Binding sockets to one network adapter.
 //!
 //! Upstream librqbit-dualstack-sockets supports this on Linux and macOS only.
-//! This vendored copy adds Windows, and gives macOS the same two layers:
+//! This vendored copy adds Windows, and gives all three the same two layers:
 //!
-//! 1. `IP_UNICAST_IF` / `IPV6_UNICAST_IF` (Windows), `IP_BOUND_IF` / `IPV6_BOUND_IF` (macOS)
-//!    force every packet of the socket out of the adapter's interface index, whatever the
+//! 1. `IP_UNICAST_IF` / `IPV6_UNICAST_IF` (Windows), `IP_BOUND_IF` / `IPV6_BOUND_IF` (macOS),
+//!    `SO_BINDTODEVICE` (Linux) force every packet of the socket out of the adapter's interface index, whatever the
 //!    routing table says.
 //! 2. Wildcard bind addresses are rewritten to the adapter's own IP address, and
 //!    outgoing connections are bound to it as well. Listeners therefore never accept
@@ -33,13 +33,17 @@ mod adapter {
         /// The name people know it by. Windows: the one in "Network Connections". macOS: the
         /// network service's in System Settings ("Wi-Fi"); a tunnel without a service is called
         /// by its address ("TUN 172.31.254.1"), because its `utun` number is another one after
-        /// every reconnect.
+        /// every reconnect. Linux: the interface's ("wg0", "enp3s0").
         pub name: String,
-        /// The system's own name: the `{GUID}` on Windows, `en0` or `utun4` on macOS.
+        /// The system's own name: the `{GUID}` on Windows, `en0` or `utun4` on macOS, `name` again
+        /// on Linux.
         pub guid: String,
+        /// Windows: what its driver calls itself. macOS: `guid`. Linux: `name`.
         pub description: String,
         pub ipv4_metric: u32,
-        pub dns_servers: Vec<SocketAddr>,
+        /// See `dns()`. On Linux a listing does not know them.
+        #[cfg(any(windows, target_os = "macos"))]
+        pub(super) dns_servers: Vec<SocketAddr>,
         pub index: u32,
         pub up: bool,
         pub ipv4: Vec<Ipv4Addr>,
@@ -52,10 +56,23 @@ mod adapter {
     }
 
     impl AdapterSummary {
+        /// The DNS servers the system would ask through this adapter, never ones it would ask
+        /// through another; empty when it names none.
+        pub fn dns(&self) -> Vec<SocketAddr> {
+            #[cfg(any(windows, target_os = "macos"))]
+            return self.dns_servers.clone();
+            #[cfg(target_os = "linux")]
+            return super::os::dns::servers(self);
+        }
+
         /// Whether `wanted` names this adapter: its name (in any case), or the system's own name
-        /// of it. On macOS also its IPv4 address, the one thing about a tunnel that stays.
+        /// of it. On macOS also its IPv4 address, the one thing about a tunnel that stays. On Linux
+        /// `tun0` and `TUN0` are two adapters.
         pub fn is_called(&self, wanted: &str) -> bool {
             let wanted = wanted.trim();
+            if cfg!(target_os = "linux") {
+                return self.name == wanted;
+            }
             self.name.eq_ignore_ascii_case(wanted)
                 || self.guid.eq_ignore_ascii_case(wanted)
                 || cfg!(target_os = "macos")
@@ -110,7 +127,7 @@ mod adapter {
             &self.name
         }
 
-        /// The `{GUID}` on Windows, `en0` or `utun4` on macOS.
+        /// The `{GUID}` on Windows, `en0` or `utun4` on macOS, `wg0` on Linux.
         pub fn system_name(&self) -> &str {
             &self.system_name
         }

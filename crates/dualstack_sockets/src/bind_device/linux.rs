@@ -1,5 +1,6 @@
 //! The network adapters of Linux: `getifaddrs` for addresses and flags, `/proc/net/route` for
-//! IPv4 gateways, and `/etc/resolv.conf` for DNS servers.
+//! IPv4 gateways.
+//! Their DNS servers are asked for apart (`dns`): a listing is made every second.
 
 use std::{
     collections::BTreeMap,
@@ -11,6 +12,9 @@ use std::{
 
 use super::adapter::AdapterSummary;
 use crate::Error;
+
+#[path = "linux_dns.rs"]
+pub(super) mod dns;
 
 /// What `getifaddrs` says about one interface.
 #[derive(Default)]
@@ -70,33 +74,10 @@ fn interfaces() -> io::Result<BTreeMap<String, Interface>> {
     Ok(out)
 }
 
-/// Global DNS servers from `/etc/resolv.conf`.
-fn resolv_conf_dns() -> Vec<SocketAddr> {
-    let Ok(text) = std::fs::read_to_string("/etc/resolv.conf") else {
-        return Vec::new();
-    };
-    parse_resolv_conf(&text)
-}
-
-fn parse_resolv_conf(text: &str) -> Vec<SocketAddr> {
-    text.lines()
-        .filter_map(|line| {
-            let line = line.split(['#', ';']).next()?.trim();
-            let rest = line.strip_prefix("nameserver")?.trim();
-            let token = rest.split_whitespace().next()?;
-            // Strip IPv6 zone suffix (e.g. `fe80::1%eth0`) if present.
-            let addr = token.split('%').next()?;
-            let ip: IpAddr = addr.parse().ok()?;
-            Some(SocketAddr::new(ip, 53))
-        })
-        .collect()
-}
-
 /// Lists all network adapters with their unicast addresses.
 pub fn list_adapters() -> crate::Result<Vec<AdapterSummary>> {
     let found =
         interfaces().map_err(|e| Error::ListAdapters(e.raw_os_error().unwrap_or(0) as u32))?;
-    let dns_servers = resolv_conf_dns();
     let running = (libc::IFF_UP | libc::IFF_RUNNING) as u32;
     let mut out = Vec::with_capacity(found.len());
     for (system_name, i) in found {
@@ -121,7 +102,6 @@ pub fn list_adapters() -> crate::Result<Vec<AdapterSummary>> {
             description: system_name.clone(),
             guid: system_name,
             ipv4_metric: 0,
-            dns_servers: dns_servers.clone(),
             index: i.index,
             up: i.flags & running == running,
             ipv4,
@@ -220,26 +200,6 @@ pub fn pinned_index(sref: &socket2::Socket, _is_v6: bool) -> io::Result<u32> {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn parses_resolv_conf_nameservers() {
-        let sample = "\
-# comment
-nameserver 1.1.1.1
-nameserver 2606:4700:4700::1111 # inline
-nameserver fe80::1%eth0
-search example.local
-";
-        let dns = parse_resolv_conf(sample);
-        assert_eq!(
-            dns,
-            vec![
-                SocketAddr::from(([1, 1, 1, 1], 53)),
-                SocketAddr::new("2606:4700:4700::1111".parse().unwrap(), 53),
-                SocketAddr::new("fe80::1".parse().unwrap(), 53),
-            ]
-        );
-    }
 
     #[test]
     fn parses_proc_net_route_default_gateway() {
