@@ -1,6 +1,6 @@
 """Air and network: found by a peer, a day, a week and a month on air, 25 and 100 peers at once. The pin
-plunges into the map, the radio dances, the microphone takes a blow of voice, the satellite pulls in its
-wings for one turn of the moon, three friends send a wave along, a crowd tosses its king."""
+strikes the map that has just sprung open, the radio finds its song, the microphone is put up and goes on air, the
+satellite unfolds as the moon grows full, two friends look out from behind the first one, a crowd tosses its king."""
 from functools import cache
 
 from space import *  # noqa: F403

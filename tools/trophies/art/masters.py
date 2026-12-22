@@ -1,43 +1,12 @@
 """Skills: a feed, a search indexer, a torrent of one's own, the schedule, categories and tags.
 
-The letter box eats post until it burps, the magnifying glass finds what it looked for and loses its hat,
-the scroll slams shut to be written anew, the alarm clock hops mad, the tags ride a merry-go-round."""
+The letter box is put up and gets its post, the magnifying glass opens its eye, catches its hat and finds, the
+scroll springs open to be signed and sealed, the alarm clock rolls in and rings, the tags ride a merry-go-round."""
 from functools import cache
 
 from space import *  # noqa: F403
 from art import trophy
 from art.air import Upright, beats, blinks
-
-
-# ---- soft things ---------------------------------------------------------------------------------------
-
-def cut(p, n=2):
-    """The same path with each of its curves cut into n, so that a warp can bend its straight sides."""
-    pts, out, m = p.pts, [], len(p.pts)
-    segs = m if p.closed else m - 1
-    coming = {}
-    for i in range(segs):
-        a, b = pts[i], pts[(i + 1) % m]
-        p0, p1, p2, p3 = a[:2], a[4:6], b[2:4], b[:2]
-        if math.dist(p0, p1) < 0.01 and math.dist(p2, p3) < 0.01:
-            p1, p2 = (lerp(p0[0], p3[0], 1 / 3), lerp(p0[1], p3[1], 1 / 3)), (lerp(p0[0], p3[0], 2 / 3), lerp(p0[1], p3[1], 2 / 3))
-        for j in range(n + 1):
-            k, u = j / n, 1 - j / n
-            at = tuple(u ** 3 * p0[d] + 3 * u * u * k * p1[d] + 3 * u * k * k * p2[d] + k ** 3 * p3[d] for d in (0, 1))
-            go = tuple((u * u * (p1[d] - p0[d]) + 2 * u * k * (p2[d] - p1[d]) + k * k * (p3[d] - p2[d])) / n for d in (0, 1))
-            if j:
-                coming[(i * n + j) % (segs * n) if p.closed else i * n + j] = (at[0] - go[0], at[1] - go[1])
-            if j < n or (not p.closed and i == segs - 1):
-                out.append([*at, *at, at[0] + go[0], at[1] + go[1]] if j < n else [*at, *at, *at])
-    for i, h in coming.items():
-        out[i][2:4] = h
-    return Path([tuple(v) for v in out], p.closed)
-
-
-def soft(p, warp, step=3, n=2):
-    """A path of a body that swells and bends: warp(f, x, y) says where each of its points has gone."""
-    q = cut(p, n) if n > 1 else p
-    return Morph(lambda f: q.map(lambda x, y: warp(f, x, y)), step)
 
 
 INK = "#43557e"
@@ -243,30 +212,6 @@ def feeds(t):
         shine(l, body_, body_.bbox(), 20, 80, 0.55)
         spark(t, 428, 84, 66, 34, parent=bx, dur=40)
         spark(t, 150, 214, 130, 32, parent=bx, dur=40)
-
-
-def bird(t, parent, t0, life):
-    """The letter that came out with wings on: out to the left, round, and away over the box."""
-    t1 = t0 + life
-    pts = [(132, 232), (114, 172), (130, 104), (184, 74), (244, 84), (304, 78), (346, 46), (366, 24)]
-
-    def at(f):
-        q = clamp((f - t0) / life) ** 0.84 * (len(pts) - 1)
-        i = min(int(q), len(pts) - 2)
-        a, b, c, d = pts[max(i - 1, 0)], pts[i], pts[i + 1], pts[min(i + 2, len(pts) - 1)]
-        k = q - i
-        return tuple(0.5 * (2 * b[j] + (c[j] - a[j]) * k + (2 * a[j] - 5 * b[j] + 4 * c[j] - d[j]) * k * k + (3 * b[j] - a[j] - 3 * c[j] + d[j]) * k ** 3) for j in (0, 1))
-    beat = (lambda f: math.cos((f - t0) * 0.5))
-    l = t.layer("winged letter", parent, pivot=(0, 0), ip=t0, op=t1, d=B(lambda f: (at(f)[0], at(f)[1] + 5 * beat(f - 3)), 2, t0, t1),
-                r=B(lambda f: keyed((t0, -46), (t0 + 14, -20), (t0 + 28, 14), (t0 + 44, 8), (t1, -10))(f), 3, t0, t1),
-                s=B(lambda f: (92 * smooth((f - t0) / 8 + 0.3) * (1 - 0.88 * smooth((f - t1 + 22) / 22)),) * 2, 2, t0, t1))
-    for s in (-1, 1):
-        w = l.group(pivot=(s * 34, 2), r=B(lambda f, s=s: s * (-12 + 38 * beat(f)), 2, t0, t1))
-        p = spline((s * 26, 8, 0), (s * 40, -26), (s * 66, -48), (s * 94, -52, 0), (s * 90, -30), (s * 80, -24, 0), (s * 80, -10), (s * 66, -4, 0), (s * 62, 8), (s * 44, 15))
-        w.stroke(p, INK, 12)
-        w.fill(p, lin((s * 30, 14), (s * 90, -50), "#a9c3e6", "#eaf3ff", "#ffffff"))
-        w.stroke(spline((s * 42, -4), (s * 56, -20), (s * 74, -26), closed=False), INK, 3.4, o=50)
-    envelope(l, 78, 54)
 
 
 @trophy("seeker", fit=(0.96, (262, 474)), acts=True)
