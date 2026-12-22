@@ -4,7 +4,7 @@ The letter box eats post until it burps, the magnifying glass finds what it look
 the scroll slams shut to be written anew, the alarm clock hops mad, the tags ride a merry-go-round."""
 from functools import cache
 
-from acting import *  # noqa: F403
+from space import *  # noqa: F403
 from art import trophy
 
 
@@ -699,155 +699,128 @@ def timetable(t):
     spark(t, 366, 372, slap + 24, 38, parent=root, dur=27)
 
 
-def affine(t, name, parent, pivot, m, step=2):
-    """A null under any 2 x 2 matrix, m(f) = (a, b, c, d): x' = ax + by, y' = cx + dy, about the pivot. The player
-    knows turns and stretches only, so it is taken apart into turn, stretch, turn."""
-    turns, last = {}, None
-    for f in range(END + 1):
-        a, b, c, d = m(f)
-        e, g, h, i = (a + d) / 2, (a - d) / 2, (c + b) / 2, (c - b) / 2
-        q, r = math.hypot(e, i), math.hypot(g, h)
-        one, two = math.degrees(math.atan2(h, g)) if r > 1e-6 else 0.0, math.degrees(math.atan2(i, e)) if q > 1e-6 else 0.0
-        if last:
-            one, two = (last[k] + (v - last[k] + 180) % 360 - 180 for k, v in enumerate((one, two)))
-        last = one, two
-        turns[f] = ((two + one) / 2, q + r, q - r, (two - one) / 2)
-    outer = t.null(name + " 1", parent, pivot=pivot, r=B(lambda f: turns[f][0], step), s=B(lambda f: (100 * turns[f][1], 100 * turns[f][2]), step))
-    return t.null(name, outer, pivot=pivot, r=B(lambda f: turns[f][3], step))
+class Hung(View):
+    """A thing on a string: it twists round its own string, `z` in front of the others, before the whole bunch turns."""
+
+    def __init__(self, twist, fan, z, yaw, pitch, c):
+        super().__init__(yaw, pitch, fan, c)
+        self.w, self.z = math.radians(twist), z
+
+    def turn(self, x, y, z):
+        a, b = math.cos(self.w), math.sin(self.w)
+        return super().turn(x * a + z * b, y, -x * b + z * a + self.z)
 
 
-@trophy("order", fit=(0.93, (256, 250)))
+@trophy("order", fit=(0.95, (256, 250)), acts=True)
 def order(t):
-    """Three labels on one ring: flicked, they fly round it like a merry-go-round, and hang in order again, one, two, three."""
-    HOOK = (256, 96)
-    START, LAP, NEXT = 14, 82, 9
-    # From the back: the red one to the left, the blue one to the right, the gold one before them.
-    data = ((-31, "#ff4d5e", "heart"), (31, "#2f8cff", "star"), (0, "#ffb52e", "check"))
-    lands = [START + LAP + NEXT * i for i in range(3)]
-    way = keyed((0, 0), (8, 0), (START + 6, -26, "in"), (START + 26, 170, "lin"), (START + 52, 510, "out"), (START + LAP, 727), (START + LAP + 9, 717), (START + LAP + 18, 720), (END, 720))
-    rise = keyed((0, 0), (START + 6, 0), (START + 30, 52), (START + 56, 49), (START + LAP - 2, 3), (START + LAP + 6, 0), (END, 0))
-    crowd = keyed((0, 1), (START + 4, 1), (START + 16, 0), (START + LAP - 14, 0), (START + LAP + 2, 1), (END, 1))
-    clash = lands[2] + 2
+    """Three labels on one ring: they swing in as one stack, open like a fan, and the last one gets its tick."""
+    HOOK = (256, 100)
+    fan_, tick = 36, 66
+    # From the back: the red one to the right, the blue one to the left, the gold one before them.
+    data = ((-30, "#ff4d5e", "heart", fan_ + 7, -17), (30, "#2f8cff", "star", fan_, -17), (0, "#ffb52e", "check", fan_, 17))
+    yaw = add(come(t, (0, -88), (14, -76, "io"), (40, 27), (62, -15), (84, 6), (104, -1), (120, 0), (END, 0)), t.live(sway(15)))
+    keys = Glide([*range(0, 84, 6), 84, 94, 104, 118, 138, 160], yaw, 74) if t.enters else swing()
+    size = come(t, (0, 0.0, "out"), (16, 1.06), (28, 0.985), (40, 1), (END, 1))
+    hang = add(come(t, (0, 26), (12, 20, "io"), (32, -13), (56, 4), (78, -3), (100, 1.4), (120, 0), (END, 0)), t.live(sway(2.2, 1, 0.12)))
+    drop_ = come(t, (0, -26), (16, 9), (30, -4), (44, 0), (END, 0))
+    root = pose(t, "root", None, (256, 62), d=lambda f: (0, drop_(f)), r=hang, k=size)
+    if t.enters:
+        burst(t, root, (256, 262), 12, tick + 8, stars(16, GOLD), power=235, up=0.8, spread_=350, dur=42, seed=6, stagger=0.2, fall=0.2)
 
-    @cache
-    def seen(i, f):
-        """Yaw round the ring, lift, tilt of the eye: the matrix of the i-th tag."""
-        g = max(0.0, f - NEXT * i)
-        yaw, up = math.radians(way(g)), math.radians(rise(g))
-        eye = math.radians(13) * clamp(rise(g) / 30)
-        a, b = math.cos(yaw), math.sin(up) * math.sin(yaw)
-        c, d = -math.sin(yaw) * math.sin(eye), math.cos(up) * math.cos(eye) + math.sin(up) * math.cos(yaw) * math.sin(eye)
-        side = data[i][0]
-        # In the plane of the picture: its place in the fan, a swing when it lands, a kick when the gold one comes between.
-        way_ = 1 if side > 0 else -1 if side < 0 else 0
-        plane = (side * crowd(g) + (9 if way_ else 7) * (way_ or 1) * settle(f, lands[i] - 2, 1, 26, 0.062) * smooth((f - lands[i] + 5) / 5) * calm(f, 16)
-                 + way_ * 5 * settle(f, clash + 3, 1, 22, 0.08) * smooth((f - clash) / 4) * calm(f, 16)
-                 + way_ * 2.5 * during(f, 3, START + 8, 8))
-        q = math.radians(plane)
-        k, s = math.cos(q), math.sin(q)
-        return a * k - c * s, b * k - d * s, a * s + c * k, b * s + d * k
-    near = (lambda i, f: math.cos(math.radians(way(max(0.0, f - NEXT * i)))) >= 0)
-    outer = (lambda i, f: seen(i, f)[0] * seen(i, f)[3] - seen(i, f)[1] * seen(i, f)[2] >= 0)
+    p = poly((-34, 62, 10), (34, 62, 10), (74, 114, 14), (74, 344, 22), (-74, 344, 22), (-74, 114, 14))
+    cy, thick = 236, 24
 
-    whirl = (lambda f: rise(max(0, f - NEXT)) / 52)
-    swing = (lambda f: -5 * during(f, 4, START + 10, 9) + 7 * math.sin(TAU * (f - START - 8) / 36) * during(f, START + 8, lands[0] + 8, 14) + 3.4 * settle(f, clash, 1, 30, 0.05) * smooth((f - clash) / 6) * calm(f, 16))
-    root = pose(t, "root", None, (256, 60), d=lambda f: (2 * swing(f), 16 + 62 * whirl(f) - 16 * during(f, 5, START + 10, 8) + 7 * settle(f, clash, 1, 20, 0.09) * smooth((f - clash) / 3) * calm(f)),
-                r=swing, k=lambda f: 1 - 0.13 * smooth(whirl(f)))
-    burst(t, root, (256, 250), 14, clash, stars(18, GOLD), power=250, up=0.8, spread_=350, dur=42, seed=6, stagger=0.2, fall=0.2)
+    def within(d):
+        return poly((-34 + d * 0.45, 62 + d, 9), (34 - d * 0.45, 62 + d, 9), (74 - d, 114 + d * 0.4, 12), (74 - d, 344 - d, 22 - d * 0.5), (-74 + d, 344 - d, 22 - d * 0.5), (-74 + d, 114 + d * 0.4, 12))
 
-    x, y = HOOK
-    p = poly((x - 34, y + 62, 10), (x + 34, y + 62, 10), (x + 72, y + 116, 14), (x + 72, y + 346, 22), (x - 72, y + 346, 22), (x - 72, y + 116, 14))
-    cy = y + 234
-    ring_o = ell(256, 62, 40)
+    def tag(i, side, colour, sign, t0, z):
+        mat = enamel(colour)
+        way = 1 if side > 0 else -1
+        fan = add(come(t, (0, 0), (t0, 0, "out"), (t0 + 15, side * 1.07), (t0 + 28, side * 0.93), (t0 + 42, side * 1.04), (t0 + 56, side), (END, side)), t.live(sway(1.7 * (way if side else 0), 1, 0.42)))
+        twist = add(come(t, (0, 0), (t0, 0, "out"), (t0 + 10, -way * 20 * bool(side)), (t0 + 26, way * 9 * bool(side)), (t0 + 44, 0), (END, 0)), t.live(sway((9, 9, 6)[i], 1, (0.80, 0.70, 0.88)[i])))
 
-    @cache
-    def slab(i, f):
-        """The longest line across the tag as it is seen, and how much of its edge shows there."""
-        a, b, c, d = seen(i, f)
-        pts = [(x + a * u + b * v, y + c * u + d * v) for u, v in ((-30, 66), (30, 66), (66, 120), (66, 338), (-66, 338), (-66, 120))]
-        ends = max(((p, q) for p in pts for q in pts if p[1] <= q[1]), key=lambda e: math.dist(*e))
-        return ends, 1 - smooth(abs(a * d - b * c) / max(0.3, math.hypot(a, b, c, d)) / 0.2)
+        def view(f):
+            return Hung(twist(f), fan(f), z, yaw(f), 5, HOOK)
+        g = t.layer(sign, root)
+        own = late(keys, t0 - 2) if t.enters and side else keys       # until then it is behind the gold one
+        lay = slab3(g, p, thick, view, Mat(mat.line, mat.fill, mat.hi, mat.lo, side=[mix(mat.lo, mat.dark, k) for k in (0.0, 0.35, 0.6)]), step=keys, n=3 if t.enters else 4, w=14)
 
-    def tag(i, name, show, front):
-        _, col, sign = data[i]
-        mat = enamel(col)
-        shown = B(lambda f: 100 if show(f) else 0, 1)
-        # Edge on, a tag is still a slab: a bar behind its face.
-        rim = t.layer(name + " edge", root, o=shown)
-        line = Morph(lambda f: poly(*slab(i, f)[0], closed=False), 2)
-        thick = (lambda w: B(lambda f: w * slab(i, f)[1], 2))
-        rim.stroke(line, mat.dark, thick(23))
-        rim.stroke(line, mix(mat.lo, mat.dark, 0.3), thick(9))
-        g = t.layer(name, nulls[i], pivot=HOOK, o=shown)
-        for k in (1, 0.5):
-            g.stroke(p.move(4 * k, 8 * k), mat.dark, 16)
-        g.fill(p.move(4, 8), mix(mat.lo, mat.dark, 0.5))
-        g.stroke(p, mat.dark, 16)
-        cord = spline((x, y - 8), (x - 9, y + 44), (x, y + 104), closed=False)
-        if not front:
-            # Its back is plain: the same card, unprinted.
-            body(g, p, Mat(mat.line, [mix(c, "#ffffff", 0.18) for c in mat.fill], mat.hi, mat.lo), w=7, edge=7)
-            g.stroke(p.inset(19), mat.dark, 3.6, o=40)
-            for j in range(3):
-                g.stroke(poly((x - 34, y + 200 + 34 * j), (x + (34, 34, 4)[j], y + 200 + 34 * j), closed=False), mat.dark, 9, o=38)
-            g.fill(ell(x, y + 104, 25), mat.dark)
-            g.fill(ell(x, y + 104, 14), "#1b1b22")
-            g.stroke(cord, "#6d4a24", 15)
-            g.stroke(cord, "#f1dcae", 7)
-            return
-        body(g, p, mat, w=7, edge=7)
+        def lay(q, h=thick / 2):
+            return [Morph(lambda f, a=a: a.map(lambda x, y, v=view(f): v.at(x, y, h)), own) for a in (q if isinstance(q, list) else [q])]
+        x0, y0, x1, y1 = lay(p)[0].bbox()
+        face = lay(p)[0]
+        g.paint(face, lin((x0, y0), (x1, y1), *mat.fill), (mat.dark, 55, 3))
+        g.stroke(lay(within(8))[0], lin((x0, y0), (x1, y1), (0, mat.hi, 1), (0.5, mat.hi, 0.25), (1, mat.hi, 0.05)), 5)
+        g.stroke(lay(within(20))[0], mat.hi, 3.4, o=50)
         notch = {"heart": "#ad1247", "star": "#14379f", "check": "#b0450c"}[sign]
-        g.fill([spark_path(12 if j == 1 else 8, 0.48).move(x + 24 * (j - 1), y + 304) for j in range(3)], notch)
-        g.stroke(p.inset(19), mat.hi, 3.6, o=55)
-        g.fill(ell(x, y + 104, 25), mat.dark)
-        g.stroke(ell(x, y + 104, 20), lin((x - 20, y + 84), (x + 20, y + 124), *GOLD.fill[:6]), 8)
-        g.fill(ell(x, y + 104, 14), "#1b1b22")
-        g.stroke(cord, "#6d4a24", 15)
-        g.stroke(cord, "#f1dcae", 7)
-        # What it is filed under jumps when the tag clicks home.
-        a = lands[i] if i < 2 else clash
-        h = g.group(pivot=(x, cy), s=K((0, (100, 100), "hold"), (a - 2, (100, 100), "out"), (a + 5, (128, 128)), (a + 15, (93, 93)), (a + 24, (103, 103)), (a + 32, (100, 100)), (END, (100, 100))))
-        if sign == "star":
-            s = star(x, cy + 4, 52, 26, 5, round_out=9, round_in=4)
-        elif sign == "heart":
-            s = Path([(x, cy + 47, x - 12, cy + 35, x + 12, cy + 35), (x + 51, cy - 12, x + 51, cy + 12, x + 51, cy - 47), (x, cy - 22, x + 10, cy - 45, x - 10, cy - 45), (x - 51, cy - 12, x - 51, cy - 47, x - 51, cy + 12)])
+        g.fill(lay([spark_path(12 if j == 1 else 8, 0.48).move(24 * (j - 1), 306) for j in range(3)]), notch)
+        if t.enters:
+            a = tick + 8 + (0 if sign == "check" else 6)
+            shine(g, face, face.bbox(), a + 8, a + 46, 0.55)
+        elif sign == "check":
+            shine(g, face, face.bbox(), 78, 122, 0.5)
+        # The eyelet: a gold ring that stands on the face, dark inside.
+        top = thick / 2
+        g.stroke(lay(ell(0, 104, 20), top + 1)[0], mat.dark, 15)
+        g.fill(lay(ell(0, 104, 14), top)[0], "#15151b")
+        g.stroke(lay(ell(0, 104, 19), top + 4)[0], lin((HOOK[0] - 22, HOOK[1] + 82), (HOOK[0] + 22, HOOK[1] + 126), *GOLD.fill[:6]), 8)
+        # What it is filed under, raised from the card.
+        jump = come(t, (0, 1), (tick + 6, 1, "out"), (tick + 13, 1.2), (tick + 23, 0.95), (tick + 33, 1.02), (tick + 42, 1), (END, 1))
+        if sign == "check":
+            s = poly((-41, cy + 4), (-11, cy + 34), (45, cy - 32), closed=False)
+            trim = (0, B(come(t, (0, 0), (tick - 3, 0, "io"), (tick + 11, 100), (END, 100)), 2)) if t.enters else None
+            on = B(lambda f: 100 if f >= tick - 2 else 0, 1) if t.enters else 100
+            g.stroke(lay(s, top)[0], mat.dark, 34, o=30)
+            h = g.group(o=on)
+            for q in (6,) if t.enters else (3, 8):
+                h.stroke(lay(s, top + q)[0], mat.dark, 34, trim=trim)
+            h.stroke(lay(s, top + 12)[0], "#ffffff", 20, trim=trim)
         else:
-            s = None
-        if s:
-            h.stroke(s.move(0, 6), notch, 14)
-            h.stroke(s, mat.dark, 13)
-            h.fill(s, lin((x - 50, cy - 50), (x + 50, cy + 50), "#ffffff", "#f6f8ff", mix(col, "#ffffff", 0.72)))
-        else:
-            ck = poly((x - 40, cy + 4), (x - 11, cy + 33), (x + 44, cy - 31), closed=False)
-            tr = (0, K((0, 100, "hold"), (START + 48, 0, "hold"), (clash, 0, "soft"), (clash + 11, 100, "hold"), (END, 100)))
-            h.stroke(ck, mat.dark, 34, o=30)
-            h.stroke(ck, mat.dark, 34, trim=tr)
-            h.stroke(ck, "#ffffff", 20, trim=tr)
-        if a + 44 < END:
-            shine(g, p, p.bbox(), a + 8, a + 44, 0.6)
-    nulls = [affine(t, f"tag {i}", root, HOOK, lambda f, i=i: seen(i, f)) for i in range(3)]
-    for i in range(3):
-        tag(i, "back", lambda f, i=i: not near(i, f) and not outer(i, f), False)
-    for i in range(3):
-        tag(i, "far", lambda f, i=i: not near(i, f) and outer(i, f), True)
-    turn = keyed((0, 0), (8, 0), (START + 4, -30, "go"), (lands[2], 1100), (lands[2] + 14, 1072), (lands[2] + 28, 1080), (END, 1080))
-    wide = B(lambda f: (100 * max(0.16, abs(math.cos(math.radians(turn(f))))), 100), 2)
+            if sign == "star":
+                s = star(0, cy + 4, 54, 27, 5, round_out=9, round_in=4)
+            else:
+                s = Path([(0, cy + 49, -12, cy + 37, 12, cy + 37), (53, cy - 12, 53, cy + 12, 53, cy - 49), (0, cy - 23, 10, cy - 47, -10, cy - 47), (-53, cy - 12, -53, cy - 49, -53, cy + 12)])
 
-    def loop(name, part):
-        r_ = t.layer(name, root, pivot=(256, 62), s=wide)
-        r_.stroke(part, SILVER.dark, 28)
-        r_.stroke(part, lin((216, 22), (296, 102), *SILVER.fill), 14)
-        return r_
-    for i in range(3):
-        tag(i, "near", lambda f, i=i: near(i, f), True)
-    r_ = loop("ring", ring_o)
-    r_.stroke(arc(255, 60, 43, 43, 190, 290, 5), "#ffffff", 3.6, o=90)
-    # The three cords are tied round it.
+            def raised(q):
+                base = view
+
+                def now(f):
+                    k = jump(f)
+                    return s.map(lambda x, y, v=base(f): v.at(x * k, cy + (y - cy) * k, top + q))
+                return Morph(now, own)
+            for q in (5,) if t.enters else (2, 7):
+                g.stroke(raised(q), mat.dark, 13)
+            u = raised(12)
+            b = u.bbox()
+            g.paint(u, lin(b[:2], b[2:], "#ffffff", "#f6f8ff", mix(colour, "#ffffff", 0.66)), (mat.dark, 60, 2.5))
+        # The cord goes in at the hole and up to the ring.
+
+        def cord(f):
+            v = view(f)
+            q = v.at(0, 104, top)
+            return spline((HOOK[0], HOOK[1] - 8), (lerp(HOOK[0], q[0], 0.5) - 7, lerp(HOOK[1], q[1], 0.5)), (q[0], q[1] + 2), closed=False)
+        c = Morph(cord, keys)
+        g.paint(c, ("#6d4a24", 100, 15), ("#f1dcae", 100, 7))
+    for i, row in enumerate(data):
+        tag(i, *row)
+
+    # ---- the ring: a round bar, turned a little more than the labels
+    spin = (lambda f: 24 + 1.25 * yaw(f))
+
+    def hoop(dx=0.0, dy=0.0, a0=0, a1=360):
+        return Morph(lambda f: arc(256 + dx, 62 + dy, 40 * (abs(cos(spin(f))) + 0.02), 40, a0, a1, 8 if a1 - a0 >= 360 else 3), keys)
+    r_ = t.layer("ring", root)
+    whole = hoop()
+    r_.paint(whole, (SILVER.dark, 100, 29), (lin((216, 22), (296, 102), *SILVER.fill), 100, 15))
+    r_.stroke(hoop(-2.5, -3.5), "#ffffff", 3.8, o=85)
+    r_.stroke(hoop(3, 4), SILVER.lo, 3.4, o=40)
     knot = t.layer("knot", root)
     for k in (-9, 9, 0):
-        w = poly((256 + k, 86), (256 + k * 0.7, 117), closed=False)
+        w = poly((256 + k, 88), (256 + k * 0.7, 120), closed=False)
         knot.stroke(w, "#6d4a24", 14)
         knot.stroke(w, "#f1dcae", 6.5)
-    spark(t, 186, 262, 0, 40, parent=root, dur=24)
-    spark(t, 292, 50, 64, 34, parent=root)
-    spark(t, 306, 180, clash + 16, 44, parent=root)
+    if t.enters:
+        spark(t, 330, 148, tick + 26, 40, parent=root, dur=40)
+    else:
+        spark(t, 232, 36, 16, 36, parent=root, dur=40)
+        spark(t, 324, 176, 126, 40, parent=root, dur=40)
