@@ -1,20 +1,55 @@
-// Awards shown on the home page: names and conditions as the app words them, animations from the app.
-// `still` is the moment of the animation drawn for the still picture (0 to 1).
-export type Award = { id: string; name: string; how: string; still?: number };
+// The 45 awards anybody can see, in the words of the program (English table of bolttorrent_desktop), and where they stand in its gallery.
+// 19 more are secret: they are never named here, only shown as the covered cup (hidden.tgs).
+// still: the moment of the animation that is drawn as the still picture, 0 to 1.
+export type Award = { id: string; name: string; how: string; group: string; still?: number };
+export const SECRET = 19;
 
 export const awards: Award[] = [
-  { id: 'first_copy', name: 'First seed', how: 'Give away one whole copy of a torrent' },
-  { id: 'ratio_10', name: 'Tenfold', how: 'Reach ratio 10 on one torrent' },
-  { id: 'night_100', name: 'Lighthouse', how: '100 nights with upload' },
-  { id: 'down_10t', name: 'Dragon’s hoard', how: 'Download 10 TB in all' },
-  { id: 'rescuer', name: 'Rescuer', how: 'Give a whole copy of a torrent that has one seed at most' },
-  { id: 'streak_30', name: 'Marathon', how: 'Upload 30 days in a row' },
-  { id: 'night_owl', name: 'Night owl', how: '30 nights with upload' },
-  { id: 'last_seed', name: 'Last seed', how: 'Seed a torrent for 24 hours as its only seed' },
-  { id: 'down_1t', name: 'Full pantry', how: 'Download 1 TB in all' },
-  { id: 'veteran_2', name: 'Two years', how: 'Two years since the first day in the history' },
-  { id: 'crowd_100', name: 'Crowd', how: '100 peers connected at once' },
-  { id: 'copies_1000', name: 'A thousand copies', how: 'Give away 1000 copies, all torrents together' },
-  { id: 'up_1t', name: 'Terabyte', how: 'Upload 1 TB in all' },
-  { id: 'hidden', name: '19 more are secret', how: 'They stay under a cloth until you earn them' },
+  { id: 'first_copy', name: 'First seed', how: 'Give away one whole copy of a torrent', group: 'Sharing' },
+  { id: 'copies_10', name: 'Ten copies', how: 'Give away 10 copies, all torrents together', group: 'Sharing' },
+  { id: 'copies_100', name: 'A hundred copies', how: 'Give away 100 copies, all torrents together', group: 'Sharing' },
+  { id: 'copies_1000', name: 'A thousand copies', how: 'Give away 1000 copies, all torrents together', group: 'Sharing' },
+  { id: 'copies_10000', name: 'Ten thousand copies', how: 'Give away 10,000 copies, all torrents together', group: 'Sharing' },
+  { id: 'ratio_2', name: 'Twice over', how: 'Reach ratio 2 on one torrent', group: 'Sharing' },
+  { id: 'ratio_5', name: 'Fivefold', how: 'Reach ratio 5 on one torrent', group: 'Sharing' },
+  { id: 'ratio_10', name: 'Tenfold', how: 'Reach ratio 10 on one torrent', group: 'Sharing' },
+  { id: 'ratio_50', name: 'Fiftyfold', how: 'Reach ratio 50 on one torrent', group: 'Sharing' },
+  { id: 'ratio_100', name: 'Hundredfold', how: 'Reach ratio 100 on one torrent', group: 'Sharing' },
+  { id: 'up_100g', name: 'A hundred gigabytes', how: 'Upload 100 GB in all', group: 'Sharing' },
+  { id: 'up_1t', name: 'Terabyte', how: 'Upload 1 TB in all', group: 'Sharing' },
+  { id: 'up_10t', name: 'Ten terabytes', how: 'Upload 10 TB in all', group: 'Sharing' },
+  { id: 'up_100t', name: 'A hundred terabytes', how: 'Upload 100\u{a0}TB in all', group: 'Sharing' },
+  { id: 'first_download', name: 'First download', how: 'Download a torrent to the end', group: 'Intake' },
+  { id: 'downloads_10', name: 'Ten downloads', how: 'Download 10 torrents', group: 'Intake' },
+  { id: 'downloads_100', name: 'A hundred downloads', how: 'Download 100 torrents', group: 'Intake' },
+  { id: 'downloads_1000', name: 'A thousand downloads', how: 'Download 1000 torrents', group: 'Intake' },
+  { id: 'down_100g', name: 'Stocked up', how: 'Download 100 GB in all', group: 'Intake' },
+  { id: 'down_1t', name: 'Full pantry', how: 'Download 1 TB in all', group: 'Intake' },
+  { id: 'down_10t', name: 'Dragon’s hoard', how: 'Download 10\u{a0}TB in all', group: 'Intake' },
+  { id: 'first_incoming', name: 'Found you', how: 'A peer connects to your VPN seeding by itself', group: 'Network' },
+  { id: 'air_day', name: 'A day on air', how: 'Seed through the VPN for 24 hours without a drop', group: 'Network' },
+  { id: 'air_week', name: 'A week on air', how: 'Seed through the VPN for 7 days without a drop', group: 'Network' },
+  { id: 'air_month', name: 'A month on air', how: 'Seed through the VPN for 30 days without a drop', group: 'Network' },
+  { id: 'crowd_25', name: 'Company', how: '25 peers connected at once', group: 'Network' },
+  { id: 'crowd_100', name: 'Crowd', how: '100 peers connected at once', group: 'Network' },
+  { id: 'streak_7', name: 'A week straight', how: 'Upload 7 days in a row', group: 'Constancy' },
+  { id: 'streak_30', name: 'Marathon', how: 'Upload 30 days in a row', group: 'Constancy' },
+  { id: 'streak_100', name: 'A hundred days', how: 'Upload 100 days in a row', group: 'Constancy' },
+  { id: 'streak_365', name: 'A whole year', how: 'Upload 365 days in a row', group: 'Constancy' },
+  { id: 'veteran', name: 'Old-timer', how: 'A year since the first day in the history', group: 'Constancy' },
+  { id: 'veteran_2', name: 'Two years', how: 'Two years since the first day in the history', group: 'Constancy' },
+  { id: 'veteran_3', name: 'Three years', how: 'Three years since the first day in the history', group: 'Constancy' },
+  { id: 'rescuer', name: 'Rescuer', how: 'Give a whole copy of a torrent that has one seed at most', group: 'Rarity' },
+  { id: 'rescuer_10', name: 'Rescue service', how: 'Give whole copies of 10 torrents that have one seed at most', group: 'Rarity' },
+  { id: 'last_seed', name: 'Last seed', how: 'Seed a torrent for 24 hours as its only seed', group: 'Rarity' },
+  { id: 'feeds', name: 'Subscribed', how: 'Add an RSS feed and a rule', group: 'Master' },
+  { id: 'seeker', name: 'Seeker', how: 'Connect a search indexer', group: 'Master' },
+  { id: 'author', name: 'Author', how: 'Create a .torrent of your own', group: 'Master' },
+  { id: 'timetable', name: 'On schedule', how: 'Turn on the speed schedule', group: 'Master' },
+  { id: 'order', name: 'Tidy', how: 'Give a torrent a category or a tag', group: 'Master' },
+  { id: 'night_shift', name: 'Night shift', how: 'Upload between 1 and 5 a.m.', group: 'Night' },
+  { id: 'night_owl', name: 'Night owl', how: '30 nights with upload', group: 'Night' },
+  { id: 'night_100', name: 'Lighthouse', how: '100 nights with upload', group: 'Night' },
 ];
+/** In the order of the gallery. */
+export const awardGroups = [...new Set(awards.map((a) => a.group))];

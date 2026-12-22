@@ -1,0 +1,10 @@
+---
+// A picture of the real window, for paper and for night. The one that is not shown is not fetched.
+interface Props { name: string; alt: string; class?: string; small?: boolean; eager?: boolean; sizes?: string }
+const { name, alt, class: cls, small = false, eager = false, sizes = '100vw' } = Astro.props;
+const src = (t: string, s = '') => `/shots/${name}-${t}${s}.webp`;
+---
+{(['light', 'dark'] as const).map((t) => (
+  <img class:list={[t === 'light' ? 'day' : 'night', cls]} src={src(t, small ? '-1000' : '')} srcset={small ? undefined : `${src(t, '-1000')} 1000w, ${src(t)} 1682w`} sizes={small ? undefined : sizes}
+    data-shot={name} alt={alt} width="1682" height="1054" loading={eager ? 'eager' : 'lazy'} decoding="async" />
+))}

@@ -1,12 +1,9 @@
 ---
-// The download buttons. Without the script both systems are offered; the script puts the visitor's own first.
-import { builds, site } from '../data/site';
-interface Props { light?: boolean }
-const { light = false } = Astro.props;
+// The two downloads. The visitor's own system comes first: the head script has written it on <html>.
+import { builds } from '../data/site';
+const two = [builds.setup, builds.arm];
 ---
-<div class:list={['get', { 'get--light': light }]} data-get>
-  <a class="btn" href={builds.setup.href} data-os="windows"><span>{builds.setup.label}</span></a>
-  <a class="btn btn--line" href={builds.arm.href} data-os="mac"><span>{builds.arm.label}</span></a>
-  <a class="btn" href="/download/" data-os="any" hidden><span>See the downloads</span></a>
-  <p class="get__note" data-get-note>Version {site.version}, free. Windows {builds.setup.size}, Mac {builds.arm.size}. <a href="/download/">All files</a></p>
+<div class="get2">
+  {two.map((b) => <a class="btn solid" data-for={b.os} href={b.href}><span>Download for {b.label}</span><small>{b.mb}</small></a>)}
 </div>
+<p class="get-more"><a href={builds.portable.href}>Portable .zip</a><a href={builds.intel.href}>Mac with Intel</a><a href="/download/">All files</a></p>
