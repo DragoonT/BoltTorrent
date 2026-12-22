@@ -38,6 +38,7 @@ pub mod health_mark;
 pub mod heatmap;
 pub mod hero;
 pub mod hints;
+pub mod jump;
 pub mod list;
 pub mod mark_complete;
 pub mod mini;
