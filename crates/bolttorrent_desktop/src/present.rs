@@ -555,6 +555,13 @@ pub fn human_error(text: &str) -> String {
             "трекер оборвал соединение",
         ));
     }
+    // The library's words when the other side hung up or never spoke, address and all.
+    if t.starts_with("error sending request") || has(&["connection closed before message"]) {
+        return say(L(
+            "no answer from the tracker",
+            "трекер не ответил на запрос",
+        ));
+    }
     // The tracker answered, but with an error of its own: its words are kept.
     if let Some(code) = rest.strip_prefix("tracker responded with HTTP ") {
         return say(&l2(

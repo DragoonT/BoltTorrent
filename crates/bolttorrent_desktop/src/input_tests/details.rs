@@ -281,13 +281,17 @@ fn removed_http_sources_do_not_return_by_themselves(cx: &mut TestAppContext) {
 fn the_tracker_box_empties_for_another_torrent(cx: &mut TestAppContext) {
     let mut w = open(cx, Look::Tablo);
     let a = column(&mut w, DetailsTab::Trackers, |t| t.kind == Kind::Intake);
+    w.scroll_to("dt-new-trackers");
+    w.click_at("dt-new-trackers");
+    w.frames(1);
     let boxed = w.find(&["udp://tracker.example.org:1337/announce"]);
-    w.click(&boxed);
+    // The caret is in it already.
     w.type_text("udp://x.example:1/announce");
     assert!(boxed.value(&mut w.cx).contains("x.example"));
     column(&mut w, DetailsTab::Trackers, |t| {
         t.kind == Kind::Intake && t.info_hash != a.info_hash
     });
+    assert!(w.drawn("dt-new-trackers"), "the box is closed for another torrent");
     assert_eq!(boxed.value(&mut w.cx), "");
 }
 

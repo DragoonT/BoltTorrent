@@ -368,4 +368,21 @@ fn the_peers_are_told_by_their_address(cx: &mut TestAppContext) {
     assert_eq!(w.cx.debug_bounds("panel-peers-live").unwrap(), live, "the switch stays put");
 }
 
-/
+/// The trackers begin with whether they answer; the box for new ones comes when it is asked for.
+#[gpui_kit::test]
+fn the_trackers_begin_with_a_verdict(cx: &mut TestAppContext) {
+    for look in [Look::Tablo, Look::Classic] {
+        let mut w = plain(cx, look);
+        let h = overview(&mut w, "Arch");
+        w.update_model(|m, cx| m.open_details(Some(h), Some(DetailsTab::Trackers), cx));
+        w.tick_until("the addresses are known", |w| w.drawn("dt-url-rm-0"));
+        assert!(w.drawn("dt-verdict") && w.drawn("dt-announce"), "{look:?}");
+        let boxes = |w: &mut Win| {
+            w.boxes_on_screen().iter().filter(|(_, p)| p.starts_with("udp://")).count()
+        };
+        assert_eq!(boxes(&mut w), 0, "{look:?}");
+        w.click_at("dt-new-trackers");
+        w.frames(1);
+        assert_eq!(boxes(&mut w), 1, "{look:?}");
+    }
+}

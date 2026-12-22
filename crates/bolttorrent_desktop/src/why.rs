@@ -112,7 +112,7 @@ impl Act {
             }
             Act::FullSpeed => L("Full speed", "Полная скорость"),
             Act::FindAnother => L("Find another", "Найти другую"),
-            Act::AskTrackers => L("Ask again", "Спросить снова"),
+            Act::AskTrackers => L("Announce now", "Обновить трекеры"),
         }
     }
 }
