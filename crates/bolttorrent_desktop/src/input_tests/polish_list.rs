@@ -8,7 +8,7 @@ use gpui_kit::{Bounds, Modifiers, MouseButton, Pixels, Point, TestAppContext, po
 use super::{Win, open_with, selected};
 use crate::{
     api::{BackendEvent, StateName, Torrent, demo::Scenario},
-    model::{StartOptions, ViewMode},
+    model::{Filter, SortKey, StartOptions, ViewMode},
     prefs::{Look, Prefs},
 };
 
@@ -113,7 +113,145 @@ fn an_error_says_all_of_it_and_leads_to_the_fix(cx: &mut TestAppContext) {
     assert!(w.read(|m| m.fixes_open));
 }
 
-#[allow(dead_code)]
-fn unused(w: &mut Win) {
-    let _ = (selected(w), MouseButton::Left, point(px(0.), px(0.)));
+/// The clock of the window, so many seconds after noon: the order by speed is worked out every five.
+fn noon_and(secs: u32) {
+    let day = chrono::NaiveDate::from_ymd_opt(2026, 12, 22).unwrap();
+    crate::clock::stop(day.and_hms_opt(12, secs / 60, secs % 60).unwrap());
+}
+
+fn speeds(w: &mut Win, fast: &str) {
+    let fast = fast.to_owned();
+    w.engine_says(move |all| {
+        for t in all.iter_mut().filter(|t| t.state == StateName::Downloading) {
+            t.down_bps = if t.name.starts_with(&fast) { 9_000_000 } else { 1_000_000 };
+        }
+    });
+}
+
+/// Sorted by speed, the rows keep their places while the pointer is over them, and settle when it
+/// goes.
+#[gpui_kit::test]
+fn rows_do_not_swap_under_the_pointer(cx: &mut TestAppContext) {
+    noon_and(0);
+    let mut w = list(cx, Scenario::Plain, ViewMode::Rows);
+    speeds(&mut w, "Arch");
+    w.update_model(|m, cx| m.set_sort(SortKey::Speed, cx));
+    w.frames(1);
+    let before = w.names();
+    assert!(before[0].starts_with("Arch"), "{before:?}");
+    let at = w.row("OpenStreetMap").center();
+    w.point_at(at);
+    noon_and(10);
+    speeds(&mut w, "Kdenlive");
+    assert_eq!(w.names(), before, "somebody aims at a row");
+    // A menu open on a row holds them too, wherever the pointer is.
+    w.cx.simulate_mouse_down(at, MouseButton::Right, Modifiers::none());
+    w.cx.simulate_mouse_up(at, MouseButton::Right, Modifiers::none());
+    w.point_at(point(px(20.), px(20.)));
+    noon_and(20);
+    speeds(&mut w, "Kdenlive");
+    assert_eq!(w.names(), before);
+    w.keys("escape");
+    w.frames(1);
+    assert!(w.names()[0].starts_with("Kdenlive"), "{:?}", w.names());
+    // Another order asked for comes at once.
+    let at = w.row("OpenStreetMap").center();
+    w.point_at(at);
+    w.update_model(|m, cx| m.set_sort(SortKey::Name, cx));
+    w.frames(1);
+    assert!(w.names().is_sorted(), "{:?}", w.names());
+}
+
+/// The table's own button pauses a row: it stays under the pointer until that leaves, so a double
+/// click does not pause the next one too.
+#[gpui_kit::test]
+fn a_row_paused_by_its_button_stays_until_the_pointer_goes(cx: &mut TestAppContext) {
+    let mut w = list(cx, Scenario::Plain, ViewMode::Table);
+    let before = w.names();
+    let h = w.named("Arch");
+    let at = w.row("Arch").center();
+    w.point_at(at);
+    w.click_at(format!("tt-pause-{h}").leak());
+    w.wait(|m| m.torrent(&h).unwrap().state == StateName::Paused);
+    w.frames(1);
+    assert_eq!(w.names(), before);
+    w.point_at(point(px(20.), px(20.)));
+    assert_ne!(w.names(), before, "it went to the paused ones");
+    // The same where a filter shows only what runs.
+    let mut w = list(cx, Scenario::Plain, ViewMode::Rows);
+    w.update_model(|m, cx| m.set_filter(Filter::Active, cx));
+    w.frames(1);
+    let before = w.names();
+    let at = w.row("Arch").center();
+    w.point_at(at);
+    w.click_at(format!("row-pause-{h}").leak());
+    w.wait(|m| m.torrent(&h).unwrap().state == StateName::Paused);
+    w.frames(1);
+    assert_eq!(w.names(), before);
+    w.point_at(point(px(20.), px(20.)));
+    assert!(!w.names().iter().any(|n| n.starts_with("Arch")));
+}
+
+/// A place in the queue is asked for: it shows at once, also under the pointer.
+#[gpui_kit::test]
+fn a_move_in_the_queue_shows_at_once(cx: &mut TestAppContext) {
+    let mut w = list(cx, Scenario::Plain, ViewMode::Rows);
+    let at = w.row("Fedora").center();
+    w.cx.simulate_click(at, Modifiers::none());
+    w.point_at(at);
+    w.keys("alt-home");
+    w.frames(1);
+    assert!(w.names()[0].starts_with("Fedora"), "{:?}", w.names());
+}
+
+/// Who moves by the keys keeps the row in sight when the order settles.
+#[gpui_kit::test]
+fn the_keyboards_row_stays_in_sight(cx: &mut TestAppContext) {
+    noon_and(0);
+    let mut w = list(cx, Scenario::Plain, ViewMode::Rows);
+    let of = |i: usize, t: &Torrent, fast: u64| {
+        let mut t = t.clone();
+        (t.info_hash, t.name) = (format!("{i:040x}"), format!("Archive {i:03}"));
+        t.down_bps = if i == 0 { fast } else { 1000 + i as u64 };
+        t
+    };
+    let many = move |fast: u64| {
+        move |all: &mut Vec<Torrent>| {
+            let t = all.iter().find(|t| t.state == StateName::Downloading).unwrap().clone();
+            *all = (0..200).map(|i| of(i, &t, fast)).collect();
+        }
+    };
+    w.engine_says(many(9_000_000));
+    w.update_model(|m, cx| m.set_sort(SortKey::Speed, cx));
+    w.frames(1);
+    let at = w.row("Archive 000").center();
+    w.cx.simulate_click(at, Modifiers::none());
+    w.point_at(point(px(20.), px(20.)));
+    w.keys("down home");
+    noon_and(10);
+    w.engine_says(many(10));
+    assert_eq!(selected(&mut w), Some(format!("{:040x}", 0)));
+    let list = w.at("list-scroll".into()).unwrap();
+    let row = w.row("Archive 000");
+    assert!(row.top() >= list.top() && row.bottom() <= list.bottom() + px(1.), "{row:?} in {list:?}");
+}
+
+/// Del goes on down the list: the row that took the removed one's place is selected.
+#[gpui_kit::test]
+fn the_next_row_is_selected_after_a_removal(cx: &mut TestAppContext) {
+    let mut w = list(cx, Scenario::Plain, ViewMode::Rows);
+    let names = w.names();
+    let at = w.row(&names[1]).center();
+    w.cx.simulate_click(at, Modifiers::none());
+    let gone = selected(&mut w).unwrap();
+    w.engine_says(move |all| all.retain(|t| t.info_hash != gone));
+    let next = w.named(&names[2]);
+    assert_eq!(selected(&mut w), Some(next));
+    // The last one: the one above it.
+    w.keys("end");
+    let gone = selected(&mut w).unwrap();
+    w.engine_says(move |all| all.retain(|t| t.info_hash != gone));
+    let last = w.names().pop().unwrap();
+    let last = w.named(&last);
+    assert_eq!(selected(&mut w), Some(last));
 }

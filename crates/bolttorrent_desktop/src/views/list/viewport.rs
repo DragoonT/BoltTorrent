@@ -120,6 +120,12 @@ impl Steps {
         (start..end, self.top(start), self.height() - self.top(end))
     }
 
+    /// Whether line `i` is in sight, all of it.
+    pub fn seen(&self, scroll: &ScrollHandle, i: usize) -> bool {
+        let y = -scroll.offset().y.as_f32();
+        self.top(i) >= y - 0.5 && self.top(i + 1) <= y + scroll.bounds().size.height.as_f32() + 0.5
+    }
+
     /// Scrolls the least that brings line `i` in sight.
     pub fn reveal(&self, scroll: &ScrollHandle, i: usize) {
         let (top, bottom) = (self.top(i), self.top(i + 1));

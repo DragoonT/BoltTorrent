@@ -87,6 +87,7 @@ impl ListView {
     ) -> AnyElement {
         let mut list = div()
             .id("list-scroll")
+            .debug_selector(|| "list-scroll".into())
             .flex_1()
             .min_h_0()
             .overflow_y_scroll()

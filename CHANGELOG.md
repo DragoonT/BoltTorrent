@@ -24,6 +24,9 @@ items into the signed update file. -->
   in sight. “Play in your player” is one of them now.
 - A torrent in error has the whole width for its sentence and a “Fix” button that opens “What to fix”. The table names
   the cause in its narrow column: “not enough space on the disk” instead of the beginning of the sentence.
+- Rows keep their places while the pointer is over the list or a menu is open: sorted by speed they no longer swap
+  under your hand, and a row you pause stays put. The order settles when the pointer leaves or rests.
+- After you remove a torrent, the next one in the list is selected.
 
 ### Fixed
 

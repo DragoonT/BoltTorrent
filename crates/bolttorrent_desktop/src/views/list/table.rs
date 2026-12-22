@@ -1290,6 +1290,7 @@ impl ListView {
         let foot = (l.totals && f.total.n > 1).then(|| self.render_foot(f, picked, &look, p));
         let mut body = div()
             .id("list-scroll")
+            .debug_selector(|| "list-scroll".into())
             .flex_1()
             .min_h_0()
             .overflow_y_scroll()

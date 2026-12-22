@@ -7,6 +7,7 @@
 
 pub(crate) mod actions;
 mod bar;
+mod calm;
 mod columns;
 pub(crate) mod dht_search;
 pub(crate) mod find;
@@ -23,14 +24,14 @@ use std::{
     cell::RefCell,
     collections::{HashMap, HashSet},
     rc::Rc,
-    time::UNIX_EPOCH,
+    time::{Instant, UNIX_EPOCH},
 };
 
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::{
     AnyElement, App, AppContext as _, Bounds, ClickEvent, Context, Div, Entity,
     FocusHandle, Focusable as _, FontWeight, InteractiveElement as _, IntoElement, MouseButton,
-    MouseDownEvent, ParentElement as _, Pixels, Point, Render, ScrollHandle, SharedString,
+    MouseDownEvent, MouseMoveEvent, ParentElement as _, Pixels, Point, Render, ScrollHandle, SharedString,
     StatefulInteractiveElement as _, Styled as _, Subscription, TextRun, Window,
     actions, anchored, canvas, deferred, div, font, point, prelude::FluentBuilder as _, px,
 };
@@ -290,7 +291,15 @@ pub struct ListView {
     scroll: ScrollHandle,
     /// The steady order (hashes) and what it was worked out for.
     order: Vec<usize>,
-    order_for: Option<(Option<Kind>, Order, GroupBy, u64)>,
+    order_for: Option<calm::For>,
+    /// The selected torrent of the last frame.
+    cursor: Option<String>,
+    /// The downloads in the order of the queue, as the steady order has them.
+    queue_was: Vec<String>,
+    /// The pointer over the rows: while it aims they keep their places (`calm.rs`).
+    hand: calm::Hand,
+    /// What the rows of the last frame were filtered by.
+    shown_for: (Filter, Cat, String),
     /// The table's groups: that of each torrent of `order`, their names, the folded ones.
     group_at: Vec<usize>,
     group_names: Vec<String>,
@@ -363,6 +372,10 @@ impl ListView {
             scroll: ScrollHandle::new(),
             order: Vec::new(),
             order_for: None,
+            cursor: None,
+            queue_was: Vec::new(),
+            hand: calm::Hand::default(),
+            shown_for: (Filter::All, Cat::All, String::new()),
             group_at: Vec::new(),
             group_names: Vec::new(),
             folded: HashSet::new(),
@@ -576,27 +589,73 @@ impl ListView {
             }
             h.finish()
         };
-        let key = (scope, order, by, stamp);
-        if self.order_for != Some(key) {
+        let set = {
+            use std::hash::{Hash as _, Hasher as _};
+            let mut h = std::hash::DefaultHasher::new();
+            for t in &f.all {
+                t.info_hash.hash(&mut h);
+            }
+            h.finish()
+        };
+        let now_for = calm::For {
+            asked: (scope, order, by, lang() as u8),
+            set,
+            values: stamp,
+        };
+        let holds = self.popup.is_some()
+            || cx.has_active_drag()
+            || self.hand.holds(self.hovered.is_some(), Instant::now());
+        let mut stale = now_for.stale(self.order_for, holds);
+        if !stale
+            && order.by == SortKey::State
+            && self.order_for.is_some_and(|was| was.values != stamp)
+        {
+            // It is held, but a place in the queue is what somebody asked for just now.
+            stale = calm::queue_moved(
+                &self.queue_was,
+                queue::line(&f.all).into_iter().map(|t| t.info_hash.as_str()),
+            );
+        }
+        // Who moves by the keys keeps the row in sight when it takes another place.
+        let follow = stale && self.kbd && f.selected.as_deref().is_some_and(|h| self.seen(h));
+        if stale {
             let sorted = ordered(&f.all, scope, order);
             let (rows, at, names) = gathered(&sorted, by, order.turned, f.now);
-            if self.order_for.is_some_and(|k| k.2 != by) {
+            if self.order_for.is_some_and(|k| k.asked.2 != by) {
                 self.folded.clear();
             }
             self.order = sort::indices(&f.all, &rows);
             (self.group_at, self.group_names) = (at, names);
-            self.order_for = Some(key);
+            self.order_for = Some(now_for);
+            self.queue_was.clear();
+            if order.by == SortKey::State {
+                self.queue_was
+                    .extend(queue::line(&f.all).into_iter().map(|t| t.info_hash.clone()));
+            }
+        }
+        if follow {
+            self.scrolled_to = None;
         }
         f.queue = queue_numbers(&f.all).into_iter().collect();
         let text = f.search.trim().to_lowercase();
         let query = crate::views::list::find::Query::new(&text);
+        // A row that has just left the filter's group (paused under «Активные») keeps its place
+        // too while the hand is over the list: the next one would slide under it.
+        let shown_for = (filter, self.cat.clone(), text.clone());
+        let stays: HashSet<String> = if holds && self.shown_for == shown_for && shown_for.0 != Filter::All {
+            self.rows.iter().cloned().collect()
+        } else {
+            HashSet::new()
+        };
+        self.shown_for = shown_for;
         let passing: Vec<(usize, &Torrent)> = self
             .order
             .iter()
             .enumerate()
             .map(|(k, &i)| (k, f.all[i]))
             .filter(|(_, t)| {
-                passes_in(scope, filter, t) && self.cat.passes(t) && query.matches(t)
+                stays.contains(&t.info_hash)
+                    || passes_in(scope, filter, t) && self.cat.passes(t) && query.matches(t)
             })
             .collect();
         f.groups = self
@@ -637,6 +696,18 @@ impl ListView {
             ViewMode::Table => (table::row_h(scale), table::group_h(scale)),
         };
         self.steps = viewport::Steps::new(f.lines.len(), row, low, heads);
+        // The selected torrent was removed: the row that took its place is selected, so that Del
+        // goes on down the list.
+        let was = std::mem::replace(&mut self.cursor, f.selected.clone());
+        if f.selected.is_none()
+            && let Some(was) = was
+            && self.model.read(cx).torrent(&was).is_none()
+            && let Some(next) = heir(&self.rows, &was, &f.rows)
+        {
+            self.model.update(cx, |m, cx| m.select(Some(next.clone()), cx));
+            self.cursor = Some(next.clone());
+            f.selected = Some(next);
+        }
         crate::views::list::sort::update_rows(&mut self.rows, &f.rows);
         if f.rows.len() < f.all.len() {
             self.model.update(cx, |m, cx| {
@@ -646,6 +717,18 @@ impl ListView {
             });
         }
         f
+    }
+
+    fn let_go_of(&mut self, cx: &mut Context<Self>) {
+        self.hand.let_go();
+        cx.notify();
+    }
+
+    /// Whether the row of `hash` was in sight in the last frame.
+    fn seen(&self, hash: &str) -> bool {
+        let row = self.rows.iter().position(|h| h == hash);
+        let line = row.map(|i| groups::line_of(&self.lines, i).unwrap_or(i));
+        line.is_some_and(|i| self.steps.seen(&self.scroll, i))
     }
 
     // ---- engine calls (`actions`, shared with the Classic table) ----------------------------
@@ -2408,6 +2491,15 @@ fn row_height() -> f32 {
     theme::row_h(theme::grow(theme::fit().tablo_row))
 }
 
+/// The row that stands where `gone` stood among the rows `was`: the next one that is still there,
+/// else the last one before it.
+fn heir(was: &[String], gone: &str, now: &[&Torrent]) -> Option<String> {
+    let i = was.iter().position(|h| h == gone)?;
+    let here: HashSet<&str> = now.iter().map(|t| t.info_hash.as_str()).collect();
+    let near = was[i..].iter().chain(was[..i].iter().rev());
+    near.into_iter().find(|h| here.contains(h.as_str())).cloned()
+}
+
 /// The categories of the open tab: those of Settings, then those only torrents have.
 fn categories(m: &AppModel) -> Vec<String> {
     let mut cats: Vec<String> = m
@@ -2794,9 +2886,16 @@ impl Render for ListView {
                     MouseButton::Left,
                     cx.listener(|this, _, window, cx| {
                         this.kbd = false;
+                        this.hand.press();
                         window.focus(&this.focus, cx);
                     }),
                 )
+                // Before the row's own buttons, which keep the press to themselves.
+                .capture_any_mouse_up(cx.listener(|this, _, _, cx| this.let_go_of(cx)))
+                .on_mouse_up_out(MouseButton::Left, cx.listener(|this, _, _, cx| this.let_go_of(cx)))
+                .on_mouse_move(cx.listener(|this, ev: &MouseMoveEvent, _, _| {
+                    this.hand.moves(ev.pressed_button.is_some(), Instant::now());
+                }))
                 .on_action(cx.listener(|this, _: &SelectPrev, _, cx| this.step(false, false, cx)))
                 .on_action(cx.listener(|this, _: &SelectNext, _, cx| this.step(true, false, cx)))
                 .on_action(cx.listener(|this, _: &ExtendPrev, _, cx| this.step(false, true, cx)))
