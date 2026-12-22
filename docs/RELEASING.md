@@ -234,8 +234,8 @@ signed with the **old** key; sign the following ones with the new key, and remov
 computer, laid out like GitHub's (`/releases/latest/download/bolttorrent-update.json`,
 `/releases/download/v2.2.0/bolttorrent-setup.exe`). Only `127.0.0.1` is accepted, and the signature is
 checked all the same. `tools\update-test.ps1` does the whole round in a folder of its own, off screen:
-installs one version, serves a higher one and watches the first become the second. `tools\mac-update-test.ps1 -Key <file>` does
-the same on a Mac over ssh, with a test app of its own identifier; `-All` in `/Applications` too.
+installs one version, serves a higher one and watches the first become the second. `tools/mac/update-test.sh` is the same for a Mac,
+with a test app of its own identifier; it says how.
 
 ## After the repository is created
 
