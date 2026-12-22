@@ -257,6 +257,15 @@ async fn a_duplicate_merges_its_trackers_when_asked() {
         "{err:#}"
     );
 
+    // Asked for this once, with the setting off: a tracker of its own.
+    let asked = |merge, magnet| bolttorrent_core::AddRequest {
+        opts: AddOptions { merge_trackers: Some(merge), ..AddOptions::default() },
+        ..paused(Source::Magnet(magnet))
+    };
+    let once = magnet.replace("extra.", "once.");
+    assert_eq!(engine.add_request(asked(true, once)).await.unwrap(), hash);
+    assert_eq!(engine.trackers(&hash).unwrap().len(), 2);
+
     engine
         .set_adding(AddingSettings {
             merge_trackers: true,
@@ -264,6 +273,7 @@ async fn a_duplicate_merges_its_trackers_when_asked() {
         })
         .await
         .unwrap();
+    engine.add_request(asked(false, magnet.clone())).await.unwrap_err();
     let again = engine
         .add_request(paused(Source::Magnet(magnet)))
         .await
@@ -279,7 +289,7 @@ async fn a_duplicate_merges_its_trackers_when_asked() {
         urls.iter().any(|u| u.contains("extra.bolttorrent-test")),
         "{urls:?}"
     );
-    assert_eq!(urls.len(), 2, "the torrent's own tracker stays: {urls:?}");
+    assert_eq!(urls.len(), 3, "the torrent's own tracker stays: {urls:?}");
     assert_eq!(engine.snapshot().torrents.len(), 1);
     engine.shutdown().await;
 }

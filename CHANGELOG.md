@@ -177,6 +177,8 @@ items into the signed update file. -->
 - When a torrent has many files, its folders start closed, so a season is ticked with one click. The magnifier above
   the files (Ctrl+F) finds them as you type, by a part of the name, *.mkv or /regex/, and “Only these” ticks what it
   found.
+- A torrent that is already in the list opens a dialog that says how far along it is and leads to it. When it brings
+  trackers the one in the list does not have, you can add them there with one button.
 
 ### Fixed
 

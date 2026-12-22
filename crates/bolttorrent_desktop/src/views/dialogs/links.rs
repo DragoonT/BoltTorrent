@@ -21,7 +21,10 @@ use crate::{
     views::dialogs::{
         Btn, DialogFocus, Frame, Menus, Shown, Size, btn, check, dialog, field, field_err,
         folder_box,
-        gate::{link_source, opts, remember_folder_check},
+        gate::{
+            here::{show_action, tell_it_is_here},
+            link_source, opts, remember_folder_check,
+        },
         hint, input_frame, note, select, wait,
     },
 };
@@ -64,6 +67,17 @@ fn unescaped(s: &str, plus: bool) -> String {
         out.push(hex.unwrap_or(if plus && b == b'+' { b' ' } else { b }));
     }
     String::from_utf8_lossy(&out).trim().to_owned()
+}
+
+/// The hosts of the trackers a magnet names (`tr=`).
+pub fn tracker_hosts(link: &str) -> Vec<String> {
+    let urls = link.split(['?', '&']).filter_map(|p| p.strip_prefix("tr="));
+    let hosts = urls.filter_map(|u| {
+        let url = unescaped(u, false);
+        let host = url.split_once("://")?.1.split(['/', ':', '?']).next()?;
+        (!host.is_empty()).then(|| host.to_owned())
+    });
+    hosts.collect()
 }
 
 /// A link shortened for a line of text: the name of a magnet (`dn=`), else its start.
@@ -117,8 +131,14 @@ fn may_add(p: &Preview, merge: bool) -> anyhow::Result<()> {
     Ok(())
 }
 
+/// Whether a torrent of the list takes the trackers of this one: with `merge` (`merges`) on, a
+/// download, and never a private one.
+pub fn merges_into(p: &Preview, merge: bool) -> bool {
+    merge && p.already == Some(Kind::Intake) && !p.private
+}
+
 /// "Merge trackers" lets a link to a download already here add its trackers to it.
-fn merges(m: &AppModel) -> bool {
+pub fn merges(m: &AppModel) -> bool {
     m.snap
         .as_deref()
         .is_some_and(|s| s.settings.adding.merge_trackers)
@@ -136,20 +156,29 @@ pub async fn add_found(
 ) -> bool {
     let link = req.source.clone();
     let (b, merge) = model.read_with(cx, |m, _| (m.backend(), merges(m)));
-    let result: anyhow::Result<(String, bool)> = async {
+    let result: anyhow::Result<(Preview, Option<String>)> = async {
         let p = found?;
-        may_add(&p, merge)?;
-        b.add(req).await?;
-        let already = p.already.is_some();
-        Ok((super::quick::added_text(&p.name, already), !already))
+        if p.already.is_some() && !merges_into(&p, merge) {
+            return Ok((p, None));
+        }
+        let hash = b.add(req).await?;
+        Ok((p, Some(hash)))
     }
     .await;
-    let added = matches!(result, Ok((_, true)));
+    let added = matches!(&result, Ok((p, Some(_))) if p.already.is_none());
     model.update(cx, |m, cx| {
         m.dismiss(said, cx);
         let e = match result {
-            Ok((text, _)) => {
-                m.toast(text, ToastTone::Ok, None, None, cx);
+            Ok((p, None)) => return tell_it_is_here(m, &p.name, p.info_hash, cx),
+            Ok((p, Some(hash))) => {
+                crate::views::have::added(m, &link, &hash);
+                if added {
+                    let words = crate::model_toasts::added_words;
+                    m.toast_joined("added", p.name, ToastTone::Ok, None, None, words, cx);
+                } else {
+                    let text = super::quick::merged_text(&p.name);
+                    m.toast(text, ToastTone::Ok, None, Some(show_action(hash)), cx);
+                }
                 return;
             }
             Err(e) => e,
@@ -809,6 +838,8 @@ mod tests {
             "Фильм 100%"
         );
         assert_eq!(name_in("magnet:?xt=urn:btih:aa"), None);
+        let tr = "magnet:?tr=udp%3A%2F%2Fa.org%3A1337%2Fannounce&dn=x&tr=http://b.org/ann";
+        assert_eq!(tracker_hosts(tr), ["a.org", "b.org"]);
         let name = |s: Source| name_of(&s);
         assert_eq!(name(Source::Magnet("magnet:?dn=A+B".into())), "A B");
         assert_eq!(name(Source::File("C:\\dl\\Фильм.TORRENT".into())), "Фильм");

@@ -45,6 +45,8 @@ mod names;
 mod folder;
 /// The folders it offers: the last ones, the categories' («Недавние папки»).
 mod folder_menu;
+/// A torrent that is in the list already.
+pub(super) mod here;
 /// The download's own folder and its name.
 mod root;
 
@@ -680,6 +682,9 @@ impl GateView {
     }
 
     fn start(&mut self, cx: &mut Context<Self>) {
+        if self.preview.as_ref().is_some_and(|p| p.already.is_some()) {
+            return self.show_twin(cx);
+        }
         if self.can_start_early() {
             return self.start_early(cx);
         }
@@ -716,11 +721,8 @@ impl GateView {
             },
         };
         let from = req.source.clone();
-        // Already here, with "merge trackers" on: the add only merges the trackers.
-        let merging = p.already.is_some();
         // A folder chosen by hand is kept for the next time once the torrent is in.
         let keep = (!air
-            && !merging
             && self.by_hand
             && self.model.read(cx).prefs.remembers_download_folder())
         .then(|| req.folder.clone());
@@ -745,18 +747,13 @@ impl GateView {
             });
             let Some(hash) = hash else { return };
             let text = match (lang(), air) {
-                _ if merging => match lang() {
-                    Lang::En => format!("“{}” is already here — its trackers were merged", p.name),
-                    Lang::Ru => format!("«{}» уже есть — трекеры объединены", p.name),
-                },
                 (Lang::En, true) => {
                     format!("“{}” — checking the files, then seeding through the VPN", p.name)
                 }
                 (Lang::Ru, true) => {
                     format!("«{}» — проверяем файлы и раздаём через VPN", p.name)
                 }
-                (Lang::En, false) => format!("“{}” — added", p.name),
-                (Lang::Ru, false) => format!("«{}» — торрент добавлен", p.name),
+                (_, false) => String::new(),
             };
             let same_gate = this
                 .update(cx, |this, _| this.gate_gen == gate_gen)
@@ -771,7 +768,13 @@ impl GateView {
                     m.set_mode(kind, cx);
                     m.select(Some(hash.clone()), cx);
                 }
-                m.toast(text, ToastTone::Ok, None, crate::views::have::show_action(m, &hash), cx);
+                let show = crate::views::have::show_action(m, &hash);
+                if air {
+                    m.toast(text, ToastTone::Ok, None, show, cx);
+                } else {
+                    let words = crate::model_toasts::added_words;
+                    m.toast_joined("added", p.name.clone(), ToastTone::Ok, None, show, words, cx);
+                }
             });
         })
         .detach();
@@ -1157,6 +1160,7 @@ impl Render for GateView {
         let gate = self.model.read(cx).gate.clone();
         let opened = self.focus.sync(gate.is_some(), window, cx);
         self.ensure_inputs(window, cx);
+        self.after_space(cx);
         self.names_for_pictures(window, cx);
         self.look_there(cx);
         let mut fresh = opened;
@@ -1196,14 +1200,6 @@ impl Render for GateView {
         let p = tinted(&theme::colors(cx), self.kind);
         let air = self.kind == Kind::Air;
 
-        // "Merge trackers": a torrent already here can be added again for its trackers (not a
-        // private one, as in qBittorrent).
-        let merge_on = self
-            .model
-            .read(cx)
-            .snap
-            .as_deref()
-            .is_some_and(|s| s.settings.adding.merge_trackers);
         let choice = self.model.read(cx).air_on();
         let (link_up, adapter, categories) = {
             let m = self.model.read(cx);
@@ -1243,11 +1239,11 @@ impl Render for GateView {
                 .as_ref()
                 .is_some_and(|c| c.files_found == c.files_total);
         let already = preview.as_ref().and_then(|p| p.already);
-        // The engine merges only into a download of Intake, never across the two networks.
-        let merging = already == Some(Kind::Intake)
-            && !air
-            && merge_on
-            && !preview.as_ref().is_some_and(|p| p.private);
+        let gives_trackers = !air && {
+            let link = self.source.as_ref().map_or("", |s| s.key());
+            let twin = self.twin(self.model.read(cx));
+            twin.zip(preview.as_ref()).is_some_and(|(t, p)| here::brings_trackers(p, link, t))
+        };
         let refused = self.folder_refuses();
         let early = self.can_start_early() && !self.folder.is_empty() && !refused;
         let ready = early
@@ -1255,7 +1251,8 @@ impl Render for GateView {
             && !self.loading
             && !self.busy
             && if already.is_some() {
-                merging
+                // It leads to the one that is there.
+                true
             } else if air {
                 air_ready
             } else {
@@ -1268,8 +1265,7 @@ impl Render for GateView {
         // Beside the button only what the head of the dialog has not said: that not all of it is
         // downloaded, that something stands in the way.
         let mut summary = String::new();
-        if let Some(pv) = &preview {
-            let _ = pv;
+        if preview.is_some() && already.is_none() {
             if !air {
                 let (n, all) = (chosen.len(), files.len());
                 summary = match lang() {
@@ -1304,7 +1300,7 @@ impl Render for GateView {
         let missing = self.missing_room().filter(|_| !air && already.is_none());
         if let Some(b) = missing {
             summary = match lang() {
-                Lang::En => format!("{} too little space", bytes(b)),
+                Lang::En => format!("{} short", bytes(b)),
                 Lang::Ru => format!("Не хватает {}", bytes(b)),
             };
         }
@@ -1337,7 +1333,7 @@ impl Render for GateView {
             scroll_body().child(self.render_source(&p, window, cx))
         } else {
             let mut b = div().flex_shrink_0().flex().flex_col();
-            if choice {
+            if choice && already.is_none() {
                 let adapter = adapter.unwrap_or_else(|| L("the adapter", "адаптер").to_owned());
                 b = b.child(
                     div()
@@ -1354,34 +1350,8 @@ impl Render for GateView {
             if let Some(e) = &self.error {
                 b = b.child(self.render_error(e, &p, cx));
             }
-            if let Some(k) = already {
-                let here = if k == Kind::Air {
-                    L(
-                        "This torrent is already seeded through the VPN.",
-                        "Эта раздача уже идёт через VPN.",
-                    )
-                } else {
-                    L(
-                        "This torrent is already in the list.",
-                        "Эта раздача уже есть в списке.",
-                    )
-                };
-                let more = if merging {
-                    L(
-                        " Its new trackers will be added to the ones it has.",
-                        " Новые трекеры добавятся к тем, что у неё есть.",
-                    )
-                } else if merge_on {
-                    L(
-                        " The trackers of a private torrent are not merged.",
-                        " Трекеры закрытой раздачи не объединяются.",
-                    )
-                } else {
-                    ""
-                };
-                b = b.child(note(true, format!("{here}{more}"), &p));
-            }
-            let known = preview.is_some() && !self.loading;
+            b = b.children(self.render_twin(&p, cx));
+            let known = preview.is_some() && !self.loading && already.is_none();
             if air && known {
                     let small: SharedString = match &check_res {
                         None => L(
@@ -1446,7 +1416,7 @@ impl Render for GateView {
                         &p,
                     ));
             }
-            if !air {
+            if !air && already.is_none() {
                     b = b.child(self.render_folder(&p, cx));
                 // Over the files: under them the line was cut by the buttons in every longer torrent.
                 b = b.child(self.opts_header(self.opts_open, &p, cx));
@@ -1477,6 +1447,7 @@ impl Render for GateView {
             let mut f = vec![
                 div()
                     .flex_1()
+                    .min_w_0()
                     .text_size(theme::fs(13.))
                     .font_features(theme::tnum())
                     .text_color(if missing.is_some() { p.red } else { p.text_2 })
@@ -1485,6 +1456,17 @@ impl Render for GateView {
                     .children(self.names_line(&p))
                     .into_any_element(),
             ];
+            if missing.is_some() {
+                let words = L("Free up space…", "Освободить место…");
+                f.push(
+                    btn("g-space", Btn::Quiet, Size::Md, None, words, false, &p)
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            let disk = crate::views::fixes::disk_of(&this.folder);
+                            this.model.update(cx, |m, cx| m.open_space(Some(disk), cx));
+                        }))
+                        .into_any_element(),
+                );
+            }
             if waiting > 0 {
                 f.push(
                     btn(
@@ -1502,6 +1484,20 @@ impl Render for GateView {
                     .into_any_element(),
                 );
             }
+            if gives_trackers {
+                let words = L("Add new trackers", "Добавить новые трекеры");
+                f.push(
+                    btn("g-trackers", Btn::Ghost, Size::Md, None, words, self.busy, &p)
+                        .tooltip(tip(L(
+                            "The torrent in the list also asks the trackers it does not have yet",
+                            "Раздача из списка будет спрашивать и трекеры, которых у неё ещё нет",
+                        )))
+                        .when(!self.busy, |b| {
+                            b.on_click(cx.listener(|this, _, _, cx| this.give_trackers(cx)))
+                        })
+                        .into_any_element(),
+                );
+            }
             f.push(
                 btn(
                     "g-cancel",
@@ -1517,8 +1513,8 @@ impl Render for GateView {
             );
             let label = if self.busy {
                 L("Starting…", "Запускаем…")
-            } else if merging {
-                L("Merge trackers", "Объединить трекеры")
+            } else if already.is_some() {
+                L("Show in the list", "Показать в списке")
             } else if air {
                 L("Seed", "Раздать")
             } else if self.start_now {
@@ -1531,7 +1527,11 @@ impl Render for GateView {
                     "g-start",
                     Btn::Primary,
                     Size::Lg,
-                    Some(if air { glyph::AIR } else { glyph::INTAKE }),
+                    match (already, air) {
+                        (Some(_), _) => None,
+                        (None, true) => Some(glyph::AIR),
+                        (None, false) => Some(glyph::INTAKE),
+                    },
                     label,
                     !ready,
                     &p,

@@ -125,6 +125,10 @@ fn the_folder_says_whether_the_ticked_files_fit(cx: &mut TestAppContext) {
     // The demo's C: has 38 GB free.
     start_in(&mut w, "C:\\Users\\you\\Films");
     assert!(w.drawn("g-short"), "50 GB do not fit");
+    w.click_at("g-space");
+    assert!(w.read(|m| m.space_open && m.space_disk.as_deref() == Some("C:") && m.gate.is_some()));
+    w.update_model(|m, cx| m.close_space(cx));
+    w.frames(2);
     w.click_on("g-file-1");
     assert!(!w.drawn("g-short"), "30 GB do");
     w.click_on("g-file-1");
@@ -235,4 +239,33 @@ fn seasons_are_ticked_and_episodes_found(cx: &mut TestAppContext) {
     let files = futures::executor::block_on(w.read(|m| m.backend()).files(&hash)).unwrap();
     let taken = files.iter().filter(|f| f.included).count();
     assert_eq!(taken, 14, "two seasons without their third episodes");
+}
+
+/// One that is in the list already: said with how far along it is, and the button leads to it.
+/// Its trackers can be given to the one that is there, and are asked for only when they are new.
+#[gpui_kit::test]
+fn a_torrent_of_the_list_is_shown_there(cx: &mut TestAppContext) {
+    for look in [Look::Tablo, Look::Classic] {
+        let mut w = open(cx, look);
+        let hash = w.download("Arch");
+        let name = w.read(|m| m.torrent(&hash).unwrap().original_name.clone());
+        w.update_model(|m, cx| m.select(None, cx));
+        let magnet = |tr: &str| {
+            let name = name.replace(' ', "+");
+            Source::Magnet(format!("magnet:?xt=urn:btih:{}&dn={name}{tr}", "3".repeat(40)))
+        };
+        let count = w.names().len();
+        w.add_dialog(Kind::Intake, magnet(""), "g-twin");
+        assert!(!w.drawn("g-folder") && !w.drawn("g-dir-root"), "{look:?}: nothing to choose");
+        w.click_at("g-trackers");
+        w.wait(|m| m.gate.is_none());
+        assert_eq!(w.names().len(), count, "{look:?}");
+        assert!(w.read(|m| m.toasts.iter().any(|t| t.action.is_some())), "{look:?}");
+        // The demo's one is known now: only the way to it is left, and Enter takes it.
+        w.add_dialog(Kind::Intake, magnet("&dn=x"), "g-twin");
+        assert!(!w.drawn("g-trackers"), "{look:?}");
+        w.keys("enter");
+        w.wait(|m| m.gate.is_none());
+        assert_eq!(w.read(|m| m.selected.get(Kind::Intake).clone()), Some(hash), "{look:?}");
+    }
 }

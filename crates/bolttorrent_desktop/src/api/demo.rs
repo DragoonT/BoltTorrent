@@ -2531,6 +2531,16 @@ impl State {
             }
             self.previews.insert(key.clone(), t);
         }
+        // What the list has by the same name is the same torrent; it has other trackers here.
+        let name = self.previews[&key].t.name.clone();
+        let twin = self.torrents.iter().find(|x| x.t.original_name == name);
+        let twin = twin.map(|x| (x.t.info_hash.clone(), x.t.kind));
+        if let Some((hash, _)) = &twin
+            && let Some(t) = self.previews.get_mut(&key)
+        {
+            t.t.info_hash.clone_from(hash);
+        }
+        let already = twin.map(|(_, kind)| kind);
         let t = &self.previews[&key];
         let files: Vec<PreviewFile> = t
             .files
@@ -2561,11 +2571,14 @@ impl State {
             name: t.t.name.clone(),
             total_bytes: t.t.total_bytes,
             private: false,
-            tracker_hosts: t.t.trackers.iter().map(|x| x.host.clone()).collect(),
+            tracker_hosts: match already {
+                Some(_) => vec!["open.example.org".into()],
+                None => t.t.trackers.iter().map(|x| x.host.clone()).collect(),
+            },
             // One file alone has no folder of its own; the demo makes no others like that.
             multi_file: files.len() != 1 || files[0].path.len() > 1,
             files,
-            already: None,
+            already,
             air,
             select_only: None,
             info_hash_v2: t.t.info_hash_v2.clone(),
@@ -2577,6 +2590,17 @@ impl State {
         let Some(mut t) = self.previews.remove(&key) else {
             bail!("Preview the torrent first");
         };
+        if let Some(there) = self.torrents.iter_mut().find(|x| x.t.info_hash == t.t.info_hash) {
+            let merge = req.opts.merge_trackers.unwrap_or(self.settings.adding.merge_trackers);
+            anyhow::ensure!(merge, "\"{}\" is already in the list", there.t.name);
+            if let Some(mut one) = there.t.trackers.first().cloned() {
+                one.host = "open.example.org".into();
+                there.t.trackers.push(one);
+            }
+            let hash = there.t.info_hash.clone();
+            self.emit();
+            return Ok(hash);
+        }
         t.t.kind = req.kind;
         t.hist = Hist {
             up: vec![0.0; self.hist.up.len()],

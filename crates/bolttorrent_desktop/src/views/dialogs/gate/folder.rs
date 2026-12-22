@@ -28,6 +28,8 @@ pub(super) struct Place {
     look: Option<DirLook>,
     /// Whether files can be made in the folders chosen while the dialog stands: each is tried once.
     tried: HashMap<String, bool>,
+    /// «Освободить место» lies over the dialog.
+    clearing: bool,
 }
 
 /// How a line about the folder reads.
@@ -75,6 +77,14 @@ impl GateView {
             });
         })
         .detach();
+    }
+
+    /// Back from «Освободить место»: there may be room now.
+    pub(super) fn after_space(&mut self, cx: &mut Context<Self>) {
+        let open = self.model.read(cx).space_open;
+        if std::mem::replace(&mut self.place.clearing, open) && !open {
+            self.look_at_folder(cx);
+        }
     }
 
     /// A new opening tries each folder anew.

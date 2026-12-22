@@ -193,6 +193,9 @@ pub struct AddOptions {
     /// are looked for and made under these names from the start. Intake only; one with `carried`
     /// has its names there.
     pub renames: BTreeMap<usize, Vec<String>>,
+    /// Already in the list: only its trackers join the ones it has there, as asked for by the user.
+    /// None: as `AddingSettings::merge_trackers` says. Never those of a private torrent.
+    pub merge_trackers: Option<bool>,
 }
 
 /// A torrent's past in another client: its dates and counters, its renamed files and its own

@@ -372,7 +372,7 @@ impl Shared {
             if existing.kind != Kind::Intake || req.kind != Kind::Intake {
                 return Ok(None);
             }
-            store.settings.adding.merge_trackers
+            req.opts.merge_trackers.unwrap_or(store.settings.adding.merge_trackers)
         };
         if !merge {
             return Ok(None);
