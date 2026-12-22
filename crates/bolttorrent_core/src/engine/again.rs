@@ -124,7 +124,10 @@ impl Engine {
 }
 
 impl Shared {
-    async fn download_again(&self, hash: &str) -> anyhow::Result<()> {
+    async fn download_again(self: &Arc<Self>, hash: &str) -> anyhow::Result<()> {
+        if self.directs.has(hash) {
+            return self.direct_again(hash).await;
+        }
         let _guard = self.op_lock.lock().await;
         let seed = self.seed(hash)?;
         ensure!(seed.kind == Kind::Intake, "Air only seeds and downloads nothing");

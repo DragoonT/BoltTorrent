@@ -516,9 +516,13 @@ struct Shared {
     kept: Mutex<Vec<undo::Kept>>,
     /// Issue #42: the checks of chosen files, waiting and under way, and what they found.
     file_checks: file_check::FileChecks,
+    /// Issue #46: files from http(s) links. Its locks are held alone, `live` before `list`.
+    directs: direct::Directs,
 }
 
 mod limits_api;
+/// Issue #46: files from http(s) links that are not torrents.
+mod direct;
 /// Issue #37: the torrent and peer journal, the DHT's statistics and its search by hand.
 mod journal_api;
 pub(crate) use journal_api::tell_event;
@@ -611,6 +615,7 @@ impl Engine {
             upload_bps: upload_limit(&cfg, &store.settings),
             download_bps: None,
         }));
+        let directs = direct::Directs::load(&data_dir);
         let read_cache = Arc::new(librqbit::ReadCache::new(store.settings.behaviour.read_cache()));
         let shared = Arc::new(Shared {
             cfg,
@@ -685,6 +690,7 @@ impl Engine {
             rotation: Mutex::new(Default::default()),
             kept: Mutex::new(Vec::new()),
             file_checks: Default::default(),
+            directs,
         });
         undo::sweep(&shared.data_dir, |hash| shared.seed(hash).is_ok());
         shared.recover_drops();
@@ -723,6 +729,16 @@ impl Engine {
 
     pub fn snapshot(&self) -> Arc<Snapshot> {
         self.shared.snap_tx.borrow().clone()
+    }
+
+    /// The snapshot without the direct downloads (issue #46), for what knows torrents only: the
+    /// Web API and the programs that speak to it, the achievements.
+    pub fn torrents_snapshot(&self) -> Arc<Snapshot> {
+        let snap = self.snapshot();
+        match snap.torrents_only() {
+            std::borrow::Cow::Borrowed(_) => snap,
+            std::borrow::Cow::Owned(torrents) => Arc::new(torrents),
+        }
     }
 
     pub fn subscribe(&self) -> watch::Receiver<Arc<Snapshot>> {
@@ -1435,6 +1451,9 @@ impl Engine {
     }
 
     pub fn files(&self, hash: &str) -> anyhow::Result<Vec<FileRow>> {
+        if let Some(files) = self.shared.direct_files(hash) {
+            return Ok(files);
+        }
         let seed = self.shared.seed(hash)?;
         let metadata = self.shared.metainfo(hash)?;
         let handle = torrent_handle(self.shared.session(seed.kind).as_ref(), hash);
@@ -1922,8 +1941,11 @@ impl Engine {
     }
 
     /// A magnet link with the torrent's name and its trackers (personal keys included: the
-    /// link is for the user to copy).
+    /// link is for the user to copy). Of a direct download (issue #46), the link it came from.
     pub fn magnet_link(&self, hash: &str) -> anyhow::Result<String> {
+        if let Some(link) = self.shared.direct_link(hash) {
+            return Ok(link);
+        }
         let mut link = self.bare_link(hash)?;
         let (seed, meta) = (self.shared.seed(hash)?, self.shared.metainfo(hash)?);
         for tracker in effective_trackers(&seed, &meta) {
@@ -1937,6 +1959,9 @@ impl Engine {
     /// through the DHT. An announce address may hold the owner's personal key, which no one can tell
     /// by looking at it, and the torrent may be in the list from the day it was made for a tracker.
     pub fn bare_link(&self, hash: &str) -> anyhow::Result<String> {
+        if let Some(link) = self.shared.direct_link(hash) {
+            return Ok(link);
+        }
         let seed = self.shared.seed(hash)?;
         let meta = self.shared.metainfo(hash)?;
         // BEP 52: a hybrid torrent has both hashes in its link; a pure v2 one only `btmh`.
@@ -2036,6 +2061,7 @@ impl Engine {
     }
 
     async fn finish_shutdown(&self) {
+        self.shared.finish_directs().await;
         let task = self.shared.supervisor.lock().take();
         if let Some(task) = task {
             let _ = task.await;
@@ -3637,13 +3663,7 @@ impl Shared {
     async fn load_url(&self, kind: Kind, url: &str) -> anyhow::Result<ResolvedMagnet> {
         let session = self.require_session(kind)?;
         let url = url.trim();
-        let cached = self
-            .urls
-            .lock()
-            .iter()
-            .find(|f| f.kind == kind && f.url == url && f.at.elapsed() < FETCHED_URL_LIFE)
-            .map(|f| f.bytes.clone());
-        if let Some(bytes) = cached {
+        if let Some(bytes) = self.fetched(kind, url) {
             return Ok(ResolvedMagnet {
                 bytes,
                 peers: Vec::new(),
@@ -3682,6 +3702,18 @@ impl Shared {
                 .map_err(|e| anyhow!("Could not download .torrent file: {}", sanitize(&format!("{e:#}"))))?,
         };
         drop(session);
+        self.keep_fetched(kind, url, bytes)
+    }
+
+    /// The .torrent this link gave a moment ago.
+    fn fetched(&self, kind: Kind, url: &str) -> Option<Bytes> {
+        (self.urls.lock().iter())
+            .find(|f| f.kind == kind && f.url == url && f.at.elapsed() < FETCHED_URL_LIFE)
+            .map(|f| f.bytes.clone())
+    }
+
+    /// Keeps what a link gave, from a preview to its add.
+    fn keep_fetched(&self, kind: Kind, url: &str, bytes: Bytes) -> anyhow::Result<ResolvedMagnet> {
         // A .torrent is a bencoded dictionary: anything else is most often a web page.
         ensure!(bytes.first() == Some(&b'd'), NOT_A_TORRENT);
         let meta = Metainfo::parse(&bytes)?;
@@ -4429,7 +4461,13 @@ impl Shared {
         Ok(())
     }
 
-    async fn remove(&self, hash: &str, delete_files: bool, attended: bool) -> anyhow::Result<()> {
+    async fn remove(self: &Arc<Self>, hash: &str, delete_files: bool, attended: bool) -> anyhow::Result<()> {
+        if self.directs.has(hash) {
+            let batch = self.remove_directs(vec![hash.to_owned()], delete_files, attended).await;
+            let left = batch.left.first().map(|(_, why)| anyhow!("{why}"));
+            batch.one()?;
+            return left.map_or(Ok(()), Err);
+        }
         // Taken before the list changes: closing the program then waits for the files too.
         let _in_flight = self.moves_in_flight.read().await;
         let deletion = {
@@ -4606,11 +4644,14 @@ impl Shared {
     }
 
     async fn set_disk_guard_paused(
-        &self,
+        self: &Arc<Self>,
         hash: &str,
         folder: &Path,
         paused: bool,
     ) -> anyhow::Result<bool> {
+        if self.directs.has(hash) {
+            return Ok(self.guard_direct(hash, folder, paused));
+        }
         let _guard = self.op_lock.lock().await;
         let session = self.session(Kind::Intake);
         if let Some(session) = &session {
@@ -4891,7 +4932,11 @@ impl Shared {
             .await
     }
 
-    async fn set_forced(&self, hash: &str, forced: bool) -> anyhow::Result<()> {
+    async fn set_forced(self: &Arc<Self>, hash: &str, forced: bool) -> anyhow::Result<()> {
+        if self.directs.has(hash) {
+            self.force_direct(hash, forced);
+            return Ok(());
+        }
         let _guard = self.op_lock.lock().await;
         if forced {
             self.check_soon(hash);
@@ -5383,6 +5428,7 @@ impl Shared {
         changed |= self.run_upload_rechecks().await;
         changed |= self.run_placing().await;
         self.run_motw();
+        self.run_directs();
         self.flush_sample();
         if changed {
             self.save_logged().await;
@@ -6223,6 +6269,14 @@ impl Shared {
             *down = down.saturating_add(row.down_speed_bps);
             rows.push(row);
         }
+        let directs = {
+            let held = self.store.lock().paused_sessions.contains(&Kind::Intake);
+            self.direct_rows(sessions.intake.is_some(), held)
+        };
+        for row in &directs {
+            total_down_speed_bps = total_down_speed_bps.saturating_add(row.down_speed_bps);
+            tab_speeds[1].1 = tab_speeds[1].1.saturating_add(row.down_speed_bps);
+        }
         let [air, intake] = tab_speeds.map(|(up, down)| up.max(down));
         if air.max(intake) > 0 {
             let local = chrono::DateTime::<chrono::Local>::from(now);
@@ -6248,7 +6302,9 @@ impl Shared {
             }
             store.trim_daily();
         }
+        // Of the torrents: a file from a link needs no loading and no check.
         let startup = self.startup(&intake_link, &rows);
+        rows.extend(directs);
         let telemetry = self.telemetry.lock();
         Snapshot {
             link,

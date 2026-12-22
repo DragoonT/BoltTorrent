@@ -28,6 +28,15 @@ impl Batch {
         self.failed.push((hash.to_owned(), format!("{error:#}")));
     }
 
+    pub(super) fn join(&mut self, other: Batch) {
+        self.done.extend(other.done);
+        self.unlimited.extend(other.unlimited);
+        self.past_limit.extend(other.past_limit);
+        self.own_pause.extend(other.own_pause);
+        self.failed.extend(other.failed);
+        self.left.extend(other.left);
+    }
+
     /// The answer of a command on one torrent: its failure, if any.
     pub fn one(self) -> anyhow::Result<Self> {
         match self.failed.into_iter().next() {
@@ -230,7 +239,31 @@ enum Step {
 }
 
 impl Shared {
+    /// Direct downloads (issue #46) and torrents, each their own way.
     pub(super) async fn pause_many(
+        self: &Arc<Self>,
+        which: Which,
+        paused: bool,
+        past_limit: PastLimit,
+    ) -> anyhow::Result<Batch> {
+        let all = matches!(which, Which::All(_));
+        let (directs, rest) = match which {
+            Which::One(hash) if self.directs.has(&hash) => (vec![hash], None),
+            Which::Picked(hashes) => {
+                let (directs, rest) = self.split_directs(hashes);
+                (directs, (!rest.is_empty()).then_some(Which::Picked(rest)))
+            }
+            Which::All(Some(Kind::Air)) | Which::One(_) => (Vec::new(), Some(which)),
+            Which::All(_) => (self.direct_ids(), Some(which)),
+        };
+        let mut batch = self.pause_directs(&directs, paused, all);
+        if let Some(which) = rest {
+            batch.join(self.pause_torrents(which, paused, past_limit).await?);
+        }
+        Ok(batch)
+    }
+
+    async fn pause_torrents(
         &self,
         which: Which,
         paused: bool,
@@ -451,11 +484,16 @@ impl Shared {
     }
 
     async fn remove_many(
-        &self,
+        self: &Arc<Self>,
         hashes: Vec<String>,
         delete_files: bool,
         attended: bool,
     ) -> anyhow::Result<Batch> {
+        let (directs, hashes) = self.split_directs(hashes);
+        let removed = self.remove_directs(directs, delete_files, attended).await;
+        if hashes.is_empty() {
+            return Ok(removed);
+        }
         // As in `remove`: closing the program waits for the files, which go without the lock.
         let _in_flight = self.moves_in_flight.read().await;
         let (mut batch, deletions) = self.take_off(hashes, delete_files, attended).await?;
@@ -465,6 +503,7 @@ impl Shared {
                 batch.left.push((hash, format!("{e:#}")));
             }
         }
+        batch.join(removed);
         Ok(batch)
     }
 

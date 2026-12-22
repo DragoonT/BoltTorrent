@@ -259,7 +259,7 @@ impl Backend for LiveBackend {
 
     fn preview(&self, source: Source, air_folder: Option<String>, kind: Kind) -> Call<Preview> {
         self.call(async move |s| {
-            s.preview(source.into(), air_folder.map(PathBuf::from), kind.into())
+            s.preview_any(source.into(), air_folder.map(PathBuf::from), kind.into())
                 .await
                 .map(Into::into)
         })
@@ -267,7 +267,7 @@ impl Backend for LiveBackend {
 
     fn add(&self, req: AddRequest) -> Call<String> {
         self.call(async move |s| {
-            s.add(core::AddRequest {
+            s.add_any(core::AddRequest {
                 source: req.source.into(),
                 kind: req.kind.into(),
                 folder: req.folder.into(),

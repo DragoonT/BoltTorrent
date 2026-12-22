@@ -56,6 +56,8 @@ mod dht_utils;
 mod error;
 pub mod file_info;
 mod file_ops;
+/// BoltTorrent (issue #46): a file over HTTP(S), read as it comes.
+mod http_get;
 /// BoltTorrent: the way of each HTTP client, never reqwest's own look at the environment.
 mod http_proxy;
 mod ip_ranges;
@@ -98,6 +100,7 @@ pub use create_torrent_file::{
     TorrentFormat, create_torrent,
 };
 pub use dht;
+pub use http_get::{HttpAnswer, get_local};
 pub use http_proxy::{EnvProxy, HttpRoute};
 pub use ip_ranges::IpRanges;
 pub use journal::{
@@ -106,6 +109,7 @@ pub use journal::{
 };
 pub use tracker_comms::TrackerOptions;
 pub use librqbit_core::Id20;
+pub use librqbit_core::speed_estimator::SpeedEstimator;
 pub use librqbit_dualstack_sockets as dualstack;
 pub use librqbit_core::spawn_utils::spawn as librqbit_spawn;
 pub use listen::{ListenerMode, ListenerOptions};

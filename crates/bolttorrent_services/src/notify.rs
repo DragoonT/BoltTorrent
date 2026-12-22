@@ -499,7 +499,10 @@ pub fn on_done(state: &Arc<AppState>, e: &Event) {
         crate::alerts::mail_done(state, row);
     }
     let not_moved = match (row, snap.settings.move_completed_to.as_ref()) {
-        (Some(t), Some(target)) if t.kind == Kind::Intake && !t.folder.starts_with(target) => {
+        // A direct download stays in the folder that was chosen for it.
+        (Some(t), Some(target))
+            if t.kind == Kind::Intake && t.direct.is_none() && !t.folder.starts_with(target) =>
+        {
             Some(target.clone())
         }
         _ => None,

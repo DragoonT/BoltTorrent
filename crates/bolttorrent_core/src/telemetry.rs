@@ -499,6 +499,21 @@ impl Telemetry {
         }
     }
 
+    /// What a direct download (issue #46) received since the last look: it counts with the
+    /// torrents' traffic, in the chart, the day and its own.
+    pub fn count_direct(&mut self, id: &str, name: &str, bytes: u64) {
+        let traffic = self.pending.entry(id.to_owned()).or_insert_with(|| PendingTraffic {
+            name: name.into(),
+            ..Default::default()
+        });
+        traffic.down = traffic.down.saturating_add(bytes);
+        traffic.disk = traffic.disk.saturating_add(bytes);
+    }
+
+    pub fn record_direct_event(&mut self, kind: EventKind, id: &str, name: &str, text: &str) {
+        self.push_event(kind, Some(Kind::Intake), Some((id, name)), text, unix_now());
+    }
+
     /// A look at Air's running session: the peers that connected since the last one, and the
     /// time it ran.
     pub fn count_air(&mut self, hours: &mut AirHours, incoming: u64, at_unix: u64) {

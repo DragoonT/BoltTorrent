@@ -2829,6 +2829,16 @@ impl Session {
         Ok(())
     }
 
+    pub(crate) fn http_client(&self) -> &reqwest::Client {
+        &self.reqwest_client
+    }
+
+    /// The adapter-only way out of a session bound to one.
+    #[cfg(any(windows, target_os = "macos"))]
+    pub(crate) fn bound_net(&self) -> Option<&crate::bound_net::BoundTrackerNet> {
+        self.bound_net.as_deref()
+    }
+
     /// The HTTP client for web seeds: the session's own, on the regular network (through
     /// the session's proxy if it has one). None in a session bound to a network device: its
     /// HTTP client resolves names through the system and would leave the device's route.

@@ -1200,6 +1200,8 @@ impl Achievements {
 /// Runs the rules over a snapshot, at most every 15 s unless `force`. Sends the window the new
 /// list when anything in it changed.
 pub fn watch(state: &Arc<AppState>, snap: &Snapshot, force: bool) {
+    // They are about torrents: a file from a link is none (issue #46).
+    let snap = &*snap.torrents_only();
     let ach = &state.achievements;
     let dt = {
         let mut inner = ach.inner.lock();

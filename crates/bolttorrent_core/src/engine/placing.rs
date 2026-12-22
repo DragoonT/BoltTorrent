@@ -617,7 +617,14 @@ impl Shared {
         self: &Arc<Self>,
         edits: Vec<TorrentMeta>,
     ) -> anyhow::Result<Batch> {
+        let (directs, edits): (Vec<_>, Vec<_>) =
+            edits.into_iter().partition(|e| self.directs.has(&e.hash));
+        let filed = self.set_direct_meta(directs);
+        if edits.is_empty() {
+            return Ok(filed);
+        }
         let (mut batch, moved) = self.set_meta_many(edits).await?;
+        batch.join(filed);
         let policy = self.store.lock().settings.adding.on_category_change;
         for (hash, category) in moved {
             let follows = self.seed(&hash).is_ok_and(|seed| {
@@ -639,6 +646,11 @@ impl Shared {
     ) -> anyhow::Result<()> {
         let before = self.auto_folders();
         self.set_categories(categories, &[]).await?;
+        let left: HashSet<String> = {
+            let store = self.store.lock();
+            store.settings.categories.iter().map(|c| c.name.clone()).collect()
+        };
+        self.refile_directs(|_, c| c.filter(|c| left.contains(c)));
         let policy = self.store.lock().settings.adding.on_category_folder_change;
         self.follow_changed(before, policy).await
     }
@@ -651,6 +663,9 @@ impl Shared {
         filed: Vec<Filed>,
     ) -> anyhow::Result<()> {
         self.set_categories(categories, &filed).await?;
+        self.refile_directs(|id, c| {
+            filed.iter().find(|f| f.info_hash == id).map(|f| f.category.clone()).or(c)
+        });
         let mut first_error = None;
         for f in filed.iter().filter(|f| f.auto_tmm) {
             let there = self
@@ -700,6 +715,12 @@ impl Shared {
                 return Err(e);
             }
         }
+        self.refile_directs(|_, c| {
+            c.map(|mut c| {
+                adding::rename_in(&mut c, from, to);
+                c
+            })
+        });
         self.publish();
         // A category without a folder of its own can be named by its folder ("Films/Old").
         let policy = self.store.lock().settings.adding.on_category_folder_change;

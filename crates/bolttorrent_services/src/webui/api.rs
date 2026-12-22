@@ -78,7 +78,7 @@ impl Ctx<'_> {
             .to_ascii_lowercase();
         self.state
             .engine
-            .snapshot()
+            .torrents_snapshot()
             .torrents
             .iter()
             .find(|t| t.info_hash.eq_ignore_ascii_case(&hash))
@@ -94,7 +94,7 @@ impl Ctx<'_> {
             .or_else(|| self.p.get("hash"))
             .or_else(|| self.p.get("ids"))
             .ok_or_else(|| bad("Missing required parameter: 'hashes'"))?;
-        let snap = self.state.engine.snapshot();
+        let snap = self.state.engine.torrents_snapshot();
         if raw.trim().eq_ignore_ascii_case("all") || raw.trim() == "*" {
             return Ok((
                 snap.torrents.iter().map(|t| t.info_hash.clone()).collect(),
@@ -380,7 +380,7 @@ async fn auth_call(ctx: &mut Ctx<'_>, name: &str) -> ApiResult {
 pub fn categories_json(state: &AppState) -> Map<String, Value> {
     state
         .engine
-        .snapshot()
+        .torrents_snapshot()
         .settings
         .categories
         .iter()
@@ -432,7 +432,7 @@ fn category_json(c: &bolttorrent_core::Category) -> Value {
 /// Every tag: those created through the WebAPI and those in use.
 pub fn all_tags(state: &AppState) -> Vec<String> {
     let mut tags = state.webui.tags.lock().clone();
-    for t in &state.engine.snapshot().torrents {
+    for t in &state.engine.torrents_snapshot().torrents {
         for tag in &t.tags {
             if !tags.iter().any(|x| x == tag) {
                 tags.push(tag.clone());
@@ -445,7 +445,7 @@ pub fn all_tags(state: &AppState) -> Vec<String> {
 
 /// (upload, download) limits in effect, bytes per second; 0 = none.
 pub fn global_limits(state: &AppState) -> (u64, u64, bool) {
-    let snap = state.engine.snapshot();
+    let snap = state.engine.torrents_snapshot();
     let s = &snap.settings;
     let quiet = s.speed_mode == SpeedMode::Quiet;
     let (up, down) = if quiet {
@@ -460,7 +460,7 @@ pub fn global_limits(state: &AppState) -> (u64, u64, bool) {
 /// (upload, download) limits of Quiet mode as they act, KiB/s, also while none is set: then the
 /// upload is held to config.toml's `quiet_upload_kib` and the download to its usual limit.
 pub fn quiet_limits(state: &AppState) -> (Option<u32>, Option<u32>) {
-    let snap = state.engine.snapshot();
+    let snap = state.engine.torrents_snapshot();
     let s = &snap.settings;
     let some = |k: Option<u32>| k.filter(|&k| k > 0);
     let up = s.alt.up_kib.unwrap_or_else(|| {
@@ -472,7 +472,7 @@ pub fn quiet_limits(state: &AppState) -> (Option<u32>, Option<u32>) {
 
 /// The status bar data (`transfer/info`, `server_state`).
 pub fn server_state(state: &AppState) -> Map<String, Value> {
-    let snap = state.engine.snapshot();
+    let snap = state.engine.torrents_snapshot();
     let stats = state.engine.session_stats();
     let (up_limit, down_limit, quiet) = global_limits(state);
     let (days, archive) = state.engine.daily();
@@ -651,7 +651,7 @@ type Infos = HashMap<String, Arc<qb::StaticInfo>>;
 
 /// Every torrent as qBittorrent shows it, by hash; also updates `last_activity`.
 pub fn torrents_map(state: &AppState) -> Map<String, Value> {
-    let snap = state.engine.snapshot();
+    let snap = state.engine.torrents_snapshot();
     let infos = qb::static_infos(state, &snap.torrents);
     list_json(&snap.torrents, &infos, &mut state.webui.activity.lock(), qb::unix_now())
 }
@@ -695,7 +695,7 @@ fn trackers_map(torrents: &[TorrentRow], infos: &Infos) -> Map<String, Value> {
 }
 
 fn main_data(state: &AppState) -> Value {
-    let snap = state.engine.snapshot();
+    let snap = state.engine.torrents_snapshot();
     let infos = qb::static_infos(state, &snap.torrents);
     let now = qb::unix_now();
     json!({
@@ -1004,7 +1004,7 @@ pub fn to_kib(bytes: i64) -> Option<u32> {
 
 async fn transfer_call(ctx: &Ctx<'_>, name: &str) -> ApiResult {
     let engine = &ctx.state.engine;
-    let snap = engine.snapshot();
+    let snap = engine.torrents_snapshot();
     let s = &snap.settings;
     let quiet = s.speed_mode == SpeedMode::Quiet;
     match name {

@@ -436,6 +436,17 @@ pub struct Snapshot {
     pub startup: Option<Startup>,
 }
 
+impl Snapshot {
+    /// Itself, or a copy without the direct downloads when there are any.
+    pub fn torrents_only(&self) -> std::borrow::Cow<'_, Snapshot> {
+        if self.torrents.iter().all(|t| t.direct.is_none()) {
+            return std::borrow::Cow::Borrowed(self);
+        }
+        let torrents = self.torrents.iter().filter(|t| t.direct.is_none()).cloned().collect();
+        std::borrow::Cow::Owned(Snapshot { torrents, ..self.clone() })
+    }
+}
+
 /// A start of the download session with its list (issue #12). On thousands of torrents on hard
 /// disks it takes minutes, and without it the window only says "starting".
 #[derive(Debug, Clone, Default, PartialEq, Eq)]

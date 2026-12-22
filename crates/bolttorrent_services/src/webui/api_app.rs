@@ -254,7 +254,7 @@ fn short(v: f32) -> f64 {
 /// `app/preferences`: BoltTorrent's settings under qBittorrent's names; the rest qBittorrent's
 /// defaults, so clients show a complete page.
 pub fn preferences(state: &AppState) -> Map<String, Value> {
-    let snap = state.engine.snapshot();
+    let snap = state.engine.torrents_snapshot();
     let s = &snap.settings;
     let app = state.settings.lock().clone();
     let alerts = state.alerts.for_window();
@@ -706,7 +706,7 @@ async fn set_preferences_now(ctx: &mut Ctx<'_>) -> ApiResult {
     let state = ctx.state.clone();
     let engine = state.engine.clone();
     let services = ctx.services();
-    let s = engine.snapshot().settings.clone();
+    let s = engine.torrents_snapshot().settings.clone();
 
     // ---- what may be refused is looked at before anything is changed
     if j.changed("max_active_downloads") && j.i64("max_active_downloads") == Some(0) {

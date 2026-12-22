@@ -446,7 +446,7 @@ async fn answer(
         }
         ("GET", ["torrents"]) => {
             let snapshot = wire::snapshot(
-                &state.engine.snapshot(),
+                &state.engine.torrents_snapshot(),
                 state.quiet_upload_bps,
                 state.engine.network(),
                 |t| state.content_hint(t),
@@ -454,7 +454,7 @@ async fn answer(
             json(stream, &snapshot).await
         }
         ("GET", ["torrents", "playlist"]) => {
-            let snap = state.engine.snapshot();
+            let snap = state.engine.torrents_snapshot();
             let mut out = String::from("#EXTM3U\n");
             let port = state.settings.lock().api_port;
             for t in &snap.torrents {
@@ -465,7 +465,7 @@ async fn answer(
             reply(stream, "200 OK", "audio/x-mpegurl", out.as_bytes()).await
         }
         ("GET", ["torrents", hash]) => {
-            let snap = state.engine.snapshot();
+            let snap = state.engine.torrents_snapshot();
             let t = snap.torrents.iter().find(|t| t.info_hash == *hash);
             let t = or_refuse(NOT_FOUND, t.context("Torrent not found"))?;
             json(stream, &wire::torrent(t, state.content_hint(t))).await
@@ -483,7 +483,7 @@ async fn answer(
         ("GET", ["stats"]) => json(stream, &wire::stats(&state.engine.session_stats())).await,
         ("GET", ["metrics"]) => {
             let s = state.engine.session_stats();
-            let snap = state.engine.snapshot();
+            let snap = state.engine.torrents_snapshot();
             let mut m = String::new();
             m.push_str(&format!("bolttorrent_uploaded_bytes {}\nbolttorrent_downloaded_bytes {}\n", s.uploaded_bytes, s.downloaded_bytes));
             m.push_str(&format!("bolttorrent_upload_speed_bps {}\nbolttorrent_download_speed_bps {}\n", snap.total_up_speed_bps, snap.total_down_speed_bps));
@@ -507,7 +507,7 @@ async fn answer(
                 Source::File(PathBuf::from(text))
             };
             let folder = PathBuf::from(state.settings.lock().download_dir.clone());
-            let settings = state.engine.snapshot().settings.clone();
+            let settings = state.engine.torrents_snapshot().settings.clone();
             // an empty body, a file that is not there, a torrent that is in the list already
             let status = match &source {
                 Source::File(path) if !path.is_file() => BAD_REQUEST,

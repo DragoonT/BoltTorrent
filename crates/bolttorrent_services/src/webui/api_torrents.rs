@@ -51,7 +51,7 @@ async fn relabel(ctx: &Ctx<'_>, edit: impl Fn(&TorrentRow) -> TorrentMeta) -> Ap
     let (hashes, all) = ctx.hashes()?;
     let hashes: HashSet<String> = hashes.into_iter().collect();
     let edits: Vec<TorrentMeta> = {
-        let snap = ctx.state.engine.snapshot();
+        let snap = ctx.state.engine.torrents_snapshot();
         snap.torrents
             .iter()
             .filter(|t| hashes.contains(&t.info_hash))
@@ -72,7 +72,7 @@ pub async fn call(ctx: &mut Ctx<'_>, name: &str) -> ApiResult {
         }
         "count" => Ok(Reply::text(
             StatusCode::OK,
-            engine.snapshot().torrents.len().to_string(),
+            engine.torrents_snapshot().torrents.len().to_string(),
         )),
         "properties" => properties(ctx),
         "trackers" => trackers(ctx),
@@ -131,7 +131,7 @@ pub async fn call(ctx: &mut Ctx<'_>, name: &str) -> ApiResult {
         // than refused.
         "checkFirst" => {
             let (hashes, _) = ctx.hashes()?;
-            let snap = engine.snapshot();
+            let snap = engine.torrents_snapshot();
             let known: Vec<String> = hashes
                 .into_iter()
                 .filter(|h| snap.torrents.iter().any(|t| &t.info_hash == h))
@@ -225,7 +225,7 @@ pub async fn call(ctx: &mut Ctx<'_>, name: &str) -> ApiResult {
         "stopRecheckFiles" => super::recheck_files::stop(ctx),
         "downloadLimit" | "uploadLimit" => {
             let hashes: HashSet<String> = ctx.hashes()?.0.into_iter().collect();
-            let snap = engine.snapshot();
+            let snap = engine.torrents_snapshot();
             let mut out = Map::new();
             for t in snap
                 .torrents
@@ -364,7 +364,7 @@ pub async fn call(ctx: &mut Ctx<'_>, name: &str) -> ApiResult {
                 .map(str::to_owned)
                 .collect();
             let list: Vec<Category> = engine
-                .snapshot()
+                .torrents_snapshot()
                 .settings
                 .categories
                 .iter()
@@ -385,7 +385,7 @@ pub async fn call(ctx: &mut Ctx<'_>, name: &str) -> ApiResult {
             ctx.state.webui.tags.lock().retain(|t| !gone.contains(t));
             ctx.state.webui.save_tags();
             let mut edits: Vec<TorrentMeta> = Vec::new();
-            for t in engine.snapshot().torrents.iter() {
+            for t in engine.torrents_snapshot().torrents.iter() {
                 if t.tags.iter().any(|x| gone.contains(x)) {
                     let mut edit = meta_of(t);
                     edit.tags.retain(|x| !gone.contains(x));
@@ -492,7 +492,7 @@ fn is_all(h: &str) -> bool {
 fn row(state: &AppState, hash: &str) -> anyhow::Result<TorrentRow> {
     state
         .engine
-        .snapshot()
+        .torrents_snapshot()
         .torrents
         .iter()
         .find(|t| t.info_hash == hash)
@@ -788,7 +788,7 @@ fn piece_states(ctx: &Ctx) -> ApiResult {
 fn trackers(ctx: &Ctx) -> ApiResult {
     let t = ctx.torrent()?;
     let info = qb::static_info(ctx.state, &t.info_hash);
-    let snap = ctx.state.engine.snapshot();
+    let snap = ctx.state.engine.torrents_snapshot();
     let s = &snap.settings;
     let (dht, lsd) = if t.kind == Kind::Intake {
         (s.intake_dht, s.intake_lsd)
@@ -1015,7 +1015,7 @@ fn share_limits(ctx: &Ctx) -> Result<SeedLimits, ApiError> {
 /// The category that has this name, as it is written in the list. Two that differ only in case
 /// cannot both exist (the engine refuses them), so Sonarr's "TV" is the "tv" that is there.
 fn existing_category(state: &AppState, name: &str) -> Option<String> {
-    let snap = state.engine.snapshot();
+    let snap = state.engine.torrents_snapshot();
     let mut all = snap.settings.categories.iter();
     all.find(|c| c.name.eq_ignore_ascii_case(name)).map(|c| c.name.clone())
 }
@@ -1025,7 +1025,7 @@ async fn ensure_category(state: &AppState, name: &str) -> anyhow::Result<String>
     if let Some(name) = existing_category(state, name) {
         return Ok(name);
     }
-    let snap = state.engine.snapshot();
+    let snap = state.engine.torrents_snapshot();
     let mut list = snap.settings.categories.clone();
     list.push(Category::new(name, None));
     state.engine.set_categories(list).await?;
@@ -1034,7 +1034,7 @@ async fn ensure_category(state: &AppState, name: &str) -> anyhow::Result<String>
 
 /// Adds one source to Intake and applies the options the engine takes after adding.
 async fn add_one(state: Arc<AppState>, source: Source, p: AddParams) -> anyhow::Result<String> {
-    let settings = state.engine.snapshot().settings.clone();
+    let settings = state.engine.torrents_snapshot().settings.clone();
     let hash = state
         .engine
         .add_request(AddRequest {
@@ -1136,7 +1136,7 @@ async fn add(ctx: &mut Ctx<'_>) -> ApiResult {
     } else {
         None
     };
-    let settings = ctx.state.engine.snapshot().settings.clone();
+    let settings = ctx.state.engine.torrents_snapshot().settings.clone();
     let params = AddParams {
         folder,
         category,
@@ -1332,13 +1332,13 @@ async fn queue(ctx: &Ctx<'_>, name: &str) -> ApiResult {
     let mut ordered = hashes.clone();
     // move the later ones first when going up, the earlier ones first when going down, so a
     // group keeps its own order
-    let ranks = qb::queue_ranks(&engine.snapshot().torrents);
+    let ranks = qb::queue_ranks(&engine.torrents_snapshot().torrents);
     ordered.sort_by_key(|h| ranks.get(h).copied().unwrap_or(i64::MAX));
     if matches!(name, "decreasePrio" | "topPrio") {
         ordered.reverse();
     }
     for h in ordered {
-        let ranks = qb::queue_ranks(&engine.snapshot().torrents);
+        let ranks = qb::queue_ranks(&engine.torrents_snapshot().torrents);
         let Some(&rank) = ranks.get(&h) else { continue };
         let pos = (rank - 1) as usize;
         let new = match name {
@@ -1449,7 +1449,7 @@ async fn edit_category(ctx: &Ctx<'_>, create: bool) -> ApiResult {
     {
         return Err(conflict(FULL_PATH));
     }
-    let mut list = ctx.state.engine.snapshot().settings.categories.clone();
+    let mut list = ctx.state.engine.torrents_snapshot().settings.categories.clone();
     match list.iter_mut().find(|c| c.name.eq_ignore_ascii_case(&name)) {
         Some(c) if create && c.name != name => {
             return Err(conflict(format!(
@@ -1480,7 +1480,7 @@ async fn edit_category(ctx: &Ctx<'_>, create: bool) -> ApiResult {
 /// now, stopping instead: nobody is there to be asked (the window asks).
 async fn save_categories(state: &AppState, list: Vec<Category>) -> Result<(), ApiError> {
     let engine = &state.engine;
-    let snap = engine.snapshot();
+    let snap = engine.torrents_snapshot();
     let s = &snap.settings;
     let due = engine.would_remove(&bolttorrent_core::ShareTry {
         share: s.share.clone(),

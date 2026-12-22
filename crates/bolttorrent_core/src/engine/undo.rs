@@ -499,7 +499,14 @@ impl Engine {
         hashes: Vec<String>,
     ) -> impl Future<Output = anyhow::Result<Batch>> + Send + 'static + use<> {
         let sh = self.shared.clone();
-        self.on_rt(async move { sh.bring_torrents_back(hashes).await })
+        self.on_rt(async move {
+            let (back, rest) = sh.bring_directs_back(hashes);
+            let mut batch = Batch { done: back, ..Batch::default() };
+            if !rest.is_empty() {
+                batch.join(sh.bring_torrents_back(rest).await?);
+            }
+            Ok(batch)
+        })
     }
 }
 
