@@ -703,7 +703,7 @@ impl DetailsView {
         });
 
         let frame = self.panel_frame(&p, cx);
-        self.panel_page(frame, &t, &tabs, files_n, &p, window, cx)
+        self.panel_page(frame, &t, &tabs, &p, window, cx)
             .children(called)
             .into_any_element()
     }
@@ -714,7 +714,6 @@ impl DetailsView {
         frame: Stateful<Div>,
         t: &Torrent,
         tabs: &[DetailsTab],
-        files_n: Option<usize>,
         p: &Palette,
         window: &mut Window,
         cx: &mut Context<Self>,
@@ -748,7 +747,7 @@ impl DetailsView {
         let head = self.log_head(p, window, cx);
         frame
             .child(self.panel_top(t, cause.is_some(), p, window, cx))
-            .child(self.panel_tabs(t, tabs, files_n, window, p, cx))
+            .child(self.panel_tabs(t, tabs, window, p, cx))
             .children(head)
             .child(self.panel_scroll(body, p, cx))
             .children(files_apply)
@@ -1084,13 +1083,13 @@ impl DetailsView {
         &self,
         t: &Torrent,
         tabs: &[DetailsTab],
-        files_n: Option<usize>,
         window: &mut Window,
         p: &Palette,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let focused = self.tabs_focus.is_focused(window);
         let shown = tabs.to_vec();
+        let files_n = self.files.as_ref().map(Vec::len);
         let bad = t.trackers.iter().any(|x| x.error.is_some());
         // The peers are counted at the top already; a tracker in trouble gets a mark.
         let mark = |k: DetailsTab, counts: bool| -> Option<(String, bool)> {
@@ -2155,8 +2154,8 @@ impl DetailsView {
                         .key_stop()
                         .underline()
                         .child(l2(
-                            format!("{bad} not answering — look"),
-                            format!("Не отвечают: {bad} — посмотреть"),
+                            format!("{bad} not answering. Show"),
+                            format!("Не отвечают: {bad}. Показать"),
                         ))
                         .on_click(
                             cx.listener(|this, _, _, cx| this.turn_to(DetailsTab::Trackers, cx)),
@@ -2552,7 +2551,7 @@ fn shown_address(x: &crate::api::PeerDetail) -> String {
 /// their own columns (relevance, contribution, files, flags).
 fn peer_tip(x: &crate::api::PeerDetail) -> String {
     use super::peer_extra::{files_text, pct1};
-    // The transport too: a narrow column leaves it off the line.
+    // The transport too: the line leaves it out.
     let mut lines = vec![match x.conn_kind.as_deref() {
         Some(k) if k.eq_ignore_ascii_case("utp") => format!("{} · uTP", x.addr),
         Some(k) => format!("{} · {}", x.addr, k.to_uppercase()),

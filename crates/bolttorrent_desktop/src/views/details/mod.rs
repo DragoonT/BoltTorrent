@@ -1378,6 +1378,7 @@ impl DetailsView {
 
     /// `trigger` with the choices of `which` dropping in under it: a card at least `width` wide,
     /// `top` under the trigger's own top.
+    #[allow(clippy::too_many_arguments)]
     fn with_choices(
         &self,
         id: &str,
@@ -1579,7 +1580,7 @@ impl Render for DetailsView {
             .text_size(theme::fs(13.))
             .on_action(cx.listener(Self::esc_in_panel));
         let drawer = self
-            .panel_page(drawer, &t, &tabs, files_n, &p, window, cx)
+            .panel_page(drawer, &t, &tabs, &p, window, cx)
             // On its way out it is only a picture: a clear sheet over it takes the clicks.
             .when(leaving, |d| {
                 d.child(
