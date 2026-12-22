@@ -48,6 +48,10 @@ class Element extends Node {
 
 // ---- a page with a server behind it -------------------------------------------------------------
 
+// The page's script as http.rs serves it: its words first.
+const asset = (name) => fs.readFileSync(path.join(__dirname, "assets", name), "utf8");
+const script = () => `"use strict";\nconst WORDS = ${asset("words.json")};\n${asset("app.js")}`;
+
 function page(torrents, opts) {
   const app = new Element("div");
   const body = new Element("body");
@@ -61,6 +65,8 @@ function page(torrents, opts) {
     torrents,
   };
   const answer = (url) => {
+    // `words?lang=hu`: a language the page itself does not have.
+    if (url.startsWith("words?")) return server.words ? [200, server.words] : [404, "Not Found"];
     const name = url.replace("api/v2/", "").split("?")[0];
     if (server.status[name] || server.status.all) return [server.status[name] || server.status.all, "Unauthorized"];
     if (server.answers && server.answers[name]) return [200, server.answers[name]];
@@ -95,7 +101,7 @@ function page(torrents, opts) {
       };
     },
   });
-  vm.runInContext(fs.readFileSync(path.join(__dirname, "assets", "app.js"), "utf8"), context);
+  vm.runInContext(script(), context);
   const settle = () => new Promise((done) => { setImmediate(() => setImmediate(() => setImmediate(done))); });
   return {
     app, body, calls, server, settle,
@@ -119,7 +125,7 @@ function page(torrents, opts) {
 const torrent = (name, more) => ({ name, state: "stalledUP", progress: 1, size: 1, tags: "", category: "", added_on: 1, ...more });
 const three = () => ({ h1: torrent("One", { tags: "a, b" }), h2: torrent("Two", { tags: "a, c", category: "tv" }), h3: torrent("Other", { tags: "a" }) });
 
-const TABLES = "[T, STATES, WAITS, STARTUP]";
+const TABLES = "Object.values(TABLES)";
 
 const checks = {
   // Issue #23: the page in every language it has.
@@ -127,7 +133,7 @@ const checks = {
     const p = page({});
     await p.settle();
     // of each table: { en: { name: what it is }, ru: … }
-    const what = "(v) => typeof v === 'function' ? `a function of ${v.length}` : Array.isArray(v) ? `${v.filter(Boolean).length} words` : v.trim() ? 'a string' : 'nothing'";
+    const what = "(v) => typeof v === 'function' ? `a function of ${v.length}` : Array.isArray(v) ? (v.every(Boolean) ? 'the forms of a word' : 'nothing') : v.trim() ? 'a string' : 'nothing'";
     const tables = p.js(`${TABLES}.map((x) => Object.fromEntries(Object.entries(x).map(([l, words]) =>
       [l, Object.fromEntries(Object.entries(words).map(([k, v]) => [k, (${what})(v)]))])))`);
     const languages = Object.keys(tables[0]);
@@ -136,9 +142,15 @@ const checks = {
       assert.deepEqual(Object.keys(table), languages, "a table without one of the languages");
       for (const l of languages) assert.deepEqual(table[l], table.en, `${l} against en`);
     }
-    const source = fs.readFileSync(path.join(__dirname, "assets", "app.js"), "utf8");
+    const source = asset("app.js");
     const asked = [...source.matchAll(/\bt\("(\w+)"\)/g)].map((m) => m[1]);
     for (const k of new Set(asked)) assert.ok(k in tables[0].en, `t("${k}") has no words`);
+    for (const [name, table] of Object.entries(JSON.parse(asset("words.json")))) {
+      for (const [k, [en, ru]] of Object.entries(table)) {
+        const values = (s) => [...String(s).matchAll(/\{\w+\}/g)].map((m) => m[0]).sort();
+        assert.deepEqual(values(ru), values(en), `${name}.${k}: the same values in both languages`);
+      }
+    }
     assert.doesNotMatch(source, /\blang ===/, "words chosen past the tables");
   },
 
@@ -159,9 +171,9 @@ const checks = {
       "sync/torrentPeers": { peers: { 1: { ip: "1", port: 2, client: "3", connection: "", progress: 1, dl_speed: 5, up_speed: 5 } } },
       "transfer/getSpeedLimits": {},
     };
-    p.js(`for (const table of ${TABLES}) {
-      const mark = (v) => Array.isArray(v) ? v.map(mark) : typeof v === "function" ? (...a) => mark(v(...a)) : "‹" + v + "›";
-      table.zz = Object.fromEntries(Object.entries(table.en).map(([k, v]) => [k, k === "locale" ? v : mark(v)]));
+    p.js(`{
+      const mark = (v) => Array.isArray(v) ? v.map(mark) : "‹" + v + "›";
+      learn("zz", "en-US", (table, k) => mark(WORDS[table][k][0]), FORMS.en);
     }
     lang = "zz"; layout(); S.server.bolt_startup = { step: "loading", done: 1, total: 2, eta: 50, waiting_to_load: 1 }`);
     // The last ones are the server's categories and tags (`page`).
@@ -183,7 +195,7 @@ const checks = {
       await p.settle();
       look(tab);
     }
-    const source = fs.readFileSync(path.join(__dirname, "assets", "app.js"), "utf8");
+    const source = asset("app.js");
     const dialogs = [...source.matchAll(/function (\w+Dialog)\(/g)].map((m) => m[1]);
     assert.ok(dialogs.length > 8, "the dialogs are found by their names");
     for (const d of dialogs) {
@@ -201,6 +213,27 @@ const checks = {
     }
     assert.ok(seen > 200, "the strings are marked");
     assert.deepEqual([...past], []);
+  },
+
+  // A language with a file of languages/: the server has its words, and says which form a number takes.
+  async "a language the page does not have comes from the server"() {
+    const words = JSON.parse(asset("words.json"));
+    const own = Object.fromEntries(Object.entries(words).map(([name, table]) => [name,
+      Object.fromEntries(Object.entries(table).map(([k, [en]]) => [k, en]))]));
+    Object.assign(own.T, { remove: "Törlés", removeMany: "{torrents} törlése?" });
+    own.COUNTS.torrents = ["torrent-egy", "torrent-sok"];
+    const forms = Array.from({ length: 200 }, (_, n) => (n % 100 === 1 ? 0 : 1)).join("");
+    const p = page(three(), { prefs: { locale: "hu" }, language: "hu-HU" });
+    p.server.words = { lang: "hu", forms, words: own };
+    await p.settle();
+    p.js("render()");
+    assert.ok(p.button("Törlés"), "its words");
+    const ask = (n) => p.js(`t("removeMany", { torrents: count("torrents", ${n}) })`);
+    assert.deepEqual([1, 2, 301].map(ask), ["1 torrent-egy törlése?", "2 torrent-sok törlése?", "301 torrent-egy törlése?"]);
+    // Nobody translated it: English, and the page works.
+    const none = page(three(), { prefs: { locale: "xx" }, language: "xx" });
+    await none.settle();
+    assert.ok(none.button("Remove"));
   },
 
   async "nothing happens to a torrent a filter hides"() {
@@ -240,7 +273,7 @@ const checks = {
     await ru.click("Убрать");
     assert.match(ru.dialog().textContent, /Убрать 22 торрента\?/);
     for (const [n, word] of [[1, "торрент"], [3, "торрента"], [5, "торрентов"], [11, "торрентов"], [14, "торрентов"], [21, "торрент"], [112, "торрентов"]]) {
-      assert.equal(ru.js(`T.ru.removeMany(${n})`), `Убрать ${n} ${word}?`);
+      assert.equal(ru.js(`t("removeMany", { torrents: count("torrents", ${n}) })`), `Убрать ${n} ${word}?`);
     }
   },
 

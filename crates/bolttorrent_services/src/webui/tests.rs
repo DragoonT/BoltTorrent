@@ -2846,6 +2846,23 @@ async fn answers_are_packed_and_files_are_kept() {
     }
     assert_eq!(ask(&t, "app.css", &[("if-none-match", &tag)]).await.status(), 200);
 
+    // its words in a language with a file: here one of the user's own
+    let own = t.dir.path().join("languages");
+    std::fs::create_dir(&own).unwrap();
+    let po = "msgid \"\"\nmsgstr \"\"\n\"Language: qaa\\n\"\n\"Plural-Forms: nplurals=2; plural=(n > 1);\\n\"\n\n\
+              msgid \"Sign in\"\nmsgstr \"Belépés\"\n\n\
+              msgid \"torrent\"\nmsgid_plural \"torrents\"\nmsgstr[0] \"egy\"\nmsgstr[1] \"sok\"\n";
+    std::fs::write(own.join("qaa.po"), po).unwrap();
+    assert_eq!(bolttorrent_lang::add_folder(&own), (true, vec![]));
+    let said: Value = ask(&t, "words?lang=qaa", &[]).await.json().await.unwrap();
+    assert_eq!((&said["lang"], &said["words"]["T"]["signIn"]), (&"qaa".into(), &"Belépés".into()));
+    assert_eq!(said["words"]["T"]["pass"], "Password", "what nobody translated is English");
+    assert_eq!(said["words"]["COUNTS"]["torrents"], serde_json::json!(["egy", "sok"]));
+    assert!(said["forms"].as_str().is_some_and(|f| f.len() == 200 && f.starts_with("0011")));
+    for none in ["ru", "en-US", "xx", ""] {
+        assert_eq!(ask(&t, &format!("words?lang={none}"), &[]).await.status(), 404, "{none}: the page has it, or nobody does");
+    }
+
     // an alternative UI: "/" is another page after signing in, and a new version is seen
     let ui = t.dir.path().join("ui");
     std::fs::create_dir_all(ui.join("public")).unwrap();

@@ -25,7 +25,10 @@ const OUT = path.resolve(option("out", path.join(os.tmpdir(), "bolttorrent-webui
 const SIZES = [[960, 640], [700, 640]];
 
 const app = fs.readFileSync(path.join(ASSETS, "app.js"), "utf8");
-const LANGUAGES = Object.keys(new Function(`${app.slice(app.indexOf("const T = {"), app.indexOf("function plural("))} return T;`)());
+const WORDS = fs.readFileSync(path.join(ASSETS, "words.json"), "utf8");
+// English and Russian are the page's own, every other language is a file of languages/.
+const FILES = path.join(HERE, "../languages");
+const LANGUAGES = ["en", "ru", ...fs.readdirSync(FILES).filter((f) => f.endsWith(".po")).map((f) => f.slice(0, -3))];
 const DIALOGS = [...app.matchAll(/function (\w+Dialog)\(/g)].map((m) => m[1]);
 const TABS = JSON.parse(app.match(/const tabs = (\[[^\]]+\])/)[1]);
 const VIEWS = ["login", "trouble", "startup", ...TABS, ...DIALOGS];
@@ -72,6 +75,24 @@ const ANSWERS = {
   "transfer/getSpeedLimits": () => ({ dl_limit: 1024e4, up_limit: 2048e3, alt_dl_limit: 5e5, alt_up_limit: 5e5 }),
 };
 
+// What the server makes of a translation for the page (`words` in http.rs): the texts of the file that
+// have words, looked up by the English ones.
+function translated(lang) {
+  const file = path.join(FILES, `${lang}.po`);
+  const said = new Map();
+  for (const entry of fs.readFileSync(file, "utf8").split(/\r?\n\r?\n/)) {
+    const field = (name) => entry.match(new RegExp(`^${name} (".*")$`, "m"));
+    const text = (name) => { const m = field(name); return m ? JSON.parse(m[1]) : undefined; };
+    if (/^#, .*fuzzy/m.test(entry) || /^#~/m.test(entry)) continue;
+    const forms = [0, 1, 2, 3, 4, 5].map((i) => text(`msgstr\\[${i}\\]`)).filter((s) => s !== undefined);
+    const own = forms.length ? forms : text("msgstr");
+    if (text("msgid") && own && own.length && [own].flat().every(Boolean) && !said.has(text("msgid"))) said.set(text("msgid"), own);
+  }
+  const words = Object.fromEntries(Object.entries(JSON.parse(WORDS)).map(([name, table]) => [name,
+    Object.fromEntries(Object.entries(table).map(([k, [en]]) => [k, said.get([en].flat()[0]) || en]))]));
+  return { lang, forms: "0" + "0" + "1".repeat(198), words };
+}
+
 const TYPES = { ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".html": "text/html" };
 const faults = [];
 const seen = new Set();
@@ -98,9 +119,13 @@ const server = http.createServer(async (req, res) => {
     const answer = ANSWERS[what] ? ANSWERS[what]({ lang, view }) : "Ok.";
     return typeof answer === "string" ? send(200, "text/plain", answer) : send(200, "application/json", JSON.stringify(answer).replaceAll('"a1"', `"${HASH}"`));
   }
+  if (name === "words") {
+    return ["en", "ru"].includes(lang) ? send(404, "text/plain", "") : send(200, "application/json", JSON.stringify(translated(lang)));
+  }
   const file = path.join(ASSETS, path.basename(name));
   if (!fs.existsSync(file)) return send(404, "text/plain", "");
-  const body = fs.readFileSync(file, "utf8");
+  let body = fs.readFileSync(file, "utf8");
+  if (name === "app.js") body = `"use strict";\nconst WORDS = ${WORDS};\n${body}`;
   send(200, TYPES[path.extname(file)], name === "index.html" ? body.replace("</head>", '<script src="look.js" defer></script></head>') : body);
 });
 

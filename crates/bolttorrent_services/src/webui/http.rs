@@ -47,7 +47,9 @@ const GZIP_FROM: usize = 1024;
 const GZIP_OFF_THREAD: usize = 64 * 1024;
 
 const INDEX_HTML: &str = include_str!("assets/index.html");
-const APP_JS: &str = include_str!("assets/app.js");
+const WORDS: &str = include_str!("assets/words.json");
+/// The page's script with its words in front.
+const APP_JS: &str = concat!("\"use strict\";\nconst WORDS = ", include_str!("assets/words.json"), ";\n", include_str!("assets/app.js"));
 const APP_CSS: &str = include_str!("assets/app.css");
 const ICON_SVG: &str = include_str!("assets/icon.svg");
 
@@ -852,7 +854,9 @@ async fn handle(conn: &Arc<Conn>, req: Request<Incoming>) -> Response<Full<Bytes
         if parts.method != hyper::Method::GET && parts.method != hyper::Method::HEAD {
             break 'reply Reply::text(StatusCode::METHOD_NOT_ALLOWED, "Method Not Allowed");
         }
-        if builtin {
+        if builtin && path == "/words" {
+            words(super::form::Params::parse(parts.uri.query(), None, &[]).get("lang"))
+        } else if builtin {
             builtin_file(&path)
         } else {
             alt_file(&settings.alt_webui_path, &path, caller.session.is_some()).await
@@ -955,6 +959,38 @@ fn builtin_file(path: &str) -> Reply {
         _ => return Reply::text(StatusCode::NOT_FOUND, "Not Found"),
     };
     Reply::new(StatusCode::OK, ctype, body).kept(crate::files::fnv(&[body]))
+}
+
+/// The page's words in a language that has a file of `languages/` (or of the user's own folder), for the
+/// language the browser or the settings name ("hu-HU"). What the file has no words for is English.
+fn words(asked: Option<&str>) -> Reply {
+    use bolttorrent_lang::{Lang, form, plural_forms, translated};
+    use serde_json::Value;
+    let asked = asked.unwrap_or_default();
+    // Asked for by its name it is taken as it is; a browser's language only once it is well translated.
+    let lang = Lang::parse(asked).unwrap_or_else(|| Lang::of_system([asked]));
+    if !matches!(lang, Lang::Other(_)) {
+        return Reply::text(StatusCode::NOT_FOUND, "Not Found");
+    }
+    let Ok(Value::Object(mut tables)) = serde_json::from_str(WORDS) else {
+        return Reply::text(StatusCode::NOT_FOUND, "Not Found");
+    };
+    for pair in tables.values_mut().filter_map(Value::as_object_mut).flat_map(|t| t.values_mut()) {
+        let said = match (&pair[0], &pair[1]) {
+            (Value::String(en), Value::String(ru)) => translated(lang, en, ru).unwrap_or(en).into(),
+            (en, ru) => {
+                let text = |v: &Value, i: usize| v[i].as_str().unwrap_or_default().to_owned();
+                let (en, ru) = ([0, 1].map(|i| text(en, i)), [0, 1, 2].map(|i| text(ru, i)));
+                let forms = plural_forms(lang, en.each_ref().map(|s| &**s), ru.each_ref().map(|s| &**s));
+                forms.map_or_else(|| Value::from(en.to_vec()), Value::from)
+            }
+        };
+        *pair = said;
+    }
+    let forms: String = (0..200).map(|n| char::from(b'0' + form(lang, n).min(9) as u8)).collect();
+    let body = serde_json::json!({ "lang": lang.as_str(), "forms": forms, "words": tables }).to_string();
+    let print = crate::files::fnv(&[&body]);
+    Reply::new(StatusCode::OK, mime(".json"), body).kept(print)
 }
 
 /// A path under `root`, or None when it would leave it.

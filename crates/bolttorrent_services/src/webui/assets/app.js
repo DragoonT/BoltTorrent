@@ -1,187 +1,71 @@
 // BoltTorrent's built-in Web UI: a small page over the qBittorrent-compatible WebAPI.
 // No libraries, no inline code (the page is served with a strict Content-Security-Policy),
 // and every value from the server goes into the page as text, never as HTML.
-"use strict";
 
-// Every string of the page. A new language is one more key here and in STATES, WAITS and STARTUP;
-// app_test.js tells what it lacks, and what the page says without asking these tables.
-const T = {
-  en: {
-    locale: "en-US", units: ["B", "KB", "MB", "GB", "TB"], second: "s",
-    days: (d, h) => `${d}d ${h}h`, hours: (h, m) => `${h}h ${m}m`, minutes: (m) => `${m}m`,
-    signIn: "Sign in", user: "User name", pass: "Password", wrong: "Wrong user name or password",
-    banned: "Too many failed attempts: this address is banned for a while", add: "Add",
-    start: "Start", stop: "Stop", remove: "Remove", recheck: "Check files", reannounce: "Announce",
-    searchDht: "Search DHT", dhtSearching: "Searching the DHT for peers…", dhtWait: "Searched a moment ago. Try again in a few seconds",
-    dhtRunning: "The DHT is being searched already", dhtMany: "Many torrents are being searched for already. Try again in a minute",
-    dhtNoNodes: "The DHT has not found its first nodes yet. Try again in a minute",
-    dhtNotSearching: "The torrent is not searching the DHT yet. Try again in a moment",
-    dhtFound: (n, fresh) => (n ? `The DHT found ${n} ${n === 1 ? "peer" : "peers"}, ${fresh} new` : "The DHT found no peers"),
-    search: "Filter by name", logout: "Sign out", settings: "Settings", limits: "Speed limits",
-    quiet: "Quiet mode", status: "Status", categories: "Categories", tags: "Tags", all: "All",
-    downloading: "Downloading", seeding: "Seeding", completed: "Completed", running: "Running",
-    stopped: "Stopped", active: "Active", inactive: "Inactive", stalled: "Stalled", errored: "Errors",
-    checking: "Checking", fileWaiting: "waiting", fileReading: "checking", fileUnreadable: "unreadable",
-    checkPaused: "Check paused",
-    restWaits: "waiting for check", restStands: "not checked yet", restChecked: "checking files",
-    none: "None", name: "Name", size: "Size", progress: "Progress", state: "State", down: "Down",
-    up: "Up", eta: "ETA", ratio: "Ratio", category: "Category", added: "Added", general: "General",
-    trackers: "Trackers", peers: "Peers", files: "Files", savePath: "Save path", links: "Links (one a line)",
-    torrentFiles: ".torrent files", startStopped: "Add stopped", skipCheck: "Skip the file check",
-    sequential: "Download in order", cancel: "Cancel", save: "Save", ok: "OK",
-    deleteFiles: "Also delete the downloaded files", removeOne: "Remove this torrent?",
-    removeMany: (n) => `Remove ${n} torrents?`, more: (n) => `and ${n} more`,
-    newCategory: "New category", catName: "Name", catFolder: "Folder (optional)",
-    setCategory: "Category…", setTags: "Tags…", tagsHint: "Tags, separated by commas",
-    rename: "Rename", newName: "New name", priority: "Priority", skip: "Skip", normal: "Normal",
-    high: "High", dlLimit: "Download limit, KiB/s (0 = none)", upLimit: "Upload limit, KiB/s (0 = none)",
-    altDl: "Quiet mode download, KiB/s", altUp: "Quiet mode upload, KiB/s",
-    maxActive: "Downloads at once", ratioLimit: "Stop seeding at ratio (empty = never)",
-    downloadFolder: "Download folder", startPausedPref: "Add new torrents stopped",
-    dht: "DHT for downloads", lsd: "Local peer discovery", upnp: "Port forwarding (UPnP / NAT-PMP)",
-    port: "Port for downloads", saved: "Saved", nothingSel: "Select a torrent to see its details",
-    hash: "Info hash", comment: "Comment", created: "Created", pieces: "Pieces", seeds: "Seeds",
-    leechers: "Leechers", uploaded: "Uploaded", downloadedT: "Downloaded", url: "URL", tier: "Tier",
-    msg: "Message", client: "Client", conn: "Connection", air: "Air", disconnected: "Disconnected",
-    connected: "Connected", firewalled: "No incoming connections", dhtNodes: "DHT nodes",
-    free: "Free space", empty: "No torrents here", shown: "shown",
-    keepCategory: "Different: leave as they are",
-    otherTags: "Some of them have other tags as well: those stay",
-    lost: "BoltTorrent doesn't answer: the list is not up to date. This page goes on by itself once it is back",
-    refused: "BoltTorrent refused this page: it doesn't know the address in your browser. On the computer with BoltTorrent, look at Settings, Web UI: Server domains and Behind a reverse proxy",
-  },
-  ru: {
-    locale: "ru-RU", units: ["Б", "КБ", "МБ", "ГБ", "ТБ"], second: "с",
-    days: (d, h) => `${d} д ${h} ч`, hours: (h, m) => `${h} ч ${m} мин`, minutes: (m) => `${m} мин`,
-    signIn: "Войти", user: "Имя пользователя", pass: "Пароль", wrong: "Неверное имя или пароль",
-    banned: "Слишком много неудачных попыток: этот адрес временно заблокирован", add: "Добавить",
-    start: "Запустить", stop: "Остановить", remove: "Убрать", recheck: "Проверить файлы",
-    reannounce: "Обновить трекеры", searchDht: "Искать в DHT", dhtSearching: "Ищем пиров в DHT…",
-    dhtWait: "Искали только что. Попробуйте через несколько секунд", dhtRunning: "В DHT уже ищут",
-    dhtMany: "Уже ищут много раздач сразу. Попробуйте через минуту",
-    dhtNoNodes: "DHT ещё не нашёл первые узлы. Попробуйте через минуту",
-    dhtNotSearching: "Раздача ещё не начала искать в DHT. Попробуйте чуть позже",
-    dhtFound: (n, fresh) => (n ? `DHT: ${plural(n, "найден", "найдено", "найдено")} ${n} ${plural(n, "пир", "пира", "пиров")}, ${plural(fresh, "новый", "новых", "новых")}: ${fresh}` : "DHT никого не нашёл"),
-    search: "Фильтр по названию", logout: "Выйти",
-    settings: "Настройки", limits: "Ограничения скорости", quiet: "Тихий режим", status: "Состояние",
-    categories: "Категории", tags: "Метки", all: "Все", downloading: "Загружаются", seeding: "Раздаются",
-    completed: "Завершены", running: "Запущены", stopped: "Остановлены", active: "Активные",
-    inactive: "Неактивные", stalled: "Простаивают", errored: "С ошибками", none: "Без категории",
-    checking: "Проверяются", fileWaiting: "ждёт", fileReading: "проверяется", fileUnreadable: "не читается",
-    checkPaused: "Проверка на паузе",
-    restWaits: "ждут проверки", restStands: "ещё не проверено", restChecked: "проверка файлов",
-    name: "Название", size: "Размер", progress: "Готово", state: "Состояние", down: "Приём",
-    up: "Отдача", eta: "Осталось", ratio: "Рейтинг", category: "Категория", added: "Добавлен",
-    general: "Общее", trackers: "Трекеры", peers: "Пиры", files: "Файлы", savePath: "Папка",
-    links: "Ссылки (по одной в строке)", torrentFiles: "Файлы .torrent", startStopped: "Добавить остановленными",
-    skipCheck: "Не проверять файлы", sequential: "Загружать по порядку", cancel: "Отмена",
-    save: "Сохранить", ok: "ОК", deleteFiles: "Удалить и скачанные файлы",
-    removeOne: "Убрать этот торрент?",
-    removeMany: (n) => `Убрать ${n} ${plural(n, "торрент", "торрента", "торрентов")}?`,
-    more: (n) => `и ещё ${n}`, newCategory: "Новая категория", catName: "Название",
-    catFolder: "Папка (необязательно)", setCategory: "Категория…", setTags: "Метки…",
-    tagsHint: "Метки через запятую", rename: "Переименовать", newName: "Новое имя",
-    priority: "Приоритет", skip: "Не загружать", normal: "Обычный", high: "Высокий",
-    dlLimit: "Предел приёма, КБ/с (0 — без предела)", upLimit: "Предел отдачи, КБ/с (0 — без предела)",
-    altDl: "Приём в тихом режиме, КБ/с", altUp: "Отдача в тихом режиме, КБ/с",
-    maxActive: "Загрузок одновременно", ratioLimit: "Остановить раздачу при рейтинге (пусто — никогда)",
-    downloadFolder: "Папка загрузок", startPausedPref: "Добавлять новые торренты остановленными",
-    dht: "DHT для загрузок", lsd: "Поиск пиров в локальной сети", upnp: "Проброс порта (UPnP / NAT-PMP)",
-    port: "Порт для загрузок", saved: "Сохранено", nothingSel: "Выберите торрент, чтобы увидеть подробности",
-    hash: "Хеш", comment: "Комментарий", created: "Создан", pieces: "Части", seeds: "Сиды",
-    leechers: "Личи", uploaded: "Отдано", downloadedT: "Скачано", url: "Адрес", tier: "Уровень",
-    msg: "Сообщение", client: "Клиент", conn: "Соединение", air: "Эфир", disconnected: "Нет связи",
-    connected: "Есть связь", firewalled: "Нет входящих соединений", dhtNodes: "Узлов DHT",
-    free: "Свободно", empty: "Здесь пусто", shown: "показано",
-    keepCategory: "Разные: оставить как есть",
-    otherTags: "У некоторых есть и другие метки: они останутся",
-    lost: "BoltTorrent не отвечает: список устарел. Когда он вернётся, страница продолжит сама",
-    refused: "BoltTorrent не принял эту страницу: адрес в вашем браузере ему не знаком. На компьютере с BoltTorrent проверьте Настройки, Веб-интерфейс: «Домены сервера» и «За обратным прокси»",
-  },
-};
+// The page's words are in words.json, English and Russian side by side; http.rs puts them in front of this
+// file as WORDS. Every other language comes from its file of languages/ (`speak`). app_test.js tells what
+// the page says without asking these tables.
+const T = {}, STATES = {}, WAITS = {}, STOPS = {}, LIMITS = {}, STARTUP = {}, COUNTS = {};
+const TABLES = { T, STATES, WAITS, STOPS, LIMITS, STARTUP, COUNTS };
+// Which plural form a number takes, by language.
+const FORMS = {};
 
-function plural(n, one, few, many) {
-  const d = n % 10; const h = n % 100;
-  if (d === 1 && h !== 11) return one;
-  return d >= 2 && d <= 4 && (h < 12 || h > 14) ? few : many;
+// Gives the page a language: `word(table, name)` is a text of it, `form(n)` the plural form of a number.
+function learn(code, locale, word, form) {
+  for (const [name, table] of Object.entries(TABLES)) {
+    table[code] = Object.fromEntries(Object.keys(WORDS[name]).map((k) => [k, word(name, k)]));
+  }
+  T[code].locale = locale;
+  FORMS[code] = form;
 }
 
-// The page's language for "ru-RU" or "ru", if it has one.
+learn("en", "en-US", (table, k) => WORDS[table][k][0], (n) => (n === 1 ? 0 : 1));
+learn("ru", "ru-RU", (table, k) => WORDS[table][k][1], (n) => {
+  const d = n % 10; const h = n % 100;
+  if (d === 1 && h !== 11) return 0;
+  return d >= 2 && d <= 4 && (h < 12 || h > 14) ? 1 : 2;
+});
+
+// The page's language for "ru-RU" or "ru", if it has one already.
 const known = (locale) => Object.keys(T).find((l) => (locale || "").toLowerCase().startsWith(l.toLowerCase()));
 let lang = known(navigator.language) || "en";
-const t = (k) => (T[lang] && T[lang][k]) || T.en[k] || k;
 
-const STATES = {
-  en: {
-    downloading: "Downloading", stalledDL: "Waiting for peers", metaDL: "Getting file list",
-    forcedDL: "Downloading (forced)", queuedDL: "Queued", stoppedDL: "Stopped", checkingDL: "Checking",
-    uploading: "Seeding", stalledUP: "Seeding", forcedUP: "Seeding (forced)", queuedUP: "Queued",
-    stoppedUP: "Stopped", checkingUP: "Checking", error: "Error", missingFiles: "Files missing",
-    moving: "Moving", checkingResumeData: "Waiting",
-  },
-  ru: {
-    downloading: "Загружается", stalledDL: "Ждёт пиров", metaDL: "Получает список файлов",
-    forcedDL: "Загружается вне очереди", queuedDL: "В очереди", stoppedDL: "Остановлен",
-    checkingDL: "Проверка", uploading: "Раздаётся", stalledUP: "Раздаётся",
-    forcedUP: "Раздаётся вне очереди", queuedUP: "В очереди", stoppedUP: "Остановлен",
-    checkingUP: "Проверка", error: "Ошибка", missingFiles: "Нет файлов", moving: "Перенос",
-    checkingResumeData: "Ждёт",
-  },
+// "{n} of {all}" with its values.
+const fill = (text, values) => text.replace(/\{(\w+)\}/g, (all, k) => (k in values ? values[k] : all));
+const t = (k, values) => {
+  const text = (T[lang] && T[lang][k]) || T.en[k] || k;
+  return values ? fill(text, values) : text;
 };
+// "3 torrents", in the form the number takes.
+function count(k, n) {
+  const forms = COUNTS[lang][k];
+  return `${n} ${forms[FORMS[lang](n)] || forms[forms.length - 1]}`;
+}
 
-// What a checkingResumeData one waits for (bolttorrent_waits): to be loaded at a start, or its check.
-const WAITS = {
-  en: { load: "Waiting to load", check: "Waiting for check" },
-  // Issue #24: «загрузка» is downloading in Russian; the app opens its own list.
-  ru: { load: "Ещё не открыт", check: "Ждёт проверки" },
-};
+// Speaks the language of `locale` ("hu-HU"): one the page has, else what the server has a translation
+// for. Without one it stays as it is.
+async function speak(locale) {
+  if (known(locale)) {
+    lang = known(locale);
+  } else if (locale) {
+    try {
+      const r = await fetch(`words?lang=${encodeURIComponent(locale)}`, { credentials: "same-origin" });
+      if (!r.ok) return;
+      const own = JSON.parse(await r.text());
+      // The forms of 0 to 199: no language looks further than a number's last two digits.
+      learn(own.lang, own.lang, (table, k) => own.words[table][k], (n) => Number(own.forms[n < 200 ? n : 100 + (n % 100)]));
+      lang = own.lang;
+    } catch (e) { return; }
+  }
+  document.documentElement.lang = lang;
+}
 
-// Why a stopped one is (stop_reason, issue #39): the words of the app's list, and the whole of it
-// for the hint. A limit's hint has the numbers (limitHint).
-const STOPS = {
-  en: {
-    limit: ["Limit reached"],
-    user: ["Paused", "Paused by hand, or added paused"],
-    pause_all: ["All paused", "Paused together with all the others"],
-    session: ["Session paused", "The whole session is paused. It goes on when the session is resumed"],
-    low_disk: ["Low disk space", "Too little space left on the disk. It goes on by itself once there is room"],
-    partial_files: ["Not all files", "Only part of its files is in its folder. Choose in BoltTorrent whether to download the rest there"],
-  },
-  ru: {
-    limit: ["Предел достигнут"],
-    user: ["Пауза", "Поставлен на паузу вручную или добавлен на паузе"],
-    pause_all: ["Всё на паузе", "На паузе вместе с остальными"],
-    session: ["Сессия на паузе", "На паузе вся сессия. Продолжится вместе с ней"],
-    low_disk: ["Мало места", "На диске мало места. Продолжится сам, когда место появится"],
-    partial_files: ["Не все файлы", "В папке только часть его файлов. В BoltTorrent выберите, докачать ли туда остальное"],
-  },
-};
-const LIMITS = {
-  en: {
-    ratio: (a, b) => `ratio ${a} of ${b}`, time: (a, b) => `seeded ${a} of ${b}`,
-    idle: (d) => `nothing sent for ${d}`, from: (c) => `from the category “${c}”`,
-    changed: "The limit it stopped at has changed since",
-  },
-  ru: {
-    ratio: (a, b) => `рейтинг ${a} из ${b}`, time: (a, b) => `раздавался ${a} из ${b}`,
-    idle: (d) => `ничего не отдавал ${d}`, from: (c) => `из категории «${c}»`,
-    changed: "Предел, на котором он остановился, с тех пор изменился",
-  },
-};
-
-// A long start of the download session (bolt_startup): its steps, and where the torrents are.
-const STARTUP = {
-  en: {
-    opening: "Opening the network…", loading: "Loading torrents", checking: "Checking torrents",
-    left: "left", now: "now", load: "waiting to load", check: "waiting for check",
-    checkingN: "checking", ready: "ready", seeding: "seeding",
-  },
-  ru: {
-    opening: "Открываем сеть…", loading: "Открываем торренты", checking: "Проверяем торренты",
-    left: "осталось", now: "сейчас", load: "ещё не открыты", check: "ждут проверки",
-    checkingN: "проверяются", ready: "готовы", seeding: "раздаются",
-  },
-};
+// The tables: T is the page itself. STATES are a torrent's states as the WebAPI names them. WAITS is what a
+// checkingResumeData one waits for (bolttorrent_waits): to be loaded at a start, or its check; issue #24: in
+// Russian «загрузка» is downloading, the app opens its own list. STOPS tell why a stopped one is (stop_reason,
+// issue #39) in the words of the app's list, with the whole of it for the hint (`…_hint`); a limit's hint has the
+// numbers (limitHint, LIMITS). STARTUP is a long start of the download session (bolt_startup): its steps, and
+// where the torrents are. COUNTS are the plurals.
 
 // A torrent's state in words. checkingResumeData is qBittorrent's word for both a torrent not
 // loaded yet at a start and one waiting for its check: bolttorrent_waits says which.
@@ -191,7 +75,7 @@ function stateLabel(x) {
   const waits = (WAITS[lang] || WAITS.en)[x.bolttorrent_waits];
   if (x.state === "checkingResumeData" && waits) return waits;
   const stop = isStopped(x) && (STOPS[lang] || STOPS.en)[x.stop_reason];
-  if (stop) return stop[0] + restLabel(x);
+  if (stop) return stop + restLabel(x);
   return ((STATES[lang] || STATES.en)[x.state] || x.state) + restLabel(x);
 }
 
@@ -202,7 +86,7 @@ function stateHint(x) {
   if (x.error) return x.error;
   if (!isStopped(x)) return "";
   if (x.stop_reason === "limit") return limitHint(x);
-  return ((STOPS[lang] || STOPS.en)[x.stop_reason] || [])[1] || "";
+  return (STOPS[lang] || STOPS.en)[`${x.stop_reason}_hint`] || "";
 }
 
 // Which share limit it reached, with the numbers, and whether it is its category's.
@@ -212,14 +96,14 @@ function limitHint(x) {
   const facts = [];
   const add = (text, own) => {
     const follows = (v) => v === undefined || v === -2;
-    facts.push(follows(x[own]) && !follows(cat[own]) ? `${text} (${w.from(x.category)})` : text);
+    facts.push(follows(x[own]) && !follows(cat[own]) ? `${text} (${fill(w.from, { c: x.category })})` : text);
   };
-  if (x.max_ratio >= 0 && x.ratio >= x.max_ratio) add(w.ratio(num(x.ratio, 2), num(x.max_ratio, 2)), "ratio_limit");
+  if (x.max_ratio >= 0 && x.ratio >= x.max_ratio) add(fill(w.ratio, { a: num(x.ratio, 2), b: num(x.max_ratio, 2) }), "ratio_limit");
   const most = x.max_seeding_time * 60;
-  if (most >= 0 && x.seeding_time >= most) add(w.time(span(x.seeding_time), span(most)), "seeding_time_limit");
+  if (most >= 0 && x.seeding_time >= most) add(fill(w.time, { a: span(x.seeding_time), b: span(most) }), "seeding_time_limit");
   // The server does not say how long it has been idle: only that the limit is there.
   if (!facts.length && x.max_inactive_seeding_time >= 0) {
-    add(w.idle(span(x.max_inactive_seeding_time * 60)), "inactive_seeding_time_limit");
+    add(fill(w.idle, { d: span(x.max_inactive_seeding_time * 60) }), "inactive_seeding_time_limit");
   }
   const text = facts.join(", ");
   return text ? text[0].toUpperCase() + text.slice(1) : w.changed;
@@ -269,7 +153,7 @@ function num(n, digits) {
 
 function size(b) {
   if (b === undefined || b === null || b < 0) return "";
-  const units = t("units");
+  const units = ["B", "KB", "MB", "GB", "TB"].map((u) => t(u));
   let i = 0;
   let v = b;
   while (v >= 1024 && i < units.length - 1) { v /= 1024; i++; }
@@ -288,8 +172,8 @@ function eta(s) {
 function span(s) {
   const h = Math.floor(s / 3600);
   const m = Math.floor((s % 3600) / 60);
-  if (h >= 24) return t("days")(Math.floor(h / 24), h % 24);
-  return h > 0 ? t("hours")(h, m) : t("minutes")(m);
+  if (h >= 24) return t("days", { d: Math.floor(h / 24), h: h % 24 });
+  return h > 0 ? t("hours", { h, m }) : t("minutes", { m });
 }
 
 function date(unix) {
@@ -413,8 +297,7 @@ async function tick() {
 async function start() {
   try {
     S.prefs = await get("app/preferences");
-    lang = known(S.prefs.locale) || lang;
-    document.documentElement.lang = lang;
+    await speak(S.prefs.locale);
   } catch (e) {
     if (e.message === "signed out") return;
   }
@@ -772,6 +655,8 @@ function bulk(path) {
   act(async () => { await api(path, { hashes: hashesOf(list) }); });
 }
 
+const dhtFound = (n, fresh) => (n ? t("dhtFound", { peers: count("peers", n), fresh }) : t("dhtNobody"));
+
 // Asks the DHT for the peers of the chosen torrents, then tells how many it found: the entry of
 // each torrent's log after the one its search began with.
 function searchDht() {
@@ -789,7 +674,7 @@ function searchDht() {
     toast(t("dhtSearching"));
     const ends = await Promise.all(asked.map(([hash, a]) => dhtEnd(hash, a.line)));
     const sum = (key) => ends.reduce((n, e) => n + (e ? e[key] : 0), 0);
-    if (ends.some(Boolean)) toast(t("dhtFound")(sum("bolt_found"), sum("bolt_new")));
+    if (ends.some(Boolean)) toast(dhtFound(sum("bolt_found"), sum("bolt_new")));
   });
 }
 
@@ -838,9 +723,9 @@ function removeDialog() {
   const list = chosen();
   if (!list.length) return;
   const del = el("input", { type: "checkbox" });
-  const question = list.length === 1 ? t("removeOne") : t("removeMany")(list.length);
+  const question = list.length === 1 ? t("removeOne") : t("removeMany", { torrents: count("torrents", list.length) });
   const names = list.slice(0, NAMES_SHOWN).map((x) => el("li", {}, x.name));
-  if (list.length > NAMES_SHOWN) names.push(el("li", { class: "muted" }, t("more")(list.length - NAMES_SHOWN)));
+  if (list.length > NAMES_SHOWN) names.push(el("li", { class: "muted" }, t("more", { n: list.length - NAMES_SHOWN })));
   dialog(t("remove"), el("div", {}, el("p", {}, question), el("ul", {}, names), el("label", { class: "check" }, del, t("deleteFiles"))),
     async () => {
       await api("torrents/delete", { hashes: hashesOf(list), deleteFiles: del.checked ? "true" : "false" });
@@ -977,6 +862,7 @@ document.addEventListener("keydown", (e) => {
 // ---- go -------------------------------------------------------------------------------------
 
 async function boot() {
+  await speak(navigator.language);
   try {
     const r = await fetch("api/v2/app/version", { credentials: "same-origin" });
     if (r.status === 403) showLogin();
