@@ -45,8 +45,18 @@ export function run(ms: number, fn: (k: number) => void, done?: () => void) {
   id = requestAnimationFrame(step);
   return () => cancelAnimationFrame(id);
 }
+export const snap = 'cubic-bezier(.3,0,.1,1)';
+/** Lays an element on from the top, for whatever takes the place of something else. tight: it fills its frame, so nothing of it hangs over. */
+export function wipe(e: Element, { ms = 240, wait = 0, tight = false } = {}) {
+  if (still.matches) return Promise.resolve();
+  const m = tight ? ['0', '0'] : ['-.5rem', '-1rem'];
+  return e.animate({ clipPath: [`inset(${m[0]} ${m[1]} 100%)`, `inset(${m[0]} ${m[1]})`] }, { duration: ms, delay: wait, easing: snap, fill: 'backwards' }).finished.then(() => {}, () => {});
+}
 /** Tells whether the element is on the screen, each time that changes. */
 export function onScreen(e: Element, fn: (on: boolean) => void, margin = '0px') { const o = new IntersectionObserver((r) => fn(r[r.length - 1].isIntersecting), { rootMargin: margin }); o.observe(e); return o; }
+
+/** Opens a fold without its motion, for whoever goes to a place inside it: the place has to stand where it will be. */
+export function unfold(d: HTMLDetailsElement, open = true) { d.style.setProperty('--fold', '0s'); d.open = open; void d.offsetHeight; requestAnimationFrame(() => d.style.removeProperty('--fold')); }
 
 export async function copy(text: string) {
   try { await navigator.clipboard.writeText(text); }

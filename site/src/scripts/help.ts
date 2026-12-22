@@ -2,7 +2,7 @@
 import { macKey } from '../data/keys';
 import { capital, dot, lang, list, t, w } from '../i18n/t';
 import { begins, fold, known, letter, split } from './search';
-import { $, $$, copy, latin, lightMarks, mover, narrow, onMac, still, wake } from './util';
+import { $, $$, copy, latin, lightMarks, mover, narrow, onMac, still, unfold, wake, wipe } from './util';
 
 const page = $('.p-help');
 if (onMac) $$('[data-key]', page).forEach((k) => { k.textContent = macKey(k.textContent!); });
@@ -100,6 +100,7 @@ function pick(p: HTMLElement, quick = false) {
   if (p !== panel) {
     panel = p; old = []; drawn = 0;
     panels.forEach((x) => x.classList.toggle('on', x === p));
+    if (!quick) void wipe(p, { ms: 280 });
     tabs.forEach((t, i) => { const on = panels[i] === p; t.setAttribute('aria-selected', String(on)); t.tabIndex = on ? 0 : -1; });
   }
   loud.textContent = ''; show(quick);
@@ -132,7 +133,7 @@ new ResizeObserver(() => { if (chart.clientWidth !== wide) { wide = chart.client
 const details = $$<HTMLDetailsElement>('.hp-list details'), chapters = $$('.hp-chapter'), every = $<HTMLButtonElement>('[data-every]'), tally = $('[data-tally]'), none = $('[data-none]');
 const seen = () => details.filter((d) => !d.hidden);
 const label = () => { every.textContent = seen().every((d) => d.open) ? t('Close all') : t('Open all'); };
-every.addEventListener('click', () => { const open = !seen().every((d) => d.open); seen().forEach((d) => { d.open = open; }); });
+every.addEventListener('click', () => { const open = !seen().every((d) => d.open); seen().forEach((d) => unfold(d, open)); });
 details.forEach((d) => d.addEventListener('toggle', () => { label(); if (!d.open) $('.hl', d).classList.remove('lit'); }));
 
 /* The field. It looks through the answers, the charts and the sections of this sheet. */
@@ -215,7 +216,7 @@ function open(id: string) {
   if (!(e instanceof HTMLDetailsElement)) { go(e); return; }
   if (e.hidden) { field.value = ''; look(); }
   $$('.hp-list .hl.lit').forEach((h) => h.classList.remove('lit'));
-  e.open = true; $('summary', e).focus({ preventScroll: true }); go(e);
+  unfold(e); $('summary', e).focus({ preventScroll: true }); go(e);
   setTimeout(() => $('.hl', e).classList.add('lit'), 200);
 }
 const to = (id: string) => { if (location.hash !== '#' + id) history.pushState(null, '', '#' + id); open(id); };

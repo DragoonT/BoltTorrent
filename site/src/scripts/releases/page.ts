@@ -1,6 +1,6 @@
 // The strip of versions, the piles above it and the stories below it: one version is open at a time.
 import { capital, count, dot, join, t, to } from '../../i18n/t';
-import { $, $$, clamp, copy, still } from '../util';
+import { $, $$, clamp, copy, still, unfold } from '../util';
 import { filmsOnPoint } from '../films';
 import { piles, type Pile } from './piles';
 import { reels } from './reels';
@@ -46,7 +46,7 @@ export function releases(root: HTMLElement) {
   }
   /** Goes to a change in the list and runs the marker over it. */
   function mark(li: HTMLElement) {
-    const d = li.closest('details'); if (d) d.open = true;
+    const d = li.closest('details'); if (d && !d.open) unfold(d);
     $$('.rel-list li.lit', root).forEach((x) => x.classList.remove('lit'));
     li.scrollIntoView({ block: 'center', behavior: still.matches ? 'instant' : 'smooth' });
     setTimeout(() => li.classList.add('lit'), still.matches ? 0 : 500);

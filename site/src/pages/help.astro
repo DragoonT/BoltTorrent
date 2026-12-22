@@ -26,7 +26,7 @@ const begin = first.map((id) => all.find((q) => q.id === id)!);
   </div>
 
   <div class="hp-chart" data-chart>
-    <div class="hp-tabs" role="tablist" aria-label="What is wrong">
+    <div class="hp-tabs slides" role="tablist" aria-label="What is wrong">
       {troubles.map((t) => <a href={`#${t.id}`} id={`tab-${t.id}`} role="tab" aria-controls={t.id} aria-selected={t.id === START ? 'true' : 'false'}><span>{t.t}</span></a>)}
     </div>
     <svg class="hp-ink" data-ink aria-hidden="true"><path class="lead" /><path class="edge" /><path class="fill" /></svg>
@@ -70,7 +70,7 @@ const begin = first.map((id) => all.find((q) => q.id === id)!);
     {faq.map((c, i) => (
       <div class:list={['hp-chapter', { top: !i }]} id={c.id}>
         <h3 class="ink">{c.t}</h3>
-        <div class="hp-list">
+        <div class="hp-list folds">
           {c.list.map((q) => <details id={q.id}><summary><span class="hl">{q.q}</span></summary><div class="hp-a text" set:html={q.a} /></details>)}
         </div>
       </div>

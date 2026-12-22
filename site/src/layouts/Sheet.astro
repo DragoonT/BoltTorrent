@@ -6,12 +6,14 @@ import { faces, first } from '../i18n/fonts';
 import { inLang, langs, type Lang } from '../i18n/langs';
 import '../styles/base.css';
 import '../styles/langs.css';
+import '../styles/motion.css';
 
 interface Props { title?: string; description?: string; noindex?: boolean }
 const { title, description = site.description, noindex = false } = Astro.props;
 const fullTitle = title ? `${title} | ${site.name}` : site.title;
 // the page knows its language, but its words are English until the middleware has turned them
 const lang = (Astro.currentLocale ?? 'en') as Lang, path = Astro.url.pathname;
+const order = sheets.map((s) => s.href.split('/')[1]).filter(Boolean); // the cover is before them all
 const canonical = new URL(inLang(path, lang), Astro.site).href;
 const image = new URL('/og.png', Astro.site).href;
 const jsonLd = {
@@ -54,6 +56,13 @@ const jsonLd = {
         h.dataset.os = /Mac|iPhone|iPad/.test(navigator.userAgent) ? 'mac' : 'windows';
         try { if (localStorage.getItem('side') === 'night') { h.dataset.theme = 'night'; document.querySelector('meta[name=theme-color]').content = '#0b0b0c'; } } catch (e) {}
       })(document.documentElement);
+    </script>
+    <script is:inline define:vars={{ order }}>
+      // The new sheet slides in from its side of the row of tabs. In another language it is the same sheet and only fades.
+      addEventListener('pagereveal', (e) => {
+        const from = e.viewTransition && window.navigation?.activation?.from?.url, at = (url) => order.indexOf(new URL(url).pathname.split('/').filter(Boolean).pop());
+        if (from) document.documentElement.style.setProperty('--way', String(Math.sign(at(location.href) - at(from))));
+      });
     </script>
     <slot name="head" />
   </head>

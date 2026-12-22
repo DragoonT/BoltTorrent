@@ -23,7 +23,7 @@ const pc = (v: number, of: number) => `${((v / of) * 100).toFixed(3)}%`;
             <button type="button" class="btn" data-do="again" hidden>Once more, from the start</button>
           </div>
         </div>
-        <fieldset class="fq-things fq-js">
+        <fieldset class="fq-things slides fq-js">
           <legend>Mark in every row</legend>
           {things.map((t, i) => <label><input type="radio" name="thing" value={t.id} checked={i === 0} /><span>{t.t}</span></label>)}
         </fieldset>
@@ -41,7 +41,7 @@ const pc = (v: number, of: number) => `${((v / of) * 100).toFixed(3)}%`;
       <div class="cols">
         <div class="fq-one"><h2 class="ink" id="h-moves">What comes over</h2>
           <div class="fq-parts fq-js"></div><p class="note ink fq-js">One torrent of the list, taken apart. Pick a line.</p></div>
-        <dl class="fq-comes">{comes.map((c) => <div><dt>{c.t}</dt><dd set:html={c.d} /></div>)}</dl>
+        <dl class="fq-comes slides">{comes.map((c) => <div><dt>{c.t}</dt><dd set:html={c.d} /></div>)}</dl>
         <div class="fq-change">
           <h2>What changes on the way</h2>
           <dl>{changes.map((c) => <div><dt>{c.t}</dt><dd set:html={c.d} /></div>)}</dl>
@@ -66,7 +66,7 @@ const pc = (v: number, of: number) => `${((v / of) * 100).toFixed(3)}%`;
           <h3><span class="hl" data-lit>Do not run the same torrents in both.</span></h3>
           <p>That is what the import tells you too. Two programs on the same files do not know about each other. Choose one of them to run, and leave the other closed until you have decided.</p>
         </div>
-        <div class="fq-says">
+        <div class="fq-says folds">
           <h3>If it says something else</h3>
           {says.map((s) => <details><summary>{s.q}</summary><p set:html={s.a} /></details>)}
         </div>
@@ -77,7 +77,7 @@ const pc = (v: number, of: number) => `${((v / of) * 100).toFixed(3)}%`;
       <div class="cols">
         <h2 class="ink" id="h-way">You will find your way.</h2>
         <p class="ink lead">At the first start choose the Classic look. Menus, filters, table and tabs stand where you know them from.</p>
-        <ul class="fq-same">{same.map((s, i) => <li><button type="button" aria-pressed={i === 1 ? 'true' : 'false'} data-m={i}><b>{s.t}</b><span>{s.d}</span></button></li>)}</ul>
+        <ul class="fq-same slides">{same.map((s, i) => <li><button type="button" aria-pressed={i === 1 ? 'true' : 'false'} data-m={i}><b>{s.t}</b><span>{s.d}</span></button></li>)}</ul>
         <figure class="fq-classic" tabindex="0" aria-label="The Classic window. On a narrow screen it scrolls sideways."><div class="fq-win"><Window view="classic" alt="BoltTorrent in the Classic look: menus and a toolbar on top, filters by status, category and tracker on the left, a table of eight torrents and tabs with the details of one below" lazy /></div></figure>
         <div class="fq-diff">
           <h3>What is different</h3>

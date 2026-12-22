@@ -73,7 +73,7 @@ const feed = `${site.repo}/releases.atom`;
 
             <div class="rel-list cols">
               <h3 class="ink">{s ? `Every change of ${v.v}` : `What ${v.v} brought`}</h3>
-              <div class="rel-groups">
+              <div class="rel-groups folds">
                 {[...v.groups].sort((a, b) => +(b.t === 'Fixed') - +(a.t === 'Fixed')).map((g, first) => {
                   const list = <ul>{g.items.map((i) => { const [a, b] = cut(i); return <li data-group={g.t}><p set:html={a} />{b && <p class="note" set:html={b} />}</li>; })}</ul>;
                   return g.t ? <details open={first === 0 || undefined}><summary><b>{g.t === 'Fixed' ? 'What was fixed' : g.t}</b><span>{g.items.length}</span></summary>{list}</details> : list;

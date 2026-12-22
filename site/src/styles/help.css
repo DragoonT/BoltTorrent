@@ -15,7 +15,7 @@
 .hp-found .hp-ways a { display: inline; margin: 0; padding: 0; text-decoration: underline; }
 
 .hp-chart { position: relative; z-index: 0; grid-column: 4 / 9; display: flex; flex-direction: column; }
-.hp-tabs { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 3px; padding: 3px; border-radius: 1.125rem; background: var(--tint); }
+.hp-tabs { --mark: var(--lift); --mark-low: var(--low); --mark-r: .9375rem; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 3px; padding: 3px; border-radius: 1.125rem; background: var(--tint); }
 .hp-tabs a { display: flex; align-items: center; min-height: 3.25rem; padding: .4rem .9rem .5rem; border-radius: .9375rem; font-weight: 500; line-height: 1.2; text-decoration: none; color: var(--grey); transition: background-color .14s, color .14s; }
 .hp-tabs a:hover { color: var(--ink); } .hp-tabs a:focus-visible { border-radius: .9375rem; outline-offset: -2px; }
 .hp-tabs a[aria-selected="true"] { background: var(--lift); color: var(--ink); box-shadow: var(--low); }

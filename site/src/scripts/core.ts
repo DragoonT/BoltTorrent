@@ -10,9 +10,19 @@ const root = document.documentElement;
 const typing = (e: KeyboardEvent) => (e.target as Element)?.closest?.('input, textarea, select, [contenteditable]') || e.ctrlKey || e.metaKey || e.altKey;
 const tool = (name: string) => $<HTMLButtonElement>(`[data-tool="${name}"]`);
 
+/* The sheet a visitor is about to open is drawn before the press, scripts and all, where the browser can do that. A phone starts at the touch. */
+if (HTMLScriptElement.supports?.('speculationrules')) {
+  const ahead = document.createElement('script'); ahead.type = 'speculationrules';
+  ahead.textContent = JSON.stringify({ prerender: [{ where: { and: [{ href_matches: `${base}/*` }, { not: { href_matches: `${base}/*.*` } }] }, eagerness: matchMedia('(hover: hover)').matches ? 'moderate' : 'conservative' }] });
+  document.head.append(ahead);
+}
+
 /* The scroll bar takes a little of the sheet's width */
 const bar = () => root.style.setProperty('--bar', innerWidth - root.clientWidth + 'px');
 bar(); addEventListener('resize', bar);
+
+/* From here on the marks of the lists slide (motion.css): the fonts are in, and every script has set what it had to */
+document.fonts.ready.then(() => requestAnimationFrame(() => requestAnimationFrame(() => root.classList.add('settled'))));
 
 /* The negative */
 function night(on = root.dataset.theme !== 'night') {
@@ -23,6 +33,9 @@ function night(on = root.dataset.theme !== 'night') {
   dispatchEvent(new CustomEvent('side'));
 }
 tool('night').setAttribute('aria-pressed', String(root.dataset.theme === 'night'));
+// a sheet that was drawn ahead, or kept for the way back, may have missed the last turn and the last marks
+const late = () => { try { const on = localStorage.getItem('side') === 'night'; if (on !== (root.dataset.theme === 'night')) night(on); } catch { /* nothing is kept */ } if (canMark) { marks = load(); paint(); } };
+document.addEventListener('prerenderingchange', late); addEventListener('pageshow', (e) => { if (e.persisted) late(); });
 tool('night').addEventListener('click', () => {
   // the sheet turns over from the button outwards
   if (!document.startViewTransition || still.matches) return night();
@@ -160,7 +173,7 @@ function showTip() {
 }
 function usePen(on = !pen) {
   pen = on; root.classList.toggle('marking', on); tool('pen').setAttribute('aria-pressed', String(on));
-  if (on) { getSelection()?.removeAllRanges(); showTip(); } else { tip?.remove(); tip = null; }
+  if (on) { getSelection()?.removeAllRanges(); showTip(); } else if (tip) { const gone = tip; tip = null; gone.classList.add('leaving'); setTimeout(() => gone.remove(), still.matches ? 0 : 240); }
 }
 function showMarks() {
   const d = document.createElement('dialog'); d.className = 'find'; d.setAttribute('aria-label', t('Your marks'));
@@ -176,7 +189,7 @@ function showMarks() {
   $('[data-wipe]', d).addEventListener('click', () => { save([]); fill(); if (pen) showTip(); });
   $('[data-close]', d).addEventListener('click', () => d.close());
   d.addEventListener('click', (e) => { if (e.target === d) d.close(); });
-  d.addEventListener('close', () => d.remove());
+  d.addEventListener('close', () => setTimeout(() => d.remove(), still.matches ? 0 : 200));
   fill(); document.body.append(d); d.showModal();
 }
 function toMark() {
