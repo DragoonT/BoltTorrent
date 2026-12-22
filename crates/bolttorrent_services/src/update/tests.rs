@@ -385,6 +385,41 @@ async fn a_picture_comes_once_and_only_as_it_was_signed() {
     assert!(!path.exists());
 }
 
+/// An installer that fails before BoltTorrent has quit: it stays open and says why.
+#[cfg(windows)]
+#[tokio::test]
+async fn an_installer_that_fails_at_once_does_not_close_bolttorrent() {
+    // A program that knows none of the installer's words and says so with its exit code.
+    let exe = std::fs::read(r"C:\Windows\System32\whoami.exe").unwrap();
+    let lab = Lab::new();
+    let m = Manifest::new(
+        "2.2.0",
+        1,
+        SetupFile { size: exe.len() as u64, sha256: hex::encode(Sha256::digest(&exe)) },
+        manifest::Notes::default(),
+    );
+    let m = String::from_utf8(m.seal(&lab.key).unwrap()).unwrap();
+    let base = serve(move |path| {
+        if path.ends_with(SETUP_FILE) {
+            Reply::Full(200, String::new(), exe.clone())
+        } else {
+            Reply::ok(&m)
+        }
+    })
+    .await;
+    let u = lab.updates(&base, "2.1.0");
+    assert!(u.check().await && u.download().await);
+    let fault = u.install(Some(&Relaunch::Shown)).await.unwrap_err();
+    assert_eq!(fault, UpdateFault::Install(Some(1)));
+    let v = u.view();
+    assert_eq!((v.phase, v.fault), (UpdatePhase::Ready, Some(fault)));
+    assert!(u.memo.lock().pending.is_none() && v.alone);
+    // A second time, and it is not tried again without being asked.
+    assert!(u.install(Some(&Relaunch::Hidden)).await.is_err());
+    assert!(!u.view().alone && !u.may_install_alone(UpdateMode::Auto));
+    assert!(u.install(Some(&Relaunch::Shown)).await.is_err(), "the button still tries");
+}
+
 /// The first start after an update tells of the versions it skipped, out of the program itself.
 #[tokio::test]
 async fn the_new_version_knows_what_it_brought() {
@@ -395,7 +430,7 @@ async fn the_new_version_knows_what_it_brought() {
     let list = |u: &Updates| -> Vec<String> {
         u.view().news.list(true).iter().map(|v| v.version.clone()).collect()
     };
-    assert_eq!(list(&u), [now.clone()], "a fresh install");
+    assert_eq!(list(&u), std::slice::from_ref(now), "a fresh install");
     u.remember(|m| {
         m.pending = Some(Pending { from: from.clone(), to: now.clone(), at_unix: unix_now() });
     });

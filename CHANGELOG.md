@@ -219,6 +219,9 @@ items into the signed update file. -->
 - What to fix: only the first way out is a bright button, and “Hide” shows under the pointer.
 - The list of a qBittorrent on another computer looks like your own: the state's icon stands before the name, and
   what is not there is empty instead of a dash. A wrong password says where the right one is set.
+- An update hardly interrupts: the new files are unpacked and checked while BoltTorrent is still open, and it closes only to
+  let them in. If there is no room or something is wrong with the files, it stays open and says so. A version that was
+  downloaded before you switched the computer off goes in at the next start, before the window opens.
 
 ### Fixed
 

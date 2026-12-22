@@ -63,6 +63,9 @@ const RETRY: Duration = Duration::from_secs(3600);
 /// The first look after a start: the sessions come up first.
 const FIRST: Duration = Duration::from_secs(40);
 const TICK: Duration = Duration::from_secs(60);
+/// How long the button waits for the installer to unpack its files before BoltTorrent quits. After that
+/// it quits all the same: the installer is slow, not wrong.
+const UNPACKING: Duration = Duration::from_secs(20);
 /// An installer that has not reported for this long is not going to.
 const PATIENCE: u64 = 10 * 60;
 /// How many times one version is installed without being asked: a version that cannot be installed
@@ -587,6 +590,7 @@ impl Updates {
             if name == MANIFEST_FILE
                 || name.starts_with("bolttorrent-setup-")
                 || name.starts_with("bolttorrent-update-")
+                || name == "result.staged"
             {
                 // The installer that has just started this run may still hold its file: the next
                 // look takes it.
@@ -850,6 +854,7 @@ impl Updates {
         }
         let result = self.dir.join("result");
         let _ = std::fs::remove_file(&result);
+        let _ = std::fs::remove_file(result.with_extension("staged"));
         let tries = self.tries(&m.version) + 1;
         self.remember(|memo| {
             memo.tries = Some((m.version.clone(), tries));
@@ -860,16 +865,42 @@ impl Updates {
             });
         });
         tracing::info!("Installing BoltTorrent {}", m.version);
-        if let Err(e) = self.start_installing(&m, &result, again) {
-            self.remember(|memo| memo.pending = None);
-            let fault = UpdateFault::Disk(e.to_string());
-            self.set(|v| v.fault = Some(fault.clone()));
-            return Err(fault);
-        }
         self.set(|v| {
             v.phase = UpdatePhase::Installing;
             v.fault = None;
         });
+        let started = match self.start_installing(&m, &result, again) {
+            Err(e) => Err(UpdateFault::Disk(e.to_string())),
+            // Quitting anyway: it goes on by itself.
+            Ok(None) => Ok(()),
+            Ok(Some(_)) if again.is_none() => Ok(()),
+            Ok(Some(installer)) => self.unpacked(installer, &result).await,
+        };
+        if let Err(fault) = &started {
+            self.remember(|memo| memo.pending = None);
+            // Out of sight it is not tried every ten minutes for ever.
+            let alone = self.tries(&m.version) < ALONE_TRIES;
+            self.set(|v| {
+                v.phase = UpdatePhase::Ready;
+                v.fault = Some(fault.clone());
+                v.alone = alone;
+            });
+        }
+        started
+    }
+
+    /// Waits until the installer has unpacked and checked the new files: only then need BoltTorrent
+    /// close. An installer that ends before that has failed, and BoltTorrent stays open.
+    async fn unpacked(&self, mut installer: std::process::Child, result: &Path) -> Result<(), UpdateFault> {
+        let until = Instant::now() + UNPACKING;
+        while Instant::now() < until && !result.with_extension("staged").exists() {
+            if let Ok(Some(end)) = installer.try_wait() {
+                let code = self.take_result().or(end.code());
+                tracing::warn!("The installer ended before BoltTorrent did (exit code {code:?})");
+                return Err(UpdateFault::Install(code));
+            }
+            tokio::time::sleep(Duration::from_millis(30)).await;
+        }
         Ok(())
     }
 
@@ -895,13 +926,14 @@ impl Updates {
         m: &Manifest,
         result: &Path,
         again: Option<&Relaunch>,
-    ) -> std::io::Result<()> {
+    ) -> std::io::Result<Option<std::process::Child>> {
         let args = again.map(|r| self.launch_args(r));
         match &self.place {
             Place::Installed { sandbox } => place::start(
                 &self.pack_path(&m.version),
                 &setup_args(result, args.map(|a| command_line(&a)), sandbox.as_deref()),
-            ),
+            )
+            .map(Some),
             #[cfg(target_os = "macos")]
             Place::Bundle { app } => {
                 let own = mac::Bundle::read(app).map_err(std::io::Error::other)?;
@@ -923,7 +955,8 @@ impl Updates {
                     eject: None,
                     result: result.to_owned(),
                 };
-                mac::start(&own.exe, &self.dir.join("job.json"), &job)
+                // The new app was made ready when it came: nothing to wait for.
+                mac::start(&own.exe, &self.dir.join("job.json"), &job).map(|()| None)
             }
             _ => Err(std::io::Error::other("this copy is not updated by itself")),
         }
@@ -1078,16 +1111,20 @@ async fn round(state: &Arc<AppState>) -> bool {
         return ok;
     }
     if mode(state) == UpdateMode::Auto && u.installed() {
-        let ok = u.download().await;
-        if u.phase() == UpdatePhase::Ready
-            && let Some(news) = u.view().found.map(|f| f.news)
-        {
-            u.bring_pictures(&news).await;
-        }
-        return ok;
+        return download(u).await;
     }
     tell(state);
     true
+}
+
+/// The version that was found, then the pictures of its news. False when it did not work out.
+async fn download(u: &Updates) -> bool {
+    let ok = u.download().await;
+    let news = u.view().found.filter(|_| u.phase() == UpdatePhase::Ready).map(|f| f.news);
+    if let Some(news) = news {
+        u.bring_pictures(&news).await;
+    }
+    ok
 }
 
 fn mode(state: &AppState) -> UpdateMode {
@@ -1139,7 +1176,7 @@ pub(crate) fn start(state: &Arc<AppState>) {
                     round(&state).await
                 } else if now == UpdateMode::Auto && u.phase() == UpdatePhase::Found {
                     // Found while the mode was another, or a download that broke off.
-                    u.download().await
+                    download(u).await
                 } else {
                     true
                 };
@@ -1166,7 +1203,7 @@ impl crate::Services {
         let state = self.state.clone();
         self.state
             .rt
-            .spawn(async move { state.updates.download().await });
+            .spawn(async move { download(&state.updates).await });
     }
 
     pub fn cancel_update(&self) {
