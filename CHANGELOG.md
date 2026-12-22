@@ -195,6 +195,8 @@ items into the signed update file. -->
 - A filter or a search that hides the selected torrent no longer leaves the right column empty for a second.
 - Enter in the add dialog starts the download. It used to do nothing, and the keyboard had to walk to “Download” with
   Tab.
+- When the files of a link are not found, the add dialog says why in your language, keeps the folder you chose, and
+  lets you edit the link or pick another file.
 
 ## 2.6.0 — 2026-12-22
 

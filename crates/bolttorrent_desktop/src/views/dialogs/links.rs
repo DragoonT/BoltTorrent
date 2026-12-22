@@ -363,7 +363,10 @@ impl LinksView {
                 .await;
                 match result {
                     Ok(()) => added += 1,
-                    Err(e) => failed.push((key, format!("{e:#}"))),
+                    Err(e) => {
+                        let why = crate::present::engine_text(&format!("{e:#}"));
+                        failed.push((key, crate::present::after_colon(&why)));
+                    }
                 }
             }
             let left: Vec<String> = failed.iter().map(|f| f.0.clone()).chain(rest).collect();

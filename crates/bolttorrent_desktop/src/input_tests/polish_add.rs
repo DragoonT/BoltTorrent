@@ -73,3 +73,34 @@ fn a_held_enter_starts_nothing(cx: &mut TestAppContext) {
     w.frames(3);
     assert!(w.read(|m| m.gate.is_some()));
 }
+
+/// A link nobody answers.
+fn dead_link() -> Source {
+    Source::Magnet(format!("magnet:?xt=urn:btih:{}&dn=nobody", "1".repeat(40)))
+}
+
+/// After a link nobody answers there is a way on: it goes back into its box to be put right. A
+/// file that is no torrent is changed for another.
+#[gpui_kit::test]
+fn a_dead_link_is_corrected(cx: &mut TestAppContext) {
+    let dir = Temp::new("dead");
+    let mut w = open(cx, Look::Tablo);
+    w.add_dialog(Kind::Intake, dead_link(), "g-error");
+    // The folder and the options stay where they are.
+    assert!(w.drawn("g-folder") && w.drawn("g-more"));
+    w.click_at("g-edit-link");
+    w.frames(2);
+    let link = w.box_in_focus().expect("the caret is in the link's box");
+    assert_eq!(link.value(&mut w.cx), dead_link().key());
+    w.keys("ctrl-a");
+    w.type_text(&dead_link().key().replace("nobody", "Good"));
+    w.keys("enter");
+    w.tick_until("the files are found", |w| w.drawn("g-file-0"));
+    w.keys("enter");
+    w.wait(|m| m.gate.is_none());
+
+    let broken = dir.0.join("page.torrent");
+    std::fs::write(&broken, "<html>404</html>").unwrap();
+    w.add_dialog(Kind::Intake, Source::File(broken.display().to_string()), "g-error");
+    assert!(w.drawn("g-other-file") && !w.drawn("g-edit-link"));
+}

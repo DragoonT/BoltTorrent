@@ -4228,6 +4228,12 @@ impl Backend for DemoBackend {
                 !source.key().contains("dn=nobody"),
                 "Could not fetch magnet metadata within 60 seconds"
             );
+            // A file that is there and is no torrent is told as the engine tells it.
+            if let Source::File(path) = &source
+                && let Ok(bytes) = std::fs::read(path)
+            {
+                bolttorrent_core::preflight::listing(&bytes)?;
+            }
             Ok(s.preview(&source, air_folder))
         })
     }

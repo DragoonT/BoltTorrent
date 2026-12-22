@@ -492,7 +492,7 @@ impl GateView {
                         this.preview = Some(Rc::new(p));
                         this.file_by_masks(cx);
                     }
-                    Err(e) => this.error = Some(format!("{e:#}")),
+                    Err(e) => this.error = Some(why_not(&e)),
                 }
                 this.loading = false;
                 cx.notify();
@@ -581,6 +581,22 @@ impl GateView {
         self.names.reset(None, "");
         self.toggled.clear();
         self.load(cx);
+        cx.notify();
+    }
+
+    /// Back to the first page with the link in its box: one letter of it may be all that is wrong.
+    fn edit_link(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(link) = self.source.take() else {
+            return;
+        };
+        // An answer still on its way is to a question nobody asks any more.
+        self.req += 1;
+        self.loading = false;
+        self.error = None;
+        if let Some(i) = &self.inputs {
+            i.link.update(cx, |s, cx| s.set_value(link.key().to_owned(), window, cx));
+            dialogs::focus_later(i.link.focus_handle(cx), window, cx);
+        }
         cx.notify();
     }
 
@@ -1903,20 +1919,7 @@ impl Render for GateView {
                 b = b.child(wait("g-spin", text, &p));
             }
             if let Some(e) = &self.error {
-                b = b.child(
-                    note(false, e.clone(), &p).child(
-                        btn(
-                            "g-retry",
-                            Btn::Ghost,
-                            Size::Sm,
-                            None,
-                            L("Retry", "Повторить"),
-                            false,
-                            &p,
-                        )
-                        .on_click(cx.listener(|this, _, _, cx| this.load(cx))),
-                    ),
-                );
+                b = b.child(self.render_error(e, &p, cx));
             }
             if let Some(k) = already {
                 let here = if k == Kind::Air {
@@ -2197,9 +2200,9 @@ impl Render for GateView {
                         )),
                 );
                 with_opts = !air;
-            } else if self.can_start_early() {
+            } else if self.can_start_early() || self.error.is_some() && !air {
                 // Who does not want to pick files need not wait: where and how is chosen
-                // already here.
+                // already here, and stays chosen when the files were not found.
                 b = b.child(self.render_folder(None, &p, cx));
                 with_opts = true;
             }
@@ -2390,7 +2393,41 @@ pub(super) fn remember_folder_check(
         .into_any_element()
 }
 
+/// Why the files could not be had, in the reader's words.
+fn why_not(e: &anyhow::Error) -> String {
+    let text = format!("{e:#}");
+    if ["Corrupt .torrent file", "Invalid .torrent file"].iter().any(|s| text.starts_with(s)) {
+        // What the parser stumbled over says nothing to a reader.
+        return L(
+            "This isn't a .torrent file, or it's damaged",
+            "Это не .torrent-файл, или он повреждён",
+        )
+        .to_owned();
+    }
+    crate::present::engine_text(&text)
+}
+
 impl GateView {
+    /// What went wrong with the files, and the ways on from it.
+    fn render_error(&self, why: &str, p: &Palette, cx: &mut Context<Self>) -> Div {
+        let button = |id: &'static str, label: &'static str| {
+            btn(id, Btn::Ghost, Size::Sm, None, label, false, p)
+        };
+        let other = match &self.source {
+            Some(Source::File(_)) => button("g-other-file", L("Another file…", "Другой файл…"))
+                .on_click(cx.listener(|this, _, _, cx| {
+                    this.pick(false, cx, |this, f, cx| this.set_source(Source::File(f), cx))
+                })),
+            _ => button("g-edit-link", L("Edit link", "Изменить ссылку"))
+                .on_click(cx.listener(|this, _, window, cx| this.edit_link(window, cx))),
+        };
+        let again = button("g-retry", L("Retry", "Повторить"))
+            .on_click(cx.listener(|this, _, _, cx| this.load(cx)));
+        note(false, why.to_owned(), p)
+            .debug_selector(|| "g-error".into())
+            .child(div().flex_shrink_0().flex().gap(px(8.)).child(other).child(again))
+    }
+
     /// Where the files go, and whether they fit (`need`: their size, once it is known).
     fn render_folder(&self, need: Option<u64>, p: &Palette, cx: &mut Context<Self>) -> Div {
         let short = need.zip(self.free).filter(|(need, free)| free < need);
@@ -2642,6 +2679,19 @@ mod tests {
         assert_eq!(link_source("https://a b"), None);
         assert_eq!(link_source("C:\\a.torrent"), None);
         assert_eq!(link_source("https://"), None);
+    }
+
+    #[test]
+    fn what_went_wrong_is_said_in_the_windows_language() {
+        let _g = crate::i18n::TEST_LOCK.lock();
+        let page = b"<html>404</html>";
+        let no_torrent = bolttorrent_core::preflight::listing(page).unwrap_err();
+        let nobody = anyhow::anyhow!("Could not fetch magnet metadata within 60 seconds");
+        crate::i18n::set_lang(Lang::Ru);
+        assert_eq!(why_not(&nobody), "За минуту никто не прислал список файлов");
+        assert_eq!(why_not(&no_torrent), "Это не .torrent-файл, или он повреждён");
+        crate::i18n::set_lang(Lang::En);
+        assert_eq!(why_not(&no_torrent), "This isn't a .torrent file, or it's damaged");
     }
 
     #[test]
