@@ -7,7 +7,10 @@
 //! are (the moves go through `move_storage`, which refuses Air; removal with files is refused
 //! for Air before it gets here).
 
-use super::*;
+use super::{
+    trackers::parse_tracker_url,
+    *,
+};
 use crate::adding::{self, AddingSettings, ContentLayout, Filed, RemoveMode, StopCondition, TmmChange};
 
 /// Work on completed downloads collected under the store's lock, done on the next tick.
