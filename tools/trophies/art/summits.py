@@ -2,31 +2,22 @@
 from art import trophy
 from art.beasts import drop, part
 from art.intake import Magnet, Stand, cube, toss
-from acting import *  # noqa: F403
+from space import *  # noqa: F403
 
-@trophy("up_100t")
+@trophy("up_100t", acts=True)
 def galaxy(t):
-    """Beyond the balloon, the rocket and the planet: a whole galaxy. It winds itself up, falls into its own core, and the
-    core flashes and throws it open again in one wide turn, stars and worlds and all."""
-    c, R, sunk, flash = (256, 256), 234, 58, 67
-    turns = keyed((0, 0.84), (8, 0.84), (sunk, 2.0), (flash, 2.0, "out"), (flash + 32, 0.60), (flash + 58, 0.92), (flash + 82, 0.83), (170, 0.84), (END, 0.84))
-    grow = keyed((0, 1), (8, 1), (20, 1.03, "in"), (sunk, 0.05), (flash - 1, 0.05, "out"), (flash + 22, 1.05), (flash + 42, 0.97), (flash + 62, 1.01), (flash + 82, 1), (END, 1))
-    lay = keyed((0, 0.53), (12, 0.53), (44, 0.60), (flash, 0.50, "out"), (flash + 18, 0.70), (flash + 42, 0.46), (flash + 66, 0.55), (flash + 88, 0.53), (END, 0.53))
-    roll = keyed((0, 0), (12, 0), (42, 7), (flash, -4, "out"), (flash + 20, -15), (flash + 46, 7), (flash + 70, -2), (flash + 92, 0), (END, 0))
-    # Everything goes round the same way: slowly, then with a rush. Two turns in all.
-    rush, drift, total, gone = keyed((0, 0), (6, 0), (sunk, 1), (flash + 6, 0.95, "go"), (146, 0), (END, 0)), -0.5, 0.0, []
-    for f in range(END + 1):
-        gone.append(total)
-        total += rush(f + 0.5)
-    fast = (-720 - drift * END) / gone[-1]
-
-    def going(f):
-        i = min(int(f), END - 1)
-        return drift * f + fast * lerp(gone[i], gone[i + 1], f - i)
+    """Beyond the balloon, the rocket and the planet: a star lights up in the dark, a whole galaxy unwinds out of it and
+    lies down, and goes on turning slowly."""
+    c, R, wound = (256, 256), 234, 0.84
+    # Four arms alike, so a quarter of a turn closes the loop.
+    spin_ = add(come(t, (0, 500, "go"), (124, 0), (END, 0)), lambda f: -90 * (f - (END if t.enters else 0)) / END)
+    turns = come(t, (0, 1.9), (24, 1.9, "out"), (84, 0.78), (106, 0.86), (124, wound), (END, wound))
+    grow = come(t, (0, 0.0), (20, 0.0, "out"), (70, 1.04), (90, 0.985), (108, 1), (END, 1))
+    lay = add(come(t, (0, 0.88), (40, 0.86), (88, 0.47), (110, 0.55), (128, 0.53), (END, 0.53)), t.live(sway(0.035)))
+    roll = add(come(t, (0, -10), (40, -10), (88, -26), (112, -21), (130, -22), (END, -22)), t.live(sway(2.5, 1, 0.2)))
+    keys = [*range(18, 90, 4), *range(90, 126, 7), 126] if t.enters else 60
+    slow = 3 if t.enters else swing()
     hold = 0.75        # the arms wind round this part of their length
-
-    def spin_(f):
-        return going(f) + 360 * hold * (turns(f) - 0.84)
 
     def spiral(k, tw, side=0.0, w=0.0, r0=26, r1=R, a0=0.0):
         """A point of an arm: k along it (0 in the middle), `side` across it (-1 to 1)."""
@@ -40,7 +31,6 @@ def galaxy(t):
         for i, k in enumerate(ks):
             p, a, b = spiral(k, tw, **kw), spiral(k - 0.002, tw, **kw), spiral(k + 0.002, tw, **kw)
             if k < 0.002:
-                a, b = p, tuple(2 * v - u for u, v in zip(p, b))
                 a = tuple(2 * u - v for u, v in zip(p, b))
             if k > 0.998:
                 b = tuple(2 * u - v for u, v in zip(p, a))
@@ -49,97 +39,81 @@ def galaxy(t):
             out.append((*p, p[0] + dx * u, p[1] + dy * u, p[0] + dx * v, p[1] + dy * v))
         return Path(out, False)
 
+    def bent(fn):
+        return Morph(fn, keys) if t.enters else fn(0)
+
     def arm(w, n=6, **kw):
         ks = [i / n for i in range(n + 1)]
-        return Morph(lambda f: join(run(ks, turns(f), side=1, w=w, **kw), run(ks[::-1], turns(f), side=-1, w=w, **kw)), 4)
-    wide, thin = arm(36), arm(12, 5, r0=40, r1=204, a0=1.55)
-    ridge = Morph(lambda f: run([0.16 + 0.70 * i / 4 for i in range(5)], turns(f), side=0.28, w=36), 4)
+        return bent(lambda f: join(run(ks, turns(f), side=1, w=w, **kw), run(ks[::-1], turns(f), side=-1, w=w, **kw)))
+    wide = arm(27)
+    ridge = bent(lambda f: run([0.16 + 0.70 * i / 4 for i in range(5)], turns(f), side=0.28, w=27))
 
     # ---- the sky behind
-    far = t.layer("halo", pivot=c, s=B(lambda f: (100 * (0.72 + 0.28 * grow(f)) + 3 * math.sin(TAU * 2 * f / END),) * 2, 4))
+    lit_up = come(t, (0, 0.0, "out"), (16, 0.42), (26, 0.36), (70, 1.05), (92, 1), (END, 1))
+    far = t.layer("halo", pivot=c, s=B(lambda f: (100 * lit_up(f) + 3 * t.live(sway(1))(f),) * 2, slow))
     glow(far, c, 250, "#8a5bff", 0.5)
-    for start, x, y in ((122, 430, 40),):
-        tail = t.layer("comet", ip=start, op=start + 46, pivot=(0, 0), d=K((start, (x, y), "soft"), (start + 46, (x - 250, y + 122))),
-                       s=K((start, (0, 0), "out"), (start + 14, (100, 100)), (start + 46, (0, 0))))
+    if not t.enters:
+        tail = t.layer("comet", ip=70, op=122, pivot=(0, 0), d=K((70, (430, 40), "soft"), (122, (200, 152))), s=K((70, (0, 0), "out"), (86, (90, 90)), (122, (0, 0))))
         tail.fill(poly((0, -6), (86, -43), (2, 6)), lin((0, 0), (86, -43), (0, "#d2faff", 1), (1, "#64abff", 0)))
         tail.fill(spark_path(21), "#ffffff")
-        glow(tail, (0, 0), 30, "#8acfff")
-    tilt = t.null("tilt", pivot=c, r=B(lambda f: -22 + 2.5 * math.sin(TAU * f / END) + roll(f), 3), d=B(lambda f: (0, -5 * math.sin(TAU * f / END)), 6))
+    tilt = t.null("tilt", pivot=c, r=B(roll, slow), d=B(lambda f: (0, t.live(sway(-5))(f)), slow))
 
-    # ---- three worlds, drawn in with the rest and thrown wide again
-    orbit = keyed((0, 1), (10, 1), (24, 1.02, "in"), (sunk, 0.08), (flash, 0.08, "out"), (flash + 20, 1.05), (flash + 40, 0.97), (flash + 60, 1), (END, 1))
+    # ---- three worlds, thrown out of the middle to their places
+    out_ = come(t, (0, 0.0), (52, 0.0, "out"), (86, 1.06), (104, 0.98), (120, 1), (END, 1))
+    late_ = come(t, (0, -150), (52, -150, "out"), (118, 0), (END, 0))
 
     def worlds(name, front):
-        for i, (r, q, m, n) in enumerate(((206, 21, GOLD, 1), (226, 16, enamel("#34c77b"), 1), (158, 12, enamel("#ff5a6b"), 2))):
-            def ang(f, i=i, n=n):
-                return math.radians((22 - 137 * i + going(f) * n / 2) % 360)
-            l = t.layer(name, tilt, pivot=(0, 0), d=B(lambda f, ang=ang, r=r: (c[0] + r * orbit(f) * math.cos(ang(f)), c[1] + r * orbit(f) * 0.50 * math.sin(ang(f))), 3),
-                        o=B(lambda f, ang=ang: 100 if (math.sin(ang(f)) > 0 and orbit(f) > 0.45) == front else 0, 1), s=B(lambda f, ang=ang: (100 * (0.40 + 0.60 * min(1, orbit(f))) + 20 * math.sin(ang(f)),) * 2, 5))
+        for i, (r, q, m, a0) in enumerate(((212, 22, GOLD, 12), (224, 17, enamel("#34c77b"), 163), (196, 15, enamel("#ff5a6b"), 118))):
+            def at(f, r=r, a0=a0, i=i):
+                a = a0 + late_(f) + t.live(sway(5, 1, i / 3))(f)
+                return c[0] + r * out_(f) * cos(a), c[1] + r * out_(f) * (lay(f) - 0.02) * sin(a) - 6, sin(a)
+            here = B(lambda f, at=at: 100 if (at(f)[2] > 0) == front else 0, 1)
+            if not any(here.fn(f) for f in range(END + 1)):
+                continue
+            l = t.layer(name, tilt, pivot=(0, 0), d=B(lambda f, at=at: at(f)[:2], slow), o=here, s=B(lambda f, at=at: (100 * clamp(out_(f) * 1.5 - 0.3, 0, 1.1) * (1 + 0.16 * at(f)[2]),) * 2, slow))
             p = ell(0, 0, q)
-            l.stroke(p, m.dark, 13)
-            l.fill(p, rad((-q * 0.35, -q * 0.4), q * 1.7, (0, "#ffffff"), (0.35, m.fill[0]), (1, m.lo)))
+            shade_ = rad((-q * 0.35, -q * 0.4), q * 1.7, (0, "#ffffff"), (0.35, m.fill[0]), (1, m.lo))
+            l.paint(p, (m.dark, 100, 13), shade_)
             if i == 0:
-                l.stroke(ell(0, 0, q * 1.7, q * 0.5, -18), GOLD.dark, 9)
-                l.stroke(ell(0, 0, q * 1.7, q * 0.5, -18), "#ffe68c", 4)
-                l.fill(join(arc(0, 0, q - 2, q - 2, 162, 342, 4)), rad((-q * 0.35, -q * 0.4), q * 1.7, (0, "#ffffff"), (0.35, m.fill[0]), (1, m.lo)))
+                l.paint(ell(0, 0, q * 1.7, q * 0.5, 8), (GOLD.dark, 100, 9), ("#ffe68c", 100, 4))
+                l.fill(join(arc(0, 0, q - 2, q - 2, 188, 368, 4)), shade_)
     worlds("world back", False)
 
     # ---- the disc
-    flat = t.null("flat", tilt, pivot=c, s=B(lambda f: (100, 100 * lay(f)), 3))
-    size, turn = B(lambda f: (100 * grow(f),) * 2, 2), B(spin_, 2)
+    flat = t.null("flat", tilt, pivot=c, s=B(lambda f: (100, 100 * lay(f)), slow))
+    size, turn = B(lambda f: (100 * grow(f),) * 2, 3) if t.enters else (100, 100), B(spin_, 3) if t.enters else K((0, 0, "lin"), (END, -90))
     mist = t.layer("mist", flat, pivot=c, s=size)
-    mist.fill(ell(*c, 226), rad(c, 226, (0, "#ff9ee6", 0.85), (0.35, "#a05cff", 0.62), (0.7, "#4b3fd0", 0.40), (1, "#2d2a9c", 0)))
-    # One arm is the other turned by half a circle: the same numbers, so the file holds them once.
-    small, under, top, light_ = (t.layer(n, flat, pivot=c, r=turn, s=size, **kw) for n, kw in
-                                 (("thin", {}), ("thick", {"d": B(lambda f: (0, 20 * grow(f)), 4)}), ("arms", {}), ("ridge", {})))
-    for j in (0, 1):
-        g = small.group(pivot=c, r=180 * j)
-        g.stroke(thin, "#3d1470", 12)
-        g.fill(thin, rad(c, 210, (0, "#ffe9ff"), (0.45, "#ff8fd0"), (1, "#a04cf0")))
-        g = under.group(pivot=c, r=180 * j)
-        g.stroke(wide, "#160f45", 14)
-        g.fill(wide, "#33259a")
-        g = top.group(pivot=c, r=180 * j)
-        g.stroke(wide, "#1d1457", 14)
-        g.fill(wide, rad(c, R, (0, "#fffbe0"), (0.20, "#ffd6ee"), (0.42, "#cf8bff"), (0.70, "#6f6bff"), (1, "#3fd0ff")))
-        light_.group(pivot=c, r=180 * j).stroke(ridge, "#ffffff", 8, o=50)
-
-    # ---- stars that ride on the arms, always round
-    other = t.null("other half", tilt, pivot=c, r=180)
-    for i in range(16):
-        k, off, q = 0.20 + 0.76 * ((i * 0.618) % 1), 0.75 * math.cos(i * 2.3), 3.0 + (i * 7) % 4 * 0.9
-
-        def at(f, k=k, off=off):
-            x, y = spiral(k, turns(f), off, 36)
-            x, y, a = (x - c[0]) * grow(f), (y - c[1]) * grow(f), math.radians(spin_(f))
-            return round(c[0] + x * math.cos(a) - y * math.sin(a), 1), round(c[1] + (x * math.sin(a) + y * math.cos(a)) * lay(f), 1)
-        for half in (tilt, other):
-            s = t.layer("star", half, pivot=(0, 0), d=B(at, 4))
-            s.fill(ell(0, 0, q) if i % 4 else spark_path(q * 2.9, 0.26), ("#ffffff", "#fff3a0", "#c9f5ff")[i % 3])
+    mist.fill(ell(*c, 226), rad(c, 226, (0, "#ff9ee6", 0.9), (0.35, "#a05cff", 0.72), (0.7, "#4b3fd0", 0.5), (1, "#2d2a9c", 0)))
+    under, top = (t.layer(n, flat, pivot=c, r=turn, s=size, **kw) for n, kw in (("thick", {"d": B(lambda f: (0, 24 * grow(f)), 4) if t.enters else (0, 24)}), ("arms", {})))
+    for j in range(4):
+        under.group(pivot=c, r=90 * j).paint(wide, ("#160f45", 100, 14), "#33259a")
+    for j in range(4):
+        g = top.group(pivot=c, r=90 * j)
+        g.paint(wide, ("#1d1457", 100, 14), rad(c, R, (0, "#fff6d8"), (0.18, "#ffc4ea"), (0.36, "#f08be8"), (0.55, "#a678ff"), (0.76, "#5f7bff"), (1, "#3fd8ff")))
+        g.stroke(ridge, "#ffffff", 6, o=48)
+        # Stars that ride on the arms and lie on the disc with them.
+        for i in range(8):
+            k, off, q = 0.24 + 0.72 * ((i * 0.618) % 1), 0.7 * math.cos(i * 2.3), 3.4 + (i * 7) % 4 * 0.9
+            place = (lambda f, k=k, off=off: tuple(round(v, 1) for v in spiral(k, turns(f), off, 27)))
+            h = g.group(d=B(place, keys) if t.enters else place(0))
+            h.fill(ell(0, 0, q, q * 1.15) if i % 4 else spark_path(q * 3.1, 0.26), ("#ffffff", "#fff3a0", "#c9f5ff")[i % 3])
 
     # ---- the core
-    beat = keyed((0, 1), (10, 1), (38, 0.88), (sunk, 1.22), (flash - 1, 1.75, "out"), (flash + 8, 0.78), (flash + 20, 1.18), (flash + 34, 0.94), (flash + 48, 1), (END, 1))
-    shake = (lambda f: 0.05 * during(f, 40, flash, 14) * math.sin(f * 1.6) * (f < flash))
-    core = t.layer("core", tilt, pivot=c, s=B(lambda f: (100 * (beat(f) + shake(f)) + 2.5 * math.sin(TAU * 3 * f / END),) * 2, 2))
+    beat = add(come(t, (0, 0.0, "out"), (14, 0.62), (24, 0.5, "out"), (40, 1.16), (58, 0.94), (74, 1), (END, 1)), t.live(sway(0.03, 2)))
+    core = t.layer("core", tilt, pivot=c, s=B(lambda f: (100 * beat(f),) * 2, slow if t.enters else swing(2)))
     glow(core, c, 132, "#ff9ad0", 0.75)
     glow(core, c, 100, "#ffe08a", 1.0)
-    ball = ell(*c, 50, 42)
-    core.stroke(ball, "#d25a26", 13)
-    core.fill(ball, rad(c, 52, (0, "#ffffff"), (0.38, "#fffbe2"), (0.66, "#ffe58a"), (0.86, "#ffc04a"), (1, "#ff9140")))
-    core.stroke(ell(*c, 45, 37), lin((222, 222), (284, 286), (0, "#ffffff", 0.95), (0.45, "#ffffff", 0.1), (1, "#ffffff", 0)), 5)
-    light = t.layer("flash", tilt, pivot=c, s=B(lambda f: (100 * lerp(0.5, 1.0, smooth((f - sunk) / (flash - sunk))),) * 2, 3),
-                    o=B(lambda f: 100 * smooth((f - sunk + 6) / (flash - sunk + 6)) * (1 - smooth((f - flash) / 12)), 2))
-    glow(light, c, 225, "#fff1c9", 0.95)
-
-    def bit(g, i):
-        if i % 3 == 0:
-            stars(19)(g, i)
-        else:
-            g.fill(spark_path((26, 20)[i % 2], 0.24), ("#ffffff", "#ffd9f2", "#bff3ff", "#fff3a0")[i % 4])
-    burst(t, tilt, c, 16, flash, bit, power=232, up=0.62, spread_=360, dur=48, fall=0.0, seed=5, stagger=0.2)
+    ball = ell(*c, 50, 43)
+    core.paint(ball, ("#d25a26", 100, 13), rad((c[0], c[1] - 4), 54, (0, "#ffffff"), (0.38, "#fffbe2"), (0.66, "#ffe58a"), (0.86, "#ffc04a"), (1, "#ff9140")))
+    core.stroke(ell(*c, 45, 38), lin((222, 222), (284, 286), (0, "#ffffff", 0.95), (0.45, "#ffffff", 0.1), (1, "#ffffff", 0)), 5)
     worlds("world front", True)
-    for x, y, t0, s in ((104, 122, 4, 40), (424, 372, 134, 42), (128, 398, 116, 34), (396, 112, 150, 30)):
-        spark(t, x, y, t0, s, tint="#c9b4ff", dur=30)
+    if t.enters:
+        spark(t, 256, 256, 0, 84, tint="#ffe9b0", dur=26)
+        for x, y, t0, s in ((104, 122, 84, 40), (424, 372, 104, 36)):
+            spark(t, x, y, t0, s, tint="#c9b4ff", dur=36)
+    else:
+        for x, y, t0, s in ((104, 122, 6, 38), (424, 372, 128, 38), (120, 396, 52, 32)):
+            spark(t, x, y, t0, s, tint="#c9b4ff", dur=44)
 
 
 @trophy("downloads_1000", fit=(0.96, (256, 486)))
