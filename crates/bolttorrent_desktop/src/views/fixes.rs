@@ -503,7 +503,7 @@ fn os_code(error: &str) -> Option<u32> {
     })
 }
 
-fn disk_full(t: &Torrent) -> bool {
+pub(crate) fn disk_full(t: &Torrent) -> bool {
     t.state == StateName::Error && matches!(t.error.as_deref().and_then(os_code), Some(39 | 112))
 }
 

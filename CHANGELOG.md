@@ -23,6 +23,8 @@ items into the signed update file. -->
 
 - The speed chart of a download shows the time before you opened its details too: the last half hour, day, week and
   month. It opens on the shortest one with something in it, and there is no empty box any more.
+- The details in Tablo begin with what you open them for: how long a download still takes, how it goes, where it lies and
+  its files. The pieces and the technical facts come last. An error is said once, with how much room a full disk lacks.
 
 ### Fixed
 

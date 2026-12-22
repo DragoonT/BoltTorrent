@@ -1735,11 +1735,11 @@ fn the_words_of_the_details_explain_themselves(cx: &mut TestAppContext) {
         m.open_details(Some(h), Some(crate::model::DetailsTab::Overview), cx)
     });
     assert!(!w.drawn("set-help-card"), "no card before a press");
-    w.click_at("pn-pieces-help");
+    w.click_at("pn-swarm-help");
     assert!(w.drawn("set-help-card"), "a click on «?» opens the card");
-    w.click_at("pn-pieces-help");
+    w.click_at("pn-swarm-help");
     assert!(!w.drawn("set-help-card"), "a second one closes it");
-    w.click_at("pn-pieces-help");
+    w.click_at("pn-swarm-help");
     w.keys("escape");
     assert!(!w.drawn("set-help-card"), "Esc closes the card");
     assert_eq!(

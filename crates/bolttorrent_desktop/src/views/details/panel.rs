@@ -152,16 +152,9 @@ fn status(t: &Torrent, place: Option<u32>, p: &Palette) -> (Hsla, bool, String, 
             } else {
                 L("nothing is coming", "ничего не приходит").to_owned()
             };
-            // Issue #32: its files on the disk are not checked yet. Before the time left, which a
-            // narrow panel cuts.
+            // Issue #32: its files on the disk are not checked yet.
             if let Some(unread) = crate::present::rest_words(t) {
                 rest += &format!(" · {unread}");
-            }
-            if let Some(eta) = t.eta_secs.filter(|_| t.down_bps > 0) {
-                rest += &l2(
-                    format!(" · {} left", crate::format::eta(eta)),
-                    format!(" · ещё {}", crate::format::eta(eta)),
-                );
             }
             (
                 p.k,
@@ -308,6 +301,52 @@ fn val(main: String, tail: Option<String>, p: &Palette) -> Div {
         .gap_x(px(4.))
         .child(main)
         .when_some(tail, |d, t| d.child(div().max_w_full().text_color(p.text_3).child(t)))
+}
+
+/// A line of a section with buttons at its end. In a column this narrow (`tight`) the label
+/// stands over it: beside it two letters of the folder were left.
+fn line(
+    label: &str,
+    value: AnyElement,
+    buttons: Vec<AnyElement>,
+    tight: bool,
+    p: &Palette,
+) -> AnyElement {
+    let label = div().flex_shrink_0().text_color(p.text_2).child(label.to_owned());
+    let value = div().flex_1().min_w_0().child(value);
+    let line = div()
+        .min_h(px(36.))
+        .py(px(4.))
+        .border_b_1()
+        .border_color(p.line)
+        .text_size(theme::fs(12.5));
+    if tight {
+        line.flex().flex_col().child(label).child(
+            div().flex().items_center().gap(px(10.)).child(value).children(buttons),
+        )
+    } else {
+        // The gap of `row`: the values of all the sections stand on one edge.
+        line.flex()
+            .items_center()
+            .gap(px(12.))
+            .child(label.w(px(label_w())))
+            .child(value)
+            .children(buttons)
+    }
+    .into_any_element()
+}
+
+/// A path or a hash, the whole of it in the tooltip.
+fn mono(id: &'static str, s: String, p: &Palette) -> AnyElement {
+    div()
+        .id(id)
+        .truncate()
+        .font_family(theme::font_mono())
+        .text_size(theme::fs(11.5))
+        .text_color(p.text)
+        .child(s.clone())
+        .tooltip(ui::tip(s))
+        .into_any_element()
 }
 
 /// A 28 px icon button with an icon of the set.
@@ -813,13 +852,14 @@ impl DetailsView {
                 .map(|(_, n)| n)
         };
         let (dot, glow, word, mut rest) = status(t, place, p);
+        let red = t.error.is_some();
         let stands = matches!(t.state, StateName::Paused | StateName::Queued | StateName::WaitingNetwork)
             || t.check_waits()
             || t.state == StateName::Downloading && t.down_bps == 0;
-        if told && stands {
+        // An error has its plate there, with all of its words.
+        if self.tab == DetailsTab::Overview && red || told && stands {
             rest.clear();
         }
-        let red = t.error.is_some();
         // What follows the state's word goes to a line of its own where the whole status would be
         // cut on one ("· в очереди пров…"); once it did for this torrent in this room, it stays.
         let split = self.room.is_some_and(|room| {
@@ -862,18 +902,26 @@ impl DetailsView {
             ["peer", "peers"],
             ["пир", "пира", "пиров"],
         );
-        let facts: Vec<(String, &str)> = vec![
-            if share_view && !checking && !unknown {
-                (bytes(t.progress_bytes), L("downloaded", "скачано"))
-            } else {
-                (bytes(t.uploaded_bytes), L("sent", "отдано"))
-            },
-            (bytes(t.selected_bytes), L("size", "размер")),
-            (t.peers_connected.to_string(), peers_word),
-        ];
+        let size = bytes(t.selected_bytes);
+        let fetches = share_view && !checking && !unknown;
+        let mut facts: Vec<(String, String)> = Vec::new();
+        if fetches {
+            // What a person opens the panel for stands first: how long still.
+            if let Some(eta) = t.eta_secs.filter(|_| t.down_bps > 0) {
+                facts.push((crate::format::eta(eta), L("left", "осталось").to_owned()));
+            }
+            let of = l2(format!("of {size}"), format!("из {size}"));
+            facts.push((bytes(t.progress_bytes), of));
+        } else {
+            // While the files of a download are checked nothing of its upload is asked about.
+            if air || t.finished {
+                facts.push((bytes(t.uploaded_bytes), L("sent", "отдано").to_owned()));
+            }
+            facts.push((size, L("size", "размер").to_owned()));
+        }
+        facts.push((t.peers_connected.to_string(), peers_word.to_owned()));
         // The dash is dim: there is no figure to read, and in white it looked like an empty bar.
         let ink = if share_view && unknown { p.text_3 } else { p.text };
-        let facts = facts.into_iter().map(|(v, l)| (v, l.to_owned())).collect();
         let figures = head_figures(digits, unit, ink, facts, self.room, p, window, cx);
 
         div()
@@ -1742,10 +1790,12 @@ impl DetailsView {
         let downloading = !air && !t.finished;
         let mut body = div().px(px(16.)).pt(px(14.)).pb(px(18.)).flex().flex_col();
         if let Some(e) = &t.error {
-            // What went wrong, and under it the two ways out: the folder, a new check.
-            let mend = self.mend_buttons(t, p, cx);
+            // What went wrong. The way out its error names is the wide button below.
+            let again = self.mend_buttons(t, false, p, cx);
+            let room = self.room_wanted(t, cx);
             body = body.child(
                 div()
+                    .debug_selector(|| "panel-error".into())
                     .mb(px(14.))
                     .py(px(9.))
                     .px(px(12.))
@@ -1754,14 +1804,17 @@ impl DetailsView {
                     .flex()
                     .flex_col()
                     .gap(px(9.))
+                    .text_size(theme::fs(12.5))
+                    .line_height(theme::fs(17.))
                     .child(
                         div()
-                            .text_color(p.red)
-                            .text_size(theme::fs(12.5))
-                            .line_height(theme::fs(17.))
-                            .child(crate::present::engine_text(e)),
+                            .flex()
+                            .flex_col()
+                            .gap(px(2.))
+                            .child(div().text_color(p.red).child(crate::present::engine_text(e)))
+                            .children(room.map(|r| div().text_color(p.text_2).child(r))),
                     )
-                    .child(mend),
+                    .child(again),
             );
         }
         if let Some(cause) = cause {
@@ -1777,31 +1830,32 @@ impl DetailsView {
             first = false;
             v
         };
-        let some_pieces = self.haves.as_ref().is_some_and(|h| h.bits.iter().any(|b| *b > 0));
-        if self.shows_pieces(t) && (some_pieces || Self::at_work(t)) {
-            body = body.child(
-                sec_with(
-                    L("Pieces", "Куски"),
-                    Some(Explain::new("pn-pieces", &[Term::Piece], p)),
-                    None,
-                    top(),
-                    p,
-                )
-                    .child(self.piece_map_of(t, p))
-                    .children(self.availability_block(t, p)),
-            );
+        // What a person comes for first, the technical facts last. A download: how it goes and
+        // where it lies. A film that is here: where it lies. A release in Air: its copies.
+        let chart = self.has_chart(t, Self::at_work(t));
+        if !downloading && !air {
+            body = body.child(self.panel_where(t, p, top(), cx));
         }
-        if !downloading {
+        if air {
             body = body.child(self.panel_miles(t, p, top(), cx));
         }
-        if self.has_chart(t, Self::at_work(t)) {
+        if chart {
             body = body.child(self.panel_chart(t, p, top(), window, cx));
         }
-        body = body.child(self.panel_facts(t, p, top(), window, cx));
-        body = body.child(self.panel_where(t, p, top(), cx));
-        if self.info.is_some() {
-            body = body.child(self.panel_about(t, p, top(), cx));
+        if downloading {
+            body = body.child(self.panel_where(t, p, top(), cx));
+        } else if !air {
+            body = body.child(self.panel_miles(t, p, top(), cx));
         }
+        body = body.child(self.panel_facts(t, p, top(), cx));
+        if air {
+            body = body.child(self.panel_where(t, p, top(), cx));
+        }
+        let some_pieces = self.haves.as_ref().is_some_and(|h| h.bits.iter().any(|b| *b > 0));
+        if self.shows_pieces(t) && (some_pieces || Self::at_work(t)) {
+            body = body.child(self.panel_pieces(t, p, top()));
+        }
+        body = body.child(self.panel_about(t, p, top(), cx));
         body.children(self.comment_menu_layer(window, p, cx))
             .into_any_element()
     }
@@ -2091,35 +2145,19 @@ impl DetailsView {
         t: &Torrent,
         p: &Palette,
         top: f32,
-        window: &Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let now = unix_now();
         // What it has of how much, its share and the time left stand at the top of the panel.
         let mut items: Vec<AnyElement> = Vec::new();
         // qBittorrent's Availability: the copies the connected peers hold between them.
-        // A download has it at the bar under its pieces.
-        let at_bar =
-            self.shows_pieces(t) && self.extra.avail.as_ref().is_some_and(|c| !c.is_empty());
-        if let Some(a) = t.availability.filter(|_| !at_bar) {
+        // A download has them under its pieces.
+        if let Some(a) = t.availability.filter(|_| !self.shows_pieces(t)) {
             items.push(
                 row_with(
                     L("Availability", "Доступность"),
                     Some(Explain::new("pn-avail-fact", &[Term::Availability], p)),
                     super::peer_extra::copies_text(a),
-                    p,
-                )
-                .into_any_element(),
-            );
-        }
-        if t.selected_bytes != t.total_bytes {
-            items.push(
-                row(
-                    L("Chosen", "Выбрано"),
-                    l2(
-                        format!("{} of {}", bytes(t.selected_bytes), bytes(t.total_bytes)),
-                        format!("{} из {}", bytes(t.selected_bytes), bytes(t.total_bytes)),
-                    ),
                     p,
                 )
                 .into_any_element(),
@@ -2162,11 +2200,12 @@ impl DetailsView {
             items.push(
                 row(
                     L("Tracker", "Трекер"),
+                    // What it said has a line of its own: beside the host it was cut.
                     div()
-                        .id("panel-tracker")
-                        .truncate()
-                        .child(format!("{} · {}", tr.host, tracker_sub(tr)))
-                        .tooltip(ui::tip(format!("{} · {}", tr.host, tracker_sub(tr)))),
+                        .flex()
+                        .flex_col()
+                        .child(tr.host.clone())
+                        .child(div().text_color(p.text_3).child(tracker_sub(tr))),
                     p,
                 )
                 .into_any_element(),
@@ -2220,14 +2259,141 @@ impl DetailsView {
                 row(L("Seeding for", "Раздаётся"), duration(t.seeding_secs), p).into_any_element(),
             );
         }
-        let mut s = sec(L("Torrent", "Раздача"), None, top, p).child(rows(items, p));
         if t.kind == Kind::Intake {
-            s = s.child(self.render_ratio(t, p, window, cx));
+            items.push(self.seed_to_row(t, p, cx));
         }
-        s.into_any_element()
+        sec(L("Torrent", "Раздача"), None, top, p).child(rows(items, p)).into_any_element()
     }
 
-    /// Where it lies: the folder, the single file, the hash, the links.
+    /// The pieces it has, and what the connected peers have of them, in words; where some piece is
+    /// rare, the bar that shows which.
+    fn panel_pieces(&self, t: &Torrent, p: &Palette, top: f32) -> AnyElement {
+        let help = Explain::new("pn-pieces", &[Term::Piece, Term::Availability], p);
+        let copies = t.availability.filter(|_| t.peers_connected > 0);
+        let said = copies.map(|c| {
+            if c < 1. {
+                l2(
+                    format!("the peers together have {}", percent(f64::from(c))),
+                    format!("у пиров вместе {}", percent(f64::from(c))),
+                )
+            } else {
+                let n = c.floor() as u64;
+                let of = count(n, ["copy", "copies"], ["копия", "копии", "копий"]);
+                l2(format!("the peers have {of} of each"), format!("у пиров {of} каждого"))
+            }
+        });
+        let rare = copies.is_some_and(|c| c < 2.);
+        sec_with(L("Pieces", "Куски"), Some(help), None, top, p)
+            .child(self.piece_map_of(t, said, p))
+            .children(rare.then(|| self.availability_bar(p)).flatten())
+            .into_any_element()
+    }
+
+    /// What a download on a full disk still needs against what is free there.
+    fn room_wanted(&self, t: &Torrent, cx: &mut Context<Self>) -> Option<String> {
+        if !crate::views::fixes::disk_full(t) {
+            return None;
+        }
+        let free = self.model.update(cx, |m, cx| m.free_space_of(&t.folder, cx))?;
+        let disk = crate::views::fixes::disk_of(&t.folder);
+        let (free, need) = (bytes(free), bytes(t.selected_bytes.saturating_sub(t.progress_bytes)));
+        Some(l2(
+            format!("{free} is free on disk {disk}, and {need} is still to come."),
+            format!("На диске {disk} свободно {free}, а скачать осталось {need}."),
+        ))
+    }
+
+    /// How far it is seeded after the download, changed right there.
+    fn seed_to_row(&self, t: &Torrent, p: &Palette, cx: &mut Context<Self>) -> AnyElement {
+        let steps = [(Some(1.), "1×"), (Some(2.), "2×"), (Some(3.), "3×"), (None, "∞")];
+        let same = |a: Option<f32>, b: Option<f32>| match (a, b) {
+            (None, None) => true,
+            (Some(a), Some(b)) => (a - b).abs() < 1e-3,
+            _ => false,
+        };
+        let mut seg = ui::seg(p);
+        for (i, (to, label)) in steps.into_iter().enumerate() {
+            let h = t.info_hash.clone();
+            let mut b = ui::seg_button(
+                SharedString::from(format!("panel-ratio-{i}")),
+                label,
+                same(t.ratio_limit, to),
+                p,
+            )
+            .debug_selector(move || format!("panel-ratio-{i}"))
+            .on_click(cx.listener(move |this, _, _, cx| {
+                let h = h.clone();
+                this.fire(
+                    L("Couldn't change the ratio limit", "Не удалось сменить предел раздачи"),
+                    move |b| b.set_ratio(&h, to),
+                    cx,
+                );
+            }));
+            if to.is_none() {
+                b = b.tooltip(ui::tip(L("no limit", "без предела")));
+            }
+            seg = seg.child(b);
+        }
+        // Another limit than these (its own, 0) is said in words over them.
+        let own = (!steps.iter().any(|s| same(s.0, t.ratio_limit)))
+            .then(|| super::many::seed_to(t.ratio_limit));
+        let value = div()
+            .debug_selector(|| "panel-seed-seg".into())
+            .flex()
+            .flex_col()
+            .gap(px(4.))
+            .children(own)
+            .child(seg.w_full());
+        let label = div()
+            .debug_selector(|| "panel-seed-label".into())
+            .flex_shrink_0()
+            .text_color(p.text_2)
+            .child(L("Seed up to", "Раздавать до"));
+        let row = div()
+            .debug_selector(|| "panel-seed-to".into())
+            .py(px(6.))
+            .border_b_1()
+            .border_color(p.line)
+            .text_size(theme::fs(12.5));
+        if self.tight() {
+            row.flex().flex_col().gap(px(6.)).child(label).child(value).into_any_element()
+        } else {
+            row.flex()
+                .items_center()
+                .gap(px(12.))
+                .child(label.w(px(label_w())))
+                .child(value.flex_1().min_w_0())
+                .into_any_element()
+        }
+    }
+
+    /// How many files it has and how many of them are wanted; a press opens them.
+    fn files_row(
+        &self,
+        t: &Torrent,
+        files: &[crate::api::FileRow],
+        p: &Palette,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let (all, wanted) = (files.len(), files.iter().filter(|f| f.included).count());
+        let mut said = if wanted == all {
+            count(all as u64, ["file", "files"], ["файл", "файла", "файлов"])
+        } else {
+            l2(format!("{wanted} of {all} chosen"), format!("выбрано {wanted} из {all}"))
+        };
+        if t.selected_bytes != t.total_bytes {
+            let (a, b) = (bytes(t.selected_bytes), bytes(t.total_bytes));
+            said += &l2(format!(" · {a} of {b}"), format!(" · {a} из {b}"));
+        }
+        let open = ib("panel-to-files".into(), "chevron-right", L("Show the files", "Показать файлы"), p)
+            .debug_selector(|| "panel-to-files".into())
+            .on_click(cx.listener(|this, _, _, cx| this.turn_to(DetailsTab::Files, cx)))
+            .into_any_element();
+        let value = div().text_color(p.text).font_features(theme::tnum()).child(said);
+        line(L("Files", "Файлы"), value.into_any_element(), vec![open], self.tight(), p)
+    }
+
+    /// Where it lies: the folder, and its file, or how many there are.
     fn panel_where(
         &self,
         t: &Torrent,
@@ -2235,54 +2401,12 @@ impl DetailsView {
         top: f32,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        // In a column this narrow the label stands over its line: beside it two letters of the
-        // folder were left.
+        let (f1, f2) = (t.folder.clone(), t.folder.clone());
         let tight = self.tight();
-        let line = |label: &str, value: AnyElement, buttons: Vec<AnyElement>| {
-            let label = div().flex_shrink_0().text_color(p.text_2).child(label.to_owned());
-            let value = div().flex_1().min_w_0().child(value);
-            let line = div()
-                .min_h(px(36.))
-                .py(px(4.))
-                .border_b_1()
-                .border_color(p.line)
-                .text_size(theme::fs(12.5));
-            if tight {
-                line.flex().flex_col().child(label).child(
-                    div().flex().items_center().gap(px(10.)).child(value).children(buttons),
-                )
-            } else {
-                line.flex()
-                    .items_center()
-                    .gap(px(10.))
-                    .child(label.w(px(label_w())))
-                    .child(value)
-                    .children(buttons)
-            }
-            .into_any_element()
-        };
-        let mono = |id: &str, s: String| {
-            div()
-                .id(SharedString::from(id.to_owned()))
-                .truncate()
-                .font_family(theme::font_mono())
-                .text_size(theme::fs(11.5))
-                .text_color(p.text)
-                .child(s.clone())
-                .tooltip(ui::tip(s))
-                .into_any_element()
-        };
-        let (f1, f2, h1, h2, h3) = (
-            t.folder.clone(),
-            t.folder.clone(),
-            t.info_hash.clone(),
-            t.info_hash.clone(),
-            t.info_hash.clone(),
-        );
-        let (folder, name) = (t.folder.clone(), t.name.clone());
+        let line = |label: &str, value, buttons| line(label, value, buttons, tight, p);
         let mut items = vec![line(
             L("Folder", "Папка"),
-            mono("panel-folder-path", t.folder.clone()),
+            mono("panel-folder-path", t.folder.clone(), p),
             vec![
                 ib(
                     "panel-reveal".into(),
@@ -2338,9 +2462,24 @@ impl DetailsView {
                 Vec::new(),
             ));
         }
+        if let Some(files) = self.files.as_ref().filter(|f| f.len() > 1) {
+            items.push(self.files_row(t, files, p, cx));
+        }
+        sec(L("Where it lies", "Где лежит"), None, top, p)
+            .child(rows(items, p))
+            .into_any_element()
+    }
+
+    /// The technical rest: the hash, the links and the facts of the .torrent file.
+    fn panel_about(&self, t: &Torrent, p: &Palette, top: f32, cx: &mut Context<Self>) -> AnyElement {
+        let (h1, h2, h3) = (t.info_hash.clone(), t.info_hash.clone(), t.info_hash.clone());
+        let (folder, name) = (t.folder.clone(), t.name.clone());
+        let tight = self.tight();
+        let line = |label: &str, value, buttons| line(label, value, buttons, tight, p);
+        let mut items: Vec<AnyElement> = Vec::new();
         items.push(line(
             L("Hash", "Хеш"),
-            mono("panel-hash", t.info_hash.clone()),
+            mono("panel-hash", t.info_hash.clone(), p),
             vec![
                 ib(
                     "panel-copy-hash".into(),
@@ -2387,17 +2526,10 @@ impl DetailsView {
                 .into_any_element(),
             ],
         ));
-        sec(L("Where it lies", "Где лежит"), None, top, p)
-            .child(rows(items, p))
-            .into_any_element()
-    }
-
-    /// The facts of the .torrent file.
-    fn panel_about(&self, t: &Torrent, p: &Palette, top: f32, cx: &mut Context<Self>) -> AnyElement {
+        let title = L("About the torrent", "О торренте");
         let Some(info) = &self.info else {
-            return div().into_any_element();
+            return sec(title, None, top, p).child(rows(items, p)).into_any_element();
         };
-        let mut items: Vec<AnyElement> = Vec::new();
         if let Some(at) = info.creation_unix {
             let d = local(at);
             items.push(
@@ -2444,21 +2576,10 @@ impl DetailsView {
                 .into_any_element(),
             );
         }
-        items.push(
-            row(
-                L("Private", "Закрытый"),
-                if info.private {
-                    L(
-                        "yes: no DHT and no peer exchange",
-                        "да: без DHT и обмена пирами",
-                    )
-                } else {
-                    L("no", "нет")
-                },
-                p,
-            )
-            .into_any_element(),
-        );
+        if info.private {
+            let what = L("yes: no DHT and no peer exchange", "да: без DHT и обмена пирами");
+            items.push(row(L("Private", "Закрытый"), what, p).into_any_element());
+        }
         for (k, v) in super::v2::v2_facts(&t.info_hash, info) {
             items.push(row(k, v, p).into_any_element());
         }
@@ -2480,9 +2601,7 @@ impl DetailsView {
                     .into_any_element(),
             );
         }
-        sec(L("The .torrent file", "Файл .torrent"), None, top, p)
-            .child(rows(items, p))
-            .into_any_element()
+        sec(title, None, top, p).child(rows(items, p)).into_any_element()
     }
 }
 

@@ -915,11 +915,11 @@ fn the_share_limits_words_keep_whole(cx: &mut TestAppContext) {
         let mut w = open(cx, Look::Tablo);
         w.cx.simulate_resize(gpui_kit::size(px(width), px(1000.)));
         column(&mut w, DetailsTab::Overview, |t| t.kind == Kind::Intake && !t.finished);
-        w.tick_until("the share limit is drawn", |w| w.drawn("dt-ratio-label"));
-        let words = w.cx.debug_bounds("dt-ratio-label").unwrap();
-        let seg = w.cx.debug_bounds("dt-ratio-seg").unwrap();
-        let label = L("After download, seed up to", "Раздавать после загрузки до");
-        let need = text_w(&mut w, label, 13., gpui_kit::FontWeight::NORMAL);
+        w.tick_until("the share limit is drawn", |w| w.drawn("panel-seed-label"));
+        let words = w.cx.debug_bounds("panel-seed-label").unwrap();
+        let seg = w.cx.debug_bounds("panel-seed-seg").unwrap();
+        let label = L("Seed up to", "Раздавать до");
+        let need = text_w(&mut w, label, 12.5, gpui_kit::FontWeight::NORMAL);
         assert!(
             words.size.width + px(0.5) >= need,
             "{at}: the words have {:?} of the {need:?} they take on one line",

@@ -795,7 +795,7 @@ impl DetailsView {
             // The engine's words in the user's language; the original stays in the tooltip.
             // The two ways out are on the plate's right: the folder, a new check.
             let (said, raw) = (crate::present::engine_text(e), e.clone());
-            let mend = self.mend_buttons(t, p, cx);
+            let mend = self.mend_buttons(t, true, p, cx);
             body = body.child(
                 div()
                     .flex()

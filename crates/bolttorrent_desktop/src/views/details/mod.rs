@@ -585,9 +585,15 @@ impl DetailsView {
         mend(&self.model, t, cx);
     }
 
-    /// The two ways out of an error, under its words: the folder, and checking the files
-    /// again (after they were put back by hand).
-    fn mend_buttons(&self, t: &Torrent, p: &Palette, cx: &mut Context<Self>) -> AnyElement {
+    /// The two ways out of an error, under its words: the folder (`folder`: where no wide button
+    /// says it), and checking the files again (after they were put back by hand).
+    fn mend_buttons(
+        &self,
+        t: &Torrent,
+        folder: bool,
+        p: &Palette,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let (t1, h) = (t.clone(), t.info_hash.clone());
         let tight = self.tight();
         let label = Self::mend_label(t);
@@ -595,7 +601,7 @@ impl DetailsView {
             .flex()
             .flex_wrap()
             .gap(px(8.))
-            .child(
+            .when(folder, |d| d.child(
                 button(
                     SharedString::from(format!("mend-folder-{h}")),
                     Variant::Ghost,
@@ -607,8 +613,8 @@ impl DetailsView {
                 )
                 .when(tight, |d| d.tooltip(ui::tip(label)))
                 .debug_selector(|| "mend-folder".into())
-                .on_click(cx.listener(move |this, _, _, cx| this.mend(&t1, cx))),
-            )
+                .on_click(cx.listener(move |this, _, _, cx| this.mend(&t1, cx)))
+            ))
             .child(
                 button(
                     SharedString::from(format!("mend-check-{h}")),

@@ -152,3 +152,48 @@ fn a_downloads_chart_is_there_at_the_first_look(cx: &mut TestAppContext) {
     w.frames(2);
     assert!(!w.drawn("panel-chart-says") && !w.drawn("panel-bar-0"));
 }
+
+/// The overview answers first what it is opened for: how long still, how it goes, where it lies;
+/// the pieces and the hash come last. A film that is here begins with its folder.
+#[gpui_kit::test]
+fn the_overview_begins_with_what_it_is_opened_for(cx: &mut TestAppContext) {
+    let mut w = plain(cx, Look::Tablo);
+    let top = |w: &mut Win, id: &'static str| {
+        w.cx.debug_bounds(id).unwrap_or_else(|| panic!("{id} is not drawn")).top()
+    };
+    w.cx.simulate_resize(gpui_kit::size(gpui_kit::px(1300.), gpui_kit::px(1600.)));
+    overview(&mut w, "Kdenlive");
+    w.tick_until("the chart and the files are there", |w| {
+        w.drawn("panel-bar-0") && w.drawn("panel-to-files")
+    });
+    let order = ["panel-bar-0", "panel-to-files", "panel-seed-to", "pn-pieces-help"];
+    let tops: Vec<_> = order.map(|id| top(&mut w, id)).to_vec();
+    assert!(tops.is_sorted(), "{order:?}: {tops:?}");
+    // The files are a press away.
+    w.click_at("panel-to-files");
+    assert_eq!(w.read(|m| m.panel_tab), DetailsTab::Files);
+    overview(&mut w, "Sintel");
+    w.tick_until("the files are known", |w| w.drawn("panel-to-files") && w.drawn("panel-bar-0"));
+    assert!(top(&mut w, "panel-to-files") < top(&mut w, "panel-bar-0"));
+    // How far it is seeded is changed right there.
+    let hash = overview(&mut w, "Kdenlive");
+    w.click_at("panel-ratio-0");
+    w.tick_until("the limit is another", |w| {
+        w.read(|m| m.torrent(&hash).unwrap().ratio_limit == Some(1.))
+    });
+}
+
+/// A full disk: what went wrong stands once on the overview, with the figures, and the button
+/// that carries the files over once too (the wide one).
+#[gpui_kit::test]
+fn an_error_is_said_once(cx: &mut TestAppContext) {
+    let start = StartOptions::default();
+    let mut w = open_with(cx, Look::Tablo, Scenario::Troubles, Prefs::default(), start);
+    overview(&mut w, "Kdenlive");
+    assert!(w.drawn("panel-error") && w.drawn("panel-mend") && w.drawn("mend-check"));
+    assert!(!w.drawn("mend-folder") && !w.drawn("panel-status-rest"));
+    // On another tab the plate is not there: the line under the name has the words.
+    w.click_at("panel-tab-Peers");
+    w.frames(1);
+    assert!(w.drawn("panel-status-rest"));
+}

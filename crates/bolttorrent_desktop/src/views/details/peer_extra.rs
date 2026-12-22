@@ -470,14 +470,15 @@ impl DetailsView {
                         .child(div().flex_1())
                         .child(copies_text(copies)),
                 )
-                .child(bar(
-                    shade(availability_cells(counts, 180)),
-                    p.blue,
-                    p.piece_miss,
-                    6.,
-                ))
+                .children(self.availability_bar(p))
                 .into_any_element(),
         )
+    }
+
+    /// Which pieces the connected peers have, the rarer the fainter; None until the counts came.
+    pub(super) fn availability_bar(&self, p: &Palette) -> Option<AnyElement> {
+        let counts = self.extra.avail.as_ref().filter(|c| !c.is_empty())?;
+        Some(bar(shade(availability_cells(counts, 180)), p.blue, p.piece_miss, 6.))
     }
 
     // ---- HTTP sources -------------------------------------------------------------------------
