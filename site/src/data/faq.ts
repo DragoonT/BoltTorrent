@@ -43,5 +43,5 @@ export const talksTo = [
   { t: 'Tracker lists', when: 'If you give an address', d: 'Fetches a list of trackers for new downloads, every 6 hours.', off: 'Off by default' },
   { t: 'Peer countries', when: 'If you switch it on', d: 'Downloads the DB-IP Lite table once a month and looks countries up on your computer.', off: 'Off by default' },
   { t: 'E-mail', when: 'If you set it up', d: 'Sends a message through your own mail server when a download finishes.', off: 'Off by default' },
-  { t: 'DynDNS', when: 'If you set it up', d: 'Tells your DynDNS service your address.', off: 'Off by default' },
+  { t: 'DynDNS', when: 'If you set it up', d: 'Looks up your public address every 30 minutes and tells DynDNS or No-IP when it has changed.', off: 'Off by default' },
 ];

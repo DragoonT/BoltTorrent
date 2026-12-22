@@ -1,0 +1,146 @@
+---
+import Sheet from '../layouts/Sheet.astro';
+import Shot from '../components/Shot.astro';
+import { groups, leftOut } from '../data/features';
+import { looks, W, H } from '../data/features-parts';
+import { cropOf, figNo, figures, lines } from '../data/features-figs';
+import { site } from '../data/site';
+import '../styles/features.css';
+
+const total = groups.reduce((n, g) => n + g.items.length, 0);
+const pc = (v: number, of: number) => `${((v / of) * 100).toFixed(3)}%`;
+const area = (b: number[]) => (b[2] - b[0]) * (b[3] - b[1]);
+/* Leaders: from the number outside the window to its edge, and from there to the part */
+const edge = (from: string, [x, y]: [number, number]) => (from === 'top' ? [x, 0] : from === 'bottom' ? [x, H] : from === 'left' ? [0, y] : [W, y]);
+const first = [...figNo.keys()][0];
+---
+<Sheet title="Features" description={`Everything BoltTorrent does, in ${total} lines you can search, with the real window beside them: adding, seeding, search, RSS, Web UI, statistics and what is left out.`}>
+  <div class="p-fx">
+    <section class="fx-top" id="window" aria-labelledby="h1" data-look="tablo">
+      <div class="fx-head">
+        <h1 id="h1"><span class="hl" id="every">Everything</span> it does.</h1>
+        <div class="fx-sw">
+          <fieldset class="pair" id="fx-look"><legend>The look of the window</legend>
+            {looks.map((l, i) => <label><input type="radio" name="fx-look" value={l.id} checked={i === 0} /><span>{l.t}</span></label>)}
+          </fieldset>
+          <fieldset class="pair" id="fx-side"><legend>The colours of the window</legend>
+            <label><input type="radio" name="fx-side" value="light" checked /><span>Light</span></label><label><input type="radio" name="fx-side" value="dark" /><span>Dark</span></label>
+          </fieldset>
+        </div>
+      </div>
+
+      <div class="fx-text">
+        <p class="fx-lead">This is the real window. <span class="fx-wide">Point at a number, at a line or at the part itself.</span><span class="fx-slim">Choose a line, and the marker takes you to the part.</span> <a href="#all">The full list</a> has {total} lines.</p>
+        {looks.map((l, i) => (
+          <div class:list={['fx-parts', i === 0 && 'on']} data-look={l.id}>
+            <h2 class="vh">The parts of the {l.t} look</h2>
+            <ol>
+              {l.parts.map((p, k) => (
+                <li class:list={[k === 0 && 'on']}>
+                  <h3><button type="button" aria-expanded={k === 0 ? 'true' : 'false'} tabindex={k === 0 ? 0 : -1}><b>{k + 1}</b>{p.t}</button></h3>
+                  <div class="fold"><p>{p.d}</p></div>
+                </li>
+              ))}
+            </ol>
+          </div>
+        ))}
+      </div>
+
+      <div class="fx-plate" data-side="light">
+        <div class="fx-win">
+          <div class="fx-pics">
+          {looks.flatMap((l) => (['light', 'dark'] as const).map((s) => (
+            <img class:list={['fx-img', `is-${s}`, l.id === 'tablo' && 'on']} data-look={l.id} data-s={s} src={`/shots/${l.id}-${s}.webp`} srcset={`/shots/${l.id}-${s}-1000.webp 1000w, /shots/${l.id}-${s}.webp 1682w`} sizes="(max-width: 860px) 200vw, 72vw" alt={l.alt[s]} width={W} height={H} loading={l.id === 'tablo' ? 'eager' : 'lazy'} draggable="false" />
+          )))}
+          </div>
+          <i class="fx-mark" aria-hidden="true"></i>
+        </div>
+        {looks.map((l, i) => (
+          <div class:list={['fx-calls', i === 0 && 'on']} data-look={l.id} aria-hidden="true">
+            <svg viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none">
+              {l.parts.map((p) => { const [ex, ey] = edge(p.from, p.to); return <path class="in" d={`M${ex} ${ey}L${p.to[0]} ${p.to[1]}`} pathLength="1" />; })}
+            </svg>
+            {[...l.parts.keys()].sort((a, b) => area(l.parts[b].box) - area(l.parts[a].box)).map((k) => { const [x0, y0, x1, y1] = l.parts[k].box; return <i class="zone" data-k={k} style={`left:${pc(x0, W)};top:${pc(y0, H)};width:${pc(x1 - x0, W)};height:${pc(y1 - y0, H)}`}></i>; })}
+            {l.parts.map((p) => <i class="dot" style={`left:${pc(p.to[0], W)};top:${pc(p.to[1], H)}`}></i>)}
+            {l.parts.map((p, k) => { const [ex, ey] = edge(p.from, p.to); return <span class:list={['num', `at-${p.from}`]} data-k={k} style={`left:${pc(ex, W)};top:${pc(ey, H)}`}><b>{k + 1}</b></span>; })}
+          </div>
+        ))}
+        <div class="fx-hot">
+          <button type="button" class="hot demo" aria-label="What DEMO means"></button>
+          <button type="button" class="hot sun" aria-label="Switch the window between light and dark"></button>
+          <button type="button" class="hot x" aria-label="Close the window in the picture"></button>
+        </div>
+        <p class="fx-slip" id="fx-slip" role="status" data-live></p>
+        <div class="fx-shut" hidden data-live>
+          <p>Closed. Switch on “Close to the tray” in Settings and the cross only hides the window: it goes on downloading and seeding. On a Mac the red button always works like that.</p>
+          <button type="button" class="btn">Open it again</button>
+        </div>
+      </div>
+    </section>
+
+    <section class="fx-all next" id="all" aria-labelledby="h-all">
+      <div class="cols fx-all-head">
+        <h2 class="ink" id="h-all">All of it, in {total} lines.</h2>
+        <p class="ink lead">Type a word and the marker goes over it. A line with a figure shows you the place in the window.</p>
+      </div>
+      <div class="fx-bar" id="fx-bar">
+        <label for="fx-find" class="vh">Find a feature</label>
+        <input id="fx-find" type="text" inputmode="search" enterkeyhint="search" autocomplete="off" spellcheck="false" placeholder="Find a feature" aria-describedby="fx-count" />
+        <button type="button" class="more" id="fx-wipe" hidden>Clear</button>
+        <p id="fx-count" role="status" data-live>{total} lines</p>
+      </div>
+      <div class="cols fx-body">
+        <aside class="fx-side" aria-label="Figures and groups">
+          <figure class="fx-fig" id="fx-fig">
+            <div class="fx-frame">
+              {[...figNo].map(([f]) => <div class:list={['fx-in', f === first && 'on']} data-fig={f}><Shot name={f} alt={figures[f].alt} sizes="(max-width: 860px) 180vw, 84vw" /><i class="mark"></i></div>)}
+            </div>
+            <figcaption data-live><b>Fig. {figNo.get(first)}</b> <span>{figures[first].t}</span></figcaption>
+          </figure>
+          <nav class="fx-index" aria-label="Groups of the list">
+            {groups.map((g) => <a href={`#${g.id}`} data-g={g.id}><span>{g.t}</span><small data-live>{g.items.length}</small></a>)}
+          </nav>
+        </aside>
+        <div class="fx-list">
+          <div class="fx-none" id="fx-none" hidden data-live><p class="lead"></p><p class="fx-ask">Something you miss? <a href={site.links.issues}>Write the wish down on GitHub</a>, with the word you looked for.</p></div>
+          {groups.map((g) => (
+            <section class="fx-group" id={g.id} aria-labelledby={`g-${g.id}`}>
+              <h3 id={`g-${g.id}`}>{g.t}</h3>
+              <ul>
+                {g.items.map((i) => { const l = lines[i] ?? {}; return (
+                  <li data-more={l.more} class:list={[l.see && 'has']}>
+                    <span class="t">{i}</span>
+                    <span class="refs">
+                      {l.see?.map(([f, m]) => <button type="button" class="ref" data-fig={f} data-mark={m.join()} data-crop={cropOf(f, m).join()} aria-label={`fig.\u00a0${figNo.get(f)}, ${figures[f].t}`}>fig.&nbsp;{figNo.get(f)}</button>)}
+                      {l.to && <a class="see" href={l.to.href}>See {l.to.t}</a>}
+                    </span>
+                  </li>
+                ); })}
+              </ul>
+            </section>
+          ))}
+        </div>
+      </div>
+    </section>
+
+    <section class="fx-out next" id="out" aria-labelledby="h-out">
+      <div class="cols">
+        <h2 class="ink" id="h-out">Left out.</h2>
+        <p class="ink lead">A list of features is only honest with the other list beside it.</p>
+        <dl>
+          {leftOut.map((o) => <div class:list={[o.t === 'Linux' && 'yet']}><dt><span>{o.t}</span></dt><dd>{o.d}</dd></div>)}
+        </dl>
+        <p class="ink fx-end">Something else you miss? <a href={site.links.issues}>Write it down on GitHub</a>. Coming from qBittorrent? <a href="/from-qbittorrent/">See what comes over and what stays</a>.</p>
+      </div>
+    </section>
+  </div>
+</Sheet>
+<script>
+  import { plate } from '../scripts/features/plate';
+  import { list } from '../scripts/features/list';
+  import { $, onScreen } from '../scripts/util';
+  plate($('.fx-top'));
+  list($('.fx-all'));
+  setTimeout(() => $('#every').classList.add('lit'), 500);
+  const o = onScreen($('.fx-out dl'), (on) => { if (on) { $('.fx-out').classList.add('struck'); o.disconnect(); } }, '0px 0px -20% 0px');
+</script>
