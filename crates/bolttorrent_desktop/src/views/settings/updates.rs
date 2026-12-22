@@ -273,8 +273,8 @@ fn mode_words(mode: UpdateMode, place: UpdatePlace) -> &'static str {
             "Менять свои файлы здесь BoltTorrent не\u{a0}может, поэтому о\u{a0}новых версиях только сообщит",
         ),
         (UpdateMode::Auto, _) => L(
-            "BoltTorrent downloads them by itself and puts them in when you quit it, or while the window is hidden and nothing downloads.",
-            "BoltTorrent сам скачает новую версию и\u{a0}поставит её, когда вы из\u{a0}него выйдете или пока окно спрятано и\u{a0}ничего не\u{a0}качается",
+            "BoltTorrent downloads them by itself and puts them in when it disturbs nobody: as you quit, at a start, or while the window is hidden.",
+            "BoltTorrent сам скачает новую версию и\u{a0}поставит её, когда это не\u{a0}мешает: при выходе, при запуске или пока окно спрятано",
         ),
         (UpdateMode::Ask, _) => L(
             "A button lights up in the title bar. You decide when to download and install.",
