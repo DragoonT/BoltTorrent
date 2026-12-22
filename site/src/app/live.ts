@@ -84,4 +84,7 @@ export const takeIcons = () => (taken ??= fetch('/window/icons.svg').then((r) =>
   const box = document.createElement('div'); box.hidden = true; box.innerHTML = t.slice(t.indexOf('<svg')); document.body.append(box); const from = icons.at; icons.at = '';
   document.querySelectorAll(`use[href^="${from}#"]`).forEach((u) => u.setAttribute('href', u.getAttribute('href')!.slice(from.length)));
 }).catch(() => { taken = undefined; }));
-export const wake = (root: ParentNode = document) => root.querySelectorAll<HTMLElement>('.app.live').forEach((a) => { start(a); void takeIcons(); });
+export async function wake(root: ParentNode = document) {
+  const russian = document.documentElement.lang === 'ru' ? await import('./russian') : undefined;
+  root.querySelectorAll<HTMLElement>('.app.live').forEach((a) => { russian?.keep(a); start(a); void takeIcons(); });
+}

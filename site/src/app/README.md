@@ -20,3 +20,6 @@ window that answers (`live.ts`, only `tablo` and `classic`). With `lazy` the pag
   sprite (`/window/icons.svg`).
 * Compare with the real window: `node scripts/window-check.mjs <view> <folder> [light|dark] [x,y,w,h]` (the pictures are not in the repository;
   `SHOTS` says where they are).
+* Write the words in English. On the Russian pages `russian.ts` turns them: whole texts from `russian.json`, taken from the program's `L("English", "Русский")`
+  pairs, and lines with numbers by rules. A text it does not know stays English, so look at `/ru/window/<view>/` after a change. What is longer in Russian
+  is fitted at the end of `app.css`.
