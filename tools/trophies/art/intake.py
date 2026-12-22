@@ -1,6 +1,6 @@
 """Intake: the first download, 10 and 100 of them, 100 GB and 1 TB taken in."""
 from art import trophy
-from acting import *  # noqa: F403
+from space import *  # noqa: F403
 
 BLUE = enamel("#2f8cff")
 CARD = enamel("#6551db")
@@ -62,143 +62,142 @@ def toss(t, parent, items, t0, draw, floor=430, stagger=0.7):
         draw(l, i)
 
 
-@trophy("first_download", fit=(0.97, (256, 486)))
+@trophy("first_download", fit=(0.97, (256, 486)), acts=True)
 def first_download(t):
-    """The box swallows the arrow, cannot stomach it, and spits it out again with a mouthful of cubes."""
-    L, C, R, K_ = (88, 262), (256, 326), (424, 262), (256, 198)
-    L2, C2, R2 = (104, 402), (256, 474), (408, 402)
-    hit, clap, out = 35, 43, 84         # the arrow is in; the flaps are shut; it bursts open
+    """A closed box lands, its flaps fall open one after another, and the arrow drops in, dips and stays hovering over it."""
+    A, H = 116, 140                         # half its side, its height
+    down = 34
+    yaw = add(come(t, (0, 26, "out"), (down, -45), (56, -34), (76, -39), (94, -38), (END, -38)), t.live(sway(10)))
+    pitch = come(t, (0, 44), (14, 40), (down, 20), (50, 24), (66, 22), (END, 22))
+    up = come(t, (0, 6, "out"), (18, -34, "in"), (down, 0), (END, 0))
+    size = come(t, (0, 0.0, "out"), (18, 0.84), (down, 1), (END, 1))
+    land = come(t, (0, 0), (down - 6, -0.04), (down, -0.05, "out"), (down + 5, 0.08), (down + 17, -0.03), (down + 30, 0.012), (down + 44, 0), (END, 0))
+    keys = Glide([*range(0, 64, 4), 64, 72, 82, 94, 110, 128, 146, 163], yaw, 40) if t.enters else swing()
+    flips = sorted({*range(38, 92, 3), 92, 100, 112, *keys}) if t.enters else keys
+    shadow_of(t, 466, 168, height=lambda f: up(f) - 150 * (1 - size(f)))
+    root = pose(t, "box", None, (CX, 470), d=lambda f: (0, up(f)), k=size, squash=land)
 
-    # ---- the body: it gapes, gulps, bulges, shakes, bursts
-    gulp = keyed((0, 0), (6, 0), (24, 0.055), (hit, -0.02, "out"), (hit + 5, 0.15), (clap + 7, -0.07), (clap + 15, 0.05), (62, -0.02), (74, 0.03), (out - 4, 0.17, "out"),
-                 (out + 5, -0.14), (out + 19, 0.09), (out + 31, -0.04), (out + 43, 0.02), (out + 54, 0), (END, 0))
-    jump = keyed((0, 0), (out - 2, 0, "out"), (out + 9, -15, "in"), (out + 18, 0), (END, 0))
-    left = keyed((0, 0), (clap + 6, 0, "out"), (clap + 13, 44), (clap + 21, 0), (69, 0, "out"), (74, 26), (out - 3, 30), (out + 3, 0), (END, 0))
-    right = keyed((0, 0), (clap + 17, 0, "out"), (clap + 24, 46), (clap + 32, 0), (71, 0, "out"), (77, 28), (out - 3, 30), (out + 3, 0), (END, 0))
-    shake = (lambda f: math.sin(f * 0.72) * smooth((f - 62) / 14) * (1 if f < out else 0))
-    lean = (lambda f: -0.0030 * left(f) + 0.0030 * right(f) + 0.035 * shake(f) + 0.045 * settle(f, out + 18, 1, 26, 0.06) * calm(f))
-    shadow_of(t, 468, 170, height=jump, wide=gulp)
-    for s in (-1, 1):
-        dust(t, None, 256 + s * 112, 440, out + 18, 0.9, side=s, dur=24)
-    box = pose(t, "box", None, (256, 472), d=lambda f: (0, jump(f)), lean=lean, squash=gulp)
+    def view(f):
+        return View(yaw(f), pitch(f), c=(CX, 412))
 
-    # ---- four flaps, each on its own edge of the rim: 0 lies shut, 90 stands up, 180 lies open
-    press = (lambda f: 4 + 5 * shake(f) + 9 * max(0.0, math.sin((f - clap) * 0.42)) * during(f, clap + 3, out + 4, 6))
+    def at(f, x, y, z):
+        return view(f).at(x, y, z)
+    rim = {"L": (-A, -H, A), "C": (A, -H, A), "R": (A, -H, -A), "K": (-A, -H, -A)}
 
-    def angle(open_, late):
-        def at(f):
-            s = f - late
-            gape = 12 * during(s, 8, 30, 9)
-            rest = open_ + gape * (1 if open_ > 150 else -1) + 2.5 * math.sin(TAU * f / END) * calm(f)
-            shut = keyed((0, 0), (hit - 3, 0, "in"), (clap - 1, 1), (out - 1, 1, "out"), (out + 5, -0.17), (out + 14, 0.08), (out + 25, -0.06), (out + 36, 0.035), (out + 47, 0), (END, 0))(s)
-            return lerp(rest, press(s), shut)
-        return at
-    turn = {"back left": angle(121, 0), "front right": angle(176, 0), "back right": angle(121, 2), "front left": angle(176, 2)}
-    where = {"back left": (L, K_, (84, 32)), "back right": (K_, R, (-84, 32)), "front left": (L, C, (84, -32)), "front right": (C, R, (-84, -32))}
-    paint = {"back left": (("#a583ff", "#7a55ee", "#5a3cc8"), 0.16), "back right": (("#8a68f0", "#5f3fd0", "#43299f"), 0.10),
-             "front left": (("#cbb4ff", "#9168ff", "#6a42dd"), 0.0), "front right": (("#a283f8", "#6f4be0", "#4f31ba"), 0.0)}
+    def inner(f, part):
+        """The hole and, in it, the far walls to the right and to the left of the farthest corner."""
+        l, c, r, k = (at(f, *rim[q]) for q in "LCRK")
+        if part == "all":
+            return poly(l, k, r, c)
+        a, b = (l, c) if k[0] < c[0] else (c, r)
+        p = (k[0], lerp(a[1], b[1], (k[0] - a[0]) / (b[0] - a[0])))
+        return poly(k, r, c if c[0] > k[0] else p, p)
+    back = t.layer("back", root)
+    hole = Morph(lambda f: inner(f, "all"), keys)
+    back.paint(hole, (CARD.dark, 100, 15), lin((CX, 220), (CX, 350), "#1c1056", "#41328e", "#3a86d0"))
+    back.fill(Morph(lambda f: inner(f, "right"), keys), lin((CX, 220), (CX, 350), "#120940", "#2c1f73", "#2a6dbb"))
+    glad = add(come(t, (0, 0.0), (84, 0.0, "out"), (96, 1.5), (124, 1), (END, 1)), t.live(sway(0.16, 2)))
+    glow(back, (CX, 296), 150, "#6fe0ff", 0.8, opacity=B(lambda f: 52 * glad(f), 4 if t.enters else swing(2)))
 
-    def flap(g, name, over):
-        """One flap. Its outer side shows while it is shut, its inner one once it has turned past the eye.
-        The far flaps stand behind the arrow when open and lie over it when shut: `over` says which copy this is."""
-        a, b, half = where[name]
-        far = name.startswith("back")
+    # ---- four flaps on the four edges of the rim: 0 lies shut, 90 stands up, 180 lies open
+    edges = {"left": ("K", "L", (-1, 0)), "back": ("R", "K", (0, -1)), "front": ("L", "C", (0, 1)), "right": ("C", "R", (1, 0))}
+    rest = {"left": (126, 58), "back": (122, 52), "front": (184, 47), "right": (180, 42)}
+    long = {"left": 112, "back": 112, "front": 92, "right": 92}
 
-        def at(f):
-            q = math.radians(turn[name](f))
-            dx, dy = half[0] * math.cos(q), half[1] * math.cos(q) - 104 * math.sin(q)
-            s = 0.05 + 0.035 * (1 - math.cos(q))
-            p, u = (a[0] + dx + (b[0] - a[0]) * s, a[1] + dy + (b[1] - a[1]) * s), (b[0] + dx - (b[0] - a[0]) * s, b[1] + dy - (b[1] - a[1]) * s)
-            return firm(a, b, (*u, 15), (*p, 15))
-        m = Morph(at, 2)
-        flip = 30 if far else 151
-        show = B(lambda f: 100 if (not far or (turn[name](f) < 74) == over) else 0, 1)
-        h = g.group(o=show)
-        cols, sh = paint[name]
-        x0, y0, x1, y1 = min(a[0], b[0]) - 70, min(a[1], b[1]) - 90, max(a[0], b[0]) + 40, max(a[1], b[1]) + 30
+    def turn(name):
+        a, t0 = rest[name]
+        breath = t.live(sway(2.6, 1, {"left": 0.1, "back": 0.3, "front": 0.0, "right": 0.22}[name]))
+        return add(come(t, (0, 2), (t0, 2, "io"), (t0 + 15, a + 13), (t0 + 26, a - 7), (t0 + 38, a + 3), (t0 + 52, a), (END, a)), breath)
+
+    def flap(g, name):
+        a, b, n = edges[name]
+        a, b, q, L = rim[a], rim[b], turn(name), long[name]
+
+        def corners(f):
+            c, s = -math.cos(math.radians(q(f))), -math.sin(math.radians(q(f)))
+            tip = [[p[d] * 0.93 + v for d, v in enumerate((n[0] * c * L, s * L - 0.07 * H, n[1] * c * L))] for p in (b, a)]
+            return [a, b, *tip]
+
+        def look(f):
+            v = view(f)
+            m = normal(*[v.turn(*p) for p in corners(f)[:3]])
+            return m if m[2] > 0 else [-i for i in m], m[2] > 0
+
+        def path(f):
+            p = [at(f, *c) for c in corners(f)]
+            return firm(p[0], p[1], (*p[2], 15), (*p[3], 15))
+        m = Morph(path, flips)
+        h = g.group()
+        # Light on the outside of the box, a shade deeper on the inside.
+        sides = {s for s in (look(f)[1] for f in range(0, END + 1, 2))}
         h.stroke(m, CARD.dark, 15)
-        h.fill(m, lin((x0, y0), (x1, y1), *[mix(c, CARD.dark, sh) for c in cols]))
-        lid_ = ("#d9c8ff", "#a582ff", "#7a50ea") if name == "front left" else ("#c0a4ff", "#8b63f5", "#6a42d8")
-        h.fill(m, lin((88, 210), (424, 320), *lid_), o=B(lambda f: 100 if turn[name](f) < flip else 0, 1))
-        h.stroke(m.inset(7), lin((x0, y0), (x1, y1), (0, "#fff0d2", 0.95), (1, "#fff0d2", 0.12)), 4,
-                 o=B(lambda f: 90 * smooth(abs(turn[name](f) - flip) / 26 - 0.4), 2))
+        x0, y0, x1, y1 = m.bbox()
+        for s in sides:
+            colour = B(lambda f, s=s: CARD.shade((0.80 if s else 0.56) * lit(look(f)[0]) + 0.05), flips)
+            o = 100 if len(sides) == 1 else B(lambda f, s=s: 100 if look(f)[1] == s else 0, 1)
+            h.group(o=o).fill(m, colour)
+        h.fill(m, lin((x0, y0), (x1, y1), (0, "#e6d8ff", 0.26), (0.5, "#ffffff", 0.02), (1, "#26105c", 0.34)))
+        h.stroke(m.inset(7), lin((x0, y0), (x1, y1), (0, "#fff0d2", 0.95), (1, "#fff0d2", 0.2)), 4)
+    flap(back, "back")
+    flap(back, "left")
 
-    back = t.layer("back", box)
-    flap(back, "back left", False)
-    flap(back, "back right", False)
-    hole = poly(L, K_, R, C)
-    back.stroke(hole, CARD.dark, 15)
-    back.fill(hole, lin((256, 204), (256, 326), "#150a49", "#43348b", "#3494db"))
-    glow(back, (256, 262), 165, "#6fe0ff", 0.75, opacity=B(lambda f: 40 * (1 - during(f, hit, out - 2, 9)) + 60 * during(f, out - 4, out + 44, 10), 4))
+    # ---- the arrow: a thick plate that turns over the opening
+    dive = 62
+    high = add(come(t, (0, 26), (dive - 6, 26, "out"), (dive + 10, -8, "io"), (dive + 27, 74, "out"), (dive + 44, -14), (dive + 60, 6), (dive + 76, 0), (END, 0)), t.live(sway(7, 1, 0.25)))
+    near = come(t, (0, 0.0), (dive - 6, 0.0, "out"), (dive + 9, 1.05), (dive + 18, 1), (END, 1))
+    thin = come(t, (0, 0), (dive + 10, 0.03), (dive + 20, -0.08), (dive + 28, 0.07), (dive + 42, -0.04), (dive + 58, 0), (END, 0))
+    whirl = add(come(t, (0, -430), (dive - 6, -430, "out"), (dive + 74, 0), (END, 0)), t.live(sway(27, 1, 0.12)))
+    glass = Mat(["#07619f", "#0b86c9", "#07619f"], ["#dcffff", "#55edff", "#009fe6"], "#ffffff", "#0a57a8", side=["#0a6db4", "#0fa3dc", "#0a5fa6"])
+    arrow = t.layer("arrow", root, pivot=(CX, 132), d=B(lambda f: (0, high(f)), 3 if t.enters else swing()), s=B(lambda f: (100 * near(f) * (1 + thin(f)), 100 * near(f) / (1 + thin(f))), 3))
+    a_keys = late(Glide([*range(56, 100, 4), *range(100, 140, 8), 140, 152, 166], whirl, 90), 56, 100, 4) if t.enters else swing()
+    seen = (lambda f: View(whirl(f), 10, c=(CX, 132)))
+    a = arrow_down(0, 0, 1.0)
+    lay = slab3(arrow, a, 36, seen, glass, step=a_keys, n=5)
+    # It has two faces; the one that looks at the eye is drawn.
+    for z in (18, -18):
+        o = B(lambda f, z=z: 100 if (cos(whirl(f)) > 0) == (z > 0) else 0, 1)
+        if all(o.fn(f) == 0 for f in range(56 if t.enters else 0, END + 1)):
+            continue
+        g = arrow.group(o=o)
+        p = lay(a, z)[0]
+        g.paint(p, lin((205, 40), (300, 215), "#dcffff", "#55edff", "#009fe6", "#3055e9"), ("#0b86c9", 100, 4))
+        g.stroke(lay(a.inset(7), z)[0], lin((200, 40), (300, 215), (0, "#ffffff", 1), (0.5, "#ffffff", 0.3), (1, "#ffffff", 0.05)), 5)
+        g.fill(lay(poly((-59, -2), (4, -2), (0, 62)), z)[0], "#ffffff", o=30)
+        g.stroke(lay(poly((-16, -76), (-16, -10), closed=False), z)[0], "#ffffff", 8, o=85)
 
-    # ---- what flies out comes from behind the near walls
-    mats = [enamel(c) for c in ("#ffb825", "#29dfea", "#ff5785", "#5fd64a")]
-    toss(t, box, ((226, 285, -150, 214, 1.08, -300), (286, 285, 152, 202, 1.0, 260), (240, 280, -84, 238, 0.9, 200), (272, 280, 88, 230, 1.04, -220),
-                  (214, 280, -186, 148, 0.86, 240), (298, 280, 188, 156, 0.88, -260), (258, 285, 30, 186, 0.8, 300)),
-         out, lambda g, i: cube(g, 0, 0, 26, mats[(0, 1, 2, 3, 1, 2, 0)[i]], w=6), floor=400)
-    burst(t, box, (256, 270), 10, out + 1, confetti(("#ffd23f", "#8ff0ff", "#ff7fa5", "#ffffff"), 14, 10), power=270, up=0.5, spread_=110, dur=54, fall=0.8, seed=11, stagger=0.4, flip=True)
-
-    # ---- the arrow
-    high = keyed((0, 0), (6, 0), (22, -20, "in"), (hit, 236), (out - 1, 236, "out"), (out + 14, -30), (out + 28, -20), (out + 48, 9), (out + 66, -4), (out + 82, 0), (END, 0))
-    thin = keyed((0, 0), (6, 0), (20, 0.09), (29, -0.13), (hit, -0.16, "hold"), (out, -0.24), (out + 7, -0.2), (out + 17, 0.09), (out + 29, -0.05), (out + 44, 0.03), (out + 58, 0), (END, 0))
-    deep = keyed((0, 1), (25, 1), (hit, 0.78, "hold"), (out - 1, 0.62, "out"), (out + 10, 1), (END, 1))
-    yaw = keyed((0, 0), (6, 0), (22, 24), (hit, 0, "hold"), (out, -80, "go"), (out + 50, 374), (out + 68, 356), (out + 84, 360), (END, 360))
-    arrow = t.layer("arrow", pivot=(256, 140), d=B(lambda f: (0, high(f)), 2), s=B(lambda f: (100 * deep(f) * (1 + thin(f)), 100 * deep(f) / (1 + thin(f))), 2),
-                    r=B(lambda f: 5 * math.sin((f - out - 10) / 9) * during(f, out + 10, out + 70, 16), 3), o=B(lambda f: 0 if hit + 6 <= f < out else 100, 1))
-    a = arrow_down(256, 140)
-    glass = enamel("#0dc5ed")
-    face = slab(arrow, (256, 140), a, 34, yaw, glass, w=15, n=5, step=2)
-    body(face, a, glass, w=5, edge=7, fill=["#dcffff", "#55edff", "#009fe6", "#3055e9"])
-    face.fill(poly((197, 138), (260, 138), (256, 202)), "#ffffff", o=32)
-    face.stroke(poly((240, 64), (240, 130), closed=False), "#ffffff", 8, o=85)
-    shine(face, a, a.bbox(), 138, 172, 0.8)
-
-    # ---- the two near walls, which bulge with what is inside
-    front = t.layer("front", box)
-
-    def wall(p, p2, push, side):
-        def at(f):
-            b = side * push(f) * 1.33
-            low = push(f) * 0.32
-            return Path([(*p, p[0] + b, p[1] + 46, *p), (*C, *C, *C), (*C2, *C2, C2[0] + side * 50, C2[1] - 24 + low), (*p2, p2[0] - side * 50, p2[1] + 24 + low, p2[0] + b, p2[1] - 40)])
-        return Morph(at, 2)
-    walls = wall(L, L2, left, -1), wall(R, R2, right, 1)
-    front.stroke(walls, CARD.dark, 15)
-    front.fill(walls[0], lin(L, C2, "#c8afff", "#8965ff", "#6137ce"))
-    front.fill(walls[1], lin(C, R2, "#7950d2", "#4d30a9", "#26196a"))
-    for side, push, x in ((-1, left, 172), (1, right, 340)):
-        # The skin shines where it is stretched.
-        front.fill(walls[side > 0], rad(B(lambda f, x=x, s=side, push=push: (x + s * (22 + push(f)), 356), 3), 92, (0, "#ffffff", 0.75), (0.45, "#e8d8ff", 0.3), (1, "#e8d8ff", 0)),
-                   o=B(lambda f, push=push: 100 * clamp(push(f) / 34), 2))
-    front.stroke(poly((256, 336), (256, 464), closed=False), "#ffdcaa", 4, o=60)
-
-    # Each face has its own seal, projected in the plane of the wall and pushed out with it.
-    for side, push in ((-1, left), (1, right)):
-        c = (256 + side * 82, 403)
-
-        def mark(path, side=side, c=c):
-            return path.map(lambda x, y: (c[0] + x, c[1] + y - side * x * 0.43))
-        g = front.group(pivot=c, d=B(lambda f, s=side, push=push: (s * 0.62 * push(f), 0), 2), s=B(lambda f, push=push: (100 + 0.5 * push(f),) * 2, 2))
-        badge = mark(ell(0, 0, 30))
+    # ---- the near walls, each with a seal in its plane
+    front = t.layer("front", root)
+    walls = {"front": [rim["L"], rim["C"], (A * 0.94, 0, A * 0.94), (-A * 0.94, 0, A * 0.94)], "right": [rim["C"], rim["R"], (A * 0.94, 0, -A * 0.94), (A * 0.94, 0, A * 0.94)]}
+    paths = {k: Morph(lambda f, w=w: poly(*[at(f, *p) for p in w]), keys) for k, w in walls.items()}
+    for p in paths.values():
+        front.stroke(p, CARD.dark, 15)
+    for k, w in walls.items():
+        p = paths[k]
+        x0, y0, x1, y1 = p.bbox()
+        front.fill(p, B(lambda f, w=w: CARD.shade(0.10 + 0.72 * lit(normal(*[view(f).turn(*q) for q in w[:3]]))), keys))
+        front.fill(p, lin((x0, y0), (x1, y1), (0, "#e0ccff", 0.36), (0.45, "#ffffff", 0.03), (1, "#1c0c50", 0.45)))
+        lay_ = plane(w, view, keys)
+        g = front.group()
+        badge = lay_(ell(0, 28, 34))
         g.stroke(badge.move(1, 3), "#210f58", 16, o=73)
-        g.stroke(badge, GOLD.dark, 12)
-        g.stroke(badge, "#ffe69c", 6)
-        g.fill(badge, rad((c[0], c[1] - 20), 52, "#a385ff", "#562dd5", "#391585"))
-        g.fill(mark(arrow_down(0, 1, 0.27, 8) if side > 0 else star(0, 0, 25, 12.5, round_out=4)), "#fff5b4")
-
-    # ---- the flaps that lie over it all
-    lids = t.layer("lids", box)
-    # Light presses out between them before they give way.
-    leak = lids.group(o=B(lambda f: 100 * smooth((f - 60) / 18) * (1 if f < out + 2 else 0), 2))
-    glow(leak, (256, 262), 190, "#8ff0ff", 0.55)
-    for name in ("back left", "front right", "back right", "front left"):
-        flap(lids, name, True)
-    seam = lids.group(o=B(lambda f: 100 * smooth((f - 60) / 18) * (1 if f < out else 0), 2))
-    seam.stroke(poly((178, 226), (334, 286), closed=False), "#8ff0ff", 12, o=55)
-    seam.stroke(poly((178, 226), (334, 286), closed=False), "#ffffff", 5)
-    spark(t, 226, 84, 0, 36, dur=24)
-    spark(t, 214, 60, 128, 38, dur=44)
-    spark(t, 398, 268, 146, 32, dur=34)
+        g.paint(badge, (GOLD.dark, 100, 12), ("#ffe69c", 100, 6), rad((CX - 76 if k == "front" else CX + 82, 390), 62, "#a385ff", "#562dd5", "#391585"))
+        g.fill(lay_(arrow_down(0, 29, 0.3, 8) if k == "right" else star(0, 28, 26, 13, round_out=4)), "#fff5b4")
+    front.stroke(Morph(lambda f: poly(at(f, A * 0.995, -H + 12, A * 0.995), at(f, A * 0.94, -5, A * 0.94), closed=False), keys), "#ffdcaa", 4, o=60)
+    lids = t.layer("lids", root)
+    flap(lids, "right")
+    flap(lids, "front")
+    if t.enters:
+        # A few blocks jump as it dives in, and fall back.
+        mats = [enamel(c) for c in ("#ffb825", "#29dfea", "#ff5785", "#5fd64a")]
+        toss(t, root, ((214, 300, -52, 92, 0.82, -200), (300, 300, 50, 104, 0.9, 220), (246, 296, -18, 66, 0.72, 160), (276, 296, 70, 60, 0.7, -180)), dive + 27,
+             lambda g, i: cube(g, 0, 0, 24, mats[i], w=6), floor=310, stagger=1.0)
+        t.layers.remove(front)
+        t.layers.remove(lids)
+        t.layers += [front, lids]
+        spark(t, 226, 76, 128, 38, parent=root, dur=40)
+    else:
+        spark(t, 226, 76, 24, 38, parent=root, dur=40)
+        spark(t, 412, 268, 108, 32, parent=root, dur=40)
 
 
 def _rail(a, b):
