@@ -28,7 +28,7 @@ fn main() {
     let all = with("pot").map(|f| read(f).entries.len()).max().unwrap_or(0);
 
     let mut list = format!("/// How many texts the program has.\npub const TEXTS: usize = {all};\n\n");
-    list.push_str("pub const PACKED: &[(&str, usize, &[u8])] = &[\n");
+    list.push_str("/// The code, the language's name in itself, how many texts it has, and those texts.\npub const PACKED: &[(&str, &str, usize, &[u8])] = &[\n");
     for file in with("po") {
         let code = file.file_stem().unwrap().to_str().expect("a file of languages/ is named by its code");
         let mut own = read(file);
@@ -44,11 +44,14 @@ fn main() {
                 ..Default::default()
             };
         }
+        // Apart from the texts: a list of the languages does not read each of them for its name.
+        let name = own.entries.iter().find(|e| e.id == "English" && e.ctx.is_some());
+        let name = name.map_or(code, |e| e.text[0].as_str());
         let mut pack = flate2::write::DeflateEncoder::new(Vec::new(), flate2::Compression::best());
         pack.write_all(own.write().as_bytes()).unwrap();
         let packed = Path::new(&out).join(format!("{code}.z"));
         fs::write(&packed, pack.finish().unwrap()).unwrap();
-        writeln!(list, "    ({code:?}, {}, include_bytes!({:?})),", own.entries.len(), packed).unwrap();
+        writeln!(list, "    ({code:?}, {name:?}, {}, include_bytes!({:?})),", own.entries.len(), packed).unwrap();
     }
     list.push_str("];\n");
     fs::write(Path::new(&out).join("packed.rs"), list).unwrap();

@@ -169,6 +169,8 @@ fn the_files_of_the_program_are_right() {
             Err(e) => said.push(format!("languages/{name}: {e}")),
         }
         assert!(Lang::parse(code).is_some(), "{name} is not in the program");
+        let own = packed::PACKED.iter().find(|p| p.0 == code).unwrap();
+        assert!(own.1 != code, "{name} does not say the language's name");
     }
     assert!(said.is_empty(), "\n{}", said.join("\n"));
 }

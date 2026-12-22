@@ -56,7 +56,8 @@ pub enum Lang {
 /// `Lang` is compared by its place.
 pub struct Tongue {
     code: &'static str,
-    packed: Option<(usize, &'static [u8])>,
+    /// Its name, how many texts it has, and the texts.
+    packed: Option<(&'static str, usize, &'static [u8])>,
     /// The user's own file, which goes before the packed one, and when it was written.
     file: RwLock<Option<(PathBuf, Option<SystemTime>)>>,
     /// What the file says, once somebody asked; a file read again leaves the old texts where they
@@ -65,12 +66,12 @@ pub struct Tongue {
 }
 
 static TONGUES: LazyLock<RwLock<Vec<&'static Tongue>>> = LazyLock::new(|| {
-    let packed = packed::PACKED.iter().map(|(code, done, bytes)| Tongue::new(code, Some((*done, *bytes))));
+    let packed = packed::PACKED.iter().map(|(code, name, done, bytes)| Tongue::new(code, Some((*name, *done, *bytes))));
     RwLock::new(packed.collect())
 });
 
 impl Tongue {
-    fn new(code: &'static str, packed: Option<(usize, &'static [u8])>) -> &'static Tongue {
+    fn new(code: &'static str, packed: Option<(&'static str, usize, &'static [u8])>) -> &'static Tongue {
         Box::leak(Box::new(Tongue { code, packed, file: RwLock::new(None), catalog: AtomicPtr::new(null_mut()) }))
     }
 
@@ -92,7 +93,7 @@ impl Tongue {
         let own = self.file.read().unwrap().as_ref().map(|(path, _)| path.clone());
         let text = match (own, self.packed) {
             (Some(path), _) => std::fs::read_to_string(&path).map_err(|e| e.to_string()),
-            (None, Some((_, bytes))) => {
+            (None, Some((.., bytes))) => {
                 let mut text = String::new();
                 let read = flate2::read::DeflateDecoder::new(bytes).read_to_string(&mut text);
                 read.map(|_| text).map_err(|e| e.to_string())
@@ -163,7 +164,10 @@ impl Lang {
         match self {
             Lang::En => "English",
             Lang::Ru => "Русский",
-            Lang::Other(t) => t.catalog().name.unwrap_or(t.code),
+            Lang::Other(t) => match (t.packed, t.file().is_some()) {
+                (Some((name, ..)), false) => name,
+                _ => t.catalog().name.unwrap_or(t.code),
+            },
         }
     }
 
@@ -173,7 +177,7 @@ impl Lang {
             Lang::En | Lang::Ru => 100,
             Lang::Other(t) => {
                 let done = match (t.packed, t.file().is_some()) {
-                    (Some((done, _)), false) => done,
+                    (Some((_, done, _)), false) => done,
                     _ => t.catalog().done,
                 };
                 (done * 100 / packed::TEXTS.max(1)).min(100)
