@@ -8,7 +8,7 @@
 //! save (`batch`); other commands run one call after another (`bulk`). The failures of either
 //! come back as one toast.
 
-use std::{collections::HashSet, sync::Arc};
+use std::{collections::{HashMap, HashSet}, sync::Arc};
 
 use gpui_kit::{
     App, AsyncApp, ClipboardItem, Context, Entity, InteractiveElement, Task,
@@ -497,7 +497,9 @@ pub(crate) fn remove_now(m: &AppModel, hashes: Vec<String>, cx: &mut Context<App
 
 /// Torrents of the list with their names, for `told_removed`: they are asked for before it goes.
 pub(crate) fn names_of(m: &AppModel, hashes: &[String]) -> Vec<(String, String)> {
-    let named = |h: &String| m.torrent(h).map(|t| (h.clone(), t.name.clone()));
+    let all = m.snap.as_deref().map_or(&[][..], |s| &s.torrents);
+    let by: HashMap<&str, &Torrent> = all.iter().map(|t| (t.info_hash.as_str(), t)).collect();
+    let named = |h: &String| by.get(h.as_str()).map(|t| (h.clone(), t.name.clone()));
     hashes.iter().filter_map(named).collect()
 }
 

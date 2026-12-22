@@ -6,7 +6,7 @@
 //! goes, and Enter does not press it. What is asked stands still while it is read: the numbers
 //! are those it opened with, and ticking the box moves nothing.
 
-use std::rc::Rc;
+use std::{collections::{HashMap, HashSet}, rc::Rc, sync::Arc};
 
 use gpui_kit::{
     AsyncApp, Context, Entity, FontWeight, InteractiveElement as _, IntoElement,
@@ -15,7 +15,7 @@ use gpui_kit::{
 };
 
 use crate::{
-    api::{Kind, RemoveMode, Torrent},
+    api::{Kind, RemoveMode, Snapshot, Torrent},
     format::bytes,
     i18n::{L, Lang, count, here, lang},
     model::{AppModel, ToastTone},
@@ -25,20 +25,76 @@ use crate::{
             Btn, DialogFocus, Frame, OnClose, Shown, Size, btn, check, dialog, question,
             scroll_thumb,
         },
-        list::actions::{names_of, report_batch, told_removed},
+        list::{
+            actions::{names_of, report_batch, told_removed},
+            viewport::Rows,
+        },
     },
 };
 
 pub struct RemoveView {
     model: Entity<AppModel>,
     focus: DialogFocus,
-    shown: Shown<Vec<Torrent>>,
+    shown: Shown<Rc<Asked>>,
     with_files: bool,
     /// The hashes the dialog was opened for: a new set unticks the box.
     for_hashes: Option<Vec<String>>,
     /// The torrents as they were when it opened.
-    asked: Vec<Torrent>,
+    asked: Rc<Asked>,
+    /// The engine's list they were looked for in last.
+    looked_in: Option<Arc<Snapshot>>,
     scroll: ScrollHandle,
+}
+
+/// What it says of a torrent.
+#[derive(Clone)]
+struct Item {
+    hash: String,
+    name: String,
+    kind: Kind,
+    finished: bool,
+    /// How much of it is on the disk.
+    bytes: u64,
+}
+
+/// The torrents asked about, and what the words need of them all: worked out when the question
+/// opens and when some of them go, not in every frame, for there may be thousands.
+#[derive(Default)]
+struct Asked {
+    list: Vec<Item>,
+    air: bool,
+    some_air: bool,
+    unfinished: bool,
+    bytes: u64,
+}
+
+impl Asked {
+    fn of(list: Vec<Item>) -> Self {
+        Self {
+            air: list.iter().all(|t| t.kind == Kind::Air),
+            some_air: list.iter().any(|t| t.kind == Kind::Air),
+            unfinished: list.iter().all(|t| !t.finished),
+            bytes: list.iter().filter(|t| t.kind == Kind::Intake).map(|t| t.bytes).sum(),
+            list,
+        }
+    }
+
+    /// Those of `hashes` that are in the engine's list, in the order asked.
+    fn there(hashes: &[String], torrents: &[Torrent]) -> Self {
+        let by: HashMap<&str, &Torrent> = torrents.iter().map(|t| (t.info_hash.as_str(), t)).collect();
+        let item = |t: &&Torrent| Item {
+            hash: t.info_hash.clone(),
+            name: t.name.clone(),
+            kind: t.kind,
+            finished: t.finished,
+            bytes: t.progress_bytes,
+        };
+        Self::of(hashes.iter().filter_map(|h| by.get(h.as_str()).map(item)).collect())
+    }
+
+    fn hashes(&self) -> HashSet<&str> {
+        self.list.iter().map(|t| t.hash.as_str()).collect()
+    }
 }
 
 impl RemoveView {
@@ -50,7 +106,8 @@ impl RemoveView {
             shown: Shown::default(),
             with_files: false,
             for_hashes: None,
-            asked: Vec::new(),
+            asked: Rc::default(),
+            looked_in: None,
             scroll: ScrollHandle::new(),
         }
     }
@@ -66,7 +123,7 @@ impl RemoveView {
         let list: Vec<(String, Kind)> = {
             let m = model.read(cx);
             recycles = to_bin(m);
-            let hashes = m.removing.clone().unwrap_or_default();
+            let hashes: HashSet<&String> = m.removing.iter().flatten().collect();
             m.snap
                 .as_deref()
                 .map(|s| {
@@ -207,8 +264,8 @@ fn words(a: About, with_files: bool) -> Words {
 }
 
 /// The torrents by name with their sizes, when there are several: four and a half in sight, the
-/// half says that there are more.
-fn names(list: &[Torrent], scroll: &ScrollHandle, p: &Palette) -> gpui_kit::Div {
+/// half says that there are more. Only those in sight are drawn.
+fn names(list: &[Item], scroll: &ScrollHandle, p: &Palette, window: &Window) -> gpui_kit::Div {
     let row = theme::fs(13.) * 2.;
     let inside = row * list.len().min(4) as f32 + if list.len() > 4 { row / 2. } else { px(0.) };
     let mut rows = div()
@@ -219,9 +276,13 @@ fn names(list: &[Torrent], scroll: &ScrollHandle, p: &Palette) -> gpui_kit::Div 
         .overflow_y_scroll()
         .flex()
         .flex_col();
-    for t in list {
+    let part = Rows::new(scroll, list.len(), row.as_f32(), window);
+    rows = rows.children(part.before());
+    for (i, t) in list[part.range.clone()].iter().enumerate() {
+        let i = part.range.start + i;
         rows = rows.child(
             div()
+                .debug_selector(move || format!("rm-name-{i}"))
                 .flex_shrink_0()
                 .h(row)
                 .px(px(12.))
@@ -234,10 +295,11 @@ fn names(list: &[Torrent], scroll: &ScrollHandle, p: &Palette) -> gpui_kit::Div 
                         .flex_shrink_0()
                         .text_color(p.text_3)
                         .font_features(theme::tnum())
-                        .child(bytes(t.progress_bytes)),
+                        .child(bytes(t.bytes)),
                 ),
         );
     }
+    rows = rows.children(part.after());
     div()
         .relative()
         .rounded(theme::r(8.))
@@ -256,42 +318,58 @@ impl Render for RemoveView {
         let p = theme::colors(cx);
         let m = self.model.read(cx);
         let bin = to_bin(m);
-        let hashes = m.removing.clone();
         let ticked = m.remove_ticked;
-        let there: Vec<Torrent> = match &hashes {
-            Some(hashes) => hashes.iter().filter_map(|h| m.torrent(h).cloned()).collect(),
-            None => Vec::new(),
+        let other = m.removing != self.for_hashes;
+        let same_list = match (&m.snap, &self.looked_in) {
+            (Some(a), Some(b)) => Arc::ptr_eq(a, b),
+            (a, b) => a.is_none() && b.is_none(),
         };
-        let open = hashes.is_some() && !there.is_empty();
+        // Looked for once for a list of the engine's and what is asked of it.
+        let anew = other || !same_list || !self.focus.open;
+        let there = (m.removing.as_ref()).filter(|_| anew).map(|hashes| {
+            Asked::there(hashes, m.snap.as_deref().map_or(&[][..], |s| &s.torrents))
+        });
+        let hashes = other.then(|| m.removing.clone());
+        let open = m.removing.is_some() && there.as_ref().is_none_or(|a| !a.list.is_empty());
+        let snap = m.snap.clone();
         let opened = self.focus.sync(open, window, cx);
-        // Every opening starts unticked (but for Shift+Del), also one for the same torrents
-        // while the last one is still fading out: deleting the files is never carried over.
-        if open && (opened || hashes != self.for_hashes) {
-            let shrank = !opened
-                && self.for_hashes.as_ref().is_some_and(|was| there.iter().all(|t| was.contains(&t.info_hash)));
-            self.for_hashes = hashes;
-            if !shrank {
+        if open && let Some(there) = there {
+            self.looked_in = snap;
+            // Every opening starts unticked (but for Shift+Del), also one for the same torrents
+            // while the last one is still fading out: deleting the files is never carried over.
+            let shrank = !opened && {
+                let was: HashSet<&String> = self.for_hashes.iter().flatten().collect();
+                there.list.iter().all(|t| was.contains(&t.hash))
+            };
+            if opened || other && !shrank {
                 self.with_files = ticked;
                 self.scroll = ScrollHandle::new();
-                self.asked = there.clone();
+                self.asked = Rc::new(there);
+            } else if there.list.len() < self.asked.list.len() {
+                // What is asked does not change while it is read: the sizes are those it opened
+                // with, only what has gone goes.
+                let here = there.hashes();
+                let left = self.asked.list.iter().filter(|t| here.contains(t.hash.as_str()));
+                self.asked = Rc::new(Asked::of(left.cloned().collect()));
             }
         }
-        // What is asked does not change while it is read: the sizes are those it opened with.
-        self.asked.retain(|t| there.iter().any(|x| x.info_hash == t.info_hash) || !open);
+        if open && let Some(hashes) = hashes {
+            self.for_hashes = hashes;
+        }
         let asked = self.asked.clone();
-        let Some((list, at)) = self.shown.tick(open.then_some(asked), window, cx) else {
-            self.for_hashes = None;
-            self.asked = Vec::new();
+        let Some((asked, at)) = self.shown.tick(open.then_some(asked), window, cx) else {
+            (self.for_hashes, self.looked_in) = (None, None);
+            self.asked = Rc::default();
             return div().into_any_element();
         };
 
-        let intake = |t: &&Torrent| t.kind == Kind::Intake;
+        let list = &asked.list;
         let about = About {
             n: list.len(),
-            air: list.iter().all(|t| t.kind == Kind::Air),
-            some_air: list.iter().any(|t| t.kind == Kind::Air),
-            unfinished: list.iter().all(|t| !t.finished),
-            bytes: list.iter().filter(intake).map(|t| t.progress_bytes).sum(),
+            air: asked.air,
+            some_air: asked.some_air,
+            unfinished: asked.unfinished,
+            bytes: asked.bytes,
             bin,
         };
         let with_files = self.with_files && !about.air;
@@ -308,7 +386,7 @@ impl Render for RemoveView {
                     .text_ellipsis()
                     .child(one.name.clone()),
             ),
-            many => body.child(names(many, &self.scroll, &p)),
+            many => body.child(names(many, &self.scroll, &p, window)),
         };
         // Room for the longer of the two texts: nothing moves when the box is ticked.
         let lines = if about.some_air && !about.air { 3. } else { 2. };

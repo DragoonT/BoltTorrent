@@ -9,7 +9,7 @@ use super::{
     selected,
 };
 use crate::{
-    api::{StateName, demo::Scenario},
+    api::{Kind, StateName, demo::Scenario},
     layout::{ClassicLayout, Column, GroupBy},
     model::{AppModel, StartOptions},
     prefs::{Look, Prefs},
@@ -382,4 +382,49 @@ fn classics_queue_by_the_keys_and_past_the_edge(cx: &mut TestAppContext) {
     assert!(w.at(format!("torrent-row-{:040x}", 0)).is_none(), "the head of the queue is out of sight");
     assert!(w.drawn("queue-landing"));
     w.keys("escape");
+}
+
+// ---- the rest -----------------------------------------------------------------------------------
+
+/// Five thousand picked: the question draws the names in sight, the last one too when it is
+/// scrolled to, and a torrent that goes meanwhile leaves it.
+#[gpui_kit::test]
+fn the_question_about_thousands_draws_a_handful(cx: &mut TestAppContext) {
+    let mut w = plain(cx, Look::Tablo);
+    w.engine_says(|all| {
+        let t = all.iter().find(|t| t.kind == Kind::Intake).unwrap().clone();
+        *all = (0..5000)
+            .map(|i| {
+                let mut t = t.clone();
+                (t.info_hash, t.name) = (format!("{i:040x}"), format!("Archive {i:04}"));
+                t
+            })
+            .collect();
+    });
+    let drawn = |w: &mut Win, of: std::ops::Range<usize>| {
+        of.filter(|i| w.cx.debug_bounds(format!("rm-name-{i}").leak()).is_some()).count()
+    };
+    w.update_model(|m, cx| {
+        let all: Vec<String> = m.list_torrents().iter().map(|t| t.info_hash.clone()).collect();
+        m.set_picked(all.clone(), cx);
+        m.ask_remove(Some(all), cx);
+    });
+    w.frames(2);
+    let n = drawn(&mut w, 0..5000);
+    assert!((5..30).contains(&n), "{n} names are drawn");
+    let over = w.at("rm-name-1".into()).unwrap().center();
+    w.cx.simulate_event(gpui_kit::ScrollEvent {
+        position: over,
+        delta: gpui_kit::ScrollDelta::Pixels(point(px(0.), px(-200_000.))),
+        modifiers: Modifiers::none(),
+        touch_phase: gpui_kit::TouchPhase::Moved,
+        source: gpui_kit::ScrollSource::Pointer,
+    });
+    w.frames(2);
+    assert_eq!(drawn(&mut w, 4998..5000), 2);
+    w.engine_says(|all| all.truncate(3));
+    w.frames(2);
+    assert_eq!(drawn(&mut w, 0..5000), 3);
+    w.keys("enter");
+    w.wait(|m| m.removing.is_none());
 }
