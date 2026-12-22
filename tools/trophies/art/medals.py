@@ -1,16 +1,195 @@
-"""The four medals of the copies given. A folded silk ribbon carries the weight of the moving disc: ten
-swings and spins, a hundred is tossed and its laurels light up, a thousand draws in its rays and bursts,
-ten thousand beats its wings and lifts itself."""
-from acting import *  # noqa: F403
+"""The four medals of the copies given: round plates with thickness on a folded silk ribbon. Ten comes down its
+ribbon like a yo-yo, a hundred is a coin caught by its ribbon that grows a laurel, a thousand swings in and
+opens its rays round the clock, ten thousand flies in on its own wings.
+
+A plate that turns about the upright axis stays a flat picture that is only narrower, so a part that lies `z` in front
+of the middle of the plate is a group with a scale and an offset (`Medal.at`): the drawing itself is written once."""
+from space import *  # noqa: F403
 from art import trophy
 
 HOOK = (256, 40)        # where the ribbon is held; the medal swings about it
+TINT = {BRONZE: "#ce4c20", SILVER: "#5254da", GOLD: "#d51b4e", PLAT: "#234ccc"}
 
 
 def held(p, deg):
-    k, s = math.cos(math.radians(deg)), math.sin(math.radians(deg))
+    k, s = cos(deg), sin(deg)
     x, y = p[0] - HOOK[0], p[1] - HOOK[1]
     return HOOK[0] + x * k - y * s, HOOK[1] + x * s + y * k
+
+
+class Medal:
+    """Draw it in this order: `ribbon`, what stands behind the plate, `plate`, `enamel`, what lies on it, `sign`.
+
+    roll    how far the whole thing swings aside, degrees      pull    how far the plate is under its place, px
+    yaw     its turn about the upright axis                    size    of the plate about the loop it hangs by, 1 as drawn
+    shift   where it is besides that (dx, dy), while it is not on its ribbon yet"""
+
+    def __init__(self, t, mat, cy, R, roll, yaw, pull=None, size=None, shift=None, depth=34, busy=60, step=None):
+        zero = (lambda f: 0.0)
+        self.t, self.mat, self.c, self.R, self.half = t, mat, (256, cy), R, depth / 2
+        self.roll, self.yaw, self.pull, self.size = roll, yaw, pull or zero, size or (lambda f: 1.0)
+        shift = shift or (lambda f: (0.0, 0.0))
+        self.step = step or (Glide([*range(0, busy, 3), busy, busy + 8, busy + 18, busy + 30, busy + 46, busy + 64, 163], yaw, busy) if t.enters else swing())
+        self.slow = [*range(0, busy + 30, 3), *range(busy + 34, END, 9), END] if t.enters else 9
+
+        loop = (256, cy - R - 22)
+
+        def at(f):
+            x, y = held((256, loop[1] + self.pull(f)), roll(f))
+            return x - 256 + shift(f)[0], y - loop[1] + shift(f)[1]
+        # The plate hangs on the ribbon: it swings a little further and a little later.
+        self.hang = t.null("hang", None, pivot=loop, d=B(at, self.slow), r=B(lambda f: 1.3 * roll(max(0, f - 3) if t.enters else f - 3), self.slow),
+                           s=B(lambda f: (100 * self.size(f),) * 2, self.slow))
+
+    # -- the plate in depth
+    def seen(self, f, z=0.0):
+        """How wide a flat part is seen, and how far aside, when it lies z before the middle. Both faces are alike,
+        so the one toward the eye always reads the right way round."""
+        a = cos(self.yaw(f))
+        return max(abs(a), 0.02), z * sin(self.yaw(f)) * (1 if a >= 0 else -1)
+
+    def at(self, g, z=0.0, least=0.02):
+        """A group for what lies z in front of the middle of the plate."""
+        return g.group(pivot=self.c, d=B(lambda f: (round(self.seen(f, z)[1], 1), 0), self.step), s=B(lambda f: (round(100 * max(self.seen(f)[0], least), 1), 100), self.step))
+
+    def cut(self, path, z):
+        """A path that lies there, with lines drawn on it that keep their width."""
+        def now(f):
+            k, d = self.seen(f, z)
+            return path.map(lambda x, y: (256 + (x - 256) * k + d, y))
+        return Morph(now, self.step)
+
+    def light(self, k=1.0):
+        """Where the light lies on the metal: it runs over the plate as that turns."""
+        c, r = self.c, self.R
+
+        def end(side):
+            return B(lambda f: (c[0] + side * r * 0.62 + r * 1.1 * k * sin(2.4 * self.yaw(f)), c[1] + side * r * 0.5), self.step)
+        return lin(end(-1), end(1), (0, "#ffffff", 0), (0.36, "#ffffff", 0), (0.44, "#ffffff", 0.5), (0.52, "#ffffff", 0.5), (0.6, "#ffffff", 0.08), (1, "#ffffff", 0))
+
+    # -- its parts
+    def ribbon(self, rib, stripe, end=None, bar=None):
+        """The folded silk: a bar on top, and two bands that run down to the clasp. end(f): how far the clasp is
+        under its place (as `pull`, if it is not said); bar(f): how wide the silk is spread, 0 to 1."""
+        t, mat, roll, cy = self.t, self.mat, self.roll, self.c[1] - self.R - 33
+        tied = end is None
+        end = end or self.pull
+        band = t.layer("silk", None, pivot=(256, 40), s=B(lambda f: (100 * bar(f), 100 * min(1, 0.5 + bar(f) / 2) if bar(f) > 0 else 0), 3) if bar else (100, 100))
+        bridge = rrect(131, 32, 250, 50, 17)
+        band.stroke(bridge, rib.dark, 15)
+        band.fill(bridge, lin((139, 36), (378, 36), rib.lo, rib.fill[0], rib.fill[1], rib.lo))
+        band.stroke(arc(256, 49, 98, 9, 18, 162), rib.hi, 5, o=53)
+
+        def back(f, n):
+            return roll(max(0, f - n) if t.enters else f - n)
+        for side in (1, -1):
+            def line(f, u, side=side):
+                low = cy + end(f)
+                x = 256 + side * lerp(53, 119, u)
+                # The clasp turns after the plate, half as far, and the silk with it.
+                q = clamp(self.yaw(f), -40, 40) * 0.5 if tied else 0.0
+                toe = 256 + side * lerp(-30, 34, u) * cos(q)
+                # Silk with nothing pulling at it bellies out to the sides.
+                slack = side * max(0.0, -end(f)) * 0.42 if tied else 0.0
+                near = clamp((low - 32) / 80)
+                return [(x, 32), (x + side * 19 * near + slack * 0.5, lerp(34, 62, near)),
+                        held((toe + side * 43 * near + slack, low - 28 * near), back(f, 4)), held((toe, low), roll(f))]
+
+            def panel(lo, hi, line=line):
+                def at(f):
+                    a, b = line(f, lo), line(f, hi)
+                    return spline(a[0], b[0], b[1], b[2], (*b[3], 0), (*a[3], 0), a[2], a[1], k=0.27)
+                return Morph(at, self.slow)
+            p = panel(0, 1)
+            band.paint(p, (rib.dark, 100, 15), lin((256 + side * 114, 28), (256, cy), rib.fill[0], rib.fill[1], rib.lo, rib.fill[1], rib.dark))
+            for left, right, shade in stripe:
+                band.fill(panel(left, right), shade)
+            band.paint(p, lin((256, 22), (256, 150), (0, rib.hi, 0.15), (0.23, rib.hi, 0.36), (0.24, rib.hi, 0.03), (0.68, rib.dark, 0.06), (1, rib.dark, 0.56)), (rib.dark, 100, 6))
+        self.clasp = t.layer("clasp", None, pivot=(256, cy), d=B(lambda f: tuple(a - b for a, b in zip(held((256, cy + end(f)), roll(f)), (256, cy))), self.slow),
+                             r=B(roll, self.slow), s=B(lambda f: (100 * (bar(f) if bar else 1) * (cos(clamp(self.yaw(f), -40, 40) * 0.5) if tied else 1), 100 * (bar(f) if bar else 1)), self.slow))
+        body(self.clasp, rrect(210, cy - 15, 92, 26, 10), mat, ang=12, w=6, edge=4)
+
+    def eye(self):
+        """The loop on top of the plate, that the clasp goes through."""
+        mat, y = self.mat, self.c[1] - self.R
+        e = self.at(self.t.layer("eye", self.hang), 0, 0.3)
+        hook = rrect(256 - 35, y - 34, 70, 50, 14)
+        e.stroke(hook, mat.dark, 23)
+        e.stroke(hook, lin((221, y - 34), (291, y + 16), *mat.fill), 9)
+        e.stroke(hook.move(-1, -1.5), mat.hi, 2.4, o=80)
+
+    def slab(self, g, path, half, mat, n=5, w=15, z=0.0):
+        """A flat shape with thickness: its outline, its edge, and the group of its face."""
+        x0, y0, x1, y1 = path.bbox()
+        zs = [z + lerp(-half, half, i / (n - 1)) for i in range(n)]
+        for q in (zs[0], zs[n // 2], zs[-1]):
+            g.stroke(self.cut(path, q), mat.dark, w)
+        # Seen from the side it is a bar.
+        m = 0.97 * (y1 - y0) / 2
+        g.fill(Morph(lambda f: rrect(256 - half * abs(sin(self.yaw(f))) + self.seen(f, z)[1], (y0 + y1) / 2 - m, 2 * half * abs(sin(self.yaw(f))) + 0.1, 2 * m, 0), self.step),
+               lin((0, y0), (0, y1), *mat.side))
+        for q in zs[:-1]:
+            g.fill(self.cut(path, q), lin(*diag((x0, y0, x1, y1), 80), *mat.side))
+        return self.at(g, z + half)
+
+    def plate(self, path, glints=()):
+        mat, g = self.mat, self.t.layer("medal", self.hang)
+        self.g = g
+        f = self.face = self.slab(g, path, self.half, mat)
+        body(f, path, mat, w=5, edge=6)
+        f.fill(path, self.light())
+        for a, b in glints:
+            shine(f, path, path.bbox(), a, b, 0.55)
+        return f
+
+    def enamel(self, r, turn=45, studs=None, seal=True):
+        """The sunk field in the middle, with rays that go slowly round in it."""
+        t, mat, c, tint = self.t, self.mat, self.c, TINT[self.mat]
+        f = self.face
+        inner = ell(*c, r)
+        f.fill(inner, lin(*diag(inner.bbox(), 238), *[mix(x, mat.lo, 0.5) for x in mat.fill]))
+        f.stroke(inner, lin(*diag(inner.bbox(), 58), mat.line[0], mat.line[1], mat.line[2]), 7)
+        f.stroke(ell(*c, r + 6), lin(*diag(inner.bbox(), 238), (0, mat.hi, 0.95), (0.5, mat.hi, 0.1)), 4)
+        # It lies deeper than the rim: the wall of the rim shows now on this side, now on that.
+        d, rr = self.at(self.g, self.half - 15), r - 8
+        d.fill(ell(*c, rr), rad((c[0], c[1] + 40), rr * 1.46, tone(tint, 0.18), tint, tone(tint, -0.22, 1, 18)))
+        rays = [poly(c, (c[0] - rr * 0.095, c[1] - rr + 1), (c[0] + rr * 0.095, c[1] - rr + 1)).rot(i * 22.5, c) for i in range(16)]
+        d.group(pivot=c, r=K((0, 0, "lin"), (END, turn))).fill(rays, rad(c, rr, (0.18, mat.hi, 0), (0.81, mat.hi, 0.29), (1, mat.hi, 0.08)))
+        d.fill(ell(*c, rr), rad(c, rr, (0, mat.lo, 0), (0.78, mat.lo, 0.0), (1, mix(mat.dark, "#000000", 0.4), 0.6)))
+        d.stroke(arc(*c, rr - 1, rr - 1, 38, 142), mat.hi, 3.5, o=76)
+        for side in (-1, 1):
+            d.stroke(arc(*c, rr - 17, rr - 17, 90 + side * 13, 90 + side * 44), mat.hi, 4, o=75)
+        u = self.at(self.g, self.half - 6)
+        if studs:
+            y0, y1 = studs[len(studs) // 2].bbox()[1::2]
+            u.stroke(studs, mix(tint, "#000000", 0.45), 6, o=60)
+            u.fill(studs, lin((256, y0), (256, y1), mat.hi, mat.fill[1], mat.fill[0]))
+        if seal:
+            jewel(u, 256, c[1] + rr - 17, 7, tint, mat)
+        return u
+
+    def glass(self, r):
+        """A domed glass over the field."""
+        c = self.c
+        dome = join(arc(*c, r - 1, r - 1, 202, 338), spline((256 + r * 0.9, c[1] - r * 0.38), (256, c[1] - r * 0.17), (256 - r * 0.9, c[1] - r * 0.38), closed=False))
+        self.at(self.g, self.half).fill(dome, lin((256, c[1] - r), (256, c[1]), (0, "#ffffff", 0.06), (1, "#ffffff", 0.35)))
+
+    def sign(self, paths, size=None):
+        """The number stands proud of the field: it has sides, and it slides over what lies behind it."""
+        mat, h = self.mat, self.half
+        dark = mix(mat.dark, "#000000", 0.16)
+        g = self.g if size is None else self.g.group(pivot=self.c, s=size)
+        for z in (h - 9, h - 3):
+            self.at(g, z).stroke(paths, dark, 13)
+        self.at(g, h).fill(paths, lin(*diag(paths[0].bbox(), 80), *mat.side[:3]))
+        top = self.at(g, h + 5)
+        relief(top, paths, mat, lift=False)
+        return top
+
+
+def rolls(t, amp=2.4):
+    """The calm swing of the whole medal."""
+    return t.live(sway(amp))
 
 
 def ribbon(t, root, mat, stripe, y_of, clasp, cy, sway, yaw):
@@ -117,18 +296,40 @@ def medal(t, mat, path, text_paths, rib, stripe, sway, bounce, yaw, pop=None, de
     return hang
 
 
-@trophy("copies_10", fit=(1.04, (256, 14)))
+@trophy("copies_10", fit=(1.04, (256, 14)), acts=True)
 def copies_10(t):
-    """Drawn aside and let go: a wide swing on its ribbon, turning once about itself."""
-    c = (256, 318)
-    sway = keyed((0, 0), (18, 11), (46, -16.5), (74, 11), (101, -6), (127, 2.8), (152, -0.9), (172, 0), (END, 0))
-    turn = keyed((0, 0), (20, 26), (92, -372, "io"), (112, -353), (134, -363), (156, -360), (END, -360))
-    bounce = (lambda f: 11 * abs(math.sin(math.radians(sway(f) * 5))) * calm(f))
-    hang = medal(t, BRONZE, ell(*c, 142), text("10", FONT, 136, 254, 318, -6), enamel("#2f7fd6"),
-                 [(0.36, 0.64, "#ffd9a8")], sway, bounce, turn, ring_r=108, light=((96, 140),))
-    spark(t, 158, 214, 0, 36, parent=hang, dur=22)
-    spark(t, 158, 214, 110, 44, parent=hang)
-    spark(t, 352, 400, 134, 34, parent=hang, dur=42)
+    """It comes down its ribbon like a yo-yo, spinning, bounces at the end of it, and ten pearls light up round its rim."""
+    down = 38
+    yaw = add(come(t, (0, 560, "io"), (down + 8, 22), (down + 26, -10), (down + 44, 4), (down + 60, 0), (END, 0)), t.live(sway(15)))
+    pull = come(t, (0, -66), (12, -66, "in"), (down, 20, "out"), (down + 13, -20), (down + 27, 10), (down + 41, -4), (down + 54, 0), (END, 0))
+    size = come(t, (0, 0.0), (6, 0.0, "out"), (15, 0.34), (down + 2, 1), (END, 1))
+    roll = add(come(t, (0, 0), (down - 4, 0), (down + 14, 6.5), (down + 36, -4.5), (down + 58, 2.2), (down + 78, 0), (END, 0)), rolls(t))
+    m = Medal(t, BRONZE, 318, 142, roll, yaw, pull, size, busy=down + 10)
+    m.ribbon(enamel("#2f7fd6"), [(0.36, 0.64, "#ffd9a8")], bar=come(t, (0, 0.0, "out"), (12, 1.05), (20, 1), (END, 1)) if t.enters else None)
+    m.eye()
+    c = m.c
+    m.plate(ell(*c, 142), glints=() if t.enters else ((30, 100),))
+    y = c[1] - 75
+    m.enamel(108, studs=[poly((256, y - 14), (268, y), (256, y + 14), (244, y))])
+    # Ten pearls, one for each.
+    rim = m.at(m.g, m.half + 2)
+    for i in range(10):
+        a = 36 * i + 18
+        x, y = c[0] + 125 * sin(a), c[1] - 125 * cos(a)
+        on_ = down + 22 + 4 * i
+        rim.fill(ell(x, y, 10), BRONZE.dark)
+        if t.enters:
+            rim.fill(ell(x, y, 6.8), "#a24a1e")
+        p = rim.group(pivot=(x, y), s=K((0, (0, 0)), (on_, (0, 0), "out"), (on_ + 7, (150, 150)), (on_ + 18, (100, 100)), (END, (100, 100))) if t.enters else (100, 100))
+        p.fill(ell(x, y, 6.8), rad((x - 2, y - 2.4), 9, "#ffffff", "#fff0d8", "#f2b98a"))
+        if t.enters:
+            glow(rim, (x, y), 26, "#ffd9a0", 1, opacity=K((0, 0), (on_, 0, "out"), (on_ + 7, 90), (on_ + 26, 0), (END, 0)))
+    m.sign(text("10", FONT, 136, 254, 318, -6))
+    if t.enters:
+        spark(t, 158, 214, 118, 40, parent=m.hang, dur=42)
+    else:
+        spark(t, 158, 214, 60, 40, parent=m.hang, dur=44)
+        spark(t, 356, 404, 126, 34, parent=m.hang, dur=42)
 
 
 @trophy("copies_100", fit=(0.99, (256, 10)))
