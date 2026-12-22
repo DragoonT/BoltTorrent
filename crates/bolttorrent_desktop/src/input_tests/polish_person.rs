@@ -150,3 +150,33 @@ fn a_page_added_without_the_dialog_is_told(cx: &mut TestAppContext) {
     w.update_model(|m, cx| (note.action.unwrap().run)(m, cx));
     assert_eq!(w.cx.opened_url().as_deref(), Some("https://example.org/a-page"));
 }
+
+/// A tick of a dialog is Space's; Enter there presses the main button, whether the mouse or Tab
+/// led to it. What would delete for good waits for its button.
+#[gpui_kit::test]
+fn enter_on_a_tick_presses_the_main_button(cx: &mut TestAppContext) {
+    let mut w = plain(cx, Look::Tablo);
+    let first = |w: &mut Win| {
+        let hash = states(w)[0].0.clone();
+        let h = hash.clone();
+        w.update_model(|m, cx| m.ask_remove(Some(vec![h]), cx));
+        w.frames(2);
+        hash
+    };
+    // Ticked and unticked with the mouse, then Enter: it is removed, its files stay.
+    let hash = first(&mut w);
+    w.click_at("rm-files");
+    w.click_at("rm-files");
+    w.press("enter");
+    w.tick_until("it is removed", |w| w.read(|m| m.torrent(&hash).is_none()));
+    // Tab leads to the tick, Space ticks it, and Enter deletes nothing for good.
+    let hash = first(&mut w);
+    w.keys("tab");
+    w.press("space");
+    w.press("enter");
+    w.frames(3);
+    assert!(w.read(|m| m.removing.is_some() && m.torrent(&hash).is_some()), "never for good");
+    w.press("space");
+    w.press("enter");
+    w.tick_until("it is removed", |w| w.read(|m| m.torrent(&hash).is_none()));
+}

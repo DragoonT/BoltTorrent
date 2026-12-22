@@ -242,6 +242,8 @@ items into the signed update file. -->
 - A filter or a search that hides the selected torrent no longer leaves the right column empty for a second.
 - Enter in the add dialog starts the download. It used to do nothing, and the keyboard had to walk to “Download” with
   Tab.
+- Enter presses the main button of a dialog also after you clicked a box in it. It used to tick the box once more. Space
+  is the key for boxes, and what is deleted for good still takes a press of the button.
 - When the files of a link are not found, the add dialog says why in your language, keeps the folder you chose, and
   lets you edit the link or pick another file.
 - A long file name in the add dialog takes one line and keeps its end, so the episode number stays in sight.

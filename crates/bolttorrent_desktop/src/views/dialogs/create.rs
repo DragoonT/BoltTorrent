@@ -1363,6 +1363,7 @@ impl Render for CreateView {
                         this.press_main(cx);
                     }
                 }))
+                .on_action(cx.listener(|this, _: &enter::PressMain, _, cx| this.press_main(cx)))
             })
             .child(card)
             .into_any_element()

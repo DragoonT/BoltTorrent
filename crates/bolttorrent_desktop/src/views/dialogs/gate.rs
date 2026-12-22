@@ -1450,6 +1450,9 @@ impl Render for GateView {
                     this.rename_alone(window, cx)
                 }))
                 .on_action(cx.listener(|this, _: &crate::app::PasteLink, _, cx| this.paste(cx)))
+                .when(ready, |d| {
+                    d.on_action(cx.listener(|this, _: &dialogs::enter::PressMain, _, cx| this.start(cx)))
+                })
             })
             .child(card)
             .into_any_element()
