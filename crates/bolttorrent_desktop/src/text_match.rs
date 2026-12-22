@@ -19,6 +19,23 @@ pub fn fold(c: char) -> char {
     }
 }
 
+/// Words that say nothing of what is looked for: «когда», «на», "the". A search does without them.
+/// «не» and "not" are not here: they turn the meaning round.
+const LITTLE: &[&str] = &[
+    "как", "где", "что", "мне", "мой", "моя", "мои", "свой", "бы", "и", "а", "в", "во", "на", "с", "со", "по", "к",
+    "ко", "о", "от", "до", "из", "за", "для", "при", "под", "про", "или", "у", "сам", "сама", "сами", "само", "нужно",
+    "надо", "можно", "хочу", "чтобы", "чтоб", "когда", "после", "потом", "пока", "перед", "если", "чем", "уже", "это",
+    "так", "почему", "зачем", "слишком", "очень", "был", "была", "было", "были",
+    "how", "where", "what", "do", "does", "can", "is", "it", "the", "a", "an", "my", "i", "to", "of", "in", "at",
+    "for", "with", "from", "when", "and", "or", "after", "before", "while", "if", "then", "are", "be", "this", "that",
+    "so", "too", "very", "why", "me", "until", "once", "want", "need",
+];
+
+/// Whether a word (small letters) is one of those a search does without.
+pub fn little(word: &str) -> bool {
+    LITTLE.contains(&word)
+}
+
 /// How well a word of a text answers a typed word, the best last.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Fit {

@@ -1,8 +1,9 @@
 //! What Settings' search finds, for its own box and for the command palette (Ctrl+P). The pages
 //! are built once without being shown (`ui::search_begin`) and give up all their rows; `ask` says
 //! which of them answer and how well. The best stand first: a page by its best row, a row under
-//! the one it hangs on. When nothing answers what was typed, the other keyboard layout and then
-//! one wrong letter are tried on the same rows, so a search costs one build of the pages.
+//! the one it hangs on. When nothing answers what was typed, the other keyboard layout, then
+//! one wrong letter and then a part of the words are tried on the same rows, so a search costs
+//! one build of the pages.
 //!
 //! **For the palette**: `SettingsView::ready_for_palette` when the first letter comes,
 //! `find_rows` (while a frame is drawn) and [`find_pages`] for what was typed; a row picked opens
@@ -16,7 +17,7 @@ use gpui_kit::{
 };
 
 use super::{
-    SettingsView, ask::{ABOUT_IT, Ask}, group_of, menu_order, row_search, section_desc,
+    SettingsView, ask::{ABOUT_IT, Ask, Said}, group_of, menu_order, row_search, section_desc,
     section_score, section_svg, tr, ui,
 };
 use crate::{
@@ -31,6 +32,8 @@ pub struct Found {
     pub section: SettingsSection,
     pub id: SharedString,
     pub title: SharedString,
+    /// It holds a part of what was typed, no row holds all of it.
+    pub partly: bool,
 }
 
 /// What the search was read as last, and the pages that answered with their best row (none: the
@@ -47,6 +50,8 @@ enum Read {
     AsTyped,
     OtherKeys,
     Forgiven,
+    /// No row holds every word: those that hold the most.
+    Partly,
 }
 
 /// One page among the results: its rows that answer, drawn, or a link to it when it has none.
@@ -80,7 +85,7 @@ impl Results {
                 format!("In the other keyboard layout it is “{said}”. Found: {}", total + links),
                 format!("В другой раскладке это «{said}». Найдено: {}", total + links),
             ),
-            Read::Forgiven => tr(
+            Read::Forgiven | Read::Partly => tr(
                 format!("No exact match. Close to it: {}", total + links),
                 format!("Точного совпадения нет. Похожих: {}", total + links),
             ),
@@ -103,8 +108,15 @@ fn pages_about(ask: &Ask) -> Vec<(SettingsSection, u16)> {
     out
 }
 
+/// Every row as it speaks for itself, one after another.
+fn said_by(rows: &Rows, see: &mut dyn FnMut(&Said)) {
+    for (s, families) in rows {
+        families.iter().for_each(|f| f.each_said(s.label(), see));
+    }
+}
+
 /// The question that something answers: as typed, else in the other layout, else with a letter
-/// forgiven; as typed when nothing answers at all.
+/// forgiven, else as far as any row holds it; as typed when nothing answers at all.
 fn read(q: &str, rows: &Rows) -> (Ask, Read) {
     let answered = |ask: &Ask| {
         rows.iter().any(|(s, f)| f.iter().any(|f| f.answers(ask, s.label())))
@@ -118,7 +130,12 @@ fn read(q: &str, rows: &Rows) -> (Ask, Read) {
     match Ask::others(q).into_iter().find(answered) {
         Some(a) if turned.as_ref() == Some(&a) => (a, Read::OtherKeys),
         Some(a) => (a, Read::Forgiven),
-        None => (typed, Read::AsTyped),
+        None => {
+            let part = std::iter::once(typed.clone())
+                .chain(Ask::others(q))
+                .find_map(|a| a.partly(|see| said_by(rows, see)));
+            part.map_or((typed, Read::AsTyped), |a| (a, Read::Partly))
+        }
     }
 }
 
@@ -179,7 +196,7 @@ impl SettingsView {
             for f in families {
                 for (score, row) in f.each(&ask, section.label()) {
                     let (id, title) = (row.id().clone(), row.title().clone());
-                    hits.push((score, Found { section: *section, id, title }));
+                    hits.push((score, Found { section: *section, id, title, partly: ask.is_part() }));
                 }
             }
         }

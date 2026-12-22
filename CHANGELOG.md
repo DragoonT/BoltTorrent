@@ -17,8 +17,9 @@ items into the signed update file. -->
   them, biggest first or longest without uploads. Tick what you no longer need: you see at once how much that
   frees and whether your downloads will fit. Downloads that stopped for lack of space go on once there is enough.
 - The search in Settings and Ctrl+P understand what you want, not only what a setting is called: “at night”, “don't seed”,
-  “bigger text”, “port closed”. The best match comes first, several words may stand in any order, one wrong letter is
-  forgiven, and a word typed in the other keyboard layout is still found.
+  “bigger text”, “port closed”. The best match comes first, the words may stand in any order, and one it does not know
+  does not get in the way: “where to save movies” finds the download folder. One wrong letter is forgiven, and a word
+  typed in the other keyboard layout is still found.
 - Settings → Network says whether others connect to you, by counting those who did; no outside service is asked. When nobody
   does, it tells which port to open on the router and for which address, or asks the router for you.
 - “Don't seed” in Settings → Queue and seeding stops a download as soon as it is finished.

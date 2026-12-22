@@ -11,7 +11,7 @@ use crate::{
 };
 
 /// Asks Settings for its rows while it is drawn, as the palette does.
-struct Finder {
+pub struct Finder {
     of: Entity<SettingsView>,
     q: String,
     rows: Vec<(SettingsSection, String)>,
@@ -27,7 +27,7 @@ impl Render for Finder {
 }
 
 impl Finder {
-    fn new(w: &mut Win) -> Entity<Finder> {
+    pub fn new(w: &mut Win) -> Entity<Finder> {
         let model = w.model.clone();
         let finder = w.cx.update(|_, cx| {
             let of = cx.new(|cx| SettingsView::new(model, cx));
@@ -47,7 +47,7 @@ impl Finder {
         finder
     }
 
-    fn ask(this: &Entity<Finder>, w: &mut Win, q: &str) -> Vec<(SettingsSection, String)> {
+    pub fn ask(this: &Entity<Finder>, w: &mut Win, q: &str) -> Vec<(SettingsSection, String)> {
         w.cx.update(|_, cx| this.update(cx, |f, _| f.q = q.to_owned()));
         let of = this.clone();
         w.cx.draw(Point::default(), AvailableSpace::min_size(), |_, _| div().child(of));

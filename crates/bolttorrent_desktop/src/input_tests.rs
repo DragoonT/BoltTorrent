@@ -91,6 +91,8 @@ mod polish_details;
 mod polish_feel;
 /// Statistics, the journal, what to fix, the remote page (polish of December 2026).
 mod polish_rest;
+/// What a walk through the window as somebody who only wants a film stumbled over.
+mod polish_person;
 /// Issue #23: every text of the window seen whole, in every language.
 mod fit;
 /// Polish of 2026-12-22: Settings' search, moves, states with a way out.

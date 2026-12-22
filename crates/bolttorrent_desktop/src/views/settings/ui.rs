@@ -235,10 +235,9 @@ pub struct Family {
 }
 
 impl Family {
-    /// How well one of its rows answers `ask` in the section called `section`.
-    fn row_score(&self, i: usize, ask: &Ask, section: &str) -> Option<u16> {
-        let r = &self.rows[i];
-        ask.score(&Said {
+    /// What the row says for itself in the section called `section`, and what stands over it.
+    fn said<'a>(&'a self, r: &'a Row, section: &'a str) -> Said<'a> {
+        Said {
             title: &r.title,
             keywords: r.keywords,
             hint: r.hint.as_deref().unwrap_or_default(),
@@ -246,7 +245,17 @@ impl Family {
             group: &self.group,
             about: &self.about,
             section,
-        })
+        }
+    }
+
+    /// Shows `see` what each of its rows says.
+    pub fn each_said(&self, section: &str, see: &mut dyn FnMut(&Said)) {
+        self.rows.iter().for_each(|r| see(&self.said(r, section)));
+    }
+
+    /// How well one of its rows answers `ask` in the section called `section`.
+    fn row_score(&self, i: usize, ask: &Ask, section: &str) -> Option<u16> {
+        ask.score(&self.said(&self.rows[i], section))
     }
 
     /// Whether any of its rows answers.
