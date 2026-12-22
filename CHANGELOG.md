@@ -170,6 +170,8 @@ items into the signed update file. -->
   are still there.
 - The RSS window is for reading: feeds take one line each with the number of new items, and what you can do with a
   feed is in its menu. Items look and work as in Search, with a filter by name.
+- An item of a feed remembers which torrent it became, whatever that torrent is called. It reads “Downloading · 42 %” or
+  “In the list” after a restart too, whether you added it or a rule did.
 - A feed that moved or got a new key no longer has to be added again: “Change the address…” keeps its items and rules.
 - RSS rules read as words: each says what it takes and when it last did, and has a switch. A rule opens on a page of
   its own, where you see what fits while you write and how many downloads saving will start.

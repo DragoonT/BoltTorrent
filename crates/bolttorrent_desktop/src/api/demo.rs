@@ -4300,7 +4300,7 @@ impl Backend for DemoBackend {
             let hash = s.add(req)?;
             // As the services do: an article taken by hand is downloaded too.
             if let Some(x) = s.rss_list.iter_mut().find(|x| x.link == link) {
-                (x.downloaded, x.read) = (true, true);
+                (x.downloaded, x.read, x.info_hash) = (true, true, Some(hash.clone()));
                 s.rss_changed();
             }
             Ok(hash)

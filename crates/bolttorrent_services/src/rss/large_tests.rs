@@ -46,6 +46,7 @@ fn library(dir: &Path) -> Rss {
                 page_link: false,
                 read: n % 2 == 0,
                 info_hash: None,
+                got: None,
             });
         }
     }

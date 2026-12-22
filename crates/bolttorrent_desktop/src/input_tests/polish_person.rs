@@ -318,3 +318,36 @@ fn down_leaves_the_find_box(cx: &mut TestAppContext) {
         assert_eq!(w.read(|m| m.search.clone()), "a", "{look:?}");
     }
 }
+
+/// An article remembers the torrent it became: with another name and after a new start of the
+/// window it is «В списке», not «Скачано».
+#[gpui_kit::test]
+fn an_article_knows_its_torrent(cx: &mut TestAppContext) {
+    use crate::views::have::{Have, Offer};
+    let mut w = plain(cx, Look::Tablo);
+    let b = w.read(|m| m.backend());
+    let items = futures::executor::block_on(b.rss_items(None)).unwrap();
+    let new = |x: &&crate::api::RssItem| !x.downloaded && x.link.ends_with(".torrent");
+    let x = items.iter().find(new).expect("a new article").clone();
+    let had: Vec<String> = states(&mut w).into_iter().map(|(h, _)| h).collect();
+    w.update_model(|m, cx| m.receive(vec![Source::Url(x.link.clone())], cx));
+    w.frames(2);
+    w.keys("enter");
+    let new = |w: &mut Win| states(w).into_iter().map(|(h, _)| h).find(|h| !had.contains(h));
+    w.tick_until("it is in the list", |w| new(w).is_some());
+    let hash = new(&mut w).unwrap();
+    // As after a new start: the window has forgotten which link gave what.
+    w.update_model(|m, _| m.added_links.clear());
+    let now = futures::executor::block_on(b.rss_items(None)).unwrap();
+    let now = now.into_iter().find(|i| i.id == x.id).unwrap();
+    assert!(now.downloaded);
+    let found = w.read(|m| {
+        let mut h = Have::default();
+        h.follow(m);
+        let offer = Offer { link: &now.link, hash: now.info_hash.as_deref(), title: "Another name", size: None };
+        h.find(offer, m).map(|t| t.info_hash.clone())
+    });
+    assert_eq!(found, Some(hash.clone()));
+    // Added by hand it has no category, and none is made up of an empty word.
+    assert_eq!(w.read(|m| m.torrent(&hash).unwrap().category.clone()), None);
+}
