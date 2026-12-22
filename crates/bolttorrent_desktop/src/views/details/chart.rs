@@ -94,25 +94,25 @@ impl Past<'_> {
     /// Nothing moved in it.
     fn quiet(&self, span: ChartSpan) -> &'static str {
         match (self.receiving, span) {
-            (true, ChartSpan::Day) => L("Nothing came in the last day", "За сутки ничего не пришло"),
+            (true, ChartSpan::Day) => L("Nothing received in the last day", "За сутки ничего не скачано"),
             (true, ChartSpan::Week) => {
-                L("Nothing came in the last week", "За неделю ничего не пришло")
+                L("Nothing received in the last week", "За неделю ничего не скачано")
             }
             (true, ChartSpan::Month) => {
-                L("Nothing came in the last month", "За месяц ничего не пришло")
+                L("Nothing received in the last month", "За месяц ничего не скачано")
             }
-            (true, _) => L("Nothing came in the last half hour", "За полчаса ничего не пришло"),
+            (true, _) => L("Nothing received in the last half hour", "За полчаса ничего не скачано"),
             (false, ChartSpan::Day) => {
-                L("Nothing went out in the last day", "За сутки ничего не ушло")
+                L("Nothing sent in the last day", "За сутки ничего не отдано")
             }
             (false, ChartSpan::Week) => {
-                L("Nothing went out in the last week", "За неделю ничего не ушло")
+                L("Nothing sent in the last week", "За неделю ничего не отдано")
             }
             (false, ChartSpan::Month) => {
-                L("Nothing went out in the last month", "За месяц ничего не ушло")
+                L("Nothing sent in the last month", "За месяц ничего не отдано")
             }
             (false, _) => {
-                L("Nothing went out in the last half hour", "За полчаса ничего не ушло")
+                L("Nothing sent in the last half hour", "За полчаса ничего не отдано")
             }
         }
     }
@@ -467,7 +467,7 @@ mod tests {
         let p = Past { hours: &hours, at_least: true, ..past(&[]) };
         let said = p.bars(ChartSpan::Day).unwrap().caption;
         assert!(said.starts_with("at least 40.0\u{a0}MB in the last day"), "{said}");
-        assert_eq!(p.quiet(ChartSpan::Week), "Nothing came in the last week");
+        assert_eq!(p.quiet(ChartSpan::Week), "Nothing received in the last week");
         assert!(p.bars(ChartSpan::HalfHour).is_none(), "not loaded");
         // What went out before the torrent was added is not its own.
         let m = [MB; 30];

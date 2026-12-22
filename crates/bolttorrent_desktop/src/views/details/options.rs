@@ -954,8 +954,8 @@ impl DetailsView {
         )
         .debug_selector(|| "to-use-folder".into())
         .tooltip(ui::tip(L(
-            "Points it at a folder that already holds its files: they are read and checked there, nothing is moved.",
-            "Указать папку, где файлы уже лежат: BoltTorrent прочитает и сверит их там, ничего не переносится.",
+            "Choose a folder that already has the files. They are checked there; nothing is moved.",
+            "Если файлы уже лежат в\u{a0}другой папке, укажите её: BoltTorrent проверит их там и\u{a0}ничего не\u{a0}перенесёт.",
         )));
         if !busy {
             let h = t.info_hash.clone();

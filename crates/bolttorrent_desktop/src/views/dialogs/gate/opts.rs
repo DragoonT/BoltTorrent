@@ -201,8 +201,8 @@ impl GateView {
         );
         let start = check("g-start-now", self.start_now, false, L("Start now", "Начать сразу"), p)
             .tooltip(tip(L(
-                "In queue order. Unticked, it is added on pause.",
-                "В порядке очереди. Без галочки торрент добавится на паузе.",
+                "In its turn. Untick to add it paused.",
+                "По очереди. Без галочки торрент добавится на паузе.",
             )))
             .on_click(cx.listener(|this, _, _, cx| {
                 this.start_now = !this.start_now;

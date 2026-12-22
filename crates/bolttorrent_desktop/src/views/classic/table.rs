@@ -1246,7 +1246,7 @@ impl ClassicView {
             }))
             .when(self.row_menu.is_none(), |d| d.tooltip(ui::tip(L(
                 "Drag to resize · double click to fit",
-                "Перетащите, чтобы изменить ширину · двойной щелчок — по содержимому",
+                "Перетащите, чтобы изменить ширину · двойной щелчок подгонит по содержимому",
             ))));
             head = head.child(grip);
         }

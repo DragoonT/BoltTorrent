@@ -75,7 +75,7 @@ impl SettingsView {
         self.titles.insert(Key::Blocklist, list_title.into());
         let list_focus = list_state.read(cx).focus_handle(cx);
         let list_error = self.fields.get(&Key::Blocklist).and_then(|f| f.error.clone());
-        let file_btn = ui::button("set-list-file", Some("file"), L("File…", "Файл…"), p)
+        let file_btn = ui::button("set-list-file", Some("file"), L("Choose file…", "Выбрать файл…"), p)
             .on_click(cx.listener(|this, _, _, cx| {
                 this.pick_path(false, cx, |this, f, cx| {
                     this.save_engine(

@@ -924,8 +924,8 @@ impl SettingsView {
             let (control, error, focus) =
                 self.port_box(Key::IntakePort, s.intake_port, "6881", "set-in-port", title, set, p, window, cx);
             row.hint(L(
-                "Others connect to you through it. It stays the same after a restart; change it if your router has another one open.",
-                "Через него к\u{a0}вам подключаются другие. После перезапуска он тот\u{a0}же; меняйте, если на роутере открыт другой",
+                "Others connect to you through it. Change it only if your router has another port open.",
+                "Через него к\u{a0}вам подключаются другие. Меняйте, только если на роутере открыт другой порт",
             ))
             .error(error)
             .focus_on_label(focus)
@@ -943,8 +943,8 @@ impl SettingsView {
                 )
             } else {
                 L(
-                    "The way to the internet. Changes here start the connections anew",
-                    "Выход в интернет. После изменений здесь соединения начинаются заново",
+                    "How BoltTorrent gets online. A change here restarts all connections",
+                    "Как BoltTorrent выходит в\u{a0}интернет. После изменений все соединения устанавливаются заново",
                 )
             })
             .row(session)
@@ -964,8 +964,8 @@ impl SettingsView {
         let proxied = s.intake_proxy.is_some().then(|| {
             ui::Row::new("set-in-proxied", L("A proxy is set", "Задан прокси"))
                 .hint(L(
-                    "Until it is gone, the search without a tracker, the port on the router, the home network and UDP below don't work.",
-                    "Пока он есть, не\u{a0}работают поиск без трекера, порт на роутере, домашняя сеть и\u{a0}UDP",
+                    "While it is set, DHT, the port on the router, local peers and UDP are off.",
+                    "Пока он задан, поиск без трекера, порт на роутере, домашняя сеть и\u{a0}UDP выключены",
                 ))
                 .control(
                     ui::button("set-in-proxied-go", None, L("Open the proxy", "Открыть прокси"), p).on_click(

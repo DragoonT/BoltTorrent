@@ -726,15 +726,15 @@ impl SettingsView {
                 )
             } else {
                 Advice::calm(L(
-                    "The password goes without encryption. That is usual at home; don't open this port to the internet without HTTPS",
-                    "Пароль идёт без шифрования. Дома это обычно, но в\u{a0}интернет без HTTPS этот порт не\u{a0}открывайте",
+                    "The password goes without encryption. That is fine at home, but don't open this port to the internet without HTTPS",
+                    "Пароль идёт без шифрования. Дома это не\u{a0}страшно, но не\u{a0}открывайте этот порт в\u{a0}интернет без HTTPS",
                 ))
             });
         }
         if without {
             out.push(Advice::warn(L(
-                "Some may come in without a password: any program there gets full control. Below you can turn it off",
-                "Кого-то пускают без пароля: любая программа оттуда управляет всем. Выключить это можно ниже, в\u{a0}части «Вход»",
+                "Some addresses need no password, so any program there has full control. You can turn this off below, under Sign-in",
+                "С\u{a0}некоторых адресов пускают без пароля, и\u{a0}любая программа оттуда может управлять всем. Это выключается ниже, в\u{a0}части «Вход»",
             )));
         }
         out

@@ -690,7 +690,7 @@ impl LogsView {
         if shown.is_empty() {
             rows = rows.child(if none_at_all {
                 empty_note(
-                    L("No peers refused", "Отказов пока нет"),
+                    L("No blocked peers yet", "Заблокированных пока нет"),
                     L(
                         "Addresses banned in Settings → Privacy show up here when the engine turns them away.",
                         "Здесь появятся адреса, запрещённые в настройках, раздел «Приватность», когда движок им откажет.",
@@ -1236,8 +1236,8 @@ impl Render for LogsView {
                 &p,
             )
             .tooltip(tip(L(
-                "The version, the system and the last 200 lines, ready for GitHub. Names of torrents, addresses and folders are taken out",
-                "Версия, система и последние 200 строк в готовом для GitHub виде. Без названий торрентов, адресов и папок",
+                "The version, your system and the last 200 lines, ready for GitHub, without names of torrents, addresses or folders",
+                "Версия, система и последние 200 строк для GitHub, без названий раздач, адресов и папок",
             )))
             .on_click(cx.listener(|this, _, _, cx| this.copy_report(cx)));
             footer.insert(3, report.into_any_element());

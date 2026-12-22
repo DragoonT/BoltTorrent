@@ -925,8 +925,8 @@ impl GateView {
             _ => (
                 L("Looking for the files…", "Ищем файлы…"),
                 Some(L(
-                    "No need to wait: press “Download”, and all of them are taken once they are found",
-                    "Ждать не обязательно: нажмите «Скачать», и возьмём всё, что найдётся",
+                    "No need to wait: press Download, and all files are added as soon as they are found",
+                    "Ждать не нужно: нажмите «Скачать», и загрузка начнётся, как только найдутся файлы",
                 )),
             ),
         };
@@ -1344,8 +1344,8 @@ impl Render for GateView {
                 f.push(
                     btn("g-trackers", Btn::Ghost, Size::Md, None, words, self.busy, &p)
                         .tooltip(tip(L(
-                            "The torrent in the list also asks the trackers it does not have yet",
-                            "Раздача из списка будет спрашивать и трекеры, которых у неё ещё нет",
+                            "Gives the torrent in your list the trackers it doesn't have yet",
+                            "Добавит раздаче из списка трекеры, которых у неё нет",
                         )))
                         .when(!self.busy, |b| {
                             b.on_click(cx.listener(|this, _, _, cx| this.give_trackers(cx)))

@@ -117,8 +117,8 @@ impl CreateView {
         let m = self.model.read(cx);
         let dht = m.snap.as_deref().is_none_or(|s| s.settings.intake_dht);
         let mut words = L(
-            "You get a link. Your friend opens it in any torrent app, and the files go straight from this computer.",
-            "Получится ссылка. Друг откроет её в любой торрент-программе, и файлы пойдут к нему прямо с этого компьютера.",
+            "You will get a link. Your friend opens it in any torrent app and downloads straight from this computer.",
+            "Вы получите ссылку. Друг откроет её в\u{a0}любой торрент-программе и\u{a0}скачает файлы прямо с\u{a0}вашего компьютера.",
         )
         .to_owned();
         if m.air_on() {

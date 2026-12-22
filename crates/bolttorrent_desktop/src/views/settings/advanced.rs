@@ -33,8 +33,8 @@ impl SettingsView {
         let log = ui::Group::new(L("Log", "Журнал"))
             .icon("scroll-text")
             .about(L(
-                "What BoltTorrent did, minute by minute: to find out why something doesn't work",
-                "Что BoltTorrent делал минута за минутой: чтобы понять, почему что-то не работает",
+                "A detailed record of what BoltTorrent does. Look here when something doesn't work",
+                "Подробная запись работы программы. Пригодится, если что-то не работает",
             ))
             .rows(self.logs(app, p, window, cx))
             .rows(self.log_file(app, p, window, cx));
@@ -89,16 +89,16 @@ impl SettingsView {
         let peers = ui::Group::new(L("Peer timeouts", "Тайм-ауты пиров"))
             .icon("timer-reset")
             .about(L(
-                "For very slow networks, such as a satellite's. Everyone else is best left with what is here. Applies after BoltTorrent restarts",
-                "Для очень медленных сетей, например спутниковых. Остальным подходит то, что стоит. Действует после перезапуска BoltTorrent",
+                "For very slow networks, such as satellite. Otherwise leave it alone. Takes effect after a restart",
+                "Для очень медленных сетей, например спутниковых. В\u{a0}других случаях не\u{a0}меняйте. Действует после перезапуска",
             ))
             .rows([connect, exchange]);
 
         let dht = ui::Group::new("DHT")
             .icon("atom")
             .about(L(
-                "For networks where the usual starting points of the search without a tracker are blocked",
-                "Для сетей, где обычные точки входа для поиска без трекера заблокированы",
+                "For networks that block the usual DHT servers",
+                "Для сетей, где заблокированы обычные серверы DHT",
             ))
             .row(self.dht_row(s, p, window, cx).help(Term::DhtNodes));
 
@@ -109,8 +109,8 @@ impl SettingsView {
                 Some(app.behaviour.refresh_ms),
             )
             .hint(L(
-                "Less often takes less of the processor. The speed graph moves every half second anyway.",
-                "Если реже, процессору легче. График скорости всё равно идёт каждые полсекунды",
+                "Less often means less work for the processor. The speed graph still updates twice a second.",
+                "Чем реже, тем меньше нагрузка на процессор. График скорости всё равно обновляется дважды в\u{a0}секунду",
             ))
             .unit(L("ms", "мс"))
             .empty("500")
@@ -254,8 +254,8 @@ impl SettingsView {
         let boxed = ui::text_box(&state, focus.clone(), focused, error.is_some(), None, p);
         ui::Row::new("set-dht-nodes", title)
             .hint(L(
-                "host:port addresses, separated by commas: where the DHT starts when it knows no one yet. Empty: the built-in list. Applies after BoltTorrent restarts.",
-                "Адреса «хост:порт» через запятую: с них DHT начинает, когда ещё никого не знает. Пусто: встроенный список. Действует после перезапуска BoltTorrent",
+                "Addresses as host:port, separated by commas. DHT begins with them. Empty: the built-in list. Takes effect after a restart.",
+                "Адреса «хост:порт» через запятую, с\u{a0}них DHT начинает поиск. Пусто: встроенный список. Действует после перезапуска",
             ))
             .error(error)
             .keywords("bootstrap router")

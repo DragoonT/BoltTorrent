@@ -218,7 +218,7 @@ impl DetailsView {
         ];
         if let Some(secs) = all_done_in(&list) {
             facts.push(
-                row(L("All done in", "Скачаются за"), crate::format::eta(secs), &p)
+                row(L("Done in", "Готово через"), crate::format::eta(secs), &p)
                     .into_any_element(),
             );
         }

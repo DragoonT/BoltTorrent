@@ -728,7 +728,7 @@ impl EditView {
             }))
             .when(matches!(chip, Chip::Some(_)), |d| {
                 d.child(
-                    sign(format!("ed-tag-give-{i}"), "plus", L("Give to all", "Дать всем"), p)
+                    sign(format!("ed-tag-give-{i}"), "plus", L("Add to all", "Добавить всем"), p)
                         .on_click(cx.listener(move |this, _, _, cx| {
                             this.give_tag(a.clone());
                             cx.notify();
@@ -736,14 +736,14 @@ impl EditView {
                 )
             })
             .child(if chip == Chip::Gone {
-                sign(format!("ed-tag-back-{i}"), "undo-2", L("Keep it", "Оставить"), p).on_click(
+                sign(format!("ed-tag-back-{i}"), "undo-2", L("Keep", "Оставить"), p).on_click(
                     cx.listener(move |this, _, _, cx| {
                         this.leave_tag(&b);
                         cx.notify();
                     }),
                 )
             } else {
-                sign(format!("ed-tag-take-{i}"), "x", L("Take off", "Снять"), p).on_click(
+                sign(format!("ed-tag-take-{i}"), "x", L("Remove", "Снять"), p).on_click(
                     cx.listener(move |this, _, _, cx| {
                         // A tag nobody had is only not given.
                         if had {
