@@ -4,7 +4,7 @@ Each of them plays the thing it is given for, once a loop: the shoe runs, the cl
 """
 from space import *  # noqa: F403
 from art import trophy
-from art.beasts import blinks, eye, on_plane, part
+from art.beasts import blinks, eye, on_plane, part, upright
 from art.intake import cube
 
 
@@ -409,191 +409,218 @@ def cuckoo(t):
         spark(t, 212, 208, 46, 36, parent=root, dur=40)
 
 
-@trophy("jackpot", fit=(0.96, (256, 488)))
+def raised(g, path, mat, z0, z1, yaw, c, step, n=4, w=14):
+    """A flat shape with thickness that stands out of an upright plane, from z0 to z1. Returns the group of its face."""
+    zs = [lerp(z0, z1, q / (n - 1)) for q in range(n)]
+    for z in zs:
+        on_plane(g, yaw, c, z, step).stroke(path, mat.dark, w)
+    for q, z in enumerate(zs[:-1]):
+        on_plane(g, yaw, c, z, step).fill(path, mat.side[min(q, 1)])
+    return on_plane(g, yaw, c, z1, step)
+
+
+@trophy("jackpot", fit=(1.0, (256, 492)), acts=True)
 def slot_machine(t):
-    """All in: the heap of coins goes in at the top, the lever comes down, the reels stop one by one on 7-7-7,
-    and the machine leaps for joy and pays the whole heap back."""
-    red = enamel("#d8263a")
-    start, stops = 48, (76, 90, 112)
-    pull = keyed((0, 0), (36, 0), (41, -0.08), (50, 1.05), (56, 1, "in"), (61, -0.12), (67, 0.06), (73, 0), (END, 0))
-    rise, crouch = leap(56, t0=113, air=25, crouch=0.24, stretch=0.13, land=0.20, wind=10)
-    down = 113 + 10 + 25
-    fed = (lambda f: sum(ring(f, 22 + 3.2 * i, 1, 9, 0.2) for i in range(7)))                      # each coin it swallows is felt
-    hit = (lambda f: sum(settle(f, s, a, 13, 0.16) * smooth((f - s) / 2) * (f >= s) for s, a in zip(stops, (0.05, 0.06, 0.04))))
-    wait = (lambda f: during(f, 93, 112, 10))                                                        # the last reel: it holds its breath
-    squash = (lambda f: 0.13 * during(f, 40, 57, 9) - 0.07 * during(f, 57, 67, 5) + 0.012 * fed(f) + hit(f) - 0.045 * wait(f) + crouch(f) * calm(f, 16))
-    lean = (lambda f: 0.07 * during(f, 40, 58, 9) - 0.07 * during(f, 57, 70, 6) + 0.045 * hit(f) / 0.05 * (1 if f < 90 else -1)
-            + 0.012 * math.sin(f * 0.72) * wait(f) + 0.14 * math.sin((f - 122) * TAU / 25) * during(f, 120, down + 2, 6))
-    small = (lambda f: 1 - 0.13 * during(f, 106, 164, 16))
-    win = (lambda f: during(f, 114, 176, 8))
-    halo(t, (244, 270), 262, "#ffd23f", 0.55, lambda f: 0.02 + win(f) * (0.9 + 0.12 * math.sin(f * 0.5)))
+    """The one-armed bandit lands so hard that its arm drops by itself: the reels run, stop on 7-7-7, and it pays."""
+    red, c, D, foot = enamel("#d8263a"), (246, 270), 66, 452
+    land, start, stops, pay = 25, 28, (56, 67, 80), 84
+    yaw = add(come(t, (0, -82, "go"), (land + 6, -8), (land + 22, -19), (land + 44, -16), (END, -16)), t.live(sway(9)))
+    up = come(t, (0, -10, "out"), (13, -44, "in"), (land, 0), (END, 0))
+    size = come(t, (0, 0.0, "out"), (14, 0.86), (land, 1), (END, 1))
 
-    # Where the coins lie: three rows, the lowest first.
-    rows = ([(112 + 42 * i, 479) for i in range(7)], [(150 + 43 * i, 465) for i in range(5)], [(196 + 44 * i, 451) for i in range(3)])
-    lie = [(x + 5 * math.sin(3 * i + r), y + 1.5 * math.cos(5 * i + r)) for r, row in enumerate(rows) for i, (x, y) in enumerate(row)]
-    n = len(lie)
-    off = {i: 4 + 1.35 * j for j, i in enumerate(reversed(range(n)))}
-    on = {i: 142 + 2.1 * i for i in range(n)}
+    def hit(f, a, amp, period=15):
+        return amp * settle(f, a, 1, period, 0.13) * smooth((f - a) / 3) if t.enters else 0.0
+    win = come(t, (0, 0), (stops[2], 0), (stops[2] + 8, 1), (128, 0.6), (160, 0), (END, 0))
+    step = grid(t, yaw, 48) if t.enters else swing()
+    s = Turned(yaw, cx=c[0], step=step)
+    shadow_of(t, 468, 206, cx=c[0], height=lambda f: 1.5 * up(f) - 150 * (1 - size(f)))
+    root = pose(t, "machine", pivot=(c[0], foot + 16), d=lambda f: (0, up(f)), k=size,
+                squash=lambda f: hit(f, land, 0.075) + sum(hit(f, q, 0.018, 12) for q in stops) + 0.012 * math.sin(f * 0.5) * win(f)) if t.enters else t.null("machine", pivot=(c[0], foot + 16))
+    a, b_ = upright(yaw, c, D, step)
+    face = t.null("front", t.null("front slope", root, **a), **b_)
 
-    def coin_face(g, i):
-        c = ell(0, 0, 20)
-        g.stroke(c, GOLD.dark, 11)
-        g.fill(c, lin((-16, -16), (16, 16), *GOLD.fill[:6]))
-        g.stroke(ell(0, 0, 12), GOLD.line[1], 3)
+    def X(v):
+        return c[0] + v
 
-    for i, (x, y) in enumerate(lie):
-        s = -1 if x < 240 else 1
-        t0, dur = off[i], 21
-        p1, p2 = (x + s * (150 if s < 0 else 120), 330), (250 + s * 270, -92 + 10 * (i % 3))
+    # ---- the foot and the body of it: an arch drawn out in depth
+    l = t.layer("body", root)
+    k = cos(PITCH)
+    lowest = [((foot - 34 - c[1]) / k, (foot - c[1]) / k)][0]
+    solid3(l, box(-172, lowest[0], -D - 14, 172, lowest[1], D + 14), s.view(c[1]), GOLD, w=16, edge=2.4, step=step, gain=1.5, level=0.3, gloss_=0.45)
+    arch = spline((-150, 204), (-144, 140), (-104, 96), (0, 82), (104, 96), (144, 140), (150, 204), closed=False)
+    line = [(-150, foot - 34), *arch.flat(3), (150, foot - 34)]
+    sides = [[(x0, (y0 - c[1]) / k, D), (x1, (y1 - c[1]) / k, D), (x1, (y1 - c[1]) / k, -D), (x0, (y0 - c[1]) / k, -D)] for (x0, y0), (x1, y1) in zip(line, line[1:])]
+    sides = outward(sides)
+    around = Morph(lambda f: hull(sides, s.view(c[1])(f), 36), step)
+    l.paint(around, (red.dark, 100, 16), red.fill[2])
+    l.paint(around, lin((X(60), 84), (X(206), 236), "#ff8a80", "#f04a56", "#d8263a", "#b4152c"),
+           lin((0, 230), (0, foot - 20), (0, red.lo, 0), (1, red.lo, 0.45)))
+    # A panel in the side, with its rivets.
+    wall = l.group(o=B(lambda f: 100 if yaw(f) < -1 else 0, 1))
+    wall = on_plane(wall, lambda f: yaw(f) + 90, c, 150, step)
+    q = rrect(X(-42), 214, 84, 178, 16)
+    wall.paint(q, (red.dark, 90, 7), lin((X(-42), 214), (X(42), 392), "#8d1024", "#b51a30", "#8d1024"))
+    wall.stroke(q.inset(9), red.fill[0], 4, o=60)
+    for x in (-28, 28):
+        for y in (230, 376):
+            wall.fill(ell(X(x), y, 6, 5), GOLD.fill[4])
 
-        def go(f, x=x, y=y, t0=t0, p1=p1, p2=p2):
-            k = clamp((f - t0) / dur)
-            k = 0.35 * k + 0.65 * smooth(k)
-            a, b_, c_, d_ = (1 - k) ** 3, 3 * k * (1 - k) ** 2, 3 * k * k * (1 - k), k ** 3
-            return a * x + b_ * p1[0] + c_ * p2[0] + d_ * 238, a * y + b_ * p1[1] + c_ * p2[1] + d_ * 78
-        l = t.layer("stake", pivot=(0, 0), ip=math.floor(t0), op=math.ceil(t0 + dur), d=B(go, 1, math.floor(t0), math.ceil(t0 + dur)), r=30 * i,
-                    s=B(lambda f, i=i: (100 * max(abs(math.cos(f * 0.42 + i)), 0.22), 100), 1, math.floor(t0), math.ceil(t0 + dur)))
-        coin_face(l, i)
-    shadow_of(t, 484, 178, height=lambda f: 1.5 * rise(f), wide=squash)
-    dust(t, None, 128, 480, down, 1.1, side=-1)
-    dust(t, None, 358, 480, down, 1.1, side=1)
-    root = pose(t, "machine", pivot=(238, 478), d=lambda f: (1.5 * math.sin(f * 0.72) * during(f, 50, 62, 5) + 10 * during(f, 108, 162, 14) - 26 * during(f, 37, 60, 9), rise(f)), squash=squash, lean=lean, k=small)
-
-    arm = t.layer("handle", root)
-
-    def knob(f):
-        k = pull(f)
-        return 442 + 4 * math.sin(math.pi * clamp(k)), lerp(150, 348, k)
-    arm.stroke(poly((396, 268), (440, 268), closed=False), SILVER.dark, 47)
-    arm.stroke(poly((396, 268), (440, 268), closed=False), lin((0, 250), (0, 286), *SILVER.fill), 31)
-    rod = Morph(lambda f: poly((442, 268), knob(f), closed=False), 1)
-    arm.stroke(rod, SILVER.dark, 27)
-    arm.stroke(rod, lin((434, 0), (450, 0), *SILVER.fill[:6]), 13)
-    kb = arm.group(d=B(knob, 1), s=B(lambda f: (100 * (1 + 0.08 * math.sin(math.pi * clamp(pull(f)))),) * 2, 2))
-    part(kb, ell(0, 0, 30), red, w=6, edge=5)
-    kb.fill(ell(-9, -11, 9, 6, -30), "#ffffff", o=90)
-    b = t.layer("case", root)
-    case = join(Path([(78, 470) * 3], False), spline((78, 200), (84, 130), (128, 84), (238, 70), (348, 84), (392, 130), (398, 200), closed=False), Path([(398, 470) * 3], False))
-    part(b, case, red, w=8, edge=8)
-    trim = join(Path([(98, 300) * 3], False), spline((98, 206), (104, 146), (140, 106), (238, 94), (336, 106), (372, 146), (378, 206), closed=False), Path([(378, 300) * 3], False), closed=False)
-    b.stroke(trim, GOLD.dark, 23)
-    b.stroke(trim, lin((98, 100), (378, 300), *GOLD.fill), 12)
-    lamps = t.layer("lamps", root)
+    # ---- the front, drawn flat on its plane
+    b = t.layer("case", face)
+    case = join(Path([(X(-150), foot - 34) * 3], False), arch.move(c[0]), Path([(X(150), foot - 34) * 3], False))
+    body(b, case, red, w=7, edge=7)
+    trim = join(Path([(X(-130), 306) * 3], False), spline((X(-130), 212), (X(-125), 154), (X(-91), 116), (X(0), 104), (X(91), 116), (X(125), 154), (X(130), 212), closed=False), Path([(X(130), 306) * 3], False), closed=False)
+    b.stroke(trim, GOLD.dark, 24)
+    b.stroke(trim, lin((X(-130), 100), (X(130), 300), *GOLD.fill), 13)
     pts = trim.flat(9)
-    for i in range(13):
-        x, y = pts[round((i + 0.5) * (len(pts) - 1) / 13)]
+    spots = [pts[round((n + 0.5) * (len(pts) - 1) / 13)] for n in range(13)]
+    b.fill([ell(*q, 10.5) for q in spots], GOLD.dark)
+    for n, q in enumerate(spots):
+        def bright(f, n=n):
+            # Two lights go round and round, slowly; while the reels run they chase each other.
+            calm_ = 0.34 + 0.66 * clamp(math.cos(TAU * (2 * n / 13 - 2 * f / END))) ** 1.5
+            chase = clamp(math.cos(TAU * (3 * n / 13 - f / 18))) ** 1.2
+            return lerp(calm_, chase, during(f, start, 150, 14) if t.enters else 0.0)
+        b.fill(ell(*q, 7.2), B(lambda f, bright=bright: mix("#b06a10", "#fffde0", bright(f)), 3 if t.enters else 6))
+    for n in range(3):
+        x, on = X(58 * (n - 1)), stops[n]
+        p = star(x, 142, 21, 11.5, round_out=3)
+        b.stroke(p, "#8d1024", 10)
+        b.fill(p, "#6e0f1f")
+        g = b.group(pivot=(x, 142), s=B(lambda f, on=on: (100 * come(t, (0, 0.0), (on, 0.0, "out"), (on + 6, 1.35), (on + 14, 0.93), (on + 22, 1), (END, 1))(f),) * 2, 2))
+        g.paint(p, ("#9e203e", 100, 8), lin((x, 121), (x, 160), "#ffffd6", "#ffbf05", "#ff8728"))
 
-        def lit(f, i=i):
-            # They blink by turns; while the reels run and when it wins the light chases round.
-            run = 0.5 + 0.5 * math.cos(TAU * (i / 13 * 3 - f / 18))
-            return clamp(lerp(0.5 + 0.5 * math.sin(TAU * (3 * f / END + 0.25 + i * 0.5)), run ** 2 * 1.3, during(f, start, 176, 10)))
-        if not i:
-            lamps.fill([ell(*pts[round((j + 0.5) * (len(pts) - 1) / 13)], 10) for j in range(13)], GOLD.dark)
-        lamps.fill(ell(x, y, 7), B(lambda f, lit=lit: mix("#a8640a", "#fffde0", lit(f)), 3))
-    for j in (-1, 0, 1):
-        x = 238 + j * 58
-        beat = (lambda f, j=j: settle(f, stops[j + 1], 0.6, 16, 0.12) * smooth((f - stops[j + 1]) / 2) * (f >= stops[j + 1]) + 0.16 * math.sin(f * 0.55 + j * 2) * win(f))
-        gem = lamps.group(pivot=(x, 133), s=B(lambda f, beat=beat: (92 * (1 + beat(f)),) * 2, 2), r=B(lambda f, j=j: 360 * smooth((f - stops[j + 1]) / 34), 3))
-        p = star(x, 133, 22, 12, round_out=3)
-        gem.stroke(p, "#9e203e", 8)
-        gem.fill(p, lin((x, 112), (x, 151), "#ffffd6", "#ffbf05", "#ff8728"))
-    # The sign on top hops at every coin, and beats when it wins.
-    sg = t.layer("sign", root, pivot=(238, 100), d=B(lambda f: (0, -5 * fed(f)), 2), r=B(lambda f: 5 * math.sin(f * 0.5) * win(f), 2),
-                 s=B(lambda f: (100 * (1 + 0.10 * win(f) * (0.6 + 0.4 * math.sin(f * 0.5 + 1))),) * 2, 2))
-    part(sg, rrect(142, 40, 192, 66, 25), GOLD, w=7, edge=6)
-    sg.fill(text("JACKPOT", FONT, 33, 237, 73, -1, 0.92), "#7a1020")
-
-    glass = rrect(108, 168, 260, 132, 18)
-    b.stroke(glass, GOLD.dark, 27)
-    b.stroke(glass, lin((108, 168), (368, 300), *GOLD.fill), 15)
+    glass = rrect(X(-126), 176, 252, 128, 18)
+    b.stroke(glass, GOLD.dark, 28)
+    b.stroke(glass, lin((X(-126), 176), (X(126), 304), *GOLD.fill), 16)
+    b.stroke(rrect(X(-133), 169, 266, 142, 24), GOLD.hi, 2.6, o=75)
     b.fill(glass, "#1d1426")
     STEP = 118.0
 
     def seven(g, x, y):
-        p = text("7", FONT, 108, x + 38, y, 0)
+        p = text("7", FONT, 106, x + 37, y, 0)
         g.stroke([q.move(3, 4) for q in p], "#3a0610", 13, o=60)
-        g.stroke(p, "#7a0f1c", 13)
-        g.fill(p, lin((x, y - 40), (x + 70, y + 40), "#ff8a86", "#f0303c", "#b0142a"))
+        g.paint(p, ("#7a0f1c", 100, 13), lin((x, y - 40), (x + 70, y + 40), "#ff8a86", "#f0303c", "#b0142a"))
 
     def cherry(g, x, y):
-        g.stroke(spline((x + 24, y + 14), (x + 34, y - 18), (x + 54, y - 34), closed=False), "#2f7d2a", 6)
-        g.stroke(spline((x + 52, y + 18), (x + 54, y - 10), (x + 54, y - 34), closed=False), "#2f7d2a", 6)
-        for a, b_ in ((24, 22), (53, 26)):
-            part(g, ell(x + a, y + b_, 15), red, w=4, edge=0.1, hi=0, lo=0, skirt=10)
-            g.fill(ell(x + a - 5, y + b_ - 6, 4), "#ffffff", o=85)
+        g.stroke(spline((x + 23, y + 14), (x + 33, y - 18), (x + 53, y - 34), closed=False), "#2f7d2a", 6)
+        g.stroke(spline((x + 51, y + 18), (x + 53, y - 10), (x + 53, y - 34), closed=False), "#2f7d2a", 6)
+        for dx, dy in ((23, 22), (52, 26)):
+            part(g, ell(x + dx, y + dy, 15), red, w=4, edge=0.1, hi=0, lo=0, skirt=10)
+            g.fill(ell(x + dx - 5, y + dy - 6, 4), "#ffffff", o=85)
 
     def coin(g, x, y):
-        part(g, ell(x + 39, y, 31), GOLD, w=5, edge=0.1, hi=0, lo=0, skirt=11)
-        g.fill(star(x + 39, y, 18, 8, 5, round_out=2), GOLD.dark)
+        part(g, ell(x + 37, y, 30), GOLD, w=5, edge=0.1, hi=0, lo=0, skirt=11)
+        g.fill(star(x + 37, y, 18, 8, 5, round_out=2), GOLD.dark)
 
     def block(g, x, y):
-        cube(g, x + 39, y + 3, 28, enamel("#2f8cff"), w=7)
-    for i, stop in enumerate(stops):
-        x = 116 + i * 83
-        cell = rrect(x, 172, 78, 124, 8)
-        b0 = start + 2 * i
-        # The strip is seen as it starts and as it stops; in between there is only a blur, and there it moves on.
-        go = keyed((0, 0), (b0, 0), (b0 + 3, -0.10, "in"), (b0 + 13, 1.0, "hold"), (stop - 13, 2.0, "out" if i < 2 else "lin"),
-                   *(((stop, 4.10), (stop + 5, 3.96), (stop + 10, 4)) if i < 2 else ((stop - 7, 2.86, "out"), (stop - 2, 3.62, "in"), (stop + 1, 4.10), (stop + 6, 3.96), (stop + 11, 4))), (END, 4))
-        r_ = t.layer("reel", root)
+        cube(g, x + 37, y + 3, 28, enamel("#2f8cff"), w=7)
+    for n, stop in enumerate(stops):
+        x, y = X(-118 + 81 * n), 240
+        cell = rrect(x, 180, 74, 120, 8)
+        r_ = t.layer("reel", face)
         r_.clip(cell)
-        r_.fill(cell, lin((0, 172), (0, 296), "#9aa7bd", "#ffffff", "#ffffff", "#9aa7bd"))
-        r_.fill(cell, "#ffdc4a", o=B(lambda f, stop=stop: 95 * clamp(settle(f, stop, 1, 60, 0.12)) * smooth((f - stop) / 2) * (f >= stop) + 40 * win(f) * (0.5 + 0.5 * math.sin(f * 0.5)), 2))
-        strip = r_.group(d=B(lambda f, go=go: (0, go(f) * STEP), 1))
-        for j, draw in enumerate((seven, cherry, (coin, block, coin)[i], (block, coin, cherry)[i], seven)):
-            draw(strip, x, 234 - STEP * j)
-        smear = r_.group(o=B(lambda f, b0=b0, stop=stop: 100 * smooth((f - b0 - 8) / 5) * (1 - smooth((f - stop + 13) / 6)), 1))
-        smear.fill(cell, lin((x, 0), (x + 78, 0), "#f1f4fa", "#ffd9d4", "#f58a86", "#f0545c", "#ffb45e", "#ffe7b0", "#f1f4fa"))
-        bands = smear.group(d=B(lambda f, b0=b0: (0, 17 * max(f - b0, 0)), 1))
-        span = 17 * (stop - b0) + 124
-        bands.fill([rrect(x + 4, 292 - 62 * q - 30, 70, 30, 12) for q in range(int(span / 62) + 1)], "#ffffff", o=34)
-        bands.fill([rrect(x + 16, 262 - 124 * q - 30, 44, 26, 12) for q in range(int(span / 124) + 1)], "#d81f36", o=30)
-        r_.fill(cell, lin((0, 172), (0, 296), (0, "#1d1426", 0.6), (0.24, "#1d1426", 0), (0.76, "#1d1426", 0), (1, "#1d1426", 0.6)))
-        edge = t.layer("reel edge", root)
-        edge.stroke(cell, "#1d1426", 7)
-    over = t.layer("over", root)
-    over.fill(poly((118, 172), (190, 172), (140, 296), (112, 296)), "#ffffff", o=16)
-    tray = t.layer("tray", root)
-    slot = rrect(128, 344, 220, 66, 18)
-    part(tray, slot, GOLD, w=6, edge=5)
-    tray.fill(rrect(144, 358, 188, 40, 12), lin((0, 358), (0, 398), "#1d0a0e", "#4a1420"))
-    for xs, y in (((206, 270), 381), ((178, 238, 298), 390)):
-        qs = [ell(x, y, 24, 9) for x in xs]
-        tray.stroke(qs, GOLD.dark, 9)
-        tray.fill(qs, lin((160, 376), (316, 396), *GOLD.fill))
-    part(tray, rrect(152, 312, 72, 17, 8), SILVER, w=5, edge=3, ang=80)
-    part(tray, ell(300, 320, 14, 10), enamel("#ffb52e"), w=5, edge=3)
-    part(tray, rrect(62, 440, 352, 38, 12), GOLD, w=7, edge=6, ang=80)
-    for a, e in ((8, 40), (148, 176)):
-        shine(over, case, case.bbox(), a, e, 0.35)
+        r_.fill(cell, lin((0, 180), (0, 300), "#9aa7bd", "#ffffff", "#ffffff", "#9aa7bd"))
+        if t.enters:
+            r_.fill(cell, "#ffdc4a", o=B(lambda f, stop=stop: 90 * clamp(settle(f, stop, 1, 60, 0.10)) * smooth((f - stop) / 2) * (f >= stop), 2))
+            # The strip is seen as it starts and as it stops; in between there is a blur, and there it moves on.
+            b0 = start + 2 * n
+            go = keyed((0, 0), (b0, 0), (b0 + 3, -0.10, "in"), (b0 + 11, 1.0, "hold"), (stop - 12, 2.0, "out"), (stop, 4.09), (stop + 5, 3.96), (stop + 10, 4), (END, 4))
+            strip = r_.group(d=B(lambda f, go=go: (0, go(f) * STEP), 1))
+            for m, draw in enumerate(((coin, cherry, block)[n], (cherry, block, coin)[n], (block, coin, cherry)[n], (cherry, coin, block)[n], seven)):
+                draw(strip, x, y - STEP * m)
+            smear = r_.group(o=B(lambda f, b0=b0, stop=stop: 100 * smooth((f - b0 - 6) / 5) * (1 - smooth((f - stop + 12) / 6)), 1))
+            smear.fill(cell, lin((x, 0), (x + 74, 0), "#f1f4fa", "#ffd9d4", "#f58a86", "#f0545c", "#ffb45e", "#ffe7b0", "#f1f4fa"))
+            bands = smear.group(d=B(lambda f, b0=b0: (0, 17 * max(f - b0, 0)), 1))
+            span = 17 * (stop - b0) + 124
+            bands.fill([rrect(x + 3, 296 - 62 * q - 30, 68, 30, 12) for q in range(int(span / 62) + 1)], "#ffffff", o=34)
+            bands.fill([rrect(x + 15, 266 - 124 * q - 30, 44, 26, 12) for q in range(int(span / 124) + 1)], "#d81f36", o=30)
+        else:
+            seven(r_, x, y)
+        r_.fill(cell, lin((0, 180), (0, 300), (0, "#1d1426", 0.62), (0.26, "#1d1426", 0), (0.74, "#1d1426", 0), (1, "#1d1426", 0.62)))
+    over = t.layer("over", face)
+    for n in range(3):
+        over.stroke(rrect(X(-118 + 81 * n), 180, 74, 120, 8), "#1d1426", 7)
+    over.fill(poly((X(-116), 180), (X(-52), 180), (X(-94), 300), (X(-116), 300)), "#ffffff", o=16)
+    if not t.enters:
+        shine(over, glass, glass.bbox(), 108, 146, 0.55)
+    part(over, rrect(X(-88), 322, 66, 17, 8), SILVER, w=5, edge=3, ang=80)
+    part(over, ell(X(58), 330, 14, 10), enamel("#ffb52e"), w=5, edge=3)
 
-    # The heap, coin by coin: each is gone when it is staked and there again when it has been paid.
+    # ---- what stands out of the front: the tray and the sign
+    l = t.layer("tray", root)
+    g = raised(l, rrect(X(-106), 354, 212, 58, 18), GOLD, D, D + 22, yaw, c, step)
+    part(g, rrect(X(-106), 354, 212, 58, 18), GOLD, w=6, edge=5, skirt=1)
+    g.paint(rrect(X(-88), 366, 176, 34, 12), (GOLD.line[1], 100, 5), lin((0, 366), (0, 400), "#1d0a0e", "#4a1420"))
+    for xs, y in (((-32, 32), 385), ((-60, 0, 60), 393)):
+        qs = [ell(X(x), y, 23, 8) for x in xs]
+        g.paint(qs, (GOLD.dark, 100, 9), lin((X(-80), 378), (X(80), 398), *GOLD.fill))
+    g.stroke(poly((X(-86), 402), (X(86), 402), closed=False), GOLD.hi, 3, o=80)
+    beat = B(lambda f: (100 * (1 + 0.07 * win(f) * (0.5 + 0.5 * math.sin(f * 0.42 - 1)) + hit(f, land, 0.05)),) * 2, 3) if t.enters else (100, 100)
+    l = t.layer("sign", root, pivot=(c[0], 96), s=beat)
+    q = rrect(X(-98), 40, 196, 62, 24)
+    g = raised(l, q, GOLD, D - 20, D + 18, yaw, c, step)
+    part(g, q, GOLD, w=7, edge=6, skirt=1)
+    g.fill(text("JACKPOT", FONT, 33, X(-1), 71, -1, 0.92), "#7a1020")
+
+    # ---- the arm, on its axle in the side; it comes down towards us
+    l = t.layer("arm", root)
+    angle = come(t, (0, 0), (land - 3, 0, "in"), (land + 8, 118, "out"), (land + 12, 112, "in"), (land + 22, -12), (land + 30, 6), (land + 38, 0), (END, 0))
+    axle = (184, 268)
+
+    def tip(f, r=1.0):
+        a = angle(f) + 3 * math.sin(TAU * f / END) * (0 if t.enters else 0)
+        return s.xyz(f, axle[0], axle[1] - 116 * r * cos(a), 116 * r * sin(a))
+    fine = Glide([*range(0, 72, 2), *step], yaw, 60) if t.enters else step
+    p = Morph(lambda f: Path([s.xyz(f, 152, 268, 0) * 3, s.xyz(f, axle[0], 268, 0) * 3], False), step)
+    l.paint(p, (SILVER.dark, 100, 46), (lin((0, 250), (0, 288), *SILVER.fill), 100, 30))
+    rod = Morph(lambda f: Path([s.xyz(f, *axle, 0) * 3, tip(f) * 3], False), fine)
+    l.paint(rod, (SILVER.dark, 100, 27), (lin((X(168), 0), (X(188), 0), *SILVER.fill[:6]), 100, 13))
+    g = l.group(d=B(lambda f: s.xyz(f, *axle, 0), step))
+    g.paint(ell(0, 0, 20), (SILVER.dark, 100, 13), lin((-14, -16), (14, 16), *SILVER.fill[:6]))
+    g.fill(ell(0, 0, 7), SILVER.line[1])
+    knob = l.group(d=B(tip, fine), s=B(lambda f: (100 * (1 + 0.14 * max(sin(angle(f)), 0)),) * 2, fine))
+    part(knob, ell(0, 0, 29), red, w=6, edge=5)
+    knob.fill(ell(-9, -11, 9, 6, -30), "#ffffff", o=90)
+
+    # ---- the winnings: each coin flies out of the tray and stays where it falls, on the same floor as the machine
+    floor = foot + 1
+    lying = [(-138, 112, 0), (-84, 96, 0), (-26, 100, 0), (34, 96, 0), (92, 100, 0), (142, 108, 0), (-112, 122, 0), (-52, 126, 0), (6, 128, 0), (66, 126, 0), (118, 126, 0),
+             (-62, 112, 1), (0, 114, 1), (58, 112, 1), (-28, 116, 2), (30, 116, 2)]
+    lying.sort(key=lambda q: (q[2], q[1]))
     heap = t.layer("coins")
-    for i, (x, y) in enumerate(lie):
-        a, z = off[i], on[i]
-        g = heap.group(pivot=(x, y), s=B(lambda f, a=a, z=z: (0, 0) if a <= f < z else (100 * (1 + 0.10 * settle(f, z, 1, 10, 0.25) * (f >= z) * calm(f, 6)), 100 * (1 - 0.3 * settle(f, z, 1, 10, 0.25) * (f >= z) * calm(f, 6))), 1),
-                       d=B(lambda f, i=i: (0, -7 * abs(math.sin((f - down) * 0.36)) * math.exp(-0.13 * (f - down)) * (f > down) + 1.2 * fed(f) * (f < 40)), 2))
-        q = ell(x, y, 25, 10)
+    flying = []
+    for n, (x, z, level) in enumerate(lying):
+        down = pay + 18 + 2.1 * n
+        rest = (lambda f, x=x, z=z, y=floor - 9 * level + 1.5 * math.cos(5 * n): s.xyz(f, x, y, z))
+        x0, y0 = rest(END)
+        g = heap.group(d=B(lambda f, rest=rest, x0=x0, y0=y0: (rest(f)[0] - x0, rest(f)[1] - y0), 9 if t.enters else step),
+                       o=B(lambda f, down=down: 100 if f >= math.ceil(down) else 0, 1) if t.enters else 100)
+        g = g.group(pivot=(x0, y0), r=(-5, 3, 6, -3, 0)[n % 5],
+                    s=B(lambda f, down=down: (100 * (1 + hit(f, down, 0.12, 10)), 100 * (1 - hit(f, down, 0.3, 10))), 2) if t.enters else (100, 100))
+        q = ell(x0, y0, 25, 8.5)
         g.stroke([q, q.move(0, 6)], GOLD.dark, 9)
-        g.fill([q.move(0, 6), q.move(0, 3)], lin((x - 25, 0), (x + 25, 0), *GOLD.side))
-        g.fill(q, lin((x - 22, y - 8), (x + 22, y + 8), *GOLD.fill[:6]))
-        g.stroke(ell(x, y, 15.5, 5.6), GOLD.line[1], 2.6)
-    for i, (x, y) in enumerate(lie):
-        z, dur = on[i], 22
-        t0 = z - dur
-        x0 = 238 + (x - 238) * 0.45
+        g.fill([q.move(0, 6), q.move(0, 3)], lin((x0 - 25, 0), (x0 + 25, 0), *GOLD.side))
+        g.paint(q, lin((x0 - 22, y0 - 8), (x0 + 22, y0 + 8), *GOLD.fill[:6]))
+        g.stroke(ell(x0, y0, 15.5, 4.8), GOLD.line[1], 2.6)
+        flying.append((n, x, x0, y0, down))
+    if t.enters:
+        for n, x, x0, y0, down in flying:
+            a, z = math.floor(down - 18), math.ceil(down)
 
-        def fall(f, x=x, y=y, t0=t0, x0=x0, i=i):
-            k = clamp((f - t0) / dur)
-            y0 = 378 + rise(t0) * small(t0)
-            return lerp(x0, x, k ** 0.9), lerp(y0, y, k) - (58 + 16 * (i % 4)) * 4 * k * (1 - k)
-        l = t.layer("pay", pivot=(0, 0), ip=math.floor(t0), op=math.ceil(z), d=B(fall, 1, math.floor(t0), math.ceil(z)), r=B(lambda f, i=i: 14 * math.sin(f * 0.3 + i), 3, math.floor(t0), math.ceil(z)),
-                    s=B(lambda f, i=i, t0=t0: (lambda k: (100 * k, 100 * k * max(abs(math.cos((f - t0) * 0.40 + 0.5)), 0.24)))(lerp(0.55, 1.12, smooth((f - t0) / 12))), 1, math.floor(t0), math.ceil(z)))
-        coin_face(l, i)
-    spark(t, 148, 196, 0, 36, parent=root, dur=28)
-    for x, y, t0 in ((156, 214, 114), (240, 206, 118), (322, 222, 122)):
-        spark(t, x, y, t0, 48, 40, parent=root)
-    spark(t, 330, 60, 146, 36, parent=root, dur=32)
+            def fall(f, a=a, z=z, x=x, x0=x0, y0=y0, n=n):
+                k = clamp((f - a) / (z - a))
+                p = s.xyz(a, x * 0.5, 384, D + 24)
+                return lerp(p[0], x0, k), lerp(p[1], y0, k) - (52 + 15 * (n % 4)) * 4 * k * (1 - k)
+            coins(20)(t.layer("pay", pivot=(0, 0), ip=a, op=z, d=B(fall, 2, a, z),
+                              s=B(lambda f, a=a: (lambda k: (100 * k, 100 * k * max(abs(math.cos((f - a) * 0.40 + 0.5)), 0.3)))(lerp(0.5, 1.1, smooth((f - a) / 10))), 2, a, z)), n)
+        for n, x in enumerate((-81, 0, 81)):
+            spark(t, X(x) + 14, 206, stops[2] + 3 + 4 * n, 42, 34, parent=face)
+        spark(t, X(84), 56, 132, 34, parent=face, dur=36)
+    else:
+        spark(t, X(-84), 54, 26, 34, parent=face, dur=40)
+        spark(t, X(66), 440, 78, 34, parent=face, dur=40)
+        spark(t, X(-134), 300, 150, 28, parent=face, dur=28)
 
 
 def weighed(blows, period=46, damp=0.17, still=(134, 172)):
