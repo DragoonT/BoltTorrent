@@ -4,7 +4,7 @@
 //! the Statistics page has its own year of daily traffic.
 //!
 //! Scenario (`--scenario`): normal | lost | empty | starting | firstday | young | noadapter | troubles |
-//! unwell | plain | few | miles | loading | checks | found | waking | trackers.
+//! unwell | plain | few | miles | full | loading | checks | found | waking | trackers.
 //! `--reach none`: nobody reached Air.
 
 use std::{
@@ -39,6 +39,8 @@ mod window;
 mod health;
 #[path = "demo_miles.rs"]
 mod miles;
+#[path = "demo_full.rs"]
+mod full;
 #[path = "demo_trend.rs"]
 mod trend;
 #[path = "demo_search.rs"]
@@ -100,6 +102,8 @@ pub enum Scenario {
     Few,
     /// Torrents all along the road of copies, 0× to 34 000× (`demo_miles.rs`).
     Miles,
+    /// Hardly any room left on D:, and many finished downloads on it (`demo_full.rs`).
+    Full,
     /// The torrents of Normal while the download session takes a long list (issue #12): it is
     /// up, the first downloads seed, the rest wait for their turn to load.
     Loading,
@@ -135,6 +139,7 @@ impl Scenario {
             "plain" => Some(Scenario::Plain),
             "few" => Some(Scenario::Few),
             "miles" => Some(Scenario::Miles),
+            "full" => Some(Scenario::Full),
             "loading" => Some(Scenario::Loading),
             "checks" => Some(Scenario::Checks),
             "found" => Some(Scenario::Found),
@@ -1118,6 +1123,8 @@ struct State {
     hist: HistF,
     /// The longer spans of the chart (`demo_trend.rs`).
     trend: bolttorrent_core::trend::Trend,
+    /// How full the disks are (`demo_full.rs`).
+    disks: full::Disks,
     log: Vec<EngineEvent>,
     events_rev: u64,
     days: Vec<DayTotal>,
@@ -1214,6 +1221,7 @@ impl State {
                 disk: Vec::new(),
             },
             trend: Default::default(),
+            disks: Default::default(),
             log: Vec::new(),
             events_rev: 1,
             days: Vec::new(),
@@ -1447,6 +1455,7 @@ impl State {
             let list = match scenario {
                 Scenario::Few => few(),
                 Scenario::Miles => miles::seeds(),
+                Scenario::Full => full::seeds(),
                 Scenario::Checks => checks::seeds(),
                 Scenario::Stops => stop_states::seeds(),
                 _ => seeds(),
@@ -1795,6 +1804,13 @@ impl State {
             } else {
                 up * (0.08 + daily_rng.next() * 0.30)
             };
+            // Who only downloads has films on some days and nothing on others.
+            let down = match (scenario, d) {
+                (Scenario::Plain | Scenario::Waking | Scenario::Full, 1..=6) => {
+                    [4.2, 11.6, 0., 26.3, 14.8, 1.9][d as usize - 1]
+                }
+                _ => down,
+            };
             let peak = (!off)
                 .then_some(date.and_hms_opt(if d == 0 { 0 } else { 21 }, 40, 0))
                 .flatten()
@@ -1903,6 +1919,9 @@ impl State {
             st.make_unwell();
         }
         st.make_trend();
+        if scenario == Scenario::Full {
+            full::set(&mut st);
+        }
         st
     }
 
@@ -2739,7 +2758,15 @@ impl State {
         if delete_files && t.t.kind == Kind::Air {
             bail!("Files of Air torrents are never deleted");
         }
+        if delete_files && let Some(used) = self.in_use(h) {
+            bail!(
+                "The files were not deleted, because the torrent \"{}\" uses them too. To take this one off the list, remove it without its files",
+                used.by
+            );
+        }
+        let t = self.find(h)?;
         let (hash, name, kind) = (t.t.info_hash.clone(), t.t.name.clone(), t.t.kind);
+        self.leaves_disk(h, delete_files);
         self.torrents.retain(|x| x.t.info_hash != h);
         self.event_raw(
             EventKind::Removed,
@@ -3788,6 +3815,28 @@ impl DemoBackend {
         }
     }
 
+    #[cfg(test)]
+    pub fn empty_bin(&self) {
+        self.state.lock().empty_bin();
+    }
+
+    /// Puts `n` finished downloads more on D:, each of its own size.
+    #[cfg(test)]
+    pub fn many_finished(&self, n: usize) {
+        let mut s = self.state.lock();
+        let one = s.torrents.iter().find(|t| t.t.kind == Kind::Intake && t.t.finished);
+        let one = one.expect("the demo has a finished download").clone();
+        for i in 0..n {
+            let mut t = one.clone();
+            t.t.info_hash = format!("{i:040x}");
+            t.t.name = format!("Finished download {i:05}");
+            t.t.folder = format!("D:\\Downloads\\{}", t.t.name);
+            t.t.progress_bytes = (i as u64 + 1) << 20;
+            s.torrents.push(t);
+        }
+        s.emit();
+    }
+
     /// Gives the first download `files` files in folders of a hundred, and `peers` peers.
     /// Returns its hash.
     #[cfg(test)]
@@ -4008,6 +4057,10 @@ impl Backend for DemoBackend {
         self.now(|s| Ok(s.upload_days(hash)))
     }
 
+    fn last_uploads(&self) -> Call<LastUploads> {
+        self.now(|s| Ok(s.last_uploads()))
+    }
+
     fn engine_events(&self) -> Call<Journal> {
         self.now(|s| Ok((s.events_rev, s.log.clone())))
     }
@@ -4136,6 +4189,10 @@ impl Backend for DemoBackend {
 
     fn remove_many(&self, hashes: Vec<String>, delete_files: bool) -> Call<Batch> {
         self.now(|s| Ok(s.each(hashes, |s, h| s.remove(h, delete_files))))
+    }
+
+    fn files_in_use(&self, hashes: Vec<String>) -> Call<Vec<InUse>> {
+        self.now(|s| Ok(hashes.iter().filter_map(|h| s.in_use(h)).collect()))
     }
 
     fn set_files(&self, hash: &str, files: Vec<u32>) -> Call<()> {
@@ -4276,18 +4333,15 @@ impl Backend for DemoBackend {
     }
 
     fn free_space(&self, path: &str) -> Call<Option<u64>> {
-        let c = path.len() >= 2 && path[..2].eq_ignore_ascii_case("c:");
-        let full = self
-            .now(|s| Ok(s.opts.scenario == Scenario::Troubles))
-            .now_or_never_result()
-            .unwrap_or(false);
-        ready(Ok(Some(if full && !c {
-            (0.3 * GB) as u64
-        } else if c {
-            (38.0 * GB) as u64
-        } else {
-            (412.0 * GB) as u64
-        })))
+        self.now(|s| Ok(Some(s.disk_room(path).free)))
+    }
+
+    fn disk_room(&self, path: &str) -> Call<Option<DiskRoom>> {
+        self.now(|s| Ok(Some(s.disk_room(path))))
+    }
+
+    fn open_bin(&self) -> Call<()> {
+        ready(Ok(()))
     }
 
     /// The real disk is looked at, not made up: tests and pictures put files into a folder.

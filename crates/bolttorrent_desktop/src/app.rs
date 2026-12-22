@@ -34,7 +34,7 @@ use crate::{
     chrome,
     i18n::L,
     keys,
-    model::{AppModel, Gate, StartOptions, ViewMode, source_of},
+    model::{AppModel, Gate, StartOptions, source_of},
     motion,
     prefs::{Look, Prefs},
     shell::{self, Task},
@@ -184,6 +184,7 @@ pub struct AppView {
     settings_file: Entity<crate::views::dialogs::settings_file::SettingsFileView>,
     session_stats: Entity<crate::views::dialogs::session_stats::SessionStatsView>,
     health: Entity<crate::views::dialogs::health::HealthView>,
+    space: Entity<crate::views::dialogs::space::SpaceView>,
     links: Entity<LinksView>,
     edit: Entity<EditView>,
     logs: Entity<LogsView>,
@@ -258,6 +259,19 @@ impl AppView {
                 .unwrap_or_else(|| this.focus.clone());
             window.focus(&back, cx);
         });
+        // In a low window the tiles fold to one line.
+        let low = |window: &Window| window.viewport_size().height.as_f32() < theme::size::low_window();
+        model.update(cx, |m, _| m.low = low(window));
+        cx.observe_window_bounds(window, move |this: &mut Self, window, cx| {
+            let low = low(window);
+            this.model.update(cx, |m, cx| {
+                if m.low != low {
+                    m.low = low;
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
         let placing = (!offscreen && !model.read(cx).is_demo())
             .then(|| cx.observe_window_bounds(window, Self::placement_changed));
         let m = &model;
@@ -292,6 +306,7 @@ impl AppView {
                 crate::views::dialogs::session_stats::SessionStatsView::new(m.clone(), cx)
             }),
             health: cx.new(|cx| crate::views::dialogs::health::HealthView::new(m.clone(), cx)),
+            space: cx.new(|cx| crate::views::dialogs::space::SpaceView::new(m.clone(), cx)),
             links: cx.new(|cx| LinksView::new(m.clone(), cx)),
             edit: cx.new(|cx| EditView::new(m.clone(), cx)),
             logs: cx.new(|cx| LogsView::new(m.clone(), cx)),
@@ -543,11 +558,7 @@ impl AppView {
         let p = theme::colors(cx);
         let m = self.model.read(cx);
         let tl = &m.prefs.layout.tablo;
-        // In the table view the inspector opens on demand, wherever it is docked.
-        let show_side = match m.view {
-            ViewMode::Rows => tl.inspector != InspectorDock::Hidden,
-            ViewMode::Table => m.side_open,
-        };
+        let show_side = m.column_shown();
         let left = tl.inspector == InspectorDock::Left;
         let hero = tl.hero && !tl.tiles_of(m.mode).is_empty();
         let vw = window.viewport_size().width.as_f32();
@@ -566,7 +577,7 @@ impl AppView {
             .when(hero, |d| {
                 // The tiles have a height of their own (compact or not): cached too.
                 let h = if m.hero_compact() {
-                    crate::views::hero::COMPACT_H
+                    crate::views::hero::folded_h()
                 } else {
                     theme::size::hero()
                 };
@@ -979,6 +990,8 @@ impl Render for AppView {
             // launch while one of them is open): never behind them. Awards stay over it: a
             // toast's «Open» shows them while it is open.
             .child(self.gate.clone())
+            // Over the add dialog too: that one may lack the room this one makes.
+            .child(self.space.clone())
             .child(self.achievements.clone())
             .child(self.palette.clone())
             .child(self.confirm.clone())

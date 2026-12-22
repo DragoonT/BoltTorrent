@@ -12,7 +12,7 @@ const DEAD_SECS: u64 = 4 * 3600 + 18 * 60;
 const SILENT: &str = "bt2.example.org";
 const SILENT_SECS: u64 = 35 * 60;
 /// librqbit, a write that found no room.
-const DISK_FULL: &str =
+pub(super) const DISK_FULL: &str =
     "error writing to \"lesson-02.mkv\": There is not enough space on the disk. (os error 112)";
 
 pub(super) fn set(st: &mut State) {

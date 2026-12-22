@@ -645,8 +645,8 @@ impl SettingsView {
 
         let hero = ui::switch_row("lay-hero", t.hero, L("Row of tiles", "Ряд плиток"), p, window, cx)
             .hint(L(
-                "The speed, the chart and the small tiles over the list. Ctrl+H makes it compact for a while.",
-                "Скорость, график и малые плитки над списком. Ctrl+H ненадолго делает его компактным",
+                "The speed, the chart and the small tiles over the list. Ctrl+H folds them into one line; in a low window they fold by themselves.",
+                "Скорость, график и малые плитки над списком. Ctrl+H складывает их в одну строку, в низком окне они складываются сами",
             ))
             .keywords("hero")
             .on_click(cx.listener(|this, _, _, cx| {

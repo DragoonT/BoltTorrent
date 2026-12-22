@@ -702,6 +702,10 @@ pub mod size {
         let by = if super::on_mac() { text_scale.max(1.) } else { 1. };
         ((w * by).round(), (h * by).round())
     }
+    /// A window lower than this has few rows left under the tiles: they fold.
+    pub fn low_window() -> f32 {
+        fit().window_min.1 + 64.
+    }
     pub fn window_default() -> (f32, f32) {
         fit().window
     }

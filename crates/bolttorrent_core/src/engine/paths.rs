@@ -27,6 +27,61 @@ impl Owned {
     }
 }
 
+/// A file another torrent of the list has. Said to who looks for a folder; removing says it in
+/// words of its own (`Shared::removal_of`).
+#[derive(Debug)]
+pub(super) struct Taken {
+    path: PathBuf,
+    pub(super) by: String,
+    air: bool,
+}
+
+/// A download whose files another torrent of the list has too (`Engine::files_in_use`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct InUse {
+    pub info_hash: String,
+    /// The other torrent's name, and whether Air seeds it.
+    pub by: String,
+    pub air: bool,
+}
+
+impl Engine {
+    /// Which of these downloads would be refused if they were removed with their files, because
+    /// another torrent has some of them: the rule of `removal_of`, asked beforehand.
+    pub fn files_in_use(
+        &self,
+        hashes: Vec<String>,
+    ) -> impl Future<Output = anyhow::Result<Vec<InUse>>> + Send + 'static + use<> {
+        let sh = self.shared.clone();
+        let look = move |info_hash: String| {
+            let (seed, meta) = (sh.seed(&info_hash).ok()?, sh.metainfo(&info_hash).ok()?);
+            let refused = sh.check_seed_paths(&seed, &meta).err()?;
+            let Taken { by, air, .. } = refused.downcast().ok()?;
+            Some(InUse { info_hash, by, air })
+        };
+        self.on_rt(async move {
+            // Paths are compared by where they lead: that asks the drives.
+            Ok(tokio::task::spawn_blocking(move || hashes.into_iter().filter_map(look).collect()).await?)
+        })
+    }
+}
+
+impl std::fmt::Display for Taken {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let (path, by) = (self.path.display(), &self.by);
+        if self.air {
+            write!(
+                f,
+                "{path} is being seeded in Air ({by}). The download would overwrite it. Choose a different folder"
+            )
+        } else {
+            write!(f, "{path} belongs to the download \"{by}\". Choose a different folder")
+        }
+    }
+}
+
+impl std::error::Error for Taken {}
+
 impl Shared {
     /// Whose files are where. A download being moved uses its files in both folders, and one
     /// whose files are in two folders for a while (`Seed::split`) has them in its own folder
@@ -250,10 +305,8 @@ impl Shared {
             // Its unfinished name too: the download writes there while the file is unfinished.
             for path in crate::disk::names_of(&folder.join(&rel), &meta.endings) {
                 if let Some(name) = air.owner(&path_key(&path)?) {
-                    anyhow::bail!(
-                        "{} is being seeded in Air ({name}). The download would overwrite it. Choose a different folder",
-                        path.display()
-                    );
+                    let by = name.to_owned();
+                    return Err(Taken { path, by, air: true }.into());
                 }
             }
         }
@@ -372,10 +425,7 @@ impl Shared {
                     if let Some(path) =
                         split_names(&other_root, &info, &split.files).find(|p| wanted.contains(p))
                     {
-                        bail!(
-                            "{} belongs to the download \"{name}\". Choose a different folder",
-                            path.display()
-                        );
+                        return Err(Taken { path, by: name, air: false }.into());
                     }
                 }
             }
@@ -396,10 +446,7 @@ impl Shared {
                         ))
                         .into());
                     }
-                    bail!(
-                        "{} belongs to the download \"{name}\". Choose a different folder",
-                        path.display()
-                    );
+                    return Err(Taken { path, by: name, air: false }.into());
                 }
             }
         }

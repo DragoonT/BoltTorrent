@@ -38,7 +38,7 @@ pub use config::{Config, DnsServer, EXAMPLE_DIR};
 pub use librqbit::TorrentFormat;
 pub use engine::{
     AddRequest, Batch, CompleteFile, CompleteReport, CreateRequest, Created, DeletedFiles, Engine,
-    EngineOptions, FileDeletion, FileStream, JournalFilter, JournalLine, LogEvent, Preview,
+    EngineOptions, FileDeletion, FileStream, InUse, JournalFilter, JournalLine, LogEvent, Preview,
     PreviewFile, RestartHold, Source, TorrentMeta, validate_proxy,
 };
 /// Issue #37: what the journal tells, and what a DHT search by hand did.
@@ -69,4 +69,4 @@ pub use store::{
     AirHour, Category, DailyArchive, DayHours, DayPeak, DayTotals, EncryptionMode, EngineSettings,
     FilePriority, Kind, PauseReason, SpeedMode, TrackerEntry, UpDown,
 };
-pub use trend::{ChartSpan, UploadDays};
+pub use trend::{ChartSpan, LastUploads, UploadDays};

@@ -14,6 +14,11 @@ pub fn existing(path: &Path) -> Option<PathBuf> {
     None
 }
 
+/// The drive a folder is on (or would be): its size and what is left. Waits for the drive.
+pub fn disk_room(path: &Path) -> Option<bolttorrent_core::disk::DiskRoom> {
+    bolttorrent_core::disk::disk_room(&existing(path)?)
+}
+
 #[cfg(windows)]
 mod imp {
     use std::{os::windows::process::CommandExt, path::Path, process::Command};
@@ -62,6 +67,11 @@ mod imp {
             cmd.arg(&target);
         }
         cmd.spawn().map(|_| ())
+    }
+
+    /// Opens the Recycle Bin.
+    pub fn open_bin() -> std::io::Result<()> {
+        Command::new("explorer.exe").arg("shell:RecycleBinFolder").spawn().map(|_| ())
     }
 
     /// Opens a file with the program Windows associates with it (a playlist in the user's player).
@@ -189,6 +199,13 @@ mod imp {
         } else {
             tell("/usr/bin/open", &["-R".as_ref(), target.as_os_str()])
         }
+    }
+
+    /// Opens the Trash.
+    pub fn open_bin() -> io::Result<()> {
+        let home = std::env::home_dir()
+            .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "Folder not found"))?;
+        tell("/usr/bin/open", &[home.join(".Trash").as_os_str()])
     }
 
     /// Opens a file with the app macOS associates with it (a playlist in the user's player).

@@ -1,7 +1,9 @@
-//! Tablo's always-on-top view of the current transfers.
+//! The always-on-top view of the current transfers: the speeds, what is downloading and, where
+//! there is room, what uploads. With one list it tells of both networks, as the list does; with a
+//! tab for each it shows one of them and has a switch.
 
 use crate::theme::KeyStop as _;
-use std::{cmp::Reverse, time::Duration};
+use std::{cmp::Reverse, sync::Arc, time::Duration};
 
 use gpui_kit::{
     Animation, AnimationExt as _, AnyWindowHandle, App, AppContext as _, Bounds, Context, Div,
@@ -12,15 +14,17 @@ use gpui_kit::{
 };
 
 use crate::{
-    api::{Kind, StateName, Torrent},
+    api::{Backend, Kind, StateName, Torrent},
     brand,
-    format::{duration, percent, ratio, speed_parts},
-    i18n::{L, count},
+    format::{duration, percent, ratio, speed, speed_parts},
+    i18n::{L, Lang, lang, plural},
     model::AppModel,
     motion, present, sys,
     theme::{self, Palette},
     tray,
     views::{
+        dialogs::tip,
+        list::actions,
         session_ctl,
         tablo::{
             figure::{figure, split_sign, with_unit},
@@ -244,18 +248,36 @@ fn queued(t: &Torrent) -> bool {
     t.kind == Kind::Intake && !t.finished && t.state == StateName::Queued
 }
 
-fn busiest(torrents: &[Torrent], mode: Kind) -> Vec<&Torrent> {
+/// It gives something away now and is not one of the downloads.
+fn uploads(t: &Torrent) -> bool {
+    t.up_bps > 0 && !downloads(t)
+}
+
+/// The network that is told of, or both.
+fn within(t: &Torrent, scope: Option<Kind>) -> bool {
+    scope.is_none_or(|k| t.kind == k)
+}
+
+/// The three rows: what downloads, the fastest first, what waits its turn to, then what uploads.
+/// Air alone shows all it seeds.
+fn busiest(torrents: &[Torrent], scope: Option<Kind>) -> Vec<&Torrent> {
+    let air = scope == Some(Kind::Air);
     let mut rows: Vec<_> = torrents
         .iter()
-        .filter(|t| match mode {
-            Kind::Intake => downloads(t) || queued(t),
-            Kind::Air => t.kind == Kind::Air && t.state == StateName::Seeding,
+        .filter(|t| within(t, scope))
+        .filter(|t| match air {
+            true => t.state == StateName::Seeding,
+            false => downloads(t) || queued(t) || uploads(t),
         })
         .collect();
-    rows.sort_by_key(|t| match mode {
-        Kind::Intake if downloads(t) => (false, Reverse(t.down_bps), 0),
-        Kind::Intake => (true, Reverse(0), t.queue_pos.unwrap_or(u32::MAX)),
-        Kind::Air => (false, Reverse(t.up_bps), 0),
+    rows.sort_by_key(|t| {
+        if downloads(t) {
+            (0, Reverse(t.down_bps), 0)
+        } else if queued(t) {
+            (1, Reverse(0), t.queue_pos.unwrap_or(u32::MAX))
+        } else {
+            (2, Reverse(t.up_bps), 0)
+        }
     });
     rows.truncate(3);
     rows
@@ -278,14 +300,62 @@ fn queue_eta(torrents: &[Torrent]) -> Option<u64> {
     Some(u64::try_from(bytes.div_ceil(bps)).unwrap_or(u64::MAX))
 }
 
-/// Intake's time left for the queue, "—" while there is none; Air has no such line at all (a
-/// lone dash with nothing to say what it stands for).
-fn eta_line(torrents: &[Torrent], mode: Kind) -> Option<String> {
-    match (mode, queue_eta(torrents)) {
-        (Kind::Air, _) => None,
-        (Kind::Intake, Some(secs)) => Some(format!("≈ {}", duration(secs))),
-        (Kind::Intake, None) => Some("—".into()),
+/// The queue's time left; nothing while there is none.
+fn eta_line(torrents: &[Torrent], scope: Option<Kind>) -> Option<String> {
+    let secs = queue_eta(torrents).filter(|_| scope != Some(Kind::Air))?;
+    Some(format!("≈ {}", duration(secs)))
+}
+
+/// What is going on, in the words of the list's chips: «качаются 3», else «отдают 2».
+fn busy_line(torrents: &[Torrent], scope: Option<Kind>) -> Option<String> {
+    let of = |is: fn(&Torrent) -> bool| {
+        torrents.iter().filter(|t| within(t, scope) && is(t)).count() as u64
+    };
+    let (down, up) = (of(downloads), of(uploads));
+    let (n, en, ru) = match (down, up) {
+        (0, 0) => return None,
+        (0, up) => (up, "uploading", ["отдаёт", "отдают", "отдают"]),
+        (down, _) => (down, "downloading", ["качается", "качаются", "качаются"]),
+    };
+    let word = plural(n, [en, en], ru);
+    Some(match lang() {
+        Lang::En => format!("{n} {word}"),
+        Lang::Ru => format!("{word} {n}"),
+    })
+}
+
+/// What «Приостановить все» would do: stop what runs or waits (true), start again what was
+/// stopped by hand (false), or nothing.
+fn pause_all(torrents: &[Torrent], scope: Option<Kind>) -> Option<bool> {
+    use StateName::*;
+    let any = |states: &[StateName]| {
+        torrents.iter().any(|t| within(t, scope) && states.contains(&t.state))
+    };
+    if any(&[Downloading, Seeding, Queued, Checking]) {
+        Some(true)
+    } else {
+        any(&[Paused]).then_some(false)
     }
+}
+
+/// Why there is no row.
+fn empty_words(torrents: &[Torrent], scope: Option<Kind>) -> String {
+    let paused = torrents
+        .iter()
+        .filter(|t| within(t, scope) && t.state == StateName::Paused)
+        .count();
+    if paused > 0 {
+        return match lang() {
+            Lang::En => format!("Paused: {paused}"),
+            Lang::Ru => format!("На паузе: {paused}"),
+        };
+    }
+    match scope {
+        None => L("Nothing is moving right now", "Сейчас ничего не передаётся"),
+        Some(Kind::Intake) => L("Nothing is downloading", "Ничего не качается"),
+        Some(Kind::Air) => L("Nothing is seeding", "Ничего не раздаётся"),
+    }
+    .to_owned()
 }
 
 struct MiniView {
@@ -353,38 +423,46 @@ impl Render for MiniView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let p = theme::colors(cx);
         let m = self.model.read(cx);
-        // Without Air there is one network, so nothing to name or to switch.
-        let (mode, air_on) = (m.open_kind(self.mode), m.air_on());
+        // One list tells of everything; a tab for each network has its own numbers here too.
+        let mode = m.open_kind(self.mode);
+        let scope = (!m.merged()).then_some(mode);
         let snap = m.snap.clone();
         let torrents = snap
             .as_deref()
             .map_or(&[][..], |snap| snap.torrents.as_slice());
         let (down, up) = torrents
             .iter()
-            .filter(|t| t.kind == mode)
+            .filter(|t| within(t, scope))
             .fold((0u64, 0u64), |(down, up), t| {
                 (down.saturating_add(t.down_bps), up.saturating_add(t.up_bps))
             });
-        let active = m.busy_count(mode);
-        let eta = eta_line(torrents, mode);
-        let rows = busiest(torrents, mode);
+        let busy = busy_line(torrents, scope);
+        let eta = eta_line(torrents, scope);
+        let rows = busiest(torrents, scope);
+        let pause = pause_all(torrents, scope);
+        let empty = rows.is_empty().then(|| empty_words(torrents, scope));
         let tab = match mode {
             Kind::Intake => L("DOWNLOADS", "ЗАГРУЗКИ"),
             Kind::Air => L("AIR · VPN", "ЭФИР · VPN"),
         };
-        let empty = match mode {
-            Kind::Intake => L("Nothing is downloading", "Ничего не качается"),
-            Kind::Air => L("Nothing is seeding", "Ничего не раздаётся"),
-        };
-        // «1 активная», «3 активных»: the word agrees with the number (раздача is understood).
-        let active = count(
-            active as u64,
-            ["active", "active"],
-            ["активная", "активных", "активных"],
-        );
-        // The two controls of the header answer the pointer with a shade over a box bigger than
-        // their glyphs; the box's margins give its padding back, so nothing moves.
+        // The controls of the header answer the pointer with a shade over a box bigger than their
+        // glyphs; the box's margins give its padding back, so nothing moves.
         let (hover, press, lit) = (p.raise_2, p.raise_3, p.text);
+        let tool = |id: &'static str, icon: &'static str, hint: &'static str| {
+            div()
+                .id(id)
+                .debug_selector(move || id.into())
+                .p(px(4.))
+                .m(px(-4.))
+                .rounded(theme::r(6.))
+                .cursor_pointer()
+                .key_stop()
+                .hover(move |s| s.bg(hover).text_color(lit))
+                .active(move |s| s.bg(press))
+                .tooltip(tip(hint))
+                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                .child(theme::svg_icon_inherit(icon, 16.))
+        };
         let header = div()
             .flex()
             .items_center()
@@ -393,7 +471,7 @@ impl Render for MiniView {
             .text_color(p.text_2)
             .child(brand::name(10., p.text, p.k))
             .child(div().flex_1())
-            .children(air_on.then(|| {
+            .children(scope.map(|_| {
                 div()
                     .id("mini-tab")
                     .px(px(6.))
@@ -414,21 +492,29 @@ impl Render for MiniView {
                     }))
                     .child(tab)
             }))
-            // Always on top: the pin is filled.
-            .child(theme::svg_icon_as("pin", 12., p.text_2, true))
             .child(
                 div()
-                    .id("mini-close")
-                    .p(px(4.))
-                    .m(px(-4.))
-                    .rounded(theme::r(6.))
-                    .cursor_pointer()
-                    .key_stop()
-                    .hover(move |s| s.bg(hover).text_color(lit))
-                    .active(move |s| s.bg(press))
-                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                    .on_click(|_, _, cx| cx.defer(close))
-                    .child(theme::svg_icon_inherit("x", 16.)),
+                    .flex()
+                    .gap(px(12.))
+                    .children(pause.map(|pause| {
+                        let (icon, hint) = match pause {
+                            true => ("pause", L("Pause all", "Приостановить все")),
+                            false => ("play", L("Resume all", "Возобновить все")),
+                        };
+                        tool("mini-pause", icon, hint)
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                let all = |b: &Arc<dyn Backend>| b.pause_all(scope, pause);
+                                actions::batch(&this.model, actions::pause_what(pause), all, None, cx);
+                            }))
+                    }))
+                    .child(
+                        tool("mini-main", "app-window", L("Open BoltTorrent", "Открыть BoltTorrent"))
+                            .on_click(|_, _, cx| cx.defer(show_main)),
+                    )
+                    .child(
+                        tool("mini-close", "x", L("Close", "Закрыть"))
+                            .on_click(|_, _, cx| cx.defer(close)),
+                    ),
             );
         let speeds = div()
             .flex()
@@ -444,18 +530,16 @@ impl Render for MiniView {
                     .text_size(theme::fs(11.))
                     .text_color(p.text_2)
                     .children(eta.map(|eta| div().truncate().child(eta)))
-                    .child(div().truncate().child(active)),
+                    .children(busy.map(|busy| div().truncate().child(busy))),
             );
         // The rows stand in the middle of the room under the speeds, as much free space under
         // the last as over the first, rather than leaving the window's foot empty.
         let list = div().flex_1().min_h_0().flex().flex_col().justify_center();
-        let list = if rows.is_empty() {
-            list.text_size(theme::fs(11.5))
-                .text_color(p.text_3)
-                .child(empty)
-        } else {
-            list.gap(px(9.))
-                .children(rows.into_iter().map(|t| torrent_row(t, &p)))
+        let list = match empty {
+            Some(empty) => list.text_size(theme::fs(11.5)).text_color(p.text_3).child(empty),
+            None => list
+                .gap(px(9.))
+                .children(rows.into_iter().map(|t| torrent_row(t, scope, &p))),
         };
 
         div()
@@ -564,8 +648,29 @@ fn readout(
         ))
 }
 
-fn torrent_row(t: &Torrent, p: &Palette) -> Div {
+fn torrent_row(t: &Torrent, scope: Option<Kind>, p: &Palette) -> Div {
     let miss = p.piece_miss;
+    let line = div().flex().items_center().gap(px(10.)).text_size(theme::fs(11.5));
+    let name = div()
+        .flex_1()
+        .min_w_0()
+        .truncate()
+        .child(SharedString::from(t.name.clone()));
+    // Among downloads an upload says how fast it goes: it has nothing to fill a bar with.
+    if uploads(t) && scope != Some(Kind::Air) {
+        let speed = speed(t.up_bps);
+        return line.child(name).child(
+            div()
+                .flex_shrink_0()
+                .flex()
+                .items_center()
+                .gap(px(4.))
+                .font_weight(FontWeight::MEDIUM)
+                .text_color(p.text_2)
+                .child(theme::svg_icon("arrow-up", 12., p.text_3))
+                .child(speed),
+        );
+    }
     let (strip, value) = match t.kind {
         Kind::Intake => {
             let fraction = t.progress_bytes as f64 / t.selected_bytes.max(1) as f64;
@@ -586,18 +691,7 @@ fn torrent_row(t: &Torrent, p: &Palette) -> Div {
         }
     };
     let (num, sign) = split_sign(&value);
-    div()
-        .flex()
-        .items_center()
-        .gap(px(10.))
-        .text_size(theme::fs(11.5))
-        .child(
-            div()
-                .flex_1()
-                .min_w_0()
-                .truncate()
-                .child(SharedString::from(t.name.clone())),
-        )
+    line.child(name)
         .child(div().w(px(128.)).flex_shrink_0().child(strip.w_full()))
         .child(
             div()
@@ -615,10 +709,7 @@ fn torrent_row(t: &Torrent, p: &Palette) -> Div {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::api::{
-        Backend,
-        demo::{DemoBackend, DemoOptions},
-    };
+    use crate::api::demo::{DemoBackend, DemoOptions};
 
     fn torrent(name: &str, kind: Kind, state: StateName) -> Torrent {
         let demo = DemoBackend::without_clock(DemoOptions::default());
@@ -653,11 +744,41 @@ mod tests {
         let paused = torrent("paused", Kind::Intake, StateName::Paused);
         let air = torrent("air", Kind::Air, StateName::Seeding);
         let torrents = [queued, slow, paused, first, air, fast];
-        let names: Vec<_> = busiest(&torrents, Kind::Intake)
-            .into_iter()
-            .map(|t| t.name.as_str())
-            .collect();
-        assert_eq!(names, ["fast", "slow", "first"]);
+        for scope in [None, Some(Kind::Intake)] {
+            assert_eq!(names(&busiest(&torrents, scope)), ["fast", "slow", "first"]);
+        }
+    }
+
+    fn names<'a>(rows: &[&'a Torrent]) -> Vec<&'a str> {
+        rows.iter().map(|t| t.name.as_str()).collect()
+    }
+
+    /// One list: what uploads takes the rows the downloads leave, whichever network it is on.
+    /// 3.4 MB/s went out while the window said that nothing was going on.
+    #[test]
+    fn uploads_are_seen_too() {
+        let _lang = crate::i18n::TEST_LOCK.lock();
+        let mut film = torrent("film", Kind::Intake, StateName::Seeding);
+        (film.finished, film.up_bps) = (true, 50);
+        let mut air = torrent("air", Kind::Air, StateName::Seeding);
+        air.up_bps = 700;
+        let idle = torrent("idle", Kind::Air, StateName::Seeding);
+        let mut runs = torrent("runs", Kind::Intake, StateName::Downloading);
+        (runs.down_bps, runs.up_bps) = (9, 1);
+        let list = [film, air, idle, runs];
+        assert_eq!(names(&busiest(&list, None)), ["runs", "air", "film"]);
+        assert_eq!(names(&busiest(&list, Some(Kind::Intake))), ["runs", "film"]);
+        assert_eq!(names(&busiest(&list, Some(Kind::Air))), ["air", "idle"]);
+        let said = |list: &[Torrent]| busy_line(list, None).unwrap();
+        assert_eq!(said(&list), L("1 downloading", "качается 1"));
+        assert_eq!(said(&list[..3]), L("2 uploading", "отдают 2"));
+        assert_eq!(busy_line(&list[2..3], None), None);
+        assert_eq!(pause_all(&list, None), Some(true));
+        let stopped = [torrent("a", Kind::Intake, StateName::Paused)];
+        assert_eq!(pause_all(&stopped, None), Some(false));
+        assert_eq!(pause_all(&stopped, Some(Kind::Air)), None);
+        assert_eq!(empty_words(&stopped, None), L("Paused: 1", "На паузе: 1"));
+        assert_eq!(pause_all(&[], None), None);
     }
 
     #[test]
@@ -670,11 +791,7 @@ mod tests {
         let mut intake = torrent("intake", Kind::Intake, StateName::Seeding);
         intake.up_bps = 200;
         let torrents = [idle, paused, intake, fast];
-        let names: Vec<_> = busiest(&torrents, Kind::Air)
-            .into_iter()
-            .map(|t| t.name.as_str())
-            .collect();
-        assert_eq!(names, ["fast", "idle"]);
+        assert_eq!(names(&busiest(&torrents, Some(Kind::Air))), ["fast", "idle"]);
     }
 
     #[test]
@@ -690,11 +807,10 @@ mod tests {
         let torrents = [downloading, queued, paused, finished];
         assert_eq!(queue_eta(&torrents), Some(18));
         assert_eq!(
-            eta_line(&torrents, Kind::Intake).as_deref(),
+            eta_line(&torrents, None).as_deref(),
             Some(L("≈ 18\u{a0}s", "≈ 18\u{a0}с"))
         );
-        assert_eq!(eta_line(&torrents, Kind::Air), None);
-        assert_eq!(eta_line(&torrents[1..], Kind::Intake).as_deref(), Some("—"));
-        assert_eq!(eta_line(&[], Kind::Intake).as_deref(), Some("—"));
+        assert_eq!(eta_line(&torrents, Some(Kind::Air)), None);
+        assert_eq!(eta_line(&torrents[1..], None), None, "no lone dash");
     }
 }

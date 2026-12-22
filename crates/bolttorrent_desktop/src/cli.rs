@@ -106,7 +106,7 @@ pub const HELP: &str = "bolttorrent: BoltTorrent's window on GPUI + GPUI Kit
   --open <what>              details | gate | settings | logs | rss | search | create |
                              addpeers | remove | palette | mini | stats | look |
                              stats-window | details-window | links | edit | events |
-                             achievements | sessionstats | plugins | fixes | health |
+                             achievements | sessionstats | plugins | fixes | health | space |
                              updates | remote | exportsettings | importsettings
   --pick <text>              the torrent whose name contains this text
   --tab <1-7>                the details tab: overview, files, peers, trackers, options, journal,
@@ -134,6 +134,7 @@ pub const HELP: &str = "bolttorrent: BoltTorrent's window on GPUI + GPUI Kit
              unwell          nobody gets into Air, downloads in trouble («Здоровье Эфира»)
              plain           no VPN and no Air: what most people see
              few             four seeds whose long names differ only at the end
+             full            hardly any room on a disk («Free up space»)
              found           a download pointed at a folder with a part of its files
              stops           one torrent stopped by each cause (issue #39)
   --reach none               nobody has reached Air yet
@@ -231,7 +232,7 @@ pub fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Args, String> {
                 out.scenario = Scenario::parse(&value("a scenario")?).ok_or_else(|| {
                     bad(
                         &key,
-                        "normal, lost, empty, starting, firstday, young, noadapter, troubles, unwell, plain, few, miles, loading, checks, found, waking or trackers",
+                        "normal, lost, empty, starting, firstday, young, noadapter, troubles, unwell, plain, few, miles, full, loading, checks, found, waking or trackers",
                     )
                 })?
             }
@@ -250,7 +251,9 @@ pub fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Args, String> {
                 )
             }
             "--open" => {
-                const OPEN: [&str; 33] = [
+                const OPEN: [&str; 34] = [
+                    // «Освободить место».
+                    "space",
                     // The question of "Use existing folder…" (issue #14), as for the torrent
                     // picked and a folder under D:\Video.
                     "usefolder",

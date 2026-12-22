@@ -241,6 +241,49 @@ async fn removing_with_files_refuses_ambiguous_names() {
     engine.remove(&hash, false).await.unwrap();
 }
 
+/// The files of another torrent stay, Air's and a download's, whoever is asked to go with them;
+/// the refusal speaks of the files, not of a folder to choose. Without the files it leaves.
+#[tokio::test]
+async fn removing_with_files_leaves_those_another_torrent_uses() {
+    for kind in [Kind::Air, Kind::Intake] {
+        let (dir, engine, hash) = setup().await;
+        let sh = &engine.shared;
+        let file = dir.path().join("in/file");
+        fs::write(&file, b"data").unwrap();
+        let mut other = sh.seed(&hash).unwrap();
+        other.info_hash = "cd".repeat(20);
+        other.name = "The other one".into();
+        other.display_name = None;
+        other.kind = kind;
+        let mut meta = (*sh.metainfo(&hash).unwrap()).clone();
+        meta.info_hash = other.info_hash.clone();
+        sh.metadata.lock().insert(other.info_hash.clone(), Arc::new(meta));
+        sh.store.lock().seeds.push(other);
+        let used = engine.files_in_use(vec![hash.clone(), "ef".repeat(20)]).await.unwrap();
+        assert_eq!(used.len(), 1, "{kind:?}: told beforehand");
+        assert_eq!((used[0].by.as_str(), used[0].air), ("The other one", kind == Kind::Air));
+        let batch = engine.remove_many(vec![hash.clone()], true, true).await.unwrap();
+        assert!(batch.done.is_empty(), "{kind:?}");
+        assert_eq!(
+            batch.failed,
+            [(
+                hash.clone(),
+                "The files were not deleted, because the torrent \"The other one\" uses them too. \
+                 To take this one off the list, remove it without its files"
+                    .to_owned()
+            )],
+            "{kind:?}"
+        );
+        assert!(sh.seed(&hash).is_ok() && file.exists(), "{kind:?}: nothing changed");
+        // Who looks for a folder is still told to choose another one.
+        let meta = sh.metainfo(&hash).unwrap();
+        let folder = format!("{:#}", sh.check_download_paths(&dir.path().join("in"), &meta).unwrap_err());
+        assert!(folder.ends_with("Choose a different folder"), "{kind:?}: {folder}");
+        engine.remove(&hash, false).await.unwrap();
+        assert!(file.exists(), "{kind:?}");
+    }
+}
+
 /// Deleting can take long, and Windows can ask a question: the engine's lock is free by then
 /// (the adapter is checked under it), and the files stay reserved.
 #[tokio::test]

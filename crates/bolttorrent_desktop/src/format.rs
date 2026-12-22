@@ -299,14 +299,15 @@ pub fn ago(unix: u64, now: u64) -> String {
     }
 }
 
-/// Short for a row of a journal, newest first: the clock for the last day and night, then the
-/// date ("3 Dec").
+/// Short for a row of a journal, newest first: the clock today, then the day. A clock of yesterday
+/// under one of today read as if the rows were out of order.
 pub fn journal_time(unix: u64, now: u64) -> String {
-    if now.saturating_sub(unix) < 24 * 3600 {
-        return clock(unix, false);
-    }
     let d = local(unix);
-    format!("{}{NB}{}", d.day(), months()[d.month0() as usize])
+    match days_between(unix, now) {
+        0 => clock(unix, false),
+        1 => L("yest.", "вчера").to_owned(),
+        _ => format!("{}{NB}{}", d.day(), months()[d.month0() as usize]),
+    }
 }
 
 /// Short for a table cell: "14:02" today, "yesterday", "Thu", "3 Dec", "3 Dec 2025".
@@ -432,7 +433,8 @@ mod tests {
         assert_eq!(when(thu, now), "Thu");
         assert_eq!(when(at(2026, 11, 3, 10, 0), now), "3 Nov");
         assert_eq!(when(at(2025, 11, 3, 10, 0), now), "3 Nov 2025");
-        assert_eq!(journal_time(now - 86_000, now), clock(now - 86_000, false));
+        assert_eq!(journal_time(at(2026, 12, 7, 0, 5), now), "00:05");
+        assert_eq!(journal_time(at(2026, 12, 6, 23, 50), now), "yest.", "no clock out of order");
         assert_eq!(journal_time(at(2026, 11, 3, 10, 0), now), "3\u{a0}Nov");
         let date = parse_ymd("2026-12-08").unwrap();
         assert_eq!(day(date), "Tue, 8 Dec");

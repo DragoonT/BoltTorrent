@@ -549,7 +549,10 @@ pub struct Snapshot {
 pub use bolttorrent_core::{Startup, StartupStep};
 
 /// What the speed charts show, as the engine keeps it.
-pub use bolttorrent_core::{ChartSpan, History, UploadDays, WindowShare};
+pub use bolttorrent_core::{ChartSpan, History, LastUploads, UploadDays, WindowShare};
+
+/// A drive: its size and what is left. A download whose files another torrent has too.
+pub use bolttorrent_core::{InUse, disk::DiskRoom};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum EventKind {

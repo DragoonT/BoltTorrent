@@ -1308,22 +1308,30 @@ pub(crate) fn room_taken(path: &Path, length: u64) -> u64 {
     length
 }
 
+/// A drive as a file manager shows it, in bytes.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct DiskRoom {
+    /// What is left for us.
+    pub free: u64,
+    pub total: u64,
+}
+
 /// The room left for us on the drive of an existing folder.
 pub fn free_room(folder: &Path) -> Option<u64> {
+    disk_room(folder).map(|r| r.free)
+}
+
+/// The drive of an existing folder: how big it is and how much is left. Waits for the drive.
+pub fn disk_room(folder: &Path) -> Option<DiskRoom> {
     #[cfg(windows)]
     {
         use windows_sys::Win32::Storage::FileSystem::GetDiskFreeSpaceExW;
-        let mut free = 0;
-        // SAFETY: the path ends with a 0, `free` is writable, the rest is not asked for.
+        let (mut free, mut total) = (0, 0);
+        // SAFETY: the path ends with a 0, both numbers are writable, the third is not asked for.
         let known = unsafe {
-            GetDiskFreeSpaceExW(
-                wide(folder).as_ptr(),
-                &mut free,
-                std::ptr::null_mut(),
-                std::ptr::null_mut(),
-            )
+            GetDiskFreeSpaceExW(wide(folder).as_ptr(), &mut free, &mut total, std::ptr::null_mut())
         } != 0;
-        known.then_some(free)
+        known.then_some(DiskRoom { free, total })
     }
     #[cfg(target_os = "macos")]
     {
@@ -1333,7 +1341,8 @@ pub fn free_room(folder: &Path) -> Option<u64> {
         // SAFETY: all zeros is a valid statfs, the path ends with a 0.
         let mut s: libc::statfs = unsafe { std::mem::zeroed() };
         let known = unsafe { libc::statfs(path.as_ptr(), &raw mut s) } == 0;
-        known.then(|| s.f_bavail.saturating_mul(u64::from(s.f_bsize)))
+        let bytes = |blocks: u64| blocks.saturating_mul(u64::from(s.f_bsize));
+        known.then(|| DiskRoom { free: bytes(s.f_bavail), total: bytes(s.f_blocks) })
     }
     #[cfg(not(any(windows, target_os = "macos")))]
     {

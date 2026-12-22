@@ -46,6 +46,10 @@ impl Services {
         self.state.engine.upload_days(hash)
     }
 
+    pub fn last_uploads(&self) -> bolttorrent_core::LastUploads {
+        self.state.engine.last_uploads()
+    }
+
     pub fn minutes(&self, hash: &str) -> Vec<u64> {
         self.state.engine.minutes(hash)
     }
@@ -575,6 +579,22 @@ impl Services {
             .await
             .ok()
             .flatten()
+    }
+
+    /// Which of these downloads share a file with another torrent (`Engine::files_in_use`).
+    pub async fn files_in_use(&self, hashes: Vec<String>) -> Result<Vec<bolttorrent_core::InUse>> {
+        self.state.engine.files_in_use(hashes).await
+    }
+
+    /// The drive `path` is on; None when it does not answer.
+    pub async fn disk_room(&self, path: PathBuf) -> Option<bolttorrent_core::disk::DiskRoom> {
+        let rt = &self.state.rt;
+        rt.spawn_blocking(move || sys::disk_room(&path)).await.ok().flatten()
+    }
+
+    pub async fn open_bin(&self) -> Result<()> {
+        self.state.rt.spawn_blocking(sys::open_bin).await??;
+        Ok(())
     }
 
     pub async fn reveal(&self, path: PathBuf) -> Result<()> {

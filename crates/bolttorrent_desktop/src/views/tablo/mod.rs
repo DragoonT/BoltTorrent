@@ -3,6 +3,7 @@
 
 pub mod anim;
 pub mod figure;
+pub mod glance;
 pub mod meters;
 
 use gpui_kit::{FontWeight, Hsla, Pixels, SharedString, TextRun, Window, font};

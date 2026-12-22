@@ -81,6 +81,7 @@ enum PaletteAction {
     CreateTorrent,
     ToggleQuiet,
     CycleTheme,
+    FreeSpace,
     ToggleLang,
     ToggleHero,
     /// The speed tile's chart shows this much time.
@@ -635,6 +636,7 @@ impl PaletteView {
             PaletteAction::CreateTorrent => m.open_create(true, cx),
             PaletteAction::ToggleQuiet => m.toggle_quiet(cx),
             PaletteAction::CycleTheme => m.cycle_theme(cx),
+            PaletteAction::FreeSpace => m.open_space(None, cx),
             PaletteAction::ToggleLang => {
                 let next = match lang() {
                     Lang::En => Lang::Ru,
@@ -885,6 +887,13 @@ impl PaletteView {
                 PaletteAction::CycleTheme,
             ),
             (
+                "hard-drive",
+                L("Free up space…", "Освободить место…"),
+                "disk full space free delete finished диск место свободно удалить скачанное",
+                None,
+                PaletteAction::FreeSpace,
+            ),
+            (
                 "picture-in-picture-2",
                 L("Mini window", "Мини-окно"),
                 "mini window мини-окно",
@@ -1011,14 +1020,11 @@ impl PaletteView {
                     "chevrons-up"
                 },
                 if compact {
-                    L("Expand speed chart", "Развернуть график скорости")
+                    L("Unfold the tiles", "Развернуть плитки")
                 } else {
-                    L(
-                        "Collapse speed chart (Compact mode)",
-                        "Свернуть график скорости (компактно)",
-                    )
+                    L("Fold the tiles into one line", "Свернуть плитки в одну строку")
                 },
-                "chart hero collapse expand compact график свернуть развернуть",
+                "chart hero tiles collapse expand compact график плитки свернуть развернуть компактно",
                 Some("Ctrl+H"),
                 PaletteAction::ToggleHero,
             ),
