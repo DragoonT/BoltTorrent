@@ -1243,9 +1243,10 @@ impl DetailsView {
         strip.into_any_element()
     }
 
-    /// The foot: two round buttons, the wide one ([`MainAct`]) and «⋯». A finished download's
-    /// wide button opens its folder, so its round ones are ▶ (when there is something to play)
-    /// and ↻; elsewhere they are the folder and ▶ (a download that plays) or ↻.
+    /// The foot: round buttons, the wide one ([`MainAct`]) and «⋯». A finished download that
+    /// stands opens its folder with the wide button, so its round ones are ▷, which seeds on, the
+    /// player (when there is something to play) and ↻; elsewhere they are the folder and the
+    /// player (a download that plays) or ↻. ▷ is «go on» everywhere, the player has a clapperboard.
     /// In a column too narrow for the wide button's words the round ones go from the right:
     /// «⋯» has them all.
     fn panel_foot(
@@ -1271,7 +1272,8 @@ impl DetailsView {
                 }))
         };
         let play_btn = |h: String, tip: &str, cx: &mut Context<Self>| {
-            round(format!("panel-play-{h}"), glyph::PLAY, p)
+            round(format!("panel-play-{h}"), glyph::PLAYER, p)
+                .debug_selector(|| "panel-play".into())
                 .tooltip(ui::tip(tip.to_owned()))
                 .on_click(cx.listener(move |this, _, _, cx| {
                     let h = h.clone();
@@ -1296,6 +1298,15 @@ impl DetailsView {
         };
         let mut rounds = Vec::new();
         if act == MainAct::OpenFolder {
+            let hs = h.clone();
+            rounds.push(
+                round(format!("panel-seed-{h}"), glyph::PLAY, p)
+                    .debug_selector(|| "panel-seed".into())
+                    .tooltip(ui::tip(crate::views::list::menu::pause_label(t)))
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        crate::views::list::actions::set_paused(&this.model, vec![hs.clone()], false, cx);
+                    })),
+            );
             if playable {
                 rounds.push(play_btn(
                     h.clone(),

@@ -180,3 +180,27 @@ fn enter_on_a_tick_presses_the_main_button(cx: &mut TestAppContext) {
     w.press("enter");
     w.tick_until("it is removed", |w| w.read(|m| m.torrent(&hash).is_none()));
 }
+
+/// ▷ goes on, the clapperboard plays: a finished download that stands has both, and its wide
+/// button still opens the folder.
+#[gpui_kit::test]
+fn a_finished_one_on_pause_goes_on_from_the_panel(cx: &mut TestAppContext) {
+    let mut w = plain(cx, Look::Tablo);
+    w.cx.simulate_resize(gpui_kit::size(px(1500.), px(900.)));
+    let hash = w.read(|m| {
+        let all = &m.snap.as_ref().unwrap().torrents;
+        let t = all.iter().find(|t| t.finished && crate::views::list::menu::playable(t));
+        t.expect("a finished film").info_hash.clone()
+    });
+    let call = w.read(|m| m.backend().set_paused(vec![hash.clone()], true));
+    w.update_model(|m, cx| m.act("", call, cx).detach());
+    w.wait(|m| m.torrent(&hash).unwrap().state == StateName::Paused);
+    let h = hash.clone();
+    w.update_model(|m, cx| m.select(Some(h), cx));
+    w.frames(3);
+    assert!(w.drawn("panel-open") && w.drawn("panel-play"));
+    w.click_at("panel-seed");
+    w.wait(|m| m.torrent(&hash).unwrap().state != StateName::Paused);
+    w.frames(2);
+    assert!(!w.drawn("panel-seed") && w.drawn("panel-pause"));
+}
