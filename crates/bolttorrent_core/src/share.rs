@@ -485,6 +485,14 @@ pub struct ShareTry {
     pub categories: Option<Vec<crate::store::Category>>,
 }
 
+/// One torrent's share limits and category as they would be, for `Engine::would_remove_these`.
+#[derive(Debug, Clone, PartialEq)]
+pub struct TorrentTry {
+    pub info_hash: String,
+    pub limits: SeedLimits,
+    pub category: Option<String>,
+}
+
 /// The removing action a finished download is due for under `settings`, now or once its
 /// session goes on. One paused by hand waits: resuming it takes its limits away.
 pub(crate) fn due_removal(

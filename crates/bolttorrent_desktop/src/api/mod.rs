@@ -351,6 +351,8 @@ pub trait Backend: Send + Sync + 'static {
     /// The downloads these global limits would remove at once, though nothing removes them now
     /// (true: with their files).
     fn would_remove(&self, limits: ShareTry) -> Call<Vec<(String, bool)>>;
+    /// The same for limits given to the torrents themselves.
+    fn would_remove_these(&self, limits: Vec<TorrentTry>) -> Call<Vec<(String, bool)>>;
     /// Keeps these downloads whatever the global action becomes.
     fn keep_at_limit(&self, hashes: Vec<String>) -> Call<()>;
     /// Rate-limit rules, upload slots, outgoing connections of seeds and requests per peer.

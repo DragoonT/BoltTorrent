@@ -530,6 +530,26 @@ impl DetailsView {
         self.call(what, make, cx).detach();
     }
 
+    /// `fire` for a share limit of the torrent's own: asked first when it would take the torrent off
+    /// the list at once (`views::removals`).
+    fn fire_limit(
+        &self,
+        what: &'static str,
+        t: &Torrent,
+        limits: crate::api::SeedLimits,
+        make: impl FnOnce(&Arc<dyn Backend>) -> Call<()> + 'static,
+        cx: &mut Context<Self>,
+    ) {
+        let next = vec![crate::views::removals::with_limits(t, limits)];
+        let asked = self.model.update(cx, |m, cx| crate::views::removals::ask_for(m, next, cx));
+        cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
+            if asked.await {
+                let _ = this.update(cx, |this, cx| this.fire(what, make, cx));
+            }
+        })
+        .detach();
+    }
+
     /// A call that says so in a green toast when it worked.
     fn fire_then_toast(
         &self,

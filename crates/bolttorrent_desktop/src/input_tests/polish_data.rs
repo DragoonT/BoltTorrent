@@ -167,6 +167,141 @@ fn asked(w: &mut Win) -> Option<(String, String, bool)> {
     w.read(|m| m.win.confirm.as_ref().map(|c| (c.title.replace('\u{a0}', " "), c.text.replace('\u{a0}', " "), c.danger)))
 }
 
+/// Finished downloads that gave more than they took, seeded on without a limit, while "delete with
+/// files" is what happens at one; and one that is not finished.
+fn past_a_limit(cx: &mut TestAppContext, look: Look) -> (Win, Vec<String>, String) {
+    let demo = demo();
+    let mut win = open_on(cx, look, demo.clone(), Prefs::default(), StartOptions::default());
+    demo.gave_twice();
+    win.frames(2);
+    let w = &mut win;
+    let done = |w: &mut Win, call| {
+        w.update_model(|m, cx| m.act("set", call, cx).detach());
+        w.frames(2);
+    };
+    let share = w.read(|m| {
+        let mut share = m.engine_now().unwrap().share;
+        share.action = ShareAction::RemoveWithFiles;
+        share
+    });
+    let call = w.read(|m| m.backend().set_share_settings(share));
+    done(w, call);
+    let of = |w: &mut Win, f: &dyn Fn(&crate::api::Torrent) -> bool| -> Vec<String> {
+        w.read(|m| {
+            let list = m.snap.as_ref().unwrap().torrents.iter();
+            list.filter(|t| t.kind == Kind::Intake && f(t)).map(|t| t.info_hash.clone()).collect()
+        })
+    };
+    let past = of(w, &|t| t.finished && t.uploaded_bytes as f64 >= t.selected_bytes as f64 * 1.01);
+    let rest = of(w, &|t| !t.finished).remove(0);
+    assert!(past.len() >= 2);
+    for hash in past.iter().chain([&rest]) {
+        let call = w.read(|m| m.backend().set_ratio(hash, None));
+        done(w, call);
+    }
+    assert!(asked(w).is_none());
+    (win, past, rest)
+}
+
+fn limit_of(w: &mut Win, hash: &str) -> Option<f32> {
+    w.read(|m| m.torrent(hash).and_then(|t| t.ratio_limit))
+}
+
+/// 1× pressed in the details of a download that gave more than that already: it would be deleted
+/// that second, so it is asked first; and only then.
+#[gpui_kit::test]
+fn a_limit_that_deletes_at_once_is_asked_about(cx: &mut TestAppContext) {
+    for look in [Look::Tablo, Look::Classic] {
+        let (mut w, past, rest) = past_a_limit(cx, look);
+        w.cx.simulate_resize(gpui_kit::size(gpui_kit::px(1400.), gpui_kit::px(1200.)));
+        let one = past[0].clone();
+        let press = if look == Look::Tablo { ["panel-ratio-0", "panel-ratio-3"] } else { ["dt-ratio-0", "dt-ratio-3"] };
+        let show = |w: &mut Win, hash: &str| {
+            let hash = hash.to_owned();
+            w.update_model(|m, cx| {
+                m.set_mode(Kind::Intake, cx);
+                m.edit_layout(|l| l.classic.pane_h = 700., cx);
+                m.select(Some(hash.clone()), cx);
+                m.open_details(Some(hash), Some(DetailsTab::Overview), cx);
+            });
+            w.frames(3);
+            if look == Look::Tablo {
+                w.scroll_to("panel-ratio-0");
+            }
+        };
+        show(&mut w, &one);
+        w.click_at(press[0]);
+        w.frames(2);
+        let (title, text, danger) = asked(&mut w).unwrap_or_else(|| panic!("{look:?}: a question"));
+        let (name, size) = w.read(|m| m.torrent(&one).map(|t| (t.name.clone(), crate::format::bytes(t.selected_bytes))).unwrap());
+        assert_eq!(title, "Delete the download with its files?");
+        assert!(text.contains(&name) && text.contains(&size.replace('\u{a0}', " ")) && danger, "{text}");
+        // Enter does not answer it, Esc leaves everything as it is.
+        w.keys("enter");
+        w.frames(2);
+        assert!(asked(&mut w).is_some());
+        w.keys("escape");
+        w.frames(2);
+        assert!(asked(&mut w).is_none());
+        assert_eq!(limit_of(&mut w, &one), None);
+        w.click_at(press[0]);
+        w.frames(2);
+        w.click_at("confirm-ok");
+        w.frames(2);
+        assert_eq!(limit_of(&mut w, &one), Some(1.));
+        // No limit takes nothing, and neither does one of a download under way.
+        w.click_at(press[1]);
+        w.frames(2);
+        assert!(asked(&mut w).is_none());
+        assert_eq!(limit_of(&mut w, &one), None);
+        show(&mut w, &rest);
+        w.click_at(press[0]);
+        w.frames(2);
+        assert!(asked(&mut w).is_none(), "{look:?}");
+        assert_eq!(limit_of(&mut w, &rest), Some(1.));
+    }
+}
+
+/// «Категория, метки, пределы» of several: how many of them go, and how much that is.
+#[gpui_kit::test]
+fn the_limits_of_many_that_delete_are_asked_about(cx: &mut TestAppContext) {
+    let (mut w, past, rest) = past_a_limit(cx, Look::Tablo);
+    let mut all = past.clone();
+    all.push(rest.clone());
+    let pick = |w: &mut Win, all: &[String], line: &'static str| {
+        let all = all.to_vec();
+        w.update_model(|m, cx| m.ask_edit(Some(all), cx));
+        w.frames(3);
+        w.click_at("ed-more");
+        w.frames(2);
+        w.scroll_to("ed-ratio-sel");
+        w.click_at("ed-ratio-sel");
+        w.frames(2);
+        w.click_at(line);
+        w.frames(2);
+        w.click_at("ed-go");
+        w.frames(3);
+    };
+    // «1,0×»: the second line, behind «как в настройках».
+    pick(&mut w, &all, "ed-ratio-opt-1");
+    let (title, text, _) = asked(&mut w).expect("a question");
+    let sum = w.read(|m| past.iter().filter_map(|h| m.torrent(h)).map(|t| t.selected_bytes).sum::<u64>());
+    assert_eq!(title, format!("Delete {} downloads with their files?", past.len()));
+    assert!(text.contains(&crate::format::bytes(sum).replace('\u{a0}', " ")), "{text}");
+    w.keys("escape");
+    w.frames(2);
+    assert!(w.read(|m| m.editing.is_some()), "the dialog stays with what was chosen");
+    assert!(all.iter().all(|h| limit_of(&mut w, h).is_none_or(|r| (r - 1.).abs() > 1e-3)));
+    w.click_at("ed-go");
+    w.frames(3);
+    w.click_at("confirm-ok");
+    until(&mut w, "it is saved", |w| w.read(|m| m.editing.is_none()));
+    assert!(all.iter().all(|h| limit_of(&mut w, h) == Some(1.)));
+    // The one that is still downloading goes without a word.
+    pick(&mut w, std::slice::from_ref(&rest), "ed-ratio-opt-0");
+    assert!(asked(&mut w).is_none());
+}
+
 /// «Освободить место» deletes for good: Enter does not press that button, held or not.
 #[gpui_kit::test]
 fn enter_does_not_delete_for_good(cx: &mut TestAppContext) {

@@ -893,6 +893,10 @@ impl Backend for LiveBackend {
         self.call(async move |s| Ok(s.would_remove(&limits)))
     }
 
+    fn would_remove_these(&self, limits: Vec<TorrentTry>) -> Call<Vec<(String, bool)>> {
+        self.call(async move |s| Ok(s.would_remove_these(&limits)))
+    }
+
     fn keep_at_limit(&self, hashes: Vec<String>) -> Call<()> {
         self.call(async move |s| s.keep_at_limit(hashes).await)
     }

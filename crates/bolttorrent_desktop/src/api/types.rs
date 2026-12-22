@@ -203,7 +203,7 @@ pub use bolttorrent_core::{DeletedFiles, FileDeletion, FolderLook, FoundFiles};
 
 /// Share limits, queue extras and rate-limit rules: the engine's own types.
 pub use bolttorrent_core::{
-    AltSpeed, LimitChoice, PeerRules, SeedLimits, ShareAction, ShareSettings, ShareTry,
+    AltSpeed, LimitChoice, PeerRules, SeedLimits, ShareAction, ShareSettings, ShareTry, TorrentTry,
 };
 
 /// The copy milestones the engine marks: 1, 2, 5, 10, 20, 50, … × without an end.

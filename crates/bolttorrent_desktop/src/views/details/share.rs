@@ -375,6 +375,19 @@ impl DetailsView {
         );
     }
 
+    /// 1×, 2×, 3× or ∞ of the overview and the panel.
+    pub(super) fn set_ratio(&mut self, t: &Torrent, to: Option<f32>, cx: &mut Context<Self>) {
+        let ratio = to.map_or(LimitChoice::Unlimited, LimitChoice::Own);
+        let h = t.info_hash.clone();
+        self.fire_limit(
+            L("Couldn't change the ratio limit", "Не удалось сменить предел раздачи"),
+            t,
+            SeedLimits { ratio, ..t.share },
+            move |b| b.set_ratio(&h, to),
+            cx,
+        );
+    }
+
     pub(super) fn render_share(
         &mut self,
         t: &Torrent,
@@ -531,7 +544,7 @@ impl DetailsView {
         options.push((Choice::Own, L("Own", "Свой").to_owned()));
         let mut seg = ui::seg(p).flex_shrink_0();
         for (c, text) in options {
-            let h = t.info_hash.clone();
+            let of = t.clone();
             let input = input.clone();
             let on = c == current;
             let mut b = ui::seg_button(
@@ -582,13 +595,15 @@ impl DetailsView {
                             return;
                         }
                     }
-                    let h = h.clone();
+                    let h = of.info_hash.clone();
                     let next = with(limits, which, c, fallback);
-                    this.fire(
+                    this.fire_limit(
                         L(
                             "Couldn't change the share limits",
                             "Не удалось сменить пределы раздачи",
                         ),
+                        &of,
+                        next,
                         move |b| b.set_share_limits(&h, next),
                         cx,
                     );
@@ -744,19 +759,21 @@ impl DetailsView {
         };
         let choices: Vec<(String, bool)> =
             options.iter().map(|&a| (text(a), a == current)).collect();
-        let h = t.info_hash.clone();
+        let of = t.clone();
         let options = Rc::new(options);
         let pick: OnPick = Rc::new(move |this: &mut Self, i: usize, cx: &mut Context<Self>| {
             let Some(&action) = options.get(i) else {
                 return;
             };
-            let h = h.clone();
+            let h = of.info_hash.clone();
             let next = SeedLimits { action, ..limits };
-            this.fire(
+            this.fire_limit(
                 L(
                     "Couldn't change what happens at the limits",
                     "Не удалось сменить действие на пределе",
                 ),
+                &of,
+                next,
                 move |b| b.set_share_limits(&h, next),
                 cx,
             );

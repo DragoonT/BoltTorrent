@@ -6,7 +6,7 @@ use anyhow::bail;
 use super::{Call, DemoBackend, State};
 use crate::api::{
     AutoAssign, CategoryRules, EngineSettings, Hits, Kind, LimitChoice, Origin, Origins,
-    PauseReason, PeerRules, SeedLimits, ShareAction, ShareSettings, ShareTry, StateName, Torrent,
+    PauseReason, PeerRules, SeedLimits, ShareAction, ShareSettings, ShareTry, StateName, Torrent, TorrentTry,
 };
 
 /// The demo's video category: it takes new films by their files, so the editor has something to
@@ -127,7 +127,33 @@ impl State {
     }
 }
 
+/// The removing action a finished download is due for, by its ratio.
+fn due(t: &Torrent) -> Option<ShareAction> {
+    let ratio = t.uploaded_bytes as f64 / t.selected_bytes.max(1) as f64;
+    let got = t.ratio_limit.is_some_and(|r| ratio >= f64::from(r) - 0.005);
+    (t.kind == Kind::Intake && t.finished && got && t.share_action.removes()).then_some(t.share_action)
+}
+
 impl DemoBackend {
+    pub(super) fn demo_would_remove_these(&self, limits: Vec<TorrentTry>) -> Call<Vec<(String, bool)>> {
+        self.now(|s| {
+            let mut out = Vec::new();
+            for one in limits {
+                let Some(t) = s.torrents.iter().map(|t| &t.t).find(|t| t.info_hash == one.info_hash) else {
+                    continue;
+                };
+                let mut then = Torrent { share: one.limits, category: one.category, ..t.clone() };
+                resolve(&mut then, &s.settings);
+                if let Some(a) = due(&then)
+                    && due(t) != Some(a)
+                {
+                    out.push((one.info_hash, a == ShareAction::RemoveWithFiles));
+                }
+            }
+            Ok(out)
+        })
+    }
+
     /// As the engine, from what the demo knows: the finished downloads whose ratio got there.
     pub(super) fn demo_would_remove(&self, limits: ShareTry) -> Call<Vec<(String, bool)>> {
         self.now(|s| {
@@ -138,12 +164,6 @@ impl DemoBackend {
             if let Some(list) = limits.categories {
                 next.categories = list.iter().map(super::Category::from_core).collect();
             }
-            let due = |t: &Torrent| {
-                let ratio = t.uploaded_bytes as f64 / t.selected_bytes.max(1) as f64;
-                let got = t.ratio_limit.is_some_and(|r| ratio >= f64::from(r) - 0.005);
-                (t.kind == Kind::Intake && t.finished && got && t.share_action.removes())
-                    .then_some(t.share_action)
-            };
             let mut out = Vec::new();
             for t in &s.torrents {
                 let mut then = t.t.clone();

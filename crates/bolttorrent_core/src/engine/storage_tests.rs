@@ -501,6 +501,38 @@ async fn downloads_already_at_their_limit_are_counted_and_can_be_kept() {
     assert!(engine.shared.seed(&hash).is_ok());
 }
 
+/// The same for limits given to one torrent: "delete with files" is the global action, and its own
+/// limit, or the global one it goes back to, is one it is past already.
+#[tokio::test]
+async fn a_torrents_own_limit_that_removes_it_at_once_is_known_before() {
+    let (_dir, engine, hash) = setup().await;
+    let edit = |f: &dyn Fn(&mut Seed)| {
+        engine.shared.edit_seed(&hash, |s| { f(s); Ok(()) }).unwrap();
+    };
+    let own = |ratio| SeedLimits { ratio, ..SeedLimits::default() };
+    edit(&|s| {
+        s.finished_unix = Some(1);
+        s.uploaded_total = s.total_bytes * 3 / 2;
+        s.set_share_limits(own(LimitChoice::Unlimited));
+    });
+    engine.update_settings(|s| {
+        s.share.action = ShareAction::RemoveWithFiles;
+        s.default_ratio_limit = Some(1.0);
+        Ok(())
+    }).await.unwrap();
+    let due = |ratio| {
+        let one = crate::share::TorrentTry { info_hash: hash.clone(), limits: own(ratio), category: None };
+        engine.would_remove_these(&[one])
+    };
+    assert_eq!(due(LimitChoice::Own(1.0)), [(hash.clone(), true)]);
+    assert_eq!(due(LimitChoice::Global), [(hash.clone(), true)]);
+    assert_eq!(due(LimitChoice::Own(0.0)), [(hash.clone(), true)], "«не раздавать»");
+    assert_eq!(due(LimitChoice::Own(2.0)), []);
+    assert_eq!(due(LimitChoice::Unlimited), []);
+    edit(&|s| s.finished_unix = None);
+    assert_eq!(due(LimitChoice::Own(1.0)), [], "it is still downloading");
+}
+
 #[tokio::test]
 async fn session_pause_survives_individual_resume_and_force_start() {
     let (_dir, engine, hash) = setup().await;

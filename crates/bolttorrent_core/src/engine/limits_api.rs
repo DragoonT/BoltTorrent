@@ -7,7 +7,7 @@ use anyhow::ensure;
 
 use super::{Engine, Shared, seed_limit_reached, selected_seed_bytes, validate_ratio};
 use crate::{
-    share::{LimitChoice, SeedLimits, ShareAction, ShareSettings, ShareTry, due_removal, resolve},
+    share::{LimitChoice, SeedLimits, ShareAction, ShareSettings, ShareTry, TorrentTry, due_removal, resolve},
     speed_rules::{AltSpeed, PeerRules},
     status::EventKind,
     store::{Kind, PauseReason},
@@ -80,6 +80,25 @@ impl Engine {
                 let action = due_removal(seed, bytes, &next)?;
                 (due_removal(seed, bytes, &store.settings) != Some(action))
                     .then(|| (seed.info_hash.clone(), action == ShareAction::RemoveWithFiles))
+            })
+            .collect()
+    }
+
+    /// `would_remove` for limits given to the torrents themselves: which of them would leave the list
+    /// at once, though nothing removes them as they are. True: with their files.
+    pub fn would_remove_these(&self, t: &[TorrentTry]) -> Vec<(String, bool)> {
+        let sh = &self.shared;
+        let store = sh.store.lock();
+        let metadata = sh.metadata.lock();
+        t.iter()
+            .filter_map(|t| {
+                let seed = store.find(&t.info_hash)?;
+                let bytes = selected_seed_bytes(seed, &metadata);
+                let mut then = crate::store::Seed { category: t.category.clone(), ..seed.clone() };
+                then.set_share_limits(t.limits);
+                let action = due_removal(&then, bytes, &store.settings)?;
+                (due_removal(seed, bytes, &store.settings) != Some(action))
+                    .then(|| (t.info_hash.clone(), action == ShareAction::RemoveWithFiles))
             })
             .collect()
     }

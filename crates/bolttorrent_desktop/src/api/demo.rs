@@ -3998,6 +3998,16 @@ impl DemoBackend {
         self.state.lock().empty_bin();
     }
 
+    /// Every finished download has given twice what it took.
+    #[cfg(test)]
+    pub fn gave_twice(&self) {
+        let mut s = self.state.lock();
+        for t in s.torrents.iter_mut().filter(|t| t.t.kind == Kind::Intake && t.t.finished) {
+            t.t.uploaded_bytes = 2 * t.t.selected_bytes;
+        }
+        s.emit();
+    }
+
     /// Puts `n` finished downloads more on D:, each of its own size.
     #[cfg(test)]
     pub fn many_finished(&self, n: usize) {
@@ -5731,6 +5741,10 @@ impl Backend for DemoBackend {
 
     fn would_remove(&self, limits: ShareTry) -> Call<Vec<(String, bool)>> {
         self.demo_would_remove(limits)
+    }
+
+    fn would_remove_these(&self, limits: Vec<TorrentTry>) -> Call<Vec<(String, bool)>> {
+        self.demo_would_remove_these(limits)
     }
 
     fn keep_at_limit(&self, hashes: Vec<String>) -> Call<()> {

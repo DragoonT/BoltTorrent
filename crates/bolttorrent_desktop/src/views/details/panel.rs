@@ -2243,7 +2243,7 @@ impl DetailsView {
         };
         let mut seg = ui::seg(p);
         for (i, (to, label)) in steps.into_iter().enumerate() {
-            let h = t.info_hash.clone();
+            let of = t.clone();
             let mut b = ui::seg_button(
                 SharedString::from(format!("panel-ratio-{i}")),
                 label,
@@ -2252,12 +2252,7 @@ impl DetailsView {
             )
             .debug_selector(move || format!("panel-ratio-{i}"))
             .on_click(cx.listener(move |this, _, _, cx| {
-                let h = h.clone();
-                this.fire(
-                    L("Couldn't change the ratio limit", "Не удалось сменить предел раздачи"),
-                    move |b| b.set_ratio(&h, to),
-                    cx,
-                );
+                this.set_ratio(&of, to, cx);
             }));
             if to.is_none() {
                 b = b.tooltip(ui::tip(L("no limit", "без предела")));
