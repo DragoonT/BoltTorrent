@@ -15,6 +15,7 @@ use crate::status::{FileCheck, RestRow};
 mod complete;
 mod dropped;
 mod endings;
+mod names;
 
 type Files = Vec<(&'static str, Vec<u8>)>;
 

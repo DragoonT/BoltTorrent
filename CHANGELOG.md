@@ -20,8 +20,14 @@ items into the signed update file. -->
   chosen.
 - When a check finds other files under the names of a complete torrent, the torrent is paused and shows what was
   found. A few damaged pieces are repaired as before.
-- Files that qBittorrent saved with “_” in place of letters it could not read are found under those names in the
-  import from qBittorrent.
+- Torrents added before 2.5.0 whose names were read wrongly find their files again. If the files lie under the
+  torrent's UTF-8 names, BoltTorrent takes those names at the next start and checks the files. Nothing on the disk is
+  renamed or moved. Unfinished files that 2.6.0 made under the wrong names stay where they are, and the torrent's log
+  says where, so you can delete them.
+- “Use existing folder…” accepts the folder the torrent already has when the files in it have other names than the
+  list shows.
+- Files that qBittorrent saved with “_” in place of letters it could not read are found under those names, both in
+  the import from qBittorrent and in torrents already in the list.
 
 ## 2.6.0 — 2026-12-22
 

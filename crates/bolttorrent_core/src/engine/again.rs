@@ -14,6 +14,8 @@ pub(super) struct FilesLost {
     pub(super) folder: PathBuf,
     pub(super) missing: usize,
     pub(super) of: usize,
+    /// Another folder that holds so many of them by today's names, but not all that are here.
+    pub(super) other: Option<(PathBuf, usize)>,
 }
 
 impl std::error::Error for FilesLost {}
@@ -21,17 +23,18 @@ impl std::error::Error for FilesLost {}
 impl std::fmt::Display for FilesLost {
     /// No ": " in these messages: the window translates them link by link at ": ".
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        let Self { folder, missing, of } = self;
+        let Self { folder, missing, of, other } = self;
         if missing < of {
             write!(f, "{missing} of {of} files are not in ")?;
         } else {
             f.write_str("The files are not in ")?;
         }
-        write!(
-            f,
-            "{}. Put them back and check again, choose the folder they are in, or download them \
-             again",
-            folder.display()
+        write!(f, "{}", folder.display())?;
+        if let Some((other, found)) = other {
+            write!(f, ", but {found} found in {}", other.display())?;
+        }
+        f.write_str(
+            ". Put them back and check again, choose the folder they are in, or download them again",
         )
     }
 }
@@ -57,7 +60,7 @@ pub(super) fn ensure_there(
     if missing == 0 {
         return Ok(());
     }
-    Err(FilesLost { folder: seed.folder.clone(), missing, of }.into())
+    Err(FilesLost { folder: seed.folder.clone(), missing, of, other: None }.into())
 }
 
 /// A download the list calls unfinished that was complete once: it has seeded. Builds up to 2.6.0
@@ -145,22 +148,25 @@ impl Shared {
     }
 
     /// Before a check: a download that was complete and whose files are gone is refused, as at a
-    /// start, and leaves its session. A check of it would download them. Call with `op_lock` held.
+    /// start, and leaves its session. A check of it would download them. One whose files lie under
+    /// other names gets those. Returns the record to check. Call with `op_lock` held.
     pub(super) async fn ensure_there_to_check(
         &self,
         session: &Arc<Session>,
-        seed: &Seed,
-    ) -> anyhow::Result<()> {
+        seed: Seed,
+    ) -> anyhow::Result<Seed> {
         if seed.kind != Kind::Intake {
-            return Ok(());
+            return Ok(seed);
         }
-        let Err(e) = self.prepare_off_thread(seed).await else {
-            return Ok(());
+        let (mended, lost) = match self.prepare_off_thread(&seed).await {
+            Ok(p) if p.mended.is_none() => return Ok(seed),
+            Ok(p) => (p.mended.map(|m| (m, p.meta)), p.lost),
+            Err(e) => match e.downcast::<FilesLost>() {
+                Ok(lost) => (None, Some(lost)),
+                // The check says it, by its own rules.
+                Err(_) => return Ok(seed),
+            },
         };
-        if !e.is::<FilesLost>() {
-            // The check says it, by its own rules.
-            return Ok(());
-        }
         let hash = seed.info_hash.as_str();
         if let Some(handle) = torrent_handle(Some(session), hash) {
             session
@@ -169,16 +175,25 @@ impl Shared {
             self.telemetry.lock().observed.remove(hash);
             self.layouts.lock().remove(hash);
         }
-        let why = format!("{e:#}");
-        self.record_fault(seed, e);
+        let seed = match &mended {
+            Some((mended, meta)) => self.take_names(mended, meta).await?,
+            None => seed,
+        };
+        let Some(lost) = lost else {
+            return Ok(seed);
+        };
+        self.record_fault(&seed, anyhow!(lost.clone()));
         self.publish();
-        Err(anyhow!(why))
+        Err(lost.into())
     }
 
     /// Whether a download that was complete lacks its files now, its session apart: what is
     /// chosen in it then does not make it an unfinished one.
     pub(super) async fn is_lost(&self, seed: &Seed) -> bool {
         seed.finished_unix.is_some()
-            && self.prepare_off_thread(seed).await.is_err_and(|e| e.is::<FilesLost>())
+            && match self.prepare_off_thread(seed).await {
+                Ok(p) => p.lost.is_some(),
+                Err(e) => e.is::<FilesLost>(),
+            }
     }
 }

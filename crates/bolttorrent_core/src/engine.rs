@@ -72,6 +72,8 @@ mod batch;
 pub use batch::{Batch, TorrentMeta};
 /// The ending of unfinished files, chosen in the settings (issue #37).
 mod endings;
+/// Files that lie on the disk under other names than the list reads (issues #43 and #44).
+mod found_names;
 mod blocklist;
 /// Settings and torrents of a copy of another profile (issue #37).
 mod carry;
@@ -4072,6 +4074,8 @@ impl Shared {
                 keys: Ok(Vec::new()),
                 found: Vec::new(),
                 saved_bitfield: false,
+                mended: None,
+                lost: None,
             }
         } else {
             self.prepare_off_thread(seed).await?
@@ -4096,8 +4100,17 @@ impl Shared {
             keys,
             found,
             saved_bitfield,
-            ..
+            mended,
+            lost,
         } = prepared;
+        let renamed = match &mended {
+            Some(mended) => Some(self.take_names(mended, &meta).await?),
+            None => None,
+        };
+        if let Some(lost) = lost {
+            return Err(lost.into());
+        }
+        let seed = renamed.as_ref().unwrap_or(seed);
         let intake = seed.kind == Kind::Intake;
         let mut only_files = if intake {
             seed.only_files.clone()
@@ -4203,9 +4216,10 @@ impl Shared {
             ..Default::default()
         };
         // Paused, its files are checked all the same, as before the line: Air's paused ones at
-        // every start, a download rechecked while it stood paused or at its limits.
+        // every start, a download rechecked while it stood paused or at its limits, and one whose
+        // files were just found under other names, so that the list knows it is complete.
         let check_paused = if intake {
-            recheck
+            (recheck || renamed.as_ref().is_some_and(|s| s.finished_unix.is_none()))
                 && matches!(
                     seed.pause_reason,
                     Some(PauseReason::Manual | PauseReason::Ratio)
@@ -4503,7 +4517,7 @@ impl Shared {
         let session = self.require_session(seed.kind)?;
         self.settle_held_move(hash, true)?;
         self.ensure_not_moving(hash)?;
-        self.ensure_there_to_check(&session, &seed).await?;
+        let seed = self.ensure_there_to_check(&session, seed).await?;
         // A recheck reads every piece: nothing is taken on trust. Asked for, so it goes first.
         self.verified.lock().remove(hash);
         self.absent_files.lock().remove(hash);
@@ -6126,6 +6140,11 @@ fn live_rates(session: Option<&Arc<Session>>, hash: &str) -> Option<(u64, u64)> 
 fn read_seed_metainfo(seed: &Seed) -> anyhow::Result<(Bytes, Metainfo)> {
     let bytes = std::fs::read(&seed.torrent_file)
         .with_context(|| format!("File not found: {}", seed.torrent_file.display()))?;
+    with_names(seed, bytes.into())
+}
+
+/// The .torrent of `seed` with the names its record gives the files.
+fn with_names(seed: &Seed, bytes: Bytes) -> anyhow::Result<(Bytes, Metainfo)> {
     let mut meta = Metainfo::parse_with(&bytes, seed.name_rules())?;
     ensure!(
         meta.info_hash == seed.info_hash,
@@ -6134,7 +6153,7 @@ fn read_seed_metainfo(seed: &Seed) -> anyhow::Result<(Bytes, Metainfo)> {
     crate::disk::apply_renames(&mut meta, &seed.renames);
     crate::disk::apply_deleted(&mut meta, &seed.deleted_files);
     meta.endings = seed.endings();
-    Ok((bytes.into(), meta))
+    Ok((bytes, meta))
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

@@ -307,6 +307,23 @@ const SAYS: &[(&str, &str)] = &[
         "Не удалось открыть {}. Подключён ли этот диск?",
     ),
     (
+        "The files are not in {}, but {} found in {}. Put them back and check again, choose the folder they are in, or download them again",
+        "Файлов нет в {}, зато нашлось {} в {}. Верните их и проверьте снова, укажите папку, где они лежат, или скачайте их заново",
+    ),
+    (
+        "{} of {} files are not in {}, but {} found in {}. Put them back and check again, choose the folder they are in, or download them again",
+        "Не хватает файлов ({} из {}) в {}, зато нашлось {} в {}. Верните их и проверьте снова, укажите папку, где они лежат, или скачайте их заново",
+    ),
+    // In a torrent's journal: its files were found under other names (issues #43 and #44).
+    (
+        "Its files were found under the names they have on the disk in {}, {} of {}. Nothing was renamed or moved. What lies under the names it had before was left alone, {} files, such as {}",
+        "Файлы нашлись под теми именами, какие у них на диске, в {}, {} из {}. Ничего не переименовано и не перенесено. То, что лежит под прежними именами, не тронуто, файлов {}, например {}",
+    ),
+    (
+        "Its files were found under the names they have on the disk in {}, {} of {}. Nothing was renamed or moved",
+        "Файлы нашлись под теми именами, какие у них на диске, в {}, {} из {}. Ничего не переименовано и не перенесено",
+    ),
+    (
         "The files are not in {}. Put them back and check again, choose the folder they are in, or download them again",
         "Файлов нет в {}. Верните их и проверьте снова, укажите папку, где они лежат, или скачайте их заново",
     ),
