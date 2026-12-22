@@ -341,9 +341,9 @@ async fn refusals_places_and_removal() {
     // Out of the list and back, with what it has.
     wait_until("it has something", 10, || is(&engine, &c, |t| t.progress_bytes > 50_000)).await;
     let gone = engine.remove_many(vec![c.clone()], false, true).await.unwrap();
-    assert_eq!(gone.done, [c.clone()]);
+    assert_eq!(gone.done, std::slice::from_ref(&c));
     assert!(!engine.snapshot().torrents.iter().any(|t| t.info_hash == c));
-    assert_eq!(engine.bring_back(vec![c.clone()]).await.unwrap().done, [c.clone()]);
+    assert_eq!(engine.bring_back(vec![c.clone()]).await.unwrap().done, std::slice::from_ref(&c));
     assert!(row(&engine, &c).progress_bytes > 50_000);
     server.set(|w| w.pace = None);
     for id in [&a, &b, &c] {
