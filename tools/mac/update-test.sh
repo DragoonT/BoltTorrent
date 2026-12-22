@@ -46,6 +46,7 @@ now() { perl -MTime::HiRes=time -e 'printf "%.2f", time'; }
 memo() { python3 -I -c 'import json,sys; m=json.load(open(sys.argv[1])); print((m.get("updated") or ["none"])[0], "waits" if m.get("pending") else "settled")' "$data/updates/state.json" 2>/dev/null || echo "no memory"; }
 until_() { local t=$1; shift; for _ in $(seq 1 $((t * 10))); do if "$@"; then return 0; fi; sleep 0.1; done; return 1; }
 gone() { [ -z "$(pid)" ]; }
+one() { [ "$(pid | wc -l | tr -d ' ')" = 1 ]; }
 # the new version stands in its place, runs and has read what became of the update
 taken() { [ "$(version)" = "$to" ] && [ ! -e "$data/updates/result" ] && [ -n "$(pid)" ]; }
 done_() { grep -q "done," "$data/updates/helper.log" 2>/dev/null; }
@@ -124,6 +125,8 @@ while kill -0 "$old" 2>/dev/null; do t0=$(now); sleep 0.02; done
 until_ 60 taken || true
 t1=$(now)
 ok "$(version) $(whole)" "$to whole" "the new version is in its place"
+# The helper is a run of this program too: it goes once the new version has said that it is there.
+ok "$(until_ 10 one && echo one)" one "the helper goes and one BoltTorrent stays"
 new=$(pid)
 ok "$([ -n "$new" ] && [ "$new" != "$old" ] && echo runs)" runs "and runs"
 ok "$(ps -o command= -p "$new" | grep -c -- "--shown --config $box/config.toml")" 1 "with the same config"
