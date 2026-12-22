@@ -215,15 +215,15 @@ def whole(path):
 
 # ---- water -----------------------------------------------------------------------------------------------
 
-def sea(t, name, y, amp, n, ph, mat, deep=70, x0=46, x1=466, parent=None, foam=True, swell_=None, step=5, m=10):
-    """A band of water whose crest runs; it closes the loop. swell_(f, x): how far the water stands up at x."""
+def sea(t, name, y, amp, n, ph, mat, deep=70, x0=46, x1=466, parent=None, foam=True, swell_=None, step=5, m=10, cycles=2):
+    """A band of water whose crest runs, `cycles` waves a loop; it closes the loop. swell_(f, x): how far the water stands up at x."""
     l = t.layer(name, parent)
 
     def crest(f, dx=0, dy=0):
         def at(i):
             x, still = lerp(x0 + dx, x1 - dx, i / m), max(0.0, math.sin(math.pi * i / m)) ** 0.4
             up = swell_(f, x) * still if swell_ else 0.0
-            return x, y + dy - up + amp * math.sin(TAU * (n * i / m - 2 * f / END) + ph) * still
+            return x, y + dy - up + amp * math.sin(TAU * (n * i / m - cycles * f / END) + ph) * still
         return spline(*[at(i) for i in range(m + 1)], closed=False)
 
     def at(f):
@@ -275,45 +275,54 @@ def crown(t, name, x, y, t0, dur, w, h, n=6, parent=None, seed=1, wide=0.45, low
     return l
 
 
-@trophy("whale")
+@trophy("whale", acts=True)
 def whale(t):
-    """It dives, the sea humps over it, and it breaches: turns its belly to us, hangs, and comes down on the water."""
+    """The sea wells up, humps, and the whale breaches: shows its belly, hangs, comes down on the water and blows for joy."""
     blue, water_ = enamel("#2f78e0"), enamel("#49b4ff")
     A = (250, 300)                    # the middle of the whale; everything of it turns about this point
-    up, hit = 57, 106
-    blow = 126
-    pace = Pace((0, 6), (24, 4), (54, 3), (114, 4), (150, 6))
-    slow = Pace((0, 10), (24, 6), (54, 4), (114, 6), (150, 10))
-    X = keyed((0, 240), (14, 242), (40, 218), (50, 218), (up - 3, 288, "out"), (82, 222, "lin"), (hit, 222), (134, 240), (END, 240))
-    Y = keyed((0, 330), (13, 316, "soft"), (28, 372, "lin"), (37, 440, "soft"), (43, 452, "in"), (52, 720), (up - 3, 640, "out"),
-              (82, 198, "in"), (hit, 338, "out"), (hit + 9, 368), (hit + 26, 316), (hit + 44, 338), (hit + 60, 328), (END, 330))
-    turn = keyed((0, 0), (13, 5, "soft"), (37, -56), (50, -62), (up - 3, 84), (72, 78), (86, 54, "in"), (hit, -5), (hit + 14, 6), (hit + 32, -3), (hit + 50, 0), (END, 0))
-    bend = keyed((0, 0), (13, 0.12), (32, -0.5), (44, 0.1), (up, -0.42), (76, 0.24), (90, 0.46), (hit, -0.2, "out"), (hit + 10, 0.34), (hit + 28, -0.12), (hit + 46, 0), (END, 0))
-    roll = keyed((0, 0), (up + 4, 0), (80, 0.8), (90, 0.8), (hit - 2, 0.06), (hit + 8, 0), (END, 0))
+    up, hit, blow = 25, 74, 94
+    pace = Pace((0, 6), (up - 3, 3), (82, 4), (118, 7)) if t.enters else 9
+    slow = Pace((0, 12), (up - 3, 4), (82, 6), (118, 10)) if t.enters else 12
+    X = come(t, (0, 288), (up - 3, 288, "out"), (50, 222, "lin"), (hit, 222), (102, 240), (END, 240))
+    Y = add(come(t, (0, 640), (up - 3, 640, "out"), (50, 198, "in"), (hit, 338, "out"), (hit + 9, 368), (hit + 26, 316), (hit + 44, 338), (hit + 62, 328), (END, 330)), t.live(sway(-8, 1, 0.08)))
+    turn = add(come(t, (0, 84), (up - 3, 84), (40, 78), (54, 54, "in"), (hit, -5), (hit + 14, 6), (hit + 32, -3), (hit + 50, 0), (END, 0)), t.live(sway(3.2)))
+    bend = add(come(t, (0, -0.42), (up, -0.42), (44, 0.24), (58, 0.46), (hit, -0.2, "out"), (hit + 10, 0.34), (hit + 28, -0.12), (hit + 46, 0), (END, 0)), t.live(sway(0.07, 1, 0.86)))
+    roll = add(come(t, (0, 0), (up + 4, 0), (48, 0.8), (58, 0.8), (hit - 2, 0.06), (hit + 8, 0), (END, 0)), t.live(lambda f: 0.05 * (1 - math.cos(TAU * f / END))))
     # The flukes come after the back that drives them, and slap the water on the way down.
-    flick = keyed((0, 0), (16, 10), (32, 8), (38, -30, "in"), (46, 44), (54, 10), (up + 8, -26), (84, 4), (hit - 4, -26), (hit + 14, 20), (hit + 32, -9), (hit + 50, 4), (hit + 64, 0), (END, 0))
-    beat = (lambda f: flick(f) + 7 * math.sin(TAU * 2 * f / END))
+    beat = add(come(t, (0, -26), (up + 8, -26), (52, 4), (hit - 4, -26), (hit + 14, 20), (hit + 32, -9), (hit + 50, 4), (hit + 64, 0), (END, 0)), t.live(sway(8, 1, 0.7)))
 
-    dome = keyed((0, 0), (40, 0), (up - 1, 54, "out"), (up + 8, -20), (up + 28, 8), (hit - 2, 4, "out"), (hit + 6, -36), (hit + 18, 16), (hit + 32, -8), (hit + 48, 0), (END, 0))
-    sides = keyed((0, 0), (hit, 0, "out"), (hit + 9, 26), (hit + 24, -8), (hit + 40, 4), (hit + 56, 0), (END, 0))
-    slap = keyed((0, 0), (42, 0, "out"), (47, -14), (56, 0), (END, 0))
+    fold = t.live(sway(8, 1, 0.7))
+    dome = come(t, (0, 0), (10, 0), (up - 1, 54, "out"), (up + 8, -20), (up + 28, 8), (hit - 2, 4, "out"), (hit + 6, -36), (hit + 18, 16), (hit + 32, -8), (hit + 48, 0), (END, 0))
+    sides = come(t, (0, 0), (hit, 0, "out"), (hit + 9, 26), (hit + 24, -8), (hit + 40, 4), (hit + 56, 0), (END, 0))
 
     def humps(f, x):
         def g(x0, w):
             return math.exp(-((x - x0) / w) ** 2)
-        return dome(f) * g(lerp(286, 236, swell(f, up + 10, hit)), 84) + sides(f) * (g(88, 60) + g(396, 60)) + slap(f) * g(280, 60)
-    sea(t, "sea back", 396, 10, 2, 0.7, enamel("#1c6fc4"), deep=44, x0=30, x1=482, foam=False, swell_=lambda f, x: 1.15 * humps(f, x), step=pace, m=8)
+        return dome(f) * g(lerp(286, 236, swell(f, up + 10, hit)), 84) + sides(f) * (g(88, 60) + g(396, 60))
+
+    def tear(l, _n):
+        drop(l, 0.86)
+    # The water comes out of one spot and spreads.
+    wells = keyed((0, 0.0, "out"), (14, 1), (END, 1))
+    pool = t.null("water", pivot=(272, 440), s=B(lambda f: (100 * wells(f), 100 * wells(f) ** 1.5 * (1 + 0.16 * (settle(f, 9, 1, 20, 0.11) if f > 9 else 0))), 2) if t.enters else (100, 100))
+    waves = pace if t.enters else 9
+    sea(t, "sea back", 396, 7, 2, 0.7, enamel("#1c6fc4"), deep=44, x0=30, x1=482, foam=False, parent=pool, swell_=(lambda f, x: 1.15 * humps(f, x)) if t.enters else None, step=waves, m=8, cycles=1)
     deep_ = ("#e4f6ff", "#8fd3ff", "#2f8fe0")
-    crown(t, "crown back", 240, 398, hit - 1, 40, 176, 262, 6, seed=4, wide=0.2, low=0.3, tint=deep_)
-    crown(t, "slap back", 262, 398, 43, 26, 92, 92, 5, seed=9, tint=deep_)
-    crown(t, "burst back", 292, 398, up - 3, 34, 128, 130, 5, seed=11, tint=deep_)
+    if t.enters:
+        crown(t, "crown back", 240, 398, hit - 1, 40, 176, 262, 6, seed=4, wide=0.2, low=0.3, tint=deep_)
+        crown(t, "burst back", 292, 398, up - 3, 34, 128, 130, 5, seed=11, tint=deep_)
+        # Water runs off it while it hangs, and flies wide when it falls; behind it, so that nothing crosses the face.
+        burst(t, None, (268, 372), 7, up + 1, tear, power=230, spread_=130, dur=36, fall=0.9, seed=2, stagger=1.2, turn=0, grow=1.1)
+        for side in (-1, 1):
+            burst(t, None, (240 + side * 150, 396), 5, hit + 1, tear, power=230, up=0.6, spread_=40, dur=38, fall=0.9, seed=8 + side, stagger=0.7, turn=0, grow=1.2, lead=-90 + side * 1)
 
     # What is under water is not seen below the bowl of the sea.
     bowl = Path([(-60, -200) * 3, (572, -200) * 3, (572, 404) * 3, (492, 404, 492, 404, 486, 460), (256, 484, 360, 484, 152, 484), (20, 404, 26, 460, 20, 404), (-60, 404) * 3])
 
-    def place(layer):
-        return posed(layer, A, d=lambda f: (X(f) - A[0], Y(f) - A[1]), r=turn, k=lambda f: 0.92 - 0.02 * during(f, up, hit + 20, 20), step=pace,
-                     squash=lambda f: 0.12 * settle(f, hit + 5, 1, 24, 0.07) * calm(f) * (1 if f > hit + 5 else smooth((f - hit) / 5)) - 0.05 * during(f, 4, 22) - 0.09 * during(f, up - 2, 80, 10))
+    def flat(f):
+        if not t.enters:
+            return 0.0
+        return 0.12 * settle(f, hit + 5, 1, 24, 0.07) * calm(f) * (1 if f > hit + 5 else smooth((f - hit) / 5)) - 0.09 * during(f, up - 2, 48, 10)
 
     def bent(c):
         """The body's own bend: positive lifts the nose and the tail."""
@@ -327,8 +336,14 @@ def whale(t):
             p = bent(bend(f))(x, y)
             return p[0] - x, p[1] - y
         return dict(pivot=(x, y), d=B(off, pace), r=B(lambda f: -math.degrees((x - A[0]) * bend(f) / 200), pace))
+
+    def near_(f, p):
+        """Whole pixels do for what flies past, not for what floats."""
+        return whole(p) if t.enters and f < 118 else p
+
     HULL = spline((50, 300), (66, 222), (136, 166), (232, 156), (320, 186), (384, 212), (428, 186, 0), (454, 198, 0), (430, 262), (386, 340), (300, 400), (176, 404), (82, 366))
     side_ = ((96, 325), (150, 330), (212, 324), (284, 326), (342, 337))
+
     over = ((92, 212), (146, 184), (232, 176), (326, 208), (398, 270))
 
     def line(u, low=0.0):
@@ -339,16 +354,17 @@ def whale(t):
     def belly(f):
         h, p = HULL.pts, line(roll(f))
         back = Path([h[9], h[10], h[11], h[12], h[0]], False)
-        return whole(join(back, spline(h[0][:2], *p, h[9][:2], closed=False)).map(bent(bend(f))))
-    l = t.layer("whale").clip(bowl)
-    g = place(l)
-    hull = Morph(once(lambda f: whole(HULL.map(bent(bend(f))))), pace)
-    # The far fin shows only when the belly does.
+        return near_(f, join(back, spline(h[0][:2], *p, h[9][:2], closed=False)).map(bent(bend(f))))
+    l = t.layer("whale", ip=up - 4 if t.enters else 0).clip(bowl)
+    g = posed(l, A, d=lambda f: (X(f) - A[0], Y(f) - A[1]), r=turn, k=lambda f: 0.92 - (0.02 * during(f, up, hit + 20, 20) if t.enters else 0), step=pace, squash=flat)
+    hull = Morph(once(lambda f: near_(f, HULL.map(bent(bend(f))))), pace)
     fin_ = spline((236, 322), (286, 320), (318, 366), (326, 420, 0), (268, 402), (236, 356))
-    far = g.group(o=B(lambda f: 100 if roll(f) > 0.12 else 0, 1)).group(**rides(196, 380)).group(
-        pivot=(196, 380), r=B(lambda f: 34 + 24 * math.sin(f * 0.30), pace), s=B(lambda f: (100, 100 * clamp(roll(f) * 1.5, 0.05)), pace))
-    part(far, fin_.move(-66, 44), enamel("#2464c4"), w=6, edge=5)
-    tail_ = g.group(**rides(436, 204)).group(pivot=(440, 200), r=B(beat, pace))
+    if t.enters:
+        # The far fin shows only when the belly does.
+        far = g.group(o=B(lambda f: 100 if roll(f) > 0.12 else 0, 1)).group(**rides(196, 380)).group(
+            pivot=(196, 380), r=B(lambda f: 34 + 24 * math.sin(f * 0.30), pace), s=B(lambda f: (100, 100 * clamp(roll(f) * 1.5, 0.05)), pace))
+        part(far, fin_.move(-66, 44), enamel("#2464c4"), w=6, edge=5)
+    tail_ = g.group(**rides(436, 204)).group(pivot=(440, 200), r=B(beat, pace), s=B(lambda f: (100, 100 - fold(f)), pace))
     flukes = Path([(441, 212, 424, 204, 458, 204), (500, 106, 496, 168, 500, 84), (442, 144, 462, 92, 428, 96), (366, 122, 384, 88, 372, 176)])
     part(tail_, flukes, blue, w=6, edge=6, skirt=17)
     tail_.stroke(spline((441, 158), (438, 178), (441, 194), closed=False), blue.dark, 6, o=70)
@@ -357,54 +373,66 @@ def whale(t):
     g.stroke(hull, blue.dark, 17)
     g.fill(hull, lin((120, 160), (330, 400), "#7cc0ff", "#3f8cf0", "#2a6cd6", "#1c4fae"))
     # Light on its back goes over the top as it turns its belly to us.
-    slide = g.group(d=B(lambda f: (-8 * roll(f), -64 * roll(f)), pace), o=B(lambda f: 100 * (1 - clamp(roll(f) * 2.2)), pace), pivot=(200, 170), s=B(lambda f: (100, 100 - 60 * roll(f)), pace))
-    slide.fill(Morph(lambda f: whole(spline((72, 254), (140, 180), (222, 175), (295, 208), (212, 203), (137, 219)).map(bent(bend(f)))), slow), lin((95, 190), (272, 228), (0, "#b3ffff", 0.88), (1, "#68d3ff", 0.03)))
+    slide = g.group(d=B(lambda f: (-8 * roll(f), -64 * roll(f)), pace), o=B(lambda f: 100 * (1 - clamp(roll(f) * 3 - 0.3)), pace), pivot=(200, 170), s=B(lambda f: (100, 100 - 60 * roll(f)), pace))
+    slide.fill(Morph(lambda f: near_(f, spline((72, 254), (140, 180), (222, 175), (295, 208), (212, 203), (137, 219)).map(bent(bend(f)))), slow), lin((95, 190), (272, 228), (0, "#b3ffff", 0.88), (1, "#68d3ff", 0.03)))
     for dx, dy, r in ((116, 244, 11), (140, 230, 6), (103, 273, 5)):
         slide.fill(ell(dx, dy, r, r*0.55, -34), "#defdff", o=82)
     for x, y, r in ((300, 226, 9), (330, 250, 6), (270, 204, 6), (362, 262, 5)):
         slide.fill(ell(x, y, r, r * 0.8), "#9ad4ff", o=80)
-    g.stroke(Morph(once(lambda f: whole(hull.at(f).inset(8))), pace), lin((90, 150), (330, 330), (0, "#e6f6ff", 1), (0.5, "#e6f6ff", 0.2), (1, "#e6f6ff", 0)), 7)
+    g.stroke(Morph(once(lambda f: near_(f, hull.at(f).inset(8))), pace), lin((90, 150), (330, 330), (0, "#e6f6ff", 1), (0.5, "#e6f6ff", 0.2), (1, "#e6f6ff", 0)), 7)
     g.fill(Morph(belly, pace), lin((200, 200), (220, 410), "#ffffff", "#e6f4ff", "#9cc4ee"))
     for low in (0.26, 0.5, 0.74):
-        g.stroke(Morph(lambda f, low=low: whole(spline((lerp(60, 70, low), lerp(310, 348, low)), *line(roll(f), low)[1:4], closed=False).map(bent(bend(f)))), slow), "#6b9fd6", 5, o=70)
-    g.stroke(Morph(lambda f: whole(spline((52, 304), *line(roll(f)), (384, 340), closed=False).map(bent(bend(f)))), pace), blue.dark, 7)
+        g.stroke(Morph(lambda f, low=low: near_(f, spline((lerp(60, 70, low), lerp(310, 348, low)), *line(roll(f), low)[1:4], closed=False).map(bent(bend(f)))), slow), "#6b9fd6", 5, o=70)
+    g.stroke(Morph(lambda f: near_(f, spline((52, 304), *line(roll(f)), (384, 340), closed=False).map(bent(bend(f)))), pace), blue.dark, 7)
     g.stroke(hull, lin((60, 160), (440, 400), *blue.line), 8)
     # The face goes up and round with the roll.
     face = g.group(**rides(180, 290)).group(pivot=(180, 280), d=B(lambda f: (-10 * roll(f), -106 * roll(f)), pace), s=B(lambda f: (100, 100 - 34 * roll(f)), pace))
     face.stroke(spline((128, 329), (158, 322), (180, 300), closed=False), blue.dark, 7)
-    wide = keyed((0, 1), (6, 1), (12, 1.22), (24, 1.05), (30, 0.1), (up - 3, 0.1), (up + 3, 1.05), (88, 1.05), (94, 1.35), (hit - 3, 1.35), (hit + 2, 0.07), (hit + 10, 0.07), (hit + 16, 1.0), (END, 1))
-    blink = (lambda f: 1 - 0.93 * during(f, 160, 171, 4))
-    glad = (lambda f: 68 <= f < 90 or blow + 3 <= f < blow + 26)
-    look = keyed((0, 0), (8, -5), (28, -4), (up, 0), (END, 0))
-    gaze(face, 190, 280, 18, blue.dark, lambda f: wide(f) * blink(f), B(lambda f: (look(f), 0.8 * abs(look(f)) - 3 * during(f, blow - 8, blow + 30)), 3), glad)
+    if t.enters:
+        wide = keyed((0, 0.1), (up - 3, 0.1), (up + 3, 1.05), (56, 1.05), (62, 1.35), (hit - 3, 1.35), (hit + 2, 0.07), (hit + 10, 0.07), (hit + 16, 1.0), (END, 1))
+        glad = (lambda f: 36 <= f < 58 or blow + 3 <= f < blow + 28)
+        look = (lambda f: (0, -3 * during(f, blow - 8, blow + 34)))
+    else:
+        wide = (lambda f: 1 - 0.93 * during(f, 76, 87, 4))
+        glad = None
+        look = (lambda f: (-4 * during(f, 24, 70, 8), -2.5 * during(f, 24, 70, 8)))
+    gaze(face, 190, 280, 18, blue.dark, wide, B(look, 3), glad)
     face.stroke(arc(190, 252, 20, 9, 200, 330, 3), blue.dark, 6)
     face.fill(ell(146, 300, 15, 8), "#ff9fb8", o=75)
-    near = g.group(**rides(256, 330)).group(pivot=(256, 330), d=B(lambda f: (0, -92 * roll(f)), pace),
-                                            r=B(lambda f: -8 + 13 * math.sin(TAU * 2 * f / END) * (1 - during(f, 20, 130)) + 26 * during(f, 26, 52) - 50 * during(f, up + 4, hit, 12) + 16 * math.sin(f * 0.3) * during(f, 66, hit) - 30 * settle(f, hit + 4, 1, 22, 0.07) * calm(f), pace))
+    rows = add(come(t, (0, 0), (up + 4, 0), (up + 16, -50), (hit - 6, -50), (hit + 4, -30), (hit + 15, 24), (hit + 28, -12), (hit + 42, 5), (hit + 56, 0), (END, 0)), t.live(sway(11, 1, 0.3)),
+               (lambda f: 16 * math.sin(f * 0.3) * during(f, 34, hit)) if t.enters else (lambda f: 0))
+    near = g.group(**rides(256, 330)).group(pivot=(256, 330), d=B(lambda f: (0, -92 * roll(f)), pace), r=B(lambda f: -8 + rows(f), pace))
     part(near, fin_, blue, w=6, edge=5)
-    # The fountain sinks as it breathes in; after the leap it blows for joy.
-    tall = keyed((0, 1), (4, 1.06), (15, 0.0), (blow, 0.0, "out"), (blow + 9, 1.78), (blow + 22, 0.86), (blow + 34, 1.12), (blow + 45, 1), (END, 1))
-    jet = g.group(**rides(206, 160)).group(pivot=(206, 164), s=B(lambda f: (100 * clamp(0.35 + 0.65 * tall(f), 0, 1.1), 100 * tall(f) * (1 + 0.05 * math.sin(TAU * 4 * f / END))), 3), o=B(lambda f: 100 if tall(f) > 0.03 else 0, 1))
+    # The fountain: after the leap it blows for joy, and then it goes on softly.
+    tall = come(t, (0, 0.0), (blow, 0.0, "out"), (blow + 9, 1.78), (blow + 22, 0.86), (blow + 34, 1.12), (blow + 45, 1), (END, 1))
+    lives = t.live(lambda f: math.sin(TAU * 2 * f / END))
+    jet = g.group(**rides(206, 160)).group(pivot=(206, 164), s=B(lambda f: (100 * clamp(0.35 + 0.65 * tall(f), 0, 1.1) * (1 - 0.035 * lives(f)), 100 * tall(f) * (1 + 0.07 * lives(f))), 3 if t.enters else 8),
+                                           o=B(lambda f: 100 if tall(f) > 0.03 else 0, 1) if t.enters else 100)
+    if not t.enters:
+        # A few drops fall off its ends on to the back.
+        for n, (side, a) in enumerate(((-1, 14), (1, 52), (-1, 96), (1, 134))):
+            q = jet.group(d=B(lambda f, a=a, side=side: (206 + side * (66 + 5 * clamp((f - a) / 30)), 112 + 58 * clamp((f - a) / 30) ** 2), 5, a, a + 30),
+                          s=B(lambda f, a=a: (100 * smooth((f - a) / 7) * (1 - smooth((f - a - 25) / 5)),) * 2, 3, a, a + 30), o=B(lambda f, a=a: 100 if a < f < a + 30 else 0, 1))
+            drop(q, 0.62)
     for s in (-1, 1):
         p = Path([(206 - s * 7, 162, 206 - s * 7, 162, 206 - s * 6, 112), (206 + s * 40, 60, 206 + s * 8, 62, 206 + s * 72, 58), (206 + s * 84, 104, 206 + s * 86, 80, 206 + s * 84, 122),
                   (206 + s * 62, 100, 206 + s * 66, 120, 206 + s * 62, 86), (206 + s * 40, 88, 206 + s * 52, 82, 206 + s * 20, 92), (206 + s * 9, 162, 206 + s * 11, 120, 206 + s * 9, 162)])
         jet.stroke(p, water_.dark, 14)
         jet.fill(p, lin((206, 50), (206, 162), "#ffffff", "#bfeaff", "#5cc0ff"))
-    ball = drops(9.5, "#8fd8ff")
-    burst(t, None, (204, 74), 5, blow + 5, ball, power=92, spread_=210, dur=40, fall=1.5, seed=6, stagger=0.8, turn=0)
-    # Water runs off it while it hangs, and flies wide when it falls.
-    burst(t, None, (268, 372), 7, up + 1, ball, power=200, spread_=150, dur=46, fall=1.1, seed=2, stagger=1.2, turn=0, grow=1.1)
-    for side in (-1, 1):
-        burst(t, None, (240 + side * 140, 404), 5, hit + 1, ball, power=250, up=0.6, spread_=62, dur=42, fall=0.9, seed=8 + side, stagger=0.7, turn=0, grow=1.25, lead=-90 + side * 4)
-    crown(t, "crown", 240, 420, hit, 38, 180, 232, 7, seed=7, wide=0.16, low=0.2)
-    crown(t, "burst", 288, 418, up - 2, 32, 108, 92, 5, seed=3)
-    crown(t, "slap", 262, 416, 44, 22, 80, 48, 4, seed=5)
-    sea(t, "sea", 414, 12, 2, 0.0, enamel("#2f9be8"), deep=54, x0=14, x1=498, swell_=humps, step=pace)
-    fo = t.layer("foam")
-    for i, (x, y, r) in enumerate(((112, 444, 8), (196, 466, 6), (310, 450, 9), (406, 458, 6))):
-        fo.group(pivot=(x, y), d=B(lambda f, i=i: (9 * math.sin(TAU * (f / END + i * 0.2)), 4 * math.sin(TAU * (2 * f / END + i * 0.3))), 9)).stroke(ell(x, y, r), "#e8f7ff", 4, o=85)
-    spark(t, 116, 246, 0, 40, dur=26)
-    spark(t, 330, 226, 148, 36, dur=30)
+        jet.stroke(spline((206 + s * 5, 150), (206 + s * 14, 98), (206 + s * 42, 73), (206 + s * 68, 86), closed=False), "#ffffff", 4, o=80)
+    if t.enters:
+        burst(t, None, (204, 74), 5, blow + 5, tear, power=92, spread_=210, dur=40, fall=1.5, seed=6, stagger=0.8, turn=0)
+        crown(t, "crown", 240, 420, hit, 36, 180, 206, 7, seed=7, wide=0.16, low=0.14)
+        crown(t, "burst", 288, 418, up - 2, 32, 108, 92, 5, seed=3)
+    front = sea(t, "sea", 414, 9, 2, 0.0, enamel("#2f9be8"), deep=54, x0=14, x1=498, parent=pool, swell_=humps if t.enters else None, step=waves, cycles=1)
+    # Light in the water: strokes that slide along under the crest.
+    for i, (x, y, w) in enumerate(((104, 452, 26), (212, 470, 34), (330, 456, 24), (408, 462, 18))):
+        front.group(d=B(lambda f, i=i: (10 * math.sin(TAU * (f / END + i * 0.23)), 3 * math.sin(TAU * (f / END + 0.25 + i * 0.23))), 15)).stroke(
+            spline((x - w, y + 1), (x, y - 5), (x + w, y + 1), closed=False), "#bfeaff", 6, o=62)
+    if t.enters:
+        spark(t, 330, 226, 128, 36, dur=30)
+    else:
+        spark(t, 116, 246, 40, 36, dur=30)
 
 
 def crate(g, view, e, step=2):
