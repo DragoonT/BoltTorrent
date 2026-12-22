@@ -11,11 +11,11 @@ use gpui_kit::{
 };
 
 use crate::{
-    api::{Kind, Snapshot, Torrent},
+    api::{Kind, Snapshot, StateName, Torrent},
     format::{bytes, percent, ratio, speed},
     i18n::L,
     model::{AppModel, UiEvent},
-    present::state_word,
+    present::{self, state_word},
     theme::{self, KeyStop as _, Palette, glyph},
     views::{
         classic::many::Sum,
@@ -121,11 +121,15 @@ fn run(
     move |this, _, _, cx| row_actions::run(&this.model, what, None, cx)
 }
 
-/// How long the last of them still takes at the speeds of now; None while one of them stands.
+/// How long all of them still take; None while one of them stands and nobody but its person or a
+/// peer moves it.
 fn all_done_in(list: &[&Torrent]) -> Option<u64> {
-    let mut left = list.iter().filter(|t| t.kind == Kind::Intake && !t.finished).peekable();
-    left.peek()?;
-    left.map(|t| t.eta_secs.filter(|_| t.down_bps > 0)).try_fold(0, |a, e| Some(a.max(e?)))
+    let comes = |t: &Torrent| match t.state {
+        StateName::Downloading => t.down_bps > 0 && t.eta_secs.is_some(),
+        state => state == StateName::Queued,
+    };
+    let mut left = list.iter().filter(|t| t.kind == Kind::Intake && !t.finished);
+    left.all(|t| comes(t)).then(|| present::all_done_in(list.iter().copied())).flatten()
 }
 
 impl DetailsView {
@@ -451,7 +455,6 @@ impl DetailsView {
 mod tests {
     use super::*;
     use crate::{
-        api::StateName,
         i18n::{Lang, TEST_LOCK, set_lang},
         views::list::sort::tests::torrent,
     };
@@ -487,6 +490,7 @@ mod tests {
         let of = |eta: Option<u64>, down| {
             let mut t = torrent("a", Kind::Intake, StateName::Downloading);
             (t.eta_secs, t.down_bps) = (eta, down);
+            (t.selected_bytes, t.progress_bytes) = (300, 0);
             t
         };
         assert_eq!(all_done_in(&[&of(Some(60), 5), &of(Some(4000), 5)]), Some(4000));
@@ -495,5 +499,13 @@ mod tests {
         done.finished = true;
         assert_eq!(all_done_in(&[&of(Some(60), 5), &done]), Some(60));
         assert_eq!(all_done_in(&[&done]), None);
+        let mut waits = of(None, 0);
+        waits.state = StateName::Queued;
+        assert_eq!(all_done_in(&[&of(Some(60), 5), &waits]), Some(120), "its turn comes after");
+        // The queue's tile, of the same ones, says the same.
+        let queue = crate::views::tablo::glance::Queue::of([&of(Some(60), 5), &waits]);
+        assert_eq!(queue.eta, Some(120));
+        waits.state = StateName::Paused;
+        assert_eq!(all_done_in(&[&of(Some(60), 5), &waits]), None, "a paused one never ends");
     }
 }

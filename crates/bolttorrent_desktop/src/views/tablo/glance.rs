@@ -30,23 +30,21 @@ pub struct Queue {
     /// Bytes of those that run and wait: here already, and all of them.
     pub have: u64,
     pub want: u64,
-    /// Seconds left at today's speed.
+    /// Seconds left at the speeds of now (`present::all_done_in`).
     pub eta: Option<u64>,
 }
 
 impl Queue {
-    pub fn of<'a>(list: impl IntoIterator<Item = &'a Torrent>) -> Self {
-        let (mut q, mut rate) = (Queue::default(), 0u64);
+    pub fn of<'a>(list: impl IntoIterator<Item = &'a Torrent, IntoIter: Clone>) -> Self {
+        let list = list.into_iter();
+        let mut q = Queue { eta: crate::present::all_done_in(list.clone()), ..Queue::default() };
         for t in list {
             if t.finished {
                 q.done = true;
                 continue;
             }
             match t.state {
-                StateName::Downloading => {
-                    q.running += 1;
-                    rate += t.down_bps;
-                }
+                StateName::Downloading => q.running += 1,
                 StateName::Queued => q.waiting += 1,
                 StateName::Paused => {
                     q.paused += 1;
@@ -57,8 +55,6 @@ impl Queue {
             q.want += t.selected_bytes;
             q.have += t.progress_bytes.min(t.selected_bytes);
         }
-        let left = q.want - q.have;
-        q.eta = (rate > 0 && left > 0).then(|| left / rate);
         q
     }
 
@@ -270,6 +266,10 @@ mod tests {
         assert_eq!(q.captions(3), ["качается 1 · ждёт 1", "качается 1"]);
         assert_eq!(q.left().unwrap(), ("14".into(), ["мин осталось", "мин"]));
         assert_eq!(q.progress().unwrap().0, 0.2);
+        let mut lone = of(Downloading, 500, 1);
+        lone.eta_secs = Some(5600);
+        let q2 = Queue::of(&[of(Downloading, 400, 9), lone]);
+        assert_eq!(q2.left().unwrap().0, "1:33", "no sooner than the slowest row says of itself");
         let slow = Queue { eta: Some(26 * 3600 + 300), ..q };
         assert_eq!(slow.left().unwrap().0, "26:05");
         let slower = Queue { eta: Some(9 * 86_400), ..q };

@@ -331,6 +331,29 @@ pub fn no_time_left(t: &Torrent) -> bool {
         )
 }
 
+/// Seconds until all of `list` that runs or waits its turn is here, at the speeds of now: what the
+/// queue's tile, the mini window and the panel of several picked say. No sooner than the slowest
+/// of them says of itself in the list, and no sooner than all that is to come takes at their speeds
+/// together (the rest of the queue comes after those that run). None while nothing comes in.
+pub fn all_done_in<'a>(list: impl IntoIterator<Item = &'a Torrent>) -> Option<u64> {
+    let (mut left, mut rate, mut slowest) = (0u128, 0u128, 0u64);
+    for t in list.into_iter().filter(|t| t.kind == Kind::Intake && !t.finished) {
+        match t.state {
+            StateName::Downloading => {
+                rate += u128::from(t.down_bps);
+                slowest = slowest.max(t.eta_secs.filter(|_| t.down_bps > 0).unwrap_or(0));
+            }
+            StateName::Queued => {}
+            _ => continue,
+        }
+        left += u128::from(t.selected_bytes.saturating_sub(t.progress_bytes));
+    }
+    if left == 0 || rate == 0 {
+        return None;
+    }
+    Some(u64::try_from(left.div_ceil(rate)).unwrap_or(u64::MAX).max(slowest))
+}
+
 /// A check that reads nothing now, as the details say it: the word, then what follows. The same
 /// words in Tablo's status line and under Classic's bars.
 pub fn check_aside(t: &Torrent) -> Option<(&'static str, &'static str)> {
