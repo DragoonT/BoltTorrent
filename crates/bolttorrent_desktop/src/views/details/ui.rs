@@ -342,7 +342,7 @@ pub fn popup_item(
         .items_center()
         .gap(px(8.))
         .px(px(8.))
-        .py(px(5.))
+        .min_h(theme::menu_line(p))
         .rounded(theme::r(5.))
         .text_color(p.text)
         .when(live, |d| {
@@ -355,7 +355,7 @@ pub fn popup_item(
             div()
                 .w(px(14.))
                 .flex_shrink_0()
-                .when(on, |s| s.child(icon(glyph::CHECK, 12.).text_color(p.k))),
+                .when(on, |s| s.child(icon(glyph::CHECK, 12.).text_color(p.k_text()))),
         )
         .child(div().flex_1().whitespace_nowrap().child(label.to_owned()))
 }

@@ -4,7 +4,7 @@
 
 use std::{cell::Cell, rc::Rc};
 
-use gpui_kit::component::menu::{PopupMenu, PopupMenuItem};
+use gpui_kit::component::menu::PopupMenu;
 use gpui_kit::{
     Anchor, AnyElement, App, Bounds, Context, DismissEvent, Entity, FocusHandle,
     Focusable as _, InteractiveElement as _, IntoElement, ParentElement as _, Pixels, Point,
@@ -113,7 +113,7 @@ pub fn build(
             for (label, k, on) in choices {
                 let m = model.clone();
                 menu = menu.item(
-                    PopupMenuItem::new(label)
+                    theme::menu_item(label)
                         .checked(on)
                         .icon(theme::menu_icon(None, on))
                         .on_click(move |_, _, cx| {
@@ -125,7 +125,7 @@ pub fn build(
         }
         let m = model.clone();
         menu.item(
-            PopupMenuItem::new(L("Speed settings…", "Настройки скорости…"))
+            theme::menu_item(L("Speed settings…", "Настройки скорости…"))
                 .icon(theme::menu_icon(Some("gauge"), false))
                 .on_click(move |_, _, cx| {
                     m.update(cx, |m, cx| {

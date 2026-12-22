@@ -141,3 +141,20 @@ fn the_card_of_keys_counts_the_tabs(cx: &mut TestAppContext) {
     let mut w = open_with(cx, Look::Tablo, Scenario::Normal, split(air_on()), StartOptions::default());
     assert!(offered(&mut w, "Ctrl+1 / 2 / 3"));
 }
+
+/// The menus of a look have lines of one height: the list's order and a row's menu, the tiles',
+/// the speed, a menu in Search. Tablo's are roomy, Classic's are as high as gpui-kit's.
+#[gpui_kit::test]
+fn menus_have_lines_of_one_height(cx: &mut TestAppContext) {
+    let mut w = plain(cx, Look::Tablo);
+    let line = w.cx.update(|_, cx| crate::theme::menu_line(&crate::theme::colors(cx)));
+    assert_eq!(line, px(32.));
+    // «Потом: ничего»: a title and four choices.
+    w.click_at("hero-after");
+    w.frames(2);
+    let menu = at(&mut w, "hero-menu").size.height;
+    assert!(menu > 4. * line && menu < 6. * line, "{menu:?}");
+    let mut w = plain(cx, Look::Classic);
+    let line = w.cx.update(|_, cx| crate::theme::menu_line(&crate::theme::colors(cx)));
+    assert!(line < px(25.) && line > px(22.), "{line:?}");
+}

@@ -197,7 +197,7 @@ pub fn layer<V: 'static>(
                 .items_center()
                 .gap(px(10.))
                 .px(px(10.))
-                .py(px(6.))
+                .min_h(theme::menu_line(p))
                 .rounded(theme::r(5.))
                 .text_color(fg)
                 .when(popup.hi == Some(i), |d| d.bg(hover))

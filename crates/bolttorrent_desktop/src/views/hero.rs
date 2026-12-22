@@ -25,7 +25,7 @@ use std::{
     time::UNIX_EPOCH,
 };
 
-use gpui_kit::component::menu::{PopupMenu, PopupMenuItem};
+use gpui_kit::component::menu::PopupMenu;
 use gpui_kit::{
     AnyElement, Bounds, ClickEvent, Context, DismissEvent, DispatchPhase, Div, DragMoveEvent, Entity,
     FocusHandle, Focusable as _, FontWeight, Hsla, InteractiveElement as _, IntoElement,
@@ -583,7 +583,8 @@ impl HeroView {
         for span in ChartSpan::ALL {
             let m = model.clone();
             menu = menu.item(
-                PopupMenuItem::new(span_name(span))
+                theme::menu_item(span_name(span))
+                    .icon(theme::menu_icon(None, span == now))
                     .checked(span == now)
                     .on_click(move |_, _, cx| {
                         m.update(cx, |m, cx| m.set_chart(ChartAt::Tile, Some(span), cx))
@@ -661,19 +662,20 @@ impl HeroView {
         let menu = PopupMenu::build(window, cx, move |mut menu, _, _| {
             let (m1, m2, m3) = (model.clone(), model.clone(), model.clone());
             if t == Tile::Speed {
-                menu = menu.label(L("Chart for", "График за"));
+                menu = menu.item(theme::menu_title(L("Chart for", "График за")));
                 menu = Self::span_items(menu, &model, now).separator();
             }
-            menu.label(t.name())
+            let blank = || theme::menu_icon(None, false);
+            menu.item(theme::menu_title(t.name()))
                 .item(
-                    PopupMenuItem::new(L("Hide this tile", "Скрыть плитку")).on_click(
+                    theme::menu_item(L("Hide this tile", "Скрыть плитку")).icon(blank()).on_click(
                         move |_, _, cx| {
                             m1.update(cx, |m, cx| m.edit_layout(|l| l.tablo.toggle_tile(t), cx))
                         },
                     ),
                 )
                 .item(
-                    PopupMenuItem::new(L("Hide the row of tiles", "Скрыть ряд плиток")).on_click(
+                    theme::menu_item(L("Hide the row of tiles", "Скрыть ряд плиток")).icon(blank()).on_click(
                         move |_, _, cx| {
                             m2.update(cx, |m, cx| m.edit_layout(|l| l.tablo.hero = false, cx))
                         },
@@ -681,7 +683,7 @@ impl HeroView {
                 )
                 .separator()
                 .item(
-                    PopupMenuItem::new(L("Layout settings…", "Настроить раскладку…")).on_click(
+                    theme::menu_item(L("Layout settings…", "Настроить раскладку…")).icon(blank()).on_click(
                         move |_, _, cx| {
                             m3.update(cx, |m, cx| {
                                 m.open_settings(true, Some(SettingsSection::Layout), cx)
@@ -707,11 +709,12 @@ impl HeroView {
     ) {
         let model = self.model.clone();
         let menu = PopupMenu::build(window, cx, move |mut menu, _, _| {
-            menu = menu.label(L("When the queue is done", "Когда очередь скачается"));
+            menu = menu.item(theme::menu_title(L("When the queue is done", "Когда очередь скачается")));
             for v in [AfterDone::Nothing, AfterDone::Sleep, AfterDone::Shutdown, AfterDone::Quit] {
                 let m = model.clone();
                 menu = menu.item(
-                    PopupMenuItem::new(after_menu_label(v))
+                    theme::menu_item(after_menu_label(v))
+                        .icon(theme::menu_icon(None, v == now))
                         .checked(v == now)
                         .on_click(move |_, _, cx| m.update(cx, |m, cx| m.set_after_done(v, cx))),
                 );

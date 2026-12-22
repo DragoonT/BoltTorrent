@@ -10,7 +10,7 @@
 //! copies stand for it.
 
 use chrono::{Datelike as _, Days, Months, NaiveDate};
-use gpui_kit::component::menu::{PopupMenu, PopupMenuItem};
+use gpui_kit::component::menu::PopupMenu;
 use gpui_kit::{
     AnyElement, Context, DismissEvent, Div, Entity, FontWeight, Hsla,
     InteractiveElement as _, IntoElement as _, ParentElement as _, Pixels, Point,
@@ -321,7 +321,8 @@ impl StatsView {
                 } else {
                     title(month)
                 };
-                menu = menu.item(PopupMenuItem::new(label).checked(month == shown).on_click(
+                let tick = theme::menu_icon(None, month == shown);
+                menu = menu.item(theme::menu_item(label).icon(tick).checked(month == shown).on_click(
                     move |_, _, cx| {
                         let _ = me.update(cx, |this, cx| {
                             this.month.month = Some(month);

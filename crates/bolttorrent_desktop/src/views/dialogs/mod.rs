@@ -1130,9 +1130,9 @@ impl Menus {
 /// What picking a choice does.
 pub type OnPick<V> = Rc<dyn Fn(&mut V, usize, &mut Window, &mut Context<V>)>;
 
-/// The height of a select's list of `n` choices (rows of 28, padding 4, border 1).
-fn list_height(n: usize) -> f32 {
-    n as f32 * 28. + 10.
+/// The height of a select's list of `n` choices (its lines, padding 4, border 1).
+fn list_height(n: usize, p: &Palette) -> f32 {
+    n as f32 * theme::menu_line(p).as_f32() + 10.
 }
 
 /// Whether a list `list_h` tall under a box at `b` would leave the window, while above it there
@@ -1173,7 +1173,7 @@ pub fn select<V: 'static>(
     let up = seen.get().is_some_and(|b| {
         opens_up(
             b,
-            list_height(choices.len()),
+            list_height(choices.len(), p),
             window.viewport_size().height.as_f32(),
         )
     });
@@ -1294,7 +1294,7 @@ pub fn select<V: 'static>(
                 div()
                     .id(SharedString::from(format!("{id}-opt-{i}")))
                     .debug_selector(move || format!("{id}-opt-{i}"))
-                    .h(px(28.))
+                    .h(theme::menu_line(p))
                     .px(px(8.))
                     .rounded(theme::r(5.))
                     .flex()
@@ -1645,8 +1645,8 @@ mod tests {
             origin: gpui_kit::point(px(100.), px(top)),
             size: gpui_kit::size(px(120.), px(30.)),
         };
-        let h = list_height(6);
-        assert_eq!(h, 178.);
+        // Tablo's lines at the text's own size: 32 px each.
+        let h = 6. * 32. + 10.;
         assert!(!opens_up(at(200.), h, 820.));
         assert!(opens_up(at(700.), h, 820.));
         // No room either way: it stays under the box (and the window keeps it inside).
