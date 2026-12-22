@@ -21,20 +21,12 @@ pub struct AddRequest {
 }
 
 impl Engine {
-    pub fn add_request(
-        &self,
-        req: AddRequest,
-    ) -> impl Future<Output = anyhow::Result<String>> + Send + 'static + use<> {
-        let sh = self.shared.clone();
-        self.on_rt(async move { Ok(sh.add_request(req).await?.0) })
+    pub fn add_request(&self, req: AddRequest) -> Answer<String> {
+        self.run(|sh| async move { Ok(sh.add_request(req).await?.0) })
     }
 
     /// Adds an Air torrent. The files must already be complete in the chosen folder.
-    pub fn add<P: AsRef<Path>, Q: AsRef<Path>>(
-        &self,
-        torrent_file: P,
-        folder: Q,
-    ) -> impl Future<Output = anyhow::Result<Analysis>> + Send + 'static + use<P, Q> {
+    pub fn add<P: AsRef<Path>, Q: AsRef<Path>>(&self, torrent_file: P, folder: Q) -> Answer<Analysis> {
         let req = AddRequest {
             source: Source::File(torrent_file.as_ref().to_owned()),
             kind: Kind::Air,
@@ -44,8 +36,7 @@ impl Engine {
             ratio_limit: None,
             opts: Default::default(),
         };
-        let sh = self.shared.clone();
-        self.on_rt(async move { sh.add_request(req).await?.1.context("missing Air analysis") })
+        self.run(|sh| async move { sh.add_request(req).await?.1.context("missing Air analysis") })
     }
 }
 

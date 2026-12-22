@@ -12,11 +12,10 @@ impl Engine {
         name: Option<String>,
         category: Option<String>,
         tags: Vec<String>,
-    ) -> impl Future<Output = anyhow::Result<()>> + Send + 'static + use<> {
-        let sh = self.shared.clone();
+    ) -> Answer<()> {
         let hash = hash.to_owned();
         // A download in automatic mode follows its new category (`placing.rs`).
-        self.on_rt(async move {
+        self.run(|sh| async move {
             let edit = TorrentMeta {
                 hash,
                 name,
@@ -28,36 +27,22 @@ impl Engine {
     }
 
     /// Replaces the categories. Torrents in a category that is gone lose their category.
-    pub fn set_categories(
-        &self,
-        categories: Vec<Category>,
-    ) -> impl Future<Output = anyhow::Result<()>> + Send + 'static + use<> {
-        let sh = self.shared.clone();
+    pub fn set_categories(&self, categories: Vec<Category>) -> Answer<()> {
         // Downloads in automatic mode follow a changed category folder (`placing.rs`).
-        self.on_rt(async move { sh.set_categories_following(categories).await })
+        self.run(|sh| async move { sh.set_categories_following(categories).await })
     }
 
     /// Renames a category with all that is filed under it: its torrents, the watched folders
     /// that use it and the categories inside it ("Films/Old" of "Films").
-    pub fn rename_category(
-        &self,
-        from: &str,
-        to: &str,
-    ) -> impl Future<Output = anyhow::Result<()>> + Send + 'static + use<> {
-        let sh = self.shared.clone();
+    pub fn rename_category(&self, from: &str, to: &str) -> Answer<()> {
         let (from, to) = (from.to_owned(), to.to_owned());
-        self.on_rt(async move { sh.rename_category(&from, &to).await })
+        self.run(|sh| async move { sh.rename_category(&from, &to).await })
     }
 
     /// Replaces the categories like [`Engine::set_categories`] and files torrents as `filed`
     /// says they were: what taking back the removal of a category needs.
-    pub fn restore_categories(
-        &self,
-        categories: Vec<Category>,
-        filed: Vec<Filed>,
-    ) -> impl Future<Output = anyhow::Result<()>> + Send + 'static + use<> {
-        let sh = self.shared.clone();
-        self.on_rt(async move { sh.restore_categories(categories, filed).await })
+    pub fn restore_categories(&self, categories: Vec<Category>, filed: Vec<Filed>) -> Answer<()> {
+        self.run(|sh| async move { sh.restore_categories(categories, filed).await })
     }
 }
 

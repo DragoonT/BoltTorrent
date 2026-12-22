@@ -28,19 +28,13 @@ pub(super) type Candidate = (String, Arc<DiskLayout>, Vec<u64>, Vec<u64>);
 impl Engine {
     /// The ending of unfinished files (`disk::INCOMPLETE_EXT` by default; `set_disk_options` says
     /// whether they get one). The unfinished files there are now are renamed within a second.
-    pub fn set_incomplete_suffix(
-        &self,
-        suffix: String,
-    ) -> impl Future<Output = anyhow::Result<()>> + Send + 'static + use<> {
+    pub fn set_incomplete_suffix(&self, suffix: String) -> Answer<()> {
         let suffix = suffix.trim().to_owned();
-        let checked = disk::validate_incomplete_suffix(&suffix);
-        let update = checked.map(|()| {
-            self.update_settings(move |s| {
-                s.incomplete_suffix = suffix;
-                Ok(())
-            })
-        });
-        async move { update?.await }
+        self.update_settings(move |s| {
+            disk::validate_incomplete_suffix(&suffix)?;
+            s.incomplete_suffix = suffix;
+            Ok(())
+        })
     }
 }
 

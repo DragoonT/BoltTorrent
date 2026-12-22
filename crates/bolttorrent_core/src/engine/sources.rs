@@ -109,8 +109,7 @@ impl Engine {
         source: Source,
         air_folder: Option<PathBuf>,
     ) -> anyhow::Result<Preview> {
-        let sh = self.shared.clone();
-        self.on_rt(async move { sh.preview(kind, source, air_folder).await })
+        self.run(|sh| async move { sh.preview(kind, source, air_folder).await })
             .await
     }
 

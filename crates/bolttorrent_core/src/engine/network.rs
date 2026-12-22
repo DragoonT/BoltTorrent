@@ -8,35 +8,18 @@ use super::{
 
 impl Engine {
     /// Saves the networking settings and restarts the affected session when they change.
-    pub fn set_network(
-        &self,
-        kind: Kind,
-        dht: bool,
-        utp: bool,
-        lsd: bool,
-        upnp: bool,
-    ) -> impl Future<Output = anyhow::Result<()>> + Send + 'static + use<> {
-        let sh = self.shared.clone();
-        self.on_rt(async move { sh.set_network(kind, dht, utp, lsd, upnp).await })
+    pub fn set_network(&self, kind: Kind, dht: bool, utp: bool, lsd: bool, upnp: bool) -> Answer<()> {
+        self.run(|sh| async move { sh.set_network(kind, dht, utp, lsd, upnp).await })
     }
 
-    pub fn set_ports(
-        &self,
-        air: Option<i64>,
-        intake: Option<i64>,
-    ) -> impl Future<Output = anyhow::Result<()>> + Send + 'static + use<> {
-        let sh = self.shared.clone();
-        self.on_rt(async move { sh.set_ports(air, intake).await })
+    pub fn set_ports(&self, air: Option<i64>, intake: Option<i64>) -> Answer<()> {
+        self.run(|sh| async move { sh.set_ports(air, intake).await })
     }
 
     /// Changes Intake's port alone (`set_ports` picks a new one for a port left out). Air keeps
     /// its port and its session.
-    pub fn set_intake_port(
-        &self,
-        port: i64,
-    ) -> impl Future<Output = anyhow::Result<()>> + Send + 'static + use<> {
-        let sh = self.shared.clone();
-        self.on_rt(async move { sh.set_intake_port(port).await })
+    pub fn set_intake_port(&self, port: i64) -> Answer<()> {
+        self.run(|sh| async move { sh.set_intake_port(port).await })
     }
 
     /// The ports of Air and Intake that config.toml sets: `set_ports` cannot change those.
@@ -58,31 +41,18 @@ impl Engine {
     /// Binds Air to the adapter called `name` (None: `interface` of config.toml). Saved. A
     /// running Air stops first and starts again on the new adapter; one that is not there yet
     /// is waited for, like any other.
-    pub fn set_air_adapter(
-        &self,
-        name: Option<String>,
-    ) -> impl Future<Output = anyhow::Result<()>> + Send + 'static + use<> {
-        let sh = self.shared.clone();
-        self.on_rt(async move { sh.set_air_adapter(name).await })
+    pub fn set_air_adapter(&self, name: Option<String>) -> Answer<()> {
+        self.run(|sh| async move { sh.set_air_adapter(name).await })
     }
 
-    pub fn set_intake_adapter(
-        &self,
-        name: Option<String>,
-    ) -> impl Future<Output = anyhow::Result<()>> + Send + 'static + use<> {
-        let sh = self.shared.clone();
-        self.on_rt(async move { sh.set_intake_adapter(name).await })
+    pub fn set_intake_adapter(&self, name: Option<String>) -> Answer<()> {
+        self.run(|sh| async move { sh.set_intake_adapter(name).await })
     }
 
     /// Protocol encryption of a session's peer connections ("prefer", "require", "allow"
     /// or "off"). Saved, and that session restarts when it changes.
-    pub fn set_encryption(
-        &self,
-        kind: Kind,
-        mode: EncryptionMode,
-    ) -> impl Future<Output = anyhow::Result<()>> + Send + 'static + use<> {
-        let sh = self.shared.clone();
-        self.on_rt(async move { sh.set_encryption(kind, mode).await })
+    pub fn set_encryption(&self, kind: Kind, mode: EncryptionMode) -> Answer<()> {
+        self.run(|sh| async move { sh.set_encryption(kind, mode).await })
     }
 
     /// (DHT, uTP) as they are in effect: the window's choice, else config.toml.

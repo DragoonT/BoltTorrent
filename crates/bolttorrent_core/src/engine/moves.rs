@@ -34,14 +34,9 @@ impl MoveShare {
 impl Engine {
     /// Moves a download's files to another folder (also on another drive) and goes on from
     /// there with its saved pieces. Returns when the move is done.
-    pub fn move_storage(
-        &self,
-        hash: &str,
-        folder: PathBuf,
-    ) -> impl Future<Output = anyhow::Result<()>> + Send + 'static + use<> {
-        let sh = self.shared.clone();
+    pub fn move_storage(&self, hash: &str, folder: PathBuf) -> Answer<()> {
         let hash = hash.to_owned();
-        self.on_rt(async move { sh.move_storage(&hash, folder).await })
+        self.run(|sh| async move { sh.move_storage(&hash, folder).await })
     }
 }
 

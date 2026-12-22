@@ -94,26 +94,16 @@ impl Engine {
     /// Pauses or resumes one torrent. Resuming a download that stopped at its share limit means
     /// seeding on without one (said in `Batch::unlimited`), unless the limit was raised since;
     /// resuming one in error starts it again from its saved pieces.
-    pub fn pause_one(
-        &self,
-        hash: &str,
-        paused: bool,
-    ) -> impl Future<Output = anyhow::Result<Batch>> + Send + 'static + use<> {
-        let sh = self.shared.clone();
+    pub fn pause_one(&self, hash: &str, paused: bool) -> Answer<Batch> {
         let which = Which::One(hash.to_owned());
-        self.on_rt(async move { sh.pause_many(which, paused, PastLimit::SeedOn).await?.one() })
+        self.run(|sh| async move { sh.pause_many(which, paused, PastLimit::SeedOn).await?.one() })
     }
 
     /// Pauses or resumes the torrents named. Several at once: the ones done at their share limit
     /// are not paused by hand on top, and are resumed only when none of the others was paused,
     /// so "start these" over a mixed list does not take the limits off the finished ones.
-    pub fn set_paused_many(
-        &self,
-        hashes: Vec<String>,
-        paused: bool,
-    ) -> impl Future<Output = anyhow::Result<Batch>> + Send + 'static + use<> {
-        let sh = self.shared.clone();
-        self.on_rt(async move {
+    pub fn set_paused_many(&self, hashes: Vec<String>, paused: bool) -> Answer<Batch> {
+        self.run(|sh| async move {
             sh.pause_many(Which::named(hashes), paused, PastLimit::SeedOn).await
         })
     }
@@ -121,24 +111,16 @@ impl Engine {
     /// Resumes the torrents named for somebody at the window: every one of them but those past
     /// their share limits, which stay as they are and are told (`Batch::past_limit`), so one
     /// question can ask about them all. `seed_past_limits` is its answer.
-    pub fn resume(
-        &self,
-        hashes: Vec<String>,
-    ) -> impl Future<Output = anyhow::Result<Batch>> + Send + 'static + use<> {
-        let sh = self.shared.clone();
-        self.on_rt(async move {
+    pub fn resume(&self, hashes: Vec<String>) -> Answer<Batch> {
+        self.run(|sh| async move {
             sh.pause_many(Which::named(hashes), false, PastLimit::Tell).await
         })
     }
 
     /// Seeds the torrents named on without any share limit (said in `Batch::unlimited`),
     /// whatever had stopped them.
-    pub fn seed_past_limits(
-        &self,
-        hashes: Vec<String>,
-    ) -> impl Future<Output = anyhow::Result<Batch>> + Send + 'static + use<> {
-        let sh = self.shared.clone();
-        self.on_rt(async move {
+    pub fn seed_past_limits(&self, hashes: Vec<String>) -> Answer<Batch> {
+        self.run(|sh| async move {
             sh.pause_many(Which::named(hashes), false, PastLimit::Lift).await
         })
     }
@@ -147,22 +129,13 @@ impl Engine {
     /// ones it has paused: those paused each by itself stay so (`Batch::own_pause`), unless there
     /// are no others to resume. Those done at their limits or in error stay as they are, and so
     /// does one paused by hand that is past its limits (`Batch::past_limit`).
-    pub fn pause_all(
-        &self,
-        kind: Option<Kind>,
-        paused: bool,
-    ) -> impl Future<Output = anyhow::Result<Batch>> + Send + 'static + use<> {
-        let sh = self.shared.clone();
-        self.on_rt(async move { sh.pause_many(Which::All(kind), paused, PastLimit::Tell).await })
+    pub fn pause_all(&self, kind: Option<Kind>, paused: bool) -> Answer<Batch> {
+        self.run(|sh| async move { sh.pause_many(Which::All(kind), paused, PastLimit::Tell).await })
     }
 
     /// `recheck` for many.
-    pub fn recheck_many(
-        &self,
-        hashes: Vec<String>,
-    ) -> impl Future<Output = anyhow::Result<Batch>> + Send + 'static + use<> {
-        let sh = self.shared.clone();
-        self.on_rt(async move {
+    pub fn recheck_many(&self, hashes: Vec<String>) -> Answer<Batch> {
+        self.run(|sh| async move {
             // An original a move of their files left goes now if it can.
             for hash in &hashes {
                 sh.settle_left_now(hash).await;
@@ -174,23 +147,13 @@ impl Engine {
     /// `remove` for many. With `delete_files`, a torrent of Air is refused and stays.
     /// `attended`: somebody is at this computer to answer a question of Windows, see
     /// `remove_unattended`.
-    pub fn remove_many(
-        &self,
-        hashes: Vec<String>,
-        delete_files: bool,
-        attended: bool,
-    ) -> impl Future<Output = anyhow::Result<Batch>> + Send + 'static + use<> {
-        let sh = self.shared.clone();
-        self.on_rt(async move { sh.remove_many(hashes, delete_files, attended).await })
+    pub fn remove_many(&self, hashes: Vec<String>, delete_files: bool, attended: bool) -> Answer<Batch> {
+        self.run(|sh| async move { sh.remove_many(hashes, delete_files, attended).await })
     }
 
     /// `set_torrent_meta` for many.
-    pub fn set_torrents_meta(
-        &self,
-        edits: Vec<TorrentMeta>,
-    ) -> impl Future<Output = anyhow::Result<Batch>> + Send + 'static + use<> {
-        let sh = self.shared.clone();
-        self.on_rt(async move { sh.set_meta_following(edits).await })
+    pub fn set_torrents_meta(&self, edits: Vec<TorrentMeta>) -> Answer<Batch> {
+        self.run(|sh| async move { sh.set_meta_following(edits).await })
     }
 }
 

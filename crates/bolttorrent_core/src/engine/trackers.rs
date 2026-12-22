@@ -81,27 +81,16 @@ impl Engine {
     }
 
     /// Adds announce URLs (http, https, udp) to the torrent, each in a tier of its own.
-    pub fn add_trackers(
-        &self,
-        hash: &str,
-        urls: Vec<String>,
-    ) -> impl Future<Output = anyhow::Result<()>> + Send + 'static + use<> {
-        let sh = self.shared.clone();
+    pub fn add_trackers(&self, hash: &str, urls: Vec<String>) -> Answer<()> {
         let hash = hash.to_owned();
-        self.on_rt(async move { sh.add_trackers(&hash, urls).await })
+        self.run(|sh| async move { sh.add_trackers(&hash, urls).await })
     }
 
     /// Replace an announce address in its own tier. Look up personal keys here, under the
     /// same lock as the edit, so the Web API never needs a list of unmasked addresses.
-    pub fn edit_tracker_url(
-        &self,
-        hash: &str,
-        old: &str,
-        new: &str,
-    ) -> impl Future<Output = anyhow::Result<()>> + Send + 'static + use<> {
-        let sh = self.shared.clone();
+    pub fn edit_tracker_url(&self, hash: &str, old: &str, new: &str) -> Answer<()> {
         let (hash, old, new) = (hash.to_owned(), old.to_owned(), new.to_owned());
-        self.on_rt(async move {
+        self.run(|sh| async move {
             let _guard = sh.op_lock.lock().await;
             let seed = sh.seed(&hash)?;
             let meta = sh.metainfo(&hash)?;
@@ -121,13 +110,8 @@ impl Engine {
     }
 
     /// Resolve every mask before removing anything, including for a request spanning torrents.
-    pub fn remove_tracker_urls(
-        &self,
-        hashes: Vec<String>,
-        urls: Vec<String>,
-    ) -> impl Future<Output = anyhow::Result<()>> + Send + 'static + use<> {
-        let sh = self.shared.clone();
-        self.on_rt(async move {
+    pub fn remove_tracker_urls(&self, hashes: Vec<String>, urls: Vec<String>) -> Answer<()> {
+        self.run(|sh| async move {
             let _guard = sh.op_lock.lock().await;
             let mut changes = Vec::new();
             for hash in hashes {
@@ -167,10 +151,9 @@ impl Engine {
         hashes: Option<Vec<String>>,
         from: &str,
         to: &str,
-    ) -> impl Future<Output = anyhow::Result<TrackerReplace>> + Send + 'static + use<> {
-        let sh = self.shared.clone();
+    ) -> Answer<TrackerReplace> {
         let (from, to) = (from.trim().to_owned(), to.trim().to_owned());
-        self.on_rt(async move {
+        self.run(|sh| async move {
             let prefix = TrackerPrefix::new(&from)?;
             ensure!(
                 !to.contains('…') && parse_tracker_url(&to).is_some(),
@@ -277,25 +260,15 @@ impl Engine {
     /// Removes the tracker with this address (`TrackerListRow::id`), wherever it stands in the
     /// list by now. What it gives back puts the tracker in its place again
     /// (`restore_tracker`).
-    pub fn remove_tracker(
-        &self,
-        hash: &str,
-        id: u64,
-    ) -> impl Future<Output = anyhow::Result<RemovedTracker>> + Send + 'static + use<> {
-        let sh = self.shared.clone();
+    pub fn remove_tracker(&self, hash: &str, id: u64) -> Answer<RemovedTracker> {
         let hash = hash.to_owned();
-        self.on_rt(async move { sh.remove_tracker(&hash, id).await })
+        self.run(|sh| async move { sh.remove_tracker(&hash, id).await })
     }
 
     /// Puts a tracker taken off by `remove_tracker` back where it stood.
-    pub fn restore_tracker(
-        &self,
-        hash: &str,
-        tracker: RemovedTracker,
-    ) -> impl Future<Output = anyhow::Result<()>> + Send + 'static + use<> {
-        let sh = self.shared.clone();
+    pub fn restore_tracker(&self, hash: &str, tracker: RemovedTracker) -> Answer<()> {
         let hash = hash.to_owned();
-        self.on_rt(async move { sh.restore_tracker(&hash, tracker).await })
+        self.run(|sh| async move { sh.restore_tracker(&hash, tracker).await })
     }
 
     /// Announces to every tracker of a running torrent now.

@@ -24,12 +24,8 @@ impl Engine {
 
     /// Saves the I2P settings; Intake's session is built again with them (downloads go on
     /// from where they were).
-    pub fn set_i2p(
-        &self,
-        settings: I2pSettings,
-    ) -> impl Future<Output = anyhow::Result<()>> + Send + 'static + use<> {
-        let sh = self.shared.clone();
-        self.on_rt(async move { sh.set_i2p(settings).await })
+    pub fn set_i2p(&self, settings: I2pSettings) -> Answer<()> {
+        self.run(|sh| async move { sh.set_i2p(settings).await })
     }
 }
 

@@ -217,12 +217,8 @@ fn report_of(seed: &Seed) -> anyhow::Result<CompleteReport> {
 impl Engine {
     /// Issue #29: what "Mark as complete" would claim for each of these downloads, from the names
     /// and sizes of their files. Changes nothing.
-    pub fn completion_report(
-        &self,
-        hashes: Vec<String>,
-    ) -> impl Future<Output = anyhow::Result<Vec<CompleteReport>>> + Send + 'static + use<> {
-        let sh = self.shared.clone();
-        self.on_rt(async move {
+    pub fn completion_report(&self, hashes: Vec<String>) -> Answer<Vec<CompleteReport>> {
+        self.run(|sh| async move {
             let mut reports = Vec::with_capacity(hashes.len());
             for hash in hashes {
                 reports.push(sh.completion_report(&hash).await?);
@@ -235,13 +231,8 @@ impl Engine {
     /// with its size, without reading them; each piece is hashed before it is uploaded, and one that fails sends the
     /// download to a full check. `confirmed`: the user was shown the report and agreed. All or
     /// nothing: when one of them cannot be marked, none is.
-    pub fn mark_complete(
-        &self,
-        hashes: Vec<String>,
-        confirmed: bool,
-    ) -> impl Future<Output = anyhow::Result<Batch>> + Send + 'static + use<> {
-        let sh = self.shared.clone();
-        self.on_rt(async move { sh.mark_complete(hashes, confirmed).await })
+    pub fn mark_complete(&self, hashes: Vec<String>, confirmed: bool) -> Answer<Batch> {
+        self.run(|sh| async move { sh.mark_complete(hashes, confirmed).await })
     }
 }
 

@@ -4,26 +4,16 @@
 use super::*;
 
 impl Engine {
-    pub fn remove(
-        &self,
-        hash: &str,
-        delete_files: bool,
-    ) -> impl Future<Output = anyhow::Result<()>> + Send + 'static + use<> {
-        let sh = self.shared.clone();
+    pub fn remove(&self, hash: &str, delete_files: bool) -> Answer<()> {
         let hash = hash.to_owned();
-        self.on_rt(async move { sh.remove(&hash, delete_files, true).await })
+        self.run(|sh| async move { sh.remove(&hash, delete_files, true).await })
     }
 
     /// `remove` from a browser or a phone: nobody may be at this computer to answer a question
     /// of Windows, so a file the Recycle Bin cannot take stays, and the error tells which.
-    pub fn remove_unattended(
-        &self,
-        hash: &str,
-        delete_files: bool,
-    ) -> impl Future<Output = anyhow::Result<()>> + Send + 'static + use<> {
-        let sh = self.shared.clone();
+    pub fn remove_unattended(&self, hash: &str, delete_files: bool) -> Answer<()> {
         let hash = hash.to_owned();
-        self.on_rt(async move { sh.remove(&hash, delete_files, false).await })
+        self.run(|sh| async move { sh.remove(&hash, delete_files, false).await })
     }
 }
 

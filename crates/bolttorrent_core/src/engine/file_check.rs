@@ -193,14 +193,9 @@ impl Engine {
     /// Its place in the line of checks is ahead of those nobody asked for. Ready when they are
     /// read, or the check was stopped. Files asked for while another check of chosen files of the
     /// torrent waits or runs join it, and the answer is of all of them.
-    pub fn check_files(
-        &self,
-        hash: &str,
-        files: Vec<usize>,
-    ) -> impl Future<Output = anyhow::Result<FilesChecked>> + Send + 'static + use<> {
-        let sh = self.shared.clone();
+    pub fn check_files(&self, hash: &str, files: Vec<usize>) -> Answer<FilesChecked> {
         let hash = hash.to_owned();
-        self.on_rt(async move {
+        self.run(|sh| async move {
             match sh.ask_file_check(&hash, files, false).await? {
                 Asked::Job(job) => job.result().await,
                 Asked::AllChecked => Ok(FilesChecked {
@@ -213,15 +208,9 @@ impl Engine {
 
     /// `check_files` that is ready as soon as the check has its place in the line. `cut_extra`:
     /// a file that turns out good and longer than the torrent says loses the bytes after its end.
-    pub fn start_file_check(
-        &self,
-        hash: &str,
-        files: Vec<usize>,
-        cut_extra: bool,
-    ) -> impl Future<Output = anyhow::Result<()>> + Send + 'static + use<> {
-        let sh = self.shared.clone();
+    pub fn start_file_check(&self, hash: &str, files: Vec<usize>, cut_extra: bool) -> Answer<()> {
         let hash = hash.to_owned();
-        self.on_rt(async move { sh.ask_file_check(&hash, files, cut_extra).await.map(drop) })
+        self.run(|sh| async move { sh.ask_file_check(&hash, files, cut_extra).await.map(drop) })
     }
 
     /// Stops the check of chosen files of a torrent; false when there is none. What it has read

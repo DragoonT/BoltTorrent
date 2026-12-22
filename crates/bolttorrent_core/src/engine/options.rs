@@ -23,30 +23,21 @@ pub struct EngineOptions {
 }
 
 impl Engine {
-    pub fn set_speed_mode(
-        &self,
-        mode: SpeedMode,
-    ) -> impl Future<Output = anyhow::Result<()>> + Send + 'static + use<> {
+    pub fn set_speed_mode(&self, mode: SpeedMode) -> Answer<()> {
         self.update_settings(move |settings| {
             settings.speed_mode = mode;
             Ok(())
         })
     }
 
-    pub fn set_max_active(
-        &self,
-        n: u32,
-    ) -> impl Future<Output = anyhow::Result<()>> + Send + 'static + use<> {
+    pub fn set_max_active(&self, n: u32) -> Answer<()> {
         self.update_settings(move |settings| {
             settings.max_active_downloads = n;
             Ok(())
         })
     }
 
-    pub fn set_default_ratio(
-        &self,
-        limit: Option<f32>,
-    ) -> impl Future<Output = anyhow::Result<()>> + Send + 'static + use<> {
+    pub fn set_default_ratio(&self, limit: Option<f32>) -> Answer<()> {
         self.update_settings(move |settings| {
             validate_ratio(limit)?;
             settings.default_ratio_limit = limit;
@@ -57,11 +48,7 @@ impl Engine {
     /// Upload limit of the Full mode and download limit, KiB/s; None (or 0) = unlimited.
     /// Values below 16 KiB/s count as 16 (one block of a piece). The Quiet mode keeps
     /// `config.quiet_upload_kib` for uploads.
-    pub fn set_limits(
-        &self,
-        up_kib: Option<u32>,
-        down_kib: Option<u32>,
-    ) -> impl Future<Output = anyhow::Result<()>> + Send + 'static + use<> {
+    pub fn set_limits(&self, up_kib: Option<u32>, down_kib: Option<u32>) -> Answer<()> {
         self.update_settings(move |settings| {
             settings.upload_limit_kib = up_kib.filter(|&k| k > 0);
             settings.download_limit_kib = down_kib.filter(|&k| k > 0);
@@ -69,63 +56,63 @@ impl Engine {
         })
     }
 
-    pub(super) fn update_settings<F>(
-        &self,
-        update: F,
-    ) -> impl Future<Output = anyhow::Result<()>> + Send + 'static + use<F>
+    pub(super) fn update_settings<F>(&self, update: F) -> Answer<()>
     where
         F: FnOnce(&mut EngineSettings) -> anyhow::Result<()> + Send + 'static,
     {
-        let sh = self.shared.clone();
-        self.on_rt(async move {
-            let _guard = sh.op_lock.lock().await;
-            let (before, after) = {
-                let mut store = sh.store.lock();
-                let before = store.settings.clone();
-                update(&mut store.settings)?;
-                if let Err(e) = store.save() {
-                    store.settings = before;
-                    return Err(e);
-                }
-                (before, store.settings.clone())
-            };
-            let up = upload_limit(&sh.cfg, &after);
-            if upload_limit(&sh.cfg, &before) != up {
-                sh.upload_limiter.set_upload_bps(up);
-            }
-            let session = sh.session(Kind::Intake);
-            if let Some(s) = &session {
-                let down = kib_to_bps(crate::speed_rules::download_kib(&after));
-                if kib_to_bps(crate::speed_rules::download_kib(&before)) != down {
-                    s.ratelimits.set_download_bps(down);
-                }
-            }
-            if before.rules != after.rules {
-                sh.apply_peer_rules(&after);
-            }
-            if before.behaviour.read_cache() != after.behaviour.read_cache() {
-                sh.read_cache.configure(after.behaviour.read_cache());
-            }
-            if before.share.rotation != after.share.rotation {
-                sh.rotation_changed();
-            }
-            sh.finish_action(Kind::Intake, session.as_ref()).await
-        })
+        self.run(|sh| async move { sh.update_settings(update).await.map(drop) })
     }
 
     /// Sets the engine-wide options at once. A changed session-wide peer cap restarts both
     /// sessions; a changed proxy restarts Intake; a changed blocklist is loaded first and
     /// applied without a restart.
-    pub fn set_engine_options(
-        &self,
-        opts: EngineOptions,
-    ) -> impl Future<Output = anyhow::Result<()>> + Send + 'static + use<> {
-        let sh = self.shared.clone();
-        self.on_rt(async move { sh.set_engine_options(opts).await })
+    pub fn set_engine_options(&self, opts: EngineOptions) -> Answer<()> {
+        self.run(|sh| async move { sh.set_engine_options(opts).await })
     }
 }
 
 impl Shared {
+    /// Changes the settings, saves them and gives what changed to the running sessions. Returns
+    /// them as they were.
+    pub(super) async fn update_settings(
+        &self,
+        update: impl FnOnce(&mut EngineSettings) -> anyhow::Result<()>,
+    ) -> anyhow::Result<EngineSettings> {
+        let _guard = self.op_lock.lock().await;
+        let (before, after) = {
+            let mut store = self.store.lock();
+            let before = store.settings.clone();
+            update(&mut store.settings)?;
+            if let Err(e) = store.save() {
+                store.settings = before;
+                return Err(e);
+            }
+            (before, store.settings.clone())
+        };
+        let up = upload_limit(&self.cfg, &after);
+        if upload_limit(&self.cfg, &before) != up {
+            self.upload_limiter.set_upload_bps(up);
+        }
+        let session = self.session(Kind::Intake);
+        if let Some(s) = &session {
+            let down = kib_to_bps(crate::speed_rules::download_kib(&after));
+            if kib_to_bps(crate::speed_rules::download_kib(&before)) != down {
+                s.ratelimits.set_download_bps(down);
+            }
+        }
+        if before.rules != after.rules {
+            self.apply_peer_rules(&after);
+        }
+        if before.behaviour.read_cache() != after.behaviour.read_cache() {
+            self.read_cache.configure(after.behaviour.read_cache());
+        }
+        if before.share.rotation != after.share.rotation {
+            self.rotation_changed();
+        }
+        self.finish_action(Kind::Intake, session.as_ref()).await?;
+        Ok(before)
+    }
+
     async fn set_engine_options(self: &Arc<Self>, opts: EngineOptions) -> anyhow::Result<()> {
         ensure!(
             opts.peer_limit_global != Some(0) && opts.peer_limit_default != Some(0),

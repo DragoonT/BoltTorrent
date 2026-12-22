@@ -10,10 +10,7 @@ use crate::{
 impl Engine {
     /// The share limit action, inactive seeding time, "match all", the overall queue cap and
     /// the slow-torrent exemption.
-    pub fn set_share_settings(
-        &self,
-        share: ShareSettings,
-    ) -> impl Future<Output = anyhow::Result<()>> + Send + 'static + use<> {
+    pub fn set_share_settings(&self, share: ShareSettings) -> Answer<()> {
         self.update_settings(move |settings| {
             settings.share = share.validated()?;
             Ok(())
@@ -22,10 +19,7 @@ impl Engine {
 
     /// Rate-limit rules, upload slots, outgoing connections of finished downloads and the
     /// request cap. The running sessions take them at once.
-    pub fn set_peer_rules(
-        &self,
-        rules: PeerRules,
-    ) -> impl Future<Output = anyhow::Result<()>> + Send + 'static + use<> {
+    pub fn set_peer_rules(&self, rules: PeerRules) -> Answer<()> {
         self.update_settings(move |settings| {
             settings.rules = rules.validated()?;
             Ok(())
@@ -34,11 +28,7 @@ impl Engine {
 
     /// The Quiet mode's upload and download limits, KiB/s; None (or 0) = as before (upload:
     /// `quiet_upload_kib` of config.toml; download: the Full mode's limit).
-    pub fn set_alt_limits(
-        &self,
-        up_kib: Option<u32>,
-        down_kib: Option<u32>,
-    ) -> impl Future<Output = anyhow::Result<()>> + Send + 'static + use<> {
+    pub fn set_alt_limits(&self, up_kib: Option<u32>, down_kib: Option<u32>) -> Answer<()> {
         self.update_settings(move |settings| {
             settings.alt = AltSpeed {
                 up_kib: up_kib.filter(|&k| k > 0),
@@ -99,12 +89,8 @@ impl Engine {
 
     /// Keeps these downloads whatever the global action becomes: the action they have now
     /// becomes their own ("stop", if that one removes).
-    pub fn keep_at_limit(
-        &self,
-        hashes: Vec<String>,
-    ) -> impl Future<Output = anyhow::Result<()>> + Send + 'static + use<> {
-        let sh = self.shared.clone();
-        self.on_rt(async move {
+    pub fn keep_at_limit(&self, hashes: Vec<String>) -> Answer<()> {
+        self.run(|sh| async move {
             let _guard = sh.op_lock.lock().await;
             {
                 let mut store = sh.store.lock();
@@ -127,14 +113,9 @@ impl Engine {
 
     /// A torrent's share limits: each the global one, none or its own, and its action.
     /// Air takes no global limit and never a removing action.
-    pub fn set_share_limits(
-        &self,
-        hash: &str,
-        limits: SeedLimits,
-    ) -> impl Future<Output = anyhow::Result<()>> + Send + 'static + use<> {
-        let sh = self.shared.clone();
+    pub fn set_share_limits(&self, hash: &str, limits: SeedLimits) -> Answer<()> {
         let hash = hash.to_owned();
-        self.on_rt(async move { sh.set_share_limits(&hash, limits).await })
+        self.run(|sh| async move { sh.set_share_limits(&hash, limits).await })
     }
 }
 
@@ -265,26 +246,15 @@ impl Shared {
 }
 
 impl Engine {
-    pub fn set_ratio_limit(
-        &self,
-        hash: &str,
-        limit: Option<f32>,
-    ) -> impl Future<Output = anyhow::Result<()>> + Send + 'static + use<> {
-        let sh = self.shared.clone();
+    pub fn set_ratio_limit(&self, hash: &str, limit: Option<f32>) -> Answer<()> {
         let hash = hash.to_owned();
-        self.on_rt(async move { sh.set_ratio_limit(&hash, limit).await })
+        self.run(|sh| async move { sh.set_ratio_limit(&hash, limit).await })
     }
 
     /// Seeding stops at whichever comes first: the ratio or the seeding time.
-    pub fn set_seed_limits(
-        &self,
-        hash: &str,
-        ratio: Option<f32>,
-        seed_time_mins: Option<u32>,
-    ) -> impl Future<Output = anyhow::Result<()>> + Send + 'static + use<> {
-        let sh = self.shared.clone();
+    pub fn set_seed_limits(&self, hash: &str, ratio: Option<f32>, seed_time_mins: Option<u32>) -> Answer<()> {
         let hash = hash.to_owned();
-        self.on_rt(async move { sh.set_seed_limits(&hash, ratio, seed_time_mins).await })
+        self.run(|sh| async move { sh.set_seed_limits(&hash, ratio, seed_time_mins).await })
     }
 
     /// This torrent's own upload and download limits in KiB/s (None or 0 = none; the global
@@ -295,10 +265,9 @@ impl Engine {
         up_kib: Option<u32>,
         down_kib: Option<u32>,
         peer_limit: Option<u32>,
-    ) -> impl Future<Output = anyhow::Result<()>> + Send + 'static + use<> {
-        let sh = self.shared.clone();
+    ) -> Answer<()> {
         let hash = hash.to_owned();
-        self.on_rt(async move {
+        self.run(|sh| async move {
             sh.set_torrent_limits(&hash, up_kib, down_kib, peer_limit)
                 .await
         })
@@ -307,14 +276,9 @@ impl Engine {
     /// Switches super seeding (BEP 16) of a torrent on or off, at once and for later
     /// sessions. It acts while the torrent has every piece (Air always; Intake once
     /// finished): peers that connect get one rare piece at a time instead of the full list.
-    pub fn set_super_seeding(
-        &self,
-        hash: &str,
-        on: bool,
-    ) -> impl Future<Output = anyhow::Result<()>> + Send + 'static + use<> {
-        let sh = self.shared.clone();
+    pub fn set_super_seeding(&self, hash: &str, on: bool) -> Answer<()> {
         let hash = hash.to_owned();
-        self.on_rt(async move { sh.set_super_seeding(&hash, on).await })
+        self.run(|sh| async move { sh.set_super_seeding(&hash, on).await })
     }
 }
 

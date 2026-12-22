@@ -494,12 +494,8 @@ impl Engine {
     /// Brings back torrents removed from the list in the last `KEPT_FOR` (`remove_many`, without
     /// their files), as if they had never left. `Batch::failed` tells of those that cannot come
     /// back: their time is over, they were added again, another download has their files.
-    pub fn bring_back(
-        &self,
-        hashes: Vec<String>,
-    ) -> impl Future<Output = anyhow::Result<Batch>> + Send + 'static + use<> {
-        let sh = self.shared.clone();
-        self.on_rt(async move {
+    pub fn bring_back(&self, hashes: Vec<String>) -> Answer<Batch> {
+        self.run(|sh| async move {
             let (back, rest) = sh.bring_directs_back(hashes);
             let mut batch = Batch { done: back, ..Batch::default() };
             if !rest.is_empty() {

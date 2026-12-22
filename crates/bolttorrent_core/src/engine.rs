@@ -15,11 +15,13 @@ use std::{
     net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr},
     num::NonZeroU32,
     path::{Component, MAIN_SEPARATOR, Path, PathBuf},
+    pin::Pin,
     str::FromStr,
     sync::{
         Arc,
         atomic::{AtomicBool, Ordering},
     },
+    task::Poll,
     time::{Duration, Instant, SystemTime},
 };
 
@@ -217,6 +219,20 @@ use trust::upload_failure_text;
 pub struct Engine {
     shared: Arc<Shared>,
     handle: tokio::runtime::Handle,
+}
+
+/// What a command of the engine answers once it is done. The command is under way already, and
+/// goes on to its end also when nobody waits for this.
+#[must_use = "the command runs, but nobody hears whether it worked"]
+pub struct Answer<T>(JoinHandle<anyhow::Result<T>>);
+
+impl<T> Future for Answer<T> {
+    type Output = anyhow::Result<T>;
+
+    fn poll(mut self: Pin<&mut Self>, cx: &mut std::task::Context<'_>) -> Poll<Self::Output> {
+        let done = Pin::new(&mut self.0).poll(cx);
+        done.map(|done| done.map_err(|e| anyhow!("Internal error: {e}"))?)
+    }
 }
 
 struct View {
@@ -606,16 +622,21 @@ impl Engine {
         self.shared.snap_tx.subscribe()
     }
 
-    fn on_rt<T, F>(
-        &self,
-        fut: F,
-    ) -> impl Future<Output = anyhow::Result<T>> + Send + 'static + use<T, F>
+    /// Starts a command on the engine's runtime.
+    fn run<T, F>(&self, command: impl FnOnce(Arc<Shared>) -> F) -> Answer<T>
     where
         T: Send + 'static,
         F: Future<Output = anyhow::Result<T>> + Send + 'static,
     {
-        let join = self.handle.spawn(fut);
-        async move { join.await.map_err(|e| anyhow!("Internal error: {e}"))? }
+        self.on_rt(command(self.shared.clone()))
+    }
+
+    fn on_rt<T, F>(&self, fut: F) -> Answer<T>
+    where
+        T: Send + 'static,
+        F: Future<Output = anyhow::Result<T>> + Send + 'static,
+    {
+        Answer(self.handle.spawn(fut))
     }
 }
 

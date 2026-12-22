@@ -501,32 +501,20 @@ impl Engine {
     /// whose own settings changed starts again.
     ///
     /// The blocklist is not loaded here: `set_engine_options` loads one before it is kept.
-    pub fn replace_settings(
-        &self,
-        next: EngineSettings,
-    ) -> impl Future<Output = anyhow::Result<()>> + Send + 'static + use<> {
-        let sh = self.shared.clone();
-        let (tell, before) = std::sync::mpsc::sync_channel(1);
-        let update = checked(next).map(|next| {
-            self.update_settings(move |s| {
-                let mut next = keep_own(next, s);
-                next.blocklist.clone_from(&s.blocklist);
-                let _ = tell.send(s.clone());
-                *s = next;
-                Ok(())
-            })
-        });
-        let handle = self.handle.clone();
-        async move {
-            update?.await?;
-            let Ok(before) = before.try_recv() else {
-                return Ok(());
-            };
-            handle
-                .spawn(async move { sh.settings_replaced(&before).await })
-                .await
-                .map_err(|e| anyhow!("Internal error: {e}"))
-        }
+    pub fn replace_settings(&self, next: EngineSettings) -> Answer<()> {
+        self.run(|sh| async move {
+            let next = checked(next)?;
+            let before = sh
+                .update_settings(|s| {
+                    let mut next = keep_own(next, s);
+                    next.blocklist.clone_from(&s.blocklist);
+                    *s = next;
+                    Ok(())
+                })
+                .await?;
+            sh.settings_replaced(&before).await;
+            Ok(())
+        })
     }
 
     /// The torrents of the list as they are kept, for a copy.
@@ -536,12 +524,8 @@ impl Engine {
 
     /// Puts torrents of a copy into the list, stopped, after the ones there are. Each is taken or
     /// refused by itself: one whose files are Air's or another download's is refused.
-    pub fn restore(
-        &self,
-        list: Vec<Returning>,
-    ) -> impl Future<Output = anyhow::Result<Restored>> + Send + 'static + use<> {
-        let sh = self.shared.clone();
-        self.on_rt(async move { sh.restore(list).await })
+    pub fn restore(&self, list: Vec<Returning>) -> Answer<Restored> {
+        self.run(|sh| async move { sh.restore(list).await })
     }
 }
 

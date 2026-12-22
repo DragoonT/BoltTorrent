@@ -113,13 +113,9 @@ pub(super) fn not_its_files(seed: &Seed, meta: &Metainfo, progress: &[u64]) -> O
 impl Engine {
     /// "Download again": a download whose files are not found downloads the missing ones into its
     /// folder. What is there is checked first.
-    pub fn download_again(
-        &self,
-        hash: &str,
-    ) -> impl Future<Output = anyhow::Result<()>> + Send + 'static + use<> {
-        let sh = self.shared.clone();
+    pub fn download_again(&self, hash: &str) -> Answer<()> {
         let hash = hash.to_owned();
-        self.on_rt(async move { sh.download_again(&hash).await })
+        self.run(|sh| async move { sh.download_again(&hash).await })
     }
 }
 

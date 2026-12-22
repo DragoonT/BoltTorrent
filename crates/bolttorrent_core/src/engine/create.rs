@@ -62,8 +62,7 @@ impl Engine {
     /// Makes a .torrent file from a file or a folder (one at a time) and, with `seed`, adds it
     /// to Air.
     pub async fn create_torrent(&self, req: CreateRequest) -> anyhow::Result<Created> {
-        let sh = self.shared.clone();
-        self.on_rt(async move { sh.create_torrent(req).await })
+        self.run(|sh| async move { sh.create_torrent(req).await })
             .await
     }
 

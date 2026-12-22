@@ -7,12 +7,8 @@ impl Engine {
     /// "Check first": torrents waiting for their check, downloads or Air's, get the next free
     /// ones, before the checks that run in the background (issues #10, #17). Those not waiting
     /// are only marked.
-    pub fn check_first(
-        &self,
-        hashes: Vec<String>,
-    ) -> impl Future<Output = anyhow::Result<()>> + Send + 'static + use<> {
-        let sh = self.shared.clone();
-        self.on_rt(async move {
+    pub fn check_first(&self, hashes: Vec<String>) -> Answer<()> {
+        self.run(|sh| async move {
             let _guard = sh.op_lock.lock().await;
             let mut kinds = Vec::new();
             for hash in &hashes {
@@ -34,13 +30,9 @@ impl Engine {
         })
     }
 
-    pub fn recheck(
-        &self,
-        hash: &str,
-    ) -> impl Future<Output = anyhow::Result<()>> + Send + 'static + use<> {
-        let sh = self.shared.clone();
+    pub fn recheck(&self, hash: &str) -> Answer<()> {
         let hash = hash.to_owned();
-        self.on_rt(async move {
+        self.run(|sh| async move {
             // An original a move of its files left goes now if it can.
             sh.settle_left_now(&hash).await;
             sh.recheck(&hash).await

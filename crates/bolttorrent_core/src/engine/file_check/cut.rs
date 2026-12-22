@@ -70,14 +70,9 @@ impl Engine {
     /// before (`check_files`) and found good and longer than it should be, and has not changed
     /// since; any other stays as it is, with the reason. The person was asked, with the number of
     /// bytes.
-    pub fn cut_extra(
-        &self,
-        hash: &str,
-        files: Vec<usize>,
-    ) -> impl Future<Output = anyhow::Result<CutFiles>> + Send + 'static + use<> {
-        let sh = self.shared.clone();
+    pub fn cut_extra(&self, hash: &str, files: Vec<usize>) -> Answer<CutFiles> {
         let hash = hash.to_owned();
-        self.on_rt(async move { sh.cut_extra(&hash, files).await })
+        self.run(|sh| async move { sh.cut_extra(&hash, files).await })
     }
 }
 

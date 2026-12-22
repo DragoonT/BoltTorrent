@@ -4,48 +4,28 @@
 use super::*;
 
 impl Engine {
-    pub fn set_paused(
-        &self,
-        hash: &str,
-        paused: bool,
-    ) -> impl Future<Output = anyhow::Result<()>> + Send + 'static + use<> {
-        let done = self.pause_one(hash, paused);
-        async move { done.await.map(drop) }
+    pub fn set_paused(&self, hash: &str, paused: bool) -> Answer<()> {
+        let one = self.pause_one(hash, paused);
+        self.on_rt(async move { one.await.map(drop) })
     }
 
     /// Applies a disk guard decision only while the torrent still matches the checked folder
     /// and pause ownership. The operation lock serializes it against user actions.
-    pub fn set_disk_guard_paused(
-        &self,
-        hash: &str,
-        folder: &Path,
-        paused: bool,
-    ) -> impl Future<Output = anyhow::Result<bool>> + Send + 'static + use<> {
-        let sh = self.shared.clone();
+    pub fn set_disk_guard_paused(&self, hash: &str, folder: &Path, paused: bool) -> Answer<bool> {
         let hash = hash.to_owned();
         let folder = folder.to_owned();
-        self.on_rt(async move { sh.set_disk_guard_paused(&hash, &folder, paused).await })
+        self.run(|sh| async move { sh.set_disk_guard_paused(&hash, &folder, paused).await })
     }
 
-    pub fn move_in_queue(
-        &self,
-        hash: &str,
-        new_pos: usize,
-    ) -> impl Future<Output = anyhow::Result<()>> + Send + 'static + use<> {
-        let sh = self.shared.clone();
+    pub fn move_in_queue(&self, hash: &str, new_pos: usize) -> Answer<()> {
         let hash = hash.to_owned();
-        self.on_rt(async move { sh.move_in_queue(&hash, new_pos).await })
+        self.run(|sh| async move { sh.move_in_queue(&hash, new_pos).await })
     }
 
     /// A forced download starts now and ignores the download and seed queues until paused.
-    pub fn set_forced(
-        &self,
-        hash: &str,
-        forced: bool,
-    ) -> impl Future<Output = anyhow::Result<()>> + Send + 'static + use<> {
-        let sh = self.shared.clone();
+    pub fn set_forced(&self, hash: &str, forced: bool) -> Answer<()> {
         let hash = hash.to_owned();
-        self.on_rt(async move { sh.set_forced(&hash, forced).await })
+        self.run(|sh| async move { sh.set_forced(&hash, forced).await })
     }
 }
 

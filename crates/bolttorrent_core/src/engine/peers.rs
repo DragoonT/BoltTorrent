@@ -42,14 +42,9 @@ impl Engine {
 
     /// Connects the torrent to these peers using its session.
     /// Returns how many were new to it.
-    pub fn add_peers(
-        &self,
-        hash: &str,
-        peers: Vec<SocketAddr>,
-    ) -> impl Future<Output = anyhow::Result<usize>> + Send + 'static + use<> {
-        let sh = self.shared.clone();
+    pub fn add_peers(&self, hash: &str, peers: Vec<SocketAddr>) -> Answer<usize> {
         let hash = hash.to_owned();
-        self.on_rt(async move {
+        self.run(|sh| async move {
             let kind = sh.seed(&hash)?.kind;
             let session = sh.require_session(kind)?;
             let live = torrent_handle(Some(&session), &hash)
@@ -73,22 +68,14 @@ impl Engine {
     }
 
     /// Refuses this peer (an IP, or IP:port) in both sessions from now on and disconnects it.
-    pub fn ban_peer(
-        &self,
-        addr: &str,
-    ) -> impl Future<Output = anyhow::Result<()>> + Send + 'static + use<> {
-        let sh = self.shared.clone();
+    pub fn ban_peer(&self, addr: &str) -> Answer<()> {
         let addr = addr.to_owned();
-        self.on_rt(async move { sh.set_ban(&addr, true).await })
+        self.run(|sh| async move { sh.set_ban(&addr, true).await })
     }
 
-    pub fn unban_peer(
-        &self,
-        ip: &str,
-    ) -> impl Future<Output = anyhow::Result<()>> + Send + 'static + use<> {
-        let sh = self.shared.clone();
+    pub fn unban_peer(&self, ip: &str) -> Answer<()> {
         let ip = ip.to_owned();
-        self.on_rt(async move { sh.set_ban(&ip, false).await })
+        self.run(|sh| async move { sh.set_ban(&ip, false).await })
     }
 
     /// The torrent's HTTP sources, BEP 19 web seeds and BEP 17 HTTP seeds in one list: the
@@ -124,14 +111,9 @@ impl Engine {
 
     /// Replaces the web seeds of an Intake torrent (Air never uses web seeds: they are HTTP
     /// outside the adapter). A running torrent restarts to take them.
-    pub fn set_web_seeds(
-        &self,
-        hash: &str,
-        urls: Vec<crate::web_seeds::HttpSource>,
-    ) -> impl Future<Output = anyhow::Result<()>> + Send + 'static + use<> {
-        let sh = self.shared.clone();
+    pub fn set_web_seeds(&self, hash: &str, urls: Vec<crate::web_seeds::HttpSource>) -> Answer<()> {
         let hash = hash.to_owned();
-        self.on_rt(async move { sh.set_web_seeds(&hash, urls).await })
+        self.run(|sh| async move { sh.set_web_seeds(&hash, urls).await })
     }
 }
 

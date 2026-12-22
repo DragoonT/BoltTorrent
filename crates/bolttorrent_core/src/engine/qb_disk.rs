@@ -5,7 +5,6 @@
 
 use std::{
     collections::{BTreeSet, HashSet},
-    future::Future,
     path::{Path, PathBuf},
     sync::Arc,
 };
@@ -13,7 +12,7 @@ use std::{
 use anyhow::{Context, ensure};
 use librqbit::{Session, TorrentStatsState, file_info::PieceOrder};
 
-use super::{Engine, Shared, endings, path_key, paths, read_seed_metainfo, torrent_handle};
+use super::{Answer, Engine, Shared, endings, path_key, paths, read_seed_metainfo, torrent_handle};
 use crate::{
     disk::{self, DiskLayout},
     file_found::FilesCheckEnd,
@@ -31,40 +30,24 @@ pub(super) fn piece_order(seed: &Seed) -> PieceOrder {
 impl Engine {
     /// Downloads the pieces in the torrent's order (qBittorrent's "Download in sequential
     /// order"). Pieces a player waits for still come first. Intake only; applies at once.
-    pub fn set_sequential(
-        &self,
-        hash: &str,
-        on: bool,
-    ) -> impl Future<Output = anyhow::Result<()>> + Send + 'static + use<> {
-        let sh = self.shared.clone();
+    pub fn set_sequential(&self, hash: &str, on: bool) -> Answer<()> {
         let hash = hash.to_owned();
-        self.on_rt(async move { sh.set_piece_order(&hash, Some(on), None).await })
+        self.run(|sh| async move { sh.set_piece_order(&hash, Some(on), None).await })
     }
 
     /// Fetches the first and last pieces of each file before the others (qBittorrent's
     /// "Download first and last pieces first"). Intake only; applies at once.
-    pub fn set_first_last_pieces(
-        &self,
-        hash: &str,
-        on: bool,
-    ) -> impl Future<Output = anyhow::Result<()>> + Send + 'static + use<> {
-        let sh = self.shared.clone();
+    pub fn set_first_last_pieces(&self, hash: &str, on: bool) -> Answer<()> {
         let hash = hash.to_owned();
-        self.on_rt(async move { sh.set_piece_order(&hash, None, Some(on)).await })
+        self.run(|sh| async move { sh.set_piece_order(&hash, None, Some(on)).await })
     }
 
     /// Renames a file of a download, or a folder (every file under it), on disk and in the
     /// list: `from` is the path inside the torrent as `files()` gives it, `new_name` the new
     /// last part. Kept across restarts, rechecks and moves. Never for Air.
-    pub fn rename_path(
-        &self,
-        hash: &str,
-        from: Vec<String>,
-        new_name: String,
-    ) -> impl Future<Output = anyhow::Result<()>> + Send + 'static + use<> {
-        let sh = self.shared.clone();
+    pub fn rename_path(&self, hash: &str, from: Vec<String>, new_name: String) -> Answer<()> {
         let hash = hash.to_owned();
-        self.on_rt(async move { sh.rename_path(&hash, from, new_name).await })
+        self.run(|sh| async move { sh.rename_path(&hash, from, new_name).await })
     }
 
     /// Intake's disk options (qBittorrent: Options → Downloads): preallocate wanted files,
@@ -78,31 +61,28 @@ impl Engine {
         incomplete_folder: Option<PathBuf>,
         incomplete_ext: bool,
         move_completed_files: bool,
-    ) -> impl Future<Output = anyhow::Result<()>> + Send + 'static + use<> {
+    ) -> Answer<()> {
         let incomplete_folder = incomplete_folder.filter(|p| !p.as_os_str().is_empty());
-        let checked = match &incomplete_folder {
-            Some(folder) => std::path::absolute(folder)
-                .with_context(|| format!("{} is not a valid folder path", folder.display()))
-                .map(Some),
-            None => Ok(None),
-        };
-        let sh = self.shared.clone();
-        let update = checked.map(|folder| {
-            self.update_settings(move |s| {
+        self.run(|sh| async move {
+            let folder = incomplete_folder
+                .map(|folder| {
+                    std::path::absolute(&folder)
+                        .with_context(|| format!("{} is not a valid folder path", folder.display()))
+                })
+                .transpose()?;
+            sh.update_settings(|s| {
                 s.preallocate = preallocate;
                 s.incomplete_folder = folder;
                 s.incomplete_ext = incomplete_ext;
                 s.move_completed_files = move_completed_files;
                 Ok(())
             })
-        });
-        async move {
-            update?.await?;
+            .await?;
             for layout in sh.layouts.lock().values() {
                 layout.set_incomplete_ext(incomplete_ext);
             }
             Ok(())
-        }
+        })
     }
 }
 

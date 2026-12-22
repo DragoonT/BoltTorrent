@@ -125,10 +125,7 @@ fn places(seed: &Seed, meta: &Arc<Metainfo>) -> Vec<(PathBuf, Arc<Metainfo>)> {
 impl Engine {
     /// Replaces qBittorrent's adding options (Settings → Downloads). The download folder kept
     /// for automatic mode is not part of it: `set_save_path` keeps that one.
-    pub fn set_adding(
-        &self,
-        adding: AddingSettings,
-    ) -> impl Future<Output = anyhow::Result<()>> + Send + 'static + use<> {
+    pub fn set_adding(&self, adding: AddingSettings) -> Answer<()> {
         self.update_settings(move |settings| {
             let mut adding = clean_adding(adding)?;
             adding.save_path = settings.adding.save_path.clone();
@@ -139,24 +136,15 @@ impl Engine {
 
     /// The window's download folder, where downloads in automatic mode without a category
     /// folder go. When it changes, those downloads follow `on_save_path_change`.
-    pub fn set_save_path(
-        &self,
-        path: Option<PathBuf>,
-    ) -> impl Future<Output = anyhow::Result<()>> + Send + 'static + use<> {
-        let sh = self.shared.clone();
-        self.on_rt(async move { sh.set_save_path(path).await })
+    pub fn set_save_path(&self, path: Option<PathBuf>) -> Answer<()> {
+        self.run(|sh| async move { sh.set_save_path(path).await })
     }
 
     /// Automatic torrent management of one download: on, its files move to the folder of its
     /// category (or the download folder); off, they stay where they are.
-    pub fn set_auto_tmm(
-        &self,
-        hash: &str,
-        on: bool,
-    ) -> impl Future<Output = anyhow::Result<()>> + Send + 'static + use<> {
-        let sh = self.shared.clone();
+    pub fn set_auto_tmm(&self, hash: &str, on: bool) -> Answer<()> {
         let hash = hash.to_owned();
-        self.on_rt(async move { sh.set_auto_tmm(&hash, on).await })
+        self.run(|sh| async move { sh.set_auto_tmm(&hash, on).await })
     }
 }
 

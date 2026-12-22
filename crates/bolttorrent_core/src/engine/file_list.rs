@@ -99,27 +99,16 @@ impl Engine {
             .have_pieces()
     }
 
-    pub fn set_only_files(
-        &self,
-        hash: &str,
-        files: Vec<usize>,
-    ) -> impl Future<Output = anyhow::Result<()>> + Send + 'static + use<> {
-        let sh = self.shared.clone();
+    pub fn set_only_files(&self, hash: &str, files: Vec<usize>) -> Answer<()> {
         let hash = hash.to_owned();
-        self.on_rt(async move { sh.set_only_files(&hash, files).await })
+        self.run(|sh| async move { sh.set_only_files(&hash, files).await })
     }
 
     /// Sets how files of a download are fetched: `Skip` leaves them out, `High` fetches
     /// their pieces before the `Normal` ones.
-    pub fn set_file_priority(
-        &self,
-        hash: &str,
-        indices: Vec<usize>,
-        priority: FilePriority,
-    ) -> impl Future<Output = anyhow::Result<()>> + Send + 'static + use<> {
-        let sh = self.shared.clone();
+    pub fn set_file_priority(&self, hash: &str, indices: Vec<usize>, priority: FilePriority) -> Answer<()> {
         let hash = hash.to_owned();
-        self.on_rt(async move { sh.set_file_priority(&hash, indices, priority).await })
+        self.run(|sh| async move { sh.set_file_priority(&hash, indices, priority).await })
     }
 }
 

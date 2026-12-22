@@ -317,14 +317,9 @@ fn found_files(
 impl Engine {
     /// A first look at `folder` for the torrent before "Use existing folder…": which of its files
     /// are there by their path and size. Reads no file's content.
-    pub fn look_at_folder(
-        &self,
-        hash: &str,
-        folder: PathBuf,
-    ) -> impl Future<Output = anyhow::Result<FolderLook>> + Send + 'static + use<> {
-        let sh = self.shared.clone();
+    pub fn look_at_folder(&self, hash: &str, folder: PathBuf) -> Answer<FolderLook> {
         let hash = hash.to_owned();
-        self.on_rt(async move { sh.look_at_folder(&hash, folder).await })
+        self.run(|sh| async move { sh.look_at_folder(&hash, folder).await })
     }
 
     /// "Use existing folder…": the torrent goes on from `folder` (the folder of its files, or the
@@ -333,25 +328,16 @@ impl Engine {
     /// them; the list names the new folder only after that. All found: it goes on from there. A
     /// part found (downloads only): it stays paused until `download_rest`. Nothing found, or
     /// anything failing: refused, and it stays where it was.
-    pub fn use_folder(
-        &self,
-        hash: &str,
-        folder: PathBuf,
-    ) -> impl Future<Output = anyhow::Result<FoundFiles>> + Send + 'static + use<> {
-        let sh = self.shared.clone();
+    pub fn use_folder(&self, hash: &str, folder: PathBuf) -> Answer<FoundFiles> {
         let hash = hash.to_owned();
-        self.on_rt(async move { sh.use_folder(&hash, folder).await })
+        self.run(|sh| async move { sh.use_folder(&hash, folder).await })
     }
 
     /// "Download the rest here": a download that found only a part of its files in the folder it
     /// was pointed at downloads the rest there.
-    pub fn download_rest(
-        &self,
-        hash: &str,
-    ) -> impl Future<Output = anyhow::Result<()>> + Send + 'static + use<> {
-        let sh = self.shared.clone();
+    pub fn download_rest(&self, hash: &str) -> Answer<()> {
         let hash = hash.to_owned();
-        self.on_rt(async move { sh.download_rest(&hash).await })
+        self.run(|sh| async move { sh.download_rest(&hash).await })
     }
 }
 
