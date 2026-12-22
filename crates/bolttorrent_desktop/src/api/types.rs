@@ -195,7 +195,13 @@ pub struct Torrent {
     pub rest: Option<RestRow>,
     /// Chosen files of it are checked, whatever it does itself (issue #42).
     pub file_check: Option<FilesCheckRow>,
+    /// Not a torrent but a file from an http(s) link (issue #46): Intake's, one file, no peers,
+    /// trackers or pieces, never seeds. `Done` and `finished` once it is here.
+    pub direct: Option<DirectRow>,
 }
+
+/// Direct downloads: the engine's own types (issue #46).
+pub use bolttorrent_core::{DirectLook, DirectRetry, DirectRow};
 
 /// A check of chosen files, and what it found: the engine's own types (issue #42).
 pub use bolttorrent_core::{
@@ -779,6 +785,9 @@ pub struct Preview {
     pub select_only: Option<Vec<u32>>,
     /// BEP 52: the v2 info hash of a v2 or hybrid torrent.
     pub info_hash_v2: Option<String>,
+    /// Issue #46: the link gives a file, not a torrent; it is the one of `files` (`length` 0 when
+    /// the server does not say its size).
+    pub direct: Option<DirectLook>,
 }
 
 #[derive(Clone, Debug, PartialEq)]

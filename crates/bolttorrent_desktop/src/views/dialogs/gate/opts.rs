@@ -374,6 +374,7 @@ mod tests {
             length: 1,
         };
         let p = Preview {
+            direct: None,
             info_hash: "h".into(),
             name: "n".into(),
             total_bytes: 3,

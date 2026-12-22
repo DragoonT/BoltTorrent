@@ -886,6 +886,7 @@ fn make_torrent(r: &mut Rng, hash_n: &mut u32, s: &Seed, now: u64) -> MockTorren
         check: None,
         rest: None,
         file_check: None,
+        direct: None,
     };
     let mut t = t;
     // The milestones passed, spread over the days since it was added (the oldest before the
@@ -2672,6 +2673,7 @@ impl State {
             }
         });
         Preview {
+            direct: None,
             info_hash: t.t.info_hash.clone(),
             name: t.t.name.clone(),
             total_bytes: t.t.total_bytes,

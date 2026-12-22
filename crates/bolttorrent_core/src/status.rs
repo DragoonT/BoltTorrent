@@ -408,6 +408,10 @@ pub struct TorrentRow {
     /// Intake: only a part of its files was found in the folder pointed at by hand; it waits
     /// for "Download the rest here" (`Seed::found_part`).
     pub found_part: Option<FoundFiles>,
+    /// Issue #46: not a torrent but a file downloaded from an http(s) link. It is Intake's, has
+    /// one file (`name`, in `folder`), no peers, trackers or pieces, and never seeds: `Done` and
+    /// `finished` once it is here.
+    pub direct: Option<crate::direct::DirectRow>,
 }
 
 #[derive(Debug, Clone)]

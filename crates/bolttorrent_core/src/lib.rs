@@ -9,6 +9,7 @@ pub mod adding;
 pub mod behaviour;
 pub mod category;
 pub mod config;
+pub mod direct;
 pub mod disk;
 pub mod engine;
 mod file_found;
@@ -49,6 +50,7 @@ pub use librqbit::{
     DhtSearch, JournalEvent, JournalLevel, JournalTopic, JournalWire, PeerEnd,
     dht::SearchNow as DhtSearchResult,
 };
+pub use direct::{DirectLook, DirectRetry, DirectRow};
 pub use i2p::{I2pSettings, I2pState, I2pView};
 pub use miles::copy_milestones;
 pub use librqbit::{EnvProxy, HttpRoute, ReadCacheStats, ReadMode, read_cache::TTL as READ_CACHE_TTL};

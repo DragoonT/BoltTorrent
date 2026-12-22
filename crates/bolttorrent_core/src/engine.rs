@@ -238,6 +238,8 @@ pub struct Preview {
     pub select_only: Option<Vec<usize>>,
     /// BEP 52: the v2 info hash of a v2 or hybrid torrent.
     pub info_hash_v2: Option<String>,
+    /// Issue #46: the link gives a file, not a torrent; it is the one of `files`.
+    pub direct: Option<crate::direct::DirectLook>,
 }
 
 #[derive(Debug, Clone)]
@@ -3853,6 +3855,7 @@ impl Shared {
             multi_file: meta.multi_file,
             already,
             air,
+            direct: None,
         })
     }
 

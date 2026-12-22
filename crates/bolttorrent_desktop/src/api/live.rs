@@ -1261,6 +1261,7 @@ fn torrent(t: &core::TorrentRow, content: &str) -> Torrent {
     Torrent {
         info_hash: t.info_hash.clone(),
         name: t.name.clone(),
+        direct: t.direct.clone(),
         error: t.error.clone(),
         category: t.category.clone(),
         tags: t.tags.clone(),
@@ -1530,6 +1531,7 @@ impl From<core::FileRow> for FileRow {
 impl From<core::Preview> for Preview {
     fn from(v: core::Preview) -> Self {
         Self {
+            direct: v.direct,
             info_hash_v2: v.info_hash_v2,
             info_hash: v.info_hash,
             name: v.name,

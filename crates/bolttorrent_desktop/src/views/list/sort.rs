@@ -578,6 +578,7 @@ pub(crate) mod tests {
             check: None,
             rest: None,
             file_check: None,
+            direct: None,
         }
     }
 
