@@ -77,3 +77,21 @@ fn nought_and_nothing_are_no_limit(cx: &mut TestAppContext) {
     let time = w.find(&["as in Settings", "как в настройках"]).center(&mut w.cx);
     assert!(hint.top() > time.y && hint.left() < time.x && time.x < hint.right(), "under the time");
 }
+
+/// Every list calls what stands «Стоят»: the group holds the paused with those that wait, while
+/// the queue's tile beside it counts those that wait alone («ждёт 1»).
+#[test]
+fn what_stands_has_one_name() {
+    use crate::{
+        model::Filter,
+        views::list::sort::{filter_label, filter_label_in},
+    };
+    let _lang = crate::i18n::TEST_LOCK.lock();
+    for lang in Lang::ALL {
+        crate::i18n::set_lang(lang);
+        let air = filter_label(Kind::Air, Filter::Waiting);
+        assert_eq!(filter_label(Kind::Intake, Filter::Waiting), air);
+        assert_eq!(filter_label_in(None, Filter::Waiting), air);
+    }
+    crate::i18n::set_lang(Lang::En);
+}
