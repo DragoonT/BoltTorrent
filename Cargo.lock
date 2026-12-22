@@ -978,6 +978,7 @@ version = "2.6.0"
 dependencies = [
  "anyhow",
  "bolttorrent-core",
+ "bolttorrent-lang",
  "gpui-kit",
  "serde",
  "serde_json",
@@ -990,6 +991,7 @@ name = "bolttorrent-core"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "bolttorrent-lang",
  "bytes",
  "chrono",
  "futures",
@@ -1024,6 +1026,7 @@ dependencies = [
  "anyhow",
  "async-channel",
  "bolttorrent-core",
+ "bolttorrent-lang",
  "bolttorrent-services",
  "chrono",
  "flate2",
@@ -1050,6 +1053,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "bolttorrent-lang"
+version = "2.6.0"
+dependencies = [
+ "bolttorrent-lang-macros",
+ "flate2",
+ "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "bolttorrent-lang-macros"
+version = "2.6.0"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "syn 2.0.119",
+]
+
+[[package]]
 name = "bolttorrent-services"
 version = "2.6.0"
 dependencies = [
@@ -1058,6 +1079,7 @@ dependencies = [
  "base64 0.23.1",
  "block2 0.6.2",
  "bolttorrent-core",
+ "bolttorrent-lang",
  "bolttorrent-winint",
  "chrono",
  "encoding_rs",
@@ -1104,6 +1126,7 @@ name = "bolttorrent-setup"
 version = "2.6.0"
 dependencies = [
  "async-channel",
+ "bolttorrent-lang",
  "bolttorrent-winint",
  "gpui-kit",
  "png",
@@ -1125,6 +1148,16 @@ dependencies = [
  "serde",
  "serde_json",
  "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "bolttorrent-words"
+version = "2.6.0"
+dependencies = [
+ "bolttorrent-lang",
+ "proc-macro2",
+ "serde_json",
+ "syn 2.0.119",
 ]
 
 [[package]]
