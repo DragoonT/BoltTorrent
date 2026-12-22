@@ -75,6 +75,8 @@ mod stats;
 mod trackers;
 /// Issue #34: files deleted from the disk, the torrent seeding the rest.
 mod delete_files;
+/// Search and RSS (polish of December 2026).
+mod polish_find;
 /// Issue #23: every text of the window seen whole, in every language.
 mod fit;
 
