@@ -139,4 +139,19 @@ impl Say {
         };
         here(text)
     }
+
+    /// The line of the menus and of the palette: it leads to the news when there are some.
+    pub fn menu(&self) -> String {
+        let look = || L("Check for updates…", "Проверить обновления…").to_owned();
+        match (self, lang()) {
+            (Say::Nothing, _) => look(),
+            (Say::Trouble(Trouble::Image { .. }, _), _) => {
+                L("Install BoltTorrent…", "Установить BoltTorrent…").to_owned()
+            }
+            (say, l) => say.version().map_or_else(look, |v| match l {
+                Lang::En => format!("Update to {v}…"),
+                Lang::Ru => format!("Обновить до\u{a0}{v}…"),
+            }),
+        }
+    }
 }

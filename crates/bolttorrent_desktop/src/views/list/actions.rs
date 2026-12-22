@@ -75,8 +75,10 @@ actions!(
         ShowEvents,
         /// «Здоровье Эфира»
         ShowHealth,
-        /// Help → Check for updates: Settings → General → «Обновления», looking
+        /// Help → Check for updates; once there is one, its news
         LookForUpdates,
+        /// Help → What's new: the news of the version that runs
+        ShowNews,
         /// What happens when every download is done
         AfterDoneNothing,
         AfterDoneSleep,
@@ -213,6 +215,7 @@ pub fn wire<E: InteractiveElement, V: 'static>(
         ShowEvents => |m: &Entity<AppModel>, cx: &mut Context<V>| m.update(cx, |m, cx| m.open_events(cx)),
         ShowHealth => |m: &Entity<AppModel>, cx: &mut Context<V>| m.update(cx, |m, cx| m.open_health(true, cx)),
         LookForUpdates => |m: &Entity<AppModel>, cx: &mut Context<V>| m.update(cx, |m, cx| m.look_for_updates(cx)),
+        ShowNews => |m: &Entity<AppModel>, cx: &mut Context<V>| m.update(cx, |m, cx| m.open_whats_new(cx)),
         AfterDoneNothing => |m: &Entity<AppModel>, cx: &mut Context<V>| set_after_done(m, AfterDone::Nothing, cx),
         AfterDoneSleep => |m: &Entity<AppModel>, cx: &mut Context<V>| set_after_done(m, AfterDone::Sleep, cx),
         AfterDoneShutdown => |m: &Entity<AppModel>, cx: &mut Context<V>| set_after_done(m, AfterDone::Shutdown, cx),

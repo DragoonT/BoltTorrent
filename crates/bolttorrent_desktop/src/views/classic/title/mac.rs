@@ -131,7 +131,7 @@ macro_rules! for_the_main_window {
             OpenPalette, ToggleQuiet, LockWindow, ShowHealth, AfterDoneNothing, AfterDoneSleep,
             AfterDoneShutdown, AfterDoneQuit, OpenSpeedSettings, OpenQueueSettings, OpenSettings,
             ShowKeys,
-            LookForUpdates, About
+            LookForUpdates, ShowNews, About
         )
     };
 }
@@ -271,6 +271,7 @@ pub fn now_in_tablo(m: &AppModel, cx: &gpui_kit::App) -> Now {
         after: m.app.as_ref().map_or(AfterDone::Nothing, |a| a.after_done),
         session_paused: crate::views::session_ctl::session_paused(m),
         table: None,
+        update: m.update_say(),
     }
 }
 
@@ -310,7 +311,7 @@ fn bar(n: &Now) -> Vec<(&'static str, Vec<Line>)> {
 
     let app = vec![
         act!(L("About BoltTorrent", "О BoltTorrent"), About),
-        act!(L("Check for updates…", "Проверить обновления…"), LookForUpdates),
+        act!(&n.update.menu(), LookForUpdates),
         Line::Sep,
         act!(L("Settings…", "Настройки…"), OpenSettings),
         Line::Sep,
@@ -585,6 +586,7 @@ mod tests {
                 density: Default::default(),
                 filtered: false,
             }),
+            update: Default::default(),
         }
     }
 

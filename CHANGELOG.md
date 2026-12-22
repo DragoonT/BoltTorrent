@@ -222,6 +222,9 @@ items into the signed update file. -->
   what is not there is empty instead of a dash. A wrong password says where the right one is set.
 - Settings → General → Updates says in one sentence how it stands with a new version and has the one button that
   helps. Show opens what is new in it, and in the version you have.
+- Check for updates answers where you pressed it and no longer takes you to Settings. Once there is a new version,
+  the menu and the command palette say Update to 2.7.0…, and What's new in BoltTorrent opens the changes of the
+  version you have.
 
 ### Fixed
 

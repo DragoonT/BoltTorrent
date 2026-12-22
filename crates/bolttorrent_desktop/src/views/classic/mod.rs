@@ -220,7 +220,8 @@ pub(crate) fn about(m: &mut AppModel, cx: &mut Context<AppModel>) {
         Lang::Ru => format!(" · Эфир раздаёт только через {name}"),
     };
     let text = format!("BoltTorrent {}{more}", bolttorrent_services::update::VERSION);
-    m.toast(text, ToastTone::Info, None, None, cx);
+    let news = m.whats_new_action();
+    m.toast(text, ToastTone::Info, None, news, cx);
 }
 
 /// The narrowest a Classic toast gets: a sidebar made narrower than this lets it reach out.

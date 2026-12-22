@@ -38,7 +38,7 @@ use crate::{
             CopyHash, CopyHashV2, CopyMagnet,
             CopyName, EditTorrents, ForceStart, LockWindow, OpenFolder, OpenQueueSettings,
             OpenSpeedSettings, PauseAll, PlayTorrent, QueueBottom, QueueTop, Reannounce, Recheck,
-            RenameTorrent, ResumeAll, SaveTorrentFile, LookForUpdates, SetLocation, ShowEvents, ShowHealth, SuperSeed, ToggleSession,
+            RenameTorrent, ResumeAll, SaveTorrentFile, LookForUpdates, ShowNews, SetLocation, ShowEvents, ShowHealth, SuperSeed, ToggleSession,
             OpenSearchPlugins, ReplaceTrackerAddress, UseFolder,
         },
         dht_search::can_search_dht,
@@ -47,7 +47,7 @@ use crate::{
             super_seed_label,
         },
     },
-    views::update::button,
+    views::update::{button, say::Say},
 };
 
 #[cfg(target_os = "macos")]
@@ -154,6 +154,8 @@ pub struct Now {
     session_paused: bool,
     /// How Classic's table is arranged; none in Tablo.
     table: Option<Table>,
+    /// What there is to say of a newer version: «Проверить обновления…» says it.
+    update: Say,
 }
 
 impl ClassicView {
@@ -196,6 +198,7 @@ impl ClassicView {
             after: m.app.as_ref().map_or(AfterDone::Nothing, |a| a.after_done),
             session_paused: crate::views::session_ctl::session_paused(m),
             table: Some(self.table_now(cx)),
+            update: m.update_say(),
         }
     }
 }
@@ -655,10 +658,11 @@ fn lines(which: Menu, n: &Now) -> Vec<Line> {
             ),
             item(L("App log", "Журнал программы"), "scroll-text", OpenLog),
             Line::Sep,
+            item(&n.update.menu(), "package", LookForUpdates),
             item(
-                L("Check for updates…", "Проверить обновления…"),
-                "package",
-                LookForUpdates,
+                L("What's new in BoltTorrent", "Что нового в BoltTorrent"),
+                "newspaper",
+                ShowNews,
             ),
             item(L("About BoltTorrent", "О BoltTorrent"), "badge-info", About),
         ],
@@ -1082,6 +1086,7 @@ mod tests {
                 density: Default::default(),
                 filtered: false,
             }),
+            update: Say::Nothing,
         }
     }
 
