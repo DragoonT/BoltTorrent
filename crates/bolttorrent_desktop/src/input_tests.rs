@@ -155,6 +155,7 @@ fn open_with(
     let backend = DemoBackend::without_clock(DemoOptions {
         scenario,
         reach_none: false,
+        awards: None,
         theme: ThemePref::Dark,
     });
     open_on(cx, look, Arc::new(backend), prefs, start)

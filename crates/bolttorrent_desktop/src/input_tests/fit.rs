@@ -193,6 +193,7 @@ impl Glass {
         let backend = DemoBackend::without_clock(DemoOptions {
             scenario: args.scenario,
             reach_none: args.reach_none,
+            awards: args.awards,
             theme: ThemePref::Dark,
         });
         let prefs = Prefs {

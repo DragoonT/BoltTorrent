@@ -91,12 +91,13 @@ fn main() {
     // the demo too, so its pictures show what the real window shows.
     bolttorrent_services::set_notification_localizer(i18n::L);
     let code = if args.demo {
-        let (scenario, reach_none) = (args.scenario, args.reach_none);
+        let (scenario, reach_none, awards) = (args.scenario, args.reach_none, args.awards);
         let mut options = run_options(args, None);
         options.prefs.forget_use();
         let backend = DemoBackend::start(DemoOptions {
             scenario,
             reach_none,
+            awards,
             theme: options.prefs.theme,
         });
         app::run(backend, options)

@@ -5,7 +5,10 @@
 use std::{ffi::OsString, path::PathBuf};
 
 use crate::{
-    api::{ChartSpan, Kind, ThemePref, demo::Scenario},
+    api::{
+        ChartSpan, Kind, ThemePref,
+        demo::{DemoAwards, Scenario},
+    },
     appearance::Appearance,
     i18n::Lang,
     model::{SettingsSection, StartOptions, ViewMode},
@@ -55,6 +58,8 @@ pub struct Args {
     pub scenario: Scenario,
     /// `--reach none`: nobody has reached Air.
     pub reach_none: bool,
+    /// `--awards none|one|secrets|all`: how far the demo's awards have come.
+    pub awards: Option<DemoAwards>,
     /// Photograph the window into this PNG and exit.
     pub shot: Option<PathBuf>,
     pub shot_delay_ms: u64,
@@ -143,6 +148,8 @@ pub const HELP: &str = "bolttorrent: BoltTorrent's window on GPUI + GPUI Kit
              stops           one torrent stopped by each cause (issue #39)
              slow            one download held back by each cause («Почему медленно?»)
   --reach none               nobody has reached Air yet
+  --awards none|one|secrets|all   the demo's awards: none earned, the first one, all but the
+                             secrets, every one
   --help                     show this help
 ";
 
@@ -248,6 +255,10 @@ pub fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Args, String> {
                     "some" => false,
                     _ => return Err(bad(&key, "none or some")),
                 };
+            }
+            "--awards" => {
+                let what = "none, one, secrets or all";
+                out.awards = Some(DemoAwards::parse(&value(what)?).ok_or_else(|| bad(&key, what))?);
             }
             "--mode" => {
                 out.start.mode = Some(
@@ -554,6 +565,8 @@ mod tests {
             Some("achievement")
         );
         assert!(p(&["--toast", "loud"]).is_err());
+        assert_eq!(p(&["--awards", "secrets"]).unwrap().awards, Some(DemoAwards::Secrets));
+        assert!(p(&["--awards", "most"]).is_err());
         assert_eq!(
             p(&["--rss", "rules"]).unwrap().start.rss.as_deref(),
             Some("rules")
