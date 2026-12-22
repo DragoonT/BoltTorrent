@@ -4,6 +4,7 @@
     py -3.12 tools/release-art/film.py 2.7.0 --out <dir> --only delete
     py -3.12 tools/release-art/film.py films/delete.html --at 0,1600,2400,4700   # those moments on one sheet, to look at
     py -3.12 tools/release-art/film.py films/delete.html --out <dir> --mp4       # one film, with a 60 fps MP4 beside it
+    py -3.12 tools/release-art/film.py wall                                      # the last picture of every film, side by side
 
 A version's films are tools/release-art/<version>/<name>.film.html; each becomes <name>.webp. Edge draws them without a window,
 several at once, and the moments inside a frame are averaged as light: that is the motion blur, and why nothing flickers at 30 fps.
@@ -135,18 +136,36 @@ def sheet(page, times, out, cols=4, width=600):
     print(out)
 
 
+def wall(out, cols=3, width=800):
+    """The last picture of every film there is, side by side: a new one must not be taken for its neighbour."""
+    pages = sorted((HERE / "films").glob("*.html")) + sorted(HERE.glob("*/*.film.html"))
+    h = width * 2 // 3
+    big = Image.new("RGB", (cols * (width + 12), -(-len(pages) // cols) * (h + 40)), (255, 255, 255))
+    d = ImageDraw.Draw(big)
+    for i, p in enumerate(pages):
+        s = Stage(p, 1)
+        x, y = i % cols * (width + 12), i // cols * (h + 40)
+        big.paste(Image.fromarray(s.at(s.page.evaluate("FILM.still ?? FILM.dur * 0.75"))).resize((width, h), Image.Resampling.LANCZOS), (x, y + 28))
+        d.text((x + 4, y + 8), f"{p.parent.name}/{p.name}", fill=(0, 0, 0))
+        s.close()
+    big.save(out)
+    print(out)
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("what", help="a version, or the page of one film")
+    ap.add_argument("what", help="a version, the page of one film, or wall: every film so far on one picture")
     ap.add_argument("--out", type=Path, help="the folder for <name>.webp")
     ap.add_argument("--only", default="", help="names, with commas between")
-    ap.add_argument("--at", help="moments in ms, with commas between (empty: sixteen of them): a sheet instead of a film")
+    ap.add_argument("--at", nargs="?", const="", help="moments in ms, with commas between (none: sixteen of them): a sheet instead of a film")
     ap.add_argument("--sheet", type=Path, help="where that sheet goes")
     ap.add_argument("--mp4", action="store_true", help="also <name>.mp4, 60 fps")
     ap.add_argument("--px", type=int, default=800)
     ap.add_argument("--quality", type=int, default=40)
     ap.add_argument("--workers", type=int, default=max(2, min(10, (os.cpu_count() or 4) // 2)))
     a = ap.parse_args()
+    if a.what == "wall":
+        return wall(a.sheet or Path(tempfile.gettempdir()) / "film-wall.png")
     one = next((p.resolve() for p in (Path(a.what), HERE / a.what) if p.is_file()), None)
     pages = [one] if one else sorted((HERE / a.what).glob("*.film.html"))
     only = [s for s in a.only.split(",") if s]

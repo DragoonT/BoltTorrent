@@ -1,6 +1,6 @@
 <!doctype html>
 <!-- "Delete some files, seed the rest" (2.6.0). Close over one file, the app's question, its pieces go one after another and the
-     space is counted; the camera draws back once, and the others are still being sent. Start a new film from this one. -->
+     space is counted; the camera draws back once, and the others are still being sent. -->
 <meta charset="utf-8">
 <title>delete</title>
 <link rel="stylesheet" href="film.css">
@@ -37,7 +37,7 @@ function START() {
         if (!first) { const s = seeding(b, c, t, FILM.dur); if (s) up.push(s); continue; }
         // red, up a little and away, from left to right; at the end they are laid down again the same way
         const wait = c.c * 24 + c.r * 55 + 60 * c.a, red = seg(t, GO + wait - 160, GO + wait), off = seg(t, GO + wait, GO + wait + 560, E.io3), on = seg(t, OUT + 150 + wait * 0.6, OUT + 150 + wait * 0.6 + 420, E.out3);
-        if (off > 0 && on < 1) b.hole(c, clamp(off * 2) * (1 - on) * (1 - 0.55 * seg(t, FREE, FREE + 700) * (1 - away)));
+        if (off > 0 && on < 1) b.hole(c, { o: clamp(off * 2) * (1 - on) * (1 - 0.55 * seg(t, FREE, FREE + 700) * (1 - away)) });
         if (t < OUT) { if (off < 1) (off > 0 ? up.push({ p: c, z: 70 * off, s: 1 - off, o: 1, c: LEMON.map((v, i) => mix(v, RED[i], red)) }) : b.tile(c, { c: LEMON.map((v, i) => mix(v, RED[i], red)) })); }
         else if (on > 0) b.tile(c, { z: 40 * (1 - on), s: on });
       }
