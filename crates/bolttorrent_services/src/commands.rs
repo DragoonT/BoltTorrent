@@ -568,6 +568,15 @@ impl Services {
         result
     }
 
+    /// Whether the program of a command line is where it says (`notify::program_there`).
+    pub async fn program_there(&self, command: String) -> bool {
+        self.state
+            .rt
+            .spawn_blocking(move || crate::notify::program_there(&command))
+            .await
+            .unwrap_or(true)
+    }
+
     pub async fn free_space(&self, path: PathBuf) -> Option<u64> {
         self.state
             .rt

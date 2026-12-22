@@ -107,7 +107,8 @@ const WISHES: &[(&str, &str)] = &[
     ("qbittorrent", "set-qb-import"),
     ("остановить раздачу", "set-ratio-row"),
     // More of the same kind.
-    ("порт закрыт", "set-in-upnp"),
+    ("порт закрыт", "set-in-reach"),
+    ("проверить порт", "set-in-reach"),
     ("сменить папку", "set-dl-dir"),
     ("куда сохранять", "set-dl-dir"),
     ("язык", "set-lang-row"),
@@ -130,7 +131,7 @@ const WISHES: &[(&str, &str)] = &[
     ("bigger text", "set-text-row"),
     ("start with windows", "set-autostart"),
     ("dark mode", "set-look-mode-row"),
-    ("port closed", "set-in-upnp"),
+    ("port closed", "set-in-reach"),
     ("phone", "set-web-on"),
     ("vpn", "set-in-adapter"),
     ("зщке", "set-in-port-row"),
@@ -215,4 +216,130 @@ fn a_link_leads_to_its_row_wherever_it_stands_now(cx: &mut TestAppContext) {
         w.update_model(|m, cx| m.open_settings(false, None, cx));
         w.frames(2);
     }
+}
+
+/// Settings can help with: the port was busy, nobody gets in, the web interface is only for this
+/// computer and has no password, the download folder's drive is away.
+fn unreached(cx: &mut TestAppContext) -> Win {
+    open_with(cx, Look::Tablo, Scenario::Unreached, Prefs::default(), StartOptions::default())
+}
+
+#[gpui_kit::test]
+fn a_busy_port_is_told_and_taken_back(cx: &mut TestAppContext) {
+    let port = |m: &AppModel| m.engine_now().and_then(|s| s.intake_port);
+    let mut w = unreached(cx);
+    w.section(SettingsSection::Network);
+    assert_eq!(w.read(port), Some(50122));
+    w.tick_until("the state is read", |w| w.drawn("set-in-reach"));
+    assert!(w.drawn("set-in-port-back"), "the way back to the port it had");
+    assert!(!w.drawn("set-reach-copy"), "one thing at a time");
+    w.scroll_to("set-in-port-back");
+    w.click_at("set-in-port-back");
+    w.tick_until("the port is back", |w| w.read(port) == Some(6881));
+    w.tick_until("and nothing is said of it", |w| !w.drawn("set-in-port-back"));
+    // Nobody comes in still: what to open on the router, and for which address.
+    w.tick_until("the other advice", |w| w.drawn("set-reach-copy"));
+    w.scroll_to("set-reach-copy");
+    w.click_at("set-reach-copy");
+    assert_eq!(w.clipboard().as_deref(), Some("6881 TCP + UDP → 192.168.1.168"));
+}
+
+/// With the router not asked yet the advice is to ask it, and the button does.
+#[gpui_kit::test]
+fn the_router_is_asked_from_the_state(cx: &mut TestAppContext) {
+    let upnp = |m: &AppModel| m.engine_now().map(|s| s.intake_upnp);
+    let mut w = unreached(cx);
+    w.section(SettingsSection::Network);
+    w.tick_until("the state is read", |w| w.drawn("set-in-reach"));
+    w.scroll_to("set-in-port-back");
+    w.click_at("set-in-port-back");
+    w.tick_until("the port is back", |w| w.drawn("set-reach-copy"));
+    w.scroll_to("set-in-upnp");
+    w.click_at("set-in-upnp");
+    w.tick_until("UPnP is off", |w| w.read(upnp) == Some(false));
+    w.tick_until("the advice changed", |w| w.drawn("set-reach-upnp"));
+    w.scroll_to("set-reach-upnp");
+    w.click_at("set-reach-upnp");
+    w.tick_until("UPnP is on", |w| w.read(upnp) == Some(true));
+}
+
+/// Somebody came in: a plain yes, no advice, no word of what is fine.
+#[gpui_kit::test]
+fn nothing_is_advised_where_nothing_is_wrong(cx: &mut TestAppContext) {
+    let mut w = open_with(cx, Look::Tablo, Scenario::Plain, Prefs::default(), StartOptions::default());
+    w.section(SettingsSection::Network);
+    w.tick_until("the state is read", |w| w.drawn("set-in-reach"));
+    for id in ["set-in-port-back", "set-reach-copy", "set-reach-upnp", "set-in-proxied"] {
+        assert!(!w.drawn(id), "{id}");
+    }
+}
+
+/// The web interface opened to a phone from its state, with the address to open there; then the
+/// caret goes to the password that is missing.
+#[gpui_kit::test]
+fn the_web_interface_is_opened_to_a_phone(cx: &mut TestAppContext) {
+    let mut w = unreached(cx);
+    w.section(SettingsSection::Access);
+    w.tick_until("the state is read", |w| w.drawn("set-web-phone"));
+    assert!(!w.drawn("set-web-phone-copy"), "no address for a phone while it is only here");
+    w.click_at("set-web-phone");
+    w.tick_until("open to the network", |w| w.drawn("set-web-phone-copy"));
+    w.click_at("set-web-phone-copy");
+    assert_eq!(w.clipboard().as_deref(), Some("http://192.168.1.168:8080/"), "never the VPN's address");
+    w.click_at("set-web-pass-go");
+    w.frames(3);
+    let at = w.spot_of("set-web-Pass");
+    let vp = w.cx.update(|window, _| window.viewport_size());
+    assert!(at.top() > px(60.) && at.bottom() < vp.height, "in sight: {at:?}");
+    w.type_text("secret1");
+    w.keys("enter");
+    w.tick_until("the password is there", |w| !w.drawn("set-web-pass-go"));
+}
+
+/// A download folder whose drive is away says so beside the folder.
+#[gpui_kit::test]
+fn a_drive_that_is_away_is_told_beside_its_folder(cx: &mut TestAppContext) {
+    let mut w = unreached(cx);
+    w.section(SettingsSection::Downloads);
+    w.tick_until("the disk answered", |w| w.drawn("set-dl-dir-warn"));
+    assert!(!w.drawn("set-incomplete-warn"), "the other drive is there");
+    let mut w = open(cx, Look::Tablo);
+    w.section(SettingsSection::Downloads);
+    std::thread::sleep(Duration::from_millis(50));
+    w.frames(2);
+    assert!(!w.drawn("set-dl-dir-warn"));
+}
+
+/// While a proxy is set one line says what it turns off, and its button leads to it.
+#[gpui_kit::test]
+fn a_proxy_says_once_what_it_turns_off(cx: &mut TestAppContext) {
+    let mut w = open_with(cx, Look::Tablo, Scenario::Plain, Prefs::default(), StartOptions::default());
+    let call = w.read(|m| {
+        let mut o = crate::model::engine_options_of(&m.engine_now().expect("settings"));
+        o.intake_proxy = Some("socks5h://127.0.0.1:1080".into());
+        m.backend().set_engine_options(o)
+    });
+    w.update_model(|m, cx| m.act("proxy", call, cx).detach());
+    w.section(SettingsSection::Network);
+    w.tick_until("the proxy is known", |w| w.drawn("set-in-proxied"));
+    assert!(!w.drawn("set-in-reach"), "nobody can come in through a proxy");
+    w.scroll_to("set-in-proxied-go");
+    w.click_at("set-in-proxied-go");
+    w.frames(4);
+    assert_eq!(w.read(|m| m.settings_section), SettingsSection::Privacy);
+    assert!(w.drawn("set-proxy"));
+}
+
+/// «Сначала самые редкие» without a limit: the button puts the caret where the number goes.
+#[gpui_kit::test]
+fn the_rarest_first_leads_to_the_number_it_needs(cx: &mut TestAppContext) {
+    let seeds = |m: &AppModel| m.engine_now().and_then(|s| s.max_active_seeds);
+    let mut w = open_with(cx, Look::Tablo, Scenario::Plain, Prefs::default(), StartOptions::default());
+    w.section(SettingsSection::Connections);
+    w.scroll_to("set-rotation-cap");
+    w.click_at("set-rotation-cap");
+    w.type_text("4");
+    w.keys("enter");
+    w.tick_until("four at once", |w| w.read(seeds) == Some(4));
+    w.tick_until("nothing to wait for", |w| !w.drawn("set-rotation-cap"));
 }

@@ -16,6 +16,8 @@ items into the signed update file. -->
 - The search in Settings and Ctrl+P understand what you want, not only what a setting is called: “at night”, “don't seed”,
   “bigger text”, “port closed”. The best match comes first, several words may stand in any order, one wrong letter is
   forgiven, and a word typed in the other keyboard layout is still found. You can change a setting right in the results.
+- Settings → Network says whether others connect to you, by counting those who did; no outside service is asked. When nobody
+  does, it tells which port to open on the router and for which address, or asks the router for you.
 
 ### Easier
 
@@ -23,6 +25,9 @@ items into the signed update file. -->
   once and when seeding stops; all about peers is in “Network”. “Remote access” (it was “Access”) stands next to Network and
   Privacy. Moving from qBittorrent, the copy of your settings and a new “Reset settings” are together at the end of
   General.
+- When something is wrong in Settings, the way out stands beside it. You can go back to a port another program had taken,
+  open the web interface to a phone and copy the address to type there, set the missing password, or go to the proxy that
+  turns other settings off. A folder on a drive that isn't connected and a program that is gone are told where you chose them.
 
 ### Fixed
 

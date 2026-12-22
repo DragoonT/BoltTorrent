@@ -794,7 +794,10 @@ impl SettingsView {
         };
         let browse = ui::button(pick_id, None, L("Browse…", "Обзор…"), p)
             .on_click(cx.listener(move |this, _, _, cx| this.pick_program(prog, cx)));
-        let warning = saved.as_deref().and_then(bolttorrent_services::program_warning);
+        // A program that is gone comes first: what it does with its arguments can wait.
+        let gone = saved.as_deref().and_then(|c| self.program_gone(c, cx));
+        let caution = saved.as_deref().and_then(bolttorrent_services::program_warning);
+        let warning = gone.or_else(|| caution.map(str::to_owned));
         ui::Row::new(id, title)
             .hint(hint)
             .error(error)

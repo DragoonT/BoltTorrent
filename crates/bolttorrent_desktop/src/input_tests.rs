@@ -1114,12 +1114,14 @@ fn intakes_port_is_set_with_its_own_box(cx: &mut TestAppContext) {
     });
     let before = w.read(|m| m.snap.as_ref().and_then(|s| s.settings.intake_port));
     let shown = before.map_or_else(|| "6881".to_owned(), |n| n.to_string());
-    let b = w.find(&[shown.as_str()]);
+    let b = w.find(&["6881"]);
     // Low on a long page (below the fold of the test window): focused as a Tab would.
     if let TextBox::Line(s) = &b {
         w.cx.update(|window, cx| s.update(cx, |s, cx| s.focus(window, cx)));
     }
     w.settle();
+    assert_eq!(b.value(&mut w.cx), shown, "the port in use stands in the box");
+    w.keys("ctrl-a");
     w.type_text("51001");
     assert_eq!(b.value(&mut w.cx), "51001", "typed into the box");
     w.keys("enter");

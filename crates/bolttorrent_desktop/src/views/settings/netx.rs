@@ -513,51 +513,6 @@ impl SettingsView {
         }
     }
 
-    /// Network, under UPnP / NAT-PMP: the router's answer (dimmed while UPnP is off).
-    /// `direct`: there is no proxy (a proxy turns forwarding off).
-    pub(super) fn net_router_row(&self, upnp: bool, direct: bool) -> Option<ui::Row> {
-        let view = self.net.view.as_ref()?;
-        let st = &view.status;
-        let row = ui::Row::new(
-            "set-net-router",
-            L("Router's answer", "Ответ роутера"),
-        )
-        .keywords("nat-pmp natpmp upnp router external address роутер внешний адрес")
-        .sub(upnp);
-        Some(if !upnp {
-            row.hint(L(
-                "Shows what the router answered while UPnP / NAT-PMP is on.",
-                "Покажет ответ роутера, пока UPnP / NAT-PMP включён",
-            ))
-        } else if !direct {
-            row.hint(L(
-                "Off while a proxy is set.",
-                "Выключено, пока задан прокси",
-            ))
-        } else if let Some(e) = &st.natpmp_error {
-            row.hint(L("The router's answer.", "Ответ роутера."))
-                .warn(Some(tr(
-                    format!("NAT-PMP: {e}. UPnP may still have opened the port."),
-                    format!("NAT-PMP: {e}. Порт мог открыть UPnP."),
-                )))
-        } else if !st.natpmp_mapped.is_empty() {
-            let ext = st
-                .natpmp_external_ip
-                .clone()
-                .unwrap_or_else(|| "?".to_owned());
-            let list = st.natpmp_mapped.join(", ");
-            row.hint(tr(
-                format!("NAT-PMP: the router forwards {list}; external address {ext}."),
-                format!("NAT-PMP: роутер пробрасывает {list}; внешний адрес {ext}."),
-            ))
-        } else {
-            row.hint(L(
-                "Asking the router (NAT-PMP and UPnP)…",
-                "Спрашиваем роутер (NAT-PMP и UPnP)…",
-            ))
-        })
-    }
-
     /// Network: trackers added to new downloads, the embedded tracker, announcing to trackers
     /// (each a group of the regular network).
     pub(super) fn net_groups(

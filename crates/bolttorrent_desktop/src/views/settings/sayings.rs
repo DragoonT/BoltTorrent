@@ -166,9 +166,11 @@ const SAYINGS: &[(&str, &str)] = &[
     // ---- Network
     ("set-in-port-row", "порт|сменить порт|проброс порта|port|change port|port forwarding|listening port"),
     (
-        "set-in-upnp",
-        "порт закрыт|закрытый порт|открыть порт|роутер|проброс порта|port closed|port is closed|open port|router",
+        "set-in-reach",
+        "порт закрыт|закрытый порт|проверить порт|порт открыт|никто не подключается|мало пиров|\
+         port closed|port is closed|check port|port check|is my port open|nobody connects",
     ),
+    ("set-in-upnp", "открыть порт|роутер|проброс порта|open port|router"),
     (
         "set-in-adapter",
         "vpn|впн|только через vpn|привязать к vpn|сетевая карта|интерфейс|\

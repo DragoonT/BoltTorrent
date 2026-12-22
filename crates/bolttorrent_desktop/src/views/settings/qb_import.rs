@@ -313,11 +313,20 @@ impl SettingsView {
                 go_stopped =
                     go_stopped.on_click(cx.listener(|this, _, _, cx| this.qb_start(true, cx)));
             }
+            let through = look.bound.is_some() && ordinary && !look.open;
+            let adapter = through.then(|| {
+                ui::button("set-qb-adapter", None, L("Choose the adapter", "Выбрать адаптер"), p).on_click(
+                    cx.listener(|this, _, window, cx| {
+                        this.lead_to(SettingsSection::Network, "set-in-adapter", window, cx)
+                    }),
+                )
+            });
             row = row.wide().control(
                 div()
                     .flex()
                     .flex_wrap()
                     .gap(px(8.))
+                    .children(adapter)
                     .child(go)
                     .child(go_stopped),
             );

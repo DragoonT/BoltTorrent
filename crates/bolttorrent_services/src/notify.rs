@@ -245,6 +245,16 @@ pub fn program_warning(template: &str) -> Option<&'static str> {
     })
 }
 
+/// Whether the program of a command line is where it says. A bare name is the system's to find:
+/// it is not doubted here. Asks the disk.
+pub fn program_there(template: &str) -> bool {
+    let Some(first) = split_command(template.trim()).into_iter().next() else {
+        return true;
+    };
+    let path = Path::new(&first);
+    !path.is_absolute() || path.exists()
+}
+
 /// A plain notification (the alerts of `alerts.rs`); nothing in background checks.
 pub(crate) fn show(state: &AppState, title: &'static str, text: String) {
     if state.background || cfg!(test) {

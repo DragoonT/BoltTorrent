@@ -26,6 +26,7 @@ use qb::{demo_peer_extra, demo_piece_availability};
 mod i2p;
 mod journal;
 mod troubles;
+mod unreached;
 mod stop_states;
 mod tracker_states;
 mod drop_files;
@@ -95,6 +96,10 @@ pub enum Scenario {
     /// As most people have it: downloads and seeds on the regular network, no VPN adapter and
     /// no Air.
     Plain,
+    /// Plain with everything that Settings can help with: the port was busy and nobody gets in, the
+    /// router keeps silent, the web interface answers only here and has no password, the download
+    /// folder's drive is away.
+    Unreached,
     /// Four seeds whose long names differ only at the end, and nothing else (round 25: how the
     /// owner's own list looks).
     Few,
@@ -133,6 +138,7 @@ impl Scenario {
             "troubles" => Some(Scenario::Troubles),
             "unwell" => Some(Scenario::Unwell),
             "plain" => Some(Scenario::Plain),
+            "unreached" => Some(Scenario::Unreached),
             "few" => Some(Scenario::Few),
             "miles" => Some(Scenario::Miles),
             "loading" => Some(Scenario::Loading),
@@ -1453,7 +1459,7 @@ impl State {
             };
             for s in list {
                 let t = make_torrent(&mut st.r, &mut st.hash_n, &s, now);
-                if !matches!(scenario, Scenario::Plain | Scenario::Waking)
+                if !matches!(scenario, Scenario::Plain | Scenario::Unreached | Scenario::Waking)
                     || t.t.kind == Kind::Intake
                 {
                     st.torrents.push(t);
@@ -1486,7 +1492,7 @@ impl State {
                 }
             }
             // Never there: no loss to tell of.
-            Scenario::NoAdapter | Scenario::Plain | Scenario::Waking => {
+            Scenario::NoAdapter | Scenario::Plain | Scenario::Unreached | Scenario::Waking => {
                 st.link = Link::Waiting {
                     reason: NO_ADAPTER.into(),
                     adapter: DEMO_ADAPTER.into(),
@@ -1504,6 +1510,9 @@ impl State {
 
         if scenario == Scenario::Troubles {
             troubles::set(&mut st);
+        }
+        if scenario == Scenario::Unreached {
+            unreached::set(&mut st);
         }
         if scenario == Scenario::Checks {
             checks::set(&mut st);
@@ -1751,7 +1760,7 @@ impl State {
             if scenario == Scenario::Lost {
                 ev(&mut st, 95, EventKind::AdapterLost, NO_ADAPTER, None);
             }
-            if matches!(scenario, Scenario::Plain | Scenario::Waking) {
+            if matches!(scenario, Scenario::Plain | Scenario::Unreached | Scenario::Waking) {
                 st.log.retain(|e| e.scope != Some(Kind::Air));
             }
             if scenario == Scenario::Miles {
@@ -3665,6 +3674,7 @@ pub struct DemoBackend {
     state: Arc<Mutex<State>>,
     rx: async_channel::Receiver<BackendEvent>,
     /// Intake's network extras with a made-up NAT-PMP and embedded tracker status.
+    web: Arc<Mutex<WebUiView>>,
     net: Arc<Mutex<NetExtrasView>>,
     /// Search plugins, their searches and the saved search tabs.
     plugins: Arc<Mutex<search_plugins::DemoPlugins>>,
@@ -3676,37 +3686,34 @@ pub struct DemoBackend {
 }
 
 /// The extras as a fresh install has them, with the router answering NAT-PMP.
-/// The demo's Web UI: on, on every address, without HTTPS (so Settings shows its warning).
-fn demo_webui() -> &'static std::sync::Mutex<WebUiView> {
-    static WEBUI: std::sync::OnceLock<std::sync::Mutex<WebUiView>> = std::sync::OnceLock::new();
-    WEBUI.get_or_init(|| {
-        let settings = WebUiSettings {
-            enabled: true,
-            ..WebUiSettings::default()
-        };
-        let status = WebUiStatus {
-            listening: vec![
-                std::net::SocketAddr::from(([0, 0, 0, 0], 8080)),
-                std::net::SocketAddr::from(([0u16; 8], 8080)),
-            ],
-            ..WebUiStatus::default()
-        };
-        let choice = |address: &str, adapter: &str, air: bool| AddressChoice {
-            address: address.to_owned(),
-            adapter: adapter.to_owned(),
-            air,
-        };
-        let addresses = vec![
-            choice("*", "", false),
-            choice("127.0.0.1", "Loopback", false),
-            choice("::1", "Loopback", false),
-            choice("192.168.1.34", "Ethernet", false),
-            choice("10.8.0.2", "TorrentVPN", true),
-        ];
-        let mut view = WebUiView::new(settings, status, addresses);
-        view.has_password = true;
-        std::sync::Mutex::new(view)
-    })
+/// The demo's Web UI: on, on every address, without HTTPS (so Settings says what that means).
+fn demo_webui() -> WebUiView {
+    let settings = WebUiSettings {
+        enabled: true,
+        ..WebUiSettings::default()
+    };
+    let status = WebUiStatus {
+        listening: vec![
+            std::net::SocketAddr::from(([0, 0, 0, 0], 8080)),
+            std::net::SocketAddr::from(([0u16; 8], 8080)),
+        ],
+        ..WebUiStatus::default()
+    };
+    let choice = |address: &str, adapter: &str, air: bool| AddressChoice {
+        address: address.to_owned(),
+        adapter: adapter.to_owned(),
+        air,
+    };
+    let addresses = vec![
+        choice("*", "", false),
+        choice("127.0.0.1", "Loopback", false),
+        choice("::1", "Loopback", false),
+        choice("192.168.1.168", "Ethernet", false),
+        choice("10.8.0.2", "TorrentVPN", true),
+    ];
+    let mut view = WebUiView::new(settings, status, addresses);
+    view.has_password = true;
+    view
 }
 
 fn demo_net_extras() -> NetExtrasView {
@@ -3717,8 +3724,10 @@ fn demo_net_extras() -> NetExtrasView {
             ..Default::default()
         },
         status: NetExtrasStatus {
+            incoming: 37,
+            up_secs: 3 * 3600,
             natpmp_external_ip: Some("203.0.113.24".to_owned()),
-            natpmp_mapped: vec!["TCP 51413 → 51413".to_owned(), "UDP 51413 → 51413".to_owned()],
+            natpmp_mapped: vec!["TCP 6881 → 6881".to_owned(), "UDP 6881 → 6881".to_owned()],
             ..Default::default()
         },
     }
@@ -3746,8 +3755,8 @@ fn demo_net_status(s: &NetExtras, mut status: NetExtrasStatus) -> NetExtrasStatu
         status.url_fetched_unix = None;
     }
     let mut mapped = vec![
-        "TCP 51413 → 51413".to_owned(),
-        "UDP 51413 → 51413".to_owned(),
+        "TCP 6881 → 6881".to_owned(),
+        "UDP 6881 → 6881".to_owned(),
     ];
     if s.tracker_enabled && s.tracker_port_forwarding {
         mapped.push(format!("TCP {0} → {0}", s.tracker_port));
@@ -3777,10 +3786,16 @@ impl DemoBackend {
     /// The demo engine standing still; `tick` moves it by one second (tests).
     pub fn without_clock(opts: DemoOptions) -> Self {
         let (tx, rx) = async_channel::unbounded();
+        let (mut net, mut web) = (demo_net_extras(), demo_webui());
+        if opts.scenario == Scenario::Unreached {
+            unreached::set_net(&mut net.status);
+            unreached::set_web(&mut web);
+        }
         DemoBackend {
             state: Arc::new(Mutex::new(State::new(opts, tx))),
             rx,
-            net: Arc::new(Mutex::new(demo_net_extras())),
+            net: Arc::new(Mutex::new(net)),
+            web: Arc::new(Mutex::new(web)),
             plugins: Arc::new(Mutex::new(search_plugins::DemoPlugins::new())),
             remote: Default::default(),
             #[cfg(test)]
@@ -4275,12 +4290,19 @@ impl Backend for DemoBackend {
         })
     }
 
+    fn program_there(&self, command: &str) -> Call<bool> {
+        ready(Ok(!command.contains("gone")))
+    }
+
     fn free_space(&self, path: &str) -> Call<Option<u64>> {
         let c = path.len() >= 2 && path[..2].eq_ignore_ascii_case("c:");
         let full = self
             .now(|s| Ok(s.opts.scenario == Scenario::Troubles))
             .now_or_never_result()
             .unwrap_or(false);
+        if unreached::on_the_drive_away(path) && self.state.lock().opts.scenario == Scenario::Unreached {
+            return ready(Ok(None));
+        }
         ready(Ok(Some(if full && !c {
             (0.3 * GB) as u64
         } else if c {
@@ -5163,7 +5185,7 @@ impl Backend for DemoBackend {
     }
 
     fn webui(&self) -> Call<WebUiView> {
-        ready(Ok(demo_webui().lock().map_or_else(|e| e.into_inner().clone(), |v| v.clone())))
+        ready(Ok(self.web.lock().clone()))
     }
 
     fn set_webui(&self, settings: WebUiSettings, password: Option<String>) -> Call<()> {
@@ -5174,8 +5196,9 @@ impl Backend for DemoBackend {
             }
             _ => Ok(()),
         });
+        let web = self.web.clone();
         ready(checked.map(|()| {
-            let mut v = demo_webui().lock().unwrap_or_else(|e| e.into_inner());
+            let mut v = web.lock();
             let has_password = v.has_password || password.is_some();
             let has_dyndns_password = v.has_dyndns_password || !settings.dyndns_password.is_empty();
             let mut status = v.status.clone();

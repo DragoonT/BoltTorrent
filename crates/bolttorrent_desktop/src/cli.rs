@@ -133,6 +133,7 @@ pub const HELP: &str = "bolttorrent: BoltTorrent's window on GPUI + GPUI Kit
              troubles        something to mend of every kind (the list «Что починить»)
              unwell          nobody gets into Air, downloads in trouble («Здоровье Эфира»)
              plain           no VPN and no Air: what most people see
+             unreached       plain with what Settings can help with: a busy port, nobody gets in
              few             four seeds whose long names differ only at the end
              found           a download pointed at a folder with a part of its files
              stops           one torrent stopped by each cause (issue #39)

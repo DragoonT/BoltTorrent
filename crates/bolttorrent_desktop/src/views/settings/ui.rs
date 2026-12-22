@@ -890,7 +890,7 @@ pub type OnClick = Box<dyn Fn(&ClickEvent, &mut Window, &mut App) + 'static>;
 pub const ROW_X: f32 = 20.;
 
 /// The width a hint wraps at: about 85 characters, so most of them take one line.
-fn hint_width() -> Pixels {
+pub fn hint_width() -> Pixels {
     px(47. * f32::from(theme::fs(12.5)))
 }
 
@@ -1314,6 +1314,12 @@ impl Row {
         self
     }
 
+    /// [`Row::below`] with nothing when there is nothing to say (`advice::advices`).
+    pub fn below_all(mut self, below: Option<impl IntoElement>) -> Self {
+        self.below = below.map(IntoElement::into_any_element).or(self.below);
+        self
+    }
+
     /// A dependent row: indented 40 px with a ⌐ connector; dimmed and inert while `parent_on`
     /// is false. Put it right after its parent in the group.
     pub fn sub(mut self, parent_on: bool) -> Self {
@@ -1490,7 +1496,12 @@ impl Row {
                     .text_color(p.red)
                     .child(e),
             ),
-            (None, Some(w), _) => Some(div().text_color(warn_color(p)).child(w)),
+            (None, Some(w), _) => Some(
+                div()
+                    .debug_selector(|| format!("{id}-warn"))
+                    .text_color(warn_color(p))
+                    .child(w),
+            ),
             (None, None, Some(h)) => {
                 let quiet = if inert { p.text_3 } else { p.text_2 };
                 Some(div().text_color(quiet).child(marked(h)))

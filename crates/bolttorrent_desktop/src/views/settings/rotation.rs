@@ -3,9 +3,15 @@
 //! changes (the engine's `ShareSettings::rotation`; `bolttorrent_core::rotation`).
 
 use bolttorrent_core::rotation::{MAX_MINS, RotationSettings};
-use gpui_kit::{Context, Window};
+use gpui_kit::{Context, StatefulInteractiveElement as _, Window};
 
-use super::{Key, Num, SettingsView, defaults, fmt_num, help::Term, ui};
+use super::{
+    Key, Num, SettingsView,
+    advice::{Advice, advices},
+    defaults, fmt_num,
+    help::Term,
+    ui,
+};
 use crate::{
     api::EngineSettings,
     i18n::{L, Lang, lang},
@@ -46,17 +52,17 @@ impl SettingsView {
         let d = defaults::engine().share.rotation;
         let now = s.share.rotation;
         let capped = s.max_active_seeds.is_some() || s.share.max_active_torrents.is_some();
-        let hint = if capped {
-            L(
-                "Places go to finished downloads with the fewest seeds per downloading peer.",
-                "Места получают те готовые загрузки, где меньше всего сидов на\u{a0}каждого, кто качает",
-            )
-        } else {
-            L(
-                "Works once “Seed at once” has a number: without it every finished download seeds.",
+        // Without a limit every finished download seeds and there is nothing to choose from.
+        let waits = (!capped).then(|| {
+            let set = ui::button("set-rotation-cap", None, L("Set the number", "Указать число"), p).on_click(
+                cx.listener(|this, _, window, cx| this.focus_field(Key::Seeds, "set-num-Seeds", window, cx)),
+            );
+            Advice::calm(L(
+                "Works once “Seed at once” has a number: without it every finished download seeds",
                 "Заработает, когда в\u{a0}«Раздавать одновременно» будет число: без него раздаются все готовые загрузки",
-            )
-        };
+            ))
+            .act(set)
+        });
         let switch = ui::switch_row(
             "set-rotation",
             now.enabled,
@@ -65,7 +71,11 @@ impl SettingsView {
             window,
             cx,
         )
-        .hint(hint)
+        .hint(L(
+            "Places go to finished downloads with the fewest seeds per downloading peer.",
+            "Места получают те готовые загрузки, где меньше всего сидов на\u{a0}каждого, кто качает",
+        ))
+        .below_all(advices(waits.into_iter().collect(), p))
         .help(Term::Rotation)
         .keywords("rotation rare queue seeds scrape ротация редкие очередь сиды")
         .on_click(cx.listener(|this, _, _, cx| {

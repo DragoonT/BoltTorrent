@@ -158,6 +158,8 @@ pub trait Backend: Send + Sync + 'static {
         self.set_app_settings(next)
     }
     fn free_space(&self, path: &str) -> Call<Option<u64>>;
+    /// Whether the program of a command line ("C:\\Tools\\x.exe" \"%F\") is where it says.
+    fn program_there(&self, command: &str) -> Call<bool>;
     /// Which of `files` (index, path) lie in `folder` already, by these names or by the ones of
     /// unfinished files, with their size there (`bolttorrent_core::names::already_there`).
     fn already_there(

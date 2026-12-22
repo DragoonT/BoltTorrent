@@ -21,6 +21,7 @@
 
 mod access;
 mod advanced;
+mod advice;
 mod alerts;
 mod appearance;
 mod ask;
@@ -39,10 +40,12 @@ mod network;
 mod netx;
 mod i2p;
 mod peerlist;
+mod places;
 mod preview;
 mod privacy;
 mod qb_import;
 mod read_cache;
+mod reach;
 mod rotation;
 mod sayings;
 mod search;
@@ -812,6 +815,8 @@ pub struct SettingsView {
     plug: search_plugins::Page,
     /// I2P (Network).
     i2p: i2p::I2pPage,
+    /// What the disk says of the folders and programs named on the pages.
+    places: places::Places,
     /// Last section change was keyboard Up/Down.
     nav_kbd: bool,
     /// The search that led to the open section (a result, a section of the menu or Enter
@@ -908,6 +913,7 @@ impl SettingsView {
             alerts: alerts::AlertsPage::default(),
             plug: search_plugins::Page::default(),
             i2p: i2p::I2pPage::default(),
+            places: Default::default(),
             nav_kbd: false,
             find_ask: Rc::default(),
             found: Default::default(),
@@ -1224,6 +1230,8 @@ impl SettingsView {
             }
             SettingsSection::Privacy => self.load_net_extras(cx),
             SettingsSection::Access => {
+                // The address a phone opens is that of the home network's adapter.
+                self.load_adapters(cx);
                 self.load_webui(cx);
                 self.poll_status(s, cx);
             }
@@ -2111,6 +2119,43 @@ impl SettingsView {
         cx.notify();
     }
 
+    /// A button's way to a row of another page (or of this one).
+    pub(super) fn lead_to(
+        &mut self,
+        s: SettingsSection,
+        id: &'static str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.jump_next = Some(id.into());
+        self.help_open = None;
+        self.leave_changed_view();
+        self.go(s, window, cx);
+        cx.notify();
+    }
+
+    /// Brings the box of `key` into sight (its row is `row`) and puts the caret in it.
+    pub(super) fn focus_field(
+        &mut self,
+        key: Key,
+        row: &'static str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.jump_next = Some(row.into());
+        if let Some(f) = self.fields.get(&key) {
+            f.state.update(cx, |s, cx| s.focus(window, cx));
+        }
+        cx.notify();
+    }
+
+    /// Puts `text` on the clipboard and says so.
+    pub(super) fn copy(&mut self, text: &str, cx: &mut Context<Self>) {
+        cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string(text.to_owned()));
+        let said = tr(format!("Copied: {text}"), format!("Скопировано: {text}"));
+        self.toast_info(&said, cx);
+    }
+
     /// Puts `word` into the search, as if it had been typed.
     fn search_for(&mut self, word: &str, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(st) = self.search.clone() {
@@ -2956,8 +3001,10 @@ impl SettingsView {
             _ => on,
         };
         let set = now.is_some();
+        let away = now.as_deref().and_then(|f| self.drive_away(f, cx));
         let row = ui::Row::new(id, title.to_owned())
             .hint(hint.to_owned())
+            .warn(away)
             .control(ui::folder_control(id, now.as_deref(), browse, clear, p));
         if off.is_some() {
             row.changed(set, cx.listener(move |this, _, _, cx| save(this, None, cx)))
