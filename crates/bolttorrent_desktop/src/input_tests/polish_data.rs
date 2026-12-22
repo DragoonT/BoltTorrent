@@ -261,7 +261,8 @@ fn a_limit_that_deletes_at_once_is_asked_about(cx: &mut TestAppContext) {
         let (title, text, danger) = asked(&mut w).unwrap_or_else(|| panic!("{look:?}: a question"));
         let (name, size) = w.read(|m| m.torrent(&one).map(|t| (t.name.clone(), crate::format::bytes(t.selected_bytes))).unwrap());
         assert_eq!(title, "Delete the download with its files?");
-        assert!(text.contains(&name) && text.contains(&size.replace('\u{a0}', " ")) && danger, "{text}");
+        assert_eq!(w.read(|m| m.win.confirm.as_ref().unwrap().about.clone()), Some(name));
+        assert!(text.contains(&size.replace('\u{a0}', " ")) && danger, "{text}");
         // Enter does not answer it, Esc leaves everything as it is.
         w.keys("enter");
         w.frames(2);
