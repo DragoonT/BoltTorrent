@@ -1635,8 +1635,8 @@ fn state_of(m: &AppModel, hash: &str) -> Option<crate::api::StateName> {
         .map(|t| t.state)
 }
 
-/// Audit 4: a torrent in error has its way out in the panel: the wide button and the plate's
-/// «Указать папку…» ask for the folder, «Проверить снова» checks the files again.
+/// Audit 4: a torrent in error has its way out in the panel: the wide button asks for the folder
+/// (once is enough: the plate has no second one), «Проверить снова» checks the files again.
 #[gpui_kit::test]
 fn a_torrent_in_error_offers_its_folder_and_a_new_check(cx: &mut TestAppContext) {
     use crate::api::StateName;
@@ -1657,10 +1657,7 @@ fn a_torrent_in_error_offers_its_folder_and_a_new_check(cx: &mut TestAppContext)
     );
     w.cx.simulate_path_prompt_response(|_| None);
     w.settle();
-    w.click_at("mend-folder");
-    assert!(w.cx.did_prompt_for_paths(), "so does the plate's button");
-    w.cx.simulate_path_prompt_response(|_| None);
-    w.settle();
+    assert!(!w.drawn("mend-folder"));
     w.click_at("mend-check");
     w.wait(|m| state_of(m, &hash) == Some(StateName::Checking));
 }
