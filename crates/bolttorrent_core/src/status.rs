@@ -413,6 +413,7 @@ pub struct Snapshot {
     pub link: Link,
     pub intake_link: IntakeLink,
     pub air_reach: AirReach,
+    pub intake_reach: IntakeReach,
     pub torrents: Vec<TorrentRow>,
     pub total_up_speed_bps: u64,
     pub total_down_speed_bps: u64,
@@ -471,6 +472,7 @@ impl Snapshot {
                 reason: "Starting the download session".to_owned(),
             },
             air_reach: AirReach::default(),
+            intake_reach: IntakeReach::default(),
             torrents: Vec::new(),
             total_up_speed_bps: 0,
             total_down_speed_bps: 0,
@@ -493,6 +495,14 @@ pub struct AirReach {
     /// The last 24 clock hours, oldest first; the last is the current one so far. None: before
     /// BoltTorrent counted them.
     pub hours: [Option<AirHour>; 24],
+}
+
+/// Whether peers can reach the download session: the incoming connections since it came up.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub struct IntakeReach {
+    pub incoming: u64,
+    /// None while the session does not run.
+    pub up_since_unix: Option<u64>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

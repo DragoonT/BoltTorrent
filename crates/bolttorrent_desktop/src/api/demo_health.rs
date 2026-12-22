@@ -235,7 +235,7 @@ mod tests {
         assert!(matches!(of("OpenStreetMap"), Some(Mark::Few { seeders: Some(1), .. })));
         assert!(matches!(of("Kdenlive"), Some(Mark::Stands { alone: true, secs: 7200, .. })));
         assert!(matches!(of("Internet Archive"), Some(Mark::WontFinish { .. })));
-        assert!(matches!(of("Photo archive"), Some(Mark::Silent { secs: Some(10800) })));
+        assert!(matches!(of("Photo archive"), Some(Mark::Silent { secs: Some(10800), .. })));
         assert_eq!(s.torrents.iter().filter(|t| mark(t).is_some()).count(), 4);
         // The other scenarios stay as they were: no marks, nothing lost.
         let s = snap(Scenario::Normal);

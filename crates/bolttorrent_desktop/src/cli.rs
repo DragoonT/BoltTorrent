@@ -136,6 +136,7 @@ pub const HELP: &str = "bolttorrent: BoltTorrent's window on GPUI + GPUI Kit
              few             four seeds whose long names differ only at the end
              found           a download pointed at a folder with a part of its files
              stops           one torrent stopped by each cause (issue #39)
+             slow            one download held back by each cause («Почему медленно?»)
   --reach none               nobody has reached Air yet
   --help                     show this help
 ";

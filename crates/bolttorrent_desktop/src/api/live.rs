@@ -1062,6 +1062,7 @@ fn convert_snapshot(
             up_since_unix: s.air_reach.up_since_unix,
             hours: s.air_reach.hours,
         },
+        intake_reach: s.intake_reach,
         torrents: s.torrents.iter().map(|t| torrent(t, content(t))).collect(),
         up_bps: s.total_up_speed_bps,
         down_bps: s.total_down_speed_bps,

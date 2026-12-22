@@ -26,6 +26,7 @@ use qb::{demo_peer_extra, demo_piece_availability};
 mod i2p;
 mod journal;
 mod troubles;
+mod slow;
 mod stop_states;
 mod tracker_states;
 mod drop_files;
@@ -118,6 +119,9 @@ pub enum Scenario {
     /// The torrents of Normal, one stopped by each cause there is (issue #39,
     /// `demo/stop_states.rs`).
     Stops,
+    /// Downloads on the regular network, one held back by each cause «Почему медленно?» names
+    /// (`demo/slow.rs`).
+    Slow,
 }
 
 impl Scenario {
@@ -141,6 +145,7 @@ impl Scenario {
             "waking" => Some(Scenario::Waking),
             "trackers" => Some(Scenario::Trackers),
             "stops" => Some(Scenario::Stops),
+            "slow" => Some(Scenario::Slow),
             _ => None,
         }
     }
@@ -1449,6 +1454,7 @@ impl State {
                 Scenario::Miles => miles::seeds(),
                 Scenario::Checks => checks::seeds(),
                 Scenario::Stops => stop_states::seeds(),
+                Scenario::Slow => slow::seeds(),
                 _ => seeds(),
             };
             for s in list {
@@ -1486,7 +1492,7 @@ impl State {
                 }
             }
             // Never there: no loss to tell of.
-            Scenario::NoAdapter | Scenario::Plain | Scenario::Waking => {
+            Scenario::NoAdapter | Scenario::Plain | Scenario::Waking | Scenario::Slow => {
                 st.link = Link::Waiting {
                     reason: NO_ADAPTER.into(),
                     adapter: DEMO_ADAPTER.into(),
@@ -1513,6 +1519,9 @@ impl State {
         }
         if scenario == Scenario::Stops {
             stop_states::set(&mut st);
+        }
+        if scenario == Scenario::Slow {
+            slow::set(&mut st);
         }
         if scenario == Scenario::Found {
             let many = |t: &MockTorrent| {
@@ -1751,7 +1760,7 @@ impl State {
             if scenario == Scenario::Lost {
                 ev(&mut st, 95, EventKind::AdapterLost, NO_ADAPTER, None);
             }
-            if matches!(scenario, Scenario::Plain | Scenario::Waking) {
+            if matches!(scenario, Scenario::Plain | Scenario::Waking | Scenario::Slow) {
                 st.log.retain(|e| e.scope != Some(Kind::Air));
             }
             if scenario == Scenario::Miles {
@@ -1995,7 +2004,11 @@ impl State {
                 0
             };
             t.t.down_bps = if on && t.t.state == StateName::Downloading {
-                (t.down_base * drift).floor() as u64
+                let category = t.t.category.as_ref().and_then(|n| {
+                    self.settings.categories.iter().find(|c| c.name == *n)?.rules.down_limit_kib
+                });
+                let cap = t.t.down_limit_kib.or(category).map_or(u64::MAX, |k| u64::from(k) * 1024);
+                ((t.down_base * drift).floor() as u64).min(cap)
             } else {
                 0
             };
@@ -2170,6 +2183,7 @@ impl State {
             link: self.link.clone(),
             intake_link: self.intake_link.clone(),
             air_reach: self.air_reach(),
+            intake_reach: self.intake_reach(),
             torrents: self
                 .torrents
                 .iter()

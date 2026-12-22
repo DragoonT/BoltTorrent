@@ -1,7 +1,8 @@
 //! The health mark of a torrent (round 14, idea 4): a download that may never finish, stands or
 //! has few sources, and trackers gone silent. Only from what is known: a number nobody told yet
 //! never makes a mark, and neither does a download in its first minutes, while peers are still
-//! being found.
+//! being found. The words of a mark are those of its hint in a list and of «Почему медленно?» in
+//! the details (`why.rs`): one cause reads the same everywhere.
 
 use crate::{
     api::{Kind, StateName, Torrent, Tracker},
@@ -17,18 +18,51 @@ pub enum Mark {
     /// Nobody has every piece, and the connected peers together lack some. `have`: the share of
     /// the pieces they do have.
     WontFinish { have: f32 },
-    /// Running and receiving nothing for this long; `alone`: no peer is connected now.
-    Stands { secs: u64, alone: bool, seeders: Option<u32> },
+    /// Running and receiving nothing for this long.
+    /// `alone`: no peer is connected now; what the trackers said, and whether only they can tell
+    /// of peers.
+    Stands { secs: u64, alone: bool, seeders: Option<u32>, trackers: Trackers, private: bool },
     /// So few sources that one leaving may stop it. `seeders`: in the swarm, when they are the
     /// reason.
     Few { seeders: Option<u32>, copies: Option<f32> },
     /// No tracker answers; for this long (the freshest answer), None: never in this run.
-    Silent { secs: Option<u64> },
+    Silent { secs: Option<u64>, private: bool },
+}
+
+/// What the trackers of a torrent have said so far.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Trackers {
+    /// It has none (one that answers only inside a provider's network does not count).
+    None,
+    /// None has answered yet, and not all have failed.
+    Asking,
+    /// Every one of them fails.
+    Silent,
+    Answer,
+}
+
+impl Trackers {
+    pub fn of(t: &Torrent) -> Self {
+        let mut asked = t.trackers.iter().filter(|x| trouble::counts(&x.host)).peekable();
+        if asked.peek().is_none() {
+            return Trackers::None;
+        }
+        let (mut answer, mut silent) = (false, true);
+        for x in asked {
+            answer |= x.error.is_none() && x.last_ok_secs.is_some();
+            silent &= x.error.is_some();
+        }
+        match (answer, silent) {
+            (true, _) => Trackers::Answer,
+            (_, true) => Trackers::Silent,
+            _ => Trackers::Asking,
+        }
+    }
 }
 
 /// A download younger than this in its session has no mark: trackers and peers are still
 /// answering, after a restart too.
-const YOUNG_SECS: u64 = 5 * 60;
+pub const YOUNG_SECS: u64 = 5 * 60;
 /// Standing, or silent trackers, count from here.
 const LONG_SECS: u64 = 30 * 60;
 
@@ -65,11 +99,7 @@ fn sources(t: &Torrent) -> Option<Mark> {
         return Some(Mark::WontFinish { have });
     }
     if t.stalled_secs > LONG_SECS {
-        return Some(Mark::Stands {
-            secs: t.stalled_secs,
-            alone: !peers,
-            seeders: t.seeders,
-        });
+        return Some(Mark::stands(t));
     }
     let few_seeders = t.seeders.filter(|n| *n <= 2 && connected.is_some_and(|c| c <= 1));
     let few_copies = copies.filter(|c| *c < 1.5);
@@ -82,7 +112,8 @@ fn sources(t: &Torrent) -> Option<Mark> {
     None
 }
 
-fn silent(t: &Torrent) -> Option<Mark> {
+/// The trackers silent for long, whatever else troubles it.
+pub fn silent(t: &Torrent) -> Option<Mark> {
     let asked: Vec<&Tracker> = t
         .trackers
         .iter()
@@ -93,10 +124,22 @@ fn silent(t: &Torrent) -> Option<Mark> {
     };
     (!asked.is_empty() && asked.iter().all(long)).then(|| Mark::Silent {
         secs: asked.iter().filter_map(|x| x.last_ok_secs).min(),
+        private: t.private,
     })
 }
 
 impl Mark {
+    /// `t` receives nothing now: the facts of it, however short it has been.
+    pub fn stands(t: &Torrent) -> Self {
+        Mark::Stands {
+            secs: t.stalled_secs,
+            alone: t.peers_connected == 0,
+            seeders: t.seeders,
+            trackers: Trackers::of(t),
+            private: t.private,
+        }
+    }
+
     pub fn icon(&self) -> &'static str {
         match self {
             Mark::WontFinish { .. } => "triangle-alert",
@@ -117,7 +160,9 @@ impl Mark {
     /// The bold line of its tooltip.
     pub fn title(&self) -> String {
         match *self {
-            Mark::WontFinish { .. } => L("Won't finish", "Не докачается").to_owned(),
+            Mark::WontFinish { .. } => {
+                L("Won't finish without a seed", "Без раздающего не докачается").to_owned()
+            }
             Mark::Few { .. } => L("Few sources", "Мало источников").to_owned(),
             Mark::Stands { secs, .. } => {
                 let d = duration(secs);
@@ -126,7 +171,7 @@ impl Mark {
                     Lang::Ru => format!("Стоит, ничего не приходит {d}"),
                 }
             }
-            Mark::Silent { secs } => {
+            Mark::Silent { secs, .. } => {
                 let name = L("The trackers are silent", "Трекеры молчат");
                 match (lang(), secs.map(duration)) {
                     (Lang::En, Some(d)) => format!("{name} for {d}"),
@@ -144,30 +189,57 @@ impl Mark {
             Mark::WontFinish { have } => {
                 let share = percent(f64::from(have));
                 if ru {
-                    format!("Раздающих нет, а у подключённых пиров вместе только {share} кусков. Остальное появится, только если придёт раздающий.")
+                    format!("Целиком её нет ни у кого: у пиров вместе {share} кусков. Докачается, если придёт раздающий.")
                 } else {
-                    format!("There are no seeds, and the connected peers together have only {share} of the pieces. The rest comes only if a seed does.")
+                    format!("Nobody has all of it: the peers together have {share} of the pieces. It finishes only if a seed comes.")
                 }
             }
-            Mark::Stands { alone, seeders, .. } => {
-                let why = match (alone, ru) {
-                    // How long there have been none is not known, only that there are none now.
-                    (true, true) => "Сейчас не подключён ни один пир",
-                    (true, false) => "No peer is connected now",
-                    (false, true) => "Пиры подключены, но не прислали ни байта",
-                    (false, false) => "Peers are connected but have not sent a byte",
-                };
-                let swarm = match (seeders, ru) {
-                    (Some(n), true) => format!("; раздающих в рое {n}"),
-                    (Some(n), false) => format!("; seeds in the swarm: {n}"),
-                    (None, _) => String::new(),
-                };
-                let advice = L(
-                    "Wait, or look for another torrent in Search.",
-                    "Подождите или поищите другой торрент в Поиске.",
-                );
-                format!("{why}{swarm}. {advice}")
-            }
+            Mark::Stands { alone: false, .. } => L(
+                "Peers are connected, but none of them sends anything.",
+                "Пиры на связи, но ничего не присылают.",
+            )
+            .to_owned(),
+            Mark::Stands { seeders, trackers, private, .. } => match (trackers, private) {
+                (Trackers::None, true) => L(
+                    "This private torrent has no tracker, so there is nowhere to ask for peers.",
+                    "У закрытой раздачи нет трекера, и спросить о пирах негде.",
+                )
+                .to_owned(),
+                (Trackers::None, false) => L(
+                    "It has no trackers, and nobody is connected.",
+                    "Трекеров у неё нет, и на связи никого.",
+                )
+                .to_owned(),
+                (Trackers::Asking, _) => L(
+                    "The trackers have not said yet whether there are peers.",
+                    "Трекеры ещё не ответили, есть ли пиры.",
+                )
+                .to_owned(),
+                (Trackers::Silent, true) => L(
+                    "The private tracker doesn't answer, and this torrent has no other way to find peers.",
+                    "Закрытый трекер не отвечает, а по-другому найти пиров эта раздача не может.",
+                )
+                .to_owned(),
+                (Trackers::Silent, false) => L(
+                    "None of its trackers answers, and nobody is connected.",
+                    "Ни один трекер не отвечает, и на связи никого.",
+                )
+                .to_owned(),
+                (Trackers::Answer, _) => match seeders {
+                    Some(0) => L(
+                        "The trackers know of no seeds right now.",
+                        "Трекеры не знают сейчас ни одного раздающего.",
+                    )
+                    .to_owned(),
+                    Some(n) if ru => format!("Раздающих {n}, но сейчас ни с кем нет связи."),
+                    Some(n) => format!("Seeds: {n}, but none of them is connected now."),
+                    None => L(
+                        "Nobody is connected, and the trackers don't say whether anyone seeds it.",
+                        "На связи никого, и трекеры не говорят, раздаёт ли её кто-нибудь.",
+                    )
+                    .to_owned(),
+                },
+            },
             Mark::Few { seeders, copies } => {
                 let swarm = seeders.map(|n| match (n, ru) {
                     (0, true) => "В рое нет раздающих".to_owned(),
@@ -193,11 +265,16 @@ impl Mark {
                 };
                 let risk = L(
                     "If a source leaves, the download may stop.",
-                    "Уйдёт источник — загрузка может встать.",
+                    "Если источник уйдёт, загрузка может встать.",
                 );
                 format!("{facts}. {risk}")
             }
-            Mark::Silent { .. } => L(
+            Mark::Silent { private: true, .. } => L(
+                "The private tracker doesn't answer. Peers already connected stay, but there is nowhere to get new ones.",
+                "Закрытый трекер не отвечает. Подключённые пиры остаются, а новых взять негде.",
+            )
+            .to_owned(),
+            Mark::Silent { private: false, .. } => L(
                 "None of its trackers answers. Peers already connected stay; new ones can find it only through DHT, if that is on.",
                 "Ни один её трекер не отвечает. Подключённые пиры остаются, а новые найдут её только через DHT, если он включён.",
             )
@@ -347,7 +424,7 @@ mod tests {
         t.stalled_secs = 9000;
         assert_eq!(mark(&t), None, "nobody takes it: normal for Air");
         t.trackers = vec![tracker(Some("timed out"), Some(3 * 3600)), tracker(Some("no"), None)];
-        assert_eq!(mark(&t), Some(Mark::Silent { secs: Some(3 * 3600) }));
+        assert_eq!(mark(&t), Some(Mark::Silent { secs: Some(3 * 3600), private: false }));
         // One answered ten minutes ago, or answers now.
         t.trackers[1].last_ok_secs = Some(600);
         assert_eq!(mark(&t), None);
@@ -355,7 +432,7 @@ mod tests {
         assert_eq!(mark(&t), None);
         // Never an answer, but the session is young.
         t.trackers = vec![tracker(Some("timed out"), None)];
-        assert_eq!(mark(&t), Some(Mark::Silent { secs: None }));
+        assert_eq!(mark(&t), Some(Mark::Silent { secs: None, private: false }));
         t.running_secs = LONG_SECS;
         assert_eq!(mark(&t), None);
         // `retracker.local` is silent outside its provider's network: it does not count.
@@ -395,9 +472,20 @@ mod tests {
     fn the_words_are_plain() {
         let _g = crate::i18n::TEST_LOCK.lock();
         crate::i18n::set_lang(Lang::Ru);
-        let m = Mark::Stands { secs: 7200, alone: true, seeders: Some(0) };
+        let stands = |alone, seeders, trackers, private| Mark::Stands {
+            secs: 7200,
+            alone,
+            seeders,
+            trackers,
+            private,
+        };
+        let m = stands(true, Some(0), Trackers::Answer, false);
         assert_eq!(m.title(), "Стоит, ничего не приходит 2\u{a0}ч");
-        assert!(m.text().contains("раздающих в рое 0"));
+        assert_eq!(m.text(), "Трекеры не знают сейчас ни одного раздающего.");
+        assert!(stands(true, Some(12), Trackers::Answer, false).text().contains("Раздающих 12"));
+        assert!(stands(true, None, Trackers::Silent, false).text().starts_with("Ни один трекер"));
+        assert!(stands(true, None, Trackers::Silent, true).text().starts_with("Закрытый трекер"));
+        assert!(stands(false, Some(3), Trackers::Silent, true).text().starts_with("Пиры на связи"));
         let m = Mark::Few { seeders: Some(1), copies: Some(1.2) };
         assert!(
             m.text().starts_with("В рое 1\u{a0}раздающий, у подключённых пиров каждый кусок"),
@@ -409,7 +497,7 @@ mod tests {
         let m = Mark::WontFinish { have: 0.87 };
         assert!(m.text().contains("87\u{a0}%"), "{}", m.text());
         crate::i18n::set_lang(Lang::En);
-        for m in [m, Mark::Silent { secs: Some(10800) }, Mark::Few { seeders: Some(1), copies: None }] {
+        for m in [m, Mark::Silent { secs: Some(10800), private: false }, Mark::Few { seeders: Some(1), copies: None }] {
             assert!(m.text().is_ascii() || m.text().contains('\u{a0}'), "{}", m.text());
             assert!(crate::icons::find(&format!("icons/{}.svg", m.icon())).is_some());
         }
