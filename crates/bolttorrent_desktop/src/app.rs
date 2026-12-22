@@ -34,7 +34,7 @@ use crate::{
     chrome,
     i18n::L,
     keys,
-    model::{AppModel, Gate, StartOptions, ViewMode, source_of},
+    model::{AppModel, Gate, StartOptions, source_of},
     motion,
     prefs::{Look, Prefs},
     shell::{self, Task},
@@ -558,13 +558,7 @@ impl AppView {
         let p = theme::colors(cx);
         let m = self.model.read(cx);
         let tl = &m.prefs.layout.tablo;
-        // In the table view the inspector opens on demand, wherever it is docked.
-        let show_side = match m.view {
-            // Before the first torrent the column has nothing to tell: the first screen has the
-            // window to itself.
-            ViewMode::Rows => tl.inspector != InspectorDock::Hidden && !m.nothing_yet(),
-            ViewMode::Table => m.side_open,
-        };
+        let show_side = m.column_shown();
         let left = tl.inspector == InspectorDock::Left;
         let hero = tl.hero && !tl.tiles_of(m.mode).is_empty();
         let vw = window.viewport_size().width.as_f32();

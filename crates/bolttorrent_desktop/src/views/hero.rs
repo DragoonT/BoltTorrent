@@ -160,6 +160,15 @@ pub fn queue_in_sight(m: &AppModel, room: f32) -> bool {
     l.hero && order.contains(&Tile::Queue) && (m.hero_compact() || fitting(&order, room).contains(&Tile::Queue))
 }
 
+/// Whether the tiles over a list `room` px wide tell both speeds of everything: the status bar
+/// need not say them again.
+pub fn speeds_in_sight(m: &AppModel, room: f32) -> bool {
+    let l = &m.prefs.layout.tablo;
+    let order = l.tiles_of(m.mode);
+    let both = |shown: &[Tile]| shown.contains(&Tile::Speed) && shown.contains(&Tile::Upload);
+    !m.stats_open && l.hero && both(&order) && (m.hero_compact() || both(&fitting(&order, room)))
+}
+
 /// The size of the big figure and of the small tiles' figures, and of their units.
 fn big_size() -> f32 {
     (48. * k()).round()

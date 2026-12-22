@@ -29,6 +29,11 @@ items into the signed update file. -->
   then what happened. The rules of the queue are one line that leads to Settings.
 - In the tray menu “Quiet” is now “Quiet mode”, and “Pause all” and “Resume all” are gray when there is nothing
   for them to do.
+- The theme button is gone from the title bar: one careless click changed the whole look. The theme is in
+  Settings → Appearance and on Ctrl+Shift+T. The speed limits stand there alone, with a gauge, and say their
+  numbers.
+- The status bar no longer repeats the tiles. It turns amber when your downloads will not fit on the disk, and
+  says how much is missing.
 
 ### Fixed
 

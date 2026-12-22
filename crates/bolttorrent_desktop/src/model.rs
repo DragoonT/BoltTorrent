@@ -1945,6 +1945,24 @@ impl AppModel {
             }
     }
 
+    /// Tablo's column beside the list is on screen: the details, or what it tells with nothing
+    /// selected. In the table view it opens on demand, wherever it is docked.
+    pub fn column_shown(&self) -> bool {
+        match self.view {
+            // Before the first torrent it has nothing to tell: the first screen has the window to
+            // itself.
+            ViewMode::Rows => self.tablo_panel_column() && !self.nothing_yet(),
+            ViewMode::Table => self.side_open,
+        }
+    }
+
+    /// How wide the list and the tiles over it are in a window `window_w` wide.
+    pub fn list_width(&self, window_w: f32) -> f32 {
+        let l = &self.prefs.layout.tablo;
+        let column = l.inspector_width(window_w, crate::layout::LIST_MIN) + 12.;
+        window_w - 2. * 12. - if self.column_shown() { column } else { 0. }
+    }
+
     /// No torrent is in the list and nothing ever happened.
     pub fn nothing_yet(&self) -> bool {
         self.snap.as_deref().is_some_and(|s| s.torrents.is_empty())

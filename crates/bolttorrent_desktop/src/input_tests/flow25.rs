@@ -113,7 +113,7 @@ fn the_palette_finds_the_rows_of_settings(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
-fn the_rocket_opens_the_speed_menu(cx: &mut TestAppContext) {
+fn the_gauge_opens_the_speed_menu(cx: &mut TestAppContext) {
     let limits = |w: &mut Win| {
         w.read(|m| {
             let s = m.engine_now().unwrap();
@@ -122,7 +122,6 @@ fn the_rocket_opens_the_speed_menu(cx: &mut TestAppContext) {
     };
     let mut w = open(cx, Look::Tablo);
     assert_eq!(limits(&mut w), (SpeedMode::Full, None, None));
-    assert!(!w.drawn("sb-limits"));
     w.click_at("tb-speed");
     assert!(w.drawn("speed-menu"), "a press opens it");
     assert_eq!(limits(&mut w).0, SpeedMode::Full, "and changes nothing");
@@ -139,11 +138,6 @@ fn the_rocket_opens_the_speed_menu(cx: &mut TestAppContext) {
     w.wait(|m| m.snap.as_ref().unwrap().settings.speed_mode == SpeedMode::Quiet);
     w.frames(2);
     assert!(!w.drawn("speed-menu"));
-    // The status bar says the limits, and they open the same menu.
-    w.click_at("sb-limits");
-    assert!(w.drawn("speed-menu"));
-    w.keys("escape");
-    w.frames(2);
     // A limit picked while Quiet mode holds the upload is meant to work now.
     w.update_model(|m, cx| m.set_speed_limit(true, Some(2048), cx));
     assert_eq!(limits(&mut w), (SpeedMode::Full, Some(2048), None));

@@ -75,6 +75,18 @@ pub fn disks(list: &[Torrent], home: &str, reserved: bool) -> Vec<Disk> {
     out
 }
 
+/// What the downloads on this disk still have to fetch: `disks` for one of them.
+pub fn need_on(list: &[Torrent], disk: &str, reserved: bool) -> u64 {
+    let mut of: HashMap<&str, bool> = HashMap::new();
+    list.iter()
+        .map(|t| (t, still_needs(t, reserved)))
+        .filter(|(t, n)| {
+            *n > 0 && *of.entry(t.folder.as_str()).or_insert_with(|| disk_of(&t.folder) == disk)
+        })
+        .map(|(_, n)| n)
+        .sum()
+}
+
 /// How much more the downloads of a disk need than it has; `keep`: what the guard leaves free.
 pub fn short(d: &Disk, room: DiskRoom, keep: u64) -> u64 {
     if d.need == 0 { 0 } else { (d.need + keep).saturating_sub(room.free) }
@@ -382,6 +394,7 @@ mod tests {
         assert_eq!(d.iter().map(|d| d.name.as_str()).collect::<Vec<_>>(), ["C:", "E:", "D:"]);
         assert_eq!((d[0].ours, d[0].need), (0, 0), "where new ones go is there, empty");
         assert_eq!((d[2].need, d[2].air), (19 << 30, (1, 7 << 30)), "paused by hand waits for nothing");
+        assert_eq!((need_on(&list, "D:", false), need_on(&list, "E:", false)), (19 << 30, 0));
         let room = DiskRoom { free: 4 << 30, total: 100 << 30 };
         assert_eq!(short(&d[2], room, 0), 15 << 30);
         assert_eq!(short(&d[2], room, 5 << 30), 20 << 30, "what the guard keeps is not for them");

@@ -16,8 +16,6 @@ const TEXTS: &[(&str, &str)] = &[
     // ---- the theme, the motion (Settings → Appearance, the title bar, the palette)
     ("Theme: Match Windows", "Theme: Match macOS"),
     ("Тема: как в Windows", "Тема: как в macOS"),
-    ("Theme: Match Windows — click to switch (Ctrl+Shift+T)", "Theme: Match macOS — click to switch (⇧⌘T)"),
-    ("Тема: как в Windows — переключить (Ctrl+Shift+T)", "Тема: как в macOS — переключить (⇧⌘T)"),
     ("Match Windows", "Match macOS"),
     ("Как в Windows", "Как в macOS"),
     ("As Windows", "As macOS"),

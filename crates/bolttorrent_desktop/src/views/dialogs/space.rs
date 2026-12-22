@@ -99,6 +99,15 @@ pub struct SpaceView {
     poll: Option<Task<()>>,
 }
 
+/// How much more the downloads on `disk` need than the `free` bytes it has left; what the guard
+/// keeps free is not for them.
+pub fn lacking(m: &AppModel, disk: &str, free: u64) -> u64 {
+    let Some(s) = m.snap.as_deref() else { return 0 };
+    let need = facts::need_on(&s.torrents, disk, s.settings.preallocate);
+    let d = Disk { need, ..Default::default() };
+    facts::short(&d, DiskRoom { free, total: 0 }, SpaceView::keep(m))
+}
+
 impl SpaceView {
     pub fn new(model: Entity<AppModel>, cx: &mut Context<Self>) -> Self {
         cx.observe(&model, |this, _, cx| {

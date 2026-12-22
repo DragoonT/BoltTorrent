@@ -225,3 +225,30 @@ fn the_first_screen_has_no_empty_column(cx: &mut TestAppContext) {
     w.update_model(|m, cx| m.select(None, cx));
     assert!(w.drawn("side-rules") && w.drawn("side-done-0"));
 }
+
+// ---- the two bars ----------------------------------------------------------------------------------
+
+/// The status bar says the speeds only where no tile does.
+#[gpui_kit::test]
+fn the_speeds_are_said_once(cx: &mut TestAppContext) {
+    let mut w = on(cx, Look::Tablo, Scenario::Plain);
+    w.tick_until("the bar has its numbers", |w| w.drawn("sb-free"));
+    assert!(!w.drawn("sb-down"), "the tiles say them");
+    w.update_model(|m, cx| m.open_stats(cx));
+    w.frames(2);
+    assert!(w.drawn("sb-down"), "Statistics has no tiles");
+    w.update_model(|m, cx| m.close_stats(cx));
+    w.update_model(|m, cx| m.edit_layout(|l| l.tablo.hero = false, cx));
+    w.frames(2);
+    assert!(w.drawn("sb-down"), "the row of tiles is hidden");
+}
+
+/// A press beside Settings used to change the whole look. The theme has its key and its page.
+#[gpui_kit::test]
+fn no_careless_press_changes_the_look(cx: &mut TestAppContext) {
+    let mut w = on(cx, Look::Tablo, Scenario::Plain);
+    assert!(!w.drawn("tb-theme"));
+    let theme = w.read(|m| m.prefs.theme);
+    w.keys("ctrl-shift-t");
+    assert_ne!(w.read(|m| m.prefs.theme), theme);
+}

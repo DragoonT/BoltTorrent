@@ -774,8 +774,8 @@ impl Render for SideView {
         let body = match mode {
             Kind::Air => self.air(&p, cx),
             Kind::Intake => {
-                // The window less the column, the padding on both sides and the gap between.
-                let list_w = window.viewport_size().width.as_f32() - width - 3. * 12.;
+                let window_w = window.viewport_size().width.as_f32();
+                let list_w = self.model.read(cx).list_width(window_w);
                 self.intake(&p, list_w, cx)
             }
         };

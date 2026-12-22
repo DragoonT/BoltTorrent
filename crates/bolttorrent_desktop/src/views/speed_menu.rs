@@ -1,7 +1,6 @@
 //! The speed menu, one for both looks: Quiet mode, the common limits of the download and the
-//! upload, and the way to Settings → Speed. Classic hangs it from the limits of its toolbar;
-//! Tablo from the rocket of the title bar and from the limits of the status bar ([`SpeedMenu`]
-//! keeps it on screen there).
+//! upload, and the way to Settings → Speed. Classic hangs it from the limits of its toolbar, Tablo
+//! from those of the title bar ([`SpeedMenu`] keeps it on screen there).
 
 use std::{cell::Cell, rc::Rc};
 
@@ -139,7 +138,7 @@ pub fn build(
     Some((menu, (lines, 3)))
 }
 
-/// The speed menu of one of Tablo's bars: where its button is, the menu while it is open, and
+/// The speed menu of Tablo's title bar: where its button is, the menu while it is open, and
 /// the one on its way out.
 #[derive(Default)]
 pub struct SpeedMenu {
@@ -166,13 +165,12 @@ impl SpeedMenu {
             .size_full()
     }
 
-    /// A press on the button: the menu opens under it (`up`: over it, in a bar at the window's
-    /// bottom), or goes when it was there (the press itself has closed it by then).
+    /// A press on the button: the menu opens under it, or goes when it was there (the press itself
+    /// has closed it by then).
     pub fn press<V: 'static>(
         view: &mut V,
         of: fn(&mut V) -> &mut SpeedMenu,
         model: &Entity<AppModel>,
-        up: bool,
         window: &mut Window,
         cx: &mut Context<V>,
     ) {
@@ -189,11 +187,7 @@ impl SpeedMenu {
         let Some((menu, _)) = build(model, window, cx) else {
             return;
         };
-        let at = if up {
-            point(b.right(), b.top() - px(4.))
-        } else {
-            point(b.right(), b.bottom() + px(4.))
-        };
+        let at = point(b.right(), b.bottom() + px(4.));
         let sub = cx.subscribe_in(&menu, window, move |view, _, _: &DismissEvent, window, cx| {
             let me = of(view);
             // It leaves as it was drawn; the subscription goes with it.
@@ -225,7 +219,6 @@ impl SpeedMenu {
     pub fn draw(
         &mut self,
         id: &'static str,
-        up: bool,
         window: &mut Window,
         cx: &mut App,
     ) -> Option<AnyElement> {
@@ -245,14 +238,10 @@ impl SpeedMenu {
         Some(
             deferred(
                 anchored()
-                    .anchor(if up {
-                        Anchor::BottomRight
-                    } else {
-                        Anchor::TopRight
-                    })
+                    .anchor(Anchor::TopRight)
                     .position(at)
                     .snap_to_window_with_margin(px(8.))
-                    .child(anim::popped(card, v, up)),
+                    .child(anim::popped(card, v, false)),
             )
             .with_priority(2)
             .into_any_element(),
