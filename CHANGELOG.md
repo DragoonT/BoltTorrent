@@ -20,6 +20,8 @@ items into the signed update file. -->
   before, the torrent that gave the most and how many full copies that makes, and the busiest day. Earlier months
   are in the menu beside it. “Picture” draws the month as an image to copy or save. The torrent's name is on it
   only if you tick it.
+- Report a problem without giving yourself away: the technical page of the log has “Copy for a report”. It copies the
+  version, your system and the last 200 lines ready for GitHub, without names of torrents, addresses and folders.
 
 ### Easier
 
@@ -42,6 +44,9 @@ items into the signed update file. -->
   follows the period you picked (today, 7 or 30 days), can go by category or tracker, and a click opens the torrent.
 - The hours of the week show when you usually exchange: one big night no longer pales all the others, and an hour
   without traffic is gray. The ratio line starts from zero, so a small dip looks small.
+- The log opens on events by the day. Show only downloading, seeding or problems, or one torrent; click an
+  entry to open its torrent. What happened several times in a day is one line, and so is a tracker that failed
+  for several torrents. “Clear all” is no longer the loudest button there.
 
 ### Fixed
 

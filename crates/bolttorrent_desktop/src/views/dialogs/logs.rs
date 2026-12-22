@@ -4,13 +4,13 @@
 //!
 //! Its first page is the engine's event journal (`AppModel::events`: adapter drops, finished
 //! downloads, tracker errors, copies sent), what «Журнал» of the status bar opens: what happened,
-//! for anybody. Then the refused addresses (`logs_peers`), and the log itself, for who looks for
-//! a cause (Ctrl+L).
+//! for anybody, by the day (`logs_events`). Then the log itself, for who looks for a cause
+//! (Ctrl+L), with a copy of it for an issue (`logs_report`), and the refused addresses, once there
+//! are any (`logs_peers`).
 
 use crate::theme::KeyStop as _;
-use std::rc::Rc;
+use std::{collections::HashSet, rc::Rc};
 
-use chrono::Datelike as _;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::{
     AnyElement, AppContext as _, ClipboardItem, Context, Entity, Focusable as _, FontWeight, Hsla,
@@ -21,15 +21,17 @@ use gpui_kit::{
 
 use crate::{
     api::{EngineEvent, Kind, LogLevel, LogLine},
-    format::{clock, day, month_short, weekday_short},
+    format::{clock, day},
     i18n::{L, Lang, lang},
-    model::{AppModel, SettingsSection, ToastTone},
+    model::{AppModel, SettingsSection, ToastAction, ToastTone},
     present::{EventTone, event_text, event_tone},
     theme::{self, Palette, glyph},
     views::dialogs::{
-        Btn, DialogFocus, Frame, Shown, Size, btn, dialog, glyph_el, scroll_thumb, tip,
+        Btn, DialogFocus, Frame, Shown, Size, btn, dialog, glyph_el, scroll_thumb, svg_btn, tip,
     },
 };
+
+use super::logs_events::{self, Day, Entry, Sort};
 
 /// What the window's journal shows: all of it but the rows the user cleared
 /// (`EngineEvent::hidden`), and without Air's part while Air is off.
@@ -41,40 +43,10 @@ fn journal(m: &AppModel) -> Vec<&EngineEvent> {
         .collect()
 }
 
-/// The events that match the search (name or text), newest first as the engine keeps them.
-pub fn filter_events<'a>(events: &[&'a EngineEvent], q: &str) -> Vec<&'a EngineEvent> {
-    let needle = q.trim().to_lowercase();
-    events
-        .iter()
-        .copied()
-        .filter(|e| {
-            needle.is_empty()
-                || e.text.to_lowercase().contains(&needle)
-                || event_text(e).to_lowercase().contains(&needle)
-                || e.name
-                    .as_deref()
-                    .is_some_and(|n| n.to_lowercase().contains(&needle))
-        })
-        .collect()
-}
-
 /// "12 Dec 15:49" for an event: the day is part of it, the journal spans weeks.
 fn event_time(unix: u64) -> String {
     let d = crate::format::local(unix);
     format!("{} {}", day(d.date_naive()), clock(unix, false))
-}
-
-/// The same for the journal's column of mono text: a one-digit day takes two places, so the
-/// months and times of all rows stand one under the other ("Wed,  9 Dec 02:06").
-fn event_time_cell(unix: u64) -> String {
-    let d = crate::format::local(unix).date_naive();
-    format!(
-        "{}, {:>2} {} {}",
-        weekday_short(d.weekday().num_days_from_sunday() as usize),
-        d.day(),
-        month_short(d),
-        clock(unix, false)
-    )
 }
 
 /// One line of the copied journal.
@@ -189,6 +161,12 @@ pub struct LogsView {
     /// to once (`events_to`).
     events_mark: Option<EngineEvent>,
     events_to: bool,
+    /// Which events are shown.
+    sort: Sort,
+    /// The lines of several events that are unfolded, by `Entry::key`.
+    unfolded: HashSet<u64>,
+    /// How many of the newest lines of the journal are drawn.
+    events_limit: usize,
     /// The refused banned addresses are on screen (`logs_peers`).
     peers: bool,
     /// How many of the newest matching lines are drawn: the log keeps 2000, and drawing all
@@ -218,6 +196,9 @@ impl LogsView {
             events_scroll: ScrollHandle::new(),
             events_mark: None,
             events_to: false,
+            sort: Sort::All,
+            unfolded: HashSet::new(),
+            events_limit: LOG_PAGE,
             peers: false,
             limit: LOG_PAGE,
         }
@@ -253,7 +234,7 @@ impl LogsView {
                     .collect::<Vec<_>>()
                     .join("\n")
             } else if self.events {
-                filter_events(&journal(m), &self.q)
+                logs_events::filter(&journal(m), self.sort, &self.q)
                     .iter()
                     .map(|e| event_line(e))
                     .collect::<Vec<_>>()
@@ -287,8 +268,46 @@ impl LogsView {
         });
     }
 
+    /// The log for an issue on GitHub, without what is somebody's own (`logs_report`).
+    fn copy_report(&mut self, cx: &mut Context<Self>) {
+        let text = {
+            let m = self.model.read(cx);
+            super::logs_report::report(m, self.frozen.as_deref().unwrap_or(&m.log_lines))
+        };
+        cx.write_to_clipboard(ClipboardItem::new_string(text));
+        self.model.update(cx, |m, cx| {
+            let open = ToastAction {
+                label: L("Open GitHub", "Открыть GitHub").to_owned(),
+                run: Rc::new(|_: &mut AppModel, cx: &mut Context<AppModel>| {
+                    cx.open_url(&format!("{}/issues/new", bolttorrent_services::update::REPOSITORY));
+                }),
+            };
+            m.toast(
+                L(
+                    "Copied: paste it into your report on GitHub",
+                    "Скопировано: вставьте в сообщение об ошибке на GitHub",
+                ),
+                ToastTone::Ok,
+                Some(10),
+                Some(open),
+                cx,
+            );
+        });
+    }
+
+    /// Puts words into the search box.
+    fn search(&mut self, words: &str, window: &mut Window, cx: &mut Context<Self>) {
+        self.q = words.to_owned();
+        if let Some(q) = &self.query {
+            q.update(cx, |s, cx| s.set_value(words.to_owned(), window, cx));
+        }
+        self.events_scroll.set_offset(gpui_kit::point(px(0.), px(0.)));
+        cx.notify();
+    }
+
     /// Shows every level and clears the search: the action of an empty filter.
     fn show_all(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.sort = Sort::All;
         // «All»: the last of the four level buttons.
         self.min = SEG_MIN[3];
         self.q.clear();
@@ -298,17 +317,17 @@ impl LogsView {
         cx.notify();
     }
 
-    /// The event journal's rows, newest first; `empty` stands in for none; row `lit` is the
-    /// event picked over the chart. `tags`: each says whose it is (with Air on).
+    /// The journal by the day, newest first; `empty` stands in for none. `tags`: each says whose
+    /// it is (with Air on).
     fn render_events(
-        &self,
-        shown: &[EngineEvent],
+        &mut self,
+        days: &[Day],
         tags: bool,
         empty: Option<AnyElement>,
-        lit: Option<usize>,
         window: &Window,
         p: &Palette,
-    ) -> gpui_kit::AnyElement {
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let mut rows = div()
             .id("events-box")
             .track_scroll(&self.events_scroll)
@@ -317,108 +336,283 @@ impl LogsView {
             .py(px(6.))
             .text_size(theme::fs(12.5))
             .line_height(theme::fs(18.));
-        if shown.is_empty() {
+        if days.is_empty() {
             rows = rows.children(empty);
         }
-        let hover = p.raise;
-        for (i, e) in shown.iter().enumerate() {
-            let (c, svg) = match event_tone(e) {
-                EventTone::Red => (p.red, "triangle-alert"),
-                EventTone::Amber => (p.amber, "triangle-alert"),
-                EventTone::Green => (p.green, "circle-check"),
-                EventTone::Blue => (p.blue, "info"),
-                EventTone::Gray => (p.text_3, "info"),
-            };
-            let tab = match e.scope {
-                Some(Kind::Air) => L("Air", "Эфир"),
-                Some(Kind::Intake) => L("Downloads", "Загрузки"),
-                None => "",
-            };
-            // Its bin shows under the pointer over the row.
-            let row = SharedString::from(format!("ev-row-{i}"));
+        let today = crate::clock::local().date_naive();
+        let (mut i, mut places, mut lit) = (0, 0, None);
+        'all: for (d, day) in days.iter().enumerate() {
             rows = rows.child(
                 div()
-                    .id(("ev", i))
-                    .group(row.clone())
-                    .flex()
-                    .items_start()
-                    .gap(px(10.))
                     .px(px(12.))
-                    .py(px(3.))
-                    .when(lit == Some(i), |d| {
-                        d.debug_selector(|| "events-lit".to_owned()).bg(p.raise_2)
-                    })
-                    .hover(move |s| s.bg(hover))
-                    .child(
-                        div()
-                            .w(em(12., 10.7))
-                            .flex_shrink_0()
-                            .whitespace_nowrap()
-                            .font_family(theme::font_mono())
-                            .text_size(theme::fs(12.))
-                            .text_color(p.text_3)
-                            .child(event_time_cell(e.at_unix)),
-                    )
-                    .child(
-                        div()
-                            .flex_shrink_0()
-                            .pt(px(2.))
-                            .child(theme::svg_icon(svg, 16., c)),
-                    )
-                    .when(tags, |d| {
-                        d.child(
-                            div()
-                                .w(em(12.5, 5.6))
-                                .flex_shrink_0()
-                                .text_color(p.text_3)
-                                .child(tab),
-                        )
-                    })
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .flex()
-                            .gap(px(6.))
-                            .when_some(e.name.clone(), |d, n| {
-                                // A long name is cut: the whole of it on hover.
-                                d.child(
-                                    div()
-                                        .id(("ev-name", i))
-                                        .flex_shrink_0()
-                                        .max_w(px(280.))
-                                        .truncate()
-                                        .font_weight(FontWeight::SEMIBOLD)
-                                        .text_color(p.text)
-                                        .when(n.chars().count() > 40, |d| d.tooltip(tip(n.clone())))
-                                        .child(n),
-                                )
-                            })
-                            .child(
-                                div()
-                                    .flex_1()
-                                    .min_w_0()
-                                    .text_color(if event_tone(e) == EventTone::Red {
-                                        p.red
-                                    } else {
-                                        p.text_2
-                                    })
-                                    .child(event_text(e)),
-                            ),
-                    )
-                    .child({
-                        let id = e.id;
-                        super::clear_row(
-                            format!("events-clear-{i}"),
-                            row,
-                            self.model.clone(),
-                            move |m, cx| m.hide_events(vec![id], cx),
-                            p,
-                        )
-                    }),
+                    .pt(px(if d == 0 { 4. } else { 14. }))
+                    .pb(px(4.))
+                    .text_size(theme::fs(12.))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_color(p.text_2)
+                    .child(logs_events::day_name(day.date, today)),
             );
+            places += 1;
+            for entry in &day.lines {
+                if i == self.events_limit {
+                    let more = btn(
+                        "events-earlier",
+                        Btn::Ghost,
+                        Size::Sm,
+                        None,
+                        L("Show earlier", "Показать более ранние"),
+                        false,
+                        p,
+                    )
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.events_limit += LOG_PAGE;
+                        cx.notify();
+                    }));
+                    rows = rows.child(div().flex().justify_center().py(px(8.)).child(more));
+                    break 'all;
+                }
+                let marked = self
+                    .events_mark
+                    .as_ref()
+                    .is_some_and(|mark| entry.events.iter().any(|e| e == mark));
+                if marked {
+                    lit = Some(places);
+                }
+                rows = rows.child(self.entry(i, entry, marked, tags, p, cx));
+                (i, places) = (i + 1, places + 1);
+            }
+        }
+        if let Some(at) = lit
+            && std::mem::take(&mut self.events_to)
+        {
+            self.events_scroll.scroll_to_item(at);
         }
         list_frame(rows, &self.events_scroll, window, p)
+    }
+
+    /// A line of the journal: when, what kind, whose and what. A press on its words shows the
+    /// torrent; one that stands for several events unfolds them by the number of times.
+    fn entry(
+        &self,
+        i: usize,
+        entry: &Entry,
+        lit: bool,
+        tags: bool,
+        p: &Palette,
+        cx: &mut Context<Self>,
+    ) -> gpui_kit::Div {
+        let e = entry.newest();
+        let (c, svg) = match event_tone(e) {
+            EventTone::Red => (p.red, "triangle-alert"),
+            EventTone::Amber => (p.amber, "triangle-alert"),
+            EventTone::Green => (p.green, "circle-check"),
+            EventTone::Blue => (p.blue, "circle-arrow-down"),
+            EventTone::Gray => (p.text_3, "info"),
+        };
+        let tab = match e.scope {
+            Some(Kind::Air) => L("Air", "Эфир"),
+            Some(Kind::Intake) => L("Downloads", "Загрузки"),
+            None => "",
+        };
+        // Its tools show under the pointer over the row.
+        let row = SharedString::from(format!("ev-row-{i}"));
+        let (hover, name) = (p.raise, entry.name());
+        let there = |hash: &str| self.model.read(cx).torrent(hash).is_some();
+        let leads = entry.hash().filter(|h| there(h)).map(str::to_owned);
+        let words = div()
+            .id(("ev", i))
+            .debug_selector(move || format!("ev-{i}"))
+            .flex_1()
+            .min_w_0()
+            .flex()
+            .gap(px(6.))
+            .rounded(theme::r(4.))
+            .when_some(name.clone(), |d, n| {
+                // A long name is cut: the whole of it on hover.
+                d.child(
+                    div()
+                        .id(("ev-name", i))
+                        .flex_shrink_0()
+                        .max_w(px(280.))
+                        .truncate()
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(p.text)
+                        .when(n.chars().count() > 40, |d| d.tooltip(tip(n.clone())))
+                        .child(n),
+                )
+            })
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .text_color(if event_tone(e) == EventTone::Red { p.red } else { p.text_2 })
+                    .child(event_text(e)),
+            )
+            .when_some(leads, |d, hash| {
+                d.cursor_pointer()
+                    .key_stop()
+                    .on_click(cx.listener(move |this, _, _, cx| this.lead_to(&hash, cx)))
+            });
+        let key = entry.key();
+        let open = self.unfolded.contains(&key);
+        let times = entry.times().map(|text| {
+            let (fg, bg) = (p.text, p.raise_3);
+            div()
+                .id(("ev-times", i))
+                .debug_selector(move || format!("ev-times-{i}"))
+                .flex_shrink_0()
+                .h(theme::fs(18.))
+                .px(px(6.))
+                .rounded(theme::r(6.))
+                .bg(p.raise_2)
+                .flex()
+                .items_center()
+                .gap(px(3.))
+                .text_size(theme::fs(11.5))
+                .text_color(p.text_2)
+                .whitespace_nowrap()
+                .cursor_pointer()
+                .key_stop()
+                .hover(move |s| s.bg(bg).text_color(fg))
+                .child(text)
+                .child(theme::svg_icon_inherit(
+                    if open { "chevron-up" } else { "chevron-down" },
+                    12.,
+                ))
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    if !this.unfolded.remove(&key) {
+                        this.unfolded.insert(key);
+                    }
+                    cx.notify();
+                }))
+        });
+        let ids = entry.ids();
+        let bin = super::clear_row(
+            format!("events-clear-{i}"),
+            row.clone(),
+            self.model.clone(),
+            move |m, cx| m.hide_events(ids.clone(), cx),
+            p,
+        );
+        // Only what one torrent did: its name in the search box.
+        let only = entry.hash().and(name).filter(|n| *n != self.q).map(|n| {
+            super::icon_button(
+                SharedString::from(format!("ev-only-{i}")),
+                div().child(theme::svg_icon_inherit("funnel", 16.)),
+                20.,
+                24.,
+                5.,
+                p.text_3,
+                p.text,
+                p,
+            )
+            .debug_selector(move || format!("ev-only-{i}"))
+            .my(px(-4.))
+            .opacity(0.)
+            .group_hover(row.clone(), |s| s.opacity(1.))
+            .focus(|s| s.opacity(1.))
+            .tooltip(tip(L("Only this torrent", "Только этот торрент")))
+            .on_click(cx.listener(move |this, _, window, cx| this.search(&n, window, cx)))
+        });
+        // The words of all the rows begin at one place: past the time, the icon and whose it is.
+        let time_w = em(12., 3.2);
+        let line = div()
+            .group(row)
+            .flex()
+            .items_start()
+            .gap(px(10.))
+            .px(px(12.))
+            .py(px(3.))
+            .when(lit, |d| d.debug_selector(|| "events-lit".to_owned()).bg(p.raise_2))
+            .hover(move |s| s.bg(hover))
+            .child(
+                div()
+                    .w(time_w)
+                    .flex_shrink_0()
+                    .whitespace_nowrap()
+                    .font_features(theme::tnum())
+                    .text_size(theme::fs(12.))
+                    .text_color(p.text_3)
+                    .child(clock(e.at_unix, false)),
+            )
+            // In the middle of the first line, whatever the text's size.
+            .child(
+                div()
+                    .h(theme::fs(18.))
+                    .flex_shrink_0()
+                    .flex()
+                    .items_center()
+                    .child(theme::svg_icon(svg, 16., c)),
+            )
+            .when(tags, |d| {
+                d.child(div().w(em(12.5, 5.6)).flex_shrink_0().text_color(p.text_3).child(tab))
+            })
+            .child(words)
+            .children(times)
+            .children(only)
+            .child(bin);
+        let inset = px(12. + 10. + 16. + 10.) + time_w
+            + if tags { em(12.5, 5.6) + px(10.) } else { px(0.) };
+        div().flex().flex_col().child(line).when(open, |d| {
+            d.child(self.unfold(i, entry, p, cx).pl(inset).pr(px(12.)).pb(px(4.)))
+        })
+    }
+
+    /// Each event of a line that stands for several: the times alone, or, of several torrents,
+    /// whose each was.
+    fn unfold(&self, i: usize, entry: &Entry, p: &Palette, cx: &mut Context<Self>) -> gpui_kit::Div {
+        const MOST: usize = 60;
+        let several = entry.hash().is_none() && entry.newest().name.is_some();
+        let more = entry.events.len().saturating_sub(MOST);
+        let list = div()
+            .flex()
+            .text_size(theme::fs(12.))
+            .line_height(theme::fs(18.))
+            .text_color(p.text_2)
+            .font_features(theme::tnum());
+        let rest = (more > 0).then(|| {
+            div().text_color(p.text_3).child(match lang() {
+                Lang::En => format!("and {more} more"),
+                Lang::Ru => format!("и ещё {more}"),
+            })
+        });
+        if !several {
+            let times = entry.events.iter().take(MOST).map(|e| div().child(clock(e.at_unix, false)));
+            return list.flex_wrap().gap_x(px(12.)).children(times).children(rest);
+        }
+        let hover = p.text;
+        let m = self.model.read(cx);
+        let rows: Vec<_> = entry
+            .events
+            .iter()
+            .take(MOST)
+            .enumerate()
+            .map(|(j, e)| {
+                let hash = e.info_hash.clone().filter(|h| m.torrent(h).is_some());
+                div()
+                    .id(SharedString::from(format!("ev-{i}-{j}")))
+                    .debug_selector(move || format!("ev-{i}-{j}"))
+                    .flex()
+                    .gap(px(10.))
+                    .child(div().text_color(p.text_3).child(clock(e.at_unix, false)))
+                    .child(div().min_w_0().truncate().child(e.name.clone().unwrap_or_default()))
+                    .when_some(hash, |d, hash| {
+                        d.cursor_pointer()
+                            .key_stop()
+                            .hover(move |s| s.text_color(hover))
+                            .on_click(cx.listener(move |this, _, _, cx| this.lead_to(&hash, cx)))
+                    })
+            })
+            .collect();
+        list.flex_col().children(rows).children(rest)
+    }
+
+    /// Closes the journal on a torrent of it.
+    fn lead_to(&mut self, hash: &str, cx: &mut Context<Self>) {
+        self.model.update(cx, |m, cx| {
+            m.open_logs(false, cx);
+            m.show_torrent(hash, cx);
+        });
     }
 }
 
@@ -430,6 +624,45 @@ fn lines_now<'a>(this: &'a LogsView, cx: &'a gpui_kit::App) -> &'a [LogLine] {
 }
 
 impl LogsView {
+    /// «Очистить»: a quiet word beside the number of entries. It asks first (`session_ctl::ask`).
+    fn clear_button(&self, ids: Vec<u64>, whole: bool, p: &Palette) -> AnyElement {
+        use crate::views::session_ctl::{Confirm, ask};
+        let (label, question) = if whole {
+            (
+                L("Clear all…", "Очистить всё…"),
+                L("Clear the event journal?", "Очистить журнал событий?"),
+            )
+        } else {
+            (
+                L("Clear matches…", "Убрать найденные…"),
+                L("Clear all matching events?", "Убрать все найденные события?"),
+            )
+        };
+        let model = self.model.clone();
+        btn("events-clear-all", Btn::Quiet, Size::Sm, None, label, false, p)
+            .on_click(move |_, _, cx| {
+                let ids = ids.clone();
+                model.update(cx, |m, cx| {
+                    let question = Confirm {
+                        title: question.into(),
+                        text: L(
+                            "The entries leave the journals but are not deleted: the charts, Health and Awards go on counting them.",
+                            "Записи уйдут из журналов, но не удалятся: графики, «Здоровье» и «Награды» по-прежнему их учитывают.",
+                        )
+                        .into(),
+                        ok: L("Clear", "Очистить").into(),
+                        danger: true,
+                        other: None,
+                        run: Rc::new(move |m: &mut AppModel, cx: &mut Context<AppModel>| {
+                            m.hide_events(ids.clone(), cx)
+                        }),
+                    };
+                    ask(m, question, cx);
+                });
+            })
+            .into_any_element()
+    }
+
     /// The Peers page: time, address and why, oldest first.
     fn render_peers(
         &self,
@@ -608,6 +841,9 @@ impl Render for LogsView {
             self.events = false;
             self.peers = false;
             self.limit = LOG_PAGE;
+            self.events_limit = LOG_PAGE;
+            self.sort = Sort::All;
+            self.unfolded.clear();
             self.events_mark = None;
         }
         // "Events" from a menu, the palette or Ctrl+Shift+E: the journal page, once.
@@ -622,6 +858,7 @@ impl Render for LogsView {
             self.events = true;
             self.peers = false;
             self.events_to = true;
+            self.sort = Sort::All;
             if !self.q.is_empty() {
                 self.q.clear();
                 query.update(cx, |s, cx| s.set_value("", window, cx));
@@ -635,10 +872,12 @@ impl Render for LogsView {
         let m = self.model.read(cx);
         let air_on = m.air_on();
         let journal = journal(m);
-        let events_shown: Vec<EngineEvent> = filter_events(&journal, &self.q)
-            .into_iter()
-            .cloned()
-            .collect();
+        let (days, events_ids) = if self.events {
+            let found = logs_events::filter(&journal, self.sort, &self.q);
+            (logs_events::days(&found), found.iter().map(|e| e.id).collect())
+        } else {
+            (Vec::new(), Vec::new())
+        };
         let events_total = journal.len();
         let lines = self.frozen.as_deref().unwrap_or(&m.log_lines);
         let total = lines.len();
@@ -802,13 +1041,16 @@ impl Render for LogsView {
             ("lv-2", L("+ info", "+ инфо")),
             ("lv-3", L("All", "Всё")),
         ];
-        let mut seg_box = div()
-            .flex()
-            .flex_shrink_0()
-            .gap(px(2.))
-            .p(px(3.))
-            .rounded(theme::r(8.))
-            .bg(p.raise_2);
+        let seg_frame = || {
+            div()
+                .flex()
+                .flex_shrink_0()
+                .gap(px(2.))
+                .p(px(3.))
+                .rounded(theme::r(8.))
+                .bg(p.raise_2)
+        };
+        let mut seg_box = seg_frame();
         for ((id, label), min) in segs.into_iter().zip(SEG_MIN) {
             seg_box = seg_box.child(seg(id, label, self.min == min, &p).on_click(cx.listener(
                 move |this, _, _, cx| {
@@ -821,18 +1063,28 @@ impl Render for LogsView {
         let peers = self.peers;
         // The level buttons and the pause belong to the log itself.
         let log_page = !events && !peers;
-        let mut pages = div()
-            .flex()
-            .flex_shrink_0()
-            .gap(px(2.))
-            .p(px(3.))
-            .rounded(theme::r(8.))
-            .bg(p.raise_2);
+        let banned = super::logs_peers::banned(lines_now(self, cx), &self.q);
+        let refused = peers || !banned.is_empty() || super::logs_peers::any(lines_now(self, cx));
+        let mut sorts = seg_frame();
+        for (id, sort) in ["es-all", "es-in", "es-out", "es-bad"].into_iter().zip(Sort::ALL) {
+            let one = seg(id, sort.label(), self.sort == sort, &p).debug_selector(move || id.into());
+            sorts = sorts.child(one.on_click(cx.listener(move |this, _, _, cx| {
+                this.sort = sort;
+                this.events_limit = LOG_PAGE;
+                this.events_scroll.set_offset(gpui_kit::point(px(0.), px(0.)));
+                cx.notify();
+            })));
+        }
+        let mut pages = seg_frame();
         for (id, label, on) in [
             ("pg-events", L("Events", "События"), events),
-            ("pg-peers", L("Refused", "Отказано"), peers),
             ("pg-log", L("Technical", "Технический"), log_page),
+            ("pg-peers", L("Refused", "Отказано"), peers),
         ] {
+            // Who bans nobody never sees the page of the refused.
+            if id == "pg-peers" && !refused {
+                continue;
+            }
             let page = seg(id, label, on, &p).debug_selector(move || id.into());
             pages = pages.child(page.on_click(cx.listener(
                 move |this, _, _, cx| {
@@ -858,6 +1110,7 @@ impl Render for LogsView {
             .gap_y(px(8.))
             .mb(px(10.))
             .child(pages)
+            .when(events, |d| d.child(sorts))
             .when(log_page, |d| d.child(seg_box))
             .child(
                 // `.search`
@@ -923,29 +1176,35 @@ impl Render for LogsView {
                 )
             });
 
-        let banned = super::logs_peers::banned(lines_now(self, cx), &self.q);
         let (n, total) = if peers {
             (
                 banned.len(),
                 super::logs_peers::banned(lines_now(self, cx), "").len(),
             )
         } else if events {
-            (events_shown.len(), events_total)
+            (events_ids.len(), events_total)
         } else {
             (n, total)
         };
+        let all = crate::i18n::count(
+            total as u64,
+            ["entry", "entries"],
+            ["запись", "записи", "записей"],
+        );
         let sum: SharedString = match lang() {
-            Lang::En => format!("{n} of {total}"),
+            _ if n == total => all,
+            Lang::En => format!("{n} of {all}"),
             Lang::Ru => format!("{n} из {total}"),
         }
         .into();
         let mut footer = vec![
             div()
-                .flex_1()
                 .text_size(theme::fs(13.))
                 .text_color(p.text_2)
+                .whitespace_nowrap()
                 .child(sum)
                 .into_any_element(),
+            div().flex_1().into_any_element(),
             btn(
                 "logs-copy",
                 Btn::Ghost,
@@ -970,44 +1229,33 @@ impl Render for LogsView {
             .into_any_element(),
         ];
 
-        if events && !events_shown.is_empty() {
-            let (label, question) = if self.q.trim().is_empty() {
-                (
-                    L("Clear all", "Очистить всё"),
-                    L("Clear the event journal?", "Очистить журнал событий?"),
-                )
-            } else {
-                (
-                    L("Clear matches", "Убрать найденные"),
-                    L(
-                        "Clear all matching events?",
-                        "Убрать все найденные события?",
-                    ),
-                )
-            };
-            // The rows shown now: one that comes while the question is open stays.
-            let ids: Vec<u64> = events_shown.iter().map(|e| e.id).collect();
-            let clear = super::clear_all(
-                "events-clear-all",
-                label,
-                question,
-                L(
-                    "The entries leave the journals but are not deleted: the charts, Health and Awards go on counting them.",
-                    "Записи уйдут из журналов, но не удалятся: графики, «Здоровье» и «Награды» по-прежнему их учитывают.",
-                ),
-                self.model.clone(),
-                Rc::new(move |m: &mut AppModel, cx: &mut Context<AppModel>| {
-                    m.hide_events(ids.clone(), cx)
-                }),
+        if log_page && total > 0 {
+            let report = svg_btn(
+                "logs-report",
+                Btn::Ghost,
+                Size::Md,
+                "file-text",
+                L("Copy for a report", "Скопировать для отчёта"),
+                false,
                 &p,
-            );
-            footer.insert(1, clear.into_any_element());
+            )
+            .tooltip(tip(L(
+                "The version, the system and the last 200 lines, ready for GitHub. Names of torrents, addresses and folders are taken out",
+                "Версия, система и последние 200 строк в готовом для GitHub виде. Без названий торрентов, адресов и папок",
+            )))
+            .on_click(cx.listener(|this, _, _, cx| this.copy_report(cx)));
+            footer.insert(3, report.into_any_element());
+        }
+        if events && !events_ids.is_empty() {
+            let whole = self.q.trim().is_empty() && self.sort == Sort::All;
+            // The rows shown now: one that comes while the question is open stays.
+            footer.insert(1, self.clear_button(events_ids, whole, &p));
         }
 
         let list = if peers {
             self.render_peers(&banned, total == 0, window, &p)
         } else if events {
-            let empty = events_shown.is_empty().then(|| {
+            let empty = days.is_empty().then(|| {
                 if events_total == 0 {
                     empty_note(
                         L("No events yet", "Событий пока нет"),
@@ -1028,14 +1276,17 @@ impl Render for LogsView {
                 } else {
                     empty_note(
                         L("No events match", "Ничего не подходит"),
-                        L("Try another word.", "Попробуйте другое слово."),
+                        L(
+                            "Try another word or another kind.",
+                            "Попробуйте другое слово или другой вид записей.",
+                        ),
                         Some(
                             btn(
                                 "events-all",
                                 Btn::Ghost,
                                 Size::Sm,
                                 None,
-                                L("Clear the search", "Очистить поиск"),
+                                L("Show everything", "Показать всё"),
                                 false,
                                 &p,
                             )
@@ -1049,16 +1300,7 @@ impl Render for LogsView {
                 }
                 .into_any_element()
             });
-            let lit = self
-                .events_mark
-                .as_ref()
-                .and_then(|mark| events_shown.iter().position(|e| e == mark));
-            if let Some(i) = lit
-                && std::mem::take(&mut self.events_to)
-            {
-                self.events_scroll.scroll_to_item(i);
-            }
-            self.render_events(&events_shown, air_on, empty, lit, window, &p)
+            self.render_events(&days, air_on, empty, window, &p, cx)
         } else {
             list_frame(rows, &self.scroll, window, &p)
         };
@@ -1077,14 +1319,7 @@ impl Render for LogsView {
             Frame {
                 id: "logs",
                 width: 980.,
-                title: if peers {
-                    L("Refused peers", "Отклонённые пиры")
-                } else if events {
-                    L("Event journal", "Журнал событий")
-                } else {
-                    L("App log", "Журнал программы")
-                }
-                .into(),
+                title: L("Log", "Журнал").into(),
                 sub: Some(
                     if peers {
                         L(
@@ -1094,13 +1329,13 @@ impl Render for LogsView {
                     } else if events {
                         if air_on {
                             L(
-                                "What happened to the VPN adapter and the torrents, newest first.",
-                                "Что происходило с адаптером VPN и раздачами, сначала новое.",
+                                "What happened to the VPN adapter and the torrents. Click an entry to see its torrent.",
+                                "Что происходило с адаптером VPN и торрентами. Щёлкните запись, чтобы открыть её торрент.",
                             )
                         } else {
                             L(
-                                "What happened to the torrents, newest first.",
-                                "Что происходило с раздачами, сначала новое.",
+                                "What happened to the torrents. Click an entry to see its torrent.",
+                                "Что происходило с торрентами. Щёлкните запись, чтобы открыть её торрент.",
                             )
                         }
                     } else {
@@ -1136,29 +1371,6 @@ mod tests {
             target: target.into(),
             text: text.into(),
         }
-    }
-
-    /// Two rows alike keep their own ids through the search, so clearing one clears that one.
-    #[test]
-    fn search_keeps_the_original_ids_even_for_duplicates() {
-        let e = EngineEvent {
-            id: 7,
-            at_unix: 10,
-            kind: crate::api::EventKind::TrackerError,
-            info_hash: None,
-            name: Some("Debian".into()),
-            text: "timeout".into(),
-            scope: None,
-            hidden: false,
-        };
-        let twin = EngineEvent { id: 2, ..e.clone() };
-        let other = EngineEvent {
-            id: 8,
-            name: None,
-            ..e.clone()
-        };
-        let found = filter_events(&[&other, &e, &twin], " DEBIAN ");
-        assert_eq!(found.iter().map(|e| e.id).collect::<Vec<_>>(), [7, 2]);
     }
 
     #[test]

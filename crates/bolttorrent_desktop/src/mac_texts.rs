@@ -293,6 +293,8 @@ mod tests {
         const OTHER: &[&str] = &[
             "sys.rs", "shell.rs", "tray.rs", "cli.rs", "engine_ru.rs", "present.rs", "demo.rs",
             "demo_search.rs", "demo_settings_file.rs", "keys.rs", "theme.rs", "mac.rs",
+            // the system's name in a report for GitHub, a Mac's stands beside it
+            "logs_report.rs",
         ];
         let literal = regex::Regex::new(r#""((?:[^"\\\n]|\\.)*)""#).unwrap();
         let word = regex::Regex::new(
