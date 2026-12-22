@@ -3856,9 +3856,9 @@ impl AppModel {
                 self.gate = Some(Gate {
                     kind: self.mode,
                     source: (!o.src_none).then(|| {
-                        Source::File(o.src.clone().unwrap_or_else(|| {
-                            "C:\\Users\\you\\Downloads\\Fedora-Workstation-Live-43.torrent".into()
-                        }))
+                        let file = "C:\\Users\\you\\Downloads\\Fedora-Workstation-Live-43.torrent";
+                        let src = o.src.clone().unwrap_or_else(|| file.into());
+                        source_of(&src).unwrap_or(Source::File(src))
                     }),
                 })
             }

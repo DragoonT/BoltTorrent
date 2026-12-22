@@ -15,10 +15,12 @@ items into the signed update file. -->
 
 - Free up space: click the free space in the status bar to see your disks and what you have finished on
   them, biggest first or longest without uploads. Tick what you no longer need: you see at once how much that
-  frees and whether your downloads will fit. Downloads that stopped for lack of space go on once there is enough.
+  frees and whether your downloads will fit. If another disk of yours has the room, “Move to E:…” takes them there, and
+  they seed on. Downloads that stopped for lack of space go on once there is enough.
 - The search in Settings and Ctrl+P understand what you want, not only what a setting is called: “at night”, “don't seed”,
-  “bigger text”, “port closed”. The best match comes first, several words may stand in any order, one wrong letter is
-  forgiven, and a word typed in the other keyboard layout is still found.
+  “bigger text”, “port closed”. The best match comes first, the words may stand in any order, and one it does not know
+  does not get in the way: “where to save movies” finds the download folder. One wrong letter is forgiven, and a word
+  typed in the other keyboard layout is still found.
 - Settings → Network says whether others connect to you, by counting those who did; no outside service is asked. When nobody
   does, it tells which port to open on the router and for which address, or asks the router for you.
 - “Don't seed” in Settings → Queue and seeding stops a download as soon as it is finished.
@@ -42,7 +44,7 @@ items into the signed update file. -->
   Archive steps back.
 - Search says what you already have. Such a result reads “In the list” or “Downloading · 42 %”, and pressing it shows
   the torrent.
-- “Download more like this”: press it on an episode in RSS and new ones will download by themselves. The title is
+- “Download new episodes”: press it on an episode in RSS and the next ones will download by themselves. The title is
   taken apart for you: the series, which episode to start from, the quality. What fits now is shown beside it, and
   there is no mask to write.
 - “Download new episodes” on a search result does the same: from a feed that has the series, or from the search itself
@@ -60,8 +62,8 @@ items into the signed update file. -->
 - Several torrents are added in one window. Files dropped or picked together, links pasted together and anything that
   comes while it is open stand in one list with their names and sizes. The folder and the “Download” button are for
   all of them; open a line to pick its files.
-- Share a folder or a file with a friend by link. Choose it in “Create .torrent” or drop it on the window, press
-  Enter, and copy the link: there is nothing else to fill in. The form for a tracker is next to it, and the window
+- Share a folder or a file with a friend by link. Open “Share a folder or file…” (it was “Create .torrent”; Ctrl+P finds
+  it by either name) or drop it on the window, press Enter, and copy the link: there is nothing else to fill in. The form for a tracker is next to it, and the window
   opens on the one you used last.
 - Month in review, in Statistics: how much you sent and received in the month and how that compares with the month
   before, the torrent that gave the most and how many full copies that makes, and the busiest day. Earlier months
@@ -98,11 +100,13 @@ items into the signed update file. -->
   then what happened. The rules of the queue are one line that leads to Settings.
 - In the tray menu “Quiet” is now “Quiet mode”, and “Pause all” and “Resume all” are gray when there is nothing
   for them to do.
+- “Resume all” starts only what “Pause all” stopped, in the window, the tray and the mini window. A torrent you had
+  paused yourself stays paused, and a note offers to start it too.
 - The theme button is gone from the title bar: one careless click changed the whole look. The theme is in
   Settings → Appearance and on Ctrl+Shift+T. Speed limits now show only in the title bar, beside a gauge and with
   their numbers.
 - The status bar no longer repeats the tiles. When your downloads will not fit on the disk, the free space there
-  turns amber and says how much is missing.
+  turns amber and says how much is missing, in Classic too.
 - Settings are easier to find your way in. “Queue and seeding” (it was “Connections”) says how much downloads and seeds at
   once and when seeding stops; all about peers is in “Network”. “Remote access” (it was “Access”) stands next to Network and
   Privacy. Moving from qBittorrent, the copy of your settings and a new “Reset settings” are together at the end of
@@ -147,12 +151,14 @@ items into the signed update file. -->
 - The bar for several picked torrents shows only the commands that apply to them, and “⋯” opens the torrent menu for all
   of them. It is there when the panel on the right is not: with the panel open, the panel speaks of them.
 - In Tablo's list, type the beginning of a name to go to it. PageUp and PageDown move by a screen, with Shift they
-  select it.
+  select it. In both looks ↓ goes from the search box to the first torrent found.
 - When nothing in the list has the name you typed, a button looks for it with Find torrents.
 - The speed chart of a download shows the time before you opened its details too: the last half hour, day, week and
   month. It opens on the shortest one with something in it, and there is no empty box any more.
 - The details in Tablo begin with what you open them for: how long a download still takes, how it goes, where it lies and
   its files. The pieces and the technical facts come last. An error is said once, with how much room a full disk lacks.
+- In Tablo’s details ▷ always means “go on”, and the player has a clapperboard, as in the list. A finished torrent on
+  pause has ▷ too: it seeds on with one press.
 - Options of a torrent save by themselves: a choice at once, a box on Enter or when you leave it, and a tick says so. Esc
   puts back what was there. Before, a category picked without “Save” was lost when you clicked another torrent. A category
   that would move the files asks first and says where to. What does not apply to a torrent is not offered.
@@ -178,6 +184,8 @@ items into the signed update file. -->
   are still there.
 - The RSS window is for reading: feeds take one line each with the number of new items, and what you can do with a
   feed is in its menu. Items look and work as in Search, with a filter by name.
+- An item of a feed remembers which torrent it became, whatever that torrent is called. It reads “Downloading · 42 %” or
+  “In the list” after a restart too, whether you added it or a rule did.
 - A feed that moved or got a new key no longer has to be added again: “Change the address…” keeps its items and rules.
 - RSS rules read as words: each says what it takes and when it last did, and has a switch. A rule opens on a page of
   its own, where you see what fits while you write and how many downloads saving will start.
@@ -214,7 +222,10 @@ items into the signed update file. -->
 - A torrent that is already in the list opens a dialog that says how far along it is and leads to it. When it brings
   trackers the one in the list does not have, you can add them there with one button.
 - Links are looked up at the same time instead of one after another, and “Download” does not wait for them: each is
-  added once its files are found. “Add links” opens the same window, and a link pasted into it opens at once.
+  added once its files are found. Files and links have one window and one command, “Add torrent or link…”, and a link
+  pasted into the window opens at once.
+- A link to a web page is told from a link to a torrent. The add dialog looks at what the address gives before anything
+  can be downloaded, and when it is a page it says so and opens it, so you can copy the right link there.
 - “Create .torrent” shows how many files you chose and what they weigh, starts with Enter, and gives a magnet link
   when the torrent is ready, unless it is private.
 - While you drag files over the window, it says how many torrents you are adding. This works over the open add dialog
@@ -260,6 +271,8 @@ items into the signed update file. -->
 - A filter or a search that hides the selected torrent no longer leaves the right column empty for a second.
 - Enter in the add dialog starts the download. It used to do nothing, and the keyboard had to walk to “Download” with
   Tab.
+- Enter presses the main button of a dialog also after you clicked a box in it. It used to tick the box once more. Space
+  is the key for boxes, and what is deleted for good still takes a press of the button.
 - When the files of a link are not found, the add dialog says why in your language, keeps the folder you chose, and
   lets you edit the link or pick another file.
 - A long file name in the add dialog takes one line and keeps its end, so the episode number stays in sight.

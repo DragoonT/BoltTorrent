@@ -14,6 +14,8 @@ pub struct Batch {
     /// Finished ones left as they were: past their share limits, they would stop again at once
     /// (issue #39). The window asks about them (`Engine::resume`, `Engine::pause_all`).
     pub past_limit: Vec<String>,
+    /// Those that "Resume all" left as they are: paused each by itself, not with the others.
+    pub own_pause: Vec<String>,
     /// The torrents it could not be done to, each with the reason.
     pub failed: Vec<(String, String)>,
     /// Of `done`, the removed ones some of whose files could not be deleted, each with what
@@ -132,8 +134,9 @@ impl Engine {
         })
     }
 
-    /// Pauses every torrent that runs or waits (of `kind`, or of both networks), or resumes
-    /// every one paused by hand. Those done at their limits or in error stay as they are, and so
+    /// Pauses every torrent that runs or waits (of `kind`, or of both networks), or resumes the
+    /// ones it has paused: those paused each by itself stay so (`Batch::own_pause`), unless there
+    /// are no others to resume. Those done at their limits or in error stay as they are, and so
     /// does one paused by hand that is past its limits (`Batch::past_limit`).
     pub fn pause_all(
         &self,
@@ -295,9 +298,20 @@ impl Shared {
                         Some(PauseReason::Manual | PauseReason::DiskGuard | PauseReason::Session)
                     )
             });
+            // "Resume all" undoes "Pause all": what was paused by itself before it waits on.
+            let together = !paused && store.seeds.iter().any(|s| {
+                let ours = matches!(which, Which::All(kind) if kind.is_none_or(|k| k == s.kind));
+                ours && s.paused_with_all && s.found_part.is_none()
+            });
             let mut before = Vec::new();
             for (at, seed) in store.seeds.iter_mut().enumerate() {
                 if !is_wanted(seed) {
+                    continue;
+                }
+                if together && !seed.paused_with_all {
+                    if pause_step(seed, &which, false, false, false).is_some() {
+                        batch.own_pause.push(seed.info_hash.clone());
+                    }
                     continue;
                 }
                 // A part of its files was found in a folder pointed at by hand: the rest downloads

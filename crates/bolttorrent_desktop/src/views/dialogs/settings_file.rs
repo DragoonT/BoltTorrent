@@ -22,7 +22,7 @@ use crate::{
     present::engine_text,
     theme::{self, Palette, glyph},
     views::dialogs::{
-        Btn, DialogFocus, Frame, Shown, Size, btn, check, dialog, folder_box, hint, icon_button,
+        Btn, DialogFocus, Frame, Shown, Size, btn, check, dialog, enter, folder_box, hint, icon_button,
         glyph_el, leaf, note, tip, wait,
     },
 };
@@ -866,7 +866,7 @@ impl Render for SettingsFileView {
                 (title, Some(name), body, footer)
             }
         };
-        dialog(
+        let card = dialog(
             Frame {
                 id: "settings-file",
                 width: 620.,
@@ -882,6 +882,30 @@ impl Render for SettingsFileView {
             window,
             cx,
             Rc::new(|this: &mut Self, window, cx| this.close(window, cx)),
-        )
+        );
+        div()
+            .absolute()
+            .top_0()
+            .left_0()
+            .size_full()
+            .when(open, |d| {
+                d.on_action(cx.listener(|this, _: &enter::PressMain, _, cx| this.press_main(cx)))
+            })
+            .child(card)
+            .into_any_element()
+    }
+}
+
+impl SettingsFileView {
+    /// «Сохранить в файл…» or «Импортировать», when it can be pressed.
+    fn press_main(&mut self, cx: &mut Context<Self>) {
+        if self.busy || self.parts.is_empty() {
+            return;
+        }
+        match self.stage {
+            Stage::Ready(_) if !self.again => self.import(cx),
+            _ if matches!(self.open_for, Some((_, SettingsFile::Export))) => self.save(cx),
+            _ => {}
+        }
     }
 }

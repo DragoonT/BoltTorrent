@@ -20,7 +20,7 @@ use crate::{
     views::{
         classic::ui::quoted,
         dialogs::{
-            At, Btn, Frame, Size, btn, check, dialog, field, field_err, hint,
+            At, Btn, Frame, Size, btn, check, dialog, enter, field, field_err, hint,
             input_frame, links::parse_links, select, svg_btn,
         },
         list::ui::quiet_icon,
@@ -363,6 +363,11 @@ impl RemoteScreen {
         };
         let half = || div().flex_1().min_w(px(200.));
         let body = div()
+            .on_action(cx.listener(|this, _: &enter::PressMain, _, cx| {
+                if !this.add.busy {
+                    this.submit_add(cx);
+                }
+            }))
             .flex()
             .flex_col()
             .pb(px(12.))

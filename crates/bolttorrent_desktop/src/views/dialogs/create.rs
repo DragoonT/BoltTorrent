@@ -1322,7 +1322,7 @@ impl Render for CreateView {
                 L("The link is ready", "Ссылка готова"),
                 Some(format!("{} · {}", done.name, bytes(done.total_bytes))),
             ),
-            _ if link => (L("Share a folder or a file", "Поделиться папкой или файлом"), None),
+            _ if link => (L("Share a folder or file", "Поделиться папкой или файлом"), None),
             _ => {
                 let sub = L(
                     "From your own file or folder, for example for a new release on a tracker",
@@ -1363,6 +1363,7 @@ impl Render for CreateView {
                         this.press_main(cx);
                     }
                 }))
+                .on_action(cx.listener(|this, _: &enter::PressMain, _, cx| this.press_main(cx)))
             })
             .child(card)
             .into_any_element()

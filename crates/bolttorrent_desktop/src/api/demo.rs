@@ -2660,7 +2660,7 @@ impl State {
             }
             let a = &self.settings.adding;
             t.t.auto_tmm = req.opts.auto_tmm.unwrap_or(a.auto_tmm);
-            t.t.category = req.opts.category.clone();
+            t.t.category = req.opts.category.clone().filter(|c| !c.is_empty());
             let base = match (&t.t.category, t.t.auto_tmm) {
                 (Some(c), true) => self
                     .settings
@@ -2769,10 +2769,16 @@ impl State {
             .filter(|t| match paused {
                 true => !matches!(t.t.state, Paused | Done | Error),
                 false => t.t.state == Paused,
-            })
-            .map(|t| t.t.info_hash.clone());
-        let hashes: Vec<String> = hashes.collect();
-        let batch = self.set_paused_many(&hashes, paused);
+            });
+        // Resuming, those paused each by itself wait on while there are others.
+        let (with_all, alone): (Vec<_>, Vec<_>) =
+            hashes.map(|t| (t.t.paused_with_all, t.t.info_hash.clone())).partition(|(all, _)| *all);
+        let names = |of: Vec<(bool, String)>| of.into_iter().map(|(_, h)| h).collect::<Vec<_>>();
+        let (mut hashes, mut own_pause) = (names(with_all), names(alone));
+        if paused || hashes.is_empty() {
+            hashes.append(&mut own_pause);
+        }
+        let batch = Batch { own_pause, ..self.set_paused_many(&hashes, paused) };
         for t in self.torrents.iter_mut().filter(|t| batch.done.contains(&t.t.info_hash)) {
             t.t.paused_with_all = paused;
         }
@@ -4348,6 +4354,13 @@ impl Backend for DemoBackend {
                 !source.key().contains("dn=nobody"),
                 "Could not fetch magnet metadata within 60 seconds"
             );
+            // Any address that is not one of a .torrent is a page here, unless a feed gave it:
+            // some give the .torrent without saying so.
+            let fed = s.rss_list.iter().any(|x| x.link == source.key());
+            anyhow::ensure!(
+                fed || crate::views::dialogs::links::surely_torrent(&source),
+                bolttorrent_core::engine::NOT_A_TORRENT
+            );
             // A file that is there and is no torrent is told as the engine tells it.
             if let Source::File(path) = &source
                 && let Ok(bytes) = std::fs::read(path)
@@ -4364,7 +4377,7 @@ impl Backend for DemoBackend {
             let hash = s.add(req)?;
             // As the services do: an article taken by hand is downloaded too.
             if let Some(x) = s.rss_list.iter_mut().find(|x| x.link == link) {
-                (x.downloaded, x.read) = (true, true);
+                (x.downloaded, x.read, x.info_hash) = (true, true, Some(hash.clone()));
                 s.rss_changed();
             }
             Ok(hash)

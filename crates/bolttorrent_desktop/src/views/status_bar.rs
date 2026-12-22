@@ -382,19 +382,8 @@ impl Render for StatusBarView {
         let (hover_bg, hover_fg) = (p.raise_2, p.text);
         let press = pressed(hover_bg, hover_fg);
         if let Some(free) = free.filter(|_| keep.free) {
-            let hint = if short > 0 {
-                L(
-                    "The queue will not fit on the disk. Click to free up space",
-                    "Очередь не поместится на диск. Щёлкните, чтобы освободить место",
-                )
-            } else {
-                L(
-                    "Room on the disk new downloads go to. Click to free up space",
-                    "Место на диске, куда идут новые загрузки. Щёлкните, чтобы освободить",
-                )
-            };
             bar = bar.child(
-                part("sb-free", hint.to_owned())
+                part("sb-free", space::room_hint(short > 0).to_owned())
                 .when(short > 0, |d| {
                     d.text_color(p.amber).child(theme::svg_icon_inherit_as("triangle-alert", 12., true))
                 })

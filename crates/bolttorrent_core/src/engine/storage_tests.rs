@@ -2144,6 +2144,34 @@ async fn pause_all_is_told_from_one_paused_alone() {
     assert_eq!(with_all(&two), (manual, false));
 }
 
+/// "Resume all" undoes "Pause all": one paused by itself before it stays paused and is told.
+/// With nothing paused by "Pause all" it resumes all that is paused, and one started by name in
+/// between changes nothing for the others.
+#[tokio::test]
+async fn resume_all_starts_what_pause_all_stopped() {
+    let (dir, engine, one) = setup().await;
+    let two = download(&engine, dir.path(), "two", 2).await.unwrap();
+    let three = download(&engine, dir.path(), "three", 3).await.unwrap();
+    let paused = |hash: &str| engine.shared.seed(hash).unwrap().pause_reason == Some(PauseReason::Manual);
+    engine.set_paused(&one, true).await.unwrap();
+    engine.pause_all(None, true).await.unwrap();
+    engine.set_paused(&three, false).await.unwrap();
+    let batch = engine.pause_all(None, false).await.unwrap();
+    assert_eq!((&batch.done, &batch.own_pause), (&vec![two.clone()], &vec![one.clone()]));
+    assert!(paused(&one) && !paused(&two) && !paused(&three));
+
+    // None of them was stopped by "Pause all": they are all meant.
+    let batch = engine.pause_all(None, false).await.unwrap();
+    assert_eq!((batch.done, batch.own_pause.len()), (vec![one.clone()], 0));
+    assert!(!paused(&one));
+
+    // By name, as the Web API's "all" does it, it makes no difference who paused them.
+    engine.set_paused(&one, true).await.unwrap();
+    engine.pause_all(None, true).await.unwrap();
+    let batch = engine.set_paused_many(vec![one.clone(), two, three], false).await.unwrap();
+    assert_eq!((batch.done.len(), batch.own_pause.len()), (3, 0));
+}
+
 /// A one-file download named `name`, added with `opts`.
 async fn add_with(engine: &Engine, root: &Path, name: &str, id: u8, opts: AddOptions) -> String {
     let mut bytes = format!(

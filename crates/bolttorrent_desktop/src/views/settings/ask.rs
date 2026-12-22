@@ -1,23 +1,24 @@
 //! What a person asks Settings' search (its own box and the palette's): the words apart, plain
 //! wishes («не раздавать», "at night": `sayings`), and how well a row or a page answers. No window
 //! code here. The letters themselves are `text_match`'s.
+//!
+//! People say more than a row does («ночью медленнее», «звук когда скачалось»). When no row holds
+//! every word, the question is asked [`Ask::partly`]: the rows that hold most of it answer.
 
-use std::ops::Range;
+use std::{cmp::Reverse, ops::Range};
 
 use crate::text_match::{self, Fit};
 
 /// Words that say nothing alone: they need not be in a row, unless nothing else was typed.
-/// «не» is one too, but a wish that holds it wins over one that does not.
+/// So do the little words of `text_match::LITTLE`. «не» is one too, but a wish that holds it wins
+/// over one that does not.
 const QUIET: &[&str] = &[
     // What is to be done with a setting: every row can be changed.
     "включить", "выключить", "отключить", "отключи", "включи", "выключи", "изменить", "поменять", "сменить",
     "настроить", "настройка", "настройки", "задать", "сделать", "сделай", "поставить", "выбрать", "убрать",
-    "запретить", "разрешить", "нужно", "надо", "можно", "хочу", "чтобы", "чтоб",
-    "как", "где", "что", "мне", "мой", "моя", "мои", "свой", "бы", "не", "и", "а", "в", "во", "на", "с", "со", "по",
-    "к", "ко", "о", "от", "до", "из", "за", "для", "при", "под", "про", "или", "у", "сам", "сама", "сами", "само",
-    "enable", "disable", "turn", "change", "set", "choose", "make", "setting", "settings", "want", "need", "stop",
-    "how", "where", "what", "do", "does", "dont", "don't", "not", "no", "can", "is", "it", "the", "a", "an", "my", "i",
-    "to", "of", "in", "on", "off", "at", "for", "with", "from", "when", "and", "or",
+    "запретить", "разрешить", "не",
+    "enable", "disable", "turn", "change", "set", "choose", "make", "setting", "settings", "stop", "dont", "don't",
+    "not", "no", "on", "off",
 ];
 
 /// One typed word.
@@ -34,6 +35,29 @@ pub struct Ask {
     words: Vec<Word>,
     /// One wrong letter is forgiven.
     typos: bool,
+    /// No row holds every word: how much of them one must hold (`partly`).
+    part: Option<Part>,
+}
+
+/// How much of a question a row holds, the better ones greater.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
+struct Share {
+    /// Its words found where the row says what it is about, not in a hint.
+    called: usize,
+    /// Whether one of its wishes was typed whole.
+    wish: bool,
+    /// All its words that the row says.
+    words: usize,
+    /// How many rows say the rarest of the words found.
+    rare: Reverse<usize>,
+}
+
+/// What the best rows hold of a question that no row holds whole.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct Part {
+    /// How many rows say each word.
+    rows: Vec<usize>,
+    best: Share,
 }
 
 /// What a row says for itself, and what stands over it.
@@ -51,6 +75,8 @@ pub struct Said<'a> {
 
 /// How well the places answer. A wish said in full wins over a title that only has the word.
 const WISH: u16 = 110;
+/// A wish said in full, and more than it.
+const WISH_AND_MORE: u16 = 105;
 const TITLE: u16 = 100;
 /// The words of a wish without the quiet ones.
 const WISH_PART: u16 = 90;
@@ -91,7 +117,8 @@ impl Ask {
             .map(trimmed)
             .filter(|w| !w.is_empty())
             .map(|text| Word {
-                quiet: QUIET.contains(&text.as_str())
+                quiet: text_match::little(&text)
+                    || QUIET.contains(&text.as_str())
                     || text.chars().all(|c| c.is_ascii_digit() || ".,:%×x".contains(c)),
                 text,
             })
@@ -101,7 +128,7 @@ impl Ask {
                 w.quiet = false;
             }
         }
-        Ask { words, typos: false }
+        Ask { words, typos: false, part: None }
     }
 
     pub fn is_empty(&self) -> bool {
@@ -130,13 +157,81 @@ impl Ask {
         out
     }
 
+    /// The same question where no row holds all of its words: the rows that hold most of them
+    /// answer, and of those the ones with the rarest («ночью» says more than «скорость»). `each`
+    /// goes over what every row says, twice. None: no row holds any.
+    pub fn partly(mut self, each: impl Fn(&mut dyn FnMut(&Said))) -> Option<Ask> {
+        if self.words.iter().filter(|w| !w.quiet).count() < 2 {
+            return None;
+        }
+        let mut rows = vec![0; self.words.len()];
+        each(&mut |said| {
+            for (n, w) in rows.iter_mut().zip(&self.words) {
+                *n += usize::from(!w.quiet && self.place(w, said).is_some());
+            }
+        });
+        let mut best = Share::default();
+        each(&mut |said| best = best.max(self.share(said, &rows).0));
+        self.part = (best.words > 0).then_some(Part { rows, best });
+        self.part.is_some().then_some(self)
+    }
+
+    /// Whether only a part of it is answered.
+    pub fn is_part(&self) -> bool {
+        self.part.is_some()
+    }
+
     /// How well `said` answers: every word that is not quiet must be somewhere in it. None: not
     /// at all.
     pub fn score(&self, said: &Said) -> Option<u16> {
         if self.is_empty() {
             return None;
         }
-        self.wish(said.wishes).max(self.said_apart(said))
+        if let Some(part) = &self.part {
+            let (share, points) = self.share(said, &part.rows);
+            // As much of it as the best ones; the rarest word they say, or a wish typed whole.
+            let rarest = share.rare >= part.best.rare;
+            let as_much = (share.called, share.words) == (part.best.called, part.best.words);
+            return (as_much && (rarest || share.wish)).then_some(points + if rarest { 3 } else { 0 });
+        }
+        // «Куда качать» with a word more, which the row need not say.
+        let said_so = self.whole_wish(said.wishes).filter(|n| *n > 1).map(|_| WISH_AND_MORE);
+        self.wish(said.wishes).max(self.said_apart(said)).max(said_so)
+    }
+
+    /// How long the longest wish is that was typed whole, whatever else was typed. None: no wish,
+    /// or only quiet words of one.
+    fn whole_wish(&self, wishes: &str) -> Option<usize> {
+        let typed = |x: &str| self.words.iter().find(|w| text_match::fit(x, &w.text, self.typos).is_some());
+        let whole = |wish: &str| {
+            let of: Option<Vec<&Word>> = wish.split_whitespace().map(typed).collect();
+            of.filter(|of| of.iter().any(|w| !w.quiet)).map(|of| of.len())
+        };
+        wishes.split('|').filter_map(whole).max()
+    }
+
+    /// The best place of one word: where the row says it, or in what people call the row.
+    fn place(&self, w: &Word, said: &Said) -> Option<u16> {
+        let wished = text_match::fit(said.wishes, &w.text, self.typos).map(|(f, _)| less(WISH_PART, f));
+        self.said_at(w, said).max(wished)
+    }
+
+    /// How much of the question `said` holds, and how well (as `score` counts).
+    fn share(&self, said: &Said, rows: &[usize]) -> (Share, u16) {
+        let mut out = Share { rare: Reverse(usize::MAX), ..Share::default() };
+        let (mut sum, mut n) = (0, 0);
+        for (w, rows) in self.words.iter().zip(rows).filter(|(w, _)| !w.quiet) {
+            let Some(points) = self.place(w, said) else { continue };
+            (sum, n) = (sum + points, n + 1);
+            out.called += usize::from(points >= ABOUT_IT);
+            out.rare = out.rare.max(Reverse(*rows));
+        }
+        if n == 0 {
+            return (Share::default(), 0);
+        }
+        out.words = usize::from(n);
+        out.wish = self.whole_wish(said.wishes).is_some();
+        (out, if out.wish { WISH_AND_MORE.max(sum / n) } else { sum / n })
     }
 
     /// The best wish of `wishes` that holds what was typed; a longer wish than was asked for is a
@@ -159,8 +254,8 @@ impl Ask {
             .max()
     }
 
-    /// Each word at its best place, together as far as the words are on average.
-    fn said_apart(&self, said: &Said) -> Option<u16> {
+    /// The best place of one word among those the row itself says.
+    fn said_at(&self, w: &Word, said: &Said) -> Option<u16> {
         let places = [
             (said.title, TITLE),
             (said.keywords, KEYWORD),
@@ -169,15 +264,17 @@ impl Ask {
             (said.about, ABOUT),
             (said.hint, HINT),
         ];
-        let best = |w: &Word| {
-            let at = |&(text, points): &(&str, u16)| {
-                text_match::fit(text, &w.text, self.typos).map(|(f, _)| less(points, f))
-            };
-            places.iter().filter_map(at).max()
+        let at = |&(text, points): &(&str, u16)| {
+            text_match::fit(text, &w.text, self.typos).map(|(f, _)| less(points, f))
         };
+        places.iter().filter_map(at).max()
+    }
+
+    /// Each word at its best place, together as far as the words are on average.
+    fn said_apart(&self, said: &Said) -> Option<u16> {
         let (mut sum, mut n) = (0, 0);
         for w in self.words.iter().filter(|w| !w.quiet) {
-            sum += best(w)?;
+            sum += self.said_at(w, said)?;
             n += 1;
         }
         // The title that begins with the word is called so; one that only has it is not.
@@ -270,6 +367,38 @@ mod tests {
         assert!(Ask::others("скрость").iter().any(|a| a.score(&speed).is_some()));
         // The other keys and a wrong letter together: «crhjcnm» is «скрость».
         assert!(Ask::others("crhjcnm").iter().any(|a| a.score(&speed).is_some()));
+    }
+
+    /// What rows answer `q`, or a part of it when none holds it all, the best first.
+    fn part(q: &str, rows: &[Said]) -> Vec<String> {
+        let ask = Ask::new(q);
+        let whole = rows.iter().any(|r| ask.score(r).is_some());
+        let part = |ask: Ask| ask.partly(|see| rows.iter().for_each(see));
+        let Some(ask) = (if whole { Some(ask) } else { part(ask) }) else { return Vec::new() };
+        let mut out: Vec<_> = rows.iter().filter_map(|r| Some((ask.score(r)?, r.title))).collect();
+        out.sort_by_key(|(s, _)| Reverse(*s));
+        out.into_iter().map(|(_, t)| t.to_owned()).collect()
+    }
+
+    #[test]
+    fn a_word_too_many_leaves_the_rows_that_hold_the_rest() {
+        let rows = [
+            Said { section: "Скорость", ..said("Скорость загрузки", "скорость") },
+            Said { section: "Скорость", ..said("Расписание", "ночью|днем медленнее|at night") },
+            said("Уведомлять, когда скачано", ""),
+            said("Скачанное в папке", "куда качать"),
+            said("Со звуком", "звук"),
+            said("Раздавать до рейтинга", "не раздавать"),
+            said("Раздавать одновременно", ""),
+        ];
+        assert_eq!(part("ночью медленнее", &rows), ["Расписание"], "words of two wishes");
+        assert_eq!(part("скорость ночью", &rows), ["Расписание"], "a word of it, and its section");
+        assert_eq!(part("звук когда скачалось", &rows)[0], "Со звуком", "a wish of one word");
+        assert_eq!(part("куда качать фильмы", &rows), ["Скачанное в папке"]);
+        assert_eq!(part("не раздавать после скачивания", &rows)[0], "Раздавать до рейтинга");
+        assert_eq!(part("звук раздавать", &rows), ["Со звуком"], "the rarer word");
+        assert!(part("синий трактор", &rows).is_empty());
+        assert!(part("трактор", &rows).is_empty() && part("", &rows).is_empty());
     }
 
     #[test]

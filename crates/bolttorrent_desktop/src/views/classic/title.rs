@@ -33,7 +33,7 @@ use crate::{
     theme::{self, Palette, glyph},
     views::list::{
         actions::{
-            self as row_actions, AddFromClipboard, AddLinks, AddPeersTo, AfterDoneNothing,
+            self as row_actions, AddPeersTo, AfterDoneNothing,
             AfterDoneQuit, AfterDoneShutdown, AfterDoneSleep, CopyComment, CopyContentPath,
             CopyHash, CopyHashV2, CopyMagnet,
             CopyName, EditTorrents, ForceStart, LockWindow, OpenFolder, OpenQueueSettings,
@@ -290,15 +290,9 @@ fn lines(which: Menu, n: &Now) -> Vec<Line> {
     let t = n.cursor.as_ref();
     match which {
         Menu::File => vec![
-            item(L("Add torrent…", "Добавить торрент…"), "plus", AddTorrent),
+            item(L("Add torrent or link…", "Добавить торрент или ссылку…"), "plus", AddTorrent),
             item(
-                L("Add magnet link…", "Добавить магнет-ссылку…"),
-                "link",
-                AddFromClipboard,
-            ),
-            item(L("Add links…", "Добавить ссылки…"), "list-plus", AddLinks),
-            item(
-                L("Create torrent…", "Создать торрент…"),
+                L("Share a folder or file…", "Поделиться папкой или файлом…"),
                 "file-plus",
                 OpenCreate,
             ),
@@ -1157,8 +1151,6 @@ mod tests {
             InvertSelection.name(),
             SaveTorrentFile.name(),
             AddTorrent.name(),
-            AddFromClipboard.name(),
-            AddLinks.name(),
             OpenCreate.name(),
             OpenRss.name(),
             OpenSearch.name(),
@@ -1236,6 +1228,19 @@ mod tests {
             };
             assert!(names.contains(&name), "{name} is not in the menu bar");
         }
+    }
+
+    /// One line adds a torrent, a link or several: three opened the same page.
+    #[test]
+    fn one_line_of_the_file_menu_adds() {
+        let _g = TEST_LOCK.lock();
+        for (lang, add) in [(Lang::En, "Add "), (Lang::Ru, "Добавить ")] {
+            set_lang(lang);
+            let file = items(&lines(Menu::File, &now_with(None, Kind::Intake)));
+            let adds: Vec<_> = file.iter().filter(|i| i.0.starts_with(add)).map(|i| i.1).collect();
+            assert_eq!(adds, [AddTorrent.name()]);
+        }
+        set_lang(Lang::En);
     }
 
     /// «Вид» has the whole look of the table, ticked as it is; Tablo's window (a Mac's bar) has none

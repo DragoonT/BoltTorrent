@@ -1853,7 +1853,7 @@ impl DetailsView {
             act = act.child(
                 icon_button(
                     SharedString::from(format!("ft-play-{idx}")),
-                    glyph::PLAY,
+                    glyph::PLAYER,
                     true,
                     &tip,
                     p,

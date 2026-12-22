@@ -121,9 +121,9 @@ pub const HELP: &str = "bolttorrent: BoltTorrent's window on GPUI + GPUI Kit
   --q <text>                 the search window's query
   --indexers none            the search window starts without indexers
   --rss rules|test|more      the RSS window opens on its rules, on the first of them, or on
-                             Download more like this, for the first new episode
+                             Download new episodes, for the first of them
   --rss found|unanswered     the same page for a search result (its source answers or not)
-  --src none|<file.torrent>  the add dialog starts without a file, or on this one
+  --src none|<file.torrent>|<link>   the add dialog starts without a file, or on this one
   --folder-name <text>       the add dialog's folder name, typed in (for pictures)
   --folder <path>            the folder the add dialog starts with (for pictures)
   --rename <path>=<name>[|…] names given in the add dialog's file list; =?<name> leaves it in

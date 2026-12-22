@@ -14,7 +14,7 @@ use crate::{
     i18n::L,
     theme::{self, Palette},
     views::{
-        dialogs::{DIALOG_EDGE, Frame, dialog, dialog_top, tinted},
+        dialogs::{DIALOG_EDGE, Frame, dialog, dialog_top, enter::PressMain, tinted},
         have::Have,
         popup,
     },
@@ -134,6 +134,12 @@ impl Render for RssView {
                 let like = this.draft.as_ref().is_some_and(|d| d.like.is_some());
                 if this.draft.is_some() && k.key == "enter" && (k.modifiers.secondary(cx) || page && like) {
                     cx.stop_propagation();
+                    this.save_draft(cx);
+                }
+            }))
+            // Enter on a tick of the rule's page saves the rule.
+            .on_action(cx.listener(|this, _: &PressMain, _, cx| {
+                if this.draft.is_some() {
                     this.save_draft(cx);
                 }
             }))

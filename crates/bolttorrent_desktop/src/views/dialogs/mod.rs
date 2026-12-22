@@ -429,10 +429,11 @@ pub fn dialog_acting<V: 'static>(
     dialog_with(f, Some(act), focus, p, window, cx, close, None)
 }
 
-/// `dialog` for a question (quit, check again): Enter answers it with its main button `ok`, but
-/// only while the dialog itself has the focus (it takes it when it opens), not from a text box or a
-/// button Tab moved to (a focused button presses itself with Enter or Space), and not a key still
-/// held since it opened the question. One about what cannot be taken back is a plain `dialog`.
+/// `dialog` for a question (remove, quit, check again): Enter answers it with its main button
+/// `ok`, but only while the dialog itself or a tick in it has the focus (the dialog takes it when
+/// it opens), not from a text box or a button Tab moved to (a focused button presses itself with
+/// Enter or Space), and not a key still held since it opened the question. What deletes for good
+/// is no `question`: it takes a press of the button.
 pub fn question<V: 'static>(
     f: Frame,
     focus: &FocusHandle,
@@ -530,7 +531,11 @@ fn dialog_with<V: 'static>(
         })
         .when_some(ok.filter(|_| !leaving), |this, ok| {
             let card = focus.clone();
-            this.on_key_down(cx.listener(move |this, e: &KeyDownEvent, window, cx| {
+            let from_tick = ok.clone();
+            this.on_action(cx.listener(move |this, _: &enter::PressMain, window, cx| {
+                from_tick(this, window, cx)
+            }))
+            .on_key_down(cx.listener(move |this, e: &KeyDownEvent, window, cx| {
                 let k = &e.keystroke;
                 if k.key == "enter" && !k.modifiers.modified() && !e.is_held && card.is_focused(window) {
                     cx.stop_propagation();
@@ -842,7 +847,8 @@ pub fn glyph_el(g: char, size: f32) -> Div {
 }
 
 /// `.chk`: an 18 px box and its label; `mixed` draws the dash of a part-checked folder. A Tab
-/// stop: Space (or Enter) ticks it, and who walks with Tab sees box and label washed.
+/// stop: Space ticks it, Enter presses the dialog's main button (`enter::from_tick`), and who
+/// walks with Tab sees box and label washed.
 pub fn check(
     id: impl Into<SharedString>,
     checked: bool,
@@ -861,6 +867,7 @@ pub fn check(
         .tab_index(0)
         .focus_visible(theme::key_wash)
         .key_spot()
+        .capture_key_down(enter::from_tick)
         .child(theme::check_box(checked, mixed, p))
         .child(div().min_w_0().child(label))
 }

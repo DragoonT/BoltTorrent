@@ -150,6 +150,9 @@ pub enum Source {
 const MAX_TORRENT_DOWNLOAD: usize = 10 * 1024 * 1024;
 /// Redirects followed when downloading a .torrent file.
 const MAX_TORRENT_REDIRECTS: usize = 5;
+/// An address that answered with something that is no .torrent.
+pub const NOT_A_TORRENT: &str =
+    "The link gives something other than a .torrent file, most often a web page or a sign-in page";
 /// DHT entry points, resolved through the adapter's DNS client only.
 const DHT_BOOTSTRAP: [&str; 4] = [
     "router.bittorrent.com:6881",
@@ -3656,10 +3659,7 @@ impl Shared {
         };
         drop(session);
         // A .torrent is a bencoded dictionary: anything else is most often a web page.
-        ensure!(
-            bytes.first() == Some(&b'd'),
-            "The link gives something other than a .torrent file, most often a web page or a sign-in page"
-        );
+        ensure!(bytes.first() == Some(&b'd'), NOT_A_TORRENT);
         let meta = Metainfo::parse(&bytes)?;
         let hash = Id20::from_str(&meta.info_hash).map_err(|e| anyhow!("{e}"))?;
         let resolved = ResolvedMagnet {

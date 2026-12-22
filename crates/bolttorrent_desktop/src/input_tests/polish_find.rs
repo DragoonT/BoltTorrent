@@ -278,7 +278,7 @@ fn kept(w: &mut Win) -> Vec<crate::api::RssRule> {
     futures::executor::block_on(b.rss_rules()).unwrap()
 }
 
-/// Opens «Качать такие же» for the first item whose title holds `words`.
+/// Opens «Качать новые серии» for the first item whose title holds `words`.
 fn like(w: &mut Win, words: &str) {
     w.keys("ctrl-f");
     w.type_text(words);
@@ -446,7 +446,7 @@ fn a_rule_from_the_keyboard_and_one_too_wide(cx: &mut TestAppContext) {
     w.type_text("paper s02e06");
     w.keys("down shift-f10");
     w.frames(3);
-    // «Качать такие же» is the third line.
+    // «Качать новые серии…» is the third line.
     w.keys("down down enter");
     w.frames(3);
     assert!(w.drawn("rl-chip-0"));

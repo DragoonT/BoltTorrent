@@ -22,7 +22,7 @@ use crate::{
     views::{
         classic::ui::quoted,
         details::ui as dt,
-        dialogs::{Btn, Size, btn, check, field, focus_later, input_frame, svg_btn},
+        dialogs::{Btn, Size, btn, check, enter, field, focus_later, input_frame, svg_btn},
         session_ctl::{Confirm, ask},
     },
 };
@@ -699,7 +699,14 @@ impl RemoteScreen {
                     )
                 }))
             });
-        card.child(form).child(foot)
+        card.child(form).child(foot).when(!busy && !blank, |d| {
+            // Enter on «Запомнить…» connects, as it does in the boxes.
+            d.on_action(cx.listener(|this, _: &enter::PressMain, _, cx| {
+                if !this.form_is_open(cx) {
+                    this.submit_form(None, cx);
+                }
+            }))
+        })
     }
 
     /// Why the last try did not work, with what to do.

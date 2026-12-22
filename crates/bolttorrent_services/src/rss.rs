@@ -139,6 +139,9 @@ struct Item {
     /// The info hash the feed names beside the link.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     info_hash: Option<String>,
+    /// The info hash of the torrent it became, added by a rule or by hand. Not in files of 2.6.0.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    got: Option<String>,
 }
 
 impl Item {
@@ -157,6 +160,7 @@ impl Item {
             page_link: p.page_link,
             read,
             info_hash: p.info_hash,
+            got: None,
         }
     }
 
@@ -177,7 +181,7 @@ impl Item {
             content_links: self.links.clone(),
             page_link: self.page_link,
             read: self.read,
-            info_hash: self.info_hash.clone(),
+            info_hash: self.got.clone().or_else(|| self.info_hash.clone()),
         }
     }
 }
@@ -284,7 +288,8 @@ pub struct RssItem {
     pub content_links: Vec<String>,
     pub page_link: bool,
     pub read: bool,
-    /// The info hash the feed names beside the link (a magnet names its own).
+    /// The info hash of the torrent it became, once added; before that the one the feed names
+    /// beside the link (a magnet names its own).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub info_hash: Option<String>,
 }
@@ -1460,6 +1465,7 @@ impl Rss {
         let mut keys: Vec<String> = hash.map(hash_key).into_iter().collect();
         if let Some(i) = d.items.iter_mut().find(|i| i.id == item_id) {
             i.read = true;
+            i.got = hash.map(str::to_owned).or(i.got.take());
             keys.extend(torrent_key(&i.title, &i.link));
         }
         for k in keys {
@@ -2464,6 +2470,38 @@ mod tests {
         rss.set_rules(vec![rule("", "")]).unwrap();
         let plan: Vec<String> = rss.plan(1000).into_iter().map(|p| p.title).collect();
         assert_eq!(plan, ["One"], "a rule does not take it again");
+    }
+
+    /// An article remembers which torrent it became, whoever added it, after a restart and a new
+    /// fetch of its feed too: a link to a .torrent says nothing of the hash behind it.
+    #[test]
+    fn an_article_knows_the_torrent_it_became() {
+        let dir = tempfile::tempdir().unwrap();
+        let rss = Rss::load(dir.path());
+        let a = rss.add_feed("https://example.org/rss", None).unwrap();
+        let fetched = || ParsedFeed {
+            title: None,
+            items: ["1", "2", "3"]
+                .map(|n| item(n, &format!("https://example.org/{n}.torrent"), n, Some(10)))
+                .into(),
+        };
+        rss.merge(&a, fetched(), 1000);
+        let hashes = |rss: &Rss| {
+            let mut all: Vec<_> = rss.items(None).into_iter().map(|i| (i.title, i.info_hash)).collect();
+            all.sort();
+            all.into_iter().map(|(_, h)| h).collect::<Vec<_>>()
+        };
+        assert_eq!(hashes(&rss), [None, None, None]);
+        rss.mark_link_downloaded("https://example.org/1.torrent", Some("aa"));
+        let second = rss.items(None).into_iter().find(|i| i.title == "2").unwrap().id;
+        rss.mark_downloaded(&second, Some("bb"));
+        // «Уже в списке» knows no hash and takes none away.
+        rss.mark_downloaded(&second, None);
+        let known = [Some("aa".to_owned()), Some("bb".to_owned()), None];
+        assert_eq!(hashes(&rss), known);
+        let rss = Rss::load(dir.path());
+        rss.merge(&a, fetched(), 2000);
+        assert_eq!(hashes(&rss), known);
     }
 
     #[test]

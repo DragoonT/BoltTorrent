@@ -250,7 +250,7 @@ impl RssView {
             this.rules = Some(rules);
             this.options = Some(options);
             // The demo opens on the feeds, on the rules (`--rss rules`), on the first of them
-            // (`--rss test`), on «Качать такие же» for the first episode (`--rss more`), or on that of
+            // (`--rss test`), on «Качать новые серии» for the first episode (`--rss more`), or on that of
             // a search result (`--rss found`; `unanswered`: its source is silent).
             if start.is_some() {
                 this.draft = None;
@@ -752,8 +752,8 @@ impl RssView {
                 glyph::FILTER,
                 L("No rules yet", "Правил пока нет"),
                 L(
-                    "A rule downloads new items by itself. The easiest way to make one: in Items, press the right button on an episode and choose \u{201c}Download more like this\u{201d}.",
-                    "Правило само качает новинки. Проще всего так: в «Записях» нажмите на серию правой кнопкой и выберите «Качать такие же».",
+                    "A rule downloads new items by itself. The easiest way to make one: in Items, press the right button on an episode and choose \u{201c}Download new episodes\u{201d}.",
+                    "Правило само качает новинки. Проще всего так: в «Записях» нажмите на серию правой кнопкой и выберите «Качать новые серии».",
                 ),
                 Some(ways.into_any_element()),
                 p,

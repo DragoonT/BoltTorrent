@@ -1,7 +1,8 @@
 //! The status bar (`.t-sb`, 28 px): the open network's connection and port, DHT nodes, the
 //! speeds with the session's totals and the upload limit, TorrentVPN's address and how many
 //! came in through it, the free space where downloads go. The session numbers come from
-//! `session_stats()` every 2 s, as Tablo's status bar gets them; the free space every 30 s.
+//! `session_stats()` every 2 s, as Tablo's status bar gets them; the free space every 30 s and
+//! when «Освободить место» closes. Too little of it for what still downloads is told in amber.
 
 use crate::theme::KeyStop as _;
 use std::time::Duration;
@@ -21,7 +22,7 @@ use crate::{
     motion,
     prefs::Look,
     theme::{self, Palette},
-    views::fixes,
+    views::{dialogs::space, fixes},
 };
 
 use super::{
@@ -91,10 +92,10 @@ pub(super) fn poll_free(model: &Entity<AppModel>, cx: &mut Context<ClassicView>)
                 match dir {
                     Some(dir) => {
                         if let Ok(Some(free)) = backend.free_space(&dir).await {
-                            let drive = drive_of(&dir);
+                            let now = Some((dir, free));
                             let alive = this.update(cx, |v, cx| {
-                                if v.free.as_ref() != Some(&(drive.clone(), free)) {
-                                    v.free = Some((drive, free));
+                                if v.free != now {
+                                    v.free = now;
                                     cx.notify();
                                 }
                             });
@@ -602,19 +603,29 @@ impl ClassicView {
         }
 
         bar = bar.child(div().flex_1());
-        if let Some((drive, free)) = self.free.as_ref().filter(|_| shows(StatusItem::Free)) {
-            let label = if drive.is_empty() {
-                L("Free:", "Свободно:").to_owned()
-            } else if ru {
-                format!("Свободно на {drive}")
-            } else {
-                format!("Free on {drive}")
+        if let Some((dir, free)) = self.free.as_ref().filter(|_| shows(StatusItem::Free)) {
+            // More is still to come than there is room for: said while something can be done.
+            let short = space::lacking(m, &fixes::disk_of(dir), *free);
+            let drive = drive_of(dir);
+            let label = match (short > 0, drive.is_empty()) {
+                (false, true) => L("Free:", "Свободно:").to_owned(),
+                (false, false) if ru => format!("Свободно на {drive}"),
+                (false, false) => format!("Free on {drive}"),
+                (true, true) => L("Short of room:", "Не хватит места:").to_owned(),
+                (true, false) if ru => format!("На {drive} не хватит"),
+                (true, false) => format!("Short on {drive}"),
             };
+            let ink = if short > 0 { p.amber } else { p.text };
             bar = bar.child(
                 part("cl-sb-free")
                     .debug_selector(|| "cl-sb-free".into())
+                    .when(short > 0, |d| {
+                        let sign = theme::svg_icon_inherit_as("triangle-alert", 12., true);
+                        let sign = div().debug_selector(|| "cl-sb-short".into()).child(sign);
+                        d.text_color(p.amber).child(sign)
+                    })
                     .child(label)
-                    .child(strong(bytes(*free), p.text))
+                    .child(strong(bytes(if short > 0 { short } else { *free }), ink))
                     .px(px(6.))
                     .mr(px(-6.))
                     .h(px(22.))
@@ -623,10 +634,7 @@ impl ClassicView {
                     .key_stop()
                     .hover(move |s| s.bg(hover_bg))
                     .active(move |s| s.bg(press_bg))
-                    .tooltip(tip(L(
-                        "Room on the disk new downloads go to. Click to free up space",
-                        "Место на диске, куда идут новые загрузки. Щёлкните, чтобы освободить",
-                    )))
+                    .tooltip(tip(space::room_hint(short > 0)))
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.model.update(cx, |m, cx| m.open_space(None, cx));
                     })),

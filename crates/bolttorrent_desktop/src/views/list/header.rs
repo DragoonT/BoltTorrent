@@ -10,7 +10,7 @@ use std::collections::HashSet;
 use gpui_kit::component::input::Input;
 use gpui_kit::{
     AnyElement, ClickEvent, Context, Div, Focusable as _, FontWeight, InteractiveElement as _,
-    IntoElement, MouseButton, ParentElement as _, SharedString, Stateful,
+    IntoElement, KeyDownEvent, MouseButton, ParentElement as _, SharedString, Stateful,
     StatefulInteractiveElement as _, Styled as _, Window, anchored, deferred, div,
     prelude::FluentBuilder as _, px,
 };
@@ -445,6 +445,12 @@ impl ListView {
             .on_action(cx.listener(|this, _: &SearchEscape, window, cx| {
                 this.model.update(cx, |m, cx| m.set_search(String::new(), cx));
                 window.focus(&this.focus, cx);
+            }))
+            .on_key_down(cx.listener(|this, e: &KeyDownEvent, window, cx| {
+                if e.keystroke.key == "down" && !e.keystroke.modifiers.modified() {
+                    cx.stop_propagation();
+                    this.enter_rows(window, cx);
+                }
             }))
             .flex_shrink_0()
             .w(px(width))

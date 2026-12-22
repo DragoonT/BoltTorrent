@@ -16,7 +16,9 @@ use crate::{
     theme::{self, Palette},
     views::{
         classic::ui::quoted,
-        dialogs::{At, Btn, Frame, OnClose, Size, btn, check, dialog, field, field_err, focus_later, hint, question},
+        dialogs::{
+            At, Btn, Frame, OnClose, Size, btn, check, dialog, field, field_err, focus_later, hint, question,
+        },
     },
 };
 

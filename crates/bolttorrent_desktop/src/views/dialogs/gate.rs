@@ -541,9 +541,10 @@ impl GateView {
     }
 
     /// The files of a link are sought right now: it can be downloaded whole without waiting
-    /// for them. Not into Air, which has to know where its files lie.
+    /// for them. Not into Air, which has to know where its files lie, and not from an address
+    /// that may be a page.
     fn can_start_early(&self) -> bool {
-        self.one.sought() && self.one.is_link() && self.kind == Kind::Intake
+        self.one.sought() && self.one.is_sure_link() && self.kind == Kind::Intake
     }
 
     fn start(&mut self, cx: &mut Context<Self>) {
@@ -791,8 +792,8 @@ impl GateView {
             .active(move |s| s.bg(own_press))
             .child(glyph_el(glyph::CREATE, 16.))
             .child(L(
-                "Share your own folder or file…",
-                "Раздать свою папку или файл…",
+                "Share a folder or file…",
+                "Поделиться папкой или файлом…",
             ))
             .on_click(cx.listener(|this, _, _, cx| {
                 this.model.update(cx, |m, cx| {
@@ -919,6 +920,10 @@ impl GateView {
         let air = self.kind == Kind::Air;
         let (text, more) = match &self.one.source {
             Some(Source::File(_)) | None => (L("Reading the .torrent…", "Читаем .torrent…"), None),
+            Some(link) if !super::links::surely_torrent(link) => (
+                L("Looking at what this address gives…", "Смотрим, что по этому адресу…"),
+                None,
+            ),
             _ if air => (
                 L("Asking the link's trackers through the adapter…", "Спрашиваем трекеры из ссылки через адаптер…"),
                 None,
@@ -1446,6 +1451,9 @@ impl Render for GateView {
                     this.rename_alone(window, cx)
                 }))
                 .on_action(cx.listener(|this, _: &crate::app::PasteLink, _, cx| this.paste(cx)))
+                .when(ready, |d| {
+                    d.on_action(cx.listener(|this, _: &dialogs::enter::PressMain, _, cx| this.start(cx)))
+                })
             })
             .child(card)
             .into_any_element()
@@ -1455,6 +1463,9 @@ impl Render for GateView {
 /// Why the files could not be had, in the reader's words.
 fn why_not(e: &anyhow::Error) -> String {
     let text = format!("{e:#}");
+    if super::links::gave_a_page(e) {
+        return super::links::page_words().to_owned();
+    }
     if ["Corrupt .torrent file", "Invalid .torrent file"].iter().any(|s| text.starts_with(s)) {
         // What the parser stumbled over says nothing to a reader.
         return L(
@@ -1502,8 +1513,14 @@ impl GateView {
             _ => button("g-edit-link", L("Edit link", "Изменить ссылку"))
                 .on_click(cx.listener(|this, _, window, cx| this.edit_link(window, cx))),
         };
-        let again = button("g-retry", L("Retry", "Повторить"))
-            .on_click(cx.listener(|this, _, _, cx| this.load(this.one.id, cx)));
+        let again = match self.one.source.clone().filter(|_| self.one.page) {
+            // Asked again, a page is a page.
+            Some(page) => button("g-open-page", super::links::open_page_label())
+                .debug_selector(|| "g-open-page".into())
+                .on_click(move |_, _, cx| crate::views::rss::open_web(page.key(), cx)),
+            None => button("g-retry", L("Retry", "Повторить"))
+                .on_click(cx.listener(|this, _, _, cx| this.load(this.one.id, cx))),
+        };
         note(false, why.to_owned(), p)
             .debug_selector(|| "g-error".into())
             .child(div().flex_shrink_0().flex().gap(px(8.)).child(other).child(again))

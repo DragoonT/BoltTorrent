@@ -141,7 +141,6 @@ enum PaletteAction {
     Arrange(fn(&mut crate::layout::Layout)),
     /// A torrent command on the picked rows or the selected one.
     Row(RowAct),
-    AddLinks,
     Events,
     Health,
     /// Looks for a newer version, or shows the news of the one that was found.
@@ -196,13 +195,6 @@ type Command<A> = (&'static str, String, &'static str, Option<&'static str>, A);
 /// newer version.
 fn more_actions(after: AfterDone, air: bool, say: &Say) -> Vec<Command<PaletteAction>> {
     let mut out: Vec<Command<PaletteAction>> = vec![
-        (
-            "list-plus",
-            L("Add several links…", "Добавить несколько ссылок…").to_owned(),
-            "links magnets many bulk paste ссылки магнеты несколько",
-            Some("Ctrl+Shift+O"),
-            PaletteAction::AddLinks,
-        ),
         (
             "history",
             L("Open the event journal", "Открыть журнал событий").to_owned(),
@@ -700,7 +692,6 @@ impl PaletteView {
             }
             PaletteAction::SearchFor(words) => m.search_for(words, cx),
             PaletteAction::Keys => m.open_keys(true, cx),
-            PaletteAction::AddLinks => m.open_links(Some(String::new()), cx),
             PaletteAction::Events => m.open_events(cx),
             PaletteAction::Health => m.open_health(true, cx),
             PaletteAction::Updates => m.look_for_updates(cx),
@@ -973,18 +964,15 @@ impl PaletteView {
             ),
             (
                 "plus",
-                L(
-                    "Add torrent or magnet link…",
-                    "Добавить торрент или magnet-ссылку…",
-                ),
-                "add torrent magnet open файл ссылка",
+                L("Add torrent or link…", "Добавить торрент или ссылку…"),
+                "add torrent magnet open file links several paste скачать файл магнет magnet несколько вставить",
                 Some("Ctrl+O"),
                 PaletteAction::AddTorrent,
             ),
             (
                 "file-plus",
-                L("Create .torrent from folder…", "Создать .torrent из папки…"),
-                "create make torrent создать торрент",
+                L("Share a folder or file…", "Поделиться папкой или файлом…"),
+                "share send friend create make new torrent поделиться отправить другу раздать создать сделать торрент",
                 Some("Ctrl+Shift+N"),
                 PaletteAction::CreateTorrent,
             ),
@@ -1462,14 +1450,15 @@ impl PaletteView {
             .into_iter()
             .find(|t| self.found.iter().any(|f| t.score(&f.title, "").is_some()))
             .map(|t| t.text());
+        let settings_say_it = self.found.iter().any(|f| !f.partly);
         for typed in rank::readings(self.query.trim()) {
             // A letter is forgiven only when nothing at all is called as typed.
-            if typed.forgives() && !self.found.is_empty() {
+            if typed.forgives() && settings_say_it {
                 break;
             }
             commands = all
                 .iter()
-                .filter_map(|i| Some((typed.score(&i.title, &i.keywords)?, i.clone())))
+                .filter_map(|i| Some((typed.command(&i.title, &i.keywords)?, i.clone())))
                 .collect();
             names = all_torrents
                 .iter()
@@ -1484,6 +1473,25 @@ impl PaletteView {
             }
             if !commands.is_empty() || !names.is_empty() {
                 read_as = Some(typed.text());
+                break;
+            }
+        }
+        // Nothing holds every word: what holds the most of them, a command or a name.
+        let whole = !commands.is_empty() || !names.is_empty();
+        if !whole && !settings_say_it {
+            for typed in rank::readings(self.query.trim()) {
+                let some_c: Vec<_> =
+                    all.iter().filter_map(|i| Some((typed.part(&i.title, &i.keywords)?, i))).collect();
+                let some_n: Vec<_> =
+                    all_torrents.iter().filter_map(|t| Some((typed.part(&t.name, "")?, t))).collect();
+                let counts = some_c.iter().map(|(n, _)| n.0).chain(some_n.iter().map(|(n, _)| n.0));
+                let Some(most) = counts.max() else { continue };
+                commands = some_c
+                    .into_iter()
+                    .filter(|(n, _)| n.0 == most)
+                    .map(|((_, score), i)| (score, i.clone()))
+                    .collect();
+                names = some_n.into_iter().filter(|(n, _)| n.0 == most).map(|((_, s), t)| (s, t)).collect();
                 break;
             }
         }
@@ -1508,7 +1516,14 @@ impl PaletteView {
             best.map_or(50, |s| s.min(100)).saturating_sub(12)
         };
         let mut settings: Vec<(u32, PaletteItem)> = Vec::new();
-        for f in self.found.iter().take(ROWS_MAX) {
+        // Rows that hold only a part of it give way to what holds all, and are few beside a
+        // command or a name that holds as little.
+        let rows = match (settings_say_it, commands.is_empty() && names.is_empty()) {
+            (true, _) | (_, true) => ROWS_MAX,
+            _ if whole => 0,
+            _ => 2,
+        };
+        for f in self.found.iter().take(rows) {
             settings.push((
                 score(&f.title),
                 PaletteItem {

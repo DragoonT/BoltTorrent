@@ -1,13 +1,16 @@
 //! «Освободить место» (`AppModel::open_space`): the disks the list lies on, and what is finished
 //! on one of them, the biggest first or those that gave nothing for the longest time. Ticked ones
 //! are removed with their files the way the list removes them, after one question; how much that
-//! gives stands at the foot all the while.
+//! gives stands at the foot all the while. Where another disk of the list has the room, they can
+//! be moved there instead (`moving`).
 //!
 //! Only finished downloads of the regular network are offered: Air's files are the user's own. One
 //! whose files another torrent has too is shown and cannot be ticked (the engine would refuse it).
 //! Nothing is ticked beforehand.
 
 mod facts;
+/// The ticked ones moved to another disk.
+mod moving;
 
 use std::{
     collections::{HashMap, HashSet},
@@ -98,6 +101,10 @@ pub struct SpaceView {
     /// The keys are in the list, as last drawn.
     list_has_keys: bool,
     scroll: UniformListScrollHandle,
+    /// The ticked ones are on their way to another disk.
+    moving: Option<moving::Moving>,
+    /// The disk what was freed last went to; None: it was deleted.
+    moved_to: Option<String>,
     /// How many are being deleted now.
     deleting: Option<usize>,
     /// What the last removal gave, until something else is ticked.
@@ -115,6 +122,21 @@ pub fn lacking(m: &AppModel, disk: &str, free: u64) -> u64 {
     let need = facts::need_on(&s.torrents, disk, s.settings.preallocate);
     let d = Disk { need, ..Default::default() };
     facts::short(&d, DiskRoom { free, total: 0 }, SpaceView::keep(m))
+}
+
+/// What the free space of a status bar says under the pointer; `short`: the downloads will not fit.
+pub fn room_hint(short: bool) -> &'static str {
+    if short {
+        L(
+            "The queue will not fit on the disk. Click to free up space",
+            "Очередь не поместится на диск. Щёлкните, чтобы освободить место",
+        )
+    } else {
+        L(
+            "Room on the disk new downloads go to. Click to free up space",
+            "Место на диске, куда идут новые загрузки. Щёлкните, чтобы освободить",
+        )
+    }
 }
 
 impl SpaceView {
@@ -149,6 +171,8 @@ impl SpaceView {
             list_focus: cx.focus_handle().tab_stop(true).tab_index(0),
             list_has_keys: false,
             scroll: UniformListScrollHandle::new(),
+            moving: None,
+            moved_to: None,
             deleting: None,
             freed: None,
             owed: None,
@@ -300,7 +324,7 @@ impl SpaceView {
     fn tick(&mut self, i: usize, stretch: bool, cx: &mut Context<Self>) {
         let rows = self.rows.clone();
         let Some(row) = rows.get(i) else { return };
-        if self.deleting.is_some() {
+        if self.busy() {
             return;
         }
         self.freed = None;
@@ -355,7 +379,7 @@ impl SpaceView {
     }
 
     fn choose(&mut self, disk: String, cx: &mut Context<Self>) {
-        if self.disk.as_ref() != Some(&disk) && self.deleting.is_none() {
+        if self.disk.as_ref() != Some(&disk) && !self.busy() {
             self.disk = Some(disk);
             // Only what is in sight can be ticked.
             self.ticked.clear();
@@ -397,7 +421,7 @@ impl SpaceView {
     fn ask(&mut self, cx: &mut Context<Self>) {
         let m = self.model.read(cx);
         let (picked, bin) = (self.picked(m), remove::to_bin(m));
-        if picked.n == 0 || self.deleting.is_some() {
+        if picked.n == 0 || self.busy() {
             return;
         }
         let only = (picked.n == 1)
@@ -433,7 +457,7 @@ impl SpaceView {
         let sizes: HashMap<String, u64> =
             self.rows.iter().map(|r| (r.hash.clone(), r.size)).collect();
         let disk = self.disk.clone().unwrap_or_default();
-        if going.is_empty() || self.deleting.is_some() {
+        if going.is_empty() || self.busy() {
             return;
         }
         self.deleting = Some(going.len());
@@ -474,6 +498,7 @@ impl SpaceView {
                 v.ticked.clear();
                 v.sum = 0;
                 v.freed = (freed > 0 && !bin).then_some(freed);
+                v.moved_to = None;
                 v.owed = (freed > 0).then_some(disk);
                 cx.notify();
                 v.ask_rooms(cx)
@@ -648,7 +673,7 @@ impl SpaceView {
     fn row(&self, i: usize, r: &Row, p: &Palette, cx: &mut Context<Self>) -> AnyElement {
         let on = self.ticked.contains(&r.hash);
         let used = self.used.get(&r.hash);
-        let can = self.free_to_tick(&r.hash) && self.deleting.is_none();
+        let can = self.free_to_tick(&r.hash) && !self.busy();
         let m = self.model.read(cx);
         let line = div().text_size(theme::fs(12.)).line_height(theme::fs(16.)).text_color(p.text_3);
         let line = match (used, m.torrent(&r.hash)) {
@@ -911,10 +936,13 @@ impl SpaceView {
 
     /// What removing the ticked ones gives, and the button.
     fn foot(&self, d: &Disk, short: u64, p: &Palette, cx: &mut Context<Self>) -> Vec<AnyElement> {
-        let bin = remove::to_bin(self.model.read(cx));
+        let m = self.model.read(cx);
+        let bin = remove::to_bin(m);
         let picked = Picked { n: self.ticked.len(), bytes: self.sum, ..Default::default() };
         let room = self.rooms.get(&d.name).copied().flatten();
+        let other = facts::other_disk(&self.disks, &self.rooms, &d.name, Self::keep(m));
         let [first, second] = match (self.deleting, self.freed) {
+            _ if self.moving.is_some() => self.moving_words(),
             (Some(n), _) => {
                 let n = n as u64;
                 let what = match lang() {
@@ -924,9 +952,11 @@ impl SpaceView {
                 [what, String::new()]
             }
             (None, Some(freed)) if picked.n == 0 => {
-                let said = match lang() {
-                    Lang::En => format!("{} freed", bytes(freed)),
-                    Lang::Ru => format!("Освободилось {}", bytes(freed)),
+                let said = match (&self.moved_to, lang()) {
+                    (Some(to), Lang::En) => format!("{} moved to {to}", bytes(freed)),
+                    (Some(to), Lang::Ru) => format!("Перенесли {} на\u{a0}{to}", bytes(freed)),
+                    (None, Lang::En) => format!("{} freed", bytes(freed)),
+                    (None, Lang::Ru) => format!("Освободилось {}", bytes(freed)),
                 };
                 let now = room.map_or_else(String::new, |r| match lang() {
                     Lang::En => format!("{} free now", bytes(r.free)),
@@ -934,14 +964,17 @@ impl SpaceView {
                 });
                 [said, now]
             }
+            _ if other.is_some() => facts::sum_with_move(picked, &d.name, room, short, bin),
             _ => facts::sum_words(picked, &d.name, room, short, bin),
         };
+        // Beside a second button there is no room for how many: the words say it.
         let label = match (picked.n, lang()) {
+            _ if other.is_some() => L("Delete…", "Удалить…").to_owned(),
             (0, _) => L("Delete…", "Удалить…").to_owned(),
             (n, Lang::En) => format!("Delete {}…", count(n as u64, ["torrent", "torrents"], ["", "", ""])),
             (n, Lang::Ru) => format!("Удалить {}…", count(n as u64, ["", ""], ["раздачу", "раздачи", "раздач"])),
         };
-        let off = picked.n == 0 || self.deleting.is_some();
+        let off = picked.n == 0 || self.busy();
         let words = div()
             .flex_1()
             .min_w_0()
@@ -958,7 +991,7 @@ impl SpaceView {
                     .font_weight(FontWeight::SEMIBOLD)
                     .font_features(theme::tnum())
                     .text_color(if picked.n == 0 && self.freed.is_none() { p.text_2 } else { p.text })
-                    .when(self.deleting.is_some(), |d| d.child(spinner("space-spin", 16., p)))
+                    .when(self.busy(), |d| d.child(spinner("space-spin", 16., p)))
                     .child(first),
             )
             // Always two lines high: the button does not move as rows are ticked.
@@ -973,7 +1006,15 @@ impl SpaceView {
             );
         let go = svg_btn("space-go", Btn::Caution, Size::Md, "trash", label, off, p)
             .when(!off, |b| b.on_click(cx.listener(|this, _, _, cx| this.ask(cx))));
-        vec![words.into_any_element(), go.into_any_element()]
+        let mut foot = vec![words.into_any_element()];
+        foot.extend(other.map(|(i, takes)| self.move_button(&self.disks[i], takes, picked, off, p, cx)));
+        foot.push(go.into_any_element());
+        foot
+    }
+
+    /// Files are being deleted or moved: nothing is ticked meanwhile.
+    fn busy(&self) -> bool {
+        self.deleting.is_some() || self.moving.is_some()
     }
 }
 
@@ -999,7 +1040,7 @@ impl Render for SpaceView {
         let short = room.map_or(0, |r| facts::short(&d, r, Self::keep(self.model.read(cx))));
         let body = self.body(&d, short, &p, window, cx);
         // Nothing to tick, nothing to say of it.
-        let footer = (!self.rows.is_empty() || self.freed.is_some() || self.deleting.is_some())
+        let footer = (!self.rows.is_empty() || self.freed.is_some() || self.busy())
             .then(|| self.foot(&d, short, &p, cx));
         dialog(
             Frame {

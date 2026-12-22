@@ -452,9 +452,8 @@ impl ListView {
                             m.set_search(v, cx)
                         }
                     });
-                } else if matches!(ev, InputEvent::PressEnter { .. }) && !this.rows.is_empty() {
-                    this.select_at(0, false, cx);
-                    window.focus(&this.focus, cx);
+                } else if matches!(ev, InputEvent::PressEnter { .. }) {
+                    this.enter_rows(window, cx);
                 }
             }),
         );
@@ -475,6 +474,14 @@ impl ListView {
         self.search = Some(state.clone());
         self.search_words = words;
         state
+    }
+
+    /// From the search box to what it found: Enter or ↓.
+    pub(super) fn enter_rows(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.rows.is_empty() {
+            self.select_at(0, false, cx);
+            window.focus(&self.focus, cx);
+        }
     }
 
     /// Does what the model asked for since the last draw.
