@@ -1,16 +1,16 @@
-"""Writes the download buttons of the README: one for Windows and one for macOS, in English and in Russian.
+"""Writes the two download buttons of the README, one for Windows and one for macOS.
 
-    py -3.12 -I -X utf8 tools/brand/buttons.py
-
-* `docs/media/download-windows.svg`, `download-macos.svg`: README.md
-* `docs/media/ru/download-windows.svg`, `ru/download-macos.svg`: README.ru.md
+    py -3.12 -I -X utf8 tools/brand/buttons.py            docs/media/readme/btn-windows.svg, btn-macos.svg
 
 Built like the badges of the app stores, which everyone reads as "download": the system's mark, a small caption above
 and the system's name big below it, since the name is what the eye looks for. Flat like the rest of BoltTorrent's
 pictures, with a lip at the bottom instead of a gloss: Windows lemon on a darker lemon, the Mac ink with a lemon rim and
 lip. The words are outlines of Inter (the program's own typeface, SIL OFL 1.1), shaped with HarfBuzz, so GitHub shows
 them the same everywhere without a font. Needs fontTools and uharfbuzz.
+They have one small life: once in the README's round of 12 s the arrow falls out of its round sign and the next one comes in
+from above, Windows first, macOS after it, while the picture under them stands still.
 """
+import re
 import sys
 from pathlib import Path
 
@@ -34,10 +34,8 @@ CAPTION, TRACK, CAPTION_Y = 11.5, .08, 26   # small capitals, spaced
 NAME, NAME_Y = 26, 51
 DOT = 16                       # the round download sign at the right
 
-BUTTONS = {
-    "": {"windows": ("Download for", "Windows"), "macos": ("Download for", "macOS")},
-    "ru": {"windows": ("Скачать для", "Windows"), "macos": ("Скачать для", "macOS")},
-}
+BUTTONS = {"windows": ("Download for", "Windows"), "macos": ("Download for", "macOS")}
+ROUND, FALLS = 12, {"windows": 11.0, "macos": 11.24}   # seconds
 
 # The systems' own marks, 24 x 24, from Simple Icons 16.41.0 (CC0 1.0). They are trademarks of Microsoft and Apple
 # and name the system the file is for, nothing more.
@@ -114,18 +112,31 @@ def button(name, caption, title, faces, W):
             f'</svg>\n')
 
 
+def alive(name, x):
+    """The arrow of the round sign falls out and comes in again, once in a round."""
+    m = re.search(r'(<circle cx="([\d.]+)" cy="([\d.]+)" r="([\d.]+)"[^>]*/>)(<path d="M\2 [^>]*/>)', x)
+    assert m, name
+    t, at = FALLS[name], lambda s: f"{s / ROUND * 100:.3f}".rstrip("0").rstrip(".") + "%"
+    css = (f"@keyframes f{{0%,{at(t)}{{transform:none;animation-timing-function:cubic-bezier(.55,0,.9,.45)}}"
+           f"{at(t + .22)}{{transform:translateY(27px);animation-timing-function:step-end}}"
+           f"{at(t + .24)}{{transform:translateY(-27px);animation-timing-function:cubic-bezier(.16,.9,.3,1)}}"
+           f"{at(t + .72)},to{{transform:none}}}}.f{{animation:f {ROUND}s infinite}}"
+           "@media(prefers-reduced-motion:reduce){.f{animation:none}}")
+    x = x.replace(m[0], m[1] + f'<g clip-path="url(#c)"><g class="f">{m[5]}</g></g>', 1)
+    clip = f'<defs><clipPath id="c"><circle cx="{m[2]}" cy="{m[3]}" r="{m[4]}"/></clipPath></defs>'
+    return re.sub(r"(</title>)", lambda _: f"</title><style>{css}</style>{clip}", x, count=1)
+
+
 def main():
     faces = Face("Inter-SemiBold.ttf"), Face("InterDisplay-Bold.ttf")
-    for lang, set_ in BUTTONS.items():
-        folder = ROOT / "docs/media" / lang
-        # both buttons of a language as wide as the wider one, so they stand as a pair
-        wide = max(max(faces[0].outline(c.upper(), CAPTION, 0, 0, TRACK)[1], faces[1].outline(t, NAME, 0, 0)[1])
-                   for c, t in set_.values())
-        W = round(TEXT_X + wide + 22 + 2 * DOT + PAD)
-        for name, (caption, title) in set_.items():
-            out = folder / f"download-{name}.svg"
-            out.write_text(button(name, caption, title, faces, W), encoding="utf-8", newline="\n")
-            print(out.relative_to(ROOT), W, "x", H)
+    # both buttons as wide as the wider one, so they stand as a pair
+    wide = max(max(faces[0].outline(c.upper(), CAPTION, 0, 0, TRACK)[1], faces[1].outline(t, NAME, 0, 0)[1])
+               for c, t in BUTTONS.values())
+    W = round(TEXT_X + wide + 22 + 2 * DOT + PAD)
+    for name, (caption, title) in BUTTONS.items():
+        out = ROOT / f"docs/media/readme/btn-{name}.svg"
+        out.write_text(alive(name, button(name, caption, title, faces, W)), encoding="utf-8", newline="\n")
+        print(out.relative_to(ROOT), W, "x", H)
 
 
 if __name__ == "__main__":

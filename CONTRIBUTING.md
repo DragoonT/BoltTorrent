@@ -127,17 +127,16 @@ maintainers, [docs/RELEASING.md](docs/RELEASING.md) says how. If you change how 
 `tools\update-test.ps1`: it takes one version to the next in a sandbox, off screen. (It signs with the
 project's key; with your own, put its public half into `PUBLIC_KEYS` for the test.)
 
-## README pictures
+## The README and its pictures
 
-Everything under `docs/media` is rendered from the demo engine:
+The pictures of the README are drawn from code and are one animated SVG each. Their sources, and the README's own text, are in
+[tools/films](tools/films/README.md). One command makes all of them and writes README.md, so change the sources, never the files:
 
 ```powershell
-tools\readme-media.ps1 -Exe target\release\bolttorrent.exe            # docs\media
-tools\readme-media.ps1 -Exe target\release\bolttorrent.exe -Lang ru   # docs\media\ru
+py -3.12 tools\films\readme\folds\all.py
 ```
 
-It needs Python 3.12 with Pillow and ffmpeg on `PATH`. Regenerate after visible changes rather
-than editing the pictures by hand.
+When something in the window changes that a picture shows, change the picture too. The README is in English only.
 
 ## Licence
 
