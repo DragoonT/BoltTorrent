@@ -84,6 +84,11 @@ pub fn name_of(source: &Source) -> String {
     if let Source::Magnet(_) = source {
         return name_in(key).unwrap_or_else(|| L("Magnet link", "Magnet-ссылка").to_owned());
     }
+    if !surely_torrent(source) {
+        // "download.php" or a number says nothing; the site does.
+        let site = key.split_once("://").map_or(key, |(_, rest)| rest);
+        return site.split(['/', '?', '#']).next().unwrap_or(site).to_owned();
+    }
     let path = match source {
         Source::Url(_) => key.split(['?', '#']).next().unwrap_or(key),
         _ => key,
@@ -103,6 +108,31 @@ pub fn name_of(source: &Source) -> String {
 /// download, and never a private one.
 pub fn merges_into(p: &Preview, merge: bool) -> bool {
     merge && p.already == Some(Kind::Intake) && !p.private
+}
+
+/// Whether a link is one to a torrent by its looks: a magnet, or an address of a .torrent. Any
+/// other web address may as well be a page: what it is shows only when it answers.
+pub fn surely_torrent(source: &Source) -> bool {
+    let Source::Url(url) = source else { return true };
+    let path = url.split(['?', '#']).next().unwrap_or(url);
+    path.to_ascii_lowercase().ends_with(".torrent")
+}
+
+/// Whether the address answered, and not with a torrent.
+pub fn gave_a_page(e: &anyhow::Error) -> bool {
+    format!("{e:#}").contains(bolttorrent_core::engine::NOT_A_TORRENT)
+}
+
+/// What is said of such an address, and what to do.
+pub fn page_words() -> &'static str {
+    L(
+        "This is a web page, not a torrent. Copy the .torrent or magnet link from it.",
+        "Это страница, а не торрент. Скопируйте на ней ссылку на .torrent или magnet.",
+    )
+}
+
+pub fn open_page_label() -> &'static str {
+    L("Open the page", "Открыть страницу")
 }
 
 /// "Merge trackers" lets a link to a download already here add its trackers to it.
@@ -150,10 +180,25 @@ pub async fn add_found(
             }
             Err(e) => e,
         };
-        let why = after_colon(&engine_text(&format!("{e:#}")));
-        tell_failed(m, link, &why, cx);
+        tell_not_added(m, link, &e, cx);
     });
     added
+}
+
+/// `tell_failed` in the engine's words; a page in the place of a torrent is told as one, with the
+/// way to it.
+pub fn tell_not_added(m: &mut AppModel, source: Source, e: &anyhow::Error, cx: &mut Context<AppModel>) {
+    if !gave_a_page(e) {
+        let why = after_colon(&engine_text(&format!("{e:#}")));
+        return tell_failed(m, source, &why, cx);
+    }
+    let open = ToastAction {
+        label: open_page_label().to_owned(),
+        run: Rc::new(move |_: &mut AppModel, cx: &mut Context<AppModel>| {
+            crate::views::rss::open_web(source.key(), cx)
+        }),
+    };
+    m.toast(page_words().to_owned(), ToastTone::Error, None, Some(open), cx);
 }
 
 /// Says why a torrent was not added, with the way to try it again in the dialog.
@@ -194,6 +239,15 @@ mod tests {
     }
 
     #[test]
+    fn a_page_is_told_from_a_torrent() {
+        let url = |u: &str| surely_torrent(&Source::Url(u.into()));
+        assert!(url("https://x.org/a.TORRENT?key=1#x") && surely_torrent(&Source::Magnet("magnet:?dn=a".into())));
+        assert!(!url("https://x.org/topic/7") && !url("https://x.org/?file=a.torrent"));
+        let e = anyhow::anyhow!(bolttorrent_core::engine::NOT_A_TORRENT).context("Could not add");
+        assert!(gave_a_page(&e) && !gave_a_page(&anyhow::anyhow!("Corrupt .torrent file")));
+    }
+
+    #[test]
     fn a_magnet_is_shown_by_its_name() {
         assert_eq!(
             short("magnet:?xt=urn:btih:aa&dn=Big+Buck+Bunny"),
@@ -210,7 +264,7 @@ mod tests {
         assert_eq!(name(Source::Magnet("magnet:?dn=A+B".into())), "A B");
         assert_eq!(name(Source::File("C:\\dl\\Фильм.TORRENT".into())), "Фильм");
         assert_eq!(name(Source::Url("https://x.org/t/a%20b.torrent?key=1".into())), "a b");
-        assert_eq!(name(Source::Url("https://x.org/download.php?id=7".into())), "download.php");
+        assert_eq!(name(Source::Url("https://x.org/download.php?id=7".into())), "x.org");
         assert_eq!(short("https://x.org/a.torrent"), "https://x.org/a.torrent");
         assert!(short(&format!("https://x.org/{}", "a".repeat(80))).ends_with('…'));
     }

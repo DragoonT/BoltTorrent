@@ -124,6 +124,8 @@ pub(super) struct One {
     /// it along, so a new one has its own.
     early: Rc<RefCell<Option<Early>>>,
     pub(super) error: Option<String>,
+    /// Its address gave a web page: the way on is to open it.
+    pub(super) page: bool,
     /// The engine did not take it: why.
     pub(super) refused: Option<String>,
     pub(super) sel: BTreeSet<u32>,
@@ -167,6 +169,7 @@ impl One {
             waits: false,
             early: Rc::default(),
             error: None,
+            page: false,
             refused: None,
             sel: BTreeSet::new(),
             last_hash: None,
@@ -186,6 +189,12 @@ impl One {
 
     pub(super) fn is_link(&self) -> bool {
         matches!(self.source, Some(Source::Magnet(_) | Source::Url(_)))
+    }
+
+    /// A link that can be downloaded before its files are known. An address that may be a page
+    /// has to answer first.
+    pub(super) fn is_sure_link(&self) -> bool {
+        self.is_link() && self.source.as_ref().is_some_and(links::surely_torrent)
     }
 
     /// Its files are looked for, now or in its turn.
@@ -266,6 +275,7 @@ impl GateView {
         }
         one.preview = None;
         one.error = None;
+        one.page = false;
         one.refused = None;
         one.waits = busy >= AT_ONCE;
         if one.waits {
@@ -310,7 +320,10 @@ impl GateView {
         one.loading = false;
         match found {
             Ok(p) => one.take(p, kind, snap.as_deref()),
-            Err(e) => one.error = Some(why_not(&e)),
+            Err(e) => {
+                one.error = Some(why_not(&e));
+                one.page = links::gave_a_page(&e);
+            }
         }
         if alone {
             self.file_alone_by_masks(cx);

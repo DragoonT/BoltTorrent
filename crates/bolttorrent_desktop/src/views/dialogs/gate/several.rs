@@ -210,7 +210,7 @@ impl GateView {
         match &one.preview {
             _ if one.refused.is_some() => true,
             _ if one.error.is_some() => false,
-            None => one.is_link(),
+            None => one.is_sure_link(),
             Some(_) if one.double => false,
             Some(_) => match self.twin_of(one, m) {
                 Some(_) => one.gives,
@@ -227,11 +227,16 @@ impl GateView {
     /// What a line says of its torrent, and whether something is wrong with it.
     fn said(&self, one: &One, cx: &App) -> (String, bool) {
         if let Some(why) = one.refused.as_ref().or(one.error.as_ref()) {
-            return (why.clone(), true);
+            return match one.page {
+                true => (L("a web page, not a torrent", "это страница, а не торрент").to_owned(), true),
+                false => (why.clone(), true),
+            };
         }
         let calm = |text: &str| (text.to_owned(), false);
         let Some(p) = &one.preview else {
-            return calm(if one.is_link() {
+            return calm(if one.is_link() && !one.is_sure_link() {
+                L("looking at what is there…", "смотрим, что там…")
+            } else if one.is_link() {
                 L("looking for the files…", "ищем файлы…")
             } else {
                 L("reading…", "читаем…")
@@ -307,8 +312,10 @@ impl GateView {
         let (mut early, mut now, mut done) = (Vec::new(), Vec::new(), Vec::new());
         for one in &self.all {
             if !self.goes(one, self.model.read(cx)) {
-                // Nobody wants it; one whose files were not found stays, to be tried again.
-                done.extend(one.source.clone().filter(|_| one.error.is_none()));
+                // Nobody wants it; one whose files were not found stays, to be tried again, and
+                // so does an address that has not answered yet.
+                let waited = one.on && one.preview.is_none();
+                done.extend(one.source.clone().filter(|_| one.error.is_none() && !waited));
                 continue;
             }
             if one.preview.is_none() {
@@ -605,10 +612,16 @@ impl GateView {
                         .child(size),
                 )
             })
-            .when(one.error.is_some(), |row| {
+            .when(one.error.is_some() && !one.page, |row| {
                 row.child(
                     button("again", glyph::REFRESH, L("Retry", "Повторить"))
                         .on_click(cx.listener(move |this, _, _, cx| this.load(id, cx))),
+                )
+            })
+            .when_some(one.source.clone().filter(|_| one.page), |row, page| {
+                row.child(
+                    button("page", glyph::OPEN, links::open_page_label())
+                        .on_click(move |_, _, cx| crate::views::rss::open_web(page.key(), cx)),
                 )
             })
             .when(opens, |row| {

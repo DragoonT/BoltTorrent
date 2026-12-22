@@ -4277,6 +4277,13 @@ impl Backend for DemoBackend {
                 !source.key().contains("dn=nobody"),
                 "Could not fetch magnet metadata within 60 seconds"
             );
+            // Any address that is not one of a .torrent is a page here, unless a feed gave it:
+            // some give the .torrent without saying so.
+            let fed = s.rss_list.iter().any(|x| x.link == source.key());
+            anyhow::ensure!(
+                fed || crate::views::dialogs::links::surely_torrent(&source),
+                bolttorrent_core::engine::NOT_A_TORRENT
+            );
             // A file that is there and is no torrent is told as the engine tells it.
             if let Source::File(path) = &source
                 && let Ok(bytes) = std::fs::read(path)

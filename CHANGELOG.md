@@ -205,6 +205,8 @@ items into the signed update file. -->
   trackers the one in the list does not have, you can add them there with one button.
 - Links are looked up at the same time instead of one after another, and “Download” does not wait for them: each is
   added once its files are found. “Add links” opens the same window, and a link pasted into it opens at once.
+- A link to a web page is told from a link to a torrent. The add dialog looks at what the address gives before anything
+  can be downloaded, and when it is a page it says so and opens it, so you can copy the right link there.
 - “Create .torrent” shows how many files you chose and what they weigh, starts with Enter, and gives a magnet link
   when the torrent is ready, unless it is private.
 - While you drag files over the window, it says how many torrents you are adding. This works over the open add dialog

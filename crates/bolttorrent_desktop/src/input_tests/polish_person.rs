@@ -3,7 +3,7 @@
 
 use super::{polish_settings::Finder, *};
 use crate::{
-    api::StateName,
+    api::{Source, StateName},
     i18n::Lang,
 };
 
@@ -91,4 +91,62 @@ fn resume_all_leaves_what_was_paused_by_hand(cx: &mut TestAppContext) {
         w.keys("ctrl-alt-r");
         w.tick_until("all go on", |w| by_hand(w) == 0);
     }
+}
+
+/// An address that may be a page is asked first: «Скачать» waits, and a page is told as one, with
+/// the way to it instead of another try.
+#[gpui_kit::test]
+fn a_web_page_is_not_a_torrent(cx: &mut TestAppContext) {
+    const PAGE: &str = "https://bt.example.org/forum/viewtopic.php?t=6512340";
+    let mut w = plain(cx, Look::Classic);
+    let had = states(&mut w).len();
+    w.clip(PAGE);
+    w.keys("ctrl-v");
+    w.frames(2);
+    // Pressed at once: nothing is downloaded from it.
+    w.keys("enter");
+    w.click_at("g-start");
+    assert!(w.read(|m| m.gate.is_some()), "the dialog waits for what the address gives");
+    w.tick_until("the page is told", |w| w.drawn("g-error"));
+    assert!(!w.drawn("g-retry"));
+    w.click_at("g-open-page");
+    assert_eq!(w.cx.opened_url().as_deref(), Some(PAGE));
+    w.update_model(|m, cx| m.open_gate(None, cx));
+
+    // Among others: they go, and the page stays to be opened.
+    let magnet = |n: u8| Source::Magnet(format!("magnet:?xt=urn:btih:{n:040x}&dn=Torrent+{n}"));
+    let sources = vec![magnet(1), Source::Url(PAGE.into()), magnet(2)];
+    w.update_model(|m, cx| m.ask_about(crate::api::Kind::Intake, sources, cx));
+    w.frames(2);
+    w.click_at("g-start");
+    w.tick_until("both magnets are in the list", |w| states(w).len() == had + 2);
+    let left = w.read(|m| m.gate_sources().cloned().collect::<Vec<_>>());
+    assert_eq!(left, [Source::Url(PAGE.into())]);
+    w.update_model(|m, cx| m.open_gate(None, cx));
+
+    // An address of a .torrent is one by its looks: as before, there is no need to wait.
+    w.update_model(|m, cx| {
+        m.receive(vec![Source::Url("https://example.org/dl/One.torrent?key=1".into())], cx)
+    });
+    w.frames(2);
+    w.keys("enter");
+    w.wait(|m| m.gate.is_none());
+}
+
+/// «Не показывать окно добавления»: the note about a page leads to it too.
+#[gpui_kit::test]
+fn a_page_added_without_the_dialog_is_told(cx: &mut TestAppContext) {
+    let mut w = plain(cx, Look::Tablo);
+    let mut adding = w.read(|m| m.snap.as_ref().unwrap().settings.adding.clone());
+    adding.show_dialog = false;
+    let call = w.read(|m| m.backend().set_adding(adding));
+    w.update_model(|m, cx| m.act("", call, cx).detach());
+    w.wait(|m| !m.snap.as_ref().unwrap().settings.adding.show_dialog);
+    w.update_model(|m, cx| m.receive(vec![Source::Url("https://example.org/a-page".into())], cx));
+    let told = |m: &AppModel| m.toasts.iter().find(|t| t.action.is_some()).cloned();
+    w.tick_until("a note", |w| w.read(|m| told(m).is_some()));
+    let note = w.read(told).unwrap();
+    assert!(note.text.starts_with("This is a web page"), "{}", note.text);
+    w.update_model(|m, cx| (note.action.unwrap().run)(m, cx));
+    assert_eq!(w.cx.opened_url().as_deref(), Some("https://example.org/a-page"));
 }

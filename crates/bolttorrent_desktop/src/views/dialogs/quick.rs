@@ -94,6 +94,7 @@ pub fn add_now(m: &mut AppModel, sources: Vec<Source>, cx: &mut Context<AppModel
                     m.show_added(hash, cx);
                     m.toast_joined("added", name, ToastTone::Ok, None, show, added_words, cx);
                 }
+                Err(e) if super::links::gave_a_page(&e) => super::links::tell_not_added(m, from, &e, cx),
                 Err(e) => m.failed(L("Couldn't add the torrent", "Не удалось добавить"), &e, cx),
             });
         }
