@@ -15,7 +15,7 @@ use super::{
     ui,
 };
 use crate::{
-    api::{AppSettings, EngineSettings},
+    api::{AppSettings, EngineSettings, ShareAction},
     i18n::L,
     theme::Palette,
 };
@@ -90,7 +90,7 @@ impl SettingsView {
             window,
             cx,
         );
-        let ratio = self.ratio_row(s.default_ratio_limit, p, cx);
+        let ratio = self.ratio_row(s.default_ratio_limit, s.share.action, p, cx);
         let seed_time = self.num_row(
             Num::new(
                 Key::SeedTime,
@@ -199,7 +199,13 @@ impl SettingsView {
     }
 
     /// «Раздавать до»: the ratio new downloads seed to (Tablo's side panel sets the same).
-    fn ratio_row(&mut self, limit: Option<f32>, p: &Palette, cx: &mut Context<Self>) -> ui::Row {
+    fn ratio_row(
+        &mut self,
+        limit: Option<f32>,
+        action: ShareAction,
+        p: &Palette,
+        cx: &mut Context<Self>,
+    ) -> ui::Row {
         let labels = [
             L("Don't seed", "Не раздавать"),
             L("1.0×", "1,0×"),
@@ -231,6 +237,29 @@ impl SettingsView {
                 item.on_click(cx.listener(move |this, _, _, cx| this.set_ratio(RATIOS[i], cx)))
             });
         }
+        let mut advice = Vec::new();
+        if limit == Some(0.) {
+            // With «Удалить с файлами» a download would be erased the moment it is here.
+            if action == ShareAction::RemoveWithFiles {
+                advice.push(
+                    Advice::warn(L(
+                        "“Delete with files” is chosen below: what you download will be erased as soon as it is finished",
+                        "Ниже выбрано «Удалить с\u{a0}файлами»: скачанное сотрётся сразу, как только загрузка будет готова",
+                    ))
+                    .act(
+                        ui::button("set-ratio-only-stop", None, L("Only stop", "Только останавливать"), p)
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                ui::touch(L("When a limit is reached", "Когда предел достигнут").into());
+                                this.save_share(cx, |x| x.action = ShareAction::Stop)
+                            })),
+                    ),
+                );
+            }
+            advice.push(Advice::calm(L(
+                "Private trackers count what you give back and may limit those who give nothing",
+                "Закрытые трекеры считают отданное и\u{a0}могут ограничить тех, кто ничего не\u{a0}отдаёт",
+            )));
+        }
         let d = defaults::engine().default_ratio_limit;
         ui::Row::new("set-ratio-row", L("Seed up to ratio", "Раздавать до рейтинга"))
             .keywords("ratio share limit seeding рейтинг ратио предел раздача")
@@ -245,18 +274,7 @@ impl SettingsView {
                     "Рейтинг показывает, сколько отдано относительно размера: при 1,5× раздача отдаст в полтора раза больше. ∞: не останавливать. Свой предел задаётся в подробностях раздачи.",
                 )
             })
-            .below_all(advices(
-                (limit == Some(0.))
-                    .then(|| {
-                        Advice::calm(L(
-                            "Private trackers count what you give back and may limit those who give nothing",
-                            "Закрытые трекеры считают отданное и\u{a0}могут ограничить тех, кто ничего не\u{a0}отдаёт",
-                        ))
-                    })
-                    .into_iter()
-                    .collect(),
-                p,
-            ))
+            .below_all(advices(advice, p))
             .control(control)
             .help(Term::Ratio)
             .changed(

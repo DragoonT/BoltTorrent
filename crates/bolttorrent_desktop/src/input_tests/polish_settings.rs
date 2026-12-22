@@ -357,6 +357,7 @@ fn seeding_is_turned_off_and_taken_back(cx: &mut TestAppContext) {
     w.click_at("set-ratio-0");
     w.tick_until("a finished download stops at once", |w| w.read(limit) == Some(0.));
     assert!(!w.drawn("set-ratio-own"), "it is one of the choices");
+    assert!(!w.drawn("set-ratio-only-stop"), "it only stops");
     w.undo_until("as before", |w| w.read(limit) == was);
 }
 
@@ -393,4 +394,28 @@ fn the_offer_of_qbittorrent_is_declined_once(cx: &mut TestAppContext) {
         w.update_model(|m, cx| (undo.run)(m, cx));
         w.tick_until("it is back", |w| w.drawn(go));
     }
+}
+
+/// Not seeding together with «Удалить с файлами» would erase a download the moment it is here: said
+/// at once, with the way out.
+#[gpui_kit::test]
+fn not_seeding_and_erasing_together_is_warned_of(cx: &mut TestAppContext) {
+    use bolttorrent_core::ShareAction;
+    let action = |m: &AppModel| m.engine_now().map(|s| s.share.action);
+    let mut w = open_with(cx, Look::Tablo, Scenario::Empty, Prefs::default(), StartOptions::default());
+    let calls = w.read(|m| {
+        let mut share = m.engine_now().expect("settings").share;
+        share.action = ShareAction::RemoveWithFiles;
+        (m.backend().set_default_ratio(Some(0.)), m.backend().set_share_settings(share))
+    });
+    w.update_model(|m, cx| {
+        m.act("ratio", calls.0, cx).detach();
+        m.act("share", calls.1, cx).detach();
+    });
+    w.section(SettingsSection::Connections);
+    w.tick_until("the warning", |w| w.drawn("set-ratio-only-stop"));
+    w.scroll_to("set-ratio-only-stop");
+    w.click_at("set-ratio-only-stop");
+    w.tick_until("it only stops", |w| w.read(action) == Some(ShareAction::Stop));
+    w.tick_until("nothing to warn of", |w| !w.drawn("set-ratio-only-stop"));
 }
