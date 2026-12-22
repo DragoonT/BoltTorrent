@@ -16,6 +16,37 @@ items into the signed update file. -->
 - Free up space: click the free space in the status bar to see your disks and what you have finished on
   them, biggest first or longest without uploads. Tick what you no longer need: you see at once how much that
   frees and whether your downloads will fit. Downloads that stopped for lack of space go on once there is enough.
+- The search in Settings and Ctrl+P understand what you want, not only what a setting is called: “at night”, “don't seed”,
+  “bigger text”, “port closed”. The best match comes first, several words may stand in any order, one wrong letter is
+  forgiven, and a word typed in the other keyboard layout is still found.
+- Settings → Network says whether others connect to you, by counting those who did; no outside service is asked. When nobody
+  does, it tells which port to open on the router and for which address, or asks the router for you.
+- “Don't seed” in Settings → Queue and seeding stops a download as soon as it is finished.
+- Notifications can come without a sound: Settings → Notifications → “With a sound”.
+- Classic: when several filters are on (a state, a category, a tag, a tracker, the search), a line over the table
+  names them and says how many torrents are left. Click one to remove it, or “Reset” to remove them all.
+- Classic: type the first letters of a name over the table to go to that torrent. Page Up and Page Down move by a
+  page, and with Shift they select it. Shift+Del asks whether to remove the torrent with its files. Alt or F10 goes to
+  the menu bar, and the arrows walk along it.
+- Drag a download to its place in the queue, in Tablo's rows and in its table. A line shows where it lands, several
+  picked ones go together, and the list scrolls when you reach its edge. Alt+↑ and Alt+↓ move all the picked ones.
+  Every waiting download says its place, such as “2nd in line”. When the list is in another order, it says so and
+  offers to show the queue.
+- Pick several torrents in Tablo, and the panel on the right speaks of all of them: how much is left, the speeds,
+  what they have in common, and buttons that act on every one.
+- Why is it slow? The details of a download that is slow or stands now say the reason in one sentence: its place in the
+  queue, a speed limit and whose it is, no seeds, silent trackers, a full or slow disk, nobody able to connect to you. Where something
+  helps, its button is right there. When nothing is wrong, there is no line.
+- Search works from the first minute. With no source of your own it looks in the Internet Archive for old films,
+  music, books and programs. Python and Jackett are not needed for that. Once you add a source of your own, the
+  Archive steps back.
+- Search says what you already have. Such a result reads “In the list” or “Downloading · 42 %”, and pressing it shows
+  the torrent.
+- “Download more like this”: press it on an episode in RSS and new ones will download by themselves. The title is
+  taken apart for you: the series, which episode to start from, the quality. What fits now is shown beside it, and
+  there is no mask to write.
+- “Download new episodes” on a search result does the same: from a feed that has the series, or from the search itself
+  when Jackett or Prowlarr found it.
 
 ### Easier
 
@@ -34,13 +65,6 @@ items into the signed update file. -->
   their numbers.
 - The status bar no longer repeats the tiles. When your downloads will not fit on the disk, the free space there
   turns amber and says how much is missing.
-- The search in Settings and Ctrl+P understand what you want, not only what a setting is called: “at night”, “don't seed”,
-  “bigger text”, “port closed”. The best match comes first, several words may stand in any order, one wrong letter is
-  forgiven, and a word typed in the other keyboard layout is still found.
-- Settings → Network says whether others connect to you, by counting those who did; no outside service is asked. When nobody
-  does, it tells which port to open on the router and for which address, or asks the router for you.
-- “Don't seed” in Settings → Queue and seeding stops a download as soon as it is finished.
-- Notifications can come without a sound: Settings → Notifications → “With a sound”.
 - Settings are easier to find your way in. “Queue and seeding” (it was “Connections”) says how much downloads and seeds at
   once and when seeding stops; all about peers is in “Network”. “Remote access” (it was “Access”) stands next to Network and
   Privacy. Moving from qBittorrent, the copy of your settings and a new “Reset settings” are together at the end of
@@ -87,11 +111,6 @@ items into the signed update file. -->
 - In Tablo's list, type the beginning of a name to go to it. PageUp and PageDown move by a screen, with Shift they
   select it.
 - When nothing in the list has the name you typed, a button looks for it with Find torrents.
-- Pick several torrents in Tablo, and the panel on the right speaks of all of them: how much is left, the speeds,
-  what they have in common, and buttons that act on every one.
-- Why is it slow? The details of a download that is slow or stands now say the reason in one sentence: its place in the
-  queue, a speed limit and whose it is, no seeds, silent trackers, a full or slow disk, nobody able to connect to you. Where something
-  helps, its button is right there. When nothing is wrong, there is no line.
 - The speed chart of a download shows the time before you opened its details too: the last half hour, day, week and
   month. It opens on the shortest one with something in it, and there is no empty box any more.
 - The details in Tablo begin with what you open them for: how long a download still takes, how it goes, where it lies and
@@ -134,11 +153,6 @@ items into the signed update file. -->
 - The mini window shows uploads too. With one list it counts both networks; it used to say that nothing was
   going on while files were being sent.
 - The journal beside the list says “yesterday” instead of a time that read as today's.
-- Classic: when several filters are on (a state, a category, a tag, a tracker, the search), a line over the table
-  names them and says how many torrents are left. Click one to remove it, or “Reset” to remove them all.
-- Classic: type the first letters of a name over the table to go to that torrent. Page Up and Page Down move by a
-  page, and with Shift they select it. Shift+Del asks whether to remove the torrent with its files. Alt or F10 goes to
-  the menu bar, and the arrows walk along it.
 - “Move up in queue”, “Move down in queue” and Alt+↑ / Alt+↓ move a download by one place again. Once some downloads
   had finished they left it where it was or sent it to the end of the queue.
 - Classic: the toolbar's right-click menu opens whole, hints no longer cover menus, and “Create torrent” names its
@@ -146,23 +160,7 @@ items into the signed update file. -->
 - Classic: with thousands of torrents the window no longer slows down as the pointer moves over the table. With larger
   text the settings button stays inside the window.
 - Classic: at the first start in a small window the “Add torrent” button is no longer cut in half.
-- Drag a download to its place in the queue, in Tablo's rows and in its table. A line shows where it lands, several
-  picked ones go together, and the list scrolls when you reach its edge. Alt+↑ and Alt+↓ move all the picked ones.
-  Every waiting download says its place, such as “2nd in line”. When the list is in another order, it says so and
-  offers to show the queue.
-- Pick several torrents in Tablo, and the panel on the right speaks of all of them: how much is left, the speeds,
-  what they have in common, and buttons that act on every one.
 - A long category or a dozen tags no longer push a torrent's name out of its row.
-- Search works from the first minute. With no source of your own it looks in the Internet Archive for old films,
-  music, books and programs. Python and Jackett are not needed for that. Once you add a source of your own, the
-  Archive steps back.
-- Search says what you already have. Such a result reads “In the list” or “Downloading · 42 %”, and pressing it shows
-  the torrent.
-- “Download more like this”: press it on an episode in RSS and new ones will download by themselves. The title is
-  taken apart for you: the series, which episode to start from, the quality. What fits now is shown beside it, and
-  there is no mask to write.
-- “Download new episodes” on a search result does the same: from a feed that has the series, or from the search itself
-  when Jackett or Prowlarr found it.
 - Searching for the same words again no longer opens a second equal tab.
 - A rule with no words can no longer be saved by accident for every feed: it would have downloaded everything.
 
