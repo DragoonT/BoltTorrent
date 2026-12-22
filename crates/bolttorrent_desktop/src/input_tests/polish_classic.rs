@@ -3,7 +3,7 @@
 use gpui_kit::Bounds;
 
 use super::*;
-use crate::appearance::Density;
+use crate::{appearance::Density, theme};
 
 fn bounds(w: &mut Win, selector: &str) -> Bounds<Pixels> {
     let s: &'static str = selector.to_owned().leak();
@@ -35,41 +35,46 @@ fn with_density(density: Density, text_size: u32) -> Prefs {
 /// drawn, the keys bring one into sight whole, and what it holds stays inside it.
 #[gpui_kit::test]
 fn compact_rows_are_as_low_as_their_text_and_still_exact(cx: &mut TestAppContext) {
-    for (density, text, high) in [
-        (Density::Compact, 100, 20.),
-        (Density::Compact, 125, 24.),
-        (Density::Normal, 100, 34.),
-        (Density::Comfortable, 100, 39.),
-    ] {
-        let at = format!("{density:?}, text {text} %");
-        let start = StartOptions::default();
-        let mut w = open_with(cx, Look::Classic, Scenario::Normal, with_density(density, text), start);
-        w.cx.simulate_resize(gpui_kit::size(px(1300.), px(700.)));
-        w.frames(3);
-        let rows = shown(&mut w);
-        let first = bounds(&mut w, &row(&rows[0]));
-        assert_eq!(first.size.height, px(high), "{at}");
-        assert_eq!(bounds(&mut w, &row(&rows[1])).top() - first.top(), px(high), "{at}");
-        // A click on the lower edge of a row is that row's.
-        let third = bounds(&mut w, &row(&rows[2]));
-        let edge = gpui_kit::point(third.left() + px(300.), third.bottom() - px(2.));
-        w.cx.simulate_click(edge, Modifiers::none());
-        w.frames(1);
-        assert_eq!(w.read(|m| m.selected.get(m.mode).clone()).as_ref(), Some(&rows[2]), "{at}");
-        // The bar, and the buttons over the row under the pointer.
-        w.frames(1);
-        let third = bounds(&mut w, &row(&rows[2]));
-        for part in [format!("cl-progress-{}", rows[2]), "row-tool-go".to_owned()] {
-            let b = bounds(&mut w, &part);
-            assert!(b.top() >= third.top() && b.bottom() <= third.bottom(), "{at}: {part} {b:?} in {third:?}");
+    on_both(|| {
+        let usual = theme::fit().row;
+        // The text's own height and a little; a Mac's text is a touch larger.
+        let large = if theme::on_mac() { 25. } else { 24. };
+        for (density, text, high) in [
+            (Density::Compact, 100, 20.),
+            (Density::Compact, 125, large),
+            (Density::Normal, 100, usual),
+            (Density::Comfortable, 100, (usual * 1.15).round()),
+        ] {
+            let at = format!("{density:?}, text {text} %");
+            let start = StartOptions::default();
+            let mut w = open_with(cx, Look::Classic, Scenario::Normal, with_density(density, text), start);
+            w.cx.simulate_resize(gpui_kit::size(px(1300.), px(700.)));
+            w.frames(3);
+            let rows = shown(&mut w);
+            let first = bounds(&mut w, &row(&rows[0]));
+            assert_eq!(first.size.height, px(high), "{at}");
+            assert_eq!(bounds(&mut w, &row(&rows[1])).top() - first.top(), px(high), "{at}");
+            // A click on the lower edge of a row is that row's.
+            let third = bounds(&mut w, &row(&rows[2]));
+            let edge = gpui_kit::point(third.left() + px(300.), third.bottom() - px(2.));
+            w.cx.simulate_click(edge, Modifiers::none());
+            w.frames(1);
+            assert_eq!(w.read(|m| m.selected.get(m.mode).clone()).as_ref(), Some(&rows[2]), "{at}");
+            // The bar, and the buttons over the row under the pointer.
+            w.frames(1);
+            let third = bounds(&mut w, &row(&rows[2]));
+            for part in [format!("cl-progress-{}", rows[2]), "row-tool-go".to_owned()] {
+                let b = bounds(&mut w, &part);
+                assert!(b.top() >= third.top() && b.bottom() <= third.bottom(), "{at}: {part} {b:?} in {third:?}");
+            }
+            // The last row comes into sight whole, over the pane.
+            w.keys("end");
+            w.frames(2);
+            let last = bounds(&mut w, &row(rows.last().unwrap()));
+            let pane = bounds(&mut w, "cl-strip");
+            assert!(last.bottom() <= pane.top() + px(1.), "{at}: {last:?} over {pane:?}");
         }
-        // The last row comes into sight whole, over the pane.
-        w.keys("end");
-        w.frames(2);
-        let last = bounds(&mut w, &row(rows.last().unwrap()));
-        let pane = bounds(&mut w, "cl-strip");
-        assert!(last.bottom() <= pane.top() + px(1.), "{at}: {last:?} over {pane:?}");
-    }
+    });
 }
 
 fn plain(cx: &mut TestAppContext) -> Win {
@@ -160,38 +165,40 @@ fn the_filter_line_counts_what_passes(cx: &mut TestAppContext) {
 /// A line of «Вид» or of the header's menu changes the table at once and is kept.
 #[gpui_kit::test]
 fn the_view_menus_change_the_table(cx: &mut TestAppContext) {
-    use crate::{
-        layout::{Column, GroupBy},
-        views::classic::arrange::{Arrange, Change},
-    };
-    let mut w = plain(cx);
-    w.frames(2);
-    let rows = shown(&mut w);
-    let high = |w: &mut Win| bounds(w, &row(&rows[0])).size.height;
-    assert_eq!(high(&mut w), px(34.));
-    let say = |w: &mut Win, c: Change| {
-        w.cx.dispatch_action(Arrange(c));
+    on_both(|| {
+        use crate::{
+            layout::{Column, GroupBy},
+            views::classic::arrange::{Arrange, Change},
+        };
+        let mut w = plain(cx);
         w.frames(2);
-    };
-    say(&mut w, Change::Rows(Density::Compact));
-    assert_eq!(high(&mut w), px(20.));
-    assert_eq!(w.read(|m| m.prefs.appearance.density), Density::Compact);
-    say(&mut w, Change::Group(GroupBy::Category));
-    assert!(w.drawn("cl-group-Linux"));
-    say(&mut w, Change::Group(GroupBy::None));
-    assert!(!w.drawn("cl-group-Linux"));
-    say(&mut w, Change::Column(Column::Size));
-    assert!(w.read(|m| m.prefs.layout.classic.hidden.contains(&Column::Size)));
-    say(&mut w, Change::Column(Column::Size));
-    assert!(!w.read(|m| m.prefs.layout.classic.hidden.contains(&Column::Size)));
-    // The reset of «Вид» takes the search with it.
-    w.keys("ctrl-f");
-    w.type_text("arch");
-    w.click_at("cl-side-status-2");
-    w.cx.dispatch_action(crate::views::classic::ResetFilters);
-    w.frames(2);
-    assert_eq!(shown(&mut w).len(), rows.len());
-    assert_eq!(w.read(|m| m.search.clone()), "");
+        let rows = shown(&mut w);
+        let high = |w: &mut Win| bounds(w, &row(&rows[0])).size.height;
+        assert_eq!(high(&mut w), px(theme::fit().row));
+        let say = |w: &mut Win, c: Change| {
+            w.cx.dispatch_action(Arrange(c));
+            w.frames(2);
+        };
+        say(&mut w, Change::Rows(Density::Compact));
+        assert_eq!(high(&mut w), px(20.));
+        assert_eq!(w.read(|m| m.prefs.appearance.density), Density::Compact);
+        say(&mut w, Change::Group(GroupBy::Category));
+        assert!(w.drawn("cl-group-Linux"));
+        say(&mut w, Change::Group(GroupBy::None));
+        assert!(!w.drawn("cl-group-Linux"));
+        say(&mut w, Change::Column(Column::Size));
+        assert!(w.read(|m| m.prefs.layout.classic.hidden.contains(&Column::Size)));
+        say(&mut w, Change::Column(Column::Size));
+        assert!(!w.read(|m| m.prefs.layout.classic.hidden.contains(&Column::Size)));
+        // The reset of «Вид» takes the search with it.
+        w.keys("ctrl-f");
+        w.type_text("arch");
+        w.click_at("cl-side-status-2");
+        w.cx.dispatch_action(crate::views::classic::ResetFilters);
+        w.frames(2);
+        assert_eq!(shown(&mut w).len(), rows.len());
+        assert_eq!(w.read(|m| m.search.clone()), "");
+    });
 }
 
 fn current(w: &mut Win) -> Option<String> {
@@ -220,26 +227,31 @@ fn typing_goes_to_a_name(cx: &mut TestAppContext) {
 
 #[gpui_kit::test]
 fn page_keys_go_through_the_table(cx: &mut TestAppContext) {
-    let start = StartOptions::default();
-    let mut w = open_with(cx, Look::Classic, Scenario::Normal, Prefs::default(), start);
-    w.frames(2);
-    let rows = shown(&mut w);
-    let at = |w: &mut Win| {
-        let h = w.read(|m| m.selected.get(m.mode).clone()).unwrap();
-        rows.iter().position(|x| *x == h).unwrap()
-    };
-    w.keys("home pagedown");
-    w.frames(2);
-    let page = at(&mut w);
-    assert!(page > 3 && page < rows.len() - 1, "{page} of {}", rows.len());
-    assert!(w.drawn(row(&rows[page]).leak()));
-    w.keys("pagedown pagedown");
-    assert_eq!(at(&mut w), rows.len() - 1);
-    w.keys("pageup");
-    assert_eq!(at(&mut w), rows.len() - 1 - page);
-    // With Shift the rows between are picked.
-    w.keys("home shift-pagedown");
-    assert_eq!(w.read(|m| m.picked.len()), page + 1);
+    on_both(|| {
+        let start = StartOptions::default();
+        let mut w = open_with(cx, Look::Classic, Scenario::Normal, Prefs::default(), start);
+        // As high as shows about half of the list: a Mac's rows are lower.
+        let high = 820. * theme::fit().row / theme::Fit::DESIGN.row;
+        w.cx.simulate_resize(gpui_kit::size(px(1200.), px(high)));
+        w.frames(2);
+        let rows = shown(&mut w);
+        let at = |w: &mut Win| {
+            let h = w.read(|m| m.selected.get(m.mode).clone()).unwrap();
+            rows.iter().position(|x| *x == h).unwrap()
+        };
+        w.keys("home pagedown");
+        w.frames(2);
+        let page = at(&mut w);
+        assert!(page > 3 && page < rows.len() - 1, "{page} of {}", rows.len());
+        assert!(w.drawn(row(&rows[page]).leak()));
+        w.keys("pagedown pagedown");
+        assert_eq!(at(&mut w), rows.len() - 1);
+        w.keys("pageup");
+        assert_eq!(at(&mut w), rows.len() - 1 - page);
+        // With Shift the rows between are picked.
+        w.keys("home shift-pagedown");
+        assert_eq!(w.read(|m| m.picked.len()), page + 1);
+    });
 }
 
 /// Shift+Del opens the question with the files ticked, also where removing asks nothing; the next
@@ -351,27 +363,29 @@ fn alt_walks_the_menu_bar(cx: &mut TestAppContext) {
 /// column narrower than its own width.
 #[gpui_kit::test]
 fn a_narrowed_column_is_resized_from_where_it_is(cx: &mut TestAppContext) {
-    use crate::layout::Column;
-    let mut w = plain(cx);
-    w.cx.simulate_resize(gpui_kit::size(px(960.), px(700.)));
-    w.frames(3);
-    let hash = shown(&mut w)[0].clone();
-    let cell = |w: &mut Win| bounds(w, &format!("cl-progress-{hash}"));
-    let was = cell(&mut w);
-    assert!(was.size.width < px(128.), "it gave way: {was:?}");
-    // Its left edge, eight pixels to the right (the name has nothing more to give).
-    let head = bounds(&mut w, "cl-head");
-    let from = gpui_kit::point(was.left() - px(4.), head.center().y);
-    let to = gpui_kit::point(from.x + px(8.), from.y);
-    let button = gpui_kit::MouseButton::Left;
-    w.cx.simulate_mouse_down(from, button, Modifiers::none());
-    w.cx.simulate_mouse_move(gpui_kit::point(from.x + px(4.), from.y), button, Modifiers::none());
-    w.cx.simulate_mouse_move(to, button, Modifiers::none());
-    w.cx.simulate_mouse_up(to, button, Modifiers::none());
-    w.frames(2);
-    let set = w.read(|m| m.prefs.layout.classic.widths.get(&Column::Progress).copied());
-    let left = (was.size.width - px(8.)).as_f32();
-    assert!(set.is_some_and(|w| (w - left).abs() < 1.5), "{set:?} after {was:?}");
+    on_both(|| {
+        use crate::layout::Column;
+        let mut w = plain(cx);
+        w.cx.simulate_resize(gpui_kit::size(px(960.), px(700.)));
+        w.frames(3);
+        let hash = shown(&mut w)[0].clone();
+        let cell = |w: &mut Win| bounds(w, &format!("cl-progress-{hash}"));
+        let was = cell(&mut w);
+        assert!(was.size.width < px(128.), "it gave way: {was:?}");
+        // Its left edge, eight pixels to the right (the name has nothing more to give).
+        let head = bounds(&mut w, "cl-head");
+        let from = gpui_kit::point(was.left() - px(4.), head.center().y);
+        let to = gpui_kit::point(from.x + px(8.), from.y);
+        let button = gpui_kit::MouseButton::Left;
+        w.cx.simulate_mouse_down(from, button, Modifiers::none());
+        w.cx.simulate_mouse_move(gpui_kit::point(from.x + px(4.), from.y), button, Modifiers::none());
+        w.cx.simulate_mouse_move(to, button, Modifiers::none());
+        w.cx.simulate_mouse_up(to, button, Modifiers::none());
+        w.frames(2);
+        let set = w.read(|m| m.prefs.layout.classic.widths.get(&Column::Progress).copied());
+        let (now, left) = (cell(&mut w).size.width, was.size.width - px(8.));
+        assert!(set.is_some() && (now - left).abs() < px(1.5), "{set:?}, {now:?} after {was:?}");
+    });
 }
 
 /// The figures of a column end in one line: «1,3 ГБ» over «922 МБ».
@@ -441,22 +455,25 @@ fn the_speeds_are_said_once(cx: &mut TestAppContext) {
 /// copies it whole.
 #[gpui_kit::test]
 fn the_facts_stand_beside_their_labels(cx: &mut TestAppContext) {
-    let mut w = plain(cx);
-    w.frames(3);
-    let hash = w.download("Arch");
-    w.click_at(row(&hash).leak());
-    w.frames(3);
-    let facts = ["pane-left", "pane-done", "pane-speed", "pane-sent", "pane-ratio-now"];
-    let lefts: Vec<_> = facts.iter().map(|f| bounds(&mut w, f).left()).collect();
-    assert!(lefts.windows(2).all(|x| x[0] == x[1]), "{lefts:?}");
-    let pane = bounds(&mut w, "cl-strip");
-    assert!(lefts[0] - pane.left() < px(130.), "beside the label: {:?} in {pane:?}", lefts[0]);
-    // The swarm is the next column, the place the third.
-    let (swarm, place) = (bounds(&mut w, "pane-swarm-seeds"), bounds(&mut w, "pane-folder"));
-    assert_eq!(swarm.top(), bounds(&mut w, "pane-left").top());
-    assert!(swarm.left() > lefts[0] && place.left() > swarm.left());
-    w.click_at("pane-hash");
-    assert_eq!(w.clipboard(), Some(hash));
+    on_both(|| {
+        let mut w = plain(cx);
+        w.frames(3);
+        let hash = w.download("Arch");
+        w.click_at(row(&hash).leak());
+        w.frames(3);
+        let facts = ["pane-left", "pane-done", "pane-speed", "pane-sent", "pane-ratio-now"];
+        let lefts: Vec<_> = facts.iter().map(|f| bounds(&mut w, f).left()).collect();
+        assert!(lefts.windows(2).all(|x| x[0] == x[1]), "{lefts:?}");
+        let pane = bounds(&mut w, "cl-strip");
+        let label = px(130. * theme::fit().text);
+        assert!(lefts[0] - pane.left() < label, "beside the label: {:?} in {pane:?}", lefts[0]);
+        // The swarm is the next column, the place the third.
+        let (swarm, place) = (bounds(&mut w, "pane-swarm-seeds"), bounds(&mut w, "pane-folder"));
+        assert_eq!(swarm.top(), bounds(&mut w, "pane-left").top());
+        assert!(swarm.left() > lefts[0] && place.left() > swarm.left());
+        w.click_at("pane-hash");
+        assert_eq!(w.clipboard(), Some(hash));
+    });
 }
 
 /// Milliseconds a frame takes while the pointer goes over the rows: what a long list costs the hand.

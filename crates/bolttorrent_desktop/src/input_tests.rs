@@ -161,6 +161,23 @@ fn open_with(
     open_on(cx, look, Arc::new(backend), prefs, start)
 }
 
+/// Runs `body` in a window with the sizes of Windows and in one with a Mac's (`theme::Fit`),
+/// whichever of the two runs the test: what it says must hold on both.
+fn on_both(mut body: impl FnMut()) {
+    struct Back(bool);
+    impl Drop for Back {
+        fn drop(&mut self) {
+            crate::theme::AS_MAC.set(self.0);
+        }
+    }
+    let _back = Back(crate::theme::AS_MAC.get());
+    for mac in [false, true] {
+        crate::theme::AS_MAC.set(mac);
+        println!("-- {}", if mac { "a Mac's sizes" } else { "the sizes of Windows" });
+        body();
+    }
+}
+
 /// Seeding through a VPN turned on before anything was seeded there (`AppModel::air_on`).
 fn air_on() -> Prefs {
     Prefs {
@@ -2430,43 +2447,47 @@ fn the_panels_windows_come_with_the_main_one(cx: &mut TestAppContext) {
 /// nothing unseen, and the palette does not offer what only Tablo has.
 #[gpui_kit::test]
 fn folding_the_tiles_is_tablos_and_is_kept(cx: &mut TestAppContext) {
-    let mut w = open(cx, Look::Tablo);
-    w.keys("ctrl-h");
-    assert!(w.read(|m| m.prefs.layout.tablo.compact && m.hero_compact()));
-    let mut w = open(cx, Look::Classic);
-    w.keys("ctrl-h");
-    assert!(w.read(|m| !m.prefs.layout.tablo.compact));
-    // A low window folds them by itself; what is asked for by hand holds there, and a higher one
-    // shows them again.
-    let mut w = open(cx, Look::Tablo);
-    let high = |w: &mut Win, h: f32| {
-        w.cx.simulate_resize(gpui_kit::size(px(1200.), px(h)));
+    on_both(|| {
+        let mut w = open(cx, Look::Tablo);
+        w.keys("ctrl-h");
+        assert!(w.read(|m| m.prefs.layout.tablo.compact && m.hero_compact()));
+        let mut w = open(cx, Look::Classic);
+        w.keys("ctrl-h");
+        assert!(w.read(|m| !m.prefs.layout.tablo.compact));
+        // A low window folds them by itself; what is asked for by hand holds there, and a higher one
+        // shows them again.
+        let mut w = open(cx, Look::Tablo);
+        let high = |w: &mut Win, h: f32| {
+            w.cx.simulate_resize(gpui_kit::size(px(1200.), px(h)));
+            w.frames(2);
+            (w.read(|m| m.hero_compact()), w.drawn("hero-folded"))
+        };
+        // A Mac's window may be lower than Windows' before its rows run out.
+        let low = crate::theme::size::low_window() - 20.;
+        assert_eq!(high(&mut w, 820.), (false, false));
+        assert_eq!(high(&mut w, low), (true, true));
+        w.click_at("hero-expand");
+        assert_eq!(high(&mut w, low), (false, false), "unfolded by hand");
+        w.keys("ctrl-h");
+        assert_eq!(high(&mut w, low), (true, true));
+        assert_eq!(high(&mut w, 820.), (false, false));
+        assert!(w.read(|m| !m.prefs.layout.tablo.compact));
+        // Its queue has the same choice as the tile.
+        high(&mut w, low);
+        w.update_model(|m, cx| m.set_mode(Kind::Intake, cx));
+        w.click_at("hero-after");
+        assert!(w.drawn("hero-menu"));
+        w.keys("escape");
         w.frames(2);
-        (w.read(|m| m.hero_compact()), w.drawn("hero-folded"))
-    };
-    assert_eq!(high(&mut w, 820.), (false, false));
-    assert_eq!(high(&mut w, 660.), (true, true));
-    w.click_at("hero-expand");
-    assert_eq!(high(&mut w, 660.), (false, false), "unfolded by hand");
-    w.keys("ctrl-h");
-    assert_eq!(high(&mut w, 660.), (true, true));
-    assert_eq!(high(&mut w, 820.), (false, false));
-    assert!(w.read(|m| !m.prefs.layout.tablo.compact));
-    // Its queue has the same choice as the tile.
-    high(&mut w, 660.);
-    w.update_model(|m, cx| m.set_mode(Kind::Intake, cx));
-    w.click_at("hero-after");
-    assert!(w.drawn("hero-menu"));
-    w.keys("escape");
-    w.frames(2);
-    assert!(!w.drawn("hero-menu"));
-    for (look, there) in [(Look::Tablo, true), (Look::Classic, false)] {
-        let mut w = open(cx, look);
-        w.keys("ctrl-p");
-        w.type_text("collapse");
-        w.keys("enter");
-        assert_eq!(w.read(|m| !m.palette_open && m.hero_compact()), there, "{look:?}");
-    }
+        assert!(!w.drawn("hero-menu"));
+        for (look, there) in [(Look::Tablo, true), (Look::Classic, false)] {
+            let mut w = open(cx, look);
+            w.keys("ctrl-p");
+            w.type_text("collapse");
+            w.keys("enter");
+            assert_eq!(w.read(|m| !m.palette_open && m.hero_compact()), there, "{look:?}");
+        }
+    });
 }
 
 /// The palette's box was made when the window opened: it follows the language.
