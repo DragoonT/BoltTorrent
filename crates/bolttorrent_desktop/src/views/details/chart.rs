@@ -6,7 +6,7 @@
 
 use chrono::{Datelike as _, Timelike as _};
 use gpui_kit::{
-    AnyElement, Context, FontWeight, InteractiveElement as _, IntoElement, ParentElement as _,
+    AnyElement, Context, FontWeight, Hsla, InteractiveElement as _, IntoElement, ParentElement as _,
     SharedString, StatefulInteractiveElement as _, Styled as _, Window, div,
     prelude::FluentBuilder as _, px,
 };
@@ -46,6 +46,8 @@ struct Past<'a> {
     days: Option<&'a UploadDays>,
     /// More came than is counted (`Received::at_least`).
     at_least: bool,
+    /// A wide place: the whole half hour, however young the download is.
+    wide: bool,
 }
 
 /// The chart of a span, ready to draw.
@@ -77,7 +79,7 @@ impl Past<'_> {
                         *x = 0;
                     }
                 }
-                if self.receiving {
+                if self.receiving && !self.wide {
                     let first = v.iter().position(|x| *x > 0).unwrap_or(n);
                     v.drain(..first.min(n.saturating_sub(FEWEST)));
                 }
@@ -222,6 +224,73 @@ impl Past<'_> {
     }
 }
 
+/// The bars of `span` in `(all of them, the tallest)` with their axis and what they come to, or the
+/// words for nothing.
+fn chart_of(
+    past: &Past,
+    span: ChartSpan,
+    (soft, bright): (Hsla, Hsla),
+    tall: f32,
+    p: &Palette,
+) -> AnyElement {
+    let Some(b) = past.bars(span) else {
+        return ui::note(L("Loading…", "Загружаем…"), p).mt_0().into_any_element();
+    };
+    let caption = div()
+        .debug_selector(|| "panel-chart-says".into())
+        .text_size(theme::fs(12.))
+        .text_color(p.text_2)
+        .font_features(theme::tnum())
+        .child(b.caption);
+    let max = b.vals.iter().copied().max().unwrap_or(0);
+    if max == 0 {
+        return caption.into_any_element();
+    }
+    let peak = b.vals.iter().position(|v| *v == max);
+    let gap = if b.vals.len() <= 28 { 3. } else { 2. };
+    let mut bars = div().h(px(tall)).flex().items_end().gap(px(gap));
+    for (i, (&v, tip)) in b.vals.iter().zip(b.tips).enumerate() {
+        let h = if v == 0 {
+            2.
+        } else {
+            ((v as f64 / max as f64).sqrt() * f64::from(tall - 2.)).max(3.) as f32
+        };
+        bars = bars.child(
+            div()
+                .id(SharedString::from(format!("panel-bar-{i}")))
+                .debug_selector(move || format!("panel-bar-{i}"))
+                .flex_1()
+                .h(px(h))
+                .rounded_t(px(if v == 0 { 1. } else { 2. }))
+                .when(v == 0, |d| d.rounded(px(1.)))
+                .bg(if v == 0 {
+                    p.piece_miss
+                } else if Some(i) == peak {
+                    bright
+                } else {
+                    soft
+                })
+                .tooltip(ui::tip(tip)),
+        );
+    }
+    div()
+        .flex()
+        .flex_col()
+        .gap(px(6.))
+        .child(bars)
+        .child(
+            div()
+                .flex()
+                .justify_between()
+                .text_size(theme::fs(10.5))
+                .text_color(p.text_3)
+                .font_features(theme::tnum())
+                .children(b.axis.map(|s| div().child(s))),
+        )
+        .child(caption)
+        .into_any_element()
+}
+
 impl DetailsView {
     fn past<'a>(&'a self, t: &'a Torrent) -> Past<'a> {
         let (now, added) = (unix_now(), t.added_unix);
@@ -272,67 +341,22 @@ impl DetailsView {
         } else {
             sec(title, Some(switch), top, p)
         };
-        let Some(b) = past.bars(span) else {
-            return sec.child(ui::note(L("Loading…", "Загружаем…"), p).mt_0()).into_any_element();
-        };
-        let caption = div()
-            .debug_selector(|| "panel-chart-says".into())
-            .text_size(theme::fs(12.))
-            .text_color(p.text_2)
-            .font_features(theme::tnum())
-            .child(b.caption);
-        let max = b.vals.iter().copied().max().unwrap_or(0);
-        if max == 0 {
-            return sec.child(caption).into_any_element();
-        }
         let low = window.viewport_size().height.as_f32() < LOW_WINDOW;
-        let tall = if low { LOW_H } else { BARS_H };
-        let peak = b.vals.iter().position(|v| *v == max);
-        let soft = meters::ink_soft(p);
-        let gap = if b.vals.len() <= 28 { 3. } else { 2. };
-        let mut bars = div().h(px(tall)).flex().items_end().gap(px(gap));
-        for (i, (&v, tip)) in b.vals.iter().zip(b.tips).enumerate() {
-            let h = if v == 0 {
-                2.
-            } else {
-                ((v as f64 / max as f64).sqrt() * f64::from(tall - 2.)).max(3.) as f32
-            };
-            bars = bars.child(
-                div()
-                    .id(SharedString::from(format!("panel-bar-{i}")))
-                    .debug_selector(move || format!("panel-bar-{i}"))
-                    .flex_1()
-                    .h(px(h))
-                    .rounded_t(px(if v == 0 { 1. } else { 2. }))
-                    .when(v == 0, |d| d.rounded(px(1.)))
-                    .bg(if v == 0 {
-                        p.piece_miss
-                    } else if Some(i) == peak {
-                        p.text
-                    } else {
-                        soft
-                    })
-                    .tooltip(ui::tip(tip)),
-            );
-        }
-        sec.child(
-            div()
-                .flex()
-                .flex_col()
-                .gap(px(6.))
-                .child(bars)
-                .child(
-                    div()
-                        .flex()
-                        .justify_between()
-                        .text_size(theme::fs(10.5))
-                        .text_color(p.text_3)
-                        .font_features(theme::tnum())
-                        .children(b.axis.map(|s| div().child(s))),
-                )
-                .child(caption),
-        )
-        .into_any_element()
+        let ink = (meters::ink_soft(p), p.text);
+        sec.child(chart_of(&past, span, ink, if low { LOW_H } else { BARS_H }, p)).into_any_element()
+    }
+
+    /// The spans of the chart for Classic's speed tab, and the chart under them.
+    pub(super) fn traffic_spans(&self, t: &Torrent, p: &Palette, cx: &mut Context<Self>) -> AnyElement {
+        let span = self.chart.unwrap_or_else(|| self.past(t).opens_on());
+        self.span_switch(span, false, p, cx)
+    }
+
+    /// `color`: of the way it goes.
+    pub(super) fn traffic(&self, t: &Torrent, color: Hsla, tall: f32, p: &Palette) -> AnyElement {
+        let past = Past { wide: true, ..self.past(t) };
+        let span = self.chart.unwrap_or_else(|| past.opens_on());
+        chart_of(&past, span, (color.opacity(0.55), color), tall, p)
     }
 
     fn span_switch(

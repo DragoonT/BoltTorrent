@@ -38,6 +38,8 @@ items into the signed update file. -->
 - In a narrow window the tabs of Tablo’s details stay words. The ones without room are under “More”, and Files comes second.
 - With Tablo’s right column hidden, the details that slide in over the list are the same as the column’s: the same order,
   tabs and buttons. Before, they were a different page with its own layout.
+- The Speed tab of Classic shows the torrent you picked: what it received, or gave away after the download, over half an
+  hour, a day, a week or a month. The chart of all torrents is one click away, and the choice is kept.
 
 ### Fixed
 

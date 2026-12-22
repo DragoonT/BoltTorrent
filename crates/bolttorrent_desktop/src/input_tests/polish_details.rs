@@ -451,3 +451,26 @@ fn the_drawer_is_the_panel(cx: &mut TestAppContext) {
     open(&mut w, Some(DetailsTab::Options));
     assert!(w.drawn("drawer") && !w.drawn("panel-peer-0"));
 }
+
+/// Classic's speed tab is about the torrent picked, as the tabs beside it are; all of them together
+/// are a click away, and the choice is kept.
+#[gpui_kit::test]
+fn the_speed_tab_of_classic_is_about_the_torrent(cx: &mut TestAppContext) {
+    let mut w = plain(cx, Look::Classic);
+    overview(&mut w, "Kdenlive");
+    w.update_model(|m, cx| m.set_pane_tab(crate::model::PaneTab::General, cx));
+    w.frames(2);
+    // The same loads go on from the tab before, without this torrent's minutes.
+    w.update_model(|m, cx| m.set_pane_tab(crate::model::PaneTab::Speed, cx));
+    w.tick_until("what came is drawn", |w| w.drawn("panel-bar-29") && w.drawn("panel-chart-says"));
+    assert!(w.drawn("speed-one") && !w.drawn("speed-span-5m"));
+    w.click_at("speed-all");
+    w.frames(2);
+    assert!(w.drawn("speed-span-5m") && !w.drawn("panel-bar-0"));
+    assert!(w.read(|m| m.prefs.charts.pane_all));
+    // A seed: what it gave away.
+    w.click_at("speed-one");
+    overview(&mut w, "Sintel");
+    w.update_model(|m, cx| m.set_pane_tab(crate::model::PaneTab::Speed, cx));
+    w.tick_until("what went out is drawn", |w| w.drawn("panel-bar-29"));
+}

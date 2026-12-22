@@ -3738,6 +3738,8 @@ impl AppModel {
         if o.chart.is_some() {
             self.prefs.charts.tile = o.chart.unwrap_or_default();
             self.prefs.charts.pane = o.chart;
+            // A span asked for is of the chart of all of them.
+            self.prefs.charts.pane_all = true;
             self.load_trends(cx);
         }
         if let (Some((a, b)), Some(h)) = (o.brush, &self.history) {

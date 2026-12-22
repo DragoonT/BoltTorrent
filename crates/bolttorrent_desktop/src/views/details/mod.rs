@@ -259,6 +259,8 @@ pub struct DetailsView {
     chart: Option<ChartSpan>,
     /// What the download received lately (`chart.rs`).
     received: Option<crate::api::Received>,
+    /// Whether the loads under way bring the torrent's own traffic (`wants_traffic`).
+    asked_traffic: bool,
     /// Always drawn as the pane, whatever the look: the details' own window (`views::popout`).
     pub always_docked: bool,
     /// That window is on screen (not minimized).
@@ -333,7 +335,47 @@ async fn ask_disk(
     if wanted { b.session_stats().await.ok() } else { None }
 }
 
+/// What a torrent received, or gave away by the minute and, where it is asked for, by the quarter of
+/// a day.
+type Traffic = (Option<crate::api::Received>, Option<Vec<u64>>, Option<UploadDays>);
+
+async fn ask_traffic(
+    this: &WeakEntity<DetailsView>,
+    b: &Arc<dyn Backend>,
+    hash: &str,
+    cx: &mut AsyncApp,
+) -> Traffic {
+    let asked = this.update(cx, |this, cx| {
+        let t = this.hash.as_deref().and_then(|h| this.model.read(cx).torrent(h));
+        (t.is_some_and(|t| t.kind == Kind::Intake && !t.finished), this.wants_days())
+    });
+    match asked {
+        Ok((true, _)) => (b.received(hash).await.ok(), None, None),
+        Ok((_, long)) => {
+            let minutes = b.minutes(hash).await.ok();
+            (None, minutes, if long { b.upload_days(hash).await.ok() } else { None })
+        }
+        Err(_) => (None, None, None),
+    }
+}
+
 impl DetailsView {
+    /// Whether the chart of the torrent's own traffic shows: in Tablo, and in Classic's speed tab
+    /// while that is about one torrent.
+    fn wants_traffic(&self, cx: &gpui_kit::App) -> bool {
+        let m = self.model.read(cx);
+        self.panel
+            || !self.docked
+            || m.pane_tab == crate::model::PaneTab::Speed && !m.prefs.charts.pane_all
+    }
+
+    /// What did not come leaves what is there.
+    fn got_traffic(&mut self, (received, minutes, days): Traffic) {
+        self.received = received.or(self.received.take());
+        self.minutes = minutes.or(self.minutes.take());
+        self.days = days.or(self.days.take());
+    }
+
     fn got_disk(&mut self, s: Option<crate::api::SessionStats>) {
         match s {
             Some(s) => self.why.note_disk(&s),
@@ -450,6 +492,7 @@ impl DetailsView {
             days: None,
             chart: None,
             received: None,
+            asked_traffic: false,
             always_docked: false,
             own_shown: true,
             seen: true,
@@ -742,7 +785,11 @@ impl DetailsView {
             .as_deref()
             .and_then(|h| self.model.read(cx).torrent(h))
             .is_some_and(|t| matches!(t.state, StateName::Downloading | StateName::Checking));
-        Duration::from_millis(if busy { 2000 } else { 15000 })
+        Duration::from_millis(match busy {
+            true => 2000,
+            _ if self.wants_traffic(cx) => 2500,
+            _ => 15000,
+        })
     }
 
     /// Starts the loads of the open tab (and stops the ones of the tab before).
@@ -773,25 +820,7 @@ impl DetailsView {
                                     })
                             })
                             .unwrap_or(false);
-                        let fetches = this
-                            .update(cx, |this, cx| {
-                                this.hash
-                                    .as_deref()
-                                    .and_then(|h| this.model.read(cx).torrent(h))
-                                    .is_some_and(|t| t.kind == Kind::Intake && !t.finished)
-                            })
-                            .unwrap_or(false);
-                        let (mins, received) = if fetches {
-                            (None, b.received(&hash).await.ok())
-                        } else {
-                            (b.minutes(&hash).await.ok(), None)
-                        };
-                        let long = this.update(cx, |this, _| this.wants_days()).unwrap_or(false);
-                        let days = if long && !fetches {
-                            b.upload_days(&hash).await.ok()
-                        } else {
-                            None
-                        };
+                        let traffic = ask_traffic(&this, &b, &hash, cx).await;
                         let haves = if want_pieces && n.is_multiple_of(2) {
                             Some(b.haves(&hash).await)
                         } else {
@@ -805,15 +834,7 @@ impl DetailsView {
                         let disk = ask_disk(&this, &b, cx).await;
                         let ok = this.update(cx, |this, cx| {
                             this.got_disk(disk);
-                            if mins.is_some() {
-                                this.minutes = mins;
-                            }
-                            if received.is_some() {
-                                this.received = received;
-                            }
-                            if days.is_some() {
-                                this.days = days;
-                            }
+                            this.got_traffic(traffic);
                             if avail.is_some() {
                                 this.extra.avail = avail;
                             }
@@ -845,8 +866,14 @@ impl DetailsView {
                     let r = b.haves(&hash).await;
                     let avail = b.piece_availability(&hash).await.ok();
                     let disk = ask_disk(&this, &b, cx).await;
+                    let wanted = this.update(cx, |this, cx| this.wants_traffic(cx));
+                    let traffic = match wanted {
+                        Ok(true) => ask_traffic(&this, &b, &hash, cx).await,
+                        _ => Traffic::default(),
+                    };
                     let every = this.update(cx, |this, cx| {
                         this.got_disk(disk);
+                        this.got_traffic(traffic);
                         this.extra.avail = avail;
                         match r {
                             Ok(h) => {
