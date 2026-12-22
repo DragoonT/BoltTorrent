@@ -1,7 +1,7 @@
 # Changelog
 
-What changes for you in each version. BoltTorrent shows the same list in **Settings → General →
-Updates** before you install a version. The list in Russian: [CHANGELOG.ru.md](CHANGELOG.ru.md).
+What changes for you in each version. BoltTorrent shows the same list in the window of a newer version,
+and at any time in **What's new**. The list in Russian: [CHANGELOG.ru.md](CHANGELOG.ru.md).
 
 <!-- One "## X.Y.Z — YYYY-MM-DD" per version, newest first, with plain "- " items: one change each,
 in the words of the person using BoltTorrent. What is not released yet stands under "## Next", written in the
@@ -69,6 +69,10 @@ items into the signed update file. -->
   only if you tick it.
 - Report a problem without giving yourself away: the technical page of the log has “Copy for a report”. It copies the
   version, your system and the last 200 lines ready for GitHub, without names of torrents, addresses and folders.
+- Every new version has a window of its own now: its cover, the main things with pictures and short films, then all
+  changes by subject and what came in the versions you skipped. Press a picture to see it larger. The button that
+  updates and restarts is there too, and shows how far the download is. The same window tells what your own version
+  brought, with the note after an update.
 
 ### Easier
 

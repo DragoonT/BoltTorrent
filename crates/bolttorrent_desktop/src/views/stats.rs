@@ -15,7 +15,7 @@ mod best;
 mod calendar;
 mod chart;
 mod data;
-mod month;
+pub mod month;
 pub mod month_dialog;
 mod picture;
 mod tiles;

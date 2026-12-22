@@ -28,7 +28,7 @@ pub enum Act {
     Close,
     Mode(Kind),
     Stats,
-    /// What «Restart and update» does.
+    /// What «Update and restart» does; before a version is here, what «Check» does.
     Update,
     /// What `--toast` takes.
     Toast(String),
@@ -215,7 +215,13 @@ pub fn perform(act: &Act, model: &Entity<AppModel>, window: &mut Window, cx: &mu
         Act::Close => model.update(cx, |m, cx| m.escape(cx)),
         Act::Mode(kind) => model.update(cx, |m, cx| m.set_mode(*kind, cx)),
         Act::Stats => model.update(cx, |m, cx| m.open_stats(cx)),
-        Act::Update => model.update(cx, |m, cx| m.install_update(cx)),
+        Act::Update => model.update(cx, |m, cx| {
+            if m.update.phase == crate::api::UpdatePhase::Ready {
+                m.install_update(cx)
+            } else {
+                m.check_update(cx)
+            }
+        }),
         Act::Toast(which) => model.update(cx, |m, cx| m.film_toast(which, cx)),
         Act::Move(x, y) | Act::Pull(x, y) => pointer(
             window,
