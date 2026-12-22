@@ -6,7 +6,6 @@ import { changes, comes, rows, same, says, stays, things } from '../data/from-qb
 import '../styles/from-qbittorrent.css';
 
 const pc = (v: number, of: number) => `${((v / of) * 100).toFixed(3)}%`;
-const mark = ([x, y, w, h]: number[]) => `left:${pc(x, 1682)};top:${pc(y, 1054)};width:${pc(w, 1682)};height:${pc(h, 1054)}`;
 ---
 <Sheet title="From qBittorrent" description="Bring your qBittorrent list to BoltTorrent: folders, trackers, categories, tags, limits and counters come over in one go. Your files stay where they are, and so does the old list.">
   <div class="p-fq">
@@ -79,7 +78,7 @@ const mark = ([x, y, w, h]: number[]) => `left:${pc(x, 1682)};top:${pc(y, 1054)}
         <h2 class="ink" id="h-way">You will find your way.</h2>
         <p class="ink lead">At the first start choose the Classic look. Menus, filters, table and tabs stand where you know them from.</p>
         <ul class="fq-same">{same.map((s, i) => <li><button type="button" aria-pressed={i === 1 ? 'true' : 'false'} data-m={i}><b>{s.t}</b><span>{s.d}</span></button></li>)}</ul>
-        <figure class="fq-classic" tabindex="0" aria-label="The Classic window. On a narrow screen it scrolls sideways."><div class="fq-win"><Window view="classic" alt="BoltTorrent in the Classic look: menus and a toolbar on top, filters by status, category and tracker on the left, a table of eight torrents and tabs with the details of one below" lazy />{same.map((s, i) => <i class:list={['mark', i === 1 && 'lit']} style={mark(s.m)}></i>)}</div></figure>
+        <figure class="fq-classic" tabindex="0" aria-label="The Classic window. On a narrow screen it scrolls sideways."><div class="fq-win"><Window view="classic" alt="BoltTorrent in the Classic look: menus and a toolbar on top, filters by status, category and tracker on the left, a table of eight torrents and tabs with the details of one below" lazy /></div></figure>
         <div class="fq-diff">
           <h3>What is different</h3>
           <ul>
@@ -121,7 +120,7 @@ const mark = ([x, y, w, h]: number[]) => `left:${pc(x, 1682)};top:${pc(y, 1054)}
           </dl>
           <p class="note" id="fq-note" data-live>For this alone you can set <b>Listen on</b> to 127.0.0.1. Then no other computer can reach it.</p>
         </div>
-        <figure class="fq-access"><div class="fq-win"><Window view="access" alt="Settings, Access in BoltTorrent: the switch Turn on the Web UI, its status and address, Listen on, and the port 8080" lazy /><i class="mark" data-on="here there" style={mark([376, 298, 916, 72])}></i><i class="mark" data-on="here" style={mark([380, 566, 910, 58])}></i><i class="mark" data-on="there" style={mark([380, 754, 910, 50])}></i></div></figure>
+        <figure class="fq-access"><div class="fq-win"><Window view="access" alt="Settings, Access in BoltTorrent: the switch Turn on the Web UI, its status and address, Listen on, and the port 8080" lazy /></div></figure>
         <div class="fq-talk">
           <h3>What they hear</h3>
           <pre tabindex="0"><code>GET /api/v2/app/version
@@ -139,7 +138,7 @@ GET /api/v2/app/webapiVersion
         <h2 class="ink" id="h-remote">Leave it on the server.</h2>
         <p class="ink lead">A qBittorrent on a server, a NAS or a seedbox does not have to move. It gets a page of its own in BoltTorrent.</p>
       </div>
-      <figure class="fq-server"><Window view="remote" alt="A remote qBittorrent in BoltTorrent: a violet title bar with Back to this computer, the name Seedbox and its address, and the thirteen torrents of the server in a table" lazy /><i class="mark" style={mark([12, 8, Astro.currentLocale === 'ru' ? 870 : 812, 38])}></i></figure>
+      <figure class="fq-server"><Window view="remote" alt="A remote qBittorrent in BoltTorrent: a violet title bar with Back to this computer, the name Seedbox and its address, and the thirteen torrents of the server in a table" lazy /></figure>
       <div class="cols fq-rem">
         <p class="ink"><b>To open it</b> choose <b>Remote qBittorrent…</b> in the File menu of Classic, or press <kbd class="fq-mod">Ctrl</kbd> <kbd>P</kbd> and type “remote”. It asks for the address of the Web UI, such as <code>http://192.168.1.20:8080</code>, a user name and a password. From qBittorrent 5.2 on an API key will do.</p>
         <p class="ink"><b>From there</b> you see its torrents, files, trackers and peers. You can add, start, stop, check and remove them, and set limits, categories and tags. Files stay on the server when you remove a torrent, unless you tick them.</p>

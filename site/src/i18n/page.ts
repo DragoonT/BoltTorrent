@@ -10,6 +10,8 @@ import { auto } from './auto.ts';
 
 type Node = { type: number; name: string; value: string; attributes: Record<string, string>; children: Node[]; parent?: Node };
 export type Book = Record<string, string>;
+/** The parser ends a tag at the first ">", also inside quotes, and the name of a window's part (app/part.ts) may have one */
+const read = (html: string) => parse(html.replace(/ data-part="[^"]*"/g, (a) => a.replaceAll('>', '&gt;'))) as Node;
 export type Text = { key: string; at: string; tags: string };
 
 const INLINE = new Set('a abbr b button code del em i ins kbd label mark s small span strong sub sup time tspan u'.split(' '));
@@ -77,7 +79,7 @@ function walk(root: Node, see: (key: string, el: Node, tags: Node[], attribute?:
 /** Every text of a page, in its order. */
 export function texts(source: string): Text[] {
   const out: Text[] = [];
-  walk(parse(source) as Node, (key, el, tags, attribute) => {
+  walk(read(source), (key, el, tags, attribute) => {
     const short = (n: Node) => n.name + (n.attributes.class ? `.${n.attributes.class.split(' ')[0]}` : '');
     out.push({ key, at: attribute ? `${el.name} ${attribute}` : short(el), tags: tags.map((x, i) => `${i + 1}=${short(x)}`).join(' ') }); return undefined;
   });
@@ -92,7 +94,7 @@ export const find = (book: Book, key: string, lang: Lang, path = ''): string | u
 
 /** The page in another language. `missing` is told each text that has no translation and stays English; `app` turns the words of the drawn windows. */
 export function translate(source: string, lang: Lang, path: string, book: Book, pages: Set<string>, missing: (key: string) => void, app?: { say: (text: string) => string | undefined; own: (classes: string) => Record<string, string> | undefined }) {
-  const root = parse(source) as Node;
+  const root = read(source);
   walk(root, (key, _el, tags) => {
     const s = find(book, key, lang, path);
     if (s === undefined) missing(key); else if ((s.match(/<\d+/g) ?? []).length !== tags.length) { missing(`(its tags differ) ${key}`); return undefined; }

@@ -1,6 +1,7 @@
 import { capital, count, join, t } from '../../i18n/t';
-import { $, $$, lightMarks, onMac } from '../util';
-import { rows } from '../../data/from-qbittorrent';
+import { show as out, showSeen } from '../../app/part';
+import { $, $$, lightMarks, onMac, onScreen } from '../util';
+import { rows, same as places } from '../../data/from-qbittorrent';
 import { racks } from './racks';
 import { parts } from './parts';
 
@@ -27,22 +28,24 @@ export function fromQbittorrent(root: HTMLElement) {
   parts($('.fq-parts', root), $$('.fq-comes > div', root));
   if (onMac) $$('.fq-mod', root).forEach((k) => { k.textContent = '⌘'; });
 
-  /* ---- the Classic window: a line of the list lights its place in the picture ---- */
-  const same = $$<HTMLButtonElement>('.fq-same button', root), marks = $$('.fq-classic .mark', root);
-  const show = (i: number) => { same.forEach((b, k) => b.setAttribute('aria-pressed', String(k === i))); marks.forEach((m, k) => m.classList.toggle('lit', k === i)); };
+  /* ---- the Classic window: a line of the list takes its part out of it ---- */
+  const same = $$<HTMLButtonElement>('.fq-same button', root), classic = $('.fq-classic .win', root); let at = 1;
+  const show = (i: number) => { at = i; same.forEach((b, k) => b.setAttribute('aria-pressed', String(k === i))); void out(classic, places[i].part, { most: 1.3 }, () => at === i); };
+  const first = onScreen($('.fq-classic', root), (on) => { if (on) { first.disconnect(); setTimeout(() => show(at), 300); } }, '0px 0px -30% 0px');
   same.forEach((b, i) => { b.addEventListener('click', () => show(i)); b.addEventListener('pointerenter', (e) => { if (e.pointerType === 'mouse') show(i); }); });
 
   /* ---- what to type into the other program ---- */
-  const host = $('#fq-host', root), note = $('#fq-note', root), spots = $$('.fq-access .mark', root);
+  const host = $('#fq-host', root), note = $('#fq-note', root), access = $('.fq-access .win', root); let near = false;
   const where = () => {
     const here = $<HTMLInputElement>('[name=where]:checked', root).value;
     host.innerHTML = here === 'here' ? '<code>127.0.0.1</code>' : t('The address of the computer BoltTorrent runs on, such as <code>192.168.1.20</code>');
     note.innerHTML = here === 'here' ? t('For this alone you can set <b>Listen on</b> to 127.0.0.1. Then no other computer can reach it.') : t('Leave <b>Listen on</b> at All addresses. Without <b>Use HTTPS</b> the password crosses your network in plain text, so keep it to a network you trust.');
-    spots.forEach((m) => m.classList.toggle('lit', m.dataset.on!.split(' ').includes(here)));
+    // the switch, and what else matters: who may listen, or the password's way
+    if (near) void out(access, ['.sg-rows > :nth-child(1)', `.sg-rows > :nth-child(${here === 'here' ? 3 : 5})`]);
   };
   $$('[name=where]', root).forEach((i) => i.addEventListener('change', where)); where();
+  const second = onScreen($('.fq-access', root), (on) => { if (on) { second.disconnect(); near = true; setTimeout(where, 300); } }, '0px 0px -30% 0px');
 
-  const o = new IntersectionObserver((r) => { for (const e of r) if (e.isIntersecting) { o.unobserve(e.target); setTimeout(() => $('.mark', e.target).classList.add('lit'), 400); } }, { threshold: 0.3 });
-  o.observe($('.fq-server', root));
+  showSeen($('.fq-server', root), '.rq-face, .rq-at');
   lightMarks(root);
 }

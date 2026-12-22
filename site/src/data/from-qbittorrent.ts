@@ -47,8 +47,8 @@ export const says = [
 ];
 
 export const same = [
-  { t: 'The menus', d: 'File, Edit, Torrent, View, Tools and Help.', m: [172, 6, 376, 38] },
-  { t: 'The filters on the left', d: 'By status, category and tracker, with their counts.', m: [6, 118, 280, 602] },
-  { t: 'The table', d: 'Sort it, group it, choose its columns.', m: [296, 112, 1382, 376] },
-  { t: 'The tabs below', d: 'General, Trackers, Peers, HTTP sources, Files, Speed.', m: [302, 686, 1010, 38] },
-] as { t: string; d: string; m: [number, number, number, number] }[];
+  { t: 'The menus', d: 'File, Edit, Torrent, View, Tools and Help.', part: '.menus' },
+  { t: 'The filters on the left', d: 'By status, category and tracker, with their counts.', part: '.c-side > :not(.c-pace)' },
+  { t: 'The table', d: 'Sort it, group it, choose its columns.', part: '.c-head, .c-row' },
+  { t: 'The tabs below', d: 'General, Trackers, Peers, HTTP sources, Files, Speed.', part: '.c-strip' },
+];

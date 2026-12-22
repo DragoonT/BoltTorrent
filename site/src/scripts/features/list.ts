@@ -1,7 +1,8 @@
 // The list: a finder that paints what it found, and one frame that shows the figure of the line you point at.
 import { leftOut } from '../../data/features';
-import { answers, figNo, figures } from '../../data/features-figs';
+import { answers, cropOf, figNo, figures } from '../../data/features-figs';
 import { fill } from '../../app/lazy';
+import { boxOf, drop, find, lift, type Box } from '../../app/part';
 import { lang, t } from '../../i18n/t';
 import { fold, known as rooted, split } from '../search';
 import { $, $$, narrow, onScreen, still } from '../util';
@@ -15,33 +16,34 @@ export function list(root: HTMLElement) {
   /* ---- the figure ---- */
   const fig = $('#fx-fig', root), side = $('.fx-side', root), views = $$('.fx-in', fig), cap = $('figcaption', fig), home = $('.fx-index', root);
   let now = views.find((v) => v.classList.contains('on'))!, chosen: HTMLElement | null = null, turn = 0;
-  const lay = (v: HTMLElement, crop: string, mark: string) => {
-    const [mx, my, mw, mh] = mark.split(',').map(Number), m = $('.mark', v);
-    let [x, y, w] = crop.split(',').map(Number);
+  // Moves the window so that the part is seen, and tells what is seen. The window must be drawn.
+  const lay = (v: HTMLElement, part: string): Box | undefined => {
+    const at = find($('.win', v), part); if (!at) return;
+    const box = boxOf(at), [mx, my, mw, mh] = box; let [x, y, w] = cropOf(v.dataset.fig!, box);
     if (narrow.matches) { // a small frame takes a closer look
       w = Math.min(w, Math.max(560, mw * 1.12, mh * 1.6 * 1.2));
       x = Math.min(Math.max(mx + mw / 2 - w / 2, 0), 1682 - w); y = Math.min(Math.max(my + mh / 2 - w / 3.2, 0), Math.max(0, 1054 - w / 1.6));
     }
     v.style.transform = `scale(${1682 / w}) translate(${(-x / 1682) * 100}%, ${(-y / 1054) * 100}%)`;
-    m.style.cssText = `left:${(mx / 1682) * 100}%;top:${(my / 1054) * 100}%;width:${(mw / 1682) * 100}%;height:${(mh / 1054) * 100}%`;
+    return [x, y, w, w / 1.6];
   };
+  const out = (v: HTMLElement, part: string, view = lay(v, part)) => { if (view) lift($('.win', v), part, { view, wide: v.offsetWidth }); };
   async function show(ref: HTMLElement, mine = true) {
     if (ref === chosen) return;
-    const { fig: name, crop, mark } = ref.dataset as { fig: string; crop: string; mark: string }, v = views.find((x) => x.dataset.fig === name)!, me = ++turn;
+    const { fig: name, part } = ref.dataset as { fig: string; part: string }, v = views.find((x) => x.dataset.fig === name)!, me = ++turn;
     chosen?.classList.remove('on'); chosen?.closest('li')!.classList.remove('on'); chosen = ref;
     if (mine) { ref.classList.add('on'); ref.closest('li')!.classList.add('on'); }
     cap.innerHTML = '<b></b> <span></span>'; cap.children[0].textContent = t('Fig. {n}', { n: figNo.get(name)! }); cap.children[1].textContent = t(figures[name].t);
-    const light = () => { if (me === turn) $('.mark', v).classList.add('lit'); };
-    views.forEach((x) => $('.mark', x).classList.remove('lit'));
-    if (v === now) { lay(v, crop, mark); setTimeout(light, still.matches ? 0 : 240); return; }
-    const old = now; now = v; v.style.transition = 'none'; lay(v, crop, mark);
+    const light = () => { if (me === turn) out(v, part); };
+    const drawn = fill($('.win', v)).catch(() => {});
+    if (v === now) { await drawn; return light(); }
+    const old = now; now = v; v.style.transition = 'none'; drop($('.win', v));
     views.forEach((x) => { x.classList.toggle('on', x === v || x === old); x.classList.remove('over'); });
     v.classList.add('over');
-    const drawn = fill($('.win', v)).catch(() => {});
-    const land = () => { v.style.transition = ''; if (me !== turn) return; views.forEach((x) => { x.classList.toggle('on', x === v); x.classList.remove('over'); }); light(); };
-    if (still.matches) return land();
+    const land = () => { v.style.transition = ''; if (now !== v) return; views.forEach((x) => { x.classList.toggle('on', x === v); x.classList.remove('over'); if (x !== v) drop($('.win', x)); }); light(); };
     v.style.visibility = 'hidden'; await drawn; v.style.visibility = '';
-    if (me !== turn) { if (now !== v) v.classList.remove('on', 'over'); return; }
+    if (now !== v) { v.classList.remove('on', 'over'); return; }
+    lay(v, part); if (still.matches) return land();
     v.animate({ clipPath: ['inset(0 0 100% 0)', 'inset(0)'] }, { duration: 220, easing: 'cubic-bezier(.3,0,.1,1)' }).finished.then(land, land);
   }
   // On a phone the figure opens under its line, elsewhere it has its own place beside the list
@@ -63,9 +65,9 @@ export function list(root: HTMLElement) {
       show(ref); if (narrow.matches) place(li);
     });
   }
-  const start = $('.ref', root); lay(now, start.dataset.crop!, start.dataset.mark!);
-  const near = onScreen(fig, (on) => { if (on) { near.disconnect(); fill($('.win', now)).catch(() => {}); } }, '100% 0px');
-  const seen = onScreen(fig, (on) => { if (on && !narrow.matches) { if (!chosen) show(start, false); setTimeout(() => $('.mark', now).classList.add('lit'), 300); seen.disconnect(); } }, '0px 0px -25% 0px');
+  const start = $('.ref', root);
+  const near = onScreen(fig, (on) => { if (on) { near.disconnect(); const v = now; fill($('.win', v)).then(() => { if (!chosen) lay(v, start.dataset.part!); }).catch(() => {}); } }, '100% 0px');
+  const seen = onScreen(fig, (on) => { if (on && !narrow.matches) { seen.disconnect(); setTimeout(() => { if (!chosen) void show(start, false); }, 300); } }, '0px 0px -25% 0px');
 
   /* ---- where you are in the list ---- */
   let here = '';

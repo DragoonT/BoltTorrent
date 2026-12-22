@@ -268,3 +268,15 @@
 :lang(ru) .fi-hint { white-space: pre-line; }
 :lang(ru) .fi-bar { gap: 5px; padding-inline: 16px 10px; } :lang(ru) .fi-bar .si-btn { padding-inline: 8px; }
 :lang(ru) .a-details .tabs { gap: 8px; } :lang(ru) .a-details .tabs > * { font-size: 13.5px; }
+
+/* A part taken out of the window (part.ts): a plate as on the cover, an ink line around it and a lemon edge below. --px is one pixel of the screen. */
+.lifted { position: absolute; inset: 0; pointer-events: none; }
+.lifted-veil { position: absolute; inset: 0; background: var(--bg); opacity: 0; transition: opacity .26s; }
+.lifted.on > .lifted-veil { opacity: var(--veil); }
+.lifted-part { position: absolute; opacity: 0; transition: transform .22s var(--snap), opacity .12s .1s; }
+.lifted-part.on { opacity: 1; transform: var(--to); transition: transform .36s var(--snap), opacity .06s; }
+.lifted-side { position: absolute; inset: 0; border-radius: inherit; background: var(--lemon); box-shadow: 0 0 0 var(--l) var(--text); transition: bottom .22s var(--snap), box-shadow .22s; }
+.lifted-part.on > .lifted-side { bottom: calc(-1 * var(--t)); box-shadow: 0 0 0 var(--l) var(--text), 0 calc(3 * var(--px)) calc(6 * var(--px)) #1a170f1f, 0 calc(18 * var(--px)) calc(38 * var(--px)) #1a170f3d; transition-duration: .36s; }
+.lifted-top { position: absolute; inset: 0; overflow: hidden; border-radius: inherit; background: var(--bg); box-shadow: 0 0 0 var(--l) var(--text); }
+.lifted-top > .app { transform: none; }
+@media (prefers-reduced-motion: reduce) { .lifted-veil, .lifted-part, .lifted-part.on, .lifted-side, .lifted-part.on > .lifted-side { transition: none; } }

@@ -99,14 +99,6 @@ code { font: 400 .92em/1.45 ui-monospace, "Cascadia Mono", Consolas, Menlo, mono
 /* The window's pictures come in pairs, for paper and for night */
 [data-theme="night"] .day, html:not([data-theme="night"]) .night { display: none; }
 
-/* The marker over a picture. By day it multiplies, like ink; at night the place is turned to its negative first. */
-.mark { position: absolute; border-radius: .5rem; pointer-events: none; }
-.mark::before, .mark::after { content: ""; position: absolute; inset: 0; border-radius: inherit; clip-path: inset(0 100% 0 0); transition: clip-path .5s var(--snap); }
-.mark::after { background: var(--lemon); mix-blend-mode: multiply; }
-.mark.lit::before, .mark.lit::after, .lit > .mark::before, .lit > .mark::after, .lit .job-in .mark::before, .lit .job-in .mark::after { clip-path: inset(0); }
-[data-theme="night"] .mark::before { -webkit-backdrop-filter: invert(1) grayscale(1) brightness(1.08); backdrop-filter: invert(1) grayscale(1) brightness(1.08); }
-html:not([data-theme="night"]) .mark::before { display: none; }
-
 /* Drawings */
 .d { width: 100%; height: 100%; overflow: visible; }
 .d path, .d circle, .d line { vector-effect: none; }

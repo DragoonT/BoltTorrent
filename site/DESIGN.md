@@ -6,7 +6,7 @@ and the manual (the program taken apart in isometric line drawings, toys that wo
 the same tiles, the same paper, the same corners, so that the site and the window look like one thing.
 
 **What people should remember.** On the cover the program stands taken apart. You scroll, the plates close, the bolt of the logo
-drops through them, the whole thing turns to face you and is the window, and the head of the bolt becomes the first stroke of the marker.
+drops through them, the whole thing turns to face you and is the window, and the head of the bolt lands on the first part that comes out of it.
 
 ## Colours: three
 
@@ -81,9 +81,16 @@ The logo itself is never redrawn: `src/data/letters.ts` and `public/favicon.svg`
 ## The marker
 
 `.hl` is a phrase the marker can go over, `.hl.lit` one it has gone over; `lightMarks()` lights every `.hl[data-lit]` that is scrolled to.
-`.mark` is the same over the window (it multiplies by day and turns the place to its negative at night); `.lit` on it or its parent shows it.
 One or two on a screen. It means "this is the point", or "you chose this".
 The visitor has the marker too (`M`): what they mark is kept in their browser, for every sheet. Text that a script changes stands in `[data-live]`, otherwise marks would shift.
+
+## A part of the window
+
+The marker is for words. A place in the drawn window is never painted over: the part itself comes out of the window (`src/app/part.ts`), as a plate with an ink line around it
+and a lemon edge below, like the plates of the cover. A small part grows, the rest of the window goes quiet under a veil of its own ground. It works the same by day, at night and in Classic.
+A part is named by a CSS selector inside the window (`part:` in `src/data/*`), never by pixels: so it is right in every language and after every change of the window, and it takes the shape and
+the corners of the real element. `lift` takes parts out, `drop` puts them back, `show` draws the window first, `showSeen` waits until it is scrolled to, `find` and `boxOf` tell where a part is.
+The window must not be turned while it is measured. A selector has to find something in the English and in the Russian window; one part at a time, two only when they are one thought.
 
 ## Motion
 

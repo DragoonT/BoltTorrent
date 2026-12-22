@@ -1,22 +1,23 @@
 // The cover and what follows it. The program stands taken apart; scrolling puts it together, the bolt goes in, the sheet
-// is lifted to face you and is the real window. The head of the bolt, seen from the front, is the first stroke of the marker.
+// is lifted to face you and is the real window. The head of the bolt, seen from the front, lands on the first part that comes out of the window.
 import { ISO, TOP, at, between, box, draw, el, line, proj, type Cam, type Drawn, type V2 } from '../../draw/iso';
 import { HEAD, TIP, WIDE, drawBolt } from '../../draw/bolt';
 import { D, SLOT, T, W, plates } from '../../draw/plates';
+import { fill } from '../../app/lazy';
+import { boxOf, drop, find, lift, type Box } from '../../app/part';
 import { $, $$, Glide, clamp, ease, mover, narrow, run, still, unit, wake } from '../util';
 
 const PW = 1682, PH = 1054, K = W / PW;
-type Step = { view: string; mark: [number, number, number, number]; pos: (w: number, h: number) => [number, number, number] };
+type Step = { view: string; part: string; pos: (w: number, h: number) => [number, number, number] };
 /* pos: where the window stands (left, top, scale) in units of the sheet, in the space w by h that the text leaves free.
-   mark: left, top, width and height in the picture's own pixels. */
+   part: what comes out of it, a CSS selector (app/part.ts). */
 const steps: Step[] = [
-  { view: 'tablo', mark: [27, 120, 162, 66], pos: () => [48, 60, 1] },
-  { view: 'tablo', mark: [737, 146, 134, 44], pos: (w) => [w / 2 - 835, 60, 1] },
-  { view: 'tablo', mark: [1202, 356, 450, 90], pos: (w) => [w - 1722, 60, 1] },
-  { view: 'files', mark: [1209, 367, 224, 34], pos: (w) => [w - 1722, 60, 1] },
-  { view: 'rss', mark: [604, 309, 282, 30], pos: (w) => [w / 2 - 810, 0, 1] },
+  { view: 'tablo', part: '[data-tile=speed] .row.now', pos: () => [48, 60, 1] },
+  { view: 'tablo', part: '[data-tile=queue] .a-readout', pos: (w) => [w / 2 - 835, 60, 1] },
+  { view: 'tablo', part: '.a-details .a-pieces', pos: (w) => [w - 1722, 60, 1] },
+  { view: 'files', part: '.body > .si-btn', pos: (w) => [w - 1722, 60, 1] },
+  { view: 'rss', part: '.rf-roll > :first-child .rf-title', pos: (w) => [w / 2 - 810, 0, 1] },
 ];
-const first = steps[0].mark, HEADBOX = { a: (first[0] + first[2] / 2) * K, b0: D - (first[1] + first[3]) * K, b1: D - first[1] * K, k: (first[2] * K) / WIDE };
 const FAR = 116, HOVER = (TIP - HEAD) * SLOT.k + 16; // between two plates, and the bolt above the first
 const mix = (p: number, q: number, t: number) => p + (q - p) * t;
 
@@ -35,13 +36,27 @@ export function tour(root: HTMLElement) {
   const bolt = el('g', { class: 'bolt lemon', 'data-part': 6 }, top);
   win.dataset.part = '1';
 
-  const marks = steps.map((s) => { const m = document.createElement('div'); m.className = 'mark'; const [x, y, w, h] = s.mark; m.style.cssText = `left:${x}px;top:${y}px;width:${w}px;height:${h}px`; glass.append(m); return m; });
+  /* Where the parts are. The window must lie flat to be measured, and it must be drawn. */
+  const picOf = (i: number) => pics.find((m) => m.dataset.view === steps[i].view)!, places: (ReturnType<typeof find> | undefined)[] = [];
+  const place = (i: number) => {
+    if (places[i]) return places[i];
+    const was = win.style.transform; win.style.transform = 'none'; places[i] = find(picOf(i), steps[i].part) ?? undefined; win.style.transform = was;
+    if (!places[i]) fill(picOf(i)).then(() => { if (!places[i] && place(i)) { now = -1; aim(); wake(); } }).catch(() => {});
+    return places[i];
+  };
+  let head = { a: 0, b0: 0, b1: 0, k: 1 }, shown = -1;
+  const parted = (i: number) => {
+    if (i === shown) return; if (shown >= 0 && (i < 0 || picOf(i) !== picOf(shown))) drop(picOf(shown)); shown = -1;
+    const at = i >= 0 && place(i); if (at) { shown = i; lift(picOf(i), steps[i].part, { at, view: [0, 0, PW, PH], wide: PW * gz.to, most: 1.22, veil: .44 }); }
+  };
 
-  let u = 1, vw = 0, vh = 0, lead = 0, len = 0, from = 0, start = 0, open = still.matches ? 1 : 0, now = -1, lit = false, tight = false;
+  let u = 1, vw = 0, vh = 0, lead = 0, len = 0, from = 0, start = 0, open = still.matches ? 1 : 0, now = -1, tight = false;
   let s0 = 1, O0: V2 = [0, 0], s1 = 1, O1: V2 = [0, 0];
   const p = new Glide(0, 14), gx = new Glide(0, 6.5), gy = new Glide(0, 6.5), gz = new Glide(1, 6.5);
 
   function layout() {
+    places.length = 0; const [fx, fy, fw, fh]: Box = boxOf(place(0) ?? { x: 22, y: 96, w: 130, h: 53, r: 10 });
+    head = { a: (fx + fw / 2) * K, b0: D - (fy + fh) * K, b1: D - fy * K, k: (fw * K) / WIDE };
     u = unit(); tight = narrow.matches; vw = document.documentElement.clientWidth; vh = stage.clientHeight;
     lead = vh * (still.matches ? 0.6 : 1.5); len = vh * 0.62;
     root.style.height = lead + len * (steps.length - 1) + vh * 1.25 + 'px';
@@ -74,7 +89,7 @@ export function tour(root: HTMLElement) {
     p.to = clamp(s / lead);
     if (tight) {
       // the marked place in the middle of the upper half of the screen, the window never leaving a gap beside it
-      const z = Math.max(0.62, (vw / PW) * 1.02), [mx, my, mw, mh] = st.mark, H = vh * 0.54, zz = Math.min(z, (vw * 0.86) / mw);
+      const z = Math.max(0.62, (vw / PW) * 1.02), at = place(i), [mx, my, mw, mh] = at ? boxOf(at) : [PW * .25, PH * .25, PW * .5, PH * .5], H = vh * 0.54, zz = Math.min(z, (vw * 0.86) / mw);
       gz.to = Math.max(zz, H / PH); gx.to = clamp(vw / 2 - (mx + mw / 2) * gz.to, vw - PW * gz.to, 0); gy.to = clamp(H / 2 - (my + mh / 2) * gz.to, H - PH * gz.to, 0);
     } else { const [x, y, z] = st.pos((vw - from) / u, vh / u); gx.to = Math.round(from + x * u); gy.to = Math.round(y * u); gz.to = z * u; }
     if (i !== now) {
@@ -83,8 +98,6 @@ export function tour(root: HTMLElement) {
       links.forEach((a, n) => { a.classList.toggle('lit', n === i); if (n === i) a.setAttribute('aria-current', 'step'); else a.removeAttribute('aria-current'); });
       notes.forEach((n, k) => n.classList.toggle('on', k === i));
     }
-    const ready = p.to >= 0.985;
-    if (ready !== lit || ready) { lit = ready; marks.forEach((m, k) => m.classList.toggle('lit', ready && k === now)); }
   }
 
   let drawn = '';
@@ -94,7 +107,7 @@ export function tour(root: HTMLElement) {
     const gap = (T + 1) + (FAR - T - 1) * open * (1 - ease(clamp(q / 0.36))), lift = HOVER * open * (1 - ease(clamp((q - 0.2) / 0.26)) ** 1.6);
     const cam: Cam = turn ? between(ISO, TOP, turn) : ISO;
     let s: number, O: V2;
-    const anchor = [HEADBOX.a, (HEADBOX.b0 + HEADBOX.b1) / 2, 0] as [number, number, number];
+    const anchor = [head.a, (head.b0 + head.b1) / 2, 0] as [number, number, number];
     const s01 = mix(s0, s1, shut), O01: V2 = [mix(O0[0], O1[0], shut), mix(O0[1], O1[1], shut)];
     if (turn) {
       const end = gz.v / K, a0 = proj(anchor), a1: V2 = [gx.v + anchor[0] * end, gy.v + (D - anchor[1]) * end], now3 = proj(anchor, cam);
@@ -118,7 +131,7 @@ export function tour(root: HTMLElement) {
         const ends: [number, number][] = [[0, 0], [W, 0], [W, D]];
         axes.forEach((x, i) => { x.style.display = gap < T + 4 ? 'none' : ''; const [a, b] = ends[i]; let d = ''; for (let k = 0; k < 4; k++) d += line([[a, b, -k * gap - T], [a, b, -(k + 1) * gap]]); x.setAttribute('d', d); });
       }
-      drawBolt(bolt, { a: mix(SLOT.a, HEADBOX.a, turn), b0: mix(SLOT.b0, HEADBOX.b0, turn), b1: mix(SLOT.b1, HEADBOX.b1, turn), k: mix(SLOT.k, HEADBOX.k, turn), z: lift, floor: 0, cam });
+      drawBolt(bolt, { a: mix(SLOT.a, head.a, turn), b0: mix(SLOT.b0, head.b0, turn), b1: mix(SLOT.b1, head.b1, turn), k: mix(SLOT.k, head.k, turn), z: lift, floor: 0, cam });
       bolt.style.opacity = String(1 - clamp((q - 0.955) / 0.045));
     }
     stage.style.setProperty('--labels', String(clamp((t - 0.8) / 0.17)));
@@ -129,6 +142,7 @@ export function tour(root: HTMLElement) {
     col.style.opacity = String(o); col.style.visibility = o ? 'visible' : 'hidden';
     if (tight) view.style.clipPath = q > 0.5 ? `inset(0 0 ${vh * 0.46 * clamp((q - 0.6) / 0.35)}px 0)` : 'none';
     else view.style.clipPath = q > 0.5 ? `inset(0 0 0 ${from * clamp((q - 0.6) / 0.36)}px)` : 'none';
+    parted(q > 0.96 ? now : -1);
     cut.classList.toggle('on', q > 0.98 && !tight && gx.v < from - 1);
   }
   const frame = (dt: number) => { let busy = p.step(dt, 1e-4); for (const g of [gx, gy, gz]) busy = g.step(dt, 1e-2) || busy; pose(); return busy; };
@@ -144,7 +158,7 @@ export function tour(root: HTMLElement) {
   }
 
   mover(frame);
-  const relay = () => { layout(); now = -1; aim(); [gx, gy, gz].forEach((g) => g.jump(g.to)); if (still.matches) p.jump(p.to); drawn = ''; pose(); wake(); };
+  const relay = () => { layout(); parted(-1); now = -1; aim(); [gx, gy, gz].forEach((g) => g.jump(g.to)); if (still.matches) p.jump(p.to); drawn = ''; pose(); wake(); };
   relay(); p.jump(p.to); pose();
   addEventListener('scroll', () => { aim(); wake(); }, { passive: true });
   addEventListener('resize', relay); document.fonts.ready.then(relay);

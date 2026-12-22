@@ -31,14 +31,7 @@ html:not(.js) .fx-sw, html:not(.js) .fx-calls, html:not(.js) .fx-hot { display: 
 .fx-pics .win { position: absolute; left: 0; top: 0; border-radius: 0; }
 .fx-pics .win:not(.on) { visibility: hidden; } .fx-pics .win.over { z-index: 1; }
 
-/* The marker of the plate follows the print of the picture, not of the sheet */
 .fx-pics { position: absolute; inset: 0; isolation: isolate; }
-.fx-mark { position: absolute; border-radius: .5rem; pointer-events: none; }
-.fx-mark::before, .fx-mark::after { content: ""; position: absolute; inset: 0; border-radius: inherit; clip-path: inset(0 100% 0 0); }
-.fx-mark::after { background: var(--lemon); mix-blend-mode: multiply; }
-.fx-mark.lit::before, .fx-mark.lit::after { clip-path: inset(0); transition: clip-path .42s var(--snap); }
-[data-side="dark"] .fx-mark::before { -webkit-backdrop-filter: invert(1) grayscale(1) brightness(1.08); backdrop-filter: invert(1) grayscale(1) brightness(1.08); }
-[data-side="light"] .fx-mark::before { display: none; }
 
 /* Leaders and numbers */
 .fx-calls { position: absolute; inset: 0; transition: opacity .16s; pointer-events: none; }
@@ -64,9 +57,8 @@ html:not(.js) .fx-sw, html:not(.js) .fx-calls, html:not(.js) .fx-hot { display: 
 .fx-hot button { position: absolute; border-radius: .25rem; }
 .closed .fx-hot { display: none; }
 .hot.x { left: 97%; top: .85%; width: 2.5%; height: 3.4%; }
-.hot::after { content: ""; position: absolute; inset: 0; border-radius: inherit; background: var(--lemon); mix-blend-mode: multiply; opacity: 0; transition: opacity .12s; }
-[data-side="dark"] .hot::after { mix-blend-mode: difference; background: #8a8f3a; }
-.hot:hover::after, .hot:focus-visible::after { opacity: 1; }
+.hot::after { content: ""; position: absolute; inset: 0; border-radius: inherit; background: #1a170f; opacity: 0; transition: opacity .12s; } [data-side="dark"] .hot::after { background: #fff; }
+.hot:hover::after, .hot:focus-visible::after { opacity: .11; }
 [data-side="dark"] .hot:focus-visible { outline-color: #f1efea; } [data-side="light"] .hot:focus-visible { outline-color: #131215; }
 .closed .fx-win { transform: scale(.02); opacity: 0; }
 .fx-shut { position: absolute; inset: 0; display: grid; place-content: center; justify-items: start; gap: 1.25rem; border: 1px dashed var(--grey); border-radius: .875rem; }

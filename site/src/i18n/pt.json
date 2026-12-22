@@ -264,7 +264,7 @@
  "The colours of the window": "As cores da janela",
  "Light": "Claro",
  "Dark": "Escuro",
- "The window, drawn in this page. <1>Point at a number or a line. The window answers too: pick a torrent, pause it, type in the filter.</1><2>Choose a line, and the marker takes you to the part.</2> <3>The full list</3> has 63 lines.": "A janela, desenhada nesta página. <1>Aponte para um número ou uma linha. A janela também responde: escolha um torrent, pause-o, digite no filtro.</1><2>Escolha uma linha, e o marca-texto leva você até a parte.</2> <3>A lista completa</3> tem 63 linhas.",
+ "The window, drawn in this page. <1>Point at a number or a line. The window answers too: pick a torrent, pause it, type in the filter.</1><2>Choose a line, and the part comes out of the window.</2> <3>The full list</3> has 63 lines.": "A janela, desenhada nesta página. <1>Aponte para um número ou uma linha. A janela também responde: escolha um torrent, pause-o, digite no filtro.</1><2>Escolha uma linha, e a parte sai da janela.</2> <3>A lista completa</3> tem 63 linhas.",
  "The parts of the Tablo look": "As partes do visual Tablo",
  "<1>1</1>Download speed": "<1>1</1>Velocidade de download",
  "The big figure is now, the graph is the last 30 minutes or any span up to a month. Drag across it to see which torrents moved how much.": "O número grande é agora, o gráfico são os últimos 30 minutos ou qualquer período de até um mês. Arraste sobre ele para ver quanto cada torrent transferiu.",

@@ -264,7 +264,7 @@
  "The colours of the window": "窗口的颜色",
  "Light": "浅色",
  "Dark": "深色",
- "The window, drawn in this page. <1>Point at a number or a line. The window answers too: pick a torrent, pause it, type in the filter.</1><2>Choose a line, and the marker takes you to the part.</2> <3>The full list</3> has 63 lines.": "画在页面里的窗口。<1>指向一个数字或一行。窗口也能用：选一个种子，暂停它，在筛选框里打字。</1><2>选一行，荧光笔会带你到那个部分。</2><3>完整清单</3>有 63 行。",
+ "The window, drawn in this page. <1>Point at a number or a line. The window answers too: pick a torrent, pause it, type in the filter.</1><2>Choose a line, and the part comes out of the window.</2> <3>The full list</3> has 63 lines.": "画在页面里的窗口。<1>指向一个数字或一行。窗口也能用：选一个种子，暂停它，在筛选框里打字。</1><2>选一行，那个部分就会从窗口里浮出来。</2><3>完整清单</3>有 63 行。",
  "The parts of the Tablo look": "Tablo 界面的各个部分",
  "<1>1</1>Download speed": "<1>1</1>下载速度",
  "The big figure is now, the graph is the last 30 minutes or any span up to a month. Drag across it to see which torrents moved how much.": "大数字是此刻的速度，曲线图是最近 30 分钟，也可以换成最长一个月的任意一段。在上面拖动，看哪些种子传了多少。",

@@ -1,5 +1,6 @@
 // /awards/: the cabinet, its covered ones, and the rulers that light up what you would hold.
 import type { AnimationItem } from 'lottie-web';
+import { showSeen } from '../app/part';
 import { ahead, ALL, awardOf, deeds, parse, placeOf, refusals, ROPE, round, rulers, SIGN, valueAt, words, type Ruler } from '../data/awards-cabinet';
 import { base } from '../i18n/base';
 import { t } from '../i18n/t';
@@ -190,5 +191,5 @@ $$<HTMLInputElement>('input', mine).forEach((i) => i.addEventListener('change', 
 setters.forEach((s) => s()); showDeeds(); judge(true);
 if (own) { mine.hidden = false; $('[data-mine-count]').textContent = t('Yours, {n}', { n: has.size }); kept.textContent = t('Kept in this browser, nowhere else.'); }
 
-onScreen($('.aw-shot'), (on) => { if (on) $('.aw-shot').classList.add('lit'); }, '0px 0px -25% 0px');
+showSeen($('.aw-shot'), '.sts-two > :first-child', undefined, { veil: 1 });
 if (onMac) $$('.aw-rules [data-key]').forEach((k) => { k.textContent = '⌘' + k.dataset.key; });

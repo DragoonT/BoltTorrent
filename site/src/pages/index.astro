@@ -93,11 +93,10 @@ const parts = [
       </div>
       <div class="job-pics">
         {jobs.map((j, i) => {
-          const [x, y, w] = j.crop, [mx, my, mw, mh] = (Astro.currentLocale === 'ru' && j.ru) || j.mark, h = w / 1.6, pc = (v: number, of: number) => `${((v / of) * 100).toFixed(3)}%`;
-          return <div class:list={['job-pic', i === 0 && 'on']}>
-            <div class="job-in" style={`width:${pc(1682, w)};left:${pc(-x, w)};top:${pc(-y, h)};transform-origin:${pc(mx + mw / 2, 1682)} ${pc(my + mh / 2, 1054)}`}>
+          const [x, y, w] = j.crop, h = w / 1.6, pc = (v: number, of: number) => `${((v / of) * 100).toFixed(3)}%`;
+          return <div class:list={['job-pic', i === 0 && 'on']} data-part={j.part} data-wide={w}>
+            <div class="job-in" style={`width:${pc(1682, w)};left:${pc(-x, w)};top:${pc(-y, h)}`}>
               <Window view={j.view} alt={j.alt} lazy="wait" />
-              <i class="mark" style={`left:${pc(mx, 1682)};top:${pc(my, 1054)};width:${pc(mw, 1682)};height:${pc(mh, 1054)}`}></i>
             </div>
           </div>;
         })}

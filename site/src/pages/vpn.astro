@@ -97,7 +97,7 @@ const pc = (s: number) => `${(s / LONG) * 100}%`;
           <fieldset class="pair no-print"><legend>The add dialog</legend><label><input type="radio" name="up" value="off" /><span>With the extra off</span></label><label><input type="radio" name="up" value="on" checked /><span>With the extra on</span></label></fieldset>
           <div class="up-crop">
             <div class="up-off"><Window view="gate" alt="The add dialog with the extra off. It asks for the folder and the files, and does not mention a VPN" lazy /></div>
-            <div class="up-on"><Window view="gatevpn" alt="The add dialog with the extra on. It asks first what to do: download, or seed your own files through the VPN" lazy /><i class="mark" style={`left:50.3%;top:21.2%;width:21.6%;height:${Astro.currentLocale === 'ru' ? 15.6 : 18.2}%`}></i></div>
+            <div class="up-on"><Window view="gatevpn" alt="The add dialog with the extra on. It asks first what to do: download, or seed your own files through the VPN" lazy /></div>
           </div>
         </div>
       </div>
@@ -116,9 +116,10 @@ const pc = (s: number) => `${(s / LONG) * 100}%`;
   import { knife } from '../scripts/vpn/knife';
   import { two } from '../scripts/vpn/two';
   import { second } from '../scripts/vpn/second';
+  import { showSeen } from '../app/part';
   import { $, $$ } from '../scripts/util';
   knife($('#switch')); second($('#second')); two($('#networks'));
   const fig = $('.up-fig');
   for (const i of $$<HTMLInputElement>('[name=up]')) i.addEventListener('change', () => { fig.dataset.on = String(i.value === 'on'); });
-  new IntersectionObserver((r, o) => { if (r[0].isIntersecting) { o.disconnect(); setTimeout(() => $('.up-on').classList.add('lit'), 300); } }, { rootMargin: '0px 0px -35% 0px' }).observe(fig);
+  showSeen($('.up-on'), '.gt-ways > :nth-child(2)', '0px 0px -35% 0px');
 </script>

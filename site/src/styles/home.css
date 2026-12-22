@@ -11,7 +11,6 @@
 .glass { position: absolute; inset: 0; border-radius: inherit; overflow: hidden; }
 .glass .win { position: absolute; left: 0; top: 0; border-radius: 0; opacity: 0; visibility: hidden; transition: opacity .2s, visibility .2s; }
 .glass .win.on { opacity: 1; visibility: visible; }
-.glass .mark { border-radius: 10px; }
 .tour .d path { vector-effect: non-scaling-stroke; }
 
 .hero { position: absolute; inset: 0; padding: 3rem calc(var(--m) + var(--pad)) 2.75rem; display: flex; flex-direction: column; justify-content: space-between; align-items: flex-start; pointer-events: none; }
@@ -193,7 +192,7 @@
   .keys { grid-template-columns: repeat(4, 1fr); margin-top: 1.75rem; padding: .5rem; gap: .375rem .5rem; }
   .keys .name { display: none; } .slot { height: 4.5rem; } .cap { border-radius: .875rem; } .cap svg { width: 2rem; } .cap small { font-size: .875rem; left: .625rem; top: .25rem; }
   .jobs { padding-top: 1.25rem; min-height: 13.5rem; } .job h3 { font-size: 1.75rem; } .job p { font-size: 1.0625rem; margin-top: .6rem; }
-  .job-pics { margin-top: .5rem; aspect-ratio: 1.2; } .job-in { scale: 1.5; }
+  .job-pics { margin-top: .5rem; aspect-ratio: 1.2; }
   .pieces { height: 260vh; }
   .pin::before { inset: .375rem .5rem .5rem; }
   .pieces-fig { left: -9%; right: -9%; width: auto; top: 13.5rem; bottom: 12.5rem; }
