@@ -87,6 +87,30 @@ items into the signed update file. -->
 - In Tablo's list, type the beginning of a name to go to it. PageUp and PageDown move by a screen, with Shift they
   select it.
 - When nothing in the list has the name you typed, a button looks for it with Find torrents.
+- Pick several torrents in Tablo, and the panel on the right speaks of all of them: how much is left, the speeds,
+  what they have in common, and buttons that act on every one.
+- Why is it slow? The details of a download that is slow or stands now say the reason in one sentence: its place in the
+  queue, a speed limit and whose it is, no seeds, silent trackers, a full or slow disk, nobody able to connect to you. Where something
+  helps, its button is right there. When nothing is wrong, there is no line.
+- The speed chart of a download shows the time before you opened its details too: the last half hour, day, week and
+  month. It opens on the shortest one with something in it, and there is no empty box any more.
+- The details in Tablo begin with what you open them for: how long a download still takes, how it goes, where it lies and
+  its files. The pieces and the technical facts come last. An error is said once, with how much room a full disk lacks.
+- Options of a torrent save by themselves: a choice at once, a box on Enter or when you leave it, and a tick says so. Esc
+  puts back what was there. Before, a category picked without “Save” was lost when you clicked another torrent. A category
+  that would move the files asks first and says where to. What does not apply to a torrent is not offered.
+- The Files page of a torrent begins with the files: one line over them ticks all of them or none, orders them and opens
+  the playlist. The box to find a file comes when there are 20 or more.
+- A peer in Tablo’s details takes two short lines: its program and speed, then its address and how much came from it. The
+  address is no longer cut. “Connected” and “All” are a switch. To ban a peer, right-click it: the icon for that is gone.
+- The Trackers page begins with whether they answer, with the button that asks them again beside it. Each tracker has a
+  sign of its state and says in plain words what is wrong. The box for new ones opens from “Add trackers…”.
+- The log of a torrent begins right under its switch: clearing it is a small icon at the end of that line.
+- In a narrow window the tabs of Tablo’s details stay words. The ones without room are under “More”, and Files comes second.
+- With Tablo’s right column hidden, the details that slide in over the list are the same as the column’s: the same order,
+  tabs and buttons. Before, they were a different page with its own layout.
+- The Speed tab of Classic shows the torrent you picked: what it received, or gave away after the download, over half an
+  hour, a day, a week or a month. The chart of all torrents is one click away, and the choice is kept.
 
 ### Fixed
 

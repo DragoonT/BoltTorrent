@@ -111,6 +111,16 @@ impl AppModel {
         }
         let wanted = self.long_spans();
         self.trends.retain(|(s, _)| wanted.contains(s));
+        self.keep_charts(cx);
+    }
+
+    /// Classic's speed tab: all torrents together, or the one picked.
+    pub fn set_pane_all(&mut self, all: bool, cx: &mut Context<Self>) {
+        self.prefs.charts.pane_all = all;
+        self.keep_charts(cx);
+    }
+
+    fn keep_charts(&mut self, cx: &mut Context<Self>) {
         // The demo has no window.json of its own.
         if let Some(path) = self.prefs_path() {
             let saved = self.prefs.charts.save_to(&path);

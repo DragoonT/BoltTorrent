@@ -60,6 +60,17 @@ fn line(vals: &[u64], secs: &[u32]) -> Vec<Option<f32>> {
         .collect()
 }
 
+/// A direction's colour, its name and how fast it goes now.
+fn legend(c: Hsla, label: &str, v: u64, p: &Palette) -> Div {
+    div()
+        .flex()
+        .items_center()
+        .gap(px(6.))
+        .child(div().size(px(8.)).rounded(theme::r(2.)).bg(c))
+        .child(div().text_color(p.text_3).child(label.to_owned()))
+        .child(div().font_weight(FontWeight::MEDIUM).text_color(p.text).child(speed(v)))
+}
+
 /// The stretches of a line without a hole, each with where it begins.
 fn runs(v: &[Option<f32>]) -> Vec<(usize, Vec<f32>)> {
     let mut out: Vec<(usize, Vec<f32>)> = Vec::new();
@@ -261,6 +272,7 @@ impl DetailsView {
     fn follow_docked(&mut self, want: Option<String>, tab: PaneTab, cx: &mut Context<Self>) {
         let poll = poll_tab(tab);
         if want != self.hash {
+            self.save_boxes(cx);
             self.hash = want;
             self.reset_for_torrent();
             self.tab = poll;
@@ -271,7 +283,11 @@ impl DetailsView {
             }
         } else if self.tab != poll {
             self.set_tab(poll, cx);
+        } else if self.wants_traffic(cx) && !self.asked_traffic {
+            // From General to Speed the loads go on; what the chart draws they had not asked for.
+            self.restart(cx);
         }
+        self.asked_traffic = self.wants_traffic(cx);
     }
 
     pub(super) fn render_docked(
@@ -353,11 +369,23 @@ impl DetailsView {
         }
 
         let body = match tab {
-            PaneTab::General => self.render_general(&t, &p, window, cx),
+            PaneTab::General => {
+                let cause = self.cause(&t, cx);
+                let plate = cause.map(|w| {
+                    let wide = self.pane_width(window, cx) >= 560. * text_scale();
+                    let plate = self.why_plate(&t, &w, wide, &p, cx);
+                    div().px(px(16.)).pt(px(12.)).child(plate)
+                });
+                let general = self.render_general(&t, &p, window, cx);
+                div().children(plate).child(general).into_any_element()
+            }
             PaneTab::Trackers => self.render_trackers(&t, window, &p, cx),
             PaneTab::Peers => self.render_peer_table(&t, &p, window, cx),
             PaneTab::Files => self.render_files(&t, window, &p, cx),
-            PaneTab::Speed => self.render_speed(&p, cx),
+            PaneTab::Speed if self.model.read(cx).prefs.charts.pane_all => {
+                self.render_speed(&p, cx)
+            }
+            PaneTab::Speed => self.torrent_speed(&t, &p, cx),
             PaneTab::Options => div()
                 .max_w(px(760.))
                 .child(self.render_options(&t, window, &p, cx))
@@ -730,7 +758,7 @@ impl DetailsView {
             // The engine's words in the user's language; the original stays in the tooltip.
             // The two ways out are on the plate's right: the folder, a new check.
             let (said, raw) = (crate::present::engine_text(e), e.clone());
-            let mend = self.mend_buttons(t, p, cx);
+            let mend = self.mend_buttons(t, true, p, cx);
             body = body.child(
                 div()
                     .flex()
@@ -1386,20 +1414,7 @@ impl DetailsView {
             .fold(64. * 1024., |a: f32, b| a.max(*b))
             * 1.15;
         let (blue, green, grid_c) = (p.blue, p.green, p.line);
-        let legend = |c: Hsla, label: &str, v: u64| {
-            div()
-                .flex()
-                .items_center()
-                .gap(px(6.))
-                .child(div().size(px(8.)).rounded(theme::r(2.)).bg(c))
-                .child(div().text_color(p.text_3).child(label.to_owned()))
-                .child(
-                    div()
-                        .font_weight(FontWeight::MEDIUM)
-                        .text_color(p.text)
-                        .child(speed(v)),
-                )
-        };
+        let legend = |c: Hsla, label: &str, v: u64| legend(c, label, v, p);
         let graph = canvas(
             |_, _, _| (),
             move |b: Bounds<Pixels>, (), window, _| {
@@ -1466,19 +1481,72 @@ impl DetailsView {
                     .items_center()
                     .gap_x(px(18.))
                     .gap_y(px(6.))
+                    .child(self.speed_of(true, p, cx))
                     .child(legend(blue, L("Download", "Приём"), now_d))
                     .child(legend(green, L("Upload", "Отдача"), now_u))
                     .child(div().flex_1())
                     // The scale's top, not the peak: it stands a little above the fastest
                     // second (and at no less than 64 KiB/s).
                     .child(div().text_color(p.text_3).whitespace_nowrap().child(l2(
-                        format!("all torrents · scale to {}", speed(top as u64)),
-                        format!("все торренты · шкала до {}", speed(top as u64)),
+                        format!("scale to {}", speed(top as u64)),
+                        format!("шкала до {}", speed(top as u64)),
                     )))
                     .child(self.speed_spans(span, p, cx)),
             )
             .child(div().h(px(150.)).child(graph))
             .into_any_element()
+    }
+
+    /// The speed tab about the torrent picked: what came, or went out after the download.
+    fn torrent_speed(&self, t: &Torrent, p: &Palette, cx: &mut Context<Self>) -> AnyElement {
+        let comes = t.kind == Kind::Intake && !t.finished;
+        let (color, label, now) = if comes {
+            (p.blue, L("Download", "Приём"), t.down_bps)
+        } else {
+            (p.green, L("Upload", "Отдача"), t.up_bps)
+        };
+        // As wide as the pages beside it: over the whole window its bars were slabs.
+        div()
+            .max_w(px(760. + 32.))
+            .px(px(16.))
+            .pt(px(10.))
+            .pb(px(12.))
+            .flex()
+            .flex_col()
+            .gap(px(8.))
+            .child(
+                div()
+                    .flex()
+                    .flex_wrap()
+                    .items_center()
+                    .gap_x(px(18.))
+                    .gap_y(px(6.))
+                    .child(self.speed_of(false, p, cx))
+                    .child(legend(color, label, now, p))
+                    .child(div().flex_1())
+                    .child(self.traffic_spans(t, p, cx)),
+            )
+            .child(self.traffic(t, color, 128., p))
+            .into_any_element()
+    }
+
+    /// Whose speed the tab shows.
+    fn speed_of(&self, all: bool, p: &Palette, cx: &mut Context<Self>) -> Div {
+        let mut seg = ui::seg(p);
+        for (id, label, to) in [
+            ("speed-one", L("This torrent", "Эта раздача"), false),
+            ("speed-all", L("All torrents", "Все раздачи"), true),
+        ] {
+            seg = seg.child(
+                ui::seg_button(id, label, all == to, p).debug_selector(move || id.to_owned()).on_click(
+                    cx.listener(move |this, _, _, cx| {
+                        this.model.update(cx, |m, cx| m.set_pane_all(to, cx));
+                        cx.notify();
+                    }),
+                ),
+            );
+        }
+        seg
     }
 
     /// The spans of the speed tab: its five minutes, then those of Tablo's chart.

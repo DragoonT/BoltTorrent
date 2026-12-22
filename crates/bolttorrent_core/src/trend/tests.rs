@@ -339,6 +339,54 @@ fn a_torrents_days_are_quarters_of_the_local_day() {
     assert_eq!(t.days["a"].len(), QUARTERS_KEPT);
 }
 
+/// The chart of one download: its hours and its days come out of the steps the chart keeps.
+#[test]
+fn what_a_download_received_is_read_from_the_steps() {
+    let mut t = Trend::default();
+    let add = |t: &mut Trend, at: u64, parts: &[(&str, u64)]| {
+        let down = parts.iter().map(|p| p.1).sum();
+        let parts = parts.iter().map(|&(h, down)| part(h, false, 0, down));
+        t.add(at, Moved { down, ..Moved::default() }, parts);
+    };
+    let hour = NOON / 3600 * 3600;
+    add(&mut t, hour - 2 * 3600 + 10, &[("a", 5), ("b", 100)]);
+    add(&mut t, hour - 3600 + 10, &[("a", 7)]);
+    // The step that runs now has everyone in it.
+    add(&mut t, hour + 30, &[("a", 1), ("b", 2)]);
+    let r = t.received("a", 0, hour + 30);
+    assert_eq!(r.hours.len(), 24);
+    assert_eq!(r.hours[21..], [5, 7, 1]);
+    assert_eq!(r.days.quarters.iter().sum::<u64>(), 13);
+    assert_eq!(r.days.quarters.len(), QUARTERS_KEPT);
+    assert!(!r.at_least);
+    // What the same torrent received before it was added again is another life of it.
+    let again = t.received("a", hour - 1800, hour + 30);
+    assert_eq!((again.hours[21], again.hours[23]), (0, 1));
+    assert_eq!(t.received("nobody", 0, hour + 30).hours, [0; 24]);
+    // The same after a restart.
+    assert_eq!(saved(&t).received("a", 0, hour + 30), r);
+}
+
+/// A finished step names the five that got the most. One that is not among them got something
+/// that is not known, and the answer says so.
+#[test]
+fn a_download_left_out_of_a_step_is_not_called_idle() {
+    let mut t = Trend::default();
+    let names: Vec<String> = (0..7).map(|i| i.to_string()).collect();
+    let add = |t: &mut Trend, at: u64, n: usize| {
+        let parts = names[..n].iter().enumerate();
+        t.add(at, Moved::default(), parts.map(|(i, h)| part(h, false, 0, 10 + i as u64)));
+    };
+    add(&mut t, NOON, 7);
+    assert_eq!(t.received("0", 0, NOON).hours[23], 10, "everyone while it runs");
+    add(&mut t, NOON + 3600, 4);
+    let slow = t.received("0", 0, NOON + 3600);
+    assert!(slow.at_least);
+    assert_eq!(slow.hours[22..], [0, 10]);
+    let fast = t.received("6", 0, NOON + 3600);
+    assert_eq!((fast.hours[22], fast.at_least), (16, false), "four others in a step leave it room");
+}
+
 /// The first start with a history: the hours counted before fill the week and the month.
 #[test]
 fn the_hours_of_the_daily_totals_fill_the_first_history() {

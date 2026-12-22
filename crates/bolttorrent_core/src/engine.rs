@@ -53,7 +53,7 @@ use crate::{
     config::{Config, EXAMPLE_DIR},
     preflight::{Analysis, Metainfo, analyze_metainfo, validate_component},
     status::{
-        AirReach, DhtStats, Event, EventKind, FileRow, History, IntakeLink, Link, PeerDetail,
+        AirReach, DhtStats, Event, EventKind, FileRow, History, IntakeLink, IntakeReach, Link, PeerDetail,
         PeerRow, RemovedTracker, SeedState, SessionStats, Snapshot, Startup, StartupStep,
         TorrentInfo, TorrentRow, TrackerListRow, TrackerReplace, TrackerReplaceFailure, TrackerRow,
         WindowShare, host_of, sanitize,
@@ -63,7 +63,7 @@ use crate::{
         Kind, PauseReason, Seed, SpeedMode, Store, TrackerEntry,
     },
     telemetry::{Fetching, Observation, Telemetry, unix_now},
-    trend::{ChartSpan, LastUploads, UploadDays},
+    trend::{ChartSpan, LastUploads, Received, UploadDays},
 };
 
 mod batch;
@@ -257,6 +257,7 @@ struct View {
     link: Link,
     intake_link: IntakeLink,
     air_up_since_unix: Option<u64>,
+    intake_up_since_unix: Option<u64>,
     intake_binding: Option<IntakeBinding>,
     sessions: Sessions,
 }
@@ -603,6 +604,7 @@ impl Engine {
                     reason: "Starting the download session".to_owned(),
                 },
                 air_up_since_unix: None,
+                intake_up_since_unix: None,
                 intake_binding: None,
                 sessions: Sessions::default(),
             }),
@@ -1342,6 +1344,12 @@ impl Engine {
 
     pub fn minutes(&self, hash: &str) -> Vec<u64> {
         self.shared.telemetry.lock().minutes(hash)
+    }
+
+    /// What the torrent received lately: by the minute, the hour and the quarter of a day.
+    pub fn received(&self, hash: &str) -> Received {
+        let since = self.shared.seed(hash).map_or(0, |s| s.added_unix);
+        self.shared.telemetry.lock().received(hash, since)
     }
 
     /// What the torrent uploaded by the quarter of a day, a month back.
@@ -2242,6 +2250,7 @@ impl Shared {
                     v.intake_link = IntakeLink::Starting {
                         reason: reason.to_owned(),
                     };
+                    v.intake_up_since_unix = None;
                     v.intake_binding = None;
                     v.sessions.intake.take()
                 }
@@ -3107,6 +3116,7 @@ impl Shared {
                     v.intake_link = IntakeLink::Up {
                         listen_port: session.listen_addr().map(|addr| addr.port()),
                     };
+                    v.intake_up_since_unix = Some(unix_now());
                     v.intake_binding = binding;
                     v.sessions.intake = Some(session.clone());
                 }
@@ -5757,13 +5767,14 @@ impl Shared {
         previous: &PeerUploadSamples,
         samples: &mut PeerUploadSamples,
     ) -> Snapshot {
-        let (link, intake_link, sessions, up_since_unix) = {
+        let (link, intake_link, sessions, up_since_unix, intake_up_since_unix) = {
             let v = self.view.lock();
             (
                 v.link.clone(),
                 v.intake_link.clone(),
                 v.sessions.clone(),
                 v.air_up_since_unix,
+                v.intake_up_since_unix,
             )
         };
         let now = SystemTime::now();
@@ -5790,6 +5801,13 @@ impl Shared {
                 if adapter.ipv4.is_some_and(private_address)),
             up_since_unix,
             hours: air_hours,
+        };
+        let intake_reach = IntakeReach {
+            incoming: sessions
+                .intake
+                .as_ref()
+                .map_or(0, |s| s.stats_snapshot().counters.incoming),
+            up_since_unix: intake_up_since_unix,
         };
         let running: HashMap<String, u64> = {
             let now = Instant::now();
@@ -6062,6 +6080,7 @@ impl Shared {
             link,
             intake_link,
             air_reach,
+            intake_reach,
             torrents: rows,
             total_up_speed_bps,
             total_down_speed_bps,

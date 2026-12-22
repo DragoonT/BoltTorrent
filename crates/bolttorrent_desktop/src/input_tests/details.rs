@@ -281,13 +281,17 @@ fn removed_http_sources_do_not_return_by_themselves(cx: &mut TestAppContext) {
 fn the_tracker_box_empties_for_another_torrent(cx: &mut TestAppContext) {
     let mut w = open(cx, Look::Tablo);
     let a = column(&mut w, DetailsTab::Trackers, |t| t.kind == Kind::Intake);
+    w.scroll_to("dt-new-trackers");
+    w.click_at("dt-new-trackers");
+    w.frames(1);
     let boxed = w.find(&["udp://tracker.example.org:1337/announce"]);
-    w.click(&boxed);
+    // The caret is in it already.
     w.type_text("udp://x.example:1/announce");
     assert!(boxed.value(&mut w.cx).contains("x.example"));
     column(&mut w, DetailsTab::Trackers, |t| {
         t.kind == Kind::Intake && t.info_hash != a.info_hash
     });
+    assert!(w.drawn("dt-new-trackers"), "the box is closed for another torrent");
     assert_eq!(boxed.value(&mut w.cx), "");
 }
 
@@ -915,11 +919,11 @@ fn the_share_limits_words_keep_whole(cx: &mut TestAppContext) {
         let mut w = open(cx, Look::Tablo);
         w.cx.simulate_resize(gpui_kit::size(px(width), px(1000.)));
         column(&mut w, DetailsTab::Overview, |t| t.kind == Kind::Intake && !t.finished);
-        w.tick_until("the share limit is drawn", |w| w.drawn("dt-ratio-label"));
-        let words = w.cx.debug_bounds("dt-ratio-label").unwrap();
-        let seg = w.cx.debug_bounds("dt-ratio-seg").unwrap();
-        let label = L("After download, seed up to", "Раздавать после загрузки до");
-        let need = text_w(&mut w, label, 13., gpui_kit::FontWeight::NORMAL);
+        w.tick_until("the share limit is drawn", |w| w.drawn("panel-seed-label"));
+        let words = w.cx.debug_bounds("panel-seed-label").unwrap();
+        let seg = w.cx.debug_bounds("panel-seed-seg").unwrap();
+        let label = L("Seed up to", "Раздавать до");
+        let need = text_w(&mut w, label, 12.5, gpui_kit::FontWeight::NORMAL);
         assert!(
             words.size.width + px(0.5) >= need,
             "{at}: the words have {:?} of the {need:?} they take on one line",
@@ -961,7 +965,8 @@ fn the_panels_status_line_is_not_cut(cx: &mut TestAppContext) {
         w4.frames(2);
         cases.push((&mut w4, downloading));
         for (w, like) in cases {
-            let t = column(w, DetailsTab::Overview, like);
+            // On the overview «Почему медленно?» says some of them in place of this line.
+            let t = column(w, DetailsTab::Peers, like);
             w.tick_until("the status line is drawn", |w| w.drawn("panel-status-rest"));
             let p = w.cx.update(|_, cx| crate::theme::colors(cx));
             let (word, rest) = crate::views::details::status_words(&t, &p);

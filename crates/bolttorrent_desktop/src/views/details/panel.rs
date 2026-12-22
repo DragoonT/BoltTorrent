@@ -11,8 +11,9 @@
 //! ([`MainAct`]); only a finished download's «Открыть папку» and an error's way out are lit
 //! with the accent (round 13, «Ярко только по делу»).
 
+use std::rc::Rc;
+
 use crate::theme::KeyStop as _;
-use chrono::{Datelike as _, Timelike as _};
 use gpui_kit::{
     AnimationExt as _, AnyElement, ClickEvent, ClipboardItem, Context, Div, FontWeight, Hsla,
     InteractiveElement as _,
@@ -22,9 +23,9 @@ use gpui_kit::{
 };
 
 use crate::{
-    api::{ChartSpan, ContentHint, CopyMark, Kind, StateName, Torrent},
+    api::{ContentHint, CopyMark, Kind, StateName, Torrent},
     format::{ago, bytes, duration, local, percent, ratio, speed},
-    i18n::{L, Lang, count, lang},
+    i18n::{L, count},
     miles::{self, Place, Rank, left_to, mile},
     model::{DetailsTab, UiEvent},
     present::copies,
@@ -39,8 +40,7 @@ use crate::{
 };
 
 use super::{
-    DetailsView, l2,
-    long_chart::{bar_start, long_bars, long_caption, long_label},
+    DetailsView, OnPick, Popup, l2,
     trackers::tracker_sub,
     ui,
     ui::text_width,
@@ -52,8 +52,6 @@ const BIG: f32 = 40.;
 const UNIT: f32 = 14.;
 /// The width of a fact's label.
 const LABEL_W: f32 = 96.;
-/// The chart's height.
-const CHART_H: f32 = 84.;
 
 /// The status line under the name: its dot, and the gap after the dot and after the word.
 const STATUS_DOT: f32 = 8.;
@@ -151,17 +149,14 @@ fn status(t: &Torrent, place: Option<u32>, p: &Palette) -> (Hsla, bool, String, 
                 .unwrap_or_default(),
         ),
         StateName::Downloading => {
-            let mut rest = format!("↓ {}", speed(t.down_bps));
-            // Issue #32: its files on the disk are not checked yet. Before the time left, which a
-            // narrow panel cuts.
+            let mut rest = if t.down_bps > 0 {
+                format!("↓ {}", speed(t.down_bps))
+            } else {
+                L("nothing is coming", "ничего не приходит").to_owned()
+            };
+            // Issue #32: its files on the disk are not checked yet.
             if let Some(unread) = crate::present::rest_words(t) {
                 rest += &format!(" · {unread}");
-            }
-            if let Some(eta) = t.eta_secs.filter(|_| t.down_bps > 0) {
-                rest += &l2(
-                    format!(" · {} left", crate::format::eta(eta)),
-                    format!(" · ещё {}", crate::format::eta(eta)),
-                );
             }
             (
                 p.k,
@@ -259,7 +254,7 @@ pub(super) fn row(label: &str, value: impl IntoElement, p: &Palette) -> Div {
 /// [`row`] with a «?» after its label.
 /// The width of the labels' column, in the user's text size: «Доступность» with its «?» at 125 %
 /// lay over its value.
-fn label_w() -> f32 {
+pub(super) fn label_w() -> f32 {
     (LABEL_W * text_scale()).round()
 }
 
@@ -310,12 +305,59 @@ fn val(main: String, tail: Option<String>, p: &Palette) -> Div {
         .when_some(tail, |d, t| d.child(div().max_w_full().text_color(p.text_3).child(t)))
 }
 
+/// A line of a section with buttons at its end. In a column this narrow (`tight`) the label
+/// stands over it: beside it two letters of the folder were left.
+fn line(
+    label: &str,
+    value: AnyElement,
+    buttons: Vec<AnyElement>,
+    tight: bool,
+    p: &Palette,
+) -> AnyElement {
+    let label = div().flex_shrink_0().text_color(p.text_2).child(label.to_owned());
+    let value = div().flex_1().min_w_0().child(value);
+    let line = div()
+        .min_h(px(36.))
+        .py(px(4.))
+        .border_b_1()
+        .border_color(p.line)
+        .text_size(theme::fs(12.5));
+    if tight {
+        line.flex().flex_col().child(label).child(
+            div().flex().items_center().gap(px(10.)).child(value).children(buttons),
+        )
+    } else {
+        // The gap of `row`: the values of all the sections stand on one edge.
+        line.flex()
+            .items_center()
+            .gap(px(12.))
+            .child(label.w(px(label_w())))
+            .child(value)
+            .children(buttons)
+    }
+    .into_any_element()
+}
+
+/// A path or a hash, the whole of it in the tooltip.
+fn mono(id: &'static str, s: String, p: &Palette) -> AnyElement {
+    div()
+        .id(id)
+        .truncate()
+        .font_family(theme::font_mono())
+        .text_size(theme::fs(11.5))
+        .text_color(p.text)
+        .child(s.clone())
+        .tooltip(ui::tip(s))
+        .into_any_element()
+}
+
 /// A 28 px icon button with an icon of the set.
 pub(super) fn ib(id: String, icon: &str, tip: &str, p: &Palette) -> Stateful<Div> {
     let (hover_bg, hover_fg) = (p.raise_2, p.text);
     let press = p.raise_3;
     div()
-        .id(SharedString::from(id))
+        .id(SharedString::from(id.clone()))
+        .debug_selector(move || id)
         .flex_shrink_0()
         .size(px(28.))
         .rounded(theme::r(8.))
@@ -576,6 +618,7 @@ impl DetailsView {
             self.hash = None;
         }
         if want != self.hash {
+            self.save_boxes(cx);
             self.hash = want;
             self.reset_for_torrent();
             self.tab = tab;
@@ -643,62 +686,6 @@ impl DetailsView {
         let mut p = theme::colors(cx);
         (p.k, p.k_ink) = p.accent(t.kind);
         self.measure_room(window, cx);
-        if self.tab == DetailsTab::Options {
-            self.fill_inputs(&t, window, cx);
-            self.take_rename(&t, window, cx);
-        } else if self.tab == DetailsTab::Trackers || self.tab == DetailsTab::Files {
-            self.ensure_inputs(window, cx);
-        }
-        if std::mem::take(&mut self.clear_trackers_box)
-            && let Some(i) = &self.inputs
-        {
-            i.trackers
-                .update(cx, |s, cx| s.set_value(String::new(), window, cx));
-        }
-
-        let body = match self.tab {
-            DetailsTab::Overview => self.panel_overview(&t, &p, window, cx),
-            DetailsTab::Journal => self.render_log(&t, &p, window, cx),
-            DetailsTab::Files => self.render_files(&t, window, &p, cx),
-            DetailsTab::Peers => self.panel_peers(&t, window, &p, cx),
-            DetailsTab::Trackers => self.render_trackers(&t, window, &p, cx),
-            DetailsTab::Options => self.render_options(&t, window, &p, cx),
-            DetailsTab::Sources => self.render_sources(&t, window, &p, cx),
-        };
-        let files_apply = (self.tab == DetailsTab::Files)
-            .then(|| self.render_files_apply(&t, &p, cx))
-            .flatten();
-        let head = self.log_head(&p, window, cx);
-        let turn = window.use_keyed_state("panel-tab-turn", cx, |_, _| {
-            (t.info_hash.clone(), self.tab, 0usize, false)
-        });
-        let kbd = std::mem::take(&mut self.panel_tab_kbd);
-        let (fade_n, play_fade) = turn.update(cx, |(last_hash, last_tab, n, play), _| {
-            if *last_hash != t.info_hash {
-                *last_hash = t.info_hash.clone();
-                *last_tab = self.tab;
-                *play = false;
-            } else if *last_tab != self.tab {
-                *last_tab = self.tab;
-                if !kbd {
-                    *n += 1;
-                    *play = true;
-                } else {
-                    *play = false;
-                }
-            }
-            (*n, *play)
-        });
-        let body = if play_fade && fade_n > 0 {
-            crate::motion::enter_fade(
-                div().child(body),
-                ("panel-tab-in", fade_n),
-                crate::motion::HOVER,
-            )
-            .into_any_element()
-        } else {
-            body
-        };
 
         // Asked for while it shows already: it lights up once and fades.
         let called = self.model.read(cx).details_called;
@@ -715,15 +702,76 @@ impl DetailsView {
                 )
         });
 
-        self.panel_frame(&p, cx)
-            .child(self.panel_top(&t, &p, window, cx))
-            .child(self.panel_tabs(&t, &tabs, files_n, window, &p, cx))
-            .children(head)
-            .child(self.panel_scroll(body, &p, cx))
-            .children(files_apply)
-            .child(self.panel_foot(&t, &p, window, cx))
+        let frame = self.panel_frame(&p, cx);
+        self.panel_page(frame, &t, &tabs, &p, window, cx)
             .children(called)
             .into_any_element()
+    }
+
+    /// All of one torrent in `frame`: the column's card, or the drawer where there is no column.
+    pub(super) fn panel_page(
+        &mut self,
+        frame: Stateful<Div>,
+        t: &Torrent,
+        tabs: &[DetailsTab],
+        p: &Palette,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
+        if self.tab == DetailsTab::Options {
+            self.fill_inputs(t, window, cx);
+            self.take_rename(t, window, cx);
+        } else if self.tab == DetailsTab::Trackers || self.tab == DetailsTab::Files {
+            self.ensure_inputs(window, cx);
+        }
+        if std::mem::take(&mut self.clear_trackers_box)
+            && let Some(i) = &self.inputs
+        {
+            i.trackers
+                .update(cx, |s, cx| s.set_value(String::new(), window, cx));
+        }
+
+        let cause = if self.tab == DetailsTab::Overview { self.cause(t, cx) } else { None };
+        let body = match self.tab {
+            DetailsTab::Overview => self.panel_overview(t, cause.as_ref(), p, window, cx),
+            DetailsTab::Journal => self.render_log(t, p, window, cx),
+            DetailsTab::Files => self.render_files(t, window, p, cx),
+            DetailsTab::Peers => self.panel_peers(t, window, p, cx),
+            DetailsTab::Trackers => self.render_trackers(t, window, p, cx),
+            DetailsTab::Options => self.render_options(t, window, p, cx),
+            DetailsTab::Sources => self.render_sources(t, window, p, cx),
+        };
+        let files_apply = (self.tab == DetailsTab::Files)
+            .then(|| self.render_files_apply(t, p, cx))
+            .flatten();
+        let head = self.log_head(p, window, cx);
+        frame
+            .child(self.panel_top(t, cause.is_some(), p, window, cx))
+            .child(self.panel_tabs(t, tabs, window, p, cx))
+            .children(head)
+            .child(self.panel_scroll(body, p, cx))
+            .children(files_apply)
+            .child(self.panel_foot(t, p, window, cx))
+    }
+
+    /// Esc closes an open select or a menu first, then leaves a text box (Options puts back what
+    /// was there); after that it is the window's: the selection goes, or the drawer.
+    pub(super) fn esc_in_panel(
+        &mut self,
+        _: &crate::app::CloseTop,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.popup.is_some() {
+            self.close_select();
+            cx.notify();
+        } else if !self.close_peer_menu(cx)
+            && !self.close_comment_menu(cx)
+            && !self.close_file_menu(cx)
+            && !self.esc_in_field(window, cx)
+        {
+            cx.propagate();
+        }
     }
 
     /// How much room the column has: its width less the panel's hairlines and padding.
@@ -768,20 +816,7 @@ impl DetailsView {
             .border_1()
             .border_color(p.line)
             .text_size(theme::fs(13.))
-            .on_action(cx.listener(|this, _: &crate::app::CloseTop, window, cx| {
-                // Esc closes an open select or a menu first, then leaves a text box (what was
-                // typed stays); after that the window lets the selection go.
-                if this.popup.is_some() {
-                    this.close_select();
-                    cx.notify();
-                } else if !this.close_peer_menu(cx)
-                    && !this.close_comment_menu(cx)
-                    && !this.close_file_menu(cx)
-                    && !this.esc_in_field(window, cx)
-                {
-                    cx.propagate();
-                }
-            }))
+            .on_action(cx.listener(Self::esc_in_panel))
     }
 
     /// What scrolls between the panel's head and its foot.
@@ -812,9 +847,11 @@ impl DetailsView {
             .children(self.log_newest(p, cx))
     }
 
+    /// `told`: the plate under the tabs says why it stands, so the status line does not.
     fn panel_top(
         &mut self,
         t: &Torrent,
+        told: bool,
         p: &Palette,
         window: &mut Window,
         cx: &mut Context<Self>,
@@ -839,8 +876,15 @@ impl DetailsView {
                 .find(|(h, _)| *h == t.info_hash)
                 .map(|(_, n)| n)
         };
-        let (dot, glow, word, rest) = status(t, place, p);
+        let (dot, glow, word, mut rest) = status(t, place, p);
         let red = t.error.is_some();
+        let stands = matches!(t.state, StateName::Paused | StateName::Queued | StateName::WaitingNetwork)
+            || t.check_waits()
+            || t.state == StateName::Downloading && t.down_bps == 0;
+        // An error has its plate there, with all of its words.
+        if self.tab == DetailsTab::Overview && red || told && stands {
+            rest.clear();
+        }
         // What follows the state's word goes to a line of its own where the whole status would be
         // cut on one ("· в очереди пров…"); once it did for this torrent in this room, it stays.
         let split = self.room.is_some_and(|room| {
@@ -883,18 +927,26 @@ impl DetailsView {
             ["peer", "peers"],
             ["пир", "пира", "пиров"],
         );
-        let facts: Vec<(String, &str)> = vec![
-            if share_view && !checking && !unknown {
-                (bytes(t.progress_bytes), L("downloaded", "скачано"))
-            } else {
-                (bytes(t.uploaded_bytes), L("sent", "отдано"))
-            },
-            (bytes(t.selected_bytes), L("size", "размер")),
-            (t.peers_connected.to_string(), peers_word),
-        ];
+        let size = bytes(t.selected_bytes);
+        let fetches = share_view && !checking && !unknown;
+        let mut facts: Vec<(String, String)> = Vec::new();
+        if fetches {
+            // What a person opens the panel for stands first: how long still.
+            if let Some(eta) = t.eta_secs.filter(|_| t.down_bps > 0) {
+                facts.push((crate::format::eta(eta), L("left", "осталось").to_owned()));
+            }
+            let of = l2(format!("of {size}"), format!("из {size}"));
+            facts.push((bytes(t.progress_bytes), of));
+        } else {
+            // While the files of a download are checked nothing of its upload is asked about.
+            if air || t.finished {
+                facts.push((bytes(t.uploaded_bytes), L("sent", "отдано").to_owned()));
+            }
+            facts.push((size, L("size", "размер").to_owned()));
+        }
+        facts.push((t.peers_connected.to_string(), peers_word.to_owned()));
         // The dash is dim: there is no figure to read, and in white it looked like an empty bar.
         let ink = if share_view && unknown { p.text_3 } else { p.text };
-        let facts = facts.into_iter().map(|(v, l)| (v, l.to_owned())).collect();
         let figures = head_figures(digits, unit, ink, facts, self.room, p, window, cx);
 
         div()
@@ -919,7 +971,9 @@ impl DetailsView {
                             .text_color(p.text_3)
                             .child(eyebrow),
                     )
-                    .child(
+                    // The drawer lies over the list for a moment: a window of its own is the
+                    // column's.
+                    .when(self.panel, |d| d.child(
                         ib(
                             "panel-detach".into(),
                             "external-link",
@@ -931,16 +985,27 @@ impl DetailsView {
                                 crate::views::popout::toggle(cx, crate::layout::Panel::Details)
                             });
                         })),
-                    )
+                    ))
                     .child(
                         ib(
                             "panel-close".into(),
                             "x",
-                            L("Back to the tab's overview (Esc)", "Снять выбор (Esc)"),
+                            if self.panel {
+                                L("Back to the tab's overview (Esc)", "Снять выбор (Esc)")
+                            } else {
+                                L("Close (Esc)", "Закрыть (Esc)")
+                            },
                             p,
                         )
                         .on_click(cx.listener(|this, _, _, cx| {
-                            this.model.update(cx, |m, cx| m.select(None, cx));
+                            let column = this.panel;
+                            this.model.update(cx, |m, cx| {
+                                if column {
+                                    m.select(None, cx);
+                                } else {
+                                    m.open_details(None, None, cx);
+                                }
+                            });
                         })),
                     ),
             )
@@ -1018,73 +1083,47 @@ impl DetailsView {
         &self,
         t: &Torrent,
         tabs: &[DetailsTab],
-        files_n: Option<usize>,
         window: &mut Window,
         p: &Palette,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let focused = self.tabs_focus.is_focused(window);
         let shown = tabs.to_vec();
-        let bad = t.trackers.iter().filter(|x| x.error.is_some()).count();
+        let files_n = self.files.as_ref().map(Vec::len);
+        let bad = t.trackers.iter().any(|x| x.error.is_some());
         // The peers are counted at the top already; a tracker in trouble gets a mark.
-        let mark = |k: DetailsTab| -> (Option<String>, bool) {
+        let mark = |k: DetailsTab, counts: bool| -> Option<(String, bool)> {
             match k {
-                DetailsTab::Trackers if bad > 0 => (Some("!".into()), true),
-                DetailsTab::Files => (files_n.map(|n| n.to_string()), false),
-                _ => (None, false),
+                DetailsTab::Trackers if bad => Some(("!".into(), true)),
+                DetailsTab::Files if counts => files_n.map(|n| (n.to_string(), false)),
+                _ => None,
             }
         };
-        // The strip never runs past the column: with less room the gaps close up and the files'
-        // count goes, then the tabs that are not open keep only their icon (the name is in the
-        // tooltip), then the open one too. Six tabs at 125 % in a 300 px column still fit.
-        let (name_size, compact_size, mark_size) =
-            (theme::fs(12.5), theme::fs(11.5), theme::fs(11.));
-        let icon = theme::icon_size(16.);
-        let names: Vec<f32> = tabs
-            .iter()
-            .map(|k| text_width(window, super::panel_tab_name(*k), name_size, FontWeight::MEDIUM))
-            .collect();
-        let compact_names: Vec<f32> = tabs
-            .iter()
-            .map(|k| {
-                figures_width(
-                    window,
-                    super::panel_tab_name(*k),
-                    compact_size,
-                    FontWeight::MEDIUM,
-                )
-            })
-            .collect();
-        let mark_w = |k: DetailsTab, window: &mut Window| -> f32 {
-            mark(k)
-                .0
-                .map(|s| 5. + figures_width(window, &s, mark_size, FontWeight::NORMAL))
-                .unwrap_or(0.)
+        let (name_size, mark_size) = (theme::fs(12.5), theme::fs(11.));
+        let more = L("More", "Ещё");
+        let word = |s: &str, w: &Window| text_width(w, s, name_size, FontWeight::MEDIUM);
+        let widths = |counts: bool| -> Vec<(DetailsTab, f32)> {
+            let of = |k: DetailsTab, w: &Window| {
+                let mark = mark(k, counts)
+                    .map(|(s, _)| 5. + figures_width(w, &s, mark_size, FontWeight::NORMAL));
+                word(super::tab_name(k), w) + mark.unwrap_or(0.)
+            };
+            tabs.iter().map(|k| (*k, of(*k, window))).collect()
         };
-        let marks: Vec<f32> = tabs.iter().map(|k| mark_w(*k, window)).collect();
-        let bang = if bad > 0 {
-            5. + text_width(window, "!", mark_size, FontWeight::NORMAL)
-        } else {
-            0.
-        };
-        let gaps = |g: f32| g * tabs.len().saturating_sub(1) as f32;
-        let full: f32 = names.iter().sum::<f32>() + marks.iter().sum::<f32>() + gaps(13.);
-        let tight: f32 = names.iter().sum::<f32>() + bang + gaps(10.);
-        let compact: f32 = compact_names.iter().sum::<f32>() + bang + gaps(6.);
-        let open_w = tabs
-            .iter()
-            .position(|k| *k == self.tab)
-            .map(|i| names[i])
-            .unwrap_or(0.);
-        // An icon-only tab is its icon with 4 px either side, so it is easy to hit.
-        let icons_open: f32 = (icon + 8.) * (tabs.len().saturating_sub(1)) as f32
-            + icon
-            + 6.
-            + open_w
-            + bang
-            + gaps(8.);
+        // «Ещё», its arrow, and the mark of a tracker that may be under it.
+        let bang = if bad { 5. + text_width(window, "!", mark_size, FontWeight::NORMAL) } else { 0. };
+        let more_w = word(more, window) + 3. + theme::icon_size(12.) + bang;
         let room = self.room.unwrap_or(f32::MAX);
-        let level = panel_tabs_level(full, tight, compact, icons_open, room);
+        // With less room the files' count goes and the gaps close up; then the tabs asked for
+        // least often go under «Ещё». The words stay words, and the open one is always there.
+        let (full, plain) = (widths(true), widths(false));
+        let (counts, gap, kept) = if strip_width(&full, 13.) <= room {
+            (true, 13., tabs.to_vec())
+        } else if strip_width(&plain, 10.) <= room {
+            (false, 10., tabs.to_vec())
+        } else {
+            (false, 12., tabs_beside_more(&plain, self.tab, 12., more_w, room))
+        };
         let mut strip = div()
             .id("panel-tabs")
             .track_focus(&self.tabs_focus)
@@ -1096,88 +1135,110 @@ impl DetailsView {
                 };
                 cx.stop_propagation();
                 let next = super::step_tab(&shown, this.tab, right);
-                this.panel_tab_kbd = true;
-                this.panel_to(next, cx);
+                this.turn_to(next, cx);
             }))
             .flex_shrink_0()
             // 12 px over the words, 4 of them inside: the keyboard's ring stands there.
             .mt(px(8.))
             .pt(px(4.))
-            .px(px(if level == 2 { 12. } else { 16. }))
+            .px(px(16.))
             .border_b_1()
             .border_color(p.line)
             .flex()
-            .gap(px(match level {
-                0 => 13.,
-                1 => 10.,
-                2 => 6.,
-                _ => 8.,
-            }))
+            .gap(px(gap))
             .overflow_x_scroll();
-        for k in tabs.iter().copied() {
-            let on = self.tab == k;
-            let (mut n, err) = mark(k);
-            if level >= 1 && !err {
-                n = None;
-            }
-            let icon_only = level == 4 || (level == 3 && !on);
-            let with_icon = level >= 3;
-            let name = super::panel_tab_name(k);
+        let item = |id: SharedString, on: bool| {
             let (hover, line) = (p.text, p.line_2);
+            div()
+                .id(id)
+                .flex_shrink_0()
+                .pb(px(8.))
+                .mb(px(-1.))
+                .flex()
+                .items_baseline()
+                .gap(px(5.))
+                .whitespace_nowrap()
+                .text_size(name_size)
+                .line_height(theme::fs(15.))
+                .font_weight(FontWeight::MEDIUM)
+                .cursor_pointer()
+                .border_b_2()
+                .hover(move |s| s.text_color(hover))
+                .map(|this| {
+                    if on {
+                        this.text_color(p.text).border_color(p.k)
+                    } else {
+                        this.text_color(p.text_3)
+                            .border_color(gpui_kit::transparent_black())
+                            .active(move |s| s.text_color(hover).border_color(line))
+                    }
+                })
+        };
+        let note = |(text, err): (String, bool)| {
+            div()
+                .text_size(mark_size)
+                .font_features(theme::tnum())
+                .text_color(if err { p.red } else { p.text_3 })
+                .child(text)
+        };
+        for k in kept.iter().copied() {
+            let on = self.tab == k;
             strip = strip.child(
-                div()
-                    .id(SharedString::from(format!("panel-tab-{k:?}")))
+                item(SharedString::from(format!("panel-tab-{k:?}")), on)
                     .debug_selector(move || format!("panel-tab-{k:?}"))
-                    .flex_shrink_0()
-                    .pb(px(8.))
-                    .mb(px(-1.))
-                    .when(icon_only, |d| d.px(px(4.)).tooltip(ui::tip(name)))
-                    .flex()
-                    .map(|d| {
-                        if with_icon {
-                            d.items_center()
-                        } else {
-                            d.items_baseline()
-                        }
-                    })
-                    .gap(px(5.))
-                    .whitespace_nowrap()
-                    .text_size(theme::fs(if level == 2 { 11.5 } else { 12.5 }))
-                    .line_height(theme::fs(15.))
-                    .font_weight(FontWeight::MEDIUM)
-                    .cursor_pointer()
-                    .border_b_2()
-                    .hover(move |s| s.text_color(hover))
-                    .map(|this| {
-                        if on {
-                            this.text_color(p.text).border_color(p.k)
-                        } else {
-                            this.text_color(p.text_3)
-                                .border_color(gpui_kit::transparent_black())
-                                .active(move |s| s.text_color(hover).border_color(line))
-                        }
-                    })
                     .children(theme::tab_wash(on && focused))
-                    // The open tab's icon is filled.
-                    .when(with_icon, |d| {
-                        d.child(theme::svg_icon_inherit_as(super::tab_icon(k), 16., on))
-                    })
-                    .when(!icon_only, |d| d.child(name))
-                    .when_some(n, |d, n| {
-                        d.child(
-                            div()
-                                .text_size(theme::fs(11.))
-                                .font_features(theme::tnum())
-                                .text_color(if err { p.red } else { p.text_3 })
-                                .child(n),
-                        )
-                    })
+                    .child(super::tab_name(k))
+                    .children(mark(k, counts).map(note))
                     .on_click(cx.listener(move |this, _, window, cx| {
                         window.focus(&this.tabs_focus, cx);
-                        this.panel_tab_kbd = false;
-                        this.panel_to(k, cx);
+                        this.turn_to(k, cx);
                     })),
             );
+        }
+        let under: Vec<DetailsTab> = tabs.iter().copied().filter(|k| !kept.contains(k)).collect();
+        if !under.is_empty() {
+            let open = self.popup == Some(Popup::MoreTabs);
+            let trigger = item("panel-tab-more".into(), false)
+                .debug_selector(|| "panel-tab-more".into())
+                .when(open, |d| d.text_color(p.text))
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap(px(3.))
+                        .child(more)
+                        .child(theme::icon_inherit(glyph::CHEVRON_DOWN, 12.)),
+                )
+                .children((bad && under.contains(&DetailsTab::Trackers)).then(|| note(("!".into(), true))));
+            let choices = under
+                .iter()
+                .map(|k| {
+                    let name = super::tab_name(*k);
+                    let label = match mark(*k, true) {
+                        Some((s, true)) => format!("{name} {s}"),
+                        Some((s, false)) => format!("{name} · {s}"),
+                        None => name.to_owned(),
+                    };
+                    (label, false)
+                })
+                .collect();
+            let pick: OnPick = Rc::new(move |this: &mut Self, i: usize, cx: &mut Context<Self>| {
+                if let Some(k) = under.get(i) {
+                    this.turn_to(*k, cx);
+                }
+            });
+            let top = theme::fs(15.).as_f32() + 12.;
+            strip = strip.child(self.with_choices(
+                "panel-tab-more",
+                trigger,
+                (120., top, false),
+                Popup::MoreTabs,
+                choices,
+                pick,
+                window,
+                p,
+                cx,
+            ));
         }
         strip.into_any_element()
     }
@@ -1382,8 +1443,8 @@ impl DetailsView {
         self.room.is_some_and(|r| r < 270. * text_scale())
     }
 
-    /// The peers in the column's width: who (the client, the address under it), how much it
-    /// has, the speed both ways, and a ban.
+    /// The peers in the column's width: who (the client, the address under it), how much it has
+    /// and what comes from it, with all of it so far under that.
     fn panel_peers(
         &mut self,
         t: &Torrent,
@@ -1401,59 +1462,39 @@ impl DetailsView {
         let known = rows.len();
         let all = self.peers_all;
         let h = t.info_hash.clone();
-        let k = p.k;
         // A narrow column: the share is a number without its bar, so the peer keeps its room.
         let narrow = self.room.is_some_and(|r| r < 330. * text_scale());
-        // Narrower still, the address has the row's second line to itself and the bin's column
-        // goes (a right click bans too): "46…" said nothing of who it is.
-        let tight = self.tight();
+        let connected = l2(format!("Connected {live}"), format!("На связи {live}"));
+        // The rest are those the trackers told of: a switch, where there are any.
+        let whom: AnyElement = if known > live {
+            let mut seg = ui::seg(p);
+            for (id, label, to) in [
+                ("panel-peers-live", connected, false),
+                ("panel-peers-all", l2(format!("All {known}"), format!("Все {known}")), true),
+            ] {
+                seg = seg.child(
+                    ui::seg_button(id, &label, all == to, p)
+                        .debug_selector(move || id.to_owned())
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.peers_all = to;
+                            cx.notify();
+                        })),
+                );
+            }
+            seg.into_any_element()
+        } else {
+            div().text_color(p.text_2).child(connected).into_any_element()
+        };
         let head = div()
             .flex()
             .items_center()
+            .justify_between()
             .gap(px(8.))
-            .mb(px(8.))
-            .text_size(theme::fs(12.))
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .truncate()
-                    .text_color(p.text_3)
-                    .font_features(theme::tnum())
-                    .child(if tight {
-                        l2(format!("{live} of {known}"), format!("{live} из {known}"))
-                    } else if narrow {
-                        l2(
-                            format!("{live} of {known} connected"),
-                            format!("на связи {live} из {known}"),
-                        )
-                    } else {
-                        l2(
-                            format!("{live} connected · {known} known"),
-                            format!("на связи {live} · известно {known}"),
-                        )
-                    }),
-            )
-            .when(known > live, |d| {
-                d.child(
-                    div()
-                        .id("panel-peers-all")
-                        .flex_shrink_0()
-                        .text_color(k)
-                        .cursor_pointer()
-                        .key_stop()
-                        .hover(|s| s.underline())
-                        .child(if all {
-                            L("Connected only", "Только на связи")
-                        } else {
-                            L("Show all", "Показать всех")
-                        })
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            this.peers_all = !this.peers_all;
-                            cx.notify();
-                        })),
-                )
-            })
+            .mb(px(10.))
+            .min_h(px(28.))
+            .text_size(theme::fs(12.5))
+            .font_features(theme::tnum())
+            .child(whom)
             .child(
                 ib(
                     "panel-add-peers".into(),
@@ -1474,7 +1515,9 @@ impl DetailsView {
         };
         let shown = super::peers::sorted(rows, key, false, all);
         if shown.is_empty() {
-            let text = if matches!(t.state, StateName::Seeding | StateName::Downloading) {
+            let text = if t.state == StateName::Downloading {
+                L("Nobody is connected yet.", "Пока ни с кем нет связи.")
+            } else if t.state == StateName::Seeding {
                 L(
                     "No one has connected yet. The trackers share our address: peers come when someone starts downloading.",
                     "Пока никто не подключился. Трекеры раздают наш адрес: пиры приходят, когда кто-то начинает качать.",
@@ -1487,7 +1530,7 @@ impl DetailsView {
                 .child(ui::note(text, p).mt_0())
                 .into_any_element();
         }
-        let has_w = if narrow { 40. } else { 64. };
+        let has_w = if narrow { 40. } else { 34. * text_scale() + 5. + 24. };
         let th = |s: &str, w: Option<f32>| {
             div()
                 .when_some(w, |d, w| d.w(px(w)).flex_shrink_0().flex().justify_end())
@@ -1512,77 +1555,19 @@ impl DetailsView {
                         L("We send ↑", "Отдаём ↑")
                     },
                     Some(76.),
-                ))
-                .when(!tight, |d| d.child(div().w(px(24.)).flex_shrink_0())),
+                )),
         );
+        // Two lines: who, how much it has and how fast it is; under it where it is and how much
+        // came or went in all. The rest (the port, the host's name, the transport, the flags) is
+        // in the address's hint, and what can be done with it under a right click.
         let rows = self.peer_list(&shown, 46., window, cx, |i, x, cx| {
             let live = x.state == "live";
-            // TCP as is, uTP in its own spelling.
-            let kind = x
-                .conn_kind
-                .as_deref()
-                .map(|k| {
-                    if k.eq_ignore_ascii_case("utp") {
-                        "uTP".to_owned()
-                    } else {
-                        k.to_uppercase()
-                    }
-                })
-                .unwrap_or_default();
-            let mut second = div()
-                .flex()
-                .items_center()
-                .gap(px(4.))
-                .min_w_0()
-                .text_size(theme::fs(11.))
-                .text_color(p.text_3);
-            // The lock's place is kept on every line, so the addresses start in one column; the
-            // transport stays whole after an address cut short.
-            second = second.child(if x.encrypted {
-                theme::svg_icon("lock-keyhole", 12., p.green).into_any_element()
-            } else {
-                div().w(px(10.)).flex_shrink_0().into_any_element()
-            });
-            if let Some(c) = &x.country {
-                second = second.child(
-                    div()
-                        .id(SharedString::from(format!("panel-cc-{i}")))
-                        .flex_shrink_0()
-                        .font_family(theme::font_mono())
-                        .text_color(p.text_2)
-                        .child(c.clone())
-                        .tooltip(ui::tip(super::peer_extra::country_tip(c))),
-                );
-            }
-            second = second
-                .child(
-                    div()
-                        .id(SharedString::from(format!("panel-addr-{i}")))
-                        .min_w_0()
-                        .truncate()
-                        .font_family(theme::font_mono())
-                        .child(x.host.clone().unwrap_or_else(|| x.addr.clone()))
-                        .tooltip(ui::tip(peer_tip(&x))),
-                )
-                // A narrow column gives the address the room (the tooltip names the transport).
-                .when(!kind.is_empty() && !narrow, |d| {
-                    d.child(
-                        div()
-                            .flex_shrink_0()
-                            .whitespace_nowrap()
-                            .font_family(theme::font_mono())
-                            .child(format!("· {kind}")),
-                    )
-                });
-            // The column has no room for the flags beside the address: they, the relevance,
-            // the contribution and the files are in the address's tooltip.
             let who = match &x.client {
                 Some(c) => div().truncate().text_color(p.text).child(c.clone()),
-                None => div().truncate().text_color(p.text_3).child(if tight {
-                    L("no name", "без имени")
-                } else {
-                    L("client didn't say", "клиент не назвался")
-                }),
+                None => div()
+                    .truncate()
+                    .text_color(p.text_3)
+                    .child(L("no name", "без имени")),
             };
             let has = x.progress.unwrap_or(0.).clamp(0., 1.);
             let (now, total) = if intake {
@@ -1590,75 +1575,12 @@ impl DetailsView {
             } else {
                 (x.up_bps, x.uploaded_bytes)
             };
-            let addr = x.addr.clone();
-            let (ban_hover, ban_fg) = (p.raise_2, p.red);
-            let menu_peer = x.clone();
-            let total = div()
-                .flex_shrink_0()
-                .text_size(theme::fs(11.))
-                .text_color(p.text_3)
-                .child(if total > 0 { bytes(total) } else { String::new() });
-            let (beside, under) = if tight {
-                let line = div().flex().items_center().gap(px(8.)).font_features(theme::tnum());
-                (None, Some(line.child(second.flex_1()).child(total)))
-            } else {
-                (Some((second, total)), None)
-            };
-            let (second, total) = beside.unzip();
-            let ban = (!tight).then(|| {
-                div()
-                    .id(SharedString::from(format!("panel-ban-{i}")))
-                    .w(px(24.))
-                    .h(px(24.))
-                    .flex_shrink_0()
-                    .rounded(theme::r(6.))
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .text_color(p.text_3)
-                    .opacity(0.)
-                    // An I2P peer has no IP address to ban: the place stays empty.
-                    .when(!addr.ends_with(".b32.i2p"), |d| d
-                    .group_hover(SharedString::from(format!("panel-peer-{i}")), |s| {
-                        s.opacity(1.)
-                    })
-                    .hover(move |s| s.bg(ban_hover).text_color(ban_fg))
-                    .cursor_pointer()
-                    .child(theme::icon_inherit(glyph::BAN_PEER, 12.))
-                    .tooltip(ui::tip(l2(
-                        format!("Ban {addr}"),
-                        format!("Заблокировать {addr}"),
-                    )))
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        let a = addr.clone();
-                        let ok = l2(
-                            format!("Banned {a}. Unban it in Settings → Privacy."),
-                            format!(
-                                "{a} заблокирован. Снять блокировку — в настройках, «Приватность»."
-                            ),
-                        );
-                        this.fire_then_toast(
-                            L("Couldn't ban the peer", "Не удалось заблокировать пира"),
-                            move |b| b.ban_peer(&a),
-                            ok,
-                            cx,
-                        );
-                    })))
-            });
-            let line = div()
+            let first = div()
                 .flex()
                 .items_center()
                 .gap(px(8.))
-                .child(
-                    div()
-                        .flex_1()
-                        .min_w_0()
-                        .flex()
-                        .flex_col()
-                        .gap(px(1.))
-                        .child(who)
-                        .children(second),
-                )
+                .font_features(theme::tnum())
+                .child(who.flex_1().min_w_0())
                 .child(
                     div()
                         .w(px(has_w))
@@ -1668,7 +1590,6 @@ impl DetailsView {
                         .justify_end()
                         .gap(px(5.))
                         .text_size(theme::fs(11.5))
-                        .font_features(theme::tnum())
                         .text_color(p.text_2)
                         .when(!narrow, |d| {
                             d.child(
@@ -1677,12 +1598,14 @@ impl DetailsView {
                                     .flex_shrink_0(),
                             )
                         })
+                        // One width for all, so the bars stand under each other.
                         .child(
                             div()
+                                .w(px(34. * text_scale()))
                                 .flex_shrink_0()
-                                .whitespace_nowrap()
                                 .flex()
                                 .justify_end()
+                                .whitespace_nowrap()
                                 .child(percent(f64::from(has))),
                         ),
                 )
@@ -1691,21 +1614,53 @@ impl DetailsView {
                         .w(px(76.))
                         .flex_shrink_0()
                         .flex()
-                        .flex_col()
-                        .items_end()
-                        .font_features(theme::tnum())
-                        .child(if now > 0 {
-                            speed(now)
-                        } else {
-                            "—".to_owned()
-                        })
-                        .children(total),
+                        .justify_end()
+                        .whitespace_nowrap()
+                        // Nothing in place of nothing: a column of dashes reads as data.
+                        .children((now > 0).then(|| speed(now))),
+                );
+            // The lock's place is kept on every line, so the addresses start in one column.
+            let lock = if x.encrypted {
+                theme::svg_icon("lock-keyhole", 12., p.green).into_any_element()
+            } else {
+                div().w(px(10.)).flex_shrink_0().into_any_element()
+            };
+            let country = x.country.as_ref().map(|c| {
+                div()
+                    .id(SharedString::from(format!("panel-cc-{i}")))
+                    .flex_shrink_0()
+                    .font_family(theme::font_mono())
+                    .text_color(p.text_2)
+                    .child(c.clone())
+                    .tooltip(ui::tip(super::peer_extra::country_tip(c)))
+            });
+            let second = div()
+                .flex()
+                .items_center()
+                .gap(px(4.))
+                .text_size(theme::fs(11.))
+                .text_color(p.text_3)
+                .font_features(theme::tnum())
+                .child(lock)
+                .children(country)
+                .child(
+                    div()
+                        .id(SharedString::from(format!("panel-addr-{i}")))
+                        .debug_selector(move || format!("panel-addr-{i}"))
+                        .flex_1()
+                        .min_w_0()
+                        .truncate()
+                        .font_family(theme::font_mono())
+                        .child(shown_address(&x))
+                        .tooltip(ui::tip(peer_tip(&x))),
                 )
-                .children(ban);
+                .children((total > 0).then(|| {
+                    div().flex_shrink_0().whitespace_nowrap().child(bytes(total))
+                }));
+            let menu_peer = x.clone();
             div()
                 .id(SharedString::from(format!("panel-peer-{i}")))
                 .debug_selector(move || format!("panel-peer-{i}"))
-                .group(SharedString::from(format!("panel-peer-{i}")))
                 .on_mouse_down(
                     MouseButton::Right,
                     cx.listener(move |this, ev: &MouseDownEvent, _, cx| {
@@ -1721,8 +1676,8 @@ impl DetailsView {
                 .flex()
                 .flex_col()
                 .gap(px(1.))
-                .child(line)
-                .children(under)
+                .child(first)
+                .child(second)
                 .into_any_element()
         });
         body.child(head)
@@ -1756,6 +1711,7 @@ impl DetailsView {
     fn panel_overview(
         &mut self,
         t: &Torrent,
+        cause: Option<&crate::why::Why>,
         p: &Palette,
         window: &Window,
         cx: &mut Context<Self>,
@@ -1764,10 +1720,12 @@ impl DetailsView {
         let downloading = !air && !t.finished;
         let mut body = div().px(px(16.)).pt(px(14.)).pb(px(18.)).flex().flex_col();
         if let Some(e) = &t.error {
-            // What went wrong, and under it the two ways out: the folder, a new check.
-            let mend = self.mend_buttons(t, p, cx);
+            // What went wrong. The way out its error names is the wide button below.
+            let again = self.mend_buttons(t, false, p, cx);
+            let room = self.room_wanted(t, cx);
             body = body.child(
                 div()
+                    .debug_selector(|| "panel-error".into())
                     .mb(px(14.))
                     .py(px(9.))
                     .px(px(12.))
@@ -1776,15 +1734,21 @@ impl DetailsView {
                     .flex()
                     .flex_col()
                     .gap(px(9.))
+                    .text_size(theme::fs(12.5))
+                    .line_height(theme::fs(17.))
                     .child(
                         div()
-                            .text_color(p.red)
-                            .text_size(theme::fs(12.5))
-                            .line_height(theme::fs(17.))
-                            .child(crate::present::engine_text(e)),
+                            .flex()
+                            .flex_col()
+                            .gap(px(2.))
+                            .child(div().text_color(p.red).child(crate::present::engine_text(e)))
+                            .children(room.map(|r| div().text_color(p.text_2).child(r))),
                     )
-                    .child(mend),
+                    .child(again),
             );
+        }
+        if let Some(cause) = cause {
+            body = body.child(div().mb(px(14.)).child(self.why_plate(t, cause, false, p, cx)));
         }
         // The wide button below downloads the rest: the plate offers another folder.
         if let Some(plate) = self.found_plate(t, false, p, cx) {
@@ -1796,31 +1760,32 @@ impl DetailsView {
             first = false;
             v
         };
-        let some_pieces = self.haves.as_ref().is_some_and(|h| h.bits.iter().any(|b| *b > 0));
-        if self.shows_pieces(t) && (some_pieces || Self::at_work(t)) {
-            body = body.child(
-                sec_with(
-                    L("Pieces", "Куски"),
-                    Some(Explain::new("pn-pieces", &[Term::Piece], p)),
-                    None,
-                    top(),
-                    p,
-                )
-                    .child(self.piece_map_of(t, p))
-                    .children(self.availability_block(t, p)),
-            );
+        // What a person comes for first, the technical facts last. A download: how it goes and
+        // where it lies. A film that is here: where it lies. A release in Air: its copies.
+        let chart = self.has_chart(t, Self::at_work(t));
+        if !downloading && !air {
+            body = body.child(self.panel_where(t, p, top(), cx));
         }
-        if !downloading {
+        if air {
             body = body.child(self.panel_miles(t, p, top(), cx));
         }
-        if Self::at_work(t) || self.moved_lately(t, cx) {
-            body = body.child(self.panel_chart(t, p, top(), cx));
+        if chart {
+            body = body.child(self.panel_chart(t, p, top(), window, cx));
         }
-        body = body.child(self.panel_facts(t, p, top(), window, cx));
-        body = body.child(self.panel_where(t, p, top(), cx));
-        if self.info.is_some() {
-            body = body.child(self.panel_about(t, p, top(), cx));
+        if downloading {
+            body = body.child(self.panel_where(t, p, top(), cx));
+        } else if !air {
+            body = body.child(self.panel_miles(t, p, top(), cx));
         }
+        body = body.child(self.panel_facts(t, p, top(), cx));
+        if air {
+            body = body.child(self.panel_where(t, p, top(), cx));
+        }
+        let some_pieces = self.haves.as_ref().is_some_and(|h| h.bits.iter().any(|b| *b > 0));
+        if self.shows_pieces(t) && (some_pieces || Self::at_work(t)) {
+            body = body.child(self.panel_pieces(t, p, top()));
+        }
+        body = body.child(self.panel_about(t, p, top(), cx));
         body.children(self.comment_menu_layer(window, p, cx))
             .into_any_element()
     }
@@ -2104,363 +2069,25 @@ impl DetailsView {
             .into_any_element()
     }
 
-    /// Whether the chart has anything to show at any of its spans.
-    fn moved_lately(&self, t: &Torrent, cx: &Context<Self>) -> bool {
-        if t.kind == Kind::Intake && !t.finished {
-            self.model
-                .read(cx)
-                .received
-                .get(&t.info_hash)
-                .is_some_and(|r| r.minutes(unix_now()).0.iter().any(|v| *v > 0))
-        } else {
-            t.uploaded_bytes > 0
-        }
-    }
-
-    /// The upload by the minute (the half hour), the hour (the day), the quarter of a day (the
-    /// week) or the day (the month).
-    fn panel_chart(
-        &self,
-        t: &Torrent,
-        p: &Palette,
-        top: f32,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
-        // A download still fetching shows what came in (the window's own count, minute by
-        // minute: the engine counts the hours of uploads only); after 100 %, what went out.
-        let receiving = t.kind == Kind::Intake && !t.finished;
-        let span = if receiving { ChartSpan::HalfHour } else { self.chart };
-        let (day, long) = (
-            span == ChartSpan::Day,
-            matches!(span, ChartSpan::Week | ChartSpan::Month),
-        );
-        let now = unix_now();
-        // The quarter of a day, or the day, a bar of the long charts is (local, since 1970).
-        let days = self.days.as_ref().filter(|_| long);
-        let last_bar = days.map_or(0, |d| if span == ChartSpan::Week { d.end } else { d.end / 4 });
-        let mut counted = 30;
-        let mut vals: Vec<u64> = if receiving {
-            let (v, c) = self
-                .model
-                .read(cx)
-                .received
-                .get(&t.info_hash)
-                .map_or((vec![0; 30], 0), |r| r.minutes(now));
-            counted = c;
-            v
-        } else if day {
-            t.up_hours.clone()
-        } else if long {
-            days.map(|d| long_bars(d, span)).unwrap_or_default()
-        } else {
-            self.minutes.clone().unwrap_or_default()
-        };
-        if span == ChartSpan::HalfHour && !receiving {
-            // A torrent added within the half hour: the minutes before it belong to an earlier
-            // life of the same torrent (removed and added again), not to this one.
-            let n = vals.len();
-            for (i, v) in vals.iter_mut().enumerate() {
-                let ends = now.saturating_sub(((n - 1 - i) * 60) as u64);
-                if ends < t.added_unix {
-                    *v = 0;
-                }
-            }
-        }
-        // The four names need about 300 px with the title beside them: in a narrower column they
-        // take a line of their own.
-        let narrow = self.room.is_some_and(|w| w < 305. * text_scale());
-        let seg =
-            |id: &'static str, label: &str, to: ChartSpan, cx: &mut Context<Self>| {
-                let on = span == to;
-                let (hover, raise) = (p.text, p.raise);
-                div()
-                    .id(id)
-                    .debug_selector(move || id.to_owned())
-                    .h(px(22.))
-                    .px(px(if narrow { 2. } else { 8. }))
-                    .when(narrow, |d| d.flex_1().justify_center())
-                    .rounded(theme::r(6.))
-                    .flex()
-                    .items_center()
-                    .text_size(theme::fs(11.5))
-                    .font_weight(FontWeight::MEDIUM)
-                    .whitespace_nowrap()
-                    .cursor_pointer()
-                    .key_stop()
-                    .map(|d| {
-                        if on {
-                            d.bg(raise)
-                                .text_color(p.text)
-                                .shadow(vec![ui::small_shadow(0.08)])
-                        } else {
-                            d.text_color(p.text_2).hover(move |s| s.text_color(hover))
-                        }
-                    })
-                    .child(label.to_owned())
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        this.show_chart(to, cx);
-                    }))
-            };
-        // Hours are counted for uploads only: a download has the half hour.
-        let switch = (!receiving).then(|| {
-            div()
-                .flex()
-                .p(px(2.))
-                .gap(px(1.))
-                .rounded(theme::r(8.))
-                .bg(p.raise_2)
-                .child(seg("panel-span-30", L("30 min", "30 мин"), ChartSpan::HalfHour, cx))
-                .child(seg("panel-span-day", L("Day", "Сутки"), ChartSpan::Day, cx))
-                .child(seg("panel-span-week", L("Week", "Неделя"), ChartSpan::Week, cx))
-                .child(seg("panel-span-month", L("Month", "Месяц"), ChartSpan::Month, cx))
-                .into_any_element()
-        });
-        let title = if receiving {
-            L("Download", "Приём")
-        } else {
-            L("Upload", "Отдача")
-        };
-        let sec = if narrow {
-            sec(title, None, top, p).children(switch)
-        } else {
-            sec(title, switch, top, p)
-        };
-        if vals.is_empty() {
-            let text = if day {
-                L(
-                    "The hours appear once the engine has counted some.",
-                    "Часы появятся, когда движок их насчитает.",
-                )
-            } else {
-                L("Loading…", "Загружаем…")
-            };
-            return sec.child(ui::note(text, p).mt_0()).into_any_element();
-        }
-        let max = vals.iter().copied().max().unwrap_or(0).max(1) as f64;
-        let n = vals.len();
-        let soft = meters::ink_soft(p);
-        let peak = vals
-            .iter()
-            .enumerate()
-            .max_by_key(|(_, v)| **v)
-            .map(|(i, _)| i)
-            .filter(|&i| vals[i] > 0);
-        // The engine counts whole hours of the clock (unix time) and minutes back from the last
-        // second it saw: the labels say exactly those spans, in local time.
-        let label_of = |i: usize| -> String {
-            if long {
-                long_label(last_bar.saturating_sub((n - 1 - i) as u64), span)
-            } else if day {
-                let back = (n - 1 - i) as u64;
-                let start = (now / 3600).saturating_sub(back) * 3600;
-                let (s, e) = (local(start), local(start + 3600));
-                format!(
-                    "{:02}:{:02}–{:02}:{:02}",
-                    s.hour(),
-                    s.minute(),
-                    e.hour(),
-                    e.minute()
-                )
-            } else if i + 1 == n {
-                L("the last minute", "последняя минута").to_owned()
-            } else {
-                let m = n - 1 - i;
-                l2(
-                    format!("{m}–{} min ago", m + 1),
-                    format!("{m}–{} мин назад", m + 1),
-                )
-            }
-        };
-        let mut bars = div()
-            .h(px(CHART_H))
-            .flex()
-            .items_end()
-            .gap(px(if day || span == ChartSpan::Week { 3. } else { 2. }));
-        for (i, &v) in vals.iter().enumerate() {
-            let h = if v == 0 {
-                2.
-            } else {
-                ((v as f64 / max).sqrt() * f64::from(CHART_H - 2.)).max(3.) as f32
-            };
-            let tip = if v == 0 {
-                l2(
-                    format!("{}: quiet", label_of(i)),
-                    format!("{}: тихо", label_of(i)),
-                )
-            } else {
-                format!("{}: {}", label_of(i), bytes(v))
-            };
-            bars = bars.child(
-                div()
-                    .id(SharedString::from(format!("panel-bar-{i}")))
-                    .debug_selector(move || format!("panel-bar-{i}"))
-                    .flex_1()
-                    .h(px(h))
-                    .rounded_t(px(if v == 0 { 1. } else { 2. }))
-                    .when(v == 0, |d| d.rounded(px(1.)))
-                    .bg(if v == 0 {
-                        p.piece_miss
-                    } else if Some(i) == peak {
-                        p.text
-                    } else {
-                        soft
-                    })
-                    .tooltip(ui::tip(tip)),
-            );
-        }
-        let axis_label = |s: String| div().child(s);
-        let axis = if long {
-            let first = |i: usize| {
-                let date = bar_start(last_bar.saturating_sub((n - 1 - i) as u64), span).date();
-                format!("{}\u{a0}{}", date.day(), crate::format::month_short(date))
-            };
-            vec![
-                axis_label(first(0)),
-                axis_label(first(n / 2)),
-                axis_label(L("today", "сегодня").into()),
-            ]
-        } else if day {
-            let first = label_of(0);
-            let first = first.split('–').next().unwrap_or("").to_owned();
-            let mid = label_of(n / 2);
-            let mid = mid.split('–').next().unwrap_or("").to_owned();
-            vec![
-                axis_label(first),
-                axis_label(mid),
-                axis_label(L("now", "сейчас").into()),
-            ]
-        } else {
-            vec![
-                axis_label(L("30 min ago", "30 мин назад").into()),
-                axis_label("15".into()),
-                axis_label(L("now", "сейчас").into()),
-            ]
-        };
-        let total: u64 = vals.iter().sum();
-        let cap = if receiving && (total == 0 || counted < 30) {
-            // The window counts only while it is open.
-            match (total, lang()) {
-                (0, Lang::En) if counted <= 1 => {
-                    "Counting from this minute, while the window is open".to_owned()
-                }
-                (0, Lang::Ru) if counted <= 1 => {
-                    "Считаем с этой минуты, пока окно открыто".to_owned()
-                }
-                (0, Lang::En) => "Nothing has come in yet".to_owned(),
-                (0, Lang::Ru) => "Пока ничего не пришло".to_owned(),
-                (_, Lang::En) => format!(
-                    "{} in {counted} min, since the window opened",
-                    bytes(total)
-                ),
-                (_, Lang::Ru) => format!("{} за {counted} мин, с открытия окна", bytes(total)),
-            }
-        } else if let Some(d) = days {
-            long_caption(d, span, t.added_unix, now, total, peak.map(&label_of))
-        } else if total == 0 {
-            if day {
-                L(
-                    "Nothing went out in the last day",
-                    "За сутки ничего не ушло",
-                )
-                .to_owned()
-            } else {
-                L(
-                    "Nothing went out in the last half hour",
-                    "За полчаса ничего не ушло",
-                )
-                .to_owned()
-            }
-        } else if day {
-            let at = peak
-                .map(|i| label_of(i).split('–').next().unwrap_or("").to_owned())
-                .unwrap_or_default();
-            l2(
-                format!("{} in the last day, most at {at}", bytes(total)),
-                format!("За сутки {}, больше всего в {at}", bytes(total)),
-            )
-        } else {
-            // The bar drawn darker is the busiest minute: the caption says which it is.
-            match peak.map(&label_of) {
-                Some(at) => l2(
-                    format!("{} in the last 30 minutes, most {at}", bytes(total)),
-                    format!("За 30 минут {}, больше всего — {at}", bytes(total)),
-                ),
-                None => l2(
-                    format!("{} in the last 30 minutes", bytes(total)),
-                    format!("За 30 минут {}", bytes(total)),
-                ),
-            }
-        };
-        sec.child(
-            div()
-                .flex()
-                .flex_col()
-                .gap(px(6.))
-                .child(bars)
-                .child(
-                    div()
-                        .flex()
-                        .justify_between()
-                        .text_size(theme::fs(10.5))
-                        .text_color(p.text_3)
-                        .font_features(theme::tnum())
-                        .children(axis),
-                )
-                .child(
-                    div()
-                        .text_size(theme::fs(12.))
-                        .text_color(p.text_2)
-                        .font_features(theme::tnum())
-                        .child(cap),
-                ),
-        )
-        .into_any_element()
-    }
-
-    /// Another span of the panel's chart; the long ones are asked of the engine at once.
-    fn show_chart(&mut self, span: ChartSpan, cx: &mut Context<Self>) {
-        self.chart = span;
-        if matches!(span, ChartSpan::Week | ChartSpan::Month) && self.days.is_none() {
-            self.restart(cx);
-        }
-        cx.notify();
-    }
-
     /// The facts the top does not already say.
     fn panel_facts(
         &self,
         t: &Torrent,
         p: &Palette,
         top: f32,
-        window: &Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let now = unix_now();
         // What it has of how much, its share and the time left stand at the top of the panel.
         let mut items: Vec<AnyElement> = Vec::new();
         // qBittorrent's Availability: the copies the connected peers hold between them.
-        // A download has it at the bar under its pieces.
-        let at_bar =
-            self.shows_pieces(t) && self.extra.avail.as_ref().is_some_and(|c| !c.is_empty());
-        if let Some(a) = t.availability.filter(|_| !at_bar) {
+        // A download has them under its pieces.
+        if let Some(a) = t.availability.filter(|_| !self.shows_pieces(t)) {
             items.push(
                 row_with(
                     L("Availability", "Доступность"),
                     Some(Explain::new("pn-avail-fact", &[Term::Availability], p)),
                     super::peer_extra::copies_text(a),
-                    p,
-                )
-                .into_any_element(),
-            );
-        }
-        if t.selected_bytes != t.total_bytes {
-            items.push(
-                row(
-                    L("Chosen", "Выбрано"),
-                    l2(
-                        format!("{} of {}", bytes(t.selected_bytes), bytes(t.total_bytes)),
-                        format!("{} из {}", bytes(t.selected_bytes), bytes(t.total_bytes)),
-                    ),
                     p,
                 )
                 .into_any_element(),
@@ -2503,11 +2130,12 @@ impl DetailsView {
             items.push(
                 row(
                     L("Tracker", "Трекер"),
+                    // What it said has a line of its own: beside the host it was cut.
                     div()
-                        .id("panel-tracker")
-                        .truncate()
-                        .child(format!("{} · {}", tr.host, tracker_sub(tr)))
-                        .tooltip(ui::tip(format!("{} · {}", tr.host, tracker_sub(tr)))),
+                        .flex()
+                        .flex_col()
+                        .child(tr.host.clone())
+                        .child(div().text_color(p.text_3).child(tracker_sub(tr))),
                     p,
                 )
                 .into_any_element(),
@@ -2526,11 +2154,11 @@ impl DetailsView {
                         .key_stop()
                         .underline()
                         .child(l2(
-                            format!("{bad} not answering — look"),
-                            format!("Не отвечают: {bad} — посмотреть"),
+                            format!("{bad} not answering. Show"),
+                            format!("Не отвечают: {bad}. Показать"),
                         ))
                         .on_click(
-                            cx.listener(|this, _, _, cx| this.panel_to(DetailsTab::Trackers, cx)),
+                            cx.listener(|this, _, _, cx| this.turn_to(DetailsTab::Trackers, cx)),
                         ),
                     p,
                 )
@@ -2561,14 +2189,141 @@ impl DetailsView {
                 row(L("Seeding for", "Раздаётся"), duration(t.seeding_secs), p).into_any_element(),
             );
         }
-        let mut s = sec(L("Torrent", "Раздача"), None, top, p).child(rows(items, p));
         if t.kind == Kind::Intake {
-            s = s.child(self.render_ratio(t, p, window, cx));
+            items.push(self.seed_to_row(t, p, cx));
         }
-        s.into_any_element()
+        sec(L("Torrent", "Раздача"), None, top, p).child(rows(items, p)).into_any_element()
     }
 
-    /// Where it lies: the folder, the single file, the hash, the links.
+    /// The pieces it has, and what the connected peers have of them, in words; where some piece is
+    /// rare, the bar that shows which.
+    fn panel_pieces(&self, t: &Torrent, p: &Palette, top: f32) -> AnyElement {
+        let help = Explain::new("pn-pieces", &[Term::Piece, Term::Availability], p);
+        let copies = t.availability.filter(|_| t.peers_connected > 0);
+        let said = copies.map(|c| {
+            if c < 1. {
+                l2(
+                    format!("the peers together have {}", percent(f64::from(c))),
+                    format!("у пиров вместе {}", percent(f64::from(c))),
+                )
+            } else {
+                let n = c.floor() as u64;
+                let of = count(n, ["copy", "copies"], ["копия", "копии", "копий"]);
+                l2(format!("the peers have {of} of each"), format!("у пиров {of} каждого"))
+            }
+        });
+        let rare = copies.is_some_and(|c| c < 2.);
+        sec_with(L("Pieces", "Куски"), Some(help), None, top, p)
+            .child(self.piece_map_of(t, said, p))
+            .children(rare.then(|| self.availability_bar(p)).flatten())
+            .into_any_element()
+    }
+
+    /// What a download on a full disk still needs against what is free there.
+    fn room_wanted(&self, t: &Torrent, cx: &mut Context<Self>) -> Option<String> {
+        if !crate::views::fixes::disk_full(t) {
+            return None;
+        }
+        let free = self.model.update(cx, |m, cx| m.free_space_of(&t.folder, cx))?;
+        let disk = crate::views::fixes::disk_of(&t.folder);
+        let (free, need) = (bytes(free), bytes(t.selected_bytes.saturating_sub(t.progress_bytes)));
+        Some(l2(
+            format!("{free} is free on disk {disk}, and {need} is still to come."),
+            format!("На диске {disk} свободно {free}, а скачать осталось {need}."),
+        ))
+    }
+
+    /// How far it is seeded after the download, changed right there.
+    fn seed_to_row(&self, t: &Torrent, p: &Palette, cx: &mut Context<Self>) -> AnyElement {
+        let steps = [(Some(1.), "1×"), (Some(2.), "2×"), (Some(3.), "3×"), (None, "∞")];
+        let same = |a: Option<f32>, b: Option<f32>| match (a, b) {
+            (None, None) => true,
+            (Some(a), Some(b)) => (a - b).abs() < 1e-3,
+            _ => false,
+        };
+        let mut seg = ui::seg(p);
+        for (i, (to, label)) in steps.into_iter().enumerate() {
+            let h = t.info_hash.clone();
+            let mut b = ui::seg_button(
+                SharedString::from(format!("panel-ratio-{i}")),
+                label,
+                same(t.ratio_limit, to),
+                p,
+            )
+            .debug_selector(move || format!("panel-ratio-{i}"))
+            .on_click(cx.listener(move |this, _, _, cx| {
+                let h = h.clone();
+                this.fire(
+                    L("Couldn't change the ratio limit", "Не удалось сменить предел раздачи"),
+                    move |b| b.set_ratio(&h, to),
+                    cx,
+                );
+            }));
+            if to.is_none() {
+                b = b.tooltip(ui::tip(L("no limit", "без предела")));
+            }
+            seg = seg.child(b);
+        }
+        // Another limit than these (its own, 0) is said in words over them.
+        let own = (!steps.iter().any(|s| same(s.0, t.ratio_limit)))
+            .then(|| super::many::seed_to(t.ratio_limit));
+        let value = div()
+            .debug_selector(|| "panel-seed-seg".into())
+            .flex()
+            .flex_col()
+            .gap(px(4.))
+            .children(own)
+            .child(seg.w_full());
+        let label = div()
+            .debug_selector(|| "panel-seed-label".into())
+            .flex_shrink_0()
+            .text_color(p.text_2)
+            .child(L("Seed up to", "Раздавать до"));
+        let row = div()
+            .debug_selector(|| "panel-seed-to".into())
+            .py(px(6.))
+            .border_b_1()
+            .border_color(p.line)
+            .text_size(theme::fs(12.5));
+        if self.tight() {
+            row.flex().flex_col().gap(px(6.)).child(label).child(value).into_any_element()
+        } else {
+            row.flex()
+                .items_center()
+                .gap(px(12.))
+                .child(label.w(px(label_w())))
+                .child(value.flex_1().min_w_0())
+                .into_any_element()
+        }
+    }
+
+    /// How many files it has and how many of them are wanted; a press opens them.
+    fn files_row(
+        &self,
+        t: &Torrent,
+        files: &[crate::api::FileRow],
+        p: &Palette,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let (all, wanted) = (files.len(), files.iter().filter(|f| f.included).count());
+        let mut said = if wanted == all {
+            count(all as u64, ["file", "files"], ["файл", "файла", "файлов"])
+        } else {
+            l2(format!("{wanted} of {all} chosen"), format!("выбрано {wanted} из {all}"))
+        };
+        if t.selected_bytes != t.total_bytes {
+            let (a, b) = (bytes(t.selected_bytes), bytes(t.total_bytes));
+            said += &l2(format!(" · {a} of {b}"), format!(" · {a} из {b}"));
+        }
+        let open = ib("panel-to-files".into(), "chevron-right", L("Show the files", "Показать файлы"), p)
+            .debug_selector(|| "panel-to-files".into())
+            .on_click(cx.listener(|this, _, _, cx| this.turn_to(DetailsTab::Files, cx)))
+            .into_any_element();
+        let value = div().text_color(p.text).font_features(theme::tnum()).child(said);
+        line(L("Files", "Файлы"), value.into_any_element(), vec![open], self.tight(), p)
+    }
+
+    /// Where it lies: the folder, and its file, or how many there are.
     fn panel_where(
         &self,
         t: &Torrent,
@@ -2576,54 +2331,12 @@ impl DetailsView {
         top: f32,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        // In a column this narrow the label stands over its line: beside it two letters of the
-        // folder were left.
+        let (f1, f2) = (t.folder.clone(), t.folder.clone());
         let tight = self.tight();
-        let line = |label: &str, value: AnyElement, buttons: Vec<AnyElement>| {
-            let label = div().flex_shrink_0().text_color(p.text_2).child(label.to_owned());
-            let value = div().flex_1().min_w_0().child(value);
-            let line = div()
-                .min_h(px(36.))
-                .py(px(4.))
-                .border_b_1()
-                .border_color(p.line)
-                .text_size(theme::fs(12.5));
-            if tight {
-                line.flex().flex_col().child(label).child(
-                    div().flex().items_center().gap(px(10.)).child(value).children(buttons),
-                )
-            } else {
-                line.flex()
-                    .items_center()
-                    .gap(px(10.))
-                    .child(label.w(px(label_w())))
-                    .child(value)
-                    .children(buttons)
-            }
-            .into_any_element()
-        };
-        let mono = |id: &str, s: String| {
-            div()
-                .id(SharedString::from(id.to_owned()))
-                .truncate()
-                .font_family(theme::font_mono())
-                .text_size(theme::fs(11.5))
-                .text_color(p.text)
-                .child(s.clone())
-                .tooltip(ui::tip(s))
-                .into_any_element()
-        };
-        let (f1, f2, h1, h2, h3) = (
-            t.folder.clone(),
-            t.folder.clone(),
-            t.info_hash.clone(),
-            t.info_hash.clone(),
-            t.info_hash.clone(),
-        );
-        let (folder, name) = (t.folder.clone(), t.name.clone());
+        let line = |label: &str, value, buttons| line(label, value, buttons, tight, p);
         let mut items = vec![line(
             L("Folder", "Папка"),
-            mono("panel-folder-path", t.folder.clone()),
+            mono("panel-folder-path", t.folder.clone(), p),
             vec![
                 ib(
                     "panel-reveal".into(),
@@ -2679,9 +2392,24 @@ impl DetailsView {
                 Vec::new(),
             ));
         }
+        if let Some(files) = self.files.as_ref().filter(|f| f.len() > 1) {
+            items.push(self.files_row(t, files, p, cx));
+        }
+        sec(L("Where it lies", "Где лежит"), None, top, p)
+            .child(rows(items, p))
+            .into_any_element()
+    }
+
+    /// The technical rest: the hash, the links and the facts of the .torrent file.
+    fn panel_about(&self, t: &Torrent, p: &Palette, top: f32, cx: &mut Context<Self>) -> AnyElement {
+        let (h1, h2, h3) = (t.info_hash.clone(), t.info_hash.clone(), t.info_hash.clone());
+        let (folder, name) = (t.folder.clone(), t.name.clone());
+        let tight = self.tight();
+        let line = |label: &str, value, buttons| line(label, value, buttons, tight, p);
+        let mut items: Vec<AnyElement> = Vec::new();
         items.push(line(
             L("Hash", "Хеш"),
-            mono("panel-hash", t.info_hash.clone()),
+            mono("panel-hash", t.info_hash.clone(), p),
             vec![
                 ib(
                     "panel-copy-hash".into(),
@@ -2728,17 +2456,10 @@ impl DetailsView {
                 .into_any_element(),
             ],
         ));
-        sec(L("Where it lies", "Где лежит"), None, top, p)
-            .child(rows(items, p))
-            .into_any_element()
-    }
-
-    /// The facts of the .torrent file.
-    fn panel_about(&self, t: &Torrent, p: &Palette, top: f32, cx: &mut Context<Self>) -> AnyElement {
+        let title = L("About the torrent", "О торренте");
         let Some(info) = &self.info else {
-            return div().into_any_element();
+            return sec(title, None, top, p).child(rows(items, p)).into_any_element();
         };
-        let mut items: Vec<AnyElement> = Vec::new();
         if let Some(at) = info.creation_unix {
             let d = local(at);
             items.push(
@@ -2785,21 +2506,10 @@ impl DetailsView {
                 .into_any_element(),
             );
         }
-        items.push(
-            row(
-                L("Private", "Закрытый"),
-                if info.private {
-                    L(
-                        "yes: no DHT and no peer exchange",
-                        "да: без DHT и обмена пирами",
-                    )
-                } else {
-                    L("no", "нет")
-                },
-                p,
-            )
-            .into_any_element(),
-        );
+        if info.private {
+            let what = L("yes: no DHT and no peer exchange", "да: без DHT и обмена пирами");
+            items.push(row(L("Private", "Закрытый"), what, p).into_any_element());
+        }
         for (k, v) in super::v2::v2_facts(&t.info_hash, info) {
             items.push(row(k, v, p).into_any_element());
         }
@@ -2821,9 +2531,19 @@ impl DetailsView {
                     .into_any_element(),
             );
         }
-        sec(L("The .torrent file", "Файл .torrent"), None, top, p)
-            .child(rows(items, p))
-            .into_any_element()
+        sec(title, None, top, p).child(rows(items, p)).into_any_element()
+    }
+}
+
+/// The address of a peer without its port, which tells nobody anything (the hint has it): whole
+/// where the host's name was cut. An I2P peer goes by the short form of its name.
+fn shown_address(x: &crate::api::PeerDetail) -> String {
+    if x.addr.ends_with(".b32.i2p") {
+        return x.host.clone().unwrap_or_else(|| x.addr.clone());
+    }
+    match x.addr.parse::<std::net::SocketAddr>() {
+        Ok(at) => at.ip().to_string(),
+        Err(_) => x.addr.clone(),
     }
 }
 
@@ -2831,7 +2551,7 @@ impl DetailsView {
 /// their own columns (relevance, contribution, files, flags).
 fn peer_tip(x: &crate::api::PeerDetail) -> String {
     use super::peer_extra::{files_text, pct1};
-    // The transport too: a narrow column leaves it off the line.
+    // The transport too: the line leaves it out.
     let mut lines = vec![match x.conn_kind.as_deref() {
         Some(k) if k.eq_ignore_ascii_case("utp") => format!("{} · uTP", x.addr),
         Some(k) => format!("{} · {}", x.addr, k.to_uppercase()),
@@ -2863,26 +2583,60 @@ fn peer_tip(x: &crate::api::PeerDetail) -> String {
     lines.join("\n")
 }
 
-/// Chooses the panel tab density level for available horizontal `room`:
-/// 0 full (12.5px + marks), 1 tight (12.5px + bang), 2 compact text (11.5px, 6px gap, 12px pad),
-/// 3 icons + active tab name, 4 all icons.
-fn panel_tabs_level(full: f32, tight: f32, compact: f32, icons_open: f32, room: f32) -> u8 {
-    if full <= room {
-        0
-    } else if tight <= room {
-        1
-    } else if compact <= room + 8. {
-        2
-    } else if icons_open <= room {
-        3
-    } else {
-        4
+/// How wide the strip of these tabs is with `gap` between them.
+fn strip_width(tabs: &[(DetailsTab, f32)], gap: f32) -> f32 {
+    tabs.iter().map(|t| t.1).sum::<f32>() + gap * tabs.len().saturating_sub(1) as f32
+}
+
+/// The tabs that stay in the strip of a column too narrow for all of them, in the strip's order:
+/// the open one and, of the others, the most wanted that fit beside «Ещё».
+fn tabs_beside_more(
+    tabs: &[(DetailsTab, f32)],
+    open: DetailsTab,
+    gap: f32,
+    more: f32,
+    room: f32,
+) -> Vec<DetailsTab> {
+    /// From the most wanted to the least.
+    const WANTED: [DetailsTab; 7] = [
+        DetailsTab::Overview,
+        DetailsTab::Files,
+        DetailsTab::Options,
+        DetailsTab::Peers,
+        DetailsTab::Trackers,
+        DetailsTab::Journal,
+        DetailsTab::Sources,
+    ];
+    let width = |k: DetailsTab| tabs.iter().find(|t| t.0 == k).map(|t| t.1 + gap);
+    let mut left = room - more - width(open).unwrap_or(0.);
+    let mut kept = vec![open];
+    for k in WANTED.into_iter().filter(|k| *k != open) {
+        if let Some(w) = width(k).filter(|w| *w <= left) {
+            left -= w;
+            kept.push(k);
+        }
     }
+    tabs.iter().map(|t| t.0).filter(|k| kept.contains(k)).collect()
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_peer_goes_by_its_address_without_the_port() {
+        let of = |addr: &str, host: Option<&str>| {
+            shown_address(&crate::api::PeerDetail {
+                addr: addr.into(),
+                host: host.map(Into::into),
+                ..Default::default()
+            })
+        };
+        assert_eq!(of("213.31.170.240:51413", Some("213-31-170-240.pool.example")), "213.31.170.240");
+        assert_eq!(of("[2001:db8::7]:6881", None), "2001:db8::7");
+        assert_eq!(of("cpfrxck5abcqrkq.b32.i2p", Some("cpfrxck5…qrkq.b32.i2p")), "cpfrxck5…qrkq.b32.i2p");
+        assert_eq!(of("odd", None), "odd");
+    }
 
     #[test]
     fn files_have_a_tab_only_when_there_are_several() {
@@ -2896,27 +2650,27 @@ mod tests {
             shown_tabs(Some(1), false)[..2],
             [DetailsTab::Overview, DetailsTab::Journal]
         );
+        assert_eq!(shown_tabs(Some(3), false)[1], DetailsTab::Files, "wanted most after it");
     }
 
+    /// In a narrow column the words stay words: the open tab always, the others by how often
+    /// they are wanted, in the strip's own order.
     #[test]
-    fn compact_tabs_level_and_sources_label() {
-        let _g = crate::i18n::TEST_LOCK.lock();
-        crate::i18n::set_lang(Lang::En);
-        assert_eq!(super::super::panel_tab_name(DetailsTab::Sources), "Sources");
-        assert_eq!(super::super::panel_tab_name(DetailsTab::Options), "Options");
-        crate::i18n::set_lang(Lang::Ru);
-        assert_eq!(
-            super::super::panel_tab_name(DetailsTab::Sources),
-            "Источники"
-        );
-        assert_eq!(super::super::panel_tab_name(DetailsTab::Options), "Опции");
-        crate::i18n::set_lang(Lang::En);
-
-        assert_eq!(panel_tabs_level(380., 360., 335., 250., 400.), 0);
-        assert_eq!(panel_tabs_level(380., 360., 335., 250., 365.), 1);
-        assert_eq!(panel_tabs_level(380., 360., 335., 250., 330.), 2);
-        assert_eq!(panel_tabs_level(380., 360., 335., 250., 280.), 3);
-        assert_eq!(panel_tabs_level(380., 360., 335., 250., 210.), 4);
+    fn what_does_not_fit_goes_under_more() {
+        use DetailsTab::*;
+        let tabs = DetailsTab::SHOWN.map(|k| (k, 50.));
+        // 40 for «Ещё», then 60 for each with its gap.
+        let of = |open, room| tabs_beside_more(&tabs, open, 10., 40., room);
+        assert_eq!(of(Overview, 220.), [Overview, Files, Options]);
+        assert_eq!(of(Overview, 219.), [Overview, Files]);
+        assert_eq!(of(Journal, 220.), [Overview, Files, Journal]);
+        assert_eq!(of(Sources, 100.), [Sources]);
+        assert_eq!(of(Sources, 10.), [Sources], "whatever the room");
+        assert_eq!(of(Overview, 460.).len(), 7);
+        assert_eq!(strip_width(&tabs, 10.), 410.);
+        // A torrent of one file has no such tab, and none stands in for it.
+        let one: Vec<_> = tabs.into_iter().filter(|t| t.0 != Files).collect();
+        assert_eq!(tabs_beside_more(&one, Overview, 10., 40., 220.), [Overview, Peers, Options]);
     }
 
     /// «Ярко только по делу»: the wide button names what it does now, and only a finished

@@ -40,6 +40,9 @@ const RESORT: Duration = Duration::from_secs(5);
 /// The height of Classic's header over the file list.
 const HEAD_H: f32 = 26.;
 
+/// From this many files on there is a box to find one.
+const FILTER_FROM: usize = 20;
+
 /// The panel's room (at 100 % text) below which Tablo's file lines take two lines.
 const TWO_LINES_BELOW: f32 = 420.;
 
@@ -467,83 +470,23 @@ impl DetailsView {
                 .room
                 .is_some_and(|r| r < TWO_LINES_BELOW * super::panel::text_scale());
 
-        let mut head = div()
-            .flex()
-            .when(narrow, |d| d.flex_col().items_start())
-            .when(!narrow, |d| d.items_center())
-            .gap(px(if narrow { 8. } else { 10. }))
-            .px(px(16.))
-            .mb(px(4.))
-            .text_size(crate::theme::fs(12.))
-            .child(
-                div()
-                    .when(!narrow, |d| d.flex_1())
-                    .min_w_0()
-                    .text_size(crate::theme::fs(12.))
-                    .line_height(crate::theme::fs(17.))
-                    .text_color(p.text_3)
-                    .child(if editable && compact {
-                        // The controls of a line come on hover: the hint says where they are.
-                        L(
-                            "Untick what you don't need. Point at a file for its priority, ▶ and renaming, right-click to delete it from the disk.",
-                            "Снимите галочки с ненужного. Приоритет, ▶ и переименование — при наведении на файл, удаление с диска — по правой кнопке.",
-                        )
-                    } else if editable {
-                        L(
-                            "Untick what you don't need — those files won't download. High priority files come first. ▶ plays a file while it downloads. The pencil renames a file or a folder on disk. Right-click a file to delete it from the disk.",
-                            "Снимите галочки с ненужного — эти файлы не будут скачиваться. Файлы с высоким приоритетом качаются первыми. ▶ — смотреть, пока качается. Карандаш переименовывает файл или папку на диске. Удалить файл с диска — по правой кнопке.",
-                        )
-                    } else {
-                        L(
-                            "The files are seeded through the VPN as they are: nothing changes on disk.",
-                            "Файлы раздаются через VPN как есть: на диске ничего не меняется.",
-                        )
-                    }),
-            );
-        if any_media {
-            let h = t.info_hash.clone();
-            head = head.child(
-                button(
-                    "dt-playlist",
-                    Variant::Ghost,
-                    true,
-                    Some(glyph::PLAYER),
-                    L("Open playlist in player", "Плейлист в плеере"),
-                    false,
-                    p,
-                )
-                .on_click(cx.listener(move |this, _, _, cx| {
-                    let h = h.clone();
-                    this.fire(
-                        L("Couldn't open the player", "Не удалось открыть плеер"),
-                        move |b| b.open_in_player(&h, None),
-                        cx,
-                    );
-                })),
-            );
-        }
-
-        // Many files: a filter, and ticks for what it shows. A filter shows the matches as a
-        // flat list of paths, so none hides in a closed folder.
+        // A filter shows the matches as a flat list of paths, so none hides in a closed folder.
         let found = file_tree
             .found
             .as_ref()
             .map(|f| f.1.clone())
             .unwrap_or_default();
-        let tools = (rows.len() > 1).then(|| {
-            self.files_tools(
-                rows,
-                &found,
-                &q,
-                editable,
-                narrow,
-                (compact, order),
-                q_box.as_ref(),
-                window,
-                p,
-                cx,
-            )
-        });
+        let tools = self.files_bar(
+            t,
+            rows.len(),
+            &found,
+            &q,
+            (compact, order, any_media),
+            q_box.as_ref(),
+            window,
+            p,
+            cx,
+        );
         let act_w = act_width(editable, any_media);
         // Classic: the columns' names over the lines; Tablo orders from its tools above.
         let columns =
@@ -629,8 +572,7 @@ impl DetailsView {
             .pt(px(4.))
             .flex()
             .flex_col()
-            .child(head)
-            .children(tools)
+            .child(tools)
             .children(columns)
             .child(tree)
             .children(self.file_menu_layer(t, window, p, cx))
@@ -765,111 +707,113 @@ impl DetailsView {
         )
     }
 
-    /// The filter box, the count it finds, Tablo's order of the files (`(compact, order)`), and
-    /// (Intake) ticks for every file it shows.
+    /// The line over the files: a tick for all of them that a download is asked for (with a filter,
+    /// for those it finds), how many there are, Tablo's order, and ▶ for the whole as a playlist.
+    /// The filter has a line of its own, and only where there is something to look through. What
+    /// can be done with one file shows on its line under the pointer.
     #[allow(clippy::too_many_arguments)]
-    fn files_tools(
+    fn files_bar(
         &self,
-        rows: &[FileRow],
+        t: &Torrent,
+        all: usize,
         found: &Rc<Vec<u32>>,
         q: &str,
-        editable: bool,
-        narrow: bool,
-        (compact, order): (bool, FileOrder),
+        (compact, order, media): (bool, FileOrder, bool),
         q_box: Option<&gpui_kit::Entity<gpui_kit::component::input::InputState>>,
         window: &mut Window,
         p: &Palette,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        // Narrow: the filter box takes the whole width, the count and the ticks go under it.
-        let mut boxed = None;
+        let editable = t.kind == Kind::Intake;
+        let shown = if q.is_empty() {
+            count(all as u64, ["file", "files"], ["файл", "файла", "файлов"])
+        } else {
+            l2(format!("{} of {all}", found.len()), format!("{} из {all}", found.len()))
+        };
+        let words = div()
+            .whitespace_nowrap()
+            .text_size(crate::theme::fs(12.))
+            .font_features(crate::theme::tnum())
+            .text_color(p.text_2)
+            .child(shown);
+        // The tick stands over those of the files. Without a filter the ticks are counted already:
+        // a torrent may have ten thousand of them.
+        let of = (!q.is_empty()).then(|| found.clone());
+        let (n, ticked) = match (&of, &self.sel) {
+            (Some(of), Some(sel)) => (of.len(), of.iter().filter(|i| sel.contains(i)).count()),
+            (None, Some(sel)) => (all, sel.len()),
+            (_, None) => (0, 0),
+        };
+        let lead = if editable && n > 0 {
+            let every = ticked == n;
+            let tip = if every {
+                L("Untick all", "Снять все")
+            } else {
+                L("Tick all", "Отметить все")
+            };
+            div()
+                .id("ft-all")
+                .debug_selector(|| "ft-all".into())
+                .flex()
+                .items_center()
+                .gap(px(8.))
+                .cursor_pointer()
+                .key_stop()
+                .child(check_box(every, ticked > 0 && !every, p))
+                .child(words)
+                .tooltip(ui::tip(tip))
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    let files = match &of {
+                        Some(of) => of.to_vec(),
+                        None => this.files.iter().flatten().map(|f| f.index).collect(),
+                    };
+                    this.set_ticks(&files, !every, cx)
+                }))
+                .into_any_element()
+        } else {
+            words.into_any_element()
+        };
         let mut bar = div()
             .flex()
             .items_center()
             .flex_wrap()
             .gap(px(8.))
-            .px(px(16.))
-            .pt(px(4.))
-            .pb(px(8.));
-        if let Some(b) = q_box {
-            let focused = b.focus_handle(cx).is_focused(window);
-            let field = div()
-                .when(narrow, |d| d.w_full())
-                .when(!narrow, |d| d.w(px(240.)).flex_shrink_0())
-                .child(ui::input(b, focused, p));
-            if narrow {
-                boxed = Some(div().px(px(16.)).pt(px(4.)).child(field));
-                bar = bar.pt(px(8.));
-            } else {
-                bar = bar.child(field);
-            }
-        }
-        let shown = if q.is_empty() {
-            count(
-                rows.len() as u64,
-                ["file", "files"],
-                ["файл", "файла", "файлов"],
-            )
-        } else {
-            l2(
-                format!("{} of {}", found.len(), rows.len()),
-                format!("{} из {}", found.len(), rows.len()),
-            )
-        };
-        bar = bar.child(
-            // Never narrower than its words: short of room the ticks wrap under it rather
-            // than the count running into them.
-            div()
-                .flex_grow(1.)
-                .flex_shrink_0()
-                .whitespace_nowrap()
-                .text_size(crate::theme::fs(12.))
-                .font_features(crate::theme::tnum())
-                .text_color(p.text_3)
-                .child(shown),
-        );
-        if compact {
+            // Classic's lines begin further in, under their columns' names.
+            .pl(px(if compact { 16. } else { 24. }))
+            .pr(px(if compact { 16. } else { 12. }))
+            .py(px(6.))
+            .child(div().flex_grow(1.).flex_shrink_0().child(lead));
+        if compact && all > 1 {
             bar = bar.child(self.files_order_tools(editable, order, window, p, cx));
         }
-        if editable && !found.is_empty() {
-            let (on, off) = (found.clone(), found.clone());
-            let (tick, untick) = if q.is_empty() {
-                (L("Tick all", "Отметить все"), L("Untick all", "Снять все"))
-            } else {
-                (
-                    L("Tick these", "Отметить найденные"),
-                    L("Untick these", "Снять с найденных"),
-                )
-            };
-            // The two ticks stay together, wrapping as one.
+        // Where there is no room for it, «⋯» at the foot has it.
+        if media && !self.tight() {
+            let h = t.info_hash.clone();
             bar = bar.child(
-                div()
-                    .flex()
-                    .flex_shrink_0()
-                    .gap(px(8.))
-                    .child(
-                        button("ft-all", Variant::Ghost, true, None, tick, false, p).on_click(
-                            cx.listener(move |this, _, _, cx| this.set_ticks(&on, true, cx)),
-                        ),
-                    )
-                    .child(
-                        button("ft-none", Variant::Ghost, true, None, untick, false, p).on_click(
-                            cx.listener(move |this, _, _, cx| {
-                                this.set_ticks(&off, false, cx)
-                            }),
-                        ),
-                    ),
+                icon_button(
+                    "dt-playlist",
+                    glyph::PLAYER,
+                    true,
+                    L("Open playlist in player", "Плейлист в плеере"),
+                    p,
+                )
+                .debug_selector(|| "dt-playlist".into())
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    let h = h.clone();
+                    this.fire(
+                        L("Couldn't open the player", "Не удалось открыть плеер"),
+                        move |b| b.open_in_player(&h, None),
+                        cx,
+                    );
+                })),
             );
         }
-        match boxed {
-            Some(b) => div()
-                .flex()
-                .flex_col()
-                .child(b)
-                .child(bar)
-                .into_any_element(),
-            None => bar.into_any_element(),
-        }
+        // Nine files are read faster than a word is typed.
+        let filter = q_box.filter(|_| all >= FILTER_FROM || !q.is_empty()).map(|b| {
+            let focused = b.focus_handle(cx).is_focused(window);
+            div().px(px(16.)).pt(px(6.)).child(ui::input(b, focused, p).max_w(px(420.)))
+        });
+        div().flex().flex_col().children(filter).child(bar).into_any_element()
     }
 
     /// Tablo's order of the files, narrow enough for the panel: what by (a select) and which

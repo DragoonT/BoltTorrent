@@ -12,7 +12,7 @@ use crate::{
     miles::copy_milestones,
     status::{Event, EventKind, History, Sample, WindowShare, largest_first, sanitize},
     store::{AirHours, CopyMark, DayTotals, Kind, Seed, UpDown, save_json},
-    trend::{ChartSpan, LastUploads, Moved, Part, Trend, UploadDays},
+    trend::{ChartSpan, LastUploads, Moved, Part, Received, Trend, UploadDays},
 };
 
 const EVENT_CAP: usize = 1000;
@@ -719,6 +719,22 @@ impl Telemetry {
         buckets
     }
 
+    /// What the torrent received since `since`, when it was added.
+    pub fn received(&self, hash: &str, since: u64) -> Received {
+        let mut minutes = vec![0u64; HISTORY_MINUTES];
+        for (age, frame) in self.history.iter().rev().enumerate() {
+            if frame.sample.at_unix < since {
+                break;
+            }
+            if let Some(share) = frame.shares.get(hash) {
+                let bucket = &mut minutes[HISTORY_MINUTES - 1 - age / SECONDS_PER_MINUTE];
+                *bucket = bucket.saturating_add(share.down);
+            }
+        }
+        let now = self.history.back().map_or_else(unix_now, |f| f.sample.at_unix);
+        Received { minutes, ..self.trend.received(hash, since, now) }
+    }
+
     pub fn upload_days(&self, hash: &str) -> UploadDays {
         self.trend.upload_days(hash, unix_now())
     }
@@ -1101,6 +1117,25 @@ mod tests {
         assert_eq!(crate::share::reached(&seed, 1, &limits), None);
         obs.count_seeding(&mut seed, true, at(36_015));
         assert_eq!(seed.seeding_secs, 15 + LONGEST_STEP_SECS);
+    }
+
+    #[test]
+    fn the_minutes_of_a_download_are_known_without_anybody_looking() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut telemetry = Telemetry::load(dir.path()).unwrap();
+        let mut a = Seed { info_hash: "a".into(), kind: Kind::Intake, ..Seed::default() };
+        for (at_unix, down) in [(1000, 5), (1059, 15), (1060, 40), (1119, 49)] {
+            telemetry.add_traffic(&mut a, (0, down, 0), 0, at_unix);
+            telemetry.tick(at_unix);
+        }
+        let r = telemetry.received("a", 0);
+        assert_eq!(r.minutes.len(), 30);
+        assert_eq!(r.minutes[28..], [15, 34]);
+        assert_eq!(r.minutes.iter().sum::<u64>(), 49);
+        assert_eq!(r.hours.iter().sum::<u64>(), 49);
+        // Added at the second minute: the first is not this torrent's.
+        assert_eq!(telemetry.received("a", 1060).minutes[28..], [0, 34]);
+        assert_eq!(telemetry.minutes("a"), vec![0; 30], "nothing went out");
     }
 
     #[test]

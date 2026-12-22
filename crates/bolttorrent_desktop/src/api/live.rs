@@ -223,6 +223,11 @@ impl Backend for LiveBackend {
         self.call(async move |s| Ok(s.minutes(&hash)))
     }
 
+    fn received(&self, hash: &str) -> Call<Received> {
+        let hash = hash.to_owned();
+        self.call(async move |s| Ok(s.received(&hash)))
+    }
+
     fn upload_days(&self, hash: &str) -> Call<UploadDays> {
         let hash = hash.to_owned();
         self.call(async move |s| Ok(s.upload_days(&hash)))
@@ -1086,6 +1091,7 @@ fn convert_snapshot(
             up_since_unix: s.air_reach.up_since_unix,
             hours: s.air_reach.hours,
         },
+        intake_reach: s.intake_reach,
         torrents,
         up_bps: s.total_up_speed_bps,
         down_bps: s.total_down_speed_bps,

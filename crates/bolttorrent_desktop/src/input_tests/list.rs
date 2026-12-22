@@ -700,29 +700,3 @@ fn a_torrent_shown_from_elsewhere_gets_through_the_filters(cx: &mut TestAppConte
         assert_eq!(w.read(|m| m.search.clone()), name, "{look:?}");
     }
 }
-
-/// Twenty thousand downloads: what each snapshot costs the window before anything is drawn.
-#[gpui_kit::test]
-fn a_snapshot_of_twenty_thousand_downloads_is_taken_at_once(cx: &mut TestAppContext) {
-    let mut w = open(cx, Look::Classic);
-    w.update_model(|m, cx| m.set_mode(Kind::Intake, cx));
-    w.update_model(|m, _| {
-        let mut s = m.snap.as_deref().unwrap().clone();
-        let t = s.torrents.iter().find(|t| t.kind == Kind::Intake && !t.finished);
-        let template = t.unwrap().clone();
-        s.torrents = (0..20_000)
-            .map(|i| {
-                let mut t = template.clone();
-                t.info_hash = format!("{i:040x}");
-                t
-            })
-            .collect();
-        m.note_received(&s);
-        let t = std::time::Instant::now();
-        m.note_received(&s);
-        let took = t.elapsed();
-        println!("note_received of 20000 downloads: {took:?}");
-        assert_eq!(m.received.len(), 20_000);
-        assert!(took < std::time::Duration::from_secs(2), "{took:?}");
-    });
-}

@@ -540,7 +540,8 @@ impl DetailsView {
             }
         };
         if !self.log.open() {
-            return Some(bar.into_any_element());
+            let clear = self.clear_journal(p, cx).map(|b| div().ml_auto().child(b));
+            return Some(bar.children(clear).into_any_element());
         }
         let show = self.log.show();
         let choices = Show::ALL

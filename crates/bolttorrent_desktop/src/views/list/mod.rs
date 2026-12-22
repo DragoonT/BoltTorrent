@@ -804,7 +804,9 @@ impl ListView {
         self.model.update(cx, |m, cx| {
             m.pick_row(&self.rows, hash, mods.secondary(cx), mods.shift, cx);
         });
-        if ev.click_count() == 2 {
+        // Its details stand beside the list already: the first click brought them, and there is
+        // nothing to answer.
+        if ev.click_count() == 2 && !self.model.read(cx).details_shown(hash) {
             let h = hash.to_owned();
             self.model
                 .update(cx, |m, cx| m.open_details(Some(h), None, cx));

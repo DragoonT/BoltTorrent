@@ -88,6 +88,7 @@ fn an_old_or_odd_window_json_shows_the_half_hour() {
     }
     let p = Prefs::from_json(r#"{"chart_span":"30d","speed_tab_span":"3h"}"#);
     assert_eq!((p.charts.tile, p.charts.pane), (ChartSpan::Month, Some(ChartSpan::Hours3)));
+    assert!(!p.charts.pane_all && Prefs::from_json(r#"{"speed_tab_all":true}"#).charts.pane_all);
 }
 
 /// The brush answers «who» on every span, in whole steps; another span lets the stretch go.
@@ -164,7 +165,7 @@ fn the_commands_pick_a_span(cx: &mut TestAppContext) {
     assert_eq!(chart(&words(&mut w, "график")), 0, "no chart to show it");
 }
 
-/// Classic's speed tab has the same spans and its own five minutes.
+/// Classic's speed tab about all torrents has the same spans and its own five minutes.
 #[gpui_kit::test]
 fn the_speed_tab_of_classic_keeps_a_span_of_its_own(cx: &mut TestAppContext) {
     let mut w = open(cx, Look::Classic);
@@ -172,6 +173,8 @@ fn the_speed_tab_of_classic_keeps_a_span_of_its_own(cx: &mut TestAppContext) {
         m.pane_tab = PaneTab::Speed;
         cx.notify();
     });
+    w.click_at("speed-all");
+    w.frames(1);
     assert_eq!(w.read(|m| m.prefs.charts.pane), None);
     w.click_at("speed-span-24h");
     assert_eq!(w.read(|m| m.prefs.charts.pane), Some(ChartSpan::Day));

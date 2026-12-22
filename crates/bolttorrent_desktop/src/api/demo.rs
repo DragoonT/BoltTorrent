@@ -27,6 +27,7 @@ mod i2p;
 mod journal;
 mod troubles;
 mod unreached;
+mod slow;
 mod stop_states;
 mod tracker_states;
 mod drop_files;
@@ -132,6 +133,9 @@ pub enum Scenario {
     /// The torrents of Normal, one stopped by each cause there is (issue #39,
     /// `demo/stop_states.rs`).
     Stops,
+    /// Downloads on the regular network, one held back by each cause «Почему медленно?» names
+    /// (`demo/slow.rs`).
+    Slow,
 }
 
 impl Scenario {
@@ -159,6 +163,7 @@ impl Scenario {
             "waking" => Some(Scenario::Waking),
             "trackers" => Some(Scenario::Trackers),
             "stops" => Some(Scenario::Stops),
+            "slow" => Some(Scenario::Slow),
             _ => None,
         }
     }
@@ -1472,6 +1477,7 @@ impl State {
                 Scenario::Full => full::seeds(),
                 Scenario::Checks => checks::seeds(),
                 Scenario::Stops => stop_states::seeds(),
+                Scenario::Slow => slow::seeds(),
                 _ => seeds(),
             };
             for s in list {
@@ -1509,7 +1515,11 @@ impl State {
                 }
             }
             // Never there: no loss to tell of.
-            Scenario::NoAdapter | Scenario::Plain | Scenario::Unreached | Scenario::Waking => {
+            Scenario::NoAdapter
+            | Scenario::Plain
+            | Scenario::Unreached
+            | Scenario::Waking
+            | Scenario::Slow => {
                 st.link = Link::Waiting {
                     reason: NO_ADAPTER.into(),
                     adapter: DEMO_ADAPTER.into(),
@@ -1545,6 +1555,9 @@ impl State {
         }
         if scenario == Scenario::Stops {
             stop_states::set(&mut st);
+        }
+        if scenario == Scenario::Slow {
+            slow::set(&mut st);
         }
         if scenario == Scenario::Found {
             let many = |t: &MockTorrent| {
@@ -1783,7 +1796,10 @@ impl State {
             if scenario == Scenario::Lost {
                 ev(&mut st, 95, EventKind::AdapterLost, NO_ADAPTER, None);
             }
-            if matches!(scenario, Scenario::Plain | Scenario::Unreached | Scenario::Waking) {
+            if matches!(
+                scenario,
+                Scenario::Plain | Scenario::Unreached | Scenario::Waking | Scenario::Slow
+            ) {
                 st.log.retain(|e| e.scope != Some(Kind::Air));
             }
             if scenario == Scenario::Miles {
@@ -2037,7 +2053,11 @@ impl State {
                 0
             };
             t.t.down_bps = if on && t.t.state == StateName::Downloading {
-                (t.down_base * drift).floor() as u64
+                let category = t.t.category.as_ref().and_then(|n| {
+                    self.settings.categories.iter().find(|c| c.name == *n)?.rules.down_limit_kib
+                });
+                let cap = t.t.down_limit_kib.or(category).map_or(u64::MAX, |k| u64::from(k) * 1024);
+                ((t.down_base * drift).floor() as u64).min(cap)
             } else {
                 0
             };
@@ -2234,6 +2254,7 @@ impl State {
             link: self.link.clone(),
             intake_link: self.intake_link.clone(),
             air_reach: self.air_reach(),
+            intake_reach: self.intake_reach(),
             torrents,
             up_bps: self.torrents.iter().map(|t| t.t.up_bps).sum(),
             down_bps: self.torrents.iter().map(|t| t.t.down_bps).sum(),
@@ -2718,11 +2739,22 @@ impl State {
         let name = edit.name.map(|n| n.trim().to_owned());
         t.t.display_name = name.filter(|n| !n.is_empty());
         t.t.name = t.t.display_name.clone().unwrap_or_else(|| t.t.original_name.clone());
+        let moves = t.t.auto_tmm && t.t.category != edit.category;
         t.t.category = edit.category;
         t.t.tags = edit.tags;
         // Its limits may come from its new category.
         let settings = self.settings.clone();
-        limits::resolve(&mut self.find(&edit.hash)?.t, &settings);
+        let t = &mut self.find(&edit.hash)?.t;
+        limits::resolve(t, &settings);
+        // A download in automatic mode goes to the folder of its category.
+        let of = |c: &String| settings.categories.iter().find(|x| x.name == *c)?.folder.clone();
+        let base = t.category.as_ref().and_then(of).or_else(|| {
+            settings.adding.save_path.as_ref().map(|p| p.display().to_string())
+        });
+        if let Some(base) = base.filter(|_| moves) {
+            let own = t.root.clone().unwrap_or_else(|| t.original_name.clone());
+            t.folder = format!("{base}\\{own}");
+        }
         self.emit();
         Ok(())
     }
@@ -4083,6 +4115,10 @@ impl Backend for DemoBackend {
                 long => s.long_window(long, from_unix, to_unix),
             })
         })
+    }
+
+    fn received(&self, hash: &str) -> Call<Received> {
+        self.now(|s| s.received(hash))
     }
 
     fn upload_days(&self, hash: &str) -> Call<UploadDays> {

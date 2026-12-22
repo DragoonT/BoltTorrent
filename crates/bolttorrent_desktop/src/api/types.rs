@@ -487,6 +487,9 @@ pub struct AirReach {
 /// Who connected in during a clock hour, and how long Air's session ran in it.
 pub use bolttorrent_core::AirHour;
 
+/// Whether peers can reach the download session: incoming connections since it came up.
+pub use bolttorrent_core::IntakeReach;
+
 /// A network adapter Air or Intake can be bound to.
 #[derive(Clone, Debug, PartialEq)]
 pub struct AdapterInfo {
@@ -533,6 +536,7 @@ pub struct Snapshot {
     pub intake_link: IntakeLink,
     /// Whether peers can reach Air: incoming connections since its session came up.
     pub air_reach: AirReach,
+    pub intake_reach: IntakeReach,
     pub torrents: Vec<Torrent>,
     pub up_bps: u64,
     pub down_bps: u64,
@@ -549,7 +553,7 @@ pub struct Snapshot {
 pub use bolttorrent_core::{Startup, StartupStep};
 
 /// What the speed charts show, as the engine keeps it.
-pub use bolttorrent_core::{ChartSpan, History, LastUploads, UploadDays, WindowShare};
+pub use bolttorrent_core::{ChartSpan, History, LastUploads, Received, UploadDays, WindowShare};
 
 /// A drive: its size and what is left. A download whose files another torrent has too.
 pub use bolttorrent_core::{InUse, disk::DiskRoom};

@@ -60,7 +60,7 @@ pub use speed_rules::{AltSpeed, PeerRules};
 pub use status::{
     AirReach, CheckPhase, CheckRow, CheckingFile, ConnStat, DhtPart, DhtStats, Event, EventKind,
     FileCheck,
-    FileRow, FolderLook, FoundFiles, History, IntakeLink, Link, PeerDetail, PeerRow,
+    FileRow, FolderLook, FoundFiles, History, IntakeLink, IntakeReach, Link, PeerDetail, PeerRow,
     RemovedTracker, RestRow, Sample, SeedState, SessionStats, Snapshot, Startup, StartupStep, TorrentInfo,
     TorrentRow, TrackerListRow, TrackerReplace, TrackerReplaceFailure, TrackerRow, TrackerState,
     TrackerSummary, WindowShare, host_of, tracker_summary,
@@ -69,4 +69,4 @@ pub use store::{
     AirHour, Category, DailyArchive, DayHours, DayPeak, DayTotals, EncryptionMode, EngineSettings,
     FilePriority, Kind, PauseReason, SpeedMode, TrackerEntry, UpDown,
 };
-pub use trend::{ChartSpan, LastUploads, UploadDays};
+pub use trend::{ChartSpan, LastUploads, Received, UploadDays};

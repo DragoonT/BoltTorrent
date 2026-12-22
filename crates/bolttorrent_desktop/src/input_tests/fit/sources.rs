@@ -225,7 +225,7 @@ fn around_the_braces(literal: &str) -> Vec<String> {
 fn the_words_of_the_sources_are_found() {
     let ru = Dictionary::of(Lang::Ru);
     let en = Dictionary::of(Lang::En);
-    assert!(ru.makes("на связи 23 из 29") && en.makes("23 of 29 connected"));
+    assert!(ru.makes("выбрано 23 из 29") && en.makes("23 of 29 chosen"));
     assert!(!ru.makes("Arch Linux 2026.12.01") && !en.makes("Arch Linux 2026.12.01"));
     let text = r#"l2(format!("in {d} \"at\u{a0}once\"", d), format!("через {d}")); // "нет"
         let quote = '"'; match lang() { Lang::En => "two", Lang::Ru => "два" }; icon("plus")"#;

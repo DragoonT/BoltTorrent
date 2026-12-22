@@ -41,6 +41,7 @@ mod theme;
 mod tray;
 mod trouble;
 mod views;
+mod why;
 
 #[cfg(test)]
 mod input_tests;
