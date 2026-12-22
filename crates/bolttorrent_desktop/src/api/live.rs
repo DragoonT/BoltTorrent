@@ -139,7 +139,8 @@ impl Backend for LiveBackend {
 
     fn install_update(&self, minimized: bool) -> Call<()> {
         self.call(async move |s| {
-            s.install_update(service::update::Relaunch { minimized })
+            use service::update::Relaunch;
+            s.install_update(if minimized { Relaunch::Hidden } else { Relaunch::Shown })
                 .await
                 .map_err(|f| anyhow::anyhow!(crate::views::settings::updates::fault_words(&f)))
         })

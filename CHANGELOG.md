@@ -76,6 +76,12 @@ items into the signed update file. -->
 - A button lights up in the title bar when there is a new version. A ring shows how much of it is downloaded, then
   the button says Update. A press shows what's new and never restarts BoltTorrent by itself. When BoltTorrent cannot
   update itself, the button says why and what to do. The notes that popped up for new versions are gone.
+- On a Mac BoltTorrent updates itself, as on Windows. A new version is downloaded and checked while you work, and goes in
+  when you quit, at the next start or when you press the button. BoltTorrent is away for about a second. If the new
+  version does not start, the old one comes back by itself. A copy on a Mac with Apple silicon that was made for Intel
+  is replaced by the native one.
+- On a Mac BoltTorrent started from the disk image or from Downloads can move itself into Applications: it starts from
+  there and puts the image away.
 
 ### Easier
 

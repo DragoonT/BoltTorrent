@@ -30,6 +30,8 @@ pub enum Act {
     Stats,
     /// What «Update and restart» does; before a version is here, what «Check» does.
     Update,
+    /// What «Move to Applications» does (a Mac, from the disk image).
+    ToApplications,
     /// What `--toast` takes.
     Toast(String),
     Move(f32, f32),
@@ -110,6 +112,7 @@ pub fn parse_acts(s: &str) -> Result<Vec<(u64, Act)>, String> {
             "intake" => Act::Mode(Kind::Intake),
             "stats" => Act::Stats,
             "update" => Act::Update,
+            "applications" => Act::ToApplications,
             "toast" => Act::Toast(arg),
             "move" => {
                 let (x, y) = xy(&arg)?;
@@ -171,7 +174,7 @@ pub fn parse_acts(s: &str) -> Result<Vec<(u64, Act)>, String> {
             "type" if !arg.is_empty() => Act::Type(arg),
             _ => {
                 return Err(format!(
-                    "«{verb}»: acts are open, close, air, intake, stats, update, toast, move, pull, down, up, \
+                    "«{verb}»: acts are open, close, air, intake, stats, update, applications, toast, move, pull, down, up, \
                      click, menu, key, type, wheel, drag, dragto, drop, dragout"
                 ));
             }
@@ -221,6 +224,14 @@ pub fn perform(act: &Act, model: &Entity<AppModel>, window: &mut Window, cx: &mu
             } else {
                 m.check_update(cx)
             }
+        }),
+        Act::ToApplications => model.update(cx, |m, cx| {
+            let moved = m.backend().move_to_applications();
+            cx.spawn(async move |_, cx: &mut gpui_kit::AsyncApp| match moved.await {
+                Ok(()) => cx.update(|cx| cx.quit()),
+                Err(e) => eprintln!("not moved: {e:#}"),
+            })
+            .detach();
         }),
         Act::Toast(which) => model.update(cx, |m, cx| m.film_toast(which, cx)),
         Act::Move(x, y) | Act::Pull(x, y) => pointer(

@@ -2,7 +2,7 @@
 
 use std::sync::atomic::AtomicUsize;
 
-use super::{manifest::SetupFile, *};
+use super::{manifest::{SETUP_FILE, SetupFile}, *};
 use crate::testserver::{Reply, serve};
 
 const SETUP: &str = "MZ the installer of a newer BoltTorrent";
@@ -46,6 +46,8 @@ impl Lab {
                 base: base.to_owned(),
                 keys: vec![self.public.clone()],
                 current: current.to_owned(),
+                system: System::Windows,
+                os: (0, 0),
                 local: true,
             },
             Place::Installed { sandbox: None },
@@ -411,11 +413,12 @@ async fn the_new_version_knows_what_it_brought() {
 #[test]
 fn the_installer_is_told_how_to_start_bolttorrent_again() {
     let usual = bolttorrent_core::Config::default_dir().join("config.toml");
-    let tray = Relaunch { minimized: true };
-    assert_eq!(launch_args(&Relaunch::default(), &usual), "--shown");
-    assert_eq!(launch_args(&tray, &usual), "--minimized");
+    let line = |r, config: &Path| command_line(&launch_args(&r, config));
+    assert_eq!(line(Relaunch::Shown, &usual), "--shown");
+    assert_eq!(line(Relaunch::Hidden, &usual), "--minimized");
+    assert_eq!(line(Relaunch::Plain, &usual), "");
     assert_eq!(
-        launch_args(&tray, Path::new("D:\\my seeds\\config.toml")),
+        line(Relaunch::Hidden, Path::new("D:\\my seeds\\config.toml")),
         "--minimized --config \"D:\\my seeds\\config.toml\""
     );
     let args = setup_args(Path::new("D:\\r"), Some("--minimized".into()), None);
@@ -431,12 +434,13 @@ fn the_installer_is_told_how_to_start_bolttorrent_again() {
 #[test]
 fn only_a_local_server_can_stand_in_for_github() {
     let s = Source::github();
+    let pack = Pack { file: SETUP_FILE.into(), size: 1, sha256: String::new() };
     assert_eq!(
         s.manifest_url(),
         "https://github.com/Piwqust/bolttorrent/releases/latest/download/bolttorrent-update.json"
     );
     assert_eq!(
-        s.setup_url("2.2.0"),
+        s.pack_url("2.2.0", &pack),
         "https://github.com/Piwqust/bolttorrent/releases/download/v2.2.0/bolttorrent-setup.exe"
     );
 }
