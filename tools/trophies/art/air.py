@@ -1042,8 +1042,8 @@ def company(t):
             a.y = come(t, (0, 0), (go, 0, "out"), (go + 8, -44, "in"), (there, 0), (up, 0, "out"), (up + 11, -hop, "in"), (down, 0), (END, 0))
             a.r = come(t, (0, 0), (peek, 0, "out"), (peek + 11, side * 15), (go - 5, side * 13), (go + 6, side * 5), (there, -side * 3), (there + 10, 0), (END, 0))
             a.r = add(a.r, t.live(sway(1.7, 1, 0.05 - 0.13 * side)))
-            a.q = add(come(t, (0, 0), (go - 7, 0), (go - 1, 0.10, "out"), (go + 5, -0.09), (there, 0, "out"), (there + 4, 0.11), (there + 11, -0.035), (up - 8, 0), (up - 1, 0.13, "out"), (up + 6, -0.10), (down - 1, -0.03, "out"),
-                           (down + 4, 0.10), (down + 12, -0.03), (down + 21, 0.01), (down + 29, 0), (END, 0)), t.live(sway(0.022, 2, 0.12 * side)))
+            a.q = add(come(t, (0, 0), (go - 7, 0), (go - 1, 0.08, "out"), (go + 5, -0.07), (there, 0, "out"), (there + 4, 0.08), (there + 11, -0.03), (up - 8, 0), (up - 1, 0.09, "out"), (up + 6, -0.07), (down - 1, -0.03, "out"),
+                           (down + 4, 0.085), (down + 12, -0.03), (down + 21, 0.01), (down + 29, 0), (END, 0)), t.live(sway(0.022, 2, 0.12 * side)))
             turn = add(come(t, (0, side * 30), (peek, side * 30), (peek + 11, side * 8), (go, side * 8), (there, -side * 30), (up, -side * 26), (up + 8, 0), (down + 6, -side * 4), (down + 22, -side * 7), (END, -side * 7)), t.live(sway(16, 1, -0.10 if side < 0 else 0.12)))
             a.size = (lambda f: 1.0)
         else:
@@ -1051,8 +1051,8 @@ def company(t):
             a.y = come(t, (0, -60, "out"), (9, -128, "in"), (lands, 0, "out"), (up, 0, "out"), (up + 11, -hop, "in"), (down, 0), (END, 0))
             a.r = come(t, (0, -16), (9, -10), (lands, 0), (34, 0), (42, 4), (52, -4), (66, 0), (END, 0))
             a.r = add(a.r, t.live(sway(1.5, 1, 0.02)))
-            a.q = add(come(t, (0, -0.06), (lands - 2, -0.08), (lands, 0, "out"), (lands + 4, 0.12), (lands + 12, -0.04), (lands + 20, 0), (up - 8, 0), (up - 1, 0.13, "out"), (up + 6, -0.10), (down - 1, -0.03, "out"),
-                           (down + 4, 0.10), (down + 12, -0.03), (down + 21, 0.01), (down + 29, 0), (END, 0)), t.live(sway(0.022, 2, 0.25)))
+            a.q = add(come(t, (0, -0.06), (lands - 2, -0.08), (lands, 0, "out"), (lands + 4, 0.09), (lands + 12, -0.03), (lands + 20, 0), (up - 8, 0), (up - 1, 0.09, "out"), (up + 6, -0.07), (down - 1, -0.03, "out"),
+                           (down + 4, 0.085), (down + 12, -0.03), (down + 21, 0.01), (down + 29, 0), (END, 0)), t.live(sway(0.022, 2, 0.25)))
             turn = add(come(t, (0, -70, "out"), (lands, 6), (lands + 8, 0), (34, 0), (43, -30), (49, -30), (58, 32), (68, 30), (up, 0), (END, 0)), t.live(sway(18)))
             a.size = come(t, (0, 0), (lands - 3, 0.97), (lands, 1), (END, 1))
         a.tilt = add(come(t, (0, 0), (up, 0), (up + 6, 5 * (side or 1)), (down, -4 * (side or 1)), (down + 9, 2 * (side or 1)), (down + 20, 0), (END, 0)), t.live(sway(2.2, 1, 0.3 + 0.2 * side)))
