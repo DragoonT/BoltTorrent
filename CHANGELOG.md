@@ -47,6 +47,7 @@ items into the signed update file. -->
 
 - “Move up in queue”, “Move down in queue” and Alt+↑ / Alt+↓ move a download by one place again. Once some downloads
   had finished they left it where it was or sent it to the end of the queue.
+- A long category or a dozen tags no longer push a torrent's name out of its row.
 
 ## 2.6.0
 

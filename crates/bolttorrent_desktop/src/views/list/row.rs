@@ -234,7 +234,7 @@ impl ListView {
 
         // The pills beside the name, and the room they leave it: a name cut short shows in
         // full on hover.
-        let mut pills: Vec<gpui_kit::Div> = Vec::new();
+        let mut pills: Vec<AnyElement> = Vec::new();
         let mut pill_texts: Vec<String> = Vec::new();
         if marks.hl && amount > 0 {
             let what = if mode == Kind::Air {
@@ -254,21 +254,31 @@ impl ListView {
                     .line_height(crate::theme::fs(17.))
                     .text_color(p.k_ink)
                     .bg(p.k)
-                    .child(text),
+                    .child(text)
+                    .into_any_element(),
             );
         }
-        if t.forced {
-            let text = L("forced", "вне очереди");
-            pill_texts.push(text.to_owned());
-            pills.push(state_pill(text, Tone::Blue, p));
-        }
-        if let Some(cat) = &t.category {
-            pill_texts.push(cat.clone());
-            pills.push(tag_pill(cat, true, p));
-        }
-        for tag in &t.tags {
-            pill_texts.push(tag.clone());
-            pills.push(tag_pill(tag, false, p));
+        for (i, (text, what)) in labels(t).into_iter().enumerate() {
+            let cut = tips && matches!(&what, Pill::Rest(_))
+                || pill_text_w(window, &text) > PILL_MOST - PILL_PAD;
+            let pill = match &what {
+                Pill::Forced => state_pill(&text, Tone::Blue, p),
+                Pill::Category => tag_pill(&text, true, p),
+                Pill::Tag | Pill::Rest(_) => tag_pill(&text, false, p),
+            };
+            let full = match what {
+                Pill::Rest(all) => all,
+                _ => text.clone(),
+            };
+            pill_texts.push(text);
+            pills.push(match cut && tips {
+                true => pill
+                    .max_w(px(PILL_MOST))
+                    .id(key(&format!("pill-{i}")))
+                    .tooltip(tip(full))
+                    .into_any_element(),
+                false => pill.max_w(px(PILL_MOST)).into_any_element(),
+            });
         }
         // The bar gives its place to the row's buttons while the pointer is on the row, so the
         // percent and the speed stay in sight. A list too narrow for it has them where the speed
@@ -285,9 +295,7 @@ impl ListView {
         let cut = if room > 0. {
             let taken: f32 = bar::rank_w(t) + pill_texts
                 .iter()
-                .map(|s| {
-                    7. + PILL_PAD + text_width(window, s, crate::theme::fs(10.5), FontWeight::NORMAL)
-                })
+                .map(|s| 7. + (PILL_PAD + pill_text_w(window, s)).min(PILL_MOST))
                 .sum::<f32>();
             let name_w = text_width(
                 window,
@@ -641,6 +649,40 @@ const SLOT_W: f32 = 104.;
 /// A pill's padding and hairline, beyond its text.
 const PILL_PAD: f32 = 14.;
 
+/// No pill is wider: a long category would leave its torrent no name.
+const PILL_MOST: f32 = 132.;
+/// So many tags are written out; the rest are counted.
+const TAGS: usize = 2;
+
+/// What stands in small frames after a name.
+enum Pill {
+    Forced,
+    Category,
+    Tag,
+    /// How many tags more, and which.
+    Rest(String),
+}
+
+fn labels(t: &Torrent) -> Vec<(String, Pill)> {
+    let mut v = Vec::new();
+    if t.forced {
+        v.push((L("forced", "вне очереди").to_owned(), Pill::Forced));
+    }
+    v.extend(t.category.iter().map(|c| (c.clone(), Pill::Category)));
+    // One more than fits is written out rather than counted.
+    let n = if t.tags.len() == TAGS + 1 { TAGS + 1 } else { TAGS.min(t.tags.len()) };
+    v.extend(t.tags[..n].iter().map(|x| (x.clone(), Pill::Tag)));
+    let rest = &t.tags[n..];
+    if !rest.is_empty() {
+        v.push((format!("+{}", rest.len()), Pill::Rest(rest.join(", "))));
+    }
+    v
+}
+
+fn pill_text_w(window: &Window, s: &str) -> f32 {
+    text_width(window, s, crate::theme::fs(10.5), FontWeight::NORMAL)
+}
+
 /// The strip's width when a row's text may have `room` px without it and the widest name (with
 /// its pills) needs `need`: the whole 190 px while the name fits beside it, else what the name
 /// leaves down to 64 px, else none (None). The name is cut only after the strip has gone.
@@ -664,12 +706,9 @@ fn name_need(window: &mut Window, t: &Torrent) -> f32 {
         crate::theme::fs(13.5),
         FontWeight::SEMIBOLD,
     );
-    let forced = t.forced.then(|| L("forced", "вне очереди").to_owned());
-    let pills: f32 = forced
+    let pills: f32 = labels(t)
         .iter()
-        .chain(t.category.iter())
-        .chain(t.tags.iter())
-        .map(|s| 7. + PILL_PAD + text_width(window, s, crate::theme::fs(10.5), FontWeight::NORMAL))
+        .map(|(s, _)| 7. + (PILL_PAD + pill_text_w(window, s)).min(PILL_MOST))
         .sum();
     name + bar::rank_w(t) + pills
 }
@@ -763,6 +802,19 @@ mod tests {
             ]
         );
         assert!(story_cuts("на паузе").is_empty());
+    }
+
+    #[test]
+    fn a_dozen_tags_are_counted() {
+        let of = |tags: &[&str]| {
+            let mut t = crate::views::list::sort::tests::torrent("t", Kind::Intake, StateName::Paused);
+            t.category = Some("Films".into());
+            t.tags = tags.iter().map(|s| s.to_string()).collect();
+            labels(&t).into_iter().map(|(s, _)| s).collect::<Vec<_>>()
+        };
+        assert_eq!(of(&["a", "b", "c"]), ["Films", "a", "b", "c"], "no «+1» in the room of a tag");
+        assert_eq!(of(&["a", "b", "c", "d", "e"]), ["Films", "a", "b", "+3"]);
+        assert_eq!(of(&[]), ["Films"]);
     }
 
     /// Round 13, «Полоса уступает»: the strip shrinks to 64 px as the names need, then goes;

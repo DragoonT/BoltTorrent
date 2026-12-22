@@ -266,7 +266,7 @@ fn pill(text: &str, line: Hsla, fg: Hsla) -> Div {
         .text_size(theme::fs(10.5))
         .line_height(theme::fs(15.))
         .text_color(fg)
-        .child(text.to_owned())
+        .child(div().min_w_0().truncate().child(text.to_owned()))
 }
 
 /// `color-mix(in srgb, a p, b)` the way CSS does it, with premultiplied alpha: a tab colour

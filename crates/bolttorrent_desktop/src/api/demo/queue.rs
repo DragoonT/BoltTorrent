@@ -1,6 +1,7 @@
 //! `--scenario queue`: two downloads at a time and five that wait for their turn, to see the queue
 //! and to move it by hand. `--scenario many`: five thousand torrents with all sorts of names, to
-//! see how the lists bear it (not in `--help`: its pictures say nothing new).
+//! see how the lists bear it (neither `--help` nor the words of a wrong `--scenario` name it: `fit::`
+//! looks at every scenario they do, and at each torrent of it).
 
 use crate::{
     api::types::{ContentHint, Kind, PauseReason, StateName},
