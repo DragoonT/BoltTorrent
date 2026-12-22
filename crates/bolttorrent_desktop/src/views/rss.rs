@@ -2261,12 +2261,13 @@ pub(crate) mod ui {
             rss.update(cx, |r, cx| r.download(link.clone(), false, cx))
         });
         assert!(model.read_with(cx, |m, _| m.gate.is_none() && m.rss_open));
-        // The demo reads the link (1.4 s) and adds it (0.2 s), then says so.
-        ui.wait_engine(cx, 2000);
-        assert!(
-            model.read_with(cx, |m, _| !m.toasts.is_empty()),
-            "a note says the download was added"
-        );
+        // The demo reads the link (1.4 s) and adds it (0.2 s), then says so. Looked for at every
+        // step: with the machine busy the note goes before twenty of them are over.
+        let said = (0..60).any(|_| {
+            ui.wait_engine(cx, 100);
+            model.read_with(cx, |m, _| !m.toasts.is_empty())
+        });
+        assert!(said, "a note says the download was added");
     }
 
     /// An article whose link may be only a page opens it; its menu has the Download a rule would
