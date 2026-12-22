@@ -337,8 +337,37 @@ pub fn ipv4_default_gateway(
     Ok(parse_default_gateway(&table, &adapter.guid).map(|gw| (adapter.index, gw)))
 }
 
-/// Pins the socket to the interface via `SO_BINDTODEVICE`.
+/// Pins the socket to the interface: it neither sends nor receives through another one. By its
+/// index, which no other interface gets later, unlike its name.
 pub fn pin(sref: &socket2::Socket, index: NonZeroU32, _is_v6: bool) -> io::Result<()> {
+    use std::os::fd::AsRawFd as _;
+    let value = index.get() as libc::c_int;
+    // SAFETY: the option takes an int, which lives through the call.
+    let set = unsafe {
+        libc::setsockopt(
+            sref.as_raw_fd(),
+            libc::SOL_SOCKET,
+            libc::SO_BINDTOIFINDEX,
+            (&raw const value).cast(),
+            size_of::<libc::c_int>() as libc::socklen_t,
+        )
+    };
+    if set == 0 {
+        return Ok(());
+    }
+    let error = io::Error::last_os_error();
+    match error.raw_os_error() {
+        // Linux before 5.0 has only the name.
+        Some(libc::ENOPROTOOPT) => pin_by_name(sref, index),
+        Some(libc::EPERM) => Err(io::Error::new(
+            io::ErrorKind::PermissionDenied,
+            "this Linux lets only an administrator tie a connection to an adapter (5.7 and later let everybody)",
+        )),
+        _ => Err(error),
+    }
+}
+
+fn pin_by_name(sref: &socket2::Socket, index: NonZeroU32) -> io::Result<()> {
     let mut buf = [0 as libc::c_char; libc::IFNAMSIZ];
     // SAFETY: `buf` has length `IFNAMSIZ` as required by `if_indextoname`.
     let ptr = unsafe { libc::if_indextoname(index.get(), buf.as_mut_ptr()) };

@@ -4,7 +4,7 @@
 //! This vendored copy adds Windows, and gives all three the same two layers:
 //!
 //! 1. `IP_UNICAST_IF` / `IPV6_UNICAST_IF` (Windows), `IP_BOUND_IF` / `IPV6_BOUND_IF` (macOS),
-//!    `SO_BINDTODEVICE` (Linux) force every packet of the socket out of the adapter's interface index, whatever the
+//!    `SO_BINDTOIFINDEX` (Linux) force every packet of the socket out of the adapter's interface index, whatever the
 //!    routing table says.
 //! 2. Wildcard bind addresses are rewritten to the adapter's own IP address, and
 //!    outgoing connections are bound to it as well. Listeners therefore never accept
