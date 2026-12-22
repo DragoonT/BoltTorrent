@@ -1,139 +1,86 @@
-"""Cups for the five ratio tiers. Each does what its number says: x2 becomes two, x5 spins like a top,
-x10 throws its gold about, x50 grows its crystals anew, x100 breaks out of its own wings.
-
-The handles, the crest and the lettering turn with the bowl; what leaves the cup comes out from behind
-its near lip."""
-from acting import *  # noqa: F403
+"""The first of the ratio cups, X2: the little sister of the four in goblets.py, made of the same `Goblet`."""
+from space import *  # noqa: F403
 from art import trophy
+from art.goblets import Goblet
 
-ACCENT = {"X2": "#17bdc3", "X5": "#3553ed", "X10": "#f82450", "X50": "#7245fa", "X100": "#0f99ff"}
-
-
-def handle(g, pts, mat, yaw, w=17, step=4, flap=None):
-    """Two tubes mirrored about the axis; they come and go with the turn. flap(f): degrees they lift,
-    a little late after the bowl."""
-    for side in (1, -1):
-        k = spline(*[(CX + side * p[0], *p[1:]) for p in pts], closed=False)
-        h = g.group(pivot=(CX, 256), s=B(lambda t: (100 * math.cos(math.radians(yaw(t))), 100), step))
-        if flap:
-            h = h.group(pivot=(CX + side * pts[-1][0], pts[-1][1]), r=B(lambda f, s=side: -s * flap(f), step))
-        b = k.bbox()
-        h.stroke(k, mat.dark, w + 15)
-        h.stroke(k, lin((b[0], b[1]), (b[2], b[3]), *mat.fill[:6]), w)
-        h.stroke(k.move(-w * 0.2, -w * 0.2), lin((b[0], b[1]), (b[0], b[3]), (0, mat.hi, 1), (0.75, mat.hi, 0.1)), w * 0.24)
-        h.stroke(k.move(w * 0.26, w * 0.26), lin((b[0], b[1]), (b[0], b[3]), (0, mat.lo, 0.3), (1, mat.lo, 0.7)), w * 0.2)
+HOP, JOIN = 44, 90      # the twin steps out from behind the cup; the two are one again
 
 
-def foot(g, y, mat, w, base, h=44):
-    plinth(g, CX, y + 22, w + 34, h, base, r=8)
-    body(g, rrect(CX - 38, y + 42, 76, 21, 6), mat, w=5, edge=2.5)
-    plinth(g, CX, y, w, 14, mat, r=6)
+class Twin(Goblet):
+    """A cup that is one of two while it comes. side: -1 the first, 1 its double, which lives from HOP to JOIN."""
+
+    def __init__(self, t, side, mat, base, accent, prof, stem):
+        self.t, self.mat, self.accent, self.prof, self.stem, self.first = t, mat, accent, prof, stem, len(t.layers)
+        yaw = add(come(t, (0, -300, "go"), (HOP, 0), (HOP + 18, 16 * side), (JOIN - 18, 16 * side), (JOIN + 2, 0), (END, 0)), t.live(sway(15)))
+        pitch = come(t, (0, 34), (10, 34), (32, 9), (44, PITCH), (END, PITCH)) if side < 0 else (lambda f: PITCH)
+        small = 0.57
+        size = come(t, (0, 0.0, "out"), (20, 0.54), (32, small), (JOIN - 13, small), (JOIN + 12, 1.025), (JOIN + 24, 0.992), (JOIN + 32, 1), (END, 1))
+        apart = come(t, (0, 0), (HOP, 0), (HOP + 18, 1), (JOIN - 18, 1), (JOIN, 0), (END, 0))
+
+        def hop(f, a, b, h):
+            k = (f - a) / (b - a)
+            return -4 * h * k * (1 - k) if t.enters and 0 < k < 1 else 0.0
+        high = come(t, (0, 0, "out"), (17, -74, "in"), (32, 0), (END, 0))
+        up = (lambda f: high(f) + hop(f, HOP, HOP + 18, 30) + hop(f, JOIN - 18, JOIN + 7, 40))
+        land = come(t, (0, 0), (27, -0.05), (32, -0.05, "out"), (36, 0.08), (HOP - 1, 0.03), (HOP + 5, -0.05), (HOP + 17, -0.03, "out"), (HOP + 21, 0.08), (HOP + 28, 0),
+                    (JOIN - 20, 0.06), (JOIN - 13, -0.06), (JOIN + 5, -0.025, "out"), (JOIN + 11, 0.075), (JOIN + 24, -0.026), (JOIN + 36, 0.01), (JOIN + 48, 0), (END, 0))
+        busy = [*range(0, 33, 4), 38, HOP, *range(HOP + 4, HOP + 19, 5), HOP + 23, JOIN - 18, JOIN - 13, JOIN - 8, JOIN - 3, JOIN + 2]
+        if not t.enters:
+            self.step = swing()
+        elif side < 0:
+            self.step = Glide([*busy, 104, 118, 134, 150, 165], yaw, JOIN + 2)
+        else:
+            self.step = Glide([f for f in busy if HOP <= f <= JOIN], yaw, JOIN + 2)
+        self.s = Turned(yaw, pitch, step=self.step)
+        self.shadow = shadow_of(t, 484, 128, height=lambda f: up(f) - 150 * (1 - size(f)))
+        if t.enters:
+            self.shadow.tr["d"] = B(lambda f: (side * 112 * apart(f), 0), 3)
+        self.root = pose(t, "body", None, (CX, 476), d=lambda f: (side * 112 * apart(f), up(f)), k=size, squash=land)
+        self._stand(base)
+
+    def only(self, a, b):
+        """Everything of it lives from a to b."""
+        for l in self.t.layers[self.first:]:
+            l.ip, l.op = a, b
+
+    def sign(self, label, size, y, a, b):
+        """An oval of enamel, bent to the bowl."""
+        g = self.g.group(o=self.s.facing(0, 30))
+        r, m, c = radius(self.prof), self.mat, self.accent
+        g.paint(self.s.wrap(ell(CX, y, a, b), r),
+                (mix(m.dark, "#000000", 0.2), 45, 20), (lin((CX - a, y - b), (CX + a, y + b), m.hi, m.fill[1], m.lo, m.hi), 100, 11),
+                lin((CX, y - b), (CX, y + b), (0, tone(c, -0.10)), (0.46, c), (0.47, tone(c, -0.09)), (1, tone(c, -0.25, 1, 14))))
+        ls = text(label, FONT, size, CX, y, -4)
+        box_ = (CX - a * 0.75, y - b * 0.6, CX + a * 0.75, y + b * 0.6)
+        g.paint(self.s.wrap(ls, r), (mix(m.dark, "#000000", 0.16), 100, 11), lin(*diag(box_, 62), *[mix(q, m.hi, 0.42) for q in m.fill]),
+                (lin(*diag(box_, 62), (0, m.hi, 1), (0.45, m.hi, 0.7), (1, m.hi, 0.1)), 100, 2.4))
 
 
-def cup(t, mat, label, size, prof, stem, handles, yaw, label_y, label_r, inside, w=17, base="#3a2c4a", extra=None,
-        parent=None, ip=0, op=END, step=4, flap=None, sides=None, light=((24, 70), (112, 163))):
-    """The layer of a cup that hangs on `parent`. sides(layer): what stands behind the bowl."""
-    root = t.layer("cup", parent, pivot=(CX, 476), ip=ip, op=op)
-    foot(root, stem[-1][1], mat, stem[-1][0] * 2 + 16, enamel(base))
-    st = turnedsolid(root, stem, mat, up=0, down=0.1)
-    b = st.bbox()
-    root.fill(st, lin((0, b[1]), (0, b[3]), (0, mat.lo, 0.8), (0.4, mat.lo, 0), (1, mat.lo, 0.1)))
-    accent = ACCENT[label]
-    # The two collars sit over the stem. The stone mounts on the front, below the bowl.
-    for y, rad_ in ((325, 29), (353, 26)):
-        plinth(root, CX, y, rad_ * 2, 8, mat, k=0.16, r=2)
-    jewel(root, CX, 339, 13, accent, mat, 1.13)
-    if sides:
-        sides(root)
-    if handles:
-        handle(root, handles, mat, yaw, w, step, flap)
-    sh = turnedsolid(root, prof, mat)
-    # The upper and lower portions of the same reflection must move together.
-    if label in ("X50", "X100"):
-        left, top, right, bottom = sh.bbox()
-        core = "#181384" if label == "X50" else "#164bdd"
-        root.fill(sh, lin((left, 142), (right, 171), (0, core, 0.6), (0.25, core, 0.07),
-                          (0.65, core, 0.58), (0.78, core, 0.85), (0.85, core, 0.17), (1, core, 0.82)))
-        root.fill(sh, lin((256, top), (256, bottom), (0, "#d5ffff", 0.9), (0.44, "#66eaff", 0.0),
-                          (0.83, "#9ba0ff", 0.24), (1, "#e4faff", 0.95)))
-    if extra:
-        extra(root, sh)
-    # Enamel escutcheons carry the multiplier. Vary their cut with the rank.
-    y = label_y
-    a, b = {"X2": (74, 51), "X5": (79, 51), "X10": (92, 48), "X50": (94, 47), "X100": (103, 45)}[label]
-    # Use the distance to the chord, not the radius of the bowl. A wide plaque would
-    # otherwise float off the rim on the outside of a turn.
-    reach = math.sqrt(label_r**2 - a**2)
-    face = on_front(root, CX, label_y, reach, yaw, step)
-    if label == "X2":
-        plate = ell(CX, y, a, b)
-    elif label in ("X5", "X50"):
-        plate = poly((CX-a, y), (CX-a*0.72, y-b), (CX+a*0.72, y-b), (CX+a, y),
-                     (CX+a*0.72, y+b), (CX-a*0.72, y+b), r=15)
-    else:
-        plate = poly((CX-a, y-b), (CX, y-b+5), (CX+a, y-b), (CX+a-13, y+b-12),
-                     (CX, y+b+19), (CX-a+13, y+b-12), r=14)
-    face.stroke(plate.move(0, 4), mat.dark, 16, o=58)
-    face.stroke(plate, lin(*diag(plate.bbox()), mat.hi, mat.fill[1], mat.lo, mat.hi), 11)
-    face.fill(plate, lin((CX, y-b), (CX, y+b), (0, tone(accent, -0.12)), (0.46, accent),
-                         (0.47, tone(accent, -0.09)), (1, tone(accent, -0.25, 1, 14))))
-    relief(face, text(label, FONT, size, CX, y, -4), mat, w=5)
-    for q0, q1 in light:
-        shine(root, sh, sh.bbox(), q0, q1, 0.6)
-    mouth(root, prof[0][1], prof[0][0], mat, inside=inside)
-    return root
-
-
-def lip(t, parent, mat, y, r):
-    """The near half of the rim once more, over what comes out of the cup."""
-    k = r * 0.2
-    front = t.layer("lip", parent, pivot=(CX, 476))
-    front.stroke(arc(CX, y, r - 6, k - 2, 0, 180, 6), lin((CX - r, 0), (CX + r, 0), *mat.fill[::-1]), 13)
-    front.stroke(arc(CX, y, r - 6, k - 2, 25, 165, 4), mat.hi, 3.6, o=95)
-    front.stroke(arc(CX, y, r + 3.5, k + 3.5, 0, 180, 6), mat.dark, 7.5)
-    front.stroke(arc(CX, y, r - 13, k - 6, 8, 172, 6), mat.line[1], 3.4)
-    return front
-
-
-TURN = 136       # the frame at which the two cups of ratio_2 are one again
-
-
-@trophy("ratio_2", fit=(1.08, (256, 498)))
+@trophy("ratio_2", fit=(1.05, (256, 498)), acts=True)
 def ratio_2(t):
-    """Twice over: it jumps up as one cup, comes down as two, and they think better of it."""
-    y0, q0 = leap(74, 8, 40, wind=13, land=0.13, stretch=0.05)
-    y1, q1 = leap(64, 96, 34, wind=12, land=0.15, stretch=0.08)
-    apart = (lambda f: smooth((f - 24) / 32) * (1 - smooth((f - 109) / 26)))
-    small = (lambda f: smooth((f - 20) / 17) * (1 - smooth((f - 124) / 22)))
+    """Twice over: a small cup lands, its double steps out from behind it, and the two leap together into one twice the size."""
+    if t.enters:
+        burst(t, None, (CX, 230), 2, JOIN + 5, stars(19, GOLD), power=236, up=0.92, spread_=400, dur=50, fall=0.42, seed=4, stagger=0.3)
 
-    def one(name, side, ip, op):
-        lean = (lambda f: side * (0.18 * during(f, 24, 58, 12) - 0.07 * settle(f, 61, 1.0, 24, 0.05) * during(f, 61, 106, 4)
-                                  - 0.30 * during(f, 108, 135, 9)))
-        body_ = pose(t, name, None, (CX, 476), d=lambda f: (side * 112 * apart(f), y0(f) + y1(f)), lean=lean,
-                     squash=lambda f: q0(f) + q1(f) + (0.04 * math.sin(f * 0.35) * during(f, 74, 98)), k=lambda f: 1 - 0.43 * small(f))
-        yaw = (lambda f: 26 * side * apart(f) + 9 * math.sin(TAU * f / END) * calm(f))
-        cup(t, BRONZE, "X2", 78,
-            [(112, 112, 0), (110, 190), (82, 268), (26, 312, 0)],
-            [(22, 300, 0), (17, 330), (24, 356), (58, 388, 0)],
-            [(104, 138), (160, 132), (170, 190), (120, 248), (78, 262)], yaw, 200, 96, "#5a240a", w=18,
-            parent=body_, ip=ip, op=op, step=3, flap=lambda f: 11 * settle(f, 61, 1, 20) + 13 * settle(f, 144, 1, 20) * (1 - smooth((f - 164) / 14)),
-            light=((64, 98),) if op == TURN else ((0, 23),) if not ip else ((146, 178),))
-        return body_
-    for side in (-1, 1):
-        g = ground(t, y=484, r=132)
-        g.tr["d"] = B(lambda f, s=side: (s * 114 * apart(f), 0), 3)
-        g.tr["s"] = B(lambda f: (100 * (1 - 0.43 * small(f)) * clamp(1 + (y0(f) + y1(f)) / 200, 0.4), 14 * (1 - 0.3 * apart(f))), 3)
-        g.tr["o"] = B(lambda f: 55 + 25 * apart(f), 4)
-    dust(t, None, 144, 474, 61, 0.7)
-    dust(t, None, 368, 474, 61, 0.7)
-    dust(t, None, CX, 474, 142, 1.5)
-    burst(t, None, (CX, 220), 12, 131, stars(14, GOLD), power=186, up=0.8, spread_=360, dur=42, fall=0.12, seed=4, stagger=0.15)
-    # The cup and its double are the same picture where they change places, so nobody sees it.
-    one("left", -1, 24, TURN)
-    one("right", 1, 24, TURN)
-    whole = one("one", 0, 0, 24)
-    after = one("one again", 0, TURN, END)
-    spark(t, 168, 128, 0, 38, parent=whole, dur=22)
-    spark(t, 104, 262, 74, 34)
-    spark(t, 330, 258, 88, 30)
-    spark(t, 340, 250, 152, 34, parent=after, dur=27)
+    def one(side):
+        c = Twin(t, side, BRONZE, "#4a3560", "#17bdc3", [(120, 98, 0), (116, 186), (94, 258), (24, 312, 0)], [(20, 300, 0), (31, 322), (17, 344), (60, 388, 0)])
+        c.back([(112, 126), (154, 96), (186, 132), (166, 190), (134, 236), (98, 252)], 17)
+        s, r = c.s, radius(c.prof)
+
+        def belt(g, sh):
+            # Two wires round the brow, one for each time.
+            for y in (138, 154):
+                g.stroke(s.half(r(y) + 1, y - r(y) * sin(PITCH), True, 0, 180), BRONZE.dark, 8)
+                g.stroke(s.half(r(y) + 1, y - r(y) * sin(PITCH) - 1, True, 6, 174), BRONZE.hi, 3)
+        c.bowl(belt, glints=() if t.enters else ((20, 86),))
+        c.sign("X2", 76, 222, 76, 48)
+        c.rim("#5a240a")
+        return c, c.front()
+    if t.enters:
+        one(1)[0].only(HOP, JOIN)
+    c, front = one(-1)
+    if t.enters:
+        spark(t, CX - 100, 116, JOIN + 18, 36, parent=front, dur=40)
+    else:
+        spark(t, 152, 112, 70, 34, parent=front, dur=40)
+        spark(t, 336, 268, 124, 30, parent=front, dur=40)
