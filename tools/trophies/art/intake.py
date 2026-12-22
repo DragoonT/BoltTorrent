@@ -579,167 +579,203 @@ def downloads_100(t):
         spark(t, 168, 384, 112, 34, parent=root, dur=40)
 
 
-@trophy("down_100g")
-def barrel(t):
-    """Full to the brim, it tips over and rolls round on its rim like a coin coming to rest; one gem falls out and jumps back in."""
-    YB, RB, CP, SP = 444, 128, math.cos(math.radians(14.5)), math.sin(math.radians(14.5))
-    over, home = 42, 124                    # it stands on its left edge; the lost gem is back
-    prof = [(134, 298), (158, 226), (166, 152), (156, 74), (RB, 0)]     # (radius, height), from the brim down
+class Cask:
+    """A barrel: a solid of revolution whose axis may lean any way. All of it is drawn standing, in a group turned by
+    `tip(f)[0]`; `tip(f)[1]` is how long the axis looks then (1: as it stands), `tip(f)[2]` how round its circles look."""
 
-    # ---- how its axis stands: sideways, and to the eye; the wobble goes round faster as it sinks
-    first = keyed((0, 0), (6, 0), (20, 0.17), (38, -0.60), (over, -0.56), (END, -0.56))
-    much = keyed((0, 0.56), (over, 0.56), (62, 0.44), (95, 0.28), (116, 0.17), (134, 0.055), (148, 0), (END, 0))
+    def __init__(self, prof, tip, yaw, step, foot):
+        self.prof, self.tip, self.yaw, self.step, self.foot = prof, tip, yaw, step, foot
+        self.side = spline(*[(r, h, *(() if 0 < i < len(prof) - 1 else (0,))) for i, (r, h) in enumerate(prof)], closed=False).flat(10)
+
+    def r(self, h):
+        for (r0, h0), (r1, h1) in zip(self.side, self.side[1:]):
+            if h1 <= h <= h0:
+                return lerp(r0, r1, (h0 - h) / ((h0 - h1) or 1))
+        return self.side[0][0] if h > self.side[0][1] else self.side[-1][0]
+
+    def at(self, f, r, h, az, turned=True):
+        """A point `r` from the axis at height h: x, y, and how near it is to the eye (1 to -1)."""
+        a, (_, long, k) = az + (self.yaw(f) if turned else 0), self.tip(f)[:3]
+        return CX + r * sin(a), self.foot - h * long + r * k * cos(a), cos(a)
+
+    def ring(self, r, h, a0=0, a1=360, n=4):
+        """The circle at height h, or a part of it: 0 is its right end, 90 the nearest point."""
+        if a1 - a0 == 360:
+            return Morph(lambda f: ell(CX, self.foot - h * self.tip(f)[1], r, r * self.tip(f)[2]), self.step)
+        return Morph(lambda f: arc(CX, self.foot - h * self.tip(f)[1], r, r * self.tip(f)[2], a0, a1, n), self.step)
+
+    def body(self):
+        def now(f):
+            _, long, k = self.tip(f)[:3]
+            right = spline(*[(CX + r, self.foot - h * long, *(() if 0 < i < len(self.prof) - 1 else (0,))) for i, (r, h) in enumerate(self.prof)], closed=False)
+            (r1, h1), (r0, _) = self.prof[0], self.prof[-1]
+            return join(right, arc(CX, self.foot, r0, r0 * k, 0, 180, 3), right.mirror(CX), arc(CX, self.foot - h1 * long, r1, r1 * k, 180, 0, 3))
+        return Morph(now, self.step)
+
+    def band(self, h0, h1, out=0.0):
+        """What a hoop between two heights covers of the near side."""
+        def now(f):
+            _, long, k = self.tip(f)[:3]
+            return join(*[arc(CX, self.foot - h * long, self.r(h) + out, (self.r(h) + out) * k, *a, 3) for h, a in ((h0, (0, 180)), (h1, (180, 0)))])
+        return Morph(now, self.step)
+
+    def faces(self, az, wide=90.0):
+        """1 while something `wide` degrees across at `az` is on the near side."""
+        return lambda f: 1 if abs((az + self.yaw(f) + 180) % 360 - 180) < 90 + wide / 2 else 0
+
+    def plank(self, a0, a1, h0, h1):
+        """The side between two azimuths, cut where it goes out of sight."""
+        hs = [lerp(h0, h1, i / 3) for i in range(4)]
+
+        def now(f):
+            y, half = self.yaw(f), (a1 - a0) / 2
+            mid = ((a0 + a1) / 2 + y + 180) % 360 - 180
+            l, r = [[self.at(f, self.r(h), h, clamp(mid + s * half, -90, 90) - y)[:2] for h in hs] for s in (-1, 1)]
+            return join(spline(*l, closed=False), spline(*r[::-1], closed=False))
+        return Morph(frozen(now, lambda f: self.faces((a0 + a1) / 2, a1 - a0)(f) > 0), self.step)
+
+    def line(self, az, h0, h1, k=1.0):
+        """A groove down the side."""
+        hs = [lerp(h0, h1, i / 2) for i in range(3)]
+        return Morph(frozen(lambda f: spline(*[self.at(f, self.r(h) * k, h, az)[:2] for h in hs], closed=False), lambda f: self.faces(az, 0)(f) > 0), self.step)
+
+    def wrap(self, path, h, az=0.0):
+        """A flat drawing round (0, 0) laid on the side with its middle at height h."""
+        path = thirds(path)
+
+        def now(f):
+            def to(x, y):
+                R = self.r(h - y)
+                return self.at(f, R, h - y, clamp(az + self.yaw(f) + math.degrees(x / R), -89, 89) - self.yaw(f))[:2]
+            return path.map(to)
+        return Morph(frozen(now, lambda f: self.faces(az, 60)(f) > 0), self.step)
+
+
+@trophy("down_100g", fit=(1.0, (256, 480)), acts=True)
+def barrel(t):
+    """It comes whirling round on its rim like a coin that is running down, and stands with a thump; the thump throws up what
+    lies in it, and the cubes fall back into a heap over the brim."""
+    P, down = 16.0, 58
+    CP, SP = cos(P), sin(P)
+    prof = [(134, 292), (158, 222), (166, 148), (156, 72), (128, 0)]
+
+    # ---- how the axis leans: round and round, lower and lower, faster and faster
+    much = come(t, (0, 0.62), (16, 0.52, "lin"), (30, 0.36, "lin"), (44, 0.17, "lin"), (down - 4, 0.04), (down, 0), (END, 0))
 
     def axis(f):
-        """(turn on the picture, how long the axis looks, how round the brim looks, how far it is tipped)"""
-        if f < over:
-            ax, az = first(f), 0.0
-        else:
-            a = math.radians(180 - 820 * min((f - over) / 96, 1.2) ** 1.5)
-            ax, az = much(f) * math.cos(a), much(f) * math.sin(a)
-            az *= 0.92 if az > 0 else 0.42
+        q = clamp(f / down)
+        a = 205 + 830 * q ** 1.55
+        ax, az = much(f) * sin(a), much(f) * cos(a)
+        az = az if az > 0 else -0.2 * math.tanh(-az / 0.2)          # from under it is never seen
         n = math.sqrt(ax * ax + az * az + 1)
-        x, up, k = ax / n, (CP - az * SP) / n, (SP + az * CP) / n
-        return math.degrees(math.atan2(x, up)), math.hypot(x, up) / CP, k, math.hypot(ax, az) / n
-    far = {f: axis(f) for f in range(-12, END + 1)}
-    tip = (lambda f: far[max(-12, min(END, round(f)))])
-    lift = (lambda f: -RB * tip(f)[3] * CP)
-    # Its middle stays where it is, so the foot swings out as the head goes over.
-    slide = (lambda f: -96 * math.sin(math.radians(tip(f)[0])))
-    yaw = keyed((0, 0), (22, 0), (over, -24, "io"), (90, 170), (136, 352), (150, 360), (END, 360))
+        x, up = ax / n, (CP - az * SP) / n
+        return math.degrees(math.atan2(x, up)), math.hypot(x, up) / CP, (SP + az * CP) / n, math.hypot(ax, az) / n
+    known = {f: axis(f) for f in range(-12, END + 1)} if t.enters else {}
+    tip = (lambda f: known[max(-12, min(END, round(f)))]) if t.enters else (lambda f: (0.0, 1.0, SP, 0.0))
+    # Its calm turn to and fro begins under the end of the entrance, so the one runs into the other.
+    yaw = add(come(t, (0, -250), (down, -14, "out"), (down + 34, 0), (END, 0)), (lambda f: sway(13)(f) * smooth((f - 116) / 60)) if t.enters else sway(13))
+    size = come(t, (0, 0.0, "out"), (30, 0.94), (down - 4, 1), (END, 1))
+    path = come(t, (0, -120, "go"), (40, 0), (END, 0))
+    step = [*range(0, down, 3), down, down + 8, down + 18, down + 34, 118, 134, 148, 164, END] if t.enters else swing()
+    beats = 2 if t.enters else swing()
+    cask = Cask(prof, tip, yaw, step, 452)
 
-    def at(f, h):
-        return YB - h * tip(f)[1]
+    # ---- the cubes: (colour, to the right, to the eye, height, half a side, turn, lean, when it is thrown, how high)
+    heap = (("cyan", -82, -34, 292, 25, -34, -14, 2, 40), ("red", 84, -36, 290, 25, -26, 13, 4, 44), ("green", 52, -66, 316, 27, -40, 9, 0, 34), ("blue", -52, -62, 318, 28, -24, -8, 1, 30),
+            ("gold", 2, -10, 343, 30, -31, 4, 10, 48), ("violet", -47, 40, 300, 27, -38, -12, 6, 58), ("red", 48, 44, 298, 27, -22, 11, 8, 54))
+    mats = {"blue": BLUE, "green": enamel("#34c77b"), "gold": enamel("#ffb52e"), "red": enamel("#ff4f66"), "violet": enamel("#9a6bff"), "cyan": enamel("#25c9e6")}
+    lands = [down + 2 + w + 30 for *_, w, _ in heap]
 
-    thump = keyed((0, 0), (6, 0), (18, 0.03), (32, -0.03), (over, 0.035), (56, 0), (home, 0, "out"), (home + 5, 0.075), (home + 14, -0.03), (home + 24, 0.012), (home + 34, 0), (END, 0))
-    g = ground(t, y=456, r=172, o=42)
-    g.tr["d"] = B(lambda f: (slide(f) + 190 * math.sin(math.radians(tip(f)[0])), 0), 4)
-    g.tr["s"] = B(lambda f: (100 - 70 * tip(f)[3], 16 - 9 * tip(f)[3]), 4)
-    root = pose(t, "root", None, (CX, 474), squash=thump)
-    tilt = t.null("tilt", root, pivot=(CX, YB), d=B(lambda f: (slide(f), lift(f)), 2), r=B(lambda f: tip(f)[0], 2))
+    # ---- the ground, and the nulls it stands on
+    thump = keyed((0, 0), (down - 2, 0, "out"), (down + 4, 0.075), (down + 13, -0.05), (down + 24, 0.02), (lands[1], 0.0, "out"), (lands[1] + 5, 0.035), (lands[4], 0.012, "out"), (lands[4] + 5, 0.045),
+                  (lands[4] + 15, -0.016), (lands[4] + 28, 0), (END, 0)) if t.enters else (lambda f: 0.0)
+    g = ground(t, y=458, r=168, o=42)
+    g.tr["s"] = B(lambda f: ((100 - 45 * tip(f)[3]) * size(f), (16 - 7 * tip(f)[3]) * size(f)), 4)
+    g.tr["d"] = B(lambda f: (0.8 * path(f), 0.5 * path(f)), 4)
+    if t.enters:
+        dust(t, None, 160, 462, down, 0.9, side=-1, dur=30)
+        dust(t, None, 352, 462, down, 0.9, side=1, dur=30)
+    far = t.null("far", pivot=(CX, 470), d=B(lambda f: (0.8 * path(f), 0.5 * path(f)), 2), s=B(lambda f: (100 * size(f),) * 2, 2)) if t.enters else None
+    root = pose(t, "root", far, (CX, 476), squash=thump, step=beats)
+    # It leans on one edge of its foot, so the middle of the foot is up in the air; and the foot swings out against the head.
+    tilt = t.null("tilt", root, pivot=(CX, cask.foot), d=B(lambda f: (-70 * sin(tip(f)[0]), -128 * tip(f)[3] * CP), beats), r=B(lambda f: tip(f)[0], beats)) if t.enters else root
 
     wood = Mat(["#6b3410", "#8a4c1c", "#5a2a0c"], ["#f3c084", "#cf8a48", "#99571f"], "#ffe6bd", "#5a2a0c")
-    ring_ = (lambda f, h, r, a0, a1, n=3: arc(CX, at(f, h), r, r * tip(f)[2], a0, a1, n))
-    step = 3
+    top = prof[0][1]
+    mouth = t.layer("mouth", tilt)
+    mouth.paint(cask.ring(134, top), (wood.dark, 100, 15), lin((130, 120), (390, 200), "#7a4419", "#b8733a", "#e9b272"))
+    mouth.paint(cask.ring(117, top), lin((150, 120), (370, 200), "#1f0d03", "#3a1d08", "#6b3d17"), (wood.dark, 100, 4))
+    for i in range(10):
+        mouth.stroke(Morph(frozen(lambda f, a=36 * i: poly(cask.at(f, 115, top - 1, a)[:2], cask.at(f, 115, top - 60, a)[:2], closed=False), lambda f, a=36 * i: cask.at(f, 1, 0, a)[2] < 0), step),
+                     "#1a0a02", 4, o=B(lambda f, a=36 * i: 60 * clamp(-3 * cask.at(f, 1, 0, a)[2]), 3))
+    warm = come(t, (0, 0), (down, 0), (down + 14, 1.25), (lands[4], 1), (lands[4] + 26, 0.55), (END, 0.55))
+    glow(mouth.group(o=B(lambda f: 100 * min(1, add(warm, t.live(sway(0.12)))(f)), 6)), (CX, 160), 150, "#ffb648", 0.75)
 
-    # ---- the mouth and what lies in it
-    back = t.layer("mouth", tilt)
-    e = Morph(lambda f: ell(CX, at(f, 298), 134, 134 * tip(f)[2]), step)
-    back.stroke(e, wood.dark, 15)
-    back.fill(e, lin((130, 120), (380, 190), "#2c1405", "#4b270c", "#7a4a1e"))
-    mats = {"blue": BLUE, "green": enamel("#34c77b"), "gold": enamel("#ffb52e"), "red": enamel("#ff4f66"), "violet": enamel("#9a6bff"), "cyan": enamel("#25c9e6")}
+    for i, (name, x, z, h, S, turn, lean, wait, high) in enumerate(heap):
+        go, end, low = down + 2 + wait, lands[i], 176
+        r, az = math.hypot(x, z), math.degrees(math.atan2(x, z))
+        up = math.sqrt(h + high - low) / (math.sqrt(h + high - low) + math.sqrt(high))     # its way up, a part of the flight
 
-    def seat(f, u, v, w, i=0):
-        """Where a gem lies: across the brim, to the eye, above it. Each is late after the barrel, and hops."""
-        late = tip(f - 5)
-        rock = 26 * math.sin(math.radians(late[0] - tip(f)[0]) * 3)
-        jolt = abs(math.sin((f - over) * 0.17 + i * 1.7)) * 42 * tip(f)[3] * smooth((f - 34) / 14) + 20 * abs(math.sin((f - home) * 0.16)) * math.exp(-0.07 * (f - home)) * (f > home) * (0.6 + 0.2 * (i % 3)) * calm(f)
-        return CX + u + rock, at(f, 298) + v * tip(f)[2] - w * tip(f)[1] - jolt
+        def height(f, h=h, high=high, go=go, end=end, up=up, low=low, i=i):
+            q = (f - go) / (end - go)
+            if not t.enters or q >= 1:
+                nudge = 0.0 if not t.enters else 11 * abs(math.sin((f - end) * 0.24)) * math.exp(-0.11 * (f - end)) + sum(5 * math.exp(-0.16 * (f - e)) * math.sin((f - e) * 0.4) for e in lands if e > end and f > e)
+                return h + nudge
+            if q <= 0:
+                return low
+            return h + high - (h + high - low) * (1 - q / up) ** 2 if q < up else h + high - high * ((q - up) / (1 - up)) ** 2
 
-    def stock(name, u, v, w, s, r, i):
-        x0, y0 = seat(0, u, v, w, i)
-        l = t.layer("stock", tilt, pivot=(x0, y0), d=B(lambda f: tuple(a - b for a, b in zip(seat(f, u, v, w, i), (x0, y0))), 3),
-                    r=B(lambda f: r + 70 * math.radians(tip(f - 5)[0] - tip(f)[0]) * (1 if i % 2 else -1) * 0.8, 4))
-        cube(l, x0, y0, s, mats[name], w=8)
-    # Three more lie deeper: they show when it leans to the eye.
-    for name, c in (("under gold", "#c97a12"), ("under blue", "#2160bd"), ("under violet", "#6a40c0")):
-        mats[name] = enamel(c)
-    for i, a in enumerate((("under violet", 6, -84, -14, 32, 6), ("under gold", -4, 2, -20, 36, -8), ("cyan", -84, -30, -4, 32, -16), ("red", 84, -34, -4, 32, 16),
-                           ("green", 50, -62, 14, 36, 12), ("blue", -50, -58, 16, 37, -10), ("under blue", 0, 74, -20, 34, 10))):
-        stock(*a, i)
-
-    # The top one leaves over the left edge, bounces on the floor, thinks it over and jumps home.
-    leave, floor, spring = 33, 60, 97
-    top = (4, -14, 46)
-    x0, y0 = seat(0, *top, 5)
-
-    def world(f, p):
-        a = math.radians(tip(f)[0])
-        x, y = p[0] - CX, p[1] - YB
-        return CX + slide(f) + x * math.cos(a) - y * math.sin(a), YB + lift(f) + x * math.sin(a) + y * math.cos(a)
-    spot = (64, 448)
-    a_, b_ = world(leave, seat(leave, *top, 5)), world(home, seat(home, *top, 5))
-
-    def arcs(p, q, f0, f1, high):
-        """Thrown from p at f0 so that it is at q at f1, `high` above p at the top."""
-        up = math.sqrt(high) / (math.sqrt(high) + math.sqrt(high + q[1] - p[1])) * (f1 - f0)
-        return lambda f: (lerp(p[0], q[0], (f - f0) / (f1 - f0)), p[1] - high * (1 - ((f - f0) / up - 1) ** 2))
-    away, back_ = arcs(a_, spot, leave, floor, 16), arcs(spot, b_, spring, home, spot[1] - 52)
-
-    def fly(f):
-        if f <= floor:
-            return away(f)
-        if f < spring:
-            q, r = (f - floor) / 13, (f - floor - 13) / 8
-            return spot[0], spot[1] - (4 * 34 * q * (1 - q) if q < 1 else 4 * 8 * r * (1 - r) if r < 1 else 0)
-        return back_(f)
-    roll = keyed((0, 0), (leave, tip(leave)[0], "in"), (floor, -340), (floor + 20, -360), (spring, -360, "lin"), (home, 0), (END, 0))
-    flat = keyed((0, 0), (leave + 4, 0), (floor - 4, -0.12), (floor + 1, 0.2), (floor + 7, -0.06), (floor + 14, 0.12), (floor + 22, 0), (spring - 12, 0), (spring - 3, 0.3, "out"), (spring + 5, -0.2), (home - 4, -0.05), (home, 0), (END, 0))
-    out0, out1 = leave + 6, home - 9        # between these it is before the barrel, not in it
-
-    def loose(name, ip, op, parent, path, turn):
-        l = t.layer(name, parent, pivot=(0, 0), ip=ip, op=op, d=B(path, 2, ip, op), r=B(turn, 2, ip, op),
-                    s=B(lambda f: (100 * (1 + flat(f)), 100 / (1 + flat(f))), 2, ip, op))
-        cube(l, 0, 0, 39, mats["gold"], w=8)
-    loose("top gem", 0, leave, tilt, lambda f: seat(f, *top, 5), lambda f: 4)
-    loose("top gem", leave, out0, root, fly, lambda f: 4 + roll(f))
-    loose("top gem", out1, home, root, fly, lambda f: 4 + roll(f))
-    loose("top gem", home, END, tilt, lambda f: seat(f, *top, 5), lambda f: 4)
-    for i, a in enumerate((("violet", -48, 34, 8, 34, 12), ("red", 44, 38, 8, 35, -12))):
-        stock(*a, 6 + i)
+        def seat(f, r=r, az=az, height=height):
+            x, y, _ = cask.at(f, r, height(f), az + (0 if not t.enters else -yaw(f) * (f < go)))
+            return x, y
+        tumble = come(t, (0, -150 * (1 if x < 0 else -1)), (go, -150 * (1 if x < 0 else -1), "lin"), (end, 9 * (1 if x < 0 else -1), "out"), (end + 9, -4 * (1 if x < 0 else -1)), (end + 20, 0), (END, 0))
+        l = t.layer("cube", tilt, pivot=(0, 0), d=B(seat, [*range(0, down, 3), *range(go, 124, 2), *range(126, END, 9)] if t.enters else swing()), r=B(lambda f, lean=lean, tumble=tumble: lean + tumble(f), 3 if t.enters else 60))
+        brick(l, lambda f, a=turn: View(a + (yaw(f) if f > 110 or not t.enters else 0), 30, c=(0, 0)), (-S, -S, -S, S, S, S), mats[name], [0, 118, 134, 148, 164, END] if t.enters else swing(), 1, w=15, gloss_=0.2)
 
     # ---- its side
     side = t.layer("barrel", tilt)
-
-    def shell(f):
-        right = spline(*[(CX + r, at(f, h), *(() if 0 < i < 4 else (0,))) for i, (r, h) in enumerate(prof)], closed=False)
-        return join(right, ring_(f, 0, RB, 0, 180), right.mirror(CX), ring_(f, 298, 134, 180, 0))
-    shape = Morph(shell, step)
+    shape = cask.body()
     side.stroke(shape, wood.dark, 15)
     side.fill(shape, lin((92, 300), (420, 316), "#8b4c1a", "#d08f4c", "#f2bf82", "#dc9b58", "#b8733a", "#8d4f20", "#6b3611"))
-    N = 9
-    for i in range(N):
-        def stave(f, a0=360 * (i + 0.5) / N):
-            a = math.radians(a0 + yaw(f))
-            return spline(*[(CX + r * math.sin(a), at(f, h) + r * tip(f)[2] * math.cos(a)) for r, h in prof[::2]], closed=False)
-        show = B(lambda f, a0=360 * (i + 0.5) / N: 80 * clamp(math.cos(math.radians(a0 + yaw(f))) * 5), 2)
-        side.stroke(Morph(stave, 4), "#6b3611", 5, o=show)
+    for i in range(10):
+        a = 36 * i + 18
+        if i % 2:
+            side.fill(cask.plank(a, a + 36, top, 0), "#6b3108", o=B(lambda f, a=a: 20 * cask.faces(a + 18, 36)(f), 1))
+        side.stroke(cask.line(a, top, 0, 0.995), "#6b3611", 5, o=B(lambda f, a=a: 85 * clamp(5 * cask.at(f, 1, 0, a)[2]), 3 if t.enters else 9))
+    for a, h0, h1 in ((9, 205, 188), (47, 128, 96), (-50, 214, 190), (-28, 28, 12), (62, 214, 196), (24, 26, 14), (-62, 120, 92)):
+        side.stroke(cask.line(a, h0, h1), "#7a4014", 3.4, o=B(lambda f, a=a: 60 * clamp(5 * cask.at(f, 1, 0, a)[2]), 3 if t.enters else 9))
     side.fill(shape, lin((CX, 150), (CX, 476), (0, "#fff0d0", 0.25), (0.4, "#000000", 0), (1, "#3a1604", 0.6)))
-
-    def ride(a0, h, r):
-        """A group on the round of the side."""
-        a = (lambda f: math.radians(a0 + yaw(f)))
-        y = at(0, h) + r * SP
-        return y, side.group(pivot=(CX, y), d=B(lambda f: (r * math.sin(a(f)), at(f, h) + r * tip(f)[2] * math.cos(a(f)) - y), 3),
-                             s=B(lambda f: (100 * max(math.cos(a(f)), 0.02), 100 * min(1.0, tip(f)[1])), 3), o=B(lambda f: 100 if math.cos(a(f)) > 0.04 else 0, 1))
-    # The mark of the house, painted on: an arrow down between two sprigs. There is one on its back too.
-    for a0 in (0, 180):
-        for s in (-1, 0, 1):
-            y, h = ride(a0 + 23 * s, 150, 164)
-            sign = [leaf(CX + s * (n * 9 - 14), y + 26 - n * 25, s * (66 - n * 12), 33, 14) for n in range(3)] if s else arrow_down(CX, y - 4, 0.56, 7)
-            h.stroke(sign, "#6b3410", 11)
-            h.fill(sign, lin((CX, y - 56), (CX, y + 44), "#fffdf0", "#ffe9bf", "#f3c480"))
-    for h0, h1, r0, r1 in ((262, 226, 150, 160), (76, 40, 158, 146)):
-        def hoop(f, h0=h0, h1=h1, r0=r0, r1=r1):
-            return join(ring_(f, h0, r0, 0, 180), ring_(f, h1, r1, 180, 0))
-        m = Morph(hoop, step)
-        side.stroke(m, BRONZE.dark, 13)
-        side.fill(m, lin((96, 0), (416, 30), *round_bands(BRONZE)))
-        side.stroke(Morph(lambda f, h0=h0, r0=r0: ring_(f, h0 - 7, r0, 16, 164), step), BRONZE.hi, 3.6, o=85)
+    # The mark of the house, painted on: an arrow down between two sprigs.
+    sign = [arrow_down(0, -4, 0.56, 7), *[leaf(s * (66 + n * 9 - 14), 26 - n * 25, s * (66 - n * 12), 33, 14) for s in (-1, 1) for n in range(3)]]
+    seen = B(lambda f: 100 * cask.faces(0, -10)(f), 1)
+    laid = [cask.wrap(q, 148) for q in sign]
+    h = side.group(o=seen)
+    h.stroke(laid, "#6b3410", 11)
+    h.fill(laid, lin((CX, 246), (CX, 366), "#fffdf0", "#ffe9bf", "#f3c480"))
+    for h0, h1 in ((258, 222), (74, 38)):
+        m = cask.band(h0, h1, 4)
+        side.stroke(m.move(0, 7), "#3a1604", 10, o=45)
+        side.paint(m, (BRONZE.dark, 100, 13), lin((96, 0), (416, 30), *round_bands(BRONZE)))
+        side.stroke(cask.ring(cask.r(h0) + 3, h0 - 6, 14, 166, 3), BRONZE.hi, 3.6, o=85)
+        side.stroke(cask.ring(cask.r(h1) + 3, h1 + 4, 8, 172, 3), BRONZE.lo, 3.6, o=55)
         for i in range(6):
-            y, h = ride(60 * i + 30, (h0 + h1) / 2, (r0 + r1) / 2)
-            h.fill(ell(CX, y, 7), BRONZE.dark)
-            h.fill(ell(CX - 1, y - 1.5, 4), BRONZE.hi)
-    rim = Morph(lambda f: ring_(f, 298, 134, 0, 180, 4), step)
-    side.stroke(rim, wood.dark, 23)
-    side.stroke(rim, lin((122, 190), (390, 196), "#b87335", "#f6cd92", "#ffe6bb", "#dc9b58", "#8d4f20"), 10)
-    for a, b in ((2, 26), (138, 172)):
-        shine(side, shape, (90, 150, 422, 480), a, b, 0.45)
-    dust(t, None, 188, 454, 36, 0.8, side=-1, dur=24)
-    loose("top gem", out0, out1, root, fly, lambda f: 4 + roll(f))
-    spark(t, 262, 74, 0, 40, dur=26, parent=root)
-    spark(t, 150, 246, 140, 32, parent=root, dur=38)
-    spark(t, 330, 122, 148, 38, parent=root, dur=32)
+            def on(f, a=60 * i + 30, h=(h0 + h1) / 2):
+                x, y, z = cask.at(f, cask.r(h) + 3, h, a)
+                return round(x, 1), round(y, 1), z
+            on = frozen(on, lambda f, on=on: on(f)[2] > 0.04)
+            v = side.group(pivot=(0, 0), d=B(lambda f, on=on: on(f)[:2], 3 if t.enters else 9), s=B(lambda f, on=on: (100 * max(on(f)[2], 0.2), 100), 6 if t.enters else 9), o=B(lambda f, a=60 * i + 30: 100 if cask.at(f, 1, 0, a)[2] > 0.2 else 0, 1))
+            v.fill(ell(0, 0, 7.5), BRONZE.dark)
+            v.fill(ell(-1, -1.5, 4.4), BRONZE.hi)
+    rim = cask.ring(126, top, 0, 180, 4)
+    side.stroke(rim, wood.dark, 30)
+    side.stroke(rim, lin((122, 190), (390, 196), "#b87335", "#f6cd92", "#ffe6bb", "#dc9b58", "#8d4f20"), 15)
+    side.stroke(cask.ring(125, top + 3, 20, 160, 3), "#fff3d6", 3.4, o=80)
+    if t.enters:
+        spark(t, 262, 74, 128, 40, dur=40, parent=root)
+    else:
+        spark(t, 262, 76, 22, 40, dur=42, parent=root)
+        spark(t, 128, 232, 84, 34, dur=40, parent=root)
+        spark(t, 338, 122, 128, 34, dur=40, parent=root)
 
 
 def tipped(s, at, yaw, pitch, roll=0.0):
