@@ -545,6 +545,19 @@ fn download_names(root: &Path, meta: &Metainfo) -> impl Iterator<Item = PathBuf>
         .map(|p| normalize_path_case(p.as_os_str()))
 }
 
+/// Every name a download writes to, the files it keeps apart in their folder, as `path_key` spells
+/// them; the names Air reads.
+pub(super) fn names_of_seed(seed: &Seed, meta: &Metainfo) -> anyhow::Result<Vec<PathBuf>> {
+    if seed.kind == Kind::Air {
+        return meta.paths().map(|(rel, _)| path_key(&seed.folder.join(rel))).collect();
+    }
+    let mut names: Vec<PathBuf> = download_names(&path_key(&seed.folder)?, meta).collect();
+    if let Some(split) = &seed.split {
+        names.extend(split_names(&path_key(&split.folder)?, meta, &split.files));
+    }
+    Ok(names)
+}
+
 /// The torrent with only these files: what is checked in the folder they are kept in.
 pub(super) fn only_files(meta: &Metainfo, files: &BTreeSet<usize>) -> Metainfo {
     let mut part = meta.clone();

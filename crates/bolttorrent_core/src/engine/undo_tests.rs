@@ -368,3 +368,171 @@ async fn it_follows_the_sessions_pause_of_now() {
     engine.bring_back(vec![all[0].clone()]).await.unwrap();
     assert_ne!(why(&all[0]), Some(PauseReason::Session));
 }
+
+// ---- many at once, and what else goes on meanwhile ----------------------------------------------
+
+/// A .torrent of one file `name`, told apart from another of that name by its length and `fill`.
+fn torrent_of(name: &str, len: usize, fill: u8) -> Vec<u8> {
+    let head = format!("d4:infod6:lengthi{len}e4:name{}:{name}12:piece lengthi16384e6:pieces20:", name.len());
+    let mut bytes = head.into_bytes();
+    bytes.extend([fill; 20]);
+    bytes.extend(b"ee");
+    bytes
+}
+
+/// `n` downloads, each in a folder of its own, put into the list by hand: adding is not what is
+/// looked at.
+fn long_list(engine: &Engine, root: &Path, n: usize) -> Vec<String> {
+    let mut store = engine.shared.store.lock();
+    for i in 0..n {
+        let name = format!("t{i:05}");
+        let bytes = torrent_of(&name, 4, 7);
+        let hash = Metainfo::parse(&bytes).unwrap().info_hash;
+        let file = root.join("state").join("torrents").join(format!("{hash}.torrent"));
+        fs::write(&file, &bytes).unwrap();
+        let folder = root.join("in").join(&name);
+        fs::create_dir_all(&folder).unwrap();
+        store.seeds.push(Seed {
+            info_hash: hash,
+            name,
+            total_bytes: 4,
+            folder,
+            torrent_file: file,
+            kind: Kind::Intake,
+            queue_pos: i as u32,
+            ..Seed::default()
+        });
+    }
+    store.save().unwrap();
+    store.seeds.iter().map(|s| s.info_hash.clone()).collect()
+}
+
+/// Many come back in parts: whoever waits for the engine meanwhile has not to wait for all of them.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn others_go_in_between_while_many_come_back() {
+    let dir = tempfile::tempdir().unwrap();
+    let engine = offline(dir.path());
+    let all = long_list(&engine, dir.path(), 120);
+    engine.remove_many(all.clone(), false, true).await.unwrap();
+    let over = Arc::new(AtomicBool::new(false));
+    let other = tokio::spawn({
+        let (sh, over) = (engine.shared.clone(), over.clone());
+        async move {
+            let mut seen = Vec::new();
+            while !over.load(Ordering::SeqCst) {
+                let guard = sh.op_lock.lock().await;
+                seen.push(sh.store.lock().seeds.len());
+                drop(guard);
+                tokio::task::yield_now().await;
+            }
+            seen
+        }
+    });
+    let back = engine.bring_back(all.clone()).await.unwrap();
+    over.store(true, Ordering::SeqCst);
+    assert_eq!((back.done.len(), back.failed.len()), (120, 0));
+    let mut parts: Vec<usize> = other.await.unwrap().into_iter().filter(|n| (1..120).contains(n)).collect();
+    parts.dedup();
+    assert!(parts.len() >= 2, "{parts:?}");
+    let places = |s: &Seed| (s.info_hash.clone(), s.queue_pos);
+    let now: Vec<(String, u32)> = engine.seeds().iter().map(places).collect();
+    assert_eq!(now, all.into_iter().zip(0..).collect::<Vec<_>>(), "and all in their places");
+}
+
+/// How long it takes, as in `polish-2026-12-22/review-engine.md`: MEASURE=1000 cargo test … --ignored.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "a measurement, not a check"]
+async fn measure_bringing_half_of_the_list_back() {
+    let dir = tempfile::tempdir().unwrap();
+    let engine = offline(dir.path());
+    let n: usize = std::env::var("MEASURE").ok().and_then(|s| s.parse().ok()).unwrap_or(400);
+    let half: Vec<String> = long_list(&engine, dir.path(), n).into_iter().step_by(2).collect();
+    // The longest wait for the engine meanwhile.
+    let longest = Arc::new(Mutex::new(Duration::ZERO));
+    let waits = tokio::spawn({
+        let (sh, longest) = (engine.shared.clone(), longest.clone());
+        async move {
+            loop {
+                let t = Instant::now();
+                drop(sh.op_lock.lock().await);
+                {
+                    let mut l = longest.lock();
+                    *l = (*l).max(t.elapsed());
+                }
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+        }
+    });
+    let t = Instant::now();
+    let gone = engine.remove_many(half.clone(), false, true).await.unwrap();
+    println!("{n}: {} removed in {:?}, longest wait {:?}", gone.done.len(), t.elapsed(), longest.lock());
+    *longest.lock() = Duration::ZERO;
+    let t = Instant::now();
+    let back = engine.bring_back(half).await.unwrap();
+    println!("{n}: {} back in {:?}, longest wait {:?}", back.done.len(), t.elapsed(), longest.lock());
+    waits.abort();
+}
+
+// ---- the VPN's adapter while a command is under way ----------------------------------------------
+
+struct Vpn {
+    up: AtomicBool,
+    real: crate::SystemProbe,
+}
+
+impl AdapterProbe for Vpn {
+    fn probe(&self) -> Result<AdapterInfo, String> {
+        match self.up.load(Ordering::SeqCst) {
+            true => self.real.probe(),
+            false => Err("The adapter is gone".into()),
+        }
+    }
+
+    fn look_at(&self, name: &str) {
+        self.real.look_at(name);
+    }
+}
+
+async fn until(what: &str, mut done: impl FnMut() -> bool) {
+    for _ in 0..200 {
+        if done() {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    panic!("never: {what}");
+}
+
+/// The VPN goes away while a command holds the engine: Air stops at once, not when the command is
+/// done; and it starts anew even if the adapter is back by then.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn air_stops_without_waiting_for_a_command() {
+    let dir = tempfile::tempdir().unwrap();
+    let loopback = librqbit::dualstack::list_adapters().unwrap().into_iter().find(|a| a.up && a.ipv4.iter().any(|ip| ip.is_loopback())).unwrap();
+    let config = Config {
+        interface: loopback.name,
+        check_interval_ms: 100,
+        data_dir: Some(dir.path().join("state")),
+        ..Config::default()
+    };
+    let vpn = Arc::new(Vpn { up: true.into(), real: crate::SystemProbe::new(config.interface.clone()) });
+    let engine = Engine::start(config, vpn.clone(), tokio::runtime::Handle::current()).unwrap();
+    let air = || engine.shared.view.lock().sessions.air.clone();
+    let alive = || air().is_some_and(|s| !s.cancellation_token().is_cancelled());
+    until("Air is up", || engine.snapshot().link.is_up() && alive()).await;
+
+    let command = engine.shared.op_lock.lock().await;
+    let first = air().unwrap();
+    vpn.up.store(false, Ordering::SeqCst);
+    until("Air is stopped", || first.cancellation_token().is_cancelled()).await;
+    vpn.up.store(true, Ordering::SeqCst);
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert!(!alive(), "nothing starts beside the command");
+    drop(command);
+    until("Air is up again", || engine.snapshot().link.is_up() && alive()).await;
+
+    // Gone for longer: the ordinary way.
+    vpn.up.store(false, Ordering::SeqCst);
+    until("Air waits", || air().is_none() && !engine.snapshot().link.is_up()).await;
+    engine.shutdown().await;
+}
