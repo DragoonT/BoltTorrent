@@ -1,162 +1,207 @@
 ---
-import Base from '../layouts/Base.astro';
-import Edge from '../components/Edge.astro';
-import Footer from '../components/Footer.astro';
+import Sheet from '../layouts/Sheet.astro';
+import Shot from '../components/Shot.astro';
 import Get from '../components/Get.astro';
-import Still from '../components/Still.astro';
+import Files from '../components/Files.astro';
+import { site } from '../data/site';
+import { jobs } from '../data/jobs';
 import { awards } from '../data/awards';
-import { wordmark } from '../data/letters';
-import { daily, home } from '../data/site';
+import '../styles/home.css';
 
-const shots = ['tablo-dark', 'tablo-light', 'classic-dark', 'classic-light'] as const;
-const steps = [null, [0.1, 0.27], [0.33, 0.5], [0.56, 0.73], [0.79, 0.96]] as const;
+const shelf = ['first_copy', 'rescuer', 'night_100', 'down_10t', 'last_seed', 'streak_30', 'crowd_100', 'copies_10000'].map((id) => awards.find((a) => a.id === id)!);
+const parts = [
+  { n: 1, t: 'The window', href: '/features/' },
+  { n: 2, t: 'The keys', href: '/keyboard/' },
+  { n: 3, t: 'The pieces', href: '/how-it-works/' },
+  { n: 4, t: 'The switch', href: '/vpn/' },
+  { n: 5, t: 'The forest', href: '/awards/' },
+  { n: 6, t: 'The bolt', href: '/brand/' },
+];
 ---
-<Base theme="lemon" home>
-  <section class="sec hero" data-ground="lemon" aria-labelledby="h1">
-    <div class="hero__bolt" data-form="bolt"><Still name="bolt" /></div>
-    <svg class="hero__word hero__word--l" viewBox="0 0 251.75 100" aria-hidden="true" focusable="false"><path d={wordmark.left} fill="currentColor" /></svg>
-    <svg class="hero__word hero__word--r" viewBox="337.57 0 398.36 100" aria-hidden="true" focusable="false"><path d={wordmark.right} fill="currentColor" /></svg>
-    <div class="hero__say">
-      <h1 id="h1"><span class="sr-only">BoltTorrent: </span>{home.h1}</h1>
-      <Get />
+<Sheet>
+  <section class="tour" id="tour" aria-labelledby="h1">
+    <div class="stage">
+      <div class="view">
+        <div class="under"></div>
+        <div class="win"><div class="glass">
+          <img class="small day" src="/shots/tablo-light-480.webp" alt="" width="1682" height="1054" /><img class="small night" src="/shots/tablo-dark-480.webp" alt="" width="1682" height="1054" />
+          <Shot name="tablo" eager alt="BoltTorrent in the Tablo look: download speed with its graph, the queue, eight torrents in rows, and the details of one with its map of pieces" />
+          <Shot name="files" alt="The files of a video torrent at 7 percent, with a button that opens the playlist in a player" />
+          <Shot name="rss" alt="RSS feeds with new episodes, each with a Download button" />
+        </div></div>
+        <div class="over"></div>
+      </div>
+      <div class="hero">
+        <h1 id="h1">A <span class="hl" id="fast">fast</span> torrent client <br />for Windows and Mac.</h1>
+        <div class="hero-get">
+          <p class="lead">Free, without ads and without an account. Here it is taken apart. Scroll, and the bolt holds it together.</p>
+          <Get />
+        </div>
+      </div>
+      <nav class="parts" aria-label="The parts of the program">
+        {parts.map((p) => <a class="part" href={p.href} data-part={p.n}><span>{p.t}</span></a>)}
+      </nav>
+      <div class="col">
+        <h2 class="vh">What the window tells you</h2>
+        <p class="say">It tells you <a class="hl" href="#speed">how fast</a> things come in, <a class="hl" href="#queue">when they will be done</a> and <a class="hl" href="#pieces">which pieces</a> are still on their way. A video <a class="hl" href="#play">plays before it is finished</a>. New episodes <a class="hl" href="#rss">fetch themselves</a> while you are away.</p>
+        <div class="notes" data-live>
+          <p>Drag across the graph to see which torrents moved how much.</p>
+          <p>Downloads and seeds each have a queue. Slow torrents are left out of it.</p>
+          <p>A map of the pieces you have, and of what your peers have.</p>
+          <p>The pieces the player needs come first, and you can seek.</p>
+          <p>Rules take wildcards, regex and episode filters.</p>
+        </div>
+      </div>
+      <div class="cut" aria-hidden="true"></div>
     </div>
-    <p class="hero__note">{home.note}</p>
+    {['speed', 'queue', 'pieces', 'play', 'rss'].map((id) => <span class="stop" id={id}></span>)}
   </section>
 
-  <section class="sec how" data-ground="lemon" aria-label="How a torrent works">
-    <div class="how__text">
-      {home.statement.map((p) => <p data-split="lines">{p}</p>)}
+  <section class="looks sheet next" id="looks" aria-labelledby="h-looks">
+    <div class="cols">
+      <h2 class="ink" id="h-looks">One list, four ways to look at it.</h2>
+      <p class="ink lead">Tablo has big figures, a live graph and a panel of details. Classic has the menus, the sidebar and the dense table you know from qBittorrent. Both come light and dark. Move the point where they meet.</p>
     </div>
-    <figure class="how__peers">
-      <div data-form="peers"><Still name="peers" /></div>
-      <figcaption>{home.peers}</figcaption>
-    </figure>
+    <div class="four">
+      <button type="button" data-to="1,1">Tablo, light</button><button type="button" data-to="0,1">Classic, light</button>
+      <div class="pane">
+        <div class="panes">
+          <img src="/shots/tablo-light.webp" srcset="/shots/tablo-light-1000.webp 1000w, /shots/tablo-light.webp 1682w" sizes="94vw" alt="BoltTorrent in the Tablo look, light" width="1682" height="1054" loading="lazy" draggable="false" />
+          <img src="/shots/classic-light.webp" srcset="/shots/classic-light-1000.webp 1000w, /shots/classic-light.webp 1682w" sizes="94vw" alt="The same window in the Classic look, light: menus, a toolbar, a sidebar of filters, a dense table and a details pane below" width="1682" height="1054" loading="lazy" draggable="false" />
+          <img src="/shots/tablo-dark.webp" srcset="/shots/tablo-dark-1000.webp 1000w, /shots/tablo-dark.webp 1682w" sizes="94vw" alt="The same window in the Tablo look, dark" width="1682" height="1054" loading="lazy" draggable="false" />
+          <img src="/shots/classic-dark.webp" srcset="/shots/classic-dark-1000.webp 1000w, /shots/classic-dark.webp 1682w" sizes="94vw" alt="The same window in the Classic look, dark" width="1682" height="1054" loading="lazy" draggable="false" />
+        </div>
+        <button type="button" class="grip" aria-label="The point where the four looks meet. Move it with the arrow keys."><svg viewBox="0 0 40 40" aria-hidden="true"><path d="M20 8v24M8 20h24M16 12l4-4 4 4M16 28l4 4 4-4M12 16l-4 4 4 4M28 16l4 4-4 4" /></svg></button>
+      </div>
+      <button type="button" data-to="1,0">Tablo, dark</button><button type="button" data-to="0,0">Classic, dark</button>
+    </div>
   </section>
 
-  <section class="sec win" data-ground="lemon" data-track aria-labelledby="win-h">
-    <div class="win__stage">
-      <h2 id="win-h" data-split="lines">{home.window.title}</h2>
-      <form class="win__pick" data-looks>
-        <fieldset>
-          <legend class="sr-only">Look</legend>
-          <label><input type="radio" name="look" value="tablo" checked /><span>Tablo</span></label>
-          <label><input type="radio" name="look" value="classic" /><span>Classic</span></label>
-        </fieldset>
-        <fieldset>
-          <legend class="sr-only">Theme</legend>
-          <label><input type="radio" name="theme" value="dark" checked /><span>Dark</span></label>
-          <label><input type="radio" name="theme" value="light" /><span>Light</span></label>
-        </fieldset>
-        <p class="win__about win__about--tablo">{home.window.tablo}</p>
-        <p class="win__about win__about--classic">{home.window.classic}</p>
-      </form>
-      <div class="shot" data-form="window">
-        {shots.map((s) => (
-          <img
-            data-shot={s} src={`/media/${s}.webp`} srcset={`/media/${s}-960.webp 960w, /media/${s}.webp 1684w`}
-            sizes="(max-width: 899px) 168vw, 72vw" width="1684" height="1055" alt={home.window.alt[s]} loading="lazy" decoding="async"
-          />
+  <section class="use sheet next" id="use" aria-labelledby="h-use">
+    <div class="cols">
+      <h2 class="ink" id="h-use">Press a key.</h2>
+      <p class="ink lead">Seven everyday jobs, each shown in the real window. <span class="by-key">The keys 1 to 7 on your own keyboard work too.</span></p>
+      <div class="keys" role="tablist" aria-label="Everyday jobs">
+        {jobs.map((j, i) => (
+          <button class="key" type="button" role="tab" id={`key-${i}`} aria-controls={`job-${i}`} aria-selected={i === 0 ? 'true' : 'false'} tabindex={i === 0 ? 0 : -1}>
+            <span class="slot"><span class="cap"><small>{i + 1}</small><svg viewBox="0 0 40 40" aria-hidden="true"><path d={j.icon} /></svg></span></span>
+            <span class="name">{j.t}</span>
+          </button>
         ))}
       </div>
+      <div class="jobs">
+        {jobs.map((j, i) => <div class="job ink" role="tabpanel" id={`job-${i}`} aria-labelledby={`key-${i}`} hidden={i !== 0}><h3>{j.t}</h3><p>{j.d}</p><p><a class="more" href={j.href}>More about it</a></p></div>)}
+      </div>
+      <div class="job-pics">
+        {jobs.map((j, i) => {
+          const [x, y, w] = j.crop, [mx, my, mw, mh] = j.mark, h = w / 1.6, pc = (v: number, of: number) => `${((v / of) * 100).toFixed(3)}%`;
+          return <div class:list={['job-pic', i === 0 && 'on']}>
+            <div class="job-in" style={`width:${pc(1682, w)};left:${pc(-x, w)};top:${pc(-y, h)};transform-origin:${pc(mx + mw / 2, 1682)} ${pc(my + mh / 2, 1054)}`}>
+              <Shot name={j.shot} alt={j.alt} sizes="90vw" />
+              <i class="mark" style={`left:${pc(mx, 1682)};top:${pc(my, 1054)};width:${pc(mw, 1682)};height:${pc(mh, 1054)}`}></i>
+            </div>
+          </div>;
+        })}
+      </div>
     </div>
-    <Edge to="chalk" seed={3} />
   </section>
 
-  <section class="sec day" data-ground="chalk" aria-labelledby="day-h">
-    <h2 id="day-h" data-split="lines">What you will use it for</h2>
-    <div class="day__grid">
-      <ul class="day__list">
-        {daily.map((d, i) => (
-          <li class:list={[{ 'is-on': i === 0 }]} data-day={d.id}>
-            <h3>{d.title}</h3>
-            <p>{d.text}</p>
-            <img class="day__own" src={`/media/${d.id}.webp`} width="960" height="800" alt={d.alt} loading="lazy" decoding="async" />
-          </li>
-        ))}
+  <section class="pieces next" id="swarm" aria-labelledby="h-pieces">
+    <div class="pin">
+      <div class="pieces-fig"></div>
+      <div class="pieces-text">
+        <h2 id="h-pieces">A torrent travels <br />in pieces.</h2>
+        <ol class="pieces-steps">
+          <li>You drop in a torrent or paste a magnet link. The file in this drawing is cut into 333 pieces, and you have none of them.</li>
+          <li>The pieces come from people who already have them, in whatever order they can. Not one of these nine peers has the whole file. Together they do.</li>
+          <li>BoltTorrent checks each piece, puts it in its place and passes it on.</li>
+        </ol>
+      </div>
+      <p class="pieces-count" data-live><span class="pieces-of">Pieces you have, of 333</span><span class="huge pieces-n">0</span></p>
+      <ul class="legend" data-live>
+        <li><i class="sw had"></i>What a peer had before you came</li>
+        <li><i class="sw got"></i>What you have, and what you passed on</li>
+        <li class="pieces-who">Point at a peer to see which pieces it gave you.</li>
+        <li><a class="more" href="/how-it-works/">Run a swarm yourself</a></li>
       </ul>
-      <div class="day__screen">
-        <div class="day__frame">
-          {daily.map((d, i) => <img class:list={[{ 'is-on': i === 0 }]} data-screen={d.id} src={`/media/${d.id}.webp`} width="960" height="800" alt={d.alt} loading="lazy" decoding="async" />)}
-        </div>
-      </div>
     </div>
-    <Edge to="ink" seed={5} />
   </section>
 
-  <section class="sec vpn" id="vpn" data-ground="ink" data-track aria-labelledby="vpn-h">
-    <div class="vpn__stage">
-      <h2 id="vpn-h" data-split="lines">{home.vpn.title}</h2>
-      <div class="vpn__text">
-        {home.vpn.text.map((p) => <p>{p}</p>)}
-        <p class="soft">{home.vpn.note}</p>
+  <section class="ways next" id="ways" aria-labelledby="h-ways">
+    <h2 id="h-ways">Seed <span class="hl via lit">through your VPN</span> <br />or <span class="hl none">not at all</span>.</h2>
+    <div class="cols">
+      <div class="ways-do ink">
+        <button type="button" class="btn" id="plug">Take the adapter away</button>
+        <p class="note" aria-live="polite" id="plug-state" data-live>Your releases go out through the adapter only.</p>
       </div>
-      <div class="vpn__lanes" data-form="lanes">
-        <Still name="lanes" two />
-        <div class="vpn__mid">
-          <p class="vpn__label"><strong>{home.vpn.regular}</strong><span>{home.vpn.regularState}</span></p>
-          <p class="vpn__label vpn__label--air"><strong>{home.vpn.air}</strong><span data-vpn-state aria-live="polite" data-on={home.vpn.on} data-off={home.vpn.off}>{home.vpn.on}</span></p>
-          <button class="switch" type="button" role="switch" aria-checked="true" data-vpn><i aria-hidden="true"></i><span>VPN</span></button>
-        </div>
-      </div>
+      <p class="ink">An extra for people who publish torrents. It stays off, and out of sight, until you want it. Downloads run apart from it and never notice.</p>
+      <p class="ink"><a class="more" href="/vpn/">Throw the switch yourself</a></p>
     </div>
-    <Edge to="lemon" seed={8} />
   </section>
 
-  <section class="sec grow" data-ground="lemon" data-track data-grow aria-labelledby="grow-h">
-    <div class="grow__stage">
-      <div class="grow__head">
-        <h2 id="grow-h" data-split="lines">{home.growth.title}</h2>
-        <p>{home.growth.text}</p>
+  <section class="grow next" id="grow" aria-labelledby="h-grow">
+    <canvas aria-hidden="true"></canvas>
+    <div class="cols">
+      <div class="grow-text">
+        <h2 id="h-grow">Share it and it grows.</h2>
+        <p>BoltTorrent counts the whole copies you give away. A torrent starts as a sprout, and its details say what comes next and roughly when. In this forest every tree is one copy.</p>
       </div>
-      <p class="grow__count" aria-hidden="true"><b data-grow-count>1</b><i>×</i><span data-grow-name>Sprout</span></p>
-      <ol class="grow__ranks">
-        {home.growth.ranks.map((r, i) => (
-          <li class:list={[{ 'is-on': i === 0 }]}>
-            <Still name={r.form} aspect={1} />
-            <span>{r.name}</span> <span>{r.at} {r.at === '1' ? 'copy' : 'copies'}</span>
-          </li>
-        ))}
-      </ol>
-      <div class="grow__scene" aria-hidden="true">
-        {home.growth.ranks.map((r, i) => <div data-form={r.form} data-from={steps[i]?.[0]} data-to={steps[i]?.[1]}></div>)}
-      </div>
+      <div class="grow-now" data-live><p class="drums huge" aria-hidden="true"></p><p class="rank-now" aria-hidden="true">Sprout</p></div>
     </div>
-    <Edge to="chalk" seed={13} />
+    <div class="grow-rule"><div class="ranks"></div><div class="rule"></div></div>
   </section>
 
-  <section class="sec wall" data-ground="chalk" aria-labelledby="wall-h">
-    <div class="wall__head">
-      <h2 id="wall-h" data-split="lines">{home.awards.title}</h2>
-      <p>{home.awards.text}</p>
-    </div>
-    <ul class="wall__shelf" data-awards>
-      {awards.map((a) => (
-        <li data-award={a.id}>
-          <div class="wall__pic"><img src={`/trophies/${a.id}.webp`} width="400" height="400" alt="" loading="lazy" decoding="async" /></div>
-          <div><h3>{a.name}</h3><p>{a.how}</p></div>
-        </li>
-      ))}
-    </ul>
-    <div class="facts">
-      <h2 class="sr-only">Plain facts</h2>
-      <div class="facts__bar" data-form="bar"><Still name="bar" aspect={30} /></div>
+  <section class="cups sheet next" id="cups" aria-labelledby="h-cups">
+    <div class="cols">
+      <h2 class="ink" id="h-cups">64 awards, 19&nbsp;of them secret.</h2>
+      <p class="ink lead">Counted from what the client really did. Point at one to see it move, or <a href="/awards/">open the whole cabinet</a>.</p>
       <ul>
-        {home.facts.map((f) => <li><h3>{f.t}</h3><p>{f.d}</p></li>)}
+        {shelf.map((a) => <li><a href={`/awards/#${a.id}`} data-film={a.id}><span class="film"><img src={`/trophies/${a.id}.webp`} alt="" width="320" height="320" loading="lazy" /></span><b>{a.name}</b><span>{a.how}</span></a></li>)}
       </ul>
     </div>
-    <Edge to="lemon" seed={21} />
   </section>
 
-  <section class="sec end" data-ground="lemon" aria-labelledby="end-h">
-    <div class="end__top" data-last>
-      <div class="end__say">
-        <h2 id="end-h" data-map-title>{home.end.title}</h2>
-        <p data-map-text>{home.end.text}</p>
-        <button class="btn btn--line" type="button" data-map-fetch hidden><span>Fetch the missing pieces</span></button>
-        <Get />
-      </div>
-      <div class="end__bolt" data-form="bolt" data-mine><Still name="bolt" /></div>
+  <section class="plain sheet next" id="facts" aria-labelledby="h-facts">
+    <div class="cols">
+      <h2 class="ink" id="h-facts">No telemetry. <br />No ads. <br />No account.</h2>
+      <dl class="facts">
+        <div><dt>Runs on</dt><dd>Windows 10 or 11, 64-bit, with Direct3D 11. Or a Mac with macOS 13 or later.</dd></div>
+        <div><dt>Calls home</dt><dd>It asks GitHub twice a day whether a new version is out. You can switch that off. <a href="/help/#talks">Everything it talks to</a></dd></div>
+        <div><dt>Engine</dt><dd>A fork of rqbit, in Rust. The window is drawn on the GPU, so a list of thousands stays quick.</dd></div>
+        <div><dt>Compatible with</dt><dd>qBittorrent 5.3.1: its Web UI, its WebAPI v2, its search plugins and its RSS rules.</dd></div>
+        <div><dt>Updates</dt><dd>Signed. On Windows a new version goes in when you quit, and a file whose signature does not match is never run.</dd></div>
+        <div><dt>Languages</dt><dd>English and Russian.</dd></div>
+        <div><dt>Licence</dt><dd>GPL-3.0-or-later. <a href={site.repo}>Read it</a>, build it, change it, share what you changed.</dd></div>
+        <div><dt>Linux</dt><dd>Not yet. Tying a socket to one adapter is written for each system by hand. So far that is Windows and macOS.</dd></div>
+      </dl>
     </div>
-    <Footer />
   </section>
-</Base>
+
+  <section class="last next" aria-labelledby="h-get">
+    <h2 class="huge" id="h-get">Download</h2>
+    <Files />
+  </section>
+</Sheet>
+<script>
+  import { tour } from '../scripts/home/tour';
+  import { looks } from '../scripts/home/looks';
+  import { keys } from '../scripts/home/keys';
+  import { pieces } from '../scripts/home/pieces';
+  import { grow } from '../scripts/home/grow';
+  import { $, still } from '../scripts/util';
+  import { filmsOnPoint } from '../scripts/films';
+  tour($('#tour'));
+  setTimeout(() => $('#fast').classList.add('lit'), 900);
+  looks($('#looks')); keys($('#use')); pieces($('#swarm')); grow($('#grow')); filmsOnPoint($('#cups'));
+
+  // The marker takes one second to leave the first half of the sentence, because that is how long the seeding has.
+  const plug = $<HTMLButtonElement>('#plug'), state = $('#plug-state'), via = $('.via'), none = $('.none');
+  let away = false, t = 0;
+  plug.addEventListener('click', () => {
+    away = !away; clearTimeout(t);
+    plug.textContent = away ? 'Bring the adapter back' : 'Take the adapter away';
+    via.classList.toggle('lit', !away);
+    if (away) t = window.setTimeout(() => { none.classList.add('lit'); state.textContent = 'Stopped. No announces, no connections. Downloads go on.'; }, still.matches ? 0 : 1000);
+    else { none.classList.remove('lit'); state.textContent = 'Your releases go out through the adapter only.'; }
+  });
+</script>

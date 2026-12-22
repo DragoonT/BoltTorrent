@@ -1,32 +1,31 @@
-@font-face {
-  font-family: 'Archivo'; src: url('/fonts/archivo-400_900-normal.woff2') format('woff2');
-  font-weight: 400 900; font-stretch: 62% 125%; font-style: normal; font-display: swap;
-  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
-}
-/* The stand-in while the font arrives has Archivo's measures, so little moves when it does. */
-@font-face { font-family: 'Archivo Stand-in'; src: local('Arial'); ascent-override: 87.8%; descent-override: 21%; line-gap-override: 0%; }
+@font-face { font-family: Overused; font-weight: 400; font-display: swap; src: url(/fonts/overused-grotesk-400.woff2) format("woff2"); }
+@font-face { font-family: Overused; font-weight: 500; font-display: swap; src: url(/fonts/overused-grotesk-500.woff2) format("woff2"); }
+@font-face { font-family: Overused; font-weight: 600; font-display: swap; src: url(/fonts/overused-grotesk-600.woff2) format("woff2"); }
 
+/* Three colours: paper, ink and the lemon of the mark. Lemon is always a filled face or a stroke of the marker,
+   never a thin line and never text on paper: it cannot be read there. */
 :root {
-  --lemon: #E4F21A;
-  --ink: #0A0A0B;
-  --chalk: #F4F4F5;
-  --graphite: #5A5A60;
-  --ash: #A9A9B0;
+  color-scheme: light;
+  --paper: #eeece8; --card: #faf9f5; --ink: #131215; --grey: #5c5a55; --line: #d5d2ca; --tint: #dedbd3; --lemon: #e4f21a;
+  --on-lemon: #131215;
+  --solid: #131215; --on-solid: #e4f21a; --on-solid-2: #c9c7c0;
+  /* faces of a drawing: lit from above */
+  --f-top: #fffefb; --f-left: #faf9f5; --f-right: #dedbd3; --f-line: #131215; --f-slot: #131215;
+  --l-top: #e4f21a; --l-left: #e4f21a; --l-right: #a9b410;
+  --p-top: #e4f21a; --p-left: #131215; --p-right: #4a4f0a;
+  --i-top: #2c2b30; --i-left: #131215; --i-right: #3b3a40; --i-line: #77747c;
 
-  --f: 'Archivo', 'Archivo Stand-in', Arial, sans-serif;
-  --t-h2: clamp(2.5rem, 1.1rem + 5.4vw, 6.5rem);
-  --t-h3: clamp(1.6rem, 1.2rem + 1.6vw, 2.75rem);
-  --t-lead: clamp(1.5rem, 1.05rem + 2vw, 3rem);
-  --t-body: clamp(1.0625rem, 1rem + 0.2vw, 1.1875rem);
-  --t-s: 0.9375rem;
-
-  --g: clamp(1rem, 0.55rem + 1.9vw, 2.5rem);
-  --status: 2.75rem;
-  --head: 4rem;
-
-  --out: cubic-bezier(0.16, 1, 0.3, 1);
+  --m: 2.5rem; --pad: .75rem; --head: 3.5rem;
+  --col: calc((100vw - var(--bar, 0px) - 2 * var(--m)) / 8);
+  --snap: cubic-bezier(.3, 0, .1, 1);
 }
-
-[data-ground='lemon'], [data-theme='lemon'] { --bg: var(--lemon); --fg: var(--ink); --soft: #3C3E0F; --flood: var(--chalk); --flood-fg: var(--ink); --focus: var(--ink); }
-[data-ground='chalk'], [data-theme='chalk'] { --bg: var(--chalk); --fg: var(--ink); --soft: var(--graphite); --flood: var(--lemon); --flood-fg: var(--ink); --focus: var(--ink); }
-[data-ground='ink'], [data-theme='ink'] { --bg: var(--ink); --fg: var(--chalk); --soft: var(--ash); --flood: var(--chalk); --flood-fg: var(--ink); --focus: var(--lemon); }
+/* The negative of the sheet */
+[data-theme="night"] {
+  color-scheme: dark;
+  --paper: #111113; --card: #1a1a1d; --ink: #f1efea; --grey: #a5a29b; --line: #29282c; --tint: #2b2a2f;
+  --solid: #e4f21a; --on-solid: #131215; --on-solid-2: #4b4f16;
+  --f-top: #26262a; --f-left: #1c1c1f; --f-right: #121214; --f-line: #d9d6cf; --f-slot: #000;
+  --l-top: #e4f21a; --l-left: #d3e015; --l-right: #8d960d;
+  --p-top: #e4f21a; --p-left: #8d960d; --p-right: #565c08;
+  --i-top: #6a6870; --i-left: #4b4a50; --i-right: #37363b; --i-line: #d9d6cf;
+}

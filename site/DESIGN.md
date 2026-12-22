@@ -1,94 +1,75 @@
-# BoltTorrent site: brief, concept, system
+# The site of BoltTorrent: how it looks and why
 
-## Brief
+**Idea.** The owner's manual of a machine held together by a bolt, marked up in lemon.
+It joins two of the styles the owner chose from: the quiet one (warm paper, the real window shown large, a marker that reads it)
+and the manual (a grid of eight printed columns, the program taken apart in isometric line drawings, toys that work).
 
-* **Subject:** BoltTorrent, a BitTorrent client for Windows and macOS (Rust, GPL-3.0-or-later).
-* **Audience:** people who already run a torrent client, mostly qBittorrent, and look for a faster or calmer one.
-* **Job:** say what it is in three seconds, show the real window, get the download started.
-* **Material:** the mark (`tools/brand/bolt.py`), the real window rendered off screen in demo mode, 64 animated trophies,
-  the README. Nothing is invented: every number and claim comes from the README, the changelog or the release.
-* **Language:** English, like the release stories.
+**What people should remember.** On the cover the program stands taken apart. You scroll, the plates close, the bolt of the logo
+drops through them, the whole thing turns to face you and is the real window, and the head of the bolt becomes the first stroke of the marker.
 
-## Three concepts
+## Colours: three
 
-| | A. The page is a torrent (material) | B. Head and shank (name) | C. Sprout to Taiga (process) |
+| | paper (day) | night print | |
 |---|---|---|---|
-| Idea | The page is cut into 333 pieces; the same 333 keep streaming on and locking into whatever a section is about | A bolt is a lightning and a fastener: the page is plates held by bolts | Every copy you give away plants a tree; scrolling is sharing |
-| Anchor | The app's own piece map: "219 of 333 pieces" of the demo's Arch Linux image | The T of the name, a bolt head over a lightning | The ranks of copies in the app: 1, 10, 100, 1,000, 10,000 |
-| Signature | One swarm of strips becomes the mark, the window, two networks, a forest, the mark again | Bolts turn and plates come off | A forest grows behind the text |
-| Originality / fit / feasibility / portability | 4 / 5 / 4 / 1 | 3 / 3 / 3 / 3 | 4 / 3 / 4 / 2 |
+| `--paper` | `#eeece8` | `#111113` | the sheet |
+| `--card` | `#faf9f5` | `#1a1a1d` | a face that lies on it |
+| `--ink` | `#131215` | `#f1efea` | text and lines |
+| `--grey` | `#5c5a55` | `#a5a29b` | captions; still AA on paper |
+| `--line` | `#d5d2ca` | `#29282c` | the printed columns |
+| `--tint` | `#dedbd3` | `#2b2a2f` | the shaded side, a hovered button |
+| `--lemon` | `#e4f21a` | the same | the marker, the bolt, "yours, live, chosen" |
 
-**A.** It is the only one that explains what the program does while it decorates, and it cannot be moved to a program that is not a torrent
-client. C lives on inside it as one formation.
+Lemon is a filled face with an ink outline or a stroke of the marker. Never a thin line, never text on paper (it cannot be read there).
+Text on lemon is `--on-lemon`, by day and by night. The main button is `.btn.solid`: ink with lemon words by day, lemon with ink words at night.
+No other colour is added by the site: colour comes from the pictures of the program and from its trophies.
+A drawing takes its faces from `--f-*` (plain), `--l-*` (lemon), `--p-*` (a piece), `--i-*` (dark).
 
-## Concept card
+The sheet is paper unless the visitor turns it over (`N`, or the button in the head). `html[data-theme=night]`; the choice is kept.
+Every picture of the window is a pair: `<Shot name="files" alt="…" />` shows the light one on paper and the dark one at night.
 
-```
-Idea:        this page is a torrent of 333 pieces, and you download it by reading it
-Metaphor:    a piece map: strips that arrive out of order and lock into rows
-Signature:   one swarm of 333 strips that streams from section to section (src/motion/swarm.ts)
-Emotion:     a rush, then the click of the last piece
-Motion verb: stream and lock (fast sideways travel, thin while moving, a dead stop, no bounce)
-Screenshot:  the black bolt of 333 strips on lemon, splitting the word Bolt|orrent
-```
+## Type: Overused Grotesk, 400, 500, 600
 
-**Why 333 works:** 333 = 3 x 3 x 37. The mark, the window and the tree are 37 rows of 9, the nine peers hold 37 pieces each, and the
-rows of the grove (3 trees), the forest (9) and the taiga (27) add up to 333. No strip is ever added or dropped.
+h1 5.5rem (-.045em), h2 3.5rem, h3 1.375rem, `.lead` 1.5rem, body 1.0625rem, `.note` .9375rem. Nothing smaller than 14 px.
+`.huge` for one enormous word or number on a page. `code` is the system's monospace, only for paths, commands and hashes.
+`1rem` is the unit of the sheet: it grows with the window (16 px at 1440 x 900), so drawings and space keep their proportions. On a phone it is 16 px.
 
-**The bar at the bottom is true.** The page's height is cut into 333 slices, and a slice is yours once it was on your screen. Jump
-over a section and the bar keeps a gap. The mark at the end is built from the pieces you have, with holes for the ones you skipped and
-a button that takes you to them.
+## Grid
 
-## System
+Eight printed columns with a margin (`--m`) of 2.5rem; four on a phone (860 px and narrower). `.cols` is the grid.
+A block of text inside it gets `.ink`: it stands `--pad` away from the line and covers the printed lines behind its words.
+Sections are divided by a full ink line (`.next`). Buttons, fields, cells are square; only the program's own window and the marker are round.
+Compositions differ from section to section: something large and cropped, something small beside it. No rows of equal cards with an icon,
+no label above a heading, no decorative numbers, no gradients, no glass, no shadows except the hard one under the finder.
 
-* **Palette** (from `tools/brand/bolt.py`): lemon `#E4F21A` ground of the brand moments, ink `#0A0A0B`, chalk `#F4F4F5` for reading,
-  graphite `#5A5A60` secondary text on chalk, ash `#A9A9B0` secondary text on ink. Lemon is a field, not an accent on black.
-* **Type:** Archivo variable (width 62 to 125, weight 400 to 900), one file. Display is wide and heavy, text is normal width. The width
-  axis has a job: the copy counter fills the same measure from "1×" (widest) to "10,000×" (narrowest).
-* **Grid:** 12 columns, gutter 16 to 40 px. Text hangs from columns 1, 5 and 9.
-* **Shape:** square corners. Strips are the only ornament.
-* **Motion:** `expo.out` for entrances, `expo.inOut` for the curtain, 0.3 to 0.45 s for hovers. Everything travels sideways.
-* **Hovers:** buttons flood with five strips that lock into a fill; nav links gather a broken line into a whole one; the underline of a
-  link in a sentence rises and floods it; trophies play.
-* **Idle:** strips of a shape keep being exchanged, as in a swarm, and never slide under words; along a bar of pieces a check runs from
-  the first to the last one. Off under reduced motion.
-* **Loader:** none. The pieces arriving in the first 1.6 s are the loader, and the text is readable before them.
+## Drawings
 
-## Pages
+`src/draw/iso.ts`: isometric, light from above. An edge with one visible face is thick, an edge between two faces is thin.
+`box`, `bar`, `body`, `prism` give faces, `draw(parent, shape, 'lemon' | 'dark' | '')` puts them in and redraws them in place. `at()` moves a group.
+`src/draw/bolt.ts` is the bolt of the logo as a solid, `plates.ts` the five plates of the cover and a `tree`, `forest.ts` the forest on a canvas.
+Painter's order: far things first (larger b, smaller a), low things first.
+The logo itself is never redrawn: `src/data/letters.ts` and `public/favicon.svg` come from `tools/brand/make.py`.
 
-```
-/            hero (lemon) > what a torrent is > the window, two looks (lemon) > daily parts (chalk) > VPN (ink)
-             > copies that grow (lemon) > awards and plain facts (chalk) > the last piece, download (lemon)
-/download/   Windows and Mac, first start, what the installer changes, checks (ink, an arrow of 333 strips)
-/features/   the full list with a filter (chalk)
-/404         "Piece 404 of 333"
-```
+## The marker
 
-```
-HERO 1440                                        HERO 390
-+--------------------------------------------+   +------------------+
-|                    [ head     ]    nav     |   | nav              |
-| note               [__________]   H1 H1    |   | [  head       ]  |
-| note                 /####/       H1 H1    |   |    /###/         |
-|                     /####/__      H1       |   |   /####/_        |
-|                    /_ ####/       [Win]    |   |     /##/         |
-|                      /##/         [Mac]    |   | Bolt / orrent    |
-|  B o l t            /#/    o r r e n t     |   | H1 H1 H1         |
-|=status bar: 34 of 333 =====================|   | [Win] [Mac]      |
-+--------------------------------------------+   +=34 of 333========+
-```
+`.hl` is a phrase the marker can go over, `.hl.lit` one it has gone over; `lightMarks()` lights every `.hl[data-lit]` that is scrolled to.
+`.mark` is the same over a picture (it multiplies by day and turns the place to its negative at night); `.lit` on it or its parent shows it.
+One or two on a screen. It means "this is the point", or "you chose this".
+The visitor has the marker too (`M`): what they mark is kept in their browser, for every sheet. Text that a script changes stands in `[data-live]`, otherwise marks would shift.
 
-Every section has a layout of its own: poster, statement, stage with side controls, list with a sticky screen, full-bleed lanes,
-full-bleed forest with a counter, wall of trophies, plain facts in columns, poster again.
+## Motion
 
-## Genericness test
+Mechanical and short: things slide on their axis, keys sink, a lever swings, drums turn, the marker runs. 120 to 420 ms; `--snap`; `Glide` and `run` in `src/scripts/util.ts`.
+Nothing loops for decoration and nothing moves before the visitor scrolls, points or presses, except one opening per page at most.
+A running simulation is the visitor's own (they started it), and stops off the screen. The page itself never takes over scrolling.
+`prefers-reduced-motion`: everything stands in its end state. Between sheets the browser's own view transition moves the lemon of the current cell.
 
-* Black with an acid accent was the obvious route for this brand, so the ground is lemon and black is the figure.
-* Pixel dissolves are this year's effect. The strips are not pixels: they are rows, they are counted, and they mean something.
-* No feature cards, no eyebrow labels, no mono face for small text.
-* Two or three sentences a section. The numbers are the release's own.
+## Words
 
-## Reduced motion, no canvas, no script
+Plain English, sentence case, no em or en dashes, short sentences, curly apostrophes. Say what it does, not how wonderful it is.
+Every fact and number comes from README, CHANGELOG, `docs/releases` or the program's source. VPN seeding is an extra and is introduced as one.
+The 19 secret awards are never named, described or shown, only the covered cup. A joke is welcome when it is dry and true.
 
-Each formation is also drawn on the server as a still SVG from the same geometry (`src/lib/forms.ts`), so the mark, the lanes
-and the taiga stand complete without the canvas. The screenshots are plain `<img>`.
+## Works for everybody
+
+One h1 a page, real links and buttons, a label on every control, focus always visible, tap targets of 24 px and more, AA contrast on both prints,
+all content readable without scripts and with reduced motion. No request leaves the site. Nothing is sent anywhere: the checksum page reads the file in the browser.
