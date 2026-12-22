@@ -57,6 +57,19 @@ def leap(h, t0=14, air=36, crouch=0.16, stretch=0.12, land=0.2, wind=12, ring_=0
     return y, bend
 
 
+def come(t, *keys):
+    """A value on its way in: `keys` in the first act, where it arrived in the calm one."""
+    if t.enters:
+        return keyed(*keys)
+    last = keys[-1][1]
+    return lambda f: last
+
+
+def sway(amp, cycles=1, phase=0.0):
+    """The calm swing: a sine that closes the loop."""
+    return lambda f: amp * math.sin(TAU * (cycles * f / END + phase))
+
+
 def add(*fns):
     return lambda f: sum(fn(f) for fn in fns)
 

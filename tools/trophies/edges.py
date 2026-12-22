@@ -20,7 +20,8 @@ from kit import END  # noqa: E402
 SIZE, LIMIT = 256, 24
 
 
-def inspect(data):
+def inspect(data, enters=False):
+    """`enters`: it comes out of nothing, so the first frames may be empty."""
     a = LottieAnimation.from_data(data.decode())
     out = {}
     area, samples = [], []
@@ -38,11 +39,12 @@ def inspect(data):
     for side, (v, t) in out.items():
         if v > LIMIT:
             yield f"{side} alpha {v} at frame {t}"
-    smallest = int(np.argmin(area))
+    begin = 30 if enters else 0
+    smallest = begin + int(np.argmin(area[begin:]))
     if area[smallest] < np.median(area) * 0.12:
         yield f"nothing left at frame {smallest}"
     usual = np.median(area)
-    drops = [(area[t] - area[t - 1]) / usual for t in range(END)]
+    drops = [(area[t] - area[t - 1]) / usual if t or not enters else 0 for t in range(END)]
     worst = int(np.argmax(np.abs(drops)))
     if abs(drops[worst]) > 0.25:
         yield f"silhouette jumps by {drops[worst]:+.0%} at frame {worst}"
@@ -61,7 +63,7 @@ if __name__ == "__main__":
     bad = 0
     keys = sys.argv[1:] or art.ALL
     for key in keys:
-        got = list(inspect(art.build(key).data()))
+        got = [x for act in art.files(key).values() for x in inspect(art.build(key, act).data(), act == "in")]
         if got:
             bad += 1
             print(f"{key:15}", "  ".join(got))
