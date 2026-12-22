@@ -161,8 +161,8 @@ impl SettingsView {
         ui::Group::new(L("Peers", "Пиры"))
             .icon("handshake")
             .about(L(
-                "A peer is another computer with the same torrent. More peers is faster, but the router holds more connections",
-                "Пир — другой компьютер с той же раздачей. Больше пиров — быстрее, но роутеру держать больше соединений",
+                "Peers are other computers with the same torrent. The more of them, the faster it goes and the harder the router works",
+                "Пиры: другие компьютеры с той же раздачей. Чем их больше, тем быстрее, но и роутеру тяжелее",
             ))
             .row(self.num_row(
                 Num::new(
@@ -242,7 +242,7 @@ impl SettingsView {
             } else {
                 L(
                     "Ratio is uploaded ÷ size: 1.5× sends one and a half times the size. ∞ never stops. A torrent's own limit is in its details.",
-                    "Рейтинг показывает, сколько отдано относительно размера: при 1,5× раздача отдаст в\u{a0}полтора раза больше. ∞\u{a0}— не останавливать. Свой предел задаётся в\u{a0}подробностях раздачи.",
+                    "Рейтинг показывает, сколько отдано относительно размера: при 1,5× раздача отдаст в полтора раза больше. ∞: не останавливать. Свой предел задаётся в подробностях раздачи.",
                 )
             })
             .below_all(advices(

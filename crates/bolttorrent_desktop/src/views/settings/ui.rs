@@ -433,6 +433,36 @@ pub fn changed_end() -> Vec<Row> {
     PASS.with(|f| f.borrow_mut().take().map(|f| f.found).unwrap_or_default())
 }
 
+/// A quiet text of the pages as it is shown, so that all of them end alike whoever wrote them: one
+/// sentence has no full stop, several have each their own. The no-break spaces of `help::nb` too.
+pub fn said(text: &str) -> SharedString {
+    let text = text.trim_end();
+    let bare = text.strip_suffix('.').filter(|t| !t.ends_with('.')).unwrap_or(text);
+    let several = {
+        let mut rest = bare.char_indices().peekable();
+        let mut found = false;
+        while let Some((i, c)) = rest.next() {
+            let next = bare[i + c.len_utf8()..].trim_start();
+            let gap = rest.peek().is_some_and(|(_, n)| n.is_whitespace());
+            if matches!(c, '.' | '!' | '?' | '…') && gap && begins(next) {
+                found = true;
+                break;
+            }
+        }
+        found
+    };
+    // An address or a folder at the end is not to be read with a stop in it.
+    let last = bare.rsplit(char::is_whitespace).next().unwrap_or_default();
+    let closed = bare.ends_with(['!', '?', '…', ':', '/', '\\']) || last.contains("://") || last.contains(":\\");
+    let text = if several && !closed { format!("{bare}.") } else { bare.to_owned() };
+    super::help::nb(&text).into()
+}
+
+/// Whether a sentence may begin so: with a capital, a figure or a sign that opens one.
+fn begins(text: &str) -> bool {
+    text.chars().next().is_some_and(|c| c.is_uppercase() || c.is_ascii_digit() || "«“\"∞".contains(c))
+}
+
 /// Changed rows drawn as one card for «Изменено вами»: each with «Вернуть» on view, a
 /// dependent one as a row of its own (it can be put back even while its switch is off).
 pub fn draw_changed(rows: Vec<Row>, p: &Palette) -> Vec<AnyElement> {
@@ -937,7 +967,7 @@ impl Group {
     /// «Что здесь»: one quiet line under the heading that says what the group holds, in plain
     /// words. The search finds it too (then the whole group answers).
     pub fn about(mut self, about: impl Into<SharedString>) -> Self {
-        self.about = Some(about.into());
+        self.about = Some(said(&about.into()));
         self
     }
 
@@ -1071,7 +1101,7 @@ fn about_line(text: SharedString, iconed: bool, p: &Palette) -> Div {
         .text_size(theme::fs(13.))
         .line_height(theme::fs(19.))
         .text_color(p.text_2)
-        .child(super::help::nb(&text))
+        .child(text)
 }
 
 /// The icon before a group's heading: 16 px, in the second text colour, in a place as wide for
@@ -1277,13 +1307,13 @@ impl Row {
     /// not already say; an empty one is none.
     pub fn hint(mut self, hint: impl Into<SharedString>) -> Self {
         let hint = hint.into();
-        self.hint = (!hint.is_empty()).then_some(hint);
+        self.hint = (!hint.is_empty()).then(|| said(&hint));
         self
     }
 
     /// What is wrong with the typed value: in red, instead of the hint (None: the hint).
     pub fn error(mut self, error: Option<impl Into<SharedString>>) -> Self {
-        self.error = error.map(Into::into);
+        self.error = error.map(|e| said(&e.into()));
         self
     }
 
@@ -1291,7 +1321,7 @@ impl Row {
     /// no one reaches): in amber, instead of the hint (None: the hint). An error wins over it.
     /// Search still looks in the hint.
     pub fn warn(mut self, warn: Option<impl Into<SharedString>>) -> Self {
-        self.warn = warn.map(Into::into);
+        self.warn = warn.map(|w| said(&w.into()));
         self
     }
 
@@ -2545,6 +2575,22 @@ mod tests {
         assert_eq!(ids("защита"), ["a", "b", "b2"], "asked for by name, it brings them all");
         assert_eq!(ids("папк"), ["c"]);
         assert!(ids("порт").is_empty());
+    }
+
+    #[test]
+    fn quiet_texts_end_alike() {
+        let end = |t: &str| said(t).replace('\u{a0}', " ");
+        assert_eq!(end("Остальные ждут в очереди."), "Остальные ждут в очереди");
+        assert_eq!(end("Off: files stay."), "Off: files stay");
+        assert_eq!(end("Да. Подключений с запуска: 37"), "Да. Подключений с запуска: 37.");
+        assert_eq!(end("Пусто: 10 с. Действует после перезапуска."), "Пусто: 10 с. Действует после перезапуска.");
+        // A stop inside a name, a number or an ending of a file ends no sentence.
+        assert_eq!(end("Файлы .torrent и config.toml, версия 2.5.0"), "Файлы .torrent и config.toml, версия 2.5.0");
+        assert_eq!(end("Например, .part или .!bt"), "Например, .part или .!bt");
+        assert_eq!(end("Спрашиваем роутер…"), "Спрашиваем роутер…");
+        assert_eq!(end("Работает. Адрес: http://127.0.0.1:8080/"), "Работает. Адрес: http://127.0.0.1:8080/");
+        assert_eq!(end("Здесь. D:\\Downloads"), "Здесь. D:\\Downloads");
+        assert_eq!(end(""), "");
     }
 
     #[test]

@@ -2944,6 +2944,15 @@ impl SettingsView {
         let focused = focus.is_focused(window);
         let error = self.fields.get(&key).and_then(|f| f.error.clone());
         self.titles.insert(key, title.clone());
+        // Many minutes are read in hours and days first.
+        let in_mins = matches!(
+            key,
+            Key::SeedTime | Key::Inactive | Key::RotationInterval | Key::RotationMinActive
+        );
+        let hint = match value.filter(|_| in_mins).and_then(|v| comes_to(v, 60)) {
+            Some(much) => Some(hint.map_or(much.clone(), |h| format!("{much}. {h}")).into()),
+            None => hint,
+        };
         let inert = parent == Some(false);
         let boxed = ui::num_box_saying(
             &state,
@@ -3727,7 +3736,7 @@ fn number_spec(key: Key) -> (u32, u32, String) {
             fmt_num(max as u64)
         ),
         Lang::Ru => format!(
-            "Целое число от 1 до {}, или пусто\u{a0}— без предела",
+            "Целое число от 1 до {}. Пусто: без предела",
             fmt_num(max as u64)
         ),
     };
@@ -3773,11 +3782,24 @@ fn number_spec(key: Key) -> (u32, u32, String) {
             10_000_000,
             L(
                 "Enter a whole number of KB/s from 16 up, or leave it empty for no limit.",
-                "Целое число КБ/с от 16, или пусто\u{a0}— без предела",
+                "Целое число КБ/с от 16. Пусто: без предела",
             )
             .to_owned(),
         ),
     }
+}
+
+/// «1440 мин это 1 дн», for a box whose number is too big to be read at a glance: from two of the
+/// next unit on. `secs`: how long one of the box's is.
+pub(super) fn comes_to(n: u32, secs: u64) -> Option<String> {
+    let all = u64::from(n) * secs;
+    let much = crate::format::duration(all);
+    (all >= secs * 60 * 2 || (secs == 1 && all >= 120)).then(|| match (lang(), secs) {
+        (Lang::En, 1) => format!("{n} s is {much}"),
+        (Lang::En, _) => format!("{n} min is {much}"),
+        (Lang::Ru, 1) => format!("{n}\u{a0}с это {much}"),
+        (Lang::Ru, _) => format!("{n}\u{a0}мин это {much}"),
+    })
 }
 
 /// `n.toLocaleString()`: 100,000 in English, 100 000 in Russian.
@@ -3861,7 +3883,7 @@ fn dht_nodes(text: &str) -> Result<Vec<String>, String> {
     {
         Some(bad) => Err(tr(
             format!("“{bad}” is not host:port, such as router.bittorrent.com:6881."),
-            format!("«{bad}»\u{a0}— не хост:порт, например router.bittorrent.com:6881"),
+            format!("«{bad}» не похоже на хост:порт. Пример: router.bittorrent.com:6881"),
         )),
         None => Ok(nodes),
     }
@@ -3903,7 +3925,7 @@ fn proxy_check(t: &str) -> Option<String> {
     (!is_socks5(t)).then(|| {
         L(
             "Write it as socks5://host:port or socks5h://host:port, with user:password@ before the host if the proxy asks for a login.",
-            "Формат: socks5://хост:порт или socks5h://хост:порт; если прокси просит вход\u{a0}— логин:пароль@ перед хостом",
+            "Формат: socks5://хост:порт или socks5h://хост:порт. Если прокси просит вход, перед хостом впишите логин:пароль@",
         )
         .to_owned()
     })
@@ -3990,6 +4012,9 @@ mod tests {
     fn checks_of_typed_values() {
         let _g = crate::i18n::TEST_LOCK.lock();
         crate::i18n::set_lang(Lang::En);
+        assert_eq!(comes_to(3600, 1).as_deref(), Some("3600 s is 1\u{a0}h"));
+        assert_eq!(comes_to(1440, 60).as_deref(), Some("1440 min is 1\u{a0}d"));
+        assert_eq!((comes_to(60, 1), comes_to(90, 60)), (None, None), "read at a glance");
         assert_eq!(parse_hhmm("07:30").as_deref(), Some("07:30"));
         assert_eq!(parse_hhmm("7:30").as_deref(), Some("07:30"));
         assert_eq!(parse_hhmm("23:59").as_deref(), Some("23:59"));

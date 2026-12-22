@@ -30,6 +30,8 @@ items into the signed update file. -->
 - When something is wrong in Settings, the way out stands beside it. You can go back to a port another program had taken,
   open the web interface to a phone and copy the address to type there, set the missing password, or go to the proxy that
   turns other settings off. A folder on a drive that isn't connected and a program that is gone are told where you chose them.
+- The settings speak with one voice: “Remember folder” is a switch like the others, minutes and seconds say how many hours or
+  days they are, and the fine tuning in Advanced says who it is for.
 - The offer to bring torrents over from qBittorrent can be closed for good; it stays in Settings → General.
 
 ### Fixed

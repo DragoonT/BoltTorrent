@@ -926,8 +926,8 @@ impl SettingsView {
             WebBox::Port,
             L("Web UI port", "Порт веб-интерфейса"),
             L(
-                "From 1024 to 65535; 8080 in qBittorrent.",
-                "От 1024 до 65535; в\u{a0}qBittorrent\u{a0}— 8080",
+                "From 1024 to 65535. qBittorrent usually has 8080.",
+                "От 1024 до 65535. В qBittorrent обычно 8080",
             )
             .to_owned(),
             "8080",
@@ -1114,7 +1114,7 @@ impl SettingsView {
             ),
             L(
                 "How many wrong passwords in a row ban the address. 0: never.",
-                "Сколько неверных паролей подряд блокируют адрес. 0\u{a0}— никогда",
+                "Сколько неверных паролей подряд блокируют адрес. 0: никогда",
             )
             .to_owned(),
             "5",
@@ -1128,7 +1128,7 @@ impl SettingsView {
         let ban = self.web_field(
             WebBox::BanSecs,
             L("Ban for", "Блокировать на"),
-            L("3600 s is an hour.", "3600 с\u{a0}— это час").to_owned(),
+            super::comes_to(s.ban_secs, 1).unwrap_or_default(),
             "3600",
             Look::Num(L("s", "с")),
             Some(s.max_auth_fail > 0),
@@ -1140,11 +1140,14 @@ impl SettingsView {
         let timeout = self.web_field(
             WebBox::Timeout,
             L("Session timeout", "Время сеанса"),
-            L(
-                "An idle session ends after this. 0: never.",
-                "Неактивный сеанс завершится через это время. 0\u{a0}— никогда",
-            )
-            .to_owned(),
+            {
+                let rule = L(
+                    "An idle session ends after this. 0: never.",
+                    "Неактивный сеанс завершится через это время. 0: никогда",
+                );
+                let much = super::comes_to(s.session_timeout_secs, 1);
+                much.map_or(rule.to_owned(), |m| format!("{m}. {rule}"))
+            },
             "3600",
             Look::Num(L("s", "с")),
             None,
@@ -1158,7 +1161,7 @@ impl SettingsView {
             L("Sessions at most", "Сеансов не больше"),
             L(
                 "The least recently used one ends first. 0: no limit.",
-                "Первым завершается давно не использованный. 0\u{a0}— без предела",
+                "Первым завершается давно не использованный. 0: без предела",
             )
             .to_owned(),
             "15",
@@ -1244,7 +1247,7 @@ impl SettingsView {
             L("Server domains", "Домены сервера"),
             L(
                 "Separated by “;”, with * as a wildcard; the whole name must match.",
-                "Через «;», *\u{a0}— любые символы; имя должно совпасть целиком",
+                "Через «;», звёздочка заменяет любые символы. Имя должно совпасть целиком",
             )
             .to_owned(),
             "*",
@@ -1484,7 +1487,7 @@ impl SettingsView {
             } else {
                 L(
                     "The service needs it as it is, so it is kept, encrypted for your Windows user.",
-                    "Сервису он нужен как есть, поэтому он хранится\u{a0}— зашифрованным для вашей учётной записи Windows",
+                    "Сервису он нужен как есть, поэтому хранится зашифрованным для вашей учётной записи Windows",
                 )
                 .to_owned()
             },

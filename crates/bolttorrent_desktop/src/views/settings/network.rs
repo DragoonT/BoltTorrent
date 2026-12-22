@@ -514,7 +514,7 @@ impl SettingsView {
             ui::switch_row(crate::model::AIR_ROW, on, title, p, window, cx)
                 .hint(L(
                     "A separate network for your own torrents, “Air”. It uses only the VPN's adapter: if the adapter goes, seeding stops and nothing leaves around the VPN.",
-                    "Отдельная сеть для своих раздач, «Эфир»: только через адаптер VPN. Пропал адаптер\u{a0}— раздача встала, мимо VPN ничего не\u{a0}уходит",
+                    "Отдельная сеть для своих раздач, «Эфир»: только через адаптер VPN. Если адаптер пропал, раздача встаёт и мимо VPN ничего не уходит",
                 ))
                 .on_click(cx.listener(move |this, _, _, cx| this.turn_air(!on, cx)))
                 .changed(
@@ -580,7 +580,7 @@ impl SettingsView {
         let config = app.config_path.clone();
         let more = ui::Row::new(
             "set-config-row",
-            L("The rest is in config.toml", "Остальное\u{a0}— в\u{a0}config.toml"),
+            L("The rest is in config.toml", "Остальное в config.toml"),
         )
         .hint(L(
             "Air's DNS servers, the port told to trackers, connection timeouts. Applies after BoltTorrent restarts.",
@@ -813,7 +813,7 @@ impl SettingsView {
                     w.name
                 ),
                 format!(
-                    "Windows отправляет трафик через {}\u{a0}— это VPN. Выберите Wi-Fi или Ethernet, чтобы загрузки шли мимо VPN.",
+                    "Windows отправляет трафик через {}, а это VPN. Выберите Wi-Fi или Ethernet, чтобы загрузки шли мимо VPN.",
                     w.name
                 ),
             )),

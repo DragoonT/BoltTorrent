@@ -70,7 +70,7 @@ pub(super) fn spec(key: Key) -> (u32, u32, String) {
                     empty.0
                 ),
                 format!(
-                    "Целое число от {} до {}, или пусто\u{a0}— {}",
+                    "Целое число от {} до {}. Пусто: {}",
                     fmt_num(min.into()),
                     fmt_num(max.into()),
                     empty.1

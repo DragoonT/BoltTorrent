@@ -247,15 +247,17 @@ impl SettingsView {
             cx,
         );
         let remember = self.model.read(cx).prefs.remembers_download_folder();
-        let remember_folder = ui::check_row(
+        let remember_folder = ui::switch_row(
             "set-dl-remember-folder",
             remember,
-            L("Remember last download folder", "Запоминать последнюю папку загрузки"),
+            L("Remember folder", "Запоминать папку"),
             p,
+            window,
+            cx,
         )
         .hint(L(
-            "Reuse the last folder you chose in Add Torrent and Add Links. Turning this off forgets the saved folder.",
-            "Использовать последнюю выбранную папку при добавлении торрентов и ссылок. При отключении выбор сбрасывается.",
+            "A new torrent is offered the folder you chose last time. Off: the download folder.",
+            "Новому торренту предлагается папка, которую вы выбрали в\u{a0}прошлый раз. Выключено: папка загрузок",
         ))
         .keywords("save path destination путь сохранения")
         .on_click(cx.listener(move |this, _, _, cx| this.remember_download_folder(!remember, cx)))
@@ -370,8 +372,8 @@ impl SettingsView {
             "set-dl-paused",
             L("Add paused", "Добавлять на паузе"),
             L(
-                "A new download waits until you start it. Also for watch folders, links and the local API.",
-                "Новая загрузка ждёт, пока вы её запустите. Касается и папок слежения, ссылок, локального API",
+                "A new download waits until you start it, from a watch folder or a link too.",
+                "Новая загрузка ждёт, пока вы её запустите, даже из папки слежения или по ссылке",
             ),
             |a| &mut a.start_paused,
             &a,
@@ -465,8 +467,8 @@ impl SettingsView {
             L("Files to skip", "Какие файлы пропускать"),
         )
         .hint(L(
-            "One mask a line: * any text, ? one character, [a-z] a range. Such a file is not downloaded; the add dialog shows it unticked. Saved when you leave the box.",
-            "По маске в\u{a0}строке: *\u{a0}— любой текст, ?\u{a0}— один символ, [a-z]\u{a0}— диапазон. Такие файлы не скачиваются, в\u{a0}окне добавления они без галочки. Сохраняется, когда уходите из поля.",
+            "One mask a line, such as *.txt: * stands for any text, ? for one character, [a-z] for a range. Such a file is not downloaded; the add dialog shows it unticked. Saved when you leave the box.",
+            "По маске в строке, например *.txt: звёздочка заменяет любой текст, ? один символ, [a-z] диапазон. Такие файлы не скачиваются, в окне добавления они без галочки. Сохраняется, когда уходите из поля.",
         ))
         .keywords("mask masks маска маски")
         .help(Term::Masks)

@@ -146,7 +146,7 @@ const NAMES: &[(&str, &str, &str, As)] = &[
     ("window.appearance", "Colours, fonts and text size", "Цвета, шрифты и размер текста", Whole),
     ("window.layout", "Panels and columns", "Панели и столбцы", Whole),
     ("window.vpn_seeding", "Seed through a VPN", "Раздавать через VPN", Plain),
-    ("window.remember_download_folder", "Remember last download folder", "Запоминать последнюю папку загрузки", Plain),
+    ("window.remember_download_folder", "Remember folder", "Запоминать папку", Plain),
     ("window.stats_flow", "Statistics: sent, received or both", "Статистика: отданное, скачанное или всё", Plain),
     ("window.stats_period", "Statistics: period", "Статистика: период", Whole),
     ("window.chart_span", "Speed chart", "График скорости", Whole),

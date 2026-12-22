@@ -357,7 +357,7 @@ impl SettingsView {
         let history = ui::Row::new("set-plug-history", history_title())
             .hint(L(
                 "Recent queries under the search box; 0 keeps none.",
-                "Недавние запросы под строкой поиска; 0\u{a0}— не запоминать",
+                "Недавние запросы под строкой поиска. 0: не запоминать",
             ))
             .keywords("history история")
             .error(h_err.clone())

@@ -120,8 +120,8 @@ impl SettingsView {
         ui::Group::new(L("Reading for upload", "Чтение для отдачи"))
             .icon("hard-drive")
             .about(L(
-                "Fewer and longer disk reads when many peers download from you. To see what it saves, click the session totals at the bottom of the window",
-                "Меньше чтений с\u{a0}диска, и\u{a0}они длиннее, когда у\u{a0}вас качают многие. Что это даёт, видно по щелчку на итогах сессии внизу окна",
+                "For those who seed to many peers from a hard disk. What it saves is seen with a click on the session totals at the bottom of the window",
+                "Для тех, кто раздаёт многим с жёсткого диска. Что это даёт, видно по щелчку на итогах сессии внизу окна",
             ))
             .row(row)
             .row(memory)

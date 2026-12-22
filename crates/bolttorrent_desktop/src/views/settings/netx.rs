@@ -769,7 +769,7 @@ impl SettingsView {
             ),
             L(
                 "Off: only the first that answers, the next when it goes quiet.",
-                "Выключено: только к\u{a0}первому ответившему, к\u{a0}следующему\u{a0}— когда тот замолчит",
+                "Выключено: только к первому ответившему, а когда тот замолчит, к следующему",
             ),
             p,
             window,
@@ -795,7 +795,7 @@ impl SettingsView {
             L("IP address trackers see", "IP-адрес, который видят трекеры"),
             L(
                 "Empty: trackers see the address you connect from. Not sent in anonymous mode.",
-                "Пусто\u{a0}— трекер видит адрес, с\u{a0}которого вы подключились. В\u{a0}анонимном режиме не отправляется",
+                "Пусто: трекер видит адрес, с которого вы подключились. В анонимном режиме не отправляется",
             )
             .to_owned(),
             L("automatic", "автоматически"),
@@ -812,7 +812,7 @@ impl SettingsView {
             L("Port trackers see", "Порт, который видят трекеры"),
             L(
                 "0: the port BoltTorrent listens on. Set another when the router forwards a different outside port.",
-                "0\u{a0}— порт, который слушает BoltTorrent. Другой\u{a0}— если роутер пробрасывает иной внешний порт",
+                "0: порт, который слушает BoltTorrent. Другой нужен, если роутер пробрасывает иной внешний порт",
             )
             .to_owned(),
             "0",
@@ -844,7 +844,7 @@ impl SettingsView {
             L("Wait for trackers on stop", "Ждать трекеры при остановке"),
             L(
                 "How long a stopped download may take to tell its trackers it left, up to 60 s. 0: it doesn't tell them.",
-                "До 60 с\u{a0}на то, чтобы остановленная загрузка сообщила трекерам, что ушла. 0\u{a0}— не сообщать",
+                "До 60 с на то, чтобы остановленная загрузка сообщила трекерам, что ушла. 0: не сообщать",
             )
             .to_owned(),
             "5",
@@ -968,7 +968,7 @@ impl SettingsView {
         let first = if air {
             L(
                 "Trackers, .torrent links, RSS, search and updates go through the proxy that the HTTP_PROXY and HTTPS_PROXY variables set for all programs; seeding through the VPN never does.",
-                "Трекеры, ссылки на .torrent, RSS, поиск и обновления идут через прокси, который переменные HTTP_PROXY и HTTPS_PROXY задают всем программам; раздача через VPN\u{a0}— никогда.",
+                "Трекеры, ссылки на .torrent, RSS, поиск и обновления идут через прокси, который переменные HTTP_PROXY и HTTPS_PROXY задают всем программам. Раздача через VPN туда не идёт никогда.",
             )
         } else {
             L(
@@ -978,7 +978,7 @@ impl SettingsView {
         };
         let rest = L(
             "Off: straight out, like the peers. With a SOCKS5 proxy above, trackers and links go through that one.",
-            "Выключено\u{a0}— напрямую, как и пиры. Если выше задан прокси SOCKS5, трекеры и ссылки идут через него.",
+            "Выключено: напрямую, как и пиры. Если выше задан прокси SOCKS5, трекеры и ссылки идут через него.",
         );
         let hint = format!("{first} {rest}");
         self.net_switch(

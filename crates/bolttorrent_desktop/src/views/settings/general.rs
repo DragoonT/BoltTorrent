@@ -11,7 +11,7 @@ use gpui_kit::{
     WeakEntity, Window, div, prelude::FluentBuilder as _,
 };
 
-use super::{Load, SettingsView, defaults, help::Term, ui};
+use super::{Load, SettingsView, defaults, help::Term, tr, ui};
 use crate::{
     api::{AppSettings, Associations, EngineBehaviour, EngineSettings},
     i18n::{L, Lang, lang},
@@ -91,13 +91,9 @@ impl SettingsView {
         );
         let data_dir = app.data_dir.clone();
         let data = ui::Row::new("set-data-row", L("BoltTorrent's data folder", "Папка данных BoltTorrent"))
-            .hint(format!(
-                "{}{}",
-                app.data_dir,
-                L(
-                    " — the torrent list, event log, daily history and .torrent copies",
-                    "\u{a0}— здесь список раздач, журнал событий, история по дням и копии .torrent",
-                )
+            .hint(tr(
+                format!("The torrent list, event log, daily history and .torrent copies\n{}", app.data_dir),
+                format!("Список раздач, журнал событий, история по дням и\u{a0}копии .torrent\n{}", app.data_dir),
             ))
             .keywords("folder data папка")
             .control(
@@ -145,7 +141,7 @@ impl SettingsView {
                 L("Close to the tray", "Закрывать в\u{a0}трей"),
                 L(
                     "The close button hides the window and BoltTorrent keeps seeding and downloading. Quit from the tray icon's menu.",
-                    "Кнопка закрытия прячет окно, а BoltTorrent продолжает раздавать и качать. Выйти\u{a0}— через меню значка в\u{a0}трее",
+                    "Кнопка закрытия прячет окно, а BoltTorrent продолжает раздавать и качать. Выйти можно в меню значка в трее",
                 ),
                 |a| &mut a.tray,
                 p,

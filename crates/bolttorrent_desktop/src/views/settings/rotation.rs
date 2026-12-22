@@ -26,7 +26,7 @@ pub(super) fn spec() -> (u32, u32, String) {
             "Enter whole minutes from 1 to {max} (a week), or leave it empty for the default."
         ),
         Lang::Ru => format!(
-            "Целое число минут от 1 до {max} (неделя), или пусто\u{a0}— по умолчанию"
+            "Целое число минут от 1 до {max} (неделя). Пусто: по умолчанию"
         ),
     };
     (1, MAX_MINS, text)

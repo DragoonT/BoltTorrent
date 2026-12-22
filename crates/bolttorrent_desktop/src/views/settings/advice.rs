@@ -71,7 +71,7 @@ impl Advice {
                             .text_size(theme::fs(12.5))
                             .line_height(theme::fs(18.))
                             .text_color(ink)
-                            .child(super::help::nb(&self.text)),
+                            .child(ui::said(&self.text)),
                     )
                     .when(!self.acts.is_empty(), |d| {
                         d.child(div().mt(px(8.)).flex().flex_wrap().gap(px(8.)).children(self.acts))

@@ -505,7 +505,7 @@ impl SettingsView {
         let port = self.i2p_field(
             I2pBox::Port,
             L("Router port (SAM)", "Порт маршрутизатора (SAM)"),
-            L("7656 in i2pd and Java I2P.", "В\u{a0}i2pd и Java I2P\u{a0}— 7656"),
+            L("7656 in i2pd and Java I2P.", "В i2pd и Java I2P это 7656"),
             "7656",
             false,
             Some(on),
@@ -559,15 +559,15 @@ impl SettingsView {
 
         let quantity_hint = L(
             "From 1 to 16. More tunnels are steadier and take more traffic.",
-            "От 1 до 16. Больше туннелей\u{a0}— стабильнее, но больше трафика",
+            "От 1 до 16. Чем их больше, тем стабильнее связь и больше трафик",
         );
         let length_hint = L(
             "Hops, from 0 to 7. Longer is more anonymous and slower.",
-            "Узлов, от 0 до 7. Длиннее\u{a0}— анонимнее, но медленнее",
+            "Узлов, от 0 до 7. Чем длиннее, тем анонимнее и медленнее",
         );
         let variance_hint = L(
             "From −7 to 7: up to that many hops are added to the length at random (taken away when negative).",
-            "От −7 до 7: к\u{a0}длине случайно добавляется до стольких узлов (при минусе\u{a0}— убирается)",
+            "От −7 до 7: столько узлов случайно добавляется к длине (при минусе убирается)",
         );
         let rows = [
             (

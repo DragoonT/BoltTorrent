@@ -31,7 +31,7 @@ impl SettingsView {
         let list_hint = if s.blocklist.is_none() {
             L(
                 "A link or a file of IP ranges (.p2p, .dat, .txt). BoltTorrent doesn't connect to addresses in it. Empty: off.",
-                "Ссылка или файл с\u{a0}диапазонами IP (.p2p, .dat, .txt). С\u{a0}адресами из него BoltTorrent не соединяется. Пусто\u{a0}— выключено.",
+                "Ссылка или файл с диапазонами IP (.p2p, .dat, .txt). С адресами из него BoltTorrent не соединяется. Пусто: выключено.",
             )
             .to_owned()
         } else if n > 0 {
@@ -182,7 +182,7 @@ impl SettingsView {
                 air,
                 L(
                     "Peers and HTTP trackers go through it; with socks5h:// name lookups do too. While it is set, DHT, LSD, UPnP, uTP and UDP trackers are off. Empty: off.",
-                    "Пиры и HTTP-трекеры идут через прокси; с\u{a0}socks5h:// через него идут и запросы имён. Пока прокси задан, выключены DHT, LSD, UPnP, uTP и UDP-трекеры. Пусто\u{a0}— выключено.",
+                    "Пиры и HTTP-трекеры идут через прокси; с socks5h:// через него идут и запросы имён. Пока прокси задан, выключены DHT, LSD, UPnP, uTP и UDP-трекеры. Пусто: выключено.",
                 ),
                 L(
                     "Seeding through the VPN never uses it.",

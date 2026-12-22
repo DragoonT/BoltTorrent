@@ -1193,7 +1193,7 @@ impl SettingsView {
                         .text_color(p.amber)
                         .child(match lang() {
                             Lang::En => format!("“{f}” is not installed; {} stands in.", theme::font_name(now)),
-                            Lang::Ru => format!("Шрифта «{f}» нет в\u{a0}системе\u{a0}— вместо него {}", theme::font_name(now)),
+                            Lang::Ru => format!("Шрифта «{f}» нет в системе, вместо него {}", theme::font_name(now)),
                         }),
                 )
             });
@@ -1522,7 +1522,7 @@ impl SettingsView {
         let motion = ui::Row::new("set-motion-row", L("Motion", "Анимация"))
             .hint(L(
                 "«As Windows» follows «Show animations». «Less» keeps the fades and drops the movement.",
-                "«Как в\u{a0}Windows»\u{a0}— по настройке «Показывать анимацию». «Меньше»\u{a0}— без движения, только плавная смена",
+                "«Как в Windows»: по настройке «Показывать анимацию». «Меньше»: без движения, только плавная смена",
             ))
             .keywords("animation animations анимации движение")
             .control(ui::choice("set-motion", &motions, a.motion, p, |v| {
@@ -1589,7 +1589,7 @@ impl SettingsView {
             ui::Row::new("set-mica", L("Mica backdrop", "Фон Mica"))
                 .hint(L(
                     "This version of Windows has no Mica; the window stays opaque.",
-                    "В\u{a0}этой версии Windows нет Mica\u{a0}— окно остаётся непрозрачным",
+                    "В этой версии Windows нет Mica, окно остаётся непрозрачным",
                 ))
                 .control(
                     div()
