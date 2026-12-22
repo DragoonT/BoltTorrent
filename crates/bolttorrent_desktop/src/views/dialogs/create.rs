@@ -1230,7 +1230,7 @@ impl Render for CreateView {
                     Btn::Primary,
                     Size::Md,
                     None,
-                    L("Close", "Закрыть"),
+                    L("Done", "Готово"),
                     false,
                     &p,
                 )

@@ -8,7 +8,7 @@ use std::{rc::Rc, time::Duration};
 
 use gpui_kit::{
     AsyncApp, Context, Div, Entity, FontWeight, IntoElement, ParentElement as _, Render,
-    StatefulInteractiveElement as _, Styled as _, WeakEntity, Window, div, px,
+    Styled as _, WeakEntity, Window, div, px,
 };
 
 use crate::{
@@ -19,7 +19,7 @@ use crate::{
     theme::{self, Palette},
     views::{
         classic::grouped,
-        dialogs::{Btn, DialogFocus, Frame, Shown, Size, btn, dialog},
+        dialogs::{DialogFocus, Frame, Shown, dialog},
     },
 };
 use bolttorrent_core::ReadCacheStats;
@@ -332,27 +332,14 @@ impl Render for SessionStatsView {
                 );
             }
         }
-        let footer = vec![
-            btn(
-                "ss-close",
-                Btn::Ghost,
-                Size::Md,
-                None,
-                L("Close", "Закрыть"),
-                false,
-                &p,
-            )
-            .on_click(cx.listener(|this, _, window, cx| this.close(window, cx)))
-            .into_any_element(),
-        ];
         dialog(
             Frame {
                 id: "session-stats",
-                width: 460.,
+                width: super::QUESTION_W,
                 title: L("Statistics", "Статистика сессии").into(),
                 sub: None,
                 body: body.into_any_element(),
-                footer: Some(footer),
+                footer: None,
                 at,
                 body_scrolls: false,
             },

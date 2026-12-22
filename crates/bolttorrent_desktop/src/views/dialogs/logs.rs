@@ -1216,17 +1216,6 @@ impl Render for LogsView {
             )
             .on_click(cx.listener(|this, _, _, cx| this.copy(cx)))
             .into_any_element(),
-            btn(
-                "logs-close",
-                Btn::Ghost,
-                Size::Md,
-                None,
-                L("Close", "Закрыть"),
-                false,
-                &p,
-            )
-            .on_click(cx.listener(|this, _, window, cx| this.close(window, cx)))
-            .into_any_element(),
         ];
 
         if log_page && total > 0 {

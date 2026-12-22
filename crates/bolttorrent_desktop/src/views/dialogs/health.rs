@@ -24,7 +24,7 @@ use crate::{
     theme::{self, Palette},
     trouble,
     views::{
-        dialogs::{Btn, DialogFocus, Frame, Shown, Size, btn, dialog_acting, svg_btn, tip},
+        dialogs::{Btn, DialogFocus, Frame, Shown, Size, dialog_acting, svg_btn, tip},
         hero::since,
     },
 };
@@ -765,19 +765,6 @@ impl Render for HealthView {
                     m.open_settings(true, Some(SettingsSection::Network), cx)
                 });
             }))
-            .into_any_element(),
-            div().flex_1().into_any_element(),
-            btn(
-                "health-done",
-                Btn::Ghost,
-                Size::Md,
-                None,
-                L("Close", "Закрыть"),
-                false,
-                &p,
-            )
-            .debug_selector(|| "health-done".into())
-            .on_click(cx.listener(|this, _, window, cx| this.close(window, cx)))
             .into_any_element(),
         ];
         dialog_acting(
