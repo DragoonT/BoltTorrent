@@ -3,19 +3,23 @@
 Thanks for taking the time. Bug reports, small fixes and translations are the easiest way in;
 for anything larger, open an issue first so we can agree on the shape before you write code.
 
-## Reporting a bug
+## Reporting a bug, asking for something
 
-Use the **Bug report** form. The most useful reports say:
+[New issue](https://github.com/Piwqust/BoltTorrent/issues/new/choose) offers three forms: a bug, a feature, a
+translation. Look through the issues first, the closed ones too. Questions about how something works go to
+[Discussions](https://github.com/Piwqust/BoltTorrent/discussions/categories/q-a), security problems to
+[SECURITY.md](SECURITY.md).
 
+The most useful bug reports say:
+
+- what you did, what you expected and what happened;
 - the BoltTorrent version (**Settings → General → Updates**, or the first line of the log) and the version
   of Windows or macOS;
-- which look (Tablo or Classic) and which network (Air or Intake);
-- what you did, what you expected and what happened;
-- the log around the moment (**Ctrl+L**; the files in `%APPDATA%\bolttorrent\logs\` are there only if you
-  switched on **Settings → Advanced → Log file**). Personal tracker keys are masked in the log, but
+- the log around the moment (**Ctrl+L**, on a Mac **⌘L**; the files in `%APPDATA%\bolttorrent\logs\` are there only
+  if you switched on **Settings → Advanced → Log file**). Personal tracker keys are masked in the log, but
   check what you paste anyway.
 
-Security problems go through [SECURITY.md](SECURITY.md), not public issues.
+If you send issues through the API or `gh`, keep the headings of the form: the labels are read from them.
 
 ## Building
 
