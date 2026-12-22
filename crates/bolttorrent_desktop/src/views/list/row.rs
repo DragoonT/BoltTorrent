@@ -77,7 +77,7 @@ impl ListView {
 
     #[allow(clippy::too_many_arguments)]
     pub(super) fn render_rows(
-        &self,
+        &mut self,
         f: &Frame,
         picked: &HashSet<&str>,
         extra: Option<AnyElement>,
@@ -142,19 +142,30 @@ impl ListView {
             .into_any_element()
     }
 
-    /// The strip's width in every row of the list now (round 13, «Полоса уступает»): see
-    /// [`strip_for`], with the widest name of `rows` and its pills.
-    fn strip_width(&self, rows: &[&Torrent], window: &mut Window) -> Option<f32> {
+    /// The bar's width in every row of the list now (round 13, «Полоса уступает»): see
+    /// [`strip_for`], with the widest name seen so far and its pills. So far, and not in sight:
+    /// the bars of a long list grew and shrank as it was scrolled.
+    fn strip_width(&mut self, rows: &[&Torrent], window: &mut Window) -> Option<f32> {
+        use std::hash::{BuildHasher as _, BuildHasherDefault, DefaultHasher};
         let width = self.scroll.bounds().size.width.as_f32();
         if width <= 0. {
             // Not laid out yet: the first frame draws it whole.
             return Some(STRIP_W);
         }
-        let need = rows
-            .iter()
-            .map(|t| name_need(window, t))
-            .fold(0., f32::max);
-        strip_for(width - ROW_BASE, need)
+        let room = width - ROW_BASE;
+        let list = BuildHasherDefault::<DefaultHasher>::default().hash_one((
+            self.order_for.map(|x| (x.asked.0, x.set)),
+            self.shown_for.0 as u8,
+            &self.shown_for.2,
+            width.to_bits(),
+            crate::theme::fs(1.).as_f32().to_bits(),
+        ));
+        if self.names_need.0 != list {
+            self.names_need = (list, 0.);
+        }
+        let need = widest(rows.iter().map(|t| name_need(window, t)), room);
+        self.names_need.1 = self.names_need.1.max(need);
+        strip_for(room, self.names_need.1)
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -697,6 +708,12 @@ fn strip_for(room: f32, need: f32) -> Option<f32> {
     }
 }
 
+/// The most any name needs, of those that `room` can hold: one that is cut without the bar too gets
+/// nothing from its going, and one such name took the bars of the whole list.
+fn widest(needs: impl Iterator<Item = f32>, room: f32) -> f32 {
+    needs.filter(|n| *n <= room).fold(0., f32::max)
+}
+
 /// How wide a row's name line is in full: the name and its pills (the state, the category,
 /// the tags; not the brush's passing «sent …»).
 fn name_need(window: &mut Window, t: &Torrent) -> f32 {
@@ -829,5 +846,7 @@ mod tests {
         // ~240 px keep a short strip.
         assert!(strip_for(560. - ROW_BASE, 240.).is_some());
         assert_eq!(strip_for(0., 0.), None);
+        // A name that is cut with the bar and without it does not take the others' bars.
+        assert_eq!(widest([240., 900.].into_iter(), 560. - ROW_BASE + 100.), 240.);
     }
 }

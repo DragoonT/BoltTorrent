@@ -545,4 +545,14 @@ fn a_name_that_is_not_in_the_list_goes_to_search(cx: &mut TestAppContext) {
     assert!(w.read(|m| m.search.is_empty()));
     w.frames(1);
     assert!(!w.names().is_empty());
+    // It is in the list, only not under this filter: no word of the internet, and the way to it.
+    w.update_model(|m, cx| {
+        m.set_filter(Filter::Done, cx);
+        m.set_search("arch".into(), cx);
+    });
+    w.frames(1);
+    assert!(w.names().is_empty() && !w.drawn("list-seek"));
+    w.click_at("list-show-all");
+    w.frames(1);
+    assert_eq!(w.names(), ["Arch Linux 2026.12.01"]);
 }

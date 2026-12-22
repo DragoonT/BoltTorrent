@@ -310,6 +310,8 @@ pub struct ListView {
     /// Downloads of the queue being dragged, and the list scrolling under them.
     dragged: Option<queue_drag::Dragged>,
     drag_scroll: queue_drag::Scrolling,
+    /// The room the names asked for beside the bar, and the list and width it was for.
+    names_need: (u64, f32),
     /// The letters of a name being typed.
     typed: jump::Typed,
     /// What the rows of the last frame were filtered by.
@@ -391,6 +393,7 @@ impl ListView {
             hand: calm::Hand::default(),
             pressed_at: None,
             typed: jump::Typed::default(),
+            names_need: (0, 0.),
             dragged: None,
             drag_scroll: None,
             shown_for: (Filter::All, Cat::All, String::new()),
@@ -1636,15 +1639,31 @@ impl ListView {
             (true, false, Lang::Ru) => format!("Сейчас в «{scope}» ничего нет."),
             (true, true, _) => L("Nothing found.", "Ничего не нашлось.").to_owned(),
         };
+        // Under another filter there may be some: that is not «not in the list».
+        let low = q.to_lowercase();
+        let query = find::Query::new(&low);
+        let aside = if q.is_empty() || scope.is_empty() {
+            0
+        } else {
+            f.all.iter().filter(|t| query.matches(t)).count()
+        };
         // Not here is where Search begins: the words go with it.
-        let seek = !q.is_empty() && f.scope != Some(Kind::Air);
-        let hint = match (q.is_empty(), seek) {
-            (true, _) => L("The filter hides the other torrents.", "Остальные раздачи скрыты фильтром."),
-            (_, true) => L(
+        let seek = !q.is_empty() && aside == 0 && f.scope != Some(Kind::Air);
+        let hint = if q.is_empty() {
+            L("The filter hides the other torrents.", "Остальные раздачи скрыты фильтром.").to_owned()
+        } else if aside > 0 {
+            match lang() {
+                Lang::En => format!("Among all torrents: {aside}."),
+                Lang::Ru => format!("Среди всех раздач нашлось: {aside}."),
+            }
+        } else if seek {
+            L(
                 "Your list has no such torrent. It may be on the internet.",
                 "В списке такого торрента нет. Возможно, он есть в интернете.",
-            ),
-            _ => L("Try another part of the name.", "Попробуйте другую часть названия."),
+            )
+            .to_owned()
+        } else {
+            L("Try another part of the name.", "Попробуйте другую часть названия.").to_owned()
         };
         let words: String = if q.chars().count() > 28 {
             q.chars().take(27).chain(['…']).collect()
@@ -1664,6 +1683,25 @@ impl ListView {
                     this.model.update(cx, |m, cx| m.search_for(query, cx));
                 }))
         });
+        let (look, label) = if aside > 0 {
+            (Variant::Primary, L("Show what was found", "Показать найденное"))
+        } else {
+            (Variant::Ghost, L("Show all", "Показать все"))
+        };
+        let show = button("list-show-all", look, true, None, label, p)
+            .debug_selector(|| "list-show-all".into())
+            .on_click(cx.listener(move |this, _, _, cx| {
+                // The category too: the filter alone could still show nothing.
+                this.cat = Cat::All;
+                cx.notify();
+                this.model.update(cx, |m, cx| {
+                    // What was looked for is there, only the filter goes.
+                    if aside == 0 {
+                        m.set_search(String::new(), cx);
+                    }
+                    m.set_filter(Filter::All, cx);
+                });
+            }));
         div()
             .id("list-none")
             .flex_1()
@@ -1703,20 +1741,7 @@ impl ListView {
                     .child(hint),
             )
             .child(
-                div().mt(px(6.)).flex().flex_wrap().justify_center().gap(px(8.)).children(seek).child(
-                    button("list-show-all", Variant::Ghost, true, None, L("Show all", "Показать все"), p)
-                        .debug_selector(|| "list-show-all".into())
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            // The search, the filter and the category: any of them alone could
-                            // still show nothing.
-                            this.cat = Cat::All;
-                            cx.notify();
-                            this.model.update(cx, |m, cx| {
-                                m.set_search(String::new(), cx);
-                                m.set_filter(Filter::All, cx);
-                            });
-                        })),
-                ),
+                div().mt(px(6.)).flex().flex_wrap().justify_center().gap(px(8.)).children(seek).child(show),
             )
             .into_any_element()
     }
