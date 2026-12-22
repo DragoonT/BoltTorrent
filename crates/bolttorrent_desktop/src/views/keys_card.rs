@@ -85,6 +85,7 @@ fn words(keys: &str, table: &[(&'static str, Vec<settings::KeyLine>)]) -> String
         "Ctrl+Shift+J" => L("Details below or beside", "Подробности сбоку"),
         "Ctrl+Shift+Q" => L("Quiet mode", "Тихий режим"),
         "Ctrl+Shift+T" => L("Next theme", "Сменить тему"),
+        "Shift+Del" => L("Delete with the files", "Удалить с файлами"),
         "Ctrl+Z" => L("Bring back", "Вернуть убранное"),
         "↑ / ↓" => L("Next torrent", "Соседняя раздача"),
         "Shift+↑ / Shift+↓" => L("Select several", "Выбрать несколько"),
@@ -142,6 +143,7 @@ pub fn groups(m: &AppModel, cx: &App) -> Vec<(String, Lines)> {
             (now, rare, "Ctrl+Shift+C"),
             (now, rare, "Ctrl+S"),
             (now, often, "Del"),
+            (classic, rare, "Shift+Del"),
         ]);
         let what = if targets.iter().all(starts) {
             L("Resume", "Продолжить")

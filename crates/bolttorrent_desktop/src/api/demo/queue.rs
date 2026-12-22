@@ -61,6 +61,10 @@ pub(super) fn set(st: &mut State) {
     st.settings.max_active_downloads = 2;
 }
 
+/// So many torrents have a past told second by second and hour by hour. For five thousand of them
+/// it took a minute at the start, 800 MB, and more of the processor each second than the window.
+pub(super) const TOLD: usize = 200;
+
 /// The torrents of the list again and again, to five thousand, under names of every kind.
 pub(super) fn many(st: &mut State) {
     let mut own = st.torrents.clone();
@@ -93,5 +97,28 @@ pub(super) fn many(st: &mut State) {
         }
         t.t.added_unix = t.t.added_unix.saturating_sub(i as u64 * 3000);
         st.torrents.push(t);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::api::{Backend as _, demo::{DemoBackend, DemoOptions, Scenario}};
+
+    /// The past of the first few is made up, the others have none and answer all the same. It took a
+    /// minute to make for them all.
+    #[test]
+    fn five_thousand_do_not_carry_their_last_half_hour() {
+        let _g = crate::i18n::TEST_LOCK.lock();
+        let demo = DemoBackend::without_clock(DemoOptions { scenario: Scenario::Many, ..Default::default() });
+        demo.tick();
+        let all = futures::executor::block_on(demo.snapshot()).unwrap().torrents;
+        assert!(all.len() >= 5000);
+        let state = demo.state.lock();
+        assert!(state.torrents[..TOLD].iter().all(|t| !t.hist.up.is_empty()));
+        assert!(state.torrents[TOLD..].iter().all(|t| t.hist.up.is_empty() && t.hist.peers.is_empty()));
+        drop(state);
+        let minutes = futures::executor::block_on(demo.minutes(&all[4999].info_hash)).unwrap();
+        assert_eq!(minutes.len(), 30);
     }
 }

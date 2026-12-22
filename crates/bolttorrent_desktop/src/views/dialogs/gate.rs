@@ -1012,7 +1012,9 @@ impl GateView {
 impl Render for GateView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let gate = self.model.read(cx).gate.clone();
-        let opened = self.focus.sync(gate.is_some(), window, cx);
+        // Come under a question, it takes the keys once that is answered.
+        let has_keys = gate.is_some() && (self.focus.open || !self.model.read(cx).gate_covered());
+        let opened = self.focus.sync(has_keys, window, cx);
         self.ensure_inputs(window, cx);
         let fresh = self.follow(window, cx) || opened;
         self.after_space(cx);

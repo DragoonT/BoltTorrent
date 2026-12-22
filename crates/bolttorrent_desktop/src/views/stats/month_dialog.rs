@@ -29,6 +29,12 @@ use super::{
 /// The picture's width in the dialog.
 const WIDE: f32 = 592.;
 
+#[cfg(test)]
+thread_local! {
+    /// How many pictures were let go of the graphics memory.
+    pub(crate) static DROPPED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 pub struct MonthPictureView {
     model: Entity<AppModel>,
     focus: DialogFocus,
@@ -71,6 +77,16 @@ impl MonthPictureView {
             drawn: None,
             drawing: None,
             copied: None,
+        }
+    }
+
+    /// Puts a picture in the place of the last one, which leaves the graphics memory: it would stay
+    /// there until the window closes.
+    fn show(&mut self, new: Option<(Drawn, Arc<RenderImage>)>, window: Option<&mut Window>, cx: &mut Context<Self>) {
+        if let Some((_, old)) = std::mem::replace(&mut self.drawn, new) {
+            cx.drop_image(old, window);
+            #[cfg(test)]
+            DROPPED.set(DROPPED.get() + 1);
         }
     }
 
@@ -121,8 +137,8 @@ impl MonthPictureView {
             let made = job.await;
             let _ = this.update(cx, |this, cx| {
                 this.drawing = None;
-                if let Some(made) = made {
-                    this.drawn = Some(made);
+                if made.is_some() {
+                    this.show(made, None, cx);
                 }
                 cx.notify();
             });
@@ -197,7 +213,8 @@ impl Render for MonthPictureView {
             self.read(wanted, cx);
         }
         let Some(at) = self.shown.tick_open(wanted.is_some(), window, cx) else {
-            (self.sheets, self.drawn, self.drawing) = (None, None, None);
+            (self.sheets, self.drawing) = (None, None);
+            self.show(None, Some(window), cx);
             return div().into_any_element();
         };
         let p = theme::colors(cx);

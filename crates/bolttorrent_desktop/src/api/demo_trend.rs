@@ -114,6 +114,7 @@ impl State {
             who: self
                 .torrents
                 .iter()
+                .take(super::queue::TOLD)
                 .map(|t| {
                     let air = t.t.kind == Kind::Air;
                     let up = if t.up_base > 0. { t.up_base } else { 0.06 * MB };
@@ -329,6 +330,7 @@ impl State {
         let parts = self
             .torrents
             .iter()
+            .take(super::queue::TOLD)
             .filter(|t| t.t.up_bps > 0 || t.t.down_bps > 0)
             .map(|t| Part {
                 info_hash: &t.t.info_hash,
@@ -339,7 +341,7 @@ impl State {
                 peers: t.t.peers_connected,
             });
         self.trend.add(self.now, moved, parts);
-        for t in self.torrents.iter().filter(|t| t.t.up_bps > 0) {
+        for t in self.torrents.iter().take(super::queue::TOLD).filter(|t| t.t.up_bps > 0) {
             self.trend.count_day(&t.t.info_hash, self.now, t.t.up_bps);
         }
     }

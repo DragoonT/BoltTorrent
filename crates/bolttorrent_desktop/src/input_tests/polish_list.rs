@@ -20,31 +20,31 @@ fn list(cx: &mut TestAppContext, scenario: Scenario, view: ViewMode) -> Win {
 }
 
 impl Win {
-    fn at(&mut self, selector: String) -> Option<Bounds<Pixels>> {
+    pub(super) fn at(&mut self, selector: String) -> Option<Bounds<Pixels>> {
         self.settle();
         self.cx.debug_bounds(selector.leak())
     }
 
     /// The hash of the torrent whose name begins so.
-    fn named(&mut self, name: &str) -> String {
+    pub(super) fn named(&mut self, name: &str) -> String {
         self.read(|m| {
             let all = &m.snap.as_deref().unwrap().torrents;
             all.iter().find(|t| t.name.starts_with(name)).unwrap_or_else(|| panic!("no {name}")).info_hash.clone()
         })
     }
 
-    fn row(&mut self, name: &str) -> Bounds<Pixels> {
+    pub(super) fn row(&mut self, name: &str) -> Bounds<Pixels> {
         let h = self.named(name);
         self.at(format!("torrent-row-{h}")).unwrap_or_else(|| panic!("{name} is not drawn"))
     }
 
-    fn point_at(&mut self, at: Point<Pixels>) {
+    pub(super) fn point_at(&mut self, at: Point<Pixels>) {
         self.cx.simulate_mouse_move(at, None, Modifiers::none());
         self.frames(2);
     }
 
     /// The names drawn in the list from top to bottom.
-    fn names(&mut self) -> Vec<String> {
+    pub(super) fn names(&mut self) -> Vec<String> {
         let all = self.read(|m| {
             let s = m.snap.as_deref().unwrap();
             s.torrents.iter().map(|t| (t.info_hash.clone(), t.name.clone())).collect::<Vec<_>>()
@@ -60,7 +60,7 @@ impl Win {
     }
 
     /// The engine sends the list again with these changes in it.
-    fn engine_says(&mut self, change: impl Fn(&mut Vec<Torrent>)) {
+    pub(super) fn engine_says(&mut self, change: impl Fn(&mut Vec<Torrent>)) {
         self.update_model(|m, cx| {
             let mut s = m.snap.as_deref().unwrap().clone();
             change(&mut s.torrents);
@@ -72,7 +72,7 @@ impl Win {
 }
 
 /// The button goes down at `from`, the pointer travels to `to`; the caller lets go.
-fn pull(w: &mut Win, from: Point<Pixels>, to: Point<Pixels>) {
+pub(super) fn pull(w: &mut Win, from: Point<Pixels>, to: Point<Pixels>) {
     let none = Modifiers::none();
     w.cx.simulate_mouse_move(from, None, none);
     w.frames(1);
@@ -85,14 +85,14 @@ fn pull(w: &mut Win, from: Point<Pixels>, to: Point<Pixels>) {
     }
 }
 
-fn drop_at(w: &mut Win, at: Point<Pixels>) {
+pub(super) fn drop_at(w: &mut Win, at: Point<Pixels>) {
     w.cx.simulate_mouse_up(at, MouseButton::Left, Modifiers::none());
     w.settle();
     w.frames(2);
 }
 
 /// The names of the queue, the first one first, as the engine has it.
-fn queue(w: &mut Win) -> Vec<String> {
+pub(super) fn queue(w: &mut Win) -> Vec<String> {
     let all = w.read(|m| {
         let all = m.torrents_of(crate::api::Kind::Intake);
         crate::views::list::queue::line(&all).iter().map(|t| t.name.clone()).collect::<Vec<_>>()
@@ -100,7 +100,7 @@ fn queue(w: &mut Win) -> Vec<String> {
     all.iter().map(|n| n.split(' ').next().unwrap().to_owned()).collect()
 }
 
-const QUEUE: [&str; 8] = ["Cosmos", "Open", "Tears", "OpenStreetMap", "Sintel", "Fedora", "Freesound", "Project"];
+pub(super) const QUEUE: [&str; 8] = ["Cosmos", "Open", "Tears", "OpenStreetMap", "Sintel", "Fedora", "Freesound", "Project"];
 
 fn apart(a: &Bounds<Pixels>, b: &Bounds<Pixels>) -> bool {
     a.right() <= b.left() || b.right() <= a.left()
@@ -159,12 +159,12 @@ fn an_error_says_all_of_it_and_leads_to_the_fix(cx: &mut TestAppContext) {
 }
 
 /// The clock of the window, so many seconds after noon: the order by speed is worked out every five.
-fn noon_and(secs: u32) {
+pub(super) fn noon_and(secs: u32) {
     let day = chrono::NaiveDate::from_ymd_opt(2026, 12, 22).unwrap();
     crate::clock::stop(day.and_hms_opt(12, secs / 60, secs % 60).unwrap());
 }
 
-fn speeds(w: &mut Win, fast: &str) {
+pub(super) fn speeds(w: &mut Win, fast: &str) {
     let fast = fast.to_owned();
     w.engine_says(move |all| {
         for t in all.iter_mut().filter(|t| t.state == StateName::Downloading) {

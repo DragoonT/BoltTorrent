@@ -56,6 +56,7 @@ use super::{
     bar::{self, whole},
     columns::{Fitted, Name, Want, cut_middle, fit},
     menu::pause_label,
+    queue_drag::QueueList as _,
     row::bar_words,
     sort::{errors_heading, key_of, marked, share_of, starts},
     ui::{icon, mix_over, tip},
@@ -1333,7 +1334,7 @@ impl ListView {
                     .flex()
                     .flex_col()
                     .child(body.children(spare(below)).children(extra))
-                    .children(self.landing(p))
+                    .children(self.landing(p.k))
                     .children(crate::views::dialogs::scroll_thumb(&self.scroll, p.line_2)),
             )
             .children(foot)

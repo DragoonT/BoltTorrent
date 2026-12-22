@@ -1654,7 +1654,7 @@ impl State {
         // Per torrent: shares of the total that follow their speeds.
         let up_sum = or_one(st.torrents.iter().map(|t| t.up_base).sum());
         let down_sum = or_one(st.torrents.iter().map(|t| t.down_base).sum());
-        for t in &mut st.torrents {
+        for t in st.torrents.iter_mut().take(queue::TOLD) {
             t.hist.up = up.iter().map(|v| v * t.up_base / up_sum).collect();
             t.hist.down = down.iter().map(|v| v * t.down_base / down_sum).collect();
             t.hist.peers = vec![t.t.peers_connected; up.len()];
@@ -1665,7 +1665,7 @@ impl State {
                 st.torrents
                     .iter()
                     .filter(|t| t.t.kind == Kind::Air)
-                    .map(|t| t.hist.up[i])
+                    .map(|t| t.hist.up.get(i).copied().unwrap_or(up[i] * t.up_base / up_sum))
                     .sum()
             })
             .collect();
@@ -2181,12 +2181,14 @@ impl State {
                 air_up += t.t.up_bps as f64;
             }
             down_all += t.t.down_bps as f64;
-            push_capped(&mut t.hist.up, t.t.up_bps as f64);
-            push_capped(&mut t.hist.down, t.t.down_bps as f64);
-            push_capped(
-                &mut t.hist.peers,
-                if running { t.t.peers_connected } else { 0 },
-            );
+            if !t.hist.up.is_empty() {
+                push_capped(&mut t.hist.up, t.t.up_bps as f64);
+                push_capped(&mut t.hist.down, t.t.down_bps as f64);
+                push_capped(
+                    &mut t.hist.peers,
+                    if running { t.t.peers_connected } else { 0 },
+                );
+            }
         }
         for p in pending {
             self.event_raw(p.kind, &p.text, Some((p.hash, p.name)), Some(p.scope));

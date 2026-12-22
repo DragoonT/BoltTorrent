@@ -1647,6 +1647,7 @@ impl AppModel {
     pub fn ask_about(&mut self, kind: Kind, sources: Vec<Source>, cx: &mut Context<Self>) {
         let kind = self.open_kind(kind);
         if self.gate.is_none() {
+            self.uncover_gate();
             self.check_add_folder(cx);
         }
         for source in sources {
@@ -2172,11 +2173,32 @@ impl AppModel {
             }
         };
         if self.gate.is_some() {
-            // «Освободить место» lies over it when it was asked from here, not before.
-            self.space_open = false;
+            self.uncover_gate();
             self.check_add_folder(cx);
         }
         cx.notify();
+    }
+
+    /// The add dialog comes: what is drawn over it (`AppView`) goes. Under one of these it would be
+    /// a darker window that has the keys, where Enter starts a download nobody sees. What is asked
+    /// from the dialog itself («Освободить место») comes after it, and stays over it.
+    fn uncover_gate(&mut self) {
+        self.space_open = false;
+        self.month_picture = None;
+        self.achievements_open = false;
+        self.achievements_focus = None;
+        self.palette_open = false;
+        self.keys_open = false;
+    }
+
+    /// Something stands over the add dialog and has the keys: what it was asked from there, or a
+    /// question, which waits for its answer over everything.
+    pub fn gate_covered(&self) -> bool {
+        self.win.confirm.is_some()
+            || self.palette_open
+            || self.achievements_open
+            || self.month_picture.is_some()
+            || self.space_open
     }
 
     pub fn open_settings(
@@ -2687,11 +2709,7 @@ impl AppModel {
     pub fn close_top_dialog(&mut self, cx: &mut Context<Self>) -> bool {
         // A question lies over every dialog: it goes first, unanswered. The add dialog lies over
         // the ones it can open from, and «Освободить место» over it.
-        let over = self.win.confirm.is_some()
-            || self.palette_open
-            || self.achievements_open
-            || self.space_open;
-        if self.gate.is_some() && !over {
+        if self.gate.is_some() && !self.gate_covered() {
             self.open_gate(None, cx);
             return true;
         }
