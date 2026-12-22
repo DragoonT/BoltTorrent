@@ -1233,7 +1233,10 @@ fn send_to_drive(file: &File) -> std::io::Result<()> {
     file.sync_data()
 }
 
-#[cfg(not(any(windows, target_os = "macos")))]
+/// Linux has no such call. `sync_file_range` writes the data alone: where on the drive it lies
+/// stays in memory, and after a power cut a new file is empty. `fdatasync` writes that too, and
+/// orders the drive to empty its cache.
+#[cfg(target_os = "linux")]
 fn send_to_drive(file: &File) -> std::io::Result<()> {
     file.sync_data()
 }
@@ -1265,6 +1268,40 @@ pub(crate) fn set_len_with_room(file: &File, length: u64) -> std::io::Result<()>
                 // exFAT and network drives do not know it: the size alone, as before.
                 if e.kind() == std::io::ErrorKind::StorageFull {
                     return Err(e);
+                }
+            }
+        }
+    }
+    #[cfg(target_os = "linux")]
+    {
+        use std::os::{fd::AsRawFd as _, unix::fs::MetadataExt as _};
+        let meta = file.metadata()?;
+        let has = meta.blocks() * 512;
+        if length > has {
+            let want = libc::off_t::try_from(length)
+                .map_err(|_| std::io::Error::from(std::io::ErrorKind::FileTooLarge))?;
+            // Asked first: `fallocate` would take all there is before it says that it is too little.
+            // SAFETY: all zeros is a valid statvfs, and the File owns the live descriptor.
+            let mut drive: libc::statvfs = unsafe { std::mem::zeroed() };
+            if unsafe { libc::fstatvfs(file.as_raw_fd(), &raw mut drive) } == 0
+                && drive.f_blocks > 0
+                && length - has > drive.f_bavail.saturating_mul(drive.f_frsize)
+            {
+                return Err(std::io::Error::from_raw_os_error(libc::ENOSPC));
+            }
+            // What is written stays, the rest of the room is given and reads as zeros.
+            // SAFETY: the File owns the live descriptor.
+            while unsafe { libc::fallocate(file.as_raw_fd(), 0, 0, want) } != 0 {
+                let e = std::io::Error::last_os_error();
+                match e.raw_os_error() {
+                    Some(libc::EINTR) => continue,
+                    // The room it got before the drive was full goes back.
+                    Some(libc::ENOSPC | libc::EDQUOT) => {
+                        let _ = file.set_len(meta.len());
+                        return Err(e);
+                    }
+                    // FAT, exFAT, NFS before 4.2 and others do not know it: the size alone.
+                    _ => break,
                 }
             }
         }
@@ -1439,7 +1476,7 @@ pub fn rename_noreplace(from: &Path, to: &Path) -> std::io::Result<()> {
     Ok(())
 }
 
-#[cfg(target_os = "macos")]
+#[cfg(unix)]
 pub fn rename_noreplace(from: &Path, to: &Path) -> std::io::Result<()> {
     use std::os::unix::{ffi::OsStrExt as _, fs::MetadataExt as _};
     let c = |p: &Path| {
@@ -1448,36 +1485,43 @@ pub fn rename_noreplace(from: &Path, to: &Path) -> std::io::Result<()> {
     };
     let (c_from, c_to) = (c(from)?, c(to)?);
     // SAFETY: both paths end with a 0 and live through the call.
-    if unsafe { libc::renamex_np(c_from.as_ptr(), c_to.as_ptr(), libc::RENAME_EXCL) } == 0 {
+    #[cfg(target_os = "macos")]
+    let done = unsafe { libc::renamex_np(c_from.as_ptr(), c_to.as_ptr(), libc::RENAME_EXCL) };
+    // SAFETY: as above.
+    #[cfg(target_os = "linux")]
+    let done = unsafe {
+        libc::renameat2(
+            libc::AT_FDCWD,
+            c_from.as_ptr(),
+            libc::AT_FDCWD,
+            c_to.as_ptr(),
+            libc::RENAME_NOREPLACE,
+        )
+    };
+    if done == 0 {
         return Ok(());
     }
     let e = std::io::Error::last_os_error();
     let same_file = || {
         let id = |p: &Path| std::fs::symlink_metadata(p).map(|m| (m.dev(), m.ino()));
-        id(from).is_ok_and(|a| id(to).is_ok_and(|b| a == b))
+        // Two names of one file (a hard link) are two files; a Mac also reads two ways to write
+        // one letter as one name.
+        let lower = |p: &Path| p.to_string_lossy().to_lowercase();
+        (cfg!(target_os = "macos") || lower(from) == lower(to))
+            && id(from).is_ok_and(|a| id(to).is_ok_and(|b| a == b))
     };
     match e.raw_os_error() {
         // Only the case changes: the "other" file is this one.
         Some(libc::EEXIST) if same_file() => std::fs::rename(from, to),
         // A drive that cannot promise it (exFAT, a network share).
-        Some(libc::ENOTSUP | libc::EINVAL) => {
-            if std::fs::symlink_metadata(to).is_ok() {
+        Some(libc::ENOTSUP | libc::EINVAL | libc::ENOSYS) => {
+            if std::fs::symlink_metadata(to).is_ok() && !same_file() {
                 return Err(std::io::ErrorKind::AlreadyExists.into());
             }
             std::fs::rename(from, to)
         }
         _ => Err(e),
     }
-}
-
-#[cfg(not(any(windows, target_os = "macos")))]
-pub fn rename_noreplace(from: &Path, to: &Path) -> std::io::Result<()> {
-    std::fs::hard_link(from, to)?;
-    if let Err(e) = std::fs::remove_file(from) {
-        let _ = std::fs::remove_file(to);
-        return Err(e);
-    }
-    Ok(())
 }
 
 /// Renames a file, making its folder first. Never over another file; a change of case only
@@ -2065,6 +2109,54 @@ mod tests {
         assert!(!dir.path().join("sub/b.bin.!qB").exists());
         layout.rename(0, Path::new("A.bin")).unwrap();
         assert_eq!(layout.on_disk(0).unwrap(), dir.path().join("A.bin"));
+    }
+
+    /// The room is taken at once, and what is written already stays.
+    #[test]
+    fn a_file_gets_its_room_or_the_drive_is_full() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("film.mkv");
+        std::fs::write(&path, b"begun").unwrap();
+        let file = OpenOptions::new().read(true).write(true).open(&path).unwrap();
+        file.set_len(5_000_000).unwrap();
+        set_len_with_room(&file, 5_000_000).unwrap();
+        assert!(!is_sparse(&file.metadata().unwrap()));
+        assert_eq!(lies(&path, 5_000_000), Lies::Whole);
+        let data = std::fs::read(&path).unwrap();
+        assert!(data.starts_with(b"begun") && data[5..].iter().all(|&b| b == 0));
+        // Shorter again, as a file of another size.
+        set_len_with_room(&file, 1000).unwrap();
+        assert_eq!(file.metadata().unwrap().len(), 1000);
+        #[cfg(target_os = "linux")]
+        {
+            let e = set_len_with_room(&file, 1 << 50).unwrap_err();
+            assert_eq!(e.kind(), std::io::ErrorKind::StorageFull);
+            assert_eq!(file.metadata().unwrap().len(), 1000, "as it was");
+        }
+    }
+
+    #[test]
+    fn a_rename_never_takes_the_place_of_another_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let at = |name: &str| dir.path().join(name);
+        std::fs::write(at("a"), b"a").unwrap();
+        std::fs::write(at("b"), b"b").unwrap();
+        let e = rename_noreplace(&at("a"), &at("b")).unwrap_err();
+        assert_eq!(e.kind(), std::io::ErrorKind::AlreadyExists);
+        assert_eq!((std::fs::read(at("a")).unwrap(), std::fs::read(at("b")).unwrap()), (b"a".to_vec(), b"b".to_vec()));
+        rename_noreplace(&at("a"), &at("c")).unwrap();
+        assert!(!at("a").exists() && at("c").exists());
+        // Only the case changes.
+        rename_noreplace(&at("c"), &at("C")).unwrap();
+        assert_eq!(std::fs::read(at("C")).unwrap(), b"a");
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 2);
+        #[cfg(target_os = "linux")]
+        {
+            // Two names of one file are two files here.
+            std::fs::hard_link(at("b"), at("b2")).unwrap();
+            assert!(rename_noreplace(&at("b"), &at("b2")).is_err());
+            assert!(at("b").exists() && at("b2").exists());
+        }
     }
 
     /// Issue #32: what the check asks of the disk before it reads: the length of each file under
