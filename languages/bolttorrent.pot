@@ -12575,10 +12575,9 @@ msgstr ""
 msgid "Open Settings"
 msgstr ""
 
-#. Russian: Переключить язык на {name}
+#. Russian: Переключить язык
 #: crates/bolttorrent_desktop/src/views/palette.rs
-#, python-brace-format
-msgid "Switch language to {name}"
+msgid "Switch language"
 msgstr ""
 
 #. Russian: показан сейчас

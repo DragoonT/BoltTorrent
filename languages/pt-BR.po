@@ -6465,7 +6465,7 @@ msgstr "{ratio} → meta {ratio2}"
 #: crates/bolttorrent_desktop/src/views/details/pane.rs
 #, python-brace-format
 msgid " · {left} to {m}"
-msgstr " · {left} até {m}"
+msgstr " · {left} → {m}"
 
 #. Russian: работает
 #. Russian: ОК
@@ -7459,7 +7459,7 @@ msgstr "Tempo de semeadura, minutos"
 #. Russian: Раздача без отдачи, минут
 #: crates/bolttorrent_desktop/src/views/details/share.rs
 msgid "Inactive seeding time, minutes"
-msgstr "Semeadura inativa, minutos"
+msgstr "Sem envio, minutos"
 
 #. Russian: Суперсид
 #: crates/bolttorrent_desktop/src/views/details/share.rs
@@ -12575,10 +12575,9 @@ msgstr ""
 msgid "Open Settings"
 msgstr "Abrir Configurações"
 
-#. Russian: Переключить язык на {name}
+#. Russian: Переключить язык
 #: crates/bolttorrent_desktop/src/views/palette.rs
-#, python-brace-format
-msgid "Switch language to {name}"
+msgid "Switch language"
 msgstr ""
 
 #. Russian: показан сейчас
@@ -19970,7 +19969,7 @@ msgstr "Uma porta de 1024 a 65535."
 #. Russian: Найти настройку
 #: crates/bolttorrent_desktop/src/views/settings/mod.rs
 msgid "Find a setting"
-msgstr "Buscar configuração"
+msgstr "Buscar ajuste"
 
 #. Russian: Скопировано: {text}
 #: crates/bolttorrent_desktop/src/views/settings/mod.rs
@@ -24798,7 +24797,7 @@ msgstr ""
 #: crates/bolttorrent_desktop/src/layout.rs
 #: crates/bolttorrent_services/src/webui/assets/words.json
 msgid "ETA"
-msgstr "Tempo rest."
+msgstr "Restante"
 
 #. Russian: Рейт.
 #: crates/bolttorrent_desktop/src/layout.rs
