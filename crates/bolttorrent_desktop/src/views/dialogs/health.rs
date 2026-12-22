@@ -592,7 +592,7 @@ fn story(lines: Vec<Line>, now: u64, p: &Palette) -> Div {
             .text_size(theme::fs(12.))
             .text_color(p.text_3)
             .child(L(
-                "The journal has no losses of the adapter, moved ports or silent trackers.",
+                "The log has no losses of the adapter, moved ports or silent trackers.",
                 "В журнале нет пропаж адаптера, смен порта и молчащих трекеров.",
             ));
     }
@@ -743,7 +743,7 @@ impl Render for HealthView {
                 Btn::Ghost,
                 Size::Md,
                 "history",
-                L("Journal", "Журнал"),
+                L("Log", "Журнал"),
                 false,
                 &p,
             )

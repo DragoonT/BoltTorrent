@@ -531,7 +531,7 @@ fn section_often(
         ],
         Advanced => vec![
             ("set-log-level-row", L("Log detail", "Подробность журнала")),
-            ("set-open-log-row", L("Program log", "Журнал программы")),
+            ("set-open-log-row", L("Technical log", "Технический журнал")),
             ("set-num-RefreshMs", L("Window refresh", "Обновление окна")),
         ],
         Keys => Vec::new(),

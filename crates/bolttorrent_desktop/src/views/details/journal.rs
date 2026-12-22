@@ -242,7 +242,7 @@ impl DetailsView {
     pub(super) fn clear_journal(&self, p: &Palette, cx: &mut Context<Self>) -> Option<AnyElement> {
         let (upto, n) = self.journal.clears?;
         let hash = self.hash.clone()?;
-        let label = L("Clear the highlights…", "Очистить журнал раздачи…");
+        let label = L("Clear this torrent’s log…", "Очистить журнал раздачи…");
         Some(
             ui::icon_button("journal-clear-all", crate::theme::glyph::DELETE, false, label, p)
                 .debug_selector(|| "journal-clear-all".into())
@@ -251,12 +251,12 @@ impl DetailsView {
                     let question = Confirm {
                         about: this.model.read(cx).torrent(&hash).map(|t| t.name.clone()),
                         title: L(
-                            "Clear this torrent’s journal?",
+                            "Clear this torrent’s log?",
                             "Очистить журнал этой раздачи?",
                         )
                         .into(),
                         text: L(
-                            "The entries leave this tab only: the event journal, the charts and the statistics keep them.",
+                            "The entries leave this tab only: the event log, the charts and the statistics keep them.",
                             "Записи уйдут только с этой вкладки: в журнале событий, на графиках и в статистике они останутся.",
                         )
                         .into(),

@@ -236,16 +236,16 @@ impl ClassicView {
             ),
             Tool::Create => f(
                 "file-plus",
-                L("Create torrent", "Создать торрент"),
+                L("Create .torrent", "Создать .torrent"),
                 key(L("Create a .torrent", "Создать .torrent"), "Ctrl+Shift+N"),
                 true,
             ),
             Tool::Search => f(
                 "telescope",
-                L("Search torrents", "Поиск торрентов"),
+                L("Find torrents", "Найти торрент"),
                 L(
-                    "Search for torrents through plugins and indexers",
-                    "Искать торренты через плагины и индексаторы",
+                    "In the Internet Archive and on the sites you add",
+                    "В Архиве Интернета и на сайтах, которые вы добавите",
                 )
                 .to_owned(),
                 true,
@@ -362,8 +362,8 @@ impl ClassicView {
             },
             Tool::Journal => f(
                 "history",
-                L("Event journal", "Журнал событий"),
-                key(L("Event journal", "Журнал событий"), "Ctrl+Shift+E"),
+                L("Event log", "Журнал событий"),
+                key(L("Event log", "Журнал событий"), "Ctrl+Shift+E"),
                 true,
             ),
             Tool::Mini => f(

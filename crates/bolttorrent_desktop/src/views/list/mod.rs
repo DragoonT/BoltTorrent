@@ -1535,7 +1535,7 @@ impl ListView {
                         Variant::Ghost,
                         false,
                         Some(glyph::FIND),
-                        L("Find a torrent", "Найти торрент"),
+                        L("Find torrents", "Найти торрент"),
                         p,
                     )
                     .on_click(cx.listener(|this, _, _, cx| {

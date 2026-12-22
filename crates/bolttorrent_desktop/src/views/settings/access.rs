@@ -186,7 +186,7 @@ impl SettingsView {
                     this.edit_app(cx, move |a| a.log_level = d)
                 }),
             );
-        let open = ui::Row::new("set-open-log-row", L("App log", "Журнал программы"))
+        let open = ui::Row::new("set-open-log-row", L("Technical log", "Технический журнал"))
             .hint(L(
                 "Engine messages as they come: what it is doing right now with trackers, peers and files.",
                 "Сообщения движка по ходу работы: что он прямо сейчас делает с\u{a0}трекерами, пирами и файлами",
@@ -228,10 +228,10 @@ pub fn key_groups(tabs: usize) -> Vec<(&'static str, Vec<KeyLine>)> {
                 ("Ctrl+P", L("Command palette", "Палитра команд")),
                 (tab_keys(tabs), L("Tabs of the window, in their order", "Вкладки окна по порядку")),
                 ("Ctrl+F", L("Filter the list", "Фильтр по списку")),
-                ("Ctrl+K", L("Search for torrents", "Поиск торрентов")),
+                ("Ctrl+K", L("Find torrents", "Найти торрент")),
                 ("Ctrl+R", L("RSS feeds and rules", "RSS-ленты и правила")),
-                ("Ctrl+L", L("App log", "Журнал программы")),
-                ("Ctrl+Shift+E", L("Event journal", "Журнал событий")),
+                ("Ctrl+L", L("Technical log", "Технический журнал")),
+                ("Ctrl+Shift+E", L("Event log", "Журнал событий")),
                 ("Ctrl+,", L("Settings", "Настройки")),
                 ("Ctrl+Shift+M", L("Mini window", "Мини-окно")),
                 ("Ctrl+Alt+L", L("Lock the window", "Заблокировать окно")),

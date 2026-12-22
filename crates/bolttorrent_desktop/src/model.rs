@@ -1407,7 +1407,7 @@ impl AppModel {
         }
         let call = self.backend.hide_events(ids.clone(), hidden);
         let what = if hidden {
-            L("Couldn't clear the journal", "Не удалось очистить журнал")
+            L("Couldn't clear the log", "Не удалось очистить журнал")
         } else {
             L("Couldn't bring the entries back", "Не удалось вернуть записи")
         };
@@ -1536,7 +1536,7 @@ impl AppModel {
             && let Err(e) = crate::prefs::save_journal_cleared(path, &all)
         {
             self.failed(
-                L("Couldn't clear the journal", "Не удалось очистить журнал"),
+                L("Couldn't clear the log", "Не удалось очистить журнал"),
                 &e,
                 cx,
             );

@@ -2301,12 +2301,12 @@ fn event_mark(
         })
         .child(div().text_color(p.text_2).child(if to_torrent {
             L(
-                "Click to open the journal at this event",
+                "Click to open the log at this event",
                 "Щёлкните\u{a0}— откроется журнал на\u{a0}этом событии",
             )
         } else {
             L(
-                "Click to open the event journal at this event",
+                "Click to open the event log at this event",
                 "Щёлкните\u{a0}— откроется общий журнал на\u{a0}этом событии",
             )
         }));

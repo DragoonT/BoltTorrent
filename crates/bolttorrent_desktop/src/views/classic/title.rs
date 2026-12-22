@@ -289,7 +289,7 @@ fn lines(which: Menu, n: &Now) -> Vec<Line> {
             ),
             item(L("Add links…", "Добавить ссылки…"), "list-plus", AddLinks),
             item(
-                L("Create torrent…", "Создать торрент…"),
+                L("Create .torrent…", "Создать .torrent…"),
                 "file-plus",
                 OpenCreate,
             ),
@@ -303,7 +303,7 @@ fn lines(which: Menu, n: &Now) -> Vec<Line> {
             Line::Sep,
             item(L("RSS feeds…", "RSS-ленты…"), "rss", OpenRss),
             item(
-                L("Search torrents…", "Поиск торрентов…"),
+                L("Find torrents…", "Найти торрент…"),
                 "telescope",
                 OpenSearch,
             ),
@@ -557,8 +557,8 @@ fn lines(which: Menu, n: &Now) -> Vec<Line> {
             }
             v.extend([
                 item(L("Statistics", "Статистика"), "chart-column", ShowStats),
-                item(L("Event journal", "Журнал событий"), "history", ShowEvents),
-                item(L("App log", "Журнал программы"), "scroll-text", OpenLog),
+                item(L("Event log", "Журнал событий"), "history", ShowEvents),
+                item(L("Technical log", "Технический журнал"), "scroll-text", OpenLog),
                 Line::Sep,
                 item(L("Switch theme", "Сменить тему"), "sun-moon", CycleTheme),
                 check(
@@ -647,7 +647,7 @@ fn lines(which: Menu, n: &Now) -> Vec<Line> {
                 "keyboard",
                 ShowKeys,
             ),
-            item(L("App log", "Журнал программы"), "scroll-text", OpenLog),
+            item(L("Technical log", "Технический журнал"), "scroll-text", OpenLog),
             Line::Sep,
             item(
                 L("Check for updates…", "Проверить обновления…"),

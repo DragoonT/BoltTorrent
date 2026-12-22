@@ -303,7 +303,7 @@ impl SideView {
                 ))
                 .into_any_element()
         };
-        card(L("Journal", "Журнал"), Some("history"), aside, p)
+        card(L("Log", "Журнал"), Some("history"), aside, p)
             .flex_1()
             .flex_shrink(1.)
             .min_h_0()

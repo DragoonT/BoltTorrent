@@ -636,7 +636,7 @@ impl LogsView {
         let (label, question) = if whole {
             (
                 L("Clear all…", "Очистить всё…"),
-                L("Clear the event journal?", "Очистить журнал событий?"),
+                L("Clear the event log?", "Очистить журнал событий?"),
             )
         } else {
             (
@@ -653,7 +653,7 @@ impl LogsView {
                         title: question.into(),
                         about: None,
                         text: L(
-                            "The entries leave the journals but are not deleted: the charts, Health and Awards go on counting them.",
+                            "The entries leave the logs but are not deleted: the charts, Health and Awards go on counting them.",
                             "Записи уйдут из журналов, но не удалятся: графики, «Здоровье» и «Награды» по-прежнему их учитывают.",
                         )
                         .into(),

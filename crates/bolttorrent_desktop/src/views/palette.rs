@@ -201,8 +201,8 @@ fn more_actions(after: AfterDone, air: bool) -> Vec<Command<PaletteAction>> {
         ),
         (
             "history",
-            L("Open the event journal", "Открыть журнал событий").to_owned(),
-            "events journal history adapter tracker события журнал история",
+            L("Open the event log", "Открыть журнал событий").to_owned(),
+            "events journal log history adapter tracker события журнал история",
             Some("Ctrl+Shift+E"),
             PaletteAction::Events,
         ),
@@ -971,8 +971,8 @@ impl PaletteView {
             ),
             (
                 "file-plus",
-                L("Create .torrent from folder…", "Создать .torrent из папки…"),
-                "create make torrent создать торрент",
+                L("Create .torrent…", "Создать .torrent…"),
+                "create make torrent from folder share создать торрент из папки раздать поделиться",
                 Some("Ctrl+Shift+N"),
                 PaletteAction::CreateTorrent,
             ),
@@ -1155,8 +1155,8 @@ impl PaletteView {
             ),
             (
                 "telescope",
-                L("Search for torrents…", "Найти торрент…"),
-                "search tracker indexer plugin поиск трекер плагин",
+                L("Find torrents…", "Найти торрент…"),
+                "search for torrents tracker indexer plugin поиск торрентов трекер плагин индексатор",
                 Some("Ctrl+K"),
                 PaletteAction::OpenSearch,
             ),
@@ -1186,8 +1186,8 @@ impl PaletteView {
             ),
             (
                 "scroll-text",
-                L("Open App Log", "Открыть журнал программы"),
-                "log debug errors журнал лог",
+                L("Open the technical log", "Открыть технический журнал"),
+                "app program log debug errors журнал программы лог",
                 Some("Ctrl+L"),
                 PaletteAction::OpenLogs,
             ),
