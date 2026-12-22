@@ -6,7 +6,7 @@ from functools import cache
 
 from space import *  # noqa: F403
 from art import trophy
-from art.air import Upright, beats
+from art.air import Upright, beats, blinks
 
 
 # ---- soft things ---------------------------------------------------------------------------------------
@@ -269,33 +269,25 @@ def bird(t, parent, t0, life):
     envelope(l, 78, 54)
 
 
-@trophy("seeker", fit=(0.96, (262, 474)))
+@trophy("seeker", fit=(0.96, (262, 474)), acts=True)
 def seeker(t):
-    """It creeps along with a narrowed eye, left, right, and there it is: the eye goes wide, the hat goes off."""
+    """The glass sweeps in from afar, its eye opens and searches; the hat comes sailing on to its head, and it finds."""
     c, R = (226, 258), 132
-    found, lands, shakes = 66, 97, 113
-    look = keyed((0, 0), (9, 0), (17, -27), (38, -29), (47, 29), (62, 30), (found, 22), (found + 8, 0), (lands, 0), (lands + 9, 7), (shakes, 7), (shakes + 10, 0),
-                 (152, 0), (160, -9), (170, -9), (178, 0), (END, 0))
-    lookv = keyed((0, 0), (9, 0), (20, 9), (38, 7), (47, 9), (found, 6), (found + 6, -3), (lands, -6), (lands + 8, -19), (shakes, -19), (shakes + 10, 0), (END, 0))
-    lids = keyed((0, 0.86), (8, 0.86), (15, 0.40), (24, 0.46), (40, 0.36), (48, 0.46), (found - 3, 0.36, "out"), (found + 5, 1.2), (lands - 1, 1.08, "in"), (lands + 3, 0.12),
-                 (lands + 10, 0.60), (shakes + 1, 0.55), (shakes + 5, 0.015), (shakes + 22, 0.015), (shakes + 28, 0.95), (148, 0.86), (156, 0.86), (160, 0.06), (166, 0.92), (174, 0.86), (END, 0.86))
-    big = keyed((0, 1), (10, 1), (18, 0.94), (found - 2, 0.94, "out"), (found + 8, 1.27), (found + 17, 1.13), (found + 26, 1.2), (lands, 1.15), (lands + 8, 1.0), (END, 1))
-    wag = cache(lambda f: math.sin((f - shakes) * 0.54) * during(f, shakes, shakes + 27, 9))
-    lean = cache(lambda f: keyed((0, 0), (9, 0), (15, 0.05), (32, -0.20), (43, -0.18), (59, 0.21), (found - 1, 0.19, "out"), (found + 9, -0.07), (found + 20, 0.03),
-                                 (lands, 0), (END, 0))(f) + 0.105 * wag(f))
-    jolt = keyed((0, 0), (9, 0), (20, 0.07), (32, 0.05), (45, 0.08), (found - 4, 0.06), (found + 7, 0.21), (found + 17, 0.135), (lands - 3, 0.165), (lands + 7, -0.05), (lands + 16, 0.03), (lands + 23, 0),
-                 (shakes + 26, 0.03), (shakes + 36, 0), (END, 0))
-    slide = keyed((0, 0), (12, 0), (34, -4), (43, -3), (60, 12), (found, 12), (found + 14, 0), (END, 0))
-    root = pose(t, "body", None, (330, 474), d=lambda f: (slide(f), 0), lean=lean, squash=cache(jolt))
-    # The lens is a head on the neck of its handle: it comes a little late and nods further.
-    neck = (c[0] + R * 0.72, c[1] + R * 0.72)
-    nod = (lambda f: 34 * (lean(f) - lean(max(0, f - 4))) + 13 * lean(max(0, f - 2)) + 1.4 * math.sin(TAU * f / END))
-    head = t.null("head", root, pivot=neck, r=B(nod, 2))
-    halo(t, c, 190, "#8fd4ff", 0.5, lambda f: 0.75 + 0.35 * during(f, found, found + 38, 9), head)
-    burst(t, head, c, 13, found, stars(19, GOLD), power=214, up=0.85, spread_=250, dur=46, seed=11, stagger=0.25, fall=0.3)
+    wakes, throw, lands, found = 36, 60, 88, 99
+    yaw = add(come(t, (0, -66, "out"), (14, -38), (27, 26), (38, -7), (48, 0), (64, 9), (lands, 6), (lands + 12, 0), (END, 0)), t.live(sway(14)))
+    step = grid(t, yaw, 48)
+    s = Upright(yaw, c=(262, 268), step=step)
+    x = come(t, (0, 118), (14, -84), (27, 14), (38, -4), (48, 0), (END, 0))
+    y = add(come(t, (0, -136), (14, 52), (27, -8), (38, 3), (48, 0), (lands, 0, "out"), (lands + 5, 11), (lands + 15, -4), (lands + 26, 0), (END, 0)), t.live(sway(4, 1, 0.25)))
+    root = pose(t, "body", None, (262, 268), d=lambda f: (x(f), y(f)), k=come(t, (0, 0), (14, 0.62), (27, 1.03), (38, 1), (END, 1)),
+                r=add(come(t, (0, 64), (14, -34), (27, 13), (38, -4), (48, 0), (lands, 0, "out"), (lands + 6, -4), (lands + 17, 1.5), (lands + 28, 0), (END, 0)), t.live(sway(1.6, 1, -0.1))),
+                squash=come(t, (0, 0), (lands, 0, "out"), (lands + 4, 0.045), (lands + 13, -0.02), (lands + 23, 0), (END, 0)), step=beats(t, 0, lands + 28, 2))
+    halo(t, c, 190, "#8fd4ff", 0.5, lambda f: (0.75 if not t.enters else 0.75 * smooth((f - 6) / 24)) + 0.35 * during(f, found, found + 34, 9) * t.enters, root)
+    if t.enters:
+        burst(t, root, c, 5, found, stars(21, GOLD), power=236, up=0.92, spread_=250, lead=-70, dur=44, seed=11, stagger=0.5, fall=0.3)
 
     wood = enamel("#b5452c")
-    h = t.layer("handle", root, pivot=c, r=-45)
+    h = s.plane(t.layer("handle", root), 0).group(pivot=c, r=-45)
     hx, hy = c[0], c[1] + R
     grip = poly((hx - 26, hy + 52), (hx + 26, hy + 52), (hx + 32, hy + 160, 24), (hx - 32, hy + 160, 24), r=8)
     neck_ = rrect(hx - 18, hy - 4, 36, 62, 5)
@@ -306,81 +298,128 @@ def seeker(t):
         b = rrect(hx - 31, yy, 62, 14, 6)
         h.stroke(b, GOLD.dark, 12)
         h.fill(b, lin((hx - 31, 0), (hx + 31, 0), *round_bands(GOLD)))
-    h.stroke(poly((hx - 13, hy + 92), (hx - 14, hy + 128), closed=False), "#ffd9c8", 7, o=80)
+    # It is round: its light goes over it as it turns.
+    h.group(d=B(lambda f: (0.55 * yaw(f), 0), step)).stroke(poly((hx - 13, hy + 92), (hx - 14, hy + 124), closed=False), "#ffd9c8", 7, o=80)
 
-    g = t.layer("glass", head)
     e = ell(*c, R - 16)
-    g.fill(e, rad((c[0] - 30, c[1] - 40), R * 1.5, (0, "#f4fdff"), (0.5, "#bfe9ff"), (1, "#5cb2ee")))
+    s.plane(t.layer("glass", root), 0).fill(e, rad((c[0] - 30, c[1] - 40), R * 1.5, (0, "#f4fdff"), (0.5, "#bfe9ff"), (1, "#5cb2ee")))
 
-    # The eye behind the glass. The nearer it looks, the larger the lens makes it.
-    def almond(f, up, low, wide=98):
+    # The eye is a ball that stands behind the glass: when the glass turns, it goes the other way.
+    look = add(come(t, (0, 0), (wakes + 6, 0), (wakes + 13, -28), (wakes + 21, -28), (throw + 6, 33), (throw + 14, 33), (lands, 6), (found, 0), (END, 0)), t.live(sway(8)))
+    lookv = add(come(t, (0, 0), (wakes + 6, 0), (wakes + 13, 6), (throw + 4, 0), (throw + 14, -12), (lands, -26), (found, 0), (END, 0)), t.live(sway(2.5, 2)))
+    shut = blinks(52, 140)
+    lids = come(t, (0, 0.0), (wakes, 0.0), (wakes + 8, 0.6), (wakes + 20, 0.48), (throw + 6, 0.95), (lands - 2, 0.9, "in"), (lands + 3, 0.04), (lands + 7, 0.1, "out"), (found + 5, 1.2), (found + 14, 0.98), (found + 22, 1.08), (found + 34, 0.86), (END, 0.86))
+    big = come(t, (0, 1), (lands, 0.97), (found, 0.95, "out"), (found + 6, 1.2), (found + 15, 1.06), (found + 24, 1.12), (found + 38, 1), (END, 1))
+    open_ = (lambda f: lids(f) * (1 - (0 if t.enters else shut(f))))
+    lidstep = beats(t, wakes, found + 38, 2, sorted({*range(0, 50, 10), *range(50, 70, 2), *range(70, 138, 10), *range(138, 158, 2), *range(160, END, 10), END}))
+
+    def ball(f, x, y):
+        z = -24 + math.sqrt(max(165 ** 2 - x * x - y * y, 0)) - 165
+        return s.at(f, c[0] + x, c[1] + y - z * sin(PITCH), z)
+
+    def almond(f, up, low, wide=95):
         k = big(f)
-
-        def at(x, y):
-            return c[0] + x * k, c[1] + y * k
-        return Path([(*at(-wide, 4), *at(-wide + 10, 4 + 20 * low), *at(-wide + 26, 4 - 60 * up)), (*at(wide, 4), *at(wide - 26, 4 - 60 * up), *at(wide - 10, 4 + 20 * low)),
-                     (*at(0, 4 + 56 * low), *at(48, 4 + 56 * low), *at(-48, 4 + 56 * low))])
-    low = (lambda f: 0.03 + 0.97 * lids(f))
-    m = Morph(lambda f: almond(f, lids(f) * 1.02, low(f)), 2)
-    skin = Morph(lambda f: almond(f, max(1.0, lids(f)) * 1.24, max(1.0, low(f)) * 1.16, 104), 3)
-    eye_ = t.layer("eye", head).clip(e)
+        return Path([tuple(v for a, b in zip(p[::2], p[1::2]) for v in ball(f, a * k, b * k)) for p in (
+            (-wide, 4, -wide + 10, 4 + 20 * low, -wide + 26, 4 - 60 * up), (wide, 4, wide - 26, 4 - 60 * up, wide - 10, 4 + 20 * low), (0, 4 + 56 * low, 48, 4 + 56 * low, -48, 4 + 56 * low))])
+    low = (lambda f: 0.03 + 0.97 * open_(f))
+    m = Morph(lambda f: almond(f, open_(f) * 1.02, low(f)), sorted({*lidstep, *step}))
+    skin = Morph(lambda f: almond(f, max(1.0, open_(f)) * 1.24, max(1.0, low(f)) * 1.16, 101), sorted({*lidstep, *step}) if t.enters else step)
+    eye_ = t.layer("eye", root).clip(s.on(e, 0))
     eye_.fill(skin, lin((c[0], c[1] - 70), (c[0], c[1] + 70), "#5aa9e2", "#8ccdf4", "#74bdec"))
     eye_.stroke(skin, "#2f74b4", 5, o=75)
     eye_.stroke(m, "#17304f", 17)
-    eye_.fill(m, lin((c[0], c[1] - 60), (c[0], c[1] + 60), "#cbd9ea", "#ffffff", "#ffffff"))
-    iris = t.layer("iris", head).clip(m)
-    ig = iris.group(pivot=c, d=B(lambda f: (look(f) * big(f), lookv(f) * big(f)), 2), s=B(lambda f: (100 * big(f) ** 1.25,) * 2, 2))
+    sees = B(lambda f: 100 if open_(f) > 0.07 else 0, 1)
+    eye_.fill(m, lin((c[0], c[1] - 60), (c[0], c[1] + 60), "#cbd9ea", "#ffffff", "#ffffff"), o=sees)
+    iris = t.layer("iris", root).clip(m)
+    looks = beats(t, wakes, found + 38, 2)
+    ig = iris.group(pivot=c, d=B(lambda f: tuple(a - b for a, b in zip(ball(f, look(f) * big(f), lookv(f) * big(f)), c)), looks),
+                    s=B(lambda f: (100 * big(f) ** 1.25 * cos(clamp(yaw(f), -50, 50) + look(f) * 0.38), 100 * big(f) ** 1.25 * cos(lookv(f) * 0.38)), looks), o=sees)
     ig.fill(ell(*c, 47), "#0f3b2a")
     ig.fill(ell(*c, 42), rad((c[0], c[1] + 12), 49, (0, "#c8ff9e"), (0.5, "#4fc45c"), (1, "#16703f")))
     ig.stroke([poly((c[0] + 25 * math.cos(a), c[1] + 25 * math.sin(a)), (c[0] + 36 * math.cos(a), c[1] + 36 * math.sin(a)), closed=False)
                for a in (TAU * i / 12 for i in range(12))], "#0f5a34", 3.6, o=55)
-    pup = ig.group(pivot=c, s=B(lambda f: (100 * (1 - 0.2 * during(f, 14, found, 8) + 0.24 * during(f, found, lands + 4, 8)),) * 2, 3))
+    pup = ig.group(pivot=c, s=B(lambda f, k=come(t, (0, 88), (wakes + 20, 84), (found, 80, "out"), (found + 7, 126), (found + 26, 112), (found + 42, 100), (END, 100)): (k(f),) * 2, looks) if t.enters else (100, 100))
     pup.fill(ell(*c, 22), "#0a1a18")
-    # What it found shines in the pupil.
-    pup.group(pivot=c, r=B(lambda f: 3 * (f - found), 3, 0, END), s=B(lambda f: (100 * during(f, found, lands + 2, 9),) * 2, 3)).fill(spark_path(23, 0.26).move(*c), "#ffe36b")
-    ig.fill(ell(c[0] - 14, c[1] - 16, 12), "#ffffff")
-    ig.fill(ell(c[0] + 14, c[1] + 14, 5.5), "#ffffff", o=80)
+    if t.enters:
+        # What it found shines in the pupil.
+        pup.group(pivot=c, r=B(lambda f: 3 * (f - found), 3, 0, END), s=B(lambda f: (100 * during(f, found, found + 34, 9),) * 2, 3)).fill(spark_path(23, 0.26).move(*c), "#ffe36b")
+    # The light in the eye stays where the lamp is.
+    wet = ig.group(d=B(lambda f: (-0.35 * look(f) - 0.3 * clamp(yaw(f), -30, 30), -0.3 * lookv(f)), looks))
+    wet.fill(ell(c[0] - 14, c[1] - 16, 12), "#ffffff")
+    wet.fill(ell(c[0] + 14, c[1] + 14, 5.5), "#ffffff", o=80)
 
-    top = t.layer("rim", head)
+    # The lens before it, and the round ring that holds it.
+    top = s.plane(t.layer("rim", root), 0)
     top.fill(ell(*c, R - 16), rad(c, R - 16, (0.72, "#0e4a86", 0), (1, "#0e4a86", 0.6)))
-    top.stroke(arc(*c, R - 34, R - 34, 196, 250, 5), "#ffffff", 13, o=90)
-    top.stroke(arc(*c, R - 34, R - 34, 262, 272, 3), "#ffffff", 13, o=90)
-    top.stroke(arc(*c, R - 32, R - 32, 24, 66, 4), "#ffffff", 7, o=55)
-    for a, b in ((found, found + 32), (140, 174)):
-        shine(top, e, e.bbox(), a, b, 0.6)
+    lens = s.deep(top, 15, 0)
+    lens.stroke(arc(*c, R - 36, R - 36, 196, 250, 5), "#ffffff", 13, o=90)
+    lens.stroke(arc(*c, R - 36, R - 36, 262, 272, 3), "#ffffff", 13, o=90)
+    lens.stroke(arc(*c, R - 34, R - 34, 24, 66, 4), "#ffffff", 7, o=55)
+    shine(top, e, e.bbox(), *((found + 6, found + 40) if t.enters else (84, 126)), 0.6)
     r_ = ell(*c, R)
-    top.stroke(r_, GOLD.dark, 42)
-    top.stroke(r_, lin((c[0] - R, c[1] - R), (c[0] + R, c[1] + R), *GOLD.fill, "#b5640f"), 26)
-    top.stroke(ell(*c, R + 8), lin((c[0] - R, c[1] - R), (c[0] + R, c[1] + R), (0, GOLD.hi, 1), (0.5, GOLD.hi, 0.1)), 4.5)
-    top.stroke(ell(*c, R - 9), lin((c[0] + R, c[1] + R), (c[0] - R, c[1] - R), (0, GOLD.hi, 0.9), (0.5, GOLD.hi, 0)), 4)
+    for z, w in ((-13, 34), (-5, 41), (5, 41), (13, 34)):
+        s.deep(top, z, 0).stroke(r_, GOLD.dark, w)
+    for z, w in ((-10, 21), (-4, 25), (3, 26)):
+        s.deep(top, z, 0).stroke(r_, lin((c[0] - R, c[1] - R), (c[0] + R, c[1] + R), "#e39a1c", "#a85a0a"), w)
+    face = s.deep(top, 8, 0)
+    face.stroke(r_, lin((c[0] - R, c[1] - R), (c[0] + R, c[1] + R), *GOLD.fill, "#b5640f"), 23)
+    face.stroke(ell(*c, R + 7), lin((c[0] - R, c[1] - R), (c[0] + R, c[1] + R), (0, GOLD.hi, 1), (0.5, GOLD.hi, 0.1)), 4.5)
+    face.stroke(ell(*c, R - 8), lin((c[0] + R, c[1] + R), (c[0] - R, c[1] - R), (0, GOLD.hi, 0.9), (0.5, GOLD.hi, 0)), 4)
 
-    # The hat: thrown off, down again the wrong way, shaken straight.
-    fly = (lambda f: 4 * clamp((f - found - 1) / (lands - found - 1)) * (1 - clamp((f - found - 1) / (lands - found - 1))))
-    askew = keyed((0, -13), (9, -13), (14, -9), (32, -17), (44, -16), (59, -8), (found + 1, -8, "out"), (found + 16, -40), (lands, 19), (lands + 6, 26), (shakes, 24), (shakes + 7, 15),
-                  (shakes + 12, 17), (shakes + 17, 2), (shakes + 23, 3), (shakes + 29, -15), (shakes + 38, -12), (shakes + 46, -13), (END, -13))
-    over = keyed((0, 0), (found + 8, 0), (lands, 20), (shakes + 6, 20), (shakes + 28, 0), (END, 0))
-    sit = keyed((0, 0), (lands, 0, "out"), (lands + 4, 15), (lands + 11, 9), (shakes, 12), (shakes + 28, 0), (END, 0))
+    # The hat, thrown like a saucer: it goes once round itself on its way and sits down aslant.
     hc, hy = c[0] - 4, 136
-    hat = t.layer("hat", head, pivot=(hc, hy), d=B(lambda f: (over(f), sit(f) - 74 * fly(f) - 3 * abs(wag(f))), 2), r=B(lambda f: askew(f) - 7 * wag(f), 2),
-                  s=B(lambda f: (100 - 7 * fly(f), 100 + 3 * fly(f) - 9 * settle(f, lands, 1, 14, 0.15)), 2))
+    ip = throw if t.enters else 0
+    way = beats(t, throw, lands + 34, 2)
+    fx = come(t, (0, 214), (throw, 214, "out"), (throw + 11, 176, "go"), (lands, 14, "out"), (lands + 9, -4), (lands + 20, 0), (END, 0))
+    fy = come(t, (0, 74), (throw, 74, "out"), (throw + 16, -44, "in"), (lands, 0, "out"), (lands + 4, 9), (lands + 13, -7), (lands + 22, 0), (END, 0))
+    spin_ = add(yaw, come(t, (0, -390), (throw, -390), (lands, -22, "out"), (lands + 12, 5), (lands + 24, 0), (END, 0)), t.live(sway(3, 1, -0.12)))
+    turns = sorted({*way, *step}) if t.enters else step
+    askew = add(come(t, (0, 22), (throw, 22), (lands - 8, 12, "in"), (lands, -2, "out"), (lands + 7, -21), (lands + 17, -9), (lands + 28, -13), (END, -13)), t.live(sway(1.8, 1, -0.16)))
     felt = enamel("#8a6238")
-    crown_ = spline((hc - 78, hy, 0), (hc - 74, hy - 50), (hc - 52, hy - 94), (hc - 22, hy - 100), (hc, hy - 86), (hc + 24, hy - 100), (hc + 54, hy - 92), (hc + 74, hy - 48), (hc + 78, hy, 0))
+    hat = t.layer("hat", root, pivot=(hc, hy), ip=ip, d=B(lambda f: tuple(a - b for a, b in zip((s.at(f, hc, hy, 0)[0] + fx(f), s.at(f, hc, hy, 0)[1] + fy(f)), (hc, hy))), way), r=B(askew, way),
+                  s=B(lambda f, k=come(t, (0, 0), (throw, 0, "out"), (throw + 12, 0.5), (lands, 1), (END, 1)), q=come(t, (0, 0), (lands, 0, "out"), (lands + 4, 0.08), (lands + 13, -0.03), (lands + 22, 0), (END, 0)): (100 * k(f) * (1 + q(f)), 100 * k(f) / (1 + q(f))), way))
+
+    def crown(f):
+        a = spin_(f)
+        d, w = 26 * sin(a), 23 * abs(cos(a))                 # its dent is on the front, a hump on each side
+        n = 14 * abs(cos(a))
+        return spline((hc - 78, hy, 0), (hc - 74, hy - 50), (hc - 50 + d * 0.15, hy - 94), (hc - w + d * 0.6, hy - 100), (hc + d, hy - 100 + n), (hc + w + d * 0.6, hy - 100), (hc + 52 + d * 0.15, hy - 92), (hc + 74, hy - 48), (hc + 78, hy, 0))
+    crown_ = Morph(crown, turns)
     brim = spline((hc - 140, hy - 4), (hc - 100, hy - 16), (hc, hy - 6), (hc + 100, hy - 16), (hc + 140, hy - 4), (hc + 96, hy + 20), (hc, hy + 30), (hc - 96, hy + 20))
+    az = (lambda f: 29 + spin_(f))
+    flies = come(t, (0, 14), (throw, 14), (lands - 4, 16, "in"), (lands + 6, -20), (lands + 16, 9), (lands + 28, -3), (lands + 38, 0), (END, 0))
+
+    def plume(near):
+        """The feather and its jewel, on the band; round the back they are behind the crown."""
+        if not (near or t.enters):
+            return
+        g = hat.group(d=B(lambda f: (78 * sin(az(f)) - 38, 5 * cos(az(f)) - 4), turns), o=B(lambda f: 100 if (cos(az(f)) >= 0) == near else 0, 1) if t.enters else 100)
+        u = g.group(pivot=(hc + 38, hy - 16), r=B(add(lambda f: 45 * (sin(az(f)) - sin(29)), flies, t.live(sway(4, 1, -0.2))), turns))
+        p = leaf(hc + 38, hy - 16, 42, 99, 36)
+        body(u, p, enamel("#23c5bc"), w=7, edge=3)
+        u.stroke(poly((hc + 38, hy - 16), (hc + 92, hy - 76), closed=False), "#187788", 4)
+        if near:
+            jewel(g.group(pivot=(hc + 38, hy - 19), s=B(lambda f: (100 * max(0.25, cos(az(f)) / cos(29)), 100), turns)), hc + 38, hy - 19, 11, "#ee3450")
+    plume(False)
     for q in (crown_, brim):
         hat.stroke(q, felt.dark, 16)
-    body(hat, crown_, felt, w=7, edge=6)
+    hat.fill(brim, felt.dark)
+    x0, y0, x1, y1 = hc - 78, hy - 100, hc + 78, hy
+    hat.fill(crown_, lin((x0, 0), (x1, 0), "#5e3d1e", "#9b7145", "#a67a4a", "#80582f", "#53361a"))
+    hat.stroke(Morph(lambda f: Path(crown(f).inset(7).pts[1:5], False), turns), "#dcb98a", 6, o=70)
+    # The pinch in its front: a soft fold under the dent.
+    hat.stroke(Morph(lambda f, k=1: spline((hc + 26 * sin(spin_(f)), hy - 84), (hc + 34 * sin(spin_(f)), hy - 66), (hc + 38 * sin(spin_(f)), hy - 50), closed=False), turns), felt.dark, 7,
+               o=B(lambda f: 42 * clamp(cos(spin_(f)) * 2), 2) if t.enters else 42)
     bandp = spline((hc - 79, hy - 30, 0), (hc, hy - 18), (hc + 79, hy - 30, 0), (hc + 80, hy, 0), (hc, hy + 8), (hc - 80, hy, 0))
     hat.fill(bandp, lin((hc - 80, hy - 28), (hc + 80, hy + 2), "#5a1420", "#c22a3c", "#8a1a2a", "#5a1420"))
     hat.stroke(bandp, felt.dark, 5)
-    plume = hat.group(pivot=(hc + 38, hy - 16), r=B(lambda f: 4 * math.sin(TAU * 2 * f / END) + 0.8 * (askew(max(0, f - 5)) - askew(f)) + 16 * wag(f - 3) + 9 * math.sin(f * 0.6) * fly(f), 3))
-    p = leaf(hc + 38, hy - 16, 42, 99, 36)
-    body(plume, p, enamel("#23c5bc"), w=7, edge=3)
-    plume.stroke(poly((hc + 38, hy - 16), (hc + 92, hy - 76), closed=False), "#187788", 4)
-    jewel(hat, hc + 38, hy - 19, 11, "#ee3450")
+    plume(True)
     body(hat, brim, felt, w=7, edge=6, ang=80)
-    spark(t, 130, 186, 0, 42, parent=head, dur=26)
-    spark(t, 332, 332, found + 16, 44, parent=head)
-    spark(t, 342, 168, 142, 38, parent=head, dur=36)
+    if t.enters:
+        spark(t, 128, 196, found + 24, 42, parent=root, dur=36)
+    else:
+        spark(t, 130, 186, 18, 40, parent=root, dur=38)
+        spark(t, 330, 336, 134, 38, parent=root, dur=38)
 
 
 @trophy("author", fit=(0.97, (190, 486)), acts=True)
