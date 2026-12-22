@@ -48,6 +48,7 @@ mod full;
 mod trend;
 #[path = "demo_search.rs"]
 mod search_plugins;
+pub use search_plugins::PLUGINS;
 #[path = "demo_checks.rs"]
 mod checks;
 #[path = "demo_complete.rs"]
@@ -3314,6 +3315,11 @@ impl State {
             ("Open Movie S01E03 1080p WEB", 1.2, 8, false),
             ("Open Movie S01E03 1080p x265", 0.6, 7, false),
             ("Open Movie S01E04 1080p WEB", 1.3, 1, false),
+            // A series no rule takes yet, in two qualities, with whose voices it has.
+            ("Paper Boats S02E04 1080p WEB-DL NordVoice", 1.6, 170, true),
+            ("Paper Boats S02E05 720p WEB-DL NordVoice", 0.8, 31, false),
+            ("Paper Boats S02E05 1080p WEB-DL NordVoice", 1.7, 29, false),
+            ("Paper Boats S02E06 1080p WEB-DL NordVoice", 1.6, 2, false),
         ];
         let mut list = Vec::new();
         for (i, (title, size, h)) in distros.into_iter().enumerate() {
@@ -3331,6 +3337,7 @@ impl State {
                 content_links: Vec::new(),
                 page_link: false,
                 read: i == 0 || h > 25,
+                info_hash: None,
             });
         }
         for (i, (title, size, h)) in films.into_iter().enumerate() {
@@ -3360,6 +3367,7 @@ impl State {
                 },
                 page_link: i == 2,
                 read: i == 1,
+                info_hash: None,
             });
         }
         for (i, (title, size, h, done)) in series.into_iter().enumerate() {
@@ -3379,6 +3387,7 @@ impl State {
                 content_links: Vec::new(),
                 page_link: false,
                 read: done,
+                info_hash: None,
             });
         }
         self.rss_list = list;
@@ -3426,10 +3435,12 @@ impl State {
         bolttorrent_services::rule_preview(rule, &self.rss_options, &items)
     }
 
-    fn search(&mut self, query: &str) -> SearchResponse {
+    /// What the indexers that are on answer: the first has results, any other is too slow.
+    fn search(&mut self, query: &str) -> Vec<search_plugins::Source> {
         let q: Vec<String> = query
             .to_lowercase()
             .split_whitespace()
+            .filter(|w| !["slow", "fail"].contains(w))
             .map(str::to_owned)
             .collect();
         let all = [
@@ -3441,13 +3452,23 @@ impl State {
             ("Big Buck Bunny 60fps 4K", 0.87, 311, 9),
             ("Sintel 4K", 4.4, 208, 6),
             ("Blender Open Movies collection", 64.0, 57, 14),
+            // One the demo's feeds have, and one they have not.
+            ("Paper Boats S02E06 1080p WEB-DL NordVoice", 1.6, 84, 3),
+            ("The Lighthouse S01E03 1080p WEB", 1.9, 61, 4),
+            ("The Lighthouse S01E04 1080p WEB", 1.9, 240, 12),
         ];
         let mut results: Vec<SearchResult> = Vec::new();
         let matching = all
             .into_iter()
             .filter(|(t, ..)| q.iter().all(|w| t.to_lowercase().contains(w.as_str())));
         for (i, (title, size, seeders, leechers)) in matching.enumerate() {
-            let hash = make_hash(&mut self.r, &mut self.hash_n);
+            // A torrent of the list is found under its own hash.
+            let named = |t: &&MockTorrent| t.t.original_name.len() > 5 && title.starts_with(&t.t.original_name);
+            let own = self.torrents.iter().find(named);
+            let hash = match own.map(|t| t.t.info_hash.clone()) {
+                Some(h) => h,
+                None => make_hash(&mut self.r, &mut self.hash_n),
+            };
             results.push(SearchResult {
                 title: title.into(),
                 size: Some((size * GB) as u64),
@@ -3466,19 +3487,24 @@ impl State {
                 pub_unix: Some(self.now - (i as u64 + 1) * 86400 * 7),
                 info_url: None,
                 plugin: None,
+                info_hash: None,
             });
         }
         results.sort_by_key(|r| std::cmp::Reverse(r.seeders));
-        SearchResponse {
-            results,
-            errors: match self.idx.get(1) {
-                Some(second) => vec![IndexerError {
-                    indexer: second.name.clone(),
-                    error: "Timed out after 15 s".into(),
-                }],
-                None => Vec::new(),
-            },
-        }
+        let on = self.idx.iter().filter(|i| i.enabled).enumerate();
+        on.map(|(n, i)| {
+            let at = Duration::from_millis(if n == 0 { 900 } else { 1500 });
+            search_plugins::Source {
+                name: i.name.clone(),
+                hits: match n {
+                    0 => std::mem::take(&mut results).into_iter().map(|r| (at, r)).collect(),
+                    _ => Vec::new(),
+                },
+                done_at: at,
+                error: (n > 0).then(|| "the indexer did not answer in time".into()),
+            }
+        })
+        .collect()
     }
 
     fn toggle_adapter(&mut self) {
@@ -5101,6 +5127,18 @@ impl Backend for DemoBackend {
         })
     }
 
+    fn rss_set_feed_url(&self, id: &str, url: String) -> Call<()> {
+        self.now(|s| {
+            if let Some(f) = s.feeds.iter_mut().find(|x| x.id == id) {
+                f.url = url;
+                f.error = None;
+                f.fails = 0;
+            }
+            s.rss_changed();
+            Ok(())
+        })
+    }
+
     fn rss_refresh(&self, _id: Option<String>) -> Call<()> {
         self.later(700, |s| {
             let now = s.now;
@@ -5150,10 +5188,6 @@ impl Backend for DemoBackend {
             s.idx = indexers;
             Ok(())
         })
-    }
-
-    fn search(&self, query: String, _category: Option<String>) -> Call<SearchResponse> {
-        self.later(900, move |s| Ok(s.search(&query)))
     }
 
     fn associations(&self) -> Call<Associations> {
@@ -5436,8 +5470,11 @@ impl Backend for DemoBackend {
         })
     }
 
-    fn plugin_search_start(&self, query: String, category: String) -> Call<u64> {
-        ready(Ok(self.plugins.lock().start(&query, &category)))
+    fn find_start(&self, query: String, category: String) -> Call<u64> {
+        // Torznab has no pictures: nobody there is asked for them.
+        let known = category == "all" || bolttorrent_services::plugins::meta::torznab_category(&category).is_some();
+        let more = if known { self.state.lock().search(&query) } else { Vec::new() };
+        ready(Ok(self.plugins.lock().start(&query, &category, more)))
     }
 
     fn plugin_search_poll(&self, job: u64, from: usize) -> Call<PluginSearchPage> {

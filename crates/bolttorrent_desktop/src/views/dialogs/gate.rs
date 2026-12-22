@@ -823,6 +823,7 @@ impl GateView {
                 self.add_options(cx)
             },
         };
+        let from = req.source.clone();
         // Already here, with "merge trackers" on: the add only merges the trackers.
         let merging = p.already.is_some();
         // A folder chosen by hand is kept for the next time once the torrent is in.
@@ -869,15 +870,16 @@ impl GateView {
                 .update(cx, |this, _| this.gate_gen == gate_gen)
                 .unwrap_or(false);
             model.update(cx, |m, cx| {
+                crate::views::have::added(m, &from, &hash);
                 if let Some(folder) = &keep {
                     m.remember_add_folder(folder, cx);
                 }
                 if same_gate {
                     m.open_gate(None, cx);
                     m.set_mode(kind, cx);
-                    m.select(Some(hash), cx);
+                    m.select(Some(hash.clone()), cx);
                 }
-                m.toast(text, ToastTone::Ok, None, None, cx);
+                m.toast(text, ToastTone::Ok, None, crate::views::have::show_action(m, &hash), cx);
             });
         })
         .detach();

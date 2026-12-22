@@ -135,6 +135,9 @@ struct Item {
     /// Items read before there was a read mark count as read.
     #[serde(default = "yes")]
     read: bool,
+    /// The info hash the feed names beside the link.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    info_hash: Option<String>,
 }
 
 impl Item {
@@ -244,6 +247,9 @@ pub struct RssItem {
     pub content_links: Vec<String>,
     pub page_link: bool,
     pub read: bool,
+    /// The info hash the feed names beside the link (a magnet names its own).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub info_hash: Option<String>,
 }
 
 /// A change of the feed list that is not a feed's own settings.
@@ -423,6 +429,29 @@ fn hash_key(hash: &str) -> String {
     format!("btih:{}", hash.to_ascii_lowercase())
 }
 
+/// The `xt` topics of a magnet, in small letters.
+fn magnet_topics(url: &url::Url) -> Vec<String> {
+    url.query_pairs()
+        .filter(|(k, _)| k == "xt" || k.starts_with("xt."))
+        .map(|(_, v)| v.to_ascii_lowercase())
+        .collect()
+}
+
+/// The info hash a magnet names, in small hex letters: v1 when it has one (base32 is read too),
+/// else v2. None for anything else.
+pub fn link_hash(link: &str) -> Option<String> {
+    let url = url::Url::parse(link.trim()).ok().filter(|u| u.scheme() == "magnet")?;
+    let topics = magnet_topics(&url);
+    let of = |prefix: &str| topics.iter().find_map(|t| t.strip_prefix(prefix));
+    let hex = |h: &str| h.bytes().all(|b| b.is_ascii_hexdigit());
+    match of("urn:btih:") {
+        Some(h) if h.len() == 32 => base32_to_hex(h),
+        Some(h) => (h.len() == 40 && hex(h)).then(|| h.to_owned()),
+        // 12 20: a SHA-256 of 32 bytes.
+        None => of("urn:btmh:1220").filter(|h| h.len() == 64 && hex(h)).map(str::to_owned),
+    }
+}
+
 /// What an article leads to, whichever feed names it and under whatever id: the info hash of a
 /// magnet, else the title with the address without the user's own keys. The title belongs to it,
 /// as some sites keep every new release behind one address ("latest.torrent").
@@ -430,11 +459,7 @@ fn torrent_key(title: &str, link: &str) -> Option<String> {
     let url = url::Url::parse(link.trim()).ok()?;
     match url.scheme() {
         "magnet" => {
-            let topics: Vec<String> = url
-                .query_pairs()
-                .filter(|(k, _)| k == "xt" || k.starts_with("xt."))
-                .map(|(_, v)| v.to_ascii_lowercase())
-                .collect();
+            let topics = magnet_topics(&url);
             let of = |prefix: &str| topics.iter().find_map(|t| t.strip_prefix(prefix));
             match of("urn:btih:") {
                 Some(h) if h.len() == 32 => base32_to_hex(h).map(|h| hash_key(&h)),
@@ -985,6 +1010,7 @@ impl Rss {
                 content_links: i.links.clone(),
                 page_link: i.page_link,
                 read: i.read,
+                info_hash: i.info_hash.clone(),
             })
             .collect()
     }
@@ -1164,6 +1190,7 @@ impl Rss {
                 i.info_url = p.info_url.or(i.info_url.take());
                 i.links = p.content_links;
                 i.page_link = p.page_link;
+                i.info_hash = p.info_hash.or(i.info_hash.take());
                 continue;
             }
             known.insert(iid.clone(), d.items.len());
@@ -1185,6 +1212,7 @@ impl Rss {
                 links: p.content_links,
                 page_link: p.page_link,
                 read: have,
+                info_hash: p.info_hash,
             });
         }
         d.downloaded.append(&mut again);
@@ -2566,6 +2594,22 @@ mod tests {
         assert_eq!(rss.plan(1000 + RETRY_CAP_SECS).len(), 1);
         rss.give_up(&id);
         assert!(rss.plan(u64::MAX).is_empty(), "no torrent behind its link");
+    }
+
+    #[test]
+    fn a_magnet_names_its_hash() {
+        let v1 = "0123456789abcdef0123456789abcdef01234567";
+        let hex = format!(" magnet:?dn=A&xt=urn:btih:{} ", v1.to_uppercase());
+        assert_eq!(link_hash(&hex).as_deref(), Some(v1));
+        let old = "magnet:?xt=urn:btih:AERUKZ4JVPG66AJDIVTYTK6N54ASGRLH";
+        assert_eq!(link_hash(old).as_deref(), Some(v1));
+        let v2 = "ab".repeat(32);
+        let hybrid = format!("magnet:?xt=urn:btmh:1220{v2}&xt.1=urn:btih:{v1}");
+        assert_eq!(link_hash(&hybrid).as_deref(), Some(v1), "v1 first");
+        assert_eq!(link_hash(&format!("magnet:?xt=urn:btmh:1220{v2}")), Some(v2));
+        for none in ["https://e.org/a.torrent", "magnet:?dn=A", "magnet:?xt=urn:btih:abc", "", "ёж"] {
+            assert_eq!(link_hash(none), None, "{none}");
+        }
     }
 
     #[test]

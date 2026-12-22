@@ -111,6 +111,21 @@ items into the signed update file. -->
   tabs and buttons. Before, they were a different page with its own layout.
 - The Speed tab of Classic shows the torrent you picked: what it received, or gave away after the download, over half an
   hour, a day, a week or a month. The chart of all torrents is one click away, and the choice is kept.
+- A slow search source no longer holds back the others. Results appear as each one answers, and the window names those
+  it still waits for.
+- Search is calm: name, size and seeds stand out, and each row has one quiet button that speaks up under the pointer.
+  The exact filters are behind “Filters”, and the footer says who answered and who did not.
+- Search works from the keyboard: arrows walk the results, Enter downloads, Ctrl+Enter downloads without questions,
+  Shift+F10 or the right button opens a menu, Ctrl+F goes back to the box.
+- The add dialog opens over Search and RSS and gives them back: look at the files, change your mind, and the results
+  are still there.
+- The RSS window is for reading: feeds take one line each with the number of new items, and what you can do with a
+  feed is in its menu. Items look and work as in Search, with a filter by name.
+- A feed that moved or got a new key no longer has to be added again: “Change the address…” keeps its items and rules.
+- RSS rules read as words: each says what it takes and when it last did, and has a switch. A rule opens on a page of
+  its own, where you see what fits while you write and how many downloads saving will start.
+- “Where to search” is one window for every source: the Internet Archive, the sites you added and your Jackett or
+  Prowlarr, each with a switch and explained in plain words. It replaces the plugins window.
 
 ### Fixed
 
@@ -138,6 +153,18 @@ items into the signed update file. -->
 - Pick several torrents in Tablo, and the panel on the right speaks of all of them: how much is left, the speeds,
   what they have in common, and buttons that act on every one.
 - A long category or a dozen tags no longer push a torrent's name out of its row.
+- Search works from the first minute. With no source of your own it looks in the Internet Archive for old films,
+  music, books and programs. Python and Jackett are not needed for that. Once you add a source of your own, the
+  Archive steps back.
+- Search says what you already have. Such a result reads “In the list” or “Downloading · 42 %”, and pressing it shows
+  the torrent.
+- “Download more like this”: press it on an episode in RSS and new ones will download by themselves. The title is
+  taken apart for you: the series, which episode to start from, the quality. What fits now is shown beside it, and
+  there is no mask to write.
+- “Download new episodes” on a search result does the same: from a feed that has the series, or from the search itself
+  when Jackett or Prowlarr found it.
+- Searching for the same words again no longer opens a second equal tab.
+- A rule with no words can no longer be saved by accident for every feed: it would have downloaded everything.
 
 ## 2.6.0 — 2026-12-22
 

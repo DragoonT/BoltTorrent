@@ -10,6 +10,7 @@ mod commands;
 mod content;
 mod dpapi;
 mod feed;
+mod find;
 mod files;
 mod limits;
 mod logs;
@@ -23,6 +24,8 @@ mod peerinfo;
 mod pieces;
 pub mod plugins;
 mod qb_import;
+/// The title of a release taken apart, and an RSS rule made of it.
+pub mod release;
 /// A qBittorrent on another computer, driven through its WebAPI (issue #16).
 mod remote;
 /// The way of BoltTorrent's own web requests: straight, or the system proxy when asked.
@@ -62,6 +65,7 @@ pub use backup::{
     BackupService, BackupSource, BackupTake, FolderGap, FolderOf, OWN_WINDOW,
 };
 pub use commands::TorrentExport;
+pub use find::{ARCHIVE, archive_on};
 pub use logs::{LogLine, Logging};
 pub use notify::{APP_ID, ICON_PNG, check_program, program_warning, set_notification_localizer};
 pub use plugins::{
@@ -77,8 +81,8 @@ pub use remote::{
     RemoteWay, RemotesCarried, normalize_url as remote_url, remote_way,
 };
 pub use rss::{
-    FOLDER_SEP, FeedOp, MAX_MAX_ARTICLES, PreviewItem, RssOptions, clean_folder, rule_preview,
-    validate_expr,
+    FOLDER_SEP, FeedOp, MAX_MAX_ARTICLES, PreviewItem, RssOptions, clean_folder, link_hash,
+    rule_preview, validate_expr,
 };
 pub use rss::{NO_FEEDS, RssCarried, RssFeed, RssItem, Rule, validate_pattern};
 pub use rss_match::{

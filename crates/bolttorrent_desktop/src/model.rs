@@ -336,6 +336,26 @@ pub struct ToastAction {
     pub run: ToastRun,
 }
 
+/// «Качать новые серии» pressed on a search result: RSS opens on the page that makes the rule.
+#[derive(Clone, Debug, Default)]
+pub struct LikeFrom {
+    pub title: String,
+    /// It is in the list, or was downloaded.
+    pub had: bool,
+    /// The feeds that have releases of the same name.
+    pub feeds: Vec<String>,
+    /// None of them has: the search itself becomes a feed.
+    pub search: Option<NewFeed>,
+}
+
+/// A search of an indexer as a feed that is not added yet, with what it finds now.
+#[derive(Clone, Debug)]
+pub struct NewFeed {
+    pub url: String,
+    pub name: String,
+    pub items: Vec<crate::api::RssItem>,
+}
+
 /// The dialog of the settings file (`dialogs::settings_file`).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum SettingsFile {
@@ -499,6 +519,8 @@ pub struct AppModel {
     pub rss_rev: u64,
     /// `--rss rules|test`: what the RSS window opens on, taken by it once.
     pub rss_start: Option<String>,
+    /// A search result whose next episodes are wanted; taken by the RSS window once.
+    pub rss_like: Option<LikeFrom>,
     /// `--stats-hover`: where Statistics is pointed at when it first shows.
     pub stats_hover: Option<String>,
     /// `--folder-name`: what the add dialog's «Имя папки» says once its torrent is known, taken
@@ -557,12 +579,12 @@ pub struct AppModel {
     pub remote_open: bool,
     /// A remote server is saved: Tablo's bar shows the way to it.
     pub remote_saved: bool,
-    /// The search window's query.
-    pub search_query: String,
     /// Words Search opens with and looks for at once (`search_for`), taken by it.
     pub search_words: Option<String>,
     /// Links added in this run and the torrents they gave (`views::have`).
     pub added_links: HashMap<String, String>,
+    /// What a search plugin fetched and the link it was offered under.
+    pub fetched_links: HashMap<String, String>,
     pub create_open: bool,
     /// The file or folder the create dialog opens with (dropped on «Раздать свои файлы»), taken
     /// by it once.
@@ -718,6 +740,7 @@ impl AppModel {
             log_lines: Vec::new(),
             rss_rev: 0,
             rss_start: None,
+            rss_like: None,
             stats_hover: None,
             gate_folder_name: None,
             gate_folder: None,
@@ -754,9 +777,9 @@ impl AppModel {
             search_open: false,
             remote_open: false,
             remote_saved,
-            search_query: String::new(),
             search_words: None,
             added_links: HashMap::new(),
+            fetched_links: HashMap::new(),
             create_open: false,
             create_path: None,
             details_called: 0,
@@ -2521,7 +2544,12 @@ impl AppModel {
     /// Ported dialogs that handle Esc themselves never get here.
     pub fn close_top_dialog(&mut self, cx: &mut Context<Self>) -> bool {
         let links = self.links.is_some();
-        // A question lies over every dialog: it goes first, unanswered.
+        // A question lies over every dialog: it goes first, unanswered. The add dialog lies over
+        // the ones it can open from.
+        if self.gate.is_some() && self.win.confirm.is_none() && !self.palette_open && !self.achievements_open {
+            self.open_gate(None, cx);
+            return true;
+        }
         if self.win.confirm.take().is_some()
             || std::mem::take(&mut self.palette_open)
             || std::mem::take(&mut self.space_open)
@@ -3767,12 +3795,11 @@ impl AppModel {
             Some("logs") => self.logs_open = true,
             Some("rss") => {
                 self.rss_open = true;
-                self.rss_start = o.rss.clone();
+                // The demo opens on its feeds, whatever page was open before.
+                self.rss_start = o.rss.clone().or_else(|| self.is_demo().then(|| "items".to_owned()));
             }
-            Some("search") => {
-                self.search_open = true;
-                self.search_query = o.q.clone().unwrap_or_default();
-            }
+            // The words are looked for in the demo only: a real search goes out on a press.
+            Some("search") => self.search_for(o.q.clone().filter(|_| self.is_demo()).unwrap_or_default(), cx),
             Some("create") => self.create_open = true,
             Some("remote") => self.remote_open = true,
             Some("plugins") => self.plugins_open = true,
@@ -3857,7 +3884,12 @@ impl AppModel {
             self.demo_toasts(t, cx);
         }
         if o.indexers_none && self.is_demo() {
-            // The demo engine answers at once: the search window reads the empty list.
+            // Nothing is set up, as for a new person. The demo engine answers at once: the search
+            // window reads the empty lists.
+            for id in crate::api::demo::PLUGINS {
+                drop(self.backend.uninstall_plugin(id));
+            }
+            drop(self.backend.set_search_session(Default::default()));
             let call = self.backend.set_indexers(Vec::new());
             self.act(
                 L(

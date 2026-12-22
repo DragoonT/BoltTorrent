@@ -117,7 +117,8 @@ pub const HELP: &str = "bolttorrent: BoltTorrent's window on GPUI + GPUI Kit
   --brush <a>-<b>            pick the graph from a to b minutes ago
   --q <text>                 the search window's query
   --indexers none            the search window starts without indexers
-  --rss rules|test           the RSS window opens on its rules (test: and tests the first)
+  --rss rules|test|more      the RSS window opens on its rules, on the first of them, or on
+                             Download more like this, for the first new episode
   --src none|<file.torrent>  the add dialog starts without a file, or on this one
   --folder-name <text>       the add dialog's folder name, typed in (for pictures)
   --folder <path>            the folder the add dialog starts with (for pictures)
@@ -358,9 +359,9 @@ pub fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Args, String> {
                     .map_err(|_| bad(&key, "a number"))?
             }
             "--rss" => {
-                let v = value("rules or test")?;
-                if !["rules", "test"].contains(&v.as_str()) {
-                    return Err(bad(&key, "rules or test"));
+                let v = value("rules, test or more")?;
+                if !["rules", "test", "more"].contains(&v.as_str()) {
+                    return Err(bad(&key, "rules, test or more"));
                 }
                 out.start.rss = Some(v);
             }

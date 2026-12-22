@@ -736,6 +736,11 @@ impl Backend for LiveBackend {
         self.call(async move |s| s.rss_set_feed(&id, Some(name), enabled))
     }
 
+    fn rss_set_feed_url(&self, id: &str, url: String) -> Call<()> {
+        let id = id.to_owned();
+        self.call(async move |s| s.rss_set_feed_url(&id, &url))
+    }
+
     fn rss_refresh(&self, id: Option<String>) -> Call<()> {
         self.call(async move |s| s.rss_refresh(id).await)
     }
@@ -767,10 +772,6 @@ impl Backend for LiveBackend {
 
     fn set_indexers(&self, indexers: Vec<Indexer>) -> Call<()> {
         self.call(async move |s| s.set_indexers(indexers))
-    }
-
-    fn search(&self, query: String, category: Option<String>) -> Call<SearchResponse> {
-        self.call(async move |s| s.search(&query, category.as_deref()).await)
     }
 
     fn associations(&self) -> Call<Associations> {
@@ -984,8 +985,8 @@ impl Backend for LiveBackend {
         self.call(async move |s| s.update_plugins().await)
     }
 
-    fn plugin_search_start(&self, query: String, category: String) -> Call<u64> {
-        self.call(async move |s| s.plugin_search_start(&query, &category, None).await)
+    fn find_start(&self, query: String, category: String) -> Call<u64> {
+        self.call(async move |s| s.find_start(&query, &category).await)
     }
 
     fn plugin_search_poll(&self, job: u64, from: usize) -> Call<PluginSearchPage> {
@@ -1637,6 +1638,7 @@ impl From<service::RssItem> for RssItem {
             content_links: v.content_links,
             page_link: v.page_link,
             read: v.read,
+            info_hash: v.info_hash,
         }
     }
 }
