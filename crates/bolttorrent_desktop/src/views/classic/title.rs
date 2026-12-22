@@ -289,7 +289,7 @@ fn lines(which: Menu, n: &Now) -> Vec<Line> {
             ),
             item(L("Add links…", "Добавить ссылки…"), "list-plus", AddLinks),
             item(
-                L("Create torrent…", "Создать торрент…"),
+                L("Share a folder or file…", "Поделиться папкой или файлом…"),
                 "file-plus",
                 OpenCreate,
             ),

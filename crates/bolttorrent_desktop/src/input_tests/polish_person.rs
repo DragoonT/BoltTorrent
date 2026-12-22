@@ -52,6 +52,35 @@ fn a_word_too_many_does_not_empty_the_search(cx: &mut TestAppContext) {
     assert!(bad.is_empty(), "{}", bad.join("\n"));
 }
 
+/// The palette takes the same questions, and its commands do without the little words.
+#[gpui_kit::test]
+fn the_palette_understands_whole_sentences(cx: &mut TestAppContext) {
+    let _lang = crate::i18n::TEST_LOCK.lock();
+    crate::i18n::set_lang(Lang::Ru);
+    let mut w = plain(cx, Look::Tablo);
+    let mut go = |typed: &str| {
+        w.keys("ctrl-p");
+        w.type_text(typed);
+        w.frames(3);
+        w.keys("enter");
+        w.frames(6);
+        let at = w.read(|m| {
+            let settings = m.settings_open.then_some(m.settings_section);
+            (settings, m.create_open, m.gate.is_some())
+        });
+        w.update_model(|m, cx| m.close_all_dialogs(cx));
+        w.frames(2);
+        at
+    };
+    assert_eq!(go("ночью медленнее").0, Some(crate::model::SettingsSection::Speed));
+    // Finding 6: the door to sharing is called what it opens, and answers to its old name.
+    for q in ["поделиться", "поделиться с другом", "создать торрент"] {
+        assert!(go(q).1, "«{q}» opens the sharing");
+    }
+    assert!(go("как добавить торрент").2, "the little word is not asked of the command");
+    crate::i18n::set_lang(Lang::En);
+}
+
 /// Every download as its state is now, by name.
 fn states(w: &mut Win) -> Vec<(String, StateName)> {
     w.read(|m| {

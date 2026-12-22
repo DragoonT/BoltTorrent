@@ -239,7 +239,7 @@ pub fn key_groups() -> Vec<(&'static str, Vec<KeyLine>)> {
                 ("Ctrl+O / Ctrl+N", L("Add a .torrent file", "Добавить файл .torrent")),
                 ("Ctrl+V", L("Paste a magnet or http link", "Вставить magnet- или http-ссылку")),
                 ("Ctrl+Shift+O", L("Add several links", "Добавить несколько ссылок")),
-                ("Ctrl+Shift+N", L("Create a .torrent", "Создать .torrent")),
+                ("Ctrl+Shift+N", L("Share a folder or file", "Поделиться папкой или файлом")),
             ],
         ),
         (

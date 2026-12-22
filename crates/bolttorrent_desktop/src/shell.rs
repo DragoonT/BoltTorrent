@@ -75,7 +75,7 @@ fn title(task: Task) -> &'static str {
             "Add magnet from clipboard",
             "Добавить magnet-ссылку из буфера обмена",
         ),
-        Task::Create => L("Create .torrent…", "Создать .torrent…"),
+        Task::Create => L("Share a folder or file…", "Поделиться папкой или файлом…"),
         Task::Search => L("Search torrents", "Поиск торрентов"),
         Task::Rss => L("RSS feeds", "Ленты RSS"),
         Task::PauseAll => L("Pause all", "Приостановить все"),

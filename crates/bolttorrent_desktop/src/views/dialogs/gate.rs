@@ -791,8 +791,8 @@ impl GateView {
             .active(move |s| s.bg(own_press))
             .child(glyph_el(glyph::CREATE, 16.))
             .child(L(
-                "Share your own folder or file…",
-                "Раздать свою папку или файл…",
+                "Share a folder or file…",
+                "Поделиться папкой или файлом…",
             ))
             .on_click(cx.listener(|this, _, _, cx| {
                 this.model.update(cx, |m, cx| {

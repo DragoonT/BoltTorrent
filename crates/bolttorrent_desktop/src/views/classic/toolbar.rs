@@ -236,8 +236,14 @@ impl ClassicView {
             ),
             Tool::Create => f(
                 "file-plus",
-                L("Create torrent", "Создать торрент"),
-                key(L("Create a .torrent", "Создать .torrent"), "Ctrl+Shift+N"),
+                L("Share", "Поделиться"),
+                key(
+                    L(
+                        "Share your own folder or file: by a link, or as a .torrent",
+                        "Поделиться своей папкой или файлом: ссылкой или файлом .torrent",
+                    ),
+                    "Ctrl+Shift+N",
+                ),
                 true,
             ),
             Tool::Search => f(

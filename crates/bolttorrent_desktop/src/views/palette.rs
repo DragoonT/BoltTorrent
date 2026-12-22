@@ -971,8 +971,8 @@ impl PaletteView {
             ),
             (
                 "file-plus",
-                L("Create .torrent from folder…", "Создать .torrent из папки…"),
-                "create make torrent создать торрент",
+                L("Share a folder or file…", "Поделиться папкой или файлом…"),
+                "share send friend create make new torrent поделиться отправить другу раздать создать сделать торрент",
                 Some("Ctrl+Shift+N"),
                 PaletteAction::CreateTorrent,
             ),

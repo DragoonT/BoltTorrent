@@ -61,8 +61,8 @@ items into the signed update file. -->
 - Several torrents are added in one window. Files dropped or picked together, links pasted together and anything that
   comes while it is open stand in one list with their names and sizes. The folder and the “Download” button are for
   all of them; open a line to pick its files.
-- Share a folder or a file with a friend by link. Choose it in “Create .torrent” or drop it on the window, press
-  Enter, and copy the link: there is nothing else to fill in. The form for a tracker is next to it, and the window
+- Share a folder or a file with a friend by link. Open “Share a folder or file…” (it was “Create .torrent”; Ctrl+P finds
+  it by either name) or drop it on the window, press Enter, and copy the link: there is nothing else to fill in. The form for a tracker is next to it, and the window
   opens on the one you used last.
 - Month in review, in Statistics: how much you sent and received in the month and how that compares with the month
   before, the torrent that gave the most and how many full copies that makes, and the busiest day. Earlier months
