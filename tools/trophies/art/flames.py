@@ -1,6 +1,6 @@
 """Days in a row: 7, 30, 100, 365. One fire, carried higher: a candle the wind cannot put out, a torch
 that is tossed and caught, a bowl whose fire jumps out and back in, a sun with its year running round it."""
-from acting import *  # noqa: F403
+from space import *  # noqa: F403
 from art import trophy
 
 
@@ -33,98 +33,155 @@ def embers(t, parent, cx, y, n, spread_, rise, colours=("#ffd23f", "#ff8a1e", "#
         mote(t, pts, t0, t0 + 56, r * (0.7 + 0.3 * (i % 3)), colours[i % len(colours)], parent)
 
 
-@trophy("streak_7", fit=(0.97, (256, 494)))
+SPARKS = ("#ffd23f", "#ff8a1e", "#fff3b8")
+WAX = Mat(["#8a5a34", "#b98655", "#8a5a34"], ["#fffaf0", "#fbe8cb", "#e8c193"], "#ffffff", "#c08a52")
+
+
+@trophy("streak_7", fit=(0.97, (256, 494)), acts=True)
 def candle(t):
-    """A gust bends the candle and lays its flame flat, down to a last ember; it holds, and flares up again."""
-    gust = (lambda f: during(f, 14, 72, 16))
-    back = 66
-    ground(t, y=470, r=160)
-    wax = Mat(["#8a5a34", "#b98655", "#8a5a34"], ["#fffaf0", "#fbe8cb", "#e8c193"], "#ffffff", "#c08a52")
-    # It goes over on the edge of its saucer, shaking, and rocks back when the wind drops.
-    tip = keyed((0, 0), (16, 2.5), (40, -9), (52, -7), (back, -10, "in"), (back + 11, 5), (back + 24, -2.6), (back + 38, 1.2), (back + 52, 0), (END, 0))
-    whole = t.null("saucer edge", pivot=(196, 474), r=B(lambda f: min(tip(f), 0) + 0.7 * math.sin(f * 0.7) * gust(f), 3))
-    root = t.null("root", whole, pivot=(316, 474), r=B(lambda f: max(tip(f), 0), 3))
-    soft = pose(t, "wax", root, (256, 400), step=3,
-                lean=lambda f: -0.13 * during(f, 18, back + 6, 14) + 0.03 * (gust(f) * math.sin(f * 0.7 + 1)) + 0.11 * settle(f, back + 9, 1, 26, 0.05) * smooth((f - back - 4) / 7) * calm(f) + 0.05 * during(f, 2, 18, 8),
-                squash=lambda f: 0.06 * during(f, 20, back, 14) - 0.09 * settle(f, back + 10, 1, 30, 0.06) * smooth((f - back) / 10) * calm(f))
-    h = t.layer("holder back", root)
-    ringc = spline((346, 420), (398, 372), (452, 382), (458, 428), (412, 448), (366, 440), closed=False)
-    h.stroke(ringc, BRONZE.dark, 35)
-    h.stroke(ringc, lin((346, 370), (458, 448), *BRONZE.fill), 19)
-    h.stroke(ringc.move(-2, -4), BRONZE.hi, 4, o=80)
-    dish = join(arc(256, 408, 140, 34, 180, 0, 6).reverse().reverse(), spline((396, 408, 0), (372, 444), (330, 462, 0), closed=False),
-                arc(256, 462, 74, 14, 0, 180, 6), spline((182, 462, 0), (140, 444), (116, 408, 0), closed=False))
-    h.stroke(dish, BRONZE.dark, 16)
-    h.fill(dish, lin((116, 400), (396, 430), *round_bands(BRONZE)))
-    rim = ell(256, 408, 140, 34)
-    h.fill(rim, lin((130, 380), (390, 440), *BRONZE.fill[::-1]))
-    h.stroke(rim, BRONZE.dark, 6)
-    h.fill(ell(256, 412, 116, 25), lin((140, 390), (372, 436), "#6b2f12", "#94501f", "#c98350"))
-    h.stroke(arc(256, 408, 131, 29, 12, 168, 6), BRONZE.hi, 5, o=90)
-    glow(h, (256, 400), 130, "#ffb347", 0.4)
-    cup = join(arc(256, 384, 62, 15, 180, 0, 6).reverse().reverse(), arc(256, 412, 56, 14, 0, 180, 6))
-    h.stroke(cup, BRONZE.dark, 15)
-    h.fill(cup, lin((194, 380), (318, 400), *round_bands(BRONZE)))
-    c = t.layer("candle", soft)
-    b = join(Path([(206, 196) * 3], False), spline((206, 196), (230, 178), (262, 190), (290, 172), (308, 192), closed=False),
-             Path([(308, 384) * 3], False), arc(257, 384, 51, 12, 0, 180, 4))
-    c.stroke(b, wax.dark, 15)
-    c.fill(b, lin((206, 200), (308, 210), "#e9c79b", "#fff8ea", "#fffdf8", "#fbe4c2", "#e2b582"))
-    c.fill(b, lin((256, 176), (256, 396), (0, "#ffc25a", 0.75), (0.35, "#ffc25a", 0), (0.7, "#a8622a", 0), (1, "#a8622a", 0.45)))
-    melt = c.group(pivot=(238, 191), s=K((0, (100, 84)), (back + 20, (100, 84)), (back + 62, (100, 124)), (END, (100, 84))))
-    p = spline((212, 195), (236, 183), (263, 193), (283, 181), (298, 187), (281, 219),
-               (262, 210), (250, 235), (245, 286), (229, 282), (226, 225))
-    melt.stroke(p, "#d18a42", 7)
-    melt.fill(p, lin((240, 182), (241, 278), "#ffd572", "#fff0c7", "#ffe7a4"))
-    melt.stroke(spline((239, 230), (236, 256), (237, 273), closed=False), "#ffffff", 6)
-    # Seven points of light travel down a band of translucent wax.
-    c.fill(rrect(265, 222, 34, 153, 14), lin((267, 222), (293, 222), "#cc6140", "#f89037", "#b45129"))
+    """A saucer is set down, a candle rises out of it, a spark comes flying to the wick, and the seven stars on
+    the wax light up from the flame down, a day after a day."""
+    lit = 58
+    yaw = add(come(t, (0, -190, "go"), (44, 8), (66, 0), (END, 0)), t.live(sway(16)))
+    step = Glide([*range(0, 45, 5), 54, 66, 78, 92, 110, 128, 146, 163], yaw, 44) if t.enters else swing()
+    s = Turned(yaw, foot=470, step=step)
+    # It comes down from high up and far away, and rings out like a plate.
+    high = come(t, (0, -150), (4, -150, "in"), (23, 0), (END, 0))
+    size = come(t, (0, 0.0, "out"), (20, 0.96), (28, 1), (END, 1))
+    flat = come(t, (0, 0), (18, -0.03), (23, -0.03, "out"), (28, 0.07), (38, -0.025), (48, 0), (lit, 0), (lit + 6, 0.02), (lit + 18, -0.012), (lit + 30, 0), (END, 0))
+    rock = (lambda f: 3.2 * settle(f, 24, 1, 20, 0.075) * smooth((f - 23) / 4) if t.enters else 0.0)
+    shadow_of(t, 474, 150, height=lambda f: high(f) - 120 * (1 - size(f)))
+    root = pose(t, "body", None, (256, 470), d=lambda f: (0, high(f)), k=size, squash=flat, r=rock)
+    burn = come(t, (0, 0.0), (lit, 0.0, "go"), (lit + 14, 1.1), (lit + 26, 0.94), (lit + 40, 1.03), (lit + 54, 1), (END, 1))
+
+    def grip(behind, front):
+        """The ring to carry it by, a tube in the plane of the axis."""
+        loop = ell(178, 414, 43, 37, 12)
+        for g, near in ((behind, False), (front, True)):
+            show = B(lambda f, near=near: 100 if (cos(yaw(f) + 74) > 0) == near else 0, 1)
+            if not any(show.fn(f) for f in range(END + 1)):
+                continue
+            k = s.morph(frozen(lambda f: loop.map(lambda x, y: s.at(f, x, y, 74)[:2]), lambda f, show=show: show.fn(f) > 0))
+            h = g.group(o=show)
+            h.paint(k, (BRONZE.dark, 100, 34), (lin((390, 370), (470, 452), *BRONZE.fill), 100, 19))
+            h.stroke(k.move(-3, -4), lin((0, 376), (0, 452), (0, BRONZE.hi, 1), (0.6, BRONZE.hi, 0.1)), 4.4)
+            h.stroke(k.move(4, 5), lin((0, 376), (0, 452), (0, BRONZE.lo, 0.1), (1, BRONZE.lo, 0.7)), 4)
+
+    back = t.layer("holder", root)
+    near_grip = Group()
+    grip(back, near_grip)
+    bowl_ = [(140, 412, 0), (124, 440), (80, 462, 0)]
+    s.metal(back, [(74, 456, 0), (82, 468, 0)], BRONZE, up=0, down=0.4, strips=False)
+    s.metal(back, bowl_, BRONZE, up=0.2, down=0.5, deep=True)
+    r = radius(bowl_)
+    s.bowl(back, 412, 140, BRONZE, "#7a3714", 15)
+    for az in range(0, 360, 60):
+        jewel(s.spot(back, r(456) + 2, 456, az), CX, 456, 14 if az % 180 == 0 else 8, "#e53443", BRONZE)
+    glow(back.group(pivot=(CX, 408), s=B(lambda f: (100 * burn(f), 32 * burn(f)), 6)), (CX, 408), 150, "#ffb347", 0.75)
+    back.items += near_grip.items
+
+    def pods(front):
+        """Star anise lying in the saucer round the candle."""
+        g = t.layer("anise", root)
+        for i, az in enumerate((-66, -32, 34, 68, 146, 214)):
+            show = B(lambda f, az=az: 100 if (cos(az + yaw(f)) > 0) == front else 0, 1)
+            if not any(show.fn(f) for f in range(END + 1)):
+                continue
+            h = g.group(d=B(lambda f, az=az: s.at(f, 96, 408, az)[:2], step), s=(100, 64), o=show)
+            k = 25 if i % 2 else 20
+            body(h, star(0, 0, k, k * 0.46, 6, rot=17 * i, round_out=4), enamel("#a94629"), w=6, edge=2)
+            h.fill(ell(0, 0, k * 0.3), "#ffb64f")
+    pods(False)
+    sock = t.layer("socket", root)
+    s.metal(sock, [(60, 388, 0), (66, 418, 0)], BRONZE, up=0.1, down=0.5, strips=False)
+    sock.paint(s.ring(60, 388), (BRONZE.dark, 100, 13), "#4c1f0b")
+
+    # The candle stands in the socket, and it comes up out of it.
+    rise = come(t, (0, 230), (20, 230, "soft"), (44, -8), (53, 3), (61, 0), (END, 0))
+    wax = t.layer("candle", root)
+    if t.enters:
+        wax.mask = join(arc(CX, 389, 60, 12, 0, 180, 6), Path([(100, -80) * 3, (412, -80) * 3], False))
+    c = wax.group(d=B(lambda f: (0, rise(f)), 3), o=K((0, 0, "hold"), (20, 100, "hold"), (END, 100)) if t.enters else 100)
+    R = 51
+
+    def brim(az):
+        """How far the melted edge stands above its mean height, round the candle."""
+        return 7 * cos(2 * az + 30) + 5 * cos(3 * az - 70) + 2 * cos(5 * az)
+
+    def edge(f, a, b, n, k=1.0):
+        return spline(*[(CX + R * k * sin(v), 197 - brim(v - yaw(f)) + R * k * cos(v) * sin(PITCH)) for v in (lerp(a, b, i / n) for i in range(n + 1))], closed=False)
+    far = s.morph(lambda f: edge(f, -90, 270, 12))
+    c.paint(far, (WAX.dark, 100, 15), lin((CX - R, 190), (CX + R, 200), "#f6d6a4", "#fff0cf", "#e6bd86"))
+    c.fill(ell(CX, 203, 40, 8), rad((CX, 203), 42, "#fff6c8", "#ffd97e", "#f0b45c"))
+    c.stroke(spline((256, 203), (258, 180), (254, 157), closed=False), "#3a1d10", 9)
+    side = s.morph(lambda f: join(edge(f, -90, 90, 8), Path([(CX + R + 1, 392) * 3], False), arc(CX, 392, R + 1, 10, 0, 180, 4)))
+    c.paint(side, (WAX.dark, 100, 15), lin((CX - R, 200), (CX + R, 210), "#e9c79b", "#fff8ea", "#fffdf8", "#fbe4c2", "#e2b582"),
+            lin((CX, 190), (CX, 398), (0, "#ffc25a", 0.7), (0.35, "#ffc25a", 0), (0.7, "#a8622a", 0), (1, "#a8622a", 0.45)))
+    # The band with a star for every day of the week.
+    band = c.group(o=s.facing(24, 30))
+    band.paint(s.wrap(rrect(CX - 16, 224, 32, 152, 14), R, 24), (mix(WAX.dark, "#7a2408", 0.4), 100, 7), lin((CX + 4, 0), (CX + 38, 0), "#d3673c", "#f89037", "#b45129"))
     for i in range(7):
-        y = 236 + i * 21
-        # The wind takes them from the top down; the fire gives them back one by one, from the foot up.
-        off, on_ = 26 + 4 * i, back + 18 + 6 * (6 - i)
-        lit_ = B(lambda f, a=off, b=on_: mix("#fff3a8", "#a34a26", smooth((f - a) / 7) * (1 - smooth((f - b) / 6))), 3)
-        glow(c, (282, y), 24, "#ff9a2e", 1, opacity=K((0, 0), (on_, 0, "out"), (on_ + 8, 100), (on_ + 34, 0)))
-        star7 = c.group(pivot=(282, y), s=K((on_, (100, 100), "out"), (on_ + 7, (175, 175)), (on_ + 22, (100, 100))))
-        star7.fill(spark_path(10, 0.46).move(282, y), lit_)
-    for p in (spline((206, 200), (206, 262), (213, 276), (222, 262), (224, 214), closed=False),):
-        c.stroke(p, wax.dark, 5, o=45)
-    drip = spline((292, 186, 0), (312, 190), (322, 214), (320, 262), (311, 274), (302, 262), (300, 216))
-    c.stroke(drip, wax.dark, 13)
-    c.fill(drip, lin((296, 180), (322, 270), "#ffffff", "#fdebcf", "#e8c193"))
-    c.stroke(poly((310, 206), (311, 246), closed=False), "#ffffff", 5, o=85)
-    c.stroke(poly((219, 214), (219, 350), closed=False), "#ffffff", 8, o=70)
-    c.stroke(b, lin((206, 180), (308, 390), *wax.line), 7)
-    c.stroke(spline((256, 190), (258, 172), (254, 156), closed=False), "#3a1d10", 9)
-    # A small ruby on the saucer and two clusters of star anise.
-    for s in (-1, 1):
-        for i in range(2):
-            x, y = 256 + s*(86 - 29*i), 395 + i*23
-            pod = star(x, y, 23-i*5, 11-i*3, 6, rot=-73+s*13, round_out=4)
-            body(h, pod, enamel("#a94629"), w=5, edge=2)
-            h.fill(ell(x, y, 7-i), "#ffb64f")
-    jewel(c, 256, 455, 16, "#e53443", BRONZE)
-    tall = keyed((0, 1), (15, 1.05), (32, 0.62), (46, 0.5), (56, 0.27), (back + 3, 0.2, "out"), (back + 19, 1.03), (back + 32, 0.90), (back + 46, 1.02), (back + 60, 1), (END, 1))
-    wide = keyed((0, 1), (32, 0.86), (56, 0.46), (back + 3, 0.4, "out"), (back + 16, 1.32), (back + 30, 0.94), (back + 46, 1.03), (back + 60, 1), (END, 1))
-    blow = keyed((0, 0), (14, 22), (30, -104), (40, -84), (50, -96), (60, -34), (back + 4, -12), (back + 14, 26), (back + 28, -14), (back + 42, 7), (back + 56, 0), (END, 0))
-    fire_at = t.null("light", soft, d=B(lambda f: (blow(f) * 0.45, 42 * (1 - tall(f))), 3))
-    halo(t, (256, 118), 150, "#ff9a2a", 0.5, lambda f: 0.22 + 0.78 * tall(f), fire_at)
-    f = t.layer("flame", soft)
-    blaze(f, 256, 168, 78, 142, tall, wide, lambda f: blow(f) + 9 * math.sin(f * 0.68) * gust(f), seed=0.1)
-    # What the wind carries: sparks off the wick and two leaves from outside.
-    burst(t, soft, (240, 130), 9, 24, lambda g, i: g.fill(ell(0, 0, 4.5 + i % 3), ("#ffd23f", "#ff8a1e", "#fff3b8")[i % 3]), power=128, up=0.6, lead=186, spread_=44, dur=30, fall=0.1, stagger=3.4, seed=2, turn=0)
-    for i, (y, t0, k, tint) in enumerate(((236, 16, 1.0, "#e9862a"), (330, 30, 0.8, "#8cc04a"))):
-        flight = 40
-        lf = t.layer("leaf", pivot=(0, 0), ip=t0, op=t0 + flight, s=K((t0, (0, 0), "out"), (t0 + 8, (100 * k, 100 * k)), (t0 + flight - 9, (100 * k, 100 * k), "in"), (t0 + flight, (0, 0))),
-                     d=B(lambda f, y=y, t0=t0: (478 - 440 * smooth((f - t0) / flight), y - 90 * math.sin((f - t0) / 13)), 3, t0, t0 + flight),
-                     r=B(lambda f, t0=t0: 40 - 11 * (f - t0), 3, t0, t0 + flight))
-        p = leaf(0, 22, 0, 44, 22)
-        lf.stroke(p, tone(tint, -0.28), 9)
-        lf.fill(p, lin((-10, -20), (10, 22), tone(tint, 0.12), tint, tone(tint, -0.12)))
-        lf.stroke(poly((0, 18), (0, -12), closed=False), tone(tint, -0.2), 2.6)
-    burst(t, soft, (256, 120), 9, back + 6, lambda g, i: g.fill(ell(0, 0, 5 + i % 3), ("#ffd23f", "#ff8a1e", "#fff3b8")[i % 3]), power=120, spread_=230, dur=40, fall=0.1, stagger=0.8, seed=7, turn=0)
-    spark(t, 146, 396, 0, 32, parent=root, dur=26)
-    spark(t, 420, 388, 132, 36, parent=root)
+        y, on_ = 238 + i * 20.5, lit + 10 + 6 * i
+        q = s.spot(c, R + 1, y, 24)
+        if t.enters:
+            glow(q, (CX, y), 24, "#ff9a2e", 1, opacity=K((0, 0), (on_, 0, "out"), (on_ + 8, 100), (on_ + 32, 0), (END, 0)))
+            tint = B(lambda f, a=on_: mix("#a34a26", "#fff3a8", smooth((f - a) / 6)), [on_, on_ + 2, on_ + 4, on_ + 6])
+            q.group(pivot=(CX, y), s=K((0, (72, 72)), (on_, (72, 72), "out"), (on_ + 7, (165, 165)), (on_ + 22, (100, 100)), (END, (100, 100)))).fill(spark_path(10.5, 0.46).move(CX, y), tint)
+        else:
+            a = 14 + 22 * i
+            glow(q, (CX, y), 20, "#ffb347", 1, opacity=K((0, 0), (a, 0, "soft"), (a + 14, 75, "soft"), (a + 32, 0), (END, 0)))
+            q.fill(spark_path(10.5, 0.46).move(CX, y), "#fff3a8")
+    # What has run down: one long drip that is still on its way, and two that have set.
+    for az, x, w, y0, y1, runs in ((-34, 0, 13, 196, 292, True), (76, 0, 11, 194, 262, False), (-78, 0, 10, 198, 250, False), (150, 0, 13, 196, 280, False)):
+        if not any(s.facing(az, 14).fn(f) for f in range(END + 1)):
+            continue
+        run = come(t, (0, 0.34), (lit + 8, 0.34), (lit + 62, 1), (END, 1)) if runs else (lambda f: 1.0)
+
+        def drip(f, w=w, y0=y0, y1=y1, az=az, run=run):
+            low = lerp(y0 + 30, y1, run(f))
+            top = y0 - brim(az)
+            p = Path([(CX - w * 1.5, top, CX - w * 0.6, top - 6, CX - w * 0.9, top + 12), (CX - w * 0.72, low - w, CX - w * 0.72, low - w - 16, CX - w * 0.72, low - w * 0.2),
+                      (CX, low, CX - w * 0.5, low, CX + w * 0.5, low), (CX + w * 0.72, low - w, CX + w * 0.72, low - w * 0.2, CX + w * 0.72, low - w - 16),
+                      (CX + w * 1.5, top, CX + w * 0.9, top + 12, CX + w * 0.6, top - 6)])
+
+            def to(x, y):
+                a = clamp(az + yaw(f) + math.degrees((x - CX) / R), -96, 96)
+                return CX + (R + 2) * sin(a), y + R * cos(a) * sin(PITCH)
+            return p.map(to)
+        m = Morph(drip, Glide([*step, *range(lit + 8, lit + 66, 9)], yaw, 44) if t.enters and runs else step)
+        h = c.group(o=s.facing(az, 14))
+        h.paint(m, ("#c98a4c", 100, 9), lin((CX, y0 - 10), (CX, y1), "#ffd98a", "#fff0c7", "#fff6de"))
+        h.stroke(s.wrap(poly((CX - 2, y0 + 16), (CX - 2, y0 + 30), closed=False), R + 2, az), "#ffffff", 5, o=90)
+    c.stroke(poly((219, 236), (219, 366), closed=False), "#ffffff", 7, o=60)
+    s.lip(sock, 388, 60, BRONZE, 9)
+    lip_ = t.layer("socket lip", root)
+    s.lip(lip_, 388, 63, BRONZE, 9)
+    pods(True)
+
+    # The fire: a spark that finds the wick, and what comes of it.
+    breath = t.live(lambda f: 0.035 * math.sin(TAU * 2 * f / END))
+    halo(t, (256, 112), 150, "#ff9a2a", 0.5, lambda f: burn(f) * (1 + breath(f)), root)
+    fire = t.layer("flame", root, ip=lit if t.enters else 0)
+    blow = add(come(t, (0, 0), (lit, 16), (lit + 12, -13), (lit + 26, 8), (lit + 42, 0), (END, 0)), t.live(sway(7, 2, 0.1)))
+    wide = come(t, (0, 0.4), (lit, 0.4, "go"), (lit + 12, 1.14), (lit + 24, 0.93), (lit + 40, 1), (END, 1))
+    blaze(fire, 256, 168, 78, 142, lambda f: max(burn(f) * (1 + breath(f)), 0.08), wide, blow, seed=0.1, cycles=2, step=[lit, *range(lit + 3, lit + 45, 4), *range(lit + 52, END, 9), END] if t.enters else 9)
+    if t.enters:
+        a = lit - 30
+        path = spline((92, 300), (70, 190), (130, 92), (212, 96), (256, 150), closed=False).flat(8)
+        way = (lambda f: path[min(round(smooth((f - a) / 30) * (len(path) - 1)), len(path) - 1)])
+        fly = t.layer("spark in", None, pivot=(0, 0), ip=a, op=lit + 2, d=B(way, 2, a, lit + 2), s=K((a, (0, 0), "out"), (a + 10, (100, 100)), (lit, (130, 130)), (lit + 2, (100, 100))),
+                      r=K((a, 0, "lin"), (lit + 2, 220)))
+        glow(fly, (0, 0), 34, "#ff9a2e", 0.9)
+        fly.fill(spark_path(20, 0.3), "#fff3b8")
+        for i in range(5):
+            b = a + 6 + 4 * i
+            x, y = way(b)
+            mote(t, [(x, y), (x + 3, y + 10), (x + 2, y + 26)], b, b + 22, 5, SPARKS[i % 3])
+        burst(t, root, (256, 130), 6, lit + 1, lambda g, i: g.fill(ell(0, 0, 5 + i % 3), SPARKS[i % 3]), power=110, spread_=210, dur=34, fall=0.15, stagger=0.6, seed=7, turn=0)
+        spark(t, 146, 404, 122, 32, parent=root, dur=40)
+    else:
+        spark(t, 146, 404, 40, 32, parent=root, dur=40)
+        spark(t, 424, 392, 128, 34, parent=root, dur=40)
 
 
 @trophy("streak_30", fit=(0.96, (256, 268)))
