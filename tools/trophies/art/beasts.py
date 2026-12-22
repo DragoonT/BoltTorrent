@@ -490,40 +490,52 @@ def bend_leg(hip, foot, l1, l2, side):
     return hip[0] + ux * a - uy * h * side, hip[1] + uy * a + ux * h * side
 
 
-@trophy("ant", fit=(1.0, (256, 480)))
+@trophy("ant", fit=(1.05, (258, 482)), acts=True)
 def ant(t):
-    """The load presses it to the ground; it heaves the block up, watches it turn over, and catches it."""
-    red = enamel("#e2562f")
-    go, catch = 45, 92
-    shake = (lambda f: math.sin(f * 0.72) * during(f, 14, go, 8))
-    sink = keyed((0, 0), (6, 0), (26, 28), (go - 5, 35), (go - 3, 37, "out"), (go + 5, -17), (go + 16, 4), (go + 26, 0), (catch - 8, -5), (catch, -7, "out"),
-                 (catch + 9, 43), (catch + 26, -13), (catch + 38, 5), (catch + 50, -2), (catch + 62, 0), (END, 0))
-    aim = keyed((0, 0), (go, 0), (go + 14, -9), (go + 32, 12), (catch, 3), (catch + 20, 0), (END, 0))
-    tip = keyed((0, 0), (10, 0), (28, 5), (go - 3, 6, "out"), (go + 6, -9), (go + 24, -2), (catch, -5, "out"), (catch + 9, 6), (catch + 28, -4), (catch + 46, 0), (END, 0))
+    """It hops out of its hill, sees the block coming, is pressed to the ground by it, and heaves it up."""
+    red, earth = enamel("#e2562f"), enamel("#a8663a")
+    out, land, catch = 12, 34, 61
+    push = catch + 25
+    zero = (lambda f: 0.0)
+    shake = (lambda f: math.sin(f * 0.78) * during(f, catch + 6, push + 2, 6)) if t.enters else zero
+    breath = t.live(sway(4))
+    sink = add(come(t, (0, 0), (land, 0, "out"), (land + 7, 24), (land + 16, -5), (catch - 3, -7), (catch, -7, "out"), (catch + 9, 39), (catch + 14, 36), (push, 41, "out"),
+                    (push + 9, -16), (push + 20, 6), (push + 32, -2), (push + 44, 0), (END, 0)), breath)
+    aim = come(t, (0, 0), (land + 4, 0), (land + 18, 10), (catch, 0), (END, 0))
+    tip = add(come(t, (0, -16), (out + 6, -16), (land, 5, "out"), (land + 10, -3), (catch, -5, "out"), (catch + 9, 6), (push, 7, "out"), (push + 10, -7), (push + 24, 2), (push + 38, 0), (END, 0)), t.live(sway(0.9, 1, 0.8)))
+    pace = Pace((0, 3), (catch - 2, 2), (push + 24, 4), (push + 48, 9)) if t.enters else 9
     root_d = (lambda f: (aim(f), sink(f) + 1.8 * shake(f)))
+    airy = (lambda f: during(f, out, land, 8)) if t.enters else zero
 
-    # ---- the block: held, thrown, turning over, caught
-    drop_ = keyed((0, 0), (6, 0), (27, 42), (go - 5, 50), (go - 3, 53, "out"), (go + 3, -8), (END, 0))
-    after = keyed((catch, 0, "out"), (catch + 9, 55), (catch + 26, -14), (catch + 39, 6), (catch + 52, -2), (catch + 64, 0), (END, 0))
+    # ---- the hill it comes from
+    shadow_of(t, 470, 190, height=(lambda f: -190 * (1 - smooth(f / land))) if t.enters else None)
+    if t.enters:
+        rise = keyed((0, 0.0, "out"), (11, 1.08), (17, 1), (land - 8, 1, "in"), (land + 8, 0), (END, 0))
+        size = B(lambda f: (100 * (0.7 + 0.3 * min(rise(f), 1.0)) + 5 * settle(f, out, 1, 9, 0.2), 100 * rise(f)), 2)
+        slope = spline((120, 470, 0), (170, 446), (204, 400, 0), (308, 400, 0), (342, 446), (392, 470, 0), (256, 480), closed=True)
+        l = t.layer("hill", pivot=(256, 472), s=size, op=land + 8)
+        part(l, slope, earth, w=6, edge=6)
+        for x, y, r in ((186, 452, 7), (236, 462, 5), (330, 456, 7), (296, 440, 5), (212, 432, 4)):
+            l.fill(ell(x, y, r, r * 0.62), earth.dark, o=60)
+        l.paint(ell(256, 400, 52, 13), (earth.dark, 100, 15), (earth.fill[0], 100, 5), "#3a1a10")
+    # It grows as it comes towards us, and lands in front of its hill.
+    hop = t.null("hop", pivot=(250, 462), d=B(lambda f: (come(t, (0, 6), (out, 6), (land, 0), (END, 0))(f), come(t, (0, 4), (out - 2, 4, "out"), (out + 11, -150, "in"), (land, 0), (END, 0))(f)), 2),
+                 s=B(lambda f: (100 * come(t, (0, 0.18), (out, 0.18, "lin"), (land - 2, 0.96), (land, 1), (END, 1))(f),) * 2, 2)) if t.enters else None
+    first = out - 3 if t.enters else 0
 
-    def high(f):
-        if f <= go + 3:
-            return drop_(f)
-        if f >= catch:
-            return after(f)
-        q = (f - go - 3) / (catch - go - 3)
-        return lerp(-8, 0, q) - 74 * 4 * q * (1 - q)
-    air = (lambda f: clamp((f - go) / (catch - go)))
-    far = (lambda f: 1 - 0.27 * math.sin(math.pi * air(f)) ** 1.2)
-    block = (lambda f: (252 + aim(f) * (0.4 if go < f < catch else 1) + 1.4 * shake(f + 2), 182 + high(f)))
-    whirl = keyed((0, 0), (go, 0, "lin"), (go + 5, 22, "lin"), (catch - 4, 338, "out"), (catch + 3, 360), (END, 360))
-    rock = (lambda f: 2.6 * shake(f) + 6 * settle(f, catch + 3, 1, 22, 0.075) * calm(f) * smooth((f - catch - 3) / 5) - 4 * during(f, 8, go + 4, 12))
-    pace = Pace((0, 4), (12, 2), (62, 3), (88, 2), (108, 3), (136, 4))
-
-    ground(t, y=470, r=190, o=40)
-    burst(t, None, (252, 262), 10, catch + 3, stars(14), power=220, up=0.8, spread_=330, dur=40, fall=0.3, seed=4, stagger=0.2)
-    dust(t, None, 236, 468, catch + 4, 1.5, dur=34)
-    root = t.null("ant", pivot=(250, 392), d=B(root_d, pace), r=B(tip, pace))
+    # ---- the block: far away, falling, caught, heaved up
+    high = add(come(t, (0, -112), (land + 2, -112, "in"), (catch, 0, "out"), (catch + 9, 47), (catch + 14, 44), (push, 50, "out"), (push + 9, -18), (push + 20, 7), (push + 32, -2), (push + 44, 0), (END, 0)), breath)
+    far = come(t, (0, 0.0), (land + 1, 0.0, "out"), (land + 9, 0.34, "in"), (catch, 1), (END, 1))
+    block = (lambda f: (252 + come(t, (0, 84), (land + 2, 84), (catch, 0), (END, 0))(f) + 1.4 * shake(f + 2), 182 + high(f)))
+    whirl = come(t, (0, -330), (land, -330, "lin"), (catch - 5, -24, "out"), (catch + 3, 0), (END, 0))
+    face_ = t.live(sway(13))
+    look_ = (lambda f: (45 + whirl(f) / 4 + face_(f), 32 - whirl(f)))
+    rock = add((lambda f: 2.4 * shake(f) + 6 * settle(f, push + 6, 1, 24, 0.075) * calm(f) * smooth((f - push - 6) / 5)) if t.enters else zero, t.live(sway(1.2, 1, 0.8)))
+    if t.enters:
+        burst(t, None, (252, 262), 10, push + 3, stars(14), power=220, up=0.8, spread_=330, dur=40, fall=0.3, seed=4, stagger=0.2)
+        dust(t, None, 236, 468, land, 1.5, dur=22, colour="#d8ab7c")
+        dust(t, None, 236, 468, catch + 4, 1.3, dur=20, colour="#d8ab7c")
+    root = t.null("ant", hop, pivot=(250, 392), d=B(root_d, pace), r=B(tip, pace))
 
     def held(x, y, f):
         """Where a point of the body is on the canvas."""
@@ -532,26 +544,29 @@ def ant(t):
         return 250 + (x - 250) * math.cos(a) - (y - 392) * math.sin(a) + dx, 392 + (x - 250) * math.sin(a) + (y - 392) * math.cos(a) + dy
 
     def legs(name, back):
-        l = t.layer(name)
+        l = t.layer(name, hop, ip=first)
         for i, (x, foot, side) in enumerate(((208, 142, 1), (238, 226 if back else 246, 1 if back else -1), (268, 350, -1))):
             foot += 16 if back else 0
 
-            def at(f, x=x, foot=foot, side=side):
+            def at(f, x=x, foot=foot, side=side, i=i):
                 hip = held(x, 388, f)
-                k = bend_leg(hip, (foot, 460), 46, 66, side)
-                return Path([(*hip, *hip, *hip), (*k, *k, *k), (foot, 460) * 3], False)
+                up = airy(f)
+                end = (lerp(foot, hip[0] + (foot - hip[0]) * 0.8, up), 460 - (5 if back else 0) - 12 * up)
+                k = bend_leg(hip, end, 46, 66, side)
+                return Path([(*hip, *hip, *hip), (*k, *k, *k), end * 3], False)
             m = Morph(once(at), pace)
             l.stroke(m, red.dark, 24)
             l.stroke(m, mix(red.fill[2], red.dark, 0.35) if back else red.fill[1], 11)
             if not back:
                 l.stroke(m.move(-2, -2), red.hi, 3, o=60)
-    grip = (lambda f: smooth((f - catch + 5) / 5) if f > go + 10 else 1 - smooth((f - go - 1) / 5))
+    grip = come(t, (0, 0.0), (catch - 9, 0.0), (catch - 1, 1), (END, 1))
 
-    def arm(g, shoulder, hold, free, side, back):
+    def arm(g, shoulder, corner, free, side, back):
         def at(f):
             s, b = held(*shoulder, f), block(f)
             q = grip(f)
             wave_ = 7 * math.sin(f * 0.3 + side) * (1 - q)
+            hold = View(45 + face_(f), 32, rock(f), k=77, c=(0, 0)).at(*corner)       # a point of the block's lower edge
             hand = (lerp(s[0] + free[0] + wave_, b[0] + hold[0], q), lerp(s[1] + free[1] + wave_, b[1] + hold[1], q))
             k = bend_leg(s, hand, 66, 62, side)
             return spline(s, k, hand, closed=False)
@@ -561,63 +576,79 @@ def ant(t):
         if not back:
             g.stroke(m.move(-2, -1), red.hi, 3, o=60)
     legs("legs back", True)
-    arm(t.layer("arm back"), (264, 366), (74, 82), (20, -112), 1, True)
-    bx = t.layer("block", pivot=(0, 0), d=B(block, pace), r=B(rock, pace), s=B(lambda f: (100 * far(f),) * 2, 3))
-    glow(bx, (0, 0), 190, "#49b4ff", 0.42)
-    crate(bx, lambda f: (45 + whirl(f) / 4, 34 - whirl(f)), 77)
+    arm(t.layer("arm back", hop, ip=first), (264, 366), (0.36, 1, 1), (20, -112), 1, True)
+    bx = t.layer("block", pivot=(0, 0), d=B(block, pace), r=B(rock, pace), s=B(lambda f: (100 * far(f),) * 2, 2) if t.enters else (100, 100), ip=land + 1 if t.enters else 0)
+    glow(bx, (0, 0), 180, "#49b4ff", 0.3)
+    crate(bx, look_, 77, step=Pace((0, 2), (catch + 4, 9)) if t.enters else swing())
     # ---- the body: the belly trails behind the rest of it
-    l = t.layer("body", root)
-    lag = (lambda f: 0.34 * (sink(max(0, f - 5)) - sink(f)) * calm(f))
-    belly = l.group(pivot=(204, 376), r=B(lambda f: -7 * during(f, 12, go + 2, 12) - lag(f) + 2.5 * math.sin(TAU * 2 * f / END), 3),
-                    s=B(lambda f: (100 + 0.10 * lag(f), 100 - 0.10 * lag(f)), 3))
+    l = t.layer("body", root, ip=first)
+    lag = (lambda f: 0.34 * (sink(max(0, f - 5)) - sink(f)) * calm(f)) if t.enters else zero
+    puff = t.live(sway(2.2, 1, 0.3))
+    belly = l.group(pivot=(204, 376), r=B(lambda f: -lag(f) + puff(f) * 0.9, pace), s=B(lambda f: (100 + 0.10 * lag(f) + puff(f) * 0.5, 100 - 0.10 * lag(f) + puff(f)), pace))
     part(belly, ell(140, 372, 74, 54, -12), red, w=6, edge=7)
     for a in (-0.42, 0.0, 0.42):
         belly.stroke(spline((140 + a * 108, 372 - 47 * math.sqrt(1 - a * a) - a * 18), (152 + a * 112, 372 - a * 22), (140 + a * 108, 372 + 47 * math.sqrt(1 - a * a) - a * 18), closed=False), red.dark, 5, o=65)
     belly.fill(ell(112, 342, 24, 11, -24), "#ffffff", o=60)
     part(l, ell(238, 374, 42, 32), red, w=6, edge=5)
     legs("legs", False)
-    nod = keyed((0, 0), (8, 0), (24, 7), (go - 3, 9, "out"), (go + 6, -24), (go + 24, -30), (catch - 8, -20), (catch, -14, "out"), (catch + 9, 11), (catch + 27, -13), (catch + 44, -8), (164, -7), (END, 0))
+    nod = add(come(t, (0, 0), (out + 6, -14), (land, 6, "out"), (land + 11, -30), (catch - 6, -24), (catch, -14, "out"), (catch + 9, 3), (push, 5, "out"), (push + 10, -16), (push + 26, -7), (push + 44, 0), (END, 0)), t.live(sway(3, 1, 0.55)))
     head = t.null("head", root, pivot=(296, 372), r=B(lambda f: nod(f) + 1.5 * shake(f + 3), pace), d=B(lambda f: (0, -0.22 * max(0.0, sink(f))), pace))
-    an = t.layer("antennae", head)
+    an = t.layer("antennae", head, ip=first)
     # The antennae are whipped about by whatever the head does.
-    whip = (lambda f: (nod(max(0, f - 6)) - nod(f)) * 1.2 * calm(f))
+    whip = (lambda f: (nod(max(0, f - 6)) - nod(f)) * 1.2 * calm(f)) if t.enters else zero
+    feelers = [t.live(sway(8, 1, 0.1)), t.live(sway(8, 2, 0.45))]
     for i, (x1, y1, x2, y2) in enumerate(((386, 262, 436, 250), (412, 284, 462, 288))):
         def feel(f, i=i, x1=x1, y1=y1, x2=x2, y2=y2):
-            w = 8 * math.sin(TAU * (3 * f / END + i * 0.3)) + whip(max(0, f - 2 * i))
-            sad = 26 * during(f, 12, go, 12) + 12 * during(f, catch + 2, catch + 20, 9)
+            w = feelers[i](f) + whip(max(0, f - 2 * i))
+            sad = 24 * during(f, catch + 1, push + 6, 9) if t.enters else 0.0
             return spline((360, 330), (x1 + sad * 0.2, y1 + w * 0.5 + sad * 0.6), (x2 - sad * 0.3, y2 + w * 1.3 + sad * 1.7), closed=False)
-        m = Morph(once(feel), 3)
+        beat = Pace((0, 3), (push + 40, 9)) if t.enters else 9
+        m = Morph(once(feel), beat)
         an.stroke(m, red.dark, 18)
         an.stroke(m, red.fill[1], 7)
-        g = an.group(d=B(lambda f, m=m: m.at(f).pts[-1][:2], 3))
+        g = an.group(d=B(lambda f, m=m: m.at(f).pts[-1][:2], beat))
         g.fill(ell(0, 0, 13), red.dark)
         g.fill(ell(0, 0, 8), red.fill[0])
-    h = t.layer("face", head)
+    h = t.layer("face", head, ip=first)
     part(h, spline((300, 338), (344, 304), (396, 316), (416, 364), (394, 406), (342, 414), (302, 390)), red, w=6, edge=7)
-    wide = keyed((0, 1), (go + 2, 1), (go + 8, 1.28), (catch - 8, 1.3), (catch, 1.35), (catch + 16, 1), (166, 1), (169, 0.05), (173, 0.05), (176, 1), (END, 1))
-    look = keyed((0, 0), (6, 0), (14, -1), (go, -1), (go + 8, -4.5), (catch - 4, -4), (catch + 14, 0), (END, 0))
-    gaze(h, 364, 350, 22, red.dark, wide, B(lambda f: (look(f), 1.3 * look(f)), 3), glad=lambda f: catch + 34 <= f < 160,
-         squeeze=lambda f: 19 <= f < go + 2 or catch + 2 <= f < catch + 17, side=1)
-    # The mouth: a small smile, teeth set in the strain, open with wonder, a grin at the end.
-    set_ = (lambda f: 18 <= f < go + 1 or catch + 2 <= f < catch + 18)
-    wow = (lambda f: go + 5 <= f < catch + 2)
-    h.group(o=B(lambda f: 0 if set_(f) or wow(f) else 100, 1)).stroke(spline((366, 388), (384, 393), (400, 380), closed=False), red.dark, 6.5)
-    grit = h.group(o=B(lambda f: 100 if set_(f) else 0, 1))
-    grit.fill(rrect(364, 379, 38, 17, 7), "#ffffff")
-    for x in (376, 389):
-        grit.stroke(poly((x, 381), (x, 394), closed=False), red.dark, 3.5)
-    grit.stroke(rrect(364, 379, 38, 17, 7), red.dark, 5.5)
-    oh = h.group(pivot=(386, 388), o=B(lambda f: 100 if wow(f) else 0, 1), s=B(lambda f: (100, 100 + 10 * math.sin(f * 0.3)), 3))
-    oh.fill(ell(386, 388, 10, 12), "#5a1420")
-    oh.stroke(ell(386, 388, 10, 12), red.dark, 5)
-    h.fill(ell(336, 386, 13, 8), "#ffb09a", o=75)
-    arm(t.layer("arm"), (226, 366), (-76, 82), (-54, -100), -1, False)
-    for i, t0 in enumerate((13, 19, 25, catch + 6, catch + 12)):
-        s = -1 if i % 2 else 1
-        mote(t, [(372 + s * 10, 318), (372 + s * 34, 290), (372 + s * 56, 300), (372 + s * 68, 334)], t0, t0 + 26, shape=lambda g: drop(g, 0.85))
-    spark(t, 180, 118, 0, 40, dur=26)
-    spark(t, 322, 128, 132, 44, dur=44)
-    spark(t, 184, 220, 146, 34, dur=34)
+    # The features go over the ball of the head as it turns a little to us and away.
+    turn = t.live(sway(5, 1, 0.75))
+    f_ = h.group(d=B(lambda f: (turn(f), -0.2 * turn(f)), pace))
+    if t.enters:
+        wide = keyed((0, 1.1), (land + 4, 1), (land + 10, 1.3), (catch, 1.35), (push + 9, 1.1), (push + 30, 1), (END, 1))
+        look = keyed((0, 0), (land + 2, 0), (land + 10, -4.5), (catch - 2, -3), (catch + 12, 0), (END, 0))
+    else:
+        wide = (lambda f: 1 - 0.93 * during(f, 58, 69, 4))
+        look = (lambda f: -3.4 * during(f, 84, 138, 8))
+    gaze(f_, 364, 350, 22, red.dark, wide, B(lambda f: (look(f), 1.1 * look(f)), 3), glad=(lambda f: push + 12 <= f < push + 50) if t.enters else None,
+         squeeze=(lambda f: catch + 3 <= f < push + 4) if t.enters else None, side=1)
+    # The mouth: open as it looks up, teeth set in the strain, and a proud smile.
+    set_ = (lambda f: t.enters and catch + 2 <= f < push + 5)
+    wow = (lambda f: t.enters and land + 6 <= f < catch + 2)
+    f_.group(o=B(lambda f: 0 if set_(f) or wow(f) else 100, 1) if t.enters else 100).stroke(spline((362, 386), (383, 393), (401, 378), closed=False), red.dark, 6.5)
+    if t.enters:
+        grit = f_.group(o=B(lambda f: 100 if set_(f) else 0, 1))
+        grit.fill(rrect(364, 379, 38, 17, 7), "#ffffff")
+        for x in (376, 389):
+            grit.stroke(poly((x, 381), (x, 394), closed=False), red.dark, 3.5)
+        grit.stroke(rrect(364, 379, 38, 17, 7), red.dark, 5.5)
+        oh = f_.group(o=B(lambda f: 100 if wow(f) else 0, 1))
+        oh.paint(ell(380, 387, 10, 12), (red.dark, 100, 10), "#5a1420")
+    f_.fill(ell(336, 386, 13, 8), "#ffb09a", o=75)
+    arm(t.layer("arm", hop, ip=first), (226, 366), (-1, 1, -0.4), (-54, -100), -1, False)
+    if t.enters:
+        # The front of the hill's mouth: it comes out from behind it.
+        l = t.layer("lip", pivot=(256, 472), s=size, op=out + 7)
+        l.fill(join(Path([(204, 400) * 3], False), arc(256, 400, 52, 13, 180, 0, 6), Path([(308, 400) * 3, (330, 432) * 3, (182, 432) * 3], False)), lin((120, 0), (392, 0), *earth.fill))
+        l.stroke(arc(256, 400, 52, 13, 180, 0, 6), earth.dark, 15)
+        l.stroke(arc(256, 400, 52, 13, 180, 0, 6), earth.fill[0], 5)
+        for i, t0 in enumerate((catch + 4, catch + 11, catch + 18)):
+            s = -1 if i % 2 else 1
+            mote(t, [(372 + s * 10, 318), (372 + s * 34, 290), (372 + s * 56, 300), (372 + s * 68, 334)], t0, t0 + 24, shape=lambda g: drop(g, 0.85))
+        spark(t, 322, 128, push + 22, 44, dur=40)
+    else:
+        spark(t, 180, 118, 20, 38, dur=36)
+        spark(t, 326, 132, 112, 40, dur=38)
 
 
 @trophy("all_day")
