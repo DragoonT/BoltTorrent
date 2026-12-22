@@ -715,6 +715,7 @@ cargo clippy --release --all-targets -- -D warnings
 | `crates/bolttorrent_desktop` | The window (`bolttorrent.exe`, `BoltTorrent.app`) on GPUI and GPUI Kit, the tray, the Mac's menu bar, single-instance IPC |
 | `crates/bolttorrent_setup` | The installer (`bolttorrent-setup.exe`): install, update, repair, change, uninstall |
 | `crates/bolttorrent_winint` | Windows integration in the user's registry, shared by the app and the installer |
+| `languages`, `crates/bolttorrent_lang`, `crates/bolttorrent_words` | The translations, how the program reads them, and the tool that gathers the texts for translators ([how to translate](languages/README.md)) |
 | `crates/bolttorrent` | The first, older window (`bolttorrent-classic.exe`) |
 | `tools` | The installer's and the releases' scripts, off-screen pictures and films of the window, the icon and trophy generators; `tools/mac` builds, signs and installs the Mac app |
 

@@ -48,7 +48,8 @@ BoltTorrent's own work: crates/bolttorrent_core (the engine: Air, seeding own fi
 the adapter with a kill switch; Intake, downloads on the regular network), crates/bolttorrent_services
 (desktop services: settings, local server, Web UI and qBittorrent-compatible WebAPI, RSS, search,
 watch folders, notifications), crates/bolttorrent_winint (Windows integration, shared with the
-installer), crates/bolttorrent_desktop (the window, bolttorrent.exe and BoltTorrent.app), crates/bolttorrent_setup (the
+installer), crates/bolttorrent_lang, crates/bolttorrent_lang_macros and crates/bolttorrent_words (the languages, with
+the translations in languages/, each its translator's work), crates/bolttorrent_desktop (the window, bolttorrent.exe and BoltTorrent.app), crates/bolttorrent_setup (the
 installer, bolttorrent-setup.exe) and crates/bolttorrent (the first window, bolttorrent-classic.exe),
 all under the GNU General Public License, version 3 or later.
 
