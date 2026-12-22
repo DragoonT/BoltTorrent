@@ -56,7 +56,7 @@ use crate::{
         Backend, Call, ChartSpan, FileRow, Haves, Kind, PeerDetail, StateName, Torrent,
         TorrentInfo, TrackerRow, UploadDays,
     },
-    i18n::{L, Lang, lang},
+    i18n::{L, Lc, Lang, lang},
     model::{AppModel, DetailsTab, ToastAction, ToastTone},
     theme::{self, Palette, glyph, size},
     views::{
@@ -1303,7 +1303,7 @@ impl DetailsView {
         self.inputs_for = Some(want);
         let was = std::mem::replace(&mut self.filled, now.clone());
         let Some(i) = &self.inputs else { return };
-        let no_limit = L("none", "нет").to_owned();
+        let no_limit = Lc("in an empty narrow box: no limit", "none", "нет").to_owned();
         type Same = fn(&str, &str) -> bool;
         let fields: [(&Entity<InputState>, String, String, Same, String); 8] = [
             (

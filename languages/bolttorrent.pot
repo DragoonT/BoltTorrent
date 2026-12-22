@@ -1059,7 +1059,6 @@ msgid "Sent"
 msgstr ""
 
 #. Russian: Рейтинг
-#. Russian: Рейт.
 #: crates/bolttorrent_desktop/src/views/classic/many.rs
 #: crates/bolttorrent_desktop/src/views/list/table.rs
 #: crates/bolttorrent_desktop/src/views/details/pane.rs
@@ -1799,6 +1798,7 @@ msgstr ""
 #: crates/bolttorrent_desktop/src/views/classic/title/mac.rs
 #: crates/bolttorrent_desktop/src/views/classic/title.rs
 #: crates/bolttorrent_desktop/src/views/hero.rs
+#: crates/bolttorrent_desktop/src/views/settings/downloads.rs
 #: crates/bolttorrent_desktop/src/model_update.rs
 msgid "Quit BoltTorrent"
 msgstr ""
@@ -2266,12 +2266,16 @@ msgstr ""
 
 #. Russian: Когда всё скачается
 #: crates/bolttorrent_desktop/src/views/classic/title.rs
+#: crates/bolttorrent_desktop/src/views/settings/downloads.rs
+#: crates/bolttorrent_desktop/src/views/settings/mod.rs
 msgid "When downloads finish"
 msgstr ""
 
 #. Russian: Ничего не делать
+#. Russian: Ничего
 #: crates/bolttorrent_desktop/src/views/classic/title.rs
 #: crates/bolttorrent_desktop/src/views/hero.rs
+#: crates/bolttorrent_desktop/src/views/settings/downloads.rs
 msgid "Do nothing"
 msgstr ""
 
@@ -2279,6 +2283,7 @@ msgstr ""
 #. Russian: Сон
 #: crates/bolttorrent_desktop/src/views/classic/title.rs
 #: crates/bolttorrent_desktop/src/views/hero.rs
+#: crates/bolttorrent_desktop/src/views/settings/downloads.rs
 #: crates/bolttorrent_desktop/src/views/side.rs
 msgid "Sleep"
 msgstr ""
@@ -2287,6 +2292,7 @@ msgstr ""
 #. Russian: Выключить
 #: crates/bolttorrent_desktop/src/views/classic/title.rs
 #: crates/bolttorrent_desktop/src/views/hero.rs
+#: crates/bolttorrent_desktop/src/views/settings/downloads.rs
 #: crates/bolttorrent_desktop/src/views/side.rs
 msgid "Shut down"
 msgstr ""
@@ -3676,6 +3682,7 @@ msgstr ""
 
 #. Russian: Готово
 #: crates/bolttorrent_desktop/src/views/list/table.rs
+#: crates/bolttorrent_desktop/src/views/details/files.rs
 #: crates/bolttorrent_desktop/src/views/details/pane.rs
 #: crates/bolttorrent_desktop/src/views/dialogs/create.rs
 #: crates/bolttorrent_desktop/src/views/dialogs/settings_file.rs
@@ -5393,6 +5400,13 @@ msgstr[1] ""
 msgid "{what} ({size}) {stay} on the disk"
 msgstr ""
 
+#. Russian: Высокий
+#: crates/bolttorrent_desktop/src/views/details/files.rs
+#: crates/bolttorrent_desktop/src/views/remote/words.rs
+#: crates/bolttorrent_services/src/webui/assets/words.json
+msgid "High"
+msgstr ""
+
 #. Russian: Загружаем список файлов…
 #: crates/bolttorrent_desktop/src/views/details/files.rs
 msgid "Loading the file list…"
@@ -5422,6 +5436,21 @@ msgstr ""
 #. Russian: Плейлист в плеере
 #: crates/bolttorrent_desktop/src/views/details/files.rs
 msgid "Open playlist in player"
+msgstr ""
+
+#. Russian: Приоритет
+#: crates/bolttorrent_desktop/src/views/details/files.rs
+#: crates/bolttorrent_desktop/src/layout.rs
+#: crates/bolttorrent_services/src/webui/assets/words.json
+msgid "Priority"
+msgstr ""
+
+#. Russian: Осталось
+#. Russian: Остаток
+#: crates/bolttorrent_desktop/src/views/details/files.rs
+#: crates/bolttorrent_desktop/src/views/remote/list.rs
+#: crates/bolttorrent_desktop/src/layout.rs
+msgid "Left"
 msgstr ""
 
 #. Russian: От А до Я
@@ -5504,13 +5533,6 @@ msgstr ""
 #. Russian: Не удалось сменить приоритет
 #: crates/bolttorrent_desktop/src/views/details/files.rs
 msgid "Couldn't change the priority"
-msgstr ""
-
-#. Russian: Высокий
-#: crates/bolttorrent_desktop/src/views/details/files.rs
-#: crates/bolttorrent_desktop/src/views/remote/words.rs
-#: crates/bolttorrent_services/src/webui/assets/words.json
-msgid "High"
 msgstr ""
 
 #. Russian: Смотреть «{name}»
@@ -6093,7 +6115,6 @@ msgstr ""
 
 #. Russian: нет
 #: crates/bolttorrent_desktop/src/views/details/many.rs
-#: crates/bolttorrent_desktop/src/views/details/mod.rs
 #: crates/bolttorrent_desktop/src/views/details/share.rs
 #: crates/bolttorrent_desktop/src/views/settings/category_rules.rs
 #: crates/bolttorrent_desktop/src/views/dialogs/settings_file/names.rs
@@ -6194,6 +6215,12 @@ msgstr ""
 #. Russian: Найти файл
 #: crates/bolttorrent_desktop/src/views/details/mod.rs
 msgid "Find a file"
+msgstr ""
+
+#. Russian: нет
+#: crates/bolttorrent_desktop/src/views/details/mod.rs
+msgctxt "in an empty narrow box: no limit"
+msgid "none"
 msgstr ""
 
 #. Russian: например, linux, iso
@@ -12994,13 +13021,6 @@ msgstr ""
 msgid "With errors"
 msgstr ""
 
-#. Russian: Осталось
-#. Russian: Остаток
-#: crates/bolttorrent_desktop/src/views/remote/list.rs
-#: crates/bolttorrent_desktop/src/layout.rs
-msgid "Left"
-msgstr ""
-
 #. Russian: Сервер опрашивает трекеры
 #: crates/bolttorrent_desktop/src/views/remote/menu.rs
 msgid "The server asks its trackers now"
@@ -17348,6 +17368,21 @@ msgstr ""
 #. Russian: Где лежат загрузки и что делать, когда кончается место
 #: crates/bolttorrent_desktop/src/views/settings/downloads.rs
 msgid "Where downloads are kept and what happens when the disk fills up"
+msgstr ""
+
+#. Russian: Сработает один раз и вернётся на «Ничего». За минуту до этого можно отменить. Загрузки, которые вы сами поставили на паузу, не в счёт
+#: crates/bolttorrent_desktop/src/views/settings/downloads.rs
+msgid "Works once, then goes back to “Do nothing”. You get a minute to cancel. Downloads you paused yourself are not waited for."
+msgstr ""
+
+#. Russian: После загрузки
+#: crates/bolttorrent_desktop/src/views/settings/downloads.rs
+msgid "After downloading"
+msgstr ""
+
+#. Russian: Что делать компьютеру и BoltTorrent, когда скачается вся очередь
+#: crates/bolttorrent_desktop/src/views/settings/downloads.rs
+msgid "What the computer and BoltTorrent do once the whole queue is downloaded"
 msgstr ""
 
 #. Russian: Пока качается
@@ -24765,6 +24800,12 @@ msgstr ""
 msgid "ETA"
 msgstr ""
 
+#. Russian: Рейт.
+#: crates/bolttorrent_desktop/src/layout.rs
+msgctxt "the head of a narrow column: make it short"
+msgid "Ratio"
+msgstr ""
+
 #. Russian: Статус трекера
 #. Russian: Состояние трекеров
 #: crates/bolttorrent_desktop/src/layout.rs
@@ -24868,12 +24909,6 @@ msgstr ""
 #. Russian: Скорость и график
 #: crates/bolttorrent_desktop/src/layout.rs
 msgid "Speed and chart"
-msgstr ""
-
-#. Russian: Приоритет
-#: crates/bolttorrent_desktop/src/layout.rs
-#: crates/bolttorrent_services/src/webui/assets/words.json
-msgid "Priority"
 msgstr ""
 
 #. Russian: Эту папку данных уже использует другое окно BoltTorrent

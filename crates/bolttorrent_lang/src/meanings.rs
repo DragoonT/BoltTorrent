@@ -26,6 +26,7 @@ pub const MEANINGS: &[(&str, &str, &str)] = &[
     ("Seeding", "Раздача", "a heading: how things are seeded"),
     ("Checking", "Проверка", "a heading: the check of files"),
     ("Completed", "Скачана", "one torrent, or the time it was completed at"),
+    ("Ratio", "Рейт.", "the head of a narrow column: make it short"),
     ("Search", "Найти", "a button: start the search"),
     ("Install", "Установка", "a heading: the installation"),
     ("Uninstall", "Удаление", "a heading: the removal of the program"),

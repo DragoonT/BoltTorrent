@@ -22,7 +22,7 @@ use gpui_kit::{
 use crate::{
     api::{FileCheck, FileRow, FileVerdict, Kind, Priority, Torrent},
     format::{bytes, count, percent},
-    i18n::{L, Lf, Lang, lang},
+    i18n::{L, Lf, Lang, lang, longer},
     layout::{FileKey, FileOrder},
     theme::{Palette, glyph},
 };
@@ -71,7 +71,10 @@ fn resort_due(
 /// The width of a file's priority select.
 fn prio_width() -> f32 {
     scale()
-        * if lang() == Lang::En { 70. } else { 86. }
+        * match lang() {
+            Lang::Ru => 86.,
+            _ => 70. * longer(&[("Normal", "Обычный"), ("High", "Высокий")]),
+        }
 }
 
 /// Classic's columns of how far a file is, and of its size and what is left of it.
@@ -847,7 +850,11 @@ impl DetailsView {
             };
             this.model.update(cx, |m, cx| m.set_file_order(next, cx));
         });
-        let width = if lang() == Lang::En { 92. } else { 110. };
+        let width = match lang() {
+            Lang::Ru => 110.,
+            // As wide as the longest of them asks for.
+            _ => 92. * longer(&[("Done", "Готово"), ("Priority", "Приоритет"), ("Left", "Осталось")]),
+        };
         let select = self.select_with_popup(
             "ft-order",
             order.by.label(),
