@@ -134,6 +134,7 @@ fn demo() -> Arc<DemoBackend> {
         reach_none: false,
         theme: ThemePref::Dark,
         update: None,
+        awards: None,
     }))
 }
 

@@ -170,15 +170,31 @@ pub struct Told {
 }
 
 /// `kept_from`: the first day one direction's records know of, when the history is older.
+/// `columns`: how many the rows stand in, so that a wide panel keeps a label by its number.
 pub fn records(
     r: &Records,
     told: Told,
     flow: Flow,
     kept_from: Option<NaiveDate>,
+    columns: usize,
     skin: &Skin,
 ) -> Div {
     let p = &skin.p;
     let rows = record_rows(r, told, flow, skin);
+    let each = rows.len().div_ceil(columns.max(1)).max(1);
+    let mut rows = rows.into_iter();
+    let lists: Vec<Div> = std::iter::from_fn(|| {
+        let part: Vec<_> = rows.by_ref().take(each).collect();
+        (!part.is_empty()).then(|| {
+            div().flex_1().min_w_0().flex().flex_col().children(part.into_iter().enumerate().map(
+                |(i, (label, value, note))| {
+                    stat_row(label, value, note, skin)
+                        .when(i > 0, |d| d.border_t_1().border_color(p.line))
+                },
+            ))
+        })
+    })
+    .collect();
     let caption = match (flow, kept_from) {
         (Flow::All, _) => L("all time · sent + received", "за всё время · отдано + скачано").into(),
         (_, Some(date)) => format!("{} {} {}", L("since", "с"), short_date(date), date.year()),
@@ -204,14 +220,7 @@ pub fn records(
         .gap(px(2.))
         .child(skin.head(L("Records", "Рекорды"), Some(caption), None))
         .child(div().h(px(4.)))
-        .children(
-            rows.into_iter()
-                .enumerate()
-                .map(|(i, (label, value, note))| {
-                    stat_row(label, value, note, skin)
-                        .when(i > 0, |d| d.border_t_1().border_color(p.line))
-                }),
-        )
+        .child(div().flex().items_start().gap(px(28.)).children(lists))
         .children(to_come.map(|text| {
             div()
                 .pt(px(8.))

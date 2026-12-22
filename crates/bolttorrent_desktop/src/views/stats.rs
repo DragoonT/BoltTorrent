@@ -1,14 +1,16 @@
 //! The Statistics screen (Ctrl+3), in Tablo and in Classic: what went out and what came in, or
 //! one of the two alone, over a period picked beside it. Four figures with their change against
-//! the period before in words; the chart by the hour, the day or the month; what the last month
-//! came to (one direction: how its total grew) beside the torrents that give the most; the
-//! calendar beside the hours of the week; the records, the line of the ratio and the badges. The
+//! the period before in words; the chart by the hour, the day or the month; the awards; what the
+//! last month came to (one direction: how its total grew) beside the torrents that give the most;
+//! the calendar beside the hours of the week; the records and the line of the ratio. The
 //! daily history exports as CSV. The direction and the period are the model's (`Prefs::stats`):
 //! the command palette and the window of its own share them.
 //!
 //! The numbers come from `stats/data.rs`; the chart from `stats/chart.rs`; the panels under it
 //! from `stats/tiles.rs`, the calendar from `stats/calendar.rs`, the list of the best from
-//! `stats/best.rs`, the month from `stats/month.rs`, and its picture from `stats/picture.rs`.
+//! `stats/best.rs`, the month from `stats/month.rs`, and its picture from `stats/picture.rs`. The
+//! awards are in `stats/badge.rs` (the card), `stats/shelf.rs` (which ones) and `stats/stage.rs`
+//! (where their trophies play: a view of its own over the page).
 
 mod badge;
 mod best;
@@ -18,6 +20,8 @@ mod data;
 pub mod month;
 pub mod month_dialog;
 mod picture;
+mod shelf;
+mod stage;
 mod tiles;
 mod ui;
 
@@ -26,7 +30,7 @@ use std::{cell::Cell, rc::Rc};
 
 use chrono::{Datelike as _, Days, NaiveDate, Timelike as _};
 use gpui_kit::{
-    AsyncApp, Bounds, Context, Div, Entity, FocusHandle, FontWeight, InteractiveElement as _,
+    AppContext as _, AsyncApp, Bounds, Context, Div, Entity, FocusHandle, FontWeight, InteractiveElement as _,
     IntoElement, ParentElement as _, Pixels, Render, ScrollHandle, SharedString,
     StatefulInteractiveElement as _, Styled as _, Subscription, Window, div,
     prelude::FluentBuilder as _, px, relative,
@@ -202,6 +206,8 @@ pub struct StatsView {
     /// Shown in the main window: the toolbar offers a window of its own. False in that
     /// window (`views::popout`).
     pub docked: bool,
+    /// Where the trophies of the awards play. The window lays it over the page (`trophies`).
+    stage: Entity<stage::Stage>,
 }
 
 /// `--stats-hover <column>[,<weekday 1-7>,<hour>]`.
@@ -217,6 +223,7 @@ fn start_hover(s: &str) -> (Option<usize>, Option<(usize, usize)>) {
 impl StatsView {
     pub fn new(model: Entity<AppModel>, cx: &mut Context<Self>) -> Self {
         cx.observe(&model, |_, _, cx| cx.notify()).detach();
+        let stage = cx.new(|cx| stage::Stage::new(model.clone(), cx));
         Self {
             model,
             seen: None,
@@ -236,7 +243,32 @@ impl StatsView {
             focus_back: None,
             scroll: ScrollHandle::new(),
             docked: true,
+            stage,
         }
+    }
+
+    /// The page as its window hangs it up: laid out once for each change of its own, and taken
+    /// as it was while something else in the window moves, the trophies first of all.
+    pub fn page(this: &Entity<Self>) -> impl IntoElement + use<> {
+        let style = gpui_kit::StyleRefinement::default().w_full().flex_1().min_h_0();
+        this.clone().cached(style)
+    }
+
+    /// The trophies, to be laid over the page in the same window: right after what holds it, and
+    /// under everything that may cover it.
+    pub fn trophies(&self) -> impl IntoElement + use<> {
+        self.stage.clone()
+    }
+
+    /// Who plays now, and at which frame.
+    #[cfg(test)]
+    pub fn on_stage(&self, cx: &gpui_kit::App) -> Vec<(super::achievements::art::Place, u32)> {
+        self.stage.read(cx).playing()
+    }
+
+    /// A window of the automatic checks, never in front.
+    pub fn off_screen(&self, cx: &mut Context<Self>) {
+        self.stage.update(cx, |s, _| s.offscreen = true);
     }
 
     /// Once the page is drawn: if it goes away while it holds the focus, the focus returns to
@@ -904,14 +936,23 @@ impl Render for StatsView {
             dates = format!("{dates}, {}", L("no history before", "раньше данных нет"));
         }
         let toolbar = self.toolbar((period, flow), dates, moved, &skin, window, cx);
-        let wide = room >= wrap_at(1160.);
-        let badges = div()
-            .flex()
-            .flex_grow(1.4)
-            .flex_shrink(1.)
-            .flex_basis(wrap_at(BADGES))
-            .min_w(wrap_at(360.))
-            .child(badge::tile(&achievements, &self.model, self.docked, skin.panel(), wide, &p));
+        self.stage.read(cx).slots.clear();
+        let air = snap.as_deref().and_then(|s| s.air_reach.up_since_unix);
+        let awards = badge::card(
+            &badge::Page {
+                list: &achievements,
+                now: shelf::Now {
+                    streak,
+                    air: air.map_or(0, |since| (now.timestamp().max(0) as u64).saturating_sub(since)),
+                },
+                model: &self.model,
+                stage: &self.stage,
+                docked: self.docked,
+                width: (room - px(24.)).as_f32(),
+            },
+            &skin,
+            cx,
+        );
 
         let page = div()
             .id("stats")
@@ -938,9 +979,10 @@ impl Render for StatsView {
             window.request_animation_frame();
         }
         let framed = |page: gpui_kit::Stateful<Div>| {
+            // The page is laid out by itself in the room it has (`StatsView::page`).
             div()
                 .relative()
-                .flex_1()
+                .size_full()
                 .min_h_0()
                 .flex()
                 .flex_col()
@@ -951,12 +993,14 @@ impl Render for StatsView {
         if !moved {
             // Nothing has ever moved: the figures and the chart stand as the frame they will
             // fill, the chart saying what comes and how to start, so the first byte changes
-            // what is below them and moves nothing; the badges are something to aim at.
-            return framed(page.child(figures).child(chart).child(row().child(badges)));
+            // what is below them and moves nothing; the awards are something to aim at.
+            return framed(page.child(figures).child(chart).child(awards));
         }
 
         let kept_from = (history.since() < history.first()).then_some(first);
-        let records = tiles::records(&records, told, flow, kept_from, &skin);
+        // One direction has no line of a ratio beside them: they stand in two columns.
+        let columns = if flow != Flow::All && room >= wrap_at(760.) { 2 } else { 1 };
+        let records = tiles::records(&records, told, flow, kept_from, columns, &skin);
         let line_id = if flow == Flow::All {
             "stats-ratio-line"
         } else {
@@ -1046,22 +1090,20 @@ impl Render for StatsView {
         framed(
             page.child(figures)
                 .child(chart)
+                .child(awards)
                 .child(row().child(cell(400., 1., first)).child(cell(400., 1., best)))
                 .child(row().child(calendar).child(cell(430., 1., hours)))
                 .child(
                     row()
                         .child(cell(LAST, 1., records))
-                        .children(last.map(|line| cell(LAST, 1., line)))
-                        .child(badges),
+                        .children(last.map(|line| cell(LAST, 1., line))),
                 ),
         )
     }
 }
 
-/// The widths the last row's panels begin from: the records, the ratio, and the badges, whose
-/// four pictures have a line under each.
-const LAST: f32 = 280.;
-const BADGES: f32 = 440.;
+/// The width the last row's panels begin from: the records and the ratio.
+const LAST: f32 = 340.;
 
 /// What the screen will show, before anything has moved, and the way to start: said inside
 /// the chart, so the page has the shape it will have. In the Statistics window of its own

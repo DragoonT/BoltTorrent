@@ -99,6 +99,8 @@ mod polish_rest;
 mod polish_person;
 /// What a design review of the whole window found (December 2026).
 mod polish_look;
+/// The awards in Statistics (polish of December 2026).
+mod polish_awards;
 /// Issue #23: every text of the window seen whole, in every language.
 mod fit;
 /// Polish of 2026-12-22: Settings' search, moves, states with a way out.
@@ -165,6 +167,7 @@ fn open_with(
     let backend = DemoBackend::without_clock(DemoOptions {
         scenario,
         reach_none: false,
+        awards: None,
         theme: ThemePref::Dark,
         ..Default::default()
     });

@@ -19,6 +19,7 @@ fn far(cx: &mut TestAppContext, look: Look) -> (Win, Arc<DemoRemote>) {
     let backend = DemoBackend::without_clock(DemoOptions {
         scenario: Scenario::Normal,
         reach_none: false,
+        awards: None,
         theme: ThemePref::Dark,
         ..Default::default()
     });

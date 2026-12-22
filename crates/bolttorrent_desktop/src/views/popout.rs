@@ -413,6 +413,8 @@ struct PopView {
     body: AnyView,
     /// The details shown (the details' window): its file list gives the Files tab its count.
     details: Option<Entity<DetailsView>>,
+    /// The Statistics shown (the Statistics' window).
+    stats: Option<Entity<StatsView>>,
     focus: FocusHandle,
     /// The language of the window's title.
     lang: Lang,
@@ -454,16 +456,20 @@ impl PopView {
                 });
             }));
         }
+        let mut stats = None;
         let (body, details): (AnyView, Option<Entity<DetailsView>>) = match panel {
-            Panel::Stats => (
-                cx.new(|cx| {
+            Panel::Stats => {
+                let s = cx.new(|cx| {
                     let mut s = StatsView::new(model.clone(), cx);
                     s.docked = false;
+                    if offscreen {
+                        s.off_screen(cx);
+                    }
                     s
-                })
-                .into(),
-                None,
-            ),
+                });
+                stats = Some(s.clone());
+                (s.into(), None)
+            }
             Panel::Details => {
                 let d = cx.new(|cx| {
                     let mut d = DetailsView::new(model.clone(), cx);
@@ -485,6 +491,7 @@ impl PopView {
             panel,
             body,
             details,
+            stats,
             focus: cx.focus_handle(),
             lang: lang(),
             _subs: subs,
@@ -691,7 +698,7 @@ impl Render for PopView {
                 .min_h_0()
                 .flex()
                 .flex_col()
-                .child(self.body.clone()),
+                .children(self.stats.as_ref().map(StatsView::page)),
             Panel::Details => div()
                 .flex_1()
                 .min_h_0()
@@ -723,6 +730,7 @@ impl Render for PopView {
             .text_size(theme::fs(14.))
             .child(bar)
             .child(body)
+            .children(self.stats.as_ref().map(|s| s.read(cx).trophies()))
             .child(crate::smooth::layer())
     }
 }

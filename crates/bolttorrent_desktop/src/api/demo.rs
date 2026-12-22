@@ -187,10 +187,57 @@ pub struct DemoOptions {
     pub scenario: Scenario,
     /// `reach=none`: Air's session has had no incoming connection.
     pub reach_none: bool,
+    /// `--awards`: how far the awards have come, whatever the scenario.
+    pub awards: Option<DemoAwards>,
     /// The app settings' theme (`theme=` of the address).
     pub theme: ThemePref,
     /// `--update`: how things stand with a new version (`update::STATES`).
     pub update: Option<&'static str>,
+}
+
+/// The states of the awards that no scenario comes to by itself.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DemoAwards {
+    None,
+    /// The first one, and nothing else.
+    One,
+    /// Every award but the secrets.
+    Secrets,
+    All,
+}
+
+impl DemoAwards {
+    pub fn parse(s: &str) -> Option<Self> {
+        Some(match s {
+            "none" => DemoAwards::None,
+            "one" => DemoAwards::One,
+            "secrets" => DemoAwards::Secrets,
+            "all" => DemoAwards::All,
+            _ => return None,
+        })
+    }
+
+    fn apply(self, list: &mut [AwardState], now: u64) {
+        for (i, s) in list.iter_mut().enumerate() {
+            let earned = match self {
+                DemoAwards::None => false,
+                DemoAwards::One => s.award == Award::FirstCopy,
+                DemoAwards::Secrets => !s.secret(),
+                DemoAwards::All => true,
+            };
+            if earned {
+                let days = 3 + (i as u64 * 37) % 300;
+                s.earned_unix = s.earned_unix.or(Some(now.saturating_sub(days * DAY)));
+                s.value = s.value.max(s.target);
+            } else {
+                // Some of the way, each its own.
+                let share = (i as u64 * 37) % 80;
+                s.earned_unix = None;
+                s.value = s.value.min(s.target / 100 * share + s.target % 100 * share / 100);
+            }
+            s.seen = true;
+        }
+    }
 }
 
 #[cfg(test)]
@@ -3877,7 +3924,11 @@ impl State {
         book.update(&f, now, true, date_of);
         let all: Vec<Award> = Award::all().collect();
         book.mark_seen(&all);
-        book.states()
+        let mut list = book.states();
+        if let Some(awards) = self.opts.awards {
+            awards.apply(&mut list, now);
+        }
+        list
     }
 }
 

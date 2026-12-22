@@ -331,6 +331,11 @@ $views = [ordered]@{
     "classic-stats-sent"     = "look=classic&theme=dark&open=stats&stats-flow=sent"
     "classic-stats-received" = "look=classic&theme=light&open=stats&stats-flow=received"
     "stats-empty"    = "open=stats&scenario=empty&theme=dark"
+    # The awards in Statistics: none earned, the first one, only secrets left, every one.
+    "stats-awards-none"    = "open=stats&scenario=plain&awards=none"
+    "stats-awards-one"     = "open=stats&scenario=plain&awards=one"
+    "stats-awards-secrets" = "open=stats&scenario=plain&awards=secrets"
+    "stats-awards-all"     = "open=stats&awards=all"
     "stats-firstday" = "open=stats&scenario=firstday&theme=light"
     # The pointer on a column of the chart and on an hour of the week's map.
     "stats-hover"    = "open=stats&theme=dark&stats-hover=26,6,21"
