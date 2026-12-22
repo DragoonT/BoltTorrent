@@ -1147,8 +1147,8 @@ fn tell(state: &AppState) {
         format!(
             "{version}. {}",
             crate::notify::localize(
-                "Settings → General → Updates",
-                "Настройки → Общие → Обновления"
+                "The button in its title bar shows what's new",
+                "Что в\u{a0}ней нового, покажет кнопка в\u{a0}заголовке окна"
             )
         ),
     );

@@ -16,7 +16,7 @@ use gpui_kit::component::{
 use gpui_kit::{
     Action, Anchor, AnyElement, Context, Div, Focusable as _, FontWeight, Hsla,
     InteractiveElement as _, IntoElement, MouseButton, ParentElement as _,
-    StatefulInteractiveElement as _, Styled as _, Window, WindowControlArea, div, point,
+    StatefulInteractiveElement as _, Styled as _, Window, WindowControlArea, canvas, div, point,
     prelude::FluentBuilder as _, px,
 };
 
@@ -38,7 +38,7 @@ use crate::{
             CopyHash, CopyHashV2, CopyMagnet,
             CopyName, EditTorrents, ForceStart, LockWindow, OpenFolder, OpenQueueSettings,
             OpenSpeedSettings, PauseAll, PlayTorrent, QueueBottom, QueueTop, Reannounce, Recheck,
-            RenameTorrent, ResumeAll, SaveTorrentFile, LookForUpdates, SetLocation, ShowEvents, ShowHealth, SuperSeed, ToggleSession,
+            RenameTorrent, ResumeAll, SaveTorrentFile, LookForUpdates, ShowNews, SetLocation, ShowEvents, ShowHealth, SuperSeed, ToggleSession,
             OpenSearchPlugins, ReplaceTrackerAddress, UseFolder,
         },
         dht_search::can_search_dht,
@@ -47,6 +47,7 @@ use crate::{
             super_seed_label,
         },
     },
+    views::update::{button, say::Say},
 };
 
 #[cfg(target_os = "macos")]
@@ -60,6 +61,11 @@ use super::{
     arrange::{Arrange, Node, Table},
 };
 
+
+/// Where the words of the title bar end (`ClassicView::probes`), and the air around the pill of a
+/// newer version.
+const TITLE_END: &str = "cl-title-end";
+const PILL_GAP: f32 = 8.;
 
 /// Windows' minimize, maximize and close, through GPUI's window control areas (snap layouts
 /// included), as Tablo's title bar draws them. A Mac draws its own (`crate::chrome`).
@@ -148,6 +154,8 @@ pub struct Now {
     session_paused: bool,
     /// How Classic's table is arranged; none in Tablo.
     table: Option<Table>,
+    /// What there is to say of a newer version: «Проверить обновления…» says it.
+    update: Say,
 }
 
 impl ClassicView {
@@ -190,6 +198,7 @@ impl ClassicView {
             after: m.app.as_ref().map_or(AfterDone::Nothing, |a| a.after_done),
             session_paused: crate::views::session_ctl::session_paused(m),
             table: Some(self.table_now(cx)),
+            update: m.update_say(),
         }
     }
 }
@@ -649,10 +658,11 @@ fn lines(which: Menu, n: &Now) -> Vec<Line> {
             ),
             item(L("App log", "Журнал программы"), "scroll-text", OpenLog),
             Line::Sep,
+            item(&n.update.menu(), "package", LookForUpdates),
             item(
-                L("Check for updates…", "Проверить обновления…"),
-                "package",
-                LookForUpdates,
+                L("What's new in BoltTorrent", "Что нового в BoltTorrent"),
+                "newspaper",
+                ShowNews,
             ),
             item(L("About BoltTorrent", "О BoltTorrent"), "badge-info", About),
         ],
@@ -937,9 +947,23 @@ impl ClassicView {
             .into_any_element()
     }
 
-    pub(super) fn render_title(&self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+    pub(super) fn render_title(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let p = theme::colors(cx);
         let demo = self.model.read(cx).is_demo();
+        // The pill of a newer version says its word where the menus leave it room.
+        let model = self.model.clone();
+        let word = {
+            let [full, _] = button::widths(&model.read(cx).update_say(), window);
+            let menus = self.probes.borrow().get(TITLE_END).map_or(0., |b| b.left().as_f32());
+            let free = window.viewport_size().width.as_f32() - crate::chrome::captions() - menus;
+            free >= full + 2. * PILL_GAP
+        };
+        let pill = self.update.draw(&model, word, &p, window, cx);
+        let (ends, view) = (self.probes.clone(), cx.entity_id());
         let menus = div().id("cl-menus").flex().items_center().gap(px(2.)).ml(px(10.));
         let mut menus = self.walkable(menus, cx);
         // The layout may hide the menu bar; Alt shows it (`ClassicView::menus_shown`).
@@ -1000,7 +1024,24 @@ impl ClassicView {
                     .map(|d| crate::chrome::drag(d, window, cx))
                     .child(brand)
                     .child(menus)
-                    .children(demo_badge),
+                    .children(demo_badge)
+                    // Where the menus end: from here the bar is free.
+                    .child(
+                        canvas(
+                            move |b, window, _| {
+                                let was = ends.borrow_mut().insert(TITLE_END, b);
+                                if was != Some(b) {
+                                    window.on_next_frame(move |_, cx| cx.notify(view));
+                                }
+                            },
+                            |_, _, _, _| {},
+                        )
+                        .w(px(0.))
+                        .h_full()
+                        .flex_shrink_0(),
+                    )
+                    .child(div().flex_1())
+                    .children(pill.map(|pill| div().flex_shrink_0().mx(px(PILL_GAP)).child(pill))),
             )
             .child(caption_buttons(&p, window.is_maximized()))
             .into_any_element()
@@ -1045,6 +1086,7 @@ mod tests {
                 density: Default::default(),
                 filtered: false,
             }),
+            update: Say::Nothing,
         }
     }
 

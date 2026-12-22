@@ -28,6 +28,7 @@ use crate::{
     miles::{Grown, Rank},
     prefs::{JournalCleared, JournalKey, LastOpen, Look, Prefs},
     tabs::{TabId, Tabs},
+    views::update::news::NewsOf,
 };
 
 /// Seconds of history the hero shows: half an hour.
@@ -697,6 +698,8 @@ pub struct AppModel {
     /// New versions of BoltTorrent (`model_update.rs`).
     pub update: crate::api::UpdateView,
     pub(crate) update_watch: crate::model_update::UpdateWatch,
+    /// The window of the news (`views::update::news`), and which news it shows.
+    pub news: Option<NewsOf>,
     /// The engine's journal came at least once: it knows whether Air's adapter was ever up.
     journal_read: bool,
     /// The open tab's and torrent's save, waiting for the clicks to rest (`note_open`).
@@ -855,6 +858,7 @@ impl AppModel {
             win: Default::default(),
             update: Default::default(),
             update_watch: Default::default(),
+            news: None,
             journal_read: false,
             last_save: None,
             remembered: None,
@@ -1192,6 +1196,7 @@ impl AppModel {
             }
             if plain {
                 self.restore_selected();
+                self.reopen_after_update(cx);
             }
         }
         cx.notify();
@@ -2629,6 +2634,7 @@ impl AppModel {
             || self.session_stats_open
             || self.space_open
             || self.month_picture.is_some()
+            || self.news.is_some()
             || self.health_open
             || self.editing.is_some()
             || self.achievements_open
@@ -2656,6 +2662,7 @@ impl AppModel {
         self.session_stats_open = false;
         self.space_open = false;
         self.month_picture = None;
+        self.news = None;
         self.health_open = false;
         self.editing = None;
         self.achievements_open = false;
@@ -2681,6 +2688,7 @@ impl AppModel {
             || std::mem::take(&mut self.palette_open)
             || std::mem::take(&mut self.space_open)
             || self.month_picture.take().is_some()
+            || self.news.take().is_some()
             || self.removing.take().is_some()
             || self.add_peers_for.take().is_some()
             || self.replacing_trackers.take().is_some()
@@ -3853,6 +3861,8 @@ impl AppModel {
             Some("updates") => {
                 self.show_updates(crate::views::settings::updates::UPDATE_ROW, cx)
             }
+            Some("news") => self.open_news(cx),
+            Some("whatsnew") => self.open_whats_new(cx),
             Some("logs") => self.logs_open = true,
             Some("rss") => {
                 self.rss_open = true;

@@ -44,6 +44,7 @@ use crate::{
         },
         settings::{self, SettingsView, found::Found},
         smoke,
+        update::say::Say,
     },
 };
 
@@ -143,8 +144,10 @@ enum PaletteAction {
     AddLinks,
     Events,
     Health,
-    /// Settings → General → «Обновления», looking for a new version.
+    /// Looks for a newer version, or shows the news of the one that was found.
     Updates,
+    /// The news of the version that runs.
+    WhatsNew,
     AfterDone(AfterDone),
     /// Pauses (true) or resumes the open tab's session (`views::session_ctl`).
     Session(bool),
@@ -189,8 +192,9 @@ struct PaletteItem {
 type Command<A> = (&'static str, String, &'static str, Option<&'static str>, A);
 
 /// Commands that are not about one torrent: several links, the journal, after-done. `air`:
-/// seeding through a VPN is on, so it has a health to look at.
-fn more_actions(after: AfterDone, air: bool) -> Vec<Command<PaletteAction>> {
+/// seeding through a VPN is on, so it has a health to look at. `say`: what there is to say of a
+/// newer version.
+fn more_actions(after: AfterDone, air: bool, say: &Say) -> Vec<Command<PaletteAction>> {
     let mut out: Vec<Command<PaletteAction>> = vec![
         (
             "list-plus",
@@ -222,10 +226,17 @@ fn more_actions(after: AfterDone, air: bool) -> Vec<Command<PaletteAction>> {
         ),
         (
             "package",
-            L("Check for updates", "Проверить обновления").to_owned(),
-            "update upgrade new version release обновление обновить новая версия",
+            say.menu(),
+            "check update upgrade new version release проверить обновление обновления обновить новая версия",
             None,
             PaletteAction::Updates,
+        ),
+        (
+            "newspaper",
+            L("What's new in BoltTorrent", "Что нового в BoltTorrent").to_owned(),
+            "news changelog changes release версия новости изменения список что изменилось",
+            None,
+            PaletteAction::WhatsNew,
         ),
         (
             "circle-stop",
@@ -693,6 +704,7 @@ impl PaletteView {
             PaletteAction::Events => m.open_events(cx),
             PaletteAction::Health => m.open_health(true, cx),
             PaletteAction::Updates => m.look_for_updates(cx),
+            PaletteAction::WhatsNew => m.open_whats_new(cx),
             PaletteAction::Mode(k) => m.set_mode(k, cx),
             PaletteAction::List => m.close_stats(cx),
             PaletteAction::AirSetting => m.open_air_setting(cx),
@@ -1296,7 +1308,8 @@ impl PaletteView {
             });
         }
         let after = m.app.as_ref().map_or(AfterDone::Nothing, |a| a.after_done);
-        for (svg, title, kw, sc, action) in more_actions(after, air_on) {
+        let say = m.update_say();
+        for (svg, title, kw, sc, action) in more_actions(after, air_on, &say) {
             items.push(PaletteItem {
                 group: Group::Actions,
                 svg: Some(svg),

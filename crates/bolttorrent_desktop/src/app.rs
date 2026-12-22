@@ -192,6 +192,8 @@ pub struct AppView {
     health: Entity<crate::views::dialogs::health::HealthView>,
     space: Entity<crate::views::dialogs::space::SpaceView>,
     month: Entity<crate::views::stats::month_dialog::MonthPictureView>,
+    /// What a newer version brings, or the one that runs (`views::update`).
+    news: Entity<crate::views::update::news::NewsView>,
     edit: Entity<EditView>,
     logs: Entity<LogsView>,
     settings: Entity<SettingsView>,
@@ -324,6 +326,7 @@ impl AppView {
             month: cx.new(|cx| {
                 crate::views::stats::month_dialog::MonthPictureView::new(m.clone(), cx)
             }),
+            news: cx.new(|cx| crate::views::update::news::NewsView::new(m.clone(), cx)),
             edit: cx.new(|cx| EditView::new(m.clone(), cx)),
             logs: cx.new(|cx| LogsView::new(m.clone(), cx)),
             settings: settings.clone(),
@@ -1028,6 +1031,8 @@ impl Render for AppView {
             // Closed, it draws nothing; it is asked all the same, to see that it was closed.
             .when(!remote, |this| this.child(self.remote.clone()))
             .child(self.plugins.clone())
+            // Over the settings, where a row opens it.
+            .child(self.news.clone())
             // Over the dialogs it can open from (a .torrent opened in Explorer or a second
             // launch while one of them is open): never behind them. Awards stay over it: a
             // toast's «Open» shows them while it is open.
@@ -1433,7 +1438,11 @@ pub fn run(backend: Arc<dyn Backend>, mut o: RunOptions) -> i32 {
                                     }
                                 },
                                 WindowAction::Update => {
-                                    model.update(cx, |m, cx| m.install_update(cx));
+                                    let at_once =
+                                        model.update(cx, |m, cx| m.update_from_the_tray(cx));
+                                    if !at_once && !offscreen {
+                                        cx.update(mini::show_main);
+                                    }
                                 }
                                 WindowAction::OpenFolder(hash) => {
                                     model.update(cx, |m, cx| {

@@ -1,7 +1,7 @@
 # Changelog
 
-What changes for you in each version. BoltTorrent shows the same list in **Settings → General →
-Updates** before you install a version. The list in Russian: [CHANGELOG.ru.md](CHANGELOG.ru.md).
+What changes for you in each version. BoltTorrent shows the same list in the window of a newer version,
+and at any time in **What's new**. The list in Russian: [CHANGELOG.ru.md](CHANGELOG.ru.md).
 
 <!-- One "## X.Y.Z — YYYY-MM-DD" per version, newest first, with plain "- " items: one change each,
 in the words of the person using BoltTorrent. What is not released yet stands under "## Next", written in the
@@ -69,6 +69,13 @@ items into the signed update file. -->
   only if you tick it.
 - Report a problem without giving yourself away: the technical page of the log has “Copy for a report”. It copies the
   version, your system and the last 200 lines ready for GitHub, without names of torrents, addresses and folders.
+- Every new version has a window of its own now: its cover, the main things with pictures and short films, then all
+  changes by subject and what came in the versions you skipped. Press a picture to see it larger. The button that
+  updates and restarts is there too, and shows how far the download is. The same window tells what your own version
+  brought, with the note after an update.
+- A button lights up in the title bar when there is a new version. A ring shows how much of it is downloaded, then
+  the button says Update. A press shows what's new and never restarts BoltTorrent by itself. When BoltTorrent cannot
+  update itself, the button says why and what to do. The notes that popped up for new versions are gone.
 - On a Mac BoltTorrent updates itself, as on Windows. A new version is downloaded and checked while you work, and goes in
   when you quit, at the next start or when you press the button. BoltTorrent is away for about a second. If the new
   version does not start, the old one comes back by itself. A copy on a Mac with Apple silicon that was made for Intel
@@ -225,6 +232,13 @@ items into the signed update file. -->
 - An update hardly interrupts: the new files are unpacked and checked while BoltTorrent is still open, and it closes only to
   let them in. If there is no room or something is wrong with the files, it stays open and says so. A version that was
   downloaded before you switched the computer off goes in at the next start, before the window opens.
+- Settings → General → Updates says in one sentence how it stands with a new version and has the one button that
+  helps. Show opens what is new in it, and in the version you have.
+- Check for updates answers where you pressed it and no longer takes you to Settings. Once there is a new version,
+  the menu and the command palette say Update to 2.7.0…, and What's new in BoltTorrent opens the changes of the
+  version you have.
+- BoltTorrent does not restart for an update while something is open in its window: a torrent being added, Settings,
+  what a search found, words in the filter. After an update it opens where it was, on Statistics too.
 
 ### Fixed
 

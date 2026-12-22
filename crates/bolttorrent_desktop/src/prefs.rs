@@ -47,6 +47,8 @@ pub struct Prefs {
     pub create_for_tracker: Option<bool>,
     /// The window was locked when BoltTorrent closed: it opens locked.
     pub locked: bool,
+    /// Statistics were open when BoltTorrent restarted for an update: it opens on them, this once.
+    pub reopen_stats: bool,
     /// Seeding through a VPN adapter (Air), a feature for those who publish torrents: shown
     /// or not, as the user chose; `None` until then (`AppModel::air_on`).
     pub air: Option<bool>,
@@ -261,6 +263,17 @@ pub fn save_hidden_fixes(path: &std::path::Path, hidden: &[String]) -> anyhow::R
     })
 }
 
+/// Keeps in window.json that the next start opens on Statistics (`Prefs::reopen_stats`).
+pub fn save_reopen_stats(path: &std::path::Path, on: bool) -> anyhow::Result<()> {
+    bolttorrent_services::update_window_json(path, |m| {
+        if on {
+            m.insert("reopen_stats".into(), true.into());
+        } else {
+            m.remove("reopen_stats");
+        }
+    })
+}
+
 /// Keeps in window.json whether the window is locked (`Prefs::locked`).
 pub fn save_locked(path: &std::path::Path, locked: bool) -> anyhow::Result<()> {
     bolttorrent_services::update_window_json(path, |m| {
@@ -455,6 +468,7 @@ impl Prefs {
             },
             create_for_tracker: m.get("create_for_tracker").and_then(Value::as_bool),
             locked: m.get("locked").and_then(Value::as_bool).unwrap_or_default(),
+            reopen_stats: m.get("reopen_stats").and_then(Value::as_bool).unwrap_or_default(),
             air: m.get("vpn_seeding").and_then(Value::as_bool),
             hidden_fixes: object_key(&m, "hidden_troubles"),
             journal_cleared: object_key(&m, "journal_cleared"),
@@ -535,6 +549,7 @@ impl Prefs {
         self.recent_folders.clear();
         self.create_for_tracker = None;
         self.locked = false;
+        self.reopen_stats = false;
         self.air = None;
         self.hidden_fixes.clear();
         self.journal_cleared.clear();
@@ -869,6 +884,10 @@ mod tests {
         assert_eq!(p.lang, Lang::Ru, "the other keys stay");
         assert!(text.contains("download_dir"));
         save_locked(&file, true).unwrap();
+        save_reopen_stats(&file, true).unwrap();
+        assert!(Prefs::load_from(Some(&file)).reopen_stats);
+        save_reopen_stats(&file, false).unwrap();
+        assert!(!Prefs::load_from(Some(&file)).reopen_stats);
         p = Prefs::from_json(&std::fs::read_to_string(&file).unwrap());
         assert!(p.locked && p.last == last);
         assert_eq!(p.air, None);

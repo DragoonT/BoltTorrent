@@ -63,6 +63,8 @@ mod troubles;
 mod health;
 /// New versions of BoltTorrent: Settings, the toasts, restarting alone.
 mod updates;
+/// The pill of a newer version, the window of its news (22 December 2026).
+mod polish_update;
 /// Round 21: the add dialogs' queue, "Add links" closed while it adds.
 mod dialogs;
 /// Round 25: tabs dragged into another order, hidden troubles, no box round what is picked.

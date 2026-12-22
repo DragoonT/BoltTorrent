@@ -1484,6 +1484,10 @@ impl State {
             paused_sessions: Vec::new(),
             update: update::view(stands, now),
         };
+        // One that was found and not downloaded waits for the person.
+        if stands == "found" {
+            st.app.behaviour.updates = crate::api::UpdateMode::Ask;
+        }
 
         if !scenario.empty() {
             let list = match scenario {
