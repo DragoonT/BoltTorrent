@@ -126,6 +126,14 @@ def riding(g, s, x, y, z, step=None, **kw):
     return g.group(pivot=(x, y), d=B(lambda f: tuple(round(p - q, 1) for p, q in zip(at(f, x, y), (x, y))), step or s.step), **kw)
 
 
+def beside(s, r, y, az, step=None):
+    """Where a layer stands that sits on the round side of `s`, as `Turned.spot` places a group: pivot, d, s."""
+    def at(f):
+        p = s.at(f, r, y, az)
+        return round(p[0] - s.cx, 1), round(p[1] - y - r * sin(PITCH), 1), max(p[2], 0.02)
+    return dict(pivot=(s.cx, y), d=B(lambda f: at(f)[:2], step or s.step), s=B(lambda f: (round(100 * at(f)[2]), 100), step or s.step))
+
+
 def blade(g, skin, l, w, mat, curl=0.0, light=60, line=8, dew=True):
     """`big_leaf` on a skin: its foot at (0, 0), its tip at (0, -l)."""
     p = Path([(0, 0, -w * 0.25, -l * 0.08, w * 0.25, -l * 0.08), (w * 0.52, -l * 0.48, w * 0.56, -l * 0.22, w * 0.48, -l * 0.78),
@@ -391,9 +399,10 @@ def cloud(cx, cy, rx, ry, n=9, seed=0, puff=0.56, a0=0.0):
 SUMMER = ("#0f6428", "#2b9440", "#52c044", "#a9ec5c")
 
 
-def clump(l, cx, cy, rx, ry, seed=0, n=9, paint=SUMMER, line=16):
+def clump(l, cx, cy, rx, ry, seed=0, n=9, paint=SUMMER, line=16, yaw=None, step=9):
     """A heap of leaves with light on its upper left and shade below. `paint`: outline, shade, middle, light;
-    each a colour or a B of colours."""
+    each a colour or a B of colours. `yaw`: how far it is turned; a heap is a ball, so its outline stays and what is
+    on its near side goes round."""
     dark, low, mid, high = paint
     whole = cloud(cx, cy, rx, ry, n, seed)
     box = whole.bbox()
@@ -401,11 +410,14 @@ def clump(l, cx, cy, rx, ry, seed=0, n=9, paint=SUMMER, line=16):
     l.fill(whole, low)
     # The deeper it lies, the less light falls: a cold shade from below, over any colour of leaves.
     l.fill(whole, lin((cx - rx * 0.5, cy - ry), (cx + rx * 0.45, cy + ry), (0, "#1a0f4a", 0), (0.5, "#1a0f4a", 0.02), (1, "#1a0f4a", 0.36)))
+    inner = near = l
+    if yaw:
+        inner, near = (l.group(d=B(lambda f, k=k: (round(k * rx * sin(yaw(f)), 1), 0), step)) for k in (0.34, 0.62))
     middle = cloud(cx - 0.07 * rx, cy - 0.12 * ry, rx * 0.86, ry * 0.8, n, seed + 1, a0=0.3)
-    l.fill(middle, mid)
+    inner.fill(middle, mid)
     light = cloud(cx - 0.20 * rx, cy - 0.33 * ry, rx * 0.60, ry * 0.48, max(6, n - 2), seed + 2, a0=0.1)
-    l.fill(light, high)
-    l.fill(light, lin((cx - rx * 0.6, cy - ry * 0.8), (cx + rx * 0.2, cy + ry * 0.1), (0, "#ffffff", 0.42), (1, "#ffffff", 0)))
+    inner.fill(light, high)
+    inner.fill(light, lin((cx - rx * 0.6, cy - ry * 0.8), (cx + rx * 0.2, cy + ry * 0.1), (0, "#ffffff", 0.42), (1, "#ffffff", 0)))
     # Leaves that stick out: light ones at the edge of the light, dark ones in the shade.
     rnd = random.Random(seed + 5)
     lights, darks = [], []
@@ -414,9 +426,9 @@ def clump(l, cx, cy, rx, ry, seed=0, n=9, paint=SUMMER, line=16):
         x, y = cx - 0.12 * rx + 0.60 * rx * math.cos(a), cy - 0.16 * ry + 0.56 * ry * math.sin(a)
         turn = math.degrees(a) + 90 + rnd.uniform(-35, 35)
         (lights if i in (0, 1, 3, 4) else darks).append(leaf(x, y, turn, 0.20 * rx, 0.11 * rx))
-    l.fill(lights, high, o=88)
-    l.fill([leaf(cx + dx * rx, cy + dy * ry, r, 0.17 * rx, 0.09 * rx) for dx, dy, r in ((-0.44, -0.42, -50), (-0.30, -0.50, 25), (-0.02, -0.30, 60), (-0.36, -0.12, -20))], mid, o=80)
-    l.fill([leaf(cx + dx * rx, cy + dy * ry, r, 0.17 * rx, 0.09 * rx) for dx, dy, r in ((0.56, 0.36, 130), (0.18, 0.62, 170), (-0.40, 0.56, 215))], mid, o=55)
+    near.fill(lights, high, o=88)
+    near.fill([leaf(cx + dx * rx, cy + dy * ry, r, 0.17 * rx, 0.09 * rx) for dx, dy, r in ((-0.44, -0.42, -50), (-0.30, -0.50, 25), (-0.02, -0.30, 60), (-0.36, -0.12, -20))], mid, o=80)
+    near.fill([leaf(cx + dx * rx, cy + dy * ry, r, 0.17 * rx, 0.09 * rx) for dx, dy, r in ((0.56, 0.36, 130), (0.18, 0.62, 170), (-0.40, 0.56, 215))], mid, o=55)
     l.stroke(whole.inset(line * 0.42), lin((box[0], box[1]), (cx + rx * 0.2, cy + ry * 0.5), (0, "#ffffff", 0.6), (0.55, "#ffffff", 0.12), (1, "#ffffff", 0)), 3.6)
     return whole
 
@@ -443,110 +455,134 @@ def wood(g, paths, mat, a, b, line=16):
         g.stroke(p.inset(5.5), lin(a, b, (0, mat.hi, 0.75), (0.42, mat.hi, 0.28), (0.62, mat.hi, 0)), 3.6)
 
 
-@trophy("veteran", fit=(0.97, (256, 492)))
+@trophy("veteran", fit=(0.97, (256, 492)), acts=True)
 def oak(t):
-    """A whole year in three seconds: it turns gold from one side to the other, the wind strips it, snow lies on
-    the bare boughs, it bursts into blossom and is green again."""
-    gold, gust, snow, bloom, green = 13, 45, 62, 88, 132
-    AUTUMN = ("#93390a", "#dd6a17", "#ffa526", "#ffe169")
-    SPRING = ("#a02a68", "#e86aa3", "#ffa6cb", "#ffd6e6")
+    """The old-timer: a bare oak shoots up out of its hill, bursts into blossom, turns green from one side to the
+    other and bears its acorns; then its lodger looks out."""
+    up, burst_, green, ripe, wakes = 9, 36, 67, 92, 100
+    SPRING, FADED = ("#a02a68", "#e86aa3", "#ffa6cb", "#ffd6e6"), ("#86803f", "#cbd07e", "#e4eda0", "#f8fbd8")
+    yaw = add(come(t, (0, -40), (up, -40, "out"), (52, 5), (72, 0), (END, 0)), t.live(sway(15)))
+    s = Turned(yaw, cx=258, foot=430, step=grid(t, yaw, 40))
+    lean = add(come(t, (0, 0), (up, 0.0), (22, -0.06), (36, 0.045), (50, -0.03), (66, 0.018), (84, -0.008), (100, 0), (END, 0)), t.live(sway(0.022, 1, -0.1)))
+    slow = 9
 
-    def year(slot, late, dl=0.0):
-        """The colour of a part through the year; `late`: how many frames after the first leaf it turns."""
-        s, a, p = (tone(c[slot], dl) for c in (SUMMER, AUTUMN, SPRING))
-
-        def at(f):
-            if f < gust + 28:
-                return okmix(s, a, smooth((f - gold - late) / 12))
-            return okmix(p, s, smooth((f - green - late) / 12))
-        return B(at, 3)
-
-    def grown(late):
-        """How large a heap of leaves is: it draws in before it changes, falls off, and bursts out again."""
-        g, w, b, s = gold + late, gust + late * 0.8, bloom + late, green + late
-        return keyed((0, 1), (g - 5, 1), (g + 3, 0.83), (g + 12, 1.09), (g + 20, 1), (w, 1.02, "in"), (w + 13, 0), (b, 0, "out"), (b + 11, 1.09), (b + 21, 0.96), (b + 29, 1), (s - 3, 1),
-                     (s + 4, 0.86), (s + 13, 1.06), (s + 22, 0.99), (s + 28, 1), (END, 1))
-
-    shadow_of(t, 486, 180)
-    # The ground goes through the year as well.
-    ground_ = (lambda f: "#58b947" if f < gold else okmix("#58b947", "#a9b53c", smooth((f - gold) / 24)) if f < snow else
-               okmix("#a9b53c", "#eef6ff", smooth((f - snow + 6) / 12)) if f < bloom - 8 else okmix("#eef6ff", "#7fd64a", smooth((f - bloom + 8) / 14)) if f < green else
-               okmix("#7fd64a", "#58b947", smooth((f - green) / 24)))
-    edge = (lambda f: okmix("#0f6428", "#4c6a9c", smooth((f - snow + 6) / 12) * (1 - smooth((f - bloom + 8) / 14))))
-    hill = t.layer("hill")
+    swell_ = come(t, (0, 0.0, "out"), (14, 1.05), (22, 0.98), (32, 1), (END, 1))
+    grass = enamel("#58b947")
+    shadow_of(t, 486, 180).tr["s"] = B(lambda f: (100 * swell_(f), 14 * swell_(f)), 3)
+    hill = t.layer("hill", pivot=(256, 484), s=B(lambda f: (100 * (0.3 + 0.7 * swell_(f)) if swell_(f) > 0.01 else 0, 100 * swell_(f)), 2 if t.enters else 9))
     h = spline((56, 474, 0), (98, 428), (178, 402), (256, 394), (334, 402), (414, 428), (456, 474, 0), (256, 492))
-    hill.stroke(h, B(edge, 3), 16)
-    hill.fill(h, B(ground_, 3))
+    hill.stroke(h, SUMMER[0], 16)
+    hill.fill(h, "#58b947")
     hill.fill(h, lin((256, 394), (256, 490), (0, "#ffffff", 0.34), (0.30, "#ffffff", 0.05), (0.31, "#0b3a5c", 0.02), (0.75, "#0b3a5c", 0.22), (1, "#0b3a5c", 0.36)))
     hill.stroke(spline((92, 446), (122, 424), (182, 409), (256, 402), (330, 409), closed=False), lin((92, 440), (330, 409), (0, "#ffffff", 0.2), (0.3, "#ffffff", 0.8), (1, "#ffffff", 0)), 5)
-    tufts = [svg(f"M{x - 9} {y} L{x - 4} {y - 14} L{x} {y} L{x + 6} {y - 17} L{x + 10} {y}")[0] for x, y in ((112, 452), (164, 432), (352, 434), (404, 456))]
-    hill.stroke(tufts, B(edge, 3), 5, o=70)
-    for i, (x, y, size) in enumerate(((144, 456, 15), (196, 464, 10), (350, 458, 14), (308, 470, 9))):
-        d = hill.group(pivot=(x, y), s=B(keyed((0, 100), (snow - 12, 100, "in"), (snow, 0), (bloom + 4 + 4 * i, 0, "out"), (bloom + 16 + 4 * i, 128), (bloom + 28 + 4 * i, 100), (END, 100)), 3).map(lambda v: (v, v)))
+    # What grows on the hill goes round with it: the nearer it is, the farther.
+    for x, y, z in ((112, 452, 40), (164, 430, 20), (352, 432, 20), (404, 456, 40)):
+        riding(hill, s, x, y, z).stroke(svg(f"M{x - 9} {y} L{x - 4} {y - 14} L{x} {y} L{x + 6} {y - 17} L{x + 10} {y}")[0], SUMMER[0], 5, o=70)
+    for i, (x, y, size, z) in enumerate(((144, 456, 15, 70), (196, 466, 10, 100), (350, 458, 14, 74), (306, 472, 9, 110))):
+        b = 44 + 9 * i
+        d = riding(hill, s, x, y, z).group(pivot=(x, y), s=B(come(t, (0, 0), (b, 0, "out"), (b + 10, 126), (b + 20, 94), (b + 30, 100), (END, 100)), 3).map(lambda v: (v, v)))
         d.fill(star(x, y, size, size * 0.5, 6, round_out=5), "#ffffff")
         d.fill(ell(x, y, size * 0.34), "#ffb400")
 
-    # The wind bends it, the frost shakes it, the sap stretches it.
-    def lean(f):
-        return (-0.05 * during(f, 8, 44, 14) + 0.15 * during(f, gust, gust + 20, 9) - 0.05 * settle(f, gust + 18, 1, 26, 0.06) * smooth((f - gust - 14) / 8) * (1 - smooth((f - 96) / 10))
-                + 0.02 * math.sin(f * 0.72) * during(f, snow + 6, bloom, 6) + 0.022 * math.sin((f - bloom) * 0.16) * during(f, bloom, END - 2, 16))
-    squash = keyed((0, 0), (8, 0), (22, 0.03), (gust + 6, -0.02), (snow + 6, 0.035), (bloom - 6, 0.075, "out"), (bloom + 12, -0.03), (bloom + 26, 0.02), (bloom + 38, 0), (END, 0))
-    tree = pose(t, "tree", None, (256, 428), lean=lean, squash=squash)
+    # The tree shoots up thin and fills out.
+    tall = come(t, (0, 0.0), (up, 0.0, "out"), (up + 20, 1.05), (up + 31, 0.98), (up + 42, 1), (END, 1))
+    thin = come(t, (0, -0.42), (up, -0.42, "out"), (up + 24, 0.02), (up + 34, 0), (burst_ + 6, 0.03, "out"), (burst_ + 18, -0.02), (burst_ + 32, 0), (END, 0))
+    tree = pose(t, "tree", None, (256, 428), lean=lean, squash=thin, k=tall, step=[0, *range(up, 112, 2), *range(112, END, 9), END] if t.enters else slow)
 
-    def heap(name, cx, cy, rx, ry, seed, late, dl=0.0, n=9):
-        size, lag = grown(late), 2 + late * 0.12
-        l = t.layer(name, tree, pivot=(cx, cy), s=B(lambda f: (100 * max(size(f), 0),) * 2, 2),
-                    d=B(lambda f: (70 * (lean(max(0, f - lag)) - lean(f)) + 2.5 * math.sin(TAU * f / END + seed), 2 * math.sin(TAU * 2 * f / END + seed)), 4),
-                    r=B(lambda f: 40 * (lean(f) - lean(max(0, f - 5))) + 1.6 * math.sin(TAU * f / END + seed * 2), 4))
-        clump(l, cx, cy, rx, ry, seed, n, [year(i, late, dl) for i in range(4)])
-    heap("leaves back l", 136, 216, 80, 64, 3, 2, -0.045)
-    heap("leaves back r", 378, 214, 82, 66, 7, 14, -0.045)
+    def coat(slot, late, dl):
+        """The colour of a heap: in blossom, then green; `late`: how many frames after the first leaf it turns.
+        The blossom pales before the leaves are out."""
+        a, m, b = (tone(c[slot], dl) for c in (SUMMER, FADED, SPRING))
+        if not t.enters:
+            return a
+        n = green + round(late)
+        return K((0, b), (n, b, "in"), (n + 6, m, "out"), (n + 15, a), (END, a))
 
+    def heap(name, cx, cy, rx, ry, z, seed, born, late, dl=0.0, n=9):
+        """A ball of leaves at the depth z. It comes out of its bough, draws in when it changes, and rustles."""
+        g = green + late
+        size = come(t, (0, 0.0), (born, 0.0, "out"), (born + 11, 1.10), (born + 20, 0.96), (born + 29, 1), (g - 2, 1), (g + 5, 0.93), (g + 14, 1.05), (g + 23, 0.99), (g + 31, 1), (END, 1))
+        at = deep(s, z).at
+        fr = [born, *range(born + 1, born + 30, 2), *range(born + 34, 132, 4), *range(136, END, 9), END] if t.enters else slow
+        rustle = t.live(lambda f: (3 * math.sin(TAU * (f / END + seed * 0.13)), 2.4 * math.sin(TAU * (f / END + seed * 0.17 + 0.2)))) if not t.enters else \
+            (lambda f: tuple(a * smooth((f - 64) / 108) for a in (3 * math.sin(TAU * (f / END + seed * 0.13)), 2.4 * math.sin(TAU * (f / END + seed * 0.17 + 0.2)))))
+
+        def place(f):
+            p, q = at(f, cx, cy), rustle(f)
+            return p[0] - cx + q[0], p[1] - cy + q[1]
+        l = t.layer(name, tree, pivot=(cx, cy), ip=born if t.enters else 0, d=B(place, fr), s=B(lambda f: (100 * max(size(f), 0),) * 2, fr),
+                    r=B(t.live(sway(1.5, 1, seed * 0.21)), slow))
+        clump(l, cx, cy, rx, ry, seed, n, [coat(i, late, dl) for i in range(4)], yaw=yaw, step=s.step)
+    heap("leaves back l", 136, 216, 80, 64, -45, 3, burst_, 2, -0.045)
+    heap("leaves back r", 378, 214, 82, 66, -50, 7, burst_ + 3, 18, -0.045)
+
+    # Trunk and boughs: the boughs reach out of the trunk, in all directions.
     bark = enamel("#8f5c36")
     tr = t.layer("trunk", tree)
+    reach = come(t, (0, 0.12), (up + 5, 0.12, "out"), (up + 25, 1.06), (up + 36, 0.98), (up + 48, 1), (END, 1))
+    grow = [0, *range(up, 60, 3), *[f for f in s.step if f > 60]] if t.enters else s.step
+
     trunk = spline((180, 430, 0), (212, 402), (222, 350), (216, 286), (228, 236), (258, 226), (290, 238), (302, 286), (298, 350), (308, 402), (340, 430, 0), (296, 422), (258, 436), (220, 422))
-    boughs = [limb((236, 306, 21), (206, 252, 14), (160, 218, 10), (112, 206, 4)), limb((178, 230, 8), (162, 196, 7), (138, 172, 3)),
-              limb((238, 272, 20), (214, 204, 14), (186, 150, 9), (168, 98, 3.5)), limb((200, 176, 7), (168, 158, 6), (134, 136, 3)),
-              limb((260, 268, 20), (264, 184, 14), (254, 116, 9), (262, 52, 3.5)), limb((258, 146, 7), (282, 116, 6), (296, 84, 3)), limb((255, 128, 6), (234, 104, 5), (224, 78, 3)),
-              limb((282, 278, 20), (308, 212, 14), (334, 156, 9), (348, 96, 3.5)), limb((322, 180, 7), (352, 162, 6), (382, 136, 3)),
-              limb((286, 306, 20), (318, 254, 13), (360, 224, 9), (408, 206, 3.5)), limb((346, 234, 7), (372, 206, 5), (392, 170, 3))]
-    wood(tr, [*boughs, trunk], bark, (170, 190), (372, 396))
-    for p in (spline((236, 392), (234, 350), (232, 300), closed=False), spline((284, 398), (286, 372), closed=False), spline((284, 306), (286, 282), (296, 256), closed=False), spline((212, 420), (228, 404), closed=False)):
-        tr.stroke(p, bark.dark, 5.5, o=65)
-    hole = ell(259, 344, 23, 29)
-    tr.stroke(hole, bark.dark, 13)
-    tr.stroke(hole.move(-1.5, 2.5), lin((240, 316), (280, 374), (0, bark.hi, 0.1), (1, bark.hi, 0.95)), 4)
-    tr.fill(hole, lin((250, 316), (268, 374), "#1a0b05", "#4a2a14"))
-    # The lodger: an owl that ducks from the wind, sits the frost out and comes up with the blossom.
-    up = keyed((0, 0), (gust - 10, 0), (gust - 3, -4, "in"), (gust + 8, 46), (bloom - 2, 46, "out"), (bloom + 9, -5), (bloom + 19, 2), (bloom + 28, 0), (END, 0))
-    blink = keyed((0, 1), (18, 1), (21, 0.08), (25, 1), (bloom + 40, 1), (bloom + 43, 0.08), (bloom + 47, 1), (END, 1))
-    look = keyed((0, 0), (6, 0), (12, -3), (gust - 14, -3), (bloom + 10, 0), (bloom + 20, 3), (bloom + 36, 3), (bloom + 45, 0), (END, 0))
-    den = t.layer("owl", tree).clip(hole)
-    owl = den.group(d=B(lambda f: (0, up(f)), 2))
-    face = spline((236, 322, 0), (248, 331), (270, 331), (282, 322, 0), (284, 350), (276, 390), (242, 390), (234, 350))
-    owl.fill(face, lin((240, 322), (280, 384), "#e9c89a", "#a9794a", "#6a4526"))
+    # The roots stand round the foot, one of them towards us.
+    trunk = deep(s, lambda x, y: (34 if x < 256 else 14) * clamp((y - 360) / 60) * clamp(abs(x - 258) / 60), [f for f in grow if f >= 50 or not t.enters])(trunk)
+    # Each limb: where it leaves the trunk, how deep its end lies, and its pieces.
+    limbs = [((236, 306), -90, 112, [(236, 306, 21), (206, 252, 14), (160, 218, 10), (112, 206, 4)], [(178, 230, 8), (162, 196, 7), (138, 172, 3)]),
+             ((238, 272), 60, 168, [(238, 272, 20), (214, 204, 14), (186, 150, 9), (168, 98, 3.5)], [(200, 176, 7), (168, 158, 6), (134, 136, 3)]),
+             ((260, 268), -30, 300, [(260, 268, 20), (264, 184, 14), (254, 116, 9), (262, 52, 3.5)], [(258, 146, 7), (282, 116, 6), (296, 84, 3)], [(255, 128, 6), (234, 104, 5), (224, 78, 3)]),
+             ((282, 278), 60, 348, [(282, 278, 20), (308, 212, 14), (334, 156, 9), (348, 96, 3.5)], [(322, 180, 7), (352, 162, 6), (382, 136, 3)]),
+             ((286, 306), -80, 408, [(286, 306, 20), (318, 254, 13), (360, 224, 9), (408, 206, 3.5)], [(346, 234, 7), (372, 206, 5), (392, 170, 3)])]
+
+    def reaching(g, root, z, x):
+        """A limb grows out of its root, and comes nearer or goes away as the tree turns."""
+        return g.group(pivot=root, s=B(lambda f: (100 * reach(f) * (cos(yaw(f)) + z / (x - root[0]) * sin(yaw(f))), 100 * reach(f)), grow))
+    for root_, z, x, *pieces in limbs:
+        reaching(tr, root_, z, x).stroke([limb(*p) for p in pieces], bark.dark, 16)
+    tr.stroke(trunk, bark.dark, 16)
+    hi, mid, lo = bark.fill
+    a, b = (170, 190), (372, 396)
+    grain = lin(a, b, mix(hi, bark.hi, 0.35), hi, mid, lo, mix(lo, bark.dark, 0.3))
+    edge = lin(a, b, (0, bark.hi, 0.75), (0.42, bark.hi, 0.28), (0.62, bark.hi, 0))
+    for root_, z, x, *pieces in limbs:
+        g = reaching(tr, root_, z, x)
+        for p in pieces:
+            g.fill(limb(*p), grain)
+            g.stroke(limb(*p).inset(5.5), edge, 3.6)
+    tr.fill(trunk, grain)
+    tr.stroke(trunk.inset(5.5), edge, 3.6)
+    girth = 40
+    for p in (spline((228, 398), (230, 350), (228, 296), closed=False), spline((284, 402), (286, 372), closed=False), spline((288, 306), (289, 282), (292, 256), closed=False), spline((246, 414), (250, 398), closed=False)):
+        tr.stroke(s.wrap(p, girth, step=grow), bark.dark, 5.5, o=65)
+    hollow = tr.group(**beside(s, girth, 344, 0, grow))
+    hole = ell(258, 344, 23, 29)
+    hollow.stroke(hole, bark.dark, 13)
+    hollow.stroke(hole.move(-1.5, 2.5), lin((240, 316), (280, 374), (0, bark.hi, 0.1), (1, bark.hi, 0.95)), 4)
+    hollow.fill(hole, lin((250, 316), (268, 374), "#1a0b05", "#4a2a14"))
+    # The lodger. It sits deep in the hollow, so it goes less far than the rim when the tree turns.
+    sits = come(t, (0, 50), (wakes, 50, "out"), (wakes + 11, -5), (wakes + 20, 2), (wakes + 28, 0), (END, 0))
+    look = add(come(t, (0, -4), (wakes + 10, -4), (wakes + 17, 4), (wakes + 30, 4), (wakes + 40, 0), (END, 0)), t.live(sway(4)))
+    nod = lambda f: (-0.32 * girth * sin(yaw(f)) + 0.25 * look(f), sits(f) + 1.2 * math.sin(TAU * 2 * f / END))
+    den = t.layer("owl", tree, ip=wakes if t.enters else 0, **beside(s, girth, 344, 0, grow)).clip(hole)
+    fr = [wakes, *range(wakes + 1, wakes + 42, 2), *range(wakes + 44, END, 6), END] if t.enters else 9
+    owl = den.group(d=B(nod, fr))
+    coat_ = spline((235, 322, 0), (247, 331), (269, 331), (281, 322, 0), (283, 350), (275, 390), (241, 390), (233, 350))
+    owl.fill(coat_, lin((240, 322), (280, 384), "#e9c89a", "#a9794a", "#6a4526"))
+    lids_ = (wakes + 24,) if t.enters else (52, 128, 140)
+
+    def shut(f):
+        return max(smooth((f - a) / 3) * (1 - smooth((f - a - 4) / 4)) for a in lids_)
+    winks = sorted({0, END, *[a + k for a in lids_ for k in (0, 2, 3, 5, 7, 8)]})
     for sx in (-1, 1):
-        x = 259 + sx * 9.5
+        x = 258 + sx * 9.5
         owl.fill(ell(x, 345, 10.6), "#fff0cf")
-        e = owl.group(pivot=(x, 345), s=B(lambda f: (100, 100 * blink(f)), 2))
+        e = owl.group(pivot=(x, 345), s=B(lambda f: (100, 100 - 92 * shut(f)), winks))
         e.fill(ell(x, 345, 8), "#ffb81f")
-        e.fill(ell(x, 345, 4.8), "#1a0b05", o=100)
-        e.group(d=B(lambda f: (look(f) * 0.5, 0), 3)).fill(ell(x - 2, 342.6, 2.1), "#ffffff")
-    owl.fill(poly((255, 353), (263, 353), (259, 362), r=1.5), "#f07f1c")
+        q = e.group(d=B(lambda f: (0.5 * look(f), 0), fr))
+        q.fill(ell(x, 345, 4.8), "#1a0b05")
+        q.fill(ell(x - 2, 342.6, 2.1), "#ffffff")
+    owl.fill(poly((254, 353), (262, 353), (258, 362), r=1.5), "#f07f1c")
 
-    # Snow comes down on the boughs, and slides off when they stir.
-    lies = keyed((0, 0), (snow - 4, 0, "out"), (snow + 10, 1), (bloom - 5, 1, "in"), (bloom + 3, 0), (END, 0))
-    caps = t.layer("snow", tree, ip=snow - 4, op=bloom + 4, o=B(lambda f: 100 * clamp(lies(f) * 3), 1, snow - 4, bloom + 4),
-                   d=B(lambda f: (0, 26 * (1 - lies(f)) * (1 if f > snow + 12 else -1)), 2, snow - 4, bloom + 4))
-    drift = [limb((116, 200, 4), (150, 206, 7), (184, 222, 7), (202, 238, 3)), limb((166, 98, 4), (180, 130, 7), (196, 160, 7), (206, 184, 3)), limb((134, 130, 3.5), (156, 146, 6), (180, 158, 4)),
-             limb((256, 50, 4), (250, 84, 7), (248, 116, 7), (254, 146, 3)), limb((298, 80, 3.5), (282, 106, 6), (268, 122, 3.5)), limb((346, 92, 4), (330, 134, 7), (312, 176, 7), (300, 208, 3)),
-             limb((384, 130, 3.5), (360, 150, 6), (338, 162, 4)), limb((406, 199, 4), (370, 212, 7), (336, 230, 7), (318, 244, 3)), limb((222, 74, 3), (234, 92, 5), (246, 108, 3)),
-             limb((137, 168, 3), (152, 182, 5), (166, 200, 3))]
-    caps.stroke(drift, "#5f86c4", 8)
-    caps.fill(drift, lin((256, 60), (256, 250), "#ffffff", "#f4faff", "#d6e8ff"))
-
-    for i, (name, *a) in enumerate((("leaves top", 258, 106, 104, 80, 12, 7), ("leaves l", 172, 150, 94, 78, 21, 1), ("leaves r", 344, 146, 96, 80, 25, 12), ("leaves m", 256, 182, 96, 74, 31, 6))):
-        heap(name, *a, dl=0.012 * i - 0.018)
+    for i, (name, *q) in enumerate((("leaves top", 258, 106, 104, 80, -18, 12, burst_ + 8, 10), ("leaves l", 172, 150, 94, 78, 22, 21, burst_ + 5, 2), ("leaves r", 344, 146, 96, 80, 14, 25, burst_ + 11, 16), ("leaves m", 256, 182, 96, 74, 72, 31, burst_ + 15, 9))):
+        heap(name, *q, dl=0.012 * i - 0.018)
 
     nut, hat = enamel("#e8a03e"), enamel("#8a5228")
 
@@ -558,43 +594,31 @@ def oak(t):
         g.fill(b, lin((x - 15, y), (x + 15, y + 22), "#ffe08a", *nut.fill))
         g.stroke(poly((x - 6, y + 5), (x - 4, y + 15), closed=False), "#fffbe6", 4.5, o=95)
         g.fill(c, lin((x - 19, y - 16), (x + 19, y), *hat.fill))
-    # The gust shakes them off; one hop in the grass and they are gone. New ones ripen at the end.
-    for i, (x, y, foot) in enumerate(((128, 250, 424), (206, 238, 408), (306, 236, 410), (388, 250, 428))):
-        t0, dx = gust + 1 + 2 * i, 16 - 5 * i
-        fall_ = keyed((0, 0), (t0, 0, "in"), (t0 + 11, foot - y - 14, "out"), (t0 + 16, foot - y - 36, "in"), (t0 + 21, foot - y - 8), (END, foot - y - 8))
-        size = keyed((0, 100), (t0 + 13, 100, "in"), (t0 + 22, 0), (152 + 3 * i, 0, "out"), (161 + 3 * i, 118), (169 + 2 * i, 96), (END, 100))
-        for a, b in ((0, t0 + 22), (152 + 3 * i, END)):
-            l = t.layer("acorn", tree if a else None, pivot=(x, y - 24), ip=a, op=b, s=B(lambda f, size=size: (size(f),) * 2, 2, a, b),
-                        d=B(lambda f, fall_=fall_, t0=t0, dx=dx: (dx * smooth((f - t0) / 28) + (200 * lean(f) if f < t0 else 200 * lean(t0)), fall_(f)), 2, a, b) if not a else (0, 0),
-                        r=B(lambda f, i=i, t0=t0: (9 * math.sin(TAU * 2 * f / END + i * 1.7) if f < t0 or f > 140 else 9 * math.sin(TAU * 2 * t0 / END + i * 1.7) + 200 * smooth((f - t0) / 28)), 3, a, b))
-            acorn(l, x, y)
+    for i, (x, y, z) in enumerate(((128, 250, 10), (206, 238, 78), (306, 236, 84), (388, 250, 6))):
+        # They ripen one after another and swing on their stalks, a little after the boughs.
+        b = ripe + 5 * i
+        size = come(t, (0, 0), (b, 0, "out"), (b + 9, 122), (b + 18, 92), (b + 27, 100), (END, 100))
+        swings = add(come(t, (0, 0), (b, -16, "out"), (b + 11, 13), (b + 22, -8), (b + 34, 4), (b + 46, 0), (END, 0)), t.live(sway(5, 1, -0.15 - 0.04 * i)))
+        at = deep(s, z).at
+        fr = [b, *range(b + 1, b + 48, 3), *range(b + 50, END, 8), END] if t.enters else slow
+        l = t.layer("acorn", tree, pivot=(x, y - 26), ip=b if t.enters else 0, d=B(lambda f, at=at, x=x, y=y: tuple(p - q for p, q in zip(at(f, x, y), (x, y))), fr),
+                    s=B(lambda f, size=size: (size(f),) * 2, fr), r=B(swings, fr))
+        acorn(l, x, y)
 
-    def flying(i, x, y, t0, life, to, colours, dark):
-        """A leaf torn off: it goes with the wind, turning, and comes down on the hill."""
-        def at(f):
-            q = (f - t0) / life
-            return lerp(x, to[0], q ** 0.8) + 16 * math.sin(q * 7 + i), lerp(y, to[1], q ** 1.7) + 9 * math.sin(q * 9 + i * 2)
-        l = t.layer("leaf", pivot=(0, 0), ip=t0, op=t0 + life, d=B(at, 4, t0, t0 + life), r=B(lambda f: 50 * i + 330 * (f - t0) / life * (1 if i % 2 else -1), 6, t0, t0 + life),
-                    s=B(lambda f: (100 * smooth((f - t0) / 5) * (1 - smooth((f - t0 - life + 9) / 9)),) * 2, 3, t0, t0 + life))
-        q = leaf(0, 13, 0, 27, 16)
-        l.stroke(q, dark, 7)
-        l.fill(q, colours[i % len(colours)])
-    rnd = random.Random(5)
-    for i in range(17):
-        x, y = 96 + 19 * i, 116 + 120 * rnd.random()
-        flying(i, x, y, round(gust + 1 + 0.5 * i), 22 + i % 4 * 2, (min(476, x + 86 + 50 * rnd.random()), 380 + 60 * rnd.random()), ("#ffb52e", "#ff8a1f", "#ffe169"), "#93390a")
-    for i in range(9):
-        # Petals, when it is in flower.
-        x, y = 110 + 38 * i, 130 + (i * 53) % 90
-        flying(i, x, y, bloom + 22 + (i * 5) % 16, 46, (x + 30, 400 + (i * 17) % 40), ("#ffd3e4", "#ffffff"), "#d8649a")
-    for i in range(13):
-        x = 70 + (i * 89) % 372
-        t0, y = snow - 4 + (i * 5) % 15, 30 + 190 * rnd.random()
-        mote(t, [(x, y), (x + 12, y + 80), (x - 4, y + 170)], t0, t0 + 25, 5 + i % 3, "#ffffff")
-    burst(t, None, (256, 210), 8, bloom - 3, lambda g, i: g.fill(ell(0, 0, 7 + i % 3 * 2), "#f4faff"), power=150, up=0.6, spread_=300, dur=26, fall=1.1, seed=3, stagger=0.3)
-    spark(t, 150, 108, 0, 34, parent=tree, dur=24)
-    spark(t, 330, 92, bloom + 18, 42, parent=tree)
-    spark(t, 200, 130, 148, 38, parent=tree, dur=32)
+    if t.enters:
+        # The blossom goes: a few petals drift down on both sides of the trunk.
+        for i, (x, y, to) in enumerate(((120, 190, (92, 440)), (188, 220, (160, 452)), (330, 214, (356, 448)), (396, 180, (428, 436)), (300, 250, (322, 462)), (96, 236, (60, 420)))):
+            t0, life = green + 4 + 4 * i, 48
+            l = t.layer("petal", pivot=(0, 0), ip=t0, op=t0 + life, r=B(lambda f, i=i: 60 * i + 150 * math.sin(0.09 * f + i), 6, t0, t0 + life),
+                        d=B(lambda f, x=x, y=y, to=to, t0=t0, i=i: (lerp(x, to[0], (f - t0) / 48) + 15 * math.sin(0.13 * (f - t0) + i), lerp(y, to[1], ((f - t0) / 48) ** 1.25)), 4, t0, t0 + life),
+                        s=B(lambda f, t0=t0: (100 * smooth((f - t0) / 6) * (1 - smooth((f - t0 - 38) / 10)),) * 2, 4, t0, t0 + life))
+            q = leaf(0, 12, 0, 25, 16)
+            l.stroke(q, "#d8649a", 6)
+            l.fill(q, ("#ffd3e4", "#ffffff")[i % 2])
+        spark(t, 154, 112, 128, 38, parent=tree, dur=40)
+    else:
+        spark(t, 150, 112, 20, 36, parent=tree, dur=44)
+        spark(t, 340, 100, 92, 36, parent=tree, dur=44)
 
 
 # ---- the lifebuoy --------------------------------------------------------------------------------------
