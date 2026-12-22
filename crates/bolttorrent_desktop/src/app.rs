@@ -223,6 +223,12 @@ pub struct AppView {
 }
 
 impl AppView {
+    /// Statistics as this window shows them.
+    #[cfg(test)]
+    pub fn stats_page(&self) -> Entity<StatsView> {
+        self.stats.clone()
+    }
+
     pub fn new(
         model: Entity<AppModel>,
         mica: bool,
@@ -291,6 +297,9 @@ impl AppView {
         let m = &model;
         let details = cx.new(|cx| DetailsView::new(m.clone(), cx));
         let stats = cx.new(|cx| StatsView::new(m.clone(), cx));
+        if offscreen {
+            stats.update(cx, |s, cx| s.off_screen(cx));
+        }
         let (d, s) = (details.clone(), stats.clone());
         let settings = cx.new(|cx| SettingsView::new(m.clone(), cx));
         let mut this = AppView {
@@ -729,7 +738,7 @@ impl Render for AppView {
                     .min_h_0()
                     .flex()
                     .flex_col()
-                    .child(self.stats.clone())
+                    .child(StatsView::page(&self.stats))
             });
             div()
                 .flex_1()
@@ -1005,6 +1014,8 @@ impl Render for AppView {
                 this
             })
             .child(layout)
+            // Right over the page they stand on: a trophy that moves draws itself, not the page.
+            .children((stats_open && ready && !remote).then(|| self.stats.read(cx).trophies()))
             // The drawer, when Tablo has no column for the details (the inspector hidden).
             .when(
                 look == Look::Tablo && !remote && !self.model.read(cx).tablo_panel_column(),
@@ -1233,7 +1244,11 @@ pub fn run(backend: Arc<dyn Backend>, mut o: RunOptions) -> i32 {
                     (display_id, WindowBounds::Windowed(bounds))
                 }
             };
+            let base = TitleBar::window_options();
             let options = WindowOptions {
+                // A window behind others is drawn half as often: one off screen is looked at in
+                // films and measured, as the one in front would be.
+                inactive_frame_interval: base.inactive_frame_interval.filter(|_| !o.offscreen),
                 display_id,
                 // `--offscreen`: created hidden and never activated; `sys` shows it parked
                 // and transparent, so automatic checks flash nothing on the user's screen.
@@ -1250,7 +1265,7 @@ pub fn run(backend: Arc<dyn Backend>, mut o: RunOptions) -> i32 {
                     ..TitleBar::title_bar_options()
                 }),
                 window_min_size: Some(size(px(min_w), px(min_h))),
-                ..TitleBar::window_options()
+                ..base
             };
             let (prefs, prefs_path, start) = (o.prefs, o.prefs_path, o.start.clone());
             #[cfg(target_os = "macos")]

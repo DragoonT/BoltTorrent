@@ -1482,7 +1482,7 @@ impl Render for ClassicView {
                 .min_h_0()
                 .flex()
                 .flex_col()
-                .child(self.stats.clone())
+                .child(StatsView::page(&self.stats))
                 .into_any_element()
         } else {
             let table = self.render_table(&f, window, cx);

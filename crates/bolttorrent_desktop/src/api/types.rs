@@ -940,7 +940,7 @@ pub use bolttorrent_services::{
 };
 
 /// The achievements («Награды»): their catalogue and rules live in bolttorrent_services.
-pub use bolttorrent_services::{Award, AwardGroup, AwardState, Tier, Unit};
+pub use bolttorrent_services::{Award, AwardGroup, AwardState, Metric, Tier, Unit};
 
 /// Intake's network extras (qBittorrent 5.3), as the engine keeps them.
 pub use bolttorrent_core::{BanRule, NetExtras, NetExtrasStatus, NetExtrasView};

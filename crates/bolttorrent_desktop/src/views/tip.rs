@@ -11,12 +11,13 @@
 
 use std::{
     cell::Cell,
+    rc::Rc,
     time::{Duration, Instant},
 };
 
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::{
-    AnyView, App, AppContext as _, Context, InteractiveElement as _, IntoElement, ParentElement as _, Pixels, Point, Render,
+    AnyView, App, AppContext as _, Bounds, Context, InteractiveElement as _, IntoElement, ParentElement as _, Pixels, Point, Render,
     SharedString, Styled as _, Window, div, px,
 };
 
@@ -73,13 +74,33 @@ pub fn tip_of<E: IntoElement>(
     move |window, cx| show(Tooltip::element(inside.clone()), window, cx)
 }
 
+/// `tip_of` for a big thing with words of its own at its foot: it comes under the whole of `at`,
+/// not over those words.
+pub fn tip_under<E: IntoElement>(
+    at: Rc<Cell<Bounds<Pixels>>>,
+    inside: impl Fn(&mut Window, &mut App) -> E + Clone + 'static,
+) -> impl Fn(&mut Window, &mut App) -> AnyView {
+    move |window, cx| {
+        let foot = (at.get().bottom() - window.mouse_position().y).as_f32() + 4.;
+        show_at(Tooltip::element(inside.clone()), foot.max(ARROW), window, cx)
+    }
+}
+
+/// The height of the pointer's arrow.
+const ARROW: f32 = 20.;
+
 fn show(t: Tooltip, window: &mut Window, cx: &mut App) -> AnyView {
+    show_at(t, ARROW, window, cx)
+}
+
+/// `down`: how far under the tip of the arrow it stands.
+fn show_at(t: Tooltip, down: f32, window: &mut Window, cx: &mut App) -> AnyView {
     if PRESSED.get().is_some_and(|was| !far(was, window.mouse_position())) {
         return cx.new(|_| gpui_kit::EmptyView).into();
     }
-    // Over the arrow (20 px of it) when it stands under the pointer; when the window ends there
+    // Over the arrow when it stands under the pointer; when the window ends there
     // GPUI turns it over, and it keeps the same air from the other side.
-    let inner = t.mt(px(20.)).mb(px(10.)).ml(px(2.)).build(window, cx);
+    let inner = t.mt(px(down)).mb(px(10.)).ml(px(2.)).build(window, cx);
     OUT.set(OUT.get() + 1);
     // Every view was just painted with no delay; once nobody reads any more they are painted
     // again with theirs, or a view that stands still would answer at once a minute later.

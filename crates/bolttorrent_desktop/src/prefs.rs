@@ -160,6 +160,8 @@ pub struct StatsPrefs {
     /// The period by its key ("30d"); `None` until one is picked: the page then takes the one
     /// its history fills.
     pub period: Option<String>,
+    /// The award (its key) whose arrival the page has shown: the next one comes with its scene.
+    pub award: Option<String>,
 }
 
 impl StatsPrefs {
@@ -168,6 +170,9 @@ impl StatsPrefs {
             m.insert("stats_flow".into(), self.flow.as_str().into());
             if let Some(period) = &self.period {
                 m.insert("stats_period".into(), period.as_str().into());
+            }
+            if let Some(award) = &self.award {
+                m.insert("stats_award".into(), award.as_str().into());
             }
         })
     }
@@ -462,6 +467,7 @@ impl Prefs {
             stats: StatsPrefs {
                 flow: key("stats_flow").and_then(Flow::parse).unwrap_or_default(),
                 period: key("stats_period").map(str::to_owned),
+                award: key("stats_award").map(str::to_owned),
             },
             charts: ChartPrefs {
                 tile: key("chart_span")
@@ -900,6 +906,7 @@ mod tests {
             let stats = StatsPrefs {
                 flow,
                 period: Some("7d".into()),
+                award: Some("ratio_5".into()),
             };
             stats.save_to(&file).unwrap();
             let text = std::fs::read_to_string(&file).unwrap();

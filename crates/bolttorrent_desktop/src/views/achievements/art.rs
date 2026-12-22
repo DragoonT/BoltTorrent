@@ -19,7 +19,7 @@ use std::{
 };
 
 use gpui_kit::{
-    App, Bounds, Corners, Div, Global, ParentElement as _, Pixels, RenderImage, Styled as _,
+    App, Bounds, Corners, Div, EntityId, Global, ParentElement as _, Pixels, RenderImage, Styled as _,
     Window, canvas, div, prelude::FluentBuilder as _, px,
 };
 
@@ -68,12 +68,40 @@ pub enum Place {
     /// A step of a family, under the big one.
     Step(Award),
     Toast(u64),
+    /// The big one of Statistics, by the page it is on (two windows may show the page), and one
+    /// in the row beside it (`stats::stage`).
+    Latest(EntityId),
+    Shelf(Award),
 }
 
 impl Place {
-    fn of_gallery(self) -> bool {
-        !matches!(self, Place::Toast(_))
+    fn room(self) -> Room {
+        match self {
+            Place::Panel | Place::Card(_) | Place::Step(_) => Room::Gallery,
+            Place::Latest(_) | Place::Shelf(_) => Room::Stats,
+            Place::Toast(_) => Room::Anywhere,
+        }
     }
+
+    /// One at a time and big: its own frame is its resting picture.
+    fn alone(self) -> bool {
+        matches!(self, Place::Panel | Place::Latest(_))
+    }
+
+    /// It lives for as long as its page is open: its calm loop is drawn once and kept (`Tape`).
+    /// A frame takes ten times less to unpack than to draw, a loop 180 px wide about 7 MB.
+    fn stays(self) -> bool {
+        matches!(self, Place::Latest(_))
+    }
+}
+
+/// Whose pictures they are: a room that nobody is in any more puts its own away (`put_away`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Room {
+    Gallery,
+    Stats,
+    /// The toasts': small, and kept.
+    Anywhere,
 }
 
 /// How long one act takes: the entrance, or one calm loop.
@@ -147,34 +175,112 @@ fn rest_after(tick: u32) -> u32 {
 
 /// A trophy at rest, `w` px wide and high.
 pub fn badge(award: Award, shown: Shown, w: f32) -> Div {
-    frame(award, shown, w, None)
+    let (key, look) = (key(award, shown), Look::of(shown));
+    layer(key, look, w, None, true)
 }
 
 /// A trophy at frame `tick` of its `Play`; None: at rest.
 pub fn playing(award: Award, shown: Shown, w: f32, place: Place, tick: Option<u32>) -> Div {
-    frame(award, shown, w, Some((place, tick)))
+    let (key, look) = (key(award, shown), Look::of(shown));
+    layer(key, look, w, Some((place, tick)), true)
 }
 
-fn frame(award: Award, shown: Shown, w: f32, play: Option<(Place, Option<u32>)>) -> Div {
-    let key = key(award, shown);
-    let (grey, seen) = match shown {
-        Shown::Earned => (false, 1.),
-        Shown::Locked => (true, UNEARNED),
-        Shown::Hidden => (false, VEILED),
+/// `playing`, for one who asks for the frames himself (`stats::stage`).
+pub fn still_or(award: Award, shown: Shown, w: f32, place: Place, tick: Option<u32>) -> Div {
+    let (key, look) = (key(award, shown), Look::of(shown));
+    layer(key, look, w, Some((place, tick)), false)
+}
+
+/// A trophy on its way: in its colours as high as it has come (`level`, 0 to 1), the rest of it
+/// in the shade. The very top stays there until it is earned. As with `still_or`, the frames are
+/// asked for by the caller.
+pub fn rising(award: Award, level: f32, w: f32, place: Place, tick: Option<u32>) -> Div {
+    let key = key(award, Shown::Earned);
+    // A trophy fills its square but for a narrow edge.
+    let lit = (w * (EDGE + (1. - 2. * EDGE) * level.clamp(0., NEARLY))).round();
+    let lit = if level > 0. { lit } else { 0. };
+    let part = |look: Look| layer(key, look, w, Some((place, tick)), false).absolute().left_0();
+    div()
+        .relative()
+        .flex_shrink_0()
+        .size(px(w))
+        .child(
+            div()
+                .absolute()
+                .top_0()
+                .left_0()
+                .w_full()
+                .h(px(w - lit))
+                .overflow_hidden()
+                .child(part(Look::SHADE).top_0()),
+        )
+        .child(
+            div()
+                .absolute()
+                .bottom_0()
+                .left_0()
+                .w_full()
+                .h(px(lit))
+                .overflow_hidden()
+                .child(part(Look::of(Shown::Earned)).bottom_0()),
+        )
+}
+
+/// The empty edge round a trophy, as a share of its square, and how high one not earned yet may
+/// come at most.
+const EDGE: f32 = 0.08;
+const NEARLY: f32 = 0.8;
+
+/// How a picture is laid on the page.
+#[derive(Clone, Copy)]
+struct Look {
+    grey: bool,
+    seen: f32,
+}
+
+impl Look {
+    /// The part of a trophy on its way that is not reached yet: its own colours, far from the
+    /// light.
+    const SHADE: Look = Look {
+        grey: false,
+        seen: 0.3,
     };
+
+    fn of(shown: Shown) -> Look {
+        let (grey, seen) = match shown {
+            Shown::Earned => (false, 1.),
+            Shown::Locked => (true, UNEARNED),
+            Shown::Hidden => (false, VEILED),
+        };
+        Look { grey, seen }
+    }
+}
+
+/// `asks`: a frame of a play asks for the next one.
+fn layer(
+    key: &'static str,
+    look: Look,
+    w: f32,
+    play: Option<(Place, Option<u32>)>,
+    asks: bool,
+) -> Div {
     let picture = canvas(
         |_, _, _| {},
         move |bounds: Bounds<Pixels>, (), window, cx| {
-            paint(key, grey, bounds, play, window, cx);
+            if asks && !cx.reduce_motion() && play.is_some_and(|(_, tick)| tick.is_some()) && near(bounds, window) {
+                window.request_animation_frame();
+            }
+            paint(key, look.grey, bounds, play, window, cx);
         },
     )
     .size_full();
     div()
         .flex_shrink_0()
         .size(px(w))
-        .when(seen < 1., |d| d.opacity(seen))
+        .when(look.seen < 1., |d| d.opacity(look.seen))
         .child(picture)
 }
+
 fn key(award: Award, shown: Shown) -> &'static str {
     match shown {
         Shown::Hidden => COVERED,
@@ -240,8 +346,8 @@ struct Shelf {
 struct Still {
     key: &'static str,
     side: u32,
-    /// Made for the gallery: put away after it closes.
-    gallery: bool,
+    /// Whoever it was made for.
+    room: Room,
 }
 
 /// A trophy that plays in one place.
@@ -257,6 +363,55 @@ struct Running {
     asked: Vec<u32>,
     /// Nothing else would draw the window again when a frame comes.
     waits: bool,
+    /// The frames of the calm loop drawn so far (`Place::stays`).
+    tape: Tape,
+}
+
+/// A calm loop, each frame of it folded small and laid after the last one.
+#[derive(Default)]
+struct Tape {
+    bytes: Vec<u8>,
+    /// Where a frame is, by its number in the loop.
+    at: HashMap<u32, std::ops::Range<usize>>,
+}
+
+impl Tape {
+    /// It grows by this much: a loop is 5 to 13 MB, and doubling would waste as much again.
+    const STEP: usize = 1 << 20;
+
+    fn add(&mut self, frame: u32, packed: &[u8]) {
+        if self.at.contains_key(&frame) {
+            return;
+        }
+        if self.bytes.capacity() - self.bytes.len() < packed.len() {
+            self.bytes.reserve_exact(packed.len().max(Self::STEP));
+        }
+        let from = self.bytes.len();
+        self.bytes.extend_from_slice(packed);
+        self.at.insert(frame, from..self.bytes.len());
+    }
+
+    fn frame(&self, frame: u32) -> Option<Vec<u8>> {
+        self.at.get(&frame).map(|at| self.bytes[at.clone()].to_vec())
+    }
+
+    fn full(&self) -> bool {
+        self.at.len() == ACT as usize
+    }
+}
+
+fn fold(picture: &RenderImage) -> Option<Vec<u8>> {
+    use std::io::Write as _;
+    let mut out = flate2::write::DeflateEncoder::new(Vec::new(), flate2::Compression::fast());
+    out.write_all(picture.as_bytes(0)?).ok()?;
+    out.finish().ok()
+}
+
+fn unfold(packed: &[u8], side: u32) -> Option<RenderImage> {
+    use std::io::Read as _;
+    let mut bytes = Vec::with_capacity(side as usize * side as usize * 4);
+    flate2::read::DeflateDecoder::new(packed).read_to_end(&mut bytes).ok()?;
+    render(bytes, side)
 }
 
 #[derive(Clone)]
@@ -271,6 +426,7 @@ impl Shelf {
     /// Lets go of the files nothing plays from.
     fn tidy(&mut self) {
         let playing: Vec<&str> = (self.running.values())
+            .filter(|r| !r.tape.full())
             .flat_map(|r| [r.key, entrance(r.key)])
             .collect();
         self.read.retain(|k, _| playing.contains(k));
@@ -297,7 +453,11 @@ fn read(name: &str) -> Option<Lottie> {
 }
 
 fn image(trophy: &Lottie, t: f32, side: u32) -> Option<RenderImage> {
-    let buffer = image::RgbaImage::from_raw(side, side, trophy.frame(t, side)?)?;
+    render(trophy.frame(t, side)?, side)
+}
+
+fn render(bytes: Vec<u8>, side: u32) -> Option<RenderImage> {
+    let buffer = image::RgbaImage::from_raw(side, side, bytes)?;
     Some(RenderImage::new(vec![image::Frame::new(buffer)]))
 }
 
@@ -399,13 +559,16 @@ fn run(
             ready: Vec::new(),
             asked: Vec::new(),
             waits: false,
+            tape: Tape::default(),
         };
         cx.default_global::<Shelf>().running.insert(place, fresh);
     }
-    // Both files are read as it comes: the calm loop follows without a wait.
+    // Both files are read as it comes: the calm loop follows without a wait. One that is on its
+    // tape whole needs none.
+    let whole = cx.default_global::<Shelf>().running.get(&place)?.tape.full();
     let files = [
         (tick.is_some_and(|t| t < ACT)).then(|| trophy(file(key, 0), cx)).flatten(),
-        trophy(key, cx),
+        (!whole).then(|| trophy(key, cx)).flatten(),
     ];
     let r = cx.default_global::<Shelf>().running.get_mut(&place)?;
     r.waits = tick.is_none() || r.shown.is_none();
@@ -421,13 +584,16 @@ fn run(
     // What is wanted and neither here nor on its way.
     let mut wanted = Vec::new();
     for t in tick..=tick + ahead {
-        let Some(file) = &files[usize::from(t >= ACT)] else {
+        let file = &files[usize::from(t >= ACT)];
+        let kept = r.tape.at.contains_key(&(t % ACT)) && t >= ACT;
+        if file.is_none() && !kept {
             continue;
-        };
+        }
         let here = |d: &Drawn| d.tick == t;
         if !r.shown.iter().chain(&r.ready).any(here) && !r.asked.contains(&t) {
             r.asked.push(t);
-            wanted.push((t, file.clone()));
+            let kept = if kept { r.tape.frame(t % ACT) } else { None };
+            wanted.push((t, file.clone(), kept));
         }
     }
 
@@ -447,18 +613,33 @@ fn run(
     for drawn in gone {
         cx.drop_image(drawn.picture, window.as_deref_mut());
     }
-    for (t, file) in wanted {
-        draw_ahead(place, file, key, side, t, cx);
+    for (t, file, kept) in wanted {
+        draw_ahead(place, (file, kept), key, side, t, cx);
     }
     picture
 }
 
-fn draw_ahead(place: Place, file: Arc<Lottie>, key: &'static str, side: u32, tick: u32, cx: &mut App) {
+/// `from`: the file the frame is in, and the frame itself where it was drawn before.
+fn draw_ahead(
+    place: Place,
+    from: (Option<Arc<Lottie>>, Option<Vec<u8>>),
+    key: &'static str,
+    side: u32,
+    tick: u32,
+    cx: &mut App,
+) {
     cx.spawn(async move |cx| {
+        let (file, kept) = from;
+        let keep = place.stays() && tick >= ACT && kept.is_none();
         let drawn = cx
             .background_executor()
-            .spawn(async move { image(&file, file.poster + (tick % ACT) as f32, side) })
+            .spawn(async move {
+                let again = kept.and_then(|kept| unfold(&kept, side));
+                let draw = || file.and_then(|f| image(&f, f.poster + (tick % ACT) as f32, side));
+                again.or_else(draw).map(Arc::new)
+            })
             .await;
+        let first = drawn.clone().filter(|_| keep);
         cx.update(|cx| {
             let running = &mut cx.default_global::<Shelf>().running;
             // Nobody waits for it any more: another trophy is there, or this one began again.
@@ -469,12 +650,27 @@ fn draw_ahead(place: Place, file: Arc<Lottie>, key: &'static str, side: u32, tic
                 return;
             };
             r.asked.retain(|t| *t != tick);
-            r.ready.extend(drawn.map(|p| Drawn {
-                tick,
-                picture: Arc::new(p),
-            }));
+            r.ready.extend(drawn.map(|picture| Drawn { tick, picture }));
             if r.waits {
                 cx.refresh_windows();
+            }
+        });
+        // Shown first, folded after.
+        let Some(first) = first else {
+            return;
+        };
+        let packed = cx
+            .background_executor()
+            .spawn(async move { fold(&first) })
+            .await;
+        cx.update(|cx| {
+            let shelf = cx.default_global::<Shelf>();
+            let r = shelf.running.get_mut(&place).filter(|r| (r.key, r.side) == (key, side));
+            if let Some((r, packed)) = r.zip(packed) {
+                r.tape.add(tick % ACT, &packed);
+                if r.tape.full() {
+                    shelf.tidy();
+                }
             }
         });
     })
@@ -496,14 +692,14 @@ fn picture(
     let rest = Still {
         key,
         side,
-        gallery: play.is_some_and(|(place, _)| place.of_gallery()),
+        room: play.map_or(Room::Anywhere, |(place, _)| place.room()),
     };
     match play {
         Some((place, Some(tick))) if tick < ACT => run(place, key, side, Some(tick), window, cx),
         // The panel's is big and there is one at a time: its own frame is its resting picture.
-        // Before the first one is drawn, the card's stands in for it.
-        Some((Place::Panel, tick)) => {
-            run(Place::Panel, key, side, tick, window, cx).or_else(|| {
+        // Before the first one is drawn, the card's stands in for it. So is that of Statistics.
+        Some((place, tick)) if place.alone() => {
+            run(place, key, side, tick, window, cx).or_else(|| {
                 let stills = &cx.default_global::<Shelf>().stills;
                 (stills.iter())
                     .filter(|(s, _)| s.key == key)
@@ -528,15 +724,15 @@ fn picture(
     }
 }
 
-/// The gallery is closed: its pictures leave the memory and the sprite atlas. Small ones made
-/// for a toast or the Statistics stay.
-pub fn put_away(cx: &mut App) {
+/// Nobody is in the room any more: its pictures leave the memory and the sprite atlas. Small
+/// ones made for a toast stay.
+pub fn put_away(room: Room, cx: &mut App) {
     let shelf = cx.default_global::<Shelf>();
     let places: Vec<Place> = (shelf.running.keys().copied())
-        .filter(|p| p.of_gallery())
+        .filter(|p| p.room() == room)
         .collect();
     let stills: Vec<Made<RenderImage>> = (shelf.stills)
-        .extract_if(|s, _| s.gallery)
+        .extract_if(|s, _| s.room == room)
         .map(|(_, made)| made)
         .collect();
     for place in places {
@@ -548,12 +744,12 @@ pub fn put_away(cx: &mut App) {
     cx.default_global::<Shelf>().tidy();
 }
 
-/// How many pictures and running trophies the gallery holds.
+/// How many pictures and running trophies a room holds.
 #[cfg(test)]
-pub fn held(cx: &mut App) -> usize {
+pub fn held(room: Room, cx: &mut App) -> usize {
     let shelf = cx.default_global::<Shelf>();
-    shelf.stills.keys().filter(|s| s.gallery).count()
-        + shelf.running.keys().filter(|p| p.of_gallery()).count()
+    shelf.stills.keys().filter(|s| s.room == room).count()
+        + shelf.running.keys().filter(|p| p.room() == room).count()
 }
 
 /// The place of a picture `side` device pixels wide, moved by less than one so that each of its
@@ -565,6 +761,12 @@ fn whole_pixels(bounds: Bounds<Pixels>, side: u32, scale: f32) -> Bounds<Pixels>
         gpui_kit::point(whole(bounds.origin.x), whole(bounds.origin.y)),
         gpui_kit::size(w, w),
     )
+}
+
+/// In sight, or one screen away from it.
+fn near(bounds: Bounds<Pixels>, window: &Window) -> bool {
+    let sight = window.content_mask().bounds;
+    sight.dilate(sight.size.height).intersects(&bounds)
 }
 
 fn paint(
@@ -581,14 +783,10 @@ fn paint(
         return;
     }
     // A card far down the gallery waits for its picture until the list comes near it.
-    let sight = window.content_mask().bounds;
-    if !sight.dilate(sight.size.height).intersects(&bounds) {
+    if !near(bounds, window) {
         return;
     }
     let play = play.map(|(place, tick)| (place, tick.filter(|_| !cx.reduce_motion())));
-    if let Some((_, Some(_))) = play {
-        window.request_animation_frame();
-    }
     if let Some(picture) = picture(key, side, play, Some(window), cx) {
         let bounds = whole_pixels(bounds, side, scale);
         let _ = window.paint_image(bounds, bounds, Corners::default(), picture, 0, grey);
@@ -723,6 +921,11 @@ mod tests {
 
     const SIDE: u32 = 40;
 
+    /// The big one of a page of Statistics.
+    fn latest() -> Place {
+        Place::Latest(EntityId::from(7))
+    }
+
     /// A frame of a play as it is in the files.
     fn frame(key: &'static str, tick: u32) -> Option<Vec<u8>> {
         let t = read(file(key, tick)).unwrap();
@@ -737,6 +940,7 @@ mod tests {
     fn a_play_goes_on_without_a_gap(cx: &mut gpui_kit::TestAppContext) {
         for (place, key) in [
             (Place::Panel, "ratio_5"),
+            (latest(), "ratio_5"),
             (Place::Toast(7), "ratio_5"),
             (Place::Card(Award::Hush), "hush"),
         ] {
@@ -765,12 +969,49 @@ mod tests {
             }
             shown((place, None), key, cx);
         }
-        // Only the panel keeps a picture of its own at rest.
-        let left: Vec<Place> = cx.update(|cx| {
+        // Only the big ones keep a picture of their own at rest.
+        let left: std::collections::HashSet<Place> = cx.update(|cx| {
             let running = &cx.default_global::<Shelf>().running;
             running.keys().copied().collect()
         });
-        assert_eq!(left, [Place::Panel]);
+        assert_eq!(left, [Place::Panel, latest()].into());
+    }
+
+    /// The large one of Statistics lives on: from its second loop on its frames are unpacked,
+    /// not drawn, and are the same to the last byte. Nobody else keeps them, and they go with
+    /// the room.
+    #[gpui_kit::test]
+    fn a_long_life_is_drawn_once(cx: &mut gpui_kit::TestAppContext) {
+        let key = "hush";
+        let kept = |place: Place, cx: &mut gpui_kit::TestAppContext| {
+            cx.update(|cx| {
+                let r = &cx.default_global::<Shelf>().running[&place];
+                (r.tape.at.len(), r.tape.bytes.len())
+            })
+        };
+        for place in [latest(), Place::Panel] {
+            for tick in ACT..ACT * 2 + 1 {
+                shown((place, Some(tick)), key, cx);
+            }
+        }
+        let (count, bytes) = kept(latest(), cx);
+        assert_eq!(count, ACT as usize);
+        assert!(bytes < count * (SIDE * SIDE * 4) as usize * 2 / 3, "{bytes}");
+        assert_eq!(kept(Place::Panel, cx).0, 0);
+        // On its tape whole it needs no file any more.
+        cx.update(|cx| {
+            forget(Place::Panel, None, cx);
+            cx.default_global::<Shelf>().tidy();
+            assert!(cx.default_global::<Shelf>().read.is_empty());
+        });
+        for tick in ACT * 2 + 1..ACT * 2 + 12 {
+            let now = shown((latest(), Some(tick)), key, cx);
+            assert!(now == frame(key, tick), "at {tick}");
+        }
+        cx.update(|cx| {
+            put_away(Room::Stats, cx);
+            assert_eq!(held(Room::Stats, cx), 0);
+        });
     }
 
     /// It comes out of nothing: no resting picture shows for a moment before the entrance.
@@ -837,10 +1078,10 @@ mod tests {
                 shown(play, "hush", cx);
             }
         }
-        cx.update(put_away);
+        cx.update(|cx| put_away(Room::Gallery, cx));
         cx.update(|cx| {
             let shelf = cx.default_global::<Shelf>();
-            assert!(shelf.stills.keys().all(|s| !s.gallery));
+            assert!(shelf.stills.keys().all(|s| s.room != Room::Gallery));
             assert!(shelf.running.keys().eq([&Place::Toast(1)]));
             // Both its acts are kept as long as it plays.
             let read: std::collections::HashSet<_> = shelf.read.keys().copied().collect();

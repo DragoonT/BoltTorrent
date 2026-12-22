@@ -72,6 +72,10 @@ items into the signed update file. -->
 
 ### Easier
 
+- Awards have a card of their own in Statistics, right under the chart. The newest one stands large: its trophy arrives
+  with its scene the first time you see it, then lives calmly. Beside it are the earlier ones and the next ones, which
+  fill with colour as you get closer and say what is left: “1 day to go”, “78 copies to go”. Point at a trophy to wake
+  it and read what it is for, click it to find it among all the awards.
 - Every award has a new trophy animation in two parts. When you earn an award or open it, its trophy arrives with a
   short scene of its own; after that it stays calm and moves only a little for as long as you look at it. Point at a
   trophy in the list and it comes alive too. Several trophies, such as the owl, the chest and the cake, are drawn anew.

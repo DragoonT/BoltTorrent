@@ -507,7 +507,7 @@ impl AchievementsView {
             cx.background_executor().timer(KEEP).await;
             let _ = this.update(cx, |this, cx| {
                 if !this.drawn {
-                    art::put_away(cx);
+                    art::put_away(art::Room::Gallery, cx);
                 }
             });
         })
