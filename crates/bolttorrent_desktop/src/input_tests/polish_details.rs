@@ -327,3 +327,29 @@ fn what_moves_the_files_waits_for_a_word(cx: &mut TestAppContext) {
     assert!(ask.bottom() <= foot.top(), "{ask:?} lies under the foot {foot:?}");
     assert!(!at_the_engine(&mut w, &other).auto_tmm, "not before the word");
 }
+
+/// Nine files are read at a glance: one line over them, the first of them right under it, and no
+/// box to look through them with. Its tick takes them all and lets them all go.
+#[gpui_kit::test]
+fn the_files_begin_at_the_top(cx: &mut TestAppContext) {
+    let mut w = plain(cx, Look::Tablo);
+    let h = overview(&mut w, "Kdenlive");
+    w.update_model(|m, cx| m.open_details(Some(h), Some(DetailsTab::Files), cx));
+    w.tick_until("the files are drawn", |w| w.drawn("ft-all") && w.drawn("dt-playlist"));
+    let tabs = w.cx.debug_bounds("panel-tab-Files").unwrap();
+    let bar = w.cx.debug_bounds("ft-all").unwrap();
+    assert!(bar.bottom() - tabs.bottom() < gpui_kit::px(50.), "{tabs:?} {bar:?}");
+    let filter = |w: &mut Win| {
+        let of = |(_, p): &(super::TextBox, String)| p == "Find a file" || p == "Найти файл";
+        w.boxes_on_screen().iter().any(of)
+    };
+    assert!(!filter(&mut w));
+    // Out of the nine, none; the change waits for its button at the foot.
+    w.click_at("ft-all");
+    w.frames(1);
+    assert!(w.drawn("dt-apply"), "the change is offered");
+    w.click_at("ft-all");
+    w.frames(1);
+}
+
+/

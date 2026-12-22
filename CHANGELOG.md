@@ -28,6 +28,8 @@ items into the signed update file. -->
 - Options of a torrent save by themselves: a choice at once, a box on Enter or when you leave it, and a tick says so. Esc
   puts back what was there. Before, a category picked without “Save” was lost when you clicked another torrent. A category
   that would move the files asks first and says where to. What does not apply to a torrent is not offered.
+- The Files page of a torrent begins with the files: one line over them ticks all of them or none, orders them and opens
+  the playlist. The box to find a file comes when there are 20 or more.
 
 ### Fixed
 
