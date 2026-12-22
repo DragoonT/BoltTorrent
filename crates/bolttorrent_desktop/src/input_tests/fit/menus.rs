@@ -2,8 +2,6 @@
 //! right button, an arrow or three dots and the words of the bars with the left one, and what
 //! comes up is looked at with the same rules.
 
-use gpui_kit::MouseButton;
-
 use super::*;
 
 /// The marks on a button that opens a list.

@@ -426,6 +426,17 @@ impl Reader {
             height |= l.at.t + SLACK < l.clip.t || l.at.b > l.clip.b + SLACK;
         }
         let seen: Vec<usize> = rows.iter().flatten().map(|l| l.g.nth).collect();
+        // The first letter that does not show would have begun in sight: its line was wrapped
+        // there, be it in the middle of a word (an address), and the next one is hidden.
+        let mut wrapped = false;
+        // The same above the first letter that shows: the line before it is hidden by the top edge.
+        let first = rows.iter().flatten().min_by_key(|l| l.g.nth);
+        let above = first.is_some_and(|l| {
+            let prev = self.letters.inked(text).into_iter().rfind(|(nth, _)| *nth < l.g.nth);
+            prev.is_some_and(|(_, g)| {
+                l.start() + g.x + g.ink[2] > l.clip.l + 0.5 && l.base() - text.size * 2. < l.clip.t
+            })
+        });
         for (nth, g) in self.letters.inked(text) {
             if seen.contains(&nth) {
                 continue;
@@ -435,6 +446,10 @@ impl Reader {
             let before = rows.iter().flatten().filter(|l| l.g.nth < nth).min_by_key(near);
             let after = rows.iter().flatten().filter(|l| l.g.nth > nth).min_by_key(near);
             let Some(l) = before.or(after) else { continue };
+            if above && before.is_none() {
+                height = true;
+                continue;
+            }
             let x = l.start() + g.x;
             let (l0, r0) = (x + g.ink[0], x + g.ink[2]);
             let past = (l.clip.l - l0).max(r0 - l.clip.r);
@@ -447,7 +462,8 @@ impl Reader {
             let word = text.text.chars().nth(nth.saturating_sub(1)).is_some_and(char::is_whitespace)
                 || self.word_starts_past(text, nth, l);
             let next = l.base() + text.size * 1.2;
-            if word && after.is_none() && next > l.clip.b {
+            wrapped |= after.is_none() && l0 < l.clip.r - 0.5;
+            if (word || wrapped) && after.is_none() && next > l.clip.b {
                 height = true;
             } else {
                 side = side.max(past);

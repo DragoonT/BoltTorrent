@@ -15,7 +15,8 @@
 //! `tools/gpui-shots.ps1`. So give a new dialog its `--open` name (`cli.rs`,
 //! `AppModel::apply_start`), as the pictures need anyway; a state of a view that has no name of
 //! its own (a filled list, an error) is one line in that table. Close a dialog in
-//! `AppModel::close_all_dialogs`: its scenes share a window. `every_dialog_has_a_name` fails
+//! `AppModel::close_all_dialogs`: its scenes share a window. What only a press opens (a dialog of
+//! the remote page, the question about a file) is one line of `PRESSED` in `fit/scenes.rs`. `every_dialog_has_a_name` fails
 //! while a view drawn over the window cannot be opened so. Menus need nothing: `the_menus_fit`
 //! presses whatever opens one.
 //!
@@ -41,7 +42,7 @@ use std::{
     },
 };
 
-use gpui_kit::{AnyWindowHandle, HeadlessAppContext, TestDispatcher};
+use gpui_kit::{AnyWindowHandle, HeadlessAppContext, MouseButton, TestDispatcher};
 
 use super::*;
 use crate::{
@@ -268,6 +269,48 @@ impl Glass {
             let own = own.unwrap_or_else(|| panic!("«{}» opened no window", scene.0));
             self.own = Some(VisualTestContext::from_window(own, &self.w.cx));
         }
+        self.press_all();
+    }
+
+    /// The presses of the scene (`scenes::PRESSED`), in a window high enough for all of it.
+    fn press_all(&mut self) {
+        let scene = self.scene.clone();
+        if scene.presses().next().is_none() {
+            return;
+        }
+        // Classic's pane too: its lines are pressed where they are drawn.
+        let pane = self.w.update_model_ret(|m, _| std::mem::replace(&mut m.prefs.layout.classic.pane_h, 1200.));
+        self.resize(Pane::of(&scene).sizes()[0]);
+        self.frames(3);
+        for step in scene.presses() {
+            let (button, what) = match step.strip_prefix('^') {
+                Some(rest) => (MouseButton::Right, rest),
+                None => (MouseButton::Left, step),
+            };
+            let at = match what.strip_prefix('=') {
+                Some(words) => loop {
+                    let f = self.frame();
+                    let said = self.words();
+                    let is = |t: &&scene::Shown| {
+                        t.cut.is_none()
+                            && (t.text.as_ref() == words
+                                || said.said.get(t.text.as_ref()).is_some_and(|s| s.en == words))
+                    };
+                    // A menu lies over what has the same words.
+                    let found = f.texts.iter().filter(is).max_by_key(|t| t.order).map(|t| t.rows[0].at.middle());
+                    if found.is_some() || !self.w.read(|m| m.modal_open()) || !self.page_down() {
+                        break found;
+                    }
+                },
+                None => self.cx().debug_bounds(what.to_owned().leak()).map(|b| b.center()),
+            };
+            let at = at.unwrap_or_else(|| panic!("«{}»: nothing on screen to press as {step}", scene.0));
+            self.cx().simulate_mouse_move(at, None, Modifiers::none());
+            self.cx().simulate_mouse_down(at, button, Modifiers::none());
+            self.cx().simulate_mouse_up(at, button, Modifiers::none());
+            self.frames(3);
+        }
+        self.w.update_model(|m, _| m.prefs.layout.classic.pane_h = pane);
     }
 
     /// The window the scene is in.
@@ -297,6 +340,32 @@ impl Glass {
     fn frame(&mut self) -> Frame {
         self.cx().update(|window, _| window.render_to_image()).unwrap();
         self.reader.frame.borrow().clone()
+    }
+
+    /// A page down in the dialog; false at its end. A card is no higher than it needs to be, not
+    /// even in a window without an end: Settings are read page after page.
+    fn page_down(&mut self) -> bool {
+        let before = self.frame().print();
+        let page = self.size.h.min(900.) * 0.45;
+        self.wheel(gpui_kit::point(px(self.size.w * 0.6), px(self.size.h * 0.5)), 0., -page);
+        self.frame().print() != before
+    }
+
+    /// What is wrong further down in the dialog, if one is open.
+    fn faults_below(&mut self) -> Vec<Fault> {
+        let mut out = Vec::new();
+        if self.own.is_some() || !self.w.read(|m| m.modal_open()) {
+            return out;
+        }
+        let mut pages = 0;
+        while pages < 40 && self.page_down() {
+            out.extend(self.faults());
+            pages += 1;
+        }
+        if pages > 0 {
+            self.wheel(gpui_kit::point(px(self.size.w * 0.6), px(self.size.h * 0.5)), 0., 60_000.);
+        }
+        out
     }
 
     /// The words said so far: they are put in order only when there are new ones.
@@ -544,6 +613,10 @@ fn walk(scenes: &[Scene]) -> Vec<String> {
                     break;
                 }
                 out.extend(g.faults().into_iter().map(|x| (size, x.to_string())));
+                // The low window lays the lines out as the high one does.
+                if i != 1 {
+                    out.extend(g.faults_below().into_iter().map(|x| (size, x.to_string())));
+                }
             }
             found.lock().unwrap().insert((n, lang.as_str()), out);
         }

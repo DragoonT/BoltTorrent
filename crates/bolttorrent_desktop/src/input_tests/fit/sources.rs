@@ -16,6 +16,9 @@ use crate::i18n::Lang;
 /// comes, and a row of the list may shorten it. The details have it whole.
 const SENTENCES_OF_THE_ENGINE: [&str; 2] = ["fn whole_text(", "fn ru_part("];
 
+/// Names in the sentences: a peer's client is one too, and a row may shorten it.
+const NAMES: [&str; 1] = ["qBittorrent"];
+
 /// The words of a language, and what was asked of them before.
 #[derive(Default)]
 pub struct Dictionary {
@@ -215,7 +218,7 @@ fn around_the_braces(literal: &str) -> Vec<String> {
         }
     }
     let words = out.into_iter().map(|s| s.trim().to_owned());
-    words.filter(|s| s.chars().any(char::is_alphabetic)).collect()
+    words.filter(|s| s.chars().any(char::is_alphabetic) && !NAMES.contains(&s.as_str())).collect()
 }
 
 #[test]
