@@ -13,8 +13,9 @@
 .flat .tour-win { will-change: auto; border-radius: 14px; box-shadow: var(--high); }
 .apart .tour-win { cursor: pointer; }
 .glass { position: absolute; inset: 0; border-radius: inherit; overflow: hidden; }
-.glass .win { position: absolute; left: 0; top: 0; border-radius: 0; opacity: 0; visibility: hidden; transition: opacity .2s, visibility .2s; }
-.glass .win.on { opacity: 1; visibility: visible; }
+/* The next view comes up over the last one, which stays whole until it is covered */
+.glass .win { position: absolute; left: 0; top: 0; border-radius: 0; opacity: 0; visibility: hidden; transition: opacity 0s .2s, visibility 0s .2s; }
+.glass .win.on { z-index: 1; opacity: 1; visibility: visible; transition: opacity .2s; }
 .tour .d path { vector-effect: non-scaling-stroke; }
 
 .hero { position: absolute; inset: 0; padding: 3rem calc(var(--m) + var(--pad)) 2.75rem; display: flex; flex-direction: column; justify-content: space-between; align-items: flex-start; pointer-events: none; }
@@ -39,8 +40,8 @@
 .col { position: absolute; left: calc(var(--m) + var(--pad)); top: 0; bottom: 0; width: calc(3 * var(--col) - 2 * var(--pad)); display: flex; flex-direction: column; justify-content: center; gap: 1.5rem; }
 .say { font-size: 2.375rem; line-height: 1.24; letter-spacing: -.026em; font-weight: 500; text-wrap: pretty; }
 .notes { display: grid; }
-.notes p { grid-area: 1 / 1; opacity: 0; visibility: hidden; transition: opacity .2s; color: var(--grey); max-width: 26rem; }
-.notes p.on { opacity: 1; visibility: visible; }
+.notes p { grid-area: 1 / 1; opacity: 0; visibility: hidden; transition: opacity .1s, visibility 0s .1s; color: var(--grey); max-width: 26rem; }
+.notes p.on { opacity: 1; visibility: visible; transition: opacity .2s .08s; }
 /* Where the window goes on under the words, the sheet ends in a soft edge, not in a cut */
 .cut { position: absolute; top: 0; bottom: 0; width: 2rem; background: linear-gradient(90deg, var(--paper), color-mix(in srgb, var(--paper) 0%, transparent)); opacity: 0; transition: opacity .2s; }
 .cut.on { opacity: 1; }

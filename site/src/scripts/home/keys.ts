@@ -1,7 +1,7 @@
 // Seven keys that lock each other, as on a tape deck. The pressed one shows its job in the real window. 1 to 7 on the keyboard press them too.
 import { fill, get } from '../../app/lazy';
 import { boxOf, drop, find, lift } from '../../app/part';
-import { $, $$, narrow, onScreen, still } from '../util';
+import { $, $$, narrow, onScreen, wipe } from '../util';
 
 export function keys(root: HTMLElement) {
   const all = $$<HTMLButtonElement>('.key', root), panes = $$('.job', root), pics = $$('.job-pic', root);
@@ -17,11 +17,11 @@ export function keys(root: HTMLElement) {
     if (i !== now) {
       const old = pics[now], pic = pics[i];
       all.forEach((b, k) => { b.setAttribute('aria-selected', String(k === i)); b.tabIndex = k === i ? 0 : -1; });
-      panes.forEach((p, k) => { p.hidden = k !== i; });
+      panes.forEach((p, k) => { p.hidden = k !== i; }); void wipe(panes[i], { ms: 260 });
       pics.forEach((p) => p.classList.remove('under'));
       old.classList.remove('on'); old.classList.add('under'); pic.classList.add('on'); drop(win(i)); const last = now; now = i;
       const land = () => { drop(win(last)); light(i); };
-      void fill(win(i)).catch(() => {}).then(() => near(i)).then(() => (still.matches ? undefined : pic.animate({ clipPath: ['inset(0 0 100% 0 round 1rem)', 'inset(0 round 1rem)'] }, { duration: 260, easing: 'cubic-bezier(.3,0,.1,1)' }).finished)).then(land, land);
+      void fill(win(i)).catch(() => {}).then(() => near(i)).then(() => wipe(pic, { ms: 260, tight: true })).then(land, land);
     }
     if (focus) all[i].focus();
   }
