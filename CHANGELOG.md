@@ -243,6 +243,12 @@ items into the signed update file. -->
 - When a .torrent can't be created, the reason is said in your language.
 - The list no longer shows through the area for dropped files.
 - The big figures of the Statistics window of its own are set as in the main window.
+- With “Delete with files” chosen for the share limit, a press on 1×, 2× or 3×, or on “General”, no longer deletes a
+  finished download at once. If it is past that limit already, you are asked first: which one or how many, and how
+  much. The same in “Category, tags, limits”.
+- Enter no longer presses “Delete” where the files could not be brought back. Press the button itself.
+- If the VPN drops while BoltTorrent is busy with a long command, seeding through it stops at once, not after that
+  command.
 
 ## 2.6.0 — 2026-12-22
 
