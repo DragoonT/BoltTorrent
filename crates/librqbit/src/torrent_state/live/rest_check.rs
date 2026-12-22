@@ -30,6 +30,8 @@ use super::{FLUSH_BITV_EVERY_BYTES, TorrentStateLive};
 pub(super) struct RestCheck {
     progress: CheckProgress,
     running: AtomicBool,
+    /// It is to stand aside before the next piece (issue #42).
+    aside: AtomicBool,
     /// Bytes to read, once it is known how many.
     total: AtomicU64,
 }
@@ -39,6 +41,7 @@ impl RestCheck {
         Self {
             progress: CheckProgress::new(files),
             running: AtomicBool::new(false),
+            aside: AtomicBool::new(false),
             total: AtomicU64::new(0),
         }
     }
@@ -68,6 +71,7 @@ impl TorrentStateLive {
         if !waits || self.rest.running.swap(true, Ordering::AcqRel) {
             return false;
         }
+        self.rest.aside.store(false, Ordering::Release);
         self.rest.progress.restart();
         self.rest.total.store(0, Ordering::Relaxed);
         let ends = Ends(self.clone());
@@ -91,6 +95,13 @@ impl TorrentStateLive {
             },
         );
         true
+    }
+
+    /// BoltTorrent (issue #42): the check of the rest makes room for a check of chosen files: it
+    /// ends before its next piece. What it has read stays read, and the next one goes on from
+    /// there.
+    pub(crate) fn rest_stands_aside(&self) {
+        self.rest.aside.store(true, Ordering::Release);
     }
 
     /// The pieces not read yet and how far their check is; None when there are none.
@@ -127,7 +138,12 @@ impl TorrentStateLive {
             .claimed_pieces();
         if !claimed.is_empty() {
             self.rest.progress.set_phase(CheckPhase::Sample);
-            if self.sample_is_whole().await? {
+            let whole = self.sample_is_whole().await?;
+            if self.rest.aside.load(Ordering::Acquire) {
+                // Half a sample decides nothing: the next one starts over.
+                return Ok(());
+            }
+            if whole {
                 self.settle_unread(&claimed, true)?;
             } else {
                 warn!(
@@ -157,6 +173,9 @@ impl TorrentStateLive {
                 .get_chunks()?
                 .next_unknown_piece();
             let Some(piece) = next else { break };
+            if self.rest.aside.load(Ordering::Acquire) {
+                return Ok(());
+            }
             self.rest.progress.read_at(self.lengths.piece_offset(piece));
             let there = self
                 .shared
@@ -187,6 +206,9 @@ impl TorrentStateLive {
         let count = u32::try_from(sample.len()).unwrap_or(u32::MAX);
         self.rest.total.store(u64::from(count), Ordering::Relaxed);
         for (done, piece) in (0..).zip(&sample) {
+            if self.rest.aside.load(Ordering::Acquire) {
+                break;
+            }
             let position = self.lengths.piece_offset(*piece);
             self.rest.progress.sample_at(done, count, position);
             let whole = self
@@ -282,7 +304,7 @@ impl TorrentStateLive {
     /// Tells the connected peers of pieces that were on the disk all along. One by one and not
     /// through the channel of the downloaded ones: it holds a few, and a slow peer would miss
     /// the others. One that connects now gets them in our bitfield.
-    fn tell_peers(&self, pieces: &[ValidPieceIndex]) {
+    pub(super) fn tell_peers(&self, pieces: &[ValidPieceIndex]) {
         if self.shared.options.disable_upload() {
             return;
         }

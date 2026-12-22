@@ -12,7 +12,9 @@ use crate::{
     type_aliases::{BF, BS, FileInfos, FilePriorities},
 };
 
+mod asked;
 mod unread;
+pub(crate) use asked::Found;
 pub use unread::Unread;
 pub(crate) use unread::no_pieces;
 
@@ -56,6 +58,10 @@ pub struct ChunkTracker {
     // BoltTorrent (issue #32): the pieces that wait for their check, in neither `have` nor
     // `queue_pieces`. None when every piece is known to be here or missing.
     unread: Option<Unread>,
+
+    // BoltTorrent (issue #42): the pieces we lack that a check of chosen files is about to read
+    // (`asked.rs`): in neither `have` nor `queue_pieces` until it has.
+    held: Option<BF>,
 }
 
 #[derive(Default, Debug, PartialEq, Eq, Clone, Copy)]
@@ -198,6 +204,7 @@ impl ChunkTracker {
             piece_order: PieceOrder::default(),
             edge_pieces: Vec::new(),
             unread: None,
+            held: None,
         };
         ct.recalculate_per_file_bytes(file_infos);
         ct.hns = ct.calc_hns();
@@ -316,6 +323,7 @@ impl ChunkTracker {
             .map(|r| *r)
             .unwrap_or_default()
             || self.is_unread(index)
+            || self.is_held(index)
         {
             return;
         }
