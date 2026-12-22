@@ -17,6 +17,9 @@ items into the signed update file. -->
 
 ### Fixed
 
+- “Move up in queue”, “Move down in queue” and Alt+↑ / Alt+↓ move a download by one place again. Once some downloads
+  had finished they left it where it was or sent it to the end of the queue.
+
 ## 2.6.0
 
 ### New

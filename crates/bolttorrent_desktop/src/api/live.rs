@@ -1053,6 +1053,8 @@ fn convert_snapshot(
         },
     };
     let settings = &s.settings;
+    let mut torrents: Vec<Torrent> = s.torrents.iter().map(|t| torrent(t, content(t))).collect();
+    crate::views::list::queue::settle(&mut torrents);
     Snapshot {
         link,
         intake_link,
@@ -1062,7 +1064,7 @@ fn convert_snapshot(
             up_since_unix: s.air_reach.up_since_unix,
             hours: s.air_reach.hours,
         },
-        torrents: s.torrents.iter().map(|t| torrent(t, content(t))).collect(),
+        torrents,
         up_bps: s.total_up_speed_bps,
         down_bps: s.total_down_speed_bps,
         notice: s.notice.clone(),
@@ -1801,6 +1803,31 @@ mod tests {
             (7200, 400, Some(3))
         );
         assert_eq!(converted.air_reach.hours, source.air_reach.hours);
+    }
+
+    /// The engine's ranks have gaps where downloads finished; the window counts the places the
+    /// engine's own `move_in_queue` takes.
+    #[test]
+    fn places_in_the_queue_have_no_gaps_of_finished_downloads() {
+        let mut source = core::Snapshot::empty("");
+        for (name, finished, queue_pos) in [
+            ("done", true, None),
+            ("done too", true, None),
+            ("next", false, Some(2)),
+            ("last", false, Some(5)),
+        ] {
+            source.torrents.push(core::TorrentRow {
+                name: name.into(),
+                kind: core::Kind::Intake,
+                state: core::SeedState::Queued,
+                finished,
+                queue_pos,
+                ..Default::default()
+            });
+        }
+        let got = convert_snapshot(&source, 0, (true, true), "", |_| "video");
+        let places: Vec<_> = got.torrents.iter().map(|t| t.queue_pos).collect();
+        assert_eq!(places, [None, None, Some(0), Some(1)]);
     }
 
     /// The web interface asks to quit: the window is told, and goes on hearing from the engine

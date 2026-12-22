@@ -2166,30 +2166,33 @@ impl State {
 
     fn snap(&self) -> Snapshot {
         let last = |a: &Vec<f64>| a.last().copied().unwrap_or(0.0) as u64;
+        let mut torrents: Vec<Torrent> = self
+            .torrents
+            .iter()
+            .map(|t| {
+                let mut s = t.t.clone();
+                s.limits_hit = limits::hits(&s, self.settings.share.match_all);
+                if !self.live(s.kind)
+                    && matches!(
+                        s.state,
+                        StateName::Seeding | StateName::Downloading | StateName::Checking
+                    )
+                {
+                    s.state = match s.kind {
+                        Kind::Air => StateName::WaitingAdapter,
+                        Kind::Intake => StateName::WaitingNetwork,
+                    };
+                }
+                s
+            })
+            .collect();
+        // As `live.rs`: a download that finished leaves a gap in the demo's queue too.
+        crate::views::list::queue::settle(&mut torrents);
         Snapshot {
             link: self.link.clone(),
             intake_link: self.intake_link.clone(),
             air_reach: self.air_reach(),
-            torrents: self
-                .torrents
-                .iter()
-                .map(|t| {
-                    let mut s = t.t.clone();
-                    s.limits_hit = limits::hits(&s, self.settings.share.match_all);
-                    if !self.live(s.kind)
-                        && matches!(
-                            s.state,
-                            StateName::Seeding | StateName::Downloading | StateName::Checking
-                        )
-                    {
-                        s.state = match s.kind {
-                            Kind::Air => StateName::WaitingAdapter,
-                            Kind::Intake => StateName::WaitingNetwork,
-                        };
-                    }
-                    s
-                })
-                .collect(),
+            torrents,
             up_bps: self.torrents.iter().map(|t| t.t.up_bps).sum(),
             down_bps: self.torrents.iter().map(|t| t.t.down_bps).sum(),
             notice: (self.up() && !self.opts.scenario.empty())
