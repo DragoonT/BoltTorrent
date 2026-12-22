@@ -13,6 +13,7 @@ pub(crate) mod dht_search;
 pub(crate) mod find;
 pub(crate) mod query;
 pub(crate) mod queue;
+mod queue_drag;
 pub(crate) mod menu;
 mod row;
 pub(crate) mod viewport;
@@ -29,7 +30,7 @@ use std::{
 
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::{
-    AnyElement, App, AppContext as _, Bounds, ClickEvent, Context, Div, Entity,
+    AnyElement, App, AppContext as _, Bounds, ClickEvent, Context, Div, DragMoveEvent, Entity,
     FocusHandle, Focusable as _, FontWeight, InteractiveElement as _, IntoElement, MouseButton,
     MouseDownEvent, MouseMoveEvent, ParentElement as _, Pixels, Point, Render, ScrollHandle, SharedString,
     StatefulInteractiveElement as _, Styled as _, Subscription, TextRun, Window,
@@ -57,6 +58,7 @@ use crate::{
 use menu::{
     Cat, Entry, Pick, RowAct, TableAct, cat_menu, columns_menu, filter_menu, row_menu, sort_menu,
 };
+use queue_drag::QueueMove;
 use sort::{
     filter_label_in, filters_in, gathered, order_key, ordered, passes_in, queue_numbers,
     sort_label, sorts_in, state_group,
@@ -298,6 +300,11 @@ pub struct ListView {
     queue_was: Vec<String>,
     /// The pointer over the rows: while it aims they keep their places (`calm.rs`).
     hand: calm::Hand,
+    /// Where the button last went down over the rows.
+    pressed_at: Option<Point<Pixels>>,
+    /// Downloads of the queue being dragged, and the list scrolling under them.
+    dragged: Option<queue_drag::Dragged>,
+    drag_scroll: queue_drag::Scrolling,
     /// What the rows of the last frame were filtered by.
     shown_for: (Filter, Cat, String),
     /// The table's groups: that of each torrent of `order`, their names, the folded ones.
@@ -375,6 +382,9 @@ impl ListView {
             cursor: None,
             queue_was: Vec::new(),
             hand: calm::Hand::default(),
+            pressed_at: None,
+            dragged: None,
+            drag_scroll: None,
             shown_for: (Filter::All, Cat::All, String::new()),
             group_at: Vec::new(),
             group_names: Vec::new(),
@@ -741,10 +751,6 @@ impl ListView {
         actions::reveal(&self.model, t, cx);
     }
 
-    fn move_in_queue(&self, hash: &str, pos: u32, cx: &mut Context<Self>) {
-        actions::move_in_queue(&self.model, hash, pos, cx);
-    }
-
     fn run_row(&mut self, act: RowAct, hash: &str, cx: &mut Context<Self>) {
         actions::run_row(&self.model, act, hash, cx);
     }
@@ -815,8 +821,6 @@ impl ListView {
         }
     }
 
-    /// Alt+↑/↓: on Intake, a torrent in the queue moves; anywhere else the keys just move the
-    /// selection, as in List.tsx.
     /// The rows the keys remove: the picked ones, else the one the cursor is on.
     pub(crate) fn remove_rows(&mut self, cx: &mut Context<Self>) {
         let picked = self.model.read(cx).picked.clone();
@@ -838,27 +842,6 @@ impl ListView {
     pub(crate) fn invert_picked(&mut self, cx: &mut Context<Self>) {
         self.model
             .update(cx, |m, cx| m.invert_picked(&self.rows, cx));
-    }
-
-    pub(crate) fn queue_step(&mut self, up: bool, cx: &mut Context<Self>) {
-        let cur = self
-            .cur_index(cx)
-            .and_then(|i| self.model.read(cx).torrent(&self.rows[i]).cloned());
-        if let Some(t) = cur
-            && t.kind == Kind::Intake
-            && let Some(q) = t.queue_pos
-        {
-            self.kbd = true;
-            if up {
-                if q > 0 {
-                    self.move_in_queue(&t.info_hash, q - 1, cx);
-                }
-            } else {
-                self.move_in_queue(&t.info_hash, q + 1, cx);
-            }
-            return;
-        }
-        self.step(!up, false, cx);
     }
 
     // ---- the popup -------------------------------------------------------------------------
@@ -2766,6 +2749,8 @@ impl Render for ListView {
         let torrents = snapshot.as_deref().map_or(&[][..], |s| &s.torrents);
         let f = self.frame(torrents, window.scale_factor(), cx);
 
+        self.aim(&f, cx);
+
         // A row menu whose torrent went away closes.
         if let Some(Popup {
             kind: PopupKind::Row { hash, .. },
@@ -2884,9 +2869,10 @@ impl Render for ListView {
                 .flex_col()
                 .on_mouse_down(
                     MouseButton::Left,
-                    cx.listener(|this, _, window, cx| {
+                    cx.listener(|this, ev: &MouseDownEvent, window, cx| {
                         this.kbd = false;
                         this.hand.press();
+                        this.pressed_at = Some(ev.position);
                         window.focus(&this.focus, cx);
                     }),
                 )
@@ -2896,6 +2882,10 @@ impl Render for ListView {
                 .on_mouse_move(cx.listener(|this, ev: &MouseMoveEvent, _, _| {
                     this.hand.moves(ev.pressed_button.is_some(), Instant::now());
                 }))
+                .on_drag_move(cx.listener(|this, ev: &DragMoveEvent<QueueMove>, _, cx| {
+                    this.drag_moves(ev, cx)
+                }))
+                .on_drop(cx.listener(|this, m: &QueueMove, _, cx| this.drag_ends(m, cx)))
                 .on_action(cx.listener(|this, _: &SelectPrev, _, cx| this.step(false, false, cx)))
                 .on_action(cx.listener(|this, _: &SelectNext, _, cx| this.step(true, false, cx)))
                 .on_action(cx.listener(|this, _: &ExtendPrev, _, cx| this.step(false, true, cx)))

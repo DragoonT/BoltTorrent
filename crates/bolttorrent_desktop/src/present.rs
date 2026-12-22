@@ -222,6 +222,32 @@ fn queued_text(n: Option<u32>) -> String {
     }
 }
 
+/// The place in the queue where the speed of a running one stands: "2nd in line", and in fewer
+/// letters.
+pub fn place_in_line(n: u32) -> (String, String) {
+    if n == 0 {
+        let s = L("queued", "в очереди").to_owned();
+        return (s.clone(), s);
+    }
+    (
+        l2(format!("{} in line", ordinal(n)), format!("{n}-я в очереди")),
+        l2(ordinal(n), format!("{n}-я")),
+    )
+}
+
+/// How much of a download is here: the line of one that waits, where its place is said elsewhere.
+pub fn what_is_here(t: &Torrent) -> String {
+    let size = bytes(t.selected_bytes);
+    let mut parts = vec![if t.progress_bytes > 0 {
+        let here = bytes(t.progress_bytes);
+        l2(format!("{here} of {size}"), format!("{here} из {size}"))
+    } else {
+        l2(format!("{size}, not started yet"), format!("{size}, ещё не начата"))
+    }];
+    parts.extend(rest_words(t));
+    parts.join(" · ")
+}
+
 /// Two texts with the same values; picks the one of the current language.
 fn l2(en: String, ru: String) -> String {
     match lang() {

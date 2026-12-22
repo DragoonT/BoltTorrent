@@ -615,6 +615,30 @@ pub(crate) fn move_in_queue<V: 'static>(
     call(model, queue_what(), move |b| b.move_in_queue(&h, pos), cx).detach();
 }
 
+/// Moves downloads in the queue by the engine's calls, one after another (`queue::steps`).
+pub(crate) fn move_in_line<V: 'static>(
+    model: &Entity<AppModel>,
+    calls: Vec<(String, u32)>,
+    cx: &mut Context<V>,
+) {
+    if calls.is_empty() {
+        return;
+    }
+    let model = model.clone();
+    let b = model.read(cx).backend();
+    cx.spawn(async move |_: WeakEntity<V>, cx: &mut AsyncApp| {
+        let total = calls.len();
+        let mut errors = Vec::new();
+        for (h, to) in &calls {
+            if let Err(e) = b.move_in_queue(h, *to).await {
+                errors.push(e);
+            }
+        }
+        model.update(cx, |m, cx| report(m, queue_what(), total, &errors, None, cx));
+    })
+    .detach();
+}
+
 fn queue_what() -> &'static str {
     L(
         "Couldn't move it in the queue",
@@ -940,13 +964,14 @@ pub(crate) fn run<V: 'static>(
                 model.update(cx, |m, cx| crate::views::dialogs::use_folder::download_rest(m, h, cx));
             }
         }
-        RowAct::QueueUp => {
-            let pos = t.queue_pos.unwrap_or(0);
-            if pos > 0 {
-                move_in_queue(model, &h, pos - 1, cx)
-            }
+        RowAct::QueueUp | RowAct::QueueDown => {
+            let taken = hashes(&super::queue::in_line);
+            let m = model.read(cx);
+            let line = super::queue::line(&m.torrents_of(Kind::Intake));
+            let line: Vec<String> = line.iter().map(|t| t.info_hash.clone()).collect();
+            let goal = super::queue::stepped(&line, &taken, act == RowAct::QueueUp);
+            move_in_line(model, super::queue::steps(&line, &taken, &goal), cx);
         }
-        RowAct::QueueDown => move_in_queue(model, &h, t.queue_pos.unwrap_or(0) + 1, cx),
         RowAct::QueueTop | RowAct::QueueBottom => {
             let top = act == RowAct::QueueTop;
             let mut queued: Vec<(u32, String)> = all

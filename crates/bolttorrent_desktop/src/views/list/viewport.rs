@@ -92,7 +92,7 @@ impl Steps {
     }
 
     /// The line at `y`.
-    fn at(&self, y: f32) -> usize {
+    pub fn at(&self, y: f32) -> usize {
         // Between the answers for rows alone and for headings alone.
         let (mut low, mut high) = (0, self.n);
         while low < high {

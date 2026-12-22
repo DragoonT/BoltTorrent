@@ -257,13 +257,7 @@ fn words(t: &Torrent, queue: Option<u32>) -> Option<(String, Ink)> {
             None => None,
         },
         StateName::Queued => match queue.filter(|q| *q > 0) {
-            Some(q) => {
-                let text = match lang() {
-                    Lang::En => format!("queued #{q}"),
-                    Lang::Ru => format!("в{NB}очереди, {q}-я"),
-                };
-                Some((text, Ink::Quiet))
-            }
+            Some(q) => Some((crate::present::place_in_line(q).0, Ink::Quiet)),
             None => quiet(state_word(t)),
         },
         StateName::Seeding if t.forced => quiet(L("forced", "вне очереди")),
@@ -1243,7 +1237,8 @@ impl ListView {
                 None => cell.into_any_element(),
             });
         }
-        self.row_events(line, &h, cx).into_any_element()
+        let line = line.children(self.grip(t, 1., p, cx));
+        self.row_events(self.queue_row(line, t, cx), &h, cx).into_any_element()
     }
 
     pub(super) fn render_table(
@@ -1338,6 +1333,7 @@ impl ListView {
                     .flex()
                     .flex_col()
                     .child(body.children(spare(below)).children(extra))
+                    .children(self.landing(p))
                     .children(crate::views::dialogs::scroll_thumb(&self.scroll, p.line_2)),
             )
             .children(foot)
@@ -1497,7 +1493,7 @@ mod tests {
         let hint = cell_hint(Column::Status, &t, 0).unwrap();
         assert!(hint.contains("waiting for check · no peers yet"), "{hint}");
         assert_eq!(words(&of(StateName::Paused), None).unwrap().0, "paused");
-        assert_eq!(words(&of(StateName::Queued), Some(2)).unwrap().0, "queued #2");
+        assert_eq!(words(&of(StateName::Queued), Some(2)).unwrap().0, "2nd in line");
         let mut e = of(StateName::Error);
         e.error = Some("No space left on the disk".into());
         let said = words(&e, None);

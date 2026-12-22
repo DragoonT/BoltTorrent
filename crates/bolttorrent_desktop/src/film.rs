@@ -33,6 +33,8 @@ pub enum Act {
     /// What `--toast` takes.
     Toast(String),
     Move(f32, f32),
+    /// The pointer moves with the left button down: after `down` it drags what is under it.
+    Pull(f32, f32),
     Down(f32, f32),
     Up(f32, f32),
     /// Down and up at once.
@@ -112,6 +114,10 @@ pub fn parse_acts(s: &str) -> Result<Vec<(u64, Act)>, String> {
                 let (x, y) = xy(&arg)?;
                 Act::Move(x, y)
             }
+            "pull" => {
+                let (x, y) = xy(&arg)?;
+                Act::Pull(x, y)
+            }
             "down" => {
                 let (x, y) = xy(&arg)?;
                 Act::Down(x, y)
@@ -164,7 +170,7 @@ pub fn parse_acts(s: &str) -> Result<Vec<(u64, Act)>, String> {
             "type" if !arg.is_empty() => Act::Type(arg),
             _ => {
                 return Err(format!(
-                    "«{verb}»: acts are open, close, air, intake, stats, update, toast, move, down, up, \
+                    "«{verb}»: acts are open, close, air, intake, stats, update, toast, move, pull, down, up, \
                      click, menu, key, type, wheel, drag, dragto, drop, dragout"
                 ));
             }
@@ -210,12 +216,12 @@ pub fn perform(act: &Act, model: &Entity<AppModel>, window: &mut Window, cx: &mu
         Act::Stats => model.update(cx, |m, cx| m.open_stats(cx)),
         Act::Update => model.update(cx, |m, cx| m.install_update(cx)),
         Act::Toast(which) => model.update(cx, |m, cx| m.film_toast(which, cx)),
-        Act::Move(x, y) => pointer(
+        Act::Move(x, y) | Act::Pull(x, y) => pointer(
             window,
             cx,
             PlatformInput::MouseMove(MouseMoveEvent {
                 position: at(*x, *y),
-                pressed_button: None,
+                pressed_button: matches!(act, Act::Pull(..)).then_some(MouseButton::Left),
                 modifiers: m,
             }),
         ),

@@ -76,6 +76,28 @@ pub fn stepped(queue: &[String], taken: &[String], up: bool) -> Vec<String> {
     v
 }
 
+/// The whole `queue` once the rows of it that a list shows, `shown`, stand there as in `goal`,
+/// where `taken` moved: each of them right behind the row before it, or right before the next one
+/// at the head. Those the list does not show (paused, filtered away) are passed over, not counted
+/// as a step nobody sees.
+pub fn through(queue: &[String], shown: &[String], goal: &[String], taken: &[String]) -> Vec<String> {
+    let mut q = queue.to_vec();
+    if shown == goal {
+        return q;
+    }
+    for (i, h) in goal.iter().enumerate().filter(|(_, h)| taken.contains(h)) {
+        let to = match i.checked_sub(1) {
+            Some(k) => Place::After(&goal[k]),
+            None => match goal.iter().find(|x| !taken.contains(x)) {
+                Some(next) => Place::Before(next),
+                None => continue,
+            },
+        };
+        q = moved(&q, std::slice::from_ref(h), to);
+    }
+    q
+}
+
 /// The calls of `Backend::move_in_queue`, one after another, that turn `queue` into `goal`, where
 /// only `taken` changed their places: each of them goes right behind the one it stands behind in
 /// the end, so it does not matter where the others are meanwhile.
@@ -167,6 +189,21 @@ mod tests {
         assert_eq!(drop_at("abcdef", "abf", Place::After("d")), "cdabfe");
         // Let go on one of themselves.
         assert_eq!(drop_at("abcdef", "be", Place::After("e")), "abcdef");
+    }
+
+    #[test]
+    fn a_step_passes_over_what_the_list_does_not_show() {
+        // «p» and «q» are paused and stand under another heading.
+        let (queue, shown) = (names("apbqc"), names("abc"));
+        let step = |taken: &str, up| {
+            let t = names(taken);
+            through(&queue, &shown, &stepped(&shown, &t, up), &t).concat()
+        };
+        assert_eq!(step("b", true), "bapqc");
+        assert_eq!(step("c", true), "acpbq");
+        assert_eq!(step("b", false), "apqcb");
+        assert_eq!(step("a", true), "apbqc", "at the head already");
+        assert_eq!(step("bc", true), "bcapq");
     }
 
     #[test]

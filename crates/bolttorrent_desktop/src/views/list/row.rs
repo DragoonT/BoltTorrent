@@ -130,6 +130,7 @@ impl ListView {
             .bg(p.bg_2)
             .overflow_hidden()
             .child(list.children(shown.after()).children(extra))
+            .children(self.landing(p))
             .children(crate::views::dialogs::scroll_thumb(&self.scroll, p.line_2))
             // A row scrolled half under a corner keeps it round.
             .child(crate::views::dialogs::round_corners(
@@ -174,7 +175,12 @@ impl ListView {
         let downloading = t.kind == Kind::Intake && t.state == StateName::Downloading;
         let sp = if downloading { t.down_bps } else { t.up_bps };
         // Issue #36: a running torrent no tracker answers says so in its line.
-        let story = crate::present::with_tracker_fact(line(t, queue_no), t);
+        // The place in the queue stands at the right, with the speeds.
+        let story = match t.state {
+            StateName::Queued => crate::present::what_is_here(t),
+            _ => line(t, queue_no),
+        };
+        let story = crate::present::with_tracker_fact(story, t);
         let h = t.info_hash.clone();
         let key = |what: &str| SharedString::from(format!("row-{what}-{h}"));
         let health = crate::mark::mark(t);
@@ -392,7 +398,13 @@ impl ListView {
         } else {
             sp
         };
-        let speed_text = if sp > 0 {
+        let queued = (t.state == StateName::Queued)
+            .then(|| crate::present::place_in_line(queue_no.unwrap_or(0)));
+        let speed_text = if let Some((whole, short)) = queued {
+            // The place in the queue, right under the speeds of those that run.
+            let w = text_width(window, &whole, crate::theme::fs(12.5), FontWeight::MEDIUM);
+            if w <= SLOT_W { whole } else { short }
+        } else if sp > 0 {
             format!("{} {}", if downloading { "↓" } else { "↑" }, speed(sp))
         } else if on_pause {
             L("paused", "пауза").to_owned()
@@ -417,6 +429,8 @@ impl ListView {
                 p.text
             } else if on_pause {
                 p.text_3
+            } else if t.state == StateName::Queued {
+                p.text_2
             } else {
                 p.faint
             })
@@ -463,7 +477,7 @@ impl ListView {
         });
         let slot = div()
             .relative()
-            .w(px(104.))
+            .w(px(SLOT_W))
             .h(theme::ctl(30.))
             .flex_shrink_0()
             .child(match fix {
@@ -527,7 +541,8 @@ impl ListView {
             .children(place)
             .child(pct_el)
             .child(slot);
-        self.row_events(el, &h, cx).into_any_element()
+        let el = el.children(self.grip(t, 2., p, cx));
+        self.row_events(self.queue_row(el, t, cx), &h, cx).into_any_element()
     }
 
     /// The buttons of a row under the pointer: pause or resume, play what can be played, the
@@ -620,7 +635,9 @@ const ROW_GAP: f32 = 13.;
 /// What a row without its strip gives everything but its text: the padding (14 + 12), the
 /// state icon (18), the number (48), the speed slot (104) and the three gaps between them; the
 /// strip takes its width and one more gap.
-const ROW_BASE: f32 = 14. + 18. + 48. + 104. + 12. + 3. * ROW_GAP;
+const ROW_BASE: f32 = 14. + 18. + 48. + SLOT_W + 12. + 3. * ROW_GAP;
+/// The room of the speed, and of what stands there instead.
+const SLOT_W: f32 = 104.;
 /// A pill's padding and hairline, beyond its text.
 const PILL_PAD: f32 = 14.;
 

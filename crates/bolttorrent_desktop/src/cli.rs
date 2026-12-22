@@ -84,7 +84,7 @@ pub const HELP: &str = "bolttorrent: BoltTorrent's window on GPUI + GPUI Kit
   --film <dir>               photograph the window frame after frame into <dir>, then exit
   --film-span <from>-<to>    when the frames are taken, in ms (default 0-3000)
   --act '<ms> <act>; ...'    what happens meanwhile: open <what>, close, air, intake,
-                             stats, update, toast <kind>, move|down|up|click|menu <x>,<y>,
+                             stats, update, toast <kind>, move|pull|down|up|click|menu <x>,<y>,
                              key <k>,
                              drag <path> <x>,<y>, dragto|drop <x>,<y>, dragout (files)
   --slow <x>                 the window's animations take x times longer
@@ -134,6 +134,7 @@ pub const HELP: &str = "bolttorrent: BoltTorrent's window on GPUI + GPUI Kit
              unwell          nobody gets into Air, downloads in trouble («Здоровье Эфира»)
              plain           no VPN and no Air: what most people see
              few             four seeds whose long names differ only at the end
+             queue           two downloads at a time and five waiting for their turn
              found           a download pointed at a folder with a part of its files
              stops           one torrent stopped by each cause (issue #39)
   --reach none               nobody has reached Air yet
@@ -231,7 +232,7 @@ pub fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Args, String> {
                 out.scenario = Scenario::parse(&value("a scenario")?).ok_or_else(|| {
                     bad(
                         &key,
-                        "normal, lost, empty, starting, firstday, young, noadapter, troubles, unwell, plain, few, miles, loading, checks, found, waking or trackers",
+                        "normal, lost, empty, starting, firstday, young, noadapter, troubles, unwell, plain, few, queue, many, miles, loading, checks, found, waking or trackers",
                     )
                 })?
             }

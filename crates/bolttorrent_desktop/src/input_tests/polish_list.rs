@@ -71,6 +71,37 @@ impl Win {
     }
 }
 
+/// The button goes down at `from`, the pointer travels to `to`; the caller lets go.
+fn pull(w: &mut Win, from: Point<Pixels>, to: Point<Pixels>) {
+    let none = Modifiers::none();
+    w.cx.simulate_mouse_move(from, None, none);
+    w.frames(1);
+    w.cx.simulate_mouse_down(from, MouseButton::Left, none);
+    for k in 1..=4 {
+        let f = k as f32 / 4.;
+        let p = point(from.x + (to.x - from.x) * f, from.y + (to.y - from.y) * f);
+        w.cx.simulate_mouse_move(p, Some(MouseButton::Left), none);
+        w.frames(1);
+    }
+}
+
+fn drop_at(w: &mut Win, at: Point<Pixels>) {
+    w.cx.simulate_mouse_up(at, MouseButton::Left, Modifiers::none());
+    w.settle();
+    w.frames(2);
+}
+
+/// The names of the queue, the first one first, as the engine has it.
+fn queue(w: &mut Win) -> Vec<String> {
+    let all = w.read(|m| {
+        let all = m.torrents_of(crate::api::Kind::Intake);
+        crate::views::list::queue::line(&all).iter().map(|t| t.name.clone()).collect::<Vec<_>>()
+    });
+    all.iter().map(|n| n.split(' ').next().unwrap().to_owned()).collect()
+}
+
+const QUEUE: [&str; 8] = ["Cosmos", "Open", "Tears", "OpenStreetMap", "Sintel", "Fedora", "Freesound", "Project"];
+
 fn apart(a: &Bounds<Pixels>, b: &Bounds<Pixels>) -> bool {
     a.right() <= b.left() || b.right() <= a.left()
 }
@@ -254,4 +285,112 @@ fn the_next_row_is_selected_after_a_removal(cx: &mut TestAppContext) {
     let last = w.names().pop().unwrap();
     let last = w.named(&last);
     assert_eq!(selected(&mut w), Some(last));
+}
+
+/// A waiting download is dragged over the running ones: a line shows where it lands, and there it is.
+#[gpui_kit::test]
+fn a_download_is_dragged_to_another_place_in_the_queue(cx: &mut TestAppContext) {
+    for view in [ViewMode::Rows, ViewMode::Table] {
+        let mut w = list(cx, Scenario::Queue, view);
+        assert_eq!(queue(&mut w), QUEUE);
+        let (from, to) = (w.row("Fedora").center(), w.row("Cosmos"));
+        w.point_at(from);
+        let h = w.named("Fedora");
+        assert!(w.at(format!("grip-{h}")).is_some(), "it promises the drag");
+        let over = point(to.center().x, to.top() + px(4.));
+        pull(&mut w, from, over);
+        let line = w.at("queue-landing".into()).expect("the line");
+        assert!((line.top() - to.top()).abs() < px(3.), "{line:?} {to:?}");
+        drop_at(&mut w, over);
+        assert_eq!(queue(&mut w)[..3], ["Fedora", "Cosmos", "Open"], "{view:?}");
+        assert_eq!(selected(&mut w), Some(h));
+        assert!(w.names()[0].starts_with("Fedora"), "it shows at once: {:?}", w.names());
+        assert!(w.at("queue-landing".into()).is_none());
+
+        // Several picked ones go together, in their order, wherever they were taken.
+        let (a, b) = (w.named("Sintel"), w.named("Freesound"));
+        w.update_model(|m, cx| m.set_picked(vec![b, a], cx));
+        let (from, to) = (w.row("Freesound").center(), w.row("Open course"));
+        let over = point(to.center().x, to.bottom() - px(4.));
+        pull(&mut w, from, over);
+        drop_at(&mut w, over);
+        assert_eq!(queue(&mut w)[..5], ["Fedora", "Cosmos", "Open", "Sintel", "Freesound"], "{view:?}");
+        assert_eq!(w.read(|m| m.picked.len()), 2, "they stay picked");
+
+        // Let go where it was, and outside the list: nothing moves. The first is a click.
+        w.update_model(|m, cx| m.set_picked(Vec::new(), cx));
+        let was = queue(&mut w);
+        let at = w.row("Cosmos").center();
+        pull(&mut w, at, point(at.x + px(3.), at.y + px(1.)));
+        drop_at(&mut w, at);
+        let h = w.named("Cosmos");
+        assert_eq!((queue(&mut w), selected(&mut w)), (was.clone(), Some(h)));
+        pull(&mut w, at, point(px(30.), px(20.)));
+        drop_at(&mut w, point(px(30.), px(20.)));
+        assert_eq!(queue(&mut w), was);
+    }
+}
+
+/// In the table the paused ones stand under a heading of their own: a waiting one dropped there
+/// goes behind the last of its own group, where the line is.
+#[gpui_kit::test]
+fn a_drop_past_its_group_lands_at_the_groups_end(cx: &mut TestAppContext) {
+    let mut w = list(cx, Scenario::Queue, ViewMode::Table);
+    let (from, to) = (w.row("Tears").center(), w.row("Project").center());
+    let last = w.row("Freesound");
+    pull(&mut w, from, to);
+    let line = w.at("queue-landing".into()).unwrap();
+    assert!((line.top() - last.bottom()).abs() < px(3.), "{line:?} {last:?}");
+    drop_at(&mut w, to);
+    assert_eq!(queue(&mut w), ["Cosmos", "Open", "OpenStreetMap", "Sintel", "Fedora", "Freesound", "Tears", "Project"]);
+    // A seed has no place in the queue and is not dragged.
+    let seed = w.row("Big Buck").center();
+    w.point_at(seed);
+    let h = w.named("Big Buck");
+    assert!(w.at(format!("grip-{h}")).is_none());
+}
+
+/// Sorted by something else the list cannot show the queue: it says so, with the way to it.
+#[gpui_kit::test]
+fn in_another_order_the_list_says_where_the_queue_is(cx: &mut TestAppContext) {
+    let mut w = list(cx, Scenario::Queue, ViewMode::Rows);
+    w.update_model(|m, cx| m.set_sort(SortKey::Size, cx));
+    w.frames(1);
+    let (from, to) = (w.row("Fedora").center(), w.row("OpenStreetMap").center());
+    // In one go, as a quick hand does it.
+    w.cx.simulate_mouse_down(from, MouseButton::Left, Modifiers::none());
+    for _ in 0..2 {
+        w.cx.simulate_mouse_move(to, Some(MouseButton::Left), Modifiers::none());
+        w.frames(1);
+    }
+    assert!(w.at("queue-landing".into()).is_none());
+    drop_at(&mut w, to);
+    assert_eq!(queue(&mut w), QUEUE);
+    let show = w.read(|m| m.toasts.iter().find_map(|t| t.action.clone())).expect("the way to the queue");
+    assert_eq!(show.label, "Show the queue");
+    w.update_model(|m, cx| (show.run)(m, cx));
+    assert_eq!(w.read(|m| m.cur_order().by), SortKey::State);
+}
+
+/// Alt+↑ and Alt+↓ move by a row one sees: all the picked, past a paused one of another group.
+#[gpui_kit::test]
+fn the_keys_move_the_picked_in_the_queue(cx: &mut TestAppContext) {
+    let mut w = list(cx, Scenario::Queue, ViewMode::Table);
+    // The paused one stands in the middle of the queue, and under another heading.
+    let h = w.named("Project");
+    let call = w.read(|m| m.backend().move_in_queue(&h, 3));
+    w.update_model(|m, cx| m.act("", call, cx).detach());
+    w.frames(2);
+    assert_eq!(queue(&mut w)[2..5], ["Tears", "Project", "OpenStreetMap"]);
+    let at = w.row("OpenStreetMap").center();
+    w.cx.simulate_click(at, Modifiers::none());
+    w.point_at(point(px(20.), px(20.)));
+    w.keys("alt-up");
+    w.frames(2);
+    assert_eq!(queue(&mut w)[..5], ["Cosmos", "Open", "OpenStreetMap", "Tears", "Project"]);
+    let two = vec![w.named("OpenStreetMap"), w.named("Tears")];
+    w.update_model(|m, cx| m.set_picked(two, cx));
+    w.keys("alt-down");
+    w.frames(2);
+    assert_eq!(queue(&mut w)[..6], ["Cosmos", "Open", "Project", "Sintel", "OpenStreetMap", "Tears"]);
 }

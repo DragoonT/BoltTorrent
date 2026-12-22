@@ -13,6 +13,11 @@ items into the signed update file. -->
 
 ### New
 
+- Drag a download to its place in the queue, in Tablo's rows and in its table: a line shows where it lands, several
+  picked ones go together, and the list scrolls when you reach its edge. Alt+↑ and Alt+↓ move all the picked ones.
+  Every waiting download says its place, “2nd in line”, under the speeds of those that run. Sorted another way, the
+  list tells you so and offers the queue's order.
+
 ### Easier
 
 - The bar in the list is one bar now, in rows and in the table: how much is here, and for what is here in full, how much
