@@ -32,7 +32,7 @@ use crate::{
     format::{NB, bytes, duration, percent, ratio, speed_parts, when},
     i18n::{L, Lang, lang},
     layout::{self, Column, GroupBy, ListTable},
-    present::{after_colon, check_paused, copies, engine_text, rest_words, share_unknown, state_word},
+    present::{check_paused, copies, engine_text, error_brief, rest_words, share_unknown, state_word},
     stops::{self, Stop},
     theme::{self, KeyStop as _, Palette, glyph},
     views::{
@@ -243,10 +243,9 @@ fn words(t: &Torrent, queue: Option<u32>) -> Option<(String, Ink)> {
     let quiet = |s: &str| Some((s.to_owned(), Ink::Quiet));
     match t.state {
         StateName::Error => Some((
-            t.error.as_deref().map_or_else(
-                || L("error", "ошибка").to_owned(),
-                |e| after_colon(&engine_text(e)),
-            ),
+            t.error
+                .as_deref()
+                .map_or_else(|| L("error", "ошибка").to_owned(), error_brief),
             Ink::Red,
         )),
         StateName::Downloading => match t.eta_secs.filter(|_| t.down_bps > 0) {

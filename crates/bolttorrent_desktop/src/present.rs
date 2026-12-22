@@ -663,6 +663,22 @@ pub fn engine_text(text: &str) -> String {
     parts.join(": ")
 }
 
+/// What went wrong and no more, for a place without room for the sentence: the last link of the
+/// chain («не удалось записать "a.mkv": на диске нет места» → «на диске нет места»), or the
+/// beginning of a sentence that has its numbers and its advice after it.
+pub fn error_brief(text: &str) -> String {
+    if files_missing(text) {
+        return L("the files do not match", "файлы не совпадают").to_owned();
+    }
+    let said = engine_text(text);
+    let brief = match whole_text(text.trim()) {
+        Some(whole) => whole.split([':', '.']).next().map(str::to_owned),
+        None => said.rsplit(": ").next().map(str::to_owned),
+    };
+    let brief = brief.map(|b| b.trim().trim_end_matches('.').to_owned());
+    after_colon(&brief.filter(|b| !b.is_empty()).unwrap_or(said))
+}
+
 /// `s` to follow a colon: its first letter in lower case, unless it starts a name or an
 /// abbreviation ("HTTP", "TorrentVPN", "E:\").
 pub fn after_colon(s: &str) -> String {
@@ -1546,6 +1562,21 @@ mod tests {
         assert!(line(by("Fedora"), Some(2)).starts_with("queued, 2nd in line · "));
         assert_eq!(ordinal(11), "11th");
         assert_eq!(ordinal(22), "22nd");
+    }
+
+    #[test]
+    fn an_error_has_a_short_form() {
+        let _g = TEST_LOCK.lock();
+        let full = "error writing to \"lesson-02.mkv\": There is not enough space on the disk. (os error 112)";
+        let gone = "The files do not match the torrent: verified 2147483648 of 2576980377 bytes (83.3%). \
+                    Choose the folder with the complete original files and check again";
+        set_lang(Lang::Ru);
+        assert_eq!(error_brief(full), "на диске нет места");
+        assert_eq!(error_brief(gone), "файлы не совпадают");
+        set_lang(Lang::En);
+        assert_eq!(error_brief(gone), "the files do not match");
+        assert_eq!(error_brief("something odd"), "something odd");
+        assert_eq!(error_brief(""), "");
     }
 
     /// Issue #32: a download that started before its check says both: what is here for sure and
