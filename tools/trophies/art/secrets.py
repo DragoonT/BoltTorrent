@@ -1,69 +1,112 @@
 """The secret ones, and the covered trophy that stands for a secret not found yet. A bird burns and comes
 back, a seed plays the hero, a flower goes to sleep, a bolt gets away from its ring, a globe is turned over,
 and something under a cloth cannot sit still."""
-from acting import *  # noqa: F403
+from space import *  # noqa: F403
 from art import trophy
 
 
-@trophy("phoenix", fit=(0.90, (256, 264)))
+def beats(t, *busy, rest=9):
+    """The frames to write a motion at: every `rest`-th, and in the entrance finer from t0 to t1: (t0, t1, step)."""
+    if not t.enters:
+        return list(range(0, END + 1, rest))
+    fine = {f for a, b, s in busy for f in (*range(a, b, s), b)}
+    return sorted(fine | {f for f in range(0, END + 1, rest) if not any(a < f < b for a, b, _ in busy)} | {END})
+
+
+class Ball:
+    """A round thing whose front is drawn flat: a head, a breast. As it turns by `yaw` (to the right) and nods by `nod`
+    (down), all that is on it slides over the ball: what is nearer to the eye goes farther, the side that turns away narrows."""
+
+    def __init__(self, cx, cy, rx, ry, yaw, nod=None, deep=None, step=9):
+        self.cx, self.cy, self.rx, self.ry, self.yaw, self.nod = cx, cy, rx, ry, yaw, nod or (lambda f: 0.0)
+        self.deep, self.step = deep or min(rx, ry), step
+
+    def at(self, f, x, y, out=0.0):
+        """Where the point (x, y) of the drawing is; `out`: how far it stands off the ball."""
+        dx, dy = x - self.cx, y - self.cy
+        z = self.deep * math.sqrt(max(0.0, 1 - (dx / self.rx) ** 2 - (dy / self.ry) ** 2)) + out
+        a, b = self.yaw(f), self.nod(f)
+        return self.cx + dx * cos(a) + z * sin(a), self.cy + dy * cos(b) + (z * cos(a) - dx * sin(a)) * sin(b)
+
+    def wrap(self, path, out=0.0, step=None):
+        """A flat drawing on it, bent as the ball is."""
+        if isinstance(path, (list, tuple)):
+            return [self.wrap(p, out, step) for p in path]
+        return Morph(lambda f: path.map(lambda x, y: self.at(f, x, y, out)), step or self.step)
+
+    def spot(self, g, x, y, out=0.0, step=None, **kw):
+        """A group on it for something small, drawn round (x, y)."""
+        def size(f):
+            (x0, _), (x1, _), (_, y0), (_, y1) = (self.at(f, x + i, y + j, out) for i, j in ((-3, 0), (3, 0), (0, -3), (0, 3)))
+            return 100 * clamp((x1 - x0) / 6, 0.05, 1.3), 100 * clamp((y1 - y0) / 6, 0.05, 1.3)
+        return g.group(pivot=(x, y), d=B(lambda f: tuple(a - b for a, b in zip(self.at(f, x, y, out), (x, y))), step or self.step), s=B(size, step or self.step), **kw)
+
+
+@trophy("phoenix", fit=(0.90, (256, 264)), acts=True)
 def phoenix(t):
-    """It folds its wings round itself, burns down to an egg, and bursts out of it."""
-    burn, out = 52, 90              # the bird is gone in the fire; the shell flies apart
-    nest = (256, 432)               # where it all goes in and comes out
-    fold = keyed((0, 0), (6, 0), (18, -0.17), (35, 1), (out - 1, 1, "out"), (out + 12, -0.27), (out + 27, 0.30), (out + 43, -0.10),
-                 (out + 58, 0.04), (out + 72, 0), (END, 0))
-    size = keyed((0, 1), (33, 1.0, "in"), (burn, 0.38), (out - 1, 0.38, "out"), (out + 12, 1.03), (out + 28, 0.97), (out + 44, 1), (END, 1))
-    rise = keyed((0, 0), (6, 0), (18, -7), (35, -12), (burn, -2), (out - 1, 6, "out"), (out + 14, 2), (out + 30, 14), (out + 46, -5), (out + 62, 1), (out + 74, 0), (END, 0))
-    whip = (lambda f: 34 * settle(f, out + 7, 1, 32, 0.034) * smooth((f - out) / 7) * (1 - smooth((f - 142) / 26)) + 9 * math.sin(TAU * 2 * f / END) * smooth(f / 16) * (1 - smooth((f - 150) / 18)))
-    warm = keyed((0, 0.75), (20, 0.9), (44, 1.35), (66, 0.7), (out - 2, 1.0, "out"), (out + 8, 1.55), (out + 40, 0.9), (164, 0.75), (END, 0.75))
-    halo(t, (256, 262), 250, "#ff8a1e", 0.5, warm)
+    """A fire is lit, and when it burns low there is an egg in it; the egg cracks, the bird rises out of it and opens its wings."""
+    out = 58                        # the shell flies apart
+    nest = (256, 432)
+    # 1: the wings are folded round it, 0: open, less than 0: thrown up.
+    fold = come(t, (0, 1), (out + 6, 1, "go"), (out + 22, -0.26), (out + 38, 0.17), (out + 54, -0.05), (out + 68, 0), (END, 0))
+    size = come(t, (0, 0.0), (out - 1, 0.0, "hold"), (out, 0.42, "out"), (out + 15, 0.93), (out + 34, 1), (END, 1))
+    rise = come(t, (0, 14), (out, 14, "out"), (out + 14, 0), (out + 32, 11), (out + 50, -3), (out + 66, 0), (END, 0))
+    draw = come(t, (0, 0), (out, -0.10), (out + 12, -0.05), (out + 26, 0.05), (out + 42, -0.015), (out + 58, 0), (END, 0))
+    yaw = add(come(t, (0, 0), (out + 4, 0), (out + 22, -9), (out + 46, 5), (out + 70, 0), (END, 0)), t.live(sway(13)))
+    breath = t.live(sway(0.013, 2))
+    warm = come(t, (0, 0.0), (22, 1.1), (40, 0.7), (out - 2, 0.9, "out"), (out + 8, 1.5), (out + 40, 0.85), (END, 0.8))
+    light = halo(t, (256, 262), 250, "#ff8a1e", 0.5, add(warm, t.live(sway(0.09, 2, 0.1))))
+    light.tr["d"] = K((0, (0, 150)), (24, (0, 78)), (out, (0, 78)), (out + 24, (0, 0)), (END, (0, 0))) if t.enters else (0, 0)
+    busy = beats(t, (out - 1, out, 1), (out + 3, out + 45, 3), (out + 45, out + 72, 5))
+    slow = beats(t, (out - 1, out, 1), (out + 6, out + 72, 6))
 
-    # What the fire leaves: a heap of ash, blown away when the shell goes.
-    ash = t.layer("ash", pivot=(256, 474), ip=burn - 6, op=out + 8,
-                  s=K((burn - 6, (10, 10), "out"), (burn + 10, (100, 100)), (out - 6, (100, 100)), (out - 1, (106, 90), "out"), (out + 8, (128, 4))))
-    heap = spline((146, 474, 0), (170, 452), (204, 446), (232, 432), (278, 430), (308, 444), (344, 450), (368, 474, 0), (300, 483), (212, 483))
-    ash.stroke(heap, "#3c2832", 15)
-    body(ash, heap, enamel("#77606c"), w=6, edge=5)
-    for i, (x, y) in enumerate(((176, 466), (202, 458), (312, 458), (338, 466), (258, 474))):
-        ash.fill(ell(x, y, 7, 4), "#ffb52e", o=B(lambda f, i=i: 60 + 40 * math.sin(f * 0.33 + 2 * i), 4))
+    def fire(name, k, tongues, ip, op, core=True):
+        """Tongues of flame on one foot; k(f): how high they stand."""
+        g = t.layer(name, pivot=(256, 484), ip=ip, op=op, s=B(lambda f: (100 * (0.3 + 0.7 * k(f)) * smooth(k(f) * 9), 100 * k(f)), 3, ip, op))
+        for x, w, h, lean, seed in tongues:
+            flame(g, 256 + x, 484 - abs(x) * 0.06, w, h, seed=seed, lean=lean, step=[f for f in range(ip, op + 4, 4)], cycles=5, halo=False)
+    def shards():
+        """The shell goes to pieces where it stood, behind the bird; every piece keeps its curve."""
+        for i, a in enumerate((-158, -118, -62, -20, 24, 158)):
+            u, v, k, far, life = cos(a), sin(a), 1.35 - 0.12 * (i % 3), 126 + 20 * (i % 3), 44 + 5 * (i % 3)
 
-    def fire(name, ip, op, sx, sy, w, h, seed):
-        g = t.layer(name, pivot=(256, 482), ip=ip, op=op, s=B(lambda f: (100 * sx(f), 100 * sy(f)), 2, ip, op))
-        flame(g, 256, 484, w, h, seed=seed, step=3, cycles=9, halo=False)
-    die = (lambda f, a, b: 1 - smooth((f - a) / (b - a)) ** 0.8)
-    fire("fire behind", 30, burn + 26, lambda f: (0.1 + 0.9 * smooth((f - 30) / 14)) * die(f, burn, burn + 27), lambda f: (0.1 + 0.9 * smooth((f - 30) / 16)) * die(f, burn, burn + 27), 300, 424, 0.3)
+            def go(f, life=life):
+                return clamp((f - out + 1) / life)
+            l = t.layer("shell", pivot=(0, 0), ip=out - 1, op=out - 1 + life,
+                        d=B(lambda f, u=u, v=v, far=far, go=go: (256 + u * (52 + far * (1 - (1 - go(f)) ** 2.4)), 376 + v * (64 + far * (1 - (1 - go(f)) ** 2.4)) + 74 * go(f) ** 2), 4, out - 1, out - 1 + life),
+                        r=B(lambda f, a=a, i=i, go=go: a + 90 + (-1) ** i * 210 * go(f), 6, out - 1, out - 1 + life),
+                        s=B(lambda f, k=k, go=go: (100 * k * (1 - smooth((go(f) - 0.6) / 0.4)),) * 2, 4, out - 1, out - 1 + life))
+            p = Path([(-25, 4, -25, 4, -17, -14), (24, 2, 15, -15, 24, 2), (12, 14) * 3, (3, 8) * 3, (-8, 20) * 3])
+            l.stroke(p, "#7a0f08", 12)
+            l.fill(p, lin((0, -14), (0, 18), "#ffb52e", "#f2551c", "#b3170c"))
+            l.stroke(poly((-24, 5), (-8, 19), (3, 8), (12, 13), (23, 3), closed=False), "#ffe9a0", 3)
 
-    # The shell goes to pieces where it stood; every piece keeps its curve.
-    for i in range(9):
-        a = math.radians(-90 + 40 * i + 9 * math.sin(i * 2.7))
-        k, u, v = 1.25 - 0.12 * (i % 4), math.cos(a), math.sin(a)
-        far, life = 150 + 26 * (i % 3), 44 + 5 * (i % 3)
-        l = t.layer("shell", pivot=(0, 0), ip=out - 1, op=out - 1 + life,
-                    d=B(lambda f, u=u, v=v, far=far, life=life: (256 + u * (52 + far * (1 - (1 - (f - out + 1) / life) ** 2.6)), 376 + v * (64 + far * (0.32 if v > 0 else 0.9) * (1 - (1 - (f - out + 1) / life) ** 2.6)) + 26 * ((f - out + 1) / life) ** 2), 3, out - 1, out - 1 + life),
-                    r=B(lambda f, a=a, i=i, life=life: math.degrees(a) + 90 + (-1) ** i * 260 * (f - out + 1) / life, 4, out - 1, out - 1 + life),
-                    s=B(lambda f, k=k, life=life: (100 * k * (1 - smooth(((f - out + 1) / life - 0.62) / 0.38)),) * 2, 3, out - 1, out - 1 + life))
-        p = Path([(-25, 4, -25, 4, -17, -14), (24, 2, 15, -15, 24, 2), (12, 14) * 3, (3, 8) * 3, (-8, 20) * 3])
-        l.stroke(p, "#7a0f08", 12)
-        l.fill(p, lin((0, -14), (0, 18), "#ffb52e", "#f2551c", "#b3170c"))
-        l.stroke(poly((-24, 5), (-8, 19), (3, 8), (12, 13), (23, 3), closed=False), "#ffe9a0", 3)
-    root = t.null("bird", pivot=nest, d=B(lambda f: (0, rise(f)), 2), s=B(lambda f: (100 * size(f) * (not burn <= f < out),) * 2, 1))
+    if t.enters:
+        fire("fire behind", keyed((0, 0), (9, 0.42), (13, 0.38), (24, 1.0), (30, 0.94), (42, 0.56), (out - 4, 0.62, "out"), (out + 8, 1.0, "in"), (out + 24, 0)),
+             ((-74, 130, 250, -26, 0.5), (74, 130, 264, 26, 0.8), (0, 220, 392, 0, 0.15)), 0, out + 25)
+        shards()
 
-    # The tail: long plumes that close when the wings do and whip when they open.
+    root = pose(t, "bird", None, nest, d=lambda f: (0, rise(f) + t.live(sway(4, 1, 0.3))(f)), squash=add(draw, breath), k=size, step=busy)
+    torso_ = Ball(256, 246, 50, 100, yaw, deep=42, step=slow)
+
+    # The tail: long plumes, shut like a fan in the egg; they open after the wings do and swing out.
+    whip = add(come(t, (0, 0), (out + 8, 0), (out + 22, 20), (out + 38, -15), (out + 56, 7), (out + 74, -2), (out + 88, 0), (END, 0)))
     for i, (a, l_, w, c0, c1) in enumerate(((-38, 158, 46, "#ff5a1c", "#ffb52e"), (38, 158, 46, "#ff5a1c", "#ffb52e"), (-19, 182, 50, "#ff7a1e", "#ffd23f"),
                                             (19, 182, 50, "#ff7a1e", "#ffd23f"), (0, 196, 54, "#ff9a2a", "#fff0a0"))):
-        def plume(f, a=a, l_=l_, w=w, i=i):
-            late = max(0.0, f - 2 - i)
-            close = clamp(fold(late), -0.3, 1)
-            bend = whip(late) * (1 + 0.1 * i) * (1 if a >= 0 else 0.8) + a * 0.8 * (1 - 0.85 * close)
+        drift = t.live(sway(7, 1, 0.06 * a / 19 + 0.1))
+
+        def plume(f, a=a, l_=l_, w=w, i=i, drift=drift):
+            late_ = max(0.0, f - 3 - i)
+            close = clamp(fold(late_), -0.3, 1)
+            bend = (whip(late_) + drift(f)) * (1 if a >= 0 else 0.8) + a * 0.8 * (1 - 0.85 * close) - 0.5 * yaw(f)
             p = Path([(0, 0, -w * 0.42, l_ * 0.16, w * 0.42, l_ * 0.16), (w * 0.46 + bend * 0.5, l_ * 0.5, w * 0.6 + bend * 0.25, l_ * 0.30, w * 0.34 + bend * 0.8, l_ * 0.74),
                       (bend * 1.5, l_, bend * 1.2 + w * 0.1, l_ * 0.92, bend * 1.2 - w * 0.1, l_ * 0.92), (-w * 0.46 + bend * 0.5, l_ * 0.5, -w * 0.34 + bend * 0.8, l_ * 0.74, -w * 0.6 + bend * 0.25, l_ * 0.30)])
-            return p.rot(-a * (1 - 0.8 * close), (0, 0)).move(256, 306)
+            return p.rot(-a * (1 - 0.8 * close) * cos(yaw(f) * 1.6), (0, 0)).move(256 - 14 * sin(yaw(f)), 306)
         g = t.layer("tail", root, pivot=(256, 318))
-        m = Morph(plume, 4)
-        g.stroke(m, "#a11d08", 15)
-        g.fill(m, lin((256, 306), (256, 306 + l_), "#d8290f", c0, c1))
+        m = Morph(plume, slow)
+        g.paint(m, ("#a11d08", 100, 15), lin((256, 306), (256, 306 + l_), "#d8290f", c0, c1))
         g.stroke(m.inset(6), lin((236, 310), (276, 306 + l_), (0, "#fff0a0", 0.1), (1, "#fff6c4", 0.95)), 4)
-        eye_ = B(lambda f, p=plume: ((p(f).pts[2][0] * 0.72 + p(f).pts[0][0] * 0.28) - 256, (p(f).pts[2][1] * 0.72 + p(f).pts[0][1] * 0.28) - 306), 4)
+        eye_ = B(lambda f, p=plume: ((p(f).pts[2][0] * 0.72 + p(f).pts[0][0] * 0.28) - 256, (p(f).pts[2][1] * 0.72 + p(f).pts[0][1] * 0.28) - 306), slow)
         d = g.group(pivot=(256, 306), d=eye_)
         d.fill(ell(256, 306, 12, 15), "#a11d08")
         d.fill(ell(256, 306, 7, 9.5), "#8be4ff" if i == 4 else "#fff6c4")
@@ -74,111 +117,126 @@ def phoenix(t):
     b = t.layer("body", root)
     b.stroke(torso, "#8f1606", 16)
     b.fill(torso, lin((206, 150), (306, 340), "#ff8a3c", "#f2451c", "#c4200c"))
-    b.fill(chest, lin((256, 196), (256, 312), "#fff3a8", "#ffd23f", "#ff9a2a"))
-    for r in range(4):
-        for k in (-1, 0, 1):
-            x, y = 256 + k * 19 + (9 if r % 2 else 0) - (4 if r % 2 else 0), 226 + r * 21
-            b.stroke(Path([(x - 9, y) * 3, (x, y + 10, x - 8, y + 9, x + 8, y + 9), (x + 9, y) * 3], False), "#d8620c", 4, o=80)
+    front = torso_.spot(b, 256, 254)
+    front.fill(chest, lin((256, 196), (256, 312), "#fff3a8", "#ffd23f", "#ff9a2a"))
+    for y, row in ((228, (-10, 10)), (248, (-18, 0, 18)), (270, (-18, 0, 18)), (284, (-9, 9)), (297, (0,))):
+        for x in row:
+            x += 256
+            front.stroke(Path([(x - 9, y) * 3, (x, y + 10, x - 8, y + 9, x + 8, y + 9), (x + 9, y) * 3], False), "#d8620c", 4, o=80)
     b.stroke(torso, "#8f1606", 7)
 
     def wing(s):
-        """Three rows of feathers on one shoulder, over the body: open they fan out, shut they lie down
-        across the breast."""
+        """Three rows of feathers on one shoulder. Open, a wing is swept back by 24 degrees: the one that comes
+        nearer widens, the other narrows. Shut, they lie across the breast."""
         sh = (256 + s * 40, 210)
-        w = t.null("shoulder", root, pivot=sh, d=B(lambda f: (-s * 16 * clamp(fold(f), 0, 1), 6 * clamp(fold(f), 0, 1)), 3))
+
+        def place(f):
+            shut = clamp(fold(f), 0, 1)
+            return s * 40 * cos(yaw(f)) - 16 * sin(yaw(f)) - s * 40 - s * 16 * shut, 6 * shut
+        w = t.null("shoulder", root, pivot=sh, d=B(place, slow), s=B(lambda f: (100 * cos(24 + s * yaw(f)) / cos(24), 100), slow))
         rows = ((7, 226, 53, 18, 118, ("#7d1348", "#ff2048", "#ff7917")), (6, 162, 51, 22, 114, ("#ba1042", "#ff6910", "#ffc324")), (4, 102, 48, 30, 108, ("#f54112", "#ffd639", "#ffffbd")))
         for r, (n, l_, wd, a0, a1, cols) in enumerate(rows):
             for j in range(n):
                 k = j / (n - 1)
                 a, shut = lerp(a1, a0, k), lerp(195, 174, k) - 2 * r
                 ln = l_ * (1 - 0.46 * (1 - k) ** 1.2) * (1 - 0.14 * max(0, k - 0.75) * 4)
+                # The whole wing lifts a little, the tips after the shoulder, and every feather stirs by itself.
+                stir = t.live(add(sway(2.6, 1, -0.05 * k - 0.03 * r + 0.1), sway(0.9, 2, 0.31 * j + 0.17 * r)))
 
-                def ang(f, a=a, shut=shut, k=k, r=r):
+                def ang(f, a=a, shut=shut, k=k, r=r, stir=stir):
                     v = fold(max(0.0, f - 3 * k - 1.2 * r))
-                    return s * ((shut - a) * v if v > 0 else (a - 60) * 0.5 * v + 105 * v)
-                fe = t.layer("feather", w, pivot=sh, r=B(ang, 4))
+                    return s * ((shut - a) * v if v > 0 else (a - 60) * 0.5 * v + 105 * v) - s * stir(f)
+                fe = t.layer("feather", w, pivot=sh, r=B(ang, busy))
                 p = Path([(0, 0, -wd * 0.22, -ln * 0.1, wd * 0.22, -ln * 0.1), (wd * 0.5, -ln * 0.62, wd * 0.5, -ln * 0.3, wd * 0.5, -ln * 0.84), (-wd * 0.10, -ln, wd * 0.24, -ln * 0.98, -wd * 0.26, -ln * 0.93),
                           (-wd * 0.44, -ln * 0.56, -wd * 0.48, -ln * 0.78, -wd * 0.42, -ln * 0.3)]).rot(a, (0, 0))
                 p = (p if s > 0 else p.map(lambda x, y: (-x, y))).move(*sh)
                 e = p.pts[2][:2]
                 fe.stroke(p, "#a11d08", 13)
                 fe.fill(p, lin(sh, e, *cols))
+                # Fire runs along it, out to the tip.
+                heat = t.live(lambda f, j=j, r=r: 50 * max(0.0, math.sin(TAU * (2 * f / END - 0.16 * j - 0.22 * r + (0.4 if s > 0 else 0)))))
+                fe.fill(p, lin(sh, e, (0.3, "#fff2a0", 0), (0.8, "#ffe26b", 0.75), (1, "#fffbd9", 1)), o=B(heat, beats(t, (0, 60, 60), rest=12)))
                 fe.stroke(poly((lerp(sh[0], e[0], 0.35), lerp(sh[1], e[1], 0.35)), (lerp(sh[0], e[0], 0.9), lerp(sh[1], e[1], 0.9)), closed=False), "#fff3b8", 3.6, o=65)
     wing(-1)
     wing(1)
-    # A ruff round the neck, over the shoulders the wings grow from.
-    ruff = t.layer("ruff", root, pivot=(256, 160))
+    # A ruff round the neck, over the shoulders the wings grow from. Its leaves lie on the breast and turn with it.
+    ruff = t.layer("ruff", root, pivot=(256, 160), d=B(lambda f: (22 * sin(yaw(f)), 0), slow))
     for a, l_, wd in ((68, 74, 34), (-68, 74, 34), (46, 86, 40), (-46, 86, 40), (23, 82, 40), (-23, 82, 40), (0, 74, 42)):
-        g = ruff.group(pivot=(256, 160), r=B(lambda f, a=a: a * (-0.22 * clamp(fold(max(0.0, f - 3)), -1, 1)) + 0.12 * whip(max(0.0, f - 4)), 4))
+        g = ruff.group(pivot=(256, 160), r=B(lambda f, a=a: a * (-0.22 * clamp(fold(max(0.0, f - 3)), -1, 1)) + 0.12 * whip(max(0.0, f - 4)) - 0.42 * yaw(f) * cos(a), slow))
         p = leaf(256, 160, 180 + a, l_, wd)
         g.stroke(p, "#a11d08", 12)
         g.fill(p, lin((256, 160), p.pts[1][:2], "#d8290f", "#ff7a1e", "#ffd23f"))
         g.stroke(p.inset(4), lin((256, 170), p.pts[1][:2], (0, "#fff6c4", 0), (1, "#fff6c4", 0.9)), 3)
-    jewel(ruff, 256, 250, 22, "#fb1844", GOLD, 1.24)
-    ruff.fill(spark_path(29, 0.20).move(256, 250), "#fffeb5", o=B(lambda f: 34 + 60 * during(f, out, 150, 20), 4))
+    stone = torso_.spot(t.layer("stone", root), 256, 250, 16)
+    jewel(stone, 256, 250, 22, "#fb1844", GOLD, 1.24)
+    stone.fill(spark_path(29, 0.20).move(256, 250), "#fffeb5", o=B(add(come(t, (0, 90), (out + 40, 90), (out + 80, 34), (END, 34)), t.live(sway(16, 2))), slow))
 
-    bow = keyed((0, 0), (6, 0), (18, -7), (35, 26), (out - 1, 26, "out"), (out + 12, -8), (out + 30, 7), (out + 48, -2), (out + 64, 0), (END, 0))
-    # The eyes shut as it gives itself up, and are wide open when it is back.
-    lids = keyed((0, 1), (20, 1), (29, 0.07), (out + 3, 0.07), (out + 10, 1.12), (out + 30, 1), (150, 1), (153, 0.07), (156, 0.07), (161, 1), (END, 1))
-    nod = t.null("nod", root, pivot=(256, 176), d=B(lambda f: (0, bow(f)), 2))
-    c = t.layer("crest", nod)
+    bow = add(come(t, (0, 30), (out, 30, "out"), (out + 16, -9), (out + 34, 6), (out + 50, -2), (out + 64, 0), (END, 0)), t.live(sway(1.6, 2, -0.08)))
+    # The eyes are shut in the egg and open wide when it is out; in the calm they blink once.
+    lids = keyed((0, 0.07), (out + 14, 0.07), (out + 22, 1.14), (out + 40, 1), (END, 1)) if t.enters else keyed((0, 1), (112, 1), (116, 0.07), (120, 0.07), (126, 1), (END, 1))
+    nod = t.null("nod", root, pivot=(256, 176), d=B(lambda f: (0, bow(f)), slow))
+    face = add(lambda f: 1.15 * yaw(f), t.live(sway(3, 1, -0.04)))
+    skull = Ball(256, 142, 62, 52, face, deep=54, step=slow)
+    c = t.layer("crest", nod, d=B(lambda f: (8 * sin(face(f)), 0), slow))
     for i, (a, l_) in enumerate(((-36, 70), (-12, 88), (12, 92), (36, 76))):
-        g = c.group(pivot=(258, 104), r=B(lambda f, i=i, a=a: -0.8 * a * clamp(fold(max(0.0, f - 4)), -0.6, 1) + 0.45 * whip(max(0.0, f - 3 - i)), 3))
+        g = c.group(pivot=(258, 104), r=B(lambda f, i=i, a=a, s=t.live(sway(3.5, 1, 0.07 * i)), q=t.live(sway(1.6, 3, 0.2 * i)): -0.8 * a * clamp(fold(max(0.0, f - 4)), -0.6, 1) + 0.45 * whip(max(0.0, f - 3 - i)) + s(f) + q(f), busy))
         p = Path([(0, 0, -10, -l_ * 0.2, 10, -l_ * 0.2), (0, -l_, 13, -l_ * 0.7, -13, -l_ * 0.7)]).rot(a, (0, 0)).move(258, 104)
         g.stroke(p, "#a11d08", 12)
         g.fill(p, lin((258, 104), p.pts[1][:2], "#ff5a1c", "#ffb52e", "#fff0a0"))
     h = t.layer("head", nod)
-    hd = spline((197, 102, 0), (231, 110), (256, 98), (281, 110), (315, 102, 0),
-                (301, 142), (285, 167), (256, 184), (227, 167), (211, 142))
+    # Half of the turn moves the head itself on the neck, the rest what is on it.
+    hd = Morph(lambda f: spline((197, 102, 0), (231, 110), (256, 98), (281, 110), (315, 102, 0),
+                                (301, 142), (285, 167), (256, 184), (227, 167), (211, 142)).map(lambda x, y: (256 + (x - 256) * cos(face(f)) + (14 + 18 * clamp((y - 100) / 84)) * sin(face(f)), y)), slow)
     h.stroke(hd, "#8f1606", 16)
     body(h, hd, red, w=6, edge=6)
-    beak = Path([(256, 142, 246, 142, 266, 142), (270, 158, 272, 150, 268, 168), (256, 184, 260, 178, 252, 178), (242, 158, 244, 168, 240, 150)])
-    h.stroke(beak, GOLD.dark, 13)
-    body(h, beak, GOLD, w=5, edge=3)
     for s in (-1, 1):
         brow = spline((257, 143, 0), (269, 119), (295, 119), (316, 110, 0), (299, 139), (275, 151))
-        h.fill(brow if s > 0 else brow.mirror(), "#ffda63")
-        g = h.group(pivot=(256 + s * 23, 134), s=B(lambda f: (100, 100 * lids(f)), 2))
+        h.fill(skull.wrap(brow if s > 0 else brow.mirror()), "#ffda63")
+        g = skull.spot(h, 256 + s * 23, 134).group(pivot=(256 + s * 23, 134), s=B(lambda f: (100, 100 * lids(f)), beats(t, (out + 12, out + 24, 2)) if t.enters else [0, 112, 114, 116, 120, 122, 124, 126]))
         g.fill(ell(256 + s * 23, 132, 12.5, 14.5), "#4a0c06")
         g.fill(ell(256 + s * 23, 132, 9, 11), "#ffe26b")
         g.fill(ell(256 + s * 21, 133, 5, 8), "#2a0604")
         g.fill(ell(256 + s * 23 - 3, 127, 3.4), "#ffffff")
-        h.stroke(poly((256 + s * 38, 110), (256 + s * 14, 118), closed=False), "#8f1606", 7)
+        skull.spot(h, 256 + s * 26, 114).stroke(poly((256 + s * 38, 110), (256 + s * 14, 118), closed=False), "#8f1606", 7)
+    beak = Path([(256, 142, 246, 142, 266, 142), (270, 158, 272, 150, 268, 168), (256, 184, 260, 178, 252, 178), (242, 158, 244, 168, 240, 150)])
+    g = skull.spot(h, 256, 160, 20)
+    g.stroke(beak, GOLD.dark, 13)
+    body(g, beak, GOLD, w=5, edge=3)
 
-    # The egg: an ember with a life in it. It rocks harder and harder, and the light breaks through.
-    shake = (lambda f: 8 * math.sin((f - 62) * 0.68) * smooth((f - 62) / 24))
-    egg = t.layer("egg", pivot=(256, 462), ip=burn, op=out, r=B(shake, 1, burn, out),
-                  s=B(lambda f: (100 * (1 + 0.12 * smooth((f - 76) / 14)), 100 * (1 + 0.06 * smooth((f - 76) / 14))), 2, burn, out))
-    shell = Path([(256, 280, 220, 280, 292, 280), (332, 388, 328, 334, 336, 440), (256, 466, 308, 466, 204, 466), (180, 388, 176, 440, 184, 334)])
-    glow(egg, (256, 384), 156, "#ffb52e", 0.8)
-    egg.stroke(shell, "#7a0f08", 17)
-    egg.fill(shell, rad((262, 408), 136, "#ffe26b", "#ff9a24", "#ee4416", "#a81510"))
-    # Its shell is laid in scales, like the breast of the bird.
-    for r in range(4):
-        for k in range(-2, 3 if r % 2 else 4):
-            x, y = 256 + k * 34 + (17 if r % 2 else -17), 334 + r * 28
-            if abs(x - 256) < 66 - 9 * abs(r - 1.6):
-                egg.stroke(Path([(x - 14, y) * 3, (x, y + 15, x - 12, y + 14, x + 12, y + 14), (x + 14, y) * 3], False), "#b3200f", 4.5, o=55)
-    crack = ((((212, 356), (232, 338), (244, 362), (266, 336), (280, 366), (300, 346), (318, 372)), 62, 78), (((244, 362), (234, 390), (256, 408), (242, 436)), 68, 82),
-             (((280, 366), (290, 396), (274, 412), (296, 434)), 72, 86), (((266, 336), (254, 314), (270, 294)), 74, 86), (((212, 356), (196, 384), (208, 404)), 78, 88))
-    for colour, w, late in (("#7a0f08", 13, 0), ("#ffe26b", 7.5, 1), ("#ffffe6", 3.5, 2)):
-        for q, a, e in crack:
-            egg.stroke(poly(*q, closed=False), colour, w, trim=(0, K((a + late, 0, "lin"), (e, 100))), o=K((a + late, 0, "hold"), (a + late + 1, 100)))
-    egg.fill(ell(214, 334, 10, 22, 24), "#ffffff", o=85)
-    egg.stroke(shell.inset(7), lin((196, 290), (322, 462), (0, "#fff6c4", 0.95), (0.55, "#ffd23f", 0.2), (1, "#ffd23f", 0.7)), 5)
-    egg.stroke(shell, "#8f1606", 7)
-    fire("fire", 32, burn + 21, lambda f: (0.12 + 0.88 * smooth((f - 32) / 17)) * die(f, burn, burn + 22), lambda f: (0.1 + 0.9 * smooth((f - 32) / 18)) * die(f, burn, burn + 22), 282, 400, 0.1)
-    dust(t, None, 256, 472, out, 1.5, colour="#c9b3b8", dur=36)
-
-    burst(t, None, (256, 366), 14, out, lambda g, i: (glow(g, (0, 0), 22, "#ffb52e", 0.7), g.fill(ell(0, 0, 7 - i % 3), ("#fff3b8", "#ffd23f", "#ff9a2a")[i % 3])),
-          power=226, up=0.7, spread_=330, dur=62, seed=11, stagger=0.4, fall=-0.12)
-    for i in range(9):
-        t0 = (32, 38, 44, 54, 62, 70, 112, 124, 134)[i]
-        x = 256 + 70 * math.sin(i * 2.4)
-        mote(t, [(x + 16 * math.sin(k * 5 + i), 400 - 250 * k) for k in (0, 0.3, 0.6, 1)], t0, min(t0 + 46, END - 2), 6 + i % 3, ("#ffd23f", "#ff8a1e", "#fff3b8")[i % 3])
-    spark(t, 108, 140, 0, 38, dur=20)
-    spark(t, 404, 176, out + 26, 46)
-    spark(t, 256, 246, 136, 42, dur=42)
+    if t.enters:
+        # The egg: an ember with a life in it. It rocks harder and harder, and the light breaks through.
+        shake = (lambda f: 7 * math.sin((f - 34) * 0.62) * smooth((f - 34) / 20))
+        grown = keyed((18, 0.7, "out"), (30, 1), (out - 10, 1), (out, 1.1))
+        egg = t.layer("egg", pivot=(256, 462), ip=18, op=out, r=B(shake, 1, 32, out), s=B(lambda f: (100 * grown(f),) * 2, 2, 18, out))
+        shell = Path([(256, 280, 220, 280, 292, 280), (332, 388, 328, 334, 336, 440), (256, 466, 308, 466, 204, 466), (180, 388, 176, 440, 184, 334)])
+        glow(egg, (256, 384), 156, "#ffb52e", 0.8)
+        egg.stroke(shell, "#7a0f08", 17)
+        egg.fill(shell, rad((262, 408), 136, "#ffe26b", "#ff9a24", "#ee4416", "#a81510"))
+        # Its shell is laid in scales, like the breast of the bird.
+        for r in range(4):
+            for k in range(-2, 3 if r % 2 else 4):
+                x, y = 256 + k * 34 + (17 if r % 2 else -17), 334 + r * 28
+                if abs(x - 256) < 66 - 9 * abs(r - 1.6):
+                    egg.stroke(Path([(x - 14, y) * 3, (x, y + 15, x - 12, y + 14, x + 12, y + 14), (x + 14, y) * 3], False), "#b3200f", 4.5, o=55)
+        crack = ((((212, 356), (232, 338), (244, 362), (266, 336), (280, 366), (300, 346), (318, 372)), 34, 46), (((244, 362), (234, 390), (256, 408), (242, 436)), 40, 50),
+                 (((280, 366), (290, 396), (274, 412), (296, 434)), 43, 53), (((266, 336), (254, 314), (270, 294)), 45, 54))
+        for colour, w, late_ in (("#7a0f08", 13, 0), ("#ffe26b", 7.5, 1), ("#ffffe6", 3.5, 2)):
+            for q, a, e in crack:
+                egg.stroke(poly(*q, closed=False), colour, w, trim=(0, K((a + late_, 0, "lin"), (e, 100))), o=K((a + late_, 0, "hold"), (a + late_ + 1, 100)))
+        egg.fill(ell(214, 334, 10, 22, 24), "#ffffff", o=85)
+        egg.stroke(shell.inset(7), lin((196, 290), (322, 462), (0, "#fff6c4", 0.95), (0.55, "#ffd23f", 0.2), (1, "#ffd23f", 0.7)), 5)
+        egg.stroke(shell, "#8f1606", 7)
+        # In front the fire covers it at first, then it only licks its foot.
+        fire("fire", keyed((0, 0), (9, 0.40), (13, 0.36), (22, 1.0), (27, 0.95), (39, 0.22), (out - 4, 0.25, "out"), (out + 5, 0.42, "in"), (out + 18, 0)),
+             ((-60, 120, 210, -16, 0.35), (62, 116, 196, 18, 0.65), (0, 190, 330, 0, 0.0)), 0, out + 19)
+        spark(t, 404, 176, out + 34, 46)
+    for i in range(6 if t.enters else 4):
+        t0 = (20, 30, 41, 74, 88, 104)[i] if t.enters else 6 + 42 * i
+        x = (196, 318, 262, 150, 356, 210)[i] if t.enters else (168, 350, 232, 312)[i]
+        mote(t, [(x + 14 * math.sin(k * 5 + i), 420 - 300 * k) for k in (0, 0.3, 0.6, 1)], t0, t0 + 48, 6 + i % 3, ("#ffd23f", "#ff8a1e", "#fff3b8")[i % 3])
+    if not t.enters:
+        spark(t, 108, 140, 30, 38, dur=40)
+        spark(t, 404, 176, 140, 38, dur=38)
 
 
 @trophy("super_seed", fit=(0.97, (256, 484)))
