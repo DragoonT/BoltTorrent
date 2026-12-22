@@ -39,3 +39,41 @@ fn the_buttons_stay_when_a_links_files_come(cx: &mut TestAppContext) {
         }
     }
 }
+
+/// 0 is no limit in both places a torrent's limits are set; that an empty box is «as in Settings»
+/// is said of the time alone, for it is true of nothing else there.
+#[gpui_kit::test]
+fn nought_and_nothing_are_no_limit(cx: &mut TestAppContext) {
+    let mut w = plain(cx, Look::Tablo);
+    w.cx.update(|window, _| window.activate_window());
+    let hash = w.read(|m| {
+        let s = m.snap.as_ref().unwrap();
+        s.torrents.iter().find(|t| t.name.starts_with("Arch")).unwrap().info_hash.clone()
+    });
+    let b = w.read(|m| m.backend());
+    futures::executor::block_on(b.set_torrent_limits(&hash, Some(500), None, None)).unwrap();
+    let h = hash.clone();
+    w.tick_until("the window knows", |w| w.read(|m| m.torrent(&h).unwrap().up_limit_kib == Some(500)));
+    let h = hash.clone();
+    w.update_model(|m, cx| m.open_options(h, cx));
+    w.frames(2);
+    let (up, _) = w
+        .boxes_on_screen()
+        .into_iter()
+        .find(|(b, _)| b.value(&mut w.cx) == "500")
+        .expect("its limit in a box");
+    w.click(&up);
+    w.keys("ctrl-a");
+    w.type_text("0");
+    w.keys("enter");
+    w.frames(1);
+    assert!(!w.drawn("to-bad"), "0 is an answer");
+    let h = hash.clone();
+    w.tick_until("the limit is gone", |w| w.read(|m| m.torrent(&h).unwrap().up_limit_kib.is_none()));
+
+    w.update_model(|m, cx| m.ask_limits(vec![hash], cx));
+    w.frames(2);
+    let hint = at(&mut w, "ed-time-hint");
+    let time = w.find(&["as in Settings", "как в настройках"]).center(&mut w.cx);
+    assert!(hint.top() > time.y && hint.left() < time.x && time.x < hint.right(), "under the time");
+}

@@ -29,13 +29,15 @@ use super::{
     ui::{self, Variant, button},
 };
 
-/// "" means "no limit"; any non-empty value that is not a positive number is invalid.
+/// "" and 0 mean "no limit", as in "Category, tags, limits"; what is no number, or below zero, is
+/// invalid.
 pub fn num(s: &str) -> Result<Option<u32>, ()> {
     let s = s.trim();
     if s.is_empty() {
         return Ok(None);
     }
     match s.parse::<f64>() {
+        Ok(0.) => Ok(None),
         // Less than a half is still a limit: the smallest there is, not "none".
         Ok(n) if n.is_finite() && n > 0. => {
             Ok(Some(n.round().clamp(1., u32::MAX as f64) as u32))
@@ -691,8 +693,8 @@ impl DetailsView {
                     .children(bad.then(|| {
                         small(
                             L(
-                                "A number above zero, or nothing for no limit.",
-                                "Число больше нуля или пусто, если предела нет.",
+                                "A whole number, or empty for no limit.",
+                                "Целое число или пусто, если предела нет.",
                             ),
                             p,
                         )
@@ -1017,7 +1019,7 @@ mod tests {
     fn blank_means_no_limit_and_bad_numbers_are_rejected() {
         assert_eq!(num(""), Ok(None));
         assert_eq!(num("  "), Ok(None));
-        assert_eq!(num("0"), Err(()));
+        assert_eq!(num("0"), Ok(None), "as the dialog of the same limits takes it");
         assert_eq!(num("-5"), Err(()));
         assert_eq!(num("abc"), Err(()));
         assert_eq!(num("12.6"), Ok(Some(13)));

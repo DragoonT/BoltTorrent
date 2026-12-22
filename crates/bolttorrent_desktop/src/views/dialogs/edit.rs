@@ -966,23 +966,32 @@ impl Render for EditView {
                         .child(cell(L("Seed up to a ratio of", "Раздавать до рейтинга"), ratio))
                         .child(cell(
                             L("Seed at most, minutes", "Раздавать не дольше, минут"),
-                            time.into_any_element(),
+                            // The time alone can follow Settings: to the speeds and the peers an
+                            // empty box and 0 are the same.
+                            div()
+                                .flex()
+                                .flex_col()
+                                .child(time)
+                                .child(
+                                    hint(
+                                        L(
+                                            "Empty: as in Settings. 0: no limit.",
+                                            "Пусто: как в настройках. 0: без предела.",
+                                        ),
+                                        &p,
+                                    )
+                                    .debug_selector(|| "ed-time-hint".into()),
+                                )
+                                .into_any_element(),
                         )),
                 );
             }
-            body = match &read {
-                Err(w) if !w.is_empty() => body.child(field_err(
+            if read.as_ref().is_err_and(|w| !w.is_empty()) {
+                body = body.child(field_err(
                     L("Whole numbers only.", "Здесь нужно целое число."),
                     &p,
-                )),
-                _ => body.child(hint(
-                    L(
-                        "An empty box leaves it to Settings, 0 lifts the limit.",
-                        "Пустое поле: действуют общие настройки. 0: без предела.",
-                    ),
-                    &p,
-                )),
-            };
+                ));
+            }
         }
         // The last row keeps the room the header leaves above the first (with the dialog's own
         // 8 px, 20 px) from the footer's line.
