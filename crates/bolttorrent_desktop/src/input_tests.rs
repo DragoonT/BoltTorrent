@@ -791,8 +791,8 @@ fn the_palette_runs_what_is_typed_and_pasted(cx: &mut TestAppContext) {
     w.clip("RSS");
     w.keys("ctrl-v");
     let pal = w.find(&[
-        "Type a command, setting, or torrent…",
-        "Введите команду, настройку или торрент…",
+        "A command, a setting or a torrent",
+        "Команда, настройка или раздача",
     ]);
     assert_eq!(pal.value(&mut w.cx), "RSS");
     w.keys("enter");
@@ -2440,9 +2440,9 @@ fn the_palettes_box_follows_the_language(cx: &mut TestAppContext) {
     w.keys("ctrl-p escape");
     w.update_model(|m, cx| m.set_lang(crate::i18n::Lang::Ru, cx));
     w.keys("ctrl-p");
-    w.find(&["Введите команду, настройку или торрент…"]);
+    w.find(&["Команда, настройка или раздача"]);
     w.update_model(|m, cx| m.set_lang(crate::i18n::Lang::En, cx));
-    w.find(&["Type a command, setting, or torrent…"]);
+    w.find(&["A command, a setting or a torrent"]);
 }
 
 /// Two torrents wait for the add dialog; several links pasted into it move to «Add links». The

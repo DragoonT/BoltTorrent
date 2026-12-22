@@ -4,6 +4,7 @@
 use super::*;
 use gpui_kit::MouseButton;
 use crate::{
+    i18n::L,
     model::{Filter, ToastAction, ToastTone},
     model_toasts::added_words,
 };
@@ -387,4 +388,96 @@ fn the_bulk_edit_changes_what_was_touched(cx: &mut TestAppContext) {
     assert!(up.value(&mut w.cx).is_empty());
     w.keys("ctrl-a backspace enter");
     w.tick_until("lifted", |w| of(w, 0).up_limit_kib.is_none());
+}
+
+/// The palette by itself, for what it lists.
+fn palette_of(w: &mut Win) -> Entity<crate::views::palette::PaletteView> {
+    let model = w.model.clone();
+    w.cx.update(|_, cx| cx.new(|cx| crate::views::palette::PaletteView::new(model, cx)))
+}
+
+/// Every command is found by the words of its name in the other language too.
+#[gpui_kit::test]
+fn a_command_is_found_in_either_language(cx: &mut TestAppContext) {
+    use crate::{i18n::{Lang, set_lang}, text_match::{Fit, fit}};
+    let _lang = crate::i18n::TEST_LOCK.lock();
+    let mut missing = Vec::new();
+    for look in [Look::Tablo, Look::Classic] {
+        let mut w = open(cx, look);
+        let mut known = |lang: Lang| {
+            set_lang(lang);
+            let of = palette_of(&mut w);
+            w.cx.update(|_, cx| of.read(cx).known(cx))
+        };
+        let (ru, en) = (known(Lang::Ru), known(Lang::En));
+        assert_eq!(ru.len(), en.len());
+        for (a, b) in [(&ru, &en), (&en, &ru)] {
+            for ((key, title, _), (_, there, words)) in a.iter().zip(b) {
+                for w in title.split(|c: char| !c.is_alphanumeric()).filter(|w| w.chars().count() > 3) {
+                    let quiet = ["когда", "вместе", "после", "только", "with", "when", "from", "into", "только"];
+                    let w = w.to_lowercase();
+                    let hit = [there, words].iter().any(|t| fit(t, &w, false).is_some_and(|(f, _)| f > Fit::Typo));
+                    if !hit && !quiet.contains(&w.as_str()) {
+                        missing.push(format!("{key}: {w}"));
+                    }
+                }
+            }
+        }
+    }
+    missing.sort();
+    missing.dedup();
+    assert!(missing.is_empty(), "{missing:#?}");
+}
+
+/// It opens with what is likely, and the last command run is there the next time.
+#[gpui_kit::test]
+fn the_palette_opens_with_what_is_likely(cx: &mut TestAppContext) {
+    let mut w = open_with(cx, Look::Tablo, Scenario::Plain, Prefs::default(), StartOptions::default());
+    let of = palette_of(&mut w);
+    let lines = |w: &mut Win| w.cx.update(|_, cx| of.read(cx).lines(cx));
+    w.settle();
+    let first = lines(&mut w);
+    assert!(first.len() <= 14, "{first:#?}");
+    let name = w.read(|m| m.selected_torrent().unwrap().name.clone());
+    let here: Vec<_> = first.iter().filter(|(g, _)| *g == name).collect();
+    assert!((3..=4).contains(&here.len()), "for the selected torrent: {first:#?}");
+    // Run from the real one: by its name in the other layout.
+    w.keys("ctrl-p");
+    w.type_text("cnfnbcnbrf");
+    w.frames(2);
+    w.keys("enter");
+    assert!(w.read(|m| m.stats_open), "«статистика» in the other layout");
+    assert_eq!(w.read(|m| m.prefs.palette_recent.clone()), ["Stats"]);
+    w.update_model(|m, cx| m.close_stats(cx));
+    let now = lines(&mut w);
+    assert_eq!(now.len(), first.len() + 1);
+    assert_eq!(now[0].0, L("Recent", "Недавнее"), "{now:#?}");
+    assert!(now[0].1.contains(L("Stats", "Статистик")), "{now:#?}");
+}
+
+/// The arrows and the pointer move the one highlight and build nothing; the pointer that stands
+/// still leaves it to the keys.
+#[gpui_kit::test]
+fn the_palette_has_one_highlight(cx: &mut TestAppContext) {
+    let mut w = open_with(cx, Look::Tablo, Scenario::Plain, Prefs::default(), StartOptions::default());
+    w.keys("ctrl-p");
+    w.frames(2);
+    let at = |w: &mut Win, s: &'static str| w.cx.debug_bounds(s).unwrap().center();
+    let fourth = at(&mut w, "pal-item-3");
+    w.hover_at(fourth);
+    w.keys("down");
+    // Down to the end, round to the first line, and to the fifth again.
+    w.keys("pagedown pagedown down down down down down");
+    w.keys("enter");
+    assert!(w.read(|m| !m.palette_open));
+    let ran = w.read(|m| m.prefs.palette_recent.clone());
+    // The same line with the pointer alone.
+    w.update_model(|m, _| m.prefs.palette_recent.clear());
+    w.update_model(|m, cx| m.close_all_dialogs(cx));
+    w.keys("ctrl-p");
+    w.frames(2);
+    let fifth = at(&mut w, "pal-item-4");
+    w.cx.simulate_click(fifth, Modifiers::none());
+    w.settle();
+    assert_eq!(w.read(|m| m.prefs.palette_recent.clone()), ran);
 }

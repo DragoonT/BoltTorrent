@@ -156,10 +156,11 @@ fn the_commands_pick_a_span(cx: &mut TestAppContext) {
             })
         })
     };
-    let chart = |v: &[String]| v.iter().filter(|s| s.contains("chart:") || s.contains("График скорости:")).count();
+    let chart = |v: &[String]| v.iter().filter(|s| s.starts_with("Speed chart:") || s.starts_with("График скорости:")).count();
     assert_eq!(chart(&words(&mut w, "")), 0);
     assert_eq!(chart(&words(&mut w, "график")), 6);
-    assert_eq!(chart(&words(&mut w, "speed chart: week")), usize::from(crate::i18n::lang() == crate::i18n::Lang::En));
+    let week = words(&mut w, "speed chart: week");
+    assert_eq!(chart(&week), 1, "{week:?}");
     w.update_model(|m, cx| m.toggle_hero_compact(cx));
     assert_eq!(chart(&words(&mut w, "график")), 0, "no chart to show it");
 }

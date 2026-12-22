@@ -38,6 +38,10 @@ items into the signed update file. -->
 - "Category, tags, limits" is lighter: it shows the category and the tags, and the limits on one line that
   opens with a click. Tags are chips: give one to all the chosen torrents or take it off all of them. The
   boxes hold what is set now, and the dialog says what will change before you apply it.
+- The command palette (Ctrl+P) opens with a few likely commands instead of fifty: the ones you ran last,
+  those for the selected torrent and the common ones. The rest come as you type, the best answer first, in
+  English or Russian, also in the wrong keyboard layout or with a letter wrong. Its last line looks for your
+  words on the web.
 
 ### Fixed
 

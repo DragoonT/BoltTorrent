@@ -2469,6 +2469,30 @@ impl AppModel {
         }
     }
 
+    /// A command was run from the palette: it is the first of the last ones, `keep` of them, there
+    /// and in window.json. A failure to write is of no importance.
+    pub fn palette_ran(&mut self, key: String, keep: usize, cx: &mut Context<Self>) {
+        let recent = &mut self.prefs.palette_recent;
+        if recent.first() == Some(&key) {
+            return;
+        }
+        recent.retain(|k| *k != key);
+        recent.insert(0, key);
+        recent.truncate(keep);
+        if !self.is_demo()
+            && let Some(path) = self.prefs_path.clone()
+        {
+            let keys = self.prefs.palette_recent.clone();
+            cx.background_executor()
+                .spawn(async move {
+                    if let Err(e) = crate::prefs::save_palette_recent(&path, &keys) {
+                        tracing::warn!("The palette's last commands were not saved: {e:#}");
+                    }
+                })
+                .detach();
+        }
+    }
+
     pub fn toggle_palette(&mut self, cx: &mut Context<Self>) {
         self.palette_open = !self.palette_open;
         cx.notify();

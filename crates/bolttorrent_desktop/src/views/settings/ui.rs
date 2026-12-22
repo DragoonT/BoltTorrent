@@ -565,7 +565,9 @@ pub fn untouch() {
     TOUCHED.with(|t| *t.borrow_mut() = None);
 }
 
-pub use crate::text_match::word_at;
+
+#[cfg(test)]
+use crate::text_match::word_at;
 
 /// Animated 38×22 pill toggle switch keyed by `id`: slides smoothly over `motion::TOGGLE`
 /// (160ms ease-out) and jumps under reduced motion.
