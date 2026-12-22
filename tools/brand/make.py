@@ -3,6 +3,8 @@
     py tools/brand/make.py
 
 * `crates/bolttorrent_desktop/icons/icon.ico`: the program's and the installer's icon, 16 to 256 px, the small ones fitted to pixels
+* `crates/bolttorrent_desktop/icons/torrent.ico` and `tools/mac/TorrentFile.icns`: the icon of `.torrent` files. The large sizes are
+  `torrent-file.png`, a render (`torrent_file.py`, in Blender: only to change it), the small ones are drawn (`torrent_small.py`)
 * `crates/bolttorrent_desktop/icons/tray-*.png`: the tray, 16 to 32 px
 * `crates/bolttorrent_desktop/icons/menubar.png`: the menu bar of a Mac, the sign alone (macOS gives it the colour)
 * `tools/mac/AppIcon.icon/`: the Mac's app icon in layers, for `actool` (a lemon bolt in Dark Mode)
@@ -22,11 +24,13 @@ import struct
 from pathlib import Path
 
 import bolt
-from PIL import Image, ImageDraw
+import torrent_small
+from PIL import Image, ImageDraw, ImageFilter
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent.parent
 ICO_SIZES = [16, 20, 24, 32, 40, 48, 64, 128, 256]
+FILE_SIZES = [16, 20, 24, 28, 32, 40, 48, 60, 64, 72, 96, 128, 256]  # Explorer's, at every scale of the screen
 SS = 8  # each pixel is drawn as SS x SS
 
 
@@ -79,9 +83,32 @@ def png(im):
     return out.getvalue()
 
 
-def ico(path):
-    """PNG entries, as Windows takes them since Vista; every size is our own drawing, none is scaled."""
-    data = [(s, png(icon(s))) for s in ICO_SIZES]
+def torrent(size):
+    """The icon of a .torrent file."""
+    if size in torrent_small.SHAPES:
+        return torrent_small.draw(size)
+    im = Image.open(HERE / "torrent-file.png")
+    if size == im.width:
+        return im
+    im = im.convert("RGBa").resize((size, size), Image.Resampling.LANCZOS).convert("RGBA")
+    if size > 128:
+        return im
+    sharp = im.convert("RGB").filter(ImageFilter.UnsharpMask(.6, 60, 0))
+    sharp.putalpha(im.getchannel("A"))
+    return sharp
+
+
+def icns():
+    """The same for the Mac."""
+    out = io.BytesIO()
+    sizes = [torrent(s) for s in (32, 64, 128, 256)]
+    torrent(512).save(out, "ICNS", append_images=sizes)
+    return out.getvalue()
+
+
+def ico(path, sizes, picture):
+    """PNG entries, as Windows takes them since Vista; `picture` makes each size."""
+    data = [(s, png(picture(s))) for s in sizes]
     at = 6 + 16 * len(data)
     head, body = struct.pack("<HHH", 0, 1, len(data)), b""
     for s, b in data:
@@ -189,8 +216,10 @@ def put(path, text):
 
 
 def main():
-    ico(ROOT / "crates/bolttorrent_desktop/icons/icon.ico")
-    print("crates/bolttorrent_desktop/icons/icon.ico", ICO_SIZES)
+    for name, sizes, picture in (("icon", ICO_SIZES, icon), ("torrent", FILE_SIZES, torrent)):
+        ico(ROOT / f"crates/bolttorrent_desktop/icons/{name}.ico", sizes, picture)
+        print(f"crates/bolttorrent_desktop/icons/{name}.ico", sizes)
+    put("tools/mac/TorrentFile.icns", icns())
     put("crates/bolttorrent_services/icons/icon.png", png(icon(256)))
     for s in (16, 20, 24, 32):
         put(f"crates/bolttorrent_desktop/icons/tray-{s}.png", png(icon(s)))
