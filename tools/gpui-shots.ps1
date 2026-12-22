@@ -7,6 +7,10 @@
 #   tools\gpui-shots.ps1                          # all views into docs\screenshots\gpui
 #   tools\gpui-shots.ps1 -Only air,intake         # some of them
 #   tools\gpui-shots.ps1 -Lang ru -Out docs\screenshots\gpui-ru
+#   tools\gpui-shots.ps1 -ViewsFile my.txt -Out ...  # only the caller's own, one "name|a=b&c=d" per line
+#
+# Several pictures are taken at once (-Jobs). A view may name its own size and language
+# ("size=960x640", "lang=en"); the rest have -Width, -Height and -Lang.
 param(
     [string]$Exe = (Join-Path $PSScriptRoot "..\dist\bolttorrent.exe"),
     [string]$Out = (Join-Path $PSScriptRoot "..\docs\screenshots\gpui"),
@@ -19,7 +23,12 @@ param(
     [int]$TimeoutSec = 40,
     # Views of the caller's own, added to the table below: name -> "a=b&c=d", as there
     # (tools\readme-media.ps1 passes the README's).
-    [System.Collections.IDictionary]$Extra = $null
+    [System.Collections.IDictionary]$Extra = $null,
+    # A text file of the caller's own views, "name|a=b&c=d" per line (# starts a comment): only
+    # these are taken.
+    [string]$ViewsFile = "",
+    # How many windows are photographed at once.
+    [ValidateRange(1, 16)][int]$Jobs = 6
 )
 $ErrorActionPreference = "Stop"
 
@@ -413,37 +422,60 @@ $views["s12-changed-dark"] = "open=settings&section=general&theme=dark&settings-
 $views["s12-changed-classic"] = "look=classic&open=settings&section=general&theme=light&settings-show=changed&$big"
 $views["s12-jump-dark"] = "open=settings&section=downloads&theme=dark&settings-show=jump:set-watch-on&$big"
 if ($Extra) { foreach ($k in $Extra.Keys) { $views[$k] = $Extra[$k] } }
+if ($ViewsFile) {
+    $views = [ordered]@{}
+    foreach ($line in Get-Content -LiteralPath $ViewsFile -Encoding UTF8) {
+        if ($line -match "^\s*(#|$)") { continue }
+        $k, $v = $line.Split("|", 2)
+        $views[$k.Trim()] = "$v".Trim()
+    }
+}
 
 if (-not (Test-Path $Exe)) { throw "$Exe not found: build it with cargo build -p bolttorrent-desktop" }
 New-Item -ItemType Directory -Force $Out | Out-Null
 $outDir = (Resolve-Path $Out).Path
 $failed = @()
-foreach ($name in $views.Keys) {
-    if ($Only.Count -and $Only -notcontains $name) { continue }
-    $png = Join-Path $outDir "$name.png"
-    if (Test-Path $png) { Remove-Item $png }
-    $flags = @("--demo", "--offscreen", "--shot", $png, "--shot-delay-ms", "$DelayMs",
-        "--size", "${Width}x${Height}", "--lang", $Lang)
-    # Views without a look show Tablo, whatever look the owner saved; views without a layout
-    # show the arrangement out of the box, whatever the owner arranged.
-    if ($views[$name] -notmatch "(^|&)look=") { $flags += @("--look", "tablo") }
-    if ($views[$name] -notmatch "(^|&)layout=") { $flags += @("--layout", "default") }
-    foreach ($pair in $views[$name].Split("&")) {
-        $k, $v = $pair.Split("=", 2)
-        if ($k -eq "layout") { $v = Join-Path $PSScriptRoot "layouts\$v.json" }
-        $flags += @("--$k", $v)
+$running = @()
+$names = @($views.Keys | Where-Object { -not $Only.Count -or $Only -contains $_ })
+$next = 0
+while ($next -lt $names.Count -or $running.Count) {
+    while ($next -lt $names.Count -and $running.Count -lt $Jobs) {
+        $name = $names[$next++]
+        $view = $views[$name]
+        $png = Join-Path $outDir "$name.png"
+        if (Test-Path $png) { Remove-Item $png }
+        $flags = @("--demo", "--offscreen", "--shot", $png, "--shot-delay-ms", "$DelayMs")
+        if ($view -notmatch "(^|&)size=") { $flags += @("--size", "${Width}x${Height}") }
+        if ($view -notmatch "(^|&)lang=") { $flags += @("--lang", $Lang) }
+        # Views without a look show Tablo, whatever look the owner saved; views without a layout
+        # show the arrangement out of the box, whatever the owner arranged.
+        if ($view -notmatch "(^|&)look=") { $flags += @("--look", "tablo") }
+        if ($view -notmatch "(^|&)layout=") { $flags += @("--layout", "default") }
+        foreach ($pair in $view.Split("&")) {
+            if (-not $pair) { continue }
+            $k, $v = $pair.Split("=", 2)
+            if ($k -eq "layout") { $v = Join-Path $PSScriptRoot "layouts\$v.json" }
+            $flags += @("--$k", $v)
+        }
+        # Start-Process joins the arguments with spaces: quote the ones that have them.
+        $argLine = ($flags | ForEach-Object { if ($_ -match '\s') { '"' + $_ + '"' } else { $_ } }) -join " "
+        $p = Start-Process -FilePath $Exe -ArgumentList $argLine -WindowStyle Hidden -PassThru
+        $null = $p.Handle  # keeps the exit code readable after the process ends
+        $running += [pscustomobject]@{ Name = $name; Process = $p; Png = $png; Since = Get-Date }
     }
-    # Start-Process joins the arguments with spaces: quote the ones that have them.
-    $argLine = ($flags | ForEach-Object { if ($_ -match '\s') { '"' + $_ + '"' } else { $_ } }) -join " "
-    $p = Start-Process -FilePath $Exe -ArgumentList $argLine -WindowStyle Hidden -PassThru
-    $null = $p.Handle  # keeps the exit code readable after the process ends
-    if (-not $p.WaitForExit($TimeoutSec * 1000)) {
-        Stop-Process -Id $p.Id -Force
-        Write-Host "FAIL $name (no picture after $TimeoutSec s; stopped process $($p.Id))"
-        $failed += $name
-        continue
-    }
-    if ($p.ExitCode -eq 0 -and (Test-Path $png)) { Write-Host "ok   $name" }
-    else { Write-Host "FAIL $name (exit $($p.ExitCode))"; $failed += $name }
+    Start-Sleep -Milliseconds 60
+    $running = @(foreach ($r in $running) {
+        $p = $r.Process
+        if ($p.HasExited) {
+            if ($p.ExitCode -eq 0 -and (Test-Path $r.Png)) { Write-Host "ok   $($r.Name)" }
+            else { Write-Host "FAIL $($r.Name) (exit $($p.ExitCode))"; $failed += $r.Name }
+        }
+        elseif (((Get-Date) - $r.Since).TotalSeconds -gt $TimeoutSec) {
+            Stop-Process -Id $p.Id -Force
+            Write-Host "FAIL $($r.Name) (no picture after $TimeoutSec s; stopped process $($p.Id))"
+            $failed += $r.Name
+        }
+        else { $r }
+    })
 }
 if ($failed.Count) { throw "shots failed: $($failed -join ', ')" }
