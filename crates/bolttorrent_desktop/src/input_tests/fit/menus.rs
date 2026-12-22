@@ -33,15 +33,22 @@ fn spots(f: &Frame, words: &Words, scene: &Scene) -> Vec<Spot> {
             button,
         });
     };
+    // The lines of a menu that the scene opened are not picked, neither for themselves nor for what
+    // lies under them: one of them may start something that never ends here.
+    let menus: Vec<&scene::Panel> = match scene.presses().next() {
+        Some(_) => f.panels.iter().filter(|p| p.fill > 0.9 && p.seen.h() > 60. && p.seen.w() < f.size.0 * 0.7).collect(),
+        None => Vec::new(),
+    };
+    let covered = |at: &Rect| menus.iter().any(|p| p.seen.holds(at));
     for t in f.texts.iter().filter(|t| t.alpha > 0.05) {
         let (name, at) = (format!("«{}»", t.text), t.rows[0].at);
         spot(name.clone(), at, MouseButton::Right);
         // The title bar with its menus and chips, the status bar with its limits.
-        if at.b < 48. || at.t > f.size.1 - 40. {
+        if (at.b < 48. || at.t > f.size.1 - 40.) && !covered(&at) {
             spot(name, at, MouseButton::Left);
         }
     }
-    for i in &f.icons {
+    for i in f.icons.iter().filter(|i| !menus.iter().any(|p| p.order > i.order && p.seen.holds(&i.at))) {
         let name = i.name.rsplit('/').next().unwrap_or_default().trim_end_matches(".svg");
         if OPENS_A_LIST.contains(&name) {
             spot(format!("the icon {name}"), i.at, MouseButton::Left);
