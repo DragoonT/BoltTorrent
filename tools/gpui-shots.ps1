@@ -22,7 +22,7 @@ param(
     [int]$DelayMs = 1500,
     [int]$TimeoutSec = 40,
     # Views of the caller's own, added to the table below: name -> "a=b&c=d", as there
-    # (tools\readme-media.ps1 passes the README's).
+    # (tools\release-media.ps1 passes a release's).
     [System.Collections.IDictionary]$Extra = $null,
     # A text file of the caller's own views, "name|a=b&c=d" per line (# starts a comment): only
     # these are taken.

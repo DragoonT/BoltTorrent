@@ -55,80 +55,49 @@ never goes back to a lower version by itself.
 ## The story of a version and its pictures
 
 Every version has its own, in English: `docs/releases/<version>.md`. The release page is made of it
-(`tools\release-notes.ps1`, which the workflow runs), with all the changes folded below and then the files. Keep it short: what
-is new should be seen in about two screens.
+(`tools\release-notes.ps1`, which the workflow runs), with all the changes folded below and then the files. What is new should be seen in
+about two screens, and nothing that changed should be missing.
 
 - **Cover.** A wide, low picture for this version alone, with a motif from its main feature; never the last one again. 2.4.0,
   where torrents got ranks from Sprout to Taiga, has a speed chart that grows into a forest; 2.7, which answers questions, the
   search box with “Ask away” typed in it.
-- **Features.** A grid of two in a row, six to eight in all: a film or a picture, the name in bold, one or two sentences on what it is and
-  where to find it. The rest goes into one paragraph under the grid. What is written must be seen in the window or the code.
+- **The main things.** A table of two in a row, six in all: a film, the name in bold, one or two sentences on what it is and
+  where to find it. Six is also what the window «What's new» shows.
+- **Everything else** that is worth a picture stands under the table as lines that open, drawn like rows of the program's list, each with its
+  film. The small rest goes into one paragraph. What is written must be seen in the window or the code.
   `<!-- only here -->` … `<!-- /only here -->` keeps a paragraph off the release page.
-- **Films.** Since 2.7 each feature of the grid has a short film shot with a camera (below). Where a film would tell less than a
-  picture, `cards.html` and `media.psd1` still make pictures and films of the real window, as up to 2.6.
 
 ```powershell
 tools\release-media.ps1 -Version 2.7.0                        # everything: docs\media\releases\2.7.0
 tools\release-media.ps1 -Version 2.7.0 -Only slow,cover       # some of it
 tools\release-notes.ps1 -Version 2.7.0 -Out notes.md          # the release page as it will be
+py -3.12 tools\films\review.py                               # the README and the release page as GitHub shows them, in one file
 ```
 
-Nothing appears on screen. Look at every picture before committing. A film weighs about 1 MB, a version up to 10 MB.
-Pictures of the Mac's window come from a Mac (`tools/mac/shots.sh` with the version's `mac-views`).
+Nothing appears on screen. Look at every picture before committing.
 
-### Films shot with a camera
+### Films
 
-The program's interface, drawn again by hand and filmed like a small scene: close, with real depth of field and motion blur, in
-one take. Every film is a question and an answer. The person asks in white, the program answers in lemon.
+The program's own window, drawn again by hand in its sizes, colours and words, on lemon or on the page itself. A film is a function of time
+drawn on a canvas; `tools/films` records it and makes **one animated SVG** of it: sharp at any size, as smooth as the reader's screen,
+40 to 110 KB on the way where a GIF took megabytes. [tools/films/README.md](../tools/films/README.md) says how.
 
-What they share:
+- **The camera stands still.** All motion belongs to the interface, and everything that moves has a cause one can see.
+- **One signature move in each film:** one thing becomes another, and it means something. The pasted address becomes the row, the button that
+  helps becomes the bar it pushes.
+- **A state changes by a transform or a mask,** never by a crossfade. What lands is felt by its neighbours. A press is the button itself shrinking.
+- **Few acts, then stillness.** An answer comes at once, a big change of the window takes its time, and after it one can read.
+- **The first frame says what it is about.** The page may be seen before a film begins, and people who asked for no motion get the still
+  moment the film names (`calm`).
+- **Truth.** Words, buttons and numbers are the program's own, and sums are right. When the window changes, the films change.
+- **No two alike.** The scene is thought up for each feature, never a finished film with another feature put in.
+- Our pointer (`ptr`), figures that turn digit by digit (`odo`), no text over another one (`readme/clash.py`).
 
-- **The first frame is the question, and it is sharp.** The window «What's new» shows it as a still picture, and so does a page that
-  has not begun to play. The words and the thing they are about have to be understood from it alone.
-- **A dialogue of two lines, four words each at most.** They lie over the picture; under them the picture falls out of focus and
-  goes dark by itself.
-- **The camera has a reason.** It goes where the answer is, stands still while something is read, and moves in a way that belongs to
-  this feature. Focus is pulled before the move ends.
-- **Large.** What has to be read is at least as big as in the films of 2.7: they are looked at 400 px wide, and 200 on a phone.
-  `camera.py small` shows them like that.
-- **A ring.** The end is the beginning: the interface comes back by itself (the hand slips again, new downloads fill the disk), or
-  it changes while it is out of focus or out of the picture. No dissolves, no cuts.
-- **Truth.** Words, buttons and numbers are the program's own, and sums are right.
+Tried and refused: a moving camera, big 3D letters, black bars, glowing dark glass, eyes and characters on the interface, the plain
+system pointer.
 
-Tried and refused: big 3D letters standing in the scene, black bars above and below, logos floating in the air.
-
-**No two of them may look like one film with another feature put in.** These scenes are taken; a new film adds its line:
-
-| Film | Asked and answered | What the camera does |
-|---|---|---|
-| 2.7 slow | Why so slow? Because of this. | goes from the speed in the list over the gap to the reason, along the growing chart, and back |
-| 2.7 undo | Oops. Phew. | looks up from the note at the bottom to the place in the list where the row slides in |
-| 2.7 search | Where do I start? Just type. | rides on the caret, then sinks into the results |
-| 2.7 episodes | And the next ones? By themselves. | lies low along the feed while episodes come in from above |
-| 2.7 several | One by one? All at once. | stands among torrents that hang before the lens, then goes down to the one button |
-| 2.7 space | No space left? Biggest first. Plenty. | along the full bar of the disk, down the list, back to the bar as it empties |
-| 2.7 queue | This one first. First it is. | is tied to the row in the hand: the list runs under it |
-| 2.7 update | What's new? See for yourself. | flies into a picture of the news window, which is the film itself: it has no end |
-| 2.6, a trial that was never published | Why did you stop? | the pointer asks torrents one after another |
-
-A film is `tools/release-art/<version>/<name>.shot.js`. The kit is in `tools/release-art/camera`: `ui.js` draws the interface, `rig.js`
-has the camera, the time and the words, `lens.js` traces rays through a real aperture on the graphics card. The films of 2.7 are
-samples: take code from them, never the scene. A small light out of focus (`lights`) takes the shape of our bolt; use it for lamps
-that are in the window anyway.
-
-```powershell
-py -3.12 tools\release-art\camera.py sheet 2.7.0/slow --out <dir>             # sixteen moments on one sheet, in 5 seconds
-py -3.12 tools\release-art\camera.py still 2.7.0/slow --at 0,3.5 --out <dir>  # single pictures, large
-py -3.12 tools\release-art\camera.py 2.7.0 --only slow --out docs\media\releases\2.7.0       # the film, in half a minute
-py -3.12 tools\release-art\camera.py small docs\media\releases\2.7.0 --out small.png        # all of them at 400 and 200 px
-```
-
-### Films made of pieces
-
-An older way, tried on the features of 2.6 and never published: lemon tiles that stand for the pieces of a torrent. It is still there for
-something the window cannot show. A film is `<version>/<name>.film.html`, made with `film.css`, `film.js` and `pieces.js` of
-`tools/release-art/films`, and drawn by `film.py`; the five films in that folder (delete, rename, remote, cache, category) are samples.
-A lemon tile is a piece that is here, an outline one that is not, a white one is on its way, a red one is being deleted.
+A film is `tools/release-art/<version>/<name>.js`; its first line says whether it stands in the table or under a line. For the program's window,
+which cannot play an SVG, the six of the table are also filmed as WebP (`--webp`, 720 px), and the cover is kept as PNG (`--cover`).
 
 The text of a published release can still be changed (`gh release edit v2.5.0 --notes-file notes.md`). When the pictures came after
 the tag, give `-Ref` the commit that has them.
@@ -139,7 +108,8 @@ The window «What's new» shows the version's cover, three to six main things wi
 heading. Nothing is written twice for it: `bolttorrent-sign` reads
 
 - both changelogs: the items under their `###` headings, in the window's language;
-- `docs/releases/X.Y.Z.md`: the cover, and of each cell of the table the picture, the name in bold and the words after it;
+- `docs/releases/X.Y.Z.md`: the cover, and of each cell of the table the picture, the name in bold and the words after it. For
+  a drawn film, `slow.svg`, it takes `slow.webp` beside it, for a drawn cover `cover.png`;
 - `docs/releases/X.Y.Z.ru.md`: which of these are the main things, in what order, and their Russian names and words.
   Start from the last version's file. `release.ps1` stops without it;
 - the pictures themselves, for their measures and SHA-256. The app fetches them from the version's tag, so they have to be
@@ -270,7 +240,7 @@ the same on a Mac over ssh, with a test app of its own identifier; `-All` in `/A
 ## After the repository is created
 
 - Settings → General: description, website, topics; upload the social preview
-  (`docs/media/social-preview.png`, made by `tools\readme-media.ps1 -Only social`).
+  (`docs/media/social-preview.png`, made by `py -3.12 tools\films\readme\build.py --social`).
 - Settings → Code security: switch on private vulnerability reporting ([SECURITY.md](../SECURITY.md)
   sends people there).
 - Settings → Environments → **release** (the first release makes it; or add it yourself): tick
