@@ -4,7 +4,7 @@ import { showSeen } from '../app/part';
 import { ahead, ALL, awardOf, deeds, parse, placeOf, refusals, ROPE, round, rulers, SIGN, valueAt, words, type Ruler } from '../data/awards-cabinet';
 import { base } from '../i18n/base';
 import { t } from '../i18n/t';
-import { $, $$, clamp, Glide, mover, onMac, onScreen, run, still, wake } from './util';
+import { $, $$, clamp, Glide, mover, onMac, onScreen, run, snap as swift, still, wake, wipe } from './util';
 
 /* One film at a time in the whole sheet: a new one takes the place of the last */
 type Playing = { box: HTMLElement; film: AnimationItem };
@@ -41,11 +41,13 @@ function show(cell: HTMLButtonElement, first = false) {
   how.textContent = a ? t(a.how) : t('Covered. Number {n} of 19.', { n: cell.dataset.covered! });
   lift.hidden = !covered; big.classList.toggle('covered', covered);
   barrier(); tries.textContent = '';
-  const img = $<HTMLImageElement>('img', big); if (!first) { big.classList.remove('live'); $('.moving', big)?.remove(); if (playing?.box === big) { playing.film.destroy(); playing = null; } img.src = `${base}/trophies/${a ? a.id : 'hidden'}.webp`; }
+  const img = $<HTMLImageElement>('img', big); if (!first) { big.classList.remove('live'); $('.moving', big)?.remove(); if (playing?.box === big) { playing.film.destroy(); playing = null; } const next = new Image(); next.src = `${base}/trophies/${a ? a.id : 'hidden'}.webp`; void next.decode().catch(() => {}).then(() => { if (now === cell) { img.src = next.src; up(); } }); void wipe(name, { ms: 200 }); void wipe(how, { ms: 200, wait: 40 }); }
   attend();
   clearTimeout(address);
   address = window.setTimeout(() => { try { history.replaceState(history.state, '', a ? `#${a.id}` : location.pathname); } catch { /* the browser has had enough of it for now */ } }, first ? 1e8 : 350);
 }
+/** What is chosen rises on the stand. */
+const up = () => { if (!still.matches) big.animate({ opacity: [0, 1], translate: ['0 1.5rem', '0 0'] }, { duration: 200, easing: swift }); };
 const attend = () => play(big, now.dataset.id ?? 'hidden', () => near);
 const attended = (on: boolean) => { near = on; if (playing?.box === big && !still.matches) { playing.film.loop = on; if (on && playing.film.isPaused) playing.film.goToAndPlay(0, true); } };
 
