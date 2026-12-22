@@ -36,7 +36,7 @@ const ticks = Array.from({ length: 25 }, (_, i) => 60 + i * 10);
           <button type="button" data-try="rare" aria-pressed="false"><b>The seed leaves early</b><span>Everybody asks for the rarest piece</span></button>
           <button type="button" data-try="row" aria-pressed="false"><b>It leaves at the same moment</b><span>But everybody asks from the front</span></button>
           <button type="button" data-try="none" aria-pressed="false"><b>Nobody has it all</b><span>Five peers with a part each, no seed</span></button>
-          <button type="button" data-do="new"><b>New swarm</b><span>Everybody at nothing</span></button>
+          <button type="button" data-do="new"><b>New swarm</b><span>From nothing</span></button>
         </div>
         <div class="sw-knobs">
           <button type="button" class="sw-go" data-do="start">Start</button>
@@ -50,7 +50,7 @@ const ticks = Array.from({ length: 25 }, (_, i) => 60 + i * 10);
       </div>
     </section>
 
-    <section class="hu next" id="hundred" aria-labelledby="h-hu">
+    <section class="hu" id="hundred" aria-labelledby="h-hu">
       <div class="cols">
         <h2 class="ink" id="h-hu">How long the seed is needed.</h2>
         <div class="hu-text ink">
@@ -76,7 +76,7 @@ const ticks = Array.from({ length: 25 }, (_, i) => 60 + i * 10);
       </div>
     </section>
 
-    <section class="st next" id="steps" aria-labelledby="h-st">
+    <section class="sp" id="steps" aria-labelledby="h-st">
       <div class="cols">
         <h2 class="ink" id="h-st">What BoltTorrent does with a torrent.</h2>
         <p class="ink lead st-lead">In the order in which it happens. Point at a marked word, or tap it, to look it up.</p>
@@ -113,7 +113,7 @@ const ticks = Array.from({ length: 25 }, (_, i) => 60 + i * 10);
       </div>
     </section>
 
-    <section class="gl next" id="words" aria-labelledby="h-gl">
+    <section class="gl" id="words" aria-labelledby="h-gl">
       <div class="cols">
         <h2 class="ink" id="h-gl">The words.</h2>
         <dl>{words.map((w) => <div id={`word-${w.id}`}><dt><span class="hl">{w.t}</span></dt><dd>{w.d}</dd></div>)}</dl>
