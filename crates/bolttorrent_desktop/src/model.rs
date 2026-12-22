@@ -2113,6 +2113,8 @@ impl AppModel {
             }
         };
         if self.gate.is_some() {
+            // «Освободить место» lies over it when it was asked from here, not before.
+            self.space_open = false;
             self.check_add_folder(cx);
         }
         cx.notify();

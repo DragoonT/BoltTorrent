@@ -3815,6 +3815,11 @@ impl DemoBackend {
         }
     }
 
+    #[cfg(test)]
+    pub fn empty_bin(&self) {
+        self.state.lock().empty_bin();
+    }
+
     /// Puts `n` finished downloads more on D:, each of its own size.
     #[cfg(test)]
     pub fn many_finished(&self, n: usize) {

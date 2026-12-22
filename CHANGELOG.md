@@ -15,7 +15,7 @@ items into the signed update file. -->
 
 - Free up space: click the free space in the status bar to see your disks and what you have finished on
   them, biggest first or longest without uploads. Tick what you no longer need: you see at once how much that
-  frees and whether your downloads will fit. Downloads that stopped for lack of space go on by themselves.
+  frees and whether your downloads will fit. Downloads that stopped for lack of space go on once there is enough.
 
 ### Easier
 
@@ -30,10 +30,10 @@ items into the signed update file. -->
 - In the tray menu “Quiet” is now “Quiet mode”, and “Pause all” and “Resume all” are gray when there is nothing
   for them to do.
 - The theme button is gone from the title bar: one careless click changed the whole look. The theme is in
-  Settings → Appearance and on Ctrl+Shift+T. The speed limits stand there alone, with a gauge, and say their
-  numbers.
-- The status bar no longer repeats the tiles. It turns amber when your downloads will not fit on the disk, and
-  says how much is missing.
+  Settings → Appearance and on Ctrl+Shift+T. Speed limits now show only in the title bar, beside a gauge and with
+  their numbers.
+- The status bar no longer repeats the tiles. When your downloads will not fit on the disk, the free space there
+  turns amber and says how much is missing.
 
 ### Fixed
 
@@ -41,7 +41,7 @@ items into the signed update file. -->
   different folder.
 - The mini window shows uploads too. With one list it counts both networks; it used to say that nothing was
   going on while files were being sent.
-- The journal in that column says “yesterday” instead of a time that read as today's.
+- The journal beside the list says “yesterday” instead of a time that read as today's.
 
 ## 2.6.0
 

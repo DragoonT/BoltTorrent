@@ -59,7 +59,7 @@ fn now_unix() -> u64 {
 }
 
 /// What the rows were made for: they are made again only when one of these is another.
-#[derive(Clone, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 struct Made {
     list: u64,
     disk: String,
@@ -80,7 +80,13 @@ pub struct SpaceView {
     /// The answers of `last_uploads` so far.
     last_asked: usize,
     rows: Rc<Vec<Row>>,
+    /// The bytes of all the rows, and of the ticked ones.
+    total: u64,
+    sum: u64,
     made: Option<Made>,
+    /// The snapshot (by its place), the disk and the order the view was last brought up to: a
+    /// frame that has none of them new has nothing to count.
+    seen: Option<(usize, Option<String>, bool, usize)>,
     /// Whose files another torrent has, and the downloads nobody has said it of yet.
     used: HashMap<String, InUse>,
     unknown: HashSet<String>,
@@ -96,6 +102,9 @@ pub struct SpaceView {
     deleting: Option<usize>,
     /// What the last removal gave, until something else is ticked.
     freed: Option<u64>,
+    /// Something was removed from this disk: the downloads that stopped there go on as soon as
+    /// there is enough. With the Recycle Bin that is once it is emptied.
+    owed: Option<String>,
     poll: Option<Task<()>>,
 }
 
@@ -128,7 +137,10 @@ impl SpaceView {
             last: LastUploads::default(),
             last_asked: 0,
             rows: Rc::default(),
+            total: 0,
+            sum: 0,
             made: None,
+            seen: None,
             used: HashMap::new(),
             unknown: HashSet::new(),
             ticked: HashSet::new(),
@@ -139,6 +151,7 @@ impl SpaceView {
             scroll: UniformListScrollHandle::new(),
             deleting: None,
             freed: None,
+            owed: None,
             poll: None,
         }
     }
@@ -150,10 +163,11 @@ impl SpaceView {
     /// The window opens as if for the first time: on the disk it was asked about, nothing ticked.
     fn begin(&mut self, cx: &mut Context<Self>) {
         self.ticked.clear();
+        self.sum = 0;
         self.disk = self.model.read(cx).space_disk.clone();
         self.old_first = false;
-        self.freed = None;
-        self.made = None;
+        (self.freed, self.owed) = (None, None);
+        (self.made, self.seen) = (None, None);
         self.rooms.clear();
         (self.cursor, self.anchor) = (0, 0);
         self.poll = Some(cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
@@ -172,6 +186,9 @@ impl SpaceView {
                     return;
                 };
                 asked.await;
+                if this.update(cx, |v, cx| v.go_on(cx)).is_err() {
+                    return;
+                }
                 cx.background_executor().timer(ROOMS_EVERY).await;
             }
         }));
@@ -184,32 +201,46 @@ impl SpaceView {
             .iter()
             .map(|d| (d.name.clone(), backend.disk_room(&d.folder)))
             .collect();
-        cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
-            for (name, ask) in asks {
-                let room = ask.await.ok().flatten();
-                let _ = this.update(cx, |v, cx| {
-                    if v.rooms.insert(name, room) != Some(room) {
-                        cx.notify();
-                    }
-                });
-            }
+        // At the same time: a disk that wakes up holds back only its own line.
+        let tasks: Vec<Task<()>> = asks
+            .into_iter()
+            .map(|(name, ask)| {
+                cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
+                    let room = ask.await.ok().flatten();
+                    let _ = this.update(cx, |v, cx| {
+                        if v.rooms.insert(name, room) != Some(room) {
+                            cx.notify();
+                        }
+                    });
+                })
+            })
+            .collect();
+        cx.spawn(async move |_, _: &mut AsyncApp| {
+            futures::future::join_all(tasks).await;
         })
     }
 
-    /// Brings what is drawn up to the last snapshot: the disks' sums every time, the rows only when
-    /// the list itself is another one.
+    /// Brings what is drawn up to the last snapshot: the disks' sums with each one, the rows only
+    /// when the list itself is another.
     fn refresh(&mut self, cx: &mut Context<Self>) {
         let m = self.model.read(cx);
         let Some(snap) = m.snap.clone() else { return };
+        let at = std::sync::Arc::as_ptr(&snap) as usize;
+        let now = Some((at, self.disk.clone(), self.old_first, self.last_asked));
+        if self.seen == now {
+            return;
+        }
         let list = &snap.torrents;
+        let asked = m.space_disk.clone();
         let home = m.app.as_ref().map_or("", |a| a.download_dir.as_str());
         let known = self.disks.len();
-        self.disks = facts::disks(list, home, snap.settings.preallocate);
+        self.disks = facts::disks(list, home, asked.as_deref(), snap.settings.preallocate);
         let chosen = self.disk.as_ref().filter(|n| self.disks.iter().any(|d| d.name == **n));
         let Some(disk) = chosen.cloned().or_else(|| self.disks.first().map(|d| d.name.clone())) else {
             return;
         };
         self.disk = Some(disk.clone());
+        self.seen = Some((at, self.disk.clone(), self.old_first, self.last_asked));
         let made = Made {
             list: facts::print_of(list),
             disk: disk.clone(),
@@ -224,20 +255,27 @@ impl SpaceView {
             // What left the list is not ticked any more.
             let there: HashSet<&str> = self.rows.iter().map(|r| r.hash.as_str()).collect();
             self.ticked.retain(|h| there.contains(h.as_str()));
+            self.total = self.rows.iter().map(|r| r.size).sum();
+            self.count_ticked();
         }
         if list_is_new {
             let ask = facts::may_share(list);
-            self.unknown = ask.iter().cloned().collect();
+            self.unknown = ask.iter().filter(|h| !self.used.contains_key(*h)).cloned().collect();
+            let print = self.made.as_ref().map(|m| m.list);
             let call = self.model.read(cx).backend().files_in_use(ask);
             cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
                 let answer = call.await;
                 let _ = this.update(cx, |v, cx| {
-                    // Not answered: they stay as they are, and the engine has the last word.
-                    if let Ok(used) = answer {
-                        v.used = used.into_iter().map(|u| (u.info_hash.clone(), u)).collect();
-                        v.unknown.clear();
-                        v.ticked.retain(|h| !v.used.contains_key(h));
+                    // Asked about a list that is another one by now: its own answer is coming.
+                    if v.made.as_ref().map(|m| m.list) != print {
+                        return;
                     }
+                    // Without an answer they can be ticked: the engine itself refuses them.
+                    let used = answer.unwrap_or_default();
+                    v.used = used.into_iter().map(|u| (u.info_hash.clone(), u)).collect();
+                    v.unknown.clear();
+                    v.ticked.retain(|h| !v.used.contains_key(h));
+                    v.count_ticked();
                     cx.notify();
                 });
             })
@@ -246,6 +284,11 @@ impl SpaceView {
         if known != self.disks.len() {
             self.ask_rooms(cx).detach();
         }
+    }
+
+    fn count_ticked(&mut self) {
+        let ticked = self.rows.iter().filter(|r| self.ticked.contains(&r.hash));
+        self.sum = ticked.map(|r| r.size).sum();
     }
 
     fn free_to_tick(&self, hash: &str) -> bool {
@@ -278,6 +321,7 @@ impl SpaceView {
                 self.ticked.insert(row.hash.clone());
             }
         }
+        self.count_ticked();
         cx.notify();
     }
 
@@ -315,6 +359,7 @@ impl SpaceView {
             self.disk = Some(disk);
             // Only what is in sight can be ticked.
             self.ticked.clear();
+            self.sum = 0;
             self.freed = None;
             (self.cursor, self.anchor) = (0, 0);
             self.scroll.scroll_to_item(0, ScrollStrategy::Top);
@@ -331,15 +376,11 @@ impl SpaceView {
         }
     }
 
+    /// What is ticked, with what speaks against it: for the question.
     fn picked(&self, m: &AppModel) -> Picked {
-        let mut p = Picked::default();
-        if self.ticked.is_empty() {
-            return p;
-        }
+        let mut p = Picked { n: self.ticked.len(), bytes: self.sum, ..Default::default() };
         let list = m.snap.as_deref().map_or(&[][..], |s| &s.torrents);
         for t in list.iter().filter(|t| self.ticked.contains(&t.info_hash)) {
-            p.n += 1;
-            p.bytes += t.progress_bytes;
             p.private += usize::from(t.private);
             p.owing += usize::from(facts::owes(t).is_some());
         }
@@ -383,19 +424,22 @@ impl SpaceView {
 
     fn delete(&mut self, cx: &mut Context<Self>) {
         let model = self.model.clone();
-        let sizes: HashMap<String, u64> = self
+        let going: Vec<String> = self
             .rows
             .iter()
             .filter(|r| self.ticked.contains(&r.hash) && self.free_to_tick(&r.hash))
-            .map(|r| (r.hash.clone(), r.size))
+            .map(|r| r.hash.clone())
             .collect();
-        if sizes.is_empty() || self.deleting.is_some() {
+        let sizes: HashMap<String, u64> =
+            self.rows.iter().map(|r| (r.hash.clone(), r.size)).collect();
+        let disk = self.disk.clone().unwrap_or_default();
+        if going.is_empty() || self.deleting.is_some() {
             return;
         }
-        self.deleting = Some(sizes.len());
+        self.deleting = Some(going.len());
         cx.notify();
         let bin = remove::to_bin(model.read(cx));
-        let call = model.read(cx).backend().remove_many(sizes.keys().cloned().collect(), true);
+        let call = model.read(cx).backend().remove_many(going, true);
         cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
             let result = call.await;
             let left: HashSet<String> = result
@@ -421,37 +465,37 @@ impl SpaceView {
             let Ok(asked) = this.update(cx, |v, cx| {
                 v.deleting = None;
                 v.ticked.clear();
+                v.sum = 0;
                 v.freed = (freed > 0 && !bin).then_some(freed);
+                v.owed = (freed > 0).then_some(disk);
                 cx.notify();
                 v.ask_rooms(cx)
             }) else {
                 return;
             };
             asked.await;
-            if !bin && freed > 0 {
-                let _ = this.update(cx, |v, cx| v.go_on(cx));
-            }
+            let _ = this.update(cx, |v, cx| v.go_on(cx));
         })
         .detach();
     }
 
-    /// The downloads that stopped on this disk for lack of room start again, once there is enough
-    /// for all it still has to take.
+    /// The downloads that stopped for lack of room on the disk something was removed from start
+    /// again, once there is enough for all it still has to take.
     fn go_on(&mut self, cx: &mut Context<Self>) {
-        self.refresh(cx);
+        let Some(disk) = self.owed.as_deref() else { return };
         let m = self.model.read(cx);
-        let Some(d) = self.disks.iter().find(|d| Some(&d.name) == self.disk.as_ref()) else { return };
-        let Some(room) = self.rooms.get(&d.name).copied().flatten() else { return };
-        if facts::short(d, room, Self::keep(m)) > 0 {
+        let Some(room) = self.rooms.get(disk).copied().flatten() else { return };
+        if lacking(m, disk, room.free) > 0 {
             return;
         }
         let list = m.snap.as_deref().map_or(&[][..], |s| &s.torrents);
         let stopped: Vec<String> = list
             .iter()
             .filter(|t| !t.finished && disk_full(t))
-            .filter(|t| crate::views::fixes::disk_of(&t.folder) == d.name)
+            .filter(|t| crate::views::fixes::disk_of(&t.folder) == disk)
             .map(|t| t.info_hash.clone())
             .collect();
+        self.owed = None;
         if stopped.is_empty() {
             return;
         }
@@ -761,11 +805,10 @@ impl SpaceView {
                 .child(theme::svg_icon_as("triangle-alert", 16., p.amber, true))
                 .child(div().flex_1().min_w_0().child(text))
         });
-        let total: u64 = self.rows.iter().map(|r| r.size).sum();
         let all = format!(
             "{} · {}",
             count(self.rows.len() as u64, ["torrent", "torrents"], ["раздача", "раздачи", "раздач"]),
-            bytes(total)
+            bytes(self.total)
         );
         let sort = |old: bool, label: &str, p: &Palette, cx: &mut Context<Self>| {
             let id = if old { "space-old" } else { "space-big" };
@@ -861,8 +904,8 @@ impl SpaceView {
 
     /// What removing the ticked ones gives, and the button.
     fn foot(&self, d: &Disk, short: u64, p: &Palette, cx: &mut Context<Self>) -> Vec<AnyElement> {
-        let m = self.model.read(cx);
-        let (picked, bin) = (self.picked(m), remove::to_bin(m));
+        let bin = remove::to_bin(self.model.read(cx));
+        let picked = Picked { n: self.ticked.len(), bytes: self.sum, ..Default::default() };
         let room = self.rooms.get(&d.name).copied().flatten();
         let [first, second] = match (self.deleting, self.freed) {
             (Some(n), _) => {

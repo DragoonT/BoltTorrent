@@ -166,6 +166,12 @@ impl State {
         })
     }
 
+    /// The Recycle Bin is emptied.
+    #[cfg(test)]
+    pub(super) fn empty_bin(&mut self) {
+        self.disks.kept = 0;
+    }
+
     /// `h` leaves the list: where its files go.
     pub(super) fn leaves_disk(&mut self, h: &str, delete_files: bool) {
         let bin = self.settings.adding.remove_mode == RemoveMode::RecycleBin;

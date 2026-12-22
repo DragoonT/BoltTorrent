@@ -6,7 +6,7 @@ use std::{collections::HashMap, hash::{DefaultHasher, Hash as _, Hasher as _}};
 use crate::{
     api::{DiskRoom, Kind, LastUploads, PauseReason, StateName, Torrent},
     format::{bytes, local, month_short, ratio},
-    i18n::{L, Lang, count, lang},
+    i18n::{L, Lang, count, lang, plural},
     present::copies,
     views::fixes::{disk_full, disk_of},
 };
@@ -45,8 +45,8 @@ fn still_needs(t: &Torrent, reserved: bool) -> u64 {
 }
 
 /// The disks of `list`, the one of `home` (the folder of new downloads) first, then the fullest of
-/// ours.
-pub fn disks(list: &[Torrent], home: &str, reserved: bool) -> Vec<Disk> {
+/// ours; `asked`: the disk somebody is short of room on, which may hold nothing of ours yet.
+pub fn disks(list: &[Torrent], home: &str, asked: Option<&str>, reserved: bool) -> Vec<Disk> {
     // Thousands of torrents lie in a few folders' parents: each folder is asked once.
     let mut at: HashMap<&str, usize> = HashMap::new();
     let mut out: Vec<Disk> = Vec::new();
@@ -70,9 +70,23 @@ pub fn disks(list: &[Torrent], home: &str, reserved: bool) -> Vec<Disk> {
             d.air.1 += t.progress_bytes;
         }
     }
+    if let Some(name) = asked.filter(|name| out.iter().all(|d| d.name != **name)) {
+        out.push(Disk { name: name.to_owned(), folder: root_of(name), ..Default::default() });
+    }
     let first = usize::from(!home.is_empty()).min(out.len());
     out[first..].sort_by_key(|d| std::cmp::Reverse(d.ours));
     out
+}
+
+/// A folder on the disk `disk_of` calls so.
+fn root_of(name: &str) -> String {
+    if name.ends_with(':') {
+        format!("{name}\\")
+    } else if cfg!(target_os = "macos") && !name.starts_with('/') {
+        format!("/Volumes/{name}")
+    } else {
+        name.to_owned()
+    }
 }
 
 /// What the downloads on this disk still have to fetch: `disks` for one of them.
@@ -132,11 +146,12 @@ pub fn rows(list: &[Torrent], disk: &str, old_first: bool, last: &LastUploads, n
     out
 }
 
-/// Tells one list of rows from another without making it: what is finished, where and how big.
+/// Tells one list from another without making its rows: which torrents, where, and of those that
+/// can go how big. Speeds and progress change nothing in it.
 pub fn print_of(list: &[Torrent]) -> u64 {
     let mut h = DefaultHasher::new();
-    for t in list.iter().filter(|t| offered(t)) {
-        (&t.info_hash, &t.folder, t.progress_bytes).hash(&mut h);
+    for t in list {
+        (&t.info_hash, &t.folder, offered(t).then_some(t.progress_bytes)).hash(&mut h);
     }
     h.finish()
 }
@@ -309,6 +324,48 @@ pub fn sum_words(p: Picked, disk: &str, room: Option<DiskRoom>, short: u64, bin:
     [frees, then]
 }
 
+/// What speaks against removing them, as a sentence.
+fn against(p: Picked) -> Option<String> {
+    let of = |n: usize, en: [&'static str; 2], ru: [&'static str; 3]| {
+        (n > 0).then(|| plural(n as u64, en, ru))
+    };
+    let private = of(
+        p.private,
+        ["is from a private tracker", "are from private trackers"],
+        ["с\u{a0}закрытого трекера", "с\u{a0}закрытых трекеров", "с\u{a0}закрытых трекеров"],
+    );
+    let owing = of(
+        p.owing,
+        ["has not reached its share limit yet", "have not reached their share limit yet"],
+        [
+            "ещё не\u{a0}дошла до\u{a0}предела раздачи",
+            "ещё не\u{a0}дошли до\u{a0}предела раздачи",
+            "ещё не\u{a0}дошли до\u{a0}предела раздачи",
+        ],
+    );
+    let and = L("and", "и");
+    let said = if p.n == 1 {
+        let it = L("It", "Она");
+        match (private, owing) {
+            (Some(a), Some(b)) => format!("{it} {a} {and} {b}."),
+            (Some(a), None) | (None, Some(a)) => format!("{it} {a}."),
+            (None, None) => return None,
+        }
+    } else {
+        let (n, m) = (p.private, p.owing);
+        match (private, owing, lang()) {
+            (Some(a), Some(b), Lang::En) => format!("{n} of them {a} {and} {m} {b}."),
+            (Some(a), Some(b), Lang::Ru) => format!("Из них {n} {a} {and} {m} {b}."),
+            (Some(a), None, Lang::En) => format!("{n} of them {a}."),
+            (Some(a), None, Lang::Ru) => format!("Из них {n} {a}."),
+            (None, Some(b), Lang::En) => format!("{m} of them {b}."),
+            (None, Some(b), Lang::Ru) => format!("Из них {m} {b}."),
+            (None, None, _) => return None,
+        }
+    };
+    Some(said)
+}
+
 /// The one question before it: title and text.
 pub fn question_words(p: Picked, only: Option<&str>, bin: bool) -> [String; 2] {
     let what = match (only, lang()) {
@@ -331,24 +388,9 @@ pub fn question_words(p: Picked, only: Option<&str>, bin: bool) -> [String; 2] {
             "Файлы ({size}) окажутся в\u{a0}корзине. Место освободится, когда вы её очистите."
         ),
     };
-    let one = p.n == 1;
-    if p.private > 0 {
+    if let Some(but) = against(p) {
         text.push(' ');
-        text.push_str(&match (lang(), one) {
-            (Lang::En, true) => "It is from a private tracker.".to_owned(),
-            (Lang::Ru, true) => "Она с\u{a0}закрытого трекера.".to_owned(),
-            (Lang::En, false) => format!("From private trackers: {}.", p.private),
-            (Lang::Ru, false) => format!("С\u{a0}закрытых трекеров: {}.", p.private),
-        });
-    }
-    if p.owing > 0 {
-        text.push(' ');
-        text.push_str(&match (lang(), one) {
-            (Lang::En, true) => "It has not reached its share limit yet.".to_owned(),
-            (Lang::Ru, true) => "Она ещё не\u{a0}дошла до\u{a0}предела раздачи.".to_owned(),
-            (Lang::En, false) => format!("Not yet at their share limit: {}.", p.owing),
-            (Lang::Ru, false) => format!("Ещё не\u{a0}дошли до\u{a0}предела раздачи: {}.", p.owing),
-        });
+        text.push_str(&but);
     }
     [title, text]
 }
@@ -390,8 +432,13 @@ mod tests {
         let mut air = done("air", "D:\\Mine", 7);
         air.kind = Kind::Air;
         let list = [done("a", "E:\\Video", 40), stopped, waits, by_hand, air];
-        let d = disks(&list, "C:\\Users\\me\\Downloads", false);
-        assert_eq!(d.iter().map(|d| d.name.as_str()).collect::<Vec<_>>(), ["C:", "E:", "D:"]);
+        let named = |d: &[Disk]| d.iter().map(|d| d.name.clone()).collect::<Vec<_>>();
+        let d = disks(&list, "C:\\Users\\me\\Downloads", Some("E:"), false);
+        assert_eq!(named(&d), ["C:", "E:", "D:"]);
+        // Asked about one with nothing of ours: it is there all the same.
+        let more = disks(&list, "C:\\dl", Some("F:"), false);
+        assert_eq!(named(&more), ["C:", "E:", "D:", "F:"]);
+        assert_eq!(more[3].folder, "F:\\");
         assert_eq!((d[0].ours, d[0].need), (0, 0), "where new ones go is there, empty");
         assert_eq!((d[2].need, d[2].air), (19 << 30, (1, 7 << 30)), "paused by hand waits for nothing");
         assert_eq!((need_on(&list, "D:", false), need_on(&list, "E:", false)), (19 << 30, 0));
@@ -402,7 +449,7 @@ mod tests {
         // Files that take their whole size at once have it already.
         let mut runs = list[1].clone();
         (runs.state, runs.error) = (StateName::Downloading, None);
-        assert_eq!(disks(&[runs], "", true)[0].need, 0);
+        assert_eq!(disks(&[runs], "", None, true)[0].need, 0);
     }
 
     #[test]
@@ -504,8 +551,13 @@ mod tests {
         let three = Picked { n: 3, bytes: 5 << 30, private: 1, owing: 2 };
         let [title, text] = question_words(three, None, true).map(|s| s.replace('\u{a0}', " "));
         assert_eq!(title, "Удалить 3 раздачи вместе с файлами?");
-        assert!(text.ends_with("С закрытых трекеров: 1. Ещё не дошли до предела раздачи: 2."), "{text}");
+        assert!(text.ends_with("Из них 1 с закрытого трекера и 2 ещё не дошли до предела раздачи."), "{text}");
         assert!(text.contains("в корзине"), "{text}");
+        let one = Picked { n: 1, bytes: 5 << 30, private: 1, owing: 1 };
+        let said = against(one).unwrap().replace('\u{a0}', " ");
+        assert_eq!(said, "Она с закрытого трекера и ещё не дошла до предела раздачи.");
         set_lang(Lang::En);
+        assert_eq!(against(Picked { n: 4, owing: 3, ..one }).unwrap(), "1 of them is from a private tracker and 3 have not reached their share limit yet.");
+        assert_eq!(against(Picked { n: 4, ..Default::default() }), None);
     }
 }

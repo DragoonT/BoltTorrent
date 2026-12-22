@@ -59,7 +59,7 @@ fn nothing_goes_without_a_tick_and_an_answer(cx: &mut TestAppContext) {
         let (title, text) = question(&mut w).expect("one question first");
         assert_eq!(title, "Delete 2 torrents with files?", "{look:?}");
         assert!(text.contains("93.1 GB") && text.contains("can't be restored"), "{text}");
-        assert!(text.contains("From private trackers: 1."), "{text}");
+        assert!(text.contains("1 of them is from a private tracker"), "{text}");
         assert!(w.read(|m| m.win.confirm.as_ref().unwrap().danger));
         w.keys("escape");
         assert!(w.read(|m| m.space_open), "{look:?}: Esc takes the question first");
@@ -90,7 +90,13 @@ fn nothing_goes_without_a_tick_and_an_answer(cx: &mut TestAppContext) {
 
 #[gpui_kit::test]
 fn the_bin_promises_no_room(cx: &mut TestAppContext) {
-    let mut w = space(cx, Look::Tablo);
+    let demo = Arc::new(DemoBackend::without_clock(DemoOptions {
+        scenario: Scenario::Full,
+        ..Default::default()
+    }));
+    let mut w = open_on(cx, Look::Tablo, demo.clone(), Prefs::default(), StartOptions::default());
+    w.update_model(|m, cx| m.open_space(None, cx));
+    listed(&mut w);
     w.update_model(|m, cx| {
         let mut adding = m.snap.as_ref().unwrap().settings.adding.clone();
         adding.remove_mode = RemoveMode::RecycleBin;
@@ -111,11 +117,16 @@ fn the_bin_promises_no_room(cx: &mut TestAppContext) {
         w.read(|m| m.toasts.iter().any(|t| t.action.is_some() && t.text.contains(": 1")))
     });
     w.frames(3);
-    let stopped = w.read(|m| {
-        let list = &m.snap.as_ref().unwrap().torrents;
-        list.iter().find(|t| t.name.starts_with("Kdenlive")).unwrap().state
-    });
-    assert_eq!(stopped, StateName::Error, "the disk is as full as before");
+    let state = |w: &mut Win| {
+        w.read(|m| {
+            let list = &m.snap.as_ref().unwrap().torrents;
+            list.iter().find(|t| t.name.starts_with("Kdenlive")).unwrap().state
+        })
+    };
+    assert_eq!(state(&mut w), StateName::Error, "the disk is as full as before");
+    // Emptied, it has the room: the stopped download goes on.
+    demo.empty_bin();
+    w.tick_until("it goes on", |w| state(w) != StateName::Error);
 }
 
 /// Files another torrent has too cannot be ticked: by the pointer, the keys or a stretch. Air's
@@ -167,6 +178,25 @@ fn every_door_leads_to_it(cx: &mut TestAppContext) {
     w.click_at("space-row-0");
     w.click_at("space-go");
     assert!(question(&mut w).unwrap().0.contains("MIT 18.01"));
+}
+
+/// A torrent opened while the window is up (a second launch, Explorer) asks its questions over it,
+/// not behind it; asked from the add dialog, the window lies over that one.
+#[gpui_kit::test]
+fn the_add_dialog_is_never_behind_it(cx: &mut TestAppContext) {
+    use crate::{api::Source, model::Gate};
+    let mut w = space(cx, Look::Tablo);
+    let gate = |m: &crate::model::AppModel| Gate {
+        kind: m.mode,
+        source: Some(Source::File("D:\\a.torrent".into())),
+    };
+    w.update_model(|m, cx| m.open_gate(Some(gate(m)), cx));
+    assert!(w.read(|m| m.gate.is_some() && !m.space_open));
+    w.update_model(|m, cx| m.open_space(Some("F:".into()), cx));
+    w.tick_until("the disk asked about is there, empty", |w| w.drawn("space-disk-2"));
+    assert!(!w.drawn("space-row-0"));
+    w.keys("escape");
+    assert!(w.read(|m| m.gate.is_some() && !m.space_open), "Esc comes back to the add dialog");
 }
 
 /// Thousands of finished downloads: the rows in sight are drawn, and one of the list's end comes
