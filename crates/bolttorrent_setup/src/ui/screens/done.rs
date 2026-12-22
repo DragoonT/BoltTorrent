@@ -119,13 +119,9 @@ pub fn done(s: &State, ui: &mut Ui) -> Page {
             act(|v, _, cx| v.open_default_apps(cx)),
         );
         body = body.child(kit::note(
-            &format!(
-                "{} {name}. {}",
-                L("Windows kept .torrent with", "Windows оставила .torrent за"),
-                L(
-                    "You can pick BoltTorrent in Default apps",
-                    "Выбрать BoltTorrent можно в «Приложениях по умолчанию»",
-                )
+            &Lf!(
+                "Windows kept .torrent with {name}. You can pick BoltTorrent in Default apps",
+                "Windows оставила .torrent за {name}. Выбрать BoltTorrent можно в «Приложениях по умолчанию»",
             ),
             Some(open),
             &p,

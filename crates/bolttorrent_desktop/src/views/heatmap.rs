@@ -15,7 +15,7 @@ use gpui_kit::{
 use crate::{
     api::{DayTotal, Kind},
     format::{bytes, day, parse_ymd, weekday_short},
-    i18n::L,
+    i18n::{L, Lf},
     model::AppModel,
     theme::{self, Palette},
 };
@@ -305,11 +305,11 @@ impl Render for HeatmapView {
                         ),
                     )
                     .when_some(best.v.filter(|&v| v > 0), |el, v| {
-                        el.child(format!(
-                            "{} — {}, {}",
-                            L("best day", "лучший день"),
-                            day(best.date),
-                            bytes(v)
+                        el.child(Lf!(
+                            "best day — {day}, {size}",
+                            "лучший день — {day}, {size}",
+                            day = day(best.date),
+                            size = bytes(v),
                         ))
                     }),
             )

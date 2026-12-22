@@ -18,7 +18,7 @@ use gpui_kit::{
 
 use crate::{
     api::{EngineEvent, EventKind, Kind, Torrent},
-    format::{clock, day, local},
+    format::{clock, day, day_year, local},
     i18n::L,
     miles::Rank,
     model::AppModel,
@@ -206,7 +206,7 @@ pub(super) fn day_title(d: NaiveDate, today: NaiveDate) -> String {
         0 => return L("Today", "Сегодня").to_owned(),
         1 => return L("Yesterday", "Вчера").to_owned(),
         _ if d.year() == today.year() => day(d),
-        _ => format!("{} {}", day(d), d.year()),
+        _ => day_year(d),
     };
     // A heading starts with a capital like "Today" above it: «Ср, 9 дек», not «ср, 9 дек».
     let mut c = title.chars();

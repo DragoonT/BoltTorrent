@@ -13,6 +13,9 @@ use std::{
 
 pub use bolttorrent_lang::{Lang, Lf, lang};
 
+/// What a sentence ends with, ours and the Chinese one: taken off where another text goes on.
+pub const STOPS: [char; 2] = ['.', '。'];
+
 /// Changes the language of every text drawn from now on (the caller refreshes the window).
 pub fn set_lang(l: Lang) {
     // Each test runs on a thread of its own: one that switches to Russian leaves the windows of the

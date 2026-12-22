@@ -631,7 +631,7 @@ fn looks_like_a_feed(u: &str) -> bool {
 /// What a feed that does not open says over its articles.
 pub(super) fn trouble(f: &RssFeed) -> Option<String> {
     let why = source_error(f.error.as_ref()?);
-    let why = why.trim_end_matches('.');
+    let why = why.trim_end_matches(crate::i18n::STOPS);
     Some(match f.fails {
         0 | 1 => Lf!("This feed didn't open: {why}.", "Лента не открылась: {why}."),
         _ => Lf!(

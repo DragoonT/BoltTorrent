@@ -20,7 +20,7 @@ use gpui_kit::{
     Window, canvas, div, prelude::FluentBuilder as _, px,
 };
 
-use crate::{format, i18n::L, motion, prefs::Flow, theme, views::tablo::meters::Snap};
+use crate::{format, i18n::{L, Lf}, motion, prefs::Flow, theme, views::tablo::meters::Snap};
 
 use super::{
     StatsView,
@@ -273,7 +273,7 @@ pub fn hour_name(hour: usize) -> String {
 pub fn bucket_name(b: &Bucket, unit: Unit) -> String {
     match (unit, b.hour) {
         (Unit::Hour, Some(h)) => hour_name(h as usize),
-        (Unit::Month, _) => format!("{} {}", month_name(b.start), b.start.year()),
+        (Unit::Month, _) => format::month_year(month_name(b.start), b.start),
         _ => format::day(b.start),
     }
 }
@@ -283,14 +283,16 @@ pub fn bucket_name(b: &Bucket, unit: Unit) -> String {
 fn tick(b: &Bucket, i: usize, unit: Unit, n: usize) -> String {
     match unit {
         Unit::Hour => format!("{i:02}:00"),
-        Unit::Month if i == 0 || b.start.month() == 1 => format!(
-            "{} \u{2019}{:02}",
-            month_name(b.start),
-            b.start.year() % 100
+        // translators: A month with the last two digits of its year, under a chart: "Nov ’26".
+        Unit::Month if i == 0 || b.start.month() == 1 => Lf!(
+            "{month} ’{year:02}",
+            "{month} ’{year:02}",
+            month = month_name(b.start),
+            year = b.start.year() % 100,
         ),
         Unit::Month => month_name(b.start).to_owned(),
         Unit::Day if n <= 7 => format::day(b.start),
-        Unit::Day => format!("{} {}", b.start.day(), format::month_short(b.start)),
+        Unit::Day => format::day_month(b.start),
     }
 }
 
@@ -735,14 +737,13 @@ fn tooltip(b: &Bucket, a: &ChartArgs, split: bool, ahead: bool, skin: &Skin) -> 
     let monthly = a.unit == Unit::Month;
     if let Some(peak) = s.peak {
         let when = if monthly {
-            let at = format::local(peak.at_unix).date_naive();
-            format!("{} {}", at.day(), format::month_short(at))
+            format::day_month(format::local(peak.at_unix).date_naive())
         } else {
             format::clock(peak.at_unix, false)
         };
         card = card.child(bubble_line(
             None,
-            &format!("{} · {}", L("Peak", "Пик"), skin.of_net(peak.kind, when)),
+            &Lf!("Peak · {when}", "Пик · {when}", when = skin.of_net(peak.kind, when)),
             format::speed(peak.bytes_per_sec),
             skin,
         ));
@@ -761,11 +762,11 @@ fn tooltip(b: &Bucket, a: &ChartArgs, split: bool, ahead: bool, skin: &Skin) -> 
                 .mt(px(2.))
                 .text_size(theme::fs(10.5))
                 .text_color(p.text_3)
-                .child(format!(
-                    "{} {} {}",
-                    s.active,
-                    L("days with uploads of", "дн. с раздачей из"),
-                    (b.end - b.start).num_days() + 1
+                .child(Lf!(
+                    "{n} days with uploads of {of}",
+                    "{n} дн. с раздачей из {of}",
+                    n = s.active,
+                    of = (b.end - b.start).num_days() + 1,
                 )),
         );
     }

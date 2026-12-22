@@ -905,15 +905,11 @@ impl PaletteView {
         );
         let pause_all = match m.scope() {
             None => L("Pause all", "Приостановить все").to_owned(),
-            Some(k) => format!(
-                "{}: {}",
-                L("Pause all", "Приостановить все"),
-                m.kind_name(k)
-            ),
+            Some(k) => Lf!("Pause all: {network}", "Приостановить все: {network}", network = m.kind_name(k)),
         };
         let resume_all = match m.scope() {
             None => L("Resume all", "Продолжить все").to_owned(),
-            Some(k) => format!("{}: {}", L("Resume all", "Продолжить все"), m.kind_name(k)),
+            Some(k) => Lf!("Resume all: {network}", "Продолжить все: {network}", network = m.kind_name(k)),
         };
         // A tab a network has its key; what the tiles tell of has none.
         let net_key = |t: TabId| if tabs.merged { None } else { key_of(t) };
@@ -1577,7 +1573,7 @@ impl PaletteView {
 
         // Settings: its own search has put them in order; how well the best one answers says
         // where the group stands. A command called the same comes first: it does the thing.
-        let place = |s: SettingsSection| format!("{} → {}", L("Settings", "Настройки"), s.label());
+        let place = |s: SettingsSection| Lf!("Settings → {page}", "Настройки → {page}", page = s.label());
         let score = |title: &str| {
             let best = rank::readings(self.query.trim()).iter().find_map(|t| t.score(title, ""));
             best.map_or(50, |s| s.min(100)).saturating_sub(12)

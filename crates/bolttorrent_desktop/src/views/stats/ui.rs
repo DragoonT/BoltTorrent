@@ -16,7 +16,7 @@ use gpui_kit::{
 
 use crate::{
     api::Kind,
-    i18n::L,
+    i18n::Lf,
     motion,
     prefs::{Flow, Look},
     theme::{self, Palette, mix},
@@ -290,8 +290,8 @@ impl Skin {
     pub fn of_net(&self, kind: Kind, rest: String) -> String {
         match (self.split, kind) {
             (false, _) => rest,
-            (true, Kind::Air) => format!("{}, {rest}", L("Air", "Эфир")),
-            (true, Kind::Intake) => format!("{}, {rest}", L("regular", "обычная сеть")),
+            (true, Kind::Air) => Lf!("Air, {rest}", "Эфир, {rest}"),
+            (true, Kind::Intake) => Lf!("regular, {rest}", "обычная сеть, {rest}"),
         }
     }
 

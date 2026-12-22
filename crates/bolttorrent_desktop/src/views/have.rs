@@ -17,7 +17,7 @@ use gpui_kit::Context;
 use crate::{
     api::{Snapshot, Source, StateName, Torrent},
     format::percent,
-    i18n::L,
+    i18n::{L, Lf},
     model::{AppModel, ToastAction},
 };
 
@@ -115,7 +115,7 @@ pub fn words(t: &Torrent) -> String {
     match t.state {
         StateName::Downloading if t.selected_bytes > 0 => {
             let done = t.progress_bytes as f64 / t.selected_bytes as f64;
-            format!("{} \u{b7} {}", L("Downloading", "Качается"), percent(done))
+            Lf!("Downloading \u{b7} {share}", "Качается \u{b7} {share}", share = percent(done))
         }
         StateName::Downloading => L("Downloading", "Качается").to_owned(),
         _ => L("In the list", "В списке").to_owned(),

@@ -212,13 +212,10 @@ fn session(f: &Facts, net: Kind, out: &mut Vec<Fix>) {
                     net,
                     red: true,
                     icon: "unplug",
-                    title: engine_text(reason).trim_end_matches('.').to_owned(),
-                    text: format!(
-                        "{stands} {}",
-                        L(
-                            "When it is back, seeding goes on by itself",
-                            "Появится — раздача продолжится сама"
-                        )
+                    title: engine_text(reason).trim_end_matches(crate::i18n::STOPS).to_owned(),
+                    text: Lf!(
+                        "{stands} When it is back, seeding goes on by itself",
+                        "{stands} Появится — раздача продолжится сама",
                     ),
                     when: lost.map(|at| since(at, f.now)),
                     hash: None,
@@ -236,7 +233,7 @@ fn session(f: &Facts, net: Kind, out: &mut Vec<Fix>) {
                 let why = reason
                     .strip_prefix("Could not start the download session: ")
                     .unwrap_or(reason);
-                let why = after_colon(engine_text(why).trim_end_matches('.'));
+                let why = after_colon(engine_text(why).trim_end_matches(crate::i18n::STOPS));
                 let at = newest(f, |e| {
                     e.kind == EventKind::SessionError && e.scope == Some(Kind::Intake)
                 });
@@ -683,7 +680,7 @@ fn torrent(f: &Facts, t: &Torrent) -> Option<Fix> {
     Some(fix(
         "triangle-alert",
         L("stopped with an error", "остановка с ошибкой").to_owned(),
-        engine_text(error).trim_end_matches('.').to_owned(),
+        engine_text(error).trim_end_matches(crate::i18n::STOPS).to_owned(),
         vec![check(Tone::Main)],
     ))
 }
@@ -696,7 +693,7 @@ fn files_text(error: &str, net: Kind) -> String {
         .and_then(|(r, _)| r.split_once(" of "))
         .and_then(|(a, b)| Some((a.parse().ok()?, b.parse().ok()?)));
     let Some((done, total)) = share else {
-        return engine_text(error).trim_end_matches('.').to_owned();
+        return engine_text(error).trim_end_matches(crate::i18n::STOPS).to_owned();
     };
     let (done, total) = (bytes(done), bytes(total));
     let todo = match net {

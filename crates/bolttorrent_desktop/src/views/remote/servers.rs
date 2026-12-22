@@ -2,7 +2,6 @@
 //! said here with what to do, and a certificate this computer cannot confirm is shown for the
 //! person to decide about: nothing is sent to the server before that.
 
-use chrono::Datelike as _;
 use gpui_kit::component::input::{Input, InputState};
 use gpui_kit::{
     AnyElement, App, Context, Div, Entity, Focusable as _, FontWeight, InteractiveElement as _,
@@ -762,7 +761,7 @@ impl RemoteScreen {
         // With the year: a certificate of one's own often lives for ten.
         let day = |t: i64| {
             let d = format::local(u64::try_from(t).ok().filter(|t| *t > 0)?).date_naive();
-            Some(format!("{} {} {}", d.day(), format::month_short(d), d.year()))
+            Some(format::day_month_year(d))
         };
         let mut rows: Vec<(String, AnyElement)> = Vec::new();
         let mut row = |k: &str, v: String| {

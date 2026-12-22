@@ -217,7 +217,7 @@ pub fn tell_not_added(m: &mut AppModel, source: Source, e: &anyhow::Error, cx: &
 
 /// Says why a torrent was not added, with the way to try it again in the dialog.
 pub fn tell_failed(m: &mut AppModel, source: Source, why: &str, cx: &mut Context<AppModel>) {
-    let (name, why) = (name_of(&source), why.trim_end_matches('.'));
+    let (name, why) = (name_of(&source), why.trim_end_matches(crate::i18n::STOPS));
     let text = Lf!("Couldn't add “{name}”: {why}", "Не удалось добавить «{name}»: {why}");
     let again = ToastAction {
         label: L("Retry", "Повторить").to_owned(),

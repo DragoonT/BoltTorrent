@@ -62,8 +62,7 @@ pub(super) fn long_caption(
             _ => L("in the last month", "за месяц").to_owned(),
         }
     } else {
-        let date = local(since).date_naive();
-        let day = format!("{}\u{a0}{}", date.day(), crate::format::month_short(date));
+        let day = crate::format::day_month_whole(local(since).date_naive());
         Lf!("since {day}", "с\u{a0}{day}")
     };
     let most = most.map(|at| Lf!(", most on {at}", ", больше всего — {at}"));

@@ -155,7 +155,7 @@ impl AppModel {
 /// What did not come back, and why: «Не удалось вернуть «Ubuntu»: …», «Вернулись 4 из 5. …».
 fn some_stayed(name: &str, why: &str, back: usize, of: usize) -> String {
     let why = crate::present::after_colon(&crate::present::engine_text(why));
-    let why = why.trim_end_matches('.');
+    let why = why.trim_end_matches(crate::i18n::STOPS);
     match of {
         1 => Lf!("Couldn't bring back “{name}”: {why}.", "Не удалось вернуть «{name}»: {why}."),
         _ => Lf!(

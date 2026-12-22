@@ -253,7 +253,7 @@ impl Why {
                 let why = reason
                     .strip_prefix("Could not start the download session: ")
                     .unwrap_or(reason);
-                let why = after_colon(engine_text(why).trim_end_matches('.'));
+                let why = after_colon(engine_text(why).trim_end_matches(crate::i18n::STOPS));
                 Lf!(
                     "The network did not start: {why}. BoltTorrent keeps trying.",
                     "Сеть не запустилась: {why}. BoltTorrent пробует снова.",

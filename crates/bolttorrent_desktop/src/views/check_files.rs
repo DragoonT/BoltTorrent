@@ -126,7 +126,7 @@ pub fn found_words(f: &FileFound) -> String {
         }
         FileVerdict::Unreadable => {
             let why = f.unreadable.as_deref().map(engine_text).unwrap_or_default();
-            let why = after_colon(why.trim_end_matches('.'));
+            let why = after_colon(why.trim_end_matches(crate::i18n::STOPS));
             Lf!("It could not be read: {why}", "Прочитать не\u{a0}удалось: {why}")
         }
     }

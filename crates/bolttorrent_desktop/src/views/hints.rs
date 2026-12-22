@@ -41,7 +41,7 @@ pub fn folder_text(folder: &str, free: Option<u64>) -> (String, String, Option<S
     (
         L("Downloading to", "Качаем в").to_owned(),
         folder.to_owned(),
-        free.map(|b| format!("{} {}", L("free", "свободно"), bytes(b))),
+        free.map(|b| Lf!("free {size}", "свободно {size}", size = bytes(b))),
     )
 }
 

@@ -274,10 +274,7 @@ pub fn way(t: &Torrent, now: u64) -> (String, Option<String>) {
     let no_telling = L("so no telling when", "срок не угадать");
     let way = match pace(t, next, left, now) {
         Pace::Waits => way,
-        Pace::Stands => format!(
-            "{way}, {}",
-            L("once seeding goes on", "если продолжить раздачу")
-        ),
+        Pace::Stands => Lf!("{way}, once seeding goes on", "{way}, если продолжить раздачу"),
         Pace::Limit(r) => Lf!(
             "{way}, but seeding stops before that, at {ratio}",
             "{way}, но раздача остановится раньше, на\u{a0}{ratio}",

@@ -478,14 +478,10 @@ fn pill(p: &Palette, m: &AppModel) -> Pill {
             .to_owned(),
             L("No adapter", "Нет адаптера"),
             // Where to choose another one, if it does not come back by itself.
-            format!(
-                "{}. {}",
-                engine_text(reason).trim_end_matches('.'),
-                // «Здоровье Эфира» has the way to choose another one too.
-                L(
-                    "Click to see what is wrong and choose another",
-                    "Щёлкните, чтобы посмотреть, что не так, и выбрать другой",
-                )
+            Lf!(
+                "{why}. Click to see what is wrong and choose another",
+                "{why}. Щёлкните, чтобы посмотреть, что не так, и выбрать другой",
+                why = engine_text(reason).trim_end_matches(crate::i18n::STOPS),
             ),
         ),
         Some(Link::Up {

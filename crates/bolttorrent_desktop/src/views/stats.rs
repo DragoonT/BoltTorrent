@@ -28,7 +28,7 @@ mod ui;
 use crate::theme::KeyStop as _;
 use std::{cell::Cell, rc::Rc};
 
-use chrono::{Datelike as _, Days, NaiveDate, Timelike as _};
+use chrono::{Days, NaiveDate, Timelike as _};
 use gpui_kit::{
     AppContext as _, AsyncApp, Bounds, Context, Div, Entity, FocusHandle, FontWeight, InteractiveElement as _,
     IntoElement, ParentElement as _, Pixels, Render, ScrollHandle, SharedString,
@@ -51,7 +51,7 @@ use crate::{
 use self::{
     chart::ChartMotion,
     data::{History, Period, Span},
-    tiles::{hour_text, short_date},
+    tiles::hour_text,
     ui::{Skin, segmented},
 };
 use super::{
@@ -86,19 +86,7 @@ fn summarize(days: &[DayTotal], archive: &DailyArchive, today: NaiveDate) -> (Da
 
 /// "10 Nov – 9 Dec 2026", "3–9 Dec 2026": the days a period covers.
 fn span_text(span: Span) -> String {
-    let start = if span.start.year() == span.end.year() {
-        short_date(span.start)
-    } else {
-        format!("{} {}", short_date(span.start), span.start.year())
-    };
-    let end = format!("{} {}", short_date(span.end), span.end.year());
-    if span.start == span.end {
-        return end;
-    }
-    if data::month_start(span.start) == data::month_start(span.end) {
-        return format!("{}–{end}", span.start.day());
-    }
-    format!("{start} – {end}")
+    format::days_year(span.start, span.end)
 }
 
 /// What a figure tile says under its number.
@@ -447,7 +435,7 @@ impl StatsView {
             .tooltip(crate::views::dialogs::tip(if words {
                 what.to_owned()
             } else {
-                format!("{}. {what}", L("Export CSV", "Экспорт в CSV"))
+                Lf!("Export CSV. {what}", "Экспорт в CSV. {what}")
             }));
         div()
             .flex()
@@ -529,7 +517,7 @@ impl StatsView {
         };
         let since = |date: Option<NaiveDate>| {
             date.map_or_else(String::new, |date| {
-                format!("{} {} {}", L("since", "с"), short_date(date), date.year())
+                Lf!("since {day}", "с {day}", day = format::day_month_year(date))
             })
         };
         // A total: how it changed, else what there is to say about a history too young for it.
@@ -554,15 +542,11 @@ impl StatsView {
             None => {
                 // Over the days that have history; said in words when they are fewer than the
                 // period's.
-                let a_day = format!(
-                    "≈ {} {}",
-                    format::bytes(now / kept),
-                    L("a day", "в день")
-                );
+                let a_day = Lf!("≈ {size} a day", "≈ {size} в день", size = format::bytes(now / kept));
                 Foot::Text(if kept == span.days() {
                     a_day
                 } else {
-                    format!("{a_day}, {} {}", L("over", "за"), days(kept))
+                    Lf!("{a_day}, over {days}", "{a_day}, за {days}", days = days(kept))
                 })
             }
         };
@@ -571,18 +555,8 @@ impl StatsView {
             let total = flow.of(up, down);
             let was = prev.map(|s| flow.of(s.up, s.down));
             let kept_total = flow.of(sum.up, sum.down);
-            let ran = if flow == Flow::Up {
-                L("seeding on", "раздача шла")
-            } else {
-                L("downloading on", "загрузки шли")
-            };
             let average = if today {
                 let begun = (h.clock.floor() as u64 + 1).min(24);
-                let ran = if flow == Flow::Up {
-                    L("seeding in", "раздача шла")
-                } else {
-                    L("downloading in", "загрузки шли")
-                };
                 let hours = format::count(
                     h.active_hours(flow) as u64,
                     ["hour", "hours"],
@@ -592,18 +566,18 @@ impl StatsView {
                     id: "stats-average",
                     title: L("An average hour", "В среднем за час"),
                     value: bytes((kept_total as f64 / h.clock.max(1.)) as u64),
-                    foot: Foot::Text(format!("{ran} {hours} {}\u{a0}{begun}", L("of", "из"))),
+                    foot: Foot::Text(if flow == Flow::Up {
+                        Lf!("seeding in {hours} of\u{a0}{begun}", "раздача шла {hours} из\u{a0}{begun}")
+                    } else {
+                        Lf!("downloading in {hours} of\u{a0}{begun}", "загрузки шли {hours} из\u{a0}{begun}")
+                    }),
                 }
             } else {
                 Figure {
                     id: "stats-average",
                     title: L("An average day", "В среднем за день"),
                     value: bytes(kept_total / kept),
-                    foot: Foot::Text(format!(
-                        "{ran} {} {}\u{a0}{kept}",
-                        days(h.ran(span, flow).0),
-                        L("of", "из")
-                    )),
+                    foot: Foot::Text(calendar::ran_on(flow, days(h.ran(span, flow).0), kept)),
                 }
             };
             let hour = h.best_hour(span, flow);
@@ -616,7 +590,7 @@ impl StatsView {
                         Foot::Text(format!("{}{}", chart::hour_name(b.hour), record(told.hour)))
                     }
                     Some(b) => Foot::Text(format!("{}{}", hour_text(&b), record(told.hour))),
-                    None => Foot::Text(tiles::quiet(period, flow).trim_end_matches('.').into()),
+                    None => Foot::Text(tiles::quiet(period, flow).trim_end_matches(crate::i18n::STOPS).into()),
                 },
             };
             let other = if today {
@@ -626,10 +600,10 @@ impl StatsView {
                     title: L("A usual day", "Обычный день"),
                     value: usual.map_or_else(blank, |(v, _)| bytes(v)),
                     foot: Foot::Text(match usual {
-                        Some((_, n)) => format!(
-                            "{} {}",
-                            L("the average over", "в среднем за"),
-                            format::count(n, ["day", "days"], ["день", "дня", "дней"])
+                        Some((_, n)) => Lf!(
+                            "the average over {days}",
+                            "в среднем за {days}",
+                            days = format::count(n, ["day", "days"], ["день", "дня", "дней"]),
                         ),
                         None => L("known from tomorrow", "будет известен завтра").into(),
                     }),
@@ -647,7 +621,7 @@ impl StatsView {
                             record(told.day)
                         )),
                         None => {
-                            Foot::Text(tiles::quiet(period, flow).trim_end_matches('.').into())
+                            Foot::Text(tiles::quiet(period, flow).trim_end_matches(crate::i18n::STOPS).into())
                         }
                     },
                 }
@@ -696,7 +670,7 @@ impl StatsView {
                 (blank(), why.to_owned())
             },
             |peak| {
-                let date = short_date(format::local(peak.at_unix).date_naive());
+                let date = format::day_month(format::local(peak.at_unix).date_naive());
                 let at = format!("{date} {}", format::clock(peak.at_unix, false));
                 (
                     format::speed_parts(peak.bytes_per_sec),
@@ -885,11 +859,10 @@ impl Render for StatsView {
             .rev()
             .find(|(_, d)| d.air.is_none() && (d.up > 0 || d.down > 0))
             .map(|(date, _)| {
-                format!(
-                    "{} {} {}",
-                    L("The days before", "Дни до"),
-                    short_date(*date + Days::new(1)),
-                    L("kept no split by network", "хранятся без разбивки по сетям")
+                Lf!(
+                    "The days before {day} kept no split by network",
+                    "Дни до {day} хранятся без разбивки по сетям",
+                    day = format::day_month(*date + Days::new(1)),
                 )
             });
         let chart = chart::chart(
@@ -922,15 +895,10 @@ impl Render for StatsView {
         });
         if period == Period::All {
             if let Some(since) = history.since().filter(|since| *since < first) {
-                dates = format!(
-                    "{dates}, {} {} {}",
-                    L("totals since", "итоги с"),
-                    short_date(since),
-                    since.year()
-                );
+                dates = Lf!("{dates}, totals since {day}", "{dates}, итоги с {day}", day = format::day_month_year(since));
             }
         } else if moved && first > span.start {
-            dates = format!("{dates}, {}", L("no history before", "раньше данных нет"));
+            dates = Lf!("{dates}, no history before", "{dates}, раньше данных нет");
         }
         let toolbar = self.toolbar((period, flow), dates, moved, &skin, window, cx);
         self.stage.read(cx).slots.clear();

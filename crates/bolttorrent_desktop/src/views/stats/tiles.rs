@@ -28,30 +28,6 @@ use super::{
     ui::{Skin, bubble, em, stat_row},
 };
 
-pub fn short_date(date: NaiveDate) -> String {
-    format!("{} {}", date.day(), format::month_short(date))
-}
-
-/// "16–22 Nov", "30 Nov – 6 Dec", "1 Dec 2025 – 1 Dec 2026" (a streak may last a year); one
-/// day alone is just its date.
-fn days_text(from: NaiveDate, to: NaiveDate) -> String {
-    if from == to {
-        short_date(from)
-    } else if from.year() != to.year() {
-        format!(
-            "{} {} – {} {}",
-            short_date(from),
-            from.year(),
-            short_date(to),
-            to.year()
-        )
-    } else if from.month() == to.month() {
-        format!("{}–{} {}", from.day(), to.day(), format::month_short(from))
-    } else {
-        format!("{} – {}", short_date(from), short_date(to))
-    }
-}
-
 /// "Mon, 7 Dec, 21:00–22:00".
 pub fn hour_text(h: &data::BestHour) -> String {
     format!("{}, {}", format::day(h.date), hour_name(h.hour))
@@ -83,14 +59,14 @@ fn record_rows(
         rows.push((
             L("Best week", "Лучшая неделя"),
             format::bytes(b.value),
-            days_text(b.date, end),
+            format::days(b.date, end),
         ));
     }
     if let Some(b) = r.month {
         rows.push((
             L("Best month", "Лучший месяц"),
             format::bytes(b.value),
-            format!("{} {}", data::month_name(b.date), b.date.year()),
+            format::month_year(data::month_name(b.date), b.date),
         ));
     }
     if let Some(h) = r.hour.filter(|_| alone && !told.hour) {
@@ -109,7 +85,7 @@ fn record_rows(
                 peak.kind,
                 format!(
                     "{} {}",
-                    short_date(at.date_naive()),
+                    format::day_month(at.date_naive()),
                     format::clock(peak.at_unix, false)
                 ),
             ),
@@ -133,7 +109,7 @@ fn record_rows(
             _ if r.streak == r.longest_streak => {
                 L("going on now", "идёт сейчас").to_owned()
             }
-            Some(from) => days_text(
+            Some(from) => format::days(
                 from,
                 from + Days::new(u64::from(r.longest_streak.saturating_sub(1))),
             ),
@@ -197,7 +173,7 @@ pub fn records(
     .collect();
     let caption = match (flow, kept_from) {
         (Flow::All, _) => L("all time · sent + received", "за всё время · отдано + скачано").into(),
-        (_, Some(date)) => format!("{} {} {}", L("since", "с"), short_date(date), date.year()),
+        (_, Some(date)) => Lf!("since {day}", "с {day}", day = format::day_month_year(date)),
         (_, None) => L("all time", "за всё время").into(),
     };
     // What a young history has no rivals for yet.
@@ -431,9 +407,9 @@ fn lines(l: Lines, skin: &Skin) -> Div {
 /// The first day under a small chart, with its year when that is not this one.
 fn axis_day(span: Span) -> String {
     if span.start.year() == span.end.year() {
-        short_date(span.start)
+        format::day_month(span.start)
     } else {
-        format!("{} {}", short_date(span.start), span.start.year())
+        format::day_month_year(span.start)
     }
 }
 
@@ -495,7 +471,7 @@ pub fn ratio(line: &RatioLine, span: Span, skin: &Skin) -> Div {
     let since = if today {
         L("since midnight", "с\u{a0}полуночи").to_owned()
     } else {
-        format!("{}\u{a0}{}", L("since", "с"), short_date(from))
+        Lf!("since {day}", "с {day}", day = format::day_month(from)).replace(' ', "\u{a0}")
     };
     let said = if !today && from == span.end {
         // The first day of all: there is no day to have changed since.
@@ -509,7 +485,7 @@ pub fn ratio(line: &RatioLine, span: Span, skin: &Skin) -> Div {
             format::ratio(change.abs())
         )
     } else {
-        format!("{} {since}", L("steady", "без изменений"))
+        Lf!("steady {since}", "без изменений {since}")
     };
     let color = if change >= 0.05 { skin.accent } else { p.text_2 };
     // From nothing: a fall of a tenth has to look like a tenth.
@@ -697,10 +673,10 @@ pub fn hours(a: HoursArgs, skin: &Skin, cx: &mut Context<StatsView>) -> Div {
     };
     let known = week.known.iter().sum::<u32>();
     let caption = (known > 0).then(|| {
-        format!(
-            "{} · {}",
-            L("an average day", "в среднем за день"),
-            format::count(known.into(), ["day", "days"], ["день", "дня", "дней"])
+        Lf!(
+            "an average day · {days}",
+            "в среднем за день · {days}",
+            days = format::count(known.into(), ["day", "days"], ["день", "дня", "дней"]),
         )
     });
     // The busiest hour is worth a word once every weekday has had its turn.
@@ -708,11 +684,11 @@ pub fn hours(a: HoursArgs, skin: &Skin, cx: &mut Context<StatsView>) -> Div {
         L("fills in over a week", "заполнится за неделю").to_owned()
     } else {
         week.busiest().map_or_else(String::new, |(wd, hr)| {
-            format!(
-                "{} {}, {}",
-                L("busiest", "чаще всего"),
-                weekday_name(wd),
-                hour_name(hr)
+            Lf!(
+                "busiest {weekday}, {hour}",
+                "чаще всего {weekday}, {hour}",
+                weekday = weekday_name(wd),
+                hour = hour_name(hr),
             )
         })
     };

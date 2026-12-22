@@ -5,7 +5,7 @@ use std::{collections::HashMap, hash::{DefaultHasher, Hash as _, Hasher as _}};
 
 use crate::{
     api::{DiskRoom, Kind, LastUploads, PauseReason, StateName, Torrent},
-    format::{bytes, local, month_short},
+    format::{bytes, local},
     i18n::{L, Lf, count, plural},
     present::copies,
     views::{
@@ -275,9 +275,7 @@ fn what_of(p: Picked, only: Option<&str>) -> String {
 }
 
 fn day_of(unix: u64) -> String {
-    use chrono::Datelike as _;
-    let date = local(unix).date_naive();
-    format!("{}\u{a0}{}", date.day(), month_short(date))
+    crate::format::day_month_whole(local(unix).date_naive())
 }
 
 /// When it uploaded last, in days: «отдавала 3 дня назад».
@@ -323,7 +321,7 @@ pub fn row_words(t: &Torrent, last: Option<u64>, since: Option<u64>, now: u64) -
     // As the row of the list says it, with the share limit it is still on its way to.
     let gave = match owes(t) {
         Some(limit) => crate::stops::ratio_fact(copies(t), f64::from(limit)),
-        None => format!("{} {}", L("ratio", "рейтинг"), two(copies(t))),
+        None => Lf!("ratio {ratio}", "рейтинг {ratio}", ratio = two(copies(t))),
     };
     format!("{gave} · {when}")
 }

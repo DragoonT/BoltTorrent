@@ -439,7 +439,7 @@ impl SettingsView {
             "Ваш адрес I2P не меняется: его ключ хранится в\u{a0}папке данных",
         );
         status = if !on {
-            status.hint(format!("{} {keep}", L("Off.", "Выключено.")))
+            status.hint(Lf!("Off. {keep}", "Выключено. {keep}"))
         } else if st.connected {
             let addr = st.b32.clone().unwrap_or_default();
             let ver = st.version.clone().unwrap_or_else(|| "3".to_owned());
@@ -453,13 +453,7 @@ impl SettingsView {
                 "Нет связи: {e}. Проверьте, что маршрутизатор I2P запущен и SAM включён.",
             )))
         } else {
-            status.hint(format!(
-                "{} {keep}",
-                L(
-                    "Connecting to the router…",
-                    "Подключаемся к маршрутизатору…"
-                )
-            ))
+            status.hint(Lf!("Connecting to the router… {keep}", "Подключаемся к маршрутизатору… {keep}"))
         };
         if on
             && st.connected

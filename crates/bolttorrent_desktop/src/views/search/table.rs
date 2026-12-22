@@ -13,7 +13,7 @@ use super::{Menu, SearchView, SortKey, source_name};
 use crate::{
     api::{SearchResult, Torrent},
     format::{bytes, when},
-    i18n::L,
+    i18n::{L, Lf},
     model::ToastTone,
     theme::{self, KeyStop as _, Palette, glyph},
     views::{
@@ -109,8 +109,8 @@ impl SearchView {
             let seeds = match r.seeders {
                 Some(n) => {
                     let said = match r.leechers {
-                        Some(l) => format!("{} {n}, {} {l}", L("Seeds", "Сиды"), L("downloading", "качают")),
-                        None => format!("{} {n}", L("Seeds", "Сиды")),
+                        Some(l) => Lf!("Seeds {n}, downloading {l}", "Сиды {n}, качают {l}"),
+                        None => Lf!("Seeds {n}", "Сиды {n}"),
                     };
                     div()
                         .id(("sx-seeds", i))

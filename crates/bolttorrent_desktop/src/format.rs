@@ -53,6 +53,49 @@ pub fn day_month_year(d: NaiveDate) -> String {
     Lf!("{day} {month} {year}", "{day} {month} {year}", day = d.day(), month = month_short(d), year = d.year())
 }
 
+/// "3 Dec" that stays on one line.
+pub fn day_month_whole(d: NaiveDate) -> String {
+    day_month(d).replace(' ', "\u{a0}")
+}
+
+/// "Tue, 3 Dec 2025" / "вт, 3 дек 2025".
+pub fn day_year(d: NaiveDate) -> String {
+    // translators: A day with its weekday and the year: "Tue, 3 Dec 2025"; {day} is "Tue, 3 Dec".
+    Lf!("{day} {year}", "{day} {year}", day = day(d), year = d.year())
+}
+
+/// "Nov 2026", of a month's name as it is to be written, short or whole.
+pub fn month_year(month: &str, d: NaiveDate) -> String {
+    // translators: A month and its year: "November 2026", also with a short name: "Nov 2026".
+    Lf!("{month} {year}", "{month} {year}", year = d.year())
+}
+
+/// "16–22 Nov", "30 Nov – 6 Dec", "1 Dec 2025 – 1 Dec 2026"; one day alone is just its date.
+pub fn days(from: NaiveDate, to: NaiveDate) -> String {
+    if from == to {
+        day_month(from)
+    } else if from.year() != to.year() {
+        format!("{} – {}", day_month_year(from), day_month_year(to))
+    } else if from.month() == to.month() {
+        // translators: Days of one month: "16–22 Nov".
+        Lf!("{from}–{to} {month}", "{from}–{to} {month}", from = from.day(), to = to.day(), month = month_short(from))
+    } else {
+        format!("{} – {}", day_month(from), day_month(to))
+    }
+}
+
+/// The same with the year they end in: "3–9 Dec 2026", "10 Nov – 9 Dec 2026".
+pub fn days_year(from: NaiveDate, to: NaiveDate) -> String {
+    if from == to {
+        day_month_year(to)
+    } else if from.year() != to.year() {
+        days(from, to)
+    } else {
+        // translators: Several days and their year: "3–9 Dec 2026", "10 Nov – 9 Dec 2026"; {days} is all but the year.
+        Lf!("{days} {year}", "{days} {year}", days = days(from, to), year = to.year())
+    }
+}
+
 /// `Number.prototype.toFixed`: an exact tie rounds up there, to even in Rust's formatter.
 fn to_fixed(v: f64, digits: usize) -> String {
     const MORE: usize = 25;

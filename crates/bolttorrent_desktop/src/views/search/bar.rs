@@ -12,7 +12,7 @@ use gpui_kit::{
 use super::{FBox, Menu, SearchView};
 use crate::{
     api::SavedFilter,
-    i18n::L,
+    i18n::{L, Lf},
     theme::{self, KeyStop as _, Palette, glyph},
     views::{
         dialogs::{Btn, Size, btn, check, glyph_el, input_frame, select, spinner, tip},
@@ -268,7 +268,7 @@ impl SearchView {
             Some(glyph::FILTER),
             match set {
                 0 => L("Filters", "Фильтры").to_owned(),
-                n => format!("{} {n}", L("Filters", "Фильтры")),
+                n => Lf!("Filters {n}", "Фильтры {n}"),
             },
             false,
             p,

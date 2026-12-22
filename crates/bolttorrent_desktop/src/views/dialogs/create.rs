@@ -791,7 +791,7 @@ fn not_made(way: Way, why: &str) -> String {
     // The files could not be read; whatever else is wrong is said as it is.
     let read = why.strip_prefix("Could not create torrent: ");
     let why = crate::present::engine_text(read.unwrap_or(why));
-    let why = why.trim_end_matches('.');
+    let why = why.trim_end_matches(crate::i18n::STOPS);
     let what = match way {
         Way::Link => L("Couldn't create the link", "Не получилось создать ссылку"),
         Way::Tracker => L("Couldn't create the .torrent", "Не получилось создать .torrent"),
@@ -803,7 +803,7 @@ fn not_made(way: Way, why: &str) -> String {
 /// Why the torrent just made is not seeded, and what to do.
 fn not_seeded(done: &Created) -> String {
     let why = crate::present::engine_text(done.seed_error.as_deref().unwrap_or_default());
-    let why = why.trim_end_matches('.');
+    let why = why.trim_end_matches(crate::i18n::STOPS);
     Lf!(
         "It wasn't added to the list: {why}. The .torrent file is ready: add it by hand.",
         "В\u{a0}список он не\u{a0}добавился: {why}. Файл .torrent готов: добавьте его вручную.",

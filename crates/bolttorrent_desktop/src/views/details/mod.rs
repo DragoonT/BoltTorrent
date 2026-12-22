@@ -57,7 +57,7 @@ use crate::{
         Backend, Call, ChartSpan, FileRow, Haves, Kind, PeerDetail, StateName, Torrent,
         TorrentInfo, TrackerRow, UploadDays,
     },
-    i18n::{L, Lc, Lang, lang},
+    i18n::{L, Lc, Lf, Lang, lang},
     model::{AppModel, DetailsTab, ToastAction, ToastTone},
     theme::{self, Palette, glyph, size},
     views::{
@@ -705,13 +705,10 @@ impl DetailsView {
         let found = t.found_part.as_ref()?;
         let tight = self.tight();
         let (h1, h2) = (t.info_hash.clone(), t.info_hash.clone());
-        let words = format!(
-            "{}. {}",
-            use_folder::found_words(found),
-            L(
-                "The rest is not downloaded until you say so.",
-                "Недостающее не качается, пока вы не скажете.",
-            )
+        let words = Lf!(
+            "{found}. The rest is not downloaded until you say so.",
+            "{found}. Недостающее не качается, пока вы не скажете.",
+            found = use_folder::found_words(found),
         );
         let buttons = div()
             .flex()

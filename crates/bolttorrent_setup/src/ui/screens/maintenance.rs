@@ -103,13 +103,9 @@ pub fn page(s: &State, ui: &mut Ui) -> Page {
                         div()
                             .text_size(px(12.5))
                             .text_color(p.text_2)
-                            .child(format!(
-                                "{} {yours}. {}",
-                                L("You have", "У вас"),
-                                L(
-                                    "Your list and settings are kept",
-                                    "Список раздач и настройки сохранятся"
-                                )
+                            .child(Lf!(
+                                "You have {yours}. Your list and settings are kept",
+                                "У вас {yours}. Список раздач и настройки сохранятся",
                             )),
                     ),
             )

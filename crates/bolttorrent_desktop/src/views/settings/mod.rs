@@ -2832,7 +2832,7 @@ impl SettingsView {
         let s = self.saved.as_ref()?;
         let text = match &s.name {
             Some(n) if s.whole => n.to_string(),
-            Some(n) => format!("{}: {n}", L("Saved", "Сохранено")),
+            Some(n) => Lf!("Saved: {n}", "Сохранено: {n}"),
             None => L("Saved", "Сохранено").to_owned(),
         };
         let gen_ = s.gen_;
@@ -3099,7 +3099,7 @@ impl SettingsView {
             let on = i == now;
             let id = SharedString::from(format!("set-part-{i}"));
             let name = if s.air && twice(s) {
-                SharedString::from(format!("{} · {}", s.name, L("Air", "Эфир")))
+                SharedString::from(Lf!("{name} · Air", "{name} · Эфир", name = s.name))
             } else {
                 s.name.clone()
             };

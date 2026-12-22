@@ -344,7 +344,7 @@ fn verdict(f: &Facts) -> Verdict {
                 .filter(|l| l.gone)
                 .map(|l| duration(f.i.now.saturating_sub(l.at)));
             let reason = engine_text(reason);
-            let reason = reason.trim_end_matches('.');
+            let reason = reason.trim_end_matches(crate::i18n::STOPS);
             let lasts = match gone {
                 Some(d) => Lf!(", for {d} now", ", уже {d}"),
                 None => String::new(),
@@ -549,7 +549,7 @@ fn adapter(f: &Facts) -> Check {
         Link::Up { adapter, address, .. } => {
             let value = f.i.s.air_reach.up_since_unix.map_or_else(
                 || L("works", "работает").to_owned(),
-                |t| format!("{} {}", L("works since", "работает с"), since(t, f.i.now)),
+                |t| Lf!("works since {when}", "работает с {when}", when = since(t, f.i.now)),
             );
             (State::Ok, value, plain(format!("{adapter} · {address}")))
         }
@@ -666,7 +666,7 @@ fn tell(day: &[Loss]) -> String {
             ),
         };
         out = if out.is_empty() {
-            format!("{} {changed}", L("The adapter", "Адаптер"))
+            Lf!("The adapter {changed}", "Адаптер {changed}")
         } else {
             format!("{out}, {changed}")
         };
@@ -688,7 +688,7 @@ fn incoming(f: &Facts) -> Check {
         });
         (
             State::Ok,
-            format!("{n} {} {}", L("since", "с"), since(up_since, f.i.now)),
+            Lf!("{n} since {when}", "{n} с {when}", when = since(up_since, f.i.now)),
             format!(
                 "{}{lately}",
                 L("Peers connect to you by themselves: the port is open", "Пиры подключаются к вам сами: порт открыт")
@@ -925,10 +925,10 @@ fn outgoing(f: &Facts) -> Check {
         state: if tries >= 50 && good == 0 { State::Warn } else { State::Ok },
         title,
         value,
-        parts: plain(format!(
-            "{}: {}",
-            L("We connect to peers ourselves, both networks together", "Сами подключаемся к пирам, обе сети вместе"),
-            facts.join(", ")
+        parts: plain(Lf!(
+            "We connect to peers ourselves, both networks together: {facts}",
+            "Сами подключаемся к пирам, обе сети вместе: {facts}",
+            facts = facts.join(", "),
         )),
     }
 }

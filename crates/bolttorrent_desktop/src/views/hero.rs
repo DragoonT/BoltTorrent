@@ -40,7 +40,7 @@ use crate::{
         StateName, WindowShare,
     },
     app::CloseTop,
-    format::{NB, bytes, clock, duration, local, month_short, speed, speed_parts, weekday_short},
+    format::{bytes, clock, day_month_whole, duration, local, speed, speed_parts, weekday_short},
     i18n::{L, Lf, count, plural},
     layout::Tile,
     miles::{Place, left_to, mile},
@@ -330,13 +330,11 @@ fn parts_of(bps: u64) -> (String, String) {
 /// Since when, after "since": the clock today, else the day and the month ("00:04", "9 Dec" /
 /// "9 дек"), as the rest of the window writes dates.
 pub(crate) fn since(t: u64, now: u64) -> String {
-    use chrono::Datelike as _;
     let (at, today) = (local(t), local(now));
     if at.date_naive() == today.date_naive() {
         clock(t, false)
     } else {
-        let date = at.date_naive();
-        format!("{}{NB}{}", date.day(), month_short(date))
+        day_month_whole(at.date_naive())
     }
 }
 
@@ -357,8 +355,7 @@ fn day_of(t: u64, span: ChartSpan) -> Option<String> {
             Some(weekday_short(at.weekday().num_days_from_sunday() as usize).to_owned())
         }
         ChartSpan::Month => {
-            let date = at.date_naive();
-            Some(format!("{}{NB}{},", date.day(), month_short(date)))
+            Some(day_month_whole(at.date_naive()) + ",")
         }
         _ => None,
     }
@@ -1457,7 +1454,7 @@ impl Render for HeroView {
                             )
                         } else if let Some((lost_at, back_at)) = loss {
                             let lasted = duration(back_at.saturating_sub(lost_at).max(1));
-                            brief = Some(format!("{} {lasted}", L("Lost for", "Пропадал на")));
+                            brief = Some(Lf!("Lost for {lasted}", "Пропадал на {lasted}"));
                             // The clock for today, the date for an older day.
                             let at = since(lost_at, now);
                             let today = at == clock(lost_at, false);
@@ -1473,7 +1470,7 @@ impl Render for HeroView {
                             })
                         } else {
                             reach.up_since_unix.map(|t| {
-                                format!("{} {}", L("Steady since", "Без сбоев с"), since(t, now))
+                                Lf!("Steady since {when}", "Без сбоев с {when}", when = since(t, now))
                             })
                         };
                         AdapterInfo {
@@ -1508,15 +1505,11 @@ impl Render for HeroView {
                             .filter(|l| l.gone)
                             .map(|l| duration(now.saturating_sub(l.at)));
                         AdapterInfo {
-                            sub: format!(
-                                "{} · {}",
-                                adapter_name.to_uppercase(),
-                                L("NOT FOUND", "НЕ НАЙДЕН")
-                            ),
+                            sub: Lf!("{name} · NOT FOUND", "{name} · НЕ НАЙДЕН", name = adapter_name.to_uppercase()),
                             up: Some(false),
                             status: L("No adapter · Air stopped", "Адаптера нет · Эфир стоит")
                                 .to_owned(),
-                            brief: gone.as_ref().map(|a| format!("{} {a}", L("Gone for", "Нет уже"))),
+                            brief: gone.as_ref().map(|a| Lf!("Gone for {a}", "Нет уже {a}")),
                             // Two lines at the most: the tile's footer stays on the row's line.
                             note: Some(match gone {
                                 Some(a) => Lf!(
@@ -1706,7 +1699,7 @@ impl Render for HeroView {
             // The last pixels are the layout's rounding.
             beside -= 8. + 3. + SPAN_REST + text_width(window, span_short(span), theme::fs(11.5), FontWeight::NORMAL);
             has_data
-                .then(|| format!("{} {}", L("peak", "пик"), speed(fastest)))
+                .then(|| Lf!("peak {speed}", "пик {speed}", speed = speed(fastest)))
                 .filter(|c| figures_width(window, c, theme::fs(11.5), FontWeight::NORMAL) <= beside)
         };
         let span_button = self.cursor.is_none().then(|| self.span_button(span, &p, cx));
@@ -2392,7 +2385,7 @@ fn readout_at(
         return format!("{} · {said}", clock(t, true));
     }
     let said = match cols.get(c).copied().flatten() {
-        Some(v) if v >= 1. => format!("{} {}", L("on average", "в среднем"), speed(v as u64)),
+        Some(v) if v >= 1. => Lf!("on average {speed}", "в среднем {speed}", speed = speed(v as u64)),
         Some(_) => L("quiet", "тихо").to_owned(),
         None => {
             // Before the first step that was ever counted nobody knows.
@@ -2472,15 +2465,15 @@ fn bubble(
         .gap(px(4.))
         .child(fact().child(bold(when)).child(plain("·".to_owned())));
     if mode == Kind::Air {
-        line += &format!("{} {}", L("sent", "ушло"), bytes(sum));
+        line += &Lf!("sent {size}", "ушло {size}", size = bytes(sum));
         first = first.child(
             fact()
                 .child(plain(L("sent", "ушло").to_owned()))
                 .child(bold(bytes(sum))),
         );
     } else {
-        let disk = format!("{} {}", L("to disk", "на диск"), bytes(sum_disk));
-        line += &format!("{} {} · {disk}", L("received", "пришло"), bytes(sum));
+        let disk = Lf!("to disk {size}", "на диск {size}", size = bytes(sum_disk));
+        line += &Lf!("received {size} · {disk}", "пришло {size} · {disk}", size = bytes(sum));
         first = first
             .child(
                 fact()

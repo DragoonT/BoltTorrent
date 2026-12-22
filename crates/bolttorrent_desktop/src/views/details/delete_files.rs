@@ -136,10 +136,10 @@ fn said(done: &DeletedFiles, bin: bool) -> (String, ToastTone) {
         return (went, ToastTone::Ok);
     };
     let why = engine_text(first);
-    let why = why.trim_end_matches('.');
+    let why = why.trim_end_matches(crate::i18n::STOPS);
     let what = failed();
     let mut text = match done.kept.len() {
-        1 => format!("{}: {}.", L("Couldn't delete", "Не удалось удалить"), after_colon(why)),
+        1 => Lf!("Couldn't delete: {why}.", "Не удалось удалить: {why}.", why = after_colon(why)),
         n => Lf!(
             "{what}: {n} stay on the disk. The first: {why}.",
             "{what}: на\u{a0}диске остались {n}. Первый: {why}.",

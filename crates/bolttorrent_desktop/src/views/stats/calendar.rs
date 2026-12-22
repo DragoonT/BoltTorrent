@@ -13,7 +13,7 @@ use gpui_kit::{
 
 use crate::{
     format,
-    i18n::L,
+    i18n::{L, Lf},
     prefs::Flow,
     theme,
     views::{
@@ -85,8 +85,8 @@ fn told(h: &History, date: NaiveDate, flow: Flow) -> (String, String) {
     } else {
         match flow {
             Flow::All => format!("↑ {}   ↓ {}", format::bytes(up), format::bytes(down)),
-            Flow::Up => format!("{} {}", format::bytes(up), L("sent", "отдано")),
-            Flow::Down => format!("{} {}", format::bytes(down), L("received", "скачано")),
+            Flow::Up => Lf!("{size} sent", "{size} отдано", size = format::bytes(up)),
+            Flow::Down => Lf!("{size} received", "{size} скачано", size = format::bytes(down)),
         }
     };
     (format::day(date), text)
@@ -270,6 +270,15 @@ pub fn shades(said: String, ink: Hsla, skin: &Skin) -> Div {
         .child(div().ml(px(3.)).child(L("more", "больше")))
 }
 
+/// On how many of the days known it ran: "seeding on 12 days of 30".
+pub fn ran_on(flow: Flow, days: String, known: u64) -> String {
+    match flow {
+        Flow::Down => Lf!("downloading on {days} of {known}", "загрузки шли {days} из {known}"),
+        Flow::Up => Lf!("seeding on {days} of {known}", "раздача шла {days} из {known}"),
+        Flow::All => Lf!("busy on {days} of {known}", "обмен шёл {days} из {known}"),
+    }
+}
+
 /// The year grid with its months under it and the day under the pointer in a card.
 fn year_body(a: &CalendarArgs, skin: &Skin, cx: &mut Context<StatsView>) -> Div {
     let p = &skin.p;
@@ -370,7 +379,7 @@ fn year_body(a: &CalendarArgs, skin: &Skin, cx: &mut Context<StatsView>) -> Div 
         .map(|(_, m)| {
             let col = (week_start(m) - year.monday).num_days() as f32 / WEEK as f32;
             let label = if m.month() <= 2 {
-                format!("{} {}", month_name(m), m.year())
+                format::month_year(month_name(m), m)
             } else {
                 month_name(m).to_owned()
             };
@@ -396,16 +405,7 @@ fn year_body(a: &CalendarArgs, skin: &Skin, cx: &mut Context<StatsView>) -> Div 
         },
         a.flow,
     );
-    let said = format!(
-        "{} {} {} {known}",
-        match a.flow {
-            Flow::Down => L("downloading on", "загрузки шли"),
-            Flow::Up => L("seeding on", "раздача шла"),
-            Flow::All => L("busy on", "обмен шёл"),
-        },
-        format::count(ran, ["day", "days"], ["день", "дня", "дней"]),
-        L("of", "из")
-    );
+    let said = ran_on(a.flow, format::count(ran, ["day", "days"], ["день", "дня", "дней"]), known);
     let foot = shades(said, ink, skin).mt_auto();
     div()
         .flex_1()

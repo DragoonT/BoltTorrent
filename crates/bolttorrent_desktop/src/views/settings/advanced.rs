@@ -9,7 +9,7 @@ use gpui_kit::{
 use super::{Key, Num, SettingsView, behaviour, defaults, help::Term, ui};
 use crate::{
     api::{AppSettings, EngineSettings},
-    i18n::L,
+    i18n::{L, Lf},
     theme::Palette,
 };
 
@@ -281,14 +281,14 @@ const AT_ONCE_HINT: [&str; 2] = [
 /// The unit of «Проверять файлы» for `n` torrents: «1 раздача сразу», «2 раздачи сразу»,
 /// «5 раздач сразу».
 fn at_once_unit(n: u32) -> String {
-    format!(
-        "{} {}",
-        crate::i18n::plural(
+    Lf!(
+        "{torrents} at once",
+        "{torrents} сразу",
+        torrents = crate::i18n::plural(
             n.into(),
             ["torrent", "torrents"],
             ["раздача", "раздачи", "раздач"]
         ),
-        L("at once", "сразу")
     )
 }
 

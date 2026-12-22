@@ -394,7 +394,7 @@ pub(crate) fn report_batch(
 pub(crate) fn batch_trouble(m: &AppModel, what: &str, batch: &Batch) -> Option<String> {
     let (hash, why) = batch.failed.first()?;
     let why = crate::present::engine_text(why);
-    let why = why.trim_end_matches('.');
+    let why = why.trim_end_matches(crate::i18n::STOPS);
     let (n, total) = (batch.failed.len(), batch.failed.len() + batch.done.len());
     if total == 1 {
         return Some(format!("{what}: {}.", crate::present::after_colon(why)));
@@ -414,7 +414,7 @@ pub(crate) fn batch_trouble(m: &AppModel, what: &str, batch: &Batch) -> Option<S
 fn left_text(batch: &Batch) -> Option<String> {
     let (_, first) = batch.left.first()?;
     let text = crate::present::engine_text(first);
-    let text = text.trim_end_matches('.');
+    let text = text.trim_end_matches(crate::i18n::STOPS);
     Some(match batch.left.len() - 1 {
         0 => format!("{text}."),
         more => Lf!(

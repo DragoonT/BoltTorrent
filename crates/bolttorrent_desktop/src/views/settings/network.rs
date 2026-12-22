@@ -324,7 +324,7 @@ impl SettingsView {
                 let label = if unset || name.trim().is_empty() {
                     L("Choose an adapter", "Выберите адаптер").to_owned()
                 } else {
-                    format!("{name}{}", L(" · not found", " · не\u{a0}найден"))
+                    Lf!("{name} · not found", "{name} · не\u{a0}найден")
                 };
                 rows.insert(0, (label, None));
                 0
@@ -809,12 +809,9 @@ impl SettingsView {
             .to_owned(),
         };
         let adapter_text = if chosen_vpn && s.intake_adapter.is_some() {
-            format!(
-                "{adapter_text} {}",
-                L(
-                    "It is a VPN: downloads go through the VPN.",
-                    "Это VPN: загрузки идут через VPN.",
-                )
+            Lf!(
+                "{adapter_text} It is a VPN: downloads go through the VPN.",
+                "{adapter_text} Это VPN: загрузки идут через VPN.",
             )
         } else {
             adapter_text

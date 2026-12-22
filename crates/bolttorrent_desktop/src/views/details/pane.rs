@@ -7,7 +7,6 @@
 //! ClassicView draws the tab strip; the open tab is `AppModel::pane_tab`.
 
 use crate::theme::KeyStop as _;
-use chrono::Datelike as _;
 use gpui_kit::{
     AnyElement, Bounds, ClipboardItem, Context, Div, FontWeight,
     Hsla, InteractiveElement as _, IntoElement, MouseButton, MouseDownEvent, ParentElement as _,
@@ -17,7 +16,7 @@ use gpui_kit::{
 
 use crate::{
     api::{ChartSpan, Kind, PeerDetail, StateName, Torrent},
-    format::{ago, bytes, day, decimal, duration, local, percent_sign, speed},
+    format::{ago, bytes, decimal, duration, local, percent_sign, speed},
     i18n::{L, Lf},
     model::{DetailsTab, PaneTab},
     model_chart::{ChartAt, span_short},
@@ -833,7 +832,7 @@ impl DetailsView {
         if let Some(i) = &self.info {
             if let Some(at) = i.creation_unix {
                 let d = local(at);
-                let at = format!("{} {}", day(d.date_naive()), d.year());
+                let at = crate::format::day_year(d.date_naive());
                 made.push(Fact::new("pane-created", L("Created", "Создана"), at));
             }
             if let Some(by) = i.created_by.clone().filter(|b| !b.is_empty()) {

@@ -9,7 +9,7 @@ use gpui_kit::{Canvas, Div, FontWeight, InteractiveElement as _, ParentElement a
 
 use crate::{
     api::{Kind, StateName, Torrent},
-    i18n::{L, Lf},
+    i18n::{Lf},
     miles::{self, Rank, mile},
     present::{copies, share_unknown},
     theme::Palette,
@@ -93,10 +93,7 @@ pub(super) const RANK_W: f32 = 16. + RANK_GAP;
 fn rank_words(r: Rank) -> String {
     let name = r.name();
     match r {
-        Rank::Shoot => format!(
-            "{name}: {}",
-            L("the first full copy is given away", "отдана первая полная копия")
-        ),
+        Rank::Shoot => Lf!("{name}: the first full copy is given away", "{name}: отдана первая полная копия"),
         _ => Lf!(
             "{name}: {mile} copies given away",
             "{name}: роздано {mile} копий",

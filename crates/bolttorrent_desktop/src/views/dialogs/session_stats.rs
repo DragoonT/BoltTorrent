@@ -172,9 +172,9 @@ fn dht_lines(d: &DhtPart) -> Vec<(&'static str, String)> {
     };
     let rounds = match d.manual_rounds {
         0 => grouped(d.rounds),
-        n => format!("{} ({} {})", grouped(d.rounds), grouped(n), L("by hand", "вручную")),
+        n => Lf!("{all} ({n} by hand)", "{all} ({n} вручную)", all = grouped(d.rounds), n = grouped(n)),
     };
-    let traffic = |b: u64, n: u64| format!("{} · {} {}", bytes(b), grouped(n), L("packets", "пакетов"));
+    let traffic = |b: u64, n: u64| Lf!("{size} · {n} packets", "{size} · {n} пакетов", size = bytes(b), n = grouped(n));
     let state = if d.nodes_v4 + d.nodes_v6 > 0 {
         L("working", "работает")
     } else {

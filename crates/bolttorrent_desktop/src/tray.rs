@@ -642,11 +642,7 @@ fn tip(locked: bool, down: u64, up: u64, startup: Option<&crate::api::Startup>) 
     }
     if down != 0 || up != 0 {
         let (d, u) = (crate::format::speed(down), crate::format::speed(up));
-        tip.push_str(&format!(
-            "\n{} {d}\n{} {u}",
-            L("Down", "Приём"),
-            L("Up", "Отдача")
-        ));
+        tip.push_str(&Lf!("\nDown {d}\nUp {u}", "\nПриём {d}\nОтдача {u}"));
     }
     tip
 }

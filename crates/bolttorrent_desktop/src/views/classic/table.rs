@@ -1076,12 +1076,12 @@ impl ClassicView {
         let mut items = Vec::new();
         if let Some(c) = on.filter(|c| *c != Col::Name) {
             items.push(Pop::item(
-                format!("{} {}", L("Hide", "Скрыть"), ui::quoted(c.label())),
+                Lf!("Hide {column}", "Скрыть {column}", column = ui::quoted(c.label())),
                 Some("eye-off"),
                 move |this, _, cx| this.edit_layout(cx, |l| l.toggle_column(c)),
             ));
             items.push(Pop::item(
-                format!("{} {}", L("Fit", "Подогнать"), ui::quoted(c.label())),
+                Lf!("Fit {column}", "Подогнать {column}", column = ui::quoted(c.label())),
                 Some("columns-3"),
                 move |this, window, cx| this.fit_columns(&[c], window, cx),
             ));
@@ -1874,7 +1874,7 @@ impl ClassicView {
             parts.iter().map(|x| x.label(m)).collect()
         };
         let how = (!said && !parts.is_empty())
-            .then(|| format!("{} {}", L("Filter:", "Фильтр:"), names(cx).join(" · ")));
+            .then(|| Lf!("Filter: {names}", "Фильтр: {names}", names = names(cx).join(" · ")));
         let all = f.whole;
         let content = div()
             .flex_1()
@@ -1921,10 +1921,7 @@ impl ClassicView {
                     "cl-reset-filters",
                     ui::Btn::Outline,
                     "funnel-x",
-                    Some(&format!(
-                        "{} ({all})",
-                        L("Show all torrents", "Показать все раздачи")
-                    )),
+                    Some(&Lf!("Show all torrents ({all})", "Показать все раздачи ({all})")),
                     true,
                     p,
                 )

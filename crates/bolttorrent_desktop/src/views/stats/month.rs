@@ -31,7 +31,6 @@ use crate::{
 use super::{
     StatsView,
     data::{History, Span, change, change_than, month_start},
-    tiles::short_date,
     ui::Skin,
 };
 
@@ -75,7 +74,7 @@ pub fn day_full(date: NaiveDate) -> String {
 /// "November 2026" / "Ноябрь 2026".
 pub fn title(month: NaiveDate) -> String {
     // translators: A month with its year: "November 2026".
-    Lf!("{month} {year}", "{month} {year}", month = month_full(month), year = month.year())
+    format::month_year(month_full(month), month)
 }
 
 /// "3.2 full copies" / "3,2 полной копии"; None below a tenth of one.
@@ -280,7 +279,7 @@ impl Facts {
     pub fn top_words(&self) -> String {
         match &self.top {
             Ok(t) => match t.copies.and_then(copies) {
-                Some(n) => format!("{}, {} {n}", format::bytes(t.up), L("that is", "это")),
+                Some(n) => Lf!("{size}, that is {n}", "{size}, это {n}", size = format::bytes(t.up)),
                 None => format::bytes(t.up),
             },
             Err(NoTop::Nothing) => L("nothing was sent", "ничего не отдано").to_owned(),
@@ -313,7 +312,7 @@ impl StatsView {
             for month in all {
                 let me = me.clone();
                 let label = if month == now {
-                    format!("{}, {}", title(month), L("so far", "пока"))
+                    Lf!("{month}, so far", "{month}, пока", month = title(month))
                 } else {
                     title(month)
                 };
@@ -551,7 +550,7 @@ pub fn tile(
     let state = if f.going {
         Some(L("still going", "ещё идёт").to_owned())
     } else {
-        f.from.map(|from| format!("{} {}", L("since", "с"), short_date(from)))
+        f.from.map(|from| Lf!("since {day}", "с {day}", day = format::day_month(from)))
     };
     let title = div()
         .flex()
@@ -597,7 +596,7 @@ pub fn tile(
         }
         None => div().child(match f.days.iter().flatten().count() {
             0 | 1 => L("the first day of the history", "первый день истории").to_owned(),
-            n => format!("≈ {} {}", format::bytes(total / n as u64), L("a day", "в день")),
+            n => Lf!("≈ {size} a day", "≈ {size} в день", size = format::bytes(total / n as u64)),
         }),
     };
     let named = |id: &'static str, text: String, blank: bool| {

@@ -634,7 +634,7 @@ fn said(targets: &[Torrent], of: Option<Option<f32>>) -> Vec<String> {
     if some {
         let upto = L("seed to", "раздавать до");
         out.push(match shared(downloads(targets).map(|t| t.share.ratio)) {
-            None => format!("{} {}", L("ratio", "рейтинг"), differ()),
+            None => Lf!("ratio {limit}", "рейтинг {limit}", limit = differ()),
             Some(LimitChoice::Own(r)) if r <= 0. => L("don't seed", "не раздавать").to_owned(),
             Some(LimitChoice::Own(r)) => format!("{upto} {}", ratio(f64::from(r))),
             Some(LimitChoice::Global) => match of.flatten() {
@@ -1032,7 +1032,7 @@ impl Render for EditView {
         let foot = if news.is_empty() {
             String::new()
         } else {
-            format!("{}: {}", L("Changes", "Изменится"), news.join(", "))
+            Lf!("Changes: {news}", "Изменится: {news}", news = news.join(", "))
         };
         let footer = vec![
             div()

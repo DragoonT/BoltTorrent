@@ -206,13 +206,13 @@ fn span_text(secs: u64) -> String {
     let (d, h, m) = (secs / 86_400, secs % 86_400 / 3600, secs % 3600 / 60);
     let mut parts = Vec::new();
     if d > 0 {
-        parts.push(format!("{d} {}", L("d", "дн")));
+        parts.push(Lf!("{d} d", "{d} дн"));
     }
     if h > 0 {
-        parts.push(format!("{h} {}", L("h", "ч")));
+        parts.push(Lf!("{h} h", "{h} ч"));
     }
     if m > 0 || parts.is_empty() {
-        parts.push(format!("{m} {}", L("min", "мин")));
+        parts.push(Lf!("{m} min", "{m} мин"));
     }
     parts.join(" ")
 }

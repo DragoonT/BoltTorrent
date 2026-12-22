@@ -1075,7 +1075,7 @@ impl AppModel {
         let lower = raw.to_lowercase();
         // The engine's reason in the reader's words, after the colon.
         let why = crate::present::after_colon(&crate::present::engine_text(&raw));
-        let why = why.trim_end_matches('.');
+        let why = why.trim_end_matches(crate::i18n::STOPS);
         let hint = if lower.contains("adapter") || lower.contains("адаптер") {
             L(
                 " Wait for the adapter and try again.",
@@ -1277,12 +1277,9 @@ impl AppModel {
             BackendEvent::RssChanged => self.rss_rev += 1,
             BackendEvent::Opened(items) => self.take_incoming(&items, cx),
             BackendEvent::DiskGuardPaused(volume) => {
-                let text = format!(
-                    "{} {volume}",
-                    L(
-                        "Low disk space. Downloads paused on",
-                        "Мало места. Приостановлены загрузки на диске",
-                    ),
+                let text = Lf!(
+                    "Low disk space. Downloads paused on {volume}",
+                    "Мало места. Приостановлены загрузки на диске {volume}",
                 );
                 let disk = crate::views::fixes::disk_of(&volume);
                 let free = ToastAction {

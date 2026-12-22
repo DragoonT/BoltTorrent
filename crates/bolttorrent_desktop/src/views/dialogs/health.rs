@@ -132,7 +132,7 @@ impl HealthView {
             Act::RestorePort(port) => (
                 Btn::Primary,
                 "rotate-ccw",
-                format!("{} {port}", L("Go back to port", "Вернуть порт")),
+                Lf!("Go back to port {port}", "Вернуть порт {port}"),
             ),
             Act::RemoveTracker { hashes, all, .. } => (
                 Btn::Ghost,
@@ -544,7 +544,7 @@ fn day(h: &Health, up_since: Option<u64>, now: u64, room: f32, p: &Palette) -> D
     let up: u64 = d.hours.iter().map(|h| h.up).sum();
     let counted: Vec<u64> = d.hours.iter().filter_map(|h| h.air).map(|a| a.incoming).collect();
     let came = match up_since.filter(|_| h.unreached) {
-        Some(t) => Some((format!("0 {} {}", L("since", "с"), since(t, now)), p.red)),
+        Some(t) => Some((Lf!("{n} since {when}", "{n} с {when}", n = 0, when = since(t, now)), p.red)),
         None => (!counted.is_empty())
             .then(|| (counted.iter().sum::<u64>().to_string(), p.text)),
     };

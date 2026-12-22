@@ -518,7 +518,7 @@ impl ClassicView {
                     .child(match other.adapter() {
                         _ if unset => L("No adapter chosen", "Адаптер не выбран").to_owned(),
                         "" => L("No adapter", "Нет адаптера").to_owned(),
-                        name => format!("{name}: {}", L("no adapter", "нет адаптера")),
+                        name => Lf!("{name}: no adapter", "{name}: нет адаптера"),
                     })
                     .into_any_element(),
             };

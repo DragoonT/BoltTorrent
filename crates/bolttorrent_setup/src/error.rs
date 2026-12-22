@@ -135,21 +135,15 @@ impl SetupError {
                 "Подождите, пока она закончит, и\u{a0}повторите.",
             )
             .to_owned(),
-            SetupError::Foreign { dir } => format!(
-                "{} {}",
-                L(
-                    "BoltTorrent would replace some of the files there. Pick another folder instead of",
-                    "BoltTorrent заменил\u{a0}бы часть файлов в\u{a0}ней. Выберите другую папку вместо",
-                ),
-                dir.display()
+            SetupError::Foreign { dir } => Lf!(
+                "BoltTorrent would replace some of the files there. Pick another folder instead of {folder}",
+                "BoltTorrent заменил\u{a0}бы часть файлов в\u{a0}ней. Выберите другую папку вместо {folder}",
+                folder = dir.display(),
             ),
-            SetupError::Locked { path } => format!(
-                "{} {}",
-                L(
-                    "Another program holds this file; close it and try again:",
-                    "Этот файл держит другая программа; закройте её и повторите:",
-                ),
-                path.display()
+            SetupError::Locked { path } => Lf!(
+                "Another program holds this file; close it and try again: {file}",
+                "Этот файл держит другая программа; закройте её и повторите: {file}",
+                file = path.display(),
             ),
             SetupError::NoSpace { need, free, dir } if *need > 0 => Lf!(
                 "Free up space on the disk of {folder} (needed {need}, free {free}).",
@@ -158,21 +152,15 @@ impl SetupError {
                 need = size(*need),
                 free = size(*free),
             ),
-            SetupError::NoSpace { dir, .. } => format!(
-                "{} {}",
-                L(
-                    "The disk filled up while writing. Free up space and try again:",
-                    "Диск заполнился во время записи. Освободите место и повторите:",
-                ),
-                dir.display()
+            SetupError::NoSpace { dir, .. } => Lf!(
+                "The disk filled up while writing. Free up space and try again: {folder}",
+                "Диск заполнился во время записи. Освободите место и повторите: {folder}",
+                folder = dir.display(),
             ),
-            SetupError::Access { path } => format!(
-                "{} {}",
-                L(
-                    "Windows did not let the setup write here. Pick a folder of your own, not one that needs administrator rights:",
-                    "Windows не дала записать сюда. Выберите свою папку, а не ту, что требует прав администратора:",
-                ),
-                path.display()
+            SetupError::Access { path } => Lf!(
+                "Windows did not let the setup write here. Pick a folder of your own, not one that needs administrator rights: {folder}",
+                "Windows не дала записать сюда. Выберите свою папку, а не ту, что требует прав администратора: {folder}",
+                folder = path.display(),
             ),
             SetupError::Disk { path, source } => {
                 format!("{}: {source}", path.display())

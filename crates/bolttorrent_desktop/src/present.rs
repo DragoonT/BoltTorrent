@@ -721,7 +721,7 @@ pub fn startup_details(s: &Startup) -> String {
         now.push(Lf!("About {time} left", "Осталось около {time}", time = duration(secs.max(1))));
     }
     if let Some(name) = &s.current {
-        now.push(format!("{} {name}", L("now:", "сейчас:")));
+        now.push(Lf!("now: {name}", "сейчас: {name}"));
     }
     let where_ = [
         (s.load_waiting, L("waiting to load", "ещё не открыты")),
@@ -789,7 +789,7 @@ pub fn error_brief(text: &str) -> String {
         Some(whole) => whole.split([':', '.']).next().map(str::to_owned),
         None => said.rsplit(": ").next().map(str::to_owned),
     };
-    let brief = brief.map(|b| b.trim().trim_end_matches('.').to_owned());
+    let brief = brief.map(|b| b.trim().trim_end_matches(crate::i18n::STOPS).to_owned());
     after_colon(&brief.filter(|b| !b.is_empty()).unwrap_or(said))
 }
 

@@ -26,7 +26,7 @@ use crate::{
 use super::{
     StatsView,
     data::{self, Group, History, Period, Rank},
-    tiles::{quiet, short_date},
+    tiles::quiet,
     ui::{Skin, em, segmented},
 };
 
@@ -109,40 +109,24 @@ fn value(rank: Rank, v: f64) -> String {
 fn about(t: &Torrent, rank: Rank, flow: Flow) -> String {
     if flow == Flow::Down {
         return match t.finished_unix.filter(|_| t.finished) {
-            Some(at) => format!(
-                "{} {}",
-                L("finished", "скачан"),
-                short_date(format::local(at).date_naive())
-            ),
+            Some(at) => Lf!("finished {day}", "скачан {day}", day = format::day_month(format::local(at).date_naive())),
             None if t.finished => L("finished", "скачан").to_owned(),
-            None => format!(
-                "{} {}",
-                format::percent(t.progress_bytes as f64 / t.selected_bytes.max(1) as f64),
-                L("done", "готово")
+            None => Lf!(
+                "{share} done",
+                "{share} готово",
+                share = format::percent(t.progress_bytes as f64 / t.selected_bytes.max(1) as f64),
             ),
         };
     }
     let mut parts = Vec::new();
     if rank != Rank::Uploaded {
-        parts.push(format!(
-            "{} {}",
-            L("sent", "отдано"),
-            format::bytes(t.uploaded_bytes)
-        ));
+        parts.push(Lf!("sent {size}", "отдано {size}", size = format::bytes(t.uploaded_bytes)));
     }
     if rank != Rank::Ratio {
-        parts.push(format!(
-            "{} {}",
-            L("ratio", "рейтинг"),
-            format::ratio(crate::present::copies(t))
-        ));
+        parts.push(Lf!("ratio {ratio}", "рейтинг {ratio}", ratio = format::ratio(crate::present::copies(t))));
     }
     if rank != Rank::Seeding && t.seeding_secs > 0 {
-        parts.push(format!(
-            "{} {}",
-            L("seeding for", "раздаётся"),
-            format::duration(t.seeding_secs)
-        ));
+        parts.push(Lf!("seeding for {time}", "раздаётся {time}", time = format::duration(t.seeding_secs)));
     }
     parts.join(" · ")
 }
@@ -227,7 +211,7 @@ fn caption(of: &Of, h: &History) -> String {
     if let Some(since) = since.filter(|since| {
         *since > h.span(of.period).start && h.first().is_some_and(|first| first < *since)
     }) {
-        return format!("{} {}", L("since", "с"), short_date(since));
+        return Lf!("since {day}", "с {day}", day = format::day_month(since));
     }
     match of.period {
         Period::Day => L("today", "сегодня").to_owned(),

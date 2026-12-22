@@ -4,7 +4,7 @@
 //! before the click is there too. Until somebody chooses, it opens on the shortest span that has
 //! something in it; a span with nothing says so in a line and draws no empty box.
 
-use chrono::{Datelike as _, Timelike as _};
+use chrono::Timelike as _;
 use gpui_kit::{
     AnyElement, Context, FontWeight, Hsla, InteractiveElement as _, IntoElement, ParentElement as _,
     SharedString, StatefulInteractiveElement as _, Styled as _, Window, div,
@@ -158,7 +158,7 @@ impl Past<'_> {
         let axis = if long(span) {
             let date = |i: usize| {
                 let d = bar_start(last_bar.saturating_sub((n - 1 - i) as u64), span).date();
-                format!("{}\u{a0}{}", d.day(), crate::format::month_short(d))
+                crate::format::day_month_whole(d)
             };
             [date(0), date(n / 2), L("today", "сегодня").to_owned()]
         } else if span == ChartSpan::Day {

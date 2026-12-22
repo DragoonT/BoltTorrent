@@ -409,10 +409,7 @@ impl ListView {
                     _ => name.clone(),
                 };
                 if !by_queue {
-                    label = format!(
-                        "{label} · {}",
-                        L("the list is in another order", "список стоит не по очереди")
-                    );
+                    label = Lf!("{label} · the list is in another order", "{label} · список стоит не по очереди");
                 }
                 drag::Ghost::new(label, Some("list-ordered"), at, cx)
             })

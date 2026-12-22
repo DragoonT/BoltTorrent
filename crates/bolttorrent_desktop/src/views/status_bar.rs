@@ -206,7 +206,7 @@ impl Render for StatusBarView {
 
         // The texts of the parts first, then which of them fit (`keep`).
         let st = self.stats.as_ref();
-        let peers = st.map(|st| format!("{} {}", L("peers", "пиры"), st.peers_live));
+        let peers = st.map(|st| Lf!("peers {n}", "пиры {n}", n = st.peers_live));
         let tcp = st.map(|st| {
             let mut tcp = format!("TCP {}", conn(&st.tcp));
             if settings.as_ref().is_some_and(|s| s.utp) {
@@ -227,16 +227,16 @@ impl Render for StatusBarView {
             None => L("DHT off", "DHT выкл").to_owned(),
         });
         let session = st.map(|st| {
-            format!(
-                "{} ↓ {} ↑ {}",
-                L("session", "за сессию"),
-                bytes(st.downloaded_bytes),
-                bytes(st.uploaded_bytes)
+            Lf!(
+                "session ↓ {down} ↑ {up}",
+                "за сессию ↓ {down} ↑ {up}",
+                down = bytes(st.downloaded_bytes),
+                up = bytes(st.uploaded_bytes),
             )
         });
         let uptime = st
             .filter(|_| up_link)
-            .map(|st| format!("{} {}", L("Running for", "Работает"), duration(st.uptime_secs)));
+            .map(|st| Lf!("Running for {time}", "Работает {time}", time = duration(st.uptime_secs)));
         // More is still to come than there is room for: said while something can be done about it.
         let short = self.free.as_ref().map_or(0, |(dir, n)| space::lacking(m, &disk_of(dir), *n));
         let free = self.free.as_ref().map(|(dir, n)| {

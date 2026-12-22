@@ -462,14 +462,15 @@ pub fn changed_end() -> Vec<Row> {
 /// sentence has no full stop, several have each their own. The no-break spaces of `help::nb` too.
 pub fn said(text: &str) -> SharedString {
     let text = text.trim_end();
-    let bare = text.strip_suffix('.').filter(|t| !t.ends_with('.')).unwrap_or(text);
+    let bare = text.strip_suffix(crate::i18n::STOPS).filter(|t| !t.ends_with('.')).unwrap_or(text);
     let several = {
         let mut rest = bare.char_indices().peekable();
         let mut found = false;
         while let Some((i, c)) = rest.next() {
             let next = bare[i + c.len_utf8()..].trim_start();
             let gap = rest.peek().is_some_and(|(_, n)| n.is_whitespace());
-            if matches!(c, '.' | '!' | '?' | '…') && gap && begins(next) {
+            // Chinese writes no space between sentences.
+            if matches!(c, '.' | '!' | '?' | '…') && gap && begins(next) || "。！？".contains(c) && !next.is_empty() {
                 found = true;
                 break;
             }
@@ -478,8 +479,9 @@ pub fn said(text: &str) -> SharedString {
     };
     // An address or a folder at the end is not to be read with a stop in it.
     let last = bare.rsplit(char::is_whitespace).next().unwrap_or_default();
-    let closed = bare.ends_with(['!', '?', '…', ':', '/', '\\']) || last.contains("://") || last.contains(":\\");
-    let text = if several && !closed { format!("{bare}.") } else { bare.to_owned() };
+    let closed = bare.ends_with(['!', '?', '…', ':', '/', '\\', '！', '？', '：']) || last.contains("://") || last.contains(":\\");
+    let stop = if bare.contains('。') { '。' } else { '.' };
+    let text = if several && !closed { format!("{bare}{stop}") } else { bare.to_owned() };
     super::help::nb(&text).into()
 }
 
@@ -2621,6 +2623,8 @@ mod tests {
         assert_eq!(end("Спрашиваем роутер…"), "Спрашиваем роутер…");
         assert_eq!(end("Работает. Адрес: http://127.0.0.1:8080/"), "Работает. Адрес: http://127.0.0.1:8080/");
         assert_eq!(end("Здесь. D:\\Downloads"), "Здесь. D:\\Downloads");
+        assert_eq!(end("其余的在队列中等待。"), "其余的在队列中等待");
+        assert_eq!(end("已关闭。重启后生效"), "已关闭。重启后生效。");
         assert_eq!(end(""), "");
     }
 
