@@ -1,16 +1,24 @@
 //! Linux system tray icon over D-Bus StatusNotifierItem (`ksni`), compatible with
 //! Hyprland / Omarchy / QuickShell, Waybar, KDE, and GNOME AppIndicator Support (ext 615).
+//!
+//! All D-Bus I/O (`spawn`, `Handle::update`, `shutdown`) runs on a dedicated background thread
+//! so the GPUI UI thread is never blocked by D-Bus calls.
 
 use std::{
     cell::{Cell, RefCell},
     io::Cursor,
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+        mpsc,
+    },
 };
 
 use async_channel::Sender;
 use bolttorrent_services::Services;
 use ksni::{
-    Category, Icon, MenuItem, ToolTip,
-    blocking::{Handle, TrayMethods as _},
+    Category, Icon, MenuItem, OfflineReason, ToolTip,
+    blocking::TrayMethods as _,
     menu::{CheckmarkItem, StandardItem},
 };
 
@@ -27,8 +35,15 @@ const ICONS: [&[u8]; 4] = [
     include_bytes!("../../icons/tray-32.png"),
 ];
 
+enum TrayCmd {
+    UpdateMenu(Vec<Entry>),
+    UpdateTip(String),
+    Shutdown,
+}
+
 struct SniTray {
     win_tx: Sender<WindowAction>,
+    watcher_online: Arc<AtomicBool>,
     icons: Vec<Icon>,
     tooltip: String,
     lines: Vec<Entry>,
@@ -66,6 +81,16 @@ impl ksni::Tray for SniTray {
 
     fn menu(&self) -> Vec<MenuItem<Self>> {
         build_menu(&self.lines)
+    }
+
+    fn watcher_online(&self) {
+        self.watcher_online.store(true, Ordering::Release);
+    }
+
+    fn watcher_offline(&self, _reason: OfflineReason) -> bool {
+        self.watcher_online.store(false, Ordering::Release);
+        // Stay registered so the icon reappears if QuickShell or GNOME Shell restarts.
+        true
     }
 }
 
@@ -152,9 +177,36 @@ fn load_icons() -> Vec<Icon> {
         .collect()
 }
 
+fn run_tray_worker(sni: SniTray, rx: mpsc::Receiver<TrayCmd>) {
+    let handle = match sni.assume_sni_available(true).spawn() {
+        Ok(handle) => handle,
+        Err(e) => {
+            tracing::warn!("Could not start the Linux tray icon: {e}");
+            return;
+        }
+    };
+    while let Ok(cmd) = rx.recv() {
+        match cmd {
+            TrayCmd::UpdateMenu(lines) => {
+                handle.update(move |tray| {
+                    tray.lines = lines;
+                });
+            }
+            TrayCmd::UpdateTip(tooltip) => {
+                handle.update(move |tray| {
+                    tray.tooltip = tooltip;
+                });
+            }
+            TrayCmd::Shutdown => break,
+        }
+    }
+    handle.shutdown();
+}
+
 #[derive(Default)]
 pub struct Tray {
-    handle: Option<Handle<SniTray>>,
+    tx: Option<mpsc::Sender<TrayCmd>>,
+    watcher_online: Arc<AtomicBool>,
     close_to_tray: bool,
     locked: Cell<bool>,
     speeds: Cell<(u64, u64)>,
@@ -165,9 +217,12 @@ pub struct Tray {
 }
 
 impl Tray {
-    /// True when the tray icon is live and "Close to the tray" is enabled in Settings.
+    /// True only when an SNI watcher is online and "Close to the tray" is enabled in Settings,
+    /// so closing the window never hides it without a visible tray host to bring it back.
     pub fn active(&self) -> bool {
-        self.handle.is_some() && self.close_to_tray
+        self.tx.is_some()
+            && self.close_to_tray
+            && self.watcher_online.load(Ordering::Acquire)
     }
 
     pub fn sync_language(&self) {
@@ -205,29 +260,23 @@ impl Tray {
     }
 
     fn sync_menu(&self) {
-        let Some(handle) = &self.handle else { return };
+        let Some(tx) = &self.tx else { return };
         let want = entries(&self.state.borrow(), self.locked.get());
         if *self.shown.borrow() == want {
             return;
         }
-        let lines = want.clone();
-        handle.update(move |tray| {
-            tray.lines = lines;
-        });
+        let _ = tx.send(TrayCmd::UpdateMenu(want.clone()));
         *self.shown.borrow_mut() = want;
     }
 
     fn sync_tip(&self) {
-        let Some(handle) = &self.handle else { return };
+        let Some(tx) = &self.tx else { return };
         let (down, up) = self.speeds.get();
         let tip = super::tip(self.locked.get(), down, up, self.startup.borrow().as_ref());
         if *self.tip.borrow() == tip {
             return;
         }
-        let next = tip.clone();
-        handle.update(move |tray| {
-            tray.tooltip = next;
-        });
+        let _ = tx.send(TrayCmd::UpdateTip(tip.clone()));
         *self.tip.borrow_mut() = tip;
     }
 
@@ -242,23 +291,28 @@ impl Tray {
         }
         let was_close_to_tray = self.close_to_tray;
         self.close_to_tray = services.app_settings().tray;
-        if self.handle.is_none() {
+        if self.tx.is_none() {
             let want = entries(&self.state.borrow(), self.locked.get());
             let (down, up) = self.speeds.get();
             let tip = super::tip(self.locked.get(), down, up, self.startup.borrow().as_ref());
             let sni = SniTray {
                 win_tx: win_tx.clone(),
+                watcher_online: self.watcher_online.clone(),
                 icons: load_icons(),
                 tooltip: tip.clone(),
                 lines: want.clone(),
             };
-            match sni.assume_sni_available(true).spawn() {
-                Ok(handle) => {
-                    self.handle = Some(handle);
+            let (tx, rx) = mpsc::channel();
+            match std::thread::Builder::new()
+                .name("bolttorrent-tray".into())
+                .spawn(move || run_tray_worker(sni, rx))
+            {
+                Ok(_) => {
+                    self.tx = Some(tx);
                     *self.shown.borrow_mut() = want;
                     *self.tip.borrow_mut() = tip;
                 }
-                Err(e) => tracing::warn!("Could not start the Linux tray icon: {e}"),
+                Err(e) => tracing::warn!("Could not spawn Linux tray thread: {e}"),
             }
         }
         if was_close_to_tray && !self.close_to_tray {
@@ -269,8 +323,8 @@ impl Tray {
 
 impl Drop for Tray {
     fn drop(&mut self) {
-        if let Some(handle) = self.handle.take() {
-            handle.shutdown();
+        if let Some(tx) = self.tx.take() {
+            let _ = tx.send(TrayCmd::Shutdown);
         }
     }
 }
@@ -316,5 +370,16 @@ mod tests {
             matches!(item, MenuItem::Standard(s) if s.label == "Tom & Jerry")
         });
         assert!(has_folder, "finished download label should unescape && to &");
+    }
+
+    #[test]
+    fn active_requires_watcher_online_and_close_to_tray() {
+        let (tx, _rx) = mpsc::channel();
+        let mut tray = Tray::default();
+        tray.tx = Some(tx);
+        tray.close_to_tray = true;
+        assert!(!tray.active(), "offline watcher must not hide the window");
+        tray.watcher_online.store(true, Ordering::Release);
+        assert!(tray.active());
     }
 }

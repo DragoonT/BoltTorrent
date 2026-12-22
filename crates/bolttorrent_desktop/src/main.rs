@@ -250,8 +250,9 @@ fn run_live(mut args: cli::Args) -> anyhow::Result<i32> {
     let services = Services::new(engine, handle.clone(), &config_path, logging, offscreen);
     let (win_tx, win_rx) = async_channel::unbounded::<WindowAction>();
     let backend = LiveBackend::new(services.clone(), handle.clone(), win_tx.clone());
+    // GPUI on Linux ignores `WindowOptions.show = false`, so start-minimized stays Win/Mac-only.
     let starts_minimized =
-        cfg!(any(windows, target_os = "macos", target_os = "linux"))
+        cfg!(any(windows, target_os = "macos"))
             && !offscreen
             && !args.shown
             && (args.minimized || services.app_settings().start_minimized);

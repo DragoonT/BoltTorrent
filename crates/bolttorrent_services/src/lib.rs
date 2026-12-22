@@ -29,7 +29,7 @@ mod qb_import;
 mod remote;
 /// The way of BoltTorrent's own web requests: straight, or the system proxy when asked.
 mod route;
-#[cfg(any(windows, target_os = "macos"))]
+#[cfg(any(windows, target_os = "macos", target_os = "linux"))]
 mod power;
 mod programs;
 mod rss;
@@ -221,7 +221,7 @@ impl Services {
 
     /// Saves the torrent list and stops the engine's sessions before the runtime is dropped.
     pub async fn shutdown(&self) {
-        #[cfg(any(windows, target_os = "macos"))]
+        #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
         {
             let monitor = self.state.power.lock().take();
             if let Some(monitor) = monitor {
@@ -260,7 +260,7 @@ async fn start_tasks(state: &Arc<AppState>) -> anyhow::Result<()> {
     automation::start(state);
     webui::sync(state).await;
     webui::start_jobs(state);
-    #[cfg(any(windows, target_os = "macos"))]
+    #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
     if !state.background && !cfg!(test) {
         *state.power.lock() = Some(power::Monitor::start(state));
     }

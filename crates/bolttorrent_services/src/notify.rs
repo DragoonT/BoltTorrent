@@ -290,7 +290,7 @@ fn toast(title: &str, text: &str, icon: Option<&Path>) {
 #[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
 fn toast(_title: &str, _text: &str, _icon: Option<&Path>) {}
 
-#[cfg(any(windows, target_os = "macos"))]
+#[cfg(any(windows, target_os = "macos", target_os = "linux"))]
 pub fn on_disk_guard(state: &AppState, volume: &str) {
     if !state.alerts.get().show {
         return;
