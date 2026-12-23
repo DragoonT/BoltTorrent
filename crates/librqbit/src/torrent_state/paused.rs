@@ -20,12 +20,14 @@ pub struct TorrentStatePaused {
 }
 
 /// Gives the chosen files their length on disk. One that cannot get it is only logged: the
-/// first piece written to it fails with the reason.
+/// first piece written to it fails with the reason. `on_disk`: the lengths they have, when they were
+/// looked at a moment ago.
 pub(crate) fn size_chosen_files(
     shared: &ManagedTorrentShared,
     metadata: &TorrentMetadata,
     files: &dyn TorrentStorage,
     chosen: impl Iterator<Item = usize>,
+    on_disk: Option<&[Option<u64>]>,
 ) {
     for idx in chosen {
         let Some(fi) = metadata.file_infos.get(idx) else {
@@ -34,6 +36,16 @@ pub(crate) fn size_chosen_files(
         if fi.attrs.padding {
             continue;
         }
+        // Issue #72: the pieces that were hashed are still here after it.
+        let is_known = || shared.hashed.knows(files, idx);
+        let grows = match on_disk {
+            Some(lengths) => lengths.get(idx).copied().flatten() != Some(fi.len) && is_known(),
+            None => {
+                let there = || files.look_on_disk(idx).ok().flatten().map(|there| there.length);
+                is_known() && there() != Some(fi.len)
+            }
+        };
+        let _ours = grows.then(|| shared.hashed.own_write(files, idx));
         let now = Instant::now();
         if let Err(err) = files.ensure_file_length(idx, fi.len) {
             warn!(
@@ -63,7 +75,7 @@ impl TorrentStatePaused {
         self.chunk_tracker
             .update_only_files(&self.metadata.file_infos, only_files)?;
         if !added.is_empty() {
-            size_chosen_files(&self.shared, &self.metadata, &*self.files, added.iter().copied());
+            size_chosen_files(&self.shared, &self.metadata, &*self.files, added.iter().copied(), None);
             // Closes what that opened: nothing is written while the torrent is paused.
             self.files = self.files.take()?;
         }

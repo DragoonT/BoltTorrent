@@ -1312,6 +1312,11 @@ impl Session {
                     }
                 },
             );
+            session.spawn(
+                debug_span!(parent: session.rs(), "save_hashed"),
+                "save_hashed",
+                crate::torrent_state::hashed::task_save_hashed(Arc::downgrade(&session)),
+            );
 
             if let Some(mut listen) = listen_result {
                 if let Some(tcp) = listen.tcp_socket.take() {
@@ -1741,11 +1746,19 @@ impl Session {
             }
         }
         self.cancellation_token.cancel();
-        let saved = tokio::time::timeout(Duration::from_secs(10), self.bitv_factory.finish_flushing());
+        let mut are_pieces_saved = false;
+        let saved = tokio::time::timeout(Duration::from_secs(10), async {
+            self.bitv_factory.finish_flushing().await;
+            are_pieces_saved = true;
+            // Issue #72: what was hashed since it was saved last.
+            self.save_hashed_at_stop().await;
+        });
         // this sucks, but hopefully will be enough
         let (saved, ()) = tokio::join!(saved, tokio::time::sleep(Duration::from_secs(1)));
-        if saved.is_err() {
+        if !are_pieces_saved {
             warn!("the disk is too slow: pieces downloaded last may be downloaded again");
+        } else if saved.is_err() {
+            warn!("the disk is too slow: pieces hashed last may be hashed again");
         }
     }
 
@@ -2238,6 +2251,7 @@ impl Session {
                 journal: self.journal.clone(),
                 runs: Default::default(),
                 upload_gate: Default::default(),
+                hashed: Default::default(),
             });
 
             // BoltTorrent (issue #62): the storage may ask the drive for its folders, and a busy one
@@ -2376,6 +2390,11 @@ impl Session {
                     .create(removed.shared(), &metadata)
             });
 
+        // Issue #72: before the file goes, and before anybody moves what it speaks of.
+        if keep_fastresume {
+            removed.shared.save_hashed(&self.bitv_factory).await;
+        }
+        removed.shared.hashed.close().await;
         if let Some(p) = self.persistence.as_ref() {
             let result = if keep_fastresume {
                 p.forget(id).await

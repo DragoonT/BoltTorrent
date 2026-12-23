@@ -258,7 +258,11 @@ impl TorrentStorage for DiskStorage {
     }
 
     fn length_on_disk(&self, file_id: usize) -> anyhow::Result<Option<u64>> {
-        let there = self.layout.length_on_disk(file_id)?;
+        Ok(self.look_on_disk(file_id)?.map(|there| there.length))
+    }
+
+    fn look_on_disk(&self, file_id: usize) -> anyhow::Result<Option<OnDisk>> {
+        let there = self.layout.look_on_disk(file_id)?;
         if there.is_none() {
             // Deleted by hand and still open here, it would take what is written next, and
             // vanish with it (issue #32): the next write makes it anew.
@@ -268,6 +272,10 @@ impl TorrentStorage for DiskStorage {
             }
         }
         Ok(there)
+    }
+
+    fn file_place(&self, file_id: usize) -> u64 {
+        self.layout.place_number(file_id)
     }
 
     fn gone_from_disk(&self, file_id: usize) -> Option<std::ops::Range<u64>> {

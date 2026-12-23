@@ -121,6 +121,13 @@ fn put_aside(data: &Path, seed: &Seed, shared: bool) -> anyhow::Result<()> {
             carry(&saved, &aside(data, &seed.info_hash, extension))?;
         }
     }
+    // Which of them were hashed (issue #72) is not kept: nobody looks after the files meanwhile.
+    if let Some(hashed) = pieces(data, seed, "hashed")
+        && let Err(e) = std::fs::remove_file(&hashed)
+        && !paths::is_absent(&e)
+    {
+        return Err(e).with_context(|| format!("Could not delete {}", hashed.display()));
+    }
     let parts = seed.parts.as_ref().filter(|p| !p.files.is_empty()).map(|p| p.folder.clone());
     if !seed.deleted_files.is_empty() || parts.is_some() {
         let sides = Sides {

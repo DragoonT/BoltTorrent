@@ -74,6 +74,7 @@ impl TorrentStateLive {
             Found::Lost => {
                 // A peer that knew of it and asks for it is refused, and gets the right map when it
                 // connects again.
+                self.shared.distrust_hashed();
                 self.shared.upload_gate.forget(piece.get());
                 self.forget_cached_piece(piece);
                 let have = self.stats.have_bytes.load(Ordering::Relaxed);

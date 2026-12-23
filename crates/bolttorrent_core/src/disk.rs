@@ -34,7 +34,7 @@ use anyhow::{Context, bail, ensure};
 use librqbit::{
     KEPT_FOLDER, KeptEnds, ManagedTorrentShared, TorrentMetadata,
     storage::{
-        BoxStorageFactory, StorageFactory, StorageFactoryExt, TorrentStorage,
+        BoxStorageFactory, FileStamp, OnDisk, StorageFactory, StorageFactoryExt, TorrentStorage,
         filesystem::{FilesystemStorageFactory, OurFileExt},
     },
 };
@@ -365,8 +365,8 @@ impl DiskLayout {
     /// Issue #32: the length of file `index` on the disk now, under either of its names; None
     /// when it is under neither. Where it is is noted, as `find` notes it for a read. A drive
     /// that is not connected (or a share that does not answer) is an error, never a file that
-    /// is not there: its pieces would be forgotten.
-    fn length_on_disk(&self, index: usize) -> anyhow::Result<Option<u64>> {
+    /// is not there: its pieces would be forgotten. With its stamp (issue #72).
+    fn look_on_disk(&self, index: usize) -> anyhow::Result<Option<OnDisk>> {
         let mut places = self.places.lock();
         let place = places
             .get_mut(index)
@@ -375,7 +375,10 @@ impl DiskLayout {
         if let Some(kept) = place.kept.filter(|_| place.apart) {
             place.on_disk = self.find(place)?;
             let there = place.on_disk.as_ref().and_then(|p| std::fs::metadata(p).ok());
-            return Ok(there.map(|m| kept.whole_length(place.length, m.len())));
+            return Ok(there.map(|m| OnDisk {
+                length: kept.whole_length(place.length, m.len()),
+                stamp: Some(FileStamp::of_metadata(&m)),
+            }));
         }
         ensure!(
             volume_is_there(&volume_root(&place.folder)),
@@ -390,10 +393,20 @@ impl DiskLayout {
         let meta = std::fs::metadata(path)
             .with_context(|| format!("Could not check {}", path.display()))?;
         ensure!(meta.is_file(), "{} is not a file", path.display());
-        Ok(Some(match place.kept {
-            Some(kept) => kept.whole_length(place.length, meta.len()),
-            None => meta.len(),
+        Ok(Some(OnDisk {
+            length: match place.kept {
+                Some(kept) => kept.whole_length(place.length, meta.len()),
+                None => meta.len(),
+            },
+            stamp: Some(FileStamp::of_metadata(&meta)),
         }))
+    }
+
+    /// Issue #72: the place file `index` belongs to (`TorrentStorage::file_place`).
+    fn place_number(&self, index: usize) -> u64 {
+        let places = self.places.lock();
+        let place = places.get(index).and_then(Option::as_ref);
+        place.map_or(0, |p| librqbit::storage::place_number(&p.folder, &p.rel))
     }
 
     fn open_for_reading(&self, index: usize) -> anyhow::Result<File> {

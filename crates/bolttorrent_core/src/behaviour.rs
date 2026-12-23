@@ -35,7 +35,8 @@ pub struct Behaviour {
     /// uploaded". At a start a download whose saved bitfield fits (its length, and every file it
     /// claims there with exactly its size) seeds at once without a check; each piece is hashed
     /// the first time a peer or a stream wants it, and a piece that fails is never sent: the
-    /// download is checked again in full. Off by default.
+    /// download is checked again in full. A piece that was hashed stays so after a restart while each
+    /// file it lies in has the place, the size and the time it had then (issue #72). Off by default.
     pub verify_on_upload: bool,
     /// Issue #37: how blocks are read from the disk for peers (`librqbit::read_cache`). Off by
     /// default: each request reads its own block, as before. It is one cache for both sessions,

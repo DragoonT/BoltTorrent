@@ -136,6 +136,9 @@ impl ManagedTorrent {
                     };
                     let found =
                         p.chunk_tracker.settle_checked(piece, whole, &p.metadata.file_infos);
+                    if found == Found::Lost {
+                        self.shared.distrust_hashed();
+                    }
                     if found != Found::Missing {
                         self.shared.upload_gate.forget(piece.get());
                     }

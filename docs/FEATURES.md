@@ -125,7 +125,8 @@ A link to a file that is not a torrent (`.zip`, `.mp4`, an installer) downloads 
   says where it looked
 - Checks wait their turn. How many run at once is a setting (1 to 4), and **Check first** moves one up
 - Every download can be checked once more when it completes (Settings → Downloads)
-- Seed at once after a start and check each piece on its first upload (Settings → Advanced). Off by default
+- Seed at once after a start and check each piece on its first upload (Settings → Advanced). Off by default. A piece
+  checked once is not read for it again, after a restart either, while its file keeps its place, size and modification time
 - **Remove** takes a torrent off the list and keeps its files. It can be brought back for ten minutes: **Bring back** in
   the note, or Ctrl+Z
 - With **Delete the files too** ticked, the files go to the Recycle Bin (on a Mac, the Trash) or are deleted for good, as

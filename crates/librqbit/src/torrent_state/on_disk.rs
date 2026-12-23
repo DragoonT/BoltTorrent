@@ -6,38 +6,50 @@
 use bitvec::{order::Msb0, slice::BitSlice};
 use librqbit_core::lengths::Lengths;
 
-use crate::{file_info::FileInfo, storage::TorrentStorage, type_aliases::BF};
+use crate::{
+    file_info::FileInfo,
+    storage::{FileStamp, TorrentStorage},
+    type_aliases::BF,
+};
 
-/// The length of each file on the disk now, as the storage says: None for a file that is under
-/// none of its names. A file the storage cannot say about (an error, a storage that does not
-/// know) counts as there and whole: its pieces are read, never taken for missing. The second
-/// answer is false when there was one.
-pub(crate) fn lengths_now(
-    storage: &dyn TorrentStorage,
-    files: &[FileInfo],
-) -> (Vec<Option<u64>>, bool) {
-    let mut all_asked = true;
-    let lengths = files
-        .iter()
-        .enumerate()
-        .map(|(index, f)| {
-            if f.attrs.padding || f.len == 0 {
-                return Some(f.len);
-            }
-            match storage.length_on_disk(index) {
-                Ok(len) => len,
-                Err(e) => {
-                    tracing::debug!(index, "could not look at the file, it will be read: {e:#}");
-                    all_asked = false;
-                    Some(f.len)
-                }
-            }
-        })
-        .collect();
-    (lengths, all_asked)
+/// What one look at each file found.
+pub(crate) struct Looked {
+    /// The length of each file on the disk now, as the storage says: None for a file that is under
+    /// none of its names. A file the storage cannot say about (an error, a storage that does not
+    /// know) counts as there and whole: its pieces are read, never taken for missing.
+    pub(crate) lengths: Vec<Option<u64>>,
+    /// The stamp of each file, where the storage can tell (issue #72).
+    pub(crate) stamps: Vec<Option<FileStamp>>,
+    /// False when there was a file the storage could not say about.
+    pub(crate) all_asked: bool,
 }
 
-/// The pieces with a byte that is on no disk, by `on_disk` (`lengths_now`).
+pub(crate) fn look_now(storage: &dyn TorrentStorage, files: &[FileInfo]) -> Looked {
+    let mut looked = Looked {
+        lengths: Vec::with_capacity(files.len()),
+        stamps: Vec::with_capacity(files.len()),
+        all_asked: true,
+    };
+    for (index, f) in files.iter().enumerate() {
+        let (length, stamp) = if f.attrs.padding || f.len == 0 {
+            (Some(f.len), None)
+        } else {
+            match storage.look_on_disk(index) {
+                Ok(there) => (there.map(|t| t.length), there.and_then(|t| t.stamp)),
+                Err(e) => {
+                    tracing::debug!(index, "could not look at the file, it will be read: {e:#}");
+                    looked.all_asked = false;
+                    (Some(f.len), None)
+                }
+            }
+        };
+        looked.lengths.push(length);
+        looked.stamps.push(stamp);
+    }
+    looked
+}
+
+/// The pieces with a byte that is on no disk, by `on_disk` (`look_now`).
 pub(crate) fn missing_pieces(lengths: &Lengths, files: &[FileInfo], on_disk: &[Option<u64>]) -> BF {
     let mut missing = BF::from_boxed_slice(vec![0u8; lengths.piece_bitfield_bytes()].into());
     for (f, there) in files.iter().zip(on_disk) {

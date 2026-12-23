@@ -30,6 +30,14 @@ impl PeerHandler {
             let cached = self.read_from_cache(chunk, buf)?;
             return Ok((!cached).then_some(job));
         };
+        // Issue #72: hashed before a restart or a pause. That takes a look at its files, not a read.
+        if self.state.shared.hashed.may_hold(piece) {
+            let state = self.state.clone();
+            let look = move || state.take_as_hashed(piece);
+            if tokio::task::spawn_blocking(look).await.context("the look at the files was cut off")? {
+                return Ok(Some(job));
+            }
+        }
         let place = job.hash_place().await;
         self.ensure_upload_ready(chunk)?;
         let (state, wanted) = (self.state.clone(), *chunk);

@@ -118,7 +118,7 @@ fn an_unfinished_file_takes_another_ending() {
     std::fs::write(dir.path().join("sub/b.bin.!qB"), b"01234").unwrap();
     let layout = DiskLayout::new(dir.path(), &m, false, true);
     for i in 0..3 {
-        let _ = layout.length_on_disk(i).unwrap();
+        let _ = layout.look_on_disk(i).unwrap();
     }
     assert!(layout.wants_ending(".part") && !layout.wants_ending(".!qB"));
     // Somebody's file: the ending is not taken.
@@ -135,7 +135,7 @@ fn an_unfinished_file_takes_another_ending() {
     let mut after_crash = m.clone();
     after_crash.endings = layout.endings();
     let again = DiskLayout::new(dir.path(), &after_crash, false, true);
-    assert_eq!(again.length_on_disk(1).unwrap(), Some(5));
+    assert_eq!(again.look_on_disk(1).unwrap().map(|there| there.length), Some(5));
     assert_eq!(again.on_disk(1), Some(dir.path().join("sub/b.bin.!qB")));
     // a.bin is complete, sub/b.bin is not, c.bin is not there at all.
     assert!(layout.sync_names(&[10, 5, 0]).is_empty());
@@ -717,4 +717,35 @@ fn files_in_order_are_looked_at_again_when_something_changes() {
     assert!(!layout.in_order(15));
     assert!(layout.sync_names_but(&[10, 10], |index| index == 0).is_empty());
     assert!(!layout.in_order(20));
+}
+
+/// Issue #72: by its number a file is told from one in another place, across restarts. The ending of
+/// an unfinished one is not a part of its place.
+#[test]
+fn a_file_has_another_place_after_a_rename_or_a_move() {
+    let dir = tempfile::tempdir().unwrap();
+    let other = tempfile::tempdir().unwrap();
+    let m = meta(&["a.bin", "b.bin"]);
+    std::fs::write(dir.path().join("a.bin.!qB"), b"0123456789").unwrap();
+    std::fs::write(dir.path().join("b.bin"), b"0123456789").unwrap();
+    let layout = DiskLayout::new(dir.path(), &m, false, true);
+    let (a, b) = (layout.place_number(0), layout.place_number(1));
+    assert!(a != b);
+    let there = layout.look_on_disk(0).unwrap().unwrap();
+    assert_eq!((there.length, there.stamp.unwrap().len), (10, 10));
+    assert!(there.stamp.unwrap().modified.is_some());
+
+    // It is complete, and loses the ending.
+    assert!(layout.sync_names(&[10, 10]).is_empty());
+    assert!(dir.path().join("a.bin").exists());
+    assert_eq!((layout.place_number(0), layout.look_on_disk(0).unwrap()), (a, Some(there)));
+    // Another run.
+    assert_eq!(DiskLayout::new(dir.path(), &m, false, false).place_number(0), a);
+
+    layout.rename(0, Path::new("z.bin")).unwrap();
+    assert!(![a, b].contains(&layout.place_number(0)));
+    std::fs::copy(dir.path().join("b.bin"), other.path().join("b.bin")).unwrap();
+    layout.moved_to(1, &other.path().join("b.bin"), other.path());
+    assert_ne!(layout.place_number(1), b);
+    assert_ne!(DiskLayout::new(other.path(), &m, false, false).place_number(1), b);
 }

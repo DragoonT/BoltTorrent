@@ -1,5 +1,6 @@
 pub(crate) mod check_progress;
 pub mod file_check;
+pub(crate) mod hashed;
 pub mod initializing;
 mod known_first;
 mod left_out;
@@ -264,6 +265,8 @@ pub struct ManagedTorrentShared {
     /// BoltTorrent (issue #21): the pieces taken on trust, hashed before their first upload.
     /// Kept across pause; every check arms it anew.
     pub(crate) upload_gate: Arc<upload_gate::UploadGate>,
+    /// BoltTorrent (issue #72): the pieces hashed so far, in earlier runs too.
+    pub(crate) hashed: hashed::HashedPieces,
     /// BoltTorrent (issue #37): the session's journal.
     pub(crate) journal: Arc<crate::Journal>,
     /// BoltTorrent (issue #42): how many times the torrent went live. A piece read while it was
@@ -585,6 +588,13 @@ impl ManagedTorrent {
         Ok(())
     }
 
+    /// BoltTorrent (issue #72): nothing of the torrent counts as hashed any more, in this run or after
+    /// a restart: its files are moved, or put in the place of others. The pieces taken on trust are
+    /// hashed before their next upload.
+    pub fn forget_hashed(&self) {
+        self.shared.distrust_hashed();
+    }
+
     /// BoltTorrent (issue #37): the read cache forgets what it keeps of this torrent, or of one of
     /// its files (by its index), and nothing that is being read now is kept. The one call for
     /// whoever changes or deletes a file of a running torrent past its storage; what goes through
@@ -832,6 +842,8 @@ impl ManagedTorrent {
             _ => {}
         };
 
+        // Issue #72: what was hashed before the error says nothing after it.
+        self.shared.distrust_hashed();
         self.state_change_notify.notify_waiters();
 
         g.state = ManagedTorrentState::Error(error)
@@ -946,6 +958,7 @@ impl ManagedTorrent {
                                         };
                                     }
 
+                                    t.shared.distrust_hashed();
                                     let result = anyhow::anyhow!("{:?}", err);
                                     g.state = ManagedTorrentState::Error(err);
                                     t.state_change_notify.notify_waiters();

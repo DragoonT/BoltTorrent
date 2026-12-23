@@ -912,6 +912,11 @@ impl TorrentStateLive {
         FileOps::new(&self.metadata.info, &*self.files, &self.metadata.file_infos)
     }
 
+    /// BoltTorrent (issue #72): the files, for what is written to them.
+    fn own_writes(&self) -> super::hashed::OwnWrites<'_> {
+        super::hashed::OwnWrites { hashed: &self.shared.hashed, files: &*self.files }
+    }
+
     pub(crate) fn lock_read(
         &self,
         reason: &'static str,
@@ -1117,7 +1122,8 @@ impl TorrentStateLive {
     pub fn pause(&self) -> anyhow::Result<TorrentStatePaused> {
         self.cancellation_token.cancel();
         self.note_useful_peers();
-        // Issue #21: the files may change while it is paused (copied in by hand, moved).
+        // Issue #21: the files may change while it is paused (copied in by hand, moved). They are
+        // looked at before the next upload, and hashed again when they did (issue #72).
         self.shared.upload_gate.withdraw();
         // Issue #37: after the trust is withdrawn, see `cached_reads`.
         self.forget_cached_reads();
@@ -1145,8 +1151,9 @@ impl TorrentStateLive {
         })
     }
 
-    fn on_fatal_error(&self, e: anyhow::Error) -> anyhow::Result<()> {
+    pub(crate) fn on_fatal_error(&self, e: anyhow::Error) -> anyhow::Result<()> {
         // Issue #21: an error of the disk says nothing good of what was hashed before it.
+        self.shared.distrust_hashed();
         self.shared.upload_gate.withdraw();
         self.forget_cached_reads();
         let mut g = self.lock_write("fatal_error");
@@ -1172,6 +1179,7 @@ impl TorrentStateLive {
             &self.metadata,
             &*self.files,
             added.iter().copied(),
+            None,
         );
         let hns = self
             .lock_write("update_only_files")
@@ -1332,9 +1340,13 @@ impl TorrentStateLive {
     /// it is queued again: it is in no list by now, so nobody would ever fetch it. A file that
     /// stays unreadable stops the torrent, or it would download the same pieces for ever.
     fn check_written_piece(&self, piece: ValidPieceIndex) -> anyhow::Result<bool> {
+        let files_before = self.shared.hashed.before_read(&*self.files, piece);
         let e = match self.file_ops().check_piece(piece) {
             Ok(matches) => {
                 *self.unreadable_since.lock() = None;
+                if matches {
+                    self.shared.hashed.matched(&*self.files, files_before);
+                }
                 return self.with_held_back(piece, matches);
             }
             Err(e) => e.context(format!("error checking piece={piece}")),
@@ -1377,11 +1389,14 @@ impl TorrentStateLive {
         let generation = self.read_generation(piece);
         // A file renamed, moved, resized or removed since the last look: hashed again.
         gate.files_unchanged(self.files.files_changed());
+        self.take_as_hashed(piece);
         let ticket = match gate.claim(piece.get()) {
             Claim::Ready => return Ok(false),
             Claim::Refused => bail!("piece {piece} failed its check before upload: not sent"),
             Claim::Verify(ticket) => ticket,
         };
+        // Issue #72: its files, before they are read.
+        let files_before = self.shared.hashed.before_read(&*self.files, piece);
         let chunk = block.as_ref().map(|(chunk, _)| **chunk);
         // Issue #37: the whole piece is read for the hash; the read cache keeps what it can of
         // it for the requests that follow.
@@ -1421,6 +1436,7 @@ impl TorrentStateLive {
         // A new check began while it was hashed, or the torrent paused, or the piece went:
         // what was read belongs to a run that is over.
         ensure!(current, "piece {piece} was hashed for an earlier run, not sent");
+        self.shared.hashed.matched(&*self.files, files_before);
         ensure!(
             self.lock_read("verified_before_upload")
                 .get_chunks()?
@@ -1437,6 +1453,20 @@ impl TorrentStateLive {
             }
             _ => Ok(false),
         }
+    }
+
+    /// BoltTorrent (issue #72): whether the piece needs no hash (any more), because it was hashed in
+    /// an earlier run or before a pause and its files are as they were then. Looks at the files, reads
+    /// nothing. Blocks.
+    pub(crate) fn take_as_hashed(&self, piece: ValidPieceIndex) -> bool {
+        let gate = &self.shared.upload_gate;
+        if gate.needs_check(piece.get()) {
+            let generation = gate.generation();
+            if self.shared.hashed.holds(&*self.files, piece) {
+                gate.hashed_before(piece.get(), generation);
+            }
+        }
+        !gate.needs_check(piece.get())
     }
 
     /// BoltTorrent (issue #21): after a block that needed no hash was read for upload. When a
@@ -1456,7 +1486,9 @@ impl TorrentStateLive {
     /// all that was counted from it (`ChunkTracker::revoke_piece`), and the saved bitfield is
     /// written without it. Peers connected later get a bitfield without it; the program checks
     /// the whole torrent again on the report.
-    fn revoke_damaged_piece(&self, piece: ValidPieceIndex) {
+    pub(crate) fn revoke_damaged_piece(&self, piece: ValidPieceIndex) {
+        // First: cut off between the two, the next start hashes what the bitfield still has.
+        self.shared.distrust_hashed();
         let piece_len = self.lengths.piece_length(piece) as u64;
         let revoked = {
             let mut g = self.lock_write("revoke_damaged_piece");

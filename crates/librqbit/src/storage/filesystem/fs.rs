@@ -93,6 +93,10 @@ impl TorrentStorage for FilesystemStorage {
 
     fn ensure_file_length(&self, file_id: usize, len: u64) -> anyhow::Result<()> {
         let f = &self.opened_files.get(file_id).context("no such file")?;
+        // BoltTorrent (issue #72): Windows gives a file a new time for the length it has already.
+        if f.lock_read()?.metadata()?.len() == len {
+            return Ok(());
+        }
         #[cfg(windows)]
         f.try_mark_sparse()?;
         Ok(f.lock_read()?.set_len(len)?)
@@ -102,6 +106,17 @@ impl TorrentStorage for FilesystemStorage {
     fn length_on_disk(&self, file_id: usize) -> anyhow::Result<Option<u64>> {
         let f = self.opened_files.get(file_id).context("no such file")?;
         Ok(Some(f.lock_read()?.metadata()?.len()))
+    }
+
+    fn look_on_disk(&self, file_id: usize) -> anyhow::Result<Option<crate::storage::OnDisk>> {
+        let f = self.opened_files.get(file_id).context("no such file")?;
+        let stamp = crate::storage::FileStamp::of_metadata(&f.lock_read()?.metadata()?);
+        Ok(Some(crate::storage::OnDisk { length: stamp.len, stamp: Some(stamp) }))
+    }
+
+    /// The torrent names its files, and nothing here renames them.
+    fn file_place(&self, _file_id: usize) -> u64 {
+        crate::storage::place_number(&self.output_folder, Path::new(""))
     }
 
     fn file_stamp(&self, file_id: usize) -> Option<crate::storage::FileStamp> {

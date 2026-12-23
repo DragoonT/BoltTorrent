@@ -78,6 +78,14 @@ impl TorrentStorage for Probe {
         Ok(Some(7))
     }
 
+    fn look_on_disk(&self, _file_id: usize) -> anyhow::Result<Option<crate::storage::OnDisk>> {
+        Ok(Some(crate::storage::OnDisk { length: 7, stamp: self.file_stamp(0) }))
+    }
+
+    fn file_place(&self, _file_id: usize) -> u64 {
+        72
+    }
+
     fn gone_from_disk(&self, _file_id: usize) -> Option<std::ops::Range<u64>> {
         Some(3..5)
     }
@@ -114,6 +122,12 @@ pub(crate) fn assert_forwards_defaults<S: TorrentStorage>(storage: &S, probe: &P
         Some(Some(7)),
         "length_on_disk() didn't reach the storage: every check would read files it could \
          have known were not there"
+    );
+    assert!(
+        storage.look_on_disk(0).is_ok_and(|l| l.is_some_and(|l| l.stamp.is_some()))
+            && storage.file_place(0) == 72,
+        "look_on_disk() or file_place() didn't reach the storage: no piece would be known as hashed \
+         after a restart (issue #72)"
     );
     assert_eq!(
         storage.gone_from_disk(0),

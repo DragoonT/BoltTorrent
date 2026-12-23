@@ -124,7 +124,7 @@ impl ReadOnlyCheck {
     fn known_missing(&self) -> Option<BF> {
         let (lengths, files) = (self.metadata.lengths(), &self.metadata.file_infos);
         self.has_kept.then(|| {
-            let (there, _) = on_disk::lengths_now(&self.storage, files);
+            let there = on_disk::look_now(&self.storage, files).lengths;
             let mut missing = on_disk::missing_pieces(lengths, files, &there);
             on_disk::mark_gone(&mut missing, lengths, files, &self.storage);
             missing

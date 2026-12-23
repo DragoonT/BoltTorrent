@@ -37,7 +37,7 @@ mod back;
 mod record;
 pub(super) use back::{is_same_file, rebuild};
 pub(super) use record::{
-    UNFINISHED, has_unread, is_whole as is_kept_whole, saved_pieces, side_of as kept_file, write_side,
+    UNFINISHED, forget_hashed, has_unread, is_whole as is_kept_whole, saved_pieces, side_of as kept_file, write_side,
 };
 
 /// The event of files deleted while their torrent stays begins with this; their number follows.
@@ -765,6 +765,7 @@ impl Shared {
         let id = Id20::from_str(&record.hash).map_err(|e| anyhow!("{e}"))?;
         let outcome = record.outcome(seed, record::saved_pieces(&self.data_dir, id))?;
         if let Some(have) = &outcome.have {
+            record::forget_hashed(&self.data_dir, id)?;
             crate::store::write_atomic(&record::pieces_path(&self.data_dir, id), have)?;
         }
         self.commit_drop(record, &outcome)?;

@@ -471,10 +471,11 @@ impl Shared {
         if let Some(session) = session {
             return session.store_fastresume(id, have).await;
         }
-        let folder = self.data_dir.join("session-intake");
+        let (data, folder) = (self.data_dir.clone(), self.data_dir.join("session-intake"));
         tokio::task::spawn_blocking(move || {
             std::fs::create_dir_all(&folder)
                 .with_context(|| format!("Could not create {}", folder.display()))?;
+            drop_files::forget_hashed(&data, id)?;
             crate::store::write_atomic(&folder.join(format!("{id:?}.bitv")), &have)
         })
         .await?

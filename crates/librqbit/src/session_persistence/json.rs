@@ -172,6 +172,11 @@ impl JsonSessionPersistenceStore {
         self.output_folder.join(format!("{info_hash:?}.bitv"))
     }
 
+    /// `<hash>.hashed`, next to it (BoltTorrent, issue #72).
+    fn hashed_filename(&self, info_hash: &Id20) -> PathBuf {
+        self.bitv_filename(info_hash).with_extension("hashed")
+    }
+
     async fn update_db(
         &self,
         id: TorrentId,
@@ -249,6 +254,7 @@ impl JsonSessionPersistenceStore {
                 self.finish_flushes_of(t.info_hash).await;
                 let bitv = self.bitv_filename(&t.info_hash);
                 let _ = tokio::fs::remove_file(part_filename(&bitv)).await;
+                self.forget_hashed(t.info_hash);
                 forget_claims(&borders_filename(&bitv)).await;
                 files.push(bitv);
             }
@@ -320,6 +326,7 @@ impl BitVFactory for JsonSessionPersistenceStore {
         let h = self.to_hash(id).await?;
         let filename = self.bitv_filename(&h);
         self.finish_flushes_of(h).await;
+        self.forget_hashed(h);
         let part = tokio::fs::remove_file(part_filename(&filename)).await;
         forget_claims(&borders_filename(&filename)).await;
         match tokio::fs::remove_file(&filename).await {
@@ -352,6 +359,7 @@ impl BitVFactory for JsonSessionPersistenceStore {
         let h = self.to_hash(id).await?;
         let flushes = self.new_flushes(h).await;
         let filename = self.bitv_filename(&h);
+        self.forget_hashed(h);
         let bitv =
             DiskBackedBitV::with_unread(filename, unread.clone(), self.spawner.clone(), flushes);
         Ok(bitv.await?.into_dyn())
@@ -365,6 +373,7 @@ impl BitVFactory for JsonSessionPersistenceStore {
         let h = self.to_hash(id).await?;
         let filename = self.bitv_filename(&h);
         let flushes = self.new_flushes(h).await;
+        self.forget_hashed(h);
         let tmp_filename = format!("{}.tmp", filename.to_str().context("bug")?);
         let mut dst = tokio::fs::OpenOptions::new()
             .write(true)
@@ -418,6 +427,31 @@ impl BitVFactory for JsonSessionPersistenceStore {
                 None => remove_if_there(&filename),
             })
             .await
+    }
+
+    fn load_hashed(&self, hash: Id20) -> anyhow::Result<Option<Vec<u8>>> {
+        let filename = self.hashed_filename(&hash);
+        match std::fs::read(&filename) {
+            Ok(bytes) => Ok(Some(bytes)),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+            Err(e) => Err(e).with_context(|| format!("error reading {filename:?}")),
+        }
+    }
+
+    async fn store_hashed(&self, hash: Id20, saved: Option<Vec<u8>>) -> anyhow::Result<()> {
+        let filename = self.hashed_filename(&hash);
+        // Not in one of the places of the disk's jobs: nobody waits for it.
+        tokio::task::spawn_blocking(move || match &saved {
+            Some(bytes) => write_whole(&filename, bytes),
+            None => remove_if_there(&filename),
+        })
+        .await?
+    }
+
+    fn forget_hashed(&self, hash: Id20) {
+        if let Err(e) = remove_if_there(&self.hashed_filename(&hash)) {
+            warn!(?hash, "error removing the hashed pieces: {e:#}");
+        }
     }
 
     async fn finish_flushing(&self) {

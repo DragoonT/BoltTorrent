@@ -370,6 +370,20 @@ impl Shared {
         }
     }
 
+    /// Issue #72: the pieces of a download that are known to be hashed count no more, whether it is in
+    /// its session or not: its files go to another place, or others come to theirs. A copy has the time
+    /// of the file it was made of, so its time would not tell.
+    pub(super) fn forget_hashed(&self, hash: &str) {
+        if let Some(handle) = torrent_handle(self.session(Kind::Intake).as_ref(), hash) {
+            handle.forget_hashed();
+        }
+        if let Ok(id) = Id20::from_str(hash)
+            && let Err(e) = drop_files::forget_hashed(&self.data_dir, id)
+        {
+            tracing::warn!("The hashed pieces of {hash} are not forgotten: {e}");
+        }
+    }
+
     /// The saved piece data of a torrent (of its folder until now) goes: the next check reads
     /// every piece.
     pub(super) async fn forget_pieces(&self, kind: Kind, hash: &str) -> anyhow::Result<()> {
@@ -382,6 +396,9 @@ impl Shared {
                     Kind::Air => "session",
                 };
                 let saved = self.data_dir.join(folder).join(format!("{id:?}.bitv"));
+                if kind == Kind::Intake {
+                    self.forget_hashed(hash);
+                }
                 // Of one whose files were not all checked (issue #32).
                 let part = std::fs::remove_file(saved.with_extension("part"));
                 let _ = std::fs::remove_file(saved.with_extension("border"));
