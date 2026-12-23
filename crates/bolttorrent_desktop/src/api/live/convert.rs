@@ -575,6 +575,8 @@ impl From<core::SessionStats> for SessionStats {
             io_queued_bytes: v.io_queued_bytes,
             io_started_jobs: v.io_started_jobs,
             io_wait_us_total: v.io_wait_us_total,
+            io_written_jobs: v.io_written_jobs,
+            io_write_us_total: v.io_write_us_total,
             announces_in_flight: v.announces_in_flight,
             read_cache: v.read_cache,
             all_time_up: v.all_time_up,

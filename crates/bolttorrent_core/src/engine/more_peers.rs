@@ -43,7 +43,7 @@ impl Shared {
             }
             state.looked = Some(now);
             let io = session.io_stats();
-            let disk_wait_ms = state.disk.look(io.started_jobs, io.wait_us_total);
+            let disk_wait_ms = state.disk.look(io.written_jobs, io.write_us_total);
             let Some((total, came)) = telemetry.down_of_late(AVERAGED_SECS) else { return };
 
             let mut active = 0;

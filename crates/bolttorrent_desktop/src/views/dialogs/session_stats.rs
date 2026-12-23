@@ -418,6 +418,8 @@ mod tests {
             io_queued_bytes: 0,
             io_started_jobs: 0,
             io_wait_us_total: 0,
+            io_written_jobs: 0,
+            io_write_us_total: 0,
             announces_in_flight: 3,
             read_cache: Default::default(),
             all_time_up: 300,

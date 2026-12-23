@@ -53,6 +53,8 @@ impl Engine {
             totals.io_queued_bytes += io.queued_bytes;
             totals.io_started_jobs += io.started_jobs;
             totals.io_wait_us_total += io.wait_us_total;
+            totals.io_written_jobs += io.written_jobs;
+            totals.io_write_us_total += io.write_us_total;
             if let Some(dht) = session.get_dht() {
                 let s = dht.stats();
                 let total_dht = totals.dht.get_or_insert_with(|| DhtStats {
