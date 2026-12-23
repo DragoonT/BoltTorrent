@@ -41,7 +41,7 @@ use std::{
 
 use anyhow::{Context as _, ensure};
 use bolttorrent_core::{
-    AddOptions, AddRequest, Config, Engine, Kind, Source, SystemProbe, store::recovery::Recovery,
+    AddOptions, AddRequest, Config, Engine, Kind, Link, Source, SystemProbe, store::recovery::Recovery,
 };
 use tokio::sync::{
     broadcast::error::RecvError,
@@ -296,7 +296,12 @@ async fn run(
         (None, false) => tracing::info!("Web UI: {}", web.url),
         (None, true) => tracing::warn!("Web UI: not listening"),
     }
-    if web.plain_on_network {
+    if web.plain_on_network && in_container() {
+        tracing::info!(
+            "Web UI: whoever reaches the port you publish gets the sign-in page, over plain HTTP. Fine at \
+             home; from the internet only through a VPN or a reverse proxy with HTTPS"
+        );
+    } else if web.plain_on_network {
         tracing::warn!(
             "Web UI: it can be reached from the network without HTTPS, so its password and \
              cookies travel in plain text. Use HTTPS (its settings) or a reverse proxy"
@@ -310,7 +315,11 @@ async fn run(
              address    {}\n    user name  {}\n    password   {password}\n\n  \
              Sign in and set your own in the Web UI's settings, or start the server with\n  \
              {}. Until then every start makes a new one.\n",
-            web.url,
+            if in_container() {
+                format!("http://<address of this computer>:{}/ (or the port you published)", web.settings.port)
+            } else {
+                web.url.clone()
+            },
             web.settings.username,
             if in_container() { args::PASSWORD_FILE } else { "--webui-password-file" },
         ));
@@ -445,9 +454,27 @@ fn say_how_air_is(services: &Services) {
     let air = air.trim();
     if air.is_empty() {
         tracing::info!("Air (seeding through a VPN adapter) is off: no adapter is chosen for it");
-    } else if in_container() {
-        tracing::info!("In a container Air takes a VPN's tunnel only: it waits until \"{air}\" is one");
+        return;
     }
+    // No window shows how Air is: the log says it, each time that changes.
+    let mut snapshots = services.state.engine.subscribe();
+    services.state.rt.spawn(async move {
+        let mut said = String::new();
+        loop {
+            let now = match &snapshots.borrow_and_update().link {
+                Link::Up { adapter, .. } => format!("goes through {} ({})", adapter.name, adapter.addresses()),
+                Link::Waiting { reason } => format!("waits and sends nothing. {reason}"),
+                Link::Starting { .. } => said.clone(),
+            };
+            if now != said {
+                tracing::info!("Air {now}");
+                said = now;
+            }
+            if snapshots.changed().await.is_err() {
+                return;
+            }
+        }
+    });
 }
 
 /// What a later launch of the app on this data folder hands over. There is no window to bring up:
