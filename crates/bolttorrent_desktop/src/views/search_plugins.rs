@@ -547,12 +547,12 @@ mod tests {
         assert!(update_texts(&[bad], &plugins).0.is_none());
     }
 
-    /// The plugins window in a headless window on the demo engine (`rss::ui`).
+    /// The plugins window in a headless window on the demo engine (`rss::ui_tests`).
     mod ui {
         use gpui_kit::{ClipboardItem, Focusable as _, TestAppContext};
 
         use super::*;
-        use crate::views::rss::ui::open;
+        use crate::views::rss::ui_tests::open;
 
         #[gpui_kit::test]
         fn a_pasted_link_goes_in_and_esc_closes_only_its_box(cx: &mut TestAppContext) {

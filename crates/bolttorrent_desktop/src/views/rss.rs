@@ -445,6 +445,6 @@ mod more_like;
 mod rule_editor;
 mod rules;
 #[cfg(test)]
-pub(crate) mod ui;
+pub(crate) mod ui_tests;
 
 use rules::Draft;

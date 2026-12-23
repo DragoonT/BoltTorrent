@@ -46,12 +46,12 @@ fn zero_seeders_sort_above_unknown() {
     }
 }
 
-/// The search window in a headless window on the demo engine (`rss::ui`).
+/// The search window in a headless window on the demo engine (`rss::ui_tests`).
 mod ui {
     use gpui_kit::{ClipboardItem, TestAppContext};
 
     use super::*;
-    use crate::views::rss::ui::{Ui, open};
+    use crate::views::rss::ui_tests::{Ui, open};
 
     fn open_search(cx: &mut TestAppContext) -> (Ui, Entity<SearchView>) {
         let ui = open(cx);
