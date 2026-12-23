@@ -294,7 +294,14 @@ fn the_health_check_asks_the_server_that_is_there() {
         let door = door.try_clone().unwrap();
         std::thread::spawn(move || {
             let (mut c, _) = door.accept().unwrap();
-            let _ = c.read(&mut [0; 512]);
+            // The whole question, which comes in pieces: what is left unread when the door closes takes the answer with it.
+            let (mut asked, mut piece) = (Vec::new(), [0; 512]);
+            while !asked.ends_with(b"\r\n\r\n") {
+                match c.read(&mut piece) {
+                    Ok(n) if n > 0 => asked.extend_from_slice(&piece[..n]),
+                    _ => break,
+                }
+            }
             c.write_all(text.as_bytes()).unwrap();
         })
     };
