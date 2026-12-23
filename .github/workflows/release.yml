@@ -1,6 +1,6 @@
 name: Release
 
-# Push a tag like v2.1.0: the tests run, the exes are built and packed (installer and portable zip),
+# Push a tag like v2.1.0: CI's tests of its commit are waited for, the exes are built and packed (installer and portable zip),
 # a Mac builds separate disk images for Apple silicon and Intel, Linux its packages for x86-64 and ARM,
 # the update file for the app's own updates is signed, and everything is attached to a DRAFT release.
 # Nobody gets anything until a maintainer opens the draft and presses Publish: from then on BoltTorrent
@@ -43,10 +43,54 @@ env:
   CARGO_INCREMENTAL: 0
 
 jobs:
-  test:
-    name: Tests
+  # The commit of a version is pushed to main together with its tag, and CI checks it there. The same tests are not run
+  # a second time here: this job waits for that run while the programs are built. A run that got no computer is started
+  # again by rerun.yml, so a red one is looked at a while longer. Only a commit that CI knows nothing of is tested here.
+  checked:
+    name: Wait for CI
+    runs-on: ubuntu-24.04
+    timeout-minutes: 300
     permissions:
       contents: read
+      actions: read
+    outputs:
+      passed: ${{ steps.look.outputs.passed }}
+    steps:
+      - name: Wait for CI of this commit
+        id: look
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: repos/${{ github.repository }}
+          TAG: ${{ github.event.inputs.tag || github.ref_name }}
+        run: |
+          set -euo pipefail
+          sha=$(gh api "$REPO/commits/$TAG" --jq .sha)
+          echo "$TAG is $sha"
+          # A push of main by this repository, and nothing else: a pull request brings its own ci.yml.
+          runs="$REPO/actions/workflows/ci.yml/runs?head_sha=$sha&event=push&branch=main&per_page=1"
+          none=0 red=0
+          while true; do
+            said=$(gh api "$runs" --jq '.workflow_runs[0] | select(. != null) | "\(.status) \(.conclusion) \(.html_url)"') || said="unknown"
+            echo "$(date +%T) ${said:-no run}"
+            case $said in
+              "completed success "*) echo "passed=true" >> "$GITHUB_OUTPUT"; exit 0 ;;
+              completed*) red=$((red + 1)) ;;
+              "") none=$((none + 1)) ;;
+              *) none=0 red=0 ;;
+            esac
+            # A tag may come a moment before its commit is on main.
+            if [ "$none" -ge 5 ]; then echo "passed=false" >> "$GITHUB_OUTPUT"; exit 0; fi
+            if [ "$red" -ge 10 ]; then echo "::error::CI of this commit did not pass: ${said##* }. Run its failed jobs again, then this one"; exit 1; fi
+            sleep 60
+          done
+
+  test:
+    name: Tests
+    needs: checked
+    if: needs.checked.outputs.passed != 'true'
+    permissions:
+      contents: read
+      pull-requests: read
     uses: ./.github/workflows/ci.yml
     with:
       ref: ${{ github.event.inputs.tag || github.ref_name }}
@@ -59,6 +103,8 @@ jobs:
       contents: read
     env:
       TAG: ${{ github.event.inputs.tag || github.ref_name }}
+      # As every version was linked; LLVM's linker, quicker, is for the tests (.cargo/config.toml).
+      CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER: link.exe
     outputs:
       version: ${{ steps.version.outputs.version }}
       sums: ${{ steps.pack.outputs.sums }}
@@ -408,7 +454,12 @@ jobs:
 
   sign:
     name: Sign the update
-    needs: [test, build, mac, linux, linux-check, prepare]
+    needs: [checked, test, build, mac, linux, linux-check, prepare]
+    # `test` is left out where CI has passed; without a word here that would leave this out too.
+    if: >-
+      !cancelled() && needs.build.result == 'success' && needs.mac.result == 'success' && needs.linux.result == 'success' &&
+      needs.linux-check.result == 'success' && needs.prepare.result == 'success' &&
+      (needs.test.result == 'success' || (needs.test.result == 'skipped' && needs.checked.outputs.passed == 'true'))
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     # Settings > Environments > release can ask the owner before this job starts.
@@ -487,6 +538,7 @@ jobs:
   check:
     name: Check the signature
     needs: [build, sign]
+    if: "!cancelled() && needs.build.result == 'success' && needs.sign.result == 'success'"
     runs-on: windows-2025
     timeout-minutes: 10
     steps:
@@ -521,6 +573,9 @@ jobs:
   draft:
     name: Draft the release
     needs: [build, mac, linux, linux-check, check]
+    if: >-
+      !cancelled() && needs.build.result == 'success' && needs.mac.result == 'success' && needs.linux.result == 'success' &&
+      needs.linux-check.result == 'success' && needs.check.result == 'success'
     runs-on: windows-2025
     timeout-minutes: 30
     permissions:
