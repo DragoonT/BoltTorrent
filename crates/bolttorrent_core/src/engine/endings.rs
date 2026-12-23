@@ -262,7 +262,7 @@ pub(super) fn without_absent(meta: Arc<Metainfo>, folder: &Path) -> Arc<Metainfo
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::engine::trust::tests::{PIECE, listed, offline, put, session, set_files};
+    use crate::engine::trust::tests::{PIECE, listed, put, session, set_files};
     use std::fs;
 
     /// Seconds of the engine until `done` says so of the download, open and checked.

@@ -5,7 +5,7 @@ use librqbit::{ListenerMode, ListenerOptions};
 
 use super::{
     check_queue::tests::{
-        PIECE, listed_real, noise, offline, put_file, put_file_as, session_with_slots, state, stop,
+        PIECE, listed_real, noise, put_file, put_file_as, session_with_slots, state, stop,
         tick,
     },
     *,

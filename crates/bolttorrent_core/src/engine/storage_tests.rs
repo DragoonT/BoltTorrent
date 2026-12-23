@@ -6,15 +6,6 @@ use crate::adding::AddOptions;
 use crate::share::{LimitChoice, SeedLimits, ShareAction};
 use std::fs;
 
-pub(super) fn offline(root: &Path) -> Engine {
-    let config = Config {
-        data_dir: Some(root.join("state")),
-        ..Config::default()
-    };
-    let probe = Arc::new(crate::SystemProbe::new(config.interface.clone()));
-    Engine::start_offline(config, probe, tokio::runtime::Handle::current()).unwrap()
-}
-
 async fn download(engine: &Engine, root: &Path, name: &str, id: u8) -> anyhow::Result<String> {
     let mut bytes = format!(
         "d4:infod6:lengthi4e4:name{}:{}12:piece lengthi16384e6:pieces20:",

@@ -459,13 +459,7 @@ mod tests {
     #[tokio::test]
     async fn settings_changed_together_restart_a_session_once() {
         let dir = tempfile::tempdir().unwrap();
-        let config = Config {
-            data_dir: Some(dir.path().into()),
-            ..Config::default()
-        };
-        let probe = Arc::new(crate::SystemProbe::new(config.interface.clone()));
-        let engine =
-            Engine::start_offline(config, probe, tokio::runtime::Handle::current()).unwrap();
+        let engine = offline_in(dir.path());
         let sh = engine.shared.clone();
         let outer = engine.hold_restarts();
         let inner = engine.hold_restarts();

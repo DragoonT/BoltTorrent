@@ -372,13 +372,7 @@ mod tests {
     #[tokio::test]
     async fn the_look_does_not_wait_for_a_long_start() {
         let dir = tempfile::tempdir().unwrap();
-        let config = Config {
-            data_dir: Some(dir.path().into()),
-            ..Config::default()
-        };
-        let probe = Arc::new(crate::SystemProbe::new(config.interface.clone()));
-        let engine =
-            Engine::start_offline(config, probe, tokio::runtime::Handle::current()).unwrap();
+        let engine = offline_in(dir.path());
         let sh = engine.shared.clone();
         let _start = sh.op_lock.lock().await;
         sh.wait_for_load((0..3163).map(|i| i.to_string()).collect());

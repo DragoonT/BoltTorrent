@@ -766,6 +766,22 @@ fn with_names(seed: &Seed, bytes: Bytes) -> anyhow::Result<(Bytes, Metainfo)> {
     Ok((bytes, meta))
 }
 
+/// For tests: an engine without a network, its data in `<root>/state`.
+#[cfg(test)]
+fn offline(root: &Path) -> Engine {
+    offline_in(&root.join("state"))
+}
+
+#[cfg(test)]
+fn offline_in(data_dir: &Path) -> Engine {
+    let config = Config {
+        data_dir: Some(data_dir.to_owned()),
+        ..Config::default()
+    };
+    let probe = Arc::new(crate::SystemProbe::new(config.interface.clone()));
+    Engine::start_offline(config, probe, tokio::runtime::Handle::current()).unwrap()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -784,13 +800,7 @@ mod tests {
         let store = Store::load(path.clone()).unwrap();
         assert!(store.seeds[0].copy_marks.is_empty());
         assert_eq!(store.seeds[0].copy_marks_since, None);
-        let config = Config {
-            data_dir: Some(dir.path().into()),
-            ..Config::default()
-        };
-        let probe = Arc::new(crate::SystemProbe::new(config.interface.clone()));
-        let engine =
-            Engine::start_offline(config, probe, tokio::runtime::Handle::current()).unwrap();
+        let engine = offline_in(dir.path());
         let snapshot = engine.snapshot();
         let row = &snapshot.torrents[0];
         let expected = [
@@ -830,13 +840,7 @@ mod tests {
                 "copy_marks":[{"copies":500,"at_unix":50},{"copies":1000,"at_unix":60}]}]}"#,
         )
         .unwrap();
-        let config = Config {
-            data_dir: Some(dir.path().into()),
-            ..Config::default()
-        };
-        let probe = Arc::new(crate::SystemProbe::new(config.interface.clone()));
-        let engine =
-            Engine::start_offline(config, probe, tokio::runtime::Handle::current()).unwrap();
+        let engine = offline_in(dir.path());
         let marks: Vec<_> = engine.snapshot().torrents[0]
             .copy_marks
             .iter()

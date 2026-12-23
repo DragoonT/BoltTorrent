@@ -530,15 +530,6 @@ pub(in crate::engine) mod tests {
         assert_eq!(estimated_bytes(&meta, None, true, &[]), meta.total_bytes);
     }
 
-    pub(in crate::engine) fn offline(root: &Path) -> Engine {
-        let config = Config {
-            data_dir: Some(root.join("state")),
-            ..Config::default()
-        };
-        let probe = Arc::new(crate::SystemProbe::new(config.interface.clone()));
-        Engine::start_offline(config, probe, tokio::runtime::Handle::current()).unwrap()
-    }
-
     /// A session whose checks never get a slot of its own: a check once started stays under way
     /// (`is_checking`) until its torrent is taken out, so a test sees which ones the engine
     /// started and how many. No ports, no DHT.

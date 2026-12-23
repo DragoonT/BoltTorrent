@@ -504,15 +504,6 @@ pub(super) fn unloaded_state(seed: &Seed) -> SeedState {
 mod tests {
     use super::*;
 
-    fn offline(root: &Path) -> Engine {
-        let config = Config {
-            data_dir: Some(root.join("state")),
-            ..Config::default()
-        };
-        let probe = Arc::new(crate::SystemProbe::new(config.interface.clone()));
-        Engine::start_offline(config, probe, tokio::runtime::Handle::current()).unwrap()
-    }
-
     /// A download of one 4-byte file `<name>` into `root/in`, put into the list as a start finds
     /// it: not in any session.
     fn listed(engine: &Engine, root: &Path, name: &str, id: u8) -> Seed {

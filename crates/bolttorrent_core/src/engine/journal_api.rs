@@ -362,16 +362,7 @@ mod tests {
     };
 
     use super::*;
-    use crate::Config;
-
-    fn offline(root: &Path) -> Engine {
-        let config = Config {
-            data_dir: Some(root.join("state")),
-            ..Config::default()
-        };
-        let probe = Arc::new(crate::SystemProbe::new(config.interface.clone()));
-        Engine::start_offline(config, probe, tokio::runtime::Handle::current()).unwrap()
-    }
+    use crate::engine::offline;
 
     /// A one-file torrent of 4 bytes, `private` or not, in the engine's list (Intake).
     fn listed(engine: &Engine, root: &Path, name: &str, private: bool) -> (Seed, Vec<u8>) {

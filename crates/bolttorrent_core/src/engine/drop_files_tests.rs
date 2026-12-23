@@ -155,7 +155,7 @@ impl World {
         let torrent = created.as_bytes().unwrap();
         fs::write(root.join("Pack.torrent"), &torrent).unwrap();
         fs::remove_dir_all(root.join("made")).unwrap();
-        let engine = Self::engine_at(&root);
+        let engine = offline(&root);
         let folder = root.join("dl");
         fs::create_dir_all(&folder).unwrap();
         let hash = engine
@@ -178,15 +178,6 @@ impl World {
             hash,
             files,
         }
-    }
-
-    fn engine_at(root: &Path) -> Engine {
-        let config = Config {
-            data_dir: Some(root.join("state")),
-            ..Config::default()
-        };
-        let probe = Arc::new(crate::SystemProbe::new(config.interface.clone()));
-        Engine::start_offline(config, probe, tokio::runtime::Handle::current()).unwrap()
     }
 
     fn root(&self) -> &Path {
@@ -243,7 +234,7 @@ impl World {
     async fn open(&mut self) {
         let root = self.root().to_owned();
         if self.engine.is_none() {
-            self.engine = Some(Self::engine_at(&root));
+            self.engine = Some(offline(&root));
         }
         let session = Session::new_with_opts(
             root.join("unused"),
@@ -716,7 +707,7 @@ async fn never_through_a_junction() {
     w.close().await;
     fs::rename(home.join("sub"), &elsewhere).unwrap();
     junction(&home.join("sub"), &elsewhere);
-    w.engine = Some(World::engine_at(w.root()));
+    w.engine = Some(offline(w.root()));
     let error =
         w.engine().delete_files(&w.hash, vec![w.index("sub/b.bin")], false).await.unwrap_err();
     assert!(format!("{error:#}").contains("Unsafe download path"), "{error:#}");
@@ -1193,7 +1184,7 @@ async fn another_folder_after_a_deletion() {
 async fn a_file_kept_apart_from_the_others() {
     let mut w = World::new(PACK).await;
     w.close().await;
-    w.engine = Some(World::engine_at(w.root()));
+    w.engine = Some(offline(w.root()));
     let apart = w.root().join("inc").join("Pack");
     fs::create_dir_all(&apart).unwrap();
     fs::rename(w.home().join("b.bin"), apart.join("b.bin")).unwrap();

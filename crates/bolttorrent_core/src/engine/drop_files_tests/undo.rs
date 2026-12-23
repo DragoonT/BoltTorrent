@@ -93,7 +93,7 @@ async fn the_ends_of_deleted_files_wait_with_it() {
     // Removed, and the program ends.
     w.remove().await;
     w.close().await;
-    let engine = World::engine_at(w.root());
+    let engine = offline(w.root());
     assert!(!side.exists(), "swept at the start");
     assert!(engine.shared.seed(&w.hash).is_err());
     assert!(w.root().join("dl/Pack/a.bin").is_file());

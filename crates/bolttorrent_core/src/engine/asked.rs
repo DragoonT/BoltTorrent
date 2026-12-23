@@ -167,7 +167,7 @@ pub(super) async fn pause_handle(
 #[cfg(test)]
 mod tests {
     use super::{
-        super::check_queue::tests::{listed_real, noise, offline, session_with_slots, tick},
+        super::check_queue::tests::{listed_real, noise, session_with_slots, tick},
         *,
     };
 
