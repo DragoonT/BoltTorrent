@@ -533,6 +533,8 @@ pub(super) mod tests {
                 && matches!(handle.stats().state, TorrentStatsState::Live)
                 && done(&handle)
             {
+                // Its check may have ended after that tick had looked: the list hears of it now.
+                tick(engine, session).await;
                 return handle;
             }
             tokio::time::sleep(Duration::from_millis(10)).await;
