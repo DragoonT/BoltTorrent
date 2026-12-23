@@ -228,7 +228,7 @@ fn options_keep_what_was_changed_by_themselves(cx: &mut TestAppContext) {
         w.frames(1);
         assert!(!w.drawn("to-move-ask"), "{look:?}: its files stay where they are");
         assert!(w.drawn("to-saved"), "{look:?}: and it says so");
-        let video = at_the_engine(&mut w, &arch).category;
+        let video = at_the_engine(&mut w, &arch).category.clone();
         assert!(video.as_deref().is_some_and(|c| c != "Linux"), "{look:?}: {video:?}");
         // The name right after it, before the window has heard of the category.
         let name = w.find(&["Arch Linux 2026.12.01"]);
@@ -237,7 +237,7 @@ fn options_keep_what_was_changed_by_themselves(cx: &mut TestAppContext) {
         // Another torrent is clicked in the middle of it.
         overview(&mut w, "Kdenlive");
         let t = at_the_engine(&mut w, &arch);
-        assert_eq!((t.display_name.as_deref(), t.category), (Some("Mine"), video), "{look:?}");
+        assert_eq!((t.display_name.as_deref(), t.category.clone()), (Some("Mine"), video), "{look:?}");
     }
 }
 

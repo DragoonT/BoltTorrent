@@ -1,6 +1,6 @@
 //! What the UI shows. Plain data, cheap to clone, no references into the engine.
 
-use std::{net::SocketAddr, path::PathBuf, time::SystemTime};
+use std::{net::SocketAddr, path::PathBuf, sync::Arc, time::SystemTime};
 
 use serde::{Deserialize, Serialize};
 
@@ -339,14 +339,43 @@ pub struct SessionStats {
     pub all_time_down: u64,
 }
 
-#[derive(Debug, Default, Clone)]
-pub struct TorrentRow {
+/// What a row says in words: it changes when somebody changes the torrent, not from one second to
+/// the next. Every snapshot shares it with the one before while it is the same, and whoever makes
+/// something of it can keep that as long (`Arc::ptr_eq`).
+#[derive(Debug, Default, Clone, PartialEq)]
+pub struct TorrentRecord {
     pub info_hash: String,
     /// `display_name` if set, else the torrent's own name.
     pub name: String,
     /// The torrent's own name.
     pub original_name: String,
     pub display_name: Option<String>,
+    pub category: Option<String>,
+    pub tags: Vec<String>,
+    /// The folder the files are read from.
+    pub folder: PathBuf,
+    /// The name of its root folder, the last part of `folder` (`Seed::root_name`): the
+    /// download's own folder or the one its files were found in. None when its files lie
+    /// straight in `folder`.
+    pub root: Option<String>,
+    pub copy_marks: Vec<CopyMark>,
+    pub up_hours: Vec<u64>,
+    /// Intake: downloading in the folder for incomplete downloads; moves here when finished.
+    pub final_folder: Option<PathBuf>,
+    /// Intake: the folder some of its files are in for a while, not `folder` (`Seed::split`).
+    pub apart_folder: Option<PathBuf>,
+    /// BEP 52: the v2 info hash (64 hex digits) of a v2 or hybrid torrent.
+    pub info_hash_v2: Option<String>,
+    /// Intake: only a part of its files was found in the folder pointed at by hand; it waits
+    /// for "Download the rest here" (`Seed::found_part`).
+    pub found_part: Option<FoundFiles>,
+}
+
+/// A torrent as it is now. Its record reads as fields of its own (`row.name`); writing to one
+/// gives this row a record of its own.
+#[derive(Debug, Default, Clone)]
+pub struct TorrentRow {
+    pub record: Arc<TorrentRecord>,
     pub up_limit_kib: Option<u32>,
     pub down_limit_kib: Option<u32>,
     pub peer_limit: Option<u32>,
@@ -355,8 +384,6 @@ pub struct TorrentRow {
     pub seeding_secs: u64,
     /// Ignores the queues until paused.
     pub forced: bool,
-    pub category: Option<String>,
-    pub tags: Vec<String>,
     pub state: SeedState,
     /// What the user asked of it while the engine is still at something else (issue #50).
     pub asked: Option<Asked>,
@@ -370,12 +397,6 @@ pub struct TorrentRow {
     /// Peers connected right now.
     pub peers_connected: u32,
     pub peers: Vec<PeerRow>,
-    /// The folder the files are read from.
-    pub folder: PathBuf,
-    /// The name of its root folder, the last part of `folder` (`Seed::root_name`): the
-    /// download's own folder or the one its files were found in. None when its files lie
-    /// straight in `folder`.
-    pub root: Option<String>,
     pub error: Option<String>,
     pub trackers: Vec<TrackerRow>,
     pub kind: Kind,
@@ -395,8 +416,6 @@ pub struct TorrentRow {
     /// Paused by hand with "Pause all", not alone (`pause_reason` is `Manual`).
     pub paused_with_all: bool,
     pub first_copy_unix: Option<u64>,
-    pub copy_marks: Vec<CopyMark>,
-    pub up_hours: Vec<u64>,
     /// BEP 16 super seeding is switched on (it acts while every piece is here).
     pub super_seeding: bool,
     /// Web seeds (BEP 19) listed in the .torrent file; Intake downloads from them.
@@ -408,10 +427,6 @@ pub struct TorrentRow {
     pub sequential: bool,
     /// Intake: the first and last pieces of each file first.
     pub first_last_pieces: bool,
-    /// Intake: downloading in the folder for incomplete downloads; moves here when finished.
-    pub final_folder: Option<PathBuf>,
-    /// Intake: the folder some of its files are in for a while, not `folder` (`Seed::split`).
-    pub apart_folder: Option<PathBuf>,
     /// Something the user has to see to that does not stop the download: an original of a
     /// moved file that could not be deleted, where it is and why. In the events as well.
     pub note: Option<String>,
@@ -439,8 +454,6 @@ pub struct TorrentRow {
     pub limits_hit: crate::share::Hits,
     /// Automatic torrent management: the folder follows the category.
     pub auto_tmm: bool,
-    /// BEP 52: the v2 info hash (64 hex digits) of a v2 or hybrid torrent.
-    pub info_hash_v2: Option<String>,
     /// BEP 27: the .torrent says private; its peers come from its trackers alone.
     pub private: bool,
     /// While its files are checked (or wait for it): how far the check is and the file it reads
@@ -453,13 +466,24 @@ pub struct TorrentRow {
     pub file_check: Option<crate::file_found::FilesCheckRow>,
     /// Intake: its folder was pointed at by hand (`Seed::folder_by_hand`): it stays there.
     pub folder_by_hand: bool,
-    /// Intake: only a part of its files was found in the folder pointed at by hand; it waits
-    /// for "Download the rest here" (`Seed::found_part`).
-    pub found_part: Option<FoundFiles>,
     /// Issue #46: not a torrent but a file downloaded from an http(s) link. It is Intake's, has
     /// one file (`name`, in `folder`), no peers, trackers or pieces, and never seeds: `Done` and
     /// `finished` once it is here.
     pub direct: Option<crate::direct::DirectRow>,
+}
+
+impl std::ops::Deref for TorrentRow {
+    type Target = TorrentRecord;
+
+    fn deref(&self) -> &TorrentRecord {
+        &self.record
+    }
+}
+
+impl std::ops::DerefMut for TorrentRow {
+    fn deref_mut(&mut self) -> &mut TorrentRecord {
+        Arc::make_mut(&mut self.record)
+    }
 }
 
 #[derive(Debug, Clone)]

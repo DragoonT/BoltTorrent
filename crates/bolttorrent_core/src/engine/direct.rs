@@ -19,7 +19,10 @@ use super::{
     sources::{FETCHED_URL_LIFE, LinkScheme, MAX_TORRENT_DOWNLOAD, is_loopback_url, link_scheme},
     *,
 };
-use crate::direct::{self, Direct, DirectLook, DirectRetry, DirectRow, Said};
+use crate::{
+    direct::{self, Direct, DirectLook, DirectRetry, DirectRow, Said},
+    status::TorrentRecord,
+};
 
 /// How long a server may send nothing.
 const SILENCE: Duration = Duration::from_secs(60);
@@ -653,14 +656,19 @@ impl Shared {
             });
             let speed = running.filter(|_| retry.is_none()).map_or(0, |l| l.now.speed.bps());
             let left = d.total.map(|t| t.saturating_sub(have));
-            TorrentRow {
+            let record = TorrentRecord {
                 info_hash: d.id.clone(),
                 name: d.shown_name().to_owned(),
                 original_name: d.name.clone(),
                 display_name: d.display_name.clone(),
-                kind: Kind::Intake,
                 category: d.category.clone(),
                 tags: d.tags.clone(),
+                folder: d.folder.clone(),
+                ..TorrentRecord::default()
+            };
+            TorrentRow {
+                record: Arc::new(record),
+                kind: Kind::Intake,
                 state,
                 forced: d.forced,
                 total_bytes: d.total.unwrap_or(0),
@@ -669,7 +677,6 @@ impl Shared {
                 downloaded_bytes: d.fetched,
                 down_speed_bps: speed,
                 eta_secs: left.filter(|_| speed > 0).map(|l| l.div_ceil(speed)),
-                folder: d.folder.clone(),
                 error: d.error.clone(),
                 added_unix: d.added_unix,
                 finished: d.finished_unix.is_some(),

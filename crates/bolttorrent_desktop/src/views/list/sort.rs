@@ -528,13 +528,18 @@ pub fn queue_numbers(all: &[&Torrent]) -> Vec<(String, u32)> {
 
 #[cfg(test)]
 pub(crate) mod tests {
+    use std::sync::Arc;
+
     use super::*;
-    use crate::api::ContentHint;
 
     pub fn torrent(name: &str, kind: Kind, state: StateName) -> Torrent {
         Torrent {
-            info_hash: name.to_lowercase().replace(' ', "-"),
-            name: name.to_owned(),
+            record: Arc::new(crate::api::TorrentRecord {
+                info_hash: name.to_lowercase().replace(' ', "-"),
+                name: name.to_owned(),
+                original_name: name.to_owned(),
+                ..Default::default()
+            }),
             kind,
             state,
             check_fraction: None,
@@ -550,8 +555,6 @@ pub(crate) mod tests {
             leechers: None,
             peers_connected: 0,
             peers: Vec::new(),
-            folder: String::new(),
-            root: None,
             error: None,
             trackers: Vec::new(),
             added_unix: 0,
@@ -562,25 +565,17 @@ pub(crate) mod tests {
             pause_reason: None,
             paused_with_all: false,
             first_copy_unix: None,
-            content: ContentHint::Other,
             up_limit_kib: None,
             down_limit_kib: None,
             peer_limit: None,
             seed_time_limit_mins: None,
             seeding_secs: 0,
             forced: false,
-            category: None,
-            tags: Vec::new(),
-            display_name: None,
-            original_name: name.to_owned(),
             super_seeding: false,
             web_seeds: 0,
-            copy_marks: Vec::new(),
-            up_hours: Vec::new(),
             availability: None,
             sequential: false,
             first_last_pieces: false,
-            final_folder: None,
             note: None,
             share: crate::api::SeedLimits::default(),
             inactive_limit_mins: None,
@@ -594,8 +589,6 @@ pub(crate) mod tests {
             asked: None,
             auto_tmm: false,
             folder_by_hand: false,
-            found_part: None,
-            info_hash_v2: None,
             private: false,
             check: None,
             rest: None,

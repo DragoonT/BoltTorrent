@@ -31,12 +31,16 @@ fn tracker(host: &str, seeders: u32, leechers: u32, ok: u64) -> TrackerRow {
 
 fn row(name: &str, state: SeedState, total_gib: f64, uploaded_gib: f64) -> TorrentRow {
     TorrentRow {
-        info_hash: format!("{:040x}", name.len() * 7919),
-        name: name.to_owned(),
+        record: bolttorrent_core::TorrentRecord {
+            info_hash: format!("{:040x}", name.len() * 7919),
+            name: name.to_owned(),
+            folder: PathBuf::from(format!("D:\\Seeds\\{name}")),
+            ..Default::default()
+        }
+        .into(),
         state,
         total_bytes: (total_gib * 1024.0 * 1024.0 * 1024.0) as u64,
         uploaded_bytes: (uploaded_gib * 1024.0 * 1024.0 * 1024.0) as u64,
-        folder: PathBuf::from(format!("D:\\Seeds\\{name}")),
         ..TorrentRow::default()
     }
 }

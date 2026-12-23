@@ -1235,7 +1235,7 @@ fn log_call(ctx: &Ctx, name: &str) -> ApiResult {
 fn torrent_log(ctx: &Ctx, last: i64) -> ApiResult {
     use bolttorrent_core::{JournalEvent, JournalFilter, JournalLevel, LogEvent};
     let info_hash = match ctx.p.text("hash") {
-        Some(_) => Some(ctx.torrent()?.info_hash),
+        Some(_) => Some(ctx.torrent()?.info_hash.clone()),
         None => None,
     };
     let on = |k: &str| ctx.p.bool(k).unwrap_or(true);
@@ -1369,8 +1369,12 @@ mod tests {
             (0..N)
                 .map(|i| {
                     let mut t = TorrentRow {
-                        info_hash: format!("{i:040x}"),
-                        name: format!("Torrent number {i}"),
+                        record: bolttorrent_core::TorrentRecord {
+                            info_hash: format!("{i:040x}"),
+                            name: format!("Torrent number {i}"),
+                            ..Default::default()
+                        }
+                        .into(),
                         added_unix: NOW - 1_000_000 + i as u64,
                         total_bytes: 1000,
                         selected_bytes: 1000,

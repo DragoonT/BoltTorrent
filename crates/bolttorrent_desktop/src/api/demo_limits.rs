@@ -142,7 +142,8 @@ impl DemoBackend {
                 let Some(t) = s.torrents.iter().map(|t| &t.t).find(|t| t.info_hash == one.info_hash) else {
                     continue;
                 };
-                let mut then = Torrent { share: one.limits, category: one.category, ..t.clone() };
+                let mut then = Torrent { share: one.limits, ..t.clone() };
+                then.category = one.category;
                 resolve(&mut then, &s.settings);
                 if let Some(a) = due(&then)
                     && due(t) != Some(a)
@@ -171,7 +172,7 @@ impl DemoBackend {
                 if let Some(a) = due(&then)
                     && due(&t.t) != Some(a)
                 {
-                    out.push((then.info_hash, a == ShareAction::RemoveWithFiles));
+                    out.push((then.info_hash.clone(), a == ShareAction::RemoveWithFiles));
                 }
             }
             Ok(out)

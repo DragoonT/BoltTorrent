@@ -103,7 +103,7 @@ async fn a_new_download_keeps_its_root_in_the_list() {
     let sh = &engine.shared;
     let seen = |hash: &str| {
         let seed = sh.seed(hash).unwrap();
-        (seed.root, seed.folder, row(&engine, hash).root)
+        (seed.root, seed.folder, row(&engine, hash).root.clone())
     };
     let own = Some(Root::Own);
     assert_eq!(seen(&multi), (own, root.join("in/m"), Some("m".into())));
@@ -367,7 +367,7 @@ async fn a_folder_name_given_at_the_add_names_its_own_folder() {
     let loose = add(&engine, root, ("n", true, 3), opts).await.unwrap();
     let seen = |hash: &str| {
         let seed = sh.seed(hash).unwrap();
-        (seed.folder, row(&engine, hash).root)
+        (seed.folder, row(&engine, hash).root.clone())
     };
     let series = root.join("in").join("Сериал - ТВ3");
     assert_eq!(seen(&multi), (series.clone(), Some("Сериал - ТВ3".into())));

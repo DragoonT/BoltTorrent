@@ -603,7 +603,7 @@ mod tests {
         (held.folder, held.info_hash) = ("D:\\y\\deep\\one".into(), "f".repeat(40));
         let pack = done("pack", "D:\\x", 3);
         let list = [flat, beside, air, pack.clone(), done("alone", "D:\\x", 4), inside.clone(), held];
-        assert_eq!(may_share(&list), [pack.info_hash, inside.info_hash]);
+        assert_eq!(may_share(&list), [pack.info_hash.clone(), inside.info_hash.clone()]);
     }
 
     #[test]

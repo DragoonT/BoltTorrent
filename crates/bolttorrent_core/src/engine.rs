@@ -269,7 +269,7 @@ fn raise_open_files() {
 
 /// Where several of these locks are held at once, they are taken in this order, or two threads
 /// wait for each other for good: `options_lock`, `moves_in_flight`, `op_lock`,
-/// `peer_upload_samples`, `view`, `store`, `share_watch`, `metadata`, `seed_errors`,
+/// `peer_upload_samples`, `last_list`, `view`, `store`, `share_watch`, `metadata`, `seed_errors`,
 /// `telemetry`, `peer_detail_samples` or `rotation`, then `notice` and `blocklist`, or the
 /// queues of finished downloads (`placing`, `motw`, `move_failures`, `pending_moves`,
 /// `moving_soon`, `moving`, `move_shares`). `magnets` goes before `urls`; the others
@@ -336,6 +336,10 @@ struct Shared {
     trend_file: Mutex<()>,
     adapter_was_down: Mutex<bool>,
     peer_upload_samples: Mutex<PeerUploadSamples>,
+    /// Taken with the samples, by whoever makes a snapshot (`snapshot.rs`).
+    last_list: Mutex<snapshot::LastList>,
+    /// Somebody looks at the torrents (`Engine::set_watched`).
+    watched: AtomicBool,
     peer_detail_samples: Mutex<HashMap<(Id20, String), PeerTrafficSample>>,
     creating: Mutex<Option<Arc<CreateTorrentProgress>>>,
     seed_errors: Mutex<HashMap<String, String>>,
@@ -540,6 +544,8 @@ impl Engine {
             trend_file: Mutex::new(()),
             adapter_was_down: Mutex::new(false),
             peer_upload_samples: Mutex::new(HashMap::new()),
+            last_list: Mutex::default(),
+            watched: AtomicBool::new(true),
             peer_detail_samples: Mutex::new(HashMap::new()),
             creating: Mutex::new(None),
             seed_errors: Mutex::new(HashMap::new()),

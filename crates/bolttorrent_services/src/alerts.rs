@@ -454,9 +454,13 @@ mod tests {
     #[test]
     fn the_completion_mail_says_what_qbittorrent_says() {
         let row = TorrentRow {
-            name: "Ubuntu 26.04".into(),
+            record: bolttorrent_core::TorrentRecord {
+                name: "Ubuntu 26.04".into(),
+                folder: PathBuf::from("D:\\Downloads"),
+                ..Default::default()
+            }
+            .into(),
             total_bytes: 5 * 1024 * 1024 * 1024 + 512 * 1024 * 1024,
-            folder: PathBuf::from("D:\\Downloads"),
             added_unix: 1000,
             finished_unix: Some(1000 + 2 * 3600 + 5 * 60),
             ..Default::default()

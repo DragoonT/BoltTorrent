@@ -742,7 +742,11 @@ mod tests {
 
     fn row(hash: &str, state: SeedState, finished: bool) -> TorrentRow {
         TorrentRow {
-            info_hash: hash.to_owned(),
+            record: bolttorrent_core::TorrentRecord {
+                info_hash: hash.to_owned(),
+                ..Default::default()
+            }
+            .into(),
             kind: Kind::Intake,
             state,
             finished,

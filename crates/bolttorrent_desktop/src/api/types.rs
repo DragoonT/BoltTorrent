@@ -2,6 +2,8 @@
 //! TS ones (which follow the engine's serde names); numbers take the engine's own types (bytes,
 //! speeds and unix times u64, counts u32, ports u16, fractions and ratios f32).
 
+use std::sync::Arc;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Default)]
 pub enum Kind {
     #[default]
@@ -64,7 +66,7 @@ impl StateName {
 }
 
 /// What the biggest file of a torrent is, for the library tiles.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum ContentHint {
     Video,
     Audio,
@@ -73,6 +75,7 @@ pub enum ContentHint {
     Disk,
     Book,
     App,
+    #[default]
     Other,
 }
 
@@ -85,10 +88,41 @@ pub struct Peer {
     pub up_bps: u64,
 }
 
-#[derive(Clone, Debug, PartialEq)]
-pub struct Torrent {
+/// What is said of a torrent in words: it changes when somebody changes the torrent. The snapshots
+/// share it while it is the same (the engine's `TorrentRecord`).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct TorrentRecord {
     pub info_hash: String,
     pub name: String,
+    pub folder: String,
+    /// The name of its own folder, the last part of `folder` (or the one it was found in);
+    /// None when its files lie straight in `folder`, or the engine did not say.
+    pub root: Option<String>,
+    pub content: ContentHint,
+    pub category: Option<String>,
+    pub tags: Vec<String>,
+    /// The name the owner gave it in the list; `name` already shows it.
+    pub display_name: Option<String>,
+    pub original_name: String,
+    /// The copy milestones reached (1, 2, 5, 10, 20, 50, 100, …×), oldest first.
+    pub copy_marks: Vec<CopyMark>,
+    /// Bytes this torrent uploaded in each of the last 24 clock hours, oldest first; the last is
+    /// the current hour so far. Empty when the engine has none.
+    pub up_hours: Vec<u64>,
+    /// Intake: downloading in the folder for incomplete downloads; moves here when finished.
+    pub final_folder: Option<String>,
+    /// Intake: only a part of its files was found in the folder it was pointed at; it waits for
+    /// "Download the rest here".
+    pub found_part: Option<FoundFiles>,
+    /// BEP 52: the v2 info hash (64 hex digits) of a v2 or hybrid torrent.
+    pub info_hash_v2: Option<String>,
+}
+
+/// A torrent as it is now. Its record reads as fields of its own (`t.name`); writing to one gives
+/// this torrent a record of its own.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Torrent {
+    pub record: Arc<TorrentRecord>,
     pub kind: Kind,
     pub state: StateName,
     /// 0..1 while state is `Checking` or `Moving`: how far the check or the move is.
@@ -106,10 +140,6 @@ pub struct Torrent {
     pub leechers: Option<u32>,
     pub peers_connected: u32,
     pub peers: Vec<Peer>,
-    pub folder: String,
-    /// The name of its own folder, the last part of `folder` (or the one it was found in);
-    /// None when its files lie straight in `folder`, or the engine did not say.
-    pub root: Option<String>,
     pub error: Option<String>,
     pub trackers: Vec<Tracker>,
     pub added_unix: u64,
@@ -122,7 +152,6 @@ pub struct Torrent {
     /// Paused by hand with "Pause all", not alone.
     pub paused_with_all: bool,
     pub first_copy_unix: Option<u64>,
-    pub content: ContentHint,
     /// Per-torrent caps, KiB/s and peers; None = only the global ones.
     pub up_limit_kib: Option<u32>,
     pub down_limit_kib: Option<u32>,
@@ -132,20 +161,10 @@ pub struct Torrent {
     pub seeding_secs: u64,
     /// Ignores the download and seed queues until paused.
     pub forced: bool,
-    pub category: Option<String>,
-    pub tags: Vec<String>,
-    /// The name the owner gave it in the list; `name` already shows it.
-    pub display_name: Option<String>,
-    pub original_name: String,
     /// BEP 16: hand out one rare piece at a time while seeding.
     pub super_seeding: bool,
     /// HTTP web seeds (url-list) in the .torrent.
     pub web_seeds: u32,
-    /// The copy milestones reached (1, 2, 5, 10, 20, 50, 100, …×), oldest first.
-    pub copy_marks: Vec<CopyMark>,
-    /// Bytes this torrent uploaded in each of the last 24 clock hours, oldest first; the last is
-    /// the current hour so far. Empty when the engine has none.
-    pub up_hours: Vec<u64>,
     /// Distributed copies among the connected peers (qBittorrent's Availability); None while
     /// the torrent is not running.
     pub availability: Option<f32>,
@@ -153,8 +172,6 @@ pub struct Torrent {
     pub sequential: bool,
     /// Intake: the first and last pieces of each file before the others.
     pub first_last_pieces: bool,
-    /// Intake: downloading in the folder for incomplete downloads; moves here when finished.
-    pub final_folder: Option<String>,
     /// Something to see to that does not stop it: an original of a moved file that could not
     /// be deleted, where it is and why.
     pub note: Option<String>,
@@ -185,11 +202,6 @@ pub struct Torrent {
     /// Intake: its folder was pointed at by hand ("Use existing folder…"): it is not moved when
     /// finished nor into its category's folder.
     pub folder_by_hand: bool,
-    /// Intake: only a part of its files was found in the folder it was pointed at; it waits for
-    /// "Download the rest here".
-    pub found_part: Option<FoundFiles>,
-    /// BEP 52: the v2 info hash (64 hex digits) of a v2 or hybrid torrent.
-    pub info_hash_v2: Option<String>,
     /// BEP 27: a private torrent, whose peers come from its trackers alone.
     pub private: bool,
     /// While its files are checked: the file read now and how far (issue #9).
@@ -201,6 +213,20 @@ pub struct Torrent {
     /// Not a torrent but a file from an http(s) link (issue #46): Intake's, one file, no peers,
     /// trackers or pieces, never seeds. `Done` and `finished` once it is here.
     pub direct: Option<DirectRow>,
+}
+
+impl std::ops::Deref for Torrent {
+    type Target = TorrentRecord;
+
+    fn deref(&self) -> &TorrentRecord {
+        &self.record
+    }
+}
+
+impl std::ops::DerefMut for Torrent {
+    fn deref_mut(&mut self) -> &mut TorrentRecord {
+        Arc::make_mut(&mut self.record)
+    }
 }
 
 /// Direct downloads: the engine's own types (issue #46).

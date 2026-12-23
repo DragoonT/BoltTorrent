@@ -77,7 +77,7 @@ pub use status::{
     FileRow, FolderLook, FoundFiles, History, IntakeLink, IntakeReach, Link, PartsGone, PeerDetail,
     PeerRow,
     RemovedTracker, RestRow, Sample, SeedState, SessionStats, Snapshot, Startup, StartupStep, TorrentInfo,
-    TorrentRow, TrackerListRow, TrackerReplace, TrackerReplaceFailure, TrackerRow, TrackerState,
+    TorrentRecord, TorrentRow, TrackerListRow, TrackerReplace, TrackerReplaceFailure, TrackerRow, TrackerState,
     TrackerSummary, WindowShare, host_of, tracker_summary,
 };
 pub use store::{
