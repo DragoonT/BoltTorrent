@@ -28,6 +28,7 @@
 
 pub mod after;
 pub mod achievements;
+pub mod add_window;
 pub mod classic;
 pub mod details;
 pub mod dialogs;

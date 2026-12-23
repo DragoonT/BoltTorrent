@@ -1012,6 +1012,10 @@ impl Backend for LiveBackend {
         self.call(async move |s| s.set_engine_behaviour(behaviour).await)
     }
 
+    fn tell(&self, text: String) {
+        self.services.tell("BoltTorrent", text);
+    }
+
     fn alerts(&self) -> Call<Alerts> {
         self.call(async move |s| Ok(s.alerts()))
     }

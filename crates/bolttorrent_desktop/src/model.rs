@@ -53,7 +53,7 @@ use crate::{
 use types::{PerKind, cleared_text, power_message};
 pub use types::{
     Brush, DetailsTab, Filter, Gate, LikeFrom, NewFeed, Order, PaneTab, RaisePanel, SettingsFile,
-    SettingsSection, SortKey, Toast, ToastAction, ToastRun, ToastTone, UiEvent, ViewMode,
+    SettingsSection, SortKey, Toast, ToastAction, ToastRun, ToastTone, UiEvent, ViewMode, failed_text,
 };
 pub use start::StartOptions;
 pub use settings::{Lane, Saving};
@@ -134,6 +134,8 @@ pub struct AppModel {
     pub brush: Option<Brush>,
     pub shares: Option<Vec<WindowShare>>,
     pub gate: Option<Gate>,
+    /// It has a window of its own (`model_gate.rs`).
+    pub gate_apart: bool,
     /// Dropped or passed files waiting for the add dialog, one after another, with the network
     /// each was meant for.
     pub inbox: Vec<(Kind, Source)>,
@@ -351,6 +353,7 @@ impl AppModel {
             trends: Vec::new(),
             chart_turn: 0,
             gate: None,
+            gate_apart: false,
             inbox: Vec::new(),
             gate_at: 1,
             prefs_unsaved: false,
@@ -516,26 +519,7 @@ impl AppModel {
     /// The toast of a failed call: "Couldn't …: reason." and, where the reason is known, what
     /// to do about it.
     pub fn failed(&mut self, what: &str, e: &anyhow::Error, cx: &mut Context<Self>) {
-        let raw = format!("{e:#}");
-        let lower = raw.to_lowercase();
-        // The engine's reason in the reader's words, after the colon.
-        let why = crate::present::after_colon(&crate::present::engine_text(&raw));
-        let why = why.trim_end_matches(crate::i18n::STOPS);
-        let hint = if lower.contains("adapter") || lower.contains("адаптер") {
-            L(
-                " Wait for the adapter and try again.",
-                " Дождитесь адаптера и повторите.",
-            )
-        } else {
-            ""
-        };
-        self.toast(
-            format!("{what}{colon}{why}{end}{hint}", colon = crate::i18n::colon(), end = crate::i18n::stop().trim_end()),
-            ToastTone::Error,
-            None,
-            None,
-            cx,
-        );
+        self.toast(failed_text(what, e), ToastTone::Error, None, None, cx);
     }
 
     fn connect(&mut self, cx: &mut Context<Self>) {
@@ -721,7 +705,7 @@ impl AppModel {
                 }
             }
             BackendEvent::RssChanged => self.rss_rev += 1,
-            BackendEvent::Opened(items) => self.take_incoming(&items, cx),
+            BackendEvent::Opened(items) => self.opened_with(&items, cx),
             BackendEvent::DiskGuardPaused(volume) => {
                 let text = Lf!(
                     "Low disk space. Downloads paused on {volume}",
@@ -906,7 +890,9 @@ impl AppModel {
     /// of its own to show.
     pub fn ask_about(&mut self, kind: Kind, sources: Vec<Source>, cx: &mut Context<Self>) {
         let kind = self.open_kind(kind);
-        if self.gate.is_none() {
+        let fresh = self.gate.is_none();
+        self.place_gate(fresh, cx);
+        if fresh {
             self.uncover_gate();
             self.check_add_folder(cx);
         }
@@ -1006,6 +992,17 @@ impl AppModel {
     /// Opens or closes the add dialog. The downloads in it go with it; what waits for its turn
     /// behind it (Air's come one by one) opens then.
     pub fn open_gate(&mut self, gate: Option<Gate>, cx: &mut Context<Self>) {
+        if self.gate_apart
+            && self.gate.is_some()
+            && let Some(g) = &gate
+        {
+            // At work in a window of its own: what is asked for in this one joins it there.
+            return match g.source.clone() {
+                Some(source) => self.ask_about(g.kind, vec![source], cx),
+                None => self.place_gate(false, cx),
+            };
+        }
+        let fresh = gate.is_some() || self.gate.is_none();
         if self.gate.as_ref().is_some_and(|g| g.kind == Kind::Intake) {
             self.inbox.retain(|(k, _)| *k != Kind::Intake);
         }
@@ -1027,6 +1024,9 @@ impl AppModel {
             }
         };
         if self.gate.is_some() {
+            if fresh {
+                self.place_gate(true, cx);
+            }
             self.uncover_gate();
             self.check_add_folder(cx);
         }
@@ -1037,6 +1037,9 @@ impl AppModel {
     /// a darker window that has the keys, where Enter starts a download nobody sees. What is asked
     /// from the dialog itself («Освободить место») comes after it, and stays over it.
     fn uncover_gate(&mut self) {
+        if self.gate_apart {
+            return;
+        }
         self.space_open = false;
         self.month_picture = None;
         self.achievements_open = false;

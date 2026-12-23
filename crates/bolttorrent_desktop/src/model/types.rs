@@ -377,6 +377,24 @@ pub(super) fn cleared_text(n: usize) -> String {
     }
 }
 
+/// «Couldn't …: reason.» in the reader's words, and, where the reason is known, what to do about it.
+pub fn failed_text(what: &str, e: &anyhow::Error) -> String {
+    let raw = format!("{e:#}");
+    let lower = raw.to_lowercase();
+    // The engine's reason in the reader's words, after the colon.
+    let why = crate::present::after_colon(&crate::present::engine_text(&raw));
+    let why = why.trim_end_matches(crate::i18n::STOPS);
+    let hint = if lower.contains("adapter") || lower.contains("адаптер") {
+        L(
+            " Wait for the adapter and try again.",
+            " Дождитесь адаптера и повторите.",
+        )
+    } else {
+        ""
+    };
+    format!("{what}{colon}{why}{end}{hint}", colon = crate::i18n::colon(), end = crate::i18n::stop().trim_end())
+}
+
 /// News for views that is not state: they subscribe with `cx.subscribe(&model, ...)`.
 #[derive(Clone, Debug, PartialEq)]
 pub enum UiEvent {

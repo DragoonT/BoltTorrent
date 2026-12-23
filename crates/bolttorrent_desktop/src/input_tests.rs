@@ -25,6 +25,8 @@ use crate::{
 
 /// Issue #40: names given to files in the add dialog.
 mod add_names;
+/// Issue #58: the add dialog alone, while BoltTorrent is in the tray.
+mod add_window;
 /// The polish of 22 December: every way a torrent gets into the app.
 mod polish_add;
 /// Round 21: big lists draw only what is in sight.

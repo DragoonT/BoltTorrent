@@ -117,7 +117,8 @@ pub const HELP: &str = "bolttorrent: BoltTorrent's window on GPUI + GPUI Kit
                              stats-window | details-window | links | edit | limits | events |
                              achievements | sessionstats | plugins | fixes | health | space |
                              month | updates | remote | exportsettings | importsettings |
-                             several | share | news | whatsnew
+                             several | share | news | whatsnew | gate-window |
+                             several-window | links-window
   --pick <text>              the torrent whose name contains this text
   --tab <1-7>                the details tab: overview, files, peers, trackers, options, journal,
                              http sources
@@ -284,7 +285,7 @@ pub fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Args, String> {
                 )
             }
             "--open" => {
-                const OPEN: [&str; 41] = [
+                const OPEN: [&str; 44] = [
                     // What a newer version brings (`--update`), and what this one did.
                     "news",
                     "whatsnew",
@@ -330,6 +331,10 @@ pub fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Args, String> {
                     "look",
                     "stats-window",
                     "details-window",
+                    // The add dialog in a window of its own (issue #58).
+                    "gate-window",
+                    "several-window",
+                    "links-window",
                     "links",
                     "edit",
                     // The same dialog with its limits unfolded.

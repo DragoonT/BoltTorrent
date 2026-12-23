@@ -36,6 +36,7 @@ torrent's name and size, the download folder, one line with the other options, a
 - Options as in qBittorrent: add paused, stop once the file list is there or the files are checked, first in the queue,
   skip the hash check, content layout (original, with a subfolder, without one), file names left out by mask
 - A torrent that is in the list already is shown there, and its new trackers are added to it with one button
+- With BoltTorrent in the tray, a link you click brings up the add dialog alone, in a small window of its own
 - The add dialog can be switched off (Settings → Downloads): then a torrent is added at once with your settings
 - `.torrent` files and magnet links open in BoltTorrent, if you want
 - Magnet links with `so=`, `ws=` and `x.pe=`; BitTorrent v2 and hybrid torrents (BEP 52)

@@ -40,6 +40,9 @@ struct Windows {
     /// On Linux: it was put away, and BoltTorrent goes on without it.
     #[cfg(target_os = "linux")]
     away: bool,
+    /// On Linux: it was asked back, and GPUI is still making it.
+    #[cfg(target_os = "linux")]
+    coming: bool,
     /// The leave to bring it to the front (`sys::raise`), from the last press elsewhere.
     #[cfg(target_os = "linux")]
     leave: Option<String>,
@@ -61,6 +64,8 @@ pub fn init(cx: &mut App, main: Option<AnyWindowHandle>, model: Entity<AppModel>
     cx.set_global(Windows {
         #[cfg(target_os = "linux")]
         away: main.is_none(),
+        #[cfg(target_os = "linux")]
+        coming: false,
         #[cfg(target_os = "linux")]
         leave: None,
         main,
@@ -242,6 +247,21 @@ pub fn main_window(cx: &App) -> Option<AnyWindowHandle> {
     cx.try_global::<Windows>().and_then(|w| w.main)
 }
 
+#[cfg(test)]
+thread_local! {
+    /// The tests' windows cannot be hidden: this says it for them.
+    pub static IN_TRAY: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// The main window is in the tray: hidden, or on Linux not there at all.
+pub fn main_in_tray(cx: &App) -> bool {
+    #[cfg(test)]
+    if IN_TRAY.get() {
+        return true;
+    }
+    out_of_sight(cx) || sys::main_in_tray()
+}
+
 /// BoltTorrent runs without its window. Only on Linux: elsewhere it is hidden and still there.
 pub fn out_of_sight(cx: &App) -> bool {
     #[cfg(target_os = "linux")]
@@ -262,12 +282,21 @@ pub fn put_away(cx: &mut App) {
     model.update(cx, |m, cx| m.set_shown(false, cx));
 }
 
+/// The one that was asked back is there. Until then BoltTorrent is still without it: a small window
+/// that closes in between is not the last one.
 #[cfg(target_os = "linux")]
 pub fn main_is_back(main: AnyWindowHandle, cx: &mut App) {
-    cx.global_mut::<Windows>().main = Some(main);
+    let state = cx.global_mut::<Windows>();
+    state.main = Some(main);
+    (state.away, state.coming) = (false, false);
 }
 
+/// It could not be made: the next press tries again.
 #[cfg(target_os = "linux")]
+pub fn main_did_not_come(cx: &mut App) {
+    cx.global_mut::<Windows>().coming = false;
+}
+
 pub fn model(cx: &App) -> Option<Entity<AppModel>> {
     cx.try_global::<Windows>().map(|w| w.model.clone())
 }
@@ -314,8 +343,11 @@ pub fn show_main(cx: &mut App) {
 #[cfg(target_os = "linux")]
 pub fn show_main_as(minimized: bool, cx: &mut App) {
     let state = cx.global_mut::<Windows>();
-    if std::mem::replace(&mut state.away, false) {
-        return crate::app::open_main_again(minimized, cx);
+    if state.away {
+        if !std::mem::replace(&mut state.coming, true) {
+            crate::app::open_main_again(minimized, cx);
+        }
+        return;
     }
     let main = state.main;
     cx.defer(move |cx| {

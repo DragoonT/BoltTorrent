@@ -90,7 +90,10 @@ impl AppModel {
         }
         self.stats_hover = o.stats_hover.clone();
         self.settings_start = o.settings_show.clone();
-        match o.open.as_deref() {
+        // «gate-window» and the like: the add dialog in a window of its own, as from the tray.
+        let own = o.open.as_deref().and_then(|name| name.strip_suffix("-window"));
+        let own = own.filter(|name| matches!(*name, "gate" | "several" | "links"));
+        match own.or(o.open.as_deref()) {
             Some("stats") => self.open_stats(cx),
             Some("details") if pick.is_some() => self.open_details(pick.clone(), tab, cx),
             Some("gate") => {
@@ -209,6 +212,9 @@ impl AppModel {
             Some("achievements") => self.achievements_open = true,
             // "player": the in-window player is gone; Play opens the owner's player.
             _ => {}
+        }
+        if own.is_some() {
+            self.gate_apart = true;
         }
         if let Some(v) = o.view {
             self.view = v;

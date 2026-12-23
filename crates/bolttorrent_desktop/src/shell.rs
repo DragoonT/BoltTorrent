@@ -61,6 +61,11 @@ impl Task {
             Self::Add | Self::Magnet | Self::Create | Self::Search | Self::Rss
         )
     }
+
+    /// It opens the add dialog, which can have a window of its own.
+    pub fn adds(self) -> bool {
+        matches!(self, Self::Add | Self::Magnet)
+    }
 }
 
 /// A task's name in the jump list and the Dock's menu.

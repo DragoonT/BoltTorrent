@@ -31,6 +31,7 @@ pub fn show_action(hash: String) -> ToastAction {
 /// Says that `name` is in the list already, with the way to it.
 pub fn tell_it_is_here(m: &mut AppModel, name: &str, hash: String, cx: &mut Context<AppModel>) {
     let text = Lf!("“{name}” is already in the list", "«{name}» уже в списке");
+    m.tell_unseen(&text);
     m.toast(text, ToastTone::Info, None, Some(show_action(hash)), cx);
 }
 
@@ -81,11 +82,15 @@ impl GateView {
             return;
         };
         let done: Vec<Source> = self.one.source.iter().cloned().collect();
+        let apart = self.apart;
         self.model.update(cx, |m, cx| {
             // What else was opened with it stays.
             m.leave_gate(&done, cx);
             if m.gate.is_none() {
                 have::show(m, hash, cx);
+                if apart {
+                    cx.defer(crate::views::mini::show_main);
+                }
             }
         });
     }
@@ -101,10 +106,10 @@ impl GateView {
         self.busy = true;
         cx.notify();
         let model = self.model.clone();
-        let task = model.update(cx, |m, cx| {
-            let call = m.backend().add(req);
-            m.act(L("Couldn't add the trackers", "Не удалось добавить трекеры"), call, cx)
-        });
+        let call = model.read(cx).backend().add(req);
+        let what = L("Couldn't add the trackers", "Не удалось добавить трекеры");
+        let task = self.act(what, call, cx);
+        let apart = self.apart;
         let gate_gen = self.gate_gen;
         cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
             let hash = task.await;
@@ -119,7 +124,9 @@ impl GateView {
             let Some(hash) = hash else { return };
             model.update(cx, |m, cx| {
                 let text = crate::views::dialogs::quick::merged_text(&p.name);
-                m.toast(text, ToastTone::Ok, None, Some(show_action(hash)), cx);
+                if !apart || m.shown {
+                    m.toast(text, ToastTone::Ok, None, Some(show_action(hash)), cx);
+                }
                 if same {
                     m.leave_gate(&[done], cx);
                 }

@@ -393,6 +393,8 @@ pub trait Backend: Send + Sync + 'static {
     // ---- notifications, e-mail, external programs and RSS (qBittorrent 5.3 / 5.4) -----------
     /// The password of the e-mail settings only says whether one is saved (`Some("")`).
     fn alerts(&self) -> Call<Alerts>;
+    /// A notification of the system, in the window's own words.
+    fn tell(&self, _text: String) {}
     /// `password`: Some(new) replaces the saved SMTP password (empty removes it), None keeps it.
     fn set_alerts(&self, alerts: Alerts, password: Option<String>) -> Call<()>;
     /// Sends a test e-mail with these settings (`password` as in `set_alerts`); returns to whom.

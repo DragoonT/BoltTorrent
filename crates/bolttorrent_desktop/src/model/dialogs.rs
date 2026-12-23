@@ -262,7 +262,7 @@ impl AppModel {
     fn dialog_under_keys(&self) -> bool {
         self.palette_open
             || self.picking_look
-            || self.gate.is_some()
+            || self.gate_here()
             || self.settings_open
             || self.removing.is_some()
             || self.logs_open
@@ -317,7 +317,7 @@ impl AppModel {
     pub fn close_top_dialog(&mut self, cx: &mut Context<Self>) -> bool {
         // A question lies over every dialog: it goes first, unanswered. The add dialog lies over
         // the ones it can open from, and «Освободить место» over it.
-        if self.gate.is_some() && !self.gate_covered() {
+        if self.gate_here() && !self.gate_covered() {
             self.open_gate(None, cx);
             return true;
         }
@@ -345,7 +345,7 @@ impl AppModel {
             cx.notify();
             return true;
         }
-        if self.gate.is_some() {
+        if self.gate_here() {
             self.open_gate(None, cx);
             return true;
         }
