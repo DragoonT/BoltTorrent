@@ -121,8 +121,28 @@ fn demo_hours(
 
 impl State {
     pub(super) fn new(opts: DemoOptions, tx: async_channel::Sender<BackendEvent>) -> Self {
-        let now = unix_now();
         let scenario = opts.scenario;
+        let mut st = Self::blank(opts, tx);
+        st.begin_torrents();
+        st.begin_half_hour();
+        if !scenario.empty() {
+            st.begin_journal();
+        }
+        st.begin_year();
+        st.begin_log();
+        if scenario == Scenario::Unwell {
+            st.make_unwell();
+        }
+        st.make_trend();
+        if scenario == Scenario::Full {
+            full::set(&mut st);
+        }
+        st
+    }
+
+    /// The engine before anything happened: the settings of each scenario, and no torrents.
+    fn blank(opts: DemoOptions, tx: async_channel::Sender<BackendEvent>) -> Self {
+        let now = unix_now();
         let stands = opts.update.unwrap_or("fresh");
         let mut st = State {
             #[cfg(test)]
@@ -394,7 +414,12 @@ impl State {
         if stands == "found" {
             st.app.behaviour.updates = crate::api::UpdateMode::Ask;
         }
+        st
+    }
 
+    /// The torrents of the scenario, each in the state it wants to show.
+    fn begin_torrents(&mut self) {
+        let (now, scenario) = (self.now, self.opts.scenario);
         if !scenario.empty() {
             let list = match scenario {
                 Scenario::Few => few(),
@@ -408,35 +433,35 @@ impl State {
                 _ => seeds(),
             };
             for s in list {
-                let t = make_torrent(&mut st.r, &mut st.hash_n, &s, now);
+                let t = make_torrent(&mut self.r, &mut self.hash_n, &s, now);
                 if !matches!(scenario, Scenario::Plain | Scenario::Unreached | Scenario::Waking)
                     || t.t.kind == Kind::Intake
                 {
-                    st.torrents.push(t);
+                    self.torrents.push(t);
                 }
             }
         }
         match scenario {
             Scenario::Lost => {
-                st.link = Link::Waiting {
+                self.link = Link::Waiting {
                     reason: NO_ADAPTER.into(),
                     adapter: DEMO_ADAPTER.into(),
                 };
-                st.lost_since = Some(now - 95);
+                self.lost_since = Some(now - 95);
             }
             Scenario::Starting => {
-                st.link = Link::Starting {
+                self.link = Link::Starting {
                     reason: "Starting session…".into(),
                     adapter: DEMO_ADAPTER.into(),
                 };
             }
             Scenario::Loading => {
                 // The later half of the downloads is not in the session yet.
-                let intake: Vec<usize> = (0..st.torrents.len())
-                    .filter(|&i| st.torrents[i].t.kind == Kind::Intake)
+                let intake: Vec<usize> = (0..self.torrents.len())
+                    .filter(|&i| self.torrents[i].t.kind == Kind::Intake)
                     .collect();
                 for &i in &intake[intake.len() / 2..] {
-                    let t = &mut st.torrents[i];
+                    let t = &mut self.torrents[i];
                     t.t.state = StateName::Loading;
                     (t.t.up_bps, t.t.down_bps, t.up_base, t.down_base) = (0, 0, 0.0, 0.0);
                 }
@@ -447,7 +472,7 @@ impl State {
             | Scenario::Unreached
             | Scenario::Waking
             | Scenario::Slow => {
-                st.link = Link::Waiting {
+                self.link = Link::Waiting {
                     reason: NO_ADAPTER.into(),
                     adapter: DEMO_ADAPTER.into(),
                 };
@@ -456,54 +481,54 @@ impl State {
         }
         // None of the downloads is in the session yet; `tick` brings them in.
         if scenario == Scenario::Waking {
-            for t in &mut st.torrents {
+            for t in &mut self.torrents {
                 t.t.state = StateName::Loading;
                 (t.t.up_bps, t.t.down_bps) = (0, 0);
             }
         }
 
         if scenario == Scenario::Troubles {
-            troubles::set(&mut st);
+            troubles::set(self);
         }
         if scenario == Scenario::Unreached {
-            unreached::set(&mut st);
+            unreached::set(self);
         }
         if scenario == Scenario::Queue {
-            queue::set(&mut st);
+            queue::set(self);
         }
         if scenario == Scenario::Many {
-            queue::many(&mut st);
+            queue::many(self);
         }
         if scenario == Scenario::Checks {
-            checks::set(&mut st);
+            checks::set(self);
         }
         if scenario == Scenario::Trackers {
-            tracker_states::set(&mut st);
+            tracker_states::set(self);
         }
         if scenario == Scenario::Stops {
-            stop_states::set(&mut st);
+            stop_states::set(self);
         }
         if scenario == Scenario::Slow {
-            slow::set(&mut st);
+            slow::set(self);
         }
         if scenario == Scenario::Chosen {
-            check_files::set(&mut st);
+            check_files::set(self);
         }
         if scenario == Scenario::Links {
-            links::set(&mut st);
+            links::set(self);
         }
         if scenario == Scenario::Found {
             let many = |t: &MockTorrent| {
                 t.t.kind == Kind::Intake && t.files.iter().filter(|f| f.length > 0).count() > 2
             };
-            if let Some(t) = st.torrents.iter_mut().find(|t| many(t)) {
+            if let Some(t) = self.torrents.iter_mut().find(|t| many(t)) {
                 let look = found_look(t, &format!("D:\\Video\\{}", t.t.name));
                 found_in(t, &look);
                 (t.t.up_bps, t.t.down_bps, t.up_base, t.down_base) = (0, 0, 0.0, 0.0);
             }
             // A complete one whose files are not found: nothing is downloaded before a word.
             let gone = |t: &MockTorrent| t.t.kind == Kind::Intake && t.t.finished;
-            if let Some(t) = st.torrents.iter_mut().find(|t| gone(t)) {
+            if let Some(t) = self.torrents.iter_mut().find(|t| gone(t)) {
                 t.t.state = StateName::Error;
                 t.t.error = Some(format!(
                     "The files are not in {}. Put them back and check again, choose the folder \
@@ -513,17 +538,21 @@ impl State {
                 (t.t.up_bps, t.t.down_bps, t.up_base, t.down_base) = (0, 0, 0.0, 0.0);
             }
         }
+    }
 
+    /// The speed of the last half hour, second by second, and each torrent's part of it.
+    fn begin_half_hour(&mut self) {
+        let (now, scenario) = (self.now, self.opts.scenario);
         // 30 minutes of history, with the adapter gone for 40 seconds 14 minutes ago. The
         // made-up past ends where the live numbers start, so the graph has no jump at "now".
         let running =
             |t: &MockTorrent| matches!(t.t.state, StateName::Seeding | StateName::Downloading);
-        let up_now: f64 = st
+        let up_now: f64 = self
             .torrents
             .iter()
             .map(|t| if running(t) { t.up_base } else { 0.0 })
             .sum();
-        let down_now: f64 = st
+        let down_now: f64 = self
             .torrents
             .iter()
             .map(|t| {
@@ -539,8 +568,8 @@ impl State {
             let tail = if tail == 0.0 { 1.0 } else { tail };
             a.into_iter().map(|v| v * target / tail).collect()
         };
-        let mut up = fit(smooth(&mut st.r, SPAN, MB, 0.4), up_now);
-        let down_raw: Vec<f64> = smooth(&mut st.r, SPAN, MB, 2.1)
+        let mut up = fit(smooth(&mut self.r, SPAN, MB, 0.4), up_now);
+        let down_raw: Vec<f64> = smooth(&mut self.r, SPAN, MB, 2.1)
             .into_iter()
             .enumerate()
             .map(|(i, v)| if i < 260 { v * 0.2 } else { v })
@@ -563,14 +592,14 @@ impl State {
             disk.push(if i < 3 {
                 0.0
             } else {
-                down[i - 3] * (0.9 + st.r.next() * 0.15)
+                down[i - 3] * (0.9 + self.r.next() * 0.15)
             });
         }
 
         // Per torrent: shares of the total that follow their speeds.
-        let up_sum = or_one(st.torrents.iter().map(|t| t.up_base).sum());
-        let down_sum = or_one(st.torrents.iter().map(|t| t.down_base).sum());
-        for t in st.torrents.iter_mut().take(queue::TOLD) {
+        let up_sum = or_one(self.torrents.iter().map(|t| t.up_base).sum());
+        let down_sum = or_one(self.torrents.iter().map(|t| t.down_base).sum());
+        for t in self.torrents.iter_mut().take(queue::TOLD) {
             t.hist.up = up.iter().map(|v| v * t.up_base / up_sum).collect();
             t.hist.down = down.iter().map(|v| v * t.down_base / down_sum).collect();
             t.hist.peers = vec![t.t.peers_connected; up.len()];
@@ -578,7 +607,7 @@ impl State {
         // Air's part: what its torrents gave, nothing while the adapter was gone.
         let mut air_up: Vec<f64> = (0..SPAN)
             .map(|i| {
-                st.torrents
+                self.torrents
                     .iter()
                     .filter(|t| t.t.kind == Kind::Air)
                     .map(|t| t.hist.up.get(i).copied().unwrap_or(up[i] * t.up_base / up_sum))
@@ -589,169 +618,175 @@ impl State {
         if scenario == Scenario::Lost {
             air_up[SPAN - 95..].fill(0.0);
         }
-        st.hist = HistF {
+        self.hist = HistF {
             end_unix: now,
             up,
             air_up,
             down,
             disk,
         };
+    }
 
-        if !scenario.empty() {
-            let find = |st: &State, prefix: &str| {
-                st.torrents
-                    .iter()
-                    .find(|t| t.t.name.starts_with(prefix))
-                    .map(|t| (t.t.info_hash.clone(), t.t.name.clone(), t.t.kind))
+    /// What the engine wrote down before the window opened.
+    fn begin_journal(&mut self) {
+        let (now, scenario) = (self.now, self.opts.scenario);
+        let find = |st: &State, prefix: &str| {
+            st.torrents
+                .iter()
+                .find(|t| t.t.name.starts_with(prefix))
+                .map(|t| (t.t.info_hash.clone(), t.t.name.clone(), t.t.kind))
+        };
+        let ev = |st: &mut State,
+                  ago: u64,
+                  kind: EventKind,
+                  text: &str,
+                  t: Option<(String, String, Kind)>| {
+            let scope = t.as_ref().map(|t| t.2).unwrap_or(Kind::Air);
+            let (info_hash, name) = match t {
+                Some((h, n, _)) => (Some(h), Some(n)),
+                None => (None, None),
             };
-            let ev = |st: &mut State,
-                      ago: u64,
-                      kind: EventKind,
-                      text: &str,
-                      t: Option<(String, String, Kind)>| {
-                let scope = t.as_ref().map(|t| t.2).unwrap_or(Kind::Air);
-                let (info_hash, name) = match t {
-                    Some((h, n, _)) => (Some(h), Some(n)),
-                    None => (None, None),
-                };
-                st.events_rev += 1;
-                st.log.push(EngineEvent {
-                    id: st.events_rev,
-                    at_unix: now - ago,
-                    kind,
-                    info_hash,
-                    name,
-                    text: text.to_owned(),
-                    scope: Some(scope),
-                    hidden: false,
-                });
-            };
-            let t = find(&st, "Debian");
-            ev(
-                &mut st,
-                1650,
-                EventKind::FirstCopy,
-                "Uploaded one full copy",
-                t,
-            );
-            ev(&mut st, 840, EventKind::AdapterLost, NO_ADAPTER, None);
-            ev(
-                &mut st,
-                800,
-                EventKind::AdapterBack,
-                "Adapter available again",
-                None,
-            );
-            ev(&mut st, 799, EventKind::PortFallback, PORT_MOVED, None);
-            // The torrent in error said so when its files were checked (the chart's ✕).
-            let t = find(&st, "Shareware");
-            ev(&mut st, 1080, EventKind::TorrentError, FILES_GONE, t);
-            let t = find(&st, "MIT");
-            ev(
-                &mut st,
-                420,
-                EventKind::TrackerError,
-                "bt.example.org · tracker timed out after 20 s",
-                t,
-            );
-            let t = find(&st, "Godot");
-            ev(
-                &mut st,
-                300,
-                EventKind::DownloadDone,
-                "Download complete",
-                t,
-            );
-            let t = find(&st, "Big Buck");
-            ev(
-                &mut st,
-                120,
-                EventKind::RatioReached,
-                "Ratio limit reached",
-                t,
-            );
-            let t = find(&st, "Live recordings");
-            ev(&mut st, 40, EventKind::CheckDone, "File check complete", t);
-            // Copy milestones and spells of uploading, for the details' journal.
-            let t = find(&st, "Blender");
-            ev(&mut st, 86400 * 9 + 3000, EventKind::Copies, "2", t.clone());
-            let spell = |bytes: f64, secs: u64, peers: u32| {
-                UploadSpell {
-                    bytes: bytes as u64,
-                    secs,
-                    peers,
-                }
-                .text()
-            };
-            ev(
-                &mut st,
-                86400 + 5400,
-                EventKind::Upload,
-                &spell(41.0 * GB, 6 * 3600 + 1320, 9),
-                t.clone(),
-            );
-            ev(
-                &mut st,
-                86400 * 2 + 600,
-                EventKind::Upload,
-                &spell(18.6 * GB, 3 * 3600 + 600, 6),
-                t,
-            );
-            let t = find(&st, "Ubuntu");
-            ev(
-                &mut st,
-                86400 * 4 + 7200,
-                EventKind::Copies,
-                "10",
-                t.clone(),
-            );
-            ev(
-                &mut st,
-                3 * 3600,
-                EventKind::Upload,
-                &spell(2.4 * GB, 2 * 3600 + 900, 4),
-                t,
-            );
-            // For the marks of the longer charts: the downloads that finished days ago, and one
-            // long loss of the adapter.
-            for (name, ago) in [("Sintel", 3600 * 20), ("Big Buck", 3600 * 70)] {
-                let t = find(&st, name);
-                ev(&mut st, ago, EventKind::DownloadDone, "Download complete", t);
+            st.events_rev += 1;
+            st.log.push(EngineEvent {
+                id: st.events_rev,
+                at_unix: now - ago,
+                kind,
+                info_hash,
+                name,
+                text: text.to_owned(),
+                scope: Some(scope),
+                hidden: false,
+            });
+        };
+        let t = find(self, "Debian");
+        ev(
+            self,
+            1650,
+            EventKind::FirstCopy,
+            "Uploaded one full copy",
+            t,
+        );
+        ev(self, 840, EventKind::AdapterLost, NO_ADAPTER, None);
+        ev(
+            self,
+            800,
+            EventKind::AdapterBack,
+            "Adapter available again",
+            None,
+        );
+        ev(self, 799, EventKind::PortFallback, PORT_MOVED, None);
+        // The torrent in error said so when its files were checked (the chart's ✕).
+        let t = find(self, "Shareware");
+        ev(self, 1080, EventKind::TorrentError, FILES_GONE, t);
+        let t = find(self, "MIT");
+        ev(
+            self,
+            420,
+            EventKind::TrackerError,
+            "bt.example.org · tracker timed out after 20 s",
+            t,
+        );
+        let t = find(self, "Godot");
+        ev(
+            self,
+            300,
+            EventKind::DownloadDone,
+            "Download complete",
+            t,
+        );
+        let t = find(self, "Big Buck");
+        ev(
+            self,
+            120,
+            EventKind::RatioReached,
+            "Ratio limit reached",
+            t,
+        );
+        let t = find(self, "Live recordings");
+        ev(self, 40, EventKind::CheckDone, "File check complete", t);
+        // Copy milestones and spells of uploading, for the details' journal.
+        let t = find(self, "Blender");
+        ev(self, 86400 * 9 + 3000, EventKind::Copies, "2", t.clone());
+        let spell = |bytes: f64, secs: u64, peers: u32| {
+            UploadSpell {
+                bytes: bytes as u64,
+                secs,
+                peers,
             }
-            const LONG_AGO: u64 = 86400 * 5 + 7000;
-            ev(&mut st, LONG_AGO, EventKind::AdapterLost, NO_ADAPTER, None);
-            ev(&mut st, LONG_AGO - 1500, EventKind::AdapterBack, "Adapter available again", None);
-            let t = find(&st, "Moby");
-            ev(
-                &mut st,
-                1320,
-                EventKind::Upload,
-                &spell(37.0 * MB, 240, 1),
-                t,
-            );
-            let t = find(&st, "Debian");
-            ev(
-                &mut st,
-                86400 + 600,
-                EventKind::Upload,
-                &spell(3.1 * GB, 4 * 3600, 3),
-                t,
-            );
-            if scenario == Scenario::Lost {
-                ev(&mut st, 95, EventKind::AdapterLost, NO_ADAPTER, None);
-            }
-            if matches!(
-                scenario,
-                Scenario::Plain | Scenario::Unreached | Scenario::Waking | Scenario::Slow
-            ) {
-                st.log.retain(|e| e.scope != Some(Kind::Air));
-            }
-            if scenario == Scenario::Miles {
-                miles::set(&mut st);
-            }
-            st.log.sort_by_key(|e| std::cmp::Reverse(e.at_unix));
+            .text()
+        };
+        ev(
+            self,
+            86400 + 5400,
+            EventKind::Upload,
+            &spell(41.0 * GB, 6 * 3600 + 1320, 9),
+            t.clone(),
+        );
+        ev(
+            self,
+            86400 * 2 + 600,
+            EventKind::Upload,
+            &spell(18.6 * GB, 3 * 3600 + 600, 6),
+            t,
+        );
+        let t = find(self, "Ubuntu");
+        ev(
+            self,
+            86400 * 4 + 7200,
+            EventKind::Copies,
+            "10",
+            t.clone(),
+        );
+        ev(
+            self,
+            3 * 3600,
+            EventKind::Upload,
+            &spell(2.4 * GB, 2 * 3600 + 900, 4),
+            t,
+        );
+        // For the marks of the longer charts: the downloads that finished days ago, and one
+        // long loss of the adapter.
+        for (name, ago) in [("Sintel", 3600 * 20), ("Big Buck", 3600 * 70)] {
+            let t = find(self, name);
+            ev(self, ago, EventKind::DownloadDone, "Download complete", t);
         }
+        const LONG_AGO: u64 = 86400 * 5 + 7000;
+        ev(self, LONG_AGO, EventKind::AdapterLost, NO_ADAPTER, None);
+        ev(self, LONG_AGO - 1500, EventKind::AdapterBack, "Adapter available again", None);
+        let t = find(self, "Moby");
+        ev(
+            self,
+            1320,
+            EventKind::Upload,
+            &spell(37.0 * MB, 240, 1),
+            t,
+        );
+        let t = find(self, "Debian");
+        ev(
+            self,
+            86400 + 600,
+            EventKind::Upload,
+            &spell(3.1 * GB, 4 * 3600, 3),
+            t,
+        );
+        if scenario == Scenario::Lost {
+            ev(self, 95, EventKind::AdapterLost, NO_ADAPTER, None);
+        }
+        if matches!(
+            scenario,
+            Scenario::Plain | Scenario::Unreached | Scenario::Waking | Scenario::Slow
+        ) {
+            self.log.retain(|e| e.scope != Some(Kind::Air));
+        }
+        if scenario == Scenario::Miles {
+            miles::set(self);
+        }
+        self.log.sort_by_key(|e| std::cmp::Reverse(e.at_unix));
+    }
 
+    /// A year of days for Statistics.
+    fn begin_year(&mut self) {
+        let scenario = self.opts.scenario;
         // The last 365 days, with exactly 23 consecutive upload days in the demo. The details
         // (Air's part, the hours, the peers) have a generator of their own, so the totals stay
         // what they were before the details came.
@@ -800,7 +835,7 @@ impl State {
                 .and_then(|time| chrono::Local.from_local_datetime(&time).earliest())
                 .map(|time| DayPeak {
                     bytes_per_sec: (if d == 7 { 18.3 } else { 3. + varied * 12. } * MB) as u64,
-                    at_unix: (time.timestamp() as u64).min(st.now),
+                    at_unix: (time.timestamp() as u64).min(self.now),
                     kind: if d == 7 || !d.is_multiple_of(3) {
                         Kind::Air
                     } else {
@@ -814,7 +849,7 @@ impl State {
                 24
             };
             let moved = up > 0 || down > 0;
-            st.days.push(DayTotal {
+            self.days.push(DayTotal {
                 date: date.format("%Y-%m-%d").to_string(),
                 up,
                 down,
@@ -834,7 +869,10 @@ impl State {
                 },
             });
         }
+    }
 
+    /// The first lines of the technical log.
+    fn begin_log(&mut self) {
         let t0 = unix_ms().saturating_sub(60_000);
         let dos = format!("Shareware games: {FILES_GONE}");
         let lines = [
@@ -891,20 +929,12 @@ impl State {
             (LogLevel::Error, "bolttorrent_core::engine", &dos),
         ];
         for (i, (level, target, text)) in lines.into_iter().enumerate() {
-            st.log_lines.push(LogLine {
+            self.log_lines.push(LogLine {
                 at_ms: t0 + i as u64 * 3500,
                 level,
                 target: target.into(),
                 text: text.into(),
             });
         }
-        if scenario == Scenario::Unwell {
-            st.make_unwell();
-        }
-        st.make_trend();
-        if scenario == Scenario::Full {
-            full::set(&mut st);
-        }
-        st
     }
 }
