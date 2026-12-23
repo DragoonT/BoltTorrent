@@ -28,6 +28,7 @@ mod recheck_files;
 mod dyndns;
 mod form;
 mod http;
+mod look;
 pub(crate) mod password;
 mod preferences;
 mod qb;

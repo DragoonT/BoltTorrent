@@ -268,6 +268,7 @@ limits and counters. Your files stay where they are, and qBittorrent's list is o
 
 - A Web UI and WebAPI v2 compatible with qBittorrent: VueTorrent, Sonarr, Radarr, Prowlarr and phone apps connect to
   BoltTorrent as to qBittorrent. HTTPS, login, a ban after failed logins. Off by default
+- Its page has the two looks of the window, Classic and Tablo, in the theme you chose, and is made for a phone too
 - A local HTTP API with Prometheus metrics, on `127.0.0.1` only. Off by default
 - A qBittorrent on another computer, such as a server, a NAS or a seedbox, on a page of its own in BoltTorrent
 
