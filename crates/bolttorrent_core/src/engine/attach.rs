@@ -418,12 +418,9 @@ impl Shared {
             (None, Some(aside)) => match self.take_aside(*aside, &meta).await {
                 Ok(seed) => Some(seed),
                 Err(e) => {
-                    // As it was, then (issue #54).
+                    // As it was, then (issue #54), and looked at again the next time.
                     tracing::warn!("\"{}\": {e:#}", seed.shown_name());
-                    let seed = self.edit_seed(&seed.info_hash, |s| {
-                        s.looked_aside = true;
-                        Ok(())
-                    })?;
+                    let seed = Seed { looked_aside: true, ..self.seed(&seed.info_hash)? };
                     let again = self.add_seed_to_session(session, &seed, peers, recheck);
                     return Box::pin(again).await;
                 }

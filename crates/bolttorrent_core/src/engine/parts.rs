@@ -57,6 +57,9 @@ pub(super) struct PartsState {
     /// Downloads to put into their session anew, a folder being back or gone.
     again: Mutex<BTreeSet<String>>,
     gone: Mutex<Option<PartsGone>>,
+    /// Folders the small files of a torrent that left the list are still to go from. They go in a
+    /// moment, on a thread of their own, and the torrent may be back by then.
+    leaving: Arc<Mutex<HashMap<String, PathBuf>>>,
 }
 
 /// A file left out whose parts go into the folder.
@@ -460,6 +463,7 @@ impl Shared {
             return;
         }
         let Ok(layout) = TorrentLayout::of(bytes.clone(), seed.name_rules()) else { return };
+        self.parts_come(&seed.info_hash, &folder);
         let mut files = BTreeMap::new();
         for f in meta.files.iter().filter(|f| f.length > 0 && !chosen.contains(&f.index)) {
             let ends = layout.kept_ends(f.index);
@@ -768,6 +772,7 @@ impl Shared {
                     return Ok(Settled::Later);
                 }
             };
+            self.parts_come(hash, target);
             // Nothing else may touch its files, and their names stay taken.
             self.moving.lock().insert(hash.to_owned(), work.seed.folder.clone());
             self.publish();
@@ -903,11 +908,31 @@ impl Shared {
     /// The torrent is off the list for good: the parts of its files go.
     pub(super) fn forget_parts(&self, seed: &Seed) {
         if let Some(parts) = seed.parts.clone().filter(|p| !p.files.is_empty()) {
-            let hash = seed.info_hash.clone();
-            self.on_blocking(move || sweep(&parts.folder, &hash, |_| false));
+            let (hash, leaving) = (seed.info_hash.clone(), self.parts.leaving.clone());
+            leaving.lock().insert(hash.clone(), parts.folder);
+            self.on_blocking(move || sweep_leaving(&leaving, &hash));
         }
         self.parts.due.lock().remove(&seed.info_hash);
         self.parts.again.lock().remove(&seed.info_hash);
+    }
+
+    /// The torrent has its small files in `folder` from now on: what was to go from there when it left
+    /// the list the last time stays, for they are the same files. Before the list says so.
+    pub(super) fn parts_come(&self, hash: &str, folder: &Path) {
+        let mut leaving = self.parts.leaving.lock();
+        let is_it = |from: &PathBuf| crate::disk::same_folder(from, folder).unwrap_or(true);
+        if leaving.get(hash).is_some_and(is_it) {
+            leaving.remove(hash);
+        }
+    }
+}
+
+/// The small files of a torrent that left the list go, unless it is back (`Shared::parts_come`, which
+/// waits for this).
+fn sweep_leaving(leaving: &Mutex<HashMap<String, PathBuf>>, hash: &str) {
+    let mut leaving = leaving.lock();
+    if let Some(folder) = leaving.remove(hash) {
+        sweep(&folder, hash, |_| false);
     }
 }
 

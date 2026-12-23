@@ -157,7 +157,7 @@ impl Shared {
         if seed.kind != Kind::Intake {
             return Ok(seed);
         }
-        let (mended, lost) = match self.prepare_off_thread(&seed).await {
+        let (mended, lost) = match self.prepare_off_thread(&without_aside(&seed)).await {
             Ok(p) if p.mended.is_none() => return Ok(seed),
             Ok(p) => (p.mended.map(|m| (m, p.meta)), p.lost),
             Err(e) => match e.downcast::<FilesLost>() {
@@ -190,9 +190,14 @@ impl Shared {
     /// chosen in it then does not make it an unfinished one.
     pub(super) async fn is_lost(&self, seed: &Seed) -> bool {
         seed.finished_unix.is_some()
-            && match self.prepare_off_thread(seed).await {
+            && match self.prepare_off_thread(&without_aside(seed)).await {
                 Ok(p) => p.lost.is_some(),
                 Err(e) => e.is::<FilesLost>(),
             }
     }
+}
+
+/// The record for a look that asks only for names: nothing is read in `.unwanted` for it (issue #54).
+fn without_aside(seed: &Seed) -> Seed {
+    Seed { looked_aside: true, ..seed.clone() }
 }

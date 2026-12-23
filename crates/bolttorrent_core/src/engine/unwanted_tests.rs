@@ -98,7 +98,7 @@ async fn the_ends_kept_apart_are_read_and_nothing_else_changes() {
     let found = case.look().unwrap();
     assert_eq!(names(&found), [".unwanted/b.bin"]);
     assert_eq!(found.have.as_deref(), Some(&WITH_ENDS[..]));
-    assert_eq!((found.gained, found.files, found.copies.len()), (2, 1, 0));
+    assert_eq!((found.gained, found.files.len(), found.copies.len()), (2, 1, 0));
     assert!(found.seed.looked_aside && apart.exists());
     assert_eq!(
         found.text(0),
@@ -138,7 +138,7 @@ async fn a_second_copy_goes_only_when_it_is_ours_and_of_no_worth() {
     let copy = case.put("b.bin.!qB", &vec![0; 50_000]);
     let found = case.look().unwrap();
     assert_eq!(found.have.as_deref(), Some(&WITH_ENDS[..]));
-    assert!(found.copies.len() == 1 && found.copies[0].1 == copy);
+    assert!(found.copies.len() == 1 && found.copies[0].path == copy);
 
     // The download has both pieces with it: the other copy has them too, so it goes all the same.
     case.has(Some(WITH_ENDS));
@@ -194,4 +194,52 @@ async fn an_older_file_is_not_ours() {
     let found = case.look().unwrap();
     assert!(names(&found) == [".unwanted/b.bin"] && found.gained == 2);
     assert!(found.copies.is_empty());
+}
+
+/// qBittorrent clears its folder up, or writes to it, between the look and the change of the list: the
+/// second copy is the only one then, and stays. Nothing is noted, so the next start looks again.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn what_changed_since_it_was_read_costs_no_second_copy() {
+    use super::super::drop_files::tests::{PACK, World};
+    let mut w = World::new(PACK).await;
+    let home = w.home();
+    let (apart, copy) = (home.join(".unwanted").join("b.bin.!qB"), home.join("b.bin.!qB"));
+    // b lies in the pieces 0 to 2, and shares the first and the last.
+    let mut ends = w.data("b.bin").to_vec();
+    ends[16384 - 5000..2 * 16384 - 5000].fill(0);
+    fs::remove_file(home.join("b.bin")).unwrap();
+    fs::write(&copy, &ends).unwrap();
+    w.sh().edit_seed(&w.hash, |s| {
+        s.only_files = Some(vec![0, 2]);
+        Ok(())
+    })
+    .unwrap();
+    w.engine().recheck(&w.hash).await.unwrap();
+    w.reopen().await;
+    w.close().await;
+    fs::create_dir(home.join(".unwanted")).unwrap();
+    fs::write(&apart, &ends).unwrap();
+
+    w.engine_again();
+    let (bytes, meta) = read_seed_metainfo(&w.seed()).unwrap();
+    for is_gone in [true, false] {
+        let found = look_for(&w.seed(), &bytes, &meta, w.engine().data_dir()).unwrap().unwrap();
+        assert_eq!(found.copies.len(), 1);
+        if is_gone {
+            fs::remove_file(&apart).unwrap();
+        } else {
+            fs::write(&apart, vec![7; 900]).unwrap();
+        }
+        let named = with_names(&found.seed, bytes.clone()).unwrap().1;
+        assert!(w.sh().take_aside(found, &named).await.is_err());
+        assert!(fs::read(&copy).unwrap() == ends);
+        assert!(!w.seed().looked_aside && w.seed().renames.is_empty());
+        fs::write(&apart, &ends).unwrap();
+    }
+    w.open().await;
+    w.settle().await;
+    assert!(!copy.exists() && fs::read(&apart).unwrap() == ends);
+    assert!(w.seed().looked_aside);
+    assert_eq!(w.have().await, [true, false, true, true]);
+    w.close().await;
 }

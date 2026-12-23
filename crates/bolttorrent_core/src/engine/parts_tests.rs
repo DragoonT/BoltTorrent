@@ -542,3 +542,23 @@ fn a_hole_is_not_read() {
     assert!(!look());
     assert!(!has_only_ends(&path, &ends, length, &|| true), "stopped, nothing is known");
 }
+
+/// A torrent is removed and added again at once: its small files, on their way out, are the new one's.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_torrent_that_is_back_at_once_keeps_its_parts() {
+    let mut case = Case::new(|w| leftover(w, LEFT)).await;
+    case.turn_on(&case.folder).await;
+    let (sh, hash) = (case.sh().clone(), case.w.hash.clone());
+    let leaves = || drop(sh.parts.leaving.lock().insert(hash.clone(), case.folder.clone()));
+    leaves();
+    sh.parts_come(&hash, &case.folder.join("..").join("Parts"));
+    sweep_leaving(&sh.parts.leaving, &hash);
+    assert_eq!(fs::read(case.part()).unwrap(), case.ends());
+    // With another folder it has no use for them.
+    leaves();
+    sh.parts_come(&hash, &case.w.home());
+    sweep_leaving(&sh.parts.leaving, &hash);
+    assert!(!case.folder.join(&hash).exists() && sh.parts.leaving.lock().is_empty());
+    drop(sh);
+    case.w.close().await;
+}

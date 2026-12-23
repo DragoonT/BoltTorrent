@@ -311,6 +311,9 @@ impl Shared {
             if !is_one {
                 self.forget_parts(&k.seed);
             }
+            if let Some(parts) = &seed.parts {
+                self.parts_come(hash, &parts.folder);
+            }
             let here = path_key(&k.seed.folder).ok() == path_key(&seed.folder).ok();
             let still: HashSet<usize> = seed.deleted_files.keys().copied().filter(|_| here).collect();
             if !k.seed.deleted_files.is_empty() {
