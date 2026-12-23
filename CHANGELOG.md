@@ -13,6 +13,9 @@ items into the signed update file. -->
 
 ### New
 
+- Seeding through a VPN works on Linux as it does on Windows and a Mac: Air uses the VPN's adapter only, stops when it goes and
+  resumes when it is back. How to set up WireGuard, OpenVPN and NetworkManager for it:
+  [Seeding through a VPN](docs/VPN.md#on-linux).
 - On Linux the list of network adapters says which ones are VPNs, whatever they are called: `proton0` and `office` as well as
   `wg0`. The networks Docker makes for its containers stay out of it.
 
