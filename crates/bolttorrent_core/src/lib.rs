@@ -26,6 +26,7 @@ pub mod share;
 pub mod speed_rules;
 pub mod status;
 pub mod store;
+pub mod task;
 mod telemetry;
 pub mod tracker_server;
 pub mod trend;

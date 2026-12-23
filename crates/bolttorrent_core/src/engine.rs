@@ -27,6 +27,7 @@ use std::{
 
 use anyhow::{Context, anyhow, bail, ensure};
 use bytes::Bytes;
+use futures::future::BoxFuture;
 pub use librqbit::FileStream;
 use librqbit::{
     AddTorrent, AddTorrentOptions, CreateTorrentOptions, CreateTorrentProgress, DhtSessionConfig,
@@ -214,14 +215,13 @@ pub struct Engine {
 /// What a command of the engine answers once it is done. The command is under way already, and
 /// goes on to its end also when nobody waits for this.
 #[must_use = "the command runs, but nobody hears whether it worked"]
-pub struct Answer<T>(JoinHandle<anyhow::Result<T>>);
+pub struct Answer<T>(BoxFuture<'static, anyhow::Result<T>>);
 
 impl<T> Future for Answer<T> {
     type Output = anyhow::Result<T>;
 
     fn poll(mut self: Pin<&mut Self>, cx: &mut std::task::Context<'_>) -> Poll<Self::Output> {
-        let done = Pin::new(&mut self.0).poll(cx);
-        done.map(|done| done.map_err(|e| anyhow!("Internal error: {e}"))?)
+        self.0.as_mut().poll(cx)
     }
 }
 
@@ -626,7 +626,8 @@ impl Engine {
         T: Send + 'static,
         F: Future<Output = anyhow::Result<T>> + Send + 'static,
     {
-        Answer(self.handle.spawn(fut))
+        let join = crate::task::run_on(&self.handle, Box::pin(fut));
+        Answer(Box::pin(async move { join.await.map_err(|e| anyhow!("Internal error: {e}"))? }))
     }
 }
 
