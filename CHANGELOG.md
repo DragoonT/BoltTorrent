@@ -125,7 +125,6 @@ items into the signed update file. -->
 - On Windows BoltTorrent takes about a third of the processor time it took while nothing happens, and next to none while
   it is in the tray. A long list that only waits for others to come costs less too, on every system.
 - Checking files on Windows takes noticeably less processor time, and on a fast drive a check is over sooner.
-- Checking files on Windows takes well under half the processor time, and on a fast drive a check is over sooner.
 - A piece that is checked is read a megabyte at a time instead of in small parts. That spares a hard disk that others read from
   too, most of all when pieces are checked right before they are uploaded.
 - The installer for Windows is a quarter smaller, and so is what it puts on the disk.
