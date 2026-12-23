@@ -11,6 +11,14 @@ items into the signed update file. -->
 
 ## Next
 
+### New
+
+- The Trackers tab of Classic is a table: the seeds and the peers each tracker reports stand in columns of their own, and a
+  click on a column's name sorts by it.
+- A tracker that answers but doesn't say how many seeds and peers there are is marked “doesn't report”, with how many peers
+  it sent. If a tracker gives these numbers only when asked for them separately, BoltTorrent does that right after the usual
+  announce.
+
 ### Fixed
 
 - “Add trackers from a list on the web” can be turned on before its address is typed. It used to refuse, and the box took

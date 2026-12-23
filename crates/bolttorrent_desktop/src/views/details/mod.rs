@@ -30,6 +30,7 @@ mod peers;
 mod pieces;
 mod rename;
 mod share;
+mod tracker_table;
 mod trackers;
 pub(crate) use trackers::tracker_sub;
 pub(crate) mod ui;

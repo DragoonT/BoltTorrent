@@ -206,8 +206,9 @@ A link to a file that is not a torrent (`.zip`, `.mp4`, an installer) downloads 
 - Peers with client, address, country (DB-IP Lite) and host name if you switch them on, TCP or uTP, encryption,
   progress, the files a peer has, what came from it and went to it, and qBittorrent's flags with a legend. Add peers by
   hand, or ban one
-- Trackers: add, remove, edit, announce now, and replace the start of an address in many torrents at once. Personal keys
-  are hidden
+- Trackers with what each of them says: the seeds and peers it counts, how many peers it sent, when it is asked next. A table
+  that sorts by any column in Classic. Add, remove, edit, announce now, and replace the start of an address in many torrents
+  at once. Personal keys are hidden
 - Availability among peers, and a map of the pieces
 - HTTP sources: web seeds (BEP 19), HTTP seeds (BEP 17) and a magnet's `ws=`, to add, edit and remove
 - A speed chart over half an hour or a day, and the upload over a week or a month

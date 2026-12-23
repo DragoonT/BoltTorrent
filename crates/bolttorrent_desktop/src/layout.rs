@@ -1434,6 +1434,69 @@ impl FileOrder {
     }
 }
 
+// ---- a torrent's trackers ----------------------------------------------------------------------
+
+/// What Classic's table of a torrent's trackers is ordered by (issue #56).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum TrackerKey {
+    #[default]
+    Tracker,
+    Status,
+    Seeds,
+    Peers,
+    Next,
+}
+
+impl TrackerKey {
+    /// The most seeds and peers first; names from A, the broken and the soonest asked first.
+    pub fn first_desc(self) -> bool {
+        matches!(self, TrackerKey::Seeds | TrackerKey::Peers)
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            TrackerKey::Tracker => Column::Tracker.label(),
+            TrackerKey::Status => Column::Status.label(),
+            TrackerKey::Seeds => Column::Seeds.label(),
+            TrackerKey::Peers => Column::Peers.label(),
+            TrackerKey::Next => L("Next announce", "Следующий запрос"),
+        }
+    }
+}
+
+/// The order of that table, one for every torrent, as [`FileOrder`] is of the files.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default, Hash, Serialize, Deserialize)]
+#[serde(from = "Value")]
+pub struct TrackerOrder {
+    pub by: TrackerKey,
+    pub turned: bool,
+}
+
+impl From<Value> for TrackerOrder {
+    fn from(v: Value) -> Self {
+        let m = object(v);
+        let mut o = Self::default();
+        pick(&m, "by", &mut o.by);
+        pick(&m, "turned", &mut o.turned);
+        o
+    }
+}
+
+impl TrackerOrder {
+    pub fn descending(self) -> bool {
+        self.by.first_desc() != self.turned
+    }
+
+    /// `by` chosen: another key starts its own way round, the same one turns round.
+    pub fn pick(self, by: TrackerKey) -> Self {
+        Self {
+            by,
+            turned: self.by == by && !self.turned,
+        }
+    }
+}
+
 // ---- windows taken out of the main one ----------------------------------------------------------
 
 /// A panel that opens in its own window: whether it was open and where.
@@ -1513,6 +1576,8 @@ pub struct Layout {
     pub tabs: crate::tabs::Tabs,
     /// The order of a torrent's file list, in both looks.
     pub files: FileOrder,
+    /// The order of Classic's table of a torrent's trackers.
+    pub trackers: TrackerOrder,
 }
 
 impl From<Value> for Layout {
@@ -1524,6 +1589,7 @@ impl From<Value> for Layout {
         pick(&m, "windows", &mut l.windows);
         pick(&m, "tabs", &mut l.tabs);
         pick(&m, "files", &mut l.files);
+        pick(&m, "trackers", &mut l.trackers);
         l
     }
 }
@@ -1630,6 +1696,13 @@ mod tests {
         // Air's files have no priority and nothing left: they go by name.
         let prio = FileOrder { by: FileKey::Priority, turned: true };
         assert_eq!(prio.of(true), FileOrder::default());
+        // The trackers' table, the same way.
+        let l = read(r#"{"trackers": {"by": "seeds", "turned": true}}"#);
+        assert_eq!(l.trackers, TrackerOrder { by: TrackerKey::Seeds, turned: true });
+        assert_eq!(read(r#"{"trackers": {"by": "size"}}"#).trackers, TrackerOrder::default());
+        let seeds = TrackerOrder::default().pick(TrackerKey::Seeds);
+        assert!(seeds.descending() && !seeds.pick(TrackerKey::Seeds).descending());
+        assert!(!seeds.pick(TrackerKey::Status).descending());
         assert_eq!(prio.of(false), prio);
         assert_eq!(size.of(true), size);
     }
