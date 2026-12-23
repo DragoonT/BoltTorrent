@@ -183,6 +183,8 @@ pub struct Session {
     pub(crate) read_cache: Arc<crate::read_cache::ReadCache>,
     /// BoltTorrent (issue #37): what happened to the torrents and their peers.
     pub(crate) journal: Arc<crate::journal::Journal>,
+    /// BoltTorrent (issue #51): the last useful peers of each torrent.
+    pub(crate) peer_book: Arc<crate::peer_book::PeerBook>,
 }
 
 /// Whether `key` was not in `log` for an hour; it is there from `now` on then.
@@ -673,6 +675,9 @@ pub struct SessionOptions {
     /// BoltTorrent: the journal of torrents and peers. Given by the caller, it outlives the
     /// session (a restart keeps what was written); None: the session keeps its own.
     pub journal: Option<Arc<crate::journal::Journal>>,
+    /// BoltTorrent (issue #51): the useful peers of torrents. Given by the caller, they outlive
+    /// the session; None: the session keeps its own.
+    pub peer_book: Option<Arc<crate::peer_book::PeerBook>>,
 }
 
 impl Default for SessionOptions {
@@ -715,6 +720,7 @@ impl Default for SessionOptions {
             env_proxy: None,
             read_cache: None,
             journal: None,
+            peer_book: None,
         }
     }
 }
@@ -1188,7 +1194,11 @@ impl Session {
                 i2p,
                 read_cache: opts.read_cache.unwrap_or_default(),
                 journal: opts.journal.unwrap_or_default(),
+                peer_book: opts.peer_book.unwrap_or_default(),
             });
+            if session.peer_rules.remembered_peers() == 0 {
+                session.peer_book.clear();
+            }
 
             if let Some(rt) = session.i2p.clone() {
                 let acceptor =
@@ -2322,6 +2332,11 @@ impl Session {
         self.peer_sources.of(info_hash, addr)
     }
 
+    #[cfg(test)]
+    pub(crate) fn note_peer_source(&self, info_hash: Id20, addr: SocketAddr, source: u8) {
+        self.peer_sources.note(info_hash, addr, source);
+    }
+
     /// Queued and running disk jobs (the statistics' I/O queue).
     pub fn io_stats(&self) -> crate::spawn_utils::IoStats {
         self.spawner.io_stats()
@@ -2690,6 +2705,9 @@ impl Session {
         let old_cap = self.peer_rules.max_peer_requests();
         let old_outgoing = self.peer_rules.seeding_outgoing();
         self.peer_rules.set(rules);
+        if self.peer_rules.remembered_peers() == 0 {
+            self.peer_book.clear();
+        }
         // "Seeding outgoing connections" turned back on: the peers held back meanwhile are
         // connected to now.
         if !old_outgoing && self.peer_rules.seeding_outgoing() {
@@ -2710,6 +2728,20 @@ impl Session {
                 }
             }
         }
+    }
+
+    /// BoltTorrent (issue #51): brings the peer book up to date with the peers connected now. A
+    /// torrent that pauses or stops does it by itself.
+    pub fn note_useful_peers(&self) {
+        let torrents: Vec<_> = self.db.read().torrents.values().cloned().collect();
+        for live in torrents.iter().filter_map(|t| t.live()) {
+            live.note_useful_peers();
+        }
+    }
+
+    /// Whether every socket is bound to one adapter.
+    pub(crate) fn bound_to_device(&self) -> bool {
+        self.bound_to_device
     }
 
     pub fn peer_rules(&self) -> crate::peer_rules::PeerRulesConfig {

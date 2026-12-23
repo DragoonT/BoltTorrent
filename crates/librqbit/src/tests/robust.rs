@@ -61,7 +61,7 @@ pub(super) async fn session_with(dir: &Path, change: impl FnOnce(&mut SessionOpt
 }
 
 /// A seeding session with one random file of `pieces` pieces of 16 KiB.
-async fn seeder(dir: &Path, pieces: usize) -> (Arc<Session>, ManagedTorrentHandle, bytes::Bytes) {
+pub(super) async fn seeder(dir: &Path, pieces: usize) -> (Arc<Session>, ManagedTorrentHandle, bytes::Bytes) {
     std::fs::create_dir_all(dir).unwrap();
     let file = dir.join("data.bin");
     create_new_file_with_random_content(&file, pieces * PIECE);
@@ -81,7 +81,7 @@ async fn seeder(dir: &Path, pieces: usize) -> (Arc<Session>, ManagedTorrentHandl
 }
 
 /// Adds `torrent` with no peers and waits until it is live.
-async fn leech(
+pub(super) async fn leech(
     session: &Arc<Session>,
     torrent: &bytes::Bytes,
     out: &Path,
@@ -126,6 +126,8 @@ pub(super) struct FakePeer {
     rb: ReadBuf,
     r: BoxAsyncReadVectored,
     w: OwnedWriteHalf,
+    /// Every byte of its peer ID.
+    id: u8,
 }
 
 impl FakePeer {
@@ -136,12 +138,13 @@ impl FakePeer {
             rb: ReadBuf::new(),
             r: Box::new(r),
             w,
+            id: 7,
         }
     }
 
     async fn send_handshake(&mut self, info_hash: Id20) {
         let mut buf = [0u8; 100];
-        let len = Handshake::new(info_hash, Id20::new([7; 20])).serialize_unchecked_len(&mut buf);
+        let len = Handshake::new(info_hash, Id20::new([self.id; 20])).serialize_unchecked_len(&mut buf);
         self.w.write_all(&buf[..len]).await.unwrap();
     }
 
@@ -155,6 +158,15 @@ impl FakePeer {
         Self::connect_from(Ipv4Addr::LOCALHOST, to, info_hash).await
     }
 
+    /// The same with another peer ID: another peer.
+    pub(super) async fn connect_as(id: u8, to: SocketAddr, info_hash: Id20) -> Self {
+        let mut p = Self::new(TcpStream::connect(to).await.unwrap());
+        p.id = id;
+        p.send_handshake(info_hash).await;
+        p.read_handshake().await;
+        p
+    }
+
     async fn connect_from(from: Ipv4Addr, to: SocketAddr, info_hash: Id20) -> Self {
         let socket = tokio::net::TcpSocket::new_v4().unwrap();
         socket.bind((from, 0).into()).unwrap();
@@ -165,7 +177,7 @@ impl FakePeer {
     }
 
     /// Takes the next connection of a session.
-    async fn accept(l: &TcpListener, info_hash: Id20) -> Self {
+    pub(super) async fn accept(l: &TcpListener, info_hash: Id20) -> Self {
         let mut p = Self::new(l.accept().await.unwrap().0);
         p.read_handshake().await;
         p.send_handshake(info_hash).await;
@@ -193,7 +205,7 @@ impl FakePeer {
     }
 
     /// The next request for a block; other messages are skipped.
-    async fn next_request(&mut self, within: Duration) -> Request {
+    pub(super) async fn next_request(&mut self, within: Duration) -> Request {
         loop {
             if let Message::Request(r) = self.next(within).await.unwrap() {
                 return r;

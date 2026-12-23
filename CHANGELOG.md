@@ -11,6 +11,12 @@ items into the signed update file. -->
 
 ## Next
 
+### New
+
+- A peer that gave you something or took something from you and then dropped off is called back by BoltTorrent itself:
+  after about 10 seconds, a minute, 5 minutes, then more and more rarely for a day. No tracker has to name it again. It
+  works while seeding too, and helps most when a torrent has few peers.
+
 ### Fixed
 
 - “Add trackers from a list on the web” can be turned on before its address is typed. It used to refuse, and the box took
