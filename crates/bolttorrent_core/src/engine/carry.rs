@@ -214,6 +214,8 @@ fn restarts_intake(before: &EngineSettings, after: &EngineSettings) -> bool {
             default_ratio_limit: none.default_ratio_limit,
             default_seed_time_mins: none.default_seed_time_mins,
             peer_limit_default: none.peer_limit_default,
+            // Told to the running sessions (`apply_peer_limit`).
+            peer_limit_global: none.peer_limit_global,
             speed_mode: none.speed_mode,
             upload_limit_kib: none.upload_limit_kib,
             download_limit_kib: none.download_limit_kib,
@@ -556,11 +558,14 @@ impl Shared {
         if before.intake_proxy != after.intake_proxy {
             self.udp_skipped.lock().clear();
         }
+        if before.peer_limit_global != after.peer_limit_global {
+            self.apply_peer_limit();
+        }
         let net = self.net_extras_changed(&before.net, &after.net);
         let reason = "Importing settings";
         let air = |s: &EngineSettings| {
             let (dht, utp) = (s.dht.unwrap_or(self.cfg.dht), s.utp.unwrap_or(self.cfg.utp));
-            (dht, utp, s.air_encryption, s.peer_limit_global)
+            (dht, utp, s.air_encryption)
         };
         if air(before) != air(&after) {
             self.restart_session(Kind::Air, reason).await;

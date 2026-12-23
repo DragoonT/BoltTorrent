@@ -193,8 +193,8 @@ pub struct Session {
     /// BoltTorrent (issues #54, #62): one border piece at a time is read.
     pub(crate) quiet_reads: Arc<crate::quiet_reads::QuietReads>,
     pub ratelimits: Limits,
-    /// Places for connected peers across all torrents of the session, if capped.
-    pub(crate) peer_semaphore: Option<Arc<tokio::sync::Semaphore>>,
+    /// Places for connected peers across all torrents of the session.
+    pub(crate) peer_cap: Arc<crate::peer_cap::PeerCap>,
 
     /// Replaced at run time with `set_blocklist`.
     blocklist: ArcSwap<IpRanges>,
@@ -1246,9 +1246,7 @@ impl Session {
                 trackers: opts.trackers,
                 disable_trackers: opts.disable_trackers,
                 peer_limit: opts.peer_limit,
-                peer_semaphore: opts
-                    .max_connected_peers
-                    .map(|n| Arc::new(tokio::sync::Semaphore::new(n))),
+                peer_cap: crate::peer_cap::PeerCap::new(opts.max_connected_peers),
                 client_name_and_version,
 
                 #[cfg(feature = "disable-upload")]
@@ -2792,6 +2790,26 @@ impl Session {
     /// BoltTorrent (issue #37): the cache of blocks read for peers, with its counters.
     pub fn read_cache(&self) -> &Arc<crate::read_cache::ReadCache> {
         &self.read_cache
+    }
+
+    /// BoltTorrent (issue #69): changes how many peers all torrents may have together at once (no
+    /// restart); None: no cap. When there are more than that now, those that gave and took least
+    /// are let go.
+    pub fn set_max_connected_peers(&self, cap: Option<usize>) {
+        let too_many = self.peer_cap.set(cap);
+        if too_many == 0 {
+            return;
+        }
+        let live: Vec<_> = self.db.read().torrents.values().filter_map(|t| t.live()).collect();
+        let mut peers: Vec<_> = live
+            .iter()
+            .enumerate()
+            .flat_map(|(i, t)| t.peers_by_use().into_iter().map(move |(moved, addr)| (moved, i, addr)))
+            .collect();
+        peers.sort_unstable();
+        for (_, i, addr) in peers.into_iter().take(too_many) {
+            live[i].disconnect_peer(addr);
+        }
     }
 
     /// BoltTorrent: changes the peer connection rules at once (no restart).

@@ -318,9 +318,7 @@ impl TorrentStateLive {
     pub(crate) fn has_room_for_peers(&self) -> bool {
         let session = self.shared.session.upgrade();
         self.peer_semaphore.available_permits() > 0
-            && session.is_some_and(|s| {
-                s.peer_semaphore.as_ref().is_none_or(|all| all.available_permits() > 0)
-            })
+            && session.is_some_and(|s| s.peer_cap.has_room())
     }
 
     /// A peer we would have called at `at` is connected again.

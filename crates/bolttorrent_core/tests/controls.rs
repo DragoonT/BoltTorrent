@@ -1061,12 +1061,7 @@ async fn names_categories_tags_and_engine_options_are_kept() {
     assert_eq!(snap.blocklist_count, 2);
     assert_eq!(snap.settings.peer_limit_global, Some(50));
     assert_eq!(snap.settings.move_completed_to, options.move_completed_to);
-    // The new session-wide peer cap restarted both sessions.
-    wait_link(&engine).await;
-    wait_until("Intake is up again", 15, || {
-        engine.snapshot().intake_link.is_up()
-    })
-    .await;
+    assert!(snap.link.is_up() && snap.intake_link.is_up(), "nothing starts again for it");
     let second = make_single(tmp.path(), 2, &tracker).await;
     let second_hash = engine
         .add_request(paused(

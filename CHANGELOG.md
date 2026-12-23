@@ -11,7 +11,9 @@ items into the signed update file. -->
 
 ## Next
 
-- When a setting restarts the downloads or Air, they come back on the port they had. BoltTorrent could take its own port,
+- Changing **Peers in total** no longer restarts anything: the peers that fit stay connected, and those over the new limit
+  that gave and took least are let go (#69).
+- When a setting does restart the downloads or Air, they come back on the port they had. BoltTorrent could take its own port,
   not closed yet, for another program's and switch to a random one that the router doesn't forward (#69).
 
 ## 2.8.0 — 2026-12-23

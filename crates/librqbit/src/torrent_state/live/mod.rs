@@ -109,6 +109,7 @@ use crate::{
     chunk_tracker::{ChunkMarkingResult, ChunkTracker, HaveNeededSelected},
     file_ops::FileOps,
     journal::{JournalEvent, JournalWire, PeerEnd},
+    peer_cap::PeerPlace,
     peer_connection::{
         PeerConnection, PeerConnectionHandler, PeerConnectionOptions, WriterRequest,
     },
@@ -296,11 +297,10 @@ fn silence_limit(waited: Duration, owes_since: Option<Duration>, full: bool) -> 
     }
 }
 
-/// What a connected peer holds: a place under the torrent's cap and, when the session has
-/// one, under the session's.
+/// What a connected peer holds: a place under the torrent's cap and one under the session's.
 pub(crate) struct PeerPermit {
     _torrent: OwnedSemaphorePermit,
-    _session: Option<OwnedSemaphorePermit>,
+    _session: Option<PeerPlace>,
 }
 
 impl TorrentStateLive {
@@ -456,16 +456,12 @@ impl TorrentStateLive {
     ) -> anyhow::Result<AddIncomingPeerResult> {
         use dashmap::mapref::entry::Entry;
         let (tx, rx) = unbounded_channel();
-        let session_semaphore = self
-            .shared
-            .session
-            .upgrade()
-            .and_then(|s| s.peer_semaphore.clone());
+        let session_cap = self.shared.session.upgrade().map(|s| s.peer_cap.clone());
         let permit = match (
             self.peer_semaphore.clone().try_acquire_owned(),
-            session_semaphore.map(|s| s.try_acquire_owned()).transpose(),
+            session_cap.map_or(Some(None), |cap| cap.try_take().map(Some)),
         ) {
-            (Ok(torrent), Ok(session)) => PeerPermit {
+            (Ok(torrent), Some(session)) => PeerPermit {
                 _torrent: torrent,
                 _session: session,
             },
@@ -782,13 +778,10 @@ impl TorrentStateLive {
                 .session
                 .upgrade()
                 .ok_or(Error::SessionDestroyed)?;
-            let session_semaphore = session.peer_semaphore.clone();
+            let session_cap = session.peer_cap.clone();
             drop(session);
             let torrent_permit = state.peer_semaphore.clone().acquire_owned().await?;
-            let session_permit = match session_semaphore {
-                Some(semaphore) => Some(semaphore.acquire_owned().await?),
-                None => None,
-            };
+            let session_permit = session_cap.take().await;
             let permit = PeerPermit {
                 _torrent: torrent_permit,
                 _session: session_permit,
@@ -1228,6 +1221,36 @@ impl TorrentStateLive {
         }
     }
 
+    /// The peers that have a place now, and the bytes each gave and took.
+    pub(crate) fn peers_by_use(&self) -> Vec<(u64, SocketAddr)> {
+        self.peers
+            .states
+            .iter()
+            .filter(|p| matches!(p.get_state(), PeerState::Live(_) | PeerState::Connecting(_)))
+            .map(|p| {
+                let c = &p.stats.counters;
+                let moved = c.fetched_bytes.load(Ordering::Relaxed) + c.uploaded_bytes.load(Ordering::Relaxed);
+                (moved, *p.key())
+            })
+            .collect()
+    }
+
+    /// Lets one peer go, as `disconnect_peers_where` does.
+    pub(crate) fn disconnect_peer(&self, addr: SocketAddr) {
+        if let Some(pe) = self.peers.states.get(&addr) {
+            Self::hang_up(pe.value());
+        }
+    }
+
+    fn hang_up(peer: &Peer) {
+        let tx = match peer.get_state() {
+            PeerState::Live(l) => l.tx.clone(),
+            PeerState::Connecting(tx) => tx.clone(),
+            _ => return,
+        };
+        let _ = tx.send(WriterRequest::Disconnect(Ok(())));
+    }
+
     /// Disconnects the peers whose address is now refused. The peer adder and the listener
     /// do not let them back while the session refuses them.
     ///
@@ -1236,16 +1259,8 @@ impl TorrentStateLive {
     /// `on_peer_died` skip the release, so those pieces stayed reserved for a gone peer.
     pub(crate) fn disconnect_peers_where(&self, refused: impl Fn(IpAddr) -> bool) {
         for pe in self.peers.states.iter() {
-            if !refused(pe.key().ip()) {
-                continue;
-            }
-            let tx = match pe.value().get_state() {
-                PeerState::Live(l) => Some(l.tx.clone()),
-                PeerState::Connecting(tx) => Some(tx.clone()),
-                _ => None,
-            };
-            if let Some(tx) = tx {
-                let _ = tx.send(WriterRequest::Disconnect(Ok(())));
+            if refused(pe.key().ip()) {
+                Self::hang_up(pe.value());
             }
         }
     }

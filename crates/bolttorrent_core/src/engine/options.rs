@@ -169,11 +169,9 @@ impl Shared {
             self.udp_skipped.lock().clear();
         }
         if before.peer_limit_global != after.peer_limit_global {
-            self.restart_session(Kind::Air, "Changing the peer limit")
-                .await;
-            self.restart_session(Kind::Intake, "Changing the peer limit")
-                .await;
-        } else if before.intake_proxy != after.intake_proxy {
+            self.apply_peer_limit();
+        }
+        if before.intake_proxy != after.intake_proxy {
             self.restart_session(Kind::Intake, "Changing the proxy")
                 .await;
         }

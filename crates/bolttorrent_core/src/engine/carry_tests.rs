@@ -155,9 +155,9 @@ fn intake_starts_again_only_for_what_its_session_is_built_with() {
     };
     assert!(changed(|s| s.intake_dht = false));
     assert!(changed(|s| s.intake_proxy = Some("socks5://127.0.0.1:1080".to_owned())));
-    assert!(changed(|s| s.peer_limit_global = Some(10)));
     assert!(changed(|s| s.i2p.enabled = true));
     assert!(!changed(|s| s.i2p.sam_port = 7657));
+    assert!(!changed(|s| s.peer_limit_global = Some(10)));
     assert!(!changed(|s| s.max_active_downloads = 10));
     assert!(!changed(|s| s.air_encryption = EncryptionMode::Require));
     assert!(!changed(|s| s.incomplete_ext = true));

@@ -193,6 +193,16 @@ impl Shared {
         opts
     }
 
+    /// Tells the running sessions how many peers their torrents may have together.
+    pub(super) fn apply_peer_limit(&self) {
+        let limit = self.peer_limit_global();
+        for kind in [Kind::Air, Kind::Intake] {
+            if let Some(session) = self.session(kind) {
+                session.set_max_connected_peers(limit);
+            }
+        }
+    }
+
     pub(super) fn peer_limit_global(&self) -> Option<usize> {
         self.store
             .lock()
