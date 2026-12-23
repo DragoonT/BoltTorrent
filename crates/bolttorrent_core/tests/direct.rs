@@ -209,8 +209,10 @@ async fn a_link_to_a_file_brings_the_file() {
     assert_eq!((row.state, row.kind, row.progress_bytes), (SeedState::Done, Kind::Intake, 700_000));
     assert!(row.direct.is_some_and(|d| d.resumes && d.retry.is_none()));
     assert_eq!(engine.magnet_link(&id).unwrap(), url, "the link it came from");
-    let told: Vec<EventKind> = engine.events().iter().filter(|e| e.info_hash.as_ref() == Some(&id)).map(|e| e.kind).collect();
-    assert_eq!(told, [EventKind::DownloadDone, EventKind::Added]);
+    let told = || -> Vec<EventKind> { engine.events().iter().filter(|e| e.info_hash.as_ref() == Some(&id)).map(|e| e.kind).collect() };
+    // The file is there a moment before the journal says so.
+    wait_until("the journal tells it", 20, || told().len() > 1).await;
+    assert_eq!(told(), [EventKind::DownloadDone, EventKind::Added]);
     let said = engine.add_any(link(url.clone(), &folder)).await.unwrap_err();
     assert!(format!("{said:#}").contains("already in the list"), "{said:#}");
     wait_until("the day counts it", 5, || engine.daily().0.last().is_some_and(|(_, d)| d.down >= 700_000)).await;

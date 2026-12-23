@@ -436,10 +436,7 @@ async fn a_certificate_of_its_own_is_asked_about_and_only_that_one_taken() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn nothing_listens_or_nobody_answers() {
-    let port = {
-        let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-        l.local_addr().unwrap().port()
-    };
+    let port = crate::testserver::free_port();
     let dir = tempfile::tempdir().unwrap();
     let e = remote(dir.path())
         .connect(login(&format!("http://127.0.0.1:{port}"), Some("x")), None)

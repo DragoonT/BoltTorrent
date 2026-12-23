@@ -465,13 +465,14 @@ mod tests {
 
     #[tokio::test]
     async fn api_stays_up_on_unrelated_edits_and_a_busy_replacement_port() {
+        use std::net::{Ipv4Addr, SocketAddr};
+
+        use testserver::free_port;
         use tokio::net::{TcpListener, TcpStream};
         let data = tempfile::tempdir().unwrap();
         let services = offline(data.path());
-        let occupied = TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let spare = TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let addr = spare.local_addr().unwrap();
-        drop(spare);
+        let occupied = TcpListener::bind(("127.0.0.1", free_port())).await.unwrap();
+        let addr = SocketAddr::from((Ipv4Addr::LOCALHOST, free_port()));
         let mut settings = services.app_settings();
         settings.api_enabled = true;
         settings.api_port = addr.port();

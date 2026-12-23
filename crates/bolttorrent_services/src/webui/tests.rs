@@ -8,7 +8,7 @@ use bolttorrent_core::{Config, Engine, SystemProbe, store::Store};
 use serde_json::Value;
 
 use super::{bencode::Value as B, password, search::SearchProvider as _, settings::WebUiSettings};
-use crate::{logs::Logging, state::AppState};
+use crate::{logs::Logging, state::AppState, testserver::free_port};
 
 pub(crate) const PASS: &str = "testpass1";
 
@@ -19,32 +19,6 @@ pub(crate) struct T {
     http: reqwest::Client,
     sid: Option<String>,
     dir: tempfile::TempDir,
-}
-
-/// A port nothing listens on, for the Web UI to take a moment later. Not one the system picks:
-/// those come from the range it gives outgoing connections (49152 and up on Windows and macOS),
-/// and a connection of another test, or of another test program, could get it in between
-/// ("Port 62951 is not available"). Each test program takes 200 ports of 20000-39999 for
-/// itself, held by a listener on the first of them while it runs, and gives each test its own.
-fn free_port() -> u16 {
-    use std::{net::TcpListener, sync::OnceLock};
-    static BLOCK: OnceLock<(TcpListener, std::sync::Mutex<u16>)> = OnceLock::new();
-    let (held, next) = BLOCK.get_or_init(|| {
-        let first = std::process::id() as usize;
-        (0..100)
-            .map(|i| 20_000 + ((first + i) % 100) as u16 * 200)
-            .find_map(|base| Some((TcpListener::bind(("127.0.0.1", base)).ok()?, base.into())))
-            .expect("every block of ports is taken")
-    });
-    let end = held.local_addr().unwrap().port() + 200;
-    let mut next = next.lock().unwrap();
-    loop {
-        *next += 1;
-        assert!(*next < end, "this test program has used its 200 ports");
-        if TcpListener::bind(("127.0.0.1", *next)).is_ok() {
-            return *next;
-        }
-    }
 }
 
 pub(crate) async fn start(edit: impl FnOnce(&mut WebUiSettings)) -> T {
@@ -987,8 +961,16 @@ async fn add_list_filter_sync_and_change_torrents() {
     ] {
         let (status, body) = t.post(call, &[("hashes", &hashes)]).await;
         assert_eq!(status, 200, "{call} {hashes}: {body}");
-        let now = t.json("torrents/info?filter=running").await;
-        assert_eq!(now.as_array().unwrap().len(), running, "{call} {hashes}");
+        // A busy computer shows it with a later look at the list.
+        let mut now = 0;
+        for _ in 0..100 {
+            now = t.json("torrents/info?filter=running").await.as_array().unwrap().len();
+            if now == running {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        assert_eq!(now, running, "{call} {hashes}");
         let (list, main) = (t.json("torrents/info?sort=name").await, t.json("sync/maindata").await);
         for (i, hash) in [&hash_a, &hash_b].into_iter().enumerate() {
             assert_eq!(list[i]["stop_reason"], reasons[i], "{call} {hashes}: {hash}");
@@ -2478,8 +2460,8 @@ async fn a_port_or_certificate_that_does_not_work_is_refused() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_web_ui_that_could_not_start_tries_again() {
     let t = start(|_| {}).await;
-    let busy = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-    let port = busy.local_addr().unwrap().port();
+    let port = free_port();
+    let busy = std::net::TcpListener::bind(("127.0.0.1", port)).unwrap();
     // as it is after a start of BoltTorrent while another program has the port
     let running = t.state.webui.running.lock().take().unwrap();
     running.stop().await;

@@ -4326,6 +4326,10 @@ impl DemoBackend {
         }
         Box::pin(async move {
             Delay::new(Duration::from_millis(ms)).await;
+            #[cfg(test)]
+            while ON_HOLD.get() {
+                Delay::new(Duration::from_millis(5)).await;
+            }
             f(&mut state.lock())
         })
     }
@@ -4335,6 +4339,8 @@ impl DemoBackend {
 thread_local! {
     /// The demo engine answers without its pauses (a test that goes through every view).
     pub static AT_ONCE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    /// Nothing is answered yet: a busy computer may take longer over a press than the pauses are.
+    pub static ON_HOLD: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
 impl Backend for DemoBackend {
