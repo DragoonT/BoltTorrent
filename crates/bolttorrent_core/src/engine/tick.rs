@@ -2,6 +2,8 @@
 //! list (`collect`), and the list, the events and the chart go to the disk. Which torrents run is
 //! decided next, in `queue.rs`.
 
+use librqbit::TorrentStats;
+
 use super::*;
 
 /// How long the once-a-second look waits for a command or a starting session to let go of
@@ -195,82 +197,10 @@ impl Shared {
                 self.motw_due(seed);
             }
             if has_pieces && stats.finished {
-                // Every file is there, whatever was missing before.
-                changed |= std::mem::take(&mut seed.fetch_again);
-                changed |= seed.found_part.take().is_some();
-                // Finished now, and by downloading: files that were there already (a torrent
-                // added over them, a check of all of them) are no "Download complete".
-                let just_done = seed.kind == Kind::Intake
-                    && seed.finished_unix.is_none()
-                    && seed.downloaded_total > 0;
-                let mut queued = false;
-                if seed.finished_unix.is_none() {
-                    seed.finished_unix = Some(at_unix);
-                    changed = true;
-                    // Files kept apart (`Seed::split`) come into its folder then too. A folder
-                    // pointed at by hand stays where it is.
-                    let moves = (move_done_to && !seed.folder_by_hand)
-                        || seed.final_folder.is_some()
-                        || seed.split.is_some();
-                    if seed.kind == Kind::Intake && moves {
-                        seed.move_due = true;
-                        seed.done_due = just_done;
-                        // Reported done after the move (`report_done`), so what runs on
-                        // completion finds the files where they stay.
-                        self.waits_to_move(&seed.info_hash);
-                        self.pending_moves.lock().push_back(PendingMove {
-                            hash: seed.info_hash.clone(),
-                            from: seed.folder.clone(),
-                            finished_unix: at_unix,
-                            done_event: just_done,
-                        });
-                        queued = true;
-                    }
-                } else if let Some(finished_unix) = seed.finished_unix
-                    && (seed.final_folder.is_some() || seed.move_due || seed.split.is_some())
-                    && self.final_move_due(&seed.info_hash, previous_finished.is_none())
-                {
-                    // Finished before the program stopped, and not moved yet; or its move
-                    // failed and is tried again.
-                    if seed.done_due {
-                        self.waits_to_move(&seed.info_hash);
-                    }
-                    if motw && seed.move_due && previous_finished.is_none() {
-                        // It waited for the move too.
-                        self.motw_due(seed);
-                    }
-                    self.pending_moves.lock().push_back(PendingMove {
-                        hash: seed.info_hash.clone(),
-                        from: seed.folder.clone(),
-                        finished_unix,
-                        done_event: seed.done_due,
-                    });
-                }
-                if just_done && !queued {
-                    telemetry.record_event(
-                        EventKind::DownloadDone,
-                        Some(seed),
-                        "Download complete",
-                    );
-                }
+                let first_look = previous_finished.is_none();
+                changed |= self.whole_now(seed, &mut telemetry, first_look, move_done_to, motw, at_unix);
             } else if has_pieces {
-                if seed.finished_unix.is_some()
-                    && seed.kind == Kind::Intake
-                    && let Some(meta) = metadata.get(&seed.info_hash)
-                    && let Some(found) = again::not_its_files(seed, meta, &stats.file_progress)
-                {
-                    let text = format!("Files in {}: {}", found.folder.display(), found.summary());
-                    telemetry.record_event(EventKind::CheckDone, Some(seed), &text);
-                    seed.found_part = Some(found);
-                    seed.forced = false;
-                    seed.set_pause_reason(Some(PauseReason::Manual));
-                }
-                changed |= seed.finished_unix.take().is_some();
-                (seed.move_due, seed.done_due) = (false, false);
-                if seed.pause_reason == Some(PauseReason::Ratio) {
-                    seed.set_pause_reason(None);
-                    changed = true;
-                }
+                changed |= not_whole_now(seed, &mut telemetry, &metadata, &stats);
             }
             let selected_bytes = selected_seed_bytes(seed, &metadata);
             changed |= telemetry.update_copy_marks(seed, selected_bytes, at_unix);
@@ -278,6 +208,78 @@ impl Shared {
         if kind == Kind::Air {
             let incoming = session.stats_snapshot().counters.incoming;
             telemetry.count_air(&mut store.air_hours, incoming, at_unix);
+        }
+        changed
+    }
+
+    /// Every chosen file of it is there: said when it was not before, and queued for its move to
+    /// its own folder when it has one to go to. Whether its record changed.
+    fn whole_now(
+        &self,
+        seed: &mut Seed,
+        telemetry: &mut Telemetry,
+        first_look: bool,
+        move_done_to: bool,
+        motw: bool,
+        at_unix: u64,
+    ) -> bool {
+        // Every file is there, whatever was missing before.
+        let mut changed = std::mem::take(&mut seed.fetch_again);
+        changed |= seed.found_part.take().is_some();
+        // Finished now, and by downloading: files that were there already (a torrent
+        // added over them, a check of all of them) are no "Download complete".
+        let just_done = seed.kind == Kind::Intake
+            && seed.finished_unix.is_none()
+            && seed.downloaded_total > 0;
+        let mut queued = false;
+        if seed.finished_unix.is_none() {
+            seed.finished_unix = Some(at_unix);
+            changed = true;
+            // Files kept apart (`Seed::split`) come into its folder then too. A folder
+            // pointed at by hand stays where it is.
+            let moves = (move_done_to && !seed.folder_by_hand)
+                || seed.final_folder.is_some()
+                || seed.split.is_some();
+            if seed.kind == Kind::Intake && moves {
+                seed.move_due = true;
+                seed.done_due = just_done;
+                // Reported done after the move (`report_done`), so what runs on
+                // completion finds the files where they stay.
+                self.waits_to_move(&seed.info_hash);
+                self.pending_moves.lock().push_back(PendingMove {
+                    hash: seed.info_hash.clone(),
+                    from: seed.folder.clone(),
+                    finished_unix: at_unix,
+                    done_event: just_done,
+                });
+                queued = true;
+            }
+        } else if let Some(finished_unix) = seed.finished_unix
+            && (seed.final_folder.is_some() || seed.move_due || seed.split.is_some())
+            && self.final_move_due(&seed.info_hash, first_look)
+        {
+            // Finished before the program stopped, and not moved yet; or its move
+            // failed and is tried again.
+            if seed.done_due {
+                self.waits_to_move(&seed.info_hash);
+            }
+            if motw && seed.move_due && first_look {
+                // It waited for the move too.
+                self.motw_due(seed);
+            }
+            self.pending_moves.lock().push_back(PendingMove {
+                hash: seed.info_hash.clone(),
+                from: seed.folder.clone(),
+                finished_unix,
+                done_event: seed.done_due,
+            });
+        }
+        if just_done && !queued {
+            telemetry.record_event(
+                EventKind::DownloadDone,
+                Some(seed),
+                "Download complete",
+            );
         }
         changed
     }
@@ -329,6 +331,34 @@ impl Shared {
             tracing::warn!("{e:#}");
         }
     }
+}
+
+/// Something of its chosen files is missing: a finished one is so no more, and one whose files are
+/// not there at all waits for the user (`again.rs`). Whether its record changed.
+fn not_whole_now(
+    seed: &mut Seed,
+    telemetry: &mut Telemetry,
+    metadata: &HashMap<String, Arc<Metainfo>>,
+    stats: &TorrentStats,
+) -> bool {
+    if seed.finished_unix.is_some()
+        && seed.kind == Kind::Intake
+        && let Some(meta) = metadata.get(&seed.info_hash)
+        && let Some(found) = again::not_its_files(seed, meta, &stats.file_progress)
+    {
+        let text = format!("Files in {}: {}", found.folder.display(), found.summary());
+        telemetry.record_event(EventKind::CheckDone, Some(seed), &text);
+        seed.found_part = Some(found);
+        seed.forced = false;
+        seed.set_pause_reason(Some(PauseReason::Manual));
+    }
+    let mut changed = seed.finished_unix.take().is_some();
+    (seed.move_due, seed.done_due) = (false, false);
+    if seed.pause_reason == Some(PauseReason::Ratio) {
+        seed.set_pause_reason(None);
+        changed = true;
+    }
+    changed
 }
 
 #[cfg(test)]
