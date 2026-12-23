@@ -65,8 +65,22 @@ jobs:
       # - name: Format
       #   run: cargo fmt --all -- --check
 
+      # Three steps, and every test is in one of them. `fit` lays out each window and takes all the processors
+      # for minutes. Beside it, on a machine as small as this one, a test that goes by the real clock (an award
+      # that arrives, `polish_awards`) saw its first frame only after seconds and failed (2.7.0).
       - name: Test the app and the patched torrent libraries
-        run: cargo test --locked --workspace --no-fail-fast
+        run: >-
+          cargo test --locked --workspace --no-fail-fast -- --skip input_tests::fit:: --skip input_tests::polish_awards::
+
+      - name: Test what goes by the clock, one at a time
+        if: ${{ !cancelled() }}
+        run: >-
+          cargo test --locked --workspace --bin bolttorrent -- input_tests::polish_awards:: --test-threads=1
+
+      - name: Test that every text fits its place
+        if: ${{ !cancelled() }}
+        run: >-
+          cargo test --locked --workspace --bin bolttorrent -- input_tests::fit::
 
       - name: Clippy
         run: cargo clippy --locked --release --all-targets -- -D warnings
@@ -215,6 +229,17 @@ jobs:
           cargo test --locked --workspace $NOT_HERE --no-fail-fast --
           --skip multicast::tests::test_v4_received --skip multicast::tests::test_v6_received
           --skip multicast::tests::bind_multiple_same_port
+          --skip input_tests::fit:: --skip input_tests::polish_awards::
+
+      - name: Test what goes by the clock, one at a time
+        if: ${{ !cancelled() }}
+        run: >-
+          cargo test --locked --workspace $NOT_HERE --bin bolttorrent -- input_tests::polish_awards:: --test-threads=1
+
+      - name: Test that every text fits its place
+        if: ${{ !cancelled() }}
+        run: >-
+          cargo test --locked --workspace $NOT_HERE --bin bolttorrent -- input_tests::fit::
 
       - name: Clippy
         run: cargo clippy --locked --release --workspace $NOT_HERE --all-targets -- -D warnings

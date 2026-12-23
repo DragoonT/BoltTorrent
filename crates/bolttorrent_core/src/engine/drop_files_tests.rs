@@ -308,6 +308,8 @@ impl World {
                 // Issue #32: it runs before all of its files are checked.
                 && handle.rest_of_check().is_none()
             {
+                // The check may have ended after this tick: what the engine makes of it comes with the next.
+                self.tick().await;
                 return handle;
             }
             tokio::time::sleep(Duration::from_millis(10)).await;
