@@ -9,10 +9,10 @@ has to change for a new language.
 | --- | --- | --- |
 | English | in the code | 100 % |
 | Русский | in the code | 100 % |
-| Magyar | [hu.po](hu.po) | 100 % |
-| Italiano | [it.po](it.po) | 100 % |
-| Português (Brasil) | [pt-BR.po](pt-BR.po) | 100 % |
-| 简体中文 | [zh-Hans.po](zh-Hans.po) | 100 % |
+| Magyar | [hu.po](hu.po) | 99 % |
+| Italiano | [it.po](it.po) | 99 % |
+| Português (Brasil) | [pt-BR.po](pt-BR.po) | 99 % |
+| 简体中文 | [zh-Hans.po](zh-Hans.po) | 99 % |
 <!-- /the table -->
 
 A text without a translation is shown in English, so an unfinished file is fine too. From 80 % on, BoltTorrent

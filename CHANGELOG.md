@@ -33,6 +33,7 @@ items into the signed update file. -->
   own, so a phone and a computer can look different. "As in BoltTorrent" goes back to the themes of the window.
 - The text of the Web UI can be smaller or larger, from 90 to 130 %, and in another font: Inter as before, the one of the device, or
   any font installed there. Rows, columns and windows grow with it.
+- BoltTorrent speaks Italian: Settings → General → Language.
 
 ## 2.8.0 — 2026-12-23
 
