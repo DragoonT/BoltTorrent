@@ -78,8 +78,10 @@ items into the signed update file. -->
   whole ones. What such files have left in your folders moves there too. Choose a file later, and nothing of it is
   downloaded twice. If the folder is gone, you are told once for all torrents, and your files go on seeding.
 
-### Adding from the tray
+### Adding torrents
 
+- The category is the first line of the add dialog, always in sight, and the folder below it follows. It used to stand among
+  the other options, below the folder it changes. The same goes for several torrents at once.
 - Click a `.torrent` file or a magnet link while BoltTorrent is in the tray, and only a small window comes up, not the whole
   program: the torrent, its files and the folder, in the middle of the screen your pointer is on. After Download, Cancel or
   Esc BoltTorrent is still in the tray. More links you click meanwhile join the same window. It is as high as it needs to
@@ -122,7 +124,7 @@ items into the signed update file. -->
   changes, not again at every step of the wheel.
 - On Windows BoltTorrent takes about a third of the processor time it took while nothing happens, and next to none while
   it is in the tray. A long list that only waits for others to come costs less too, on every system.
-- Checking files on Windows takes well under half the processor time, and on a fast drive a check is over sooner.
+- Checking files on Windows takes noticeably less processor time, and on a fast drive a check is over sooner.
 - The installer for Windows is a quarter smaller, and so is what it puts on the disk.
 
 ### Fixed

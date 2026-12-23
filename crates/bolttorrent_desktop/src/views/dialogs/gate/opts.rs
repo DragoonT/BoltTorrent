@@ -131,17 +131,65 @@ pub fn stop_label(s: StopCondition) -> &'static str {
 }
 
 impl GateView {
-    /// The options under «Ещё параметры»: what is chosen from a list in two columns (one, with
-    /// bigger text), then what is ticked, then what the torrent is.
-    pub(super) fn render_opts(
+    /// The first line (issue #65): the category gives the folder under it, so it is chosen before. Nothing
+    /// without categories.
+    pub(super) fn render_category(
         &self,
         categories: &[Category],
         p: &Palette,
         window: &mut Window,
         cx: &mut Context<Self>,
+    ) -> Option<Div> {
+        if categories.is_empty() {
+            return None;
+        }
+        let mut choices = vec![L("None", "Без категории").to_owned()];
+        choices.extend(categories.iter().map(|c| c.name.clone()));
+        let chosen = categories.iter().position(|c| c.name == self.category);
+        let cats = categories.to_vec();
+        let choice = select(
+            "g-cat",
+            &choices,
+            chosen.map_or(0, |i| i + 1),
+            30.,
+            p,
+            window,
+            cx,
+            |this: &mut Self| &mut this.menus,
+            Rc::new(move |this: &mut Self, i, _, cx| {
+                this.cat_by_hand = true;
+                this.category = match i {
+                    0 => String::new(),
+                    i => cats.get(i - 1).map(|c| c.name.clone()).unwrap_or_default(),
+                };
+                this.usual_folder(cx);
+                cx.notify();
+            }),
+            self.menus.open == Some("g-cat"),
+        );
+        Some(
+            div()
+                .mb(px(8.))
+                .flex()
+                .items_center()
+                .gap(px(10.))
+                .text_size(theme::fs(13.))
+                .text_color(p.text_2)
+                .child(div().flex_shrink_0().child(L("Category", "Категория")))
+                .child(choice),
+        )
+    }
+
+    /// The options under «Ещё параметры»: what is chosen from a list in two columns (one, with
+    /// bigger text), then what is ticked, then what the torrent is.
+    pub(super) fn render_opts(
+        &self,
+        p: &Palette,
+        window: &mut Window,
+        cx: &mut Context<Self>,
     ) -> AnyElement {
         let c = &self.adding;
-        // A file from a link (issue #46) has a category and a time to start, nothing of a torrent.
+        // A file from a link (issue #46) has a time to start, nothing of a torrent.
         let file = self.is_file();
         let column = theme::fs(13.) * (278. / 13.);
         let choice = |label: &'static str, el: AnyElement| {
@@ -156,32 +204,6 @@ impl GateView {
                 .child(div().flex_shrink_0().child(label))
                 .child(el)
         };
-        let category = (!categories.is_empty()).then(|| {
-            let mut choices = vec![L("None", "Без категории").to_owned()];
-            choices.extend(categories.iter().map(|c| c.name.clone()));
-            let chosen = categories.iter().position(|c| c.name == self.category);
-            let cats = categories.to_vec();
-            select(
-                "g-cat",
-                &choices,
-                chosen.map_or(0, |i| i + 1),
-                30.,
-                p,
-                window,
-                cx,
-                |this: &mut Self| &mut this.menus,
-                Rc::new(move |this: &mut Self, i, _, cx| {
-                    this.cat_by_hand = true;
-                    this.category = match i {
-                        0 => String::new(),
-                        i => cats.get(i - 1).map(|c| c.name.clone()).unwrap_or_default(),
-                    };
-                    this.usual_folder(cx);
-                    cx.notify();
-                }),
-                self.menus.open == Some("g-cat"),
-            )
-        });
         let ratios = ratio_choices(self.ratio);
         let labels: Vec<String> = ratios.iter().map(|r| ratio_label(*r)).collect();
         let ratio = select(
@@ -295,19 +317,16 @@ impl GateView {
             .flex_col()
             .gap(px(12.))
             .text_size(theme::fs(13.))
-            .child(
+            .children((!file).then(|| {
                 div()
                     .flex()
                     .flex_wrap()
                     .gap_x(px(32.))
                     .gap_y(px(8.))
-                    .children(category.map(|el| choice(L("Category", "Категория"), el)))
-                    .when(!file, |d| {
-                        d.child(choice(L("Seed up to", "Раздавать до"), ratio))
-                            .child(choice(L("Layout", "Раскладка"), layout))
-                            .child(choice(L("Stop when", "Остановить, когда"), stop))
-                    }),
-            )
+                    .child(choice(L("Seed up to", "Раздавать до"), ratio))
+                    .child(choice(L("Layout", "Раскладка"), layout))
+                    .child(choice(L("Stop when", "Остановить, когда"), stop))
+            }))
             .child(
                 div()
                     .id("g-checks")
