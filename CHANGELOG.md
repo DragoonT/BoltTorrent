@@ -14,6 +14,8 @@ items into the signed update file. -->
 - In the Web UI you can add trackers to a torrent, or to several at once, change the address of a tracker and remove one.
   A personal key in an address stays off the screen until you change that address.
 - The Web UI's settings have the trackers that are added to every new download: a switch and the list, as in the window.
+- The Web UI has its own choice of theme: light, dark or as on the device, and any of BoltTorrent's themes. Each browser keeps its
+  own, so a phone and a computer can look different. "As in BoltTorrent" goes back to the themes of the window.
 
 ## 2.8.0 — 2026-12-23
 

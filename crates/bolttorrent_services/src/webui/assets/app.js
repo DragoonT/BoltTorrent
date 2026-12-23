@@ -401,10 +401,40 @@ function looks() {
   } }, icon(i, 17))));
   return s;
 }
+// One of a few that stand side by side: the arrows go to the next one and choose it, Tab goes past them. `list` has
+// [value, what is on it]; `show` marks another one that was chosen elsewhere.
+function radios(label, cls, list, now, pick1) {
+  const all = list.map(([v, on]) => el("button", { type: "button", role: "radio", onclick: () => { if (now !== v) { show(v); pick1(v); } } }, on));
+  const show = (v) => { now = v; const at = Math.max(0, list.findIndex(([k]) => k === v)); all.forEach((b, i) => { b.setAttribute("aria-checked", String(list[i][0] === v)); b.tabIndex = i === at ? 0 : -1; }); };
+  const g = el("div", { class: cls, role: "radiogroup", "aria-label": label, onkeydown: (e) => {
+    const i = all.indexOf(document.activeElement), n = all.length, to = { ArrowRight: i + 1, ArrowDown: i + 1, ArrowLeft: i - 1, ArrowUp: i - 1, Home: 0, End: n - 1 }[e.key];
+    if (i < 0 || to === undefined) return;
+    e.preventDefault(); const b = all[(to + n) % n]; b.focus(); b.click();
+  } }, all);
+  show(now);
+  return Object.assign(g, { show });
+}
+const opt = (word, hint, control, tag = "div") => el(tag, { class: "opt" }, el("div", { class: "grow" }, el("b", {}, word), typeof hint === "string" ? el("small", {}, hint) : hint), control);
+
+// How the page looks in this browser. Nothing here goes to the server, and all of it shows at once.
+function dress() { paint(); if (V.nav) { V.nav.dataset.of = ""; side(); } }
+function appearance() {
+  const modes = ["dark", "light"], slot = (m) => `${S.look}_${m}`, say = el("small"), back = btn(t("asInApp"), null, () => { for (const m of modes) prefer(slot(m), ""); told1(); groups[isNight() ? 0 : 1].querySelector('[aria-checked="true"]').focus(); });
+  // A theme is shown by a small sheet in its own colours, as in the program's settings.
+  const groups = modes.map((m) => radios(t(`${m}Ones`), "pals", PALETTES[S.look][m].map((p) => [p, [el("span", { class: "pic", "data-palette": p }, el("span", {}, el("i"), el("i"), el("i")), el("b"), el("u")), el("span", { class: "nm2" }, el("span", { class: "cut" }, t(`theme-${p}`)), icon("check", 15))]]), themeOf(m), (p) => {
+    prefer(slot(m), p);
+    // A dark one picked while the page is light turns it dark: what was chosen is seen.
+    if ((m === "dark") !== isNight()) prefer("mode", m);
+    told1();
+  }));
+  const mode = radios(t("mode"), "seg words", [["", t("modeAuto")], ["dark", t("modeDark")], ["light", t("modeLight")]], mine.mode, (v) => { prefer("mode", v); told1(); });
+  const told1 = () => { const own = modes.some((m) => mine[slot(m)]); dress(); mode.show(mine.mode); modes.forEach((m, i) => groups[i].show(themeOf(m))); put(say, t(own ? "themeMine" : "asInApp")); back.hidden = !own; };
+  told1();
+  return [opt(t("mode"), t("modeHint"), mode), opt(t("theme"), say, back), el("div", { class: "opt tall themes" }, modes.map((m, i) => [el("small", { "aria-hidden": "true" }, t(`${m}Ones`)), groups[i]]))];
+}
 async function settingsDialog(at) {
   await act(async () => { S.prefs = await get("app/preferences"); });
   const P = S.prefs, send = async (json) => { await api("app/setPreferences", { json: JSON.stringify(json) }); Object.assign(P, json); };
-  const opt = (word, hint, control, tag = "div") => el(tag, { class: "opt" }, el("div", { class: "grow" }, el("b", {}, word), typeof hint === "string" ? el("small", {}, hint) : hint), control);
   // `then`: what follows the switch on the page.
   const sw = (word, hint, k, then = () => {}) => { const c = el("input", { type: "checkbox", class: "sw", role: "switch", checked: !!P[k], onchange: () => flip(c.checked, true) }); const flip = (v, undo) => act(async () => { try { await send({ [k]: v }); } catch (e) { c.checked = !!P[k]; throw e; } c.checked = v; then(); toast(t("saved"), undo ? () => flip(!v) : null); }); return opt(word, hint, c, "label"); };
   const nums = (word, hint, o) => { const say = el("small", {}, hint); return opt(word, say, number({ label: word, say, ...o })); };
@@ -433,12 +463,13 @@ async function settingsDialog(at) {
   const part1 = (k, word, ...rows) => el("section", { "data-part": k }, el("h3", {}, word), el("div", { class: "card" }, rows));
   const active = P.max_active_downloads > 0 ? P.max_active_downloads : null;
   const d = el("dialog", { "aria-label": t("settings"), style: "--w:660px" }, el("div", { "data-pull": "" }, grab(), el("div", { class: "dhead" }, el("h2", { class: "grow" }, t("settings")), ico("x", t("close"), () => dismiss(d), "", 18, "Esc"))), el("div", { class: "dbody sets scroll" },
-    phone.matches && part1("look", t("view"), opt(t("viewWhich"), t("viewHint"), looks())),
+    el("section", { "data-part": "look" }, el("h3", {}, t("appearance")), el("p", { class: "t2" }, t("appearanceHint")), el("div", { class: "card" }, phone.matches && opt(t("viewWhich"), t("viewHint"), looks()), appearance())),
     part1("load", t("downloads"), opt(t("downloadFolder"), t("folderHint"), folder), nums(t("maxActive"), t("othersWait"), { value: active, none: active === null, min: 1, max: 1000, whole: true, keep: async (v) => { if (v) await send({ max_active_downloads: v }); } }),
       nums(t("seedTo"), t("seedToHint"), { value: P.max_ratio_enabled ? P.max_ratio : null, none: true, max: 9999, unit: "×", keep: (v) => send({ max_ratio_enabled: v !== null, max_ratio: v === null ? -1 : v }) }), sw(t("addPaused"), t("addPausedHint"), "add_stopped_enabled")),
     part1("net", t("network"), nums(t("port"), t("portHint"), { value: P.listen_port || null, min: 1, max: 65535, whole: true, keep: (v) => send({ listen_port: v }) }), sw(t("upnp"), "UPnP, NAT-PMP", "upnp"), sw(t("dht"), t("dhtHint"), "dht"), sw(t("lsd"), t("lsdHint"), "lsd"), sw(t("addToNew"), t("addToNewHint"), "add_trackers_enabled", listShown), listRow),
     part1("sign", t("signInPart"), P.bolttorrent_one_time_password && el("p", { class: "opt t2" }, t("oneTime")), signs(t("user"), t("min3"), 3, user, "web_ui_username"), signs(t("pass"), t("min6"), 6, pass, "web_ui_password"), opt(t("thisDevice"), t("signedInAt", { address: location.host }), btn(t("logout"), "log-out", leave)))));
   opened(d);
+  for (const p of d.querySelectorAll(".pic")) { const pair = accentOn(p, PALETTES[S.look].dark.includes(p.dataset.palette)); if (pair) p.style.setProperty("--k", pair[0]); }
   if (at === "sign") { d.querySelector('[data-part="sign"]').scrollIntoView(); pass.querySelector("input").focus(); }
 }
 const leave = () => act(async () => { await api("auth/logout"); door(); });
@@ -1059,8 +1090,10 @@ async function start() {
   tick();
 }
 async function boot() {
-  await speak(navigator.language);
   try { S.theme = JSON.parse(kept("theme")) || {}; } catch (e) { S.theme = {}; }
+  // Before anything is asked of the server: a page kept dark does not begin with a white one.
+  paint();
+  await speak(navigator.language);
   try {
     const r = await fetch("api/v2/app/version", { credentials: "same-origin" });
     if (r.status === 403) door();
@@ -1096,7 +1129,7 @@ document.addEventListener("drop", (e) => {
   const l = [...e.dataTransfer.files].filter((f) => /\.torrent$/i.test(f.name));
   if (l.length) addDialog("", l); else toast(t("needTorrent"));
 });
-dark.addEventListener("change", () => { paint(); if (V.nav) { V.nav.dataset.of = ""; side(); } });
+dark.addEventListener("change", dress);
 phone.addEventListener("change", () => { if (!V.shell) return; S.open = S.many = false; S.sel.clear(); layout(); });
 addEventListener("scroll", () => { if (phone.matches && V.shell) draw(); }, { passive: true });
 

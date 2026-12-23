@@ -74,6 +74,7 @@ class Element extends Node {
   showModal() { this.attrs.open = ""; }
   close() { delete this.attrs.open; }
   requestSubmit() { return fire(this, "submit"); }
+  click() { return fire(this, "click"); }
   set innerHTML(t) { this.kids = []; }
   get textContent() { return this.kids.map((k) => k.textContent).join(""); }
   set textContent(t) { this.replaceChildren(new Text(t)); }
@@ -867,6 +868,47 @@ const checks = {
     // Lemon does not read on a light ground: it goes on a dark button, as in the window.
     assert.deepEqual(of(await at({ light: true, stored: { "bt-look": "tablo" } })), ["tablo", "chalk", "#161a22", "#e4f21a"]);
     assert.deepEqual(of(await at({ look: { tablo_dark: "no such" }, stored: { "bt-look": "tablo" } })), ["tablo", "night", undefined, undefined]);
+  },
+
+  // Issue #70: the theme is chosen on the page too, for this browser, and nothing of it goes to the server.
+  async "a theme chosen on the page goes before the window's, and back"() {
+    const look = { classic_dark: "fjord", classic_light: "frost", tablo_accent: "#e4f21a" };
+    const of = (p) => [p.html.attrs["data-palette"], "data-light" in p.html.attrs];
+    const open = async (more) => { const p = page(three(), { look, ...more }); await p.settle(); await p.click("Settings"); return p; };
+    const p = await open({}), d = p.dialog(), group = (label) => d.querySelectorAll('[role="radiogroup"]').find((g) => g.attrs["aria-label"] === label);
+    const press = async (label, word) => { await fire(group(label).querySelectorAll("button").find((b) => b.textContent === word), "click"); await p.settle(); };
+    const now = (label) => group(label).querySelectorAll("button").filter((b) => b.attrs["aria-checked"] === "true").map((b) => b.textContent);
+    const back = () => d.querySelectorAll("button").find((b) => b.textContent === "As in BoltTorrent"), before = p.calls.length;
+    assert.deepEqual([of(p), now("Dark"), now("Light"), now("Light or dark")], [["fjord", false], ["Fjord"], ["Frost"], ["Auto"]]);
+    assert.ok(back().hidden, "nothing of its own yet");
+    await press("Dark", "OLED black");
+    assert.deepEqual([of(p), now("Dark"), now("Light or dark")], [["oled", false], ["OLED black"], ["Auto"]]);
+    assert.ok(!back().hidden);
+    // A light one on a dark page is seen at once, as in the program.
+    await press("Light", "Parchment");
+    assert.deepEqual([of(p), now("Light or dark")], [["parchment", true], ["Light"]]);
+    await press("Light or dark", "Dark");
+    assert.deepEqual(of(p), ["oled", false]);
+    // The arrows go round and choose.
+    const modes = group("Light or dark").querySelectorAll("button");
+    assert.deepEqual(modes.map((b) => b.tabIndex), [-1, 0, -1], "one stop for Tab");
+    modes[1].focus(); await fire(modes[1], "keydown", { key: "ArrowRight" });
+    assert.deepEqual([of(p), p.js("document.activeElement")], [["parchment", true], modes[2]]);
+    await fire(modes[2], "keydown", { key: "ArrowRight" });
+    assert.deepEqual([of(p), now("Light or dark")], [["oled", false], ["Auto"]]);
+    await fire(back(), "click");
+    assert.deepEqual([of(p), now("Dark"), now("Light")], [["fjord", false], ["Fjord"], ["Frost"]]);
+    assert.ok(back().hidden);
+    assert.equal(p.calls.length, before, "it is this browser's own");
+
+    // Kept, on the page of the sign-in too; what is no theme of the look is passed over.
+    const stored = { "bt-classic_light": "parchment", "bt-classic_dark": "x; } body {", "bt-mode": "light" };
+    const q = await open({ stored });
+    assert.deepEqual(of(q), ["parchment", true]);
+    await q.click("Sign out");
+    assert.deepEqual(of(q), ["parchment", true]);
+    assert.deepEqual(of(await open({ stored: { ...stored, "bt-mode": "" } })), ["fjord", false]);
+    assert.deepEqual(of(await open({ stored: { "bt-mode": "sepia" }, look: {} })), ["classic-dark", false], "without a window");
   },
 };
 

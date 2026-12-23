@@ -139,7 +139,7 @@ const dark = matchMedia("(prefers-color-scheme: dark)");
 const calm = matchMedia("(prefers-reduced-motion: reduce)");
 const MOD = /mac|iphone|ipad/i.test(navigator.userAgent || "") ? "⌘" : "Ctrl+";
 
-// Kept in this browser, for this browser: the look. Without a place to keep it (a private window) it is only forgotten.
+// Kept in this browser, for this browser: the look, the theme. Without a place to keep it (a private window) it is only forgotten.
 function kept(k, v) {
   try {
     if (v === undefined) return localStorage.getItem(`bt-${k}`);
@@ -265,8 +265,15 @@ async function act(fn) {
 
 const PALETTES = {
   classic: { dark: ["classic-dark", "fjord", "oled", "classic-contrast"], light: ["classic-light", "frost", "parchment"] },
-  tablo: { dark: ["night", "graphite", "midnight", "contrast"], light: ["paper", "chalk", "sand"] },
+  tablo: { dark: ["night", "graphite", "midnight", "contrast"], light: ["paper", "sand", "chalk"] },
 };
+// What was chosen on this page, for this browser: a phone and a computer want different ones. "" is as in BoltTorrent, and for
+// `mode` as on the device.
+const mine = Object.fromEntries(["mode", ...Object.entries(PALETTES).flatMap(([look, modes]) => Object.keys(modes).map((m) => `${look}_${m}`))].map((k) => [k, kept(k) || ""]));
+function prefer(k, v) { mine[k] = v; kept(k, v); }
+const isNight = () => (["dark", "light"].includes(mine.mode) ? mine.mode === "dark" : dark.matches);
+// The theme of the look for dark or light: the one chosen here, else the one of the program's window, else the program's first.
+const themeOf = (mode) => { const k = `${S.look}_${mode}`, list = PALETTES[S.look][mode]; return [mine[k], S.theme[k]].find((p) => list.includes(p)) || list[0]; };
 const rgb = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16) / 255);
 const hex = (c) => `#${c.map((v) => Math.round(v * 255).toString(16).padStart(2, "0")).join("")}`;
 const mix = (a, b, p) => a.map((v, i) => v * p + b[i] * (1 - p));
@@ -291,20 +298,22 @@ function accentPair(c, bg, text, isDark, look) {
   return [k, inkFor(k)];
 }
 
+// The accent chosen in the window and its ink on the ground of an element's theme; null where the theme keeps its own.
+function accentOn(e, night) {
+  const own = getComputedStyle(e), of = (k) => rgb(own.getPropertyValue(k).trim()), accent = S.theme[`${S.look}_accent`];
+  return /^#[0-9a-f]{6}$/i.test(accent || "") ? accentPair(rgb(accent), of("--bg"), of("--text"), night, S.look).map(hex) : null;
+}
+
 function paint() {
-  const d = document.documentElement, mode = dark.matches ? "dark" : "light", list = PALETTES[S.look][mode], asked = S.theme[`${S.look}_${mode}`];
+  const d = document.documentElement, mode = isNight() ? "dark" : "light";
   // Nothing fades from one theme into the other: a hundred colours would each do it by itself.
   d.dataset.still = "";
   d.dataset.look = S.look;
-  d.dataset.palette = list.includes(asked) ? asked : list[0];
+  d.dataset.palette = themeOf(mode);
   d.toggleAttribute("data-light", mode === "light");
   for (const k of ["--accent", "--accent-ink"]) d.style.removeProperty(k);
-  const own = getComputedStyle(d), of = (k) => own.getPropertyValue(k).trim(), accent = S.theme[`${S.look}_accent`];
-  if (/^#[0-9a-f]{6}$/i.test(accent || "")) {
-    const [k, ink] = accentPair(rgb(accent), rgb(of("--bg")), rgb(of("--text")), dark.matches, S.look);
-    d.style.setProperty("--accent", hex(k));
-    d.style.setProperty("--accent-ink", hex(ink));
-  }
-  $('meta[name="theme-color"]')?.setAttribute("content", of(S.look === "classic" ? "--bg-2" : "--bg"));
+  const pair = accentOn(d, mode === "dark");
+  if (pair) { d.style.setProperty("--accent", pair[0]); d.style.setProperty("--accent-ink", pair[1]); }
+  $('meta[name="theme-color"]')?.setAttribute("content", getComputedStyle(d).getPropertyValue(S.look === "classic" ? "--bg-2" : "--bg").trim());
   requestAnimationFrame(() => requestAnimationFrame(() => { delete d.dataset.still; }));
 }
