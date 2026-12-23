@@ -406,6 +406,39 @@ async fn a_torrent_with_names_windows_refuses_downloads() {
     engine.shutdown().await;
 }
 
+/// A folder named in an old Russian encoding: a list with it in could not be saved.
+#[cfg(target_os = "linux")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_folder_whose_name_is_no_text_is_refused_and_the_list_still_saved() {
+    use std::os::unix::ffi::OsStrExt as _;
+    init_logs();
+    let tmp = tempfile::tempdir().unwrap();
+    let tracker = FakeTracker::start().await;
+    let files = [("a.bin", 100_000), ("b.bin", 50_000)];
+    let t = make_multi(tmp.path(), "Show", &files, 64 * 1024, &tracker).await;
+    let odd = tmp.path().join(std::ffi::OsStr::from_bytes(b"\xd4\xe8\xeb\xfc\xec\xfb"));
+    std::fs::create_dir(&odd).unwrap();
+    for (name, _) in files {
+        std::fs::copy(t.parent.join("Show").join(name), odd.join(name)).unwrap();
+    }
+    let cfg = test_config(tmp.path());
+    let engine = started(&cfg).await;
+    let refused = |e: anyhow::Error| assert!(format!("{e:#}").contains("is not in UTF-8"), "{e:#}");
+    let new = || intake(Source::File(t.torrent.clone()), odd.clone());
+    refused(engine.add_request(new()).await.unwrap_err());
+    refused(engine.add(&t.torrent, &odd).await.unwrap_err());
+    let hash = engine
+        .add_request(intake(Source::File(t.torrent.clone()), t.parent.clone()))
+        .await
+        .unwrap();
+    wait_until("checked", 30, || row(&engine, &hash).finished).await;
+    refused(engine.move_storage(&hash, odd.clone()).await.unwrap_err());
+    assert_eq!(engine.snapshot().torrents.len(), 1);
+    engine.shutdown().await;
+    let list = std::fs::read_to_string(tmp.path().join("bolttorrent-data/seeds.json")).unwrap();
+    assert!(list.contains(&hash), "{list}");
+}
+
 /// A finished download that could not go to the folder for finished ones goes there after a
 /// restart, when nothing is in the way any more. "Download complete" is said once, also for a
 /// download that finished between two looks of the engine.
