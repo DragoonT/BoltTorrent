@@ -60,7 +60,8 @@ function Invoke-Pack([string]$version, [string]$out) {
 
 if (-not $Reuse) {
     Write-Host "== building $from"
-    Invoke-Cargo @("build", "--release", "-p", "bolttorrent-desktop", "-p", "bolttorrent", "-p", "bolttorrent-setup", "-p", "bolttorrent-services", "--bins")
+    Invoke-Cargo @("build", "--release", "-p", "bolttorrent-desktop", "-p", "bolttorrent", "-p", "bolttorrent-services", "--bins")
+    Invoke-Cargo @("build", "--profile", "setup", "-p", "bolttorrent-setup")
     Invoke-Pack $from $oldSetup
     Write-Host "== building the same as $To"
     try {
