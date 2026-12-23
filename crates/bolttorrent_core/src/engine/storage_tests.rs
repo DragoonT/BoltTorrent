@@ -446,6 +446,54 @@ async fn changing_the_share_action_cancels_an_already_queued_deletion() {
     assert_eq!(fs::read(root.join("in/file")).unwrap(), b"keep");
 }
 
+/// Issue #67: super seeding is no reason to stand at a limit. A download stopped there starts again
+/// when its action becomes that one, whoever says so: itself, its category or Settings.
+#[tokio::test]
+async fn one_stopped_at_its_limit_starts_again_when_its_action_becomes_super_seeding() {
+    let (_dir, engine, hash) = setup().await;
+    let ratio = LimitChoice::Own(1.0);
+    let own = |action| SeedLimits { ratio, action, ..SeedLimits::default() };
+    engine.set_categories(vec![Category::new("Films", None)]).await.unwrap();
+    let stop = || {
+        engine.shared.edit_seed(&hash, |s| {
+            s.finished_unix = Some(1);
+            s.uploaded_total = s.total_bytes * 2;
+            s.category = Some("Films".into());
+            s.super_seeding = false;
+            s.set_share_limits(own(None));
+            s.set_pause_reason(Some(PauseReason::Ratio));
+            Ok(())
+        })
+    };
+    let now = || {
+        let s = engine.shared.seed(&hash).unwrap();
+        (s.pause_reason, s.super_seeding, s.share_limits().ratio)
+    };
+    let runs = (None, true, ratio);
+    let stands = (Some(PauseReason::Ratio), false, ratio);
+
+    stop().unwrap();
+    engine.set_share_limits(&hash, own(Some(ShareAction::Stop))).await.unwrap();
+    assert_eq!(now(), stands, "its action is still to stop");
+    engine.set_share_limits(&hash, own(Some(ShareAction::SuperSeed))).await.unwrap();
+    assert_eq!(now(), runs, "its own action");
+
+    stop().unwrap();
+    let mut films = Category::new("Films", None);
+    films.rules.share.action = Some(ShareAction::SuperSeed);
+    engine.set_categories(vec![films]).await.unwrap();
+    engine.shared.tick().await;
+    assert_eq!(now(), runs, "its category's");
+
+    engine.set_categories(vec![Category::new("Films", None)]).await.unwrap();
+    stop().unwrap();
+    engine.shared.tick().await;
+    assert_eq!(now(), stands, "Settings say to stop");
+    let share = crate::share::ShareSettings { action: ShareAction::SuperSeed, ..Default::default() };
+    engine.set_share_settings(share).await.unwrap();
+    assert_eq!(now(), runs, "the one of Settings");
+}
+
 /// "Delete with files" chosen in Settings used to take every download that was already stopped
 /// at its limit, at once and without a word.
 #[tokio::test]

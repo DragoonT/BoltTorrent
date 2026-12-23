@@ -475,6 +475,13 @@ pub(crate) fn stops_at_once(seed: &Seed, selected_bytes: u64, settings: &EngineS
         && reached(seed, selected_bytes, &limits).is_some()
 }
 
+/// Issue #67: stopped at its limits, while its action (its own, its category's or the one of
+/// Settings) has become super seeding, which stops nothing: it is to seed on.
+pub(crate) fn stands_for_nothing(seed: &Seed, settings: &EngineSettings) -> bool {
+    seed.pause_reason == Some(PauseReason::Ratio)
+        && resolve(seed, settings).action == ShareAction::SuperSeed
+}
+
 /// The global limits as they would be, for `Engine::would_remove`; with `categories`, the
 /// categories as they would be too (their limits and actions).
 #[derive(Debug, Clone, PartialEq)]
