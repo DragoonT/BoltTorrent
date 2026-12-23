@@ -16,6 +16,7 @@ use gpui_kit::{
 };
 
 use super::{Key, SettingsView, ui};
+use crate::theme::Words as _;
 use crate::{
     api::{AppSettings, Kind},
     i18n::{L, Lf},
@@ -86,9 +87,7 @@ fn mini(
         .flex_shrink_0()
         .size(px(28.))
         .rounded(theme::r(6.))
-        .flex()
-        .items_center()
-        .justify_center()
+        .middle()
         .text_color(if enabled {
             p.text_2
         } else {
@@ -116,8 +115,7 @@ fn tile_net(t: Tile) -> &'static str {
 /// The frame of an ordered list in a wide row: lines under one another with hairlines.
 fn list_box(p: &Palette) -> Div {
     div()
-        .flex()
-        .flex_col()
+        .col()
         .rounded(theme::r(8.))
         .border_1()
         .border_color(p.line)
@@ -128,9 +126,7 @@ fn list_box(p: &Palette) -> Div {
 /// One line of a list; `last` has no hairline under it.
 fn list_line(last: bool, p: &Palette) -> Div {
     div()
-        .flex()
-        .items_center()
-        .gap(px(8.))
+        .row(8.)
         .min_h(px(40.))
         .pt(px(4.))
         .pb(px(4.))
@@ -142,19 +138,15 @@ fn list_line(last: bool, p: &Palette) -> Div {
 /// The name of a line (cut with an ellipsis) and optional quiet words, in a column after it.
 fn line_text(name: &'static str, line: Option<SharedString>, p: &Palette) -> Div {
     div()
-        .flex_1()
-        .min_w_0()
-        .flex()
-        .items_center()
-        .gap(px(12.))
+        .rest()
+        .row(12.)
         .child(
             div()
                 // In a Mac's smallest window the name gives room to the line.
                 .when(line.is_some(), |d| d.w(px(200. * ui::text_scale())).flex_shrink(1.))
                 .min_w_0()
                 .truncate()
-                .text_size(theme::fs(13.))
-                .line_height(theme::fs(18.))
+                .text(13., 18.)
                 .font_weight(FontWeight::MEDIUM)
                 .text_color(p.text)
                 .child(name),
@@ -166,8 +158,7 @@ fn line_text(name: &'static str, line: Option<SharedString>, p: &Palette) -> Div
                     .min_w(px(100. * ui::text_scale()))
                     .line_clamp(2)
                     .text_ellipsis()
-                    .text_size(theme::fs(12.5))
-                    .line_height(theme::fs(18.))
+                    .text(12.5, 18.)
                     .text_color(p.text_2)
                     .child(s),
             )
@@ -252,9 +243,7 @@ impl SettingsView {
             .h(px(28.))
             .ml(px(-6.))
             .rounded(theme::r(5.))
-            .flex()
-            .items_center()
-            .justify_center()
+            .middle()
             .text_color(p.text_3)
             .cursor_grab()
             .hover(move |s| s.text_color(hover))
@@ -448,8 +437,7 @@ impl SettingsView {
                 .child(name_box)
                 .child(
                     div()
-                        .flex_1()
-                        .min_w_0()
+                        .rest()
                         .line_clamp(2)
                         .text_ellipsis()
                         .text_size(theme::fs(12.5))
@@ -568,11 +556,7 @@ impl SettingsView {
             "Выключено: один список, сначала ошибки, потом загрузки, потом раздачи. В\u{a0}Табло переключатель в\u{a0}плитке скорости выбирает, о\u{a0}какой из двух сетей говорят плитки",
         ))
         .keywords("merge split all together объединить разделить все вместе")
-        .on_click(cx.listener(|this, _, _, cx| this.edit_tab_bar(cx, |t| t.merged = !t.merged)))
-        .changed(
-            tabs.merged != d.merged,
-            cx.listener(move |this, _, _, cx| this.edit_tab_bar(cx, |t| t.merged = d.merged)),
-        );
+        .flips(tabs.merged, d.merged, cx, |this, cx, to| this.edit_tab_bar(cx, |t| to(&mut t.merged)));
         group.row(split)
     }
 
@@ -648,15 +632,7 @@ impl SettingsView {
                 "Скорость, график и малые плитки над списком. Ctrl+H складывает их в одну строку, в низком окне они складываются сами",
             ))
             .keywords("hero")
-            .on_click(cx.listener(|this, _, _, cx| {
-                this.edit_arrangement(cx, |l| l.tablo.hero = !l.tablo.hero);
-            }))
-            .changed(
-                t.hero != d_hero,
-                cx.listener(move |this, _, _, cx| {
-                    this.edit_arrangement(cx, |l| l.tablo.hero = d_hero)
-                }),
-            );
+            .flips(t.hero, d_hero, cx, |this, cx, to| this.edit_arrangement(cx, |l| to(&mut l.tablo.hero)));
         let tiles_row = ui::Row::new("lay-tiles-row", L("Tiles", "Плитки"))
             .hint(L(
                 "Their order in the row. In the window: drag a tile by its title, right click it to hide it.",
@@ -750,15 +726,7 @@ impl SettingsView {
             cx,
         )
         .hint(side_line)
-        .on_click(cx.listener(|this, _, _, cx| {
-            this.edit_arrangement(cx, |l| l.classic.side = !l.classic.side);
-        }))
-        .changed(
-            c.side != d_side,
-            cx.listener(move |this, _, _, cx| {
-                this.edit_arrangement(cx, |l| l.classic.side = d_side)
-            }),
-        );
+        .flips(c.side, d_side, cx, |this, cx, to| this.edit_arrangement(cx, |l| to(&mut l.classic.side)));
 
         // The sidebar's sections; its networks are a choice only with Air (`at`: as the tiles).
         let air = self.air_on(cx);
@@ -908,15 +876,7 @@ impl SettingsView {
             "Off: the buttons keep only their icons; the hints still say what they do.",
             "Выкл.: у\u{a0}кнопок остаются только значки, подсказки по-прежнему объясняют",
         ))
-        .on_click(cx.listener(|this, _, _, cx| {
-            this.edit_arrangement(cx, |l| l.classic.labels = !l.classic.labels);
-        }))
-        .changed(
-            c.labels != d_labels,
-            cx.listener(move |this, _, _, cx| {
-                this.edit_arrangement(cx, |l| l.classic.labels = d_labels)
-            }),
-        );
+        .flips(c.labels, d_labels, cx, |this, cx, to| this.edit_arrangement(cx, |l| to(&mut l.classic.labels)));
         let menu = ui::switch_row(
             "lay-menu",
             c.menu_bar,
@@ -929,15 +889,7 @@ impl SettingsView {
             "Off: Alt shows it for a while, as in other Windows programs.",
             "Выкл.: Alt ненадолго показывает её, как в\u{a0}других программах Windows",
         ))
-        .on_click(cx.listener(|this, _, _, cx| {
-            this.edit_arrangement(cx, |l| l.classic.menu_bar = !l.classic.menu_bar);
-        }))
-        .changed(
-            c.menu_bar != d_menu,
-            cx.listener(move |this, _, _, cx| {
-                this.edit_arrangement(cx, |l| l.classic.menu_bar = d_menu)
-            }),
-        );
+        .flips(c.menu_bar, d_menu, cx, |this, cx, to| this.edit_arrangement(cx, |l| to(&mut l.classic.menu_bar)));
 
         // The status bar's parts, as chips; the adapter's only with Air.
         let mut chips = div().flex().flex_wrap().gap(px(6.));
@@ -1082,8 +1034,7 @@ impl SettingsView {
             (tablo, classic)
         };
         div()
-            .flex()
-            .flex_col()
+            .col()
             .child(tabs.build(p))
             .child(first.build(p))
             .child(windows.build(p))

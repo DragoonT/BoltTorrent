@@ -4,7 +4,7 @@
 //! table the strip is narrow: the tabs other than the open one keep only their icons. The
 //! pane's body is the docked details view.
 
-use crate::theme::KeyStop as _;
+use crate::theme::{KeyStop as _, Words as _};
 use gpui_kit::{
     AnyElement, Bounds, Context, InteractiveElement as _, IntoElement, ParentElement as _, Pixels,
     SharedString,
@@ -123,14 +123,10 @@ impl ClassicView {
             },
             |_, _, _, _| {},
         )
-        .absolute()
-        .top_0()
-        .left_0()
-        .size_full();
+        .cover();
 
         let mut strip = div()
-            .id("cl-strip")
-            .debug_selector(|| "cl-strip".to_owned())
+            .named("cl-strip")
             // One Tab stop for the tabs: ← and → turn them.
             .key_stop()
             .on_key_down(cx.listener(move |this, e: &gpui_kit::KeyDownEvent, _, cx| {
@@ -151,9 +147,7 @@ impl ClassicView {
             .child(strip_measure)
             .flex_shrink_0()
             .h(px(STRIP_H))
-            .flex()
-            .items_center()
-            .gap(px(2.))
+            .row(2.)
             .px(px(10.))
             .border_b_1()
             .border_color(if folded {
@@ -179,9 +173,7 @@ impl ClassicView {
                     .h(theme::ctl(28.))
                     .px(px(if icon_only { 7. } else { 11. }))
                     .rounded(theme::r(7.))
-                    .flex()
-                    .items_center()
-                    .gap(px(6.))
+                    .row(6.)
                     .whitespace_nowrap()
                     .cursor_pointer()
                     .text_color(if on { p.text } else { p.text_2 })
@@ -221,9 +213,7 @@ impl ClassicView {
                 .flex_shrink_0()
                 .size(px(26.))
                 .rounded(theme::r(6.))
-                .flex()
-                .items_center()
-                .justify_center()
+                .middle()
                 .text_color(p.text_3)
                 .cursor_pointer()
                 .key_stop()
@@ -287,16 +277,12 @@ impl ClassicView {
             },
             |_, _, _, _| {},
         )
-        .absolute()
-        .top_0()
-        .left_0()
-        .size_full();
+        .cover();
         strip
             .child(
                 div()
                     .relative()
-                    .flex_1()
-                    .min_w_0()
+                    .rest()
                     .ml(px(12.))
                     .flex()
                     .justify_end()

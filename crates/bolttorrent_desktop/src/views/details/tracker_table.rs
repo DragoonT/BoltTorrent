@@ -12,6 +12,7 @@ use gpui_kit::{
 
 use bolttorrent_core::status::Told;
 
+use crate::theme::Words as _;
 use crate::{
     api::{Torrent, Tracker, TrackerRow},
     format::{duration, grouped},
@@ -262,7 +263,7 @@ impl DetailsView {
                     .into_any_element()
             })
             .collect();
-        div().flex().flex_col().child(head).children(rows)
+        div().col().child(head).children(rows)
     }
 }
 

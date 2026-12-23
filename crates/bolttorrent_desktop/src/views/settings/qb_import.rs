@@ -13,6 +13,7 @@ use gpui_kit::{
 };
 
 use super::{SettingsView, ui};
+use crate::theme::Words as _;
 use crate::{
     api::{QbImported, QbLook, QbLost},
     i18n::{L, Lf, count},
@@ -350,7 +351,7 @@ impl SettingsView {
     /// folder they are in now. The one folder beside that holds them all is only offered: the
     /// question after it says what is there, and its files are read and checked first.
     fn qb_lost(&self, lost: &[QbLost], p: &Palette, cx: &mut Context<Self>) -> AnyElement {
-        let mut list = div().mt(px(8.)).flex().flex_col().gap(px(10.));
+        let mut list = div().mt(px(8.)).col().gap(px(10.));
         for (i, l) in lost.iter().take(LOST_SHOWN).enumerate() {
             let folder = l.folder.display().to_string();
             let mut where_ = Lf!("Not in {folder}", "Нет в\u{a0}{folder}");
@@ -387,8 +388,7 @@ impl SettingsView {
             );
             list = list.child(
                 div()
-                    .flex()
-                    .flex_col()
+                    .col()
                     .gap(px(4.))
                     .child(
                         div()
@@ -398,8 +398,7 @@ impl SettingsView {
                     )
                     .child(
                         div()
-                            .text_size(theme::fs(12.))
-                            .line_height(theme::fs(16.))
+                            .text(12., 16.)
                             .text_color(p.text_3)
                             .child(where_),
                     )

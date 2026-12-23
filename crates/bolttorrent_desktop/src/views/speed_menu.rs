@@ -12,6 +12,7 @@ use gpui_kit::{
     prelude::FluentBuilder as _, px,
 };
 
+use crate::theme::Words as _;
 use crate::{
     api::{EngineSettings, SpeedMode},
     format::speed,
@@ -161,10 +162,7 @@ impl SpeedMenu {
     pub fn probe(&self) -> impl IntoElement + use<> {
         let at = self.button.clone();
         canvas(move |b, _, _| at.set(b), |_, _, _, _| {})
-            .absolute()
-            .top_0()
-            .left_0()
-            .size_full()
+            .cover()
     }
 
     /// A press on the button: the menu opens under it, or goes when it was there (the press itself

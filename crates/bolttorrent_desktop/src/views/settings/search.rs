@@ -2,7 +2,7 @@
 //! `search_plugins.rs`, then the Torznab indexers) and the indexers (Jackett, Prowlarr), edited
 //! here and saved together by their button; API keys are hidden until shown.
 
-use crate::theme::KeyStop as _;
+use crate::theme::{KeyStop as _, Words as _};
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::{
     AppContext as _, AsyncWindowContext, Context, Div, Entity, Focusable as _,
@@ -15,7 +15,7 @@ use crate::{
     api::Indexer,
     i18n::{L, Lf},
     model::ToastTone,
-    theme::{self, Palette, glyph},
+    theme::{Palette, glyph},
     views::dialogs::{Btn, Size, btn, spinner},
 };
 
@@ -262,13 +262,7 @@ impl SettingsView {
                         }
                         this.idx_saved = next;
                         this.model.update(cx, |m, cx| {
-                            m.toast(
-                                L("Addresses saved", "Адреса сохранены"),
-                                ToastTone::Ok,
-                                None,
-                                None,
-                                cx,
-                            )
+                            m.say(L("Addresses saved", "Адреса сохранены"), ToastTone::Ok, cx)
                         });
                     }
                     cx.notify();
@@ -292,7 +286,7 @@ impl SettingsView {
                 "Программы, которые ищут сразу на многих трекерах, если такая у вас есть",
             ))
             .rows(self.indexer_rows(p, window, cx));
-        let body = div().flex().flex_col();
+        let body = div().col();
         // The plugins, then the indexers, then what the search tabs remember.
         match self.plugin_groups(p, window, cx) {
             Some((plugins, tabs)) => body
@@ -421,9 +415,7 @@ impl SettingsView {
                 )))
                 .control(
                     div()
-                        .flex()
-                        .items_center()
-                        .gap(px(8.))
+                        .row(8.)
                         .child(add)
                         .child(save),
                 ),
@@ -462,15 +454,13 @@ impl SettingsView {
         let key_box = text_box(&key_s, false, None, cx);
         let label = |t: &str| {
             div()
-                .text_size(theme::fs(12.))
-                .line_height(theme::fs(16.))
+                .text(12., 16.)
                 .text_color(p.text_2)
                 .child(t.to_owned())
         };
         let field = |l: &str, control: Div| {
             div()
-                .flex()
-                .flex_col()
+                .col()
                 .gap(px(5.))
                 .child(label(l))
                 .child(control)
@@ -552,8 +542,7 @@ impl SettingsView {
             .control(
                 div()
                     .w_full()
-                    .flex()
-                    .flex_col()
+                    .col()
                     .gap(px(10.))
                     .child(
                         div()
@@ -569,8 +558,7 @@ impl SettingsView {
                             )
                             .child(
                                 div()
-                                    .flex_1()
-                                    .min_w_0()
+                                    .rest()
                                     .child(field(L("Torznab address", "Адрес Torznab"), url_box)),
                             )
                             .child(ui::acts().pb(px(1.)).child(remove)),
@@ -583,8 +571,7 @@ impl SettingsView {
                             .gap(px(8.))
                             .child(
                                 div()
-                                    .flex_1()
-                                    .min_w_0()
+                                    .rest()
                                     .child(field(L("API key", "API-ключ"), key_box)),
                             )
                             .child(show),

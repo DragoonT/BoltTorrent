@@ -18,7 +18,7 @@ use crate::{
     api::{Kind, LimitChoice, StateName, TmmChange, Torrent},
     format::bytes,
     i18n::{L, Lf},
-    theme::{self, KeyStop as _, Palette, glyph},
+    theme::{self, KeyStop as _, Words as _, Palette, glyph},
     views::speed_menu,
 };
 
@@ -206,22 +206,17 @@ pub(super) fn switch_row(
         .py(px(8.))
         .border_b_1()
         .border_color(p.line)
-        .flex()
-        .items_center()
-        .gap(px(12.))
+        .row(12.)
         .cursor_pointer()
         .key_stop()
         .child(
             div()
-                .flex_1()
-                .min_w_0()
-                .flex()
-                .flex_col()
+                .rest()
+                .col()
                 .gap(px(1.))
                 .child(
                     div()
-                        .text_size(theme::fs(12.5))
-                        .line_height(theme::fs(17.))
+                        .text(12.5, 17.)
                         .text_color(p.text)
                         .child(title.to_owned()),
                 )
@@ -233,14 +228,13 @@ pub(super) fn switch_row(
 /// A quiet line under a control.
 fn small(text: &str, p: &Palette) -> Div {
     div()
-        .text_size(theme::fs(12.))
-        .line_height(theme::fs(16.))
+        .text(12., 16.)
         .text_color(p.text_3)
         .child(text.to_owned())
 }
 
 fn row() -> Div {
-    div().py(px(4.)).min_h(px(40.)).flex().items_center().gap(px(12.))
+    div().py(px(4.)).min_h(px(40.)).row(12.)
 }
 
 /// «Saved», for a moment.
@@ -248,9 +242,7 @@ fn tick(p: &Palette) -> Div {
     div()
         .debug_selector(|| "to-saved".into())
         .flex_shrink_0()
-        .flex()
-        .items_center()
-        .gap(px(4.))
+        .row(4.)
         .whitespace_nowrap()
         .text_size(theme::fs(11.5))
         .text_color(p.text_3)
@@ -483,8 +475,7 @@ impl DetailsView {
             div()
                 .debug_selector(|| "to-move-ask".into())
                 .pb(px(8.))
-                .flex()
-                .flex_col()
+                .col()
                 .gap(px(8.))
                 .child(small(
                     &Lf!("The files will move to {to} ({size}).", "Файлы переедут в {to} ({size})."),
@@ -528,8 +519,7 @@ impl DetailsView {
             .pt(px(14.))
             .pb(px(20.))
             .max_w(px(600.))
-            .flex()
-            .flex_col()
+            .col()
             .child(self.name_and_category(t, window, p, cx))
             .child(self.speed_options(t, downloading, window, p, cx))
             .child(self.render_share(t, window, p, cx));
@@ -563,9 +553,9 @@ impl DetailsView {
                 .items_center()
                 .child(tick(p).pl(px(6.)).bg(p.raise_2))
         });
-        let boxed = div().relative().flex_1().min_w_0().child(control).children(saved);
+        let boxed = div().relative().rest().child(control).children(saved);
         if tight {
-            div().py(px(4.)).flex().flex_col().gap(px(4.)).child(label).child(boxed)
+            div().py(px(4.)).col().gap(px(4.)).child(label).child(boxed)
         } else {
             row().child(label.w(px(self.option_label()))).child(boxed)
         }
@@ -671,8 +661,7 @@ impl DetailsView {
             let line = row()
                 .child(
                     div()
-                        .flex_1()
-                        .min_w_0()
+                        .rest()
                         .flex()
                         .items_center()
                         .justify_between()
@@ -877,9 +866,7 @@ impl DetailsView {
             let line = match self.rename_field(&path, window, p, cx) {
                 Some(field) => field,
                 None => div()
-                    .flex()
-                    .items_center()
-                    .gap(px(8.))
+                    .row(8.)
                     .py(px(2.))
                     .pl(px(12.))
                     .pr(px(4.))
@@ -888,8 +875,7 @@ impl DetailsView {
                     .text_size(theme::fs(12.))
                     .child(
                         div()
-                            .flex_1()
-                            .min_w_0()
+                            .rest()
                             .truncate()
                             .child(path.join(std::path::MAIN_SEPARATOR_STR)),
                     )
@@ -968,7 +954,7 @@ impl DetailsView {
                 use_folder::use_folder_dialog(this.model.clone(), vec![h.clone()], cx);
             }));
         }
-        div().flex().flex_col().items_start().gap(px(6.)).child(b).when(t.folder_by_hand, |d| {
+        div().col().items_start().gap(px(6.)).child(b).when(t.folder_by_hand, |d| {
             d.child(small(
                 L(
                     "This folder was chosen by hand: neither the folder for completed downloads nor a category moves its files.",
@@ -996,9 +982,7 @@ impl DetailsView {
 /// The folder's line: its path, cut short with the whole in a tooltip.
 fn folder_box(folder: &str, p: &Palette) -> Div {
     div()
-        .flex()
-        .items_center()
-        .gap(px(8.))
+        .row(8.)
         .py(px(6.))
         .pl(px(12.))
         .pr(px(4.))
@@ -1008,8 +992,7 @@ fn folder_box(folder: &str, p: &Palette) -> Div {
         .child(
             div()
                 .id("to-folder")
-                .flex_1()
-                .min_w_0()
+                .rest()
                 .truncate()
                 .child(folder.to_owned())
                 .tooltip(ui::tip(folder.to_owned())),

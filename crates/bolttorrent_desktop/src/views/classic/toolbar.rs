@@ -4,7 +4,7 @@
 //! header. The buttons that act on torrents wake up with the selection. Where the words do not fit
 //! the buttons keep their icons, and those that still do not fit wait under «⋯».
 
-use crate::theme::KeyStop as _;
+use crate::theme::{KeyStop as _, Words as _};
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::{
     Anchor, AnyElement, AppContext as _, Context, Entity, Focusable as _, FontWeight,
@@ -793,15 +793,12 @@ impl ClassicView {
         let empty = state.read(cx).value().trim().is_empty();
         let (chip_hover, chip_ink) = (p.raise_2, p.text);
         let help = div()
-            .id("cl-find-help")
-            .debug_selector(|| "cl-find-help".to_owned())
+            .named("cl-find-help")
             .relative()
             .flex_shrink_0()
             .size(px(22.))
             .rounded(theme::r(5.))
-            .flex()
-            .items_center()
-            .justify_center()
+            .middle()
             .cursor_pointer()
             .hover(move |s| s.bg(chip_hover).text_color(chip_ink))
             .child(probe(self.probes.clone(), FIND_PROBE))
@@ -821,15 +818,12 @@ impl ClassicView {
         // What is typed goes, and the box is ready for other words.
         let typed = state.clone();
         let clear = div()
-            .id("cl-find-clear")
-            .debug_selector(|| "cl-find-clear".to_owned())
+            .named("cl-find-clear")
             .flex_shrink_0()
             .size(px(22.))
             .mr(px(-6.))
             .rounded(theme::r(5.))
-            .flex()
-            .items_center()
-            .justify_center()
+            .middle()
             .cursor_pointer()
             .hover(move |s| s.bg(chip_hover).text_color(chip_ink))
             .child(theme::svg_icon_inherit("x", 12.))
@@ -876,15 +870,13 @@ impl ClassicView {
             .bg(tk.card)
             .border_1()
             .border_color(if focused { p.text_3 } else { p.line })
-            .flex()
-            .items_center()
-            .gap(px(8.))
+            .row(8.)
             .pl(px(10.))
             .pr(px(4.))
             .text_color(p.text_3)
             .child(theme::svg_icon_inherit("search", 16.))
             .child(
-                div().flex_1().min_w_0().text_color(p.text).child(
+                div().rest().text_color(p.text).child(
                     Input::new(&state)
                         .appearance(false)
                         .bordered(false)
@@ -919,9 +911,7 @@ impl ClassicView {
             } else {
                 p.line_2
             })
-            .flex()
-            .items_center()
-            .gap(px(10.))
+            .row(10.)
             .px(px(10.))
             .text_color(p.text_2)
             .cursor_pointer()
@@ -932,17 +922,13 @@ impl ClassicView {
             .child(probe(self.probes.clone(), LIMITS_PROBE))
             .child(
                 div()
-                    .flex()
-                    .items_center()
-                    .gap(px(4.))
+                    .row(4.)
                     .child(theme::svg_icon_inherit("arrow-down", 12.))
                     .child(value(down_l, p.text)),
             )
             .child(
                 div()
-                    .flex()
-                    .items_center()
-                    .gap(px(4.))
+                    .row(4.)
                     .child(theme::svg_icon_inherit("arrow-up", 12.))
                     .child(value(up_l, if quiet { p.amber } else { p.text })),
             )
@@ -984,8 +970,7 @@ impl ClassicView {
         // the window's buttons sit at its left end and its empty places move the window.
         let titled = super::title_h() <= 0.;
         div()
-            .id("cl-toolbar")
-            .debug_selector(|| "cl-toolbar".to_owned())
+            .named("cl-toolbar")
             // A right click chooses the buttons, as in other programs' toolbars.
             .on_mouse_down(
                 MouseButton::Right,
@@ -996,9 +981,7 @@ impl ClassicView {
             .when(titled, |d| d.map(|d| crate::chrome::drag(d, window, cx)))
             .h(px(tool_h()))
             .flex_shrink_0()
-            .flex()
-            .items_center()
-            .gap(px(6.))
+            .row(6.)
             .pl(px(if titled { crate::chrome::lead(12., window) } else { 12. }))
             .pr(px(12.))
             .bg(p.bg_2)

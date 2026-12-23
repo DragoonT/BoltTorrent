@@ -20,7 +20,7 @@ use crate::{
     app::CloseTop,
     format::duration,
     i18n::{L, Lf},
-    theme::{self, KeyStop as _, Palette, glyph},
+    theme::{self, KeyStop as _, Words as _, Palette, glyph},
     views::{
         dialogs::{Btn, Size, btn, field_err, glyph_el, press_shade, scroll_thumb, select, spinner, tip},
         offers,
@@ -59,8 +59,7 @@ impl RssView {
             .flex_1()
             .min_h_0()
             .overflow_y_scroll()
-            .flex()
-            .flex_col()
+            .col()
             .gap(px(1.));
         if self.adding_folder
             && let Some(i) = &self.inputs
@@ -153,8 +152,7 @@ impl RssView {
             .w(px(w))
             .flex_shrink_0()
             .min_h_0()
-            .flex()
-            .flex_col()
+            .col()
             .pt(px(8.))
             .pr(px(12.))
             .border_r_1()
@@ -165,8 +163,7 @@ impl RssView {
                     .relative()
                     .flex_1()
                     .min_h_0()
-                    .flex()
-                    .flex_col()
+                    .col()
                     .child(list)
                     .children(scroll_thumb(&self.feeds_scroll, p.line_2)),
             )
@@ -197,7 +194,7 @@ impl RssView {
         );
         let off = empty || self.refreshing.is_some();
         let refresh = if self.refreshing.is_some() {
-            div().size(px(28.)).flex().items_center().justify_center().child(spinner("rss-spin-all", 16., p)).into_any_element()
+            div().size(px(28.)).middle().child(spinner("rss-spin-all", 16., p)).into_any_element()
         } else {
             ibtn("rss-refresh-all", glyph::REFRESH, 28., L("Check all feeds now", "Проверить все ленты сейчас"), off, p)
                 .when(!off, |b| b.on_click(cx.listener(|this, _, _, cx| this.refresh(None, cx))))
@@ -209,9 +206,7 @@ impl RssView {
             .pb(px(2.))
             .border_t_1()
             .border_color(p.line)
-            .flex()
-            .items_center()
-            .gap(px(2.))
+            .row(2.)
             .child(
                 div()
                     .flex_shrink_0()
@@ -249,13 +244,10 @@ impl RssView {
             .pl(px(8. + l.depth as f32 * 14.))
             .pr(px(4.))
             .rounded(theme::r(6.))
-            .flex()
-            .items_center()
-            .gap(px(8.))
+            .row(8.)
             .cursor_pointer()
             .key_stop()
-            .text_size(theme::fs(13.))
-            .line_height(theme::fs(18.))
+            .text(13., 18.)
             .map(|d| match l.on {
                 true => d
                     .bg(theme::picked_bg(p))
@@ -308,8 +300,7 @@ impl RssView {
             })
             .child(
                 div()
-                    .flex_1()
-                    .min_w_0()
+                    .rest()
                     .truncate()
                     .font_weight(if l.unread > 0 { FontWeight::SEMIBOLD } else { FontWeight::NORMAL })
                     .text_color(if l.dim { p.text_3 } else { p.text })
@@ -365,15 +356,13 @@ impl RssView {
         div()
             .debug_selector(|| "rss-ask-remove".into())
             .flex_shrink_0()
-            .flex()
-            .flex_col()
+            .col()
             .gap(px(8.))
             .my(px(4.))
             .p(px(10.))
             .rounded(theme::r(8.))
             .bg(p.red.opacity(0.10))
-            .text_size(theme::fs(12.))
-            .line_height(theme::fs(17.))
+            .text(12., 17.)
             .text_color(p.text)
             .child(L(
                 "Remove this feed and its items? Downloads stay.",
@@ -404,15 +393,12 @@ impl RssView {
         }
         let (hover, press) = (p.raise, press_shade(p.surface, p.raise, p));
         div()
-            .id("rss-add-open")
-            .debug_selector(|| "rss-add-open".into())
+            .named("rss-add-open")
             .flex_shrink_0()
             .h(px((30. * theme::fs(13.).as_f32() / 13.).round()))
             .pl(px(8.))
             .rounded(theme::r(6.))
-            .flex()
-            .items_center()
-            .gap(px(8.))
+            .row(8.)
             .cursor_pointer()
             .key_stop()
             .text_size(theme::fs(13.))
@@ -434,8 +420,7 @@ impl RssView {
         div()
             .debug_selector(|| "rss-add-form".into())
             .flex_shrink_0()
-            .flex()
-            .flex_col()
+            .col()
             .gap(px(8.))
             .on_action(cx.listener(|this, _: &Escape, _, cx| this.cancel_add(cx)))
             .on_action(cx.listener(|this, _: &CloseTop, _, cx| this.cancel_add(cx)))

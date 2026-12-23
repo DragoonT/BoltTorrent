@@ -16,7 +16,7 @@ use crate::{
     api::RssItem,
     format::duration,
     i18n::{L, Lf, count},
-    theme::{self, KeyStop as _, Palette, glyph},
+    theme::{self, KeyStop as _, Words as _, Palette, glyph},
     views::{
         dialogs::{Btn, Size, btn, glyph_el, scroll_thumb, spinner, tip},
         have,
@@ -141,9 +141,7 @@ impl RssView {
         });
         let head = div()
             .flex_shrink_0()
-            .flex()
-            .items_center()
-            .gap(px(8.))
+            .row(8.)
             .h(px(28.))
             .child(
                 div()
@@ -183,8 +181,7 @@ impl RssView {
                 div()
                     .debug_selector(|| "rr-looking".into())
                     .pt(px(8.))
-                    .text_size(theme::fs(12.))
-                    .line_height(theme::fs(17.))
+                    .text(12., 17.)
                     .text_color(p.text_3)
                     .child(L("Asking the source what it has\u{2026}", "Спрашиваем источник, что у него есть\u{2026}")),
             ),
@@ -210,8 +207,7 @@ impl RssView {
             .flex_1()
             .min_h_0()
             .overflow_y_scroll()
-            .flex()
-            .flex_col();
+            .col();
         for (i, x) in items.iter().take(LINES).enumerate() {
             let fate = self.fate(x, cx);
             let (words, color) = match fate {
@@ -229,19 +225,15 @@ impl RssView {
                 div()
                     .debug_selector(move || format!("rr-fit-{i}"))
                     .flex_shrink_0()
-                    .flex()
-                    .items_center()
-                    .gap(px(10.))
+                    .row(10.)
                     .py(px(6.))
                     .border_b_1()
                     .border_color(p.line)
-                    .text_size(theme::fs(12.))
-                    .line_height(theme::fs(16.))
+                    .text(12., 16.)
                     .child(
                         div()
                             .id(("rr-fit-t", i))
-                            .flex_1()
-                            .min_w_0()
+                            .rest()
                             .line_clamp(2)
                             .text_ellipsis()
                             .text_color(if fate == Fate::Now { p.text } else { p.text_2 })
@@ -265,8 +257,7 @@ impl RssView {
             list = list.child(
                 div()
                     .pt(px(4.))
-                    .text_size(theme::fs(12.))
-                    .line_height(theme::fs(17.))
+                    .text(12., 17.)
                     .text_color(p.text_3)
                     .child(match bad {
                         true => L("First put right what is marked red.", "Сначала исправьте отмеченное красным."),
@@ -283,23 +274,20 @@ impl RssView {
             .pt(px(8.))
             .flex()
             .gap(px(8.))
-            .text_size(theme::fs(12.))
-            .line_height(theme::fs(17.))
+            .text(12., 17.)
             .text_color(p.text_3)
             .child(div().pt(px(1.)).child(glyph_el(glyph::REFRESH, 16.)))
-            .child(div().flex_1().min_w_0().child(Lf!(
+            .child(div().rest().child(Lf!(
                 "New ones come by themselves: feeds are checked every {every}.",
                 "Дальше всё само: ленты проверяются раз в {every}.",
             )));
         div()
-            .flex_1()
-            .min_w_0()
+            .rest()
             .min_h_0()
             .pl(px(20.))
             .border_l_1()
             .border_color(p.line)
-            .flex()
-            .flex_col()
+            .col()
             .child(head)
             .children(look)
             .children(many)
@@ -309,8 +297,7 @@ impl RssView {
                     .flex_1()
                     .min_h_0()
                     .mt(px(4.))
-                    .flex()
-                    .flex_col()
+                    .col()
                     .child(list)
                     .children(scroll_thumb(&self.rules_scroll, p.line_2)),
             )

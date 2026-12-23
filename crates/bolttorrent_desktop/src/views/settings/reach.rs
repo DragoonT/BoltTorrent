@@ -151,7 +151,7 @@ impl SettingsView {
         cx: &mut Context<Self>,
     ) -> Option<ui::Row> {
         let IntakeLink::Up { listen_port } = snap.intake_link else { return None };
-        let st = &self.net.view()?.status;
+        let st = &self.net.form.view.as_ref()?.status;
         if s.intake_proxy.is_some() {
             return None;
         }
@@ -215,7 +215,7 @@ impl SettingsView {
     /// Under UPnP / NAT-PMP while it is on: what the router did.
     pub(super) fn router_row(&self, s: &EngineSettings) -> Option<ui::Row> {
         let on = s.intake_upnp && s.intake_proxy.is_none();
-        let st = &self.net.view().filter(|_| on)?.status;
+        let st = &self.net.form.view.as_ref().filter(|_| on)?.status;
         Some(
             ui::Row::new("set-net-router", L("The router", "Роутер"))
                 .hint(router_said(st))

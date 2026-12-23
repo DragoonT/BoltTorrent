@@ -8,6 +8,7 @@ use gpui_kit::{
     prelude::FluentBuilder as _, px, relative,
 };
 
+use crate::theme::Words as _;
 use crate::{
     api::{Kind, Torrent},
     format::{bytes, percent, speed},
@@ -93,9 +94,7 @@ pub fn render<V: 'static>(
         let lk = look_of(t, p);
         chips = chips.child(
             div()
-                .flex()
-                .items_center()
-                .gap(px(5.))
+                .row(5.)
                 .h(px(24.))
                 .px(px(8.))
                 .rounded(theme::r(6.))
@@ -160,16 +159,14 @@ pub fn render<V: 'static>(
     }
 
     div()
-        .id("cl-many")
-        .debug_selector(|| "cl-many".to_owned())
+        .named("cl-many")
         .size_full()
         .overflow_y_scroll()
         .child(
             div()
                 .px(px(16.))
                 .py(px(14.))
-                .flex()
-                .flex_col()
+                .col()
                 .gap(px(12.))
                 .child(
                     div()
@@ -189,9 +186,7 @@ pub fn render<V: 'static>(
                 )
                 .child(
                     div()
-                        .flex()
-                        .items_center()
-                        .gap(px(12.))
+                        .row(12.)
                         .child(
                             div()
                                 .flex_1()
@@ -248,8 +243,7 @@ fn with_words(labels: &[&str; 6], room: f32, window: &mut Window) -> [bool; 6] {
 fn column(facts: &[(&'static str, String)], p: &Palette) -> Div {
     let line = || div().py(px(2.)).whitespace_nowrap();
     div()
-        .flex_1()
-        .min_w_0()
+        .rest()
         .flex()
         .gap(px(12.))
         .child(

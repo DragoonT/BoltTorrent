@@ -122,15 +122,7 @@ impl SettingsView {
             "Each file moves from the folder for unfinished downloads as soon as it's complete and checked; the rest keeps downloading there.",
             "Каждый файл переезжает из папки для недокачанного, как только он скачан и проверен, а остальное докачивается там",
         ))
-        .on_click(cx.listener(|this, _, _, cx| {
-            this.save_disk(cx, |d| d.one_by_one = !d.one_by_one)
-        }))
-        .changed(
-            s.move_completed_files != one_default,
-            cx.listener(move |this, _, _, cx| {
-                this.save_disk(cx, move |d| d.one_by_one = one_default)
-            }),
-        );
+        .flips(s.move_completed_files, one_default, cx, |this, cx, to| this.save_disk(cx, |d| to(&mut d.one_by_one)));
         let parts = self.folder_row(
             "set-parts-folder",
             L("Folder for parts of unchosen files", "Папка для частей невыбранных файлов"),
@@ -162,11 +154,7 @@ impl SettingsView {
             incomplete_suffix = s.incomplete_suffix,
         ))
         .help(Term::QbExt)
-        .on_click(cx.listener(|this, _, _, cx| this.save_disk(cx, |d| d.ext = !d.ext)))
-        .changed(
-            s.incomplete_ext != ext_default,
-            cx.listener(move |this, _, _, cx| this.save_disk(cx, move |d| d.ext = ext_default)),
-        );
+        .flips(s.incomplete_ext, ext_default, cx, |this, cx, to| this.save_disk(cx, |d| to(&mut d.ext)));
         let suffix = self.suffix_row(s, p, window, cx);
         let pre_default = d.preallocate;
         let prealloc = ui::switch_row(
@@ -182,15 +170,7 @@ impl SettingsView {
             "Каждый файл сразу занимает на диске весь свой размер, и место не кончится на середине. Пропущенные файлы места не занимают",
         ))
         .help(Term::Prealloc)
-        .on_click(cx.listener(|this, _, _, cx| {
-            this.save_disk(cx, |d| d.preallocate = !d.preallocate)
-        }))
-        .changed(
-            s.preallocate != pre_default,
-            cx.listener(move |this, _, _, cx| {
-                this.save_disk(cx, move |d| d.preallocate = pre_default)
-            }),
-        );
+        .flips(s.preallocate, pre_default, cx, |this, cx, to| this.save_disk(cx, |d| to(&mut d.preallocate)));
         vec![folder, one_by_one, ext, suffix, parts, prealloc]
     }
 

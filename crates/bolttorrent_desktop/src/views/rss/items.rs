@@ -13,6 +13,7 @@ use super::{
     Menu, Order, RssView, cell, empty_state, feeds::trouble, folder_name, full_date, ibtn,
     in_folder, is_web, more_like::next_words, text_box, text_scale, th, thead, unix_now,
 };
+use crate::theme::Words as _;
 use crate::{
     api::{RssItem, Torrent},
     format::{ago, bytes},
@@ -135,8 +136,7 @@ impl RssView {
                 .mb(px(6.))
                 .rounded(theme::r(8.))
                 .bg(p.amber.opacity(0.12))
-                .text_size(theme::fs(12.))
-                .line_height(theme::fs(17.))
+                .text(12., 17.)
                 .text_color(p.amber)
                 .child(glyph_el(glyph::WARNING, 16.))
                 .child(div().flex_1().min_w(px(200.)).text_color(p.text).child(text))
@@ -161,11 +161,9 @@ impl RssView {
             self.items_table(&rows, &keys, main_w, window, p, cx)
         };
         div()
-            .flex_1()
-            .min_w_0()
+            .rest()
             .min_h_0()
-            .flex()
-            .flex_col()
+            .col()
             .pt(px(8.))
             .child(head)
             .children(note)
@@ -209,13 +207,10 @@ impl RssView {
             .flex_shrink_0()
             .h(px(32.))
             .mb(px(6.))
-            .flex()
-            .items_center()
-            .gap(px(10.))
+            .row(10.)
             .child(
                 div()
-                    .flex_1()
-                    .min_w_0()
+                    .rest()
                     .pl(px(14.))
                     .flex()
                     .items_baseline()
@@ -389,8 +384,7 @@ impl RssView {
                         div()
                             .mt(px(1.))
                             .truncate()
-                            .text_size(theme::fs(12.))
-                            .line_height(theme::fs(16.))
+                            .text(12., 16.)
                             .text_color(p.text_3)
                             .child(under.join(" \u{b7} ")),
                     )
@@ -487,22 +481,19 @@ impl RssView {
             .flex_1()
             .min_h_0()
             .overflow_y_scroll()
-            .flex()
-            .flex_col()
+            .col()
             .child(self.item_lines.list(part, drawn, &self.items_scroll, cx.entity_id()));
         div()
             .flex_1()
             .min_h_0()
-            .flex()
-            .flex_col()
+            .col()
             .child(head)
             .child(
                 div()
                     .relative()
                     .flex_1()
                     .min_h_0()
-                    .flex()
-                    .flex_col()
+                    .col()
                     .child(list)
                     .children(scroll_thumb(&self.items_scroll, p.line_2)),
             )

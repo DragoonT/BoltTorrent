@@ -10,6 +10,7 @@ use gpui_kit::{
     prelude::FluentBuilder as _, px,
 };
 
+use crate::theme::Words as _;
 use crate::{
     api::{Kind, Torrent},
     i18n::{L, Lf},
@@ -148,7 +149,7 @@ impl AddPeersView {
             };
             model.update(cx, |m, cx| {
                 m.ask_add_peers(None, cx);
-                m.toast(text, ToastTone::Ok, None, None, cx);
+                m.say(text, ToastTone::Ok, cx);
             });
         })
         .detach();
@@ -200,11 +201,10 @@ impl Render for AddPeersView {
                     .appearance(false)
                     .bordered(false)
                     .font_family(theme::font_mono())
-                    .text_size(theme::fs(13.))
-                    .line_height(theme::fs(19.))
+                    .text(13., 19.)
                     .h(px(6. * 19. + 16.)),
             );
-        let mut body = div().flex().flex_col().child(field(
+        let mut body = div().col().child(field(
             L("Addresses, one per line", "Адреса, по одному в строке"),
             area,
             &p,

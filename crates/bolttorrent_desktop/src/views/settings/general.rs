@@ -7,11 +7,13 @@
 use std::{rc::Rc, sync::LazyLock};
 
 use gpui_kit::{
-    AsyncApp, Context, Div, ParentElement as _, StatefulInteractiveElement as _, Styled as _,
-    WeakEntity, Window, div, prelude::FluentBuilder as _, px,
+    Context, Div, ParentElement as _, StatefulInteractiveElement as _, Styled as _, Window, div,
+    prelude::FluentBuilder as _, px,
 };
 
 use super::{Load, SettingsView, defaults, help::Term, ui};
+use crate::views::after::After as _;
+use crate::theme::Words as _;
 use crate::{
     api::{AppSettings, Associations, EngineBehaviour, EngineSettings},
     i18n::{L, Lf, Lang, lang},
@@ -428,8 +430,7 @@ impl SettingsView {
             .row(data);
 
         div()
-            .flex()
-            .flex_col()
+            .col()
             .child(interface.build(p))
             .child(startup.build(p))
             .child(self.updates(app, p, cx).build(p))
@@ -457,16 +458,7 @@ impl SettingsView {
     ) -> ui::Row {
         ui::switch_row(id, on, title, p, window, cx)
             .hint(hint)
-            .on_click(cx.listener(move |this, _, _, cx| {
-                this.edit_app(cx, |a| {
-                    let f = flag(a);
-                    *f = !*f;
-                })
-            }))
-            .changed(
-                on != default,
-                cx.listener(move |this, _, _, cx| this.edit_app(cx, |a| *flag(a) = default)),
-            )
+            .flips(on, default, cx, move |this, cx, to| this.edit_app(cx, |a| to(flag(a))))
     }
 
     /// Whether Windows is told that a download came from the internet; it stands with what is
@@ -514,18 +506,7 @@ impl SettingsView {
     ) -> ui::Row {
         ui::switch_row(id, on, title, p, window, cx)
             .hint(hint)
-            .on_click(cx.listener(move |this, _, _, cx| {
-                this.edit_engine_behaviour(cx, |b| {
-                    let f = flag(b);
-                    *f = !*f;
-                })
-            }))
-            .changed(
-                on != default,
-                cx.listener(move |this, _, _, cx| {
-                    this.edit_engine_behaviour(cx, |b| *flag(b) = default)
-                }),
-            )
+            .flips(on, default, cx, move |this, cx, to| this.edit_engine_behaviour(cx, |b| to(flag(b))))
     }
 
     /// The folder of the user's own translations; made now, if nobody needed it before.
@@ -565,20 +546,16 @@ impl SettingsView {
                 cx,
             )
         });
-        cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
-            let got = task.await;
-            let _ = this.update(cx, |this, cx| {
-                if this.load_gen != gen_ {
-                    return;
-                }
-                this.assoc = Some(match got {
-                    Some(a) => Load::Ready(a),
-                    None => Load::Failed,
-                });
-                cx.notify();
+        cx.after(task, move |this, got, cx| {
+            if this.load_gen != gen_ {
+                return;
+            }
+            this.assoc = Some(match got {
+                Some(a) => Load::Ready(a),
+                None => Load::Failed,
             });
-        })
-        .detach();
+            cx.notify();
+        });
     }
 
     /// `FileAssociations`: two switches, shown at once and put back if Windows refuses; while

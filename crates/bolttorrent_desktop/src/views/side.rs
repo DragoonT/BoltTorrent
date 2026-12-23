@@ -11,6 +11,7 @@
 //! The small controls of ui.tsx (`Card`, `Segmented`) are drawn here for now; other regions have
 //! their own until they move into a shared module.
 
+use crate::theme::Words as _;
 use crate::theme::KeyStop as _;
 use std::time::UNIX_EPOCH;
 
@@ -72,8 +73,7 @@ fn shadow(color: u32, y: f32, blur: f32) -> Vec<BoxShadow> {
 /// `.card`: a raised box with a title, an optional icon, and an optional note on the right.
 fn card(title: &str, svg: Option<&'static str>, aside: Option<String>, p: &Palette) -> Div {
     div()
-        .flex()
-        .flex_col()
+        .col()
         .flex_shrink_0()
         .bg(p.bg_2)
         .border_1()
@@ -93,9 +93,7 @@ fn card(title: &str, svg: Option<&'static str>, aside: Option<String>, p: &Palet
                 .mb(px(8.))
                 .child(
                     div()
-                        .flex()
-                        .items_center()
-                        .gap(px(7.))
+                        .row(7.)
                         .when_some(svg, |this, name| {
                             this.child(theme::svg_icon(name, 16., p.text_3))
                         })
@@ -125,8 +123,7 @@ fn card(title: &str, svg: Option<&'static str>, aside: Option<String>, p: &Palet
 fn note(text: impl Into<SharedString>, p: &Palette) -> Div {
     div()
         .mt(px(6.))
-        .text_size(theme::fs(11.5))
-        .line_height(theme::fs(16.))
+        .text(11.5, 16.)
         .text_color(p.text_3)
         .child(text.into())
 }
@@ -166,15 +163,12 @@ fn segmented<T: Copy + PartialEq + 'static>(
         let button = div()
             .id(SharedString::from(format!("{id}-{i}")))
             .flex_auto()
-            .flex()
-            .items_center()
-            .justify_center()
+            .middle()
             .gap(px(6.))
             .px(px(5.))
             .py(px(5.))
             .rounded(theme::r(6.))
-            .text_size(theme::fs(13.))
-            .line_height(theme::fs(18.))
+            .text(13., 18.)
             .font_weight(FontWeight::MEDIUM)
             .whitespace_nowrap()
             .text_color(if on { p.text } else { p.text_2 })
@@ -292,8 +286,7 @@ impl SideView {
                 .min_h_0()
                 .overflow_y_scroll()
                 .mx(px(-6.))
-                .flex()
-                .flex_col();
+                .col();
             for (i, r) in rows.into_iter().enumerate() {
                 list = list.child(self.journal_row(i, r, p, cx));
             }
@@ -301,8 +294,7 @@ impl SideView {
                 .relative()
                 .flex_1()
                 .min_h_0()
-                .flex()
-                .flex_col()
+                .col()
                 .child(list)
                 .children(crate::views::dialogs::scroll_thumb(
                     &self.journal_scroll,
@@ -352,17 +344,14 @@ impl SideView {
             .px(px(6.))
             .py(px(4.))
             .rounded(theme::r(6.))
-            .text_size(theme::fs(12.))
-            .line_height(theme::fs(17.))
+            .text(12., 17.)
             .text_color(p.text_2)
             .child(
                 div()
                     .w(px(12.))
                     .h(px(17.))
                     .flex_shrink_0()
-                    .flex()
-                    .items_center()
-                    .justify_center()
+                    .middle()
                     .child(theme::svg_icon(dot_svg, 12., dot)),
             )
             .child(
@@ -373,7 +362,7 @@ impl SideView {
                     .whitespace_nowrap()
                     .child(journal_time(r.at_unix, now_unix())),
             )
-            .child(div().flex_1().min_w_0().child(text))
+            .child(div().rest().child(text))
             .map(|this| match r.hash {
                 Some(hash) => this
                     .cursor_pointer()
@@ -439,8 +428,7 @@ impl SideView {
         div()
             .flex_1()
             .min_h_0()
-            .flex()
-            .flex_col()
+            .col()
             .gap(px(8.))
             .child(
                 card(
@@ -452,8 +440,7 @@ impl SideView {
                 .child(
                     div()
                         .min_h(px(108.))
-                        .flex()
-                        .flex_col()
+                        .col()
                         .child(self.heatmap.clone()),
                 ),
             )
@@ -582,8 +569,7 @@ impl SideView {
             .relative()
             .flex_1()
             .min_h_0()
-            .flex()
-            .flex_col()
+            .col()
             .child(
                 div()
                     .id("side")
@@ -595,8 +581,7 @@ impl SideView {
                     .child(
                         div()
                             .min_h_full()
-                            .flex()
-                            .flex_col()
+                            .col()
                             .gap(px(8.))
                             .when(!in_tile, |d| {
                                 d.child(
@@ -637,24 +622,20 @@ impl SideView {
     fn rules(&self, at_once: u32, limit: Option<f32>, p: &Palette, cx: &mut Context<Self>) -> AnyElement {
         let (hover, press) = (p.text, p.raise_2);
         div()
-            .id("side-rules")
-            .debug_selector(|| "side-rules".into())
+            .named("side-rules")
             .flex_shrink_0()
             .px(px(14.))
             .py(px(6.))
             .rounded(theme::r(8.))
-            .flex()
-            .items_center()
-            .gap(px(7.))
-            .text_size(theme::fs(12.))
-            .line_height(theme::fs(17.))
+            .row(7.)
+            .text(12., 17.)
             .text_color(p.text_3)
             .cursor_pointer()
             .key_stop()
             .hover(move |s| s.text_color(hover))
             .active(move |s| s.bg(press))
             .child(theme::svg_icon_inherit("list-ordered", 16.))
-            .child(div().flex_1().min_w_0().child(rules_line(at_once, limit)))
+            .child(div().rest().child(rules_line(at_once, limit)))
             .child(theme::svg_icon_inherit("chevron-right", 12.))
             .tooltip(tip(L(
                 "The rules for new downloads. Click to change them",
@@ -674,7 +655,7 @@ impl SideView {
         let now = now_unix();
         let hover = p.raise_2;
         let press = anim::pressed(hover, p.text);
-        let mut rows = div().mx(px(-6.)).flex().flex_col();
+        let mut rows = div().mx(px(-6.)).col();
         for (i, t) in list.into_iter().enumerate() {
             let when = t.finished.map(|f| ago(f, now)).unwrap_or_default();
             let hint = format!("{}\n{when}\n{}", t.name, L("Open folder", "Открыть папку"));
@@ -686,11 +667,8 @@ impl SideView {
                     .px(px(6.))
                     .py(px(5.))
                     .rounded(theme::r(6.))
-                    .flex()
-                    .items_center()
-                    .gap(px(8.))
-                    .text_size(theme::fs(13.))
-                    .line_height(theme::fs(18.))
+                    .row(8.)
+                    .text(13., 18.)
                     .cursor_pointer()
                     .key_stop()
                     .hover(move |s| s.bg(hover))
@@ -698,8 +676,7 @@ impl SideView {
                     .child(theme::icon(content_glyph(t.content), 16., p.text_3))
                     .child(
                         div()
-                            .flex_1()
-                            .min_w_0()
+                            .rest()
                             .truncate()
                             .font_weight(FontWeight::MEDIUM)
                             .text_color(p.text)
@@ -768,15 +745,14 @@ impl Render for SideView {
                 self.intake(&p, list_w, cx)
             }
         };
-        let body = div().flex_1().min_h_0().flex().flex_col().child(body);
+        let body = div().flex_1().min_h_0().col().child(body);
         div()
             .debug_selector(|| "side-column".into())
             .w(px(width))
             .flex_shrink_0()
             .h_full()
             .min_h_0()
-            .flex()
-            .flex_col()
+            .col()
             .child(body)
     }
 }

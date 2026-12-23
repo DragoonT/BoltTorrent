@@ -4,7 +4,7 @@
 //! opens it at the start. What is shown is chosen in `stats::shelf`, the trophies play on
 //! `stats::stage`, the rules live in bolttorrent_services.
 
-use crate::theme::KeyStop as _;
+use crate::theme::{KeyStop as _, Words as _};
 use std::{cell::Cell, rc::Rc};
 
 use gpui_kit::{
@@ -131,10 +131,7 @@ impl Page<'_> {
             .on_click(self.opens(at))
             .child(
                 canvas(move |b, _, _| note.set(b), |_, _, _, _| {})
-                    .absolute()
-                    .top_0()
-                    .left_0()
-                    .size_full(),
+                    .cover(),
             )
     }
 
@@ -151,7 +148,7 @@ impl Page<'_> {
             None => kicker.join(" · "),
         };
         let line = |size: f32, height: f32| {
-            div().text_size(theme::fs(size)).line_height(theme::fs(height))
+            div().text(size, height)
         };
         let foot = match (next, s.earned_unix) {
             (Some(a), _) => line(12.5, 17.)
@@ -174,9 +171,8 @@ impl Page<'_> {
             .child(stage.slots.slot(stage.large, s.award, dress, plan.large))
             .child(
                 div()
-                    .map(|d| if plan.under { d.flex_1().min_w_0() } else { d.w(px(plan.words)).flex_shrink_0() })
-                    .flex()
-                    .flex_col()
+                    .map(|d| if plan.under { d.rest() } else { d.w(px(plan.words)).flex_shrink_0() })
+                    .col()
                     .gap(px(4.))
                     .child(
                         line(12., 16.)
@@ -253,10 +249,8 @@ impl Page<'_> {
 type Foot = Rc<Cell<Bounds<Pixels>>>;
 
 fn cell(d: Stateful<Div>) -> Stateful<Div> {
-    d.flex_1()
-        .min_w_0()
-        .flex()
-        .flex_col()
+    d.rest()
+        .col()
         .items_center()
         .gap(px(5.))
         .p(px(PAD))
@@ -269,11 +263,9 @@ fn words(name: &'static str, foot: String, ahead: bool, skin: &Skin) -> Div {
     let (name_ink, foot_ink) = if ahead { (p.text_2, p.text) } else { (p.text, p.text_3) };
     div()
         .w_full()
-        .flex()
-        .flex_col()
+        .col()
         .gap(px(1.))
-        .text_size(theme::fs(12.))
-        .line_height(theme::fs(15.))
+        .text(12., 15.)
         .child(div().font_weight(FontWeight::SEMIBOLD).text_color(name_ink).child(name))
         .child(
             skin.tnum()
@@ -293,8 +285,7 @@ fn says(
         let p = theme::colors(cx);
         div()
             .max_w(super::ui::em(12., 22.))
-            .flex()
-            .flex_col()
+            .col()
             .gap(px(2.))
             .child(rule.clone())
             .children(more.iter().map(|m| div().text_color(p.text_2).child(m.clone())))
@@ -309,8 +300,7 @@ pub(super) fn card(page: &Page, skin: &Skin, cx: &gpui_kit::App) -> Div {
 
     let (lit, press) = (accent(p), p.raise_3);
     let all = div()
-        .id("stats-ach-all")
-        .debug_selector(|| "stats-ach-all".to_owned())
+        .named("stats-ach-all")
         .px(px(8.))
         .py(px(3.))
         .mr(px(-8.))
@@ -353,14 +343,12 @@ pub(super) fn card(page: &Page, skin: &Skin, cx: &gpui_kit::App) -> Div {
             .flex_grow(cells.len() as f32)
             .flex_basis(px(0.))
             .min_w_0()
-            .flex()
-            .flex_col()
+            .col()
             .gap(px(2.))
             .child(
                 div()
                     .px(px(PAD))
-                    .text_size(theme::fs(11.5))
-                    .line_height(theme::fs(15.))
+                    .text(11.5, 15.)
                     .text_color(p.text_3)
                     .child(label),
             )
@@ -376,7 +364,7 @@ pub(super) fn card(page: &Page, skin: &Skin, cx: &gpui_kit::App) -> Div {
         .items_start()
         .gap(px(GROUPS))
         // On a line of its own its words begin under the title.
-        .map(|d| if plan.under { d.w_full().ml(px(-PAD)) } else { d.flex_1().min_w_0() })
+        .map(|d| if plan.under { d.w_full().ml(px(-PAD)) } else { d.rest() })
         .when(!earned.is_empty(), |d| d.child(group(L("Earlier", "Раньше"), earned)))
         .when(!next.is_empty(), |d| d.child(group(L("Ahead", "Впереди"), next)));
     skin.panel()

@@ -8,6 +8,7 @@ use gpui_kit::{
 };
 
 use super::{Key, Num, SettingsView, defaults, ui};
+use crate::theme::Words as _;
 use crate::{
     api::{AppSettings, EngineSettings},
     format::{speed, weekday_short},
@@ -125,8 +126,7 @@ impl SettingsView {
             .rows(self.rate_rules(s, p, window, cx));
 
         div()
-            .flex()
-            .flex_col()
+            .col()
             .child(global.build(p))
             .child(quiet.build(p))
             .child(schedule.build(p))
@@ -170,16 +170,7 @@ impl SettingsView {
             ),
         ))
         .keywords("calendar hours календарь часы")
-        .on_click(cx.listener(|this, _, _, cx| {
-            this.edit_app(cx, |a| a.schedule.enabled = !a.schedule.enabled)
-        }))
-        .changed(
-            on != d.enabled,
-            cx.listener(|this, _, _, cx| {
-                let d = defaults::window().schedule.enabled;
-                this.edit_app(cx, move |a| a.schedule.enabled = d)
-            }),
-        );
+        .flips(on, d.enabled, cx, |this, cx, to| this.edit_app(cx, |a| to(&mut a.schedule.enabled)));
 
         // ---- the time of day ----------------------------------------------------------------
         let (from, from_err, from_focus) = self.time_box(Key::SchFrom, &s.from, !on, p, window, cx);
@@ -206,9 +197,7 @@ impl SettingsView {
             .focus_on_label(from_focus)
             .control(
                 div()
-                    .flex()
-                    .items_center()
-                    .gap(px(8.))
+                    .row(8.)
                     .child(from)
                     .child(dash)
                     .child(to),

@@ -20,6 +20,7 @@ use gpui_kit::{
 
 use bolttorrent_core::MonthGiven;
 
+use crate::theme::Words as _;
 use crate::{
     api::Torrent,
     format,
@@ -377,7 +378,7 @@ impl StatsView {
             .debug_selector(|| "stats-months".into())
             .child(menu)
             .when(!live, |d| {
-                d.child(div().id("stats-months-gone").absolute().top_0().left_0().size_full().occlude())
+                d.child(div().id("stats-months-gone").cover().occlude())
             });
         Some(
             deferred(
@@ -399,12 +400,10 @@ fn fact(label: &'static str, main: AnyElement, note: Div, skin: &Skin) -> Div {
         .flex_1()
         .flex_basis(px(0.))
         .min_w_0()
-        .flex()
-        .flex_col()
+        .col()
         .child(
             div()
-                .text_size(theme::fs(11.5))
-                .line_height(theme::fs(16.))
+                .text(11.5, 16.)
                 .text_color(p.text_3)
                 .whitespace_nowrap()
                 .child(label),
@@ -412,8 +411,7 @@ fn fact(label: &'static str, main: AnyElement, note: Div, skin: &Skin) -> Div {
         .child(main)
         .child(
             note.min_h(theme::fs(15.))
-                .text_size(theme::fs(11.5))
-                .line_height(theme::fs(15.))
+                .text(11.5, 15.)
                 .text_color(p.text_2),
         )
 }
@@ -472,16 +470,14 @@ fn bars(f: &Facts, skin: &Skin) -> Div {
     };
     div()
         .flex_1()
-        .flex()
-        .flex_col()
+        .col()
         .gap(px(4.))
         .child(div().flex_1().min_h(px(40.)).child(picture))
         .child(
             div()
                 .relative()
                 .h(theme::fs(13.))
-                .text_size(theme::fs(10.5))
-                .line_height(theme::fs(13.))
+                .text(10.5, 13.)
                 .children(marks.into_iter().map(|i| {
                     number(i, if busy == Some(i) { p.text_2 } else { p.text_3 })
                 })),
@@ -513,9 +509,7 @@ pub fn tile(
             .h(theme::fs(22.))
             .px(px(7.))
             .rounded(theme::r(6.))
-            .flex()
-            .items_center()
-            .gap(px(4.))
+            .row(4.)
             .text_size(theme::fs(12.))
             .text_color(p.text_2)
             .whitespace_nowrap()
@@ -527,7 +521,7 @@ pub fn tile(
     let at = this.month.at.clone();
     let several = all.len() > 1;
     let which = word("stats-month")
-        .child(canvas(move |b, _, _| at.set(b), |_, (), _, _| {}).absolute().top_0().left_0().size_full())
+        .child(canvas(move |b, _, _| at.set(b), |_, (), _, _| {}).cover())
         .child(title(month))
         .when(several, |d| {
             d.child(theme::svg_icon_inherit("chevron-down", 12.)).on_click(cx.listener(
@@ -560,9 +554,7 @@ pub fn tile(
         f.from.map(|from| Lf!("since {day}", "с {day}", day = format::day_month(from)))
     };
     let title = div()
-        .flex()
-        .items_center()
-        .gap(px(4.))
+        .row(4.)
         .child(
             div()
                 .text_size(theme::fs(12.5))
@@ -583,8 +575,7 @@ pub fn tile(
             .whitespace_nowrap()
             .child(
                 div()
-                    .text_size(theme::fs(22.))
-                    .line_height(theme::fs(30.))
+                    .text(22., 30.)
                     .font_family(theme::font_display())
                     .font_weight(FontWeight::SEMIBOLD)
                     .text_color(p.text)
@@ -610,13 +601,10 @@ pub fn tile(
         div()
             .id(id)
             .h(theme::fs(22.))
-            .text_size(theme::fs(14.))
-            .line_height(theme::fs(22.))
+            .text(14., 22.)
             .font_weight(FontWeight::SEMIBOLD)
             .text_color(if blank { p.faint } else { p.text })
-            .whitespace_nowrap()
-            .overflow_hidden()
-            .text_ellipsis()
+            .truncate()
             .child(text.clone())
             .when(!blank, |d| d.tooltip(tip(text)))
             .into_any_element()
@@ -641,8 +629,7 @@ pub fn tile(
                 div()
                     .mt(px(4.))
                     .flex_1()
-                    .flex()
-                    .flex_col()
+                    .col()
                     .gap(px(12.))
                     .child(pair(
                         fact(L("Sent", "Отдано"), figure(f.up), changed(f.sent(), f.up, true), skin),

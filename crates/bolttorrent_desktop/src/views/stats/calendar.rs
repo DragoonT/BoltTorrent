@@ -11,6 +11,7 @@ use gpui_kit::{
     Styled as _, canvas, div, prelude::FluentBuilder as _, px,
 };
 
+use crate::theme::Words as _;
 use crate::{
     format,
     i18n::{L, Lf},
@@ -156,8 +157,7 @@ fn months_body(a: &CalendarArgs, first: NaiveDate, n: usize, skin: &Skin) -> Div
     let pad = if n == 1 { 6. } else { 0. };
     let cell = |m: NaiveDate, i: u64| {
         let base = div()
-            .flex_1()
-            .min_w_0()
+            .rest()
             .h_full()
             .rounded(theme::r(if skin.classic { 3. } else { 5. }));
         let date = (m + Days::new(i)) - Days::new(lead(m));
@@ -182,8 +182,7 @@ fn months_body(a: &CalendarArgs, first: NaiveDate, n: usize, skin: &Skin) -> Div
             .gap(px(4.))
             .when(n > 1, |d| d.justify_center())
             .bg(fill)
-            .text_size(theme::fs(10.5))
-            .line_height(theme::fs(13.))
+            .text(10.5, 13.)
             .whitespace_nowrap()
             .overflow_hidden()
             .text_color(match v {
@@ -211,16 +210,13 @@ fn months_body(a: &CalendarArgs, first: NaiveDate, n: usize, skin: &Skin) -> Div
         .gap(px(24.))
         .children(starts.iter().map(|&m| {
             div()
-                .flex_1()
-                .min_w_0()
-                .flex()
-                .flex_col()
+                .rest()
+                .col()
                 .gap(px(3.))
                 .child(
                     div()
                         .flex()
-                        .text_size(theme::fs(10.5))
-                        .line_height(theme::fs(15.))
+                        .text(10.5, 15.)
                         .text_color(p.text_3)
                         .when(n > 1, |d| d.child(month_name(m)))
                         // One month has the room to name its weekdays.
@@ -249,16 +245,13 @@ pub fn shades(said: String, ink: Hsla, skin: &Skin) -> Div {
     let p = &skin.p;
     let shade = |c: Hsla| div().size(px(10.)).rounded(px(3.)).bg(c);
     div()
-        .flex()
-        .items_center()
-        .gap(px(4.))
+        .row(4.)
         .text_size(theme::fs(11.))
         .text_color(p.text_3)
         .whitespace_nowrap()
         .child(
             div()
-                .flex_1()
-                .min_w_0()
+                .rest()
                 .overflow_hidden()
                 .text_ellipsis()
                 .text_color(p.text_2)
@@ -409,8 +402,7 @@ fn year_body(a: &CalendarArgs, skin: &Skin, cx: &mut Context<StatsView>) -> Div 
     let foot = shades(said, ink, skin).mt_auto();
     div()
         .flex_1()
-        .flex()
-        .flex_col()
+        .col()
         .gap(px(5.))
         .child(
             div()
@@ -424,8 +416,7 @@ fn year_body(a: &CalendarArgs, skin: &Skin, cx: &mut Context<StatsView>) -> Div 
             div()
                 .relative()
                 .h(theme::fs(14.))
-                .text_size(theme::fs(10.5))
-                .line_height(theme::fs(14.))
+                .text(10.5, 14.)
                 .text_color(p.text_3)
                 .children(months),
         )

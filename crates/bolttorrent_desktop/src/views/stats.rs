@@ -25,7 +25,7 @@ mod stage;
 mod tiles;
 mod ui;
 
-use crate::theme::KeyStop as _;
+use crate::theme::{KeyStop as _, Words as _};
 use std::{cell::Cell, rc::Rc};
 
 use chrono::{Days, NaiveDate, Timelike as _};
@@ -155,8 +155,7 @@ fn figure_tile(
                     .overflow_hidden()
                     .line_clamp(3)
                     .text_ellipsis()
-                    .text_size(theme::fs(11.))
-                    .line_height(theme::fs(14.5))
+                    .text(11., 14.5)
                     .tooltip(crate::views::dialogs::tip(whole))
                     .child(words),
             )
@@ -333,7 +332,7 @@ impl StatsView {
             model.update(cx, |m, cx| match written {
                 Ok(()) => {
                     let text = Lf!("Saved: {shown}", "Сохранено: {shown}");
-                    m.toast(text, ToastTone::Ok, None, None, cx);
+                    m.say(text, ToastTone::Ok, cx);
                 }
                 Err(e) => m.failed(what, &e.into(), cx),
             });
@@ -413,9 +412,7 @@ impl StatsView {
             .h(px(32.))
             .when(words, |d| d.px(px(12.)))
             .when(!words, |d| d.w(px(32.)).justify_center())
-            .flex()
-            .items_center()
-            .gap(px(7.))
+            .row(7.)
             .rounded(theme::r(radius + 2.))
             .border_1()
             .border_color(p.line_2)
@@ -449,13 +446,10 @@ impl StatsView {
                 div()
                     .flex_1()
                     .flex_basis(px(if words { words_need } else { icon_need } * k - 20.))
-                    .flex()
-                    .items_center()
-                    .gap(px(12.))
+                    .row(12.)
                     .child(
                         div()
-                            .flex_1()
-                            .min_w_0()
+                            .rest()
                             .overflow_hidden()
                             .text_ellipsis()
                             .text_size(theme::fs(12.))
@@ -734,8 +728,7 @@ fn wrap_at(px: f32) -> Pixels {
 /// A panel's share of a row: it grows from `basis` and wraps below it.
 fn cell(basis: f32, grow: f32, child: Div) -> Div {
     div()
-        .flex()
-        .flex_col()
+        .col()
         .flex_grow(grow)
         .flex_shrink(1.)
         .flex_basis(wrap_at(basis))
@@ -933,8 +926,7 @@ impl Render for StatsView {
             .flex_1()
             .min_h_0()
             .overflow_y_scroll()
-            .flex()
-            .flex_col()
+            .col()
             .gap(px(10.))
             .p(px(12.))
             .child(toolbar);
@@ -949,8 +941,7 @@ impl Render for StatsView {
                 .relative()
                 .size_full()
                 .min_h_0()
-                .flex()
-                .flex_col()
+                .col()
                 .child(page)
                 .children(thumb)
         };
@@ -1082,9 +1073,7 @@ fn intro(skin: &Skin, model: &Entity<AppModel>, docked: bool) -> Div {
         .mt(px(6.))
         .h(px(30.))
         .px(px(12.))
-        .flex()
-        .items_center()
-        .gap(px(7.))
+        .row(7.)
         .rounded(theme::r(if skin.classic { 8. } else { 11. }))
         .border_1()
         .border_color(p.line_2)
@@ -1113,10 +1102,8 @@ fn intro(skin: &Skin, model: &Entity<AppModel>, docked: bool) -> Div {
             }
         });
     div()
-        .flex_1()
-        .min_w_0()
-        .flex()
-        .flex_col()
+        .rest()
+        .col()
         .items_center()
         .justify_center()
         .gap(px(4.))
@@ -1136,8 +1123,7 @@ fn intro(skin: &Skin, model: &Entity<AppModel>, docked: bool) -> Div {
             div()
                 .w_full()
                 .max_w(px(620.))
-                .text_size(theme::fs(12.))
-                .line_height(theme::fs(18.))
+                .text(12., 18.)
                 .text_color(p.text_2)
                 .child(L(
                     "BoltTorrent counts what is sent and received every day and every hour. Add a torrent: the first numbers come within a minute, the records and the hours of the week fill in over the days.",

@@ -12,6 +12,8 @@ use gpui_kit::{
     prelude::FluentBuilder as _, px,
 };
 
+use crate::views::after::After as _;
+use crate::theme::Words as _;
 use crate::{
     api::{RemoteAdd, RemoteAdded, RemoteFault},
     i18n::{L, Lf},
@@ -206,31 +208,27 @@ impl RemoteScreen {
         self.add.busy = true;
         self.add.fault = None;
         let (run, call) = (self.run, self.api.add(server.id, req));
-        cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
-            let got = call.await;
-            let _ = this.update(cx, |this, cx| {
-                this.add.busy = false;
-                if this.run != run {
-                    return;
-                }
-                match got {
-                    Ok(n) => {
-                        if matches!(this.ask, Some(Ask::Add)) {
-                            this.close_ask(cx);
-                        }
-                        this.add.files.clear();
-                        this.said_added(n, &server.name, cx);
-                        this.refresh_now(cx);
+        cx.after(call, move |this, got, cx| {
+            this.add.busy = false;
+            if this.run != run {
+                return;
+            }
+            match got {
+                Ok(n) => {
+                    if matches!(this.ask, Some(Ask::Add)) {
+                        this.close_ask(cx);
                     }
-                    Err(f) if f.ends_session() => this.thrown_out(f, cx),
-                    // Closed meanwhile: the word goes to a note.
-                    Err(f) if !matches!(this.ask, Some(Ask::Add)) => this.failed(f, cx),
-                    Err(f) => this.add.fault = Some(f),
+                    this.add.files.clear();
+                    this.said_added(n, &server.name, cx);
+                    this.refresh_now(cx);
                 }
-                cx.notify();
-            });
-        })
-        .detach();
+                Err(f) if f.ends_session() => this.thrown_out(f, cx),
+                // Closed meanwhile: the word goes to a note.
+                Err(f) if !matches!(this.ask, Some(Ask::Add)) => this.failed(f, cx),
+                Err(f) => this.add.fault = Some(f),
+            }
+            cx.notify();
+        });
         cx.notify();
     }
 
@@ -279,11 +277,10 @@ impl RemoteScreen {
                     .appearance(false)
                     .bordered(false)
                     .font_family(theme::font_mono())
-                    .text_size(theme::fs(12.5))
-                    .line_height(theme::fs(19.))
+                    .text(12.5, 19.)
                     .h(px(4. * 19. + 16.)),
             );
-        let mut files = div().mt(px(10.)).flex().flex_col().gap(px(4.));
+        let mut files = div().mt(px(10.)).col().gap(px(4.));
         for (i, f) in self.add.files.iter().enumerate().take(40) {
             let name = f.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
             files = files.child(
@@ -291,14 +288,12 @@ impl RemoteScreen {
                     .h(px(30.))
                     .pl(px(10.))
                     .pr(px(2.))
-                    .flex()
-                    .items_center()
-                    .gap(px(8.))
+                    .row(8.)
                     .rounded(theme::r(8.))
                     .bg(p.raise_2)
                     .text_size(theme::fs(12.5))
                     .child(theme::svg_icon("file", 16., p.text_3))
-                    .child(div().flex_1().min_w_0().truncate().child(name))
+                    .child(div().rest().truncate().child(name))
                     .child(
                         quiet_icon(SharedString::from(format!("rq-file-out-{i}")), theme::glyph::CLOSE, p)
                             .on_click(cx.listener(move |this, _, _, cx| {
@@ -366,8 +361,7 @@ impl RemoteScreen {
                     this.submit_add(cx);
                 }
             }))
-            .flex()
-            .flex_col()
+            .col()
             .pb(px(12.))
             .child(field(L("Links, one per line", "Ссылки, по одной в строке"), paper, p))
             .when_some(self.add.bad.clone(), |d, e| d.child(field_err(e, p)))
@@ -397,8 +391,7 @@ impl RemoteScreen {
             .child(
                 div()
                     .mt(px(14.))
-                    .flex()
-                    .flex_col()
+                    .col()
                     .items_start()
                     .gap(px(8.))
                     .child(tick(

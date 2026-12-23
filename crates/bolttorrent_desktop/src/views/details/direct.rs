@@ -12,6 +12,7 @@ use super::{
     facts::{self, Fact},
     panel::{added_words, ib, line, mono, row, rows, sec},
 };
+use crate::theme::Words as _;
 use crate::{
     api::{DirectRow, StateName, Torrent},
     format::{ago, bytes, percent, speed},
@@ -49,7 +50,7 @@ impl DetailsView {
         window: &Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let mut body = div().px(px(16.)).pt(px(14.)).pb(px(18.)).flex().flex_col();
+        let mut body = div().px(px(16.)).pt(px(14.)).pb(px(18.)).col();
         let mut top = 0.;
         if let Some(said) = self.file_trouble(t, d, p) {
             body = body.child(said.mb(px(14.)));
@@ -97,8 +98,7 @@ impl DetailsView {
                 .px(px(12.))
                 .rounded(theme::r(10.))
                 .bg(ink.opacity(0.1))
-                .text_size(theme::fs(12.5))
-                .line_height(theme::fs(17.))
+                .text(12.5, 17.)
                 .text_color(ink)
                 .child(title),
         )
@@ -163,15 +163,14 @@ impl DetailsView {
             .items_center()
             .gap(px(facts::GAP))
             .child(div().w(px(label)).flex_shrink_0().text_color(p.text_3).child(L("Progress", "Прогресс")))
-            .child(div().flex_1().min_w_0().child(
+            .child(div().rest().child(
                 meters::meter(have_of(t) as f32, 6., if t.finished { p.green } else { p.blue }, p.piece_miss).w_full(),
             ))
             .child(div().flex_shrink_0().font_features(theme::tnum()).child(share));
         div()
             .px(px(16.))
             .pt(px(12.))
-            .flex()
-            .flex_col()
+            .col()
             .gap(px(12.))
             .children(self.file_trouble(t, d, p))
             .child(bar)

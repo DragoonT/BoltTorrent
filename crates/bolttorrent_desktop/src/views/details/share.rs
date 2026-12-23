@@ -14,6 +14,7 @@ use gpui_kit::{
     prelude::FluentBuilder as _, px,
 };
 
+use crate::theme::Words as _;
 use crate::{
     api::{Category, EngineSettings, Kind, LimitChoice, SeedLimits, ShareAction, Torrent},
     format::decimal,
@@ -666,8 +667,7 @@ impl DetailsView {
             }
         }
         div()
-            .flex()
-            .flex_col()
+            .col()
             .gap(px(5.))
             .py(px(7.))
             .border_b_1()
@@ -675,9 +675,7 @@ impl DetailsView {
             .child(
                 div()
                     .debug_selector(move || format!("to-share-{id}-label"))
-                    .flex()
-                    .items_center()
-                    .gap(px(4.))
+                    .row(4.)
                     .text_size(crate::theme::fs(12.5))
                     .text_color(p.text_2)
                     .child(label.to_owned())
@@ -796,8 +794,7 @@ impl DetailsView {
             cx,
         );
         div()
-            .flex()
-            .flex_col()
+            .col()
             .gap(px(5.))
             .py(px(7.))
             .border_b_1()

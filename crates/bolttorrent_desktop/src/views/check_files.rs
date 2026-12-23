@@ -7,6 +7,7 @@ use std::rc::Rc;
 
 use gpui_kit::{AsyncApp, Context, WeakEntity};
 
+use crate::views::after::After as _;
 use crate::{
     api::{CutFiles, FileFound, FileVerdict, FilesCheckEnd, FilesChecked, Kind, StateName, Torrent},
     format::{bytes, count, percent},
@@ -243,11 +244,7 @@ pub fn start(m: &mut AppModel, hash: String, files: Vec<Named>, cx: &mut Context
     }
     let call = m.backend().check_files(&hash, files.iter().map(|(i, _)| *i).collect());
     let task = m.act(failed(), call, cx);
-    cx.spawn(async move |this: WeakEntity<AppModel>, cx: &mut AsyncApp| {
-        let Some(done) = task.await else { return };
-        let _ = this.update(cx, |m, cx| tell(m, &hash, &files, &done, cx));
-    })
-    .detach();
+    cx.after_ok(task, move |m, done, cx| tell(m, &hash, &files, &done, cx));
 }
 
 /// Says what a check found.
@@ -267,10 +264,7 @@ pub(crate) fn tell(
     let longer = longer(done, &|i| name(i).unwrap_or_default());
     let cut = (!longer.is_empty() && m.torrent(hash).is_some_and(|t| t.kind == Kind::Intake)).then(|| {
         let hash = hash.to_owned();
-        ToastAction {
-            label: L("Cut off…", "Отрезать…").to_owned(),
-            run: Rc::new(move |m, cx| ask_cut(m, hash.clone(), longer.clone(), cx)),
-        }
+        ToastAction::new(L("Cut off…", "Отрезать…"), move |m, cx| ask_cut(m, hash.clone(), longer.clone(), cx))
     });
     let secs = cut.is_some().then_some(STANDS);
     m.toast(text, tone, secs, cut, cx);
@@ -336,7 +330,7 @@ pub fn ask_cut(m: &mut AppModel, hash: String, files: Vec<Longer>, cx: &mut Cont
         cx.spawn(async move |this: WeakEntity<AppModel>, cx: &mut AsyncApp| {
             let Some(done) = task.await else { return };
             let (text, tone) = cut_words(&done);
-            let _ = this.update(cx, |m, cx| m.toast(text, tone, None, None, cx));
+            let _ = this.update(cx, |m, cx| m.say(text, tone, cx));
         })
         .detach();
     });

@@ -1,7 +1,7 @@
 //! What the Statistics screen is built of, in either look: Tablo's tiles with big figures and
 //! the one lime accent, or Classic's calm panels with Air green and Intake blue.
 
-use crate::theme::KeyStop as _;
+use crate::theme::{KeyStop as _, Words as _};
 use std::{
     cell::{Cell, RefCell},
     rc::Rc,
@@ -94,10 +94,7 @@ impl Pill {
 /// A canvas over its parent that notes the parent's box each frame.
 fn measure(note: impl Fn(Bounds<Pixels>) + 'static) -> impl IntoElement {
     canvas(move |b, _, _| note(b), |_, _, _, _| {})
-        .absolute()
-        .top_0()
-        .left_0()
-        .size_full()
+        .cover()
 }
 
 /// The colours and measures of one look.
@@ -154,8 +151,7 @@ impl Skin {
             let p = &self.p;
             div()
                 .relative()
-                .flex()
-                .flex_col()
+                .col()
                 .gap(px(6.))
                 .px(px(14.))
                 .py(px(12.))
@@ -189,8 +185,7 @@ impl Skin {
         // Its line begins with nothing, so words wider than the room wrap to the next one, out of
         // sight.
         let caption = div()
-            .flex_1()
-            .min_w_0()
+            .rest()
             .h(line)
             .line_height(line)
             .overflow_hidden()
@@ -222,14 +217,11 @@ impl Skin {
     pub fn empty(&self, text: &str) -> Div {
         div()
             .flex_1()
-            .flex()
-            .items_center()
-            .justify_center()
+            .middle()
             .text_center()
             .px(px(16.))
             .py(px(10.))
-            .text_size(theme::fs(12.))
-            .line_height(theme::fs(17.))
+            .text(12., 17.)
             .text_color(self.p.text_2)
             .child(text.to_owned())
     }
@@ -271,9 +263,7 @@ impl Skin {
     /// A square of colour and a word: a legend.
     pub fn key(&self, color: Hsla, label: &str) -> Div {
         div()
-            .flex()
-            .items_center()
-            .gap(px(5.))
+            .row(5.)
             .text_size(theme::fs(11.5))
             .text_color(self.p.text_2)
             .whitespace_nowrap()
@@ -436,9 +426,7 @@ pub fn segmented(
 pub fn stat_row(label: &str, value: String, note: String, skin: &Skin) -> Div {
     let p = &skin.p;
     div()
-        .flex()
-        .items_center()
-        .gap(px(10.))
+        .row(10.)
         .min_h(px(26.))
         .text_size(theme::fs(12.))
         .child(
@@ -452,8 +440,7 @@ pub fn stat_row(label: &str, value: String, note: String, skin: &Skin) -> Div {
         )
         .child(
             div()
-                .flex_1()
-                .min_w_0()
+                .rest()
                 .line_clamp(2)
                 .text_ellipsis()
                 .text_color(p.text_2)
@@ -475,8 +462,7 @@ pub fn bubble(skin: &Skin) -> Div {
     let p = &skin.p;
     div()
         .absolute()
-        .flex()
-        .flex_col()
+        .col()
         .gap(px(3.))
         .px(px(10.))
         .py(px(8.))
@@ -494,9 +480,7 @@ pub fn bubble(skin: &Skin) -> Div {
 pub fn bubble_line(color: Option<Hsla>, label: &str, value: String, skin: &Skin) -> Div {
     let p = &skin.p;
     div()
-        .flex()
-        .items_center()
-        .gap(px(6.))
+        .row(6.)
         .child(
             div()
                 .size(px(7.))

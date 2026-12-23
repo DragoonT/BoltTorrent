@@ -6,7 +6,8 @@ use gpui_kit::{
     StatefulInteractiveElement as _, Styled as _, Window, div, px,
 };
 
-use super::{Key, SettingsView, category_rules::rules_line, defaults, fmt_num, help::Term, same_path, ui};
+use super::{Key, SettingsView, category_rules::rules_line, defaults, fields::same_path, fmt_num, help::Term, ui};
+use crate::theme::Words as _;
 use crate::{
     api::{AppSettings, Category, EngineSettings, Filed},
     i18n::{L, Lf, plural},
@@ -94,9 +95,7 @@ impl SettingsView {
             .control(
                 div()
                     .w_full()
-                    .flex()
-                    .items_center()
-                    .gap(px(6.))
+                    .row(6.)
                     .child(ui::text_box(
                         &list_state,
                         list_focus.clone(),
@@ -222,8 +221,7 @@ impl SettingsView {
 
         // By how often people need them: the proxy first.
         div()
-            .flex()
-            .flex_col()
+            .col()
             .child(intake.build(p))
             .child(lists.build(p))
             .child(banned.build(p))
@@ -261,15 +259,7 @@ impl SettingsView {
         ))
         .keywords(words)
         .help(Term::Watch)
-        .on_click(cx.listener(|this, _, _, cx| {
-            this.edit_app(cx, |a| a.watch_enabled = !a.watch_enabled)
-        }))
-        .changed(
-            on != defaults::WATCH_ENABLED,
-            cx.listener(|this, _, _, cx| {
-                this.edit_app(cx, |a| a.watch_enabled = defaults::WATCH_ENABLED)
-            }),
-        );
+        .flips(on, defaults::WATCH_ENABLED, cx, |this, cx, to| this.edit_app(cx, |a| to(&mut a.watch_enabled)));
         let count = dirs.len() as u64;
         let list = ui::Row::new("set-watch-list", L("Folders", "Папки"))
             .hint(if dirs.is_empty() {

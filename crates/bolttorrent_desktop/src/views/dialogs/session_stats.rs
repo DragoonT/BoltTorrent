@@ -11,6 +11,7 @@ use gpui_kit::{
     Styled as _, WeakEntity, Window, div, px,
 };
 
+use crate::theme::Words as _;
 use crate::{
     api::{DhtPart, SessionStats},
     format::{bytes, decimal, percent},
@@ -253,7 +254,7 @@ impl SessionStatsView {
 }
 
 fn group(title: &str, rows: Vec<(&'static str, String)>, first: bool, p: &Palette) -> Div {
-    let mut g = div().flex().flex_col().child(
+    let mut g = div().col().child(
         div()
             .mt(px(if first { 0. } else { 16. }))
             .mb(px(6.))
@@ -297,7 +298,7 @@ impl Render for SessionStatsView {
         let Some(at) = self.shown.tick_open(open, window, cx) else {
             return div().into_any_element();
         };
-        let mut body = div().flex().flex_col();
+        let mut body = div().col();
         match &self.stats {
             Some(s) => {
                 for (i, (title, rows)) in lines(s).into_iter().enumerate() {
@@ -306,8 +307,7 @@ impl Render for SessionStatsView {
                 body = body.child(
                     div()
                         .mt(px(12.))
-                        .text_size(theme::fs(12.))
-                        .line_height(theme::fs(17.))
+                        .text(12., 17.)
                         .text_color(p.text_3)
                         .child(L(
                             "All-time counts the days BoltTorrent has kept; waste is data downloaded and thrown away (failed checks, pieces another peer finished first). DHT buckets are the groups its known nodes are sorted into.",

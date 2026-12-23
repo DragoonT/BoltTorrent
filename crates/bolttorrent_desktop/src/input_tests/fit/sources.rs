@@ -128,7 +128,7 @@ fn sources(dir: &Path, out: &mut Vec<PathBuf>) {
     for entry in std::fs::read_dir(dir).unwrap() {
         let path = entry.unwrap().path();
         let name = path.file_name().unwrap().to_string_lossy().into_owned();
-        if name.starts_with("demo") || name.starts_with("input_tests") {
+        if name.starts_with("demo") || name.starts_with("input_tests") || name.ends_with("tests.rs") {
             continue;
         }
         if path.is_dir() {

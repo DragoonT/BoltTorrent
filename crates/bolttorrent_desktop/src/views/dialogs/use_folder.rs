@@ -177,7 +177,7 @@ pub async fn ask(model: Entity<AppModel>, hashes: Vec<String>, dir: String, cx: 
                 "{what}: none of the files are in {dir}. Nothing was changed.",
                 "{what}: в {dir} нет ни одного из файлов. Ничего не изменилось.",
             );
-            m.toast(text, ToastTone::Error, None, None, cx);
+            m.say(text, ToastTone::Error, cx);
             return;
         }
         m.win.confirm = Some(question(m, looks, &dir));
@@ -275,7 +275,7 @@ fn tell(
                     "{what} для «{name}»: {why}",
                     why = crate::present::after_colon(&why),
                 );
-                m.toast(text, ToastTone::Error, None, None, cx);
+                m.say(text, ToastTone::Error, cx);
             }
             Err(e) => m.failed(what, &e, cx),
             Ok(found) if found.is_complete() => {
@@ -287,7 +287,7 @@ fn tell(
                         "«{name}» теперь берётся из {place}. {found}",
                         found = found_words(&found),
                     );
-                    m.toast(text, ToastTone::Ok, None, None, cx);
+                    m.say(text, ToastTone::Ok, cx);
                 }
             }
             // Short, beside its button: what was found file by file is on the details' plate.
@@ -298,17 +298,14 @@ fn tell(
                     "«{name}»: найдено {found} {of}, загрузка на паузе.",
                     found = found.found,
                 );
-                let rest = ToastAction {
-                    label: L("Download the rest", "Докачать").to_owned(),
-                    run: Rc::new(move |m, cx| download_rest(m, h.clone(), cx)),
-                };
+                let rest = ToastAction::new(L("Download the rest", "Докачать"), move |m, cx| download_rest(m, h.clone(), cx));
                 m.toast(text, ToastTone::Info, Some(0), Some(rest), cx);
             }
         }
     }
     if several && whole > 0 {
         let text = Lf!("Checked and in use: {whole}", "Проверены и указаны: {whole}");
-        m.toast(text, ToastTone::Ok, None, None, cx);
+        m.say(text, ToastTone::Ok, cx);
     }
 }
 

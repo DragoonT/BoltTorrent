@@ -5,11 +5,12 @@
 use std::{collections::HashMap, path::PathBuf, sync::Arc};
 
 use gpui_kit::{
-    AnyElement, AsyncApp, Bounds, Context, Corners, Hsla, IntoElement as _, Pixels, RenderImage,
-    Styled as _, WeakEntity, canvas, point, px, size,
+    AnyElement, Bounds, Context, Corners, Hsla, IntoElement as _, Pixels, RenderImage, Styled as _,
+    canvas, point, px, size,
 };
 use image::{AnimationDecoder as _, ImageDecoder as _, ImageReader, RgbaImage, imageops};
 
+use crate::views::after::After as _;
 use crate::api::Picture;
 
 /// More than any picture of ours has at a side.
@@ -100,21 +101,17 @@ pub fn look<V: Shelved>(
         None => {
             shelf.files.insert(key.clone(), File::Asked);
             let call = view.fetch(picture, cx);
-            cx.spawn(async move |this: WeakEntity<V>, cx: &mut AsyncApp| {
-                let got = call.await;
-                let _ = this.update(cx, |v, cx| {
-                    let file = match got {
-                        Ok(path) => File::There(path),
-                        Err(e) => {
-                            tracing::info!("A picture of the news did not come: {e:#}");
-                            File::Missing
-                        }
-                    };
-                    v.shelf().files.insert(key, file);
-                    cx.notify();
-                });
-            })
-            .detach();
+            cx.after(call, move |v, got, cx| {
+                let file = match got {
+                    Ok(path) => File::There(path),
+                    Err(e) => {
+                        tracing::info!("A picture of the news did not come: {e:#}");
+                        File::Missing
+                    }
+                };
+                v.shelf().files.insert(key, file);
+                cx.notify();
+            });
             return Look::Waits;
         }
     };
@@ -131,24 +128,20 @@ pub fn look<V: Shelved>(
     }
     shelf.cut.insert(cut.clone(), Look::Waits);
     let job = cx.background_executor().spawn(async move { read(&path, w, h) });
-    cx.spawn(async move |this: WeakEntity<V>, cx: &mut AsyncApp| {
-        let still = job.await;
-        let _ = this.update(cx, |v, cx| {
-            let look = match still {
-                Ok(still) => Look::Here(Arc::new(still)),
-                Err(e) => {
-                    tracing::warn!("A picture of the news cannot be read: {e:#}");
-                    Look::Missing
-                }
-            };
-            // The window closed meanwhile: nothing waits for it.
-            if let Some(waits) = v.shelf().cut.get_mut(&cut) {
-                *waits = look;
-                cx.notify();
+    cx.after(job, move |v, still, cx| {
+        let look = match still {
+            Ok(still) => Look::Here(Arc::new(still)),
+            Err(e) => {
+                tracing::warn!("A picture of the news cannot be read: {e:#}");
+                Look::Missing
             }
-        });
-    })
-    .detach();
+        };
+        // The window closed meanwhile: nothing waits for it.
+        if let Some(waits) = v.shelf().cut.get_mut(&cut) {
+            *waits = look;
+            cx.notify();
+        }
+    });
     Look::Waits
 }
 

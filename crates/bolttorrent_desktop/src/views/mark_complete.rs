@@ -55,7 +55,7 @@ fn answer(m: &mut AppModel, reports: &[CompleteReport], cx: &mut Context<AppMode
         return;
     }
     if let Some(text) = refusal(reports) {
-        m.toast(text, ToastTone::Error, None, None, cx);
+        m.say(text, ToastTone::Error, cx);
         return;
     }
     let hashes: Vec<String> = reports.iter().map(|r| r.hash.clone()).collect();
@@ -175,7 +175,7 @@ fn check_cut_mark(
             let Some(cut) = cut.await else { return };
             if !cut.kept.is_empty() {
                 let (text, tone) = check_files::cut_words(&cut);
-                let _ = this.update(cx, |m, cx| m.toast(text, tone, None, None, cx));
+                let _ = this.update(cx, |m, cx| m.say(text, tone, cx));
                 return;
             }
         }

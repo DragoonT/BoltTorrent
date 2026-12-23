@@ -74,15 +74,7 @@ impl SettingsView {
         .below_all(advices(waits.into_iter().collect(), p))
         .help(Term::Rotation)
         .keywords("rotation rare queue seeds scrape ротация редкие очередь сиды")
-        .on_click(cx.listener(|this, _, _, cx| {
-            this.save_share(cx, |x| x.rotation.enabled = !x.rotation.enabled)
-        }))
-        .changed(
-            now.enabled != d.enabled,
-            cx.listener(move |this, _, _, cx| {
-                this.save_share(cx, move |x| x.rotation.enabled = d.enabled)
-            }),
-        );
+        .flips(now.enabled, d.enabled, cx, |this, cx, to| this.save_share(cx, |x| to(&mut x.rotation.enabled)));
         let minutes = |key, label, value: u32, default: u32| {
             Num::new(key, label, Some(value))
                 .unit(L("min", "мин"))

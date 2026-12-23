@@ -21,6 +21,7 @@ use gpui_kit::{
     prelude::FluentBuilder as _, px,
 };
 
+use crate::theme::Words as _;
 use crate::{
     api::{Kind, Source},
     format::bytes,
@@ -124,7 +125,7 @@ impl FileDrag {
             }
             own if left => {
                 let text = format!("{}{stop}{}", own.refusal(), can_download(), stop = crate::i18n::stop());
-                m.toast(text, ToastTone::Info, None, None, cx);
+                m.say(text, ToastTone::Info, cx);
             }
             own => own.share(m, cx),
         }
@@ -141,7 +142,7 @@ impl FileDrag {
                 "A torrent is made of one file or folder: took “{name}”",
                 "Торрент делается из одного файла или папки: взяли «{name}»",
             );
-            m.toast(text, ToastTone::Info, None, None, cx);
+            m.say(text, ToastTone::Info, cx);
         }
         m.open_create_from(path, cx);
     }
@@ -225,10 +226,7 @@ impl DropHalves {
         let (_, drag) = self.drag.as_ref()?;
         let layer = div()
             .id("drop-layer")
-            .absolute()
-            .top_0()
-            .left_0()
-            .size_full()
+            .cover()
             .occlude();
         if over == Over::Other {
             return Some(layer);
@@ -443,9 +441,7 @@ fn half(
         .flex_shrink_0()
         .size(px(60.))
         .rounded_full()
-        .flex()
-        .items_center()
-        .justify_center()
+        .middle()
         .map(|d| match state {
             State::On => d.bg(p.k),
             State::Idle => d.bg(p.raise_2),
@@ -463,10 +459,8 @@ fn half(
         ));
     div()
         .debug_selector(move || name.into())
-        .flex_1()
-        .min_w_0()
-        .flex()
-        .flex_col()
+        .rest()
+        .col()
         .items_center()
         .justify_center()
         .gap(px(10.))
@@ -480,8 +474,7 @@ fn half(
         .child(
             div()
                 .max_w_full()
-                .text_size(theme::fs(22.))
-                .line_height(theme::fs(28.))
+                .text(22., 28.)
                 .font_weight(FontWeight::SEMIBOLD)
                 // Dim by its words, not by its ground: what lies under must not show through.
                 .text_color(if off { p.text_3 } else { p.text })
@@ -491,17 +484,14 @@ fn half(
             div()
                 // 340 at the usual text size, and as much more as the text is bigger.
                 .max_w(theme::fs(13.) * (340. / 13.))
-                .text_size(theme::fs(13.))
-                .line_height(theme::fs(19.))
+                .text(13., 19.)
                 .text_color(if off { p.text_3 } else { p.text_2 })
                 .child(text.to_owned()),
         )
         .children(note.map(|(icon, words)| {
             div()
                 .max_w_full()
-                .flex()
-                .items_center()
-                .gap(px(6.))
+                .row(6.)
                 .text_size(theme::fs(12.))
                 .text_color(p.text_3)
                 .child(theme::svg_icon(icon, 12., p.text_3))

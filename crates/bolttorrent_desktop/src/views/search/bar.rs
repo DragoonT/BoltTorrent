@@ -13,7 +13,7 @@ use super::{FBox, Menu, SearchView};
 use crate::{
     api::SavedFilter,
     i18n::{L, Lf},
-    theme::{self, KeyStop as _, Palette, glyph},
+    theme::{self, KeyStop as _, Words as _, Palette, glyph},
     views::{
         dialogs::{Btn, Size, btn, check, glyph_el, input_frame, select, spinner, tip},
         popup::Popup,
@@ -86,14 +86,11 @@ impl SearchView {
         });
         div()
             .flex_shrink_0()
-            .flex()
-            .items_center()
-            .gap(px(8.))
+            .row(8.)
             .mb(px(8.))
             .child(
                 div()
-                    .flex_1()
-                    .min_w_0()
+                    .rest()
                     .h(px(36.))
                     .rounded(theme::r(6.))
                     .bg(p.raise_2)
@@ -101,15 +98,12 @@ impl SearchView {
                     .border_color(if focused { p.text_3 } else { gpui_kit::transparent_black() })
                     .pl(px(10.))
                     .pr(px(4.))
-                    .flex()
-                    .items_center()
-                    .gap(px(8.))
+                    .row(8.)
                     .text_color(p.text_3)
                     .child(glyph_el(glyph::SEARCH, 16.))
                     .child(
                         div()
-                            .flex_1()
-                            .min_w_0()
+                            .rest()
                             .text_color(p.text)
                             // ↓ goes to the results.
                             .on_key_down(cx.listener(|this, e: &KeyDownEvent, window, cx| {
@@ -146,9 +140,7 @@ impl SearchView {
         let mut strip = div()
             .id("sx-tabs")
             .flex_shrink_0()
-            .flex()
-            .items_center()
-            .gap(px(2.))
+            .row(2.)
             .mb(px(8.))
             .border_b_1()
             .border_color(p.line)
@@ -163,9 +155,7 @@ impl SearchView {
                 .id(("sx-tab", i))
                 .debug_selector(move || format!("sx-tab-{i}"))
                 .flex_shrink_0()
-                .flex()
-                .items_center()
-                .gap(px(6.))
+                .row(6.)
                 .pt(px(6.))
                 .pl(px(10.))
                 .pr(px(4.))
@@ -173,8 +163,7 @@ impl SearchView {
                 .mb(px(-1.))
                 .border_b_2()
                 .border_color(if on { p.k } else { gpui_kit::transparent_black() })
-                .text_size(theme::fs(13.))
-                .line_height(theme::fs(18.))
+                .text(13., 18.)
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_color(if on { p.text } else { p.text_3 })
                 .cursor_pointer()
@@ -205,9 +194,7 @@ impl SearchView {
                         .id(("sx-tab-x", i))
                         .size(px(18.))
                         .rounded(theme::r(4.))
-                        .flex()
-                        .items_center()
-                        .justify_center()
+                        .middle()
                         .text_color(p.text_3)
                         .hover(move |s| s.bg(close_hover))
                         .child(glyph_el(glyph::CLOSE, 12.))
@@ -287,13 +274,11 @@ impl SearchView {
             )
         });
         let first = div()
-            .flex()
-            .items_center()
-            .gap(px(8.))
+            .row(8.)
             .child(self.small_box(FBox::Text, 220., window, p, cx))
             .child(more)
             .children(reset);
-        let out = div().flex_shrink_0().flex().flex_col().gap(px(8.)).mb(px(6.)).child(first);
+        let out = div().flex_shrink_0().col().gap(px(8.)).mb(px(6.)).child(first);
         if !open {
             return out;
         }
@@ -326,9 +311,7 @@ impl SearchView {
         // Each range wraps as a whole: never «from» on one line and «to» on the next.
         let range = |name: &str, lo: Div, hi: Div, unit: Option<AnyElement>| {
             div()
-                .flex()
-                .items_center()
-                .gap(px(6.))
+                .row(6.)
                 .child(label(name))
                 .child(lo)
                 .child(label("\u{2013}"))

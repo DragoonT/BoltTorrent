@@ -105,8 +105,9 @@ mod tests {
                     walk(&p, out);
                     continue;
                 }
-                let name = p.file_name().unwrap().to_string_lossy().into_owned();
-                let test = name.contains("test") || p.to_string_lossy().contains("input_tests");
+                let name = p.to_string_lossy().replace('\\', "/");
+                let name = name.rsplit_once("/src/").unwrap().1.to_owned();
+                let test = name.contains("test");
                 if name.ends_with(".rs") && !name.ends_with("_texts.rs") && !test {
                     let text = std::fs::read_to_string(&p).unwrap();
                     // what stands in a file's own tests is not shown to anybody
@@ -187,8 +188,8 @@ mod tests {
         ];
         /// Files whose words are for Windows, or go through `i18n::here` or the engine's list.
         const OTHER: &[&str] = &[
-            "sys.rs", "shell.rs", "tray.rs", "cli.rs", "engine_ru.rs", "present.rs", "demo.rs",
-            "demo_search.rs", "demo_settings_file.rs", "keys.rs", "theme.rs", "mac.rs",
+            "sys.rs", "shell.rs", "tray.rs", "cli.rs", "engine_ru.rs", "present/errors.rs", "api/demo",
+            "keys.rs", "mac.rs",
             // the system's name in a report for GitHub, a Mac's stands beside it
             "logs_report.rs",
         ];
@@ -209,7 +210,7 @@ mod tests {
         });
         let mut left = Vec::new();
         for (name, text) in sources() {
-            if OTHER.contains(&name.as_str()) {
+            if OTHER.iter().any(|o| name.contains(o)) {
                 continue;
             }
             let lines: Vec<&str> = text.lines().collect();

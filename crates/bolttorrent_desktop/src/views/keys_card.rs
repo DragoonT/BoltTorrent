@@ -14,6 +14,7 @@ use gpui_kit::{
     Subscription, Window, div, prelude::FluentBuilder as _, px,
 };
 
+use crate::theme::Words as _;
 use crate::{
     i18n::L,
     model::AppModel,
@@ -253,21 +254,18 @@ fn heading(title: String, p: &Palette) -> Div {
 }
 
 fn group((title, lines): (String, Lines), p: &Palette) -> Div {
-    div().flex().flex_col().child(heading(title, p)).child(list(lines, p))
+    div().col().child(heading(title, p)).child(list(lines, p))
 }
 
 fn list(lines: Lines, p: &Palette) -> Div {
-    let mut out = div().flex().flex_col();
+    let mut out = div().col();
     for Line { keys, what, .. } in lines {
         out = out.child(
             div()
                 .min_h(theme::fs(ROW))
-                .flex()
-                .items_center()
-                .gap(px(12.))
-                .text_size(theme::fs(13.))
-                .line_height(theme::fs(16.))
-                .child(div().flex_1().min_w_0().text_color(p.text).child(what))
+                .row(12.)
+                .text(13., 16.)
+                .child(div().rest().text_color(p.text).child(what))
                 // As the palette writes them: a wall of keycaps is harder to read than words.
                 .child(
                     div()
@@ -297,14 +295,13 @@ impl Render for KeysCard {
         let around = theme::fs(26. + 16.).as_f32() + 18. + 10. + 16. + 20. + 3.;
         let room = ((max_h - around) / theme::fs(ROW).as_f32()).floor() as usize;
         let (columns, rest) = fitting(groups, n, room);
-        let column = || div().w(px(col)).min_w_0().flex().flex_col().gap(px(16.));
+        let column = || div().w(px(col)).min_w_0().col().gap(px(16.));
         let row = || div().flex_shrink_0().flex().items_start().gap(px(GAP));
         let shut = cx.listener(|this, _: &gpui_kit::MouseDownEvent, _, cx| {
             this.model.update(cx, |m, cx| m.open_keys(false, cx));
         });
         let card = div()
-            .id("keys-card")
-            .debug_selector(|| "keys-card".into())
+            .named("keys-card")
             .occlude()
             .max_h(px(max_h))
             .max_w_full()
@@ -314,8 +311,7 @@ impl Render for KeysCard {
             .rounded(theme::r(14.))
             .shadow(p.shadow())
             .overflow_hidden()
-            .flex()
-            .flex_col()
+            .col()
             .text_color(p.text)
             .child(
                 div()
@@ -324,8 +320,7 @@ impl Render for KeysCard {
                     .px(px(24.))
                     .pb(px(10.))
                     .font_family(theme::font_display())
-                    .text_size(theme::fs(20.))
-                    .line_height(theme::fs(26.))
+                    .text(20., 26.)
                     .font_weight(FontWeight::SEMIBOLD)
                     .child(L("Shortcuts here", "Клавиши, которые работают здесь")),
             )
@@ -333,8 +328,7 @@ impl Render for KeysCard {
                 div()
                     .relative()
                     .min_h_0()
-                    .flex()
-                    .flex_col()
+                    .col()
                     .child(
                         div()
                             .id("keys-card-c")
@@ -343,8 +337,7 @@ impl Render for KeysCard {
                             .overflow_y_scroll()
                             .px(px(24.))
                             .pb(px(16.))
-                            .flex()
-                            .flex_col()
+                            .col()
                             .gap(px(16.))
                             .child(row().children(
                                 columns.into_iter().map(|c| column().children(c.into_iter().map(|g| group(g, &p)))),
@@ -369,8 +362,7 @@ impl Render for KeysCard {
                     .py(px(10.))
                     .border_t_1()
                     .border_color(p.line)
-                    .text_size(theme::fs(12.))
-                    .line_height(theme::fs(16.))
+                    .text(12., 16.)
                     .text_color(p.text_3)
                     .child(L(
                         "Any key closes this. The whole list is in Settings → Shortcuts.",
@@ -379,20 +371,12 @@ impl Render for KeysCard {
             );
         // Asked for with a key, it is there at once (keyboard moves do not animate).
         div()
-            .absolute()
-            .top_0()
-            .left_0()
-            .size_full()
+            .cover()
             .child(smoke("keys-card", &p))
             .child(
                 div()
-                    .absolute()
-                    .top_0()
-                    .left_0()
-                    .size_full()
-                    .flex()
-                    .items_center()
-                    .justify_center()
+                    .cover()
+                    .middle()
                     .pt(px(super::dialogs::dialog_top()))
                     .px(px(super::dialogs::DIALOG_EDGE))
                     .pb(px(super::dialogs::DIALOG_EDGE))

@@ -8,6 +8,7 @@ use gpui_kit::{
 };
 
 use super::ui;
+use crate::theme::Words as _;
 use crate::theme::{self, Palette};
 
 /// How loud it is.
@@ -61,15 +62,12 @@ impl Advice {
             )
             .child(
                 div()
-                    .flex_1()
-                    .min_w_0()
+                    .rest()
                     .max_w(ui::hint_width())
-                    .flex()
-                    .flex_col()
+                    .col()
                     .child(
                         div()
-                            .text_size(theme::fs(12.5))
-                            .line_height(theme::fs(18.))
+                            .text(12.5, 18.)
                             .text_color(ink)
                             .child(ui::said(&self.text)),
                     )
@@ -83,6 +81,6 @@ impl Advice {
 /// The advices of a row, one under another; none when there are none.
 pub fn advices(list: Vec<Advice>, p: &Palette) -> Option<Div> {
     (!list.is_empty()).then(|| {
-        div().flex().flex_col().gap(px(10.)).children(list.into_iter().map(|a| a.draw(p)))
+        div().col().gap(px(10.)).children(list.into_iter().map(|a| a.draw(p)))
     })
 }

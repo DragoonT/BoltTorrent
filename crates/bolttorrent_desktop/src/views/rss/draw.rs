@@ -8,6 +8,7 @@ use gpui_kit::{
 };
 
 use super::{Field, RssView, Tab, fx_tab, rules::starts_at};
+use crate::theme::Words as _;
 use crate::{
     api::Kind,
     app::{CloseTop, FindTorrent},
@@ -92,8 +93,7 @@ impl Render for RssView {
         let head = if self.draft.is_some() { self.page_head(&p, cx) } else { self.tabs(&p, cx) };
         let body = div()
             .h(px(body_h))
-            .flex()
-            .flex_col()
+            .col()
             .child(head)
             .child(main)
             .children(menu);
@@ -250,9 +250,7 @@ impl RssView {
         };
         div()
             .flex_shrink_0()
-            .flex()
-            .items_center()
-            .gap(px(4.))
+            .row(4.)
             .border_b_1()
             .border_color(p.line)
             .child(tab("rss-tab-items", L("Items", "Записи"), self.items.len(), Tab::Items, cx))
@@ -274,14 +272,13 @@ impl RssView {
             Tab::Rules => div()
                 .flex_1()
                 .min_h_0()
-                .flex()
-                .flex_col()
+                .col()
                 .pt(px(12.))
                 .child(self.render_rules(window, p, cx))
                 .into_any_element(),
             Tab::Items => {
                 if let Some(first) = self.instead(window, p, cx) {
-                    return div().flex_1().min_h_0().flex().flex_col().pt(px(12.)).child(first).into_any_element();
+                    return div().flex_1().min_h_0().col().pt(px(12.)).child(first).into_any_element();
                 }
                 let side_w = (232. * super::text_scale().sqrt()).round();
                 let side = self.rail(side_w, window, p, cx);

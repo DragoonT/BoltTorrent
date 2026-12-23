@@ -2,20 +2,15 @@
 //! after the download, the magnet link.
 
 use gpui_kit::{
-    AnyElement, AsyncApp, ClipboardItem, Context, FontWeight, InteractiveElement as _, IntoElement,
-    ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _, WeakEntity,
-    Window, div, prelude::FluentBuilder as _, px,
+    AnyElement, ClipboardItem, Context, FontWeight, InteractiveElement as _, IntoElement,
+    ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _, Window, div,
+    prelude::FluentBuilder as _, px,
 };
 
-use crate::{
-    api::Torrent,
-    i18n::L,
-    theme::Palette,
-};
+use crate::views::after::After as _;
+use crate::{api::Torrent, i18n::L, theme::Palette};
 
-use super::{
-    DetailsView, pieces::piece_map, ui,
-};
+use super::{DetailsView, pieces::piece_map, ui};
 
 /// The width of the share limit's buttons (1× 2× 3× ∞) beside their words, and the gap between.
 const RATIO_SEG_W: f32 = 180.;
@@ -124,14 +119,9 @@ impl DetailsView {
             move |b| b.magnet_link(&h),
             cx,
         );
-        cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
-            if let Some(link) = task.await {
-                let _ = this.update(cx, |this, cx| {
-                    cx.write_to_clipboard(ClipboardItem::new_string(link));
-                    this.flash(|this, v| this.magnet_copied = v, cx);
-                });
-            }
-        })
-        .detach();
+        cx.after_ok(task, move |this, link, cx| {
+            cx.write_to_clipboard(ClipboardItem::new_string(link));
+            this.flash(|this, v| this.magnet_copied = v, cx);
+        });
     }
 }

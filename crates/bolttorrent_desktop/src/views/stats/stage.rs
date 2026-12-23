@@ -22,6 +22,8 @@ use gpui_kit::{
     size,
 };
 
+use crate::views::after::After as _;
+use crate::theme::Words as _;
 use crate::{
     api::Award,
     model::AppModel,
@@ -160,16 +162,12 @@ impl Stage {
             return;
         }
         self.hovered = Some(place);
-        cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
-            cx.background_executor().timer(REST).await;
-            let _ = this.update(cx, |this, cx| {
-                if this.hovered == Some(place) {
-                    this.awake = Some(place);
-                    cx.notify();
-                }
-            });
-        })
-        .detach();
+        cx.after_time(REST, move |this, cx| {
+            if this.hovered == Some(place) {
+                this.awake = Some(place);
+                cx.notify();
+            }
+        }).detach();
     }
 
     /// Tells everyone what to do now: who begins, who goes on, who comes to rest.
@@ -342,9 +340,6 @@ impl Render for Stage {
                 }
             },
         )
-        .absolute()
-        .top_0()
-        .left_0()
-        .size_full()
+        .cover()
     }
 }

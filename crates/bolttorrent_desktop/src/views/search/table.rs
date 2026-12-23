@@ -15,7 +15,7 @@ use crate::{
     format::{bytes, when},
     i18n::{L, Lf},
     model::ToastTone,
-    theme::{self, KeyStop as _, Palette, glyph},
+    theme::{self, KeyStop as _, Words as _, Palette, glyph},
     views::{
         dialogs::{glyph_el, scroll_thumb, tip},
         have::{self, Offer},
@@ -99,8 +99,7 @@ impl SearchView {
                     div()
                         .mt(px(1.))
                         .truncate()
-                        .text_size(theme::fs(12.))
-                        .line_height(theme::fs(16.))
+                        .text(12., 16.)
                         .text_color(p.text_3)
                         .child(line),
                 )
@@ -227,8 +226,7 @@ impl SearchView {
             drawn.push((k, row.into_any_element()));
         }
         let body = div()
-            .id("sx-rows")
-            .debug_selector(|| "sx-rows".into())
+            .named("sx-rows")
             .track_focus(&self.walk.focus)
             .tab_index(0)
             .on_key_down(cx.listener(|this, e: &KeyDownEvent, window, cx| this.row_key(e, window, cx)))
@@ -237,22 +235,19 @@ impl SearchView {
             .flex_1()
             .min_h_0()
             .overflow_y_scroll()
-            .flex()
-            .flex_col()
+            .col()
             .child(self.lines.list(part, drawn, &self.scroll, cx.entity_id()));
         div()
             .flex_1()
             .min_h_0()
-            .flex()
-            .flex_col()
+            .col()
             .child(head)
             .child(
                 div()
                     .relative()
                     .flex_1()
                     .min_h_0()
-                    .flex()
-                    .flex_col()
+                    .col()
                     .child(body)
                     .children(scroll_thumb(&self.scroll, p.line_2)),
             )
@@ -281,9 +276,7 @@ impl SearchView {
                 .flex_shrink_0()
                 .px(px(8.))
                 .py(px(7.))
-                .flex()
-                .items_center()
-                .gap(px(4.))
+                .row(4.)
                 .when(right, |d| d.justify_end())
                 .cursor_pointer()
                 .key_stop()
@@ -404,7 +397,7 @@ impl SearchView {
     fn copy(&mut self, text: String, said: &str, cx: &mut Context<Self>) {
         cx.write_to_clipboard(ClipboardItem::new_string(text));
         self.model
-            .update(cx, |m, cx| m.toast(said.to_owned(), ToastTone::Ok, None, None, cx));
+            .update(cx, |m, cx| m.say(said.to_owned(), ToastTone::Ok, cx));
     }
 
     /// The lines of the open menu.

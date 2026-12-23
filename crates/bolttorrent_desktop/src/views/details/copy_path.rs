@@ -44,13 +44,7 @@ impl DetailsView {
                 cx.stop_propagation();
                 cx.write_to_clipboard(ClipboardItem::new_string(full.display().to_string()));
                 model.update(cx, |m, cx| {
-                    m.toast(
-                        L("Path copied", "Путь скопирован"),
-                        ToastTone::Ok,
-                        None,
-                        None,
-                        cx,
-                    )
+                    m.say(L("Path copied", "Путь скопирован"), ToastTone::Ok, cx)
                 });
             }))
             .into_any_element()

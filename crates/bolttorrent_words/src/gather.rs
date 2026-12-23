@@ -515,9 +515,9 @@ mod tests {
     fn a_text_is_written_where_it_can_be_found() {
         /// Files that give `L` the pairs of a table, all of which are seen (`found`).
         const TABLES: &[&str] = &[
-            "i18n.rs", "engine_ru.rs", "present.rs", "theme.rs", "check_files.rs", "classic/side.rs",
+            "i18n.rs", "engine_ru.rs", "present/errors.rs", "theme/presets.rs", "check_files.rs", "classic/side.rs",
             "classic/title.rs", "settings_file/names.rs", "settings_file/words.rs", "drop_halves.rs",
-            "remote/details.rs", "list/actions.rs", "settings/advanced.rs", "settings/appearance.rs",
+            "remote/details.rs", "list/actions.rs", "settings/advanced.rs", "appearance/looks.rs",
             "settings/preview.rs", "settings/behaviour.rs", "settings/limits.rs", "lang/src/lib.rs",
             "alerts.rs", "notify.rs", "classic/filter_acts.rs",
         ];

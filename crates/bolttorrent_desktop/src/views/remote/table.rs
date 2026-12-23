@@ -16,7 +16,7 @@ use crate::{
     format::{bytes, eta, percent, ratio, speed, when},
     i18n::L,
     prefs::Look,
-    theme::{self, KeyStop as _, Palette, glyph},
+    theme::{self, KeyStop as _, Words as _, Palette, glyph},
     views::{
         classic::ui as cl,
         dialogs::{Btn, Size, btn, scroll_thumb, svg_btn},
@@ -90,8 +90,7 @@ impl RemoteScreen {
                 .size_full()
                 .overflow_y_scroll()
                 .track_scroll(&self.scroll)
-                .flex()
-                .flex_col()
+                .col()
                 .children(shown.before());
             let now = unix_now();
             for i in shown.range.clone() {
@@ -106,8 +105,7 @@ impl RemoteScreen {
                 .into_any_element()
         };
         panel(self.look, p)
-            .id("rq-table")
-            .debug_selector(|| "rq-table".into())
+            .named("rq-table")
             .flex_1()
             .key_context(LIST)
             .track_focus(&self.table_focus)
@@ -210,9 +208,7 @@ impl RemoteScreen {
                     .w(px(w))
                     .h_full()
                     .flex_shrink_0()
-                    .flex()
-                    .items_center()
-                    .gap(px(4.))
+                    .row(4.)
                     .when(c.right(), |d| d.justify_end())
                     .overflow_hidden()
                     .whitespace_nowrap()
@@ -388,9 +384,7 @@ impl RemoteScreen {
                 let num_w = 40. * cl::text_scale();
                 div()
                     .w_full()
-                    .flex()
-                    .items_center()
-                    .gap(px(8.))
+                    .row(8.)
                     .child(
                         div()
                             .flex_1()
@@ -420,9 +414,7 @@ impl RemoteScreen {
                 div()
                     .id(SharedString::from(format!("rq-status-{}", t.hash)))
                     .min_w_0()
-                    .flex()
-                    .items_center()
-                    .gap(px(6.))
+                    .row(6.)
                     .when(!tablo, |d| {
                         d.child(theme::svg_icon_as(lk.icon, 16., lk.color, lk.solid))
                     })
@@ -465,9 +457,7 @@ impl RemoteScreen {
             Col::Category if t.category.is_empty() => none(),
             Col::Category => div()
                 .min_w_0()
-                .flex()
-                .items_center()
-                .gap(px(6.))
+                .row(6.)
                 .child(div().flex_shrink_0().size(px(7.)).rounded_full().bg(cl::cat_color(&t.category, p)))
                 .child(div().min_w_0().truncate().child(t.category.clone()))
                 .into_any_element(),
@@ -504,8 +494,7 @@ impl RemoteScreen {
             .debug_selector(|| "rq-empty".into())
             .flex_1()
             .min_h_0()
-            .flex()
-            .flex_col()
+            .col()
             .items_center()
             .justify_center()
             .gap(px(6.))
@@ -523,8 +512,7 @@ impl RemoteScreen {
                 div()
                     .max_w(px(420.))
                     .text_center()
-                    .text_size(theme::fs(13.))
-                    .line_height(theme::fs(19.))
+                    .text(13., 19.)
                     .text_color(p.text_2)
                     .child(text),
             )

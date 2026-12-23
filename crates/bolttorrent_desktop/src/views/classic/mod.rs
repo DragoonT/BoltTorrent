@@ -9,6 +9,9 @@
 //! sections, the columns, where the pane docks, the toolbar's labels, the menu bar, the status
 //! bar's parts. Dialogs, toasts, the palette, Settings and the other windows stay the shared
 //! overlays of the root view.
+//!
+//! Parts: `states` (the filters of the side bar), `pops` (the menus of the bars), `pane` (docking and
+//! dragging it).
 
 mod alt;
 mod anim;
@@ -29,29 +32,27 @@ mod strip;
 pub(crate) mod tally;
 pub(crate) mod table;
 pub(crate) mod title;
+mod states;
+mod pops;
+mod pane;
 #[cfg(target_os = "macos")]
 pub use title::mac as menu_bar;
 mod toolbar;
 pub(crate) mod ui;
 
-use std::{
-    cell::RefCell,
-    collections::HashMap,
-    rc::Rc,
-    sync::Arc,
-    time::UNIX_EPOCH,
-};
+use std::{cell::RefCell, collections::HashMap, rc::Rc, sync::Arc, time::UNIX_EPOCH};
 
 use gpui_kit::component::input::InputState;
 use gpui_kit::component::menu::PopupMenu;
 use gpui_kit::{
     Anchor, App, AppContext as _, Bounds, Context, DragMoveEvent, Entity, FocusHandle,
-    Focusable as _, InteractiveElement as _, IntoElement, KeyDownEvent,
-    ModifiersChangedEvent, MouseButton, ParentElement as _, Pixels, Point, Render, ScrollHandle,
+    Focusable as _, InteractiveElement as _, IntoElement, KeyDownEvent, ModifiersChangedEvent,
+    MouseButton, ParentElement as _, Pixels, Point, Render, ScrollHandle,
     StatefulInteractiveElement as _, Styled as _, Subscription, Task, Window, actions, div,
     prelude::FluentBuilder as _, px,
 };
 
+use crate::theme::Words as _;
 use crate::{
     api::{Kind, SessionStats, Snapshot, Source, StateName, Torrent},
     i18n::{L, Lf, Lang, lang},
@@ -77,6 +78,11 @@ pub use table::{Sort, leeches, seeds};
 pub use ui::{grouped, two};
 #[cfg(test)]
 pub(crate) use ui::look_of;
+
+pub use states::{Status, complete, site, unverified};
+pub(in crate::views) use pops::{Pop, after_menu};
+use pops::Probes;
+pub(crate) use pane::pane_width;
 
 actions!(
     bolttorrent_classic,
@@ -182,17 +188,6 @@ pub fn bind_keys(cx: &mut App) {
     ]);
 }
 
-/// How wide the docked details pane is drawn in a window `vw` wide: beside the table, the
-/// user's width as far as the table keeps its least; under it, the window less the sidebar.
-/// The pane's content lays itself out by it (`DetailsView::pane_width`).
-pub(crate) fn pane_width(l: &ClassicLayout, vw: f32) -> f32 {
-    let main_w = vw - ClassicView::side_room(l);
-    match l.pane {
-        PaneDock::Right => l.pane_w.min(ClassicLayout::pane_w_max(main_w, TABLE_MIN)),
-        _ => main_w,
-    }
-}
-
 /// Whether a torrent can go up and down the download queue: not past its first and last places.
 pub(crate) fn queue_room(m: &AppModel, t: Option<&Torrent>) -> (bool, bool) {
     let Some(q) = t
@@ -255,257 +250,6 @@ pub(crate) fn toast_room(
         _ => low,
     };
     Spot::left(12., bottom, TOAST_W)
-}
-
-/// A download counts as standing still after this long without a byte.
-const STALLED_SECS: u64 = 60;
-
-/// The status groups of the sidebar.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
-pub enum Status {
-    #[default]
-    All,
-    /// Something moves right now, in or out.
-    Active,
-    Downloading,
-    Seeding,
-    Completed,
-    Paused,
-    Queued,
-    /// Downloads that receive nothing.
-    Stalled,
-    Checking,
-    Errors,
-}
-
-impl Status {
-    pub const ALL: [Status; 10] = [
-        Status::All,
-        Status::Active,
-        Status::Downloading,
-        Status::Seeding,
-        Status::Completed,
-        Status::Paused,
-        Status::Queued,
-        Status::Stalled,
-        Status::Checking,
-        Status::Errors,
-    ];
-
-    /// Stays in the sidebar also when no torrent is in it.
-    pub fn always(self) -> bool {
-        matches!(
-            self,
-            Status::All
-                | Status::Active
-                | Status::Downloading
-                | Status::Seeding
-                | Status::Completed
-                | Status::Paused
-        )
-    }
-
-    pub fn label(self) -> &'static str {
-        match self {
-            Status::All => L("All", "Все"),
-            Status::Active => L("Active", "Активные"),
-            Status::Stalled => L("Stalled", "Застряли"),
-            Status::Downloading => L("Downloading", "Качаются"),
-            Status::Seeding => L("Seeding", "Раздаются"),
-            Status::Completed => L("Completed", "Завершены"),
-            // One stopped at its share limit is here too, and it is not paused.
-            Status::Paused => L("Stopped", "Остановлены"),
-            Status::Queued => L("Queued", "В очереди"),
-            Status::Checking => L("Checking, moving", "Проверка, перенос"),
-            Status::Errors => L("Errors", "Ошибки"),
-        }
-    }
-
-    pub fn passes(self, t: &Torrent) -> bool {
-        use StateName as S;
-        match self {
-            Status::All => true,
-            Status::Active => t.down_bps > 0 || t.up_bps > 0,
-            Status::Stalled => {
-                t.state == S::Downloading && t.down_bps == 0 && t.stalled_secs >= STALLED_SECS
-            }
-            Status::Downloading => t.state == S::Downloading || (t.state == S::Moving && !t.finished),
-            Status::Seeding => t.state == S::Seeding,
-            // Issue #24: not one still to be opened or checked in this run, whatever the list
-            // said of it last time: «Проверка, перенос» holds those.
-            Status::Completed => complete(t) && !unverified(t),
-            Status::Paused => matches!(t.state, S::Paused | S::Done),
-            Status::Queued => matches!(t.state, S::Queued | S::WaitingAdapter | S::WaitingNetwork),
-            // Not loaded yet at a start: qBittorrent shows that under "Checking" too.
-            Status::Checking => matches!(t.state, S::Checking | S::Moving | S::Loading),
-            Status::Errors => t.state == S::Error,
-        }
-    }
-}
-
-/// All of it is on disk (qBittorrent's "Completed"): finished downloads and Air's own files.
-pub fn complete(t: &Torrent) -> bool {
-    t.finished
-        || (t.selected_bytes > 0
-            && t.progress_bytes >= t.selected_bytes
-            && !t.state.on_files()
-            && t.state != StateName::Error)
-}
-
-/// What is on disk is not confirmed in this run yet: the torrent is not opened at a start, its
-/// check waits or runs, or was paused midway. Its files may be whole by the list, not by a look.
-pub fn unverified(t: &Torrent) -> bool {
-    matches!(t.state, StateName::Loading | StateName::Checking) || crate::present::check_paused(t)
-}
-
-/// The site of a tracker host, the way a sidebar groups them: "bt4.example.net" → "example.net".
-pub fn site(host: &str) -> String {
-    let host = host.split(':').next().unwrap_or(host);
-    if host.parse::<std::net::Ipv4Addr>().is_ok() {
-        return host.to_owned();
-    }
-    let parts: Vec<&str> = host.split('.').filter(|s| !s.is_empty()).collect();
-    // "co.uk", "com.ua": a country's ending of two words, not a site.
-    const HALF: [&str; 9] = ["co", "com", "net", "org", "ac", "gov", "edu", "or", "ne"];
-    let n = match parts[..] {
-        [_, .., half, country] if country.len() == 2 && HALF.contains(&half) => 3,
-        _ => 2,
-    };
-    parts[parts.len().saturating_sub(n)..].join(".")
-}
-
-/// Runs `f` once a menu whose line was just pressed has closed and given the focus back to the
-/// table: what takes the focus for itself comes after that.
-pub(super) fn after_menu(
-    window: &mut Window,
-    cx: &mut App,
-    f: impl FnOnce(&mut Window, &mut App) + 'static,
-) {
-    window.defer(cx, move |window, cx| window.defer(cx, f));
-}
-
-/// Where the controls that open menus were drawn last frame, by name: the menus hang from them.
-pub(super) type Probes = Rc<RefCell<HashMap<&'static str, Bounds<Pixels>>>>;
-
-/// What a menu of the layout runs on the view.
-pub(super) type Run = std::rc::Rc<dyn Fn(&mut ClassicView, &mut Window, &mut Context<ClassicView>)>;
-
-/// A line of a menu of the layout (`ClassicView::popup`).
-#[derive(Clone)]
-pub(super) enum Pop {
-    Sep,
-    Title(&'static str),
-    Sub {
-        label: String,
-        icon: &'static str,
-        items: Vec<Pop>,
-    },
-    Item {
-        label: String,
-        icon: Option<&'static str>,
-        checked: bool,
-        disabled: bool,
-        run: Run,
-    },
-}
-
-impl Pop {
-    pub(super) fn sub(label: impl Into<String>, icon: &'static str, items: Vec<Pop>) -> Pop {
-        Pop::Sub {
-            label: label.into(),
-            icon,
-            items,
-        }
-    }
-
-    /// Puts the lines into a menu; they run on `view`.
-    pub(super) fn fill(
-        mut menu: PopupMenu,
-        items: Vec<Pop>,
-        view: &gpui_kit::WeakEntity<ClassicView>,
-        window: &mut Window,
-        cx: &mut Context<PopupMenu>,
-    ) -> PopupMenu {
-        // A menu with icons gives every line a 16 px slot (its icon, the check or a blank), so
-        // the labels line up.
-        let slots = items.iter().any(|i| {
-            matches!(
-                i,
-                Pop::Item { icon: Some(_), .. } | Pop::Item { checked: true, .. } | Pop::Sub { .. }
-            )
-        });
-        for it in items {
-            menu = match it {
-                Pop::Sep => menu.separator(),
-                Pop::Title(t) if slots => menu.item(theme::menu_title(t)),
-                Pop::Title(t) => menu.label(t),
-                Pop::Sub { label, icon, items } => {
-                    let view = view.clone();
-                    menu.submenu_with_icon(
-                        Some(theme::menu_icon(Some(icon), false)),
-                        label,
-                        window,
-                        cx,
-                        move |m, w, cx| {
-                            // A long list (tags, categories) scrolls.
-                            let long = items.len() > 18;
-                            let m = m.min_w(px(200.)).when(long, |m| m.scrollable(true));
-                            Pop::fill(m, items.clone(), &view, w, cx)
-                        },
-                    )
-                }
-                Pop::Item {
-                    label,
-                    icon,
-                    checked,
-                    disabled,
-                    run,
-                } => {
-                    let view = view.clone();
-                    let mut item = gpui_kit::component::menu::PopupMenuItem::new(label)
-                        .checked(checked)
-                        .disabled(disabled)
-                        .on_click(move |_, window, cx| {
-                            let _ = view.update(cx, |this, cx| run(this, window, cx));
-                        });
-                    if slots {
-                        item = item.icon(theme::menu_icon(icon, checked));
-                    }
-                    menu.item(item)
-                }
-            };
-        }
-        menu
-    }
-
-    pub(super) fn item(
-        label: impl Into<String>,
-        icon: Option<&'static str>,
-        run: impl Fn(&mut ClassicView, &mut Window, &mut Context<ClassicView>) + 'static,
-    ) -> Pop {
-        Pop::Item {
-            label: label.into(),
-            icon,
-            checked: false,
-            disabled: false,
-            run: std::rc::Rc::new(run),
-        }
-    }
-
-    pub(super) fn check(
-        label: impl Into<String>,
-        checked: bool,
-        disabled: bool,
-        run: impl Fn(&mut ClassicView, &mut Window, &mut Context<ClassicView>) + 'static,
-    ) -> Pop {
-        Pop::Item {
-            label: label.into(),
-            icon: None,
-            checked,
-            disabled,
-            run: std::rc::Rc::new(run),
-        }
-    }
 }
 
 /// The pane's edge being dragged: its top under the table, its left beside it.
@@ -779,15 +523,6 @@ impl ClassicView {
     ) {
         self.model
             .update(cx, |m, cx| m.edit_layout(|l| edit(&mut l.classic), cx));
-    }
-
-    /// The menu bar shows: by the layout, or for a while by Alt.
-    pub(super) fn menus_shown(&self, cx: &App) -> bool {
-        // A Mac has them at the top of the screen (`title::mac`).
-        if cfg!(target_os = "macos") {
-            return false;
-        }
-        self.menu_peek || self.model.read(cx).prefs.layout.classic.menu_bar
     }
 
     /// Alt alone goes to the menu bar, or away from it again (`alt`).
@@ -1138,252 +873,6 @@ impl ClassicView {
     fn about(&mut self, cx: &mut Context<Self>) {
         self.model.update(cx, about);
     }
-
-    // ---- the row menu ------------------------------------------------------------------------
-
-    /// The row menu (or a menu in its place) goes: it fades out, or goes at once when the keys
-    /// closed it. A menu already on its way out is left alone.
-    fn close_row_menu(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(m) = self.row_menu.as_mut().filter(|m| m.is_open()) else {
-            return;
-        };
-        if m.close() {
-            self.row_menu = None;
-        }
-        window.focus(&self.table_focus, cx);
-        cx.notify();
-    }
-
-    /// Puts `menu` in the row menu's place, opening at `at` from `corner` (`None`: downward
-    /// from the pointer, or upward without room below).
-    #[allow(clippy::too_many_arguments)]
-    pub(super) fn show_menu(
-        &mut self,
-        menu: Entity<PopupMenu>,
-        at: Point<Pixels>,
-        corner: Option<Anchor>,
-        lines: (usize, usize),
-        tag: usize,
-        by_keys: bool,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let corner = corner.unwrap_or_else(|| {
-            let h = pop::height_of(lines.0, lines.1);
-            pop::corner_at(at, h, window.viewport_size().height.as_f32())
-        });
-        let sub = cx.subscribe_in(
-            &menu,
-            window,
-            |this, _, _: &gpui_kit::DismissEvent, window, cx| this.close_row_menu(window, cx),
-        );
-        let fh = menu.read(cx).focus_handle(cx);
-        window.focus(&fh, cx);
-        self.row_menu = Some(pop::Shown::new(menu, at, corner, tag, by_keys, sub));
-        cx.notify();
-    }
-
-    /// Whether the row menu's place holds the menu `tag`, open or leaving.
-    pub(super) fn menu_is(&self, tag: usize) -> bool {
-        self.row_menu.as_ref().is_some_and(|m| m.tag == tag)
-    }
-
-    /// A menu of the layout (the table's header, a sidebar section) at `at`, in the place of
-    /// the row menu.
-    pub(super) fn popup(
-        &mut self,
-        at: Point<Pixels>,
-        items: Vec<Pop>,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        self.popup_at(at, None, pop::MENU, items, window, cx);
-    }
-
-    /// `popup` hanging from a corner of its own (a button's menu).
-    pub(super) fn popup_at(
-        &mut self,
-        at: Point<Pixels>,
-        corner: Option<Anchor>,
-        tag: usize,
-        items: Vec<Pop>,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let seps = items.iter().filter(|i| matches!(i, Pop::Sep)).count();
-        let lines = (items.len() - seps, seps);
-        let view = cx.weak_entity();
-        // As high as the window lets it: gpui-component stops a long menu halfway and gives it a
-        // bar to scroll, with room for all of it around.
-        let high = crate::chrome::room(window).height - px(16.);
-        let menu = PopupMenu::build(window, cx, move |menu, window, cx| {
-            Pop::fill(menu.min_w(px(220.)).max_h(high), items, &view, window, cx)
-        });
-        self.show_menu(menu, at, corner, lines, tag, false, window, cx);
-    }
-
-    // ---- the pane ----------------------------------------------------------------------------
-
-    /// The highest the pane may be in a main column of `main_h`: the table keeps a header and
-    /// three rows.
-    fn pane_max(main_h: f32) -> f32 {
-        ClassicLayout::pane_max(main_h, size::head(), size::row())
-    }
-
-    /// The pane's edge follows the pointer; `ev.bounds` is the main area (table and pane).
-    fn drag_pane(&mut self, ev: &DragMoveEvent<PaneDrag>, cx: &mut Context<Self>) {
-        let l = self.layout(cx);
-        let b = ev.bounds;
-        let at = ev.event.position;
-        match l.pane {
-            PaneDock::Bottom => {
-                let want = (b.bottom() - at.y).as_f32();
-                let h = want.clamp(layout::PANE_MIN, Self::pane_max(b.size.height.as_f32()));
-                if (l.pane_h - h).abs() > 0.5 {
-                    self.edit_layout(cx, |l| l.pane_h = h);
-                }
-            }
-            PaneDock::Right => {
-                let want = (b.right() - at.x).as_f32();
-                let max = ClassicLayout::pane_w_max(b.size.width.as_f32(), TABLE_MIN);
-                let w = want.clamp(layout::PANE_W_MIN, max);
-                if (l.pane_w - w).abs() > 0.5 {
-                    self.edit_layout(cx, |l| l.pane_w = w);
-                }
-            }
-            PaneDock::Hidden => {}
-        }
-        if self.model.read(cx).pane_folded {
-            self.model.update(cx, |m, cx| m.fold_pane(false, cx));
-        }
-    }
-
-    /// Ctrl+J: folds or unfolds the pane; a hidden pane comes back under the table, and the
-    /// details in a window of their own come back into the pane.
-    fn toggle_pane(&mut self, cx: &mut Context<Self>) {
-        if popout::is_open(cx, Panel::Details) {
-            cx.defer(|cx| popout::close(cx, Panel::Details));
-            self.model.update(cx, |m, cx| m.fold_pane(false, cx));
-            return;
-        }
-        if self.layout(cx).pane == PaneDock::Hidden {
-            self.edit_layout(cx, |l| l.pane = PaneDock::Bottom);
-            self.model.update(cx, |m, cx| m.fold_pane(false, cx));
-            return;
-        }
-        self.model.update(cx, |m, cx| {
-            let folded = !m.pane_folded;
-            m.fold_pane(folded, cx)
-        });
-    }
-
-    /// A double click or Enter on a row: its details, in the pane (a hidden one comes back
-    /// under the table) or in their own window when they are there.
-    pub(super) fn open_row(&mut self, hash: String, cx: &mut Context<Self>) {
-        self.show_hidden_pane(cx);
-        self.model
-            .update(cx, |m, cx| m.open_details(Some(hash), None, cx));
-    }
-
-    /// A pane the layout hid comes back under the table (the details in their own window
-    /// stay there).
-    pub(super) fn show_hidden_pane(&mut self, cx: &mut Context<Self>) {
-        if self.layout(cx).pane == PaneDock::Hidden && !popout::is_open(cx, Panel::Details) {
-            self.edit_layout(cx, |l| l.pane = PaneDock::Bottom);
-        }
-    }
-
-    /// The pane under the table or beside it.
-    pub(super) fn dock_pane(&mut self, dock: PaneDock, cx: &mut Context<Self>) {
-        self.edit_layout(cx, |l| l.pane = dock);
-        if dock != PaneDock::Hidden {
-            self.model.update(cx, |m, cx| m.fold_pane(false, cx));
-        }
-    }
-
-    /// The details pane with its strip and the grip of its edge, in a main area `main` (width,
-    /// height) big.
-    fn render_pane(
-        &mut self,
-        f: &Frame,
-        l: &ClassicLayout,
-        (main_w, main_h): (f32, f32),
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> gpui_kit::AnyElement {
-        let p = theme::colors(cx);
-        let folded = self.model.read(cx).pane_folded;
-        let right = l.pane == PaneDock::Right;
-        let strip = self.render_strip(f, right, window, cx);
-        // The pane takes its new size at once (easing it would lay the table out again every
-        // frame); its content fades in after a fold, an unfold or a move (`pane_turn`).
-        let content = div().size_full().child(self.details.clone());
-        let content = if self.pane_turn == 0 {
-            content.into_any_element()
-        } else {
-            anim::fade_in(content, ("cl-pane-in", self.pane_turn), motion::MOVE).into_any_element()
-        };
-        // Folded, only the strip is there: the details are not drawn, so a new selection loads
-        // nothing until the pane unfolds.
-        let body = div()
-            .flex_1()
-            .min_h_0()
-            .overflow_hidden()
-            .when(!folded, |d| d.child(content));
-        if right {
-            let max = ClassicLayout::pane_w_max(main_w, TABLE_MIN);
-            let w = if folded { 0. } else { l.pane_w.min(max) };
-            let grip = drag::grip("cl-pane-grip-v", true, p.blue.opacity(0.6))
-                .left(px(-4.))
-                .on_drag(PaneDrag, |_, _, _, cx| cx.new(|_| gpui_kit::EmptyView))
-                .on_click(cx.listener(|this, ev: &gpui_kit::ClickEvent, _, cx| {
-                    if ev.click_count() == 2 {
-                        this.edit_layout(cx, |l| l.pane_w = layout::PANE_W);
-                    }
-                }));
-            return div()
-                .relative()
-                .flex_shrink_0()
-                .w(px(w))
-                .h_full()
-                .flex()
-                .flex_col()
-                .when(w > 0.5, |d| d.border_l_1())
-                .border_color(p.line_2)
-                .bg(p.window_bg())
-                .overflow_hidden()
-                .child(strip)
-                .child(body)
-                .when(!folded, |d| d.child(grip))
-                .into_any_element();
-        }
-        let h = if folded {
-            STRIP_H
-        } else {
-            l.pane_h.min(Self::pane_max(main_h))
-        };
-        let grip = drag::grip("cl-pane-grip", false, p.blue.opacity(0.6))
-            .top(px(-4.))
-            .on_drag(PaneDrag, |_, _, _, cx| cx.new(|_| gpui_kit::EmptyView))
-            .on_click(cx.listener(|this, ev: &gpui_kit::ClickEvent, _, cx| {
-                if ev.click_count() == 2 {
-                    this.edit_layout(cx, |l| l.pane_h = layout::PANE_H);
-                }
-            }));
-        div()
-            .relative()
-            .flex_shrink_0()
-            .h(px(h))
-            .flex()
-            .flex_col()
-            .border_t_1()
-            .border_color(p.line_2)
-            .bg(p.window_bg())
-            .child(strip)
-            .child(body)
-            .child(grip)
-            .into_any_element()
-    }
 }
 
 impl Render for ClassicView {
@@ -1494,11 +983,9 @@ impl Render for ClassicView {
         let main = if f.stats_open {
             div()
                 .relative()
-                .flex_1()
-                .min_w_0()
+                .rest()
                 .min_h_0()
-                .flex()
-                .flex_col()
+                .col()
                 .child(StatsView::page(&self.stats))
                 .into_any_element()
         } else {
@@ -1507,8 +994,7 @@ impl Render for ClassicView {
                 .then(|| self.render_pane(&f, &l, (main_w, main_h), window, cx));
             div()
                 .id("cl-main")
-                .flex_1()
-                .min_w_0()
+                .rest()
                 .min_h_0()
                 .flex()
                 .when(pane_dock != PaneDock::Right, |d| d.flex_col())
@@ -1561,8 +1047,7 @@ impl Render for ClassicView {
             .key_context(ROOT)
             .track_focus(&self.focus)
             .size_full()
-            .flex()
-            .flex_col()
+            .col()
             .text_size(theme::fs(12.5))
             // The app binds Esc to CloseTop with no context, so in an open menu Esc arrives as
             // CloseTop rather than as the menu's own Cancel: close the menu the way Cancel would.

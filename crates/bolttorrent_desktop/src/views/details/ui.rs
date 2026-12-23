@@ -2,11 +2,15 @@
 //! variants, `.ibtn`, `.chk`, `.seg`, `.select`, `.input`, the `h4` headings and the `.dt-kv`
 //! list. (The list column has its own copies of a few of these; they are private to it.)
 
-use crate::theme::KeyStop as _;
+use std::cell::Cell;
+
+use super::DetailsView;
+use crate::theme::{KeyStop as _, Words as _};
 use gpui_kit::component::input::{Input, InputState, Textarea, TextareaState};
 use gpui_kit::{
-    AnyElement, Div, Entity, FontWeight, Hsla, InteractiveElement as _, ParentElement as _,
-    SharedString, Stateful, StatefulInteractiveElement as _, Styled as _, div,
+    AnyElement, Context, Div, Entity, FocusHandle, FontWeight, Hsla, InteractiveElement as _,
+    IntoElement as _, KeyDownEvent, MouseButton, ParentElement as _, Pixels, Point, SharedString, Stateful,
+    StatefulInteractiveElement as _, Styled as _, Window, anchored, deferred, div, point,
     prelude::FluentBuilder as _, px,
 };
 
@@ -54,12 +58,9 @@ pub fn button(
         .h(px(if sm { 28. } else { 32. }))
         .px(px(if sm { 10. } else { 14. }))
         .rounded(theme::r(6.))
-        .flex()
-        .items_center()
-        .gap(px(8.))
+        .row(8.)
         .whitespace_nowrap()
-        .text_size(theme::fs(if sm { 12. } else { 13. }))
-        .line_height(theme::fs(13.))
+        .text(if sm { 12. } else { 13. }, 13.)
         .font_weight(FontWeight::SEMIBOLD)
         .bg(bg)
         .text_color(fg)
@@ -115,9 +116,7 @@ pub fn icon_button_roomy(
         .id(SharedString::from(format!("{id}-face")))
         .size(px(if small { 26. } else { 30. }))
         .rounded(theme::r(6.))
-        .flex()
-        .items_center()
-        .justify_center()
+        .middle()
         .pl(px(nudge))
         .group_hover(group.clone(), move |s| s.bg(hover_bg).text_color(hover_fg))
         .group_active(group.clone(), move |s| s.bg(press).text_color(hover_fg))
@@ -138,8 +137,7 @@ pub fn h4(text: &str, top: f32, p: &Palette) -> Div {
     div()
         .mt(px(top))
         .mb(px(8.))
-        .text_size(theme::fs(12.))
-        .line_height(theme::fs(14.))
+        .text(12., 14.)
         .font_weight(FontWeight::SEMIBOLD)
         .text_color(p.text_2)
         .child(text.to_owned())
@@ -149,15 +147,14 @@ pub fn h4(text: &str, top: f32, p: &Palette) -> Div {
 pub fn note(text: impl Into<SharedString>, p: &Palette) -> Div {
     div()
         .mt(px(8.))
-        .text_size(theme::fs(12.))
-        .line_height(theme::fs(17.))
+        .text(12., 17.)
         .text_color(p.text_3)
         .child(text.into())
 }
 
 /// `dl.dt-kv`: rows of a 120 px label and its value, a line under each.
 pub fn kv_list(rows: Vec<(String, AnyElement)>, p: &Palette) -> Div {
-    let mut dl = div().mt(px(14.)).flex().flex_col().gap(px(2.));
+    let mut dl = div().mt(px(14.)).col().gap(px(2.));
     for (k, v) in rows {
         dl = dl.child(
             div()
@@ -166,8 +163,7 @@ pub fn kv_list(rows: Vec<(String, AnyElement)>, p: &Palette) -> Div {
                 .py(px(5.))
                 .border_b_1()
                 .border_color(p.line)
-                .text_size(theme::fs(13.))
-                .line_height(theme::fs(18.6))
+                .text(13., 18.6)
                 .child(
                     div()
                         .w(px(120.))
@@ -175,7 +171,7 @@ pub fn kv_list(rows: Vec<(String, AnyElement)>, p: &Palette) -> Div {
                         .text_color(p.text_3)
                         .child(k),
                 )
-                .child(div().flex_1().min_w_0().text_color(p.text).child(v)),
+                .child(div().rest().text_color(p.text).child(v)),
         );
     }
     dl
@@ -197,14 +193,11 @@ pub fn seg_face(id: impl Into<SharedString>, on: bool, p: &Palette) -> Stateful<
     div()
         .id(id.into())
         .flex_1()
-        .flex()
-        .items_center()
-        .justify_center()
+        .middle()
         .px(px(8.))
         .py(px(5.))
         .rounded(theme::r(6.))
-        .text_size(theme::fs(13.))
-        .line_height(theme::fs(18.))
+        .text(13., 18.)
         .font_weight(FontWeight::MEDIUM)
         .whitespace_nowrap()
         .cursor_pointer()
@@ -318,8 +311,7 @@ pub fn popup_card(
         .id(id.into())
         .when(live, |d| d.occlude())
         .min_w(px(min_w))
-        .flex()
-        .flex_col()
+        .col()
         .p(px(4.))
         .bg(p.menu)
         .border_1()
@@ -342,9 +334,7 @@ pub fn popup_item(
     div()
         .id(id.into())
         .w_full()
-        .flex()
-        .items_center()
-        .gap(px(8.))
+        .row(8.)
         .px(px(8.))
         .min_h(theme::menu_line(p))
         .rounded(theme::r(5.))
@@ -429,4 +419,46 @@ pub fn mix_over(a: Hsla, b: Hsla, p: f32) -> Hsla {
         b: ch(a.b, b.b),
         a: alpha,
     })
+}
+
+/// `card` ([`popup_card`]) as a menu opened by a right click at a point of the window: over everything, with
+/// the focus, so that Esc reaches it wherever it opened (Tablo's panel, the drawer, Classic's pane, a window
+/// of the details' own). `menu`: where it is, its focus, and whether it has taken it. `esc` is what Esc does,
+/// `close` what a press beside it does.
+pub fn menu_at(
+    id: &'static str,
+    (at, focus, focused): (Point<Pixels>, &FocusHandle, &Cell<bool>),
+    card: Stateful<Div>,
+    esc: fn(&mut DetailsView, &mut Window, &mut Context<DetailsView>),
+    close: fn(&mut DetailsView, &mut Context<DetailsView>),
+    window: &Window,
+    cx: &mut Context<DetailsView>,
+) -> AnyElement {
+    if !focused.replace(true) {
+        let f = focus.clone();
+        cx.defer_in(window, move |_, window, cx| window.focus(&f, cx));
+    }
+    // Esc comes as the window's CloseTop where it binds one, else as the key itself.
+    let card = card
+        .track_focus(focus)
+        .on_action(cx.listener(move |this, _: &crate::app::CloseTop, window, cx| esc(this, window, cx)))
+        .on_key_down(cx.listener(move |this, e: &KeyDownEvent, window, cx| {
+            if e.keystroke.key == "escape" {
+                cx.stop_propagation();
+                esc(this, window, cx);
+            }
+        }));
+    let vp = window.viewport_size();
+    let smoke = div()
+        .id(SharedString::from(format!("{id}-smoke")))
+        .occlude()
+        .w(vp.width)
+        .h(vp.height)
+        .on_mouse_down(MouseButton::Left, cx.listener(move |this, _, _, cx| close(this, cx)))
+        .on_mouse_down(MouseButton::Right, cx.listener(move |this, _, _, cx| close(this, cx)));
+    let card = anchored().position(at).snap_to_window_with_margin(px(4.)).child(card);
+    div()
+        .child(deferred(anchored().position(point(px(0.), px(0.))).child(smoke)).with_priority(2))
+        .child(deferred(card).with_priority(3))
+        .into_any_element()
 }

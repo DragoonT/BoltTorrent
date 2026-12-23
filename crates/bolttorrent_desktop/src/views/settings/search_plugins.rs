@@ -6,11 +6,12 @@
 
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::{
-    AppContext as _, AsyncApp, Context, Entity, Focusable as _, ParentElement as _,
-    StatefulInteractiveElement as _, Styled as _, Subscription, WeakEntity, Window, div, px,
+    AppContext as _, Context, Entity, Focusable as _, ParentElement as _,
+    StatefulInteractiveElement as _, Styled as _, Subscription, Window, div, px,
 };
 
 use super::{SettingsView, carry, help::Term, ui};
+use crate::views::after::After as _;
 use crate::{
     api::{PluginSettings, PluginsView},
     i18n::{L, Lf},
@@ -67,16 +68,12 @@ impl SettingsView {
         self.plug.gen_ += 1;
         let gen_ = self.plug.gen_;
         let call = self.model.read(cx).backend().search_plugins(again);
-        cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
-            let Ok(v) = call.await else { return };
-            let _ = this.update(cx, |this, cx| {
-                if this.plug.gen_ == gen_ {
-                    this.plug.view = Some(v);
-                    cx.notify();
-                }
-            });
-        })
-        .detach();
+        cx.after_ok(call, move |this, v, cx| {
+            if this.plug.gen_ == gen_ {
+                this.plug.view = Some(v);
+                cx.notify();
+            }
+        });
     }
 
     fn save_plugin_settings(
@@ -156,13 +153,7 @@ impl SettingsView {
                                     this.plug.history_err = None;
                                     // Named after its row; the row pressed to leave the box
                                     // keeps its name for its own change.
-                                    let pressed = ui::take_touched();
-                                    ui::touch(history_title().into());
-                                    this.save_plugin_settings(cx, |s| s.history_len = n);
-                                    ui::untouch();
-                                    if let Some(t) = pressed {
-                                        ui::touch(t);
-                                    }
+                                    ui::box_left(Some(history_title().into()), || this.save_plugin_settings(cx, |s| s.history_len = n));
                                 }
                                 Err(e) => {
                                     this.plug.history_err = Some(e);
@@ -212,18 +203,7 @@ impl SettingsView {
         let default = *flag(&mut PluginSettings::default());
         let row = ui::switch_row(id, on, title.to_owned(), p, window, cx)
             .hint(hint.to_owned())
-            .on_click(cx.listener(move |this, _, _, cx| {
-                this.save_plugin_settings(cx, |s| {
-                    let f = flag(s);
-                    *f = !*f;
-                })
-            }))
-            .changed(
-                on != default,
-                cx.listener(move |this, _, _, cx| {
-                    this.save_plugin_settings(cx, move |s| *flag(s) = default)
-                }),
-            );
+            .flips(on, default, cx, move |this, cx, to| this.save_plugin_settings(cx, |s| to(flag(s))));
         match parent {
             Some(on) => row.sub(on),
             None => row,

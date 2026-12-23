@@ -14,12 +14,13 @@ use super::{
     Field, Menu, RssView, Tab, UNDO_FOR, clone_rule, empty_state, episode_error, expr_error, ibtn,
     more_like::{Like, takes}, new_rule, text_scale, unix_now,
 };
+use crate::views::after::After as _;
 use crate::{
     api::{RssItem, RssOptions, RssRule},
     format::ago,
     i18n::{L, Lf},
     model::{AppModel, LikeFrom, NewFeed, ToastAction, ToastTone},
-    theme::{self, KeyStop as _, Palette, glyph},
+    theme::{self, KeyStop as _, Words as _, Palette, glyph},
     views::{
         dialogs::{Btn, Size, btn, glyph_el, scroll_thumb, wait},
         popup::{self, Item},
@@ -355,23 +356,19 @@ impl RssView {
         s.look = Look::Asked;
         let url = s.feed.url.clone();
         let call = self.model.read(cx).backend().rss_look(url.clone());
-        cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
-            let had = call.await;
-            let _ = this.update(cx, |this, cx| {
-                let search = this.draft.as_mut().and_then(|d| d.search.as_mut());
-                let Some(s) = search.filter(|s| s.feed.url == url && matches!(s.look, Look::Asked)) else {
-                    return;
-                };
-                s.look = match had {
-                    Ok(items) => Look::Has(items),
-                    Err(e) => Look::Failed(crate::present::human_error(&format!("{e:#}"))),
-                };
-                this.like_looked();
-                this.ask_matches(true, cx);
-                cx.notify();
-            });
-        })
-        .detach();
+        cx.after(call, move |this, had, cx| {
+            let search = this.draft.as_mut().and_then(|d| d.search.as_mut());
+            let Some(s) = search.filter(|s| s.feed.url == url && matches!(s.look, Look::Asked)) else {
+                return;
+            };
+            s.look = match had {
+                Ok(items) => Look::Has(items),
+                Err(e) => Look::Failed(crate::present::human_error(&format!("{e:#}"))),
+            };
+            this.like_looked();
+            this.ask_matches(true, cx);
+            cx.notify();
+        });
         cx.notify();
     }
 
@@ -421,14 +418,11 @@ impl RssView {
         if d.worth_keeping() {
             let weak = cx.entity().downgrade();
             let d = Rc::new(std::cell::RefCell::new(Some(d)));
-            let back = ToastAction {
-                label: L("Bring back", "Вернуть").to_owned(),
-                run: Rc::new(move |m, cx| {
-                    let Some(d) = d.borrow_mut().take() else { return };
-                    m.open_rss(true, cx);
-                    later(weak.clone(), cx, |this, cx| this.open_draft(d, None, cx));
-                }),
-            };
+            let back = ToastAction::new(L("Bring back", "Вернуть"), move |m, cx| {
+                let Some(d) = d.borrow_mut().take() else { return };
+                m.open_rss(true, cx);
+                later(weak.clone(), cx, |this, cx| this.open_draft(d, None, cx));
+            });
             self.model.update(cx, |m, cx| {
                 let said = L("The rule stays as it was", "Правило осталось как было").to_owned();
                 m.toast(said, ToastTone::Info, Some(UNDO_FOR), Some(back), cx);
@@ -511,24 +505,21 @@ impl RssView {
     /// in the list.
     fn undo(&self, id: String, made: Option<String>, cx: &mut Context<Self>) -> ToastAction {
         let weak = cx.entity().downgrade();
-        ToastAction {
-            label: L("Undo", "Отменить").to_owned(),
-            run: Rc::new(move |_, cx| {
-                let (id, made) = (id.clone(), made.clone());
-                later(weak.clone(), cx, move |this, cx| {
-                    let mut next = this.rules.clone().unwrap_or_default();
-                    next.retain(|r| r.id != id);
-                    this.put_rules(next, cx, move |this, cx| {
-                        // Another rule may read it by now.
-                        let Some(feed) = made.filter(|f| !this.rules.iter().flatten().any(|r| r.feeds.contains(f))) else {
-                            return;
-                        };
-                        let call = this.model.read(cx).backend().rss_remove_feed(&feed);
-                        this.run(L("Couldn't remove the feed", "Не удалось удалить ленту"), call, cx, |_, _, _| {});
-                    });
+        ToastAction::undo(move |_, cx| {
+            let (id, made) = (id.clone(), made.clone());
+            later(weak.clone(), cx, move |this, cx| {
+                let mut next = this.rules.clone().unwrap_or_default();
+                next.retain(|r| r.id != id);
+                this.put_rules(next, cx, move |this, cx| {
+                    // Another rule may read it by now.
+                    let Some(feed) = made.filter(|f| !this.rules.iter().flatten().any(|r| r.feeds.contains(f))) else {
+                        return;
+                    };
+                    let call = this.model.read(cx).backend().rss_remove_feed(&feed);
+                    this.run(L("Couldn't remove the feed", "Не удалось удалить ленту"), call, cx, |_, _, _| {});
                 });
-            }),
-        }
+            });
+        })
     }
 
     /// The rule goes at once; its toast gives it back in its place, with what it remembers.
@@ -538,19 +529,16 @@ impl RssView {
         let gone = RssRule { take_state: true, ..next.remove(i) };
         let name = gone.name.clone();
         let weak = cx.entity().downgrade();
-        let back = ToastAction {
-            label: L("Bring back", "Вернуть").to_owned(),
-            run: Rc::new(move |_, cx| {
-                let gone = gone.clone();
-                later(weak.clone(), cx, move |this, cx| {
-                    let mut next = this.rules.clone().unwrap_or_default();
-                    if !next.iter().any(|r| r.id == gone.id) {
-                        next.insert(i.min(next.len()), gone);
-                        this.put_rules(next, cx, |_, _| {});
-                    }
-                });
-            }),
-        };
+        let back = ToastAction::new(L("Bring back", "Вернуть"), move |_, cx| {
+            let gone = gone.clone();
+            later(weak.clone(), cx, move |this, cx| {
+                let mut next = this.rules.clone().unwrap_or_default();
+                if !next.iter().any(|r| r.id == gone.id) {
+                    next.insert(i.min(next.len()), gone);
+                    this.put_rules(next, cx, |_, _| {});
+                }
+            });
+        });
         self.rules = Some(next.clone());
         self.put_rules(next, cx, move |this, cx| {
             let said = Lf!("Rule \u{201c}{name}\u{201d} removed", "Правило «{name}» удалено");
@@ -768,15 +756,11 @@ impl RssView {
             .flex_shrink_0()
             .h(px(32.))
             .mb(px(8.))
-            .flex()
-            .items_center()
-            .gap(px(8.))
+            .row(8.)
             .child(
                 div()
-                    .flex_1()
-                    .min_w_0()
-                    .text_size(theme::fs(12.))
-                    .line_height(theme::fs(16.))
+                    .rest()
+                    .text(12., 16.)
                     .text_color(p.text_3)
                     .child(L(
                         "Rules download new items by themselves while BoltTorrent runs. The first that fits takes the item.",
@@ -802,8 +786,7 @@ impl RssView {
             .flex_1()
             .min_h_0()
             .overflow_y_scroll()
-            .flex()
-            .flex_col()
+            .col()
             .border_t_1()
             .border_color(p.line);
         for (i, r) in rules.iter().enumerate() {
@@ -812,8 +795,7 @@ impl RssView {
         div()
             .flex_1()
             .min_h_0()
-            .flex()
-            .flex_col()
+            .col()
             .children(self.stopped_note(p, cx))
             .children(asked)
             .child(head)
@@ -822,8 +804,7 @@ impl RssView {
                     .relative()
                     .flex_1()
                     .min_h_0()
-                    .flex()
-                    .flex_col()
+                    .col()
                     .child(list)
                     .children(scroll_thumb(&self.rules_scroll, p.line_2)),
             )
@@ -851,9 +832,7 @@ impl RssView {
             .id(("rr-item", i))
             .debug_selector(move || format!("rr-item-{i}"))
             .flex_shrink_0()
-            .flex()
-            .items_center()
-            .gap(px(14.))
+            .row(14.)
             .px(px(10.))
             .py(px(8.))
             .border_b_1()
@@ -888,15 +867,12 @@ impl RssView {
             )
             .child(
                 div()
-                    .flex_1()
-                    .min_w_0()
-                    .flex()
-                    .flex_col()
+                    .rest()
+                    .col()
                     .child(
                         div()
                             .truncate()
-                            .text_size(theme::fs(13.))
-                            .line_height(theme::fs(18.))
+                            .text(13., 18.)
                             .font_weight(FontWeight::SEMIBOLD)
                             .text_color(if on { p.text } else { p.text_3 })
                             .child(name),
@@ -904,8 +880,7 @@ impl RssView {
                     .child(
                         div()
                             .truncate()
-                            .text_size(theme::fs(12.))
-                            .line_height(theme::fs(16.))
+                            .text(12., 16.)
                             .text_color(if broken { p.amber } else { p.text_3 })
                             .child(line),
                     ),
@@ -1020,8 +995,7 @@ pub(super) fn note(color: gpui_kit::Hsla, g: char, text: impl Into<SharedString>
         .mb(px(10.))
         .rounded(theme::r(8.))
         .bg(color.opacity(0.12))
-        .text_size(theme::fs(12.))
-        .line_height(theme::fs(17.))
+        .text(12., 17.)
         .text_color(color)
         .child(glyph_el(g, 16.))
         .child(div().flex_1().min_w(px(200.)).text_color(p.text).child(text.into()))

@@ -12,7 +12,7 @@ use gpui_kit::{
 use crate::{
     api::Torrent,
     i18n::{L, longer, Lf, Lang, lang},
-    theme::{self, KeyStop as _, Palette, glyph},
+    theme::{self, KeyStop as _, Words as _, Palette, glyph},
     views::{
         dialogs::{glyph_el, press_shade, tip},
         have,
@@ -197,12 +197,9 @@ pub fn take(id: impl Into<SharedString>, what: Take, title: &str, lit: bool, p: 
         .h(px(28.))
         .px(px(8.))
         .rounded(theme::r(6.))
-        .flex()
-        .items_center()
-        .gap(px(6.))
+        .row(6.)
         .whitespace_nowrap()
-        .text_size(theme::fs(12.))
-        .line_height(theme::fs(14.))
+        .text(12., 14.)
         .font_features(theme::tnum())
         .font_weight(if here { FontWeight::MEDIUM } else { FontWeight::SEMIBOLD })
         .bg(rest)

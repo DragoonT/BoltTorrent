@@ -8,7 +8,7 @@
 //! it among the others, a right click offers the same and hiding it (Settings → «Раскладка»
 //! brings hidden ones back).
 
-use crate::theme::KeyStop as _;
+use crate::theme::{KeyStop as _, Words as _};
 use std::rc::Rc;
 
 use gpui_kit::{
@@ -212,9 +212,7 @@ impl ClassicView {
         div()
             .id(SharedString::from(format!("cl-lab-{s:?}")))
             .flex_shrink_0()
-            .flex()
-            .items_center()
-            .gap(px(4.))
+            .row(4.)
             .pt(px(size::part(12., 9.)))
             .pb(px(size::part(5., 3.)))
             .px(px(10.))
@@ -235,8 +233,7 @@ impl ClassicView {
             ))
             .child(
                 div()
-                    .flex_1()
-                    .min_w_0()
+                    .rest()
                     .truncate()
                     .child(section_name(s).to_uppercase()),
             )
@@ -400,8 +397,7 @@ impl ClassicView {
             .key_stop()
             .on_key_down(keys)
             .relative()
-            .flex()
-            .flex_col()
+            .col()
             .gap(px(1.))
             .child(
             div()
@@ -449,9 +445,7 @@ impl ClassicView {
                     .debug_selector(|| format!("cl-side-{id}-{i}"))
                     .relative()
                     .h(px(size::side_item()))
-                    .flex()
-                    .items_center()
-                    .gap(px(9.))
+                    .row(9.)
                     .px(px(10.))
                     .rounded(theme::r(7.))
                     .text_color(fg)
@@ -463,7 +457,7 @@ impl ClassicView {
                     .child(mark)
                     // Nothing passes it: there, but quiet.
                     .when(zero, |d| d.text_color(p.text_3))
-                    .child(div().flex_1().min_w_0().truncate().child(it.label))
+                    .child(div().rest().truncate().child(it.label))
                     .when_some(it.tip, |d, tip| d.tooltip(ui::tip(tip)))
                     .when_some(it.rows, |d, file| {
                         d.drag_over::<RowsMove>(move |s, _, _, _| s.bg(drop_bg))
@@ -831,9 +825,7 @@ impl ClassicView {
             .my(px(-4.))
             .mr(px(-4.))
             .rounded(theme::r(5.))
-            .flex()
-            .items_center()
-            .justify_center()
+            .middle()
             .cursor_pointer()
             .key_stop()
             .hover(move |s| s.text_color(hover).bg(hover_bg))
@@ -893,8 +885,7 @@ impl ClassicView {
             .px(px(8.))
             .pt(px(0.))
             .pb(px(12.))
-            .flex()
-            .flex_col()
+            .col()
             .on_drop(cx.listener(|this, m: &SectionMove, _, cx| {
                 if let Some((target, after)) = this.section_drop.take() {
                     let s = m.0;
@@ -968,8 +959,7 @@ impl ClassicView {
                     .id(SharedString::from(format!("cl-sec-{s:?}")))
                     .relative()
                     .flex_shrink_0()
-                    .flex()
-                    .flex_col()
+                    .col()
                     .on_drag_move(cx.listener(
                         move |this, ev: &DragMoveEvent<SectionMove>, _, cx| {
                             this.section_drag_over(s, ev, cx)
@@ -986,8 +976,7 @@ impl ClassicView {
             .flex_shrink_0()
             .w(px(width))
             .h_full()
-            .flex()
-            .flex_col()
+            .col()
             .bg(p.bg_2)
             .border_r_1()
             .border_color(p.line)
@@ -999,8 +988,7 @@ impl ClassicView {
                     .relative()
                     .flex_1()
                     .min_h_0()
-                    .flex()
-                    .flex_col()
+                    .col()
                     .child(side)
                     .children(crate::views::dialogs::scroll_thumb(
                         &self.side_scroll,
@@ -1087,8 +1075,7 @@ impl ClassicView {
                 }
             }));
         div()
-            .id("cl-speed-card")
-            .debug_selector(|| "cl-speed-card".to_owned())
+            .named("cl-speed-card")
             .relative()
             .flex_shrink_0()
             .h(px(height))
@@ -1100,7 +1087,7 @@ impl ClassicView {
             .pb(px(5.))
             .cursor_pointer()
             .hover(move |s| s.bg(hover))
-            .child(graph.flex_1().min_w_0())
+            .child(graph.rest())
             .on_click(cx.listener(|this, _, _, cx| {
                 this.model.update(cx, |m, cx| m.open_session_stats(true, cx))
             }))

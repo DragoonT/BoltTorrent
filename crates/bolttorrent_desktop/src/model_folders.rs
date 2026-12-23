@@ -1,7 +1,6 @@
 //! «Недавние папки»: where downloads were last sent to by hand, for the folder menu of the add
 //! dialog (`views::dialogs::gate::folder`). Kept in window.json while «Запоминать папку» is on.
 
-use std::rc::Rc;
 
 use gpui_kit::Context;
 
@@ -45,24 +44,14 @@ impl AppModel {
         if self.prefs.recent_folders == list {
             return;
         }
-        if !self.is_demo()
-            && let Some(path) = self.prefs_path()
-        {
-            let saved = crate::prefs::save_recent_folders(&path, &list);
-            self.prefs_saved(saved, cx);
-        }
+        self.keep(|path| crate::prefs::save_recent_folders(path, &list), cx);
         self.prefs.recent_folders = list;
         cx.notify();
     }
 
     /// Which way «Создать .torrent» opens the next time.
     pub fn set_create_for_tracker(&mut self, on: bool, cx: &mut Context<Self>) {
-        if !self.is_demo()
-            && let Some(path) = self.prefs_path()
-        {
-            let saved = crate::prefs::save_create_way(&path, on);
-            self.prefs_saved(saved, cx);
-        }
+        self.keep(|path| crate::prefs::save_create_way(path, on), cx);
         self.prefs.create_for_tracker = Some(on);
     }
 
@@ -70,12 +59,9 @@ impl AppModel {
     pub fn clear_recent_folders(&mut self, cx: &mut Context<Self>) {
         let before = self.prefs.recent_folders.clone();
         self.set_recent_folders(Vec::new(), cx);
-        let undo = ToastAction {
-            label: L("Undo", "Вернуть").to_owned(),
-            run: Rc::new(move |m: &mut AppModel, cx: &mut Context<AppModel>| {
-                m.set_recent_folders(before.clone(), cx);
-            }),
-        };
+        let undo = ToastAction::new(L("Undo", "Вернуть"), move |m, cx| {
+            m.set_recent_folders(before.clone(), cx);
+        });
         let text = L("Recent folders cleared", "Недавние папки очищены");
         self.toast(text, ToastTone::Info, None, Some(undo), cx);
     }

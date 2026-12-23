@@ -3,6 +3,7 @@
 //! shown as chips to switch, and what comes of it is an ordinary rule. What is no series has new
 //! releases (`next_words`).
 
+use crate::theme::Words as _;
 use bolttorrent_services::release::{self, Kind, MarkKind, Release, Start};
 use gpui_kit::{
     AnyElement, Context, Focusable as _, FontWeight, InteractiveElement as _, IntoElement as _,
@@ -245,9 +246,7 @@ impl RssView {
                     .border_1()
                     .border_color(if on { gpui_kit::transparent_black() } else { p.line_2 })
                     .bg(bg)
-                    .flex()
-                    .items_center()
-                    .gap(px(6.))
+                    .row(6.)
                     .text_size(theme::fs(12.))
                     .font_weight(if on { FontWeight::SEMIBOLD } else { FontWeight::NORMAL })
                     .text_color(if on { p.text } else { p.text_2 })
@@ -290,8 +289,7 @@ impl RssView {
                 cx.notify();
             }));
         div()
-            .flex()
-            .flex_col()
+            .col()
             .children(known)
             .child(name)
             .children(start)

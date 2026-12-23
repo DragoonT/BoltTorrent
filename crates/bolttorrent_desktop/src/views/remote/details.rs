@@ -20,7 +20,7 @@ use crate::{
     i18n::{L, Lf},
     motion,
     prefs::Look,
-    theme::{self, KeyStop as _, Palette},
+    theme::{self, KeyStop as _, Words as _, Palette},
     views::{
         classic::ui as cl,
         dialogs::{close_button, scroll_thumb, tip},
@@ -173,9 +173,7 @@ impl RemoteScreen {
         let mut tabs = div()
             .flex_shrink_0()
             .h(px(theme::grow(38.)))
-            .flex()
-            .items_center()
-            .gap(px(2.))
+            .row(2.)
             .pl(px(8.))
             .pr(px(4.))
             .border_b_1()
@@ -210,8 +208,7 @@ impl RemoteScreen {
             .child(
                 div()
                     .id("rq-details-name")
-                    .flex_1()
-                    .min_w_0()
+                    .rest()
                     .truncate()
                     .px(px(8.))
                     .text_size(theme::fs(12.))
@@ -252,8 +249,7 @@ impl RemoteScreen {
                     let s = said(f, Default::default());
                     div()
                         .p(px(16.))
-                        .text_size(theme::fs(13.))
-                        .line_height(theme::fs(19.))
+                        .text(13., 19.)
                         .text_color(p.text_2)
                         .child(s.line())
                         .into_any_element()
@@ -267,10 +263,9 @@ impl RemoteScreen {
         div()
             .debug_selector(|| "rq-details".into())
             .size_full()
-            .flex()
-            .flex_col()
+            .col()
             .child(tabs)
-            .child(div().flex_1().min_h_0().flex().flex_col().child(body))
+            .child(div().flex_1().min_h_0().col().child(body))
     }
 
     /// The pane lies under the list, as wide as it.
@@ -281,8 +276,7 @@ impl RemoteScreen {
     fn hollow(&self, text: &'static str, p: &Palette) -> AnyElement {
         div()
             .p(px(16.))
-            .text_size(theme::fs(13.))
-            .line_height(theme::fs(19.))
+            .text(13., 19.)
             .text_color(p.text_3)
             .child(text)
             .into_any_element()
@@ -380,7 +374,7 @@ impl RemoteScreen {
             }
         }
         let column = |rows: Vec<(&'static str, String)>| {
-            let mut col = div().flex_1().min_w_0().flex().flex_col();
+            let mut col = div().rest().col();
             for (k, v) in rows {
                 let bad = k == L("Error", "Ошибка");
                 col = col.child(
@@ -388,11 +382,10 @@ impl RemoteScreen {
                         .flex()
                         .gap(px(12.))
                         .py(px(4.))
-                        .text_size(theme::fs(12.5))
-                        .line_height(theme::fs(17.))
+                        .text(12.5, 17.)
                         .font_features(theme::tnum())
                         .child(div().w(theme::fs(128.)).flex_shrink_0().text_color(p.text_3).child(k))
-                        .child(div().flex_1().min_w_0().text_color(if bad { p.red } else { p.text }).child(v)),
+                        .child(div().rest().text_color(if bad { p.red } else { p.text }).child(v)),
                 );
             }
             col
@@ -401,9 +394,7 @@ impl RemoteScreen {
         let hash_row = div()
             .id("rq-hash")
             .mt(px(6.))
-            .flex()
-            .items_center()
-            .gap(px(8.))
+            .row(8.)
             .cursor_pointer()
             .key_stop()
             .text_size(theme::fs(12.))
@@ -417,14 +408,12 @@ impl RemoteScreen {
             }));
         let wide = self.details_wide(window);
         div()
-            .flex()
-            .flex_col()
+            .col()
             .when(!wide, |d| {
                 d.child(
                     div()
                         .mb(px(8.))
-                        .text_size(theme::fs(15.))
-                        .line_height(theme::fs(21.))
+                        .text(15., 21.)
                         .font_weight(FontWeight::SEMIBOLD)
                         .text_color(p.text)
                         .child(t.name.clone()),
@@ -452,8 +441,7 @@ impl RemoteScreen {
             .size_full()
             .overflow_y_scroll()
             .track_scroll(&self.details.scroll)
-            .flex()
-            .flex_col()
+            .col()
             .children(shown.before());
         for f in &files[shown.range.clone()] {
             let path = f.path.get(root..).unwrap_or(&f.path);
@@ -472,9 +460,7 @@ impl RemoteScreen {
                     .flex_shrink_0()
                     .h(px(h))
                     .px(px(14.))
-                    .flex()
-                    .items_center()
-                    .gap(px(12.))
+                    .row(12.)
                     .border_b_1()
                     .border_color(p.line)
                     .font_features(theme::tnum())
@@ -482,11 +468,8 @@ impl RemoteScreen {
                     .child(
                         div()
                             .id(SharedString::from(format!("rq-file-name-{index}")))
-                            .flex_1()
-                            .min_w_0()
-                            .flex()
-                            .items_center()
-                            .gap(px(8.))
+                            .rest()
+                            .row(8.)
                             .child(
                                 div()
                                     .min_w_0()
@@ -555,7 +538,7 @@ impl RemoteScreen {
     }
 
     fn render_trackers(&self, list: &[RemoteTracker], p: &Palette) -> Div {
-        let mut col = div().flex().flex_col();
+        let mut col = div().col();
         for t in list {
             let (state, color) = words::tracker(t.state, p);
             let count = |v: Option<u64>, en: &'static str, ru: &'static str| v.map(|v| format!("{} {v}", L(en, ru)));
@@ -575,16 +558,13 @@ impl RemoteScreen {
                     .flex()
                     .items_start()
                     .gap(px(10.))
-                    .text_size(theme::fs(12.5))
-                    .line_height(theme::fs(17.))
+                    .text(12.5, 17.)
                     .font_features(theme::tnum())
                     .child(div().mt(px(5.)).flex_shrink_0().size(px(7.)).rounded_full().bg(color))
                     .child(
                         div()
-                            .flex_1()
-                            .min_w_0()
-                            .flex()
-                            .flex_col()
+                            .rest()
+                            .col()
                             .child(div().text_color(p.text).child(t.url.clone()))
                             .when(!t.message.is_empty(), |d| {
                                 d.child(div().text_size(theme::fs(12.)).text_color(p.text_3).child(t.message.clone()))
@@ -593,8 +573,7 @@ impl RemoteScreen {
                     .child(
                         div()
                             .flex_shrink_0()
-                            .flex()
-                            .flex_col()
+                            .col()
                             .items_end()
                             .child(div().text_color(p.text_2).child(state))
                             .when(!counts.is_empty(), |d| {
@@ -616,8 +595,7 @@ impl RemoteScreen {
             .size_full()
             .overflow_y_scroll()
             .track_scroll(&self.details.scroll)
-            .flex()
-            .flex_col()
+            .col()
             .children(shown.before());
         let rate = |icon: &'static str, v: u64, c: Hsla| {
             div()
@@ -650,9 +628,7 @@ impl RemoteScreen {
                     .flex_shrink_0()
                     .h(px(h))
                     .px(px(14.))
-                    .flex()
-                    .items_center()
-                    .gap(px(10.))
+                    .row(10.)
                     .border_b_1()
                     .border_color(p.line)
                     .font_features(theme::tnum())
@@ -661,8 +637,7 @@ impl RemoteScreen {
                     .child(div().w(px(22. * scale)).flex_shrink_0().text_size(theme::fs(11.)).text_color(p.text_3).child(x.country.clone()))
                     .child(
                         div()
-                            .flex_1()
-                            .min_w_0()
+                            .rest()
                             .flex()
                             .gap(px(10.))
                             .child(div().min_w_0().truncate().text_color(p.text).child(x.address.clone()))

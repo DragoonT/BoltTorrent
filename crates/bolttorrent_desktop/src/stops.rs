@@ -286,7 +286,7 @@ pub fn ask(
         return;
     }
     if !m.shown || m.win.locked {
-        m.toast(left_text(hashes.len()), ToastTone::Info, None, None, cx);
+        m.say(left_text(hashes.len()), ToastTone::Info, cx);
         return;
     }
     let list: Vec<Torrent> = hashes.iter().filter_map(|h| m.torrent(h).cloned()).collect();

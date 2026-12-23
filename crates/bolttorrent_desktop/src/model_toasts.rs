@@ -88,6 +88,11 @@ impl AppModel {
         self.new_toast(text, tone, ttl, action, cx)
     }
 
+    /// [`AppModel::toast`] with nothing to press, for as long as such a one stays.
+    pub fn say(&mut self, text: impl Into<String>, tone: ToastTone, cx: &mut Context<Self>) -> u64 {
+        self.toast(text, tone, None, None, cx)
+    }
+
     /// A toast that tells of one more `item` of a `topic`: while the topic's toast is out it is
     /// that one, its words made anew of all its items by `say`, its clock begun anew, its button
     /// this one. `say` gets the items in the order they came, never none.

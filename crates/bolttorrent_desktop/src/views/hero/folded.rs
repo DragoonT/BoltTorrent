@@ -2,6 +2,7 @@
 //! tiles in his order, each with its one answer; the chart takes the room that is left.
 
 use super::*;
+use crate::theme::Words as _;
 
 /// The figures of the line, their units, and the air between its parts.
 const FIGURE: f32 = 18.;
@@ -226,15 +227,12 @@ impl HeroView {
         }
         let (hover, press, ink) = (p.raise_2, p.raise_3, p.text);
         let unfold = div()
-            .id("hero-expand")
-            .debug_selector(|| "hero-expand".into())
+            .named("hero-expand")
             .flex_shrink_0()
             .size(px(BUTTON))
             .mr(px(-6.))
             .rounded(theme::r(6.))
-            .flex()
-            .items_center()
-            .justify_center()
+            .middle()
             .text_color(p.text_2)
             .cursor_pointer()
             .key_stop()
@@ -262,8 +260,7 @@ impl HeroView {
         .absolute()
         .inset_0();
         tile(&p)
-            .id("hero-folded")
-            .debug_selector(|| "hero-folded".into())
+            .named("hero-folded")
             .w_full()
             .h(px(folded_h()))
             .flex_shrink_0()
@@ -315,8 +312,7 @@ impl HeroView {
         };
         let hover = p.text;
         let el = div()
-            .id("hero-after")
-            .debug_selector(|| "hero-after".into())
+            .named("hero-after")
             .flex()
             .flex_shrink_0()
             .items_center()

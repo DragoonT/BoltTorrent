@@ -17,7 +17,7 @@ use crate::{
     brand,
     i18n::{L, Lf},
     motion,
-    theme::{self, KeyStop as _, Palette},
+    theme::{self, KeyStop as _, Words as _, Palette},
     views::{dialogs::tip, stats::month},
 };
 
@@ -70,7 +70,7 @@ impl NewsView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Div {
-        let mut page = div().w(px(w)).flex().flex_col();
+        let mut page = div().w(px(w)).col();
         for (i, v) in versions.iter().enumerate() {
             page = page.child(if i == 0 {
                 self.newest(v, w, p, window, cx)
@@ -90,8 +90,7 @@ impl NewsView {
         cx: &mut Context<Self>,
     ) -> Div {
         div()
-            .flex()
-            .flex_col()
+            .col()
             .child(self.cover(v, w, p, window, cx))
             .children(self.main_things(&v.highlights, w, p, window, cx).map(|d| d.mt(px(24.))))
             .children(changes(v, w, p, &mut self.read))
@@ -163,7 +162,7 @@ impl NewsView {
             .any(|t| t.picture.as_ref().is_some_and(|x| !self.shelf.missing(x)));
         let two = w >= NARROW;
         let col = if two { ((w - GUTTER) / 2.).floor() } else { w };
-        let mut grid = div().flex().flex_col().gap(px(if drawn { ROWS } else { 20. }));
+        let mut grid = div().col().gap(px(if drawn { ROWS } else { 20. }));
         let mut shot = 0;
         for pair in things.chunks(if two { 2 } else { 1 }) {
             let alone = two && pair.len() == 1;
@@ -182,14 +181,13 @@ impl NewsView {
                         .items_center()
                         .gap(px(GUTTER))
                         .children(picture)
-                        .child(words.flex_1().min_w_0().px(px(4.)))
+                        .child(words.rest().px(px(4.)))
                 } else {
                     let wide = if alone { w } else { col };
                     div()
                         .w(px(wide))
                         .flex_shrink_0()
-                        .flex()
-                        .flex_col()
+                        .col()
                         .children(picture)
                         .child(words.px(px(2.)).when(drawn, |d| d.mt(px(12.))))
                 });
@@ -245,10 +243,7 @@ impl NewsView {
                     },
                     |_, _, _, _| {},
                 )
-                .absolute()
-                .top_0()
-                .left_0()
-                .size_full(),
+                .cover(),
             )
             .when(film, |d| d.child(play_sign(false, p)))
             .when(there, |d| {
@@ -257,10 +252,7 @@ impl NewsView {
                     // The pointer over it dims it a little: it opens.
                     .child(
                         div()
-                            .absolute()
-                            .top_0()
-                            .left_0()
-                            .size_full()
+                            .cover()
                             .rounded(theme::r(10.))
                             .group_hover(group, move |s| s.bg(veil.opacity(0.06))),
                     )
@@ -278,29 +270,24 @@ impl NewsView {
 /// A box nothing came for: quiet, with the sign.
 fn quiet(ground: Div, p: &Palette) -> Div {
     ground
-        .flex()
-        .items_center()
-        .justify_center()
+        .middle()
         .child(brand::sign(28., p.faint))
 }
 
 fn thing_words(t: &Highlight, p: &Palette, read: &mut Read) -> Div {
     div()
-        .flex()
-        .flex_col()
+        .col()
         .gap(px(4.))
         .child(
             div()
-                .text_size(theme::fs(14.5))
-                .line_height(theme::fs(20.))
+                .text(14.5, 20.)
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_color(p.text)
                 .child(text::plain(&t.title)),
         )
         .child(
             div()
-                .text_size(theme::fs(13.))
-                .line_height(theme::fs(19.))
+                .text(13., 19.)
                 .child(read.styled(&t.text, Ink { first: p.text_2, rest: p.text_2 })),
         )
 }
@@ -334,8 +321,7 @@ fn drawn_cover(v: &VersionNews, h: f32, p: &Palette) -> Div {
             div()
                 .size_full()
                 .px(px(36.))
-                .flex()
-                .flex_col()
+                .col()
                 .justify_center()
                 .gap(of(0.05))
                 .child(brand::name((h * 0.055).clamp(10., 16.), p.text, p.k))
@@ -353,8 +339,7 @@ fn drawn_cover(v: &VersionNews, h: f32, p: &Palette) -> Div {
                         div()
                             .font_family(theme::font_display())
                             .font_weight(FontWeight::SEMIBOLD)
-                            .text_size(theme::fs(20.))
-                            .line_height(theme::fs(26.))
+                            .text(20., 26.)
                             .text_color(p.text)
                             .child(v.tagline.clone()),
                     )
@@ -374,15 +359,13 @@ pub fn untold(version: &str, w: f32, p: &Palette) -> Div {
     };
     div()
         .w(px(w))
-        .flex()
-        .flex_col()
+        .col()
         .child(drawn_cover(&nothing, (w / COVER * LOW).round(), p))
         .child(
             div()
                 .mt(px(20.))
                 .px(px(2.))
-                .text_size(theme::fs(14.))
-                .line_height(theme::fs(22.))
+                .text(14., 22.)
                 .text_color(p.text_2)
                 .child(L(
                     "This build has no list of changes. The released versions tell of theirs on GitHub.",
@@ -399,8 +382,7 @@ fn changes(v: &VersionNews, w: f32, p: &Palette, read: &mut Read) -> Option<Div>
                 .mt(px(22.))
                 .px(px(2.))
                 .max_w(px(MEASURE + 40.))
-                .text_size(theme::fs(14.))
-                .line_height(theme::fs(22.))
+                .text(14., 22.)
                 .child(read.styled(words, Ink { first: p.text, rest: p.text_2 })),
         );
     }
@@ -410,15 +392,14 @@ fn changes(v: &VersionNews, w: f32, p: &Palette, read: &mut Read) -> Option<Div>
     // After the main things this is the whole list; alone it needs no name.
     let named = !v.highlights.is_empty();
     let headed = v.sections.iter().any(|s| !s.title.is_empty());
-    let mut all = div().mt(px(if named { 40. } else { 24. })).flex().flex_col();
+    let mut all = div().mt(px(if named { 40. } else { 24. })).col();
     if named {
         all = all.child(
             div()
                 .px(px(2.))
                 .mb(px(14.))
                 .font_family(theme::font_display())
-                .text_size(theme::fs(18.))
-                .line_height(theme::fs(24.))
+                .text(18., 24.)
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_color(p.text)
                 .child(L("All changes", "Все изменения")),
@@ -427,17 +408,14 @@ fn changes(v: &VersionNews, w: f32, p: &Palette, read: &mut Read) -> Option<Div>
     let beside = headed && w >= NARROW;
     for (i, s) in v.sections.iter().filter(|s| !s.items.is_empty()).enumerate() {
         let heading = div()
-            .text_size(theme::fs(13.))
-            .line_height(theme::fs(20.))
+            .text(13., 20.)
             .font_weight(FontWeight::SEMIBOLD)
             .text_color(p.text)
             .child(s.title.clone());
         let list = div()
-            .flex_1()
-            .min_w_0()
+            .rest()
             .max_w(px(MEASURE + 14.))
-            .flex()
-            .flex_col()
+            .col()
             .gap(px(10.))
             .children(s.items.iter().map(|item| change(item, p, read)));
         let block = if beside {
@@ -448,8 +426,7 @@ fn changes(v: &VersionNews, w: f32, p: &Palette, read: &mut Read) -> Option<Div>
                 .child(list)
         } else {
             div()
-                .flex()
-                .flex_col()
+                .col()
                 .gap(px(8.))
                 .when(!s.title.is_empty(), |d| d.child(heading))
                 .child(list)
@@ -471,10 +448,8 @@ fn change(item: &str, p: &Palette, read: &mut Read) -> Div {
         .child(dot(p.text_3))
         .child(
             div()
-                .flex_1()
-                .min_w_0()
-                .text_size(theme::fs(13.))
-                .line_height(theme::fs(20.))
+                .rest()
+                .text(13., 20.)
                 .child(read.styled(item, Ink { first: p.text, rest: p.text_2 })),
         )
 }
@@ -493,7 +468,7 @@ fn dot(c: Hsla) -> Div {
 fn skipped(v: &VersionNews, w: f32, p: &Palette, read: &mut Read) -> Div {
     let two = w >= NARROW;
     let col = if two { ((w - GUTTER) / 2.).floor() } else { w };
-    let mut things = div().mt(px(16.)).flex().flex_col().gap(px(16.));
+    let mut things = div().mt(px(16.)).col().gap(px(16.));
     for pair in v.highlights.chunks(if two { 2 } else { 1 }) {
         things = things.child(
             div()
@@ -507,8 +482,7 @@ fn skipped(v: &VersionNews, w: f32, p: &Palette, read: &mut Read) -> Div {
         .pt(px(28.))
         .border_t_1()
         .border_color(p.line_2)
-        .flex()
-        .flex_col()
+        .col()
         .child(
             div()
                 .px(px(2.))
@@ -518,8 +492,7 @@ fn skipped(v: &VersionNews, w: f32, p: &Palette, read: &mut Read) -> Div {
                 .child(
                     div()
                         .font_family(theme::font_display())
-                        .text_size(theme::fs(22.))
-                        .line_height(theme::fs(28.))
+                        .text(22., 28.)
                         .font_weight(FontWeight::SEMIBOLD)
                         .text_color(p.text)
                         .child(v.version.clone()),

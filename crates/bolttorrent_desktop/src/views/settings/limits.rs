@@ -3,9 +3,10 @@
 //! the inactive seeding time, what happens at the share limits and "match all". All as rows of
 //! the «Группы» pages (`ui`).
 
-use gpui_kit::{AsyncApp, Context, WeakEntity, Window};
+use gpui_kit::{Context, Window};
 
 use super::{Key, Num, SettingsView, carry, defaults, fmt_num, help::Term, ui};
+use crate::views::after::After as _;
 use crate::{
     api::{EngineSettings, PeerRules, ShareAction, ShareSettings, ShareTry},
     format::speed,
@@ -207,27 +208,23 @@ impl SettingsView {
         let answer = self
             .model
             .update(cx, |m, cx| removals::ask(m, next, quiet, cx));
-        cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
-            let go = answer.await;
-            let _ = this.update(cx, |this, cx| {
-                if go {
-                    if let Some(n) = name {
-                        ui::touch(n);
-                    }
-                    save(this, cx);
-                    ui::untouch();
-                } else {
-                    // The number typed goes: the box shows what holds.
-                    for key in [Key::Inactive, Key::SeedTime] {
-                        if let Some(f) = this.fields.get_mut(&key) {
-                            f.synced = None;
-                        }
-                    }
-                    cx.notify();
+        cx.after(answer, move |this, go, cx| {
+            if go {
+                if let Some(n) = name {
+                    ui::touch(n);
                 }
-            });
-        })
-        .detach();
+                save(this, cx);
+                ui::untouch();
+            } else {
+                // The number typed goes: the box shows what holds.
+                for key in [Key::Inactive, Key::SeedTime] {
+                    if let Some(f) = this.fields.get_mut(&key) {
+                        f.synced = None;
+                    }
+                }
+                cx.notify();
+            }
+        });
     }
 
     fn send_share(&mut self, old: ShareSettings, new: ShareSettings, cx: &mut Context<Self>) {
@@ -389,18 +386,7 @@ impl SettingsView {
                     .hint(hint)
                     .help(term)
                     .keywords(super::speed::LIMIT_WORDS)
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        this.save_rules(cx, |r| {
-                            let f = flag(r);
-                            *f = !*f;
-                        })
-                    }))
-                    .changed(
-                        on != default,
-                        cx.listener(move |this, _, _, cx| {
-                            this.save_rules(cx, move |r| *flag(r) = default)
-                        }),
-                    )
+                    .flips(on, default, cx, move |this, cx, to| this.save_rules(cx, |r| to(flag(r))))
             })
             .collect()
     }
@@ -519,15 +505,7 @@ impl SettingsView {
                 "Раздача медленнее обоих порогов ниже дольше заданного времени уступает место следующей",
             ))
             .help(Term::Slow)
-            .on_click(cx.listener(|this, _, _, cx| {
-                this.save_share(cx, |x| x.skip_slow = !x.skip_slow)
-            }))
-            .changed(
-                slow != d.skip_slow,
-                cx.listener(move |this, _, _, cx| {
-                    this.save_share(cx, move |x| x.skip_slow = d.skip_slow)
-                }),
-            ),
+            .flips(slow, d.skip_slow, cx, |this, cx, to| this.save_share(cx, |x| to(&mut x.skip_slow))),
             self.num_row(
                 Num::new(
                     Key::SlowDown,
@@ -641,15 +619,7 @@ impl SettingsView {
                 "Off: the first limit reached is enough. On: every limit that is set must be reached.",
                 "Выключено: хватает первого достигнутого предела. Включено: нужны все, что заданы",
             ))
-            .on_click(cx.listener(|this, _, _, cx| {
-                this.save_share(cx, |x| x.match_all = !x.match_all)
-            }))
-            .changed(
-                share.match_all != d.share.match_all,
-                cx.listener(move |this, _, _, cx| {
-                    this.save_share(cx, |x| x.match_all = defaults::engine().share.match_all)
-                }),
-            ),
+            .flips(share.match_all, d.share.match_all, cx, |this, cx, to| this.save_share(cx, |x| to(&mut x.match_all))),
             ui::switch_row(
                 "set-seed-out",
                 outgoing,
@@ -669,15 +639,7 @@ impl SettingsView {
                     "Раздача через VPN подключается всегда: иначе она почти не найдёт пиров",
                 ),
             ))
-            .on_click(cx.listener(|this, _, _, cx| {
-                this.save_rules(cx, |r| r.seeding_outgoing = !r.seeding_outgoing)
-            }))
-            .changed(
-                outgoing != dr.seeding_outgoing,
-                cx.listener(move |this, _, _, cx| {
-                    this.save_rules(cx, move |r| r.seeding_outgoing = dr.seeding_outgoing)
-                }),
-            ),
+            .flips(outgoing, dr.seeding_outgoing, cx, |this, cx, to| this.save_rules(cx, |r| to(&mut r.seeding_outgoing))),
         ]
     }
 }

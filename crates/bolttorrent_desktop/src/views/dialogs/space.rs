@@ -26,12 +26,13 @@ use gpui_kit::{
     WeakEntity, Window, div, prelude::FluentBuilder as _, px, relative, uniform_list,
 };
 
+use crate::views::after::After as _;
 use crate::{
     api::{DiskRoom, InUse, LastUploads},
     format::bytes,
     i18n::{L, Lf, count},
     model::{AppModel, ToastAction, ToastTone},
-    theme::{self, KeyStop as _, Palette},
+    theme::{self, KeyStop as _, Words as _, Palette},
     views::{
         details::ui as parts,
         dialogs::{
@@ -287,23 +288,19 @@ impl SpaceView {
             self.unknown = ask.iter().filter(|h| !self.used.contains_key(*h)).cloned().collect();
             let print = self.made.as_ref().map(|m| m.list);
             let call = self.model.read(cx).backend().files_in_use(ask);
-            cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
-                let answer = call.await;
-                let _ = this.update(cx, |v, cx| {
-                    // Asked about a list that is another one by now: its own answer is coming.
-                    if v.made.as_ref().map(|m| m.list) != print {
-                        return;
-                    }
-                    // Without an answer they can be ticked: the engine itself refuses them.
-                    let used = answer.unwrap_or_default();
-                    v.used = used.into_iter().map(|u| (u.info_hash.clone(), u)).collect();
-                    v.unknown.clear();
-                    v.ticked.retain(|h| !v.used.contains_key(h));
-                    v.count_ticked();
-                    cx.notify();
-                });
-            })
-            .detach();
+            cx.after(call, move |v, answer, cx| {
+                // Asked about a list that is another one by now: its own answer is coming.
+                if v.made.as_ref().map(|m| m.list) != print {
+                    return;
+                }
+                // Without an answer they can be ticked: the engine itself refuses them.
+                let used = answer.unwrap_or_default();
+                v.used = used.into_iter().map(|u| (u.info_hash.clone(), u)).collect();
+                v.unknown.clear();
+                v.ticked.retain(|h| !v.used.contains_key(h));
+                v.count_ticked();
+                cx.notify();
+            });
         }
         if known != self.disks.len() {
             self.ask_rooms(cx).detach();
@@ -484,14 +481,11 @@ impl SpaceView {
                     return;
                 }
                 let text = remove::deleted_text(gone.len(), bin);
-                let open = bin.then(|| ToastAction {
-                    label: L("Open the Recycle Bin", "Открыть корзину").to_owned(),
-                    run: Rc::new(|m: &mut AppModel, cx: &mut Context<AppModel>| {
-                        let call = m.backend().open_bin();
-                        let what = L("Couldn't open the Recycle Bin", "Не удалось открыть корзину");
-                        m.act(what, call, cx).detach();
-                    }),
-                });
+                let open = bin.then(|| ToastAction::new(L("Open the Recycle Bin", "Открыть корзину"), |m, cx| {
+                    let call = m.backend().open_bin();
+                    let what = L("Couldn't open the Recycle Bin", "Не удалось открыть корзину");
+                    m.act(what, call, cx).detach();
+                }));
                 m.toast(text, ToastTone::Ok, bin.then_some(10), open, cx);
             });
             let Ok(asked) = this.update(cx, |v, cx| {
@@ -535,11 +529,7 @@ impl SpaceView {
         let what = L("Couldn't resume", "Не удалось продолжить");
         self.model.update(cx, |m, cx| {
             let call = m.backend().set_paused(stopped, false);
-            cx.spawn(async move |this: WeakEntity<AppModel>, cx: &mut AsyncApp| {
-                let result = call.await;
-                let _ = this.update(cx, |m, cx| report_batch(m, what, result, None, cx));
-            })
-            .detach();
+            cx.after(call, move |m, result, cx| report_batch(m, what, result, None, cx));
         });
     }
 
@@ -601,9 +591,7 @@ impl SpaceView {
             .pr(px(6.))
             .rounded(theme::r(8.))
             .overflow_hidden()
-            .flex()
-            .items_center()
-            .gap(px(12.))
+            .row(12.)
             .when(on, |s| {
                 s.bg(p.raise_2)
                     .child(
@@ -675,7 +663,7 @@ impl SpaceView {
         let used = self.used.get(&r.hash);
         let can = self.free_to_tick(&r.hash) && !self.busy();
         let m = self.model.read(cx);
-        let line = div().text_size(theme::fs(12.)).line_height(theme::fs(16.)).text_color(p.text_3);
+        let line = div().text(12., 16.).text_color(p.text_3);
         let line = match (used, m.torrent(&r.hash)) {
             (Some(u), _) if u.air => line.child(L("Air seeds these files too", "эти файлы раздаёт и\u{a0}Эфир")),
             (Some(u), _) => line
@@ -698,9 +686,7 @@ impl SpaceView {
             .w_full()
             .h(px(row_h()))
             .px(px(12.))
-            .flex()
-            .items_center()
-            .gap(px(12.))
+            .row(12.)
             .when(i > 0, |d| d.border_t_1().border_color(p.line))
             .when(on, |d| d.bg(p.raise_2))
             .when(can, |d| {
@@ -717,19 +703,15 @@ impl SpaceView {
             .child(div().when(!can, |d| d.opacity(0.4)).child(theme::check_box(on, false, p)))
             .child(
                 div()
-                    .flex_1()
-                    .min_w_0()
+                    .rest()
                     .child(
                         div()
-                            .flex()
-                            .items_center()
-                            .gap(px(8.))
+                            .row(8.)
                             .child(
                                 div()
                                     .min_w_0()
                                     .truncate()
-                                    .text_size(theme::fs(13.))
-                                    .line_height(theme::fs(18.))
+                                    .text(13., 18.)
                                     .font_weight(FontWeight::MEDIUM)
                                     .text_color(if used.is_some() { p.text_3 } else { p.text })
                                     .child(r.name.clone()),
@@ -778,9 +760,7 @@ impl SpaceView {
             };
             return frame
                 .h(px(row_h() * 2.5))
-                .flex()
-                .items_center()
-                .justify_center()
+                .middle()
                 .px(px(24.))
                 .text_center()
                 .text_size(theme::fs(13.))
@@ -804,8 +784,7 @@ impl SpaceView {
         .size_full();
         let thumb = scroll_thumb(&self.scroll.0.borrow().base_handle, p.line_2);
         frame
-            .id("space-rows")
-            .debug_selector(|| "space-rows".into())
+            .named("space-rows")
             .track_focus(&self.list_focus)
             .key_spot()
             .on_key_down(cx.listener(|this, e: &KeyDownEvent, _, cx| this.key(e, cx)))
@@ -834,14 +813,11 @@ impl SpaceView {
             div()
                 .mt(px(6.))
                 .px(px(12.))
-                .flex()
-                .items_center()
-                .gap(px(12.))
-                .text_size(theme::fs(13.))
-                .line_height(theme::fs(18.))
+                .row(12.)
+                .text(13., 18.)
                 .text_color(p.amber)
                 .child(theme::svg_icon_as("triangle-alert", 16., p.amber, true))
-                .child(div().flex_1().min_w_0().child(text))
+                .child(div().rest().child(text))
         });
         let all = format!(
             "{} · {}",
@@ -889,16 +865,14 @@ impl SpaceView {
             );
             div()
                 .mt(px(8.))
-                .text_size(theme::fs(12.))
-                .line_height(theme::fs(17.))
+                .text(12., 17.)
                 .text_color(p.text_3)
                 .child(text)
         });
         div()
             .flex_shrink(1.)
             .min_h_0()
-            .flex()
-            .flex_col()
+            .col()
             .px(px(24.))
             .pt(px(10.))
             .pb(px(16.))
@@ -919,8 +893,7 @@ impl SpaceView {
                         .flex_shrink_0()
                         .max_h(theme::ctl(36.) * 4.5)
                         .overflow_y_scroll()
-                        .flex()
-                        .flex_col()
+                        .col()
                         .gap(px(2.))
                         .children(lines),
                 )
@@ -984,18 +957,13 @@ impl SpaceView {
         };
         let off = picked.n == 0 || self.busy();
         let words = div()
-            .flex_1()
-            .min_w_0()
-            .flex()
-            .flex_col()
+            .rest()
+            .col()
             .child(
                 div()
                     .debug_selector(|| "space-sum".into())
-                    .flex()
-                    .items_center()
-                    .gap(px(8.))
-                    .text_size(theme::fs(14.))
-                    .line_height(theme::fs(20.))
+                    .row(8.)
+                    .text(14., 20.)
                     .font_weight(FontWeight::SEMIBOLD)
                     .font_features(theme::tnum())
                     .text_color(if picked.n == 0 && self.freed.is_none() { p.text_2 } else { p.text })
@@ -1006,8 +974,7 @@ impl SpaceView {
             .child(
                 div()
                     .min_h(theme::fs(17.))
-                    .text_size(theme::fs(12.))
-                    .line_height(theme::fs(17.))
+                    .text(12., 17.)
                     .font_features(theme::tnum())
                     .text_color(p.text_3)
                     .child(second),

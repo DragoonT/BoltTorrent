@@ -2,7 +2,7 @@
 //! there is room, what uploads. With one list it tells of both networks, as the list does; with a
 //! tab for each it shows one of them and has a switch.
 
-use crate::theme::{KeyStop as _, TextFont as _};
+use crate::theme::{KeyStop as _, Words as _, TextFont as _};
 use std::{cmp::Reverse, sync::Arc, time::Duration};
 
 use gpui_kit::{
@@ -526,9 +526,7 @@ impl Render for MiniView {
                 .child(theme::svg_icon_inherit(icon, 16.))
         };
         let header = div()
-            .flex()
-            .items_center()
-            .gap(px(8.))
+            .row(8.)
             .text_size(theme::fs(11.))
             .text_color(p.text_2)
             .child(brand::name(10., p.text, p.k))
@@ -579,15 +577,12 @@ impl Render for MiniView {
                     ),
             );
         let speeds = div()
-            .flex()
-            .items_center()
-            .gap(px(12.))
+            .row(12.)
             .child(readout(true, L("DOWN", "ПРИЁМ"), down, &p, window, cx))
             .child(readout(false, L("UP", "ОТДАЧА"), up, &p, window, cx))
             .child(
                 div()
-                    .flex_1()
-                    .min_w_0()
+                    .rest()
                     .text_right()
                     .text_size(theme::fs(11.))
                     .text_color(p.text_2)
@@ -596,7 +591,7 @@ impl Render for MiniView {
             );
         // The rows stand in the middle of the room under the speeds, as much free space under
         // the last as over the first, rather than leaving the window's foot empty.
-        let list = div().flex_1().min_h_0().flex().flex_col().justify_center();
+        let list = div().flex_1().min_h_0().col().justify_center();
         let list = match empty {
             Some(empty) => list.text_size(theme::fs(11.5)).text_color(p.text_3).child(empty),
             None => list
@@ -617,8 +612,7 @@ impl Render for MiniView {
             .font_features(theme::tnum())
             .px(px(14.))
             .py(px(12.))
-            .flex()
-            .flex_col()
+            .col()
             .gap(px(9.))
             .on_mouse_down(
                 MouseButton::Left,
@@ -675,15 +669,12 @@ fn readout(
     let (number, unit) = speed_parts(bps);
     let id = if down { "mini-down" } else { "mini-up" };
     div()
-        .flex()
-        .flex_col()
+        .col()
         .gap(px(4.))
         .flex_shrink_0()
         .child(
             div()
-                .flex()
-                .items_center()
-                .gap(px(3.))
+                .row(3.)
                 .text_size(theme::fs(10.))
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_color(p.text_3)
@@ -712,10 +703,9 @@ fn readout(
 
 fn torrent_row(t: &Torrent, scope: Option<Kind>, p: &Palette) -> Div {
     let miss = p.piece_miss;
-    let line = div().flex().items_center().gap(px(10.)).text_size(theme::fs(11.5));
+    let line = div().row(10.).text_size(theme::fs(11.5));
     let name = div()
-        .flex_1()
-        .min_w_0()
+        .rest()
         .truncate()
         .child(SharedString::from(t.name.clone()));
     // Among downloads an upload says how fast it goes: it has nothing to fill a bar with.
@@ -724,9 +714,7 @@ fn torrent_row(t: &Torrent, scope: Option<Kind>, p: &Palette) -> Div {
         return line.child(name).child(
             div()
                 .flex_shrink_0()
-                .flex()
-                .items_center()
-                .gap(px(4.))
+                .row(4.)
                 .font_weight(FontWeight::MEDIUM)
                 .text_color(p.text_2)
                 .child(theme::svg_icon("arrow-up", 12., p.text_3))

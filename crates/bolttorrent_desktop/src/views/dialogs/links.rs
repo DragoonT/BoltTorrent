@@ -1,7 +1,6 @@
 //! Links to torrents: read out of a text, called by a name before their files are known, and added
 //! once those were found (`add_found`), when the dialog that asked has gone.
 
-use std::rc::Rc;
 
 use gpui_kit::{AsyncApp, Context, Entity};
 
@@ -206,12 +205,9 @@ pub fn tell_not_added(m: &mut AppModel, source: Source, e: &anyhow::Error, cx: &
         let why = after_colon(&engine_text(&format!("{e:#}")));
         return tell_failed(m, source, &why, cx);
     }
-    let open = ToastAction {
-        label: open_page_label().to_owned(),
-        run: Rc::new(move |_: &mut AppModel, cx: &mut Context<AppModel>| {
-            crate::views::rss::open_web(source.key(), cx)
-        }),
-    };
+    let open = ToastAction::new(open_page_label(), move |_, cx| {
+        crate::views::rss::open_web(source.key(), cx)
+    });
     m.toast(page_words().to_owned(), ToastTone::Error, None, Some(open), cx);
 }
 
@@ -219,13 +215,9 @@ pub fn tell_not_added(m: &mut AppModel, source: Source, e: &anyhow::Error, cx: &
 pub fn tell_failed(m: &mut AppModel, source: Source, why: &str, cx: &mut Context<AppModel>) {
     let (name, why) = (name_of(&source), why.trim_end_matches(crate::i18n::STOPS));
     let text = Lf!("Couldn't add “{name}”: {why}", "Не удалось добавить «{name}»: {why}");
-    let again = ToastAction {
-        label: L("Retry", "Повторить").to_owned(),
-        // It joins what the dialog has, when one is open.
-        run: Rc::new(move |m: &mut AppModel, cx: &mut Context<AppModel>| {
-            m.ask_about(Kind::Intake, vec![source.clone()], cx)
-        }),
-    };
+    let again = ToastAction::new(L("Retry", "Повторить"), move |m, cx| {
+        m.ask_about(Kind::Intake, vec![source.clone()], cx)
+    });
     m.toast(text, ToastTone::Error, None, Some(again), cx);
 }
 

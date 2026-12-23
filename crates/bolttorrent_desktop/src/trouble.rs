@@ -196,7 +196,7 @@ pub fn remove_tracker(
                     ["раздачи", "раздач", "раздач"],
                 );
                 let text = Lf!("{host} removed from {n}", "{host} убран у {n}");
-                m.toast(text, ToastTone::Ok, None, None, cx);
+                m.say(text, ToastTone::Ok, cx);
             }
             if !errors.is_empty() {
                 let what = L("Couldn't remove the tracker", "Не удалось убрать трекер");

@@ -24,7 +24,7 @@ use crate::{
     api::{AppSettings, Snapshot},
     i18n::{L, Lf},
     model::SettingsSection,
-    theme::{self, KeyStop as _, Palette},
+    theme::{self, KeyStop as _, Words as _, Palette},
 };
 
 /// A row of Settings that answers what was typed in the palette.
@@ -143,7 +143,6 @@ fn read(q: &str, rows: &Rows) -> (Ask, Read) {
 
 /// The sections of Settings that answer what was typed by their name or what they are about, the
 /// best first; as `find_rows` reads it (words apart, wishes, the other layout, one wrong letter).
-#[allow(dead_code)] // the palette's, when it takes it
 pub fn find_pages(q: &str) -> Vec<SettingsSection> {
     let mut asks = std::iter::once(Ask::new(q)).chain(Ask::others(q));
     let found = asks.find_map(|a| Some(pages_about(&a)).filter(|p| !p.is_empty()));
@@ -275,7 +274,7 @@ impl SettingsView {
         if found.pages.is_empty() {
             return self.nothing_found(q, p, cx);
         }
-        let mut body = div().flex().flex_col();
+        let mut body = div().col();
         for Page { section: s, rows, .. } in found.pages {
             let words = ui::crumb_words(group_of(s), s.label(), p);
             let frame =
@@ -305,8 +304,7 @@ impl SettingsView {
         div()
             .pt(px(70.))
             .px(px(40.))
-            .flex()
-            .flex_col()
+            .col()
             .items_center()
             .text_center()
             .gap(px(8.))
@@ -316,23 +314,19 @@ impl SettingsView {
                     .size(px(48.))
                     .rounded_full()
                     .bg(p.raise_2)
-                    .flex()
-                    .items_center()
-                    .justify_center()
+                    .middle()
                     .child(theme::svg_icon("search", 20., p.text_2)),
             )
             .child(
                 div()
-                    .text_size(theme::fs(15.))
-                    .line_height(theme::fs(20.))
+                    .text(15., 20.)
                     .font_weight(FontWeight::SEMIBOLD)
                     .text_color(p.text)
                     .child(Lf!("Nothing for “{q}”", "По «{q}» ничего нет")),
             )
             .child(
                 div()
-                    .text_size(theme::fs(12.5))
-                    .line_height(theme::fs(18.))
+                    .text(12.5, 18.)
                     .child(L(
                         "Say it another way: “at night”, “don't seed”, “bigger text”. Or try one of these",
                         "Попробуйте сказать иначе: «ночью», «не раздавать», «крупнее». Или одно из этих слов",

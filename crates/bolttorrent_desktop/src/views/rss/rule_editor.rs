@@ -1,6 +1,8 @@
 //! The page of a rule: on the left what it takes, from where and where to, the rare things last;
 //! on the right what fits of the items there are (`matches`). Its button keeps the rule.
 
+use crate::views::after::After as _;
+use crate::theme::Words as _;
 use std::rc::Rc;
 
 use bolttorrent_services::NO_FEEDS;
@@ -38,8 +40,7 @@ impl RssView {
         div()
             .flex_1()
             .min_h_0()
-            .flex()
-            .flex_col()
+            .col()
             .children(self.stopped_note(p, cx))
             .child(
                 div()
@@ -53,8 +54,7 @@ impl RssView {
                             .w(px(left))
                             .flex_shrink_0()
                             .min_h_0()
-                            .flex()
-                            .flex_col()
+                            .col()
                             .child(
                                 div()
                                     .id("rr-ed")
@@ -65,8 +65,7 @@ impl RssView {
                                     .overflow_y_scroll()
                                     .pr(px(8.))
                                     .pb(px(12.))
-                                    .flex()
-                                    .flex_col()
+                                    .col()
                                     .child(div().flex_shrink_0().child(form)),
                             )
                             .children(scroll_thumb(&self.ed_scroll, p.line_2)),
@@ -94,9 +93,7 @@ impl RssView {
         div()
             .flex_shrink_0()
             .h(px(40.))
-            .flex()
-            .items_center()
-            .gap(px(10.))
+            .row(10.)
             .child(
                 btn("rr-back", Btn::Quiet, Size::Sm, Some(glyph::BACK), back, false, p)
                     // Its arrow stands under the window's title.
@@ -106,8 +103,7 @@ impl RssView {
             .child(div().w(px(1.)).h(px(16.)).bg(p.line_2))
             .child(
                 div()
-                    .flex_1()
-                    .min_w_0()
+                    .rest()
                     .truncate()
                     .text_size(theme::fs(14.))
                     .font_weight(FontWeight::SEMIBOLD)
@@ -188,8 +184,7 @@ impl RssView {
         let small = |t: &str| hint(t.to_owned(), p).mt(px(4.));
 
         let mut out = div()
-            .flex()
-            .flex_col()
+            .col()
             .child(ed_field(L("Name", "Название"), boxed(&i.name, err.name.is_some(), false, cx), p).mt_0())
             .when_some(err.name, |d, e| d.child(field_err(e, p).mt(px(4.))));
 
@@ -242,9 +237,7 @@ impl RssView {
             eps = eps.child(
                 div()
                     .debug_selector(|| "rr-from".into())
-                    .flex()
-                    .items_center()
-                    .gap(px(8.))
+                    .row(8.)
                     .child(word(L("season", "сезона")))
                     .child(small(&i.season, cx))
                     .child(word(L("episode", "серии")))
@@ -423,13 +416,10 @@ impl RssView {
             _ => room,
         };
         let row = div()
-            .flex()
-            .items_center()
-            .gap(px(8.))
+            .row(8.)
             .child(
                 folder::card("rr-folder", folder, (tone, said), false, p)
-                    .flex_1()
-                    .min_w_0()
+                    .rest()
                     .on_click(cx.listener(|this, _, _, cx| this.pick_folder(cx))),
             )
             .when(own, |d| {
@@ -460,17 +450,13 @@ impl RssView {
             self.disk.replace((of.0, of.1.clone(), None));
             if !folder.is_empty() {
                 let call = self.model.read(cx).backend().look_at_dir(folder, false);
-                cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
-                    let Ok(look) = call.await else { return };
-                    let _ = this.update(cx, |this, cx| {
-                        let mut d = this.disk.borrow_mut();
-                        if (d.0, &d.1) == (of.0, &of.1) {
-                            d.2 = Some(look);
-                            cx.notify();
-                        }
-                    });
-                })
-                .detach();
+                cx.after_ok(call, move |this, look, cx| {
+                    let mut d = this.disk.borrow_mut();
+                    if (d.0, &d.1) == (of.0, &of.1) {
+                        d.2 = Some(look);
+                        cx.notify();
+                    }
+                });
             }
             // Held for the answer, which mostly comes at once.
             return (Tone::Calm, "\u{a0}".to_owned());
