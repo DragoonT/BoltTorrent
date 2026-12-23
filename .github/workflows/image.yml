@@ -3,9 +3,7 @@ name: Image for Docker
 # The server's image, ghcr.io/piwqust/bolttorrent, for x86-64 and 64-bit ARM. It starts when a maintainer presses
 # Publish on a release, never before, and compiles nothing: the program is taken out of the two archives of that very
 # release, which the Release workflow has built, tried as an image and attested. Nothing else pushes an image.
-#
-# Once, after the first run: GitHub makes a new package private. On the page of the package (the owner's profile,
-# Packages, bolttorrent) choose Package settings, Change visibility, Public (docs/RELEASING.md).
+# The package is public, as the repository is (docs/RELEASING.md).
 on:
   release:
     types: [published]

@@ -38,6 +38,8 @@ For maintainers. A release is a tag; GitHub Actions builds it, signs it and leav
    files for them, and an AppImage there waits for the next one. A pushed tag always wants both.
 6. Open the draft, try `bolttorrent-setup.exe` from it (and each `.dmg` on a matching Mac, the AppImage on Linux), press **Publish release**. Keep **Set as the latest
    release** on: installed copies look only at the latest one.
+   Whoever changes the draft's text through the API names its `tag_name` again in the same call: GitHub forgets it otherwise and
+   publishes the version under a tag of its own making.
 7. `py -3.12 -I -X utf8 tools/github_tasks.py released 2.2.0 --quiet`: every issue done in the version gets the status
    Done, every pull request it carries is closed, the milestone "Next release" becomes "2.2.0", and a new
    "Next release" takes what is still in work.
@@ -257,8 +259,8 @@ files works on a download in a job of its own that `prepare`, `sign` and `draft`
 - **When it goes out.** Pressing **Publish release** starts the [workflow of the image](../.github/workflows/image.yml). It takes the two archives of
   that release, checks their sums and where they were built, and pushes `ghcr.io/piwqust/bolttorrent` with the tags `2.8.0`, `2.8`, `2` and `latest`. A
   draft is refused. If the run broke off, start it again by hand with the tag (**Actions → Image for Docker → Run workflow**).
-- **Once, after the first time.** GitHub makes a new package private. On your profile open **Packages → bolttorrent → Package settings → Danger Zone →
-  Change visibility** and choose **Public**. Until then `docker pull` is refused. It cannot be made private again.
+- **Open to everyone.** The package came out public with its first push, since the repository is. If `docker pull` is ever refused, look at **Packages →
+  bolttorrent → Package settings → Danger Zone → Change visibility** on your profile.
 - **The base** gets a new checksum now and then, for its certificates and time zones: `docker/Dockerfile` says how to find it.
 
 ## The signing key
