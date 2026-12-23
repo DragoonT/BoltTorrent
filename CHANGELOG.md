@@ -40,6 +40,8 @@ items into the signed update file. -->
   Pieces read by a full check or checked as they were downloaded count too. After a pause nothing is read twice either.
 - On Windows the mark that a file came from the internet no longer changes the file's modification time. It stays the time
   the download was written.
+- On Linux BoltTorrent also comes as a Flatpak bundle, for x86-64 and 64-bit ARM: one file to install on any distribution with Flatpak.
+  It tells you about new versions, like the other packages.
 
 ## 2.8.0 — 2026-12-23
 
