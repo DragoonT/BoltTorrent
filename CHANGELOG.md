@@ -20,6 +20,8 @@ items into the signed update file. -->
   On a desktop that shows no notifications the window itself comes up before the computer goes to sleep.
 - On Linux the computer does not fall asleep while something downloads, and downloads pause when a drive is nearly full,
   as on Windows and a Mac.
+- On Linux BoltTorrent can open when you sign in, and can open `.torrent` files and magnet links. Switched off, it hands them
+  back to the program that had them. If you move the AppImage or download a newer one, all of this follows it.
 
 ### Fixed
 

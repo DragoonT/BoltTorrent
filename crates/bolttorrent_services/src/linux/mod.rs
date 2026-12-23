@@ -4,6 +4,7 @@
 //! (freedesktop.org); without a desktop each says so and the rest goes on.
 
 pub mod bus;
+pub mod desktop;
 pub mod power;
 pub mod secret;
 pub mod session;
