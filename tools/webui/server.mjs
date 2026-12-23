@@ -52,7 +52,7 @@ function world(lang, view) {
   return {
     lang, view, signed: !["login", "door"].includes(view), rid: 0, files: {}, trackers: {}, limits: { dl_limit: 0, up_limit: 0, alt_dl_limit: 2048 * KB, alt_up_limit: 512 * KB }, quiet: false,
     torrents: view === "empty" ? {} : torrents(many), categories: { Linux: {}, "Films and series": { ratio_limit: 2 } }, tags: ["iso", "private", "work"], calls: [],
-    prefs: { locale: lang, save_path: "D:\\Downloads", max_active_downloads: 3, max_ratio_enabled: true, max_ratio: 2, listen_port: 51413, dht: true, lsd: true, upnp: true, add_stopped_enabled: false, web_ui_username: "admin", bolttorrent_one_time_password: view === "onetime" },
+    prefs: { locale: lang, save_path: "D:\\Downloads", max_active_downloads: 3, max_ratio_enabled: true, max_ratio: 2, listen_port: 51413, dht: true, lsd: true, upnp: true, add_stopped_enabled: false, add_trackers_enabled: true, add_trackers: "udp://open.example.net:1337/announce\n\nhttps://backup.example.org/announce", web_ui_username: "admin", bolttorrent_one_time_password: view === "onetime" },
   };
 }
 const filesOf = (w, h) => (w.files[h] ||= SERIES.test(w.torrents[h].name)

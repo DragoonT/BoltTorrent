@@ -25,6 +25,8 @@ const SIZES = { wide: [1366, 820], small: [960, 640], phone: [360, 740] };
 const VIEWS = {
   list: { view: "list" }, ...Object.fromEntries(TABS.map((k) => [k, { view: "list", tab: k }])), several: { view: "list", several: true },
   ...Object.fromEntries(OPENS.map((f) => [f, { view: "list", open: f }])),
+  // The settings are longer than any window: what lies below, a screen at a time.
+  ...Object.fromEntries([2, 3, 4].map((n) => [`settingsDialog-${n}`, { view: "list", open: "settingsDialog", page: n - 1 }])),
   startup: { view: "startup" }, onetime: { view: "onetime" }, empty: { view: "empty" }, door: { view: "door" }, refused: { view: "refused" }, lost: { view: "list", lost: true }, nothing: { view: "list", query: "zzz" },
 };
 const jobs = [];
@@ -55,6 +57,7 @@ async function look(job) {
     call(...args);
     await until(() => document.querySelector("dialog[open], .pop"), job.open);
     for (const d of document.querySelectorAll("details")) d.open = true;
+    if (job.page) { const b = document.querySelector("dialog .dbody"); b.scrollTop = job.page * (b.clientHeight - 60); }
   }
   await new Promise((f) => setTimeout(f, 150));
 

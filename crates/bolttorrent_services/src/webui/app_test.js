@@ -574,6 +574,27 @@ const checks = {
     assert.deepEqual(saved(), { dht: true });
   },
 
+  async "the trackers for new downloads have a switch and a list"() {
+    const p = page(three(), { prefs: { add_trackers_enabled: false, add_trackers: "udp://a.example:1/a" } });
+    await p.settle(); await p.click("Settings");
+    const d = p.dialog(), saved = () => JSON.parse(p.calls.filter(([c]) => c === "app/setPreferences").at(-1)[1].json);
+    const box = d.querySelector("textarea"), row = box.closest(".opt"), on = d.querySelectorAll("label.opt").find((l) => /new downloads/.test(l.textContent)).querySelector("input");
+    assert.ok(row.hidden, "the list is there once it is used");
+    on.checked = true; await fire(on, "change"); await p.settle();
+    assert.deepEqual(saved(), { add_trackers_enabled: true });
+    assert.ok(!row.hidden);
+    const type = async (v) => { box.value = v; await fire(box, "change"); await p.settle(); }, before = p.calls.length;
+    await type("udp://a.example:1/a\n\n# mine\nwss://b.example/a");
+    assert.match(row.textContent, /Line 4 is not a tracker address/);
+    assert.equal(p.calls.length, before);
+    await type("udp://a.example:1/a\n\n# mine\nhttps://b.example/a\n");
+    assert.deepEqual(saved(), { add_trackers: "udp://a.example:1/a\n\n# mine\nhttps://b.example/a" }, "with its groups");
+    assert.doesNotMatch(row.textContent, /Line 4/);
+    await p.click("Undo");
+    assert.deepEqual(saved(), { add_trackers: "udp://a.example:1/a" });
+    assert.equal(box.value, "udp://a.example:1/a");
+  },
+
   async "the name and the password of the page are set in its settings"() {
     const p = page(three(), { prefs: { bolttorrent_one_time_password: true } });
     await p.settle();

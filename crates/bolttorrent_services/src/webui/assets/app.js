@@ -405,9 +405,23 @@ async function settingsDialog(at) {
   await act(async () => { S.prefs = await get("app/preferences"); });
   const P = S.prefs, send = async (json) => { await api("app/setPreferences", { json: JSON.stringify(json) }); Object.assign(P, json); };
   const opt = (word, hint, control, tag = "div") => el(tag, { class: "opt" }, el("div", { class: "grow" }, el("b", {}, word), typeof hint === "string" ? el("small", {}, hint) : hint), control);
-  const sw = (word, hint, k) => { const c = el("input", { type: "checkbox", class: "sw", role: "switch", checked: !!P[k], onchange: () => flip(c.checked, true) }); const flip = (v, undo) => act(async () => { try { await send({ [k]: v }); } catch (e) { c.checked = !!P[k]; throw e; } c.checked = v; toast(t("saved"), undo ? () => flip(!v) : null); }); return opt(word, hint, c, "label"); };
+  // `then`: what follows the switch on the page.
+  const sw = (word, hint, k, then = () => {}) => { const c = el("input", { type: "checkbox", class: "sw", role: "switch", checked: !!P[k], onchange: () => flip(c.checked, true) }); const flip = (v, undo) => act(async () => { try { await send({ [k]: v }); } catch (e) { c.checked = !!P[k]; throw e; } c.checked = v; then(); toast(t("saved"), undo ? () => flip(!v) : null); }); return opt(word, hint, c, "label"); };
   const nums = (word, hint, o) => { const say = el("small", {}, hint); return opt(word, say, number({ label: word, say, ...o })); };
   const folder = field({ value: P.save_path || "", "aria-label": t("downloadFolder"), onchange: (e) => { const v = e.target.value.trim(), was = P.save_path || ""; if (!v || v === was) { e.target.value = was; return; } const to = (x, undo) => act(async () => { await send({ save_path: x }); e.target.value = x; toast(t("saved"), undo ? () => to(was) : null); }); to(v, true); } });
+  // The trackers for new downloads: looked at when the box is left, as in the window. An empty line begins a backup group,
+  // "#" a comment.
+  const sayList = el("small", {}, t("addListHint")), ownList = el("label", { class: "inp" }, el("textarea", { value: P.add_trackers || "", placeholder: EXAMPLE, rows: 4, "aria-label": t("addList"), ...plain, onchange: (e) => {
+    const area = e.target, v = area.value.trimEnd(), was = P.add_trackers || "", n = 1 + v.split("\n").findIndex((l) => l.trim() && !l.trim().startsWith("#") && !isTracker(l.trim())), word = n && t("notTrackerLine", { n });
+    ownList.classList.toggle("bad", !!n); area.setAttribute("aria-invalid", String(!!n)); put(sayList, word || t("addListHint")); sayList.classList.toggle("red", !!n);
+    // Left together with the settings, the reason is said where it is still seen.
+    if (n) { if (area.closest("[data-closing]")) toast(word); return; }
+    if (v === was) return;
+    const to = (x, undo) => act(async () => { await send({ add_trackers: x }); area.value = x; toast(t("saved"), undo ? () => to(was) : null); });
+    to(v, true);
+  } }));
+  const listRow = el("div", { class: "opt tall" }, el("b", {}, t("addList")), sayList, ownList), listShown = () => { listRow.hidden = !P.add_trackers_enabled; };
+  listShown();
   // The sign-in of this page is changed on purpose, never by leaving a box: everybody signs in again after it.
   const signs = (word, rule, least, f, k) => {
     const box = f.querySelector("input"), say = el("small", {}, rule), wrong = (on) => { f.classList.toggle("bad", on); say.classList.toggle("red", on); box.setAttribute("aria-invalid", String(on)); };
@@ -422,7 +436,7 @@ async function settingsDialog(at) {
     phone.matches && part1("look", t("view"), opt(t("viewWhich"), t("viewHint"), looks())),
     part1("load", t("downloads"), opt(t("downloadFolder"), t("folderHint"), folder), nums(t("maxActive"), t("othersWait"), { value: active, none: active === null, min: 1, max: 1000, whole: true, keep: async (v) => { if (v) await send({ max_active_downloads: v }); } }),
       nums(t("seedTo"), t("seedToHint"), { value: P.max_ratio_enabled ? P.max_ratio : null, none: true, max: 9999, unit: "×", keep: (v) => send({ max_ratio_enabled: v !== null, max_ratio: v === null ? -1 : v }) }), sw(t("addPaused"), t("addPausedHint"), "add_stopped_enabled")),
-    part1("net", t("network"), nums(t("port"), t("portHint"), { value: P.listen_port || null, min: 1, max: 65535, whole: true, keep: (v) => send({ listen_port: v }) }), sw(t("upnp"), "UPnP, NAT-PMP", "upnp"), sw(t("dht"), t("dhtHint"), "dht"), sw(t("lsd"), t("lsdHint"), "lsd")),
+    part1("net", t("network"), nums(t("port"), t("portHint"), { value: P.listen_port || null, min: 1, max: 65535, whole: true, keep: (v) => send({ listen_port: v }) }), sw(t("upnp"), "UPnP, NAT-PMP", "upnp"), sw(t("dht"), t("dhtHint"), "dht"), sw(t("lsd"), t("lsdHint"), "lsd"), sw(t("addToNew"), t("addToNewHint"), "add_trackers_enabled", listShown), listRow),
     part1("sign", t("signInPart"), P.bolttorrent_one_time_password && el("p", { class: "opt t2" }, t("oneTime")), signs(t("user"), t("min3"), 3, user, "web_ui_username"), signs(t("pass"), t("min6"), 6, pass, "web_ui_password"), opt(t("thisDevice"), t("signedInAt", { address: location.host }), btn(t("logout"), "log-out", leave)))));
   opened(d);
   if (at === "sign") { d.querySelector('[data-part="sign"]').scrollIntoView(); pass.querySelector("input").focus(); }
