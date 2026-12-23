@@ -39,6 +39,12 @@ pub(super) enum Look {
 #[error("no piece is known to be missing before the files are read")]
 pub(super) struct NothingKnown;
 
+/// How a check ends that was thought to be short and would have to read every piece
+/// (`AddTorrentOptions::full_check_waits`): the torrent waits for its check again, paused.
+#[derive(Debug, thiserror::Error)]
+#[error("every piece is to be read: the check waits for its turn")]
+pub(super) struct FullCheckWaits;
+
 /// Which pieces are known, with nothing read.
 struct Known {
     /// The saved progress says that they are here.

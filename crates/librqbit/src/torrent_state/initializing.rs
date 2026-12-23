@@ -29,7 +29,7 @@ const MAX_FASTRESUME_CHECKS: usize = 64;
 use super::{
     ManagedTorrentShared, TorrentMetadata,
     check_progress::CheckProgress,
-    known_first::{Look, NothingKnown},
+    known_first::{FullCheckWaits, Look, NothingKnown},
     left_out::{LeftOut, SavedBorders},
     on_disk,
     part_sums::{self, PartSums},
@@ -66,6 +66,10 @@ pub struct TorrentStateInitializing {
     verify_on_upload: AtomicBool,
     /// `AddTorrentOptions::saved_bitfield_unchecked` (issue #29).
     unchecked: AtomicBool,
+    /// `AddTorrentOptions::full_check_waits` (issue #62).
+    full_check_waits: AtomicBool,
+    /// A check has found that every piece is to be read, and ended there: the next one does it.
+    needs_full: AtomicBool,
     /// `ManagedTorrent::download_before_check` (issue #32).
     pub(super) look: Mutex<Look>,
 }
@@ -126,6 +130,8 @@ impl TorrentStateInitializing {
             nothing_expected: AtomicBool::new(false),
             verify_on_upload: AtomicBool::new(false),
             unchecked: AtomicBool::new(false),
+            full_check_waits: AtomicBool::new(false),
+            needs_full: AtomicBool::new(false),
             look: Mutex::default(),
         }
     }
@@ -146,6 +152,15 @@ impl TorrentStateInitializing {
 
     pub(crate) fn saved_bitfield_unchecked(&self) {
         self.unchecked.store(true, Ordering::Release);
+    }
+
+    pub(crate) fn full_check_waits(&self) {
+        self.full_check_waits.store(true, Ordering::Release);
+    }
+
+    /// `ManagedTorrent::needs_full_check`.
+    pub(crate) fn needs_full_check(&self) -> bool {
+        self.needs_full.load(Ordering::Acquire)
     }
 
     /// The files chosen: with these the check runs.
@@ -672,6 +687,8 @@ impl TorrentStateInitializing {
         let mut read_all = false;
         // It starts without a map: no piece of it is known to have been here or not.
         let mut no_map = false;
+        // Issue #62: it was started as a check that reads little or nothing.
+        let mut was_short = without_slot;
         // Issue #32: the pieces that wait for their check while the others are downloaded.
         let mut unread = None;
         // Issue #21: the pieces this run takes on trust, hashed before their first upload.
@@ -764,6 +781,7 @@ impl TorrentStateInitializing {
                         self.not_trusted(&*bitv_factory, have_pieces, misfit, &left_out).await;
                     if had && have_pieces.is_none() {
                         self.drop_map(&*bitv_factory, &mut borders).await;
+                        was_short = true;
                     }
                     if have_pieces.is_none() && look == Look::BeforeFull {
                         // Every piece would be read now, for hours maybe.
@@ -788,6 +806,20 @@ impl TorrentStateInitializing {
             match have_pieces {
                 Some(h) => h,
                 None => {
+                    if was_short
+                        && self.full_check_waits.load(Ordering::Acquire)
+                        && !self.needs_full.swap(true, Ordering::AcqRel)
+                    {
+                        info!(
+                            id = ?self.shared.id,
+                            info_hash = ?self.shared.info_hash,
+                            "every piece is to be read: the check waits for its turn"
+                        );
+                        if borders != saved_borders {
+                            self.save_borders(&*bitv_factory, &borders).await;
+                        }
+                        return Err(FullCheckWaits.into());
+                    }
                     info!("Doing initial checksum validation, this might take a while...");
                     self.progress.set_phase(CheckPhase::Full);
                     read_all = true;

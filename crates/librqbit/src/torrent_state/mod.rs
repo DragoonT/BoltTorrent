@@ -920,7 +920,10 @@ impl ManagedTorrent {
                                     t.state_change_notify.notify_waiters();
                                     _start(&t, peer_rx, paused_now, session, Some(g), token)
                                 }
-                                Err(err) if err.is::<known_first::NothingKnown>() => {
+                                Err(err)
+                                    if err.is::<known_first::NothingKnown>()
+                                        || err.is::<known_first::FullCheckWaits>() =>
+                                {
                                     // Issue #32: it waits for the usual check, as before.
                                     g.paused = true;
                                     t.state_change_notify.notify_waiters();
@@ -1061,6 +1064,14 @@ impl ManagedTorrent {
     pub fn may_know_missing(&self) -> bool {
         self.with_state(
             |s| matches!(s, ManagedTorrentState::Initializing(i) if i.may_know_missing()),
+        )
+    }
+
+    /// BoltTorrent (issue #62): it waits for its check, and that one reads every piece, whatever
+    /// was saved of it: a shorter one has found so (`AddTorrentOptions::full_check_waits`).
+    pub fn needs_full_check(&self) -> bool {
+        self.with_state(
+            |s| matches!(s, ManagedTorrentState::Initializing(i) if i.needs_full_check()),
         )
     }
 
