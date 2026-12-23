@@ -13,7 +13,7 @@ import { fixes } from './views/fixes';
 
 export interface View { t: string; alt: string; classic?: boolean; draw: (live?: boolean) => string }
 export const views: Record<string, View> = {
-  palette: { t: 'The command palette', alt: 'The command palette over the BoltTorrent window: a line to type in and under it the actions, from Switch to Torrents to Create .torrent from folder, with their keys', draw: palette },
+  palette: { t: 'The command palette', alt: 'The command palette over the BoltTorrent window: a line to type in, under it what can be done with the torrent that is picked and what is asked for most, each with its keys', draw: palette },
   remote: { t: 'Another computer', alt: 'The BoltTorrent window with a qBittorrent on another computer in it: a lilac bar with its name on top and a table of its thirteen torrents', draw: remote },
   files: { t: 'Details, Files', alt: 'The BoltTorrent window with a torrent of lessons selected and the tab Files beside the list: files with a tick, their size and how much of each is here', draw: files },
   peers: { t: 'Details, Peers', alt: 'The BoltTorrent window with the tab Peers beside the list: who the torrent is connected to, each with its program, country, share of the torrent and speed', draw: peers },
