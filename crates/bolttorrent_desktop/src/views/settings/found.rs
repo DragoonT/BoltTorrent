@@ -17,8 +17,8 @@ use gpui_kit::{
 };
 
 use super::{
-    SettingsView, ask::{ABOUT_IT, Ask, Said}, group_of, menu_order, row_search, section_desc,
-    section_score, section_svg, ui,
+    SettingsView, ask::{ABOUT_IT, Ask, Said}, group_of, menu_order, row_search, sayings,
+    section_desc, section_score, section_svg, ui,
 };
 use crate::{
     api::{AppSettings, Snapshot},
@@ -327,10 +327,7 @@ impl SettingsView {
             .child(
                 div()
                     .text(12.5, 18.)
-                    .child(L(
-                        "Say it another way: “at night”, “don't seed”, “bigger text”. Or try one of these",
-                        "Попробуйте сказать иначе: «ночью», «не раздавать», «крупнее». Или одно из этих слов",
-                    )),
+                    .child(sayings::another_way()),
             )
             .child(tries)
             .child(

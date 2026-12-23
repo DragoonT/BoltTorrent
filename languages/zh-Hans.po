@@ -3895,19 +3895,19 @@ msgstr "隐藏"
 #. Russian: Бронза
 #: crates/bolttorrent_desktop/src/views/achievements/copy.rs
 msgid "Bronze"
-msgstr "铜牌"
+msgstr "铜"
 
 #. Russian: Серебро
 #: crates/bolttorrent_desktop/src/views/achievements/copy.rs
 #: crates/bolttorrent_desktop/src/theme.rs
 msgid "Silver"
-msgstr "银牌"
+msgstr "银"
 
 #. Russian: Золото
 #: crates/bolttorrent_desktop/src/views/achievements/copy.rs
 #: crates/bolttorrent_desktop/src/theme.rs
 msgid "Gold"
-msgstr "金牌"
+msgstr "金"
 
 #. Russian: Платина
 #: crates/bolttorrent_desktop/src/views/achievements/copy.rs

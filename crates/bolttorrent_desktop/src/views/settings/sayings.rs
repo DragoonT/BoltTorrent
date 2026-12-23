@@ -5,6 +5,9 @@
 //! the shorter ones win when they are all that was typed (`ask`). Each id must be a row some page
 //! draws: a test looks.
 
+use crate::i18n::L;
+use parking_lot::Mutex;
+
 /// (the row's id, what it is asked for as).
 const SAYINGS: &[(&str, &str)] = &[
     // ---- General
@@ -215,7 +218,55 @@ const SAYINGS: &[(&str, &str)] = &[
 
 /// What row `id` is asked for as (empty: only what the row says itself).
 pub fn of(id: &str) -> &'static str {
-    SAYINGS.iter().find(|(i, _)| *i == id).map_or("", |(_, w)| w)
+    let said = SAYINGS.iter().find(|(i, _)| *i == id).map_or("", |(_, w)| w);
+    match EXAMPLES.iter().position(|e| *e == id) {
+        Some(n) => with_example(n, said),
+        None => said,
+    }
+}
+
+/// What the search says when nothing answers.
+pub fn another_way() -> &'static str {
+    // translators: three examples of what to type, in this order: a slower speed at night, no seeding, larger text. Any words
+    // your readers would use, in quotation marks: the search finds exactly these.
+    L(
+        "Say it another way: “at night”, “don't seed”, “bigger text”. Or try one of these",
+        "Попробуйте сказать иначе: «ночью», «не раздавать», «крупнее». Или одно из этих слов",
+    )
+}
+
+/// The rows the examples of `another_way` lead to, in their order.
+const EXAMPLES: [&str; 3] = ["set-sch-on", "set-ratio-row", "set-text-row"];
+
+/// `said` and the example the window's language has for that row: the lines above are English and Russian,
+/// and a window that says «éjszaka» has to understand it.
+fn with_example(n: usize, said: &'static str) -> &'static str {
+    static KEPT: Mutex<Vec<(&'static str, usize, &'static str)>> = Mutex::new(Vec::new());
+    let words = another_way();
+    let mut kept = KEPT.lock();
+    if let Some((_, _, whole)) = kept.iter().find(|(w, i, _)| *w == words && *i == n) {
+        return whole;
+    }
+    let whole = match quoted(words).nth(n).map(str::to_lowercase) {
+        Some(own) if !said.split('|').any(|w| w == own) => &*format!("{said}|{own}").leak(),
+        _ => said,
+    };
+    kept.push((words, n, whole));
+    whole
+}
+
+/// What stands in quotation marks of any language.
+fn quoted(text: &str) -> impl Iterator<Item = &str> {
+    const OPENS: [char; 5] = ['“', '„', '«', '「', '『'];
+    const CLOSES: [char; 5] = ['”', '“', '»', '」', '』'];
+    let mut rest = text;
+    std::iter::from_fn(move || {
+        let from = rest.find(OPENS)?;
+        let inside = &rest[from + rest[from..].chars().next()?.len_utf8()..];
+        let to = inside.find(CLOSES)?;
+        rest = &inside[to + inside[to..].chars().next()?.len_utf8()..];
+        Some(inside[..to].trim())
+    })
 }
 
 /// The ids of the table.
@@ -227,6 +278,22 @@ pub fn ids() -> impl Iterator<Item = &'static str> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn every_language_has_three_examples_and_understands_them() {
+        let _lang = crate::i18n::TEST_LOCK.lock();
+        for lang in crate::i18n::Lang::packed() {
+            crate::i18n::set_lang(lang);
+            let words: Vec<_> = quoted(another_way()).map(str::to_lowercase).collect();
+            assert_eq!(words.len(), EXAMPLES.len(), "{lang:?}: {}", another_way());
+            for (id, w) in EXAMPLES.iter().zip(&words) {
+                assert!(of(id).split('|').any(|x| x == w), "{lang:?}: «{w}» leads to {id}");
+            }
+        }
+        crate::i18n::set_lang(crate::i18n::Lang::En);
+        assert_eq!(quoted("Mondd: „éjszaka”, „ne”. 「夜」").collect::<Vec<_>>(), ["éjszaka", "ne", "夜"]);
+        assert_eq!(quoted("no marks").count(), 0);
+    }
 
     #[test]
     fn a_row_stands_once_and_each_wish_says_something() {
