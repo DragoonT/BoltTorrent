@@ -1,7 +1,7 @@
 """Walks the Web UI's page over a real BoltTorrent of its own: off screen, in a temporary folder, with torrents made for it
 that no tracker knows. Needs Playwright for Python.
 
-    py -3.12 -X utf8 tools/webui/real.py <bolttorrent.exe> <folder for the two pictures>
+    py -3.12 -X utf8 tools/webui/real.py <bolttorrent.exe or bolttorrent-server.exe> <folder for the two pictures>
 """
 import base64, hashlib, json, os, shutil, subprocess, sys, tempfile, time, urllib.request
 from pathlib import Path
@@ -25,7 +25,8 @@ whole=tor("Whole files",{"one.bin":os.urandom(300000),"two.bin":os.urandom(12000
 (root/"config.toml").write_text(f'interface = "bolttorrent-measure-none"\ndata_dir = {json.dumps(str(data))}\n',encoding="utf-8")
 (data/"webui.json").write_text(json.dumps({"settings":{"enabled":True,"address":"127.0.0.1","port":PORT,"username":"admin","password_hash":h("test-pass-1")},"tags":[]}))
 (data/"window.json").write_text(json.dumps({"lang":"ru","appearance":{"tablo_dark":"graphite","tablo_accent":"#e4f21a"}}))
-p=subprocess.Popen([exe,"--offscreen","--lang","ru","--config",str(root/"config.toml")],stdout=open(root/"log","wb"),stderr=subprocess.STDOUT); bad=[]
+SERVER="server" in Path(exe).stem  # the program without a window: off the network, where no torrent is opened, so nothing is checked
+p=subprocess.Popen([exe,"--config",str(root/"config.toml")]+(["--offline"] if SERVER else ["--offscreen","--lang","ru"]),stdout=open(root/"log","wb"),stderr=subprocess.STDOUT,env={k:v for k,v in os.environ.items() if not k.startswith("BOLTTORRENT_")},creationflags=0x08000000 if os.name=="nt" else 0); bad=[]
 expect.set_options(timeout=6000)
 def step(n,f):
     try: f(); print("ok  ",n)
@@ -48,13 +49,25 @@ try:
                 g.locator(".title .btn.main").click(); g.locator("dialog input[type=file]").set_input_files(str(f)); g.locator("dialog .box .btn").click(); g.locator("dialog .inp input[type=text]").first.fill(str(dl)); g.keyboard.press("Enter"); expect(row(n)).to_be_visible(); expect(g.locator("dialog")).to_have_count(0)
         step("add two .torrent files",a)
         def a(): expect(row("Whole files")).to_contain_text("100 %",timeout=15000); expect(row("Whole files")).to_contain_text("Раздаётся")
-        step("the files on the disk are found",a)
+        if not SERVER: step("the files on the disk are found",a)
         def a(): row("Whole files").click(); expect(g.locator(".facts")).to_contain_text("made for a test"); expect(g.locator(".facts")).to_contain_text("13 из 13"); g.locator(".acts .btn",has_text="Пауза").click(); expect(row("Whole files")).to_contain_text("Пауза"); g.locator(".toast button").click(); expect(row("Whole files")).to_contain_text("Раздаётся")
-        step("details, pause, undo",a)
+        if not SERVER: step("details, pause, undo",a)
         def a(): row("Nothing here yet").click(); g.get_by_role("tab",name="Файлы").click(); s=g.locator(".sheet1 tr",has_text="notes.txt").locator("select"); s.select_option("0"); expect(g.locator(".sheet1 tr.off")).to_have_count(1); g.wait_for_timeout(4500); expect(g.locator(".sheet1 tr.off")).to_have_count(1)
         step("a file is not to be downloaded, and the server says so too",a)
         def a(): g.get_by_role("tab",name="Трекеры").click(); expect(g.locator(".sheet1")).to_contain_text("127.0.0.1:9")
         step("trackers",a)
+        line=lambda n:g.locator(".sheet1 tr",has_text=n); urls=lambda n:g.evaluate("(n)=>fetch('api/v2/torrents/trackers?hash='+S.all.find((x)=>x.name===n).hash).then(r=>r.json()).then(l=>l.filter(r=>r.tier>=0).map(r=>r.url))",n)
+        def a():
+            g.locator(".addrow .btn").click(); g.locator("dialog textarea").fill("udp://127.0.0.1:9/announce?key=0123456789abcdef0123456789abcdef\nhttp://localhost:9/announce"); g.keyboard.press("Control+Enter"); expect(line("localhost")).to_have_count(1); assert "0123456789abcdef" not in g.locator(".pane").inner_text()
+            line("localhost").get_by_role("button",name="Изменить адрес").click(); g.locator("dialog input").fill("http://localhost:10/announce"); g.keyboard.press("Enter"); expect(line("localhost:10")).to_have_count(1)
+            line("udp://").get_by_role("button",name="Убрать").click(); expect(line("udp://")).to_have_count(0); g.locator(".toast button").click(); expect(line("udp://")).to_have_count(1)
+            now=urls("Nothing here yet"); assert now==["http://127.0.0.1:9/announce","http://localhost:10/announce","udp://127.0.0.1:9/announce?key=0123456789abcdef0123456789abcdef"],now
+        step("trackers added, changed, removed and back, keys and all",a)
+        def a():
+            row("Whole files").click(modifiers=["Control"]); row("Whole files").click(button="right"); g.locator(".pop .mi",has_text="Добавить трекеры").click(); expect(g.locator("dialog")).to_contain_text("Закрытые трекеры"); g.locator("dialog textarea").fill("http://localhost:11/announce"); g.locator("dialog .btn.main").click(); expect(g.locator("dialog")).to_have_count(0)
+            for n in ("Whole files","Nothing here yet"): assert urls(n)[-1]=="http://localhost:11/announce",urls(n)
+            row("Nothing here yet").click()
+        step("a tracker for two torrents",a)
         def a(): row("Whole files").click(button="right"); g.locator(".pop .mi",has_text="Метки").click(); g.locator("dialog input").fill("проба"); g.keyboard.press("Enter"); expect(g.locator(".nav .it",has_text="проба")).to_be_visible(); g.locator(".nav h3 .ico").click(); g.locator("dialog input").first.fill("Кино"); g.keyboard.press("Enter"); expect(g.locator(".nav .it",has_text="Кино")).to_be_visible(); row("Whole files").click(button="right"); g.locator(".pop .mi",has_text="Категория").click(); g.locator("dialog select").select_option(label="Кино"); g.locator("dialog .btn.main").click(); expect(row("Whole files")).to_contain_text("Кино")
         step("a tag, a category",a)
         def a(): row("Whole files").click(button="right"); g.locator(".pop .mi",has_text="Переименовать").click(); g.locator("dialog input").fill("Новое имя"); g.keyboard.press("Enter"); expect(row("Новое имя")).to_be_visible()
@@ -65,6 +78,15 @@ try:
             g.locator('button[aria-label="Настройки"]').click(); f=g.locator('dialog input[aria-label="Качать одновременно"]'); f.fill("7"); g.keyboard.press("Enter"); expect(g.locator(".toast")).to_contain_text("Сохранено"); g.locator("dialog .sw").nth(0).click(); g.wait_for_timeout(300)
             p1=g.evaluate("fetch('api/v2/app/preferences').then(r=>r.json())"); assert p1["max_active_downloads"]==7 and p1["add_stopped_enabled"] is True,(p1["max_active_downloads"],p1["add_stopped_enabled"]); g.keyboard.press("Escape"); g.wait_for_timeout(300)
         step("settings reach the program",a)
+        def a():
+            g.locator('button[aria-label="Настройки"]').click(); s=g.locator("dialog label.opt",has_text="Добавлять эти трекеры").locator("input"); s.click(); g.locator("dialog textarea").fill("udp://127.0.0.1:9/a\n\nhttp://localhost:9/b"); g.keyboard.press("Escape"); expect(g.locator(".toast")).to_contain_text("Сохранено"); expect(g.locator("dialog")).to_have_count(0)
+            p1=g.evaluate("fetch('api/v2/app/preferences').then(r=>r.json())"); assert p1["add_trackers_enabled"] is True and p1["add_trackers"]=="udp://127.0.0.1:9/a\n\nhttp://localhost:9/b",(p1["add_trackers_enabled"],p1["add_trackers"])
+        step("the trackers for new downloads reach the program",a)
+        def a():
+            g.locator('button[aria-label="Настройки"]').click(); d=g.locator("dialog"); d.get_by_role("radio",name="Фьорд").click(); d.get_by_role("radio",name="120\u00a0%").click(); d.locator("select").select_option("device"); g.reload(); row("Nothing here yet").wait_for(); expect(g.locator("html")).to_have_attribute("data-palette","fjord")
+            assert g.evaluate("[getComputedStyle(document.querySelector('.trow td')).fontSize, getComputedStyle(document.body).fontFamily.slice(0,9)]")==["15.6px","system-ui"]; g.screenshot(path=str(out/"real-fjord.png"))
+            g.locator('button[aria-label="Настройки"]').click(); d.locator(".btn",has_text="Как в BoltTorrent").click(); d.get_by_role("radio",name="100\u00a0%").click(); d.locator("select").select_option(""); g.keyboard.press("Escape"); expect(d).to_have_count(0); row("Новое имя").click()
+        step("theme, size and font past the security policy, kept after a reload",a)
         g.wait_for_timeout(300); g.screenshot(path=str(out/"real-classic.png"))
         def a(): g.locator('.seg [aria-label="Табло"]').click(); expect(g.locator("html")).to_have_attribute("data-palette","graphite"); expect(g.locator(".hero .bars i").nth(5)).to_be_attached(); expect(g.locator(".panel h1")).to_have_text("Новое имя"); expect(g.locator(".body.open")).to_have_count(1); g.wait_for_timeout(700)
         step("Tablo in the window's theme",a); g.screenshot(path=str(out/"real-tablo.png"))
@@ -72,9 +94,10 @@ try:
         step("removed: the files of one stay, those of the other go",a)
         def a(): g.locator('button[aria-label="Настройки"]').click(); g.locator('dialog input[type=password]').fill("another-pass"); g.keyboard.press("Enter"); expect(g.locator(".door")).to_be_visible(); g.wait_for_timeout(500); g.locator(".door input[type=password]").fill("another-pass"); g.keyboard.press("Enter"); expect(g.locator(".shell")).to_be_visible()
         step("a new password",a)
+        if SERVER: g.evaluate("fetch('api/v2/app/shutdown',{method:'POST'})")
         b.close()
 finally:
-    subprocess.run([exe,"--config",str(root/"config.toml"),"--do","quit"],timeout=30)
+    if not SERVER: subprocess.run([exe,"--config",str(root/"config.toml"),"--do","quit"],timeout=30)
     try: p.wait(20); print("quit",p.returncode)
     except Exception: p.kill(); print("stopped by its pid")
     log=(root/"log").read_text(encoding="utf-8",errors="replace"); print("\n".join(l for l in log.splitlines() if "ERROR" in l or "panick" in l)[:800])

@@ -1734,6 +1734,42 @@ async fn tracker_edits_use_full_urls_and_only_unambiguous_masks() {
     assert!(engine.trackers(&second).unwrap().is_empty());
 }
 
+/// Issue #70: what the built-in page sends for trackers, on several torrents and for new downloads.
+#[tokio::test(flavor = "multi_thread")]
+async fn trackers_are_given_to_several_torrents_and_to_new_ones() {
+    let mut t = start(|_| {}).await;
+    t.login().await;
+    let own = "http://tracker.example/announce";
+    let (one, first) = make_torrent("one.bin", &[5; 40_000], own);
+    let (two, second) = make_torrent("two.bin", &[6; 40_000], own);
+    let save = t.dir.path().join("downloads").display().to_string();
+    let add = [("savepath", save.as_str()), ("stopped", "true")];
+    assert_eq!(t.add_files(&[("one.torrent", one), ("two.torrent", two)], &add).await.0, 200);
+    let addresses = async |t: &T, hash: &str| -> Vec<String> {
+        let all = t.json(&format!("torrents/trackers?hash={hash}")).await;
+        let own = all.as_array().unwrap().iter().filter(|r| r["tier"].as_i64() >= Some(0));
+        own.map(|r| r["url"].as_str().unwrap().to_owned()).collect()
+    };
+    let more = ["udp://a.example:80/announce", "https://b.example/announce"];
+    let (both, urls) = (format!("{first}|{second}"), more.join("\n"));
+    let (status, body) = t.post("torrents/addTrackers", &[("hashes", &both), ("urls", &urls)]).await;
+    assert_eq!(status, 200, "{body}");
+    for hash in [&first, &second] {
+        assert_eq!(addresses(&t, hash).await, [own, more[0], more[1]]);
+    }
+
+    let list = "udp://c.example:80/announce\n\n# mine\nhttps://d.example/announce";
+    let set = |on: bool, list: &str| serde_json::json!({ "add_trackers_enabled": on, "add_trackers": list }).to_string();
+    let wrong = set(true, "udp://c.example:80/announce\nwss://d.example/announce");
+    assert_ne!(t.post("app/setPreferences", &[("json", &wrong)]).await.0, 200);
+    assert_eq!(t.post("app/setPreferences", &[("json", &set(true, list))]).await.0, 200);
+    let prefs = t.json("app/preferences").await;
+    assert_eq!((&prefs["add_trackers_enabled"], &prefs["add_trackers"]), (&Value::from(true), &Value::from(list)));
+    let (three, third) = make_torrent("three.bin", &[7; 40_000], own);
+    assert_eq!(t.add_files(&[("three.torrent", three)], &add).await.0, 200);
+    assert_eq!(addresses(&t, &third).await, [own, "udp://c.example:80/announce", "https://d.example/announce"]);
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn tracker_edits_keep_a_private_air_torrent_reachable() {
     let mut t = start(|_| {}).await;

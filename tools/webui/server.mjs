@@ -31,7 +31,7 @@ function torrents(many) {
     one("Kdenlive, editing lessons", { state: "forcedDL", progress: 0.07, size: 6.2 * GB, uploaded: 22 * MB, category: "Films and series", dlspeed: 1.2 * MB, eta: 4800, num_leechs: 6, num_complete: 418, num_incomplete: 15 }),
     one("Fedora Workstation 43 Live", { state: "queuedDL", progress: 0, size: 2.4 * GB, category: "Linux", priority: 3 }),
     one("Freesound, nature sounds", { state: "stoppedDL", stop_reason: "user", progress: 0.41, size: 922 * MB, ratio: 0.02, uploaded: 18 * MB }),
-    one("Live recordings, 2025", { state: "checkingUP", progress: 0.424, size: 7.6 * GB, tags: "private" }),
+    one("Live recordings, 2025", { private: true, state: "checkingUP", progress: 0.424, size: 7.6 * GB, tags: "private" }),
     one("Sintel", { state: "checkingResumeData", progress: 0.3, size: 4.4 * GB, bolttorrent_waits: "check" }),
     one("Blender Open Movies 4K", { state: "uploading", size: 64 * GB, ratio: 3.6, uploaded: 230 * GB, category: "Films and series", upspeed: 2.2 * MB, num_leechs: 5, num_complete: 389, num_incomplete: 26, added_on: n - 210 * DAY, bolttorrent_kind: "air" }),
     one("MIT 18.01 Calculus lectures, 2024", { state: "uploading", size: 23.4 * GB, ratio: 1.4, uploaded: 32.8 * GB, tags: "private", upspeed: 815 * KB, num_leechs: 3, added_on: n - 95 * DAY, bolttorrent_kind: "air" }),
@@ -50,14 +50,22 @@ const SERIES = /Kdenlive|Sintel|Blender|MIT|Moby|Photo/;
 function world(lang, view) {
   const many = Number((view.match(/^many(\d+)/) || [])[1]) || 0;
   return {
-    lang, view, signed: !["login", "door"].includes(view), rid: 0, files: {}, limits: { dl_limit: 0, up_limit: 0, alt_dl_limit: 2048 * KB, alt_up_limit: 512 * KB }, quiet: false,
+    lang, view, signed: !["login", "door"].includes(view), rid: 0, files: {}, trackers: {}, limits: { dl_limit: 0, up_limit: 0, alt_dl_limit: 2048 * KB, alt_up_limit: 512 * KB }, quiet: false,
     torrents: view === "empty" ? {} : torrents(many), categories: { Linux: {}, "Films and series": { ratio_limit: 2 } }, tags: ["iso", "private", "work"], calls: [],
-    prefs: { locale: lang, save_path: "D:\\Downloads", max_active_downloads: 3, max_ratio_enabled: true, max_ratio: 2, listen_port: 51413, dht: true, lsd: true, upnp: true, add_stopped_enabled: false, web_ui_username: "admin", bolttorrent_one_time_password: view === "onetime" },
+    prefs: { locale: lang, save_path: "D:\\Downloads", max_active_downloads: 3, max_ratio_enabled: true, max_ratio: 2, listen_port: 51413, dht: true, lsd: true, upnp: true, add_stopped_enabled: false, add_trackers_enabled: true, add_trackers: "udp://open.example.net:1337/announce\n\nhttps://backup.example.org/announce", web_ui_username: "admin", bolttorrent_one_time_password: view === "onetime" },
   };
 }
 const filesOf = (w, h) => (w.files[h] ||= SERIES.test(w.torrents[h].name)
   ? Array.from({ length: 9 }, (_, i) => ({ index: i, name: `${w.torrents[h].name}/${String(i + 1).padStart(2, "0")} part ${i + 1}.mkv`, size: w.torrents[h].size / 9, progress: w.torrents[h].progress >= 1 ? 1 : i / 9, priority: i === 8 ? 0 : i === 0 ? 6 : 1, bolttorrent_check: { 2: "waiting", 3: "checking", 4: "unreadable" }[w.torrents[h].name === "Kdenlive, editing lessons" ? i : -1] || "" }))
   : [{ index: 0, name: `${w.torrents[h].name}.iso`, size: w.torrents[h].size, progress: w.torrents[h].progress, priority: 1 }]);
+
+const trackersOf = (w, h) => (w.trackers[h] ||= [
+  { url: "** [DHT] **", tier: -1, status: 2, num_seeds: -1, num_leeches: -1, msg: "" },
+  { url: "https://tracker.example.org/announce?key=6fd1c2a9", bolttorrent_masked_url: "https://tracker.example.org/announce?…", tier: 0, status: 2, num_seeds: 1204, num_leeches: 260, msg: "" },
+  { url: "udp://open.example.net:1337/announce", tier: 0, status: 3, num_seeds: 18, num_leeches: 4, msg: "" },
+  { url: "udp://tracker.example.com:6969/announce", tier: 1, status: 4, num_seeds: -1, num_leeches: -1, msg: "" },
+  { url: "https://second.example.com/announce", tier: 2, status: 1, num_seeds: -1, num_leeches: -1, msg: "" },
+]);
 
 function state(w) {
   const l = Object.values(w.torrents), sum = (k) => l.reduce((n, x) => n + x[k], 0), start = w.view === "startup";
@@ -73,13 +81,7 @@ const READS = {
   "app/windowLook": () => ({ tablo_dark: "graphite", tablo_light: "chalk", tablo_accent: "#e4f21a" }),
   "sync/maindata": (w) => ({ rid: ++w.rid, full_update: true, torrents: w.torrents, categories: w.categories, tags: w.tags, server_state: state(w) }),
   "torrents/properties": (w, q) => { const x = w.torrents[q.get("hash")]; return x && { save_path: `${x.save_path}\\${x.name}`, total_size: x.size, pieces_have: Math.round(x.size * x.progress / 4 / MB), pieces_num: Math.round(x.size / 4 / MB), piece_size: 4 * MB, total_uploaded: x.uploaded, total_downloaded: x.size * x.progress, share_ratio: x.ratio, creation_date: now() - 400 * DAY, comment: "https://example.org/about" }; },
-  "torrents/trackers": () => [
-    { url: "** [DHT] **", tier: -1, status: 2, num_seeds: -1, num_leeches: -1, msg: "" },
-    { url: "https://tracker.example.org/announce", tier: 0, status: 2, num_seeds: 1204, num_leeches: 260, msg: "" },
-    { url: "udp://open.example.net:1337/announce", tier: 0, status: 3, num_seeds: 18, num_leeches: 4, msg: "" },
-    { url: "udp://tracker.example.com:6969/announce", tier: 1, status: 4, num_seeds: -1, num_leeches: -1, msg: "" },
-    { url: "https://second.example.com/announce", tier: 2, status: 1, num_seeds: -1, num_leeches: -1, msg: "" },
-  ],
+  "torrents/trackers": (w, q) => trackersOf(w, q.get("hash")),
   "torrents/files": (w, q) => w.torrents[q.get("hash")] && filesOf(w, q.get("hash")),
   "sync/torrentPeers": (w, q) => ({ peers: Object.fromEntries(Array.from({ length: (w.torrents[q.get("hash")] || {}).num_leechs || 0 }, (_, i) => [i, { ip: `203.0.113.${17 + i * 9}`, port: 6881 + i, client: ["qBittorrent 5.1.4", "Transmission 4.1", "libtorrent 2.0.11", "BoltTorrent 2.7"][i % 4], connection: i % 3 ? "μTP" : "BT", progress: [1, 0.93, 0.4, 1, 0.71][i % 5], dl_speed: 2.4e5 - i * 9e3, up_speed: i % 2 ? 9e4 : 0 }])) }),
   "transfer/getSpeedLimits": (w) => w.limits,
@@ -101,6 +103,9 @@ const WRITES = {
   "torrents/createCategory": (w, p) => { w.categories[p.get("category")] = {}; },
   "torrents/filePrio": (w, p) => { for (const i of p.get("id").split("|")) filesOf(w, p.get("hash"))[i].priority = Number(p.get("priority")); },
   "torrents/renameFile": (w, p) => { filesOf(w, p.get("hash")).find((f) => f.name === p.get("oldPath")).name = p.get("newPath"); },
+  "torrents/addTrackers": (w, p) => each(w, p, (x, h) => { const l = trackersOf(w, h); for (const url of p.get("urls").split("\n")) if (!l.some((r) => r.url === url)) l.push({ url, tier: 1 + Math.max(...l.map((r) => r.tier)), status: 1, num_seeds: -1, num_leeches: -1, msg: "" }); }),
+  "torrents/editTracker": (w, p) => { const r = trackersOf(w, p.get("hash")).find((o) => o.url === p.get("origUrl")); r.url = p.get("newUrl"); delete r.bolttorrent_masked_url; },
+  "torrents/removeTrackers": (w, p) => each(w, p, (x, h) => { w.trackers[h] = trackersOf(w, h).filter((r) => !p.get("urls").split("|").includes(r.url)); }),
   "torrents/searchDht": (w, p) => Object.fromEntries(p.get("hashes").split("|").map((h) => [h, { result: "too_soon", wait_secs: 9 }])),
   "torrents/add": (w, p) => { const name = decodeURIComponent((p.get("urls") || "").match(/dn=([^&\n]+)/)?.[1] || "New torrent").replaceAll("+", " "), stop = p.get("stopped") === "true", i = Object.keys(w.torrents).length + 100; w.torrents[HASH(i)] = { ...Object.values(torrents())[1], name, category: p.get("category") || "", tags: "", state: stop ? "stoppedDL" : "downloading", stop_reason: stop ? "user" : "", progress: 0.001, dlspeed: stop ? 0 : 3.4 * MB, eta: 930, added_on: now() }; },
   "app/setPreferences": (w, p) => { const j = JSON.parse(p.get("json")); Object.assign(w.prefs, j); if (j.web_ui_password || j.web_ui_username) w.signed = false; delete w.prefs.web_ui_password; },

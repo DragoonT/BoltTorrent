@@ -26,6 +26,13 @@ items into the signed update file. -->
 - A torrent that stands stopped at its share limit starts again when what happens there becomes super seeding, in its own
   options, in its category or in Settings, and it keeps its limits. Until now only resuming it by hand helped, and that took its
   limits away.
+- In the Web UI you can add trackers to a torrent, or to several at once, change the address of a tracker and remove one.
+  A personal key in an address stays off the screen until you change that address.
+- The Web UI's settings have the trackers that are added to every new download: a switch and the list, as in the window.
+- The Web UI has its own choice of theme: light, dark or as on the device, and any of BoltTorrent's themes. Each browser keeps its
+  own, so a phone and a computer can look different. "As in BoltTorrent" goes back to the themes of the window.
+- The text of the Web UI can be smaller or larger, from 90 to 130 %, and in another font: Inter as before, the one of the device, or
+  any font installed there. Rows, columns and windows grow with it.
 
 ## 2.8.0 — 2026-12-23
 

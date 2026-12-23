@@ -139,7 +139,7 @@ const dark = matchMedia("(prefers-color-scheme: dark)");
 const calm = matchMedia("(prefers-reduced-motion: reduce)");
 const MOD = /mac|iphone|ipad/i.test(navigator.userAgent || "") ? "⌘" : "Ctrl+";
 
-// Kept in this browser, for this browser: the look. Without a place to keep it (a private window) it is only forgotten.
+// Kept in this browser, for this browser: the look, the theme, the text. Without a place to keep it (a private window) it is only forgotten.
 function kept(k, v) {
   try {
     if (v === undefined) return localStorage.getItem(`bt-${k}`);
@@ -265,8 +265,15 @@ async function act(fn) {
 
 const PALETTES = {
   classic: { dark: ["classic-dark", "fjord", "oled", "classic-contrast"], light: ["classic-light", "frost", "parchment"] },
-  tablo: { dark: ["night", "graphite", "midnight", "contrast"], light: ["paper", "chalk", "sand"] },
+  tablo: { dark: ["night", "graphite", "midnight", "contrast"], light: ["paper", "sand", "chalk"] },
 };
+// What was chosen on this page, for this browser: a phone and a computer want different ones. "" is as in BoltTorrent, and for
+// `mode` as on the device. `font` is "device" or "name:Verdana".
+const mine = Object.fromEntries(["mode", "size", "font", ...Object.entries(PALETTES).flatMap(([look, modes]) => Object.keys(modes).map((m) => `${look}_${m}`))].map((k) => [k, kept(k) || ""]));
+function prefer(k, v) { mine[k] = v; kept(k, v); }
+const isNight = () => (["dark", "light"].includes(mine.mode) ? mine.mode === "dark" : dark.matches);
+// The theme of the look for dark or light: the one chosen here, else the one of the program's window, else the program's first.
+const themeOf = (mode) => { const k = `${S.look}_${mode}`, list = PALETTES[S.look][mode]; return [mine[k], S.theme[k]].find((p) => list.includes(p)) || list[0]; };
 const rgb = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16) / 255);
 const hex = (c) => `#${c.map((v) => Math.round(v * 255).toString(16).padStart(2, "0")).join("")}`;
 const mix = (a, b, p) => a.map((v, i) => v * p + b[i] * (1 - p));
@@ -291,20 +298,56 @@ function accentPair(c, bg, text, isDark, look) {
   return [k, inkFor(k)];
 }
 
+// ---- the size of the text and its font ----
+const SIZES = [90, 100, 110, 120, 130];
+const scale = () => (SIZES.includes(Number(mine.size)) ? Number(mine.size) / 100 : 1);
+// How high the rows are: in Classic's table, in the other list, on a phone, and there with an error. Whole pixels, the same for
+// the style and for the count of the rows in sight.
+const HIGH = { tr: 34, row: 54, prow: 88, perr: 138 };
+const high = (k) => Math.round(HIGH[k] * scale());
+// A name goes into the style in quotes, and only what a font's name is made of: nothing in it can end them.
+const FONT_NAME = /^[\p{L}\p{N}][\p{L}\p{M}\p{N} ._+-]{0,62}$/u;
+const DEVICE = 'system-ui, -apple-system, "Segoe UI", Roboto, sans-serif';
+const fontName = () => { const n = mine.font.startsWith("name:") ? mine.font.slice(5) : ""; return FONT_NAME.test(n) ? n : ""; };
+// Whether this device shows a font of that name: a word is as wide in it as in none of the fonts that would stand in.
+function fontHere(name) {
+  const pen = document.createElement("canvas").getContext("2d"), wide = (f) => { pen.font = `64px ${f}`; return pen.measureText("Willing Жёлтый 0123").width; };
+  return FONT_NAME.test(name) && ["monospace", "serif", "sans-serif"].some((f) => wide(`"${name}", ${f}`) !== wide(f));
+}
+// How much more room a line takes than in Inter at 100 %: another font can be wider at the same size.
+let roomy = 1;
+function takes(font) {
+  const pen = document.createElement("canvas").getContext("2d"), wide = (f) => { pen.font = `600 64px ${f}`; return pen.measureText("Torrents, раздачи 0123456789 MB/s").width; };
+  return font ? Math.min(1.4, Math.max(1, wide(font) / wide('Inter, "Inter Hold", sans-serif'))) : 1;
+}
+// The widths a window is under, for the text that is in it: at 130 % a window of 1300 has room for as much as one of 1000. The
+// steps of LARGE are for large text only.
+const LARGE = [880, 700, 328];
+function fit() { const w = innerWidth / roomy; document.documentElement.dataset.fit = (phone.matches ? [374, 328] : [1340, 1240, 980, 880, 700]).filter((n) => w <= n && (roomy > 1 || !LARGE.includes(n))).join(" "); }
+addEventListener("resize", fit);
+
+// The accent chosen in the window and its ink on the ground of an element's theme; null where the theme keeps its own.
+function accentOn(e, night) {
+  const own = getComputedStyle(e), of = (k) => rgb(own.getPropertyValue(k).trim()), accent = S.theme[`${S.look}_accent`];
+  return /^#[0-9a-f]{6}$/i.test(accent || "") ? accentPair(rgb(accent), of("--bg"), of("--text"), night, S.look).map(hex) : null;
+}
+
 function paint() {
-  const d = document.documentElement, mode = dark.matches ? "dark" : "light", list = PALETTES[S.look][mode], asked = S.theme[`${S.look}_${mode}`];
+  const d = document.documentElement, mode = isNight() ? "dark" : "light";
   // Nothing fades from one theme into the other: a hundred colours would each do it by itself.
   d.dataset.still = "";
   d.dataset.look = S.look;
-  d.dataset.palette = list.includes(asked) ? asked : list[0];
+  d.dataset.palette = themeOf(mode);
   d.toggleAttribute("data-light", mode === "light");
   for (const k of ["--accent", "--accent-ink"]) d.style.removeProperty(k);
-  const own = getComputedStyle(d), of = (k) => own.getPropertyValue(k).trim(), accent = S.theme[`${S.look}_accent`];
-  if (/^#[0-9a-f]{6}$/i.test(accent || "")) {
-    const [k, ink] = accentPair(rgb(accent), rgb(of("--bg")), rgb(of("--text")), dark.matches, S.look);
-    d.style.setProperty("--accent", hex(k));
-    d.style.setProperty("--accent-ink", hex(ink));
-  }
-  $('meta[name="theme-color"]')?.setAttribute("content", of(S.look === "classic" ? "--bg-2" : "--bg"));
+  const pair = accentOn(d, mode === "dark");
+  if (pair) { d.style.setProperty("--accent", pair[0]); d.style.setProperty("--accent-ink", pair[1]); }
+  const font = mine.font === "device" ? DEVICE : fontName() && `"${fontName()}", ${DEVICE}`;
+  for (const k of ["--sans", "--display"]) if (font) d.style.setProperty(k, font); else d.style.removeProperty(k);
+  roomy = scale() * takes(font);
+  d.style.setProperty("--k", String(scale())); d.style.setProperty("--kw", String(Math.max(1, roomy)));
+  for (const k of Object.keys(HIGH)) d.style.setProperty(`--${k}`, `${high(k)}px`);
+  fit();
+  $('meta[name="theme-color"]')?.setAttribute("content", getComputedStyle(d).getPropertyValue(S.look === "classic" ? "--bg-2" : "--bg").trim());
   requestAnimationFrame(() => requestAnimationFrame(() => { delete d.dataset.still; }));
 }

@@ -91,7 +91,7 @@ function menu(at, title, build, byKey) {
 const byKey = (e) => e.detail === 0;
 document.addEventListener("pointerdown", (e) => { if (popped && !popped.contains(e.target) && !popped.anchor.contains?.(e.target)) unpop(); });
 addEventListener("blur", () => unpop()); addEventListener("resize", () => unpop());
-const mi = (label, name, onclick, o = {}) => el("button", { class: `mi ${o.red ? "red" : ""}`, role: o.on === undefined ? "menuitem" : "menuitemradio", "aria-checked": o.on === undefined ? null : String(!!o.on), tabIndex: -1, type: "button", disabled: o.off, onclick }, name && icon(name, 18), el("span", { class: "cut", title: o.data ? label : null }, label), (o.k || o.on) && el("span", { class: "k" }, o.on ? icon("check", 17) : o.k));
+const mi = (label, name, onclick, o = {}) => el("button", { class: `mi ${o.red ? "red" : ""}`, role: o.on === undefined ? "menuitem" : "menuitemradio", "aria-checked": o.on === undefined ? null : String(!!o.on), tabIndex: -1, type: "button", disabled: o.off, onclick }, name && icon(name, 18), el("span", { class: "cut", title: o.data ? label : null }, label), (o.k || o.on) && el("span", { class: "k", title: o.on ? null : o.k }, o.on ? icon("check", 17) : o.k));
 const sep = () => el("div", { class: "sep", role: "separator" });
 const mh = (word, ...k) => el("div", { class: "mh" }, el("span", {}, word), ...k);
 
@@ -159,6 +159,8 @@ function dialog(title, text, body, foot, o = {}) {
       busy = false;
       if (main) main.disabled = false;
     },
+    // What was wrong is read by the time it is being put right.
+    oninput: () => put(err, ""),
     onkeydown: (e) => { if (e.key === "Enter" && (e.ctrlKey || e.metaKey) && e.target.matches("textarea")) { e.preventDefault(); f.requestSubmit(); } },
   },
   el("div", { "data-pull": "" }, grab(), el("div", { class: "dhead" }, el("div", { class: "grow" }, el("h2", {}, title), text && el("p", { class: "cut2", title: text }, text)), ico("x", t("close"), close, "", 18, "Esc"))),

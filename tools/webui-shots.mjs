@@ -1,7 +1,9 @@
 // Pictures of the Web UI's page in both looks, on a wide and a narrow window and on a phone, in every language it has, and
 // a check that its words fit.
 //
-//   node tools/webui-shots.mjs [--out <folder>] [--browser <exe>] [--only <text>] [--lang ru,hu]
+//   node tools/webui-shots.mjs [--out <folder>] [--browser <exe>] [--only <text>] [--lang ru,hu] [--text 130] [--font Verdana]
+//
+// --text and --font are what the page's own settings have: the size of the text in per cent, and a font of this computer.
 //
 // The page runs in a headless Chrome or Edge over a made-up server (tools/webui/server.mjs): no BoltTorrent is started, no
 // torrent and no setting is touched. The languages are those of languages/, the dialogs and menus are read from app.js, so
@@ -14,7 +16,7 @@ import { spawn } from "node:child_process";
 import { ASSETS, LANGUAGES, serve } from "./webui/server.mjs";
 
 const option = (name, usual) => { const at = process.argv.indexOf(`--${name}`); return at > 0 ? process.argv[at + 1] : usual; };
-const OUT = path.resolve(option("out", path.join(os.tmpdir(), "bolttorrent-webui"))), ONLY = option("only", ""), LANGS = option("lang") ? option("lang").split(",") : LANGUAGES;
+const OUT = path.resolve(option("out", path.join(os.tmpdir(), "bolttorrent-webui"))), ONLY = option("only", ""), KEEPS = Object.entries({ "bt-size": option("text", ""), "bt-font": option("font") ? `name:${option("font")}` : "" }), LANGS = option("lang") ? option("lang").split(",") : LANGUAGES;
 
 const app = fs.readFileSync(path.join(ASSETS, "app.js"), "utf8");
 const OPENS = [...app.matchAll(/function (\w+(?:Dialog|Menu))\(/g)].map((m) => m[1]);
@@ -25,6 +27,8 @@ const SIZES = { wide: [1366, 820], small: [960, 640], phone: [360, 740] };
 const VIEWS = {
   list: { view: "list" }, ...Object.fromEntries(TABS.map((k) => [k, { view: "list", tab: k }])), several: { view: "list", several: true },
   ...Object.fromEntries(OPENS.map((f) => [f, { view: "list", open: f }])),
+  // The settings are longer than any window: what lies below, a screen at a time.
+  ...Object.fromEntries([2, 3, 4].map((n) => [`settingsDialog-${n}`, { view: "list", open: "settingsDialog", page: n - 1 }])),
   startup: { view: "startup" }, onetime: { view: "onetime" }, empty: { view: "empty" }, door: { view: "door" }, refused: { view: "refused" }, lost: { view: "list", lost: true }, nothing: { view: "list", query: "zzz" },
 };
 const jobs = [];
@@ -46,15 +50,16 @@ async function look(job) {
   await document.fonts.ready;
   const one = () => S.all.find((x) => x.name.startsWith("Kdenlive")).hash;
   if (job.tab || job.open) { S.tab = job.tab || "general"; S.sel = new Set([one()]); S.open = Boolean(job.tab) || job.size !== "phone"; render(true); if (S.open) await until(() => D.data[S.tab], "the details"); }
-  if (job.several || ["removeDialog", "categoryDialog", "tagsDialog"].includes(job.open)) { S.sel = new Set(S.all.map((x) => x.hash)); S.open = job.size !== "phone"; S.many = !S.open; render(true); }
+  if (job.several || ["removeDialog", "categoryDialog", "tagsDialog", "trackersDialog"].includes(job.open)) { S.sel = new Set(S.all.map((x) => x.hash)); S.open = job.size !== "phone"; S.many = !S.open; render(true); }
   if (job.lost) { S.trouble = window.eval("t")("lost"); clearTimeout(S.timer); render(true); }
   if (job.query) { S.query = V.query.value = job.query; render(true); }
   if (job.open) {
     const at = job.open === "speedMenu" ? V.gauge : V.shell.querySelector(".bar1").lastElementChild, call = window.eval(job.open);
-    const args = { renameFileDialog: [one(), "Kdenlive, editing lessons/01 part 1.mkv"], moreMenu: [at, chosen()], speedMenu: [at], labelMenu: [at], sortMenu: [at] }[job.open] || [];
+    const args = { renameFileDialog: [one(), "Kdenlive, editing lessons/01 part 1.mkv"], trackerDialog: [one(), { url: "https://tracker.example.org/announce?key=6fd1c2a9", bolttorrent_masked_url: "https://tracker.example.org/announce?…" }], moreMenu: [at, chosen()], speedMenu: [at], labelMenu: [at], sortMenu: [at] }[job.open] || [];
     call(...args);
     await until(() => document.querySelector("dialog[open], .pop"), job.open);
     for (const d of document.querySelectorAll("details")) d.open = true;
+    if (job.page) { const b = document.querySelector("dialog .dbody"); b.scrollTop = job.page * (b.clientHeight - 60); }
   }
   await new Promise((f) => setTimeout(f, 150));
 
@@ -98,10 +103,11 @@ async function look(job) {
   const pen = document.createElement("canvas").getContext("2d");
   for (const e of top.querySelectorAll("input[placeholder], select")) {
     if (!e.checkVisibility()) continue;
-    pen.font = getComputedStyle(e).font;
+    pen.font = getComputedStyle(e, e.tagName === "SELECT" ? null : "::placeholder").font;
     for (const w of e.tagName === "SELECT" ? [...e.options].map((o) => o.text) : [e.placeholder]) if (pen.measureText(w).width > e.clientWidth + 1) out.push(`«${w}» is wider than its ${e.tagName.toLowerCase()}`);
   }
   if (document.documentElement.scrollWidth > innerWidth) out.push("the page is wider than the window");
+  for (const e of document.querySelectorAll(".dbody, .pop, .pane")) if (e.checkVisibility() && e.scrollWidth > e.clientWidth + 1) out.push(`${e.className} is wider than its place: ${e.scrollWidth} of ${e.clientWidth}`);
   // The bars never lose their ends.
   for (const e of document.querySelectorAll(".bar1, .tools, .bar2, .status, .hero, .phead, .nums, .dfoot, .dock")) if (e.checkVisibility() && !e.closest("[inert]") && e.scrollWidth > e.clientWidth + 4 && !scrolls(getComputedStyle(e).overflowX)) out.push(`the bar ${e.className} is cut off: ${e.scrollWidth} of ${e.clientWidth}`);
   return [...new Set(out)];
@@ -156,9 +162,10 @@ try {
       await send("Emulation.setTouchEmulationEnabled", { enabled: mobile });
       await send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: ["ru", "hu"].includes(j.lang) ? "light" : "dark" }, { name: "prefers-reduced-motion", value: "reduce" }] });
       await send("Emulation.setUserAgentOverride", { userAgent: "Mozilla/5.0 (Windows NT 10.0; Win64; x64)", acceptLanguage: j.lang });
-      // Each picture has an address, and so a server, of its own; the look is kept for all of them, so it is asked for in time.
-      const { identifier } = await send("Page.addScriptToEvaluateOnNewDocument", { source: `localStorage.setItem("bt-look", "${j.look}")` });
-      await send("Page.navigate", { url: `http://127.0.0.1:${server.address().port}/${j.lang}/${j.view}/${n}-${j.file}/` });
+      // Each picture has an address, and so a server, of its own, and each tab a host: what the page keeps in the browser is kept
+      // for a host, and the tabs work side by side.
+      const { identifier } = await send("Page.addScriptToEvaluateOnNewDocument", { source: [["bt-look", j.look], ...KEEPS].map(([k, v]) => `localStorage.setItem(${JSON.stringify(k)}, ${JSON.stringify(v)});`).join("") });
+      await send("Page.navigate", { url: `http://tab${n}.localhost:${server.address().port}/${j.lang}/${j.view}/${n}-${j.file}/` });
       try {
         for (let i = 0; i < 100; i++) { const { result } = await send("Runtime.evaluate", { expression: `location.pathname.includes(${JSON.stringify(j.file)}) && document.readyState === "complete"` }); if (result.value) break; await new Promise((r) => setTimeout(r, 20)); }
         const { result, exceptionDetails } = await send("Runtime.evaluate", { expression: `(${look})(${JSON.stringify(j)})`, awaitPromise: true, returnByValue: true });

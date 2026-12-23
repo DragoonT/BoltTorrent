@@ -1,7 +1,7 @@
 """Presses through the Web UI's page as a person would, in a headless Chrome over a made-up server (server.mjs): a mouse, the
 keyboard and a finger, in both looks. Needs Playwright for Python.
 
-    py -3.12 -X utf8 tools/webui/press.py [classic|tablo|keys|phone|live|colours]
+    py -3.12 -X utf8 tools/webui/press.py [classic|tablo|keys|phone|trackers|dress|live|colours]
 
 Each part is a run of its own, so they can go side by side. `live` leaves the page alone with its numbers moving, and
 measures how long 3163 torrents take; `colours` measures the contrast of every text in each theme of the program, over the
@@ -10,7 +10,7 @@ grounds it is really drawn on (WCAG AA: 4.5:1, large text 3:1).
 import subprocess, sys
 from pathlib import Path
 from playwright.sync_api import sync_playwright, expect
-PART = (sys.argv[1:] or ["all"])[0]; PORT = 18100 + ["all", "classic", "tablo", "keys", "phone", "live", "colours"].index(PART); bad = []; pages = 0
+PART = (sys.argv[1:] or ["all"])[0]; PORT = 18100 + ["all", "classic", "tablo", "keys", "phone", "live", "colours", "trackers", "dress"].index(PART); bad = []; pages = 0
 CONTRAST = r"""() => {
   const cv = document.createElement('canvas'); cv.width = cv.height = 1; const x = cv.getContext('2d', { willReadFrequently: true });
   const rgba = (c) => { x.clearRect(0, 0, 1, 1); x.fillStyle = c; x.fillRect(0, 0, 1, 1); const d = x.getImageData(0, 0, 1, 1).data; return [d[0], d[1], d[2], d[3] / 255]; };
@@ -118,6 +118,56 @@ with sync_playwright() as pw:
             def a():
                 small = g.evaluate("""[...document.querySelectorAll('button')].filter((b) => b.checkVisibility() && b.getBoundingClientRect().bottom < innerHeight).map((b) => { const r = b.getBoundingClientRect(), s = getComputedStyle(b, '::before'), g = s.position === 'absolute' ? [-(parseFloat(s.top) || 0) * 2, -(parseFloat(s.left) || 0) * 2] : [0, 0]; return [b.textContent || b.ariaLabel, Math.round(r.width + g[1]), Math.round(r.height + g[0])]; }).filter(([, w, h]) => w < 44 || h < 44)"""); assert not small, small
             step(P, look + ": 44 px for every finger", a)
+    if PART in ("all", "trackers"):
+        for look, k in (("classic", W), ("tablo", W), ("tablo", PH)):
+            g = page(look, **k); P = "trackers"; name = f"{look} {k['viewport']['width']}: "; table = look == "classic"; pane = g.locator(".pane"); line = lambda n: pane.locator("tr" if table else ".f", has_text=n)
+            def do(n, word):
+                if table: line(n).get_by_role("button", name=word).click()
+                else: line(n).locator(".ico").click(); g.locator(".mi", has_text=word).click()
+            def a():
+                g.locator(".trow, .row", has_text="Arch Linux").click(); g.get_by_role("tab", name="Трекеры").click(); expect(line("tracker.example.org")).to_be_visible(); expect(pane).not_to_contain_text("6fd1c2a9")
+                g.locator(".addrow .btn").click(); t = g.locator("dialog textarea"); t.fill("nonsense"); g.keyboard.press("Control+Enter"); expect(g.locator("dialog .fault")).to_contain_text("не подходит: nonsense"); expect(t).to_be_focused(); t.fill("udp://new.example:80/announce\nhttps://other.example/a"); expect(g.locator("dialog .fault")).to_be_empty(); g.keyboard.press("Control+Enter"); expect(line("new.example")).to_have_count(1); expect(line("other.example")).to_have_count(1); expect(g.locator("dialog")).to_have_count(0)
+            step(P, name + "a wrong address, then two", a)
+            def a(): do("new.example", "Изменить адрес"); f = g.locator("dialog input"); expect(f).to_have_value("udp://new.example:80/announce"); f.fill("udp://new.example:81/announce"); g.keyboard.press("Enter"); expect(line("new.example:81")).to_have_count(1); expect(g.locator("dialog")).to_have_count(0)
+            step(P, name + "another address by Enter", a)
+            def a(): do("tracker.example.org", "Убрать"); expect(line("tracker.example.org")).to_have_count(0); expect(g.locator(".toast")).to_contain_text("tracker.example.org"); g.locator(".toast button").click(); expect(line("tracker.example.org")).to_have_count(1)
+            step(P, name + "removed, and back", a)
+            def a():
+                b = pane.get_by_role("button").first; b.focus(); was = b.get_attribute("data-id"); g.evaluate("() => { trackersOf(one()); fetch('api/v2/torrents/addTrackers', { method: 'POST', body: new URLSearchParams({ hashes: one(), urls: 'udp://late.example:1/a' }) }); }"); expect(line("late.example")).to_have_count(1, timeout=6000); assert g.evaluate("document.activeElement.dataset.id") == was
+            step(P, name + "the focus outlives a new list", a)
+            def a():
+                box = pane.bounding_box(); b = g.locator(".addrow .btn").bounding_box(); assert box["y"] < b["y"] and b["y"] + b["height"] <= box["y"] + box["height"] + 1, (box, b)
+            step(P, name + "the button is in sight under a long list", a)
+        g = page("classic", **W); row = lambda n: g.locator(".trow", has_text=n)
+        def a(): row("Arch Linux").click(); row("Fedora").click(modifiers=["Shift"]); row("Fedora").click(button="right"); g.locator(".pop .mi", has_text="Добавить трекеры").click(); expect(dlg(g)).to_contain_text("4\u00a0торрента"); g.locator("dialog textarea").fill("udp://all.example:1/a"); g.locator("dialog .btn.main").click(); expect(g.locator(".toast")).to_contain_text("Трекеры добавлены"); row("Fedora").click(); g.get_by_role("tab", name="Трекеры").click(); expect(g.locator(".pane")).to_contain_text("all.example")
+        step("trackers", "for four torrents from their menu", a)
+        def a():
+            g.locator('.title [aria-label="Настройки"]').click(); t = g.locator("dialog textarea"); t.fill("udp://ok.example:1/a\nwss://no.example"); g.keyboard.press("Tab"); expect(g.locator(".opt.tall small.red")).to_contain_text("В строке 2"); t.fill("udp://ok.example:1/a"); g.keyboard.press("Escape"); expect(g.locator(".toast")).to_contain_text("Сохранено"); expect(g.locator("dialog")).to_have_count(0); assert g.evaluate("S.prefs.add_trackers") == "udp://ok.example:1/a"
+        step("trackers", "the list for new downloads is kept when the settings are shut over it", a)
+
+    if PART in ("all", "dress"):
+        for look, k in (("classic", W), ("tablo", W), ("classic", PH), ("tablo", PH)):
+            g = page(look, **k); P = "dress"; name = f"{look} {k['viewport']['width']}: "; html = g.locator("html"); mine = "Фьорд" if look == "classic" else "Полночь"; light = "Пергамент" if look == "classic" else "Песок"; key = {"Фьорд": "fjord", "Полночь": "midnight", "Пергамент": "parchment", "Песок": "sand"}
+            radio = lambda n: g.locator("dialog").get_by_role("radio", name=n, exact=True); sets = lambda: g.locator('.title [aria-label="Настройки"]').click()
+            def a():
+                was = html.get_attribute("data-palette"); sets(); radio(mine).click(); expect(html).to_have_attribute("data-palette", key[mine]); radio(light).click(); expect(html).to_have_attribute("data-palette", key[light]); expect(html).to_have_attribute("data-light", ""); expect(g.get_by_role("radiogroup", name="Светлая или тёмная").get_by_role("radio", name="Светлая")).to_have_attribute("aria-checked", "true")
+                g.reload(); g.locator(".row, .trow").first.wait_for(); expect(html).to_have_attribute("data-palette", key[light]); sets(); g.locator("dialog .btn", has_text="Как в BoltTorrent").click(); expect(html).not_to_have_attribute("data-palette", key[light]); g.get_by_role("radiogroup", name="Светлая или тёмная").get_by_role("radio", name="Авто").click(); expect(html).to_have_attribute("data-palette", was)
+            step(P, name + "a theme, kept after a reload, and back", a)
+            def a():
+                r = radio("130\u00a0%"); r.scroll_into_view_if_needed(); y = r.bounding_box()["y"]; high = g.evaluate("tall(S.all[1])"); r.click(); g.wait_for_timeout(80); assert abs(r.bounding_box()["y"] - y) < 3, "the button ran from under the hand"; g.keyboard.press("Escape"); expect(g.locator("dialog")).to_have_count(0)
+                n = g.evaluate("""() => { const l = [...document.querySelectorAll('.row, .trow')].filter((r) => r.of.state !== 'missingFiles'), a = l[1].getBoundingClientRect(), b = l[2].getBoundingClientRect(); return { drawn: b.top - a.top, counted: tall(l[1].of), wide: document.documentElement.scrollWidth <= innerWidth }; }"""); assert n["wide"] and abs(n["drawn"] - n["counted"]) < .6 and n["counted"] == round(high * 1.3 + .01), (n, high)
+            step(P, name + "130 %: the rows are as high as they are counted", a)
+            def a():
+                sets(); g.locator("dialog select").select_option("name"); f = g.locator("dialog input[list]"); f.fill("No Such Font"); g.keyboard.press("Enter"); expect(g.locator("dialog small.red")).to_contain_text("нет"); f.fill("Georgia"); g.keyboard.press("Enter"); expect(g.locator("dialog small.red")).to_have_count(0); assert g.evaluate("getComputedStyle(document.body).fontFamily").startswith("Georgia"), g.evaluate("getComputedStyle(document.body).fontFamily")
+                g.reload(); g.locator(".row, .trow").first.wait_for(); assert "Georgia" in g.evaluate("getComputedStyle(document.body).fontFamily"); sets(); g.locator("dialog select").select_option(""); assert g.evaluate("getComputedStyle(document.body).fontFamily").startswith("Inter")
+            step(P, name + "a font by its name", a)
+            def a():
+                m = g.get_by_role("radiogroup", name="Светлая или тёмная").get_by_role("radio"); m.nth(0).focus(); g.keyboard.press("ArrowRight"); expect(m.nth(1)).to_be_focused(); expect(m.nth(1)).to_have_attribute("aria-checked", "true"); g.keyboard.press("Home"); expect(m.nth(0)).to_have_attribute("aria-checked", "true"); g.keyboard.press("Tab"); assert g.evaluate("document.activeElement.closest('.pals') !== null")
+            step(P, name + "arrows choose, Tab goes on", a)
+            if k is PH:
+                def a():
+                    small = g.evaluate("""[...document.querySelectorAll('dialog button')].filter((b) => b.checkVisibility()).map((b) => { const r = b.getBoundingClientRect(); return [b.textContent || b.ariaLabel, Math.round(r.width), Math.round(r.height)]; }).filter(([, w, h]) => w < 44 || h < 38)"""); assert not small, small
+                step(P, name + "large enough for a finger", a)
     if PART in ("all", "live"):
         for look, k in (("classic", W), ("tablo", W), ("classic", PH), ("tablo", PH)):
             g = page(look, **k); r = ".trow" if look == "classic" and k is W else ".row"; P = "live"; name = f"{look} {k['viewport']['width']}"

@@ -70,10 +70,13 @@ class Element extends Node {
   contains(n) { for (let e = n; e; e = e.parent) if (e === this) return true; return false; }
   getBoundingClientRect() { return { top: 0, left: 0, right: 100, bottom: 30, width: 100, height: 30 }; }
   focus() { if (this.isConnected) this.doc.activeElement = this; }
+  // The fonts of this device: a word is as wide in every other one as in the font that stands in.
+  getContext() { return { font: "", measureText() { return { width: /"(Verdana|Georgia)"/.test(this.font) ? 7 : this.font.endsWith("serif") ? 5 : 6 }; } }; }
   blur() {} select() {} scrollIntoView() {} setPointerCapture() {} showPopover() {}
   showModal() { this.attrs.open = ""; }
   close() { delete this.attrs.open; }
   requestSubmit() { return fire(this, "submit"); }
+  click() { return fire(this, "click"); }
   set innerHTML(t) { this.kids = []; }
   get textContent() { return this.kids.map((k) => k.textContent).join(""); }
   set textContent(t) { this.replaceChildren(new Text(t)); }
@@ -138,13 +141,13 @@ function page(torrents, opts) {
       return [200, JSON.parse(JSON.stringify({ rid: 1, full_update: true, torrents: server.torrents, categories: { films: {}, tv: {} }, tags: ["a", "b", "c"], server_state: server.state }))];
     }
     if (name === "torrents/files") return [200, server.files || []];
-    if (name === "torrents/trackers") return [200, []];
+    if (name === "torrents/trackers") return [200, server.trackers || []];
     if (name.startsWith("torrents/properties") || name.startsWith("transfer/") || name.startsWith("sync/")) return [200, {}];
     return [200, "Ok."];
   };
   const media = (q) => ({ matches: q.includes("max-width") ? !!o1.phone : q.includes("coarse") ? !!o1.phone : q.includes("dark") ? !o1.light : false, addEventListener: () => {} });
   const context = vm.createContext({
-    Node, FormData, URLSearchParams, console, TypeError, performance, matchMedia: media, innerWidth: 1400, innerHeight: 100000,
+    Node, FormData, URL, URLSearchParams, console, TypeError, performance, matchMedia: media, innerWidth: 1400, innerHeight: 100000,
     navigator: { language: o1.language || "en-US", userAgent: "Windows" },
     location: { host: "10.0.0.2:8080", hostname: "10.0.0.2" }, history: { state: null, pushState() {}, back() {} },
     localStorage: { getItem: (k) => (stored.has(k) ? stored.get(k) : null), setItem: (k, v) => stored.set(k, v) },
@@ -260,7 +263,7 @@ const checks = {
       }
       lang = "zz"; layout(); S.server.connection_status = "firewalled"; S.server.dl_rate_limit = 5000`);
       // Not words, and the names the server gave (`page`).
-      const names = ["BoltTorrent", "IP", "DHT:", "UPnP, NAT-PMP", "films", "tv", "a", "b", "c", "10.0.0.2:8080", "Esc", "Delete"];
+      const names = ["Verdana", "udp://tracker.example.org:1337/announce", "BoltTorrent", "IP", "DHT:", "UPnP, NAT-PMP", "films", "tv", "a", "b", "c", "10.0.0.2:8080", "Esc", "Delete"];
       const looked = (where) => {
         // A date's own words come from the browser, in the language it is given.
         const texts = (e) => (e instanceof Text ? [e.text] : [e.attrs.placeholder, e.attrs.title, e.attrs["aria-label"], e.attrs["data-tip"], ...e.kids.flatMap(texts)]);
@@ -278,7 +281,7 @@ const checks = {
       for (const f of functions) {
         for (const chosen of [["1"], ["1", "2"]]) {
           p.choose(...chosen);
-          p.js(`{ const at = V.shell.querySelector("button"), many = chosen(); ({ renameFileDialog: () => renameFileDialog("1", "1/2"), moreMenu: () => moreMenu(at, many), speedMenu: () => speedMenu(at), labelMenu: () => labelMenu(at), sortMenu: () => sortMenu(at) }[${JSON.stringify(f)}] || (() => ${f}()))(); }`);
+          p.js(`{ const at = V.shell.querySelector("button"), many = chosen(); ({ renameFileDialog: () => renameFileDialog("1", "1/2"), trackerDialog: () => trackerDialog("1", { url: "1", bolttorrent_masked_url: "2" }), moreMenu: () => moreMenu(at, many), speedMenu: () => speedMenu(at), labelMenu: () => labelMenu(at), sortMenu: () => sortMenu(at) }[${JSON.stringify(f)}] || (() => ${f}()))(); }`);
           await p.settle();
           const over = p.dialog() || p.menu();
           assert.ok(over, `${f} opens something`);
@@ -416,6 +419,95 @@ const checks = {
     assert.deepEqual(p.calls.at(-1), ["torrents/setCategory", { hashes: "h2", category: "" }]);
   },
 
+  // Issue #70: a server without a window has no other place for them.
+  async "trackers are added, changed and removed, and a removed one comes back"() {
+    const KEYED = "https://t.example/ann?key=secret", MASKED = "https://t.example/ann?…", UDP = "udp://b.example:80/announce";
+    const row = (url, tier, more) => ({ url, tier, status: 2, num_seeds: 1, num_leeches: 1, msg: "", next_announce: 5, ...more });
+    for (const [look, phone] of [["classic", false], ["tablo", false], ["tablo", true]]) {
+      const p = page({ h1: torrent("One", { hash: "h1" }), h2: torrent("Two", { hash: "h2", private: true, bolttorrent_kind: "air" }) }, { stored: { "bt-look": look }, phone });
+      p.server.trackers = [row("** [DHT] **", -1), row(KEYED, 0, { bolttorrent_masked_url: MASKED }), row(UDP, 1)];
+      await p.settle();
+      p.js("S.tab = 'trackers'"); p.choose("h1"); await p.settle();
+      const last = () => p.calls.at(-1), pane = () => p.body.querySelector(".pane");
+      assert.doesNotMatch(pane().textContent, /secret/, "a personal key stays off the screen");
+      // In Classic each has its buttons, elsewhere one menu; DHT has none.
+      const act = async (url, word) => { if (look === "classic") { const b = pane().querySelectorAll("button").find((o) => o.attrs["data-id"] === (word === "Remove" ? "r" : "e") + url); await fire(b, "click"); await p.settle(); } else { await fire(pane().querySelectorAll("button").find((o) => o.attrs["data-id"] === `m${url}`), "click"); await p.settle(); await p.click(word); } };
+      assert.equal(pane().querySelectorAll("button").length, look === "classic" ? 5 : 3);
+
+      await p.click("Add trackers…");
+      let d = p.dialog(), box = d.querySelector("textarea");
+      const type = async (v) => { box.value = v; await fire(box, "input"); };
+      assert.ok(p.button("Add").disabled);
+      let before = p.calls.length;
+      for (const [text, why] of [["wss://x.example/ann", /this one doesn't: wss:\/\/x\.example\/ann/], [`${UDP}\nnonsense`, /this one doesn't: nonsense/], [MASKED, /this one doesn't/], [UDP, /in the list already/]]) {
+        await type(text); await p.submit(d);
+        assert.match(d.querySelector(".fault").textContent, why);
+        assert.equal(box.attrs["aria-invalid"], "true");
+      }
+      assert.equal(p.calls.length, before, "nothing wrong is sent");
+      await type(" http://c.example/a \n\nudp://d.example:1/a\nhttp://c.example/a");
+      assert.equal(d.querySelector(".fault").textContent, "", "and the reason goes with the first letter");
+      await p.submit(d);
+      assert.deepEqual(last(), ["torrents/addTrackers", { hashes: "h1", urls: "http://c.example/a\nudp://d.example:1/a" }]);
+      await p.wait(300);
+
+      await act(KEYED, "Change the address…");
+      d = p.dialog(); box = d.querySelector("input");
+      assert.equal(box.value, KEYED, "the whole address can be changed");
+      assert.match(d.textContent, /your personal key/);
+      before = p.calls.length;
+      await p.submit(d);
+      assert.equal(p.calls.length, before, "the same address is not sent");
+      await p.wait(300);
+      await act(KEYED, "Change the address…");
+      d = p.dialog(); box = d.querySelector("input");
+      await type("ftp://t.example/"); await p.submit(d);
+      assert.match(d.querySelector(".fault").textContent, /starts with http/);
+      await type(KEYED.replace("secret", "new")); await p.submit(d);
+      assert.deepEqual(last(), ["torrents/editTracker", { hash: "h1", origUrl: KEYED, newUrl: "https://t.example/ann?key=new" }]);
+      await p.wait(300);
+
+      await act(KEYED, "Remove");
+      assert.deepEqual(last(), ["torrents/removeTrackers", { hash: "h1", urls: KEYED }]);
+      const said = p.body.querySelectorAll(".toast").at(-1).textContent;
+      assert.match(said, /Tracker t\.example removed/); assert.doesNotMatch(said, /secret/);
+      await p.click("Undo");
+      assert.deepEqual(last(), ["torrents/addTrackers", { hash: "h1", urls: KEYED }]);
+      await p.wait(300);
+
+      // The only tracker of a private torrent in Air stays: the window says the same.
+      p.server.trackers = [row(KEYED, 0, { bolttorrent_masked_url: MASKED })];
+      p.choose("h2"); await p.settle(); await p.wait(300);
+      before = p.calls.length;
+      await act(KEYED, "Remove");
+      assert.equal(p.calls.length, before);
+      assert.match(p.body.querySelectorAll(".toast").at(-1).textContent, /has only this tracker/);
+
+      // Several at once, from their menu; a private one among them is told of.
+      p.choose("h1", "h2");
+      p.js("moreMenu(V.gauge, chosen())"); await p.settle();
+      await p.click("Add trackers…");
+      d = p.dialog(); box = d.querySelector("textarea");
+      assert.match(nb(d.textContent), /2 torrents.*Private trackers may not allow/);
+      await type(UDP); await p.submit(d);
+      assert.deepEqual(last(), ["torrents/addTrackers", { hashes: p.js("hashesOf(chosen())"), urls: UDP }]);
+    }
+  },
+
+  // The pane is made anew only when it says something else, and the keyboard stays on the button it was on.
+  async "a button of a tracker keeps the focus while the list is asked for again"() {
+    const p = page({ h1: torrent("One", { hash: "h1" }) }), rows = (next, seeds) => [{ url: "udp://a.example:1/a", tier: 0, status: 2, num_seeds: seeds, num_leeches: 1, msg: "", next_announce: next }];
+    p.server.trackers = rows(9, 1);
+    await p.settle(); p.js("S.tab = 'trackers'"); p.choose("h1"); await p.settle();
+    const bin = () => p.body.querySelectorAll(".pane button").find((b) => b.attrs["data-id"] === "rudp://a.example:1/a"), was = bin();
+    was.focus();
+    p.server.trackers = rows(5, 1); await p.tick();
+    assert.equal(bin(), was);
+    p.server.trackers = rows(1, 7); await p.tick();
+    assert.notEqual(bin(), was);
+    assert.equal(p.js("document.activeElement"), bin());
+  },
+
   async "the folder is sent only when it is another one"() {
     const p = page(three());
     await p.settle();
@@ -483,6 +575,27 @@ const checks = {
     await fire(dht, "change");
     await p.settle();
     assert.deepEqual(saved(), { dht: true });
+  },
+
+  async "the trackers for new downloads have a switch and a list"() {
+    const p = page(three(), { prefs: { add_trackers_enabled: false, add_trackers: "udp://a.example:1/a" } });
+    await p.settle(); await p.click("Settings");
+    const d = p.dialog(), saved = () => JSON.parse(p.calls.filter(([c]) => c === "app/setPreferences").at(-1)[1].json);
+    const box = d.querySelector("textarea"), row = box.closest(".opt"), on = d.querySelectorAll("label.opt").find((l) => /new downloads/.test(l.textContent)).querySelector("input");
+    assert.ok(row.hidden, "the list is there once it is used");
+    on.checked = true; await fire(on, "change"); await p.settle();
+    assert.deepEqual(saved(), { add_trackers_enabled: true });
+    assert.ok(!row.hidden);
+    const type = async (v) => { box.value = v; await fire(box, "change"); await p.settle(); }, before = p.calls.length;
+    await type("udp://a.example:1/a\n\n# mine\nwss://b.example/a");
+    assert.match(row.textContent, /Line 4 is not a tracker address/);
+    assert.equal(p.calls.length, before);
+    await type("udp://a.example:1/a\n\n# mine\nhttps://b.example/a\n");
+    assert.deepEqual(saved(), { add_trackers: "udp://a.example:1/a\n\n# mine\nhttps://b.example/a" }, "with its groups");
+    assert.doesNotMatch(row.textContent, /Line 4/);
+    await p.click("Undo");
+    assert.deepEqual(saved(), { add_trackers: "udp://a.example:1/a" });
+    assert.equal(box.value, "udp://a.example:1/a");
   },
 
   async "the name and the password of the page are set in its settings"() {
@@ -757,6 +870,88 @@ const checks = {
     // Lemon does not read on a light ground: it goes on a dark button, as in the window.
     assert.deepEqual(of(await at({ light: true, stored: { "bt-look": "tablo" } })), ["tablo", "chalk", "#161a22", "#e4f21a"]);
     assert.deepEqual(of(await at({ look: { tablo_dark: "no such" }, stored: { "bt-look": "tablo" } })), ["tablo", "night", undefined, undefined]);
+  },
+
+  // Issue #70: so are the size and the font of the text.
+  async "the text has a size and a font of this browser"() {
+    const css = (p, k) => p.html.style[k], open = async (more) => { const p = page(three(), more); await p.settle(); await p.click("Settings"); return p; };
+    const p = await open({}), d = p.dialog(), before = p.calls.length;
+    assert.deepEqual([css(p, "--k"), css(p, "--tr"), css(p, "--sans"), p.js("tall(S.all[0])")], ["1", "34px", undefined, 34]);
+    const sizes = d.querySelectorAll('[role="radiogroup"]').find((g) => g.attrs["aria-label"] === "Text size").querySelectorAll("button");
+    assert.deepEqual(sizes.map((b) => nb(b.textContent)), ["90 %", "100 %", "110 %", "120 %", "130 %"]);
+    await fire(sizes[4], "click"); await p.settle();
+    // The rows are as high for the style as for the count of those in sight.
+    assert.deepEqual([css(p, "--k"), css(p, "--tr"), p.js("tall(S.all[0])"), p.stored.get("bt-size")], ["1.3", "44px", 44, "130"]);
+    assert.equal(p.dialog(), d, "the settings stay open");
+    assert.equal(p.html.attrs["data-fit"], "1340 1240", "a window of 1400 has room for as much as one of 1077");
+    await fire(sizes[1], "click"); await p.settle();
+    assert.deepEqual([css(p, "--k"), p.html.attrs["data-fit"], p.stored.get("bt-size")], ["1", "", ""]);
+
+    const kind = d.querySelectorAll("select").at(-1), name = d.querySelectorAll("input").find((i) => i.attrs["aria-label"] === "Name of the font"), row = name.closest(".opt");
+    const pick = async (v) => { kind.value = v; await fire(kind, "change"); await p.settle(); }, type = async (v) => { name.value = v; await fire(name, "input"); await fire(name, "change"); await p.settle(); };
+    assert.ok(row.hidden);
+    await pick("device");
+    assert.match(css(p, "--sans"), /^system-ui/);
+    await pick("name");
+    assert.ok(!row.hidden);
+    assert.match(css(p, "--sans"), /^system-ui/, "nothing changes before there is a name");
+    // What is not on this device, or is more than a name, is not taken.
+    for (const v of ["No Such Font", '"; } body { display: none', "Verdana, serif", "url(x)", "Verdana\\", "x".repeat(99)]) {
+      await type(v);
+      assert.match(row.textContent, /no font with that name/, v);
+      assert.match(css(p, "--sans"), /^system-ui/, v);
+    }
+    await type(" Verdana ");
+    assert.doesNotMatch(row.textContent, /no font with that name/);
+    for (const k of ["--sans", "--display"]) assert.match(css(p, k), /^"Verdana", system-ui/);
+    assert.equal(p.stored.get("bt-font"), "name:Verdana");
+    assert.equal(p.calls.length, before, "it is this browser's own");
+
+    const kept = await open({ stored: { "bt-font": "name:Georgia", "bt-size": "90" } });
+    assert.deepEqual([css(kept, "--k"), css(kept, "--sans").split(",")[0]], ["0.9", '"Georgia"']);
+    await fire(kept.dialog().querySelectorAll("select").at(-1), "change");
+    for (const bad of ['name:"; } body {', "name:", "Verdana", "name:a;b"]) { const q = await open({ stored: { "bt-font": bad, "bt-size": "900" } }); assert.deepEqual([css(q, "--sans"), css(q, "--k")], [undefined, "1"], bad); }
+  },
+
+  // Issue #70: the theme is chosen on the page too, for this browser, and nothing of it goes to the server.
+  async "a theme chosen on the page goes before the window's, and back"() {
+    const look = { classic_dark: "fjord", classic_light: "frost", tablo_accent: "#e4f21a" };
+    const of = (p) => [p.html.attrs["data-palette"], "data-light" in p.html.attrs];
+    const open = async (more) => { const p = page(three(), { look, ...more }); await p.settle(); await p.click("Settings"); return p; };
+    const p = await open({}), d = p.dialog(), group = (label) => d.querySelectorAll('[role="radiogroup"]').find((g) => g.attrs["aria-label"] === label);
+    const press = async (label, word) => { await fire(group(label).querySelectorAll("button").find((b) => b.textContent === word), "click"); await p.settle(); };
+    const now = (label) => group(label).querySelectorAll("button").filter((b) => b.attrs["aria-checked"] === "true").map((b) => b.textContent);
+    const back = () => d.querySelectorAll("button").find((b) => b.textContent === "As in BoltTorrent"), before = p.calls.length;
+    assert.deepEqual([of(p), now("Dark"), now("Light"), now("Light or dark")], [["fjord", false], ["Fjord"], ["Frost"], ["Auto"]]);
+    assert.ok(back().hidden, "nothing of its own yet");
+    await press("Dark", "OLED black");
+    assert.deepEqual([of(p), now("Dark"), now("Light or dark")], [["oled", false], ["OLED black"], ["Auto"]]);
+    assert.ok(!back().hidden);
+    // A light one on a dark page is seen at once, as in the program.
+    await press("Light", "Parchment");
+    assert.deepEqual([of(p), now("Light or dark")], [["parchment", true], ["Light"]]);
+    await press("Light or dark", "Dark");
+    assert.deepEqual(of(p), ["oled", false]);
+    // The arrows go round and choose.
+    const modes = group("Light or dark").querySelectorAll("button");
+    assert.deepEqual(modes.map((b) => b.tabIndex), [-1, 0, -1], "one stop for Tab");
+    modes[1].focus(); await fire(modes[1], "keydown", { key: "ArrowRight" });
+    assert.deepEqual([of(p), p.js("document.activeElement")], [["parchment", true], modes[2]]);
+    await fire(modes[2], "keydown", { key: "ArrowRight" });
+    assert.deepEqual([of(p), now("Light or dark")], [["oled", false], ["Auto"]]);
+    await fire(back(), "click");
+    assert.deepEqual([of(p), now("Dark"), now("Light")], [["fjord", false], ["Fjord"], ["Frost"]]);
+    assert.ok(back().hidden);
+    assert.equal(p.calls.length, before, "it is this browser's own");
+
+    // Kept, on the page of the sign-in too; what is no theme of the look is passed over.
+    const stored = { "bt-classic_light": "parchment", "bt-classic_dark": "x; } body {", "bt-mode": "light" };
+    const q = await open({ stored });
+    assert.deepEqual(of(q), ["parchment", true]);
+    await q.click("Sign out");
+    assert.deepEqual(of(q), ["parchment", true]);
+    assert.deepEqual(of(await open({ stored: { ...stored, "bt-mode": "" } })), ["fjord", false]);
+    assert.deepEqual(of(await open({ stored: { "bt-mode": "sepia" }, look: {} })), ["classic-dark", false], "without a window");
   },
 };
 

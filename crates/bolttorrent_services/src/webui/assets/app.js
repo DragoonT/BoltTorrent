@@ -216,7 +216,7 @@ function moreMenu(at, list, key) {
     const run = (f) => () => { close(); f(); };
     return [mi(t(stopped ? "resume" : "pause"), stopped ? "play-fill" : "pause-fill", run(() => toggle(list)), { off }), sep(),
       mi(t("recheck"), "file-check", run(() => recheck(list)), { off }), mi(t("reannounce"), "refresh-cw", run(() => bulk("torrents/reannounce", list, t("askingTrackers"))), { off }), mi(t("searchDht"), "radar", run(() => searchDht(list)), { off }), sep(),
-      mi(t("setCategory"), "folder", run(() => categoryDialog(list)), { k: one ? x.category : "", off }), mi(t("setTags"), "tag", run(() => tagsDialog(list)), { k: one ? x.tags : "", off }), one && mi(t("renameDots"), "pencil", run(() => renameDialog(x.hash)), { off }), sep(),
+      mi(t("setCategory"), "folder", run(() => categoryDialog(list)), { k: one ? x.category : "", off }), mi(t("setTags"), "tag", run(() => tagsDialog(list)), { k: one ? x.tags : "", off }), mi(t("addTrackersDots"), "server", run(() => trackersDialog(list)), { off }), one && mi(t("renameDots"), "pencil", run(() => renameDialog(x.hash)), { off }), sep(),
       mi(t("removeDots"), "trash", run(() => removeDialog(list)), { red: true, k: touch.matches ? "" : "Delete", off })];
   }, key);
 }
@@ -247,6 +247,65 @@ function tagsDialog(list = chosen()) {
     if (added.length || gone.length) refresh();
   } });
 }
+// ---- trackers of torrents ---------------------------------------------------------------------------------
+
+// What the engine takes for one (`parse_tracker_url`). "…" stands where an address was masked.
+const isTracker = (url) => { try { const u = new URL(url); return ["http:", "https:", "udp:"].includes(u.protocol) && !!u.host && !url.includes("…"); } catch (e) { return false; } };
+const hostOf = (url) => { try { return new URL(url).hostname || url; } catch (e) { return url; } };
+// A box whose text is not taken, and the way back to it.
+function wrong(box, on) { const i = box.querySelector("input, textarea"); box.classList.toggle("bad", on); i.setAttribute("aria-invalid", String(on)); if (on) i.focus(); }
+const EXAMPLE = "udp://tracker.example.org:1337/announce";
+// The addresses in a box, or the first word of it that is none, as the reason.
+function addresses(text) {
+  const l = [...new Set(text.split(/\s+/).filter(Boolean))], bad1 = l.find((u) => !isTracker(u));
+  if (bad1) throw new Error(t("notTracker", { bad: bad1 }));
+  return l;
+}
+// The trackers of the torrent that is open, as the server told them: whole addresses, without DHT, PeX and LSD.
+const trackersOf = (hash) => (D.hash === hash && D.data.trackers ? D.data.trackers.filter((r) => r.tier >= 0) : []);
+const trackersAgain = () => { refresh(); if (S.tab === "trackers") loadDetails(); };
+
+function trackersDialog(list = chosen()) {
+  if (!list.length) return;
+  const links = el("textarea", { placeholder: EXAMPLE, rows: 3, "aria-label": t("addresses"), "data-first": "", ...plain, oninput: () => { wrong(box, false); go.disabled = !links.value.trim(); } }), box = el("label", { class: "inp" }, icon("server", 17), links), go = submit(t("add"));
+  go.disabled = true;
+  dialog(t("addTrackers"), list.length === 1 ? list[0].name : count("torrents", list.length), [box, el("p", { class: "t2" }, t("addresses")), list.some((x) => x.private) && el("p", { class: "t2" }, t("privateRules"))], (close) => [cancel(close), go], { wide: "500px", go: async () => {
+    try {
+      const l = addresses(links.value), has = list.length === 1 ? trackersOf(list[0].hash).map((r) => r.url) : [];
+      if (!l.length) return false;
+      if (l.every((u) => has.includes(u))) throw new Error(t("trackerThere"));
+      await api("torrents/addTrackers", { hashes: hashesOf(list), urls: l.join("\n") });
+    } catch (e) { wrong(box, true); throw e; }
+    toast(t("trackersAdded")); trackersAgain();
+    return true;
+  } });
+}
+// The box has the whole address, personal key and all: without it nobody could change it.
+function trackerDialog(hash, r) {
+  const f = field({ value: r.url, inputmode: "url", "aria-label": t("trackerAddress"), "data-first": "", enterkeyhint: "done", oninput: () => wrong(f, false) }, "server"), box = f.querySelector("input");
+  dialog(t("trackerAddress"), null, [f, r.bolttorrent_masked_url && r.bolttorrent_masked_url !== r.url && el("p", { class: "t2" }, t("trackerKey"))], (close) => [cancel(close), submit(t("done"))], { wide: "500px", go: async () => {
+    const url = box.value.trim();
+    if (url === r.url) return;
+    try {
+      if (!isTracker(url)) throw new Error(t("notTracker", { bad: url || "—" }));
+      if (trackersOf(hash).some((o) => o.url === url)) throw new Error(t("trackerThere"));
+      await api("torrents/editTracker", { hash, origUrl: r.url, newUrl: url });
+    } catch (e) { wrong(f, true); throw e; }
+    trackersAgain();
+  } });
+}
+// Gone at once, as in the window, and back with one press: to the end of the list, where the WebAPI puts a tracker.
+function removeTracker(hash, r) {
+  const x = S.torrents[hash] || {};
+  // Nobody would find such a seed any more: the engine refuses it too, and has no words of the page for it.
+  if (x.private && x.bolttorrent_kind === "air" && trackersOf(hash).length === 1) { toast(t("lastTracker")); return; }
+  act(async () => {
+    await api("torrents/removeTrackers", { hash, urls: r.url });
+    toast(t("trackerGone", { host: hostOf(r.url) }), () => act(async () => { await api("torrents/addTrackers", { hash, urls: r.url }); trackersAgain(); }));
+    trackersAgain();
+  });
+}
+
 function newCategoryDialog() {
   const f = field({ placeholder: t("name"), "aria-label": t("name"), "data-first": "" }, "folder"), g = field({ placeholder: t("catFolder"), "aria-label": t("catFolder") }, "folder-open"), name = f.querySelector("input");
   dialog(t("newCategory"), null, [f, g], (close) => [cancel(close), submit(t("create"))], { wide: "440px", go: async () => {
@@ -287,7 +346,7 @@ function addDialog(text, given) {
     el("div", { class: "drop" }, icon("file-plus", 26), el("div", { class: "grow" }, el("b", {}, t("dropHere")), names), btn(t("chooseTorrent"), "folder-open", () => pick.click()), pick),
     el("div", { class: "box" }, icon("folder", 20), el("div", { class: "grow" }, el("b", { class: "cut", title: usual }, usual), el("div", { class: "t2" }, t("sizeFree", { size: size(S.server.free_space_on_disk) }))), btn(t("change"), null, (e) => { e.currentTarget.parentNode.replaceWith(folder); folder.querySelector("input").select(); })),
     el("details", { class: "more" }, el("summary", { class: "press" }, icon("chevron-right", 15), t("moreOptions"), rest), el("div", {}, el("div", { class: "lab" }, el("span", {}, t("category")), cat), stopped, seq, skip))],
-  (close) => [cancel(close), go], { go: async () => {
+  (close) => [cancel(close), go], { wide: "576px", go: async () => {
     const n = files.length + lines(), path = folder.querySelector("input").value.trim(), fd = new FormData();
     if (!n) return false;
     if (links.value.trim()) fd.append("urls", links.value.trim());
@@ -342,13 +401,89 @@ function looks() {
   } }, icon(i, 17))));
   return s;
 }
+// One of a few that stand side by side: the arrows go to the next one and choose it, Tab goes past them. `list` has
+// [value, what is on it]; `show` marks another one that was chosen elsewhere.
+function radios(label, cls, list, now, pick1) {
+  const all = list.map(([v, on]) => el("button", { type: "button", role: "radio", onclick: () => { if (now !== v) { show(v); pick1(v); } } }, on));
+  const show = (v) => { now = v; const at = Math.max(0, list.findIndex(([k]) => k === v)); all.forEach((b, i) => { b.setAttribute("aria-checked", String(list[i][0] === v)); b.tabIndex = i === at ? 0 : -1; }); };
+  const g = el("div", { class: cls, role: "radiogroup", "aria-label": label, onkeydown: (e) => {
+    const i = all.indexOf(document.activeElement), n = all.length, to = { ArrowRight: i + 1, ArrowDown: i + 1, ArrowLeft: i - 1, ArrowUp: i - 1, Home: 0, End: n - 1 }[e.key];
+    if (i < 0 || to === undefined) return;
+    e.preventDefault(); const b = all[(to + n) % n]; b.focus(); b.click();
+  } }, all);
+  show(now);
+  return Object.assign(g, { show });
+}
+const opt = (word, hint, control, tag = "div") => el(tag, { class: "opt" }, el("div", { class: "grow" }, el("b", {}, word), typeof hint === "string" ? el("small", {}, hint) : hint), control);
+
+// How the page looks in this browser. Nothing here goes to the server, and all of it shows at once.
+function dress() { paint(); if (V.nav) { V.nav.dataset.of = ""; side(); } }
+// After another size or font everything that was measured is measured again.
+function refit() {
+  paint();
+  if (!V.shell) return;
+  fitted = ""; L.kind = ""; render(true); chips(true);
+  if (document.fonts) document.fonts.ready.then(() => { if (V.shell) chips(true); });
+}
+const FONTS = ["Arial", "Atkinson Hyperlegible", "Calibri", "Cantarell", "Comic Sans MS", "DejaVu Sans", "Georgia", "Helvetica Neue", "Noto Sans", "OpenDyslexic", "Roboto", "Segoe UI", "Tahoma", "Times New Roman", "Trebuchet MS", "Ubuntu", "Verdana"];
+function textRows() {
+  const size = radios(t("textSize"), "seg words", SIZES.map((n) => [String(n), pct(n / 100)]), String(Math.round(scale() * 100)), (v) => {
+    // The rows above grow too: the buttons stay under the hand that goes for the next one.
+    const box = size.closest(".dbody"), top = size.getBoundingClientRect().top;
+    prefer("size", v === "100" ? "" : v); refit();
+    if (box) box.scrollTop += size.getBoundingClientRect().top - top;
+  });
+  const say = el("small", {}, t("fontNameHint")), names = el("datalist", { id: "fonts" }, FONTS.filter(fontHere).map((f) => el("option", { value: f }))), tell = (w) => { wrongFont(!!w); put(say, w || t("fontNameHint")); say.classList.toggle("red", !!w); };
+  const f = field({ value: fontName(), placeholder: "Verdana", list: "fonts", "aria-label": t("fontName"), enterkeyhint: "done", oninput: () => tell(""), onchange: () => {
+    const v = name.value.trim();
+    if (!v) { name.value = fontName(); return; }
+    if (!fontHere(v)) { tell(t("noFont")); return; }
+    prefer("font", `name:${v}`); refit();
+  } }), name = f.querySelector("input"), wrongFont = (on) => { f.classList.toggle("bad", on); name.setAttribute("aria-invalid", String(on)); };
+  const kind = fontName() ? "name" : mine.font === "device" ? "device" : "", own = opt(t("fontName"), say, [f, names]);
+  own.hidden = kind !== "name";
+  const pick1 = choose([["", t("fontOwn")], ["device", t("fontDevice")], ["name", t("fontOther")]], kind, (e) => {
+    const v = e.target.value;
+    own.hidden = v !== "name";
+    // Another one is not chosen until it has a name.
+    if (v !== "name") { name.value = ""; tell(""); prefer("font", v); refit(); } else if (!touch.matches) name.focus();
+  }, t("font"));
+  return [opt(t("textSize"), "", size), opt(t("font"), "", pick1), own];
+}
+function appearance() {
+  const modes = ["dark", "light"], slot = (m) => `${S.look}_${m}`, say = el("small"), back = btn(t("asInApp"), null, () => { for (const m of modes) prefer(slot(m), ""); told1(); groups[isNight() ? 0 : 1].querySelector('[aria-checked="true"]').focus(); });
+  // A theme is shown by a small sheet in its own colours, as in the program's settings.
+  const groups = modes.map((m) => radios(t(`${m}Ones`), "pals", PALETTES[S.look][m].map((p) => [p, [el("span", { class: "pic", "data-palette": p }, el("span", {}, el("i"), el("i"), el("i")), el("b"), el("u")), el("span", { class: "nm2" }, el("span", { class: "cut", title: t(`theme-${p}`) }, t(`theme-${p}`)), icon("check", 15))]]), themeOf(m), (p) => {
+    prefer(slot(m), p);
+    // A dark one picked while the page is light turns it dark: what was chosen is seen.
+    if ((m === "dark") !== isNight()) prefer("mode", m);
+    told1();
+  }));
+  const mode = radios(t("mode"), "seg words", [["", t("modeAuto")], ["dark", t("modeDark")], ["light", t("modeLight")]], mine.mode, (v) => { prefer("mode", v); told1(); });
+  const told1 = () => { const own = modes.some((m) => mine[slot(m)]); dress(); mode.show(mine.mode); modes.forEach((m, i) => groups[i].show(themeOf(m))); put(say, t(own ? "themeMine" : "asInApp")); back.hidden = !own; };
+  told1();
+  return [opt(t("mode"), t("modeHint"), mode), opt(t("theme"), say, back), el("div", { class: "opt tall themes" }, modes.map((m, i) => [el("small", { "aria-hidden": "true" }, t(`${m}Ones`)), groups[i]]))];
+}
 async function settingsDialog(at) {
   await act(async () => { S.prefs = await get("app/preferences"); });
   const P = S.prefs, send = async (json) => { await api("app/setPreferences", { json: JSON.stringify(json) }); Object.assign(P, json); };
-  const opt = (word, hint, control, tag = "div") => el(tag, { class: "opt" }, el("div", { class: "grow" }, el("b", {}, word), typeof hint === "string" ? el("small", {}, hint) : hint), control);
-  const sw = (word, hint, k) => { const c = el("input", { type: "checkbox", class: "sw", role: "switch", checked: !!P[k], onchange: () => flip(c.checked, true) }); const flip = (v, undo) => act(async () => { try { await send({ [k]: v }); } catch (e) { c.checked = !!P[k]; throw e; } c.checked = v; toast(t("saved"), undo ? () => flip(!v) : null); }); return opt(word, hint, c, "label"); };
+  // `then`: what follows the switch on the page.
+  const sw = (word, hint, k, then = () => {}) => { const c = el("input", { type: "checkbox", class: "sw", role: "switch", checked: !!P[k], onchange: () => flip(c.checked, true) }); const flip = (v, undo) => act(async () => { try { await send({ [k]: v }); } catch (e) { c.checked = !!P[k]; throw e; } c.checked = v; then(); toast(t("saved"), undo ? () => flip(!v) : null); }); return opt(word, hint, c, "label"); };
   const nums = (word, hint, o) => { const say = el("small", {}, hint); return opt(word, say, number({ label: word, say, ...o })); };
   const folder = field({ value: P.save_path || "", "aria-label": t("downloadFolder"), onchange: (e) => { const v = e.target.value.trim(), was = P.save_path || ""; if (!v || v === was) { e.target.value = was; return; } const to = (x, undo) => act(async () => { await send({ save_path: x }); e.target.value = x; toast(t("saved"), undo ? () => to(was) : null); }); to(v, true); } });
+  // The trackers for new downloads: looked at when the box is left, as in the window. An empty line begins a backup group,
+  // "#" a comment.
+  const sayList = el("small", {}, t("addListHint")), ownList = el("label", { class: "inp" }, el("textarea", { value: P.add_trackers || "", placeholder: EXAMPLE, rows: 4, "aria-label": t("addList"), ...plain, onchange: (e) => {
+    const area = e.target, v = area.value.trimEnd(), was = P.add_trackers || "", n = 1 + v.split("\n").findIndex((l) => l.trim() && !l.trim().startsWith("#") && !isTracker(l.trim())), word = n && t("notTrackerLine", { n });
+    ownList.classList.toggle("bad", !!n); area.setAttribute("aria-invalid", String(!!n)); put(sayList, word || t("addListHint")); sayList.classList.toggle("red", !!n);
+    // Left together with the settings, the reason is said where it is still seen.
+    if (n) { if (area.closest("[data-closing]")) toast(word); return; }
+    if (v === was) return;
+    const to = (x, undo) => act(async () => { await send({ add_trackers: x }); area.value = x; toast(t("saved"), undo ? () => to(was) : null); });
+    to(v, true);
+  } }));
+  const listRow = el("div", { class: "opt tall" }, el("b", {}, t("addList")), sayList, ownList), listShown = () => { listRow.hidden = !P.add_trackers_enabled; };
+  listShown();
   // The sign-in of this page is changed on purpose, never by leaving a box: everybody signs in again after it.
   const signs = (word, rule, least, f, k) => {
     const box = f.querySelector("input"), say = el("small", {}, rule), wrong = (on) => { f.classList.toggle("bad", on); say.classList.toggle("red", on); box.setAttribute("aria-invalid", String(on)); };
@@ -359,13 +494,14 @@ async function settingsDialog(at) {
   const user = field({ value: P.web_ui_username || "", "aria-label": t("user"), autocomplete: "username" }), pass = field({ type: "password", autocomplete: "new-password", placeholder: t("newPass"), "aria-label": t("newPass") });
   const part1 = (k, word, ...rows) => el("section", { "data-part": k }, el("h3", {}, word), el("div", { class: "card" }, rows));
   const active = P.max_active_downloads > 0 ? P.max_active_downloads : null;
-  const d = el("dialog", { "aria-label": t("settings"), style: "--w:660px" }, el("div", { "data-pull": "" }, grab(), el("div", { class: "dhead" }, el("h2", { class: "grow" }, t("settings")), ico("x", t("close"), () => dismiss(d), "", 18, "Esc"))), el("div", { class: "dbody sets scroll" },
-    phone.matches && part1("look", t("view"), opt(t("viewWhich"), t("viewHint"), looks())),
+  const d = el("dialog", { "aria-label": t("settings"), style: "--w:calc(660px * max(1, var(--kd)) / var(--kw))" }, el("div", { "data-pull": "" }, grab(), el("div", { class: "dhead" }, el("h2", { class: "grow" }, t("settings")), ico("x", t("close"), () => dismiss(d), "", 18, "Esc"))), el("div", { class: "dbody sets scroll" },
+    el("section", { "data-part": "look" }, el("h3", {}, t("appearance")), el("p", { class: "t2" }, t("appearanceHint")), el("div", { class: "card" }, phone.matches && opt(t("viewWhich"), t("viewHint"), looks()), appearance(), textRows())),
     part1("load", t("downloads"), opt(t("downloadFolder"), t("folderHint"), folder), nums(t("maxActive"), t("othersWait"), { value: active, none: active === null, min: 1, max: 1000, whole: true, keep: async (v) => { if (v) await send({ max_active_downloads: v }); } }),
       nums(t("seedTo"), t("seedToHint"), { value: P.max_ratio_enabled ? P.max_ratio : null, none: true, max: 9999, unit: "×", keep: (v) => send({ max_ratio_enabled: v !== null, max_ratio: v === null ? -1 : v }) }), sw(t("addPaused"), t("addPausedHint"), "add_stopped_enabled")),
-    part1("net", t("network"), nums(t("port"), t("portHint"), { value: P.listen_port || null, min: 1, max: 65535, whole: true, keep: (v) => send({ listen_port: v }) }), sw(t("upnp"), "UPnP, NAT-PMP", "upnp"), sw(t("dht"), t("dhtHint"), "dht"), sw(t("lsd"), t("lsdHint"), "lsd")),
+    part1("net", t("network"), nums(t("port"), t("portHint"), { value: P.listen_port || null, min: 1, max: 65535, whole: true, keep: (v) => send({ listen_port: v }) }), sw(t("upnp"), "UPnP, NAT-PMP", "upnp"), sw(t("dht"), t("dhtHint"), "dht"), sw(t("lsd"), t("lsdHint"), "lsd"), sw(t("addToNew"), t("addToNewHint"), "add_trackers_enabled", listShown), listRow),
     part1("sign", t("signInPart"), P.bolttorrent_one_time_password && el("p", { class: "opt t2" }, t("oneTime")), signs(t("user"), t("min3"), 3, user, "web_ui_username"), signs(t("pass"), t("min6"), 6, pass, "web_ui_password"), opt(t("thisDevice"), t("signedInAt", { address: location.host }), btn(t("logout"), "log-out", leave)))));
   opened(d);
+  for (const p of d.querySelectorAll(".pic")) { const pair = accentOn(p, PALETTES[S.look].dark.includes(p.dataset.palette)); if (pair) p.style.setProperty("--k", pair[0]); }
   if (at === "sign") { d.querySelector('[data-part="sign"]').scrollIntoView(); pass.querySelector("input").focus(); }
 }
 const leave = () => act(async () => { await api("auth/logout"); door(); });
@@ -495,7 +631,7 @@ function side() {
 // ---- the list: only the rows in sight exist, and each is changed where it stands ------------------------------------
 
 const L = { list: [], at: [0], nodes: new Map(), box: null, head: null, tail: null, body: null, cols: [], kind: "" };
-const tall = (x) => (grid() ? 34 : phone.matches ? (bad(x) ? 138 : 88) : 54);
+const tall = (x) => high(grid() ? "tr" : phone.matches ? (bad(x) ? "perr" : "prow") : "row");
 // The order is not touched under the pointer: a row must not leave from below the hand that goes for it.
 function order(force) {
   const l = visible(), now = new Set(l.map((x) => x.hash));
@@ -572,13 +708,14 @@ const LAST = ["added_on", "category", "ratio", "size", "eta"];
 function cols() {
   const l = COLS.slice();
   let need = 210 + l.reduce((n, c) => n + c[3], 0);
-  for (const k of LAST) { if (need <= V.list.clientWidth) break; const i = l.findIndex((c) => c[0] === k); need -= l[i][3]; l.splice(i, 1); }
+  // Large text in a small window: the name goes before the speeds too.
+  for (const k of roomy > 1 ? [...LAST, "upspeed", "dlspeed"] : LAST) { if (need * roomy <= V.list.clientWidth) break; const i = l.findIndex((c) => c[0] === k); need -= l[i][3]; l.splice(i, 1); }
   return l;
 }
 function table() {
   L.cols = cols(); L.head = el("tr", { class: "gap" }); L.tail = el("tr", { class: "gap" }); L.body = el("tbody", {}, L.head, L.tail);
   const by = (k) => { if (S.sort === k) S.back = !S.back; else { S.sort = k; S.back = false; } render(true); $("th.on button", V.list)?.focus({ preventScroll: true }); };
-  return el("div", { class: "rows scroll wide" }, el("table", { class: "table", role: "grid", "aria-multiselectable": "true", "aria-label": t("torrentsWord") }, el("colgroup", {}, L.cols.map(([, , , w]) => el("col", { style: w ? `width:${w}px` : null }))),
+  return el("div", { class: "rows scroll wide" }, el("table", { class: "table", role: "grid", "aria-multiselectable": "true", "aria-label": t("torrentsWord") }, el("colgroup", {}, L.cols.map(([, , , w]) => el("col", { style: w ? `width:${Math.round(w * roomy)}px` : null }))),
     el("thead", {}, el("tr", {}, L.cols.map(([k, word, c]) => el("th", { scope: "col", class: `${c} ${S.sort === k ? "on" : ""}`, "aria-sort": S.sort === k ? (S.back ? "descending" : "ascending") : null }, SORTS[k] ? el("button", { type: "button", onclick: () => by(k) }, el("span", { class: "cut", title: t(word) }, t(word)), S.sort === k && icon(S.back ? "arrow-down" : "arrow-up", 13)) : el("span", { class: "cut", title: t(word) }, t(word)))))), L.body));
 }
 function trow() {
@@ -662,7 +799,7 @@ function rowEvents(list) {
     const k = Math.max(0, Math.min(L.list.length - 1, to)), n = L.list[k];
     if (e.shiftKey) { S.from = S.from || x.hash; const a = L.list.findIndex((o) => o.hash === S.from); S.sel = new Set(L.list.slice(Math.min(a, k), Math.max(a, k) + 1).map((o) => o.hash)); } else { S.from = null; S.sel = new Set([n.hash]); }
     S.anchor = n.hash;
-    if (!phone.matches) { const y = L.at[k], h = tall(n), extra = grid() ? 34 : 0; if (y < L.box.scrollTop) L.box.scrollTop = y; else if (y + h + extra * 2 > L.box.scrollTop + L.box.clientHeight) L.box.scrollTop = y + h + extra * 2 - L.box.clientHeight; }
+    if (!phone.matches) { const y = L.at[k], h = tall(n), extra = grid() ? high("tr") : 0; if (y < L.box.scrollTop) L.box.scrollTop = y; else if (y + h + extra * 2 > L.box.scrollTop + L.box.clientHeight) L.box.scrollTop = y + h + extra * 2 - L.box.clientHeight; }
     draw(); L.nodes.get(n.hash)?.focus({ preventScroll: true }); panel(); bottom();
   });
 }
@@ -681,7 +818,8 @@ async function loadDetails() {
   try {
     const d = await get(path);
     if (one() !== hash || D.hash !== hash) return;
-    D.data[tab] = tab === "peers" ? Object.values(d.peers || {}).sort((a, b) => b.dl_speed + b.up_speed - a.dl_speed - a.up_speed || (a.ip < b.ip ? -1 : 1)) : d;
+    // Of a tracker only what is shown: the seconds to its next announce would build the pane anew every time.
+    D.data[tab] = tab === "trackers" ? d.map(({ url, tier, status, msg, num_seeds, num_leeches, bolttorrent_masked_url }) => ({ url, tier, status, msg, num_seeds, num_leeches, bolttorrent_masked_url })) : tab === "peers" ? Object.values(d.peers || {}).sort((a, b) => b.dl_speed + b.up_speed - a.dl_speed - a.up_speed || (a.ip < b.ip ? -1 : 1)) : d;
   } catch (e) {
     if (e.message === "signed out") return;
     // Gone from the list meanwhile: the list says so by itself.
@@ -709,8 +847,14 @@ function copy(label, text) {
 const kv = (k, v, act1) => el("div", { class: "kv" }, el("dt", {}, k), el("dd", {}, v), act1 || "");
 const TABS = [["general", "info"], ["trackers", "server"], ["peers", "users"], ["files", "files"]];
 const prio = () => [["1", t("normal")], ["6", t("high")], ["0", t("skip")]];
-// A table of the pane: [word, class, width] of each column.
-const cells = (columns, rows) => el("table", { class: "sheet1" }, el("colgroup", {}, columns.map(([, , w]) => el("col", { style: w ? `width:${w}px` : null }))), el("thead", {}, el("tr", {}, columns.map(([word, c]) => el("th", { scope: "col", class: c }, el("span", { class: "cut", title: word }, word))))), el("tbody", {}, rows));
+// A table of the pane: [word, class, width] of each column; one without a word holds the buttons of a row.
+// Large text widens them, as long as a quarter of the pane is left for those without a width.
+function cells(columns, rows) {
+  const k = Math.max(1, Math.min(roomy, (V.side.clientWidth || innerWidth) * 0.75 / columns.reduce((n, [, , w]) => n + (w || 0), 0)));
+  return el("table", { class: "sheet1" }, el("colgroup", {}, columns.map(([, , w]) => el("col", { style: w ? `width:${Math.round(w * k)}px` : null }))), el("thead", {}, el("tr", {}, columns.map(([word, c]) => (word ? el("th", { scope: "col", class: c }, el("span", { class: "cut", title: word }, word)) : el("td"))))), el("tbody", {}, rows));
+}
+// A button of a row, known by its name: the pane is built anew under a focus that has to stay where it was.
+const rowBtn = (id, name, label, f) => { const b = ico(name, label, f, "", 15); b.dataset.id = id; b.disabled = !!S.trouble; return b; };
 
 // How much of a file is here; while the files are checked (`bolttorrent_check`), where the check is with it: not come to it
 // yet, reading it now, or what it found.
@@ -747,10 +891,14 @@ const PANES = {
   },
   // The page shows the masked address: a personal key stays off the screen. DHT, PeX and LSD are not trackers: qBittorrent
   // writes them "** [DHT] **" and counts nobody there.
-  trackers: () => {
-    const l = D.data.trackers || [], own = (r) => (r.url || "").match(/^\*\* \[(.+)\] \*\*$/), address = (r) => (own(r) ? own(r)[1] : r.bolttorrent_masked_url || r.url), some = (r, n) => (own(r) ? "—" : known1(n));
-    if (grid()) return cells([[t("url"), "l", 340], [t("tier"), "", 90], [t("msg"), "l"], [t("seeds"), "", 90], [t("leechers"), "", 90]], l.map((r) => el("tr", {}, el("td", { class: "l" }, el("div", { class: "n" }, trackerDot(r), el("span", { class: "cut", title: address(r) }, address(r)))), el("td", { class: "num" }, r.tier < 0 ? "—" : r.tier), el("td", { class: `l ${r.status >= 4 ? "red" : ""}`, title: trackerWord(r) }, trackerWord(r)), el("td", { class: "num" }, some(r, r.num_seeds)), el("td", { class: "num" }, some(r, r.num_leeches)))));
-    return l.map((r) => el("div", { class: "f trk" }, trackerDot(r), el("div", { class: "who" }, el("div", { class: "cut", title: address(r) }, address(r)), el("small", { class: `two2 ${r.status >= 4 ? "red" : ""}`, title: trackerWord(r) }, trackerWord(r))), el("div", { class: "r t2" }, !own(r) && r.num_seeds >= 0 && r.num_leeches >= 0 ? `${r.num_seeds} / ${r.num_leeches}` : "")));
+  trackers: (x) => {
+    const l = D.data.trackers || [], change = (r) => trackerDialog(x.hash, r), drop = (r) => removeTracker(x.hash, r), own = (r) => (r.url || "").match(/^\*\* \[(.+)\] \*\*$/), address = (r) => (own(r) ? own(r)[1] : r.bolttorrent_masked_url || r.url), some = (r, n) => (own(r) ? "—" : known1(n));
+    const more = btn(t("addTrackersDots"), "plus", () => trackersDialog([x])), foot = el("div", { class: "addrow" }, more);
+    more.dataset.id = "add"; more.disabled = !!S.trouble;
+    if (!D.data.trackers) return [];
+    if (grid()) return [cells([[t("url"), "l"], [t("tier"), "", 90], [t("msg"), "l"], [t("seeds"), "", 90], [t("leechers"), "", 90], ["", "", 76]], l.map((r) => el("tr", {}, el("td", { class: "l" }, el("div", { class: "n" }, trackerDot(r), el("span", { class: "cut", title: address(r) }, address(r)))), el("td", { class: "num" }, r.tier < 0 ? "—" : r.tier), el("td", { class: `l ${r.status >= 4 ? "red" : ""}`, title: trackerWord(r) }, trackerWord(r)), el("td", { class: "num" }, some(r, r.num_seeds)), el("td", { class: "num" }, some(r, r.num_leeches)), el("td", {}, !own(r) && el("div", { class: "n end" }, rowBtn(`e${r.url}`, "pencil", t("changeAddress"), () => change(r)), rowBtn(`r${r.url}`, "trash", t("removeUrl", { url: address(r) }), () => drop(r))))))), foot];
+    return [l.map((r) => el("div", { class: "f trk" }, trackerDot(r), el("div", { class: "who" }, el("div", { class: "cut", title: address(r) }, address(r)), el("small", { class: `two2 ${r.status >= 4 ? "red" : ""}`, title: trackerWord(r) }, trackerWord(r))), el("div", { class: "r t2" }, !own(r) && r.num_seeds >= 0 && r.num_leeches >= 0 ? `${r.num_seeds} / ${r.num_leeches}` : ""),
+      !own(r) && rowBtn(`m${r.url}`, "ellipsis", t("trackerMore", { url: address(r) }), (e) => menu(e.currentTarget, address(r), (close) => [mi(t("changeAddress"), "pencil", () => { close(); change(r); }), mi(t("remove"), "trash", () => { close(); drop(r); }, { red: true })], byKey(e))))), foot];
   },
 };
 function shareNode(x) { const [v, k] = part(x), l = line(v, k); live.panel.push(() => { const [w, c] = part(x); mark(l, `line ${c}`); slide(l, w); }); return l; }
@@ -778,7 +926,7 @@ function panel(force) {
   // A list that is being chosen from, or a menu that is open over it, is not pulled away.
   const held = !force && ((popped && popped.anchor instanceof Node && V.side.contains(popped.anchor)) || (V.side.contains(document.activeElement) && document.activeElement.tagName === "SELECT"));
   if (!force && (sig === V.side.dataset.of || held)) { again(live.panel); return; }
-  const who = (one1 ? x.hash : "many") + S.tab, top = V.side.dataset.who === who && V.side.querySelector(".pane") ? V.side.querySelector(".pane").scrollTop : 0, onTab = V.side.contains(document.activeElement) && document.activeElement.getAttribute("role") === "tab";
+  const who = (one1 ? x.hash : "many") + S.tab, top = V.side.dataset.who === who && V.side.querySelector(".pane") ? V.side.querySelector(".pane").scrollTop : 0, focus = V.side.contains(document.activeElement) ? document.activeElement : null, onTab = focus && focus.getAttribute("role") === "tab", onBtn = focus && focus.dataset.id;
   V.side.dataset.of = sig; V.side.dataset.who = who; scope = live.panel = [];
   const fact = (b, word) => el("div", {}, el("b", {}, b), el("span", {}, word));
   const to = (k) => { S.tab = k; panel(); loadDetails(); };
@@ -803,6 +951,7 @@ function panel(force) {
       el("div", { class: "nums" }, huge, full ? [fact(T1(() => size(x.uploaded)), t("sentWord")), fact(size(x.size), t("sizeWord"))] : [x.dlspeed > 0 && !S.trouble && x.eta < NEVER && fact(T1(() => eta(x.eta)), t("remaining")), fact(T1(() => size(x.size * x.progress)), t("outOf", { total: size(x.size) }))], fact(String(peersOf(x)), form("peersAre", peersOf(x)))), shareNode(x), tabs()), pane(PANES[S.tab](x)), el("div", { class: "dock" }, dockFor())));
   }
   if (onTab) V.side.querySelector('[role=tab][aria-selected="true"]')?.focus();
+  else if (onBtn) ([...V.side.querySelectorAll("[data-id]")].find((b) => b.dataset.id === onBtn) || V.side.querySelector('[data-id="add"]'))?.focus({ preventScroll: true });
   V.side.querySelector(".pane").scrollTop = top; again(live.panel);
 }
 
@@ -811,7 +960,7 @@ function panel(force) {
 function bottom() {
   const d = S.server, lost = !!S.trouble, list = chosen(), f = V.foot, none = lost ? "—" : "", inBrackets = (s) => (S.look === "classic" ? `(${s})` : s);
   put(f.n, S.all.length); put(f.size, `· ${size(S.all.reduce((n, x) => n + (x.size || 0), 0))}`); mark(f.dot, `dot ${lost || d.connection_status === "disconnected" ? "off" : d.connection_status === "connected" ? "" : "dim"}`);
-  put(f.net, lost ? t("disconnected") : t(d.connection_status || "disconnected")); put(f.port, lost || !S.prefs.listen_port ? "" : `· ${t("portN", { n: S.prefs.listen_port })}`); put(f.dht, none || d.dht_nodes || 0);
+  put(f.net, lost ? t("disconnected") : t(d.connection_status || "disconnected")); set(f.net, "title", f.net.textContent); put(f.port, lost || !S.prefs.listen_port ? "" : `· ${t("portN", { n: S.prefs.listen_port })}`); put(f.dht, none || d.dht_nodes || 0);
   put(f.dl, none || speed(d.dl_info_speed || 0)); put(f.dls, inBrackets(size(d.dl_info_data || 0))); put(f.ul, none || speed(d.up_info_speed || 0)); put(f.uls, inBrackets(size(d.up_info_data || 0))); put(f.free, size(d.free_space_on_disk || 0));
   put(f.shown, L.list.length === S.all.length ? "" : t("nShown", { n: L.list.length }));
   if (V.go) { V.go.disabled = lost || !list.some(isStopped); V.stop.disabled = lost || !list.some((x) => !isStopped(x)); V.bin.disabled = lost || !list.length; V.more.disabled = !list.length; }
@@ -859,9 +1008,9 @@ function layout() {
   V.nav = classic && wide ? el("nav", { class: "nav scroll", "aria-label": t("status") }) : null;
   V.body = el("div", { class: "body" }, V.nav, classic ? el("div", { class: "work" }, V.left, V.side) : [V.left, V.side]);
   const f = V.foot = Object.fromEntries(["n", "net", "dht", "dl", "ul", "free"].map((k) => [k, el(classic ? "b" : "span")])), rule = (c = "") => classic && el("i", { class: `rule thin ${c}` }), flow = (c, i, a, b) => el("span", { class: c }, icon(i, 14), a, b);
-  for (const k of ["size", "port", "dls", "uls", "shown"]) f[k] = el("span");
-  f.dot = el("i");
-  V.status = el("footer", { class: "status" }, classic && wide && V.alarm, el("span", {}, t("torrentsAre"), f.n, f.size), rule(), el("span", {}, classic && f.dot, f.net, f.port), rule("less"), el("span", { class: "less" }, "DHT:", f.dht), rule(), classic ? [flow("d", "arrow-down", f.dl, f.dls), flow("u", "arrow-up", f.ul, f.uls)] : el("span", {}, el("span", {}, t("sessionIs")), icon("arrow-down", 13), f.dls, icon("arrow-up", 13), f.uls), el("i", { class: "space" }), f.shown, el("span", {}, `${t("free")}:`, f.free));
+  for (const k of ["size", "port", "dls", "uls", "shown"]) f[k] = el("span", { class: ["size", "port"].includes(k) ? "least" : "" });
+  f.dot = el("i"); f.net.classList.add("cut");
+  V.status = el("footer", { class: "status" }, classic && wide && V.alarm, el("span", {}, t("torrentsAre"), f.n, f.size), rule(), el("span", { class: "net" }, classic && f.dot, f.net, f.port), rule("less"), el("span", { class: "less" }, "DHT:", f.dht), rule(), classic ? [flow("d", "arrow-down", f.dl, f.dls), flow("u", "arrow-up", f.ul, f.uls)] : el("span", {}, el("span", {}, t("sessionIs")), icon("arrow-down", 13), f.dls, icon("arrow-up", 13), f.uls), el("i", { class: "space" }), f.shown, el("span", {}, `${t("free")}:`, f.free));
   V.add2 = btn(t("add"), "plus", () => addDialog(), "main");
   V.usual = el("div", { class: "bar2" }, ico("search", t("search"), () => { V.tools.classList.add("finding"); V.query.focus(); }, "round", 21), V.add2, menuBtn(ico("list-filter", t("orderAndFilter"), open(sortMenu), "round", 21)));
   scope = live.dock = [];
@@ -978,8 +1127,10 @@ async function start() {
   tick();
 }
 async function boot() {
-  await speak(navigator.language);
   try { S.theme = JSON.parse(kept("theme")) || {}; } catch (e) { S.theme = {}; }
+  // Before anything is asked of the server: a page kept dark does not begin with a white one.
+  paint();
+  await speak(navigator.language);
   try {
     const r = await fetch("api/v2/app/version", { credentials: "same-origin" });
     if (r.status === 403) door();
@@ -1015,7 +1166,7 @@ document.addEventListener("drop", (e) => {
   const l = [...e.dataTransfer.files].filter((f) => /\.torrent$/i.test(f.name));
   if (l.length) addDialog("", l); else toast(t("needTorrent"));
 });
-dark.addEventListener("change", () => { paint(); if (V.nav) { V.nav.dataset.of = ""; side(); } });
+dark.addEventListener("change", dress);
 phone.addEventListener("change", () => { if (!V.shell) return; S.open = S.many = false; S.sel.clear(); layout(); });
 addEventListener("scroll", () => { if (phone.matches && V.shell) draw(); }, { passive: true });
 
