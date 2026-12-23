@@ -1,4 +1,4 @@
-//! Power and free-space monitoring for Intake downloads, on Windows and macOS.
+//! Power and free-space monitoring for Intake downloads.
 
 use std::{
     collections::{HashMap, HashSet},
@@ -82,6 +82,9 @@ impl Drop for Awake {
         self.set(false);
     }
 }
+
+#[cfg(target_os = "linux")]
+use crate::linux::power::Awake;
 
 fn downloading(t: &TorrentRow) -> bool {
     t.kind == Kind::Intake && !t.finished && t.state == SeedState::Downloading
@@ -218,6 +221,18 @@ fn volume_of(folder: &Path) -> Option<(OsString, PathBuf)> {
     Some((id.to_string().into(), PathBuf::from(mount)))
 }
 
+/// The device, and the top folder of it that leads to `folder`: where it is mounted, or a
+/// subvolume of btrfs.
+#[cfg(target_os = "linux")]
+fn volume_of(folder: &Path) -> Option<(OsString, PathBuf)> {
+    use std::os::unix::fs::MetadataExt as _;
+    let path = sys::existing(folder)?.canonicalize().ok()?;
+    let device = path.metadata().ok()?.dev();
+    let on_it = |p: &&Path| p.metadata().is_ok_and(|m| m.dev() == device);
+    let root = path.ancestors().take_while(on_it).last()?;
+    Some((device.to_string().into(), root.to_owned()))
+}
+
 #[cfg(windows)]
 fn volume_of(folder: &Path) -> Option<(OsString, PathBuf)> {
     use std::os::windows::ffi::{OsStrExt, OsStringExt};
@@ -265,5 +280,8 @@ mod tests {
         let (id, root) = volume_of(dir.path()).unwrap();
         assert_eq!(volume_of(&dir.path().join("not-created")).unwrap().0, id);
         assert!(sys::free_space(&root).is_some());
+        assert!(dir.path().canonicalize().unwrap().starts_with(root.canonicalize().unwrap()));
+        #[cfg(target_os = "linux")]
+        assert_eq!(volume_of(Path::new("/proc/self/fd")).unwrap().1, Path::new("/proc"));
     }
 }

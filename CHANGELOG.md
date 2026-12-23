@@ -18,6 +18,8 @@ items into the signed update file. -->
   and you are told.
 - Notifications on Linux have their buttons, a click on one opens BoltTorrent, and with the sound off they are silent.
   On a desktop that shows no notifications the window itself comes up before the computer goes to sleep.
+- On Linux the computer does not fall asleep while something downloads, and downloads pause when a drive is nearly full,
+  as on Windows and a Mac.
 
 ### Fixed
 
