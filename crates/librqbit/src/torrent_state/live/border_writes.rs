@@ -46,8 +46,10 @@ impl TorrentStateLive {
             Ok(chunks) => chunks.kept_parts(block.piece_index),
             Err(_) => Vec::new(),
         };
+        let files = self.own_writes();
         if whole.is_empty() {
-            return self.file_ops().write_chunk(who_sent, data, block);
+            return FileOps::new(&self.metadata.info, &files, &self.metadata.file_infos)
+                .write_chunk(who_sent, data, block);
         }
         let (a, b) = data.data();
         let bytes = [a, b].concat();
@@ -61,7 +63,7 @@ impl TorrentStateLive {
             let part = &bytes[usize::try_from(from - start)?..usize::try_from(to - start)?];
             let offset = from - file.offset_in_torrent;
             if !whole.contains(&index) {
-                self.files
+                files
                     .pwrite_all(index, offset, part)
                     .with_context(|| format!("error writing to {:?}", file.relative_filename))?;
                 continue;
@@ -110,7 +112,7 @@ impl TorrentStateLive {
         );
         self.on_piece_write(piece);
         for ((index, offset), bytes) in &sent {
-            self.files.pwrite_all(*index, *offset, bytes)?;
+            self.own_writes().pwrite_all(*index, *offset, bytes)?;
         }
         self.file_ops().check_piece(piece)
     }

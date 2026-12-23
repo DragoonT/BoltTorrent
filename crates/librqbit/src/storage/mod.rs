@@ -211,6 +211,19 @@ pub trait TorrentStorage: Send + Sync {
         anyhow::bail!("this storage does not say what is on the disk")
     }
 
+    /// BoltTorrent (issue #72): `length_on_disk` with the stamp of the file, from the one look at the
+    /// disk. No file is opened for it.
+    fn look_on_disk(&self, file_id: usize) -> anyhow::Result<Option<OnDisk>> {
+        Ok(self.length_on_disk(file_id)?.map(|length| OnDisk { length, stamp: None }))
+    }
+
+    /// BoltTorrent (issue #72): a number for the place the file belongs to ([`place_number`] of its
+    /// folder and its name, the ending of unfinished files left out). It is another one once the file
+    /// was renamed or moved, or is looked for in another folder, and the same one after a restart.
+    fn file_place(&self, _file_id: usize) -> u64 {
+        0
+    }
+
     /// BoltTorrent (issue #62): false when nothing was ever written to these bytes of the file, as its
     /// drive tells without a read: a file made with its whole length has a hole there. True when that
     /// is not known.
@@ -252,12 +265,36 @@ pub struct FileStamp {
 impl FileStamp {
     /// Of an open file. Reads nothing from it.
     pub fn of(file: &std::fs::File) -> Option<Self> {
-        let m = file.metadata().ok()?;
-        Some(Self {
-            len: m.len(),
-            modified: m.modified().ok(),
-        })
+        Some(Self::of_metadata(&file.metadata().ok()?))
     }
+}
+
+impl FileStamp {
+    /// Of a file that was looked at by its path.
+    pub fn of_metadata(m: &std::fs::Metadata) -> Self {
+        Self { len: m.len(), modified: m.modified().ok() }
+    }
+}
+
+/// See [`TorrentStorage::look_on_disk`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct OnDisk {
+    /// As [`TorrentStorage::length_on_disk`] says it.
+    pub length: u64,
+    /// Of the file as it lies there: of one deleted but for its ends (`kept`), the small file with
+    /// them. None: the storage cannot tell.
+    pub stamp: Option<FileStamp>,
+}
+
+/// See [`TorrentStorage::file_place`]. The number is saved, so how it is made never changes (FNV-1a).
+pub fn place_number(folder: &Path, name: &Path) -> u64 {
+    let mut number = 0xcbf2_9ce4_8422_2325_u64;
+    let mut add = |byte: u8| number = (number ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3);
+    folder.as_os_str().as_encoded_bytes().iter().for_each(|b| add(*b));
+    // No path has it: a folder and a name are never taken for another pair.
+    add(0);
+    name.as_os_str().as_encoded_bytes().iter().for_each(|b| add(*b));
+    number
 }
 
 /// `std::fs::metadata` as [`TorrentStorage::length_on_disk`] answers it for one path: a regular
@@ -327,6 +364,14 @@ impl<U: TorrentStorage + ?Sized> TorrentStorage for Box<U> {
 
     fn length_on_disk(&self, file_id: usize) -> anyhow::Result<Option<u64>> {
         (**self).length_on_disk(file_id)
+    }
+
+    fn look_on_disk(&self, file_id: usize) -> anyhow::Result<Option<OnDisk>> {
+        (**self).look_on_disk(file_id)
+    }
+
+    fn file_place(&self, file_id: usize) -> u64 {
+        (**self).file_place(file_id)
     }
 
     fn is_written(&self, file_id: usize, bytes: Range<u64>) -> bool {

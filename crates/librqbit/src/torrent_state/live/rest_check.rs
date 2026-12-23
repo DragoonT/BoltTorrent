@@ -157,6 +157,7 @@ impl TorrentStateLive {
                     info_hash = ?self.shared.info_hash,
                     "the saved progress does not fit the files: reading all it did not know better"
                 );
+                self.shared.distrust_hashed();
                 self.settle_borders(true).await?;
                 let mut g = self.lock_write("claims_failed");
                 g.get_pieces_mut()?.claims_failed();
@@ -243,8 +244,14 @@ impl TorrentStateLive {
         if !self.files_there(piece)? {
             return Ok(false);
         }
+        let files_before = self.shared.hashed.before_read(&*self.files, piece);
         match self.file_ops().check_piece(piece) {
-            Ok(whole) => Ok(whole),
+            Ok(whole) => {
+                if whole {
+                    self.shared.hashed.matched(&*self.files, files_before);
+                }
+                Ok(whole)
+            }
             Err(e) => {
                 self.files_there(piece)?;
                 // As the full check: what cannot be read is downloaded again.
@@ -396,7 +403,7 @@ impl TorrentStateLive {
             .block_in_place_with_semaphore(|| {
                 let chosen = (0..self.metadata.file_infos.len())
                     .filter(|idx| chosen.as_ref().is_none_or(|c| c.contains(idx)));
-                size_chosen_files(&self.shared, &self.metadata, &*self.files, chosen);
+                size_chosen_files(&self.shared, &self.metadata, &*self.files, chosen, None);
             })
             .await;
         if self.is_finished() {

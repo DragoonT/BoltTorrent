@@ -360,6 +360,7 @@ impl Shared {
             let layout = self.layouts.lock().get(hash).cloned();
             // Taken now: no other move, rename, check or removal while the files go.
             self.moving.lock().insert(hash.to_owned(), job.to.clone());
+            self.forget_hashed(hash);
             (seed, meta, layout)
         };
         // By either name: out of its session a file not complete goes by the name it has.
@@ -421,6 +422,8 @@ impl Shared {
                 return Err(e);
             }
         };
+        // Issue #72: what was hashed for a peer while they went is of files that are elsewhere now.
+        self.forget_hashed(hash);
         let saved = match copied {
             Ok(_) => {
                 let _guard = self.op_lock.lock().await;

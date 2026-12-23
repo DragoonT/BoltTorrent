@@ -233,6 +233,7 @@ impl Shared {
                     .await
                     .context("Could not stop the download to move it. Try again")?;
             }
+            self.forget_hashed(hash);
             self.telemetry.lock().observed.remove(hash);
             self.seed_errors.lock().remove(hash);
             // The old layout points at the source, even if the session stopped earlier.

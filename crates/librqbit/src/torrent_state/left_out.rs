@@ -91,7 +91,7 @@ pub(crate) struct LeftOut<'a> {
     pub(crate) lengths: &'a Lengths,
     pub(crate) files: &'a [FileInfo],
     pub(crate) chosen: Option<&'a [usize]>,
-    /// By file; None for one that is on no disk (`on_disk::lengths_now`).
+    /// By file; None for one that is on no disk (`on_disk::look_now`).
     pub(crate) on_disk: &'a [Option<u64>],
 }
 

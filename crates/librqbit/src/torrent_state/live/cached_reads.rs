@@ -122,6 +122,7 @@ impl TorrentStateLive {
     /// takes no lock of the cache.
     pub(super) fn on_piece_write(&self, piece: ValidPieceIndex) {
         self.cached.move_on(piece);
+        self.shared.hashed.forget_piece(&*self.files, piece);
     }
 
     /// The files under these bytes as the storage sees them now. Nothing while the torrent

@@ -29,6 +29,7 @@ const MAX_FASTRESUME_CHECKS: usize = 64;
 use super::{
     ManagedTorrentShared, TorrentMetadata,
     check_progress::CheckProgress,
+    hashed::Mark,
     known_first::{FullCheckWaits, Look, NothingKnown},
     left_out::{LeftOut, SavedBorders},
     on_disk,
@@ -223,17 +224,38 @@ impl TorrentStateInitializing {
     }
 
     /// BoltTorrent (issue #32): the pieces with a byte on no disk now, looked at file by file
-    /// (`TorrentStorage::length_on_disk`), and the length of each file there. The last answer is
-    /// false when the disk did not say about each. Nothing is read.
-    fn missing_on_disk(&self) -> (BF, Vec<Option<u64>>, bool) {
+    /// (`TorrentStorage::look_on_disk`), and what was found of each file. Nothing is read.
+    fn missing_on_disk(&self) -> (BF, on_disk::Looked) {
         let files = &self.metadata.file_infos;
-        let (on_disk, all_asked) = self
+        let looked = self
             .shared
             .spawner
-            .block_in_place(|| on_disk::lengths_now(&*self.files, files));
-        let mut missing = on_disk::missing_pieces(self.metadata.lengths(), files, &on_disk);
+            .block_in_place(|| on_disk::look_now(&*self.files, files));
+        let mut missing = on_disk::missing_pieces(self.metadata.lengths(), files, &looked.lengths);
         on_disk::mark_gone(&mut missing, self.metadata.lengths(), files, &*self.files);
-        (missing, on_disk, all_asked)
+        (missing, looked)
+    }
+
+    /// Issue #72: what is known of the pieces hashed so far. `all_read`: this check has read every
+    /// file, and they were so when it began. True when that is to be saved.
+    async fn note_hashed(
+        &self,
+        bitv_factory: &Arc<dyn BitVFactory>,
+        have: &BitSlice<u8, Msb0>,
+        all_read: Option<&[Option<Mark>]>,
+    ) -> bool {
+        let (hashed, flusher) = (&self.shared.hashed, self.files.data_flusher());
+        let Some(before) = all_read else {
+            let saved = (bitv_factory.clone(), self.shared.info_hash);
+            hashed.sleep(&self.metadata, flusher, saved);
+            return false;
+        };
+        hashed.begin(&self.metadata, flusher);
+        self.shared
+            .spawner
+            .block_in_place_with_semaphore(|| hashed.all_read(&*self.files, have, before))
+            .await;
+        true
     }
 
     /// Issue #21: whether `have` can be taken for this run with its pieces hashed before upload
@@ -497,6 +519,8 @@ impl TorrentStateInitializing {
                 pieces = bad_borders.len(),
                 "pieces with parts of files left out are damaged: only those are missing"
             );
+            // Issue #72: a hash that does not match says that no other can be relied on.
+            bitv_factory.forget_hashed(self.shared.info_hash);
             for piece in bad_borders {
                 hp.as_slice_mut().set(piece.get_usize(), false);
             }
@@ -567,7 +591,8 @@ impl TorrentStateInitializing {
         let verify_on_upload =
             self.verify_on_upload.swap(false, Ordering::AcqRel) && !self.previously_errored;
         self.nothing_expected.store(false, Ordering::Release);
-        let look = if session.seed_only || self.shared.options.seed_only {
+        let only_seeds = session.seed_only || self.shared.options.seed_only;
+        let look = if only_seeds {
             Look::NotWanted
         } else {
             *self.look.lock()
@@ -579,7 +604,8 @@ impl TorrentStateInitializing {
         // Issue #32: what is on no disk now is missing without a read, whatever a saved
         // bitfield or the caller's look said of it. Asked again here, just before the pieces
         // are counted and the files made: a file that turned up since is read.
-        let (missing, on_disk, all_asked) = self.missing_on_disk();
+        let (missing, looked) = self.missing_on_disk();
+        let on_disk::Looked { lengths: on_disk, stamps, all_asked } = looked;
         // As a read of them would have found (again after a sample that failed starts over).
         let mark_short = || {
             for file in on_disk::short_files(&self.metadata.file_infos, &on_disk) {
@@ -656,6 +682,8 @@ impl TorrentStateInitializing {
             wanted
         };
         let mut read_all = false;
+        // Issue #72: the files as they are before all of them are read.
+        let mut before = Vec::new();
         // It starts without a map: no piece of it is known to have been here or not.
         let mut no_map = false;
         // Issue #62: it was started as a check that reads little or nothing.
@@ -794,6 +822,7 @@ impl TorrentStateInitializing {
                     info!("Doing initial checksum validation, this might take a while...");
                     self.progress.set_phase(CheckPhase::Full);
                     read_all = true;
+                    before = Mark::before_all_read(&*self.files, &stamps);
                     mark_short();
                     let have_pieces = self
                         .shared
@@ -913,6 +942,12 @@ impl TorrentStateInitializing {
             SizeText(hns.selected_bytes)
         );
 
+        // Air reads its files as before: it takes nothing on trust.
+        let save_hashed = !only_seeds && {
+            let have = chunk_tracker.get_have_pieces().as_slice();
+            self.note_hashed(&bitv_factory, have, read_all.then_some(&before)).await
+        };
+
         // Ensure file lengths are correct. While pieces wait for their check only the files with
         // bytes known to be missing get their length: the others stay as they are until then.
         let short: Vec<usize> = on_disk::short_files(&self.metadata.file_infos, &on_disk).collect();
@@ -922,9 +957,12 @@ impl TorrentStateInitializing {
                 let chosen = (0..self.metadata.file_infos.len())
                     .filter(|idx| only_files.as_ref().is_none_or(|v| v.contains(idx)))
                     .filter(|idx| !waits || short.contains(idx));
-                size_chosen_files(&self.shared, &self.metadata, &*self.files, chosen);
+                size_chosen_files(&self.shared, &self.metadata, &*self.files, chosen, Some(&on_disk));
             })
             .await;
+        if save_hashed {
+            self.shared.save_hashed(&bitv_factory).await;
+        }
 
         // Whatever an earlier run of this torrent took on trust is over now.
         self.shared

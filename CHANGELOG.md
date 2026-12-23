@@ -34,6 +34,12 @@ items into the signed update file. -->
 - The text of the Web UI can be smaller or larger, from 90 to 130 %, and in another font: Inter as before, the one of the device, or
   any font installed there. Rows, columns and windows grow with it.
 - BoltTorrent speaks Italian: Settings → General → Language.
+- With “Seed at once, check each piece on its first upload”, or after “Mark as complete”, BoltTorrent now remembers after a
+  restart which pieces it has checked. While a file keeps its place, its size and its modification time, the checked pieces
+  are not read again before they are sent, so a long list on hard disks no longer starts over after each restart or update.
+  Pieces read by a full check or checked as they were downloaded count too. After a pause nothing is read twice either.
+- On Windows the mark that a file came from the internet no longer changes the file's modification time. It stays the time
+  the download was written.
 
 ## 2.8.0 — 2026-12-23
 

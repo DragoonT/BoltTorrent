@@ -20,6 +20,9 @@
 //! to another folder, a change of size, a removal). Every piece taken on trust in this run is then
 //! hashed again before its next upload. A piece downloaded and hashed since is an ordinary one.
 //! What no event tells of (another program writing into a file) is found by the next check.
+//!
+//! A piece that was hashed in an earlier run, or before a pause, need not be read again when every
+//! file it lies in is as it was then (issue #72, `hashed`): [`UploadGate::hashed_before`].
 
 use std::{
     collections::HashSet,
@@ -308,6 +311,21 @@ impl UploadGate {
         drop(state);
         self.tell_all();
         current
+    }
+
+    /// Asked before the files are looked at for [`Self::hashed_before`].
+    pub(crate) fn generation(&self) -> u64 {
+        self.state.lock().generation
+    }
+
+    /// BoltTorrent (issue #72): the piece was hashed before, and its files are as they were then. It
+    /// needs no hash, unless trust was withdrawn since `generation`, or somebody is at it.
+    pub(crate) fn hashed_before(&self, piece: u32, generation: u64) {
+        let mut state = self.state.lock();
+        let is_free = !state.busy.contains(&piece) && !state.refused.contains(&piece);
+        if state.generation == generation && is_free {
+            self.clear(&mut state, piece);
+        }
     }
 
     /// The piece is no longer one taken on trust: it was downloaded and checked again.

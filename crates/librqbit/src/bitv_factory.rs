@@ -1,3 +1,5 @@
+use librqbit_core::Id20;
+
 use crate::{
     api::TorrentIdOrHash, bitv::BitV, chunk_tracker::Unread, torrent_state::SavedBorders,
     type_aliases::BF,
@@ -38,6 +40,19 @@ pub trait BitVFactory: Send + Sync {
     async fn store_borders(&self, _id: TorrentIdOrHash, _borders: &SavedBorders) -> anyhow::Result<()> {
         Ok(())
     }
+    /// BoltTorrent (issue #72): the pieces known to be hashed (`torrent_state/hashed.rs`), as
+    /// `store_hashed` got them. They go before the bitfield is replaced (`store_initial_check`,
+    /// `store_unread`) or removed: whoever does that knows of the files what the torrent does not.
+    /// Blocks.
+    fn load_hashed(&self, _hash: Id20) -> anyhow::Result<Option<Vec<u8>>> {
+        Ok(None)
+    }
+    /// On the disk when this returns. None: nothing counts as hashed.
+    async fn store_hashed(&self, _hash: Id20, _saved: Option<Vec<u8>>) -> anyhow::Result<()> {
+        Ok(())
+    }
+    /// The same as None, at once.
+    fn forget_hashed(&self, _hash: Id20) {}
     /// The session ends: returns when every bitfield sent to the disk so far is there.
     async fn finish_flushing(&self) {}
 }

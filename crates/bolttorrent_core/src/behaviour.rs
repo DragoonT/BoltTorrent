@@ -35,7 +35,8 @@ pub struct Behaviour {
     /// uploaded". At a start a download whose saved bitfield fits (its length, and every file it
     /// claims there with exactly its size) seeds at once without a check; each piece is hashed
     /// the first time a peer or a stream wants it, and a piece that fails is never sent: the
-    /// download is checked again in full. Off by default.
+    /// download is checked again in full. A piece that was hashed stays so after a restart while each
+    /// file it lies in has the place, the size and the time it had then (issue #72). Off by default.
     pub verify_on_upload: bool,
     /// Issue #37: how blocks are read from the disk for peers (`librqbit::read_cache`). Off by
     /// default: each request reads its own block, as before. It is one cache for both sessions,
@@ -193,9 +194,28 @@ pub fn zone_identifier(source_url: Option<&str>) -> String {
 /// `Zone.Identifier`). Windows only; a file system without streams (FAT32, exFAT) refuses it.
 #[cfg(windows)]
 pub fn mark_of_the_web(file: &Path, source_url: Option<&str>) -> std::io::Result<()> {
-    let mut stream = file.as_os_str().to_owned();
-    stream.push(":Zone.Identifier");
-    std::fs::write(stream, zone_identifier(source_url))
+    write_zone(file, &zone_identifier(source_url))
+}
+
+/// Writes the stream and leaves the time of the file as it is: by that a finished download is told
+/// again after a restart (issue #72), and the bytes of the file do not change.
+#[cfg(windows)]
+fn write_zone(file: &Path, zone: &str) -> std::io::Result<()> {
+    use std::{io::Write as _, os::windows::io::AsRawHandle as _};
+    use windows_sys::Win32::{Foundation::FILETIME, Storage::FileSystem::SetFileTime};
+    let mut name = file.as_os_str().to_owned();
+    name.push(":Zone.Identifier");
+    // Cut short after the time is held, not when it is opened.
+    let mut stream = std::fs::OpenOptions::new().write(true).create(true).truncate(false).open(name)?;
+    // Windows' word for "what is written through this handle changes no time".
+    let none = FILETIME { dwLowDateTime: u32::MAX, dwHighDateTime: u32::MAX };
+    // SAFETY: the handle is open for as long as `stream` is, and the pointers to what is not set are null.
+    unsafe {
+        // Where it is refused the mark is written all the same.
+        SetFileTime(stream.as_raw_handle(), std::ptr::null(), std::ptr::null(), &none);
+    }
+    stream.set_len(0)?;
+    stream.write_all(zone.as_bytes())
 }
 
 /// Marks `file` as downloaded from the Internet (the extended attribute `com.apple.quarantine`):
@@ -282,12 +302,10 @@ pub fn read_zone_identifier(file: &Path) -> Option<String> {
 /// Gives the copy of a file the mark its original has. A drive without streams keeps none.
 pub(crate) fn copy_zone_identifier(from: &Path, to: &Path) {
     #[cfg(windows)]
-    if let Some(zone) = read_zone_identifier(from) {
-        let mut stream = to.as_os_str().to_owned();
-        stream.push(":Zone.Identifier");
-        if let Err(e) = std::fs::write(stream, zone) {
-            tracing::debug!("No Mark-of-the-Web on {}: {e}", to.display());
-        }
+    if let Some(zone) = read_zone_identifier(from)
+        && let Err(e) = write_zone(to, &zone)
+    {
+        tracing::debug!("No Mark-of-the-Web on {}: {e}", to.display());
     }
     #[cfg(target_os = "macos")]
     if let Some(mark) = read_zone_identifier(from)
@@ -461,11 +479,16 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let file = dir.path().join("movie.mkv");
         std::fs::write(&file, b"data").unwrap();
+        let written = std::fs::metadata(&file).unwrap().modified().unwrap();
+        std::thread::sleep(Duration::from_millis(50));
+        mark_of_the_web(&file, None).unwrap();
         mark_of_the_web(&file, Some("https://example.org/x.torrent")).unwrap();
         let zone = read_zone_identifier(&file).expect("the stream is there");
         assert!(zone.starts_with("[ZoneTransfer]\r\nZoneId=3\r\n"));
         assert!(zone.contains("HostUrl=https://example.org/x.torrent"));
-        // The file itself is untouched.
+        assert_eq!(zone, zone_identifier(Some("https://example.org/x.torrent")), "all of the first is gone");
+        // The file itself is untouched, and so is its time (issue #72).
         assert_eq!(std::fs::read(&file).unwrap(), b"data");
+        assert_eq!(std::fs::metadata(&file).unwrap().modified().unwrap(), written);
     }
 }

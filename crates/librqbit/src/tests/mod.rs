@@ -2,6 +2,7 @@ pub mod test_util;
 
 mod call_back;
 mod disk_queue;
+mod hashed;
 mod i2p;
 mod journal;
 mod peer_rules;

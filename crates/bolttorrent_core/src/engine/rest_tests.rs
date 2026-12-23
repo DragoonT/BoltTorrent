@@ -16,6 +16,7 @@ mod chosen;
 mod complete;
 mod dropped;
 mod endings;
+mod hashed;
 mod names;
 
 type Files = Vec<(&'static str, Vec<u8>)>;
