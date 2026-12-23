@@ -503,7 +503,9 @@ mod tests {
         add(&mut keys, NET);
         add(&mut keys, WEB);
         keys.sort();
-        let told: Vec<String> = preferences(&state).into_iter().map(|(k, _)| k).collect();
+        // In the order they were put in, when a crate built with this one asks serde_json for that.
+        let mut told: Vec<String> = preferences(&state).into_iter().map(|(k, _)| k).collect();
+        told.sort();
         assert_eq!(keys, told);
     }
 }
