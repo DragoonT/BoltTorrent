@@ -52,6 +52,23 @@ codegen-units = 4
 strip = true
 opt-level = 3
 
+# The window's own crates and the services for size: they build trees of elements, thousands of calls that run
+# once a frame each, and answer commands. The window's crates alone take 24 MB of 119 off, and a frame of a list
+# of five thousand costs some 18 % more. The engine, the hashing, the codecs and GPUI itself (layout, text, painting) stay at 3.
+# Of what else was tried: one codegen unit takes about 4 % off for more than twice the build, "z" 3 % more than "s".
+[profile.release.package.bolttorrent-desktop]
+opt-level = "s"
+[profile.release.package.gpui-base]
+opt-level = "s"
+[profile.release.package.gpui-component]
+opt-level = "s"
+[profile.release.package.gpui-kit]
+opt-level = "s"
+[profile.release.package.bolttorrent-services]
+opt-level = "s"
+[profile.release.package.bolttorrent]
+opt-level = "s"
+
 # What tools\deploy.ps1 and tools\mac-deploy.ps1 build for the owner's own copies: release without LTO
 # across crates, in more parts and incremental, so that a change builds again in a fraction of the time.
 # What people download is still built with release (.github\workflows\release.yml).
