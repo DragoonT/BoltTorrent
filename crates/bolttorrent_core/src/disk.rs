@@ -78,6 +78,18 @@ impl Place {
         self.folder.join(&self.rel)
     }
 
+    /// `path` is `full()`, letter for letter. No path is put together for it: every file of every
+    /// download is asked each second.
+    fn is_full(&self, path: &Path) -> bool {
+        let of = |p: &Path| p.as_os_str().as_encoded_bytes().len();
+        let bytes = path.as_os_str().as_encoded_bytes();
+        let (folder, rel) = (self.folder.as_os_str(), self.rel.as_os_str());
+        bytes.len() == of(&self.folder) + 1 + of(&self.rel)
+            && bytes.starts_with(folder.as_encoded_bytes())
+            && bytes[folder.len()] == std::path::MAIN_SEPARATOR as u8
+            && bytes.ends_with(rel.as_encoded_bytes())
+    }
+
     /// It lies in qBittorrent's folder `.unwanted` (issue #54), which may still look for it by the
     /// name it has.
     fn is_aside(&self) -> bool {
@@ -584,9 +596,13 @@ impl DiskLayout {
             let Some(&have) = progress.get(index).filter(|_| !keep(index)) else {
                 continue;
             };
+            let unfinished = ext && have < place.length;
+            if !unfinished && place.is_full(current) {
+                continue;
+            }
             // In its own folder: a file kept elsewhere for now is never pulled back by a rename.
             let full = place.full();
-            let wanted = if ext && have < place.length {
+            let wanted = if unfinished {
                 with_incomplete_ext(&full, &suffix)
             } else {
                 full
