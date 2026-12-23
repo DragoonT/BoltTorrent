@@ -456,13 +456,22 @@ impl<'a> Json<'a> {
     }
 
     fn with_bool(&self, k: &'static str, set: impl FnOnce(bool)) -> Taken {
-        self.bool(k).map_or(Ok(()), |v| Ok(set(v)))
+        if let Some(v) = self.bool(k) {
+            set(v);
+        }
+        Ok(())
     }
     fn with_i64(&self, k: &'static str, set: impl FnOnce(i64)) -> Taken {
-        self.i64(k).map_or(Ok(()), |v| Ok(set(v)))
+        if let Some(v) = self.i64(k) {
+            set(v);
+        }
+        Ok(())
     }
     fn with_str(&self, k: &'static str, set: impl FnOnce(&str)) -> Taken {
-        self.str(k).map_or(Ok(()), |v| Ok(set(&v)))
+        if let Some(v) = self.str(k) {
+            set(&v);
+        }
+        Ok(())
     }
 }
 

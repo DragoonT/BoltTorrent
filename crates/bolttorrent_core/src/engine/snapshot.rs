@@ -474,7 +474,7 @@ fn row_in_session(
         row.eta_secs = live.time_remaining.as_ref().map(|eta| eta.as_secs());
         row.peers_connected = live.snapshot.peer_stats.live;
         if !seed.paused {
-            row.peers = snapshot_peers(&handle, previous, samples);
+            row.peers = snapshot_peers(handle, previous, samples);
         }
         if let Some(l) = handle.live() {
             let copies = l.piece_availability();
