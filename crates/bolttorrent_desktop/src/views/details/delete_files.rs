@@ -6,9 +6,8 @@ use std::{cell::Cell, collections::HashSet, path::PathBuf, rc::Rc};
 
 use gpui_kit::{
     AnyElement, AsyncApp, ClipboardItem, Context, Div, FocusHandle, InteractiveElement as _,
-    IntoElement, KeyDownEvent, MouseButton, MouseDownEvent, ParentElement as _, Pixels, Point,
-    StatefulInteractiveElement as _, Styled as _, WeakEntity, Window, anchored, deferred, div,
-    point, px,
+    MouseDownEvent, ParentElement as _, Pixels, Point, StatefulInteractiveElement as _, Styled as _,
+    WeakEntity, Window, div, px,
 };
 
 use crate::views::after::After as _;
@@ -252,7 +251,6 @@ impl DetailsView {
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
         let menu = self.extra.file_menu.as_ref()?;
-        let vp = window.viewport_size();
         let item = |id: &'static str, label: &str| {
             ui::popup_item(id, label, false, true, p).debug_selector(move || id.into())
         };
@@ -312,51 +310,11 @@ impl DetailsView {
                 ));
             }
         }
-        if !menu.focused.replace(true) {
-            let f = menu.focus.clone();
-            cx.defer_in(window, move |_, window, cx| window.focus(&f, cx));
-        }
-        let card = card
-            .track_focus(&menu.focus)
-            .on_action(cx.listener(|this, _: &crate::app::CloseTop, window, cx| {
-                this.esc_file_menu(window, cx)
-            }))
-            .on_key_down(cx.listener(|this, e: &KeyDownEvent, window, cx| {
-                if e.keystroke.key == "escape" {
-                    cx.stop_propagation();
-                    this.esc_file_menu(window, cx);
-                }
-            }));
-        let close = |button| {
-            (button, cx.listener(|this: &mut Self, _: &MouseDownEvent, _, cx| {
-                this.close_file_menu(cx);
-            }))
+        let menu = (menu.at, &menu.focus, &menu.focused);
+        let close = |this: &mut Self, cx: &mut Context<Self>| {
+            this.close_file_menu(cx);
         };
-        let (left, right) = (close(MouseButton::Left), close(MouseButton::Right));
-        let smoke = div()
-            .id("file-menu-smoke")
-            .occlude()
-            .w(vp.width)
-            .h(vp.height)
-            .on_mouse_down(left.0, left.1)
-            .on_mouse_down(right.0, right.1);
-        Some(
-            div()
-                .child(
-                    deferred(anchored().position(point(px(0.), px(0.))).child(smoke))
-                        .with_priority(2),
-                )
-                .child(
-                    deferred(
-                        anchored()
-                            .position(menu.at)
-                            .snap_to_window_with_margin(px(4.))
-                            .child(card),
-                    )
-                    .with_priority(3),
-                )
-                .into_any_element(),
-        )
+        Some(ui::menu_at("file-menu", menu, card, Self::esc_file_menu, close, window, cx))
     }
 
     /// Beside Apply: files unticked now, with data on the disk, stay there unless they are deleted

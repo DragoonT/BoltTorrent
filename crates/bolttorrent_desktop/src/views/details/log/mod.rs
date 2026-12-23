@@ -10,18 +10,14 @@
 
 mod words;
 
-use std::{
-    collections::BTreeSet,
-    sync::Arc,
-    time::Duration,
-};
+use std::{collections::BTreeSet, sync::Arc, time::Duration};
 
 use chrono::NaiveDate;
 use gpui_kit::{
     AnyElement, AsyncApp, ClickEvent, ClipboardItem, Context, FocusHandle, FontWeight, Hsla,
     InteractiveElement as _, IntoElement, KeyDownEvent, MouseButton, MouseDownEvent,
     ParentElement as _, Pixels, Point, SharedString, StatefulInteractiveElement as _, Styled as _,
-    Task, WeakEntity, Window, anchored, deferred, div, point, prelude::FluentBuilder as _, px,
+    Task, WeakEntity, Window, div, point, prelude::FluentBuilder as _, px,
 };
 
 use crate::{
@@ -881,7 +877,6 @@ impl DetailsView {
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
         let menu = self.log.menu.as_ref()?;
-        let vp = window.viewport_size();
         let item = |id: &'static str, label: String| {
             ui::popup_item(id, &label, false, true, p).debug_selector(move || id.to_owned())
         };
@@ -908,53 +903,14 @@ impl DetailsView {
                     .on_click(cx.listener(move |this, _, _, cx| this.open_peer_log(peer.clone(), cx))),
             );
         }
-        // Esc: the window's CloseTop where it binds one, else the key itself.
-        if !menu.focused.replace(true) {
-            let f = menu.focus.clone();
-            cx.defer_in(window, move |_, window, cx| window.focus(&f, cx));
-        }
-        let card = card
-            .track_focus(&menu.focus)
-            .on_action(cx.listener(|this, _: &crate::app::CloseTop, window, cx| {
-                this.esc_log(window, cx);
-            }))
-            .on_key_down(cx.listener(|this, e: &KeyDownEvent, window, cx| {
-                if e.keystroke.key == "escape" {
-                    cx.stop_propagation();
-                    this.esc_log(window, cx);
-                }
-            }));
-        let close = |this: &mut Self, _: &MouseDownEvent, _: &mut Window, cx: &mut Context<Self>| {
+        let close = |this: &mut Self, cx: &mut Context<Self>| {
             this.log.menu = None;
             cx.notify();
         };
-        Some(
-            div()
-                .child(
-                    deferred(
-                        anchored().position(point(px(0.), px(0.))).child(
-                            div()
-                                .id("log-menu-smoke")
-                                .occlude()
-                                .w(vp.width)
-                                .h(vp.height)
-                                .on_mouse_down(MouseButton::Left, cx.listener(close))
-                                .on_mouse_down(MouseButton::Right, cx.listener(close)),
-                        ),
-                    )
-                    .with_priority(2),
-                )
-                .child(
-                    deferred(
-                        anchored()
-                            .position(menu.at)
-                            .snap_to_window_with_margin(px(4.))
-                            .child(card),
-                    )
-                    .with_priority(3),
-                )
-                .into_any_element(),
-        )
+        let esc = |this: &mut Self, window: &mut Window, cx: &mut Context<Self>| {
+            this.esc_log(window, cx);
+        };
+        Some(ui::menu_at("log-menu", (menu.at, &menu.focus, &menu.focused), card, esc, close, window, cx))
     }
 }
 

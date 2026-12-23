@@ -5,10 +5,9 @@
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::{
     AnyElement, App, AppContext as _, AsyncApp, ClipboardItem, Context, Entity, FocusHandle,
-    Focusable as _, Hsla,
-    InteractiveElement as _, IntoElement, MouseButton, ParentElement as _, Pixels, Point,
-    SharedString, StatefulInteractiveElement as _, Styled as _, WeakEntity, Window, anchored,
-    deferred, div, point, prelude::FluentBuilder as _, px,
+    Focusable as _, Hsla, InteractiveElement as _, IntoElement, ParentElement as _, Pixels, Point,
+    SharedString, StatefulInteractiveElement as _, Styled as _, WeakEntity, Window, div,
+    prelude::FluentBuilder as _, px,
 };
 
 use std::sync::Arc;
@@ -302,7 +301,6 @@ impl DetailsView {
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
         let menu = self.extra.menu.as_ref()?;
-        let vp = window.viewport_size();
         let addr = menu.addr.clone();
         // An I2P peer: its b32 address (the short form is shown as its "host"), no IP to ban.
         let i2p = addr.ends_with(".b32.i2p");
@@ -381,60 +379,11 @@ impl DetailsView {
                 })),
             )
         });
-        // Esc: the window's CloseTop where the window binds it, else the key itself (a details
-        // window has no CloseTop of its own).
-        if !menu.focused.replace(true) {
-            let f = menu.focus.clone();
-            cx.defer_in(window, move |_, window, cx| window.focus(&f, cx));
-        }
-        let card = card
-            .track_focus(&menu.focus)
-            .on_action(cx.listener(|this, _: &crate::app::CloseTop, window, cx| {
-                this.esc_peer_menu(window, cx)
-            }))
-            .on_key_down(cx.listener(|this, e: &gpui_kit::KeyDownEvent, window, cx| {
-                if e.keystroke.key == "escape" {
-                    cx.stop_propagation();
-                    this.esc_peer_menu(window, cx);
-                }
-            }));
         let close = |this: &mut Self, cx: &mut Context<Self>| {
             this.extra.menu = None;
             cx.notify();
         };
-        Some(
-            div()
-                .child(
-                    deferred(
-                        anchored().position(point(px(0.), px(0.))).child(
-                            div()
-                                .id("peer-menu-smoke")
-                                .occlude()
-                                .w(vp.width)
-                                .h(vp.height)
-                                .on_mouse_down(
-                                    MouseButton::Left,
-                                    cx.listener(move |this, _, _, cx| close(this, cx)),
-                                )
-                                .on_mouse_down(
-                                    MouseButton::Right,
-                                    cx.listener(move |this, _, _, cx| close(this, cx)),
-                                ),
-                        ),
-                    )
-                    .with_priority(2),
-                )
-                .child(
-                    deferred(
-                        anchored()
-                            .position(menu.at)
-                            .snap_to_window_with_margin(px(4.))
-                            .child(card),
-                    )
-                    .with_priority(3),
-                )
-                .into_any_element(),
-        )
+        Some(ui::menu_at("peer-menu", (menu.at, &menu.focus, &menu.focused), card, Self::esc_peer_menu, close, window, cx))
     }
 
     // ---- availability ---------------------------------------------------------------------------

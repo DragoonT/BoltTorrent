@@ -2,11 +2,15 @@
 //! variants, `.ibtn`, `.chk`, `.seg`, `.select`, `.input`, the `h4` headings and the `.dt-kv`
 //! list. (The list column has its own copies of a few of these; they are private to it.)
 
+use std::cell::Cell;
+
+use super::DetailsView;
 use crate::theme::{KeyStop as _, Words as _};
 use gpui_kit::component::input::{Input, InputState, Textarea, TextareaState};
 use gpui_kit::{
-    AnyElement, Div, Entity, FontWeight, Hsla, InteractiveElement as _, ParentElement as _,
-    SharedString, Stateful, StatefulInteractiveElement as _, Styled as _, div,
+    AnyElement, Context, Div, Entity, FocusHandle, FontWeight, Hsla, InteractiveElement as _,
+    IntoElement as _, KeyDownEvent, MouseButton, ParentElement as _, Pixels, Point, SharedString, Stateful,
+    StatefulInteractiveElement as _, Styled as _, Window, anchored, deferred, div, point,
     prelude::FluentBuilder as _, px,
 };
 
@@ -415,4 +419,46 @@ pub fn mix_over(a: Hsla, b: Hsla, p: f32) -> Hsla {
         b: ch(a.b, b.b),
         a: alpha,
     })
+}
+
+/// `card` ([`popup_card`]) as a menu opened by a right click at a point of the window: over everything, with
+/// the focus, so that Esc reaches it wherever it opened (Tablo's panel, the drawer, Classic's pane, a window
+/// of the details' own). `menu`: where it is, its focus, and whether it has taken it. `esc` is what Esc does,
+/// `close` what a press beside it does.
+pub fn menu_at(
+    id: &'static str,
+    (at, focus, focused): (Point<Pixels>, &FocusHandle, &Cell<bool>),
+    card: Stateful<Div>,
+    esc: fn(&mut DetailsView, &mut Window, &mut Context<DetailsView>),
+    close: fn(&mut DetailsView, &mut Context<DetailsView>),
+    window: &Window,
+    cx: &mut Context<DetailsView>,
+) -> AnyElement {
+    if !focused.replace(true) {
+        let f = focus.clone();
+        cx.defer_in(window, move |_, window, cx| window.focus(&f, cx));
+    }
+    // Esc comes as the window's CloseTop where it binds one, else as the key itself.
+    let card = card
+        .track_focus(focus)
+        .on_action(cx.listener(move |this, _: &crate::app::CloseTop, window, cx| esc(this, window, cx)))
+        .on_key_down(cx.listener(move |this, e: &KeyDownEvent, window, cx| {
+            if e.keystroke.key == "escape" {
+                cx.stop_propagation();
+                esc(this, window, cx);
+            }
+        }));
+    let vp = window.viewport_size();
+    let smoke = div()
+        .id(SharedString::from(format!("{id}-smoke")))
+        .occlude()
+        .w(vp.width)
+        .h(vp.height)
+        .on_mouse_down(MouseButton::Left, cx.listener(move |this, _, _, cx| close(this, cx)))
+        .on_mouse_down(MouseButton::Right, cx.listener(move |this, _, _, cx| close(this, cx)));
+    let card = anchored().position(at).snap_to_window_with_margin(px(4.)).child(card);
+    div()
+        .child(deferred(anchored().position(point(px(0.), px(0.))).child(smoke)).with_priority(2))
+        .child(deferred(card).with_priority(3))
+        .into_any_element()
 }

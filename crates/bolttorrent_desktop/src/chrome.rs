@@ -277,8 +277,8 @@ mod tests {
     #[test]
     fn views_ask_for_their_own_room() {
         const WHOLE: &[&str] = &[
-            "chrome.rs", "comment.rs", "delete_files.rs", "log/mod.rs", "details/inputs.rs",
-            "peer_extra.rs", "names.rs", "list/mod.rs", "classic/pops.rs", "dialogs/mod.rs",
+            "chrome.rs", "details/ui.rs", "details/inputs.rs",
+            "names.rs", "list/mod.rs", "classic/pops.rs", "dialogs/mod.rs",
         ];
         fn walk(dir: &std::path::Path, found: &mut Vec<String>) {
             for entry in std::fs::read_dir(dir).unwrap() {
