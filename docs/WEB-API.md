@@ -26,8 +26,9 @@ Both the Web UI and the local API are off until you switch them on, in **Setting
 - After 5 wrong passwords in a row an address is banned for an hour. Both numbers are settings
 - The page has the two looks of the program's window: **Classic**, a table as in qBittorrent, opens first, **Tablo** is one
   button away. The browser remembers which. Light or dark follows the device, the colours are the themes chosen in the window,
-  until you choose others under **Appearance** in the page's **Settings**. That choice is kept in the browser: a phone and a computer
-  can look different. On a phone the main buttons are at the bottom, and holding a torrent begins to select several
+  until you choose others under **Appearance** in the page's **Settings**. The size of the text (90 to 130 %) and its font are chosen
+  there too: BoltTorrent's own, the device's, or any other that is installed on the device, by its name. All of it is kept in the
+  browser: a phone and a computer can look different. On a phone the main buttons are at the bottom, and holding a torrent begins to select several
 - In a torrent's details, **Trackers** adds trackers, changes an address and removes one. To give trackers to several torrents, select
   them and choose **Add trackers…** in the menu. An address is shown without your personal key until you change it. For new downloads the page's **Settings** have a list of
   their own, **Add these trackers to new downloads**

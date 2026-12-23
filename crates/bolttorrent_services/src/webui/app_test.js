@@ -70,6 +70,8 @@ class Element extends Node {
   contains(n) { for (let e = n; e; e = e.parent) if (e === this) return true; return false; }
   getBoundingClientRect() { return { top: 0, left: 0, right: 100, bottom: 30, width: 100, height: 30 }; }
   focus() { if (this.isConnected) this.doc.activeElement = this; }
+  // The fonts of this device: a word is as wide in every other one as in the font that stands in.
+  getContext() { return { font: "", measureText() { return { width: /"(Verdana|Georgia)"/.test(this.font) ? 7 : this.font.endsWith("serif") ? 5 : 6 }; } }; }
   blur() {} select() {} scrollIntoView() {} setPointerCapture() {} showPopover() {}
   showModal() { this.attrs.open = ""; }
   close() { delete this.attrs.open; }
@@ -261,7 +263,7 @@ const checks = {
       }
       lang = "zz"; layout(); S.server.connection_status = "firewalled"; S.server.dl_rate_limit = 5000`);
       // Not words, and the names the server gave (`page`).
-      const names = ["udp://tracker.example.org:1337/announce", "BoltTorrent", "IP", "DHT:", "UPnP, NAT-PMP", "films", "tv", "a", "b", "c", "10.0.0.2:8080", "Esc", "Delete"];
+      const names = ["Verdana", "udp://tracker.example.org:1337/announce", "BoltTorrent", "IP", "DHT:", "UPnP, NAT-PMP", "films", "tv", "a", "b", "c", "10.0.0.2:8080", "Esc", "Delete"];
       const looked = (where) => {
         // A date's own words come from the browser, in the language it is given.
         const texts = (e) => (e instanceof Text ? [e.text] : [e.attrs.placeholder, e.attrs.title, e.attrs["aria-label"], e.attrs["data-tip"], ...e.kids.flatMap(texts)]);
@@ -868,6 +870,47 @@ const checks = {
     // Lemon does not read on a light ground: it goes on a dark button, as in the window.
     assert.deepEqual(of(await at({ light: true, stored: { "bt-look": "tablo" } })), ["tablo", "chalk", "#161a22", "#e4f21a"]);
     assert.deepEqual(of(await at({ look: { tablo_dark: "no such" }, stored: { "bt-look": "tablo" } })), ["tablo", "night", undefined, undefined]);
+  },
+
+  // Issue #70: so are the size and the font of the text.
+  async "the text has a size and a font of this browser"() {
+    const css = (p, k) => p.html.style[k], open = async (more) => { const p = page(three(), more); await p.settle(); await p.click("Settings"); return p; };
+    const p = await open({}), d = p.dialog(), before = p.calls.length;
+    assert.deepEqual([css(p, "--k"), css(p, "--tr"), css(p, "--sans"), p.js("tall(S.all[0])")], ["1", "34px", undefined, 34]);
+    const sizes = d.querySelectorAll('[role="radiogroup"]').find((g) => g.attrs["aria-label"] === "Text size").querySelectorAll("button");
+    assert.deepEqual(sizes.map((b) => nb(b.textContent)), ["90 %", "100 %", "110 %", "120 %", "130 %"]);
+    await fire(sizes[4], "click"); await p.settle();
+    // The rows are as high for the style as for the count of those in sight.
+    assert.deepEqual([css(p, "--k"), css(p, "--tr"), p.js("tall(S.all[0])"), p.stored.get("bt-size")], ["1.3", "44px", 44, "130"]);
+    assert.equal(p.dialog(), d, "the settings stay open");
+    assert.equal(p.html.attrs["data-fit"], "1340 1240", "a window of 1400 has room for as much as one of 1077");
+    await fire(sizes[1], "click"); await p.settle();
+    assert.deepEqual([css(p, "--k"), p.html.attrs["data-fit"], p.stored.get("bt-size")], ["1", "", ""]);
+
+    const kind = d.querySelectorAll("select").at(-1), name = d.querySelectorAll("input").find((i) => i.attrs["aria-label"] === "Name of the font"), row = name.closest(".opt");
+    const pick = async (v) => { kind.value = v; await fire(kind, "change"); await p.settle(); }, type = async (v) => { name.value = v; await fire(name, "input"); await fire(name, "change"); await p.settle(); };
+    assert.ok(row.hidden);
+    await pick("device");
+    assert.match(css(p, "--sans"), /^system-ui/);
+    await pick("name");
+    assert.ok(!row.hidden);
+    assert.match(css(p, "--sans"), /^system-ui/, "nothing changes before there is a name");
+    // What is not on this device, or is more than a name, is not taken.
+    for (const v of ["No Such Font", '"; } body { display: none', "Verdana, serif", "url(x)", "Verdana\\", "x".repeat(99)]) {
+      await type(v);
+      assert.match(row.textContent, /no font with that name/, v);
+      assert.match(css(p, "--sans"), /^system-ui/, v);
+    }
+    await type(" Verdana ");
+    assert.doesNotMatch(row.textContent, /no font with that name/);
+    for (const k of ["--sans", "--display"]) assert.match(css(p, k), /^"Verdana", system-ui/);
+    assert.equal(p.stored.get("bt-font"), "name:Verdana");
+    assert.equal(p.calls.length, before, "it is this browser's own");
+
+    const kept = await open({ stored: { "bt-font": "name:Georgia", "bt-size": "90" } });
+    assert.deepEqual([css(kept, "--k"), css(kept, "--sans").split(",")[0]], ["0.9", '"Georgia"']);
+    await fire(kept.dialog().querySelectorAll("select").at(-1), "change");
+    for (const bad of ['name:"; } body {', "name:", "Verdana", "name:a;b"]) { const q = await open({ stored: { "bt-font": bad, "bt-size": "900" } }); assert.deepEqual([css(q, "--sans"), css(q, "--k")], [undefined, "1"], bad); }
   },
 
   // Issue #70: the theme is chosen on the page too, for this browser, and nothing of it goes to the server.

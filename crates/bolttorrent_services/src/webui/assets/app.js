@@ -346,7 +346,7 @@ function addDialog(text, given) {
     el("div", { class: "drop" }, icon("file-plus", 26), el("div", { class: "grow" }, el("b", {}, t("dropHere")), names), btn(t("chooseTorrent"), "folder-open", () => pick.click()), pick),
     el("div", { class: "box" }, icon("folder", 20), el("div", { class: "grow" }, el("b", { class: "cut", title: usual }, usual), el("div", { class: "t2" }, t("sizeFree", { size: size(S.server.free_space_on_disk) }))), btn(t("change"), null, (e) => { e.currentTarget.parentNode.replaceWith(folder); folder.querySelector("input").select(); })),
     el("details", { class: "more" }, el("summary", { class: "press" }, icon("chevron-right", 15), t("moreOptions"), rest), el("div", {}, el("div", { class: "lab" }, el("span", {}, t("category")), cat), stopped, seq, skip))],
-  (close) => [cancel(close), go], { go: async () => {
+  (close) => [cancel(close), go], { wide: "576px", go: async () => {
     const n = files.length + lines(), path = folder.querySelector("input").value.trim(), fd = new FormData();
     if (!n) return false;
     if (links.value.trim()) fd.append("urls", links.value.trim());
@@ -418,10 +418,42 @@ const opt = (word, hint, control, tag = "div") => el(tag, { class: "opt" }, el("
 
 // How the page looks in this browser. Nothing here goes to the server, and all of it shows at once.
 function dress() { paint(); if (V.nav) { V.nav.dataset.of = ""; side(); } }
+// After another size or font everything that was measured is measured again.
+function refit() {
+  paint();
+  if (!V.shell) return;
+  fitted = ""; L.kind = ""; render(true); chips(true);
+  if (document.fonts) document.fonts.ready.then(() => { if (V.shell) chips(true); });
+}
+const FONTS = ["Arial", "Atkinson Hyperlegible", "Calibri", "Cantarell", "Comic Sans MS", "DejaVu Sans", "Georgia", "Helvetica Neue", "Noto Sans", "OpenDyslexic", "Roboto", "Segoe UI", "Tahoma", "Times New Roman", "Trebuchet MS", "Ubuntu", "Verdana"];
+function textRows() {
+  const size = radios(t("textSize"), "seg words", SIZES.map((n) => [String(n), pct(n / 100)]), String(Math.round(scale() * 100)), (v) => {
+    // The rows above grow too: the buttons stay under the hand that goes for the next one.
+    const box = size.closest(".dbody"), top = size.getBoundingClientRect().top;
+    prefer("size", v === "100" ? "" : v); refit();
+    if (box) box.scrollTop += size.getBoundingClientRect().top - top;
+  });
+  const say = el("small", {}, t("fontNameHint")), names = el("datalist", { id: "fonts" }, FONTS.filter(fontHere).map((f) => el("option", { value: f }))), tell = (w) => { wrongFont(!!w); put(say, w || t("fontNameHint")); say.classList.toggle("red", !!w); };
+  const f = field({ value: fontName(), placeholder: "Verdana", list: "fonts", "aria-label": t("fontName"), enterkeyhint: "done", oninput: () => tell(""), onchange: () => {
+    const v = name.value.trim();
+    if (!v) { name.value = fontName(); return; }
+    if (!fontHere(v)) { tell(t("noFont")); return; }
+    prefer("font", `name:${v}`); refit();
+  } }), name = f.querySelector("input"), wrongFont = (on) => { f.classList.toggle("bad", on); name.setAttribute("aria-invalid", String(on)); };
+  const kind = fontName() ? "name" : mine.font === "device" ? "device" : "", own = opt(t("fontName"), say, [f, names]);
+  own.hidden = kind !== "name";
+  const pick1 = choose([["", t("fontOwn")], ["device", t("fontDevice")], ["name", t("fontOther")]], kind, (e) => {
+    const v = e.target.value;
+    own.hidden = v !== "name";
+    // Another one is not chosen until it has a name.
+    if (v !== "name") { name.value = ""; tell(""); prefer("font", v); refit(); } else if (!touch.matches) name.focus();
+  }, t("font"));
+  return [opt(t("textSize"), "", size), opt(t("font"), "", pick1), own];
+}
 function appearance() {
   const modes = ["dark", "light"], slot = (m) => `${S.look}_${m}`, say = el("small"), back = btn(t("asInApp"), null, () => { for (const m of modes) prefer(slot(m), ""); told1(); groups[isNight() ? 0 : 1].querySelector('[aria-checked="true"]').focus(); });
   // A theme is shown by a small sheet in its own colours, as in the program's settings.
-  const groups = modes.map((m) => radios(t(`${m}Ones`), "pals", PALETTES[S.look][m].map((p) => [p, [el("span", { class: "pic", "data-palette": p }, el("span", {}, el("i"), el("i"), el("i")), el("b"), el("u")), el("span", { class: "nm2" }, el("span", { class: "cut" }, t(`theme-${p}`)), icon("check", 15))]]), themeOf(m), (p) => {
+  const groups = modes.map((m) => radios(t(`${m}Ones`), "pals", PALETTES[S.look][m].map((p) => [p, [el("span", { class: "pic", "data-palette": p }, el("span", {}, el("i"), el("i"), el("i")), el("b"), el("u")), el("span", { class: "nm2" }, el("span", { class: "cut", title: t(`theme-${p}`) }, t(`theme-${p}`)), icon("check", 15))]]), themeOf(m), (p) => {
     prefer(slot(m), p);
     // A dark one picked while the page is light turns it dark: what was chosen is seen.
     if ((m === "dark") !== isNight()) prefer("mode", m);
@@ -462,8 +494,8 @@ async function settingsDialog(at) {
   const user = field({ value: P.web_ui_username || "", "aria-label": t("user"), autocomplete: "username" }), pass = field({ type: "password", autocomplete: "new-password", placeholder: t("newPass"), "aria-label": t("newPass") });
   const part1 = (k, word, ...rows) => el("section", { "data-part": k }, el("h3", {}, word), el("div", { class: "card" }, rows));
   const active = P.max_active_downloads > 0 ? P.max_active_downloads : null;
-  const d = el("dialog", { "aria-label": t("settings"), style: "--w:660px" }, el("div", { "data-pull": "" }, grab(), el("div", { class: "dhead" }, el("h2", { class: "grow" }, t("settings")), ico("x", t("close"), () => dismiss(d), "", 18, "Esc"))), el("div", { class: "dbody sets scroll" },
-    el("section", { "data-part": "look" }, el("h3", {}, t("appearance")), el("p", { class: "t2" }, t("appearanceHint")), el("div", { class: "card" }, phone.matches && opt(t("viewWhich"), t("viewHint"), looks()), appearance())),
+  const d = el("dialog", { "aria-label": t("settings"), style: "--w:calc(660px * max(1, var(--kd)) / var(--kw))" }, el("div", { "data-pull": "" }, grab(), el("div", { class: "dhead" }, el("h2", { class: "grow" }, t("settings")), ico("x", t("close"), () => dismiss(d), "", 18, "Esc"))), el("div", { class: "dbody sets scroll" },
+    el("section", { "data-part": "look" }, el("h3", {}, t("appearance")), el("p", { class: "t2" }, t("appearanceHint")), el("div", { class: "card" }, phone.matches && opt(t("viewWhich"), t("viewHint"), looks()), appearance(), textRows())),
     part1("load", t("downloads"), opt(t("downloadFolder"), t("folderHint"), folder), nums(t("maxActive"), t("othersWait"), { value: active, none: active === null, min: 1, max: 1000, whole: true, keep: async (v) => { if (v) await send({ max_active_downloads: v }); } }),
       nums(t("seedTo"), t("seedToHint"), { value: P.max_ratio_enabled ? P.max_ratio : null, none: true, max: 9999, unit: "×", keep: (v) => send({ max_ratio_enabled: v !== null, max_ratio: v === null ? -1 : v }) }), sw(t("addPaused"), t("addPausedHint"), "add_stopped_enabled")),
     part1("net", t("network"), nums(t("port"), t("portHint"), { value: P.listen_port || null, min: 1, max: 65535, whole: true, keep: (v) => send({ listen_port: v }) }), sw(t("upnp"), "UPnP, NAT-PMP", "upnp"), sw(t("dht"), t("dhtHint"), "dht"), sw(t("lsd"), t("lsdHint"), "lsd"), sw(t("addToNew"), t("addToNewHint"), "add_trackers_enabled", listShown), listRow),
@@ -599,7 +631,7 @@ function side() {
 // ---- the list: only the rows in sight exist, and each is changed where it stands ------------------------------------
 
 const L = { list: [], at: [0], nodes: new Map(), box: null, head: null, tail: null, body: null, cols: [], kind: "" };
-const tall = (x) => (grid() ? 34 : phone.matches ? (bad(x) ? 138 : 88) : 54);
+const tall = (x) => high(grid() ? "tr" : phone.matches ? (bad(x) ? "perr" : "prow") : "row");
 // The order is not touched under the pointer: a row must not leave from below the hand that goes for it.
 function order(force) {
   const l = visible(), now = new Set(l.map((x) => x.hash));
@@ -676,13 +708,14 @@ const LAST = ["added_on", "category", "ratio", "size", "eta"];
 function cols() {
   const l = COLS.slice();
   let need = 210 + l.reduce((n, c) => n + c[3], 0);
-  for (const k of LAST) { if (need <= V.list.clientWidth) break; const i = l.findIndex((c) => c[0] === k); need -= l[i][3]; l.splice(i, 1); }
+  // Large text in a small window: the name goes before the speeds too.
+  for (const k of roomy > 1 ? [...LAST, "upspeed", "dlspeed"] : LAST) { if (need * roomy <= V.list.clientWidth) break; const i = l.findIndex((c) => c[0] === k); need -= l[i][3]; l.splice(i, 1); }
   return l;
 }
 function table() {
   L.cols = cols(); L.head = el("tr", { class: "gap" }); L.tail = el("tr", { class: "gap" }); L.body = el("tbody", {}, L.head, L.tail);
   const by = (k) => { if (S.sort === k) S.back = !S.back; else { S.sort = k; S.back = false; } render(true); $("th.on button", V.list)?.focus({ preventScroll: true }); };
-  return el("div", { class: "rows scroll wide" }, el("table", { class: "table", role: "grid", "aria-multiselectable": "true", "aria-label": t("torrentsWord") }, el("colgroup", {}, L.cols.map(([, , , w]) => el("col", { style: w ? `width:${w}px` : null }))),
+  return el("div", { class: "rows scroll wide" }, el("table", { class: "table", role: "grid", "aria-multiselectable": "true", "aria-label": t("torrentsWord") }, el("colgroup", {}, L.cols.map(([, , , w]) => el("col", { style: w ? `width:${Math.round(w * roomy)}px` : null }))),
     el("thead", {}, el("tr", {}, L.cols.map(([k, word, c]) => el("th", { scope: "col", class: `${c} ${S.sort === k ? "on" : ""}`, "aria-sort": S.sort === k ? (S.back ? "descending" : "ascending") : null }, SORTS[k] ? el("button", { type: "button", onclick: () => by(k) }, el("span", { class: "cut", title: t(word) }, t(word)), S.sort === k && icon(S.back ? "arrow-down" : "arrow-up", 13)) : el("span", { class: "cut", title: t(word) }, t(word)))))), L.body));
 }
 function trow() {
@@ -766,7 +799,7 @@ function rowEvents(list) {
     const k = Math.max(0, Math.min(L.list.length - 1, to)), n = L.list[k];
     if (e.shiftKey) { S.from = S.from || x.hash; const a = L.list.findIndex((o) => o.hash === S.from); S.sel = new Set(L.list.slice(Math.min(a, k), Math.max(a, k) + 1).map((o) => o.hash)); } else { S.from = null; S.sel = new Set([n.hash]); }
     S.anchor = n.hash;
-    if (!phone.matches) { const y = L.at[k], h = tall(n), extra = grid() ? 34 : 0; if (y < L.box.scrollTop) L.box.scrollTop = y; else if (y + h + extra * 2 > L.box.scrollTop + L.box.clientHeight) L.box.scrollTop = y + h + extra * 2 - L.box.clientHeight; }
+    if (!phone.matches) { const y = L.at[k], h = tall(n), extra = grid() ? high("tr") : 0; if (y < L.box.scrollTop) L.box.scrollTop = y; else if (y + h + extra * 2 > L.box.scrollTop + L.box.clientHeight) L.box.scrollTop = y + h + extra * 2 - L.box.clientHeight; }
     draw(); L.nodes.get(n.hash)?.focus({ preventScroll: true }); panel(); bottom();
   });
 }
@@ -815,7 +848,11 @@ const kv = (k, v, act1) => el("div", { class: "kv" }, el("dt", {}, k), el("dd", 
 const TABS = [["general", "info"], ["trackers", "server"], ["peers", "users"], ["files", "files"]];
 const prio = () => [["1", t("normal")], ["6", t("high")], ["0", t("skip")]];
 // A table of the pane: [word, class, width] of each column; one without a word holds the buttons of a row.
-const cells = (columns, rows) => el("table", { class: "sheet1" }, el("colgroup", {}, columns.map(([, , w]) => el("col", { style: w ? `width:${w}px` : null }))), el("thead", {}, el("tr", {}, columns.map(([word, c]) => (word ? el("th", { scope: "col", class: c }, el("span", { class: "cut", title: word }, word)) : el("td"))))), el("tbody", {}, rows));
+// Large text widens them, as long as a quarter of the pane is left for those without a width.
+function cells(columns, rows) {
+  const k = Math.max(1, Math.min(roomy, (V.side.clientWidth || innerWidth) * 0.75 / columns.reduce((n, [, , w]) => n + (w || 0), 0)));
+  return el("table", { class: "sheet1" }, el("colgroup", {}, columns.map(([, , w]) => el("col", { style: w ? `width:${Math.round(w * k)}px` : null }))), el("thead", {}, el("tr", {}, columns.map(([word, c]) => (word ? el("th", { scope: "col", class: c }, el("span", { class: "cut", title: word }, word)) : el("td"))))), el("tbody", {}, rows));
+}
 // A button of a row, known by its name: the pane is built anew under a focus that has to stay where it was.
 const rowBtn = (id, name, label, f) => { const b = ico(name, label, f, "", 15); b.dataset.id = id; b.disabled = !!S.trouble; return b; };
 
@@ -923,7 +960,7 @@ function panel(force) {
 function bottom() {
   const d = S.server, lost = !!S.trouble, list = chosen(), f = V.foot, none = lost ? "—" : "", inBrackets = (s) => (S.look === "classic" ? `(${s})` : s);
   put(f.n, S.all.length); put(f.size, `· ${size(S.all.reduce((n, x) => n + (x.size || 0), 0))}`); mark(f.dot, `dot ${lost || d.connection_status === "disconnected" ? "off" : d.connection_status === "connected" ? "" : "dim"}`);
-  put(f.net, lost ? t("disconnected") : t(d.connection_status || "disconnected")); put(f.port, lost || !S.prefs.listen_port ? "" : `· ${t("portN", { n: S.prefs.listen_port })}`); put(f.dht, none || d.dht_nodes || 0);
+  put(f.net, lost ? t("disconnected") : t(d.connection_status || "disconnected")); set(f.net, "title", f.net.textContent); put(f.port, lost || !S.prefs.listen_port ? "" : `· ${t("portN", { n: S.prefs.listen_port })}`); put(f.dht, none || d.dht_nodes || 0);
   put(f.dl, none || speed(d.dl_info_speed || 0)); put(f.dls, inBrackets(size(d.dl_info_data || 0))); put(f.ul, none || speed(d.up_info_speed || 0)); put(f.uls, inBrackets(size(d.up_info_data || 0))); put(f.free, size(d.free_space_on_disk || 0));
   put(f.shown, L.list.length === S.all.length ? "" : t("nShown", { n: L.list.length }));
   if (V.go) { V.go.disabled = lost || !list.some(isStopped); V.stop.disabled = lost || !list.some((x) => !isStopped(x)); V.bin.disabled = lost || !list.length; V.more.disabled = !list.length; }
@@ -971,9 +1008,9 @@ function layout() {
   V.nav = classic && wide ? el("nav", { class: "nav scroll", "aria-label": t("status") }) : null;
   V.body = el("div", { class: "body" }, V.nav, classic ? el("div", { class: "work" }, V.left, V.side) : [V.left, V.side]);
   const f = V.foot = Object.fromEntries(["n", "net", "dht", "dl", "ul", "free"].map((k) => [k, el(classic ? "b" : "span")])), rule = (c = "") => classic && el("i", { class: `rule thin ${c}` }), flow = (c, i, a, b) => el("span", { class: c }, icon(i, 14), a, b);
-  for (const k of ["size", "port", "dls", "uls", "shown"]) f[k] = el("span");
-  f.dot = el("i");
-  V.status = el("footer", { class: "status" }, classic && wide && V.alarm, el("span", {}, t("torrentsAre"), f.n, f.size), rule(), el("span", {}, classic && f.dot, f.net, f.port), rule("less"), el("span", { class: "less" }, "DHT:", f.dht), rule(), classic ? [flow("d", "arrow-down", f.dl, f.dls), flow("u", "arrow-up", f.ul, f.uls)] : el("span", {}, el("span", {}, t("sessionIs")), icon("arrow-down", 13), f.dls, icon("arrow-up", 13), f.uls), el("i", { class: "space" }), f.shown, el("span", {}, `${t("free")}:`, f.free));
+  for (const k of ["size", "port", "dls", "uls", "shown"]) f[k] = el("span", { class: ["size", "port"].includes(k) ? "least" : "" });
+  f.dot = el("i"); f.net.classList.add("cut");
+  V.status = el("footer", { class: "status" }, classic && wide && V.alarm, el("span", {}, t("torrentsAre"), f.n, f.size), rule(), el("span", { class: "net" }, classic && f.dot, f.net, f.port), rule("less"), el("span", { class: "less" }, "DHT:", f.dht), rule(), classic ? [flow("d", "arrow-down", f.dl, f.dls), flow("u", "arrow-up", f.ul, f.uls)] : el("span", {}, el("span", {}, t("sessionIs")), icon("arrow-down", 13), f.dls, icon("arrow-up", 13), f.uls), el("i", { class: "space" }), f.shown, el("span", {}, `${t("free")}:`, f.free));
   V.add2 = btn(t("add"), "plus", () => addDialog(), "main");
   V.usual = el("div", { class: "bar2" }, ico("search", t("search"), () => { V.tools.classList.add("finding"); V.query.focus(); }, "round", 21), V.add2, menuBtn(ico("list-filter", t("orderAndFilter"), open(sortMenu), "round", 21)));
   scope = live.dock = [];

@@ -1,7 +1,9 @@
 // Pictures of the Web UI's page in both looks, on a wide and a narrow window and on a phone, in every language it has, and
 // a check that its words fit.
 //
-//   node tools/webui-shots.mjs [--out <folder>] [--browser <exe>] [--only <text>] [--lang ru,hu]
+//   node tools/webui-shots.mjs [--out <folder>] [--browser <exe>] [--only <text>] [--lang ru,hu] [--text 130] [--font Verdana]
+//
+// --text and --font are what the page's own settings have: the size of the text in per cent, and a font of this computer.
 //
 // The page runs in a headless Chrome or Edge over a made-up server (tools/webui/server.mjs): no BoltTorrent is started, no
 // torrent and no setting is touched. The languages are those of languages/, the dialogs and menus are read from app.js, so
@@ -14,7 +16,7 @@ import { spawn } from "node:child_process";
 import { ASSETS, LANGUAGES, serve } from "./webui/server.mjs";
 
 const option = (name, usual) => { const at = process.argv.indexOf(`--${name}`); return at > 0 ? process.argv[at + 1] : usual; };
-const OUT = path.resolve(option("out", path.join(os.tmpdir(), "bolttorrent-webui"))), ONLY = option("only", ""), LANGS = option("lang") ? option("lang").split(",") : LANGUAGES;
+const OUT = path.resolve(option("out", path.join(os.tmpdir(), "bolttorrent-webui"))), ONLY = option("only", ""), KEEPS = Object.entries({ "bt-size": option("text", ""), "bt-font": option("font") ? `name:${option("font")}` : "" }), LANGS = option("lang") ? option("lang").split(",") : LANGUAGES;
 
 const app = fs.readFileSync(path.join(ASSETS, "app.js"), "utf8");
 const OPENS = [...app.matchAll(/function (\w+(?:Dialog|Menu))\(/g)].map((m) => m[1]);
@@ -101,10 +103,11 @@ async function look(job) {
   const pen = document.createElement("canvas").getContext("2d");
   for (const e of top.querySelectorAll("input[placeholder], select")) {
     if (!e.checkVisibility()) continue;
-    pen.font = getComputedStyle(e).font;
+    pen.font = getComputedStyle(e, e.tagName === "SELECT" ? null : "::placeholder").font;
     for (const w of e.tagName === "SELECT" ? [...e.options].map((o) => o.text) : [e.placeholder]) if (pen.measureText(w).width > e.clientWidth + 1) out.push(`«${w}» is wider than its ${e.tagName.toLowerCase()}`);
   }
   if (document.documentElement.scrollWidth > innerWidth) out.push("the page is wider than the window");
+  for (const e of document.querySelectorAll(".dbody, .pop, .pane")) if (e.checkVisibility() && e.scrollWidth > e.clientWidth + 1) out.push(`${e.className} is wider than its place: ${e.scrollWidth} of ${e.clientWidth}`);
   // The bars never lose their ends.
   for (const e of document.querySelectorAll(".bar1, .tools, .bar2, .status, .hero, .phead, .nums, .dfoot, .dock")) if (e.checkVisibility() && !e.closest("[inert]") && e.scrollWidth > e.clientWidth + 4 && !scrolls(getComputedStyle(e).overflowX)) out.push(`the bar ${e.className} is cut off: ${e.scrollWidth} of ${e.clientWidth}`);
   return [...new Set(out)];
@@ -161,7 +164,7 @@ try {
       await send("Emulation.setUserAgentOverride", { userAgent: "Mozilla/5.0 (Windows NT 10.0; Win64; x64)", acceptLanguage: j.lang });
       // Each picture has an address, and so a server, of its own, and each tab a host: what the page keeps in the browser is kept
       // for a host, and the tabs work side by side.
-      const { identifier } = await send("Page.addScriptToEvaluateOnNewDocument", { source: `localStorage.setItem("bt-look", "${j.look}")` });
+      const { identifier } = await send("Page.addScriptToEvaluateOnNewDocument", { source: [["bt-look", j.look], ...KEEPS].map(([k, v]) => `localStorage.setItem(${JSON.stringify(k)}, ${JSON.stringify(v)});`).join("") });
       await send("Page.navigate", { url: `http://tab${n}.localhost:${server.address().port}/${j.lang}/${j.view}/${n}-${j.file}/` });
       try {
         for (let i = 0; i < 100; i++) { const { result } = await send("Runtime.evaluate", { expression: `location.pathname.includes(${JSON.stringify(j.file)}) && document.readyState === "complete"` }); if (result.value) break; await new Promise((r) => setTimeout(r, 20)); }

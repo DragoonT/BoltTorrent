@@ -240,6 +240,12 @@ program needs it.
 
 ## What is different from the window
 
+- You manage it from a page in the browser. It has what is needed from day to day: torrents with their files, trackers and peers,
+  categories and tags, the speed limits, the download folder and the queue, the port, and the trackers for new downloads. The page's
+  own look is there as well, under **Settings → Appearance**: light or dark, the theme, the size of the text and its font. Every
+  browser keeps its own
+- The rest of the window's settings, such as the speed schedule, RSS and e-mail, is not on the page. A program like VueTorrent has many of
+  them, and [Options](#options) tells how to bring the settings of a window over
 - Nothing is shown and nothing is asked. A finished download is told by [e-mail](FEATURES.md) if you set that up
 - Deleted files are gone, there is no Recycle Bin in between
 - The computer is not switched off after the downloads
