@@ -21,6 +21,8 @@ const NAME: &str = "org.freedesktop.Notifications";
 const PATH: &str = "/org/freedesktop/Notifications";
 /// The action of a click on the notification itself.
 const CLICK: &str = "default";
+/// A server that never says that one is closed must not fill the memory.
+const MOST_WAITING: usize = 128;
 
 pub enum IconCrop {
     Square,
@@ -161,7 +163,8 @@ impl Desk {
         };
         let icon = toast.icon.as_deref().and_then(|p| url::Url::from_file_path(p).ok());
         let text = if can.markup { escaped(&toast.text) } else { toast.text };
-        let click = (String::new(), CLICK.to_owned());
+        // Most servers show no name for it; those with a menu of actions do.
+        let click = (crate::notify::localize("Open", "Открыть").to_owned(), CLICK.to_owned());
         let actions: Vec<&str> = std::iter::once(&click)
             .chain(&toast.buttons)
             .filter(|_| can.actions)
@@ -185,6 +188,10 @@ impl Desk {
         let body = ("BoltTorrent", 0u32, icon, &toast.title, &text, actions, hints, stays_ms);
         let answer = self.bus.call(NAME, PATH, NAME, "Notify", &body).await?;
         shown.waiting.insert(answer.body().deserialize()?, toast.activated);
+        // The oldest has the lowest number.
+        while shown.waiting.len() > MOST_WAITING {
+            shown.waiting.pop_first();
+        }
         Ok(())
     }
 
@@ -374,7 +381,7 @@ mod tests {
         let got = seen.recv().unwrap();
         assert_eq!(got.icon, "file:///home/ann/My%20data/icon.png");
         assert_eq!((got.title.as_str(), got.text.as_str()), ("Done", "A &lt;b&gt; &amp; c"));
-        assert_eq!(got.actions, ["default", "", "show", "Show"]);
+        assert_eq!(got.actions, ["default", "Open", "show", "Show"]);
         assert_eq!((got.stays_ms, got.hints), (-1, vec!["desktop-entry".into(), "suppress-sound".into()]));
 
         let other = Arc::<Lock<Vec<String>>>::default();
@@ -389,13 +396,13 @@ mod tests {
         // Closed: a late press of it does nothing.
         press(&first, 1, "show");
 
-        // Many that nobody closes hold no threads.
+        // Many that nobody closes hold no threads, and not all of them are remembered.
         let before = threads();
-        for _ in 0..50 {
+        for _ in 0..MOST_WAITING + 20 {
             desk.show(toast(&pressed)).unwrap();
         }
         assert!(threads() < before + 10, "{} threads after {before}", threads());
-        assert_eq!(bus::wait(std::time::Duration::from_secs(5), async { Ok(desk.shown.lock().await.waiting.len()) }).unwrap(), 50);
+        assert_eq!(bus::wait(std::time::Duration::from_secs(5), async { Ok(desk.shown.lock().await.waiting.len()) }).unwrap(), MOST_WAITING);
 
         // The server is started again as another one: without buttons and markup.
         drop(first);

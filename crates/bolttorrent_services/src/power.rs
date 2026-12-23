@@ -200,6 +200,25 @@ async fn check_disks(
     });
 }
 
+#[cfg(target_os = "linux")]
+fn volume_of(folder: &Path) -> Option<(OsString, PathBuf)> {
+    use std::os::unix::fs::MetadataExt as _;
+    let path = sys::existing(folder)?.canonicalize().ok()?;
+    let dev = path.metadata().ok()?.dev();
+    let mut mount = path.as_path();
+    while let Some(parent) = mount.parent() {
+        if parent == mount {
+            break;
+        }
+        if parent.metadata().ok().is_some_and(|m| m.dev() == dev) {
+            mount = parent;
+        } else {
+            break;
+        }
+    }
+    Some((dev.to_string().into(), mount.to_path_buf()))
+}
+
 #[cfg(target_os = "macos")]
 fn volume_of(folder: &Path) -> Option<(OsString, PathBuf)> {
     use std::os::unix::{ffi::OsStrExt as _, fs::MetadataExt as _};
@@ -219,18 +238,6 @@ fn volume_of(folder: &Path) -> Option<(OsString, PathBuf)> {
         other => other,
     };
     Some((id.to_string().into(), PathBuf::from(mount)))
-}
-
-/// The device, and the top folder of it that leads to `folder`: where it is mounted, or a
-/// subvolume of btrfs.
-#[cfg(target_os = "linux")]
-fn volume_of(folder: &Path) -> Option<(OsString, PathBuf)> {
-    use std::os::unix::fs::MetadataExt as _;
-    let path = sys::existing(folder)?.canonicalize().ok()?;
-    let device = path.metadata().ok()?.dev();
-    let on_it = |p: &&Path| p.metadata().is_ok_and(|m| m.dev() == device);
-    let root = path.ancestors().take_while(on_it).last()?;
-    Some((device.to_string().into(), root.to_owned()))
 }
 
 #[cfg(windows)]

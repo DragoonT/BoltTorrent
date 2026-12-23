@@ -267,11 +267,14 @@ mod imp {
     }
 
     /// The folder for locks and sockets of running copies.
-    /// On Linux, prefers `$XDG_RUNTIME_DIR/bolttorrent` when available.
+    /// On Linux, prefers an absolute `$XDG_RUNTIME_DIR/bolttorrent` when available.
     pub fn run_dir() -> PathBuf {
         #[cfg(target_os = "linux")]
-        if let Some(runtime) = std::env::var_os("XDG_RUNTIME_DIR").filter(|v| !v.is_empty()) {
-            return PathBuf::from(runtime).join("bolttorrent");
+        if let Some(runtime) = std::env::var_os("XDG_RUNTIME_DIR")
+            .map(PathBuf::from)
+            .filter(|p| p.is_absolute())
+        {
+            return runtime.join("bolttorrent");
         }
         bolttorrent_core::Config::default_dir().join("run")
     }

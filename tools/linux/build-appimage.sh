@@ -9,6 +9,8 @@
 #
 # Leaves host system libraries (glibc, Wayland, X11, Vulkan, OpenGL, D-Bus) provided by the
 # target distribution so the AppImage stays small and runs across Arch/Omarchy, Ubuntu and Fedora.
+# Note: the produced AppImage requires the build host's glibc version or newer (build on Ubuntu
+# 22.04 / glibc 2.35 or older for broad distribution compatibility).
 set -euo pipefail
 
 root=$(cd "$(dirname "$0")/../.." && pwd)
@@ -84,18 +86,22 @@ EOF
 chmod 0755 "$appdir/AppRun"
 
 # ---- locate or fetch appimagetool ----------------------------------------------------------------
+APPIMAGETOOL_VERSION=1.9.1
+APPIMAGETOOL_SHA256=ed4ce84f0d9caff66f50bcca6ff6f35aae54ce8135408b3fa33abfc3cb384eb0
+
 if [ -z "$appimagetool" ]; then
     if command -v appimagetool >/dev/null 2>&1; then
         appimagetool=$(command -v appimagetool)
     else
         tools_dir=$target/appimage-tools
-        appimagetool=$tools_dir/appimagetool-x86_64.AppImage
+        appimagetool=$tools_dir/appimagetool-${APPIMAGETOOL_VERSION}-x86_64.AppImage
         if [ ! -x "$appimagetool" ]; then
             mkdir -p "$tools_dir"
-            say "downloading appimagetool (x86_64)"
+            say "downloading appimagetool ${APPIMAGETOOL_VERSION} (x86_64)"
             curl -fsSL \
-                "https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage" \
+                "https://github.com/AppImage/appimagetool/releases/download/${APPIMAGETOOL_VERSION}/appimagetool-x86_64.AppImage" \
                 -o "$appimagetool.tmp"
+            printf '%s  %s\n' "$APPIMAGETOOL_SHA256" "$appimagetool.tmp" | sha256sum -c - >/dev/null
             chmod 0755 "$appimagetool.tmp"
             mv "$appimagetool.tmp" "$appimagetool"
         fi
