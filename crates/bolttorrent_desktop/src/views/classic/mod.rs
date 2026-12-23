@@ -602,7 +602,7 @@ pub struct ClassicView {
     /// The other numbers of the sidebar, and the rows that pass: once a snapshot (`tally`).
     tally: RefCell<Option<Rc<tally::Tally>>>,
     kept: Option<tally::Rows>,
-    mend: RefCell<Option<tally::Mend>>,
+    mend: tally::Mend,
     /// What the longest word of the Status column wants, in the design's px.
     status_need: f32,
     /// The sidebar lists every tracker, every folder (`side::cut`).
@@ -725,7 +725,7 @@ impl ClassicView {
             sites: RefCell::new(None),
             tally: RefCell::new(None),
             kept: None,
-            mend: RefCell::new(None),
+            mend: tally::Mend::default(),
             status_need: 0.,
             order: Vec::new(),
             numbers: HashMap::new(),
