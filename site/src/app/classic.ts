@@ -3,9 +3,9 @@ import { wordmark } from '../data/letters';
 import { btn, caption, cx, dice, each, help, ic, key, pieceMap, pieces, when } from './kit';
 import { speed, stateIcon, torrents, type Torrent } from './demo';
 
-const kinds: Record<Torrent['kind'], [string, string]> = { disc: ['disc', '#3b82f6'], archive: ['archive', '#8b5cf6'], film: ['film', '#ec4899'], music: ['music', '#f59e0b'], code: ['code', '#0891b2'] };
+const kinds: Record<Torrent['kind'], [string, string]> = { disc: ['disc', 'blue'], archive: ['archive', 'violet'], film: ['film', 'pink'], music: ['music', 'amber'], code: ['code', 'cyan'] };
 const words: Record<Torrent['state'], string> = { down: 'Downloading', queued: 'Queued', paused: 'Paused', up: 'Seeding', done: 'Limit reached' };
-export const kindIcon = (k: Torrent['kind']) => `<span class="c-kind" style="--c:${kinds[k][1]}">${ic(kinds[k][0], 12)}</span>`;
+export const kindIcon = (k: Torrent['kind']) => `<span class="c-kind" style="--c:var(--hue-${kinds[k][1]})">${ic(kinds[k][0], 12)}</span>`;
 const inf = '∞', no = '<em>—</em>';
 
 /** Classic's title bar with its menus */
@@ -18,7 +18,7 @@ export const statusFilters: [string, string, string, string, (t: Torrent) => boo
   ['all', 'All', 'layers', '', () => true], ['active', 'Active', 'arrow-up-down', 'blue', (t) => t.down + t.up > 0], ['down', 'Downloading', 'circle-arrow-down', 'blue', (t) => t.state === 'down'], ['up', 'Seeding', 'circle-arrow-up', 'green', (t) => t.state === 'up'],
   ['done', 'Completed', 'circle-check', 'green', (t) => t.part === 1], ['stopped', 'Stopped', 'circle-pause', 'grey', (t) => t.state === 'paused' || t.state === 'done'], ['queued', 'Queued', 'clock', 'grey', (t) => t.state === 'queued'],
 ];
-export const catFilters: [string, string, string, (t: Torrent) => boolean][] = [['linux', 'Linux', '#3b82f6', (t) => t.cat === 'Linux'], ['video', 'Video', '#8b5cf6', (t) => t.cat === 'Video'], ['none', 'No category', '', (t) => !t.cat]];
+export const catFilters: [string, string, string, (t: Torrent) => boolean][] = [['linux', 'Linux', 'blue', (t) => t.cat === 'Linux'], ['video', 'Video', 'violet', (t) => t.cat === 'Video'], ['none', 'No category', '', (t) => !t.cat]];
 const count = (f: (t: Torrent) => boolean) => torrents.filter(f).length;
 /** The speeds of the last minutes, each direction in a half of its own with a scale of its own: how far its line is from the edge, every 3.2 px */
 const downLine = [14.1, 14.3, 14.4, 14.4, 14.4, 15.1, 15.7, 16.2, 16.2, 15.4, 14.4, 14.4, 14.4, 14.4, 14.4, 13.7, 12.8, 13.2, 14.1, 14.3, 13.6, 12.2, 11.2, 10.5, 10.4, 10.4, 10.4, 9.1, 8, 7.7, 7.2, 6.1, 5.9, 5.8, 5.6, 5.6, 5.6, 5.2, 5.3, 5.1, 4.6, 4, 4, 3.7, 3.2, 2, 1.6, 1.6, 1.6, 1.4, 1.6, 1.9, 1.7, 1.5, 2, 2.4, 2.4, 2.4, 2, 2.1, 3.3, 4.8, 4.8];
@@ -28,7 +28,7 @@ export const classicSide = (live = false) => {
   const tag = live ? 'button type="button"' : 'span', end = live ? 'button' : 'span';
   const item = (id: string, mark: string, label: string, n: number, on = false) => `<${tag} ${cx('it', on && 'on')} data-filter="${id}"${when(live, ` aria-pressed="${on}"`)}>${mark}<span>${label}</span><small>${n}</small></${end}>`;
   const head = (t: string, plus = false) => `<span class="c-cap">${ic('chevron-down', 12)}<span>${t}</span>${when(plus, `<i>${ic('plus', 12)}</i>`)}</span>`, down = curve(downLine), up = curve(upLine, 34.4), side = (way: 'down' | 'up', v: string, peak: string) => `<span class="c-${way === 'down' ? 'd' : 'u'}">${ic(`arrow-${way}`, 12)}<b data-sum="${way}">${v}</b><small>peak ${peak}</small></span>`;
-  return `<div class="c-side">${head('STATUS')}${each(statusFilters, ([id, t, icon, tone, f], i) => item(id, `<i class="${tone}">${ic(icon, 16, !i)}</i>`, t, count(f), !i))}${head('CATEGORIES', true)}${each(catFilters, ([id, t, c, f]) => item(id, c ? `<i class="sq" style="background:${c}"></i>` : `<i class="grey">${ic('circle-dashed')}</i>`, t, count(f)))}${head('TRACKERS')}${each(['eu.org', 'opentrackr.org', 'stealth.si'], (t) => item(`t-${t}`, `<i class="grey">${ic('globe')}</i>`, t, 8))}
+  return `<div class="c-side">${head('STATUS')}${each(statusFilters, ([id, t, icon, tone, f], i) => item(id, `<i class="${tone}">${ic(icon, 16, !i)}</i>`, t, count(f), !i))}${head('CATEGORIES', true)}${each(catFilters, ([id, t, c, f]) => item(id, c ? `<i class="sq" style="background:var(--hue-${c})"></i>` : `<i class="grey">${ic('circle-dashed')}</i>`, t, count(f)))}${head('TRACKERS')}${each(['eu.org', 'opentrackr.org', 'stealth.si'], (t) => item(`t-${t}`, `<i class="grey">${ic('globe')}</i>`, t, 8))}
 <span class="a-space"></span><span class="c-pace">${side('down', '7.5 MB/s', '8.7 MB/s')}<svg viewBox="0 0 197.6 67.2" width="197.6" height="67.2" aria-hidden="true"><path class="fd" d="${down}V33.2H0z"/><path class="fu" d="${up}V34H0z"/><path class="c-rule" d="M0 .4H197.6M0 33.6H197.6M0 66.8H197.6"/><path class="ld" d="${down}"/><path class="lu" d="${up}"/></svg>${side('up', '1.3 MB/s', '2.4 MB/s')}</span></div>`;
 };
 

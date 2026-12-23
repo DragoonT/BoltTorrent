@@ -1,6 +1,6 @@
 /* A qBittorrent on another computer (views/remote/bars.rs, table.rs): the accent turns lilac on everything of it */
-.rq { --k: #6d43d9; --k-ink: #fff; --rq-bar: 14%; --rq-edge: 40%; --rq-pink: #ec4899; --rq-violet: #8b5cf6; flex: 1; min-height: 0; display: flex; flex-direction: column; white-space: nowrap; }
-[data-theme="night"] .app:not([data-side="light"]) .rq, .app[data-side="dark"] .rq { --k: #a78bfa; --k-ink: #140f26; --rq-bar: 20%; --rq-edge: 45%; --rq-pink: #f472b6; --rq-violet: #a78bfa; }
+.rq { --k: #6d43d9; --k-ink: #fff; --rq-bar: 14%; --rq-edge: 40%; flex: 1; min-height: 0; display: flex; flex-direction: column; white-space: nowrap; }
+[data-theme="night"] .app:not([data-side="light"]) .rq, .app[data-side="dark"] .rq { --k: #a78bfa; --k-ink: #140f26; --rq-bar: 20%; --rq-edge: 45%; }
 .rq-bar { flex: none; display: flex; align-items: center; gap: 8px; height: 44px; padding-left: 6px; border-bottom: 1px solid color-mix(in srgb, var(--k) var(--rq-edge), transparent); background: color-mix(in srgb, var(--k) var(--rq-bar), var(--bg)); }
 .rq-face { display: flex; align-items: center; gap: 7px; height: 30px; padding: 0 10px; font-size: 14.5px; font-weight: 500; }
 .rq-sep { width: 1px; height: 18px; background: color-mix(in srgb, var(--k) 40%, transparent); }
@@ -43,8 +43,8 @@
 .rq-row small { margin-left: 5px; font-size: 12px; color: var(--text-2); } .rq-row :is(.dl, .ul) small { display: inline-block; width: 30px; text-align: left; }
 .rq-row .pg b { width: 43.75px; text-align: right; font-weight: 400; }
 .rq-row :is(.dl, .ul) { font-weight: 500; }
-.rq-row .ct i { width: 7px; height: 7px; border-radius: 50%; background: var(--rq-pink); }
-.rq-row .ct .rq-films { background: var(--rq-violet); }
+.rq-row .ct i { width: 7px; height: 7px; border-radius: 50%; background: var(--hue-pink); }
+.rq-row .ct .rq-films { background: var(--hue-violet); }
 .rq-dim .a-meter { opacity: .55; }
 .rq-dim > .i { color: var(--text-2); } .is-limit > .i { color: var(--text); } .is-check > .i { color: var(--amber); }
 .rq-dim .pg b { color: var(--text-2); }

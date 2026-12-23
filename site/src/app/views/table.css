@@ -1,6 +1,4 @@
 /* The list as a table (list/table.rs) */
-.app { --tb-blue: #3b82f6; --tb-violet: #8b5cf6; }
-[data-theme="night"] .app:not([data-side="light"]), .app[data-side="dark"] { --tb-blue: #60a5fa; --tb-violet: #a78bfa; }
 .tb-card { flex: none; margin-top: -.6px; border: 1px solid var(--line); border-radius: 16px; background: var(--bg-2); overflow: hidden; font-size: 14.5px; font-feature-settings: "tnum"; white-space: nowrap; }
 .tb-head, .tb-group, .tb-row, .tb-foot { position: relative; display: flex; align-items: center; padding-right: 29.4px; }
 .tb-head { height: 32px; border-bottom: 1px solid var(--line-2); font-size: 13px; font-weight: 500; color: var(--text-3); font-feature-settings: normal; }
@@ -37,8 +35,8 @@
 .tb-row .nm b + .i { margin-left: 9px; color: var(--text-2); }
 .tb-tools { display: flex; gap: 1px; color: var(--text-2); }
 .tb-tools .i { box-sizing: content-box; padding: 4px; }
-.tb-row .ca i { width: 8px; height: 8px; border-radius: 3px; background: var(--tb-blue); }
-.tb-row .ca .video { background: var(--tb-violet); }
+.tb-row .ca i { width: 8px; height: 8px; border-radius: 3px; background: var(--hue-blue); }
+.tb-row .ca .video { background: var(--hue-violet); }
 .tb-row .wo.quiet, .tb-row .ad { color: var(--text-3); }
 .tb-row :is(.dn, .ul) { font-weight: 500; color: var(--text); }
 .tb-row .pr { display: flex; align-items: center; }

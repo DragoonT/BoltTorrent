@@ -26,6 +26,7 @@
   --red: #c3362c; --amber: #9a5300; --gray: #75736c; --surface: #f7f6f2; --menu: #fff; --miss: #dcdad2; --smoke: #1a170f38; --card: #f4f3ee; --card-2: #fbfaf7; --sel: #e6e8d2; --hov: #f2f1ec;
   --select: #141414; --shadow: 0 2px 8px #0f17201a, 0 24px 64px #1a170f2e; --shadow-sm: 0 1px 3px #0f172012, 0 6px 16px #1a170f1a; --lift: 0 1px 2px #0000001f; --seg-on: #fff;
   --tint: color-mix(in srgb, var(--k) 13%, #fff); --tint-ink: color-mix(in srgb, var(--k) 75%, #000); --red-soft: color-mix(in srgb, var(--red) 10%, transparent); --soft: 34%;
+  --hue-blue: #3b82f6; --hue-violet: #8b5cf6; --hue-pink: #ec4899; --hue-amber: #f59e0b; --hue-cyan: #0891b2; /* categories and kinds of files */
   color-scheme: light;
 }
 .app.classic {
@@ -40,6 +41,7 @@
   --red: #ff6159; --amber: #ffb224; --gray: #8b8b93; --surface: #131315; --menu: #18181b; --miss: #26262b; --smoke: #0000008c; --card: #18181b; --card-2: #1f1f23; --sel: #22241a; --hov: #141416;
   --select: #e4f21a; --shadow: 0 2px 8px #00000055, 0 30px 80px #000000a6; --shadow-sm: 0 1px 3px #00000044, 0 8px 20px #00000073; --lift: 0 1px 2px #00000033; --seg-on: #ffffff1c;
   --tint: color-mix(in srgb, var(--k) 15%, transparent); --tint-ink: var(--k); --red-soft: color-mix(in srgb, var(--red) 13%, transparent); --soft: 30%;
+  --hue-blue: #60a5fa; --hue-violet: #a78bfa; --hue-pink: #f472b6; --hue-cyan: #22d3ee;
   color-scheme: dark;
 }
 [data-theme="night"] .app.classic:not([data-side="light"]), .app.classic[data-side="dark"] {
@@ -315,7 +317,7 @@
 :lang(ru) .fi-prio { min-width: 86px; }
 :lang(ru) .gt-ways > div { height: auto; min-height: 60px; padding-block: 10px; } :lang(ru) .gt-ways small { white-space: pre-line; }
 :lang(ru) .wf-acts { flex-wrap: wrap; } :lang(ru) .wf-panel { height: auto; padding-bottom: 6px; }
-:lang(ru) .sg-row.under { flex-direction: column; align-items: flex-start; gap: 10px; } :lang(ru) .sg-row .sg-pick { width: 239px; }
+:lang(ru) .sg-row.sg-low { flex-direction: column; align-items: flex-start; gap: 10px; } :lang(ru) .sg-row .sg-pick { width: 239px; }
 :lang(ru) .c-facts { --label: 128px; } :lang(ru) .c-facts .done svg, :lang(ru) .c-facts .avail { width: 874px; }
 
 /* A part taken out of the window (part.ts): a plate as on the cover, an ink line around it and a lemon edge below. --px is one pixel of the screen. */
