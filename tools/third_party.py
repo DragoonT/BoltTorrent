@@ -1,9 +1,11 @@
 """THIRD-PARTY-NOTICES.md: every crate compiled into the shipped bolttorrent.exe,
-bolttorrent-classic.exe and bolttorrent-setup.exe (no dev-only crates), its licence, and the licence texts the crates ship
+bolttorrent-classic.exe and bolttorrent-setup.exe, BoltTorrent.app and the packages of Linux (no dev-only crates), its licence, and the licence texts the crates ship
 with, plus the assets bundled outside Cargo. Licence texts are read from the crates' own
 sources in the local Cargo registry, so run it after a build (or `cargo fetch`).
 
-    cargo metadata --format-version 1 --offline --filter-platform x86_64-pc-windows-msvc > meta.json
+    cargo metadata --format-version 1 --filter-platform x86_64-pc-windows-msvc --filter-platform aarch64-apple-darwin \
+        --filter-platform x86_64-apple-darwin --filter-platform x86_64-unknown-linux-gnu \
+        --filter-platform aarch64-unknown-linux-gnu > meta.json
     py -3.12 -I -X utf8 tools/third_party.py meta.json THIRD-PARTY-NOTICES.md
 """
 import collections
@@ -30,6 +32,9 @@ BUNDLED = """\
 | Onest 2.001, weight 830, © 2021 The Onest Project Authors (https://github.com/simpals/onest) | the letters of the logo, as outlines: `tools/brand/letters.json` and what `tools/brand/make.py` draws from it (the font itself is not in the program) | SIL Open Font License 1.1 (https://openfontlicense.org) |
 | BoltTorrent's logo and icons | `tools/brand/`, `crates/bolttorrent_desktop/icons/`, `crates/bolttorrent_desktop/assets/brand/`, `crates/bolttorrent_setup/assets/brand/`, `crates/bolttorrent_services/icons/`, `crates/bolttorrent_services/src/webui/assets/icon.svg`, `docs/media/logo-*.svg` | BoltTorrent's own work, GPL-3.0-or-later; the name and the logo are not licensed as trademarks (see `NOTICE`) |
 | Search plugin helpers (`helpers.py`, `novaprinter.py`, `sbnova.py`) | `crates/bolttorrent_services/src/plugins/py/` | BoltTorrent's own work, GPL-3.0-or-later (written for BoltTorrent; not qBittorrent's files) |
+| libxkbcommon and libxkbcommon-x11 1.9.2, © 2009-2012 Daniel Stone, 2012 Ran Benita, Intel Corporation and others (https://github.com/xkbcommon/libxkbcommon) | the AppImage and the archive for Linux, `lib/bolttorrent/`, unchanged, compiled by `tools/linux/pack/base.Containerfile` | MIT (text beside them, `share/doc/bolttorrent/LICENSE-libxkbcommon.txt`) |
+| libxcb-xkb 1.13.1, © 2001-2006 Bart Massey, Jamey Sharp and Josh Triplett (https://gitlab.freedesktop.org/xorg/lib/libxcb) | the same | MIT (text in `tools/linux/pack/LICENSE-libxcb.txt`) |
+| The AppImage runtime 20251108 (https://github.com/AppImage/type2-runtime), with squashfuse, libfuse, zstd, zlib and musl in it | the first part of the AppImage: a program of its own, which mounts the rest and starts BoltTorrent | MIT; squashfuse and zstd BSD, libfuse LGPL-2.1, zlib zlib, musl MIT (sources and how it is built: the same address) |
 
 Downloaded at run time, not part of the repository or the installer:
 

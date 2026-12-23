@@ -898,7 +898,7 @@ pub use bolttorrent_core::behaviour::Behaviour as EngineBehaviour;
 pub use bolttorrent_services::behaviour::WindowBehaviour;
 #[allow(unused_imports, reason = "the window of the news names them")]
 pub use bolttorrent_services::update::{
-    FoundUpdate, Highlight, Picture, Section, UpdateFault, UpdateMode, UpdatePhase, UpdatePlace,
+    FoundUpdate, Highlight, Package, Picture, Section, UpdateFault, UpdateMode, UpdatePhase, UpdatePlace,
     UpdateView, VersionNews,
     news::News,
 };

@@ -423,12 +423,13 @@ the key of every command.
 - Windows 10 or Windows 11, 64-bit (x64), with a graphics adapter that has Direct3D 11: the window is drawn on the GPU.
   The Mica backdrop needs Windows 11 22H2 or later
 - Or a Mac with macOS 13 or later, Apple silicon or Intel
+- Or Linux with glibc 2.28 or later (Ubuntu 20.04, Debian 12, RHEL 8, Fedora, Arch and newer), x86-64 or 64-bit ARM, Wayland or
+  X11, and a driver for Vulkan or OpenGL
 - For seeding through a VPN: any network adapter with an address, for example a WireGuard or OpenVPN one
 - Optional: Python 3.9 or later for search plugins; an I2P router (i2pd or Java I2P) for I2P
 
 ## What is left out
 
-- Linux. Binding to an adapter and everything around the window are written for each system separately
 - WebTorrent (WebRTC), the peers in a browser
 - The DLNA media server and mDNS. A player opens the playlist instead
 - The fast extension (BEP 6)

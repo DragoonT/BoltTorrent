@@ -78,7 +78,7 @@ try {
     $meta = Join-Path $env:TEMP "bolttorrent-meta.json"
     # through cmd: Windows PowerShell's own > writes UTF-16
     Invoke-Tool "THIRD-PARTY-NOTICES.md" {
-        cmd /c "cargo metadata --format-version 1 --offline --filter-platform x86_64-pc-windows-msvc --filter-platform aarch64-apple-darwin --filter-platform x86_64-apple-darwin > `"$meta`""
+        cmd /c "cargo metadata --format-version 1 --offline --filter-platform x86_64-pc-windows-msvc --filter-platform aarch64-apple-darwin --filter-platform x86_64-apple-darwin --filter-platform x86_64-unknown-linux-gnu --filter-platform aarch64-unknown-linux-gnu > `"$meta`""
         if (-not $LASTEXITCODE) { py -3.12 -I -X utf8 tools\third_party.py $meta THIRD-PARTY-NOTICES.md }
     }
     Remove-Item $meta -ErrorAction SilentlyContinue

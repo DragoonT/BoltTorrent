@@ -18,14 +18,14 @@ use futures_timer::Delay;
 
 use super::{Call, DemoBackend, State};
 use crate::api::{
-    BackendEvent, FoundUpdate, News, Picture, UpdateFault, UpdateMode, UpdatePhase, UpdatePlace,
+    BackendEvent, FoundUpdate, News, Package, Picture, UpdateFault, UpdateMode, UpdatePhase, UpdatePlace,
     UpdateView, ready,
 };
 
 const SIZE: u64 = 61_400_000;
 
 /// What `--update` takes.
-pub const STATES: [&str; 17] = [
+pub const STATES: [&str; 18] = [
     "idle",
     "fresh",
     "checking",
@@ -40,6 +40,7 @@ pub const STATES: [&str; 17] = [
     "failed",
     "refused",
     "portable",
+    "package",
     "image",
     "image-stuck",
     "no-right",
@@ -76,6 +77,7 @@ pub(super) fn view(state: &str, now: u64) -> UpdateView {
     let mut v = UpdateView {
         place: match state {
             "portable" => UpdatePlace::Portable,
+            "package" => UpdatePlace::Package(Package::Deb),
             "image" => UpdatePlace::Image { can_move: true },
             "image-stuck" => UpdatePlace::Image { can_move: false },
             "no-right" => UpdatePlace::NoRight,
@@ -84,7 +86,7 @@ pub(super) fn view(state: &str, now: u64) -> UpdateView {
         phase: match state {
             "idle" => UpdatePhase::Idle,
             "checking" => UpdatePhase::Checking,
-            "found" | "portable" | "image" | "image-stuck" | "no-right" => UpdatePhase::Found,
+            "found" | "portable" | "package" | "image" | "image-stuck" | "no-right" => UpdatePhase::Found,
             "downloading" => UpdatePhase::Downloading { done: SIZE * 42 / 100, total: SIZE },
             "ready" | "plain" | "failed" | "refused" => UpdatePhase::Ready,
             "installing" => UpdatePhase::Installing,

@@ -2,11 +2,12 @@
 //!
 //! 1. Twice a day (and when asked) it reads `bolttorrent-update.json` of the latest release over the
 //!    regular network, never Air's. The file is signed (`manifest`); anything else is refused.
-//! 2. The file of a newer version for this system (`bolttorrent-setup.exe`; a Mac: the packed app) is
-//!    downloaded into `<data>\updates` and kept only when its size and SHA-256 are the signed ones.
+//! 2. The file of a newer version for this system (`bolttorrent-setup.exe`; a Mac: the packed app; Linux:
+//!    the AppImage) is downloaded into `<data>\updates` (an AppImage: beside the old one) and kept only when
+//!    its size and SHA-256 are the signed ones.
 //!    What can be done while BoltTorrent runs is done now: the new files are unpacked and checked.
-//! 3. The rest is done once BoltTorrent has quit, by `bolttorrent-setup --update` or, on a Mac, by the
-//!    program itself as a helper (`mac`): the new files take their place, everything goes back if a
+//! 3. The rest is done once BoltTorrent has quit, by `bolttorrent-setup --update` or, on a Mac and Linux, by the
+//!    program itself as a helper (`mac`, `linux`): the new files take their place, everything goes back if a
 //!    step fails, and BoltTorrent is started again. That happens when the user presses the button;
 //!    with [`UpdateMode::Auto`] also by itself, when nobody is looking: on quitting, at the next
 //!    start before there is a window, or after a while in the tray with nothing downloading (the
@@ -14,8 +15,10 @@
 //! 4. The next start sees what became of it (`Memo::pending`) and says so.
 //!
 //! A copy that was not installed (the portable zip, a build from source; a Mac: one that runs from
-//! the disk image) is never changed: it only hears of new versions.
+//! the disk image) is never changed: it only hears of new versions. So does one from a package of Linux.
 
+#[cfg(target_os = "linux")]
+pub mod linux;
 #[cfg(target_os = "macos")]
 pub mod mac;
 pub mod manifest;
@@ -55,6 +58,9 @@ pub const REPOSITORY: &str = "https://github.com/Piwqust/bolttorrent";
 /// Reads releases from another address, for checks against a local server. What it serves must
 /// still be signed with BoltTorrent's key.
 const BASE_VAR: &str = "BOLTTORRENT_UPDATE_BASE";
+/// The public half of a key made for one check (`tools/linux/update-test.sh`), so that nobody has to take the real
+/// one out for it. A release is built without: `tools/linux/build-packages.sh` puts it only into builds for checks.
+const CHECK_KEY: Option<&str> = option_env!("BOLTTORRENT_BUILD_CHECK_KEY");
 
 /// Between two checks.
 const EVERY: Duration = Duration::from_secs(12 * 3600);
@@ -71,7 +77,7 @@ const PATIENCE: u64 = 10 * 60;
 /// How many times one version is installed without being asked: a version that cannot be installed
 /// here must not restart BoltTorrent for ever.
 const ALONE_TRIES: u32 = 2;
-/// `mac::code::REFUSED`: the system did not let the app be changed.
+/// `mac::code::REFUSED`, `linux::code::REFUSED`: the system did not let the app be changed.
 const NOT_ALLOWED: i32 = 20;
 
 #[derive(Serialize, Deserialize, Clone, Copy, PartialEq, Eq, Debug, Default)]
@@ -121,11 +127,13 @@ impl UpdatePhase {
 /// Where this copy of BoltTorrent stands, and so what it can do about a new version.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum UpdatePlace {
-    /// Installed (on a Mac: it stands in Applications): updates itself.
+    /// Installed (on a Mac: it stands in Applications; on Linux: an AppImage): updates itself.
     Installed,
     /// The portable copy of Windows, or a build: only tells, the person replaces the files.
     #[default]
     Portable,
+    /// Linux: it came from a package, and with one a new version comes.
+    Package(Package),
     /// A Mac: started from the disk image, from Downloads or another passing place, where macOS may
     /// also run a hidden copy of it. `can_move`: `Services::move_to_applications` can put it into
     /// Applications, and then it updates itself.
@@ -133,6 +141,17 @@ pub enum UpdatePlace {
     /// It stands where an app belongs, but this user may not change it there (a Mac with several users, a
     /// folder that is an administrator's): the person who installed it has to.
     NoRight,
+}
+
+/// What a copy on Linux was installed from.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Package {
+    Deb,
+    Rpm,
+    /// The `.tar.gz` with `install.sh`.
+    Archive,
+    /// Somebody else's package, or a build.
+    Other,
 }
 
 /// What went wrong the last time, in words the window knows.
@@ -279,13 +298,21 @@ impl Source {
             .filter(|b| b.starts_with("http://127.0.0.1:"));
         Source {
             local: local.is_some(),
-            base: local.unwrap_or_else(|| REPOSITORY.to_owned()),
-            keys: PUBLIC_KEYS.iter().map(|k| (*k).to_owned()).collect(),
+            base: local.clone().unwrap_or_else(|| REPOSITORY.to_owned()),
+            // A build for checks trusts a key made for the check, and only a server on this computer.
+            keys: PUBLIC_KEYS
+                .iter()
+                .copied()
+                .chain(local.is_some().then_some(CHECK_KEY).flatten())
+                .map(str::to_owned)
+                .collect(),
             current: VERSION.to_owned(),
             system: System::here(),
             #[cfg(target_os = "macos")]
             os: mac::system(),
-            #[cfg(not(target_os = "macos"))]
+            #[cfg(target_os = "linux")]
+            os: linux::glibc(),
+            #[cfg(windows)]
             os: (0, 0),
         }
     }
@@ -505,6 +532,10 @@ impl Updates {
 
     /// Where the file of `version` is kept.
     fn pack_path(&self, version: &str) -> PathBuf {
+        #[cfg(target_os = "linux")]
+        if let Place::AppImage { file } = &self.place {
+            return linux::ready_path(file);
+        }
         self.dir.join(match self.src.system {
             System::MacArm | System::MacIntel => format!("bolttorrent-update-{version}.tar.xz"),
             _ => format!("bolttorrent-setup-{version}.exe"),
@@ -523,6 +554,10 @@ impl Updates {
             made.await.unwrap_or_else(|e| Err(UpdateFault::Disk(e.to_string())))?;
             // The app itself is here now.
             let _ = std::fs::remove_file(file);
+        }
+        #[cfg(target_os = "linux")]
+        if let Place::AppImage { file } = &self.place {
+            linux::make_ready(&self.pack_path(&_m.version), file)?;
         }
         Ok(())
     }
@@ -601,6 +636,10 @@ impl Updates {
         #[cfg(target_os = "macos")]
         if let Place::Bundle { app } = &self.place {
             mac::clear(&mac::ready_path(&self.dir, app));
+        }
+        #[cfg(target_os = "linux")]
+        if let Place::AppImage { file } = &self.place {
+            linux::clear(file);
         }
     }
 
@@ -754,12 +793,13 @@ impl Updates {
         self.clear_files();
         std::fs::create_dir_all(&self.dir).map_err(disk)?;
         let total = pack.size;
-        // The installer unpacks about twice its size beside this file.
-        if sys::free_space(&self.dir).is_some_and(|free| free < total * 4) {
+        let target = self.pack_path(&m.version);
+        // The installer unpacks about twice its size beside this file; an AppImage is the program as it is.
+        let need = if cfg!(target_os = "linux") { total + total / 8 } else { total * 4 };
+        if sys::free_space(target.parent().unwrap_or(&self.dir)).is_some_and(|free| free < need) {
             return Err(UpdateFault::NoSpace);
         }
         let mut resp = self.get(&self.src.pack_url(&m.version, pack)).await?;
-        let target = self.pack_path(&m.version);
         let part = target.with_added_extension("part");
         let mut file = std::fs::File::create(&part).map_err(disk)?;
         let (mut hash, mut done) = (Sha256::new(), 0u64);
@@ -958,6 +998,20 @@ impl Updates {
                 // The new app was made ready when it came: nothing to wait for.
                 mac::start(&own.exe, &self.dir.join("job.json"), &job).map(|()| None)
             }
+            #[cfg(target_os = "linux")]
+            Place::AppImage { file } => {
+                let pack = self.src.pack(m).ok_or_else(|| std::io::Error::other("nothing for this computer"))?;
+                let job = linux::Job {
+                    wait: std::process::id() as i32,
+                    was: linux::Stamp::of(file)?,
+                    file: file.clone(),
+                    ready: linux::ready_path(file),
+                    pack,
+                    open: args,
+                    result: result.to_owned(),
+                };
+                linux::start(&self.dir.join("job.json"), &job).map(|()| None)
+            }
             _ => Err(std::io::Error::other("this copy is not updated by itself")),
         }
     }
@@ -1049,9 +1103,15 @@ fn command_line(args: &[String]) -> String {
     args.iter().map(quoted).collect::<Vec<_>>().join(" ")
 }
 
-/// A full disk, as Windows and as a Mac say it, or another trouble with files.
+/// A full disk or a used-up quota, as each system says it, or another trouble with files.
 fn disk_fault(e: &std::io::Error) -> UpdateFault {
-    let full: &[i32] = if cfg!(windows) { &[112, 39] } else { &[28, 69] };
+    let full: &[i32] = if cfg!(windows) {
+        &[112, 39]
+    } else if cfg!(target_os = "macos") {
+        &[28, 69]
+    } else {
+        &[28, 122]
+    };
     match e.raw_os_error() {
         Some(n) if full.contains(&n) => UpdateFault::NoSpace,
         _ => UpdateFault::Disk(e.to_string()),
@@ -1061,7 +1121,11 @@ fn disk_fault(e: &std::io::Error) -> UpdateFault {
 /// The file is there, whole and the one that was signed.
 async fn fits(file: PathBuf, want: &Pack) -> bool {
     let want = want.clone();
-    tokio::task::spawn_blocking(move || {
+    tokio::task::spawn_blocking(move || is_whole(&file, &want)).await.unwrap_or(false)
+}
+
+fn is_whole(file: &Path, want: &Pack) -> bool {
+    let measured = || {
         let f = std::fs::File::open(file)?;
         if f.metadata()?.len() != want.size {
             return Ok(false);
@@ -1069,9 +1133,8 @@ async fn fits(file: PathBuf, want: &Pack) -> bool {
         let mut h = Sha256::new();
         std::io::copy(&mut std::io::BufReader::with_capacity(1 << 18, f), &mut h)?;
         Ok::<_, std::io::Error>(hex::encode(h.finalize()) == want.sha256)
-    })
-    .await
-    .is_ok_and(|r| r.unwrap_or(false))
+    };
+    measured().unwrap_or(false)
 }
 
 fn offline(e: reqwest::Error) -> UpdateFault {
@@ -1157,7 +1220,7 @@ fn tell(state: &AppState) {
 /// The background job: what an earlier update came to, then a look twice a day.
 pub(crate) fn start(state: &Arc<AppState>) {
     // Checks off screen never go online, unless a local server stands in for GitHub.
-    state.updates.unseen.store(state.background && cfg!(target_os = "macos"), Ordering::SeqCst);
+    state.updates.unseen.store(state.background && cfg!(unix), Ordering::SeqCst);
     if state.background && !state.updates.src.local {
         return;
     }
@@ -1268,7 +1331,7 @@ pub async fn install_at_start(data_dir: &Path, config: &Path, again: Relaunch, o
     if offscreen && !u.src.local {
         return false;
     }
-    u.unseen.store(offscreen && cfg!(target_os = "macos"), Ordering::SeqCst);
+    u.unseen.store(offscreen && cfg!(unix), Ordering::SeqCst);
     if !u.installed() || u.memo.lock().pending.is_some() {
         return false;
     }

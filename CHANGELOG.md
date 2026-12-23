@@ -60,6 +60,10 @@ items into the signed update file. -->
   Where nothing shows tray icons (GNOME without its extension), the close button minimises the window, and Settings say
   why. A magnet link or a `.torrent` file opened while BoltTorrent runs brings its window to the front.
 - On Linux addresses, paths and the log are written in the monospace font your desktop uses.
+- BoltTorrent for Linux, for x86-64 and 64-bit ARM computers: an AppImage, which is one file to open and nothing to install, a
+  .deb and an .rpm package, and an archive with an install script.
+- On Linux the AppImage updates itself, as BoltTorrent does on Windows and on a Mac. If a new version does not start, the
+  previous one comes back. A copy from a package tells you about a new version and how to get it.
 
 ### Fixed
 

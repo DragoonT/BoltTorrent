@@ -3,7 +3,8 @@
 //
 // Sha1 computation is the majority of CPU usage of librqbit.
 // openssl is 2-3x faster than rust's sha1.
-// system library is the best choice probably (it's the default anyway).
+// system library is the best choice probably (it's the default anyway). Linux has none that every
+// distribution calls the same: there it is aws-lc, which TLS brings along already.
 
 pub trait ISha1 {
     fn new() -> Self;
@@ -30,7 +31,7 @@ assert_cfg::exactly_one! {
     feature = "sha1-ring",
 }
 
-#[cfg(feature = "sha1-crypto-hash")]
+#[cfg(all(feature = "sha1-crypto-hash", not(target_os = "linux")))]
 mod crypto_hash_impl {
     use super::{ISha1, ISha256};
 
@@ -85,7 +86,7 @@ mod crypto_hash_impl {
     }
 }
 
-#[cfg(feature = "sha1-ring")]
+#[cfg(any(feature = "sha1-ring", target_os = "linux"))]
 mod ring_impl {
     use super::{ISha1, ISha256};
 
@@ -140,16 +141,16 @@ mod ring_impl {
     }
 }
 
-#[cfg(feature = "sha1-crypto-hash")]
+#[cfg(all(feature = "sha1-crypto-hash", not(target_os = "linux")))]
 pub type Sha1 = crypto_hash_impl::Sha1CryptoHash;
 
-#[cfg(feature = "sha1-ring")]
+#[cfg(any(feature = "sha1-ring", target_os = "linux"))]
 pub type Sha1 = ring_impl::Sha1Ring;
 
-#[cfg(feature = "sha1-crypto-hash")]
+#[cfg(all(feature = "sha1-crypto-hash", not(target_os = "linux")))]
 pub type Sha256 = crypto_hash_impl::Sha256CryptoHash;
 
-#[cfg(feature = "sha1-ring")]
+#[cfg(any(feature = "sha1-ring", target_os = "linux"))]
 pub type Sha256 = ring_impl::Sha256Ring;
 
 #[cfg(test)]

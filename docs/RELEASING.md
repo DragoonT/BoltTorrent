@@ -31,10 +31,10 @@ For maintainers. A release is a tag; GitHub Actions builds it, signs it and leav
      ```
 
 5. The [Release workflow](../.github/workflows/release.yml) checks that the tag, the crates and the
-   changelogs agree, runs the tests on Windows and on a Mac, builds and packs both, signs, checks the signature with the keys
+   changelogs agree, runs the tests on Windows, a Mac and Linux, builds and packs all three, signs, checks the signature with the keys
    built into the app, and makes a **draft** release. If a job fails for a reason outside the code,
    press **Re-run failed jobs**: what is built already stays.
-6. Open the draft, try `bolttorrent-setup.exe` from it (and each `.dmg` on a matching Mac), press **Publish release**. Keep **Set as the latest
+6. Open the draft, try `bolttorrent-setup.exe` from it (and each `.dmg` on a matching Mac, the AppImage on Linux), press **Publish release**. Keep **Set as the latest
    release** on: installed copies look only at the latest one.
 7. `py -3.12 -I -X utf8 tools/github_tasks.py released 2.2.0 --quiet`: every issue done in the version gets the status
    Done, every pull request it carries is closed, the milestone "Next release" becomes "2.2.0", and a new
@@ -127,12 +127,12 @@ cargo run -p bolttorrent-services --bin bolttorrent-sign -- news --version 2.7.0
 
 - BoltTorrent reads `releases/latest/download/bolttorrent-update.json` 40 seconds after it starts and then
   every 12 hours, over the regular network. Nothing is sent but the request itself.
-- That file holds the version, the size and SHA-256 of the Windows installer and of the Mac's two archives, and the news,
+- That file holds the version, the size and SHA-256 of the Windows installer, of the Mac's two archives and of the two AppImages, and the news,
   with an **Ed25519 signature** over them. The public key is built into the app
   (`PUBLIC_KEYS` in `crates/bolttorrent_services/src/update/manifest.rs`). A file without a right
   signature, for another product or with a version that is not newer is refused.
 - The apps from 2.1 to 2.6 read the same file: `setup` and `notes` stay in it, and it stays under 256 KB. A release without
-  a part for a Mac is no new version to a Mac.
+  a part for a Mac is no new version to a Mac, and one without a part for Linux none to Linux.
 - The file for this computer is downloaded into `updates` of the data folder, and its size and SHA-256 are checked.
 - What happens without a click is the user's choice in **Settings → General → Updates**: install, only
   tell, or never check. Installing by itself means: when BoltTorrent quits, at the next start before the window shows,
@@ -154,6 +154,14 @@ developer's team; for an app without one the system's log says "Unregistering bu
 the helper belongs to the same team, which is allowed too. A copy that another user installed is left alone and says who can
 update it. One that runs from the disk image, from Downloads or from the hidden copy macOS makes of a download
 (App Translocation) offers to move into Applications.
+
+**On Linux** the file is `bolttorrent-linux-x86_64.AppImage` or `…-arm64.AppImage`, the same one people download. It comes beside the old
+one, hidden (`.<its name>.update`), so on the same disk. When BoltTorrent has quit, the program itself as a helper (`--finish-update`,
+`update/linux.rs`) checks its sum again, asks it for `--help`, exchanges the two files in one step of the file system, starts the new one
+and waits until it answers. One that does not is exchanged back. `updates/helper.log` tells what it did.
+Where it stands is what the AppImage's own start says in `$APPIMAGE`, and only when the program lies in `$APPDIR`: whatever a terminal that is
+an AppImage starts inherits the same words. A copy from a package has `lib/bolttorrent/package`, which says from which kind, so that the
+window can say how to get the new version. The part for Linux names the oldest glibc; a computer with an older one does not hear of the version.
 
 ## The Mac app
 
@@ -205,6 +213,29 @@ The app is not notarized, so macOS stops its first start until the user presses 
 that takes an Apple Developer ID: give its name to `--sign` (the hardened runtime and
 `tools/mac/BoltTorrent.entitlements` are then switched on by the script), send the disk image through
 `xcrun notarytool submit --wait` and fix the ticket to it with `xcrun stapler staple`.
+
+## The packages for Linux
+
+The two `linux` jobs, one for each processor, run `tools/linux/build-packages.sh` and `tools/linux/check-packages.sh`, the same scripts as on your
+computer.
+
+- **The old base.** The program is compiled in a container of AlmaLinux 8 (`tools/linux/pack/base.Containerfile`, by the image's checksum).
+  Its glibc 2.28 is older than that of Ubuntu 20.04, Debian 12 and RHEL 9, and it gets security updates until 2029. The number stands in
+  `LINUX_GLIBC` (`update/manifest.rs`), and the build stops when the program needs a newer one, or a library that not every desktop has
+  (`pack/needs.sh`). libxkbcommon and its part for X11 are not everywhere, so the AppImage and the archive carry them,
+  compiled in the base from a current version. One that is too old skips the dead keys whose names it does not know, and all of them once there are
+  more than ten: raise it now and then (`XKBCOMMON` in the same file).
+- **The AppImage** is the runtime of the AppImage project followed by what `mksquashfs` makes. There is no `appimagetool`: it fetches the
+  runtime from a tag that moves. The runtime is static and needs no `libfuse2`; its version and SHA-256 are in the script. To change it, take a
+  dated release of [type2-runtime](https://github.com/AppImage/type2-runtime/releases) and look at the checksum yourself.
+- **Four forms.** The AppImage is the one to recommend: one file for all distributions, and it updates itself. The `.deb` and `.rpm` are for those
+  who want the menu, the icons and the links without doing anything, and cost forty lines in the script; there is no repository behind them, so
+  they only tell of new versions. The `.tar.gz` is for the rest. Flatpak and Snap are not made: each wants a store account and
+  a recipe of its own that somebody has to keep up.
+- **The checks** start every form in Ubuntu 22.04, Debian 12, AlmaLinux 9, Fedora and Arch without a network and look whether the window is
+  drawn. What they cannot show is a real graphics card.
+- **After a change to `update/linux.rs`** run `tools/linux/update-test.sh`: the whole way with two builds and a key made for the test. Only builds
+  made with `--for-checks` trust that key, and only from a server on the same computer.
 
 ## The signing key
 
