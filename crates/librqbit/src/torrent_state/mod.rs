@@ -263,7 +263,7 @@ pub struct ManagedTorrentShared {
     pub(crate) piece_order: std::sync::atomic::AtomicU8,
     /// BoltTorrent (issue #21): the pieces taken on trust, hashed before their first upload.
     /// Kept across pause; every check arms it anew.
-    pub(crate) upload_gate: upload_gate::UploadGate,
+    pub(crate) upload_gate: Arc<upload_gate::UploadGate>,
     /// BoltTorrent (issue #37): the session's journal.
     pub(crate) journal: Arc<crate::Journal>,
     /// BoltTorrent (issue #42): how many times the torrent went live. A piece read while it was

@@ -49,6 +49,7 @@ pub mod peer;
 pub mod peers;
 pub mod stats;
 mod file_check;
+mod hash_first;
 mod rest_check;
 pub(crate) mod speed;
 mod superseed;
@@ -116,6 +117,7 @@ use crate::{
     },
     session::CheckedIncomingConnection,
     session_stats::SessionStats,
+    spawn_utils::DiskJob,
     stream_connect::ConnectionKind,
     torrent_state::{peer::Peer, utils::atomic_inc},
     type_aliases::{BF, FilePriorities, FileStorage, PeerHandle},
@@ -1945,6 +1947,15 @@ impl PeerConnectionHandler for &'_ PeerHandler {
         self.read_from_cache(chunk, buf)
     }
 
+    async fn read_chunk_hashed(
+        &self,
+        chunk: &ChunkInfo,
+        buf: &mut [u8],
+        job: DiskJob,
+    ) -> anyhow::Result<Option<DiskJob>> {
+        self.hash_before_read(chunk, buf, job).await
+    }
+
     fn on_extended_handshake(&self, hs: &ExtendedHandshake<ByteBuf>) -> anyhow::Result<()> {
         self.on_first_message(false);
 
@@ -3064,9 +3075,8 @@ impl PeerHandler {
         self.state
             .shared
             .spawner
-            .block_in_place_with_semaphore_sized(piece.len() as u64, || {
-                write_to_disk(&self.state, self.addr, &self.counters, &piece, &chunk_info)
-            })
+            .job(piece.len() as u64)
+            .write(|| write_to_disk(&self.state, self.addr, &self.counters, &piece, &chunk_info))
             .await
             .with_context(|| format!("error processing received chunk {chunk_info:?}"))?;
 

@@ -330,6 +330,10 @@ pub struct SessionStats {
     /// Disk jobs that started, and how long they waited for a place in all.
     pub io_started_jobs: u64,
     pub io_wait_us_total: u64,
+    /// Those of them that wrote what was downloaded, and how long that took in all from the moment it
+    /// was here (issue #66). A download knows nothing of how long the reads for uploads wait.
+    pub io_written_jobs: u64,
+    pub io_write_us_total: u64,
     /// Tracker announces sent and not answered yet.
     pub announces_in_flight: u32,
     /// Issue #37: the read cache of both sessions together.
