@@ -12,6 +12,7 @@ mod header;
 mod columns;
 pub(crate) mod dht_search;
 pub(crate) mod find;
+pub(crate) mod gathered;
 pub(crate) mod query;
 pub(crate) mod queue;
 pub(crate) mod queue_drag;
@@ -26,6 +27,7 @@ use std::{
     cell::RefCell,
     collections::{HashMap, HashSet},
     rc::Rc,
+    sync::Arc,
     time::{Instant, UNIX_EPOCH},
 };
 
@@ -39,7 +41,7 @@ use gpui_kit::{
 };
 
 use crate::{
-    api::{Kind, Torrent, WindowShare},
+    api::{Kind, Snapshot, Torrent, WindowShare},
     i18n::{L, Lf, lang},
     keys,
     layout::GroupBy,
@@ -280,8 +282,10 @@ struct Frame<'a> {
     groups: Vec<Group>,
     lines: Vec<Line>,
     total: Group,
-    cats: Vec<String>,
-    queue: HashMap<String, u32>,
+    cats: Rc<[String]>,
+    /// The chips of the header (`chip_list`).
+    chips: Rc<[(Filter, usize)]>,
+    queue: Rc<HashMap<String, u32>>,
     now: u64,
 }
 
@@ -317,6 +321,8 @@ pub struct ListView {
     typed: jump::Typed,
     /// What the rows of the last frame were filtered by.
     shown_for: (Filter, Cat, String),
+    /// The rows, their groups and their numbers, while nothing they come from has changed.
+    gathered: Option<gathered::Gathered>,
     /// The table's groups: that of each torrent of `order`, their names, the folded ones.
     group_at: Vec<usize>,
     group_names: Vec<String>,
@@ -396,6 +402,7 @@ impl ListView {
             names_need: (0, 0., 0.),
             held: Held::default(),
             shown_for: (Filter::All, Cat::All, String::new()),
+            gathered: None,
             group_at: Vec::new(),
             group_names: Vec::new(),
             folded: HashSet::new(),
@@ -555,10 +562,11 @@ impl ListView {
 
     fn frame<'a>(
         &mut self,
-        torrents: &'a [Torrent],
+        snap: Option<&'a Arc<Snapshot>>,
         scale: f32,
         cx: &mut Context<Self>,
     ) -> Frame<'a> {
+        let torrents = snap.map_or(&[][..], |s| &s.torrents);
         let scope = self.model.read(cx).scope();
         if scope != self.cat_for {
             // A category or a tracker of one network would leave the other's list empty.
@@ -576,7 +584,11 @@ impl ListView {
             ViewMode::Table => m.prefs.layout.tablo.table.groups_by(order),
             ViewMode::Rows => GroupBy::None,
         };
-        let cats = categories(m);
+        let asked = (scope, order, by, lang());
+        let cats = match &self.gathered {
+            Some(g) if g.is_of(snap, scope) => g.cats.clone(),
+            _ => categories(m).into(),
+        };
         // Removed or renamed in Settings: the list would stay empty under a name that is gone.
         if matches!(&self.cat, Cat::Named(c) if !cats.contains(c)) {
             self.cat = Cat::All;
@@ -602,10 +614,69 @@ impl ListView {
             lines: Vec::new(),
             total: Group::default(),
             cats,
-            queue: HashMap::new(),
+            chips: Rc::new([]),
+            queue: Rc::default(),
             now: unix_now(),
         };
+        let holds = self.popup.is_some()
+            || cx.has_active_drag()
+            || self.hand.holds(self.hovered.is_some(), Instant::now());
+        let mut key = gathered::Key {
+            snap: snap.cloned(),
+            asked,
+            filter,
+            cat: self.cat.clone(),
+            text: f.search.trim().to_lowercase(),
+            holds,
+            hour: f.now / 3600,
+            folded: self.folded.clone(),
+        };
+        let kept = self.gathered.take().filter(|g| g.key == key);
+        let gathered = kept.unwrap_or_else(|| {
+            let rest = self.gather(&f, &key);
+            // The headings of another order begin unfolded.
+            key.folded.clone_from(&self.folded);
+            rest.with(key)
+        });
+        gathered.show(&mut f);
+        self.gathered = Some(gathered);
+        let heads = (self.lines.iter().enumerate())
+            .filter(|(_, l)| matches!(l, Line::Head(_)))
+            .map(|(i, _)| i)
+            .collect();
+        let (row, low) = match f.view {
+            ViewMode::Rows => (row_height(), 0.),
+            ViewMode::Table => (table::row_h(scale), table::group_h(scale)),
+        };
+        self.steps = viewport::Steps::new(f.lines.len(), row, low, heads);
+        // The selected torrent was removed: the row that took its place is selected, so that Del
+        // goes on down the list.
+        let was = std::mem::replace(&mut self.cursor, f.selected.clone());
+        if f.selected.is_none()
+            && let Some(was) = was
+            && self.model.read(cx).torrent(&was).is_none()
+            && let Some(next) = heir(&self.rows, &was, &f.rows)
+        {
+            self.model.update(cx, |m, cx| m.select(Some(next.clone()), cx));
+            self.cursor = Some(next.clone());
+            f.selected = Some(next);
+        }
+        crate::views::list::sort::update_rows(&mut self.rows, &f.rows);
+        if f.rows.len() < f.all.len() {
+            self.model.update(cx, |m, cx| {
+                m.retain_visible(&self.rows, cx);
+                f.selected = m.selected.get(mode).clone();
+                f.picked = m.picked.clone();
+            });
+        }
+        f
+    }
 
+    /// The order, the filters and the groups over every torrent of the list. A frame of a scroll or
+    /// of a pointer over the rows has all of it from the one before (`Gathered`).
+    fn gather(&mut self, f: &Frame, key: &gathered::Key) -> gathered::Rest {
+        let (scope, order, by, _) = key.asked;
+        let holds = key.holds;
         let stamp = {
             use std::hash::{Hash as _, Hasher as _};
             let mut h = std::hash::DefaultHasher::new();
@@ -628,14 +699,7 @@ impl ListView {
             }
             h.finish()
         };
-        let now_for = calm::For {
-            asked: (scope, order, by, lang()),
-            set,
-            values: stamp,
-        };
-        let holds = self.popup.is_some()
-            || cx.has_active_drag()
-            || self.hand.holds(self.hovered.is_some(), Instant::now());
+        let now_for = calm::For { asked: key.asked, set, values: stamp };
         let mut stale = now_for.stale(self.order_for.as_ref(), holds);
         if !stale
             && order.by == SortKey::State
@@ -667,9 +731,8 @@ impl ListView {
         if follow {
             self.scrolled_to = None;
         }
-        f.queue = queue_numbers(&f.all).into_iter().collect();
-        let text = f.search.trim().to_lowercase();
-        let query = crate::views::list::find::Query::new(&text);
+        let (filter, text) = (key.filter, &key.text);
+        let query = crate::views::list::find::Query::new(text);
         // A row that has just left the filter's group (paused under «Активные») keeps its place
         // too while the hand is over the list: the next one would slide under it.
         let shown_for = (filter, self.cat.clone(), text.clone());
@@ -693,7 +756,8 @@ impl ListView {
                     || passes_in(scope, filter, t) && self.cat.passes(t) && query.matches(t)
             })
             .collect();
-        f.groups = self
+        let mut total = Group::default();
+        let mut groups: Vec<Group> = self
             .group_names
             .iter()
             .map(|n| Group {
@@ -703,55 +767,34 @@ impl ListView {
             })
             .collect();
         for (k, t) in &passing {
-            f.total.add(t);
+            total.add(t);
             if let Some(&g) = self.group_at.get(*k) {
-                f.groups[g].add(t);
+                groups[g].add(t);
             }
         }
         // One heading over everything says nothing: the list goes without it.
-        if f.groups.iter().filter(|g| g.n > 0).count() < 2 {
-            f.groups.clear();
+        if groups.iter().filter(|g| g.n > 0).count() < 2 {
+            groups.clear();
         }
-        f.rows = passing
+        let rows: Vec<usize> = passing
             .into_iter()
-            .filter(|(k, _)| f.groups.is_empty() || !f.groups[self.group_at[*k]].folded)
-            .map(|(_, t)| t)
+            .filter(|(k, _)| groups.is_empty() || !groups[self.group_at[*k]].folded)
+            .map(|(k, _)| self.order[k])
             .collect();
-        f.lines = groups::lines(&f.groups, f.rows.len());
+        let lines = groups::lines(&groups, rows.len());
         self.lines.clear();
-        if !f.groups.is_empty() {
-            self.lines.extend_from_slice(&f.lines);
+        if !groups.is_empty() {
+            self.lines.extend_from_slice(&lines);
         }
-        let heads = (self.lines.iter().enumerate())
-            .filter(|(_, l)| matches!(l, Line::Head(_)))
-            .map(|(i, _)| i)
-            .collect();
-        let (row, low) = match f.view {
-            ViewMode::Rows => (row_height(), 0.),
-            ViewMode::Table => (table::row_h(scale), table::group_h(scale)),
-        };
-        self.steps = viewport::Steps::new(f.lines.len(), row, low, heads);
-        // The selected torrent was removed: the row that took its place is selected, so that Del
-        // goes on down the list.
-        let was = std::mem::replace(&mut self.cursor, f.selected.clone());
-        if f.selected.is_none()
-            && let Some(was) = was
-            && self.model.read(cx).torrent(&was).is_none()
-            && let Some(next) = heir(&self.rows, &was, &f.rows)
-        {
-            self.model.update(cx, |m, cx| m.select(Some(next.clone()), cx));
-            self.cursor = Some(next.clone());
-            f.selected = Some(next);
+        gathered::Rest {
+            rows,
+            groups,
+            lines,
+            total,
+            cats: f.cats.clone(),
+            chips: chip_list(scope, filter, &f.all).into(),
+            queue: Rc::new(queue_numbers(&f.all).into_iter().collect()),
         }
-        crate::views::list::sort::update_rows(&mut self.rows, &f.rows);
-        if f.rows.len() < f.all.len() {
-            self.model.update(cx, |m, cx| {
-                m.retain_visible(&self.rows, cx);
-                f.selected = m.selected.get(mode).clone();
-                f.picked = m.picked.clone();
-            });
-        }
-        f
     }
 
     fn let_go_of(&mut self, cx: &mut Context<Self>) {
@@ -1849,8 +1892,7 @@ impl Render for ListView {
         self.answer(window, cx);
         let p = theme::colors(cx);
         let snapshot = self.model.read(cx).snap.clone();
-        let torrents = snapshot.as_deref().map_or(&[][..], |s| &s.torrents);
-        let f = self.frame(torrents, window.scale_factor(), cx);
+        let f = self.frame(snapshot.as_ref(), window.scale_factor(), cx);
 
         self.aim(&f.rows, &f.lines, &f.all, cx);
 

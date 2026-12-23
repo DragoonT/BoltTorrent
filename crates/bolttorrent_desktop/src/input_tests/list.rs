@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use gpui_kit::{AppContext as _, Modifiers, MouseButton, Pixels, Point, TestAppContext};
+use gpui_kit::{AppContext as _, Modifiers, MouseButton, Pixels, Point, TestAppContext, px};
 
 use super::{Win, click_first_row, open, open_with, selected};
 use crate::{
@@ -37,6 +37,46 @@ pub(super) fn populate(w: &mut Win, count: usize) {
     w.settle();
 }
 
+/// A scroll, the pointer over the rows and the selection sort, filter and count nothing: the list is
+/// gathered once for what the engine tells, and once for each other thing asked of it.
+#[gpui_kit::test]
+fn a_scroll_gathers_nothing(cx: &mut TestAppContext) {
+    use crate::views::list::gathered::GATHERED;
+    for view in [ViewMode::Table, ViewMode::Rows] {
+        let mut w = open(cx, Look::Tablo);
+        w.update_model(|m, cx| m.set_view(view, cx));
+        populate(&mut w, 5_000);
+        w.frames(3);
+        // Over the rows they keep their places: that is another thing asked, once.
+        let over = |y: f32| gpui_kit::point(px(500.), px(500. + y));
+        w.cx.simulate_mouse_move(over(0.), None, Modifiers::none());
+        w.frames(2);
+        let before = GATHERED.get();
+        for y in 0..10 {
+            w.cx.simulate_mouse_move(over(8. * y as f32), None, Modifiers::none());
+            w.cx.simulate_event(gpui_kit::ScrollEvent {
+                position: over(8. * y as f32),
+                delta: gpui_kit::ScrollDelta::Lines(gpui_kit::point(0., -3.)),
+                ..Default::default()
+            });
+            w.frames(1);
+        }
+        assert_eq!(GATHERED.get(), before, "{view:?}");
+        w.update_model(|m, cx| {
+            let hash = m.list_torrents()[42].info_hash.clone();
+            m.select(Some(hash), cx);
+        });
+        w.frames(2);
+        assert_eq!(GATHERED.get(), before, "{view:?}, one selected");
+        w.update_model(|m, cx| m.set_search("00042".into(), cx));
+        w.frames(2);
+        assert_eq!(GATHERED.get(), before + 1, "{view:?}, searched");
+        populate(&mut w, 5_000);
+        w.frames(2);
+        assert_eq!(GATHERED.get(), before + 2, "{view:?}, the engine told");
+    }
+}
+
 #[gpui_kit::test]
 fn long_lists_scroll_to_both_ends_then_filter_without_stale_spacers(cx: &mut TestAppContext) {
     for (look, view) in [
@@ -54,8 +94,8 @@ fn long_lists_scroll_to_both_ends_then_filter_without_stale_spacers(cx: &mut Tes
         w.cx.simulate_event(gpui_kit::ScrollEvent {
             position: at,
             delta: gpui_kit::ScrollDelta::Pixels(gpui_kit::point(
-                gpui_kit::px(0.),
-                gpui_kit::px(-2400.),
+                px(0.),
+                px(-2400.),
             )),
             modifiers: Modifiers::none(),
             touch_phase: gpui_kit::TouchPhase::Moved,

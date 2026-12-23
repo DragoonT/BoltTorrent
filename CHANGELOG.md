@@ -81,6 +81,8 @@ items into the signed update file. -->
   it is in the tray. A long list that only waits for others to come costs less too, on every system.
 - After a start a long list is seeding again within a minute. Torrents had their short check three a second at most, and
   with 3000 of them the last one had to wait a quarter of an hour.
+- In Tablo a list of thousands of torrents scrolls more lightly: it is sorted, filtered and counted when something in it
+  changes, not again at every step of the wheel.
 - Through a VPN, or a line that takes smaller packets than usual, a connection over uTP broke off after its first
   packets. Now it carries on.
 
