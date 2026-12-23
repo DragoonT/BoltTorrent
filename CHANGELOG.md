@@ -76,6 +76,7 @@ items into the signed update file. -->
 - “Mark as complete” helps a torrent stuck at 99 % because of a file you did not choose and no longer have.
 - “Add trackers from a list on the web” can be turned on before its address is typed. It used to refuse, and the box took
   no text until it was on.
+- The “?” at “Reserve disk space for whole files” says why a big download can pause at the start on a hard disk.
 - The installer for Windows is a quarter smaller, and so is what it puts on the disk.
 - On Windows BoltTorrent takes about a third of the processor time it took while nothing happens, and next to none while
   it is in the tray. A long list that only waits for others to come costs less too, on every system.

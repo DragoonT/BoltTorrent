@@ -553,10 +553,19 @@ pub fn help(t: Term) -> Help {
                 "Файл сразу занимает на диске весь свой размер: место не кончится посреди загрузки, а файл меньше дробится.",
             ),
             None,
-            Some(L(
-                "Hardly needed on an SSD; useful on a nearly full disk.",
-                "На SSD почти не нужно; на почти полном диске — полезно.",
-            )),
+            // #59: NTFS writes zeros up to the first piece that comes; `SetFileValidData` would skip it,
+            // but needs an administrator and shows what was deleted from the disk before.
+            Some(if cfg!(windows) {
+                L(
+                    "Hardly needed on an SSD; useful on a nearly full disk. On a hard disk a big file can pause at the start: Windows first fills it with zeros up to the piece that came. Switched off, it doesn't.",
+                    "На SSD почти не нужно; на почти полном диске полезно. На жёстком диске большой файл поначалу может замирать: Windows сперва заполняет его нулями до пришедшего куска. Если выключить, этого не будет.",
+                )
+            } else {
+                L(
+                    "Hardly needed on an SSD; useful on a nearly full disk.",
+                    "На SSD почти не нужно; на почти полном диске — полезно.",
+                )
+            }),
         ),
         QbExt => h(
             L("The ending of unfinished files", "Окончание недокачанных файлов"),
