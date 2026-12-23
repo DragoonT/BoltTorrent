@@ -9,6 +9,11 @@ commit that makes the change; tools/release.ps1 gives it the version and the dat
 its cover and a link to its story (docs/releases), then the items under "###" headings. bolttorrent-sign puts the
 items into the signed update file. -->
 
+## Next
+
+- On Windows the mark that a file came from the internet no longer changes the file's modification time. It stays the time
+  the download was written.
+
 ## 2.8.0 — 2026-12-23
 
 ![BoltTorrent 2.8: at home everywhere](docs/media/releases/2.8.0/cover.png)
