@@ -105,7 +105,13 @@ fn say_what_stops_the_start() {
         let start = std::thread::current().name() == Some("main") && !OPENED.swap(true, Ordering::Relaxed);
         if start {
             let said = panic.payload_as_str().unwrap_or("?");
-            super::fatal(&no_window(said));
+            let text = no_window(said);
+            // Nothing else can open a window there either: the terminal is all there is.
+            if said.contains("failed to connect") {
+                eprintln!("{text}");
+            } else {
+                super::fatal(&text);
+            }
         }
     }));
 }
