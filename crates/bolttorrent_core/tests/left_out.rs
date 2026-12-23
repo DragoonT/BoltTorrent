@@ -222,7 +222,6 @@ async fn a_check_says_what_it_cannot_know() {
     let tmp = tempfile::tempdir().unwrap();
     let tracker = FakeTracker::start().await;
     let qb = Qb::new(tmp.path(), &tracker).await;
-    let written = qb.written();
     let cfg = test_config(tmp.path());
     let engine = started(&cfg).await;
     let hash = engine.add_request(qb.request()).await.unwrap();
@@ -232,15 +231,19 @@ async fn a_check_says_what_it_cannot_know() {
         last_check(&engine).is_some_and(|text| text.contains("could not be checked 2, because"))
     })
     .await;
+    // The rows are published after the event.
+    wait_until("the list says so", 10, || !row(&engine, &hash).finished).await;
     let r = row(&engine, &hash);
-    assert!(!r.finished);
     assert_eq!(r.selected_bytes - r.progress_bytes, (40_000 - 2 * PIECE + 6 * PIECE - 90_000) as u64);
     assert_eq!(map(&engine, &hash).await, [0, 1, 6, 7, 8, 9]);
 
     let source = qb.pack.served(&tracker).await;
     seeding(&engine, &hash).await;
     assert_eq!(map(&engine, &hash).await, [0, 1, 2, 5, 6, 7, 8, 9]);
-    assert_eq!(qb.written(), written, "the chosen files were right, and were not written to");
+    // Their times say nothing here: finished a second time, they get the mark of the web.
+    for name in ["a.bin", "c.bin"] {
+        assert!(std::fs::read(qb.folder.join(name)).unwrap() == qb.pack.original(name), "{name}");
+    }
     assert_eq!(std::fs::read(qb.folder.join("b.bin")).unwrap(), qb.ends_of_b());
     source.stop().await;
     let id: librqbit::Id20 = hash.parse().unwrap();
