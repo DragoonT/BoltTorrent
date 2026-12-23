@@ -48,8 +48,8 @@ pub use sizes::{Fit, size, ctl, density, fit, fs, grow, on_mac, pad, r, r_in, ro
 use palette::DARK_INK;
 pub use palette::{Palette, colors, ink_for, mix, over, TINT, TINT_HOVER};
 pub use keys::{
-    KeyStop, end_walk, field_edge, key_wash, list_wash, picked_bg, picked_over,
-    tab_wash, walking, watch_tab,
+    KeyStop, end_walk, field_edge, key_wash, list_wash, picked_bg, picked_over, tab_wash, walking,
+    watch_tab,
 };
 pub(crate) use keys::scroll_to_show;
 use fonts::{first_installed, live, set_live};
@@ -59,9 +59,12 @@ pub use fonts::{
     SYSTEM,
 };
 pub use icons::{
-    glyph, caption_icon, glyph_key, icon, icon_as, icon_inherit, icon_inherit_as, icon_path,
-    icon_size, svg_icon, svg_icon_as, svg_icon_inherit, svg_icon_inherit_as,
+    glyph, glyph_key, icon, icon_as, icon_inherit, icon_inherit_as, icon_path, icon_size, svg_icon,
+    svg_icon_as, svg_icon_inherit, svg_icon_inherit_as,
 };
+// A Linux window has caption buttons of its own (`chrome.rs`).
+#[cfg(not(target_os = "linux"))]
+pub use icons::caption_icon;
 pub use menu::{menu_hinted, menu_icon, menu_item, menu_keyed, menu_line, menu_title};
 pub use kit::{apply, init_kit};
 pub use words::Words;
