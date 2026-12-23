@@ -49,6 +49,7 @@ pub mod peers;
 pub mod stats;
 mod file_check;
 mod rest_check;
+pub(crate) mod speed;
 mod superseed;
 mod v2_hashes;
 mod webseed;
@@ -394,35 +395,7 @@ impl TorrentStateLive {
             ),
         });
 
-        state.spawn(
-            debug_span!(parent: state.shared.span.clone(), "speed_estimator_updater"),
-            format!("[{}]speed_estimator_updater", state.shared.id),
-            {
-                let state = Arc::downgrade(&state);
-                async move {
-                    loop {
-                        let state = match state.upgrade() {
-                            Some(state) => state,
-                            None => return Ok(()),
-                        };
-                        let now = Instant::now();
-                        let stats = state.stats_snapshot();
-                        let fetched = stats.fetched_bytes;
-                        let remaining = state
-                            .lock_read("get_remaining_bytes")
-                            .get_chunks()?
-                            .get_remaining_bytes();
-                        state
-                            .down_speed_estimator
-                            .add_snapshot(fetched, Some(remaining), now);
-                        state
-                            .up_speed_estimator
-                            .add_snapshot(stats.uploaded_bytes, None, now);
-                        tokio::time::sleep(Duration::from_millis(100)).await;
-                    }
-                }
-            },
-        );
+        session.stats.measured.lock().push(speed::Measured::new(&state));
 
         state.spawn(
             debug_span!(parent: state.shared.span.clone(), "peer_adder"),

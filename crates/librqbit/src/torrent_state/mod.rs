@@ -1406,7 +1406,9 @@ fn spawn_peer_adder(live: &Arc<TorrentStateLive>, mut peer_rx: PeerStream) {
                 };
 
                 loop {
-                    match timeout(Duration::from_secs(5), peer_rx.next()).await {
+                    // A torrent that stops ends this task (`live.spawn`): the look is only for one
+                    // that is gone without having stopped.
+                    match timeout(Duration::from_secs(60), peer_rx.next()).await {
                         Ok(Some(peer)) => {
                             trace!(?peer, "received peer");
                             let live = match live.upgrade() {

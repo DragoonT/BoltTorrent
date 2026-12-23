@@ -1355,6 +1355,7 @@ impl Session {
             }
 
             session.start_speed_estimator_updater();
+            session.start_measuring_torrents();
 
             Ok(session)
         }
