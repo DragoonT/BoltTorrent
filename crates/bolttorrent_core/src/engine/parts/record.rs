@@ -49,18 +49,17 @@ fn path_of(data: &Path, hash: &str) -> PathBuf {
 }
 
 /// A copy of a small file, on the drive before it takes the name. One that is there was left by a
-/// change that was cut off: the list knows of none.
+/// change that was cut off: the list knows of none. It goes when the new one is whole, and never when
+/// it is `from` itself.
 pub(super) fn copy(from: &Path, to: &Path) -> anyhow::Result<()> {
     let mut name = to.as_os_str().to_owned();
     name.push(UNFINISHED);
     let unfinished = PathBuf::from(name);
     let copied = (|| {
         std::fs::create_dir_all(to.parent().context("bug: no parent")?)?;
-        for old in [to, &unfinished] {
-            match std::fs::remove_file(old) {
-                Err(e) if !paths::is_absent(&e) => return Err(e.into()),
-                _ => {}
-            }
+        match std::fs::remove_file(&unfinished) {
+            Err(e) if !paths::is_absent(&e) => return Err(e.into()),
+            _ => {}
         }
         let mut src = File::open(from)?;
         let mut dst = OpenOptions::new().write(true).create_new(true).open(&unfinished)?;
@@ -68,8 +67,7 @@ pub(super) fn copy(from: &Path, to: &Path) -> anyhow::Result<()> {
         dst.flush()?;
         dst.sync_all()?;
         drop(dst);
-        disk::rename_noreplace(&unfinished, to)?;
-        anyhow::Ok(())
+        disk::put_in_place(&unfinished, to, from)
     })();
     if let Err(e) = copied {
         let _ = std::fs::remove_file(&unfinished);
@@ -100,14 +98,19 @@ impl Record {
         })
     }
 
+    /// The new small file of `file` is there, and is another one than the file it was taken from.
+    fn is_copied(&self, file: &Entry) -> bool {
+        let part = part_path(&self.target, &self.hash, file.index);
+        part.is_file() && !file.from.as_ref().is_some_and(|from| disk::same_file(from, &part))
+    }
+
     /// The list names the new small files: what they were taken from goes. How many files went.
     pub fn finish(&self, data: &Path) -> usize {
         let mut gone = 0;
         for file in &self.files {
             let (Some(from), Some(stamp)) = (&file.from, &file.stamp) else { continue };
-            let is_copied = part_path(&self.target, &self.hash, file.index).is_file();
             let is_same = matches!(Stamp::at(from), Ok(Some(now)) if now.unchanged(stamp));
-            if !is_copied || !is_same {
+            if !self.is_copied(file) || !is_same {
                 continue;
             }
             match std::fs::remove_file(from) {
@@ -131,7 +134,7 @@ impl Record {
         };
         // What was there before and is only pointed at is not ours to undo.
         let made = |index: usize| {
-            self.files.iter().any(|f| f.index == index && f.from.is_some())
+            self.files.iter().any(|f| f.index == index && f.from.is_some() && self.is_copied(f))
         };
         sweep(&self.target, &self.hash, |index| listed(index) || !made(index));
         self.forget(data);

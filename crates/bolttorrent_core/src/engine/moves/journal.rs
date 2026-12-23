@@ -32,45 +32,7 @@ pub(in crate::engine) struct Stamp {
 impl Stamp {
     pub(in crate::engine) fn read(file: &File) -> std::io::Result<Self> {
         let meta = file.metadata()?;
-        #[cfg(windows)]
-        let (volume, id, lasting_id) = {
-            use std::os::windows::io::AsRawHandle;
-            use windows_sys::Win32::Storage::FileSystem::{
-                BY_HANDLE_FILE_INFORMATION, GetFileInformationByHandle,
-                GetVolumeInformationByHandleW,
-            };
-            /// winnt.h: the numbers of files are lasting enough to open files by them.
-            const FILE_SUPPORTS_OPEN_BY_FILE_ID: u32 = 0x0100_0000;
-            let mut info = BY_HANDLE_FILE_INFORMATION::default();
-            // SAFETY: the File owns the live handle and info is writable throughout the call.
-            if unsafe { GetFileInformationByHandle(file.as_raw_handle(), &mut info) } == 0 {
-                return Err(std::io::Error::last_os_error());
-            }
-            let mut flags = 0;
-            // SAFETY: the handle is live, `flags` is writable, the rest is not asked for.
-            let known = unsafe {
-                GetVolumeInformationByHandleW(
-                    file.as_raw_handle(),
-                    std::ptr::null_mut(),
-                    0,
-                    std::ptr::null_mut(),
-                    std::ptr::null_mut(),
-                    &mut flags,
-                    std::ptr::null_mut(),
-                    0,
-                )
-            } != 0;
-            (
-                u64::from(info.dwVolumeSerialNumber),
-                (u64::from(info.nFileIndexHigh) << 32) | u64::from(info.nFileIndexLow),
-                known && flags & FILE_SUPPORTS_OPEN_BY_FILE_ID != 0,
-            )
-        };
-        #[cfg(unix)]
-        let (volume, id, lasting_id) = {
-            use std::os::unix::fs::MetadataExt;
-            (meta.dev(), meta.ino(), true)
-        };
+        let crate::disk::FileId { volume, id, lasting: lasting_id } = crate::disk::FileId::of(file)?;
         Ok(Self {
             volume,
             id,

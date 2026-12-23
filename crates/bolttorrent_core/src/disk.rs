@@ -44,10 +44,13 @@ use crate::preflight::{DeletedFile, Metainfo, validate_component};
 
 /// The names of the files: their own, the ending while they are unfinished, renames.
 mod naming;
+/// Whether two paths lead to one place.
+mod identity;
 /// What the session reads and writes through.
 mod storage;
 /// Drives, their room, and renames that never replace.
 mod volume;
+pub(crate) use identity::*;
 pub use naming::*;
 pub(crate) use storage::*;
 pub use volume::*;

@@ -379,3 +379,63 @@ async fn a_place_another_torrent_has_taken_stays_its_own() {
         case.w.close().await;
     }
 }
+
+/// Another way to write the folder: another case where the drive ignores it, a junction or a link.
+fn other_names(case: &Case) -> Vec<PathBuf> {
+    let at = case.w.root().join("Another");
+    crate::disk::link_folder(&at, &case.folder);
+    let mut names = vec![at];
+    if cfg!(any(windows, target_os = "macos")) {
+        names.push(case.w.root().join("DL").join("PARTS"));
+    }
+    names
+}
+
+/// The folder is named once more in another way: it is the same one, so nothing in it is copied over
+/// itself or deleted. It was once: every part went, and with it the pieces.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_same_folder_by_another_name_keeps_its_parts() {
+    let mut case = Case::new(|w| leftover(w, LEFT)).await;
+    case.turn_on(&case.folder).await;
+    for name in other_names(&case) {
+        case.turn_on(&name).await;
+        assert_eq!(fs::read(case.part()).unwrap(), case.ends(), "{}", name.display());
+        assert_eq!(case.w.seed().parts.unwrap().folder, name);
+        case.w.sound(&HAVE, &["a.bin", "c.bin"]).await;
+        // Kept in a copy of the settings under the first name, say, while the program ran.
+        let mut other = case.w.seed();
+        other.parts.as_mut().unwrap().folder = case.folder.clone();
+        let (_, meta) = read_seed_metainfo(&other).unwrap();
+        let layout = TorrentLayout::of(fs::read(&other.torrent_file).unwrap().into(), other.name_rules());
+        assert!(plan(&other, &meta, &layout.unwrap(), &[0xff], &name).is_err());
+    }
+    case.w.close().await;
+}
+
+/// Nothing of a change that was noted is undone or finished over the only copy there is, whatever
+/// brought its two paths to one file.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_record_of_one_file_by_two_names_deletes_nothing() {
+    let mut case = Case::new(|w| leftover(w, LEFT)).await;
+    case.turn_on(&case.folder).await;
+    let data = case.sh().data_dir.clone();
+    for name in other_names(&case) {
+        let part = name.join(&case.w.hash).join("1.part");
+        let entry = Entry {
+            index: 1,
+            from: Some(case.part()),
+            stamp: Stamp::at(&case.part()).unwrap(),
+            root: case.folder.clone(),
+            rel: PathBuf::from(&case.w.hash).join("1.part"),
+        };
+        let record = Record { hash: case.w.hash.clone(), target: name, files: vec![entry] };
+        assert!(record::copy(&case.part(), &part).is_err());
+        record.save(&data).unwrap();
+        assert_eq!(record.finish(&data), 0);
+        record.save(&data).unwrap();
+        record.undo(&data, &Seed { parts: None, ..case.w.seed() });
+        assert_eq!(fs::read(case.part()).unwrap(), case.ends());
+        assert!(!data.join("parts").join(format!("{}.json", case.w.hash)).exists());
+    }
+    case.w.close().await;
+}

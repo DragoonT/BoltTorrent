@@ -303,7 +303,12 @@ impl Shared {
         for k in over {
             self.forget_journal(hash);
             drop_aside(&self.data_dir, hash);
-            if k.seed.parts.as_ref().map(|p| &p.folder) != seed.parts.as_ref().map(|p| &p.folder) {
+            // One folder may be written in two ways; where that cannot be told the parts stay.
+            let is_one = match (&k.seed.parts, &seed.parts) {
+                (Some(was), Some(now)) => crate::disk::same_folder(&was.folder, &now.folder).unwrap_or(true),
+                _ => false,
+            };
+            if !is_one {
                 self.forget_parts(&k.seed);
             }
             let here = path_key(&k.seed.folder).ok() == path_key(&seed.folder).ok();

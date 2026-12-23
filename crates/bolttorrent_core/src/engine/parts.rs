@@ -196,6 +196,12 @@ fn plan(
             if dir == target {
                 continue;
             }
+            ensure!(
+                !crate::disk::same_folder(&dir, target)?,
+                "{} and {} are one folder",
+                dir.display(),
+                target.display()
+            );
             // Another folder is named now: what is there goes along, or is in the new one already.
             item.ends = ends;
             if let Ok(Some(stamp)) = Stamp::at(&old) {
@@ -514,6 +520,9 @@ impl Shared {
             return;
         };
         let due: Vec<String> = self.parts.due.lock().iter().cloned().collect();
+        if !due.is_empty() {
+            self.name_folder_as(&target).await;
+        }
         for hash in due {
             if self.shutdown.is_cancelled() {
                 return;
@@ -531,6 +540,42 @@ impl Shared {
             }
             self.parts.due.lock().remove(&hash);
         }
+    }
+
+    /// The folder of the settings may be the one downloads have their parts in already, named in
+    /// another way (`disk::same_folder`): nothing is to be moved then, and from now on the list names
+    /// it as the settings do.
+    async fn name_folder_as(&self, target: &Path) {
+        let others: BTreeSet<PathBuf> = {
+            let store = self.store.lock();
+            let folders = store.seeds.iter().filter_map(|s| Some(&s.parts.as_ref()?.folder));
+            folders.filter(|f| *f != target).cloned().collect()
+        };
+        if others.is_empty() {
+            return;
+        }
+        let to = target.to_owned();
+        let look = move || {
+            let is_same = |f: &PathBuf| {
+                crate::disk::same_folder(f, &to).unwrap_or_else(|e| {
+                    tracing::debug!("{} and {}: {e}", f.display(), to.display());
+                    false
+                })
+            };
+            others.into_iter().filter(is_same).collect::<BTreeSet<_>>()
+        };
+        let same = tokio::task::spawn_blocking(look).await.unwrap_or_default();
+        if same.is_empty() {
+            return;
+        }
+        let _guard = self.op_lock.lock().await;
+        for seed in &mut self.store.lock().seeds {
+            if let Some(parts) = seed.parts.as_mut().filter(|p| same.contains(&p.folder)) {
+                parts.folder = target.to_owned();
+            }
+        }
+        // Both names are true: not saved now, it is with the next change.
+        self.save_logged().await;
     }
 
     /// Whether the folders in use are there, what changed for their downloads, and what the window
