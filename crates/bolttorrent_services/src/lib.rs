@@ -211,6 +211,10 @@ impl Services {
         self.state.engine.air_adapter()
     }
 
+    pub fn set_watched(&self, watched: bool) {
+        self.state.engine.set_watched(watched);
+    }
+
     pub fn content_hint(&self, torrent: &TorrentRow) -> &'static str {
         self.state.content_hint(torrent)
     }

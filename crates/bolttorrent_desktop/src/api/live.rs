@@ -115,6 +115,10 @@ impl Backend for LiveBackend {
         false
     }
 
+    fn set_watched(&self, watched: bool) {
+        self.services.set_watched(watched);
+    }
+
     fn remote(&self) -> Arc<dyn RemoteApi> {
         self.remote.clone()
     }

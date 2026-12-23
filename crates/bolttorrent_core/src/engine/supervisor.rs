@@ -365,6 +365,7 @@ pub(super) async fn supervise(sh: Arc<Shared>) {
             // Two snapshots a second, evenly: `tick` publishes on the whole seconds (after it has
             // collected the counters), this one on the halves in between. A 500 ms interval of
             // its own met the tick on every whole second and built the snapshot twice there.
+            // The half ones are for the eye: nobody looks, and there are none.
             let second = Duration::from_secs(1);
             let now = tokio::time::Instant::now();
             let mut publish = tokio::time::interval_at(now + second / 2, second);
@@ -378,7 +379,9 @@ pub(super) async fn supervise(sh: Arc<Shared>) {
             loop {
                 tokio::select! {
                     _ = sh.shutdown.cancelled() => break,
-                    _ = publish.tick() => sh.publish(),
+                    _ = publish.tick() => if sh.watched.load(Ordering::Relaxed) {
+                        sh.publish()
+                    },
                     _ = sample.tick() => sh.tick().await,
                     _ = save.tick() => sh.save_logged().await,
                     _ = trend.tick() => {

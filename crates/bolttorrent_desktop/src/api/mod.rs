@@ -73,6 +73,10 @@ pub trait Backend: Send + Sync + 'static {
     /// `demo` of api.ts: the window runs on made-up data.
     fn is_demo(&self) -> bool;
 
+    /// Whether anybody can see the window or a part of it: nobody, and a snapshot a second is
+    /// enough. Told with every snapshot.
+    fn set_watched(&self, _watched: bool) {}
+
     /// The news stream. There is one subscriber, the `AppModel`: receivers of one channel share
     /// its messages rather than each getting a copy.
     fn events(&self) -> async_channel::Receiver<BackendEvent>;

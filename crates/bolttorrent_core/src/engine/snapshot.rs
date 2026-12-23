@@ -10,6 +10,15 @@ use crate::{
 };
 
 impl Engine {
+    /// Whether somebody looks at the torrents. While nobody does there is a snapshot a second, not
+    /// two; the first one for somebody who looks again comes at once.
+    pub fn set_watched(&self, watched: bool) {
+        if !self.shared.watched.swap(watched, Ordering::Relaxed) && watched {
+            let sh = self.shared.clone();
+            self.handle.spawn(async move { sh.publish() });
+        }
+    }
+
     pub fn session_stats(&self) -> SessionStats {
         let sessions = self.shared.view.lock().sessions.clone();
         let mut totals = SessionStats::default();

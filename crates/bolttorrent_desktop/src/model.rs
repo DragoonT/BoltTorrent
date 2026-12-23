@@ -1206,6 +1206,7 @@ impl AppModel {
     pub(crate) fn on_event(&mut self, ev: BackendEvent, cx: &mut Context<Self>) {
         match ev {
             BackendEvent::Snapshot(s) => {
+                self.tell_watched(cx);
                 if s.link.is_up() {
                     self.note_air_worked();
                 }
@@ -1732,6 +1733,7 @@ impl AppModel {
     pub fn set_shown(&mut self, shown: bool, cx: &mut Context<Self>) {
         if self.shown != shown {
             self.shown = shown;
+            self.tell_watched(cx);
             self.set_toast_clock(cx);
             if shown {
                 // What was earned meanwhile is greeted now.
@@ -1741,6 +1743,11 @@ impl AppModel {
                 cx.notify();
             }
         }
+    }
+
+    /// The small window and the panels in windows of their own are looked at without the main one.
+    fn tell_watched(&self, cx: &gpui_kit::App) {
+        self.backend.set_watched(self.shown || cx.windows().len() > 1);
     }
 
     /// One note for the torrents that reached a new rank: those that come while it is still out
