@@ -1,0 +1,5 @@
+# The main screens of the window for tools/linux/desktop.sh, a picture a line.
+tablo-en       --look tablo --lang en
+tablo-ru       --look tablo --lang ru
+classic-en     --look classic --lang en
+classic-ru     --look classic --lang ru
