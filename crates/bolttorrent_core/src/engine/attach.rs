@@ -75,38 +75,6 @@ fn prepare_each(
     }
 }
 
-/// Folders of a drive that does not answer yet.
-#[cfg(test)]
-pub(super) mod slow {
-    use super::*;
-    use parking_lot::Condvar;
-
-    static WAIT: Mutex<Vec<PathBuf>> = Mutex::new(Vec::new());
-    static OVER: Condvar = Condvar::new();
-
-    /// The look at this folder stands until the answer is let go.
-    pub(crate) struct Busy(PathBuf);
-
-    pub(crate) fn busy(folder: &Path) -> Busy {
-        WAIT.lock().push(folder.to_owned());
-        Busy(folder.to_owned())
-    }
-
-    impl Drop for Busy {
-        fn drop(&mut self) {
-            WAIT.lock().retain(|f| *f != self.0);
-            OVER.notify_all();
-        }
-    }
-
-    pub(super) fn wait_for(folder: &Path) {
-        let mut wait = WAIT.lock();
-        while wait.iter().any(|f| f == folder) {
-            OVER.wait(&mut wait);
-        }
-    }
-}
-
 /// The names `look_at` will look for.
 fn plan(look: &mut Look, seed: &Seed, meta: &Metainfo) {
     if seed.kind != Kind::Intake {
@@ -655,5 +623,37 @@ impl Shared {
             handle.set_high_priority_files(&seed.high_files);
         }
         Ok(())
+    }
+}
+
+/// Folders of a drive that does not answer yet.
+#[cfg(test)]
+pub(super) mod slow {
+    use super::*;
+    use parking_lot::Condvar;
+
+    static WAIT: Mutex<Vec<PathBuf>> = Mutex::new(Vec::new());
+    static OVER: Condvar = Condvar::new();
+
+    /// The look at this folder stands until the answer is let go.
+    pub(crate) struct Busy(PathBuf);
+
+    pub(crate) fn busy(folder: &Path) -> Busy {
+        WAIT.lock().push(folder.to_owned());
+        Busy(folder.to_owned())
+    }
+
+    impl Drop for Busy {
+        fn drop(&mut self) {
+            WAIT.lock().retain(|f| *f != self.0);
+            OVER.notify_all();
+        }
+    }
+
+    pub(super) fn wait_for(folder: &Path) {
+        let mut wait = WAIT.lock();
+        while wait.iter().any(|f| f == folder) {
+            OVER.wait(&mut wait);
+        }
     }
 }

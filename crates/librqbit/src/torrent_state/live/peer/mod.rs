@@ -795,7 +795,8 @@ mod tests {
         live.count_pieces(&mut counts);
         assert_eq!(counts, [3; 5], "it has not said");
         for total in [1usize, 7, 8, 9, 16, 23, 600, 1501] {
-            let bytes: Vec<u8> = (0..total.div_ceil(8)).map(|i| (i * 151 + 89) as u8).collect();
+            let odd = (0u8..=255).cycle().map(|i| i.wrapping_mul(151).wrapping_add(89));
+            let bytes: Vec<u8> = odd.take(total.div_ceil(8)).collect();
             live.bitfield = BF::from_boxed_slice(bytes.into_boxed_slice());
             let mut counts = vec![2; total];
             live.count_pieces(&mut counts);
