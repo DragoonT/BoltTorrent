@@ -4,100 +4,158 @@
 //! system's D-Bus; the file comes last, and of it only what this adapter leads to.
 //!
 //! A server or a container has no D-Bus: the file is all there is then.
+//!
+//! Nobody waits for D-Bus here: a question goes on in a thread of its own, one at a time for an
+//! adapter and never longer than `LIMIT`, and the callers read what is known so far.
 
 use std::{
     collections::{BTreeMap, HashMap},
     net::{IpAddr, Ipv6Addr, SocketAddr, SocketAddrV6, UdpSocket},
-    sync::{Mutex, PoisonError, mpsc},
+    sync::{Mutex, PoisonError},
     time::{Duration, Instant},
 };
 
-use zbus::{
-    blocking::{Connection, Proxy, connection::Builder, fdo::DBusProxy},
-    zvariant::{OwnedObjectPath, OwnedValue},
-};
+use zbus::{Connection, Proxy, connection::Builder, fdo::DBusProxy, zvariant::{OwnedObjectPath, OwnedValue}};
 
 use super::AdapterSummary;
 
-/// How long an answer holds. The engine looks at its adapter every second.
+/// How long an answer holds, a failure too. The engine looks at its adapter every second.
 const FRESH: Duration = Duration::from_secs(10);
-/// The longest one question over D-Bus may take, and the longest anybody waits for all of them.
-const QUESTION: Duration = Duration::from_secs(1);
-const WAIT: Duration = Duration::from_secs(2);
+/// The longest one question takes, from the first greeting to the last answer. A D-Bus that takes
+/// the connection and then says nothing is known.
+const LIMIT: Duration = Duration::from_secs(2);
+/// An adapter nobody has asked about for this long is forgotten: a VPN gets a new number at each
+/// connection.
+const FORGET: Duration = Duration::from_secs(3600);
 
-#[derive(Clone)]
 struct Known {
     addresses: Vec<IpAddr>,
-    servers: Vec<SocketAddr>,
+    /// None: the first answer is still to come.
+    servers: Option<Vec<SocketAddr>>,
     from_bus: bool,
     asked: Instant,
+    /// A question about this adapter is under way.
+    asking: bool,
 }
 
-static KNOWN: Mutex<BTreeMap<u32, Known>> = Mutex::new(BTreeMap::new());
+type Book = Mutex<BTreeMap<u32, Known>>;
+static KNOWN: Book = Mutex::new(BTreeMap::new());
 
-/// What is known about the adapter, asked anew every few seconds. Only the first question about an
-/// adapter, or about its new addresses, is waited for.
-pub(crate) fn servers(adapter: &AdapterSummary) -> Vec<SocketAddr> {
-    let before = {
-        let mut known = KNOWN.lock().unwrap_or_else(PoisonError::into_inner);
-        let one = known
-            .get_mut(&adapter.index)
-            .filter(|k| k.addresses == adapter.all_addresses);
-        match one {
-            Some(k) if k.asked.elapsed() < FRESH => return k.servers.clone(),
-            Some(k) => {
-                k.asked = Instant::now();
-                Some(k.clone())
-            }
-            None => None,
-        }
-    };
-    let (tell, answer) = mpsc::channel();
-    let (index, addresses) = (adapter.index, adapter.all_addresses.clone());
-    let kept = before.clone();
-    // A thread of its own: zbus blocks, and the callers stand in the program's async runtime.
-    let asking = std::thread::Builder::new()
-        .name("adapter-dns".to_owned())
-        .spawn(move || {
-            let found = ask(index, &addresses);
-            let (servers, from_bus) = match (found, kept) {
-                (Ok(found), _) if !found.is_empty() => (found, true),
-                // No answer this once: the servers did not change by it.
-                (Err(_), Some(kept)) if kept.from_bus => (kept.servers, true),
-                _ => (of_the_file(index, &addresses), false),
-            };
-            let known = Known {
-                addresses,
-                servers: servers.clone(),
-                from_bus,
-                asked: Instant::now(),
-            };
-            KNOWN
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner)
-                .insert(index, known);
-            let _ = tell.send(servers);
+/// What is known about the adapter now, asked anew every few seconds; None until the first answer
+/// about it, or about its new addresses. Never waits.
+pub(crate) fn servers(adapter: &AdapterSummary) -> Option<Vec<SocketAddr>> {
+    servers_of(&KNOWN, adapter.index, &adapter.all_addresses, |index, addresses| {
+        answer(Builder::system(), index, addresses)
+    })
+}
+
+fn servers_of(
+    book: &'static Book,
+    index: u32,
+    addresses: &[IpAddr],
+    ask: impl FnOnce(u32, &[IpAddr]) -> zbus::Result<Vec<SocketAddr>> + Send + 'static,
+) -> Option<Vec<SocketAddr>> {
+    let lock = || book.lock().unwrap_or_else(PoisonError::into_inner);
+    let now = Instant::now();
+    {
+        let mut known = lock();
+        known.retain(|_, k| k.asking || now - k.asked < FORGET);
+        let one = known.entry(index).or_insert_with(|| Known {
+            addresses: addresses.to_vec(),
+            servers: None,
+            from_bus: false,
+            asked: now,
+            asking: false,
         });
-    match before {
-        Some(before) => before.servers,
-        None if asking.is_ok() => answer.recv_timeout(WAIT).unwrap_or_default(),
-        None => Vec::new(),
+        if one.addresses != addresses {
+            // What was said about it as it was before does not count, the answer on its way too.
+            one.addresses = addresses.to_vec();
+            one.servers = None;
+            one.from_bus = false;
+        }
+        if one.asking || one.servers.is_some() && now - one.asked < FRESH {
+            return one.servers.clone();
+        }
+        one.asking = true;
     }
+
+    /// The question is over, whatever became of it.
+    struct Over(&'static Book, u32);
+    impl Drop for Over {
+        fn drop(&mut self) {
+            let mut known = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+            if let Some(one) = known.get_mut(&self.1) {
+                one.asking = false;
+                one.asked = Instant::now();
+            }
+        }
+    }
+    let over = Over(book, index);
+    let addresses = addresses.to_vec();
+    // zbus blocks or brings a runtime of its own, and the callers stand in the program's: a
+    // thread, which ends with the question.
+    let asking = std::thread::Builder::new().name("adapter-dns".to_owned()).spawn(move || {
+        let _over = over;
+        let found = ask(index, &addresses);
+        let from_file = match &found {
+            Ok(found) if !found.is_empty() => Vec::new(),
+            _ => of_the_file(index, &addresses),
+        };
+        let mut known = book.lock().unwrap_or_else(PoisonError::into_inner);
+        let Some(one) = known.get_mut(&index).filter(|k| k.addresses == addresses) else {
+            return;
+        };
+        match found {
+            Ok(found) if !found.is_empty() => {
+                one.servers = Some(found);
+                one.from_bus = true;
+            }
+            // No answer this once: the servers did not change by it.
+            Err(_) if one.from_bus => {}
+            _ => {
+                one.servers = Some(from_file);
+                one.from_bus = false;
+            }
+        }
+    });
+    let mut known = lock();
+    let one = known.get_mut(&index)?;
+    if asking.is_err() {
+        // No thread to be had: the adapter names none, and is asked about again later.
+        one.servers.get_or_insert_default();
+    }
+    one.servers.clone()
+}
+
+/// The whole question with its limit. Dropped at the end of it, the connection and all that zbus
+/// started for it go with the runtime.
+fn answer(
+    bus: zbus::Result<Builder<'_>>,
+    index: u32,
+    addresses: &[IpAddr],
+) -> zbus::Result<Vec<SocketAddr>> {
+    let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build()?;
+    let asked = runtime.block_on(async {
+        tokio::time::timeout(LIMIT, async { ask(&bus?.build().await?, index, addresses).await }).await
+    });
+    asked.unwrap_or_else(|_| {
+        tracing::debug!("D-Bus did not say the DNS servers of adapter {index} within {LIMIT:?}");
+        Err(zbus::Error::Failure("no answer in time".to_owned()))
+    })
 }
 
 /// Those who know, in turn. Neither is started for the question. An error: one of them did not
 /// answer, and nobody else had one.
-fn ask(index: u32, addresses: &[IpAddr]) -> zbus::Result<Vec<SocketAddr>> {
-    let bus = Builder::system()?.method_timeout(QUESTION).build()?;
-    let names = DBusProxy::new(&bus)?;
+async fn ask(bus: &Connection, index: u32, addresses: &[IpAddr]) -> zbus::Result<Vec<SocketAddr>> {
+    let names = DBusProxy::new(bus).await?;
     let mut failed = None;
     for name in [RESOLVED, NETWORK_MANAGER] {
-        if !names.name_has_owner(name.try_into()?)? {
+        if !names.name_has_owner(name.try_into()?).await? {
             continue;
         }
         let found = match name {
-            RESOLVED => of_resolved(&bus, index),
-            _ => of_network_manager(&bus, index, addresses),
+            RESOLVED => of_resolved(bus, index).await,
+            _ => of_network_manager(bus, index, addresses).await,
         };
         match found {
             Ok(found) if !found.is_empty() => return Ok(found),
@@ -132,26 +190,27 @@ fn ip_of(bytes: &[u8]) -> Option<IpAddr> {
     }
 }
 
-fn proxy<'a>(bus: &Connection, to: &'a str, path: &'a str, interface: &'a str) -> zbus::Result<Proxy<'a>> {
-    zbus::blocking::proxy::Builder::new(bus)
+async fn proxy<'a>(bus: &Connection, to: &'a str, path: &'a str, interface: &'a str) -> zbus::Result<Proxy<'a>> {
+    zbus::proxy::Builder::new(bus)
         .destination(to)?
         .path(path)?
         .interface(interface)?
         .cache_properties(zbus::proxy::CacheProperties::No)
         .build()
+        .await
 }
 
 const RESOLVED: &str = "org.freedesktop.resolve1";
 
-fn of_resolved(bus: &Connection, index: u32) -> zbus::Result<Vec<SocketAddr>> {
-    let manager = proxy(bus, RESOLVED, "/org/freedesktop/resolve1", "org.freedesktop.resolve1.Manager")?;
-    let link: OwnedObjectPath = manager.call("GetLink", &(index as i32,))?;
-    let link = proxy(bus, RESOLVED, link.as_str(), "org.freedesktop.resolve1.Link")?;
+async fn of_resolved(bus: &Connection, index: u32) -> zbus::Result<Vec<SocketAddr>> {
+    let manager = proxy(bus, RESOLVED, "/org/freedesktop/resolve1", "org.freedesktop.resolve1.Manager").await?;
+    let link: OwnedObjectPath = manager.call("GetLink", &(index as i32,)).await?;
+    let link = proxy(bus, RESOLVED, link.as_str(), "org.freedesktop.resolve1.Link").await?;
     // Family, address, port, name; before systemd 246 only the first two.
-    let list: Vec<(i32, Vec<u8>, u16, String)> = match link.get_property("DNSEx") {
+    let list: Vec<(i32, Vec<u8>, u16, String)> = match link.get_property("DNSEx").await {
         Ok(list) => list,
         Err(_) => {
-            let short: Vec<(i32, Vec<u8>)> = link.get_property("DNS")?;
+            let short: Vec<(i32, Vec<u8>)> = link.get_property("DNS").await?;
             short.into_iter().map(|(family, ip)| (family, ip, 0, String::new())).collect()
         }
     };
@@ -163,13 +222,13 @@ const NETWORK_MANAGER: &str = "org.freedesktop.NetworkManager";
 
 /// NetworkManager keeps the servers with each connection. A VPN's is found by its address: its
 /// devices are the ones it runs over, not its tunnel.
-fn of_network_manager(bus: &Connection, index: u32, addresses: &[IpAddr]) -> zbus::Result<Vec<SocketAddr>> {
+async fn of_network_manager(bus: &Connection, index: u32, addresses: &[IpAddr]) -> zbus::Result<Vec<SocketAddr>> {
     type Rows = Vec<HashMap<String, OwnedValue>>;
     let address_of = |row: &HashMap<String, OwnedValue>| -> Option<IpAddr> {
         row.get("address")?.downcast_ref::<&str>().ok()?.parse().ok()
     };
-    let manager = proxy(bus, NETWORK_MANAGER, "/org/freedesktop/NetworkManager", NETWORK_MANAGER)?;
-    let active: Vec<OwnedObjectPath> = manager.get_property("ActiveConnections")?;
+    let manager = proxy(bus, NETWORK_MANAGER, "/org/freedesktop/NetworkManager", NETWORK_MANAGER).await?;
+    let active: Vec<OwnedObjectPath> = manager.get_property("ActiveConnections").await?;
     let mut out = Vec::new();
     for path in active {
         let connection = proxy(
@@ -177,20 +236,21 @@ fn of_network_manager(bus: &Connection, index: u32, addresses: &[IpAddr]) -> zbu
             NETWORK_MANAGER,
             path.as_str(),
             "org.freedesktop.NetworkManager.Connection.Active",
-        )?;
+        )
+        .await?;
         for (property, interface) in [
             ("Ip4Config", "org.freedesktop.NetworkManager.IP4Config"),
             ("Ip6Config", "org.freedesktop.NetworkManager.IP6Config"),
         ] {
             // It may have ended since it was listed; without this family its path is "/".
-            let Ok(config) = connection.get_property::<OwnedObjectPath>(property) else {
+            let Ok(config) = connection.get_property::<OwnedObjectPath>(property).await else {
                 continue;
             };
             if config.as_str() == "/" {
                 continue;
             }
-            let config = proxy(bus, NETWORK_MANAGER, config.as_str(), interface)?;
-            let own: Rows = config.get_property("AddressData").unwrap_or_default();
+            let config = proxy(bus, NETWORK_MANAGER, config.as_str(), interface).await?;
+            let own: Rows = config.get_property("AddressData").await.unwrap_or_default();
             // Of link-local addresses other adapters may have the same.
             let here = |ip: IpAddr| {
                 addresses.contains(&ip) && !matches!(ip, IpAddr::V6(v6) if v6.is_unicast_link_local())
@@ -199,10 +259,10 @@ fn of_network_manager(bus: &Connection, index: u32, addresses: &[IpAddr]) -> zbu
                 continue;
             }
             if property == "Ip4Config" {
-                let rows: Rows = config.get_property("NameserverData")?;
+                let rows: Rows = config.get_property("NameserverData").await?;
                 out.extend(rows.iter().filter_map(address_of).filter_map(|ip| server(ip, 53, index)));
             } else {
-                let rows: Vec<Vec<u8>> = config.get_property("Nameservers")?;
+                let rows: Vec<Vec<u8>> = config.get_property("Nameservers").await?;
                 out.extend(rows.iter().filter_map(|ip| server(ip_of(ip)?, 53, index)));
             }
         }
@@ -268,7 +328,8 @@ fn parse_resolv_conf(text: &str, index: u32) -> Vec<SocketAddr> {
 mod tests {
     use super::*;
     use std::net::Ipv4Addr;
-    use tokio::{net::UnixStream, runtime::Runtime};
+    use std::sync::{Arc, atomic::{AtomicUsize, Ordering}};
+    use tokio::net::UnixStream;
     use zbus::zvariant::{ObjectPath, Value};
 
     #[test]
@@ -304,18 +365,12 @@ options edns0
     }
 
     /// Two ends of a wire, one of them with the services a test wants, without a bus between them.
-    fn talk_to(
-        serve: impl FnOnce(Builder<'_>) -> Builder<'_> + Send + 'static,
-    ) -> (Connection, Connection, Runtime) {
-        // Reads the wire; zbus talks in a runtime of its own.
-        let wire = Runtime::new().unwrap();
-        let (ours, theirs) = wire.block_on(async { UnixStream::pair().unwrap() });
+    async fn talk_to(serve: impl FnOnce(Builder<'_>) -> Builder<'_>) -> (Connection, Connection) {
+        let (ours, theirs) = UnixStream::pair().unwrap();
         let guid = zbus::Guid::generate();
-        let service = std::thread::spawn(move || {
-            serve(Builder::unix_stream(theirs).server(guid).unwrap().p2p()).build().unwrap()
-        });
-        let client = Builder::unix_stream(ours).p2p().method_timeout(QUESTION).build().unwrap();
-        (client, service.join().unwrap(), wire)
+        let service = serve(Builder::unix_stream(theirs).server(guid).unwrap().p2p());
+        let client = Builder::unix_stream(ours).p2p();
+        tokio::try_join!(client.build(), service.build()).unwrap()
     }
 
     struct Resolved;
@@ -352,23 +407,24 @@ options edns0
         }
     }
 
-    #[test]
-    fn systemd_resolved_says_the_servers_of_one_link() {
-        let (bus, _service, _wire) = talk_to(|b| {
+    #[tokio::test]
+    async fn systemd_resolved_says_the_servers_of_one_link() {
+        let (bus, _service) = talk_to(|b| {
             b.serve_at("/org/freedesktop/resolve1", Resolved)
                 .unwrap()
                 .serve_at("/org/freedesktop/resolve1/link/_37", Link)
                 .unwrap()
                 .serve_at("/org/freedesktop/resolve1/link/_38", OldLink)
                 .unwrap()
-        });
+        })
+        .await;
         let link_local = SocketAddrV6::new("fe80::1".parse().unwrap(), 53, 0, 7);
         assert_eq!(
-            of_resolved(&bus, 7).unwrap(),
+            of_resolved(&bus, 7).await.unwrap(),
             ["10.2.0.1:53".parse().unwrap(), "10.2.0.3:5353".parse().unwrap(), link_local.into()]
         );
-        assert_eq!(of_resolved(&bus, 8).unwrap(), ["192.168.1.1:53".parse().unwrap()]);
-        assert!(of_resolved(&bus, 9).is_err());
+        assert_eq!(of_resolved(&bus, 8).await.unwrap(), ["192.168.1.1:53".parse().unwrap()]);
+        assert!(of_resolved(&bus, 9).await.is_err());
     }
 
     struct Manager;
@@ -423,9 +479,9 @@ options edns0
     }
 
     /// The Wi-Fi's router is no server of the VPN's, whose own one is.
-    #[test]
-    fn network_manager_says_the_servers_of_the_connection_with_this_address() {
-        let (bus, _service, _wire) = talk_to(|b| {
+    #[tokio::test]
+    async fn network_manager_says_the_servers_of_the_connection_with_this_address() {
+        let (bus, _service) = talk_to(|b| {
             b.serve_at("/org/freedesktop/NetworkManager", Manager)
                 .unwrap()
                 .serve_at("/active/1", Active("/ip4/1", "/"))
@@ -438,16 +494,79 @@ options edns0
                 .unwrap()
                 .serve_at("/ip6/2", Ip6)
                 .unwrap()
-        });
-        let of = |ips: &[&str]| {
+        })
+        .await;
+        let of = async |ips: &[&str]| {
             let ips: Vec<IpAddr> = ips.iter().map(|ip| ip.parse().unwrap()).collect();
-            of_network_manager(&bus, 7, &ips).unwrap()
+            of_network_manager(&bus, 7, &ips).await.unwrap()
         };
-        assert_eq!(of(&["192.168.1.5"]), ["192.168.1.1:53".parse().unwrap()]);
+        assert_eq!(of(&["192.168.1.5"]).await, ["192.168.1.1:53".parse().unwrap()]);
         assert_eq!(
-            of(&["10.2.0.2", "fd00::2"]),
+            of(&["10.2.0.2", "fd00::2"]).await,
             ["10.2.0.1:53".parse().unwrap(), "[fd00::1]:53".parse().unwrap()]
         );
-        assert_eq!(of(&["172.17.0.1"]), []);
+        assert_eq!(of(&["172.17.0.1"]).await, []);
+    }
+
+    fn until(what: &str, mut done: impl FnMut() -> bool) {
+        let end = Instant::now() + 3 * LIMIT;
+        while !done() {
+            assert!(Instant::now() < end, "{what}");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    }
+
+    /// A D-Bus that takes the connection and never greets: the question ends at its limit.
+    #[test]
+    fn a_silent_bus_holds_nobody() {
+        let path = std::env::temp_dir().join(format!("bt-silent-bus-{}", std::process::id()));
+        let _ = std::fs::remove_file(&path);
+        let bus = std::os::unix::net::UnixListener::bind(&path).unwrap();
+        let address = format!("unix:path={}", path.display());
+        let begun = Instant::now();
+        let found = answer(Builder::address(address.as_str()), 7, &[]);
+        assert!(found.is_err());
+        let took = begun.elapsed();
+        assert!(took >= LIMIT && took < LIMIT + Duration::from_secs(1), "{took:?}");
+        // The program hung up: nothing of it goes on.
+        use std::io::Read as _;
+        let (mut asked, _) = bus.accept().unwrap();
+        asked.set_read_timeout(Some(Duration::from_secs(1))).unwrap();
+        asked.read_to_end(&mut Vec::new()).unwrap();
+        std::fs::remove_file(path).unwrap();
+    }
+
+    /// However often it is asked: one question at a time, nobody waits for it, and its failure is
+    /// remembered.
+    #[test]
+    fn one_question_at_a_time_and_its_failure_holds_for_a_while() {
+        static BOOK: Book = Mutex::new(BTreeMap::new());
+        let asked = Arc::new(AtomicUsize::new(0));
+        let here = [IpAddr::from([10, 2, 0, 2])];
+        let look = |addresses: &[IpAddr]| {
+            let asked = asked.clone();
+            servers_of(&BOOK, 7, addresses, move |_, _| {
+                asked.fetch_add(1, Ordering::SeqCst);
+                std::thread::sleep(Duration::from_millis(200));
+                Err(zbus::Error::Failure("silent".to_owned()))
+            })
+        };
+        let begun = Instant::now();
+        for _ in 0..100 {
+            assert_eq!(look(&here), None);
+        }
+        assert!(begun.elapsed() < Duration::from_millis(150), "a caller waited");
+        until("the question ends", || look(&here).is_some());
+        for _ in 0..100 {
+            assert!(look(&here).is_some());
+        }
+        assert_eq!(asked.load(Ordering::SeqCst), 1);
+
+        // The adapter has another address: what is known is of the old one.
+        let moved = [IpAddr::from([10, 9, 0, 2])];
+        assert_eq!(look(&moved), None);
+        assert_eq!(look(&here), None, "and back, while the question about the other is under way");
+        until("the next question ends", || look(&here).is_some());
+        assert_eq!(asked.load(Ordering::SeqCst), 3);
     }
 }

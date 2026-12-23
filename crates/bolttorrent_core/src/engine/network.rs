@@ -283,6 +283,9 @@ impl Shared {
             name.as_deref() != Some(""),
             "Choose an adapter or use system routing"
         );
+        if let Some(name) = &name {
+            adapter::dns_known(name, Duration::from_secs(3)).await;
+        }
         let _guard = self.lock_open().await?;
         if let Some(name) = name.as_deref() {
             ensure!(

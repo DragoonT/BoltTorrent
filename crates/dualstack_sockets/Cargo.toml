@@ -57,12 +57,16 @@ features = [
     "Win32_Networking_WinSock",
 ]
 
+[target.'cfg(target_os = "linux")'.dependencies.tokio]
+version = "1.45.1"
+features = [
+    "rt",
+    "time",
+]
+
 [target.'cfg(target_os = "linux")'.dependencies.zbus]
 version = "5"
-features = [
-    "blocking-api",
-    "tokio",
-]
+features = ["tokio"]
 default-features = false
 
 [target.'cfg(target_os = "linux")'.dev-dependencies.zbus]

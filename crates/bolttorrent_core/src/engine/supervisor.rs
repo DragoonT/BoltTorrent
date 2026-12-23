@@ -226,6 +226,11 @@ impl Shared {
     }
 
     async fn check_intake(self: &Arc<Self>) {
+        let name = self.store.lock().settings.intake_adapter.clone();
+        let dns_known = match name {
+            Some(name) => adapter::dns_known(&name, Duration::from_millis(200)).await,
+            None => true,
+        };
         let _guard = self.op_lock.lock().await;
         let due = self
             .next_intake_start_after
@@ -235,14 +240,19 @@ impl Shared {
             return;
         }
         match self.session(Kind::Intake) {
-            None if due => self.start_intake().await,
+            None if due && dns_known => self.start_intake().await,
             None => {}
             Some(session) => {
                 let bound = self.view.lock().intake_binding.clone();
                 // `cut_off`: the adapter may be back, its session is not.
                 let cut = session.cancellation_token().is_cancelled();
                 if bound.is_some_and(|b| cut || !self.binding_holds(&b)) {
-                    self.restart_session(Kind::Intake, "The adapter changed").await;
+                    if dns_known {
+                        self.restart_session(Kind::Intake, "The adapter changed").await;
+                    } else {
+                        // Its start waits for the new DNS servers, a second or two.
+                        self.stop_session(Kind::Intake, "The adapter changed").await;
+                    }
                 }
             }
         }
