@@ -1367,6 +1367,7 @@ impl WindowsWindowInner {
 
     fn handle_dm_pointer_hit_test(&self, wparam: WPARAM) -> Option<isize> {
         self.state.direct_manipulation.on_pointer_hit_test(wparam);
+        self.state.frame_demand.want();
         None
     }
 
@@ -1380,9 +1381,10 @@ impl WindowsWindowInner {
             // Validate the region so a nested message pump doesn't keep
             // re-dispatching WM_PAINT for the still-invalid region in a busy
             // loop until the in-progress draw unwinds. The vsync thread
-            // re-invalidates every window on each vsync (see
+            // re-invalidates the window while it wants a frame (see
             // `begin_vsync_thread`), so the deferred frame still gets drawn,
             // at most one vsync late.
+            self.state.frame_demand.want();
             unsafe { ValidateRect(Some(handle), None).ok().log_err() };
             return Some(0);
         };
@@ -1418,6 +1420,10 @@ impl WindowsWindowInner {
         });
 
         self.state.callbacks.request_frame.set(Some(request_frame));
+        // A touchpad's gesture is read once a frame, whether anything is drawn or not.
+        if self.state.direct_manipulation.wants_frames() {
+            self.state.frame_demand.want();
+        }
         self.update_ime_enabled(handle);
         unsafe { ValidateRect(Some(handle), None).ok().log_err() };
 

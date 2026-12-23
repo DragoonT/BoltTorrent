@@ -1,5 +1,6 @@
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
+use std::time::{Duration, Instant};
 
 use anyhow::Result;
 use gpui::*;
@@ -18,6 +19,10 @@ use crate::*;
 /// visual output.
 const DEFAULT_VIEWPORT_SIZE: i32 = 1000;
 
+/// For how long after a finger came down on the touchpad the gestures are read every frame though
+/// none has begun: it may rest there first.
+const CONTACT: Duration = Duration::from_secs(3);
+
 pub(crate) struct DirectManipulationHandler {
     manager: IDirectManipulationManager,
     update_manager: IDirectManipulationUpdateManager,
@@ -26,6 +31,8 @@ pub(crate) struct DirectManipulationHandler {
     window: HWND,
     scale_factor: Rc<Cell<f32>>,
     pending_events: Rc<RefCell<Vec<PlatformInput>>>,
+    /// When a finger last came down or a gesture was last under way.
+    touched: Cell<Option<Instant>>,
 }
 
 impl DirectManipulationHandler {
@@ -86,6 +93,7 @@ impl DirectManipulationHandler {
                 window,
                 scale_factor,
                 pending_events,
+                touched: Cell::new(None),
             })
         }
     }
@@ -101,6 +109,7 @@ impl DirectManipulationHandler {
             if GetPointerType(pointer_id, &mut pointer_type).is_ok() && pointer_type == PT_TOUCHPAD
             {
                 self.viewport.SetContact(pointer_id).log_err();
+                self.touched.set(Some(Instant::now()));
             }
         }
     }
@@ -109,6 +118,22 @@ impl DirectManipulationHandler {
         unsafe {
             self.update_manager.Update(None).log_err();
         }
+    }
+
+    /// Whether a gesture of the touchpad is under way, or may begin.
+    pub fn wants_frames(&self) -> bool {
+        let Some(at) = self.touched.get() else {
+            return false;
+        };
+        let moves = unsafe { self.viewport.GetStatus() }.is_ok_and(|status| {
+            status == DIRECTMANIPULATION_RUNNING || status == DIRECTMANIPULATION_INERTIA
+        });
+        self.touched.set(if moves {
+            Some(Instant::now())
+        } else {
+            Some(at).filter(|at| at.elapsed() < CONTACT)
+        });
+        self.touched.get().is_some()
     }
 
     pub fn drain_events(&self) -> Vec<PlatformInput> {

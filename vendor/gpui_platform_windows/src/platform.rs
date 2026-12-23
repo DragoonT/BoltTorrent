@@ -42,6 +42,7 @@ use windows::Win32::Graphics::Gdi::{RDW_INVALIDATE, RedrawWindow};
 struct TrackedWindow {
     handle: SafeHwnd,
     frame_signal: Arc<PlatformFrameSignal>,
+    frame_demand: Arc<FrameDemand>,
     /// Whether the window was presentable at the last vsync. Only the vsync
     /// thread uses it.
     presentable: AtomicBool,
@@ -60,6 +61,8 @@ pub struct WindowsPlatform {
     initial_windowing: RefCell<Option<WindowingRequest>>,
     /// Set to stop the current `VSyncProvider` thread, which runs while windowed.
     vsync_stop: RefCell<Option<Arc<AtomicBool>>>,
+    /// Where that thread rests while no window wants a frame.
+    vsync_rest: Arc<VsyncRest>,
     // The below members will never change throughout the entire lifecycle of the app.
     /// Created with `headless()`: never windowed, and without a real text system.
     headless: bool,
@@ -278,6 +281,7 @@ impl WindowsPlatform {
             raw_window_handles,
             initial_windowing: RefCell::new(None),
             vsync_stop: RefCell::new(None),
+            vsync_rest: Arc::default(),
             headless,
             icon,
             background_executor,
@@ -332,6 +336,7 @@ impl WindowsPlatform {
             windows_build_number: self.windows_build_number,
             graphics,
             draw_coordinator: self.inner.state.draw_coordinator.clone(),
+            frame_demand: Arc::new(FrameDemand::new(self.vsync_rest.clone())),
         })
     }
 
@@ -468,11 +473,14 @@ impl WindowsPlatform {
         *self.vsync_stop.borrow_mut() = Some(stop.clone());
         let validation_number = self.inner.validation_number;
         let all_windows = Arc::downgrade(&self.raw_window_handles);
+        let rest = self.vsync_rest.clone();
 
         std::thread::Builder::new()
             .name("VSyncProvider".to_owned())
             .spawn(move || {
                 let vsync_provider = VSyncProvider::new();
+                // When every window was invalidated last, as each refresh did before.
+                let mut looked: Option<std::time::Instant> = None;
                 loop {
                     let signal_source = vsync_provider.wait_for_vsync();
                     let signal_at = PlatformFrameSignal::capture(gpui_scheduler::Instant::now);
@@ -485,6 +493,11 @@ impl WindowsPlatform {
                     let Some(all_windows) = all_windows.upgrade() else {
                         break;
                     };
+                    let look = looked.is_none_or(|at| at.elapsed() >= LOOK_EVERY);
+                    if look {
+                        looked = Some(std::time::Instant::now());
+                    }
+                    let mut wanted = false;
                     for hwnd in all_windows.read().iter() {
                         let presentable = is_window_presentable(hwnd.as_raw());
                         if hwnd.presentable.swap(presentable, Ordering::Relaxed) != presentable {
@@ -497,6 +510,12 @@ impl WindowsPlatform {
                                 )
                             }
                             .log_err();
+                            hwnd.frame_demand.want();
+                        }
+                        let demand = hwnd.frame_demand.take(presentable);
+                        wanted |= demand;
+                        if !demand && !look {
+                            continue;
                         }
                         if let Some(signal_at) = signal_at {
                             if presentable {
@@ -512,6 +531,10 @@ impl WindowsPlatform {
                                 .ok()
                                 .log_err();
                         }
+                    }
+                    drop(all_windows);
+                    if !wanted {
+                        rest.rest();
                     }
                 }
             })
@@ -782,6 +805,7 @@ impl Platform for WindowsPlatform {
         self.raw_window_handles.write().push(TrackedWindow {
             handle: handle.into(),
             frame_signal: window.state.frame_signal.clone(),
+            frame_demand: window.state.frame_demand.clone(),
             presentable: AtomicBool::new(false),
         });
 
@@ -1544,6 +1568,7 @@ pub(crate) struct WindowCreationInfo {
     pub(crate) graphics: GraphicsSession,
     /// Shared with [`WindowsPlatformState::draw_coordinator`] and every other window.
     pub(crate) draw_coordinator: Rc<DrawCoordinator>,
+    pub(crate) frame_demand: Arc<FrameDemand>,
 }
 
 struct PlatformWindowCreateContext {
@@ -2046,6 +2071,7 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "puts its own text into the clipboard of the user who runs it"]
     fn test_clipboard() {
         let item = ClipboardItem::new_string("你好，我是张小白".to_string());
         write_to_clipboard(item.clone());

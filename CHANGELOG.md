@@ -15,6 +15,8 @@ items into the signed update file. -->
 
 - “Add trackers from a list on the web” can be turned on before its address is typed. It used to refuse, and the box took
   no text until it was on.
+- On Windows BoltTorrent takes about a third of the processor time it took while nothing happens, and next to none while
+  it is in the tray.
 
 ## 2.7.0 — 2026-12-23
 
