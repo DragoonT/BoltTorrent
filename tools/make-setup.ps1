@@ -40,6 +40,8 @@ function Invoke-Step([string]$what, [scriptblock]$run) {
 
 try {
     $root = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
+    # What people run is linked by Microsoft's linker, as every version was; LLVM's, quicker, is for the tests (.cargo/config.toml).
+    $env:CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER = "link.exe"
     if (-not $env:CARGO_TARGET_DIR) {
         # a long path to target\ breaks the MSVC linker (LNK1104); a build machine's release
         # folder is <target>\release
