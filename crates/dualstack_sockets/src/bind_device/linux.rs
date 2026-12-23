@@ -232,7 +232,9 @@ fn usable_ipv6(index: u32, all: &[Ipv6Addr], flags: &HashMap<(u32, Ipv6Addr), u8
     out
 }
 
-/// Lists all network adapters with their unicast addresses.
+/// Lists all network adapters with their unicast addresses, as they are at this moment. An answer
+/// kept for later would let Air go on after its VPN has gone, and miss one that has just come; asking
+/// takes about a tenth of a millisecond.
 pub fn list_adapters() -> crate::Result<Vec<AdapterSummary>> {
     let found =
         interfaces().map_err(|e| Error::ListAdapters(e.raw_os_error().unwrap_or(0) as u32))?;
@@ -359,10 +361,8 @@ pub fn pin(sref: &socket2::Socket, index: NonZeroU32, _is_v6: bool) -> io::Resul
     match error.raw_os_error() {
         // Linux before 5.0 has only the name.
         Some(libc::ENOPROTOOPT) => pin_by_name(sref, index),
-        Some(libc::EPERM) => Err(io::Error::new(
-            io::ErrorKind::PermissionDenied,
-            "this Linux lets only an administrator tie a connection to an adapter (5.7 and later let everybody)",
-        )),
+        // Refused too: the socket is of no use. Bound to the adapter's address alone it would go
+        // whichever way the routes say, with the VPN's address on it.
         _ => Err(error),
     }
 }

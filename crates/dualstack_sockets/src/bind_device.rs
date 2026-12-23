@@ -172,7 +172,10 @@ mod adapter {
 
         /// Pins the socket to the adapter (must be called before bind/connect).
         pub fn bind_sref(&self, sref: &socket2::Socket, is_v6: bool) -> crate::Result<()> {
-            os::pin(sref, self.index, is_v6).map_err(Error::BindDeviceSetDeviceError)
+            os::pin(sref, self.index, is_v6).map_err(|e| match e.kind() {
+                std::io::ErrorKind::PermissionDenied if cfg!(target_os = "linux") => Error::AdapterRefused,
+                _ => Error::BindDeviceSetDeviceError(e),
+            })
         }
 
         /// Reads the pinned interface index back from the socket (used by tests).

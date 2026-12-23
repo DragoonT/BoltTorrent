@@ -3086,7 +3086,7 @@ impl Shared {
                 self.publish();
             }
             Err(e) => {
-                let reason = format!("Could not start session: {}", sanitize(&format!("{e:#}")));
+                let reason = format!("Could not start session: {}", why_not_started(&e));
                 tracing::error!("{reason}");
                 *self.next_air_start_after.lock() = Some(Instant::now() + Duration::from_secs(5));
                 let mut v = self.view.lock();
@@ -3278,10 +3278,7 @@ impl Shared {
                 self.load_in_background(generation, &session);
             }
             Err(e) => {
-                let reason = format!(
-                    "Could not start the download session: {}",
-                    sanitize(&format!("{e:#}"))
-                );
+                let reason = format!("Could not start the download session: {}", why_not_started(&e));
                 tracing::error!("{reason}");
                 if !failing {
                     self.link_event(EventKind::SessionError, Kind::Intake, &reason);
@@ -6979,6 +6976,19 @@ fn validate_port(port: Option<i64>) -> anyhow::Result<Option<u16>> {
 fn private_address(ip: Ipv4Addr) -> bool {
     let [a, b, _, _] = ip.octets();
     ip.is_private() || ip.is_link_local() || (a == 100 && (64..=127).contains(&b))
+}
+
+/// Why a session did not start, for the person to read. One reason says everything by itself.
+fn why_not_started(e: &anyhow::Error) -> String {
+    use librqbit::dualstack::Error;
+    let refused = e
+        .chain()
+        .filter_map(|cause| cause.downcast_ref::<Error>())
+        .find(|cause| matches!(cause, Error::AdapterRefused));
+    match refused {
+        Some(refused) => refused.to_string(),
+        None => sanitize(&format!("{e:#}")),
+    }
 }
 
 fn port_probe_ip(kind: Kind, ipv4: Option<Ipv4Addr>) -> IpAddr {

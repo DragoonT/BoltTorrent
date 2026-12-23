@@ -48,6 +48,23 @@ mod adapter_tests {
         assert_eq!(BindDevice::pinned_index(&s, false).unwrap(), bd.index().get());
     }
 
+    /// What the kernel does not let us tie to the adapter is not used: the adapter's address alone
+    /// chooses no route. Linux refuses everybody but root a second time on one socket, as older
+    /// ones and some containers do the first time.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_socket_that_may_not_be_tied_to_the_adapter_is_an_error() {
+        // SAFETY: only asks who runs the test.
+        if unsafe { libc::geteuid() } == 0 {
+            println!("root is refused nothing, nothing to test");
+            return;
+        }
+        let bd = loopback();
+        let s = Socket::new(Domain::IPV4, Type::STREAM, Some(Protocol::TCP)).unwrap();
+        bd.bind_sref(&s, false).unwrap();
+        assert!(matches!(bd.bind_sref(&s, false), Err(Error::AdapterRefused)));
+    }
+
     #[tokio::test]
     async fn wildcard_listener_is_bound_to_adapter_address_only() {
         let bd = loopback();
