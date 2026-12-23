@@ -587,7 +587,7 @@ impl DiskLayout {
         let mut places = self.places.lock();
         let suffix = self.endings.lock().now.clone();
         for (index, place) in places.iter_mut().enumerate() {
-            let Some(place) = place.as_mut().filter(|p| p.kept.is_none() && !p.is_aside()) else {
+            let Some(place) = place.as_mut().filter(|p| p.kept.is_none()) else {
                 continue;
             };
             let Some(current) = &place.on_disk else {
@@ -597,7 +597,7 @@ impl DiskLayout {
                 continue;
             };
             let unfinished = ext && have < place.length;
-            if !unfinished && place.is_full(current) {
+            if !unfinished && place.is_full(current) || place.is_aside() {
                 continue;
             }
             // In its own folder: a file kept elsewhere for now is never pulled back by a rename.
