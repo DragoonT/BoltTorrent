@@ -22,6 +22,8 @@ pub struct Given {
     username: Option<String>,
     address: Option<String>,
     port: Option<u16>,
+    proxy: Option<String>,
+    peer_port: Option<u16>,
     download_dir: Option<String>,
 }
 
@@ -48,7 +50,8 @@ pub fn read_password_file(path: &Path) -> anyhow::Result<String> {
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt as _;
-        if meta.permissions().mode() & 0o077 != 0 {
+        // The secrets of Docker are so, and nobody else is in a container to read them.
+        if meta.permissions().mode() & 0o077 != 0 && !super::in_container() {
             tracing::warn!(
                 "The password file {} can be read by other users (chmod 600)",
                 path.display()
@@ -114,6 +117,10 @@ pub fn web_setup(
         None if anew => next.address = "127.0.0.1".to_owned(),
         None => {}
     }
+    if let Some(proxy) = news(&args.proxy, &mut given.proxy, anew) {
+        next.reverse_proxy = true;
+        next.trusted_proxies = proxy;
+    }
     next.enabled = true;
     let one_time = next.password_hash.is_empty().then(one_time_password);
     if let Some(p) = &one_time {
@@ -171,16 +178,28 @@ impl Services {
         let folder = match &args.download_dir {
             Some(dir) => {
                 let dir = std::path::absolute(dir)?;
-                std::fs::create_dir_all(&dir)
-                    .with_context(|| format!("Could not create {}", dir.display()))?;
+                std::fs::create_dir_all(&dir).with_context(|| super::cannot_write(&dir))?;
                 Some(dir.display().to_string())
             }
             None => None,
         };
+        // The user of a service often has no home, and with it no "Downloads".
+        if folder.is_none() && !self.state.engine.data_dir().join("window.json").exists() {
+            let mut s = self.app_settings();
+            if std::fs::create_dir_all(&s.download_dir).is_err() {
+                s.download_dir = self.state.engine.data_dir().join("downloads").display().to_string();
+                std::fs::create_dir_all(&s.download_dir)?;
+                self.set_app_settings(s).await?;
+            }
+        }
         if let Some(dir) = news(&folder, &mut given.download_dir, false) {
             let mut s = self.app_settings();
             s.download_dir = dir;
             self.set_app_settings(s).await?;
+        }
+
+        if let Some(port) = news(&args.peer_port, &mut given.peer_port, false) {
+            self.state.engine.set_intake_port(i64::from(port)).await?;
         }
 
         let (state, args) = (self.state.clone(), args.clone());

@@ -1,7 +1,7 @@
 //! What the server is started with: the command line, and the same as `BOLTTORRENT_*` environment
 //! variables, which is how a container is set up. The command line wins.
 
-use std::{ffi::OsString, path::PathBuf};
+use std::{ffi::OsString, path::PathBuf, time::Duration};
 
 use bolttorrent_core::Config;
 
@@ -22,15 +22,25 @@ const HELP: &str = "BoltTorrent server: the engine and the Web UI without a wind
   --webui-address <ip|*>        where the Web UI listens (default: 127.0.0.1, this computer only;
                                 * is every address of this computer except the VPN's)
   --webui-port <port>           the Web UI port (default: 8080)
+  --webui-proxy <addresses>     the reverse proxy in front of the Web UI, an address or a network
+                                (172.16.0.0/12), several with commas: the visitor's address and
+                                https are taken from its X-Forwarded headers
+  --peer-port <port>            the port for incoming peers of downloads, to open on the router or
+                                publish from a container (default: a free one, kept)
   --restore-list                after \"seeds.json is damaged\": start with its last good copy;
                                 the damaged file is kept beside it
+  --stop-timeout <seconds>      the most a stop by the system may take (default: {STOP}): the list is
+                                saved first, then the trackers are told
+{UNIX}  --health                      ask the running server of this folder whether it answers: exit
+                                code 0 or 1
   --offline                     for checks: the torrents stay off the network and the Web UI is
                                 on 127.0.0.1 only
   --version, --help
 
   The same as environment variables: BOLTTORRENT_DATA_DIR, BOLTTORRENT_DOWNLOAD_DIR,
   BOLTTORRENT_WEBUI_PASSWORD_FILE, BOLTTORRENT_WEBUI_PASSWORD (the password itself),
-  BOLTTORRENT_WEBUI_USERNAME, BOLTTORRENT_WEBUI_ADDRESS, BOLTTORRENT_WEBUI_PORT.
+  BOLTTORRENT_WEBUI_USERNAME, BOLTTORRENT_WEBUI_ADDRESS, BOLTTORRENT_WEBUI_PORT,
+  BOLTTORRENT_WEBUI_PROXY, BOLTTORRENT_PEER_PORT, BOLTTORRENT_STOP_TIMEOUT{UMASK}.
   An option is applied when it is new or has changed since the last start, so what you change
   later in the Web UI stays.
 
@@ -40,7 +50,19 @@ const HELP: &str = "BoltTorrent server: the engine and the Web UI without a wind
 
 /// The help as it is on this computer.
 pub fn help() -> String {
-    HELP.replace("{SERVER}", &default_dir().display().to_string())
+    let (umask, variable) = if cfg!(unix) {
+        (
+            "  --umask <mode>                the rights new files are made without: 022, 002 (default: as\n\
+             \u{20}                               the system has it)\n",
+            ", BOLTTORRENT_UMASK",
+        )
+    } else {
+        ("", "")
+    };
+    HELP.replace("{UNIX}", umask)
+        .replace("{UMASK}", variable)
+        .replace("{STOP}", &super::system_wait(None).as_secs().to_string())
+        .replace("{SERVER}", &default_dir().display().to_string())
         .replace("{WINDOW}", &Config::default_dir().display().to_string())
 }
 
@@ -62,6 +84,10 @@ pub const PASSWORD: &str = "BOLTTORRENT_WEBUI_PASSWORD";
 pub const USERNAME: &str = "BOLTTORRENT_WEBUI_USERNAME";
 pub const ADDRESS: &str = "BOLTTORRENT_WEBUI_ADDRESS";
 pub const PORT: &str = "BOLTTORRENT_WEBUI_PORT";
+pub const PROXY: &str = "BOLTTORRENT_WEBUI_PROXY";
+pub const PEER_PORT: &str = "BOLTTORRENT_PEER_PORT";
+pub const STOP_TIMEOUT: &str = "BOLTTORRENT_STOP_TIMEOUT";
+pub const UMASK: &str = "BOLTTORRENT_UMASK";
 
 #[derive(Default, Clone, PartialEq)]
 pub struct ServerArgs {
@@ -72,6 +98,12 @@ pub struct ServerArgs {
     pub username: Option<String>,
     pub address: Option<String>,
     pub port: Option<u16>,
+    /// The reverse proxies in front of the Web UI, as `WebUiSettings::trusted_proxies` has them.
+    pub proxy: Option<String>,
+    pub peer_port: Option<u16>,
+    pub stop_timeout: Option<Duration>,
+    pub umask: Option<u32>,
+    pub health: bool,
     pub restore_list: bool,
     pub offline: bool,
     pub version: bool,
@@ -92,6 +124,22 @@ fn port(name: &str, v: &str) -> Result<u16, String> {
         .ok()
         .filter(|p| *p >= 1024)
         .ok_or_else(|| format!("{name} accepts a port from 1024 to 65535"))
+}
+
+fn seconds(name: &str, v: &str) -> Result<Duration, String> {
+    let n = v.trim().parse::<u64>().ok().filter(|n| (1..=3600).contains(n));
+    n.map(Duration::from_secs).ok_or_else(|| format!("{name} accepts 1 to 3600 seconds"))
+}
+
+/// `022`, `0022` or `22`: always in the way `chmod` and `umask` count.
+fn umask(name: &str, v: &str) -> Result<u32, String> {
+    if cfg!(not(unix)) {
+        return Err(format!("{name} is for Linux and macOS"));
+    }
+    u32::from_str_radix(v.trim(), 8)
+        .ok()
+        .filter(|m| *m <= 0o777)
+        .ok_or_else(|| format!("{name} accepts a mode such as 022 or 002"))
 }
 
 /// Parses the server's options; `--server` itself is taken and ignored, so that
@@ -115,6 +163,7 @@ pub fn parse(
             "--version" | "-V" => out.version = true,
             "--offline" => out.offline = true,
             "--restore-list" => out.restore_list = true,
+            "--health" => out.health = true,
             "--data-dir" => out.data_dir = Some(value("a folder")?.into()),
             "--config" => out.config = Some(value("a file path")?.into()),
             "--download-dir" => out.download_dir = Some(value("a folder")?.into()),
@@ -122,6 +171,12 @@ pub fn parse(
             "--webui-username" => out.username = Some(text(value("a user name")?)),
             "--webui-address" => out.address = Some(text(value("an IP address or *")?)),
             "--webui-port" => out.port = Some(port(&key, &text(value("a port")?))?),
+            "--webui-proxy" => out.proxy = Some(text(value("an address or a network")?)),
+            "--peer-port" => out.peer_port = Some(port(&key, &text(value("a port")?))?),
+            "--stop-timeout" => {
+                out.stop_timeout = Some(seconds(&key, &text(value("a number of seconds")?))?);
+            }
+            "--umask" => out.umask = Some(umask(&key, &text(value("a mode")?))?),
             // A password typed on the command line would be in the process list and the shell's
             // history: it is refused, whatever it is called.
             k if k.starts_with("--webui-password") || k.starts_with("--password") => {
@@ -146,6 +201,16 @@ pub fn parse(
     out.address = out.address.or_else(|| env(ADDRESS).map(text));
     if out.port.is_none() {
         out.port = env(PORT).map(|v| port(PORT, &text(v))).transpose()?;
+    }
+    out.proxy = out.proxy.or_else(|| env(PROXY).map(text));
+    if out.peer_port.is_none() {
+        out.peer_port = env(PEER_PORT).map(|v| port(PEER_PORT, &text(v))).transpose()?;
+    }
+    if out.stop_timeout.is_none() {
+        out.stop_timeout = env(STOP_TIMEOUT).map(|v| seconds(STOP_TIMEOUT, &text(v))).transpose()?;
+    }
+    if out.umask.is_none() {
+        out.umask = env(UMASK).map(|v| umask(UMASK, &text(v))).transpose()?;
     }
     out.password = match (password_file, env(PASSWORD_FILE), env(PASSWORD)) {
         (Some(f), _, _) => Some(Password::File(f)),

@@ -7,10 +7,10 @@ use tokio::sync::mpsc::UnboundedSender;
 pub enum Stop {
     /// The Web UI's Shutdown, `--do quit`, the installer: as long as saving takes.
     Asked,
-    /// Ctrl+C, Ctrl+Break, SIGTERM. A second one while it is stopping makes it hurry.
+    /// Ctrl+C, Ctrl+Break. A second one while it is stopping makes it hurry.
     Signal,
-    /// The console is closed, the user signs out, the computer shuts down, `docker stop`: a few
-    /// seconds at most.
+    /// The console is closed, the user signs out, the computer shuts down, SIGTERM (`docker stop`,
+    /// `systemctl stop`): whoever asks waits some seconds and then ends the program.
     System,
 }
 
@@ -38,24 +38,27 @@ pub fn listen(tx: &UnboundedSender<Stop>) {
         on!(windows::ctrl_c(), Stop::Signal);
         on!(windows::ctrl_break(), Stop::Signal);
         on!(windows::ctrl_close(), Stop::System);
-        // `docker stop` sends the last of these. A program that has user32.dll loaded gets
-        // neither: `session` hears of the end there.
+        // A program that has user32.dll loaded gets neither: `session` hears of the end there.
         on!(windows::ctrl_logoff(), Stop::System);
         on!(windows::ctrl_shutdown(), Stop::System);
-        if !super::in_container() && !session::is_service() {
+        if !session::is_service() {
             session::watch(tx.clone());
         }
     }
     #[cfg(unix)]
     {
         use tokio::signal::unix::{SignalKind, signal};
-        for kind in [SignalKind::interrupt(), SignalKind::terminate(), SignalKind::hangup()] {
+        for (kind, stop) in [
+            (SignalKind::interrupt(), Stop::Signal),
+            (SignalKind::terminate(), Stop::System),
+            (SignalKind::hangup(), Stop::System),
+        ] {
             match signal(kind) {
                 Ok(mut s) => {
                     let tx = tx.clone();
                     tokio::spawn(async move {
                         while s.recv().await.is_some() {
-                            let _ = tx.send(Stop::Signal);
+                            let _ = tx.send(stop);
                         }
                     });
                 }

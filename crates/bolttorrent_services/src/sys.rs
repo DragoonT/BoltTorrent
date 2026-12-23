@@ -274,9 +274,35 @@ mod imp {
         false
     }
 
+    /// Set once, before anything is locked (`run_dir_or`).
+    static RUN_DIR: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
+
+    /// The locks and sockets of this process go into `dir` when their usual folder is not there and
+    /// cannot be made: the user of a service or a container often has no home.
+    pub fn run_dir_or(dir: &Path) {
+        if RUN_DIR.get().is_none() && !is_writable(&run_dir()) {
+            let _ = RUN_DIR.set(dir.join("run"));
+        }
+    }
+
+    /// Made if it is not there yet.
+    fn is_writable(dir: &Path) -> bool {
+        use std::os::unix::ffi::OsStrExt as _;
+        let Ok(path) = std::ffi::CString::new(dir.as_os_str().as_bytes()) else {
+            return false;
+        };
+        // SAFETY: the path ends with a 0.
+        dir.is_absolute()
+            && std::fs::create_dir_all(dir).is_ok()
+            && unsafe { libc::access(path.as_ptr(), libc::W_OK | libc::X_OK) } == 0
+    }
+
     /// The folder for locks and sockets of running copies.
     /// On Linux, prefers an absolute `$XDG_RUNTIME_DIR/bolttorrent` when available.
     pub fn run_dir() -> PathBuf {
+        if let Some(own) = RUN_DIR.get() {
+            return own.clone();
+        }
         #[cfg(target_os = "linux")]
         if let Some(runtime) = std::env::var_os("XDG_RUNTIME_DIR")
             .map(PathBuf::from)
@@ -377,6 +403,15 @@ mod imp {
             drop(held);
             assert!(!file.exists());
             assert!(super::claim_lock(&name).unwrap().is_some(), "free again");
+        }
+
+        #[test]
+        fn a_folder_nobody_can_make_is_not_for_locks() {
+            let dir = tempfile::tempdir().unwrap();
+            assert!(super::is_writable(&dir.path().join("made/now")));
+            // What a user without a home gets, and what lies on a disk that cannot be written.
+            assert!(!super::is_writable("bolttorrent-data/run".as_ref()));
+            assert!(!super::is_writable("/proc/run".as_ref()));
         }
 
         #[test]

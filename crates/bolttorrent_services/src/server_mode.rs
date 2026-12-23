@@ -13,7 +13,8 @@
 //!   it listens on 127.0.0.1. The Web UI never listens on Air's adapter.
 //! * Air is exactly what it is in the window: every Air socket is bound to the VPN adapter of
 //!   `config.toml` (or the one chosen in Settings); where that adapter is not there, Air waits and
-//!   sends nothing. A new server has none chosen, so its Air is off.
+//!   sends nothing. A new server has none chosen, so its Air is off. In a container it takes a
+//!   tunnel only (`air_probe`).
 //! * Watched folders, RSS, the schedule, share limits, e-mail, the user's programs and the disk
 //!   guard work as in the window (`RunMode::Server`). Nothing is shown and nothing asks: a
 //!   damaged list stops the start.
@@ -22,15 +23,17 @@
 //!   list is saved and the trackers are told (`signals`, `stop`).
 
 pub mod args;
+mod health;
 mod setup;
 mod signals;
 #[cfg(test)]
 mod tests;
+#[cfg(unix)]
+mod unix;
 
 use std::{
     ffi::OsString,
     io::Write as _,
-    net::IpAddr,
     path::{Path, PathBuf},
     sync::Arc,
     time::Duration,
@@ -62,6 +65,11 @@ pub fn main(args: impl IntoIterator<Item = OsString>) -> i32 {
             return 2;
         }
     };
+    // Before anything is there that another process would not have, threads above all.
+    #[cfg(target_os = "linux")]
+    if !(args.help || args.version || args.health) {
+        unix::stand_behind_if_first();
+    }
     // SAFETY: no other thread is there to read the environment.
     unsafe { std::env::remove_var(args::PASSWORD) };
     if args.help {
@@ -71,6 +79,23 @@ pub fn main(args: impl IntoIterator<Item = OsString>) -> i32 {
     if args.version {
         println!("BoltTorrent server {}", crate::update::VERSION);
         return 0;
+    }
+    if args.health {
+        let looked = config_of(&args, false).and_then(|(_, cfg)| health::check(&cfg.data_dir()));
+        return match looked {
+            Ok(said) => {
+                println!("BoltTorrent server {said}");
+                0
+            }
+            Err(e) => {
+                eprintln!("BoltTorrent server: {e:#}");
+                1
+            }
+        };
+    }
+    #[cfg(unix)]
+    if let Some(mode) = args.umask {
+        unix::set_umask(mode);
     }
     match serve(&args) {
         Ok(()) => 0,
@@ -82,8 +107,8 @@ pub fn main(args: impl IntoIterator<Item = OsString>) -> i32 {
 }
 
 /// The config.toml of this start and what is in it, `data_dir` always set. A first one is made
-/// where there is none, with Air off.
-fn config_of(args: &ServerArgs) -> anyhow::Result<(PathBuf, Config)> {
+/// where there is none, with Air off, if this start may `make` it.
+fn config_of(args: &ServerArgs, make: bool) -> anyhow::Result<(PathBuf, Config)> {
     let absolute = |p: &PathBuf| {
         std::path::absolute(p).with_context(|| format!("\"{}\" is not a folder", p.display()))
     };
@@ -105,21 +130,48 @@ fn config_of(args: &ServerArgs) -> anyhow::Result<(PathBuf, Config)> {
     };
     let own = path.parent().context("config.toml has no folder")?.to_path_buf();
     if !path.exists() {
-        Config::create_for_server(&path, &own)?;
+        ensure!(make, "there is no {}", path.display());
+        Config::create_for_server(&path, &own)
+            .map_err(|e| e.context(cannot_write(&own)))?;
     }
     let mut cfg = Config::load_or_create(&path)?;
     cfg.data_dir = Some(given.or(cfg.data_dir).unwrap_or(own));
     Ok((path, cfg))
 }
 
+/// Whose folder it is and who asks: with a folder of another user that is all there is to know.
+fn cannot_write(folder: &Path) -> String {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt as _;
+        // SAFETY: only asks for two numbers.
+        let (user, group) = unsafe { (libc::geteuid(), libc::getegid()) };
+        let there = folder.ancestors().find_map(|p| Some((p, p.metadata().ok()?)));
+        if let Some((at, meta)) = there
+            && meta.uid() != user
+        {
+            return format!(
+                "this server runs as user {user}:{group}, and {} belongs to {}:{}. Give the folder to \
+                 that user (chown {user}:{group}), or start the server as its owner",
+                at.display(),
+                meta.uid(),
+                meta.gid()
+            );
+        }
+    }
+    format!("{} cannot be written", folder.display())
+}
+
 /// How long a start waits for a BoltTorrent on the same folder that is closing just now.
 const FOLDER_WAIT: Duration = Duration::from_secs(if cfg!(test) { 1 } else { 5 });
 
 fn serve(args: &ServerArgs) -> anyhow::Result<()> {
-    let (config_path, cfg) = config_of(args)?;
+    let (config_path, cfg) = config_of(args, true)?;
     let data_dir = cfg.data_dir();
-    std::fs::create_dir_all(&data_dir)
-        .with_context(|| format!("cannot create {}", data_dir.display()))?;
+    std::fs::create_dir_all(&data_dir).with_context(|| cannot_write(&data_dir))?;
+    // A user of a service or a container has no home, or none to write into.
+    #[cfg(unix)]
+    crate::sys::run_dir_or(&data_dir);
     let logging = Logging::install(&crate::saved_log_level(&data_dir));
     logging.echo_to_stdout();
     // The e-mails, when it is the window's folder that is served.
@@ -157,7 +209,7 @@ fn serve(args: &ServerArgs) -> anyhow::Result<()> {
     let (tx, mut rx) = unbounded_channel::<Stop>();
     rt.block_on(async { signals::listen(&tx) });
 
-    let probe = Arc::new(SystemProbe::new(cfg.interface.clone()));
+    let probe = Arc::new(air_probe(&cfg.interface));
     let handle = rt.handle().clone();
     // Nobody is there to ask: a damaged list stops the start and stays as it is.
     let engine = if args.offline {
@@ -176,7 +228,7 @@ fn serve(args: &ServerArgs) -> anyhow::Result<()> {
     let result = rt.block_on(async {
         let result = run(&services, args, &launches, &tx, &mut rx).await;
         // The list is saved and the sessions end, whatever went wrong before.
-        stop(&services, *result.as_ref().unwrap_or(&Stop::Asked), &mut rx).await;
+        stop(&services, *result.as_ref().unwrap_or(&Stop::Asked), args.stop_timeout, &mut rx).await;
         result.map(drop)
     });
     tracing::info!("BoltTorrent server stopped");
@@ -225,7 +277,7 @@ async fn run(
     tx: &UnboundedSender<Stop>,
     rx: &mut UnboundedReceiver<Stop>,
 ) -> anyhow::Result<Stop> {
-    air_at_the_start(services)?;
+    say_how_air_is(services);
     let one_time = services.set_up_server(args).await?;
     warn_of_open_doors(services);
     #[cfg(target_os = "macos")]
@@ -257,15 +309,23 @@ async fn run(
             "\n  The Web UI has no password yet, so here is one for this run:\n\n    \
              address    {}\n    user name  {}\n    password   {password}\n\n  \
              Sign in and set your own in the Web UI's settings, or start the server with\n  \
-             --webui-password-file. Until then every start makes a new one.\n",
-            web.url, web.settings.username,
+             {}. Until then every start makes a new one.\n",
+            web.url,
+            web.settings.username,
+            if in_container() { args::PASSWORD_FILE } else { "--webui-password-file" },
         ));
     }
 
     let listener = launches.listen(&services.state.rt, {
         let (services, tx) = (services.clone(), tx.clone());
         move |items| on_launch(&services, &tx, items)
-    })?;
+    });
+    // A folder shared from another system may take no sockets: the server does without.
+    let listener = listener
+        .inspect_err(|e| {
+            tracing::warn!("`bolttorrent --do quit` will not find this server ({e:#}). Its other ways to stop work");
+        })
+        .ok();
     // The installer asks this very process (Windows: an event named by its id). On Linux the same
     // is a signal, and those are listened to already.
     #[cfg(not(target_os = "linux"))]
@@ -296,19 +356,26 @@ async fn run(
         }
     };
     // A launch from now on waits for this one to end and then takes its place.
-    listener.abort();
-    let _ = listener.await;
+    if let Some(listener) = listener {
+        listener.abort();
+        let _ = listener.await;
+    }
     Ok(stop)
 }
 
-/// How long the system waits for a program it ends: about five seconds, and in our container as
-/// long as its image says (`WaitToKillServiceTimeout`).
-fn system_wait() -> Duration {
-    Duration::from_secs(if in_container() { 25 } else { 4 })
+/// How long a stop by the system may take. Windows waits some five seconds for a program, Docker ten and
+/// systemd ninety, and after that it is killed: whoever gives it longer says so (`--stop-timeout`).
+fn system_wait(asked: Option<Duration>) -> Duration {
+    asked.unwrap_or(Duration::from_secs(if cfg!(windows) { 4 } else { 7 }))
 }
 
 /// The way out: the list is saved, the trackers are told, the sessions end.
-async fn stop(services: &Services, why: Stop, rx: &mut UnboundedReceiver<Stop>) {
+async fn stop(
+    services: &Services,
+    why: Stop,
+    limit: Option<Duration>,
+    rx: &mut UnboundedReceiver<Stop>,
+) {
     tracing::info!("BoltTorrent server is stopping ({why:?})");
     services.hold_new_moves();
     if why != Stop::System {
@@ -333,7 +400,7 @@ async fn stop(services: &Services, why: Stop, rx: &mut UnboundedReceiver<Stop>) 
         }
     }
     // The list goes first.
-    services.shutdown_within(system_wait()).await;
+    services.shutdown_within(system_wait(limit)).await;
     let monitor = services.state.power.lock().take();
     if let Some(monitor) = monitor {
         let _ = tokio::time::timeout(Duration::from_millis(500), monitor.stop()).await;
@@ -347,52 +414,40 @@ fn say(text: &str) {
     let _ = out.flush();
 }
 
-/// Set by the container image (`docker\windows\Dockerfile`).
+/// Set by the container image (`docker/Dockerfile`).
 const CONTAINER: &str = "BOLTTORRENT_CONTAINER";
-/// Set by whoever runs a VPN client inside the container itself.
-const VPN_INSIDE: &str = "BOLTTORRENT_VPN_IN_CONTAINER";
 
-fn in_container() -> bool {
-    std::env::var_os(CONTAINER).is_some()
+/// In our image, or in another container that says what it is: Docker's and podman's do.
+pub(crate) fn in_container() -> bool {
+    use std::sync::LazyLock;
+    static INSIDE: LazyLock<bool> = LazyLock::new(|| {
+        let marks = ["/.dockerenv", "/run/.containerenv"];
+        std::env::var_os(CONTAINER).is_some()
+            || cfg!(target_os = "linux") && marks.iter().any(|m| Path::new(m).exists())
+    });
+    *INSIDE
 }
 
-fn air_at_the_start(services: &Services) -> anyhow::Result<()> {
+/// What Air is bound to. A container has a network of its own (`eth0`), and an adapter of Air's name
+/// in there may be that one: Air's traffic would leave without any VPN. So in a container only a
+/// tunnel will do, one of a VPN that runs in there or in a container it shares the network with; it
+/// is looked at again every time Air asks, not only at the start.
+fn air_probe(interface: &str) -> SystemProbe {
+    #[cfg(target_os = "linux")]
+    if in_container() {
+        return SystemProbe::tunnels_only(interface);
+    }
+    SystemProbe::new(interface)
+}
+
+fn say_how_air_is(services: &Services) {
     let air = services.state.engine.air_adapter();
     let air = air.trim();
     if air.is_empty() {
-        tracing::info!("Air (torrents through a VPN adapter) is off: no adapter is chosen for it");
-        return Ok(());
+        tracing::info!("Air (seeding through a VPN adapter) is off: no adapter is chosen for it");
+    } else if in_container() {
+        tracing::info!("In a container Air takes a VPN's tunnel only: it waits until \"{air}\" is one");
     }
-    if !in_container() {
-        return Ok(());
-    }
-    let rows = services.state.engine.adapters().unwrap_or_default();
-    let here = rows.iter().any(|r| r.name.trim().eq_ignore_ascii_case(air))
-        || air
-            .parse::<IpAddr>()
-            .is_ok_and(|ip| rows.iter().any(|r| r.ipv4.map(IpAddr::V4) == Some(ip)));
-    air_in_a_container(air, here, std::env::var_os(VPN_INSIDE).is_some())
-}
-
-/// A container does not see the VPN adapter of the computer it runs on: an adapter of Air's name
-/// in there is the container's own network (or one somebody renamed), and Air's traffic would
-/// leave without the VPN. Refused, unless a VPN client runs in the container itself.
-fn air_in_a_container(air: &str, here: bool, vpn_inside: bool) -> anyhow::Result<()> {
-    if !here {
-        tracing::info!(
-            "In a container: Air's adapter \"{air}\" is not here, so Air waits and sends nothing. \
-             The other torrents work over the container's network"
-        );
-        return Ok(());
-    }
-    ensure!(
-        vpn_inside,
-        "in a container Air's adapter \"{air}\" is the container's own network, not the VPN of \
-         this computer, and Air would go out without it. Set `interface = \"\"` in config.toml, or \
-         {VPN_INSIDE}=1 when a VPN client runs inside the container"
-    );
-    tracing::warn!("In a container: Air uses \"{air}\", a VPN inside the container ({VPN_INSIDE})");
-    Ok(())
 }
 
 /// What a later launch of the app on this data folder hands over. There is no window to bring up:

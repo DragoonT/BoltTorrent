@@ -1,3 +1,4 @@
+#!/usr/bin/env python3
 """End-to-end check of BoltTorrent's server mode (issue #35), off screen, on this computer only.
 
 Runs the real program (`bolttorrent-server`, or `bolttorrent --server` with --window-exe) on a
@@ -8,14 +9,16 @@ and a seeder of this script stand.
 
     py -3.12 -I -X utf8 tools/server_smoke.py <target>/debug/bolttorrent-server.exe
     py -3.12 -I -X utf8 tools/server_smoke.py --window-exe <target>/debug/bolttorrent.exe
+    tools/linux/wsl.sh 'cargo build -p bolttorrent-services && tools/server_smoke.py $CARGO_TARGET_DIR/debug/bolttorrent-server'
 
 What it checks: a password on the command line and `--offline` with `*` are refused; without a
 password one is made for the run and printed; a password file, its hash alone on the disk; nothing
 answers before a sign-in; a torrent is listed, stopped, saved; a second server on the same folder
 is refused; a download from start to end with the program run on completion; the trackers are told
 at the end; exit code 0 and a saved list after the Web UI's Shutdown, `--do quit` of the app's own
-kind (--window-exe), Ctrl+Break (SIGTERM on macOS) and the console's close; a damaged list stops
-the start and is left alone; the program listens on loopback only.
+kind (--window-exe), Ctrl+Break (SIGTERM elsewhere) and the console's close; a damaged list stops
+the start and is left alone; the program listens on loopback only; --health says how it is. On Linux
+also: it needs no home and no D-Bus.
 """
 
 from __future__ import annotations
@@ -43,7 +46,8 @@ import urllib.request
 from pathlib import Path
 
 WINDOWS = os.name == "nt"
-LOOPBACK = "Loopback Pseudo-Interface 1" if WINDOWS else "lo0"
+LINUX = sys.platform == "linux"
+LOOPBACK = "Loopback Pseudo-Interface 1" if WINDOWS else "lo" if LINUX else "lo0"
 FAILURES: list[str] = []
 
 
@@ -234,13 +238,22 @@ def listening(pid: int) -> list[str]:
         out = subprocess.run(["netstat", "-ano"], capture_output=True, text=True).stdout
         rows = [l.split() for l in out.splitlines()]
         return [r[1] for r in rows if len(r) >= 5 and r[0] == "TCP" and r[3] == "LISTENING" and r[4] == str(pid)]
+    if LINUX:
+        out = subprocess.run(["ss", "-Hltnp"], capture_output=True, text=True).stdout
+        return [l.split()[3] for l in out.splitlines() if f"pid={pid}," in l]
     out = subprocess.run(["lsof", "-nP", "-a", "-p", str(pid), "-iTCP", "-sTCP:LISTEN"],
                          capture_output=True, text=True).stdout
     return [l.split()[8] for l in out.splitlines()[1:] if len(l.split()) > 8]
 
 
 def loopback(addr: str) -> bool:
-    return addr.rsplit(":", 1)[0].strip("[]") in ("127.0.0.1", "::1", "localhost")
+    return addr.rsplit(":", 1)[0].split("%")[0].strip("[]") in ("127.0.0.1", "::1", "localhost")
+
+
+# ---- what a server on Linux is started without ----------------------------------------------------------
+# No D-Bus, no home that could be written (nobody can make a folder in /proc), nothing in the environment.
+BARE = {"PATH": "/usr/bin:/bin", "HOME": "/proc/nowhere", "DBUS_SESSION_BUS_ADDRESS": "unix:path=/nowhere",
+        "DBUS_SYSTEM_BUS_ADDRESS": "unix:path=/nowhere"}
 
 
 # What a click on the console's X does: the console host tells every program in it. The helper
@@ -259,11 +272,13 @@ sys.exit(0 if window and u.PostMessageW(window, 0x10, None, None) else 3)
 
 
 class Server:
-    def __init__(self, cmd: list[str], log: Path, own_console: bool = False):
+    def __init__(self, cmd: list[str], log: Path, own_console: bool = False, bare: bool = False):
         self.log = log
         self.begin = log.stat().st_size if log.exists() else 0
         # the environment of whoever runs this must not set the server up
         env = {k: v for k, v in os.environ.items() if not k.startswith("BOLTTORRENT_")}
+        if bare:
+            env = dict(BARE)
         more = {}
         if WINDOWS:
             more["creationflags"] = subprocess.CREATE_NEW_PROCESS_GROUP
@@ -290,7 +305,7 @@ class Server:
             return None
 
     def interrupt(self) -> None:
-        # Ctrl+Break reaches a console program of its own group; macOS: what launchd sends.
+        # Ctrl+Break reaches a console program of its own group; elsewhere what launchd, systemd and Docker send.
         self.proc.send_signal(signal.CTRL_BREAK_EVENT if WINDOWS else signal.SIGTERM)
 
     def close_console(self) -> bool:
@@ -327,8 +342,8 @@ def main() -> int:
     offline = common + ["--offline"]
     servers: list[Server] = []
 
-    def start(args: list[str], own_console: bool = False) -> Server:
-        s = Server(base + args, log, own_console)
+    def start(args: list[str], own_console: bool = False, bare: bool = False) -> Server:
+        s = Server(base + args, log, own_console, bare)
         servers.append(s)
         return s
 
@@ -361,8 +376,12 @@ def main() -> int:
         check(bool(made) and api.login(made[1]), "the printed password signs in")
         check(json.loads(api.call("app/preferences")[1]).get("bolttorrent_one_time_password") is True,
               "the page can say that it is for this run only")
+        said = subprocess.run(base + ["--health"] + common, capture_output=True, text=True, timeout=30)
+        check(said.returncode == 0 and "answers" in said.stdout, f"--health: {(said.stdout + said.stderr).strip()}")
         s.interrupt()
         ended(s, "Ctrl+Break / SIGTERM ends it")
+        said = subprocess.run(base + ["--health"] + common, capture_output=True, text=True, timeout=30)
+        check(said.returncode == 1, f"--health of one that has ended: {said.stderr.strip()}")
 
         # ---- a password file, a torrent, a second copy
         content = os.urandom(40_000)
@@ -435,8 +454,9 @@ def main() -> int:
         until(lambda: api.torrents().get(info_hash, {}).get("progress") == 1, 60)
         got = api.torrents().get(info_hash, {})
         check(got.get("progress") == 1, f"it is downloaded: {got.get('progress')}, {got.get('state')}")
-        # the last of it may be on its way to the disk
-        whole = until(lambda: (downloads / "transfer.bin").read_bytes() == content, 15)
+        # the last of it may be on its way to the disk, or be looked through under another name yet
+        there = downloads / "transfer.bin"
+        whole = until(lambda: there.exists() and there.read_bytes() == content, 15)
         check(whole, "the file came whole")
         told = until(lambda: done.exists() and done.read_text(encoding="utf-8"), 30)
         check(told == f"transfer.bin | {downloads / 'transfer.bin'}", f"the program on completion ran: {told}")
@@ -452,6 +472,19 @@ def main() -> int:
         events = tracker.told(info_hash)
         check("started" in events and events[-1:] == ["stopped"], f"the tracker was told: {events}")
         check(info_hash in saved(), "the list is saved")
+
+        # ---- without a home, a desktop or a bus (a service, a container)
+        if LINUX:
+            s = start(offline, bare=True)
+            check(s.up(port), "starts without a home and without D-Bus")
+            check((data / "run").is_dir(), "its locks are in the data folder then")
+            refused(["--offline", "--data-dir", str(data), "--webui-port", str(free_port())], 1,
+                    "already uses this data folder", "a second one with a home is refused all the same")
+            check("WARN" not in s.text(), "and complains of nothing")
+            began = time.time()
+            s.interrupt()
+            ended(s, "SIGTERM ends it")
+            check(time.time() - began < 9, f"within Docker's ten seconds: {time.time() - began:.1f}")
 
         # ---- a damaged list
         zeros = bytes(len(saved()))

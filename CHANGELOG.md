@@ -64,10 +64,10 @@ items into the signed update file. -->
   .deb and an .rpm package, and an archive with an install script.
 - On Linux the AppImage updates itself, as BoltTorrent does on Windows and on a Mac. If a new version does not start, the
   previous one comes back. A copy from a package tells you about a new version and how to get it.
-- BoltTorrent can run without a window on a computer that stays on. Start `bolttorrent-server.exe` on Windows, or the
-  app itself with `--server` on Windows or a Mac, and manage downloads in the Web UI. It prints a password for the first
-  sign-in. The server has a list and settings of its own, and its Web UI answers on that computer only until you open it
-  to your network. The steps are in docs/SERVER.md.
+- BoltTorrent can run without a window on a computer that stays on, a home server for example. Start `bolttorrent-server`
+  on Linux or Windows, or the app itself with `--server`, and manage your downloads in the Web UI. It prints a password for
+  the first sign-in. The server has a list and settings of its own, and its Web UI answers on that computer only until you
+  open it to your network. [Step by step](docs/SERVER.md).
 - The Web UI's built-in page can change its own user name and password, under Settings. On a new server a “Set a password”
   button takes you there, and the page speaks your browser's language.
 

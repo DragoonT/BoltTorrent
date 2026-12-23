@@ -97,23 +97,23 @@ fn the_folder_is_the_one_that_was_named() {
     let text = |p: &Path| p.display().to_string();
 
     // a new folder gets a config.toml with Air off
-    let (file, cfg) = config_of(&p(&["--data-dir", &text(&at("new"))]).unwrap()).unwrap();
+    let (file, cfg) = config_of(&p(&["--data-dir", &text(&at("new"))]).unwrap(), true).unwrap();
     assert_eq!((file, cfg.data_dir()), (at("new").join("config.toml"), at("new")));
     assert_eq!(cfg.interface, "");
     // the same by that file
     let by_file = p(&["--config", &text(&at("new").join("config.toml"))]).unwrap();
-    assert_eq!(config_of(&by_file).unwrap().1.data_dir(), at("new"));
+    assert_eq!(config_of(&by_file, true).unwrap().1.data_dir(), at("new"));
     // a file that names no folder means its own one, not the window's
     std::fs::write(at("mine.toml"), "interface = \"wg0\"\n").unwrap();
     let mine = p(&["--config", &text(&at("mine.toml"))]).unwrap();
-    let (_, cfg) = config_of(&mine).unwrap();
+    let (_, cfg) = config_of(&mine, true).unwrap();
     assert_eq!((cfg.interface.as_str(), cfg.data_dir().as_path()), ("wg0", dir.path()));
     // the option wins over the file
     std::fs::write(at("far.toml"), "data_dir = \"elsewhere\"\n").unwrap();
     let far = ["--config", &text(&at("far.toml")), "--data-dir", &text(&at("here"))];
-    assert_eq!(config_of(&p(&far).unwrap()).unwrap().1.data_dir(), at("here"));
+    assert_eq!(config_of(&p(&far).unwrap(), true).unwrap().1.data_dir(), at("here"));
     // a mistyped file is not made anew
-    let e = config_of(&p(&["--config", &text(&at("none.toml"))]).unwrap()).unwrap_err();
+    let e = config_of(&p(&["--config", &text(&at("none.toml"))]).unwrap(), true).unwrap_err();
     assert!(e.to_string().contains("--data-dir"), "{e}");
     assert!(!at("none.toml").exists());
 }
@@ -239,11 +239,94 @@ fn never_on_airs_address() {
 }
 
 #[test]
-fn in_a_container_air_never_takes_the_containers_network() {
-    assert!(air_in_a_container("TorrentVPN", false, false).is_ok(), "Air waits");
-    let e = air_in_a_container("Ethernet", true, false).unwrap_err();
-    assert!(format!("{e:#}").contains(VPN_INSIDE));
-    assert!(air_in_a_container("wg0", true, true).is_ok());
+fn what_stands_in_a_compose_file_reaches_the_server() {
+    let env = [
+        (args::PROXY, "172.16.0.0/12, 10.0.0.5"),
+        (args::PEER_PORT, "51413"),
+        (args::STOP_TIMEOUT, "50"),
+    ];
+    let a = with_env(&[], &env).unwrap();
+    assert_eq!((a.peer_port, a.stop_timeout), (Some(51413), Some(Duration::from_secs(50))));
+    let web = web_setup(&WebUiSettings::default(), &a, Some("s3cret-pass"), &mut Given::default(), &[]).unwrap();
+    assert!(web.settings.reverse_proxy, "{:?}", web.settings.trusted_proxies);
+    assert!(crate::webui::auth::in_list(&web.settings.trusted_proxies, "172.18.0.3".parse().unwrap()));
+    let wrong = with_env(&[], &[(args::PROXY, "traefik")]).unwrap();
+    assert!(web_setup(&WebUiSettings::default(), &wrong, None, &mut Given::default(), &[]).is_err(), "not a name");
+    assert!(with_env(&[], &[(args::STOP_TIMEOUT, "0")]).is_err());
+    assert!(with_env(&[], &[(args::PEER_PORT, "80")]).is_err());
+    let mask = |v| with_env(&[], &[(args::UMASK, v)]).map(|a| a.umask);
+    if cfg!(unix) {
+        assert_eq!((mask("002"), mask("0022"), mask("77")), (Ok(Some(0o002)), Ok(Some(0o022)), Ok(Some(0o077))));
+    }
+    assert!(mask("rw").is_err() && mask("1777").is_err() && mask("9").is_err());
+    assert!(system_wait(None) < Duration::from_secs(10), "Docker ends it after ten");
+}
+
+/// What `--help` of each system says is what that system takes.
+#[test]
+fn the_help_has_every_variable() {
+    let help = args::help();
+    for name in [
+        args::DATA_DIR, args::DOWNLOAD_DIR, args::PASSWORD_FILE, args::PASSWORD, args::USERNAME, args::ADDRESS,
+        args::PORT, args::PROXY, args::PEER_PORT, args::STOP_TIMEOUT,
+    ] {
+        assert!(help.contains(name), "{name}");
+    }
+    assert_eq!(help.contains(args::UMASK), cfg!(unix));
+    assert_eq!(help.contains("\n  --umask"), cfg!(unix), "{help}");
+}
+
+#[test]
+fn the_health_check_asks_the_server_that_is_there() {
+    use std::io::{Read as _, Write as _};
+    let dir = tempfile::tempdir().unwrap();
+    let said = |r: anyhow::Result<String>| r.map_err(|e| format!("{e:#}"));
+    assert!(said(health::check(dir.path())).unwrap_err().contains("no server has run"));
+    let door = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = door.local_addr().unwrap().port();
+    let settings = |https: bool| {
+        let s = WebUiSettings { enabled: true, address: "*".into(), port, https, ..Default::default() };
+        let json = serde_json::json!({ "settings": s, "tags": [] });
+        std::fs::write(dir.path().join("webui.json"), json.to_string()).unwrap();
+    };
+    settings(false);
+    let answer = |text: &'static str| {
+        let door = door.try_clone().unwrap();
+        std::thread::spawn(move || {
+            let (mut c, _) = door.accept().unwrap();
+            let _ = c.read(&mut [0; 512]);
+            c.write_all(text.as_bytes()).unwrap();
+        })
+    };
+    for (text, good) in [
+        ("HTTP/1.1 403 Forbidden\r\n\r\n", true),
+        ("HTTP/1.1 500 Internal Server Error\r\n\r\n", false),
+        ("SSH-2.0-OpenSSH_9.6\r\n", false),
+    ] {
+        let one = answer(text);
+        assert_eq!(health::check(dir.path()).is_ok(), good, "{text}");
+        one.join().unwrap();
+    }
+    settings(true);
+    assert!(health::check(dir.path()).unwrap().contains("HTTPS"));
+    drop(door);
+    assert!(said(health::check(dir.path())).unwrap_err().contains("nothing listens"));
+    let missing = p(&["--health", "--data-dir", &dir.path().join("none").display().to_string()]).unwrap();
+    assert!(config_of(&missing, false).is_err() && !dir.path().join("none").exists(), "it makes nothing");
+}
+
+/// The one mistake everybody makes with a mounted folder: the answer is in the message.
+#[cfg(unix)]
+#[test]
+fn a_folder_of_another_user_is_named_with_both() {
+    let text = cannot_write(Path::new("/proc/1/not/there"));
+    // SAFETY: only asks for a number.
+    let me = unsafe { libc::geteuid() };
+    if me != 0 {
+        assert!(text.contains(&format!("runs as user {me}:")) && text.contains("chown"), "{text}");
+    }
+    let own = tempfile::tempdir().unwrap();
+    assert!(cannot_write(&own.path().join("x")).contains("cannot be written"));
 }
 
 /// A server on a folder of its own in this process, off the network.

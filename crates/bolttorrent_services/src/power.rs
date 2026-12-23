@@ -104,16 +104,15 @@ async fn run(state: &AppState, mut stopped: oneshot::Receiver<()>) {
     let mut disk_checks = tokio::time::interval(Duration::from_secs(1));
     disk_checks.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
     let mut notified = HashSet::new();
+    let own_box = state.mode == crate::RunMode::Server && crate::server_mode::in_container();
     loop {
         let (down, seed) = {
             let s = state.settings.lock();
             (s.keep_awake, s.behaviour.keep_awake_seeding)
         };
-        awake.set(stay_awake(
-            down,
-            seed,
-            &snapshots.borrow_and_update().torrents,
-        ));
+        let stay = stay_awake(down, seed, &snapshots.borrow_and_update().torrents);
+        // A container cannot speak for the computer it runs on.
+        awake.set(stay && !own_box);
         tokio::select! {
             biased;
             _ = &mut stopped => break,
