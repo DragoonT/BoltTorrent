@@ -16,11 +16,12 @@ use peer_binary_protocol::Message;
 use tracing::{debug, debug_span, info, warn};
 
 use crate::{
+    chunk_tracker::Vouched,
     peer_connection::WriterRequest,
     torrent_state::{
-        SavedBorders,
         check_progress::{CheckProgress, files_in},
         initializing::pieces_to_sample,
+        part_sums,
         paused::size_chosen_files,
         stats::{CheckPhase, RestOfCheck},
     },
@@ -137,6 +138,7 @@ impl TorrentStateLive {
             .lock_read("claimed_pieces")
             .get_chunks()?
             .claimed_pieces();
+        let is_all_read = claimed.is_empty();
         if !claimed.is_empty() {
             self.rest.progress.set_phase(CheckPhase::Sample);
             let whole = self.sample_is_whole().await?;
@@ -152,7 +154,7 @@ impl TorrentStateLive {
                     info_hash = ?self.shared.info_hash,
                     "the saved progress does not fit the files: reading all it did not know better"
                 );
-                self.doubt_borders(true).await?;
+                self.settle_borders(true).await?;
                 let mut g = self.lock_write("claims_failed");
                 g.get_pieces_mut()?.claims_failed();
                 // The saved progress goes at once.
@@ -188,6 +190,9 @@ impl TorrentStateLive {
             self.rest
                 .progress
                 .advance_bytes(u64::from(self.lengths.piece_length(piece)));
+        }
+        if is_all_read {
+            self.settle_borders(false).await?;
         }
         self.rest_is_read(chosen()).await
     }
@@ -326,29 +331,48 @@ impl TorrentStateLive {
         }
     }
 
-    /// Issue #54: what was known of border pieces is given up, `all` of it or that of files that
-    /// turned out not to be whole themselves.
-    async fn doubt_borders(&self, all: bool) -> anyhow::Result<()> {
-        let left = {
-            let mut g = self.lock_write("doubt_borders");
-            g.get_pieces_mut()?.doubt_borders(&self.metadata.file_infos, all)
+    /// Issue #54: what a map claimed of border pieces is given up, the saved progress being wrong
+    /// (`all`), or every file having been read without it: then what the sums confirm stays.
+    async fn settle_borders(&self, all: bool) -> anyhow::Result<()> {
+        let (vouched, sums) = {
+            let g = self.lock_read("settle_borders");
+            let chunks = g.get_chunks()?;
+            if chunks.vouched().is_empty() {
+                return Ok(());
+            }
+            (chunks.vouched().clone(), chunks.part_sums().clone())
         };
-        let Some(lacking) = left else {
-            return Ok(());
+        let is_right = |piece: u32, index: usize| {
+            let sum = sums.get(&piece)?.get(&index)?;
+            let piece = self.lengths.validate_piece_index(piece)?;
+            part_sums::matches(&self.metadata, &*self.files, piece, index, sum).ok()
         };
-        let session = self.shared.session.upgrade().context("session is dead")?;
-        let factory = session.bitv_factory.clone();
-        drop(session);
-        let saved = SavedBorders { lacking, ..Default::default() };
-        if let Err(e) = factory.store_borders(self.shared.info_hash.into(), &saved).await {
-            warn!(id = self.shared.id, info_hash = ?self.shared.info_hash, "error saving border pieces: {e:#}");
+        let confirm = || -> Vouched {
+            vouched
+                .iter()
+                .map(|(piece, files)| {
+                    let right = files.iter().filter(|f| is_right(*piece, **f) == Some(true));
+                    (*piece, right.copied().collect())
+                })
+                .collect()
+        };
+        let keep = if all {
+            Vouched::new()
+        } else {
+            self.shared.spawner.block_in_place_with_semaphore(confirm).await
+        };
+        let is_less = self
+            .lock_write("settle_borders")
+            .get_pieces_mut()?
+            .retain_borders(&self.metadata.file_infos, &keep);
+        if is_less {
+            self.save_borders().await;
         }
         Ok(())
     }
 
     /// Every piece is known now: here, or to be downloaded.
     async fn rest_is_read(&self, chosen: Option<Vec<usize>>) -> anyhow::Result<()> {
-        self.doubt_borders(false).await?;
         {
             // Saved as a plain bitfield from now on.
             let mut g = self.lock_write("rest_is_read");

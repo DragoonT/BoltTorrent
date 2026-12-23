@@ -443,14 +443,12 @@ impl Shared {
         if seed.kind != Kind::Intake {
             return;
         }
-        let Some(have) = have else {
-            // Piece data of an earlier download of it, removed while Intake was not running,
-            // says nothing of this one.
-            if let Err(e) = self.forget_pieces(Kind::Intake, &seed.info_hash).await {
-                tracing::warn!("\"{}\": {e:#}", seed.shown_name());
-            }
-            return;
-        };
+        // Piece data of an earlier download of it, removed while Intake was not running, says nothing
+        // of this one.
+        if let Err(e) = self.forget_pieces(Kind::Intake, &seed.info_hash).await {
+            tracing::warn!("\"{}\": {e:#}", seed.shown_name());
+        }
+        let Some(have) = have else { return };
         let from = if plan.have.is_some() { "the pieces brought over" } else { "every piece" };
         match self.save_pieces(session, id, have).await {
             Ok(()) => tracing::info!(

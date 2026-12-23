@@ -69,7 +69,8 @@ items into the signed update file. -->
 
 - A file you did not choose can be missing or cut short, and the rest of the torrent is not checked for it any more: only
   the pieces it shares with your files are in doubt. The torrent counts as complete and seeds without them. When somebody
-  has those pieces they are downloaded, and nothing is written over your files.
+  has those pieces they are downloaded, and nothing is written over your files. When you check the files and nothing can
+  tell whether your part of such a piece is right, the torrent's log says so, and the piece is downloaded again.
 - Torrents moved over from qBittorrent use what it keeps in its `.unwanted` folders: those pieces are not downloaded
   again, and nothing in the folders is moved or deleted. The torrents you moved over earlier are looked through once, at
   the next start. A second copy that BoltTorrent had made is deleted when `.unwanted` has all of it.

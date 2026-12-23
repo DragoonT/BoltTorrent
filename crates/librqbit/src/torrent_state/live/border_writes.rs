@@ -1,5 +1,5 @@
 //! BoltTorrent (issue #54): a border piece comes again (`chunk_tracker/borders.rs`). Its part in
-//! the chosen files is known to be whole, and a peer can send anything: until the hash of the piece
+//! the chosen files is known to be whole, or may be for all anybody knows, and a peer can send anything: until the hash of the piece
 //! has said that what came is right, not a byte of theirs is written over. Only the part of the
 //! files left out goes to the disk, and the piece is hashed as it lies there then.
 //!
@@ -35,15 +35,15 @@ type Sent = BTreeMap<(usize, u64), Vec<u8>>;
 pub(super) struct HeldBack(Mutex<HashMap<u32, Sent>>);
 
 impl TorrentStateLive {
-    /// Writes a block that came, but for its part in files that are known to have it.
+    /// Writes a block that came, but for its part in files that have it, or may.
     pub(super) fn write_block(
         &self,
         who_sent: PeerHandle,
         data: &Piece<ByteBuf<'_>>,
         block: &ChunkInfo,
     ) -> anyhow::Result<()> {
-        let whole: Vec<usize> = match self.lock_read("whole_parts").get_chunks() {
-            Ok(chunks) => chunks.whole_parts(block.piece_index).to_vec(),
+        let whole: Vec<usize> = match self.lock_read("kept_parts").get_chunks() {
+            Ok(chunks) => chunks.kept_parts(block.piece_index),
             Err(_) => Vec::new(),
         };
         if whole.is_empty() {

@@ -30,8 +30,8 @@ pub trait BitVFactory: Send + Sync {
         Ok(Box::new(BF::from_boxed_slice(none.into_boxed_slice())))
     }
     /// BoltTorrent (issue #54): what is saved of the pieces the torrent shares with files left out
-    /// (`torrent_state/left_out.rs`). It goes with the bitfield (`clear`), and on its own when it
-    /// is stored empty.
+    /// (`torrent_state/left_out.rs`). What the bitfield claims of them goes with it (`clear`); all of
+    /// it goes when it is stored empty.
     async fn load_borders(&self, _id: TorrentIdOrHash) -> anyhow::Result<SavedBorders> {
         Ok(SavedBorders::default())
     }

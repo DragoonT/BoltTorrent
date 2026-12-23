@@ -42,6 +42,7 @@
 mod bad_senders;
 #[cfg(test)]
 mod border_tests;
+mod border_sums;
 mod border_writes;
 mod call_back;
 pub mod peer;
@@ -247,6 +248,8 @@ pub struct TorrentStateLive {
 
     /// BoltTorrent (issue #54): what came for border pieces and is not written yet.
     held_back: border_writes::HeldBack,
+    /// BoltTorrent (issue #54): there may be a border piece without its sums now.
+    border_news: Notify,
 
     /// BoltTorrent: who sent pieces that do not match their hashes.
     bad_senders: bad_senders::BadSenders,
@@ -385,6 +388,7 @@ impl TorrentStateLive {
             piece_trees: Default::default(),
             unreadable_since: Default::default(),
             held_back: Default::default(),
+            border_news: Notify::new(),
             bad_senders: Default::default(),
             useful: session.peer_book.of(paused.shared.info_hash),
             called_tx,
@@ -434,6 +438,13 @@ impl TorrentStateLive {
             format!("[{}]call_back", state.shared.id),
             state.clone().task_call_back(),
         );
+        if !session.seed_only && !state.shared.options.seed_only {
+            state.spawn(
+                debug_span!(parent: state.shared.span.clone(), "border_sums"),
+                format!("[{}]border_sums", state.shared.id),
+                state.clone().task_border_sums(),
+            );
+        }
         // Before any tracker is asked.
         state.call_remembered(&session);
 
@@ -1170,6 +1181,8 @@ impl TorrentStateLive {
             .lock_write("update_only_files")
             .get_pieces_mut()?
             .update_only_files(&self.metadata.file_infos, only_files)?;
+        // Issue #54: other files share pieces now.
+        self.border_news.notify_one();
         // Issue #37: the files left out may be deleted now.
         self.forget_cached_reads();
         // With the state lock released. A dying peer holds its shard of the peer table
@@ -1515,6 +1528,7 @@ impl TorrentStateLive {
             .fetch_add(download_time.as_millis() as u64, Ordering::Relaxed);
 
         self.on_piece_completed(index)?;
+        self.border_news.notify_one();
         self.transmit_haves(index);
         Ok(())
     }

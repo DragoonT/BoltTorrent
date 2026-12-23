@@ -74,7 +74,17 @@ impl Shared {
         self.absent_files.lock().remove(hash);
         self.check_soon(hash);
         let id = Id20::from_str(hash).map_err(|e| anyhow!("{e}"))?;
-        session.forget_to_check(id).await?;
+        // The saved pieces go, and every claim with them, whoever made it (issue #54): only the sums
+        // of parts stay, and they are what the check goes by.
+        if session.get(TorrentIdOrHash::Hash(id)).is_some() {
+            session.delete(TorrentIdOrHash::Hash(id), false).await?;
+        } else if let Err(e) = session.clear_fastresume(id).await
+            && !e
+                .downcast_ref::<std::io::Error>()
+                .is_some_and(|e| e.kind() == std::io::ErrorKind::NotFound)
+        {
+            return Err(e.context("Could not clear the saved piece verification data"));
+        }
         self.seed_errors.lock().remove(hash);
         self.telemetry.lock().observed.remove(hash);
         if let Some(seed) = self.store.lock().find_mut(hash) {
@@ -111,3 +121,7 @@ impl Shared {
         self.check_first.lock().insert(hash.to_owned());
     }
 }
+
+#[cfg(test)]
+#[path = "recheck_tests.rs"]
+mod tests;

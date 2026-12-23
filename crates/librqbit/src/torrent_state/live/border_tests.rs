@@ -129,6 +129,34 @@ impl Case {
         (handle, live)
     }
 
+    /// All of it was read, and the sums of the two pieces b shares are learnt and saved.
+    async fn learnt(&self) {
+        let (handle, live) = self.run(false).await;
+        assert_eq!(have(&live), (0..10).collect::<Vec<_>>());
+        let saved = || std::fs::read_to_string(self.state("border")).unwrap_or_default();
+        for _ in 0..400 {
+            if saved().contains("\"2\":{") && saved().contains("\"5\":{") {
+                drop((handle, live));
+                return self.stop().await;
+            }
+            tokio::time::sleep(Duration::from_millis(25)).await;
+        }
+        panic!("never learnt: {}", saved());
+    }
+
+    /// Every file is to be read anew, as the user's check has it.
+    async fn check_all(&self) -> (Arc<ManagedTorrent>, Arc<TorrentStateLive>) {
+        self.session.clear_fastresume(self.id).await.ok();
+        assert!(!self.state("bitv").exists());
+        self.run(false).await
+    }
+
+    /// The map another client has: every piece. Nothing was read here.
+    async fn brought_over(&self) {
+        let every = vec![0xff, 0xc0].into_boxed_slice();
+        self.session.store_fastresume(self.id, every).await.unwrap();
+    }
+
     async fn stop(&self) {
         self.session.forget_keep_fastresume(self.id.into()).await.unwrap();
     }
@@ -139,16 +167,29 @@ fn have(live: &TorrentStateLive) -> Vec<usize> {
     g.get_chunks().unwrap().get_have_pieces().as_slice().iter_ones().collect()
 }
 
+/// A peer sends `bytes` for the piece. Whether it is whole then.
+fn come(live: &TorrentStateLive, piece: u32, bytes: &[u8]) -> bool {
+    let id = live.lengths.validate_piece_index(piece).unwrap();
+    let block = live.lengths.iter_chunk_infos(id).next().unwrap();
+    let peer = "127.0.0.1:1".parse().unwrap();
+    live.write_block(peer, &Piece::from_data(piece, 0, bytes), &block).unwrap();
+    live.check_written_piece(id).unwrap()
+}
+
+/// What is missing before the torrent is finished.
+fn missing(handle: &ManagedTorrent) -> u64 {
+    let stats = handle.stats();
+    assert_eq!(stats.finished, stats.total_bytes == stats.progress_bytes);
+    stats.total_bytes - stats.progress_bytes
+}
+
 /// The issue's case: a file left out is gone. The map loses the two pieces it lies in and nothing
-/// is read; the torrent is finished; and that stays so over a restart and a check of every file.
+/// is read; the torrent is finished; and that stays so over a restart and a check of every file, which
+/// finds the parts of the chosen ones to be what they were.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_file_left_out_that_is_gone_costs_no_check_and_no_completeness() {
     let case = Case::new().await;
-    let (handle, live) = case.run(false).await;
-    assert_eq!(have(&live), (0..10).collect::<Vec<_>>());
-    drop((handle, live));
-    case.stop().await;
-
+    case.learnt().await;
     std::fs::remove_file(case.file("b.bin")).unwrap();
     for round in 0..3 {
         let (handle, live) = case.run(true).await;
@@ -156,28 +197,79 @@ async fn a_file_left_out_that_is_gone_costs_no_check_and_no_completeness() {
         assert_eq!(have(&live), [0, 1, 6, 7, 8, 9], "round {round}");
         // Every piece it has was taken from the map: not one was read.
         assert_eq!(handle.unverified_pieces(), 6);
-        assert!(stats.finished);
-        assert_eq!(stats.progress_bytes, stats.total_bytes);
+        assert_eq!(missing(&handle), 0);
         assert_eq!((stats.file_progress[0], stats.file_progress[2]), (40_000, 60_000));
         assert!(!live.is_finished_and_no_active_streams(), "somebody may have the two");
-        assert!(case.state("border").exists());
         drop((handle, live));
         case.stop().await;
     }
-
-    // Every file is read: c.bin and a.bin are the ones they were.
-    let (handle, live) = case.run(false).await;
-    drop((handle, live));
-    case.session.forget_to_check(case.id).await.unwrap();
-    assert!(!case.state("bitv").exists());
-    let (handle, live) = case.run(false).await;
+    let (handle, live) = case.check_all().await;
     assert_eq!(have(&live), [0, 1, 6, 7, 8, 9]);
-    assert!(handle.stats().finished && handle.unverified_pieces() == 0);
+    assert_eq!((missing(&handle), handle.unverified_pieces(), handle.unproven_pieces()), (0, 0, 0));
     drop((handle, live));
 
     // Taken off the list for good, nothing of it stays.
     case.session.delete(case.id.into(), false).await.unwrap();
+    case.session.forget_part_sums(case.id).await.unwrap();
     assert!(!case.state("border").exists() && !case.state("bitv").exists());
+    case.session.stop().await;
+}
+
+/// A check the user asks for calls nothing whole that is not: the part a chosen file has in a piece
+/// that cannot be put together is wrong, however whole the rest of the file is.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_check_finds_the_damage_in_a_border_piece_without_its_neighbour() {
+    let case = Case::new().await;
+    case.learnt().await;
+    std::fs::remove_file(case.file("b.bin")).unwrap();
+    let mut a = case.whole("a.bin").to_vec();
+    a[39_999] ^= 0xff;
+    std::fs::write(case.file("a.bin"), &a).unwrap();
+    // The very moment the file left out is missed the part is asked too, and nothing else is read.
+    let (handle, live) = case.run(true).await;
+    assert_eq!((missing(&handle), handle.unverified_pieces()), (PIECE as u64, 6));
+    assert_eq!(handle.stats().file_progress[0], 32_768);
+    drop((handle, live));
+    case.stop().await;
+    let (handle, live) = case.check_all().await;
+    assert_eq!(have(&live), [0, 1, 6, 7, 8, 9]);
+    assert_eq!(missing(&handle), PIECE as u64, "the piece a.bin ends in, not the one c.bin begins in");
+    assert_eq!(handle.unproven_pieces(), 0, "it is known to be wrong");
+    // Mended, it is whole, and the next check says so without the other file.
+    std::fs::write(case.file("a.bin"), case.whole("a.bin")).unwrap();
+    drop((handle, live));
+    case.stop().await;
+    let (handle, live) = case.check_all().await;
+    assert_eq!(missing(&handle), 0);
+    drop((handle, live));
+    case.session.stop().await;
+}
+
+/// Brought over with a map of another client, the file left out gone already: the map is believed, as
+/// for every other piece. A check has nothing to go by, and says neither that the files are whole nor
+/// that they are not.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn what_was_never_whole_here_is_not_proven_by_a_check() {
+    let case = Case::new().await;
+    case.brought_over().await;
+    std::fs::remove_file(case.file("b.bin")).unwrap();
+    let (handle, live) = case.run(true).await;
+    assert_eq!((missing(&handle), handle.unproven_pieces()), (0, 0));
+    drop((handle, live));
+    case.stop().await;
+    for _ in 0..2 {
+        let (handle, live) = case.check_all().await;
+        assert_eq!(have(&live), [0, 1, 6, 7, 8, 9]);
+        assert_eq!((missing(&handle), handle.unproven_pieces()), (2 * PIECE as u64, 2));
+        drop((handle, live));
+        case.stop().await;
+    }
+    // Something else is missing too: then it is an unfinished torrent like any.
+    let c = std::fs::OpenOptions::new().write(true).open(case.file("c.bin")).unwrap();
+    c.set_len(59_999).unwrap();
+    let (handle, live) = case.check_all().await;
+    assert_eq!(handle.unproven_pieces(), 0);
+    drop((handle, live));
     case.session.stop().await;
 }
 
@@ -185,64 +277,103 @@ async fn a_file_left_out_that_is_gone_costs_no_check_and_no_completeness() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_chosen_file_that_is_not_the_one_it_was_is_read_and_missed() {
     let case = Case::new().await;
-    drop(case.run(false).await);
-    case.stop().await;
+    case.learnt().await;
     std::fs::remove_file(case.file("b.bin")).unwrap();
     let c = std::fs::OpenOptions::new().write(true).open(case.file("c.bin")).unwrap();
     c.set_len(59_999).unwrap();
     let (handle, live) = case.run(true).await;
-    // Read, all of it. Its last piece is bad, so nothing is known of its first bytes; a.bin is the
-    // file it was, and lacks nothing.
+    // Read, all of it. Its last piece is bad; its first bytes and a.bin are what they were.
     assert_eq!(have(&live), [0, 1, 6, 7, 8]);
     assert_eq!(handle.unverified_pieces(), 0);
-    let stats = handle.stats();
-    assert!(!stats.finished);
-    assert_eq!(stats.total_bytes - stats.progress_bytes, (PIECE + case.piece(9).len()) as u64);
-    assert_eq!(stats.file_progress[0], 40_000);
+    assert_eq!(missing(&handle), case.piece(9).len() as u64);
+    assert_eq!(handle.stats().file_progress[0], 40_000);
     drop((handle, live));
     case.stop().await;
 
     // Damaged, its size right: a sample of its own pieces finds it as before.
     std::fs::write(case.file("c.bin"), vec![7; 60_000]).unwrap();
-    case.session
-        .store_fastresume(case.id, vec![0xff, 0xc0].into_boxed_slice())
-        .await
-        .unwrap();
+    case.brought_over().await;
     let (handle, live) = case.run(false).await;
     assert_eq!(have(&live), [0, 1]);
-    assert!(!handle.stats().finished);
+    assert_eq!(handle.stats().file_progress[0], 40_000);
+    assert!(missing(&handle) > 60_000);
     drop((handle, live));
     case.session.stop().await;
 }
 
-/// A file left out that holds anything else takes only its pieces with it, found by the sample.
+/// A file left out that holds anything else takes only its pieces with it, found by the sample. Whose
+/// the damage is the sums say; without them nobody can.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_file_left_out_with_other_bytes_is_no_reason_to_read_the_others() {
-    let case = Case::new().await;
-    drop(case.run(false).await);
-    case.stop().await;
-    std::fs::write(case.file("b.bin"), vec![9; 50_000]).unwrap();
-    let (handle, live) = case.run(false).await;
-    assert_eq!(have(&live), [0, 1, 6, 7, 8, 9]);
-    // All of their bytes are there, so nobody can say in which file the damage is.
-    let stats = handle.stats();
-    assert!(!stats.finished);
-    assert_eq!(stats.total_bytes - stats.progress_bytes, 2 * PIECE as u64);
-    drop((handle, live));
-    case.stop().await;
+    for is_learnt in [true, false] {
+        let case = Case::new().await;
+        if is_learnt {
+            case.learnt().await;
+        } else {
+            case.brought_over().await;
+        }
+        std::fs::write(case.file("b.bin"), vec![9; 50_000]).unwrap();
+        let (handle, live) = case.run(false).await;
+        assert_eq!(have(&live), [0, 1, 6, 7, 8, 9]);
+        assert_eq!(missing(&handle), if is_learnt { 0 } else { 2 * PIECE as u64 });
+        drop((handle, live));
+        case.stop().await;
 
-    // Longer than it can be: another file, and its pieces are not taken at all.
-    std::fs::write(case.file("b.bin"), vec![9; 50_001]).unwrap();
-    case.session
-        .store_fastresume(case.id, vec![0xff, 0xc0].into_boxed_slice())
-        .await
-        .unwrap();
+        // Longer than it can be: another file, and its pieces are not taken at all.
+        std::fs::write(case.file("b.bin"), vec![9; 50_001]).unwrap();
+        case.brought_over().await;
+        let (handle, live) = case.run(true).await;
+        assert_eq!(have(&live), [0, 1, 6, 7, 8, 9]);
+        assert_eq!(handle.unverified_pieces(), 6, "nothing was read");
+        assert_eq!(missing(&handle), 0);
+        drop((handle, live));
+        case.session.stop().await;
+    }
+}
+
+/// A part nobody can vouch for is somebody's all the same: a peer that sends damaged bytes for the
+/// piece writes nothing over it, also after a restart, and one that sends the right ones completes it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_part_that_is_not_proven_is_not_written_over_either() {
+    let case = Case::new().await;
+    case.brought_over().await;
+    std::fs::remove_file(case.file("b.bin")).unwrap();
+    drop(case.check_all().await);
+    case.stop().await;
+    for round in 0..2 {
+        let (handle, live) = case.run(true).await;
+        assert_eq!(missing(&handle), 2 * PIECE as u64, "round {round}");
+        assert!(!come(&live, 2, &vec![3; PIECE]));
+        assert!(std::fs::read(case.file("a.bin")).unwrap() == case.whole("a.bin"));
+        drop((handle, live));
+        case.stop().await;
+    }
     let (handle, live) = case.run(true).await;
-    assert_eq!(have(&live), [0, 1, 6, 7, 8, 9]);
-    assert_eq!(handle.unverified_pieces(), 6, "nothing was read");
-    assert!(handle.stats().finished);
+    assert!(come(&live, 2, case.piece(2)));
+    assert!(std::fs::read(case.file("a.bin")).unwrap() == case.whole("a.bin"));
     drop((handle, live));
     case.session.stop().await;
+}
+
+/// Pieces that go bad while the torrent runs: the read that learns the sums sees it, and the piece is
+/// not offered any more.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_damaged_border_piece_is_found_when_its_sums_are_learnt() {
+    let case = Case::new().await;
+    case.brought_over().await;
+    let mut a = case.whole("a.bin").to_vec();
+    a[39_000] ^= 0xff;
+    std::fs::write(case.file("a.bin"), &a).unwrap();
+    let (handle, live) = case.run(true).await;
+    for _ in 0..400 {
+        if !have(&live).contains(&2) {
+            assert_eq!(missing(&handle), PIECE as u64);
+            drop((handle, live));
+            return case.session.stop().await;
+        }
+        tokio::time::sleep(Duration::from_millis(25)).await;
+    }
+    panic!("the piece is still offered");
 }
 
 /// The piece comes from a peer: only the part of the file left out is written, whatever is sent,
@@ -250,17 +381,10 @@ async fn a_file_left_out_with_other_bytes_is_no_reason_to_read_the_others() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_border_piece_that_comes_never_harms_a_chosen_file() {
     let case = Case::new().await;
-    drop(case.run(false).await);
-    case.stop().await;
+    case.brought_over().await;
     std::fs::remove_file(case.file("b.bin")).unwrap();
     let (handle, live) = case.run(false).await;
-    let peer = "127.0.0.1:1".parse().unwrap();
-    let piece = live.lengths.validate_piece_index(2).unwrap();
-    let block = live.lengths.iter_chunk_infos(piece).next().unwrap();
-    let come = |bytes: &[u8]| {
-        live.write_block(peer, &Piece::from_data(2, 0, bytes), &block).unwrap();
-        live.check_written_piece(piece).unwrap()
-    };
+    let come = |bytes: &[u8]| come(&live, 2, bytes);
     let read = |name: &str| std::fs::read(case.file(name)).unwrap();
 
     // Junk: a.bin stays as it is.
@@ -288,8 +412,7 @@ async fn a_border_piece_that_comes_never_harms_a_chosen_file() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_part_that_is_back_is_read_again() {
     let case = Case::new().await;
-    drop(case.run(false).await);
-    case.stop().await;
+    case.brought_over().await;
     std::fs::remove_file(case.file("b.bin")).unwrap();
     drop(case.run(true).await);
     case.stop().await;
@@ -303,7 +426,8 @@ async fn a_part_that_is_back_is_read_again() {
     let (handle, live) = case.run(true).await;
     assert_eq!(have(&live), [0, 1, 2, 5, 6, 7, 8, 9]);
     assert!(live.is_finished_and_no_active_streams());
-    assert!(!case.state("border").exists(), "nothing is left to know of them");
+    let saved = std::fs::read_to_string(case.state("border")).unwrap_or_default();
+    assert!(!saved.contains("\"lacking\":{\""), "nothing is claimed of them any more: {saved}");
     drop((handle, live));
     case.session.stop().await;
 }
