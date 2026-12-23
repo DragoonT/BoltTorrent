@@ -48,9 +48,25 @@ const GZIP_OFF_THREAD: usize = 64 * 1024;
 
 const INDEX_HTML: &str = include_str!("assets/index.html");
 const WORDS: &str = include_str!("assets/words.json");
-/// The page's script with its words in front.
-const APP_JS: &str = concat!("\"use strict\";\nconst WORDS = ", include_str!("assets/words.json"), ";\n", include_str!("assets/app.js"));
-const APP_CSS: &str = include_str!("assets/app.css");
+/// The page's script with its words in front: the icons, what every part is made of, what lies over
+/// the page, and the page itself.
+const APP_JS: &str = concat!(
+    "\"use strict\";\nconst WORDS = ",
+    include_str!("assets/words.json"),
+    ";\n",
+    include_str!("assets/icons.js"),
+    include_str!("assets/base.js"),
+    include_str!("assets/layers.js"),
+    include_str!("assets/app.js"),
+);
+const APP_CSS: &str = concat!(include_str!("assets/themes.css"), include_str!("assets/app.css"));
+/// Inter and Inter Display, cut to the letters of the page's languages (`tools/webui/make_parts.py`).
+const FONTS: [(&str, &[u8]); 4] = [
+    ("/fonts/inter-400.woff2", include_bytes!("assets/fonts/inter-400.woff2")),
+    ("/fonts/inter-500.woff2", include_bytes!("assets/fonts/inter-500.woff2")),
+    ("/fonts/inter-600.woff2", include_bytes!("assets/fonts/inter-600.woff2")),
+    ("/fonts/display-600.woff2", include_bytes!("assets/fonts/display-600.woff2")),
+];
 const ICON_SVG: &str = include_str!("assets/icon.svg");
 
 /// The listener while it runs. Stopping it ends every connection too.
@@ -951,6 +967,9 @@ fn mime(path: &str) -> &'static str {
 }
 
 fn builtin_file(path: &str) -> Reply {
+    if let Some((_, font)) = FONTS.iter().find(|(name, _)| *name == path) {
+        return Reply::new(StatusCode::OK, mime(path), *font).kept(font.iter().fold(font.len() as u64, |h, b| (h ^ u64::from(*b)).wrapping_mul(0x100000001b3)));
+    }
     let (ctype, body) = match path {
         "/" | "/index.html" | "/login.html" => (mime(".html"), INDEX_HTML),
         "/app.js" => (mime(".js"), APP_JS),

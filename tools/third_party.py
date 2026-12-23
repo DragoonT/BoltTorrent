@@ -23,7 +23,7 @@ BUNDLED = """\
 
 | What | Where | Licence |
 | --- | --- | --- |
-| Inter and Inter Display 4.001 (static cuts of InterVariable), © 2016 The Inter Project Authors | `crates/bolttorrent_desktop/assets/fonts/` (the window and the installer's window) | SIL Open Font License 1.1 (text in `crates/bolttorrent_desktop/assets/fonts/OFL.txt`) |
+| Inter and Inter Display 4.001 (static cuts of InterVariable), © 2016 The Inter Project Authors | `crates/bolttorrent_desktop/assets/fonts/` (the window and the installer's window), cut to fewer letters in `crates/bolttorrent_services/src/webui/assets/fonts/` (the Web UI's page) | SIL Open Font License 1.1 (text in `crates/bolttorrent_desktop/assets/fonts/OFL.txt`) |
 | with icons (line and solid, with small changes; https://github.com/withevergrow/withicons), © 2026 with icons contributors | `crates/bolttorrent_desktop/assets/icons/` (the window), `crates/bolttorrent_setup/assets/icons/` (the installer's window) | MIT (text in `crates/bolttorrent_desktop/assets/icons/LICENSE.txt`; the installer and the zip put it next to `bolttorrent.exe` as `LICENSE-with-icons.txt`) |
 | Bungee 2.000, © 2023 The Bungee Project Authors (https://github.com/djrrb/Bungee) | `tools/trophies/fonts/`: the source of the numbers drawn on the trophies (outlines only; the font itself is not in the program) | SIL Open Font License 1.1 (text in `tools/trophies/fonts/OFL.txt`) |
 | Lucide icons, © Lucide Icons and Contributors; the icons derived from Feather, © 2013-present Cole Bemis | GPUI Kit's own default icons, compiled in through the `gpui-kit-assets` crate | ISC; the Feather-derived icons MIT (texts below, under `gpui-kit-assets`) |

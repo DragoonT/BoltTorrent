@@ -9,6 +9,16 @@ commit that makes the change; tools/release.ps1 gives it the version and the dat
 its cover and a link to its story (docs/releases), then the items under "###" headings. bolttorrent-sign puts the
 items into the signed update file. -->
 
+## Next
+
+- The Web UI's page has a new look, that of the program itself. Classic, a table with the filters at the left and the
+  details below, opens first; Tablo, with large numbers, is one button away. The colours are the theme you chose in
+  BoltTorrent.
+- The Web UI's page is made for a phone too: the list fits the screen, the main buttons are under the thumb, and holding
+  a torrent selects several.
+- In the Web UI's page a pause and a changed setting can be undone at once, a search and the keyboard work in the list,
+  and thousands of torrents scroll smoothly.
+
 ## 2.7.0 — 2026-12-23
 
 ![BoltTorrent 2.7: ask away](docs/media/releases/2.7.0/cover.png)

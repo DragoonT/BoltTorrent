@@ -2845,6 +2845,13 @@ async fn answers_are_packed_and_files_are_kept() {
         assert!(again.bytes().await.unwrap().is_empty());
     }
     assert_eq!(ask(&t, "app.css", &[("if-none-match", &tag)]).await.status(), 200);
+    // its letters are its own: a font is as it was made, and kept too
+    let font = ask(&t, "fonts/inter-500.woff2", &[]).await;
+    assert_eq!(font.headers()["content-type"], "font/woff2");
+    let tag = font.headers()["etag"].to_str().unwrap().to_owned();
+    assert!(font.bytes().await.unwrap().starts_with(b"wOF2"));
+    assert_eq!(ask(&t, "fonts/inter-500.woff2", &[("if-none-match", &tag)]).await.status(), 304);
+    assert_eq!(ask(&t, "fonts/../app.js.woff2", &[]).await.status(), 404);
 
     // its words in a language with a file: here one of the user's own
     let own = t.dir.path().join("languages");
