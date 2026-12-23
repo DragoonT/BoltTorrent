@@ -231,6 +231,8 @@ impl Probe for System {
             use std::os::windows::process::CommandExt as _;
             cmd.creation_flags(super::run::CREATE_NO_WINDOW);
         }
+        #[cfg(target_os = "linux")]
+        cmd.env_clear().envs(crate::linux::outside_env(std::env::vars_os()));
         answer(cmd, ANSWER_LIMIT)
     }
 
@@ -282,6 +284,11 @@ pub fn detect(configured: &str) -> Detected {
             ]
             .map(PathBuf::from),
         );
+    }
+    // One started by the desktop may have a shorter list than the user's shell.
+    if cfg!(target_os = "linux") {
+        path_dirs.extend(["/usr/local/bin", "/usr/bin"].map(PathBuf::from));
+        path_dirs.extend(std::env::home_dir().map(|home| home.join(".local/bin")));
     }
     let joined = std::env::join_paths(path_dirs).ok();
     reg.dedup();
@@ -416,16 +423,13 @@ mod reg {
 
 #[cfg(test)]
 mod tests {
-    #[cfg(any(windows, target_os = "macos"))]
     use std::collections::HashMap;
 
     use super::*;
 
     /// Programs that "exist" and what each prints.
-    #[cfg(any(windows, target_os = "macos"))]
     struct Fake(HashMap<PathBuf, Option<String>>);
 
-    #[cfg(any(windows, target_os = "macos"))]
     impl Fake {
         fn new(list: &[(&str, Option<&str>)]) -> Self {
             Fake(
@@ -436,7 +440,6 @@ mod tests {
         }
     }
 
-    #[cfg(any(windows, target_os = "macos"))]
     impl Probe for Fake {
         fn run(&self, program: &Path, args: &[&str]) -> Option<String> {
             assert!(args.contains(&"-c"));
@@ -447,7 +450,6 @@ mod tests {
         }
     }
 
-    #[cfg(any(windows, target_os = "macos"))]
     fn path(dirs: &[&str]) -> std::ffi::OsString {
         std::env::join_paths(dirs).unwrap()
     }
@@ -467,7 +469,7 @@ mod tests {
         assert_eq!(parse_version("x"), None);
     }
 
-    #[cfg(target_os = "macos")]
+    #[cfg(unix)]
     #[test]
     fn the_folders_of_path_are_asked_and_an_old_python_is_told() {
         let fake = Fake::new(&[
@@ -621,6 +623,22 @@ mod tests {
         let t = Instant::now();
         let wait = cmd("ping -n 30 127.0.0.1 >nul");
         assert_eq!(answer(wait, Duration::from_millis(300)), None);
+        assert!(t.elapsed() < long);
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn a_program_that_does_not_answer_is_given_up() {
+        let sh = |line: &str| {
+            let mut c = std::process::Command::new("/bin/sh");
+            c.args(["-c", line]).stdin(std::process::Stdio::null());
+            c
+        };
+        let long = Duration::from_secs(20);
+        assert_eq!(answer(sh("echo hi"), long).as_deref(), Some("hi\n"));
+        assert_eq!(answer(sh("exit 1"), long), None);
+        let t = Instant::now();
+        assert_eq!(answer(sh("exec sleep 30"), Duration::from_millis(300)), None);
         assert!(t.elapsed() < long);
     }
 

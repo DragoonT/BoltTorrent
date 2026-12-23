@@ -126,6 +126,15 @@ const SCRIPT_HOSTS: &[&str] = &[
     "wish", "java", "javaw", "jshell", "osascript", "git-bash", "mintty", "rscript", "julia",
 ];
 
+/// Linux programs that start the command their arguments name, or hand them to a shell here or on
+/// another computer.
+const STARTERS: &[&str] = &[
+    "ssh", "su", "sudo", "doas", "pkexec", "nohup", "setsid", "nice", "ionice", "timeout", "time",
+    "stdbuf", "watch", "parallel", "script", "expect", "screen", "tmux", "gdb", "vim", "emacs",
+    "xterm", "konsole", "gnome-terminal", "kitty", "alacritty", "systemd-run", "flatpak-spawn",
+    "make", "nix-shell",
+];
+
 /// A WSL distribution's launcher: one of `WSL_LAUNCHERS`, alone or followed by a version or
 /// an edition (`ubuntu22.04`, `opensuse-leap-15.6`, `oraclelinux_9_1`).
 fn is_wsl_launcher(stem: &str) -> bool {
@@ -186,7 +195,7 @@ pub fn check_program(template: &str) -> Result<(), String> {
         .next()
         .unwrap_or_default();
     if is_listed(&stem, SHELLS) || is_wsl_launcher(&stem) {
-        if cfg!(target_os = "macos") {
+        if cfg!(unix) {
             return Err(format!(
                 "{program}: {}",
                 localize(
@@ -215,7 +224,9 @@ pub fn check_program(template: &str) -> Result<(), String> {
             )
         ));
     }
-    if is_listed(&stem, SCRIPT_HOSTS) && text_param_in_args(template) {
+    let runs_code = is_listed(&stem, SCRIPT_HOSTS)
+        || cfg!(target_os = "linux") && is_listed(&stem, STARTERS);
+    if runs_code && text_param_in_args(template) {
         return Err(format!(
             "{program}: {}",
             localize(
@@ -366,7 +377,6 @@ fn register_sender(state: &AppState, on: bool) {
         if on && std::fs::read(&icon).map_or(true, |b| b != ICON_PNG) {
             let _ = std::fs::write(&icon, ICON_PNG);
         }
-        return;
     }
     #[cfg(windows)]
     register_in_windows(state, on);
@@ -709,7 +719,7 @@ mod tests {
             "pwsh",
         ] {
             let err = check_program(bad).unwrap_err();
-            if cfg!(target_os = "macos") {
+            if cfg!(unix) {
                 assert!(err.contains("BOLTTORRENT_NAME"), "{bad}: {err}");
             } else {
                 assert!(
@@ -788,6 +798,13 @@ mod tests {
             "OracleLinux_9_1.exe run x",
         ] {
             assert!(check_program(refused).is_err(), "{refused}");
+        }
+        #[cfg(target_os = "linux")]
+        {
+            assert!(check_program("ssh nas notify %N").is_err());
+            assert!(check_program("/usr/bin/sudo sh -c \"echo '%F'\"").is_err());
+            assert!(check_program("ssh nas /home/me/done.sh %H").is_ok());
+            assert!(check_program("notify-send \"Downloaded\" %N").is_ok());
         }
         // R and Julia are script hosts: a script file is fine, names in arguments are not
         assert!(check_program(r"Rscript.exe C:\Tools\done.R %H").is_ok());
