@@ -815,6 +815,10 @@ impl TorrentStateLive {
                     put_off = Some(std::mem::replace(&mut addr, first));
                 }
             }
+            // BoltTorrent: the last thing before the call; the wait for a place is over.
+            if !state.may_meet(addr, called || state.useful.knows(addr)) {
+                continue;
+            }
             state.spawn(
                 debug_span!(parent: state.shared.span.clone(), "manage_peer", peer = ?addr),
                 format!("[{}][addr={addr}]manage_peer", state.shared.id),
@@ -1572,7 +1576,7 @@ impl TorrentStateLive {
                 return;
             }
         }
-        self.useful.call_now();
+        self.useful.call_out_of_turn(true);
     }
 
     /// BoltTorrent: "seeding outgoing connections" was turned back on: the peers not connected to
@@ -2150,7 +2154,7 @@ impl PeerHandler {
             }
         };
         let prev = pe.value_mut().take_state(peers);
-        let stayed = call_back::stay(&prev);
+        let since = call_back::since(&prev);
         // BoltTorrent (issue #37): the connection's end in the journal.
         if matches!(prev, PeerState::Live(_) | PeerState::Connecting(_)) {
             let refused = || {
@@ -2214,20 +2218,13 @@ impl PeerHandler {
             }
         };
 
-        let error = match error {
-            Some(e) => e,
-            None => {
-                trace!("peer died without errors, not re-queueing");
-                pe.value_mut().set_state(PeerState::NotNeeded, peers);
-                return Ok(());
-            }
-        };
-
-        self.counters.errors.fetch_add(1, Ordering::Relaxed);
+        if error.is_some() {
+            self.counters.errors.fetch_add(1, Ordering::Relaxed);
+        }
 
         // BoltTorrent (issue #51): a useful peer is called back, whoever had connected to whom and
         // also when the torrent is finished.
-        match self.state.useful_peer_lost(pe.value(), stayed, &error) {
+        match self.state.useful_peer_lost(pe.value(), since, error.as_ref()) {
             call_back::AfterLoss::CalledAt(addr) => {
                 pe.value_mut().set_state(PeerState::Dead, peers);
                 // Prevent deadlocks.
@@ -2237,11 +2234,19 @@ impl PeerHandler {
                 }
                 return Ok(());
             }
-            call_back::AfterLoss::GivenUp => {
-                pe.value_mut().set_state(PeerState::NotNeeded, peers);
+            call_back::AfterLoss::LetGo => {
+                // Prevent deadlocks.
+                drop(pe);
+                self.state.peers.drop_peer(handle);
                 return Ok(());
             }
             call_back::AfterLoss::AsOthers => {}
+        }
+
+        if error.is_none() {
+            trace!("peer died without errors, not re-queueing");
+            pe.value_mut().set_state(PeerState::NotNeeded, peers);
+            return Ok(());
         }
 
         if self.state.is_finished_and_no_active_streams() {

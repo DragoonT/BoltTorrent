@@ -178,7 +178,13 @@ impl FakePeer {
 
     /// Takes the next connection of a session.
     pub(super) async fn accept(l: &TcpListener, info_hash: Id20) -> Self {
+        Self::accept_as(7, l, info_hash).await
+    }
+
+    /// The same with another peer ID: another peer.
+    pub(super) async fn accept_as(id: u8, l: &TcpListener, info_hash: Id20) -> Self {
         let mut p = Self::new(l.accept().await.unwrap().0);
+        p.id = id;
         p.read_handshake().await;
         p.send_handshake(info_hash).await;
         p

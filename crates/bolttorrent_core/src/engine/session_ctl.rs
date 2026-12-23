@@ -109,7 +109,11 @@ impl Shared {
         let b = &settings.behaviour;
         // Issue #37: both sessions read for peers into one cache, under one budget.
         opts.read_cache = Some(self.read_cache.clone());
-        opts.peer_book = Some(self.peer_memory.for_session(kind, settings.net.anonymous));
+        let road = super::peer_memory::Road {
+            adapter: opts.bind_device_name.clone(),
+            proxy: opts.connect.as_ref().and_then(|c| c.proxy_url.clone()),
+        };
+        opts.peer_book = Some(self.peer_memory.for_session(kind, settings.net.anonymous, road));
         let (connect, rw) = b.timeouts(kind, &self.cfg);
         if connect.is_some() || rw.is_some() {
             let conn = opts.connect.get_or_insert_with(ConnectionOptions::default);

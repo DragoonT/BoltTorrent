@@ -17,7 +17,9 @@ items into the signed update file. -->
   after about 10 seconds, a minute, 5 minutes, then more and more rarely for a day. No tracker has to name it again. It
   works while seeding too, and helps most when a torrent has few peers.
 - After a pause or a restart of BoltTorrent a torrent calls the peers it had right away, before its trackers answer. Their
-  addresses are kept on your computer, in a file of their own, for a week. In anonymous mode nothing is kept.
+  addresses are kept on your computer, in a file of their own, for a week. In anonymous mode nothing is kept. When you
+  switch a VPN on or off, or change the adapter or the proxy, they are forgotten: a peer that knew your old address does
+  not learn the new one from such a call.
 - Under “All” the Peers tab says “Reconnecting in 40 s” about a peer that is called back. Settings → Network → Peers has how
   many peers a torrent remembers: 50 unless you change it, 0 turns all of this off.
 - A download that is slower than its share looks for more peers by itself. If the limit is 15 MB/s and five torrents are

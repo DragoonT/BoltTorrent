@@ -11,7 +11,7 @@ use std::{
     collections::HashMap,
     net::SocketAddr,
     sync::Arc,
-    time::{Duration, SystemTime, UNIX_EPOCH},
+    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
 use tracing::debug;
@@ -35,16 +35,17 @@ const STAYED: Duration = Duration::from_millis(if cfg!(test) { 500 } else { 60_0
 pub(super) enum AfterLoss {
     /// It is called back at this address.
     CalledAt(SocketAddr),
-    /// It was called back often enough.
-    GivenUp,
+    /// It is let go for good: it was called back often enough, or it was met another way to the
+    /// network than the one there is now.
+    LetGo,
     /// It is no peer of the list: what rqbit does with every other one.
     AsOthers,
 }
 
-/// How long the connection lasted that has just ended; `None` when none was made.
-pub(super) fn stay(state: &PeerState) -> Option<Duration> {
+/// Since when the connection was there that has just ended; `None` when none was made.
+pub(super) fn since(state: &PeerState) -> Option<Instant> {
     match state {
-        PeerState::Live(live) => Some(live.since.elapsed()),
+        PeerState::Live(live) => Some(live.since),
         _ => None,
     }
 }
@@ -100,6 +101,9 @@ impl TorrentStateLive {
             let peer = e.value();
             // Two seeds have nothing for each other.
             let live = peer.get_live().filter(|live| !(finished && live.seeder))?;
+            if !self.useful.met_this_way(live.since) {
+                return None;
+            }
             Some((peer.moved(), self.as_useful(&session, peer, live.seeder)?))
         });
         let mut connected: Vec<(u64, UsefulPeer)> = connected.collect();
@@ -154,14 +158,20 @@ impl TorrentStateLive {
         waiting
     }
 
-    /// The connection to `peer` broke, or could not be made (`stayed` is `None`). Plans the next
-    /// one if it is a useful peer. Called with the peer's entry held.
+    /// The connection to `peer` broke, or could not be made (`since` is `None`). Plans the next one
+    /// if it is a useful peer. Called with the peer's entry held.
     pub(super) fn useful_peer_lost(
         &self,
         peer: &Peer,
-        stayed: Option<Duration>,
-        error: &Error,
+        since: Option<Instant>,
+        error: Option<&Error>,
     ) -> AfterLoss {
+        if since.is_some_and(|since| !self.useful.met_this_way(since)) {
+            return AfterLoss::LetGo;
+        }
+        let Some(error) = error else {
+            return AfterLoss::AsOthers;
+        };
         let Some(session) = self.shared.session.upgrade() else {
             return AfterLoss::AsOthers;
         };
@@ -188,7 +198,7 @@ impl TorrentStateLive {
         if peer.was_seed() && self.is_finished_and_no_active_streams() {
             return AfterLoss::AsOthers;
         }
-        if stayed.is_some()
+        if since.is_some()
             && let Some(useful) = self.as_useful(&session, peer, peer.was_seed())
         {
             self.useful.note(useful, limit);
@@ -199,11 +209,11 @@ impl TorrentStateLive {
         {
             return AfterLoss::AsOthers;
         }
-        if self.useful.plan(addr, stayed.is_some_and(|t| t >= STAYED)) {
+        if self.useful.plan(addr, since.is_some_and(|since| since.elapsed() >= STAYED)) {
             AfterLoss::CalledAt(addr)
         } else {
             debug!(%addr, "a useful peer did not come back, giving it up");
-            AfterLoss::GivenUp
+            AfterLoss::LetGo
         }
     }
 
@@ -225,18 +235,67 @@ impl TorrentStateLive {
         }
     }
 
+    /// The network is reached another way now (`PeerBook::other_way`): the peers met until now and
+    /// not connected are forgotten, whoever would call them (rqbit's own pauses after an error, a
+    /// search for more). One that a tracker names from now on is a new peer. Those connected are let
+    /// go when their connection ends ([`Self::useful_peer_lost`]).
+    pub(crate) fn forget_who_was_met(&self) {
+        let gone = |p: &Peer| {
+            p.was_met() && !matches!(p.get_state(), PeerState::Live(_) | PeerState::Connecting(_))
+        };
+        let met: Vec<SocketAddr> =
+            self.peers.states.iter().filter(|e| gone(e.value())).map(|e| *e.key()).collect();
+        for addr in met {
+            if let Some((_, peer)) = self.peers.states.remove_if(&addr, |_, p| gone(p)) {
+                peer.destroy(&self.peers);
+            }
+        }
+    }
+
+    /// Whether `addr`, whose turn it is, is to be called: not if we met it (`called`: it is in the
+    /// list) and the network is reached another way now, which nobody may have been told of yet.
+    pub(super) fn may_meet(&self, addr: SocketAddr, called: bool) -> bool {
+        let Some(met) = self.peers.with_peer(addr, |p| p.was_met()) else {
+            // Forgotten while it waited for a place.
+            return false;
+        };
+        // An I2P peer knows us by our own I2P address, whatever carries it.
+        if !(met || called) || crate::i2p::is_i2p_addr(&addr) {
+            return true;
+        }
+        match self.useful.same_way() {
+            Some(true) => true,
+            // No network: a call over IPv4 comes to nothing. What it looks like over IPv6 is not
+            // known, so none is made.
+            None if addr.is_ipv4() => true,
+            None => {
+                self.peers.mark_peer_not_needed(addr);
+                false
+            }
+            Some(false) => {
+                debug!(%addr, "met another way to the network: not called");
+                self.useful.forget(addr);
+                self.peers.drop_peer(addr);
+                false
+            }
+        }
+    }
+
     /// More peers are wanted (issue #53): the useful ones that wait for their call are called
     /// now, and up to `most` others that are known and not connected are tried again, those we
     /// have been connected to first. One that did not answer is left alone for two minutes, then
-    /// for longer each time ([`Peer::call_again`]).
+    /// for longer each time ([`Peer::call_again`]), and for good after a day's worth of that.
     pub(crate) fn try_known_peers(&self, most: usize) {
-        self.useful.call_now();
+        self.useful.call_out_of_turn(false);
         let finished = self.is_finished_and_no_active_streams();
         let mut idle: Vec<_> = self
             .peers
             .states
             .iter()
-            .filter(|e| e.value().outgoing_address == Some(*e.key()) && !self.useful.knows(*e.key()))
+            .filter(|e| {
+                let p = e.value();
+                p.outgoing_address == Some(*e.key()) && p.may_yet_answer() && !self.useful.knows(*e.key())
+            })
             .filter_map(|e| Some((e.value().worth()?, *e.key())))
             .collect();
         idle.sort_unstable_by_key(|(worth, _)| std::cmp::Reverse(*worth));

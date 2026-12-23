@@ -21,6 +21,7 @@ runtime, and goes on to its end also when nobody waits. `Shared`, behind it, is 
 | adding: links, magnets, .torrent files | `engine/sources.rs`, then `engine/add.rs`; folders and categories `engine/placing.rs`, `adding.rs` |
 | the start of a long list | `engine/load.rs`; one torrent on its way into its session `engine/attach.rs` |
 | removing, and bringing back | `engine/remove.rs`, `engine/undo.rs`; many at once `engine/batch.rs` |
+| the peers a torrent remembers, and over which way to the network they may be called | `engine/peer_memory.rs`; the calls `librqbit::peer_book` |
 | trackers; peers, bans, web seeds | `engine/trackers.rs`; `engine/peers.rs` |
 | the choice of files | `engine/file_list.rs`; deleting some of them from the disk `engine/drop_files.rs` |
 | moving files | `engine/moves.rs`; finished downloads that wait `engine/moves/waiting.rs`; file by file `engine/moves/files.rs`; the journal `engine/moves/journal.rs` |

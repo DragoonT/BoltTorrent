@@ -159,6 +159,17 @@ impl Peer {
         self.stats.counters.incoming_connections.load(Ordering::Relaxed) > 0
     }
 
+    /// BoltTorrent: we have been connected, whoever had connected to whom.
+    pub(crate) fn was_met(&self) -> bool {
+        self.reached() || self.came_by_itself()
+    }
+
+    /// BoltTorrent (issue #53): it was not called again so often in vain that only somebody who
+    /// names it is a reason to try once more. The pauses reach an hour, so these are about a day.
+    pub(crate) fn may_yet_answer(&self) -> bool {
+        self.call_backs < 25
+    }
+
     pub(crate) fn was_seed(&self) -> bool {
         self.was_seed
     }

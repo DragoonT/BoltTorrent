@@ -40,6 +40,10 @@ const LADDER: [Duration; 9] = [
 ];
 /// Tests climb the ladder this many times faster.
 const FASTER: u32 = if cfg!(test) { 50 } else { 1 };
+/// A call out of turn, made because more peers are wanted (issue #53), comes no sooner than this
+/// after the last one; twice as long after each that brought nothing, up to an hour or so.
+const OUT_OF_TURN_AFTER: Duration = Duration::from_secs(2 * 60);
+const OUT_OF_TURN_DOUBLES: u32 = 5;
 
 /// The pause before call number `tries` (from 0), a fifth shorter or longer as `luck` (0 to 1)
 /// has it: the peers of a line that broke are not all called in the same second.
@@ -65,6 +69,20 @@ struct Entry {
     /// Calls planned since it last stayed for a while.
     tries: usize,
     again_at: Option<Instant>,
+    /// When it was to be called, while a call out of turn is made: if that one brings nothing, the
+    /// peer waits for its turn as before. So these calls neither use up the tries of the day nor
+    /// put off the day it is given up.
+    own_turn: Option<Instant>,
+    /// Calls out of turn since it last stayed.
+    out_of_turn: u32,
+    /// When it was lost, or could last not be reached.
+    lost_at: Option<Instant>,
+}
+
+impl Entry {
+    fn new(peer: UsefulPeer) -> Self {
+        Self { peer, tries: 0, again_at: None, own_turn: None, out_of_turn: 0, lost_at: None }
+    }
 }
 
 #[derive(Default)]
@@ -80,12 +98,36 @@ pub(crate) struct TorrentPeers {
     list: Mutex<List>,
     /// A call was planned, or those put off may be made now.
     pub changed: Notify,
-    revision: Arc<AtomicU64>,
+    common: Arc<Common>,
+}
+
+/// Whether the way to the network is the one the peers of the book were met on. `None`: there is
+/// no network now.
+pub type SameWay = Arc<dyn Fn() -> Option<bool> + Send + Sync>;
+
+/// What the lists of a book share.
+#[derive(Default)]
+struct Common {
+    revision: AtomicU64,
+    /// Since when the network is reached the way it is now ([`PeerBook::other_way`]).
+    this_way_since: Mutex<Option<Instant>>,
+    same_way: Mutex<Option<SameWay>>,
 }
 
 impl TorrentPeers {
     fn touched(&self) {
-        self.revision.fetch_add(1, Ordering::Relaxed);
+        self.common.revision.fetch_add(1, Ordering::Relaxed);
+    }
+
+    /// Whether a connection made at `since` was made the way the network is reached now.
+    pub fn met_this_way(&self, since: Instant) -> bool {
+        self.common.this_way_since.lock().is_none_or(|from| since >= from)
+    }
+
+    /// Asked right before a peer that was met is called ([`PeerBook::ask_before_calls`]).
+    pub fn same_way(&self) -> Option<bool> {
+        let ask = self.common.same_way.lock().clone();
+        ask.map_or(Some(true), |ask| ask())
     }
 
     /// Keeps `peer`, or brings what is known of it up to date. Past `limit` the one seen longest
@@ -104,7 +146,7 @@ impl TorrentPeers {
                     return;
                 }
             }
-            None => list.peers.push(Entry { peer, tries: 0, again_at: None }),
+            None => list.peers.push(Entry::new(peer)),
         }
         while list.peers.len() > limit {
             let last = list.peers.len() - 1;
@@ -127,18 +169,29 @@ impl TorrentPeers {
     /// all the same. Returns false when the last call was made: the peer is given up and
     /// forgotten.
     pub fn plan(&self, addr: SocketAddr, stayed: bool) -> bool {
+        self.plan_at(addr, stayed, Instant::now())
+    }
+
+    fn plan_at(&self, addr: SocketAddr, stayed: bool, now: Instant) -> bool {
         let mut list = self.list.lock();
         let Some(i) = list.peers.iter().position(|e| e.peer.addr == addr) else {
             return false;
         };
         let e = &mut list.peers[i];
+        e.lost_at = Some(now);
         if stayed {
-            e.tries = 0;
+            (e.tries, e.out_of_turn, e.own_turn) = (0, 0, None);
+        }
+        if let Some(turn) = e.own_turn.take().filter(|turn| *turn > now) {
+            e.again_at = Some(turn);
+            drop(list);
+            self.changed.notify_one();
+            return true;
         }
         match pause(e.tries, rand::random_range(0.0..1.0)) {
             Some(pause) => {
                 e.tries += 1;
-                e.again_at = Some(Instant::now() + pause / FASTER);
+                e.again_at = Some(now + pause / FASTER);
                 drop(list);
                 self.changed.notify_one();
                 true
@@ -158,15 +211,27 @@ impl TorrentPeers {
         e.is_some_and(|e| e.again_at.take().is_some())
     }
 
-    /// Every call that was planned is made now.
-    pub fn call_now(&self) {
-        let now = Instant::now();
-        let mut list = self.list.lock();
-        for at in list.peers.iter_mut().filter_map(|e| e.again_at.as_mut()) {
-            *at = now;
-        }
-        drop(list);
+    /// More peers are wanted: those that wait are called now, out of turn, unless they were tried
+    /// a short while ago ([`OUT_OF_TURN_AFTER`]). `at_once`: all of them, because a person has
+    /// chosen more to download.
+    pub fn call_out_of_turn(&self, at_once: bool) {
+        self.call_out_of_turn_at(at_once, Instant::now());
         self.changed.notify_one();
+    }
+
+    fn call_out_of_turn_at(&self, at_once: bool, now: Instant) {
+        for e in &mut self.list.lock().peers {
+            let Some(turn) = e.again_at.filter(|at| *at > now) else {
+                continue;
+            };
+            let rest = OUT_OF_TURN_AFTER * 2u32.pow(e.out_of_turn.min(OUT_OF_TURN_DOUBLES)) / FASTER;
+            let tried_lately = e.lost_at.is_some_and(|at| now.saturating_duration_since(at) < rest);
+            if at_once || !tried_lately {
+                e.out_of_turn += 1;
+                e.own_turn = Some(turn);
+                e.again_at = Some(now);
+            }
+        }
     }
 
     /// When the next call is to be made.
@@ -176,7 +241,10 @@ impl TorrentPeers {
 
     /// The peers whose time has come.
     pub fn take_due(&self) -> Vec<SocketAddr> {
-        let now = Instant::now();
+        self.take_due_at(Instant::now())
+    }
+
+    fn take_due_at(&self, now: Instant) -> Vec<SocketAddr> {
         let mut list = self.list.lock();
         let due = list.peers.iter_mut().filter(|e| e.again_at.is_some_and(|at| at <= now));
         due.map(|e| {
@@ -205,7 +273,7 @@ impl TorrentPeers {
             self.touched();
         }
         let begun = list.peers.iter_mut().map(|e| {
-            (e.tries, e.again_at) = (0, None);
+            *e = Entry::new(e.peer);
             e.peer
         });
         begun.collect()
@@ -256,7 +324,7 @@ impl TorrentPeers {
 #[derive(Default)]
 pub struct PeerBook {
     torrents: Mutex<HashMap<Id20, Arc<TorrentPeers>>>,
-    revision: Arc<AtomicU64>,
+    common: Arc<Common>,
 }
 
 impl std::fmt::Debug for PeerBook {
@@ -269,7 +337,7 @@ impl PeerBook {
     pub(crate) fn of(&self, torrent: Id20) -> Arc<TorrentPeers> {
         let mut torrents = self.torrents.lock();
         let list = torrents.entry(torrent).or_insert_with(|| {
-            Arc::new(TorrentPeers { revision: self.revision.clone(), ..Default::default() })
+            Arc::new(TorrentPeers { common: self.common.clone(), ..Default::default() })
         });
         list.clone()
     }
@@ -303,9 +371,30 @@ impl PeerBook {
         }
     }
 
+    /// The network is reached another way than before (another adapter, a proxy, a VPN that came or
+    /// went): whoever was met until now would learn that both addresses are one computer's, so
+    /// everybody is forgotten, and who is still connected from before is not remembered either.
+    /// For a session that runs meanwhile there is `Session::network_changed`.
+    pub fn other_way(&self) {
+        *self.common.this_way_since.lock() = Some(Instant::now());
+        self.clear();
+    }
+
+    /// `same_way` is asked right before each call to a peer that was met, because the way may have
+    /// changed a moment ago with nobody told yet. It has to be quick.
+    pub fn ask_before_calls(&self, same_way: SameWay) {
+        *self.common.same_way.lock() = Some(same_way);
+    }
+
+    /// What [`Self::ask_before_calls`] was given says now.
+    pub fn same_way(&self) -> Option<bool> {
+        let ask = self.common.same_way.lock().clone();
+        ask.map_or(Some(true), |ask| ask())
+    }
+
     /// Another number when a peer came into a list or left one, not each time one is seen.
     pub fn revision(&self) -> u64 {
-        self.revision.load(Ordering::Relaxed)
+        self.common.revision.load(Ordering::Relaxed)
     }
 }
 
@@ -375,6 +464,109 @@ mod tests {
         assert!(list.unplan(p.addr) && list.next_call().is_none());
         assert!(!list.plan(p.addr, false));
         assert!(!list.knows(p.addr) && list.next_call().is_none());
+    }
+
+    /// A peer that is off, and a slow download that looks for more peers all day (at the minutes
+    /// `more_peers` searches at when nothing comes of it). Returns how many calls were made in turn and
+    /// out of turn, and after how many hours it was given up. Every call takes ten seconds.
+    fn a_day_away(searches: bool) -> (usize, usize, f64) {
+        let real = |d: Duration| d.as_secs_f64() * f64::from(FASTER);
+        let list = TorrentPeers::default();
+        let p = peer(1, 1);
+        list.note(p, 5);
+        let begin = Instant::now();
+        let mut searches: Vec<Duration> = match searches {
+            true => [0, 1, 3, 8].into_iter().chain((0..400).map(|n| 23 + 15 * n)).collect(),
+            false => Vec::new(),
+        }
+        .into_iter()
+        .map(|min: u64| Duration::from_secs(min * 60) / FASTER)
+        .collect();
+        searches.reverse();
+        assert!(list.plan_at(p.addr, true, begin));
+        let (mut all, mut extra) = (0, 0);
+        loop {
+            let turn = list.next_call().expect("it waits for a call");
+            if let Some(search) = searches.last().map(|s| begin + *s).filter(|s| *s < turn) {
+                searches.pop();
+                list.call_out_of_turn_at(false, search);
+                if list.next_call() != Some(search) {
+                    continue;
+                }
+                extra += 1;
+            }
+            let now = list.next_call().unwrap();
+            assert_eq!(list.take_due_at(now), [p.addr]);
+            all += 1;
+            let failed = now + Duration::from_secs(10) / FASTER;
+            if !list.plan_at(p.addr, false, failed) {
+                return (all - extra, extra, real(failed - begin) / 3600.0);
+            }
+        }
+    }
+
+    #[test]
+    fn searches_neither_use_up_the_day_nor_make_it_longer() {
+        let (own, extra, hours) = a_day_away(false);
+        assert_eq!((own, extra), (LADDER.len(), 0));
+        assert!((18.0..29.0).contains(&hours), "{hours}");
+        let (own, extra, hours) = a_day_away(true);
+        assert!((18.0..29.0).contains(&hours), "given up after {hours} h");
+        // A turn that comes in the ten seconds of a call out of turn is that call.
+        assert!(own + 2 >= LADDER.len(), "every try of the day is there: {own}");
+        // Every quarter of an hour somebody wanted more peers, a hundred times in all.
+        assert!((10..35).contains(&extra), "{extra} calls out of turn");
+        assert!(!TorrentPeers::default().plan(peer(1, 1).addr, false));
+    }
+
+    #[test]
+    fn a_call_out_of_turn_gives_the_turn_back() {
+        let list = TorrentPeers::default();
+        let p = peer(1, 1);
+        list.note(p, 5);
+        let begin = Instant::now();
+        let after = |secs: u64| begin + Duration::from_secs(secs) / FASTER;
+        for n in 0..4 {
+            assert!(list.plan_at(p.addr, n == 0, begin));
+        }
+        let turn = list.next_call();
+        list.call_out_of_turn_at(false, after(100));
+        assert_eq!(list.next_call(), turn, "tried less than two minutes ago");
+        list.call_out_of_turn_at(true, after(100));
+        assert_eq!(list.next_call(), Some(after(100)), "a person wants it");
+        // Asked again while that call is made: nothing more to do.
+        assert_eq!(list.take_due_at(after(100)), [p.addr]);
+        list.call_out_of_turn_at(true, after(101));
+        assert_eq!(list.next_call(), None);
+        assert!(list.plan_at(p.addr, false, after(110)));
+        assert_eq!(list.next_call(), turn);
+        // The next one has to wait twice as long.
+        list.call_out_of_turn_at(false, after(110 + 239));
+        assert_eq!(list.next_call(), turn);
+        list.call_out_of_turn_at(false, after(110 + 241));
+        assert_eq!(list.next_call(), Some(after(110 + 241)));
+        // It came and stayed: from the start.
+        list.take_due_at(after(400));
+        list.unplan(p.addr);
+        assert!(list.plan_at(p.addr, true, after(9000)));
+        assert!(list.next_call() < Some(after(9013)));
+    }
+
+    #[test]
+    fn another_way_to_the_network_is_a_new_book() {
+        let book = PeerBook::default();
+        let a = Id20::new([1; 20]);
+        book.put(a, [peer(1, 1)]);
+        let running = book.of(a);
+        let before = Instant::now();
+        assert!(running.met_this_way(before) && running.same_way() == Some(true));
+        std::thread::sleep(Duration::from_millis(5));
+        book.other_way();
+        assert!(book.all().is_empty());
+        assert!(!running.met_this_way(before) && running.met_this_way(Instant::now()));
+        assert!(!book.of(Id20::new([2; 20])).met_this_way(before), "for every torrent");
+        book.ask_before_calls(Arc::new(|| Some(false)));
+        assert_eq!(running.same_way(), Some(false));
     }
 
     #[test]
