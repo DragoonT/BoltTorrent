@@ -164,9 +164,22 @@ utp = false
 # peer_read_write_timeout_secs = 30
 "#;
 
-/// The file as it is first written. On macOS it speaks of macOS: a tunnel's `utun` number is
-/// another one after every reconnect, its address is not.
+/// The file as it is first written, in the words of the system. On macOS a tunnel's `utun` number
+/// is another one after every reconnect, its address is not.
 fn template() -> std::borrow::Cow<'static, str> {
+    const RESERVED: &str = " (Windows reserves\n# some port ranges for Hyper-V/WSL; if the port is unavailable, a random one is used.)";
+    const ELSE_RANDOM: &str = "\n# If the port is unavailable, a random one is used.";
+    if cfg!(target_os = "linux") {
+        return TEMPLATE
+            .replace(
+                "Use the name from \"Network Connections\".\n",
+                "Use the name `ip link` shows, e.g. \"wg0\" or \"tun0\".\n",
+            )
+            .replace(RESERVED, ELSE_RANDOM)
+            .replace("%APPDATA%\\bolttorrent", "~/.local/share/bolttorrent")
+            .replace("D:\\\\bolttorrent-data", "/mnt/data/bolttorrent")
+            .into();
+    }
     if !cfg!(target_os = "macos") {
         return TEMPLATE.into();
     }
@@ -177,10 +190,7 @@ fn template() -> std::borrow::Cow<'static, str> {
              # or the tunnel's own address, e.g. \"172.31.254.1\" (\"utun4\" works too, but macOS gives\n\
              # a tunnel another number after every reconnect).\n",
         )
-        .replace(
-            " (Windows reserves\n# some port ranges for Hyper-V/WSL; if the port is unavailable, a random one is used.)",
-            "\n# If the port is unavailable, a random one is used.",
-        )
+        .replace(RESERVED, ELSE_RANDOM)
         .replace("%APPDATA%\\bolttorrent", "~/Library/Application Support/BoltTorrent")
         .replace("D:\\\\bolttorrent-data", "/Volumes/Data/bolttorrent")
         .into()
@@ -189,6 +199,8 @@ fn template() -> std::borrow::Cow<'static, str> {
 /// How a full path begins, for the messages that ask for one.
 pub const EXAMPLE_DIR: &str = if cfg!(target_os = "macos") {
     "/Users/you/"
+} else if cfg!(target_os = "linux") {
+    "/home/you/"
 } else {
     "D:\\"
 };

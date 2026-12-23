@@ -31,6 +31,8 @@ use crate::state::AppState;
 
 const FULL_PATH: &str = if cfg!(target_os = "macos") {
     "Choose a full folder path, such as /Users/you/Torrents"
+} else if cfg!(target_os = "linux") {
+    "Choose a full folder path, such as /home/you/Torrents"
 } else {
     "Choose a full folder path, such as D:\\Torrents"
 };
