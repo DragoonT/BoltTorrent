@@ -23,6 +23,8 @@ pub(in crate::views) type Run = std::rc::Rc<dyn Fn(&mut ClassicView, &mut Window
 pub(in crate::views) enum Pop {
     Sep,
     Title(&'static str),
+    /// A title with something to press at its end: «Приём … Другая…».
+    TitleWith(&'static str, &'static str, Run),
     Sub {
         label: String,
         icon: &'static str,
@@ -59,7 +61,10 @@ impl Pop {
         let slots = items.iter().any(|i| {
             matches!(
                 i,
-                Pop::Item { icon: Some(_), .. } | Pop::Item { checked: true, .. } | Pop::Sub { .. }
+                Pop::Item { icon: Some(_), .. }
+                    | Pop::Item { checked: true, .. }
+                    | Pop::Sub { .. }
+                    | Pop::TitleWith(..)
             )
         });
         for it in items {
@@ -67,6 +72,12 @@ impl Pop {
                 Pop::Sep => menu.separator(),
                 Pop::Title(t) if slots => menu.item(theme::menu_title(t)),
                 Pop::Title(t) => menu.label(t),
+                Pop::TitleWith(t, does, run) => {
+                    let view = view.clone();
+                    menu.item(theme::menu_title_with(t, does).on_click(move |_, window, cx| {
+                        let _ = view.update(cx, |this, cx| run(this, window, cx));
+                    }))
+                }
                 Pop::Sub { label, icon, items } => {
                     let view = view.clone();
                     menu.submenu_with_icon(
@@ -75,9 +86,15 @@ impl Pop {
                         window,
                         cx,
                         move |m, w, cx| {
-                            // A long list (tags, categories) scrolls.
+                            // A long list (tags, categories) scrolls. The speeds stand whole while
+                            // the window has room for them.
                             let long = items.len() > 18;
-                            let m = m.min_w(px(200.)).when(long, |m| m.scrollable(true));
+                            let speeds = items.iter().any(|i| matches!(i, Pop::TitleWith(..)));
+                            let high = crate::chrome::room(w).height - px(16.);
+                            let m = m
+                                .min_w(px(200.))
+                                .when(long, |m| m.scrollable(true))
+                                .when(speeds, |m| m.max_h(high));
                             Pop::fill(m, items.clone(), &view, w, cx)
                         },
                     )

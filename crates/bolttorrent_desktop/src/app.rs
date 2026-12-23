@@ -189,6 +189,7 @@ pub struct AppView {
     remove: Entity<RemoveView>,
     add_peers: Entity<AddPeersView>,
     replace_trackers: Entity<crate::views::dialogs::replace_trackers::ReplaceTrackersView>,
+    speeds: Entity<crate::views::dialogs::speeds::SpeedsView>,
     settings_file: Entity<crate::views::dialogs::settings_file::SettingsFileView>,
     session_stats: Entity<crate::views::dialogs::session_stats::SessionStatsView>,
     health: Entity<crate::views::dialogs::health::HealthView>,
@@ -330,6 +331,7 @@ impl AppView {
             create: cx.new(|cx| CreateView::new(m.clone(), cx)),
             remove: cx.new(|cx| RemoveView::new(m.clone(), cx)),
             add_peers: cx.new(|cx| AddPeersView::new(m.clone(), cx)),
+            speeds: cx.new(|cx| crate::views::dialogs::speeds::SpeedsView::new(m.clone(), cx)),
             replace_trackers: cx.new(|cx| {
                 crate::views::dialogs::replace_trackers::ReplaceTrackersView::new(m.clone(), cx)
             }),
@@ -1072,6 +1074,8 @@ impl Render for AppView {
             // Under the journal and the settings it opens: closing them comes back to it.
             .child(self.health.clone())
             .child(self.edit.clone())
+            // Over the limits of a torrent, whose lists it edits.
+            .child(self.speeds.clone())
             .child(self.settings.clone())
             // Over the settings, where its buttons are.
             .child(self.settings_file.clone())

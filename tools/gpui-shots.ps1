@@ -72,6 +72,11 @@ $views = [ordered]@{
     "events-large"        = "open=events&theme=light&appearance={'text_size':125}"
     "achievements-large"  = "open=achievements&theme=dark&appearance={'text_size':125}"
     "session-stats-large" = "mode=intake&open=sessionstats&theme=dark&appearance={'text_size':125}"
+    # Issue #60: the speeds of the menus, and one that is typed once.
+    "speeds"              = "mode=intake&open=speeds&theme=dark"
+    "speeds-large"        = "look=classic&mode=intake&open=speeds&theme=light&appearance={'text_size':125}"
+    "speed-once"          = "look=classic&mode=intake&open=speed&theme=light"
+    "speed-once-torrent"  = "mode=intake&open=speed&pick=arch&theme=dark"
     "addpeers-large"      = "mode=intake&open=addpeers&pick=arch&appearance={'text_size':125}"
     "remove-large"        = "mode=intake&open=remove&pick=sintel&appearance={'text_size':125}"
     "stats-large"         = "open=stats&appearance={'text_size':125}"

@@ -53,7 +53,7 @@ use crate::{
 use types::{PerKind, cleared_text, power_message};
 pub use types::{
     Brush, DetailsTab, Filter, Gate, LikeFrom, NewFeed, Order, PaneTab, RaisePanel, SettingsFile,
-    SettingsSection, SortKey, Toast, ToastAction, ToastRun, ToastTone, UiEvent, ViewMode, failed_text,
+    SettingsSection, SortKey, SpeedAsk, SpeedList, Toast, ToastAction, ToastRun, ToastTone, UiEvent, ViewMode, failed_text,
 };
 pub use start::StartOptions;
 pub use settings::{Lane, Saving};
@@ -214,6 +214,8 @@ pub struct AppModel {
     pub editing: Option<Vec<String>>,
     /// It opens for the limits: they are unfolded.
     pub edit_limits: bool,
+    /// A speed that is typed once, or the speeds of the menus (issue #60).
+    pub speeds: Option<SpeedAsk>,
     /// «Заменить адрес трекера» for these torrents (issue #28).
     pub replacing_trackers: Option<Vec<String>>,
     /// The settings go into a file, or come from one (issue #37).
@@ -396,6 +398,7 @@ impl AppModel {
             health_open: false,
             editing: None,
             edit_limits: false,
+            speeds: None,
             replacing_trackers: None,
             settings_file: None,
             settings_file_turn: 0,

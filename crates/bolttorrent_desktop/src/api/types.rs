@@ -929,7 +929,7 @@ pub struct AppSettings {
 }
 
 pub use bolttorrent_core::behaviour::Behaviour as EngineBehaviour;
-pub use bolttorrent_services::behaviour::WindowBehaviour;
+pub use bolttorrent_services::behaviour::{SpeedLists, WindowBehaviour};
 #[allow(unused_imports, reason = "the window of the news names them")]
 pub use bolttorrent_services::update::{
     FoundUpdate, Highlight, Package, Picture, Section, UpdateFault, UpdateMode, UpdatePhase, UpdatePlace,

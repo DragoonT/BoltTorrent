@@ -187,6 +187,11 @@ impl AppModel {
                     Some(bulk.clone())
                 }
             }
+            Some("speeds") => self.speeds = Some(SpeedAsk::Lists(SpeedList::Down)),
+            Some("speed") => {
+                let torrents = pick.clone().into_iter().collect();
+                self.speeds = Some(SpeedAsk::Once { up: false, torrents });
+            }
             Some("events") => {
                 self.logs_open = true;
                 self.logs_events = true;

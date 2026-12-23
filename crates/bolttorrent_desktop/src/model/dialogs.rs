@@ -175,6 +175,24 @@ impl AppModel {
         self.edit_limits = true;
     }
 
+    /// «Other…» of a menu with speeds: one for everything, or for these torrents.
+    pub fn ask_speed(&mut self, up: bool, torrents: Vec<String>, cx: &mut Context<Self>) {
+        self.speeds = Some(SpeedAsk::Once { up, torrents });
+        cx.notify();
+    }
+
+    /// «Edit speeds…», the caret in `list`.
+    pub fn edit_speeds(&mut self, list: SpeedList, cx: &mut Context<Self>) {
+        self.speeds = Some(SpeedAsk::Lists(list));
+        cx.notify();
+    }
+
+    pub fn close_speeds(&mut self, cx: &mut Context<Self>) {
+        if self.speeds.take().is_some() {
+            cx.notify();
+        }
+    }
+
     /// Opens «Заменить адрес трекера» for these torrents, or closes it with `None`.
     pub fn ask_replace_trackers(&mut self, hashes: Option<Vec<String>>, cx: &mut Context<Self>) {
         self.replacing_trackers = hashes.filter(|h| !h.is_empty());
@@ -278,6 +296,7 @@ impl AppModel {
             || self.news.is_some()
             || self.health_open
             || self.editing.is_some()
+            || self.speeds.is_some()
             || self.achievements_open
             || self.plugins_open
             || self.win.confirm.is_some()
@@ -306,6 +325,7 @@ impl AppModel {
         self.news = None;
         self.health_open = false;
         self.editing = None;
+        self.speeds = None;
         self.achievements_open = false;
         self.plugins_open = false;
         self.win.confirm = None;
@@ -330,6 +350,7 @@ impl AppModel {
             || self.add_peers_for.take().is_some()
             || self.replacing_trackers.take().is_some()
             || std::mem::take(&mut self.session_stats_open)
+            || self.speeds.take().is_some()
             || self.editing.take().is_some()
             || std::mem::take(&mut self.plugins_open)
             || std::mem::take(&mut self.search_open)

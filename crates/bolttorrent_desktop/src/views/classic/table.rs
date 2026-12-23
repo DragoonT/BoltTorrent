@@ -931,7 +931,7 @@ impl ClassicView {
         let filing = [
             self.category_pop(&targets, cx),
             self.tags_pop(&targets, cx),
-            self.limits_pop(&targets),
+            self.limits_pop(&targets, cx),
         ];
         let seps = entries.iter().filter(|e| matches!(e, Entry::Sep)).count();
         let lines = (entries.len() - seps + filing.len() - 1, seps);

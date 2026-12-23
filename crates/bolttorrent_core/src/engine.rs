@@ -206,6 +206,7 @@ use options::upload_limit;
 use sources::{FetchedUrl, MAGNET_LOOKUPS, MagnetLock, ResolvedMagnet};
 use trackers::{configured_trackers, effective_trackers};
 use peers::{PeerTrafficSample, PeerUploadSamples, snapshot_peers};
+pub use limits_api::{LEAST_LIMIT_KIB, MOST_LIMIT_KIB};
 use limits_api::{
     kib_to_bps, seed_limit_reached, selected_seed_bytes, torrent_limits, validate_ratio,
 };

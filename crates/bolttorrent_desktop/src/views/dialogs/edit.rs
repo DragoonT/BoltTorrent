@@ -14,8 +14,8 @@ use std::{collections::HashMap, rc::Rc};
 
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::{
-    AnyElement, AppContext as _, AsyncApp, Context, Div, Entity, EntityId, Focusable as _,
-    InteractiveElement as _, IntoElement, ParentElement as _, Render, SharedString,
+    AnyElement, App, AppContext as _, AsyncApp, Context, Div, Entity, EntityId, Focusable as _,
+    InteractiveElement as _, IntoElement, ParentElement as _, Render,
     StatefulInteractiveElement as _, Styled as _, Subscription, WeakEntity, Window, div,
     prelude::FluentBuilder as _, px,
 };
@@ -26,14 +26,15 @@ use crate::{
     format::{ratio, speed},
     i18n::{L, Lf, count},
     model::AppModel,
-    theme::{self, KeyStop as _, Words as _, Palette, glyph},
+    theme::{self, Words as _, Palette, glyph},
     views::{
         dialogs::{
-            Btn, DialogFocus, Frame, Menus, Shown, Size, btn, dialog, field, field_err, hint,
-            input_frame, more_line, select,
+            Btn, DialogFocus, Frame, Menus, Shown, Size, btn, chip_sign, dialog, field, field_err, hint,
+            icon_button, input_frame, more_line, select,
         },
         list::actions::report,
         removals,
+        speed_menu::{self, SpeedMenu},
         tip::tip,
     },
 };
@@ -246,6 +247,8 @@ pub struct EditView {
     /// The limits are unfolded.
     more: bool,
     menus: Menus,
+    /// The ready-made speeds under the boxes of the upload and the download.
+    speeds: [SpeedMenu; 2],
     busy: bool,
     /// The placeholder each box shows.
     placeholders: HashMap<EntityId, String>,
@@ -268,6 +271,7 @@ impl EditView {
             was: Default::default(),
             more: false,
             menus: Menus::default(),
+            speeds: Default::default(),
             busy: false,
             placeholders: HashMap::new(),
         }
@@ -561,6 +565,57 @@ impl EditView {
     }
 }
 
+impl EditView {
+    /// The box of a speed with the way to the ready-made ones at its end: `i` is 0 for the upload, 1
+    /// for the download.
+    #[allow(clippy::too_many_arguments)]
+    fn with_speeds(
+        &mut self,
+        i: usize,
+        boxed: Div,
+        s: &Entity<InputState>,
+        agree: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+        p: &Palette,
+    ) -> AnyElement {
+        let id = ["ed-up-speeds", "ed-down-speeds"][i];
+        let input = s.clone();
+        let button = icon_button(id, theme::svg_icon_inherit("chevron-down", 12.), 24., 32., 6., p.text_2, p.text, p)
+            .debug_selector(move || id.into())
+            .tooltip(tip(L("Ready-made speeds", "Готовые скорости")))
+            .on_click(cx.listener(move |this, _, window, cx| {
+                let typed = input.read(cx).value().trim().to_owned();
+                // An empty box the torrents do not agree on is none of the choices.
+                let now = match typed.parse::<u32>() {
+                    Ok(k) => Some(Some(k).filter(|k| *k > 0)),
+                    Err(_) => (typed.is_empty() && agree).then_some(None),
+                };
+                let (model, input) = (this.model.clone(), input.clone());
+                let make = move |window: &mut Window, cx: &mut App| {
+                    let pick = Rc::new(move |k: Option<u32>, window: &mut Window, cx: &mut App| {
+                        // Emptied, a box the torrents do not agree on would leave them as they are.
+                        let none = if agree { "" } else { "0" };
+                        let text = k.map_or_else(|| none.to_owned(), |k| k.to_string());
+                        input.update(cx, |s, cx| s.set_value(text, window, cx));
+                    });
+                    Some(speed_menu::for_box(&model, now, pick, window, cx))
+                };
+                SpeedMenu::press_for(this, move |v: &mut Self| &mut v.speeds[i], make, window, cx);
+            }));
+        let menu = self.speeds[i].draw(id, window, cx);
+        let probe = self.speeds[i].probe();
+        boxed
+            .relative()
+            .flex()
+            .items_center()
+            .child(div().flex_shrink_0().mr(px(6.)).child(button))
+            .child(probe)
+            .children(menu)
+            .into_any_element()
+    }
+}
+
 /// Takes the changes of name, category and tags out of the plan.
 fn take_metas(plan: &mut [(String, Vec<Step>)]) -> Vec<TorrentMeta> {
     let mut metas = Vec::new();
@@ -705,24 +760,6 @@ impl EditView {
         p: &Palette,
         cx: &mut Context<Self>,
     ) -> Div {
-        let sign = |id: String, icon: &'static str, words: &'static str, p: &Palette| {
-            let (over, press, ink) = (p.raise_3, theme::mix(p.raise_3, p.text, 0.88), p.text);
-            let name = id.clone();
-            div()
-                .id(SharedString::from(id))
-                .debug_selector(move || name)
-                .flex_shrink_0()
-                .size(px(20.))
-                .rounded_full()
-                .middle()
-                .cursor_pointer()
-                .key_stop()
-                .text_color(p.text_3)
-                .hover(move |s| s.bg(over).text_color(ink))
-                .active(move |s| s.bg(press).text_color(ink))
-                .child(theme::svg_icon_inherit(icon, 12.))
-                .tooltip(tip(words))
-        };
         let words = match chip {
             Chip::Some(k) => Some(Lf!("{k} of {n}", "у {k} из {n}")),
             _ => None,
@@ -753,7 +790,7 @@ impl EditView {
             }))
             .when(matches!(chip, Chip::Some(_)), |d| {
                 d.child(
-                    sign(format!("ed-tag-give-{i}"), "plus", L("Add to all", "Добавить всем"), p)
+                    chip_sign(format!("ed-tag-give-{i}"), "plus", L("Add to all", "Добавить всем"), p)
                         .on_click(cx.listener(move |this, _, _, cx| {
                             this.give_tag(a.clone());
                             cx.notify();
@@ -761,14 +798,14 @@ impl EditView {
                 )
             })
             .child(if chip == Chip::Gone {
-                sign(format!("ed-tag-back-{i}"), "undo-2", L("Keep", "Оставить"), p).on_click(
+                chip_sign(format!("ed-tag-back-{i}"), "undo-2", L("Keep", "Оставить"), p).on_click(
                     cx.listener(move |this, _, _, cx| {
                         this.leave_tag(&b);
                         cx.notify();
                     }),
                 )
             } else {
-                sign(format!("ed-tag-take-{i}"), "x", L("Remove", "Снять"), p).on_click(
+                chip_sign(format!("ed-tag-take-{i}"), "x", L("Remove", "Снять"), p).on_click(
                     cx.listener(move |this, _, _, cx| {
                         // A tag nobody had is only not given.
                         if had {
@@ -937,16 +974,17 @@ impl Render for EditView {
                 shared(downloads(&targets).map(|t| t.share.seed_time_mins)).is_some(),
             ];
             let up = self.text_box(&b_up, empty(agree[0], none), bad("up"), window, cx, &p);
+            let up = self.with_speeds(0, up, &b_up, agree[0], window, cx, &p);
             let mut limits = div()
                 .flex()
                 .flex_wrap()
                 .gap_x(px(12.))
-                .child(cell(L("Upload, KB/s", "Отдача, КБ/с"), up.into_any_element()));
+                .child(cell(L("Upload, KB/s", "Отдача, КБ/с"), up));
             if intake {
                 let ph = empty(agree[1], none);
                 let down = self.text_box(&b_down, ph, bad("down"), window, cx, &p);
-                let label = L("Download, KB/s", "Приём, КБ/с");
-                limits = limits.child(cell(label, down.into_any_element()));
+                let down = self.with_speeds(1, down, &b_down, agree[1], window, cx, &p);
+                limits = limits.child(cell(L("Download, KB/s", "Приём, КБ/с"), down));
             }
             let peers = self.text_box(&b_peers, empty(agree[2], none), bad("peers"), window, cx, &p);
             let label = L("Peers at most", "Пиров не больше");

@@ -127,8 +127,8 @@ pub const HELP: &str = "bolttorrent: BoltTorrent's window on GPUI + GPUI Kit
   --mode air|intake          the tab
   --open <what>              details | gate | settings | logs | rss | search | create |
                              addpeers | remove | palette | keys | mini | stats | look |
-                             stats-window | details-window | links | edit | limits | events |
-                             achievements | sessionstats | plugins | fixes | health | space |
+                             stats-window | details-window | links | edit | limits | speeds |
+                             speed | events | achievements | sessionstats | plugins | fixes | health | space |
                              month | updates | remote | exportsettings | importsettings |
                              several | share | news | whatsnew | gate-window |
                              several-window | links-window
@@ -298,7 +298,7 @@ pub fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Args, String> {
                 )
             }
             "--open" => {
-                const OPEN: [&str; 44] = [
+                const OPEN: [&str; 46] = [
                     // What a newer version brings (`--update`), and what this one did.
                     "news",
                     "whatsnew",
@@ -352,6 +352,9 @@ pub fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Args, String> {
                     "edit",
                     // The same dialog with its limits unfolded.
                     "limits",
+                    // The speeds of the menus, and one that is typed once (issue #60).
+                    "speeds",
+                    "speed",
                     "events",
                     "achievements",
                     "sessionstats",

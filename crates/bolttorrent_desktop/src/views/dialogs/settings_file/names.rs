@@ -168,6 +168,9 @@ const NAMES: &[(&str, &str, &str, As)] = &[
     ("window.behaviour.confirm_exit", "Ask before quitting", "Спрашивать перед выходом", Plain),
     ("window.behaviour.confirm_recheck", "Ask before checking files again", "Спрашивать перед перепроверкой", Plain),
     ("window.behaviour.speed_in_title", "Speeds in the title bar", "Скорость в\u{a0}заголовке окна", Plain),
+    ("window.behaviour.speeds.down", "Download speeds in the menu", "Скорости приёма в\u{a0}меню", Kib),
+    ("window.behaviour.speeds.up", "Upload speeds in the menu", "Скорости отдачи в\u{a0}меню", Kib),
+    ("window.behaviour.speeds.torrent", "Speeds in a torrent's menu", "Скорости в\u{a0}меню раздачи", Kib),
     ("window.behaviour.lock_hash", "Lock password", "Пароль блокировки", Secret),
     ("window.behaviour.updates", "New versions", "Новые версии", Plain),
     ("window.behaviour.refresh_ms", "Refresh the window every", "Обновлять окно каждые", Millis),
@@ -399,7 +402,11 @@ fn value(key: &str, how: As, v: &Value) -> String {
             days.map(format::weekday_short).collect::<Vec<_>>().join(crate::i18n::comma())
         }
         (_, Value::Array(list)) => {
-            let texts: Option<Vec<&str>> = list.iter().map(Value::as_str).collect();
+            let speed = |v: &Value| Some(crate::views::speed_menu::kib(u32::try_from(v.as_u64()?).ok()?));
+            let texts: Option<Vec<String>> = match how {
+                Kib => list.iter().map(speed).collect(),
+                _ => list.iter().map(|v| v.as_str().map(str::to_owned)).collect(),
+            };
             let whole = texts.map(|t| t.join(crate::i18n::comma())).filter(|t| t.chars().count() <= LONG);
             whole.unwrap_or_else(|| {
                 count(list.len() as u64, ["entry", "entries"], ["запись", "записи", "записей"])
@@ -502,6 +509,8 @@ mod tests {
         assert_eq!(of("schedule.days", json!([0, 1, 2, 3, 4, 5, 6]), json!([0, 6])), is("every day", "Sun, Sat"));
         assert_eq!(of("window.watch_dirs", json!([]), json!(["D:\\In"])), is("none", "D:\\In"));
         assert_eq!(of("behaviour.read_mode", json!("off"), json!("ahead")), is("Off", "Read ahead"));
+        let speeds = of("window.behaviour.speeds.up", json!([]), json!([750, 20480]));
+        assert_eq!(speeds, is("none", "750\u{a0}KB/s, 20\u{a0}MB/s"));
         assert_eq!(
             of("behaviour.read_cache_mib", json!(64), json!(256)),
             is("64\u{a0}MB", "256\u{a0}MB")
