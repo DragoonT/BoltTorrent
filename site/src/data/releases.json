@@ -1,5 +1,5 @@
 {
- "changes": 279,
+ "changes": 280,
  "versions": [
   {
    "v": "2.1.0",
@@ -920,14 +920,15 @@
       "A piece that your file shares with a file you did not choose is looked for on the disk before anybody is asked for it. A torrent that has stood at 99 % since “Mark as complete” in 2.7 becomes complete without a download. BoltTorrent reads only such pieces, one at a time, after the whole list is loaded.",
       "“Add trackers from a list on the web” can be turned on before its address is typed. It used to refuse, and the box took no text until it was on.",
       "The “?” at “Reserve disk space for whole files” says why a big download can pause at the start on a hard disk.",
+      "When the search in Settings finds nothing, it suggests a few things to type. In Portuguese, Hungarian and Chinese it did not understand its own examples; now it does.",
       "Through a VPN, or a line that takes smaller packets than usual, a connection over uTP broke off after its first packets. Now it carries on.",
       "Choosing a VPN for seeding for the first time no longer says that the adapter came back, and gives no award for it.",
       "A file downloading from a link could end up cut short if you took it off the list and put it back at once, and one you deleted could leave a piece of itself in the folder. Now neither happens."
      ]
     }
    ],
-   "changes": 50,
-   "fixed": 9,
+   "changes": 51,
+   "fixed": 10,
    "story": {
     "title": "At home everywhere",
     "lead": "BoltTorrent now runs on Linux, and on a home server without a window. A long list is ready much sooner, too: in our test all 3,170 torrents were running half a minute after a start, where 2.7 took 16 minutes.",

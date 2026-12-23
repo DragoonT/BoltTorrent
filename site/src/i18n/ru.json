@@ -1505,8 +1505,6 @@
  "Give a torrent a category or a tag": "Дать раздаче категорию или метку",
  "Upload between 1 and 5 a.m.": "Отдавать между часом и пятью утра",
  "30 nights with upload": "30 ночей с отдачей",
- "What each version of BoltTorrent brought: 279 changes in nine versions, with pictures, films and everything that was fixed.": "Что принесла каждая версия BoltTorrent: 279 изменений в девяти версиях, с картинками, роликами и всем, что исправлено.",
- "<1>279 changes</1> <2/>in nine versions.": "<1>279 изменений</1> <2/>в девяти версиях.",
  "<1>One sheet for each change. Pull one out to read it; the <2>black</2><3>grey</3> ones are fixes. </1>The newest version is <4>2.8.0</4>, of 24 December 2026.": "<1>На каждое изменение свой лист. Вытяните любой, чтобы прочесть. Исправления лежат на <2>чёрных</2><3>серых</3>. </1>Самая новая версия <4>2.8.0</4>, от 24 декабря 2026 года.",
  "Download it": "Скачать её",
  "The list on GitHub": "Список на GitHub",
@@ -1524,7 +1522,6 @@
  "2.8.0: At home everywhere": "2.8.0: Везде как дома",
  "BoltTorrent 2.8: at home everywhere": "BoltTorrent 2.8: везде как дома",
  "BoltTorrent now runs on Linux, and on a home server without a window. A long list is ready much sooner, too: in our test all 3,170 torrents were running half a minute after a start, where 2.7 took 16 minutes.": "BoltTorrent теперь работает и на Linux, и на домашнем сервере без окна. Длинный список тоже готов намного раньше: в нашей проверке все 3170 торрентов заработали через полминуты после запуска, а версии 2.7 на это понадобилось 16 минут.",
- "<1>24 December 2026</1>50 changes, 9 of them fixes. <2>Its files on GitHub</2>": "<1>24 декабря 2026 года</1>50 изменений, из них 9 исправлений. <2>Файлы на GitHub</2>",
  "One window goes on downloading while the desktop around it changes from Windows to a Mac to Linux. Then the AppImage, one file, replaces itself with a newer version": "Одно и то же окно продолжает качать, а рабочий стол вокруг него меняется: Windows, Mac, Linux. Потом AppImage, один файл, сам заменяет себя новой версией",
  "Play the film, 12 s: On Linux too": "Запустить ролик, 12 с: Теперь и на Linux",
  "On Linux too": "Теперь и на Linux",
@@ -2984,5 +2981,10 @@
  "Every spare is in. It does nothing, and does it firmly.": "Все запасные детали на месте. Не делает ничего, и делает это надёжно.",
  "Back on the table.": "Снова на столе.",
  "That is the table. The empty place is the dashed one.": "Это стол. Пустое место обведено пунктиром.",
- "Perhaps one of the spares fits.": "Может, подойдёт одна из запасных деталей."
+ "Perhaps one of the spares fits.": "Может, подойдёт одна из запасных деталей.",
+ "When the search in Settings finds nothing, it suggests a few things to type.": "Когда поиск в настройках ничего не находит, он предлагает, что ещё набрать.",
+ "In Portuguese, Hungarian and Chinese it did not understand its own examples; now it does.": "На португальском, венгерском и китайском он не понимал своих же примеров, теперь понимает.",
+ "What each version of BoltTorrent brought: 280 changes in nine versions, with pictures, films and everything that was fixed.": "Что принесла каждая версия BoltTorrent: 280 изменений в девяти версиях, с картинками, роликами и всем, что исправлено.",
+ "<1>280 changes</1> <2/>in nine versions.": "<1>280 изменений</1> <2/>в девяти версиях.",
+ "<1>24 December 2026</1>51 changes, 10 of them fixes. <2>Its files on GitHub</2>": "<1>24 декабря 2026 года</1>51 изменений, из них 10 исправления. <2>Файлы на GitHub</2>"
 }

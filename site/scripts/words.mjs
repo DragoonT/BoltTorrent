@@ -2,6 +2,7 @@
 //   npm run build && npm run words                what has no translation yet, and what is translated and no longer on the site
 //   npm run words -- todo ru work/ru              writes those texts, numbered, into a file for each page
 //   npm run words -- take ru work/ru              takes "12| words" lines from work/ru/*.done.txt into ru.json
+//   npm run words -- numbers                      texts that differ from a translated one only by numbers take its translation: after a release
 //   npm run words -- tidy                         throws away what is no longer on the site
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
@@ -55,6 +56,19 @@ if (what === 'check') {
   writeFileSync(book(lang), JSON.stringify(Object.fromEntries(Object.entries(b).sort((x, y) => at(x[0]) - at(y[0]))), null, 1) + '\n');
   const done = new Set(Object.keys(b)), none = Object.values(index).filter((k) => !done.has(k));
   console.log(`${lang}: took ${n}, refused ${bad}, still missing ${none.length}`); for (const [i, k] of Object.entries(index)) if (!done.has(k)) console.log(`   ${i}| ${k.slice(0, 100)}`);
+} else if (what === 'numbers') {
+  // A text that is new only by its numbers (a version, a date, a size, a count) takes the translation of the old one with the new numbers. Read what it prints: a count may want another form
+  const num = /\d+(?:[.,]\d+)*/g, mask = (s) => s.replace(num, '#');
+  for (const l of langs) {
+    const b = load(l), old = new Map(Object.keys(b).map((k) => [mask(k), k])); let n = 0;
+    for (const { key } of list) {
+      const was = find(b, key, l) === undefined && !title(key) && old.get(mask(key)); if (!was) continue;
+      const from = was.match(num) ?? [], to = key.match(num) ?? [], turn = new Map(from.map((x, i) => [x, to[i]]));
+      if (from.some((x, i) => turn.get(x) !== to[i])) { console.log(`${l}: by hand: ${key.slice(0, 120)}`); continue; }
+      b[key] = b[was].replace(num, (x) => turn.get(x) ?? turn.get(x.replace(',', '.'))?.replace('.', ',') ?? x); n++; console.log(`${l}: ${b[key].slice(0, 160)}`);
+    }
+    writeFileSync(book(l), JSON.stringify(b, null, 1) + '\n'); console.log(`${l}: ${n} by their numbers`);
+  }
 } else if (what === 'tidy') {
   const keys = new Set(list.map((t) => t.key));
   for (const l of langs) { const b = load(l), kept = Object.fromEntries(Object.entries(b).filter(([k]) => keys.has(k.replace(/^@\S+ /, '')))); writeFileSync(book(l), JSON.stringify(kept, null, 1) + '\n'); console.log(l, Object.keys(b).length - Object.keys(kept).length, 'thrown away'); }

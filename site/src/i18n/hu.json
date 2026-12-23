@@ -1501,8 +1501,6 @@
  "Give a torrent a category or a tag": "Adj egy torrentnek kategóriát vagy címkét",
  "Upload between 1 and 5 a.m.": "Tölts fel éjjel 1 és 5 óra között",
  "30 nights with upload": "30 éjszaka feltöltéssel",
- "What each version of BoltTorrent brought: 279 changes in nine versions, with pictures, films and everything that was fixed.": "Mit hozott a BoltTorrent minden verziója: 279 változás kilenc verzióban, képekkel, filmekkel és az összes javítással.",
- "<1>279 changes</1> <2/>in nine versions.": "<1>279 változás</1> <2/>kilenc verzióban.",
  "<1>One sheet for each change. Pull one out to read it; the <2>black</2><3>grey</3> ones are fixes. </1>The newest version is <4>2.8.0</4>, of 24 December 2026.": "<1>Minden változás egy lap. Húzz ki egyet, és elolvashatod; a <2>feketék</2><3>szürkék</3> a javítások. </1>A legújabb verzió a <4>2.8.0</4>, 2026. december 24-éről.",
  "Download it": "Töltsd le",
  "The list on GitHub": "A lista a GitHubon",
@@ -1520,7 +1518,6 @@
  "2.8.0: At home everywhere": "2.8.0: Mindenhol otthon",
  "BoltTorrent 2.8: at home everywhere": "BoltTorrent 2.8: mindenhol otthon",
  "BoltTorrent now runs on Linux, and on a home server without a window. A long list is ready much sooner, too: in our test all 3,170 torrents were running half a minute after a start, where 2.7 took 16 minutes.": "A BoltTorrent most már Linuxon is fut, és ablak nélkül egy otthoni szerveren is. A hosszú lista is sokkal hamarabb kész: a próbánkban mind a 3170 torrent fél perccel az indítás után már futott, a 2.7-nek ehhez 16 perc kellett.",
- "<1>24 December 2026</1>50 changes, 9 of them fixes. <2>Its files on GitHub</2>": "<1>2026. december 24.</1>50 változás, ebből 9 javítás. <2>A fájljai a GitHubon</2>",
  "One window goes on downloading while the desktop around it changes from Windows to a Mac to Linux. Then the AppImage, one file, replaces itself with a newer version": "Egy ablak tovább tölt, miközben körülötte az asztal Windowsról Macre, aztán Linuxra vált. Utána az AppImage, egyetlen fájl, lecseréli magát egy újabb verzióra",
  "Play the film, 12 s: On Linux too": "A film lejátszása, 12 mp: Linuxon is",
  "On Linux too": "Linuxon is",
@@ -2984,5 +2981,10 @@
  "Details, Options, Speed.": "Részletek, Opciók, Sebesség.",
  "Its details say how many seeds and peers there are.": "A részletek mutatják, hány seed és peer van.",
  "Does The router say that the port is open?": "„A router” sor szerint nyitva van a port?",
- "Settings, Network, Can peers reach you.": "Beállítások, Hálózat, Elérnek-e a peerek."
+ "Settings, Network, Can peers reach you.": "Beállítások, Hálózat, Elérnek-e a peerek.",
+ "When the search in Settings finds nothing, it suggests a few things to type.": "Ha a Beállítások keresője nem talál semmit, javasol néhány dolgot, amit beírhatsz.",
+ "In Portuguese, Hungarian and Chinese it did not understand its own examples; now it does.": "Portugálul, magyarul és kínaiul nem értette a saját példáit; most már érti.",
+ "What each version of BoltTorrent brought: 280 changes in nine versions, with pictures, films and everything that was fixed.": "Mit hozott a BoltTorrent minden verziója: 280 változás kilenc verzióban, képekkel, filmekkel és az összes javítással.",
+ "<1>280 changes</1> <2/>in nine versions.": "<1>280 változás</1> <2/>kilenc verzióban.",
+ "<1>24 December 2026</1>51 changes, 10 of them fixes. <2>Its files on GitHub</2>": "<1>2026. december 24.</1>51 változás, ebből 10 javítás. <2>A fájljai a GitHubon</2>"
 }

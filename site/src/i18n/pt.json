@@ -1505,8 +1505,6 @@
  "Give a torrent a category or a tag": "Dar a um torrent uma categoria ou uma etiqueta",
  "Upload between 1 and 5 a.m.": "Fazer upload entre 1 e 5 da manhã",
  "30 nights with upload": "30 noites com upload",
- "What each version of BoltTorrent brought: 279 changes in nine versions, with pictures, films and everything that was fixed.": "O que cada versão do BoltTorrent trouxe: 279 mudanças em nove versões, com imagens, filmes e tudo o que foi corrigido.",
- "<1>279 changes</1> <2/>in nine versions.": "<1>279 mudanças</1> <2/>em nove versões.",
  "<1>One sheet for each change. Pull one out to read it; the <2>black</2><3>grey</3> ones are fixes. </1>The newest version is <4>2.8.0</4>, of 24 December 2026.": "<1>Uma folha para cada mudança. Puxe uma para ler; as <2>pretas</2><3>cinza</3> são correções. </1>A versão mais nova é a <4>2.8.0</4>, de 24 de dezembro de 2026.",
  "Download it": "Baixar",
  "The list on GitHub": "A lista no GitHub",
@@ -1524,7 +1522,6 @@
  "2.8.0: At home everywhere": "2.8.0: Em casa em qualquer lugar",
  "BoltTorrent 2.8: at home everywhere": "BoltTorrent 2.8: em casa em qualquer lugar",
  "BoltTorrent now runs on Linux, and on a home server without a window. A long list is ready much sooner, too: in our test all 3,170 torrents were running half a minute after a start, where 2.7 took 16 minutes.": "O BoltTorrent agora roda no Linux e, sem janela, num servidor doméstico. Uma lista longa também fica pronta bem mais cedo: no nosso teste, todos os 3.170 torrents estavam rodando meio minuto depois da inicialização, enquanto a 2.7 levava 16 minutos.",
- "<1>24 December 2026</1>50 changes, 9 of them fixes. <2>Its files on GitHub</2>": "<1>24 de dezembro de 2026</1>50 mudanças, 9 delas correções. <2>Os arquivos no GitHub</2>",
  "One window goes on downloading while the desktop around it changes from Windows to a Mac to Linux. Then the AppImage, one file, replaces itself with a newer version": "Uma janela continua baixando enquanto a área de trabalho em volta dela passa do Windows para o Mac e para o Linux. Depois o AppImage, um só arquivo, se substitui por uma versão mais nova",
  "Play the film, 12 s: On Linux too": "Ver o filme, 12 s: Também no Linux",
  "On Linux too": "Também no Linux",
@@ -2984,5 +2981,10 @@
  "Every spare is in. It does nothing, and does it firmly.": "Todas as peças de reserva estão no lugar. Não faz nada, e com firmeza.",
  "Back on the table.": "De volta à mesa.",
  "That is the table. The empty place is the dashed one.": "Isso é a mesa. O lugar vazio é o tracejado.",
- "Perhaps one of the spares fits.": "Talvez uma das peças de reserva sirva."
+ "Perhaps one of the spares fits.": "Talvez uma das peças de reserva sirva.",
+ "When the search in Settings finds nothing, it suggests a few things to type.": "Quando a busca nas Configurações não encontra nada, ela sugere algumas coisas para digitar.",
+ "In Portuguese, Hungarian and Chinese it did not understand its own examples; now it does.": "Em português, húngaro e chinês ela não entendia os próprios exemplos; agora entende.",
+ "What each version of BoltTorrent brought: 280 changes in nine versions, with pictures, films and everything that was fixed.": "O que cada versão do BoltTorrent trouxe: 280 mudanças em nove versões, com imagens, filmes e tudo o que foi corrigido.",
+ "<1>280 changes</1> <2/>in nine versions.": "<1>280 mudanças</1> <2/>em nove versões.",
+ "<1>24 December 2026</1>51 changes, 10 of them fixes. <2>Its files on GitHub</2>": "<1>24 de dezembro de 2026</1>51 mudanças, 10 delas correções. <2>Os arquivos no GitHub</2>"
 }

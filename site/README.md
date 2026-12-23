@@ -28,6 +28,7 @@ The finished site is the branch `gh-pages` of the repository.
 ```sh
 node scripts/release.mjs     # version, date, file sizes and checksums into src/data/release.json
 node scripts/releases.mjs    # the stories of all versions and their pictures, from docs/releases and CHANGELOG.md
+npm run build && npm run words -- numbers    # texts that are new only by their numbers; read what it prints, then npm run words for the rest
 ```
 
 Then look at `src/data/features.ts`, `faq.ts` and `keys.ts`: they are written by hand from the README and the program's page Settings, Shortcuts.
@@ -46,7 +47,7 @@ by the English text itself and puts the translation in its place. A text without
 * After changing texts: `npm run build`, `npm run words` (what is missing), `npm run words -- todo ru work/ru` (writes it out for a translator),
   `npm run words -- take ru work/ru` (takes the lines back and checks tags and values), `npm run words -- tidy` (throws away what is not used any more).
 * Sizes, dates and figure numbers are turned by rules in `src/i18n/auto.ts`.
-* Version 2.6.0 of the program speaks English and Russian. So its drawn window is Russian on the Russian pages, in the program's own words
+* Its drawn window is Russian on the Russian pages, in the program's own words
   (`src/app/russian.json` and the rules in `russian.ts`), and English everywhere else. Where a mark on a figure has to stand elsewhere in the
   Russian window, the data says so: `ru` in `features-figs.ts`, `features-parts.ts` and `jobs.ts`.
 * The next version speaks Brazilian Portuguese too (`languages/pt-BR.po` of the program). When it is out, the Portuguese pages take the window, the names of

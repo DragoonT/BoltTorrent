@@ -1505,8 +1505,6 @@
  "Give a torrent a category or a tag": "给种子加上分类或标签",
  "Upload between 1 and 5 a.m.": "在凌晨 1 点到 5 点之间上传",
  "30 nights with upload": "30 个夜晚有上传",
- "What each version of BoltTorrent brought: 279 changes in nine versions, with pictures, films and everything that was fixed.": "BoltTorrent 每个版本带来了什么：九个版本，279 项改动，有图片，有影片，还有修复过的一切。",
- "<1>279 changes</1> <2/>in nine versions.": "<1>279 项改动</1>，<2/>九个版本。",
  "<1>One sheet for each change. Pull one out to read it; the <2>black</2><3>grey</3> ones are fixes. </1>The newest version is <4>2.8.0</4>, of 24 December 2026.": "<1>每项改动一张纸。抽出一张来读；<2>黑色</2><3>灰色</3>的是修复。</1>最新版本是 <4>2.8.0</4>，2026 年 12 月 24 日发布。",
  "Download it": "下载它",
  "The list on GitHub": "GitHub 上的清单",
@@ -1524,7 +1522,6 @@
  "2.8.0: At home everywhere": "2.8.0：处处是家",
  "BoltTorrent 2.8: at home everywhere": "BoltTorrent 2.8：处处是家",
  "BoltTorrent now runs on Linux, and on a home server without a window. A long list is ready much sooner, too: in our test all 3,170 torrents were running half a minute after a start, where 2.7 took 16 minutes.": "BoltTorrent 现在能在 Linux 上运行，也能在家用服务器上不带窗口运行。很长的列表也快得多了：在我们的测试里，启动后半分钟，全部 3,170 个种子都已运行，而 2.7 要用 16 分钟。",
- "<1>24 December 2026</1>50 changes, 9 of them fixes. <2>Its files on GitHub</2>": "<1>2026 年 12 月 24 日</1>50 项改动，其中 9 项是修复。<2>它在 GitHub 上的文件</2>",
  "One window goes on downloading while the desktop around it changes from Windows to a Mac to Linux. Then the AppImage, one file, replaces itself with a newer version": "一个窗口一直在下载，周围的桌面从 Windows 变成 Mac，再变成 Linux。然后 AppImage 这一个文件，把自己换成了更新的版本",
  "Play the film, 12 s: On Linux too": "播放影片，12 秒：Linux 上也有了",
  "On Linux too": "Linux 上也有了",
@@ -2984,5 +2981,10 @@
  "Every spare is in. It does nothing, and does it firmly.": "备件全装上了。它什么都不做，但装得很牢固。",
  "Back on the table.": "放回桌上了。",
  "That is the table. The empty place is the dashed one.": "那是桌子。空位是虚线围着的那个。",
- "Perhaps one of the spares fits.": "也许哪个备件正合适。"
+ "Perhaps one of the spares fits.": "也许哪个备件正合适。",
+ "When the search in Settings finds nothing, it suggests a few things to type.": "设置里的搜索什么都没找到时，会建议几个可以输入的词。",
+ "In Portuguese, Hungarian and Chinese it did not understand its own examples; now it does.": "以前在葡萄牙语、匈牙利语和中文里，它看不懂自己举的例子；现在看得懂了。",
+ "What each version of BoltTorrent brought: 280 changes in nine versions, with pictures, films and everything that was fixed.": "BoltTorrent 每个版本带来了什么：九个版本，280 项改动，有图片，有影片，还有修复过的一切。",
+ "<1>280 changes</1> <2/>in nine versions.": "<1>280 项改动</1>，<2/>九个版本。",
+ "<1>24 December 2026</1>51 changes, 10 of them fixes. <2>Its files on GitHub</2>": "<1>2026 年 12 月 24 日</1>51 项改动，其中 10 项是修复。<2>它在 GitHub 上的文件</2>"
 }
