@@ -230,6 +230,7 @@ fn the_menus_fit() {
             }
         }
     }
+    let jobs = my_share(jobs, 1);
     on_all_cores(&jobs, |(lang, some), letters| {
         let mut g = Glass::new(&scenes[some[0].0], *lang, letters.clone());
         for (n, spots) in some {
@@ -247,7 +248,7 @@ fn the_menus_fit() {
         println!("{} menus: {menus:?}", menus.len());
     } else {
         // Fewer would mean that the presses do not open them any more.
-        assert!(menus.len() > 60, "only {} menus: {menus:?}", menus.len());
+        assert!(menus.len() > 60 / share().1, "only {} menus: {menus:?}", menus.len());
     }
     let found = found.into_inner().unwrap();
     fail(found.into_iter().map(|(x, n)| format!("{} | {x}", scenes[n].0)).collect());

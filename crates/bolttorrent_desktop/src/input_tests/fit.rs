@@ -580,10 +580,27 @@ impl Glass {
 /// What is wrong in each scene, language and size.
 type Found = BTreeMap<(usize, &'static str), Vec<(Size, String)>>;
 
-/// Does `job` for each of `jobs`, on as many threads as the computer has.
+/// Which share of the work is done here, and of how many: `BT_FIT_SHARE=1/2` is the first half. All of it takes a
+/// machine of GitHub's a quarter of an hour, so two of them do it (`tools/tests.py fit --share`).
+fn share() -> (usize, usize) {
+    let Ok(asked) = std::env::var("BT_FIT_SHARE") else { return (0, 1) };
+    let read = asked.split_once('/').and_then(|(n, of)| Some((n.parse().ok()?, of.parse().ok()?)));
+    let (n, of): (usize, usize) = read.expect("BT_FIT_SHARE is like 1/2");
+    assert!((1..=of).contains(&n), "BT_FIT_SHARE={asked}");
+    (n - 1, of)
+}
+
+/// Those of `jobs` that are done here. `side_by_side` of them stay together: the same window in each language.
+fn my_share<J>(jobs: Vec<J>, side_by_side: usize) -> Vec<J> {
+    let (mine, of) = share();
+    jobs.into_iter().enumerate().filter(|(i, _)| i / side_by_side % of == mine).map(|(_, j)| j).collect()
+}
+
+/// Does `job` for each of `jobs`, on as many threads as the computer has, or as the tests may take.
 fn on_all_cores<J: Sync>(jobs: &[J], job: impl Fn(&J, &Arc<Letters>) + Sync) {
     let next = AtomicUsize::new(0);
-    let threads = std::thread::available_parallelism().map_or(4, |n| n.get());
+    let asked = std::env::var("RUST_TEST_THREADS").ok().and_then(|n| n.parse().ok());
+    let threads = asked.unwrap_or_else(|| std::thread::available_parallelism().map_or(4, |n| n.get()));
     // The window and its fonts are heavy on the stack in a debug build.
     std::thread::scope(|s| {
         for _ in 0..threads.min(jobs.len()) {
@@ -612,7 +629,8 @@ fn shared(scenes: &[Scene], at_once: usize, langs: &[Lang]) -> Vec<(Lang, Vec<us
 
 /// Every scene in every language and size.
 fn walk(scenes: &[Scene]) -> Vec<String> {
-    let jobs = shared(scenes, 12, &crate::i18n::checked());
+    let langs = crate::i18n::checked();
+    let jobs = my_share(shared(scenes, 12, &langs), langs.len());
     let found = Mutex::new(Found::new());
     let labels = Mutex::new(Vec::new());
     on_all_cores(&jobs, |(lang, some), letters| {

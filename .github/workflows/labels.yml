@@ -1,15 +1,13 @@
 name: Labels
 
-# A new issue gets labels from what its form says (which part of the app, which system), a new pull request
-# from the files it changes. It adds labels and nothing else: no comments, nothing taken away.
+# A new issue gets labels from what its form says (which part of the app, which system). It adds labels and
+# nothing else: no comments, nothing taken away.
 #
-# pull_request_target has a token that may write, also for a pull request from a fork, so nothing of the
-# pull request is checked out or run here: the script comes from the default branch and reads the names of
-# the changed files through the API.
+# Not a new pull request: a workflow that may write on one from a fork needs `pull_request_target`, and GitHub
+# does not start those in public repositories unless the owner allows it. Whoever takes a pull request labels it
+# (`tools/github_tasks.py take` or `label`).
 on:
   issues:
-    types: [opened]
-  pull_request_target:
     types: [opened]
 
 permissions: {}
@@ -24,7 +22,6 @@ jobs:
     permissions:
       contents: read
       issues: write
-      pull-requests: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -36,5 +33,5 @@ jobs:
       - name: Label it
         env:
           GH_TOKEN: ${{ github.token }}
-          NUMBER: ${{ github.event.issue.number || github.event.pull_request.number }}
+          NUMBER: ${{ github.event.issue.number }}
         run: python3 -I -X utf8 tools/github_tasks.py label "$NUMBER"

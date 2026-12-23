@@ -40,7 +40,7 @@ fn past_the_marks(text: &str) -> String {
 #[test]
 fn every_text_asks_the_languages() {
     let scenes = scenes::asked();
-    let jobs = shared(&scenes, 12, &[bolttorrent_lang::marked()]);
+    let jobs = my_share(shared(&scenes, 12, &[bolttorrent_lang::marked()]), 1);
     let english = Dictionary::of(Lang::En);
     let past = Mutex::new(BTreeMap::<String, String>::new());
     let marked = AtomicUsize::new(0);
@@ -105,7 +105,7 @@ fn nothing_here_speaks_of_another_system() {
     .unwrap();
     let paths = regex::Regex::new(r"\b[A-Z]:\\|\.exe\b|\.cmd\b|\.bat\b|%APPDATA%").unwrap();
     let scenes = scenes::asked();
-    let jobs = shared(&scenes, 12, &[Lang::En, Lang::Ru]);
+    let jobs = my_share(shared(&scenes, 12, &[Lang::En, Lang::Ru]), 1);
     let told = Mutex::new(BTreeMap::<String, String>::new());
     let seen = AtomicUsize::new(0);
     on_all_cores(&jobs, |(lang, some), letters| {
