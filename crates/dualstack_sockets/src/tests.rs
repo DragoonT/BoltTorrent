@@ -459,3 +459,22 @@ async fn test_tcp_from_fd_wrong_socket() {
         "should not convert a UDP socket into a TCP listener",
     );
 }
+
+/// A VPN that comes back finds Air's port held by the connections that just ended: it is still
+/// Air's, and not free while somebody listens on it.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_port_is_free_as_soon_as_nobody_listens_on_it() {
+    use std::io::Read as _;
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let addr = listener.local_addr().unwrap();
+    let mut client = std::net::TcpStream::connect(addr).unwrap();
+    let (served, _) = listener.accept().unwrap();
+    assert!(crate::socket::probe_listen_port(addr, true).is_err(), "somebody listens");
+    // The side that closes first is the one that waits (TIME_WAIT).
+    drop(served);
+    client.read_to_end(&mut Vec::new()).unwrap();
+    drop(client);
+    drop(listener);
+    crate::socket::probe_listen_port(addr, true).unwrap();
+}

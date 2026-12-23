@@ -20,6 +20,12 @@ pub fn probe_listen_port(addr: SocketAddr, udp: bool) -> io::Result<()> {
         if addr.ip() == Ipv6Addr::UNSPECIFIED {
             socket.set_only_v6(false)?;
         }
+        // Linux keeps a port for a minute after its connections are over. The listener takes it all
+        // the same, and so does this look; one that somebody listens on is refused to both.
+        #[cfg(target_os = "linux")]
+        if ty == socket2::Type::STREAM {
+            socket.set_reuse_address(true)?;
+        }
         #[cfg(windows)]
         {
             use std::os::windows::io::AsRawSocket;
@@ -94,7 +100,7 @@ impl Default for BindOpts<'_> {
 pub struct MaybeDualstackSocket<S> {
     socket: S,
     addr_kind: SocketAddrKind,
-    /// BoltTorrent (UDP on Windows and macOS): bound to an adapter, `[::]` becomes the adapter's own IPv6
+    /// BoltTorrent (UDP): bound to an adapter, `[::]` becomes the adapter's own IPv6
     /// address, and such a socket cannot send to IPv4. This one, on the adapter's IPv4 address
     /// and the same port, does.
     v4: Option<S>,
@@ -131,8 +137,8 @@ impl<S> MaybeDualstackSocket<S> {
 
 impl MaybeDualstackSocket<Socket> {
     fn bind(addr: SocketAddr, opts: BindOpts, is_udp: bool) -> crate::Result<Self> {
-        // With a bind device on Windows and macOS, wildcard addresses become the adapter's
-        // address and foreign addresses are refused (this is a no-op on other platforms).
+        // With a bind device, wildcard addresses become the adapter's address and foreign
+        // addresses are refused.
         let addr = match opts.device {
             // The multicast socket: macOS and Linux give such packets only to the wildcard address.
             // Pinned below, the socket still hears its own adapter alone.

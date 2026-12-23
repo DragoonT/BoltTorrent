@@ -38,6 +38,11 @@ items into the signed update file. -->
 - That graph shows an average over about 5 seconds instead of jumping every second, and your speed limit as a dashed line.
   Point at it to read the time and both speeds. A right click switches it to 30 minutes or 24 hours, and its upper edge can be
   dragged. The Speed tab draws all torrents the same way.
+- Seeding through a VPN works on Linux as it does on Windows and a Mac: Air uses the VPN's adapter only, stops when it goes and
+  resumes when it is back. How to set up WireGuard, OpenVPN and NetworkManager for it:
+  [Seeding through a VPN](docs/VPN.md#on-linux).
+- On Linux the list of network adapters says which ones are VPNs, whatever they are called: `proton0` and `office` as well as
+  `wg0`. The networks Docker makes for its containers stay out of it.
 
 ### Fixed
 
@@ -53,6 +58,8 @@ items into the signed update file. -->
 - The installer for Windows is a quarter smaller, and so is what it puts on the disk.
 - On Windows BoltTorrent takes about a third of the processor time it took while nothing happens, and next to none while
   it is in the tray. A long list that only waits for others to come costs less too, on every system.
+- Through a VPN, or a line that takes smaller packets than usual, a connection over uTP broke off after its first
+  packets. Now it carries on.
 
 ## 2.7.0 — 2026-12-23
 

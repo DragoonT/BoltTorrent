@@ -6,7 +6,7 @@ An extra for people who publish torrents of their own and want them to go out on
 network, **Air** for short. It is off, and out of sight, until you turn it on.
 
 [Do I need it?](#do-i-need-it) · [Switch it on](#switch-it-on) · [Two networks](#two-networks) ·
-[When the VPN drops](#when-the-vpn-drops) · [Which VPNs work](#which-vpns-work) ·
+[When the VPN drops](#when-the-vpn-drops) · [Which VPNs work](#which-vpns-work) · [On Linux](#on-linux) ·
 [Can peers reach you](#can-peers-reach-you) · [A release on a private tracker](#a-release-on-a-private-tracker) ·
 [What is guaranteed](#what-is-guaranteed) · [What it does not do](#what-it-does-not-do) ·
 [Downloads through a VPN](#downloads-through-a-vpn)
@@ -17,8 +17,8 @@ Only if you seed files of your own and want nothing of that to leave around the 
 torrent client you need neither a VPN nor this page.
 
 Most clients let you *prefer* a network interface. BoltTorrent **binds** every socket of Air to one adapter: trackers,
-peers, DNS, DHT and uTP all leave from the adapter's own address with `IP_UNICAST_IF` set (`IP_BOUND_IF` on a Mac), so
-the system has no other route to pick.
+peers, DNS, DHT and uTP all leave from the adapter's own address with `IP_UNICAST_IF` set (`IP_BOUND_IF` on a Mac,
+`SO_BINDTOIFINDEX` on Linux), so the system has no other route to pick.
 
 ## Switch it on
 
@@ -61,9 +61,58 @@ hour. Open it from **Tools → Air health…** in Classic or from the command pa
 ## Which VPNs work
 
 Any adapter that has an address and that Windows lists in Network Connections: WireGuard, OpenVPN (Wintun or TAP),
-Tailscale and other VPN or tunnel adapters. On a Mac those are the `utun` interfaces the VPN app makes.
+Tailscale and other VPN or tunnel adapters. On a Mac those are the `utun` interfaces the VPN app makes. On Linux it is
+any interface that is up and has an address.
 
 BoltTorrent does not set up the VPN. It only refuses to seed through anything else.
+
+## On Linux
+
+The list in **Settings → Network** shows each interface under its own name and marks the tunnels as VPN. `ip -br address`
+in a terminal shows the same names. A name is taken exactly as it is written: `wg0` and `WG0` are two interfaces.
+
+| VPN | The name to pick |
+| --- | --- |
+| WireGuard with `wg-quick` | The name of its file: `/etc/wireguard/wg0.conf` makes `wg0` |
+| WireGuard in NetworkManager | The interface name of the connection. `nmcli connection import type wireguard file wg0.conf` makes `wg0` |
+| OpenVPN | `tun0`, or `tun1` when that is taken. For a name of its own, put `dev vpn0` and `dev-type tun` into the `.ovpn` file |
+| A VPN provider's app | What the app makes, for example `proton0` or `wg0-mullvad` |
+
+Set up in the usual way, a VPN takes everything on the computer, your downloads too. Air needs nothing more.
+
+### Only Air through the VPN
+
+Air does not need the VPN to be the way out for the rest of the computer. With `wg-quick`, take the `DNS` line out of the file and
+add three lines to `[Interface]`. `10.2.0.2` stands for the address in your `Address` line:
+
+```ini
+Table = 51820
+PostUp = ip rule add from 10.2.0.2 table 51820
+PreDown = ip rule del from 10.2.0.2 table 51820
+```
+
+If the tunnel has an IPv6 address, add the same for it with `ip -6 rule`.
+
+Do not leave the rule out. While Air is stopped or starting, peers still knock at its port, and it is the system that turns
+them away, not BoltTorrent. Without the rule those answers go out over your ordinary connection, with the tunnel's address
+and the peer's on them.
+
+With OpenVPN, `pull-filter ignore redirect-gateway` in the `.ovpn` file keeps the rest of the computer outside. In
+NetworkManager it is "Use this connection only for resources on its network". Both need the rule too, and a route for it to
+lead to: `ip route add default dev tun0 table 51820`.
+
+### What it needs
+
+- Linux 5.7 or newer. An older one lets only an administrator tie a connection to an interface. Air does not start then and
+  says why
+- In a container, the right `NET_RAW`, if the container's settings took it away
+- For downloads tied to an adapter, BoltTorrent asks systemd-resolved or NetworkManager for that adapter's DNS servers.
+  Without them it takes from `/etc/resolv.conf` what is reached through the adapter, else 1.1.1.1 and 8.8.8.8, through the
+  adapter too. Air uses the `dns` line of the [configuration file](INSTALL.md#the-configuration-file)
+
+`tools/linux/leak-test.sh` in the source code checks all this with two small networks of its own, one behind a provider and
+one behind WireGuard: while the tunnel comes, changes, disappears and returns, the provider's side may see the tunnel's
+own packets and nothing else.
 
 ## Can peers reach you
 
@@ -87,7 +136,7 @@ For **Air**, every byte goes through the adapter:
 
 | What | How |
 | --- | --- |
-| Outgoing sockets (trackers, peers, DNS) | Bound to the adapter: its IP as the source address plus `IP_UNICAST_IF` (`IP_BOUND_IF` on a Mac), so no other interface can carry them |
+| Outgoing sockets (trackers, peers, DNS) | Bound to the adapter: its IP as the source address plus `IP_UNICAST_IF` (`IP_BOUND_IF` on a Mac, `SO_BINDTOIFINDEX` on Linux), so no other interface can carry them |
 | Incoming connections | Listened for on the adapter's address only, never `0.0.0.0` |
 | Tracker names | Resolved by BoltTorrent's own DNS client through the adapter; the system resolver is not used |
 | Magnet and http links | Only inside Air's live session: trackers, DHT and the http fetch all go through the adapter |

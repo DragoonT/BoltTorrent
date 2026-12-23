@@ -1,25 +1,21 @@
-//! The network adapters of Linux: `getifaddrs` for addresses and flags, `/proc/net/route` for
-//! IPv4 gateways, and `/etc/resolv.conf` for DNS servers.
+//! The network adapters of Linux: `getifaddrs` for addresses and flags, netlink for what kind of
+//! interface each one is, `/proc/net` for the state of IPv6 addresses and for IPv4 gateways.
+//! Their DNS servers are asked for apart (`dns`): a listing is made every second.
 
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, HashMap},
     ffi::CStr,
-    io,
+    io::{self, Read as _},
     net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, UdpSocket},
     num::NonZeroU32,
-    sync::{
-        Mutex,
-        atomic::{AtomicBool, Ordering},
-    },
-    time::{Duration, Instant},
+    path::Path,
 };
 
 use super::adapter::AdapterSummary;
 use crate::Error;
 
-/// Short TTL for `list_adapters()` to avoid repeated `getifaddrs` + `/etc/resolv.conf` reads
-/// within the same engine tick while staying well below the 1-second link-change polling interval.
-const ADAPTER_CACHE_TTL: Duration = Duration::from_millis(500);
+#[path = "linux_dns.rs"]
+pub(super) mod dns;
 
 /// What `getifaddrs` says about one interface.
 #[derive(Default)]
@@ -79,49 +75,172 @@ fn interfaces() -> io::Result<BTreeMap<String, Interface>> {
     Ok(out)
 }
 
-/// Global DNS servers from `/etc/resolv.conf`.
-fn resolv_conf_dns() -> Vec<SocketAddr> {
-    let Ok(text) = std::fs::read_to_string("/etc/resolv.conf") else {
-        return Vec::new();
+/// The kernel's own word for each interface that is not a device ("wireguard", "tun", "bridge",
+/// "veth"), by its index.
+fn kinds() -> io::Result<HashMap<u32, String>> {
+    const HEADER: usize = 16; // struct nlmsghdr
+    const LINK: usize = 16; // struct ifinfomsg
+    const IFLA_LINKINFO: u16 = 18;
+    const IFLA_INFO_KIND: u16 = 1;
+    let word = |b: &[u8], at: usize| Some(u32::from_ne_bytes(b.get(at..at + 4)?.try_into().ok()?));
+    let half = |b: &[u8], at: usize| Some(u16::from_ne_bytes(b.get(at..at + 2)?.try_into().ok()?));
+    // The value of attribute `wanted` in a run of attributes.
+    let attribute = |mut b: &[u8], wanted: u16| {
+        loop {
+            let (len, kind) = (usize::from(half(b, 0)?), half(b, 2)?);
+            let value = b.get(4..len)?.to_vec();
+            if kind & 0x3fff == wanted {
+                return Some(value);
+            }
+            b = b.get(len.next_multiple_of(4)..)?;
+        }
     };
-    parse_resolv_conf(&text)
+
+    let mut sock = socket2::Socket::new(
+        libc::AF_NETLINK.into(),
+        socket2::Type::RAW,
+        Some(libc::NETLINK_ROUTE.into()),
+    )?;
+    sock.set_read_timeout(Some(std::time::Duration::from_secs(1)))?;
+    let mut request = Vec::with_capacity(HEADER + LINK);
+    request.extend(((HEADER + LINK) as u32).to_ne_bytes());
+    request.extend(libc::RTM_GETLINK.to_ne_bytes());
+    request.extend(((libc::NLM_F_REQUEST | libc::NLM_F_DUMP) as u16).to_ne_bytes());
+    request.resize(HEADER + LINK, 0);
+    sock.send(&request)?;
+
+    let mut out = HashMap::new();
+    let mut buf = vec![0u8; 64 * 1024];
+    loop {
+        let n = sock.read(&mut buf)?;
+        let mut rest = &buf[..n];
+        while let (Some(len), Some(what)) = (word(rest, 0), half(rest, 4)) {
+            let Some(message) = rest.get(..len as usize).filter(|m| m.len() >= HEADER) else {
+                return Err(io::ErrorKind::InvalidData.into());
+            };
+            match i32::from(what) {
+                libc::NLMSG_DONE => return Ok(out),
+                libc::NLMSG_ERROR => return Err(io::ErrorKind::Other.into()),
+                _ => {}
+            }
+            let kind = message
+                .get(HEADER + LINK..)
+                .and_then(|attributes| attribute(attributes, IFLA_LINKINFO))
+                .and_then(|info| attribute(&info, IFLA_INFO_KIND));
+            if let (Some(index), Some(kind)) = (word(message, HEADER + 4), kind) {
+                let kind = String::from_utf8_lossy(&kind);
+                out.insert(index, kind.trim_end_matches('\0').to_owned());
+            }
+            rest = rest.get(message.len().next_multiple_of(4)..).unwrap_or_default();
+        }
+        if n == 0 {
+            return Err(io::ErrorKind::UnexpectedEof.into());
+        }
+    }
 }
 
-fn parse_resolv_conf(text: &str) -> Vec<SocketAddr> {
-    text.lines()
+/// What a list says about the adapter `name`, and whether it is another program's own business.
+/// `kind` is the kernel's word for it, `net` is `/sys/class/net`.
+fn describe(net: &Path, name: &str, kind: Option<&str>, loopback: bool) -> (String, bool) {
+    let dir = net.join(name);
+    let text = |file: &str| std::fs::read_to_string(dir.join(file)).unwrap_or_default();
+    // ARPHRD_NONE: packets without a link layer, which only tunnels have.
+    let bare = || text("type").trim() == "65534";
+    let said = |s: &str| s.to_owned();
+    let what = match kind {
+        Some("wireguard") => said("WireGuard tunnel"),
+        Some("amneziawg") => said("AmneziaWG tunnel"),
+        Some("ovpn" | "ovpn-dco" | "ovpn-dco-v2") => said("OpenVPN tunnel"),
+        // IFF_TAP: such a one carries whole Ethernet frames.
+        Some("tun") => {
+            let flags = u32::from_str_radix(text("tun_flags").trim().trim_start_matches("0x"), 16);
+            said(if flags.is_ok_and(|f| f & 2 != 0) { "Tunnel (TAP)" } else { "Tunnel (TUN)" })
+        }
+        Some(k @ ("ipip" | "sit" | "gre" | "gretap" | "ip6tnl" | "ip6gre" | "vti" | "vti6" | "xfrm")) => {
+            format!("Tunnel ({k})")
+        }
+        Some("ppp") => said("PPP connection"),
+        Some("bridge") => {
+            // The computer's own network can stand on a bridge too (virtual machines): that one
+            // has a real card in it.
+            let real = std::fs::read_dir(dir.join("brif")).is_ok_and(|members| {
+                members
+                    .flatten()
+                    .any(|m| net.join(m.file_name()).join("device").exists())
+            });
+            return (said("Network bridge"), !real);
+        }
+        Some(k @ ("dummy" | "ifb")) => return (format!("Virtual adapter ({k})"), true),
+        Some("bond" | "team") => said("Bonded adapters"),
+        Some("vlan") => said("VLAN"),
+        Some(k) => format!("Virtual adapter ({k})"),
+        None if loopback => said("Loopback"),
+        None if bare() => said("Tunnel"),
+        None => {
+            let uevent = text("uevent");
+            let device = uevent.lines().find_map(|l| l.strip_prefix("DEVTYPE="));
+            let what = match device {
+                _ if dir.join("phy80211").exists() || dir.join("wireless").exists() => "Wi-Fi",
+                Some("wlan") => "Wi-Fi",
+                Some("wwan") => "Mobile broadband",
+                Some("bluetooth") => "Bluetooth",
+                _ => "Ethernet",
+            };
+            let driver = std::fs::read_link(dir.join("device/driver")).ok();
+            match driver.as_deref().and_then(Path::file_name) {
+                Some(driver) => format!("{what} ({})", driver.to_string_lossy()),
+                None => said(what),
+            }
+        }
+    };
+    (what, false)
+}
+
+/// The state of every IPv6 address: `/proc/net/if_inet6`, "address index prefix scope flags name",
+/// all in hexadecimal.
+fn ipv6_flags(table: &str) -> HashMap<(u32, Ipv6Addr), u8> {
+    table
+        .lines()
         .filter_map(|line| {
-            let line = line.split(['#', ';']).next()?.trim();
-            let rest = line.strip_prefix("nameserver")?.trim();
-            let token = rest.split_whitespace().next()?;
-            // Strip IPv6 zone suffix (e.g. `fe80::1%eth0`) if present.
-            let addr = token.split('%').next()?;
-            let ip: IpAddr = addr.parse().ok()?;
-            Some(SocketAddr::new(ip, 53))
+            let mut cols = line.split_whitespace();
+            let ip = u128::from_str_radix(cols.next()?, 16).ok()?;
+            let index = u32::from_str_radix(cols.next()?, 16).ok()?;
+            let flags = u8::from_str_radix(cols.nth(2)?, 16).ok()?;
+            Some(((index, ip.into()), flags))
         })
         .collect()
 }
 
-/// Lists all network adapters with their unicast addresses (cached briefly to avoid redundant
-/// `getifaddrs` and `/etc/resolv.conf` reads within the same tick).
-pub fn list_adapters() -> crate::Result<Vec<AdapterSummary>> {
-    static CACHE: Mutex<Option<(Instant, Vec<AdapterSummary>)>> = Mutex::new(None);
-    if let Ok(guard) = CACHE.lock()
-        && let Some((at, adapters)) = guard.as_ref()
-        && at.elapsed() < ADAPTER_CACHE_TTL
-    {
-        return Ok(adapters.clone());
-    }
-    let adapters = list_adapters_uncached()?;
-    if let Ok(mut guard) = CACHE.lock() {
-        *guard = Some((Instant::now(), adapters.clone()));
-    }
-    Ok(adapters)
+/// The addresses new connections may start from, the best first. Not one that is still checked, was
+/// refused, or is on its way out; a temporary one, which is another tomorrow, only when there is
+/// nothing else. An address `flags` does not know is taken: binding to it says the rest.
+fn usable_ipv6(index: u32, all: &[Ipv6Addr], flags: &HashMap<(u32, Ipv6Addr), u8>) -> Vec<Ipv6Addr> {
+    const TEMPORARY: u8 = 0x01;
+    const OPTIMISTIC: u8 = 0x04;
+    const DAD_FAILED: u8 = 0x08;
+    const DEPRECATED: u8 = 0x20;
+    const TENTATIVE: u8 = 0x40;
+    let of = |ip: &Ipv6Addr| flags.get(&(index, *ip)).copied().unwrap_or(0);
+    let mut out: Vec<Ipv6Addr> = all
+        .iter()
+        .copied()
+        .filter(|ip| !ip.is_unspecified() && !ip.is_unicast_link_local())
+        .filter(|ip| of(ip) & (DAD_FAILED | DEPRECATED) == 0)
+        .filter(|ip| of(ip) & (TENTATIVE | OPTIMISTIC) != TENTATIVE)
+        .collect();
+    out.sort_by_key(|ip| of(ip) & TEMPORARY);
+    out
 }
 
-fn list_adapters_uncached() -> crate::Result<Vec<AdapterSummary>> {
+/// Lists all network adapters with their unicast addresses, as they are at this moment. An answer
+/// kept for later would let Air go on after its VPN has gone, and miss one that has just come; asking
+/// takes about a tenth of a millisecond.
+pub fn list_adapters() -> crate::Result<Vec<AdapterSummary>> {
     let found =
         interfaces().map_err(|e| Error::ListAdapters(e.raw_os_error().unwrap_or(0) as u32))?;
-    let dns_servers = resolv_conf_dns();
+    // Without either of them an adapter has less to say about itself, and is there all the same.
+    let kinds = kinds().unwrap_or_default();
+    let flags = ipv6_flags(&std::fs::read_to_string("/proc/net/if_inet6").unwrap_or_default());
     let running = (libc::IFF_UP | libc::IFF_RUNNING) as u32;
     let mut out = Vec::with_capacity(found.len());
     for (system_name, i) in found {
@@ -129,12 +248,13 @@ fn list_adapters_uncached() -> crate::Result<Vec<AdapterSummary>> {
         ipv4.retain(|ip| !ip.is_unspecified());
         // Prefer a configured address to a self-assigned link-local address.
         ipv4.sort_by_key(Ipv4Addr::is_link_local);
-        let ipv6 = i
-            .ipv6
-            .iter()
-            .copied()
-            .filter(|ip| !ip.is_unspecified() && (ip.segments()[0] & 0xffc0) != 0xfe80)
-            .collect();
+        let ipv6 = usable_ipv6(i.index, &i.ipv6, &flags);
+        let (description, internal) = describe(
+            Path::new("/sys/class/net"),
+            &system_name,
+            kinds.get(&i.index).map(String::as_str),
+            i.flags & libc::IFF_LOOPBACK as u32 != 0,
+        );
         let all_addresses = i
             .ipv4
             .into_iter()
@@ -143,10 +263,10 @@ fn list_adapters_uncached() -> crate::Result<Vec<AdapterSummary>> {
             .collect();
         out.push(AdapterSummary {
             name: system_name.clone(),
-            description: system_name.clone(),
+            description,
+            internal,
             guid: system_name,
             ipv4_metric: 0,
-            dns_servers: dns_servers.clone(),
             index: i.index,
             up: i.flags & running == running,
             ipv4,
@@ -219,13 +339,35 @@ pub fn ipv4_default_gateway(
     Ok(parse_default_gateway(&table, &adapter.guid).map(|gw| (adapter.index, gw)))
 }
 
-/// Pins the socket to the interface via `SO_BINDTODEVICE`.
-///
-/// Modern Linux kernels (>= 5.7) allow unprivileged `SO_BINDTODEVICE` for TCP/UDP sockets.
-/// On restricted environments (older kernels, containers, AppArmor) where the kernel returns
-/// `EPERM`/`EACCES`, this logs a warning once and falls back to the adapter's IP binding
-/// already enforced by `resolve_bind_addr`.
+/// Pins the socket to the interface: it neither sends nor receives through another one. By its
+/// index, which no other interface gets later, unlike its name.
 pub fn pin(sref: &socket2::Socket, index: NonZeroU32, _is_v6: bool) -> io::Result<()> {
+    use std::os::fd::AsRawFd as _;
+    let value = index.get() as libc::c_int;
+    // SAFETY: the option takes an int, which lives through the call.
+    let set = unsafe {
+        libc::setsockopt(
+            sref.as_raw_fd(),
+            libc::SOL_SOCKET,
+            libc::SO_BINDTOIFINDEX,
+            (&raw const value).cast(),
+            size_of::<libc::c_int>() as libc::socklen_t,
+        )
+    };
+    if set == 0 {
+        return Ok(());
+    }
+    let error = io::Error::last_os_error();
+    match error.raw_os_error() {
+        // Linux before 5.0 has only the name.
+        Some(libc::ENOPROTOOPT) => pin_by_name(sref, index),
+        // Refused too: the socket is of no use. Bound to the adapter's address alone it would go
+        // whichever way the routes say, with the VPN's address on it.
+        _ => Err(error),
+    }
+}
+
+fn pin_by_name(sref: &socket2::Socket, index: NonZeroU32) -> io::Result<()> {
     let mut buf = [0 as libc::c_char; libc::IFNAMSIZ];
     // SAFETY: `buf` has length `IFNAMSIZ` as required by `if_indextoname`.
     let ptr = unsafe { libc::if_indextoname(index.get(), buf.as_mut_ptr()) };
@@ -234,20 +376,7 @@ pub fn pin(sref: &socket2::Socket, index: NonZeroU32, _is_v6: bool) -> io::Resul
     }
     // SAFETY: `if_indextoname` NUL-terminates `buf` on success.
     let name = unsafe { CStr::from_ptr(buf.as_ptr()) };
-    match sref.bind_device(Some(name.to_bytes_with_nul())) {
-        Ok(()) => Ok(()),
-        Err(e) if e.kind() == io::ErrorKind::PermissionDenied => {
-            static WARNED: AtomicBool = AtomicBool::new(false);
-            if !WARNED.swap(true, Ordering::Relaxed) {
-                tracing::warn!(
-                    "SO_BINDTODEVICE denied ({e}); falling back to adapter IP binding only. \
-                     Grant CAP_NET_RAW (e.g. `setcap cap_net_raw+ep`) to enforce interface pinning."
-                );
-            }
-            Ok(())
-        }
-        Err(e) => Err(e),
-    }
+    sref.bind_device(Some(name.to_bytes_with_nul()))
 }
 
 pub fn pinned_index(sref: &socket2::Socket, _is_v6: bool) -> io::Result<u32> {
@@ -264,24 +393,58 @@ pub fn pinned_index(sref: &socket2::Socket, _is_v6: bool) -> io::Result<u32> {
 mod tests {
     use super::*;
 
+    /// An address of yesterday, one still checked and one refused start no connection; a temporary
+    /// one comes after the lasting one.
     #[test]
-    fn parses_resolv_conf_nameservers() {
-        let sample = "\
-# comment
-nameserver 1.1.1.1
-nameserver 2606:4700:4700::1111 # inline
-nameserver fe80::1%eth0
-search example.local
+    fn only_lasting_ipv6_addresses_are_picked() {
+        let table = "\
+20010db8000000000000000000000001 02 40 00 a0     eth0
+20010db8000000000000000000000002 02 40 00 01     eth0
+20010db8000000000000000000000003 02 40 00 80     eth0
+20010db8000000000000000000000004 02 40 00 c0     eth0
+20010db8000000000000000000000005 02 40 00 88     eth0
+20010db8000000000000000000000006 02 40 00 44     eth0
+20010db8000000000000000000000003 03 40 00 21     wlan0
+fe800000000000000000000000000001 02 40 20 80     eth0
 ";
-        let dns = parse_resolv_conf(sample);
-        assert_eq!(
-            dns,
-            vec![
-                SocketAddr::from(([1, 1, 1, 1], 53)),
-                SocketAddr::new("2606:4700:4700::1111".parse().unwrap(), 53),
-                SocketAddr::new("fe80::1".parse().unwrap(), 53),
-            ]
-        );
+        let flags = ipv6_flags(table);
+        assert_eq!(flags.len(), 8);
+        let ip = |last| Ipv6Addr::new(0x2001, 0xdb8, 0, 0, 0, 0, 0, last);
+        let all: Vec<_> = (1..=6).map(ip).chain(["fe80::1".parse().unwrap()]).collect();
+        assert_eq!(usable_ipv6(2, &all, &flags), [ip(3), ip(6), ip(2)]);
+        assert!(usable_ipv6(3, &[ip(3)], &flags).is_empty(), "the same address elsewhere is another");
+        assert_eq!(usable_ipv6(9, &[ip(3)], &flags), [ip(3)], "nothing known about it");
+    }
+
+    /// What the list says about an adapter comes from its kind, whatever its name.
+    #[test]
+    fn adapters_are_described_by_their_kind() {
+        let net = std::env::temp_dir().join(format!("bt-sysfs-{}", std::process::id()));
+        let put = |file: &str, text: &str| {
+            let path = net.join(file);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, text).unwrap();
+        };
+        put("home/type", "65534\n");
+        put("tap0/tun_flags", "0x1002\n");
+        put("office/tun_flags", "0x1001\n");
+        put("wlp3s0/uevent", "DEVTYPE=wlan\nINTERFACE=wlp3s0\n");
+        put("enp4s0/device/vendor", "0x10ec\n");
+        std::os::unix::fs::symlink("../../../bus/pci/drivers/r8169", net.join("enp4s0/device/driver")).unwrap();
+        put("docker0/brif/veth1/state", "3\n");
+        put("br0/brif/enp4s0/state", "3\n");
+        let say = |name, kind| describe(&net, name, kind, false);
+        let of = |text: &str, internal| (text.to_owned(), internal);
+        assert_eq!(say("proton0", Some("wireguard")), of("WireGuard tunnel", false));
+        assert_eq!(say("tap0", Some("tun")), of("Tunnel (TAP)", false));
+        assert_eq!(say("office", Some("tun")), of("Tunnel (TUN)", false));
+        assert_eq!(say("home", None), of("Tunnel", false));
+        assert_eq!(say("wlp3s0", None), of("Wi-Fi", false));
+        assert_eq!(say("enp4s0", None), of("Ethernet (r8169)", false));
+        assert_eq!(say("docker0", Some("bridge")), of("Network bridge", true));
+        assert_eq!(say("br0", Some("bridge")), of("Network bridge", false));
+        assert_eq!(describe(&net, "lo", None, true), of("Loopback", false));
+        std::fs::remove_dir_all(net).unwrap();
     }
 
     #[test]
@@ -311,6 +474,9 @@ search example.local
             .expect("loopback adapter present");
         assert!(lo.up, "loopback should be up");
         assert!(lo.ipv4.contains(&Ipv4Addr::LOCALHOST));
+        assert_eq!(lo.description, "Loopback");
         assert_ne!(lo.index, 0);
+        // The kernel answers in the form that is read here.
+        kinds().unwrap();
     }
 }

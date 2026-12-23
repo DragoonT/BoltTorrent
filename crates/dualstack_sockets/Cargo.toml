@@ -57,6 +57,19 @@ features = [
     "Win32_Networking_WinSock",
 ]
 
+[target.'cfg(target_os = "linux")'.dependencies.zbus]
+version = "5"
+features = [
+    "blocking-api",
+    "tokio",
+]
+default-features = false
+
+[target.'cfg(target_os = "linux")'.dev-dependencies.zbus]
+version = "5"
+features = ["p2p"]
+default-features = false
+
 [target.'cfg(target_os = "macos")'.dependencies.core-foundation]
 version = "0.9"
 
