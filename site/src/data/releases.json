@@ -1,5 +1,5 @@
 {
- "changes": 229,
+ "changes": 279,
  "versions": [
   {
    "v": "2.1.0",
@@ -832,6 +832,181 @@
      "w": 1600,
      "h": 533,
      "alt": "The search box of BoltTorrent up close: “at night” finds other limits on a schedule, “port closed” finds incoming connections"
+    }
+   }
+  },
+  {
+   "v": "2.8.0",
+   "date": "2026-12-24",
+   "intro": [],
+   "groups": [
+    {
+     "t": "Linux",
+     "items": [
+      "BoltTorrent for Linux, for x86-64 and 64-bit ARM computers: an AppImage, which is one file to open and nothing to install, a .deb and an .rpm package, and an archive with an install script.",
+      "On Linux the AppImage updates itself, as BoltTorrent does on Windows and on a Mac. If a new version does not start, the previous one comes back. A copy from a package tells you about a new version and how to get it.",
+      "On Linux the window has a frame like the ones around it: its buttons stand where your desktop keeps them, the title bar moves the window, a double click on it maximises, the edges resize it. Where the desktop draws the frame itself (Hyprland, sway), there is no second one.",
+      "On Linux BoltTorrent goes into the tray and comes back, can start there, and keeps its icon when the panel restarts. Where nothing shows tray icons (GNOME without its extension), the close button minimises the window, and Settings say why. A magnet link or a <code>.torrent</code> file opened while BoltTorrent runs brings its window to the front.",
+      "Notifications on Linux have their buttons, a click on one opens BoltTorrent, and with the sound off they are silent. On a desktop that shows no notifications the window itself comes up before the computer goes to sleep.",
+      "On Linux BoltTorrent can open when you sign in, and can open <code>.torrent</code> files and magnet links. Switched off, it hands them back to the program that had them. If you move the AppImage or download a newer one, all of this follows it.",
+      "Seeding through a VPN works on Linux as it does on Windows and a Mac: Air uses the VPN’s adapter only, stops when it goes and resumes when it is back. How to set up WireGuard, OpenVPN and NetworkManager for it: <a href=\"https://github.com/Piwqust/BoltTorrent/blob/main/docs/VPN.md#on-linux\">Seeding through a VPN</a>.",
+      "On Linux names like <code>tun0</code> go to whichever VPN connects first. When another VPN has the name of Air’s adapter, Air stops and asks whether it may use it. A new address from the same VPN is no question.",
+      "On Linux the list of network adapters says which ones are VPNs, whatever they are called: <code>proton0</code> and <code>office</code> as well as <code>wg0</code>. The networks Docker makes for its containers stay out of it.",
+      "On Linux, when only Air uses the VPN, one rule is needed so that the system’s own answers to peers go through it too. <b>Air health</b> says when the rule is missing and has the command that adds it.",
+      "On Linux BoltTorrent knows your other drives: while one is not connected, its torrents wait for it instead of saying that their files are gone. Deleted files go to the Trash of their own drive; where there is none, nothing is deleted and you are told.",
+      "On Linux the computer does not fall asleep while something downloads, and downloads pause when a drive is nearly full, as on Windows and a Mac.",
+      "On Linux your torrents come over from qBittorrent too, also from its Flatpak.",
+      "On Linux BoltTorrent also opens on a computer without a graphics card, in a virtual machine and on a system without a single font. If it can’t open its window, it says what is missing and which package to install.",
+      "On Linux addresses, paths and the log are written in the monospace font your desktop uses."
+     ]
+    },
+    {
+     "t": "A home server",
+     "items": [
+      "BoltTorrent can run without a window on a computer that stays on, a home server for example. Start <code>bolttorrent-server</code> on Linux, or the app itself with <code>--server</code> on any system, and manage your downloads in the Web UI. It prints a password for the first sign-in. The server has a list and settings of its own, and its Web UI answers on that computer only until you open it to your network. <a href=\"https://github.com/Piwqust/BoltTorrent/blob/main/docs/SERVER.md\">Step by step</a>.",
+      "An image for Docker for home servers, <code>ghcr.io/piwqust/bolttorrent</code>, for x86-64 and 64-bit ARM. It runs as an ordinary user, takes about 30 MB of memory with an empty list and 130 MB with 1000 torrents, and stops within Docker’s ten seconds with your list saved. A second example puts all of it behind a VPN.",
+      "The Web UI’s built-in page can change its own user name and password, under Settings. On a new server a “Set a password” button takes you there, and the page speaks your browser’s language."
+     ]
+    },
+    {
+     "t": "Downloading and peers",
+     "items": [
+      "A peer that gave you something or took something from you and then dropped off is called back by BoltTorrent itself: after about 10 seconds, a minute, 5 minutes, then more and more rarely for a day. No tracker has to name it again. It works while seeding too, and helps most when a torrent has few peers.",
+      "After a pause or a restart of BoltTorrent a torrent calls the peers it had right away, before its trackers answer. Their addresses are kept on your computer, in a file of their own, for a week. In anonymous mode nothing is kept. When you switch a VPN on or off, or change the adapter or the proxy, they are forgotten: a peer that knew your old address does not learn the new one from such a call.",
+      "Under “All” the Peers tab says “Reconnecting in 40 s” about a peer that is called back. Settings → Network → Peers has how many peers a torrent remembers: 50 unless you change it, 0 turns all of this off.",
+      "A download that is slower than its share looks for more peers by itself. If the limit is 15 MB/s and five torrents are downloading, each has a share of 3 MB/s; without a limit the best speed of the last week counts. It tries the peers it knows and asks the DHT, and its trackers no sooner than they allow. If a search brings nothing, the next one waits longer, up to 15 minutes. The torrent’s log says so, and Settings → Network turns it off.",
+      "The folder of a torrent can hold only the files you chose. In <b>Settings → Downloads</b> name a folder for parts of unchosen files: what BoltTorrent has to download of them goes there, a few megabytes instead of files that look like whole ones. What such files have left in your folders moves there too. Choose a file later, and nothing of it is downloaded twice. If the folder is gone, you are told once for all torrents, and your files go on seeding."
+     ]
+    },
+    {
+     "t": "Adding from the tray",
+     "items": [
+      "Click a <code>.torrent</code> file or a magnet link while BoltTorrent is in the tray, and only a small window comes up, not the whole program: the torrent, its files and the folder, in the middle of the screen your pointer is on. After Download, Cancel or Esc BoltTorrent is still in the tray. More links you click meanwhile join the same window. It is as high as it needs to be, and you can drag it bigger for a long list of files. “Add torrent…” in the tray’s menu opens it too.",
+      "With the add dialog switched off, a link you click while BoltTorrent is in the tray is added without any window, and a notification says so. If something went wrong after the window had closed, a notification says that too."
+     ]
+    },
+    {
+     "t": "Classic",
+     "items": [
+      "The Trackers tab of Classic is a table: the seeds and the peers each tracker reports stand in columns of their own, and a click on a column’s name sorts by it.",
+      "A tracker that answers but doesn’t say how many seeds and peers there are is marked “doesn’t report”, with how many peers it sent. If a tracker gives these numbers only when asked for them separately, BoltTorrent does that right after the usual announce.",
+      "The speed graph at the foot of Classic’s sidebar has a half for each direction: download goes up, upload goes down. Each has a scale of its own, with its speed now and its peak beside it, so a fast upload no longer hides the download.",
+      "That graph shows an average over about 5 seconds instead of jumping every second, and your speed limit as a dashed line. Point at it to read the time and both speeds. A right click switches it to 30 minutes or 24 hours, and its upper edge can be dragged. The Speed tab draws all torrents the same way.",
+      "The ready-made speeds in the speed menu are yours to choose. “Edit speeds…” at its foot adds, changes and removes them, for download and for upload, and puts the usual ones back. The limits of one torrent have a list of their own. Type a speed with its unit, such as 750 KB/s or 40 MB/s, and the menu puts it in its place. The lists go along when you export your settings.",
+      "“Other…” in the same menus sets a limit you type once, without adding it to the list. The speed boxes in “Category, tags, limits” have an arrow that opens the ready-made speeds."
+     ]
+    },
+    {
+     "t": "Faster and lighter",
+     "items": [
+      "After a start a long list is seeding again within a minute. Torrents had their short check three a second at most, and with 3000 of them the last one had to wait a quarter of an hour.",
+      "Each drive opens its own torrents at a start. One that is busy or slow no longer holds up the torrents on the others, and the window does not stand still while the folders of the whole list are looked up.",
+      "The start of a long list no longer waits for checks. While torrents of a drive are still being opened, a check that reads a whole torrent does not begin there, unless you ask for it.",
+      "With thousands of torrents, what BoltTorrent works out every second for the whole list, the peers and their pieces above all, takes a small part of the processor time it took. A command of yours no longer waits for it.",
+      "With thousands of torrents, every encrypted connection from another peer took up to half a second of the processor on Windows, and with many peers several cores were busy all the time. Now it takes next to nothing, however long the list.",
+      "Thousands of torrents that seed and wait take a third of the processor time they took, and over a quarter less memory.",
+      "In Tablo a list of thousands of torrents scrolls more lightly: it is sorted, filtered and counted when something in it changes, not again at every step of the wheel.",
+      "On Windows BoltTorrent takes about a third of the processor time it took while nothing happens, and next to none while it is in the tray. A long list that only waits for others to come costs less too, on every system.",
+      "Checking files on Windows takes well under half the processor time, and on a fast drive a check is over sooner.",
+      "The installer for Windows is a quarter smaller, and so is what it puts on the disk."
+     ]
+    },
+    {
+     "t": "Fixed",
+     "items": [
+      "A file you did not choose can be missing or cut short, and the rest of the torrent is not checked for it any more: only the pieces it shares with your files are in doubt. The torrent counts as complete and seeds without them. When somebody has those pieces they are downloaded, and nothing is written over your files. When you check the files and nothing can tell whether your part of such a piece is right, the torrent’s log says so, and the piece is downloaded again.",
+      "Torrents moved over from qBittorrent use what it keeps in its <code>.unwanted</code> folders: those pieces are not downloaded again, and nothing in the folders is moved or deleted. The torrents you moved over earlier are looked through once, at the next start. A second copy that BoltTorrent had made is deleted when <code>.unwanted</code> has all of it.",
+      "“Mark as complete” helps a torrent stuck at 99 % because of a file you did not choose and no longer have. It also keeps the pieces your files share with files you did not choose. 2.7 forgot them and downloaded them again, although they were on the disk.",
+      "A piece that your file shares with a file you did not choose is looked for on the disk before anybody is asked for it. A torrent that has stood at 99 % since “Mark as complete” in 2.7 becomes complete without a download. BoltTorrent reads only such pieces, one at a time, after the whole list is loaded.",
+      "“Add trackers from a list on the web” can be turned on before its address is typed. It used to refuse, and the box took no text until it was on.",
+      "The “?” at “Reserve disk space for whole files” says why a big download can pause at the start on a hard disk.",
+      "Through a VPN, or a line that takes smaller packets than usual, a connection over uTP broke off after its first packets. Now it carries on.",
+      "Choosing a VPN for seeding for the first time no longer says that the adapter came back, and gives no award for it.",
+      "A file downloading from a link could end up cut short if you took it off the list and put it back at once, and one you deleted could leave a piece of itself in the folder. Now neither happens."
+     ]
+    }
+   ],
+   "changes": 50,
+   "fixed": 9,
+   "story": {
+    "title": "At home everywhere",
+    "lead": "BoltTorrent now runs on Linux, and on a home server without a window. A long list is ready much sooner, too: in our test all 3,170 torrents were running half a minute after a start, where 2.7 took 16 minutes.",
+    "features": [
+     {
+      "alt": "One window goes on downloading while the desktop around it changes from Windows to a Mac to Linux. Then the AppImage, one file, replaces itself with a newer version",
+      "t": "On Linux too",
+      "d": "The same window, with the tray, notifications, magnet links and seeding through a VPN. The AppImage is a single file that updates itself. There are a .deb, an .rpm and an archive as well: &lt;a href=”../INSTALL.md#linux”&gt;how to install it&lt;/a&gt;.",
+      "src": "/releases/2.8.0/linux.webp",
+      "w": 720,
+      "h": 480,
+      "film": "/releases/2.8.0/linux-film.webp",
+      "ms": 11500
+     },
+     {
+      "alt": "The window closes into its own progress bar, which becomes the light on a small server. A browser and a phone show the same list, and a tap on the phone changes both",
+      "t": "On a home server",
+      "d": "No window, only a Docker image or a plain program that you manage from the browser. Sonarr and Radarr connect to it as to qBittorrent. With 1,000 torrents it takes 130 MB of memory: &lt;a href=”../SERVER.md”&gt;how to run it&lt;/a&gt;.",
+      "src": "/releases/2.8.0/server.webp",
+      "w": 720,
+      "h": 480,
+      "film": "/releases/2.8.0/server-film.webp",
+      "ms": 9267
+     },
+     {
+      "alt": "The list closes until each of its 3,170 torrents is one line. In 2.7 they light three a second, and the clock stops at 16:03. In 2.8 a wave goes out from each drive, and all are lit at 0:32",
+      "t": "A long list is ready at once",
+      "d": "Each drive opens its own torrents, and none of them waits for the slowest. A full check begins only when the rest of the list is loaded.",
+      "src": "/releases/2.8.0/start.webp",
+      "w": 720,
+      "h": 480,
+      "film": "/releases/2.8.0/start-film.webp",
+      "ms": 13000
+     },
+     {
+      "alt": "A peer lets go and the speed drops. The tab counts down, the peer is called and comes back with its speed. After a restart the same peers are there again",
+      "t": "Good peers come back",
+      "d": "A peer that gave you something and dropped off is called again after 10 seconds, a minute, 5 minutes, then more and more rarely for a day. No tracker has to name it. It works while seeding, and right after a restart.",
+      "src": "/releases/2.8.0/back.webp",
+      "w": 720,
+      "h": 480,
+      "film": "/releases/2.8.0/back-film.webp",
+      "ms": 13000
+     },
+     {
+      "alt": "Three of eight files are ticked. The ghosts of the others in the folder shrink to the slivers they really weigh and slide into one folder for parts",
+      "t": "Only the files you chose",
+      "d": "A piece can lie half in a file you did not tick, and that half has to come too. Give such halves a folder of their own in <b>Settings → Downloads</b>, and yours holds your files alone.",
+      "src": "/releases/2.8.0/parts.webp",
+      "w": 720,
+      "h": 480,
+      "film": "/releases/2.8.0/parts-film.webp",
+      "ms": 10267
+     },
+     {
+      "alt": "A magnet link is clicked on a web page, and a small window grows out of the taskbar beside the icon in the tray. Two more links land in it. Download 3 is pressed, and it runs back into the icon",
+      "t": "Only the window you need",
+      "d": "With BoltTorrent in the tray, a magnet link or a &lt;code&gt;.torrent&lt;/code&gt; brings up the small add window and nothing else. Links you click while it is open join it.",
+      "src": "/releases/2.8.0/tray.webp",
+      "w": 720,
+      "h": 480,
+      "film": "/releases/2.8.0/tray-film.webp",
+      "ms": 11267
+     }
+    ],
+    "also": "through a VPN, uTP connections no longer break off after their first packets. “Add trackers from a list on the web” can be turned on before its address is typed. A file downloading from a link could end up cut short if you took it off the list and put it back at once; that is fixed. An encrypted connection finds its torrent at once, where 2.7 went through the whole list for each: with 3,165 torrents that alone kept more than one processor core busy.",
+    "people": [
+     "leonardobetti",
+     "Ritul13",
+     "1983lynx",
+     "rohoal1012",
+     "adrianmak",
+     "UkrZilla"
+    ],
+    "cover": {
+     "src": "/releases/2.8.0/cover.webp",
+     "w": 1600,
+     "h": 533,
+     "alt": "BoltTorrent 2.8: at home everywhere"
     }
    }
   }

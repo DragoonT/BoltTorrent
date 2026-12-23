@@ -1,5 +1,5 @@
 /* The download sheet. Everything stands under .p-get. */
-html[data-os="mac"] .p-get .for-windows, html:not([data-os="mac"]) .p-get .for-mac { display: none; }
+html:is([data-os="mac"], [data-os="linux"]) .p-get .for-windows, html:not([data-os="mac"]) .p-get .for-mac, html:not([data-os="linux"]) .p-get .for-linux { display: none; }
 html[data-device="phone"] .p-get .g-computer, html:not([data-device="phone"]) .p-get .g-phone { display: none; }
 
 /* Yours, as wide as the sheet */
@@ -9,14 +9,14 @@ html[data-device="phone"] .p-get .g-computer, html:not([data-device="phone"]) .p
 .g-facts { grid-column: 7 / 9; padding: 0 var(--pad) .5rem; }
 .g-facts .more { display: block; width: fit-content; }
 .g-bands { display: grid; grid-template-columns: 1fr; gap: .5rem; padding-inline: var(--m); }
-html[data-os="mac"] .g-bands:not(.g-phone) { grid-template-columns: 1fr 1fr; }
+html:is([data-os="mac"], [data-os="linux"]) .g-bands:not(.g-phone) { grid-template-columns: 1fr 1fr; }
 .g-band {
   display: grid; grid-template-columns: 1fr auto; align-items: baseline; width: 100%; padding: 1.35rem 1.75rem 1.25rem; border-radius: var(--r4); text-align: left; text-decoration: none;
   background: var(--lemon); color: var(--on-lemon); transition: background-color .14s, color .14s;
 }
 .g-band b, .g-band strong { font-weight: 500; font-size: 5.75rem; line-height: 1; letter-spacing: -.05em; margin-left: -.04em; white-space: nowrap; }
 .g-band span { grid-column: 1 / -1; margin-top: .6rem; font-size: 1.1875rem; }
-.g-band.for-mac b, .g-band.for-mac strong { font-size: 4.25rem; }
+.g-band:is(.for-mac, .for-linux) :is(b, strong) { font-size: 4.25rem; }
 .g-intel, html[data-chip="intel"] .g-band[data-build="arm"] { background: var(--card); color: var(--ink); box-shadow: inset 0 0 0 1px var(--line-2); }
 html[data-chip="intel"] .g-intel { background: var(--lemon); color: var(--on-lemon); box-shadow: none; }
 .p-get .g-band:hover { background: #131215; color: #e4f21a; }
@@ -24,7 +24,7 @@ html[data-chip="intel"] .g-intel { background: var(--lemon); color: var(--on-lem
 .g-band:focus-visible { border-radius: var(--r4); outline-offset: -7px; outline-width: 3px; outline-color: currentColor; }
 .g-which { grid-column: 1 / -1; padding: .1rem var(--pad) .35rem; font-size: 1rem; }
 
-/* The four files, one cube a megabyte */
+/* The files, one cube a megabyte */
 .g-below { position: relative; flex: 1; display: flex; flex-direction: column; }
 .g-row { flex: 1; gap: .5rem; margin-top: .5rem; }
 .g-row li { grid-column: span 2; display: grid; }
@@ -38,7 +38,7 @@ html[data-chip="intel"] .g-intel { background: var(--lemon); color: var(--on-lem
 .g-row svg { position: absolute; right: 1.25rem; bottom: 1.25rem; width: min(10.5rem, calc(2 * var(--col) - 10.75rem)); height: auto; overflow: visible; }
 .g-row svg path { vector-effect: non-scaling-stroke; } .g-row .f-thin { stroke-width: 1; } .g-row .f-thick { stroke-width: 1.7; }
 .g-floor { fill: none; stroke: color-mix(in srgb, var(--ink) 40%, var(--paper)); stroke-width: 1; stroke-dasharray: 4 4; }
-html[data-os="mac"] .g-row :is([data-build="arm"], [data-build="intel"]), html:not([data-os="mac"]) .g-row [data-build="setup"], .g-row a:hover { --f-top: var(--l-top); --f-left: var(--l-left); --f-right: var(--l-right); --f-line: #131215; }
+html[data-os="linux"] .g-row :is([data-build="appimage"], [data-build="appimageArm"], [data-build="deb"], [data-build="rpm"]), html[data-os="mac"] .g-row :is([data-build="arm"], [data-build="intel"]), html:not([data-os="mac"], [data-os="linux"]) .g-row [data-build="setup"], .g-row a:hover { --f-top: var(--l-top); --f-left: var(--l-left); --f-right: var(--l-right); --f-line: #131215; }
 .g-size { padding: .65rem calc(var(--m) + var(--pad)) .75rem; }
 
 /* What to press, in the place of the files, once yours is on its way */
@@ -112,6 +112,9 @@ html:not(.js) .p-get :is(.g-can, .g-ask .btn, button[data-copy], .g-end .more) {
 .p-get .g-macos[data-step="1"] > ul .g-press { background: var(--tint); color: var(--ink); }
 .g-macos .g-face { padding: 1.5rem; } .g-macos .g-dlg-h { font-size: 1.75rem; }
 .g-blocked { align-self: stretch; margin-top: auto; border: 1px solid var(--line-2); border-radius: var(--r3); padding: .9rem 1rem; display: flex; align-items: center; gap: 1rem; } .g-blocked p { flex: 1; display: grid; gap: .5rem; } .g-blocked b { font-weight: 500; font-size: 1.1875rem; } .g-blocked .btn { white-space: nowrap; font-size: 1.0625rem; }
+.g-linux dl { display: grid; gap: .35rem; align-self: stretch; } .g-linux dl div { display: grid; grid-template-columns: 5.5rem minmax(0, 1fr); } .g-linux dt { color: var(--grey); } .g-linux dd { overflow-wrap: anywhere; }
+.g-allow { align-self: stretch; margin-top: .75rem; padding: .9rem 1rem; border: 1px solid var(--line-2); border-radius: var(--r3); display: flex; align-items: center; justify-content: space-between; gap: 1rem; } .g-allow b { font-weight: 500; font-size: 1.1875rem; }
+.p-get .g-dlg .g-knob { flex: none; display: block; width: 3.4rem; height: 2rem; padding: .25rem; border-radius: 1rem; background: var(--line-2); } .g-knob i { display: block; width: 1.5rem; height: 1.5rem; border-radius: 50%; background: var(--lift); transition: translate .16s var(--snap); } .p-get .g-dlg .g-knob.on { background: #131215; } .g-knob.on i { translate: 1.4rem 0; background: #e4f21a; } .p-get .g-dlg .g-press.g-knob { background: #e4f21a; } .g-press.g-knob i { background: #131215; }
 .g-steps { grid-column: 6 / 9; padding-left: .625rem; } .g-steps ol { height: 100%; display: flex; flex-direction: column; padding: .375rem; border: 1px solid var(--line); border-radius: var(--r4); background: var(--card); }
 .g-steps li { flex: 1; padding: .85rem 1.1rem 1rem; border-radius: 1.35rem; transition: background-color .2s, color .2s; } .g-steps b { display: block; font-size: 1.375rem; line-height: 1.2; letter-spacing: -.014em; font-weight: 500; } .g-steps p { margin-top: .3rem; line-height: 1.4; }
 .g-steps li.at { background: var(--lemon); color: var(--on-lemon); } .g-steps kbd { color: var(--ink); }
@@ -128,7 +131,7 @@ html:not(.js) .p-get :is(.g-can, .g-ask .btn, button[data-copy], .g-end .more) {
   .g-top { display: block; padding: 1.5rem var(--m) 1.25rem; } .g-top h1 { font-size: 14.4vw; padding: 0; } .g-facts { padding: 0; margin-top: 1rem; }
   html[data-device="phone"] .g-top h1 { font-size: 16.5vw; }
   .g-band { padding: 1rem 1.1rem 1.1rem; } .g-band b, .g-band strong { font-size: 11.4vw; } .g-band span { font-size: 1.0625rem; margin-top: .35rem; }
-  html[data-os="mac"] .g-bands:not(.g-phone) { grid-template-columns: 1fr; } .g-band.for-mac b, .g-band.for-mac strong { font-size: 11vw; } .g-which { padding-inline: 0; }
+  html:is([data-os="mac"], [data-os="linux"]) .g-bands:not(.g-phone) { grid-template-columns: 1fr; } .g-band:is(.for-mac, .for-linux) :is(b, strong) { font-size: 11vw; } .g-which { padding-inline: 0; }
   .g-row a { padding: .85rem .9rem 1rem; min-height: 17.5rem; } .g-row svg { width: min(6.6rem, calc(50vw - var(--m) - 6.5rem)); right: .75rem; bottom: 1rem; } .g-row strong { font-size: 1.625rem; } .g-row small { max-width: none; } .g-name { font-size: 1.1875rem; } .g-name b { display: block; }
   .g-size { padding-inline: var(--m); }
   .g-now ol li { grid-column: 1 / -1; } .g-now ol b { font-size: 1.5rem; } .g-now-h { padding-inline: var(--m); font-size: 1.3125rem; } .g-now > .more { margin-inline: var(--m); }

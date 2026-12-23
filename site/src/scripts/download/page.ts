@@ -5,7 +5,7 @@ import { $, $$, copy, run, still, wipe } from '../util';
 
 const html = document.documentElement, page = $('.p-get'), radios = $$<HTMLInputElement>('input[name="g-os"]', page);
 function system(os: string) { html.dataset.os = os; radios.forEach((r) => { r.checked = r.value === os; }); }
-radios.forEach((r) => r.addEventListener('change', () => system(r.value))); system(html.dataset.os === 'mac' ? 'mac' : 'windows');
+radios.forEach((r) => r.addEventListener('change', () => system(r.value))); system(html.dataset.os ?? 'windows');
 
 /* A Mac with Chrome knows which chip it has. Safari and Firefox do not tell; there the two names in About This Mac do. */
 type Data = { getHighEntropyValues?: (k: string[]) => Promise<{ architecture?: string }>; platform?: string };
@@ -23,13 +23,18 @@ function empty(a: HTMLElement, done: () => void) {
   run(still.matches ? 0 : 700, (k) => { const m = Math.round(n * (1 - k)); if (m !== was) set(was = m); }, () => { done(); set(n); });
 }
 function next(id: string, href: string, focus: boolean) {
-  const os = id === 'setup' || id === 'portable' ? 'windows' : 'mac'; system(os);
+  const os = id === 'setup' || id === 'portable' ? 'windows' : id === 'arm' || id === 'intel' ? 'mac' : 'linux'; system(os);
   const fresh = !row.hidden; row.hidden = size.hidden = true;
   nows.forEach((n) => { n.hidden = n.id !== `g-now-${os}`; });
   const now = $(`#g-now-${os}`), zip = id === 'portable'; $('[data-file]', now).textContent = href.split('/').pop()!; $<HTMLAnchorElement>('[data-again]', now).href = href;
   if (os === 'windows') {
     const li = $('ol li', now); $('b', li).textContent = zip ? t('Unpack it, run bolttorrent.exe') : t('Open it');
     $('p', li).textContent = zip ? t('Nothing is installed. The files stay where you unpack them.') : t('It installs for your user only and puts a shortcut into the Start menu.');
+  }
+  if (os === 'linux') {
+    const pack = id === 'deb' ? 'sudo apt install' : id === 'rpm' ? 'sudo dnf install' : '', [a, b, c] = $$('ol li', now), say = (li: HTMLElement, h: string, p: string) => { $('b', li).textContent = h; $('p', li).textContent = p; };
+    if (pack) { say(a, t('Install it'), `${pack} ./${href.split('/').pop()!}`); say(b, t('Open it from the menu'), t('BoltTorrent stands there with its icon.')); say(c, t('A new version'), t('BoltTorrent tells you when one is out. Then you install its package over this one.')); }
+    else { $('b', a).textContent = t('Allow it to run'); $('p', a).innerHTML = t('In its properties: Executable as a program. <a>See it drawn</a>').replace('<a>', '<a href="#start">'); say(b, t('Open it'), t('Leave the file where it can stay. It updates itself in that place.')); say(c, t('Put it into the menu'), t('Settings, General: let it open .torrent files. Then it stands in the menu with its icon.')); }
   }
   if (fresh) $$('.g-now-h, ol li', now).forEach((e, i) => void wipe(e, { wait: i * 45 }));
   if (focus) $('.g-now-h', now).focus({ preventScroll: true });
@@ -52,7 +57,7 @@ share.addEventListener('click', async () => {
 $$('button[data-copy]', page).forEach((b) => { const was = b.textContent; let wait = 0; b.addEventListener('click', () => { copy(b.dataset.copy!); b.textContent = t('Copied'); clearTimeout(wait); wait = window.setTimeout(() => { b.textContent = was; }, 1600); }); });
 
 /* The warnings. Each has its steps; the list beside the drawing shows which one you are at. */
-const lit: Record<string, number[]> = { windows: [1, 1, 2, -1], mac: [2, 2, 3] };
+const lit: Record<string, number[]> = { windows: [1, 1, 2, -1], mac: [2, 2, 3], linux: [1, 2, 3] };
 $$('.g-dlg', page).forEach((d) => {
   const os = d.dataset.dlg!, steps = $$(`.g-steps .for-${os} li`, page);
   const go = (n: number, focus = true) => {

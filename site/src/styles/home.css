@@ -187,7 +187,7 @@ html:not(.js) .col { max-width: 46rem; padding: 3rem calc(var(--m) + var(--pad))
   .hero-get .lead { font-size: 1.125rem; margin-bottom: 1rem; }
   .hero-get .get2 { width: 100%; grid-template-columns: 1fr; }
   .hero-get .get2 .btn { min-height: 2.875rem; font-size: 1.0625rem; }
-  html[data-os="mac"] .hero-get [data-for="windows"], html:not([data-os="mac"]) .hero-get [data-for="mac"] { display: none; }
+  html:is([data-os="mac"], [data-os="linux"]) .hero-get [data-for="windows"], html:not([data-os="linux"]) .hero-get [data-for="linux"], html:not([data-os="mac"]) .hero-get [data-for="mac"] { display: none; }
   .part { font-size: .875rem; padding: .3rem 0; gap: .25rem; } .part::after { width: .5rem; } .part span { padding: .2rem .6rem .25rem; } .part i { display: none; } .part span::first-letter { text-transform: uppercase; }
   .part[data-part="6"] { display: none; }
   .col { left: calc(var(--m) + var(--pad)); right: var(--m); width: auto; top: 54%; bottom: 0; justify-content: flex-start; padding-top: 1.25rem; gap: .75rem; }

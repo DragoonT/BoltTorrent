@@ -40,13 +40,13 @@ export const keys = out;
 
 /** The short word a key shows while its modifiers are held. */
 const words: Record<string, string> = {
-  'Ctrl+P': w('Palette'), 'Ctrl+1': w('Torrents'), 'Ctrl+2': w('Statistics'), 'Ctrl+F': w('Filter'), 'Ctrl+K': w('Search'), 'Ctrl+R': w('RSS'), 'Ctrl+L': w('App log'), 'Ctrl+Shift+E': w('Journal'), 'Ctrl+,': w('Settings'), 'Ctrl+Shift+M': w('Mini'), 'Ctrl+Alt+L': w('Lock'), Esc: w('Close'),
-  'Ctrl+O': w('Add'), 'Ctrl+V': w('Paste'), 'Ctrl+Shift+O': w('Add links'), 'Ctrl+Shift+N': w('Create'),
+  'Ctrl+P': w('Palette'), 'Ctrl+1': w('Torrents'), 'Ctrl+2': w('Statistics'), 'Ctrl+F': w('Filter'), 'Ctrl+K': w('Search'), 'Ctrl+R': w('RSS'), 'Ctrl+L': w('Log'), 'Ctrl+Shift+E': w('Events'), F1: w('Shortcuts'), 'Ctrl+Z': w('Bring back'), 'Ctrl+,': w('Settings'), 'Ctrl+Shift+M': w('Mini'), 'Ctrl+Alt+L': w('Lock'), Esc: w('Close'),
+  'Ctrl+O': w('Add'), 'Ctrl+V': w('Paste'), 'Ctrl+Shift+O': w('Add links'), 'Ctrl+Shift+N': w('Share'),
   '↑': w('Previous'), '↓': w('Next'), Home: w('First'), End: w('Last'), Enter: w('Open the details'), 'Shift+↓': w('Select'), 'Ctrl+A': w('All'), 'Ctrl+Shift+A': w('Invert'), 'Shift+F10': w('Menu'),
   Space: w('Pause or resume'), Del: w('Remove'), 'Alt+Enter': w('Category, tags, limits'), F2: w('Rename'), 'Ctrl+Shift+F': w('Force'), 'Ctrl+Shift+R': w('Check'), 'Ctrl+Shift+U': w('Announce'), 'Ctrl+Alt+P': w('Pause all'), 'Ctrl+Alt+R': w('Resume all'),
   'Ctrl+E': w('Folder'), 'Ctrl+C': w('Name'), 'Ctrl+Shift+C': w('Magnet'), 'Ctrl+S': w('Save'),
   'Alt+↑': w('Up'), 'Alt+↓': w('Down'), 'Alt+Home': w('To the top'), 'Alt+End': w('To the end'),
-  'Ctrl+H': w('Chart'), 'Ctrl+Shift+Q': w('Quiet'), 'Ctrl+Shift+T': w('Theme'), 'Ctrl+J': w('Details'), 'Ctrl+Shift+J': w('Layout'), '←': w('Earlier'), '→': w('Later'), 'Shift+←': w('Select time'),
+  'Ctrl+H': w('Tiles'), 'Ctrl+Shift+Q': w('Quiet'), 'Ctrl+Shift+T': w('Theme'), 'Ctrl+J': w('Details'), 'Ctrl+Shift+J': w('Layout'), '←': w('Earlier'), '→': w('Later'), 'Shift+←': w('Select time'),
 };
 const codes: Record<string, string> = { ',': 'Comma', '↑': 'ArrowUp', '↓': 'ArrowDown', '←': 'ArrowLeft', '→': 'ArrowRight', '↩': 'Enter', '⌫': 'Backspace', Del: 'Delete', Esc: 'Escape' };
 const codeOf = (k: string) => codes[k] ?? (/^[A-Z]$/.test(k) ? `Key${k}` : /^\d$/.test(k) ? `Digit${k}` : k);
@@ -63,14 +63,14 @@ for (const c of [...combos.windows, ...combos.mac]) if (!c.word || !keys.some((k
 
 /** Shortcuts the browser or the system never hands to a page, or acts on first. The drill leaves them out. */
 export const kept: Record<Os, string[]> = {
-  windows: ['Ctrl+1', 'Ctrl+2', 'Ctrl+Shift+N', 'Ctrl+Shift+T', 'Ctrl+Shift+Q', 'Esc'],
-  mac: ['Ctrl+1', 'Ctrl+2', 'Ctrl+,', 'Ctrl+Shift+N', 'Ctrl+Shift+T', 'Esc'],
+  windows: ['Ctrl+1', 'Ctrl+2', 'Ctrl+Shift+N', 'Ctrl+Shift+T', 'Ctrl+Shift+Q', 'F1', 'Esc'],
+  mac: ['Ctrl+1', 'Ctrl+2', 'Ctrl+,', 'Ctrl+Shift+N', 'Ctrl+Shift+T', 'F1', 'Esc'],
 };
 /** Bound in the program (views/mod.rs, views/list/mod.rs, views/classic/mod.rs) but not on its list. */
 export const twins: Record<string, string> = {
   'Control+KeyN': 'Ctrl+O', 'Control+Shift+KeyP': 'Ctrl+P', 'ContextMenu': 'Shift+F10', 'Shift+ArrowUp': 'Shift+↓', 'Shift+ArrowRight': 'Shift+←',
 };
 /** What the program binds and the list does not say. The sheet does not call these free. */
-export const quiet = ['Control+Digit3', 'Control+Shift+KeyL', 'Control+KeyB', 'Control+KeyZ', 'Control+KeyX', 'Shift+Home', 'Shift+End', 'Control+Enter'];
+export const quiet = ['Control+Digit3', 'Control+Shift+KeyL', 'Control+KeyB', 'Control+KeyX', 'Shift+Home', 'Shift+End', 'Control+Enter'];
 /** macOS has these for itself. */
 export const system = ['Meta+KeyQ', 'Meta+KeyW', 'Meta+KeyM', 'Meta+Digit0', 'Meta+KeyH', 'Alt+Meta+KeyH', 'Meta+Space', 'Meta+Tab'];

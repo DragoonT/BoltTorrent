@@ -6,7 +6,7 @@ const repo = 'Piwqust/BoltTorrent';
 const release = await (await fetch(`https://api.github.com/repos/${repo}/releases/latest`)).json();
 if (!release.tag_name) { console.error('GitHub did not answer with a release', release); process.exit(1); }
 const files = release.assets
-  .filter((a) => /\.(exe|zip|dmg)$/.test(a.name))
+  .filter((a) => /\.(exe|zip|dmg|AppImage|deb|rpm|tar\.gz)$/.test(a.name))
   .map((a) => ({ name: a.name, size: a.size, sha256: a.digest?.replace('sha256:', '') ?? '' }))
   .sort((a, b) => a.name.localeCompare(b.name));
 const data = { version: release.tag_name.replace(/^v/, ''), released: release.published_at.slice(0, 10), files };

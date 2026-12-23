@@ -46,8 +46,9 @@ export const steps = [
   { t: 'Pick the adapter in the list under the switch.', d: 'The ones that look like a VPN are marked VPN. You need not restart anything.' },
 ];
 export const asked = [
-  { q: 'Which VPNs work?', a: 'Any whose adapter Windows lists in Network Connections with an address: WireGuard, OpenVPN with Wintun or TAP, Tailscale and others. On a Mac it is one of the <code>utun</code> interfaces that the VPN app makes.' },
+  { q: 'Which VPNs work?', a: 'Any whose adapter Windows lists in Network Connections with an address: WireGuard, OpenVPN with Wintun or TAP, Tailscale and others. On a Mac it is one of the <code>utun</code> interfaces that the VPN app makes, on Linux any interface that is up, such as <code>wg0</code> or <code>tun0</code>.' },
   { q: 'What if I pick the wrong adapter?', a: 'If it does not look like a VPN, the window says so: peers and trackers would see your ordinary address. The choice stays yours.' },
+  { q: 'On Linux tun0 can be another VPN tomorrow. What then?', a: 'BoltTorrent remembers which VPN it went through under that name. When plainly another one has it, the seeding stops and asks before anything is sent. A new address from the same VPN is no question.' },
   { q: 'What if the adapter gets another address?', a: 'The seeding stops and starts again at once on the new one.' },
   { q: 'Where do I see why it stands still?', a: 'In the window this network is called Air. Its page Air health names the reason: the adapter, the port, the peers or the trackers.' },
   { q: 'How do I get rid of it again?', a: 'Remove the torrents you seed through the VPN, then turn the switch off. After that the window does not mention it any more.' },

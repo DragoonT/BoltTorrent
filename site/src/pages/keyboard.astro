@@ -11,14 +11,14 @@ let n = 0;
 const groups = keyGroups.map((g) => ({ t: g.t, rows: g.keys.map((k) => ({ d: k.d, id: n, w: combos.windows[n], m: combos.mac[n++] })) }));
 const ctrl = combos.windows.filter((c) => c.mods.join() === 'Control'), withCtrl = ctrl.length;
 ---
-<Sheet title="Keyboard" description={`All ${total} shortcuts of BoltTorrent on a keyboard you can press, for Windows and for the Mac, and a drill of ten questions with a stopwatch.`}>
+<Sheet title="Keyboard" description={`All ${total} shortcuts of BoltTorrent on a keyboard you can press, for Windows, Linux and the Mac, and a drill of ten questions with a stopwatch.`}>
   <div class="p-kb" id="p-kb">
     <script is:inline>document.getElementById('p-kb').dataset.os = document.documentElement.dataset.os === 'mac' ? 'mac' : 'windows';</script>
     <section class="kb-top" id="board" aria-labelledby="h1">
       <div class="kb-head">
         <h1 id="h1"><span class="kb-fine">Hold</span><span class="kb-coarse">Tap</span> <span class="hl" id="kb-hold"><span class="w">Ctrl</span><span class="m">Command</span></span> and look.</h1>
         <fieldset class="pair" id="kb-os"><legend>The system of the keyboard</legend>
-          <label><input type="radio" name="kb-os" value="windows" checked /><span>Windows</span></label><label><input type="radio" name="kb-os" value="mac" /><span>Mac</span></label>
+          <label><input type="radio" name="kb-os" value="windows" checked /><span>Windows, Linux</span></label><label><input type="radio" name="kb-os" value="mac" /><span>Mac</span></label>
         </fieldset>
       </div>
 

@@ -5,10 +5,10 @@ import { facts, files, row, source, terminal } from '../data/download';
 import { SIDE, floor, stack } from '../draw/download';
 import '../styles/download.css';
 
-const U = 20, W = SIDE * U * Math.cos(Math.PI / 6), systems = ['windows', 'mac'] as const;
+const U = 20, W = SIDE * U * Math.cos(Math.PI / 6), systems = ['windows', 'mac', 'linux'] as const, named = { windows: 'Windows', mac: 'Mac', linux: 'Linux' };
 const eights = (s: string) => s.match(/.{8}/g)!;
 ---
-<Sheet title="Download" description={`BoltTorrent ${site.version} for Windows and Mac: the installer, the portable copy, both Mac images, their checksums, and what to press at the first start.`}>
+<Sheet title="Download" description={`BoltTorrent ${site.version} for Windows, Mac and Linux: the installer, the disk images, the AppImage and the packages, their checksums, and what to press at the first start.`}>
 <div class="p-get">
   <section class="g-take" id="take" aria-labelledby="g-h1">
     <script is:inline>
@@ -18,23 +18,25 @@ const eights = (s: string) => s.match(/.{8}/g)!;
       })(document.documentElement, navigator);
     </script>
     <div class="g-top">
-      <h1 id="g-h1"><span class="g-computer">BoltTorrent {site.version}<br />for <span class="for-windows">Windows</span><span class="for-mac">Mac</span></span><span class="g-phone">BoltTorrent runs on a computer.</span></h1>
+      <h1 id="g-h1"><span class="g-computer">BoltTorrent {site.version}<br />for <span class="for-windows">Windows</span><span class="for-mac">Mac</span><span class="for-linux">Linux</span></span><span class="g-phone">BoltTorrent runs on a computer.</span></h1>
       <p class="g-facts">
         <span class="g-computer">Released {site.releasedWords}. <a class="more" href="/releases/">What is new</a></span>
-        <span class="g-phone">Windows 10 or 11, or macOS 13 and later. Send yourself this page and open it there.</span>
+        <span class="g-phone">Windows, Mac or Linux. Send yourself this page and open it there.</span>
       </p>
     </div>
     <div class="g-bands g-computer">
       <a class="g-band for-windows" href={builds.setup.href} data-build="setup"><b>Download</b><strong>{builds.setup.mb}</strong><span>The installer, for your user only. No administrator rights</span></a>
       <a class="g-band for-mac" href={builds.arm.href} data-build="arm"><b>Apple silicon</b><strong>{builds.arm.mb}</strong><span>Your chip is an Apple M1 or later</span></a>
       <a class="g-band for-mac g-intel" href={builds.intel.href} data-build="intel"><b>Intel</b><strong>{builds.intel.mb}</strong><span>Your processor is an Intel</span></a>
+      <a class="g-band for-linux" href={builds.appimage.href} data-build="appimage"><b>AppImage</b><strong>{builds.appimage.mb}</strong><span>One file for x86-64. Nothing to install, and it updates itself</span></a>
+      <a class="g-band for-linux g-intel" href={builds.appimageArm.href} data-build="appimageArm"><b>For ARM</b><strong>{builds.appimageArm.mb}</strong><span>A 64-bit ARM processor: uname -m says aarch64</span></a>
       <p class="for-mac g-which">Apple menu, About This Mac: it names a chip or a processor. <span id="g-chip" role="status"></span></p>
     </div>
     <div class="g-bands g-phone">
       <button type="button" class="g-band" id="g-share"><b>Copy the link</b><strong aria-hidden="true">↗</strong><span>Nothing is sent from here. The link goes to your clipboard</span></button>
     </div>
     <div class="g-below" data-live>
-      <ul class="g-row cols" id="g-row" aria-label="All four files">
+      <ul class="g-row cols" id="g-row" aria-label="The files for every system">
         {row.map(({ b, d }) => {
           const n = Math.round(b.size / 1e6), s = stack(n, U);
           return <li><a href={b.href} data-build={b.id} data-n={n}>
@@ -50,6 +52,10 @@ const eights = (s: string) => s.match(/.{8}/g)!;
             <li><b>Open it</b><p>It installs for your user only and puts a shortcut into the Start menu.</p></li>
             <li><b>More info, then Run anyway</b><p>Windows warns about every new file without a paid signature. <a href="#start">See it drawn</a></p></li>
             <li><b>Allow it in the firewall</b><p>If Windows asks. Then other peers can connect to you.</p></li>
+          </> : os === 'linux' ? <>
+            <li><b>Allow it to run</b><p>In its properties: Executable as a program. <a href="#start">See it drawn</a></p></li>
+            <li><b>Open it</b><p>Leave the file where it can stay. It updates itself in that place.</p></li>
+            <li><b>Put it into the menu</b><p>Settings, General: let it open .torrent files. Then it stands in the menu with its icon.</p></li>
           </> : <>
             <li><b>Drag it into Applications</b><p>Open the disk image first. The folder is beside the icon.</p></li>
             <li><b>Open it, and let macOS stop it</b><p>Then System Settings, Privacy &amp; Security, Open Anyway. <a href="#start">See it drawn</a></p></li>
@@ -57,7 +63,7 @@ const eights = (s: string) => s.match(/.{8}/g)!;
           </>}
           <li><b>Want to be sure first?</b><p><a href="#check">Drop the file on the bench</a> below. It is compared with the published sum, here in your browser.</p></li>
         </ol>
-        <button type="button" class="more" data-back>Show the four files again</button>
+        <button type="button" class="more" data-back>Show the files again</button>
       </div>)}
       <p class="g-size note">One cube is one megabyte.</p>
     </div>
@@ -100,9 +106,9 @@ const eights = (s: string) => s.match(/.{8}/g)!;
 
   <section class="g-start" id="start" aria-labelledby="g-h-start">
     <div class="cols">
-      <h2 id="g-h-start" class="ink"><span class="for-windows">Windows stops it once.</span><span class="for-mac">macOS stops it once.</span></h2>
-      <div class="g-switch"><fieldset class="pair"><legend>System</legend>{systems.map((os) => <label><input type="radio" name="g-os" value={os} /><span>{os === 'mac' ? 'Mac' : 'Windows'}</span></label>)}</fieldset></div>
-      <p class="lead ink g-lead"><span class="for-windows">BoltTorrent has no paid code signature yet, and SmartScreen warns about every new file without one. <span class="g-can">Practise here: the drawing can be pressed.</span></span><span class="for-mac">Apple has not notarized the app yet, so macOS refuses the first start. <span class="g-can">Practise here: the drawing can be pressed.</span></span></p>
+      <h2 id="g-h-start" class="ink"><span class="for-windows">Windows stops it once.</span><span class="for-mac">macOS stops it once.</span><span class="for-linux">Linux wants a yes first.</span></h2>
+      <div class="g-switch"><fieldset class="pair"><legend>System</legend>{systems.map((os) => <label><input type="radio" name="g-os" value={os} /><span>{named[os]}</span></label>)}</fieldset></div>
+      <p class="lead ink g-lead"><span class="for-windows">BoltTorrent has no paid code signature yet, and SmartScreen warns about every new file without one. <span class="g-can">Practise here: the drawing can be pressed.</span></span><span class="for-mac">Apple has not notarized the app yet, so macOS refuses the first start. <span class="g-can">Practise here: the drawing can be pressed.</span></span><span class="for-linux">A file from the web may not run until you allow it. That is one switch in its properties. <span class="g-can">Practise here: the drawing can be pressed.</span></span></p>
     </div>
     <div class="cols g-act">
       <div class="g-stage" data-live>
@@ -123,6 +129,15 @@ const eights = (s: string) => s.match(/.{8}/g)!;
           <div class="g-face" data-on="1"><p class="g-dlg-h">Privacy &amp; Security</p><i class="g-grey" style="width:80%"></i><i class="g-grey" style="width:56%"></i><div class="g-blocked"><p><b>BoltTorrent</b><i class="g-grey" style="width:88%"></i><i class="g-grey" style="width:58%"></i></p><button type="button" class="btn g-press" data-go="2">Open Anyway</button></div></div>
           <div class="g-face g-end" data-on="2"><img src="/brand/bolttorrent-icon.svg" alt="" width="96" height="96" /><p class="g-dlg-h">That was the hurdle.</p><p>macOS asks only once. The next start is a double click.</p><button type="button" class="more" data-go="0">Practise again</button></div>
         </div>
+        <div class="g-dlg g-linux for-linux" data-dlg="linux" data-step="0" role="group" aria-label="A drawing of the properties of a file on Linux">
+          <div class="g-face" data-on="0 1">
+            <p class="g-dlg-h">Properties</p>
+            <dl><div><dt>Name</dt><dd>bolttorrent-linux-x86_64.AppImage</dd></div><div><dt>Folder</dt><dd>~/Applications</dd></div></dl>
+            <p class="g-allow"><b>Executable as a program</b><button type="button" class="g-press g-knob" data-go="1" data-on="0" aria-label="Allow it to run"><i></i></button><span class="g-knob on" data-on="1"><i></i></span></p>
+            <div class="g-btns"><button type="button" class="btn g-press" data-go="2" data-on="1">Open</button></div>
+          </div>
+          <div class="g-face g-end" data-on="2"><img src="/brand/bolttorrent-icon.svg" alt="" width="96" height="96" /><p class="g-dlg-h">That was the hurdle.</p><p>Updates do not ask again: the new file takes the permission of the old one.</p><button type="button" class="more" data-go="0">Practise again</button></div>
+        </div>
       </div>
       <div class="g-steps">
         <ol class="for-windows">
@@ -137,6 +152,12 @@ const eights = (s: string) => s.match(/.{8}/g)!;
           <li><b>System Settings, Privacy &amp; Security, Open Anyway</b><p>The button stands under Security, beside the name of the app.</p></li>
           <li><b>Say yes, if it asks</b><p>Incoming connections let other peers reach you. The local network lets it open the port on your router.</p></li>
           <li><b>Pick a look</b><p>It asks on the first start. Then drop a .torrent on the window, or paste a link with <kbd>⌘</kbd> <kbd>V</kbd>.</p></li>
+        </ol>
+        <ol class="for-linux">
+          <li><b>Put it where it can stay</b><p>For example into Applications in your home folder. It updates itself there.</p></li>
+          <li><b>Properties, Executable as a program</b><p>In a terminal the same is <code>chmod +x</code> and the name.</p></li>
+          <li><b>Open it</b><p>A double click. Nothing is installed.</p></li>
+          <li><b>Pick a look</b><p>It asks on the first start. Then drop a .torrent on the window, or paste a link with <kbd>Ctrl</kbd> <kbd>V</kbd>.</p></li>
         </ol>
       </div>
     </div>

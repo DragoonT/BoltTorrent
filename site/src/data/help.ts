@@ -8,10 +8,10 @@ export type Fork = { q: string; hint: string; out: 'yes' | 'no'; t: string; d: s
 export type Trouble = { id: string; t: string; forks: Fork[]; end: { t: string; d: string } };
 export const troubles: Trouble[] = [
   { id: 'wont-start', t: 'It does not start', forks: [
-    { q: 'Does a warning stand in the way?', hint: 'From SmartScreen, or from macOS.', out: 'yes', t: 'Let it through once', d: 'Windows: <b>More info</b>, then <b>Run anyway</b>. Mac: System Settings, Privacy &amp; Security, <b>Open Anyway</b>. <a href="#smartscreen">Why it warns</a>.' },
+    { q: 'Does a warning stand in the way?', hint: 'From SmartScreen, from macOS, or a file that Linux will not run.', out: 'yes', t: 'Let it through once', d: 'Windows: <b>More info</b>, then <b>Run anyway</b>. Mac: System Settings, Privacy &amp; Security, <b>Open Anyway</b>. Linux: <a href="#appimage">allow the file to run</a>. <a href="#smartscreen">Why it warns</a>.' },
     { q: 'Is its icon in the tray, or in the Dock?', hint: 'Closing the window only hides it.', out: 'yes', t: 'It is running already', d: 'Press the icon and the window comes back. To end the program, choose <b>Quit</b> in the menu of the icon.' },
-    { q: 'Is the system new enough?', hint: 'Windows 10, 64-bit, with Direct3D 11, or macOS 13.', out: 'no', t: 'There is no build for it', d: 'Windows 10 and 11 and macOS 13 and later are all there is. <a href="#linux">Linux</a> is not among them yet.' },
-    { q: 'On a Mac, is it the build for your chip?', hint: 'Apple menu, About This Mac. On Windows, answer yes.', out: 'no', t: 'Fetch the other one', d: 'A chip whose name starts with M takes Apple silicon, an Intel processor takes Intel. <a href="/download/">Both files</a>.' },
+    { q: 'Is the system new enough?', hint: 'Windows 10, 64-bit, with Direct3D 11, macOS 13, or Linux from Ubuntu 20.04 and Debian 12 on.', out: 'no', t: 'There is no build for it', d: 'Older systems lack what the window is drawn with. On an older Linux the <a href="#server">server without a window</a> may still run.' },
+    { q: 'On a Mac, is it the build for your chip?', hint: 'Apple menu, About This Mac. On another system, answer yes.', out: 'no', t: 'Fetch the other one', d: 'A chip whose name starts with M takes Apple silicon, an Intel processor takes Intel. <a href="/download/">Both files</a>.' },
   ], end: { t: 'Then we have to look at it', d: '<a href="#report">Write to us</a> with the version of your system and what you see.' } },
   { id: 'wont-download', t: 'It does not download', forks: [
     { q: 'Does its row say Paused?', hint: 'Or All paused, or Session paused.', out: 'yes', t: 'Start it again', d: '<b>Resume</b> in its menu. For all of them, <b>Resume all</b> in the tray menu. For the session, <b>Resume the session</b> under <kbd data-key="P">Ctrl+P</kbd>.' },
@@ -27,7 +27,7 @@ export const troubles: Trouble[] = [
     { q: 'Can others connect to you?', hint: 'Not sure? The next chart finds out.', out: 'no', t: 'Open the way in', d: 'Then more peers can reach you, and you have more of them to take pieces from. <a href="#no-way-in">Nobody connects to me</a>.' },
   ], end: { t: 'Check the units', d: 'Your provider counts bits, the list counts bytes. A line of 100 megabits brings 12.5 MB/s at most.' } },
   { id: 'no-way-in', t: 'Nobody connects to me', forks: [
-    { q: 'Did you refuse the firewall’s question?', hint: 'It comes once, at the first start.', out: 'yes', t: 'Allow it now', d: 'Windows Security, Firewall, <b>Allow an app through firewall</b>. On a Mac: System Settings, Network, Firewall.' },
+    { q: 'Did you refuse the firewall’s question?', hint: 'It comes once, at the first start.', out: 'yes', t: 'Allow it now', d: 'Windows Security, Firewall, <b>Allow an app through firewall</b>. On a Mac: System Settings, Network, Firewall. On Linux: <code>ufw</code> or <code>firewalld</code>, if you use one.' },
     { q: 'Does Status say Running?', hint: 'Settings, Network, Connection.', out: 'no', t: 'Take a free port', d: '<b>What to fix</b> says why the network did not start and has a button for this. It also keeps trying by itself.' },
     { q: 'Is a proxy set?', hint: 'Settings, Privacy, SOCKS5 proxy.', out: 'yes', t: 'The proxy closes the way in', d: 'While one is set, BoltTorrent does not ask the router for a port. You can still download.' },
     { q: 'Does Router’s answer say it forwards?', hint: 'Settings, Network, Finding peers.', out: 'no', t: 'Open the port yourself', d: 'Switch on <b>Open the port on the router (UPnP)</b>. If the router will not listen, forward the port in its own settings.' },
@@ -71,14 +71,14 @@ export const folder: [string, string][] = [
   ['torrents', 'A copy of each .torrent'],
   ['logs', 'Only if you let it write the log to a file'],
 ];
-export const paths = { windows: '%APPDATA%\\bolttorrent', mac: '~/Library/Application Support/BoltTorrent' };
+export const paths = { windows: '%APPDATA%\\bolttorrent', mac: '~/Library/Application Support/BoltTorrent', linux: '~/.local/share/bolttorrent' };
 
 /** What a report needs. ask goes into the outline that can be copied. */
 export const report: { t: string; d: string; ask: string }[] = [
   { t: 'What happened', d: 'What you did, what you expected, and what BoltTorrent did instead.', ask: 'What I did, what I expected, what happened instead:' },
   { t: 'How to make it happen again', d: 'The steps, if you know them. If it only happens sometimes, say how often.', ask: 'Steps to make it happen again, or how often it does:' },
   { t: 'The version', d: 'Settings, General, Updates. The first line of the log has it too.', ask: 'BoltTorrent version:' },
-  { t: 'The system', d: 'Windows: press <kbd>Win+R</kbd> and type <code>winver</code>. Mac: Apple menu, About This Mac.', ask: 'System and its version:' },
+  { t: 'The system', d: 'Windows: press <kbd>Win+R</kbd> and type <code>winver</code>. Mac: Apple menu, About This Mac. Linux: the distribution, and GNOME, KDE or another desktop.', ask: 'System and its version:' },
   { t: 'The look', d: 'Tablo or Classic, if it is about the window. A picture says more than a description.', ask: 'Tablo or Classic:' },
   { t: 'The log', d: '<kbd data-key="L">Ctrl+L</kbd> opens it, <b>Copy</b> takes the lines. The keys of your trackers are masked. Look for anything else private before you paste.', ask: 'Lines of the log around that moment (Ctrl+L, on a Mac Command+L):' },
 ];

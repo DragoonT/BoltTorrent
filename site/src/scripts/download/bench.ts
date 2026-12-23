@@ -100,7 +100,7 @@ addEventListener('drop', (e) => {
   const d = e.dataTransfer, fs = [...(d?.files ?? [])], here = bench.contains(e.target as Node); if (!fs.length && !here) return;
   e.preventDefault(); clearTimeout(off); over(false); show();
   if (!fs.length) return open(t('Nothing in it.'), t('That was a link or a piece of text. Drop the file itself, from your Downloads folder.'));
-  if ([...d!.items].some((i) => i.webkitGetAsEntry?.()?.isDirectory)) return open(t('That is a folder.'), t('Drop the file you downloaded, as it came: the installer, the .zip or the .dmg.'));
+  if ([...d!.items].some((i) => i.webkitGetAsEntry?.()?.isDirectory)) return open(t('That is a folder.'), t('Drop the file you downloaded, as it came: the installer, the .zip, the .dmg or the AppImage.'));
   read(best(fs), fs.length - 1);
 });
 addEventListener('paste', (e) => {

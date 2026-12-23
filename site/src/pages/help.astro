@@ -17,7 +17,7 @@ const begin = first.map((id) => all.find((q) => q.id === id)!);
     <h1 class="ink">Ask, or <br /><span class="hl lit">follow <br />the line.</span></h1>
     <div class="ink hp-ask" role="search">
       <label for="hp-words">What is the matter?</label>
-      <input id="hp-words" type="text" autocomplete="off" spellcheck="false" enterkeyhint="search" placeholder="mac, firewall, backup" />
+      <input id="hp-words" type="text" autocomplete="off" spellcheck="false" enterkeyhint="search" placeholder="linux, firewall, backup" />
       <p class="note" data-said data-live role="status">Or start with one of these.</p>
       <ul class="hp-found" data-found data-live>
         {begin.map((q) => <li><a href={`#${q.id}`}>{q.q}</a></li>)}
@@ -115,7 +115,7 @@ const begin = first.map((id) => all.find((q) => q.id === id)!);
       <h2>Your list lives in one folder.</h2>
       <p>With your settings, and apart from your downloads. An update does not touch it, and an uninstall leaves it alone.</p>
       <dl>
-        {([['windows', 'Windows'], ['mac', 'Mac']] as const).map(([os, t]) => <div data-os-row={os}><dt>{t}</dt><dd><code>{paths[os]}</code> <button type="button" class="more" data-copy={paths[os]} aria-label={`Copy the path on ${t}`}>Copy</button></dd></div>)}
+        {([['windows', 'Windows'], ['mac', 'Mac'], ['linux', 'Linux']] as const).map(([os, t]) => <div data-os-row={os}><dt>{t}</dt><dd><code>{paths[os]}</code> <button type="button" class="more" data-copy={paths[os]} aria-label={`Copy the path on ${t}`}>Copy</button></dd></div>)}
       </dl>
     </div>
     <ul class="hp-tree">
@@ -127,6 +127,7 @@ const begin = first.map((id) => all.find((q) => q.id === id)!);
       <div><dt>Move to another computer</dt><dd><b>Import settings…</b> there shows what will change and saves the present settings to a file first. New torrents come in stopped. Your downloads are not in the file: carry them over yourself.</dd></div>
       <div><dt>Remove it from Windows</dt><dd>Settings, Apps, BoltTorrent, or run the installer again. The folder stays unless you tick <b>Also delete my list and settings</b>. Then it goes to the Recycle Bin.</dd></div>
       <div><dt>Remove it from a Mac</dt><dd>Quit it with <kbd>⌘Q</kbd> and drag it from Applications to the Trash. The folder stays until you delete it.</dd></div>
+      <div><dt>Remove it from Linux</dt><dd>Delete the AppImage, or remove the package. The folder stays until you delete it.</dd></div>
     </dl>
   </div>
 </section>

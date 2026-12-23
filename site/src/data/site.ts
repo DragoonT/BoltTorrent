@@ -12,8 +12,8 @@ const day = new Date(release.released + 'T00:00:00Z');
 
 export const site = {
   name: 'BoltTorrent',
-  title: 'BoltTorrent: a fast torrent client for Windows and Mac',
-  description: 'A free torrent client for Windows and Mac, written in Rust. It brings your qBittorrent list over, has a compatible Web UI and no ads, account or telemetry.',
+  title: 'BoltTorrent: a fast torrent client for Windows, Mac and Linux',
+  description: 'A free torrent client for Windows, Mac and Linux, written in Rust. It brings your qBittorrent list over, has a compatible Web UI and no ads, account or telemetry.',
   repo,
   version: release.version,
   released: release.released,
@@ -28,13 +28,17 @@ export const site = {
   },
 };
 
-export type Build = { id: string; os: 'windows' | 'mac'; label: string; kind: string; note: string } & ReturnType<typeof file>;
+export type Build = { id: string; os: 'windows' | 'mac' | 'linux'; label: string; kind: string; note: string } & ReturnType<typeof file>;
 const build = (id: string, os: Build['os'], label: string, kind: string, note: string, name: string): Build => ({ id, os, label, kind, note, ...file(name) });
 export const builds = {
   setup: build('setup', 'windows', 'Windows', 'Installer', 'For your user only, no administrator rights', 'bolttorrent-setup.exe'),
   portable: build('portable', 'windows', 'Windows', 'Portable .zip', 'Unpack and run. You replace the files yourself when a version comes out', `bolttorrent-${release.version}-windows-x64.zip`),
   arm: build('arm', 'mac', 'Mac', 'Apple silicon', 'M-series chips, macOS 13 or later', 'bolttorrent-macos-arm64.dmg'),
   intel: build('intel', 'mac', 'Mac', 'Intel', 'Intel processors, macOS 13 or later', 'bolttorrent-macos-x86_64.dmg'),
+  appimage: build('appimage', 'linux', 'Linux', 'AppImage', 'One file for every distribution. Updates itself', 'bolttorrent-linux-x86_64.AppImage'),
+  appimageArm: build('appimageArm', 'linux', 'Linux', 'AppImage, ARM', 'The same for 64-bit ARM', 'bolttorrent-linux-arm64.AppImage'),
+  deb: build('deb', 'linux', 'Linux', '.deb', 'Debian, Ubuntu, Mint', 'bolttorrent-linux-x86_64.deb'),
+  rpm: build('rpm', 'linux', 'Linux', '.rpm', 'Fedora, RHEL, AlmaLinux', 'bolttorrent-linux-x86_64.rpm'),
 };
 
 /** The sheets of the manual, in the order of the index at the foot of each page. nav: it stands in the head too. */
@@ -50,5 +54,5 @@ export const sheets: Sheet[] = [
   { id: 'releases', href: '/releases/', t: 'Releases', d: 'What each version brought' },
   { id: 'help', href: '/help/', t: 'Help', d: 'First start, updates, answers', nav: true },
   { id: 'brand', href: '/brand/', t: 'Brand', d: 'The bolt, the name, the colours' },
-  { id: 'download', href: '/download/', t: 'Download', d: 'Installers, checksums, first start' },
+  { id: 'download', href: '/download/', t: 'Download', d: 'Every file, checksums, first start' },
 ];
