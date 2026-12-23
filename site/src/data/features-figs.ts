@@ -71,10 +71,10 @@ export const lines: Record<string, Line> = {
 
   'Search from the first minute, in the Internet Archive, with nothing to set up': { more: 'old films music books archive.org' },
   'Next episodes that download by themselves after one press on the first': { more: 'series shows season automatic auto download tv' },
-  'Search across Jackett and Prowlarr indexers': { see: [['search', '.rf-table > div > :nth-child(5)']], more: 'torznab engine find' },
+  'Search across Jackett and Prowlarr indexers': { see: [['search', '.rf-table > div > :nth-child(4)']], more: 'torznab engine find' },
   'Search plugins in qBittorrent’s format': { see: [['search', '.df > :nth-child(2)']], more: 'python nova engine' },
-  'RSS and Atom feeds with download rules, wildcards, regex and episode filters': { see: [['rss', '.rf-tabs > .rf-tab'], ['rules', '.rf-edit > :nth-child(5)']], more: 'series shows automatic auto download' },
-  'Import and export of rules in qBittorrent’s format': { see: [['rules', '.rf-list > :nth-child(n+4)']] },
+  'RSS and Atom feeds with download rules, wildcards, regex and episode filters': { see: [['rss', '.rf-tabs > .rf-tab'], ['rules', '.rf-edit > :nth-child(-n+3)']], more: 'series shows automatic auto download' },
+  'Import and export of rules in qBittorrent’s format': {},
   'Filters in the list such as size:>1gb, ratio:<1, added:<7d and tag:linux': { see: [['tablo', '.a-search']], more: 'search find query' },
 
   'BitTorrent v2 and hybrid torrents': { more: 'bep 52 btmh merkle' },
