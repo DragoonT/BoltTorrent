@@ -557,8 +557,8 @@ pub fn help(t: Term) -> Help {
             // but needs an administrator and shows what was deleted from the disk before.
             Some(if cfg!(windows) {
                 L(
-                    "Hardly needed on an SSD; useful on a nearly full disk. On a hard disk a big file can pause at the start: Windows first fills it with zeros up to the piece that came. Switched off, it doesn't.",
-                    "На SSD почти не нужно; на почти полном диске полезно. На жёстком диске большой файл поначалу может замирать: Windows сперва заполняет его нулями до пришедшего куска. Если выключить, этого не будет.",
+                    "Hardly needed on an SSD; useful on a nearly full disk. On a hard disk a big file can pause at the start: it is first filled with zeros up to the piece that came. Switched off, it doesn't.",
+                    "На SSD почти не нужно; на почти полном диске полезно. На жёстком диске большой файл поначалу может замирать: он сперва заполняется нулями до пришедшего куска. Если выключить, этого не будет.",
                 )
             } else {
                 L(
