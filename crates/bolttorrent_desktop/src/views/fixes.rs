@@ -2069,6 +2069,15 @@ mod tests {
         assert_eq!(loudest(&[]), None);
     }
 
+    /// All folders of one disk are one disk; a drive somebody plugged in goes by its place.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_disk_on_linux_is_where_it_is_mounted() {
+        assert_eq!(disk_of("/usr/share/a"), "/");
+        assert_eq!(disk_of("/usr/share/a"), disk_of("/usr/lib/b"));
+        assert_eq!(disk_of("/run/media/ann/My Stick/Films/New"), "/run/media/ann/My Stick");
+    }
+
     #[test]
     fn the_list_never_leaves_the_window() {
         // Tablo: under the badge, its right edge on the badge's.
