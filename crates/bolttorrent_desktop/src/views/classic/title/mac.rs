@@ -203,7 +203,7 @@ pub fn wire<V: 'static>(
     type T = Entity<ListView>;
     fn pause<V: 'static>(m: &M, paused: bool, cx: &mut Context<V>) {
         let targets = targets(m.read(cx), None).into_iter().filter(|t| if paused { pauses(t) } else { starts(t) });
-        let hashes = targets.map(|t| t.info_hash).collect();
+        let hashes = targets.map(|t| t.info_hash.clone()).collect();
         set_paused(m, hashes, paused, cx);
     }
     fn in_list(m: &M, list: &T, cx: &mut App, f: impl FnOnce(&mut ListView, &mut Context<ListView>)) {
