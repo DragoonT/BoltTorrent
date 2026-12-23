@@ -10,7 +10,6 @@ use anyhow::Context;
 use bitvec::{order::Msb0, slice::BitSlice, vec::BitVec};
 use parking_lot::{Mutex, RwLock};
 use rand::{RngExt, seq::IteratorRandom};
-use size_format::SizeFormatterBinary as SF;
 use tracing::{info, warn};
 
 use crate::{
@@ -20,6 +19,7 @@ use crate::{
     chunk_tracker::{ChunkTracker, compute_selected_pieces},
     file_info::FileInfo,
     file_ops::FileOps,
+    size_text::SizeText,
     type_aliases::{BF, FileStorage},
 };
 
@@ -615,9 +615,9 @@ impl TorrentStateInitializing {
         info!(
             torrent=?self.shared.id,
             "Initial check results: have {}, needed {}, total selected {}",
-            SF::new(hns.have_bytes),
-            SF::new(hns.needed_bytes),
-            SF::new(hns.selected_bytes)
+            SizeText(hns.have_bytes),
+            SizeText(hns.needed_bytes),
+            SizeText(hns.selected_bytes)
         );
 
         // Ensure file lengths are correct. While pieces wait for their check only the files with
