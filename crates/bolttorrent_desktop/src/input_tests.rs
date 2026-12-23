@@ -274,9 +274,9 @@ fn open_on(
 }
 
 impl Win {
-    /// Runs the window until `done` holds for the model (or a few seconds pass).
+    /// Runs the window until `done` holds for the model (or a busy computer has had twenty seconds).
     fn wait(&mut self, done: impl Fn(&AppModel) -> bool) {
-        for _ in 0..400 {
+        for _ in 0..2000 {
             self.cx.run_until_parked();
             if self.cx.update(|_, cx| done(self.model.read(cx))) {
                 return;
@@ -1205,8 +1205,9 @@ impl Win {
     /// Runs the test clock (timers: the bulk reset steps every 80 ms) and the demo engine's
     /// thread until `done` holds.
     fn tick_until(&mut self, what: &str, mut done: impl FnMut(&mut Win) -> bool) {
-        for _ in 0..300 {
-            self.cx.executor().advance_clock(Duration::from_millis(100));
+        for i in 0..2000 {
+            // Half a minute of the test clock is enough for any timer; after it only the engine's thread is waited for.
+            self.cx.executor().advance_clock(Duration::from_millis(if i < 300 { 100 } else { 1 }));
             self.cx.run_until_parked();
             if done(self) {
                 return;

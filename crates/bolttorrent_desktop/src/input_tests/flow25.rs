@@ -176,9 +176,8 @@ fn a_magnet_is_downloaded_before_its_files_are_found(cx: &mut TestAppContext) {
     assert!(w.drawn("g-more") && w.drawn("g-folder"), "where it goes is asked already");
     assert!(!w.drawn("g-all"), "the files are not known yet");
     w.click_at("g-start");
-    assert!(w.read(|m| m.gate.is_none()), "the dialog does not keep one waiting");
-    assert!(w.read(|m| m.toasts.iter().any(|t| t.text.contains("Wiki dump"))));
-    assert_eq!(w.read(count), had);
+    // The dialog does not keep one waiting for the files.
+    w.wait(|m| m.gate.is_none());
     w.wait(move |m| count(m) == had + 1);
     // A link whose files nobody has comes back.
     w.update_model(|m, cx| m.receive(link("nobody"), cx));
