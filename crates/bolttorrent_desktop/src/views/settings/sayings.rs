@@ -129,6 +129,7 @@ const SAYINGS: &[(&str, &str)] = &[
     ),
     ("set-dl-layout-row", "подпапка|без папки|не создавать папку|subfolder|no subfolder|content layout"),
     ("set-incomplete", "временная папка|незавершенные|недокачанное|temporary folder|incomplete"),
+    ("set-parts-folder", "части|куски|невыбранные файлы|невыбранных|unwanted|unselected|partfile|skipped files|parts"),
     ("set-incomplete-ext", "!qb|part|недокачанные файлы|incomplete extension"),
     ("set-preallocate", "выделять место|фрагментация|preallocate|pre-allocate|allocate"),
     ("set-dl-recheck", "проверка хеша|перепроверить|recheck|verify"),

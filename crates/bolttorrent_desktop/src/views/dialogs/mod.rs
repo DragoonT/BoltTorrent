@@ -1541,6 +1541,27 @@ fn folder_prompt(button: Option<&str>) -> PathPromptOptions {
     }
 }
 
+/// Asks where the folder for parts of files that are not chosen is now (issue #55), or for an
+/// empty one, and takes it.
+pub fn parts_folder_dialog(cx: &mut Context<AppModel>) {
+    let rx = cx.prompt_for_paths(folder_prompt(Some(L("Use this folder", "Взять эту папку"))));
+    let model = cx.entity();
+    cx.spawn(async move |_: WeakEntity<AppModel>, cx: &mut AsyncApp| {
+        let Some(dir) = picked_folder(rx, &model, cx).await else {
+            return;
+        };
+        model.update(cx, |m, cx| {
+            let call = m.backend().set_parts_folder(Some(dir));
+            let what = L(
+                "Couldn't change the folder for parts of files",
+                "Не удалось сменить папку для частей файлов",
+            );
+            m.act(what, call, cx).detach();
+        });
+    })
+    .detach();
+}
+
 /// A file name in `dir` not taken yet: "name.torrent", else "name (2).torrent", …
 fn free_name(dir: &std::path::Path, name: &str, taken: &mut HashSet<String>) -> PathBuf {
     let mut n = 1;

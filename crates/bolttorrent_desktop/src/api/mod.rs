@@ -354,6 +354,9 @@ pub trait Backend: Send + Sync + 'static {
     ) -> Call<()>;
     /// The ending of unfinished files (`.!qB` by default); the ones there are now are renamed.
     fn set_incomplete_suffix(&self, suffix: String) -> Call<()>;
+    /// Issue #55: the folder for parts of files that are not chosen, or None. Also where it is
+    /// now, when it was moved.
+    fn set_parts_folder(&self, folder: Option<String>) -> Call<()>;
     // ---- share limits, queue extras, rate-limit rules ----------------------------------------
     /// The share limit action, inactive seeding time, match all, the overall queue cap and the
     /// slow-torrent exemption.

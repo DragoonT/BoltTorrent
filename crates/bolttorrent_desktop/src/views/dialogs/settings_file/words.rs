@@ -298,6 +298,7 @@ fn needs(of: &FolderOf) -> String {
         FolderOf::Downloads => L("download folder", "папка загрузок"),
         FolderOf::Completed => L("finished downloads", "готовые загрузки"),
         FolderOf::Incomplete => L("unfinished downloads", "недокачанное"),
+        FolderOf::Parts => L("parts of unchosen files", "части невыбранных файлов"),
         FolderOf::CopyAdded => {
             L("copies of added .torrent files", "копии .torrent добавленных раздач")
         }

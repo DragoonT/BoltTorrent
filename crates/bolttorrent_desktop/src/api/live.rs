@@ -933,6 +933,10 @@ impl Backend for LiveBackend {
         self.call(async move |s| s.set_incomplete_suffix(suffix).await)
     }
 
+    fn set_parts_folder(&self, folder: Option<String>) -> Call<()> {
+        self.call(async move |s| s.set_parts_folder(folder).await)
+    }
+
     fn would_remove(&self, limits: ShareTry) -> Call<Vec<(String, bool)>> {
         self.call(async move |s| Ok(s.would_remove(&limits)))
     }
@@ -1223,6 +1227,7 @@ fn convert_snapshot(
             incomplete_ext: settings.incomplete_ext,
             incomplete_suffix: settings.incomplete_suffix.clone(),
             move_completed_files: settings.move_completed_files,
+            parts_folder: settings.parts_folder.as_ref().map(|p| p.display().to_string()),
             share: settings.share.clone(),
             rules: settings.rules.clone(),
             alt: settings.alt,
@@ -1238,6 +1243,7 @@ fn convert_snapshot(
         }),
         events_rev: s.events_rev,
         startup: s.startup.clone(),
+        parts_gone: s.parts_gone.clone(),
     }
 }
 

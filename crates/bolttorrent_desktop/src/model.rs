@@ -23,7 +23,7 @@ use crate::{
     },
     appearance::Appearance,
     format::{duration, speed},
-    i18n::{L, Lf, Lang, lang},
+    i18n::{L, Lf, Lang, count, lang},
     layout::{Column, Layout, Panel},
     miles::{Grown, Rank},
     prefs::{JournalCleared, JournalKey, LastOpen, Look, Prefs},
@@ -1254,6 +1254,7 @@ impl AppModel {
                     // It is back: the word of its loss is not true any more.
                     self.dismiss(id, cx);
                 }
+                self.tell_parts_gone(&s, cx);
                 self.drop_missing_targets(&s);
                 let was = self.merged();
                 if let Some(old) = self.snap.as_deref() {
@@ -3265,6 +3266,37 @@ impl AppModel {
 
     /// The toast of a lost adapter: Air waits for it, and «Выбрать адаптер» opens Settings →
     /// Network at the adapter's row.
+    /// The folder for parts of files that are not chosen is not there: one note for all the
+    /// torrents it touches, until it is back or another one is named.
+    fn tell_parts_gone(&mut self, s: &Snapshot, cx: &mut Context<Self>) {
+        let was = self.snap.as_deref().and_then(|o| o.parts_gone.as_ref());
+        if was == s.parts_gone.as_ref() {
+            return;
+        }
+        match &s.parts_gone {
+            Some(gone) => self.parts_note(gone, cx),
+            None => self.dismiss_topic("parts", cx),
+        }
+    }
+
+    fn parts_note(&mut self, gone: &crate::api::PartsGone, cx: &mut Context<Self>) {
+        let folder = gone.folder.display().to_string();
+        let (torrents, pieces) = (u64::from(gone.torrents), u64::from(gone.pieces));
+        let torrents = count(torrents, ["torrent", "torrents"], ["раздача", "раздачи", "раздач"]);
+        let pieces = count(pieces, ["piece", "pieces"], ["кусок", "куска", "кусков"]);
+        let text = Lf!(
+            "The folder for parts of unchosen files is missing: {folder} ({torrents}, {pieces}). Your files are whole. Show where it is now, or choose an empty one to download the parts again.",
+            "Нет папки для частей невыбранных файлов: {folder} ({torrents}, {pieces}). Ваши файлы целы. Покажите, где она теперь, или выберите пустую, и\u{a0}части скачаются заново.",
+        );
+        let pick = ToastAction {
+            label: L("Choose the folder…", "Выбрать папку…").to_owned(),
+            run: Rc::new(|_: &mut AppModel, cx: &mut Context<AppModel>| {
+                crate::views::dialogs::parts_folder_dialog(cx)
+            }),
+        };
+        self.toast_instead("parts", text, ToastTone::Error, None, Some(pick), cx);
+    }
+
     fn adapter_lost(&mut self, name: String, cx: &mut Context<Self>) {
         if !self.air_on() {
             return;
@@ -4079,6 +4111,11 @@ impl AppModel {
         // Not in "all": the toasts' own picture keeps its note, error and countdown.
         if which == "achievement" {
             self.demo_achievement_toasts(cx);
+        }
+        if which == "parts" {
+            let folder = self.snap.as_deref().and_then(|s| s.settings.incomplete_folder.clone());
+            let folder = folder.unwrap_or_default().into();
+            self.parts_note(&crate::api::PartsGone { folder, torrents: 48, pieces: 210 }, cx);
         }
         if which == "rank" {
             let list: Vec<Grown> = (self.snap.iter().flat_map(|s| &s.torrents))

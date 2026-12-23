@@ -11,6 +11,13 @@ items into the signed update file. -->
 
 ## Next
 
+### New
+
+- The folder of a torrent can hold only the files you chose. In **Settings → Downloads** name a folder for parts of
+  unchosen files: what BoltTorrent has to download of them goes there, a few megabytes instead of files that look like
+  whole ones. What such files have left in your folders moves there too. Choose a file later, and nothing of it is
+  downloaded twice. If the folder is gone, you are told once for all torrents, and your files go on seeding.
+
 ### Fixed
 
 - A file you did not choose can be missing or cut short, and the rest of the torrent is not checked for it any more: only

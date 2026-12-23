@@ -1222,6 +1222,7 @@ struct State {
     disks: full::Disks,
     log: Vec<EngineEvent>,
     events_rev: u64,
+    parts_gone: Option<crate::api::PartsGone>,
     days: Vec<DayTotal>,
     settings: EngineSettings,
     app: AppSettings,
@@ -1327,6 +1328,7 @@ impl State {
             disks: Default::default(),
             log: Vec::new(),
             events_rev: 1,
+            parts_gone: None,
             days: Vec::new(),
             settings: EngineSettings {
                 max_active_downloads: 3,
@@ -1373,6 +1375,7 @@ impl State {
                 incomplete_ext: true,
                 incomplete_suffix: ".!qB".into(),
                 move_completed_files: false,
+                parts_folder: None,
                 share: ShareSettings::default(),
                 rules: PeerRules::default(),
                 alt: AltSpeed::default(),
@@ -2388,6 +2391,7 @@ impl State {
                 disk: last(&self.hist.disk),
             }),
             events_rev: self.events_rev,
+            parts_gone: self.parts_gone.clone(),
             startup: (self.opts.scenario == Scenario::Loading && self.intake_link.is_up()).then(
                 || Startup {
                     step: StartupStep::Loading,
@@ -4286,6 +4290,14 @@ impl DemoBackend {
         s.emit();
     }
 
+    /// The folder for parts of files goes, or comes back (issue #55).
+    #[cfg(test)]
+    pub fn lose_parts(&self, gone: Option<crate::api::PartsGone>) {
+        let mut s = self.state.lock();
+        s.parts_gone = gone;
+        s.emit();
+    }
+
     /// The next call fails with `why`.
     #[cfg(test)]
     pub fn refuse_next(&self, why: &str) {
@@ -5930,6 +5942,16 @@ impl Backend for DemoBackend {
             let suffix = suffix.trim().to_owned();
             bolttorrent_core::disk::validate_incomplete_suffix(&suffix)?;
             s.settings.incomplete_suffix = suffix;
+            s.emit();
+            Ok(())
+        })
+    }
+
+    fn set_parts_folder(&self, folder: Option<String>) -> Call<()> {
+        self.now(|s| {
+            s.settings.parts_folder =
+                folder.map(|f| f.trim().to_owned()).filter(|f| !f.is_empty());
+            s.parts_gone = None;
             s.emit();
             Ok(())
         })

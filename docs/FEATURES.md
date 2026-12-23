@@ -61,6 +61,7 @@ A link to a file that is not a torrent (`.zip`, `.mp4`, an installer) downloads 
 - Sequential order, or first and last pieces first
 - Each file can be skipped or have a normal or high priority
 - Unfinished files can stay in a folder of their own and can have the ending `.!qB` or one of yours
+- Parts of files you did not choose can be kept in one folder of their own, so a torrent's folder has only your files
 - Finished downloads can move to another folder, all together or file by file as each is complete
 - Disk space can be reserved for whole files. Skipped files take no space
 - When a drive has less than 2 GB left, its downloads pause, and go on once there is room. The limit is yours to set

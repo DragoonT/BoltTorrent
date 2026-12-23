@@ -311,6 +311,48 @@ fn a_drive_that_is_away_is_told_beside_its_folder(cx: &mut TestAppContext) {
     assert!(!w.drawn("set-dl-dir-warn"));
 }
 
+/// Issue #55: the folder for parts of unchosen files is chosen in Downloads and taken back there.
+/// One that is not there is told once, in a note that stays and asks where it is.
+#[gpui_kit::test]
+fn the_folder_for_parts_is_chosen_and_asked_for_when_it_is_gone(cx: &mut TestAppContext) {
+    use crate::api::{Backend as _, PartsGone, demo::{DemoBackend, DemoOptions}};
+    for look in [Look::Classic, Look::Tablo] {
+        let demo = std::sync::Arc::new(DemoBackend::without_clock(DemoOptions::default()));
+        let mut w = super::open_on(cx, look, demo.clone(), Prefs::default(), StartOptions::default());
+        let folder = |w: &mut Win| {
+            w.cx.run_until_parked();
+            let now = futures::executor::block_on(demo.snapshot()).unwrap();
+            now.settings.parts_folder
+        };
+        w.section(SettingsSection::Downloads);
+        w.scroll_to("set-parts-folder-pick");
+        w.click_at("set-parts-folder-pick");
+        w.cx.simulate_path_prompt_response(|_| Some(vec!["D:\\Parts".into()]));
+        w.frames(3);
+        assert_eq!(folder(&mut w).as_deref(), Some("D:\\Parts"), "{look:?}");
+
+        let gone = PartsGone { folder: "D:\\Parts".into(), torrents: 48, pieces: 210 };
+        for _ in 0..2 {
+            demo.lose_parts(Some(gone.clone()));
+            w.tick_until("the note", |w| w.read(|m| m.toasts.iter().any(|t| t.text.contains("48"))));
+        }
+        let notes = w.read(|m| {
+            let about = |t: &&crate::model::Toast| t.text.contains("D:\\Parts");
+            m.toasts.iter().filter(about).map(|t| (t.id, t.ttl, t.text.clone())).collect::<Vec<_>>()
+        });
+        let [(id, ttl, text)] = &notes[..] else { panic!("{notes:?}") };
+        assert!(text.contains("48") && text.contains("210") && *ttl == 0, "{text}");
+        let id = *id;
+        w.update_model(|m, cx| m.run_toast_action(id, cx));
+        w.cx.simulate_path_prompt_response(|_| Some(vec!["E:\\Moved".into()]));
+        w.frames(3);
+        assert_eq!(folder(&mut w).as_deref(), Some("E:\\Moved"), "{look:?}");
+        w.tick_until("the note goes", |w| {
+            w.read(|m| m.toasts.iter().all(|t| !t.text.contains("D:\\Parts")))
+        });
+    }
+}
+
 /// While a proxy is set one line says what it turns off, and its button leads to it.
 #[gpui_kit::test]
 fn a_proxy_says_once_what_it_turns_off(cx: &mut TestAppContext) {

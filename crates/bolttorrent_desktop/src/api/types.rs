@@ -471,6 +471,9 @@ pub struct EngineSettings {
     pub incomplete_suffix: String,
     /// Each finished file leaves the folder for incomplete downloads at once.
     pub move_completed_files: bool,
+    /// Where parts of files that are not chosen are kept (issue #55). None = among the torrent's
+    /// files.
+    pub parts_folder: Option<String>,
     /// Share limit action, inactive seeding time, match all, overall queue cap, slow torrents.
     pub share: ShareSettings,
     /// Rate-limit rules, upload slots, outgoing connections of seeds, requests per peer.
@@ -563,7 +566,12 @@ pub struct Snapshot {
     /// The download session's start with its list: its step and how far it got (issue #12).
     /// None once the list is in and the checks the start found are over.
     pub startup: Option<Startup>,
+    /// The folder of `EngineSettings::parts_folder` is not there, and downloads have parts in it.
+    pub parts_gone: Option<PartsGone>,
 }
+
+/// The folder for parts of files left out is not there (issue #55).
+pub use bolttorrent_core::PartsGone;
 
 /// A start of the download session with its list, as the engine tells it.
 pub use bolttorrent_core::{Startup, StartupStep};
