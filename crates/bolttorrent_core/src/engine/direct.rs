@@ -366,7 +366,7 @@ impl Shared {
             names.map(|e| e.file_name().to_string_lossy().to_lowercase()).collect()
         })
         .await?;
-        let id = {
+        let (id, held) = {
             let mut list = self.directs.list.lock();
             ensure!(!list.iter().any(|d| d.url == looked.url), "This download is already in the list");
             let ours: HashSet<String> = (list.iter())
@@ -405,8 +405,10 @@ impl Shared {
                 display_name: None,
                 error: None,
             };
+            // Not begun by a tick before it is saved and told: it could be done before it was added.
+            let held = self.directs.hold(&id);
             if req.opts.add_to_top == Some(true) { list.insert(0, fresh) } else { list.push(fresh) }
-            id
+            (id, held)
         };
         let sh = self.clone();
         if let Err(e) = tokio::task::spawn_blocking(move || sh.directs.save()).await? {
@@ -414,6 +416,7 @@ impl Shared {
             return Err(e);
         }
         self.direct_event(EventKind::Added, &id, "Download added");
+        drop(held);
         self.run_directs();
         self.publish();
         Ok(id)
