@@ -358,32 +358,30 @@ pub fn wants_sender(s: &AppSettings, a: &Alerts) -> bool {
 /// Brings the sender's registration in line with the settings as they are now.
 pub fn sync_sender(state: &AppState) {
     let on = wants_sender(&state.settings.lock(), &state.alerts.get());
-    register_sender(state, on);
+    if !state.background && !cfg!(test) {
+        register_sender(state, on);
+    }
 }
 
+/// macOS knows the app by itself, and asks the user about the first notification.
+#[cfg(target_os = "macos")]
+fn register_sender(_: &AppState, _on: bool) {}
+
+#[cfg(target_os = "linux")]
 fn register_sender(state: &AppState, on: bool) {
-    // macOS knows the app by itself, and asks the user about the first notification.
-    if state.background || cfg!(test) || cfg!(target_os = "macos") {
-        return;
+    // A click on any of them brings the window up.
+    let events = state.events.clone();
+    crate::linux::toast::on_click(move || {
+        let _ = events.send(ServiceEvent::ShowRequested);
+    });
+    let icon = icon_file(state.engine.data_dir());
+    if on && std::fs::read(&icon).map_or(true, |b| b != ICON_PNG) {
+        let _ = std::fs::write(&icon, ICON_PNG);
     }
-    #[cfg(target_os = "linux")]
-    {
-        // A click on any of them brings the window up.
-        let events = state.events.clone();
-        crate::linux::toast::on_click(move || {
-            let _ = events.send(ServiceEvent::ShowRequested);
-        });
-        let icon = icon_file(state.engine.data_dir());
-        if on && std::fs::read(&icon).map_or(true, |b| b != ICON_PNG) {
-            let _ = std::fs::write(&icon, ICON_PNG);
-        }
-    }
-    #[cfg(windows)]
-    register_in_windows(state, on);
 }
 
 #[cfg(windows)]
-fn register_in_windows(state: &AppState, on: bool) {
+fn register_sender(state: &AppState, on: bool) {
     let root = crate::winint::Root::user();
     let icon = icon_file(state.engine.data_dir());
     // a picture from an older build is replaced

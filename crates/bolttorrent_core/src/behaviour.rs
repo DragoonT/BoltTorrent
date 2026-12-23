@@ -264,7 +264,9 @@ pub fn read_zone_identifier(file: &Path) -> Option<String> {
     Some(String::from_utf8_lossy(mark).into_owned())
 }
 
-#[cfg(not(any(windows, target_os = "macos")))]
+/// Linux checks no program for where it came from: it starts only what the user made executable,
+/// and a downloaded file is not. There is nothing to mark.
+#[cfg(target_os = "linux")]
 pub fn mark_of_the_web(_file: &Path, _source_url: Option<&str>) -> std::io::Result<()> {
     Ok(())
 }
@@ -293,7 +295,7 @@ pub(crate) fn copy_zone_identifier(from: &Path, to: &Path) {
     {
         tracing::debug!("No quarantine mark on {}: {e}", to.display());
     }
-    #[cfg(not(any(windows, target_os = "macos")))]
+    #[cfg(target_os = "linux")]
     let _ = (from, to);
 }
 
