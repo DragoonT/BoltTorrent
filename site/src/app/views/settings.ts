@@ -1,19 +1,19 @@
 // Settings over the window (views/settings/): the list of sections, the head of the open one, its page and what is on it.
-import { cx, each, ic, name, titleBar, when } from '../kit';
+import { cx, each, ic, meter, name, titleBar, when } from '../kit';
 import { torrents } from '../demo';
 import { details, frame, list } from '../tablo';
 
 const sections: [string, [string, string][]][] = [
   ['App', [['toggle-right', 'General'], ['palette', 'Appearance'], ['layout-dashboard', 'Layout'], ['bell', 'Notifications']]],
-  ['Transfers', [['download', 'Downloads'], ['gauge', 'Speed'], ['network', 'Connections']]],
-  ['Network', [['shield-check', 'Network'], ['spy', 'Privacy']]],
-  ['System', [['telescope', 'Search'], ['rss', 'RSS'], ['monitor-smartphone', 'Access'], ['wrench', 'Advanced']]],
+  ['Transfers', [['download', 'Downloads'], ['gauge', 'Speed'], ['arrow-up-down', 'Queue and seeding']]],
+  ['Internet', [['network', 'Network'], ['spy', 'Privacy'], ['monitor-smartphone', 'Remote access']]],
+  ['More', [['telescope', 'Search'], ['rss', 'RSS'], ['wrench', 'Advanced']]],
 ];
 interface Page { icon: string; t: string; sub: string; body: string; parts?: string[]; aside?: string; thumb: number }
 const settings = ({ icon, t, sub, body, parts = [], aside, thumb }: Page) => {
   const item = ([i, label]: [string, string]) => `<span ${cx('sg-item', label === t && 'sg-on')}>${ic(i, 16, label === t)}<span>${label}</span></span>`;
   return `${frame(list(), details(torrents[0]), titleBar({ gear: true }))}<div class="sg-over"><div class="sg-card"><div class="sg-nav"><div class="sg-top"><span class="sg-h">Settings</span>
-<span class="sg-find">${ic('search')}Find a setting</span><span class="sg-item changed">${ic('user-pen')}<span>Changed by you</span><b>23</b></span></div>
+<span class="sg-find">${ic('search')}Find a setting</span><span class="sg-item changed">${ic('user-pen')}<span>Changed by you</span><b>24</b></span></div>
 <div class="sg-list">${each(sections, ([g, of]) => `<span class="sg-caps">${g.toUpperCase()}</span>${each(of, item)}`)}</div><div class="sg-foot">${item(['keyboard', 'Shortcuts'])}</div></div>
 <div class="sg-pane"><div class="sg-head"><i>${ic(icon, 20)}</i><span><b>${t}</b><span>${sub}</span></span><i class="x">${ic('close')}</i></div>
 <div ${cx('sg-body', aside && 'wide')}><div class="sg-page">${body}</div><div class="sg-aside">${aside ?? `<span class="sg-toc">On this page</span><div class="sg-parts">${each(parts, (p, i) => `<span ${cx(!i && 'sg-on')}>${p}</span>`)}</div>`}</div><i class="sg-thumb" style="height:${thumb}px"></i></div></div></div></div>`;
@@ -22,52 +22,52 @@ const settings = ({ icon, t, sub, body, parts = [], aside, thumb }: Page) => {
 /** A group of a page: its heading over one card of rows */
 const group = (icon: string, t: string, about: string, rows: string[]) => `<div class="sg-group"><span class="sg-gh">${ic(icon)}${t}</span>${when(about, `<span class="sg-about">${about}</span>`)}<div class="sg-rows">${rows.join('')}</div></div>`;
 /** A row: `sub` hangs on the switch above it, `off` when that switch is off; `changed` has the dot, `help` the question mark */
-interface Row { t: string; s?: string; c?: string; lead?: string; under?: string; sub?: boolean; off?: boolean; slim?: boolean; changed?: boolean; help?: boolean }
-const row = (r: Row) => `<div ${cx('sg-row', r.sub && 'sub', r.off && 'off', r.slim && 'slim')}>${when(r.lead, r.lead ?? '')}<span class="tx"><span class="t">${r.t}${when(r.changed, '<i></i>')}${when(r.help, ic('circle-question-mark'))}</span>${when(r.s, `<span class="s">${r.s}</span>`)}${when(r.under, r.under ?? '')}</span>${when(r.c, `<span class="c">${r.c}</span>`)}</div>`;
+interface Row { t: string; s?: string; c?: string; lead?: string; under?: string; sub?: boolean; off?: boolean; slim?: boolean; narrow?: boolean; changed?: boolean; help?: boolean }
+const row = (r: Row) => `<div ${cx('sg-row', r.sub && 'sub', r.off && 'off', r.slim && 'slim', r.narrow && 'narrow')}>${when(r.lead, r.lead ?? '')}<span class="tx"><span class="t">${r.t}${when(r.changed, '<i></i>')}${when(r.help, ic('circle-question-mark'))}</span>${when(r.s, `<span class="s">${r.s}</span>`)}${when(r.under, r.under ?? '')}</span>${when(r.c, `<span class="c">${r.c}</span>`)}</div>`;
 const sw = (on: boolean) => `<i ${cx('sg-switch', on && 'sg-on')}></i>`;
 const button = (t: string, icon = '') => `<span class="sg-btn">${when(icon, ic(icon))}${t}</span>`;
 const box = (t: string, { w = 156, unit = '', ph = false } = {}) => `<span ${cx('sg-box', ph && 'ph')} style="width:${w}px"><span>${t}</span>${when(unit, `<small>${unit}</small>`)}</span>`;
-const folder = (path: string) => `<span class="sg-path"><span ${cx(!path && 'none')}>${ic('folder')}${path || 'Not chosen'}</span>${button('Browse…')}</span>`;
+const folder = (path: string) => `<span class="sg-path"><span ${cx(!path && 'none')}>${ic('folder')}${path || 'Not chosen'}</span>${button('Choose folder…')}</span>`;
 
+const segs = (names: string[], on: string) => `<span class="sg-seg">${each(names, (t) => `<span ${cx(t === on && 'sg-on')}>${t}</span>`)}</span>`;
+const note = (t: string) => `<span class="sg-note">${ic('info')}<span>${t}</span></span>`;
 export const access = () => settings({
-  icon: 'monitor-smartphone', t: 'Access', sub: 'Control BoltTorrent from other programs and a browser', thumb: 147.2,
-  parts: ['Web UI', 'Sign-in', 'Security', 'Programs on this computer', 'Dynamic DNS', 'qBittorrent on another computer'],
+  icon: 'monitor-smartphone', t: 'Remote access', sub: 'Control BoltTorrent from a phone, a browser or other programs', thumb: 144,
+  parts: ['Web UI', 'Sign-in', 'Security', 'Programs on this computer', 'Dynamic DNS', 'qBittorrent on another<br />computer'],
   body: group('globe', 'Web UI', 'Control BoltTorrent from a browser, a phone or programs made for qBittorrent: VueTorrent, Sonarr, Radarr', [
-    row({ t: 'Turn on the Web UI', s: "The same page and WebAPI as qBittorrent's.", changed: true, help: true, c: sw(true) }),
-    row({ t: 'Status', s: 'Listening on 0.0.0.0:8080, [::]:8080. Address: http://127.0.0.1:8080/', c: button('Open Web UI', 'external-link'), under: `<span class="sg-warn">${ic('triangle-alert')}<span>It listens on the network without HTTPS: the password and the session cookie travel in plain text. Turn on HTTPS, or choose 127.0.0.1 to keep it on this computer.</span></span>` }),
-    row({ t: 'Listen on', s: '127.0.0.1: this computer only.', c: `<span class="sg-pick">All addresses${ic('chevron-down', 12)}</span>` }),
-    row({ t: 'Web UI port', s: 'From 1024 to 65535; 8080 in qBittorrent.', c: box('8080') }),
-    row({ t: 'Use HTTPS', s: "A certificate and its key in PEM files (for example from Let's Encrypt).", help: true, c: sw(false) }),
-    row({ t: 'Certificate', s: 'Path to the .pem or .crt file.', sub: true, off: true, c: box('C:\\certs\\fullchain.pem', { w: 334.4, ph: true }) }),
-    row({ t: 'Key', s: 'Path to the private key file.', sub: true, off: true, c: box('C:\\certs\\privkey.pem', { w: 334.4, ph: true }) }),
-    row({ t: 'Forward the port on the router', s: 'UPnP / NAT-PMP, while port forwarding is on in Network.', help: true, c: sw(false) }),
+    row({ t: 'Turn on the Web UI', s: "The same page and WebAPI as qBittorrent's", changed: true, help: true, c: sw(true) }),
+    row({ t: 'Status', s: 'Running. On this computer: http://127.0.0.1:8080/', c: button('Open Web UI', 'external-link'), under: note('From a phone on the same network: http://192.168.1.20:8080/') + `<span class="sg-copy">${button('Copy the address', 'copy')}</span>` + note("The password goes without encryption. That is fine at home, but don't open this port to the internet without HTTPS.") }),
+    row({ t: 'Who can connect', s: 'A phone needs “Any device”. One address: only over that network.', c: `<span class="sg-pick">Any device${ic('chevron-down', 12)}</span>`, narrow: true }),
+    row({ t: 'Web UI port', s: 'From 1024 to 65535. qBittorrent usually has 8080', c: box('8080') }),
+    row({ t: 'Use HTTPS', s: "A certificate and its key in PEM files (for example from Let's Encrypt)", help: true, c: sw(false) }),
+    row({ t: 'Certificate', s: 'Path to the .pem or .crt file', sub: true, off: true, c: box('C:\\certs\\fullchain.pem', { w: 334.4, ph: true }) }),
+    row({ t: 'Key', s: 'Path to the private key file', sub: true, off: true, c: box('C:\\certs\\privkey.pem', { w: 334.4, ph: true }) }),
   ]),
 });
 
 export const downloads = () => settings({
-  icon: 'download', t: 'Downloads', sub: 'Save folders, disk space, adding, categories, watch folders', thumb: 124.8,
-  parts: ['Folders and disk space', 'When adding', 'Moving from qBittorrent', 'Categories', 'Watched folders', 'Where the files go', 'While downloading', 'Copies and checks', 'Removing', 'Torrent management'],
+  icon: 'download', t: 'Downloads', sub: 'Save folders, disk space, adding, categories, watch folders', thumb: 122,
+  parts: ['Folders and disk space', 'After downloading', 'When adding', 'Categories', 'Watched folders', 'Layout and skipped files', 'While downloading', 'Copies and checks', 'Removing', 'Torrent management'],
   body: group('hard-drive', 'Folders and disk space', 'Where downloads are kept and what happens when the disk fills up', [
-    row({ t: 'Download folder', s: 'New downloads are saved here unless their category has a folder of its own.', c: folder('D:\\Downloads') }),
-    row({ t: 'Remember last download folder', s: 'Reuse the last folder you chose in Add Torrent and Add Links. Turning this off forgets the saved folder.', lead: `<i class="sg-check">${ic('check', 12)}</i>` }),
-    row({ t: 'Move finished downloads to', s: 'Off: files stay where they were downloaded.', c: folder('') }),
-    row({ t: 'Low disk space guard', s: 'Pauses downloads when their drive has less free space than the minimum.', c: sw(true) }),
-    row({ t: 'Minimum free space', s: 'Downloads resume by themselves once 1 GB more than the minimum is free.', sub: true, c: box('2', { unit: 'GB' }) }),
-  ]) + group('square-plus', 'When adding', 'What happens when you open a .torrent file or a magnet link', [
-    row({ t: 'Show the add dialog', s: 'Off: a .torrent you open or drop is added at once with the settings on this page.', c: sw(true) }),
-    row({ t: 'Add paused', s: 'A new download waits until you start it. Also for watch folders, links and the local API.', c: sw(false) }),
-  ]),
+    row({ t: 'Download folder', s: 'New downloads are saved here unless their category has a folder of its own', c: folder('D:\\Downloads') }),
+    row({ t: 'Remember folder', s: 'A new torrent is offered the folder you chose last time. Off: the download folder.', c: sw(true) }),
+    row({ t: 'Move finished downloads to', s: 'Off: files stay where they were downloaded', c: folder('') }),
+    row({ t: 'Low disk space guard', s: 'Pauses downloads when their drive has less free space than the minimum', c: sw(true) }),
+    row({ t: 'Minimum free space', s: 'Downloads resume by themselves once 1 GB more than the minimum is free', sub: true, c: box('2', { unit: 'GB' }) }),
+  ]) + group('power', 'After downloading', 'What the computer and BoltTorrent do once the whole queue is downloaded', [
+    row({ t: 'When downloads finish', s: 'Works once, then goes back to “Do nothing”. You get a minute to cancel. Downloads you paused yourself are not waited for.', c: segs(['Do nothing', 'Sleep', 'Shut down', 'Quit BoltTorrent'], 'Do nothing') }),
+  ]) + group('square-plus', 'When adding', '', []),
 });
 
 /** Keys as caps: "Ctrl+O / Ctrl+N" is two chords */
 const chord = (keys: string) => `<span class="sg-keys">${keys.split(' / ').map((alt) => alt.split('+').map((k) => `<kbd>${k}</kbd>`).join('<i>+</i>')).join('<b>/</b>')}</span>`;
 const keys = (rows: [string, string][]) => rows.map(([k, t]) => row({ t, slim: true, c: chord(k) }));
 export const shortcuts = () => settings({
-  icon: 'keyboard', t: 'Shortcuts', sub: 'Keyboard shortcuts across navigation, queue, and speed chart', thumb: 222.4,
+  icon: 'keyboard', t: 'Shortcuts', sub: 'Keyboard shortcuts across navigation, queue, and speed chart', thumb: 204,
   parts: ['Windows and search', 'Adding', 'The list', 'Torrents', 'Download queue', 'View and speed chart'],
-  body: group('app-window', 'Windows and search', '', keys([['Ctrl+P', 'Command palette'], ['Ctrl+1 / 2 / 3', 'Tabs of the window, in their order'], ['Ctrl+F', 'Filter the list'], ['Ctrl+K', 'Search for torrents'], ['Ctrl+R', 'RSS feeds and rules'],
-    ['Ctrl+L', 'App log'], ['Ctrl+Shift+E', 'Event journal'], ['Ctrl+,', 'Settings'], ['Ctrl+Shift+M', 'Mini window'], ['Ctrl+Alt+L', 'Lock the window'], ['Esc', 'Close a panel or a dialog']]))
-    + group('square-plus', 'Adding', '', keys([['Ctrl+O / Ctrl+N', 'Add a .torrent file'], ['Ctrl+V', 'Paste a magnet or http link'], ['Ctrl+Shift+O', 'Add several links'], ['Ctrl+Shift+N', 'Create a .torrent']])),
+  body: group('app-window', 'Windows and search', '', keys([['Ctrl+P', 'Command palette'], ['Ctrl+1 / 2', 'Tabs of the window, in their order'], ['Ctrl+F', 'Filter the list'], ['Ctrl+K', 'Find torrents'], ['Ctrl+R', 'RSS feeds and rules'],
+    ['Ctrl+L', 'Technical log'], ['Ctrl+Shift+E', 'Event log'], ['Ctrl+,', 'Settings'], ['Ctrl+Shift+M', 'Mini window'], ['Ctrl+Alt+L', 'Lock the window'], ['F1 / ?', 'The shortcuts that work here'], ['Esc', 'Close a panel or a dialog']]))
+    + group('square-plus', 'Adding', '', keys([['Ctrl+O / Ctrl+N', 'Add a torrent or a link'], ['Ctrl+V', 'Paste a magnet or http link'], ['Ctrl+Shift+O', 'Add several links'], ['Ctrl+Shift+N', 'Create a .torrent']])),
 });
 
 /** The colours of the themes on their tiles (theme.rs), the same by day and by night: window, tile, line, text, quiet text, accent, its ink, and three more */
@@ -83,16 +83,16 @@ const tile = ([t, colours]: [string, string], i: number) => `<span ${cx('sg-them
 const look = (t: string, line: string, on: boolean, pic: string) => `<span ${cx('sg-look', on && 'sg-on')}><span ${cx('pic', !on && 'old')}>${pic}</span><span><b>${t}</b><span>${line}</span></span>${when(on, badge)}</span>`;
 /** Blocks of a small drawing: left, top, width, height and what each is */
 const blocks = (list: string) => each(list.split(';').map((b) => b.trim().split(' ')), ([x, y, w, h, c]) => `<i class="sg-p-${c}" style="left:${x}px;top:${y}px;width:${w}px;height:${h}px"></i>`);
-const theme = (on: string) => `<span class="sg-seg">${each(['Match Windows', 'Dark', 'Light'], (t) => `<span ${cx(t === on && 'sg-on')}>${t}</span>`)}</span>`;
+const theme = (on: string) => segs(['Match Windows', 'Dark', 'Light'], on);
 const bySide = (light: string, dark: string) => `<span class="by-light">${light}</span><span class="by-dark">${dark}</span>`;
 
-const small: [string, string, string, string][] = [['Blender Open Movies 4K', '230 GB uploaded · 5 peers', '3.6×', ''], ['Ubuntu 24.04.1 Desktop amd64', '70.8 GB uploaded · 4 peers', '12×', '316 KB/s'], ['MIT 18.01 Calculus lectures, 2024', '32.8 GB uploaded · 3 peers', '1.4×', '1.0 MB/s'],
-  ['Arch Linux 2026.12.01', '1.9 GB uploaded · 2 peers', '1.2×', '84 KB/s'], ['Sintel 4K', '14.2 GB uploaded · 6 peers', '2.7×', '640 KB/s'], ['Fedora Workstation 43', '5.1 GB uploaded · 2 peers', '2.2×', '210 KB/s'], ['LibriVox audiobooks, 2025', '3.4 GB uploaded · 1 peer', '0.8×', '48 KB/s']];
-const preview = () => `<div class="sg-mini"><div class="bar">${name()}<span class="tabs"><span class="sg-on">${ic('arrow-up-down', 12)}Torrents <small>8</small></span><span>${ic('chart-column', 12)}</span></span><i></i></div>
-<div class="tiles"><span><b>Upload</b><span class="f"><b>4.9</b>MB/s</span><span class="bars">${each([5, 7, 6, 9, 8, 6, 7, 10, 9, 7, 6, 8, 9, 7, 5, 6, 8, 9, 10, 8, 7, 6, 7, 9], (h, i) => `<i ${cx(i === 18 && 'sg-on')} style="height:${h * 2}px"></i>`)}</span></span><span><b>Copies</b><span class="f"><b>1.4</b>×</span></span></div>
-<div class="rows">${each(small, ([n, l, r, v], i) => `<div ${cx(!i && 'sg-on')}>${ic('circle-arrow-up', 12)}<span class="n"><b>${n}</b><span>${l}</span></span><span class="r">${r}</span>${v ? `<span class="v">${v}</span>` : '<span class="p">Paused</span>'}</div>`)}</div></div>`;
+const small: [name: string, line: string, v: string][] = [['Arch Linux 2026.12.01', '856 MB of 1.3 GB', '↓ 4.4 MB/s'], ['OpenStreetMap, Europe', '880 MB of 3.9 GB', '↓ 1.8 MB/s'], ['Kdenlive lessons', '446 MB of 6.2 GB', '↓ 1.3 MB/s'], ['Godot 4.5, demo projects', 'downloaded', '↑ 270 KB/s'], ['Sintel 4K', 'downloaded', '↑ 802 KB/s'], ['Freesound, nature sounds', '378 MB of 922 MB', '']];
+const preview = () => `<div class="sg-mini"><div class="bar">${name()}<span class="tabs"><span class="sg-on">${ic('arrow-up-down', 12)}Torrents <small>3</small></span><span>${ic('chart-column', 12)}</span></span><i></i></div>
+<div class="tiles"><span><b>Download</b><span class="f"><b>7.5</b>MB/s</span><span class="bars">${each([5, 7, 6, 9, 8, 6, 7, 10, 9, 7, 6, 8, 9, 7, 5, 6, 8, 9, 10, 8, 7, 6, 7, 9], (h, i) => `<i ${cx(i === 18 && 'sg-on')} style="height:${h * 2}px"></i>`)}</span></span><span><b>Queue</b><span class="f"><b>28</b>min</span>${meter(.16, 4)}</span></div>
+<div class="line"><span class="sg-on">All 7</span><span>Active 5</span><b>${ic('plus', 12)}Add</b></div>
+<div class="rows">${each(small, ([n, l, v], i) => `<div ${cx(!i && 'sg-on')}>${v ? ic(`circle-arrow-${v[0] === '↓' ? 'down' : 'up'}`, 12, true) : ic('circle-pause', 12)}<span class="n"><b>${n}</b><span>${l}</span></span><span class="v">${v}</span></div>`)}</div></div>`;
 export const appearance = () => settings({
-  icon: 'palette', t: 'Appearance', sub: 'Window look, themes, accent, fonts, text size and density', thumb: 283.2,
+  icon: 'palette', t: 'Appearance', sub: 'Window look, themes, accent, fonts, text size and density', thumb: 282,
   body: `<div class="sg-often"><span>Often needed:</span>${each(['Text size', 'Density', 'Font', 'Motion'], (t) => `<b>${t}</b>`)}</div>
 <div class="sg-group"><span class="sg-gh">${ic('layout-list')}Window look</span><div class="sg-looks">${look('Tablo', 'Big figures and tiles', true, blocks('7 7 46 22 tile;12 18 18 6 ink;57 7 21 22 tile;82 7 21 22 tile;7 35 96 7 bar;85 37 14 3 k;7 46 96 7 bar;7 57 96 7 bar'))}${look('Classic', 'A table, as in qBittorrent', false, blocks('0 0 110 9 soft;4 12 40 6 ink;0 21 26 47 soft;30 25 74 6 sel;30 25 2 6 k;30 35 74 6 bar;30 45 74 6 bar;30 55 74 6 bar'))}</div></div>
 ${group('sun-moon', 'Theme', '', [row({ t: 'Light or dark', changed: true, c: bySide(theme('Light'), theme('Dark')) }), `<div class="sg-themes">${each(themes, (of, i) => `<div class="h">${i ? 'Light' : 'Dark'}<span class="${i ? 'by-light' : 'by-dark'}"><i>on screen</i></span></div><div class="g">${each(of, tile)}</div>`)}</div>`])}

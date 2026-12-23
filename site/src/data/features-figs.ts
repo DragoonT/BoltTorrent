@@ -61,7 +61,7 @@ export const lines: Record<string, Line> = {
   'Files opened read-only, and nothing is ever downloaded there': { see: [['gatevpn', '.gt-ways > :nth-child(2)']] },
   'A health page: the adapter, the port, incoming peers, trackers, the last day by the hour': { more: 'status' },
 
-  'Your list comes over from qBittorrent in one go': { see: [['downloads', '.sg-parts > :nth-child(3)']], more: 'import migrate move switch', to: { href: '/from-qbittorrent/', t: 'From qBittorrent' } },
+  'Your list comes over from qBittorrent in one go': { more: 'import migrate move switch', to: { href: '/from-qbittorrent/', t: 'From qBittorrent' } },
   'Web UI and WebAPI v2 compatible with qBittorrent, with HTTPS and login': { see: [['access', '.sg-rows > :nth-child(2)']], more: 'browser remote password' },
   'Works with VueTorrent, Sonarr, Radarr, Prowlarr and phone apps': { see: [['access', '.sg-group:first-child > .sg-gh, .sg-group:first-child > .sg-about']], more: 'lidarr arr android ios mobile' },
   'A remote qBittorrent on a server, a NAS or a seedbox on a page of its own': { see: [['remote', '.rq-name, .rq-at']], more: 'connect' },
