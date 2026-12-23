@@ -4,7 +4,7 @@
 ![BoltTorrent 2.8: at home everywhere](../media/releases/2.8.0/cover.svg)
 
 BoltTorrent now runs on Linux, and on a home server without a window. A long list is ready much sooner, too: in our test
-3,170 torrents were all seeding half a minute after a start, where 2.7 took 16 minutes.
+all 3,170 torrents were running half a minute after a start, where 2.7 took 16 minutes.
 
 <table>
 <tr>
@@ -12,7 +12,7 @@ BoltTorrent now runs on Linux, and on a home server without a window. A long lis
 <td width="50%" valign="top">{{film server | The window closes into its own progress bar, which becomes the light on a small server. A browser and a phone show the same list, and a tap on the phone changes both}}<br><b>On a home server.</b> No window, only a Docker image or a plain program that you manage from the browser. Sonarr and Radarr connect to it as to qBittorrent. With 1,000 torrents it takes 130 MB of memory: <a href="../SERVER.md">how to run it</a>.</td>
 </tr>
 <tr>
-<td valign="top">{{film start | A wall of 3,170 lines, one for each torrent. In 2.7 they light three a second, in 2.8 in waves, a wave from each drive, and all are lit after half a minute}}<br><b>A long list is ready at once.</b> Each drive opens its own torrents, and none of them waits for the slowest. A full check begins only when the rest of the list is loaded.</td>
+<td valign="top">{{film start | The list closes until each of its 3,170 torrents is one line. In 2.7 they light three a second, and the clock stops at 16:03. In 2.8 a wave goes out from each drive, and all are lit at 0:32}}<br><b>A long list is ready at once.</b> Each drive opens its own torrents, and none of them waits for the slowest. A full check begins only when the rest of the list is loaded.</td>
 <td valign="top">{{film back | A peer lets go and the speed drops. The tab counts down, the peer is called and comes back with its speed. After a restart the same peers are there again}}<br><b>Good peers come back.</b> A peer that gave you something and dropped off is called again after 10 seconds, a minute, 5 minutes, then more and more rarely for a day. No tracker has to name it. It works while seeding, and right after a restart.</td>
 </tr>
 <tr>
@@ -29,7 +29,7 @@ BoltTorrent now runs on Linux, and on a home server without a window. A long lis
 
 <div align="right">
 
-{{open more | More peers for a slow download. It looks for them by itself | Five downloads share 15 MB/s, a line at 3 MB/s for each. One stays under it, looks for more peers and comes up to the line.}}
+{{open more | More peers for a slow download. It looks for them by itself | Five walls of peers under a line at 3 MB/s, five downloads that share 15 MB/s. One has a single peer. New ones drop into the hole and bring it up to the line, and the five are one full bar.}}
 With a limit of 15 MB/s and five downloads, each has a share of 3 MB/s. One that stays below its share calls the peers it knows and asks the DHT. Its trackers are asked no sooner than they allow. If nothing comes of it, the next search waits longer, up to 15 minutes.
 
 {{shut}}
@@ -71,8 +71,8 @@ Classic's **Trackers** tab is a table, and a click on a title sorts it. A tracke
 
 <div align="right">
 
-{{open lighter | A lighter program. 86 MB where it was 119 | Every second a flash runs over the whole list. In 2.8 only the cell that changed lights up, and the bar of the processor sinks.}}
-On Windows the installer went from 62 to 47 MB. A window in which nothing happens takes about a third of the processor time it took, and next to none in the tray. Our list of 3,170 torrents took about a quarter of a processor core at rest, and takes 6 to 10 % of one now.
+{{open lighter | A lighter program. 86 MB where it was 119 | The window breaks into 119 megabytes, 33 fall out, and 86 close up. In 2.7 the whole list lights up every second, in 2.8 one number, and the processor's columns sink from 29 to 8 percent.}}
+On Windows the installer went from 65 to 49 MB. A window in which nothing happens takes about a third of the processor time it took, and next to none in the tray. Our list of 3,170 torrents took about a quarter of a processor core at rest, and takes 6 to 10 % of one now.
 
 {{shut}}
 {{open vpn | The right VPN on Linux. It asks before it seeds through another | The tag tun0 drops from the VPN at home and is caught by the one at work. A gate shuts, seeding stops and asks. The VPN at home is back, takes the tag, and seeding goes on.}}
