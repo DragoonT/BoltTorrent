@@ -154,7 +154,7 @@ Yes. It is a general-purpose client for a file-transfer protocol. Share what you
 </div></details>
 </div>
 
-[Every feature](docs/FEATURES.md) · [Seeding through a VPN](docs/VPN.md) · [Installing, updating, recovering](docs/INSTALL.md) · [Web UI and API](docs/WEB-API.md) · [Build it yourself](docs/BUILDING.md)
+[Every feature](docs/FEATURES.md) · [Seeding through a VPN](docs/VPN.md) · [Installing, updating, recovering](docs/INSTALL.md) · [Web UI and API](docs/WEB-API.md) · [On a home server](docs/SERVER.md) · [Build it yourself](docs/BUILDING.md)
 
 Built on [rqbit](https://github.com/ikatson/rqbit), GPUI and GPUI Kit; the credits are in [NOTICE](NOTICE).
 

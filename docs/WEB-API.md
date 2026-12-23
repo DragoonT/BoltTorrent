@@ -8,6 +8,8 @@
   [what BoltTorrent adds to it](#what-bolttorrent-adds-to-the-webapi), or [the local HTTP API](#the-local-http-api)
 - **See a qBittorrent on another computer** in BoltTorrent's window: [a remote qBittorrent](#a-remote-qbittorrent)
 
+For a computer without a screen there is [the server](SERVER.md): the same Web UI, and no window behind it.
+
 Both the Web UI and the local API are off until you switch them on, in **Settings → Remote access**.
 
 ## Switch on the Web UI

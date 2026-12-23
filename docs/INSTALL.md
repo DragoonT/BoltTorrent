@@ -72,6 +72,9 @@ sudo apt install ./bolttorrent-linux-x86_64.deb      # Debian, Ubuntu
 sudo dnf install ./bolttorrent-linux-x86_64.rpm      # Fedora, RHEL
 ```
 
+**On a server without a desktop** you want another program, `bolttorrent-server`, or the image for Docker:
+[BoltTorrent on a home server](SERVER.md).
+
 **The archive.** Unpack it and run `./install.sh`. It puts BoltTorrent into `~/.local` for you alone, without administrator rights;
 `sudo ./install.sh --system` puts it into `/usr/local` for everybody. `bin/bolttorrent` in the unpacked folder also runs as it is.
 
@@ -235,6 +238,7 @@ bolttorrent.exe [file.torrent | magnet link]…   adds them to the open BoltTorr
   --minimized            starts minimized, or in the tray
   --config <file>        uses another config.toml
   --do <task>            add, magnet, create, search, rss, pause-all, resume-all or quit
+  --server               no window, only the Web UI (docs/SERVER.md)
   --help                 everything else
 ```
 
