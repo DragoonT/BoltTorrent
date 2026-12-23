@@ -27,7 +27,7 @@ use crate::{
 };
 
 /// The ending of a small file while it is written.
-pub(super) const UNFINISHED: &str = ".new";
+pub(in crate::engine) const UNFINISHED: &str = ".new";
 
 /// A deletion under way, in `drops/<hash>.json` of the data folder.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -87,7 +87,7 @@ pub(in crate::engine) fn is_whole(side: &Path, kept: &KeptEnds) -> bool {
 /// Copies what is kept of `from` into a new small file `side`, on the drive before it takes the
 /// name. `length` is the file's in the torrent: an unfinished one may be shorter, and what it
 /// does not have was never downloaded.
-pub(super) fn write_side(
+pub(in crate::engine) fn write_side(
     from: &Path,
     side: &Path,
     kept: &KeptEnds,
@@ -214,10 +214,13 @@ impl Record {
                     && !deleted.contains_key(&index)
                     && !out.lost.contains(&index)
             };
+            // It was finished without a piece it lacks for want of a file left out (issue #54), and
+            // it still is.
+            let is_whole = |p| has(after, p) || seed.finished_unix.is_some() && !has(before, p);
             out.complete = Some(
                 (0..layout.files.len())
                     .filter(|&i| !layout.files[i].attrs.padding && chosen(i))
-                    .all(|i| layout.pieces_of_file(i).all(|p| has(after, p))),
+                    .all(|i| layout.pieces_of_file(i).all(is_whole)),
             );
         }
         out.have = after;

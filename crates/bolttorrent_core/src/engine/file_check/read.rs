@@ -74,6 +74,13 @@ impl Reader {
         let mut at = HashMap::new();
         let (mut refused, mut stamps) = (HashMap::new(), HashMap::new());
         for file in meta.files.iter().filter(|f| files.contains(&f.index)) {
+            if let Some((part, _)) = seed.part_of(file.index) {
+                // Left out, its parts in a folder of their own (issue #55).
+                if part.is_file() {
+                    at.insert(file.index, part);
+                }
+                continue;
+            }
             let rel: PathBuf = file.path.iter().collect();
             let endings = (seed.kind == Kind::Intake && !meta.deleted.contains_key(&file.index))
                 .then_some(&meta.endings);
@@ -90,14 +97,16 @@ impl Reader {
                 }
             }
         }
-        let kept = meta.deleted.iter().map(|(index, gone)| (*index, gone.kept));
+        let deleted = meta.deleted.iter().map(|(index, gone)| (*index, gone.kept));
+        let kept = deleted.chain(parts::kept_apart(seed));
         let check = ReadOnlyCheck::new(bytes, seed.name_rules(), |index, _| at.get(&index).cloned())?
             .kept(kept);
         let lengths = files
             .into_iter()
             .map(|i| {
                 // What is kept of a deleted file is no file of the person's.
-                let there = (!meta.deleted.contains_key(&i)).then(|| check.length_on_disk(i));
+                let is_small = meta.deleted.contains_key(&i) || seed.part_of(i).is_some();
+                let there = (!is_small).then(|| check.length_on_disk(i));
                 (i, there.flatten())
             })
             .collect();

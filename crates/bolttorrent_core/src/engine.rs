@@ -94,6 +94,7 @@ mod extras;
 mod i2p_api;
 mod qb_disk;
 mod paths;
+mod parts;
 pub use paths::InUse;
 /// A torrent on its way into its session: its look at the disk, then its place in the session.
 mod attach;
@@ -523,6 +524,8 @@ struct Shared {
     file_checks: file_check::FileChecks,
     /// Issue #46: files from http(s) links. Its locks are held alone, `live` before `list`.
     directs: direct::Directs,
+    /// Issue #55: the folder for parts of files left out (`parts.rs`).
+    parts: parts::PartsState,
 }
 
 mod limits_api;
@@ -697,9 +700,11 @@ impl Engine {
             kept: Mutex::new(Vec::new()),
             file_checks: Default::default(),
             directs,
+            parts: Default::default(),
         });
         undo::sweep(&shared.data_dir, |hash| shared.seed(hash).is_ok());
         shared.recover_drops();
+        shared.recover_parts();
         for recovery in moves::journal::recover_all(&shared) {
             if start_network {
                 shared.recoveries.lock().push(recovery);
@@ -4118,6 +4123,7 @@ impl Shared {
                 }
             }
         }
+        self.give_parts_a_place(&mut seed, &meta, &source.bytes);
         {
             let mut store = self.store.lock();
             let queue_before: Vec<u32> = store.seeds.iter().map(|s| s.queue_pos).collect();
@@ -4391,6 +4397,7 @@ impl Shared {
                     .get(&seed.info_hash)
                     .is_some_and(|folder| *folder == seed.folder),
             absent_files: absent.as_ref().map(|a| a.files.clone()),
+            no_place_for: self.no_place_for(seed),
             verify_on_upload,
             saved_bitfield_unchecked: hand_made,
             ..Default::default()
@@ -4770,14 +4777,21 @@ impl Shared {
 
     /// Changes the files a download fetches. Call with `op_lock` held.
     async fn select_files(&self, hash: &str, mut files: Vec<usize>) -> anyhow::Result<()> {
-        let back = self.deleted_among(hash, &files);
-        if back.is_empty() {
+        let (back, parts) = (self.deleted_among(hash, &files), self.parts_among(hash, &files));
+        // Files left out now may leave parts for the folder for them (issue #55).
+        self.parts_due(hash);
+        if back.is_empty() && parts.is_empty() {
             return self.select_files_there(hash, files).await;
         }
-        // Issue #34: deleted from the disk before, these download again.
         self.ensure_not_moving(hash)?;
         self.metainfo(hash)?.validate_selection(&mut files)?;
-        self.bring_back(hash, &back).await?;
+        if !back.is_empty() {
+            // Issue #34: deleted from the disk before, these download again.
+            self.bring_back(hash, &back).await?;
+        }
+        if !parts.is_empty() {
+            self.out_of_parts(hash, &parts).await?;
+        }
         let chosen = self.select_files_there(hash, files).await;
         self.back_to_session(hash).await;
         chosen
@@ -5475,6 +5489,7 @@ impl Shared {
         self.publish();
         self.start_recoveries();
         self.start_pending_moves();
+        self.look_after_parts();
         self.let_go_of_old();
         self.start_share_removals();
         self.start_scrapes();
@@ -6380,6 +6395,7 @@ impl Shared {
                 .as_ref()
                 .map_or(0, |(_, list)| list.len()),
             startup,
+            parts_gone: self.parts_gone(),
         }
     }
 }

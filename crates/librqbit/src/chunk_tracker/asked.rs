@@ -35,7 +35,7 @@ impl ChunkTracker {
         if self.is_piece_have(piece) || self.is_unread(piece) || self.is_held(piece) {
             return true;
         }
-        if self.selected[id] && !self.queue_pieces[id] {
+        if self.selected[id] && !self.queue_pieces[id] && !self.is_barred(id) {
             return false;
         }
         self.queue_pieces.set(id, false);

@@ -134,7 +134,21 @@ impl ChunkTracker {
         self.borders
             .whole
             .iter()
-            .any(|p| self.selected[*p as usize] && !self.have.as_slice()[*p as usize])
+            .map(|p| *p as usize)
+            .any(|p| self.selected[p] && !self.have.as_slice()[p] && !self.is_barred(p))
+    }
+
+    /// Issue #55: nobody is asked for these pieces until the torrent is started anew: a file they
+    /// lie in cannot be written now. Those that are here are here, and one that is needed is.
+    pub(crate) fn bar(&mut self, pieces: crate::type_aliases::BF) {
+        for piece in pieces.iter_ones() {
+            self.queue_pieces.set(piece, false);
+        }
+        self.barred = pieces.any().then_some(pieces);
+    }
+
+    pub(crate) fn is_barred(&self, piece: usize) -> bool {
+        self.barred.as_ref().is_some_and(|b| b.get(piece).is_some_and(|b| *b))
     }
 
     /// How many chosen pieces are such ones.
@@ -268,6 +282,19 @@ mod tests {
         assert!(!ct.is_finished());
         assert_eq!(ct.per_file_have_bytes()[0], PIECE * 2);
         assert_eq!(ct.hns, ct.calc_hns());
+    }
+
+    #[test]
+    fn a_barred_piece_is_asked_of_nobody() {
+        let (mut ct, files) = tracker(&[0, 1], &[0]);
+        ct.bar(bits(&ct.lengths, &[2]));
+        assert!(!ct.queue_pieces[2] && !ct.is_finished(), "it is needed all the same");
+        ct.mark_piece_broken_if_not_have(piece(&ct, 2));
+        ct.queue_missing_pieces();
+        ct.update_only_files(&files, &[0, 1].into()).unwrap();
+        assert!(!ct.queue_pieces[2] && ct.queue_pieces[3]);
+        ct.set_borders(Vouched::from([(2, vec![0])]), &files, |i| i == 0);
+        assert!(!ct.wants_borders(), "nor is it waited for");
     }
 
     #[test]

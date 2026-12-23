@@ -356,6 +356,12 @@ pub struct AddTorrentOptions {
     /// without reading; if one turned up, it waits for a slot and reads as ever.
     #[serde(default)]
     pub absent_files: Option<Vec<usize>>,
+
+    /// BoltTorrent (issue #55): files left out that cannot be written now (by index): the drive
+    /// their parts are kept on is away. The pieces they lie in are asked of nobody until the torrent
+    /// is added again.
+    #[serde(default)]
+    pub no_place_for: Vec<usize>,
     /// BoltTorrent (issue #21): take the saved bitfield without reading the files first, and
     /// hash each claimed piece the first time anything of it is to be uploaded (to a peer or a
     /// local stream); a piece that fails is never sent, loses its `have` bit and is reported
@@ -2115,6 +2121,7 @@ impl Session {
                     } else {
                         opts.initial_peers.unwrap_or_default()
                     },
+                    no_place_for: opts.no_place_for.clone(),
                     #[cfg(feature = "disable-upload")]
                     _disable_upload: self._disable_upload,
                 },

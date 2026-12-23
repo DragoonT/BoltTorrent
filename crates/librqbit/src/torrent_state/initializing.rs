@@ -833,6 +833,15 @@ impl TorrentStateInitializing {
         if let Some(unread) = unread {
             chunk_tracker.hold_unread(unread);
         }
+        if !self.shared.options.no_place_for.is_empty() {
+            let mut barred = no_pieces(lengths);
+            for index in &self.shared.options.no_place_for {
+                if let Some(file) = self.metadata.file_infos.get(*index) {
+                    barred[file.piece_range_usize()].fill(true);
+                }
+            }
+            chunk_tracker.bar(barred);
+        }
         chunk_tracker.set_borders(vouched, &self.metadata.file_infos, |i| left_out.is_chosen(i));
         let waits = chunk_tracker.unread().is_some();
 

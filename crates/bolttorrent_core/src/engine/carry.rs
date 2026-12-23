@@ -280,6 +280,7 @@ impl Returning {
             seed.renames.clear();
             seed.high_files.clear();
             seed.deleted_files.clear();
+            seed.parts = None;
             seed.queue_pos = 0;
         }
         if !seed.deleted_files.is_empty() {
@@ -295,6 +296,13 @@ impl Returning {
         }
         let known: BTreeSet<usize> = meta.files.iter().map(|f| f.index).collect();
         seed.high_files.retain(|i| known.contains(i));
+        seed.parts = seed.parts.take().filter(|p| p.folder.is_absolute());
+        let rules = seed.name_rules();
+        if let Some(parts) = &mut seed.parts {
+            // The bytes it says a small file has are those of this torrent, or it says nothing.
+            let layout = TorrentLayout::of(torrent.clone().into(), rules)?;
+            parts.files.retain(|i, ends| known.contains(i) && *ends == layout.kept_ends(*i));
+        }
         for (index, path) in &seed.renames {
             ensure!(
                 known.contains(index)

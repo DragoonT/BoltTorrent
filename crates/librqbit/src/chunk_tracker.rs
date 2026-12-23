@@ -67,6 +67,10 @@ pub struct ChunkTracker {
 
     // BoltTorrent (issue #54): the pieces we lack for want of bytes of files left out (`borders.rs`).
     borders: borders::Borders,
+
+    // BoltTorrent (issue #55): the pieces nobody is asked for, because there is no place to write
+    // them to now. None when every piece has one.
+    barred: Option<BF>,
 }
 
 #[derive(Default, Debug, PartialEq, Eq, Clone, Copy)]
@@ -211,6 +215,7 @@ impl ChunkTracker {
             unread: None,
             held: None,
             borders: borders::Borders::default(),
+            barred: None,
         };
         ct.recalculate_per_file_bytes(file_infos);
         ct.hns = ct.calc_hns();
@@ -334,7 +339,8 @@ impl ChunkTracker {
             return;
         }
         debug!("marking piece={} as broken", index);
-        self.queue_pieces.set(index.get() as usize, true);
+        let is_barred = self.is_barred(index.get_usize());
+        self.queue_pieces.set(index.get() as usize, !is_barred);
         if let Some(s) = self.chunk_status.get_mut(self.lengths.chunk_range(index)) {
             s.fill(false);
         }
@@ -358,7 +364,8 @@ impl ChunkTracker {
         }
         if self.selected[id] {
             self.hns.needed_bytes += len;
-            self.queue_pieces.set(id, true);
+            let is_barred = self.is_barred(id);
+            self.queue_pieces.set(id, !is_barred);
         }
         for (slot, fi) in self.per_file_bytes.iter_mut().zip(file_infos.iter()) {
             if fi.piece_range.contains(&index.get()) {

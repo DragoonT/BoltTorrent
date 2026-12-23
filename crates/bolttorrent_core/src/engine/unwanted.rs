@@ -8,14 +8,14 @@
 //! What BoltTorrent made at the files' own places is then a second copy. It is deleted only when it
 //! is surely ours (its name is that of an unfinished file, and it was made after the download came
 //! into the list) and surely of no worth (every piece the download has of it is whole with the
-//! other copy too, read just now). Anything else stays where it is. Nothing in `.unwanted` is
+//! other copy too, read just now, and there is nothing else in it). Anything else stays where it is. Nothing in `.unwanted` is
 //! moved, renamed or deleted: qBittorrent may still have the torrent.
 //!
 //! A file left out that is chosen takes its place out of that folder, whole pieces and all.
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use librqbit::{ReadOnlyCheck, TorrentLayout};
+use librqbit::{KeptEnds, ReadOnlyCheck, TorrentLayout};
 
 use super::{moves::journal::Stamp, *};
 use crate::{
@@ -26,6 +26,10 @@ use crate::{
 /// A file at its own place with more pieces than this was once chosen here: it is left alone, and
 /// so many are not read for it at a start.
 const MAX_PIECES: usize = 64;
+
+/// A second copy longer than this is looked into only when it takes no room for it: there is
+/// little to read then.
+const MAX_READ: u64 = 64 * 1024 * 1024;
 
 /// What was found in `.unwanted`.
 #[derive(Debug)]
@@ -84,6 +88,7 @@ fn candidates(seed: &Seed, meta: &Metainfo, endings: &Endings) -> Vec<Candidate>
         if f.length == 0
             || chosen(f.index)
             || meta.deleted.contains_key(&f.index)
+            || seed.part_of(f.index).is_some()
             || outside(&f.path).is_some()
         {
             continue;
@@ -113,11 +118,14 @@ fn candidates(seed: &Seed, meta: &Metainfo, endings: &Endings) -> Vec<Candidate>
     out
 }
 
-/// It was made after the download came into the list, and has the name of an unfinished file.
-fn is_ours(copy: &Path, own: &Path, seed: &Seed) -> bool {
+/// It was made after the download came into the list, has the name of an unfinished file and
+/// nothing in it but the `ends` of the pieces it shares.
+fn is_ours(copy: &Path, own: &Path, seed: &Seed, ends: &KeptEnds, length: u64) -> bool {
     let made = |path: &Path| std::fs::metadata(path).and_then(|m| m.created()).ok();
     copy != own
         && matches!((made(copy), made(&seed.torrent_file)), (Some(copy), Some(ours)) if copy >= ours)
+        && (length <= MAX_READ || parts::is_hollow(copy, ends))
+        && parts::has_only_ends(copy, ends, length, MAX_READ.max(length))
 }
 
 /// Looks into `.unwanted` for the files left out of a download that has not been looked at so.
@@ -193,10 +201,16 @@ pub(super) fn look_for(
         let f = meta.files.iter().find(|f| f.index == c.index);
         f.map(|f| full(&seed.folder, &f.path)).unwrap_or_default()
     };
-    candidates.retain(|c| match &c.copy {
-        None => true,
-        Some(copy) => gains(c) || is_ours(copy, &own(c), seed),
-    });
+    let ours: BTreeSet<usize> = candidates
+        .iter()
+        .filter(|c| {
+            let ends = layout.kept_ends(c.index);
+            let length = layout.files.get(c.index).map_or(0, |f| f.len);
+            c.copy.as_ref().is_some_and(|copy| is_ours(copy, &own(c), seed, &ends, length))
+        })
+        .map(|c| c.index)
+        .collect();
+    candidates.retain(|c| c.copy.is_none() || gains(c) || ours.contains(&c.index));
     let mut have = had.clone();
     for piece in candidates.iter().flat_map(|c| pieces_of(c.index)) {
         put(&mut have, piece, whole.get(&piece) == Some(&true));
@@ -204,8 +218,7 @@ pub(super) fn look_for(
     done.gained = (0..layout.pieces).filter(|p| has(&have, *p) && !has(&had, *p)).count();
     done.have = (have != had).then_some(have);
     for c in &candidates {
-        if let Some(copy) = &c.copy
-            && is_ours(copy, &own(c), seed)
+        if let Some(copy) = c.copy.as_ref().filter(|_| ours.contains(&c.index))
             && let Some(stamp) = Stamp::at(copy)?
         {
             done.copies.push((c.index, copy.clone(), stamp));
@@ -224,6 +237,9 @@ fn read_with(
     aside: &[Candidate],
 ) -> anyhow::Result<ReadOnlyCheck> {
     let place = |index: usize| -> Option<PathBuf> {
+        if let Some((part, _)) = seed.part_of(index) {
+            return Some(part);
+        }
         let file = meta.files.iter().find(|f| f.index == index)?;
         let path = aside
             .iter()
@@ -232,7 +248,8 @@ fn read_with(
         crate::disk::names_of(&path, endings).into_iter().find(|p| p.is_file())
     };
     let check = ReadOnlyCheck::new(bytes.clone(), seed.name_rules(), |index, _| place(index))?;
-    Ok(check.kept(meta.deleted.iter().map(|(index, d)| (*index, d.kept))))
+    let deleted = meta.deleted.iter().map(|(index, d)| (*index, d.kept));
+    Ok(check.kept(deleted.chain(parts::kept_apart(seed))))
 }
 
 impl Aside {

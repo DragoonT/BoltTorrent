@@ -159,6 +159,13 @@ async fn a_second_copy_goes_only_when_it_is_ours_and_of_no_worth() {
     assert_eq!(found.have.as_deref(), Some(&[0b1100_0111, 0b1100_0000][..]));
     assert_eq!(found.copies.len(), 1);
 
+    // Something else is in it: whatever that is, it stays.
+    let mut more = good.clone();
+    more[25_000] = 1;
+    fs::write(&copy, more).unwrap();
+    let found = case.look().unwrap();
+    assert!(found.gained == 1 && found.copies.is_empty());
+
     // Under its own name it may be anybody's: it stays, whichever is read.
     fs::remove_file(&copy).unwrap();
     let whole = case.put("b.bin", &vec![0; 50_000]);

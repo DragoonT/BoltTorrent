@@ -128,6 +128,8 @@ pub(crate) struct ManagedTorrentOptions {
     pub allow_overwrite: bool,
     pub output_folder: PathBuf,
     pub initial_peers: Vec<SocketAddr>,
+    /// `AddTorrentOptions::no_place_for`.
+    pub no_place_for: Vec<usize>,
     #[cfg(feature = "disable-upload")]
     pub _disable_upload: bool,
 }

@@ -470,14 +470,19 @@ impl Shared {
                 );
             }
             let kept = still_deleted(&s, &mut meta, &folder, &mut spots);
-            let by_index: HashMap<usize, PathBuf> = spots
+            let mut by_index: HashMap<usize, PathBuf> = spots
                 .iter()
                 .filter_map(|s| Some((s.index, s.path.clone()?)))
                 .collect();
+            // Files left out, their parts in a folder of their own (issue #55).
+            for (index, _) in parts::kept_apart(&s) {
+                by_index.extend(s.part_of(index).map(|(path, _)| (index, path)));
+            }
             let check = ReadOnlyCheck::new(bytes, NameRules::Utf8, |index, _| {
                 by_index.get(&index).cloned()
             })?
-            .kept(kept);
+            .kept(kept)
+            .kept(parts::kept_apart(&s));
             Ok::<_, anyhow::Error>((meta, folder, spots, check, renames))
         })
         .await

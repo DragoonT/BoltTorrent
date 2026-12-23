@@ -189,6 +189,7 @@ impl PieceTracker {
             if self.chunks.is_piece_have(piece)
                 || self.chunks.is_unread(piece)
                 || self.chunks.is_held(piece)
+                || self.chunks.is_barred(piece.get_usize())
                 || !(req.peer_has_piece)(piece)
             {
                 continue;

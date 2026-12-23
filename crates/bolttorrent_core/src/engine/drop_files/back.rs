@@ -77,12 +77,31 @@ fn is_back(file: &Entry, endings: &Endings, side: &Path, length: u64) -> anyhow:
     Ok(true)
 }
 
-/// Makes the file at `to` out of what is kept of it. The rest of it is a hole.
-fn rebuild(side: &Path, to: &Path, kept: &KeptEnds, length: u64) -> anyhow::Result<()> {
-    let mut name = side.as_os_str().to_owned();
+/// `path` is the whole file the kept ends in `side` are of.
+pub(in crate::engine) fn is_same_file(
+    path: &Path,
+    side: &Path,
+    kept: &KeptEnds,
+    length: u64,
+) -> bool {
+    std::fs::metadata(path).is_ok_and(|m| m.is_file() && m.len() == length)
+        && same_ends(path, side, kept, length).unwrap_or(false)
+}
+
+/// Makes the file at `to` out of what is kept of it in `side`. The rest of it is a hole. It is put
+/// together under the name of `at` with another ending, on the drive of `to`.
+pub(in crate::engine) fn rebuild(
+    side: &Path,
+    at: &Path,
+    to: &Path,
+    kept: &KeptEnds,
+    length: u64,
+) -> anyhow::Result<()> {
+    let mut name = at.as_os_str().to_owned();
     name.push(record::UNFINISHED);
     let unfinished = PathBuf::from(name);
     let made = (|| {
+        std::fs::create_dir_all(unfinished.parent().context("bug: no parent")?)?;
         let _ = std::fs::remove_file(&unfinished);
         let mut src = File::open(side)?;
         let mut dst = OpenOptions::new()
@@ -138,7 +157,7 @@ fn build(
                 } else {
                     own
                 };
-                rebuild(&side, &to, &file.kept, length)?;
+                rebuild(&side, &side, &to, &file.kept, length)?;
                 made.push(Made {
                     path: to,
                     folder: file.folder.clone(),

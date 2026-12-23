@@ -35,7 +35,10 @@ use record::{Entry, Record};
 
 mod back;
 mod record;
-pub(super) use record::{has_unread, is_whole as is_kept_whole, saved_pieces, side_of as kept_file};
+pub(super) use back::{is_same_file, rebuild};
+pub(super) use record::{
+    UNFINISHED, has_unread, is_whole as is_kept_whole, saved_pieces, side_of as kept_file, write_side,
+};
 
 /// The event of files deleted while their torrent stays begins with this; their number follows.
 pub(super) const FILES_DELETED: &str = "Files deleted from the disk";
@@ -342,6 +345,9 @@ impl Plan {
             .map(|f| (f.index, f.kept))
             .chain(self.seed.deleted_files.iter().map(|(i, k)| (*i, *k)))
             .collect();
+        // Those of files left out are in a folder of their own (issue #55).
+        let apart: BTreeMap<usize, KeptEnds> =
+            parts::kept_apart(&self.seed).filter(|(i, _)| !kept.contains_key(i)).collect();
         let check = ReadOnlyCheck::new(
             self.torrent.clone(),
             self.seed.name_rules(),
@@ -349,12 +355,16 @@ impl Plan {
                 if kept.contains_key(&index) {
                     return Some(side(index));
                 }
+                if apart.contains_key(&index) {
+                    return self.seed.part_of(index).map(|(path, _)| path);
+                }
                 let file = self.meta.files.iter().find(|f| f.index == index)?;
                 let path = self.seed.file_folder(index).join(file.path.iter().collect::<PathBuf>());
                 crate::disk::names_of(&path, &self.meta.endings).into_iter().find(|p| p.is_file())
             },
         )?
-        .kept(kept.clone());
+        .kept(kept.clone())
+        .kept(apart.clone());
         let pieces: Vec<u32> = pieces.into_iter().collect();
         let whole = check.check_pieces(&pieces)?;
         ensure!(
@@ -565,7 +575,7 @@ impl Shared {
     /// Takes the download out of its session, all its files closed, and returns the pieces it
     /// had at the end when its session knew them. Its saved pieces stay. Call with `op_lock`
     /// held.
-    async fn take_out(
+    pub(super) async fn take_out(
         &self,
         session: &Arc<Session>,
         handle: &Arc<ManagedTorrent>,
@@ -690,7 +700,7 @@ impl Shared {
     }
 
     /// The torrent's files as the record of it has them now.
-    fn refresh_metainfo(&self, seed: &Seed) {
+    pub(super) fn refresh_metainfo(&self, seed: &Seed) {
         match read_seed_metainfo(seed) {
             Ok((_, meta)) => {
                 self.metadata.lock().insert(seed.info_hash.clone(), Arc::new(meta));
@@ -766,6 +776,7 @@ impl Shared {
     /// stay on the disk (deleting them takes that along), and so does what a deletion that was
     /// cut off made.
     pub(super) fn forget_deleted_files(&self, seed: &Seed, files_go: bool) {
+        self.forget_parts(seed);
         let left = self.drops.lock().remove(&seed.info_hash).is_some();
         if left && let Ok(Some(record)) = record::read(&self.data_dir, &seed.info_hash) {
             record.forget(&self.data_dir);
@@ -824,4 +835,4 @@ impl Engine {
 
 #[cfg(test)]
 #[path = "drop_files_tests.rs"]
-mod tests;
+pub(super) mod tests;

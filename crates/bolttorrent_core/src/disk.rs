@@ -332,6 +332,15 @@ pub(crate) fn kept_path(info_hash: &str, index: usize) -> Vec<String> {
     vec![KEPT_FOLDER.to_owned(), format!("{hash}-{index}.kept")]
 }
 
+/// Where the parts of file `index`, left out of torrent `info_hash`, are in the folder for them
+/// (issue #55, `Seed::part_of`): a folder for each torrent, a small file for each of its files.
+pub(crate) fn part_path(folder: &Path, info_hash: &str, index: usize) -> PathBuf {
+    folder.join(info_hash).join(format!("{index}{PART_EXT}"))
+}
+
+/// The ending of those small files.
+pub(crate) const PART_EXT: &str = ".part";
+
 /// Puts the small file of what is kept in the place of each file deleted from the disk
 /// (`Seed::deleted_files`): from here on that is the file of the torrent there. `meta.deleted`
 /// keeps its own path.
@@ -391,6 +400,9 @@ struct Place {
     /// Deleted from the disk (issue #34): `rel` has only these ends of it. It has one name
     /// whatever the option for unfinished files, and no pass over the files touches it.
     kept: Option<KeptEnds>,
+    /// `kept`, for a file left out: its parts are in the folder for them (issue #55), and one that
+    /// is not there takes nothing from the others.
+    apart: bool,
     /// Where the storage found or created it; None until then.
     on_disk: Option<PathBuf>,
     /// It got its full size on disk, so it must not become sparse.
@@ -457,29 +469,47 @@ pub(crate) struct DiskLayout {
 }
 
 impl DiskLayout {
+    #[cfg(test)]
     pub(crate) fn new(
         folder: &Path,
         meta: &Metainfo,
         preallocate: bool,
         incomplete_ext: bool,
     ) -> Arc<Self> {
+        Self::with_parts(folder, meta, |_| None, preallocate, incomplete_ext)
+    }
+
+    /// `part_of`: `Seed::part_of`.
+    fn with_parts(
+        folder: &Path,
+        meta: &Metainfo,
+        part_of: impl Fn(usize) -> Option<(PathBuf, KeptEnds)>,
+        preallocate: bool,
+        incomplete_ext: bool,
+    ) -> Arc<Self> {
         let count = meta.files.iter().map(|f| f.index + 1).max().unwrap_or(0);
         let mut places: Vec<Option<Place>> = (0..count).map(|_| None).collect();
+        let mut kept = BTreeMap::new();
         for file in &meta.files {
-            places[file.index] = Some(Place {
+            let mut place = Place {
                 folder: folder.to_owned(),
                 rel: file.path.iter().collect(),
                 length: file.length,
                 kept: meta.deleted.get(&file.index).map(|d| d.kept),
+                apart: false,
                 on_disk: None,
                 preallocated: false,
-            });
+            };
+            if place.kept.is_none()
+                && let Some((path, ends)) = part_of(file.index)
+                && let (Some(dir), Some(name)) = (path.parent(), path.file_name())
+            {
+                (place.folder, place.rel) = (dir.to_owned(), name.into());
+                (place.kept, place.apart) = (Some(ends), true);
+            }
+            kept.extend(place.kept.map(|ends| (file.index, (ends, file.length))));
+            places[file.index] = Some(place);
         }
-        let kept = meta
-            .files
-            .iter()
-            .filter_map(|f| Some((f.index, (meta.deleted.get(&f.index)?.kept, f.length))))
-            .collect();
         Arc::new(Self {
             folder: folder.to_owned(),
             places: Mutex::new(places),
@@ -508,7 +538,10 @@ impl DiskLayout {
     pub(crate) fn found_already(&self, found: &[(usize, Option<PathBuf>)]) {
         let mut places = self.places.lock();
         for (index, on_disk) in found {
-            if let Some(Some(place)) = places.get_mut(*index) {
+            // What lies at the place of a file whose parts are elsewhere is not read.
+            if let Some(Some(place)) = places.get_mut(*index)
+                && !place.apart
+            {
                 place.on_disk = on_disk.clone();
             }
         }
@@ -523,10 +556,12 @@ impl DiskLayout {
         preallocate: bool,
         incomplete_ext: bool,
     ) -> Arc<Self> {
-        let layout = Self::new(&seed.folder, meta, preallocate, incomplete_ext);
+        let part_of = |index| seed.part_of(index);
+        let layout = Self::with_parts(&seed.folder, meta, part_of, preallocate, incomplete_ext);
         if let Some(split) = &seed.split {
             for (index, place) in layout.places.lock().iter_mut().enumerate() {
                 if let Some(place) = place
+                    && !place.apart
                     && split.files.contains(&index)
                 {
                     place.folder = split.folder.clone();
@@ -553,7 +588,7 @@ impl DiskLayout {
     /// The torrent's folder, then every other folder one of its files is in.
     fn folders(&self) -> Vec<PathBuf> {
         let mut folders = vec![self.folder.clone()];
-        for place in self.places.lock().iter().flatten() {
+        for place in self.places.lock().iter().flatten().filter(|p| !p.apart) {
             if !folders.contains(&place.folder) {
                 folders.push(place.folder.clone());
             }
@@ -589,7 +624,10 @@ impl DiskLayout {
     fn find(&self, place: &Place) -> anyhow::Result<Option<PathBuf>> {
         if place.kept.is_some() {
             let full = place.full();
-            return Ok(full.try_exists()?.then_some(full));
+            let there = full.try_exists();
+            // A drive that is away has none of the parts; the chosen files need not wait for it.
+            let there = if place.apart { there.unwrap_or(false) } else { there? };
+            return Ok(there.then_some(full));
         }
         let mut found: Option<PathBuf> = None;
         for name in names_of(&place.full(), &self.endings.lock()) {
@@ -618,6 +656,11 @@ impl DiskLayout {
             .get_mut(index)
             .and_then(Option::as_mut)
             .context("no such file")?;
+        if let Some(kept) = place.kept.filter(|_| place.apart) {
+            place.on_disk = self.find(place)?;
+            let there = place.on_disk.as_ref().and_then(|p| std::fs::metadata(p).ok());
+            return Ok(there.map(|m| kept.whole_length(place.length, m.len())));
+        }
         let volume = volume_root(&place.folder);
         ensure!(
             volume.is_dir(),
@@ -1033,12 +1076,12 @@ impl DiskLayout {
     /// No file of the download has an ending from before (`Endings::before`) any more. One deleted
     /// from the disk (issue #34) may come back out of the Recycle Bin with the ending it had then.
     pub(crate) fn past_endings_gone(&self) -> bool {
-        if !self.kept.is_empty() {
+        let places = self.places.lock();
+        if places.iter().flatten().any(|p| p.kept.is_some() && !p.apart) {
             return false;
         }
-        let places = self.places.lock();
         let endings = self.endings.lock();
-        places.iter().flatten().all(|place| {
+        places.iter().flatten().filter(|p| !p.apart).all(|place| {
             let full = place.full();
             endings.before.iter().all(|e| {
                 let name = with_incomplete_ext(&full, e);
@@ -1176,6 +1219,7 @@ impl DiskLayout {
                 rel: place.rel.clone(),
                 length: place.length,
                 kept: place.kept,
+                apart: place.apart,
                 on_disk: None,
                 preallocated: false,
             };
