@@ -71,6 +71,8 @@ pub fn apply_settings(
             if let Err(e) = start_with_system(next.start_with_windows) {
                 problem = Some(if cfg!(windows) {
                     format!("Could not change \"Start with Windows\": {e}")
+                } else if cfg!(target_os = "linux") {
+                    format!("Could not change \"Start when you sign in\": {e}")
                 } else {
                     format!("Could not change \"Open at login\": {e}")
                 });

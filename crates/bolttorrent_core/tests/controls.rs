@@ -815,10 +815,7 @@ async fn intake_behind_a_proxy_fetches_local_links_directly() {
     .await;
     let cfg = test_config(tmp.path());
     let engine = start(&cfg).await;
-    let dead = std::net::TcpListener::bind("127.0.0.1:0")
-        .unwrap()
-        .local_addr()
-        .unwrap();
+    let dead = format!("127.0.0.1:{}", free_port());
     engine
         .set_engine_options(EngineOptions {
             intake_proxy: Some(format!("socks5://{dead}")),

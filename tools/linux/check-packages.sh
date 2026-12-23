@@ -43,15 +43,15 @@ failed=()
 for image in "${where[@]}"; do
     name=$(basename "$image" | tr : -)
     echo "== $name"
-    # What a desktop has (a font among it: without one BoltTorrent stops), and one that draws into memory with a processor for
-    # a graphics card. Kept for the next time.
-    # Older distributions draw through OpenGL, newer ones through Vulkan: the Vulkan that Mesa 22 and 23 have for computers
-    # without a graphics card leaves our window black on X11 (seen with 22.3 and 23.2, not with 25.2; OpenGL is right in all).
+    # What a desktop has, both ways to draw among it, and one that draws into memory with a processor for a graphics card.
+    # Kept for the next time. BoltTorrent takes the way a person would get: in the two oldest the Vulkan for computers without a
+    # graphics card leaves a window black on X11, and it has to see that by itself (sys/linux/start.rs). Debian has no font at all.
     case $name in
-        ubuntu* | debian*) get='apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends xvfb x11-utils fonts-dejavu-core libegl1 libgl1-mesa-dri fuse3 desktop-file-utils shared-mime-info hicolor-icon-theme >/dev/null' ;;
-        almalinux*) get='dnf -y -q install --setopt=install_weak_deps=False xorg-x11-server-Xvfb /usr/bin/xwininfo mesa-libEGL mesa-dri-drivers dejavu-sans-fonts fuse3 desktop-file-utils shared-mime-info hicolor-icon-theme findutils >/dev/null' ;;
-        fedora*) get='dnf -y -q install --setopt=install_weak_deps=False xorg-x11-server-Xvfb /usr/bin/xwininfo vulkan-loader mesa-vulkan-drivers dejavu-sans-fonts fuse3 desktop-file-utils shared-mime-info hicolor-icon-theme findutils >/dev/null' ;;
-        archlinux*) get='pacman -Syu --noconfirm --needed xorg-server-xvfb xorg-xwininfo vulkan-icd-loader vulkan-swrast ttf-dejavu fuse3 desktop-file-utils shared-mime-info hicolor-icon-theme >/dev/null' ;;
+        ubuntu* | debian*) font=fonts-dejavu-core; [ "$name" != debian-12 ] || font=
+            get='apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends xvfb x11-utils '"$font"' libegl1 libgl1-mesa-dri libvulkan1 mesa-vulkan-drivers fuse3 desktop-file-utils shared-mime-info hicolor-icon-theme >/dev/null' ;;
+        almalinux*) get='dnf -y -q install --setopt=install_weak_deps=False xorg-x11-server-Xvfb /usr/bin/xwininfo mesa-libEGL mesa-dri-drivers vulkan-loader mesa-vulkan-drivers dejavu-sans-fonts fuse3 desktop-file-utils shared-mime-info hicolor-icon-theme findutils >/dev/null' ;;
+        fedora*) get='dnf -y -q install --setopt=install_weak_deps=False xorg-x11-server-Xvfb /usr/bin/xwininfo mesa-libEGL mesa-dri-drivers vulkan-loader mesa-vulkan-drivers dejavu-sans-fonts fuse3 desktop-file-utils shared-mime-info hicolor-icon-theme findutils >/dev/null' ;;
+        archlinux*) get='pacman -Syu --noconfirm --needed xorg-server-xvfb xorg-xwininfo mesa vulkan-icd-loader vulkan-swrast ttf-dejavu fuse3 desktop-file-utils shared-mime-info hicolor-icon-theme >/dev/null' ;;
         *) echo "check-packages.sh does not know $image" >&2; exit 2 ;;
     esac
     printf 'FROM %s\nRUN %s\n' "$image" "$get" | "${engine[@]}" build -q -t "bolttorrent-check:$name" - >/dev/null

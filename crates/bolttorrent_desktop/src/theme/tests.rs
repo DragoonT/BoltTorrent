@@ -362,6 +362,22 @@ fn fonts_are_found_however_they_are_spelt() {
     assert!(std::ptr::eq(intern("Inter X"), intern("Inter X")));
 }
 
+/// By its family alone: GPUI asks for no other name.
+#[cfg(target_os = "linux")]
+#[test]
+fn inter_can_stand_in_for_a_font_of_the_system() {
+    let families = |font: &[u8]| -> Vec<String> {
+        let face = ttf_parser::Face::parse(font, 0).unwrap();
+        let ids = [ttf_parser::name_id::FAMILY, ttf_parser::name_id::TYPOGRAPHIC_FAMILY];
+        face.names().into_iter().filter(|n| ids.contains(&n.name_id)).filter_map(|n| n.to_string()).collect()
+    };
+    let font = super::fonts::inter_as_arial();
+    let own = families(&font);
+    assert!(!own.is_empty() && own.iter().all(|f| f == "Arial"), "{own:?}");
+    assert_eq!(font.len(), FONTS[0].len());
+    assert!(families(FONTS[0]).iter().all(|f| f == INTER));
+}
+
 #[test]
 fn the_bundled_fonts_are_whole() {
     for f in FONTS {

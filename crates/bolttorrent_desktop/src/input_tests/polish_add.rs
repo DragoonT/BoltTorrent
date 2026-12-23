@@ -339,6 +339,7 @@ fn links_go_on_after_the_window(cx: &mut TestAppContext) {
     for called_off in [false, true] {
         let mut w = open(cx, Look::Tablo);
         let had = w.in_list().len();
+        crate::api::demo::ON_HOLD.set(true);
         // More than are looked for at once.
         w.update_model(|m, cx| m.receive_as(Kind::Intake, (1..10).map(link).collect(), cx));
         w.frames(1);
@@ -351,6 +352,7 @@ fn links_go_on_after_the_window(cx: &mut TestAppContext) {
                 (stop.run)(m, cx);
             });
         }
+        crate::api::demo::ON_HOLD.set(false);
         w.tick_until("the search is over", |w| w.read(notes) == 0);
         if called_off {
             w.cx.executor().advance_clock(std::time::Duration::from_secs(5));

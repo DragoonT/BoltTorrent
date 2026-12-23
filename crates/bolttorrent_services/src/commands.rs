@@ -756,7 +756,8 @@ impl Services {
                     "macOS could not find an app for .m3u8 files ({e}). Install a player such as VLC or IINA"
                 )
             } else if cfg!(target_os = "linux") {
-                anyhow!("No program is set to open .m3u8 files ({e}). Install a player such as VLC or mpv")
+                tracing::info!("No player for {}: {e}", file.display());
+                anyhow!("No program is set to open .m3u8 files. Install a player such as VLC or mpv")
             } else {
                 anyhow!(
                     "Windows could not find an app for .m3u8 files ({e}). Install a player such as VLC"

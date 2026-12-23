@@ -21,8 +21,17 @@ pub(super) struct Places {
     known: HashMap<String, (bool, Instant)>,
 }
 
-/// The drive of a folder as people call it: «E:», `\\\\nas\\films`, the volume of a Mac.
-fn drive_name(folder: &str) -> &str {
+/// The drive of a folder as people call it: «E:», `\\\\nas\\films`, the volume of a Mac, on Linux
+/// where it is mounted.
+fn drive_name(folder: &str) -> String {
+    #[cfg(target_os = "linux")]
+    if folder.starts_with('/') && !folder.starts_with("/Volumes/") {
+        return bolttorrent_core::disk::volume_root(folder.as_ref()).display().to_string();
+    }
+    drive_in_path(folder).to_owned()
+}
+
+fn drive_in_path(folder: &str) -> &str {
     if folder.as_bytes().get(1) == Some(&b':') {
         return &folder[..2];
     }
@@ -105,6 +114,8 @@ mod tests {
         assert_eq!(drive_name("\\\\nas\\films\\new"), "\\\\nas\\films");
         assert_eq!(drive_name("\\\\nas\\films"), "\\\\nas\\films");
         assert_eq!(drive_name("/Volumes/Stick/Films"), "/Volumes/Stick");
+        #[cfg(target_os = "linux")]
+        assert_eq!(drive_name("/run/media/ann/Stick/Films/New"), "/run/media/ann/Stick");
         assert_eq!(drive_name("Ж"), "Ж");
         assert_eq!(drive_name(""), "");
     }

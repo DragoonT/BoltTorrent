@@ -1,4 +1,6 @@
 use super::*;
+#[cfg(target_os = "linux")]
+use super::errors::os_error;
 use super::state::ordinal;
 use crate::{
     api::{Backend, demo::DemoBackend},
@@ -53,6 +55,37 @@ fn an_error_has_a_short_form() {
     assert_eq!(error_brief(gone), "the files do not match");
     assert_eq!(error_brief("something odd"), "something odd");
     assert_eq!(error_brief(""), "");
+}
+
+/// The numbers of the system the window runs on: 5 is «no access» on Windows and a broken disk
+/// on Linux.
+#[cfg(target_os = "linux")]
+#[test]
+fn the_reasons_of_linux_are_read_as_its_own() {
+    let _g = TEST_LOCK.lock();
+    set_lang(Lang::En);
+    let brief = |code: i32| {
+        let e = std::io::Error::from_raw_os_error(code);
+        error_brief(&format!("error writing to \"a.mkv\": {e}"))
+    };
+    for (code, want) in [
+        (28, "the disk is full"),
+        (122, "the disk is full"),
+        (13, "no access"),
+        (5, "the disk could not be read or written"),
+        (30, "the disk is read-only"),
+        (21, "is a directory (os error 21)"),
+    ] {
+        assert!(brief(code).contains(want), "{code}: {}", brief(code));
+    }
+    assert_eq!(os_error("Address already in use (os error 98)"), Some("the port is in use"));
+    for portal in [
+        "Couldn't open file picker due to missing xdg-desktop-portal implementation.",
+        "portal request failed: org.freedesktop.DBus.Error.UnknownInterface: No such interface \u{201c}org.freedesktop.portal.FileChooser\u{201d} on object",
+    ] {
+        assert!(engine_text(portal).contains("Install xdg-desktop-portal"), "{portal}");
+    }
+    assert_eq!(os_error("Directory not empty (os error 39)"), None, "a full disk on Windows");
 }
 
 /// Issue #32: a download that started before its check says both: what is here for sure and
@@ -338,7 +371,7 @@ fn an_original_left_behind_is_on_the_row_and_reads_in_russian() {
     let mut t =
         crate::views::list::sort::tests::torrent("a", Kind::Intake, StateName::Downloading);
     assert!(!line(&t, None).contains("original"));
-    let busy = if cfg!(target_os = "macos") { 16 } else { 32 };
+    let busy = if cfg!(windows) { 32 } else { 16 };
     t.note = Some(format!(
         "The original of a moved file stays at D:\\inc\\a.mkv: The process cannot access the \
              file because it is being used by another process. (os error {busy}). Close the \
@@ -443,7 +476,7 @@ fn engine_words_read_in_russian() {
             EventKind::PortFallback,
             "Air port 51413 is reserved or in use. Using port 50122."
         )),
-        if cfg!(target_os = "macos") {
+        if !cfg!(windows) {
             "Порт 51413 занят: Эфир слушает порт 50122"
         } else {
             "Порт 51413 занят или зарезервирован Windows: Эфир слушает порт 50122"
@@ -465,7 +498,7 @@ fn engine_words_read_in_russian() {
         "Файлы не совпадают с торрентом: сверено 0\u{a0}Б из 1,0\u{a0}ГБ. Укажите папку с \
              полными исходными файлами и проверьте снова"
     );
-    let denied = if cfg!(target_os = "macos") { 13 } else { 5 };
+    let denied = if cfg!(windows) { 5 } else { 13 };
     assert_eq!(
         engine_text(&format!(
             "Could not add torrent to the session: error opening \"E:\\x.iso\" in \

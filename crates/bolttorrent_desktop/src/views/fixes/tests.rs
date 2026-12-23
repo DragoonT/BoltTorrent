@@ -275,8 +275,7 @@ fn each_error_of_a_torrent_names_its_own_way_out() {
         x.text,
         "Сверено 2,0\u{a0}ГБ из 2,4\u{a0}ГБ. Укажите папку с полными исходными файлами"
     );
-    let mac = cfg!(target_os = "macos");
-    for code in if mac { [112, 28] } else { [112, 39] } {
+    for code in if cfg!(windows) { [112, 39] } else { [112, 28] } {
         let mut t = broken(
             "b",
             Kind::Intake,
@@ -296,7 +295,7 @@ fn each_error_of_a_torrent_names_its_own_way_out() {
         );
         assert_eq!((x.acts[0].tone, x.acts[1].tone), (Tone::Main, Tone::Plain));
     }
-    for code in if mac { [13, 16, 6] } else { [5, 32, 21] } {
+    for code in if cfg!(windows) { [5, 32, 21] } else { [13, 16, 6] } {
         let x = one(broken(
             "c",
             Kind::Intake,
@@ -387,6 +386,15 @@ fn the_first_way_out_is_the_bright_one() {
     quiet[0].acts.retain(|a| a.tone != Tone::Main);
     assert_eq!(loudest(&quiet), Some(1), "one without a main way out leaves it to the next");
     assert_eq!(loudest(&[]), None);
+}
+
+/// All folders of one disk are one disk; a drive somebody plugged in goes by its place.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_disk_on_linux_is_where_it_is_mounted() {
+    assert_eq!(disk_of("/usr/share/a"), "/");
+    assert_eq!(disk_of("/usr/share/a"), disk_of("/usr/lib/b"));
+    assert_eq!(disk_of("/run/media/ann/My Stick/Films/New"), "/run/media/ann/My Stick");
 }
 
 #[test]

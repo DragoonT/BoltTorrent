@@ -39,6 +39,43 @@ pub fn load_fonts(cx: &App) {
     if let Err(e) = cx.text_system().add_fonts(fonts) {
         eprintln!("Could not load the bundled fonts: {e:#}");
     }
+    #[cfg(target_os = "linux")]
+    stand_in_for_a_font(cx);
+}
+
+/// GPUI asks for a font of the system before it has any of ours to go by, and panics when none of
+/// those it knows is there: a bare Linux has none at all. Then Inter goes by the name of one of them.
+#[cfg(target_os = "linux")]
+fn stand_in_for_a_font(cx: &App) {
+    // GPUI's own list (`TextSystem::new`), without those no Linux has.
+    const KNOWN: [&str; 8] =
+        ["IBM Plex Sans", "Helvetica", "Ubuntu", "Adwaita Sans", "Cantarell", "Noto Sans", "DejaVu Sans", "Arial"];
+    // Read before the stand-in is there: nobody is offered an Arial that is none.
+    if first_font(installed_fonts(cx), &KNOWN).is_some() {
+        return;
+    }
+    let inter = inter_as_arial();
+    if let Err(e) = cx.text_system().add_fonts(vec![Cow::Owned(inter)]) {
+        eprintln!("Could not load a font for the system's: {e:#}");
+    }
+}
+
+/// Inter with the family «Arial» in its table of names: as many letters, so nothing moves.
+#[cfg(target_os = "linux")]
+pub(super) fn inter_as_arial() -> Vec<u8> {
+    let mut font = FONTS[0].to_vec();
+    let face = ttf_parser::RawFace::parse(FONTS[0], 0).expect("the bundled font is one");
+    let names = face.table(ttf_parser::Tag::from_bytes(b"name")).expect("it has names");
+    let start = names.as_ptr().addr() - FONTS[0].as_ptr().addr();
+    let wide = |s: &str| -> Vec<u8> { s.encode_utf16().flat_map(u16::to_be_bytes).collect() };
+    let (from, to) = (wide(INTER), wide("Arial"));
+    let table = &mut font[start..start + names.len()];
+    for at in 0..=table.len().saturating_sub(from.len()) {
+        if table[at..].starts_with(&from) {
+            table[at..at + to.len()].copy_from_slice(&to);
+        }
+    }
+    font
 }
 
 /// The bundled text cut.
@@ -246,7 +283,7 @@ pub fn default_mono() -> &'static str {
         return "Menlo";
     }
     #[cfg(target_os = "linux")]
-    return LINUX_MONO.get().copied().unwrap_or("DejaVu Sans Mono");
+    return LINUX_MONO.get().copied().unwrap_or(INTER);
     #[cfg(not(target_os = "linux"))]
     windows_mono()
 }
@@ -267,7 +304,7 @@ fn linux_mono(names: &[String]) -> &'static str {
         said.as_str(), "Adwaita Mono", "Noto Sans Mono", "Ubuntu Sans Mono", "Ubuntu Mono",
         "DejaVu Sans Mono", "Liberation Mono", "Hack", "Nimbus Mono PS",
     ];
-    first_font(names, &usual).map_or("DejaVu Sans Mono", intern)
+    first_font(names, &usual).map_or(INTER, intern)
 }
 
 #[cfg(not(target_os = "linux"))]

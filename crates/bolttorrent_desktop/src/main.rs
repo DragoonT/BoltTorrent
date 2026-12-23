@@ -89,6 +89,14 @@ fn main() {
         println!("{}", cli::help());
         return;
     }
+    #[cfg(target_os = "linux")]
+    {
+        if args.shot.is_some() {
+            eprintln!("--shot takes no pictures on Linux; tools/linux/desktop.sh does");
+            std::process::exit(2);
+        }
+        sys::start::prepare(args.offscreen);
+    }
     if let Some(x) = args.slow {
         motion::set_slow(x);
     }
@@ -103,6 +111,13 @@ fn main() {
     // The services' own texts (program warnings, notifications) follow the window's language in
     // the demo too, so its pictures show what the real window shows.
     bolttorrent_services::set_notification_localizer(i18n::L);
+    #[cfg(target_os = "linux")]
+    if args.demo
+        && let Err(e) = sys::start::need_a_desktop()
+    {
+        eprintln!("{e}");
+        std::process::exit(1);
+    }
     let code = if args.demo {
         let (scenario, reach_none) = (args.scenario, args.reach_none);
         let (update, awards) = (args.update, args.awards);
@@ -229,6 +244,8 @@ fn run_live(mut args: cli::Args) -> anyhow::Result<i32> {
     if args.task == Some(shell::Task::Quit) {
         return Ok(0);
     }
+    #[cfg(target_os = "linux")]
+    sys::start::need_a_desktop()?;
     // A downloaded version waits: it goes in first and BoltTorrent is started again.
     #[cfg(target_os = "macos")]
     let unseen = bolttorrent_services::update::mac::at_login();

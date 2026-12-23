@@ -233,8 +233,7 @@ impl Config {
     pub fn load_or_create(path: &Path) -> anyhow::Result<Self> {
         if !path.exists() {
             if let Some(dir) = path.parent() {
-                std::fs::create_dir_all(dir)
-                    .with_context(|| format!("cannot create {}", dir.display()))?;
+                create_own(dir).with_context(|| format!("cannot create {}", dir.display()))?;
             }
             std::fs::write(path, template().as_bytes())
                 .with_context(|| format!("cannot write {}", path.display()))?;
@@ -271,6 +270,15 @@ impl Config {
         }
         Ok(())
     }
+}
+
+/// Makes the folder of the settings and the list. Homes on Linux are often open to the other users
+/// of the computer: what somebody downloads is for nobody else to read. One that is there stays as it is.
+pub(crate) fn create_own(dir: &Path) -> std::io::Result<()> {
+    let mut new = std::fs::DirBuilder::new();
+    #[cfg(target_os = "linux")]
+    std::os::unix::fs::DirBuilderExt::mode(&mut new, 0o700);
+    new.recursive(true).create(dir)
 }
 
 #[cfg(test)]
@@ -330,6 +338,18 @@ mod tests {
             text.contains("\"9.9.9.9\"") && text.contains("\"10.0.0.2:5353\""),
             "{text}"
         );
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn the_folder_of_the_list_is_the_users_alone() {
+        use std::os::unix::fs::PermissionsExt as _;
+        let home = tempfile::tempdir().unwrap();
+        let mode = |dir: &Path| std::fs::metadata(dir).unwrap().permissions().mode() & 0o777;
+        std::fs::set_permissions(home.path(), std::fs::Permissions::from_mode(0o755)).unwrap();
+        let dir = home.path().join("share/bolttorrent");
+        Config::load_or_create(&dir.join("config.toml")).unwrap();
+        assert_eq!((mode(&dir), mode(home.path())), (0o700, 0o755));
     }
 
     #[test]

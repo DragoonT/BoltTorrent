@@ -1,6 +1,6 @@
 //! A message before there is a window, or when there can be none. Linux has no message box of its
 //! own: the desktop's small tools show one (zenity with GNOME, kdialog with KDE), and where there
-//! is none a notification does.
+//! is none a notification does, or the old xmessage of X11.
 
 use std::{
     process::{Command, Stdio},
@@ -43,7 +43,16 @@ pub fn alert(kind: Alert, title: &str, text: &str, ok: &str, other: Option<&str>
             _ => {}
         }
     }
-    by_toast(title, text, ok, other)
+    let toast = by_toast(title, text, ok, other);
+    if toast.is_some() || other.is_some() {
+        return toast;
+    }
+    let mut cmd = Command::new("xmessage");
+    cmd.args(["-center", "-buttons", &format!("{ok}:0"), text]);
+    cmd.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
+    let end = super::start_and_see(cmd, Duration::from_secs(24 * 3600)).ok()??;
+    // 1: closed by its corner.
+    matches!(end.code(), Some(0 | 1)).then_some(false)
 }
 
 fn zenity(kind: Alert, title: &str, text: &str, ok: &str, other: Option<&str>) -> Vec<String> {

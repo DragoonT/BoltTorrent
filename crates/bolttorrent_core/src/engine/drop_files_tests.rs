@@ -294,7 +294,9 @@ impl World {
 
     /// Ticks until the download is opened and checked, and returns it.
     pub(in crate::engine) async fn settle(&self) -> Arc<ManagedTorrent> {
-        for _ in 0..1500 {
+        // Hundreds of tests run at once: on a busy computer the few reads of a check take their time.
+        let end = std::time::Instant::now() + Duration::from_secs(90);
+        while std::time::Instant::now() < end {
             self.tick().await;
             if let Some(handle) = torrent_handle(self.session.as_ref(), &self.hash)
                 && matches!(

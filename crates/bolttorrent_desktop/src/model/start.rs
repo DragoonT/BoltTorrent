@@ -126,7 +126,11 @@ impl AppModel {
             Some("create") => self.create_open = true,
             Some("share") => {
                 self.prefs.create_for_tracker = Some(false);
-                let own = L("D:\\Photos\\Summer-2026", "D:\\Фото\\Лето-2026");
+                let own = if cfg!(target_os = "linux") {
+                    L("/data/Summer-2026", "/data/Лето-2026")
+                } else {
+                    L("D:\\Photos\\Summer-2026", "D:\\Фото\\Лето-2026")
+                };
                 self.open_create_from(o.folder.clone().unwrap_or_else(|| own.to_owned()), cx);
             }
             Some("remote") => self.remote_open = true,

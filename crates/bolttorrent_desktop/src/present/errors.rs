@@ -219,7 +219,7 @@ pub fn error_brief(text: &str) -> String {
 }
 
 /// The causes a disk has, as [`os_error`] says them in English on either system.
-const DISK_CAUSES: [&str; 7] = [
+const DISK_CAUSES: [&str; 8] = [
     "the disk is full",
     "no access",
     "the file is in use",
@@ -227,6 +227,7 @@ const DISK_CAUSES: [&str; 7] = [
     "folder not found",
     "the drive is not ready",
     "the disk is read-only",
+    "the disk could not be read or written",
 ];
 
 /// `s` to follow a colon: its first letter in lower case, unless it starts a name or an
@@ -252,6 +253,9 @@ pub fn after_colon(s: &str) -> String {
 /// not cut at them: they are said whole, in English too where the engine's numbers would read
 /// badly (raw byte counts).
 fn whole_text(text: &str) -> Option<String> {
+    if let Some(said) = no_file_window(text) {
+        return Some(said);
+    }
     // librqbit, a torrent set to seed only whose files are gone or changed.
     if let Some(rest) = text.strip_prefix("The files do not match the torrent: verified ") {
         let (done, rest) = rest.split_once(" of ")?;
@@ -330,7 +334,7 @@ fn whole_text(text: &str) -> Option<String> {
             "Port" | "Intake port" => "BoltTorrent",
             _ => return None,
         };
-        return Some(if cfg!(target_os = "macos") {
+        return Some(if !cfg!(windows) {
             Lf!("Port {old} is in use: {tab} listens on port {new}", "Порт {old} занят: {tab} слушает порт {new}")
         } else {
             Lf!(
@@ -688,16 +692,20 @@ fn part_text(s: &str) -> Option<String> {
 
 /// Windows' own reason ("Access is denied. (os error 5)") in the reader's words, for the codes the
 /// engine meets on files and sockets.
-fn os_error(s: &str) -> Option<&'static str> {
+pub(super) fn os_error(s: &str) -> Option<&'static str> {
     let code = s
         .rsplit_once("(os error ")?
         .1
         .strip_suffix(')')?
         .parse::<u32>()
         .ok()?;
-    // A Mac's own numbers end before 110.
+    // A Mac's own numbers end before 110, those of Linux before 134. The demo speaks as Windows
+    // everywhere: a full disk is its 112 (a host that is down on Linux, which nobody meets).
     if cfg!(target_os = "macos") && code < 110 {
         return mac_error(code);
+    }
+    if cfg!(target_os = "linux") && code < 134 && code != 112 {
+        return linux_error(code);
     }
     Some(match code {
         2 => L("file not found", "файл не найден"),
@@ -736,6 +744,30 @@ fn mac_error(code: u32) -> Option<&'static str> {
         60 => L("no answer in time", "нет ответа вовремя"),
         61 => L("the connection was refused", "соединение отклонено"),
         63 => L("the name is too long", "слишком длинное имя"),
+        _ => return None,
+    })
+}
+
+/// The same for the numbers of Linux (`errno`).
+fn linux_error(code: u32) -> Option<&'static str> {
+    Some(match code {
+        1 | 13 => L("no access", "нет доступа"),
+        2 => L("file not found", "файл не найден"),
+        5 => L("the disk could not be read or written", "ошибка чтения или записи диска"),
+        6 | 19 => L("the drive is not ready", "диск не готов"),
+        16 | 26 => L("the file is in use", "файл занят другой программой"),
+        17 => L("there is such a file already", "такой файл уже есть"),
+        20 => L("it is not a folder", "это не папка"),
+        27 => L("the file is too big for this disk", "файл слишком большой для этого диска"),
+        28 | 122 => L("the disk is full", "на диске нет места"),
+        30 => L("the disk is read-only", "диск только для чтения"),
+        36 => L("the name is too long", "слишком длинное имя"),
+        98 => L("the port is in use", "порт уже занят"),
+        99 => L("the computer has no such address", "у компьютера нет такого адреса"),
+        100 | 101 | 113 => L("the network is unreachable", "сеть недоступна"),
+        103 | 104 => L("the connection was lost", "соединение оборвано"),
+        110 => L("no answer in time", "нет ответа вовремя"),
+        111 => L("the connection was refused", "соединение отклонено"),
         _ => return None,
     })
 }
@@ -788,6 +820,20 @@ pub(super) fn adapter_lost(reason: &str) -> String {
     }
     // Any other reason is Windows' own wording: in English it says more than nothing.
     Lf!("The adapter went away: Air stopped ({reason})", "Адаптер пропал: Эфир встал")
+}
+
+/// GPUI's words where the desktop has no part that shows a window for files: which one is missing.
+fn no_file_window(text: &str) -> Option<String> {
+    let said = text.contains("missing xdg-desktop-portal implementation")
+        || text.contains("org.freedesktop.portal.FileChooser")
+        || text.contains("org.freedesktop.portal.Desktop");
+    said.then(|| {
+        L(
+            "This desktop has nothing that shows a window for files. Install xdg-desktop-portal and its part for your desktop, such as xdg-desktop-portal-gtk, then sign in again",
+            "На этом рабочем столе нечем показать окно выбора файла. Установите xdg-desktop-portal и его часть для вашего рабочего стола, например xdg-desktop-portal-gtk, и войдите в систему заново",
+        )
+        .to_owned()
+    })
 }
 
 /// "5 full copies given away" / "Отдано 5 полных копий"; one copy is the first. A milestone that

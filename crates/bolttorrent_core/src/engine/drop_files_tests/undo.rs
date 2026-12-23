@@ -109,7 +109,8 @@ async fn a_restored_download_keeps_the_ends_of_its_deleted_files() {
     let torrent = fs::read(w.root().join("Pack.torrent")).unwrap();
     let copy = w.seed();
     let side = w.side("b.bin");
-    // Deleted after the copy was made.
+    // Deleted after the copy was made. The first deletion may still be checking the ends it kept.
+    w.settle().await;
     w.delete(&["d.bin"]).await.unwrap();
     let later = w.side("d.bin");
     assert!(side.is_file() && later.is_file());

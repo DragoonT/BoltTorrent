@@ -437,7 +437,7 @@ impl Engine {
         #[cfg(unix)]
         raise_open_files();
         let data_dir = cfg.data_dir();
-        std::fs::create_dir_all(data_dir.join("torrents"))
+        crate::config::create_own(&data_dir.join("torrents"))
             .with_context(|| format!("cannot create {}", data_dir.display()))?;
         let mut store = Store::load(data_dir.join("seeds.json"))?;
         store.start_writer()?;

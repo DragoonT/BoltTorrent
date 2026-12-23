@@ -1238,11 +1238,7 @@ mod tests {
         assert_eq!(https_of("http"), None);
         // a plain http index on this computer: https is tried (nothing answers there) and the
         // update says it needs https
-        let port = std::net::TcpListener::bind("127.0.0.1:0")
-            .unwrap()
-            .local_addr()
-            .unwrap()
-            .port();
+        let port = crate::testserver::free_port();
         let base = format!("http://localhost:{port}");
         let dir = tempfile::tempdir().unwrap();
         let p = Plugins::load(dir.path());

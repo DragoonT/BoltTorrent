@@ -72,6 +72,8 @@ items into the signed update file. -->
   be, and you can drag it bigger for a long list of files. “Add torrent…” in the tray's menu opens it too.
 - With the add dialog switched off, a link you click while BoltTorrent is in the tray is added without any window, and a
   notification says so. If something went wrong after the window had closed, a notification says that too.
+- On Linux BoltTorrent also opens on a computer without a graphics card, in a virtual machine and on a system without a single
+  font. If it can't open its window, it says what is missing and which package to install.
 
 ### Fixed
 

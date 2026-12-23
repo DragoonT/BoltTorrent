@@ -38,14 +38,6 @@ async fn engine_with(dir: &std::path::Path, edit: impl FnOnce(&mut Store)) -> En
     engine
 }
 
-fn free_port() -> u16 {
-    std::net::TcpListener::bind("127.0.0.1:0")
-        .unwrap()
-        .local_addr()
-        .unwrap()
-        .port()
-}
-
 async fn torrent_with_tracker(
     dir: &std::path::Path,
     url: String,

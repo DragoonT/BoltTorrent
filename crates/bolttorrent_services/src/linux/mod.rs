@@ -50,11 +50,22 @@ pub fn program() -> io::Result<PathBuf> {
     })
 }
 
+/// Variables BoltTorrent has set for itself (`only_for_us`).
+static OURS: parking_lot::Mutex<Vec<&str>> = parking_lot::Mutex::new(Vec::new());
+
+/// This variable is set for our own window; programs BoltTorrent starts do not get it.
+pub fn only_for_us(name: &'static str) {
+    OURS.lock().push(name);
+}
+
 /// The variables for a program that is not ours: without what the AppImage set for BoltTorrent
-/// (its own libraries and folders on the lists), and without the token our window was opened with.
+/// (its own libraries and folders on the lists), without what it has set for itself, and without
+/// the token our window was opened with.
 pub fn outside_env(
     vars: impl IntoIterator<Item = (OsString, OsString)>,
 ) -> Vec<(OsString, OsString)> {
+    let ours = OURS.lock().clone();
+    let vars = vars.into_iter().filter(|(name, _)| !ours.iter().any(|n| name == *n));
     without_appimage(vars, appimage().map(|(dir, _)| dir).as_deref())
 }
 
@@ -162,6 +173,11 @@ mod tests {
         // Not in one: only the token of the window goes.
         assert_eq!(left(None).len(), vars.len() - 1);
         assert_eq!(program().unwrap(), std::env::current_exe().unwrap());
+
+        only_for_us("BOLTTORRENT_TEST_OURS");
+        let two = [("BOLTTORRENT_TEST_OURS", "1"), ("BOLTTORRENT_TEST", "2")];
+        let vars = outside_env(two.map(|(k, v)| (k.into(), v.into())));
+        assert_eq!(vars, [(OsString::from("BOLTTORRENT_TEST"), OsString::from("2"))]);
     }
 
     /// By hand, in a desktop with a home of its own: what dunst, logind, `xdg-mime` and
