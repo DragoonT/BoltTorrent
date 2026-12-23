@@ -63,7 +63,11 @@ done
 sleep 1
 cp "$work/frame/Xvfb_screen0" "$to.xwd"
 alive=; kill -0 $pid 2>/dev/null && alive=1
-kill $pid 2>/dev/null || true
+if [ -n "$alive" ]; then
+    kill $pid 2>/dev/null || fail "nothing in here may end it"
+    for _ in $(seq 80); do kill -0 $pid 2>/dev/null || break; sleep 0.25; done
+    ! kill -9 $pid 2>/dev/null || fail "it does not end when it is asked to"
+fi
 wait $pid 2>/dev/null || true
 kill $screen 2>/dev/null || true
 [ -n "$came" ] || fail "no window came"

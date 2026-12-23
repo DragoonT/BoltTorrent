@@ -43,9 +43,11 @@ if [ ${#where[@]} -eq 0 ]; then
     # Arch has no image for ARM.
     [ "$(uname -m)" != x86_64 ] || where+=(archlinux-base)
 fi
-own=()
+# Without AppArmor's own rules for containers: together with no-new-privileges they let nothing in there end a program it
+# started itself (Ubuntu 24.04, GitHub's computers), and what keeps the packages safe does not rest on them.
+own=(--security-opt apparmor=unconfined)
 if command -v podman >/dev/null; then
-    engine=(sudo podman) own=(--cgroups=disabled --security-opt label=disable)
+    engine=(sudo podman) own+=(--cgroups=disabled --security-opt label=disable)
 elif command -v docker >/dev/null; then
     engine=(docker)
 else
@@ -56,6 +58,16 @@ fi
 chmod 777 "$out"
 sums=$(cd "$dir" && sha256sum bolttorrent-linux-*)
 untouched() { (cd "$dir" && sha256sum --status -c <<< "$sums") || { echo "THE PACKAGES HAVE CHANGED WHILE THEY WERE CHECKED: $1" >&2; exit 1; }; }
+
+# A container that never answers is a failure, not two hours of waiting: within <seconds> <its name> run …
+within() {
+    local seconds=$1 called=$2 s=0
+    shift 2
+    # behind sudo: a signal that comes from outside of it is not always passed on
+    "${engine[@]::${#engine[@]}-1}" timeout -k 20 "$seconds" "${engine[-1]}" run --name "$called" "$@" || s=$?
+    [ "$s" != 124 ] && [ "$s" != 137 ] || { echo "   FAIL  no answer in $seconds seconds"; "${engine[@]}" rm -f "$called" >/dev/null 2>&1 || true; }
+    return "$s"
+}
 
 failed=()
 for name in "${where[@]}"; do
@@ -88,7 +100,7 @@ for name in "${where[@]}"; do
     kinds=(unpacked tar)
     if [ -n "$file" ]; then
         kinds+=(package)
-        if "${engine[@]}" run "${own[@]}" --security-opt no-new-privileges --name "$box" -v "$dir:/p:ro" "$base" sh -c "$install" > "$out/$name-install.txt" 2>&1; then
+        if within 600 "$box" "${own[@]}" --security-opt no-new-privileges -v "$dir:/p:ro" "$base" sh -c "$install" > "$out/$name-install.txt" 2>&1; then
             "${engine[@]}" commit -q "$box" "$box" >/dev/null
         else
             echo "   FAIL  the package does not install:"; tail -5 "$out/$name-install.txt" | sed 's/^/         /'
@@ -100,7 +112,7 @@ for name in "${where[@]}"; do
     for kind in "${kinds[@]}"; do
         tag=$base; [ "$kind" != package ] || tag=$box
         # "unpacked" is the AppImage where it may not mount itself.
-        if "${engine[@]}" run --rm "${own[@]}" --cap-drop=all --security-opt no-new-privileges --network=none -v "$dir:/p:ro" -v "$root/tools/linux/pack:/t:ro" -v "$out:/out" \
+        if within 300 "$box-in" --rm "${own[@]}" --cap-drop=all --security-opt no-new-privileges --network=none -v "$dir:/p:ro" -v "$root/tools/linux/pack:/t:ro" -v "$out:/out" \
             "$tag" bash /t/check-inside.sh "$kind" "/out/$name-$kind"; then :; else failed+=("$name $kind"); fi
         untouched "$name, $kind"
     done
