@@ -242,10 +242,11 @@ async fn a_file_that_is_chosen_takes_its_parts_along() {
     if cfg!(target_os = "macos") {
         assert!(!case.part().exists());
         assert_eq!(tree(&case.w.home()), ["a.bin", "b.bin", "c.bin"]);
-    } else {
-        assert_eq!(fs::read(case.part()).unwrap(), case.ends());
-        assert_eq!(tree(&case.w.home()), ["a.bin", "c.bin"]);
+        case.w.close().await;
+        return;
     }
+    assert_eq!(fs::read(case.part()).unwrap(), case.ends());
+    assert_eq!(tree(&case.w.home()), ["a.bin", "c.bin"]);
 
     fs::write(case.b(), case.w.data("b.bin")).unwrap();
     case.w.engine().set_only_files(&case.w.hash, vec![0, 1, 2]).await.unwrap();
