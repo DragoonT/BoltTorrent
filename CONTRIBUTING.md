@@ -49,18 +49,18 @@ On a Mac: Xcode 26 or later and Rust, then `tools/mac/build.sh` makes `dist/mac/
 ## Before you open a pull request
 
 ```powershell
-cargo test -p bolttorrent-core -p bolttorrent-services -p bolttorrent-desktop -p bolttorrent-setup -p bolttorrent-winint
+python tools/tests.py                                    # everything; `-p bolttorrent-core -- adapter` for some of it
 cargo clippy --release --all-targets -- -D warnings
 ```
 
-On a Mac, without the three crates of Windows alone:
+On a Mac and on Linux, without the three crates of Windows alone:
 
 ```sh
-cargo test --workspace --exclude bolttorrent --exclude bolttorrent-setup --exclude bolttorrent-winint
+python3 tools/tests.py
 cargo clippy --release --workspace --exclude bolttorrent --exclude bolttorrent-setup --exclude bolttorrent-winint --all-targets -- -D warnings
 ```
 
-Both must pass on the system you have; CI runs them on Windows and on a Mac. Code for
+Both must pass on the system you have; CI runs them on Windows, a Mac and Linux. Code for
 one system stands behind `cfg` (`sys/mac.rs`, `shell/mac.rs`, `chrome.rs`); shortcuts are written as on Windows
 and become the Mac's in `keys.rs`, words that differ there stand in `mac_texts.rs`. Tests never open a window on screen and never
 touch your clipboard: the window's tests run on GPUI's headless test platform.

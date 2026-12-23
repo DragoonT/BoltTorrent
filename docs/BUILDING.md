@@ -48,7 +48,7 @@ You need Rust, CMake and a few libraries. On Ubuntu 24.04 `tools/linux/ci-setup.
 git clone https://github.com/Piwqust/BoltTorrent
 cd BoltTorrent
 cargo build --release -p bolttorrent-desktop    # target/release/bolttorrent
-tools/linux/tests.sh                            # the tests, several programs at a time
+python3 tools/tests.py                          # the tests; `-p bolttorrent-core -- adapter` for some of them
 ```
 
 What you build this way starts on your distribution and on newer ones. The files people download are compiled in a container of
@@ -79,6 +79,14 @@ else can be shown.
 
 `cargo test` and `cargo clippy`, with the crates that belong to each system:
 [Before you open a pull request](../CONTRIBUTING.md#before-you-open-a-pull-request). None of them opens a window on screen.
+
+`python tools/tests.py` is how all of them are run, here and on GitHub. It builds once, leaves a third of your processors alone,
+tries a test that failed once more by itself, and takes parts: `engine`, `window` and `fit` (every text in every window has
+room; it takes minutes by itself). GitHub gives each part a machine of its own, so CI takes as long as the slowest of them.
+CI starts by looking at what changed: a translation builds nothing, and what packs the program is tried when it changes.
+
+GitHub is short of Macs. A job that got none within 15 minutes is given up and its run turns red though nothing failed: the
+workflow "Start again what never started" asks for it again, up to four hours long.
 
 ## Pictures of the README
 

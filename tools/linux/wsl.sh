@@ -67,7 +67,7 @@ fi
 
 [ $# -gt 0 ] || exit 0
 heavy=
-case $* in *cargo*|*tests.sh*|*build-*) heavy=1 ;; esac
+case $* in *cargo*|*tests.py*|*build-*) heavy=1 ;; esac
 inside "$user" "unset DISPLAY WAYLAND_DISPLAY PULSE_SERVER
     . /home/bolt/.cargo/env
     export CARGO_TARGET_DIR=/home/bolt/target/$name CARGO_BUILD_JOBS=${BT_JOBS:-8} CARGO_TERM_COLOR=never
