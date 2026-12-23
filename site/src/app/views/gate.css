@@ -12,6 +12,9 @@
 .gt.create .gt-more { margin-top: 13.6px; }
 .gt-more b { color: var(--text); }
 .gt-more .i { color: var(--text-2); }
+.gt-cat { display: flex; align-items: center; gap: 12px; margin-bottom: 9.6px; font-size: 15.5px; color: var(--text-2); }
+.gt-sel { display: flex; align-items: center; gap: 7px; height: 36px; padding: 0 9.6px; border: 1px solid var(--line); border-radius: 7px; background: var(--raise-2); font-weight: 500; color: var(--text); }
+.gt-sel .i { color: var(--text-2); }
 .gt-folder { display: flex; align-items: center; gap: 12px; height: 60px; padding: 0 12px; border: 1px solid var(--line-2); border-radius: 8px; font-size: 15.5px; line-height: 21.6px; }
 .gt-folder > .i { color: var(--text-2); }
 .gt-folder > span:not([class]) { flex: 1; min-width: 0; color: var(--text); }

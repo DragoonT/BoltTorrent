@@ -25,8 +25,10 @@ export const create = () => over(tablo(), dialog({
 
 const files: [string, string, string?][] = [['01 — part 1.iso', '982 MB'], ['02 — part 2.iso', '607 MB'], ['03 — part 3.iso', '824 MB'], ['04 — part 4.iso', '968 MB'], ['05 — part 5.iso', '1.0 GB'], ['06 — part 6.iso', '760 MB'], ['07 — part 7.iso', '723 MB'], ['08 — part 8.iso', '1.4 GB'], ['readme.txt', '2.3 KB', 'excluded by name']];
 const dir = (cls: string, pen = false) => `<div class="dir ${cls}"><i>${ic('chevron-down', 12)}</i><span class="a-check">${tick(false, true)}<span>${ic('folder-open')}Fedora-Workstation-Live-43${when(pen, `<i class="gt-pen">${ic('pencil', 12)}</i>`)}</span></span><small>7.1 GB</small></div>`;
+/** The first line: the category, which gives the folder under it */
+const category = `<div class="gt-cat"><span>Category</span><span class="gt-sel">None${ic('chevron-down', 12)}</span></div>`;
 /** Where it goes and which of its files. `find`: the search in the files is open, and the pointer rests on the folder, which then shows its pencil. */
-const what = (find = false) => folder('D:\\Downloads', '412 GB free, enough', `<span class="a-dbtn sm">Change${ic('chevron-down', 12)}</span>`)
+const what = (find = false) => category + folder('D:\\Downloads', '412 GB free, enough', `<span class="a-dbtn sm">Change${ic('chevron-down', 12)}</span>`)
   + more('start now · seed to 2.0×')
   + `<div class="gt-head"><b>Files</b><span>All</span><span>None</span><i ${cx(find && 'on')}>${ic('search')}</i></div>`
   + when(find, `<div class="gt-mask">${field('', { ph: 'part of a name, *.mkv or /regex/' })}${btn('Only these', { kind: 'dim' })}</div>`)

@@ -5,7 +5,7 @@ import type { Box } from '../app/part';
 import { groups } from './features';
 
 export const figures: Record<string, { t: string; alt: string }> = {
-  gate: { t: w('Adding a torrent'), alt: 'The dialog that adds a torrent: the folder, a search in its files, and nine files with checkboxes' },
+  gate: { t: w('Adding a torrent'), alt: 'The dialog that adds a torrent: the category, the folder, a search in its files, and nine files with checkboxes' },
   files: { t: w('The files of a torrent'), alt: 'The details of a video torrent at 7 percent, with its files, and under them a button that opens it in a player' },
   fixes: { t: w('What to fix'), alt: 'The What to fix panel with five problems, each with buttons that deal with it' },
   downloads: { t: w('Settings, Downloads'), alt: 'Settings open at Downloads: folders, disk space, and the list On this page' },
