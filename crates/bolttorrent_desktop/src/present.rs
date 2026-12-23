@@ -864,6 +864,9 @@ pub fn after_colon(s: &str) -> String {
 /// not cut at them: they are said whole, in English too where the engine's numbers would read
 /// badly (raw byte counts).
 fn whole_text(text: &str) -> Option<String> {
+    if let Some(said) = no_file_window(text) {
+        return Some(said);
+    }
     // librqbit, a torrent set to seed only whose files are gone or changed.
     if let Some(rest) = text.strip_prefix("The files do not match the torrent: verified ") {
         let (done, rest) = rest.split_once(" of ")?;
@@ -1430,6 +1433,20 @@ fn adapter_lost(reason: &str) -> String {
     Lf!("The adapter went away: Air stopped ({reason})", "Адаптер пропал: Эфир встал")
 }
 
+/// GPUI's words where the desktop has no part that shows a window for files: which one is missing.
+fn no_file_window(text: &str) -> Option<String> {
+    let said = text.contains("missing xdg-desktop-portal implementation")
+        || text.contains("org.freedesktop.portal.FileChooser")
+        || text.contains("org.freedesktop.portal.Desktop");
+    said.then(|| {
+        L(
+            "This desktop has nothing that shows a window for files. Install xdg-desktop-portal and its part for your desktop, such as xdg-desktop-portal-gtk, then sign in again",
+            "На этом рабочем столе нечем показать окно выбора файла. Установите xdg-desktop-portal и его часть для вашего рабочего стола, например xdg-desktop-portal-gtk, и войдите в систему заново",
+        )
+        .to_owned()
+    })
+}
+
 /// "5 full copies given away" / "Отдано 5 полных копий"; one copy is the first. A milestone that
 /// opens a rank names it: "10 full copies given away: a Tree now".
 pub fn copies_given(n: u32) -> String {
@@ -1699,6 +1716,12 @@ mod tests {
             assert!(brief(code).contains(want), "{code}: {}", brief(code));
         }
         assert_eq!(os_error("Address already in use (os error 98)"), Some("the port is in use"));
+        for portal in [
+            "Couldn't open file picker due to missing xdg-desktop-portal implementation.",
+            "portal request failed: org.freedesktop.DBus.Error.UnknownInterface: No such interface \u{201c}org.freedesktop.portal.FileChooser\u{201d} on object",
+        ] {
+            assert!(engine_text(portal).contains("Install xdg-desktop-portal"), "{portal}");
+        }
         assert_eq!(os_error("Directory not empty (os error 39)"), None, "a full disk on Windows");
     }
 

@@ -6,11 +6,12 @@
 use crate::i18n::L;
 
 const SAYS: &[(&str, &str)] = &[
-    // ---- Linux without the program that shows its file windows (GPUI's words)
+    // ---- Linux: what opens files and folders
     (
-        "Couldn't open file picker due to missing xdg-desktop-portal implementation",
-        "На этом компьютере нечем показать окно выбора файла: установите xdg-desktop-portal и его часть для вашего рабочего стола, например xdg-desktop-portal-gtk",
+        "No program on this computer opens it. Install one, for a folder a file manager",
+        "На этом компьютере это нечем открыть. Установите подходящую программу, для папок файловый менеджер",
     ),
+    ("The program that opens it did not start", "Программа, которая это открывает, не запустилась"),
     // ---- files from links (issue #46)
     ("The server has no such file any more (HTTP {})", "На сервере больше нет этого файла (HTTP {})"),
     (
@@ -710,8 +711,8 @@ const SAYS: &[(&str, &str)] = &[
         "Ключ сохранённых паролей пропал ({}). Введите пароли заново",
     ),
     (
-        "No program is set to open .m3u8 files ({}). Install a player such as VLC or mpv",
-        "Файлы .m3u8 нечем открыть ({}). Установите плеер, например VLC или mpv",
+        "No program is set to open .m3u8 files. Install a player such as VLC or mpv",
+        "Файлы .m3u8 нечем открыть. Установите плеер, например VLC или mpv",
     ),
     (
         "The name of the folder {} is not in UTF-8. Rename it or choose another one",

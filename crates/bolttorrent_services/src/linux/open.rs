@@ -20,8 +20,13 @@ pub fn open(target: &OsStr) -> io::Result<()> {
         cmd.args(first).arg(target);
         cmd.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
         match super::start_and_see(cmd, SAYS_NO)? {
+            // xdg-open's own numbers; gio has one for everything.
+            Some(end) if end.code() == Some(4) => {
+                Err(io::Error::other("The program that opens it did not start"))
+            }
             Some(end) if !end.success() => {
-                Err(io::Error::other(format!("{program}: {end}")))
+                tracing::info!("{program}: {end}");
+                Err(io::Error::other("No program on this computer opens it. Install one, for a folder a file manager"))
             }
             _ => Ok(()),
         }
