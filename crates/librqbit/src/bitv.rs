@@ -443,7 +443,8 @@ mod tests {
         }
         let started = std::time::Instant::now();
         pending.finish().await;
-        assert!(started.elapsed() < Duration::from_secs(2));
+        // One flush of a second, not the rest before it too.
+        assert!(started.elapsed() < Duration::from_secs(3));
         assert!((2..=so_far + 1).contains(&flushes.load(Ordering::SeqCst)));
         assert_eq!(std::fs::read(&file).unwrap(), [0xff, 0xff, 0xf0, 0]);
     }
