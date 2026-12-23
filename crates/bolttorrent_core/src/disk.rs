@@ -1490,11 +1490,12 @@ pub(crate) fn rename_file(from: &Path, to: &Path) -> anyhow::Result<()> {
 }
 
 /// Removes the folders under `root` that held `rels` and are empty now (deepest first).
-pub(crate) fn remove_empty_parents(root: &Path, rels: &[PathBuf]) {
+pub(crate) fn remove_empty_parents(root: &Path, rels: impl IntoIterator<Item = impl AsRef<Path>>) {
     let mut dirs: Vec<PathBuf> = rels
-        .iter()
+        .into_iter()
         .flat_map(|rel| {
-            rel.ancestors()
+            rel.as_ref()
+                .ancestors()
                 .skip(1)
                 .filter(|p| !p.as_os_str().is_empty())
                 .map(|p| root.join(p))
@@ -1505,6 +1506,7 @@ pub(crate) fn remove_empty_parents(root: &Path, rels: &[PathBuf]) {
         .collect();
     dirs.sort_by_key(|p| std::cmp::Reverse(p.components().count()));
     for dir in dirs {
+        // Fails on a folder that still holds something: it stays.
         let _ = std::fs::remove_dir(dir);
     }
 }

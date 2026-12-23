@@ -67,23 +67,6 @@ fn plan(look: &mut Look, seed: &Seed, meta: &Metainfo) {
     }
 }
 
-/// The drive a folder is on, as far as its path tells: torrents on one drive are looked at one
-/// after another, the drives at the same time.
-fn drive_of(folder: &Path) -> PathBuf {
-    let mut parts = folder.components();
-    match parts.next() {
-        Some(Component::Prefix(prefix)) => PathBuf::from(prefix.as_os_str()),
-        // A Mac's other drives are under /Volumes.
-        Some(Component::RootDir) => match (parts.next(), parts.next()) {
-            (Some(Component::Normal(top)), Some(Component::Normal(name))) if top == "Volumes" => {
-                Path::new("/Volumes").join(name)
-            }
-            _ => PathBuf::from("/"),
-        },
-        _ => PathBuf::new(),
-    }
-}
-
 /// What `prepare` finds, after `plan`: where the list has the files, or under the other names they
 /// have on the disk (`found_names`), when something of them is not there.
 fn look_at(
@@ -233,7 +216,7 @@ impl Shared {
     pub(super) async fn prepare_many(&self, seeds: &[Seed]) -> Vec<anyhow::Result<Prepared>> {
         let mut drives: Vec<(PathBuf, Vec<usize>)> = Vec::new();
         for (i, seed) in seeds.iter().enumerate() {
-            let drive = drive_of(&seed.folder);
+            let drive = crate::disk::volume_root(&seed.folder);
             match drives.iter_mut().find(|(d, _)| *d == drive) {
                 Some((_, list)) => list.push(i),
                 None => drives.push((drive, vec![i])),

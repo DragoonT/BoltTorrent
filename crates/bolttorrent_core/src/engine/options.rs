@@ -182,15 +182,10 @@ impl Shared {
 }
 
 pub(super) fn upload_limit(cfg: &Config, settings: &EngineSettings) -> Option<NonZeroU32> {
-    let full = settings.upload_limit_kib.filter(|&k| k > 0);
     kib_to_bps(match settings.speed_mode {
-        SpeedMode::Full => full,
+        SpeedMode::Full => settings.upload_limit_kib,
         SpeedMode::Quiet => {
-            let _ = full;
-            Some(crate::speed_rules::quiet_upload_kib(
-                settings,
-                cfg.quiet_upload_kib,
-            ))
+            Some(crate::speed_rules::quiet_upload_kib(settings, cfg.quiet_upload_kib))
         }
     })
 }

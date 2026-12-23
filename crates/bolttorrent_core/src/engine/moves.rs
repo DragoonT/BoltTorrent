@@ -660,25 +660,9 @@ fn copy_across(
 /// Removes the folders of a torrent under `root` that are empty now, and `root` itself for a
 /// multi-file torrent.
 fn remove_empty_dirs(root: &Path, files: &[(PathBuf, u64)], multi_file: bool) {
-    let mut dirs: Vec<PathBuf> = files
-        .iter()
-        .flat_map(|(rel, _)| {
-            rel.ancestors()
-                .skip(1)
-                .filter(|p| !p.as_os_str().is_empty())
-                .map(|p| root.join(p))
-                .collect::<Vec<_>>()
-        })
-        .collect::<HashSet<_>>()
-        .into_iter()
-        .collect();
-    dirs.sort_by_key(|p| std::cmp::Reverse(p.components().count()));
+    crate::disk::remove_empty_parents(root, files.iter().map(|(rel, _)| rel));
     if multi_file {
-        dirs.push(root.to_owned());
-    }
-    for dir in dirs {
-        // Fails on a folder that still holds something: it stays.
-        let _ = std::fs::remove_dir(dir);
+        let _ = std::fs::remove_dir(root);
     }
 }
 

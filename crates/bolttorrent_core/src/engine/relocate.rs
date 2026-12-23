@@ -341,14 +341,16 @@ impl Engine {
     }
 }
 
+/// The folder pointed at by hand, from its drive on.
+fn full_path(chosen: &Path) -> anyhow::Result<PathBuf> {
+    ensure!(!chosen.as_os_str().is_empty(), "Choose the folder that holds the files");
+    std::path::absolute(chosen)
+        .with_context(|| format!("{} is not a valid folder path", chosen.display()))
+}
+
 impl Shared {
     async fn look_at_folder(&self, hash: &str, chosen: PathBuf) -> anyhow::Result<FolderLook> {
-        ensure!(
-            !chosen.as_os_str().is_empty(),
-            "Choose the folder that holds the files"
-        );
-        let chosen = std::path::absolute(&chosen)
-            .with_context(|| format!("{} is not a valid folder path", chosen.display()))?;
+        let chosen = full_path(&chosen)?;
         let seed = self.seed(hash)?;
         let intake = seed.kind == Kind::Intake;
         tokio::task::spawn_blocking(move || {
@@ -406,12 +408,7 @@ impl Shared {
         hash: &str,
         chosen: PathBuf,
     ) -> anyhow::Result<FoundFiles> {
-        ensure!(
-            !chosen.as_os_str().is_empty(),
-            "Choose the folder that holds the files"
-        );
-        let chosen = std::path::absolute(&chosen)
-            .with_context(|| format!("{} is not a valid folder path", chosen.display()))?;
+        let chosen = full_path(&chosen)?;
         // What a move of single files left goes first, as before a move (`files.rs`).
         self.settle_leftover(hash, true).await?;
         let seed = self.seed(hash)?;

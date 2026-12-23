@@ -378,6 +378,21 @@ impl Shared {
         }
     }
 
+    /// The torrent in its session, for a click that needs it there now.
+    pub(super) fn opened(
+        &self,
+        session: &Arc<Session>,
+        hash: &str,
+    ) -> anyhow::Result<Arc<ManagedTorrent>> {
+        torrent_handle(Some(session), hash).with_context(|| {
+            if self.waits_to_load(hash) {
+                self.not_open(hash)
+            } else {
+                "The torrent is not open in the session yet. Try again in a moment"
+            }
+        })
+    }
+
     /// Air's files for the list as it is now: looked up again only when Air's list changed.
     pub(super) fn air_files_now(&self) -> Arc<paths::Owned> {
         let print = self.list_print(Kind::Air);

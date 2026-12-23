@@ -110,11 +110,7 @@ impl Shared {
                             | PauseReason::Session
                     )
                 );
-                let selected_bytes = metadata
-                    .get(&seed.info_hash)
-                    .map_or(seed.total_bytes, |meta| {
-                        meta.selected_bytes(seed.only_files.as_deref())
-                    });
+                let selected_bytes = selected_seed_bytes(seed, &metadata);
                 let mut stopped = false;
                 if before == Some(PauseReason::Ratio)
                     && seed.kind == Kind::Intake

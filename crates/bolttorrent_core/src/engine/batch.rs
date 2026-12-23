@@ -256,9 +256,7 @@ impl Shared {
         }
         let sessions = self.view.lock().sessions.clone();
         for kind in [Kind::Air, Kind::Intake] {
-            if let Some(session) = sessions.get(kind) {
-                self.collect(kind, session);
-            }
+            self.collected(kind);
         }
         let mut batch = Batch::default();
         let mut again = Vec::new();
@@ -557,9 +555,7 @@ impl Shared {
         ensure!(!self.shutdown.is_cancelled(), "Engine stopped");
         let sessions = self.view.lock().sessions.clone();
         for kind in [Kind::Air, Kind::Intake] {
-            if let Some(session) = sessions.get(kind) {
-                self.collect(kind, session);
-            }
+            self.collected(kind);
         }
         let mut batch = Batch::default();
         let mut going: HashMap<String, Option<placing::Deletion>> = HashMap::new();

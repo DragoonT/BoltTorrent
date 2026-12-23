@@ -273,13 +273,7 @@ impl Engine {
     pub fn reannounce(&self, hash: &str) -> anyhow::Result<()> {
         let kind = self.shared.seed(hash)?.kind;
         let session = self.shared.require_session(kind)?;
-        let handle = torrent_handle(Some(&session), hash).with_context(|| {
-            if self.shared.waits_to_load(hash) {
-                self.shared.not_open(hash)
-            } else {
-                "The torrent is not open in the session yet. Try again in a moment"
-            }
-        })?;
+        let handle = self.shared.opened(&session, hash)?;
         ensure!(
             handle.live().is_some(),
             "The torrent is not running. Start it, then announce again"
@@ -357,8 +351,6 @@ impl Shared {
         self.apply_trackers(&seed, list).await
     }
 
-    /// Saves the tracker list and gives it to the torrent in its session (a live torrent
-    /// restarts its announces). Call with `op_lock` held.
     /// The addresses of `list` the session announces to, with their tiers.
     fn session_urls(&self, seed: &Seed, list: &[TrackerEntry]) -> Vec<(url::Url, usize)> {
         let tiers: HashMap<&str, u32> = list.iter().map(|t| (t.url.as_str(), t.tier)).collect();
@@ -371,6 +363,8 @@ impl Shared {
             .collect()
     }
 
+    /// Saves the tracker list and gives it to the torrent in its session (a live torrent
+    /// restarts its announces). Call with `op_lock` held.
     pub(super) async fn apply_trackers(&self, seed: &Seed, list: Vec<TrackerEntry>) -> anyhow::Result<()> {
         let urls = self.session_urls(seed, &list);
         self.edit_seed(&seed.info_hash, |s| {
