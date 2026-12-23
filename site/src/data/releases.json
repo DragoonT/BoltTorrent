@@ -799,7 +799,7 @@
      {
       "alt": "A link to an .iso file is pasted. It comes apart into the name, the size and the folder, and the file downloads in the list among the torrents. The connection breaks and it goes on by itself",
       "t": "Any file by its link",
-      "d": "Paste &lt;code&gt;https://…/file.zip&lt;/code&gt;, and it downloads in the same list as the torrents, through the same VPN and speed limit. When the connection breaks, it goes on by itself.",
+      "d": "Paste <code>https://…/file.zip</code>, and it downloads in the same list as the torrents, through the same VPN and speed limit. When the connection breaks, it goes on by itself.",
       "src": "/releases/2.7.0/link.webp",
       "w": 720,
       "h": 480,
@@ -935,7 +935,7 @@
      {
       "alt": "One window goes on downloading while the desktop around it changes from Windows to a Mac to Linux. Then the AppImage, one file, replaces itself with a newer version",
       "t": "On Linux too",
-      "d": "The same window, with the tray, notifications, magnet links and seeding through a VPN. The AppImage is a single file that updates itself. There are a .deb, an .rpm and an archive as well: &lt;a href=”../INSTALL.md#linux”&gt;how to install it&lt;/a&gt;.",
+      "d": "The same window, with the tray, notifications, magnet links and seeding through a VPN. The AppImage is a single file that updates itself. There are a .deb, an .rpm and an archive as well: <a href=\"https://github.com/Piwqust/BoltTorrent/blob/main/docs/INSTALL.md#linux\">how to install it</a>.",
       "src": "/releases/2.8.0/linux.webp",
       "w": 720,
       "h": 480,
@@ -945,7 +945,7 @@
      {
       "alt": "The window closes into its own progress bar, which becomes the light on a small server. A browser and a phone show the same list, and a tap on the phone changes both",
       "t": "On a home server",
-      "d": "No window, only a Docker image or a plain program that you manage from the browser. Sonarr and Radarr connect to it as to qBittorrent. With 1,000 torrents it takes 130 MB of memory: &lt;a href=”../SERVER.md”&gt;how to run it&lt;/a&gt;.",
+      "d": "No window, only a Docker image or a plain program that you manage from the browser. Sonarr and Radarr connect to it as to qBittorrent. With 1,000 torrents it takes 130 MB of memory: <a href=\"https://github.com/Piwqust/BoltTorrent/blob/main/docs/SERVER.md\">how to run it</a>.",
       "src": "/releases/2.8.0/server.webp",
       "w": 720,
       "h": 480,
@@ -985,7 +985,7 @@
      {
       "alt": "A magnet link is clicked on a web page, and a small window grows out of the taskbar beside the icon in the tray. Two more links land in it. Download 3 is pressed, and it runs back into the icon",
       "t": "Only the window you need",
-      "d": "With BoltTorrent in the tray, a magnet link or a &lt;code&gt;.torrent&lt;/code&gt; brings up the small add window and nothing else. Links you click while it is open join it.",
+      "d": "With BoltTorrent in the tray, a magnet link or a <code>.torrent</code> brings up the small add window and nothing else. Links you click while it is open join it.",
       "src": "/releases/2.8.0/tray.webp",
       "w": 720,
       "h": 480,
