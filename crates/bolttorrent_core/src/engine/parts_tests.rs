@@ -87,6 +87,10 @@ impl Case {
     }
 }
 
+/// A leftover's name. A Mac's drive makes no hole in a file under 16 MB, so one as small as these
+/// is known only by the name of an unfinished file.
+const LEFT: &str = if cfg!(target_os = "macos") { "b.bin.!qB" } else { "b.bin" };
+
 /// As a download leaves it: as long as the file, with nothing between its ends.
 fn leftover(w: &World, name: &str) {
     let data = w.data("b.bin");
@@ -106,7 +110,7 @@ fn leftover(w: &World, name: &str) {
 /// restart and a check of every file. Turned off, they stay there.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn what_is_left_of_files_moves_into_the_folder() {
-    for name in ["b.bin", "b.bin.!qB", ".unwanted/b.bin.!qB"] {
+    for name in [LEFT, "b.bin.!qB", ".unwanted/b.bin.!qB"] {
         let mut case = Case::new(|w| leftover(w, name)).await;
         assert_eq!(case.w.have().await, HAVE, "{name}");
         case.turn_on(&case.folder).await;
@@ -223,7 +227,7 @@ fn copy_all(from: &Path, to: &Path) {
 /// One that lies there already is not written over: every piece is read again.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_file_that_is_chosen_takes_its_parts_along() {
-    let mut case = Case::new(|w| leftover(w, "b.bin")).await;
+    let mut case = Case::new(|w| leftover(w, LEFT)).await;
     case.turn_on(&case.folder).await;
     case.w.engine().set_only_files(&case.w.hash, vec![0, 1, 2]).await.unwrap();
     assert_eq!(case.w.have().await, HAVE, "nothing was lost on the way");
@@ -231,11 +235,17 @@ async fn a_file_that_is_chosen_takes_its_parts_along() {
     assert_eq!([&made[..HEAD], &made[40_000 - TAIL..]].concat(), case.ends());
     assert!(!case.folder.join(&case.w.hash).exists());
     assert_eq!(tree(&case.w.home()), ["a.bin", "b.bin", "c.bin"]);
-    // Left out once more, it goes back.
+    // Left out once more, it goes back. On a Mac it lies there under its own name without a hole, and
+    // stays: it could be anybody's.
     case.w.engine().set_only_files(&case.w.hash, vec![0, 2]).await.unwrap();
     case.round().await;
-    assert_eq!(fs::read(case.part()).unwrap(), case.ends());
-    assert_eq!(tree(&case.w.home()), ["a.bin", "c.bin"]);
+    if cfg!(target_os = "macos") {
+        assert!(!case.part().exists());
+        assert_eq!(tree(&case.w.home()), ["a.bin", "b.bin", "c.bin"]);
+    } else {
+        assert_eq!(fs::read(case.part()).unwrap(), case.ends());
+        assert_eq!(tree(&case.w.home()), ["a.bin", "c.bin"]);
+    }
 
     fs::write(case.b(), case.w.data("b.bin")).unwrap();
     case.w.engine().set_only_files(&case.w.hash, vec![0, 1, 2]).await.unwrap();
@@ -247,7 +257,7 @@ async fn a_file_that_is_chosen_takes_its_parts_along() {
 /// it was moved to is named, and every piece is there again.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_folder_that_is_gone_and_found_elsewhere() {
-    let mut case = Case::new(|w| leftover(w, "b.bin")).await;
+    let mut case = Case::new(|w| leftover(w, LEFT)).await;
     case.turn_on(&case.folder).await;
     case.w.close().await;
     let moved = case.w.root().join("dl").join("Elsewhere");
@@ -283,7 +293,7 @@ async fn a_folder_that_is_gone_and_found_elsewhere() {
 /// finished before, and does not finish a second time.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_deletion_does_not_unfinish_a_download_without_its_parts() {
-    let mut case = Case::new(|w| leftover(w, "b.bin")).await;
+    let mut case = Case::new(|w| leftover(w, LEFT)).await;
     case.turn_on(&case.folder).await;
     case.w.close().await;
     fs::remove_dir_all(&case.folder).unwrap();
@@ -301,7 +311,7 @@ async fn a_deletion_does_not_unfinish_a_download_without_its_parts() {
 /// The folder comes and goes while the program runs.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_folder_that_comes_back_is_noticed() {
-    let mut case = Case::new(|w| leftover(w, "b.bin")).await;
+    let mut case = Case::new(|w| leftover(w, LEFT)).await;
     case.turn_on(&case.folder).await;
     let away = case.w.root().join("dl").join("Away");
     // Nothing reads it now: Windows renames no folder with an open file in it.
