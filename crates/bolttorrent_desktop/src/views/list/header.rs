@@ -26,7 +26,7 @@ use crate::{
 };
 
 use super::{
-    Frame, ListView, PopupKind, SEARCH, SearchEscape, actions, chip_list,
+    Frame, ListView, PopupKind, SEARCH, SearchEscape, actions,
     menu::{Cat, RowAct},
     sort::{filter_label_in, pauses, sort_label_in, starts},
     tracker_lines,
@@ -240,9 +240,8 @@ impl ListView {
     }
 
     fn chips_of(f: &Frame) -> Vec<(Filter, usize)> {
-        let chips = chip_list(f.scope, f.filter, &f.all);
         // «Все 4» beside «Отдают 4» divides nothing: the chips come when there are two groups.
-        if chips.len() < 3 && f.filter == Filter::All { Vec::new() } else { chips }
+        if f.chips.len() < 3 && f.filter == Filter::All { Vec::new() } else { f.chips.to_vec() }
     }
 
     /// The order's words when it is not the usual one, with its arrow when it is turned round.

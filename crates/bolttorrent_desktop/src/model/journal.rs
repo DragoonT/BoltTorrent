@@ -175,6 +175,11 @@ impl AppModel {
         }
     }
 
+    /// The small window and the panels in windows of their own are looked at without the main one.
+    pub(super) fn tell_watched(&self, cx: &gpui_kit::App) {
+        self.backend.set_watched(self.shown || cx.windows().len() > 1);
+    }
+
     /// One note for the torrents that reached a new rank: those that come while it is still out
     /// join it, and those of the time the window was away wait until it is back. Settings →
     /// Notifications can turn it off.

@@ -19,7 +19,7 @@ use tokio::{runtime::Handle, sync::broadcast::error::RecvError};
 use super::*;
 use crate::tray::WindowAction;
 
-use convert::{core_categories, indices, log_line, snapshot};
+use convert::{KeptRecords, core_categories, indices, log_line, snapshot};
 
 pub struct LiveBackend {
     services: Services,
@@ -37,7 +37,8 @@ impl LiveBackend {
         let (tx, events) = async_channel::unbounded();
         let source = services.subscribe();
         let live = services.clone();
-        rt.spawn(relay(source, tx, window, move |s| snapshot(&live, s)));
+        let mut kept = KeptRecords::default();
+        rt.spawn(relay(source, tx, window, move |s| snapshot(&live, s, &mut kept)));
         Arc::new(Self {
             remote: remote::LiveRemote::new(services.clone(), rt.clone()),
             services,
@@ -62,7 +63,7 @@ async fn relay(
     mut source: tokio::sync::broadcast::Receiver<ServiceEvent>,
     tx: async_channel::Sender<BackendEvent>,
     window: async_channel::Sender<WindowAction>,
-    snapshot_of: impl Fn(&core::Snapshot) -> Snapshot,
+    mut snapshot_of: impl FnMut(&core::Snapshot) -> Snapshot,
 ) {
     loop {
         let event = tokio::select! {
@@ -122,6 +123,10 @@ impl Backend for LiveBackend {
         false
     }
 
+    fn set_watched(&self, watched: bool) {
+        self.services.set_watched(watched);
+    }
+
     fn remote(&self) -> Arc<dyn RemoteApi> {
         self.remote.clone()
     }
@@ -178,7 +183,7 @@ impl Backend for LiveBackend {
     }
 
     fn snapshot(&self) -> Call<Snapshot> {
-        self.call(async move |s| Ok(snapshot(&s, &s.snapshot())))
+        self.call(async move |s| Ok(snapshot(&s, &s.snapshot(), &mut KeptRecords::default())))
     }
 
     fn history(&self, span: ChartSpan) -> Call<History> {

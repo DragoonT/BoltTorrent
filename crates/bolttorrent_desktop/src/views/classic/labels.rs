@@ -238,7 +238,7 @@ impl ClassicView {
                         let keep: std::collections::HashMap<_, _> = this
                             .torrents_by(&hashes, cx)
                             .into_iter()
-                            .map(|t| (t.info_hash, (t.up_limit_kib, t.down_limit_kib, t.peer_limit)))
+                            .map(|t| (t.info_hash.clone(), (t.up_limit_kib, t.down_limit_kib, t.peer_limit)))
                             .collect();
                         row_actions::bulk(
                             &this.model,

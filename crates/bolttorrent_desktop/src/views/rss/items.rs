@@ -516,7 +516,7 @@ impl RssView {
         self.walk.on = Some(key);
         self.mark_item_read(&x.id, cx);
         if let Some(t) = self.here(&x, cx) {
-            self.model.update(cx, |m, cx| have::show(m, t.info_hash, cx));
+            self.model.update(cx, |m, cx| have::show(m, t.info_hash.clone(), cx));
         } else if x.page_link && !x.downloaded && !now {
             self.open_page(x.id, x.link, cx);
         } else {

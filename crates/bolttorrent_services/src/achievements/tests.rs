@@ -28,7 +28,11 @@ fn inputs(now: &str) -> Inputs {
 
 fn torrent(hash: &str, size: u64, up: u64) -> TorrentRow {
     TorrentRow {
-        info_hash: hash.to_owned(),
+        record: bolttorrent_core::TorrentRecord {
+            info_hash: hash.to_owned(),
+            ..Default::default()
+        }
+        .into(),
         kind: Kind::Air,
         state: SeedState::Seeding,
         total_bytes: size,

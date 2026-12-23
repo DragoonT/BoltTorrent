@@ -266,7 +266,7 @@ impl TorrentStateLive {
                 file_priorities,
                 file_infos: &self.metadata.file_infos,
                 peer_has_piece: |_| true,
-                can_steal: |p| self.per_piece_locks[p.get_usize()].try_write().is_some(),
+                can_steal: |p| self.piece_lock(p).try_write().is_some(),
             })
         };
         Ok(match result {
@@ -376,7 +376,7 @@ impl TorrentStateLive {
         // While the per-piece lock is held, nobody can steal the piece.
         let piece_lock = {
             let g = self.lock_read("webseed_check_owner");
-            let lock = self.per_piece_locks[piece.get_usize()].read();
+            let lock = self.piece_lock(piece).read();
             match g.get_pieces()?.get_inflight(piece) {
                 Some(inflight) if inflight.peer == addr => lock,
                 // A peer took it over or finished it: nothing to do.

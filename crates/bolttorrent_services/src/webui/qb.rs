@@ -692,7 +692,11 @@ mod tests {
 
     fn row(state: SeedState) -> TorrentRow {
         TorrentRow {
-            info_hash: "aa".into(),
+            record: bolttorrent_core::TorrentRecord {
+                info_hash: "aa".into(),
+                ..Default::default()
+            }
+            .into(),
             kind: Kind::Intake,
             state,
             ..Default::default()

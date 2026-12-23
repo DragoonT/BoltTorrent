@@ -830,12 +830,12 @@ impl ClassicView {
 
     fn set_paused_selected(&mut self, paused: bool, cx: &mut Context<Self>) {
         let targets = self.targets(cx).into_iter().filter(|t| if paused { pauses(t) } else { starts(t) });
-        let hashes = targets.map(|t| t.info_hash).collect();
+        let hashes = targets.map(|t| t.info_hash.clone()).collect();
         row_actions::set_paused(&self.model, hashes, paused, cx);
     }
 
     fn remove_selected(&mut self, cx: &mut Context<Self>) {
-        let hashes: Vec<String> = self.targets(cx).into_iter().map(|t| t.info_hash).collect();
+        let hashes: Vec<String> = self.targets(cx).into_iter().map(|t| t.info_hash.clone()).collect();
         if !hashes.is_empty() {
             self.model
                 .update(cx, |m, cx| m.ask_remove(Some(hashes), cx));
@@ -845,7 +845,7 @@ impl ClassicView {
     /// Shift+Del, as in qBittorrent: the same question with the files ticked, asked also where
     /// removing asks nothing.
     fn remove_with_files(&mut self, cx: &mut Context<Self>) {
-        let hashes: Vec<String> = self.targets(cx).into_iter().map(|t| t.info_hash).collect();
+        let hashes: Vec<String> = self.targets(cx).into_iter().map(|t| t.info_hash.clone()).collect();
         if !hashes.is_empty() {
             self.model
                 .update(cx, |m, cx| m.ask_delete(hashes, cx));

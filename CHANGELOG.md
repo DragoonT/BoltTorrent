@@ -95,6 +95,11 @@ items into the signed update file. -->
 - The installer for Windows is a quarter smaller, and so is what it puts on the disk.
 - On Windows BoltTorrent takes about a third of the processor time it took while nothing happens, and next to none while
   it is in the tray. A long list that only waits for others to come costs less too, on every system.
+- After a start a long list is seeding again within a minute. Torrents had their short check three a second at most, and
+  with 3000 of them the last one had to wait a quarter of an hour.
+- In Tablo a list of thousands of torrents scrolls more lightly: it is sorted, filtered and counted when something in it
+  changes, not again at every step of the wheel.
+- Thousands of torrents that seed and wait take a third of the processor time they took, and over a quarter less memory.
 - Through a VPN, or a line that takes smaller packets than usual, a connection over uTP broke off after its first
   packets. Now it carries on.
 - Choosing a VPN for seeding for the first time no longer says that the adapter came back, and gives no award for it.

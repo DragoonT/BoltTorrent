@@ -5,12 +5,20 @@ use librqbit::TrackerStatus;
 
 use super::*;
 use crate::{
-    status::{AirReach, DhtStats, IntakeReach, SessionStats, TrackerRow},
+    status::{AirReach, DhtStats, IntakeReach, SessionStats, TorrentRecord, TrackerRow},
     store::DayPeak,
-    telemetry::Observation,
 };
 
 impl Engine {
+    /// Whether somebody looks at the torrents. While nobody does there is a snapshot a second, not
+    /// two; the first one for somebody who looks again comes at once.
+    pub fn set_watched(&self, watched: bool) {
+        if !self.shared.watched.swap(watched, Ordering::Relaxed) && watched {
+            let sh = self.shared.clone();
+            self.handle.spawn(async move { sh.publish() });
+        }
+    }
+
     pub fn session_stats(&self) -> SessionStats {
         let sessions = self.shared.view.lock().sessions.clone();
         let mut totals = SessionStats::default();
@@ -80,10 +88,12 @@ impl Engine {
 
 impl Shared {
     pub(super) fn publish(&self) {
-        // Periodic and user-triggered publishes share the upload samples.
+        // Periodic and user-triggered publishes share the upload samples, and the list as the
+        // last of them had it.
         let mut samples = self.peer_upload_samples.lock();
         let previous = std::mem::take(&mut *samples);
-        let snap = self.build_snapshot(&previous, &mut samples);
+        let mut list = self.last_list.lock();
+        let snap = self.build_snapshot(&previous, &mut samples, &mut list);
         self.snap_tx.send_replace(Arc::new(snap));
     }
 
@@ -91,6 +101,7 @@ impl Shared {
         &self,
         previous: &PeerUploadSamples,
         samples: &mut PeerUploadSamples,
+        list: &mut LastList,
     ) -> Snapshot {
         let (answers_past, air_question);
         let (link, intake_link, sessions, up_since_unix, intake_up_since_unix) = {
@@ -112,14 +123,13 @@ impl Shared {
             .as_secs();
         // Before the list: a torrent whose event is counted here is in the rows below.
         let events_rev = self.telemetry.lock().events_rev();
-        let (seeds, settings, air_hours) = {
+        let (settings, air_hours) = {
             let store = self.store.lock();
-            (
-                store.seeds.clone(),
-                store.settings.clone(),
-                store.air_hours.aligned(at_unix),
-            )
+            list.follow(&store.seeds);
+            (store.settings.clone(), store.air_hours.aligned(at_unix))
         };
+        list.note_metadata(&self.metadata.lock());
+        list.note_running(&self.telemetry.lock());
         let air_reach = AirReach {
             incoming: sessions
                 .air
@@ -139,15 +149,16 @@ impl Shared {
             up_since_unix: intake_up_since_unix,
         };
         let at = self.lists(now, at_unix, settings);
-        let mut rows = Vec::with_capacity(seeds.len());
+        let mut rows = Vec::with_capacity(list.0.len());
         let mut total_up_speed_bps = 0u64;
         let mut total_down_speed_bps = 0u64;
         let mut tab_speeds = [(0u64, 0u64); 2];
-        for seed in &seeds {
-            let row = self.row(seed, sessions.get(seed.kind), &at, previous, samples);
+        for listed in &mut list.0 {
+            let kind = listed.seed.kind;
+            let row = self.row(listed, sessions.get(kind), &at, previous, samples);
             total_up_speed_bps = total_up_speed_bps.saturating_add(row.up_speed_bps);
             total_down_speed_bps = total_down_speed_bps.saturating_add(row.down_speed_bps);
-            let (up, down) = &mut tab_speeds[usize::from(seed.kind == Kind::Intake)];
+            let (up, down) = &mut tab_speeds[usize::from(kind == Kind::Intake)];
             *up = up.saturating_add(row.up_speed_bps);
             *down = down.saturating_add(row.down_speed_bps);
             rows.push(row);
@@ -191,12 +202,6 @@ impl Shared {
     }
 
     fn lists(&self, now: SystemTime, at_unix: u64, settings: EngineSettings) -> Lists {
-        let running: HashMap<String, u64> = {
-            let now = Instant::now();
-            let telemetry = self.telemetry.lock();
-            let secs = |(hash, obs): (&String, &Observation)| (hash.clone(), obs.running_secs(now));
-            telemetry.observed.iter().map(secs).collect()
-        };
         // Moving with how far it is, or only waiting for its turn.
         let moves: HashMap<String, Option<f32>> = {
             let moving = self.moving.lock();
@@ -209,7 +214,6 @@ impl Shared {
         };
         // One after another, never in the literal below: a guard there lives to its end, and
         // these locks are not held together.
-        let metadata = self.metadata.lock().clone();
         let errors = self.seed_errors.lock().clone();
         let verifying = self.verifying.lock().clone();
         let unloaded = self.unloaded();
@@ -218,27 +222,27 @@ impl Shared {
             now,
             at_unix,
             settings,
-            metadata,
             errors,
             verifying,
             unloaded,
             asked,
-            running,
             moves,
         }
     }
 
     fn row(
         &self,
-        seed: &Seed,
+        listed: &mut Listed,
         session: Option<&Arc<Session>>,
         at: &Lists,
         previous: &PeerUploadSamples,
         samples: &mut PeerUploadSamples,
     ) -> TorrentRow {
-        let mut row = self.row_of_record(seed, at);
-        if let Some(handle) = torrent_handle(session, &seed.info_hash) {
-            row_in_session(&mut row, seed, &handle, at, previous, samples);
+        let mut row = self.row_of_record(listed, at);
+        let seed = &listed.seed;
+        let handle = listed.id.and_then(|id| session?.get(TorrentIdOrHash::Hash(id)));
+        if let Some(handle) = handle {
+            row_in_session(&mut row, listed, &handle, at, previous, samples);
         }
         match at.moves.get(&seed.info_hash) {
             Some(&Some(fraction)) => row.state = SeedState::Moving { fraction },
@@ -267,15 +271,15 @@ impl Shared {
     }
 
     /// What the list itself says of a torrent.
-    fn row_of_record(&self, seed: &Seed, at: &Lists) -> TorrentRow {
+    fn row_of_record(&self, listed: &mut Listed, at: &Lists) -> TorrentRow {
+        let record = listed.record(at.at_unix);
+        let (seed, meta) = (&listed.seed, listed.meta.as_deref());
         let stopped = stopped_state(seed);
-        let selected_bytes = selected_seed_bytes(seed, &at.metadata);
+        let selected_bytes =
+            meta.map_or(seed.total_bytes, |m| m.selected_bytes(seed.only_files.as_deref()));
         let limits = crate::share::resolve(seed, &at.settings);
         TorrentRow {
-            info_hash: seed.info_hash.clone(),
-            name: seed.shown_name().to_owned(),
-            original_name: seed.name.clone(),
-            display_name: seed.display_name.clone(),
+            record,
             up_limit_kib: seed.up_limit_kib,
             down_limit_kib: seed.down_limit_kib,
             peer_limit: seed.peer_limit,
@@ -283,8 +287,6 @@ impl Shared {
             seeding_secs: seed.seeding_secs,
             forced: seed.forced,
             asked: at.asked.get(&seed.info_hash).map(|(_, what)| *what),
-            category: seed.category.clone(),
-            tags: seed.tags.clone(),
             kind: seed.kind,
             state: match seed.kind {
                 Kind::Air => stopped.unwrap_or(SeedState::WaitingAdapter),
@@ -304,23 +306,9 @@ impl Shared {
             uploaded_bytes: seed.uploaded_total,
             downloaded_bytes: seed.downloaded_total,
             added_unix: seed.added_unix,
-            folder: seed.folder.clone(),
-            root: match at.metadata.get(&seed.info_hash) {
-                Some(meta) => seed.root_name(meta.multi_file),
-                // Its files are not read yet: a record that keeps its root says it, and an
-                // older one has its own folder when that is named like the torrent.
-                None if seed.root.is_some() => seed.root_name(true),
-                None => seed
-                    .folder
-                    .file_name()
-                    .filter(|n| n.to_string_lossy().eq_ignore_ascii_case(&seed.name)),
-            }
-            .map(|n| n.to_string_lossy().into_owned()),
             finished: seed.finished_unix.is_some(),
             finished_unix: seed.finished_unix,
             first_copy_unix: seed.first_copy_unix,
-            copy_marks: seed.copy_marks.clone(),
-            up_hours: seed.up_hours.aligned(at.at_unix).to_vec(),
             ratio_limit: limits.ratio,
             pause_reason: seed.pause_reason,
             paused_with_all: seed.paused_with_all,
@@ -329,12 +317,10 @@ impl Shared {
                 (Some(web), Some(http)) => {
                     u32::try_from(web.len() + http.len()).unwrap_or(u32::MAX)
                 }
-                _ => at.metadata.get(&seed.info_hash).map_or(0, |meta| meta.web_seeds),
+                _ => meta.map_or(0, |meta| meta.web_seeds),
             },
             sequential: seed.sequential,
             first_last_pieces: seed.first_last_pieces,
-            final_folder: seed.final_folder.clone(),
-            apart_folder: seed.split.as_ref().map(|s| s.folder.clone()),
             note: self.file_move_note(&seed.info_hash).map(|note| sanitize(&note)),
             share: seed.share_limits(),
             inactive_limit_mins: limits.inactive_mins,
@@ -349,12 +335,7 @@ impl Shared {
             },
             auto_tmm: seed.auto_tmm,
             folder_by_hand: seed.folder_by_hand,
-            found_part: seed.found_part.clone(),
-            info_hash_v2: at
-                .metadata
-                .get(&seed.info_hash)
-                .and_then(|meta| meta.info_hash_v2.clone()),
-            private: at.metadata.get(&seed.info_hash).is_some_and(|meta| meta.private),
+            private: meta.is_some_and(|meta| meta.private),
             ..TorrentRow::default()
         }
     }
@@ -389,18 +370,133 @@ impl Shared {
     }
 }
 
+/// The list as the last snapshot had it (`Shared::last_list`): the next one brings it up to date and
+/// makes anew only what has changed.
+#[derive(Default)]
+pub(super) struct LastList(Vec<Listed>);
+
+#[derive(Default)]
+struct Listed {
+    seed: Seed,
+    id: Option<Id20>,
+    meta: Option<Arc<Metainfo>>,
+    /// How long it has been running, seconds.
+    running_secs: u64,
+    /// What the rows say in words, and the clock hour it was made in; None once it is out of date.
+    record: Option<(u64, Arc<TorrentRecord>)>,
+}
+
+impl LastList {
+    /// Called with the list locked: nothing is copied that is the same.
+    fn follow(&mut self, seeds: &[Seed]) {
+        let same = |(listed, seed): (&Listed, &Seed)| listed.seed.info_hash == seed.info_hash;
+        if self.0.len() != seeds.len() || !self.0.iter().zip(seeds).all(same) {
+            let mut old: HashMap<String, Listed> =
+                self.0.drain(..).map(|listed| (listed.seed.info_hash.clone(), listed)).collect();
+            self.0.extend(seeds.iter().map(|seed| {
+                old.remove(&seed.info_hash).unwrap_or_else(|| Listed {
+                    id: Id20::from_str(&seed.info_hash).ok(),
+                    ..Listed::default()
+                })
+            }));
+        }
+        for (listed, seed) in self.0.iter_mut().zip(seeds) {
+            listed.follow(seed);
+        }
+    }
+
+    fn note_metadata(&mut self, metadata: &HashMap<String, Arc<Metainfo>>) {
+        for listed in &mut self.0 {
+            let meta = metadata.get(&listed.seed.info_hash);
+            if meta.map(Arc::as_ptr) != listed.meta.as_ref().map(Arc::as_ptr) {
+                (listed.meta, listed.record) = (meta.cloned(), None);
+            }
+        }
+    }
+
+    fn note_running(&mut self, telemetry: &Telemetry) {
+        let now = Instant::now();
+        for listed in &mut self.0 {
+            let observed = telemetry.observed.get(&listed.seed.info_hash);
+            listed.running_secs = observed.map_or(0, |o| o.running_secs(now));
+        }
+    }
+}
+
+impl Listed {
+    fn follow(&mut self, seed: &Seed) {
+        // The counters that run on by themselves are in no record: they alone change nothing.
+        let own = &mut self.seed;
+        own.uploaded_total = seed.uploaded_total;
+        own.downloaded_total = seed.downloaded_total;
+        own.seeding_secs = seed.seeding_secs;
+        own.stalled_secs = seed.stalled_secs;
+        own.share.idle_secs = seed.share.idle_secs;
+        if own != seed {
+            own.clone_from(seed);
+            self.record = None;
+        }
+    }
+
+    fn record(&mut self, at_unix: u64) -> Arc<TorrentRecord> {
+        let hour = at_unix / 3600;
+        if let Some((made, record)) = &self.record
+            && *made == hour
+        {
+            return record.clone();
+        }
+        let record = Arc::new(record_of(&self.seed, self.meta.as_deref(), at_unix));
+        self.record = Some((hour, record.clone()));
+        record
+    }
+}
+
+fn record_of(seed: &Seed, meta: Option<&Metainfo>, at_unix: u64) -> TorrentRecord {
+    #[cfg(test)]
+    RECORDS.set(RECORDS.get() + 1);
+    TorrentRecord {
+        info_hash: seed.info_hash.clone(),
+        name: seed.shown_name().to_owned(),
+        original_name: seed.name.clone(),
+        display_name: seed.display_name.clone(),
+        category: seed.category.clone(),
+        tags: seed.tags.clone(),
+        folder: seed.folder.clone(),
+        root: match meta {
+            Some(meta) => seed.root_name(meta.multi_file),
+            // Its files are not read yet: a record that keeps its root says it, and an
+            // older one has its own folder when that is named like the torrent.
+            None if seed.root.is_some() => seed.root_name(true),
+            None => seed
+                .folder
+                .file_name()
+                .filter(|n| n.to_string_lossy().eq_ignore_ascii_case(&seed.name)),
+        }
+        .map(|n| n.to_string_lossy().into_owned()),
+        copy_marks: seed.copy_marks.clone(),
+        up_hours: seed.up_hours.aligned(at_unix).to_vec(),
+        final_folder: seed.final_folder.clone(),
+        apart_folder: seed.split.as_ref().map(|s| s.folder.clone()),
+        info_hash_v2: meta.and_then(|meta| meta.info_hash_v2.clone()),
+        found_part: seed.found_part.clone(),
+    }
+}
+
+#[cfg(test)]
+thread_local! {
+    /// How many records were made (`record_of`).
+    static RECORDS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 /// The engine's lists at one moment, for the rows of a snapshot.
 struct Lists {
     now: SystemTime,
     at_unix: u64,
     settings: EngineSettings,
-    metadata: HashMap<String, Arc<Metainfo>>,
     errors: HashMap<String, String>,
     verifying: HashMap<String, Arc<relocate::Verifying>>,
     unloaded: HashSet<String>,
     asked: HashMap<String, (u64, Asked)>,
-    /// How long each has been running, seconds.
-    running: HashMap<String, u64>,
     /// Moving with how far it is, or only waiting for its turn.
     moves: HashMap<String, Option<f32>>,
 }
@@ -420,14 +516,15 @@ fn stopped_state(seed: &Seed) -> Option<SeedState> {
 /// What the session of a torrent adds to its row.
 fn row_in_session(
     row: &mut TorrentRow,
-    seed: &Seed,
+    listed: &Listed,
     handle: &ManagedTorrent,
     at: &Lists,
     previous: &PeerUploadSamples,
     samples: &mut PeerUploadSamples,
 ) {
+    let (seed, meta) = (&listed.seed, listed.meta.as_deref());
     let stats = handle.stats();
-    row.running_secs = at.running.get(&seed.info_hash).copied().unwrap_or(0);
+    row.running_secs = listed.running_secs;
     let rest = rest::row(&stats);
     row.rest = rest.as_ref().map(|(row, _)| *row);
     row.state = match stats.state {
@@ -467,7 +564,6 @@ fn row_in_session(
     // Issue #9: the file the check reads now. One paused midway keeps its row (the
     // window says the check stopped); one paused before it read anything has none.
     let paused = checking::held(stats.state, seed.pause_reason.is_some());
-    let meta = at.metadata.get(&seed.info_hash);
     let files = meta.map(|m| &m.files[..]).unwrap_or_default();
     row.check = stats
         .check
@@ -489,29 +585,34 @@ fn row_in_session(
         if !seed.paused {
             row.peers = snapshot_peers(handle, previous, samples);
         }
-        if let Some(l) = handle.live() {
+        if stats.finished && row.peers_connected == 0 && stats.total_bytes > 0 {
+            // Nobody's pieces to count, and none are missed.
+            (row.availability, row.lone_pieces) = (Some(0.0), Some(0));
+        } else if let Some(l) = handle.live() {
             let copies = l.piece_availability();
             row.availability = crate::peer_facts::distributed_copies(&copies);
             row.lone_pieces = handle.pieces_without_a_source(&copies).ok();
         }
     }
-    for t in handle.tracker_statuses() {
+    let not_asked = TrackerStatus::default();
+    handle.each_tracker(|url, known| {
+        let t = known.unwrap_or(&not_asked);
         row.trackers.push(TrackerRow {
-            host: host_of(&t.url),
+            host: host_of(url),
             seeders: t.seeders,
             leechers: t.leechers,
             last_ok_secs: t
                 .last_ok
                 .and_then(|ok| at.now.duration_since(ok).ok())
                 .map(|d| d.as_secs()),
-            next_announce_secs: next_announce_secs(&t, at.now),
+            next_announce_secs: next_announce_secs(t, at.now),
             error: t.error.as_deref().map(sanitize),
             contacted: t.last_attempt.is_some(),
             updating: t.request.strong_count() > 0,
             warning: t.warning.as_deref().map(sanitize),
             sent_peers: t.sent_peers,
         });
-    }
+    });
     row.seeders = row.trackers.iter().filter_map(|t| t.seeders).max();
     row.leechers = row.trackers.iter().filter_map(|t| t.leechers).max();
 }
@@ -538,6 +639,98 @@ mod tests {
     use std::time::UNIX_EPOCH;
 
     use super::*;
+
+    /// The rows of the engine's next snapshot, and how many records were made for them.
+    fn next_rows(engine: &Engine) -> (Vec<TorrentRow>, usize) {
+        let before = RECORDS.get();
+        engine.shared.publish();
+        (engine.snapshot().torrents.clone(), RECORDS.get() - before)
+    }
+
+    fn list_of(engine: &Engine, n: usize) {
+        let seed = |i: usize| Seed {
+            info_hash: format!("{i:040}"),
+            name: format!("Pack {i}"),
+            total_bytes: 100,
+            folder: PathBuf::from(format!("D:\\Seeds\\Pack {i}")),
+            kind: Kind::Intake,
+            finished_unix: Some(5),
+            queue_pos: i as u32,
+            ..Default::default()
+        };
+        engine.shared.store.lock().seeds.extend((0..n).map(seed));
+    }
+
+    /// A row of a torrent that only counts on shares its record with the row before. One that was
+    /// changed gets a new one, and nobody else does, wherever it stands in the list.
+    #[tokio::test]
+    async fn only_what_changed_is_made_anew() {
+        let dir = tempfile::tempdir().unwrap();
+        let engine = offline_in(dir.path());
+        list_of(&engine, 5);
+        let (first, made) = next_rows(&engine);
+        assert_eq!((first.len(), made), (5, 5));
+        {
+            let mut store = engine.shared.store.lock();
+            for seed in &mut store.seeds {
+                seed.seeding_secs += 1;
+                seed.share.idle_secs += 1;
+                seed.uploaded_total += 700;
+            }
+        }
+        let (second, made) = next_rows(&engine);
+        assert_eq!(made, 0);
+        assert!(second.iter().all(|r| (r.seeding_secs, r.idle_secs, r.uploaded_bytes) == (1, 1, 700)));
+        let same = |a: &TorrentRow, b: &TorrentRow| Arc::ptr_eq(&a.record, &b.record);
+        assert!(first.iter().zip(&second).all(|(a, b)| same(a, b)));
+
+        {
+            let mut store = engine.shared.store.lock();
+            store.seeds[2].display_name = Some("Mine".into());
+            store.seeds.remove(0);
+            store.seeds.swap(0, 3);
+        }
+        let (third, made) = next_rows(&engine);
+        assert_eq!(made, 1);
+        let names: Vec<&str> = third.iter().map(|r| r.name.as_str()).collect();
+        assert_eq!(names, ["Pack 4", "Mine", "Pack 3", "Pack 1"]);
+        assert!(same(&third[0], &first[4]) && same(&third[2], &first[3]) && same(&third[3], &first[1]));
+        assert_eq!(first[2].name, "Pack 2", "the row of before is as it was");
+    }
+
+    /// Whatever is changed in the list or in what is known of a torrent's files, its row says what
+    /// one made from nothing does.
+    #[tokio::test]
+    async fn a_kept_record_is_never_out_of_date() {
+        let dir = tempfile::tempdir().unwrap();
+        let engine = offline_in(dir.path());
+        list_of(&engine, 1);
+        next_rows(&engine);
+        let changes: [fn(&mut Seed); 9] = [
+            |s| s.name = "Other".into(),
+            |s| s.display_name = Some("Shown".into()),
+            |s| s.category = Some("Films".into()),
+            |s| s.tags = vec!["new".into()],
+            |s| s.folder = PathBuf::from("E:\\Moved\\Other"),
+            |s| s.final_folder = Some(PathBuf::from("E:\\There")),
+            |s| s.up_hours.add(unix_now(), 5000),
+            |s| s.copy_marks = vec![crate::store::CopyMark { copies: 1, at_unix: None }],
+            |s| s.root = Some(crate::adding::Root::Own),
+        ];
+        for (i, change) in changes.into_iter().enumerate() {
+            change(&mut engine.shared.store.lock().seeds[0]);
+            let (rows, made) = next_rows(&engine);
+            assert_eq!(made, 1, "change {i}");
+            let seed = engine.shared.store.lock().seeds[0].clone();
+            assert_eq!(*rows[0].record, record_of(&seed, None, unix_now()), "change {i}");
+        }
+        let file = b"d4:infod6:lengthi4e4:name1:n12:piece lengthi16384e6:pieces20:aaaaaaaaaaaaaaaaaaaaee";
+        let meta = Arc::new(Metainfo::parse(file).unwrap());
+        let hash = format!("{:040}", 0);
+        engine.shared.metadata.lock().insert(hash, meta);
+        assert_eq!(next_rows(&engine).1, 1, "its files are known now");
+        assert_eq!(next_rows(&engine).1, 0);
+    }
 
     #[test]
     fn next_announce_is_estimated_from_the_last_success() {

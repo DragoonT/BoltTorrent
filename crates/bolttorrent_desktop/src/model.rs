@@ -635,6 +635,7 @@ impl AppModel {
     pub(crate) fn on_event(&mut self, ev: BackendEvent, cx: &mut Context<Self>) {
         match ev {
             BackendEvent::Snapshot(s) => {
+                self.tell_watched(cx);
                 if s.link.is_up() {
                     self.note_air_worked();
                 }
@@ -978,6 +979,7 @@ impl AppModel {
     pub fn set_shown(&mut self, shown: bool, cx: &mut Context<Self>) {
         if self.shown != shown {
             self.shown = shown;
+            self.tell_watched(cx);
             self.set_toast_clock(cx);
             if shown {
                 // What was earned meanwhile is greeted now.

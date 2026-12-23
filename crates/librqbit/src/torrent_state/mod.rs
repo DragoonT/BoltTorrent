@@ -487,24 +487,24 @@ impl ManagedTorrent {
     /// Trackers of this torrent with what they answered so far. Trackers that have not been
     /// contacted yet (the torrent is not live) are listed without data.
     pub fn tracker_statuses(&self) -> Vec<TrackerStatus> {
-        let known = self.shared.tracker_status.lock();
-        let mut out: Vec<TrackerStatus> = self
-            .shared
-            .trackers
-            .read()
-            .iter()
-            .map(|u| {
-                known
-                    .get(u.as_str())
-                    .cloned()
-                    .unwrap_or_else(|| TrackerStatus {
-                        url: u.to_string(),
-                        ..Default::default()
-                    })
-            })
-            .collect();
-        out.sort_by(|a, b| a.url.cmp(&b.url));
+        let mut out = Vec::new();
+        self.each_tracker(|url, known| {
+            let not_asked = || TrackerStatus { url: url.to_owned(), ..Default::default() };
+            out.push(known.cloned().unwrap_or_else(not_asked));
+        });
         out
+    }
+
+    /// BoltTorrent: the same without a copy of anything: `f` gets each URL, in order, and what is
+    /// known of it (None: not asked yet). It must not ask the torrent for its trackers.
+    pub fn each_tracker(&self, mut f: impl FnMut(&str, Option<&TrackerStatus>)) {
+        let known = self.shared.tracker_status.lock();
+        let trackers = self.shared.trackers.read();
+        let mut urls: Vec<&str> = trackers.iter().map(url::Url::as_str).collect();
+        urls.sort_unstable();
+        for url in urls {
+            f(url, known.get(url));
+        }
     }
 
     /// Drain tracker transitions from a healthy state to an error since the last call.
@@ -868,6 +868,8 @@ impl ManagedTorrent {
                         "initialize_and_start",
                         token.clone(),
                         async move {
+                            // First, so it goes last: the torrent is in its next state by then.
+                            let _ended = CheckEnded(session.check_ended.clone());
                             // A torrent whose bitfield is vouched for, or whose files are on no
                             // disk (issue #32), reads nothing: it does not wait behind the checks
                             // that read whole disks (`check` takes a slot itself if it has to
@@ -1342,6 +1344,15 @@ impl ManagedTorrent {
     }
 }
 
+/// Says that a check of a torrent's files has ended (`SessionOptions::check_ended`), whichever way.
+pub(crate) struct CheckEnded(pub(crate) Arc<Notify>);
+
+impl Drop for CheckEnded {
+    fn drop(&mut self) {
+        self.0.notify_one();
+    }
+}
+
 /// Why a torrent that only seeds stops: `whole` of the `total` bytes are what the torrent says.
 fn files_do_not_match(whole: u64, total: u64) -> anyhow::Error {
     let pct = if total > 0 { whole as f64 / total as f64 * 100.0 } else { 0.0 };
@@ -1406,7 +1417,9 @@ fn spawn_peer_adder(live: &Arc<TorrentStateLive>, mut peer_rx: PeerStream) {
                 };
 
                 loop {
-                    match timeout(Duration::from_secs(5), peer_rx.next()).await {
+                    // A torrent that stops ends this task (`live.spawn`): the look is only for one
+                    // that is gone without having stopped.
+                    match timeout(Duration::from_secs(60), peer_rx.next()).await {
                         Ok(Some(peer)) => {
                             trace!(?peer, "received peer");
                             let live = match live.upgrade() {

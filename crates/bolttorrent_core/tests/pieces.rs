@@ -744,7 +744,7 @@ async fn names_chosen_at_the_add_hold_from_the_first_byte() {
     engine.add_request(add()).await.unwrap();
     wait_until("found in place", 30, || row(&engine, &hash).finished).await;
     let r = row(&engine, &hash);
-    assert_eq!((r.folder, r.downloaded_bytes), (dl.join("Release.2026"), 0));
+    assert_eq!((r.folder.clone(), r.downloaded_bytes), (dl.join("Release.2026"), 0));
     whole(&engine);
     engine.remove(&hash, true).await.unwrap();
     wait_until("the files are gone", 20, || !dl.join("Release.2026").exists()).await;

@@ -17,7 +17,7 @@ impl TorrentStateLive {
         let mut g = self.lock_write("may_check");
         let pieces = g.get_pieces_mut()?;
         // A block of it may still be on its way into the file, from a peer that is gone.
-        let written = !pieces.chunks().is_piece_have(piece) && self.per_piece_locks[piece.get_usize()].try_write().is_none();
+        let written = !pieces.chunks().is_piece_have(piece) && self.piece_lock(piece).try_write().is_none();
         Ok((!written && pieces.may_check(piece)).then_some(generation))
     }
 

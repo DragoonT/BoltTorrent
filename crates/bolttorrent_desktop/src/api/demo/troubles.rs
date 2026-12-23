@@ -25,9 +25,8 @@ pub(super) fn set(st: &mut State) {
     // The engine tells of a tracker once for each torrent that asked it.
     let mut failed: Vec<(u64, String, String, crate::api::Kind)> = Vec::new();
     for t in &mut st.torrents {
-        let mut tell = |ago: u64, text: String| {
-            failed.push((ago, t.t.info_hash.clone(), text, t.t.kind));
-        };
+        let (hash, kind) = (t.t.info_hash.clone(), t.t.kind);
+        let mut tell = |ago: u64, text: String| failed.push((ago, hash.clone(), text, kind));
         for x in &mut t.t.trackers {
             if x.host == "retracker.local" {
                 x.host = DEAD.into();

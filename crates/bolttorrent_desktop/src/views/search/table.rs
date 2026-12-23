@@ -322,7 +322,7 @@ impl SearchView {
         match self.here(&r, cx) {
             Some(t) => {
                 self.save_session(cx);
-                self.model.update(cx, |m, cx| have::show(m, t.info_hash, cx));
+                self.model.update(cx, |m, cx| have::show(m, t.info_hash.clone(), cx));
             }
             None => self.download(r, now, cx),
         }

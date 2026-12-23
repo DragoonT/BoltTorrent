@@ -323,7 +323,7 @@ impl Shared {
                 self.loaded(hash);
                 continue;
             };
-            let prepared = prepared.filter(|_| same_record(&looked, &seed));
+            let prepared = prepared.filter(|_| looked == seed);
             match conflicts.get(hash) {
                 Some(path) => {
                     self.record_fault(
@@ -478,14 +478,6 @@ fn eta(began: Option<Instant>, done: usize, total: usize) -> Option<u64> {
     let secs = began?.elapsed().as_secs_f64();
     (done > 0 && done < total && secs >= 3.0)
         .then(|| (secs / done as f64 * (total - done) as f64).round() as u64)
-}
-
-/// Whether the list still has a download as it was when it was looked at.
-fn same_record(looked: &Seed, now: &Seed) -> bool {
-    match (serde_json::to_vec(looked), serde_json::to_vec(now)) {
-        (Ok(a), Ok(b)) => a == b,
-        _ => false,
-    }
 }
 
 /// How a download that is not loaded yet shows in the list: held by the user or at its limits as
@@ -752,8 +744,11 @@ mod tests {
             .collect();
         let up = IntakeLink::Up { listen_port: None };
         let row = |i: usize, state: SeedState| TorrentRow {
-            info_hash: seeds[i].info_hash.clone(),
-            name: seeds[i].name.clone(),
+            record: Arc::new(crate::status::TorrentRecord {
+                info_hash: seeds[i].info_hash.clone(),
+                name: seeds[i].name.clone(),
+                ..Default::default()
+            }),
             kind: Kind::Intake,
             state,
             ..Default::default()

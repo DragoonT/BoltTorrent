@@ -649,7 +649,19 @@ impl TrackerComms {
 
     /// One announce to one tracker, without retries. Returns when the next one is due: after the
     /// interval it asked for, or after the tracker's own back-off when it failed.
-    async fn announce_once(
+    ///
+    /// BoltTorrent: boxed. With the request in it this is 4 KB, and each tracker of each torrent
+    /// would keep that much through the half hour between two announces.
+    fn announce_once<'a>(
+        &'a self,
+        tracker: &'a SupportedTracker,
+        client: &'a UdpTrackerClient,
+        s: &'a mut Schedule,
+    ) -> BoxFuture<'a, Instant> {
+        self.announce(tracker, client, s).boxed()
+    }
+
+    async fn announce(
         &self,
         tracker: &SupportedTracker,
         client: &UdpTrackerClient,

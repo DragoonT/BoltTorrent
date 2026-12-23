@@ -109,6 +109,7 @@ impl Shared {
         let b = &settings.behaviour;
         // Issue #37: both sessions read for peers into one cache, under one budget.
         opts.read_cache = Some(self.read_cache.clone());
+        opts.check_ended = Some(self.check_ended.clone());
         let road = super::peer_memory::Road {
             adapter: opts.bind_device_name.clone(),
             proxy: opts.connect.as_ref().and_then(|c| c.proxy_url.clone()),

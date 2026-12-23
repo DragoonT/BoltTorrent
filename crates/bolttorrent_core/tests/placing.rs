@@ -506,7 +506,7 @@ async fn a_category_comes_back_with_its_torrents_and_takes_a_new_name() {
 
     engine.set_categories(Vec::new()).await.unwrap();
     let r = row(&engine, &hash);
-    assert_eq!((r.category, r.auto_tmm), (None, false));
+    assert_eq!((r.category.clone(), r.auto_tmm), (None, false));
     let filed = Filed { info_hash: hash.clone(), category: "Films".into(), auto_tmm: true };
     engine.restore_categories(list, vec![filed]).await.unwrap();
     let r = row(&engine, &hash);

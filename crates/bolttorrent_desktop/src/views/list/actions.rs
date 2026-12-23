@@ -1266,7 +1266,7 @@ mod tests {
             let picked: Vec<String> = picked.iter().map(|s| s.to_string()).collect();
             pick(list.iter().collect(), &picked, selected, hash)
                 .into_iter()
-                .map(|t| t.info_hash)
+                .map(|t| t.info_hash.clone())
                 .collect::<Vec<_>>()
         };
         assert_eq!(targets(&["a", "c"], Some("c"), Some("a")), ["a", "c"]);

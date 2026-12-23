@@ -854,7 +854,7 @@ impl ClassicView {
             )
             .on_click(cx.listener(|this, _, window, cx| {
                 cx.stop_propagation();
-                let hashes = this.targets(cx).into_iter().map(|t| t.info_hash).collect();
+                let hashes = this.targets(cx).into_iter().map(|t| t.info_hash.clone()).collect();
                 this.name(NameOf::Tag(hashes), window, cx);
             }))
             .into_any_element()

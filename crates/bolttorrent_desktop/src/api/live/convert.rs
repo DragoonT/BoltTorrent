@@ -22,7 +22,32 @@ pub(super) fn log_line(line: service::LogLine) -> LogLine {
     }
 }
 
-pub(super) fn snapshot(services: &Services, s: &core::Snapshot) -> Snapshot {
+/// The window's records of the last snapshot, each beside the engine's one it was made from: one
+/// that is still the same is not made again. Most of a snapshot was this, twice a second.
+#[derive(Default)]
+pub(super) struct KeptRecords(Vec<(Arc<core::TorrentRecord>, Arc<TorrentRecord>)>);
+
+impl KeptRecords {
+    /// Of the torrent at place `i`. A list one torrent shorter makes those after it once more.
+    fn of(&mut self, i: usize, t: &core::TorrentRow, content: &str) -> Arc<TorrentRecord> {
+        let content = content_hint(content);
+        if let Some((from, made)) = self.0.get(i)
+            && Arc::ptr_eq(from, &t.record)
+            && made.content == content
+        {
+            return made.clone();
+        }
+        let made = Arc::new(record(&t.record, content));
+        let kept = (t.record.clone(), made.clone());
+        match self.0.get_mut(i) {
+            Some(place) => *place = kept,
+            None => self.0.push(kept),
+        }
+        made
+    }
+}
+
+pub(super) fn snapshot(services: &Services, s: &core::Snapshot, kept: &mut KeptRecords) -> Snapshot {
     let adapter = services.adapter_name();
     let mut out = convert_snapshot(
         s,
@@ -30,6 +55,7 @@ pub(super) fn snapshot(services: &Services, s: &core::Snapshot) -> Snapshot {
         services.network(),
         &adapter,
         |row| services.content_hint(row),
+        kept,
     );
     out.settings.schedule_now = services.schedule_now();
     (out.settings.air_port_fixed, out.settings.intake_port_fixed) = services.fixed_ports();
@@ -42,6 +68,7 @@ pub(super) fn convert_snapshot(
     (dht, utp): (bool, bool),
     adapter: &str,
     content: impl Fn(&core::TorrentRow) -> &'static str,
+    kept: &mut KeptRecords,
 ) -> Snapshot {
     let link = match &s.link {
         core::Link::Starting { reason } => Link::Starting {
@@ -70,7 +97,10 @@ pub(super) fn convert_snapshot(
         },
     };
     let settings = &s.settings;
-    let mut torrents: Vec<Torrent> = s.torrents.iter().map(|t| torrent(t, content(t))).collect();
+    let mut torrents: Vec<Torrent> = (s.torrents.iter().enumerate())
+        .map(|(i, t)| torrent(t, kept.of(i, t, content(t))))
+        .collect();
+    kept.0.truncate(torrents.len());
     crate::views::list::queue::settle(&mut torrents);
     Snapshot {
         link,
@@ -157,7 +187,46 @@ pub(super) fn convert_snapshot(
     }
 }
 
-pub(super) fn torrent(t: &core::TorrentRow, content: &str) -> Torrent {
+fn content_hint(content: &str) -> ContentHint {
+    match content {
+        "video" => ContentHint::Video,
+        "audio" => ContentHint::Audio,
+        "image" => ContentHint::Image,
+        "archive" => ContentHint::Archive,
+        "disk" => ContentHint::Disk,
+        "book" => ContentHint::Book,
+        "app" => ContentHint::App,
+        _ => ContentHint::Other,
+    }
+}
+
+fn record(t: &core::TorrentRecord, content: ContentHint) -> TorrentRecord {
+    TorrentRecord {
+        info_hash: t.info_hash.clone(),
+        name: t.name.clone(),
+        display_name: t.display_name.clone(),
+        original_name: t.original_name.clone(),
+        category: t.category.clone(),
+        tags: t.tags.clone(),
+        folder: t.folder.display().to_string(),
+        root: t.root.clone(),
+        content,
+        copy_marks: t
+            .copy_marks
+            .iter()
+            .map(|mark| CopyMark {
+                copies: mark.copies,
+                at_unix: mark.at_unix,
+            })
+            .collect(),
+        up_hours: t.up_hours.clone(),
+        final_folder: t.final_folder.as_ref().map(|p| p.display().to_string()),
+        found_part: t.found_part.clone(),
+        info_hash_v2: t.info_hash_v2.clone(),
+    }
+}
+
+pub(super) fn torrent(t: &core::TorrentRow, record: Arc<TorrentRecord>) -> Torrent {
     use core::SeedState;
     let (state, check_fraction) = match t.state {
         SeedState::WaitingAdapter => (StateName::WaitingAdapter, None),
@@ -175,14 +244,9 @@ pub(super) fn torrent(t: &core::TorrentRow, content: &str) -> Torrent {
         SeedState::Error => (StateName::Error, None),
     };
     Torrent {
-        info_hash: t.info_hash.clone(),
-        name: t.name.clone(),
+        record,
         direct: t.direct.clone(),
         error: t.error.clone(),
-        category: t.category.clone(),
-        tags: t.tags.clone(),
-        display_name: t.display_name.clone(),
-        original_name: t.original_name.clone(),
         total_bytes: t.total_bytes,
         selected_bytes: t.selected_bytes,
         progress_bytes: t.progress_bytes,
@@ -208,25 +272,13 @@ pub(super) fn torrent(t: &core::TorrentRow, content: &str) -> Torrent {
         web_seeds: t.web_seeds,
         auto_tmm: t.auto_tmm,
         folder_by_hand: t.folder_by_hand,
-        found_part: t.found_part.clone(),
-        info_hash_v2: t.info_hash_v2.clone(),
         private: t.private,
         check: t.check.clone(),
         rest: t.rest,
         file_check: t.file_check.clone(),
-        copy_marks: t
-            .copy_marks
-            .iter()
-            .map(|mark| CopyMark {
-                copies: mark.copies,
-                at_unix: mark.at_unix,
-            })
-            .collect(),
-        up_hours: t.up_hours.clone(),
         availability: t.availability,
         sequential: t.sequential,
         first_last_pieces: t.first_last_pieces,
-        final_folder: t.final_folder.as_ref().map(|p| p.display().to_string()),
         note: t.note.clone(),
         share: t.share,
         inactive_limit_mins: t.inactive_limit_mins,
@@ -244,8 +296,6 @@ pub(super) fn torrent(t: &core::TorrentRow, content: &str) -> Torrent {
         check_fraction,
         up_bps: t.up_speed_bps,
         down_bps: t.down_speed_bps,
-        folder: t.folder.display().to_string(),
-        root: t.root.clone(),
         peers: t
             .peers
             .iter()
@@ -256,16 +306,6 @@ pub(super) fn torrent(t: &core::TorrentRow, content: &str) -> Torrent {
             .collect(),
         trackers: t.trackers.clone(),
         pause_reason: t.pause_reason.map(Into::into),
-        content: match content {
-            "video" => ContentHint::Video,
-            "audio" => ContentHint::Audio,
-            "image" => ContentHint::Image,
-            "archive" => ContentHint::Archive,
-            "disk" => ContentHint::Disk,
-            "book" => ContentHint::Book,
-            "app" => ContentHint::App,
-            _ => ContentHint::Other,
-        },
     }
 }
 

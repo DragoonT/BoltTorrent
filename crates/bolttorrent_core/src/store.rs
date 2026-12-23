@@ -368,7 +368,7 @@ pub struct CopyMark {
 
 /// A count (bytes, connections, seconds) by Unix clock hour, with the most recent recorded
 /// hour at the end.
-#[derive(Debug, Default, Clone, Serialize, Deserialize)]
+#[derive(Debug, Default, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct HourRing {
     last_hour: Option<u64>,
@@ -532,7 +532,7 @@ impl DailyArchive {
     }
 }
 
-#[derive(Debug, Default, Clone, Serialize, Deserialize)]
+#[derive(Debug, Default, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Seed {
     /// Lower-case hex info hash.
     pub info_hash: String,

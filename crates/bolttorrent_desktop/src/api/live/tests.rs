@@ -19,16 +19,20 @@ fn converts_a_core_snapshot() {
     let mut up_hours = vec![0; 24];
     up_hours[23] = 37;
     source.torrents.push(core::TorrentRow {
-        name: "Shown name".into(),
+        record: core::TorrentRecord {
+            name: "Shown name".into(),
+            copy_marks: vec![core::store::CopyMark {
+                copies: 2,
+                at_unix: None,
+            }],
+            up_hours: up_hours.clone(),
+            ..Default::default()
+        }
+        .into(),
         kind: core::Kind::Intake,
         state: core::SeedState::Checking { fraction: 0.25 },
         pause_reason: Some(core::PauseReason::Queue),
         up_speed_bps: 1024,
-        copy_marks: vec![core::store::CopyMark {
-            copies: 2,
-            at_unix: None,
-        }],
-        up_hours: up_hours.clone(),
         stalled_secs: 7200,
         running_secs: 400,
         lone_pieces: Some(3),
@@ -39,7 +43,7 @@ fn converts_a_core_snapshot() {
         up_secs: 60,
     });
 
-    let converted = convert_snapshot(&source, 2048, (true, false), "WireGuard", |_| "video");
+    let converted = convert_snapshot(&source, 2048, (true, false), "WireGuard", |_| "video", &mut KeptRecords::default());
     assert_eq!(
         converted.link,
         Link::Up {
@@ -51,7 +55,7 @@ fn converts_a_core_snapshot() {
     // Gone or looked for, the adapter keeps the name config.toml gives it (audit 5: the
     // window used to write "TorrentVPN" whatever the adapter was called).
     let gone = core::Snapshot::empty("Adapter \"WireGuard\" not found");
-    let waiting = convert_snapshot(&gone, 0, (true, false), "WireGuard", |_| "video");
+    let waiting = convert_snapshot(&gone, 0, (true, false), "WireGuard", |_| "video", &mut KeptRecords::default());
     assert!(matches!(waiting.link, Link::Waiting { .. }));
     assert_eq!(waiting.link.adapter(), "WireGuard");
     assert!(converted.settings.dht && !converted.settings.utp);
@@ -94,7 +98,11 @@ fn places_in_the_queue_have_no_gaps_of_finished_downloads() {
         ("last", false, Some(5)),
     ] {
         source.torrents.push(core::TorrentRow {
-            name: name.into(),
+            record: core::TorrentRecord {
+                name: name.into(),
+                ..Default::default()
+            }
+            .into(),
             kind: core::Kind::Intake,
             state: core::SeedState::Queued,
             finished,
@@ -102,9 +110,36 @@ fn places_in_the_queue_have_no_gaps_of_finished_downloads() {
             ..Default::default()
         });
     }
-    let got = convert_snapshot(&source, 0, (true, true), "", |_| "video");
+    let got = convert_snapshot(&source, 0, (true, true), "", |_| "video", &mut KeptRecords::default());
     let places: Vec<_> = got.torrents.iter().map(|t| t.queue_pos).collect();
     assert_eq!(places, [None, None, Some(0), Some(1)]);
+}
+
+/// A torrent whose record is the engine's of before keeps the one the window made of it; what
+/// moves is as the engine has it now.
+#[test]
+fn a_record_that_is_the_same_is_not_made_again() {
+    let row = |name: &str| core::TorrentRow {
+        record: core::TorrentRecord { name: name.into(), ..Default::default() }.into(),
+        ..Default::default()
+    };
+    let mut source = core::Snapshot::empty("");
+    source.torrents = ["a", "b", "c"].map(row).to_vec();
+    let mut kept = KeptRecords::default();
+    let mut look = |s: &core::Snapshot| {
+        convert_snapshot(s, 0, (true, true), "", |_| "video", &mut kept).torrents
+    };
+    let first = look(&source);
+    source.torrents[1].name = "other".into();
+    source.torrents[2].seeding_secs = 5;
+    let second = look(&source);
+    let same = |i: usize, j: usize| Arc::ptr_eq(&first[i].record, &second[j].record);
+    assert!(same(0, 0) && !same(1, 1) && same(2, 2));
+    assert_eq!((second[1].name.as_str(), second[2].seeding_secs), ("other", 5));
+    assert_eq!(first[1].name, "b");
+    source.torrents.remove(0);
+    let third = look(&source);
+    assert_eq!(third.iter().map(|t| t.name.as_str()).collect::<Vec<_>>(), ["other", "c"]);
 }
 
 /// The web interface asks to quit: the window is told, and goes on hearing from the engine

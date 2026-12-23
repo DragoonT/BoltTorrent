@@ -60,7 +60,7 @@ async fn disk_guard_never_resumes_a_manual_pause() {
         ))
         .await
         .unwrap();
-    let folder = row(&engine, &hash).folder;
+    let folder = row(&engine, &hash).folder.clone();
     assert!(
         !engine
             .set_disk_guard_paused(&hash, &folder, true)

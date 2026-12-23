@@ -504,8 +504,30 @@ pub(super) fn make_torrent(r: &mut Rng, hash_n: &mut u32, s: &Seed, now: u64) ->
             format!("{rev}{}", &info_hash[..24])
         });
     let t = Torrent {
-        info_hash,
-        name: s.name.to_owned(),
+        record: Arc::new(TorrentRecord {
+            info_hash,
+            name: s.name.to_owned(),
+            folder: if intake {
+                format!("{}\\{}", s.folder, s.name)
+            } else {
+                s.folder.clone()
+            },
+            root: intake.then(|| s.name.to_owned()),
+            content: s.content,
+            category,
+            tags: if s.private {
+                vec!["private".to_owned()]
+            } else {
+                Vec::new()
+            },
+            display_name: None,
+            original_name: s.name.to_owned(),
+            copy_marks: Vec::new(),
+            up_hours: Vec::new(),
+            final_folder: None,
+            found_part: None,
+            info_hash_v2,
+        }),
         kind: s.kind,
         state,
         check_fraction: checking.then_some(0.42),
@@ -529,12 +551,6 @@ pub(super) fn make_torrent(r: &mut Rng, hash_n: &mut u32, s: &Seed, now: u64) ->
         leechers: Some(leechers as u32),
         peers_connected: peers_n,
         peers,
-        folder: if intake {
-            format!("{}\\{}", s.folder, s.name)
-        } else {
-            s.folder.clone()
-        },
-        root: intake.then(|| s.name.to_owned()),
         error: s.error.map(str::to_owned),
         trackers,
         added_unix: now.saturating_sub(s.ago_days * 86400 + 3600),
@@ -545,7 +561,6 @@ pub(super) fn make_torrent(r: &mut Rng, hash_n: &mut u32, s: &Seed, now: u64) ->
         pause_reason: s.pause,
         paused_with_all: false,
         first_copy_unix: (!intake && s.amount >= 1.0).then(|| now.saturating_sub(86400 * 2)),
-        content: s.content,
         up_limit_kib: None,
         down_limit_kib: None,
         peer_limit: None,
@@ -555,28 +570,17 @@ pub(super) fn make_torrent(r: &mut Rng, hash_n: &mut u32, s: &Seed, now: u64) ->
             _ => 86400 * s.ago_days,
         },
         forced: false,
-        category,
-        tags: if s.private {
-            vec!["private".to_owned()]
-        } else {
-            Vec::new()
-        },
-        display_name: None,
-        original_name: s.name.to_owned(),
         super_seeding: false,
         web_seeds: if contains_any(s.name, &["linux", "fedora", "debian", "arch"]) {
             2
         } else {
             0
         },
-        copy_marks: Vec::new(),
-        up_hours: Vec::new(),
         availability: matches!(state, StateName::Seeding | StateName::Downloading)
             .then(|| (peers_n as f32 * 0.45 * 100.).round() / 100. + 0.37),
         // The editing lessons are watched while they come in: pieces in order.
         sequential: s.name.starts_with("Kdenlive"),
         first_last_pieces: s.name.starts_with("Kdenlive"),
-        final_folder: None,
         note: None,
         share: limits::demo_share(intake, s.ratio),
         inactive_limit_mins: None,
@@ -590,8 +594,6 @@ pub(super) fn make_torrent(r: &mut Rng, hash_n: &mut u32, s: &Seed, now: u64) ->
         asked: None,
         auto_tmm: false,
         folder_by_hand: false,
-        found_part: None,
-        info_hash_v2,
         private: s.private,
         check: None,
         rest: None,
