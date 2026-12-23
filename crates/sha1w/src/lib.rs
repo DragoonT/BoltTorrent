@@ -47,6 +47,10 @@ mod crypto_hash_impl {
     #[cfg(target_os = "macos")]
     unsafe impl Send for Sha1CryptoHash {}
 
+    // SAFETY: through `&` there is nothing to call, so two threads that share it touch nothing.
+    #[cfg(target_os = "macos")]
+    unsafe impl Sync for Sha1CryptoHash {}
+
     impl ISha1 for Sha1CryptoHash {
         fn new() -> Self {
             Self {
