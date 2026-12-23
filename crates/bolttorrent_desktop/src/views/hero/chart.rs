@@ -309,3 +309,292 @@ pub(super) fn readout_at(
     };
     format!("{} · {said}", moment(axis.column(c, cols.len()), span, false))
 }
+
+/// What the chart shows now, read from the model.
+pub(super) struct ChartNow {
+    scene: Scene,
+    marks: Vec<AnyElement>,
+    /// The stretch picked or being picked, from and to.
+    band: Option<(f32, f32)>,
+    bubble: Option<AnyElement>,
+    /// What the pointer reads off it, and where.
+    tip: Option<(f32, String)>,
+    /// Bytes a second at the fastest; none when nothing moved.
+    pub(super) fastest: Option<u64>,
+}
+
+impl HeroView {
+    /// Reads the chart from the model: its columns, the signs over them, the stretch picked. `off` is the
+    /// ghost of a column.
+    pub(super) fn chart_now(
+        &self,
+        off: Hsla,
+        bubble_v: f32,
+        window: &mut Window,
+        cx: &Context<Self>,
+    ) -> ChartNow {
+        let p = theme::colors(cx);
+        let (pitch, span, end) = (self.pitch, self.span, self.end);
+        let (n, wc) = self.grid();
+        let m = self.model.read(cx);
+        let mode = m.mode;
+        let history: Option<&History> = m.history_of(span);
+        let axis = Axis::new(span, end, wc);
+        let start = axis.start;
+
+        let series: &[u64] = match (history, mode) {
+            (Some(h), Kind::Air) => &h.air_up,
+            (Some(h), Kind::Intake) => &h.down,
+            (None, _) => &[],
+        };
+        let disk: Option<&[u64]> = match (history, mode) {
+            (Some(h), Kind::Intake) => Some(&h.disk),
+            _ => None,
+        };
+        let secs: &[u32] = history.map_or(&[], |h| &h.secs);
+        let cols = columns(series, secs, axis.total, n);
+        let top = cols.iter().flatten().fold(0f64, |a, &b| a.max(b));
+        let has_data = top > 0.;
+        // A long chart's column is an average of hours: the peak is the fastest ten seconds.
+        let peaks: &[u64] = match (history, mode) {
+            (Some(h), Kind::Air) => &h.peak_air_up,
+            (Some(h), Kind::Intake) => &h.peak_down,
+            (None, _) => &[],
+        };
+        let fastest = peaks.iter().copied().max().unwrap_or(0).max(top as u64);
+        let peak = top.max(64. * 1024.);
+
+        let snap = m.snap.as_deref();
+        let link_up = snap.is_some_and(|s| s.link.is_up());
+        let spans = if mode == Kind::Air {
+            lost_spans(&m.events, end, link_up)
+        } else {
+            Vec::new()
+        };
+        // Red where the adapter was gone for most of the column; ▲ tells of the shorter losses.
+        let lost: Vec<bool> = (0..n)
+            .map(|c| {
+                let (from, to) = (axis.column(c, n), axis.column(c + 1, n));
+                let gone: u64 = spans
+                    .iter()
+                    .map(|&(a, b)| (b + 1).min(to).saturating_sub(a.max(from)))
+                    .sum();
+                gone * 2 > to - from && cols[c].is_some()
+            })
+            .collect();
+
+        let kind_of = |h: &str| m.kind_of(h);
+        let marks: Vec<EngineEvent> = m
+            .events
+            .iter()
+            .filter(|e| {
+                let passing = || {
+                    let lasted = spans.iter().find(|s| s.0 == e.at_unix).map(|s| s.1 - s.0);
+                    far(span)
+                        && e.kind == EventKind::AdapterLost
+                        && lasted.is_some_and(|secs| secs < LONG_LOSS)
+                };
+                e.at_unix >= start
+                    && marked(mode, span, e.kind)
+                    && event_for(e, mode, kind_of)
+                    && !passing()
+            })
+            .cloned()
+            .collect();
+        // A label shows on hover only: the tiles beside the chart have no room for one that
+        // stays (the adapter tile tells about the latest loss in words).
+        let sign = mark_side(window.scale_factor());
+        let places: Vec<(f32, EventTone)> = marks
+            .iter()
+            .map(|e| (axis.x_of(e.at_unix), event_tone(e)))
+            .collect();
+        let groups = signs(&places, if far(span) { MARK_FAR } else { MARK_DISC });
+        // Over a sign its own label speaks: the column's tip would lie across it.
+        let on_mark = self.hover_mark.is_some_and(|(at, i)| {
+            groups.get(i).is_some_and(|g| marks[g[0]].at_unix == at)
+        });
+        let mark_els: Vec<AnyElement> = groups
+            .iter()
+            .enumerate()
+            .map(|(i, group)| {
+                let told: Vec<&EngineEvent> = group.iter().map(|&k| &marks[k]).collect();
+                let (head, x) = (told[0], places[group[0]].0);
+                let show = self.hover_mark == Some((head.at_unix, i));
+                // Where a click leads: a torrent's journal, or the window's.
+                let to_torrent = m.journal_of(head).is_some();
+                event_mark(&told, span, i, x, show, to_torrent, sign, &p, cx)
+            })
+            .collect();
+
+        let band = match (self.drag, m.brush) {
+            (Some((x0, x1)), _) => Some((x0.min(x1), x0.max(x1))),
+            (None, Some(b)) => Some((axis.x_of(b.from), axis.x_of(b.to))),
+            _ => None,
+        };
+        let bubble = match (m.brush, band, history, self.drag) {
+            (Some(b), Some(band), Some(h), None) => {
+                // The window's edges, as the chart counts its own width.
+                let left = crate::chrome::inside(self.bounds.get().origin, window).x.as_f32();
+                let room = (8. - left, crate::chrome::room(window).width.as_f32() - left - 8.);
+                Some(bubble(
+                    b,
+                    span,
+                    band,
+                    room,
+                    &axis,
+                    Counted { secs: &h.secs, series, disk },
+                    mode,
+                    m.shares.as_deref(),
+                    bubble_v,
+                    window,
+                    &p,
+                ))
+            }
+            _ => None,
+        };
+
+        let cursor_x = self.cursor.map(|c| axis.x_of(end.saturating_sub(c)));
+        // A menu over the chart has the pointer to itself.
+        let pointer = self
+            .hover
+            .or(cursor_x)
+            .filter(|x| !on_mark && self.menu.is_none() && *x >= 0. && *x < wc);
+        let hover_col = pointer.map(|x| ((x / pitch).floor() as usize).min(n - 1));
+        let tip_el = match (pointer, hover_col, self.drag, history) {
+            (Some(x), Some(c), None, Some(h)) => {
+                let of = Counted { secs: &h.secs, series, disk };
+                Some((x, readout_at(of, span, &cols, &axis, x, c)))
+            }
+            _ => None,
+        };
+
+        // The tip's place: it begins at the pointer and never leaves the chart.
+        let tip_el = tip_el.map(|(x, text)| {
+            let chip = text_width(window, &text, theme::fs(11.5), FontWeight::MEDIUM) + 16.;
+            ((x - 6.).min(wc - chip).max(0.), text)
+        });
+        ChartNow {
+            scene: Scene {
+                cols,
+                peak,
+                empty: !has_data,
+                lost,
+                hover: hover_col,
+                pitch,
+                on: p.text,
+                off,
+                hot: p.k,
+                red: p.red,
+            },
+            marks: mark_els,
+            band,
+            bubble,
+            tip: tip_el,
+            fastest: has_data.then_some(fastest),
+        }
+    }
+
+    /// The chart as it is drawn: the columns on a canvas, everything else over it.
+    pub(super) fn chart(&self, now: ChartNow, p: &Palette, cx: &Context<Self>) -> Stateful<Div> {
+        let ChartNow { scene, marks, band, bubble, tip, fastest: _ } = now;
+        let w = self.width();
+        let bounds_cell = self.bounds.clone();
+        let weak = cx.entity().downgrade();
+        let graph = canvas(
+            {
+                let weak = weak.clone();
+                move |bounds, window, _| {
+                    bounds_cell.set(bounds);
+                    // The marks were placed for another width: draw once more.
+                    if (bounds.size.width.as_f32() - w).abs() > 0.5 {
+                        window.on_next_frame(move |_, cx| {
+                            let _ = weak.update(cx, |_, cx| cx.notify());
+                        });
+                    }
+                }
+            },
+            move |bounds, (), window, _| {
+                paint_columns(&scene, bounds, window);
+                let w1 = weak.clone();
+                window.on_mouse_event(move |e: &MouseMoveEvent, phase, _, cx| {
+                    if phase != DispatchPhase::Bubble {
+                        return;
+                    }
+                    let x = (e.position.x - bounds.origin.x).as_f32();
+                    let inside = bounds.contains(&e.position);
+                    let _ = w1.update(cx, |this, cx| this.mouse_move(x, inside, cx));
+                });
+                let w2 = weak.clone();
+                window.on_mouse_event(move |e: &MouseUpEvent, phase, _, cx| {
+                    if phase != DispatchPhase::Bubble || e.button != MouseButton::Left {
+                        return;
+                    }
+                    let x = (e.position.x - bounds.origin.x).as_f32();
+                    let _ = w2.update(cx, |this, cx| this.mouse_up(x, cx));
+                });
+            },
+        )
+        .cover();
+
+        div()
+            .named("hero-chart")
+            .relative()
+            .h(px(chart_h()))
+            .w_full()
+            .flex_shrink_0()
+            .cursor_crosshair()
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|this, e: &MouseDownEvent, window, cx| {
+                    window.focus(&this.focus, cx);
+                    let x = this.local_x(e.position.x);
+                    this.drag = Some((x, x));
+                    this.hover = None;
+                    cx.notify();
+                }),
+            )
+            .on_mouse_down(
+                MouseButton::Right,
+                cx.listener(|this, e: &MouseDownEvent, window, cx| {
+                    this.tile_menu(Tile::Speed, e.position, window, cx);
+                    window.prevent_default();
+                }),
+            )
+            .child(graph)
+            .children(marks)
+            .when_some(band, |el, (a, b)| {
+                el.child(
+                    div()
+                        .absolute()
+                        .top(px(MARKS_H - 3.))
+                        .bottom(px(-3.))
+                        .left(px(a))
+                        .w(px((b - a).max(1.)))
+                        .rounded(theme::r(3.))
+                        .bg(p.text.opacity(0.07))
+                        .border_l_1()
+                        .border_r_1()
+                        .border_color(p.text.opacity(0.45)),
+                )
+            })
+            .when_some(tip, |el, (x, text)| {
+                let chip = div()
+                    .debug_selector(|| "hero-tip".to_owned())
+                    .absolute()
+                    .bottom(px(chart_h() + 4.))
+                    .px(px(7.))
+                    .py(px(2.))
+                    .rounded(theme::r(6.))
+                    .bg(p.menu)
+                    .border_1()
+                    .border_color(p.line_2)
+                    .text_size(theme::fs(11.5))
+                    .font_weight(FontWeight::MEDIUM)
+                    .text_color(p.text)
+                    .whitespace_nowrap()
+                    .child(text);
+                el.child(deferred(chip.left(px(x))).with_priority(1))
+            })
+            .children(bubble.map(|b| deferred(b).with_priority(2)))
+    }
+}
