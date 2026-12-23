@@ -288,6 +288,11 @@ jobs:
       - name: Test the app and the patched torrent libraries
         run: tools/linux/tests.sh
 
+      # The program the tests have just built: a first start, a download from a tracker of its own, every way to stop,
+      # and all of it without a home and without D-Bus.
+      - name: Run the server without a window
+        run: python3 -I -X utf8 tools/server_smoke.py target/debug/bolttorrent-server
+
       - name: Keep what the tests said
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -357,12 +362,20 @@ jobs:
       - name: Start them in other distributions
         run: tools/linux/check-packages.sh --out check
 
+      # The image for Docker, as a home server runs it. It goes nowhere: only a published release does
+      # (image.yml).
+      - name: Build the server's image
+        run: tools/linux/build-image.sh
+
+      - name: Run it
+        run: sudo tools/linux/check-image.py
+
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: ${{ !cancelled() }}
         with:
           name: packages-of-linux-${{ matrix.arch }}
           path: |
-            dist/linux/bolttorrent-linux-*
+            dist/linux/bolttorrent-*
             check
           if-no-files-found: ignore
           retention-days: 7

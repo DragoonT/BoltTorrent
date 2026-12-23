@@ -4,7 +4,8 @@ name: Release
 # a Mac builds separate disk images for Apple silicon and Intel, Linux its packages for x86-64 and ARM,
 # the update file for the app's own updates is signed, and everything is attached to a DRAFT release.
 # Nobody gets anything until a maintainer opens the draft and presses Publish: from then on BoltTorrent
-# finds the version by itself (it reads releases/latest/download/bolttorrent-update.json).
+# finds the version by itself (it reads releases/latest/download/bolttorrent-update.json), and image.yml makes the
+# image for Docker of the server's archives in it.
 #
 # The Windows installer, the Mac's two archives and the two AppImages stand in one signed file (bolttorrent-update.json)
 # with the news of the version, so `prepare` waits for all three systems.
@@ -277,6 +278,12 @@ jobs:
       - name: Start them in other distributions
         run: tools/linux/check-packages.sh --dir out --out check
 
+      # Not sent anywhere: image.yml makes it again of these very archives once the release is published.
+      - name: Try the server as an image
+        run: |
+          tools/linux/build-image.sh --dir out
+          sudo tools/linux/check-image.py
+
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: ${{ !cancelled() }}
         with:
@@ -477,6 +484,7 @@ jobs:
           $names = "macos-arm64.dmg", "macos-x86_64.dmg", "macos-universal.dmg", "update-macos-arm64.tar.xz", "update-macos-x86_64.tar.xz"
           foreach ($arch in "x86_64", "arm64") {
             foreach ($kind in "AppImage", "tar.gz", "deb", "rpm") { $names += "linux-$arch.$kind" }
+            $names += "server-linux-$arch.tar.gz"
           }
           foreach ($name in $names) {
             $file = Get-Item "out\bolttorrent-$name"
@@ -500,6 +508,7 @@ jobs:
             out/bolttorrent-update-macos-arm64.tar.xz
             out/bolttorrent-update-macos-x86_64.tar.xz
             out/bolttorrent-linux-*
+            out/bolttorrent-server-linux-*
 
       - name: Draft the release
         shell: pwsh

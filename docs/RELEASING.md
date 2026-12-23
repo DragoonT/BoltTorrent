@@ -237,6 +237,18 @@ computer.
 - **After a change to `update/linux.rs`** run `tools/linux/update-test.sh`: the whole way with two builds and a key made for the test. Only builds
   made with `--for-checks` trust that key, and only from a server on the same computer.
 
+## The image for Docker
+
+- **What it is made of.** The packages' job builds `bolttorrent-server-linux-….tar.gz` too, and `tools/linux/build-image.sh` puts the program out of it
+  on a bare base (`docker/Dockerfile`, Debian's C library by checksum). Nothing is compiled for the image. CI and the Release workflow make
+  it and run `tools/linux/check-image.py`; neither sends it anywhere.
+- **When it goes out.** Pressing **Publish release** starts the [workflow of the image](../.github/workflows/image.yml). It takes the two archives of
+  that release, checks their sums and where they were built, and pushes `ghcr.io/piwqust/bolttorrent` with the tags `2.8.0`, `2.8`, `2` and `latest`. A
+  draft is refused. If the run broke off, start it again by hand with the tag (**Actions → Image for Docker → Run workflow**).
+- **Once, after the first time.** GitHub makes a new package private. On your profile open **Packages → bolttorrent → Package settings → Danger Zone →
+  Change visibility** and choose **Public**. Until then `docker pull` is refused. It cannot be made private again.
+- **The base** gets a new checksum now and then, for its certificates and time zones: `docker/Dockerfile` says how to find it.
+
 ## The signing key
 
 The private key is **not in the repository**. The workflow takes it from the secret

@@ -26,6 +26,7 @@ work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 to=${layout:-$work/image}
 mkdir -p "$to"
+to=$(cd "$to" && pwd)
 found=
 for pair in x86_64:amd64 arm64:arm64; do
     file=$dir/bolttorrent-server-linux-${pair%:*}.tar.gz arch=${pair#*:}
