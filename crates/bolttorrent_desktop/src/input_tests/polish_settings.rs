@@ -366,7 +366,7 @@ fn the_folder_for_parts_is_chosen_and_asked_for_when_it_is_gone(cx: &mut TestApp
 fn a_proxy_says_once_what_it_turns_off(cx: &mut TestAppContext) {
     let mut w = open_with(cx, Look::Tablo, Scenario::Plain, Prefs::default(), StartOptions::default());
     let call = w.read(|m| {
-        let mut o = crate::model::engine_options_of(&m.engine_now().expect("settings"));
+        let mut o = m.engine_options_now().expect("settings");
         o.intake_proxy = Some("socks5h://127.0.0.1:1080".into());
         m.backend().set_engine_options(o)
     });
