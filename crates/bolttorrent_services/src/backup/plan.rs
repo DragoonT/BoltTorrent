@@ -759,9 +759,10 @@ impl Planner<'_, '_> {
         let mut bad = Vec::new();
         let mut air = 0;
         for text in list {
+            // As bytes, as the store reads its list: the reading of a torrent is compiled once then.
             let read = serde_json::from_str::<One>(text.get())
                 .map_err(anyhow::Error::from)
-                .and_then(|one| Ok((serde_json::from_str::<Seed>(one.seed.get())?, one.torrent)));
+                .and_then(|one| Ok((serde_json::from_slice::<Seed>(one.seed.get().as_bytes())?, one.torrent)));
             let (seed, torrent) = match read {
                 Ok(read) => read,
                 Err(e) => {
