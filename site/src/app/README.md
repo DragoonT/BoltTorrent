@@ -15,11 +15,15 @@ window that answers (`live.ts`, only `tablo` and `classic`). With `lazy` the pag
   Text without a line height of its own has 1.618.
 * Colours are the variables at the top of `app.css` (theme.rs: DARK, LIGHT, CLASSIC_DARK, CLASSIC_LIGHT). A view never names a colour for one side only.
 * Class names: `a-` for the shared parts and Tablo, `c-` for Classic, and two or three letters of its own for each view, so that nothing collides.
+* Categories and kinds of files take `--hue-blue`, `--hue-violet`, `--hue-pink`, `--hue-amber`, `--hue-cyan`: they are paler in the dark.
+* What the program shows only under the pointer (the priority of a file, the pencil of a folder) is drawn as it is then, on one line of the list.
+* A panel that is longer than its place is drawn whole and has `data-roll`: the details of Tablo, the Stats page. `part.ts` rolls it to the part somebody asks
+  for and back again, and `--roll: -727px` on `.app` keeps it rolled (`awards.css`). `--per` on its scroll bar says how far the bar goes for a pixel.
 * A dialog is `over(frame, dialog({ t, sub, body, foot, w, h }))` with `btn`, `field`, `check`, `tick`, `toggle`, `select` and `pick` from `kit.ts`.
 * Icons are the program's: `ic('folder-open')`, `ic('play', 16, true)` for the solid one. Only names that stand in quotes under `src/app` get into the
   sprite (`/window/icons.svg`).
 * Compare with the real window: `node scripts/window-check.mjs <view> <folder> [light|dark] [x,y,w,h]` (the pictures are not in the repository;
   `SHOTS` says where they are).
 * Write the words in English. On the Russian pages `russian.ts` turns them: whole texts from `russian.json`, taken from the program's `L("English", "Русский")`
-  pairs, and lines with numbers by rules. A text it does not know stays English, so look at `/ru/window/<view>/` after a change. What is longer in Russian
+  pairs, and lines with numbers by rules. The names of torrents and feeds stay as they are, as in the program. A text it does not know stays English, so look at `/ru/window/<view>/` after a change. What is longer in Russian
   is fitted at the end of `app.css`.

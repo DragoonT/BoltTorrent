@@ -90,7 +90,8 @@ The marker is for words. A place in the drawn window is never painted over: the 
 and a lemon edge below, like the plates of the cover. A small part grows, the rest of the window goes quiet under a veil of its own ground. It works the same by day, at night and in Classic.
 A part is named by a CSS selector inside the window (`part:` in `src/data/*`), never by pixels: so it is right in every language and after every change of the window, and it takes the shape and
 the corners of the real element. `lift` takes parts out, `drop` puts them back, `show` draws the window first, `showSeen` waits until it is scrolled to, `find` and `boxOf` tell where a part is.
-The window must not be turned while it is measured. A selector has to find something in the English and in the Russian window; one part at a time, two only when they are one thought.
+The window must not be turned while it is measured. What lies further down in a panel is rolled into sight first.
+A selector has to find something in the English and in the Russian window; one part at a time, two only when they are one thought.
 
 ## Motion
 
