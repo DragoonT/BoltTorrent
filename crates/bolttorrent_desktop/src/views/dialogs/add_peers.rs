@@ -149,7 +149,7 @@ impl AddPeersView {
             };
             model.update(cx, |m, cx| {
                 m.ask_add_peers(None, cx);
-                m.toast(text, ToastTone::Ok, None, None, cx);
+                m.say(text, ToastTone::Ok, cx);
             });
         })
         .detach();

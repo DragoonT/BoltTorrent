@@ -11,6 +11,7 @@ use gpui_kit::{
     point, px,
 };
 
+use crate::views::after::After as _;
 use crate::{
     api::{DeletedFiles, FileDeletion, FileRow, Kind, StateName, Torrent},
     format::{bytes, count},
@@ -272,7 +273,7 @@ impl DetailsView {
                     cx.write_to_clipboard(ClipboardItem::new_string(disk.display().to_string()));
                     this.close_file_menu(cx);
                     this.model.update(cx, |m, cx| {
-                        m.toast(L("Path copied", "Путь скопирован"), ToastTone::Ok, None, None, cx)
+                        m.say(L("Path copied", "Путь скопирован"), ToastTone::Ok, cx)
                     });
                 }),
             ));
@@ -401,26 +402,22 @@ impl DetailsView {
         let h = hash.clone();
         let look = self.call(failed(), move |b| b.file_deletion(&h, files), cx);
         let own_window = self.always_docked;
-        cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
-            let Some(d) = look.await else { return };
-            let _ = this.update(cx, |this, cx| {
-                let view = cx.entity().downgrade();
-                // The question is the main window's: it comes up from under this one.
-                if own_window {
-                    cx.defer(crate::views::mini::show_main);
-                }
-                this.model.update(cx, |m, cx| {
-                    let seeding =
-                        m.torrent(&hash).is_some_and(|t| t.state == StateName::Seeding);
-                    let (files, bin) = (d.files.clone(), d.to_bin);
-                    let run: ToastRun = Rc::new(move |m, cx| {
-                        delete(m, hash.clone(), &files, bin, view.clone(), cx)
-                    });
-                    session_ctl::ask(m, question(&d, name.as_deref(), seeding, run), cx);
+        cx.after_ok(look, move |this, d, cx| {
+            let view = cx.entity().downgrade();
+            // The question is the main window's: it comes up from under this one.
+            if own_window {
+                cx.defer(crate::views::mini::show_main);
+            }
+            this.model.update(cx, |m, cx| {
+                let seeding =
+                    m.torrent(&hash).is_some_and(|t| t.state == StateName::Seeding);
+                let (files, bin) = (d.files.clone(), d.to_bin);
+                let run: ToastRun = Rc::new(move |m, cx| {
+                    delete(m, hash.clone(), &files, bin, view.clone(), cx)
                 });
+                session_ctl::ask(m, question(&d, name.as_deref(), seeding, run), cx);
             });
-        })
-        .detach();
+        });
     }
 
     /// The files as the engine has them after a deletion of `asked`. What went is not ticked;
@@ -457,7 +454,7 @@ fn delete(
         if let Some(done) = task.await {
             let _ = model.update(cx, |m, cx| {
                 let (text, tone) = said(&done, bin);
-                m.toast(text, tone, None, None, cx)
+                m.say(text, tone, cx)
             });
         }
         let Ok(rows) = b.files(&hash).await else { return };

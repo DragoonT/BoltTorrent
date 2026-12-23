@@ -15,6 +15,7 @@ use gpui_kit::{
 };
 
 use self::words::part_name;
+use crate::views::after::After as _;
 use crate::theme::Words as _;
 use crate::{
     api::{BackupDone, BackupLook, BackupPart, BackupParts, BackupTake},
@@ -145,27 +146,23 @@ impl SettingsFileView {
         self.again = !first;
         let turn = self.turn;
         let call = self.model.read(cx).backend().backup_look(file, self.folders.clone());
-        cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
-            let got = call.await;
-            let _ = this.update(cx, |this, cx| {
-                if this.turn != turn {
-                    return;
-                }
-                this.again = false;
-                this.stage = match got {
-                    Ok(look) => {
-                        if first {
-                            this.parts.clone_from(&look.has);
-                            this.secrets = look.secrets && !look.own;
-                        }
-                        Stage::Ready(Box::new(look))
+        cx.after(call, move |this, got, cx| {
+            if this.turn != turn {
+                return;
+            }
+            this.again = false;
+            this.stage = match got {
+                Ok(look) => {
+                    if first {
+                        this.parts.clone_from(&look.has);
+                        this.secrets = look.secrets && !look.own;
                     }
-                    Err(e) => Stage::Failed(engine_text(&format!("{e:#}"))),
-                };
-                cx.notify();
-            });
-        })
-        .detach();
+                    Stage::Ready(Box::new(look))
+                }
+                Err(e) => Stage::Failed(engine_text(&format!("{e:#}"))),
+            };
+            cx.notify();
+        });
         cx.notify();
     }
 
@@ -737,13 +734,10 @@ fn line(warn: bool, text: String, p: &Palette) -> Div {
 }
 
 fn show_file(file: String) -> ToastAction {
-    ToastAction {
-        label: L("Show in folder", "Показать в папке").to_owned(),
-        run: Rc::new(move |m, cx| {
-            let call = m.backend().reveal(&file);
-            m.act(L("Couldn't open the folder", "Не удалось открыть папку"), call, cx).detach();
-        }),
-    }
+    ToastAction::new(L("Show in folder", "Показать в папке"), move |m, cx| {
+        let call = m.backend().reveal(&file);
+        m.act(L("Couldn't open the folder", "Не удалось открыть папку"), call, cx).detach();
+    })
 }
 
 impl Render for SettingsFileView {

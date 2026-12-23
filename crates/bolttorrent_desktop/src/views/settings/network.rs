@@ -22,7 +22,7 @@ use crate::theme::Words as _;
 use crate::{
     api::{AppSettings, Encryption, EngineSettings, IntakeLink, Kind, Link, NetworkSettings, Snapshot},
     i18n::{L, Lf},
-    model::{AppModel, SettingsSection, ToastAction, ToastTone},
+    model::{SettingsSection, ToastAction, ToastTone},
     theme::{Palette},
     views::dialogs::{OnPick, select},
 };
@@ -272,13 +272,10 @@ impl SettingsView {
             "{name} doesn't look like a VPN: through it, peers and trackers would see your ordinary address.",
             "{name} не похож на VPN: через него пиры и\u{a0}трекеры увидят ваш обычный адрес.",
         );
-        let use_it = ToastAction {
-            label: L("Use it anyway", "Всё равно выбрать").to_owned(),
-            run: Rc::new(move |m: &mut AppModel, cx: &mut Context<AppModel>| {
-                let call = m.backend().set_air_adapter(Some(name.clone()));
-                m.act(couldnt_change_air(), call, cx).detach();
-            }),
-        };
+        let use_it = ToastAction::new(L("Use it anyway", "Всё равно выбрать"), move |m, cx| {
+            let call = m.backend().set_air_adapter(Some(name.clone()));
+            m.act(couldnt_change_air(), call, cx).detach();
+        });
         self.model.update(cx, |m, cx| {
             m.toast(text, ToastTone::Error, Some(15), Some(use_it), cx);
         });

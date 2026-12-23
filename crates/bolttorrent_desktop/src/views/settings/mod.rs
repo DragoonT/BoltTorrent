@@ -496,7 +496,7 @@ impl SettingsView {
     fn toast_info(&mut self, text: &str, cx: &mut Context<Self>) {
         let text = text.to_owned();
         self.model
-            .update(cx, |m, cx| m.toast(text, ToastTone::Info, None, None, cx));
+            .update(cx, |m, cx| m.say(text, ToastTone::Info, cx));
     }
 
     // ---- drawing ---------------------------------------------------------------------------

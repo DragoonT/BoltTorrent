@@ -1,6 +1,7 @@
 //! What the RSS window does: loads, downloads, refreshes, adds, renames, moves and removes feeds.
 
 use super::*;
+use crate::views::after::After as _;
 
 /// How long «Вернуть» is offered after a folder is removed.
 pub(super) const UNDO_FOR: u32 = 6;
@@ -18,17 +19,14 @@ impl RssView {
         let name = folder_name(&path).to_owned();
         self.folder_going = Some((path, n));
         let weak = cx.entity().downgrade();
-        let back = ToastAction {
-            label: L("Undo", "Вернуть").to_owned(),
-            run: Rc::new(move |_: &mut AppModel, cx: &mut Context<AppModel>| {
-                let _ = weak.update(cx, |this, cx| {
-                    if this.folder_going.as_ref().is_some_and(|(_, k)| *k == n) {
-                        this.folder_going = None;
-                        cx.notify();
-                    }
-                });
-            }),
-        };
+        let back = ToastAction::new(L("Undo", "Вернуть"), move |_, cx| {
+            let _ = weak.update(cx, |this, cx| {
+                if this.folder_going.as_ref().is_some_and(|(_, k)| *k == n) {
+                    this.folder_going = None;
+                    cx.notify();
+                }
+            });
+        });
         self.model.update(cx, |m, cx| {
             m.toast(
                 Lf!(
@@ -41,17 +39,11 @@ impl RssView {
                 cx,
             );
         });
-        cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
-            cx.background_executor()
-                .timer(std::time::Duration::from_secs(u64::from(UNDO_FOR)))
-                .await;
-            let _ = this.update(cx, |this, cx| {
-                if let Some((path, _)) = this.folder_going.take_if(|(_, k)| *k == n) {
-                    this.feed_op(FeedOp::RemoveFolder(path), cx);
-                }
-            });
-        })
-        .detach();
+        cx.after_time(std::time::Duration::from_secs(u64::from(UNDO_FOR)), move |this, cx| {
+            if let Some((path, _)) = this.folder_going.take_if(|(_, k)| *k == n) {
+                this.feed_op(FeedOp::RemoveFolder(path), cx);
+            }
+        }).detach();
         cx.notify();
     }
 
@@ -66,19 +58,15 @@ impl RssView {
     ) {
         let what = what.into();
         let task = self.model.update(cx, |m, cx| m.act(what, call, cx));
-        cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
-            let r = task.await;
-            let _ = this.update(cx, |this, cx| {
-                then(this, r, cx);
-                cx.notify();
-            });
-        })
-        .detach();
+        cx.after(task, move |this, r, cx| {
+            then(this, r, cx);
+            cx.notify();
+        });
     }
 
     pub(super) fn toast(&self, text: String, cx: &mut Context<Self>) {
         self.model.update(cx, |m, cx| {
-            m.toast(text, ToastTone::Ok, None, None, cx);
+            m.say(text, ToastTone::Ok, cx);
         });
     }
 
@@ -136,7 +124,7 @@ impl RssView {
         self.confirm = None;
         let Some(source) = source_of(&link) else {
             self.model.update(cx, |m, cx| {
-                m.toast(no_source(), ToastTone::Error, None, None, cx);
+                m.say(no_source(), ToastTone::Error, cx);
             });
             return;
         };
@@ -328,7 +316,7 @@ impl RssView {
             Renaming::Address(id) => {
                 if !is_feed_url(&name) {
                     self.model.update(cx, |m, cx| {
-                        m.toast(bad_address(), ToastTone::Error, None, None, cx);
+                        m.say(bad_address(), ToastTone::Error, cx);
                     });
                     return;
                 }

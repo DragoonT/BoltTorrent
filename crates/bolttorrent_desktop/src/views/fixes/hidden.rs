@@ -10,12 +10,9 @@ impl AppModel {
         }
         self.prefs.hidden_fixes.push(mute.clone());
         self.save_hidden_fixes(cx);
-        let back = ToastAction {
-            label: L("Bring back", "Вернуть").to_owned(),
-            run: Rc::new(move |m: &mut AppModel, cx: &mut Context<AppModel>| {
-                m.show_fix(&mute, cx);
-            }),
-        };
+        let back = ToastAction::new(L("Bring back", "Вернуть"), move |m, cx| {
+            m.show_fix(&mute, cx);
+        });
         let text = if for_good(self.prefs.hidden_fixes.last().map_or("", String::as_str)) {
             L(
                 "Hidden: this tracker is no longer counted",

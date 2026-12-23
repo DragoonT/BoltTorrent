@@ -5,14 +5,11 @@
 //! the owner to confirm that once. Opened from Search, Settings → Search and the palette
 //! (`AppModel::plugins_open`).
 
-use std::rc::Rc;
 
 use gpui_kit::component::input::InputState;
-use gpui_kit::{
-    AsyncApp, Context, Entity, PathPromptOptions, Subscription,
-    WeakEntity, Window,
-};
+use gpui_kit::{AsyncApp, Context, Entity, PathPromptOptions, Subscription, WeakEntity, Window};
 
+use crate::views::after::After as _;
 use crate::{
     api::{Call, Indexer, PluginSettings, PluginUpdated, PluginsView, PythonState, SearchPlugin},
     i18n::{L, Lf},
@@ -167,23 +164,19 @@ impl PluginsDialog {
                 cx,
             )
         });
-        cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
-            let v = task.await;
-            let _ = this.update(cx, |this, cx| {
-                this.failed = v.is_none();
-                if let Some((view, indexers)) = v {
-                    this.view = Some(view);
-                    this.indexers = Some(indexers);
-                }
-                cx.notify();
-            });
-        })
-        .detach();
+        cx.after(task, move |this, v, cx| {
+            this.failed = v.is_none();
+            if let Some((view, indexers)) = v {
+                this.view = Some(view);
+                this.indexers = Some(indexers);
+            }
+            cx.notify();
+        });
     }
 
     fn toast(&self, text: String, tone: ToastTone, cx: &mut Context<Self>) {
         self.model
-            .update(cx, |m, cx| m.toast(text, tone, None, None, cx));
+            .update(cx, |m, cx| m.say(text, tone, cx));
     }
 
     fn set_enabled(&mut self, id: String, on: bool, cx: &mut Context<Self>) {
@@ -222,17 +215,14 @@ impl PluginsDialog {
         let name = plugin.display_name().to_owned();
         self.going = Some((plugin, n));
         let weak = cx.entity().downgrade();
-        let back = ToastAction {
-            label: L("Undo", "Вернуть").to_owned(),
-            run: Rc::new(move |_: &mut AppModel, cx: &mut Context<AppModel>| {
-                let _ = weak.update(cx, |this, cx| {
-                    if this.going.as_ref().is_some_and(|(_, k)| *k == n) {
-                        this.going = None;
-                        cx.notify();
-                    }
-                });
-            }),
-        };
+        let back = ToastAction::new(L("Undo", "Вернуть"), move |_, cx| {
+            let _ = weak.update(cx, |this, cx| {
+                if this.going.as_ref().is_some_and(|(_, k)| *k == n) {
+                    this.going = None;
+                    cx.notify();
+                }
+            });
+        });
         self.model.update(cx, |m, cx| {
             m.toast(
                 Lf!("\u{201c}{name}\u{201d} removed", "«{name}» удалён"),
@@ -242,17 +232,11 @@ impl PluginsDialog {
                 cx,
             );
         });
-        cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
-            cx.background_executor()
-                .timer(std::time::Duration::from_secs(u64::from(UNDO_FOR)))
-                .await;
-            let _ = this.update(cx, |this, cx| {
-                if let Some((plugin, _)) = this.going.take_if(|(_, k)| *k == n) {
-                    this.uninstall(plugin, cx);
-                }
-            });
-        })
-        .detach();
+        cx.after_time(std::time::Duration::from_secs(u64::from(UNDO_FOR)), move |this, cx| {
+            if let Some((plugin, _)) = this.going.take_if(|(_, k)| *k == n) {
+                this.uninstall(plugin, cx);
+            }
+        }).detach();
         cx.notify();
     }
 
@@ -370,28 +354,24 @@ impl PluginsDialog {
                 cx,
             )
         });
-        cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
-            let got = task.await;
-            let _ = this.update(cx, |this, cx| {
-                this.busy = false;
-                if let Some(p) = got {
-                    // Removed a moment ago and installed again: it stays.
-                    this.going.take_if(|(old, _)| old.id == p.id);
-                    let (name, v) = (p.display_name().to_owned(), p.version.clone());
-                    this.toast(
-                        Lf!("\u{201c}{name}\u{201d} {v} installed", "«{name}» {v} установлен"),
-                        ToastTone::Ok,
-                        cx,
-                    );
-                    if this.link_open {
-                        this.link_open = false;
-                        this.link_done = true;
-                    }
+        cx.after(task, move |this, got, cx| {
+            this.busy = false;
+            if let Some(p) = got {
+                // Removed a moment ago and installed again: it stays.
+                this.going.take_if(|(old, _)| old.id == p.id);
+                let (name, v) = (p.display_name().to_owned(), p.version.clone());
+                this.toast(
+                    Lf!("\u{201c}{name}\u{201d} {v} installed", "«{name}» {v} установлен"),
+                    ToastTone::Ok,
+                    cx,
+                );
+                if this.link_open {
+                    this.link_open = false;
+                    this.link_done = true;
                 }
-                this.load(false, cx);
-            });
-        })
-        .detach();
+            }
+            this.load(false, cx);
+        });
         cx.notify();
     }
 
@@ -437,24 +417,20 @@ impl PluginsDialog {
                 cx,
             )
         });
-        cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
-            let done = task.await;
-            let _ = this.update(cx, |this, cx| {
-                this.busy = false;
-                if let Some(done) = done {
-                    let plugins = this.view.as_ref().map_or(&[][..], |v| v.plugins.as_slice());
-                    let (updated, failed) = update_texts(&done, plugins);
-                    if let Some(text) = updated {
-                        this.toast(text, ToastTone::Ok, cx);
-                    }
-                    if let Some(text) = failed {
-                        this.toast(text, ToastTone::Error, cx);
-                    }
+        cx.after(task, move |this, done, cx| {
+            this.busy = false;
+            if let Some(done) = done {
+                let plugins = this.view.as_ref().map_or(&[][..], |v| v.plugins.as_slice());
+                let (updated, failed) = update_texts(&done, plugins);
+                if let Some(text) = updated {
+                    this.toast(text, ToastTone::Ok, cx);
                 }
-                this.load(false, cx);
-            });
-        })
-        .detach();
+                if let Some(text) = failed {
+                    this.toast(text, ToastTone::Error, cx);
+                }
+            }
+            this.load(false, cx);
+        });
         cx.notify();
     }
 

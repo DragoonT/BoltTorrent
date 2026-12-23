@@ -59,6 +59,7 @@ use gpui_kit::{
     WeakEntity, Window, anchored, deferred, div, point, prelude::FluentBuilder as _, px,
 };
 
+use crate::views::after::After as _;
 use crate::theme::Words as _;
 use crate::{
     api::{
@@ -435,7 +436,7 @@ impl DetailsView {
         cx.spawn(async move |_: WeakEntity<Self>, cx: &mut AsyncApp| {
             if task.await.is_some() {
                 model.update(cx, |m, cx| {
-                    m.toast(ok, ToastTone::Ok, None, None, cx);
+                    m.say(ok, ToastTone::Ok, cx);
                 });
             }
         })
@@ -455,23 +456,20 @@ impl DetailsView {
         cx: &mut Context<Self>,
     ) {
         let weak = cx.entity().downgrade();
-        let undo = ToastAction {
-            label: L("Undo", "Вернуть").to_owned(),
-            run: Rc::new(move |m: &mut AppModel, cx: &mut Context<AppModel>| {
-                let call = back(&m.backend());
-                let task = m.act(failed, call, cx);
-                let (weak, hash) = (weak.clone(), hash.clone());
-                cx.spawn(async move |_: WeakEntity<AppModel>, cx: &mut AsyncApp| {
-                    task.await;
-                    let _ = weak.update(cx, |this, cx| {
-                        if this.hash.as_deref() == Some(hash.as_str()) {
-                            reload(this, cx);
-                        }
-                    });
-                })
-                .detach();
-            }),
-        };
+        let undo = ToastAction::new(L("Undo", "Вернуть"), move |m, cx| {
+            let call = back(&m.backend());
+            let task = m.act(failed, call, cx);
+            let (weak, hash) = (weak.clone(), hash.clone());
+            cx.spawn(async move |_: WeakEntity<AppModel>, cx: &mut AsyncApp| {
+                task.await;
+                let _ = weak.update(cx, |this, cx| {
+                    if this.hash.as_deref() == Some(hash.as_str()) {
+                        reload(this, cx);
+                    }
+                });
+            })
+            .detach();
+        });
         self.model.update(cx, |m, cx| {
             m.toast(said, ToastTone::Info, Some(UNDO_FOR), Some(undo), cx);
         });
@@ -483,16 +481,10 @@ impl DetailsView {
     fn flash(&mut self, set: fn(&mut Self, bool), cx: &mut Context<Self>) {
         set(self, true);
         cx.notify();
-        cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
-            cx.background_executor()
-                .timer(Duration::from_millis(1500))
-                .await;
-            let _ = this.update(cx, |this, cx| {
-                set(this, false);
-                cx.notify();
-            });
-        })
-        .detach();
+        cx.after_time(Duration::from_millis(1500), move |this, cx| {
+            set(this, false);
+            cx.notify();
+        }).detach();
     }
 
     // ---- tabs and focus ----------------------------------------------------------------------

@@ -167,7 +167,7 @@ impl SpaceView {
                         "Перенесено в\u{a0}{folder}: {of}",
                         torrents = count(of as u64, ["torrent", "torrents"], [""; 3]),
                     );
-                    m.toast(text, ToastTone::Ok, None, None, cx);
+                    m.say(text, ToastTone::Ok, cx);
                 }
             });
             let Ok(asked) = this.update(cx, |v, cx| {

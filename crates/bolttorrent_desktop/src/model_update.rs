@@ -88,10 +88,7 @@ impl AppModel {
             && old.fault.as_ref() != Some(f)
         {
             let text = fault_words(f);
-            let more = ToastAction {
-                label: L("What to do", "Что делать").to_owned(),
-                run: Rc::new(|m: &mut AppModel, cx: &mut Context<AppModel>| m.open_news(cx)),
-            };
+            let more = ToastAction::new(L("What to do", "Что делать"), |m, cx| m.open_news(cx));
             self.toast_instead(FAILED, text, ToastTone::Error, None, Some(more), cx);
         }
         if self.update_watch.asked && v.phase != UpdatePhase::Checking {
@@ -104,12 +101,9 @@ impl AppModel {
         self.update_watch.asked = false;
         self.dismiss_topic(CHECK, cx);
         if let Some(fault) = &v.fault {
-            let again = ToastAction {
-                label: L("Try again", "Повторить").to_owned(),
-                run: Rc::new(|m: &mut AppModel, cx: &mut Context<AppModel>| {
-                    m.look_for_updates(cx)
-                }),
-            };
+            let again = ToastAction::new(L("Try again", "Повторить"), |m, cx| {
+                m.look_for_updates(cx)
+            });
             let text = fault_words(fault);
             self.toast_instead(CHECK, text, ToastTone::Error, Some(12), Some(again), cx);
         } else if v.found.is_some() {
@@ -170,10 +164,7 @@ impl AppModel {
 
     /// The button of a note about the version that runs.
     pub fn whats_new_action(&self) -> Option<ToastAction> {
-        Some(ToastAction {
-            label: L("What's new", "Что нового").to_owned(),
-            run: Rc::new(|m: &mut AppModel, cx: &mut Context<AppModel>| m.open_whats_new(cx)),
-        })
+        Some(ToastAction::new(L("What's new", "Что нового"), |m, cx| m.open_whats_new(cx)))
     }
 
     /// Settings → General, brought to a row of «Обновления».

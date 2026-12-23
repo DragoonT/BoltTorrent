@@ -156,7 +156,7 @@ impl RemoveView {
                 model.update(cx, |m, cx| {
                     report_batch(m, L("Couldn't remove", "Не удалось убрать"), result, None, cx);
                     if gone > 0 {
-                        m.toast(deleted_text(gone, recycles), ToastTone::Ok, None, None, cx);
+                        m.say(deleted_text(gone, recycles), ToastTone::Ok, cx);
                     }
                 });
             }

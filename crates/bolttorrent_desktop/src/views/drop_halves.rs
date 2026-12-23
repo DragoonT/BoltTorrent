@@ -125,7 +125,7 @@ impl FileDrag {
             }
             own if left => {
                 let text = format!("{}{stop}{}", own.refusal(), can_download(), stop = crate::i18n::stop());
-                m.toast(text, ToastTone::Info, None, None, cx);
+                m.say(text, ToastTone::Info, cx);
             }
             own => own.share(m, cx),
         }
@@ -142,7 +142,7 @@ impl FileDrag {
                 "A torrent is made of one file or folder: took “{name}”",
                 "Торрент делается из одного файла или папки: взяли «{name}»",
             );
-            m.toast(text, ToastTone::Info, None, None, cx);
+            m.say(text, ToastTone::Info, cx);
         }
         m.open_create_from(path, cx);
     }

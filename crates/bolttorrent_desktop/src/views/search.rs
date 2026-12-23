@@ -18,6 +18,7 @@ use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::{AppContext as _, AsyncApp, Context, Entity, ScrollHandle, Subscription, WeakEntity, Window};
 use bolttorrent_services::{ARCHIVE, archive_on, plugins::meta};
 
+use crate::views::after::After as _;
 use crate::{
     api::{
         Indexer, IndexerError, Kind, PluginSearchPage, PluginsView, PythonState, SavedFilter,
@@ -555,29 +556,25 @@ impl SearchView {
         let task = self.model.update(cx, |m, cx| {
             m.act(L("Couldn't search", "Не удалось выполнить поиск"), call, cx)
         });
-        cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
-            let job = task.await;
-            let _ = this.update(cx, |this, cx| {
-                let at = this.tab_index(id).filter(|i| this.tabs[*i].starting);
-                let Some(i) = at else {
-                    // Closed or stopped before it started: the search ends at once.
-                    if let Some(job) = job {
-                        let call = this.model.read(cx).backend().plugin_search_stop(job);
-                        cx.background_spawn(call).detach();
-                    }
-                    return;
-                };
-                let t = &mut this.tabs[i];
-                t.starting = false;
-                t.failed = job.is_none();
-                t.job = job;
+        cx.after(task, move |this, job, cx| {
+            let at = this.tab_index(id).filter(|i| this.tabs[*i].starting);
+            let Some(i) = at else {
+                // Closed or stopped before it started: the search ends at once.
                 if let Some(job) = job {
-                    this.poll(id, job, cx);
+                    let call = this.model.read(cx).backend().plugin_search_stop(job);
+                    cx.background_spawn(call).detach();
                 }
-                this.finished(cx);
-            });
-        })
-        .detach();
+                return;
+            };
+            let t = &mut this.tabs[i];
+            t.starting = false;
+            t.failed = job.is_none();
+            t.job = job;
+            if let Some(job) = job {
+                this.poll(id, job, cx);
+            }
+            this.finished(cx);
+        });
         cx.notify();
     }
 
@@ -806,7 +803,7 @@ impl SearchView {
             match source_of(&r.link) {
                 Some(source) => self.add(source, now, cx),
                 None => self.model.update(cx, |m, cx| {
-                    m.toast(no_source(), ToastTone::Error, None, None, cx);
+                    m.say(no_source(), ToastTone::Error, cx);
                 }),
             }
             return;
@@ -825,23 +822,19 @@ impl SearchView {
                 cx,
             )
         });
-        cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
-            let path = task.await;
-            let _ = this.update(cx, |this, cx| {
-                this.fetching = None;
-                if let Some(got) = path {
-                    // some plugins find a magnet instead of saving a file
-                    let source = match is_magnet(&got) {
-                        true => Source::Magnet(got.trim().to_owned()),
-                        false => Source::File(got),
-                    };
-                    this.model.update(cx, |m, _| have::fetched(m, &source, &link));
-                    this.add(source, now, cx);
-                }
-                cx.notify();
-            });
-        })
-        .detach();
+        cx.after(task, move |this, path, cx| {
+            this.fetching = None;
+            if let Some(got) = path {
+                // some plugins find a magnet instead of saving a file
+                let source = match is_magnet(&got) {
+                    true => Source::Magnet(got.trim().to_owned()),
+                    false => Source::File(got),
+                };
+                this.model.update(cx, |m, _| have::fetched(m, &source, &link));
+                this.add(source, now, cx);
+            }
+            cx.notify();
+        });
         cx.notify();
     }
 
@@ -900,16 +893,11 @@ impl SearchView {
     fn load_plugins(&mut self, cx: &mut Context<Self>) {
         let b = self.model.read(cx).backend();
         let call = futures::future::try_join(b.search_plugins(false), b.indexers());
-        cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
-            if let Ok((v, list)) = call.await {
-                let _ = this.update(cx, |this, cx| {
-                    this.plugins = Some(v);
-                    this.indexers = Some(list);
-                    cx.notify();
-                });
-            }
-        })
-        .detach();
+        cx.after_ok(call, move |this, (v, list), cx| {
+            this.plugins = Some(v);
+            this.indexers = Some(list);
+            cx.notify();
+        });
     }
 }
 

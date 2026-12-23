@@ -2,6 +2,7 @@
 //! said yes.
 
 use super::*;
+use crate::views::after::After as _;
 
 /// The saves of one file, one at a time and the newest last. The engine runs calls side by
 /// side, so two quick changes could land in the wrong order and the older one win; here a save
@@ -331,16 +332,12 @@ impl SettingsView {
             undo: Some(undo),
             gen_,
         });
-        cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
-            cx.background_executor().timer(SAVED_FOR).await;
-            let _ = this.update(cx, |this, cx| {
-                if this.saved.as_ref().is_some_and(|s| s.gen_ == gen_) {
-                    this.saved = None;
-                    cx.notify();
-                }
-            });
-        })
-        .detach();
+        cx.after_time(SAVED_FOR, move |this, cx| {
+            if this.saved.as_ref().is_some_and(|s| s.gen_ == gen_) {
+                this.saved = None;
+                cx.notify();
+            }
+        }).detach();
         cx.notify();
     }
 

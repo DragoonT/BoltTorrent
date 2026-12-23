@@ -1,7 +1,6 @@
 //! «Недавние папки»: where downloads were last sent to by hand, for the folder menu of the add
 //! dialog (`views::dialogs::gate::folder`). Kept in window.json while «Запоминать папку» is on.
 
-use std::rc::Rc;
 
 use gpui_kit::Context;
 
@@ -70,12 +69,9 @@ impl AppModel {
     pub fn clear_recent_folders(&mut self, cx: &mut Context<Self>) {
         let before = self.prefs.recent_folders.clone();
         self.set_recent_folders(Vec::new(), cx);
-        let undo = ToastAction {
-            label: L("Undo", "Вернуть").to_owned(),
-            run: Rc::new(move |m: &mut AppModel, cx: &mut Context<AppModel>| {
-                m.set_recent_folders(before.clone(), cx);
-            }),
-        };
+        let undo = ToastAction::new(L("Undo", "Вернуть"), move |m, cx| {
+            m.set_recent_folders(before.clone(), cx);
+        });
         let text = L("Recent folders cleared", "Недавние папки очищены");
         self.toast(text, ToastTone::Info, None, Some(undo), cx);
     }

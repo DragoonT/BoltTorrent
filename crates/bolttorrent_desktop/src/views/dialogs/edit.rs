@@ -20,6 +20,7 @@ use gpui_kit::{
     prelude::FluentBuilder as _, px,
 };
 
+use crate::views::after::After as _;
 use crate::{
     api::{Kind, LimitChoice, SeedLimits, Torrent, TorrentMeta, TorrentTry},
     format::{ratio, speed},
@@ -463,17 +464,13 @@ impl EditView {
         });
         let limits: Vec<TorrentTry> = limits.collect();
         let asked = self.model.update(cx, |m, cx| removals::ask_for(m, limits, cx));
-        cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
-            let go = asked.await;
-            let _ = this.update(cx, |this, cx| match go {
-                true => this.send(plan, cx),
-                false => {
-                    this.busy = false;
-                    cx.notify();
-                }
-            });
-        })
-        .detach();
+        cx.after(asked, move |this, go, cx| match go {
+            true => this.send(plan, cx),
+            false => {
+                this.busy = false;
+                cx.notify();
+            }
+        });
     }
 
     fn send(&mut self, mut plan: Vec<(String, Vec<Step>)>, cx: &mut Context<Self>) {

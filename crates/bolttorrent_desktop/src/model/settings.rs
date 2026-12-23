@@ -2,6 +2,7 @@
 //! a save fails.
 
 use super::*;
+use crate::views::after::After as _;
 
 /// Which changes of the engine's settings go one after another: the engine runs calls side by
 /// side, and the older of two could land last. The options go apart from the rest, because a
@@ -158,19 +159,15 @@ impl AppModel {
             return;
         }
         let call = self.backend.app_settings();
-        cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
-            let Ok(fresh) = call.await else { return };
-            let _ = this.update(cx, |m, cx| {
-                if m.app_in_flight || m.app_dirty || m.app.as_ref() == Some(&fresh) {
-                    return;
-                }
-                crate::format::set_eta_seconds(fresh.eta_seconds);
-                m.confirmed_app = Some(fresh.clone());
-                m.app = Some(fresh);
-                cx.notify();
-            });
-        })
-        .detach();
+        cx.after_ok(call, move |m, fresh, cx| {
+            if m.app_in_flight || m.app_dirty || m.app.as_ref() == Some(&fresh) {
+                return;
+            }
+            crate::format::set_eta_seconds(fresh.eta_seconds);
+            m.confirmed_app = Some(fresh.clone());
+            m.app = Some(fresh);
+            cx.notify();
+        });
     }
 
     /// What the computer does once every download is done, from any of the places that choose
@@ -201,13 +198,10 @@ impl AppModel {
                 "Когда всё скачается, BoltTorrent закроется",
             ),
         };
-        let undo = ToastAction {
-            label: L("Undo", "Отменить").to_owned(),
-            run: Rc::new(move |m: &mut AppModel, cx: &mut Context<AppModel>| {
-                m.after_toast = None;
-                m.store_after_done(before, cx);
-            }),
-        };
+        let undo = ToastAction::undo(move |m, cx| {
+            m.after_toast = None;
+            m.store_after_done(before, cx);
+        });
         let id = self.toast(text, ToastTone::Info, Some(8), Some(undo), cx);
         self.after_toast = Some(id);
     }

@@ -1,6 +1,7 @@
 //! How the Web UI's settings are read and saved.
 
 use super::*;
+use crate::views::after::After as _;
 
 impl SettingsView {
     /// Reads the Web UI's settings (when Access opens, and after a change).
@@ -8,22 +9,18 @@ impl SettingsView {
         self.web.gen_ += 1;
         let gen_ = self.web.gen_;
         let call = self.model.read(cx).backend().webui();
-        cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
-            let got = call.await;
-            let _ = this.update(cx, |this, cx| {
-                if this.web.gen_ == gen_ {
-                    match got {
-                        Ok(v) => {
-                            this.web.view = Some(v);
-                            this.web.failed = false;
-                        }
-                        Err(_) => this.web.failed = this.web.view.is_none(),
+        cx.after(call, move |this, got, cx| {
+            if this.web.gen_ == gen_ {
+                match got {
+                    Ok(v) => {
+                        this.web.view = Some(v);
+                        this.web.failed = false;
                     }
-                    cx.notify();
+                    Err(_) => this.web.failed = this.web.view.is_none(),
                 }
-            });
-        })
-        .detach();
+                cx.notify();
+            }
+        });
     }
 
     pub(in crate::views::settings) fn save_web(

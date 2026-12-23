@@ -4,9 +4,10 @@
 use std::collections::HashMap;
 
 use bolttorrent_services::release;
-use gpui_kit::{AppContext as _, AsyncApp, Context, WeakEntity};
+use gpui_kit::{AppContext as _, Context};
 
 use super::SearchView;
+use crate::views::after::After as _;
 use crate::{
     api::{Indexer, SearchResult},
     i18n::Lf,
@@ -44,14 +45,10 @@ impl SearchView {
             }
             fed
         });
-        cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
-            let fed = task.await;
-            let _ = this.update(cx, |this, cx| {
-                this.fed = fed;
-                cx.notify();
-            });
-        })
-        .detach();
+        cx.after(task, move |this, fed, cx| {
+            this.fed = fed;
+            cx.notify();
+        });
     }
 
     /// How new episodes of this result can be had; None: it is no series, or nothing brings them.

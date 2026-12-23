@@ -3,9 +3,10 @@
 //! the inactive seeding time, what happens at the share limits and "match all". All as rows of
 //! the «Группы» pages (`ui`).
 
-use gpui_kit::{AsyncApp, Context, WeakEntity, Window};
+use gpui_kit::{Context, Window};
 
 use super::{Key, Num, SettingsView, carry, defaults, fmt_num, help::Term, ui};
+use crate::views::after::After as _;
 use crate::{
     api::{EngineSettings, PeerRules, ShareAction, ShareSettings, ShareTry},
     format::speed,
@@ -207,27 +208,23 @@ impl SettingsView {
         let answer = self
             .model
             .update(cx, |m, cx| removals::ask(m, next, quiet, cx));
-        cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
-            let go = answer.await;
-            let _ = this.update(cx, |this, cx| {
-                if go {
-                    if let Some(n) = name {
-                        ui::touch(n);
-                    }
-                    save(this, cx);
-                    ui::untouch();
-                } else {
-                    // The number typed goes: the box shows what holds.
-                    for key in [Key::Inactive, Key::SeedTime] {
-                        if let Some(f) = this.fields.get_mut(&key) {
-                            f.synced = None;
-                        }
-                    }
-                    cx.notify();
+        cx.after(answer, move |this, go, cx| {
+            if go {
+                if let Some(n) = name {
+                    ui::touch(n);
                 }
-            });
-        })
-        .detach();
+                save(this, cx);
+                ui::untouch();
+            } else {
+                // The number typed goes: the box shows what holds.
+                for key in [Key::Inactive, Key::SeedTime] {
+                    if let Some(f) = this.fields.get_mut(&key) {
+                        f.synced = None;
+                    }
+                }
+                cx.notify();
+            }
+        });
     }
 
     fn send_share(&mut self, old: ShareSettings, new: ShareSettings, cx: &mut Context<Self>) {

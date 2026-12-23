@@ -10,6 +10,7 @@ pub mod art;
 pub mod copy;
 mod lottie;
 
+use crate::views::after::After as _;
 use crate::theme::{KeyStop as _, Words as _};
 use std::{
     collections::HashMap,
@@ -18,10 +19,9 @@ use std::{
 };
 
 use gpui_kit::{
-    AnyElement, App, AsyncApp, Context, Div, Entity, FontWeight, Hsla, InteractiveElement as _,
-    IntoElement, ParentElement as _, Render, ScrollHandle, SharedString,
-    StatefulInteractiveElement as _, Styled as _, Subscription, WeakEntity, Window, div,
-    prelude::FluentBuilder as _, px,
+    AnyElement, App, Context, Div, Entity, FontWeight, Hsla, InteractiveElement as _, IntoElement,
+    ParentElement as _, Render, ScrollHandle, SharedString, StatefulInteractiveElement as _,
+    Styled as _, Subscription, Window, div, prelude::FluentBuilder as _, px,
 };
 
 use crate::{
@@ -90,12 +90,7 @@ impl AppModel {
     /// Asks the engine for the list once (at start); later lists come as events.
     pub fn load_achievements(&mut self, cx: &mut Context<Self>) {
         let call = self.backend().achievements();
-        cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
-            if let Ok(list) = call.await {
-                let _ = this.update(cx, |m, cx| m.set_achievements(list, cx));
-            }
-        })
-        .detach();
+        cx.after_ok(call, move |m, list, cx| m.set_achievements(list, cx));
     }
 
     /// Opens or closes the gallery, at `focus` or where it chooses.
@@ -146,24 +141,18 @@ impl AppModel {
         match g {
             Greeting::Each(awards) => {
                 for a in awards {
-                    let open = ToastAction {
-                        label: L("Open", "Открыть").to_owned(),
-                        run: Rc::new(move |m: &mut AppModel, cx: &mut Context<AppModel>| {
-                            m.open_achievements(true, Some(a), cx)
-                        }),
-                    };
+                    let open = ToastAction::new(L("Open", "Открыть"), move |m, cx| {
+                        m.open_achievements(true, Some(a), cx)
+                    });
                     let text = L("New award", "Новая награда");
                     let id = self.toast(text, ToastTone::Ok, Some(9), Some(open), cx);
                     self.badge_toast(id, vec![a]);
                 }
             }
             Greeting::Summary { awards, past } => {
-                let all = ToastAction {
-                    label: L("See all", "Смотреть все").to_owned(),
-                    run: Rc::new(|m: &mut AppModel, cx: &mut Context<AppModel>| {
-                        m.open_achievements(true, None, cx)
-                    }),
-                };
+                let all = ToastAction::new(L("See all", "Смотреть все"), |m, cx| {
+                    m.open_achievements(true, None, cx)
+                });
                 let text = copy::summary(awards.len(), past);
                 let id = self.toast(text, ToastTone::Ok, Some(12), Some(all), cx);
                 self.badge_toast(id, awards);
@@ -181,12 +170,7 @@ impl AppModel {
     /// list is asked for first: at start it may not be here yet.
     pub fn demo_achievement_toasts(&mut self, cx: &mut Context<Self>) {
         let call = self.backend().achievements();
-        cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
-            if let Ok(list) = call.await {
-                let _ = this.update(cx, |m, cx| m.demo_greet(&list, cx));
-            }
-        })
-        .detach();
+        cx.after_ok(call, move |m, list, cx| m.demo_greet(&list, cx));
     }
 
     fn demo_greet(&mut self, list: &[AwardState], cx: &mut Context<Self>) {
@@ -489,15 +473,11 @@ impl AchievementsView {
         if !std::mem::take(&mut self.drawn) {
             return;
         }
-        cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
-            cx.background_executor().timer(KEEP).await;
-            let _ = this.update(cx, |this, cx| {
-                if !this.drawn {
-                    art::put_away(art::Room::Gallery, cx);
-                }
-            });
-        })
-        .detach();
+        cx.after_time(KEEP, move |this, cx| {
+            if !this.drawn {
+                art::put_away(art::Room::Gallery, cx);
+            }
+        }).detach();
     }
 
     fn close(&mut self, _: &mut Window, cx: &mut Context<Self>) {
@@ -526,18 +506,14 @@ impl AchievementsView {
             return;
         }
         self.hovered = Some(place);
-        cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
-            cx.background_executor().timer(REST).await;
-            let _ = this.update(cx, |this, cx| {
-                if this.hovered == Some(place) {
-                    this.plays
-                        .entry(place)
-                        .or_insert_with(|| Play::calm(Instant::now()));
-                    cx.notify();
-                }
-            });
-        })
-        .detach();
+        cx.after_time(REST, move |this, cx| {
+            if this.hovered == Some(place) {
+                this.plays
+                    .entry(place)
+                    .or_insert_with(|| Play::calm(Instant::now()));
+                cx.notify();
+            }
+        }).detach();
     }
 
     /// Takes the ones that came to rest away. `front`: the window is the one the reader is in.

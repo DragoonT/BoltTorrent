@@ -2,6 +2,7 @@
 //! torrents.
 
 use super::*;
+use crate::views::after::After as _;
 
 /// How long an answer about free space stands before it is asked again.
 const FREE_EVERY: Duration = Duration::from_secs(30);
@@ -49,12 +50,9 @@ impl AppModel {
             "The folder for parts of unchosen files is missing: {folder} ({torrents}, {pieces}). Your files are whole. Show where it is now, or choose an empty one to download the parts again.",
             "Нет папки для частей невыбранных файлов: {folder} ({torrents}, {pieces}). Ваши файлы целы. Покажите, где она теперь, или выберите пустую, и\u{a0}части скачаются заново.",
         );
-        let pick = ToastAction {
-            label: L("Choose the folder…", "Выбрать папку…").to_owned(),
-            run: Rc::new(|_: &mut AppModel, cx: &mut Context<AppModel>| {
-                crate::views::dialogs::parts_folder_dialog(cx)
-            }),
-        };
+        let pick = ToastAction::new(L("Choose the folder…", "Выбрать папку…"), |_, cx| {
+            crate::views::dialogs::parts_folder_dialog(cx)
+        });
         self.toast_instead("parts", text, ToastTone::Error, None, Some(pick), cx);
     }
 
@@ -71,19 +69,14 @@ impl AppModel {
         if !fresh {
             self.qb_fresh = Some((known, std::time::Instant::now()));
             let call = self.backend.qb_look();
-            cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
-                if let Ok(look) = call.await {
-                    let _ = this.update(cx, |m, cx| {
-                        if let Some((n, _)) = m.qb_fresh.as_mut()
-                            && *n != look.fresh
-                        {
-                            *n = look.fresh;
-                            cx.notify();
-                        }
-                    });
+            cx.after_ok(call, move |m, look, cx| {
+                if let Some((n, _)) = m.qb_fresh.as_mut()
+                    && *n != look.fresh
+                {
+                    *n = look.fresh;
+                    cx.notify();
                 }
-            })
-            .detach();
+            });
         }
         known
     }
@@ -98,10 +91,7 @@ impl AppModel {
             eprintln!("Could not save the window's settings: {e:#}");
         }
         if declined {
-            let undo = ToastAction {
-                label: L("Undo", "Отменить").to_owned(),
-                run: Rc::new(|m, cx| m.decline_qb(false, cx)),
-            };
+            let undo = ToastAction::undo(|m, cx| m.decline_qb(false, cx));
             let said = L(
                 "You can bring the torrents over later: Settings → General → Moving and backup",
                 "Раздачи можно перенести и\u{a0}позже: Настройки → Общие → Перенос и\u{a0}копия",
@@ -128,20 +118,15 @@ impl AppModel {
             self.free = Some((folder.to_owned(), known, std::time::Instant::now()));
             let call = self.backend.free_space(folder);
             let asked = folder.to_owned();
-            cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
-                if let Ok(v) = call.await {
-                    let _ = this.update(cx, |m, cx| {
-                        if let Some((f, old, _)) = m.free.as_mut()
-                            && *f == asked
-                            && *old != v
-                        {
-                            *old = v;
-                            cx.notify();
-                        }
-                    });
+            cx.after_ok(call, move |m, v, cx| {
+                if let Some((f, old, _)) = m.free.as_mut()
+                    && *f == asked
+                    && *old != v
+                {
+                    *old = v;
+                    cx.notify();
                 }
-            })
-            .detach();
+            });
         }
         known
     }
@@ -193,20 +178,16 @@ impl AppModel {
         let look = cx
             .background_executor()
             .spawn(async move { path.is_dir() });
-        cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
-            let there = look.await;
-            let _ = this.update(cx, |m, _| {
-                // A folder check can finish after the user has forgotten or replaced it.
-                if m.prefs
-                    .last_download
-                    .as_ref()
-                    .is_some_and(|last| last.folder == folder)
-                {
-                    m.add_folder_there = Some((folder, there));
-                }
-            });
-        })
-        .detach();
+        cx.after(look, move |m, there, _| {
+            // A folder check can finish after the user has forgotten or replaced it.
+            if m.prefs
+                .last_download
+                .as_ref()
+                .is_some_and(|last| last.folder == folder)
+            {
+                m.add_folder_there = Some((folder, there));
+            }
+        });
     }
 
     /// A folder chosen by hand in Add Torrent or Add Links, once something was added to it.
@@ -246,13 +227,10 @@ impl AppModel {
             "Не удалось сохранить настройки",
         );
         self.save_app_settings(what, move |a| a.download_dir = folder, cx);
-        let undo = ToastAction {
-            label: L("Undo", "Отменить").to_owned(),
-            run: Rc::new(move |m: &mut AppModel, cx: &mut Context<AppModel>| {
-                let back = before.clone();
-                m.save_app_settings(what, move |a| a.download_dir = back, cx);
-            }),
-        };
+        let undo = ToastAction::undo(move |m, cx| {
+            let back = before.clone();
+            m.save_app_settings(what, move |a| a.download_dir = back, cx);
+        });
         self.toast(
             L("Saved: Download folder", "Сохранено: Папка загрузок"),
             ToastTone::Info,

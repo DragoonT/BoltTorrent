@@ -305,7 +305,7 @@ impl SettingsView {
                         "Оформление сохранено в {path}",
                         path = path.display(),
                     );
-                    m.toast(text, ToastTone::Info, None, None, cx);
+                    m.say(text, ToastTone::Info, cx);
                 }
                 Err(e) => m.failed(
                     L(

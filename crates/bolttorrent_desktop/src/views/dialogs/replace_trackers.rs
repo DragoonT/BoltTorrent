@@ -202,7 +202,7 @@ impl ReplaceTrackersView {
             if let Some(Some((text, tone))) = said {
                 model.update(cx, |m, cx| {
                     m.ask_replace_trackers(None, cx);
-                    m.toast(text, tone, None, None, cx);
+                    m.say(text, tone, cx);
                 });
             }
         })

@@ -7,11 +7,12 @@
 use std::{rc::Rc, sync::LazyLock};
 
 use gpui_kit::{
-    AsyncApp, Context, Div, ParentElement as _, StatefulInteractiveElement as _, Styled as _,
-    WeakEntity, Window, div, prelude::FluentBuilder as _, px,
+    Context, Div, ParentElement as _, StatefulInteractiveElement as _, Styled as _, Window, div,
+    prelude::FluentBuilder as _, px,
 };
 
 use super::{Load, SettingsView, defaults, help::Term, ui};
+use crate::views::after::After as _;
 use crate::theme::Words as _;
 use crate::{
     api::{AppSettings, Associations, EngineBehaviour, EngineSettings},
@@ -565,20 +566,16 @@ impl SettingsView {
                 cx,
             )
         });
-        cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
-            let got = task.await;
-            let _ = this.update(cx, |this, cx| {
-                if this.load_gen != gen_ {
-                    return;
-                }
-                this.assoc = Some(match got {
-                    Some(a) => Load::Ready(a),
-                    None => Load::Failed,
-                });
-                cx.notify();
+        cx.after(task, move |this, got, cx| {
+            if this.load_gen != gen_ {
+                return;
+            }
+            this.assoc = Some(match got {
+                Some(a) => Load::Ready(a),
+                None => Load::Failed,
             });
-        })
-        .detach();
+            cx.notify();
+        });
     }
 
     /// `FileAssociations`: two switches, shown at once and put back if Windows refuses; while

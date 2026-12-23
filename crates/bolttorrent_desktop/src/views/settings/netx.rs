@@ -13,6 +13,7 @@ use gpui_kit::{
 };
 
 use super::{SettingsView, Turns, carry, defaults, help::Term, newest, ui};
+use crate::views::after::After as _;
 use crate::theme::Words as _;
 use crate::{
     api::{BanRule, NetExtras, NetExtrasView},
@@ -174,22 +175,18 @@ impl SettingsView {
         self.net.gen_ += 1;
         let gen_ = self.net.gen_;
         let call = self.model.read(cx).backend().net_extras();
-        cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
-            let got = call.await;
-            let _ = this.update(cx, |this, cx| {
-                if this.net.gen_ == gen_ {
-                    match got {
-                        Ok(v) => {
-                            this.net.view = Some(v);
-                            this.net.failed = false;
-                        }
-                        Err(_) => this.net.failed = this.net.view.is_none(),
+        cx.after(call, move |this, got, cx| {
+            if this.net.gen_ == gen_ {
+                match got {
+                    Ok(v) => {
+                        this.net.view = Some(v);
+                        this.net.failed = false;
                     }
-                    cx.notify();
+                    Err(_) => this.net.failed = this.net.view.is_none(),
                 }
-            });
-        })
-        .detach();
+                cx.notify();
+            }
+        });
     }
 
     /// Saves the extras with one change; the box errors stay until the text is right.

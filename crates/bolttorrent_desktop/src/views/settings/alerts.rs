@@ -21,6 +21,7 @@ use gpui_kit::{
 };
 
 use super::{Key, SettingsView, Turns, carry, defaults, help::Term, newest, ui};
+use crate::views::after::After as _;
 use crate::theme::Words as _;
 use crate::{
     api::{Alerts, AppSettings, MailSecurity, RssOptions},
@@ -214,15 +215,11 @@ impl SettingsView {
             .read(cx)
             .backend()
             .send_test_mail(a.mail, password);
-        cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
-            let r = call.await;
-            let _ = this.update(cx, |this, cx| {
-                this.alerts.testing = false;
-                this.alerts.test_result = Some(r.map_err(|e| format!("{e:#}")));
-                cx.notify();
-            });
-        })
-        .detach();
+        cx.after(call, move |this, r, cx| {
+            this.alerts.testing = false;
+            this.alerts.test_result = Some(r.map_err(|e| format!("{e:#}")));
+            cx.notify();
+        });
         cx.notify();
     }
 

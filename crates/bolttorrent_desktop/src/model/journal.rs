@@ -1,24 +1,21 @@
 //! The engine's journal as the window has it, what the user cleared from it, and the notes about ranks.
 
 use super::*;
+use crate::views::after::After as _;
 
 impl AppModel {
     pub(super) fn refresh_events(&mut self, rev: u64, cx: &mut Context<Self>) {
         self.events_rev = Some(rev);
         let call = self.backend.engine_events();
-        cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
-            let result = call.await;
-            let _ = this.update(cx, |m, cx| match result {
-                Ok((revision, rows)) if revision >= m.journal_rev => {
-                    m.journal_rev = revision;
-                    m.take_journal(rows);
-                    cx.notify();
-                }
-                Ok(_) => {}                    // An older read finished after a clear.
-                Err(_) => m.events_rev = None, // Retry on the next snapshot.
-            });
-        })
-        .detach();
+        cx.after(call, move |m, result, cx| match result {
+            Ok((revision, rows)) if revision >= m.journal_rev => {
+                m.journal_rev = revision;
+                m.take_journal(rows);
+                cx.notify();
+            }
+            Ok(_) => {}                    // An older read finished after a clear.
+            Err(_) => m.events_rev = None, // Retry on the next snapshot.
+        });
     }
 
     /// Clears rows of the engine's journal (`EngineEvent::id`, the ones shown when the user
@@ -40,30 +37,23 @@ impl AppModel {
             L("Couldn't bring the entries back", "Не удалось вернуть записи")
         };
         let task = self.act(what, call, cx);
-        cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
-            let Some(rev) = task.await else { return };
-            let _ = this.update(cx, |m, cx| {
-                // At once, as the engine wrote it; a read that started before is dropped.
-                let set: HashSet<u64> = ids.iter().copied().collect();
-                for e in m.events.iter_mut().filter(|e| set.contains(&e.id)) {
-                    e.hidden = hidden;
-                }
-                m.journal_rev = m.journal_rev.max(rev);
-                m.refresh_events(rev, cx);
-                if hidden {
-                    let n = ids.len();
-                    let undo = ToastAction {
-                        label: L("Undo", "Отменить").to_owned(),
-                        run: Rc::new(move |m: &mut AppModel, cx: &mut Context<AppModel>| {
-                            m.set_events_hidden(ids.clone(), false, cx)
-                        }),
-                    };
-                    m.toast(cleared_text(n), ToastTone::Info, Some(8), Some(undo), cx);
-                }
-                cx.notify();
-            });
-        })
-        .detach();
+        cx.after_ok(task, move |m, rev, cx| {
+            // At once, as the engine wrote it; a read that started before is dropped.
+            let set: HashSet<u64> = ids.iter().copied().collect();
+            for e in m.events.iter_mut().filter(|e| set.contains(&e.id)) {
+                e.hidden = hidden;
+            }
+            m.journal_rev = m.journal_rev.max(rev);
+            m.refresh_events(rev, cx);
+            if hidden {
+                let n = ids.len();
+                let undo = ToastAction::undo(move |m, cx| {
+                    m.set_events_hidden(ids.clone(), false, cx)
+                });
+                m.toast(cleared_text(n), ToastTone::Info, Some(8), Some(undo), cx);
+            }
+            cx.notify();
+        });
     }
 
     /// Clears one entry of a torrent's «Журнал» from that tab (`prefs::JournalCleared`).
@@ -113,12 +103,9 @@ impl AppModel {
         change(&mut now);
         if self.keep_journal_cleared(hash, Some(now), cx) {
             let hash = hash.to_owned();
-            let undo = ToastAction {
-                label: L("Undo", "Отменить").to_owned(),
-                run: Rc::new(move |m: &mut AppModel, cx: &mut Context<AppModel>| {
-                    m.keep_journal_cleared(&hash, was.clone(), cx);
-                }),
-            };
+            let undo = ToastAction::undo(move |m, cx| {
+                m.keep_journal_cleared(&hash, was.clone(), cx);
+            });
             self.toast(cleared_text(n), ToastTone::Info, Some(8), Some(undo), cx);
         }
     }
@@ -219,14 +206,11 @@ impl AppModel {
         let open = match list.as_slice() {
             [one] => {
                 let hash = one.hash.clone();
-                Some(ToastAction {
-                    label: L("Open", "Открыть").to_owned(),
-                    run: Rc::new(move |m: &mut AppModel, cx: &mut Context<AppModel>| {
-                        if m.torrent(&hash).is_some() {
-                            m.open_details(Some(hash.clone()), Some(DetailsTab::Overview), cx);
-                        }
-                    }),
-                })
+                Some(ToastAction::new(L("Open", "Открыть"), move |m, cx| {
+                    if m.torrent(&hash).is_some() {
+                        m.open_details(Some(hash.clone()), Some(DetailsTab::Overview), cx);
+                    }
+                }))
             }
             _ => None,
         };

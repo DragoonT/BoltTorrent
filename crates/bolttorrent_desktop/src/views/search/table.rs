@@ -397,7 +397,7 @@ impl SearchView {
     fn copy(&mut self, text: String, said: &str, cx: &mut Context<Self>) {
         cx.write_to_clipboard(ClipboardItem::new_string(text));
         self.model
-            .update(cx, |m, cx| m.toast(said.to_owned(), ToastTone::Ok, None, None, cx));
+            .update(cx, |m, cx| m.say(said.to_owned(), ToastTone::Ok, cx));
     }
 
     /// The lines of the open menu.

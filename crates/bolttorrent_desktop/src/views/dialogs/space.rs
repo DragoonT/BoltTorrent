@@ -26,6 +26,7 @@ use gpui_kit::{
     WeakEntity, Window, div, prelude::FluentBuilder as _, px, relative, uniform_list,
 };
 
+use crate::views::after::After as _;
 use crate::{
     api::{DiskRoom, InUse, LastUploads},
     format::bytes,
@@ -287,23 +288,19 @@ impl SpaceView {
             self.unknown = ask.iter().filter(|h| !self.used.contains_key(*h)).cloned().collect();
             let print = self.made.as_ref().map(|m| m.list);
             let call = self.model.read(cx).backend().files_in_use(ask);
-            cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
-                let answer = call.await;
-                let _ = this.update(cx, |v, cx| {
-                    // Asked about a list that is another one by now: its own answer is coming.
-                    if v.made.as_ref().map(|m| m.list) != print {
-                        return;
-                    }
-                    // Without an answer they can be ticked: the engine itself refuses them.
-                    let used = answer.unwrap_or_default();
-                    v.used = used.into_iter().map(|u| (u.info_hash.clone(), u)).collect();
-                    v.unknown.clear();
-                    v.ticked.retain(|h| !v.used.contains_key(h));
-                    v.count_ticked();
-                    cx.notify();
-                });
-            })
-            .detach();
+            cx.after(call, move |v, answer, cx| {
+                // Asked about a list that is another one by now: its own answer is coming.
+                if v.made.as_ref().map(|m| m.list) != print {
+                    return;
+                }
+                // Without an answer they can be ticked: the engine itself refuses them.
+                let used = answer.unwrap_or_default();
+                v.used = used.into_iter().map(|u| (u.info_hash.clone(), u)).collect();
+                v.unknown.clear();
+                v.ticked.retain(|h| !v.used.contains_key(h));
+                v.count_ticked();
+                cx.notify();
+            });
         }
         if known != self.disks.len() {
             self.ask_rooms(cx).detach();
@@ -484,14 +481,11 @@ impl SpaceView {
                     return;
                 }
                 let text = remove::deleted_text(gone.len(), bin);
-                let open = bin.then(|| ToastAction {
-                    label: L("Open the Recycle Bin", "Открыть корзину").to_owned(),
-                    run: Rc::new(|m: &mut AppModel, cx: &mut Context<AppModel>| {
-                        let call = m.backend().open_bin();
-                        let what = L("Couldn't open the Recycle Bin", "Не удалось открыть корзину");
-                        m.act(what, call, cx).detach();
-                    }),
-                });
+                let open = bin.then(|| ToastAction::new(L("Open the Recycle Bin", "Открыть корзину"), |m, cx| {
+                    let call = m.backend().open_bin();
+                    let what = L("Couldn't open the Recycle Bin", "Не удалось открыть корзину");
+                    m.act(what, call, cx).detach();
+                }));
                 m.toast(text, ToastTone::Ok, bin.then_some(10), open, cx);
             });
             let Ok(asked) = this.update(cx, |v, cx| {
@@ -535,11 +529,7 @@ impl SpaceView {
         let what = L("Couldn't resume", "Не удалось продолжить");
         self.model.update(cx, |m, cx| {
             let call = m.backend().set_paused(stopped, false);
-            cx.spawn(async move |this: WeakEntity<AppModel>, cx: &mut AsyncApp| {
-                let result = call.await;
-                let _ = this.update(cx, |m, cx| report_batch(m, what, result, None, cx));
-            })
-            .detach();
+            cx.after(call, move |m, result, cx| report_batch(m, what, result, None, cx));
         });
     }
 

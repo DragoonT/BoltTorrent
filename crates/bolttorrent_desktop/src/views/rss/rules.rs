@@ -14,6 +14,7 @@ use super::{
     Field, Menu, RssView, Tab, UNDO_FOR, clone_rule, empty_state, episode_error, expr_error, ibtn,
     more_like::{Like, takes}, new_rule, text_scale, unix_now,
 };
+use crate::views::after::After as _;
 use crate::{
     api::{RssItem, RssOptions, RssRule},
     format::ago,
@@ -355,23 +356,19 @@ impl RssView {
         s.look = Look::Asked;
         let url = s.feed.url.clone();
         let call = self.model.read(cx).backend().rss_look(url.clone());
-        cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
-            let had = call.await;
-            let _ = this.update(cx, |this, cx| {
-                let search = this.draft.as_mut().and_then(|d| d.search.as_mut());
-                let Some(s) = search.filter(|s| s.feed.url == url && matches!(s.look, Look::Asked)) else {
-                    return;
-                };
-                s.look = match had {
-                    Ok(items) => Look::Has(items),
-                    Err(e) => Look::Failed(crate::present::human_error(&format!("{e:#}"))),
-                };
-                this.like_looked();
-                this.ask_matches(true, cx);
-                cx.notify();
-            });
-        })
-        .detach();
+        cx.after(call, move |this, had, cx| {
+            let search = this.draft.as_mut().and_then(|d| d.search.as_mut());
+            let Some(s) = search.filter(|s| s.feed.url == url && matches!(s.look, Look::Asked)) else {
+                return;
+            };
+            s.look = match had {
+                Ok(items) => Look::Has(items),
+                Err(e) => Look::Failed(crate::present::human_error(&format!("{e:#}"))),
+            };
+            this.like_looked();
+            this.ask_matches(true, cx);
+            cx.notify();
+        });
         cx.notify();
     }
 
@@ -421,14 +418,11 @@ impl RssView {
         if d.worth_keeping() {
             let weak = cx.entity().downgrade();
             let d = Rc::new(std::cell::RefCell::new(Some(d)));
-            let back = ToastAction {
-                label: L("Bring back", "Вернуть").to_owned(),
-                run: Rc::new(move |m, cx| {
-                    let Some(d) = d.borrow_mut().take() else { return };
-                    m.open_rss(true, cx);
-                    later(weak.clone(), cx, |this, cx| this.open_draft(d, None, cx));
-                }),
-            };
+            let back = ToastAction::new(L("Bring back", "Вернуть"), move |m, cx| {
+                let Some(d) = d.borrow_mut().take() else { return };
+                m.open_rss(true, cx);
+                later(weak.clone(), cx, |this, cx| this.open_draft(d, None, cx));
+            });
             self.model.update(cx, |m, cx| {
                 let said = L("The rule stays as it was", "Правило осталось как было").to_owned();
                 m.toast(said, ToastTone::Info, Some(UNDO_FOR), Some(back), cx);
@@ -511,24 +505,21 @@ impl RssView {
     /// in the list.
     fn undo(&self, id: String, made: Option<String>, cx: &mut Context<Self>) -> ToastAction {
         let weak = cx.entity().downgrade();
-        ToastAction {
-            label: L("Undo", "Отменить").to_owned(),
-            run: Rc::new(move |_, cx| {
-                let (id, made) = (id.clone(), made.clone());
-                later(weak.clone(), cx, move |this, cx| {
-                    let mut next = this.rules.clone().unwrap_or_default();
-                    next.retain(|r| r.id != id);
-                    this.put_rules(next, cx, move |this, cx| {
-                        // Another rule may read it by now.
-                        let Some(feed) = made.filter(|f| !this.rules.iter().flatten().any(|r| r.feeds.contains(f))) else {
-                            return;
-                        };
-                        let call = this.model.read(cx).backend().rss_remove_feed(&feed);
-                        this.run(L("Couldn't remove the feed", "Не удалось удалить ленту"), call, cx, |_, _, _| {});
-                    });
+        ToastAction::undo(move |_, cx| {
+            let (id, made) = (id.clone(), made.clone());
+            later(weak.clone(), cx, move |this, cx| {
+                let mut next = this.rules.clone().unwrap_or_default();
+                next.retain(|r| r.id != id);
+                this.put_rules(next, cx, move |this, cx| {
+                    // Another rule may read it by now.
+                    let Some(feed) = made.filter(|f| !this.rules.iter().flatten().any(|r| r.feeds.contains(f))) else {
+                        return;
+                    };
+                    let call = this.model.read(cx).backend().rss_remove_feed(&feed);
+                    this.run(L("Couldn't remove the feed", "Не удалось удалить ленту"), call, cx, |_, _, _| {});
                 });
-            }),
-        }
+            });
+        })
     }
 
     /// The rule goes at once; its toast gives it back in its place, with what it remembers.
@@ -538,19 +529,16 @@ impl RssView {
         let gone = RssRule { take_state: true, ..next.remove(i) };
         let name = gone.name.clone();
         let weak = cx.entity().downgrade();
-        let back = ToastAction {
-            label: L("Bring back", "Вернуть").to_owned(),
-            run: Rc::new(move |_, cx| {
-                let gone = gone.clone();
-                later(weak.clone(), cx, move |this, cx| {
-                    let mut next = this.rules.clone().unwrap_or_default();
-                    if !next.iter().any(|r| r.id == gone.id) {
-                        next.insert(i.min(next.len()), gone);
-                        this.put_rules(next, cx, |_, _| {});
-                    }
-                });
-            }),
-        };
+        let back = ToastAction::new(L("Bring back", "Вернуть"), move |_, cx| {
+            let gone = gone.clone();
+            later(weak.clone(), cx, move |this, cx| {
+                let mut next = this.rules.clone().unwrap_or_default();
+                if !next.iter().any(|r| r.id == gone.id) {
+                    next.insert(i.min(next.len()), gone);
+                    this.put_rules(next, cx, |_, _| {});
+                }
+            });
+        });
         self.rules = Some(next.clone());
         self.put_rules(next, cx, move |this, cx| {
             let said = Lf!("Rule \u{201c}{name}\u{201d} removed", "Правило «{name}» удалено");

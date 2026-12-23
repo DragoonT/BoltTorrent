@@ -11,6 +11,7 @@ use gpui_kit::{
     Window, div, prelude::FluentBuilder as _, px,
 };
 
+use crate::views::after::After as _;
 use crate::theme::Words as _;
 use crate::{
     api::{Kind, RemovedTracker, StateName, Torrent, Tracker, TrackerRow},
@@ -163,18 +164,14 @@ impl DetailsView {
             move |b| b.remove_tracker(&h, id),
             cx,
         );
-        cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
-            let gone = task.await;
-            let _ = this.update(cx, |this, cx| {
-                if this.hash.as_deref() == Some(hash.as_str()) {
-                    this.load_trackers(cx);
-                }
-                if let Some(gone) = gone {
-                    this.offer_tracker(hash, &url, gone, cx);
-                }
-            });
-        })
-        .detach();
+        cx.after(task, move |this, gone, cx| {
+            if this.hash.as_deref() == Some(hash.as_str()) {
+                this.load_trackers(cx);
+            }
+            if let Some(gone) = gone {
+                this.offer_tracker(hash, &url, gone, cx);
+            }
+        });
     }
 
     /// "Tracker … removed" with «Undo»: back to the place it had.

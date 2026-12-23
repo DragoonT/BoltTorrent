@@ -486,7 +486,7 @@ impl SettingsView {
             None => Lf!("Not saved. {why}", "Не сохранено. {why}"),
         };
         self.model
-            .update(cx, |m, cx| m.toast(text, ToastTone::Error, None, None, cx));
+            .update(cx, |m, cx| m.say(text, ToastTone::Error, cx));
     }
 
     fn commit_box(&mut self, key: Key, enter: bool, window: &mut Window, cx: &mut Context<Self>) {

@@ -614,7 +614,7 @@ impl DetailsView {
         cx.write_to_clipboard(ClipboardItem::new_string(text));
         self.comment.menu = None;
         self.model
-            .update(cx, |m, cx| m.toast(said, ToastTone::Ok, None, None, cx));
+            .update(cx, |m, cx| m.say(said, ToastTone::Ok, cx));
         cx.notify();
     }
 

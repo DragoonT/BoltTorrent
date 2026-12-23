@@ -400,7 +400,7 @@ impl DetailsView {
             "Скопировано: {lines}",
             lines = count(n as u64, ["line", "lines"], ["строка", "строки", "строк"]),
         );
-        self.model.update(cx, |m, cx| m.toast(said, ToastTone::Ok, None, None, cx));
+        self.model.update(cx, |m, cx| m.say(said, ToastTone::Ok, cx));
         cx.notify();
     }
 

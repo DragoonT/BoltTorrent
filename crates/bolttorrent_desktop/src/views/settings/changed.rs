@@ -206,16 +206,13 @@ impl SettingsView {
                 let Some(b) = this.bulk.take() else { return };
                 let undos = RefCell::new(Some(b.undos));
                 let view = cx.weak_entity();
-                let undo = ToastAction {
-                    label: L("Undo", "Отменить").to_owned(),
-                    run: Rc::new(move |_: &mut AppModel, cx: &mut Context<AppModel>| {
-                        let Some(undos) = undos.take() else { return };
-                        let view = view.clone();
-                        cx.defer(move |cx| {
-                            let _ = view.update(cx, |v, cx| v.start_undo_all(undos, cx));
-                        });
-                    }),
-                };
+                let undo = ToastAction::undo(move |_, cx| {
+                    let Some(undos) = undos.take() else { return };
+                    let view = view.clone();
+                    cx.defer(move |cx| {
+                        let _ = view.update(cx, |v, cx| v.start_undo_all(undos, cx));
+                    });
+                });
                 let text = Lf!("Reset to default: {done}", "Возвращено как было: {done}", done = b.done);
                 this.model.update(cx, |m, cx| {
                     m.toast(text, ToastTone::Ok, Some(8), Some(undo), cx);

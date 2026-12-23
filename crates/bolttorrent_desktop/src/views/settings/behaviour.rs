@@ -196,15 +196,13 @@ impl SettingsView {
         self.reset(Key::LockPw, String::new(), window, cx);
         self.edit_app(cx, move |a| a.behaviour.lock_hash = Some(hash));
         self.model.update(cx, |m, cx| {
-            m.toast(
+            m.say(
                 L(
                     "Password set. Ctrl+Alt+L locks the window.",
                     "Пароль задан. Ctrl+Alt+L блокирует окно.",
                 )
                 .to_owned(),
                 ToastTone::Ok,
-                None,
-                None,
                 cx,
             )
         });

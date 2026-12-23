@@ -606,19 +606,17 @@ impl CreateView {
                             }
                             // The page of the dialog says what is wrong, while it is open.
                             if !refused {
-                                m.toast(text, ToastTone::Ok, None, None, cx);
+                                m.say(text, ToastTone::Ok, cx);
                             } else if !m.create_open {
-                                m.toast(text, ToastTone::Error, None, None, cx);
+                                m.say(text, ToastTone::Error, cx);
                             }
                         });
                     }
                     Err(err) if format!("{err:#}").contains("cancelled") => {
                         model.update(cx, |m, cx| {
-                            m.toast(
+                            m.say(
                                 L("Creation cancelled", "Создание отменено").to_owned(),
                                 ToastTone::Info,
-                                None,
-                                None,
                                 cx,
                             )
                         });
@@ -628,7 +626,7 @@ impl CreateView {
                         // Closed while it worked: nobody would see the note in the form.
                         if !model.read(cx).create_open {
                             model.update(cx, |m, cx| {
-                                m.toast(text.clone(), ToastTone::Error, None, None, cx)
+                                m.say(text.clone(), ToastTone::Error, cx)
                             });
                         }
                         this.errors = Errors {

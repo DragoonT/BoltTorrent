@@ -332,7 +332,7 @@ impl StatsView {
             model.update(cx, |m, cx| match written {
                 Ok(()) => {
                     let text = Lf!("Saved: {shown}", "Сохранено: {shown}");
-                    m.toast(text, ToastTone::Ok, None, None, cx);
+                    m.say(text, ToastTone::Ok, cx);
                 }
                 Err(e) => m.failed(what, &e.into(), cx),
             });

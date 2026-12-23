@@ -11,6 +11,7 @@ use std::{
 
 use gpui_kit::{AsyncApp, Context, WeakEntity};
 
+use crate::views::after::After as _;
 use crate::{
     i18n::{L, Lf},
     model::{AppModel, ToastAction, ToastTone},
@@ -55,15 +56,12 @@ impl AppModel {
         }
         let mut id = 0;
         for (hash, name) in of {
-            let back = ToastAction {
-                label: L("Bring back", "Вернуть").to_owned(),
-                run: Rc::new(|m: &mut AppModel, cx: &mut Context<AppModel>| {
-                    if !m.bring_last_back(cx) {
-                        let what = L("Couldn't bring it back", "Не удалось вернуть");
-                        m.failed(what, &anyhow::anyhow!("It is not kept any more. Add it again"), cx);
-                    }
-                }),
-            };
+            let back = ToastAction::new(L("Bring back", "Вернуть"), |m, cx| {
+                if !m.bring_last_back(cx) {
+                    let what = L("Couldn't bring it back", "Не удалось вернуть");
+                    m.failed(what, &anyhow::anyhow!("It is not kept any more. Add it again"), cx);
+                }
+            });
             let (tone, words) = (ToastTone::Info, removed_words);
             id = self.toast_joined(TOPIC, name.clone(), tone, Some(STANDS), Some(back), words, cx);
             if let Some(g) = self.gone.last_mut() {
@@ -78,18 +76,14 @@ impl AppModel {
         }
         // The toast's clock stands still while the window is away or the pointer is over it, the
         // engine's does not: an offer that has run out goes.
-        cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
-            cx.background_executor().timer(OFFERED).await;
-            let _ = this.update(cx, |m, cx| {
-                let now = cx.background_executor().now();
-                let over = |g: &Gone| now.saturating_duration_since(g.at) >= OFFERED;
-                if m.gone.iter().any(|g| g.toast == id && over(g)) {
-                    m.gone.retain(|g| !over(g));
-                    m.dismiss(id, cx);
-                }
-            });
-        })
-        .detach();
+        cx.after_time(OFFERED, move |m, cx| {
+            let now = cx.background_executor().now();
+            let over = |g: &Gone| now.saturating_duration_since(g.at) >= OFFERED;
+            if m.gone.iter().any(|g| g.toast == id && over(g)) {
+                m.gone.retain(|g| !over(g));
+                m.dismiss(id, cx);
+            }
+        }).detach();
     }
 
     /// What «Вернуть» and Ctrl+Z would bring back now: the last removal, while the engine keeps
@@ -120,7 +114,7 @@ impl AppModel {
                 let name = g.of.iter().find(|(h, _)| h == hash).map(|(_, n)| n.as_str());
                 let text = some_stayed(name.unwrap_or(hash), why, batch.done.len(), g.of.len());
                 let _ = this.update(cx, |m, cx| {
-                    m.toast(text, ToastTone::Error, None, None, cx);
+                    m.say(text, ToastTone::Error, cx);
                 });
             }
             // They stand where they stood, picked and in sight: the list tells the rest.

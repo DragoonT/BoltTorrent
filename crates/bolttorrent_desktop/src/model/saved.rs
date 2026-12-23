@@ -1,6 +1,7 @@
 //! What the window keeps in its window.json by itself.
 
 use super::*;
+use crate::views::after::After as _;
 
 impl AppModel {
     pub(super) fn save_prefs(&mut self, cx: &mut Context<Self>) {
@@ -87,14 +88,9 @@ impl AppModel {
             return;
         }
         self.last_save = Some(
-            cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
-                cx.background_executor()
-                    .timer(Duration::from_millis(400))
-                    .await;
-                let _ = this.update(cx, |m, _| {
-                    m.last_save = None;
-                    m.save_last_open();
-                });
+            cx.after_time(Duration::from_millis(400), move |m, _| {
+                m.last_save = None;
+                m.save_last_open();
             }),
         );
     }
@@ -147,14 +143,11 @@ impl AppModel {
             "Some saved settings could not be read and are back to their defaults. The file as it was is kept.",
             "Часть сохранённых настроек не прочиталась: вместо них стандартные. Прежний файл сохранён",
         );
-        let show = ToastAction {
-            label: L("Show", "Показать").to_owned(),
-            run: Rc::new(move |m: &mut AppModel, cx: &mut Context<AppModel>| {
-                let call = m.backend.reveal(&copy);
-                let what = L("Couldn't open the folder", "Не удалось открыть папку");
-                m.act(what, call, cx).detach();
-            }),
-        };
+        let show = ToastAction::new(L("Show", "Показать"), move |m, cx| {
+            let call = m.backend.reveal(&copy);
+            let what = L("Couldn't open the folder", "Не удалось открыть папку");
+            m.act(what, call, cx).detach();
+        });
         self.toast(text, ToastTone::Error, None, Some(show), cx);
     }
 

@@ -1,6 +1,7 @@
 //! How the pages of notifications and RSS are read and saved.
 
 use super::*;
+use crate::views::after::After as _;
 
 impl SettingsView {
     /// Reads the notification and RSS settings (when either section opens, a search starts,
@@ -11,26 +12,22 @@ impl SettingsView {
         let b = self.model.read(cx).backend();
         let call: crate::api::Call<(Alerts, RssOptions)> =
             Box::pin(futures::future::try_join(b.alerts(), b.rss_options()));
-        cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
-            let got = call.await;
-            let _ = this.update(cx, |this, cx| {
-                if this.alerts.gen_ == gen_ {
-                    match got {
-                        Ok((a, r)) => {
-                            this.alerts.alerts = Some(a);
-                            this.alerts.rss = Some(r);
-                            this.alerts.failed = false;
-                        }
-                        Err(_) => {
-                            this.alerts.failed =
-                                this.alerts.alerts.is_none() || this.alerts.rss.is_none();
-                        }
+        cx.after(call, move |this, got, cx| {
+            if this.alerts.gen_ == gen_ {
+                match got {
+                    Ok((a, r)) => {
+                        this.alerts.alerts = Some(a);
+                        this.alerts.rss = Some(r);
+                        this.alerts.failed = false;
                     }
-                    cx.notify();
+                    Err(_) => {
+                        this.alerts.failed =
+                            this.alerts.alerts.is_none() || this.alerts.rss.is_none();
+                    }
                 }
-            });
-        })
-        .detach();
+                cx.notify();
+            }
+        });
     }
 
     /// «Loading…», or what failed and «Try again».

@@ -1,6 +1,7 @@
 //! The page of a rule: on the left what it takes, from where and where to, the rare things last;
 //! on the right what fits of the items there are (`matches`). Its button keeps the rule.
 
+use crate::views::after::After as _;
 use crate::theme::Words as _;
 use std::rc::Rc;
 
@@ -449,17 +450,13 @@ impl RssView {
             self.disk.replace((of.0, of.1.clone(), None));
             if !folder.is_empty() {
                 let call = self.model.read(cx).backend().look_at_dir(folder, false);
-                cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
-                    let Ok(look) = call.await else { return };
-                    let _ = this.update(cx, |this, cx| {
-                        let mut d = this.disk.borrow_mut();
-                        if (d.0, &d.1) == (of.0, &of.1) {
-                            d.2 = Some(look);
-                            cx.notify();
-                        }
-                    });
-                })
-                .detach();
+                cx.after_ok(call, move |this, look, cx| {
+                    let mut d = this.disk.borrow_mut();
+                    if (d.0, &d.1) == (of.0, &of.1) {
+                        d.2 = Some(look);
+                        cx.notify();
+                    }
+                });
             }
             // Held for the answer, which mostly comes at once.
             return (Tone::Calm, "\u{a0}".to_owned());

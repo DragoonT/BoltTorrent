@@ -273,6 +273,20 @@ pub struct ToastAction {
     pub run: ToastRun,
 }
 
+impl ToastAction {
+    pub fn new(
+        label: impl Into<String>,
+        run: impl Fn(&mut AppModel, &mut Context<AppModel>) + 'static,
+    ) -> Self {
+        ToastAction { label: label.into(), run: Rc::new(run) }
+    }
+
+    /// «Отменить»: puts back what was there before.
+    pub fn undo(run: impl Fn(&mut AppModel, &mut Context<AppModel>) + 'static) -> Self {
+        Self::new(L("Undo", "Отменить"), run)
+    }
+}
+
 /// «Качать новые серии» pressed on a search result: RSS opens on the page that makes the rule.
 #[derive(Clone, Debug, Default)]
 pub struct LikeFrom {

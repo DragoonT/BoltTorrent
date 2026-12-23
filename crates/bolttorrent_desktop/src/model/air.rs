@@ -71,10 +71,7 @@ impl AppModel {
                 "Адаптер VPN пропал: раздача через него стоит. Вернётся — продолжим.",
             ).to_owned(),
         };
-        let pick = ToastAction {
-            label: L("Choose adapter", "Выбрать адаптер").to_owned(),
-            run: Rc::new(|m: &mut AppModel, cx: &mut Context<AppModel>| m.pick_adapter(cx)),
-        };
+        let pick = ToastAction::new(L("Choose adapter", "Выбрать адаптер"), |m, cx| m.pick_adapter(cx));
         self.lost_toast = Some(self.toast(text, ToastTone::Error, Some(12), Some(pick), cx));
     }
 

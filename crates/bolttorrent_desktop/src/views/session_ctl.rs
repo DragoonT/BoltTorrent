@@ -125,7 +125,7 @@ pub fn pause_in(m: &mut AppModel, paused: bool, cx: &mut Context<AppModel>) {
                     ),
                 };
                 let _ = this.update(cx, |m, cx| {
-                    m.toast(text, ToastTone::Ok, None, None, cx);
+                    m.say(text, ToastTone::Ok, cx);
                 });
             },
         )
@@ -155,15 +155,13 @@ pub fn lock_in(m: &mut AppModel, cx: &mut Context<AppModel>) {
             set_locked(m, true, cx);
         } else {
             m.open_settings(true, Some(SettingsSection::General), cx);
-            m.toast(
+            m.say(
                 L(
                     "Set a password for the lock first",
                     "Сначала задайте пароль для блокировки",
                 )
                 .to_owned(),
                 ToastTone::Info,
-                None,
-                None,
                 cx,
             );
         }

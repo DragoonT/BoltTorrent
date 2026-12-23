@@ -1,6 +1,7 @@
 //! The tabs of the bar, one list or two, and what is selected, picked and looked for in the open one.
 
 use super::*;
+use crate::views::after::After as _;
 
 impl AppModel {
     /// The tabs as they show: one list while there is one network (`air_on`).
@@ -267,18 +268,13 @@ impl AppModel {
         cx.notify();
         let Some(b) = brush else { return };
         let call = self.backend.window(self.chart_span(), b.from, b.to);
-        cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
-            if let Ok(shares) = call.await {
-                let _ = this.update(cx, |m, cx| {
-                    // Drop a late answer for a band that was moved meanwhile.
-                    if m.brush == Some(b) {
-                        m.shares = Some(shares);
-                        cx.notify();
-                    }
-                });
+        cx.after_ok(call, move |m, shares, cx| {
+            // Drop a late answer for a band that was moved meanwhile.
+            if m.brush == Some(b) {
+                m.shares = Some(shares);
+                cx.notify();
             }
-        })
-        .detach();
+        });
     }
 
     pub fn set_picked(&mut self, hashes: Vec<String>, cx: &mut Context<Self>) {

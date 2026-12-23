@@ -13,6 +13,7 @@ use gpui_kit::{
 };
 
 use super::{SettingsView, Turns, carry, defaults, newest, ui, help::Term};
+use crate::views::after::After as _;
 use crate::{
     api::{I2pSettings, I2pView},
     i18n::{L, Lf},
@@ -139,22 +140,18 @@ impl SettingsView {
         self.i2p.gen_ += 1;
         let gen_ = self.i2p.gen_;
         let call = self.model.read(cx).backend().i2p();
-        cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
-            let got = call.await;
-            let _ = this.update(cx, |this, cx| {
-                if this.i2p.gen_ == gen_ {
-                    match got {
-                        Ok(v) => {
-                            this.i2p.view = Some(v);
-                            this.i2p.failed = false;
-                        }
-                        Err(_) => this.i2p.failed = this.i2p.view.is_none(),
+        cx.after(call, move |this, got, cx| {
+            if this.i2p.gen_ == gen_ {
+                match got {
+                    Ok(v) => {
+                        this.i2p.view = Some(v);
+                        this.i2p.failed = false;
                     }
-                    cx.notify();
+                    Err(_) => this.i2p.failed = this.i2p.view.is_none(),
                 }
-            });
-        })
-        .detach();
+                cx.notify();
+            }
+        });
     }
 
     /// Saves the I2P settings with one change; «Отменить» puts the fields that changed back.
@@ -470,7 +467,7 @@ impl SettingsView {
                     cx.write_to_clipboard(ClipboardItem::new_string(addr.clone()));
                     let said = Lf!("Copied {addr}", "Скопировано: {addr}");
                     this.model.update(cx, |m, cx| {
-                        m.toast(said, crate::model::ToastTone::Info, None, None, cx)
+                        m.say(said, crate::model::ToastTone::Info, cx)
                     });
                 })),
             );

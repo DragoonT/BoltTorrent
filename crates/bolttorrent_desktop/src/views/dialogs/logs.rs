@@ -272,13 +272,7 @@ impl LogsView {
         };
         cx.write_to_clipboard(ClipboardItem::new_string(text));
         self.model.update(cx, |m, cx| {
-            m.toast(
-                L("Log copied", "Журнал скопирован"),
-                ToastTone::Ok,
-                None,
-                None,
-                cx,
-            );
+            m.say(L("Log copied", "Журнал скопирован"), ToastTone::Ok, cx);
         });
     }
 
@@ -290,12 +284,9 @@ impl LogsView {
         };
         cx.write_to_clipboard(ClipboardItem::new_string(text));
         self.model.update(cx, |m, cx| {
-            let open = ToastAction {
-                label: L("Open GitHub", "Открыть GitHub").to_owned(),
-                run: Rc::new(|_: &mut AppModel, cx: &mut Context<AppModel>| {
-                    cx.open_url(&format!("{}/issues/new", bolttorrent_services::update::REPOSITORY));
-                }),
-            };
+            let open = ToastAction::new(L("Open GitHub", "Открыть GitHub"), |_, cx| {
+                cx.open_url(&format!("{}/issues/new", bolttorrent_services::update::REPOSITORY));
+            });
             m.toast(
                 L(
                     "Copied: paste it into your report on GitHub",

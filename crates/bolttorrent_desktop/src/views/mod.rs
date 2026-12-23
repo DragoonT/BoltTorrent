@@ -26,6 +26,7 @@
 //!
 //! Until a region is ported it draws `stub`: its name over its box.
 
+pub mod after;
 pub mod achievements;
 pub mod classic;
 pub mod details;

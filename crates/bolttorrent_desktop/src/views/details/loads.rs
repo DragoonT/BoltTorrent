@@ -1,6 +1,7 @@
 //! What the details read from the engine, how often, and what is forgotten when another torrent is shown.
 
 use super::*;
+use crate::views::after::After as _;
 
 /// Waits while the details are not on screen (`DetailsView::on_screen`): the loads of the open
 /// tab do not run for nobody. False once the view is gone.
@@ -365,16 +366,11 @@ impl DetailsView {
             return;
         };
         let call = self.model.read(cx).backend().files(&hash);
-        cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
-            if let Ok(rows) = call.await {
-                let _ = this.update(cx, |this, cx| {
-                    if this.hash.as_deref() == Some(hash.as_str()) {
-                        this.got_files(rows, cx);
-                    }
-                });
+        cx.after_ok(call, move |this, rows, cx| {
+            if this.hash.as_deref() == Some(hash.as_str()) {
+                this.got_files(rows, cx);
             }
-        })
-        .detach();
+        });
     }
 
     /// The tracker addresses of the editor.

@@ -290,7 +290,7 @@ impl DetailsView {
         cx.write_to_clipboard(ClipboardItem::new_string(text));
         self.extra.menu = None;
         self.model
-            .update(cx, |m, cx| m.toast(said, ToastTone::Info, None, None, cx));
+            .update(cx, |m, cx| m.say(said, ToastTone::Info, cx));
         cx.notify();
     }
 

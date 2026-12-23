@@ -1,8 +1,9 @@
 //! The long history behind the speed charts: what span each chart shows, and a copy of the
 //! engine's history for it that grows with every second the window hears of.
 
-use gpui_kit::{AsyncApp, Context, WeakEntity};
+use gpui_kit::Context;
 
+use crate::views::after::After as _;
 use crate::{
     api::{ChartSpan, History, Sample, Snapshot},
     i18n::{L, Lf},
@@ -79,26 +80,22 @@ impl AppModel {
             return self.show_chart(at, span, cx);
         };
         let call = self.backend().history(long);
-        cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
-            let got = call.await;
-            let _ = this.update(cx, |m, cx| {
-                if m.chart_turn != turn {
-                    return;
+        cx.after(call, move |m, got, cx| {
+            if m.chart_turn != turn {
+                return;
+            }
+            match got {
+                Ok(h) => {
+                    m.trends.push((long, h));
+                    m.show_chart(at, span, cx);
                 }
-                match got {
-                    Ok(h) => {
-                        m.trends.push((long, h));
-                        m.show_chart(at, span, cx);
-                    }
-                    Err(e) => m.failed(
-                        L("Couldn't load the chart", "Не удалось загрузить график"),
-                        &e,
-                        cx,
-                    ),
-                }
-            });
-        })
-        .detach();
+                Err(e) => m.failed(
+                    L("Couldn't load the chart", "Не удалось загрузить график"),
+                    &e,
+                    cx,
+                ),
+            }
+        });
     }
 
     fn show_chart(&mut self, at: ChartAt, span: Option<ChartSpan>, cx: &mut Context<Self>) {
@@ -140,20 +137,16 @@ impl AppModel {
     pub(crate) fn load_trends(&mut self, cx: &mut Context<Self>) {
         for span in self.long_spans() {
             let call = self.backend().history(span);
-            cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
-                let Ok(h) = call.await else { return };
-                let _ = this.update(cx, |m, cx| {
-                    if !m.long_spans().contains(&span) {
-                        return;
-                    }
-                    match m.trends.iter_mut().find(|(s, _)| *s == span) {
-                        Some((_, old)) => *old = h,
-                        None => m.trends.push((span, h)),
-                    }
-                    cx.notify();
-                });
-            })
-            .detach();
+            cx.after_ok(call, move |m, h, cx| {
+                if !m.long_spans().contains(&span) {
+                    return;
+                }
+                match m.trends.iter_mut().find(|(s, _)| *s == span) {
+                    Some((_, old)) => *old = h,
+                    None => m.trends.push((span, h)),
+                }
+                cx.notify();
+            });
         }
     }
 

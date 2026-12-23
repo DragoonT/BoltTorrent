@@ -12,6 +12,7 @@ use gpui_kit::{
     prelude::FluentBuilder as _, px,
 };
 
+use crate::views::after::After as _;
 use crate::theme::Words as _;
 use crate::{
     api::{RemoteAdd, RemoteAdded, RemoteFault},
@@ -207,31 +208,27 @@ impl RemoteScreen {
         self.add.busy = true;
         self.add.fault = None;
         let (run, call) = (self.run, self.api.add(server.id, req));
-        cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
-            let got = call.await;
-            let _ = this.update(cx, |this, cx| {
-                this.add.busy = false;
-                if this.run != run {
-                    return;
-                }
-                match got {
-                    Ok(n) => {
-                        if matches!(this.ask, Some(Ask::Add)) {
-                            this.close_ask(cx);
-                        }
-                        this.add.files.clear();
-                        this.said_added(n, &server.name, cx);
-                        this.refresh_now(cx);
+        cx.after(call, move |this, got, cx| {
+            this.add.busy = false;
+            if this.run != run {
+                return;
+            }
+            match got {
+                Ok(n) => {
+                    if matches!(this.ask, Some(Ask::Add)) {
+                        this.close_ask(cx);
                     }
-                    Err(f) if f.ends_session() => this.thrown_out(f, cx),
-                    // Closed meanwhile: the word goes to a note.
-                    Err(f) if !matches!(this.ask, Some(Ask::Add)) => this.failed(f, cx),
-                    Err(f) => this.add.fault = Some(f),
+                    this.add.files.clear();
+                    this.said_added(n, &server.name, cx);
+                    this.refresh_now(cx);
                 }
-                cx.notify();
-            });
-        })
-        .detach();
+                Err(f) if f.ends_session() => this.thrown_out(f, cx),
+                // Closed meanwhile: the word goes to a note.
+                Err(f) if !matches!(this.ask, Some(Ask::Add)) => this.failed(f, cx),
+                Err(f) => this.add.fault = Some(f),
+            }
+            cx.notify();
+        });
         cx.notify();
     }
 

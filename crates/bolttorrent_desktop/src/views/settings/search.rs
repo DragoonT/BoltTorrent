@@ -262,13 +262,7 @@ impl SettingsView {
                         }
                         this.idx_saved = next;
                         this.model.update(cx, |m, cx| {
-                            m.toast(
-                                L("Addresses saved", "Адреса сохранены"),
-                                ToastTone::Ok,
-                                None,
-                                None,
-                                cx,
-                            )
+                            m.say(L("Addresses saved", "Адреса сохранены"), ToastTone::Ok, cx)
                         });
                     }
                     cx.notify();

@@ -11,6 +11,7 @@ use gpui_kit::{
     Styled as _, Task, WeakEntity, Window, div, img, prelude::FluentBuilder as _, px,
 };
 
+use crate::views::after::After as _;
 use crate::theme::Words as _;
 use crate::{
     i18n::{L, Lf},
@@ -153,12 +154,9 @@ impl MonthPictureView {
         };
         let image = Image::from_bytes(ImageFormat::Png, png);
         cx.write_to_clipboard(ClipboardItem::new_image(&image));
-        self.copied = Some(cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
-            cx.background_executor().timer(Duration::from_millis(1800)).await;
-            let _ = this.update(cx, |this, cx| {
-                this.copied = None;
-                cx.notify();
-            });
+        self.copied = Some(cx.after_time(Duration::from_millis(1800), move |this, cx| {
+            this.copied = None;
+            cx.notify();
         }));
         cx.notify();
     }
@@ -192,7 +190,7 @@ impl MonthPictureView {
             model.update(cx, |m, cx| match written {
                 Ok(()) => {
                     let text = Lf!("Saved: {shown}", "Сохранено: {shown}");
-                    m.toast(text, ToastTone::Ok, None, None, cx);
+                    m.say(text, ToastTone::Ok, cx);
                 }
                 Err(e) => m.failed(what, &e, cx),
             });

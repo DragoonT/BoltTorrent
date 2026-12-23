@@ -19,10 +19,10 @@ use std::{cell::RefCell, rc::Rc, time::UNIX_EPOCH};
 use chrono::{Datelike as _, Timelike as _};
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::{
-    AnyElement, AppContext as _, AsyncApp, ClipboardItem, Context, Div, Entity, FontWeight,
+    AnyElement, AppContext as _, ClipboardItem, Context, Div, Entity, FontWeight,
     InteractiveElement as _, IntoElement, ParentElement as _, Pixels, Point, ScrollHandle,
-    SharedString, Stateful, StatefulInteractiveElement as _, Styled as _, Subscription, WeakEntity,
-    Window, div, prelude::FluentBuilder as _, px,
+    SharedString, Stateful, StatefulInteractiveElement as _, Styled as _, Subscription, Window, div,
+    prelude::FluentBuilder as _, px,
 };
 
 use crate::{

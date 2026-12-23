@@ -6,11 +6,12 @@
 
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::{
-    AppContext as _, AsyncApp, Context, Entity, Focusable as _, ParentElement as _,
-    StatefulInteractiveElement as _, Styled as _, Subscription, WeakEntity, Window, div, px,
+    AppContext as _, Context, Entity, Focusable as _, ParentElement as _,
+    StatefulInteractiveElement as _, Styled as _, Subscription, Window, div, px,
 };
 
 use super::{SettingsView, carry, help::Term, ui};
+use crate::views::after::After as _;
 use crate::{
     api::{PluginSettings, PluginsView},
     i18n::{L, Lf},
@@ -67,16 +68,12 @@ impl SettingsView {
         self.plug.gen_ += 1;
         let gen_ = self.plug.gen_;
         let call = self.model.read(cx).backend().search_plugins(again);
-        cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
-            let Ok(v) = call.await else { return };
-            let _ = this.update(cx, |this, cx| {
-                if this.plug.gen_ == gen_ {
-                    this.plug.view = Some(v);
-                    cx.notify();
-                }
-            });
-        })
-        .detach();
+        cx.after_ok(call, move |this, v, cx| {
+            if this.plug.gen_ == gen_ {
+                this.plug.view = Some(v);
+                cx.notify();
+            }
+        });
     }
 
     fn save_plugin_settings(

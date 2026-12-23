@@ -11,6 +11,7 @@ use gpui_kit::{
 };
 
 use super::CreateView;
+use crate::views::after::After as _;
 use crate::theme::Words as _;
 use crate::{
     api::{CreateRequest, Created, Kind, NetworkSettings},
@@ -88,16 +89,12 @@ impl CreateView {
         }
         let asked = self.weighing;
         let call = self.model.read(cx).backend().weigh(&self.path);
-        cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
-            let Ok(weight) = call.await else { return };
-            let _ = this.update(cx, |this, cx| {
-                if this.weighing == asked {
-                    this.weight = Some(weight);
-                    cx.notify();
-                }
-            });
-        })
-        .detach();
+        cx.after_ok(call, move |this, weight, cx| {
+            if this.weighing == asked {
+                this.weight = Some(weight);
+                cx.notify();
+            }
+        });
     }
 
     /// «12 файлов, 3,4 ГБ», under what was chosen.
@@ -233,16 +230,12 @@ impl CreateView {
         self.copied += 1;
         let copied = self.copied;
         cx.notify();
-        cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
-            cx.background_executor().timer(Duration::from_millis(1500)).await;
-            let _ = this.update(cx, |this, cx| {
-                if this.copied == copied {
-                    this.copied = 0;
-                    cx.notify();
-                }
-            });
-        })
-        .detach();
+        cx.after_time(Duration::from_millis(1500), move |this, cx| {
+            if this.copied == copied {
+                this.copied = 0;
+                cx.notify();
+            }
+        }).detach();
     }
 
     pub(super) fn show_made(&mut self, cx: &mut Context<Self>) {

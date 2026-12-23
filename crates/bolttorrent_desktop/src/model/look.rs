@@ -1,6 +1,7 @@
 //! Language, theme, look and layout: what is changed here is drawn at once and saved in window.json.
 
 use super::*;
+use crate::views::after::After as _;
 
 impl AppModel {
     /// Tablo's tiles are folded to one line: by hand (Ctrl+H), or because the window is low and
@@ -56,7 +57,7 @@ impl AppModel {
         for (path, why) in wrong {
             let file = path.file_name().unwrap_or_default().to_string_lossy().into_owned();
             let text = Lf!("The translation {file} can't be read: {why}", "Перевод {file} не читается: {why}");
-            self.toast(text, ToastTone::Error, None, None, cx);
+            self.say(text, ToastTone::Error, cx);
         }
     }
 
@@ -109,17 +110,10 @@ impl AppModel {
         }
         self.prefs.layout = l;
         if !self.is_demo() {
-            self.layout_save = Some(cx.spawn(
-                async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
-                    cx.background_executor()
-                        .timer(Duration::from_millis(400))
-                        .await;
-                    let _ = this.update(cx, |m, cx| {
-                        m.layout_save = None;
-                        m.save_prefs(cx);
-                    });
-                },
-            ));
+            self.layout_save = Some(cx.after_time(Duration::from_millis(400), move |m, cx| {
+                m.layout_save = None;
+                m.save_prefs(cx);
+            }));
         }
         cx.notify();
     }
