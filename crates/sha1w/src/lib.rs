@@ -2,9 +2,12 @@
 // e.g. to measure performance, or change implementations depending on platform.
 //
 // Sha1 computation is the majority of CPU usage of librqbit.
-// openssl is 2-3x faster than rust's sha1.
-// system library is the best choice probably (it's the default anyway). Linux has none that every
-// distribution calls the same: there it is aws-lc, which TLS brings along already.
+//
+// Windows and Linux hash with aws-lc, which TLS brings along already, the Mac with its system library. Measured on
+// Windows (i9-14900K, one core): the system's CryptoAPI, through the crate `crypto-hash`, opens a context for
+// each hash, 44 us for one of 24 bytes, and hashes 1.05 GB/s; aws-lc needs 0.08 us and hashes 3.0 GB/s, 1.5 GB/s
+// on a processor without the SHA instructions (issue #61). Linux has no library of the system that every
+// distribution calls the same.
 
 pub trait ISha1 {
     fn new() -> Self;
@@ -31,7 +34,7 @@ assert_cfg::exactly_one! {
     feature = "sha1-ring",
 }
 
-#[cfg(all(feature = "sha1-crypto-hash", not(target_os = "linux")))]
+#[cfg(all(feature = "sha1-crypto-hash", target_os = "macos"))]
 mod crypto_hash_impl {
     use super::{ISha1, ISha256};
 
@@ -91,7 +94,7 @@ mod crypto_hash_impl {
     }
 }
 
-#[cfg(any(feature = "sha1-ring", target_os = "linux"))]
+#[cfg(any(feature = "sha1-ring", not(target_os = "macos")))]
 mod ring_impl {
     use super::{ISha1, ISha256};
 
@@ -146,21 +149,46 @@ mod ring_impl {
     }
 }
 
-#[cfg(all(feature = "sha1-crypto-hash", not(target_os = "linux")))]
+#[cfg(all(feature = "sha1-crypto-hash", target_os = "macos"))]
 pub type Sha1 = crypto_hash_impl::Sha1CryptoHash;
 
-#[cfg(any(feature = "sha1-ring", target_os = "linux"))]
+#[cfg(any(feature = "sha1-ring", not(target_os = "macos")))]
 pub type Sha1 = ring_impl::Sha1Ring;
 
-#[cfg(all(feature = "sha1-crypto-hash", not(target_os = "linux")))]
+#[cfg(all(feature = "sha1-crypto-hash", target_os = "macos"))]
 pub type Sha256 = crypto_hash_impl::Sha256CryptoHash;
 
-#[cfg(any(feature = "sha1-ring", target_os = "linux"))]
+#[cfg(any(feature = "sha1-ring", not(target_os = "macos")))]
 pub type Sha256 = ring_impl::Sha256Ring;
 
 #[cfg(test)]
 mod tests {
-    use super::{ISha256, Sha256};
+    use super::{ISha1, ISha256, Sha1, Sha256};
+
+    /// FIPS 180-1's own examples, given in one piece and in parts of every size around a block.
+    #[test]
+    fn sha1_known_vectors_in_parts() {
+        let hex = |h: [u8; 20]| h.iter().map(|b| format!("{b:02x}")).collect::<String>();
+        let million = vec![b'a'; 1_000_000];
+        for (data, sum) in [
+            (&b""[..], "da39a3ee5e6b4b0d3255bfef95601890afd80709"),
+            (b"abc", "a9993e364706816aba3e25717850c26c9cd0d89d"),
+            (
+                b"abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq",
+                "84983e441c3bd26ebaae4aa1f95129e5e54670f1",
+            ),
+            (&million, "34aa973cd4c4daa4f61eeb2bdbad27316534016f"),
+        ] {
+            for part in [1, 63, 64, 65, 16_384, 1_000_000] {
+                if data.len() / part > 100_000 {
+                    continue;
+                }
+                let mut h = Sha1::new();
+                data.chunks(part).for_each(|p| h.update(p));
+                assert_eq!(hex(h.finish()), sum, "{} bytes by {part}", data.len());
+            }
+        }
+    }
 
     fn assert_sha256_impl<T: ISha256>() {}
 

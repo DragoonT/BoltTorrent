@@ -364,29 +364,60 @@ impl Shared {
         Ok(())
     }
 
-    /// Old lists can contain multiple downloads writing the same file. Block both
-    /// owners before either one starts. Scan the list only once per session restore.
-    pub(super) fn saved_download_conflicts(&self, seeds: &[Seed]) -> HashMap<String, PathBuf> {
-        let mut owners = HashMap::new();
-        let mut conflicts = HashMap::new();
-        for seed in seeds.iter().filter(|s| s.kind == Kind::Intake) {
-            let (Ok(root), Ok(meta)) = (path_key(&seed.folder), self.metainfo(&seed.info_hash))
+    /// Old lists can contain multiple downloads writing the same file. Block both owners before
+    /// either one starts.
+    ///
+    /// Told by the names in the list alone: the disk is not asked (issue #62). It was, for the real
+    /// place of each download's folder, one after another with `op_lock` held, and with thousands of
+    /// downloads on a busy hard disk the whole program stood for minutes. A folder behind a link is
+    /// found out when its download is looked at (`apart_behind_links`).
+    pub(super) fn names_in_list(&self, seeds: &[Seed]) -> ListedNames {
+        let names_of = |seed: &Seed, each: &mut dyn FnMut(PathBuf)| {
+            // attach reports a missing torrent or an invalid folder separately.
+            let (Ok(root), Ok(meta)) = (listed_key(&seed.folder), self.metainfo(&seed.info_hash))
             else {
-                // attach reports a missing torrent or inaccessible folder separately.
-                continue;
+                return;
             };
-            let apart = seed.split.as_ref().and_then(|split| {
-                let root = path_key(&split.folder).ok()?;
-                Some(split_names(&root, &meta, &split.files).collect::<Vec<_>>())
-            });
-            for path in download_names(&root, &meta).chain(apart.into_iter().flatten()) {
-                if let Some(other) = owners.insert(path.clone(), &seed.info_hash) {
-                    conflicts.insert(other.clone(), path.clone());
-                    conflicts.insert(seed.info_hash.clone(), path);
-                }
+            download_names(&root, &meta).for_each(&mut *each);
+            if let Some(split) = &seed.split
+                && let Ok(root) = listed_key(&split.folder)
+            {
+                split_names(&root, &meta, &split.files).for_each(each);
             }
+        };
+        let mut out = ListedNames::default();
+        let mut twice = HashSet::new();
+        for (i, seed) in seeds.iter().enumerate().filter(|(_, s)| s.kind == Kind::Intake) {
+            let i = u32::try_from(i).unwrap_or(u32::MAX);
+            names_of(seed, &mut |path| {
+                let print = name_print(&path);
+                if out.owners.insert(print, i).is_some() {
+                    twice.insert(print);
+                }
+            });
         }
-        conflicts
+        out.hashes = seeds.iter().map(|s| s.info_hash.clone()).collect();
+        if twice.is_empty() {
+            return out;
+        }
+        let mut owners: HashMap<PathBuf, &str> = HashMap::new();
+        for seed in seeds.iter().filter(|s| s.kind == Kind::Intake) {
+            names_of(seed, &mut |path| {
+                if !twice.contains(&name_print(&path)) {
+                    return;
+                }
+                if let Some(other) = owners.insert(path.clone(), &seed.info_hash) {
+                    out.conflicts.insert(other.to_owned(), path.clone());
+                    out.conflicts.insert(seed.info_hash.clone(), path);
+                }
+            });
+        }
+        out
+    }
+
+    #[cfg(test)]
+    pub(super) fn saved_download_conflicts(&self, seeds: &[Seed]) -> HashMap<String, PathBuf> {
+        self.names_in_list(seeds).conflicts
     }
 
     /// The files of a removed download may still be on their way out ("remove with files").
@@ -545,6 +576,49 @@ pub(super) fn path_key(path: &Path) -> anyhow::Result<PathBuf> {
         return Ok(normalize_path_case(canonical.as_os_str()));
     }
     Ok(normalize_path_case(full.as_os_str()))
+}
+
+/// `path_key` of a path no link lies on, by its letters alone: nothing is asked of the disk.
+pub(super) fn listed_key(path: &Path) -> anyhow::Result<PathBuf> {
+    let full =
+        std::path::absolute(path).with_context(|| format!("Invalid path: {}", path.display()))?;
+    #[cfg(windows)]
+    {
+        // `canonicalize` gives every path this beginning.
+        let text = full.to_string_lossy();
+        if !text.starts_with(r"\\?\") {
+            let real = match text.strip_prefix(r"\\") {
+                Some(share) => format!(r"\\?\UNC\{share}"),
+                None => format!(r"\\?\{text}"),
+            };
+            return Ok(normalize_path_case(real.as_ref()));
+        }
+    }
+    Ok(normalize_path_case(full.as_os_str()))
+}
+
+/// Eight bytes for a name: a list of thousands of downloads has hundreds of thousands of them.
+pub(super) fn name_print(name: &Path) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut print = std::hash::DefaultHasher::new();
+    name.as_os_str().hash(&mut print);
+    print.finish()
+}
+
+/// The names the downloads of the list write to, as the list has them (`Shared::names_in_list`).
+#[derive(Default)]
+pub(super) struct ListedNames {
+    /// The downloads that share a name with another one, and one such name.
+    pub(super) conflicts: HashMap<String, PathBuf>,
+    /// Whose each name is, by its print: a place in `hashes`.
+    owners: HashMap<u64, u32>,
+    hashes: Vec<String>,
+}
+
+impl ListedNames {
+    pub(super) fn owner(&self, print: u64) -> Option<&str> {
+        self.hashes.get(*self.owners.get(&print)? as usize).map(String::as_str)
+    }
 }
 
 /// root has already been canonicalized. All components below it are checked for links.

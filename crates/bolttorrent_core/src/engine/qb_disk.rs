@@ -297,6 +297,11 @@ impl Shared {
             let Some(handle) = torrent_handle(Some(session), &hash) else {
                 continue;
             };
+            // Complete ones, most of a long list, are done here: nothing of them has changed.
+            let wants_ending = layout.wants_ending(&chosen);
+            if !wants_ending && handle.bytes_in_files().is_some_and(|have| layout.in_order(have)) {
+                continue;
+            }
             // Before the progress: a file with a piece not read yet may be whole, and keeps the
             // name it has until its check has said so (issue #32).
             let unread = handle.unread_files();
@@ -307,7 +312,7 @@ impl Shared {
             ) {
                 continue;
             }
-            if layout.wants_ending(&chosen)
+            if wants_ending
                 && layout.has_unfinished(&stats.file_progress, stats.finished)
             {
                 others.push((hash, layout, stats.file_progress, unread));

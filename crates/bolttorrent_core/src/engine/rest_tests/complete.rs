@@ -108,6 +108,8 @@ async fn a_check_of_a_complete_download_does_not_fetch_what_is_gone() {
         .await;
     d.b.meet(&d.seed, d.peer).await;
     d.b.until("complete", || d.b.row(&d.seed).finished).await;
+    // It may have got its last piece after the look: the next one writes it into the list.
+    d.b.tick().await;
     d.b.assert_whole(&d.seed, &d.made);
     assert!(!d.record().fetch_again && d.record().finished_unix.is_some());
     assert!(d.b.downloaded(&d.seed).await <= 4 * P, "only the file that was gone");

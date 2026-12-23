@@ -100,22 +100,55 @@ pub struct SessionDatabase {
     /// list by hash several times a second, and a walk over all of them for each made that the
     /// square of the list.
     by_hash: HashMap<Id20, TorrentId>,
+    /// BoltTorrent: the same for the other hash of a hybrid torrent (`ManagedTorrent::alt_info_hash`),
+    /// which its peers of BEP 52 name.
+    by_alt_hash: HashMap<Id20, TorrentId>,
+    /// BoltTorrent (issue #61): either hash of a torrent by the HASH('req2', …) of it that an encrypted
+    /// connection begins with. Every such connection had all torrents hashed until one fitted.
+    by_req2: HashMap<[u8; 20], Id20>,
 }
 
 impl SessionDatabase {
     fn add_torrent(&mut self, torrent: ManagedTorrentHandle, id: TorrentId) {
         self.by_hash.insert(torrent.info_hash(), id);
+        if let Some(alt) = torrent.alt_info_hash() {
+            self.by_alt_hash.entry(alt).or_insert(id);
+        }
+        for hash in Self::hashes(&torrent) {
+            self.by_req2.insert(crate::mse::req2_hash(&hash), hash);
+        }
         self.torrents.insert(id, torrent);
     }
 
     fn remove_torrent(&mut self, id: TorrentId) -> Option<ManagedTorrentHandle> {
         let torrent = self.torrents.remove(&id)?;
         self.by_hash.remove(&torrent.info_hash());
+        if let Some(alt) = torrent.alt_info_hash()
+            && self.by_alt_hash.get(&alt) == Some(&id)
+        {
+            self.by_alt_hash.remove(&alt);
+        }
+        for hash in Self::hashes(&torrent) {
+            // The v2 part of a hybrid may be here as a torrent of its own.
+            if self.of_either_hash(hash).is_none() {
+                self.by_req2.remove(&crate::mse::req2_hash(&hash));
+            }
+        }
         Some(torrent)
+    }
+
+    fn hashes(torrent: &ManagedTorrentHandle) -> impl Iterator<Item = Id20> {
+        [Some(torrent.info_hash()), torrent.alt_info_hash()].into_iter().flatten()
     }
 
     fn of_hash(&self, hash: Id20) -> Option<&ManagedTorrentHandle> {
         self.torrents.get(self.by_hash.get(&hash)?)
+    }
+
+    /// The torrent a peer means by this hash.
+    fn of_either_hash(&self, hash: Id20) -> Option<&ManagedTorrentHandle> {
+        self.of_hash(hash)
+            .or_else(|| self.torrents.get(self.by_alt_hash.get(&hash)?))
     }
 }
 
@@ -397,6 +430,12 @@ pub struct AddTorrentOptions {
     /// piece is checked, never just a sample of it.
     #[serde(default)]
     pub saved_bitfield_unchecked: bool,
+    /// BoltTorrent (issue #62): a check that finds it has to read every piece, though a saved
+    /// bitfield or the caller promised less, does not go on with that at once: it ends, and the
+    /// torrent waits for its check again, paused (`ManagedTorrent::needs_full_check`). Whoever
+    /// starts the checks lets the short ones of other torrents go first.
+    #[serde(default)]
+    pub full_check_waits: bool,
     /// How the names of a .torrent file are read: the rules a torrent was first added with, so
     /// that its files are found under the names they were given. Ignored for a magnet link,
     /// whose files are new.
@@ -1448,14 +1487,12 @@ impl Session {
             bail!("the handshake is for another torrent than the encryption handshake");
         }
 
-        let (id, torrent) = {
-            let db = self.db.read();
-            let all = || db.torrents.values();
-            db.of_hash(h.info_hash)
-                .or_else(|| all().find(|t| t.alt_info_hash() == Some(h.info_hash)))
-                .map(|t| (t.id(), t.clone()))
-        }
-        .with_context(|| format!("didn't find a matching torrent {:?}", h.info_hash))?;
+        let (id, torrent) = self
+            .db
+            .read()
+            .of_either_hash(h.info_hash)
+            .map(|t| (t.id(), t.clone()))
+            .with_context(|| format!("didn't find a matching torrent {:?}", h.info_hash))?;
 
         // BoltTorrent: an I2P torrent without mixed mode takes only I2P peers, the others none.
         if !self.peer_net_of(&torrent).allows(&addr) {
@@ -1482,14 +1519,8 @@ impl Session {
     }
 
     /// The torrent whose HASH('req2', info hash) an MSE handshake carries.
-    fn find_torrent_by_req2(&self, req2: &[u8; 20]) -> Option<Id20> {
-        self.db
-            .read()
-            .torrents
-            .values()
-            .flat_map(|t| [Some(t.info_hash()), t.alt_info_hash()])
-            .flatten()
-            .find(|hash| crate::mse::req2_hash(hash) == *req2)
+    pub(crate) fn find_torrent_by_req2(&self, req2: &[u8; 20]) -> Option<Id20> {
+        self.db.read().by_req2.get(req2).copied()
     }
 
     async fn task_listener<A: Accept>(
@@ -2149,12 +2180,14 @@ impl Session {
 
         let _permit = self.spawner.semaphore().acquire_owned().await?;
 
+        let here = |db: &SessionDatabase| {
+            let handle = db.of_hash(info_hash).or_else(|| db.torrents.get(&id))?.clone();
+            Some(AddTorrentResponse::AlreadyManaged(handle.id(), handle))
+        };
+        if let Some(here) = here(&self.db.read()) {
+            return Ok(here);
+        }
         let (managed_torrent, metadata) = {
-            let mut g = self.db.write();
-            if let Some(handle) = g.of_hash(info_hash).or_else(|| g.torrents.get(&id)) {
-                return Ok(AddTorrentResponse::AlreadyManaged(handle.id(), handle.clone()));
-            }
-
             let span = debug_span!(parent: self.rs(), "torrent", id);
             let peer_opts = self.merge_peer_opts(opts.peer_opts);
             let metadata = Arc::new(metadata);
@@ -2207,6 +2240,9 @@ impl Session {
                 upload_gate: Default::default(),
             });
 
+            // BoltTorrent (issue #62): the storage may ask the drive for its folders, and a busy one
+            // answers after seconds. Not with the table of torrents locked: everything stood
+            // meanwhile, the rows of the list and the peers of the others too.
             let initializing = Arc::new(TorrentStateInitializing::new(
                 minfo.clone(),
                 metadata.clone(),
@@ -2227,6 +2263,9 @@ impl Session {
             if opts.saved_bitfield_unchecked {
                 initializing.saved_bitfield_unchecked();
             }
+            if opts.full_check_waits {
+                initializing.full_check_waits();
+            }
             let handle = Arc::new(ManagedTorrent {
                 locked: RwLock::new(ManagedTorrentLocked {
                     paused: opts.paused,
@@ -2238,6 +2277,10 @@ impl Session {
                 metadata: ArcSwapOption::new(Some(metadata.clone())),
             });
 
+            let mut g = self.db.write();
+            if let Some(here) = here(&g) {
+                return Ok(here);
+            }
             g.add_torrent(handle.clone(), id);
             (handle, metadata)
         };

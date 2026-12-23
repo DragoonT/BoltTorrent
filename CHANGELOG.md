@@ -11,7 +11,54 @@ items into the signed update file. -->
 
 ## Next
 
-### New
+### Linux
+
+- BoltTorrent for Linux, for x86-64 and 64-bit ARM computers: an AppImage, which is one file to open and nothing to install, a
+  .deb and an .rpm package, and an archive with an install script.
+- On Linux the AppImage updates itself, as BoltTorrent does on Windows and on a Mac. If a new version does not start, the
+  previous one comes back. A copy from a package tells you about a new version and how to get it.
+- On Linux the window has a frame like the ones around it: its buttons stand where your desktop keeps them, the title bar
+  moves the window, a double click on it maximises, the edges resize it. Where the desktop draws the frame itself
+  (Hyprland, sway), there is no second one.
+- On Linux BoltTorrent goes into the tray and comes back, can start there, and keeps its icon when the panel restarts.
+  Where nothing shows tray icons (GNOME without its extension), the close button minimises the window, and Settings say
+  why. A magnet link or a `.torrent` file opened while BoltTorrent runs brings its window to the front.
+- Notifications on Linux have their buttons, a click on one opens BoltTorrent, and with the sound off they are silent.
+  On a desktop that shows no notifications the window itself comes up before the computer goes to sleep.
+- On Linux BoltTorrent can open when you sign in, and can open `.torrent` files and magnet links. Switched off, it hands them
+  back to the program that had them. If you move the AppImage or download a newer one, all of this follows it.
+- Seeding through a VPN works on Linux as it does on Windows and a Mac: Air uses the VPN's adapter only, stops when it goes and
+  resumes when it is back. How to set up WireGuard, OpenVPN and NetworkManager for it:
+  [Seeding through a VPN](docs/VPN.md#on-linux).
+- On Linux names like `tun0` go to whichever VPN connects first. When another VPN has the name of Air's adapter, Air stops
+  and asks whether it may use it. A new address from the same VPN is no question.
+- On Linux the list of network adapters says which ones are VPNs, whatever they are called: `proton0` and `office` as well as
+  `wg0`. The networks Docker makes for its containers stay out of it.
+- On Linux, when only Air uses the VPN, one rule is needed so that the system's own answers to peers go through it too. **Air
+  health** says when the rule is missing and has the command that adds it.
+- On Linux BoltTorrent knows your other drives: while one is not connected, its torrents wait for it instead of saying
+  that their files are gone. Deleted files go to the Trash of their own drive; where there is none, nothing is deleted
+  and you are told.
+- On Linux the computer does not fall asleep while something downloads, and downloads pause when a drive is nearly full,
+  as on Windows and a Mac.
+- On Linux your torrents come over from qBittorrent too, also from its Flatpak.
+- On Linux BoltTorrent also opens on a computer without a graphics card, in a virtual machine and on a system without a single
+  font. If it can't open its window, it says what is missing and which package to install.
+- On Linux addresses, paths and the log are written in the monospace font your desktop uses.
+
+### A home server
+
+- BoltTorrent can run without a window on a computer that stays on, a home server for example. Start `bolttorrent-server`
+  on Linux, or the app itself with `--server` on any system, and manage your downloads in the Web UI. It prints a password for
+  the first sign-in. The server has a list and settings of its own, and its Web UI answers on that computer only until you
+  open it to your network. [Step by step](docs/SERVER.md).
+- An image for Docker for home servers, `ghcr.io/piwqust/bolttorrent`, for x86-64 and 64-bit ARM. It runs as an ordinary user,
+  takes about 30 MB of memory with an empty list and 130 MB with 1000 torrents, and stops within Docker's ten seconds with your
+  list saved. A second example puts all of it behind a VPN.
+- The Web UI's built-in page can change its own user name and password, under Settings. On a new server a “Set a password”
+  button takes you there, and the page speaks your browser's language.
+
+### Downloading and peers
 
 - A peer that gave you something or took something from you and then dropped off is called back by BoltTorrent itself:
   after about 10 seconds, a minute, 5 minutes, then more and more rarely for a day. No tracker has to name it again. It
@@ -30,6 +77,18 @@ items into the signed update file. -->
   unchosen files: what BoltTorrent has to download of them goes there, a few megabytes instead of files that look like
   whole ones. What such files have left in your folders moves there too. Choose a file later, and nothing of it is
   downloaded twice. If the folder is gone, you are told once for all torrents, and your files go on seeding.
+
+### Adding from the tray
+
+- Click a `.torrent` file or a magnet link while BoltTorrent is in the tray, and only a small window comes up, not the whole
+  program: the torrent, its files and the folder, in the middle of the screen your pointer is on. After Download, Cancel or
+  Esc BoltTorrent is still in the tray. More links you click meanwhile join the same window. It is as high as it needs to
+  be, and you can drag it bigger for a long list of files. “Add torrent…” in the tray's menu opens it too.
+- With the add dialog switched off, a link you click while BoltTorrent is in the tray is added without any window, and a
+  notification says so. If something went wrong after the window had closed, a notification says that too.
+
+### Classic
+
 - The Trackers tab of Classic is a table: the seeds and the peers each tracker reports stand in columns of their own, and a
   click on a column's name sorts by it.
 - A tracker that answers but doesn't say how many seeds and peers there are is marked “doesn't report”, with how many peers
@@ -45,53 +104,26 @@ items into the signed update file. -->
   its unit, such as 750 KB/s or 40 MB/s, and the menu puts it in its place. The lists go along when you export your settings.
 - “Other…” in the same menus sets a limit you type once, without adding it to the list. The speed boxes in “Category, tags,
   limits” have an arrow that opens the ready-made speeds.
-- Seeding through a VPN works on Linux as it does on Windows and a Mac: Air uses the VPN's adapter only, stops when it goes and
-  resumes when it is back. How to set up WireGuard, OpenVPN and NetworkManager for it:
-  [Seeding through a VPN](docs/VPN.md#on-linux).
-- On Linux the list of network adapters says which ones are VPNs, whatever they are called: `proton0` and `office` as well as
-  `wg0`. The networks Docker makes for its containers stay out of it.
-- On Linux, when only Air uses the VPN, one rule is needed so that the system's own answers to peers go through it too. **Air
-  health** says when the rule is missing and has the command that adds it.
-- On Linux names like `tun0` go to whichever VPN connects first. When another VPN has the name of Air's adapter, Air stops
-  and asks whether it may use it. A new address from the same VPN is no question.
-- On Linux BoltTorrent knows your other drives: while one is not connected, its torrents wait for it instead of saying
-  that their files are gone. Deleted files go to the Trash of their own drive; where there is none, nothing is deleted
-  and you are told.
-- Notifications on Linux have their buttons, a click on one opens BoltTorrent, and with the sound off they are silent.
-  On a desktop that shows no notifications the window itself comes up before the computer goes to sleep.
-- On Linux the computer does not fall asleep while something downloads, and downloads pause when a drive is nearly full,
-  as on Windows and a Mac.
-- On Linux BoltTorrent can open when you sign in, and can open `.torrent` files and magnet links. Switched off, it hands them
-  back to the program that had them. If you move the AppImage or download a newer one, all of this follows it.
-- On Linux your torrents come over from qBittorrent too, also from its Flatpak.
-- On Linux the window has a frame like the ones around it: its buttons stand where your desktop keeps them, the title bar
-  moves the window, a double click on it maximises, the edges resize it. Where the desktop draws the frame itself
-  (Hyprland, sway), there is no second one.
-- On Linux BoltTorrent goes into the tray and comes back, can start there, and keeps its icon when the panel restarts.
-  Where nothing shows tray icons (GNOME without its extension), the close button minimises the window, and Settings say
-  why. A magnet link or a `.torrent` file opened while BoltTorrent runs brings its window to the front.
-- On Linux addresses, paths and the log are written in the monospace font your desktop uses.
-- BoltTorrent for Linux, for x86-64 and 64-bit ARM computers: an AppImage, which is one file to open and nothing to install, a
-  .deb and an .rpm package, and an archive with an install script.
-- On Linux the AppImage updates itself, as BoltTorrent does on Windows and on a Mac. If a new version does not start, the
-  previous one comes back. A copy from a package tells you about a new version and how to get it.
-- Click a `.torrent` file or a magnet link while BoltTorrent is in the tray, and only a small window comes up, not the whole
-  program: the torrent, its files and the folder, in the middle of the screen your pointer is on. After Download, Cancel or
-  Esc BoltTorrent is still in the tray. More links you click meanwhile join the same window. It is as high as it needs to
-  be, and you can drag it bigger for a long list of files. “Add torrent…” in the tray's menu opens it too.
-- With the add dialog switched off, a link you click while BoltTorrent is in the tray is added without any window, and a
-  notification says so. If something went wrong after the window had closed, a notification says that too.
-- On Linux BoltTorrent also opens on a computer without a graphics card, in a virtual machine and on a system without a single
-  font. If it can't open its window, it says what is missing and which package to install.
-- BoltTorrent can run without a window on a computer that stays on, a home server for example. Start `bolttorrent-server`
-  on Linux, or the app itself with `--server` on any system, and manage your downloads in the Web UI. It prints a password for
-  the first sign-in. The server has a list and settings of its own, and its Web UI answers on that computer only until you
-  open it to your network. [Step by step](docs/SERVER.md).
-- An image for Docker for home servers, `ghcr.io/piwqust/bolttorrent`, for x86-64 and 64-bit ARM. It runs as an ordinary user,
-  takes about 30 MB of memory with an empty list and 130 MB with 1000 torrents, and stops within Docker's ten seconds with your
-  list saved. A second example puts all of it behind a VPN.
-- The Web UI's built-in page can change its own user name and password, under Settings. On a new server a “Set a password”
-  button takes you there, and the page speaks your browser's language.
+
+### Faster and lighter
+
+- After a start a long list is seeding again within a minute. Torrents had their short check three a second at most, and
+  with 3000 of them the last one had to wait a quarter of an hour.
+- Each drive opens its own torrents at a start. One that is busy or slow no longer holds up the torrents on the others, and
+  the window does not stand still while the folders of the whole list are looked up.
+- The start of a long list no longer waits for checks. While torrents of a drive are still being opened, a check that reads
+  a whole torrent does not begin there, unless you ask for it.
+- With thousands of torrents, what BoltTorrent works out every second for the whole list, the peers and their pieces above
+  all, takes a small part of the processor time it took. A command of yours no longer waits for it.
+- With thousands of torrents, every encrypted connection from another peer took up to half a second of the processor on
+  Windows, and with many peers several cores were busy all the time. Now it takes next to nothing, however long the list.
+- Thousands of torrents that seed and wait take a third of the processor time they took, and over a quarter less memory.
+- In Tablo a list of thousands of torrents scrolls more lightly: it is sorted, filtered and counted when something in it
+  changes, not again at every step of the wheel.
+- On Windows BoltTorrent takes about a third of the processor time it took while nothing happens, and next to none while
+  it is in the tray. A long list that only waits for others to come costs less too, on every system.
+- Checking files on Windows takes well under half the processor time, and on a fast drive a check is over sooner.
+- The installer for Windows is a quarter smaller, and so is what it puts on the disk.
 
 ### Fixed
 
@@ -111,14 +143,6 @@ items into the signed update file. -->
 - “Add trackers from a list on the web” can be turned on before its address is typed. It used to refuse, and the box took
   no text until it was on.
 - The “?” at “Reserve disk space for whole files” says why a big download can pause at the start on a hard disk.
-- The installer for Windows is a quarter smaller, and so is what it puts on the disk.
-- On Windows BoltTorrent takes about a third of the processor time it took while nothing happens, and next to none while
-  it is in the tray. A long list that only waits for others to come costs less too, on every system.
-- After a start a long list is seeding again within a minute. Torrents had their short check three a second at most, and
-  with 3000 of them the last one had to wait a quarter of an hour.
-- In Tablo a list of thousands of torrents scrolls more lightly: it is sorted, filtered and counted when something in it
-  changes, not again at every step of the wheel.
-- Thousands of torrents that seed and wait take a third of the processor time they took, and over a quarter less memory.
 - Through a VPN, or a line that takes smaller packets than usual, a connection over uTP broke off after its first
   packets. Now it carries on.
 - Choosing a VPN for seeding for the first time no longer says that the adapter came back, and gives no award for it.
