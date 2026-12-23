@@ -433,7 +433,7 @@ impl Shared {
 
     /// A print of what says whose files are where in one network's list: each torrent, its
     /// folders, its renamed files and the endings of its unfinished ones.
-    fn list_print(&self, kind: Kind) -> u64 {
+    pub(super) fn list_print(&self, kind: Kind) -> u64 {
         use std::hash::{Hash, Hasher};
         let mut print = std::collections::hash_map::DefaultHasher::new();
         for seed in self.store.lock().seeds.iter().filter(|s| s.kind == kind) {

@@ -81,6 +81,34 @@ struct From {
     is_part: bool,
 }
 
+impl Item {
+    /// What it is taken from is as it was when it was read, and where nothing was is nothing. Asks
+    /// for names, sizes and times only.
+    fn is_as_read(&self, seed: &Seed, meta: &Metainfo) -> bool {
+        match &self.from {
+            Some(from) => {
+                matches!(Stamp::at(&from.path), Ok(Some(now)) if now.unchanged(&from.stamp))
+            }
+            None if seed.part_of(self.index).is_some() => true,
+            None => meta.files.iter().filter(|f| f.index == self.index).all(|f| {
+                let own = seed.file_folder(f.index).join(f.path.iter().collect::<PathBuf>());
+                crate::disk::names_of(&own, &with_incomplete(seed))
+                    .iter()
+                    .all(|p| std::fs::symlink_metadata(p).is_err())
+            }),
+        }
+    }
+}
+
+/// The endings a file of the download may have; the one other clients give is always among them.
+fn with_incomplete(seed: &Seed) -> Endings {
+    let mut endings = seed.endings();
+    if !endings.all().any(|e| e == INCOMPLETE_EXT) {
+        endings.before.push(INCOMPLETE_EXT.to_owned());
+    }
+    endings
+}
+
 /// What became of a download that was due.
 enum Settled {
     Done,
@@ -102,29 +130,37 @@ fn shared_pieces(layout: &TorrentLayout, index: usize) -> BTreeSet<u32> {
 }
 
 /// Between its ends the file has only zeros, or it ends inside them: a download made it and wrote
-/// nothing else to it. At most `most` bytes are read for that; a longer stretch is not looked at.
-pub(super) fn has_only_ends(path: &Path, ends: &KeptEnds, length: u64, most: u64) -> bool {
+/// nothing else to it. False as well when it cannot be read, or the reading was stopped. What the
+/// drive has no room for is not read; a file with all of its room takes as long as it is large.
+pub(super) fn has_only_ends(
+    path: &Path,
+    ends: &KeptEnds,
+    length: u64,
+    stop: &dyn Fn() -> bool,
+) -> bool {
     use std::io::{Read as _, Seek as _, SeekFrom};
     let gone = ends.gone(length);
     let read = || -> std::io::Result<bool> {
         let mut file = std::fs::File::open(path)?;
         let to = gone.end.min(file.metadata()?.len());
-        if gone.start >= to {
-            return Ok(true);
-        }
-        if to - gone.start > most {
-            return Ok(false);
-        }
-        file.seek(SeekFrom::Start(gone.start))?;
-        let mut left = file.take(to - gone.start);
         let mut buf = vec![0; 1 << 20];
-        loop {
-            match left.read(&mut buf)? {
-                0 => return Ok(true),
-                n if buf[..n].iter().any(|b| *b != 0) => return Ok(false),
-                _ => {}
+        let mut at = gone.start;
+        while let Some(next) = crate::disk::next_written(&file, at, to) {
+            if stop() {
+                return Ok(false);
             }
+            file.seek(SeekFrom::Start(next))?;
+            let most = usize::try_from(to - next).unwrap_or(usize::MAX).min(buf.len());
+            let n = file.read(&mut buf[..most])?;
+            if n == 0 {
+                break;
+            }
+            if buf[..n].iter().any(|b| *b != 0) {
+                return Ok(false);
+            }
+            at = next + n as u64;
         }
+        Ok(true)
     };
     read().unwrap_or(false)
 }
@@ -146,12 +182,13 @@ pub(super) fn is_hollow(path: &Path, ends: &KeptEnds) -> bool {
 fn is_leftover(
     path: &Path,
     own: &Path,
-    length: u64,
+    f: &PreviewFile,
     ends: &KeptEnds,
     layout: &TorrentLayout,
-    index: usize,
     have: &[u8],
+    stop: &dyn Fn() -> bool,
 ) -> bool {
+    let (index, length) = (f.index, f.length);
     if path == own {
         if layout.pieces_of_file(index).all(|p| has(have, p)) {
             return false;
@@ -163,22 +200,21 @@ fn is_leftover(
             return false;
         }
     }
-    has_only_ends(path, ends, length, u64::MAX)
+    has_only_ends(path, ends, length, stop)
 }
 
-/// What is to be done for a download. None: nothing but to note that it was looked at. Blocks.
+/// What is to be done for a download. None: nothing but to note that it was looked at. Blocks, for as
+/// long as it takes to read the files left over: never with `op_lock` held.
 fn plan(
     seed: &Seed,
     meta: &Metainfo,
     layout: &TorrentLayout,
     have: &[u8],
     target: &Path,
+    stop: &dyn Fn() -> bool,
 ) -> anyhow::Result<Option<Vec<Item>>> {
     let chosen = |index: usize| seed.only_files.as_ref().is_none_or(|c| c.contains(&index));
-    let mut endings: Endings = seed.endings();
-    if !endings.all().any(|e| e == INCOMPLETE_EXT) {
-        endings.before.push(INCOMPLETE_EXT.to_owned());
-    }
+    let endings = with_incomplete(seed);
     let (mut items, mut is_needed) = (Vec::new(), false);
     for f in meta.files.iter().filter(|f| f.length > 0 && !chosen(f.index)) {
         if meta.deleted.contains_key(&f.index) {
@@ -230,7 +266,7 @@ fn plan(
         let Some((path, _)) = the_one(&own, &endings, f.length) else {
             continue;
         };
-        if is_leftover(&path, &own, f.length, &item.ends, layout, f.index, have)
+        if is_leftover(&path, &own, f, &item.ends, layout, have, stop)
             && let Some(stamp) = Stamp::at(&path)?
         {
             let rel = path.strip_prefix(&root).map(Path::to_owned).unwrap_or(rel);
@@ -474,7 +510,7 @@ impl Shared {
         });
     }
 
-    async fn parts_round(&self) {
+    async fn parts_round(self: &Arc<Self>) {
         let (target, used) = {
             let store = self.store.lock();
             let target = store.settings.parts_folder.clone();
@@ -638,58 +674,104 @@ impl Shared {
         true
     }
 
+    /// Whether the download can be brought in line now, and with what of it. Call with `op_lock` held.
+    fn may_settle(&self, hash: &str) -> Result<(Seed, Arc<Session>, Arc<ManagedTorrent>), Settled> {
+        let Ok(seed) = self.seed(hash) else { return Err(Settled::Done) };
+        if seed.kind != Kind::Intake || seed.only_files.is_none() {
+            return Err(Settled::Done);
+        }
+        if self.ensure_not_moving(hash).is_err()
+            || self.ensure_drop_over(hash).is_err()
+            || self.ensure_no_leftover(hash).is_err()
+            || self.held_moves.lock().contains_key(hash)
+            || seed.split.is_some()
+            || seed.found_part.is_some()
+        {
+            return Err(Settled::Later);
+        }
+        let Some(session) = self.session(Kind::Intake) else { return Err(Settled::Later) };
+        let Some(handle) = torrent_handle(Some(&session), hash) else { return Err(Settled::Later) };
+        let is_known = matches!(
+            handle.stats().state,
+            TorrentStatsState::Live | TorrentStatsState::Paused
+        ) && handle.unread_files().is_empty();
+        if is_known { Ok((seed, session, handle)) } else { Err(Settled::Later) }
+    }
+
     /// Brings one download in line with the settings: the parts of its files left out go into
-    /// `target`.
-    async fn settle_parts(&self, hash: &str, target: &Path) -> anyhow::Result<Settled> {
-        // Closing the program waits for it, as for a move.
+    /// `target`. What there is to do is found out while it runs and every command with it; then it is
+    /// compared with what is there once nobody else writes to it.
+    async fn settle_parts(self: &Arc<Self>, hash: &str, target: &Path) -> anyhow::Result<Settled> {
+        let (seed, have) = {
+            let _guard = self.op_lock.lock().await;
+            match self.may_settle(hash) {
+                Ok((seed, _, handle)) => (seed, handle.have_pieces()?.0),
+                Err(settled) => return Ok(settled),
+            }
+        };
+        let (sh, look, to) = (self.clone(), seed.clone(), target.to_owned());
+        let looked = tokio::task::spawn_blocking(move || {
+            if !to.is_dir() {
+                return Ok(None);
+            }
+            let (bytes, meta) = read_seed_metainfo(&look)?;
+            let layout = TorrentLayout::of(bytes.clone(), look.name_rules())?;
+            let print = sh.whose_files();
+            let items = plan(&look, &meta, &layout, &have, &to, &|| sh.shutdown.is_cancelled())?;
+            let items = items.map(|items| sh.apart_from_others(&look, &meta, items));
+            #[cfg(test)]
+            tests::reached(&look.info_hash, tests::At::Looked);
+            anyhow::Ok(Some((bytes, meta, layout, print, items.filter(|items| !items.is_empty()))))
+        });
+        let looked = looked.await.context("Could not look at the files of the torrent")??;
+        let Some((bytes, meta, layout, print, items)) = looked else {
+            return Ok(Settled::Later);
+        };
+
+        // Closing the program waits for it from here on, as for a move.
         let _in_flight = self.moves_in_flight.read().await;
         let work = {
             let _guard = self.op_lock.lock().await;
-            let Ok(seed) = self.seed(hash) else { return Ok(Settled::Done) };
-            if seed.kind != Kind::Intake || seed.only_files.is_none() {
-                return Ok(Settled::Done);
-            }
-            if self.ensure_not_moving(hash).is_err()
-                || self.ensure_drop_over(hash).is_err()
-                || self.ensure_no_leftover(hash).is_err()
-                || self.held_moves.lock().contains_key(hash)
-                || seed.split.is_some()
-                || seed.found_part.is_some()
-            {
+            if self.shutdown.is_cancelled() {
                 return Ok(Settled::Later);
             }
-            let Some(session) = self.session(Kind::Intake) else { return Ok(Settled::Later) };
-            let Some(handle) = torrent_handle(Some(&session), hash) else {
-                return Ok(Settled::Later);
+            let (now, session, handle) = match self.may_settle(hash) {
+                Ok(now) => now,
+                Err(settled) => return Ok(settled),
             };
-            let is_known = matches!(
-                handle.stats().state,
-                TorrentStatsState::Live | TorrentStatsState::Paused
-            ) && handle.unread_files().is_empty();
-            if !is_known || !target.is_dir() {
+            if !is_same_record(&seed, &now) {
                 return Ok(Settled::Later);
             }
-            let have = handle.have_pieces()?.0;
-            let (look, to, had) = (seed.clone(), target.to_owned(), have.clone());
-            let looked = tokio::task::spawn_blocking(move || {
-                let (bytes, meta) = read_seed_metainfo(&look)?;
-                let layout = TorrentLayout::of(bytes.clone(), look.name_rules())?;
-                let items = plan(&look, &meta, &layout, &had, &to)?;
-                anyhow::Ok((bytes, meta, layout, items))
-            });
-            let (bytes, meta, layout, items) =
-                looked.await.context("Could not look at the files of the torrent")??;
-            let items = items.map(|items| self.apart_from_others(&seed, &meta, items));
-            let Some(items) = items.filter(|items| !items.is_empty()) else {
+            let Some(items) = items else {
                 self.parts_looked_at(hash, target);
                 return Ok(Settled::Done);
             };
+            // Another torrent may have come for one of its files.
+            if print != self.whose_files() {
+                return Ok(Settled::Later);
+            }
             self.end_file_check(hash, FilesCheckEnd::Interrupted).await;
-            let have = self.take_out(&session, &handle).await?.unwrap_or(have);
+            // None: it stopped with an error meanwhile.
+            let have = self.take_out(&session, &handle).await?;
+            // Every file is closed and has its last time now: whatever came in since the look is seen.
+            let compared = tokio::task::spawn_blocking(move || {
+                let is_as_read = items.iter().all(|i| i.is_as_read(&now, &meta));
+                (is_as_read, now, meta, items)
+            });
+            let work = match (compared.await, have) {
+                (Ok((true, seed, meta, items)), Some(have)) => {
+                    Work { seed, bytes, meta, layout, have, items }
+                }
+                (compared, _) => {
+                    self.back_to_session(hash).await;
+                    compared.context("Could not look at the files of the torrent")?;
+                    return Ok(Settled::Later);
+                }
+            };
             // Nothing else may touch its files, and their names stay taken.
-            self.moving.lock().insert(hash.to_owned(), seed.folder.clone());
+            self.moving.lock().insert(hash.to_owned(), work.seed.folder.clone());
             self.publish();
-            Work { seed, bytes, meta, layout, have, items }
+            work
         };
         let (data, to) = (self.data_dir.clone(), target.to_owned());
         let done = tokio::task::spawn_blocking(move || {
@@ -701,14 +783,18 @@ impl Shared {
         self.moving.lock().remove(hash);
         let result = match done {
             Ok((Ok(record), items)) => self.commit_parts(&record, target, &items).await,
-            Ok((Err(e), _)) | Err(e) => {
-                // As it is: the same would come out the next time.
-                self.parts_looked_at(hash, target);
-                Err(e)
-            }
+            // It is as it was, and is looked at again after the next start: the disk may be full now.
+            Ok((Err(e), _)) | Err(e) => Err(e),
         };
         self.back_to_session(hash).await;
         result.map(|()| Settled::Done)
+    }
+
+    /// A print of whose files are where, and of what moves.
+    fn whose_files(&self) -> (u64, u64, Vec<(String, PathBuf)>) {
+        let mut moving: Vec<_> = self.moving.lock().clone().into_iter().collect();
+        moving.sort_unstable();
+        (self.list_print(Kind::Air), self.list_print(Kind::Intake), moving)
     }
 
     /// `items` without the files of `seed` that another torrent of the list has too: nothing is taken
@@ -823,6 +909,18 @@ impl Shared {
         self.parts.due.lock().remove(&seed.info_hash);
         self.parts.again.lock().remove(&seed.info_hash);
     }
+}
+
+/// Nothing was changed in the record that says where its files are and which of them are chosen.
+fn is_same_record(a: &Seed, b: &Seed) -> bool {
+    a.only_files == b.only_files
+        && a.folder == b.folder
+        && a.parts == b.parts
+        && a.renames == b.renames
+        && a.names == b.names
+        && a.torrent_file == b.torrent_file
+        && a.deleted_files.keys().eq(b.deleted_files.keys())
+        && a.endings().all().eq(b.endings().all())
 }
 
 /// How many pieces of a download chosen files share with files whose parts are kept apart. The

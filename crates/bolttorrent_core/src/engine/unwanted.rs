@@ -125,7 +125,7 @@ fn is_ours(copy: &Path, own: &Path, seed: &Seed, ends: &KeptEnds, length: u64) -
     copy != own
         && matches!((made(copy), made(&seed.torrent_file)), (Some(copy), Some(ours)) if copy >= ours)
         && (length <= MAX_READ || parts::is_hollow(copy, ends))
-        && parts::has_only_ends(copy, ends, length, MAX_READ.max(length))
+        && parts::has_only_ends(copy, ends, length, &|| false)
 }
 
 /// Looks into `.unwanted` for the files left out of a download that has not been looked at so.
