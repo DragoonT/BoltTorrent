@@ -132,7 +132,7 @@ made() { say "$1  $(du -h --apparent-size "$1" | cut -f1)"; }
 if wants appimage; then
     file=$target/$runtime-$runtime_tag
     if ! echo "$runtime_sum  $file" | sha256sum -c --status 2>/dev/null; then
-        curl -fsSL --retry 3 -o "$file" "https://github.com/AppImage/type2-runtime/releases/download/$runtime_tag/$runtime"
+        curl -fsSL --retry 5 --retry-all-errors -o "$file" "https://github.com/AppImage/type2-runtime/releases/download/$runtime_tag/$runtime"
         echo "$runtime_sum  $file" | sha256sum -c --quiet || { rm -f "$file"; stop "the AppImage's runtime is not the one that was looked at"; }
     fi
     dir=$work/AppDir
