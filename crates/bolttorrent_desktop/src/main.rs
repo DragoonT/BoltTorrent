@@ -186,6 +186,11 @@ fn run_live(mut args: cli::Args) -> anyhow::Result<i32> {
     if let Some(task) = args.task {
         items.push(task.launch_item());
     }
+    // An open BoltTorrent comes to the front by the leave of the one who started this one.
+    #[cfg(target_os = "linux")]
+    if let Some(token) = std::env::var("XDG_ACTIVATION_TOKEN").ok().filter(|t| !t.is_empty()) {
+        items.push(format!("{LEAVE}{token}"));
+    }
     let rt = tokio::runtime::Builder::new_multi_thread()
         .worker_threads(4)
         .thread_name("bolttorrent-rt")
@@ -229,6 +234,9 @@ fn run_live(mut args: cli::Args) -> anyhow::Result<i32> {
     } else {
         Relaunch::Plain
     };
+    // From here on this is the open one, and GPUI takes its own leave out of the environment.
+    #[cfg(target_os = "linux")]
+    items.retain(|item| !item.starts_with(LEAVE));
     if items.is_empty()
         && rt.block_on(bolttorrent_services::update::install_at_start(
             &data_dir,
@@ -276,10 +284,8 @@ fn run_live(mut args: cli::Args) -> anyhow::Result<i32> {
     let services = Services::new(engine, handle.clone(), &config_path, logging, offscreen);
     let (win_tx, win_rx) = async_channel::unbounded::<WindowAction>();
     let backend = LiveBackend::new(services.clone(), handle.clone(), win_tx.clone());
-    // GPUI on Linux ignores `WindowOptions.show = false`, so start-minimized stays Win/Mac-only.
     let starts_minimized =
-        cfg!(any(windows, target_os = "macos"))
-            && !offscreen
+        !offscreen
             && !args.shown
             && (args.minimized || services.app_settings().start_minimized);
     let mut options = run_options(args, Some(data_dir.join("window.json")));
@@ -340,12 +346,25 @@ fn run_live(mut args: cli::Args) -> anyhow::Result<i32> {
     result
 }
 
+/// Before the token with which a Linux desktop lets a window come to the front.
+#[cfg(target_os = "linux")]
+const LEAVE: &str = "bolttorrent-leave:";
+
 fn route_launch(
     items: Vec<String>,
     services: &Services,
     window: &async_channel::Sender<WindowAction>,
     show: bool,
 ) {
+    #[cfg(target_os = "linux")]
+    let items = {
+        let (leave, items): (Vec<_>, Vec<_>) =
+            items.into_iter().partition(|item| item.starts_with(LEAVE));
+        if let Some(token) = leave.first().and_then(|l| l.strip_prefix(LEAVE)) {
+            let _ = window.try_send(WindowAction::Leave(token.to_owned()));
+        }
+        items
+    };
     let mut files = Vec::new();
     let empty_launch = items.is_empty();
     for item in items {

@@ -84,11 +84,10 @@ pub fn min_size(panel: Panel) -> (f32, f32) {
 
 /// Wires the panels' windows to the main one: they come forward when the main window asks,
 /// and close with it (keeping the note that they were open, so the next start opens them).
-pub fn init(cx: &mut App, main: AnyWindowHandle, model: Entity<AppModel>, offscreen: bool) {
+pub fn init(cx: &mut App, model: Entity<AppModel>, offscreen: bool) {
     let raise = cx.subscribe(&model, |_, ev: &RaisePanel, cx| raise(cx, ev.0));
-    let main_id = main.window_id();
     let closed = cx.on_window_closed(move |cx, id| {
-        if id == main_id {
+        if super::mini::main_window(cx).is_some_and(|main| main.window_id() == id) {
             close_all_quietly(cx);
         }
     });
@@ -119,6 +118,15 @@ pub fn sync(cx: &mut App) {
     if away != s.away {
         let s = cx.global_mut::<Popouts>();
         s.away = away;
+        // On Linux no program can hide its window: they go, and come back after the lock.
+        #[cfg(target_os = "linux")]
+        {
+            s.waiting |= !s.open.is_empty();
+            if away && !s.offscreen {
+                close_all_quietly(cx);
+            }
+        }
+        let s = cx.global_mut::<Popouts>();
         let targets: Vec<_> = s.open.values().filter_map(|p| p.target).collect();
         if !s.offscreen && !targets.is_empty() {
             // Outside the update: Windows calls the windows back at once.

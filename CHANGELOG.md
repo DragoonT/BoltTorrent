@@ -16,6 +16,9 @@ items into the signed update file. -->
 - On Linux the window has a frame like the ones around it: its buttons stand where your desktop keeps them, the title bar
   moves the window, a double click on it maximises, the edges resize it. Where the desktop draws the frame itself
   (Hyprland, sway), there is no second one.
+- On Linux BoltTorrent goes into the tray and comes back, can start there, and keeps its icon when the panel restarts.
+  Where nothing shows tray icons (GNOME without its extension), the close button minimises the window, and Settings say
+  why. A magnet link or a `.torrent` file opened while BoltTorrent runs brings its window to the front.
 
 ### Fixed
 

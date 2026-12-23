@@ -11,6 +11,12 @@ pub enum WindowAction {
     Update,
     #[cfg(windows)]
     TaskbarCreated,
+    /// The token of whoever the user pressed: the window may come to the front with it.
+    #[cfg(target_os = "linux")]
+    Leave(String),
+    /// Something on the desktop shows tray icons now, or nothing does any more.
+    #[cfg(target_os = "linux")]
+    Panel(bool),
     SettingsChanged,
     /// The settings of a file were brought in: the window reads its own again.
     SettingsImported,
@@ -398,6 +404,17 @@ mod imp {
 #[cfg(target_os = "linux")]
 #[path = "tray/linux.rs"]
 mod imp;
+
+/// BoltTorrent is to stay in the tray, and nothing on this desktop shows its icon.
+pub fn nobody_shows_it(cx: &gpui_kit::App) -> bool {
+    #[cfg(target_os = "linux")]
+    return cx.try_global::<Tray>().is_some_and(|t| t.wanted() && !t.active());
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = cx;
+        false
+    }
+}
 
 /// What a click in the tray's menu asks for.
 #[derive(Clone, Debug, PartialEq, Eq)]

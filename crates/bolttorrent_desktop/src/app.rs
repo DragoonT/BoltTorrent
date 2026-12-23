@@ -1131,6 +1131,226 @@ impl LiveRun {
     }
 }
 
+/// How the main window opens: at the start, and on Linux each time it comes back from the tray
+/// (`mini::put_away`: a window out of sight is one that is not there).
+#[derive(Clone)]
+struct MainWindow {
+    mica: bool,
+    offscreen: bool,
+    show: bool,
+    size: (f32, f32),
+    /// Not a picture, a film or the demo: it opens where it was.
+    keeps_place: bool,
+}
+
+impl gpui_kit::Global for MainWindow {}
+
+impl MainWindow {
+    fn options(&self, prefs: &Prefs, cx: &App) -> WindowOptions {
+        // Size and display are chosen together: with several monitors of different scale
+        // GPUI throws a size away that does not belong to the display the window opens on.
+        let (w, h) = chrome::with_frame(self.size);
+        let (min_w, min_h) = sz::window_min(prefs.appearance.text_scale());
+        // The real window opens where it was last time, as big, maximised if it was, on
+        // the display it was on (`AppView::placement_changed`). A display that is gone, or
+        // a place off it (GPUI checks), opens it in the middle of the main one. Pictures,
+        // films and the demo keep their own size.
+        let saved = self
+            .keeps_place
+            .then(|| prefs.main.clone())
+            .flatten()
+            .and_then(|p| {
+                let want = p.display.clone()?;
+                let d = cx
+                    .displays()
+                    .into_iter()
+                    .find(|d| d.uuid().ok().is_some_and(|u| u.to_string() == want))?;
+                Some((d.id(), p))
+            });
+        let (display_id, window_bounds) = match saved {
+            Some((id, p)) => {
+                let [x, y, bw, bh] = p.bounds;
+                let b = Bounds::new(
+                    gpui_kit::point(px(x), px(y)),
+                    size(px(bw.max(min_w)), px(bh.max(min_h))),
+                );
+                (
+                    Some(id),
+                    if p.maximized {
+                        WindowBounds::Maximized(b)
+                    } else {
+                        WindowBounds::Windowed(b)
+                    },
+                )
+            }
+            None => {
+                let display_id = cx.primary_display().map(|d| d.id());
+                let bounds = Bounds::centered(display_id, size(px(w), px(h)), cx);
+                (display_id, WindowBounds::Windowed(bounds))
+            }
+        };
+        let base = TitleBar::window_options();
+        WindowOptions {
+            // A window behind others is drawn half as often: one off screen is looked at in
+            // films and measured, as the one in front would be.
+            inactive_frame_interval: base.inactive_frame_interval.filter(|_| !self.offscreen),
+            display_id,
+            app_id: Some("bolttorrent".into()),
+            // `--offscreen`: created hidden and never activated; `sys` shows it parked
+            // and transparent, so automatic checks flash nothing on the user's screen.
+            show: self.show,
+            focus: self.show,
+            window_bounds: Some(window_bounds),
+            window_background: if self.mica && prefs.appearance.mica {
+                WindowBackgroundAppearance::MicaBackdrop
+            } else {
+                WindowBackgroundAppearance::Opaque
+            },
+            titlebar: Some(TitlebarOptions {
+                title: Some("BoltTorrent".into()),
+                ..TitleBar::title_bar_options()
+            }),
+            window_min_size: Some(size(px(min_w), px(min_h))),
+            window_decorations: chrome::decorations(),
+            ..base
+        }
+    }
+
+    fn root(
+        &self,
+        model: Entity<AppModel>,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> Entity<gpui_kit::base::Root> {
+        let view = cx.new(|cx| AppView::new(model, self.mica, self.offscreen, window, cx));
+        let focus = view.read(cx).focus_handle();
+        window.focus(&focus, cx);
+        cx.new(|cx| {
+            let root = gpui_kit::base::Root::new(view, window, cx);
+            // `AppView` paints the ground itself. On Linux its corners are round, and the
+            // root's own ground would fill them.
+            if self.mica || cfg!(target_os = "linux") {
+                root.bg(gpui_kit::transparent_black())
+            } else {
+                root
+            }
+        })
+    }
+}
+
+/// What the close button of the main window does.
+#[cfg(not(target_os = "linux"))]
+fn asks_to_close(model: Entity<AppModel>, window: &mut Window, cx: &mut App) {
+    chrome::on_close(window, cx, move |_, cx| {
+        let tray_active = cx.try_global::<tray::Tray>().is_some_and(tray::Tray::active);
+        if mini::keep_after_main_close(cx, tray_active) {
+            cx.spawn(async |cx: &mut AsyncApp| {
+                tray::hide_window();
+                // The panels' windows go into the tray with it.
+                cx.update(popout::sync);
+            })
+            .detach();
+            return false;
+        }
+        may_quit(&model, cx)
+    });
+}
+
+/// The same on Linux: the window goes, and BoltTorrent stays without it.
+#[cfg(target_os = "linux")]
+fn asks_to_close(model: Entity<AppModel>, window: &mut Window, cx: &mut App) {
+    chrome::on_close(window, cx, move |window, cx| {
+        let (wanted, shown) = cx
+            .try_global::<tray::Tray>()
+            .map_or((false, false), |t| (t.wanted(), t.active()));
+        // Where the desktop draws the frame it tiles its windows, and says it can minimise them
+        // whether or not anything comes of it.
+        let can = window.window_controls().minimize
+            && window.window_decorations() != gpui_kit::Decorations::Server;
+        match tray::on_close(wanted, shown, can) {
+            tray::OnClose::Minimize => {
+                window.minimize_window();
+                false
+            }
+            what => {
+                let tray = what == tray::OnClose::Hide;
+                if mini::keep_after_main_close(cx, tray) {
+                    mini::put_away(cx);
+                    return true;
+                }
+                may_quit(&model, cx)
+            }
+        }
+    });
+}
+
+/// Closing quits here: "Confirm on exit" asks first.
+fn may_quit(model: &Entity<AppModel>, cx: &mut App) -> bool {
+    let asks = crate::views::session_ctl::exit_needs_asking(model.read(cx));
+    if asks {
+        model.update(cx, crate::views::session_ctl::ask_exit);
+    }
+    !asks
+}
+
+/// The main window comes back: out of the tray, or for the first time after a start out of
+/// sight. `minimized`: nobody asked for it, but the icon it could be called by is gone.
+#[cfg(target_os = "linux")]
+pub fn open_main_again(minimized: bool, cx: &mut App) {
+    let Some(how) = cx.try_global::<MainWindow>().cloned() else { return };
+    let Some(model) = mini::model(cx) else { return };
+    let options = how.options(&model.read(cx).prefs, cx);
+    let m = model.clone();
+    let opening = cx.open_window(options, move |window, cx| how.root(m, window, cx));
+    cx.spawn(async move |cx: &mut AsyncApp| {
+        let opened = match opening.await {
+            Ok(window) => window,
+            Err(e) => return tracing::error!("Could not open the window again: {e:#}"),
+        };
+        cx.update(|cx| {
+            mini::main_is_back(opened.into(), cx);
+            let _ = opened.update(cx, |_, window, cx| {
+                asks_to_close(model, window, cx);
+                if minimized {
+                    window.minimize_window();
+                } else {
+                    sys::raise(window, mini::take_leave(cx));
+                }
+            });
+            popout::restore_with_main(cx);
+        });
+    })
+    .detach();
+}
+
+/// The tests' windows come back as the real one does.
+#[cfg(all(test, target_os = "linux"))]
+pub fn remember_main(cx: &mut App) {
+    let size = (1200., 820.);
+    let how = MainWindow { mica: false, offscreen: false, show: true, size, keeps_place: false };
+    cx.set_global(how);
+}
+
+/// How long a panel may take to appear after BoltTorrent, at sign-in or when it restarts.
+#[cfg(target_os = "linux")]
+const PANEL: Duration = Duration::from_secs(10);
+
+/// Nobody shows the icon of a window that is out of sight: if none comes, it stands minimised, or
+/// open where the desktop does not minimise.
+#[cfg(target_os = "linux")]
+fn keep_a_way_back(wait: Duration, cx: &mut App) {
+    cx.spawn(async move |cx: &mut AsyncApp| {
+        cx.background_executor().timer(wait).await;
+        cx.update(|cx| {
+            if mini::out_of_sight(cx) && !cx.global::<tray::Tray>().active() {
+                tracing::info!("Nothing here shows tray icons: the window is back");
+                mini::show_main_as(true, cx);
+            }
+        });
+    })
+    .detach();
+}
+
 static EXIT_CODE: AtomicI32 = AtomicI32::new(0);
 
 /// Opens the window and runs until it closes. Returns the exit code; on a Mac it does not return:
@@ -1183,7 +1403,7 @@ pub fn run(backend: Arc<dyn Backend>, mut o: RunOptions) -> i32 {
                 }
             }
             cx.on_window_closed(|cx, _| {
-                if cx.windows().is_empty() {
+                if cx.windows().is_empty() && !mini::out_of_sight(cx) {
                     cx.quit();
                 }
             })
@@ -1218,71 +1438,15 @@ pub fn run(backend: Arc<dyn Backend>, mut o: RunOptions) -> i32 {
                 _ => None,
             };
 
-            // Size and display are chosen together: with several monitors of different scale
-            // GPUI throws a size away that does not belong to the display the window opens on.
-            let (w, h) = chrome::with_frame(o.size);
-            let (min_w, min_h) = sz::window_min(o.prefs.appearance.text_scale());
-            // The real window opens where it was last time, as big, maximised if it was, on
-            // the display it was on (`AppView::placement_changed`). A display that is gone, or
-            // a place off it (GPUI checks), opens it in the middle of the main one. Pictures,
-            // films and the demo keep their own size.
-            let saved = (o.live.is_some() && !o.offscreen && o.shot.is_none() && o.film.is_none())
-                .then(|| o.prefs.main.clone())
-                .flatten()
-                .and_then(|p| {
-                    let want = p.display.clone()?;
-                    let d = cx
-                        .displays()
-                        .into_iter()
-                        .find(|d| d.uuid().ok().is_some_and(|u| u.to_string() == want))?;
-                    Some((d.id(), p))
-                });
-            let (display_id, window_bounds) = match saved {
-                Some((id, p)) => {
-                    let [x, y, bw, bh] = p.bounds;
-                    let b = Bounds::new(
-                        gpui_kit::point(px(x), px(y)),
-                        size(px(bw.max(min_w)), px(bh.max(min_h))),
-                    );
-                    (
-                        Some(id),
-                        if p.maximized {
-                            WindowBounds::Maximized(b)
-                        } else {
-                            WindowBounds::Windowed(b)
-                        },
-                    )
-                }
-                None => {
-                    let display_id = cx.primary_display().map(|d| d.id());
-                    let bounds = Bounds::centered(display_id, size(px(w), px(h)), cx);
-                    (display_id, WindowBounds::Windowed(bounds))
-                }
-            };
-            let base = TitleBar::window_options();
-            let options = WindowOptions {
-                // A window behind others is drawn half as often: one off screen is looked at in
-                // films and measured, as the one in front would be.
-                inactive_frame_interval: base.inactive_frame_interval.filter(|_| !o.offscreen),
-                display_id,
-                app_id: Some("bolttorrent".into()),
-                // `--offscreen`: created hidden and never activated; `sys` shows it parked
-                // and transparent, so automatic checks flash nothing on the user's screen.
+            let how = MainWindow {
+                mica,
+                offscreen: o.offscreen,
                 show,
-                focus: show,
-                window_bounds: Some(window_bounds),
-                window_background: if mica && o.prefs.appearance.mica {
-                    WindowBackgroundAppearance::MicaBackdrop
-                } else {
-                    WindowBackgroundAppearance::Opaque
-                },
-                titlebar: Some(TitlebarOptions {
-                    title: Some("BoltTorrent".into()),
-                    ..TitleBar::title_bar_options()
-                }),
-                window_min_size: Some(size(px(min_w), px(min_h))),
-                window_decorations: chrome::decorations(),
-                ..base
+                size: o.size,
+                keeps_place: o.live.is_some()
+                    && !o.offscreen
+                    && o.shot.is_none()
+                    && o.film.is_none(),
             };
             let (prefs, prefs_path, start) = (o.prefs, o.prefs_path, o.start.clone());
             #[cfg(target_os = "macos")]
@@ -1290,32 +1454,37 @@ pub fn run(backend: Arc<dyn Backend>, mut o: RunOptions) -> i32 {
                 let tx = o.live.as_ref().map(|l| l.win_tx.clone());
                 crate::views::classic::menu_bar::install(cx, tx);
             }
-            let offscreen = o.offscreen;
             // The model is made with the window, not before it: the engine's first answers must find
             // the window laid out, or a picked row and a setting asked for are not scrolled to.
             let made: Rc<OnceCell<Entity<AppModel>>> = Rc::default();
+            let options = how.options(&prefs, cx);
+            let make = move |cx: &mut App| {
+                cx.new(|cx| AppModel::new_with_prefs(backend, prefs, prefs_path, start, cx))
+            };
+            // On Linux GPUI shows every window it makes: one that starts out of sight is not made.
+            let without = cfg!(target_os = "linux") && starts_minimized;
+            #[cfg(target_os = "linux")]
+            {
+                cx.set_quit_mode(gpui_kit::QuitMode::Explicit);
+                cx.set_global(MainWindow { show: true, ..how.clone() });
+            }
             let model = made.clone();
-            let opening = cx.open_window(options, move |window, cx| {
-                let model = made.get_or_init(|| {
-                    cx.new(|cx| AppModel::new_with_prefs(backend, prefs, prefs_path, start, cx))
-                });
-                let view = cx.new(|cx| AppView::new(model.clone(), mica, offscreen, window, cx));
-                let focus = view.read(cx).focus_handle();
-                window.focus(&focus, cx);
-                cx.new(|cx| {
-                    let root = gpui_kit::base::Root::new(view, window, cx);
-                    // `AppView` paints the ground itself. On Linux its corners are round, and the
-                    // root's own ground would fill them.
-                    if mica || cfg!(target_os = "linux") {
-                        root.bg(gpui_kit::transparent_black())
-                    } else {
-                        root
-                    }
-                })
-            });
+            let opening = if without {
+                let _ = made.set(make(cx));
+                None
+            } else {
+                Some(cx.open_window(options, move |window, cx| {
+                    let model = made.get_or_init(|| make(cx));
+                    how.root(model.clone(), window, cx)
+                }))
+            };
             // GPUI makes the window after this closure has returned: the rest waits for it.
             cx.spawn(async move |cx: &mut AsyncApp| {
-                let opened = match opening.await {
+                let opened = match opening {
+                    Some(opening) => opening.await.map(Some),
+                    None => Ok(None),
+                };
+                let opened = match opened {
                     Ok(window) => window,
                     Err(e) => {
                         let reason = format!("Could not open the window: {e:#}");
@@ -1332,46 +1501,23 @@ pub fn run(backend: Arc<dyn Backend>, mut o: RunOptions) -> i32 {
                 let model = model.get().expect("an open window has its model").clone();
                 let film_model = model.clone();
                 let main_target = cx.update(|cx| {
-                    mini::init(cx, opened.into(), model.clone(), o.offscreen);
-                    popout::init(cx, opened.into(), model.clone(), o.offscreen);
+                    mini::init(cx, opened.map(Into::into), model.clone(), o.offscreen);
+                    popout::init(cx, model.clone(), o.offscreen);
                     if model.read(cx).win.locked
                         && let Some(tray) = cx.try_global::<tray::Tray>()
                     {
                         tray.set_locked(true);
                     }
                     let close_model = model.clone();
-                    let main_target = opened
-                        .update(cx, |_, window, cx| {
+                    let main_target = opened.and_then(|opened| {
+                        let target = opened.update(cx, |_, window, cx| {
                             if !o.offscreen {
-                                chrome::on_close(window, cx, move |window, cx| {
-                                    let tray_active = cx
-                                        .try_global::<tray::Tray>()
-                                        .is_some_and(tray::Tray::active);
-                                    if mini::keep_after_main_close(cx, tray_active) {
-                                        #[cfg(target_os = "linux")]
-                                        window.minimize_window();
-                                        #[cfg(not(target_os = "linux"))]
-                                        let _ = window;
-                                        cx.spawn(async |cx: &mut AsyncApp| {
-                                            tray::hide_window();
-                                            // The panels' windows go into the tray with it.
-                                            cx.update(popout::sync);
-                                        })
-                                        .detach();
-                                        return false;
-                                    }
-                                    // Closing quits here: "Confirm on exit" asks first.
-                                    if crate::views::session_ctl::exit_needs_asking(close_model.read(cx)) {
-                                        close_model.update(cx, crate::views::session_ctl::ask_exit);
-                                        return false;
-                                    }
-                                    true
-                                });
+                                asks_to_close(close_model, window, cx);
                             }
                             sys::window_target(window)
-                        })
-                        .ok()
-                        .flatten();
+                        });
+                        target.ok().flatten()
+                    });
                     if let Some(main) = main_target {
                         sys::set_main_window(main);
                     }
@@ -1420,14 +1566,21 @@ pub fn run(backend: Arc<dyn Backend>, mut o: RunOptions) -> i32 {
 
                 if let Some(live) = o.live {
                     let offscreen = o.offscreen;
-                    if !offscreen {
+                    if let Some(opened) = opened.filter(|_| !offscreen) {
                         let _ = opened.update(cx, |_, window, cx| {
                             shell::install(window, cx, &model, live.win_tx.clone());
                         });
                     }
+                    // Started minimised, not into the tray.
+                    #[cfg(target_os = "linux")]
+                    if without && !cx.update(|cx| cx.global::<tray::Tray>().wanted()) {
+                        cx.update(|cx| keep_a_way_back(Duration::ZERO, cx));
+                    }
+                    #[cfg(not(target_os = "linux"))]
                     let minimize_to_taskbar =
                         starts_minimized && !cx.update(|cx| cx.global::<tray::Tray>().active());
                     cx.spawn(async move |cx: &mut AsyncApp| {
+                        #[cfg(not(target_os = "linux"))]
                         if minimize_to_taskbar {
                             tray::minimize_window();
                         }
@@ -1484,6 +1637,18 @@ pub fn run(backend: Arc<dyn Backend>, mut o: RunOptions) -> i32 {
                                             m.open_folder_of(&hash, cx);
                                         }
                                     });
+                                }
+                                #[cfg(target_os = "linux")]
+                                WindowAction::Leave(token) => {
+                                    cx.update(|cx| mini::take_note_of(token, cx));
+                                }
+                                #[cfg(target_os = "linux")]
+                                WindowAction::Panel(there) => {
+                                    // Settings say what the close button does now.
+                                    model.update(cx, |_, cx| cx.notify());
+                                    if !there {
+                                        cx.update(|cx| keep_a_way_back(PANEL, cx));
+                                    }
                                 }
                                 #[cfg(windows)]
                                 WindowAction::TaskbarCreated => cx.update(shell::taskbar_created),
@@ -1552,6 +1717,7 @@ pub fn run(backend: Arc<dyn Backend>, mut o: RunOptions) -> i32 {
                             }
                             // Through the window, not the root view: a key's action reaches
                             // the root view, which must not be leased while it runs.
+                            let Some(opened) = opened else { return };
                             let _ = cx.update_window(opened.into(), |_, window, cx| {
                                 crate::film::perform(&act, &model, window, cx)
                             });

@@ -21,7 +21,6 @@ use crate::{
     model::AppModel,
     motion, present, sys,
     theme::{self, Palette},
-    tray,
     views::{
         dialogs::tip,
         list::actions,
@@ -36,7 +35,14 @@ use crate::{
 pub const SIZE: (f32, f32) = (360., 206.);
 
 struct Windows {
-    main: AnyWindowHandle,
+    /// None before the first one, when BoltTorrent starts out of sight on Linux.
+    main: Option<AnyWindowHandle>,
+    /// On Linux: it was put away, and BoltTorrent goes on without it.
+    #[cfg(target_os = "linux")]
+    away: bool,
+    /// The leave to bring it to the front (`sys::raise`), from the last press elsewhere.
+    #[cfg(target_os = "linux")]
+    leave: Option<String>,
     mini: Option<WindowHandle<MiniView>>,
     /// Asked for, and GPUI is still making it.
     opening: bool,
@@ -50,9 +56,13 @@ struct Windows {
 
 impl Global for Windows {}
 
-pub fn init(cx: &mut App, main: AnyWindowHandle, model: Entity<AppModel>, offscreen: bool) {
+pub fn init(cx: &mut App, main: Option<AnyWindowHandle>, model: Entity<AppModel>, offscreen: bool) {
     let locked = model.read(cx).win.locked;
     cx.set_global(Windows {
+        #[cfg(target_os = "linux")]
+        away: main.is_none(),
+        #[cfg(target_os = "linux")]
+        leave: None,
         main,
         mini: None,
         opening: false,
@@ -76,6 +86,17 @@ pub fn sync_lock(cx: &mut App) {
     }
     let state = cx.global_mut::<Windows>();
     state.locked = locked;
+    // Here it cannot be hidden: it goes, and comes back after the lock if it was open.
+    #[cfg(target_os = "linux")]
+    if !state.offscreen {
+        let mini = state.mini.take().filter(|_| locked);
+        if let Some(mini) = mini {
+            let _ = mini.update(cx, |_, window, _| window.remove_window());
+        } else if !locked && state.model.clone().read(cx).prefs.mini.open {
+            toggle(cx);
+        }
+        return;
+    }
     let target = state.target.filter(|_| state.mini.is_some() && !state.offscreen);
     if let Some(target) = target {
         cx.spawn(async move |_| {
@@ -217,9 +238,50 @@ pub fn keep_after_main_close(cx: &mut App, tray_active: bool) -> bool {
 }
 
 /// The main window, while it exists.
-#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub fn main_window(cx: &App) -> Option<AnyWindowHandle> {
-    cx.try_global::<Windows>().map(|w| w.main)
+    cx.try_global::<Windows>().and_then(|w| w.main)
+}
+
+/// BoltTorrent runs without its window. Only on Linux: elsewhere it is hidden and still there.
+pub fn out_of_sight(cx: &App) -> bool {
+    #[cfg(target_os = "linux")]
+    return cx.try_global::<Windows>().is_some_and(|w| w.away);
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = cx;
+        false
+    }
+}
+
+/// The main window goes and BoltTorrent stays: no program can hide its window on Wayland.
+#[cfg(target_os = "linux")]
+pub fn put_away(cx: &mut App) {
+    let state = cx.global_mut::<Windows>();
+    state.away = true;
+    let model = state.model.clone();
+    model.update(cx, |m, cx| m.set_shown(false, cx));
+}
+
+#[cfg(target_os = "linux")]
+pub fn main_is_back(main: AnyWindowHandle, cx: &mut App) {
+    cx.global_mut::<Windows>().main = Some(main);
+}
+
+#[cfg(target_os = "linux")]
+pub fn model(cx: &App) -> Option<Entity<AppModel>> {
+    cx.try_global::<Windows>().map(|w| w.model.clone())
+}
+
+#[cfg(target_os = "linux")]
+pub fn take_note_of(leave: String, cx: &mut App) {
+    if cx.has_global::<Windows>() {
+        cx.global_mut::<Windows>().leave = Some(leave);
+    }
+}
+
+#[cfg(target_os = "linux")]
+pub fn take_leave(cx: &mut App) -> Option<String> {
+    cx.global_mut::<Windows>().leave.take()
 }
 
 pub fn show_main(cx: &mut App) {
@@ -232,13 +294,36 @@ pub fn show_main(cx: &mut App) {
         return;
     }
     state.main_closed = false;
+    #[cfg(target_os = "linux")]
+    show_main_as(false, cx);
+    #[cfg(not(target_os = "linux"))]
+    {
+        let main = state.main;
+        cx.spawn(async move |cx| {
+            crate::tray::show_window();
+            cx.update(super::popout::sync);
+            if let Some(main) = main {
+                let _ = main.update(cx, |_, window, _| window.activate_window());
+            }
+        })
+        .detach();
+    }
+}
+
+/// `minimized`: it comes back by itself and takes nobody's focus (`app::keep_a_way_back`).
+#[cfg(target_os = "linux")]
+pub fn show_main_as(minimized: bool, cx: &mut App) {
+    let state = cx.global_mut::<Windows>();
+    if std::mem::replace(&mut state.away, false) {
+        return crate::app::open_main_again(minimized, cx);
+    }
     let main = state.main;
-    cx.spawn(async move |cx| {
-        tray::show_window();
-        cx.update(super::popout::sync);
-        let _ = main.update(cx, |_, window, _| window.activate_window());
-    })
-    .detach();
+    cx.defer(move |cx| {
+        let leave = take_leave(cx);
+        if let Some(main) = main {
+            let _ = main.update(cx, |_, window, _| sys::raise(window, leave));
+        }
+    });
 }
 
 fn downloads(t: &Torrent) -> bool {

@@ -107,7 +107,7 @@ case $on in
             echo "focus_on_window_activation focus"
             echo "seat * hide_cursor 0"
             [ "$on" = tile ] || echo "for_window [app_id=\".*\"] floating enable, border normal"
-            [ -z "$tray" ] || printf 'bar {\n position bottom\n tray_output *\n status_command echo panel\n}\n'
+            [ -z "$tray" ] || printf 'bar {\n position bottom\n tray_output *\n}\n'
         } > "$T/sway.conf"
         WLR_BACKENDS=headless WLR_RENDERER=pixman WLR_LIBINPUT_NO_DEVICES=1 \
             sway --config "$T/sway.conf" >"$T/desktop.log" 2>&1 & started+=($!)
@@ -173,6 +173,7 @@ app() {
     case " $* " in *" --demo "* | *" --config "*) own=() ;; esac
     if [ ${#own[@]} -gt 0 ] && [ ! -f "$T/data/config.toml" ]; then
         mkdir -p "$T/data" "$T/downloads"
+        printf 'data_dir = "%s"\n' "$T/data" > "$T/data/config.toml"
         [ -f "$T/data/window.json" ] || echo '{"look":"tablo","lang":"en"}' > "$T/data/window.json"
     fi
     "$BIN" "${own[@]}" "$@" >"$T/app.log" 2>&1 & APP=$!

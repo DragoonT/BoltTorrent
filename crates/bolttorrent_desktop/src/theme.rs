@@ -1742,8 +1742,11 @@ pub mod glyph {
     pub const DOCUMENT: char = '\u{E8A5}';
     pub const COPY: char = '\u{E8C8}';
     pub const CLOSE: char = '\u{E8BB}';
+    #[cfg(any(test, not(target_os = "linux")))]
     pub const MINIMIZE: char = '\u{E921}';
+    #[cfg(any(test, not(target_os = "linux")))]
     pub const MAXIMIZE: char = '\u{E922}';
+    #[cfg(any(test, not(target_os = "linux")))]
     pub const RESTORE: char = '\u{E923}';
     pub const CODE: char = '\u{E943}';
     pub const INFO: char = '\u{E946}';
