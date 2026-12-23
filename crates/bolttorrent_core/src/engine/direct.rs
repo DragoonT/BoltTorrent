@@ -15,7 +15,10 @@ use librqbit::{HttpAnswer, SpeedEstimator};
 use reqwest::header::{self, HeaderMap, HeaderValue};
 use tokio::io::{AsyncSeekExt as _, AsyncWriteExt as _};
 
-use super::*;
+use super::{
+    sources::{FETCHED_URL_LIFE, LinkScheme, MAX_TORRENT_DOWNLOAD, is_loopback_url, link_scheme},
+    *,
+};
 use crate::direct::{self, Direct, DirectLook, DirectRetry, DirectRow, Said};
 
 /// How long a server may send nothing.
@@ -187,14 +190,8 @@ fn without_fragment(url: &str) -> anyhow::Result<url::Url> {
 impl Engine {
     /// `preview_for` for somebody at the window: a link to a file that is no torrent is one to
     /// download as it is (`Preview::direct`). Rules, scripts and the Web API keep `preview_for`.
-    pub fn preview_any(
-        &self,
-        kind: Kind,
-        source: Source,
-        air_folder: Option<PathBuf>,
-    ) -> impl Future<Output = anyhow::Result<Preview>> + Send + 'static + use<> {
-        let sh = self.shared.clone();
-        self.on_rt(async move {
+    pub fn preview_any(&self, kind: Kind, source: Source, air_folder: Option<PathBuf>) -> Answer<Preview> {
+        self.run(|sh| async move {
             match sh.link_to_a_file(kind, &source).await? {
                 Some(looked) => Ok(sh.preview_direct(&looked)),
                 None => sh.preview(kind, source, air_folder).await,
@@ -203,12 +200,8 @@ impl Engine {
     }
 
     /// `add_request`, or a direct download when that is what the link gives.
-    pub fn add_any(
-        &self,
-        req: AddRequest,
-    ) -> impl Future<Output = anyhow::Result<String>> + Send + 'static + use<> {
-        let sh = self.shared.clone();
-        self.on_rt(async move {
+    pub fn add_any(&self, req: AddRequest) -> Answer<String> {
+        self.run(|sh| async move {
             match sh.link_to_a_file(req.kind, &req.source).await? {
                 Some(looked) => sh.add_direct(req, looked).await,
                 None => Ok(sh.add_request(req).await?.0),
@@ -969,5 +962,13 @@ impl Shared {
         self.run_directs();
         self.publish();
         Ok(())
+    }
+}
+
+impl Engine {
+    /// Where the file of a direct download (issue #46) lies, or will once it is whole; None: a
+    /// torrent, or nothing of the list.
+    pub fn direct_file(&self, id: &str) -> Option<PathBuf> {
+        self.shared.direct_file(id)
     }
 }

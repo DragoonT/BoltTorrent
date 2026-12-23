@@ -501,7 +501,7 @@ impl Shared {
             && !waits
         {
             self.attach(session, seed, Vec::new(), false).await;
-            if let Err(e) = self.finish_action(Kind::Intake, Some(session)).await {
+            if let Err(e) = self.finish_action(Kind::Intake).await {
                 tracing::warn!("{e:#}");
             }
         } else {

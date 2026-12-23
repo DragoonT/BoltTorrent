@@ -15,7 +15,7 @@ use librqbit::{
     dht::Dht,
 };
 
-use super::{Engine, Shared, torrent_handle};
+use super::{Engine, Shared};
 use crate::{
     status::{DhtPart, Event, EventKind, sanitize},
     store::{Kind, Seed},
@@ -191,13 +191,7 @@ impl Engine {
             "A torrent in Air is never searched for in the DHT by hand"
         );
         let session = self.shared.require_session(seed.kind)?;
-        let handle = torrent_handle(Some(&session), hash).with_context(|| {
-            if self.shared.waits_to_load(hash) {
-                self.shared.not_open(hash)
-            } else {
-                "The torrent is not open in the session yet. Try again in a moment"
-            }
-        })?;
+        let handle = self.shared.opened(&session, hash)?;
         session.search_dht_now(&handle)
     }
 }
@@ -368,16 +362,7 @@ mod tests {
     };
 
     use super::*;
-    use crate::Config;
-
-    fn offline(root: &Path) -> Engine {
-        let config = Config {
-            data_dir: Some(root.join("state")),
-            ..Config::default()
-        };
-        let probe = Arc::new(crate::SystemProbe::new(config.interface.clone()));
-        Engine::start_offline(config, probe, tokio::runtime::Handle::current()).unwrap()
-    }
+    use crate::engine::offline;
 
     /// A one-file torrent of 4 bytes, `private` or not, in the engine's list (Intake).
     fn listed(engine: &Engine, root: &Path, name: &str, private: bool) -> (Seed, Vec<u8>) {
@@ -465,7 +450,7 @@ mod tests {
         sh.view.lock().sessions.intake = Some(session.clone());
 
         let live = |s: &Seed| {
-            let h = torrent_handle(Some(&session), &s.info_hash).unwrap();
+            let h = crate::engine::torrent_handle(Some(&session), &s.info_hash).unwrap();
             async move {
                 for _ in 0..200 {
                     if h.live().is_some() {

@@ -15,6 +15,7 @@
 //!   Air may have taken a torrent since the batch before.
 
 use super::*;
+use crate::status::Startup;
 
 /// How many downloads go into the session at a time.
 const BATCH: usize = 32;
@@ -378,6 +379,21 @@ impl Shared {
         }
     }
 
+    /// The torrent in its session, for a click that needs it there now.
+    pub(super) fn opened(
+        &self,
+        session: &Arc<Session>,
+        hash: &str,
+    ) -> anyhow::Result<Arc<ManagedTorrent>> {
+        torrent_handle(Some(session), hash).with_context(|| {
+            if self.waits_to_load(hash) {
+                self.not_open(hash)
+            } else {
+                "The torrent is not open in the session yet. Try again in a moment"
+            }
+        })
+    }
+
     /// Air's files for the list as it is now: looked up again only when Air's list changed.
     pub(super) fn air_files_now(&self) -> Arc<paths::Owned> {
         let print = self.list_print(Kind::Air);
@@ -487,15 +503,6 @@ pub(super) fn unloaded_state(seed: &Seed) -> SeedState {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    fn offline(root: &Path) -> Engine {
-        let config = Config {
-            data_dir: Some(root.join("state")),
-            ..Config::default()
-        };
-        let probe = Arc::new(crate::SystemProbe::new(config.interface.clone()));
-        Engine::start_offline(config, probe, tokio::runtime::Handle::current()).unwrap()
-    }
 
     /// A download of one 4-byte file `<name>` into `root/in`, put into the list as a start finds
     /// it: not in any session.

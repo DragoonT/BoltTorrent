@@ -1,5 +1,10 @@
 //! File ownership, aliases, and checks shared by add, rename, move and removal.
-use super::*;
+use std::path::Component;
+
+use super::{
+    moves::waiting::MoveBusy,
+    *,
+};
 use std::collections::BTreeSet;
 
 /// Every file the entries of Air or Intake use, with the torrent's name.
@@ -48,10 +53,7 @@ pub struct InUse {
 impl Engine {
     /// Which of these downloads would be refused if they were removed with their files, because
     /// another torrent has some of them: the rule of `removal_of`, asked beforehand.
-    pub fn files_in_use(
-        &self,
-        hashes: Vec<String>,
-    ) -> impl Future<Output = anyhow::Result<Vec<InUse>>> + Send + 'static + use<> {
+    pub fn files_in_use(&self, hashes: Vec<String>) -> Answer<Vec<InUse>> {
         let sh = self.shared.clone();
         let look = move |info_hash: String| {
             let (seed, meta) = (sh.seed(&info_hash).ok()?, sh.metainfo(&info_hash).ok()?);

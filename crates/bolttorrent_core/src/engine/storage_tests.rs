@@ -6,15 +6,6 @@ use crate::adding::AddOptions;
 use crate::share::{LimitChoice, SeedLimits, ShareAction};
 use std::fs;
 
-pub(super) fn offline(root: &Path) -> Engine {
-    let config = Config {
-        data_dir: Some(root.join("state")),
-        ..Config::default()
-    };
-    let probe = Arc::new(crate::SystemProbe::new(config.interface.clone()));
-    Engine::start_offline(config, probe, tokio::runtime::Handle::current()).unwrap()
-}
-
 async fn download(engine: &Engine, root: &Path, name: &str, id: u8) -> anyhow::Result<String> {
     let mut bytes = format!(
         "d4:infod6:lengthi4e4:name{}:{}12:piece lengthi16384e6:pieces20:",
@@ -2309,6 +2300,6 @@ async fn a_category_never_removes_a_download_at_once_by_surprise() {
 #[test]
 fn own_files_take_no_category_by_their_names() {
     let file = std::env::temp_dir().join("film.mkv");
-    let req = crate::engine::own_files(Source::File("x.torrent".into()), Kind::Intake, file, false);
+    let req = crate::engine::create::own_files(Source::File("x.torrent".into()), Kind::Intake, file, false);
     assert_eq!(req.opts.category.as_deref(), Some(""));
 }

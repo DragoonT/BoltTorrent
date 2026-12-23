@@ -9,15 +9,6 @@ use crate::{
 };
 use std::fs;
 
-pub(super) fn offline(root: &Path) -> Engine {
-    let config = Config {
-        data_dir: Some(root.join("state")),
-        ..Config::default()
-    };
-    let probe = Arc::new(crate::SystemProbe::new(config.interface.clone()));
-    Engine::start_offline(config, probe, tokio::runtime::Handle::current()).unwrap()
-}
-
 /// A torrent named `name`: one 4-byte file, or with `multi` three of them, `a`, `b` and `c`.
 pub(super) fn torrent(name: &str, multi: bool, id: u8) -> Vec<u8> {
     let mut bytes = b"d4:infod".to_vec();

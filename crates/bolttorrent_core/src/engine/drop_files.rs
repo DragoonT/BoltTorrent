@@ -590,7 +590,7 @@ impl Shared {
             Ok(have) => have,
             Err(e) => {
                 // Still in its session: it goes on there.
-                if let Err(e) = self.finish_action(Kind::Intake, Some(session)).await {
+                if let Err(e) = self.finish_action(Kind::Intake).await {
                     tracing::warn!("{e:#}");
                 }
                 return Err(e.context("Could not stop the torrent to change its files. Try again"));
@@ -612,7 +612,7 @@ impl Shared {
         {
             self.attach(session, &seed, Vec::new(), false).await;
         }
-        if let Err(e) = self.finish_action(Kind::Intake, session.as_ref()).await {
+        if let Err(e) = self.finish_action(Kind::Intake).await {
             tracing::warn!("{e:#}");
         }
     }
@@ -797,28 +797,17 @@ pub(super) fn sweep_ends_but(folder: &Path, hash: &str, still: &HashSet<usize>) 
 impl Engine {
     /// "Delete from disk" of files of a download, as it would be done now. Changes nothing, and
     /// refuses what `delete_files` refuses.
-    pub fn file_deletion(
-        &self,
-        hash: &str,
-        files: Vec<usize>,
-    ) -> impl Future<Output = anyhow::Result<FileDeletion>> + Send + 'static + use<> {
-        let sh = self.shared.clone();
+    pub fn file_deletion(&self, hash: &str, files: Vec<usize>) -> Answer<FileDeletion> {
         let hash = hash.to_owned();
-        self.on_rt(async move { sh.file_deletion(&hash, files).await })
+        self.run(|sh| async move { sh.file_deletion(&hash, files).await })
     }
 
     /// Deletes files of a download from the disk, for good or into the Recycle Bin as the
     /// settings say for a torrent removed with its files; they are not downloaded any more, and
     /// the rest is seeded on. `attended`: somebody is there to answer a question of Windows.
-    pub fn delete_files(
-        &self,
-        hash: &str,
-        files: Vec<usize>,
-        attended: bool,
-    ) -> impl Future<Output = anyhow::Result<DeletedFiles>> + Send + 'static + use<> {
-        let sh = self.shared.clone();
+    pub fn delete_files(&self, hash: &str, files: Vec<usize>, attended: bool) -> Answer<DeletedFiles> {
         let hash = hash.to_owned();
-        self.on_rt(async move { sh.delete_files(&hash, files, attended).await })
+        self.run(|sh| async move { sh.delete_files(&hash, files, attended).await })
     }
 }
 

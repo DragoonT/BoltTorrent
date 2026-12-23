@@ -29,6 +29,7 @@ mod dyndns;
 mod form;
 mod http;
 pub(crate) mod password;
+mod preferences;
 mod qb;
 mod search;
 mod settings;

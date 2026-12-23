@@ -317,14 +317,9 @@ fn found_files(
 impl Engine {
     /// A first look at `folder` for the torrent before "Use existing folder…": which of its files
     /// are there by their path and size. Reads no file's content.
-    pub fn look_at_folder(
-        &self,
-        hash: &str,
-        folder: PathBuf,
-    ) -> impl Future<Output = anyhow::Result<FolderLook>> + Send + 'static + use<> {
-        let sh = self.shared.clone();
+    pub fn look_at_folder(&self, hash: &str, folder: PathBuf) -> Answer<FolderLook> {
         let hash = hash.to_owned();
-        self.on_rt(async move { sh.look_at_folder(&hash, folder).await })
+        self.run(|sh| async move { sh.look_at_folder(&hash, folder).await })
     }
 
     /// "Use existing folder…": the torrent goes on from `folder` (the folder of its files, or the
@@ -333,36 +328,29 @@ impl Engine {
     /// them; the list names the new folder only after that. All found: it goes on from there. A
     /// part found (downloads only): it stays paused until `download_rest`. Nothing found, or
     /// anything failing: refused, and it stays where it was.
-    pub fn use_folder(
-        &self,
-        hash: &str,
-        folder: PathBuf,
-    ) -> impl Future<Output = anyhow::Result<FoundFiles>> + Send + 'static + use<> {
-        let sh = self.shared.clone();
+    pub fn use_folder(&self, hash: &str, folder: PathBuf) -> Answer<FoundFiles> {
         let hash = hash.to_owned();
-        self.on_rt(async move { sh.use_folder(&hash, folder).await })
+        self.run(|sh| async move { sh.use_folder(&hash, folder).await })
     }
 
     /// "Download the rest here": a download that found only a part of its files in the folder it
     /// was pointed at downloads the rest there.
-    pub fn download_rest(
-        &self,
-        hash: &str,
-    ) -> impl Future<Output = anyhow::Result<()>> + Send + 'static + use<> {
-        let sh = self.shared.clone();
+    pub fn download_rest(&self, hash: &str) -> Answer<()> {
         let hash = hash.to_owned();
-        self.on_rt(async move { sh.download_rest(&hash).await })
+        self.run(|sh| async move { sh.download_rest(&hash).await })
     }
+}
+
+/// The folder pointed at by hand, from its drive on.
+fn full_path(chosen: &Path) -> anyhow::Result<PathBuf> {
+    ensure!(!chosen.as_os_str().is_empty(), "Choose the folder that holds the files");
+    std::path::absolute(chosen)
+        .with_context(|| format!("{} is not a valid folder path", chosen.display()))
 }
 
 impl Shared {
     async fn look_at_folder(&self, hash: &str, chosen: PathBuf) -> anyhow::Result<FolderLook> {
-        ensure!(
-            !chosen.as_os_str().is_empty(),
-            "Choose the folder that holds the files"
-        );
-        let chosen = std::path::absolute(&chosen)
-            .with_context(|| format!("{} is not a valid folder path", chosen.display()))?;
+        let chosen = full_path(&chosen)?;
         let seed = self.seed(hash)?;
         let intake = seed.kind == Kind::Intake;
         tokio::task::spawn_blocking(move || {
@@ -420,12 +408,7 @@ impl Shared {
         hash: &str,
         chosen: PathBuf,
     ) -> anyhow::Result<FoundFiles> {
-        ensure!(
-            !chosen.as_os_str().is_empty(),
-            "Choose the folder that holds the files"
-        );
-        let chosen = std::path::absolute(&chosen)
-            .with_context(|| format!("{} is not a valid folder path", chosen.display()))?;
+        let chosen = full_path(&chosen)?;
         // What a move of single files left goes first, as before a move (`files.rs`).
         self.settle_leftover(hash, true).await?;
         let seed = self.seed(hash)?;
@@ -497,8 +480,7 @@ impl Shared {
 
         // Out of its session; the folder is held for it while it is read.
         {
-            let _guard = self.op_lock.lock().await;
-            ensure!(!self.shutdown.is_cancelled(), "Engine stopped");
+            let _guard = self.lock_open().await?;
             let now = self.seed(hash)?;
             ensure!(
                 now.folder == seed.folder
@@ -584,7 +566,7 @@ impl Shared {
         {
             self.attach(session, &now, Vec::new(), false).await;
         }
-        if let Err(e) = self.finish_action(seed.kind, session.as_ref()).await {
+        if let Err(e) = self.finish_action(seed.kind).await {
             tracing::warn!("{e:#}");
         }
         tracing::info!(
@@ -723,7 +705,7 @@ impl Shared {
             self.check_soon(hash);
             self.attach(session, &saved, Vec::new(), false).await;
         }
-        if let Err(e) = self.finish_action(saved.kind, session.as_ref()).await {
+        if let Err(e) = self.finish_action(saved.kind).await {
             tracing::warn!("{e:#}");
         }
         Ok(found)

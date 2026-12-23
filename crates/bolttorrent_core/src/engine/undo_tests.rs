@@ -3,15 +3,6 @@
 use super::*;
 use std::fs;
 
-fn offline(root: &Path) -> Engine {
-    let config = Config {
-        data_dir: Some(root.join("state")),
-        ..Config::default()
-    };
-    let probe = Arc::new(crate::SystemProbe::new(config.interface.clone()));
-    Engine::start_offline(config, probe, tokio::runtime::Handle::current()).unwrap()
-}
-
 /// A download of one 4-byte file `<name>`, whose pieces nobody has.
 async fn download(engine: &Engine, root: &Path, name: &str) -> String {
     let mut bytes = format!(

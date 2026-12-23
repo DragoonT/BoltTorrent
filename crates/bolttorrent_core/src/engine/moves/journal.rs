@@ -563,16 +563,7 @@ impl Journal {
         name: &str,
     ) -> anyhow::Result<Vec<(usize, PathBuf)>> {
         let steps = self.preflight()?;
-        let mut progress = MoveProgress {
-            name,
-            total: steps.iter().fold(0u64, |n, step| match step {
-                Step::Move { stamp, .. } => n.saturating_add(stamp.bytes),
-                Step::DropCopy { .. } => n,
-            }),
-            done: 0,
-            logged: Instant::now(),
-            share: &self.share,
-        };
+        let mut progress = self.progress(&steps, name);
         let mut copies = Vec::new();
         for step in steps {
             let Step::Move {
@@ -940,8 +931,8 @@ impl Journal {
         Ok(steps)
     }
 
-    fn run(&self, steps: Vec<Step>, to_new: bool, name: &str) -> anyhow::Result<()> {
-        let mut progress = MoveProgress {
+    fn progress<'a>(&'a self, steps: &[Step], name: &'a str) -> MoveProgress<'a> {
+        MoveProgress {
             name,
             total: steps.iter().fold(0u64, |n, step| match step {
                 Step::Move { stamp, .. } => n.saturating_add(stamp.bytes),
@@ -950,7 +941,11 @@ impl Journal {
             done: 0,
             logged: Instant::now(),
             share: &self.share,
-        };
+        }
+    }
+
+    fn run(&self, steps: Vec<Step>, to_new: bool, name: &str) -> anyhow::Result<()> {
+        let mut progress = self.progress(&steps, name);
         let (moves, copies): (Vec<_>, Vec<_>) = steps
             .into_iter()
             .partition(|step| matches!(step, Step::Move { .. }));
