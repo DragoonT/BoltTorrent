@@ -66,7 +66,7 @@ memo() { python3 -I -c 'import json,sys; m=json.load(open(sys.argv[1])); print((
 ready() { [ -f "$wait" ] && [ -f "$data/updates/bolttorrent-update.json" ]; }
 done_() { grep -q "done," "$data/updates/helper.log" 2>/dev/null; }
 # The new version stands in its place, runs and has read what became of the update.
-taken() { [ "$(is "$app")" = new ] && [ ! -e "$data/updates/result" ] && ! gone; }
+taken() { [ "$(is "$app")" = new ] && [ ! -e "$data/updates/result" ] && ! gone && [[ $(memo) == *settled ]]; }
 # The old one runs again and has read that it did not work out.
 back() { [ ! -e "$data/updates/result" ] && ! gone && [ "$(memo)" = "none settled" ]; }
 start() { BOLTTORRENT_UPDATE_BASE=http://127.0.0.1:$port setsid "$app" --config "$box/config.toml" "$@" >> "$box/said.txt" 2>&1 < /dev/null & }
