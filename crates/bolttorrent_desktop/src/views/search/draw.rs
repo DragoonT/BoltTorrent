@@ -90,7 +90,7 @@ impl Render for SearchView {
 
         let p = tinted(&theme::colors(cx), Kind::Intake);
         // The window's height less the dialog's header, footer and its room around it.
-        let body_h = (window.viewport_size().height.as_f32() - 184. - dialog_top() - DIALOG_EDGE)
+        let body_h = (crate::chrome::room(window).height.as_f32() - 184. - dialog_top() - DIALOG_EDGE)
             .clamp(340., 640.);
         let body = self.body(&query, window, &p, cx);
         let footer = self.footer(&p, cx);
@@ -216,7 +216,7 @@ impl SearchView {
                 .into_any_element();
         }
         // The card's width less its padding.
-        let body_w = (window.viewport_size().width.as_f32() - 2. * DIALOG_EDGE).min(WINDOW_W) - 2. * 24.;
+        let body_w = (crate::chrome::room(window).width.as_f32() - 2. * DIALOG_EDGE).min(WINDOW_W) - 2. * 24.;
         out.child(self.table(&rows, &keys, body_w, window, p, cx)).into_any_element()
     }
 

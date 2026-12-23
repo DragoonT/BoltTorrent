@@ -638,7 +638,7 @@ impl ClassicView {
             .clamp(200., 290.)
             .ceil();
         let lead = if super::title_h() <= 0. { crate::chrome::lead(12., window) } else { 12. };
-        let room = window.viewport_size().width.as_f32() - 12. - lead;
+        let room = crate::chrome::room(window).width.as_f32() - 12. - lead;
         let groups: Vec<Vec<Tool>> = Tool::GROUPS
             .iter()
             .map(|g| g.iter().copied().filter(|t| l.has_tool(*t)).collect::<Vec<_>>())

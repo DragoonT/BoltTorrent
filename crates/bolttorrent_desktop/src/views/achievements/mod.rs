@@ -758,8 +758,8 @@ impl Render for AchievementsView {
             .child(medals);
 
         // The sections and their cards; the cards share the width of the grid evenly.
-        let vh = f32::from(window.viewport_size().height);
-        let vw = f32::from(window.viewport_size().width);
+        let vh = f32::from(crate::chrome::room(window).height);
+        let vw = f32::from(crate::chrome::room(window).width);
         let room = Room::of(vw, vh);
         let card_w = room.card;
         let mut grid = div()

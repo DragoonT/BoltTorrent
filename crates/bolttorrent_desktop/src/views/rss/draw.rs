@@ -78,7 +78,7 @@ impl Render for RssView {
         let footer = self.draft.is_some().then(|| self.page_footer(&p, cx));
         // The window's height less the dialog's header, footer and its room around it: the card
         // is as high with a footer as without one.
-        let room = window.viewport_size().height.as_f32() - dialog_top() - DIALOG_EDGE;
+        let room = crate::chrome::room(window).height.as_f32() - dialog_top() - DIALOG_EDGE;
         let body_h = (room - if footer.is_some() { 184. } else { 122. })
             .clamp(340., if footer.is_some() { 580. } else { 642. });
         let main = self.page(window, &p, cx);
@@ -266,7 +266,7 @@ impl RssView {
     }
 
     fn page(&mut self, window: &mut Window, p: &Palette, cx: &mut Context<Self>) -> AnyElement {
-        let inner = (window.viewport_size().width.as_f32() - 2. * DIALOG_EDGE).min(WINDOW_W) - 2. * 24.;
+        let inner = (crate::chrome::room(window).width.as_f32() - 2. * DIALOG_EDGE).min(WINDOW_W) - 2. * 24.;
         if self.draft.is_some() {
             return self.rule_page(inner, window, p, cx);
         }

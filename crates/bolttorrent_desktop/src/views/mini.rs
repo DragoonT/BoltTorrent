@@ -114,6 +114,7 @@ pub fn open(cx: &mut App, mode: Option<Kind>) -> Task<anyhow::Result<Option<sys:
             show: !cfg!(any(windows, target_os = "macos")) && !offscreen,
             is_resizable: false,
             is_minimizable: false,
+            window_decorations: crate::chrome::decorations(),
             ..Default::default()
         },
         move |window, cx| {

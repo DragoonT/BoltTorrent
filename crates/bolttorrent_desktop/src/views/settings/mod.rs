@@ -2531,7 +2531,7 @@ impl SettingsView {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let caps = crate::chrome::captions();
-        let vp = window.viewport_size();
+        let vp = crate::chrome::room(window);
         let (card_w, card_h) = card_size(vp.width.as_f32(), vp.height.as_f32(), self.tall);
         let leaving = at.leaving;
         let focus: FocusHandle = self.focus.handle.clone();
@@ -2770,7 +2770,7 @@ impl SettingsView {
                         .id("settings-out-bar")
                         .absolute()
                         .top_0()
-                        .left_0()
+                        .left(px(crate::chrome::captions_left()))
                         .right(px(caps))
                         .h(px(sz::title_bar()))
                         .on_click(cx.listener(|this, _, window, cx| {
@@ -3415,7 +3415,7 @@ impl Render for SettingsView {
 
         // What stands beside the page: Appearance's preview, else the page's table of contents.
         let q = self.search_query.trim().to_lowercase();
-        let vp = window.viewport_size();
+        let vp = crate::chrome::room(window);
         let page_w = card_size(vp.width.as_f32(), vp.height.as_f32(), self.tall).0
             - 2.
             - NAV_W

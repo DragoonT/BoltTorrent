@@ -451,7 +451,7 @@ impl DetailsView {
     /// How wide the pane is: the window of its own, the right dock's width, or the window less
     /// the sidebar under the table.
     pub(super) fn pane_width(&self, window: &Window, cx: &Context<Self>) -> f32 {
-        let vw = window.viewport_size().width.as_f32();
+        let vw = crate::chrome::room(window).width.as_f32();
         if self.always_docked {
             return vw;
         }

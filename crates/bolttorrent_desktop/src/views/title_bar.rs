@@ -12,7 +12,7 @@ use gpui_kit::{
     AnyElement, App, AppContext as _, Bounds, ClickEvent, Context, DismissEvent, DragMoveEvent,
     Entity, Focusable as _, FontWeight, Hsla, InteractiveElement as _, IntoElement, MouseButton,
     MouseDownEvent, ParentElement as _, Pixels, Point, Render, SharedString,
-    StatefulInteractiveElement as _, Styled as _, Subscription, Window, WindowControlArea,
+    StatefulInteractiveElement as _, Styled as _, Subscription, Window,
     anchored, canvas, deferred, div, prelude::FluentBuilder as _, px, relative,
 };
 
@@ -754,7 +754,7 @@ impl Render for TitleBarView {
             }
             fit(&Widths {
                 // A few pixels of slack for the rounding of the layout.
-                room: window.viewport_size().width.as_f32()
+                room: crate::chrome::room(window).width.as_f32()
                     - chrome::lead(16., window)
                     - GAP
                     - chrome::captions()
@@ -1347,52 +1347,6 @@ impl Render for TitleBarView {
                 .update(cx, |m, cx| m.open_settings(true, None, cx));
         }));
 
-        let cap = |id: &'static str, g: char, area: WindowControlArea, close: bool| {
-            let (hover_bg, hover_fg): (Hsla, Hsla) = if close {
-                // Windows' own red of the close button (`.cap-x:hover`).
-                (gpui_kit::rgb(0xc42b1c).into(), gpui_kit::white())
-            } else {
-                (p.raise_2, p.text)
-            };
-            div()
-                .id(id)
-                .w(px(size::CAPTION_BUTTON))
-                .h_full()
-                .flex()
-                .items_center()
-                .justify_center()
-                .text_color(p.text_2)
-                .hover(move |s| s.bg(hover_bg).text_color(hover_fg))
-                .window_control_area(area)
-                .child(theme::caption_icon(g, 10.))
-        };
-        let caps = div()
-            .flex()
-            .flex_shrink_0()
-            .h_full()
-            .child(cap(
-                "cap-min",
-                glyph::MINIMIZE,
-                WindowControlArea::Min,
-                false,
-            ))
-            .child(cap(
-                "cap-max",
-                if maximized {
-                    glyph::RESTORE
-                } else {
-                    glyph::MAXIMIZE
-                },
-                WindowControlArea::Max,
-                false,
-            ))
-            .child(cap(
-                "cap-close",
-                glyph::CLOSE,
-                WindowControlArea::Close,
-                true,
-            ));
-
         // A tab's menu drops in at the pointer and leaves the same way.
         let menu_v = anim::pop(window, cx, "tb-tab-menu", self.menu.is_some());
         if menu_v.is_none() {
@@ -1475,7 +1429,7 @@ impl Render for TitleBarView {
                     .child(speed_btn)
                     .child(settings),
             )
-            .children((chrome::captions() > 0.).then_some(caps))
+            .child(chrome::buttons(&p, maximized))
             .children(menu_el)
             .children(speed_menu)
     }

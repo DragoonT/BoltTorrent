@@ -1370,7 +1370,7 @@ impl DetailsView {
         // Issue #9: where the check of the files is with this one.
         let check = tc.row(idx).and_then(|r| r.check.map(|c| (r, c)));
         let reading = matches!(check, Some((_, FileCheck::Reading { .. })));
-        let width = window.viewport_size().width.as_f32() / scale();
+        let width = crate::chrome::room(window).width.as_f32() / scale();
         // In a window this small the name of the file being read needs the place of its pencil and
         // copy (the menu of the line has both), and in the smallest that of its mark too: the amber
         // bar says the same.

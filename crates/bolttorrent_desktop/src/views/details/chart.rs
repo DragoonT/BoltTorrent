@@ -323,7 +323,7 @@ impl DetailsView {
         } else {
             sec(title, Some(switch), top, p)
         };
-        let low = window.viewport_size().height.as_f32() < LOW_WINDOW;
+        let low = crate::chrome::room(window).height.as_f32() < LOW_WINDOW;
         let ink = (meters::ink_soft(p), p.text);
         sec.child(chart_of(&past, span, ink, if low { LOW_H } else { BARS_H }, p)).into_any_element()
     }

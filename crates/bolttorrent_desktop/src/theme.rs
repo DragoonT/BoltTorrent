@@ -2153,6 +2153,10 @@ pub fn apply(
         t.radius = r(8.);
         t.radius_lg = r(16.);
         t.shadow = true;
+        #[cfg(target_os = "linux")]
+        {
+            t.window_radius = px(crate::chrome::RADIUS);
+        }
 
         let c = &mut t.colors;
         c.background = p.window_bg();
@@ -2163,7 +2167,8 @@ pub fn apply(
         c.caret = p.text;
         c.selection = p.k.opacity(0.35);
         c.overlay = p.smoke;
-        c.window_border = clear;
+        // Linux draws the frame of a window that lies free (`chrome::linux`).
+        c.window_border = if cfg!(target_os = "linux") { p.line_2 } else { clear };
 
         c.accent = p.raise_2;
         c.accent_foreground = p.text;

@@ -415,7 +415,7 @@ impl SettingsView {
         };
         // What a tab shows is said beside its name where two lines of it have the room: not in a
         // Mac's smallest window.
-        let room = window.viewport_size().width.as_f32() - 746. > 90. * ui::text_scale();
+        let room = crate::chrome::room(window).width.as_f32() - 746. > 90. * ui::text_scale();
         let mut list = list_box(p);
         for (i, &t) in rows.iter().enumerate() {
             let hidden = i >= n_shown;

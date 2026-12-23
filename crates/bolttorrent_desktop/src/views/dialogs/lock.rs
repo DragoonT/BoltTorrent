@@ -12,11 +12,11 @@ use gpui_kit::{
 
 use crate::{
     brand,
+    chrome::Corners as _,
     i18n::L,
     model::AppModel,
     theme,
     views::{
-        classic::caption_buttons,
         dialogs::{Btn, Size, btn, field_err, input_frame},
         session_ctl::{self, Held},
     },
@@ -239,7 +239,7 @@ impl Render for LockView {
                     .h_full()
                     .map(|d| crate::chrome::drag(d, window, cx)),
             )
-            .child(caption_buttons(&p, window.is_maximized()));
+            .child(crate::chrome::buttons(&p, window.is_maximized()));
         let page = div()
             .id("lock-screen")
             .absolute()
@@ -260,6 +260,7 @@ impl Render for LockView {
                 }
             }))
             .bg(p.window_bg())
+            .window_corners(window)
             .flex()
             .items_center()
             .justify_center()

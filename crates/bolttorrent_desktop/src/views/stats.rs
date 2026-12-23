@@ -824,7 +824,7 @@ impl Render for StatsView {
         } else {
             0.
         };
-        let room = window.viewport_size().width - px(side);
+        let room = crate::chrome::room(window).width - px(side);
         let pairs = room - px(24.) < wrap_at(150.) * 4. + px(30.);
         let figures = row().children(
             self.figures(&facts, &skin)

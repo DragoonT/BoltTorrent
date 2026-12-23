@@ -11,6 +11,12 @@ items into the signed update file. -->
 
 ## Next
 
+### New
+
+- On Linux the window has a frame like the ones around it: its buttons stand where your desktop keeps them, the title bar
+  moves the window, a double click on it maximises, the edges resize it. Where the desktop draws the frame itself
+  (Hyprland, sway), there is no second one.
+
 ### Fixed
 
 - “Add trackers from a list on the web” can be turned on before its address is typed. It used to refuse, and the box took

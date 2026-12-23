@@ -24,7 +24,8 @@ use gpui_kit::{
 
 use crate::theme::{KeyStop as _, TextFont as _};
 use crate::{
-    brand, chrome,
+    brand,
+    chrome::{self, Corners as _},
     i18n::{L, Lang, lang},
     layout::Panel,
     model::{AppModel, PaneTab, RaisePanel},
@@ -240,7 +241,7 @@ fn open_as(
     let model = state.model.clone();
     let offscreen = state.offscreen;
     let place = model.read(cx).prefs.layout.windows.get(panel).clone();
-    let (w, h) = default_size(panel);
+    let (w, h) = chrome::with_frame(default_size(panel));
     let (display_id, bounds) = place
         .bounds
         .filter(|_| !offscreen)
@@ -264,18 +265,23 @@ fn open_as(
             ..TitleBar::title_bar_options()
         }),
         window_min_size: Some(size(px(min_w), px(min_h))),
+        window_decorations: chrome::decorations(),
         ..TitleBar::window_options()
     };
     cx.global_mut::<Popouts>().opening.insert(panel);
     let opening = cx.open_window(options, move |window, cx| {
-        window.on_window_should_close(cx, move |_, cx| {
+        chrome::on_close(window, cx, move |_, cx| {
             cx.defer(move |cx| close(cx, panel));
             false
         });
         let view = cx.new(|cx| PopView::new(model, panel, offscreen, window, cx));
         let focus = view.read(cx).focus.clone();
         window.focus(&focus, cx);
-        cx.new(|cx| gpui_kit::base::Root::new(view, window, cx))
+        cx.new(|cx| {
+            let root = gpui_kit::base::Root::new(view, window, cx);
+            // Round corners (`chrome::Corners`): the root's own ground would fill them.
+            if cfg!(target_os = "linux") { root.bg(gpui_kit::transparent_black()) } else { root }
+        })
     });
     cx.spawn(async move |cx| {
         let opened = opening.await;
@@ -544,7 +550,7 @@ impl PopView {
                     24. + theme::fs(14.).as_f32() + 6. + w + count + 2.
                 })
                 .sum::<f32>();
-        let icons_only = need > window.viewport_size().width.as_f32();
+        let icons_only = need > chrome::room(window).width.as_f32();
         let mut strip = div()
             .flex_shrink_0()
             .h(px(classic::STRIP_H))
@@ -624,7 +630,7 @@ impl Render for PopView {
         };
         // The torrent's name goes before the words of the button in a narrow window: the tooltip
         // has them.
-        let words = window.viewport_size().width.as_f32() >= theme::fs(12.).as_f32() * 50. || sub.is_none();
+        let words = chrome::room(window).width.as_f32() >= theme::fs(12.).as_f32() * 50. || sub.is_none();
         let (back_hover, back_press, back_lit) = (p.raise_2, p.raise_3, p.text);
         let back = div()
             .id("pop-back")
@@ -650,8 +656,10 @@ impl Render for PopView {
                 "Закрыть это окно и показать панель в главном",
             )))
             .on_click(move |_, _, cx| cx.defer(move |cx| close(cx, panel)));
+        chrome::sync(false, window, cx);
         let bar = div()
             .id("pop-title")
+            .window_top(window)
             .h(px(crate::theme::Fit::DESIGN.classic_title))
             .flex_shrink_0()
             .flex()
@@ -691,7 +699,7 @@ impl Render for PopView {
                     })),
             )
             .child(back)
-            .child(classic::caption_buttons(&p, window.is_maximized()));
+            .child(chrome::buttons(&p, window.is_maximized()));
         let body = match panel {
             Panel::Stats => div()
                 .flex_1()
@@ -722,6 +730,7 @@ impl Render for PopView {
             .flex()
             .flex_col()
             .bg(p.window_bg())
+            .window_corners(window)
             .text_color(p.text)
             .text_font()
             // As in the main window: Statistics sets the figures of its columns itself, and its

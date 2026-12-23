@@ -31,7 +31,7 @@ use gpui_kit::{
 use crate::{
     api::{Backend, Kind, Source, ThemePref},
     appearance::Appearance,
-    chrome,
+    chrome::{self, Corners as _},
     i18n::L,
     keys,
     model::{AppModel, Gate, StartOptions, source_of},
@@ -290,7 +290,7 @@ impl AppView {
             window.focus(&back, cx);
         });
         // In a low window the tiles fold to one line.
-        let low = |window: &Window| window.viewport_size().height.as_f32() < theme::size::low_window();
+        let low = |window: &Window| chrome::room(window).height.as_f32() < theme::size::low_window();
         model.update(cx, |m, _| m.low = low(window));
         cx.observe_window_bounds(window, move |this: &mut Self, window, cx| {
             let low = low(window);
@@ -478,7 +478,7 @@ impl AppView {
             }
             theme::apply(cx, dark, want.1, mica, want.2, &want.3);
             // Bigger text in the smallest window of a Mac: the window takes the room for it.
-            let (now, min) = (window.viewport_size(), sz::window_min(want.3.text_scale()));
+            let (now, min) = (chrome::room(window), sz::window_min(want.3.text_scale()));
             if self.applied.as_ref().is_some_and(|a| a.3.text_size < want.3.text_size)
                 && (now.width < px(min.0) || now.height < px(min.1))
                 && theme::on_mac()
@@ -506,8 +506,8 @@ impl AppView {
         match Over::of(m) {
             Over::Window => {
                 let left = crate::views::drop_halves::is_left(
-                    window.mouse_position().x,
-                    window.viewport_size().width,
+                    chrome::inside(window.mouse_position(), window).x,
+                    chrome::room(window).width,
                 );
                 self.model.update(cx, |m, cx| drag.drop_on(left, m, cx));
                 return;
@@ -547,8 +547,8 @@ impl AppView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let x = ev.event.position.x;
-        let left = crate::views::drop_halves::is_left(x, window.viewport_size().width);
+        let x = chrome::inside(ev.event.position, window).x;
+        let left = crate::views::drop_halves::is_left(x, chrome::room(window).width);
         let paths = ev.drag(cx);
         let news = self.dropping.over(paths, left);
         if news {
@@ -611,7 +611,7 @@ impl AppView {
         let show_side = m.column_shown();
         let left = tl.inspector == InspectorDock::Left;
         let hero = tl.hero && !tl.tiles_of(m.mode).is_empty();
-        let vw = window.viewport_size().width.as_f32();
+        let vw = chrome::room(window).width.as_f32();
         let side_w = tl.inspector_width(vw, LIST_MIN);
         // The list and the inspector are cached views: a frame asked for by something else (the
         // tiles' figures ticking, a hover in another region) reuses their last paint instead of
@@ -688,7 +688,7 @@ impl AppView {
                     } else {
                         (b.right() - x).as_f32() - 12. - 6.
                     };
-                    let room = window.viewport_size().width.as_f32() - LIST_MIN;
+                    let room = chrome::room(window).width.as_f32() - LIST_MIN;
                     let w = want.clamp(INSPECTOR_MIN, INSPECTOR_MAX.min(room).max(INSPECTOR_MIN));
                     model.update(cx, |m, cx| {
                         if m.prefs.layout.tablo.inspector_w != Some(w) {
@@ -865,6 +865,7 @@ impl Render for AppView {
                 }))
             });
         let left_window = cx.weak_entity();
+        chrome::sync(true, window, cx);
         div()
             .id("app")
             .key_context(WINDOW)
@@ -876,6 +877,7 @@ impl Render for AppView {
             .flex()
             .flex_col()
             .bg(p.window_bg())
+            .window_corners(window)
             .text_color(p.text)
             .text_font()
             // No tabular figures here: they widen Inter's hyphen. Elements that show live numbers
@@ -1218,7 +1220,7 @@ pub fn run(backend: Arc<dyn Backend>, mut o: RunOptions) -> i32 {
 
             // Size and display are chosen together: with several monitors of different scale
             // GPUI throws a size away that does not belong to the display the window opens on.
-            let (w, h) = o.size;
+            let (w, h) = chrome::with_frame(o.size);
             let (min_w, min_h) = sz::window_min(o.prefs.appearance.text_scale());
             // The real window opens where it was last time, as big, maximised if it was, on
             // the display it was on (`AppView::placement_changed`). A display that is gone, or
@@ -1279,6 +1281,7 @@ pub fn run(backend: Arc<dyn Backend>, mut o: RunOptions) -> i32 {
                     ..TitleBar::title_bar_options()
                 }),
                 window_min_size: Some(size(px(min_w), px(min_h))),
+                window_decorations: chrome::decorations(),
                 ..base
             };
             let (prefs, prefs_path, start) = (o.prefs, o.prefs_path, o.start.clone());
@@ -1301,7 +1304,9 @@ pub fn run(backend: Arc<dyn Backend>, mut o: RunOptions) -> i32 {
                 window.focus(&focus, cx);
                 cx.new(|cx| {
                     let root = gpui_kit::base::Root::new(view, window, cx);
-                    if mica {
+                    // `AppView` paints the ground itself. On Linux its corners are round, and the
+                    // root's own ground would fill them.
+                    if mica || cfg!(target_os = "linux") {
                         root.bg(gpui_kit::transparent_black())
                     } else {
                         root
@@ -1338,7 +1343,7 @@ pub fn run(backend: Arc<dyn Backend>, mut o: RunOptions) -> i32 {
                     let main_target = opened
                         .update(cx, |_, window, cx| {
                             if !o.offscreen {
-                                window.on_window_should_close(cx, move |window, cx| {
+                                chrome::on_close(window, cx, move |window, cx| {
                                     let tray_active = cx
                                         .try_global::<tray::Tray>()
                                         .is_some_and(tray::Tray::active);

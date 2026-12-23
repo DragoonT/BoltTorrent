@@ -809,7 +809,7 @@ impl DetailsView {
     /// How much room the column has: its width less the panel's hairlines and padding.
     pub(super) fn measure_room(&mut self, window: &Window, cx: &Context<Self>) {
         let column = self.model.read(cx).prefs.layout.tablo.inspector_width(
-            window.viewport_size().width.as_f32(),
+            crate::chrome::room(window).width.as_f32(),
             crate::layout::LIST_MIN,
         );
         self.room = Some(column - 2. - 32.);

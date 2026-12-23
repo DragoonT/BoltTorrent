@@ -21,7 +21,8 @@
 //! icon is 16 px at one place and 17 at the next).
 //!
 //! The window caption buttons (minimise, maximise, close) are not part of the set: they stay
-//! Segoe Fluent glyphs like every Windows 11 window (`theme::caption_icon`).
+//! Segoe Fluent glyphs like every Windows 11 window (`theme::caption_icon`); Linux has its own four
+//! (`chrome::linux`).
 
 use std::borrow::Cow;
 
@@ -81,6 +82,10 @@ impl AssetSource for Assets {
             return Ok(Some(Cow::Borrowed(bytes)));
         }
         if let Some((_, bytes)) = crate::brand::FILES.iter().find(|(p, _)| *p == path) {
+            return Ok(Some(Cow::Borrowed(bytes)));
+        }
+        #[cfg(target_os = "linux")]
+        if let Some((_, bytes)) = crate::chrome::FILES.iter().find(|(p, _)| *p == path) {
             return Ok(Some(Cow::Borrowed(bytes)));
         }
         gpui_kit::assets::AllAssets.load(path)

@@ -111,6 +111,9 @@ mod polish_settings;
 mod polish_fix_window;
 /// Issue #46: files from links.
 mod links;
+/// The window's frame on Linux, and its way into the tray.
+#[cfg(target_os = "linux")]
+mod linux;
 
 /// The text boxes made so far, in the order they were made.
 #[derive(Clone, Default)]

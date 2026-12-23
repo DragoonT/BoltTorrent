@@ -651,7 +651,7 @@ impl Render for HealthView {
             })
         });
 
-        let card = WIDTH.min(window.viewport_size().width.as_f32() - 2. * super::DIALOG_EDGE);
+        let card = WIDTH.min(crate::chrome::room(window).width.as_f32() - 2. * super::DIALOG_EDGE);
         let right = card - 2. - 2. * 24. - CHECKS_W - COLUMNS_GAP;
         let mut running = Vec::new();
         let body = match health {
