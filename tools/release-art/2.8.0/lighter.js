@@ -4,13 +4,13 @@
 // into its megabytes, a piece for each, and those nobody needed fall out. Beats (a round of 11 s; a tick every second at .25, in 2.7 and in 2.8 the same):
 //  0.25, 1.25, 2.25  2.7: every row lights, and the list as a whole is squeezed into the next column, 29% of a core
 //  3.00 the sign turns to 2.8: the rows close, the window is cut into 119 pieces (3.35)
-//  3.45 33 of them fall out, 3.95 the others come down into the gaps, 86 are left (the move of this film)                      4.5 still
+//  3.45 31 of them fall out, 3.95 the others come down into the gaps, 88 are left (the move of this film)                      4.5 still
 //  4.65 they close up and the window rises out of them, its rows open again
 //  5.25, 6.25, 7.25, 8.25  2.8: only the number that changed lights and goes over, 8%                                       still between them
 //  8.95 the sign turns back, the chart of 2.7 stands up again, 9.25 and 10.25 its whole list lights
 {
   // docs/internal/round39-2.8/size.md and speed.md. exe and setup in MB, cpu: how much of one processor core the list of 3,170 torrents takes at rest
-  const OLD = { exe: 119, setup: 65, cpu: 29 }, NEW = { exe: 86, setup: 49, cpu: 8 };
+  const OLD = { exe: 119, setup: 65, cpu: 29 }, NEW = { exe: 88, setup: 50, cpu: 8 };
   const D = 11, CUT = 3, FALL = 3.45, DROP = 3.95, WHOLE = 4.65, HOME = 8.95, TK = .25, NR_ = PHONE ? 3 : 4, HEAD = 38, LW_ = PHONE ? U : 424, LH_ = NR_ * RH, CX_ = PHONE ? 0 : LW_ + 22, CW_ = U - CX_, CY_ = PHONE ? HEAD + LH_ + 18 : 0, CB = PHONE ? CY_ + HEAD + 92 : HEAD + LH_, FULL = PHONE ? 92 : LH_ - 8, TOP_ = 34, H = CB + (PHONE ? 1 : 1);
   const NC_ = PHONE ? 18 : 15, STEP = CW_ / NC_, BW_ = STEP - (PHONE ? 4 : 4.4), up = v => v / TOP_ * FULL, high = k => OLD.cpu + 1.6 * Math.sin(2.1 * (((k % D) + D) % D)), low_ = k => NEW.cpu + .7 * Math.sin(1.9 * k);
   const ROWS = [["Blender Open Movies 4K", "sent 230 GB", ["639", "652", "648"]], ["Arch Linux 2026.12.01", "sent 14.2 GB", ["214", "208"]], ["Sintel 4K", "sent 3.1 GB", ["87", "93", "90"]], ["Tears of Steel", "sent 41.7 GB", ["402", "411"]]], WHICH = PHONE ? [0, 2, 1, 0, 0, 0, 2, 1, 0, 2, 2] : [0, 2, 1, 0, 0, 0, 2, 1, 3, 3, 3];
@@ -20,7 +20,7 @@
   const COLS = 17, N0 = OLD.exe, OUT_ = OLD.exe - NEW.exe, RWS = Math.ceil(N0 / COLS), pieces = []; for (let c = 0; c < COLS; c++) { const n = Math.floor(N0 / COLS) + (c < N0 % COLS ? 1 : 0), h = Math.floor(OUT_ / COLS) + ((c * 5) % COLS < OUT_ % COLS ? 1 : 0), gone = new Set(); let q = 0; while (gone.size < Math.min(h, n)) gone.add(Math.floor(hash(c * 13 + 7 * ++q) * n)); let below = 0; for (let r = 0; r < n; r++) { const lost = gone.has(r); pieces.push({ c, r, lost, below, at: FALL + .42 * hash(c * 3.1 + r * 7.7) }); if (lost) below++; } }
   const left = Math.max(...pieces.filter(p => !p.lost).map(p => p.r - p.below)) + 1, base_ = Math.floor(NEW.exe / COLS), lows = pieces.filter(p => p.lost).map(p => p.at).sort((a, b) => a - b), mbs = [[String(OLD.exe)], ...[.25, .5, .75].map(q => [lows[Math.floor(OUT_ * q)] + .02, String(OLD.exe - Math.round(OUT_ * q))]), [lows[OUT_ - 1] + .06, String(NEW.exe)], [HOME + .05, String(OLD.exe)]];
   const tint = NIGHT ? C.up : "#dedcd4";
-  inner({ title: "A list of torrents and the column of the processor beside it. In version 2.7 the whole list lights up every second and runs over into the column, 29% of a core. The window comes apart into its 119 megabytes, 33 of them fall out, and it closes again as version 2.8. Now only the number that changed lights up, and the column is 8% high.", h: H, dur: D, calm: 8.05, rest: true, draw(g, t, w) {
+  inner({ title: "A list of torrents and the column of the processor beside it. In version 2.7 the whole list lights up every second and runs over into the column, 29% of a core. The window comes apart into its 119 megabytes, 31 of them fall out, and it closes again as version 2.8. Now only the number that changed lights up, and the column is 8% high.", h: H, dur: D, calm: 8.05, rest: true, draw(g, t, w) {
     const cut = io(t, CUT + .1, CUT + .34) * (1 - io(t, WHOLE, WHOLE + .2)), flatRow = 1 - io(t, CUT, CUT + .17) + spring(t - WHOLE - .16, 2.4, .8), open_ = spring(t - WHOLE - .1, 2.2, .74);
     heads(g, t); if (cut > .002) apart(g, t, cut); else { const full = t < CUT + .2 || t > WHOLE + .1 ? 1 : 0, h = t > WHOLE - .01 && t < WHOLE + 2 ? lerp(base_ / RWS * LH_, LH_, open_) : LH_; card(g, 0, HEAD + LH_ - h, LW_, h, 15, C.card); list_(g, t, h, clamp(flatRow, 0, 1.04)); }
     chart(g, t); fallen(g, t, cut); for (let k = 0; k < D; k++) if (k !== 3 && k !== 4) over(g, t, k);

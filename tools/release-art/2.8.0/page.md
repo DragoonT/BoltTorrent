@@ -75,8 +75,8 @@ The page you open in a browser looks like the program now, in the colours of you
 
 <div align="right">
 
-{{open lighter | A lighter program. 86 MB where it was 119 | The window breaks into 119 megabytes, 33 fall out, and 86 close up. In 2.7 the whole list lights up every second, in 2.8 one number, and the processor's columns sink from 29 to 8 percent.}}
-On Windows the installer went from 65 to 49 MB. A window in which nothing happens takes about a third of the processor time it took, and next to none in the tray. Our list of 3,170 torrents took about a quarter of a processor core at rest, and takes 6 to 10 % of one now.
+{{open lighter | A lighter program. 88 MB where it was 119 | The window breaks into 119 megabytes, 31 fall out, and 88 close up. In 2.7 the whole list lights up every second, in 2.8 one number, and the processor's columns sink from 29 to 8 percent.}}
+On Windows the installer went from 65 to 50 MB. A window in which nothing happens takes about a third of the processor time it took, and next to none in the tray. Our list of 3,170 torrents took about a quarter of a processor core at rest, and takes 6 to 10 % of one now.
 
 {{shut}}
 {{open vpn | The right VPN on Linux. It asks before it seeds through another | The tag tun0 drops from the VPN at home and is caught by the one at work. A gate shuts, seeding stops and asks. The VPN at home is back, takes the tag, and seeding goes on.}}
