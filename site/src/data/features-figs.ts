@@ -77,7 +77,7 @@ export const lines: Record<string, Line> = {
   'Import and export of rules in qBittorrent’s format': { see: [['rules', '.rf-list > :nth-child(n+4)']] },
   'Filters in the list such as size:>1gb, ratio:<1, added:<7d and tag:linux': { see: [['tablo', '.a-search']], more: 'search find query' },
 
-  'BitTorrent v2 and hybrid torrents': { see: [['gate', '.gt-chip']], more: 'bep 52 btmh merkle' },
+  'BitTorrent v2 and hybrid torrents': { more: 'bep 52 btmh merkle' },
   'DHT, peer exchange, local peer discovery, uTP, UPnP and NAT-PMP': { see: [['classic', '.c-status > :nth-child(5)']], more: 'pex lsd port forwarding router' },
   'Protocol encryption: prefer, require, allow or off': { more: 'mse pe obfuscation' },
   'Web seeds and HTTP seeds': { see: [['classic', '.c-strip > :nth-child(5)']], more: 'bep 17 19 sources' },
