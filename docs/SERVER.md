@@ -15,10 +15,11 @@ manage it from a browser, from VueTorrent or a phone app, and Sonarr, Radarr and
 
 The image is `ghcr.io/piwqust/bolttorrent`, for x86-64 and 64-bit ARM.
 
-1. Make a folder for it and save [compose.yaml](../docker/compose.yaml) there.
+1. Make a folder for it. The example [compose.yaml](../docker/compose.yaml) goes there, and its comments say what to change.
 2. In that folder:
 
    ```sh
+   curl -fLO https://raw.githubusercontent.com/Piwqust/BoltTorrent/main/docker/compose.yaml
    mkdir -p config downloads
    docker compose up -d
    docker compose logs bolttorrent

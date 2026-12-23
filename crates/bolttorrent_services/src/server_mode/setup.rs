@@ -62,7 +62,7 @@ pub fn read_password_file(path: &Path) -> anyhow::Result<String> {
     // What `>` and Set-Content of Windows PowerShell write.
     let text = match bytes.as_slice() {
         [0xff, 0xfe, rest @ ..] => {
-            let units: Vec<u16> = rest.chunks_exact(2).map(|b| u16::from_le_bytes([b[0], b[1]])).collect();
+            let units: Vec<u16> = rest.as_chunks::<2>().0.iter().map(|b| u16::from_le_bytes(*b)).collect();
             String::from_utf16(&units).ok()
         }
         _ => String::from_utf8(bytes).ok(),
