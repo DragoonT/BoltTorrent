@@ -198,6 +198,68 @@ pub(crate) fn is_sparse(meta: &std::fs::Metadata) -> bool {
     }
 }
 
+/// The first byte of the file from `from` on that its drive has room for. What is before it was never
+/// written and reads as zeros, so nobody needs to read it: there may be gigabytes. None: there is
+/// nothing more up to `to`. A drive that knows no holes says `from`.
+pub(crate) fn next_written(file: &File, from: u64, to: u64) -> Option<u64> {
+    if from >= to {
+        return None;
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::io::AsRawHandle as _;
+        use windows_sys::Win32::{
+            Foundation::{ERROR_MORE_DATA, GetLastError},
+            System::{
+                IO::DeviceIoControl,
+                Ioctl::{FILE_ALLOCATED_RANGE_BUFFER, FSCTL_QUERY_ALLOCATED_RANGES},
+            },
+        };
+        let (Ok(offset), Ok(length)) = (i64::try_from(from), i64::try_from(to - from)) else {
+            return Some(from);
+        };
+        let size = std::mem::size_of::<FILE_ALLOCATED_RANGE_BUFFER>() as u32;
+        let asked = FILE_ALLOCATED_RANGE_BUFFER { FileOffset: offset, Length: length };
+        let mut first = FILE_ALLOCATED_RANGE_BUFFER::default();
+        let mut got = 0;
+        // SAFETY: the handle is live; both buffers have the size given and live through the call.
+        let done = unsafe {
+            DeviceIoControl(
+                file.as_raw_handle(),
+                FSCTL_QUERY_ALLOCATED_RANGES,
+                (&raw const asked).cast(),
+                size,
+                (&raw mut first).cast(),
+                size,
+                &mut got,
+                std::ptr::null_mut(),
+            )
+        } != 0;
+        // There are more of them than the one asked for.
+        // SAFETY: only reads the thread's last error.
+        let done = done || unsafe { GetLastError() } == ERROR_MORE_DATA;
+        match (done, got) {
+            (true, 0) => None,
+            (true, _) => Some(from.max(u64::try_from(first.FileOffset).unwrap_or(from))),
+            _ => Some(from),
+        }
+    }
+    #[cfg(unix)]
+    {
+        use std::os::fd::AsRawFd as _;
+        let Ok(offset) = libc::off_t::try_from(from) else { return Some(from) };
+        // SAFETY: the descriptor is live. It moves the place reads go on from, which the caller sets.
+        let at = unsafe { libc::lseek(file.as_raw_fd(), offset, libc::SEEK_DATA) };
+        if at >= 0 {
+            return u64::try_from(at).ok().filter(|at| *at < to);
+        }
+        match std::io::Error::last_os_error().raw_os_error() {
+            Some(libc::ENXIO) => None,
+            _ => Some(from),
+        }
+    }
+}
+
 /// How a file of `length` lies under a name.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) enum Lies {

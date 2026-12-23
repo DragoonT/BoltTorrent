@@ -157,7 +157,8 @@ impl Shared {
                 self.file_checks.forget(&seed.info_hash);
             }
             if check_done && read {
-                telemetry.record_event(EventKind::CheckDone, Some(seed), "File check complete");
+                let text = check_text(handle.unproven_pieces());
+                telemetry.record_event(EventKind::CheckDone, Some(seed), &text);
                 self.journal_checked(&seed.info_hash, &stats);
             }
             if new_error {
@@ -334,6 +335,21 @@ impl Shared {
             tracing::warn!("{e:#}");
         }
     }
+}
+
+/// What a check that is over is told as. `unproven`: how many pieces are all that is missing and
+/// could not be hashed, for want of the bytes of files left out (issue #54).
+fn check_text(unproven: u32) -> String {
+    let done = "File check complete";
+    if unproven == 0 {
+        return done.to_owned();
+    }
+    // No ": " in it: the window translates it link by link.
+    format!(
+        "{done}. Everything that could be checked is fine. Pieces that could not be checked {unproven}, \
+         because they also hold bytes of files that are not downloaded and not on the disk. They will \
+         be downloaded again. If you know that your files are whole, choose \"Mark as complete\""
+    )
 }
 
 /// Something of its chosen files is missing: a finished one is so no more, and one whose files are

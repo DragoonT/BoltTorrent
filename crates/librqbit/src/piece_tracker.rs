@@ -375,13 +375,22 @@ impl PieceTracker {
         self.chunks.claims_failed(|piece| inflight.contains_key(&piece));
     }
 
-    /// BoltTorrent (issue #54): see [`ChunkTracker::doubt_borders`].
-    pub(crate) fn doubt_borders(
+    /// BoltTorrent (issue #54): see [`ChunkTracker::retain_borders`].
+    pub(crate) fn retain_borders(
         &mut self,
         file_infos: &FileInfos,
-        all: bool,
-    ) -> Option<crate::chunk_tracker::Vouched> {
-        self.chunks.doubt_borders(file_infos, all)
+        keep: &crate::chunk_tracker::Vouched,
+    ) -> bool {
+        self.chunks.retain_borders(file_infos, keep)
+    }
+
+    /// BoltTorrent (issue #54): see [`ChunkTracker::note_part_sums`].
+    pub(crate) fn note_part_sums(
+        &mut self,
+        piece: ValidPieceIndex,
+        sums: std::collections::BTreeMap<usize, librqbit_core::Id20>,
+    ) {
+        self.chunks.note_part_sums(piece, sums);
     }
 
     /// BoltTorrent (issue #42): a check of chosen files is about to read this piece. Whether it

@@ -249,7 +249,7 @@ impl JsonSessionPersistenceStore {
                 self.finish_flushes_of(t.info_hash).await;
                 let bitv = self.bitv_filename(&t.info_hash);
                 let _ = tokio::fs::remove_file(part_filename(&bitv)).await;
-                let _ = tokio::fs::remove_file(borders_filename(&bitv)).await;
+                forget_claims(&borders_filename(&bitv)).await;
                 files.push(bitv);
             }
             for tf in files {
@@ -267,6 +267,24 @@ impl JsonSessionPersistenceStore {
         }
 
         Ok(())
+    }
+}
+
+/// The bitfield goes, and what it claimed of border pieces with it. The sums of their parts are the
+/// torrent's own, and stay (BoltTorrent, issue #54).
+async fn forget_claims(borders: &std::path::Path) {
+    let Ok(bytes) = tokio::fs::read(borders).await else { return };
+    let mut saved: SavedBorders = serde_json::from_slice(&bytes).unwrap_or_default();
+    if saved.lacking.is_empty() && !saved.is_empty() {
+        return;
+    }
+    saved.doubt();
+    let kept = match (saved.is_empty(), serde_json::to_vec(&saved)) {
+        (false, Ok(bytes)) => write_whole(borders, &bytes),
+        _ => remove_if_there(borders),
+    };
+    if let Err(e) = kept {
+        warn!("error forgetting border pieces: {e:#}");
     }
 }
 
@@ -303,7 +321,7 @@ impl BitVFactory for JsonSessionPersistenceStore {
         let filename = self.bitv_filename(&h);
         self.finish_flushes_of(h).await;
         let part = tokio::fs::remove_file(part_filename(&filename)).await;
-        let _ = tokio::fs::remove_file(borders_filename(&filename)).await;
+        forget_claims(&borders_filename(&filename)).await;
         match tokio::fs::remove_file(&filename).await {
             // The torrent had the other file.
             Err(e) if e.kind() == std::io::ErrorKind::NotFound && part.is_ok() => Ok(()),

@@ -152,6 +152,19 @@ impl TorrentStorage for DiskStorage {
         self.read(file_id, |file| file.pread_exact(at, buf))
     }
 
+    fn pread_exact_aside(&self, file_id: usize, offset: u64, buf: &mut [u8]) -> anyhow::Result<()> {
+        if buf.is_empty() {
+            return Ok(());
+        }
+        let at = self.layout.place_in_file(file_id, offset, buf.len())?;
+        // Held for the read: nobody takes the file away or renames it meanwhile.
+        match &*self.slot(file_id)?.read() {
+            Slot::Open { file, .. } => file.pread_exact(at, buf),
+            Slot::Shut => self.layout.open_for_reading(file_id)?.pread_exact(at, buf),
+            Slot::Gone => bail!("the file is closed"),
+        }
+    }
+
     fn pwrite_all(&self, file_id: usize, offset: u64, buf: &[u8]) -> anyhow::Result<()> {
         if buf.is_empty() {
             return Ok(());

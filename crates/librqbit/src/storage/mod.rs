@@ -145,6 +145,13 @@ pub trait TorrentStorage: Send + Sync {
     /// read buf.len() bytes into buf at offset.
     fn pread_exact(&self, file_id: usize, offset: u64, buf: &mut [u8]) -> anyhow::Result<()>;
 
+    /// BoltTorrent (issue #54): `pread_exact` for a read nobody asked for. A storage that opens its
+    /// files with the first read leaves none open for this one: a list of thousands that nobody
+    /// downloads from has no file open, and its folders can be renamed.
+    fn pread_exact_aside(&self, file_id: usize, offset: u64, buf: &mut [u8]) -> anyhow::Result<()> {
+        self.pread_exact(file_id, offset, buf)
+    }
+
     /// Given a file_id (which you can get more info from in init_storage() through torrent info)
     /// write buf.len() bytes into the file at offset.
     fn pwrite_all(&self, file_id: usize, offset: u64, buf: &[u8]) -> anyhow::Result<()>;
@@ -260,6 +267,10 @@ pub fn regular_file_length(path: &Path) -> anyhow::Result<Option<u64>> {
 impl<U: TorrentStorage + ?Sized> TorrentStorage for Box<U> {
     fn pread_exact(&self, file_id: usize, offset: u64, buf: &mut [u8]) -> anyhow::Result<()> {
         (**self).pread_exact(file_id, offset, buf)
+    }
+
+    fn pread_exact_aside(&self, file_id: usize, offset: u64, buf: &mut [u8]) -> anyhow::Result<()> {
+        (**self).pread_exact_aside(file_id, offset, buf)
     }
 
     fn pwrite_all(&self, file_id: usize, offset: u64, buf: &[u8]) -> anyhow::Result<()> {

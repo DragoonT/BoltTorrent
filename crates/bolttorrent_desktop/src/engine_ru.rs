@@ -377,6 +377,11 @@ const SAYS: &[(&str, &str)] = &[
         "Parts of {} files that are not downloaded were found in the folder .unwanted, pieces that need no download {}",
         "Части файлов, которые не качаются, нашлись в папке .unwanted. Таких файлов {}, кусков качать не нужно {}",
     ),
+    // A check that could not hash the pieces chosen files share with files that are gone.
+    (
+        "File check complete. Everything that could be checked is fine. Pieces that could not be checked {}, because they also hold bytes of files that are not downloaded and not on the disk. They will be downloaded again. If you know that your files are whole, choose \"Mark as complete\"",
+        "Файлы проверены. Всё, что можно было проверить, в порядке. Не удалось проверить кусков {}, потому что в них есть и байты файлов, которые не качаются и которых нет на диске. Эти куски скачаются заново. Если вы знаете, что ваши файлы целые, выберите «Отметить завершённой»",
+    ),
     (
         "The files are not in {}. Put them back and check again, choose the folder they are in, or download them again",
         "Файлов нет в {}. Верните их и проверьте снова, укажите папку, где они лежат, или скачайте их заново",

@@ -85,7 +85,7 @@ pub(in crate::engine) fn is_whole(side: &Path, kept: &KeptEnds) -> bool {
 }
 
 /// Copies what is kept of `from` into a new small file `side`, on the drive before it takes the
-/// name. `length` is the file's in the torrent: an unfinished one may be shorter, and what it
+/// name. One of that name was left by a deletion that was cut off: the list knows of none here. `length` is the file's in the torrent: an unfinished one may be shorter, and what it
 /// does not have was never downloaded.
 pub(in crate::engine) fn write_side(
     from: &Path,
@@ -99,12 +99,9 @@ pub(in crate::engine) fn write_side(
     let written = (|| {
         let dir = side.parent().context("bug: no parent")?;
         std::fs::create_dir_all(dir)?;
-        // Left by a deletion that was cut off: nobody reads them, the list knows of none here.
-        for old in [side, &unfinished] {
-            match std::fs::remove_file(old) {
-                Err(e) if !paths::is_absent(&e) => return Err(e.into()),
-                _ => {}
-            }
+        match std::fs::remove_file(&unfinished) {
+            Err(e) if !paths::is_absent(&e) => return Err(e.into()),
+            _ => {}
         }
         let mut src = File::open(from)?;
         let has = src.metadata()?.len();
@@ -123,8 +120,7 @@ pub(in crate::engine) fn write_side(
         dst.flush()?;
         dst.sync_all()?;
         drop(dst);
-        disk::rename_noreplace(&unfinished, side)?;
-        anyhow::Ok(())
+        disk::put_in_place(&unfinished, side, from)
     })();
     if let Err(e) = written {
         let _ = std::fs::remove_file(&unfinished);

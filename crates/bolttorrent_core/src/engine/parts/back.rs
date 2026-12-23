@@ -13,9 +13,12 @@ use librqbit::KeptEnds;
 
 use super::{
     super::{Shared, drop_files, paths, torrent_handle},
-    has_only_ends, sweep,
+    has_only_ends, is_hollow, sweep,
 };
 use crate::{disk, file_found::FilesCheckEnd, store::Kind};
+
+/// A file longer than this is read only when it takes next to no room.
+const MAX_READ: u64 = 64 * 1024 * 1024;
 
 /// A file to make: its small file, its own place, its length.
 struct Wanted {
@@ -40,9 +43,11 @@ fn build(
         let is_whole = drop_files::is_kept_whole(&f.part, &f.ends);
         if let Some(there) = there {
             // Made here before a crash, or a file somebody put there: that one may have more.
+            // One that is too large to be read while a command waits is taken for such.
             check |= !(is_whole
                 && drop_files::is_same_file(&there, &f.part, &f.ends, f.length)
-                && has_only_ends(&there, &f.ends, f.length, u64::MAX));
+                && (f.length <= MAX_READ || is_hollow(&there, &f.ends))
+                && has_only_ends(&there, &f.ends, f.length, &|| false));
         } else if is_whole {
             let to = if ext && f.ends.stored() < f.length {
                 disk::with_incomplete_ext(&f.own, &endings.now)

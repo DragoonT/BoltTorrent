@@ -163,9 +163,9 @@ async fn started_again(engine: &Engine, cfg: &bolttorrent_core::Config) -> Engin
 }
 
 /// The parts are gone, as in most of the reporter's torrents. It was complete in qBittorrent and is
-/// complete here: nobody is told of the two pieces, the tracker hears that nothing is left, a
-/// restart and a check of every file change nothing. When somebody has them they come, and not a
-/// byte of the chosen files is written.
+/// complete here: nobody is told of the two pieces, the tracker hears that nothing is left, and a
+/// restart changes nothing. When somebody has them they come, and not a byte of the chosen files is
+/// written.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn without_the_parts_it_is_complete_and_takes_them_from_whoever_has_them() {
     init_logs();
@@ -176,11 +176,9 @@ async fn without_the_parts_it_is_complete_and_takes_them_from_whoever_has_them()
     let cfg = test_config(tmp.path());
     let mut engine = started(&cfg).await;
     let hash = engine.add_request(qb.request()).await.unwrap();
-    for round in 0..3 {
-        match round {
-            1 => engine = started_again(&engine, &cfg).await,
-            2 => engine.recheck(&hash).await.unwrap(),
-            _ => {}
+    for round in 0..2 {
+        if round == 1 {
+            engine = started_again(&engine, &cfg).await;
         }
         seeding(&engine, &hash).await;
         let r = row(&engine, &hash);
@@ -207,6 +205,68 @@ async fn without_the_parts_it_is_complete_and_takes_them_from_whoever_has_them()
     source.stop().await;
 }
 
+/// What the newest check is told as.
+fn last_check(engine: &Engine) -> Option<String> {
+    let events = engine.events();
+    let check = events.iter().find(|e| e.kind == EventKind::CheckDone)?;
+    Some(check.text.clone())
+}
+
+/// Every file is read because the user asks for it, and nobody can tell whether the two parts of the
+/// chosen files are right: the torrent is not called complete then, and the event says why. They were
+/// right, so the pieces come and nothing is written over them. Once a piece was whole here its parts are
+/// known for good: with the other file gone again, a check of every file finds the torrent complete.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_check_says_what_it_cannot_know() {
+    init_logs();
+    let tmp = tempfile::tempdir().unwrap();
+    let tracker = FakeTracker::start().await;
+    let qb = Qb::new(tmp.path(), &tracker).await;
+    let cfg = test_config(tmp.path());
+    let engine = started(&cfg).await;
+    let hash = engine.add_request(qb.request()).await.unwrap();
+    seeding(&engine, &hash).await;
+    engine.recheck(&hash).await.unwrap();
+    wait_until("the check is told of", 60, || {
+        last_check(&engine).is_some_and(|text| text.contains("could not be checked 2, because"))
+    })
+    .await;
+    // The rows are published after the event.
+    wait_until("the list says so", 10, || !row(&engine, &hash).finished).await;
+    let r = row(&engine, &hash);
+    assert_eq!(r.selected_bytes - r.progress_bytes, (40_000 - 2 * PIECE + 6 * PIECE - 90_000) as u64);
+    assert_eq!(map(&engine, &hash).await, [0, 1, 6, 7, 8, 9]);
+
+    let source = qb.pack.served(&tracker).await;
+    seeding(&engine, &hash).await;
+    assert_eq!(map(&engine, &hash).await, [0, 1, 2, 5, 6, 7, 8, 9]);
+    // Their times say nothing here: finished a second time, they get the mark of the web.
+    for name in ["a.bin", "c.bin"] {
+        assert!(std::fs::read(qb.folder.join(name)).unwrap() == qb.pack.original(name), "{name}");
+    }
+    assert_eq!(std::fs::read(qb.folder.join("b.bin")).unwrap(), qb.ends_of_b());
+    source.stop().await;
+    let id: librqbit::Id20 = hash.parse().unwrap();
+    let sums = cfg.data_dir.clone().unwrap().join("session-intake").join(format!("{id:?}.border"));
+    wait_until("the sums of both pieces are saved", 60, || {
+        let saved = std::fs::read_to_string(&sums).unwrap_or_default();
+        saved.contains("\"2\":{") && saved.contains("\"5\":{")
+    })
+    .await;
+
+    engine.shutdown().await;
+    std::fs::remove_file(qb.folder.join("b.bin")).unwrap();
+    let engine = started(&cfg).await;
+    seeding(&engine, &hash).await;
+    let before = engine.events().len();
+    engine.recheck(&hash).await.unwrap();
+    wait_until("checked again", 60, || engine.events().len() > before).await;
+    assert_eq!(last_check(&engine).unwrap(), "File check complete");
+    seeding(&engine, &hash).await;
+    assert_eq!(map(&engine, &hash).await, [0, 1, 6, 7, 8, 9]);
+    engine.shutdown().await;
+}
+
 /// A chosen file that really is damaged: the torrent is not complete, whatever is known of its
 /// borders, and what it lacks is downloaded.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
@@ -225,12 +285,13 @@ async fn a_damaged_chosen_file_is_found_and_mended() {
     let hash = engine.add_request(qb.request()).await.unwrap();
     wait_until("checked", 60, || {
         let r = row(&engine, &hash);
-        engine.files(&hash).unwrap()[0].have_bytes == 40_000 && !r.finished && r.progress_bytes > 0
+        engine.files(&hash).unwrap()[0].have_bytes == 2 * PIECE as u64 && !r.finished
     })
     .await;
     assert_eq!(map(&engine, &hash).await, [0, 1, 7, 8, 9]);
     let r = row(&engine, &hash);
-    assert_eq!(r.selected_bytes - r.progress_bytes, (7 * PIECE - 90_000) as u64);
+    // Every file was read, and nobody knows either of the two parts to be right.
+    assert_eq!(r.selected_bytes - r.progress_bytes, (40_000 - 2 * PIECE + 7 * PIECE - 90_000) as u64);
     let source = qb.pack.served(&tracker).await;
     seeding(&engine, &hash).await;
     for name in ["a.bin", "c.bin"] {

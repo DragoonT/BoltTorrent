@@ -287,6 +287,36 @@ impl Shared {
         Ok(None)
     }
 
+    /// Which of `places`, files of a download by their index and the path each has or would have,
+    /// are no other torrent's (`used_elsewhere`). What cannot be told is not free.
+    pub(super) fn free_among(
+        &self,
+        seed: &Seed,
+        meta: &Metainfo,
+        places: impl Iterator<Item = (usize, Vec<String>)>,
+    ) -> BTreeSet<usize> {
+        let is_free = |folder: &Path, places: &[&(usize, Vec<String>)]| {
+            let mut part = only_files(meta, &places.iter().map(|(index, _)| *index).collect());
+            for file in &mut part.files {
+                if let Some((_, path)) = places.iter().find(|(index, _)| *index == file.index) {
+                    file.path.clone_from(path);
+                }
+            }
+            matches!(self.used_elsewhere(folder, &part), Ok(None))
+        };
+        let mut by_folder: HashMap<&Path, Vec<(usize, Vec<String>)>> = HashMap::new();
+        for place in places {
+            by_folder.entry(seed.file_folder(place.0)).or_default().push(place);
+        }
+        // One look at the list for all of them, and one for each when that finds something.
+        let mut free = BTreeSet::new();
+        for (folder, places) in &by_folder {
+            let all_free = is_free(folder, &places.iter().collect::<Vec<_>>());
+            free.extend(places.iter().filter(|p| all_free || is_free(folder, &[p])).map(|(i, _)| *i));
+        }
+        free
+    }
+
     pub(super) fn air_files(&self) -> Arc<Owned> {
         let remembered = self.air_files.lock().clone();
         remembered.unwrap_or_else(|| Arc::new(self.files_for_kind(Kind::Air)))

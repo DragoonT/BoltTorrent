@@ -4,6 +4,16 @@ use super::*;
 
 /// [`event_text`] of an event known by its kind and its text alone.
 pub fn event_words(kind: EventKind, text: &str) -> String {
+    /// How such a one begins.
+    const CHECK_SAYS: [&str; 4] = [
+        // Marked complete without a check (issue #29): no check was done.
+        "Marked complete by hand",
+        // Found under other names (issues #43 and #44): which, and what was left alone.
+        "Its files were found",
+        // Parts of files left out: taken from `.unwanted`, or missed by a check (issue #54).
+        "Parts of ",
+        "File check complete. ",
+    ];
     match kind {
         EventKind::Copies => {
             return copies_given(text.trim().parse().unwrap_or(2));
@@ -20,12 +30,8 @@ pub fn event_words(kind: EventKind, text: &str) -> String {
         if kind == EventKind::RatioReached {
             return share_limit(text);
         }
-        // Marked complete without a check (issue #29): no check was done.
-        if kind == EventKind::CheckDone && text.starts_with("Marked complete by hand") {
-            return engine_text(text);
-        }
-        // Found under other names (issues #43 and #44): which, and what was left alone.
-        if kind == EventKind::CheckDone && text.starts_with("Its files were found") {
+        // More than that a check is over.
+        if kind == EventKind::CheckDone && CHECK_SAYS.iter().any(|begins| text.starts_with(begins)) {
             return engine_text(text);
         }
         // Files deleted from the disk, the torrent stays (issue #34).

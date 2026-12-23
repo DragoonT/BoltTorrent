@@ -40,19 +40,41 @@ pub(super) struct Aside {
     have: Option<Vec<u8>>,
     /// How many of them it did not have.
     gained: usize,
-    /// The files read there from now on.
-    files: usize,
-    /// The second copies: a file by its index, where it is and as it was when it was read.
-    copies: Vec<(usize, PathBuf, Stamp)>,
+    /// The files read there from now on, each where it is and as it was before it was read.
+    files: Vec<Seen>,
+    /// The second copies of some of them, the same.
+    copies: Vec<Seen>,
+}
+
+/// A file of the torrent by its index, where it was found, and how.
+#[derive(Debug, Clone)]
+struct Seen {
+    index: usize,
+    path: PathBuf,
+    stamp: Stamp,
+}
+
+impl Seen {
+    /// Before it is read: what changes after this is noticed.
+    fn now(index: usize, path: PathBuf) -> Option<Self> {
+        let stamp = Stamp::at(&path).ok()??;
+        Some(Self { index, path, stamp })
+    }
+
+    fn is_unchanged(&self) -> bool {
+        matches!(Stamp::at(&self.path), Ok(Some(now)) if now.unchanged(&self.stamp))
+    }
 }
 
 /// One file left out that lies in `.unwanted`.
 struct Candidate {
     index: usize,
     rel: Vec<String>,
+    /// Its path there, without an ending it may have.
     path: PathBuf,
+    there: Seen,
     /// At its own place, too.
-    copy: Option<PathBuf>,
+    copy: Option<Seen>,
 }
 
 fn has(have: &[u8], piece: u32) -> bool {
@@ -100,11 +122,13 @@ fn candidates(seed: &Seed, meta: &Metainfo, endings: &Endings) -> Vec<Candidate>
             // Not through a link: what is in there must be the torrent's.
             std::fs::symlink_metadata(dir).is_ok_and(|m| m.is_dir())
         });
-        if !is_there || the_one(&path, endings, f.length).is_none() {
+        if !is_there {
             continue;
         }
+        let Some((there, _)) = the_one(&path, endings, f.length) else { continue };
+        let Some(there) = Seen::now(f.index, there) else { continue };
         let own = full(&seed.folder, &f.path);
-        let copy = the_one(&own, endings, f.length).map(|(path, _)| path);
+        let copy = the_one(&own, endings, f.length).and_then(|(path, _)| Seen::now(f.index, path));
         if copy.is_none()
             && crate::disk::names_of(&own, endings)
                 .iter()
@@ -113,7 +137,7 @@ fn candidates(seed: &Seed, meta: &Metainfo, endings: &Endings) -> Vec<Candidate>
             // Something else is there, or two files: not ours to sort out.
             continue;
         }
-        out.push(Candidate { index: f.index, rel, path, copy });
+        out.push(Candidate { index: f.index, rel, path, there, copy });
     }
     out
 }
@@ -125,7 +149,7 @@ fn is_ours(copy: &Path, own: &Path, seed: &Seed, ends: &KeptEnds, length: u64) -
     copy != own
         && matches!((made(copy), made(&seed.torrent_file)), (Some(copy), Some(ours)) if copy >= ours)
         && (length <= MAX_READ || parts::is_hollow(copy, ends))
-        && parts::has_only_ends(copy, ends, length, MAX_READ.max(length))
+        && parts::has_only_ends(copy, ends, length, &|| false)
 }
 
 /// Looks into `.unwanted` for the files left out of a download that has not been looked at so.
@@ -163,7 +187,7 @@ pub(super) fn look_for(
         seed: Seed { looked_aside: true, ..seed.clone() },
         have: None,
         gained: 0,
-        files: 0,
+        files: Vec::new(),
         copies: Vec::new(),
     };
     let Some(had) = had else {
@@ -206,7 +230,7 @@ pub(super) fn look_for(
         .filter(|c| {
             let ends = layout.kept_ends(c.index);
             let length = layout.files.get(c.index).map_or(0, |f| f.len);
-            c.copy.as_ref().is_some_and(|copy| is_ours(copy, &own(c), seed, &ends, length))
+            c.copy.as_ref().is_some_and(|copy| is_ours(&copy.path, &own(c), seed, &ends, length))
         })
         .map(|c| c.index)
         .collect();
@@ -217,13 +241,8 @@ pub(super) fn look_for(
     }
     done.gained = (0..layout.pieces).filter(|p| has(&have, *p) && !has(&had, *p)).count();
     done.have = (have != had).then_some(have);
-    for c in &candidates {
-        if let Some(copy) = c.copy.as_ref().filter(|_| ours.contains(&c.index))
-            && let Some(stamp) = Stamp::at(copy)?
-        {
-            done.copies.push((c.index, copy.clone(), stamp));
-        }
-    }
+    let second = candidates.iter().filter(|c| ours.contains(&c.index));
+    done.copies = second.filter_map(|c| c.copy.clone()).collect();
     done.take(&candidates, &endings);
     Ok(Some(done))
 }
@@ -257,8 +276,8 @@ impl Aside {
         for c in candidates {
             self.seed.renames.insert(c.index, c.rel.clone());
         }
-        self.files = candidates.len();
-        if self.files > 0 {
+        self.files = candidates.iter().map(|c| c.there.clone()).collect();
+        if !self.files.is_empty() {
             self.seed.set_endings(endings);
         }
     }
@@ -267,7 +286,7 @@ impl Aside {
     fn text(&self, deleted: usize) -> String {
         let mut text = format!(
             "Parts of {} files that are not downloaded were found in the folder .unwanted, pieces that need no download {}",
-            self.files, self.gained
+            self.files.len(), self.gained
         );
         if deleted > 0 {
             text.push_str(&format!(". Second copies made by BoltTorrent deleted {deleted}"));
@@ -278,16 +297,22 @@ impl Aside {
 
 impl Shared {
     /// The list reads the files left out where they were found, the pieces that end there are
-    /// known, and the second copies go. Returns the new record. Call with `op_lock` held and the
-    /// download out of its session.
+    /// known, and the second copies go. Returns the new record. An error: the list has them where it
+    /// had them, and nothing is gone. Call with `op_lock` held and the download out of its session.
     pub(super) async fn take_aside(
         &self,
         aside: Aside,
         meta: &Metainfo,
     ) -> anyhow::Result<Seed> {
         let hash = aside.seed.info_hash.clone();
-        if aside.files > 0 {
+        if !aside.files.is_empty() {
             self.check_seed_paths(&aside.seed, meta)?;
+            let read = aside.files.clone();
+            let is_as_read = move || read.iter().all(Seen::is_unchanged);
+            ensure!(
+                tokio::task::spawn_blocking(is_as_read).await?,
+                "Its files in .unwanted changed while they were read"
+            );
         }
         // Before the list: cut off between the two, the look is taken again and finds the same.
         if let Some(have) = &aside.have {
@@ -298,49 +323,62 @@ impl Shared {
         }
         let to = &aside.seed;
         let before = self.seed(&hash)?;
-        let seed = self.edit_seed(&hash, |s| {
+        let listed = self.edit_seed(&hash, |s| {
             s.looked_aside = true;
             s.renames.clone_from(&to.renames);
             s.incomplete_suffix.clone_from(&to.incomplete_suffix);
             s.suffixes_before.clone_from(&to.suffixes_before);
             Ok(())
-        })?;
-        if aside.files == 0 {
+        });
+        let seed = match listed {
+            Ok(seed) => seed,
+            Err(e) => {
+                // The pieces are of files the list does not name: all of them are read then.
+                if aside.have.is_some() {
+                    self.forget_pieces(Kind::Intake, &hash).await?;
+                }
+                return Err(e);
+            }
+        };
+        if aside.files.is_empty() {
             return Ok(seed);
         }
-        let deleted = self.drop_copies(&before, &aside.copies);
+        let deleted = self.drop_copies(&before, &aside);
         let text = aside.text(deleted);
         tracing::info!("\"{}\": {text}", seed.shown_name());
         self.event(EventKind::CheckDone, Some(&seed), &text);
         Ok(seed)
     }
 
-    /// Deletes the second copies of files of `seed`, as the list had it. How many went.
-    fn drop_copies(&self, seed: &Seed, copies: &[(usize, PathBuf, Stamp)]) -> usize {
+    /// Deletes the second copies of files of `seed`, as the list had it, each while the first is the
+    /// one that was read. How many went.
+    fn drop_copies(&self, seed: &Seed, aside: &Aside) -> usize {
+        let copies = &aside.copies;
         if copies.is_empty() {
             return 0;
         }
         let Ok((_, meta)) = read_seed_metainfo(seed) else { return 0 };
         let mut deleted = 0;
-        for (index, path, stamp) in copies {
-            let part = paths::only_files(&meta, &BTreeSet::from([*index]));
-            let is_free = matches!(self.used_elsewhere(&seed.folder, &part), Ok(None));
-            let is_same = matches!(Stamp::at(path), Ok(Some(now)) if now.unchanged(stamp));
-            if !is_free || !is_same {
-                tracing::info!("{} stays: it is in use, or changed", path.display());
+        let own = meta.files.iter().filter(|f| copies.iter().any(|c| c.index == f.index));
+        let free = self.free_among(seed, &meta, own.map(|f| (f.index, f.path.clone())));
+        for copy in copies {
+            let first = aside.files.iter().find(|f| f.index == copy.index);
+            let is_as_read = copy.is_unchanged() && first.is_some_and(Seen::is_unchanged);
+            if !free.contains(&copy.index) || !is_as_read {
+                tracing::info!("{} stays: it is in use, or changed", copy.path.display());
                 continue;
             }
-            match std::fs::remove_file(path) {
+            match std::fs::remove_file(&copy.path) {
                 Ok(()) => deleted += 1,
-                Err(e) => tracing::info!("{} stays: {e}", path.display()),
+                Err(e) => tracing::info!("{} stays: {e}", copy.path.display()),
             }
         }
         deleted
     }
 
     /// Files that are chosen now leave `.unwanted` for their own places, before the session writes
-    /// them. One whose place is taken, or that cannot be moved, downloads where it is. Returns the
-    /// record as it is then. Call with `op_lock` held.
+    /// them. One whose place is taken, by a file or by another download that will make one there, or
+    /// that cannot be moved, downloads where it is. Returns the record as it is then. Call with `op_lock` held.
     pub(super) async fn out_of_unwanted(&self, seed: Seed, files: &[usize]) -> anyhow::Result<Seed> {
         let hash = seed.info_hash.clone();
         let meta = self.metainfo(&hash)?;
@@ -356,6 +394,8 @@ impl Shared {
         self.end_file_check(&hash, FilesCheckEnd::Interrupted).await;
         let layout = self.layouts.lock().get(&hash).cloned();
         let endings = seed.endings();
+        // Its own place may have become that of another download while it was not there.
+        let free = self.free_among(&seed, &meta, moves.iter().map(|(i, _, to)| (*i, to.clone())));
         let rename = |index: usize, from: &[String], to: &[String]| -> anyhow::Result<()> {
             let folder = seed.file_folder(index);
             let taken = crate::disk::names_of(&full(folder, to), &endings)
@@ -377,6 +417,14 @@ impl Shared {
         };
         let mut moved = Vec::new();
         for (index, from, to) in moves {
+            if !free.contains(&index) {
+                tracing::info!(
+                    "\"{}\": {} is another torrent's. It downloads in .unwanted",
+                    seed.shown_name(),
+                    full(seed.file_folder(index), &to).display()
+                );
+                continue;
+            }
             match rename(index, &from, &to) {
                 Ok(()) => moved.push((index, from, to)),
                 Err(e) => tracing::info!("\"{}\": {e:#}. It downloads in .unwanted", seed.shown_name()),

@@ -4,16 +4,20 @@
 //! the chosen files is missing when their parts of it were whole while it was: such a piece does not
 //! count as needed, and the torrent is finished without it.
 //!
-//! Which parts those are is vouched for by a piece map that had the piece whole
-//! (`torrent_state/left_out.rs`), never by a guess: a piece that was never here is missing, whatever
-//! lies on the disk. The parts vouched for are not written over when the piece comes again
+//! Which parts those are is known by their sums (`torrent_state/part_sums.rs`), or vouched for by a
+//! piece map that had the piece whole, until every file is read (`torrent_state/left_out.rs`); never by
+//! a guess: a piece that was never here is missing, whatever lies on the disk. The parts vouched for are not written over when the piece comes again
 //! (`live/border_writes.rs`).
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use librqbit_core::lengths::ValidPieceIndex;
+use librqbit_core::{hash_id::Id20, lengths::ValidPieceIndex};
 
-use crate::{file_info::FileInfo, torrent_state::check_progress::files_in, type_aliases::FileInfos};
+use crate::{
+    file_info::FileInfo,
+    torrent_state::{PartSums, SavedBorders, check_progress::files_in},
+    type_aliases::FileInfos,
+};
 
 use super::ChunkTracker;
 
@@ -26,6 +30,12 @@ pub(super) struct Borders {
     vouched: Vouched,
     /// Of them, the ones no chosen file lacks anything of, by the files chosen now.
     whole: BTreeSet<u32>,
+    /// Every piece a chosen file shares with one left out, by the files chosen now.
+    shared: BTreeSet<u32>,
+    /// What the parts of such pieces hash to, for as many as were read whole so far.
+    sums: PartSums,
+    /// Parts of pieces we lack that may be right, for all anybody knows (`SavedBorders::unproven`).
+    unproven: Vouched,
 }
 
 impl ChunkTracker {
@@ -37,7 +47,7 @@ impl ChunkTracker {
         file_infos: &FileInfos,
         chosen: impl Fn(usize) -> bool,
     ) {
-        for (piece, files) in std::mem::take(&mut self.borders).vouched {
+        for (piece, files) in std::mem::take(&mut self.borders.vouched) {
             for index in files {
                 self.uncount(piece, index, file_infos);
             }
@@ -63,52 +73,94 @@ impl ChunkTracker {
 
     /// Other files are chosen: which border pieces are still of no use to them.
     pub(super) fn choose_borders(&mut self, file_infos: &FileInfos, chosen: impl Fn(usize) -> bool) {
-        let lengths = self.lengths;
+        let length = u64::from(self.lengths.default_piece_length());
+        let chosen_in = |piece: u32| {
+            let start = u64::from(piece) * length;
+            files_in(file_infos, start, start + length)
+                .filter(|(index, f)| !f.attrs.padding && chosen(*index))
+                .map(|(index, _)| index)
+        };
         self.borders.whole = self
             .borders
             .vouched
             .iter()
-            .filter(|(piece, files)| {
-                let start = u64::from(**piece) * u64::from(lengths.default_piece_length());
-                let end = start + u64::from(lengths.default_piece_length());
-                files_in(file_infos, start, end)
-                    .filter(|(index, f)| !f.attrs.padding && chosen(*index))
-                    .all(|(index, _)| files.contains(&index))
-            })
+            .filter(|(piece, files)| chosen_in(**piece).all(|index| files.contains(&index)))
             .map(|(piece, _)| *piece)
+            .collect();
+        self.borders.shared = file_infos
+            .iter()
+            .enumerate()
+            .filter(|(index, f)| !f.attrs.padding && f.len > 0 && !chosen(*index))
+            .flat_map(|(_, f)| [f.piece_range.start, f.piece_range.end - 1])
+            .filter(|piece| chosen_in(*piece).next().is_some())
             .collect();
     }
 
-    /// Every file was read: what is known of a file that lacks a piece of its own is not true any
-    /// more, nor is anything when `all`. What is left when something went.
-    pub(crate) fn doubt_borders(&mut self, file_infos: &FileInfos, all: bool) -> Option<Vouched> {
-        let have = self.have.as_slice();
-        let is_same = |index: usize| {
-            let mut own = file_infos.get(index).map(|f| f.piece_range.clone()).into_iter().flatten();
-            !all && own.all(|p| have[p as usize] || self.borders.vouched.contains_key(&p))
-        };
+    /// What is known of the border pieces is only what `keep` has of it from now on. Whether something
+    /// went.
+    pub(crate) fn retain_borders(&mut self, file_infos: &FileInfos, keep: &Vouched) -> bool {
+        let is_kept = |piece: u32, index: usize| keep.get(&piece).is_some_and(|f| f.contains(&index));
         let gone: Vec<(u32, usize)> = self
             .borders
             .vouched
             .iter()
             .flat_map(|(piece, files)| files.iter().map(move |index| (*piece, *index)))
-            .filter(|(_, index)| !is_same(*index))
+            .filter(|(piece, index)| !is_kept(*piece, *index))
             .collect();
-        if gone.is_empty() {
-            return None;
-        }
-        for (piece, index) in gone {
-            self.uncount(piece, index, file_infos);
-            self.borders.whole.remove(&piece);
-            if let Some(files) = self.borders.vouched.get_mut(&piece) {
-                files.retain(|f| *f != index);
+        for (piece, index) in &gone {
+            self.borders.unproven.entry(*piece).or_default().push(*index);
+            self.uncount(*piece, *index, file_infos);
+            self.borders.whole.remove(piece);
+            if let Some(files) = self.borders.vouched.get_mut(piece) {
+                files.retain(|f| f != index);
                 if files.is_empty() {
-                    self.borders.vouched.remove(&piece);
+                    self.borders.vouched.remove(piece);
                 }
             }
         }
         self.hns = self.calc_hns();
-        Some(self.borders.vouched.clone())
+        !gone.is_empty()
+    }
+
+    /// The parts known to be whole of the pieces we lack.
+    pub(crate) fn vouched(&self) -> &Vouched {
+        &self.borders.vouched
+    }
+
+    pub(crate) fn set_part_sums(&mut self, sums: PartSums) {
+        self.borders.sums = sums;
+    }
+
+    pub(crate) fn set_unproven(&mut self, parts: Vouched) {
+        self.borders.unproven = parts;
+    }
+
+    pub(crate) fn note_part_sums(&mut self, piece: ValidPieceIndex, sums: BTreeMap<usize, Id20>) {
+        self.borders.sums.insert(piece.get(), sums);
+    }
+
+    pub(crate) fn part_sums(&self) -> &PartSums {
+        &self.borders.sums
+    }
+
+    /// What is saved of the border pieces.
+    pub(crate) fn saved_borders(&self) -> SavedBorders {
+        SavedBorders {
+            lacking: self.borders.vouched.clone(),
+            unproven: self.borders.unproven.clone(),
+            sums: self.borders.sums.clone(),
+        }
+    }
+
+    /// A border piece that is here and whose parts have no sums yet.
+    pub(crate) fn border_without_sums(&self, skip: impl Fn(u32) -> bool) -> Option<ValidPieceIndex> {
+        let have = self.have.as_slice();
+        self.borders
+            .shared
+            .iter()
+            .filter(|p| have.get(**p as usize).is_some_and(|h| *h))
+            .find(|p| !self.borders.sums.contains_key(p) && !skip(**p))
+            .and_then(|p| self.lengths.validate_piece_index(*p))
     }
 
     fn uncount(&mut self, piece: u32, index: usize, file_infos: &FileInfos) {
@@ -151,6 +203,13 @@ impl ChunkTracker {
         self.barred.as_ref().is_some_and(|b| b.get(piece).is_some_and(|b| *b))
     }
 
+    /// How many pieces are missing before the torrent is finished.
+    pub(crate) fn pieces_needed(&self) -> u32 {
+        let have = self.have.as_slice();
+        let needed = self.selected.iter_ones().filter(|p| !have[*p] && !self.is_border(*p));
+        u32::try_from(needed.count()).unwrap_or(u32::MAX)
+    }
+
     /// How many chosen pieces are such ones.
     pub(crate) fn border_pieces(&self) -> u32 {
         let lacked = self.borders.whole.iter().filter(|p| self.is_border(**p as usize));
@@ -165,9 +224,22 @@ impl ChunkTracker {
         self.borders.vouched.get(&piece.get()).map_or(&[], Vec::as_slice)
     }
 
+    /// The files whose part of this piece nothing is written over before what comes is known to be
+    /// right: it is whole, or may be.
+    pub(crate) fn kept_parts(&self, piece: ValidPieceIndex) -> Vec<usize> {
+        if self.is_piece_have(piece) {
+            return Vec::new();
+        }
+        let of = |known: &Vouched| known.get(&piece.get()).cloned().unwrap_or_default();
+        let mut out = of(&self.borders.vouched);
+        out.extend(of(&self.borders.unproven).into_iter().filter(|f| !out.contains(f)).collect::<Vec<_>>());
+        out
+    }
+
     /// Counts the bytes `file` has in a piece that is here now, unless they were counted while it
     /// was not.
     pub(super) fn count_part(&mut self, piece: ValidPieceIndex, index: usize, file: &FileInfo) {
+        self.borders.unproven.remove(&piece.get());
         if let Some(files) = self.borders.vouched.get_mut(&piece.get())
             && let Some(at) = files.iter().position(|f| *f == index)
         {
@@ -285,6 +357,23 @@ mod tests {
     }
 
     #[test]
+    fn a_shared_piece_that_is_here_wants_its_sums_once() {
+        // The files end inside the pieces 2 and 7; the piece 5 begins with the third one.
+        let (mut ct, files) = tracker(&[0, 1, 2, 5], &[0, 2]);
+        let next = |ct: &ChunkTracker, skip: u32| {
+            ct.border_without_sums(|p| p == skip).map(|p| p.get())
+        };
+        assert_eq!(next(&ct, 99), None, "every file may be chosen, for all it knows");
+        ct.set_borders(Vouched::new(), &files, |i| i != 1);
+        assert_eq!((next(&ct, 99), next(&ct, 2)), (Some(2), None));
+        ct.note_part_sums(piece(&ct, 2), [(0, Id20::default())].into());
+        assert_eq!(next(&ct, 99), None);
+        // The sums are of the torrent: other files chosen, other borders, the same sums.
+        ct.set_borders(Vouched::new(), &files, |i| i == 1);
+        assert!(ct.part_sums().contains_key(&2) && ct.saved_borders().sums.len() == 1);
+    }
+
+    #[test]
     fn a_barred_piece_is_asked_of_nobody() {
         let (mut ct, files) = tracker(&[0, 1], &[0]);
         ct.bar(bits(&ct.lengths, &[2]));
@@ -298,15 +387,16 @@ mod tests {
     }
 
     #[test]
-    fn a_file_that_lacks_a_piece_of_its_own_is_not_vouched_for() {
-        // The first and the last file are chosen; the pieces 2 and 5 are border ones.
+    fn what_is_not_confirmed_is_not_known() {
+        // The first and the last file are chosen.
         let (mut ct, files) = tracker(&[0, 1, 6], &[0, 2]);
-        let vouched = Vouched::from([(2, vec![0]), (5, vec![2])]);
+        let vouched = Vouched::from([(2, vec![0]), (4, vec![2])]);
         ct.set_borders(vouched, &files, |i| i != 1);
-        assert_eq!(ct.border_pieces(), 2);
-        assert_eq!(ct.doubt_borders(&files, false), Some(Vouched::from([(2, vec![0])])));
-        assert_eq!(ct.doubt_borders(&files, false), None);
-        assert_eq!(ct.doubt_borders(&files, true), Some(Vouched::new()));
+        let keep = Vouched::from([(2, vec![0])]);
+        assert!(ct.retain_borders(&files, &keep));
+        assert_eq!(*ct.vouched(), keep);
+        assert!(!ct.retain_borders(&files, &keep));
+        assert!(ct.retain_borders(&files, &Vouched::new()));
         assert!(!ct.wants_borders());
         assert_eq!(ct.per_file_have_bytes()[0], PIECE * 2);
         assert_eq!(ct.hns, ct.calc_hns());

@@ -9,15 +9,20 @@
 //! `upload_gate::trustworthy_bitfield`), and all of them are read.
 //!
 //! A piece lost that way was whole when the map was made, so the parts of it in the files that stay
-//! are whole. That is remembered (`chunk_tracker::Vouched`, `<hash>.border` next to the map): the
-//! torrent is finished without the piece. A check of every file settles it anew: a file keeps its
-//! part only while every piece of its own is found whole.
+//! are whole, as far as the map can be believed. That is remembered (`chunk_tracker::Vouched`,
+//! `<hash>.border` next to the map): the torrent is finished without the piece. It is a claim like the
+//! map's own, and goes with it: once every file is read, only what the sums of the parts confirm
+//! (`part_sums.rs`) is known. A part without a sum is neither right nor wrong then. It is said so, and
+//! the piece is needed.
 
 use bitvec::{order::Msb0, slice::BitSlice};
 use librqbit_core::lengths::Lengths;
 use serde_derive::{Deserialize, Serialize};
 
-use super::check_progress::files_in;
+use super::{
+    check_progress::files_in,
+    part_sums::{PartSums, as_text},
+};
 use crate::{
     chunk_tracker::{Vouched, no_pieces},
     file_info::FileInfo,
@@ -30,15 +35,23 @@ pub(crate) struct SavedBorders {
     /// The pieces that lack bytes of files left out, with the files whose part is whole.
     #[serde(default)]
     pub(crate) lacking: Vouched,
-    /// A map had these whole, and every file is to be read now: what is not found of them for want
-    /// of a file left out was whole in the others.
+    /// The same of parts nobody vouches for any more, and nobody knows to be wrong: the piece is
+    /// needed, and until its hash confirms what comes nothing is written over them.
     #[serde(default)]
-    pub(crate) claimed: Vouched,
+    pub(crate) unproven: Vouched,
+    /// The sums of the parts of pieces that were whole. They outlive the map.
+    #[serde(default, serialize_with = "as_text")]
+    pub(crate) sums: PartSums,
 }
 
 impl SavedBorders {
     pub(crate) fn is_empty(&self) -> bool {
-        self.lacking.is_empty() && self.claimed.is_empty()
+        self.lacking.is_empty() && self.unproven.is_empty() && self.sums.is_empty()
+    }
+
+    /// The map these claims were made by goes: what was vouched for is only not known to be wrong.
+    pub(crate) fn doubt(&mut self) {
+        self.unproven.append(&mut self.lacking);
     }
 }
 
@@ -167,23 +180,6 @@ impl LeftOut<'_> {
         Some(out)
     }
 
-    /// Files whose every piece is one of `vouched` have none that says they are the same files as
-    /// before: when the map turned out wrong, nothing is known of them.
-    pub(crate) fn only_checkable(&self, vouched: Vouched) -> Vouched {
-        let own = |index: usize| {
-            self.files[index].piece_range.clone().any(|p| !vouched.contains_key(&p))
-        };
-        let checkable: Vec<bool> = (0..self.files.len()).map(own).collect();
-        vouched
-            .into_iter()
-            .map(|(piece, mut files)| {
-                files.retain(|i| checkable[*i]);
-                (piece, files)
-            })
-            .filter(|(_, files)| !files.is_empty())
-            .collect()
-    }
-
     /// The border pieces saved as lacking bytes that are on the disk now: they may be read again.
     pub(crate) fn back(&self, saved: &SavedBorders, have: &BitSlice<u8, Msb0>) -> Vec<u32> {
         saved
@@ -195,41 +191,59 @@ impl LeftOut<'_> {
             .collect()
     }
 
-    /// What is known of the pieces that are not in `have` once the files were looked at.
-    /// `read_all`: every piece was read for it, and a file one of whose own pieces is not whole is
-    /// not the file it was.
-    pub(crate) fn vouched(
-        &self,
-        saved: &SavedBorders,
-        have: &BitSlice<u8, Msb0>,
-        read_all: bool,
-    ) -> Vouched {
-        let known = |p: u32| saved.lacking.contains_key(&p) || saved.claimed.contains_key(&p);
-        let is_same = |index: usize| {
-            !read_all
-                || self.files[index]
-                    .piece_range
-                    .clone()
-                    .all(|p| have.get(p as usize).is_some_and(|b| *b) || known(p))
-        };
-        let gone = |p: u32| !self.files_of(p).all(|(i, end)| self.has_part(i, end));
-        // Its bytes were there and it did not match: which file is damaged nobody can say.
-        let claimed = saved.claimed.iter().filter(|(p, _)| gone(**p));
+    /// Of what is known of pieces that lack bytes of files left out (`lacking`), what still holds with
+    /// the pieces of `have` and the files as they are on the disk.
+    pub(crate) fn still_vouched(&self, lacking: &Vouched, have: &BitSlice<u8, Msb0>) -> Vouched {
         let mut out = Vouched::new();
-        for (piece, files) in claimed.chain(&saved.lacking) {
+        for (piece, files) in lacking {
             if *piece >= self.lengths.total_pieces() || have[*piece as usize] {
                 continue;
             }
             let parts: Vec<(usize, u64)> = self.files_of(*piece).collect();
             let whole: Vec<usize> = parts
                 .iter()
-                .filter(|(i, end)| files.contains(i) && self.has_part(*i, *end) && is_same(*i))
+                .filter(|(i, end)| files.contains(i) && self.has_part(*i, *end))
                 .map(|(i, _)| *i)
                 .collect();
             if !whole.is_empty() && whole.len() < parts.len() {
                 out.insert(*piece, whole);
             }
         }
+        out
+    }
+
+    /// The pieces that chosen files share with files left out and that are not in `have`, with the
+    /// files that have their part of it on the disk.
+    pub(crate) fn lacking(&self, have: &BitSlice<u8, Msb0>) -> Vouched {
+        let mut shared = self.border_pieces(true);
+        for piece in have.iter_ones().filter(|p| *p < shared.len()).collect::<Vec<_>>() {
+            shared.set(piece, false);
+        }
+        self.claims(&shared)
+    }
+
+    /// Of the pieces not in `have`, those nobody can say anything of, with the files that have their
+    /// part of it: the chosen ones have all of theirs, `sure` does not know them all to be right,
+    /// and without the file left out the piece cannot be hashed. `wrong`: the parts known not to be
+    /// right.
+    pub(crate) fn unproven(
+        &self,
+        have: &BitSlice<u8, Msb0>,
+        sure: &Vouched,
+        wrong: &Vouched,
+    ) -> Vouched {
+        let has_all = |p: u32, chosen: bool| {
+            self.files_of(p)
+                .filter(|(i, _)| self.is_chosen(*i) == chosen)
+                .all(|(i, end)| self.has_part(i, end))
+        };
+        let mut out = self.lacking(have);
+        out.retain(|p, _| {
+            has_all(*p, true)
+                && !has_all(*p, false)
+                && !wrong.contains_key(p)
+                && !sure.get(p).is_some_and(|files| self.covers_chosen(*p, files))
+        });
         out
     }
 }
@@ -311,7 +325,7 @@ mod tests {
     }
 
     #[test]
-    fn a_check_of_every_file_settles_what_is_known_of_the_borders() {
+    fn what_is_known_of_the_borders_holds_while_the_files_do() {
         let (lengths, infos) = files(&LENS);
         let gone = [Some(25), None, Some(22)];
         let l = |on_disk| LeftOut {
@@ -321,33 +335,48 @@ mod tests {
             on_disk,
         };
         let have = map(&lengths, [0, 1, 6, 7]);
-        let claimed = l(&gone).claims(&map(&lengths, 0..8));
-        assert_eq!(claimed, Vouched::from([(2, vec![0]), (5, vec![2])]));
-        let saved = SavedBorders { claimed: claimed.clone(), ..Default::default() };
-        assert_eq!(l(&gone).vouched(&saved, &have, true), claimed);
-        // The last file is not the one it was: a piece of its own is bad.
-        let bad = map(&lengths, [0, 1, 6]);
-        assert_eq!(l(&gone).vouched(&saved, &bad, true), Vouched::from([(2, vec![0])]));
-        assert_eq!(l(&gone).vouched(&saved, &bad, false), claimed, "still to be downloaded");
+        let lacking = l(&gone).claims(&map(&lengths, 0..8));
+        assert_eq!(lacking, Vouched::from([(2, vec![0]), (5, vec![2])]));
+        assert_eq!(l(&gone).still_vouched(&lacking, &have), lacking);
         // A file that is short now has no part.
         let short = [Some(20), None, Some(22)];
-        assert_eq!(l(&short).vouched(&saved, &have, false), Vouched::from([(5, vec![2])]));
-        // Its bytes are all there, and it does not match: needed. Known to lack them before: not.
+        assert_eq!(l(&short).still_vouched(&lacking, &have), Vouched::from([(5, vec![2])]));
+        // The bytes are back, and may be read; until then nothing changes.
         let there = [Some(25), Some(33), Some(22)];
-        assert!(l(&there).vouched(&saved, &have, true).is_empty());
-        let saved = SavedBorders { lacking: claimed.clone(), ..Default::default() };
-        assert_eq!(l(&there).vouched(&saved, &have, true), claimed);
+        let saved = SavedBorders { lacking: lacking.clone(), ..Default::default() };
+        assert_eq!(l(&there).still_vouched(&lacking, &have), lacking);
         assert_eq!(l(&there).back(&saved, &have), [2, 5]);
         assert!(l(&gone).back(&saved, &have).is_empty());
-        // Here again: nothing to know of them.
-        assert!(l(&there).vouched(&saved, &map(&lengths, 0..8), true).is_empty());
-        // Of another torrent.
-        let odd = SavedBorders { lacking: Vouched::from([(90, vec![0]), (0, vec![7])]), ..saved };
-        assert!(l(&gone).vouched(&odd, &map(&lengths, []), false).is_empty());
+        // Here again: nothing to know of them. Nor of another torrent's.
+        assert!(l(&there).still_vouched(&lacking, &map(&lengths, 0..8)).is_empty());
+        let odd = Vouched::from([(90, vec![0]), (0, vec![7])]);
+        assert!(l(&gone).still_vouched(&odd, &map(&lengths, [])).is_empty());
     }
 
     #[test]
-    fn a_small_file_has_no_piece_to_be_known_by() {
+    fn what_nobody_can_say_is_counted_apart_from_what_is_wrong() {
+        let (lengths, infos) = files(&LENS);
+        let l = |on_disk| LeftOut {
+            lengths: &lengths,
+            files: &infos,
+            chosen: Some(&CHOSEN),
+            on_disk,
+        };
+        let have = map(&lengths, [0, 1, 6, 7]);
+        let none = Vouched::new();
+        let gone = [Some(25), None, Some(22)];
+        assert_eq!(l(&gone).unproven(&have, &none, &none).len(), 2);
+        let first = Vouched::from([(2, vec![0])]);
+        assert_eq!(l(&gone).unproven(&have, &first, &none).len(), 1, "its part is known to be right");
+        assert_eq!(l(&gone).unproven(&have, &none, &first).len(), 1, "its part is known to be wrong");
+        // All of the piece is there and it does not match: it was hashed, and is wrong.
+        assert_eq!(l(&[Some(25), Some(33), Some(22)]).unproven(&have, &none, &none).len(), 0);
+        // A chosen file is short: that is known, too.
+        assert_eq!(l(&[Some(20), None, Some(22)]).unproven(&have, &none, &none).len(), 1);
+    }
+
+    #[test]
+    fn small_files_share_a_piece() {
         // a = 0..4 and b = 4..7 in piece 0 with the start of c = 7..30; b left out.
         let (lengths, infos) = files(&[4, 3, 23]);
         let l = LeftOut {
@@ -356,10 +385,9 @@ mod tests {
             chosen: Some(&[0, 2]),
             on_disk: &[Some(4), None, Some(23)],
         };
-        let claims = l.claims(&map(&lengths, 0..3));
-        assert_eq!(claims, Vouched::from([(0, vec![0, 2])]));
-        assert_eq!(l.only_checkable(claims), Vouched::from([(0, vec![2])]));
+        assert_eq!(l.claims(&map(&lengths, 0..3)), Vouched::from([(0, vec![0, 2])]));
         assert_eq!(pieces(&l.claimed_borders(&map(&lengths, 0..3))), [0]);
+        assert_eq!(l.lacking(&map(&lengths, [1, 2])), Vouched::from([(0, vec![0, 2])]));
     }
 
     #[test]

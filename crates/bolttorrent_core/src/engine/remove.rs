@@ -171,6 +171,7 @@ impl Shared {
             if let Some(session) = session {
                 if let Ok(hash) = hash.parse() {
                     let _ = session.clear_fastresume(hash).await;
+                    let _ = session.forget_part_sums(hash).await;
                 }
             } else if seed.kind == Kind::Intake
                 && let Err(e) = self.forget_pieces(Kind::Intake, hash).await

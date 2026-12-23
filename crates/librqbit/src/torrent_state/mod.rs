@@ -5,6 +5,7 @@ mod known_first;
 mod left_out;
 pub mod live;
 pub(crate) mod on_disk;
+mod part_sums;
 pub mod paused;
 pub mod stats;
 mod streaming;
@@ -32,7 +33,8 @@ use librqbit_core::lengths::Lengths;
 use librqbit_core::spawn_utils::spawn_with_cancel;
 use librqbit_core::torrent_metainfo::ValidatedTorrentMetaV1Info;
 pub use file_check::{AskedPiece, FoundPiece, PieceToRead};
-pub(crate) use left_out::{LeftOut, SavedBorders};
+pub(crate) use left_out::SavedBorders;
+pub(crate) use part_sums::PartSums;
 pub use live::*;
 use parking_lot::RwLock;
 
@@ -244,6 +246,8 @@ pub struct ManagedTorrentShared {
     /// BoltTorrent: how much was there when the torrent last stopped, and its size, for the
     /// "stopped" announce of a torrent that is gone from the session by then.
     pub(crate) last_hns: parking_lot::Mutex<Option<(crate::chunk_tracker::HaveNeededSelected, u64)>>,
+    /// BoltTorrent (issue #54): `ManagedTorrent::unproven_pieces`.
+    pub(crate) unproven: std::sync::atomic::AtomicU32,
     /// BEP 16. Kept across pause and resume; takes effect while we have every piece.
     pub(crate) super_seeding: AtomicBool,
     /// BEP 19 web seeds (http and https only), from the .torrent's `url-list` or set with
@@ -513,6 +517,13 @@ impl ManagedTorrent {
     /// sent; their `have` bits are gone. The torrent wants a full check.
     pub fn take_upload_check_failures(&self) -> Vec<UploadCheckFailure> {
         self.shared.upload_gate.take_failures()
+    }
+
+    /// BoltTorrent (issue #54): the last check read every file, and all that is missing is so many
+    /// pieces nobody can say anything of: their other part was in a file that is not chosen and not on
+    /// the disk. The chosen files may well be whole.
+    pub fn unproven_pieces(&self) -> u32 {
+        self.shared.unproven.load(Ordering::Acquire)
     }
 
     /// BoltTorrent (issue #21): how many pieces taken on trust have not been hashed in this run
