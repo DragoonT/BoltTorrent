@@ -186,6 +186,8 @@ pub struct ChartPrefs {
     pub tile: ChartSpan,
     /// Classic's speed tab; `None`: its five minutes.
     pub pane: Option<ChartSpan>,
+    /// The graph at the foot of Classic's sidebar; `None`: its three minutes.
+    pub side: Option<ChartSpan>,
     /// That tab speaks of all torrents together, not of the one picked.
     pub pane_all: bool,
 }
@@ -197,6 +199,10 @@ impl ChartPrefs {
             m.insert(
                 "speed_tab_span".into(),
                 serde_json::json!(self.pane.map(ChartSpan::key)),
+            );
+            m.insert(
+                "side_graph_span".into(),
+                serde_json::json!(self.side.map(ChartSpan::key)),
             );
             m.insert("speed_tab_all".into(), self.pane_all.into());
         })
@@ -490,6 +496,7 @@ impl Prefs {
                     .and_then(ChartSpan::parse)
                     .unwrap_or_default(),
                 pane: key("speed_tab_span").and_then(ChartSpan::parse),
+                side: key("side_graph_span").and_then(ChartSpan::parse),
                 pane_all: m.get("speed_tab_all").and_then(Value::as_bool).unwrap_or_default(),
             },
         }

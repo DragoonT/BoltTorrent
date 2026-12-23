@@ -504,6 +504,7 @@ fn row_in_session(
             contacted: t.last_attempt.is_some(),
             updating: t.request.strong_count() > 0,
             warning: t.warning.as_deref().map(sanitize),
+            sent_peers: t.sent_peers,
         });
     }
     row.seeders = row.trackers.iter().filter_map(|t| t.seeders).max();

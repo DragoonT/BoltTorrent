@@ -213,6 +213,7 @@ mod tests {
             contacted: true,
             updating: false,
             warning: warning.map(Into::into),
+            sent_peers: None,
         }
     }
 

@@ -16,6 +16,8 @@ pub enum ChartAt {
     Tile,
     /// Classic's «Скорость» tab; without a span it shows its five minutes.
     Pane,
+    /// The graph at the foot of Classic's sidebar; without a span it shows its three minutes.
+    Side,
 }
 
 /// The spans by name, as a menu says them.
@@ -59,9 +61,12 @@ impl AppModel {
     /// The spans past the half hour some chart shows.
     fn long_spans(&self) -> Vec<ChartSpan> {
         let mut out = vec![self.prefs.charts.tile];
-        out.extend(self.prefs.charts.pane);
+        for span in [self.prefs.charts.pane, self.prefs.charts.side].into_iter().flatten() {
+            if !out.contains(&span) {
+                out.push(span);
+            }
+        }
         out.retain(|s| *s != ChartSpan::HalfHour);
-        out.dedup();
         out
     }
 
@@ -108,6 +113,7 @@ impl AppModel {
                 self.prefs.charts.tile = span;
             }
             ChartAt::Pane => charts.pane = span,
+            ChartAt::Side => charts.side = span,
         }
         let wanted = self.long_spans();
         self.trends.retain(|(s, _)| wanted.contains(s));

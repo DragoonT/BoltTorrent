@@ -2369,6 +2369,13 @@ impl AppModel {
         }
     }
 
+    /// The order of Classic's table of a torrent's trackers; kept in the layout.
+    pub fn set_tracker_order(&mut self, order: crate::layout::TrackerOrder, cx: &mut Context<Self>) {
+        if self.prefs.layout.trackers != order {
+            self.edit_layout(|l| l.trackers = order, cx);
+        }
+    }
+
     pub fn set_view(&mut self, v: ViewMode, cx: &mut Context<Self>) {
         self.view = v;
         self.edit_layout(|l| l.tablo.view = v, cx);

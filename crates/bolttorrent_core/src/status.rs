@@ -104,6 +104,18 @@ pub struct TrackerRow {
     pub updating: bool,
     /// The tracker's warning message on its last successful answer.
     pub warning: Option<String>,
+    /// How many addresses of peers its last successful answer held (issue #56).
+    pub sent_peers: Option<u32>,
+}
+
+/// One number of a swarm (its seeds or its peers) as a tracker told it (issue #56).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Told {
+    Number(u32),
+    /// The tracker answers, but does not say it.
+    Silent,
+    /// It was not asked, has not answered yet, or fails now.
+    Unknown,
 }
 
 /// Shared by the two desktop lists and the Web API. Sort errors first, so a click
@@ -128,6 +140,29 @@ impl TrackerRow {
         } else {
             TrackerState::NotContacted
         }
+    }
+
+    fn told(&self, number: Option<u32>) -> Told {
+        match number {
+            // What a failing tracker said before is not how it is now.
+            _ if self.error.is_some() => Told::Unknown,
+            Some(n) => Told::Number(n),
+            None if self.last_ok_secs.is_some() => Told::Silent,
+            None => Told::Unknown,
+        }
+    }
+
+    pub fn seeds_told(&self) -> Told {
+        self.told(self.seeders)
+    }
+
+    pub fn peers_told(&self) -> Told {
+        self.told(self.leechers)
+    }
+
+    /// The tracker answers and says neither how many seeds nor how many peers there are.
+    pub fn silent(&self) -> bool {
+        self.seeds_told() == Told::Silent && self.peers_told() == Told::Silent
     }
 }
 

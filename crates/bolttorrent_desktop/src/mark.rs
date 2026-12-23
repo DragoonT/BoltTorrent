@@ -289,7 +289,7 @@ impl Mark {
     }
 }
 
-fn capital(s: &str) -> String {
+pub(crate) fn capital(s: &str) -> String {
     let mut c = s.chars();
     c.next()
         .map(|a| a.to_uppercase().chain(c).collect())
@@ -333,6 +333,7 @@ mod tests {
             contacted: true,
             updating: false,
             warning: None,
+            sent_peers: None,
         }
     }
 

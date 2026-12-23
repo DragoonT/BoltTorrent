@@ -614,6 +614,9 @@ impl StatusItem {
 pub const SIDE_W: f32 = 214.;
 pub const SIDE_MIN: f32 = 168.;
 pub const SIDE_MAX: f32 = 360.;
+pub const SPEED_H: f32 = 104.;
+pub const SPEED_MIN: f32 = 80.;
+pub const SPEED_MAX: f32 = 320.;
 pub const PANE_H: f32 = 270.;
 pub const PANE_MIN: f32 = 140.;
 pub const PANE_W: f32 = 480.;
@@ -648,6 +651,8 @@ pub struct ClassicLayout {
     pub hidden_tools: Vec<Tool>,
     /// The live speed with its graph at the foot of the sidebar.
     pub speed_card: bool,
+    /// How high that graph is, with its words.
+    pub speed_h: f32,
     /// The sidebar leaves out filters nothing passes.
     pub hide_empty: bool,
     pub side: bool,
@@ -683,6 +688,7 @@ impl Default for ClassicLayout {
             open_done: RowOpen::Details,
             hidden_tools: Tool::EXTRA.to_vec(),
             speed_card: true,
+            speed_h: SPEED_H,
             hide_empty: true,
             side: true,
             side_w: SIDE_W,
@@ -717,6 +723,7 @@ impl From<Value> for ClassicLayout {
         pick(&m, "open_done", &mut l.open_done);
         pick_list(&m, "hidden_tools", &mut l.hidden_tools);
         pick(&m, "speed_card", &mut l.speed_card);
+        pick_f32(&m, "speed_h", &mut l.speed_h);
         pick(&m, "hide_empty", &mut l.hide_empty);
         l.widths = pick_widths(&m);
         pick(&m, "side", &mut l.side);
@@ -746,6 +753,7 @@ impl ClassicLayout {
             *w = w.clamp(c.min_width(), COL_MAX);
         }
         self.side_w = self.side_w.clamp(SIDE_MIN, SIDE_MAX);
+        self.speed_h = self.speed_h.clamp(SPEED_MIN, SPEED_MAX);
         complete(&mut self.sections, &Section::ALL);
         dedup(&mut self.hidden_sections);
         dedup(&mut self.folded_sections);
@@ -1434,6 +1442,69 @@ impl FileOrder {
     }
 }
 
+// ---- a torrent's trackers ----------------------------------------------------------------------
+
+/// What Classic's table of a torrent's trackers is ordered by (issue #56).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum TrackerKey {
+    #[default]
+    Tracker,
+    Status,
+    Seeds,
+    Peers,
+    Next,
+}
+
+impl TrackerKey {
+    /// The most seeds and peers first; names from A, the broken and the soonest asked first.
+    pub fn first_desc(self) -> bool {
+        matches!(self, TrackerKey::Seeds | TrackerKey::Peers)
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            TrackerKey::Tracker => Column::Tracker.label(),
+            TrackerKey::Status => Column::Status.label(),
+            TrackerKey::Seeds => Column::Seeds.label(),
+            TrackerKey::Peers => Column::Peers.label(),
+            TrackerKey::Next => L("Next announce", "Следующий запрос"),
+        }
+    }
+}
+
+/// The order of that table, one for every torrent, as [`FileOrder`] is of the files.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default, Hash, Serialize, Deserialize)]
+#[serde(from = "Value")]
+pub struct TrackerOrder {
+    pub by: TrackerKey,
+    pub turned: bool,
+}
+
+impl From<Value> for TrackerOrder {
+    fn from(v: Value) -> Self {
+        let m = object(v);
+        let mut o = Self::default();
+        pick(&m, "by", &mut o.by);
+        pick(&m, "turned", &mut o.turned);
+        o
+    }
+}
+
+impl TrackerOrder {
+    pub fn descending(self) -> bool {
+        self.by.first_desc() != self.turned
+    }
+
+    /// `by` chosen: another key starts its own way round, the same one turns round.
+    pub fn pick(self, by: TrackerKey) -> Self {
+        Self {
+            by,
+            turned: self.by == by && !self.turned,
+        }
+    }
+}
+
 // ---- windows taken out of the main one ----------------------------------------------------------
 
 /// A panel that opens in its own window: whether it was open and where.
@@ -1513,6 +1584,8 @@ pub struct Layout {
     pub tabs: crate::tabs::Tabs,
     /// The order of a torrent's file list, in both looks.
     pub files: FileOrder,
+    /// The order of Classic's table of a torrent's trackers.
+    pub trackers: TrackerOrder,
 }
 
 impl From<Value> for Layout {
@@ -1524,6 +1597,7 @@ impl From<Value> for Layout {
         pick(&m, "windows", &mut l.windows);
         pick(&m, "tabs", &mut l.tabs);
         pick(&m, "files", &mut l.files);
+        pick(&m, "trackers", &mut l.trackers);
         l
     }
 }
@@ -1630,6 +1704,13 @@ mod tests {
         // Air's files have no priority and nothing left: they go by name.
         let prio = FileOrder { by: FileKey::Priority, turned: true };
         assert_eq!(prio.of(true), FileOrder::default());
+        // The trackers' table, the same way.
+        let l = read(r#"{"trackers": {"by": "seeds", "turned": true}}"#);
+        assert_eq!(l.trackers, TrackerOrder { by: TrackerKey::Seeds, turned: true });
+        assert_eq!(read(r#"{"trackers": {"by": "size"}}"#).trackers, TrackerOrder::default());
+        let seeds = TrackerOrder::default().pick(TrackerKey::Seeds);
+        assert!(seeds.descending() && !seeds.pick(TrackerKey::Seeds).descending());
+        assert!(!seeds.pick(TrackerKey::Status).descending());
         assert_eq!(prio.of(false), prio);
         assert_eq!(size.of(true), size);
     }

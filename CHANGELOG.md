@@ -28,6 +28,16 @@ items into the signed update file. -->
   unchosen files: what BoltTorrent has to download of them goes there, a few megabytes instead of files that look like
   whole ones. What such files have left in your folders moves there too. Choose a file later, and nothing of it is
   downloaded twice. If the folder is gone, you are told once for all torrents, and your files go on seeding.
+- The Trackers tab of Classic is a table: the seeds and the peers each tracker reports stand in columns of their own, and a
+  click on a column's name sorts by it.
+- A tracker that answers but doesn't say how many seeds and peers there are is marked “doesn't report”, with how many peers
+  it sent. If a tracker gives these numbers only when asked for them separately, BoltTorrent does that right after the usual
+  announce.
+- The speed graph at the foot of Classic's sidebar has a half for each direction: download goes up, upload goes down. Each has
+  a scale of its own, with its speed now and its peak beside it, so a fast upload no longer hides the download.
+- That graph shows an average over about 5 seconds instead of jumping every second, and your speed limit as a dashed line.
+  Point at it to read the time and both speeds. A right click switches it to 30 minutes or 24 hours, and its upper edge can be
+  dragged. The Speed tab draws all torrents the same way.
 
 ### Fixed
 

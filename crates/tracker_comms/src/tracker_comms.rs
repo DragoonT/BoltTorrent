@@ -25,6 +25,7 @@ use tracing::trace_span;
 use url::Url;
 
 use crate::net::TrackerNet;
+use crate::scrape::Scraped;
 use crate::tracker_comms_http;
 use crate::tracker_comms_udp;
 use crate::tracker_comms_udp::UdpTrackerClient;
@@ -126,6 +127,8 @@ struct Schedule {
     ok: bool,
     /// A UDP tracker's addresses at the last lookup.
     addrs: Option<UdpTrackerResolveResult>,
+    /// It was asked for its numbers alone and did not give them: it is not asked again.
+    no_scrape: bool,
 }
 
 impl Schedule {
@@ -144,6 +147,8 @@ impl Schedule {
 /// A tracker on this very computer may ask for less.
 const MIN_INTERVAL: Duration = Duration::from_secs(60);
 const MAX_INTERVAL: Duration = Duration::from_secs(24 * 60 * 60);
+/// How long a tracker has to tell its numbers alone. In tiers the next tracker waits for it.
+const SCRAPE_TIMEOUT: Duration = Duration::from_secs(15);
 /// When the tracker names none (libtorrent's default).
 const DEFAULT_INTERVAL: Duration = Duration::from_secs(30 * 60);
 
@@ -174,6 +179,9 @@ pub enum TrackerEvent {
         warning: Option<String>,
     },
     Failed(String),
+    /// BoltTorrent (issue #56): the announce that just worked came without the numbers of seeds
+    /// and peers, and the tracker told them when it was asked for them alone.
+    Counted(Scraped),
 }
 
 #[derive(Default)]
@@ -669,6 +677,7 @@ impl TrackerComms {
                     self.announced.lock().insert(url.clone(), told);
                 }
                 let interval = self.force_tracker_interval.unwrap_or(a.interval);
+                let uncounted = a.seeders.is_none() && a.leechers.is_none();
                 self.stats.on_tracker_event(
                     url,
                     TrackerEvent::Announced {
@@ -689,6 +698,9 @@ impl TrackerComms {
                 let allowed = now + a.min_interval.min(interval);
                 s.not_before = Some(allowed);
                 s.allowed_at = (!a.min_interval.is_zero()).then_some(allowed);
+                if uncounted {
+                    self.ask_counts(url, client, s).await;
+                }
                 now + interval
             }
             Err(err) => {
@@ -706,6 +718,30 @@ impl TrackerComms {
                 drop(request);
                 Instant::now() + retry_in
             }
+        }
+    }
+
+    /// BoltTorrent (issue #56): the tracker answered without saying how many seeds and peers
+    /// there are. Where it can be asked for them alone it is, once for each such announce and by
+    /// the same way out; one that does not tell them is left alone while the torrent runs.
+    async fn ask_counts(&self, tracker: &Url, client: &UdpTrackerClient, s: &mut Schedule) {
+        if s.no_scrape || crate::scrape::scrape_url(tracker).is_none() {
+            return;
+        }
+        let hash = [self.info_hash];
+        let asked = crate::scrape::scrape(tracker, &hash, self.net.as_ref(), client);
+        let told = match tokio::time::timeout(SCRAPE_TIMEOUT, asked).await {
+            Ok(Ok(told)) => told.get(&self.info_hash).copied(),
+            Ok(Err(e)) => {
+                debug!("the tracker does not tell its numbers: {e:#}");
+                None
+            }
+            Err(_) => None,
+        };
+        s.no_scrape = told.is_none();
+        if let Some(numbers) = told {
+            self.stats
+                .on_tracker_event(tracker, TrackerEvent::Counted(numbers));
         }
     }
 
@@ -1022,7 +1058,7 @@ mod tests {
     use url::Url;
 
     use super::{
-        SupportedTracker, TorrentStatsProvider, TrackerComms, TrackerCommsStats, TrackerEvent,
+        Scraped, SupportedTracker, TorrentStatsProvider, TrackerComms, TrackerCommsStats, TrackerEvent,
         TrackerOptions, announce_interval, group_tiers,
     };
     use crate::{HttpResponse, TrackerNet, UdpTrackerClient};
@@ -1041,6 +1077,9 @@ mod tests {
         min_interval: Mutex<Option<u64>>,
         /// Every announce is answered this late (a "stopped" one after `stop_delay` too).
         answer_delay: Mutex<Duration>,
+        /// Hosts whose answers have no numbers of seeds and peers, and whether they tell them
+        /// when asked for them alone.
+        silent: Mutex<HashMap<String, bool>>,
     }
 
     /// An announce handed a token: its tracker, and whether it still holds the token.
@@ -1058,6 +1097,8 @@ mod tests {
         requests: Arc<Mutex<Vec<Request>>>,
         /// For each result: whether its announce still held its token when it was written.
         held_at_result: Arc<Mutex<Vec<bool>>>,
+        /// The numbers trackers told when asked for them alone, by host.
+        counted: Arc<Mutex<Vec<(String, Scraped)>>>,
     }
 
     impl FakeTorrent {
@@ -1086,6 +1127,10 @@ mod tests {
         }
 
         fn on_tracker_event(&self, tracker: &Url, event: TrackerEvent) {
+            if let TrackerEvent::Counted(n) = event {
+                let host = tracker.host_str().unwrap_or_default().to_owned();
+                return self.counted.lock().push((host, n));
+            }
             let held = self
                 .requests
                 .lock()
@@ -1097,6 +1142,7 @@ mod tests {
                     self.answers.fetch_add(1, Ordering::SeqCst);
                 }
                 TrackerEvent::Failed(e) => self.errors.lock().push(e),
+                TrackerEvent::Counted(_) => unreachable!("returned above"),
             }
         }
     }
@@ -1111,6 +1157,7 @@ mod tests {
                 intervals: Mutex::new(HashMap::new()),
                 min_interval: Mutex::new(None),
                 answer_delay: Mutex::new(Duration::ZERO),
+                silent: Mutex::new(HashMap::new()),
             })
         }
 
@@ -1124,6 +1171,16 @@ mod tests {
             self.calls.fetch_add(1, Ordering::SeqCst);
             let host = url.host_str().unwrap_or_default().to_owned();
             let query = url.query().unwrap_or_default().to_owned();
+            let silent = self.silent.lock().get(&host).copied();
+            if url.path() == "/scrape" {
+                self.asked.lock().push(format!("{host}/scrape?{query}"));
+                let mut body = b"d5:filesd20:".to_vec();
+                body.extend_from_slice(&[7; 20]);
+                body.extend_from_slice(b"d8:completei12e10:incompletei3eeee");
+                let status = if silent == Some(true) { 200 } else { 404 };
+                return Box::pin(async move { Ok(HttpResponse { status, body }) });
+            }
+            let counts = if silent.is_some() { "" } else { "8:completei5e10:incompletei1e" };
             let asked = format!("{host}?{query}");
             let delay = if query.contains("event=stopped") {
                 *self.stop_delay.lock()
@@ -1151,7 +1208,7 @@ mod tests {
                 Ok(HttpResponse {
                     status: 200,
                     body: [
-                        format!("d8:intervali{interval}e{min}").as_bytes(),
+                        format!("d{counts}8:intervali{interval}e{min}").as_bytes(),
                         b"5:peers6:\x7f\x00\x00\x01\x1a\xe1e".as_slice(),
                     ]
                     .concat(),
@@ -1264,6 +1321,49 @@ mod tests {
         // a1 failed, a2 answered: a3 and the second tier are left alone.
         assert_eq!(hosts, vec!["a1", "a2"]);
         assert!(net.asked()[1].contains("event=started"));
+    }
+
+    /// Issue #56: a tracker that says nothing of its numbers is asked for them alone, after an
+    /// announce and no oftener; one that has none to tell is asked once.
+    #[tokio::test]
+    async fn numbers_an_announce_left_out_are_asked_for_with_it() {
+        let net = FakeNet::new(&[]);
+        for (host, tells) in [("tells", true), ("mute", false)] {
+            net.silent.lock().insert(host.into(), tells);
+        }
+        let torrent = FakeTorrent::default();
+        let now = Arc::new(tokio::sync::Notify::new());
+        let _rx = {
+            let mut rx = start_for(
+                Box::new(torrent.clone()),
+                net.clone(),
+                urls(&["tells", "mute", "counts"]),
+                HashMap::new(),
+                TrackerOptions::default(),
+                Some(now.clone()),
+                udp().await,
+            );
+            tokio::spawn(async move { while rx.next().await.is_some() {} })
+        };
+        let of = |kind: &str| net.asked().iter().filter(|a| a.starts_with(kind)).count();
+        let wait = async |n: usize| {
+            for _ in 0..200 {
+                if of("tells/scrape") == n && torrent.answers.load(Ordering::SeqCst) == 3 * n {
+                    break;
+                }
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        };
+        for n in [1, 2] {
+            wait(n).await;
+            assert_eq!((of("tells?"), of("tells/scrape")), (n, n));
+            assert_eq!((of("mute?"), of("mute/scrape")), (n, 1), "it has none to tell");
+            assert_eq!((of("counts?"), of("counts/scrape")), (n, 0), "it told them already");
+            now.notify_waiters();
+        }
+        let told = ("tells".to_owned(), Scraped { seeders: 12, leechers: 3 });
+        assert_eq!(*torrent.counted.lock(), vec![told; 2]);
     }
 
     #[tokio::test]

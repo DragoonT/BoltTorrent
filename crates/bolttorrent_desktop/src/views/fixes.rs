@@ -1737,6 +1737,7 @@ mod tests {
             contacted: true,
             updating: false,
             warning: None,
+            sent_peers: None,
         }
     }
 

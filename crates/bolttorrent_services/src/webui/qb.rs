@@ -712,7 +712,7 @@ mod tests {
         let pending = TrackerRow {
             host: "a.example".into(),
             seeders: None, leechers: None, last_ok_secs: None, next_announce_secs: None,
-            error: None, contacted: false, updating: false, warning: None,
+            error: None, contacted: false, updating: false, warning: None, sent_peers: None,
         };
         let mut failed = pending.clone();
         failed.contacted = true;

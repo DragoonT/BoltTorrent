@@ -339,7 +339,7 @@ pub(crate) fn since(t: u64, now: u64) -> String {
 }
 
 /// A moment as the chart says it: the clock, with the day where the chart has several.
-fn moment(t: u64, span: ChartSpan, seconds: bool) -> String {
+pub(crate) fn moment(t: u64, span: ChartSpan, seconds: bool) -> String {
     match day_of(t, span) {
         Some(day) => format!("{day} {}", clock(t, false)),
         None => clock(t, seconds),

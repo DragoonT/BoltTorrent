@@ -1,5 +1,6 @@
 //! The Trackers tab: a verdict first (do they answer), with the button that asks them now; then
-//! each tracker with its sign, what it last said, the swarm it counted and when it is asked next.
+//! each tracker with its sign, what it last said, the swarm it counted and when it is asked next:
+//! a table in Classic's wide pane (`tracker_table.rs`), a line under the name elsewhere.
 //! Its address is in the hint of its name, its bin at the end of the line. The box for new ones
 //! opens when it is asked for.
 
@@ -13,13 +14,13 @@ use gpui_kit::{
 use crate::{
     api::{Kind, RemovedTracker, StateName, Torrent, Tracker, TrackerRow},
     format::duration,
-    i18n::{L, Lf, plural},
+    i18n::{L, Lf, count, plural},
     present::{TrackerState, human_error, tracker_summary},
     theme::{self, Palette, glyph},
 };
 
 use super::{
-    DetailsView,
+    DetailsView, tracker_table,
     ui::{self, Variant, button, icon_button},
 };
 
@@ -39,6 +40,45 @@ pub fn tracker_sub(x: &Tracker) -> String {
         }
         None if x.contacted => L("waiting for a reply", "ждём ответа").to_owned(),
         None => L("not contacted yet", "ещё не спрашивали").to_owned(),
+    }
+}
+
+/// [`tracker_sub`] where the tracker's name stands beside it: an error names it again.
+pub(super) fn short_error(x: &Tracker) -> String {
+    let said = tracker_sub(x);
+    said.strip_prefix(&format!("{}{}", x.host, crate::i18n::colon())).map(str::to_owned).unwrap_or(said)
+}
+
+/// What the words of a tracker leave out: when it answered, or its error in its own words, and a
+/// warning.
+pub(super) fn status_hint(x: &Tracker) -> String {
+    let said = x.error.clone().unwrap_or_else(|| tracker_sub(x));
+    std::iter::once(said).chain(x.warning.clone()).collect::<Vec<_>>().join("\n")
+}
+
+/// Under the name of a tracker: the swarm it counted while it works, or that it tells no numbers
+/// and what it sent; else what is wrong with it.
+fn line_of(x: &Tracker) -> String {
+    if x.state() != TrackerState::Working {
+        return short_error(x);
+    }
+    match (x.seeders, x.sent_peers) {
+        (Some(s), _) => {
+            let l = x.leechers.unwrap_or(0);
+            Lf!(
+                "{s} seeding · {l} downloading",
+                "{s} {ru_word} · {l} {ru_word2}",
+                ru_word = plural(u64::from(s), ["", ""], ["раздаёт", "раздают", "раздают"]),
+                ru_word2 = plural(u64::from(l), ["", ""], ["качает", "качают", "качают"]),
+            )
+        }
+        (None, Some(n)) if x.silent() => Lf!(
+            "doesn't report numbers · sent {peers}",
+            "не сообщает чисел · прислал {peers}",
+            peers = count(u64::from(n), ["peer", "peers"], ["пира", "пиров", "пиров"]),
+        ),
+        (None, None) if x.silent() => L("doesn't report numbers", "не сообщает чисел").to_owned(),
+        _ => short_error(x),
     }
 }
 
@@ -97,7 +137,7 @@ fn verdict(t: &Torrent, dht: bool) -> String {
 }
 
 /// The sign of a tracker's state; amber only where it fails.
-fn sign(x: &Tracker, p: &Palette) -> Div {
+pub(super) fn sign(x: &Tracker, p: &Palette) -> Div {
     let (icon, color, solid) = match x.state() {
         TrackerState::Working => ("circle-check", p.text_3, false),
         TrackerState::NotWorking => ("triangle-alert", p.amber, true),
@@ -214,6 +254,20 @@ impl DetailsView {
                     .child(verdict(t, dht)),
             )
             .children(ask);
+        let editor = self.render_tracker_editor(t, &shown, window, p, cx);
+        // Classic's pane, where there is room for the numbers under one another.
+        let wide = self.docked && !self.panel && self.pane_width(window, cx) >= tracker_table::least_width();
+        if wide && !t.trackers.is_empty() {
+            return div()
+                .pt(px(14.))
+                .pb(px(20.))
+                .flex()
+                .flex_col()
+                .child(top.px(px(16.)).pb(px(6.)))
+                .child(self.tracker_table(t, &own, p, cx))
+                .child(div().px(px(16.)).child(editor))
+                .into_any_element();
+        }
         let mut list = div()
             .flex()
             .flex_col()
@@ -221,30 +275,12 @@ impl DetailsView {
             .text_size(theme::fs(13.))
             .line_height(theme::fs(18.6));
         for (i, x) in t.trackers.iter().enumerate() {
-            // Under its name: the swarm it counted while it works, else what is wrong with it.
-            let when = tracker_sub(x);
-            let said = match x.seeders.filter(|_| x.state() == TrackerState::Working) {
-                Some(s) => {
-                    let l = x.leechers.unwrap_or(0);
-                    Lf!(
-                        "{s} seeding · {l} downloading",
-                        "{s} {ru_word} · {l} {ru_word2}",
-                        ru_word = plural(u64::from(s), ["", ""], ["раздаёт", "раздают", "раздают"]),
-                        ru_word2 = plural(u64::from(l), ["", ""], ["качает", "качают", "качают"]),
-                    )
-                }
-                // The error names the tracker, whose name stands right over it.
-                None => when.strip_prefix(&format!("{}{}", x.host, crate::i18n::colon())).unwrap_or(&when).to_owned(),
-            };
             let (h, own) = (t.info_hash.clone(), own[i].clone());
             let address = own.as_ref().map_or(&x.host, |(_, r)| &r.url).clone();
             let next = x.next_announce_secs.filter(|_| !x.updating).map(|s| {
                 let d = duration(s);
                 Lf!("in {d}", "через {d}")
             });
-            // The hint has the rest: when it answered, a warning, the error in its own words.
-            let mut hint = vec![x.error.clone().unwrap_or(when)];
-            hint.extend(x.warning.clone());
             let sub = div()
                 .id(SharedString::from(format!("dt-tr-sub-{i}")))
                 .flex_auto()
@@ -252,10 +288,11 @@ impl DetailsView {
                 .line_clamp(2)
                 .text_ellipsis()
                 .font_features(theme::tnum())
-                .child(said)
-                .tooltip(ui::tip(hint.join("\n")));
+                .child(line_of(x))
+                .tooltip(ui::tip(status_hint(x)));
             list = list.child(
                 div()
+                    .debug_selector(move || format!("dt-tr-line-{i}"))
                     .py(px(7.))
                     .flex()
                     .gap(px(8.))
@@ -286,7 +323,7 @@ impl DetailsView {
                                             .tooltip(ui::tip(address)),
                                     )
                                     .children(own.map(|(index, row)| {
-                                        self.remove_tracker_button(h, index, row, p, cx).my(px(-4.))
+                                        self.remove_tracker_button(h, index, row, false, p, cx).my(px(-4.))
                                     })),
                             )
                             .child(
@@ -319,16 +356,17 @@ impl DetailsView {
             .flex_col()
             .child(top)
             .child(list)
-            .child(self.render_tracker_editor(t, &shown, window, p, cx))
+            .child(editor)
             .into_any_element()
     }
 
     /// The bin of a tracker's address: `index` is its place among the addresses.
-    fn remove_tracker_button(
+    pub(super) fn remove_tracker_button(
         &self,
         h: String,
         index: usize,
         row: TrackerRow,
+        small: bool,
         p: &Palette,
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
@@ -336,7 +374,7 @@ impl DetailsView {
         icon_button(
             SharedString::from(format!("dt-url-rm-{index}")),
             glyph::DELETE,
-            false,
+            small,
             &Lf!("Remove {url}", "Убрать {url}"),
             p,
         )
@@ -382,7 +420,7 @@ impl DetailsView {
                             .child(r.url.clone())
                             .tooltip(ui::tip(r.url.clone())),
                     )
-                    .child(self.remove_tracker_button(t.info_hash.clone(), index, r.clone(), p, cx)),
+                    .child(self.remove_tracker_button(t.info_hash.clone(), index, r.clone(), false, p, cx)),
             );
         }
         if self.extra.adding_trackers
@@ -524,6 +562,7 @@ mod tests {
             contacted: false,
             updating: false,
             warning: None,
+            sent_peers: None,
         }
     }
 
@@ -585,6 +624,27 @@ mod tests {
         t.state = StateName::Queued;
         assert_eq!(verdict(&t, true), "Сейчас трекеры не опрашиваются.");
         set_lang(Lang::En);
+    }
+
+    /// Issue #56: an answer without numbers is told apart from no answer.
+    #[test]
+    fn a_line_says_when_a_tracker_tells_no_numbers() {
+        let _g = TEST_LOCK.lock();
+        set_lang(Lang::En);
+        let mut x = Tracker { contacted: true, last_ok_secs: Some(600), sent_peers: Some(12), ..tr() };
+        assert_eq!(line_of(&x), "doesn't report numbers · sent 12 peers");
+        set_lang(Lang::Ru);
+        assert_eq!(line_of(&x), "не сообщает чисел · прислал 12 пиров");
+        x.sent_peers = Some(1);
+        assert_eq!(line_of(&x), "не сообщает чисел · прислал 1 пира");
+        set_lang(Lang::En);
+        x.sent_peers = None;
+        assert_eq!(line_of(&x), "doesn't report numbers");
+        (x.seeders, x.leechers) = (Some(4), Some(0));
+        assert_eq!(line_of(&x), "4 seeding · 0 downloading");
+        x.error = Some("timed out".into());
+        assert_eq!(line_of(&x), "the tracker did not answer in time");
+        assert_eq!(line_of(&tr()), "not contacted yet");
     }
 
     #[test]

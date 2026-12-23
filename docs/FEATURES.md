@@ -211,8 +211,9 @@ A link to a file that is not a torrent (`.zip`, `.mp4`, an installer) downloads 
 - Peers with client, address, country (DB-IP Lite) and host name if you switch them on, TCP or uTP, encryption,
   progress, the files a peer has, what came from it and went to it, and qBittorrent's flags with a legend. One that dropped
   off says when it is connected to again. Add peers by hand, or ban one
-- Trackers: add, remove, edit, announce now, and replace the start of an address in many torrents at once. Personal keys
-  are hidden
+- Trackers with what each of them says: the seeds and peers it counts, how many peers it sent, when it is asked next. A table
+  that sorts by any column in Classic. Add, remove, edit, announce now, and replace the start of an address in many torrents
+  at once. Personal keys are hidden
 - Availability among peers, and a map of the pieces
 - HTTP sources: web seeds (BEP 19), HTTP seeds (BEP 17) and a magnet's `ws=`, to add, edit and remove
 - A speed chart over half an hour or a day, and the upload over a week or a month
@@ -316,6 +317,8 @@ Besides the peers and trackers of your torrents:
 - Light and dark, 14 themes, your own accent colour, fonts, text size from 90 to 125 %, density, corners and the Mica
   backdrop of Windows 11
 - Panels, columns, tiles, tabs and Classic's toolbar buttons can be rearranged or hidden
+- A speed graph at the foot of Classic's sidebar, over 3 minutes, 30 minutes or 24 hours: download above the middle line,
+  upload below it, each with a scale of its own, your speed limits as dashed lines
 - English, Russian, Portuguese (Brazil), Hungarian and Simplified Chinese, and
   [any language you translate it into](../languages/README.md). A new BoltTorrent starts in the language of your system,
   if it speaks it

@@ -1588,6 +1588,7 @@ mod tests {
             contacted: false,
             updating: false,
             warning: None,
+            sent_peers: None,
         }];
         a.trackers = tracker.clone();
         let list = [a, b, c];

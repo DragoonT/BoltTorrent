@@ -134,6 +134,9 @@ pub fn tracker_status_tip(t: &Torrent) -> Option<String> {
                 }
                 (Some(s), None) => parts.push(Lf!("{s} seeds", "сидов {s}")),
                 (None, Some(l)) => parts.push(Lf!("{l} peers", "пиров {l}")),
+                (None, None) if x.silent() => {
+                    parts.push(L("doesn't report numbers", "не сообщает чисел").to_owned())
+                }
                 (None, None) => {}
             }
             if let Some(n) = x.next_announce_secs.filter(|_| !x.updating) {
