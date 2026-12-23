@@ -61,7 +61,7 @@ async fn start_engine(edit: impl FnOnce(&mut WebUiSettings), on_loopback: bool) 
         engine,
         rt,
         &dir.path().join("config.toml"),
-        true,
+        crate::RunMode::Check,
         Logging::install("info"),
     ));
     let downloads = dir.path().join("downloads");

@@ -105,6 +105,16 @@ impl Recovery {
         )
     }
 
+    /// The copy in one line, for a program without a window.
+    pub fn summary(&self) -> String {
+        let (air, intake) = (self.air, self.intake);
+        format!(
+            "from {}, {} torrents: {intake} on the regular network, {air} through the VPN",
+            self.date,
+            air + intake
+        )
+    }
+
     pub fn restore(self) -> anyhow::Result<()> {
         let path = self.root.join("seeds.json");
         ensure!(

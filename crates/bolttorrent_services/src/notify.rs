@@ -323,6 +323,10 @@ fn toast(title: &str, text: &str, icon: Option<&Path>, sound: bool) {
 }
 
 pub fn on_disk_guard(state: &AppState, volume: &str) {
+    if state.background {
+        tracing::warn!("Low disk space on {volume}: downloads there are paused");
+        return;
+    }
     if !state.alerts.get().show {
         return;
     }
@@ -548,12 +552,13 @@ pub fn on_done(state: &Arc<AppState>, e: &Event) {
         }
         _ => None,
     };
-    if state.background || cfg!(test) {
+    // A server has nobody to show anything to, but runs the program.
+    if state.mode == crate::state::RunMode::Check || cfg!(test) {
         return;
     }
     let (notify, program) = {
         let s = state.settings.lock();
-        (s.notify_done && alerts.show, s.run_on_done.clone())
+        (s.notify_done && alerts.show && !state.background, s.run_on_done.clone())
     };
     if notify {
         if cfg!(windows)

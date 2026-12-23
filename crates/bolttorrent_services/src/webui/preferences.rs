@@ -108,8 +108,15 @@ fn fixed(state: &AppState, s: &EngineSettings) -> Map<String, Value> {
         (w.folder.display().to_string(), target)
     });
     let proxied = s.intake_proxy.is_some();
+    let lang = crate::state::saved_lang(state.engine.data_dir());
+    let one_time = state.webui.is_one_time(&state.webui.settings.lock().password_hash);
     let ours = [
-        ("locale", json!(locale(state))),
+        ("locale", json!(lang.as_deref().unwrap_or("en"))),
+        // BoltTorrent's own: false while nobody chose a language, as on a new server. The built-in
+        // page then keeps the browser's.
+        ("bolttorrent_locale_chosen", json!(lang.is_some())),
+        // The password was made for this run (issue #35): the page offers to set one that stays.
+        ("bolttorrent_one_time_password", json!(one_time)),
         ("scan_dirs", Value::Object(watched.collect())),
         ("proxy_bittorrent", json!(proxied)),
         ("proxy_peer_connections", json!(proxied)),
@@ -123,16 +130,6 @@ fn fixed(state: &AppState, s: &EngineSettings) -> Map<String, Value> {
         .chain(ours)
         .map(|(k, v)| (k.to_owned(), v))
         .collect()
-}
-
-/// The language the window uses (`lang` in window.json).
-fn locale(state: &AppState) -> String {
-    let file = state.engine.data_dir().join("window.json");
-    std::fs::read(file)
-        .ok()
-        .and_then(|b| serde_json::from_slice::<Value>(&b).ok())
-        .and_then(|v| v.get("lang").and_then(Value::as_str).map(str::to_owned))
-        .unwrap_or_else(|| "en".to_owned())
 }
 
 /// `app/setPreferences`: each group of keys with something new in it goes to the setting it

@@ -1,10 +1,11 @@
 #!/bin/bash
-# BoltTorrent for Linux as people get it: an AppImage, an archive with install.sh, a .deb and an .rpm, in dist/linux.
+# BoltTorrent for Linux as people get it: an AppImage, an archive with install.sh, a .deb and an .rpm, and the server without
+# a window as an archive of its own, in dist/linux. The image for Docker is made of that one (build-image.sh).
 #
 #   tools/linux/build-packages.sh                       # for this computer's processor (x86-64 or 64-bit ARM)
 #   tools/linux/build-packages.sh --local               # quicker to build, larger, for a look (the profile "local")
 #   tools/linux/build-packages.sh --no-build            # packs what was compiled last
-#   tools/linux/build-packages.sh --only appimage,deb   # some of them: appimage, tar, deb, rpm
+#   tools/linux/build-packages.sh --only appimage,deb   # some of them: appimage, tar, deb, rpm, server
 #   tools/linux/build-packages.sh --out <dir>
 #   tools/linux/build-packages.sh --for-checks <key>    # tools/linux/update-test.sh: trusts this public key too, and
 #                                                       # BOLTTORRENT_BUILD_VERSION is its version. Never for people
@@ -18,7 +19,7 @@ set -euo pipefail
 root=$(cd "$(dirname "$0")/../.." && pwd)
 pack=$root/tools/linux/pack
 out=$root/dist/linux
-build=1 profile=release only=appimage,tar,deb,rpm key=
+build=1 profile=release only=appimage,tar,deb,rpm,server key=
 while [ $# -gt 0 ]; do
     case $1 in
         --local) profile=local ;;
@@ -26,7 +27,7 @@ while [ $# -gt 0 ]; do
         --only) only=$2; shift ;;
         --out) out=$2; shift ;;
         --for-checks) key=$2; shift ;;
-        -h | --help) sed -n '2,18p' "$0"; exit 0 ;;
+        -h | --help) sed -n '2,19p' "$0"; exit 0 ;;
         *) echo "build-packages.sh: unknown option $1" >&2; exit 2 ;;
     esac
     shift
@@ -34,6 +35,9 @@ done
 say() { echo "== $*"; }
 stop() { echo "build-packages.sh: $*" >&2; exit 1; }
 wants() { [[ ,$only, == *,$1,* ]]; }
+
+parts=; for one in appimage tar deb rpm; do ! wants $one || parts=window; done
+! wants server || parts="$parts server"
 
 # The AppImage's first part: it mounts the rest and starts it. This one is static and brings its own FUSE, so the
 # computer needs no libfuse2. https://github.com/AppImage/type2-runtime/releases/tag/20251108
@@ -88,16 +92,30 @@ if [ -n "$build" ]; then
     [ -z "$key" ] || options+=(-e "BOLTTORRENT_BUILD_CHECK_KEY=$key" -e "BOLTTORRENT_BUILD_VERSION=$version")
     "${engine[@]}" run "${options[@]}" --user "$(id -u):$(id -g)" \
         -v "$registry:/cargo/registry" -v "$target:/target" \
-        -e HOME=/tmp -e CARGO_HOME=/cargo -e CARGO_TARGET_DIR=/target -e PROFILE="$profile" \
+        -e HOME=/tmp -e CARGO_HOME=/cargo -e CARGO_TARGET_DIR=/target -e PROFILE="$profile" -e PARTS="$parts" \
         -e CARGO_BUILD_JOBS="${CARGO_BUILD_JOBS:-$(nproc)}" -e CARGO_TERM_COLOR="${CARGO_TERM_COLOR:-auto}" -e CARGO_INCREMENTAL=0 \
         "$image" tools/linux/pack/build.sh
 fi
-[ -x "$stage/bolttorrent" ] || stop "nothing is compiled yet ($stage)"
-"$pack/needs.sh" "$glibc" "$stage/bolttorrent" "$stage"/lib/*
-
-# ---- what every package holds -------------------------------------------------------------------------
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
+made() { say "$1  $(du -h --apparent-size "$1" | cut -f1)"; }
+
+# ---- the server without a window ------------------------------------------------------------------------
+if wants server; then
+    [ -x "$stage/bolttorrent-server" ] || stop "the server is not compiled yet ($stage)"
+    "$pack/needs.sh" --server "$glibc" "$stage/bolttorrent-server"
+    dir=$work/server/bolttorrent-server-$version
+    install -Dm755 -t "$dir" "$stage/bolttorrent-server"
+    install -Dm644 -t "$dir" "$pack/bolttorrent-server.service" "$root/docs/SERVER.md" "$root"/{LICENSE,NOTICE,THIRD-PARTY-NOTICES.md}
+    to=$out/bolttorrent-server-linux-$arch.tar.gz
+    tar -C "$work/server" --sort=name --mtime="@$stamp" --owner=0 --group=0 --numeric-owner -cf - "bolttorrent-server-$version" | gzip -n9 > "$to"
+    made "$to"
+fi
+[[ $parts == *window* ]] || exit 0
+
+# ---- what every package of the window holds ---------------------------------------------------------------
+[ -x "$stage/bolttorrent" ] || stop "nothing is compiled yet ($stage)"
+"$pack/needs.sh" "$glibc" "$stage/bolttorrent" "$stage"/lib/*
 desktop-file-validate "$pack/bolttorrent.desktop"
 day=$(sed -n "s/^## ${version//./\\.} — \([0-9-]*\)$/\1/p" "$root/CHANGELOG.md" | head -1)
 sed "s/@VERSION@/$version/; s/@DATE@/${day:-$(date -u -d "@$stamp" +%F)}/" "$pack/metainfo.xml" > "$work/metainfo.xml"
@@ -126,7 +144,6 @@ tree() {
     echo "$kind" > "$work/kind"
     install -Dm644 "$work/kind" "$to/lib/bolttorrent/package"
 }
-made() { say "$1  $(du -h --apparent-size "$1" | cut -f1)"; }
 
 # ---- the AppImage ---------------------------------------------------------------------------------------
 if wants appimage; then

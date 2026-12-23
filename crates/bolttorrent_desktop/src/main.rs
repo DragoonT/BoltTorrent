@@ -54,6 +54,7 @@ mod input_tests;
 
 use std::{ffi::OsString, path::Path, sync::Arc, time::Duration};
 
+use anyhow::Context as _;
 use bolttorrent_core::{Config, SystemProbe};
 use bolttorrent_services::{Logging, Services, update::Relaunch};
 
@@ -76,7 +77,13 @@ fn main() {
         }
         sys::path_of_a_shell();
     }
-    let args = match cli::parse(std::env::args_os()) {
+    // `--server`: the engine and the Web UI without a window; GPUI is never started.
+    let argv: Vec<OsString> = std::env::args_os().collect();
+    if argv.iter().skip(1).take_while(|a| *a != "--").any(|a| a == "--server") {
+        sys::attach_console();
+        std::process::exit(bolttorrent_services::server_mode::main(argv));
+    }
+    let args = match cli::parse(argv) {
         Ok(a) => a,
         Err(e) => {
             sys::attach_console();
@@ -135,10 +142,11 @@ fn main() {
         match run_live(args) {
             Ok(code) => code,
             Err(e) => {
+                let text = keys::shown(&format!("{e:#}"));
                 if silent {
-                    eprintln!("{e:#}");
+                    eprintln!("{text}");
                 } else {
-                    sys::fatal(&format!("{e:#}"));
+                    sys::fatal(&text);
                 }
                 1
             }
@@ -271,24 +279,19 @@ fn run_live(mut args: cli::Args) -> anyhow::Result<i32> {
     {
         return Ok(0);
     }
-    // The classic/Tauri windows use this lock for the same seed list. One that has just closed lets
-    // go of it a moment after it has given its place away.
-    let key = data_dir.to_string_lossy().into_owned();
-    let alone = (0..50).any(|i| {
-        if i > 0 {
-            std::thread::sleep(Duration::from_millis(100));
-        }
-        bolttorrent_services::sys::single_instance(&key)
-    });
-    anyhow::ensure!(
-        alone,
-        "{}: {}",
-        i18n::L(
-            "Another BoltTorrent window already uses this data folder",
-            "Эту папку данных уже использует другое окно BoltTorrent",
-        ),
-        data_dir.display()
-    );
+    // The classic/Tauri windows and the server take this lock for the same seed list. One that has
+    // just closed lets go of it a moment after it has given its place away.
+    let _folder = bolttorrent_services::sys::take_folder(&data_dir, Duration::from_secs(5))
+        .with_context(|| {
+            format!(
+                "{}: {}",
+                i18n::L(
+                    "Another BoltTorrent already uses this data folder",
+                    "Эту папку данных уже использует другой BoltTorrent",
+                ),
+                data_dir.display()
+            )
+        })?;
 
     let logging = Logging::install(&bolttorrent_services::saved_log_level(&data_dir));
     if !args.offscreen {
@@ -305,7 +308,12 @@ fn run_live(mut args: cli::Args) -> anyhow::Result<i32> {
         Some(i18n::lang()))? else { return Ok(0) };
     let engine = Arc::new(engine);
     let offscreen = args.offscreen;
-    let services = Services::new(engine, handle.clone(), &config_path, logging, offscreen);
+    let mode = if offscreen {
+        bolttorrent_services::RunMode::Check
+    } else {
+        bolttorrent_services::RunMode::Window
+    };
+    let services = Services::new(engine, handle.clone(), &config_path, logging, mode);
     let (win_tx, win_rx) = async_channel::unbounded::<WindowAction>();
     let backend = LiveBackend::new(services.clone(), handle.clone(), win_tx.clone());
     let starts_minimized =

@@ -56,12 +56,14 @@ AlmaLinux 8, so that they start from glibc 2.28 on:
 
 ```sh
 tools/linux/ci-setup.sh pack       # podman and the tools that pack, on Ubuntu 24.04
-tools/linux/build-packages.sh      # dist/linux: the AppImage, .deb, .rpm and .tar.gz for this processor
+tools/linux/build-packages.sh      # dist/linux: the AppImage, .deb, .rpm, .tar.gz and the server for this processor
 tools/linux/check-packages.sh      # starts each in containers of five distributions; the pictures are in dist/linux/check
 tools/linux/update-test.sh         # an AppImage updates itself, from a server on this computer
+tools/linux/build-image.sh         # the server's archive as an image for Docker, localhost/bolttorrent:local
+sudo tools/linux/check-image.py    # runs that image as a home server does
 ```
 
-`build-packages.sh --local --only appimage` is quicker and enough for a look. On Windows all of this runs in WSL:
+`build-packages.sh --local --only appimage` is quicker and enough for a look, `--only server` leaves the window out. On Windows all of this runs in WSL:
 `tools/linux/wsl.sh` sends the sources there and says how it is set up.
 
 ## Look at the window without a network
@@ -88,7 +90,7 @@ They are made from the demo engine by scripts in `tools`, off screen, never by h
 | Path | What lives there |
 | --- | --- |
 | `crates/bolttorrent_core` | The engine: the regular network's session (`Intake` in the code), the adapter-bound session of VPN seeding with its kill switch (`Air`), queue, share limits, history, journal. [Which file holds what, and what each lock protects](../crates/bolttorrent_core/README.md) |
-| `crates/bolttorrent_services` | App settings, updates, RSS, search and search plugins, the local server, Web UI and WebAPI v2, a remote qBittorrent, watch folders, notifications, the integration with Windows, macOS and Linux; `bolttorrent-sign`, which signs a release |
+| `crates/bolttorrent_services` | App settings, updates, RSS, search and search plugins, the local server, Web UI and WebAPI v2, a remote qBittorrent, watch folders, notifications, the integration with Windows, macOS and Linux; `bolttorrent-server`, the program without a window; `bolttorrent-sign`, which signs a release |
 | `crates/bolttorrent_desktop` | The window (`bolttorrent.exe`, `BoltTorrent.app`) on GPUI and GPUI Kit, the tray, the Mac's menu bar, single-instance IPC |
 | `crates/bolttorrent_setup` | The installer (`bolttorrent-setup.exe`): install, update, repair, change, uninstall |
 | `crates/bolttorrent_winint` | Windows integration in the user's registry, shared by the app and the installer |

@@ -242,7 +242,8 @@ pub fn done_mail(row: &TorrentRow) -> (String, String) {
 /// Sends the completion mail when it is on; runs on the runtime, never blocks the caller.
 pub fn mail_done(state: &Arc<AppState>, row: &TorrentRow) {
     let a = state.alerts.get();
-    if !a.mail.enabled || state.background || cfg!(test) {
+    // A server sends it too: e-mail is how one without a screen tells of a finished download.
+    if !a.mail.enabled || state.mode == crate::state::RunMode::Check || cfg!(test) {
         return;
     }
     let (subject, body) = done_mail(row);
@@ -274,7 +275,7 @@ pub async fn test_mail(mail: Mail, password: Option<String>) -> anyhow::Result<S
 
 /// An event the alerts care about: a notification and the "on added" program, as set.
 pub fn on_event(state: &Arc<AppState>, e: &Event) {
-    if state.background || cfg!(test) {
+    if state.mode == crate::state::RunMode::Check || cfg!(test) {
         return;
     }
     let a = state.alerts.get();

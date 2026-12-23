@@ -35,6 +35,8 @@ pub struct LogBuffer {
     dropped: std::sync::atomic::AtomicU64,
     /// The log file, when it is on (`log_file`).
     pub file: crate::log_file::Sink,
+    /// Every line goes to stdout as well (`--server`: the console, `docker logs`).
+    echo: std::sync::atomic::AtomicBool,
 }
 
 impl LogBuffer {
@@ -59,6 +61,16 @@ impl LogBuffer {
 
     fn push(&self, line: LogLine) {
         self.file.write(&line);
+        if self.echo.load(std::sync::atomic::Ordering::Relaxed) {
+            use std::io::Write as _;
+            let at = chrono::DateTime::from_timestamp_millis(line.at_ms as i64)
+                .map(|t| t.format("%Y-%m-%d %H:%M:%S%.3fZ").to_string())
+                .unwrap_or_default();
+            // The console may be gone by now: no reason to stop for that.
+            let mut out = std::io::stdout().lock();
+            let _ = writeln!(out, "{at} {:5} {}", line.level, line.text);
+            let _ = out.flush();
+        }
         let mut lines = self.lines.lock();
         if lines.len() >= KEEP {
             lines.pop_front();
@@ -149,6 +161,13 @@ impl Logging {
             buffer,
             filter: handle,
         }
+    }
+
+    /// Writes every line to stdout too, from now on.
+    pub fn echo_to_stdout(&self) {
+        self.buffer
+            .echo
+            .store(true, std::sync::atomic::Ordering::Relaxed);
     }
 
     pub fn set_level(&self, level: &str) -> anyhow::Result<()> {

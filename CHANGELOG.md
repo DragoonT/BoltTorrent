@@ -78,6 +78,15 @@ items into the signed update file. -->
   notification says so. If something went wrong after the window had closed, a notification says that too.
 - On Linux BoltTorrent also opens on a computer without a graphics card, in a virtual machine and on a system without a single
   font. If it can't open its window, it says what is missing and which package to install.
+- BoltTorrent can run without a window on a computer that stays on, a home server for example. Start `bolttorrent-server`
+  on Linux, or the app itself with `--server` on any system, and manage your downloads in the Web UI. It prints a password for
+  the first sign-in. The server has a list and settings of its own, and its Web UI answers on that computer only until you
+  open it to your network. [Step by step](docs/SERVER.md).
+- An image for Docker for home servers, `ghcr.io/piwqust/bolttorrent`, for x86-64 and 64-bit ARM. It runs as an ordinary user,
+  takes about 30 MB of memory with an empty list and 130 MB with 1000 torrents, and stops within Docker's ten seconds with your
+  list saved. A second example puts all of it behind a VPN.
+- The Web UI's built-in page can change its own user name and password, under Settings. On a new server a “Set a password”
+  button takes you there, and the page speaks your browser's language.
 
 ### Fixed
 

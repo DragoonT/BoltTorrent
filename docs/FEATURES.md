@@ -271,6 +271,17 @@ limits and counters. Your files stay where they are, and qBittorrent's list is o
 
 All of it, step by step: [Web UI and API](WEB-API.md).
 
+## On a home server
+
+- Runs without a window on a computer that stays on, and is managed from a browser: `bolttorrent-server` on Linux,
+  `--server` in the app on every system
+- An image for Docker, `ghcr.io/piwqust/bolttorrent`, for x86-64 and 64-bit ARM: runs as an ordinary user, with nothing but its two
+  folders to write to. There is an example that puts all of it behind a VPN
+- Prints a password for the first sign-in, or takes yours from a file. Answers its own computer only until you open it to the network
+- On Linux it needs no desktop and no other packages, and comes with a service file for systemd
+
+All of it, step by step: [BoltTorrent on a home server](SERVER.md).
+
 ## Network
 
 - DHT, peer exchange, local peer discovery (LSD), uTP, UPnP and NAT-PMP, protocol encryption (prefer, require, allow or

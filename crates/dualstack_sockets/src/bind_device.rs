@@ -77,11 +77,21 @@ mod adapter {
             super::os::dns::about(self).map(|about| about.connection)
         }
 
+        /// A tunnel by the kernel's own word, whatever it is called: a VPN's, and never a card, a
+        /// bridge or the network of a container (`veth`).
+        #[cfg(target_os = "linux")]
+        pub fn is_tunnel(&self) -> bool {
+            super::os::is_tunnel(&self.description)
+        }
+
         /// Whether `wanted` names this adapter: its name (in any case), or the system's own name
         /// of it. On macOS also its IPv4 address, the one thing about a tunnel that stays. On Linux
-        /// `tun0` and `TUN0` are two adapters.
+        /// `tun0` and `TUN0` are two adapters. No name names none.
         pub fn is_called(&self, wanted: &str) -> bool {
             let wanted = wanted.trim();
+            if wanted.is_empty() {
+                return false;
+            }
             if cfg!(target_os = "linux") {
                 return self.name == wanted;
             }

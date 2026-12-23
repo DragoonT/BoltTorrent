@@ -1,6 +1,7 @@
 #!/bin/bash
 # Compiles BoltTorrent inside the old base (base.Containerfile) and puts what every package is made of into $CARGO_TARGET_DIR/stage:
-# the program and the libraries that not every desktop has. Started by tools/linux/build-packages.sh; PROFILE says how.
+# the program and the libraries that not every desktop has, and the server without a window. Started by
+# tools/linux/build-packages.sh; PROFILE says how, PARTS what ("window server").
 set -euo pipefail
 cd "$(dirname "$0")/../../.."
 profile=${PROFILE:-release}
@@ -8,10 +9,16 @@ stage=$CARGO_TARGET_DIR/stage
 
 # The program looks for its libraries beside itself first, and theirs too: DT_RPATH, which DT_RUNPATH would not do.
 export RUSTFLAGS="${RUSTFLAGS:-} -C link-arg=-Wl,-rpath,\$ORIGIN/../lib/bolttorrent -C link-arg=-Wl,--disable-new-dtags"
-cargo build --locked --profile "$profile" -p bolttorrent-desktop
+what=()
+[[ " ${PARTS:=window server} " != *" window "* ]] || what+=(-p bolttorrent-desktop --bin bolttorrent)
+[[ " $PARTS " != *" server "* ]] || what+=(-p bolttorrent-services --bin bolttorrent-server)
+# In one go: what the two share is compiled once.
+cargo build --locked --profile "$profile" "${what[@]}"
 
 rm -rf "$stage"
 mkdir -p "$stage/lib"
+[[ " $PARTS " != *" server "* ]] || cp "$CARGO_TARGET_DIR/$profile/bolttorrent-server" "$stage/"
+[[ " $PARTS " == *" window "* ]] || exit 0
 cp "$CARGO_TARGET_DIR/$profile/bolttorrent" "$stage/bolttorrent"
 
 # Not on every desktop, so they travel along (all three are MIT). Always ours, never one of ours beside one of the
