@@ -345,10 +345,16 @@ impl Shared {
         let id = Id20::from_str(hash).map_err(|e| anyhow!("{e}"))?;
         let handle = torrent_handle(Some(&session), hash)
             .context("The torrent is not in its session yet. Try again in a moment")?;
+        // A file left out that is not there at all takes nothing from the chosen ones (issue #54):
+        // the pieces it shares with them are claimed for those, and its check finds that they
+        // cannot be put together.
+        let is_gone = |f: &CompleteFile| {
+            !f.chosen && f.found.is_none() && f.unreadable.is_none() && !f.both_names
+        };
         let whole: HashSet<usize> = report
             .files
             .iter()
-            .filter(|f| f.fits())
+            .filter(|f| f.fits() || is_gone(f))
             .map(|f| f.index)
             .collect();
         let bits = handle.claimable_pieces(seed.only_files.as_deref(), |i| whole.contains(&i))?;

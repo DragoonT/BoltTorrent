@@ -2,6 +2,7 @@ pub(crate) mod check_progress;
 pub mod file_check;
 pub mod initializing;
 mod known_first;
+mod left_out;
 pub mod live;
 pub(crate) mod on_disk;
 pub mod paused;
@@ -31,6 +32,7 @@ use librqbit_core::lengths::Lengths;
 use librqbit_core::spawn_utils::spawn_with_cancel;
 use librqbit_core::torrent_metainfo::ValidatedTorrentMetaV1Info;
 pub use file_check::{AskedPiece, FoundPiece, PieceToRead};
+pub(crate) use left_out::{LeftOut, SavedBorders};
 pub use live::*;
 use parking_lot::RwLock;
 
@@ -1102,7 +1104,10 @@ impl ManagedTorrent {
             let have = tracker.get_have_pieces().as_slice();
             let wanted = tracker.get_selected_pieces();
             let lone = availability.iter().enumerate().filter(|&(i, &copies)| {
-                copies == 0 && wanted.get(i).is_some_and(|w| *w) && have.get(i).is_some_and(|h| !*h)
+                copies == 0
+                    && wanted.get(i).is_some_and(|w| *w)
+                    && have.get(i).is_some_and(|h| !*h)
+                    && !tracker.is_border(i)
             });
             u32::try_from(lone.count()).unwrap_or(u32::MAX)
         })

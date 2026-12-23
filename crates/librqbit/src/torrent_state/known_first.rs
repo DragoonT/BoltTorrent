@@ -57,7 +57,8 @@ pub(super) struct KnownFirst {
 impl TorrentStateInitializing {
     /// None: no wanted piece is known to be missing, the usual check has to say. `saved` is the
     /// saved bitfield, taken when it is not; it says nothing when it is `doubtful`. `absent` are
-    /// the pieces with a byte on no disk, None when the disk did not say.
+    /// the pieces with a byte on no disk, None when the disk did not say. `wanted`: the pieces of
+    /// the chosen files, without those the files are whole without (issue #54).
     pub(super) async fn known_first(
         &self,
         factory: &dyn BitVFactory,

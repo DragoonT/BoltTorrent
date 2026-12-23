@@ -13,8 +13,10 @@ use crate::{
 };
 
 mod asked;
+mod borders;
 mod unread;
 pub(crate) use asked::Found;
+pub(crate) use borders::Vouched;
 pub use unread::Unread;
 pub(crate) use unread::no_pieces;
 
@@ -62,6 +64,9 @@ pub struct ChunkTracker {
     // BoltTorrent (issue #42): the pieces we lack that a check of chosen files is about to read
     // (`asked.rs`): in neither `have` nor `queue_pieces` until it has.
     held: Option<BF>,
+
+    // BoltTorrent (issue #54): the pieces we lack for want of bytes of files left out (`borders.rs`).
+    borders: borders::Borders,
 }
 
 #[derive(Default, Debug, PartialEq, Eq, Clone, Copy)]
@@ -205,6 +210,7 @@ impl ChunkTracker {
             edge_pieces: Vec::new(),
             unread: None,
             held: None,
+            borders: borders::Borders::default(),
         };
         ct.recalculate_per_file_bytes(file_infos);
         ct.hns = ct.calc_hns();
@@ -252,7 +258,7 @@ impl ChunkTracker {
             let len = piece.len as u64;
             let is_have = self.have.as_slice()[id];
             let is_selected = self.selected[id];
-            let is_needed = is_selected && !is_have;
+            let is_needed = is_selected && !is_have && !self.is_border(id);
             hns.have_bytes += len * (is_have as u64);
             hns.selected_bytes += len * (is_selected as u64);
             hns.needed_bytes += len * (is_needed as u64);
@@ -389,10 +395,11 @@ impl ChunkTracker {
         // whatever queued it in that window is undone here.
         self.queue_pieces.set(id, false);
         if !self.have.as_slice()[id] {
+            let needed = self.selected[id] && !self.is_border(id);
             self.have.as_slice_mut().set(id, true);
             let len = self.lengths.piece_length(idx) as u64;
             self.hns.have_bytes += len;
-            if self.selected[id] {
+            if needed {
                 self.hns.needed_bytes -= len;
             }
         }
@@ -495,6 +502,7 @@ impl ChunkTracker {
             self.queue_pieces &= have_or_selected;
         }
 
+        self.choose_borders(file_infos, |idx| new_only_files.contains(&idx));
         self.hns = self.calc_hns();
         Ok(self.hns)
     }
@@ -526,12 +534,7 @@ impl ChunkTracker {
         file_id: usize,
         file_info: &FileInfo,
     ) -> u64 {
-        let diff_have = self.lengths.size_of_piece_in_file(
-            piece_id.get(),
-            file_info.offset_in_torrent,
-            file_info.len,
-        );
-        self.per_file_bytes[file_id] += diff_have;
+        self.count_part(piece_id, file_id, file_info);
         file_info.len.saturating_sub(self.per_file_bytes[file_id])
     }
 }

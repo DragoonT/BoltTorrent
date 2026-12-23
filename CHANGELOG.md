@@ -13,6 +13,10 @@ items into the signed update file. -->
 
 ### Fixed
 
+- A file you did not choose can be missing or cut short, and the rest of the torrent is not checked for it any more: only
+  the pieces it shares with your files are in doubt. The torrent counts as complete and seeds without them. When somebody
+  has those pieces they are downloaded, and nothing is written over your files.
+- “Mark as complete” helps a torrent stuck at 99 % because of a file you did not choose and no longer have.
 - “Add trackers from a list on the web” can be turned on before its address is typed. It used to refuse, and the box took
   no text until it was on.
 

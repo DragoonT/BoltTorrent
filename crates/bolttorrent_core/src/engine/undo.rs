@@ -25,8 +25,8 @@ const AT_ONCE: usize = 32;
 const FOLDER: &str = "removed";
 
 /// The extensions of what is put aside of a torrent, beside `torrent`: its saved pieces
-/// (`librqbit`'s two forms of them).
-const PIECES: [&str; 2] = ["bitv", "part"];
+/// (`librqbit`'s two forms of them) and what is known of those it shares with files left out.
+const PIECES: [&str; 3] = ["bitv", "part", "border"];
 
 /// The extensions of everything put aside of a torrent.
 fn extensions() -> impl Iterator<Item = &'static str> {

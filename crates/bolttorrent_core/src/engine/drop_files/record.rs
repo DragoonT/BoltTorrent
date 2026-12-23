@@ -331,15 +331,16 @@ pub(super) fn pieces_path(data: &Path, id: librqbit::dht::Id20) -> PathBuf {
 
 /// The saved pieces are those of a download with some not read yet (issue #32), and have a file
 /// of their own.
-pub(super) fn has_unread(data: &Path, id: librqbit::dht::Id20) -> bool {
+pub(in crate::engine) fn has_unread(data: &Path, id: librqbit::dht::Id20) -> bool {
     pieces_path(data, id).with_extension("part").exists()
 }
 
 /// Nothing is known of the pieces any more: every one is read. Whichever of the two files there
-/// is goes; a `.part` left behind would still call a file that is back missing.
+/// is goes; a `.part` left behind would still call a file that is back missing. So does what is
+/// known of the pieces it shares with files left out (issue #54).
 pub(super) fn forget_pieces(data: &Path, id: librqbit::dht::Id20) -> std::io::Result<()> {
     let saved = pieces_path(data, id);
-    for path in [saved.with_extension("part"), saved] {
+    for path in [saved.with_extension("border"), saved.with_extension("part"), saved] {
         match std::fs::remove_file(path) {
             Err(e) if !paths::is_absent(&e) => return Err(e),
             _ => {}
@@ -348,6 +349,6 @@ pub(super) fn forget_pieces(data: &Path, id: librqbit::dht::Id20) -> std::io::Re
     Ok(())
 }
 
-pub(super) fn saved_pieces(data: &Path, id: librqbit::dht::Id20) -> Option<Vec<u8>> {
+pub(in crate::engine) fn saved_pieces(data: &Path, id: librqbit::dht::Id20) -> Option<Vec<u8>> {
     std::fs::read(pieces_path(data, id)).ok()
 }

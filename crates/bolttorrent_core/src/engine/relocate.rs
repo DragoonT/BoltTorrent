@@ -396,6 +396,7 @@ impl Shared {
                 let saved = self.data_dir.join(folder).join(format!("{id:?}.bitv"));
                 // Of one whose files were not all checked (issue #32).
                 let part = std::fs::remove_file(saved.with_extension("part"));
+                let _ = std::fs::remove_file(saved.with_extension("border"));
                 match std::fs::remove_file(saved) {
                     Err(e) if e.kind() == std::io::ErrorKind::NotFound => part,
                     r => r,

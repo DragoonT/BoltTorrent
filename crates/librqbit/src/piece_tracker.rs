@@ -374,6 +374,15 @@ impl PieceTracker {
         self.chunks.claims_failed(|piece| inflight.contains_key(&piece));
     }
 
+    /// BoltTorrent (issue #54): see [`ChunkTracker::doubt_borders`].
+    pub(crate) fn doubt_borders(
+        &mut self,
+        file_infos: &FileInfos,
+        all: bool,
+    ) -> Option<crate::chunk_tracker::Vouched> {
+        self.chunks.doubt_borders(file_infos, all)
+    }
+
     /// BoltTorrent (issue #42): a check of chosen files is about to read this piece. Whether it
     /// may: a piece that is on its way from a peer, or whose hash is being checked, is left to
     /// the download. One we lack is asked of nobody until `settle_checked` or `let_go_of_held`.
