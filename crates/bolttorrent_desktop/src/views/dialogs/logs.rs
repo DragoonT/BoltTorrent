@@ -16,10 +16,10 @@ use std::{collections::HashSet, rc::Rc};
 
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::{
-    AnyElement, AppContext as _, ClipboardItem, Context, Entity, Focusable as _, FontWeight, Hsla,
-    InteractiveElement as _, IntoElement, ParentElement as _, Render, ScrollHandle, SharedString,
-    StatefulInteractiveElement as _, Styled as _, Subscription, Window, div,
-    prelude::FluentBuilder as _, px,
+    Div, Stateful, AnyElement, AppContext as _, ClipboardItem, Context, Entity, Focusable as _,
+    FontWeight, Hsla, InteractiveElement as _, IntoElement, ParentElement as _, Render,
+    ScrollHandle, SharedString, StatefulInteractiveElement as _, Styled as _, Subscription, Window,
+    div, prelude::FluentBuilder as _, px,
 };
 
 use crate::{
@@ -725,6 +725,291 @@ impl LogsView {
         }
         list_frame(rows, &self.events_scroll, window, p)
     }
+
+    /// The lines of the log, the newest at the foot.
+    fn log_rows(&self, shown: &[&LogLine], total: usize, p: &Palette, cx: &Context<Self>) -> Stateful<Div> {
+        let n = shown.len();
+        let mut rows = div()
+            .id("logs-box")
+            .track_scroll(&self.scroll)
+            .key_scroll(&self.scroll)
+            .overflow_y_scroll()
+            .py(px(6.))
+            .font_family(theme::font_mono())
+            .text(12., 18.);
+        if shown.is_empty() {
+            let note = if total == 0 {
+                empty_note(
+                    L("Nothing logged yet", "Пока ничего нет"),
+                    L(
+                        "Engine messages show up here as they come. How much is written is set in Settings → Advanced.",
+                        "Сообщения движка появляются здесь по ходу работы. Сколько писать, задаётся в настройках, раздел «Дополнительно».",
+                    ),
+                    Some(
+                        btn(
+                            "logs-settings",
+                            Btn::Ghost,
+                            Size::Sm,
+                            None,
+                            L("Log settings", "Настройки журнала"),
+                            false,
+                            p,
+                        )
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.model.update(cx, |m, cx| {
+                                m.open_logs(false, cx);
+                                m.open_settings(true, Some(SettingsSection::Advanced), cx);
+                            });
+                        }))
+                        .into_any_element(),
+                    ),
+                    p,
+                )
+            } else {
+                empty_note(
+                    L("No messages match", "Ничего не подходит"),
+                    L(
+                        "Try a wider level or another word.",
+                        "Попробуйте уровень пошире или другое слово.",
+                    ),
+                    Some(
+                        btn(
+                            "logs-all",
+                            Btn::Ghost,
+                            Size::Sm,
+                            None,
+                            L("Show everything", "Показать всё"),
+                            false,
+                            p,
+                        )
+                        .on_click(cx.listener(|this, _, window, cx| this.show_all(window, cx)))
+                        .into_any_element(),
+                    ),
+                    p,
+                )
+            };
+            rows = rows.child(note);
+        }
+        let hover = p.raise;
+        // The newest `limit` lines; the earlier ones wait behind a button at the top.
+        let skip = if self.events {
+            n
+        } else {
+            n.saturating_sub(self.limit)
+        };
+        if skip > 0 && !self.events {
+            let more = skip.min(LOG_PAGE);
+            let label = Lf!("Show {more} earlier · {skip} hidden", "Показать ещё {more} · скрыто {skip}");
+            rows = rows.child(div().flex().justify_center().py(px(4.)).child(
+                btn("logs-earlier", Btn::Ghost, Size::Sm, None, label, false, p).on_click(
+                    cx.listener(|this, _, _, cx| {
+                        this.limit += LOG_PAGE;
+                        this.at_bottom = false;
+                        cx.notify();
+                    }),
+                ),
+            ));
+        }
+        for (i, l) in shown.iter().enumerate().skip(skip) {
+            let lc = level_color(l.level, p);
+            let xc = if l.level == LogLevel::Error {
+                p.red
+            } else {
+                p.text
+            };
+            rows = rows.child(
+                div()
+                    .id(("lg", i))
+                    .flex()
+                    .gap(px(10.))
+                    .px(px(12.))
+                    .py(px(1.))
+                    .hover(move |s| s.bg(hover))
+                    .child(
+                        div()
+                            .w(em(12., 5.4))
+                            .flex_shrink_0()
+                            .text_color(p.text_3)
+                            .child(time(l.at_ms)),
+                    )
+                    .child(
+                        div()
+                            .w(em(12., 6.))
+                            .flex_shrink_0()
+                            .text_color(lc)
+                            .child(level_name(l.level)),
+                    )
+                    .child(
+                        div()
+                            .id(("lg-target", i))
+                            .w(em(12., 17.5))
+                            .flex_shrink_0()
+                            .truncate()
+                            .text_color(p.text_3)
+                            // 210 px holds about 28 characters of the mono face.
+                            .when(l.target.chars().count() > 28, |d| {
+                                d.tooltip(tip(l.target.clone()))
+                            })
+                            .child(l.target.clone()),
+                    )
+                    .child(
+                        div()
+                            .rest()
+                            .text_color(xc)
+                            .child(l.text.clone()),
+                    ),
+            );
+        }
+        rows
+    }
+
+    /// What stands over the list: the levels or the sorts, the pages, the search and the pause.
+    /// `refused`: there is a page of peers that were turned away.
+    fn bar(
+        &self,
+        query: &Entity<InputState>,
+        refused: bool,
+        p: &Palette,
+        window: &Window,
+        cx: &Context<Self>,
+    ) -> Div {
+        let (events, peers) = (self.events, self.peers);
+        // The level buttons and the pause belong to the log itself.
+        let log_page = !events && !peers;
+        let focused = query.focus_handle(cx).contains_focused(window, cx);
+        let paused = self.frozen.is_some();
+        let segs: [(&'static str, &'static str); 4] = [
+            ("lv-0", L("Errors", "Ошибки")),
+            ("lv-1", L("+ warnings", "+ внимание")),
+            ("lv-2", L("+ info", "+ инфо")),
+            ("lv-3", L("All", "Всё")),
+        ];
+        let seg_frame = || {
+            div()
+                .flex()
+                .flex_shrink_0()
+                .gap(px(2.))
+                .p(px(3.))
+                .rounded(theme::r(8.))
+                .bg(p.raise_2)
+        };
+        let mut seg_box = seg_frame();
+        for ((id, label), min) in segs.into_iter().zip(SEG_MIN) {
+            seg_box = seg_box.child(seg(id, label, self.min == min, p).on_click(cx.listener(
+                move |this, _, _, cx| {
+                    this.min = min;
+                    cx.notify();
+                },
+            )));
+        }
+        let mut sorts = seg_frame();
+        for (id, sort) in ["es-all", "es-in", "es-out", "es-bad"].into_iter().zip(Sort::ALL) {
+            let one = seg(id, sort.label(), self.sort == sort, p).debug_selector(move || id.into());
+            sorts = sorts.child(one.on_click(cx.listener(move |this, _, _, cx| {
+                this.sort = sort;
+                this.events_limit = LOG_PAGE;
+                this.events_scroll.set_offset(gpui_kit::point(px(0.), px(0.)));
+                cx.notify();
+            })));
+        }
+        let mut pages = seg_frame();
+        for (id, label, on) in [
+            ("pg-events", L("Events", "События"), events),
+            ("pg-log", L("Technical", "Технический"), log_page),
+            ("pg-peers", L("Blocked", "Заблокированные"), peers),
+        ] {
+            // Who bans nobody never sees the page of the refused.
+            if id == "pg-peers" && !refused {
+                continue;
+            }
+            let page = seg(id, label, on, p).debug_selector(move || id.into());
+            pages = pages.child(page.on_click(cx.listener(
+                move |this, _, _, cx| {
+                    let (events, peers) = (id == "pg-events", id == "pg-peers");
+                    if (events, peers) != (this.events, this.peers) {
+                        // Events and Peers share a scroll: each page starts at its top.
+                        this.events_scroll
+                            .set_offset(gpui_kit::point(px(0.), px(0.)));
+                    }
+                    this.events = events;
+                    this.peers = peers;
+                    cx.notify();
+                },
+            )));
+        }
+        // Too narrow for one line (a small window, Russian, bigger text): the search and the
+        // pause move to a second line instead of running out of the card.
+        div()
+            .flex()
+            .flex_wrap()
+            .items_center()
+            .gap(px(10.))
+            .gap_y(px(8.))
+            .mb(px(10.))
+            .child(pages)
+            .when(events, |d| d.child(sorts))
+            .when(log_page, |d| d.child(seg_box))
+            .child(
+                // `.search`
+                div()
+                    .id("logs-search")
+                    .flex_shrink_0()
+                    .w(px(170.))
+                    .h(px(30.))
+                    .rounded(theme::r(6.))
+                    .bg(p.raise_2)
+                    .border_1()
+                    .border_color(if focused {
+                        p.text_3
+                    } else {
+                        gpui_kit::transparent_black()
+                    })
+                    .pl(px(10.))
+                    .pr(px(4.))
+                    .row(6.)
+                    .text_color(p.text_3)
+                    .child(glyph_el(glyph::SEARCH, 12.))
+                    .child(
+                        div()
+                            .rest()
+                            .text_size(theme::fs(13.))
+                            .text_color(p.text)
+                            .child(
+                                Input::new(&query)
+                                    .appearance(false)
+                                    .bordered(false)
+                                    .h(px(26.))
+                                    .px_0()
+                                    .text_size(theme::fs(13.)),
+                            ),
+                    ),
+            )
+            .child(div().flex_1())
+            .when(log_page, |d| {
+                d.child(
+                    btn(
+                        "logs-pause",
+                        Btn::Ghost,
+                        Size::Sm,
+                        Some(if paused { glyph::PLAY } else { glyph::PAUSE }),
+                        if paused {
+                            L("Resume", "Продолжить")
+                        } else {
+                            L("Pause stream", "Остановить поток")
+                        },
+                        false,
+                        p,
+                    )
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.frozen = match this.frozen.take() {
+                            Some(_) => None,
+                            None => Some(this.model.read(cx).log_lines.clone()),
+                        };
+                        cx.notify();
+                    })),
+                )
+            })
+    }
 }
 
 /// What an empty list says, in its middle: what belongs there, one line on it, and what to do.
@@ -879,277 +1164,15 @@ impl Render for LogsView {
             self.at_bottom = max + off < 80.;
         }
 
-        let mut rows = div()
-            .id("logs-box")
-            .track_scroll(&self.scroll)
-            .key_scroll(&self.scroll)
-            .overflow_y_scroll()
-            .py(px(6.))
-            .font_family(theme::font_mono())
-            .text(12., 18.);
-        if shown.is_empty() {
-            let note = if total == 0 {
-                empty_note(
-                    L("Nothing logged yet", "Пока ничего нет"),
-                    L(
-                        "Engine messages show up here as they come. How much is written is set in Settings → Advanced.",
-                        "Сообщения движка появляются здесь по ходу работы. Сколько писать, задаётся в настройках, раздел «Дополнительно».",
-                    ),
-                    Some(
-                        btn(
-                            "logs-settings",
-                            Btn::Ghost,
-                            Size::Sm,
-                            None,
-                            L("Log settings", "Настройки журнала"),
-                            false,
-                            &p,
-                        )
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            this.model.update(cx, |m, cx| {
-                                m.open_logs(false, cx);
-                                m.open_settings(true, Some(SettingsSection::Advanced), cx);
-                            });
-                        }))
-                        .into_any_element(),
-                    ),
-                    &p,
-                )
-            } else {
-                empty_note(
-                    L("No messages match", "Ничего не подходит"),
-                    L(
-                        "Try a wider level or another word.",
-                        "Попробуйте уровень пошире или другое слово.",
-                    ),
-                    Some(
-                        btn(
-                            "logs-all",
-                            Btn::Ghost,
-                            Size::Sm,
-                            None,
-                            L("Show everything", "Показать всё"),
-                            false,
-                            &p,
-                        )
-                        .on_click(cx.listener(|this, _, window, cx| this.show_all(window, cx)))
-                        .into_any_element(),
-                    ),
-                    &p,
-                )
-            };
-            rows = rows.child(note);
-        }
-        let hover = p.raise;
-        // The newest `limit` lines; the earlier ones wait behind a button at the top.
-        let skip = if self.events {
-            n
-        } else {
-            n.saturating_sub(self.limit)
-        };
-        if skip > 0 && !self.events {
-            let more = skip.min(LOG_PAGE);
-            let label = Lf!("Show {more} earlier · {skip} hidden", "Показать ещё {more} · скрыто {skip}");
-            rows = rows.child(div().flex().justify_center().py(px(4.)).child(
-                btn("logs-earlier", Btn::Ghost, Size::Sm, None, label, false, &p).on_click(
-                    cx.listener(|this, _, _, cx| {
-                        this.limit += LOG_PAGE;
-                        this.at_bottom = false;
-                        cx.notify();
-                    }),
-                ),
-            ));
-        }
-        for (i, l) in shown.iter().enumerate().skip(skip) {
-            let lc = level_color(l.level, &p);
-            let xc = if l.level == LogLevel::Error {
-                p.red
-            } else {
-                p.text
-            };
-            rows = rows.child(
-                div()
-                    .id(("lg", i))
-                    .flex()
-                    .gap(px(10.))
-                    .px(px(12.))
-                    .py(px(1.))
-                    .hover(move |s| s.bg(hover))
-                    .child(
-                        div()
-                            .w(em(12., 5.4))
-                            .flex_shrink_0()
-                            .text_color(p.text_3)
-                            .child(time(l.at_ms)),
-                    )
-                    .child(
-                        div()
-                            .w(em(12., 6.))
-                            .flex_shrink_0()
-                            .text_color(lc)
-                            .child(level_name(l.level)),
-                    )
-                    .child(
-                        div()
-                            .id(("lg-target", i))
-                            .w(em(12., 17.5))
-                            .flex_shrink_0()
-                            .truncate()
-                            .text_color(p.text_3)
-                            // 210 px holds about 28 characters of the mono face.
-                            .when(l.target.chars().count() > 28, |d| {
-                                d.tooltip(tip(l.target.clone()))
-                            })
-                            .child(l.target.clone()),
-                    )
-                    .child(
-                        div()
-                            .rest()
-                            .text_color(xc)
-                            .child(l.text.clone()),
-                    ),
-            );
-        }
+        let rows = self.log_rows(&shown, total, &p, cx);
 
-        let focused = query.focus_handle(cx).contains_focused(window, cx);
-        let paused = self.frozen.is_some();
-        let segs: [(&'static str, &'static str); 4] = [
-            ("lv-0", L("Errors", "Ошибки")),
-            ("lv-1", L("+ warnings", "+ внимание")),
-            ("lv-2", L("+ info", "+ инфо")),
-            ("lv-3", L("All", "Всё")),
-        ];
-        let seg_frame = || {
-            div()
-                .flex()
-                .flex_shrink_0()
-                .gap(px(2.))
-                .p(px(3.))
-                .rounded(theme::r(8.))
-                .bg(p.raise_2)
-        };
-        let mut seg_box = seg_frame();
-        for ((id, label), min) in segs.into_iter().zip(SEG_MIN) {
-            seg_box = seg_box.child(seg(id, label, self.min == min, &p).on_click(cx.listener(
-                move |this, _, _, cx| {
-                    this.min = min;
-                    cx.notify();
-                },
-            )));
-        }
         let events = self.events;
         let peers = self.peers;
         // The level buttons and the pause belong to the log itself.
         let log_page = !events && !peers;
         let banned = super::logs_peers::banned(lines_now(self, cx), &self.q);
         let refused = peers || !banned.is_empty() || super::logs_peers::any(lines_now(self, cx));
-        let mut sorts = seg_frame();
-        for (id, sort) in ["es-all", "es-in", "es-out", "es-bad"].into_iter().zip(Sort::ALL) {
-            let one = seg(id, sort.label(), self.sort == sort, &p).debug_selector(move || id.into());
-            sorts = sorts.child(one.on_click(cx.listener(move |this, _, _, cx| {
-                this.sort = sort;
-                this.events_limit = LOG_PAGE;
-                this.events_scroll.set_offset(gpui_kit::point(px(0.), px(0.)));
-                cx.notify();
-            })));
-        }
-        let mut pages = seg_frame();
-        for (id, label, on) in [
-            ("pg-events", L("Events", "События"), events),
-            ("pg-log", L("Technical", "Технический"), log_page),
-            ("pg-peers", L("Blocked", "Заблокированные"), peers),
-        ] {
-            // Who bans nobody never sees the page of the refused.
-            if id == "pg-peers" && !refused {
-                continue;
-            }
-            let page = seg(id, label, on, &p).debug_selector(move || id.into());
-            pages = pages.child(page.on_click(cx.listener(
-                move |this, _, _, cx| {
-                    let (events, peers) = (id == "pg-events", id == "pg-peers");
-                    if (events, peers) != (this.events, this.peers) {
-                        // Events and Peers share a scroll: each page starts at its top.
-                        this.events_scroll
-                            .set_offset(gpui_kit::point(px(0.), px(0.)));
-                    }
-                    this.events = events;
-                    this.peers = peers;
-                    cx.notify();
-                },
-            )));
-        }
-        // Too narrow for one line (a small window, Russian, bigger text): the search and the
-        // pause move to a second line instead of running out of the card.
-        let bar = div()
-            .flex()
-            .flex_wrap()
-            .items_center()
-            .gap(px(10.))
-            .gap_y(px(8.))
-            .mb(px(10.))
-            .child(pages)
-            .when(events, |d| d.child(sorts))
-            .when(log_page, |d| d.child(seg_box))
-            .child(
-                // `.search`
-                div()
-                    .id("logs-search")
-                    .flex_shrink_0()
-                    .w(px(170.))
-                    .h(px(30.))
-                    .rounded(theme::r(6.))
-                    .bg(p.raise_2)
-                    .border_1()
-                    .border_color(if focused {
-                        p.text_3
-                    } else {
-                        gpui_kit::transparent_black()
-                    })
-                    .pl(px(10.))
-                    .pr(px(4.))
-                    .row(6.)
-                    .text_color(p.text_3)
-                    .child(glyph_el(glyph::SEARCH, 12.))
-                    .child(
-                        div()
-                            .rest()
-                            .text_size(theme::fs(13.))
-                            .text_color(p.text)
-                            .child(
-                                Input::new(&query)
-                                    .appearance(false)
-                                    .bordered(false)
-                                    .h(px(26.))
-                                    .px_0()
-                                    .text_size(theme::fs(13.)),
-                            ),
-                    ),
-            )
-            .child(div().flex_1())
-            .when(log_page, |d| {
-                d.child(
-                    btn(
-                        "logs-pause",
-                        Btn::Ghost,
-                        Size::Sm,
-                        Some(if paused { glyph::PLAY } else { glyph::PAUSE }),
-                        if paused {
-                            L("Resume", "Продолжить")
-                        } else {
-                            L("Pause stream", "Остановить поток")
-                        },
-                        false,
-                        &p,
-                    )
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.frozen = match this.frozen.take() {
-                            Some(_) => None,
-                            None => Some(this.model.read(cx).log_lines.clone()),
-                        };
-                        cx.notify();
-                    })),
-                )
-            });
+        let bar = self.bar(&query, refused, &p, window, cx);
 
         let (n, total) = if peers {
             (
