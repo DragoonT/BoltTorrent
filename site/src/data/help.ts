@@ -15,20 +15,20 @@ export const troubles: Trouble[] = [
   ], end: { t: 'Then we have to look at it', d: '<a href="#report">Write to us</a> with the version of your system and what you see.' } },
   { id: 'wont-download', t: 'It does not download', forks: [
     { q: 'Does its row say Paused?', hint: 'Or All paused, or Session paused.', out: 'yes', t: 'Start it again', d: '<b>Resume</b> in its menu. For all of them, <b>Resume all</b> in the tray menu. For the session, <b>Resume the session</b> under <kbd data-key="P">Ctrl+P</kbd>.' },
-    { q: 'Does it say queued?', hint: 'For example: queued, 2nd in line.', out: 'yes', t: 'Wait, or skip the queue', d: '<b>Force start</b> in its menu goes past the others. How many run at once is set in Settings, Connections.' },
+    { q: 'Does it say queued?', hint: 'For example: queued, 2nd in line.', out: 'yes', t: 'Wait, or skip the queue', d: '<b>Force start</b> in its menu goes past the others. How many run at once is set in Settings, Queue and seeding.' },
     { q: 'Is there a triangle with a number?', hint: 'In the title bar. In Classic, in the bottom bar.', out: 'yes', t: 'Press it: What to fix', d: 'Each line there has a button that deals with it. <a href="#fixes">See one</a>.' },
     { q: 'Does it have peers?', hint: 'Its row says how many, or no peers yet.', out: 'no', t: 'Go and look for some', d: 'In its menu, under More: <b>Announce now</b> asks the trackers, <b>Search DHT now</b> asks everybody else.' },
     { q: 'Is its Availability under 1?', hint: 'In Overview, Availability among peers.', out: 'yes', t: 'Nobody there has all of it', d: 'It finishes when somebody with the missing pieces comes back. <a href="/how-it-works/">Why that happens</a>.' },
   ], end: { t: 'Its log knows more', d: 'Open the <b>Log</b> tab of the torrent and take its lines along <a href="#report">when you write</a>.' } },
   { id: 'slow', t: 'It is slow', forks: [
     { q: 'Is the speed button at the top amber?', hint: 'It is a rocket while nothing holds the speed.', out: 'yes', t: 'Take the limit off', d: 'Press it and choose <b>No limit</b>. <kbd data-key="⇧Q">Ctrl+Shift+Q</kbd> ends Quiet mode. A schedule is under <b>Speed settings…</b>' },
-    { q: 'Does this torrent have its own limits?', hint: 'Details, Options, Limits for this torrent.', out: 'yes', t: 'Empty the fields', d: 'Empty means the default. Then press <b>Apply limits</b>.' },
+    { q: 'Does this torrent have its own limits?', hint: 'Details, Options, Limits for this torrent.', out: 'yes', t: 'Empty the fields', d: 'Empty means the default. A field saves on Enter or when you leave it.' },
     { q: 'Do only a few people seed it?', hint: 'Overview, Swarm: so many seeding, so many downloading.', out: 'yes', t: 'That is as fast as they give', d: 'Try a torrent with many seeds beside it. If that one is fast, nothing is wrong at your end.' },
     { q: 'Can others connect to you?', hint: 'Not sure? The next chart finds out.', out: 'no', t: 'Open the way in', d: 'Then more peers can reach you, and you have more of them to take pieces from. <a href="#no-way-in">Nobody connects to me</a>.' },
   ], end: { t: 'Check the units', d: 'Your provider counts bits, the list counts bytes. A line of 100 megabits brings 12.5 MB/s at most.' } },
   { id: 'no-way-in', t: 'Nobody connects to me', forks: [
     { q: 'Did you refuse the firewall’s question?', hint: 'It comes once, at the first start.', out: 'yes', t: 'Allow it now', d: 'Windows Security, Firewall, <b>Allow an app through firewall</b>. On a Mac: System Settings, Network, Firewall.' },
-    { q: 'Does Status say Running?', hint: 'Settings, Network, Connection. The port stands beside it.', out: 'no', t: 'Take a free port', d: '<b>What to fix</b> says why the network did not start and has a button for this. It also keeps trying by itself.' },
+    { q: 'Does Status say Running?', hint: 'Settings, Network, Connection.', out: 'no', t: 'Take a free port', d: '<b>What to fix</b> says why the network did not start and has a button for this. It also keeps trying by itself.' },
     { q: 'Is a proxy set?', hint: 'Settings, Privacy, SOCKS5 proxy.', out: 'yes', t: 'The proxy closes the way in', d: 'While one is set, BoltTorrent does not ask the router for a port. You can still download.' },
     { q: 'Does Router’s answer say it forwards?', hint: 'Settings, Network, Finding peers.', out: 'no', t: 'Open the port yourself', d: 'Switch on <b>Open the port on the router (UPnP)</b>. If the router will not listen, forward the port in its own settings.' },
   ], end: { t: 'The way is open', d: 'Still nobody? Your provider may keep many homes behind one address. Ask for one of your own.' } },
