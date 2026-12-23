@@ -216,7 +216,7 @@ function moreMenu(at, list, key) {
     const run = (f) => () => { close(); f(); };
     return [mi(t(stopped ? "resume" : "pause"), stopped ? "play-fill" : "pause-fill", run(() => toggle(list)), { off }), sep(),
       mi(t("recheck"), "file-check", run(() => recheck(list)), { off }), mi(t("reannounce"), "refresh-cw", run(() => bulk("torrents/reannounce", list, t("askingTrackers"))), { off }), mi(t("searchDht"), "radar", run(() => searchDht(list)), { off }), sep(),
-      mi(t("setCategory"), "folder", run(() => categoryDialog(list)), { k: one ? x.category : "", off }), mi(t("setTags"), "tag", run(() => tagsDialog(list)), { k: one ? x.tags : "", off }), one && mi(t("renameDots"), "pencil", run(() => renameDialog(x.hash)), { off }), sep(),
+      mi(t("setCategory"), "folder", run(() => categoryDialog(list)), { k: one ? x.category : "", off }), mi(t("setTags"), "tag", run(() => tagsDialog(list)), { k: one ? x.tags : "", off }), mi(t("addTrackersDots"), "server", run(() => trackersDialog(list)), { off }), one && mi(t("renameDots"), "pencil", run(() => renameDialog(x.hash)), { off }), sep(),
       mi(t("removeDots"), "trash", run(() => removeDialog(list)), { red: true, k: touch.matches ? "" : "Delete", off })];
   }, key);
 }
@@ -247,6 +247,65 @@ function tagsDialog(list = chosen()) {
     if (added.length || gone.length) refresh();
   } });
 }
+// ---- trackers of torrents ---------------------------------------------------------------------------------
+
+// What the engine takes for one (`parse_tracker_url`). "…" stands where an address was masked.
+const isTracker = (url) => { try { const u = new URL(url); return ["http:", "https:", "udp:"].includes(u.protocol) && !!u.host && !url.includes("…"); } catch (e) { return false; } };
+const hostOf = (url) => { try { return new URL(url).hostname || url; } catch (e) { return url; } };
+// A box whose text is not taken, and the way back to it.
+function wrong(box, on) { const i = box.querySelector("input, textarea"); box.classList.toggle("bad", on); i.setAttribute("aria-invalid", String(on)); if (on) i.focus(); }
+const EXAMPLE = "udp://tracker.example.org:1337/announce";
+// The addresses in a box, or the first word of it that is none, as the reason.
+function addresses(text) {
+  const l = [...new Set(text.split(/\s+/).filter(Boolean))], bad1 = l.find((u) => !isTracker(u));
+  if (bad1) throw new Error(t("notTracker", { bad: bad1 }));
+  return l;
+}
+// The trackers of the torrent that is open, as the server told them: whole addresses, without DHT, PeX and LSD.
+const trackersOf = (hash) => (D.hash === hash && D.data.trackers ? D.data.trackers.filter((r) => r.tier >= 0) : []);
+const trackersAgain = () => { refresh(); if (S.tab === "trackers") loadDetails(); };
+
+function trackersDialog(list = chosen()) {
+  if (!list.length) return;
+  const links = el("textarea", { placeholder: EXAMPLE, rows: 3, "aria-label": t("addresses"), "data-first": "", ...plain, oninput: () => { wrong(box, false); go.disabled = !links.value.trim(); } }), box = el("label", { class: "inp" }, icon("server", 17), links), go = submit(t("add"));
+  go.disabled = true;
+  dialog(t("addTrackers"), list.length === 1 ? list[0].name : count("torrents", list.length), [box, el("p", { class: "t2" }, t("addresses")), list.some((x) => x.private) && el("p", { class: "t2" }, t("privateRules"))], (close) => [cancel(close), go], { wide: "500px", go: async () => {
+    try {
+      const l = addresses(links.value), has = list.length === 1 ? trackersOf(list[0].hash).map((r) => r.url) : [];
+      if (!l.length) return false;
+      if (l.every((u) => has.includes(u))) throw new Error(t("trackerThere"));
+      await api("torrents/addTrackers", { hashes: hashesOf(list), urls: l.join("\n") });
+    } catch (e) { wrong(box, true); throw e; }
+    toast(t("trackersAdded")); trackersAgain();
+    return true;
+  } });
+}
+// The box has the whole address, personal key and all: without it nobody could change it.
+function trackerDialog(hash, r) {
+  const f = field({ value: r.url, inputmode: "url", "aria-label": t("trackerAddress"), "data-first": "", enterkeyhint: "done", oninput: () => wrong(f, false) }, "server"), box = f.querySelector("input");
+  dialog(t("trackerAddress"), null, [f, r.bolttorrent_masked_url && r.bolttorrent_masked_url !== r.url && el("p", { class: "t2" }, t("trackerKey"))], (close) => [cancel(close), submit(t("done"))], { wide: "500px", go: async () => {
+    const url = box.value.trim();
+    if (url === r.url) return;
+    try {
+      if (!isTracker(url)) throw new Error(t("notTracker", { bad: url || "—" }));
+      if (trackersOf(hash).some((o) => o.url === url)) throw new Error(t("trackerThere"));
+      await api("torrents/editTracker", { hash, origUrl: r.url, newUrl: url });
+    } catch (e) { wrong(f, true); throw e; }
+    trackersAgain();
+  } });
+}
+// Gone at once, as in the window, and back with one press: to the end of the list, where the WebAPI puts a tracker.
+function removeTracker(hash, r) {
+  const x = S.torrents[hash] || {};
+  // Nobody would find such a seed any more: the engine refuses it too, and has no words of the page for it.
+  if (x.private && x.bolttorrent_kind === "air" && trackersOf(hash).length === 1) { toast(t("lastTracker")); return; }
+  act(async () => {
+    await api("torrents/removeTrackers", { hash, urls: r.url });
+    toast(t("trackerGone", { host: hostOf(r.url) }), () => act(async () => { await api("torrents/addTrackers", { hash, urls: r.url }); trackersAgain(); }));
+    trackersAgain();
+  });
+}
+
 function newCategoryDialog() {
   const f = field({ placeholder: t("name"), "aria-label": t("name"), "data-first": "" }, "folder"), g = field({ placeholder: t("catFolder"), "aria-label": t("catFolder") }, "folder-open"), name = f.querySelector("input");
   dialog(t("newCategory"), null, [f, g], (close) => [cancel(close), submit(t("create"))], { wide: "440px", go: async () => {
@@ -681,7 +740,8 @@ async function loadDetails() {
   try {
     const d = await get(path);
     if (one() !== hash || D.hash !== hash) return;
-    D.data[tab] = tab === "peers" ? Object.values(d.peers || {}).sort((a, b) => b.dl_speed + b.up_speed - a.dl_speed - a.up_speed || (a.ip < b.ip ? -1 : 1)) : d;
+    // Of a tracker only what is shown: the seconds to its next announce would build the pane anew every time.
+    D.data[tab] = tab === "trackers" ? d.map(({ url, tier, status, msg, num_seeds, num_leeches, bolttorrent_masked_url }) => ({ url, tier, status, msg, num_seeds, num_leeches, bolttorrent_masked_url })) : tab === "peers" ? Object.values(d.peers || {}).sort((a, b) => b.dl_speed + b.up_speed - a.dl_speed - a.up_speed || (a.ip < b.ip ? -1 : 1)) : d;
   } catch (e) {
     if (e.message === "signed out") return;
     // Gone from the list meanwhile: the list says so by itself.
@@ -709,8 +769,10 @@ function copy(label, text) {
 const kv = (k, v, act1) => el("div", { class: "kv" }, el("dt", {}, k), el("dd", {}, v), act1 || "");
 const TABS = [["general", "info"], ["trackers", "server"], ["peers", "users"], ["files", "files"]];
 const prio = () => [["1", t("normal")], ["6", t("high")], ["0", t("skip")]];
-// A table of the pane: [word, class, width] of each column.
-const cells = (columns, rows) => el("table", { class: "sheet1" }, el("colgroup", {}, columns.map(([, , w]) => el("col", { style: w ? `width:${w}px` : null }))), el("thead", {}, el("tr", {}, columns.map(([word, c]) => el("th", { scope: "col", class: c }, el("span", { class: "cut", title: word }, word))))), el("tbody", {}, rows));
+// A table of the pane: [word, class, width] of each column; one without a word holds the buttons of a row.
+const cells = (columns, rows) => el("table", { class: "sheet1" }, el("colgroup", {}, columns.map(([, , w]) => el("col", { style: w ? `width:${w}px` : null }))), el("thead", {}, el("tr", {}, columns.map(([word, c]) => (word ? el("th", { scope: "col", class: c }, el("span", { class: "cut", title: word }, word)) : el("td"))))), el("tbody", {}, rows));
+// A button of a row, known by its name: the pane is built anew under a focus that has to stay where it was.
+const rowBtn = (id, name, label, f) => { const b = ico(name, label, f, "", 15); b.dataset.id = id; b.disabled = !!S.trouble; return b; };
 
 // How much of a file is here; while the files are checked (`bolttorrent_check`), where the check is with it: not come to it
 // yet, reading it now, or what it found.
@@ -747,10 +809,14 @@ const PANES = {
   },
   // The page shows the masked address: a personal key stays off the screen. DHT, PeX and LSD are not trackers: qBittorrent
   // writes them "** [DHT] **" and counts nobody there.
-  trackers: () => {
-    const l = D.data.trackers || [], own = (r) => (r.url || "").match(/^\*\* \[(.+)\] \*\*$/), address = (r) => (own(r) ? own(r)[1] : r.bolttorrent_masked_url || r.url), some = (r, n) => (own(r) ? "—" : known1(n));
-    if (grid()) return cells([[t("url"), "l", 340], [t("tier"), "", 90], [t("msg"), "l"], [t("seeds"), "", 90], [t("leechers"), "", 90]], l.map((r) => el("tr", {}, el("td", { class: "l" }, el("div", { class: "n" }, trackerDot(r), el("span", { class: "cut", title: address(r) }, address(r)))), el("td", { class: "num" }, r.tier < 0 ? "—" : r.tier), el("td", { class: `l ${r.status >= 4 ? "red" : ""}`, title: trackerWord(r) }, trackerWord(r)), el("td", { class: "num" }, some(r, r.num_seeds)), el("td", { class: "num" }, some(r, r.num_leeches)))));
-    return l.map((r) => el("div", { class: "f trk" }, trackerDot(r), el("div", { class: "who" }, el("div", { class: "cut", title: address(r) }, address(r)), el("small", { class: `two2 ${r.status >= 4 ? "red" : ""}`, title: trackerWord(r) }, trackerWord(r))), el("div", { class: "r t2" }, !own(r) && r.num_seeds >= 0 && r.num_leeches >= 0 ? `${r.num_seeds} / ${r.num_leeches}` : "")));
+  trackers: (x) => {
+    const l = D.data.trackers || [], change = (r) => trackerDialog(x.hash, r), drop = (r) => removeTracker(x.hash, r), own = (r) => (r.url || "").match(/^\*\* \[(.+)\] \*\*$/), address = (r) => (own(r) ? own(r)[1] : r.bolttorrent_masked_url || r.url), some = (r, n) => (own(r) ? "—" : known1(n));
+    const more = btn(t("addTrackersDots"), "plus", () => trackersDialog([x])), foot = el("div", { class: "addrow" }, more);
+    more.dataset.id = "add"; more.disabled = !!S.trouble;
+    if (!D.data.trackers) return [];
+    if (grid()) return [cells([[t("url"), "l"], [t("tier"), "", 90], [t("msg"), "l"], [t("seeds"), "", 90], [t("leechers"), "", 90], ["", "", 76]], l.map((r) => el("tr", {}, el("td", { class: "l" }, el("div", { class: "n" }, trackerDot(r), el("span", { class: "cut", title: address(r) }, address(r)))), el("td", { class: "num" }, r.tier < 0 ? "—" : r.tier), el("td", { class: `l ${r.status >= 4 ? "red" : ""}`, title: trackerWord(r) }, trackerWord(r)), el("td", { class: "num" }, some(r, r.num_seeds)), el("td", { class: "num" }, some(r, r.num_leeches)), el("td", {}, !own(r) && el("div", { class: "n end" }, rowBtn(`e${r.url}`, "pencil", t("changeAddress"), () => change(r)), rowBtn(`r${r.url}`, "trash", t("removeUrl", { url: address(r) }), () => drop(r))))))), foot];
+    return [l.map((r) => el("div", { class: "f trk" }, trackerDot(r), el("div", { class: "who" }, el("div", { class: "cut", title: address(r) }, address(r)), el("small", { class: `two2 ${r.status >= 4 ? "red" : ""}`, title: trackerWord(r) }, trackerWord(r))), el("div", { class: "r t2" }, !own(r) && r.num_seeds >= 0 && r.num_leeches >= 0 ? `${r.num_seeds} / ${r.num_leeches}` : ""),
+      !own(r) && rowBtn(`m${r.url}`, "ellipsis", t("trackerMore", { url: address(r) }), (e) => menu(e.currentTarget, address(r), (close) => [mi(t("changeAddress"), "pencil", () => { close(); change(r); }), mi(t("remove"), "trash", () => { close(); drop(r); }, { red: true })], byKey(e))))), foot];
   },
 };
 function shareNode(x) { const [v, k] = part(x), l = line(v, k); live.panel.push(() => { const [w, c] = part(x); mark(l, `line ${c}`); slide(l, w); }); return l; }
@@ -778,7 +844,7 @@ function panel(force) {
   // A list that is being chosen from, or a menu that is open over it, is not pulled away.
   const held = !force && ((popped && popped.anchor instanceof Node && V.side.contains(popped.anchor)) || (V.side.contains(document.activeElement) && document.activeElement.tagName === "SELECT"));
   if (!force && (sig === V.side.dataset.of || held)) { again(live.panel); return; }
-  const who = (one1 ? x.hash : "many") + S.tab, top = V.side.dataset.who === who && V.side.querySelector(".pane") ? V.side.querySelector(".pane").scrollTop : 0, onTab = V.side.contains(document.activeElement) && document.activeElement.getAttribute("role") === "tab";
+  const who = (one1 ? x.hash : "many") + S.tab, top = V.side.dataset.who === who && V.side.querySelector(".pane") ? V.side.querySelector(".pane").scrollTop : 0, focus = V.side.contains(document.activeElement) ? document.activeElement : null, onTab = focus && focus.getAttribute("role") === "tab", onBtn = focus && focus.dataset.id;
   V.side.dataset.of = sig; V.side.dataset.who = who; scope = live.panel = [];
   const fact = (b, word) => el("div", {}, el("b", {}, b), el("span", {}, word));
   const to = (k) => { S.tab = k; panel(); loadDetails(); };
@@ -803,6 +869,7 @@ function panel(force) {
       el("div", { class: "nums" }, huge, full ? [fact(T1(() => size(x.uploaded)), t("sentWord")), fact(size(x.size), t("sizeWord"))] : [x.dlspeed > 0 && !S.trouble && x.eta < NEVER && fact(T1(() => eta(x.eta)), t("remaining")), fact(T1(() => size(x.size * x.progress)), t("outOf", { total: size(x.size) }))], fact(String(peersOf(x)), form("peersAre", peersOf(x)))), shareNode(x), tabs()), pane(PANES[S.tab](x)), el("div", { class: "dock" }, dockFor())));
   }
   if (onTab) V.side.querySelector('[role=tab][aria-selected="true"]')?.focus();
+  else if (onBtn) ([...V.side.querySelectorAll("[data-id]")].find((b) => b.dataset.id === onBtn) || V.side.querySelector('[data-id="add"]'))?.focus({ preventScroll: true });
   V.side.querySelector(".pane").scrollTop = top; again(live.panel);
 }
 

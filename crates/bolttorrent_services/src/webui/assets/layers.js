@@ -159,6 +159,8 @@ function dialog(title, text, body, foot, o = {}) {
       busy = false;
       if (main) main.disabled = false;
     },
+    // What was wrong is read by the time it is being put right.
+    oninput: () => put(err, ""),
     onkeydown: (e) => { if (e.key === "Enter" && (e.ctrlKey || e.metaKey) && e.target.matches("textarea")) { e.preventDefault(); f.requestSubmit(); } },
   },
   el("div", { "data-pull": "" }, grab(), el("div", { class: "dhead" }, el("div", { class: "grow" }, el("h2", {}, title), text && el("p", { class: "cut2", title: text }, text)), ico("x", t("close"), close, "", 18, "Esc"))),

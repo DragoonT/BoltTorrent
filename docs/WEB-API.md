@@ -27,6 +27,8 @@ Both the Web UI and the local API are off until you switch them on, in **Setting
 - The page has the two looks of the program's window: **Classic**, a table as in qBittorrent, opens first, **Tablo** is one
   button away. The browser remembers which. Light or dark follows the device, the colours are the themes chosen in the window.
   On a phone the main buttons are at the bottom, and holding a torrent begins to select several
+- In a torrent's details, **Trackers** adds trackers, changes an address and removes one. To give trackers to several torrents, select
+  them and choose **Add trackers…** in the menu. An address is shown without your personal key until you change it
 - The page of its own can be replaced by another web UI for qBittorrent, such as VueTorrent (**Alternative Web UI**)
 - There are also: no sign-in for this computer or for chosen subnets, a reverse proxy, CSRF and `Host` checks, extra HTTP
   headers, forwarding the port on the router, a dynamic DNS name

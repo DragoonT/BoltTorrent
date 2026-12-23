@@ -138,13 +138,13 @@ function page(torrents, opts) {
       return [200, JSON.parse(JSON.stringify({ rid: 1, full_update: true, torrents: server.torrents, categories: { films: {}, tv: {} }, tags: ["a", "b", "c"], server_state: server.state }))];
     }
     if (name === "torrents/files") return [200, server.files || []];
-    if (name === "torrents/trackers") return [200, []];
+    if (name === "torrents/trackers") return [200, server.trackers || []];
     if (name.startsWith("torrents/properties") || name.startsWith("transfer/") || name.startsWith("sync/")) return [200, {}];
     return [200, "Ok."];
   };
   const media = (q) => ({ matches: q.includes("max-width") ? !!o1.phone : q.includes("coarse") ? !!o1.phone : q.includes("dark") ? !o1.light : false, addEventListener: () => {} });
   const context = vm.createContext({
-    Node, FormData, URLSearchParams, console, TypeError, performance, matchMedia: media, innerWidth: 1400, innerHeight: 100000,
+    Node, FormData, URL, URLSearchParams, console, TypeError, performance, matchMedia: media, innerWidth: 1400, innerHeight: 100000,
     navigator: { language: o1.language || "en-US", userAgent: "Windows" },
     location: { host: "10.0.0.2:8080", hostname: "10.0.0.2" }, history: { state: null, pushState() {}, back() {} },
     localStorage: { getItem: (k) => (stored.has(k) ? stored.get(k) : null), setItem: (k, v) => stored.set(k, v) },
@@ -260,7 +260,7 @@ const checks = {
       }
       lang = "zz"; layout(); S.server.connection_status = "firewalled"; S.server.dl_rate_limit = 5000`);
       // Not words, and the names the server gave (`page`).
-      const names = ["BoltTorrent", "IP", "DHT:", "UPnP, NAT-PMP", "films", "tv", "a", "b", "c", "10.0.0.2:8080", "Esc", "Delete"];
+      const names = ["udp://tracker.example.org:1337/announce", "BoltTorrent", "IP", "DHT:", "UPnP, NAT-PMP", "films", "tv", "a", "b", "c", "10.0.0.2:8080", "Esc", "Delete"];
       const looked = (where) => {
         // A date's own words come from the browser, in the language it is given.
         const texts = (e) => (e instanceof Text ? [e.text] : [e.attrs.placeholder, e.attrs.title, e.attrs["aria-label"], e.attrs["data-tip"], ...e.kids.flatMap(texts)]);
@@ -278,7 +278,7 @@ const checks = {
       for (const f of functions) {
         for (const chosen of [["1"], ["1", "2"]]) {
           p.choose(...chosen);
-          p.js(`{ const at = V.shell.querySelector("button"), many = chosen(); ({ renameFileDialog: () => renameFileDialog("1", "1/2"), moreMenu: () => moreMenu(at, many), speedMenu: () => speedMenu(at), labelMenu: () => labelMenu(at), sortMenu: () => sortMenu(at) }[${JSON.stringify(f)}] || (() => ${f}()))(); }`);
+          p.js(`{ const at = V.shell.querySelector("button"), many = chosen(); ({ renameFileDialog: () => renameFileDialog("1", "1/2"), trackerDialog: () => trackerDialog("1", { url: "1", bolttorrent_masked_url: "2" }), moreMenu: () => moreMenu(at, many), speedMenu: () => speedMenu(at), labelMenu: () => labelMenu(at), sortMenu: () => sortMenu(at) }[${JSON.stringify(f)}] || (() => ${f}()))(); }`);
           await p.settle();
           const over = p.dialog() || p.menu();
           assert.ok(over, `${f} opens something`);
@@ -414,6 +414,95 @@ const checks = {
     select.value = option("None");
     await done(d);
     assert.deepEqual(p.calls.at(-1), ["torrents/setCategory", { hashes: "h2", category: "" }]);
+  },
+
+  // Issue #70: a server without a window has no other place for them.
+  async "trackers are added, changed and removed, and a removed one comes back"() {
+    const KEYED = "https://t.example/ann?key=secret", MASKED = "https://t.example/ann?…", UDP = "udp://b.example:80/announce";
+    const row = (url, tier, more) => ({ url, tier, status: 2, num_seeds: 1, num_leeches: 1, msg: "", next_announce: 5, ...more });
+    for (const [look, phone] of [["classic", false], ["tablo", false], ["tablo", true]]) {
+      const p = page({ h1: torrent("One", { hash: "h1" }), h2: torrent("Two", { hash: "h2", private: true, bolttorrent_kind: "air" }) }, { stored: { "bt-look": look }, phone });
+      p.server.trackers = [row("** [DHT] **", -1), row(KEYED, 0, { bolttorrent_masked_url: MASKED }), row(UDP, 1)];
+      await p.settle();
+      p.js("S.tab = 'trackers'"); p.choose("h1"); await p.settle();
+      const last = () => p.calls.at(-1), pane = () => p.body.querySelector(".pane");
+      assert.doesNotMatch(pane().textContent, /secret/, "a personal key stays off the screen");
+      // In Classic each has its buttons, elsewhere one menu; DHT has none.
+      const act = async (url, word) => { if (look === "classic") { const b = pane().querySelectorAll("button").find((o) => o.attrs["data-id"] === (word === "Remove" ? "r" : "e") + url); await fire(b, "click"); await p.settle(); } else { await fire(pane().querySelectorAll("button").find((o) => o.attrs["data-id"] === `m${url}`), "click"); await p.settle(); await p.click(word); } };
+      assert.equal(pane().querySelectorAll("button").length, look === "classic" ? 5 : 3);
+
+      await p.click("Add trackers…");
+      let d = p.dialog(), box = d.querySelector("textarea");
+      const type = async (v) => { box.value = v; await fire(box, "input"); };
+      assert.ok(p.button("Add").disabled);
+      let before = p.calls.length;
+      for (const [text, why] of [["wss://x.example/ann", /this one doesn't: wss:\/\/x\.example\/ann/], [`${UDP}\nnonsense`, /this one doesn't: nonsense/], [MASKED, /this one doesn't/], [UDP, /in the list already/]]) {
+        await type(text); await p.submit(d);
+        assert.match(d.querySelector(".fault").textContent, why);
+        assert.equal(box.attrs["aria-invalid"], "true");
+      }
+      assert.equal(p.calls.length, before, "nothing wrong is sent");
+      await type(" http://c.example/a \n\nudp://d.example:1/a\nhttp://c.example/a");
+      assert.equal(d.querySelector(".fault").textContent, "", "and the reason goes with the first letter");
+      await p.submit(d);
+      assert.deepEqual(last(), ["torrents/addTrackers", { hashes: "h1", urls: "http://c.example/a\nudp://d.example:1/a" }]);
+      await p.wait(300);
+
+      await act(KEYED, "Change the address…");
+      d = p.dialog(); box = d.querySelector("input");
+      assert.equal(box.value, KEYED, "the whole address can be changed");
+      assert.match(d.textContent, /your personal key/);
+      before = p.calls.length;
+      await p.submit(d);
+      assert.equal(p.calls.length, before, "the same address is not sent");
+      await p.wait(300);
+      await act(KEYED, "Change the address…");
+      d = p.dialog(); box = d.querySelector("input");
+      await type("ftp://t.example/"); await p.submit(d);
+      assert.match(d.querySelector(".fault").textContent, /starts with http/);
+      await type(KEYED.replace("secret", "new")); await p.submit(d);
+      assert.deepEqual(last(), ["torrents/editTracker", { hash: "h1", origUrl: KEYED, newUrl: "https://t.example/ann?key=new" }]);
+      await p.wait(300);
+
+      await act(KEYED, "Remove");
+      assert.deepEqual(last(), ["torrents/removeTrackers", { hash: "h1", urls: KEYED }]);
+      const said = p.body.querySelectorAll(".toast").at(-1).textContent;
+      assert.match(said, /Tracker t\.example removed/); assert.doesNotMatch(said, /secret/);
+      await p.click("Undo");
+      assert.deepEqual(last(), ["torrents/addTrackers", { hash: "h1", urls: KEYED }]);
+      await p.wait(300);
+
+      // The only tracker of a private torrent in Air stays: the window says the same.
+      p.server.trackers = [row(KEYED, 0, { bolttorrent_masked_url: MASKED })];
+      p.choose("h2"); await p.settle(); await p.wait(300);
+      before = p.calls.length;
+      await act(KEYED, "Remove");
+      assert.equal(p.calls.length, before);
+      assert.match(p.body.querySelectorAll(".toast").at(-1).textContent, /has only this tracker/);
+
+      // Several at once, from their menu; a private one among them is told of.
+      p.choose("h1", "h2");
+      p.js("moreMenu(V.gauge, chosen())"); await p.settle();
+      await p.click("Add trackers…");
+      d = p.dialog(); box = d.querySelector("textarea");
+      assert.match(nb(d.textContent), /2 torrents.*Private trackers may not allow/);
+      await type(UDP); await p.submit(d);
+      assert.deepEqual(last(), ["torrents/addTrackers", { hashes: p.js("hashesOf(chosen())"), urls: UDP }]);
+    }
+  },
+
+  // The pane is made anew only when it says something else, and the keyboard stays on the button it was on.
+  async "a button of a tracker keeps the focus while the list is asked for again"() {
+    const p = page({ h1: torrent("One", { hash: "h1" }) }), rows = (next, seeds) => [{ url: "udp://a.example:1/a", tier: 0, status: 2, num_seeds: seeds, num_leeches: 1, msg: "", next_announce: next }];
+    p.server.trackers = rows(9, 1);
+    await p.settle(); p.js("S.tab = 'trackers'"); p.choose("h1"); await p.settle();
+    const bin = () => p.body.querySelectorAll(".pane button").find((b) => b.attrs["data-id"] === "rudp://a.example:1/a"), was = bin();
+    was.focus();
+    p.server.trackers = rows(5, 1); await p.tick();
+    assert.equal(bin(), was);
+    p.server.trackers = rows(1, 7); await p.tick();
+    assert.notEqual(bin(), was);
+    assert.equal(p.js("document.activeElement"), bin());
   },
 
   async "the folder is sent only when it is another one"() {
