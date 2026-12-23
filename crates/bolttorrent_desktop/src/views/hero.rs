@@ -15,6 +15,9 @@
 //! drags it to another place in the row, a right click on it hides it or the whole row. In a low
 //! window they fold to one line by themselves (`folded`), so the list keeps its rows; Ctrl+H folds
 //! and unfolds them by hand.
+//!
+//! In `hero/`: `chart` (the seconds, the columns, their paint), `marks`, `bubble`, `menus`, `tile` (what a
+//! tile is made of), `folded` (the row as one line).
 
 mod folded;
 mod chart;
