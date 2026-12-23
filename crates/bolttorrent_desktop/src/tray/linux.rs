@@ -420,9 +420,7 @@ mod tests {
     #[test]
     fn active_requires_watcher_online_and_close_to_tray() {
         let (tx, _rx) = mpsc::channel();
-        let mut tray = Tray::default();
-        tray.tx = Some(tx);
-        tray.close_to_tray = true;
+        let tray = Tray { tx: Some(tx), close_to_tray: true, ..Tray::default() };
         assert!(!tray.active(), "offline watcher must not hide the window");
         tray.watcher_online.store(true, Ordering::Release);
         assert!(tray.active());

@@ -1589,9 +1589,9 @@ impl SettingsView {
             .icon("sparkles")
             .row(motion)
             .row(smooth)
-            // Windows' own backdrop: a Mac has no such row.
+            // Windows' own backdrop: no other system has such a row.
             .rows(
-                (!cfg!(target_os = "macos")).then(|| {
+                cfg!(windows).then(|| {
                     mica.keywords("transparent backdrop прозрачность фон").help(Term::Mica)
                 }),
             )

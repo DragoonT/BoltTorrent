@@ -6,7 +6,7 @@ use std::{collections::HashMap, hash::{DefaultHasher, Hash as _, Hasher as _}};
 use crate::{
     api::{DiskRoom, Kind, LastUploads, PauseReason, StateName, Torrent},
     format::{bytes, local},
-    i18n::{L, Lf, count, here, on_mac, plural},
+    i18n::{L, Lf, count, here, has_trash, plural},
     present::copies,
     views::{
         classic::two,
@@ -345,7 +345,7 @@ pub fn sum_words(p: Picked, disk: &str, room: Option<DiskRoom>, short: u64, bin:
     let size = bytes(p.bytes);
     if bin {
         return [
-            if on_mac() {
+            if has_trash() {
                 Lf!("{size} go to the Trash", "В корзину: {size}")
             } else {
                 here(Lf!("{size} go to the Recycle Bin", "В корзину: {size}"))
@@ -439,7 +439,7 @@ pub fn question_words(p: Picked, only: Option<&str>, bin: bool) -> [String; 2] {
     let what = what_of(p, only);
     let title = Lf!("Delete {what} with files?", "Удалить {what} вместе с\u{a0}файлами?");
     let size = bytes(p.bytes);
-    let mut text = if bin && on_mac() {
+    let mut text = if bin && has_trash() {
         Lf!(
             "The files ({size}) go to the Trash. The space is free once you empty it.",
             "Файлы ({size}) окажутся в\u{a0}корзине. Место освободится, когда вы её очистите.",

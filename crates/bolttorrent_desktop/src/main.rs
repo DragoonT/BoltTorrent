@@ -19,6 +19,7 @@ mod icons;
 mod health;
 mod keys;
 mod layout;
+mod linux_texts;
 mod mac_texts;
 mod mark;
 mod miles;
@@ -29,6 +30,7 @@ mod model_toasts;
 mod model_undo;
 mod model_update;
 mod motion;
+mod own_texts;
 mod prefs;
 #[path = "../../recover_list.rs"]
 mod recover_list;

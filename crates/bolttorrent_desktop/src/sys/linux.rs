@@ -69,8 +69,16 @@ pub fn grab_window(_: Option<WindowTarget>) -> anyhow::Result<(u32, u32, Vec<u8>
 pub fn windows_build() -> u32 {
     0
 }
+/// GNOME's switch for animations, as it was at the start; other desktops say nothing of theirs.
 pub fn animations_enabled() -> bool {
-    true
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| {
+        let said = Command::new("gsettings")
+            .args(["get", "org.gnome.desktop.interface", "enable-animations"])
+            .stderr(Stdio::null())
+            .output();
+        said.map_or(true, |o| o.stdout.trim_ascii() != b"false")
+    })
 }
 
 /// Brings the window to the front. `token`: the leave of whoever the user pressed (the program

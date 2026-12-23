@@ -374,8 +374,8 @@ impl SettingsView {
                 "Открываются ли .torrent и magnet-ссылки в BoltTorrent",
             ))
             .rows(self.associations(p, window, cx))
-            // A Mac keeps no such page of its settings: the switches above are all there is.
-            .rows((!cfg!(target_os = "macos")).then_some(default_apps));
+            // Only Windows has such a page: elsewhere the switches above are all there is.
+            .rows(cfg!(windows).then_some(default_apps));
 
         // ---- Moving in, a copy to keep, starting over
         let words = "backup restore copy transfer move computer резервная копия перенос сохранить восстановить другой компьютер";

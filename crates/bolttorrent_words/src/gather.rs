@@ -28,8 +28,11 @@ const SOURCES: [&str; 6] = [
 /// The texts of the Web UI's page.
 const PAGE: &str = "crates/bolttorrent_services/src/webui/assets/words.json";
 
-/// What a Mac says instead: pairs of one language, not of two.
-const MAC: &str = "crates/bolttorrent_desktop/src/mac_texts.rs";
+/// What another system says instead: pairs of one language, not of two.
+const OTHER_SYSTEMS: [(&str, &str); 2] = [
+    ("crates/bolttorrent_desktop/src/mac_texts.rs", "What a Mac says instead of the text above."),
+    ("crates/bolttorrent_desktop/src/linux_texts.rs", "What Linux says instead of the text above."),
+];
 
 /// Files whose literals stand side by side without being a text and its translation.
 const NOT_TEXTS: [&str; 2] = ["views/settings/sayings.rs", "bolttorrent_lang/src/meanings.rs"];
@@ -140,24 +143,34 @@ pub fn found() -> Result<Vec<Found>, String> {
     files.sort_by_cached_key(|p| (rank(&p.to_string_lossy().replace('\\', "/")), p.clone()));
     for path in &files {
         let place = path.strip_prefix(&root).unwrap_or(path).to_string_lossy().replace('\\', "/");
-        if place == MAC || NOT_TEXTS.iter().any(|n| place.ends_with(n)) {
+        if OTHER_SYSTEMS.iter().any(|(p, _)| *p == place) || NOT_TEXTS.iter().any(|n| place.ends_with(n)) {
             continue;
         }
         let text = fs::read_to_string(path).map_err(|e| format!("{place}: {e}"))?;
         out.extend(of_source(&text, &place)?);
     }
-    let mac = mac_texts(&fs::read_to_string(root.join(MAC)).map_err(|e| e.to_string())?)?;
-    // A Mac's words come right after the ones they stand for.
+    let mut others = Vec::new();
+    for (place, hint) in OTHER_SYSTEMS {
+        let text = fs::read_to_string(root.join(place)).map_err(|e| format!("{place}: {e}"))?;
+        others.push((own_texts(&text).map_err(|e| format!("{place}: {e}"))?, hint));
+    }
+    // The words of a Mac and of Linux come right after the ones they stand for.
     let mut all = Vec::new();
     for f in out {
-        let on_mac = mac.get(&f.en).filter(|_| f.plural.is_none()).map(|en| Found {
-            en: en.clone(),
-            ru: f.ru.iter().map(|r| mac.get(r).unwrap_or(r).clone()).collect(),
-            hint: Some("What a Mac says instead of the text above.".to_owned()),
-            ..f.clone()
-        });
+        let own: Vec<Found> = others
+            .iter()
+            .filter(|_| f.plural.is_none())
+            .filter_map(|(texts, hint)| {
+                Some(Found {
+                    en: texts.get(&f.en)?.clone(),
+                    ru: f.ru.iter().map(|r| texts.get(r).unwrap_or(r).clone()).collect(),
+                    hint: Some((*hint).to_owned()),
+                    ..f.clone()
+                })
+            })
+            .collect();
         all.push(f);
-        all.extend(on_mac);
+        all.extend(own);
     }
     if let Ok(page) = fs::read_to_string(root.join(PAGE)) {
         all.extend(of_page(&page)?);
@@ -400,9 +413,9 @@ fn list(t: &TokenTree) -> Option<Vec<String>> {
     parts.map(|p| literal(p)).collect()
 }
 
-/// `TEXTS` of `mac_texts.rs`: what Windows' text is on a Mac.
-fn mac_texts(text: &str) -> Result<HashMap<String, String>, String> {
-    let tokens: TokenStream = text.parse().map_err(|e| format!("{MAC}: {e}"))?;
+/// `TEXTS` of `mac_texts.rs` or `linux_texts.rs`: what Windows' text is there.
+fn own_texts(text: &str) -> Result<HashMap<String, String>, String> {
+    let tokens: TokenStream = text.parse().map_err(|e| format!("{e}"))?;
     let all: Vec<TokenTree> = tokens.into_iter().collect();
     let at = all.iter().position(|t| matches!(t, TokenTree::Ident(i) if i == "TEXTS")).ok_or("no TEXTS")?;
     let table = all[at..].iter().rev().find_map(|t| match t {
@@ -412,9 +425,9 @@ fn mac_texts(text: &str) -> Result<HashMap<String, String>, String> {
     let mut out = HashMap::new();
     for row in table.ok_or("TEXTS is not a table")?.stream() {
         if let TokenTree::Group(g) = row
-            && let [win, mac] = split(g.stream()).iter().filter_map(|p| literal(p)).collect::<Vec<_>>().as_slice()
+            && let [win, own] = split(g.stream()).iter().filter_map(|p| literal(p)).collect::<Vec<_>>().as_slice()
         {
-            out.insert(win.clone(), mac.clone());
+            out.insert(win.clone(), own.clone());
         }
     }
     Ok(out)

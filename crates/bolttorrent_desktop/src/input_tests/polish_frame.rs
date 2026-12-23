@@ -108,7 +108,7 @@ fn the_bin_promises_no_room(cx: &mut TestAppContext) {
     w.click_at("space-row-0");
     w.click_at("space-go");
     let (_, text) = question(&mut w).unwrap();
-    assert!(text.contains(if cfg!(target_os = "macos") { "Trash" } else { "Recycle Bin" }), "{text}");
+    assert!(text.contains(if cfg!(windows) { "Recycle Bin" } else { "Trash" }), "{text}");
     assert!(text.contains("once you empty it"), "{text}");
     assert!(!w.read(|m| m.win.confirm.as_ref().unwrap().danger), "it can be put back");
     let n = names(&mut w).len();
