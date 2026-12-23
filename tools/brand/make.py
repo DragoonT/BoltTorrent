@@ -8,6 +8,7 @@
 * `crates/bolttorrent_desktop/icons/tray-*.png`: the tray, 16 to 32 px
 * `crates/bolttorrent_desktop/icons/menubar.png`: the menu bar of a Mac, the sign alone (macOS gives it the colour)
 * `tools/mac/AppIcon.icon/`: the Mac's app icon in layers, for `actool` (a lemon bolt in Dark Mode)
+* `tools/linux/pack/icons/`: both for the packages of Linux, in the sizes desktops look for
 * `crates/bolttorrent_services/icons/icon.png`: the pictures of notifications
 * `crates/bolttorrent_services/src/webui/assets/icon.svg`: the Web UI
 * `crates/bolttorrent_desktop/assets/brand/`: the sign and the name for the title bar (one colour each, the window tints them)
@@ -30,6 +31,7 @@ from PIL import Image, ImageDraw, ImageFilter
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent.parent
 ICO_SIZES = [16, 20, 24, 32, 40, 48, 64, 128, 256]
+LINUX_SIZES = [16, 24, 32, 48, 64, 128, 256]  # hicolor's; larger ones come from the SVG
 FILE_SIZES = [16, 20, 24, 28, 32, 40, 48, 60, 64, 72, 96, 128, 256]  # Explorer's, at every scale of the screen
 SS = 8  # each pixel is drawn as SS x SS
 
@@ -220,6 +222,11 @@ def main():
         ico(ROOT / f"crates/bolttorrent_desktop/icons/{name}.ico", sizes, picture)
         print(f"crates/bolttorrent_desktop/icons/{name}.ico", sizes)
     put("tools/mac/TorrentFile.icns", icns())
+    linux = "tools/linux/pack/icons"
+    for s in LINUX_SIZES:
+        put(f"{linux}/{s}/bolttorrent.png", png(icon(s)))
+        put(f"{linux}/{s}/bolttorrent-file.png", png(torrent(s)))
+    put(f"{linux}/bolttorrent.svg", icon_svg())
     put("crates/bolttorrent_services/icons/icon.png", png(icon(256)))
     for s in (16, 20, 24, 32):
         put(f"crates/bolttorrent_desktop/icons/tray-{s}.png", png(icon(s)))
