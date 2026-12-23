@@ -21,15 +21,8 @@ impl SettingsView {
                     // Saved under the name of the box's row; the row pressed to leave the box
                     // keeps its name for its own change.
                     InputEvent::Blur | InputEvent::PressEnter { .. } => {
-                        let pressed = ui::take_touched();
-                        if let Some(t) = this.alerts.titles.get(&b).cloned() {
-                            ui::touch(t);
-                        }
-                        this.commit_a(b, cx);
-                        ui::untouch();
-                        if let Some(t) = pressed {
-                            ui::touch(t);
-                        }
+                        let title = this.alerts.titles.get(&b).cloned();
+                        ui::box_left(title, || this.commit_a(b, cx));
                     }
                     // The error goes once the text is right (a program's, once it is allowed).
                     InputEvent::Change => {

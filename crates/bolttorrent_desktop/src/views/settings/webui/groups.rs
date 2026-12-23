@@ -148,7 +148,7 @@ impl SettingsView {
                     this.save_web(cx, None, move |s| s.address = a)
                 }),
             );
-        let port = self.web_field(
+        let port = self.form_field(
             WebBox::Port,
             L("Web UI port", "Порт веб-интерфейса"),
             L(
@@ -202,7 +202,7 @@ impl SettingsView {
             .keywords("https tls ssl certificate сертификат")
             .help(Term::Https);
         let https_open = s.https || self.web.opened == Some("set-web-https");
-        let cert = self.web_field(
+        let cert = self.form_field(
             WebBox::Cert,
             L("Certificate", "Сертификат"),
             L(
@@ -218,7 +218,7 @@ impl SettingsView {
             window,
             cx,
         );
-        let key = self.web_field(
+        let key = self.form_field(
             WebBox::Key,
             L("Key", "Ключ"),
             L(
@@ -257,7 +257,7 @@ impl SettingsView {
         cx: &mut Context<Self>,
     ) -> ui::Group {
         let s = &view.settings;
-        let user = self.web_field(
+        let user = self.form_field(
             WebBox::User,
             L("User name", "Имя пользователя"),
             L("At least 3 characters.", "Не короче 3 символов").to_owned(),
@@ -269,7 +269,7 @@ impl SettingsView {
             window,
             cx,
         );
-        let pass = self.web_field(
+        let pass = self.form_field(
             WebBox::Pass,
             L("Password", "Пароль"),
             if view.has_password {
@@ -329,7 +329,7 @@ impl SettingsView {
             window,
             cx,
         );
-        let wl_row = self.web_field(
+        let wl_row = self.form_field(
             WebBox::Whitelist,
             L("Subnets", "Подсети"),
             L("Separated by commas.", "Через запятую").to_owned(),
@@ -341,7 +341,7 @@ impl SettingsView {
             window,
             cx,
         );
-        let fails = self.web_field(
+        let fails = self.form_field(
             WebBox::MaxFail,
             L(
                 "Ban after failed sign-ins",
@@ -360,7 +360,7 @@ impl SettingsView {
             window,
             cx,
         );
-        let ban = self.web_field(
+        let ban = self.form_field(
             WebBox::BanSecs,
             L("Ban for", "Блокировать на"),
             super::super::comes_to(s.ban_secs, 1).unwrap_or_default(),
@@ -372,7 +372,7 @@ impl SettingsView {
             window,
             cx,
         );
-        let timeout = self.web_field(
+        let timeout = self.form_field(
             WebBox::Timeout,
             L("Session timeout", "Время сеанса"),
             {
@@ -391,7 +391,7 @@ impl SettingsView {
             window,
             cx,
         );
-        let sessions = self.web_field(
+        let sessions = self.form_field(
             WebBox::Sessions,
             L("Sessions at most", "Сеансов не больше"),
             L(
@@ -487,7 +487,7 @@ impl SettingsView {
             cx,
         )
         .help(Term::HostHeader);
-        let domains = self.web_field(
+        let domains = self.form_field(
             WebBox::Domains,
             L("Server domains", "Домены сервера"),
             L(
@@ -558,7 +558,7 @@ impl SettingsView {
         )
         .keywords("reverse proxy nginx x-forwarded-for прокси")
         .help(Term::ReverseProxy);
-        let proxies = self.web_field(
+        let proxies = self.form_field(
             WebBox::Proxies,
             L("Trusted proxies", "Доверенные прокси"),
             L(
@@ -701,7 +701,7 @@ impl SettingsView {
                 "Обновляется, пока веб-интерфейс включён.",
             ))
         };
-        let dyn_domain = self.web_field(
+        let dyn_domain = self.form_field(
             WebBox::DynDomain,
             L("Domain name", "Доменное имя"),
             String::new(),
@@ -713,7 +713,7 @@ impl SettingsView {
             window,
             cx,
         );
-        let dyn_user = self.web_field(
+        let dyn_user = self.form_field(
             WebBox::DynUser,
             L("User name at the service", "Имя у\u{a0}сервиса"),
             String::new(),
@@ -725,7 +725,7 @@ impl SettingsView {
             window,
             cx,
         );
-        let dyn_pass = self.web_field(
+        let dyn_pass = self.form_field(
             WebBox::DynPass,
             L("Password at the service", "Пароль у\u{a0}сервиса"),
             if view.has_dyndns_password {

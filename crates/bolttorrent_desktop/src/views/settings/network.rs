@@ -116,13 +116,13 @@ impl SettingsView {
         if self.adapters.is_none() {
             self.load_adapters(cx);
         }
-        if self.net.view().is_none() {
+        if self.net.form.view.is_none() {
             self.load_net_extras(cx);
         }
-        if self.i2p.view().is_none() {
+        if self.i2p.view.is_none() {
             self.load_i2p(cx);
         }
-        if self.web.view().is_none() {
+        if self.web.form.view.is_none() {
             self.load_webui(cx);
         }
     }

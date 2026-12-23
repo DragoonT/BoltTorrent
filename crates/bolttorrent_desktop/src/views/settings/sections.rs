@@ -366,14 +366,14 @@ impl SettingsView {
                         if open {
                             match s {
                                 SettingsSection::Network => {
-                                    if !this.net.turns.busy() {
+                                    if !this.net.form.turns.busy() {
                                         this.load_net_extras(cx);
                                     }
                                     if !this.i2p.turns.busy() {
                                         this.load_i2p(cx);
                                     }
                                 }
-                                SettingsSection::Access if !this.web.turns.busy() => {
+                                SettingsSection::Access if !this.web.form.turns.busy() => {
                                     this.load_webui(cx);
                                 }
                                 _ => {}
@@ -414,9 +414,9 @@ impl SettingsView {
     /// stand where they will stay.
     pub(super) fn settled(&self, s: SettingsSection) -> bool {
         match s {
-            SettingsSection::Network => self.net.settled() && self.i2p.settled(),
-            SettingsSection::Privacy => self.net.settled(),
-            SettingsSection::Access => self.web.settled(),
+            SettingsSection::Network => self.net.form.settled() && self.i2p.settled(),
+            SettingsSection::Privacy => self.net.form.settled(),
+            SettingsSection::Access => self.web.form.settled(),
             SettingsSection::General => {
                 !matches!(self.assoc, None | Some(Load::Loading)) && self.qb.settled()
             }

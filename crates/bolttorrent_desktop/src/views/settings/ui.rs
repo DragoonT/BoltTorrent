@@ -173,7 +173,7 @@ use crate::text_match::word_at;
 
 use pass::{Mode, families, in_card, pass_ask};
 pub use pass::{
-    Family, Hit, Part, Spot, changed_begin, changed_end, draw_changed, draw_found, flash,
+    box_left, Family, Hit, Part, Spot, changed_begin, changed_end, draw_changed, draw_found, flash,
     page_begin, page_end, page_jump, part, part_id, parts_begin, parts_end, said, search_begin,
     search_end, searching, take_touched, touch, touched, untouch,
 };

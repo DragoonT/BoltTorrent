@@ -19,7 +19,8 @@
 //! `search`, `search_plugins`, `alerts` (Notifications, RSS), `access` (+ `webui`), `advanced`
 //! (+ `behaviour`); the real defaults are in `defaults`; the pieces they share are in `ui`.
 //!
-//! What the pages stand in: `sections` (names, words, groups, which page a section is), `frame` (the card,
+//! What the pages stand in: `sections` (names, words, groups, which page a section is), `form` (a record of
+//! settings read, shown, saved and taken back: the Web UI, the network extras, I2P), `frame` (the card,
 //! the menu, the header, the table of contents, the toast), `fields` (the text boxes and what may be typed
 //! into them), `saving` (how a change is saved and taken back), `changed` («Изменено вами»). Here are the
 //! view's state, its small actions and `render`, which puts one of the pages into the frame.
@@ -36,6 +37,7 @@ mod connections;
 mod defaults;
 mod disk;
 mod downloads;
+mod form;
 pub(in crate::views) mod found;
 mod general;
 pub(in crate::views) mod help;

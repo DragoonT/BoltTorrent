@@ -153,13 +153,7 @@ impl SettingsView {
                                     this.plug.history_err = None;
                                     // Named after its row; the row pressed to leave the box
                                     // keeps its name for its own change.
-                                    let pressed = ui::take_touched();
-                                    ui::touch(history_title().into());
-                                    this.save_plugin_settings(cx, |s| s.history_len = n);
-                                    ui::untouch();
-                                    if let Some(t) = pressed {
-                                        ui::touch(t);
-                                    }
+                                    ui::box_left(Some(history_title().into()), || this.save_plugin_settings(cx, |s| s.history_len = n));
                                 }
                                 Err(e) => {
                                     this.plug.history_err = Some(e);

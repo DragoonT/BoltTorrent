@@ -455,15 +455,8 @@ impl SettingsView {
     /// named after the box's row; the row pressed to leave the box keeps its name for its own
     /// change.
     fn commit(&mut self, key: Key, enter: bool, window: &mut Window, cx: &mut Context<Self>) {
-        let pressed = ui::take_touched();
-        if let Some(t) = self.titles.get(&key).cloned() {
-            ui::touch(t);
-        }
-        self.commit_box(key, enter, window, cx);
-        ui::untouch();
-        if let Some(t) = pressed {
-            ui::touch(t);
-        }
+        let title = self.titles.get(&key).cloned();
+        ui::box_left(title, || self.commit_box(key, enter, window, cx));
         // Left by closing Settings: nobody sees the error under the box.
         if !self.model.read(cx).settings_open {
             self.tell_refused(cx);

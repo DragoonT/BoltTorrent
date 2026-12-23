@@ -7,28 +7,27 @@
 //! In `webui/`: `loads` (reading and saving), `boxes` (the text boxes and their checks).
 
 mod boxes;
-mod loads;
 mod groups;
 
-use std::{collections::HashMap, rc::Rc};
+use std::rc::Rc;
 
-use gpui_kit::component::input::{InputEvent, InputState, Textarea, TextareaState};
+use gpui_kit::component::input::{InputEvent, Textarea, TextareaState};
 use gpui_kit::{
-    AppContext as _, AsyncApp, Context, Entity, Focusable as _, ParentElement as _, SharedString,
-    StatefulInteractiveElement as _, Styled as _, Subscription, WeakEntity, Window,
-    prelude::FluentBuilder as _, px,
+    AppContext as _, Context, Entity, Focusable as _, ParentElement as _,
+    StatefulInteractiveElement as _, Styled as _, Subscription, Window, px,
 };
 
 use super::{
-    SettingsView, Turns,
+    SettingsView,
+    form::{Form, Look, Record, number},
     advice::{Advice, advices},
-    carry,
+
     help::Term,
     ui,
 };
 use crate::theme::Words as _;
 use crate::{
-    api::{DynDnsService, WebUiSettings, WebUiView},
+    api::{Backend, Call, DynDnsService, WebUiSettings, WebUiView},
     i18n::{L, Lf},
     theme::{self, Palette},
     views::dialogs::{OnPick, select},
@@ -36,58 +35,29 @@ use crate::{
 
 use boxes::{WebBox, web_precheck};
 
+/// What the page keeps between frames.
 #[derive(Default)]
 pub(super) struct WebPage {
-    view: Option<WebUiView>,
-    gen_: u64,
-    boxes: HashMap<WebBox, Entity<InputState>>,
-    synced: HashMap<WebBox, String>,
-    errors: HashMap<WebBox, String>,
-    /// The title of each box's row: the toast names the box that was left.
-    titles: HashMap<WebBox, SharedString>,
+    pub(super) form: Form<WebBox>,
     headers: Option<Entity<TextareaState>>,
     headers_synced: Option<String>,
     headers_error: Option<String>,
-    subs: Vec<Subscription>,
-    /// The placeholder each box shows, in its language (the password's changes once one is
-    /// set).
-    placeholders: HashMap<WebBox, (crate::i18n::Lang, String)>,
-    /// The settings to save and a new password with them.
-    pub(super) turns: Turns<(WebUiSettings, Option<String>)>,
+    _headers_sub: Option<Subscription>,
     /// A switch that was not flipped (its id) and what it needs first.
     refused: Option<(&'static str, String)>,
     /// A switch that was refused: the rows under it stay open to fill in, though it is off.
     opened: Option<&'static str>,
-    /// The settings couldn't be read (else «Loading…» would stay for good).
-    failed: bool,
 }
 
 impl WebPage {
-    /// The engine answered, one way or the other: the page has the rows it will have.
-    pub(super) fn settled(&self) -> bool {
-        self.view.is_some() || self.failed
-    }
-
     /// The section opens again: the boxes show the saved values again, without errors.
     pub(super) fn forget(&mut self) {
-        self.synced.clear();
-        self.errors.clear();
+        self.form.forget();
         self.headers_synced = None;
         self.headers_error = None;
         self.refused = None;
         self.opened = None;
     }
-
-    /// The settings as last read, if they were.
-    pub(super) fn view(&self) -> Option<&WebUiView> {
-        self.view.as_ref()
-    }
-}
-
-/// How a box of the page looks: a number (with its unit), or a line of text `width` px wide.
-enum Look {
-    Num(&'static str),
-    Text(f32),
 }
 
 /// An on/off field of the Web UI's settings.
@@ -122,7 +92,7 @@ impl SettingsView {
             .hint(hint.to_owned())
             .error(refused)
             .on_click(cx.listener(move |this, _, _, cx| {
-                let Some(view) = &this.web.view else { return };
+                let Some(view) = &this.web.form.view else { return };
                 let mut next = view.settings.clone();
                 let to = !*flag(&mut next);
                 *flag(&mut next) = to;
@@ -259,8 +229,8 @@ impl SettingsView {
         cx: &mut Context<Self>,
     ) -> Vec<ui::Group> {
         let head = L("Web UI", "Веб-интерфейс");
-        let Some(view) = self.web.view.clone() else {
-            let row = if self.web.failed {
+        let Some(view) = self.web.form.view.clone() else {
+            let row = if self.web.form.failed {
                 self.retry_row(
                     "set-web-retry",
                     L(
@@ -289,7 +259,16 @@ impl SettingsView {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use super::boxes::copy_box;
+
+    #[test]
+    fn what_is_installed_passes_the_checks() {
+        use WebBox::*;
+        use crate::views::settings::form::installed_passes;
+        installed_passes(&[
+            Port, Cert, Key, User, Pass, Whitelist, MaxFail, BanSecs, Timeout, Sessions, Domains, Proxies,
+            DynDomain, DynUser, DynPass,
+        ]);
+    }
 
     #[test]
     fn a_switch_that_needs_a_field_says_so() {
@@ -323,10 +302,10 @@ mod tests {
             dyndns_password: "secret".into(),
             ..WebUiSettings::default()
         };
-        copy_box(WebBox::Port, &mut s, &d);
+        WebBox::Port.copy(&mut s, &d);
         assert_eq!(s.port, d.port);
         assert_eq!(s.max_sessions, 3);
-        copy_box(WebBox::DynPass, &mut s, &d);
+        WebBox::DynPass.copy(&mut s, &d);
         assert_eq!(s.dyndns_password, "secret");
     }
 }

@@ -379,6 +379,20 @@ pub fn touched() -> Option<SharedString> {
     TOUCHED.with(|t| t.borrow().as_ref().map(|(name, _)| name.clone()))
 }
 
+/// A box was left: what `save` changes is named after the box's row (`title`), and the row pressed to
+/// leave it keeps its name for its own change.
+pub fn box_left(title: Option<SharedString>, save: impl FnOnce()) {
+    let pressed = take_touched();
+    if let Some(t) = title {
+        touch(t);
+    }
+    save();
+    untouch();
+    if let Some(t) = pressed {
+        touch(t);
+    }
+}
+
 /// Forgets the row pressed last (a press beside the rows).
 pub fn untouch() {
     TOUCHED.with(|t| *t.borrow_mut() = None);
