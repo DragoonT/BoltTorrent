@@ -1,13 +1,17 @@
 //! Desktop notifications on Linux over D-Bus (`org.freedesktop.Notifications`),
 //! shaped like `tauri_winrt_notification::Toast` so `notify` keeps one code path.
+//!
+//! Uses a single shared session D-Bus connection and one background signal listener that routes
+//! `ActionInvoked` (including body clicks via `"default"`) and `NotificationClosed` by ID.
 
 use std::{
     collections::HashMap,
     convert::Infallible,
     path::{Path, PathBuf},
-    sync::Arc,
+    sync::{Arc, OnceLock},
 };
 
+use parking_lot::Mutex;
 use zbus::zvariant::Value;
 
 type Activated = Arc<dyn Fn(Option<String>) -> Result<(), Infallible> + Send + Sync>;
@@ -18,6 +22,62 @@ pub enum IconCrop {
 
 pub enum Duration {
     Long,
+}
+
+struct SharedBus {
+    conn: zbus::blocking::Connection,
+    callbacks: Arc<Mutex<HashMap<u32, Activated>>>,
+}
+
+fn shared_bus() -> Result<&'static SharedBus, String> {
+    static BUS: OnceLock<Result<SharedBus, String>> = OnceLock::new();
+    let res = BUS.get_or_init(|| {
+        let conn = zbus::blocking::Connection::session().map_err(|e| e.to_string())?;
+        let callbacks: Arc<Mutex<HashMap<u32, Activated>>> = Arc::default();
+        let listener_conn = conn.clone();
+        let listener_cbs = callbacks.clone();
+        let _ = std::thread::Builder::new()
+            .name("bolttorrent-notify".into())
+            .spawn(move || listen_signals(listener_conn, listener_cbs));
+        Ok(SharedBus { conn, callbacks })
+    });
+    res.as_ref().map_err(Clone::clone)
+}
+
+fn listen_signals(
+    conn: zbus::blocking::Connection,
+    callbacks: Arc<Mutex<HashMap<u32, Activated>>>,
+) {
+    let Ok(proxy) = zbus::blocking::Proxy::new(
+        &conn,
+        "org.freedesktop.Notifications",
+        "/org/freedesktop/Notifications",
+        "org.freedesktop.Notifications",
+    ) else {
+        return;
+    };
+    let Ok(signals) = proxy.receive_all_signals() else {
+        return;
+    };
+    for msg in signals {
+        let header = msg.header();
+        match header.member().map(|m| m.as_str()) {
+            Some("ActionInvoked") => {
+                if let Ok((id, action_key)) = msg.body().deserialize::<(u32, String)>()
+                    && let Some(cb) = callbacks.lock().remove(&id)
+                {
+                    let arg = (action_key != "default").then_some(action_key);
+                    let Ok(()) = cb(arg);
+                }
+            }
+            Some("NotificationClosed") => {
+                if let Ok((id, _reason)) = msg.body().deserialize::<(u32, u32)>() {
+                    callbacks.lock().remove(&id);
+                }
+            }
+            _ => {}
+        }
+    }
 }
 
 #[derive(Clone)]
@@ -77,10 +137,9 @@ impl Toast {
         self
     }
 
-    /// Sends the notification over the session D-Bus and, when action buttons are present,
-    /// listens for `ActionInvoked` until the notification closes.
+    /// Sends the notification over the shared session D-Bus connection.
     pub fn show(self) -> Result<(), String> {
-        let conn = zbus::blocking::Connection::session().map_err(|e| e.to_string())?;
+        let bus = shared_bus()?;
         let app_icon = self
             .icon
             .as_deref()
@@ -88,7 +147,12 @@ impl Toast {
             .unwrap_or("bolttorrent");
 
         // FreeDesktop Notifications expects alternating `[action_key, label, ...]`.
-        let mut actions: Vec<&str> = Vec::with_capacity(self.buttons.len() * 2);
+        let mut actions: Vec<&str> = Vec::with_capacity(self.buttons.len() * 2 + 2);
+        if self.activated.is_some() {
+            // Register `"default"` so clicking the notification body triggers the callback.
+            actions.push("default");
+            actions.push("Open");
+        }
         for (label, id) in &self.buttons {
             actions.push(id.as_str());
             actions.push(label.as_str());
@@ -97,7 +161,8 @@ impl Toast {
         let mut hints: HashMap<&str, Value<'_>> = HashMap::new();
         hints.insert("desktop-entry", Value::from("bolttorrent"));
 
-        let reply = conn
+        let reply = bus
+            .conn
             .call_method(
                 Some("org.freedesktop.Notifications"),
                 "/org/freedesktop/Notifications",
@@ -117,49 +182,14 @@ impl Toast {
             .map_err(|e| e.to_string())?;
 
         let id: u32 = reply.body().deserialize().map_err(|e| e.to_string())?;
-
-        if let Some(cb) = self.activated
-            && !self.buttons.is_empty()
-        {
-            wait_for_action(conn, id, cb);
+        if let Some(cb) = self.activated {
+            let mut map = bus.callbacks.lock();
+            // Bound the map if a notification daemon never emits `NotificationClosed`.
+            if map.len() >= 128 {
+                map.clear();
+            }
+            map.insert(id, cb);
         }
         Ok(())
-    }
-}
-
-/// Waits for either `ActionInvoked` or `NotificationClosed` for `notification_id`.
-fn wait_for_action(conn: zbus::blocking::Connection, notification_id: u32, cb: Activated) {
-    let Ok(proxy) = zbus::blocking::Proxy::new(
-        &conn,
-        "org.freedesktop.Notifications",
-        "/org/freedesktop/Notifications",
-        "org.freedesktop.Notifications",
-    ) else {
-        return;
-    };
-    let Ok(signals) = proxy.receive_all_signals() else {
-        return;
-    };
-    for msg in signals {
-        let header = msg.header();
-        let member = header.member().map(|m| m.as_str());
-        match member {
-            Some("ActionInvoked") => {
-                if let Ok((id, action_key)) = msg.body().deserialize::<(u32, String)>()
-                    && id == notification_id
-                {
-                    let Ok(()) = cb(Some(action_key));
-                    break;
-                }
-            }
-            Some("NotificationClosed") => {
-                if let Ok((id, _reason)) = msg.body().deserialize::<(u32, u32)>()
-                    && id == notification_id
-                {
-                    break;
-                }
-            }
-            _ => {}
-        }
     }
 }

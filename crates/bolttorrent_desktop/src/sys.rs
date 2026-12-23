@@ -614,10 +614,17 @@ mod wire {
 
     pub fn address(key: &str) -> Address {
         // The hash alone: every letter of the path counts.
-        let name = format!("ipc-{}.sock", key.rsplit('-').next().unwrap_or(key));
+        let hash = key.rsplit('-').next().unwrap_or(key);
+        let name = format!("ipc-{hash}.sock");
         let usual = bolttorrent_services::sys::run_dir().join(&name);
         if usual.as_os_str().len() <= LONGEST {
-            usual
+            return usual;
+        }
+        // Keep fallback sockets inside a private (`0700`) subdirectory rather than world-readable `/tmp`.
+        let fallback_dir = std::env::temp_dir().join(format!("bt-{hash}"));
+        let fallback = fallback_dir.join("ipc.sock");
+        if fallback.as_os_str().len() <= LONGEST {
+            fallback
         } else {
             std::env::temp_dir().join(name)
         }
@@ -637,12 +644,19 @@ mod wire {
     impl Listener {
         /// The lock of the one instance is held: a socket still there is of one that crashed.
         pub fn new(path: &Address) -> io::Result<Self> {
+            use std::os::unix::fs::{DirBuilderExt as _, PermissionsExt as _};
             if let Some(dir) = path.parent() {
-                std::fs::create_dir_all(dir)?;
+                std::fs::DirBuilder::new()
+                    .recursive(true)
+                    .mode(0o700)
+                    .create(dir)?;
+                let _ = std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700));
             }
             let _ = std::fs::remove_file(path);
+            let socket = UnixListener::bind(path)?;
+            let _ = std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600));
             Ok(Self {
-                socket: UnixListener::bind(path)?,
+                socket,
                 path: path.clone(),
             })
         }
