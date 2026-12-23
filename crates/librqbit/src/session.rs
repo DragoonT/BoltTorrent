@@ -96,11 +96,26 @@ pub(crate) fn torrent_from_bytes(bytes: Bytes) -> anyhow::Result<ParsedTorrentFi
 #[derive(Default)]
 pub struct SessionDatabase {
     torrents: HashMap<TorrentId, ManagedTorrentHandle>,
+    /// BoltTorrent: the id of the torrent with an info hash. The engine asks for each torrent of its
+    /// list by hash several times a second, and a walk over all of them for each made that the
+    /// square of the list.
+    by_hash: HashMap<Id20, TorrentId>,
 }
 
 impl SessionDatabase {
     fn add_torrent(&mut self, torrent: ManagedTorrentHandle, id: TorrentId) {
+        self.by_hash.insert(torrent.info_hash(), id);
         self.torrents.insert(id, torrent);
+    }
+
+    fn remove_torrent(&mut self, id: TorrentId) -> Option<ManagedTorrentHandle> {
+        let torrent = self.torrents.remove(&id)?;
+        self.by_hash.remove(&torrent.info_hash());
+        Some(torrent)
+    }
+
+    fn of_hash(&self, hash: Id20) -> Option<&ManagedTorrentHandle> {
+        self.torrents.get(self.by_hash.get(&hash)?)
     }
 }
 
@@ -1418,14 +1433,14 @@ impl Session {
             bail!("the handshake is for another torrent than the encryption handshake");
         }
 
-        let (id, torrent) = self
-            .db
-            .read()
-            .torrents
-            .iter()
-            .find(|(_, t)| t.info_hash() == h.info_hash || t.alt_info_hash() == Some(h.info_hash))
-            .map(|(id, t)| (*id, t.clone()))
-            .with_context(|| format!("didn't find a matching torrent {:?}", h.info_hash))?;
+        let (id, torrent) = {
+            let db = self.db.read();
+            let all = || db.torrents.values();
+            db.of_hash(h.info_hash)
+                .or_else(|| all().find(|t| t.alt_info_hash() == Some(h.info_hash)))
+                .map(|t| (t.id(), t.clone()))
+        }
+        .with_context(|| format!("didn't find a matching torrent {:?}", h.info_hash))?;
 
         // BoltTorrent: an I2P torrent without mixed mode takes only I2P peers, the others none.
         if !self.peer_net_of(&torrent).allows(&addr) {
@@ -2121,14 +2136,8 @@ impl Session {
 
         let (managed_torrent, metadata) = {
             let mut g = self.db.write();
-            if let Some((id, handle)) = g.torrents.iter().find_map(|(eid, t)| {
-                if t.info_hash() == info_hash || *eid == id {
-                    Some((*eid, t.clone()))
-                } else {
-                    None
-                }
-            }) {
-                return Ok(AddTorrentResponse::AlreadyManaged(id, handle));
+            if let Some(handle) = g.of_hash(info_hash).or_else(|| g.torrents.get(&id)) {
+                return Ok(AddTorrentResponse::AlreadyManaged(handle.id(), handle.clone()));
             }
 
             let span = debug_span!(parent: self.rs(), "torrent", id);
@@ -2220,7 +2229,7 @@ impl Session {
         if let Some(p) = self.persistence.as_ref()
             && let Err(e) = p.store(id, &managed_torrent).await
         {
-            self.db.write().torrents.remove(&id);
+            self.db.write().remove_torrent(id);
             return Err(e);
         }
 
@@ -2242,13 +2251,7 @@ impl Session {
     pub fn get(&self, id: TorrentIdOrHash) -> Option<ManagedTorrentHandle> {
         match id {
             TorrentIdOrHash::Id(id) => self.db.read().torrents.get(&id).cloned(),
-            TorrentIdOrHash::Hash(id) => self.db.read().torrents.iter().find_map(|(_, v)| {
-                if v.info_hash() == id {
-                    Some(v.clone())
-                } else {
-                    None
-                }
-            }),
+            TorrentIdOrHash::Hash(hash) => self.db.read().of_hash(hash).cloned(),
         }
     }
 
@@ -2274,22 +2277,14 @@ impl Session {
             TorrentIdOrHash::Hash(h) => self
                 .db
                 .read()
-                .torrents
-                .values()
-                .find_map(|v| {
-                    if v.info_hash() == h {
-                        Some(v.id())
-                    } else {
-                        None
-                    }
-                })
-                .context("no such torrent in db")?,
+                .of_hash(h)
+                .context("no such torrent in db")?
+                .id(),
         };
         let removed = self
             .db
             .write()
-            .torrents
-            .remove(&id)
+            .remove_torrent(id)
             .with_context(|| format!("torrent with id {id} did not exist"))?;
         self.peer_sources.forget(removed.info_hash());
 
