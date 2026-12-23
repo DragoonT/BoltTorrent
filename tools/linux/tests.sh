@@ -25,6 +25,8 @@ esac
 logs=${CARGO_TARGET_DIR:-target}/test-logs${STEP:+/$STEP}
 rm -rf "$logs"; mkdir -p "$logs"
 cargo test --locked --no-run --message-format=json-render-diagnostics "${which[@]}" > "$logs/build.json" 2> >(grep -vE '^ *(Compiling|Downloaded|Downloading|Executable) ' >&2)
+# The build has written gigabytes. Until they are on the disk every flush of a test waits for them, over half a minute at times.
+sync
 jq -r 'select(.reason == "compiler-artifact" and .executable != null and .profile.test)
     | [.executable, (.manifest_path | sub("/Cargo.toml$"; "")), .target.name] | @tsv' "$logs/build.json" > "$logs/programs"
 
