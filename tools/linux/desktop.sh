@@ -19,7 +19,8 @@
 # In a script: `app <flags…>` starts BoltTorrent (with a data folder of its own unless --demo or --config is there) and
 # waits for its window, `shot <name>`, `move x y`, `click x y`, `double x y`, `right x y`, `drag x y x2 y2`,
 # `key ctrl+o`, `write text`, `windows` (what the desktop has, one a line), `there` (is the window on the screen?),
-# `gone` (waits until it is not), `turn` (dark into light and back), `quit`. $APP is its PID, $BIN the program, $T a folder that goes away at the end.
+# `gone` (waits until it is not), `turn` (dark into light and back), `pick <path>…` (what is chosen in the windows for files
+# from now on; needs --dark or --light), `quit`. $APP is its PID, $BIN the program, $T a folder that goes away at the end.
 #
 # From Windows: tools/linux/wsl.sh 'tools/linux/desktop.sh --on float pictures /tmp/pics tools/linux/views.txt', then the
 # pictures are in \\wsl.localhost\bolttorrent-linux\tmp\pics.
@@ -42,7 +43,7 @@ while [ $# -gt 0 ]; do
     esac
     shift
 done
-[ $# -eq 3 ] || { sed -n '2,29p' "$0" >&2; exit 2; }
+[ $# -eq 3 ] || { sed -n '2,30p' "$0" >&2; exit 2; }
 what=$1 out=$2 text=$3
 [ -x "$BIN" ] || { echo "desktop.sh: no program $BIN" >&2; exit 2; }
 BIN=$(realpath "$BIN"); tools=$(cd "$(dirname "$0")" && pwd)
@@ -96,6 +97,7 @@ screen() { case $on in tile) echo "$1 $2" ;; *) echo "$(($1 + 120)) $(($2 + 120)
 read -r SW SH <<< "$(screen "$W" "$H")"
 real() { python3 -c "import sys; print(round(float(sys.argv[1]) * $scale))" "$1"; }
 
+export BT_PICK=$T/pick
 if [ -n "$theme" ]; then
     python3 "$tools/fake-portal.py" "$theme" "$buttons" >"$T/portal.log" 2>&1 & portal=$!; started+=($portal)
     until_so 50 busctl --user status org.freedesktop.portal.Desktop
@@ -145,6 +147,9 @@ if [ "$on" != x11 ]; then
     mkfifo "$T/mouse"
     python3 "$tools/pointer.py" "$SW" "$SH" < "$T/mouse" & started+=($!)
     exec 9> "$T/mouse"
+    # A keyboard that stays: the first key of one that comes with it is lost, a window has to learn of the keyboard first. It
+    # presses Shift once, or it has no layout, and GPUI ends the program over a keyboard without one.
+    wtype -k Shift_L -s 86400000 & started+=($!)
 fi
 
 # --- the words of a script -------------------------------------------------------------------------------------------
@@ -221,6 +226,7 @@ key() {
     wtype "${mods[@]}" -k "${parts[-1]}"; settle
 }
 write() { if [ "$on" = x11 ]; then xdotool type "$1"; else wtype "$1"; fi; settle; }
+pick() { [ $# -eq 0 ] && rm -f "$BT_PICK" || printf '%s\n' "$@" > "$BT_PICK"; }
 turn() { kill -USR1 "$portal"; settle 1; }
 # Another size of the screen (and of a window that fills it).
 resize() {
