@@ -5,9 +5,9 @@ on:
   # not a branch: the Release workflow calls this one.
   push:
     branches: ["**"]
-    paths-ignore: ["**.md", "docs/**"]
+    paths-ignore: ["**.md", "docs/**", "site/**"]
   pull_request:
-    paths-ignore: ["**.md", "docs/**"]
+    paths-ignore: ["**.md", "docs/**", "site/**"]
   workflow_dispatch:
     inputs:
       language_screenshots:
@@ -34,12 +34,74 @@ env:
   RUST_BACKTRACE: 1
 
 jobs:
-  check:
-    name: Tests and clippy (Windows)
+  # What a change can break decides what runs. A line of a translation or of a script for films builds nothing; a new
+  # version (it changes a Cargo.toml) always gets everything, and the Release workflow counts on that.
+  changes:
+    name: What changed
     # A pull request from a branch of this repository was checked when the branch was pushed.
     if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository
-    runs-on: windows-2025
-    timeout-minutes: 120
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      code: ${{ steps.look.outputs.code }}
+      tests: ${{ steps.look.outputs.tests }}
+      web: ${{ steps.look.outputs.web }}
+      packages: ${{ steps.look.outputs.packages }}
+      mac_app: ${{ steps.look.outputs.mac_app }}
+    steps:
+      - name: Look at the changed files
+        id: look
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: repos/${{ github.repository }}
+          PULL: ${{ github.event.pull_request.number }}
+          BEFORE: ${{ inputs.ref == '' && github.event.before || '' }}
+        run: |
+          set -euo pipefail
+          # The names, or nothing when they cannot all be known: then everything runs.
+          if [ -n "$PULL" ]; then
+            gh api --paginate "$REPO/pulls/$PULL/files?per_page=100" --jq '.[].filename' > files
+          elif [ -n "$BEFORE" ] && [ -n "${BEFORE//0/}" ]; then
+            gh api "$REPO/compare/$BEFORE...$GITHUB_SHA" --jq '.files[].filename' > files || : > files
+            [ "$(wc -l < files)" -lt 300 ] || : > files
+          else
+            : > files
+          fi
+          head -40 files
+          grep -vE '\.md$|^(docs|site|languages/.*\.po$)|^tools/(films|brand|release-art|trophies|icons)/|^\.github/ISSUE_TEMPLATE/' files > code || true
+          has() { grep -qE "$1" code; }
+          all=; [ -s files ] || all=1
+          ! has '(^|/)Cargo\.(toml|lock)$|^\.github/workflows/(ci|release)\.yml$' || all=1
+          say() { echo "$1=$2" | tee -a "$GITHUB_OUTPUT"; }
+          yes() { if [ -n "$all" ] || has "$1"; then echo true; else echo false; fi; }
+          say code "$(yes .)"
+          say web "$(yes '/webui/|^tools/webui')"
+          say packages "$(yes '^tools/linux/|^docker/|linux')"
+          say mac_app "$(yes '^tools/mac/|/mac(/|\.rs)|macos')"
+          # The window's texts: every crate that says something, and what the check reads.
+          fit=$(yes '^crates/bolttorrent|^vendor/gpui|^tools/(layouts/|gpui-shots\.ps1|tests\.py)')
+          tests=
+          for os in windows-2025=Windows ubuntu-24.04=Linux; do
+            for part in engine window "fit --share 1/2" "fit --share 2/2"; do
+              [[ "$part" != fit* ]] || [ "$fit" = true ] || continue
+              tests="$tests{\"on\":\"${os%=*}\",\"os\":\"${os#*=}\",\"part\":\"$part\"},"
+            done
+          done
+          say tests "{\"include\":[${tests%,}]}"
+
+  # The parts of tools/tests.py side by side, each on a machine of its own: the slowest one is how long it takes.
+  tests:
+    name: Tests, ${{ matrix.part }} (${{ matrix.os }})
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.changes.outputs.tests) }}
+    runs-on: ${{ matrix.on }}
+    timeout-minutes: 60
     steps:
       # Actions are pinned to commits: a tag of somebody else's repository can be moved.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -47,60 +109,108 @@ jobs:
           ref: ${{ inputs.ref }}
           persist-credentials: false
 
+      - name: System libraries
+        if: matrix.os == 'Linux'
+        run: tools/linux/ci-setup.sh build
+
       # The toolchain the code is checked with locally; bump it on purpose, so a new clippy lint
       # never turns CI red on its own.
       - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master, 2026-12-17
         with:
           toolchain: "1.100.0"
-          components: clippy, rustfmt
 
+      # The branches start from main's cache and keep none of their own: GitHub has 10 GB for all. `fit` builds what
+      # `window` does.
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          shared-key: windows
-          # The branches start from main's cache and keep none of their own: GitHub has 10 GB for all.
-          save-if: ${{ github.ref == 'refs/heads/main' }}
+          shared-key: tests-${{ matrix.part == 'engine' && 'engine' || 'window' }}
+          save-if: ${{ github.ref == 'refs/heads/main' && !startsWith(matrix.part, 'fit') }}
 
-      # The code is not rustfmt-formatted yet (about 80 files differ). After one commit of
-      # `cargo fmt --all`, switch this step on:
-      # - name: Format
-      #   run: cargo fmt --all -- --check
+      - name: Test
+        run: python tools/tests.py ${{ matrix.part }}
 
-      # Three steps, and every test is in one of them. `fit` lays out each window and takes all the processors
-      # for minutes. Beside it, on a machine as small as this one, a test that goes by the real clock (an award
-      # that arrives, `polish_awards`) saw its first frame only after seconds and failed (2.7.0).
-      - name: Test the app and the patched torrent libraries
-        run: >-
-          cargo test --locked --workspace --no-fail-fast -- --skip input_tests::fit:: --skip input_tests::polish_awards::
-
-      - name: Test what goes by the clock, one at a time
-        if: ${{ !cancelled() }}
-        run: >-
-          cargo test --locked --workspace --bin bolttorrent -- input_tests::polish_awards:: --test-threads=1
-
-      - name: Test that every text fits its place
-        if: ${{ !cancelled() }}
-        run: >-
-          cargo test --locked --workspace --bin bolttorrent -- input_tests::fit::
+      # A Mac has a smaller window and other words. All of that is laid out here: GitHub's Macs are few.
+      - name: Test that every text fits on a Mac
+        if: ${{ !cancelled() && startsWith(matrix.part, 'fit') && matrix.os == 'Windows' }}
+        env:
+          BT_FIT_MAC: 1
+        run: python tools/tests.py ${{ matrix.part }} -- every_text_fits the_menus_fit
 
       # The program the tests have just built, on this computer only: a first start, a download from a
       # tracker of its own, every way to stop.
       - name: Run the server without a window
-        run: python -I -X utf8 tools/server_smoke.py target/debug/bolttorrent-server.exe
+        if: matrix.part == 'window'
+        run: python -I -X utf8 tools/server_smoke.py target/debug/bolttorrent-server${{ matrix.os == 'Windows' && '.exe' || '' }}
+
+      - name: Keep what the tests said
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: test-logs-${{ matrix.os }}-${{ strategy.job-index }}
+          path: target/test-logs/*.txt
+          if-no-files-found: ignore
+          retention-days: 7
+
+  clippy:
+    name: Clippy (${{ matrix.os }})
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: Windows, on: windows-2025 }
+          # what only Windows has: the classic window, the installer, the Windows integration
+          - { os: Linux, on: ubuntu-24.04, not_here: --exclude bolttorrent --exclude bolttorrent-setup --exclude bolttorrent-winint }
+    runs-on: ${{ matrix.on }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.ref }}
+          persist-credentials: false
+
+      - name: System libraries
+        if: matrix.os == 'Linux'
+        run: tools/linux/ci-setup.sh build
+
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master, 2026-12-17
+        with:
+          toolchain: "1.100.0"
+          components: clippy
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          shared-key: clippy
+          save-if: ${{ github.ref == 'refs/heads/main' }}
 
       - name: Clippy
-        run: cargo clippy --locked --release --all-targets -- -D warnings
+        run: cargo clippy --locked --release --workspace ${{ matrix.not_here }} --all-targets -- -D warnings
 
-      - name: Capture the settings and dialogs in each language
-        if: github.event_name == 'workflow_dispatch' && inputs.language_screenshots
+  # In every language, by hand only: somebody looks at the pictures.
+  captures:
+    name: Capture the settings and dialogs in each language
+    if: github.event_name == 'workflow_dispatch' && inputs.language_screenshots
+    runs-on: windows-2025
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.ref }}
+          persist-credentials: false
+
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master, 2026-12-17
+        with:
+          toolchain: "1.100.0"
+
+      - name: Capture
         shell: powershell
         run: |
           cargo build --locked --profile local -p bolttorrent-desktop
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           .\tools\gpui-languages.ps1 -Exe target\local\bolttorrent.exe -Out "$env:RUNNER_TEMP\languages"
 
-      - name: Keep the captures for review
-        if: always() && github.event_name == 'workflow_dispatch' && inputs.language_screenshots
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: bolttorrent-languages
           path: ${{ runner.temp }}/languages
@@ -167,18 +277,19 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         if: steps.changed.outputs.languages != ''
         with:
-          shared-key: windows
+          shared-key: tests-window
           save-if: false
 
       - name: Lay the window out in them
         if: steps.changed.outputs.languages != ''
         env:
           BT_FIT_LANG: ${{ steps.changed.outputs.languages }}
-        run: cargo test --locked -p bolttorrent-desktop -- every_text_fits the_menus_fit
+        run: python tools/tests.py fit -- every_text_fits the_menus_fit
 
   web:
     name: Web UI in each language
-    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository
+    needs: changes
+    if: needs.changes.outputs.web == 'true'
     runs-on: windows-2025
     timeout-minutes: 15
     steps:
@@ -203,14 +314,14 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
+  # One job: GitHub has few Macs, and each that is asked for is waited for. `fit` is laid out on Windows (above), and
+  # the app itself is built where its scripts changed; the Release workflow builds it always.
   mac:
     name: Tests and clippy (macOS)
-    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     runs-on: macos-26
-    timeout-minutes: 120
-    env:
-      # what only Windows has: the classic window, the installer, the Windows integration
-      NOT_HERE: --exclude bolttorrent --exclude bolttorrent-setup --exclude bolttorrent-winint
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -227,136 +338,42 @@ jobs:
           shared-key: macos
           save-if: ${{ github.ref == 'refs/heads/main' }}
 
-      - name: Test the app and the patched torrent libraries
+      - name: Test
         # GitHub's Macs have no network that carries multicast ("No route to host"): the three tests that
         # send themselves such a packet run on a real Mac and on Windows.
-        run: >-
-          cargo test --locked --workspace $NOT_HERE --no-fail-fast --
-          --skip multicast::tests::test_v4_received --skip multicast::tests::test_v6_received
-          --skip multicast::tests::bind_multiple_same_port
-          --skip input_tests::fit:: --skip input_tests::polish_awards::
+        env:
+          BT_SKIP: multicast::tests::test_v4_received multicast::tests::test_v6_received multicast::tests::bind_multiple_same_port
+        run: python3 tools/tests.py engine window
 
-      - name: Test what goes by the clock, one at a time
-        if: ${{ !cancelled() }}
-        run: >-
-          cargo test --locked --workspace $NOT_HERE --bin bolttorrent -- input_tests::polish_awards:: --test-threads=1
-
-      - name: Test that every text fits its place
-        if: ${{ !cancelled() }}
-        run: >-
-          cargo test --locked --workspace $NOT_HERE --bin bolttorrent -- input_tests::fit::
-
-      # Written on Windows and not seen on a Mac yet: it reports, and stops nothing. Take
-      # continue-on-error out once it has passed here.
       - name: Run the server without a window
-        continue-on-error: true
         run: python3 -I -X utf8 tools/server_smoke.py target/debug/bolttorrent-server
 
+      # what only Windows has: the classic window, the installer, the Windows integration
       - name: Clippy
-        run: cargo clippy --locked --release --workspace $NOT_HERE --all-targets -- -D warnings
+        if: ${{ !cancelled() }}
+        run: >-
+          cargo clippy --locked --release --workspace --exclude bolttorrent --exclude bolttorrent-setup --exclude bolttorrent-winint
+          --all-targets -- -D warnings
 
       - name: BoltTorrent.app
+        if: needs.changes.outputs.mac_app == 'true' && inputs.ref == ''
         run: tools/mac/build.sh
-
-  # Linux, side by side: a test that fails does not wait for the packages, and they do not wait for it.
-  linux:
-    name: Tests (Linux)
-    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository
-    runs-on: ubuntu-24.04
-    timeout-minutes: 120
-    env:
-      # The runner's disk is small, and nobody steps through these programs.
-      CARGO_PROFILE_DEV_DEBUG: line-tables-only
-      # A program may take an hour here: the job's own limit is what stops one that hangs.
-      LIMIT: 3600
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ inputs.ref }}
-          persist-credentials: false
-
-      - name: System libraries
-        run: tools/linux/ci-setup.sh build
-
-      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master, 2026-12-17
-        with:
-          toolchain: "1.100.0"
-
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          shared-key: linux
-          save-if: ${{ github.ref == 'refs/heads/main' }}
-
-      # The same three steps as on Windows, for the same reason.
-      - name: Test the app and the patched torrent libraries
-        run: >-
-          tools/linux/tests.sh -- --skip input_tests::fit:: --skip input_tests::polish_awards::
-
-      - name: Test what goes by the clock, one at a time
-        if: ${{ !cancelled() }}
-        env:
-          STEP: clock
-        run: >-
-          tools/linux/tests.sh --bin bolttorrent -- input_tests::polish_awards:: --test-threads=1
-
-      - name: Test that every text fits its place
-        if: ${{ !cancelled() }}
-        env:
-          STEP: fit
-        run: >-
-          tools/linux/tests.sh --bin bolttorrent -- input_tests::fit::
-
-      # The program the tests have just built: a first start, a download from a tracker of its own, every way to stop,
-      # and all of it without a home and without D-Bus.
-      - name: Run the server without a window
-        run: python3 -I -X utf8 tools/server_smoke.py target/debug/bolttorrent-server
 
       - name: Keep what the tests said
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: test-logs-of-linux
-          path: target/test-logs/**/*.txt
+          name: test-logs-macOS
+          path: target/test-logs/*.txt
           if-no-files-found: ignore
           retention-days: 7
-
-  linux-clippy:
-    name: Clippy (Linux)
-    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository
-    runs-on: ubuntu-24.04
-    timeout-minutes: 60
-    env:
-      # what only Windows has: the classic window, the installer, the Windows integration
-      NOT_HERE: --exclude bolttorrent --exclude bolttorrent-setup --exclude bolttorrent-winint
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ inputs.ref }}
-          persist-credentials: false
-
-      - name: System libraries
-        run: tools/linux/ci-setup.sh build
-
-      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master, 2026-12-17
-        with:
-          toolchain: "1.100.0"
-          components: clippy
-
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          shared-key: linux-clippy
-          save-if: ${{ github.ref == 'refs/heads/main' }}
-
-      - name: Clippy
-        run: cargo clippy --locked --release --workspace $NOT_HERE --all-targets -- -D warnings
 
   # As people get them: compiled in an old distribution, then started in others. The Release workflow does the same
   # with its own files, so there this job has nothing to add.
   linux-packages:
     name: Packages (Linux, ${{ matrix.arch }})
-    if: >-
-      inputs.ref == '' &&
-      (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository)
+    needs: changes
+    if: inputs.ref == '' && needs.changes.outputs.packages == 'true'
     strategy:
       fail-fast: false
       matrix:
