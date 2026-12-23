@@ -85,6 +85,12 @@ pub enum JournalEvent {
     DhtAsked {
         found: u32,
     },
+    /// Issue #53: a download gets less than its share of the channel (bytes a second), so it
+    /// looks for more peers.
+    LooksForPeers {
+        bps: u64,
+        share: u64,
+    },
     /// The search started by hand, and what it brought: `new` were not known to the torrent.
     DhtSearchStarted,
     DhtSearchEnded {
@@ -319,6 +325,7 @@ impl JournalEvent {
             Self::TrackerAnswered { .. }
             | Self::DhtSearchStarted
             | Self::DhtSearchEnded { .. }
+            | Self::LooksForPeers { .. }
             | Self::PeerConnected { .. }
             | Self::PeerLeft { .. }
             | Self::Started
@@ -346,6 +353,7 @@ impl JournalEvent {
             Self::PieceBad { .. } => JournalTopic::Piece,
             Self::Started
             | Self::Stopped { .. }
+            | Self::LooksForPeers { .. }
             | Self::FilesChecked { .. }
             | Self::FilesMoved { .. } => JournalTopic::Torrent,
             Self::App { topic, .. } => *topic,
@@ -372,6 +380,11 @@ impl JournalEvent {
             Self::DhtAsked { found: 0 } => "DHT: no peers this time".to_owned(),
             Self::DhtAsked { found } => format!("DHT: {} found", peers(*found)),
             Self::DhtSearchStarted => "DHT search started by hand".to_owned(),
+            Self::LooksForPeers { bps, share } => format!(
+                "Slower than its share ({}/s of {}/s): looking for more peers",
+                bytes(*bps),
+                bytes(*share)
+            ),
             Self::DhtSearchEnded { found: 0, .. } => {
                 "DHT search finished: no peers found".to_owned()
             }
@@ -447,6 +460,7 @@ impl JournalEvent {
             | Self::PieceBad { .. }
             | Self::Started
             | Self::Stopped { .. }
+            | Self::LooksForPeers { .. }
             | Self::FilesChecked { .. } => None,
         }
     }

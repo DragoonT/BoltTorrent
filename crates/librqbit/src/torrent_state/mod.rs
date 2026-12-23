@@ -216,6 +216,8 @@ pub struct ManagedTorrentShared {
     pub(crate) peer_limit: AtomicUsize,
     /// Wakes the tracker announcers before their interval ends.
     pub(crate) reannounce: Arc<Notify>,
+    /// BoltTorrent (issue #53): more peers are wanted; a tracker is asked when it allows that.
+    pub(crate) more_peers: Arc<Notify>,
     /// Files whose pieces are fetched before the others (streaming still comes first).
     pub(crate) high_priority_files: RwLock<Vec<usize>>,
     pub peer_id: Id20,
@@ -582,6 +584,13 @@ impl ManagedTorrent {
     }
 
     /// This torrent's own speed limits.
+    /// BoltTorrent (issue #53): how many addresses of peers it has heard of in this run, while it
+    /// runs and has room for more peers.
+    pub fn peers_heard_of(&self) -> Option<u32> {
+        let live = self.live().filter(|live| live.has_room_for_peers())?;
+        Some(live.stats_snapshot().peer_stats.seen)
+    }
+
     pub fn ratelimits(&self) -> LimitsConfig {
         self.shared.ratelimits.get_config()
     }

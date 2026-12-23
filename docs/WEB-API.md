@@ -179,6 +179,7 @@ and changes nothing.
 | `bolttorrent_read_cache_mib` | its memory, 1 to 4096 MiB |
 | `bolttorrent_longest_read_kib` | the longest single read, 64 to 8192 KiB |
 | `bolttorrent_remembered_peers` | how many useful peers a torrent remembers, to connect to them again by itself: 0 to 500, 0 turns it off |
+| `bolttorrent_search_when_slow` | a download slower than its share of the channel looks for more peers |
 | `bolttorrent_seed_rotation` | “Rarest downloads first” |
 | `bolttorrent_seed_rotation_interval` | minutes between two comparisons |
 | `bolttorrent_seed_rotation_min_active` | minutes each torrent seeds at least |

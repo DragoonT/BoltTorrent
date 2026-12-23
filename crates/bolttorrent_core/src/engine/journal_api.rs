@@ -325,7 +325,7 @@ impl Shared {
         );
     }
 
-    fn journal_torrent(&self, hash: &str, event: JournalEvent) {
+    pub(super) fn journal_torrent(&self, hash: &str, event: JournalEvent) {
         if let Ok(hash) = hash.parse::<Id20>() {
             self.journal.push(JournalScope::Torrent(hash), None, event);
         }
@@ -362,7 +362,7 @@ pub(super) fn dht_part(dht: &Dht) -> DhtPart {
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use librqbit::{
         AddTorrent, AddTorrentOptions, DhtSessionConfig, PeerEnd, Session, SessionOptions,
         dht::SearchNow,
@@ -371,7 +371,7 @@ mod tests {
     use super::*;
     use crate::Config;
 
-    fn offline(root: &Path) -> Engine {
+    pub(in crate::engine) fn offline(root: &Path) -> Engine {
         let config = Config {
             data_dir: Some(root.join("state")),
             ..Config::default()
@@ -381,7 +381,7 @@ mod tests {
     }
 
     /// A one-file torrent of 4 bytes, `private` or not, in the engine's list (Intake).
-    fn listed(engine: &Engine, root: &Path, name: &str, private: bool) -> (Seed, Vec<u8>) {
+    pub(in crate::engine) fn listed(engine: &Engine, root: &Path, name: &str, private: bool) -> (Seed, Vec<u8>) {
         let mut bytes = format!(
             "d4:infod6:lengthi4e4:name{}:{name}12:piece lengthi16384e6:pieces20:",
             name.len()
@@ -409,7 +409,7 @@ mod tests {
     }
 
     /// A session with a DHT that knows nobody and asks nobody: no bootstrap, no saved table.
-    async fn session(root: &Path, journal: Arc<librqbit::Journal>, dht: bool) -> Arc<Session> {
+    pub(in crate::engine) async fn session(root: &Path, journal: Arc<librqbit::Journal>, dht: bool) -> Arc<Session> {
         Session::new_with_opts(
             root.join("out"),
             SessionOptions {
@@ -429,7 +429,7 @@ mod tests {
         .unwrap()
     }
 
-    async fn add(session: &Arc<Session>, seed: &Seed, bytes: Vec<u8>, paused: bool) {
+    pub(in crate::engine) async fn add(session: &Arc<Session>, seed: &Seed, bytes: Vec<u8>, paused: bool) {
         session
             .add_torrent(
                 AddTorrent::from_bytes(bytes),

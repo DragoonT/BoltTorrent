@@ -3,7 +3,7 @@
 
 use crate::{
     api::{JournalEvent, LogEvent, PeerEnd},
-    format::{bytes, count, decimal, percent_sign},
+    format::{bytes, count, decimal, percent_sign, speed},
     i18n::{L, Lf, plural},
     present::{engine_text, event_words, human_error},
 };
@@ -45,6 +45,17 @@ fn said(e: &JournalEvent) -> String {
         JournalEvent::DhtAsked { found } => {
             Lf!("DHT: {peers} found", "DHT: {ru_found} {peers}", peers = peers(*found), ru_found = ru_found(*found))
         }
+        JournalEvent::LooksForPeers { bps: 0, share } => Lf!(
+            "Receiving nothing, and its share is {share}: looking for more peers",
+            "Ничего не приходит, а её доля {share}: ищем ещё пиров",
+            share = speed(*share),
+        ),
+        JournalEvent::LooksForPeers { bps, share } => Lf!(
+            "Slower than its share ({now} of {share}): looking for more peers",
+            "Медленнее своей доли ({now} из {share}): ищем ещё пиров",
+            now = speed(*bps),
+            share = speed(*share),
+        ),
         JournalEvent::DhtSearchStarted => {
             L("DHT search started by hand", "Поиск в DHT запущен вручную").to_owned()
         }
@@ -191,6 +202,8 @@ mod tests {
             JournalEvent::FilesMoved { files: None, to: "D:\\Films".into() },
             JournalEvent::FilesMoved { files: Some(1), to: "D:\\Films".into() },
             JournalEvent::FilesMoved { files: Some(3), to: "D:\\Films".into() },
+            JournalEvent::LooksForPeers { bps: 800 * 1024, share: 3 << 20 },
+            JournalEvent::LooksForPeers { bps: 0, share: 3 << 20 },
         ]
     }
 

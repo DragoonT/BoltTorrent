@@ -82,6 +82,8 @@ A link to a file that is not a torrent (`.zip`, `.mp4`, an installer) downloads 
 - Upload slots, and a cap on requests per peer
 - **Peers a torrent remembers** (Settings → Network → Peers), 50 unless you change it: those it exchanged data with. One that
   drops off is connected to again without waiting for a tracker, while seeding too, and after a restart all of them at once
+- **Look for more peers when a download is slow** (Settings → Network): one that gets less than its share while the channel has
+  room tries the peers it knows and asks the DHT, and its trackers as soon as they allow it. The torrent's log says when
 
 ## Seeding
 

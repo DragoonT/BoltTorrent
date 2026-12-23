@@ -20,6 +20,10 @@ items into the signed update file. -->
   addresses are kept on your computer, in a file of their own, for a week. In anonymous mode nothing is kept.
 - Under “All” the Peers tab says “Reconnecting in 40 s” about a peer that is called back. Settings → Network → Peers has how
   many peers a torrent remembers: 50 unless you change it, 0 turns all of this off.
+- A download that is slower than its share looks for more peers by itself. If the limit is 15 MB/s and five torrents are
+  downloading, each has a share of 3 MB/s; without a limit the best speed of the last week counts. It tries the peers it
+  knows and asks the DHT, and its trackers no sooner than they allow. If a search brings nothing, the next one waits
+  longer, up to 15 minutes. The torrent's log says so, and Settings → Network turns it off.
 
 ### Fixed
 

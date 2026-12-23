@@ -225,6 +225,45 @@ impl TorrentStateLive {
         }
     }
 
+    /// More peers are wanted (issue #53): the useful ones that wait for their call are called
+    /// now, and up to `most` others that are known and not connected are tried again, those we
+    /// have been connected to first. One that did not answer is left alone for two minutes, then
+    /// for longer each time ([`Peer::call_again`]).
+    pub(crate) fn try_known_peers(&self, most: usize) {
+        self.useful.call_now();
+        let finished = self.is_finished_and_no_active_streams();
+        let mut idle: Vec<_> = self
+            .peers
+            .states
+            .iter()
+            .filter(|e| e.value().outgoing_address == Some(*e.key()) && !self.useful.knows(*e.key()))
+            .filter_map(|e| Some((e.value().worth()?, *e.key())))
+            .collect();
+        idle.sort_unstable_by_key(|(worth, _)| std::cmp::Reverse(*worth));
+        let mut left = most;
+        for (_, addr) in idle {
+            if left == 0 {
+                break;
+            }
+            let call = self.peers.with_peer_mut(addr, "try_known_peers", |p| {
+                p.call_again(&self.peers, || finished)
+            });
+            if call.unwrap_or(false) {
+                left -= 1;
+                let _ = self.peer_queue_tx.send(addr);
+            }
+        }
+    }
+
+    /// Whether it may have more peers than it has now, by its own cap and the session's.
+    pub(crate) fn has_room_for_peers(&self) -> bool {
+        let session = self.shared.session.upgrade();
+        self.peer_semaphore.available_permits() > 0
+            && session.is_some_and(|s| {
+                s.peer_semaphore.as_ref().is_none_or(|all| all.available_permits() > 0)
+            })
+    }
+
     /// A peer we would have called at `at` is connected again.
     pub(super) fn useful_peer_is_back(&self, at: SocketAddr) {
         if self.useful.unplan(at) {

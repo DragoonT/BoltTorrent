@@ -68,6 +68,9 @@ pub struct TrackerComms {
     key: u32,
     /// Cuts the wait before the next announce short ("reannounce now").
     reannounce: Option<Arc<tokio::sync::Notify>>,
+    /// BoltTorrent (issue #53): the torrent could use more peers. A tracker that named a "min
+    /// interval" is announced to as soon as that is over; the others keep their interval.
+    more_peers: Option<Arc<tokio::sync::Notify>>,
     opts: TrackerOptions,
     /// Trackers that answered at least once, and what they know: they are told "stopped" when the
     /// torrent stops.
@@ -115,6 +118,9 @@ struct Schedule {
     due: Option<Instant>,
     /// The tracker asked not to be announced to before.
     not_before: Option<Instant>,
+    /// It said how soon it may be asked again, and that is then. None: it said nothing, so its
+    /// interval is what holds.
+    allowed_at: Option<Instant>,
     failures: u32,
     /// The last announce was answered.
     ok: bool,
@@ -125,6 +131,13 @@ struct Schedule {
 impl Schedule {
     fn is_due(&self, now: Instant) -> bool {
         self.due.is_none_or(|d| d <= now)
+    }
+
+    /// BoltTorrent (issue #53): more peers are wanted. Never sooner than the tracker allows.
+    fn hurry(&mut self) {
+        if let (Some(due), Some(allowed)) = (self.due, self.allowed_at) {
+            self.due = Some(due.min(allowed));
+        }
     }
 }
 
@@ -327,9 +340,29 @@ fn retry_delay(failures: u32) -> Duration {
     base + Duration::from_millis(rand::random_range(0..1000))
 }
 
-/// A "reannounce now" signal armed before an announce starts, so one asked for while the
-/// request is on its way is not lost.
-type Armed<'a> = Option<Pin<Box<Notified<'a>>>>;
+/// A signal armed before an announce starts, so one asked for while the request is on its way is
+/// not lost.
+type Signal<'a> = Option<Pin<Box<Notified<'a>>>>;
+
+/// "Reannounce now", and "more peers are wanted".
+struct Armed<'a> {
+    now: Signal<'a>,
+    more: Signal<'a>,
+}
+
+/// What ended a wait.
+enum Woken {
+    Time,
+    AskedNow,
+    MorePeers,
+}
+
+async fn signalled(signal: Signal<'_>) {
+    match signal {
+        Some(signal) => signal.await,
+        None => std::future::pending().await,
+    }
+}
 
 /// One torrent (as one peer: peer id and announced port) at one tracker. Two sessions (Air and
 /// Intake) never share a key: they listen on different ports.
@@ -438,6 +471,7 @@ impl TrackerComms {
         net: Arc<dyn TrackerNet>,
         udp_client: UdpTrackerClient,
         reannounce: Option<Arc<tokio::sync::Notify>>,
+        more_peers: Option<Arc<tokio::sync::Notify>>,
         opts: TrackerOptions,
         tiers: HashMap<Url, usize>,
     ) -> Option<BoxStream<'static, SocketAddr>> {
@@ -474,6 +508,7 @@ impl TrackerComms {
                 net,
                 key: rand::random(),
                 reannounce,
+                more_peers,
                 opts,
                 announced: Default::default(),
             });
@@ -529,32 +564,28 @@ impl TrackerComms {
         )
     }
 
-    /// Arms the "reannounce now" signal: a call to `reannounce` from now on ends the wait.
+    /// Arms the signals: a call to one of them from now on ends the wait.
     fn arm(&self) -> Armed<'_> {
-        let mut armed = self.reannounce.as_ref().map(|n| Box::pin(n.notified()));
-        if let Some(n) = armed.as_mut() {
-            n.as_mut().enable();
+        fn arm(signal: &Option<Arc<tokio::sync::Notify>>) -> Signal<'_> {
+            let mut armed = Box::pin(signal.as_ref()?.notified());
+            armed.as_mut().enable();
+            Some(armed)
         }
-        armed
+        Armed {
+            now: arm(&self.reannounce),
+            more: arm(&self.more_peers),
+        }
     }
 
-    /// Waits `duration`, or less if a reannounce was asked for since `armed` was armed. True
-    /// when the wait ended for a reannounce.
-    async fn wait(&self, duration: Duration, armed: Armed<'_>) -> bool {
-        match armed {
-            Some(now) => {
-                tokio::select! {
-                    _ = tokio::time::sleep(duration) => false,
-                    _ = now => {
-                        debug!("announcing now, as asked");
-                        true
-                    }
-                }
+    /// Waits `duration`, or less if one of the signals came since they were armed.
+    async fn wait(&self, duration: Duration, armed: Armed<'_>) -> Woken {
+        tokio::select! {
+            _ = tokio::time::sleep(duration) => Woken::Time,
+            _ = signalled(armed.now) => {
+                debug!("announcing now, as asked");
+                Woken::AskedNow
             }
-            None => {
-                tokio::time::sleep(duration).await;
-                false
-            }
+            _ = signalled(armed.more) => Woken::MorePeers,
         }
     }
 
@@ -593,13 +624,17 @@ impl TrackerComms {
             while let Some(due) = s.due {
                 let wait = due.saturating_duration_since(Instant::now());
                 debug!("sleeping for {:?} after calling tracker", wait);
-                if !self.wait(wait, armed).await {
-                    break;
-                }
+                let woken = self.wait(wait, armed).await;
                 armed = self.arm();
-                s.due = self
-                    .due_when_asked(tracker.url(), s.not_before)
-                    .map(|floor| floor.min(due));
+                match woken {
+                    Woken::Time => break,
+                    Woken::AskedNow => {
+                        s.due = self
+                            .due_when_asked(tracker.url(), s.not_before)
+                            .map(|floor| floor.min(due));
+                    }
+                    Woken::MorePeers => s.hurry(),
+                }
             }
         }
     }
@@ -651,7 +686,9 @@ impl TrackerComms {
                     let _ = self.tx.send(peer).await;
                 }
                 let now = Instant::now();
-                s.not_before = Some(now + a.min_interval.min(interval));
+                let allowed = now + a.min_interval.min(interval);
+                s.not_before = Some(allowed);
+                s.allowed_at = (!a.min_interval.is_zero()).then_some(allowed);
                 now + interval
             }
             Err(err) => {
@@ -661,6 +698,7 @@ impl TrackerComms {
                 s.ok = false;
                 s.failures = s.failures.saturating_add(1);
                 s.not_before = None;
+                s.allowed_at = None;
                 let retry_in = retry_delay(s.failures);
                 debug!(?retry_in, "error calling tracker: {err:#}");
                 self.stats
@@ -928,11 +966,15 @@ impl TrackerComms {
             let wait = wake
                 .unwrap_or(now + Duration::from_secs(60))
                 .saturating_duration_since(now);
-            if self.wait(wait, armed).await {
+            match self.wait(wait, armed).await {
+                Woken::Time => {}
                 // "Reannounce now": every tracker is due, or will be as soon as it allows.
-                for (tracker, s) in tiers.iter().flatten().zip(schedules.iter_mut().flatten()) {
-                    s.due = self.due_when_asked(tracker.url(), s.not_before);
+                Woken::AskedNow => {
+                    for (tracker, s) in tiers.iter().flatten().zip(schedules.iter_mut().flatten()) {
+                        s.due = self.due_when_asked(tracker.url(), s.not_before);
+                    }
                 }
+                Woken::MorePeers => schedules.iter_mut().flatten().for_each(Schedule::hurry),
             }
         }
     }
@@ -1171,6 +1213,7 @@ mod tests {
             net,
             udp,
             reannounce,
+            None,
             opts,
             tiers,
         )
@@ -1443,6 +1486,56 @@ mod tests {
             after(1).await;
             assert_eq!(net.asked().len(), 4, "completed");
             assert!(net.asked()[3].contains("event=completed"));
+            poll.abort();
+        }
+    }
+
+    /// Issue #53: a download that wants more peers is told of them as soon as the tracker allows,
+    /// and a tracker that names no least interval keeps the one it gave.
+    #[tokio::test(start_paused = true)]
+    async fn wanting_more_peers_never_asks_sooner_than_the_tracker_allows() {
+        for (tiers, min, times) in [
+            (true, Some(300), [0, 300, 600]),
+            (false, Some(300), [0, 300, 600]),
+            (true, None, [0, 1800, 3600]),
+            (false, None, [0, 1800, 3600]),
+        ] {
+            let net = FakeNet::new(&[]);
+            *net.min_interval.lock() = min;
+            net.intervals.lock().insert("min".into(), 1800);
+            let more = Arc::new(tokio::sync::Notify::new());
+            let mut rx = TrackerComms::start(
+                Id20::new([7; 20]),
+                Id20::new([8; 20]),
+                urls(&["min"]),
+                Box::new(()),
+                None,
+                6881,
+                net.clone(),
+                udp().await,
+                None,
+                Some(more.clone()),
+                TrackerOptions { all_in_tier: !tiers, ..Default::default() },
+                HashMap::new(),
+            )
+            .unwrap();
+            let poll = tokio::spawn(async move { while rx.next().await.is_some() {} });
+            let mut asked = Vec::new();
+            for sec in (0..3700).step_by(7) {
+                tokio::time::sleep(Duration::from_secs(7)).await;
+                // They are wanted all the time, about once a minute.
+                if sec % 63 == 0 {
+                    more.notify_waiters();
+                }
+                if net.asked().len() > asked.len() {
+                    asked.push(sec);
+                }
+            }
+            for (seen, at) in asked.iter().zip(times) {
+                // Announced in the seven seconds from `seen` on.
+                assert!((*seen..=seen + 7).contains(&at), "tiers {tiers}, {min:?}: {asked:?}");
+            }
+            assert!(asked.len() >= 3);
             poll.abort();
         }
     }

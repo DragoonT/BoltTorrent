@@ -104,6 +104,8 @@ mod peer_memory;
 /// A starting Intake session and the downloads not in it yet.
 mod load;
 mod moves;
+/// A slow download looks for more peers (issue #53).
+mod more_peers;
 use paths::{normalize_path_case, path_key};
 use qb_disk::piece_order;
 /// Content layout, excluded names, stop conditions, automatic management and the rest of
@@ -450,6 +452,8 @@ struct Shared {
     /// their restarts (`journal_api`).
     journal: Arc<librqbit::Journal>,
     peer_memory: peer_memory::PeerMemory,
+    /// Issue #53: which slow downloads looked for more peers, and when.
+    more_peers: Mutex<more_peers::MorePeers>,
     /// Held while the chart's history is written: the last copy taken is the last one written.
     trend_file: Mutex<()>,
     adapter_was_down: Mutex<bool>,
@@ -662,6 +666,7 @@ impl Engine {
             telemetry: Mutex::new(telemetry),
             journal,
             peer_memory,
+            more_peers: Mutex::default(),
             trend_file: Mutex::new(()),
             adapter_was_down: Mutex::new(false),
             peer_upload_samples: Mutex::new(HashMap::new()),
@@ -5468,6 +5473,7 @@ impl Shared {
         self.run_motw();
         self.run_directs();
         self.flush_sample();
+        self.look_for_more_peers(sessions.get(Kind::Intake));
         if changed {
             self.save_logged().await;
         } else {

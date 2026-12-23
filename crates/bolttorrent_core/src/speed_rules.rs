@@ -29,6 +29,8 @@ pub struct PeerRules {
     pub max_peer_requests: Option<u32>,
     /// Issue #51: useful peers each torrent remembers, to call them back by itself. 0 = off.
     pub remembered_peers: u32,
+    /// Issue #53: a download slower than its share of the channel looks for more peers (Intake).
+    pub search_when_slow: bool,
 }
 
 /// The most a torrent can remember.
@@ -46,6 +48,7 @@ impl Default for PeerRules {
             seeding_outgoing: true,
             max_peer_requests: None,
             remembered_peers: librqbit::REMEMBERED_PEERS as u32,
+            search_when_slow: true,
         }
     }
 }

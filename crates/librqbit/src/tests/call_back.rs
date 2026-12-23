@@ -373,6 +373,49 @@ async fn a_private_torrent_keeps_only_whom_it_may() {
     s.stop().await;
 }
 
+/// Issue #53: a download that wants more peers tries those it knows now, whenever they were due,
+/// and the useful one first. One that has just been tried is left alone.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn wanting_more_peers_tries_those_it_knows() {
+    const PIECES: usize = 20;
+    let dir = tempfile::tempdir().unwrap();
+    let (seed, _, torrent) = seeder(&dir.path().join("s"), PIECES).await;
+    let data = std::fs::read(dir.path().join("s").join("data.bin")).unwrap();
+    let s = session_with(&dir.path().join("l"), |_| {}).await;
+    let t = leech(&s, &torrent, &dir.path().join("l"), None).await;
+    let ((useful, useful_addr), (other, other_addr)) = (listener().await, listener().await);
+    add_peer(&t, useful_addr);
+    let mut p = called(&useful, &t, WITHIN).await.unwrap();
+    p.offer_all(PIECES).await;
+    let r = p.next_request(WITHIN).await;
+    p.answer(&r, &data).await;
+    wait_for("the piece", WITHIN, || t.stats().progress_bytes >= PIECE as u64).await;
+    drop(p);
+    // Two calls that came to nothing: the third would be six seconds away.
+    for _ in 0..2 {
+        drop(called(&useful, &t, WITHIN).await.expect("not called back"));
+    }
+    waits_for(&t, useful_addr).await;
+    // Never useful, and lost: tried again after ten seconds or more.
+    add_peer(&t, other_addr);
+    drop(called(&other, &t, WITHIN).await.unwrap());
+    wait_for("both to be gone", WITHIN, || live(&t) == 0).await;
+    let now = Duration::from_secs(1);
+    s.look_for_more_peers(&t);
+    assert!(called(&useful, &t, now).await.is_some(), "the useful one waits on");
+    assert!(called(&other, &t, Duration::from_millis(300)).await.is_none(), "again at once");
+    // A test waits 1 s where the program waits two minutes.
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    s.look_for_more_peers(&t);
+    let _here = called(&other, &t, now).await.expect("a known address is not tried");
+    assert_eq!(t.peers_heard_of(), Some(2));
+    // It has the only place there is: no use for anybody else.
+    t.set_peer_limit(Some(1));
+    wait_for("no room for more", WITHIN, || t.peers_heard_of().is_none()).await;
+    s.stop().await;
+    seed.stop().await;
+}
+
 async fn with_rules(dir: &Path, rules: PeerRulesConfig) -> (Arc<Session>, ManagedTorrentHandle) {
     let file = dir.join("data.bin");
     create_new_file_with_random_content(&file, 4 * PIECE);

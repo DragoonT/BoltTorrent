@@ -116,7 +116,16 @@ impl Peer {
         counters: &PeerStates,
         finished: impl FnOnce() -> bool,
     ) -> bool {
-        if !self.is_idle() || self.retrying {
+        !self.retrying && self.call_again(counters, finished)
+    }
+
+    /// The same also for one that is to be tried again later by itself.
+    pub(crate) fn call_again(
+        &mut self,
+        counters: &PeerStates,
+        finished: impl FnOnce() -> bool,
+    ) -> bool {
+        if !self.is_idle() {
             return false;
         }
         let moved = self.moved();

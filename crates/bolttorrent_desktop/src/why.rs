@@ -10,6 +10,10 @@
 
 use std::time::{Duration, Instant};
 
+/// What counts as slow, as at a limit and as a busy disk: the engine's own search for more peers
+/// goes by the same.
+use bolttorrent_core::slow::{DISK_WAIT_MS, SLOW_BPS, at_limit};
+
 use crate::{
     api::{IntakeLink, Kind, Snapshot, SpeedMode, StateName, Torrent},
     format::duration,
@@ -20,11 +24,7 @@ use crate::{
     views::speed_menu::kib,
 };
 
-/// Slower than this with a while to go, and a cause is looked for that a fast download hides.
-pub const SLOW_BPS: u64 = 256 * 1024;
 const LONG_WAY_SECS: u64 = 10 * 60;
-/// A disk write waits this long on average, and the disk is what holds the download.
-const DISK_WAIT_MS: u32 = 250;
 /// Nobody has come in for this long: worth a word (the list of troubles says so of Air too).
 const UNREACHED_SECS: u64 = 15 * 60;
 
@@ -208,8 +208,7 @@ fn running(t: &Torrent, s: &Snapshot, w: &World) -> Option<Why> {
 
 /// The speed limit it runs at: it has nine tenths of it or more.
 fn limit(t: &Torrent, s: &Snapshot) -> Option<Why> {
-    let at = |bps: u64, kib: u32| bps > 0 && bps * 10 >= u64::from(kib) * 1024 * 9;
-    if let Some(kib) = t.down_limit_kib.filter(|k| at(t.down_bps, *k)) {
+    if let Some(kib) = t.down_limit_kib.filter(|k| at_limit(t.down_bps, *k)) {
         return Some(Why::Limit { kib, of: Cap::Own });
     }
     let category = t
@@ -219,11 +218,11 @@ fn limit(t: &Torrent, s: &Snapshot) -> Option<Why> {
         .and_then(|n| s.settings.categories.iter().find(|c| c.name == *n));
     if let Some((c, kib)) = category
         .and_then(|c| Some((c, c.rules.down_limit_kib?)))
-        .filter(|(_, k)| at(t.down_bps, *k))
+        .filter(|(_, k)| at_limit(t.down_bps, *k))
     {
         return Some(Why::Limit { kib, of: Cap::Category(c.name.clone()) });
     }
-    let kib = s.settings.limits_now().1.filter(|k| at(s.down_bps, *k))?;
+    let kib = s.settings.limits_now().1.filter(|k| at_limit(s.down_bps, *k))?;
     let quiet = s.settings.speed_mode == SpeedMode::Quiet && s.settings.alt.down_kib.is_some();
     let of = match &s.settings.schedule_now {
         _ if quiet => Cap::Quiet,

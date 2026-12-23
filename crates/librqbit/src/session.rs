@@ -1543,6 +1543,29 @@ impl Session {
     /// is not known yet, an I2P-only torrent, a session without DHT and a torrent that is not
     /// running: none of them has a lookup to wake.
     pub fn search_dht_now(&self, t: &ManagedTorrent) -> anyhow::Result<DhtSearch> {
+        self.search_dht(t, true)
+    }
+
+    /// BoltTorrent (issue #53): a running download could use more peers. First those it knows:
+    /// the useful ones that wait to be called back (`peer_book`), then the others it is not
+    /// connected to. Its trackers are asked as soon as each allows it, never sooner; the DHT now,
+    /// unless the torrent is private or the DHT is not for it. Other peers cannot be asked: they
+    /// tell of theirs once a minute by themselves (PEX).
+    ///
+    /// The caller sees to it that this is rare: a round in the DHT asks up to hundreds of nodes.
+    /// It takes the place of the next one the torrent would have made by itself.
+    pub fn look_for_more_peers(&self, t: &ManagedTorrent) {
+        /// The next search comes in a minute at the earliest: enough to go through in the meantime.
+        const KNOWN_AT_ONCE: usize = 50;
+        let Some(live) = t.live() else { return };
+        live.try_known_peers(KNOWN_AT_ONCE);
+        t.shared().more_peers.notify_waiters();
+        if let Err(e) = self.search_dht(t, false) {
+            debug!(id = t.id(), "no DHT for more peers: {e:#}");
+        }
+    }
+
+    fn search_dht(&self, t: &ManagedTorrent, by_hand: bool) -> anyhow::Result<DhtSearch> {
         let private = t
             .with_metadata(|m| m.info.info().private)
             .map_err(|_| anyhow::anyhow!("The torrent's metadata is not known yet"))?;
@@ -1560,10 +1583,11 @@ impl Session {
         );
         // Before the first answer: those found later and not here are new.
         let known = live.known_peers();
-        let (mut result, found) = dht.search_now(t.info_hash());
+        let search = |hash| if by_hand { dht.search_now(hash) } else { dht.search_for_more(hash) };
+        let (mut result, found) = search(t.info_hash());
         let mut searches = Vec::from_iter(found);
         if let Some(alt) = t.alt_info_hash() {
-            let (other, found) = dht.search_now(alt);
+            let (other, found) = search(alt);
             result = join_searches(result, other);
             searches.extend(found);
         }
@@ -1571,10 +1595,12 @@ impl Session {
         if !searches.is_empty() {
             let scope = crate::JournalScope::Torrent(t.info_hash());
             let journal = self.journal.clone();
-            line = Some(journal.push(scope, None, crate::JournalEvent::DhtSearchStarted));
+            // One the program began says so in its own line (`JournalEvent::LooksForPeers`).
+            line = by_hand
+                .then(|| journal.push(scope, None, crate::JournalEvent::DhtSearchStarted));
             self.spawn(
-                debug_span!(parent: self.rs(), "dht_search_by_hand"),
-                "dht_search_by_hand",
+                debug_span!(parent: self.rs(), "dht_search_now", by_hand),
+                "dht_search_now",
                 async move {
                     let mut found = HashSet::new();
                     for mut search in searches {
@@ -1928,6 +1954,7 @@ impl Session {
 
         let start = !opts.paused && !opts.list_only;
         let reannounce = Arc::new(Notify::new());
+        let more_peers = Arc::new(Notify::new());
         let make_peer_rx = |discovery, peers, alt_info_hash| {
             self.make_peer_rx(
                 info_hash,
@@ -1937,6 +1964,7 @@ impl Session {
                 peers,
                 discovery,
                 reannounce.clone(),
+                Some(more_peers.clone()),
                 tracker_tiers.clone(),
                 alt_info_hash,
             )
@@ -2108,6 +2136,7 @@ impl Session {
                 ratelimits: Limits::new(opts.ratelimits),
                 peer_limit: AtomicUsize::new(opts.peer_limit.or(self.peer_limit).unwrap_or(0)),
                 reannounce,
+                more_peers,
                 high_priority_files: RwLock::new(Vec::new()),
                 spawner: self.spawner.clone(),
                 peer_id: self.peer_id,
@@ -2357,6 +2386,7 @@ impl Session {
             t.shared().options.initial_peers.clone(),
             PeerDiscovery::for_torrent(is_private),
             t.shared().reannounce.clone(),
+            Some(t.shared().more_peers.clone()),
             t.shared().tracker_tiers.read().clone(),
             t.alt_info_hash(),
         )
@@ -2373,6 +2403,7 @@ impl Session {
         initial_peers: Vec<SocketAddr>,
         discovery: PeerDiscovery,
         reannounce: Arc<Notify>,
+        more_peers: Option<Arc<Notify>>,
         tracker_tiers: HashMap<url::Url, usize>,
         alt_info_hash: Option<Id20>,
     ) -> Option<PeerStream> {
@@ -2457,6 +2488,7 @@ impl Session {
             self.tracker_net.clone(),
             self.udp_tracker_client.clone(),
             Some(reannounce),
+            more_peers,
             self.tracker_options.clone(),
             tracker_tiers,
         );
