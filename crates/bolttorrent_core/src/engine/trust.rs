@@ -344,28 +344,26 @@ impl Shared {
         let id = Id20::from_str(hash).map_err(|e| anyhow!("{e}"))?;
         let handle = torrent_handle(Some(&session), hash)
             .context("The torrent is not in its session yet. Try again in a moment")?;
-        // A file left out that is not there at all takes nothing from the chosen ones (issue #54):
-        // the pieces it shares with them are claimed for those, and its check finds that they
-        // cannot be put together.
-        let is_gone = |f: &CompleteFile| {
-            !f.chosen && f.found.is_none() && f.unreadable.is_none() && !f.both_names
-        };
-        let whole: HashSet<usize> = report
-            .files
-            .iter()
-            .filter(|f| f.fits() || is_gone(f))
-            .map(|f| f.index)
-            .collect();
-        let bits = handle.claimable_pieces(seed.only_files.as_deref(), |i| whole.contains(&i))?;
+        let old = session.load_fastresume(id).await?;
+        // A file left out takes nothing from the chosen ones, however much of it there is: the
+        // pieces it shares with them stay when they were here (issue #62), and otherwise are looked for
+        // on the disk while the download counts as complete without them.
+        let on_disk: HashMap<usize, u64> =
+            report.files.iter().filter_map(|f| Some((f.index, f.found?))).collect();
+        let had = handle.have_pieces().ok().map(|(have, _)| have.into_boxed_slice());
+        let said = handle.made_by_hand(
+            seed.only_files.as_deref(),
+            |index| on_disk.get(&index).copied(),
+            had.as_deref().or(old.as_deref()),
+        )?;
         ensure!(
-            bits.iter().any(|b| *b != 0),
+            said.have.iter().any(|b| *b != 0),
             "None of its pieces lies wholly in files of their full size"
         );
         self.settle_held_move(hash, true)?;
         self.ensure_not_moving(hash)?;
         self.ensure_drop_over(hash)?;
         self.end_file_check(hash, FilesCheckEnd::Interrupted).await;
-        let old = session.load_fastresume(id).await?;
         self.collect(seed.kind, &session);
         drop(handle);
         // Out of its session, its saved bitfield kept, so a failure below can put it back.
@@ -373,7 +371,7 @@ impl Shared {
             .forget_keep_fastresume(TorrentIdOrHash::Hash(id))
             .await?;
         let marked = async {
-            session.store_fastresume(id, bits).await?;
+            session.store_hand_made(id, said).await?;
             self.edit_seed(hash, |seed| {
                 seed.marked_complete = true;
                 seed.stalled_secs = 0;
@@ -382,9 +380,11 @@ impl Shared {
         }
         .await;
         if let Err(e) = marked {
+            // Nothing that was said is left, of the shared pieces either.
+            let back = self.forget_pieces(seed.kind, hash).await;
             let back = match old {
                 Some(old) => session.store_fastresume(id, old).await,
-                None => session.clear_fastresume(id).await,
+                None => back,
             };
             if let Err(back) = back {
                 tracing::warn!("Could not put back the saved pieces of {hash}: {back:#}");

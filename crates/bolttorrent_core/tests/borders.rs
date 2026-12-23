@@ -219,3 +219,61 @@ async fn what_is_on_the_disk_is_asked_of_nobody() {
     engine.shutdown().await;
     source.stop().await;
 }
+
+/// "Mark as complete" itself. A torrent that has the shared pieces keeps them. One whose map lacks them
+/// is complete at once, and those that are there are found, not taken for granted: nobody is told of a
+/// piece that is not here, now or after the next start.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn the_mark_takes_away_nothing_that_is_there() {
+    init_logs();
+    let tmp = tempfile::tempdir().unwrap();
+    let tracker = FakeTracker::start().await;
+    let pack = Pack::make(tmp.path(), &MIXED, &tracker).await;
+    let folder = tmp.path().join("dl").join("Pack");
+    mixed(&pack, &folder);
+    let cfg = test_config(tmp.path());
+    let data = cfg.data_dir.clone().unwrap();
+    let mut engine = started(&cfg).await;
+    added(&engine, &pack, &tmp.path().join("dl"), &[0, 2, 4, 6]).await;
+    let mut here: Vec<usize> = OWN.into_iter().chain([2, 5, 9]).collect();
+    here.sort_unstable();
+    for has_shared in [true, false] {
+        if !has_shared {
+            engine.shutdown().await;
+            as_2_7_left_it(&data, &pack.hash, &bits(30, &OWN), false);
+            engine = started(&cfg).await;
+            wait_until("it is in", 30, || row(&engine, &pack.hash).state == SeedState::Downloading).await;
+        }
+        assert!(!row(&engine, &pack.hash).finished);
+        let marked = engine.mark_complete(vec![pack.hash.clone()], true).await.unwrap();
+        assert!(marked.failed.is_empty(), "{:?}", marked.failed);
+        seeding(&engine, &pack.hash).await;
+        if has_shared {
+            assert_eq!(map(&engine, &pack.hash).await, here, "they were here");
+        }
+        in_time(&engine, &pack.hash, &here).await;
+        assert!(row(&engine, &pack.hash).finished);
+        assert_eq!(told(&engine, EventKind::TorrentError), 0);
+    }
+    engine.shutdown().await;
+    let engine = started(&cfg).await;
+    seeding(&engine, &pack.hash).await;
+    in_time(&engine, &pack.hash, &here).await;
+    engine.shutdown().await;
+}
+
+async fn map(engine: &Engine, hash: &str) -> Vec<usize> {
+    let peer = Peer::connect(engine, hash).await;
+    (0..30).filter(|p| peer.has(*p)).collect()
+}
+
+/// They are read a second apart.
+async fn in_time(engine: &Engine, hash: &str, pieces: &[usize]) {
+    for _ in 0..100 {
+        if map(engine, hash).await == pieces {
+            return;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+    }
+    assert_eq!(map(engine, hash).await, pieces);
+}

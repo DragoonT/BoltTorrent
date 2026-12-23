@@ -41,6 +41,9 @@ pub(crate) struct SavedBorders {
     /// needed, and until its hash confirms what comes nothing is written over them.
     #[serde(default)]
     pub(crate) unproven: Vouched,
+    /// `lacking` was just said by hand (issue #29, `made_by_hand`): the sums have not been asked yet.
+    #[serde(default)]
+    pub(crate) by_hand: bool,
     /// The pieces that chosen files share with files left out and that were read here, all of their
     /// bytes being on the disk, and are not whole: they are not read again at each start (issue #62).
     #[serde(default)]
@@ -62,8 +65,18 @@ impl SavedBorders {
     /// every file is read then.
     pub(crate) fn doubt(&mut self) {
         self.unproven.append(&mut self.lacking);
+        self.by_hand = false;
         self.read.clear();
     }
+}
+
+/// What a person says by marking a torrent complete (issue #29), with what is known besides.
+#[derive(Debug)]
+pub struct HandMade {
+    /// The saved bitfield as it becomes.
+    pub have: Box<[u8]>,
+    /// The pieces it leaves out and the chosen files are whole without.
+    pub(crate) lacking: Vouched,
 }
 
 /// The files of a torrent as a check sees them: which are chosen, and how long each is on the disk.
@@ -200,6 +213,42 @@ impl LeftOut<'_> {
             .filter_map(|p| u32::try_from(p).ok())
             .filter(|p| self.files_of(*p).all(|(i, end)| self.has_part(i, end)))
             .collect()
+    }
+
+    /// The file has all of its length.
+    fn is_as_long(&self, index: usize) -> bool {
+        self.on_disk.get(index).copied().flatten() == self.files.get(index).map(|f| f.len)
+    }
+
+    /// Of a map made by hand (issue #29), the pieces shared with files left out that it does not have,
+    /// with the chosen files in them: it was said that the chosen files are whole, which says nothing
+    /// of the others. Only while it is being said: a file chosen later is none of those.
+    pub(crate) fn said_by_hand(&self, have: &BitSlice<u8, Msb0>) -> Vouched {
+        self.lacking(have)
+            .into_keys()
+            .filter_map(|p| {
+                let chosen: Vec<usize> =
+                    self.files_of(p).map(|(i, _)| i).filter(|i| self.is_chosen(*i)).collect();
+                chosen.iter().all(|i| self.is_as_long(*i)).then_some((p, chosen))
+            })
+            .collect()
+    }
+
+    /// The bitfield made by hand (issue #29) when all that is known of the files is how long they are
+    /// on the disk: the pieces that lie in chosen files alone, and of the pieces `had` before those
+    /// whose every byte is still there. What chosen files share with files left out is not in it unless
+    /// it was had: equal sizes prove nothing of those.
+    pub(crate) fn made_by_hand(&self, had: Option<&BitSlice<u8, Msb0>>) -> BF {
+        let mut out = no_pieces(self.lengths);
+        for piece in 0..self.lengths.total_pieces() {
+            let id = piece as usize;
+            let is_there = self.files_of(piece).all(|(i, end)| self.has_part(i, end));
+            let is_own = self.files_of(piece).next().is_some()
+                && self.files_of(piece).all(|(i, _)| self.is_chosen(i) && self.is_as_long(i));
+            let was_had = had.is_some_and(|h| h.get(id).is_some_and(|b| *b));
+            out.set(id, is_own || is_there && was_had);
+        }
+        out
     }
 
     /// Of what is known of pieces that lack bytes of files left out (`lacking`), what still holds with
@@ -364,6 +413,33 @@ mod tests {
         assert!(l(&there).still_vouched(&lacking, &map(&lengths, 0..8)).is_empty());
         let odd = Vouched::from([(90, vec![0]), (0, vec![7])]);
         assert!(l(&gone).still_vouched(&odd, &map(&lengths, [])).is_empty());
+    }
+
+    #[test]
+    fn a_map_made_by_hand_takes_nothing_away_that_is_there() {
+        let (lengths, infos) = files(&LENS);
+        let l = |on_disk| LeftOut {
+            lengths: &lengths,
+            files: &infos,
+            chosen: Some(&CHOSEN),
+            on_disk,
+        };
+        let short = [Some(25), Some(5), Some(22)];
+        assert_eq!(pieces(&l(&short).made_by_hand(None)), [0, 1, 6, 7]);
+        // The piece 2 was here and still is, 5 is not there any more; 3 is b's own.
+        let had = map(&lengths, [2, 3, 5]);
+        assert_eq!(pieces(&l(&short).made_by_hand(Some(&had))), [0, 1, 2, 6, 7]);
+        let there = [Some(25), Some(33), Some(22)];
+        assert_eq!(pieces(&l(&there).made_by_hand(Some(&had))), [0, 1, 2, 3, 5, 6, 7]);
+        // Sizes prove nothing of what is shared, whatever they are.
+        assert_eq!(pieces(&l(&there).made_by_hand(None)), [0, 1, 6, 7]);
+        // The chosen files are whole without the shared pieces: that is what was said.
+        let have = map(&lengths, [0, 1, 6, 7]);
+        let said = Vouched::from([(2, vec![0]), (5, vec![2])]);
+        for on_disk in [&short, &there, &[Some(25), None, Some(22)]] {
+            assert_eq!(l(on_disk).said_by_hand(&have), said);
+        }
+        assert_eq!(l(&[Some(24), None, Some(22)]).said_by_hand(&have).len(), 1);
     }
 
     #[test]

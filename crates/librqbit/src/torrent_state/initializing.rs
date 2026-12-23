@@ -805,6 +805,11 @@ impl TorrentStateInitializing {
             lacking.retain(|piece, _| !vouched.contains_key(piece));
             let (sure, wrong) = self.by_sums(&borders.sums, &lacking).await;
             vouched.extend(left_out.still_vouched(&sure, have_pieces.as_slice()));
+            if std::mem::take(&mut borders.by_hand) {
+                // What is known better than by somebody's word.
+                let (_, wrong) = self.by_sums(&borders.sums, &vouched).await;
+                vouched.retain(|piece, _| !wrong.contains_key(piece));
+            }
             if read_all {
                 let now = left_out.unproven(have_pieces.as_slice(), &sure, &wrong);
                 said_unproven = u32::try_from(now.len()).unwrap_or(u32::MAX);

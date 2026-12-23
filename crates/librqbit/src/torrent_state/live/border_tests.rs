@@ -431,6 +431,70 @@ async fn a_piece_that_is_not_whole_is_read_once() {
     case.session.stop().await;
 }
 
+/// Marked complete by hand: the chosen files are whole, so the torrent is, whatever there is of b. What
+/// of the shared pieces is on the disk is found all the same, and what is not takes nothing back.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn marked_by_hand_it_is_complete_from_the_start() {
+    let whole = [0, 1, 6, 7, 8, 9];
+    for (b, found) in [(9_152, vec![2]), (0, vec![]), (50_000, vec![2, 5])] {
+        let case = Case::new().await;
+        case.marked_by_2_7().await;
+        std::fs::write(case.file("b.bin"), &case.whole("b.bin")[..b]).unwrap();
+        if b == 0 {
+            std::fs::remove_file(case.file("b.bin")).unwrap();
+        }
+        case.session.hold_quiet_reads(true);
+        let (handle, live) = case.run(true).await;
+        let on_disk = |i: usize| std::fs::metadata(case.file(FILES[i].0)).ok().map(|m| m.len());
+        let said = handle.made_by_hand(Some(&CHOSEN), on_disk, None).unwrap();
+        drop((handle, live));
+        case.stop().await;
+        case.session.store_hand_made(case.id, said).await.unwrap();
+        for _ in 0..2 {
+            let (handle, live) = case
+                .run_with(AddTorrentOptions {
+                    verify_on_upload: true,
+                    saved_bitfield_unchecked: true,
+                    ..Default::default()
+                })
+                .await;
+            assert_eq!((missing(&handle), held(&live)), (0, found.clone()), "{b}");
+            assert_eq!(have(&live), whole);
+            drop((handle, live));
+            case.stop().await;
+        }
+        let (handle, live) = case.run(true).await;
+        case.session.hold_quiet_reads(false);
+        let mut all: Vec<usize> = found.iter().map(|p| *p as usize).chain(whole).collect();
+        all.sort_unstable();
+        has_in_time(&live, &all).await;
+        assert_eq!(missing(&handle), 0);
+        drop((handle, live));
+        case.session.stop().await;
+    }
+}
+
+/// A sum knows better than a person.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_mark_by_hand_does_not_make_a_damaged_part_whole() {
+    let case = Case::new().await;
+    case.learnt().await;
+    std::fs::remove_file(case.file("b.bin")).unwrap();
+    let mut a = case.whole("a.bin").to_vec();
+    a[39_000] ^= 0xff;
+    std::fs::write(case.file("a.bin"), &a).unwrap();
+    let (handle, live) = case.run(true).await;
+    let on_disk = |i: usize| std::fs::metadata(case.file(FILES[i].0)).ok().map(|m| m.len());
+    let said = handle.made_by_hand(Some(&CHOSEN), on_disk, None).unwrap();
+    drop((handle, live));
+    case.stop().await;
+    case.session.store_hand_made(case.id, said).await.unwrap();
+    let (handle, live) = case.run(true).await;
+    assert_eq!(missing(&handle), PIECE as u64);
+    drop((handle, live));
+    case.session.stop().await;
+}
+
 /// A part nobody can vouch for is somebody's all the same: a peer that sends damaged bytes for the
 /// piece writes nothing over it, also after a restart, and one that sends the right ones completes it.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

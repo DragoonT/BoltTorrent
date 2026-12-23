@@ -35,7 +35,7 @@ use crate::{
         ConnectionKind, ConnectionOptions, SocksProxyConfig, StreamConnector, StreamConnectorArgs,
     },
     torrent_state::{
-        ManagedTorrentHandle, ManagedTorrentLocked, ManagedTorrentOptions, ManagedTorrentState,
+        HandMade, ManagedTorrentHandle, ManagedTorrentLocked, ManagedTorrentOptions, ManagedTorrentState,
         TorrentMetadata, TorrentStateLive, initializing::TorrentStateInitializing,
     },
     type_aliases::{BoxAsyncReadVectored, BoxAsyncWrite, PeerStream},
@@ -2824,6 +2824,20 @@ impl Session {
     /// has a list to load, say.
     pub fn hold_quiet_reads(&self, is_held: bool) {
         self.quiet_reads.hold(is_held);
+    }
+
+    /// BoltTorrent (issues #29, #62): saves what was said of a torrent by hand
+    /// (`ManagedTorrent::made_by_hand`). The pieces it does not have are looked for on the disk once
+    /// more: they may have been put right since the last time.
+    pub async fn store_hand_made(&self, hash: Id20, said: HandMade) -> anyhow::Result<()> {
+        let id = TorrentIdOrHash::Hash(hash);
+        let mut borders = self.bitv_factory.load_borders(id).await.unwrap_or_default();
+        borders.read.clear();
+        borders.lacking = said.lacking;
+        borders.by_hand = true;
+        // Before the map, as ever: what it says of a piece the map has counts for nothing.
+        self.bitv_factory.store_borders(id, &borders).await?;
+        self.store_fastresume(hash, said.have).await
     }
 
     /// BoltTorrent (issue #14): saves `have` (as `CheckedPieces::have` gives it) as a torrent's

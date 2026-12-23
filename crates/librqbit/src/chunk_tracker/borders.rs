@@ -195,6 +195,7 @@ impl ChunkTracker {
         SavedBorders {
             lacking: self.borders.vouched.clone(),
             unproven: self.borders.unproven.clone(),
+            by_hand: false,
             read: self.borders.read.clone(),
             sums: self.borders.sums.clone(),
         }
