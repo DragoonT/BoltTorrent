@@ -174,7 +174,8 @@ async fn loaded_with_the_queue_kept(engine: &Engine, but: &[&str]) -> usize {
 }
 
 /// How long a start of a list of 400 takes to come alive: the session up, a command answered,
-/// the first seed, the whole list loaded. Printed for the record; the asserts are loose.
+/// the first seed, the whole list loaded, every one of the finished seeding. Printed for the record;
+/// the asserts are loose.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_long_list_comes_alive_before_it_is_loaded() {
     init_logs();
@@ -205,14 +206,21 @@ async fn a_long_list_comes_alive_before_it_is_loaded() {
     let mut up = None;
     let mut first_seed = None;
     let mut loaded = None;
+    let mut all_seed = None;
+    let finished = (0..n).filter(|i| i % 5 != 0).count();
     let end = began + Duration::from_secs(120);
-    while Instant::now() < end && (loaded.is_none() || first_seed.is_none()) {
+    while Instant::now() < end && (loaded.is_none() || all_seed.is_none()) {
         let snap = engine.snapshot();
         if up.is_none() && snap.intake_link.is_up() {
             up = Some(began.elapsed());
         }
         if first_seed.is_none() && snap.torrents.iter().any(|r| r.state == SeedState::Seeding) {
             first_seed = Some(began.elapsed());
+        }
+        if all_seed.is_none()
+            && snap.torrents.iter().filter(|r| r.state == SeedState::Seeding).count() == finished
+        {
+            all_seed = Some(began.elapsed());
         }
         if loaded.is_none() && up.is_some() && unloaded(&engine) == 0 {
             loaded = Some(began.elapsed());
@@ -221,9 +229,9 @@ async fn a_long_list_comes_alive_before_it_is_loaded() {
     }
     let command = command.await.unwrap();
     eprintln!(
-        "list of {n}: session up {up:?}, a command answered {command:?}, first seed {first_seed:?}, all loaded {loaded:?}"
+        "list of {n}: session up {up:?}, a command answered {command:?}, first seed {first_seed:?}, all loaded {loaded:?}, all seed {all_seed:?}"
     );
-    assert!(loaded.is_some() && first_seed.is_some());
+    assert!(loaded.is_some() && first_seed.is_some() && all_seed.is_some());
     engine.shutdown().await;
 }
 
