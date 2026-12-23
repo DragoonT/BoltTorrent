@@ -25,6 +25,7 @@ pub mod replace_trackers;
 pub mod session_stats;
 pub mod settings_file;
 pub mod space;
+pub mod speeds;
 pub mod thumb;
 pub mod again;
 pub mod use_folder;
@@ -373,6 +374,28 @@ pub fn icon_button(
                 .group_active(g_press, move |s| s.bg(press).text_color(hover_fg))
                 .child(icon),
         )
+}
+
+/// A small round button at the end of a chip: its cross, a plus.
+pub fn chip_sign(id: String, icon: &'static str, words: &'static str, p: &Palette) -> Stateful<Div> {
+    let (over, press, ink) = (p.raise_3, theme::mix(p.raise_3, p.text, 0.88), p.text);
+    let name = id.clone();
+    div()
+        .id(SharedString::from(id))
+        .debug_selector(move || name)
+        .flex_shrink_0()
+        .size(px(20.))
+        .rounded_full()
+        .flex()
+        .items_center()
+        .justify_center()
+        .cursor_pointer()
+        .key_stop()
+        .text_color(p.text_3)
+        .hover(move |s| s.bg(over).text_color(ink))
+        .active(move |s| s.bg(press).text_color(ink))
+        .child(theme::svg_icon_inherit(icon, 12.))
+        .tooltip(tip(words))
 }
 
 /// The close button of a dialog's header: 30 px to the eye, a 40 px target (the free corner

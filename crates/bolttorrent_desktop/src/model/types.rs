@@ -314,6 +314,36 @@ pub enum SettingsFile {
     Import(PathBuf),
 }
 
+/// A list of speeds the menus offer (`SpeedLists`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SpeedList {
+    Down,
+    Up,
+    /// The limits of one torrent, both ways.
+    Torrent,
+}
+
+impl SpeedList {
+    pub const ALL: [SpeedList; 3] = [SpeedList::Down, SpeedList::Up, SpeedList::Torrent];
+
+    pub fn key(self) -> &'static str {
+        match self {
+            SpeedList::Down => "down",
+            SpeedList::Up => "up",
+            SpeedList::Torrent => "torrent",
+        }
+    }
+}
+
+/// What the dialog of the speeds is open for (`dialogs::speeds`, issue #60).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum SpeedAsk {
+    /// «Other…»: a limit typed once, for everything or for these torrents.
+    Once { up: bool, torrents: Vec<String> },
+    /// «Edit speeds…», the caret in this list.
+    Lists(SpeedList),
+}
+
 #[derive(Clone)]
 pub struct Toast {
     pub id: u64,

@@ -163,6 +163,9 @@ async fn filled() -> Profile {
     a.watch_dirs = vec![downloads.display().to_string()];
     a.schedule = Schedule { up_kib: Some(77), from: "01:00".into(), ..Schedule::default() };
     a.behaviour.lock_hash = Some(crate::behaviour::hash_password("lockword"));
+    // Issue #60: the speeds of the menus, one list emptied.
+    a.behaviour.speeds.up = vec![750, 40 * 1024];
+    a.behaviour.speeds.torrent.clear();
     p.services.set_app_settings(a).await.unwrap();
     st.edit_window_json(|m| {
         m.insert("lang".into(), "ru".into());
@@ -250,6 +253,7 @@ async fn settings_come_over_whole_and_without_passwords() {
     assert_eq!(change("intake_proxy").unwrap().new, "socks5://127.0.0.1:1080");
     assert_eq!(change("window.lang").unwrap().new, "ru");
     assert!(change("window.tray").is_some() && change("webui.port").is_some());
+    assert_eq!(change("window.behaviour.speeds.up").unwrap().new, serde_json::json!([750, 40960]));
     assert!(change("schedule.up_kib").is_some_and(|c| c.part == BackupPart::Schedule));
     for own in ["air_adapter", "window.last_torrent", "window.schedule.up_kib", "categories"] {
         assert!(change(own).is_none(), "{own}");
@@ -269,6 +273,8 @@ async fn settings_come_over_whole_and_without_passwords() {
     assert_eq!(here.services.rss_rules()[0].folder, there.services.rss_rules()[0].folder);
     assert_eq!(here.engine().snapshot().settings.air_adapter, None);
     assert_eq!(here.state().window_json().get("last_torrent"), None);
+    let speeds = here.services.app_settings().behaviour.speeds;
+    assert_eq!((speeds.up, speeds.torrent), (vec![750, 40960], vec![]));
 
     // Kept on disk, and the same copy once more has nothing to change.
     let look = here.look(&file, Vec::new()).await.unwrap();

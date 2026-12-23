@@ -56,6 +56,8 @@ mod log;
 mod miles;
 /// Issue #16: the page of a qBittorrent on another computer.
 mod remote;
+/// Issue #60: the ready-made speeds of the menus.
+mod speeds;
 /// Issue #31: the thumb of every list taken with the mouse.
 mod scrollbar;
 /// Round 25: Tablo's table.

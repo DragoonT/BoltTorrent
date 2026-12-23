@@ -49,8 +49,8 @@ pub use librqbit::TorrentFormat;
 pub use engine::{
     KEPT_FOR,
     AddRequest, Batch, CompleteFile, CompleteReport, CreateRequest, Created, DeletedFiles, Engine,
-    EngineOptions, FileDeletion, FileStream, InUse, JournalFilter, JournalLine, LogEvent, Preview,
-    PreviewFile, RestartHold, Source, TorrentMeta, validate_proxy,
+    EngineOptions, FileDeletion, FileStream, InUse, JournalFilter, JournalLine, LEAST_LIMIT_KIB,
+    LogEvent, MOST_LIMIT_KIB, Preview, PreviewFile, RestartHold, Source, TorrentMeta, validate_proxy,
 };
 /// Issue #37: what the journal tells, and what a DHT search by hand did.
 pub use librqbit::{

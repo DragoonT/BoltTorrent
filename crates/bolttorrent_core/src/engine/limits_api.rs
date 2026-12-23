@@ -389,10 +389,15 @@ impl Shared {
     }
 }
 
+/// The slowest limit there is, KiB/s. The limiter hands out whole 16 KiB blocks: a smaller budget
+/// would stall every transfer.
+pub const LEAST_LIMIT_KIB: u32 = 16;
+/// The fastest one, 4 GiB/s: the limiter counts bytes in 32 bits, and holds more than that to it.
+pub const MOST_LIMIT_KIB: u32 = 4 * 1024 * 1024;
+
 pub(super) fn kib_to_bps(kib: Option<u32>) -> Option<NonZeroU32> {
-    // The limiter hands out whole 16 KiB blocks: a smaller budget would stall every transfer.
     kib.filter(|&k| k > 0)
-        .and_then(|k| NonZeroU32::new(k.max(16).saturating_mul(1024)))
+        .and_then(|k| NonZeroU32::new(k.max(LEAST_LIMIT_KIB).saturating_mul(1024)))
 }
 
 pub(super) fn validate_ratio(limit: Option<f32>) -> anyhow::Result<()> {
@@ -435,5 +440,9 @@ mod tests {
         assert_eq!(kib_to_bps(Some(0)), None);
         assert_eq!(kib_to_bps(Some(1)), NonZeroU32::new(16 * 1024));
         assert_eq!(kib_to_bps(Some(256)), NonZeroU32::new(256 * 1024));
+        let most = kib_to_bps(Some(MOST_LIMIT_KIB));
+        assert_eq!(most, NonZeroU32::new(u32::MAX));
+        assert_eq!(kib_to_bps(Some(MOST_LIMIT_KIB * 2)), most, "no faster than that");
+        assert_ne!(kib_to_bps(Some(MOST_LIMIT_KIB - 1)), most);
     }
 }

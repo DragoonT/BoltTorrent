@@ -77,6 +77,8 @@ A link to a file that is not a torrent (`.zip`, `.mp4`, an installer) downloads 
 - **Force start** runs a torrent past the queue
 - Upload and download limits for everything, for a category and for one torrent; peer limits for everything and for one
   torrent
+- The ready-made speeds of the menus are yours to edit, for download, for upload and for the limits of one torrent; “Other…”
+  sets a speed you type once
 - **Quiet mode**: one switch caps the upload, and the download too if you give it a limit, so that games and calls keep
   the network
 - Other limits on a schedule, by hours and days

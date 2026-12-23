@@ -130,6 +130,48 @@ impl AppModel {
 
     /// Serialises app-settings changes, updating optimistically and rolling back to the last
     /// server-confirmed copy if a save fails. The answer says whether they were saved.
+    /// The limit set one way: of these torrents while they have the same one, or, with none,
+    /// of everything.
+    pub fn limit_of(&self, up: bool, torrents: &[String]) -> Option<u32> {
+        if torrents.is_empty() {
+            // Not what Quiet mode holds it to: a speed typed here is for the time after it.
+            let s = self.engine_now()?;
+            return if up { s.upload_limit_kib } else { s.download_limit_kib };
+        }
+        let own = |h: &String| self.torrent(h).and_then(|t| if up { t.up_limit_kib } else { t.down_limit_kib });
+        let first = own(torrents.first()?);
+        first.filter(|_| torrents.iter().all(|h| own(h) == first))
+    }
+
+    /// The limit of these torrents alone, one way; the other and the peers stay as they are.
+    pub fn set_own_limit(&mut self, torrents: Vec<String>, up: bool, kib: Option<u32>, cx: &mut Context<Self>) {
+        let keep: HashMap<String, _> = torrents
+            .into_iter()
+            .filter_map(|h| self.torrent(&h).map(|t| (t.up_limit_kib, t.down_limit_kib, t.peer_limit)).map(|l| (h, l)))
+            .collect();
+        crate::views::list::actions::bulk_in(
+            self,
+            L(
+                "Couldn't change the speed limits",
+                "Не удалось сменить пределы скорости",
+            ),
+            keep.keys().cloned().collect(),
+            move |b, h| {
+                let (u, d, peers) = keep[h];
+                let (u, d) = if up { (kib, d) } else { (u, kib) };
+                b.set_torrent_limits(h, u, d, peers)
+            },
+            None,
+            cx,
+        );
+    }
+
+    /// The speeds the menus offer from now on.
+    pub fn save_speeds(&mut self, lists: crate::api::SpeedLists, cx: &mut Context<Self>) {
+        let what = L("Couldn't save the speeds", "Не удалось сохранить скорости");
+        self.save_app_settings(what, |a| a.behaviour.speeds = lists.tidied(), cx);
+    }
+
     pub fn save_app_settings(
         &mut self,
         what: impl Into<String>,

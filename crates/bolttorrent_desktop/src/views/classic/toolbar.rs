@@ -901,6 +901,7 @@ impl ClassicView {
         };
         let limits = div()
             .id("cl-limits")
+            .debug_selector(|| "cl-limits".into())
             .relative()
             .flex_shrink_0()
             .h(theme::ctl(32.))

@@ -65,7 +65,7 @@ pub use icons::{
 // A Linux window has caption buttons of its own (`chrome.rs`).
 #[cfg(not(target_os = "linux"))]
 pub use icons::caption_icon;
-pub use menu::{menu_hinted, menu_icon, menu_item, menu_keyed, menu_line, menu_title};
+pub use menu::{menu_hinted, menu_icon, menu_item, menu_keyed, menu_line, menu_title, menu_title_with};
 pub use kit::{apply, init_kit};
 pub use words::Words;
 #[cfg(test)]

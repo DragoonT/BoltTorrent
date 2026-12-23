@@ -11,17 +11,13 @@ use gpui_kit::{
 use crate::theme::Words as _;
 use crate::{
     api::{Category, Torrent, TorrentMeta},
-    format::speed,
     i18n::{L, Lf},
-    model::{AppModel, Lane, ToastAction, ToastTone},
+    model::{AppModel, Lane, SpeedList, ToastAction, ToastTone},
     theme::{self, Palette},
-    views::list::{actions as row_actions, sort::cmp_names},
+    views::{list::{actions as row_actions, sort::cmp_names}, speed_menu},
 };
 
 use super::{ClassicView, Pop, ui::tok};
-
-/// The limits a torrent's menu offers, KiB/s.
-const STEPS: [u32; 6] = [128, 512, 1024, 2048, 5120, 10240];
 
 /// Rows of the table dragged to a category, a tag or a folder: the one under the pointer (with
 /// the other picked ones, when it is one of them).
@@ -216,58 +212,38 @@ impl ClassicView {
         Pop::sub(L("Tags", "Метки"), "tag", items)
     }
 
-    /// «Пределы скорости ›» of the row menu: the torrents' own.
-    pub(super) fn limits_pop(&self, list: &[Torrent]) -> Pop {
-        let lines = |up: bool| {
+    /// «Пределы скорости ›» of the row menu: the torrents' own, from their own list of speeds.
+    pub(super) fn limits_pop(&self, list: &[Torrent], cx: &Context<Self>) -> Pop {
+        let hashes: Vec<String> = list.iter().map(|t| t.info_hash.clone()).collect();
+        let speeds = speed_menu::lists(self.model.read(cx)).torrent;
+        let lines = |title: &'static str, up: bool| {
             let of = |t: &Torrent| if up { t.up_limit_kib } else { t.down_limit_kib };
             let now = list.first().map(of).filter(|n| list.iter().all(|t| of(t) == *n));
-            let mut steps = STEPS.to_vec();
-            if let Some(Some(n)) = now.filter(|n| n.is_some_and(|n| !STEPS.contains(&n))) {
-                steps.push(n);
-                steps.sort_unstable();
-            }
-            std::iter::once(None)
-                .chain(steps.into_iter().map(Some))
-                .map(|v| {
-                    let hashes: Vec<String> = list.iter().map(|t| t.info_hash.clone()).collect();
-                    let label = v.map_or_else(
-                        || L("No limit", "Без предела").to_owned(),
-                        |k| speed(u64::from(k) * 1024),
-                    );
-                    Pop::check(label, now == Some(v), false, move |this, _, cx| {
-                        let keep: std::collections::HashMap<_, _> = this
-                            .torrents_by(&hashes, cx)
-                            .into_iter()
-                            .map(|t| (t.info_hash.clone(), (t.up_limit_kib, t.down_limit_kib, t.peer_limit)))
-                            .collect();
-                        row_actions::bulk(
-                            &this.model,
-                            L(
-                                "Couldn't change the speed limits",
-                                "Не удалось сменить пределы скорости",
-                            ),
-                            keep.keys().cloned().collect(),
-                            move |b, h| {
-                                let (u, d, peers) = keep[h];
-                                let (u, d) = if up { (v, d) } else { (u, v) };
-                                b.set_torrent_limits(h, u, d, peers)
-                            },
-                            None,
-                            cx,
-                        );
-                    })
+            let for_them = hashes.clone();
+            let other: super::pops::Run = std::rc::Rc::new(move |this: &mut Self, _, cx| {
+                let torrents = for_them.clone();
+                this.model.update(cx, |m, cx| m.ask_speed(up, torrents, cx));
+            });
+            let mut out = vec![Pop::TitleWith(title, speed_menu::other(), other)];
+            out.extend(speed_menu::choices(now, &speeds).into_iter().map(|(label, k, on)| {
+                let torrents = hashes.clone();
+                Pop::check(label, on, false, move |this, _, cx| {
+                    let torrents = torrents.clone();
+                    this.model.update(cx, |m, cx| m.set_own_limit(torrents, up, k, cx));
                 })
-                .collect::<Vec<_>>()
+            }));
+            out.push(Pop::Sep);
+            out
         };
         let mut items = Vec::new();
         // Nothing left to download: that limit changes nothing.
         if list.iter().any(|t| !t.finished && t.kind == crate::api::Kind::Intake) {
-            items.push(Pop::Title(L("Download", "Приём")));
-            items.extend(lines(false));
-            items.push(Pop::Sep);
+            items.extend(lines(L("Download", "Приём"), false));
         }
-        items.push(Pop::Title(L("Upload", "Отдача")));
-        items.extend(lines(true));
+        items.extend(lines(L("Upload", "Отдача"), true));
+        items.push(Pop::item(speed_menu::edit_label(), Some("pencil"), |this, _, cx| {
+            this.model.update(cx, |m, cx| m.edit_speeds(SpeedList::Torrent, cx));
+        }));
         Pop::sub(L("Speed limits", "Пределы скорости"), "gauge", items)
     }
 

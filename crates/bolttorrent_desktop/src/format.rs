@@ -146,7 +146,7 @@ pub fn bytes(n: u64) -> String {
     format!("{}{NB}{}", num(v, if v < 100.0 { 1 } else { 0 }), units[i])
 }
 
-fn per_second() -> &'static str {
+pub fn per_second() -> &'static str {
     L("/s", "/с")
 }
 

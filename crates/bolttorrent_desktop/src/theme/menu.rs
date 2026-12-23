@@ -55,6 +55,31 @@ pub fn menu_title(text: &'static str) -> gpui_kit::component::menu::PopupMenuIte
         .disabled(true)
 }
 
+/// [`menu_title`] that is a line to press as well: what the press does stands at its right end,
+/// so that a list with one more way costs no line of its own.
+pub fn menu_title_with(
+    text: &'static str,
+    does: &'static str,
+) -> gpui_kit::component::menu::PopupMenuItem {
+    use gpui_kit::{ParentElement as _, Styled as _, div};
+    gpui_kit::component::menu::PopupMenuItem::element(move |_, cx| {
+        let p = colors(cx);
+        // As high as a title, not as a line: in Tablo's roomy menu that is less.
+        let high = menu_line(&p).min(fs(28.));
+        div()
+            .rest()
+            .min_h(high)
+            .flex()
+            .items_center()
+            .justify_between()
+            .gap(px(16.))
+            .child(div().min_w_0().truncate().text_color(p.text_3).child(text))
+            .child(div().flex_shrink_0().child(does))
+    })
+    .accessibility_label(format!("{text}: {does}"))
+    .icon(menu_icon(None, false))
+}
+
 /// A gpui-kit menu's line with its shortcut faint on the right, as Tablo's own menu shows it.
 pub fn menu_hinted(
     label: impl Into<SharedString>,

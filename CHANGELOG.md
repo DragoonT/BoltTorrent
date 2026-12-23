@@ -40,6 +40,11 @@ items into the signed update file. -->
 - That graph shows an average over about 5 seconds instead of jumping every second, and your speed limit as a dashed line.
   Point at it to read the time and both speeds. A right click switches it to 30 minutes or 24 hours, and its upper edge can be
   dragged. The Speed tab draws all torrents the same way.
+- The ready-made speeds in the speed menu are yours to choose. “Edit speeds…” at its foot adds, changes and removes them, for
+  download and for upload, and puts the usual ones back. The limits of one torrent have a list of their own. Type a speed with
+  its unit, such as 750 KB/s or 40 MB/s, and the menu puts it in its place. The lists go along when you export your settings.
+- “Other…” in the same menus sets a limit you type once, without adding it to the list. The speed boxes in “Category, tags,
+  limits” have an arrow that opens the ready-made speeds.
 - Seeding through a VPN works on Linux as it does on Windows and a Mac: Air uses the VPN's adapter only, stops when it goes and
   resumes when it is back. How to set up WireGuard, OpenVPN and NetworkManager for it:
   [Seeding through a VPN](docs/VPN.md#on-linux).
