@@ -191,6 +191,12 @@ impl Shared {
         // was bound to before the user chose another, and Air would start on the old one.
         match (current, self.probe.probe()) {
             (Some(cur), Ok(now)) if !cut && cur.same_for_air(&now, self.cfg.ipv6) => {
+                #[cfg(target_os = "linux")]
+                {
+                    // Routes change while the adapter stays.
+                    let past = adapter::answers_past(&now, self.cfg.ipv6);
+                    self.view.lock().air_answers_past = past;
+                }
                 if cur != now
                     && let Link::Up { adapter, .. } = &mut self.view.lock().link
                 {
@@ -267,6 +273,10 @@ impl Shared {
                         reason: reason.to_owned(),
                     };
                     v.air_up_since_unix = None;
+                    #[cfg(target_os = "linux")]
+                    {
+                        v.air_held_port = None;
+                    }
                     v.sessions.air.take()
                 }
                 Kind::Intake => {

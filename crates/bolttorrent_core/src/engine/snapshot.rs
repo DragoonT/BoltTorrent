@@ -92,8 +92,10 @@ impl Shared {
         previous: &PeerUploadSamples,
         samples: &mut PeerUploadSamples,
     ) -> Snapshot {
+        let answers_past;
         let (link, intake_link, sessions, up_since_unix, intake_up_since_unix) = {
             let v = self.view.lock();
+            answers_past = v.link.is_up() && v.air_answers_past;
             (
                 v.link.clone(),
                 v.intake_link.clone(),
@@ -126,6 +128,7 @@ impl Shared {
                 if adapter.ipv4.is_some_and(private_address)),
             up_since_unix,
             hours: air_hours,
+            answers_past,
         };
         let intake_reach = IntakeReach {
             incoming: sessions

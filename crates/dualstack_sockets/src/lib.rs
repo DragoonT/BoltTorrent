@@ -4,9 +4,15 @@ mod tests;
 mod bind_device;
 mod connect;
 mod error;
+#[cfg(target_os = "linux")]
+mod held_port;
 mod multicast;
 mod traits;
 pub use error::{Error, Result};
+#[cfg(target_os = "linux")]
+pub use held_port::HeldPort;
+#[cfg(target_os = "linux")]
+pub use bind_device::route_from;
 
 use crate::socket::MaybeDualstackSocket;
 

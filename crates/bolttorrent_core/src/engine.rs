@@ -238,6 +238,11 @@ struct View {
     intake_up_since_unix: Option<u64>,
     intake_binding: Option<IntakeBinding>,
     sessions: Sessions,
+    /// Air's port where nothing of its session listens: over UDP while uTP is off.
+    #[cfg(target_os = "linux")]
+    air_held_port: Option<librqbit::dualstack::HeldPort>,
+    /// See `AirReach::answers_past`.
+    air_answers_past: bool,
 }
 
 #[derive(Clone, Default)]
@@ -509,6 +514,9 @@ impl Engine {
                 intake_up_since_unix: None,
                 intake_binding: None,
                 sessions: Sessions::default(),
+                #[cfg(target_os = "linux")]
+                air_held_port: None,
+                air_answers_past: false,
             }),
             op_lock: tokio::sync::Mutex::new(()),
             asked: asked::AskedFor::default(),

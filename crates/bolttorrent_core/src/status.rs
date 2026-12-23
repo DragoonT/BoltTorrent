@@ -575,6 +575,9 @@ pub struct AirReach {
     /// The last 24 clock hours, oldest first; the last is the current one so far. None: before
     /// BoltTorrent counted them.
     pub hours: [Option<AirHour>; 24],
+    /// What the system answers by itself from the adapter's address, to a peer that knocks at a
+    /// closed port, leaves past the adapter: its routes say so. Linux only.
+    pub answers_past: bool,
 }
 
 /// Whether peers can reach the download session: the incoming connections since it came up.

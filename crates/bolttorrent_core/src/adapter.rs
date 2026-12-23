@@ -190,6 +190,17 @@ pub(crate) fn intake_binding(name: &str) -> anyhow::Result<IntakeBinding> {
     }
 }
 
+/// Whether an answer the system sends by itself from the adapter's address, a refusal to somebody
+/// who knocks at a closed port, would leave through another adapter. Sockets are tied to theirs,
+/// such an answer is not (`dualstack::HeldPort`).
+#[cfg(target_os = "linux")]
+pub(crate) fn answers_past(air: &AdapterInfo, ipv6: bool) -> bool {
+    let v6 = air.ipv6.filter(|_| ipv6).map(std::net::IpAddr::V6);
+    air.ipv4.map(std::net::IpAddr::V4).into_iter().chain(v6).any(|ip| {
+        matches!(librqbit::dualstack::route_from(ip), Ok(Some(way)) if way != air.index)
+    })
+}
+
 /// Waits, at most `limit`, until the system has said the DNS servers of the adapter `name`: false
 /// when it has not. Before `op_lock` is taken: with it held nobody waits for the system.
 pub(crate) async fn dns_known(name: &str, limit: std::time::Duration) -> bool {

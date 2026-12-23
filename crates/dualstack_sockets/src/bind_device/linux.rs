@@ -75,41 +75,25 @@ fn interfaces() -> io::Result<BTreeMap<String, Interface>> {
     Ok(out)
 }
 
-/// The kernel's own word for each interface that is not a device ("wireguard", "tun", "bridge",
-/// "veth"), by its index.
-fn kinds() -> io::Result<HashMap<u32, String>> {
+/// Asks the kernel over netlink and hands on each message of its answer without the header. One
+/// message is the whole answer, unless `dump` asks for all there is.
+fn netlink(kind: u16, dump: bool, body: &[u8], mut each: impl FnMut(&[u8])) -> io::Result<()> {
     const HEADER: usize = 16; // struct nlmsghdr
-    const LINK: usize = 16; // struct ifinfomsg
-    const IFLA_LINKINFO: u16 = 18;
-    const IFLA_INFO_KIND: u16 = 1;
-    let word = |b: &[u8], at: usize| Some(u32::from_ne_bytes(b.get(at..at + 4)?.try_into().ok()?));
-    let half = |b: &[u8], at: usize| Some(u16::from_ne_bytes(b.get(at..at + 2)?.try_into().ok()?));
-    // The value of attribute `wanted` in a run of attributes.
-    let attribute = |mut b: &[u8], wanted: u16| {
-        loop {
-            let (len, kind) = (usize::from(half(b, 0)?), half(b, 2)?);
-            let value = b.get(4..len)?.to_vec();
-            if kind & 0x3fff == wanted {
-                return Some(value);
-            }
-            b = b.get(len.next_multiple_of(4)..)?;
-        }
-    };
-
     let mut sock = socket2::Socket::new(
         libc::AF_NETLINK.into(),
         socket2::Type::RAW,
         Some(libc::NETLINK_ROUTE.into()),
     )?;
     sock.set_read_timeout(Some(std::time::Duration::from_secs(1)))?;
-    let mut request = Vec::with_capacity(HEADER + LINK);
-    request.extend(((HEADER + LINK) as u32).to_ne_bytes());
-    request.extend(libc::RTM_GETLINK.to_ne_bytes());
-    request.extend(((libc::NLM_F_REQUEST | libc::NLM_F_DUMP) as u16).to_ne_bytes());
-    request.resize(HEADER + LINK, 0);
+    let flags = libc::NLM_F_REQUEST | if dump { libc::NLM_F_DUMP } else { 0 };
+    let mut request = Vec::with_capacity(HEADER + body.len());
+    request.extend(((HEADER + body.len()) as u32).to_ne_bytes());
+    request.extend(kind.to_ne_bytes());
+    request.extend((flags as u16).to_ne_bytes());
+    request.resize(HEADER, 0);
+    request.extend(body);
     sock.send(&request)?;
 
-    let mut out = HashMap::new();
     let mut buf = vec![0u8; 64 * 1024];
     loop {
         let n = sock.read(&mut buf)?;
@@ -119,23 +103,100 @@ fn kinds() -> io::Result<HashMap<u32, String>> {
                 return Err(io::ErrorKind::InvalidData.into());
             };
             match i32::from(what) {
-                libc::NLMSG_DONE => return Ok(out),
-                libc::NLMSG_ERROR => return Err(io::ErrorKind::Other.into()),
-                _ => {}
+                libc::NLMSG_DONE => return Ok(()),
+                // struct nlmsgerr: the error, below zero.
+                libc::NLMSG_ERROR => {
+                    let code = word(message, HEADER).map_or(0, |e| (e as i32).wrapping_neg());
+                    return Err(io::Error::from_raw_os_error(code));
+                }
+                _ => each(&message[HEADER..]),
             }
-            let kind = message
-                .get(HEADER + LINK..)
-                .and_then(|attributes| attribute(attributes, IFLA_LINKINFO))
-                .and_then(|info| attribute(&info, IFLA_INFO_KIND));
-            if let (Some(index), Some(kind)) = (word(message, HEADER + 4), kind) {
-                let kind = String::from_utf8_lossy(&kind);
-                out.insert(index, kind.trim_end_matches('\0').to_owned());
+            if !dump {
+                return Ok(());
             }
             rest = rest.get(message.len().next_multiple_of(4)..).unwrap_or_default();
         }
         if n == 0 {
             return Err(io::ErrorKind::UnexpectedEof.into());
         }
+    }
+}
+
+fn word(b: &[u8], at: usize) -> Option<u32> {
+    Some(u32::from_ne_bytes(b.get(at..at + 4)?.try_into().ok()?))
+}
+
+fn half(b: &[u8], at: usize) -> Option<u16> {
+    Some(u16::from_ne_bytes(b.get(at..at + 2)?.try_into().ok()?))
+}
+
+/// The value of attribute `wanted` in a run of attributes.
+fn attribute(mut b: &[u8], wanted: u16) -> Option<&[u8]> {
+    loop {
+        let (len, kind) = (usize::from(half(b, 0)?), half(b, 2)?);
+        let value = b.get(4..len)?;
+        if kind & 0x3fff == wanted {
+            return Some(value);
+        }
+        b = b.get(len.next_multiple_of(4)..)?;
+    }
+}
+
+/// The kernel's own word for each interface that is not a device ("wireguard", "tun", "bridge",
+/// "veth"), by its index.
+fn kinds() -> io::Result<HashMap<u32, String>> {
+    const LINK: usize = 16; // struct ifinfomsg, its index at 4
+    const IFLA_LINKINFO: u16 = 18;
+    const IFLA_INFO_KIND: u16 = 1;
+    let mut out = HashMap::new();
+    netlink(libc::RTM_GETLINK, true, &[0; LINK], |link| {
+        let kind = link
+            .get(LINK..)
+            .and_then(|attributes| attribute(attributes, IFLA_LINKINFO))
+            .and_then(|info| attribute(info, IFLA_INFO_KIND));
+        if let (Some(index), Some(kind)) = (word(link, 4), kind) {
+            let kind = String::from_utf8_lossy(kind);
+            out.insert(index, kind.trim_end_matches('\0').to_owned());
+        }
+    })?;
+    Ok(out)
+}
+
+/// The index of the interface that a packet from this address of ours takes to the Internet when no
+/// socket ties it to one: a refusal the kernel sends by itself. None: it goes nowhere.
+pub fn route_from(source: IpAddr) -> io::Result<Option<u32>> {
+    const RTA_DST: u16 = 1;
+    const RTA_SRC: u16 = 2;
+    const RTA_OIF: u16 = 4;
+    const ROUTE: usize = 12; // struct rtmsg: family, dst_len, src_len, tos, table, protocol, scope, type, flags
+    const RTN_UNICAST: u8 = 1;
+    let (family, from, to) = match source {
+        IpAddr::V4(ip) => (libc::AF_INET, ip.octets().to_vec(), vec![1, 1, 1, 1]),
+        IpAddr::V6(ip) => {
+            let to = Ipv6Addr::new(0x2606, 0x4700, 0x4700, 0, 0, 0, 0, 0x1111);
+            (libc::AF_INET6, ip.octets().to_vec(), to.octets().to_vec())
+        }
+    };
+    let bits = (from.len() * 8) as u8;
+    let mut body = vec![family as u8, bits, bits, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+    for (kind, address) in [(RTA_DST, to), (RTA_SRC, from)] {
+        body.extend(((4 + address.len()) as u16).to_ne_bytes());
+        body.extend(kind.to_ne_bytes());
+        body.extend(address);
+    }
+    let mut out = None;
+    let asked = netlink(libc::RTM_GETROUTE, false, &body, |route| {
+        if route.get(7) == Some(&RTN_UNICAST) {
+            out = route
+                .get(ROUTE..)
+                .and_then(|attributes| word(attribute(attributes, RTA_OIF)?, 0));
+        }
+    });
+    match asked.map_err(|e| (e.raw_os_error(), e)) {
+        Ok(()) => Ok(out),
+        // No route, or a rule that forbids the way.
+        Err((Some(libc::ENETUNREACH | libc::EHOSTUNREACH | libc::EACCES | libc::EINVAL), _)) => Ok(None),
+        Err((_, e)) => Err(e),
     }
 }
 
@@ -463,6 +524,21 @@ fe800000000000000000000000000001 02 40 20 80     eth0
             Some(Ipv4Addr::new(192, 168, 1, 1))
         );
         assert_eq!(parse_default_gateway(&table, "wg0"), None);
+    }
+
+    /// The way of a packet from an address of ours, as the kernel would send it. Only the leak test
+    /// has more than one way.
+    #[test]
+    fn the_way_out_of_an_address_is_the_systems() {
+        let adapters = list_adapters().unwrap();
+        let Some(index) = ipv4_default_route(&adapters).unwrap() else {
+            println!("offline, nothing to test");
+            return;
+        };
+        let ip = adapters.iter().find(|a| a.index == index).unwrap().ipv4[0];
+        assert_eq!(route_from(ip.into()).unwrap(), Some(index));
+        // An address that is not ours sends nothing.
+        assert_eq!(route_from(Ipv4Addr::new(192, 0, 2, 77).into()).unwrap(), None);
     }
 
     #[test]

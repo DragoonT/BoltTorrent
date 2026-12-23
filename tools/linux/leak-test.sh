@@ -15,9 +15,10 @@
 #
 #   full    the tunnel takes everything, as wg-quick sets it up; IPv6 too
 #   split   only Air uses the tunnel, the rest of the computer the provider, as docs/VPN.md says to set it up; IPv6 too
-#   bare    the same without the rule that docs/VPN.md gives. Between two sessions of Air the kernel itself refuses the peers
-#           that knock at its closed port, and without the rule those refusals take the ordinary route. No program can
-#           stop them; they are counted apart, and nothing else may be there.
+#   plain   without the rule that docs/VPN.md gives, and with DHT and uTP off, as they are after the first start: peers that
+#           try uTP all the same must not be refused by the kernel, whose refusals take the ordinary route then
+#   bare    the same with everything on. Between two sessions of Air the kernel itself refuses the peers that knock at its
+#           closed port. No program can stop that; it is counted apart, and nothing else may be there.
 #   denied  the kernel does not let the engine tie a socket to the adapter (Linux before 5.7, some containers): Air must not start
 #
 # Needs root, ip, wg, tcpdump, dnsmasq, python3. The namespaces have no way to the real network, and are taken away at the
@@ -30,7 +31,7 @@ for tool in ip wg tcpdump dnsmasq python3 setpriv; do
 done
 here=$PWD
 owner=$(stat -c %U .)
-cases=("$@"); [ $# -gt 0 ] || cases=(full split bare denied loose)
+cases=("$@"); [ $# -gt 0 ] || cases=(full split plain bare denied loose)
 export LC_ALL=C
 
 # The engine runs as an ordinary user: tying a socket to an adapter needs no rights.
@@ -113,7 +114,7 @@ run_case() {
             --log-facility="$dir/dns-${n##*-}.log" "${names[@]}" &
     done
     in_ "$P" python3 -I "$here/tools/linux/leak-net.py" "$dir" > "$dir/net-provider.log" 2>&1 &
-    in_ "$V" python3 -I "$here/tools/linux/leak-net.py" "$dir" > "$dir/net.log" 2>&1 &
+    : > "$dir/net.log"; in_ "$V" python3 -I "$here/tools/linux/leak-net.py" "$dir" > "$dir/net.log" 2>&1 &
     : > "$dir/seed.log"; : > "$dir/tcp.log"; : > "$dir/utp.log"
     local phase=start; from_net=0
     seen net ready 10
@@ -174,6 +175,28 @@ run_case() {
         nothing_else; verdict; return
     fi
 
+    if [ "$case" = plain ]; then
+        phase=plain; now; tunnel 10.2.0.2
+        as_user "$H" "$air" seed "$dir" wg0 plain > "$dir/seed.log" 2>&1 &
+        seen seed '^up 10\.2\.0\.2' 10; seen net 'http announce tracker\.test started 10\.2\.0\.2' 15
+        seen seed 'leave past the adapter: true' 5
+        in_ "$V" "$air" fetch "$dir" 203.0.113.20:6881 10.2.0.2:51413 tcp > "$dir/tcp.log" 2>&1 &
+        in_ "$V" "$air" fetch "$dir" 203.0.113.21:6881 10.2.0.2:51413 utp > "$dir/utp.log" 2>&1 &
+        # The peer above tries seldom; this one sends the first packet of uTP five times a second.
+        in_ "$V" python3 -I -c 'import socket, time
+s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM); s.bind(("203.0.113.21", 0))
+while True: s.sendto(b"\x41\0" + bytes(18), ("10.2.0.2", 51413)); time.sleep(0.2)' &
+        seen tcp '^fetched' 20; sleep 12
+        grep -q '^fetched' "$dir/utp.log" && problem "uTP is not off"
+        # The peers leave first: at the port of a program that has quit the kernel refuses again.
+        for pid in $(ip netns pids "$V"); do grep -qa 51413 "/proc/$pid/cmdline" && kill -9 "$pid"; done
+        sleep 1; touch "$dir/quit"; seen seed '^stopped' 15; sleep 1
+        local knocks; knocks=$(tcpdump -nr "$dir/vpn.pcap" 'udp and src host 203.0.113.21 and dst port 51413' 2> /dev/null | wc -l)
+        [ "$knocks" -gt 0 ] || problem "nobody tried uTP"
+        echo "      through the tunnel: $(grep -c ^fetched "$dir/tcp.log") downloads by peers, $knocks knocks over uTP"
+        nothing_else; verdict; return
+    fi
+
     phase="before the tunnel"; now
     as_user "$H" "$air" seed "$dir" wg0 $v6 > "$dir/seed.log" 2>&1 &
     seen seed 'waiting: .*wg0' 10; seen seed 'link refused' 10; sleep 1
@@ -181,6 +204,8 @@ run_case() {
     phase="the tunnel comes"; now
     tunnel 10.2.0.2
     seen seed '^up 10\.2\.0\.2' 10
+    # What Air's health says about the routes.
+    seen seed "leave past the adapter: $([ "$case" = bare ] && echo true || echo false)" 5
     seen net 'http announce tracker\.test started 10\.2\.0\.2' 15
     in_ "$V" "$air" fetch "$dir" 203.0.113.20:6881 10.2.0.2:51413 tcp > "$dir/tcp.log" 2>&1 &
     in_ "$V" "$air" fetch "$dir" 203.0.113.21:6881 10.2.0.2:51413 utp > "$dir/utp.log" 2>&1 &

@@ -507,6 +507,9 @@ pub use {
     os::{ipv4_default_gateway, ipv4_default_route, list_adapters},
 };
 
+#[cfg(target_os = "linux")]
+pub use os::route_from;
+
 impl FromStr for BindDevice {
     type Err = crate::Error;
 
