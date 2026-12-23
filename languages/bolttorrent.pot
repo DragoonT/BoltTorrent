@@ -385,11 +385,13 @@ msgstr ""
 
 #. Russian: мин осталось
 #: crates/bolttorrent_desktop/src/views/tablo/glance.rs
+#: crates/bolttorrent_services/src/webui/assets/words.json
 msgid "min left"
 msgstr ""
 
 #. Russian: ч осталось
 #: crates/bolttorrent_desktop/src/views/tablo/glance.rs
+#: crates/bolttorrent_services/src/webui/assets/words.json
 msgid "h left"
 msgstr ""
 
@@ -430,6 +432,7 @@ msgstr ""
 
 #. Russian: Пусто
 #: crates/bolttorrent_desktop/src/views/tablo/glance.rs
+#: crates/bolttorrent_services/src/webui/assets/words.json
 msgid "Empty"
 msgstr ""
 
@@ -457,6 +460,7 @@ msgstr ""
 #: crates/bolttorrent_desktop/src/views/achievements/copy.rs
 #: crates/bolttorrent_desktop/src/layout.rs
 #: crates/bolttorrent_desktop/src/model.rs
+#: crates/bolttorrent_services/src/webui/assets/words.json
 msgid "Network"
 msgstr ""
 
@@ -716,6 +720,7 @@ msgstr ""
 #: crates/bolttorrent_desktop/src/views/list/sort.rs
 #: crates/bolttorrent_desktop/src/views/remote/list.rs
 #: crates/bolttorrent_desktop/src/views/settings/preview.rs
+#: crates/bolttorrent_services/src/webui/assets/words.json
 msgctxt "a filter: the torrents that download"
 msgid "Downloading"
 msgstr ""
@@ -825,6 +830,7 @@ msgstr ""
 #. Russian: Новая категория…
 #: crates/bolttorrent_desktop/src/views/classic/labels.rs
 #: crates/bolttorrent_desktop/src/views/remote/menu.rs
+#: crates/bolttorrent_services/src/webui/assets/words.json
 msgid "New category…"
 msgstr ""
 
@@ -911,11 +917,9 @@ msgstr ""
 
 #. Russian: Пределы скорости
 #. Russian: Пределы
-#. Russian: Ограничения скорости
 #: crates/bolttorrent_desktop/src/views/classic/labels.rs
 #: crates/bolttorrent_desktop/src/views/details/many.rs
 #: crates/bolttorrent_desktop/src/views/remote/dialogs.rs
-#: crates/bolttorrent_services/src/webui/assets/words.json
 msgid "Speed limits"
 msgstr ""
 
@@ -971,6 +975,7 @@ msgstr ""
 #: crates/bolttorrent_desktop/src/views/settings/mod.rs
 #: crates/bolttorrent_desktop/src/model.rs
 #: crates/bolttorrent_desktop/src/model_folders.rs
+#: crates/bolttorrent_services/src/webui/assets/words.json
 msgid "Undo"
 msgstr ""
 
@@ -1008,6 +1013,7 @@ msgstr ""
 #: crates/bolttorrent_desktop/src/views/palette.rs
 #: crates/bolttorrent_desktop/src/views/remote/bars.rs
 #: crates/bolttorrent_desktop/src/views/remote/menu.rs
+#: crates/bolttorrent_services/src/webui/assets/words.json
 msgid "Resume"
 msgstr ""
 
@@ -1025,6 +1031,7 @@ msgstr ""
 #: crates/bolttorrent_desktop/src/views/remote/bars.rs
 #: crates/bolttorrent_desktop/src/views/remote/menu.rs
 #: crates/bolttorrent_desktop/src/views/settings/preview.rs
+#: crates/bolttorrent_services/src/webui/assets/words.json
 msgid "Pause"
 msgstr ""
 
@@ -1048,6 +1055,7 @@ msgstr ""
 #: crates/bolttorrent_desktop/src/views/details/many.rs
 #: crates/bolttorrent_desktop/src/views/palette.rs
 #: crates/bolttorrent_desktop/src/views/remote/menu.rs
+#: crates/bolttorrent_services/src/webui/assets/words.json
 msgid "Remove…"
 msgstr ""
 
@@ -1187,6 +1195,7 @@ msgstr ""
 #: crates/bolttorrent_desktop/src/views/settings/appearance.rs
 #: crates/bolttorrent_desktop/src/views/settings/layout.rs
 #: crates/bolttorrent_desktop/src/views/dialogs/settings_file/names.rs
+#: crates/bolttorrent_services/src/webui/assets/words.json
 msgid "Tablo"
 msgstr ""
 
@@ -1200,6 +1209,7 @@ msgstr ""
 #: crates/bolttorrent_desktop/src/views/settings/appearance.rs
 #: crates/bolttorrent_desktop/src/views/settings/layout.rs
 #: crates/bolttorrent_desktop/src/views/dialogs/settings_file/names.rs
+#: crates/bolttorrent_services/src/webui/assets/words.json
 msgid "Classic"
 msgstr ""
 
@@ -1312,6 +1322,7 @@ msgstr ""
 #: crates/bolttorrent_desktop/src/views/list/menu.rs
 #: crates/bolttorrent_desktop/src/views/dialogs/gate/names.rs
 #: crates/bolttorrent_desktop/src/views/title_bar.rs
+#: crates/bolttorrent_services/src/webui/assets/words.json
 msgid "Rename…"
 msgstr ""
 
@@ -1444,6 +1455,7 @@ msgstr ""
 
 #. Russian: Раздач:
 #: crates/bolttorrent_desktop/src/views/classic/status.rs
+#: crates/bolttorrent_services/src/webui/assets/words.json
 msgid "Torrents:"
 msgstr ""
 
@@ -1604,6 +1616,7 @@ msgstr ""
 #: crates/bolttorrent_desktop/src/views/details/options.rs
 #: crates/bolttorrent_desktop/src/views/details/pane.rs
 #: crates/bolttorrent_desktop/src/model.rs
+#: crates/bolttorrent_services/src/webui/assets/words.json
 msgid "Speed"
 msgstr ""
 
@@ -1738,6 +1751,7 @@ msgstr ""
 #. Russian: Торрентов пока нет
 #: crates/bolttorrent_desktop/src/views/classic/table.rs
 #: crates/bolttorrent_desktop/src/views/list/mod.rs
+#: crates/bolttorrent_services/src/webui/assets/words.json
 msgid "No torrents yet"
 msgstr ""
 
@@ -1777,6 +1791,7 @@ msgstr ""
 #: crates/bolttorrent_desktop/src/views/remote/table.rs
 #: crates/bolttorrent_desktop/src/views/settings/preview.rs
 #: crates/bolttorrent_desktop/src/shell.rs
+#: crates/bolttorrent_services/src/webui/assets/words.json
 msgid "Add torrent"
 msgstr ""
 
@@ -2174,6 +2189,7 @@ msgstr ""
 #: crates/bolttorrent_desktop/src/views/rss/rules.rs
 #: crates/bolttorrent_desktop/src/views/search_plugins/sources.rs
 #: crates/bolttorrent_desktop/src/views/settings/mod.rs
+#: crates/bolttorrent_services/src/webui/assets/words.json
 msgid "More"
 msgstr ""
 
@@ -2391,6 +2407,7 @@ msgstr ""
 #. Russian: Вид
 #: crates/bolttorrent_desktop/src/views/classic/title.rs
 #: crates/bolttorrent_desktop/src/views/settings/preview.rs
+#: crates/bolttorrent_services/src/webui/assets/words.json
 msgid "View"
 msgstr ""
 
@@ -2599,8 +2616,6 @@ msgid "Settings (Ctrl+,)"
 msgstr ""
 
 #. Russian: Качается
-#. Russian: Загружается
-#. Russian: Загружаются
 #: crates/bolttorrent_desktop/src/views/classic/ui.rs
 #: crates/bolttorrent_desktop/src/views/details/panel.rs
 #: crates/bolttorrent_desktop/src/views/have.rs
@@ -2835,6 +2850,7 @@ msgstr ""
 #: crates/bolttorrent_desktop/src/views/list/actions.rs
 #: crates/bolttorrent_desktop/src/views/details/trackers.rs
 #: crates/bolttorrent_desktop/src/trouble.rs
+#: crates/bolttorrent_services/src/webui/assets/words.json
 msgid "Asking the trackers now"
 msgstr ""
 
@@ -3033,6 +3049,7 @@ msgstr ""
 #: crates/bolttorrent_desktop/src/views/settings/netx.rs
 #: crates/bolttorrent_desktop/src/health.rs
 #: crates/bolttorrent_desktop/src/present.rs
+#: crates/bolttorrent_services/src/webui/assets/words.json
 msgid "peer"
 msgid_plural "peers"
 msgstr[0] ""
@@ -3099,12 +3116,14 @@ msgstr ""
 #. Russian: Порядок
 #: crates/bolttorrent_desktop/src/views/list/header.rs
 #: crates/bolttorrent_desktop/src/views/list/menu.rs
+#: crates/bolttorrent_services/src/webui/assets/words.json
 msgid "Order"
 msgstr ""
 
 #. Russian: Найти в списке
 #: crates/bolttorrent_desktop/src/views/list/header.rs
 #: crates/bolttorrent_desktop/src/views/list/mod.rs
+#: crates/bolttorrent_services/src/webui/assets/words.json
 msgid "Find in the list"
 msgstr ""
 
@@ -3142,6 +3161,7 @@ msgstr ""
 #. Russian: Выбрано {n}
 #: crates/bolttorrent_desktop/src/views/list/header.rs
 #: crates/bolttorrent_desktop/src/views/list/table.rs
+#: crates/bolttorrent_services/src/webui/assets/words.json
 #, python-brace-format
 msgid "{n} selected"
 msgstr ""
@@ -3189,6 +3209,7 @@ msgstr ""
 #: crates/bolttorrent_desktop/src/views/list/menu.rs
 #: crates/bolttorrent_desktop/src/views/popout.rs
 #: crates/bolttorrent_desktop/src/views/remote/menu.rs
+#: crates/bolttorrent_services/src/webui/assets/words.json
 msgid "Details"
 msgstr ""
 
@@ -3222,6 +3243,7 @@ msgstr ""
 #. Russian: Скопировать путь
 #: crates/bolttorrent_desktop/src/views/list/menu.rs
 #: crates/bolttorrent_desktop/src/views/details/panel.rs
+#: crates/bolttorrent_services/src/webui/assets/words.json
 msgid "Copy the path"
 msgstr ""
 
@@ -3269,6 +3291,7 @@ msgstr ""
 #: crates/bolttorrent_desktop/src/views/remote/menu.rs
 #: crates/bolttorrent_desktop/src/views/settings/preview.rs
 #: crates/bolttorrent_desktop/src/layout.rs
+#: crates/bolttorrent_services/src/webui/assets/words.json
 msgid "Queue"
 msgstr ""
 
@@ -3331,6 +3354,7 @@ msgstr ""
 
 #. Russian: В обратном порядке
 #: crates/bolttorrent_desktop/src/views/list/menu.rs
+#: crates/bolttorrent_services/src/webui/assets/words.json
 msgid "The other way round"
 msgstr ""
 
@@ -3363,6 +3387,7 @@ msgstr ""
 #: crates/bolttorrent_desktop/src/views/list/menu.rs
 #: crates/bolttorrent_desktop/src/views/list/query.rs
 #: crates/bolttorrent_desktop/src/views/list/sort.rs
+#: crates/bolttorrent_services/src/webui/assets/words.json
 msgid "By state"
 msgstr ""
 
@@ -3584,6 +3609,7 @@ msgstr ""
 #: crates/bolttorrent_desktop/src/views/hero.rs
 #: crates/bolttorrent_desktop/src/views/stats/calendar.rs
 #: crates/bolttorrent_desktop/src/views/stats/tiles.rs
+#: crates/bolttorrent_services/src/webui/assets/words.json
 msgid "sent"
 msgstr ""
 
@@ -3599,6 +3625,7 @@ msgstr ""
 #. Russian: пауза
 #: crates/bolttorrent_desktop/src/views/list/row.rs
 #: crates/bolttorrent_desktop/src/stops.rs
+#: crates/bolttorrent_services/src/webui/assets/words.json
 msgid "paused"
 msgstr ""
 
@@ -3625,7 +3652,9 @@ msgid "{share} of it is here"
 msgstr ""
 
 #. Russian: по названию
+#. Russian: По названию
 #: crates/bolttorrent_desktop/src/views/list/sort.rs
+#: crates/bolttorrent_services/src/webui/assets/words.json
 msgid "By name"
 msgstr ""
 
@@ -3635,12 +3664,16 @@ msgid "By speed"
 msgstr ""
 
 #. Russian: по размеру
+#. Russian: По размеру
 #: crates/bolttorrent_desktop/src/views/list/sort.rs
+#: crates/bolttorrent_services/src/webui/assets/words.json
 msgid "By size"
 msgstr ""
 
 #. Russian: по готовности
+#. Russian: По готовности
 #: crates/bolttorrent_desktop/src/views/list/sort.rs
+#: crates/bolttorrent_services/src/webui/assets/words.json
 msgid "By progress"
 msgstr ""
 
@@ -3653,16 +3686,21 @@ msgstr ""
 #. Russian: По дате добавления
 #: crates/bolttorrent_desktop/src/views/list/sort.rs
 #: crates/bolttorrent_desktop/src/layout.rs
+#: crates/bolttorrent_services/src/webui/assets/words.json
 msgid "By date added"
 msgstr ""
 
 #. Russian: по приёму
+#. Russian: По приёму
 #: crates/bolttorrent_desktop/src/views/list/sort.rs
+#: crates/bolttorrent_services/src/webui/assets/words.json
 msgid "By download speed"
 msgstr ""
 
 #. Russian: по отдаче
+#. Russian: По отдаче
 #: crates/bolttorrent_desktop/src/views/list/sort.rs
+#: crates/bolttorrent_services/src/webui/assets/words.json
 msgid "By upload speed"
 msgstr ""
 
@@ -3697,7 +3735,9 @@ msgid "By bytes left"
 msgstr ""
 
 #. Russian: по времени до конца
+#. Russian: По времени до конца
 #: crates/bolttorrent_desktop/src/views/list/sort.rs
+#: crates/bolttorrent_services/src/webui/assets/words.json
 msgid "By time left"
 msgstr ""
 
@@ -3802,6 +3842,7 @@ msgstr ""
 #: crates/bolttorrent_desktop/src/layout.rs
 #: crates/bolttorrent_setup/src/ui/screens/done.rs
 #: crates/bolttorrent_setup/src/ui/state.rs
+#: crates/bolttorrent_services/src/webui/assets/words.json
 msgid "Done"
 msgstr ""
 
@@ -3866,6 +3907,7 @@ msgstr ""
 #: crates/bolttorrent_desktop/src/views/title_bar.rs
 #: crates/bolttorrent_desktop/src/model.rs
 #: crates/bolttorrent_desktop/src/tabs.rs
+#: crates/bolttorrent_services/src/webui/assets/words.json
 msgid "Downloads"
 msgstr ""
 
@@ -6306,6 +6348,7 @@ msgstr ""
 #: crates/bolttorrent_desktop/src/views/details/many.rs
 #: crates/bolttorrent_desktop/src/views/details/panel.rs
 #: crates/bolttorrent_desktop/src/views/dialogs/gate/opts.rs
+#: crates/bolttorrent_services/src/webui/assets/words.json
 msgid "Seed up to"
 msgstr ""
 
@@ -6353,6 +6396,7 @@ msgstr ""
 #: crates/bolttorrent_desktop/src/views/stats/best.rs
 #: crates/bolttorrent_desktop/src/views/stats/data.rs
 #: crates/bolttorrent_desktop/src/tabs.rs
+#: crates/bolttorrent_services/src/webui/assets/words.json
 msgid "Torrents"
 msgstr ""
 
@@ -6366,6 +6410,7 @@ msgstr ""
 #. Russian: размер
 #: crates/bolttorrent_desktop/src/views/details/many.rs
 #: crates/bolttorrent_desktop/src/views/details/panel.rs
+#: crates/bolttorrent_services/src/webui/assets/words.json
 msgid "size"
 msgstr ""
 
@@ -6491,6 +6536,7 @@ msgstr ""
 #: crates/bolttorrent_desktop/src/views/settings/limits.rs
 #: crates/bolttorrent_desktop/src/views/settings/speed.rs
 #: crates/bolttorrent_desktop/src/views/dialogs/settings_file/names.rs
+#: crates/bolttorrent_services/src/webui/assets/words.json
 msgid "KB/s"
 msgstr ""
 
@@ -6548,6 +6594,7 @@ msgstr ""
 
 #. Russian: Файлы на диске
 #: crates/bolttorrent_desktop/src/views/details/options.rs
+#: crates/bolttorrent_services/src/webui/assets/words.json
 msgid "Files on the disk"
 msgstr ""
 
@@ -6611,9 +6658,7 @@ msgid "not needed"
 msgstr ""
 
 #. Russian: Выберите раздачу, чтобы увидеть подробности
-#. Russian: Выберите торрент, чтобы увидеть подробности
 #: crates/bolttorrent_desktop/src/views/details/pane.rs
-#: crates/bolttorrent_services/src/webui/assets/words.json
 msgid "Select a torrent to see its details"
 msgstr ""
 
@@ -6650,9 +6695,7 @@ msgid " · {left} to {m}"
 msgstr ""
 
 #. Russian: работает
-#. Russian: ОК
 #: crates/bolttorrent_desktop/src/views/details/pane.rs
-#: crates/bolttorrent_services/src/webui/assets/words.json
 msgid "OK"
 msgstr ""
 
@@ -6792,6 +6835,7 @@ msgstr ""
 #: crates/bolttorrent_desktop/src/views/details/pane.rs
 #: crates/bolttorrent_desktop/src/views/dialogs/create/share.rs
 #: crates/bolttorrent_desktop/src/views/stats/month_dialog.rs
+#: crates/bolttorrent_services/src/webui/assets/words.json
 msgid "Copied"
 msgstr ""
 
@@ -7271,11 +7315,13 @@ msgstr ""
 
 #. Russian: Скопировать хеш
 #: crates/bolttorrent_desktop/src/views/details/panel.rs
+#: crates/bolttorrent_services/src/webui/assets/words.json
 msgid "Copy hash"
 msgstr ""
 
 #. Russian: О торренте
 #: crates/bolttorrent_desktop/src/views/details/panel.rs
+#: crates/bolttorrent_services/src/webui/assets/words.json
 msgid "About the torrent"
 msgstr ""
 
@@ -7464,7 +7510,6 @@ msgstr ""
 #: crates/bolttorrent_desktop/src/views/remote/servers.rs
 #: crates/bolttorrent_desktop/src/views/rss/matches.rs
 #: crates/bolttorrent_setup/src/ui/screens/maintenance.rs
-#: crates/bolttorrent_services/src/webui/assets/words.json
 msgid "Save"
 msgstr ""
 
@@ -8320,7 +8365,6 @@ msgstr ""
 #: crates/bolttorrent_desktop/src/views/settings/limits.rs
 #: crates/bolttorrent_setup/src/ui/screens/progress.rs
 #: crates/bolttorrent_desktop/src/views/dialogs/settings_file/names.rs
-#: crates/bolttorrent_services/src/webui/assets/words.json
 msgid "Stop"
 msgstr ""
 
@@ -8648,6 +8692,7 @@ msgstr ""
 #: crates/bolttorrent_desktop/src/views/dialogs/gate/folder.rs
 #: crates/bolttorrent_desktop/src/views/hints.rs
 #: crates/bolttorrent_desktop/src/why.rs
+#: crates/bolttorrent_services/src/webui/assets/words.json
 msgid "Change"
 msgstr ""
 
@@ -8683,6 +8728,7 @@ msgstr ""
 #. Russian: свободно {size}
 #: crates/bolttorrent_desktop/src/views/dialogs/gate/folder.rs
 #: crates/bolttorrent_desktop/src/views/dialogs/gate/folder_menu.rs
+#: crates/bolttorrent_services/src/webui/assets/words.json
 #, python-brace-format
 msgid "{size} free"
 msgstr ""
@@ -8759,6 +8805,7 @@ msgstr ""
 #: crates/bolttorrent_desktop/src/views/settings/updates.rs
 #: crates/bolttorrent_desktop/src/model.rs
 #: crates/bolttorrent_services/src/notify.rs
+#: crates/bolttorrent_services/src/webui/assets/words.json
 msgid "Show"
 msgstr ""
 
@@ -9087,6 +9134,7 @@ msgstr ""
 
 #. Russian: magnet:?… или ссылка https://
 #: crates/bolttorrent_desktop/src/views/dialogs/gate.rs
+#: crates/bolttorrent_services/src/webui/assets/words.json
 msgid "magnet:?… or any https:// link"
 msgstr ""
 
@@ -9124,6 +9172,7 @@ msgstr ""
 
 #. Russian: Выбрать .torrent…
 #: crates/bolttorrent_desktop/src/views/dialogs/gate.rs
+#: crates/bolttorrent_services/src/webui/assets/words.json
 msgid "Choose .torrent…"
 msgstr ""
 
@@ -9147,6 +9196,7 @@ msgstr ""
 #: crates/bolttorrent_desktop/src/views/drop_halves.rs
 #: crates/bolttorrent_desktop/src/views/offers.rs
 #: crates/bolttorrent_desktop/src/views/settings/updates.rs
+#: crates/bolttorrent_services/src/webui/assets/words.json
 msgid "Download"
 msgstr ""
 
@@ -9233,6 +9283,7 @@ msgstr ""
 
 #. Russian: Не хватает {size}
 #: crates/bolttorrent_desktop/src/views/dialogs/gate.rs
+#: crates/bolttorrent_services/src/webui/assets/words.json
 #, python-brace-format
 msgid "{size} short"
 msgstr ""
@@ -9299,6 +9350,7 @@ msgstr ""
 #: crates/bolttorrent_desktop/src/views/remote/add.rs
 #: crates/bolttorrent_desktop/src/views/settings/downloads.rs
 #: crates/bolttorrent_desktop/src/views/dialogs/settings_file/names.rs
+#: crates/bolttorrent_services/src/webui/assets/words.json
 msgid "Add paused"
 msgstr ""
 
@@ -9329,11 +9381,13 @@ msgstr ""
 
 #. Russian: начать сразу
 #: crates/bolttorrent_desktop/src/views/dialogs/gate.rs
+#: crates/bolttorrent_services/src/webui/assets/words.json
 msgid "start now"
 msgstr ""
 
 #. Russian: на паузе
 #: crates/bolttorrent_desktop/src/views/dialogs/gate.rs
+#: crates/bolttorrent_services/src/webui/assets/words.json
 msgid "add paused"
 msgstr ""
 
@@ -9811,6 +9865,7 @@ msgstr ""
 
 #. Russian: Ещё параметры
 #: crates/bolttorrent_desktop/src/views/dialogs/mod.rs
+#: crates/bolttorrent_services/src/webui/assets/words.json
 msgid "More options"
 msgstr ""
 
@@ -9875,6 +9930,7 @@ msgstr ""
 
 #. Russian: Убрать из списка?
 #: crates/bolttorrent_desktop/src/views/dialogs/remove.rs
+#: crates/bolttorrent_services/src/webui/assets/words.json
 msgid "Remove from the list?"
 msgstr ""
 
@@ -9934,6 +9990,7 @@ msgstr ""
 
 #. Russian: Файлы останутся на диске.
 #: crates/bolttorrent_desktop/src/views/dialogs/remove.rs
+#: crates/bolttorrent_services/src/webui/assets/words.json
 msgid "The files stay on the disk."
 msgstr ""
 
@@ -9976,6 +10033,7 @@ msgstr ""
 
 #. Russian: Удалить и файлы, {size}
 #: crates/bolttorrent_desktop/src/views/dialogs/remove.rs
+#: crates/bolttorrent_services/src/webui/assets/words.json
 #, python-brace-format
 msgid "Delete the files too, {size}"
 msgstr ""
@@ -10804,6 +10862,7 @@ msgstr ""
 #: crates/bolttorrent_setup/src/ui/screens/done.rs
 #: crates/bolttorrent_setup/src/ui/screens/maintenance.rs
 #: crates/bolttorrent_setup/src/ui/screens/problem.rs
+#: crates/bolttorrent_services/src/webui/assets/words.json
 msgid "Close"
 msgstr ""
 
@@ -12049,6 +12108,7 @@ msgstr ""
 
 #. Russian: пик {speed}
 #: crates/bolttorrent_desktop/src/views/hero.rs
+#: crates/bolttorrent_services/src/webui/assets/words.json
 #, python-brace-format
 msgid "peak {speed}"
 msgstr ""
@@ -12132,6 +12192,7 @@ msgstr ""
 #. Russian: отдано {size}
 #: crates/bolttorrent_desktop/src/views/hero.rs
 #: crates/bolttorrent_desktop/src/views/stats/best.rs
+#: crates/bolttorrent_services/src/webui/assets/words.json
 #, python-brace-format
 msgid "sent {size}"
 msgstr ""
@@ -12282,6 +12343,7 @@ msgstr ""
 
 #. Russian: Удалить с файлами
 #: crates/bolttorrent_desktop/src/views/keys_card.rs
+#: crates/bolttorrent_services/src/webui/assets/words.json
 msgid "Delete with the files"
 msgstr ""
 
@@ -12293,6 +12355,7 @@ msgstr ""
 #. Russian: Выбрать несколько
 #: crates/bolttorrent_desktop/src/views/keys_card.rs
 #: crates/bolttorrent_desktop/src/views/settings/access.rs
+#: crates/bolttorrent_services/src/webui/assets/words.json
 msgid "Select several"
 msgstr ""
 
@@ -12503,6 +12566,7 @@ msgstr ""
 
 #. Russian: Ничего не качается
 #: crates/bolttorrent_desktop/src/views/mini.rs
+#: crates/bolttorrent_services/src/webui/assets/words.json
 msgid "Nothing is downloading"
 msgstr ""
 
@@ -12876,6 +12940,7 @@ msgstr ""
 #. Russian: Ничего не нашлось
 #: crates/bolttorrent_desktop/src/views/palette.rs
 #: crates/bolttorrent_desktop/src/views/settings/found.rs
+#: crates/bolttorrent_services/src/webui/assets/words.json
 msgid "Nothing found"
 msgstr ""
 
@@ -13099,6 +13164,7 @@ msgstr ""
 
 #. Russian: Сейчас никто не подключён.
 #: crates/bolttorrent_desktop/src/views/remote/details.rs
+#: crates/bolttorrent_services/src/webui/assets/words.json
 msgid "Nobody is connected now."
 msgstr ""
 
@@ -13279,6 +13345,7 @@ msgstr ""
 
 #. Russian: Создать
 #: crates/bolttorrent_desktop/src/views/remote/dialogs.rs
+#: crates/bolttorrent_services/src/webui/assets/words.json
 msgid "Create"
 msgstr ""
 
@@ -14102,6 +14169,7 @@ msgstr ""
 #. Russian: Проверить сейчас
 #: crates/bolttorrent_desktop/src/views/rss/feeds.rs
 #: crates/bolttorrent_desktop/src/views/rss/items.rs
+#: crates/bolttorrent_services/src/webui/assets/words.json
 msgid "Check now"
 msgstr ""
 
@@ -14921,7 +14989,6 @@ msgstr ""
 #. Russian: Фильтр по названию
 #: crates/bolttorrent_desktop/src/views/rss.rs
 #: crates/bolttorrent_desktop/src/views/search.rs
-#: crates/bolttorrent_services/src/webui/assets/words.json
 msgid "Filter by name"
 msgstr ""
 
@@ -15674,6 +15741,7 @@ msgstr ""
 #. Russian: Проверить
 #: crates/bolttorrent_desktop/src/views/session_ctl.rs
 #: crates/bolttorrent_desktop/src/views/settings/updates.rs
+#: crates/bolttorrent_services/src/webui/assets/words.json
 msgid "Check"
 msgstr ""
 
@@ -16083,6 +16151,7 @@ msgstr ""
 #: crates/bolttorrent_desktop/src/views/settings/advanced.rs
 #: crates/bolttorrent_desktop/src/views/settings/help.rs
 #: crates/bolttorrent_setup/src/ui/screens/progress.rs
+#: crates/bolttorrent_services/src/webui/assets/words.json
 msgid "Checking files"
 msgstr ""
 
@@ -17059,6 +17128,7 @@ msgstr ""
 
 #. Russian: Новый пароль
 #: crates/bolttorrent_desktop/src/views/settings/behaviour.rs
+#: crates/bolttorrent_services/src/webui/assets/words.json
 msgid "New password"
 msgstr ""
 
@@ -17355,7 +17425,6 @@ msgid "How many downloads run at once; the rest wait their turn"
 msgstr ""
 
 #. Russian: Качать одновременно
-#. Russian: Загрузок одновременно
 #: crates/bolttorrent_desktop/src/views/settings/connections.rs
 #: crates/bolttorrent_desktop/src/views/settings/mod.rs
 #: crates/bolttorrent_desktop/src/views/dialogs/settings_file/names.rs
@@ -19975,7 +20044,6 @@ msgstr ""
 
 #. Russian: Файлы .torrent
 #: crates/bolttorrent_desktop/src/views/settings/mod.rs
-#: crates/bolttorrent_services/src/webui/assets/words.json
 msgid ".torrent files"
 msgstr ""
 
@@ -20032,6 +20100,7 @@ msgstr ""
 #. Russian: Порт
 #: crates/bolttorrent_desktop/src/views/settings/mod.rs
 #: crates/bolttorrent_desktop/src/health.rs
+#: crates/bolttorrent_services/src/webui/assets/words.json
 msgid "Port"
 msgstr ""
 
@@ -22112,6 +22181,7 @@ msgstr ""
 #. Russian: Полная скорость
 #: crates/bolttorrent_desktop/src/views/settings/speed.rs
 #: crates/bolttorrent_desktop/src/why.rs
+#: crates/bolttorrent_services/src/webui/assets/words.json
 msgid "Full speed"
 msgstr ""
 
@@ -22518,6 +22588,7 @@ msgstr ""
 
 #. Russian: Не короче 3 символов
 #: crates/bolttorrent_desktop/src/views/settings/webui.rs
+#: crates/bolttorrent_services/src/webui/assets/words.json
 msgid "At least 3 characters"
 msgstr ""
 
@@ -22554,6 +22625,7 @@ msgstr ""
 
 #. Russian: Задать пароль
 #: crates/bolttorrent_desktop/src/views/settings/webui.rs
+#: crates/bolttorrent_services/src/webui/assets/words.json
 msgid "Set a password"
 msgstr ""
 
@@ -25271,9 +25343,7 @@ msgid "Connection and port"
 msgstr ""
 
 #. Russian: Узлы DHT
-#. Russian: Узлов DHT
 #: crates/bolttorrent_desktop/src/layout.rs
-#: crates/bolttorrent_services/src/webui/assets/words.json
 msgid "DHT nodes"
 msgstr ""
 
@@ -25506,7 +25576,9 @@ msgid "{size} more to the first full copy"
 msgstr ""
 
 #. Russian: До {ratio} ещё {size}
+#. Russian: до {ratio} ещё {size}
 #: crates/bolttorrent_desktop/src/miles.rs
+#: crates/bolttorrent_services/src/webui/assets/words.json
 #, python-brace-format
 msgid "{size} more to {ratio}"
 msgstr ""
@@ -27622,6 +27694,7 @@ msgstr ""
 
 #. Russian: {done} из {total}
 #: crates/bolttorrent_setup/src/ui/words.rs
+#: crates/bolttorrent_services/src/webui/assets/words.json
 #, python-brace-format
 msgid "{done} of {total}"
 msgstr ""
@@ -29686,11 +29759,13 @@ msgstr ""
 
 #. Russian: Работает
 #: crates/bolttorrent_desktop/src/present.rs
+#: crates/bolttorrent_services/src/webui/assets/words.json
 msgid "Working"
 msgstr ""
 
 #. Russian: Обновляется…
 #: crates/bolttorrent_desktop/src/present.rs
+#: crates/bolttorrent_services/src/webui/assets/words.json
 msgid "Updating…"
 msgstr ""
 
@@ -29701,6 +29776,7 @@ msgstr ""
 
 #. Russian: Ещё не опрошен
 #: crates/bolttorrent_desktop/src/present.rs
+#: crates/bolttorrent_services/src/webui/assets/words.json
 msgid "Not contacted yet"
 msgstr ""
 
@@ -29780,6 +29856,7 @@ msgstr ""
 
 #. Russian: пиров пока нет
 #: crates/bolttorrent_desktop/src/present.rs
+#: crates/bolttorrent_services/src/webui/assets/words.json
 msgid "no peers yet"
 msgstr ""
 
@@ -29813,6 +29890,7 @@ msgstr ""
 
 #. Russian: {size}, ещё не начата
 #: crates/bolttorrent_desktop/src/present.rs
+#: crates/bolttorrent_services/src/webui/assets/words.json
 #, python-brace-format
 msgid "{size}, not started yet"
 msgstr ""
@@ -29927,6 +30005,7 @@ msgstr ""
 
 #. Russian: ещё {time}
 #: crates/bolttorrent_desktop/src/present.rs
+#: crates/bolttorrent_services/src/webui/assets/words.json
 #, python-brace-format
 msgid "{time} left"
 msgstr ""
@@ -31213,7 +31292,7 @@ msgstr ""
 msgid "Loading torrents"
 msgstr ""
 
-#. Russian: Загружается вне очереди
+#. Russian: Качается вне очереди
 #: crates/bolttorrent_services/src/webui/assets/words.json
 msgid "Downloading (forced)"
 msgstr ""
@@ -31253,14 +31332,9 @@ msgstr ""
 msgid "Paused by hand, or added paused"
 msgstr ""
 
-#. Russian: Приём в тихом режиме, КБ/с
+#. Russian: Начнут качаться, когда вы скажете
 #: crates/bolttorrent_services/src/webui/assets/words.json
-msgid "Quiet mode download, KiB/s"
-msgstr ""
-
-#. Russian: Отдача в тихом режиме, КБ/с
-#: crates/bolttorrent_services/src/webui/assets/words.json
-msgid "Quiet mode upload, KiB/s"
+msgid "They start when you say so"
 msgstr ""
 
 #. Russian: Слишком много неудачных попыток: этот адрес временно заблокирован
@@ -31268,20 +31342,25 @@ msgstr ""
 msgid "Too many failed attempts: this address is banned for a while"
 msgstr ""
 
-#. Russian: Папка (необязательно)
+#. Russian: По рейтингу
 #: crates/bolttorrent_services/src/webui/assets/words.json
-msgid "Folder (optional)"
+msgid "By ratio"
+msgstr ""
+
+#. Russian: Папка, если нужна своя
+#: crates/bolttorrent_services/src/webui/assets/words.json
+msgid "Folder, if it needs its own"
+msgstr ""
+
+#. Russian: Категории и метки
+#: crates/bolttorrent_services/src/webui/assets/words.json
+msgid "Categories and tags"
 msgstr ""
 
 #. Russian: {d} д {h} ч
 #: crates/bolttorrent_services/src/webui/assets/words.json
 #, python-brace-format
 msgid "{d}d {h}h"
-msgstr ""
-
-#. Russian: Удалить и скачанные файлы
-#: crates/bolttorrent_services/src/webui/assets/words.json
-msgid "Also delete the downloaded files"
 msgstr ""
 
 #. Russian: DHT для загрузок
@@ -31293,6 +31372,11 @@ msgstr ""
 #: crates/bolttorrent_services/src/webui/assets/words.json
 #, python-brace-format
 msgid "The DHT found {peers}, {fresh} new"
+msgstr ""
+
+#. Russian: Находит пиров без трекеров
+#: crates/bolttorrent_services/src/webui/assets/words.json
+msgid "Finds peers without trackers"
 msgstr ""
 
 #. Russian: Уже ищут много раздач сразу. Попробуйте через минуту
@@ -31330,9 +31414,15 @@ msgstr ""
 msgid "Disconnected"
 msgstr ""
 
-#. Russian: Предел приёма, КБ/с (0 — без предела)
+#. Russian: Скачать {torrents}
 #: crates/bolttorrent_services/src/webui/assets/words.json
-msgid "Download limit, KiB/s (0 = none)"
+#, python-brace-format
+msgid "Download {torrents}"
+msgstr ""
+
+#. Russian: Перетащите .torrent на страницу
+#: crates/bolttorrent_services/src/webui/assets/words.json
+msgid "Drop a .torrent on the page"
 msgstr ""
 
 #. Russian: Здесь пусто
@@ -31340,15 +31430,62 @@ msgstr ""
 msgid "No torrents here"
 msgstr ""
 
+#. Russian: Обмен
+#: crates/bolttorrent_services/src/webui/assets/words.json
+msgid "Exchange"
+msgstr ""
+
+#. Russian: Файлы исчезнут с диска того компьютера, где работает BoltTorrent.
+#: crates/bolttorrent_services/src/webui/assets/words.json
+msgid "The files are deleted from the computer BoltTorrent runs on."
+msgstr ""
+
 #. Russian: Нет входящих соединений
 #: crates/bolttorrent_services/src/webui/assets/words.json
 msgid "No incoming connections"
+msgstr ""
+
+#. Russian: На компьютере, где работает BoltTorrent
+#: crates/bolttorrent_services/src/webui/assets/words.json
+msgid "On the computer BoltTorrent runs on"
+msgstr ""
+
+#. Russian: Забыли пароль? Задайте новый на компьютере с BoltTorrent: Настройки → Удалённый доступ
+#: crates/bolttorrent_services/src/webui/assets/words.json
+msgid "Forgot the password? Set a new one on the computer with BoltTorrent: Settings → Remote access"
+msgstr ""
+
+#. Russian: От {min} до {max}
+#: crates/bolttorrent_services/src/webui/assets/words.json
+#, python-brace-format
+msgid "From {min} to {max}"
+msgstr ""
+
+#. Russian: Продолжаем
+#: crates/bolttorrent_services/src/webui/assets/words.json
+msgid "Goes on"
+msgstr ""
+
+#. Russian: Скрыть пароль
+#: crates/bolttorrent_services/src/webui/assets/words.json
+msgid "Hide the password"
+msgstr ""
+
+#. Russian: высокий
+#: crates/bolttorrent_services/src/webui/assets/words.json
+msgid "high"
 msgstr ""
 
 #. Russian: {h} ч {m} мин
 #: crates/bolttorrent_services/src/webui/assets/words.json
 #, python-brace-format
 msgid "{h}h {m}m"
+msgstr ""
+
+#. Russian: в {folder}
+#: crates/bolttorrent_services/src/webui/assets/words.json
+#, python-brace-format
+msgid "in {folder}"
 msgstr ""
 
 #. Russian: Неактивные
@@ -31366,9 +31503,14 @@ msgstr ""
 msgid "Leechers"
 msgstr ""
 
-#. Russian: Ссылки (по одной в строке)
+#. Russian: Отпустите, чтобы добавить
 #: crates/bolttorrent_services/src/webui/assets/words.json
-msgid "Links (one a line)"
+msgid "Let go to add"
+msgstr ""
+
+#. Russian: Ссылки, по одной в строке
+#: crates/bolttorrent_services/src/webui/assets/words.json
+msgid "Links, one a line"
 msgstr ""
 
 #. Russian: Выйти
@@ -31386,6 +31528,16 @@ msgstr ""
 msgid "Local peer discovery"
 msgstr ""
 
+#. Russian: Находит пиров у вас дома
+#: crates/bolttorrent_services/src/webui/assets/words.json
+msgid "Finds peers at home"
+msgstr ""
+
+#. Russian: Не короче 6 символов, потом войдите заново
+#: crates/bolttorrent_services/src/webui/assets/words.json
+msgid "At least 6 characters, then sign in again"
+msgstr ""
+
 #. Russian: {m} мин
 #: crates/bolttorrent_services/src/webui/assets/words.json
 #, python-brace-format
@@ -31397,9 +31549,88 @@ msgstr ""
 msgid "Message"
 msgstr ""
 
+#. Russian: Добавлено: {torrents}
+#: crates/bolttorrent_services/src/webui/assets/words.json
+#, python-brace-format
+msgid "Added: {torrents}"
+msgstr ""
+
+#. Russian: качаются {n}
+#: crates/bolttorrent_services/src/webui/assets/words.json
+#, python-brace-format
+msgid "{n} downloading"
+msgstr ""
+
+#. Russian: {n} из {total}
+#: crates/bolttorrent_services/src/webui/assets/words.json
+#, python-brace-format
+msgid "{n} of {total}"
+msgstr ""
+
+#. Russian: На паузе: {n}
+#: crates/bolttorrent_services/src/webui/assets/words.json
+#, python-brace-format
+msgid "Paused: {n}"
+msgstr ""
+
+#. Russian: раздаются {n}
+#: crates/bolttorrent_services/src/webui/assets/words.json
+#, python-brace-format
+msgid "{n} seeding"
+msgstr ""
+
+#. Russian: показано {n}
+#: crates/bolttorrent_services/src/webui/assets/words.json
+#, python-brace-format
+msgid "{n} shown"
+msgstr ""
+
+#. Russian: ждёт {n}
+#: crates/bolttorrent_services/src/webui/assets/words.json
+#, python-brace-format
+msgid "{n} waiting"
+msgstr ""
+
+#. Russian: Нужен файл .torrent
+#: crates/bolttorrent_services/src/webui/assets/words.json
+msgid "A .torrent file is needed"
+msgstr ""
+
 #. Russian: Новое имя
 #: crates/bolttorrent_services/src/webui/assets/words.json
 msgid "New name"
+msgstr ""
+
+#. Russian: Нет торрентов со словом «{text}»
+#: crates/bolttorrent_services/src/webui/assets/words.json
+#, python-brace-format
+msgid "No torrent has “{text}” in its name"
+msgstr ""
+
+#. Russian: Перетащите .torrent на страницу или вставьте magnet-ссылку ({keys}).
+#: crates/bolttorrent_services/src/webui/assets/words.json
+#, python-brace-format
+msgid "Drop a .torrent on the page or paste a magnet link ({keys})."
+msgstr ""
+
+#. Russian: Вставьте ссылку или выберите .torrent. Качать будет компьютер, а не телефон.
+#: crates/bolttorrent_services/src/webui/assets/words.json
+msgid "Paste a link or choose a .torrent. The computer downloads it, not the phone."
+msgstr ""
+
+#. Russian: Вы вошли с временным паролем. Задайте здесь свой, иначе после перезапуска BoltTorrent придумает другой.
+#: crates/bolttorrent_services/src/webui/assets/words.json
+msgid "You signed in with a password made for this run only. Set your own here, or the next start makes another one."
+msgstr ""
+
+#. Russian: или выберите файл на этом устройстве
+#: crates/bolttorrent_services/src/webui/assets/words.json
+msgid "or choose a file on this device"
+msgstr ""
+
+#. Russian: Порядок и отбор
+#: crates/bolttorrent_services/src/webui/assets/words.json
+msgid "Order and filter"
 msgstr ""
 
 #. Russian: У некоторых есть и другие метки: они останутся
@@ -31407,14 +31638,54 @@ msgstr ""
 msgid "Some of them have other tags as well: those stay"
 msgstr ""
 
-#. Russian: Порт для загрузок
+#. Russian: Остальные ждут в очереди
 #: crates/bolttorrent_services/src/webui/assets/words.json
-msgid "Port for downloads"
+msgid "The others wait in the queue"
 msgstr ""
 
-#. Russian: Остановить раздачу при рейтинге (пусто — никогда)
+#. Russian: из {total}
 #: crates/bolttorrent_services/src/webui/assets/words.json
-msgid "Stop seeding at ratio (empty = never)"
+#, python-brace-format
+msgid "of {total}"
+msgstr ""
+
+#. Russian: {n}-я в очереди
+#: crates/bolttorrent_services/src/webui/assets/words.json
+#, python-brace-format
+msgid "no. {n} in the queue"
+msgstr ""
+
+#. Russian: Для входящих соединений
+#: crates/bolttorrent_services/src/webui/assets/words.json
+msgid "For incoming connections"
+msgstr ""
+
+#. Russian: порт {n}
+#: crates/bolttorrent_services/src/webui/assets/words.json
+#, python-brace-format
+msgid "port {n}"
+msgstr ""
+
+#. Russian: Приоритет и имя
+#: crates/bolttorrent_services/src/webui/assets/words.json
+msgid "Priority and name"
+msgstr ""
+
+#. Russian: Приоритет: {name}
+#: crates/bolttorrent_services/src/webui/assets/words.json
+#, python-brace-format
+msgid "Priority: {name}"
+msgstr ""
+
+#. Russian: Когда интернет нужен для другого
+#: crates/bolttorrent_services/src/webui/assets/words.json
+msgid "When the internet is needed for something else"
+msgstr ""
+
+#. Russian: рейтинг дошёл до {ratio}
+#: crates/bolttorrent_services/src/webui/assets/words.json
+#, python-brace-format
+msgid "reached {ratio}"
 msgstr ""
 
 #. Russian: Обновить трекеры
@@ -31427,15 +31698,15 @@ msgstr ""
 msgid "BoltTorrent refused this page: it doesn't know the address in your browser. On the computer with BoltTorrent, look at Settings, Web UI: Server domains and Behind a reverse proxy"
 msgstr ""
 
+#. Russian: осталось
+#: crates/bolttorrent_services/src/webui/assets/words.json
+msgid "to go"
+msgstr ""
+
 #. Russian: Убрать {torrents}?
 #: crates/bolttorrent_services/src/webui/assets/words.json
 #, python-brace-format
 msgid "Remove {torrents}?"
-msgstr ""
-
-#. Russian: Убрать этот торрент?
-#: crates/bolttorrent_services/src/webui/assets/words.json
-msgid "Remove this torrent?"
 msgstr ""
 
 #. Russian: проверка файлов
@@ -31453,9 +31724,24 @@ msgstr ""
 msgid "Search DHT"
 msgstr ""
 
+#. Russian: Потом раздача остановится. Пусто: без предела
+#: crates/bolttorrent_services/src/webui/assets/words.json
+msgid "Then a torrent stops. Empty: no limit"
+msgstr ""
+
+#. Russian: Выберите раздачи
+#: crates/bolttorrent_services/src/webui/assets/words.json
+msgid "Select torrents"
+msgstr ""
+
 #. Russian: Загружать по порядку
 #: crates/bolttorrent_services/src/webui/assets/words.json
 msgid "Download in order"
+msgstr ""
+
+#. Russian: За сессию
+#: crates/bolttorrent_services/src/webui/assets/words.json
+msgid "This session"
 msgstr ""
 
 #. Russian: Категория…
@@ -31468,14 +31754,57 @@ msgstr ""
 msgid "Tags…"
 msgstr ""
 
-#. Russian: показано
+#. Russian: Показать все
 #: crates/bolttorrent_services/src/webui/assets/words.json
-msgid "shown"
+msgid "Show all torrents"
+msgstr ""
+
+#. Russian: Показать пароль
+#: crates/bolttorrent_services/src/webui/assets/words.json
+msgid "Show the password"
+msgstr ""
+
+#. Russian: Показать ошибки
+#: crates/bolttorrent_services/src/webui/assets/words.json
+msgid "Show the problems"
+msgstr ""
+
+#. Russian: Сохранено. Войдите с новым именем и паролем
+#: crates/bolttorrent_services/src/webui/assets/words.json
+msgid "Saved. Sign in with the new name and password"
 msgstr ""
 
 #. Russian: Войти
 #: crates/bolttorrent_services/src/webui/assets/words.json
 msgid "Sign in"
+msgstr ""
+
+#. Russian: Вход на эту страницу
+#: crates/bolttorrent_services/src/webui/assets/words.json
+msgid "Signing in to this page"
+msgstr ""
+
+#. Russian: Вы вошли на {address}
+#: crates/bolttorrent_services/src/webui/assets/words.json
+#, python-brace-format
+msgid "Signed in at {address}"
+msgstr ""
+
+#. Russian: Входим…
+#: crates/bolttorrent_services/src/webui/assets/words.json
+msgid "Signing in…"
+msgstr ""
+
+#. Russian: нужно {size}, хватит
+#: crates/bolttorrent_services/src/webui/assets/words.json
+#, python-brace-format
+msgid "{size} needed, enough"
+msgstr ""
+
+#. Russian: осталось {size}
+#: crates/bolttorrent_services/src/webui/assets/words.json
+#, python-brace-format
+msgid "{size} to go"
 msgstr ""
 
 #. Russian: Не загружать
@@ -31488,19 +31817,14 @@ msgstr ""
 msgid "Skip the file check"
 msgstr ""
 
-#. Russian: Запустить
+#. Russian: не качать
 #: crates/bolttorrent_services/src/webui/assets/words.json
-msgid "Start"
+msgid "not downloaded"
 msgstr ""
 
-#. Russian: Добавлять новые торренты остановленными
+#. Russian: Это устройство
 #: crates/bolttorrent_services/src/webui/assets/words.json
-msgid "Add new torrents stopped"
-msgstr ""
-
-#. Russian: Добавить остановленными
-#: crates/bolttorrent_services/src/webui/assets/words.json
-msgid "Add stopped"
+msgid "This device"
 msgstr ""
 
 #. Russian: Уровень
@@ -31508,19 +31832,50 @@ msgstr ""
 msgid "Tier"
 msgstr ""
 
-#. Russian: Предел отдачи, КБ/с (0 — без предела)
+#. Russian: Торренты на {address}
 #: crates/bolttorrent_services/src/webui/assets/words.json
-msgid "Upload limit, KiB/s (0 = none)"
+#, python-brace-format
+msgid "Torrents on {address}"
 msgstr ""
 
-#. Russian: Проброс порта (UPnP / NAT-PMP)
+#. Russian: Не отвечает
 #: crates/bolttorrent_services/src/webui/assets/words.json
-msgid "Port forwarding (UPnP / NAT-PMP)"
+msgid "Not answering"
+msgstr ""
+
+#. Russian: Отключён
+#: crates/bolttorrent_services/src/webui/assets/words.json
+msgid "Turned off"
+msgstr ""
+
+#. Russian: Введите число
+#: crates/bolttorrent_services/src/webui/assets/words.json
+msgid "Type a number"
+msgstr ""
+
+#. Russian: Введите пароль
+#: crates/bolttorrent_services/src/webui/assets/words.json
+msgid "Type the password"
+msgstr ""
+
+#. Russian: Открывать порт на роутере
+#: crates/bolttorrent_services/src/webui/assets/words.json
+msgid "Port forwarding"
 msgstr ""
 
 #. Russian: Адрес
 #: crates/bolttorrent_services/src/webui/assets/words.json
 msgid "URL"
+msgstr ""
+
+#. Russian: Те же торренты, другая раскладка
+#: crates/bolttorrent_services/src/webui/assets/words.json
+msgid "The same torrents, laid out in another way"
+msgstr ""
+
+#. Russian: Классика или Табло
+#: crates/bolttorrent_services/src/webui/assets/words.json
+msgid "Classic or Tablo"
 msgstr ""
 
 #. Russian: Неверное имя или пароль
