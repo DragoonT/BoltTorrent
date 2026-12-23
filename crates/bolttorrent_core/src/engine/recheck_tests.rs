@@ -108,3 +108,38 @@ async fn a_download_that_looks_on_the_disk_first_takes_no_place() {
     drop((handle, session));
     w.close().await;
 }
+
+/// A small file that lies in one piece with a file left out has no piece of its own. Marked complete it is
+/// whole all the same, whether the other one is there or not.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_file_without_a_piece_of_its_own_is_marked_complete() {
+    for has_b in [false, true] {
+        let mut w = World::new(PACK).await;
+        w.sh().edit_seed(&w.hash, |s| {
+            s.only_files = Some(vec![0]);
+            s.finished_unix = None;
+            Ok(())
+        })
+        .unwrap();
+        w.close().await;
+        let id = Id20::from_str(&w.hash).unwrap();
+        let map = w.root().join("state/session-intake").join(format!("{id:?}.bitv"));
+        fs::write(&map, [0]).unwrap();
+        let _ = fs::remove_file(map.with_extension("border"));
+        if !has_b {
+            fs::remove_file(w.home().join("b.bin")).unwrap();
+        }
+        w.open().await;
+        w.sh().session(Kind::Intake).unwrap().hold_quiet_reads(true);
+        assert!(!w.settle().await.stats().finished);
+        let marked = w.engine().mark_complete(vec![w.hash.clone()], true).await.unwrap();
+        assert!(marked.failed.is_empty(), "{:?}", marked.failed);
+        assert!(w.settle().await.stats().finished);
+        assert_eq!(w.have().await, [false; 4]);
+        w.sh().session(Kind::Intake).unwrap().hold_quiet_reads(false);
+        w.have_in_time(&[has_b, false, false, false]).await;
+        w.reopen().await;
+        assert!(w.settle().await.stats().finished);
+        w.close().await;
+    }
+}

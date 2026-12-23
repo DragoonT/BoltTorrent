@@ -357,7 +357,7 @@ impl Shared {
             had.as_deref().or(old.as_deref()),
         )?;
         ensure!(
-            said.have.iter().any(|b| *b != 0),
+            !said.says_nothing(),
             "None of its pieces lies wholly in files of their full size"
         );
         self.settle_held_move(hash, true)?;

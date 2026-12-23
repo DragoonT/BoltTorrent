@@ -79,6 +79,13 @@ pub struct HandMade {
     pub(crate) lacking: Vouched,
 }
 
+impl HandMade {
+    /// No piece of a chosen file is claimed by it, alone or with files left out.
+    pub fn says_nothing(&self) -> bool {
+        self.lacking.is_empty() && self.have.iter().all(|b| *b == 0)
+    }
+}
+
 /// The files of a torrent as a check sees them: which are chosen, and how long each is on the disk.
 pub(crate) struct LeftOut<'a> {
     pub(crate) lengths: &'a Lengths,
