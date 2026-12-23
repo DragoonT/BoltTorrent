@@ -179,6 +179,8 @@ mod trust;
 #[cfg(test)]
 mod names_tests;
 #[cfg(test)]
+mod port_tests;
+#[cfg(test)]
 mod rest_tests;
 
 pub use supervisor::RestartHold;
@@ -307,6 +309,8 @@ struct Shared {
     /// stay paused after: Air's paused ones at every start, a download rechecked while it stood
     /// paused or at its limits (issue #17, `check_queue.rs`).
     paused_checks: Mutex<HashSet<String>>,
+    /// The ports of sessions that ended, and when: ours to wait for (`Shared::build_session`).
+    ports_had: Mutex<HashMap<u16, Instant>>,
     /// A check of a torrent's files has ended, in either session: its place is free
     /// (`Shared::pass_checks_on`).
     check_ended: Arc<tokio::sync::Notify>,
@@ -534,6 +538,7 @@ impl Engine {
             asked: asked::AskedFor::default(),
             held_restarts: Mutex::new(HeldRestarts::default()),
             verified: Mutex::new(HashMap::new()),
+            ports_had: Mutex::new(HashMap::new()),
             check_first: Mutex::new(HashSet::new()),
             paused_checks: Mutex::new(HashSet::new()),
             check_ended: Arc::default(),

@@ -9,6 +9,11 @@ commit that makes the change; tools/release.ps1 gives it the version and the dat
 its cover and a link to its story (docs/releases), then the items under "###" headings. bolttorrent-sign puts the
 items into the signed update file. -->
 
+## Next
+
+- When a setting restarts the downloads or Air, they come back on the port they had. BoltTorrent could take its own port,
+  not closed yet, for another program's and switch to a random one that the router doesn't forward (#69).
+
 ## 2.8.0 — 2026-12-23
 
 ![BoltTorrent 2.8: at home everywhere](docs/media/releases/2.8.0/cover.png)

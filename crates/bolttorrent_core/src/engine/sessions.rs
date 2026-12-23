@@ -21,6 +21,10 @@ pub(super) const DHT_BOOTSTRAP: [&str; 4] = [
     "router.utorrent.com:6881",
 ];
 
+/// How long a session waits for the port that one of ours has just had. It closes within a second as
+/// a rule, on a busy computer later; another port is one the router does not forward (issue #69).
+const OWN_PORT_PATIENCE: Duration = Duration::from_secs(10);
+
 /// Intake's DHT, uTP, LSD and UPnP as they apply. While a proxy is set all four are off: they
 /// use UDP or the local network directly, around the proxy. The saved switches stay as they
 /// are and apply again once the proxy is gone.
@@ -218,11 +222,22 @@ impl Shared {
         let wanted = if fixed != 0 { Some(fixed) } else { remembered };
         let ip = port_probe_ip(kind, ipv4);
         if let Some(port) = wanted {
-            // Check UDP even when uTP is off so enabling it later can keep this port.
-            let available = probe_listen_port(SocketAddr::new(ip, port), fixed == 0);
-            let result = match available {
-                Ok(()) => self.open_session(options(port)).await,
-                Err(e) => Err(e.into()),
+            let ours_until = self.ports_had.lock().get(&port).map(|ended| *ended + OWN_PORT_PATIENCE);
+            let result = loop {
+                // Check UDP even when uTP is off so enabling it later can keep this port.
+                let available = probe_listen_port(SocketAddr::new(ip, port), fixed == 0);
+                let result = match available {
+                    Ok(()) => self.open_session(options(port)).await,
+                    Err(e) => Err(e.into()),
+                };
+                let waits = ours_until.is_some_and(|t| Instant::now() < t) && !self.shutdown.is_cancelled();
+                match result {
+                    Err(e) if waits && port_unavailable(&e) => {
+                        tracing::debug!("{label} {port} is not free yet: {e:#}");
+                        tokio::time::sleep(Duration::from_millis(100)).await;
+                    }
+                    result => break result,
+                }
             };
             match result {
                 Ok(session) => return Ok((session, None)),

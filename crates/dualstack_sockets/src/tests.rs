@@ -462,7 +462,6 @@ async fn test_tcp_from_fd_wrong_socket() {
 
 /// A VPN that comes back finds Air's port held by the connections that just ended: it is still
 /// Air's, and not free while somebody listens on it.
-#[cfg(target_os = "linux")]
 #[test]
 fn a_port_is_free_as_soon_as_nobody_listens_on_it() {
     use std::io::Read as _;
@@ -477,6 +476,12 @@ fn a_port_is_free_as_soon_as_nobody_listens_on_it() {
     drop(client);
     drop(listener);
     crate::socket::probe_listen_port(addr, true).unwrap();
+    // Issue #69: from every address too, where the downloads listen, unless somebody has one.
+    let anywhere = SocketAddr::from((Ipv6Addr::UNSPECIFIED, addr.port()));
+    crate::socket::probe_listen_port(anywhere, true).unwrap();
+    let _other = std::net::TcpListener::bind(addr).unwrap();
+    assert!(crate::socket::probe_listen_port(addr, true).is_err(), "another program came");
+    assert!(crate::socket::probe_listen_port(anywhere, true).is_err());
 }
 
 /// Whoever knocks at a held port hears nothing, where the kernel would have refused him; what

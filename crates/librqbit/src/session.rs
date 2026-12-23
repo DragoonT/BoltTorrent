@@ -1741,6 +1741,7 @@ impl Session {
             }
         }
         self.cancellation_token.cancel();
+        self.connector.let_go_of_the_port();
         let saved = tokio::time::timeout(Duration::from_secs(10), self.bitv_factory.finish_flushing());
         // this sucks, but hopefully will be enough
         let (saved, ()) = tokio::join!(saved, tokio::time::sleep(Duration::from_secs(1)));

@@ -1,6 +1,7 @@
 use std::{net::SocketAddr, sync::Arc, time::Duration};
 
 use anyhow::{Context, bail};
+use arc_swap::ArcSwapOption;
 use librqbit_dualstack_sockets::ConnectOpts;
 use librqbit_utp::{BindDevice, UtpSocketUdp};
 use serde::Serialize;
@@ -167,7 +168,8 @@ pub(crate) struct StreamConnector {
     bound_net: Option<Arc<crate::bound_net::BoundTrackerNet>>,
     enable_tcp: bool,
     bind_device: Option<BindDevice>,
-    utp_socket: Option<Arc<librqbit_utp::UtpSocketUdp>>,
+    /// Shared with the listener. Empty once the session is over (`let_go_of_the_port`).
+    utp_socket: ArcSwapOption<librqbit_utp::UtpSocketUdp>,
     stats: ConnectStatsAtomic,
     ipv4_only: bool,
     encryption: EncryptionMode,
@@ -199,13 +201,19 @@ impl StreamConnector {
             proxy_config: config.socks_proxy_config,
             bound_net: config.bound_net,
             enable_tcp: config.enable_tcp,
-            utp_socket: config.utp_socket,
+            utp_socket: ArcSwapOption::new(config.utp_socket),
             bind_device: config.bind_device,
             stats: Default::default(),
             ipv4_only: config.ipv4_only,
             encryption: config.encryption,
             i2p: config.i2p,
         })
+    }
+
+    /// BoltTorrent (issue #69): the session is over. Whoever still has it, for a tracker that does
+    /// not answer or a list that is loading, does not keep its UDP port from the next one.
+    pub(crate) fn let_go_of_the_port(&self) {
+        self.utp_socket.store(None);
     }
 
     /// How this session's peer connections use protocol encryption (both directions).
@@ -329,10 +337,9 @@ impl StreamConnector {
         let tcp_failed_notify = tokio::sync::Notify::new();
 
         let utp_connect = async {
-            let sock = match self.utp_socket.as_ref() {
-                Some(sock) => sock,
-                None => return Ok(None),
-            };
+            if self.utp_socket.load().is_none() {
+                return Ok(None);
+            }
 
             // Give TCP priority as it's more mature and simpler.
             if self.enable_tcp {
@@ -343,6 +350,8 @@ impl StreamConnector {
                 }
             }
 
+            // Not kept while TCP is tried: see `let_go_of_the_port`.
+            let Some(sock) = self.utp_socket.load_full() else { return Ok(None) };
             let conn = self
                 .with_stat(ConnectionKind::Utp, addr.is_ipv6(), sock.connect(addr))
                 .await?;

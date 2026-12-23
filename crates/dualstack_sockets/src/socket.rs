@@ -15,17 +15,19 @@ use crate::{
 
 /// Tests whether a listener can take this port. An IPv6 wildcard also covers IPv4.
 pub fn probe_listen_port(addr: SocketAddr, udp: bool) -> io::Result<()> {
-    let bind = |ty, protocol| -> io::Result<Socket> {
+    let bind = |addr: SocketAddr, ty, protocol, over_ended: bool| -> io::Result<Socket> {
         let socket = Socket::new(Domain::for_address(addr), ty, Some(protocol))?;
         if addr.ip() == Ipv6Addr::UNSPECIFIED {
             socket.set_only_v6(false)?;
         }
-        // Linux keeps a port for a minute after its connections are over. The listener takes it all
-        // the same, and so does this look; one that somebody listens on is refused to both.
-        #[cfg(target_os = "linux")]
-        if ty == socket2::Type::STREAM {
+        // Linux and macOS keep a port for a while after its connections are over. The listener takes
+        // it all the same, and so does this look.
+        #[cfg(unix)]
+        if over_ended {
             socket.set_reuse_address(true)?;
         }
+        #[cfg(windows)]
+        let _ = over_ended;
         #[cfg(windows)]
         {
             use std::os::windows::io::AsRawSocket;
@@ -50,12 +52,43 @@ pub fn probe_listen_port(addr: SocketAddr, udp: bool) -> io::Result<()> {
         socket.bind(&addr.into())?;
         Ok(socket)
     };
-    let tcp = bind(socket2::Type::STREAM, socket2::Protocol::TCP)?;
-    tcp.listen(1)?;
+    let tcp = |addr, over_ended| bind(addr, socket2::Type::STREAM, socket2::Protocol::TCP, over_ended);
+    // One that somebody listens on is refused by Linux even so.
+    let listener = tcp(addr, cfg!(target_os = "linux"));
+    // By macOS only at the very same address: each that a listener in the way can have is asked.
+    #[cfg(target_os = "macos")]
+    let listener = match listener {
+        Err(e) if e.kind() == io::ErrorKind::AddrInUse => {
+            for ip in addresses_in_the_way(addr.ip()) {
+                match tcp(SocketAddr::new(ip, addr.port()), true) {
+                    Err(e) if e.kind() == io::ErrorKind::AddrInUse => return Err(e),
+                    _ => {}
+                }
+            }
+            tcp(addr, true)
+        }
+        other => other,
+    };
+    listener?.listen(1)?;
     if udp {
-        bind(socket2::Type::DGRAM, socket2::Protocol::UDP)?;
+        bind(addr, socket2::Type::DGRAM, socket2::Protocol::UDP, false)?;
     }
     Ok(())
+}
+
+/// Where a listener would take connections from one at `ip`: everywhere at once and, when `ip`
+/// is that itself, at any address of this computer.
+#[cfg(target_os = "macos")]
+fn addresses_in_the_way(ip: IpAddr) -> Vec<IpAddr> {
+    let mut all: Vec<IpAddr> = vec![Ipv4Addr::UNSPECIFIED.into(), Ipv6Addr::UNSPECIFIED.into()];
+    if ip.is_unspecified() {
+        all.extend([IpAddr::from(Ipv4Addr::LOCALHOST), Ipv6Addr::LOCALHOST.into()]);
+        let adapters = crate::bind_device::list_adapters().unwrap_or_default();
+        // One of the link alone (fe80::) needs its adapter named, and nobody listens there only.
+        let own = adapters.into_iter().flat_map(|a| a.ipv4.into_iter().map(IpAddr::V4).chain(a.ipv6.into_iter().map(IpAddr::V6)));
+        all.extend(own.filter(|ip| !matches!(ip, IpAddr::V6(v6) if v6.is_unicast_link_local())));
+    }
+    all
 }
 
 #[derive(Clone, Copy, Debug)]

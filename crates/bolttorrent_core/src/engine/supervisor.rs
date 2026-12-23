@@ -310,6 +310,9 @@ impl Shared {
             self.collect(kind, &session);
             self.publish();
             session.stop().await;
+            if let Some(addr) = session.listen_addr() {
+                self.ports_had.lock().insert(addr.port(), Instant::now());
+            }
             self.collect(kind, &session);
             self.reset_observations(kind);
         }
