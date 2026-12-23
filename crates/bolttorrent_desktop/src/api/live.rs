@@ -1172,6 +1172,7 @@ fn convert_snapshot(
             private_address: s.air_reach.private_address,
             up_since_unix: s.air_reach.up_since_unix,
             hours: s.air_reach.hours,
+            answers_past: s.air_reach.answers_past,
         },
         intake_reach: s.intake_reach,
         torrents,

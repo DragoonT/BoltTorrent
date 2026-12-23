@@ -68,6 +68,8 @@ pub enum Act {
         all: bool,
     },
     AskAgain(Vec<String>),
+    /// A command for the terminal, to the clipboard.
+    CopyCommand(String),
 }
 
 /// A sentence of a check with its own buttons.
@@ -514,6 +516,17 @@ fn verdict(f: &Facts) -> Verdict {
             .to_owned(),
         );
     }
+    if s.air_reach.answers_past {
+        return say(
+            Level::Amber,
+            L("Air seeds, but one rule is missing", "Эфир раздаёт, но не хватает одного правила").to_owned(),
+            L(
+                "The system's own answers to peers leave past the VPN. “Kill switch” below says how to mend it.",
+                "Собственные ответы системы пирам уходят мимо VPN. Как это исправить, написано ниже, в «Защите».",
+            )
+            .to_owned(),
+        );
+    }
     let n = s.air_reach.incoming;
     say(
         Level::Calm,
@@ -612,13 +625,45 @@ fn protection(f: &Facts) -> Check {
         };
         format!("{}{stop}{end}", tell(&day), stop = crate::i18n::stop())
     };
+    let mut parts = plain(text);
+    let missing = missing_rule(&f.i.s.link).filter(|_| f.i.s.air_reach.answers_past);
+    let (state, value) = match &missing {
+        Some(_) => (State::Warn, L("a rule is missing", "не хватает правила").to_owned()),
+        None => (State::Ok, value),
+    };
+    parts.extend(missing);
     Check {
         key: "protection",
-        state: State::Ok,
+        state,
         title: L("Kill switch", "Защита"),
         value,
-        parts: plain(text),
+        parts,
     }
+}
+
+/// Air's packets are tied to the adapter, the kernel's own are not: a VPN that is not the
+/// computer's way out needs a rule for them (docs/VPN.md, «Only Air through the VPN»).
+fn missing_rule(link: &Link) -> Option<Part> {
+    let Link::Up { adapter, address, .. } = link else { return None };
+    let ip = address.split(',').map(str::trim).find(|ip| ip.parse::<std::net::Ipv4Addr>().is_ok())?;
+    let text = L(
+        "When a peer knocks at a closed port, Linux turns it away by itself, and that answer leaves over your ordinary connection: your provider sees the peer's address. A rule sends it through the VPN. Copy the command and run it in a terminal; it holds until the VPN connects again. How to keep it for good is in docs/VPN.md, “Only Air through the VPN”",
+        "Когда пир стучится в закрытый порт, Linux сам отвечает отказом, и этот ответ уходит через обычное подключение: провайдер видит адрес пира. Правило отправит его через VPN. Скопируйте команду и выполните её в терминале; она действует до следующего подключения VPN. Как оставить её навсегда, написано в docs/VPN.md, раздел «Only Air through the VPN»",
+    );
+    Some(Part {
+        text: text.to_owned(),
+        // A name goes into the command only when a shell reads nothing in it.
+        acts: adapter
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || "._-".contains(c))
+            .then(|| Act::CopyCommand(rule_command(adapter, ip)))
+            .into_iter()
+            .collect(),
+    })
+}
+
+fn rule_command(adapter: &str, ip: &str) -> String {
+    format!("sudo sh -c 'ip route replace default dev {adapter} table 51820 && ip rule add from {ip} table 51820'")
 }
 
 /// «Адаптер пропадал в 03:02 на 6 мин и в 11:19 на 40 с, в 14:33 сменил адрес».
@@ -1275,6 +1320,27 @@ mod tests {
         assert_eq!(check(&h, "adapter").state, State::Bad);
         assert_eq!(check(&h, "port").state, State::Idle);
         crate::i18n::set_lang(Lang::En);
+    }
+
+    /// The system's own answers go past the VPN: the health says so, and hands over the cure.
+    #[test]
+    fn a_missing_rule_is_said_with_its_command() {
+        let mut s = snap();
+        s.air_reach.incoming = 3;
+        s.link = Link::Up {
+            adapter: "wg0".into(),
+            address: "10.2.0.2, fd00:2::2".into(),
+            listen_port: Some(51413),
+        };
+        assert_eq!(health(&s, &[]).verdict.level, Level::Calm);
+        assert_eq!(check(&health(&s, &[]), "protection").state, State::Ok);
+        s.air_reach.answers_past = true;
+        let h = health(&s, &[]);
+        assert_eq!(h.verdict.level, Level::Amber);
+        let c = check(&h, "protection");
+        assert_eq!((c.state, c.parts.len()), (State::Warn, 2));
+        let cure = "sudo sh -c 'ip route replace default dev wg0 table 51820 && ip rule add from 10.2.0.2 table 51820'";
+        assert_eq!(c.parts[1].acts, [Act::CopyCommand(cure.into())]);
     }
 
     #[test]

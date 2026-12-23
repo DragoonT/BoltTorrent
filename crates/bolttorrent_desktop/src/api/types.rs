@@ -501,6 +501,9 @@ pub struct AirReach {
     /// The last 24 clock hours, oldest first; the last is the current one so far. None: before
     /// BoltTorrent counted them.
     pub hours: [Option<AirHour>; 24],
+    /// What the system answers by itself from the adapter's address leaves past the adapter
+    /// (`bolttorrent_core::AirReach`).
+    pub answers_past: bool,
 }
 
 /// Who connected in during a clock hour, and how long Air's session ran in it.

@@ -43,6 +43,8 @@ items into the signed update file. -->
   [Seeding through a VPN](docs/VPN.md#on-linux).
 - On Linux the list of network adapters says which ones are VPNs, whatever they are called: `proton0` and `office` as well as
   `wg0`. The networks Docker makes for its containers stay out of it.
+- On Linux, when only Air uses the VPN, one rule is needed so that the system's own answers to peers go through it too. **Air
+  health** says when the rule is missing and has the command that adds it.
 - On Linux BoltTorrent knows your other drives: while one is not connected, its torrents wait for it instead of saying
   that their files are gone. Deleted files go to the Trash of their own drive; where there is none, nothing is deleted
   and you are told.
