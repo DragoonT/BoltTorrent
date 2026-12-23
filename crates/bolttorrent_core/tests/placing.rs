@@ -537,7 +537,7 @@ async fn a_category_comes_back_with_its_torrents_and_takes_a_new_name() {
 async fn the_pieces_qbittorrent_has_come_over_and_stay() {
     use bolttorrent_core::{
         adding::Carried,
-        qb_import::{self, GlobalLimits},
+        qb_import,
     };
     use librqbit::{CreateTorrentOptions, create_torrent, spawn_utils::BlockingSpawner};
     init_logs();
@@ -584,7 +584,7 @@ async fn the_pieces_qbittorrent_has_come_over_and_stay() {
     let file = write_torrent(tmp.path(), &release);
     let request = || bolttorrent_core::AddRequest {
         source: Source::File(file.clone()),
-        ..qb_import::read(&backup, &hash, GlobalLimits::default()).unwrap().request
+        ..qb_import::read(&backup, &hash).unwrap().request
     };
     write_resume(&[0xef]);
 
@@ -687,7 +687,7 @@ async fn the_pieces_qbittorrent_has_come_over_and_stay() {
 /// full check, no second "download complete", its counters and dates kept (`qb_import`).
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_torrent_of_qbittorrent_goes_on_from_its_files() {
-    use bolttorrent_core::qb_import::{self, GlobalLimits};
+    use bolttorrent_core::qb_import;
     init_logs();
     let tmp = tempfile::tempdir().unwrap();
     let tracker = FakeTracker::start().await;
@@ -713,10 +713,13 @@ async fn a_torrent_of_qbittorrent_goes_on_from_its_files() {
     );
     std::fs::write(backup.join(format!("{hash}.fastresume")), resume).unwrap();
     assert_eq!(qb_import::list(&backup).unwrap(), std::slice::from_ref(&hash));
-    let found = qb_import::read(&backup, &hash, GlobalLimits::default()).unwrap();
+    let found = qb_import::read(&backup, &hash).unwrap();
     assert!(!found.files_lost());
 
     let engine = start(&test_config(tmp.path())).await;
+    // It gave twice its size, and qBittorrent has no limits: with the ones of a new install in
+    // Settings it would stop at once.
+    engine.take_share_limits(qb_import::GlobalLimits::default()).await.unwrap();
     let file = write_torrent(tmp.path(), &release);
     let request = bolttorrent_core::AddRequest {
         source: Source::File(file.clone()),
@@ -733,7 +736,8 @@ async fn a_torrent_of_qbittorrent_goes_on_from_its_files() {
     assert_eq!(r.root.as_deref(), Some("My show"), "the folder renamed there is its own");
     assert_eq!(r.uploaded_bytes, 4_008_000);
     assert_eq!((r.added_unix, r.finished_unix), (1_700_000_000, Some(1_700_000_100)));
-    assert_eq!(r.ratio_limit, None, "it followed qBittorrent's global limits: none");
+    assert_eq!(r.share, bolttorrent_core::SeedLimits::default(), "nothing of its own");
+    assert_eq!(r.ratio_limit, None, "it follows Settings, which have qBittorrent's: none");
     let kinds: Vec<EventKind> = engine.events().iter().map(|e| e.kind).collect();
     assert!(
         !kinds.contains(&EventKind::DownloadDone) && !kinds.contains(&EventKind::FirstCopy),
@@ -756,7 +760,7 @@ async fn a_torrent_of_qbittorrent_goes_on_from_its_files() {
     // starting it downloads nothing. With the files back it seeds.
     let away = release.parent.join("Elsewhere");
     std::fs::rename(&show, &away).unwrap();
-    let found = qb_import::read(&backup, &hash, GlobalLimits::default()).unwrap();
+    let found = qb_import::read(&backup, &hash).unwrap();
     assert!(found.files_lost());
     let request = bolttorrent_core::AddRequest {
         source: Source::File(file),

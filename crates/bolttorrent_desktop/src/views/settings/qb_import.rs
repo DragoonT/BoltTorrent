@@ -4,18 +4,26 @@
 //! stopped is asked by the two buttons, because Intake's network may be another one than
 //! qBittorrent's was. Torrents that came over without their files are listed under the row,
 //! each with the way to the folder they are in now (issue #14).
+//!
+//! A torrent on "Default" there follows Settings here (issue #67). Where qBittorrent's global share
+//! limits are others than the ones of Settings, a tick over the buttons takes them over, with both
+//! named. It is a tick and no switch: nothing changes before a button is pressed.
 
 use std::{collections::BTreeSet, time::Duration};
 
 use gpui_kit::{
-    AnyElement, AsyncApp, Context, IntoElement as _, ParentElement as _,
+    AnyElement, AsyncApp, Context, InteractiveElement as _, IntoElement as _, ParentElement as _,
     StatefulInteractiveElement as _, Styled as _, WeakEntity, div, px,
 };
 
-use super::{SettingsView, ui};
-use crate::theme::Words as _;
+use super::{
+    SettingsView,
+    category_rules::{action_word, ratio_shown},
+    defaults, ui,
+};
+use crate::theme::{KeyStop as _, Words as _};
 use crate::{
-    api::{QbImported, QbLook, QbLost},
+    api::{GlobalLimits, QbImported, QbLook, QbLost, QbTake},
     i18n::{L, Lf, count},
     model::{QB_ROW, SettingsSection, ToastTone},
     theme::{self, Palette},
@@ -37,6 +45,73 @@ pub struct Page {
     progress: Option<(usize, usize)>,
     /// The last import of this window; the row stays to say how it went.
     done: Option<QbImported>,
+    /// The tick of its share limits as it was pressed; None: as `takes_limits` says.
+    limits: Option<bool>,
+}
+
+/// What would change in Settings (`ours`) with qBittorrent's global share limits: a line for each,
+/// both values named. `theirs`: as they come over (`GlobalLimits::beside`); `removed`: qBittorrent
+/// removes torrents at the limit, which does not.
+fn limits_apart(theirs: GlobalLimits, ours: GlobalLimits, removed: bool) -> Vec<String> {
+    let none = || L("none", "нет").to_owned();
+    let ratio = |r: Option<f32>| r.map_or_else(none, |r| format!("{}×", ratio_shown(r)));
+    let time = |m: Option<u32>| m.map_or_else(none, |m| crate::format::duration(u64::from(m) * 60));
+    let mut out = Vec::new();
+    if theirs.ratio != ours.ratio {
+        out.push(Lf!(
+            "Ratio limit: {theirs} in qBittorrent, {ours} here",
+            "Предел рейтинга: в\u{a0}qBittorrent {theirs}, здесь {ours}",
+            theirs = ratio(theirs.ratio),
+            ours = ratio(ours.ratio),
+        ));
+    }
+    if theirs.seed_mins != ours.seed_mins {
+        out.push(Lf!(
+            "Seeding time limit: {theirs} in qBittorrent, {ours} here",
+            "Предел времени раздачи: в\u{a0}qBittorrent {theirs}, здесь {ours}",
+            theirs = time(theirs.seed_mins),
+            ours = time(ours.seed_mins),
+        ));
+    }
+    if theirs.inactive_mins != ours.inactive_mins {
+        out.push(Lf!(
+            "Inactive seeding time limit: {theirs} in qBittorrent, {ours} here",
+            "Предел раздачи без отдачи: в\u{a0}qBittorrent {theirs}, здесь {ours}",
+            theirs = time(theirs.inactive_mins),
+            ours = time(ours.inactive_mins),
+        ));
+    }
+    if theirs.action != ours.action {
+        let ours = action_word(ours.action).to_lowercase();
+        out.push(if removed {
+            Lf!(
+                "When a limit is reached: {ours} here. qBittorrent removes the torrent, and that would become “stop”",
+                "Когда предел достигнут: здесь {ours}. qBittorrent удаляет раздачу, а\u{a0}вместо этого она будет останавливаться",
+            )
+        } else {
+            Lf!(
+                "When a limit is reached: {theirs} in qBittorrent, {ours} here",
+                "Когда предел достигнут: в\u{a0}qBittorrent {theirs}, здесь {ours}",
+                theirs = action_word(theirs.action).to_lowercase(),
+            )
+        });
+    }
+    if theirs.match_all != ours.match_all {
+        out.push(if theirs.match_all {
+            L(
+                "Limits that must be reached: all in qBittorrent, any one here",
+                "Какие пределы нужны: в\u{a0}qBittorrent все, здесь любой",
+            )
+            .to_owned()
+        } else {
+            L(
+                "Limits that must be reached: any one in qBittorrent, all here",
+                "Какие пределы нужны: в\u{a0}qBittorrent любой, здесь все",
+            )
+            .to_owned()
+        });
+    }
+    out
 }
 
 fn torrents(n: usize) -> String {
@@ -101,7 +176,21 @@ fn outcome(r: &QbImported) -> String {
             kept_manual = r.kept_manual,
         ));
     }
+    if r.limits_taken {
+        parts.push(L(
+            "Settings have its share limits now",
+            "его пределы раздачи теперь в\u{a0}настройках",
+        )
+        .to_owned());
+    }
     // Issue #27: nothing is removed by surprise after the move.
+    if r.stopped_removals > 0 {
+        parts.push(Lf!(
+            "{n} past the share limit here, stopped instead of being removed",
+            "уже за\u{a0}здешним пределом раздачи: {n}, они остановлены, а\u{a0}не\u{a0}удалены",
+            n = r.stopped_removals,
+        ));
+    }
     if !r.stopped_category_removals.is_empty() {
         let names = category_names(&r.stopped_category_removals);
         parts.push(Lf!(
@@ -171,14 +260,53 @@ impl SettingsView {
         .detach();
     }
 
+    /// qBittorrent's global share limits as they would be in Settings, and what they would change
+    /// there; None where they change nothing.
+    fn qb_limits(&self, cx: &Context<Self>) -> Option<(GlobalLimits, Vec<String>)> {
+        let theirs = self.qb.look.as_ref()?.limits?;
+        let ours = self.engine(cx)?.share_globals();
+        let new = theirs.beside(ours.action);
+        let apart = limits_apart(new, ours, theirs.action.removes());
+        (!apart.is_empty()).then_some((new, apart))
+    }
+
+    /// Whether the tick of the share limits is on. Until it is pressed: where the limits of Settings
+    /// are still the ones of a new install, so nobody chose them, and the torrents go on by the
+    /// limits they had. Limits set here are not replaced unless asked for.
+    fn takes_limits(&self, cx: &Context<Self>) -> bool {
+        self.qb.limits.unwrap_or_else(|| {
+            let as_installed = GlobalLimits::of(defaults::engine());
+            self.engine(cx).is_some_and(|s| s.share_globals() == as_installed)
+        })
+    }
+
     fn qb_start(&mut self, stopped: bool, cx: &mut Context<Self>) {
+        let limits = self.qb_limits(cx).filter(|_| self.takes_limits(cx)).map(|(new, _)| new);
+        let Some(new) = limits else {
+            return self.qb_go(QbTake { stopped, limits: false }, cx);
+        };
+        let Some(next) = self.share_try(cx, |t| {
+            (t.ratio, t.seed_time_mins) = (new.ratio, new.seed_mins);
+            t.share.inactive_mins = new.inactive_mins;
+            t.share.action = new.action;
+            t.share.match_all = new.match_all;
+        }) else {
+            return;
+        };
+        // They hold for the downloads that are here already too.
+        self.ask_removals(next, cx, move |this, cx| {
+            this.qb_go(QbTake { stopped, limits: true }, cx)
+        });
+    }
+
+    fn qb_go(&mut self, take: QbTake, cx: &mut Context<Self>) {
         if self.qb.busy {
             return;
         }
         self.qb.busy = true;
         self.qb.done = None;
         let backend = self.model.read(cx).backend();
-        let call = backend.qb_import(stopped);
+        let call = backend.qb_import(take);
         let import = self.model.update(cx, |m, cx| {
             m.act(
                 L(
@@ -288,7 +416,7 @@ impl SettingsView {
                     )
                 })
             };
-            row = row.hint(found).warn(warn);
+            row = row.hint(found).warn(warn).below_all(self.qb_limits_tick(p, cx));
             let ready = !look.open;
             let mut go = ui::button_if(
                 "set-qb-go",
@@ -329,9 +457,61 @@ impl SettingsView {
         }
         let lost = done.map(|d| self.still_lost(&d.lost, cx)).unwrap_or_default();
         if !busy && !lost.is_empty() {
-            row = row.below(self.qb_lost(&lost, p, cx));
+            let limits = (look.fresh > 0 && !look.database).then(|| self.qb_limits_tick(p, cx)).flatten();
+            row = row.below(div().col().child(self.qb_lost(&lost, p, cx)).children(limits));
         }
         Some(row)
+    }
+
+    /// The tick that takes qBittorrent's global share limits into Settings, where they differ.
+    fn qb_limits_tick(&self, p: &Palette, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let (_, apart) = self.qb_limits(cx)?;
+        let on = self.takes_limits(cx);
+        let then = if on {
+            L(
+                "They will hold for every torrent without limits of its own, those already here too.",
+                "Они будут действовать для всех раздач без своих пределов, и\u{a0}для тех, что уже здесь.",
+            )
+        } else {
+            L(
+                "Settings stay as they are, and the torrents that have no limits of their own in qBittorrent follow them.",
+                "Настройки останутся прежними, и\u{a0}раздачи, у\u{a0}которых в\u{a0}qBittorrent нет своих пределов, будут следовать им.",
+            )
+        };
+        let lines = apart.into_iter().map(|line| div().text_color(p.text_2).child(line));
+        let tick = div()
+            .id("set-qb-limits")
+            .debug_selector(|| "set-qb-limits".into())
+            .mt(px(10.))
+            .flex()
+            .items_start()
+            .gap(px(10.))
+            .cursor_pointer()
+            .key_stop()
+            .on_click(cx.listener(move |this, _, _, cx| {
+                this.qb.limits = Some(!on);
+                cx.notify();
+            }))
+            .child(ui::check_square(on, p))
+            .child(
+                div()
+                    .rest()
+                    .col()
+                    .gap(px(2.))
+                    .text(12., 16.)
+                    .child(
+                        div()
+                            .text(13.5, 18.)
+                            .text_color(p.text)
+                            .child(L(
+                                "Take qBittorrent's share limits into Settings",
+                                "Взять пределы раздачи из\u{a0}qBittorrent в\u{a0}настройки",
+                            )),
+                    )
+                    .children(lines)
+                    .child(div().text_color(p.text_3).child(then)),
+            );
+        Some(tick.into_any_element())
     }
 
     /// The torrents of the last import that still have their files where qBittorrent had them
@@ -424,7 +604,44 @@ impl SettingsView {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::i18n::{Lang, set_lang};
+    use crate::{
+        api::ShareAction,
+        i18n::{Lang, set_lang},
+    };
+
+    /// Issue #67: each limit that would change in Settings is named with both values, and no other.
+    #[test]
+    fn the_limits_that_differ_are_named_with_both_values() {
+        let _g = crate::i18n::TEST_LOCK.lock();
+        set_lang(Lang::En);
+        let ours = GlobalLimits { ratio: Some(2.), ..GlobalLimits::default() };
+        assert!(limits_apart(ours, ours, false).is_empty());
+        let theirs = GlobalLimits { action: ShareAction::SuperSeed, ..GlobalLimits::default() };
+        assert_eq!(
+            limits_apart(theirs, ours, false),
+            [
+                "Ratio limit: none in qBittorrent, 2.0× here",
+                "When a limit is reached: super seed in qBittorrent, stop here",
+            ]
+        );
+        let all = GlobalLimits {
+            ratio: Some(1.25),
+            seed_mins: Some(10_080),
+            inactive_mins: Some(30),
+            action: ShareAction::Stop,
+            match_all: true,
+        };
+        assert_eq!(limits_apart(all, ours, false).len(), 4);
+        // It removes there, which does not come over.
+        let here = GlobalLimits { action: ShareAction::SuperSeed, ..all };
+        let said = limits_apart(all, here, true);
+        assert!(said.len() == 1 && said[0].contains("would become “stop”"), "{said:?}");
+        set_lang(Lang::Ru);
+        let said = limits_apart(all, ours, false);
+        assert_eq!(said[0], "Предел рейтинга: в\u{a0}qBittorrent 1,25×, здесь 2,0×");
+        assert!(said[1].ends_with("7\u{a0}дн, здесь нет"), "{said:?}");
+        set_lang(Lang::En);
+    }
 
     #[test]
     fn the_summary_names_only_the_rules_left_behind_in_both_languages() {

@@ -10,7 +10,7 @@ use std::{
 
 use bolttorrent_core::{
     AddRequest, Engine, EventKind, Source,
-    qb_import::{self, GlobalLimits},
+    qb_import,
 };
 use common::{
     pack::{PIECE, Pack, Peer, seeding, started},
@@ -73,7 +73,7 @@ impl Qb {
 
     fn request(&self) -> AddRequest {
         let found =
-            qb_import::read(&self.backup, &self.pack.hash, GlobalLimits::default()).unwrap();
+            qb_import::read(&self.backup, &self.pack.hash).unwrap();
         assert!(!found.files_lost());
         AddRequest { source: Source::File(self.pack.torrent.clone()), ..found.request }
     }

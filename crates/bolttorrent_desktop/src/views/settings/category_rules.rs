@@ -66,7 +66,7 @@ pub(super) fn ratio_typed(s: &str) -> Option<f32> {
 }
 
 /// A ratio as the box shows it: with its decimals, a comma in Russian.
-fn ratio_shown(r: f32) -> String {
+pub(super) fn ratio_shown(r: f32) -> String {
     let s = r.to_string();
     decimal(if s.contains('.') { s } else { format!("{r:.1}") })
 }
@@ -149,7 +149,7 @@ fn box_text(rules: &CategoryRules, b: CatBox) -> String {
     }
 }
 
-fn action_word(a: ShareAction) -> &'static str {
+pub(super) fn action_word(a: ShareAction) -> &'static str {
     match a {
         ShareAction::Stop => L("Stop", "Остановить"),
         ShareAction::Remove => L("Remove from list", "Убрать из списка"),

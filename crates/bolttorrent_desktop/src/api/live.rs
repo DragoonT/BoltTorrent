@@ -776,8 +776,8 @@ impl Backend for LiveBackend {
         self.services.qb_progress()
     }
 
-    fn qb_import(&self, stopped: bool) -> Call<QbImported> {
-        self.call(async move |s| s.qb_import(stopped).await)
+    fn qb_import(&self, take: QbTake) -> Call<QbImported> {
+        self.call(async move |s| s.qb_import(take).await)
     }
 
     fn backup_export(&self, to: PathBuf, parts: BackupParts, secrets: bool) -> Call<BackupMade> {

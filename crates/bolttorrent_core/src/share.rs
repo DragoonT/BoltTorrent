@@ -518,6 +518,16 @@ pub(crate) fn due_removal(
     reached(seed, selected_bytes, &limits).map(|_| limits.action)
 }
 
+/// A torrent that comes from elsewhere with its past (another client, a copy of the settings): the
+/// limits here would remove it, with its files perhaps, as soon as it is started. It stops there
+/// instead: "stop" becomes its own action.
+pub(crate) fn never_removed_on_arrival(seed: &mut Seed, selected_bytes: u64, settings: &EngineSettings) {
+    let started = Seed { pause_reason: None, ..seed.clone() };
+    if due_removal(&started, selected_bytes, settings).is_some() {
+        seed.share.action = Some(ShareAction::Stop);
+    }
+}
+
 /// For a download held stopped at its limits (`PauseReason::Ratio`): queues its removal again
 /// when its action still removes it and a limit is still reached. qBittorrent applies the
 /// action to every finished torrent at its limits, stopped ones included.

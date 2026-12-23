@@ -17,6 +17,14 @@ impl Engine {
         })
     }
 
+    /// qBittorrent's global share limits become the ones of Settings (`GlobalLimits::beside`).
+    pub fn take_share_limits(&self, limits: crate::qb_import::GlobalLimits) -> Answer<()> {
+        self.update_settings(move |settings| {
+            limits.put_into(settings);
+            Ok(())
+        })
+    }
+
     /// Rate-limit rules, upload slots, outgoing connections of finished downloads and the
     /// request cap. The running sessions take them at once.
     pub fn set_peer_rules(&self, rules: PeerRules) -> Answer<()> {

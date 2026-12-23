@@ -22,7 +22,7 @@ use serde_json::{Map, Value};
 use crate::{Services, state::AppState};
 
 /// What there is to take over.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq)]
 pub struct QbLook {
     /// Torrents in qBittorrent's list; 0 without a list.
     pub total: usize,
@@ -35,6 +35,18 @@ pub struct QbLook {
     /// The network adapter qBittorrent was bound to ("Network interface" in its Advanced
     /// options): a VPN, usually. Intake may go another way.
     pub bound: Option<String>,
+    /// Its global share limits: what "Default" means to its torrents. Here they follow Settings
+    /// (issue #67). None: its settings are not there to be read.
+    pub limits: Option<GlobalLimits>,
+}
+
+/// How the torrents are to be taken over.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct QbTake {
+    /// All of them stopped.
+    pub stopped: bool,
+    /// qBittorrent's global share limits become the ones of Settings.
+    pub limits: bool,
 }
 
 /// How the import went.
@@ -56,6 +68,11 @@ pub struct QbImported {
     /// Torrents qBittorrent managed automatically that stay in manual mode here: their category
     /// folder here is not where their files are, and automatic mode would move them.
     pub kept_manual: usize,
+    /// qBittorrent's global share limits are the ones of Settings now.
+    pub limits_taken: bool,
+    /// Torrents past the limits they follow here, whose action would have removed them at once: it
+    /// stops them.
+    pub stopped_removals: usize,
 }
 
 /// A torrent brought over stopped because its files are not where qBittorrent had them: the
@@ -142,7 +159,13 @@ impl Places {
             open,
             database: hashes.is_empty() && self.data.join("torrents.db").is_file(),
             bound: bound(&self.ini()),
+            limits: self.limits(),
         }
+    }
+
+    fn limits(&self) -> Option<GlobalLimits> {
+        let ini = self.ini();
+        (!ini.is_empty()).then(|| GlobalLimits::from_ini(&ini))
     }
 
     /// The text of `qBittorrent.ini`; empty without one.
@@ -228,14 +251,14 @@ impl Services {
     }
 
     /// Takes over every torrent of qBittorrent's that is not here yet, in the order of its
-    /// queue. `stopped` adds them all stopped.
-    pub async fn qb_import(&self, stopped: bool) -> Result<QbImported> {
+    /// queue.
+    pub async fn qb_import(&self, take: QbTake) -> Result<QbImported> {
         let places = Places::of_user().context("There is no qBittorrent on this computer")?;
         ensure!(
             !is_open(),
             "qBittorrent is open. Close it first: it saves its list when it quits"
         );
-        import(&self.state, places, stopped).await
+        import(&self.state, places, take).await
     }
 }
 
@@ -245,7 +268,7 @@ fn listed(state: &AppState) -> HashSet<String> {
     snap.torrents.iter().map(|t| t.info_hash.clone()).collect()
 }
 
-async fn import(state: &Arc<AppState>, places: Places, stopped: bool) -> Result<QbImported> {
+async fn import(state: &Arc<AppState>, places: Places, take: QbTake) -> Result<QbImported> {
     let _done = {
         let mut running = running().lock();
         ensure!(running.is_none(), "The import is already running");
@@ -256,10 +279,15 @@ async fn import(state: &Arc<AppState>, places: Places, stopped: bool) -> Result<
     let hashes = qb_import::list(&backup)
         .with_context(|| format!("Could not read {}", backup.display()))?;
     ensure!(!hashes.is_empty(), "qBittorrent's list is empty");
-    let limits = GlobalLimits::from_ini(&places.ini());
     let categories = places.categories();
     let have = listed(state);
     let mut out = QbImported::default();
+    // First of all: the torrents follow Settings from the moment they are here.
+    if take.limits && let Some(limits) = places.limits() {
+        state.engine.take_share_limits(limits).await?;
+        out.limits_taken = true;
+        tracing::info!("Import from qBittorrent: its share limits are in Settings now: {limits:?}");
+    }
     let todo: Vec<String> = hashes.into_iter().filter(|h| !have.contains(h)).collect();
     tracing::info!("Import from qBittorrent: {} torrent(s)", todo.len());
     for (i, hash) in todo.iter().enumerate() {
@@ -267,7 +295,7 @@ async fn import(state: &Arc<AppState>, places: Places, stopped: bool) -> Result<
         let (from, name) = (backup.clone(), hash.clone());
         // On the disk: whether its files are there, and if not, a folder beside that holds them.
         let found = tokio::task::spawn_blocking(move || {
-            qb_import::read(&from, &name, limits).map(|found| {
+            qb_import::read(&from, &name).map(|found| {
                 let lost = found.files_lost().then(|| found.beside());
                 (found, lost)
             })
@@ -281,12 +309,13 @@ async fn import(state: &Arc<AppState>, places: Places, stopped: bool) -> Result<
                     .as_deref()
                     .and_then(|n| category_options(&categories, n))
                     .map(|(_, one)| one);
-                let result = add(state, options, found, lost, stopped).await;
+                let result = add(state, options, found, lost, take.stopped).await;
                 if let Ok(one) = &result {
                     if let Some((name, made)) = &one.made {
                         out.note_category(name, made);
                     }
                     out.kept_manual += usize::from(one.kept_manual);
+                    out.stopped_removals += usize::from(one.stopped_removal);
                 }
                 (name, result.map(|one| one.added))
             }
@@ -327,6 +356,9 @@ struct AddedOne {
     made: Option<(String, qb_import::QbCategory)>,
     /// qBittorrent managed it automatically; here it stays in manual mode.
     kept_manual: bool,
+    /// The engine gave it "stop" as its own action: the one it follows here would have removed it
+    /// at once.
+    stopped_removal: bool,
 }
 
 /// `lost`: its files are not where qBittorrent had them, with the folder beside that holds
@@ -342,6 +374,7 @@ async fn add(
         added: Added::Already,
         made: None,
         kept_manual: false,
+        stopped_removal: false,
     };
     // qBittorrent files a hybrid torrent under its other hash, so its name alone does not say.
     if listed(state).contains(&found.info_hash) {
@@ -357,11 +390,6 @@ async fn add(
     if let Some(name) = found.category.clone() {
         let (name, made) = category(state, &name, options).await?;
         one.made = made.map(|m| (name.clone(), m));
-        // Its "Default" limits follow the category as it is here (made now, or there before).
-        let settings = state.engine.snapshot().settings.clone();
-        if let Some(c) = settings.categories.iter().find(|c| c.name == name) {
-            found.follow_category(&c.rules.share);
-        }
         here = Some(name);
     }
     // Automatic mode only where it leaves the files where they are: their category's folder
@@ -422,7 +450,11 @@ async fn add(
         .await
         .with_context(|| format!("Could not save {}", file.0.display()))?;
     request.source = Source::File(file.0.clone());
+    let action = request.opts.carried.as_deref().and_then(|c| c.limits.action);
     state.engine.add_request(request).await?;
+    let snap = state.engine.snapshot();
+    let here = snap.torrents.iter().find(|t| t.info_hash == found.info_hash);
+    one.stopped_removal = here.is_some_and(|t| t.share.action != action);
     one.added = lost.map_or(Added::New, Added::WithoutFiles);
     Ok(one)
 }
@@ -635,7 +667,7 @@ mod tests {
         let look = || places.look(&listed(&services.state), false);
         assert_eq!((look().total, look().fresh, look().database), (3, 3, false));
 
-        let done = import(&services.state, places.clone(), false).await.unwrap();
+        let done = import(&services.state, places.clone(), QbTake::default()).await.unwrap();
         assert_eq!((done.added, done.lost.len(), done.already), (2, 1, 0));
         // Named as the first of its torrents spells it: which one comes first is not fixed.
         let stopped: Vec<_> = done.stopped_category_removals.iter().collect();
@@ -687,7 +719,7 @@ mod tests {
         // A second time only the damaged one is left to try, and qBittorrent's files are as
         // they were.
         assert_eq!(look().fresh, 1);
-        let again = import(&services.state, places.clone(), false).await.unwrap();
+        let again = import(&services.state, places.clone(), QbTake::default()).await.unwrap();
         assert_eq!((again.added, again.failed.len()), (0, 1));
         assert!(again.stopped_category_removals.is_empty());
         assert!(again.skipped_category_download_paths.is_empty());
@@ -700,7 +732,7 @@ mod tests {
         .unwrap();
         std::fs::write(films.join("old.mkv"), b"12345").unwrap();
         put(&places, "old.mkv", &films, "Old");
-        let old = import(&services.state, places, true).await.unwrap();
+        let old = import(&services.state, places, QbTake { stopped: true, ..QbTake::default() }).await.unwrap();
         assert_eq!(old.added, 1);
         assert!(old.stopped_category_removals.is_empty());
         assert!(old.skipped_category_download_paths.is_empty());
@@ -713,6 +745,71 @@ mod tests {
             !leftovers.into_iter().any(|e| e.file_name().to_string_lossy().starts_with("import-")),
             "the temporary .torrent files are gone"
         );
+        services.shutdown().await;
+    }
+
+    /// Issue #67: "Default" there is "as in the category, as in Settings" here, though neither has a
+    /// value of its own to give at that moment. qBittorrent's global limits go into Settings only
+    /// when asked, and what is past the limits here is not removed the moment it comes.
+    #[tokio::test]
+    async fn default_limits_follow_settings_which_change_only_when_asked() {
+        use bolttorrent_core::{SeedLimits, ShareAction, ShareSettings};
+        let _one = ONE_AT_A_TIME.lock().await;
+        let tmp = tempfile::tempdir().unwrap();
+        let at = |name: &str| tmp.path().join(name);
+        let places = Places { data: at("local"), config: at("roaming") };
+        std::fs::create_dir_all(at("Films")).unwrap();
+        std::fs::create_dir_all(&places.config).unwrap();
+        let film = |name: &str| {
+            std::fs::write(at("Films").join(name), b"12345").unwrap();
+            put(&places, name, &at("Films"), "Movies")
+        };
+        assert_eq!(places.look(&HashSet::new(), false).limits, None, "no settings of it are there");
+        let ini = "[BitTorrent]\r\nSession\\GlobalMaxRatio=3\r\nSession\\ShareLimitAction=EnableSuperSeeding\r\n";
+        std::fs::write(places.config.join("qBittorrent.ini"), ini).unwrap();
+        let theirs = places.look(&HashSet::new(), false).limits.unwrap();
+        assert_eq!((theirs.ratio, theirs.action), (Some(3.), ShareAction::SuperSeed));
+
+        let config = Config { data_dir: Some(at("data")), ..Config::default() };
+        let rt = tokio::runtime::Handle::current();
+        let probe = Arc::new(SystemProbe::new(config.interface.clone()));
+        let engine = Arc::new(Engine::start_offline(config, probe, rt.clone()).unwrap());
+        let logging = crate::Logging::install("info");
+        let services = Services::new(engine, rt, &at("config.toml"), logging, crate::RunMode::Check);
+        let row = |hash: &str| {
+            let snap = services.snapshot();
+            snap.torrents.iter().find(|t| t.info_hash == hash).unwrap().clone()
+        };
+        let ours = || GlobalLimits::of(&services.snapshot().settings);
+        let before = ours();
+
+        let one = film("one.mkv");
+        let done = import(&services.state, places.clone(), QbTake::default()).await.unwrap();
+        assert_eq!((done.added, done.limits_taken, done.stopped_removals), (1, false, 0), "{done:?}");
+        assert_eq!(ours(), before);
+        assert_eq!(row(&one).share, SeedLimits::default());
+        assert_eq!(row(&one).ratio_limit, before.ratio);
+
+        let two = film("two.mkv");
+        let take = QbTake { limits: true, ..QbTake::default() };
+        let done = import(&services.state, places.clone(), take).await.unwrap();
+        assert_eq!((done.added, done.limits_taken), (1, true));
+        assert_eq!(ours(), theirs);
+        for hash in [&one, &two] {
+            assert_eq!(row(hash).share, SeedLimits::default());
+            assert_eq!((row(hash).ratio_limit, row(hash).share_action), (Some(3.), ShareAction::SuperSeed));
+        }
+
+        // It gave 9 bytes for its 5: past a ratio of 1, where Settings delete it with its file.
+        let (engine, action) = (&services.state.engine, ShareAction::RemoveWithFiles);
+        engine.set_default_ratio(Some(1.)).await.unwrap();
+        engine.keep_at_limit(vec![one, two]).await.unwrap();
+        engine.set_share_settings(ShareSettings { action, ..ShareSettings::default() }).await.unwrap();
+        let three = film("three.mkv");
+        let done = import(&services.state, places, QbTake::default()).await.unwrap();
+        assert_eq!((done.added, done.stopped_removals), (1, 1));
+        assert_eq!(row(&three).share, SeedLimits { action: Some(ShareAction::Stop), ..SeedLimits::default() });
+        assert!(at("Films").join("three.mkv").is_file());
         services.shutdown().await;
     }
 
@@ -778,7 +875,7 @@ mod tests {
         let logging = crate::Logging::install("info");
         let services = Services::new(engine, rt, &at("config.toml"), logging, crate::RunMode::Check);
 
-        let done = import(&services.state, places.clone(), false).await.unwrap();
+        let done = import(&services.state, places.clone(), QbTake::default()).await.unwrap();
         assert_eq!((done.added, done.lost.len()), (2, 2), "{done:?}");
         let lost = |hash: &str| done.lost.iter().find(|l| l.info_hash == hash).unwrap().clone();
         assert_eq!(lost(&film).folder, at("Films"));
