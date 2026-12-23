@@ -303,6 +303,8 @@ async fn airs_adapter_is_chosen_while_running_and_kept() {
     assert!(engine.set_air_adapter(Some("  ".to_owned())).await.is_err());
 
     engine.set_air_adapter(Some(loopback.clone())).await.unwrap();
+    // None of them came back: each time another one was chosen.
+    assert!(engine.events().iter().all(|e| e.kind != EventKind::AdapterBack), "{:?}", engine.events());
     engine.shutdown().await;
     drop(engine);
     let engine = start();

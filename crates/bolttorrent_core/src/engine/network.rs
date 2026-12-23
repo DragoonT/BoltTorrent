@@ -269,6 +269,8 @@ impl Shared {
         }
         self.probe.look_at(&wanted);
         *self.next_air_start_after.lock() = None;
+        // Nothing came back: this is another one than the one that was lost, or the first of all.
+        *self.adapter_was_down.lock() = false;
         match self.probe.probe() {
             Ok(adapter) => self.start_air(adapter).await,
             Err(reason) => self.view.lock().link = Link::Waiting { reason },

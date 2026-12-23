@@ -84,6 +84,7 @@ items into the signed update file. -->
   it is in the tray. A long list that only waits for others to come costs less too, on every system.
 - Through a VPN, or a line that takes smaller packets than usual, a connection over uTP broke off after its first
   packets. Now it carries on.
+- Choosing a VPN for seeding for the first time no longer says that the adapter came back, and gives no award for it.
 
 ## 2.7.0 — 2026-12-23
 
