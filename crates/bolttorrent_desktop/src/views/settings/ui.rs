@@ -31,13 +31,10 @@
 //!     let paused = ui::switch_row("set-dl-paused", a.start_paused,
 //!             L("Don't start downloads automatically", "Не начинать загрузку сразу"), p, window, cx)
 //!         .hint(L("New downloads are added paused.", "Новые загрузки добавляются на паузе."))
-//!         .on_click(cx.listener(|this, _, _, cx| {
-//!             this.save_adding(cx, |a| a.start_paused = !a.start_paused)
-//!         }))
-//!         // Changed against the default: a dot after the title and «Вернуть как было».
-//!         .changed(a.start_paused != d.start_paused, cx.listener(move |this, _, _, cx| {
-//!             this.save_adding(cx, move |a| a.start_paused = d.start_paused)
-//!         }));
+//!         // A press turns it round. Not as installed, it has a dot after the title and «Вернуть как было».
+//!         .flips(a.start_paused, d.start_paused, cx, |this, cx, to| {
+//!             this.save_adding(cx, |a| to(&mut a.start_paused))
+//!         });
 //!
 //!     // A number: «без предела» (or what empty means) and the unit sit inside the box; the
 //!     // error replaces the hint in red; a click on the title puts the caret in the box.
@@ -148,7 +145,7 @@ use std::{
 
 use gpui_kit::component::input::{Input, InputState};
 use gpui_kit::{
-    Anchor, AnyElement, App, Bounds, ClickEvent, Div, Entity, FocusHandle, FontWeight,
+    Anchor, AnyElement, App, Bounds, ClickEvent, Context, Div, Entity, FocusHandle, FontWeight,
     HighlightStyle, Hsla, InteractiveElement as _, IntoElement, MouseButton, ParentElement as _,
     Pixels, SharedString, Stateful, StatefulInteractiveElement as _, Styled as _, StyledText,
     Window, anchored, canvas, deferred, div, prelude::FluentBuilder, px,

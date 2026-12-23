@@ -310,16 +310,7 @@ impl SettingsView {
         let default = *flag(&mut B::installed());
         ui::switch_row(id, on, title.to_owned(), p, window, cx)
             .hint(hint.to_owned())
-            .on_click(cx.listener(move |this, _, _, cx| {
-                this.save::<B>(cx, None, |s| {
-                    let f = flag(s);
-                    *f = !*f;
-                })
-            }))
-            .changed(
-                on != default,
-                cx.listener(move |this, _, _, cx| this.save::<B>(cx, None, move |s| *flag(s) = default)),
-            )
+            .flips(on, default, cx, move |this, cx, to| this.save::<B>(cx, None, |s| to(flag(s))))
     }
 
     /// A box of the record as a row: its hint (or error), its changed mark, dimmed and inert under a switch

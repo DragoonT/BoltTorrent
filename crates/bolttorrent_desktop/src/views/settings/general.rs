@@ -458,16 +458,7 @@ impl SettingsView {
     ) -> ui::Row {
         ui::switch_row(id, on, title, p, window, cx)
             .hint(hint)
-            .on_click(cx.listener(move |this, _, _, cx| {
-                this.edit_app(cx, |a| {
-                    let f = flag(a);
-                    *f = !*f;
-                })
-            }))
-            .changed(
-                on != default,
-                cx.listener(move |this, _, _, cx| this.edit_app(cx, |a| *flag(a) = default)),
-            )
+            .flips(on, default, cx, move |this, cx, to| this.edit_app(cx, |a| to(flag(a))))
     }
 
     /// Whether Windows is told that a download came from the internet; it stands with what is
@@ -515,18 +506,7 @@ impl SettingsView {
     ) -> ui::Row {
         ui::switch_row(id, on, title, p, window, cx)
             .hint(hint)
-            .on_click(cx.listener(move |this, _, _, cx| {
-                this.edit_engine_behaviour(cx, |b| {
-                    let f = flag(b);
-                    *f = !*f;
-                })
-            }))
-            .changed(
-                on != default,
-                cx.listener(move |this, _, _, cx| {
-                    this.edit_engine_behaviour(cx, |b| *flag(b) = default)
-                }),
-            )
+            .flips(on, default, cx, move |this, cx, to| this.edit_engine_behaviour(cx, |b| to(flag(b))))
     }
 
     /// The folder of the user's own translations; made now, if nobody needed it before.

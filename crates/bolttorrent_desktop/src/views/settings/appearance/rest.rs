@@ -152,15 +152,7 @@ impl SettingsView {
             )
         })
         .keywords("wheel scroll колесо")
-        .on_click(cx.listener(|this, _, _, cx| {
-            this.edit_appearance(cx, |a| a.smooth_scroll = !a.smooth_scroll)
-        }))
-        .changed(
-            a.smooth_scroll != d.smooth_scroll,
-            cx.listener(move |this, _, _, cx| {
-                this.edit_appearance(cx, |a| a.smooth_scroll = d.smooth_scroll)
-            }),
-        );
+        .flips(a.smooth_scroll, d.smooth_scroll, cx, |this, cx, to| this.edit_appearance(cx, |a| to(&mut a.smooth_scroll)));
         let has_mica = crate::sys::windows_build() >= crate::app::MICA_BUILD;
         let mica = if has_mica {
             ui::switch_row(
@@ -175,11 +167,7 @@ impl SettingsView {
                 "Windows 11's backdrop shows a hint of the wallpaper's colour through the window.",
                 "Фон Windows 11: сквозь окно чуть проступает цвет обоев",
             ))
-            .on_click(cx.listener(|this, _, _, cx| this.edit_appearance(cx, |a| a.mica = !a.mica)))
-            .changed(
-                a.mica != d.mica,
-                cx.listener(move |this, _, _, cx| this.edit_appearance(cx, |a| a.mica = d.mica)),
-            )
+            .flips(a.mica, d.mica, cx, |this, cx, to| this.edit_appearance(cx, |a| to(&mut a.mica)))
         } else {
             // Nothing to switch here: the switch stands off and dimmed, the row takes no press.
             ui::Row::new("set-mica", L("Mica backdrop", "Фон Mica"))

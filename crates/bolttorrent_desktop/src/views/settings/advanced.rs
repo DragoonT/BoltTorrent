@@ -217,15 +217,7 @@ impl SettingsView {
             "Загрузки с\u{a0}сохранёнными данными проверки начинают раздачу, не\u{a0}читая файлы. Каждый кусок проверяется перед первой отдачей; повреждённый не\u{a0}отправляется, а\u{a0}раздача проверяется заново целиком. Действует со\u{a0}следующего запуска.",
         ))
         .keywords("trust saved fastresume verify upload first seed start доверять сохранённые раздавать сразу отдача")
-        .on_click(cx.listener(|this, _, _, cx| {
-            this.edit_engine_behaviour(cx, |b| b.verify_on_upload = !b.verify_on_upload)
-        }))
-        .changed(
-            on != default,
-            cx.listener(move |this, _, _, cx| {
-                this.edit_engine_behaviour(cx, move |b| b.verify_on_upload = default)
-            }),
-        )
+        .flips(on, default, cx, |this, cx, to| this.edit_engine_behaviour(cx, |b| to(&mut b.verify_on_upload)))
     }
 
     /// «Первые узлы DHT»: `host:port`, separated by commas, the whole width; saved when the box

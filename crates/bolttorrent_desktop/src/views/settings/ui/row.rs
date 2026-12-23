@@ -183,6 +183,21 @@ impl Row {
         self
     }
 
+    /// The row of a switch or a tick: a press turns it round, and while it `is` not as installed
+    /// (`default`), «Вернуть как было» puts it back. `save` finds the setting, gives it to what it is
+    /// handed and saves it: `|this, cx, to| this.save_adding(cx, |a| to(&mut a.start_paused))`.
+    pub fn flips<V: 'static>(
+        self,
+        is: bool,
+        default: bool,
+        cx: &Context<V>,
+        save: impl Fn(&mut V, &mut Context<V>, &dyn Fn(&mut bool)) + Clone + 'static,
+    ) -> Self {
+        let back = save.clone();
+        self.on_click(cx.listener(move |this, _, _, cx| save(this, cx, &|on| *on = !*on)))
+            .changed(is != default, cx.listener(move |this, _, _, cx| back(this, cx, &|on| *on = default)))
+    }
+
     /// More words the settings search finds this row by (it always looks in the title and
     /// the hint).
     pub fn keywords(mut self, words: &'static str) -> Self {

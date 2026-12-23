@@ -117,16 +117,7 @@ impl SettingsView {
         let default = *flag(&mut defaults::engine().adding.clone());
         ui::switch_row(id, on, title.to_owned(), p, window, cx)
             .hint(hint.to_owned())
-            .on_click(cx.listener(move |this, _, _, cx| {
-                this.save_adding(cx, |a| {
-                    let f = flag(a);
-                    *f = !*f;
-                })
-            }))
-            .changed(
-                on != default,
-                cx.listener(move |this, _, _, cx| this.save_adding(cx, |a| *flag(a) = default)),
-            )
+            .flips(on, default, cx, move |this, cx, to| this.save_adding(cx, |a| to(flag(a))))
     }
 
     /// A choice among adding options as a row, with its changed mark against the real default
@@ -301,13 +292,7 @@ impl SettingsView {
             "Pauses downloads when their drive has less free space than the minimum.",
             "Ставит загрузки на паузу, когда на их диске остаётся меньше минимума",
         ))
-        .on_click(cx.listener(|this, _, _, cx| {
-            this.edit_app(cx, |a| a.disk_guard = !a.disk_guard)
-        }))
-        .changed(
-            app.disk_guard != defaults::DISK_GUARD,
-            cx.listener(|this, _, _, cx| this.edit_app(cx, |a| a.disk_guard = defaults::DISK_GUARD)),
-        );
+        .flips(app.disk_guard, defaults::DISK_GUARD, cx, |this, cx, to| this.edit_app(cx, |a| to(&mut a.disk_guard)));
         let min_free = self.num_row(
             Num::new(
                 Key::DiskGuardMinGb,

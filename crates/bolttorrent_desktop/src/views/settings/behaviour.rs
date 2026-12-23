@@ -293,17 +293,7 @@ impl SettingsView {
             cx,
         )
         .hint(file.display().to_string())
-        .on_click(cx.listener(|this, _, _, cx| {
-            this.edit_app(cx, |a| {
-                a.behaviour.log_file.enabled = !a.behaviour.log_file.enabled
-            })
-        }))
-        .changed(
-            on != d.enabled,
-            cx.listener(move |this, _, _, cx| {
-                this.edit_app(cx, move |a| a.behaviour.log_file.enabled = d.enabled)
-            }),
-        );
+        .flips(on, d.enabled, cx, |this, cx, to| this.edit_app(cx, |a| to(&mut a.behaviour.log_file.enabled)));
 
         // ---- where it goes: its own folder or the data folder's «logs» ---------------------
         let dir_s = dir.display().to_string();
@@ -362,17 +352,7 @@ impl SettingsView {
             "Полный файл остаётся рядом как резервная копия",
         ))
         .sub(on)
-        .on_click(cx.listener(|this, _, _, cx| {
-            this.edit_app(cx, |a| {
-                a.behaviour.log_file.backup = !a.behaviour.log_file.backup
-            })
-        }))
-        .changed(
-            lf.backup != d.backup,
-            cx.listener(move |this, _, _, cx| {
-                this.edit_app(cx, move |a| a.behaviour.log_file.backup = d.backup)
-            }),
-        );
+        .flips(lf.backup, d.backup, cx, |this, cx, to| this.edit_app(cx, |a| to(&mut a.behaviour.log_file.backup)));
         let size = self.num_row(
             Num::new(
                 Key::LogBackupKib,
@@ -402,17 +382,7 @@ impl SettingsView {
             "Копии старше указанного срока удаляются, когда начинается новая",
         ))
         .sub(on)
-        .on_click(cx.listener(|this, _, _, cx| {
-            this.edit_app(cx, |a| {
-                a.behaviour.log_file.delete_old = !a.behaviour.log_file.delete_old
-            })
-        }))
-        .changed(
-            lf.delete_old != d.delete_old,
-            cx.listener(move |this, _, _, cx| {
-                this.edit_app(cx, move |a| a.behaviour.log_file.delete_old = d.delete_old)
-            }),
-        );
+        .flips(lf.delete_old, d.delete_old, cx, |this, cx, to| this.edit_app(cx, |a| to(&mut a.behaviour.log_file.delete_old)));
         let age = self.age_row(&lf, &d, on && lf.delete_old, p, window, cx);
         vec![enabled, folder, backup, size, delete, age]
     }

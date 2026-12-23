@@ -1003,13 +1003,7 @@ impl SettingsView {
             "When there is room in the channel and a download gets less than its share of it. It asks a tracker no sooner than that allows.",
             "Когда в\u{a0}канале есть место, а загрузке достаётся меньше её доли. Трекер спрашивает не раньше, чем тот разрешает",
         ))
-        .on_click(cx.listener(|this, _, _, cx| {
-            this.save_rules(cx, |r| r.search_when_slow = !r.search_when_slow)
-        }))
-        .changed(
-            more != dm,
-            cx.listener(move |this, _, _, cx| this.save_rules(cx, move |r| r.search_when_slow = dm)),
-        );
+        .flips(more, dm, cx, |this, cx, to| this.save_rules(cx, |r| to(&mut r.search_when_slow)));
         let in_upnp = switch(
             "set-in-upnp",
             L(

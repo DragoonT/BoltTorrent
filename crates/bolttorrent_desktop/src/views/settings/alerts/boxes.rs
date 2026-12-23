@@ -259,18 +259,7 @@ impl SettingsView {
         ui::check_row(id, on, title.to_owned(), p)
             .hint(hint.to_owned())
             .sub(a.show)
-            .on_click(cx.listener(move |this, _, _, cx| {
-                this.save_alerts(cx, None, |a| {
-                    let f = flag(a);
-                    *f = !*f;
-                })
-            }))
-            .changed(
-                on != default,
-                cx.listener(move |this, _, _, cx| {
-                    this.save_alerts(cx, None, move |a| *flag(a) = default)
-                }),
-            )
+            .flips(on, default, cx, move |this, cx, to| this.save_alerts(cx, None, |a| to(flag(a))))
     }
 
     /// An item of «Уведомления Windows» kept in the window's settings (`window.json`).
@@ -291,16 +280,7 @@ impl SettingsView {
         ui::check_row(id, on, title.to_owned(), p)
             .hint(hint.to_owned())
             .sub(show)
-            .on_click(cx.listener(move |this, _, _, cx| {
-                this.edit_app(cx, |a| {
-                    let f = flag(a);
-                    *f = !*f;
-                })
-            }))
-            .changed(
-                on != default,
-                cx.listener(move |this, _, _, cx| this.edit_app(cx, move |a| *flag(a) = default)),
-            )
+            .flips(on, default, cx, move |this, cx, to| this.edit_app(cx, |a| to(flag(a))))
     }
 
     /// A switch of `alerts.json`, with its changed mark (`parent`: a dependent row).
@@ -322,18 +302,7 @@ impl SettingsView {
         ui::switch_row(id, on, title.to_owned(), p, window, cx)
             .hint(hint.to_owned())
             .when_some(parent, |r, on| r.sub(on))
-            .on_click(cx.listener(move |this, _, _, cx| {
-                this.save_alerts(cx, None, |a| {
-                    let f = flag(a);
-                    *f = !*f;
-                })
-            }))
-            .changed(
-                on != default,
-                cx.listener(move |this, _, _, cx| {
-                    this.save_alerts(cx, None, move |a| *flag(a) = default)
-                }),
-            )
+            .flips(on, default, cx, move |this, cx, to| this.save_alerts(cx, None, |a| to(flag(a))))
     }
 
     /// A switch of the RSS options, with its changed mark.
@@ -353,16 +322,7 @@ impl SettingsView {
         let default = *flag(&mut RssOptions::default());
         ui::switch_row(id, on, title.to_owned(), p, window, cx)
             .hint(hint.to_owned())
-            .on_click(cx.listener(move |this, _, _, cx| {
-                this.save_rss(cx, |r| {
-                    let f = flag(r);
-                    *f = !*f;
-                })
-            }))
-            .changed(
-                on != default,
-                cx.listener(move |this, _, _, cx| this.save_rss(cx, move |r| *flag(r) = default)),
-            )
+            .flips(on, default, cx, move |this, cx, to| this.save_rss(cx, |r| to(flag(r))))
     }
 
     /// A program started on an event: its command line the whole width, «Обзор…» to pick the

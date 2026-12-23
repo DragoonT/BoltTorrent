@@ -170,16 +170,7 @@ impl SettingsView {
             ),
         ))
         .keywords("calendar hours календарь часы")
-        .on_click(cx.listener(|this, _, _, cx| {
-            this.edit_app(cx, |a| a.schedule.enabled = !a.schedule.enabled)
-        }))
-        .changed(
-            on != d.enabled,
-            cx.listener(|this, _, _, cx| {
-                let d = defaults::window().schedule.enabled;
-                this.edit_app(cx, move |a| a.schedule.enabled = d)
-            }),
-        );
+        .flips(on, d.enabled, cx, |this, cx, to| this.edit_app(cx, |a| to(&mut a.schedule.enabled)));
 
         // ---- the time of day ----------------------------------------------------------------
         let (from, from_err, from_focus) = self.time_box(Key::SchFrom, &s.from, !on, p, window, cx);

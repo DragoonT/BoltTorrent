@@ -259,15 +259,7 @@ impl SettingsView {
         ))
         .keywords(words)
         .help(Term::Watch)
-        .on_click(cx.listener(|this, _, _, cx| {
-            this.edit_app(cx, |a| a.watch_enabled = !a.watch_enabled)
-        }))
-        .changed(
-            on != defaults::WATCH_ENABLED,
-            cx.listener(|this, _, _, cx| {
-                this.edit_app(cx, |a| a.watch_enabled = defaults::WATCH_ENABLED)
-            }),
-        );
+        .flips(on, defaults::WATCH_ENABLED, cx, |this, cx, to| this.edit_app(cx, |a| to(&mut a.watch_enabled)));
         let count = dirs.len() as u64;
         let list = ui::Row::new("set-watch-list", L("Folders", "Папки"))
             .hint(if dirs.is_empty() {

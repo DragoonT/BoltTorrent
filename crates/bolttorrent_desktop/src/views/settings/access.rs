@@ -44,15 +44,7 @@ impl SettingsView {
         ))
         .keywords("api http localhost loopback rest vlc prometheus metrics метрики")
         .help(Term::HttpApi)
-        .on_click(cx.listener(|this, _, _, cx| {
-            this.edit_app(cx, |a| a.api_enabled = !a.api_enabled)
-        }))
-        .changed(
-            on != defaults::API_ENABLED,
-            cx.listener(|this, _, _, cx| {
-                this.edit_app(cx, |a| a.api_enabled = defaults::API_ENABLED)
-            }),
-        );
+        .flips(on, defaults::API_ENABLED, cx, |this, cx, to| this.edit_app(cx, |a| to(&mut a.api_enabled)));
 
         let port_title = L("API port", "Порт API");
         let state = self.field(Key::ApiPort, Some(app.api_port.to_string()), "", window, cx);

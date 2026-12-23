@@ -386,18 +386,7 @@ impl SettingsView {
                     .hint(hint)
                     .help(term)
                     .keywords(super::speed::LIMIT_WORDS)
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        this.save_rules(cx, |r| {
-                            let f = flag(r);
-                            *f = !*f;
-                        })
-                    }))
-                    .changed(
-                        on != default,
-                        cx.listener(move |this, _, _, cx| {
-                            this.save_rules(cx, move |r| *flag(r) = default)
-                        }),
-                    )
+                    .flips(on, default, cx, move |this, cx, to| this.save_rules(cx, |r| to(flag(r))))
             })
             .collect()
     }
@@ -516,15 +505,7 @@ impl SettingsView {
                 "Раздача медленнее обоих порогов ниже дольше заданного времени уступает место следующей",
             ))
             .help(Term::Slow)
-            .on_click(cx.listener(|this, _, _, cx| {
-                this.save_share(cx, |x| x.skip_slow = !x.skip_slow)
-            }))
-            .changed(
-                slow != d.skip_slow,
-                cx.listener(move |this, _, _, cx| {
-                    this.save_share(cx, move |x| x.skip_slow = d.skip_slow)
-                }),
-            ),
+            .flips(slow, d.skip_slow, cx, |this, cx, to| this.save_share(cx, |x| to(&mut x.skip_slow))),
             self.num_row(
                 Num::new(
                     Key::SlowDown,
@@ -638,15 +619,7 @@ impl SettingsView {
                 "Off: the first limit reached is enough. On: every limit that is set must be reached.",
                 "Выключено: хватает первого достигнутого предела. Включено: нужны все, что заданы",
             ))
-            .on_click(cx.listener(|this, _, _, cx| {
-                this.save_share(cx, |x| x.match_all = !x.match_all)
-            }))
-            .changed(
-                share.match_all != d.share.match_all,
-                cx.listener(move |this, _, _, cx| {
-                    this.save_share(cx, |x| x.match_all = defaults::engine().share.match_all)
-                }),
-            ),
+            .flips(share.match_all, d.share.match_all, cx, |this, cx, to| this.save_share(cx, |x| to(&mut x.match_all))),
             ui::switch_row(
                 "set-seed-out",
                 outgoing,
@@ -666,15 +639,7 @@ impl SettingsView {
                     "Раздача через VPN подключается всегда: иначе она почти не найдёт пиров",
                 ),
             ))
-            .on_click(cx.listener(|this, _, _, cx| {
-                this.save_rules(cx, |r| r.seeding_outgoing = !r.seeding_outgoing)
-            }))
-            .changed(
-                outgoing != dr.seeding_outgoing,
-                cx.listener(move |this, _, _, cx| {
-                    this.save_rules(cx, move |r| r.seeding_outgoing = dr.seeding_outgoing)
-                }),
-            ),
+            .flips(outgoing, dr.seeding_outgoing, cx, |this, cx, to| this.save_rules(cx, |r| to(&mut r.seeding_outgoing))),
         ]
     }
 }

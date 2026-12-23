@@ -203,18 +203,7 @@ impl SettingsView {
         let default = *flag(&mut PluginSettings::default());
         let row = ui::switch_row(id, on, title.to_owned(), p, window, cx)
             .hint(hint.to_owned())
-            .on_click(cx.listener(move |this, _, _, cx| {
-                this.save_plugin_settings(cx, |s| {
-                    let f = flag(s);
-                    *f = !*f;
-                })
-            }))
-            .changed(
-                on != default,
-                cx.listener(move |this, _, _, cx| {
-                    this.save_plugin_settings(cx, move |s| *flag(s) = default)
-                }),
-            );
+            .flips(on, default, cx, move |this, cx, to| this.save_plugin_settings(cx, |s| to(flag(s))));
         match parent {
             Some(on) => row.sub(on),
             None => row,
