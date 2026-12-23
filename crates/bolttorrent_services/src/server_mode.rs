@@ -170,7 +170,7 @@ const FOLDER_WAIT: Duration = Duration::from_secs(if cfg!(test) { 1 } else { 5 }
 fn serve(args: &ServerArgs) -> anyhow::Result<()> {
     let (config_path, cfg) = config_of(args, true)?;
     let data_dir = cfg.data_dir();
-    std::fs::create_dir_all(&data_dir).with_context(|| cannot_write(&data_dir))?;
+    bolttorrent_core::config::create_own(&data_dir).with_context(|| cannot_write(&data_dir))?;
     // A user of a service or a container has no home, or none to write into.
     #[cfg(unix)]
     crate::sys::run_dir_or(&data_dir);

@@ -306,7 +306,7 @@ impl Config {
 
 /// Makes the folder of the settings and the list. Homes on Linux are often open to the other users
 /// of the computer: what somebody downloads is for nobody else to read. One that is there stays as it is.
-pub(crate) fn create_own(dir: &Path) -> std::io::Result<()> {
+pub fn create_own(dir: &Path) -> std::io::Result<()> {
     let mut new = std::fs::DirBuilder::new();
     #[cfg(target_os = "linux")]
     std::os::unix::fs::DirBuilderExt::mode(&mut new, 0o700);
