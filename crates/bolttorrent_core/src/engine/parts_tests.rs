@@ -328,3 +328,54 @@ async fn a_folder_that_comes_back_is_noticed() {
     assert_eq!(case.sh().parts_gone(), None);
     case.w.close().await;
 }
+
+/// Another torrent of the same name in the same folder, with a b.bin of its own that it has not begun.
+async fn another_with_b(case: &Case) -> String {
+    let source = case.w.root().join("other").join("Pack");
+    fs::create_dir_all(&source).unwrap();
+    fs::write(source.join("b.bin"), vec![5; 40_000]).unwrap();
+    fs::write(source.join("d.bin"), vec![6; 40_000]).unwrap();
+    let options = librqbit::CreateTorrentOptions { piece_length: Some(16384), ..Default::default() };
+    let made = librqbit::create_torrent(&source, options, &BlockingSpawner::new(2)).await.unwrap();
+    let torrent = case.w.root().join("Other.torrent");
+    fs::write(&torrent, made.as_bytes().unwrap()).unwrap();
+    let request = AddRequest {
+        source: Source::File(torrent),
+        kind: Kind::Intake,
+        folder: case.w.root().join("dl"),
+        only_files: None,
+        start_paused: true,
+        ratio_limit: None,
+        opts: crate::adding::AddOptions::default(),
+    };
+    let other = case.w.engine().add_request(request).await.unwrap();
+    assert_eq!(case.sh().seed(&other).unwrap().folder, case.w.home());
+    other
+}
+
+/// What b has lies in `.unwanted`, so its own place was free, and another torrent took it. Neither when
+/// b is chosen nor when its parts go into the folder does it become the place of two downloads: at the
+/// next start both would be refused.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_place_another_torrent_has_taken_stays_its_own() {
+    for chosen in [true, false] {
+        let mut case = Case::new(|w| leftover(w, ".unwanted/b.bin.!qB")).await;
+        another_with_b(&case).await;
+        if chosen {
+            case.w.engine().set_only_files(&case.w.hash, vec![0, 1, 2]).await.unwrap();
+            assert!(!case.b().exists() && case.w.home().join(".unwanted").exists());
+        } else {
+            case.turn_on(&case.folder).await;
+            assert_eq!(fs::read(case.part()).unwrap(), case.ends());
+        }
+        assert_eq!(case.w.have().await, HAVE);
+        let seeds = case.sh().store.lock().seeds.clone();
+        assert_eq!(case.sh().saved_download_conflicts(&seeds), HashMap::new(), "{chosen}");
+        // Out of the folder again, and still not in the other's way.
+        case.w.engine().set_only_files(&case.w.hash, vec![0, 1, 2]).await.unwrap();
+        assert_eq!(case.w.have().await, HAVE);
+        let seeds = case.sh().store.lock().seeds.clone();
+        assert_eq!(case.sh().saved_download_conflicts(&seeds), HashMap::new(), "{chosen}");
+        case.w.close().await;
+    }
+}

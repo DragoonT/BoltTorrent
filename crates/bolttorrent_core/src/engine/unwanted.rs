@@ -322,11 +322,11 @@ impl Shared {
         }
         let Ok((_, meta)) = read_seed_metainfo(seed) else { return 0 };
         let mut deleted = 0;
+        let own = meta.files.iter().filter(|f| copies.iter().any(|(index, ..)| *index == f.index));
+        let free = self.free_among(seed, &meta, own.map(|f| (f.index, f.path.clone())));
         for (index, path, stamp) in copies {
-            let part = paths::only_files(&meta, &BTreeSet::from([*index]));
-            let is_free = matches!(self.used_elsewhere(&seed.folder, &part), Ok(None));
             let is_same = matches!(Stamp::at(path), Ok(Some(now)) if now.unchanged(stamp));
-            if !is_free || !is_same {
+            if !free.contains(index) || !is_same {
                 tracing::info!("{} stays: it is in use, or changed", path.display());
                 continue;
             }
@@ -339,8 +339,8 @@ impl Shared {
     }
 
     /// Files that are chosen now leave `.unwanted` for their own places, before the session writes
-    /// them. One whose place is taken, or that cannot be moved, downloads where it is. Returns the
-    /// record as it is then. Call with `op_lock` held.
+    /// them. One whose place is taken, by a file or by another download that will make one there, or
+    /// that cannot be moved, downloads where it is. Returns the record as it is then. Call with `op_lock` held.
     pub(super) async fn out_of_unwanted(&self, seed: Seed, files: &[usize]) -> anyhow::Result<Seed> {
         let hash = seed.info_hash.clone();
         let meta = self.metainfo(&hash)?;
@@ -356,6 +356,8 @@ impl Shared {
         self.end_file_check(&hash, FilesCheckEnd::Interrupted).await;
         let layout = self.layouts.lock().get(&hash).cloned();
         let endings = seed.endings();
+        // Its own place may have become that of another download while it was not there.
+        let free = self.free_among(&seed, &meta, moves.iter().map(|(i, _, to)| (*i, to.clone())));
         let rename = |index: usize, from: &[String], to: &[String]| -> anyhow::Result<()> {
             let folder = seed.file_folder(index);
             let taken = crate::disk::names_of(&full(folder, to), &endings)
@@ -377,6 +379,14 @@ impl Shared {
         };
         let mut moved = Vec::new();
         for (index, from, to) in moves {
+            if !free.contains(&index) {
+                tracing::info!(
+                    "\"{}\": {} is another torrent's. It downloads in .unwanted",
+                    seed.shown_name(),
+                    full(seed.file_folder(index), &to).display()
+                );
+                continue;
+            }
             match rename(index, &from, &to) {
                 Ok(()) => moved.push((index, from, to)),
                 Err(e) => tracing::info!("\"{}\": {e:#}. It downloads in .unwanted", seed.shown_name()),

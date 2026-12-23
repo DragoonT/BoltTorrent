@@ -66,7 +66,8 @@ struct Item {
     ends: KeptEnds,
     /// What they are taken from. None: nothing of it is anywhere, or it is in its place already.
     from: Option<From>,
-    /// Its own place in the torrent's folder, when the record has it in `.unwanted`.
+    /// Its own place in the torrent's folder, when the record has it in `.unwanted` and it is to
+    /// leave that.
     own: Option<Vec<String>>,
 }
 
@@ -633,7 +634,8 @@ impl Shared {
             });
             let (bytes, meta, layout, items) =
                 looked.await.context("Could not look at the files of the torrent")??;
-            let Some(items) = items else {
+            let items = items.map(|items| self.apart_from_others(&seed, &meta, items));
+            let Some(items) = items.filter(|items| !items.is_empty()) else {
                 self.parts_looked_at(hash, target);
                 return Ok(Settled::Done);
             };
@@ -662,6 +664,27 @@ impl Shared {
         };
         self.back_to_session(hash).await;
         result.map(|()| Settled::Done)
+    }
+
+    /// `items` without the files of `seed` that another torrent of the list has too: nothing is taken
+    /// from it. And one that is in `.unwanted` while its own place is another torrent's keeps the
+    /// name it has there: two downloads with one file would both be kept out at the next start.
+    fn apart_from_others(&self, seed: &Seed, meta: &Metainfo, items: Vec<Item>) -> Vec<Item> {
+        let is_left_over = |item: &Item| item.from.as_ref().is_some_and(|f| !f.is_part);
+        let path = |index: usize| {
+            let file = meta.files.iter().find(|f| f.index == index);
+            file.map(|f| f.path.clone()).unwrap_or_default()
+        };
+        let left = items.iter().filter(|i| is_left_over(i)).map(|i| (i.index, path(i.index)));
+        let left = self.free_among(seed, meta, left);
+        let own = items.iter().filter_map(|i| Some((i.index, i.own.clone()?)));
+        let own = self.free_among(seed, meta, own);
+        let mut items = items;
+        items.retain(|i| !is_left_over(i) || left.contains(&i.index));
+        for item in items.iter_mut().filter(|i| !own.contains(&i.index)) {
+            item.own = None;
+        }
+        items
     }
 
     /// There is nothing to do for the download as it is. The list says so with its next save: there
