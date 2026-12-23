@@ -120,6 +120,12 @@ pub fn drive_of(path: &str) -> String {
     if let Some(rest) = path.strip_prefix("/Volumes/") {
         return rest.split('/').next().unwrap_or_default().to_owned();
     }
+    // On Linux where another disk is mounted; the first one is everywhere else.
+    #[cfg(target_os = "linux")]
+    if path.starts_with('/') {
+        let root = bolttorrent_core::disk::volume_root(path.as_ref());
+        return if root == std::path::Path::new("/") { String::new() } else { root.display().to_string() };
+    }
     let b = path.as_bytes();
     if b.len() >= 2 && b[1] == b':' && b[0].is_ascii_alphabetic() {
         path[..2].to_uppercase()

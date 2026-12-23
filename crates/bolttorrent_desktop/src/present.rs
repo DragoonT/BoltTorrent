@@ -830,7 +830,7 @@ pub fn error_brief(text: &str) -> String {
 }
 
 /// The causes a disk has, as [`os_error`] says them in English on either system.
-const DISK_CAUSES: [&str; 7] = [
+const DISK_CAUSES: [&str; 8] = [
     "the disk is full",
     "no access",
     "the file is in use",
@@ -838,6 +838,7 @@ const DISK_CAUSES: [&str; 7] = [
     "folder not found",
     "the drive is not ready",
     "the disk is read-only",
+    "the disk could not be read or written",
 ];
 
 /// `s` to follow a colon: its first letter in lower case, unless it starts a name or an
@@ -941,7 +942,7 @@ fn whole_text(text: &str) -> Option<String> {
             "Port" | "Intake port" => "BoltTorrent",
             _ => return None,
         };
-        return Some(if cfg!(target_os = "macos") {
+        return Some(if !cfg!(windows) {
             Lf!("Port {old} is in use: {tab} listens on port {new}", "Порт {old} занят: {tab} слушает порт {new}")
         } else {
             Lf!(
@@ -1306,9 +1307,13 @@ fn os_error(s: &str) -> Option<&'static str> {
         .strip_suffix(')')?
         .parse::<u32>()
         .ok()?;
-    // A Mac's own numbers end before 110.
+    // A Mac's own numbers end before 110, those of Linux before 134. The demo speaks as Windows
+    // everywhere: a full disk is its 112 (a host that is down on Linux, which nobody meets).
     if cfg!(target_os = "macos") && code < 110 {
         return mac_error(code);
+    }
+    if cfg!(target_os = "linux") && code < 134 && code != 112 {
+        return linux_error(code);
     }
     Some(match code {
         2 => L("file not found", "файл не найден"),
@@ -1347,6 +1352,30 @@ fn mac_error(code: u32) -> Option<&'static str> {
         60 => L("no answer in time", "нет ответа вовремя"),
         61 => L("the connection was refused", "соединение отклонено"),
         63 => L("the name is too long", "слишком длинное имя"),
+        _ => return None,
+    })
+}
+
+/// The same for the numbers of Linux (`errno`).
+fn linux_error(code: u32) -> Option<&'static str> {
+    Some(match code {
+        1 | 13 => L("no access", "нет доступа"),
+        2 => L("file not found", "файл не найден"),
+        5 => L("the disk could not be read or written", "ошибка чтения или записи диска"),
+        6 | 19 => L("the drive is not ready", "диск не готов"),
+        16 | 26 => L("the file is in use", "файл занят другой программой"),
+        17 => L("there is such a file already", "такой файл уже есть"),
+        20 => L("it is not a folder", "это не папка"),
+        27 => L("the file is too big for this disk", "файл слишком большой для этого диска"),
+        28 | 122 => L("the disk is full", "на диске нет места"),
+        30 => L("the disk is read-only", "диск только для чтения"),
+        36 => L("the name is too long", "слишком длинное имя"),
+        98 => L("the port is in use", "порт уже занят"),
+        99 => L("the computer has no such address", "у компьютера нет такого адреса"),
+        100 | 101 | 113 => L("the network is unreachable", "сеть недоступна"),
+        103 | 104 => L("the connection was lost", "соединение оборвано"),
+        110 => L("no answer in time", "нет ответа вовремя"),
+        111 => L("the connection was refused", "соединение отклонено"),
         _ => return None,
     })
 }
@@ -1648,6 +1677,31 @@ mod tests {
         assert_eq!(error_brief(""), "");
     }
 
+    /// The numbers of the system the window runs on: 5 is «no access» on Windows and a broken disk
+    /// on Linux.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn the_reasons_of_linux_are_read_as_its_own() {
+        let _g = TEST_LOCK.lock();
+        set_lang(Lang::En);
+        let brief = |code: i32| {
+            let e = std::io::Error::from_raw_os_error(code);
+            error_brief(&format!("error writing to \"a.mkv\": {e}"))
+        };
+        for (code, want) in [
+            (28, "the disk is full"),
+            (122, "the disk is full"),
+            (13, "no access"),
+            (5, "the disk could not be read or written"),
+            (30, "the disk is read-only"),
+            (21, "is a directory (os error 21)"),
+        ] {
+            assert!(brief(code).contains(want), "{code}: {}", brief(code));
+        }
+        assert_eq!(os_error("Address already in use (os error 98)"), Some("the port is in use"));
+        assert_eq!(os_error("Directory not empty (os error 39)"), None, "a full disk on Windows");
+    }
+
     /// Issue #32: a download that started before its check says both: what is here for sure and
     /// how much waits for the check, then how far the check is; standing, that it is not checked.
     /// No percent of the check stands where the percent of the download did.
@@ -1931,7 +1985,7 @@ mod tests {
         let mut t =
             crate::views::list::sort::tests::torrent("a", Kind::Intake, StateName::Downloading);
         assert!(!line(&t, None).contains("original"));
-        let busy = if cfg!(target_os = "macos") { 16 } else { 32 };
+        let busy = if cfg!(windows) { 32 } else { 16 };
         t.note = Some(format!(
             "The original of a moved file stays at D:\\inc\\a.mkv: The process cannot access the \
              file because it is being used by another process. (os error {busy}). Close the \
@@ -2036,7 +2090,7 @@ mod tests {
                 EventKind::PortFallback,
                 "Air port 51413 is reserved or in use. Using port 50122."
             )),
-            if cfg!(target_os = "macos") {
+            if !cfg!(windows) {
                 "Порт 51413 занят: Эфир слушает порт 50122"
             } else {
                 "Порт 51413 занят или зарезервирован Windows: Эфир слушает порт 50122"
@@ -2058,7 +2112,7 @@ mod tests {
             "Файлы не совпадают с торрентом: сверено 0\u{a0}Б из 1,0\u{a0}ГБ. Укажите папку с \
              полными исходными файлами и проверьте снова"
         );
-        let denied = if cfg!(target_os = "macos") { 13 } else { 5 };
+        let denied = if cfg!(windows) { 5 } else { 13 };
         assert_eq!(
             engine_text(&format!(
                 "Could not add torrent to the session: error opening \"E:\\x.iso\" in \

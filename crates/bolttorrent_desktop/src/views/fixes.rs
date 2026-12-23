@@ -464,23 +464,25 @@ fn trackers(f: &Facts, net: Kind, out: &mut Vec<Fix>) {
     }
 }
 
-/// The number of "(os error 112)", as Windows counts: a Mac's own for the same trouble is turned
-/// into it.
+/// The number of "(os error 112)", as Windows counts: that of a Mac or of Linux for the same
+/// trouble is turned into it.
 fn os_code(error: &str) -> Option<u32> {
     let (_, rest) = error.rsplit_once("(os error ")?;
     let code = rest.split_once(')')?.0.parse().ok()?;
-    if !cfg!(target_os = "macos") {
+    if cfg!(windows) {
         return Some(code);
     }
+    let quota = if cfg!(target_os = "macos") { 69 } else { 122 };
     Some(match code {
         1 | 13 => 5,
         6 | 19 => 21,
         16 | 26 => 32,
         20 => 3,
-        28 | 69 => 112,
-        2 => 2,
-        // Its other numbers mean something else on Windows; it has none this big.
-        code if code < 110 => return None,
+        28 => 112,
+        code if code == quota => 112,
+        2 | 112 => code,
+        // Their other numbers mean something else on Windows; they have none this big.
+        code if code < 134 => return None,
         code => code,
     })
 }
@@ -489,7 +491,7 @@ pub(crate) fn disk_full(t: &Torrent) -> bool {
     t.state == StateName::Error && matches!(t.error.as_deref().and_then(os_code), Some(39 | 112))
 }
 
-/// "D:" of a path, or the share it is on; the disk's name on a Mac.
+/// "D:" of a path, or the share it is on; the disk's name on a Mac, on Linux where it is mounted.
 pub(crate) fn disk_of(folder: &str) -> String {
     let drive = super::classic::drive_of(folder);
     if !drive.is_empty() {
@@ -498,6 +500,10 @@ pub(crate) fn disk_of(folder: &str) -> String {
     #[cfg(target_os = "macos")]
     if folder.starts_with('/') {
         return crate::sys::startup_disk();
+    }
+    #[cfg(target_os = "linux")]
+    if folder.starts_with('/') {
+        return "/".to_owned();
     }
     let parts: Vec<&str> = folder
         .split('\\')
@@ -1950,8 +1956,7 @@ mod tests {
             x.text,
             "Сверено 2,0\u{a0}ГБ из 2,4\u{a0}ГБ. Укажите папку с полными исходными файлами"
         );
-        let mac = cfg!(target_os = "macos");
-        for code in if mac { [112, 28] } else { [112, 39] } {
+        for code in if cfg!(windows) { [112, 39] } else { [112, 28] } {
             let mut t = broken(
                 "b",
                 Kind::Intake,
@@ -1971,7 +1976,7 @@ mod tests {
             );
             assert_eq!((x.acts[0].tone, x.acts[1].tone), (Tone::Main, Tone::Plain));
         }
-        for code in if mac { [13, 16, 6] } else { [5, 32, 21] } {
+        for code in if cfg!(windows) { [5, 32, 21] } else { [13, 16, 6] } {
             let x = one(broken(
                 "c",
                 Kind::Intake,
