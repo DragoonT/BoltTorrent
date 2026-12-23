@@ -11,6 +11,7 @@ const SAYS: &[(&str, &str)] = &[
         "No program on this computer opens it. Install one, for a folder a file manager",
         "На этом компьютере это нечем открыть. Установите подходящую программу, для папок файловый менеджер",
     ),
+    ("Could not change \"Start when you sign in\"", "Не удалось изменить «Запускать при входе в\u{a0}систему»"),
     ("The program that opens it did not start", "Программа, которая это открывает, не запустилась"),
     // ---- files from links (issue #46)
     ("The server has no such file any more (HTTP {})", "На сервере больше нет этого файла (HTTP {})"),

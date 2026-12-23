@@ -715,7 +715,7 @@ async fn carry_out(state: &Arc<AppState>, action: AfterDone) {
     match action {
         AfterDone::Sleep => {
             if !sys::sleep() {
-                tracing::warn!("sleep was refused by Windows");
+                tracing::warn!("The system refused to sleep");
             }
         }
         AfterDone::Shutdown => {
