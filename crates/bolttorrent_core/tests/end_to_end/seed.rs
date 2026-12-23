@@ -3,8 +3,6 @@
 //! The loopback pseudo-adapter plays the role of the VPN adapter for Air. Intake uses
 //! regular routing and these tests contact only loopback peers and trackers.
 
-mod common;
-
 use std::{
     num::NonZeroU32,
     path::PathBuf,
@@ -12,7 +10,7 @@ use std::{
     time::{Duration, UNIX_EPOCH},
 };
 
-use common::*;
+use crate::common::*;
 use librqbit::{
     AddTorrent, AddTorrentOptions, CreateTorrentOptions, ListenerMode, ListenerOptions, Magnet,
     Session, SessionOptions, SessionPersistenceConfig, create_torrent, limits::LimitsConfig,
@@ -982,7 +980,7 @@ async fn tracker_hostname_is_resolved_through_the_configured_dns() {
 /// Against the REAL adapter of this machine (not run by default):
 ///
 ///   $env:BOLTTORRENT_REAL_ADAPTER = "TorrentVPN"
-///   cargo test -p bolttorrent-core --test seed real_adapter -- --ignored --nocapture
+///   cargo test -p bolttorrent-core --test end_to_end real_adapter -- --ignored --nocapture
 ///
 /// The fake tracker listens on the adapter's own address, so the traffic never leaves the
 /// computer. The socket audit allows Air's adapter sockets and Intake's two wildcard listeners.

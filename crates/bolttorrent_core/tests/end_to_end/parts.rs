@@ -1,12 +1,10 @@
 //! The folder for parts of files left out (issue #55) as the others in the swarm see it. On the
 //! loopback, in temporary folders.
 
-mod common;
-
 use std::{path::PathBuf, time::Duration};
 
 use bolttorrent_core::{AddRequest, Engine, Source};
-use common::{
+use crate::common::{
     pack::{PIECE, Pack, Peer, seeding, started},
     *,
 };

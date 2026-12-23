@@ -1,9 +1,7 @@
 //! How long a download has stood (`TorrentRow::stalled_secs`) and Air's hours
 //! (`AirReach::hours`), on a real engine over loopback.
 
-mod common;
-
-use common::*;
+use crate::common::*;
 use bolttorrent_core::{Config, Engine, SeedState, Source};
 use tokio::{net::TcpStream, runtime::Handle};
 

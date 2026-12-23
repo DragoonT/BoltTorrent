@@ -1,11 +1,9 @@
 //! Issue #51: after a restart of BoltTorrent a torrent calls the peers it had, with no tracker to
 //! name them. Everything runs on the loopback pseudo-adapter and 127.0.0.1, like `seed.rs`.
 
-mod common;
-
 use std::num::NonZeroU32;
 
-use common::*;
+use crate::common::*;
 use librqbit::{
     AddTorrent, AddTorrentOptions, Session, SessionOptions, limits::LimitsConfig,
 };

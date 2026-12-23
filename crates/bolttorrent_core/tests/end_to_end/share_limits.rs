@@ -3,11 +3,9 @@
 //! Air's own limits, and the queue's extras (slow torrents, maximum active torrents). Everything
 //! runs on loopback like `controls.rs`.
 
-mod common;
-
 use std::path::Path;
 
-use common::*;
+use crate::common::*;
 use bolttorrent_core::{
     Config, Engine, EventKind, LimitChoice, PauseReason, SeedLimits, SeedState, ShareAction,
     ShareSettings, Source,

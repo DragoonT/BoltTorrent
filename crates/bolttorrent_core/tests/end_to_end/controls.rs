@@ -3,8 +3,6 @@
 //! engine options and banned peers. Everything runs on loopback, like `seed.rs`; Intake's
 //! DHT, LSD and UPnP stay off (`test_config`).
 
-mod common;
-
 use std::{
     num::NonZeroU32,
     path::{Path, PathBuf},
@@ -16,7 +14,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use common::*;
+use crate::common::*;
 use librqbit::{
     AddTorrent, AddTorrentOptions, CreateTorrentOptions, Id20, Session, SessionOptions,
     create_torrent, limits::LimitsConfig, spawn_utils::BlockingSpawner,

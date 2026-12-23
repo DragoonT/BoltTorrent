@@ -2,9 +2,7 @@
 //! in-process SAM bridge (`i2p_sam::fake`) and an I2P tracker reached over it. Air's adapter is
 //! down in these tests; Air never gets I2P anyway.
 
-mod common;
-
-use common::*;
+use crate::common::*;
 use i2p_sam::fake::{FakeI2pTracker, FakeSamBridge};
 use librqbit::{CreateTorrentOptions, create_torrent, spawn_utils::BlockingSpawner};
 use bolttorrent_core::{Engine, I2pSettings, SeedState, Source, store::Store};

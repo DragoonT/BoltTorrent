@@ -3,8 +3,6 @@
 //! the download's own folder one by one (issue #1). Everything runs on loopback, like
 //! `pieces.rs`.
 
-mod common;
-
 use std::{
     path::{Path, PathBuf},
     sync::Arc,
@@ -12,7 +10,7 @@ use std::{
 };
 
 use bolttorrent_core::{AddRequest, Config, Engine, EngineOptions, SeedState, Source};
-use common::*;
+use crate::common::*;
 use librqbit::{
     AddTorrent, AddTorrentOptions, CreateTorrentOptions, Session, create_torrent,
     spawn_utils::BlockingSpawner,

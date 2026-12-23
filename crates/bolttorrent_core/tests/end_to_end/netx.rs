@@ -3,11 +3,9 @@
 //! Everything runs on 127.0.0.1. Air's adapter is "down" in these tests, so the loopback
 //! address is Intake's alone.
 
-mod common;
-
 use std::{sync::Arc, time::Duration};
 
-use common::*;
+use crate::common::*;
 use librqbit::{
     AddTorrent, AddTorrentOptions, CreateTorrentOptions, Session, SessionOptions, create_torrent,
     spawn_utils::BlockingSpawner,

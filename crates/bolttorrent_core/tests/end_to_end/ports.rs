@@ -1,12 +1,10 @@
 //! Issue #69: "Peers in total" is changed while the sessions run. Nothing starts again for it, so
 //! the port, the peers that fit and what they are sending all stay.
 
-mod common;
-
 use std::{path::Path, sync::Arc, time::Duration};
 
 use bolttorrent_core::{Engine, EngineOptions, EventKind, Source};
-use common::*;
+use crate::common::*;
 use librqbit::{AddTorrent, AddTorrentOptions, Session};
 
 /// Somebody who downloads the torrent from the engine, slowly.

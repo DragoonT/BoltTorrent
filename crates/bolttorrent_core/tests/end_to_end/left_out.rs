@@ -1,8 +1,6 @@
 //! The pieces that chosen files share with files left out (issue #54), as qBittorrent leaves them:
 //! in its folder `.unwanted`, or not at all. On the loopback, in temporary folders.
 
-mod common;
-
 use std::{
     path::{Path, PathBuf},
     time::{Duration, SystemTime},
@@ -12,7 +10,7 @@ use bolttorrent_core::{
     AddRequest, Engine, EventKind, Source,
     qb_import,
 };
-use common::{
+use crate::common::{
     pack::{PIECE, Pack, Peer, seeding, started},
     *,
 };

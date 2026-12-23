@@ -1,8 +1,6 @@
 //! Issue #46: files from http(s) links, against a server that can cut a connection, forget how to
 //! send a part of a file, change the file or refuse it.
 
-mod common;
-
 use std::{
     path::Path,
     sync::Arc,
@@ -13,7 +11,7 @@ use bolttorrent_core::{
     AddRequest, Engine, EventKind, Kind, PauseReason, SeedState, Source, TorrentRow,
     engine::NOT_A_TORRENT,
 };
-use common::*;
+use crate::common::*;
 use parking_lot::Mutex;
 use tokio::{
     io::{AsyncReadExt, AsyncWriteExt},

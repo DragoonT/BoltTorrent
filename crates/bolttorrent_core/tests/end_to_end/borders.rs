@@ -3,15 +3,13 @@
 //! disk: the chosen part in the chosen file, the other one in BoltTorrent's own `name.!qB`. On the
 //! loopback, in temporary folders.
 
-mod common;
-
 use std::{
     fs,
     path::{Path, PathBuf},
 };
 
 use bolttorrent_core::{AddRequest, Engine, EventKind, SeedState, Source};
-use common::{
+use crate::common::{
     pack::{PIECE, Pack, Peer, seeding, started},
     *,
 };

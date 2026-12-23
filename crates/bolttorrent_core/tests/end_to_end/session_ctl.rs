@@ -1,11 +1,9 @@
 //! The pause of the whole session (qBittorrent 5.3) and "start paused", end to end on
 //! loopback: resuming starts exactly the torrents the pause stopped.
 
-mod common;
-
 use std::time::Duration;
 
-use common::*;
+use crate::common::*;
 use bolttorrent_core::{
     AddRequest, Config, Engine, Kind, PauseReason, SeedState, Source, behaviour::Behaviour,
 };

@@ -1,11 +1,9 @@
 //! End-to-end tests of protocol encryption, super seeding and web seeds through the engine.
 //! Everything runs on the loopback pseudo-adapter and 127.0.0.1, like `seed.rs`.
 
-mod common;
-
 use std::{num::NonZeroU32, sync::Arc, time::Duration};
 
-use common::*;
+use crate::common::*;
 use librqbit::{
     AddTorrent, AddTorrentOptions, CreateTorrentOptions, ManagedTorrent, PeerStatsFilter,
     PeerStatsFilterState, Session, SessionOptions, create_torrent, limits::LimitsConfig,

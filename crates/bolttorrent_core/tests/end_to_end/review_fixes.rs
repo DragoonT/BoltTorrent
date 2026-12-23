@@ -3,11 +3,9 @@
 //! downloads is set, duplicates across Air and Intake. Everything runs on loopback, like
 //! `controls.rs`.
 
-mod common;
-
 use std::{path::Path, time::Duration};
 
-use common::*;
+use crate::common::*;
 use librqbit::{CreateTorrentOptions, create_torrent, spawn_utils::BlockingSpawner};
 use bolttorrent_core::{AddingSettings, Config, Engine, EventKind, Kind, SeedState, Source};
 use tokio::runtime::Handle;

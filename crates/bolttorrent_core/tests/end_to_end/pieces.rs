@@ -3,15 +3,13 @@
 //! incomplete downloads with the `.!qB` ending, and renaming files and folders. Everything
 //! runs on loopback, like `controls.rs`.
 
-mod common;
-
 use std::{
     path::{Path, PathBuf},
     sync::Arc,
     time::Duration,
 };
 
-use common::*;
+use crate::common::*;
 use librqbit::{
     AddTorrent, AddTorrentOptions, CreateTorrentOptions, Session, create_torrent,
     spawn_utils::BlockingSpawner,

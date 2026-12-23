@@ -1,8 +1,6 @@
 //! What a download does to the disk: how much room its files take, when they are open, what
 //! happens to files deleted by hand. Everything runs on the loopback.
 
-mod common;
-
 use std::{
     path::{Path, PathBuf},
     sync::Arc,
@@ -10,7 +8,7 @@ use std::{
 };
 
 use bolttorrent_core::{AddRequest, Config, Engine, EngineOptions, EventKind, SeedState, Source};
-use common::*;
+use crate::common::*;
 use librqbit::{
     AddTorrent, AddTorrentOptions, CreateTorrentOptions, Session, create_torrent,
     spawn_utils::BlockingSpawner,

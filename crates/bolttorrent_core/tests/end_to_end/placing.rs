@@ -3,11 +3,9 @@
 //! duplicate, stop conditions, skipping the hash check, the check and the .torrent copies on
 //! completion, and removing content. On loopback, like `controls.rs`.
 
-mod common;
-
 use std::path::PathBuf;
 
-use common::*;
+use crate::common::*;
 use bolttorrent_core::{
     AddOptions, AddingSettings, Category, Config, ContentLayout, Engine, EventKind, Kind,
     PauseReason, SeedState, Source, StopCondition, TmmChange,

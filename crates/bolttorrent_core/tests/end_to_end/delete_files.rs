@@ -3,10 +3,8 @@
 //! nobody, the others are given whole, and a file chosen again downloads. On the loopback, in a
 //! temporary folder.
 
-mod common;
-
 use bolttorrent_core::Source;
-use common::{
+use crate::common::{
     pack::{PIECE, Pack, Peer, seeding, started},
     *,
 };

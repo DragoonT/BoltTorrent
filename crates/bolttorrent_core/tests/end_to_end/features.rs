@@ -2,8 +2,6 @@
 //! session numbers, speed limits, creating torrents and reading files as streams. Everything
 //! runs on the loopback pseudo-adapter, like `seed.rs`.
 
-mod common;
-
 use std::{
     io::SeekFrom,
     net::IpAddr,
@@ -11,7 +9,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use common::*;
+use crate::common::*;
 use librqbit::{
     AddTorrent, AddTorrentOptions, Magnet, Session, SessionOptions, limits::LimitsConfig,
     torrent_from_bytes,

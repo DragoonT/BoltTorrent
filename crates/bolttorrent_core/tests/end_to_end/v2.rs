@@ -2,11 +2,9 @@
 //! seeds them, rechecks them and keeps them across a restart; Air seeds them read-only from
 //! the owner's files; the torrent creator makes them.
 
-mod common;
-
 use std::{path::Path, sync::Arc, time::Duration};
 
-use common::*;
+use crate::common::*;
 use librqbit::{
     AddTorrent, AddTorrentOptions, CreateTorrentOptions, Session, TorrentFormat, create_torrent,
     spawn_utils::BlockingSpawner,
