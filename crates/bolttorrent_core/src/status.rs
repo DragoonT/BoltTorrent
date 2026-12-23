@@ -960,15 +960,84 @@ fn looks_like_key(part: &str) -> bool {
 }
 
 pub fn host_of(url: &str) -> String {
+    if let Some(host) = plain_host(url) {
+        return host.to_owned();
+    }
     url::Url::parse(url)
         .ok()
         .and_then(|u| u.host_str().map(str::to_owned))
         .unwrap_or_else(|| sanitize(url))
 }
 
+/// The host of a URL that has it in the form a browser would show: small Latin letters, digits, dots
+/// and hyphens, no number for an address, a port that is one. Nearly every tracker's is like that,
+/// and each is read in every snapshot. None: the URL has to be parsed.
+fn plain_host(url: &str) -> Option<&str> {
+    let (scheme, rest) = url.split_once("://")?;
+    if !matches!(scheme, "http" | "https" | "udp" | "ws" | "wss") {
+        return None;
+    }
+    let authority = &rest[..rest.find('/')?];
+    let (host, port) = authority.split_once(':').unwrap_or((authority, "0"));
+    let plain = |label: &str| {
+        let ends = |b: Option<&u8>| b.is_some_and(u8::is_ascii_alphanumeric);
+        let bytes = label.as_bytes();
+        ends(bytes.first())
+            && ends(bytes.last())
+            && !label.contains("--")
+            && bytes.iter().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || *b == b'-')
+    };
+    let last = host.rsplit('.').next()?;
+    (host.split('.').all(plain)
+        && last.as_bytes()[0].is_ascii_lowercase()
+        && port.bytes().all(|b| b.is_ascii_digit())
+        && port.parse::<u16>().is_ok())
+    .then_some(host)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The short way says what the parser says, or nothing.
+    #[test]
+    fn a_plain_host_is_the_parsers() {
+        for plain in [
+            "http://t.example/announce",
+            "https://bt.t-example.org:2710/ann?uk=KEY",
+            "udp://tracker.opentrackr.org:1337/announce",
+            "udp://open.stealth.si:80/announce",
+            "http://localhost:6969/announce",
+            "wss://a1.b2-c3.co.uk/x@y:z/",
+        ] {
+            let parsed = url::Url::parse(plain).unwrap();
+            assert_eq!(plain_host(plain), parsed.host_str(), "{plain}");
+        }
+        for other in [
+            "http://127.0.0.1:80/announce",
+            "http://127.1/announce",
+            "http://0x7f.0x1/announce",
+            "http://[::1]:80/announce",
+            "http://T.Example/announce",
+            "http://münchen.example/announce",
+            "http://xn--mnchen-3ya.example/announce",
+            "http://user:pass@t.example/announce",
+            "http://t.example:99999/announce",
+            "http://t.example:/announce",
+            "http://t.example",
+            "http://a..b/announce",
+            "http://-a.example/announce",
+            "http://a_b.example/announce",
+            "http://t.example\\x/announce",
+            "ftp://t.example/announce",
+            "nothing at all",
+            "://",
+        ] {
+            assert_eq!(plain_host(other), None, "{other}");
+            let host = url::Url::parse(other).ok().and_then(|u| u.host_str().map(str::to_owned));
+            assert_eq!(host_of(other), host.unwrap_or_else(|| sanitize(other)), "{other}");
+        }
+    }
 
     #[test]
     fn personal_key_is_removed_from_errors() {

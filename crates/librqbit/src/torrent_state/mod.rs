@@ -483,24 +483,24 @@ impl ManagedTorrent {
     /// Trackers of this torrent with what they answered so far. Trackers that have not been
     /// contacted yet (the torrent is not live) are listed without data.
     pub fn tracker_statuses(&self) -> Vec<TrackerStatus> {
-        let known = self.shared.tracker_status.lock();
-        let mut out: Vec<TrackerStatus> = self
-            .shared
-            .trackers
-            .read()
-            .iter()
-            .map(|u| {
-                known
-                    .get(u.as_str())
-                    .cloned()
-                    .unwrap_or_else(|| TrackerStatus {
-                        url: u.to_string(),
-                        ..Default::default()
-                    })
-            })
-            .collect();
-        out.sort_by(|a, b| a.url.cmp(&b.url));
+        let mut out = Vec::new();
+        self.each_tracker(|url, known| {
+            let not_asked = || TrackerStatus { url: url.to_owned(), ..Default::default() };
+            out.push(known.cloned().unwrap_or_else(not_asked));
+        });
         out
+    }
+
+    /// BoltTorrent: the same without a copy of anything: `f` gets each URL, in order, and what is
+    /// known of it (None: not asked yet). It must not ask the torrent for its trackers.
+    pub fn each_tracker(&self, mut f: impl FnMut(&str, Option<&TrackerStatus>)) {
+        let known = self.shared.tracker_status.lock();
+        let trackers = self.shared.trackers.read();
+        let mut urls: Vec<&str> = trackers.iter().map(url::Url::as_str).collect();
+        urls.sort_unstable();
+        for url in urls {
+            f(url, known.get(url));
+        }
     }
 
     /// Drain tracker transitions from a healthy state to an error since the last call.

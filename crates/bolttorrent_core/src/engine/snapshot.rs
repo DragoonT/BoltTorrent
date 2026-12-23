@@ -484,29 +484,34 @@ fn row_in_session(
         if !seed.paused {
             row.peers = snapshot_peers(handle, previous, samples);
         }
-        if let Some(l) = handle.live() {
+        if stats.finished && row.peers_connected == 0 && stats.total_bytes > 0 {
+            // Nobody's pieces to count, and none are missed.
+            (row.availability, row.lone_pieces) = (Some(0.0), Some(0));
+        } else if let Some(l) = handle.live() {
             let copies = l.piece_availability();
             row.availability = crate::peer_facts::distributed_copies(&copies);
             row.lone_pieces = handle.pieces_without_a_source(&copies).ok();
         }
     }
-    for t in handle.tracker_statuses() {
+    let not_asked = TrackerStatus::default();
+    handle.each_tracker(|url, known| {
+        let t = known.unwrap_or(&not_asked);
         row.trackers.push(TrackerRow {
-            host: host_of(&t.url),
+            host: host_of(url),
             seeders: t.seeders,
             leechers: t.leechers,
             last_ok_secs: t
                 .last_ok
                 .and_then(|ok| at.now.duration_since(ok).ok())
                 .map(|d| d.as_secs()),
-            next_announce_secs: next_announce_secs(&t, at.now),
+            next_announce_secs: next_announce_secs(t, at.now),
             error: t.error.as_deref().map(sanitize),
             contacted: t.last_attempt.is_some(),
             updating: t.request.strong_count() > 0,
             warning: t.warning.as_deref().map(sanitize),
             sent_peers: t.sent_peers,
         });
-    }
+    });
     row.seeders = row.trackers.iter().filter_map(|t| t.seeders).max();
     row.leechers = row.trackers.iter().filter_map(|t| t.leechers).max();
 }
