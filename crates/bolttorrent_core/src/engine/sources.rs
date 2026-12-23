@@ -1,6 +1,8 @@
 //! Where a new torrent comes from: a file, a link to one, a magnet link. Each becomes the bytes
 //! of a .torrent, over the network of the session it is for, and is kept from the preview to the add.
 
+use librqbit::AddTorrentResponse;
+
 use super::{
     trackers::{filter_magnet_trackers, is_retracker, is_retracker_host, is_udp_tracker},
     *,

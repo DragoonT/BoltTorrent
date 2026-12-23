@@ -5,6 +5,7 @@ use super::{
     sessions::{port_free_for_tcp_and_udp, port_probe_ip},
     *,
 };
+use crate::adapter::AdapterRow;
 
 impl Engine {
     /// Saves the networking settings and restarts the affected session when they change.

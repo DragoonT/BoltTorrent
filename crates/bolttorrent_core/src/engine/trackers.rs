@@ -2,12 +2,13 @@
 //! what a session announces to. A personal key stays in here: outside it is masked.
 
 use super::*;
+use crate::status::{RemovedTracker, TrackerListRow, TrackerReplace, TrackerReplaceFailure};
 
 /// The start of announce addresses that a bulk change replaces. Its scheme and host match in any
 /// case, what follows them (a path, a key) only as written. Where it ends with the host, the
 /// address must end its host there too: `http://tracker.example` is not the start of
 /// `http://tracker.example.org/announce`.
-pub(super) struct TrackerPrefix<'a> {
+struct TrackerPrefix<'a> {
     pub(super) text: &'a str,
     authority_end: usize,
     has_port: bool,
@@ -466,7 +467,7 @@ fn tracker_address<'a>(
 /// `list` with `to` in place of `prefix` at the start of its addresses, and how many it changed;
 /// None when none starts with it. An address that comes out twice stays once, in the first one's
 /// place.
-pub(super) fn replaced(
+fn replaced(
     list: &[TrackerEntry],
     prefix: &TrackerPrefix,
     to: &str,
@@ -530,7 +531,7 @@ pub(super) fn is_udp_tracker(url: &str) -> bool {
 }
 
 /// The tracker list without its udp:// trackers, and how many were left out.
-pub(super) fn without_udp_trackers(urls: Vec<String>) -> (Vec<String>, usize) {
+fn without_udp_trackers(urls: Vec<String>) -> (Vec<String>, usize) {
     let before = urls.len();
     let kept: Vec<String> = urls.into_iter().filter(|u| !is_udp_tracker(u)).collect();
     let skipped = before - kept.len();

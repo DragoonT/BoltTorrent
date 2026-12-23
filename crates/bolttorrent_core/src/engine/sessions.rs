@@ -2,6 +2,15 @@
 //! port it listens on, its blocklist and bans, and Air's list on its way into it (Intake's goes in
 //! batches, `load.rs`). Who starts one and when: `supervisor.rs`.
 
+use std::net::Ipv6Addr;
+
+use librqbit::{
+    ConnectionOptions, ListenerMode, ListenerOptions, PeerConnectionOptions,
+    dht::DhtPersistenceConfig,
+    dualstack::socket::probe_listen_port,
+    storage::readonly::ReadOnlyStorageFactory,
+};
+
 use super::*;
 
 /// DHT entry points, resolved through the adapter's DNS client only.

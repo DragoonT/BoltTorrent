@@ -1,7 +1,14 @@
 //! What the window and the Web API see: a `Snapshot` with a row for each torrent, twice a second
 //! and after each command.
 
+use librqbit::TrackerStatus;
+
 use super::*;
+use crate::{
+    status::{AirReach, DhtStats, IntakeReach, SessionStats, TrackerRow},
+    store::DayPeak,
+    telemetry::Observation,
+};
 
 impl Engine {
     pub fn session_stats(&self) -> SessionStats {
@@ -502,7 +509,7 @@ fn row_in_session(
     row.leechers = row.trackers.iter().filter_map(|t| t.leechers).max();
 }
 
-pub(super) fn next_announce_secs(tracker: &TrackerStatus, now: SystemTime) -> Option<u64> {
+fn next_announce_secs(tracker: &TrackerStatus, now: SystemTime) -> Option<u64> {
     if tracker.error.is_some() {
         return None;
     }

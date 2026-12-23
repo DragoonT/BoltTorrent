@@ -1,7 +1,10 @@
 //! The categories: their list, and the torrents filed under them. Downloads in automatic mode
 //! follow a changed folder (`placing.rs`).
 
+use std::path::MAIN_SEPARATOR;
+
 use super::*;
+use crate::adding::Filed;
 
 impl Engine {
     /// The name shown in the list (None = the torrent's own; files are not renamed), the

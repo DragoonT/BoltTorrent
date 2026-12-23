@@ -1,6 +1,11 @@
 //! The charts, the events and the days, as the window reads them (`crate::telemetry`).
 
 use super::*;
+use crate::{
+    status::{History, WindowShare},
+    store::{DailyArchive, DayTotals},
+    trend::{ChartSpan, GivenDays, LastUploads, MonthGiven, Received, UploadDays},
+};
 
 impl Engine {
     pub fn history(&self, span: ChartSpan) -> History {

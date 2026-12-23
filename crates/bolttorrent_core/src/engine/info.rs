@@ -1,6 +1,7 @@
 //! What a torrent is, read out: its .torrent file, its magnet link, its files as streams.
 
 use super::*;
+use crate::status::TorrentInfo;
 
 impl Engine {
     /// Our copy of the torrent's .torrent file.

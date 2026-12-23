@@ -1,12 +1,15 @@
 //! Whom a torrent takes its pieces from and gives them to: the peers and their speeds, banned
 //! addresses, web seeds.
 
+use librqbit::{ConnectionKind, PeerStatsFilter, PeerStatsFilterState};
+
 use super::*;
+use crate::status::{PeerDetail, PeerRow};
 
 #[derive(Clone, Copy)]
 pub(super) struct PeerUploadSample {
-    pub(super) uploaded_bytes: u64,
-    pub(super) at: Instant,
+    uploaded_bytes: u64,
+    at: Instant,
 }
 
 pub(super) type PeerUploadSamples = HashMap<(Id20, String), PeerUploadSample>;
@@ -301,7 +304,7 @@ pub(super) fn snapshot_peers(
     peers
 }
 
-pub(super) fn peer_upload_bps(previous: Option<PeerUploadSample>, sample: PeerUploadSample) -> u64 {
+fn peer_upload_bps(previous: Option<PeerUploadSample>, sample: PeerUploadSample) -> u64 {
     counter_rate(
         previous.map(|p| (p.uploaded_bytes, p.at)),
         sample.uploaded_bytes,

@@ -5,6 +5,7 @@
 use librqbit::TorrentStats;
 
 use super::*;
+use crate::telemetry::Fetching;
 
 /// How long the once-a-second look waits for a command or a starting session to let go of
 /// `op_lock` before it gives up this second and only publishes.

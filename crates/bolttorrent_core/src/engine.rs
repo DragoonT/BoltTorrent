@@ -12,9 +12,9 @@ use std::{
     collections::{HashMap, HashSet, VecDeque},
     future::Future,
     io::{Read, Write},
-    net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr},
+    net::{IpAddr, Ipv4Addr, SocketAddr},
     num::NonZeroU32,
-    path::{Component, MAIN_SEPARATOR, Path, PathBuf},
+    path::{Path, PathBuf},
     pin::Pin,
     str::FromStr,
     sync::{
@@ -29,44 +29,34 @@ use anyhow::{Context, anyhow, bail, ensure};
 use bytes::Bytes;
 pub use librqbit::FileStream;
 use librqbit::{
-    AddTorrent, AddTorrentOptions, AddTorrentResponse, ConnectionKind, ConnectionOptions,
-    CreateTorrentOptions, CreateTorrentProgress, DhtSessionConfig, Id20, IpRanges, ListenerMode,
-    ListenerOptions, Magnet, ManagedTorrent, ManagedTorrentState, PeerConnectionOptions,
-    PeerStatsFilter,
-    PeerStatsFilterState, Session, SessionOptions, SessionPersistenceConfig, TorrentStatsState,
-    TrackerStatus,
+    AddTorrent, AddTorrentOptions, CreateTorrentOptions, CreateTorrentProgress, DhtSessionConfig,
+    Id20, IpRanges, Magnet, ManagedTorrent, ManagedTorrentState, Session, SessionOptions,
+    SessionPersistenceConfig, TorrentStatsState,
     api::TorrentIdOrHash,
     create_torrent,
-    dht::DhtPersistenceConfig,
-    dualstack::socket::probe_listen_port,
     limits::{Limits, LimitsConfig},
     spawn_utils::BlockingSpawner,
-    storage::{
-        StorageFactoryExt, readonly::ReadOnlyStorageFactory,
-    },
+    storage::StorageFactoryExt,
 };
 use parking_lot::Mutex;
 use tokio::{sync::watch, task::JoinHandle};
 use tokio_util::sync::CancellationToken;
 
 use crate::{
-    adding::{Filed, Root},
-    adapter::{self, AdapterInfo, AdapterProbe, AdapterRow, IntakeBinding},
+    adapter::{self, AdapterInfo, AdapterProbe, IntakeBinding},
+    adding::Root,
     config::{Config, EXAMPLE_DIR},
     file_found::FilesCheckEnd,
-    preflight::{Analysis, Metainfo, analyze_metainfo, validate_component},
+    preflight::{Analysis, Metainfo, analyze_metainfo},
     status::{
-        AirReach, DhtStats, Event, EventKind, FileRow, History, IntakeLink, IntakeReach, Link, PeerDetail,
-        Asked, PeerRow, RemovedTracker, SeedState, SessionStats, Snapshot, Startup, StartupStep,
-        TorrentInfo, TorrentRow, TrackerListRow, TrackerReplace, TrackerReplaceFailure, TrackerRow,
-        WindowShare, host_of, sanitize,
+        Asked, Event, EventKind, FileRow, IntakeLink, Link, SeedState, Snapshot, StartupStep,
+        TorrentRow, host_of, sanitize,
     },
     store::{
-        Category, DailyArchive, DayPeak, DayTotals, EncryptionMode, EngineSettings, FilePriority,
-        Kind, PauseReason, Seed, SpeedMode, Store, TrackerEntry,
+        Category, EncryptionMode, EngineSettings, FilePriority, Kind, PauseReason, Seed, SpeedMode,
+        Store, TrackerEntry,
     },
-    telemetry::{Fetching, Observation, Telemetry, unix_now},
-    trend::{ChartSpan, GivenDays, LastUploads, MonthGiven, Received, UploadDays},
+    telemetry::{Telemetry, unix_now},
 };
 
 // The sessions.

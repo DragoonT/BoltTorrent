@@ -15,6 +15,7 @@
 //!   Air may have taken a torrent since the batch before.
 
 use super::*;
+use crate::status::Startup;
 
 /// How many downloads go into the session at a time.
 const BATCH: usize = 32;

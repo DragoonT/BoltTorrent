@@ -11,7 +11,7 @@ const TREND_EVERY: Duration = Duration::from_secs(600);
 /// Restarts of the sessions put off while settings change together.
 #[derive(Default)]
 pub(super) struct HeldRestarts {
-    pub(super) depth: u32,
+    depth: u32,
     /// One per session, with the first reason given.
     pub(super) pending: Vec<(Kind, String)>,
 }
@@ -435,7 +435,7 @@ pub(super) async fn supervise(sh: Arc<Shared>) {
 
 /// Whether the computer slept during a wait of `period` (a clock set forward looks the same and
 /// does no harm).
-pub(super) fn slept(before: SystemTime, now: SystemTime, period: Duration) -> bool {
+fn slept(before: SystemTime, now: SystemTime, period: Duration) -> bool {
     now.duration_since(before)
         .is_ok_and(|waited| waited > period + Duration::from_secs(30))
 }

@@ -1,4 +1,6 @@
 //! File ownership, aliases, and checks shared by add, rename, move and removal.
+use std::path::Component;
+
 use super::{
     moves::waiting::MoveBusy,
     *,

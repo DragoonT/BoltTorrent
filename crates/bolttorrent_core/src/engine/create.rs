@@ -1,6 +1,7 @@
 //! A new .torrent from a file or a folder, and its files into the list from where they lie.
 
 use super::*;
+use crate::preflight::validate_component;
 
 /// What `Engine::create_torrent` makes.
 #[derive(Debug, Clone, Default)]
@@ -322,7 +323,7 @@ pub(super) fn own_files(source: Source, kind: Kind, path: PathBuf, is_dir: bool)
     }
 }
 
-pub(super) fn write_torrent_output(output: &Path, bytes: &[u8]) -> anyhow::Result<()> {
+fn write_torrent_output(output: &Path, bytes: &[u8]) -> anyhow::Result<()> {
     let dir = output
         .parent()
         .context("Choose an output folder for the .torrent file")?;
