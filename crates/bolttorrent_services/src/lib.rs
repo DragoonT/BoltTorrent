@@ -102,7 +102,12 @@ pub use webui::{
     WebUiStatus,
     WebUiView,
 };
-pub use winint::{Assoc, quit};
+pub use winint::Assoc;
+/// Being asked to quit by the installer, on Linux by a signal or by the end of the session.
+#[cfg(target_os = "linux")]
+pub use linux::session as quit;
+#[cfg(not(target_os = "linux"))]
+pub use winint::quit;
 
 use state::AppState;
 

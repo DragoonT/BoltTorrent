@@ -6,6 +6,7 @@
 pub mod bus;
 pub mod power;
 pub mod secret;
+pub mod session;
 pub mod toast;
 
 /// The name of the program's `.desktop` file and of its icon, and the window's app id.
