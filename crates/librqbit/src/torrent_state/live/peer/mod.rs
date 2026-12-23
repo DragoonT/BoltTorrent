@@ -562,6 +562,32 @@ impl LivePeerState {
         Some(self.bitfield.get(..total_pieces)?.count_ones())
     }
 
+    /// Its part of the pieces, from 0 to 1. None while it has not said.
+    pub fn progress(&self, total_pieces: usize) -> Option<f32> {
+        if total_pieces == 0 {
+            return None;
+        }
+        self.pieces_have(total_pieces).map(|have| have as f32 / total_pieces as f32)
+    }
+
+    /// Adds one to the count of every piece it has. By bytes, eight counts at a time: it is asked of
+    /// each connected peer for every snapshot of the list, and bit by bit that was most of its row.
+    pub fn count_pieces(&self, counts: &mut [u32]) {
+        if self.bitfield.len() < counts.len() {
+            return;
+        }
+        let bytes = self.bitfield.as_raw_slice();
+        let (eights, rest) = counts.as_chunks_mut::<8>();
+        for (eight, byte) in eights.iter_mut().zip(bytes) {
+            for (i, count) in eight.iter_mut().enumerate() {
+                *count += u32::from(byte >> (7 - i) & 1);
+            }
+        }
+        for (i, count) in rest.iter_mut().enumerate() {
+            *count += u32::from(bytes[eights.len()] >> (7 - i) & 1);
+        }
+    }
+
     pub fn request_slots_changed(&self) -> Arc<Notify> {
         self.request_slots_changed.clone()
     }
@@ -757,5 +783,24 @@ mod tests {
         assert_eq!(live.pieces_have(10), Some(0));
         live.bitfield = BF::from_boxed_slice(Box::new([0xff, 0xff]));
         assert_eq!(live.pieces_have(10), Some(10));
+    }
+
+    /// Issue #63: counted by bytes, the pieces are those of the bits, whatever their number and
+    /// whatever stands behind the last one.
+    #[test]
+    fn the_pieces_of_a_peer_are_counted_as_its_bits_say() {
+        let (tx, _) = unbounded_channel();
+        let mut live = LivePeerState::new(Id20::new([0; 20]), tx, false, ConnectionKind::Tcp);
+        let mut counts = vec![3; 5];
+        live.count_pieces(&mut counts);
+        assert_eq!(counts, [3; 5], "it has not said");
+        for total in [1usize, 7, 8, 9, 16, 23, 600, 1501] {
+            let bytes: Vec<u8> = (0..total.div_ceil(8)).map(|i| (i * 151 + 89).to_le_bytes()[0]).collect();
+            live.bitfield = BF::from_boxed_slice(bytes.into_boxed_slice());
+            let mut counts = vec![2; total];
+            live.count_pieces(&mut counts);
+            let by_bits: Vec<u32> = live.bitfield[..total].iter().map(|b| 2 + u32::from(*b)).collect();
+            assert_eq!(counts, by_bits, "{total} pieces");
+        }
     }
 }

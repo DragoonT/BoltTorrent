@@ -166,7 +166,12 @@ impl Shared {
     /// which is saved with the next change or second.
     pub(super) fn forget_past_endings(&self, hash: &str, layout: &DiskLayout) -> bool {
         let endings = layout.endings();
-        if endings.before.is_empty() || self.files_on_the_way(hash) || !layout.past_endings_gone() {
+        if endings.before.is_empty() {
+            return false;
+        }
+        // Asked again each second until they are gone.
+        layout.look_again();
+        if self.files_on_the_way(hash) || !layout.past_endings_gone() {
             return false;
         }
         let only = Endings::only(&endings.now);

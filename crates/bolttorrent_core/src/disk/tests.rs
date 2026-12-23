@@ -660,3 +660,61 @@ fn files_not_opened_yet_are_renamed_on_disk() {
         Path::new("A movie.bin")
     );
 }
+
+/// Issue #63: files where nothing is left to do are not looked at again each second, until one of them
+/// is opened, named, moved or gets more bytes, or the endings change.
+#[test]
+fn files_in_order_are_looked_at_again_when_something_changes() {
+    let dir = tempfile::tempdir().unwrap();
+    let other = tempfile::tempdir().unwrap();
+    let layout = DiskLayout::new(dir.path(), &meta(&["a.bin", "b.bin"]), false, true);
+    let disk = storage(&layout, 2);
+    let look = |progress: [u64; 2]| {
+        assert!(layout.sync_names(&progress).is_empty());
+        layout.to_settle(&progress)
+    };
+    assert!(!layout.in_order(20), "nobody has looked");
+    disk.pwrite_all(0, 0, b"0123456789").unwrap();
+    disk.pwrite_all(1, 0, b"01234").unwrap();
+    assert_eq!(look([10, 5]), [0]);
+    assert!(!layout.in_order(15), "a complete file is open for writing");
+    layout.settle(&[0]);
+    assert!(look([10, 5]).is_empty());
+    assert!(layout.in_order(15) && !layout.in_order(20), "only while it has these bytes");
+
+    let changed = |what: &str| {
+        assert!(!layout.in_order(20), "{what}");
+        let left = look([10, 10]);
+        layout.settle(&left);
+        look([10, 10]);
+        assert!(layout.in_order(20), "{what}");
+    };
+    disk.pwrite_all(1, 5, b"56789").unwrap();
+    changed("the other half came");
+    assert!(dir.path().join("b.bin").exists());
+    disk.pwrite_all(0, 0, b"9").unwrap();
+    changed("opened for writing");
+    layout.rename(0, Path::new("c.bin")).unwrap();
+    changed("another name");
+    layout.set_incomplete_ext(false);
+    changed("no ending any more");
+    layout.set_endings(Endings::only(".part"));
+    changed("another ending");
+    std::fs::copy(dir.path().join("b.bin"), other.path().join("b.bin")).unwrap();
+    layout.moved_to(1, &other.path().join("b.bin"), other.path());
+    changed("another folder");
+    let mut buf = [0u8; 10];
+    disk.pread_exact(1, 0, &mut buf).unwrap();
+    changed("opened for reading");
+    layout.look_again();
+    changed("somebody asked for a look");
+
+    // A name that is taken is tried again, and a file nobody has read yet keeps its own.
+    disk.pwrite_all(0, 0, b"0").unwrap();
+    layout.set_incomplete_ext(true);
+    std::fs::write(dir.path().join("c.bin.part"), b"another's").unwrap();
+    assert_eq!(layout.sync_names(&[5, 10]).len(), 1);
+    assert!(!layout.in_order(15));
+    assert!(layout.sync_names_but(&[10, 10], |index| index == 0).is_empty());
+    assert!(!layout.in_order(20));
+}

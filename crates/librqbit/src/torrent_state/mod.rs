@@ -926,7 +926,10 @@ impl ManagedTorrent {
                                     t.state_change_notify.notify_waiters();
                                     _start(&t, peer_rx, paused_now, session, Some(g), token)
                                 }
-                                Err(err) if err.is::<known_first::NothingKnown>() => {
+                                Err(err)
+                                    if err.is::<known_first::NothingKnown>()
+                                        || err.is::<known_first::FullCheckWaits>() =>
+                                {
                                     // Issue #32: it waits for the usual check, as before.
                                     g.paused = true;
                                     t.state_change_notify.notify_waiters();
@@ -1070,6 +1073,14 @@ impl ManagedTorrent {
         )
     }
 
+    /// BoltTorrent (issue #62): it waits for its check, and that one reads every piece, whatever
+    /// was saved of it: a shorter one has found so (`AddTorrentOptions::full_check_waits`).
+    pub fn needs_full_check(&self) -> bool {
+        self.with_state(
+            |s| matches!(s, ManagedTorrentState::Initializing(i) if i.needs_full_check()),
+        )
+    }
+
     /// The start without a check slot `download_before_check` asked for is under way: nothing of
     /// the files is read.
     pub fn looks_for_missing(&self) -> bool {
@@ -1113,6 +1124,12 @@ impl ManagedTorrent {
             traffic.down.load(Ordering::Relaxed),
             traffic.disk.load(Ordering::Relaxed),
         )
+    }
+
+    /// BoltTorrent (issue #63): `file_progress` of `stats`, all files together, and nothing is copied for it.
+    /// None while the files are checked, or when the torrent has failed.
+    pub fn bytes_in_files(&self) -> Option<u64> {
+        self.with_chunk_tracker(|tracker| tracker.per_file_have_bytes().iter().sum()).ok()
     }
 
     /// BoltTorrent: what is here and what is wanted, while the torrent is live or paused.

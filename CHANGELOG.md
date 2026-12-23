@@ -119,6 +119,15 @@ items into the signed update file. -->
 - In Tablo a list of thousands of torrents scrolls more lightly: it is sorted, filtered and counted when something in it
   changes, not again at every step of the wheel.
 - Thousands of torrents that seed and wait take a third of the processor time they took, and over a quarter less memory.
+- With thousands of torrents, every encrypted connection from another peer took up to half a second of the processor on
+  Windows, and with many peers several cores were busy all the time. Now it takes next to nothing, however long the list.
+- With thousands of torrents, what BoltTorrent works out every second for the whole list, the peers and their pieces above
+  all, takes a small part of the processor time it took. A command of yours no longer waits for it.
+- Checking files on Windows takes well under half the processor time, and on a fast drive a check is over sooner.
+- The start of a long list no longer waits for checks. While torrents of a drive are still being opened, a check that reads
+  a whole torrent does not begin there, unless you ask for it.
+- Each drive opens its own torrents at a start. One that is busy or slow no longer holds up the torrents on the others, and
+  the window does not stand still while the folders of the whole list are looked up.
 - Through a VPN, or a line that takes smaller packets than usual, a connection over uTP broke off after its first
   packets. Now it carries on.
 - Choosing a VPN for seeding for the first time no longer says that the adapter came back, and gives no award for it.

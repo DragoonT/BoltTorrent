@@ -254,6 +254,83 @@ async fn a_file_left_out_that_is_gone_costs_no_check_and_no_completeness() {
     case.session.stop().await;
 }
 
+/// Issue #62, the eight torrents of the reporter that were whole and were read again at every start,
+/// 600 GB of them: how much of a file left out there is on the disk, its full length and the size of
+/// a piece. What is there is the part of the piece it shares with the chosen file before it.
+const READ_AGAIN: [(u64, u64, u64); 8] = [
+    (15_820_908, 769_525_730, 16 << 20),
+    (9_347_387, 300_317_863, 16 << 20),
+    (458_217, 3_936_491_712, 8 << 20),
+    (5_746_966, 1_933_309_649, 8 << 20),
+    (3_907_226, 737_442_723, 16 << 20),
+    (2_703_448, 2_069_133_144, 4 << 20),
+    (714_425, 33_415_027, 4 << 20),
+    (183_432, 290_303, 1 << 20),
+];
+
+/// Their saved maps are taken as they are, in the two ways a start takes one: with each piece hashed
+/// before its first upload nothing is read, and else no more than a sample. The numbers of the table,
+/// 64 times smaller.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_file_left_out_that_is_short_does_not_have_the_torrent_read_again() {
+    use sha1w::ISha1;
+    let case = Case::new().await;
+    for (i, row) in READ_AGAIN.into_iter().enumerate() {
+        let [there, full, piece] = <[u64; 3]>::from(row).map(|n| n / 64);
+        // It ends in the second of its pieces, the one it shares.
+        let chosen = noise(usize::try_from(2 * piece).unwrap());
+        let own = usize::try_from(2 * piece - there).unwrap();
+        let mut sums = Vec::new();
+        for bytes in chosen.chunks(usize::try_from(piece).unwrap()) {
+            let mut h = sha1w::Sha1::new();
+            h.update(bytes);
+            sums.extend(h.finish());
+        }
+        // Nobody asks for the other pieces of the file left out.
+        let pieces = (own as u64 + full).div_ceil(piece);
+        sums.resize(usize::try_from(pieces * 20).unwrap(), 0);
+        let mut torrent = format!(
+            "d4:infod5:filesld6:lengthi{own}e4:pathl5:a.bineed6:lengthi{full}e4:pathl5:b.zipeee\
+             4:name5:case{i}12:piece lengthi{piece}e6:pieces{}:",
+            sums.len()
+        )
+        .into_bytes();
+        torrent.extend(sums);
+        torrent.extend(b"ee");
+        let folder = case.root.path().join(format!("case{i}"));
+        std::fs::create_dir(&folder).unwrap();
+        std::fs::write(folder.join("a.bin"), &chosen[..own]).unwrap();
+        std::fs::write(folder.join("b.zip"), &chosen[own..]).unwrap();
+        let id = librqbit_core::torrent_metainfo::torrent_from_bytes(&torrent).unwrap().info_hash;
+        let mut map = vec![0; usize::try_from(pieces.div_ceil(8)).unwrap()];
+        map[0] = 0b1100_0000;
+        case.session.store_fastresume(id, map.into_boxed_slice()).await.unwrap();
+        // A map made anew has another date than this one.
+        let saved = case.root.path().join("state").join(format!("{id:?}.bitv"));
+        let long_ago = std::time::UNIX_EPOCH + Duration::from_secs(1_000_000_000);
+        std::fs::File::options().write(true).open(&saved).unwrap().set_modified(long_ago).unwrap();
+        for verify_on_upload in [true, false] {
+            let options = AddTorrentOptions {
+                overwrite: true,
+                output_folder: Some(folder.to_str().unwrap().to_owned()),
+                only_files: Some(vec![0]),
+                verify_on_upload,
+                ..Default::default()
+            };
+            let added = case.session.add_torrent(AddTorrent::from_bytes(torrent.clone()), Some(options));
+            let handle = added.await.unwrap().into_handle().unwrap();
+            let live = handle.live_wait_initializing(Duration::from_secs(20)).await.unwrap();
+            assert_eq!((have(&live), missing(&handle)), (vec![0, 1], 0), "{row:?}");
+            assert_eq!(handle.unverified_pieces(), if verify_on_upload { 2 } else { 0 }, "{row:?}");
+            let made = std::fs::metadata(&saved).unwrap().modified().unwrap();
+            assert_eq!(made, long_ago, "{row:?}: every piece was read");
+            drop((handle, live));
+            case.session.forget_keep_fastresume(id.into()).await.unwrap();
+        }
+    }
+    case.session.stop().await;
+}
+
 /// A check the user asks for calls nothing whole that is not: the part a chosen file has in a piece
 /// that cannot be put together is wrong, however whole the rest of the file is.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

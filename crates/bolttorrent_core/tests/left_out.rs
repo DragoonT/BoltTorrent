@@ -336,6 +336,63 @@ async fn a_download_brought_over_before_finds_what_is_kept_apart() {
     }
 }
 
+/// Issue #62: the first start of 2.8 with a list of 2.7. A download whole in its chosen file, and of
+/// the one left out there is `b.bin.!qB`, with no more in it than the piece the two share. 2.7 read all
+/// of such a torrent at every start with "hash each piece before its first upload" on, and what waited
+/// to be loaded waited for that. Its map is taken as it is, at this start and the next.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_list_of_2_7_is_not_read_again_for_a_short_file_left_out() {
+    init_logs();
+    for verify_on_upload in [true, false] {
+        let tmp = tempfile::tempdir().unwrap();
+        let tracker = FakeTracker::start().await;
+        let pack = Pack::make(tmp.path(), &FILES[..2], &tracker).await;
+        let cfg = test_config(tmp.path());
+        let data = cfg.data_dir();
+        let folder = tmp.path().join("in").join("Pack");
+        std::fs::create_dir_all(&folder).unwrap();
+        std::fs::write(folder.join("a.bin"), pack.original("a.bin")).unwrap();
+        std::fs::write(folder.join("b.bin.!qB"), &pack.original("b.bin")[..HEAD]).unwrap();
+        let torrent = data.join("torrents").join(format!("{}.torrent", pack.hash));
+        std::fs::create_dir_all(torrent.parent().unwrap()).unwrap();
+        std::fs::copy(&pack.torrent, &torrent).unwrap();
+        let id: librqbit::Id20 = pack.hash.parse().unwrap();
+        let map = data.join("session-intake").join(format!("{id:?}.bitv"));
+        std::fs::create_dir_all(map.parent().unwrap()).unwrap();
+        std::fs::write(&map, [0b1110_0000]).unwrap();
+        // The record as 2.7 wrote it: none of the fields that came since.
+        let list = serde_json::json!({
+            "seeds": [{
+                "info_hash": pack.hash, "name": "Pack", "total_bytes": 90_000, "folder": folder,
+                "torrent_file": torrent, "added_unix": 1_700_000_000, "uploaded_total": 5,
+                "paused": false, "kind": "intake", "only_files": [0], "queue_pos": 0,
+                "downloaded_total": 49_152, "finished_unix": 1_700_000_100, "names": 1, "root": "own",
+            }],
+            "settings": {
+                "intake_dht": false, "intake_lsd": false, "intake_upnp": false,
+                "incomplete_ext": true, "upload_limit_kib": null,
+                "behaviour": { "verify_on_upload": verify_on_upload },
+            },
+        });
+        std::fs::write(data.join("seeds.json"), list.to_string()).unwrap();
+        let long_ago = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000_000);
+        std::fs::File::options().write(true).open(&map).unwrap().set_modified(long_ago).unwrap();
+        for start in 1..=2 {
+            let engine = started(&cfg).await;
+            seeding(&engine, &pack.hash).await;
+            let made = std::fs::metadata(&map).unwrap().modified().unwrap();
+            assert_eq!(made, long_ago, "start {start}: every piece was read, and the map made anew");
+            let r = row(&engine, &pack.hash);
+            assert_eq!((r.downloaded_bytes, r.finished_unix), (49_152, Some(1_700_000_100)));
+            // Given to others, the piece they share too.
+            let mut peer = Peer::connect(&engine, &pack.hash).await;
+            assert_eq!(peer.ask(2, 0, PIECE).await.unwrap(), pack.piece(2));
+            engine.shutdown().await;
+        }
+        assert_eq!(std::fs::metadata(folder.join("b.bin.!qB")).unwrap().len(), HEAD as u64);
+    }
+}
+
 /// Nothing is known of the two parts and nobody has them: "Mark as complete" says that the chosen
 /// files are whole, and takes the user's word for no more than that.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
