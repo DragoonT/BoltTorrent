@@ -76,7 +76,7 @@ pub use plugins::{
     PluginSearchPage, PluginSettings, PluginUpdated, PluginsView, PythonState, PythonStatus,
     SavedFilter, SavedTab, SearchPlugin, SearchSession,
 };
-pub use qb_import::{QbImported, QbLook, QbLost};
+pub use qb_import::{QbImported, QbLook, QbLost, QbTake};
 pub use remote::{
     CertTrouble, Remote, RemoteAct, RemoteAdd, RemoteAdded, RemoteAuth, RemoteCan, RemoteCategory,
     RemoteCert, RemoteConnected, RemoteDetails, RemoteEdit, RemoteFault, RemoteFile, RemotePeer,

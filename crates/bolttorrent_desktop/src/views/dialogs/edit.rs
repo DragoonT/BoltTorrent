@@ -22,12 +22,13 @@ use gpui_kit::{
 
 use crate::views::after::After as _;
 use crate::{
-    api::{Kind, LimitChoice, SeedLimits, Torrent, TorrentMeta, TorrentTry},
+    api::{Category, Kind, LimitChoice, SeedLimits, ShareAction, Torrent, TorrentMeta, TorrentTry},
     format::{ratio, speed},
     i18n::{L, Lf, count},
     model::AppModel,
     theme::{self, Words as _, Palette, glyph},
     views::{
+        details::{action_label, action_text},
         dialogs::{
             Btn, DialogFocus, Frame, Menus, Shown, Size, btn, chip_sign, dialog, field, field_err, hint,
             icon_button, input_frame, more_line, select,
@@ -47,6 +48,15 @@ const RATIOS: [LimitChoice<f32>; 6] = [
     LimitChoice::Own(2.0),
     LimitChoice::Own(3.0),
     LimitChoice::Unlimited,
+];
+
+/// What may happen at the limits; None: what the category says, or Settings.
+const ACTIONS: [Option<ShareAction>; 5] = [
+    None,
+    Some(ShareAction::Stop),
+    Some(ShareAction::Remove),
+    Some(ShareAction::RemoveWithFiles),
+    Some(ShareAction::SuperSeed),
 ];
 
 /// A number box's whole number, if it is one.
@@ -128,6 +138,7 @@ pub struct Change {
     /// Intake only.
     pub ratio: Option<LimitChoice<f32>>,
     pub seed_mins: Option<LimitChoice<u32>>,
+    pub action: Option<Option<ShareAction>>,
 }
 
 impl Change {
@@ -146,6 +157,7 @@ impl Change {
         say(self.peers.is_some(), L("peers", "число пиров"));
         say(self.ratio.is_some(), L("ratio", "рейтинг"));
         say(self.seed_mins.is_some(), L("seeding time", "время раздачи"));
+        say(self.action.is_some(), L("what happens at the limit", "действие на\u{a0}пределе"));
         out
     }
 }
@@ -212,6 +224,9 @@ pub fn steps(t: &Torrent, c: &Change) -> Vec<Step> {
         if let Some(m) = c.seed_mins {
             share.seed_time_mins = m;
         }
+        if let Some(a) = c.action {
+            share.action = a;
+        }
         if share != t.share {
             out.push(Step::Share(share));
         }
@@ -242,6 +257,8 @@ pub struct EditView {
     take: Vec<String>,
     /// The ratio picked; None leaves it as it is.
     ratio: Option<LimitChoice<f32>>,
+    /// The action at the limits picked; None leaves it as it is.
+    action: Option<Option<ShareAction>>,
     /// What the number boxes opened with: upload, download, peers, seeding time.
     was: [String; 4],
     /// The limits are unfolded.
@@ -268,6 +285,7 @@ impl EditView {
             give: Vec::new(),
             take: Vec::new(),
             ratio: None,
+            action: None,
             was: Default::default(),
             more: false,
             menus: Menus::default(),
@@ -355,6 +373,7 @@ impl EditView {
         self.give.clear();
         self.take.clear();
         self.ratio = None;
+        self.action = None;
         self.more = more;
         self.busy = false;
         self.menus.close();
@@ -407,6 +426,7 @@ impl EditView {
             peers: num(&b.peers, 2, "peers")?,
             ratio: self.ratio,
             seed_mins: time_change(&v(&b.seed), &self.was[3]).map_err(|()| "seed")?,
+            action: self.action,
         })
     }
 
@@ -616,6 +636,54 @@ impl EditView {
     }
 }
 
+impl EditView {
+    /// What happens at the limits, for the downloads among `targets`: as in the one's own options.
+    fn action_select(
+        &mut self,
+        targets: &[Torrent],
+        window: &mut Window,
+        cx: &mut Context<Self>,
+        p: &Palette,
+    ) -> AnyElement {
+        let snap = self.model.read(cx).snap.clone();
+        let (categories, global) = snap
+            .as_deref()
+            .map(|s| (s.settings.categories.as_slice(), s.settings.share.action))
+            .unwrap_or_default();
+        let follows = followed(targets, &self.category, categories, global);
+        let now = shared(downloads(targets).map(|t| t.share.action));
+        let mut choices: Vec<Option<Option<ShareAction>>> = ACTIONS.into_iter().map(Some).collect();
+        if now.is_none() {
+            choices.insert(0, None);
+        }
+        let shown = self.action.or(now);
+        let chosen = choices.iter().position(|c| *c == shown).unwrap_or(0);
+        let labels: Vec<String> = choices
+            .iter()
+            .map(|c| match c {
+                None => L("Different", "Разные").to_owned(),
+                Some(None) => follows.clone(),
+                Some(Some(a)) => action_label(*a).to_owned(),
+            })
+            .collect();
+        select(
+            "ed-action",
+            &labels,
+            chosen,
+            32.,
+            p,
+            window,
+            cx,
+            |this: &mut Self| &mut this.menus,
+            Rc::new(move |this: &mut Self, i, _, cx| {
+                this.action = choices.get(i).copied().flatten().filter(|c| Some(*c) != now);
+                cx.notify();
+            }),
+            self.menus.open == Some("ed-action"),
+        )
+    }
+}
+
 /// Takes the changes of name, category and tags out of the plan.
 fn take_metas(plan: &mut [(String, Vec<Step>)]) -> Vec<TorrentMeta> {
     let mut metas = Vec::new();
@@ -665,6 +733,24 @@ fn ratio_words(c: LimitChoice<f32>, of: Option<Option<f32>>) -> String {
     }
 }
 
+/// The action the torrents follow while they have none of their own, in words: what the category they
+/// are in, or go to (`to`), says, or Settings. One line for all where it is the same for all.
+fn followed(targets: &[Torrent], to: &CatChoice, categories: &[Category], global: ShareAction) -> String {
+    let of = |t: &Torrent| {
+        let name = match to {
+            CatChoice::Keep => t.category.as_ref(),
+            CatChoice::None => None,
+            CatChoice::Named(name) => Some(name),
+        };
+        let category = categories.iter().find(|c| Some(&c.name) == name)?;
+        Some((category.name.clone(), category.rules.share.action?))
+    };
+    match shared(downloads(targets).map(of)) {
+        Some(of) => action_text(None, of.as_ref(), global),
+        None => L("As in the category", "Как в\u{a0}категории").to_owned(),
+    }
+}
+
 /// The limits on one line while they are folded, the usual left out: «скорость без предела ·
 /// раздавать до 2,0×», «отдача 700 КБ/с · пиры: разные».
 fn said(targets: &[Torrent], of: Option<Option<f32>>) -> Vec<String> {
@@ -700,6 +786,15 @@ fn said(targets: &[Torrent], of: Option<Option<f32>>) -> Vec<String> {
                 L("seed without a limit", "раздавать без предела").to_owned()
             }
         });
+        match shared(downloads(targets).map(|t| t.share.action)) {
+            None => out.push(Lf!("at the limit: {differ}", "на\u{a0}пределе: {differ}", differ = differ())),
+            Some(Some(a)) => out.push(Lf!(
+                "at the limit: {action}",
+                "на\u{a0}пределе: {action}",
+                action = action_label(a).to_lowercase(),
+            )),
+            Some(None) => {}
+        }
     }
     out
 }
@@ -1046,6 +1141,8 @@ impl Render for EditView {
                                 .into_any_element(),
                         )),
                 );
+                let action = self.action_select(&targets, window, cx, &p);
+                body = body.child(field(L("At the limit", "На пределе"), div().flex().child(action), &p));
             }
             if read.as_ref().is_err_and(|w| !w.is_empty()) {
                 body = body.child(field_err(

@@ -446,6 +446,115 @@ async fn changing_the_share_action_cancels_an_already_queued_deletion() {
     assert_eq!(fs::read(root.join("in/file")).unwrap(), b"keep");
 }
 
+/// Issue #67: super seeding is no reason to stand at a limit. A download stopped there starts again
+/// when its action becomes that one, whoever says so: itself, its category or Settings.
+#[tokio::test]
+async fn one_stopped_at_its_limit_starts_again_when_its_action_becomes_super_seeding() {
+    let (_dir, engine, hash) = setup().await;
+    let ratio = LimitChoice::Own(1.0);
+    let own = |action| SeedLimits { ratio, action, ..SeedLimits::default() };
+    engine.set_categories(vec![Category::new("Films", None)]).await.unwrap();
+    let stop = || {
+        engine.shared.edit_seed(&hash, |s| {
+            s.finished_unix = Some(1);
+            s.uploaded_total = s.total_bytes * 2;
+            s.category = Some("Films".into());
+            s.super_seeding = false;
+            s.set_share_limits(own(None));
+            s.set_pause_reason(Some(PauseReason::Ratio));
+            Ok(())
+        })
+    };
+    let now = || {
+        let s = engine.shared.seed(&hash).unwrap();
+        (s.pause_reason, s.super_seeding, s.share_limits().ratio)
+    };
+    let runs = (None, true, ratio);
+    let stands = (Some(PauseReason::Ratio), false, ratio);
+
+    stop().unwrap();
+    engine.set_share_limits(&hash, own(Some(ShareAction::Stop))).await.unwrap();
+    assert_eq!(now(), stands, "its action is still to stop");
+    engine.set_share_limits(&hash, own(Some(ShareAction::SuperSeed))).await.unwrap();
+    assert_eq!(now(), runs, "its own action");
+
+    stop().unwrap();
+    let mut films = Category::new("Films", None);
+    films.rules.share.action = Some(ShareAction::SuperSeed);
+    engine.set_categories(vec![films]).await.unwrap();
+    engine.shared.tick().await;
+    assert_eq!(now(), runs, "its category's");
+
+    engine.set_categories(vec![Category::new("Films", None)]).await.unwrap();
+    stop().unwrap();
+    engine.shared.tick().await;
+    assert_eq!(now(), stands, "Settings say to stop");
+    let share = crate::share::ShareSettings { action: ShareAction::SuperSeed, ..Default::default() };
+    engine.set_share_settings(share).await.unwrap();
+    assert_eq!(now(), runs, "the one of Settings");
+}
+
+/// Issue #67: what the import of 2.5 made each torrent's own goes away for a whole category at once,
+/// and comes back when that is taken back.
+#[tokio::test]
+async fn the_torrents_of_a_category_follow_it_again_and_that_is_undone() {
+    let (dir, engine, first) = setup().await;
+    let mut all = vec![first];
+    for (i, name) in ["b", "c", "d", "e"].iter().enumerate() {
+        all.push(download(&engine, dir.path(), name, 2 + i as u8).await.unwrap());
+    }
+    let [stopped, raised, own_since, plain, other] = &all[..] else { unreachable!() };
+    let mut films = Category::new("Films", None);
+    films.rules.share.action = Some(ShareAction::SuperSeed);
+    engine.set_categories(vec![films, Category::new("Music", None)]).await.unwrap();
+    engine.set_default_ratio(Some(3.0)).await.unwrap();
+    let imported = SeedLimits {
+        ratio: LimitChoice::Own(1.0),
+        seed_time_mins: LimitChoice::Unlimited,
+        inactive_mins: LimitChoice::Unlimited,
+        action: Some(ShareAction::Stop),
+    };
+    for hash in &all {
+        let (category, times) = match hash {
+            h if h == other => ("Music", 4),
+            h if h == raised => ("Films", 2),
+            _ => ("Films", 4),
+        };
+        engine.shared.edit_seed(hash, |s| {
+            s.finished_unix = Some(1);
+            s.uploaded_total = s.total_bytes * times;
+            s.category = Some(category.into());
+            s.set_share_limits(if hash == plain { SeedLimits::default() } else { imported });
+            s.set_pause_reason((hash != plain).then_some(PauseReason::Ratio));
+            s.super_seeding = hash == plain;
+            Ok(())
+        }).unwrap();
+    }
+    let now = |hash: &String| {
+        let s = engine.shared.seed(hash).unwrap();
+        (s.pause_reason, s.super_seeding, s.share_limits())
+    };
+    let done = (Some(PauseReason::Ratio), false, imported);
+    let follows = |super_seeding| (None, super_seeding, SeedLimits::default());
+
+    let had = engine.follow_category("Films").await.unwrap();
+    let who: HashSet<&String> = had.iter().map(|o| &o.info_hash).collect();
+    assert_eq!(who, HashSet::from([stopped, raised, own_since]));
+    assert!(had.iter().all(|o| o.limits == imported && !o.super_seeding));
+    assert_eq!(now(stopped), follows(true), "past 3.0 too, where the category super seeds");
+    assert_eq!(now(raised), follows(false), "under 3.0 it has seeding to do");
+    assert_eq!(now(plain), follows(true));
+    assert_eq!(now(other), done, "of another category");
+    assert_eq!(engine.follow_category("Films").await.unwrap(), [], "nothing is left to do");
+
+    let mine = SeedLimits { ratio: LimitChoice::Own(9.0), ..SeedLimits::default() };
+    engine.set_share_limits(own_since, mine).await.unwrap();
+    engine.restore_own_limits(had).await.unwrap();
+    assert_eq!((now(stopped), now(raised)), (done, done));
+    assert_eq!(now(own_since).2, mine, "chosen since: it stays");
+    assert_eq!(now(plain), follows(true), "it had none of its own");
+}
+
 /// "Delete with files" chosen in Settings used to take every download that was already stopped
 /// at its limit, at once and without a word.
 #[tokio::test]

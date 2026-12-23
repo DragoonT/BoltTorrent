@@ -145,6 +145,34 @@ async fn each_share_action_stops_removes_or_super_seeds() {
     }
 }
 
+/// Issue #67: stopped at its limit, it really seeds again once Settings say super seeding, and its
+/// limits stay.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn one_done_at_its_limit_super_seeds_when_settings_say_so() {
+    init_logs();
+    let tmp = tempfile::tempdir().unwrap();
+    let tracker = FakeTracker::start().await;
+    let tor = make_single(tmp.path(), 1, &tracker).await;
+    let source = serve(&tor, &tracker).await;
+    let engine = start(&test_config(tmp.path())).await;
+    let hash = add_download(&engine, &tor.torrent_file, &tmp.path().join("dl")).await;
+    let limits = SeedLimits { action: None, ..at_once(ShareAction::Stop) };
+    engine.set_share_limits(&hash, limits).await.unwrap();
+    wait_until("done at the limit", 30, || row(&engine, &hash).state == SeedState::Done).await;
+    engine
+        .set_share_settings(ShareSettings { action: ShareAction::SuperSeed, ..ShareSettings::default() })
+        .await
+        .unwrap();
+    wait_until("super seeding", 15, || {
+        let r = row(&engine, &hash);
+        r.super_seeding && r.state == SeedState::Seeding
+    })
+    .await;
+    assert_eq!(row(&engine, &hash).share, limits);
+    engine.shutdown().await;
+    source.stop().await;
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn match_all_waits_for_every_limit_set() {
     init_logs();

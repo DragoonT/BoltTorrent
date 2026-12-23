@@ -227,6 +227,7 @@ impl Shared {
             // The copies it gave away before are marks without a date, not events.
             seed.copy_marks_since = None;
             let selected = meta.selected_bytes(seed.only_files.as_deref());
+            crate::share::never_removed_on_arrival(&mut seed, selected, &self.store.lock().settings);
             self.telemetry
                 .lock()
                 .update_copy_marks(&mut seed, selected, added_unix);

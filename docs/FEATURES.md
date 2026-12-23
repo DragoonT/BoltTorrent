@@ -140,6 +140,8 @@ A link to a file that is not a torrent (`.zip`, `.mp4`, an installer) downloads 
 
 - A category has a folder of its own, and if you want its own share limits, speed limits, tags and folder for unfinished
   files
+- A torrent with share limits of its own does not follow its category's. The category's options say how many there are, and a
+  button lets them all follow it
 - A category can take new torrents by their name or files, such as “podcast” or `*.mkv`
 - Automatic management: a download lies in its category's folder and moves along when the category changes
 - Tags, as many as you like. In Classic, drag torrents onto a category or a tag
@@ -257,6 +259,8 @@ limits and counters. Your files stay where they are, and qBittorrent's list is o
 
 - Close qBittorrent first: it saves its list when it quits
 - Unfinished downloads keep the pieces they have
+- A torrent without share limits of its own there has none here either: it follows its category and Settings. Where
+  qBittorrent's limits are others than the ones in Settings, both are named, and a tick takes them over
 - Parts of files you did not choose are used where qBittorrent keeps them, in its `.unwanted` folder
 - A torrent whose files are not found comes over stopped, and **Use existing folder…** shows it where they are
 - If qBittorrent keeps its list in a database, BoltTorrent cannot read it. In qBittorrent set **Options → Advanced →

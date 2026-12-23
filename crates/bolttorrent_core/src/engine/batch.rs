@@ -707,13 +707,15 @@ fn keep_from_category_removal(
 }
 
 /// Resuming a torrent that stopped at its share limit means seeding on without any, if it is
-/// still over one. A limit raised since then stays: there is seeding to do up to it.
+/// still over one. A limit raised since then stays: there is seeding to do up to it. So do the
+/// limits of one that super seeds past them: they do not stop it.
 pub(super) fn resume_past_limits(
     seed: &mut Seed,
     metadata: &HashMap<String, Arc<Metainfo>>,
     settings: &EngineSettings,
 ) -> bool {
     let over = seed.pause_reason == Some(PauseReason::Ratio)
+        && !crate::share::stands_for_nothing(seed, settings)
         && seed_limit_reached(seed, selected_seed_bytes(seed, metadata), settings);
     if over {
         seed.clear_share_limits();
@@ -820,6 +822,11 @@ mod tests {
         let mut s = stopped();
         s.set_pause_reason(None);
         settings.default_ratio_limit = Some(1.0);
+        assert!(!resume_past_limits(&mut s, &none, &settings));
+        assert!(s.share.ratio_global);
+        // Super seeding is what happens at the limit now: it goes on with its limits.
+        let mut s = stopped();
+        s.share.action = Some(crate::share::ShareAction::SuperSeed);
         assert!(!resume_past_limits(&mut s, &none, &settings));
         assert!(s.share.ratio_global);
     }

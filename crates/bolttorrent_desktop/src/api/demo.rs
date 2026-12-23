@@ -141,6 +141,14 @@ struct HistF {
 
 /// Torrents of the demo's qBittorrent.
 const DEMO_QB: usize = 87;
+/// Its global share limits: no ratio limit, and super seeding at the others.
+const DEMO_QB_LIMITS: GlobalLimits = GlobalLimits {
+    ratio: None,
+    seed_mins: None,
+    inactive_mins: None,
+    action: ShareAction::SuperSeed,
+    match_all: false,
+};
 
 struct State {
     /// Tests: no snapshot goes out, as while the engine restarts a session.

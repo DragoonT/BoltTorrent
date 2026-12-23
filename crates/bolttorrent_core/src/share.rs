@@ -156,6 +156,15 @@ impl Default for SeedLimits {
     }
 }
 
+/// What a torrent had of its own before it was let follow its category (`Engine::follow_category`).
+#[derive(Debug, Clone, PartialEq)]
+pub struct OwnLimits {
+    pub info_hash: String,
+    pub limits: SeedLimits,
+    /// The limit it follows may switch it on.
+    pub super_seeding: bool,
+}
+
 /// The share-limit part of a seed in seeds.json. The own ratio and seeding time stay where
 /// they were (`Seed::ratio_limit`, `Seed::seed_time_limit_mins`), so an older file reads as
 /// "own value or none" for both, as it meant.
@@ -475,6 +484,13 @@ pub(crate) fn stops_at_once(seed: &Seed, selected_bytes: u64, settings: &EngineS
         && reached(seed, selected_bytes, &limits).is_some()
 }
 
+/// Issue #67: stopped at its limits, while its action (its own, its category's or the one of
+/// Settings) has become super seeding, which stops nothing: it is to seed on.
+pub(crate) fn stands_for_nothing(seed: &Seed, settings: &EngineSettings) -> bool {
+    seed.pause_reason == Some(PauseReason::Ratio)
+        && resolve(seed, settings).action == ShareAction::SuperSeed
+}
+
 /// The global limits as they would be, for `Engine::would_remove`; with `categories`, the
 /// categories as they would be too (their limits and actions).
 #[derive(Debug, Clone, PartialEq)]
@@ -509,6 +525,16 @@ pub(crate) fn due_removal(
     let limits = resolve(seed, settings);
     limits.action.removes().then_some(())?;
     reached(seed, selected_bytes, &limits).map(|_| limits.action)
+}
+
+/// A torrent that comes from elsewhere with its past (another client, a copy of the settings): the
+/// limits here would remove it, with its files perhaps, as soon as it is started. It stops there
+/// instead: "stop" becomes its own action.
+pub(crate) fn never_removed_on_arrival(seed: &mut Seed, selected_bytes: u64, settings: &EngineSettings) {
+    let started = Seed { pause_reason: None, ..seed.clone() };
+    if due_removal(&started, selected_bytes, settings).is_some() {
+        seed.share.action = Some(ShareAction::Stop);
+    }
 }
 
 /// For a download held stopped at its limits (`PauseReason::Ratio`): queues its removal again

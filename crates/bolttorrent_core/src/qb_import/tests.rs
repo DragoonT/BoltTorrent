@@ -68,7 +68,7 @@ fn resume(extra: &[(&str, Vec<u8>)]) -> Vec<u8> {
 }
 
 fn found(extra: &[(&str, Vec<u8>)]) -> Found {
-    take(&resume(extra), &folder_torrent(), GlobalLimits::default()).unwrap()
+    take(&resume(extra), &folder_torrent()).unwrap()
 }
 
 fn carried(f: &Found) -> &Carried {
@@ -89,7 +89,7 @@ fn one_file(count: usize) -> Vec<u8> {
 fn both_piece_maps_use_the_piece_count_of_the_torrent() {
     let check = |count, pieces: &[u8], complete| {
         let r = resume(&[("pieces", string(pieces)), ("qBt-seedStatus", num(1))]);
-        let f = take(&r, &one_file(count), GlobalLimits::default()).unwrap();
+        let f = take(&r, &one_file(count)).unwrap();
         assert_eq!(f.request.opts.skip_check, complete, "{count} pieces: {pieces:x?}");
         assert_eq!(carried(&f).finished_unix.is_some(), complete);
         assert_eq!(f.files.len(), usize::from(complete));
@@ -165,7 +165,7 @@ fn files_saved_with_underscores_are_found() {
         let folder = base.display().to_string().replace('\\', "/");
         let resume = resume(&[("save_path", text(&folder)), ("pieces", string(&[1]))]);
         std::fs::write(backup.join(format!("{hash}.fastresume")), resume).unwrap();
-        super::read(&backup, &hash, GlobalLimits::default()).unwrap()
+        super::read(&backup, &hash).unwrap()
     };
     let renames = |f: &Found| -> Vec<String> {
         carried(f).renames.values().map(|p| p.join("/")).collect()
@@ -259,7 +259,7 @@ fn changed(raw: &[u8], keys: &[(&str, Vec<u8>)]) -> Vec<u8> {
 fn resume_data_of_libtorrent_2_brings_its_map() {
     let take_real = |raw: &[u8]| {
         let r = changed(raw, &[("save_path", text(FOLDER))]);
-        take(&r, SHOW, GlobalLimits::default()).unwrap()
+        take(&r, SHOW).unwrap()
     };
     let complete = take_real(COMPLETE);
     assert!(complete.request.opts.skip_check);
@@ -300,7 +300,7 @@ fn the_map_comes_over_only_where_the_files_are() {
         let hash = info_hash(SHOW).unwrap();
         std::fs::write(backup.join(format!("{hash}.torrent")), SHOW).unwrap();
         std::fs::write(backup.join(format!("{hash}.fastresume")), changed(raw, &keys)).unwrap();
-        let found = read(&backup, &hash, GlobalLimits::default()).unwrap();
+        let found = read(&backup, &hash).unwrap();
         let have = carried(&found).have.as_deref().map(<[u8]>::to_vec);
         // Looked at while the files are there.
         let lost = found.files_lost();
@@ -371,7 +371,7 @@ fn a_bad_map_cannot_fall_back_to_seed_status() {
     }
     for status in [0, 1] {
         let r = dict(&[("save_path", text(FOLDER)), ("qBt-seedStatus", num(status))]);
-        let f = take(&r, &folder_torrent(), GlobalLimits::default()).unwrap();
+        let f = take(&r, &folder_torrent()).unwrap();
         assert_eq!(f.request.opts.skip_check, status == 1);
     }
 }
@@ -386,7 +386,7 @@ fn an_explicit_resume_version_disambiguates_a_single_piece() {
         (3, 0xff, false),
     ] {
         let r = resume(&[("file-version", num(version)), ("pieces", string(&[byte]))]);
-        let f = take(&r, &one_file(1), GlobalLimits::default()).unwrap();
+        let f = take(&r, &one_file(1)).unwrap();
         assert_eq!(f.request.opts.skip_check, complete);
     }
     let short = found(&[("file-version", num(1)), ("pieces", string(&[0xff]))]);
@@ -412,7 +412,7 @@ fn a_packed_resume_checks_the_files_before_skipping_the_full_check() {
     ]);
     std::fs::write(backup.join(format!("{hash}.torrent")), torrent).unwrap();
     std::fs::write(backup.join(format!("{hash}.fastresume")), resume).unwrap();
-    let f = read(&backup, &hash, GlobalLimits::default()).unwrap();
+    let f = read(&backup, &hash).unwrap();
     assert!(f.request.opts.skip_check && f.files_lost());
     let file = std::fs::File::create(tmp.path().join("film.mkv")).unwrap();
     file.set_len(13 * 16_384).unwrap();
@@ -436,7 +436,6 @@ fn a_folder_of_a_mac_is_taken_as_it_is() {
     let portable = take(
         &resume(&[("save_path", text("Torrents"))]),
         &folder_torrent(),
-        GlobalLimits::default(),
     );
     assert!(portable.is_err(), "a folder relative to qBittorrent");
 }
@@ -558,63 +557,89 @@ fn layouts_and_renamed_files_are_found_again() {
     // A path that climbs out, and a name Windows refuses.
     for bad in ["..\\a.mkv", "Show\\a?.mkv"] {
         let r = resume(&[mapped(&[bad])]);
-        assert!(take(&r, &folder_torrent(), GlobalLimits::default()).is_err(), "{bad}");
+        assert!(take(&r, &folder_torrent()).is_err(), "{bad}");
     }
 }
 
+/// Issues #27 and #67: "Default" stays "as in the category, as in Settings", whatever these are now;
+/// only a value the torrent really has of its own is its own here.
 #[test]
-fn limits_keep_their_meaning() {
-    let ini = "[BitTorrent]\r\nSession\\GlobalMaxRatio=1.5\r\nSession\\GlobalMaxSeedingMinutes=-1\r\n";
-    let global = GlobalLimits::from_ini(ini);
-    assert_eq!((global.ratio, global.seed_mins), (Some(1.5), None));
-    let of = |extra: &[(&str, Vec<u8>)]| {
-        let f = take(&resume(extra), &folder_torrent(), global).unwrap();
-        carried(&f).limits
-    };
-    // Follows qBittorrent's global ones, not ours.
-    let l = of(&[("qBt-ratioLimit", num(-2000)), ("qBt-seedingTimeLimit", num(-2))]);
-    assert_eq!((l.ratio, l.seed_time_mins), (LimitChoice::Own(1.5), LimitChoice::Unlimited));
-    let l = of(&[("qBt-ratioLimit", num(-1000)), ("qBt-seedingTimeLimit", num(90))]);
-    assert_eq!((l.ratio, l.seed_time_mins), (LimitChoice::Unlimited, LimitChoice::Own(90)));
+fn default_limits_are_nobodys_own() {
+    let of = |extra: &[(&str, Vec<u8>)]| carried(&found(extra)).limits;
+    let default = [
+        ("qBt-ratioLimit", num(-2000)),
+        ("qBt-seedingTimeLimit", num(-2)),
+        ("qBt-inactiveSeedingTimeLimit", num(-2)),
+        ("qBt-shareLimitAction", text("Default")),
+    ];
+    assert_eq!(of(&default), SeedLimits::default());
+    assert_eq!(of(&[("qBt-ratioLimit", text("-2"))]), SeedLimits::default());
+    assert_eq!(of(&[]), SeedLimits::default(), "older than these keys");
     let l = of(&[
-        ("qBt-ratioLimit", num(750)),
-        ("qBt-shareLimitAction", text("RemoveWithContent")),
+        ("qBt-ratioLimit", num(-1000)),
+        ("qBt-seedingTimeLimit", num(90)),
+        ("qBt-inactiveSeedingTimeLimit", num(-1)),
     ]);
+    let own = SeedLimits {
+        ratio: LimitChoice::Unlimited,
+        seed_time_mins: LimitChoice::Own(90),
+        inactive_mins: LimitChoice::Unlimited,
+        action: None,
+    };
+    assert_eq!(l, own);
+    let l = of(&[("qBt-ratioLimit", num(750)), ("qBt-shareLimitAction", text("RemoveWithContent"))]);
     assert_eq!((l.ratio, l.action), (LimitChoice::Own(0.75), Some(ShareAction::Stop)));
+    let l = of(&[("qBt-shareLimitAction", text("EnableSuperSeeding"))]);
+    assert_eq!((l.ratio, l.action), (LimitChoice::Global, Some(ShareAction::SuperSeed)));
 }
 
-/// Issue #27: "Default" limits follow the category where it has values of its own; the
-/// rest keep qBittorrent's global values, and the torrent's own stay its own.
+/// Its global limits, for Settings: they change only what the import is told to take over, and never
+/// begin to remove anything.
 #[test]
-fn default_limits_follow_the_category_that_has_them() {
-    use crate::share::CategoryShare;
-    let ini = "[BitTorrent]\r\nSession\\GlobalMaxRatio=1.5\r\nSession\\GlobalMaxSeedingMinutes=600\r\n";
-    let global = GlobalLimits::from_ini(ini);
-    let serials = CategoryShare {
-        ratio: LimitChoice::Own(3.0),
-        action: Some(ShareAction::SuperSeed),
-        ..CategoryShare::default()
+fn the_global_limits_are_read_and_put_into_settings() {
+    let ini = |lines: &[&str]| {
+        let lines: Vec<String> = lines.iter().map(|l| format!("Session\\{l}\r\n")).collect();
+        GlobalLimits::from_ini(&format!("[BitTorrent]\r\n{}", lines.concat()))
     };
-    let mut f = take(&resume(&[]), &folder_torrent(), global).unwrap();
-    f.follow_category(&serials);
-    let l = carried(&f).limits;
-    assert_eq!(
-        (l.ratio, l.seed_time_mins, l.action),
-        (LimitChoice::Global, LimitChoice::Own(600), None)
-    );
-    let own = [
-        ("qBt-ratioLimit", num(500)),
-        ("qBt-shareLimitAction", text("Stop")),
-    ];
-    let mut f = take(&resume(&own), &folder_torrent(), global).unwrap();
-    f.follow_category(&serials);
-    let l = carried(&f).limits;
-    assert_eq!((l.ratio, l.action), (LimitChoice::Own(0.5), Some(ShareAction::Stop)));
-    // A category that follows the global settings changes nothing.
-    let mut f = take(&resume(&[]), &folder_torrent(), global).unwrap();
-    f.follow_category(&CategoryShare::default());
-    let l = carried(&f).limits;
-    assert_eq!((l.ratio, l.action), (LimitChoice::Own(1.5), Some(ShareAction::Stop)));
+    assert_eq!(ini(&["GlobalMaxRatio=-1", "GlobalMaxSeedingMinutes=-1"]), GlobalLimits::default());
+    let all = ini(&[
+        "GlobalMaxRatio=1.5",
+        "GlobalMaxSeedingMinutes=600",
+        "GlobalMaxInactiveSeedingMinutes=0",
+        "ShareLimitAction=EnableSuperSeeding",
+        "ShareLimitsMode=MatchAll",
+    ]);
+    let there = GlobalLimits {
+        ratio: Some(1.5),
+        seed_mins: Some(600),
+        inactive_mins: Some(1),
+        action: ShareAction::SuperSeed,
+        match_all: true,
+    };
+    assert_eq!(all, there);
+    let mut settings = EngineSettings::default();
+    all.put_into(&mut settings);
+    assert_eq!(GlobalLimits::of(&settings), there);
+
+    for (line, action) in [
+        ("ShareLimitAction=Stop", ShareAction::Stop),
+        ("ShareLimitAction=Remove", ShareAction::Remove),
+        ("ShareLimitAction=RemoveWithContent", ShareAction::RemoveWithFiles),
+        ("MaxRatioAction=0", ShareAction::Stop),
+        ("MaxRatioAction=1", ShareAction::Remove),
+        ("MaxRatioAction=2", ShareAction::SuperSeed),
+        ("MaxRatioAction=3", ShareAction::RemoveWithFiles),
+    ] {
+        assert_eq!(ini(&[line]).action, action, "{line}");
+    }
+    let removes = ini(&["ShareLimitAction=RemoveWithContent"]);
+    for (here, then) in [
+        (ShareAction::Stop, ShareAction::Stop),
+        (ShareAction::SuperSeed, ShareAction::Stop),
+        (ShareAction::Remove, ShareAction::Remove),
+    ] {
+        assert_eq!(removes.beside(here).action, then);
+    }
 }
 
 #[test]
@@ -675,13 +700,13 @@ fn categories_of_qbittorrent_come_over_with_their_options() {
 fn damage_is_said_and_never_panics() {
     let (r, t) = (resume(&[]), folder_torrent());
     for cut in 0..r.len() {
-        let _ = take(&r[..cut], &t, GlobalLimits::default());
+        let _ = take(&r[..cut], &t);
     }
     for cut in 0..t.len() {
-        assert!(take(&r, &t[..cut], GlobalLimits::default()).is_err());
+        assert!(take(&r, &t[..cut]).is_err());
     }
     let r = resume(&[("save_path", text("Downloads"))]);
-    let why = format!("{:#}", take(&r, &t, GlobalLimits::default()).unwrap_err());
+    let why = format!("{:#}", take(&r, &t).unwrap_err());
     assert!(why.contains("portable"), "{why}");
 }
 
@@ -695,7 +720,7 @@ fn the_list_follows_the_queue() {
     std::fs::write(dir.path().join("x.fastresume"), b"").unwrap();
     std::fs::write(dir.path().join("queue"), format!("{}\n{}\n", hash('c'), hash('b'))).unwrap();
     assert_eq!(list(dir.path()).unwrap(), [hash('c'), hash('b'), hash('a')]);
-    let why = read(dir.path(), &hash('a'), GlobalLimits::default()).unwrap_err();
+    let why = read(dir.path(), &hash('a')).unwrap_err();
     assert!(format!("{why:#}").contains("magnet"), "{why:#}");
 }
 

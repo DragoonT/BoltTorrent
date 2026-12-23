@@ -15,6 +15,17 @@ items into the signed update file. -->
   that gave and took least are let go (#69).
 - When a setting does restart the downloads or Air, they come back on the port they had. BoltTorrent could take its own port,
   not closed yet, for another program's and switch to a random one that the router doesn't forward (#69).
+- Torrents brought over from qBittorrent follow their category and Settings where their limits there were "Default", now and
+  when you change them later. Before, each of them got limits of its own, and a change in the category did nothing for it.
+  Where qBittorrent's share limits differ from the ones here, the import names both and offers a tick that takes them into
+  Settings.
+- A category's options say how many of its torrents have share limits of their own: a change there does nothing for those. One
+  button lets them all follow the category, for example the ones an earlier import from qBittorrent gave such limits, and
+  "Undo" gives each its own back.
+- "Category, tags, limits" for several torrents also sets what happens at the share limit, "As in the category" included.
+- A torrent that stands stopped at its share limit starts again when what happens there becomes super seeding, in its own
+  options, in its category or in Settings, and it keeps its limits. Until now only resuming it by hand helped, and that took its
+  limits away.
 
 ## 2.8.0 — 2026-12-23
 

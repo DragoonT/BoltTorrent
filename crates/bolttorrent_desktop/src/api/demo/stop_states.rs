@@ -3,7 +3,7 @@
 //! raised since, one paused by hand that is past its limit (resuming it asks first), "Pause all",
 //! the session's pause, a full disk, files found in part, the queue and an error.
 
-use crate::api::types::{ContentHint, Kind, LimitChoice, PauseReason, StateName};
+use crate::api::types::{ContentHint, Kind, LimitChoice, PauseReason, ShareAction, StateName};
 
 use super::{FILES_GONE, GB, MB, Seed, State, found_in, found_look};
 
@@ -81,6 +81,10 @@ pub(super) fn set(st: &mut State) {
     }
     for x in &mut st.torrents {
         let t = &mut x.t;
+        if ["Kdenlive", "Sintel"].iter().any(|name| t.name.starts_with(name)) {
+            // As an import of 2.5 left them (issue #67): their category's options tell of them.
+            t.share.action = Some(ShareAction::Stop);
+        }
         let shared = |copies: f64| (t.selected_bytes as f64 * copies).ceil() as u64;
         match t.name.split([' ', ':']).next().unwrap_or_default() {
             "Big" => t.uploaded_bytes = shared(3.0),

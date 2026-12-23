@@ -7,15 +7,24 @@
 //! One category is open at a time (`Page::open`); its boxes are `Key::Cat(..)`. A change of its
 //! share limits asks first when it would remove downloads at once (`ask_removals`, with the
 //! categories as they would be).
+//!
+//! Torrents with share limits of their own are passed by, which looks as if a change here did
+//! nothing (issue #67: thousands of them after an import). A row over the limits says how many there
+//! are and lets them follow the category.
 
-use gpui_kit::{Context, Focusable as _, ParentElement as _, SharedString, Styled as _, Window, div, px};
+use gpui_kit::{Context, Focusable as _, ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _, Window, div, px};
 
 use super::{Key, SettingsView, ui};
 use crate::{
     format::decimal,
-    api::{Category, CategoryRules, DownloadPath, EngineSettings, LimitChoice, ShareAction},
-    i18n::{L, Lf},
+    api::{
+        Category, CategoryRules, DownloadPath, EngineSettings, Kind, LimitChoice, OwnLimits, SeedLimits,
+        ShareAction, Torrent,
+    },
+    i18n::{L, Lf, count},
+    model::AppModel,
     theme::Palette,
+    views::{after::After as _, removals},
 };
 
 /// The boxes of the open category.
@@ -66,7 +75,7 @@ pub(super) fn ratio_typed(s: &str) -> Option<f32> {
 }
 
 /// A ratio as the box shows it: with its decimals, a comma in Russian.
-fn ratio_shown(r: f32) -> String {
+pub(super) fn ratio_shown(r: f32) -> String {
     let s = r.to_string();
     decimal(if s.contains('.') { s } else { format!("{r:.1}") })
 }
@@ -149,7 +158,7 @@ fn box_text(rules: &CategoryRules, b: CatBox) -> String {
     }
 }
 
-fn action_word(a: ShareAction) -> &'static str {
+pub(super) fn action_word(a: ShareAction) -> &'static str {
     match a {
         ShareAction::Stop => L("Stop", "Остановить"),
         ShareAction::Remove => L("Remove from list", "Убрать из списка"),
@@ -175,7 +184,86 @@ fn general_text(which: CatBox, s: &EngineSettings) -> String {
     }
 }
 
+/// The downloads of category `name` that have a ratio, a time or an action of their own.
+fn with_own_limits<'a>(m: &'a AppModel, name: &'a str) -> impl Iterator<Item = &'a Torrent> {
+    m.snap.iter().flat_map(|s| s.torrents.iter()).filter(move |t| {
+        t.kind == Kind::Intake
+            && t.category.as_deref() == Some(name)
+            && t.share != SeedLimits::default()
+    })
+}
+
 impl SettingsView {
+    /// How many torrents of the category its share limits pass by, and the way to change that. None:
+    /// they all follow it.
+    fn own_limits_row(&self, name: &str, p: &Palette, cx: &mut Context<Self>) -> Option<ui::Row> {
+        let n = with_own_limits(self.model.read(cx), name).count() as u64;
+        if n == 0 {
+            return None;
+        }
+        let title = count(
+            n,
+            ["torrent has limits of its own", "torrents have limits of their own"],
+            ["раздача со\u{a0}своими пределами", "раздачи со\u{a0}своими пределами", "раздач со\u{a0}своими пределами"],
+        );
+        let go = if n == 1 {
+            L("Let it follow the category", "Пусть следует категории")
+        } else {
+            L("Let them follow the category", "Пусть следуют категории")
+        };
+        let name = name.to_owned();
+        let button = ui::button("set-catrule-follow", None, go, p)
+            .on_click(cx.listener(move |this, _, _, cx| this.let_follow(name.clone(), cx)));
+        Some(
+            ui::Row::new("set-catrule-own-row", title)
+                .hint(L(
+                    "The ratio, the times and the action below do nothing for them: what a torrent has of its own comes first.",
+                    "Рейтинг, время и\u{a0}действие, заданные ниже, на них не\u{a0}действуют: своё у\u{a0}раздачи важнее.",
+                ))
+                .keywords("category categories категория категории")
+                .control(button),
+        )
+    }
+
+    /// Takes the limits of their own off the torrents of category `name`, after asking about the ones
+    /// its action would remove at once. «Отменить» gives each its own back.
+    fn let_follow(&mut self, name: String, cx: &mut Context<Self>) {
+        let asked = self.model.update(cx, |m, cx| {
+            let next = with_own_limits(m, &name)
+                .map(|t| removals::with_limits(t, SeedLimits::default()))
+                .collect();
+            removals::ask_for(m, next, cx)
+        });
+        cx.after(asked, move |this, go, cx| {
+            if !go {
+                return;
+            }
+            let what = L("Couldn't change the share limits", "Не удалось сменить пределы раздачи");
+            let done = this.model.update(cx, |m, cx| {
+                let call = m.backend().follow_category(&name);
+                m.act(what, call, cx)
+            });
+            cx.after_ok(done, move |this, had: Vec<OwnLimits>, cx| {
+                if had.is_empty() {
+                    return;
+                }
+                let said = count(
+                    had.len() as u64,
+                    ["torrent follows its category now", "torrents follow their category now"],
+                    [
+                        "раздача теперь следует категории",
+                        "раздачи теперь следуют категории",
+                        "раздач теперь следуют категории",
+                    ],
+                );
+                let undo = move |this: &mut Self, cx: &mut Context<Self>| {
+                    this.call(what, cx, |b| b.restore_own_limits(had));
+                };
+                this.show_saved(Some(said.into()), true, Box::new(undo), cx);
+            });
+        });
+    }
+
     /// The ⚙ of a category's row: its options open under it, or close.
     pub(super) fn toggle_cat_rules(&mut self, name: &str, cx: &mut Context<Self>) {
         let open = &mut self.cat_page.open;
@@ -340,6 +428,7 @@ impl SettingsView {
         );
 
         // ---- share limits ----
+        rows.extend(self.own_limits_row(&name, p, cx));
         let limits = [
             (
                 CatBox::Ratio,

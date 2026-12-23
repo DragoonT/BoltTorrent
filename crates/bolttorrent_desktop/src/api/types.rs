@@ -245,7 +245,7 @@ pub use bolttorrent_core::{DeletedFiles, FileDeletion, FolderLook, FoundFiles};
 
 /// Share limits, queue extras and rate-limit rules: the engine's own types.
 pub use bolttorrent_core::{
-    AltSpeed, LimitChoice, PeerRules, SeedLimits, ShareAction, ShareSettings, ShareTry, TorrentTry,
+    AltSpeed, LimitChoice, OwnLimits, PeerRules, SeedLimits, ShareAction, ShareSettings, ShareTry, TorrentTry,
 };
 
 /// The copy milestones the engine marks: 1, 2, 5, 10, 20, 50, … × without an end.
@@ -427,6 +427,17 @@ impl EngineSettings {
     pub fn normal_limits(&self) -> (Option<u32>, Option<u32>) {
         let now = (self.upload_limit_kib, self.download_limit_kib);
         self.schedule_now.as_ref().map_or(now, |s| s.normal)
+    }
+
+    /// The global share limits together, to stand beside qBittorrent's.
+    pub fn share_globals(&self) -> GlobalLimits {
+        GlobalLimits {
+            ratio: self.default_ratio_limit,
+            seed_mins: self.default_seed_time_mins,
+            inactive_mins: self.share.inactive_mins,
+            action: self.share.action,
+            match_all: self.share.match_all,
+        }
     }
 
     pub fn set_normal_limits(&mut self, up: Option<u32>, down: Option<u32>) {
@@ -988,7 +999,8 @@ pub struct RssItem {
 
 /// RSS settings besides the interval, feed list changes, and the notification and e-mail
 /// settings, as the services keep them.
-pub use bolttorrent_services::{QbImported, QbLook, QbLost};
+pub use bolttorrent_core::qb_import::GlobalLimits;
+pub use bolttorrent_services::{QbImported, QbLook, QbLost, QbTake};
 /// The settings in a file (`bolttorrent_services::backup`).
 pub use bolttorrent_services::{
     BackupChange, BackupDone, BackupLook, BackupMade, BackupNote, BackupPart, BackupParts,

@@ -3,7 +3,7 @@
 
 use super::*;
 use crate::{
-    share::{LimitChoice, SeedLimits, ShareAction, ShareSettings, ShareTry, TorrentTry, due_removal, resolve},
+    share::{LimitChoice, OwnLimits, SeedLimits, ShareAction, ShareSettings, ShareTry, TorrentTry, due_removal, resolve},
     speed_rules::{AltSpeed, PeerRules},
 };
 
@@ -13,6 +13,14 @@ impl Engine {
     pub fn set_share_settings(&self, share: ShareSettings) -> Answer<()> {
         self.update_settings(move |settings| {
             settings.share = share.validated()?;
+            Ok(())
+        })
+    }
+
+    /// qBittorrent's global share limits become the ones of Settings (`GlobalLimits::beside`).
+    pub fn take_share_limits(&self, limits: crate::qb_import::GlobalLimits) -> Answer<()> {
+        self.update_settings(move |settings| {
+            limits.put_into(settings);
             Ok(())
         })
     }
@@ -111,6 +119,19 @@ impl Engine {
         })
     }
 
+    /// Issue #67: the downloads filed under `category` let go of the ratio, the times and the action
+    /// of their own, all in one change of the list, so what the category or Settings say holds for
+    /// them, now and later. Answers what they had, for `restore_own_limits`.
+    pub fn follow_category(&self, category: &str) -> Answer<Vec<OwnLimits>> {
+        let category = category.to_owned();
+        self.run(|sh| async move { sh.follow_category(&category).await })
+    }
+
+    /// Takes `follow_category` back. A torrent that got limits of its own since keeps those.
+    pub fn restore_own_limits(&self, own: Vec<OwnLimits>) -> Answer<()> {
+        self.run(|sh| async move { sh.restore_own_limits(own).await })
+    }
+
     /// A torrent's share limits: each the global one, none or its own, and its action.
     /// Air takes no global limit and never a removing action.
     pub fn set_share_limits(&self, hash: &str, limits: SeedLimits) -> Answer<()> {
@@ -137,6 +158,86 @@ impl Shared {
             Ok(())
         })
         .await
+    }
+
+    async fn follow_category(&self, category: &str) -> anyhow::Result<Vec<OwnLimits>> {
+        let _guard = self.op_lock.lock().await;
+        let mut own = Vec::new();
+        self.change_many_limits(|seed| {
+            let limits = seed.share_limits();
+            let its = seed.kind == Kind::Intake
+                && seed.category.as_deref() == Some(category)
+                && limits != SeedLimits::default();
+            if its {
+                own.push(OwnLimits {
+                    info_hash: seed.info_hash.clone(),
+                    limits,
+                    super_seeding: seed.super_seeding,
+                });
+                seed.set_share_limits(SeedLimits::default());
+            }
+            its
+        })?;
+        self.finish_action(Kind::Intake).await?;
+        Ok(own)
+    }
+
+    async fn restore_own_limits(&self, own: Vec<OwnLimits>) -> anyhow::Result<()> {
+        let own: HashMap<&str, &OwnLimits> = own.iter().map(|o| (o.info_hash.as_str(), o)).collect();
+        let _guard = self.op_lock.lock().await;
+        let mut plain = Vec::new();
+        self.change_many_limits(|seed| {
+            let Some(had) = own.get(seed.info_hash.as_str()) else {
+                return false;
+            };
+            if seed.share_limits() != SeedLimits::default() {
+                return false;
+            }
+            seed.set_share_limits(had.limits);
+            if seed.super_seeding && !had.super_seeding {
+                // Switched on at the limit it followed meanwhile.
+                seed.super_seeding = false;
+                plain.push(seed.info_hash.clone());
+            }
+            true
+        })?;
+        let session = self.session(Kind::Intake);
+        for handle in plain.iter().filter_map(|hash| torrent_handle(session.as_ref(), hash)) {
+            handle.set_super_seeding(false);
+        }
+        self.finish_action(Kind::Intake).await
+    }
+
+    /// `change_limits` for many, saved once: `change` says which it changed. Call with `op_lock`
+    /// held and `finish_action` after it.
+    fn change_many_limits(&self, mut change: impl FnMut(&mut Seed) -> bool) -> anyhow::Result<()> {
+        let mut store = self.store.lock();
+        let settings = store.settings.clone();
+        let mut before = Vec::new();
+        {
+            let metadata = self.metadata.lock();
+            for (at, seed) in store.seeds.iter_mut().enumerate() {
+                let old = seed.clone();
+                if !change(seed) {
+                    continue;
+                }
+                if seed.pause_reason == Some(PauseReason::Ratio)
+                    && !seed_limit_reached(seed, selected_seed_bytes(seed, &metadata), &settings)
+                {
+                    seed.set_pause_reason(None);
+                }
+                before.push((at, old));
+            }
+        }
+        if !before.is_empty()
+            && let Err(e) = store.save()
+        {
+            for (at, seed) in before {
+                store.seeds[at] = seed;
+            }
+            return Err(e);
+        }
+        Ok(())
     }
 
     /// Gives the running sessions the rules from `settings`.

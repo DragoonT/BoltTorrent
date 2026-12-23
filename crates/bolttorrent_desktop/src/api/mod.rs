@@ -288,8 +288,8 @@ pub trait Backend: Send + Sync + 'static {
     fn qb_look(&self) -> Call<QbLook>;
     /// Torrents done and all of them, while `qb_import` runs.
     fn qb_progress(&self) -> Option<(usize, usize)>;
-    /// Adds qBittorrent's torrents to Intake where their files are; `stopped`: all stopped.
-    fn qb_import(&self, stopped: bool) -> Call<QbImported>;
+    /// Adds qBittorrent's torrents to Intake where their files are.
+    fn qb_import(&self, take: QbTake) -> Call<QbImported>;
     /// Writes a copy of the settings to a file; `secrets`: with the passwords, as plain text.
     fn backup_export(&self, to: PathBuf, parts: BackupParts, secrets: bool) -> Call<BackupMade>;
     /// What such a file holds and what bringing it in would change; `folders`: the ones here in the
@@ -380,6 +380,10 @@ pub trait Backend: Send + Sync + 'static {
     fn set_alt_limits(&self, up_kib: Option<u32>, down_kib: Option<u32>) -> Call<()>;
     /// A torrent's share limits: each global, none or its own, and its action (None = global).
     fn set_share_limits(&self, hash: &str, limits: SeedLimits) -> Call<()>;
+    /// Issue #67: the downloads of a category let go of the share limits and the action of their own,
+    /// all at once. Answers what they had, for `restore_own_limits`.
+    fn follow_category(&self, category: &str) -> Call<Vec<OwnLimits>>;
+    fn restore_own_limits(&self, own: Vec<OwnLimits>) -> Call<()>;
     // ---- adding and placing (qBittorrent's Options → Downloads) ------------------------------
     /// Replaces the adding options; the engine keeps the download folder of automatic mode.
     fn set_adding(&self, adding: AddingSettings) -> Call<()>;

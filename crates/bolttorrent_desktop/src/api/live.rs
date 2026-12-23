@@ -776,8 +776,8 @@ impl Backend for LiveBackend {
         self.services.qb_progress()
     }
 
-    fn qb_import(&self, stopped: bool) -> Call<QbImported> {
-        self.call(async move |s| s.qb_import(stopped).await)
+    fn qb_import(&self, take: QbTake) -> Call<QbImported> {
+        self.call(async move |s| s.qb_import(take).await)
     }
 
     fn backup_export(&self, to: PathBuf, parts: BackupParts, secrets: bool) -> Call<BackupMade> {
@@ -981,6 +981,15 @@ impl Backend for LiveBackend {
     fn set_share_limits(&self, hash: &str, limits: SeedLimits) -> Call<()> {
         let hash = hash.to_owned();
         self.call(async move |s| s.set_share_limits(&hash, limits).await)
+    }
+
+    fn follow_category(&self, category: &str) -> Call<Vec<OwnLimits>> {
+        let category = category.to_owned();
+        self.call(async move |s| s.follow_category(&category).await)
+    }
+
+    fn restore_own_limits(&self, own: Vec<OwnLimits>) -> Call<()> {
+        self.call(async move |s| s.restore_own_limits(own).await)
     }
 
     fn set_adding(&self, adding: AddingSettings) -> Call<()> {

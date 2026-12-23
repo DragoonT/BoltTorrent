@@ -54,6 +54,16 @@ impl Shared {
             let metadata = self.metadata.lock();
             let errors = self.seed_errors.lock();
             let mut telemetry = self.telemetry.lock();
+            // Before the places are given out: these take part in them again.
+            for seed in store.seeds.iter_mut().filter(|s| s.kind == kind) {
+                if crate::share::stands_for_nothing(seed, &settings)
+                    && !unloaded.contains(&seed.info_hash)
+                    && !moving.contains(&seed.info_hash)
+                {
+                    seed.set_pause_reason(None);
+                    changed = true;
+                }
+            }
             // Issue #37: the seeding places by what the swarm needs, when that is on.
             let rotates = kind == Kind::Intake && rotation::is_on(&settings);
             let kept = if rotates {

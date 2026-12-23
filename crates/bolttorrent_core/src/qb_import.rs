@@ -23,7 +23,7 @@ use crate::{
     preflight::{Metainfo, validate_component},
     qb_names::QbNames,
     share::{LimitChoice, SeedLimits, ShareAction},
-    store::Kind,
+    store::{EngineSettings, Kind},
     unwanted,
 };
 
@@ -33,13 +33,16 @@ const MAX_FILE: u64 = 64 * 1024 * 1024;
 /// Folders looked into beside the one a torrent's files were in, at most.
 const MAX_BESIDE: usize = 2_000;
 
-/// qBittorrent's global share limits (`qBittorrent.ini`): a torrent that follows them keeps
-/// following the same numbers here, not BoltTorrent's.
+/// Global share limits: qBittorrent's (`qBittorrent.ini`), or the ones of Settings beside them
+/// (`of`). A torrent that is on "Default" there follows Settings here, so the import offers to take
+/// qBittorrent's over into Settings (issue #67); by itself it changes nothing in them.
 #[derive(Debug, Default, Clone, Copy, PartialEq)]
 pub struct GlobalLimits {
     pub ratio: Option<f32>,
     pub seed_mins: Option<u32>,
     pub inactive_mins: Option<u32>,
+    pub action: ShareAction,
+    pub match_all: bool,
 }
 
 impl GlobalLimits {
@@ -57,9 +60,51 @@ impl GlobalLimits {
                 .and_then(|v| v.parse::<f32>().ok())
                 .filter(|r| r.is_finite() && *r >= 0.),
             seed_mins: mins("GlobalMaxSeedingMinutes").and_then(|m| u32::try_from(m).ok()),
+            // 0 stops there what nobody takes from; here that begins with a minute (0 is off).
             inactive_mins: mins("GlobalMaxInactiveSeedingMinutes")
-                .and_then(|m| u32::try_from(m).ok()),
+                .and_then(|m| u32::try_from(m).ok())
+                .map(|m| m.max(1)),
+            // Before 5.0 a number of another line.
+            action: match (value("ShareLimitAction").as_deref(), value("MaxRatioAction").as_deref()) {
+                (Some("Remove"), _) | (None, Some("1")) => ShareAction::Remove,
+                (Some("RemoveWithContent"), _) | (None, Some("3")) => ShareAction::RemoveWithFiles,
+                (Some("EnableSuperSeeding"), _) | (None, Some("2")) => ShareAction::SuperSeed,
+                _ => ShareAction::Stop,
+            },
+            match_all: value("ShareLimitsMode").as_deref() == Some("MatchAll"),
         }
+    }
+
+    /// The ones of Settings.
+    pub fn of(settings: &EngineSettings) -> Self {
+        Self {
+            ratio: settings.default_ratio_limit,
+            seed_mins: settings.default_seed_time_mins,
+            inactive_mins: settings.share.inactive_mins,
+            action: settings.share.action,
+            match_all: settings.share.match_all,
+        }
+    }
+
+    /// These as they would be in Settings where the action is `now`. An action that removes comes
+    /// over as "stop", unless Settings remove already: nothing is removed on the word of another
+    /// program's settings.
+    pub fn beside(self, now: ShareAction) -> Self {
+        let action = match self.action {
+            a if !a.removes() => a,
+            _ if now.removes() => now,
+            _ => ShareAction::Stop,
+        };
+        Self { action, ..self }
+    }
+
+    pub(crate) fn put_into(self, settings: &mut EngineSettings) {
+        let new = self.beside(settings.share.action);
+        settings.default_ratio_limit = new.ratio;
+        settings.default_seed_time_mins = new.seed_mins;
+        settings.share.inactive_mins = new.inactive_mins;
+        settings.share.action = new.action;
+        settings.share.match_all = new.match_all;
     }
 }
 
@@ -79,9 +124,6 @@ pub struct Found {
     pub auto_tmm: bool,
     /// `source` is empty: the caller writes `torrent` somewhere and names the file.
     pub request: AddRequest,
-    /// Which of its limits (ratio, seeding time, inactive time, action) were "Default" there:
-    /// its category's, else the global ones (`follow_category`).
-    defaults: [bool; 4],
     /// The files qBittorrent has in full, where they must be now. Empty for an unfinished one.
     files: Vec<(PathBuf, u64)>,
     /// Every file of it with its place among the pieces, for `Carried::have`. Empty when the
@@ -166,29 +208,6 @@ impl Found {
         };
         if self.spans.is_empty() || !agrees(map, &self.spans, self.piece_length, self.pieces) {
             carried.have = None;
-        }
-    }
-
-    /// Its limits that were "Default" in qBittorrent follow its category here where the
-    /// category has a value of its own (qBittorrent: torrent → category → global); the others
-    /// keep qBittorrent's global values as their own, as read.
-    pub fn follow_category(&mut self, share: &crate::share::CategoryShare) {
-        let [ratio, time, inactive, action] = self.defaults;
-        let Some(carried) = self.request.opts.carried.as_deref_mut() else {
-            return;
-        };
-        let limits = &mut carried.limits;
-        if ratio && !share.ratio.is_global() {
-            limits.ratio = LimitChoice::Global;
-        }
-        if time && !share.seed_time_mins.is_global() {
-            limits.seed_time_mins = LimitChoice::Global;
-        }
-        if inactive && !share.inactive_mins.is_global() {
-            limits.inactive_mins = LimitChoice::Global;
-        }
-        if action && share.action.is_some() {
-            limits.action = None;
         }
     }
 }
@@ -380,7 +399,7 @@ pub fn list(backup: &Path) -> std::io::Result<Vec<String>> {
 }
 
 /// Reads one torrent of qBittorrent's. The error says in plain words why it can't be taken over.
-pub fn read(backup: &Path, hash: &str, global: GlobalLimits) -> anyhow::Result<Found> {
+pub fn read(backup: &Path, hash: &str) -> anyhow::Result<Found> {
     let file = |ext: &str| -> anyhow::Result<Vec<u8>> {
         let path = backup.join(format!("{hash}.{ext}"));
         let len = std::fs::metadata(&path)
@@ -395,7 +414,7 @@ pub fn read(backup: &Path, hash: &str, global: GlobalLimits) -> anyhow::Result<F
         "qBittorrent has only its magnet link yet, not its list of files"
     );
     let torrent = file("torrent")?;
-    let mut found = take_with(&resume, &torrent, global, &crate::disk::lies)?;
+    let mut found = take_with(&resume, &torrent, &crate::disk::lies)?;
     found.look_into_unwanted();
     found.look_at_pieces();
     Ok(found)
@@ -403,15 +422,14 @@ pub fn read(backup: &Path, hash: &str, global: GlobalLimits) -> anyhow::Result<F
 
 /// The same from the bytes of the two files, no file of it being there.
 #[cfg(test)]
-fn take(resume: &[u8], torrent: &[u8], global: GlobalLimits) -> anyhow::Result<Found> {
-    take_with(resume, torrent, global, &|_, _| Lies::Not)
+fn take(resume: &[u8], torrent: &[u8]) -> anyhow::Result<Found> {
+    take_with(resume, torrent, &|_, _| Lies::Not)
 }
 
 /// The same from the bytes of the two files. `lies` looks at a file of a length on the disk.
 fn take_with(
     resume: &[u8],
     torrent: &[u8],
-    global: GlobalLimits,
     lies: &dyn Fn(&Path, u64) -> Lies,
 ) -> anyhow::Result<Found> {
     let r = parse(resume).context("qBittorrent's record of it is damaged")?;
@@ -484,38 +502,30 @@ fn take_with(
             .filter(|&b| b > 0 && b < i32::MAX as u64)
             .map(|b| u32::try_from(b.div_ceil(1024)).unwrap_or(u32::MAX))
     };
-    // -2: the global limit, -1: none.
-    let mins = |key: &str, global: Option<u32>| match r.number(key).unwrap_or(-2) {
-        -2 => own_or_none(global),
+    // -2 is "Default": its category's limit, else the global one, there as here (issue #67: also when
+    // that one changes later). -1: none.
+    let mins = |key: &str| match r.number(key).unwrap_or(-2) {
+        -2 => LimitChoice::Global,
         n => own_or_none(u32::try_from(n).ok()),
     };
     let ratio = match r.text("qBt-ratioLimit").and_then(|t| t.trim().parse::<f64>().ok()) {
         Some(text) => text,
         None => r.number("qBt-ratioLimit").unwrap_or(-2000) as f64 / 1000.,
     };
-    let default_action = !matches!(
-        r.text("qBt-shareLimitAction").as_deref(),
-        Some("Stop" | "Remove" | "RemoveWithContent" | "EnableSuperSeeding")
-    );
-    let defaults = [
-        ratio <= -2.,
-        r.number("qBt-seedingTimeLimit").unwrap_or(-2) == -2,
-        r.number("qBt-inactiveSeedingTimeLimit").unwrap_or(-2) == -2,
-        default_action,
-    ];
     let limits = SeedLimits {
         ratio: if ratio <= -2. {
-            own_or_none(global.ratio)
+            LimitChoice::Global
         } else {
             own_or_none((ratio >= 0. && ratio.is_finite()).then_some(ratio as f32))
         },
-        seed_time_mins: mins("qBt-seedingTimeLimit", global.seed_mins),
-        inactive_mins: mins("qBt-inactiveSeedingTimeLimit", global.inactive_mins),
+        seed_time_mins: mins("qBt-seedingTimeLimit"),
+        inactive_mins: mins("qBt-inactiveSeedingTimeLimit"),
         // Its removing actions are left behind: nothing is deleted on the word of another
         // program's settings.
         action: match r.text("qBt-shareLimitAction").as_deref() {
             Some("EnableSuperSeeding") => Some(ShareAction::SuperSeed),
-            _ => Some(ShareAction::Stop),
+            Some("Stop" | "Remove" | "RemoveWithContent") => Some(ShareAction::Stop),
+            _ => None,
         },
     };
     // Unfinished in its folder for incomplete downloads: it moves on when finished.
@@ -592,7 +602,6 @@ fn take_with(
         torrent,
         category: category.clone(),
         auto_tmm,
-        defaults,
         request: AddRequest {
             source: Source::File(PathBuf::new()),
             kind: Kind::Intake,

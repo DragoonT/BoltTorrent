@@ -6,7 +6,7 @@ use anyhow::bail;
 use super::{Call, DemoBackend, State};
 use crate::api::{
     AutoAssign, CategoryRules, EngineSettings, Hits, Kind, LimitChoice, Origin, Origins,
-    PauseReason, PeerRules, SeedLimits, ShareAction, ShareSettings, ShareTry, StateName, Torrent, TorrentTry,
+    OwnLimits, PauseReason, PeerRules, SeedLimits, ShareAction, ShareSettings, ShareTry, StateName, Torrent, TorrentTry,
 };
 
 /// The demo's video category: it takes new films by their files, so the editor has something to
@@ -118,13 +118,21 @@ pub(super) fn past(t: &Torrent, match_all: bool) -> bool {
 }
 
 impl State {
-    /// Works the limits in effect out again after the global ones changed.
+    /// Works the limits in effect out again after the global ones changed. One stopped at its limit
+    /// seeds on where the action has become super seeding.
     pub(super) fn resolve_shares(&mut self) {
         let settings = self.settings.clone();
         for t in &mut self.torrents {
             resolve(&mut t.t, &settings);
+            if t.t.pause_reason == Some(PauseReason::Ratio) && t.t.share_action == ShareAction::SuperSeed {
+                seed_on(&mut t.t);
+            }
         }
     }
+}
+
+fn seed_on(t: &mut Torrent) {
+    (t.state, t.pause_reason) = (StateName::Seeding, None);
 }
 
 /// The removing action a finished download is due for, by its ratio.
@@ -223,10 +231,44 @@ impl DemoBackend {
             }
             t.t.share = limits;
             resolve(&mut t.t, &settings);
-            // Stopped at a limit that was raised or taken off, it seeds on.
-            if t.t.state == StateName::Done && !hits(&t.t, settings.share.match_all).any() {
-                (t.t.state, t.t.pause_reason) = (StateName::Seeding, None::<PauseReason>);
+            // Stopped at a limit that was raised or taken off, it seeds on; super seeding too.
+            if t.t.state == StateName::Done && !past(&t.t, settings.share.match_all) {
+                seed_on(&mut t.t);
             }
+            s.emit();
+            Ok(())
+        })
+    }
+
+    pub(super) fn demo_follow_category(&self, category: &str) -> Call<Vec<OwnLimits>> {
+        let category = category.to_owned();
+        self.now(|s| {
+            let mut own = Vec::new();
+            let its = |t: &Torrent| {
+                t.kind == Kind::Intake
+                    && t.category.as_ref() == Some(&category)
+                    && t.share != SeedLimits::default()
+            };
+            for t in s.torrents.iter_mut().map(|t| &mut t.t).filter(|t| its(t)) {
+                own.push(OwnLimits {
+                    info_hash: t.info_hash.clone(),
+                    limits: std::mem::take(&mut t.share),
+                    super_seeding: t.super_seeding,
+                });
+            }
+            s.resolve_shares();
+            s.emit();
+            Ok(own)
+        })
+    }
+
+    pub(super) fn demo_restore_own_limits(&self, own: Vec<OwnLimits>) -> Call<()> {
+        self.now(|s| {
+            for had in own {
+                let t = &mut s.find(&had.info_hash)?.t;
+                (t.share, t.super_seeding) = (had.limits, had.super_seeding);
+            }
+            s.resolve_shares();
             s.emit();
             Ok(())
         })

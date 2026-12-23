@@ -21,7 +21,6 @@ use serde::{
 use serde_json::{Map, Value};
 
 use super::*;
-use crate::share::ShareAction;
 use librqbit::TorrentLayout;
 
 /// The settings that belong to this computer or to the moment: never in a copy, never taken from
@@ -724,12 +723,7 @@ impl Shared {
                     seed.category = known.map(|k| k.name.clone());
                 }
                 let bytes = meta.selected_bytes(seed.only_files.as_deref());
-                let started = Seed { pause_reason: None, ..seed.clone() };
-                if crate::share::due_removal(&started, bytes, &settings).is_some() {
-                    // The limits here would remove it, with its files perhaps, as soon as it is
-                    // started.
-                    seed.share.action = Some(ShareAction::Stop);
-                }
+                crate::share::never_removed_on_arrival(seed, bytes, &settings);
                 if seed.copy_marks_since.is_none() {
                     self.telemetry.lock().update_copy_marks(seed, bytes, now);
                 }
