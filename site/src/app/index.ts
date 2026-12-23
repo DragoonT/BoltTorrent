@@ -31,7 +31,7 @@ export const views: Record<string, View> = {
   downloads: { t: 'Settings, Downloads', alt: 'Settings over the BoltTorrent window, open on Downloads: the folder new files go to, where finished ones move, the guard that pauses downloads when the disk fills up, and what the computer does when all is downloaded', draw: downloads },
   appearance: { t: 'Settings, Appearance', alt: 'Settings over the BoltTorrent window, open on Appearance: the looks Tablo and Classic, four dark and three light themes, and a small window that shows the one chosen', draw: appearance },
   shortcuts: { t: 'Settings, Shortcuts', alt: 'Settings over the BoltTorrent window, open on Shortcuts: what the keys do, each with its keys drawn as caps', draw: shortcuts },
-  stats: { t: 'Stats, 30 days', alt: 'The Stats tab of the BoltTorrent window over 30 days: 203 GB sent and 58.9 GB received, a chart of the traffic by day, the records and the ratio over time', draw: stats },
-  year: { t: 'Stats, 12 months', alt: 'The Stats tab of the BoltTorrent window over 12 months: 2.0 TB sent and 471 GB received, a chart of the traffic by month, the records and the ratio over time', draw: year },
+  stats: { t: 'Stats, 30 days', alt: 'The Stats tab of the BoltTorrent window over 30 days: 206 GB sent and 112 GB received, a chart of the traffic by day, the latest awards, and below them the records and the ratio over time', draw: stats },
+  year: { t: 'Stats, 12 months', alt: 'The Stats tab of the BoltTorrent window over 12 months: 2.0 TB sent and 531 GB received, a chart of the traffic by month, the latest awards, and below them the records and the ratio over time', draw: year },
   fixes: { t: 'What to fix', alt: 'The list of problems hanging from the red number in the title bar of the BoltTorrent window: five of them, each with what happened and the button that mends it', draw: fixes },
 };

@@ -120,7 +120,7 @@
 /* How it counts */
 .aw-rules h2 { grid-column: 1 / 4; }
 .aw-shot { position: relative; grid-column: 4 / 9; aspect-ratio: 818 / 270; overflow: hidden; border-radius: 1.125rem; box-shadow: 0 0 0 1px var(--line-2), 0 1rem 2.5rem #1a170f1f; }
-.aw-shot .win { position: absolute; left: -1.95%; top: -247%; width: 205.6%; border-radius: 0; }
+.aw-shot .win { position: absolute; left: -1.95%; top: -269%; width: 205.6%; border-radius: 0; } .aw-shot .app { --roll: -727px; } /* the page rolled to its end, where the records are */
 .aw-cap { grid-column: 4 / 9; margin-top: .7rem; }
 .aw-rules .facts { grid-column: 1 / -1; margin-top: 3rem; }
 .aw-next { grid-column: 3 / 8; margin-top: 3rem; }

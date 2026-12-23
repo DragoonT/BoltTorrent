@@ -5,8 +5,8 @@ import type { Box } from '../app/part';
 import { groups } from './features';
 
 export const figures: Record<string, { t: string; alt: string }> = {
-  gate: { t: w('Adding a torrent'), alt: 'The dialog Before you start: the folder, a mask, and nine files with checkboxes' },
-  files: { t: w('The files of a torrent'), alt: 'The details of a video torrent at 7 percent, with its files, a button that opens the playlist in a player, and a search field' },
+  gate: { t: w('Adding a torrent'), alt: 'The dialog that adds a torrent: the folder, a search in its files, and nine files with checkboxes' },
+  files: { t: w('The files of a torrent'), alt: 'The details of a video torrent at 7 percent, with its files, and under them a button that opens it in a player' },
   fixes: { t: w('What to fix'), alt: 'The What to fix panel with five problems, each with buttons that deal with it' },
   downloads: { t: w('Settings, Downloads'), alt: 'Settings open at Downloads: folders, disk space, and the list On this page' },
   classic: { t: w('The Classic look'), alt: 'The Classic look: menus, a toolbar, a sidebar of filters, a table and a details pane' },
@@ -18,8 +18,8 @@ export const figures: Record<string, { t: string; alt: string }> = {
   search: { t: w('Search'), alt: 'Search results for ubuntu from several engines in one table, sorted by seeders' },
   rss: { t: w('RSS, new items'), alt: 'RSS feeds in folders, and their new items with a Download button each' },
   rules: { t: w('RSS, a rule'), alt: 'A download rule for Fedora releases: words it must and must not contain, feeds, an episode filter' },
-  stats: { t: w('Statistics, 30 days'), alt: 'Statistics for 30 days: sent, received, ratio, peak speed, and a chart of traffic by day' },
-  year: { t: w('Statistics, a year'), alt: 'Statistics for 12 months with a chart by month, records and the ratio over time' },
+  stats: { t: w('Statistics, 30 days'), alt: 'Statistics for 30 days: sent, received, ratio, peak speed, a chart of traffic by day, and the latest awards' },
+  year: { t: w('Statistics, a year'), alt: 'Statistics for 12 months with a chart by month, the awards, records and the ratio over time' },
   peers: { t: w('Peers of a torrent'), alt: 'The peers of a torrent with their client, country, lock for encryption, progress and speed' },
   table: { t: w('Tablo, as a table'), alt: 'The list as a table grouped by state, with totals' },
   journal: { t: w('The log of a torrent'), alt: 'The log of one torrent, with highlights and the full log' },
