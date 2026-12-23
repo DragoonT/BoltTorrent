@@ -240,8 +240,10 @@ struct Live {
 
 impl World for Live {
     fn alive(&self, pid: i32) -> bool {
-        // SAFETY: signal 0 only asks.
-        pid > 0 && unsafe { libc::kill(pid, 0) } == 0
+        // One that has ended and was not asked for its exit code yet (whoever started it does not care) still has
+        // its number: its state is Z then, the word after its name in brackets.
+        std::fs::read_to_string(format!("/proc/{pid}/stat"))
+            .is_ok_and(|s| !s.rsplit(')').next().is_some_and(|rest| rest.trim_start().starts_with(['Z', 'X'])))
     }
 
     fn tries(&self, image: &Path) -> bool {

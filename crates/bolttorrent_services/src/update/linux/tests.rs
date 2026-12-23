@@ -287,6 +287,23 @@ fn the_new_one_starts_as_if_by_a_click() {
     assert_eq!(lab.there(), (OLD.to_owned(), bad.to_owned()));
 }
 
+/// Whoever started BoltTorrent may never ask how it ended: it is gone all the same.
+#[test]
+fn a_program_that_ended_is_gone() {
+    let mut child = Command::new("sleep").arg("60").spawn().unwrap();
+    let pid = child.id() as i32;
+    let world = Live::default();
+    assert!(world.alive(pid) && world.alive(std::process::id() as i32));
+    child.kill().unwrap();
+    let until = Instant::now() + Duration::from_secs(10);
+    while world.alive(pid) && Instant::now() < until {
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert!(!world.alive(pid), "nobody has waited for it");
+    child.wait().unwrap();
+    assert!(!world.alive(pid) && !world.alive(0) && !world.alive(-1));
+}
+
 #[test]
 fn the_helper_leaves_a_usual_start_alone() {
     let args = |a: &[&str]| a.iter().map(OsString::from).collect::<Vec<_>>();
