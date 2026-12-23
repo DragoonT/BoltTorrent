@@ -39,6 +39,11 @@ mod crypto_hash_impl {
         inner: crypto_hash::Hasher,
     }
 
+    // SAFETY: a Mac's context is memory of this hasher's own, which nobody else has a pointer to, and it is
+    // written through `&mut` alone. The other systems' ones may go to another thread without a word.
+    #[cfg(target_os = "macos")]
+    unsafe impl Send for Sha1CryptoHash {}
+
     impl ISha1 for Sha1CryptoHash {
         fn new() -> Self {
             Self {
