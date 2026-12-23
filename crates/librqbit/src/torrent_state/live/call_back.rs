@@ -228,15 +228,18 @@ impl TorrentStateLive {
     /// More peers are wanted (issue #53): the useful ones that wait for their call are called
     /// now, and up to `most` others that are known and not connected are tried again, those we
     /// have been connected to first. One that did not answer is left alone for two minutes, then
-    /// for longer each time ([`Peer::call_again`]).
+    /// for longer each time ([`Peer::call_again`]), and for good after a day's worth of that.
     pub(crate) fn try_known_peers(&self, most: usize) {
-        self.useful.call_now();
+        self.useful.call_out_of_turn(false);
         let finished = self.is_finished_and_no_active_streams();
         let mut idle: Vec<_> = self
             .peers
             .states
             .iter()
-            .filter(|e| e.value().outgoing_address == Some(*e.key()) && !self.useful.knows(*e.key()))
+            .filter(|e| {
+                let p = e.value();
+                p.outgoing_address == Some(*e.key()) && p.may_yet_answer() && !self.useful.knows(*e.key())
+            })
             .filter_map(|e| Some((e.value().worth()?, *e.key())))
             .collect();
         idle.sort_unstable_by_key(|(worth, _)| std::cmp::Reverse(*worth));

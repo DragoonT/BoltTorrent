@@ -1572,7 +1572,7 @@ impl TorrentStateLive {
                 return;
             }
         }
-        self.useful.call_now();
+        self.useful.call_out_of_turn(true);
     }
 
     /// BoltTorrent: "seeding outgoing connections" was turned back on: the peers not connected to

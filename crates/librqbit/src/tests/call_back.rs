@@ -396,17 +396,22 @@ async fn wanting_more_peers_tries_those_it_knows() {
         drop(called(&useful, &t, WITHIN).await.expect("not called back"));
     }
     waits_for(&t, useful_addr).await;
+    let turn = || waiting(&t).iter().find(|(a, _)| *a == useful_addr.to_string()).map(|w| w.1);
+    assert!(turn() > Some(3), "{:?}", turn());
     // Never useful, and lost: tried again after ten seconds or more.
     add_peer(&t, other_addr);
     drop(called(&other, &t, WITHIN).await.unwrap());
     wait_for("both to be gone", WITHIN, || live(&t) == 0).await;
-    let now = Duration::from_secs(1);
+    let now = Duration::from_millis(500);
     s.look_for_more_peers(&t);
-    assert!(called(&useful, &t, now).await.is_some(), "the useful one waits on");
-    assert!(called(&other, &t, Duration::from_millis(300)).await.is_none(), "again at once");
-    // A test waits 1 s where the program waits two minutes.
-    tokio::time::sleep(Duration::from_secs(1)).await;
+    assert!(called(&useful, &t, now).await.is_none(), "again at once");
+    assert!(called(&other, &t, now).await.is_none(), "again at once");
+    // A test waits 1 s and 2.4 s where the program waits two minutes.
+    tokio::time::sleep(Duration::from_millis(1600)).await;
     s.look_for_more_peers(&t);
+    drop(called(&useful, &t, now).await.expect("the useful one waits on"));
+    waits_for(&t, useful_addr).await;
+    assert!(turn() > Some(0), "its own turn is still to come");
     let _here = called(&other, &t, now).await.expect("a known address is not tried");
     assert_eq!(t.peers_heard_of(), Some(2));
     // It has the only place there is: no use for anybody else.
