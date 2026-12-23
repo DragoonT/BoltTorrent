@@ -32,7 +32,8 @@ run() {
     IFS=$'\t' read -r exe dir name <<< "$1"
     out=$logs/$(basename "$dir")-$name.txt
     (cd "$dir" && CARGO_MANIFEST_DIR=$dir timeout "$limit" "$exe" "${@:2}") > "$out" 2>&1 && ok=ok || { [ $? != 124 ] || echo "stopped: longer than $limit s" >> "$out"; ok=FAILED; }
-    echo "$ok  $(basename "$dir") $name: $(grep -E '^test result' "$out" | sed 's/; 0 measured.*in /; /' || tail -1 "$out")"
+    said=$(grep -E '^test result' "$out" | sed 's/; 0 measured.*in /; /')
+    echo "$ok  $(basename "$dir") $name: ${said:-$(tail -1 "$out")}"
 }
 # Each program takes all processors by itself. On four of them (GitHub's) several at a time are too much for the tests that
 # wait ten seconds for something, and `cargo test` starts one after the other too.
