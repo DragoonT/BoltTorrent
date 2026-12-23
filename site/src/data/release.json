@@ -1,31 +1,31 @@
 {
-  "version": "2.6.0",
-  "released": "2026-12-22",
+  "version": "2.7.0",
+  "released": "2026-12-23",
   "files": [
     {
-      "name": "bolttorrent-2.6.0-windows-x64.zip",
-      "size": 50348623,
-      "sha256": "43fb8228ae0782d06c0a3ba53dc60f7e90c8b8a5a59831c79e3b3d72c017c762"
+      "name": "bolttorrent-2.7.0-windows-x64.zip",
+      "size": 58923943,
+      "sha256": "b651c472cb1adf68e3741608fed495c8913355abe35410f410a9fb77fb894fcc"
     },
     {
       "name": "bolttorrent-macos-arm64.dmg",
-      "size": 25060644,
-      "sha256": "b59100cf17fedaa5bc94f11a93825e1c204aa6e02653ab10e3d31191f6674e97"
+      "size": 31939756,
+      "sha256": "58fa7f9fa1f3f98cfe23926db268d7a2da3b93ca3af82f1d8ac014a5e6d6485e"
     },
     {
       "name": "bolttorrent-macos-universal.dmg",
-      "size": 49538603,
-      "sha256": "7ab68ab5a65ae992402cc2ca849565120e557ff7a3b2f83be7759fd7ace64d91"
+      "size": 62417999,
+      "sha256": "f7374f0aeaf8060a5ef8d9d21214b9155dc1b1cb993e5a7b13b65dd502a0525b"
     },
     {
       "name": "bolttorrent-macos-x86_64.dmg",
-      "size": 28849940,
-      "sha256": "6e2f8d51ab6b3a0172fa8f1a7ebc1e8cf133cf0075f3d2bbbb737be21ee4f810"
+      "size": 36182285,
+      "sha256": "ad9653e00bbc370339ae4a1cfe63e0c8763ebdfa8d40786bae378a579d4e7e5f"
     },
     {
       "name": "bolttorrent-setup.exe",
-      "size": 57433674,
-      "sha256": "acdaf502e613ab807a7b70b9497e4ce6dc23d1082129e578c023462f77092011"
+      "size": 65486744,
+      "sha256": "93039796fce14609aefb6eb42a424a400e7e3a944d90bba9af5a48029036b8bc"
     }
   ]
 }
