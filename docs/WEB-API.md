@@ -59,6 +59,7 @@ the same call also starts a paused one. `hashes=all` leaves torrents at their li
 
 [Fields of a torrent](#fields-of-a-torrent) · [Fields of a file](#fields-of-a-file) · [Files](#files) ·
 [Folders and checks](#folders-and-checks) · [Trackers](#trackers) · [Peers from the DHT](#peers-from-the-dht) ·
+[Peers that are called back](#peers-that-are-called-back) ·
 [Logs](#logs) · [Settings](#settings) · [The state of the program](#the-state-of-the-program)
 
 qBittorrent's clients skip the fields they do not know.
@@ -145,6 +146,11 @@ torrent the `result` is `started`, `running`, `too_soon` (with `wait_secs`; one 
 `not_searching` or `refused` with a `reason`. Private torrents and those in Air are always refused. When a search ends, its entry
 in `log/main?hash=` has `bolt_found` and `bolt_new`: how many peers it found and how many of them the torrent did not know.
 
+### Peers that are called back
+
+`sync/torrentPeers` has `bolttorrent_reconnecting` beside `peers`: the addresses of useful peers that dropped off, each with
+the seconds until the torrent connects to it again by itself. They are not in `peers`, which holds the connected ones only.
+
 ### Logs
 
 `log/main` with `hash` (a torrent's info hash), `peer` (`ip:port`, or an address alone for all its ports), or both returns that
@@ -172,6 +178,7 @@ and changes nothing.
 | `bolttorrent_read_mode` | the read cache: `off`, `asked`, `ahead` or `whole`. qBittorrent's `disk_cache` turns it on and sets its memory, 0 turns it off |
 | `bolttorrent_read_cache_mib` | its memory, 1 to 4096 MiB |
 | `bolttorrent_longest_read_kib` | the longest single read, 64 to 8192 KiB |
+| `bolttorrent_remembered_peers` | how many useful peers a torrent remembers, to connect to them again by itself: 0 to 500, 0 turns it off |
 | `bolttorrent_seed_rotation` | “Rarest downloads first” |
 | `bolttorrent_seed_rotation_interval` | minutes between two comparisons |
 | `bolttorrent_seed_rotation_min_active` | minutes each torrent seeds at least |

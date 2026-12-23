@@ -1585,6 +1585,7 @@ impl From<core::PeerDetail> for PeerDetail {
             contribution: v.contribution,
             country: v.country,
             host: v.host.or(i2p_short),
+            reconnect_in: v.reconnect_in,
         }
     }
 }

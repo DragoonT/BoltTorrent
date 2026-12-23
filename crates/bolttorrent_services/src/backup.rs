@@ -17,7 +17,8 @@
 //! password; the window names it in `settings_file/names.rs`. **A new file** in the data folder does not travel until it has its part here: read in
 //! `make`, compared in `plan`, put in place in `apply`, its passwords in `Secrets`. Left out on
 //! purpose: `config.toml` (the program's own file, made for one computer), `events.json`, the
-//! history and achievements, `plugins`, `i2p.key` (this program's address in I2P), `dht.json`.
+//! history and achievements, `plugins`, `i2p.key` (this program's address in I2P), `dht.json`,
+//! `peers.json` (whom the torrents met from this computer).
 
 use std::{
     collections::{BTreeMap, BTreeSet},

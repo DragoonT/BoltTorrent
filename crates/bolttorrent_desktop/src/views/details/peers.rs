@@ -4,7 +4,7 @@ use std::cmp::Ordering;
 
 use gpui_kit::{AnyElement, Context, Div, Window};
 
-use crate::{api::PeerDetail, views::list::viewport::line_key};
+use crate::{api::PeerDetail, format::duration, i18n::Lf, views::list::viewport::line_key};
 
 use super::DetailsView;
 
@@ -76,6 +76,17 @@ pub fn sorted(rows: &[PeerDetail], key: PeerSort, back: bool, all: bool) -> Vec<
             v.into_iter().map(|x| x.1).collect()
         }
     }
+}
+
+/// Of a peer that dropped off and is called back (issue #51): when. `short`: where there is little
+/// room, for the number is what must stay.
+pub(super) fn call_words(x: &PeerDetail, short: bool) -> Option<String> {
+    let wait = duration(x.reconnect_in?.into());
+    Some(if short {
+        Lf!("again in {wait}", "снова через {wait}")
+    } else {
+        Lf!("Reconnecting in {wait}", "Подключится снова через {wait}")
+    })
 }
 
 impl DetailsView {
@@ -151,6 +162,22 @@ mod tests {
             assert_eq!(back(key), ["1.1.1.1:1", "2.2.2.2:2", "3.3.3.3:3"]);
         }
         assert_eq!(back(PeerSort::Addr)[0], "3.3.3.3:3");
+    }
+
+    #[test]
+    fn a_peer_that_is_called_back_says_when() {
+        let mut p = peer("1.1.1.1:1", "dead", 0);
+        assert_eq!(call_words(&p, false), None);
+        for (secs, en, ru) in [
+            (40, "Reconnecting in 40\u{a0}s", "Подключится снова через 40\u{a0}с"),
+            (300, "Reconnecting in 5\u{a0}min", "Подключится снова через 5\u{a0}мин"),
+        ] {
+            p.reconnect_in = Some(secs);
+            let said = call_words(&p, false).unwrap();
+            assert!(said == en || said == ru, "{said}");
+            let number = said.rsplit(' ').next().unwrap();
+            assert!(call_words(&p, true).unwrap().ends_with(number));
+        }
     }
 
     #[test]

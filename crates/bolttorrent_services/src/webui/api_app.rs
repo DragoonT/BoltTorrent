@@ -366,6 +366,7 @@ pub fn preferences(state: &AppState) -> Map<String, Value> {
         "max_uploads_per_torrent": s.rules.upload_slots_per_torrent.map_or(-1, i64::from),
         "max_outstanding_block_requests": s.rules.max_peer_requests.map_or(0, i64::from),
         "seeding_outgoing_connections": s.rules.seeding_outgoing,
+        "bolttorrent_remembered_peers": s.rules.remembered_peers,
         "i2p_enabled": i2p.enabled,
         "i2p_address": i2p.sam_host,
         "i2p_port": i2p.sam_port,
@@ -1363,6 +1364,7 @@ async fn set_preferences_now(ctx: &mut Ctx<'_>) -> ApiResult {
         "max_uploads_per_torrent",
         "seeding_outgoing_connections",
         "max_outstanding_block_requests",
+        "bolttorrent_remembered_peers",
     ];
     if j.any(&rule_keys) {
         let mut r = s.rules.clone();
@@ -1386,6 +1388,10 @@ async fn set_preferences_now(ctx: &mut Ctx<'_>) -> ApiResult {
         }
         if let Some(v) = j.i64("max_outstanding_block_requests") {
             r.max_peer_requests = opt_u32(v);
+        }
+        if let Some(v) = j.i64("bolttorrent_remembered_peers") {
+            r.remembered_peers = u32::try_from(v)
+                .map_err(|_| bad("bolttorrent_remembered_peers must be 0 or more"))?;
         }
         engine.set_peer_rules(r).await.map_err(err)?;
     }

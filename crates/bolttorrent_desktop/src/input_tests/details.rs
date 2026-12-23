@@ -328,6 +328,36 @@ fn the_tracker_box_empties_for_another_torrent(cx: &mut TestAppContext) {
     assert_eq!(boxed.value(&mut w.cx), "");
 }
 
+/// Issue #51: among all the known peers one that dropped off says when it is called back.
+#[gpui_kit::test]
+fn a_peer_that_dropped_off_says_when_it_is_called_back(cx: &mut TestAppContext) {
+    for look in [Look::Classic, Look::Tablo] {
+        let mut w = open(cx, look);
+        let b = w.read(|m| m.backend());
+        // Few enough to be seen without scrolling.
+        let waits = |t: &Torrent| {
+            let peers = block_on(b.peers(&t.info_hash)).unwrap_or_default();
+            peers.len() < 9 && peers.iter().any(|p| p.reconnect_in.is_some())
+        };
+        let (all, call) = match look {
+            Look::Classic => {
+                pane(&mut w, PaneTab::Peers, waits);
+                ("pane-peers-all", "pane-call-")
+            }
+            _ => {
+                column(&mut w, DetailsTab::Peers, waits);
+                ("panel-peers-all", "panel-call-")
+            }
+        };
+        let said = |w: &mut Win| (0..9).any(|i| w.drawn(format!("{call}{i}").leak()));
+        w.tick_until("the peers are drawn", |w| w.drawn(all));
+        assert!(!said(&mut w), "{look:?}: only those connected");
+        w.click_at(all);
+        w.frames(1);
+        assert!(said(&mut w), "{look:?}");
+    }
+}
+
 /// The peers are asked for again and again only while the pane is seen: not folded, not under
 /// Statistics, not with the window in the tray. Unfolded, they load at once.
 #[gpui_kit::test]

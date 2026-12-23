@@ -1715,9 +1715,18 @@ impl DetailsView {
                         .child(shown_address(&x))
                         .tooltip(ui::tip(peer_tip(&x))),
                 )
-                .children((total > 0).then(|| {
-                    div().flex_shrink_0().whitespace_nowrap().child(bytes(total))
-                }));
+                // When it is called back (issue #51) says more than what it once moved.
+                .children(match super::peers::call_words(&x, narrow) {
+                    Some(call) => Some(
+                        div()
+                            .debug_selector(move || format!("panel-call-{i}"))
+                            .flex_shrink_0()
+                            .whitespace_nowrap()
+                            .child(call),
+                    ),
+                    None => (total > 0)
+                        .then(|| div().flex_shrink_0().whitespace_nowrap().child(bytes(total))),
+                });
             let menu_peer = x.clone();
             div()
                 .id(SharedString::from(format!("panel-peer-{i}")))
@@ -2594,6 +2603,7 @@ fn peer_tip(x: &crate::api::PeerDetail) -> String {
     if let Some(h) = &x.host {
         lines.push(h.clone());
     }
+    lines.extend(super::peers::call_words(x, false));
     if let Some(r) = x.relevance {
         lines.push(Lf!("Relevance {percent}", "Нужность {percent}", percent = pct1(f64::from(r))));
     }

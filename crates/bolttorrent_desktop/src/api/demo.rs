@@ -3154,6 +3154,7 @@ impl State {
                 contribution: extra.contribution,
                 country: extra.country,
                 host: extra.host,
+                reconnect_in: (state == "dead").then_some(40),
             });
         }
         // I2P peers on running downloads (`demo/i2p.rs`).

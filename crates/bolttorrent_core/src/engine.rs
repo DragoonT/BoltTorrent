@@ -2859,6 +2859,7 @@ impl Shared {
                 ),
                 country: None,
                 host: None,
+                reconnect_in: peer.reconnect_in,
                 // An I2P peer shows as its `.b32.i2p` address.
                 addr: crate::i2p::peer_address(&key.1).unwrap_or_else(|| key.1.clone()),
                 client: peer.client_name,

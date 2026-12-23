@@ -215,6 +215,8 @@ pub struct PeerDetail {
     pub country: Option<String>,
     /// The peer's host name, when "resolve peer host names" is on (Intake only).
     pub host: Option<String>,
+    /// Issue #51: it dropped off and the torrent calls it back in this many seconds.
+    pub reconnect_in: Option<u32>,
 }
 
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]

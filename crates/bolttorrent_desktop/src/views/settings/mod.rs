@@ -139,6 +139,8 @@ pub(super) enum Key {
     Slots,
     SlotsTorrent,
     PeerRequests,
+    /// Issue #51: how many useful peers a torrent remembers.
+    Remembered,
     /// Issue #37: minutes between two looks at which seeds are needed most, and the least one
     /// seeds for.
     RotationInterval,

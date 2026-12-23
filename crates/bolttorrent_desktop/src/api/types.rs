@@ -1018,6 +1018,8 @@ pub struct PeerDetail {
     pub country: Option<String>,
     /// The peer's host name, when host names are resolved (Intake only).
     pub host: Option<String>,
+    /// Issue #51: it dropped off and is called back in this many seconds.
+    pub reconnect_in: Option<u32>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]

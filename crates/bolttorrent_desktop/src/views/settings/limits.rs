@@ -28,6 +28,7 @@ pub(super) fn owns(key: Key) -> bool {
             | Key::Slots
             | Key::SlotsTorrent
             | Key::PeerRequests
+            | Key::Remembered
             | Key::RotationInterval
             | Key::RotationMinActive
     )
@@ -46,6 +47,7 @@ pub(super) fn value(key: Key, s: &EngineSettings) -> Option<u32> {
         Key::Slots => s.rules.upload_slots,
         Key::SlotsTorrent => s.rules.upload_slots_per_torrent,
         Key::PeerRequests => s.rules.max_peer_requests,
+        Key::Remembered => Some(s.rules.remembered_peers),
         Key::RotationInterval => Some(s.share.rotation.interval_mins),
         Key::RotationMinActive => Some(s.share.rotation.min_active_mins),
         _ => None,
@@ -74,6 +76,13 @@ pub(super) fn spec(key: Key) -> (u32, u32, String) {
         ),
         Key::MaxActive | Key::Slots | Key::SlotsTorrent => (1, 10_000, whole(10_000, none)),
         Key::PeerRequests => (1, 100_000, whole(100_000, none)),
+        Key::Remembered => {
+            let max = bolttorrent_core::speed_rules::MAX_REMEMBERED_PEERS;
+            (0, max, Lf!(
+                "Enter a whole number from 0 to {max}. 0 turns it off.",
+                "Целое число от 0 до {max}. 0 выключает",
+            ))
+        }
         Key::SlowDown | Key::SlowUp => (1, 100_000, whole(100_000, default)),
         Key::SlowSecs => (1, 86_400, whole(86_400, default)),
         Key::RotationInterval | Key::RotationMinActive => super::rotation::spec(),
@@ -129,6 +138,10 @@ impl SettingsView {
             Key::Slots => self.save_rules(cx, |r| r.upload_slots = v),
             Key::SlotsTorrent => self.save_rules(cx, |r| r.upload_slots_per_torrent = v),
             Key::PeerRequests => self.save_rules(cx, |r| r.max_peer_requests = v),
+            Key::Remembered => {
+                let n = v.unwrap_or(PeerRules::default().remembered_peers);
+                self.save_rules(cx, |r| r.remembered_peers = n)
+            }
             Key::RotationInterval | Key::RotationMinActive => self.save_rotation_number(key, v, cx),
             _ => {}
         }
@@ -394,7 +407,7 @@ impl SettingsView {
 
     // ---- Connections -------------------------------------------------------------------------
 
-    /// Upload slots and requests per peer: rows of «Пиры и слоты».
+    /// Upload slots, requests per peer and whom to remember: rows of «Пиры и слоты».
     pub(super) fn slot_rows(
         &mut self,
         s: &EngineSettings,
@@ -447,6 +460,21 @@ impl SettingsView {
                 cx,
             )
             .help(Term::Requests),
+            self.num_row(
+                Num::new(
+                    Key::Remembered,
+                    L("Peers a torrent remembers", "Скольких пиров помнит раздача"),
+                    Some(s.rules.remembered_peers),
+                )
+                .hint(L(
+                    "The last ones it exchanged data with. If one drops off, BoltTorrent connects to it again by itself, and after a pause or a restart to all of them at once. 0 turns this off.",
+                    "Последних, с кем она обменивалась данными. Если такой пир отвалится, BoltTorrent сам подключится к нему снова, а после паузы и перезапуска сразу ко всем. 0 выключает",
+                ))
+                .default(Some(d.remembered_peers)),
+                p,
+                window,
+                cx,
+            ),
         ]
     }
 

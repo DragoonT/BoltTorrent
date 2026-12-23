@@ -946,11 +946,15 @@ fn flag_desc(flag: &str) -> Option<&'static str> {
 
 fn peers_data(state: &Arc<AppState>, t: &TorrentRow) -> Value {
     let mut peers = Map::new();
+    let mut reconnecting = Map::new();
     // With the country and host name when Settings ask for them, as the window shows them.
     let services = crate::Services {
         state: state.clone(),
     };
     for p in services.peers(&t.info_hash).unwrap_or_default() {
+        if let Some(secs) = p.reconnect_in {
+            reconnecting.insert(p.addr.clone(), json!(secs));
+        }
         if p.state != "live" {
             continue;
         }
@@ -985,8 +989,12 @@ fn peers_data(state: &Arc<AppState>, t: &TorrentRow) -> Value {
             }),
         );
     }
-    json!({ "peers": peers, "show_flags": true })
+    json!({ "peers": peers, "show_flags": true, RECONNECTING: reconnecting })
 }
+
+/// Issue #51: the peers that dropped off and are called back, with the seconds left. Beside
+/// qBittorrent's `peers`, whose clients take everyone in it for connected.
+const RECONNECTING: &str = "bolttorrent_reconnecting";
 
 fn peers_delta(old: &Value, new: &Value) -> Map<String, Value> {
     let mut out = Map::new();
@@ -998,6 +1006,8 @@ fn peers_delta(old: &Value, new: &Value) -> Map<String, Value> {
         out.insert("peers_removed".into(), Value::Array(removed));
     }
     out.insert("show_flags".into(), json!(true));
+    // Whole each time: every number in it changes with every second.
+    out.insert(RECONNECTING.into(), new.get(RECONNECTING).cloned().unwrap_or_default());
     out
 }
 
@@ -1272,6 +1282,19 @@ mod tests {
     use bolttorrent_core::{Kind, SeedState, TrackerRow};
 
     use super::*;
+
+    /// Issue #51: who is called back comes whole with every answer, and leaves with the last one.
+    #[test]
+    fn the_peers_called_back_are_told_beside_the_connected() {
+        let peers = json!({ "1.2.3.4:5": { "ip": "1.2.3.4" } });
+        let full = |calls: Value| json!({ "peers": peers, "show_flags": true, RECONNECTING: calls });
+        let calls = json!({ "5.6.7.8:9": 40 });
+        let delta = peers_delta(&full(json!({})), &full(calls.clone()));
+        assert_eq!(delta.get(RECONNECTING), Some(&calls));
+        assert!(!delta.contains_key("peers"), "nobody new is connected");
+        let delta = peers_delta(&full(calls), &full(json!({})));
+        assert_eq!(delta.get(RECONNECTING), Some(&json!({})));
+    }
 
     /// A long start as remote clients see it (issue #12): its step, how far it got, the time
     /// left, the torrent it is at and where the torrents are.
