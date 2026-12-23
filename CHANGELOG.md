@@ -143,6 +143,8 @@ items into the signed update file. -->
 - “Add trackers from a list on the web” can be turned on before its address is typed. It used to refuse, and the box took
   no text until it was on.
 - The “?” at “Reserve disk space for whole files” says why a big download can pause at the start on a hard disk.
+- When the search in Settings finds nothing, it suggests a few things to type. In Portuguese, Hungarian and Chinese it did
+  not understand its own examples; now it does.
 - Through a VPN, or a line that takes smaller packets than usual, a connection over uTP broke off after its first
   packets. Now it carries on.
 - Choosing a VPN for seeding for the first time no longer says that the adapter came back, and gives no award for it.
