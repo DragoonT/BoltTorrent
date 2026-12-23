@@ -20,6 +20,8 @@ items into the signed update file. -->
 
 - “Add trackers from a list on the web” can be turned on before its address is typed. It used to refuse, and the box took
   no text until it was on.
+- Through a VPN, or a line that takes smaller packets than usual, a connection over uTP broke off after its first
+  packets. Now it carries on.
 
 ## 2.7.0 — 2026-12-23
 
