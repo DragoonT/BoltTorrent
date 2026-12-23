@@ -46,12 +46,12 @@ async function look(job) {
   await document.fonts.ready;
   const one = () => S.all.find((x) => x.name.startsWith("Kdenlive")).hash;
   if (job.tab || job.open) { S.tab = job.tab || "general"; S.sel = new Set([one()]); S.open = Boolean(job.tab) || job.size !== "phone"; render(true); if (S.open) await until(() => D.data[S.tab], "the details"); }
-  if (job.several || ["removeDialog", "categoryDialog", "tagsDialog"].includes(job.open)) { S.sel = new Set(S.all.map((x) => x.hash)); S.open = job.size !== "phone"; S.many = !S.open; render(true); }
+  if (job.several || ["removeDialog", "categoryDialog", "tagsDialog", "trackersDialog"].includes(job.open)) { S.sel = new Set(S.all.map((x) => x.hash)); S.open = job.size !== "phone"; S.many = !S.open; render(true); }
   if (job.lost) { S.trouble = window.eval("t")("lost"); clearTimeout(S.timer); render(true); }
   if (job.query) { S.query = V.query.value = job.query; render(true); }
   if (job.open) {
     const at = job.open === "speedMenu" ? V.gauge : V.shell.querySelector(".bar1").lastElementChild, call = window.eval(job.open);
-    const args = { renameFileDialog: [one(), "Kdenlive, editing lessons/01 part 1.mkv"], moreMenu: [at, chosen()], speedMenu: [at], labelMenu: [at], sortMenu: [at] }[job.open] || [];
+    const args = { renameFileDialog: [one(), "Kdenlive, editing lessons/01 part 1.mkv"], trackerDialog: [one(), { url: "https://tracker.example.org/announce?key=6fd1c2a9", bolttorrent_masked_url: "https://tracker.example.org/announce?…" }], moreMenu: [at, chosen()], speedMenu: [at], labelMenu: [at], sortMenu: [at] }[job.open] || [];
     call(...args);
     await until(() => document.querySelector("dialog[open], .pop"), job.open);
     for (const d of document.querySelectorAll("details")) d.open = true;
@@ -156,9 +156,10 @@ try {
       await send("Emulation.setTouchEmulationEnabled", { enabled: mobile });
       await send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: ["ru", "hu"].includes(j.lang) ? "light" : "dark" }, { name: "prefers-reduced-motion", value: "reduce" }] });
       await send("Emulation.setUserAgentOverride", { userAgent: "Mozilla/5.0 (Windows NT 10.0; Win64; x64)", acceptLanguage: j.lang });
-      // Each picture has an address, and so a server, of its own; the look is kept for all of them, so it is asked for in time.
+      // Each picture has an address, and so a server, of its own, and each tab a host: what the page keeps in the browser is kept
+      // for a host, and the tabs work side by side.
       const { identifier } = await send("Page.addScriptToEvaluateOnNewDocument", { source: `localStorage.setItem("bt-look", "${j.look}")` });
-      await send("Page.navigate", { url: `http://127.0.0.1:${server.address().port}/${j.lang}/${j.view}/${n}-${j.file}/` });
+      await send("Page.navigate", { url: `http://tab${n}.localhost:${server.address().port}/${j.lang}/${j.view}/${n}-${j.file}/` });
       try {
         for (let i = 0; i < 100; i++) { const { result } = await send("Runtime.evaluate", { expression: `location.pathname.includes(${JSON.stringify(j.file)}) && document.readyState === "complete"` }); if (result.value) break; await new Promise((r) => setTimeout(r, 20)); }
         const { result, exceptionDetails } = await send("Runtime.evaluate", { expression: `(${look})(${JSON.stringify(j)})`, awaitPromise: true, returnByValue: true });
