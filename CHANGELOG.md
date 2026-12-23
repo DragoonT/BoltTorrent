@@ -127,6 +127,10 @@ items into the signed update file. -->
 
 ### Fixed
 
+- A download no longer crawls while your other torrents upload a lot. Downloaded data waited for the disk in one line with
+  everything read for uploads. With “Seed at once, check each piece on its first upload”, or after “Mark as complete”, a
+  download from dozens of seeds could stay under 1 MB/s. Now it is written without waiting for the uploads, and torrents you
+  add meanwhile open right away.
 - A file you did not choose can be missing or cut short, and the rest of the torrent is not checked for it any more: only
   the pieces it shares with your files are in doubt. The torrent counts as complete and seeds without them. When somebody
   has those pieces they are downloaded, and nothing is written over your files. When you check the files and nothing can
