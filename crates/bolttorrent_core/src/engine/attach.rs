@@ -42,6 +42,21 @@ pub(super) fn prepare(seed: &Seed, data_dir: &Path, look: &mut Look) -> anyhow::
 /// `prepare` for the torrents of one drive, one after another: the folders they share are read
 /// once.
 fn prepare_group(seeds: &[Seed], data_dir: &Path) -> Vec<anyhow::Result<Prepared>> {
+    let mut out = Vec::with_capacity(seeds.len());
+    prepare_each(seeds, data_dir, |_, prepared| {
+        out.push(prepared);
+        true
+    });
+    out
+}
+
+/// `prepare_group`, each told as soon as it is looked at, by its place among `seeds`; until `told` says
+/// that nobody waits for the others any more.
+fn prepare_each(
+    seeds: &[Seed],
+    data_dir: &Path,
+    mut told: impl FnMut(usize, anyhow::Result<Prepared>) -> bool,
+) {
     let mut look = Look::default();
     let read: Vec<_> = seeds.iter().map(read_seed_metainfo).collect();
     for (seed, read) in seeds.iter().zip(&read) {
@@ -49,14 +64,47 @@ fn prepare_group(seeds: &[Seed], data_dir: &Path) -> Vec<anyhow::Result<Prepared
             plan(&mut look, seed, meta);
         }
     }
-    seeds
-        .iter()
-        .zip(read)
-        .map(|(seed, read)| {
-            let (bytes, meta) = read?;
-            look_at(seed, data_dir, &mut look, bytes, meta)
-        })
-        .collect()
+    for (i, (seed, read)) in seeds.iter().zip(read).enumerate() {
+        #[cfg(test)]
+        slow::wait_for(&seed.folder);
+        let prepared =
+            read.and_then(|(bytes, meta)| look_at(seed, data_dir, &mut look, bytes, meta));
+        if !told(i, prepared) {
+            return;
+        }
+    }
+}
+
+/// Folders of a drive that does not answer yet.
+#[cfg(test)]
+pub(super) mod slow {
+    use super::*;
+    use parking_lot::Condvar;
+
+    static WAIT: Mutex<Vec<PathBuf>> = Mutex::new(Vec::new());
+    static OVER: Condvar = Condvar::new();
+
+    /// The look at this folder stands until the answer is let go.
+    pub(crate) struct Busy(PathBuf);
+
+    pub(crate) fn busy(folder: &Path) -> Busy {
+        WAIT.lock().push(folder.to_owned());
+        Busy(folder.to_owned())
+    }
+
+    impl Drop for Busy {
+        fn drop(&mut self) {
+            WAIT.lock().retain(|f| *f != self.0);
+            OVER.notify_all();
+        }
+    }
+
+    pub(super) fn wait_for(folder: &Path) {
+        let mut wait = WAIT.lock();
+        while wait.iter().any(|f| f == folder) {
+            OVER.wait(&mut wait);
+        }
+    }
 }
 
 /// The names `look_at` will look for.
@@ -282,6 +330,20 @@ impl Shared {
             .collect()
     }
 
+    /// `prepare` for downloads of one drive, on a thread of their own, each given out as soon as it has
+    /// been looked at. Dropped, it looks at no more of them.
+    pub(super) fn prepare_lane(
+        &self,
+        seeds: Vec<Seed>,
+    ) -> tokio::sync::mpsc::UnboundedReceiver<(Seed, anyhow::Result<Prepared>)> {
+        let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
+        let data = self.data_dir.clone();
+        tokio::task::spawn_blocking(move || {
+            prepare_each(&seeds, &data, |i, prepared| tx.send((seeds[i].clone(), prepared)).is_ok());
+        });
+        rx
+    }
+
     /// A download writes to (and may later delete) every file of its torrent in its folder: none
     /// of them may be a file Air seeds, as `ensure_apart_from_air` says, by the names `prepare`
     /// found.
@@ -442,6 +504,7 @@ impl Shared {
             // `remember_these_air_files`).
             // New and moved downloads reserve their paths before attaching.
             if !recheck {
+                self.apart_behind_links(seed, &keys).await?;
                 self.keys_apart_from_air(keys)?;
             }
             if let Some(selection) = &mut only_files {

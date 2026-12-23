@@ -817,7 +817,7 @@ impl Shared {
 
     /// Takes a download whose move cannot be settled out of its session, its saved pieces
     /// kept; its layout goes too. Call with `op_lock` held.
-    async fn leave_session(&self, hash: &str, live: bool) {
+    pub(in crate::engine) async fn leave_session(&self, hash: &str, live: bool) {
         let session = self.session(Kind::Intake);
         if live
             && let Some(session) = &session
