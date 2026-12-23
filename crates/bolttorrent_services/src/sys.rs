@@ -172,14 +172,21 @@ mod imp {
         io,
         os::{fd::AsRawFd as _, unix::fs::MetadataExt as _},
         path::{Path, PathBuf},
-        process::{Command, Stdio},
     };
+    #[cfg(target_os = "macos")]
+    use std::process::{Command, Stdio};
+
+    #[cfg(target_os = "linux")]
+    use crate::linux;
+    #[cfg(target_os = "linux")]
+    pub use linux::{open::open_bin, session::is_ending as windows_is_closing};
 
     pub fn free_space(path: &Path) -> Option<u64> {
         bolttorrent_core::disk::free_room(&super::existing(path)?)
     }
 
     /// Runs one of the system's small tools and waits for it: it only hands a request over.
+    #[cfg(target_os = "macos")]
     fn tell(tool: &str, args: &[&std::ffi::OsStr]) -> io::Result<()> {
         let out = Command::new(tool).args(args).stdin(Stdio::null()).output()?;
         if out.status.success() {
@@ -210,24 +217,13 @@ mod imp {
         tell("/usr/bin/open", &[home.join(".Trash").as_os_str()])
     }
 
-    /// Opens the Trash.
-    #[cfg(not(target_os = "macos"))]
-    pub fn open_bin() -> io::Result<()> {
-        spawn_xdg_open(Path::new("trash:///"))
-    }
-
-    /// Opens the file manager on the folder (or the parent folder of a file) via `xdg-open`.
-    #[cfg(not(target_os = "macos"))]
+    /// Opens the file manager on the folder, or with the file selected.
+    #[cfg(target_os = "linux")]
     pub fn reveal(path: &Path) -> io::Result<()> {
         let Some(target) = super::existing(path) else {
             return Err(io::Error::new(io::ErrorKind::NotFound, "Folder not found"));
         };
-        let dir = if target.is_file() {
-            target.parent().unwrap_or(&target)
-        } else {
-            &target
-        };
-        spawn_xdg_open(dir)
+        linux::open::reveal(&target)
     }
 
     /// Opens a file with the app macOS associates with it (a playlist in the user's player).
@@ -236,27 +232,10 @@ mod imp {
         tell("/usr/bin/open", &[path.as_os_str()])
     }
 
-    /// Opens a file or URL with the desktop's default handler via `xdg-open`.
-    #[cfg(not(target_os = "macos"))]
+    /// Opens a file with the program the desktop associates with it.
+    #[cfg(target_os = "linux")]
     pub fn shell_open(path: &Path) -> io::Result<()> {
-        spawn_xdg_open(path)
-    }
-
-    #[cfg(not(target_os = "macos"))]
-    fn spawn_xdg_open(target: &Path) -> io::Result<()> {
-        let mut child = Command::new("xdg-open")
-            .arg(target)
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .spawn()?;
-        // Reap the short-lived `xdg-open` wrapper so it never lingers as a zombie.
-        let _ = std::thread::Builder::new()
-            .name("bolttorrent-xdg-open".into())
-            .spawn(move || {
-                let _ = child.wait();
-            });
-        Ok(())
+        linux::open::open(path.as_os_str())
     }
 
     #[cfg(target_os = "macos")]
@@ -264,9 +243,9 @@ mod imp {
         tell("/usr/bin/pmset", &["sleepnow".as_ref()]).is_ok()
     }
 
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(target_os = "linux")]
     pub fn sleep() -> bool {
-        tell("systemctl", &["suspend".as_ref()]).is_ok()
+        linux::power::sleep().inspect_err(|e| tracing::warn!("{e:#}")).is_ok()
     }
 
     /// macOS asks the user once whether BoltTorrent may control System Events.
@@ -276,12 +255,13 @@ mod imp {
         tell("/usr/bin/osascript", &["-e".as_ref(), script.as_ref()])
     }
 
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(target_os = "linux")]
     pub fn shutdown() -> io::Result<()> {
-        tell("systemctl", &["poweroff".as_ref()])
+        linux::power::shut_down().map_err(|e| io::Error::other(format!("{e:#}")))
     }
 
     /// macOS quits the programs first, and says nothing of why.
+    #[cfg(target_os = "macos")]
     pub fn windows_is_closing() -> bool {
         false
     }

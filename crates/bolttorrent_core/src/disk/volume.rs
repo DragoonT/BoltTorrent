@@ -4,10 +4,14 @@
 use super::*;
 
 /// The root of the drive `folder` is on, as far as its path tells: `D:\`, `\\server\share\`, a
-/// Mac's `/Volumes/<name>`, else `/`. While it is not there, nothing under it can be said to be
-/// missing.
-pub(crate) fn volume_root(folder: &Path) -> PathBuf {
+/// Mac's `/Volumes/<name>`, else `/`; on Linux also a drive of `/etc/fstab`. While it is not there
+/// (`volume_is_there`), nothing under it can be said to be missing.
+pub fn volume_root(folder: &Path) -> PathBuf {
     use std::path::Component;
+    #[cfg(target_os = "linux")]
+    if folder.is_absolute() {
+        return crate::mounts::root_of(folder);
+    }
     let mut parts = folder.components();
     match parts.next() {
         Some(Component::Prefix(prefix)) => {
@@ -23,6 +27,15 @@ pub(crate) fn volume_root(folder: &Path) -> PathBuf {
         },
         _ => PathBuf::from("."),
     }
+}
+
+/// Whether the drive with this root (`volume_root`) is there. On Linux the folder a drive is
+/// mounted on stays without it, empty.
+pub fn volume_is_there(root: &Path) -> bool {
+    #[cfg(target_os = "linux")]
+    return crate::mounts::is_there(root);
+    #[cfg(not(target_os = "linux"))]
+    root.is_dir()
 }
 
 /// Issue #32: a file under neither of its names is missing only if the folders above it answer.
@@ -94,7 +107,10 @@ pub(super) fn send_to_drive(file: &File) -> std::io::Result<()> {
     file.sync_data()
 }
 
-#[cfg(not(any(windows, target_os = "macos")))]
+/// Linux has no such call. `sync_file_range` writes the data alone: where on the drive it lies
+/// stays in memory, and after a power cut a new file is empty. `fdatasync` writes that too, and
+/// orders the drive to empty its cache.
+#[cfg(target_os = "linux")]
 pub(super) fn send_to_drive(file: &File) -> std::io::Result<()> {
     file.sync_data()
 }
@@ -126,6 +142,40 @@ pub(crate) fn set_len_with_room(file: &File, length: u64) -> std::io::Result<()>
                 // exFAT and network drives do not know it: the size alone, as before.
                 if e.kind() == std::io::ErrorKind::StorageFull {
                     return Err(e);
+                }
+            }
+        }
+    }
+    #[cfg(target_os = "linux")]
+    {
+        use std::os::{fd::AsRawFd as _, unix::fs::MetadataExt as _};
+        let meta = file.metadata()?;
+        let has = meta.blocks() * 512;
+        if length > has {
+            let want = libc::off_t::try_from(length)
+                .map_err(|_| std::io::Error::from(std::io::ErrorKind::FileTooLarge))?;
+            // Asked first: `fallocate` would take all there is before it says that it is too little.
+            // SAFETY: all zeros is a valid statvfs, and the File owns the live descriptor.
+            let mut drive: libc::statvfs = unsafe { std::mem::zeroed() };
+            if unsafe { libc::fstatvfs(file.as_raw_fd(), &raw mut drive) } == 0
+                && drive.f_blocks > 0
+                && length - has > drive.f_bavail.saturating_mul(drive.f_frsize)
+            {
+                return Err(std::io::Error::from_raw_os_error(libc::ENOSPC));
+            }
+            // What is written stays, the rest of the room is given and reads as zeros.
+            // SAFETY: the File owns the live descriptor.
+            while unsafe { libc::fallocate(file.as_raw_fd(), 0, 0, want) } != 0 {
+                let e = std::io::Error::last_os_error();
+                match e.raw_os_error() {
+                    Some(libc::EINTR) => continue,
+                    // The room it got before the drive was full goes back.
+                    Some(libc::ENOSPC | libc::EDQUOT) => {
+                        let _ = file.set_len(meta.len());
+                        return Err(e);
+                    }
+                    // FAT, exFAT, NFS before 4.2 and others do not know it: the size alone.
+                    _ => break,
                 }
             }
         }
@@ -300,7 +350,7 @@ pub fn rename_noreplace(from: &Path, to: &Path) -> std::io::Result<()> {
     Ok(())
 }
 
-#[cfg(target_os = "macos")]
+#[cfg(unix)]
 pub fn rename_noreplace(from: &Path, to: &Path) -> std::io::Result<()> {
     use std::os::unix::{ffi::OsStrExt as _, fs::MetadataExt as _};
     let c = |p: &Path| {
@@ -309,36 +359,43 @@ pub fn rename_noreplace(from: &Path, to: &Path) -> std::io::Result<()> {
     };
     let (c_from, c_to) = (c(from)?, c(to)?);
     // SAFETY: both paths end with a 0 and live through the call.
-    if unsafe { libc::renamex_np(c_from.as_ptr(), c_to.as_ptr(), libc::RENAME_EXCL) } == 0 {
+    #[cfg(target_os = "macos")]
+    let done = unsafe { libc::renamex_np(c_from.as_ptr(), c_to.as_ptr(), libc::RENAME_EXCL) };
+    // SAFETY: as above.
+    #[cfg(target_os = "linux")]
+    let done = unsafe {
+        libc::renameat2(
+            libc::AT_FDCWD,
+            c_from.as_ptr(),
+            libc::AT_FDCWD,
+            c_to.as_ptr(),
+            libc::RENAME_NOREPLACE,
+        )
+    };
+    if done == 0 {
         return Ok(());
     }
     let e = std::io::Error::last_os_error();
     let same_file = || {
         let id = |p: &Path| std::fs::symlink_metadata(p).map(|m| (m.dev(), m.ino()));
-        id(from).is_ok_and(|a| id(to).is_ok_and(|b| a == b))
+        // Two names of one file (a hard link) are two files; a Mac also reads two ways to write
+        // one letter as one name.
+        let lower = |p: &Path| p.to_string_lossy().to_lowercase();
+        (cfg!(target_os = "macos") || lower(from) == lower(to))
+            && id(from).is_ok_and(|a| id(to).is_ok_and(|b| a == b))
     };
     match e.raw_os_error() {
         // Only the case changes: the "other" file is this one.
         Some(libc::EEXIST) if same_file() => std::fs::rename(from, to),
         // A drive that cannot promise it (exFAT, a network share).
-        Some(libc::ENOTSUP | libc::EINVAL) => {
-            if std::fs::symlink_metadata(to).is_ok() {
+        Some(libc::ENOTSUP | libc::EINVAL | libc::ENOSYS) => {
+            if std::fs::symlink_metadata(to).is_ok() && !same_file() {
                 return Err(std::io::ErrorKind::AlreadyExists.into());
             }
             std::fs::rename(from, to)
         }
         _ => Err(e),
     }
-}
-
-#[cfg(not(any(windows, target_os = "macos")))]
-pub fn rename_noreplace(from: &Path, to: &Path) -> std::io::Result<()> {
-    std::fs::hard_link(from, to)?;
-    if let Err(e) = std::fs::remove_file(from) {
-        let _ = std::fs::remove_file(to);
-        return Err(e);
-    }
-    Ok(())
 }
 
 /// Renames a file, making its folder first. Never over another file; a change of case only

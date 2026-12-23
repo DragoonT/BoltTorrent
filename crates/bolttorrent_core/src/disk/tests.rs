@@ -42,9 +42,10 @@ fn names_are_checked_like_qbittorrent() {
     for device in ["CON", "con.txt", "LPT1", "COM9.log", "NUL"] {
         assert_eq!(validate_file_name(device).is_err(), cfg!(windows), "{device:?}");
     }
-    // Windows counts UTF-16 units, and ".!qB" must still fit.
-    validate_file_name(&"ю".repeat(251)).unwrap();
-    for long in ["ю".repeat(252), "a".repeat(252), "😀".repeat(126)] {
+    // As the drive counts, and ".!qB" must still fit.
+    let letters = 251 / name_units("ю");
+    validate_file_name(&"ю".repeat(letters)).unwrap();
+    for long in ["ю".repeat(letters + 1), "a".repeat(252), "😀".repeat(126)] {
         assert!(validate_file_name(&long).is_err());
     }
 }
@@ -78,7 +79,7 @@ fn names_leave_room_for_the_downloads_ending() {
     assert!(validate_file_name_with("film.PART", ".part").is_err());
     assert!(validate_file_name_with("film.!qB", ".part").is_err());
     let suffix = ".incomplete-file";
-    let fits = "ю".repeat(255 - suffix.len());
+    let fits = "ю".repeat((255 - suffix.len()) / name_units("ю"));
     validate_file_name_with(&fits, suffix).unwrap();
     assert!(validate_file_name_with(&format!("{fits}ю"), suffix).is_err());
     let mut m = meta(&["a.bin"]);
@@ -101,7 +102,7 @@ fn an_ending_that_would_join_two_files_is_not_used() {
     assert_eq!(suffix_for_new(&meta(&["a.part", "b.mkv"]), ".part"), ".part");
     // A setting that is not valid falls back to qBittorrent's.
     assert_eq!(suffix_for_new(&meta(&["a.mkv"]), "../x"), ".!qB");
-    let long = "ю".repeat(250);
+    let long = format!("{}{}", "ю".repeat(100), "a".repeat(250 - 100 * name_units("ю")));
     assert_eq!(suffix_for_new(&meta(&[long.as_str()]), ".incomplete"), ".!qB");
     assert_eq!(suffix_for_new(&meta(&[long.as_str()]), ".part"), ".part");
 }
@@ -264,6 +265,54 @@ fn names_follow_progress_and_the_option() {
     assert_eq!(layout.on_disk(0).unwrap(), dir.path().join("A.bin"));
 }
 
+/// The room is taken at once, and what is written already stays.
+#[test]
+fn a_file_gets_its_room_or_the_drive_is_full() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("film.mkv");
+    std::fs::write(&path, b"begun").unwrap();
+    let file = OpenOptions::new().read(true).write(true).open(&path).unwrap();
+    file.set_len(5_000_000).unwrap();
+    set_len_with_room(&file, 5_000_000).unwrap();
+    assert!(!is_sparse(&file.metadata().unwrap()));
+    assert_eq!(lies(&path, 5_000_000), Lies::Whole);
+    let data = std::fs::read(&path).unwrap();
+    assert!(data.starts_with(b"begun") && data[5..].iter().all(|&b| b == 0));
+    // Shorter again, as a file of another size.
+    set_len_with_room(&file, 1000).unwrap();
+    assert_eq!(file.metadata().unwrap().len(), 1000);
+    #[cfg(target_os = "linux")]
+    {
+        let e = set_len_with_room(&file, 1 << 50).unwrap_err();
+        assert_eq!(e.kind(), std::io::ErrorKind::StorageFull);
+        assert_eq!(file.metadata().unwrap().len(), 1000, "as it was");
+    }
+}
+
+#[test]
+fn a_rename_never_takes_the_place_of_another_file() {
+    let dir = tempfile::tempdir().unwrap();
+    let at = |name: &str| dir.path().join(name);
+    std::fs::write(at("a"), b"a").unwrap();
+    std::fs::write(at("b"), b"b").unwrap();
+    let e = rename_noreplace(&at("a"), &at("b")).unwrap_err();
+    assert_eq!(e.kind(), std::io::ErrorKind::AlreadyExists);
+    assert_eq!((std::fs::read(at("a")).unwrap(), std::fs::read(at("b")).unwrap()), (b"a".to_vec(), b"b".to_vec()));
+    rename_noreplace(&at("a"), &at("c")).unwrap();
+    assert!(!at("a").exists() && at("c").exists());
+    // Only the case changes.
+    rename_noreplace(&at("c"), &at("C")).unwrap();
+    assert_eq!(std::fs::read(at("C")).unwrap(), b"a");
+    assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 2);
+    #[cfg(target_os = "linux")]
+    {
+        // Two names of one file are two files here.
+        std::fs::hard_link(at("b"), at("b2")).unwrap();
+        assert!(rename_noreplace(&at("b"), &at("b2")).is_err());
+        assert!(at("b").exists() && at("b2").exists());
+    }
+}
+
 /// Issue #32: what the check asks of the disk before it reads: the length of each file under
 /// either of its names, None only when it is under neither, in its own folder. A drive that
 /// is not there is an error, never a missing file.
@@ -309,9 +358,11 @@ fn the_length_on_the_disk_is_asked_under_both_names() {
             assert!(format!("{err:#}").contains("Is its drive connected"), "{err:#}");
         }
     } else {
-        assert_eq!(volume_root(Path::new("/Volumes/Ext/a")), Path::new("/Volumes/Ext"));
+        let drives = if cfg!(target_os = "macos") { "/Volumes" } else { "/media" };
+        let drives = Path::new(drives);
+        assert_eq!(volume_root(&drives.join("Ext/a")), drives.join("Ext"));
         assert_eq!(volume_root(Path::new("/Users/me/a")), Path::new("/"));
-        let gone = DiskLayout::new(Path::new("/Volumes/no-such-drive-32/in"), &m, false, true);
+        let gone = DiskLayout::new(&drives.join("no-such-drive-32/in"), &m, false, true);
         let err = storage(&gone, 4).length_on_disk(0).unwrap_err();
         assert!(format!("{err:#}").contains("Is its drive connected"), "{err:#}");
     }

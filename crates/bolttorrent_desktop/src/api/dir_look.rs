@@ -57,8 +57,8 @@ pub fn weigh(path: &Path, most: Duration) -> Option<(u64, u64)> {
     Some(sum)
 }
 
-/// Where the drive of a folder starts: "E:\", "\\nas\films\", a Mac's "/Volumes/Stick". None on
-/// the computer's own disk, which is always there.
+/// Where the drive of a folder starts: "E:\", "\\nas\films\", a Mac's "/Volumes/Stick", on Linux
+/// where it is mounted. None on the computer's own disk, which is always there.
 pub fn drive_of(path: &Path) -> Option<PathBuf> {
     let mut parts = path.components();
     match parts.next()? {
@@ -66,6 +66,9 @@ pub fn drive_of(path: &Path) -> Option<PathBuf> {
         Component::RootDir if cfg!(target_os = "macos") => {
             let volumes = parts.next().filter(|c| c.as_os_str() == "Volumes")?;
             Some([Component::RootDir, volumes, parts.next()?].iter().collect())
+        }
+        Component::RootDir if cfg!(target_os = "linux") => {
+            Some(bolttorrent_core::disk::volume_root(path)).filter(|root| root != Path::new("/"))
         }
         _ => None,
     }

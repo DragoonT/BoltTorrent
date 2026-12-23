@@ -1,4 +1,4 @@
-//! Power and free-space monitoring for Intake downloads, on Windows and macOS.
+//! Power and free-space monitoring for Intake downloads.
 
 use std::{
     collections::{HashMap, HashSet},
@@ -84,13 +84,7 @@ impl Drop for Awake {
 }
 
 #[cfg(target_os = "linux")]
-#[derive(Default)]
-struct Awake(());
-
-#[cfg(target_os = "linux")]
-impl Awake {
-    fn set(&mut self, _: bool) {}
-}
+use crate::linux::power::Awake;
 
 fn downloading(t: &TorrentRow) -> bool {
     t.kind == Kind::Intake && !t.finished && t.state == SeedState::Downloading
@@ -293,5 +287,8 @@ mod tests {
         let (id, root) = volume_of(dir.path()).unwrap();
         assert_eq!(volume_of(&dir.path().join("not-created")).unwrap().0, id);
         assert!(sys::free_space(&root).is_some());
+        assert!(dir.path().canonicalize().unwrap().starts_with(root.canonicalize().unwrap()));
+        #[cfg(target_os = "linux")]
+        assert_eq!(volume_of(Path::new("/proc/self/fd")).unwrap().1, Path::new("/proc"));
     }
 }

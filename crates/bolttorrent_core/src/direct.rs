@@ -10,7 +10,7 @@ use std::{
 use reqwest::header::{self, HeaderMap};
 use serde::{Deserialize, Serialize};
 
-use crate::store::PauseReason;
+use crate::{disk::name_units, store::PauseReason};
 
 /// What the list says of a direct download beside what every row says.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -376,13 +376,13 @@ pub(crate) fn clean_name(name: &str) -> String {
         .map(|c| if c.is_control() || ":*?\"<>|".contains(c) { '_' } else { c })
         .collect();
     out = out.trim().trim_end_matches(['.', ' ']).to_owned();
-    if out.encode_utf16().count() > LONGEST_NAME {
+    if name_units(&out) > LONGEST_NAME {
         let (stem, ending) = split_ending(&out);
-        let ending = if ending.encode_utf16().count() < 16 { ending.to_owned() } else { String::new() };
-        let mut room = LONGEST_NAME - ending.encode_utf16().count();
+        let ending = if name_units(ending) < 16 { ending.to_owned() } else { String::new() };
+        let mut room = LONGEST_NAME - name_units(&ending);
         let mut short: String = stem
             .chars()
-            .take_while(|c| match room.checked_sub(c.len_utf16()) {
+            .take_while(|c| match room.checked_sub(name_units(c.encode_utf8(&mut [0; 4]))) {
                 Some(left) => {
                     room = left;
                     true
@@ -499,7 +499,7 @@ mod tests {
         assert_eq!(clean_name("a.!qB"), "a.!qB_");
         assert_eq!(clean_name(".."), "");
         let long = clean_name(&format!("{}.mkv", "ж".repeat(400)));
-        assert!(long.ends_with(".mkv") && long.encode_utf16().count() <= LONGEST_NAME, "{long}");
+        assert!(long.ends_with(".mkv") && name_units(&long) <= LONGEST_NAME, "{long}");
         for name in ["a:b", "NUL", "x.!qB", "tail. ", "ok.zip"] {
             assert_eq!(crate::adding::folder_name_problem(&clean_name(name)), None, "{name}");
         }

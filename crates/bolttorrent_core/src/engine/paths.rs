@@ -486,6 +486,12 @@ pub(super) fn normalize_path_case(part: &std::ffi::OsStr) -> PathBuf {
 }
 
 pub(super) fn path_key(path: &Path) -> anyhow::Result<PathBuf> {
+    // The list is a text file: with such a folder in it nothing of it could be saved any more.
+    ensure!(
+        path.to_str().is_some(),
+        "The name of the folder {} is not in UTF-8. Rename it or choose another one",
+        path.display()
+    );
     let full =
         std::path::absolute(path).with_context(|| format!("Invalid path: {}", path.display()))?;
     for ancestor in full.ancestors().take_while(|path| path.is_absolute()) {

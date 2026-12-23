@@ -43,6 +43,16 @@ items into the signed update file. -->
   [Seeding through a VPN](docs/VPN.md#on-linux).
 - On Linux the list of network adapters says which ones are VPNs, whatever they are called: `proton0` and `office` as well as
   `wg0`. The networks Docker makes for its containers stay out of it.
+- On Linux BoltTorrent knows your other drives: while one is not connected, its torrents wait for it instead of saying
+  that their files are gone. Deleted files go to the Trash of their own drive; where there is none, nothing is deleted
+  and you are told.
+- Notifications on Linux have their buttons, a click on one opens BoltTorrent, and with the sound off they are silent.
+  On a desktop that shows no notifications the window itself comes up before the computer goes to sleep.
+- On Linux the computer does not fall asleep while something downloads, and downloads pause when a drive is nearly full,
+  as on Windows and a Mac.
+- On Linux BoltTorrent can open when you sign in, and can open `.torrent` files and magnet links. Switched off, it hands them
+  back to the program that had them. If you move the AppImage or download a newer one, all of this follows it.
+- On Linux your torrents come over from qBittorrent too, also from its Flatpak.
 
 ### Fixed
 

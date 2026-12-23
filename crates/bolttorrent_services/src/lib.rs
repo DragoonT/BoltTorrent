@@ -102,7 +102,12 @@ pub use webui::{
     WebUiStatus,
     WebUiView,
 };
-pub use winint::{Assoc, quit};
+pub use winint::Assoc;
+/// Being asked to quit by the installer, on Linux by a signal or by the end of the session.
+#[cfg(target_os = "linux")]
+pub use linux::session as quit;
+#[cfg(not(target_os = "linux"))]
+pub use winint::quit;
 
 use state::AppState;
 
@@ -225,11 +230,9 @@ impl Services {
 
     /// Saves the torrent list and stops the engine's sessions before the runtime is dropped.
     pub async fn shutdown(&self) {
-        {
-            let monitor = self.state.power.lock().take();
-            if let Some(monitor) = monitor {
-                monitor.stop().await;
-            }
+        let monitor = self.state.power.lock().take();
+        if let Some(monitor) = monitor {
+            monitor.stop().await;
         }
         self.state.achievements.flush();
         // "Session shutdown timeout" (Advanced): None waits as long as closing takes.

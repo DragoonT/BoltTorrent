@@ -641,7 +641,7 @@ mod win {
     pub fn set_app_id() {}
     pub fn sync_language(_: &mut gpui_kit::App) {}
     pub fn session_ending() -> bool {
-        false
+        bolttorrent_services::sys::windows_is_closing()
     }
 
     pub fn install(

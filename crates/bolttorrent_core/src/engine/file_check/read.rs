@@ -51,7 +51,7 @@ fn locate(folder: &Path, rel: &Path, endings: Option<&disk::Endings>) -> anyhow:
     match &found[..] {
         [] => {
             ensure!(
-                disk::volume_root(folder).is_dir(),
+                disk::volume_is_there(&disk::volume_root(folder)),
                 "Could not open {}. Is its drive connected?",
                 folder.display()
             );

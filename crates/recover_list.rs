@@ -1,9 +1,7 @@
 //! The startup question about a damaged list, shared by both windows. Always default to leaving
 //! files alone.
 use bolttorrent_core::{AddingSettings, AdapterProbe, Config, Engine, store::recovery::Recovery};
-#[cfg(any(windows, target_os = "macos"))]
-use bolttorrent_lang::L;
-use bolttorrent_lang::Lang;
+use bolttorrent_lang::{L, Lang};
 use std::sync::Arc;
 
 pub fn start(
@@ -22,7 +20,7 @@ pub fn start(
             }
             return Ok(Some(engine));
         }
-        Err(e) if !interactive || !cfg!(any(windows, target_os = "macos")) => return Err(e),
+        Err(e) if !interactive => return Err(e),
         Err(e) => e,
     };
     let root = cfg.data_dir();
@@ -35,15 +33,18 @@ pub fn start(
         let saved = saved.and_then(|s| serde_json::from_slice::<serde_json::Value>(&s).ok());
         saved.and_then(|s| Lang::parse(s["lang"].as_str()?)).unwrap_or_default()
     });
-    if !bolttorrent_lang::speaking(lang, || confirm(&offer.message())) {
-        return Ok(None);
+    match bolttorrent_lang::speaking(lang, || confirm(&offer.message())) {
+        Some(true) => {}
+        Some(false) => return Ok(None),
+        // Nobody could be asked: the error says where the list is.
+        None => return Err(error),
     }
     offer.restore()?;
     Engine::start(cfg, probe, handle).map(Some)
 }
 
 #[cfg(windows)]
-fn confirm(message: &str) -> bool {
+fn confirm(message: &str) -> Option<bool> {
     use windows_sys::Win32::UI::WindowsAndMessaging::{
         IDYES, MB_DEFBUTTON2, MB_ICONWARNING, MB_YESNO, MessageBoxW,
     };
@@ -51,25 +52,28 @@ fn confirm(message: &str) -> bool {
     let title = wide(L("BoltTorrent — Recover torrent list", "BoltTorrent — Восстановление списка"));
     let body = wide(message);
     // SAFETY: the two strings stay nul-terminated and live until the modal call returns.
-    unsafe {
+    let pressed = unsafe {
         MessageBoxW(
             std::ptr::null_mut(),
             body.as_ptr(),
             title.as_ptr(),
             MB_YESNO | MB_DEFBUTTON2 | MB_ICONWARNING,
-        ) == IDYES
-    }
+        )
+    };
+    Some(pressed == IDYES)
 }
 
-#[cfg(target_os = "macos")]
-fn confirm(message: &str) -> bool {
+/// None: there is no desktop to ask on.
+#[cfg(unix)]
+fn confirm(message: &str) -> Option<bool> {
+    #[cfg(target_os = "linux")]
+    use bolttorrent_services::linux::alert::{Alert, alert};
+    #[cfg(target_os = "macos")]
     use bolttorrent_services::mac::{Alert, alert};
     let title = L("Recover the torrent list?", "Восстановить список раздач?");
     let (leave, go) = (L("Leave it", "Не трогать"), L("Recover", "Восстановить"));
-    alert(Alert::Caution, title, message, leave, Some(go))
-}
-
-#[cfg(not(any(windows, target_os = "macos")))]
-fn confirm(_: &str) -> bool {
-    false
+    let pressed = alert(Alert::Caution, title, message, leave, Some(go));
+    #[cfg(target_os = "macos")]
+    let pressed = Some(pressed);
+    pressed
 }

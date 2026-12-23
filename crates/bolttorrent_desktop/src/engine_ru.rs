@@ -399,6 +399,7 @@ const SAYS: &[(&str, &str)] = &[
         "Could not remove at its share limit",
         "Не удалось убрать по пределу раздачи",
     ),
+    ("its drive has no Recycle Bin", "на его диске нет корзины"),
     (
         "it does not fit into the Recycle Bin",
         "он не помещается в корзину",
@@ -690,6 +691,30 @@ const SAYS: &[(&str, &str)] = &[
     (
         "The saved password is damaged, or was saved on another Mac",
         "Сохранённый пароль повреждён или сохранён на другом Маке",
+    ),
+    (
+        "The saved password is damaged, or was saved on another computer",
+        "Сохранённый пароль повреждён или сохранён на другом компьютере",
+    ),
+    (
+        "The key of the saved passwords is damaged ({}). Put the file back from a copy, or delete it and enter the passwords again",
+        "Ключ сохранённых паролей повреждён ({}). Верните файл из копии или удалите его и введите пароли заново",
+    ),
+    (
+        "The key of the saved passwords is gone ({}). Enter the passwords again",
+        "Ключ сохранённых паролей пропал ({}). Введите пароли заново",
+    ),
+    (
+        "No program is set to open .m3u8 files ({}). Install a player such as VLC or mpv",
+        "Файлы .m3u8 нечем открыть ({}). Установите плеер, например VLC или mpv",
+    ),
+    (
+        "The name of the folder {} is not in UTF-8. Rename it or choose another one",
+        "Название папки {} записано не в UTF-8. Переименуйте её или выберите другую",
+    ),
+    (
+        "the desktop's list still names another program",
+        "в списке рабочего стола по-прежнему другая программа",
     ),
     ("Could not write playlist", "Не удалось записать плейлист"),
     // ---- mail and passwords

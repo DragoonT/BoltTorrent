@@ -314,7 +314,6 @@ async fn against_bolttorrents_own_web_api() {
     assert!(r.servers().is_empty());
 }
 
-#[cfg(any(windows, target_os = "macos"))]
 #[tokio::test(flavor = "multi_thread")]
 async fn a_remembered_password_is_used_again() {
     let t = start(|_| {}).await;

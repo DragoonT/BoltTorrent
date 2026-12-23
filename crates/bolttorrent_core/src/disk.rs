@@ -324,9 +324,8 @@ impl DiskLayout {
             let there = place.on_disk.as_ref().and_then(|p| std::fs::metadata(p).ok());
             return Ok(there.map(|m| kept.whole_length(place.length, m.len())));
         }
-        let volume = volume_root(&place.folder);
         ensure!(
-            volume.is_dir(),
+            volume_is_there(&volume_root(&place.folder)),
             "Could not open {}. Is its drive connected?",
             place.folder.display()
         );
