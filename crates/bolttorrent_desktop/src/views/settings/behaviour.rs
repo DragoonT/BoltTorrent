@@ -9,12 +9,12 @@
 use std::rc::Rc;
 
 use gpui_kit::{
-    Context, Focusable as _, ParentElement as _, StatefulInteractiveElement as _, Styled as _,
-    Window, div, px,
+    Context, Focusable as _, ParentElement as _, StatefulInteractiveElement as _, Window, div,
 };
 use bolttorrent_services::log_file::{AgeUnit, LogFileSettings};
 
 use super::{Key, Num, SettingsView, carry, defaults, fmt_num, ui};
+use crate::theme::Words as _;
 use crate::{
     api::{AppSettings, EngineBehaviour, EngineSettings},
     i18n::{L, Lf, plural},
@@ -248,7 +248,7 @@ impl SettingsView {
                 "Ctrl+Alt+L закрывает окно, пока не введён пароль. Задайте пароль и нажмите Enter. Хранится только его хеш.",
             )
         };
-        let mut control = div().flex().items_center().gap(px(6.)).child(ui::text_box(
+        let mut control = div().row(6.).child(ui::text_box(
             &state,
             focus.clone(),
             focused,
@@ -490,9 +490,7 @@ impl SettingsView {
             .focus_on_label(focus)
             .control(
                 div()
-                    .flex()
-                    .items_center()
-                    .gap(px(6.))
+                    .row(6.)
                     .child(boxed)
                     .child(unit),
             )

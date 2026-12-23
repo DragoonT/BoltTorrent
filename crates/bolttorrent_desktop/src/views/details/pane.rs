@@ -12,7 +12,7 @@ mod general;
 mod peer_table;
 mod speed;
 
-use crate::theme::KeyStop as _;
+use crate::theme::{KeyStop as _, Words as _};
 use gpui_kit::{
     AnyElement, Bounds, ClipboardItem, Context, Div, FontWeight, Hsla, InteractiveElement as _,
     IntoElement, MouseButton, MouseDownEvent, ParentElement as _, Pixels, SharedString,
@@ -145,9 +145,7 @@ impl DetailsView {
             }
             return div()
                 .size_full()
-                .flex()
-                .items_center()
-                .justify_center()
+                .middle()
                 .text_size(theme::fs(12.5))
                 .text_color(p.text_3)
                 .child(L(
@@ -236,8 +234,7 @@ impl DetailsView {
         div()
             .id("pane")
             .size_full()
-            .flex()
-            .flex_col()
+            .col()
             .text_size(theme::fs(12.5))
             .children(head)
             .child(
@@ -245,8 +242,7 @@ impl DetailsView {
                     .relative()
                     .flex_1()
                     .min_h_0()
-                    .flex()
-                    .flex_col()
+                    .col()
                     .child(
                         div()
                             .id("pane-c")

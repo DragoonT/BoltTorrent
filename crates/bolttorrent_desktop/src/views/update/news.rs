@@ -15,6 +15,7 @@ use gpui_kit::{
     Styled as _, Window, div, point, px,
 };
 
+use crate::theme::Words as _;
 use crate::{
     api::{Call, News, Picture, UpdateView},
     i18n::{L, Lf, Lang, lang},
@@ -240,12 +241,10 @@ impl Render for NewsView {
             .relative()
             .flex_shrink(1.)
             .min_h_0()
-            .flex()
-            .flex_col()
+            .col()
             .child(
                 div()
-                    .id("news-page-scroll")
-                    .debug_selector(|| "news-page-scroll".into())
+                    .named("news-page-scroll")
                     .track_scroll(&self.scroll)
                     .key_scroll(&self.scroll)
                     .flex_shrink(1.)
@@ -277,10 +276,7 @@ impl Render for NewsView {
         );
         let viewer = self.draw_viewer(&p, window, cx);
         div()
-            .absolute()
-            .top_0()
-            .left_0()
-            .size_full()
+            .cover()
             .on_key_down(cx.listener(|this, e: &KeyDownEvent, window, cx| this.key(e, window, cx)))
             .child(card)
             .children(viewer)

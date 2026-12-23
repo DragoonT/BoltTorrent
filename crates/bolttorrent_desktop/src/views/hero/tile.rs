@@ -1,13 +1,13 @@
 //! What the tiles are made of: the panel, its title and foot, a figure with its unit, and which words fit.
 
 use super::*;
+use crate::theme::Words as _;
 
 /// A tile: the panel all of them share.
 pub(in crate::views) fn tile(p: &Palette) -> Div {
     div()
         .relative()
-        .flex()
-        .flex_col()
+        .col()
         .gap(theme::pad(6.))
         .px(theme::pad(14.))
         .py(theme::pad(12.))
@@ -30,9 +30,7 @@ pub(in crate::views) fn tile_head(
             .when(mono, |d| d.font_family(theme::font_mono()))
             .text_size(theme::fs(if mono { 10.5 } else { 11.5 }))
             .text_color(p.text_3)
-            .whitespace_nowrap()
-            .overflow_hidden()
-            .text_ellipsis()
+            .truncate()
             .child(text)
     });
     let title = div()
@@ -43,16 +41,13 @@ pub(in crate::views) fn tile_head(
         .child(title.to_owned());
     if right {
         div()
-            .flex()
-            .items_center()
-            .gap(px(8.))
+            .row(8.)
             .child(title)
             .child(div().flex_1())
             .children(cap)
     } else {
         div()
-            .flex()
-            .flex_col()
+            .col()
             .gap(px(1.))
             .child(title)
             .children(cap)
@@ -109,9 +104,7 @@ pub(in crate::views) fn tile_foot(label: &str, value: String, mono: bool, p: &Pa
                 .when(mono, |d| d.font_family(theme::font_mono()))
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_color(p.text)
-                .whitespace_nowrap()
-                .overflow_hidden()
-                .text_ellipsis()
+                .truncate()
                 .child(value),
         )
 }

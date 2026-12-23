@@ -1,6 +1,7 @@
 //! The bubble beside a stretch picked on the chart: what moved in it and who moved the most.
 
 use super::*;
+use crate::theme::Words as _;
 
 /// Where a bubble `w` wide begins beside the band `a`–`b`: after it, else before it, and always
 /// inside `room`, the window's edges.
@@ -155,8 +156,7 @@ pub(super) fn bubble(
     let w = (w.ceil() + 27.).min(440. * size.as_f32() / 12.).min(room.1 - room.0);
 
     let el = div()
-        .id("hero-bubble")
-        .debug_selector(|| "hero-bubble".into())
+        .named("hero-bubble")
         .absolute()
         .bottom(px(chart_h() + 8.))
         .left(px(bubble_x(band, w, room)))
@@ -168,16 +168,13 @@ pub(super) fn bubble(
         .border_color(p.line_2)
         .bg(p.surface)
         .shadow(p.shadow_sm())
-        .text_size(theme::fs(12.))
-        .line_height(theme::fs(18.6))
+        .text(12., 18.6)
         .text_color(p.text_2)
         .child(first)
         .child(
             div()
                 .text_color(p.text)
-                .whitespace_nowrap()
-                .overflow_hidden()
-                .text_ellipsis()
+                .truncate()
                 .child(second),
         )
         .children(third.map(|t| div().text_color(p.text_3).child(t)));

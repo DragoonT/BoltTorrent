@@ -1,6 +1,7 @@
 //! What the RSS window is drawn with: its buttons, tables, boxes and lines of trouble.
 
 use super::*;
+use crate::theme::Words as _;
 
 /// `.ibtn`: a square button with a glyph and a tooltip (`size` 30, or 28 in a feed's row).
 pub(crate) fn ibtn(
@@ -18,9 +19,7 @@ pub(crate) fn ibtn(
         .flex_shrink_0()
         .size(px(size))
         .rounded(theme::r(6.))
-        .flex()
-        .items_center()
-        .justify_center()
+        .middle()
         .text_color(p.text_2)
         .child(glyph_el(g, if size < 30. { 12. } else { 16. }))
         .tooltip(tip(label))
@@ -40,12 +39,11 @@ pub(crate) fn cell(w: Option<f32>, right: bool) -> Div {
     div()
         .px(px(8.))
         .py(px(7.))
-        .flex()
-        .flex_col()
+        .col()
         .justify_center()
         .map(|d| match w {
             Some(w) => d.w(px(w)).flex_shrink_0(),
-            None => d.flex_1().min_w_0(),
+            None => d.rest(),
         })
         .when(right, |d| d.items_end())
 }
@@ -59,8 +57,7 @@ pub(crate) fn thead(p: &Palette) -> Div {
         .items_center()
         .border_b_1()
         .border_color(p.line)
-        .text_size(theme::fs(12.))
-        .line_height(theme::fs(16.))
+        .text(12., 16.)
         .font_weight(FontWeight::SEMIBOLD)
         .text_color(p.text_3)
         .whitespace_nowrap()
@@ -74,7 +71,7 @@ pub(crate) fn th(label: impl Into<SharedString>, w: Option<f32>, right: bool) ->
         .flex()
         .map(|d| match w {
             Some(w) => d.w(px(w)).flex_shrink_0(),
-            None => d.flex_1().min_w_0(),
+            None => d.rest(),
         })
         .when(right, |d| d.justify_end())
         .child(label.into())
@@ -89,8 +86,7 @@ pub(crate) fn trow(id: impl Into<gpui_kit::ElementId>, p: &Palette) -> Stateful<
         .items_center()
         .border_b_1()
         .border_color(p.line)
-        .text_size(theme::fs(13.))
-        .line_height(theme::fs(18.))
+        .text(13., 18.)
         .font_features(theme::tnum())
         .hover(move |s| s.bg(hover))
 }
@@ -101,9 +97,7 @@ pub(super) fn fx_tab(id: &'static str, label: &str, n: usize, on: bool, p: &Pale
     div()
         .id(id)
         .debug_selector(move || id.into())
-        .flex()
-        .items_center()
-        .gap(px(6.))
+        .row(6.)
         .pt(px(8.))
         .px(px(10.))
         .pb(px(10.))
@@ -114,8 +108,7 @@ pub(super) fn fx_tab(id: &'static str, label: &str, n: usize, on: bool, p: &Pale
         } else {
             gpui_kit::transparent_black()
         })
-        .text_size(theme::fs(13.))
-        .line_height(theme::fs(18.))
+        .text(13., 18.)
         .font_weight(FontWeight::SEMIBOLD)
         .text_color(if on { p.text } else { p.text_3 })
         .cursor_pointer()
@@ -206,11 +199,9 @@ pub fn episode_error(f: &str) -> Option<String> {
 pub(super) fn ed_field(label: &str, control: impl IntoElement, p: &Palette) -> Div {
     div()
         .mt(px(10.))
-        .flex()
-        .flex_col()
+        .col()
         .gap(px(6.))
-        .text_size(theme::fs(13.))
-        .line_height(theme::fs(18.))
+        .text(13., 18.)
         .text_color(p.text_2)
         .child(div().text_size(theme::fs(12.)).child(label.to_owned()))
         .child(control)
@@ -224,8 +215,7 @@ pub(super) fn seg_btn(id: &'static str, label: &str, on: bool, p: &Palette) -> S
         .px(px(10.))
         .py(px(3.))
         .rounded(theme::r(6.))
-        .text_size(theme::fs(12.))
-        .line_height(theme::fs(18.))
+        .text(12., 18.)
         .font_weight(FontWeight::MEDIUM)
         .whitespace_nowrap()
         .cursor_pointer()
@@ -256,8 +246,7 @@ pub(crate) fn empty_state(
     div()
         .flex_1()
         .min_h_0()
-        .flex()
-        .flex_col()
+        .col()
         .items_center()
         .justify_center()
         .gap(px(10.))
@@ -274,16 +263,12 @@ pub(crate) fn empty_state(
                 .bg(p.k.opacity(0.08))
                 .border_1()
                 .border_color(p.k.opacity(0.18))
-                .flex()
-                .items_center()
-                .justify_center()
+                .middle()
                 .child(
                     div()
                         .size(px(44.))
                         .rounded(theme::r(11.))
-                        .flex()
-                        .items_center()
-                        .justify_center()
+                        .middle()
                         .bg(p.k.opacity(0.15))
                         .text_color(p.k)
                         .child(glyph_el(g, 20.)),
@@ -292,8 +277,7 @@ pub(crate) fn empty_state(
         .child(
             div()
                 .font_family(theme::font_text())
-                .text_size(theme::fs(18.))
-                .line_height(theme::fs(24.))
+                .text(18., 24.)
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_color(p.text)
                 .text_center()
@@ -303,8 +287,7 @@ pub(crate) fn empty_state(
             div()
                 .max_w(px(440.))
                 .mb(px(6.))
-                .text_size(theme::fs(13.))
-                .line_height(theme::fs(19.))
+                .text(13., 19.)
                 .text_color(p.text_2)
                 .text_center()
                 .child(text.into()),

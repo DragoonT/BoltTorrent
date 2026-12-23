@@ -14,6 +14,7 @@ use gpui_kit::{
 };
 
 use super::{Key, Num, SettingsView, carry, defaults, help::Term, ui};
+use crate::theme::Words as _;
 use crate::{
     api::{
         AddingSettings, AfterDone, AppSettings, ContentLayout, EngineSettings, RemoveMode, StopCondition,
@@ -515,8 +516,7 @@ impl SettingsView {
                     .appearance(false)
                     .bordered(false)
                     .font_family(theme::font_mono())
-                    .text_size(theme::fs(12.))
-                    .line_height(theme::fs(18.))
+                    .text(12., 18.)
                     .h(px(4. * f32::from(theme::fs(18.)) + 8.)),
             ),
         )
@@ -716,8 +716,7 @@ impl SettingsView {
         // By how often people need them: folders, adding and categories first; the
         // automatic management last.
         div()
-            .flex()
-            .flex_col()
+            .col()
             .child(storage.build(p))
             .child(finish.build(p))
             .child(adding.build(p))

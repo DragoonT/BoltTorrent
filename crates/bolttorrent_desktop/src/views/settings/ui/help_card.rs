@@ -1,6 +1,7 @@
 //! «Справка рядом»: the «?» of a row and its card.
 
 use super::*;
+use crate::theme::Words as _;
 use super::pass::HELP;
 
 /// A press on a row's «?» (`at`: where the mouse went down; None from the keyboard), or a
@@ -83,16 +84,13 @@ pub(super) fn help_button(
     let (raise_2, text) = (p.raise_2, p.text);
     let btn_id = SharedString::from(format!("{id}-help"));
     let mut b = div()
-        .id(btn_id.clone())
-        .debug_selector(|| btn_id.to_string())
+        .named(btn_id.clone())
         .relative()
         .flex_shrink_0()
         .ml(px(6.))
         .size(px(20.))
         .rounded_full()
-        .flex()
-        .items_center()
-        .justify_center()
+        .middle()
         .text_color(if open { p.text } else { p.text_3 })
         .when(open, |d| d.bg(p.raise_2))
         .child(theme::svg_icon_inherit("circle-question-mark", 16.));
@@ -175,8 +173,7 @@ pub(in crate::views) fn help_card(
         .whitespace_normal()
         .font_weight(FontWeight::NORMAL)
         .w(px(300. * text_scale()))
-        .flex()
-        .flex_col()
+        .col()
         .px(px(14.))
         .pt(px(10.))
         .pb(px(12.))

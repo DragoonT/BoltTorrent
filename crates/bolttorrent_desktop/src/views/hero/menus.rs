@@ -1,6 +1,7 @@
 //! The menus of the tiles, and the row as the user arranges it: a tile dragged to another place.
 
 use super::*;
+use crate::theme::Words as _;
 
 /// A tile being dragged to another place in the row.
 #[derive(Clone, Copy)]
@@ -36,9 +37,7 @@ pub(super) fn kind_switch(mode: Kind, p: &Palette, cx: &Context<HeroView>) -> Di
         div()
             .id(SharedString::from(format!("hero-kind-{k:?}")))
             .occlude()
-            .flex()
-            .items_center()
-            .justify_center()
+            .middle()
             .size(px(24.))
             .rounded(theme::r(6.))
             .text_color(if on { p.text } else { p.text_3 })
@@ -55,9 +54,7 @@ pub(super) fn kind_switch(mode: Kind, p: &Palette, cx: &Context<HeroView>) -> Di
             }))
     };
     div()
-        .flex()
-        .items_center()
-        .gap(px(2.))
+        .row(2.)
         .p(px(2.))
         .rounded(theme::r(8.))
         .border_1()
@@ -147,8 +144,7 @@ impl HeroView {
         let open = self.span_open;
         let at = self.span_at.clone();
         div()
-            .id("hero-span")
-            .debug_selector(|| "hero-span".into())
+            .named("hero-span")
             // The title under it drags the tile.
             .occlude()
             .relative()
@@ -157,9 +153,7 @@ impl HeroView {
             .pl(px(7.))
             .pr(px(SPAN_REST - 7. - 3. - 12.))
             .rounded(theme::r(6.))
-            .flex()
-            .items_center()
-            .gap(px(3.))
+            .row(3.)
             .text_size(theme::fs(11.5))
             .text_color(if open { p.text } else { p.text_2 })
             .bg(if open { hover } else { rest })
@@ -168,7 +162,7 @@ impl HeroView {
             .key_stop()
             .hover(|s| s.bg(hover).text_color(p.text))
             .active(|s| s.bg(press))
-            .child(canvas(move |b, _, _| at.set(b), |_, (), _, _| {}).absolute().top_0().left_0().size_full())
+            .child(canvas(move |b, _, _| at.set(b), |_, (), _, _| {}).cover())
             .child(span_short(span))
             .child(theme::svg_icon_inherit("chevron-down", 12.))
             // The hint would cover the menu it opens.
@@ -297,10 +291,7 @@ impl HeroView {
                     d.child(
                         div()
                             .id("hero-menu-gone")
-                            .absolute()
-                            .top_0()
-                            .left_0()
-                            .size_full()
+                            .cover()
                             .occlude(),
                     )
                 });

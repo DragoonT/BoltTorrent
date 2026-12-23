@@ -12,6 +12,7 @@ use gpui_kit::{
 };
 
 use super::{Load, SettingsView, defaults, help::Term, ui};
+use crate::theme::Words as _;
 use crate::{
     api::{AppSettings, Associations, EngineBehaviour, EngineSettings},
     i18n::{L, Lf, Lang, lang},
@@ -428,8 +429,7 @@ impl SettingsView {
             .row(data);
 
         div()
-            .flex()
-            .flex_col()
+            .col()
             .child(interface.build(p))
             .child(startup.build(p))
             .child(self.updates(app, p, cx).build(p))

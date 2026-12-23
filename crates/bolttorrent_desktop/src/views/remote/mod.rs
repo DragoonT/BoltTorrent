@@ -43,6 +43,7 @@ use gpui_kit::{
     prelude::FluentBuilder as _, px,
 };
 
+use crate::theme::Words as _;
 use crate::{
     api::{
         RemoteAct, RemoteApi, RemoteAuth, RemoteConnected, RemoteEdit, RemoteFault, RemoteServer,
@@ -1068,12 +1069,10 @@ impl Render for RemoteScreen {
         let menu = self.menu_el(window, cx);
         let ask = self.render_ask(&p, window, cx);
         div()
-            .id("remote-page")
-            .debug_selector(|| "remote-page".into())
+            .named("remote-page")
             .relative()
             .size_full()
-            .flex()
-            .flex_col()
+            .col()
             .track_focus(&self.focus.handle)
             .on_action(cx.listener(|this, _: &CloseTop, window, cx| this.escape(window, cx)))
             .on_action(cx.listener(|this, _: &FindTorrent, window, cx| {
@@ -1106,7 +1105,7 @@ fn gutter(look: Look) -> f32 {
 
 /// A panel of the page: Tablo's rounded card, or Classic's plain ground.
 fn panel(look: Look, p: &Palette) -> Div {
-    div().flex().flex_col().min_w_0().min_h_0().map(|d| match look {
+    div().col().min_w_0().min_h_0().map(|d| match look {
         Look::Tablo => d
             .bg(p.raise)
             .border_1()

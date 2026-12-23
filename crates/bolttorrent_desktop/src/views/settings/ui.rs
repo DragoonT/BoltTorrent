@@ -160,10 +160,10 @@ use super::{
     help::{self, Term},
 };
 use crate::{
-  i18n::L,
-  motion,
-  theme::{self, Palette},
-  views::dialogs::{tip},
+    i18n::L,
+    motion,
+    theme::{self, Palette},
+    views::dialogs::{tip},
 };
 
 // ---- «Справка рядом»: the «?» of a row and its card --------------------------------------------

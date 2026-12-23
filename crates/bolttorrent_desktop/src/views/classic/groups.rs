@@ -10,6 +10,7 @@ use gpui_kit::{
     Styled as _, div, prelude::FluentBuilder as _, px,
 };
 
+use crate::theme::Words as _;
 use crate::{
     api::{StateName, Torrent},
     format::{bytes, local, speed},
@@ -220,9 +221,7 @@ impl ClassicView {
         let moving = |icon: &'static str, v: u64| {
             (v > 0).then(|| {
                 div()
-                    .flex()
-                    .items_center()
-                    .gap(px(3.))
+                    .row(3.)
                     .child(theme::svg_icon_inherit(icon, 12.))
                     .child(speed(v))
             })
@@ -232,9 +231,7 @@ impl ClassicView {
             .debug_selector(|| format!("cl-group-{}", g.label))
             .flex_shrink_0()
             .h(px(size::row()))
-            .flex()
-            .items_center()
-            .gap(px(8.))
+            .row(8.)
             .px(px(10.))
             .border_b_1()
             .border_color(p.line)

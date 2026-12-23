@@ -1,6 +1,7 @@
 //! Their rows: text boxes, ticks and switches, and the program that runs when a download is done.
 
 use super::*;
+use crate::theme::Words as _;
 
 impl SettingsView {
     fn a_box(
@@ -435,9 +436,7 @@ impl SettingsView {
             .control(
                 div()
                     .w_full()
-                    .flex()
-                    .items_center()
-                    .gap(px(6.))
+                    .row(6.)
                     .child(control)
                     .child(browse),
             )
@@ -508,8 +507,7 @@ impl SettingsView {
                     .pr(px(12.))
                     .flex()
                     .gap(px(8.))
-                    .text_size(theme::fs(12.))
-                    .line_height(theme::fs(17.))
+                    .text(12., 17.)
                     .child(
                         div()
                             .w(px(26.))
@@ -518,14 +516,13 @@ impl SettingsView {
                             .text_color(p.text)
                             .child(k),
                     )
-                    .child(div().flex_1().min_w_0().text_color(p.text_2).child(v)),
+                    .child(div().rest().text_color(p.text_2).child(v)),
             );
         }
         let note = div()
             // As readable a line as a hint's, a little longer.
             .max_w(px(48. * f32::from(theme::fs(12.5))))
-            .text_size(theme::fs(12.5))
-            .line_height(theme::fs(18.))
+            .text(12.5, 18.)
             .text_color(p.text_2)
             .child(ui::said(L(
                 "The values also come as BOLTTORRENT_NAME, BOLTTORRENT_FOLDER, BOLTTORRENT_HASH, BOLTTORRENT_CONTENT, BOLTTORRENT_CATEGORY and BOLTTORRENT_TAGS. cmd.exe, PowerShell and other shells are refused as the program: point it at your own .exe, .cmd or .bat. Script hosts (python, wscript, bash, node…) get names and paths only in these variables, never in their arguments, because they can run an argument as code.",
@@ -541,6 +538,6 @@ impl SettingsView {
         ))
         .keywords("%N %L %G %F %R %D %C %Z %T %I %J %K %H BOLTTORRENT_NAME BOLTTORRENT_FOLDER")
         .wide()
-        .control(div().w_full().flex().flex_col().gap(px(10.)).child(grid).child(note))
+        .control(div().w_full().col().gap(px(10.)).child(grid).child(note))
     }
 }

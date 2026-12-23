@@ -7,6 +7,7 @@ use gpui_kit::{
     ParentElement as _, Pixels, Point, Render, SharedString, Styled as _, Window, div, point, px,
 };
 
+use crate::theme::Words as _;
 use crate::theme::{self, TextFont as _};
 
 /// The chip that follows the pointer while something of the layout is dragged.
@@ -34,9 +35,7 @@ impl Render for Ghost {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let p = theme::colors(cx);
         let chip = div()
-            .flex()
-            .items_center()
-            .gap(px(6.))
+            .row(6.)
             .h(px(26.))
             .px(px(10.))
             .rounded(theme::r(7.))

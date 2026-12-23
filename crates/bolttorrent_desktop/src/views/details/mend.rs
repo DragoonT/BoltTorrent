@@ -1,6 +1,7 @@
 //! What helps a torrent in trouble: the buttons of its details and the plate of what a look for its files found.
 
 use super::*;
+use crate::theme::Words as _;
 
 /// The way out of an error is the folder of the files: they went missing or changed (Air's
 /// errors all are), so the torrent is pointed at where they are now. Another error of a
@@ -189,13 +190,11 @@ impl DetailsView {
                 .px(px(12.))
                 .rounded(theme::r(10.))
                 .bg(p.k.opacity(0.1))
-                .flex()
-                .flex_col()
+                .col()
                 .gap(px(9.))
                 .child(
                     div()
-                        .text_size(theme::fs(12.5))
-                        .line_height(theme::fs(17.))
+                        .text(12.5, 17.)
                         .text_color(p.text)
                         .child(words),
                 )

@@ -1,6 +1,7 @@
 //! «Пиры» of the pane: the table and its lines.
 
 use super::*;
+use crate::theme::Words as _;
 
 impl DetailsView {
     pub(super) fn render_peer_table(
@@ -10,7 +11,7 @@ impl DetailsView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let body = div().flex().flex_col();
+        let body = div().col();
         let Some(rows) = &self.peers else {
             return body
                 .p(px(16.))
@@ -41,8 +42,7 @@ impl DetailsView {
             .child(div().flex_1())
             .child(
                 div()
-                    .id("pane-peers-all")
-                    .debug_selector(|| "pane-peers-all".into())
+                    .named("pane-peers-all")
                     .text_color(k)
                     .cursor_pointer()
                     .key_stop()
@@ -199,7 +199,7 @@ impl DetailsView {
                 .when(right, |d| d.justify_end())
                 .map(|d| {
                     if w == 0. {
-                        d.flex_1().min_w_0()
+                        d.rest()
                     } else {
                         d.w(px(w)).flex_shrink_0()
                     }
@@ -207,9 +207,7 @@ impl DetailsView {
         };
         let line = |d: Div| {
             d.h(px(30.))
-                .flex()
-                .items_center()
-                .gap(px(10.))
+                .row(10.)
                 .px(px(16.))
                 .border_b_1()
                 .border_color(p.line)
@@ -246,7 +244,7 @@ impl DetailsView {
         let rows = self.peer_list(&shown, 30., window, cx, |i, x, cx| {
             self.peer_line(i, x, &cols, p, cx, &cell, &line)
         });
-        let table = div().flex().flex_col().child(header).child(rows);
+        let table = div().col().child(header).child(rows);
         let menu = self.peer_menu_layer(window, p, cx);
         body.child(head)
             .child(table)
@@ -306,8 +304,7 @@ impl DetailsView {
                     row = row.child(
                         cell(room, false).child(
                             div()
-                                .id(id.clone())
-                                .debug_selector(move || id.to_string())
+                                .named(id.clone())
                                 .truncate()
                                 .child(short.unwrap_or_else(|| call.clone()))
                                 .tooltip(ui::tip(call.clone())),
@@ -383,9 +380,7 @@ impl DetailsView {
                 Some(PeerSort::Progress) => {
                     let v = x.progress.unwrap_or(0.).clamp(0., 1.);
                     div()
-                        .flex()
-                        .items_center()
-                        .gap(px(8.))
+                        .row(8.)
                         .w_full()
                         .child(
                             div()
@@ -439,9 +434,7 @@ impl DetailsView {
                     .id(SharedString::from(format!("pane-ban-{i}")))
                     .size(px(22.))
                     .rounded(theme::r(5.))
-                    .flex()
-                    .items_center()
-                    .justify_center()
+                    .middle()
                     .text_color(p.text_3)
                     .cursor_pointer()
                     .hover(move |s| s.bg(hover).text_color(ink))

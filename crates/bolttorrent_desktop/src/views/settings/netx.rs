@@ -13,6 +13,7 @@ use gpui_kit::{
 };
 
 use super::{SettingsView, Turns, carry, defaults, help::Term, newest, ui};
+use crate::theme::Words as _;
 use crate::{
     api::{BanRule, NetExtras, NetExtrasView},
     i18n::{L, Lf, plural},
@@ -580,8 +581,7 @@ impl SettingsView {
                         .bordered(false)
                         .disabled(!list_on)
                         .font_family(theme::font_mono())
-                        .text_size(theme::fs(12.))
-                        .line_height(theme::fs(18.))
+                        .text(12., 18.)
                         .h(px(4. * f32::from(theme::fs(18.)) + 8.)),
                 ),
             )
@@ -1034,9 +1034,7 @@ impl SettingsView {
             .control(
                 div()
                     .w_full()
-                    .flex()
-                    .items_center()
-                    .gap(px(6.))
+                    .row(6.)
                     .child(ui::text_box(&state, focus, focused, error.is_some(), None, p))
                     .child(ban),
             )

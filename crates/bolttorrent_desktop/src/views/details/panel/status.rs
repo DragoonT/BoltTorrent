@@ -1,6 +1,7 @@
 //! The state of a torrent at the top of the panel: its sign, its colour, its words.
 
 use super::*;
+use crate::theme::Words as _;
 
 /// The big figure and its unit.
 const BIG: f32 = 40.;
@@ -180,14 +181,12 @@ pub(in crate::views::details) fn head_figures(
 ) -> Div {
     let side = |v: String, label: String| {
         div()
-            .flex()
-            .flex_col()
+            .col()
             .pb(px(1.))
             .min_w_0()
             .child(
                 div()
-                    .text_size(theme::fs(14.))
-                    .line_height(theme::fs(18.))
+                    .text(14., 18.)
                     .font_weight(FontWeight::SEMIBOLD)
                     .text_color(p.text)
                     .font_features(theme::tnum())
@@ -196,8 +195,7 @@ pub(in crate::views::details) fn head_figures(
             )
             .child(
                 div()
-                    .text_size(theme::fs(11.5))
-                    .line_height(theme::fs(14.))
+                    .text(11.5, 14.)
                     .text_color(p.text_3)
                     .whitespace_nowrap()
                     .child(label),

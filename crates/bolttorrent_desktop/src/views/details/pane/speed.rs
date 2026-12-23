@@ -1,13 +1,12 @@
 //! «Скорость» of the pane: the chart of a torrent or of everything.
 
 use super::*;
+use crate::theme::Words as _;
 
 /// A direction's colour, its name and how fast it goes now.
 fn legend(c: Hsla, label: &str, v: u64, p: &Palette) -> Div {
     div()
-        .flex()
-        .items_center()
-        .gap(px(6.))
+        .row(6.)
         .child(div().size(px(8.)).rounded(theme::r(2.)).bg(c))
         .child(div().text_color(p.text_3).child(label.to_owned()))
         .child(div().font_weight(FontWeight::MEDIUM).text_color(p.text).child(speed(v)))
@@ -60,8 +59,7 @@ impl DetailsView {
         div()
             .px(px(16.))
             .pt(px(10.))
-            .flex()
-            .flex_col()
+            .col()
             .gap(px(8.))
             .child(
                 div()
@@ -93,8 +91,7 @@ impl DetailsView {
             .px(px(16.))
             .pt(px(10.))
             .pb(px(12.))
-            .flex()
-            .flex_col()
+            .col()
             .gap(px(8.))
             .child(
                 div()

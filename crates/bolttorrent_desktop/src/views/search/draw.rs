@@ -1,5 +1,6 @@
 //! The window itself: what is drawn in each state, and the footer that says who was asked.
 
+use crate::theme::Words as _;
 use std::rc::Rc;
 
 use gpui_kit::component::input::InputState;
@@ -105,8 +106,7 @@ impl Render for SearchView {
                 sub: None,
                 body: div()
                     .h(px(body_h))
-                    .flex()
-                    .flex_col()
+                    .col()
                     .child(body)
                     .children(menu)
                     .into_any_element(),
@@ -185,7 +185,7 @@ impl SearchView {
         p: &Palette,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let mut out = div().flex_1().min_h_0().flex().flex_col();
+        let mut out = div().flex_1().min_h_0().col();
         if let Some(n) = self.python_note(p) {
             out = out.child(n);
         }
@@ -355,15 +355,12 @@ impl SearchView {
                 .map(|e| format!("{}{colon}{}", source_name(&e.indexer), source_error(&e.error), colon = crate::i18n::colon()))
                 .collect();
             div()
-                .id("sx-failed")
-                .debug_selector(|| "sx-failed".into())
+                .named("sx-failed")
                 .min_w_0()
                 .cursor_pointer()
                 .key_stop()
                 .on_click(cx.listener(|this, _, _, cx| this.open_plugins(cx)))
-                .flex()
-                .items_center()
-                .gap(px(6.))
+                .row(6.)
                 .text_color(p.amber)
                 .child(glyph_el(glyph::WARNING, 16.))
                 .child(div().min_w_0().truncate().child(said))
@@ -397,19 +394,16 @@ impl SearchView {
         div()
             .debug_selector(|| "sx-none".into())
             .flex_shrink_0()
-            .flex()
-            .items_center()
-            .gap(px(10.))
+            .row(10.)
             .px(px(12.))
             .py(px(8.))
             .mb(px(10.))
             .rounded(theme::r(8.))
             .bg(p.raise_2)
-            .text_size(theme::fs(12.))
-            .line_height(theme::fs(17.))
+            .text(12., 17.)
             .text_color(p.text_2)
             .child(glyph_el(glyph::INFO, 16.))
-            .child(div().flex_1().min_w_0().text_color(p.text).child(L(
+            .child(div().rest().text_color(p.text).child(L(
                 "Every source is off, so there is nowhere to search. Switch one on, or add your own.",
                 "Все места поиска выключены, искать негде. Включите что-нибудь или добавьте своё.",
             )))
@@ -444,19 +438,16 @@ impl SearchView {
         Some(
             div()
                 .flex_shrink_0()
-                .flex()
-                .items_center()
-                .gap(px(10.))
+                .row(10.)
                 .px(px(12.))
                 .py(px(8.))
                 .mb(px(10.))
                 .rounded(theme::r(8.))
                 .bg(p.amber.opacity(0.12))
-                .text_size(theme::fs(12.))
-                .line_height(theme::fs(17.))
+                .text(12., 17.)
                 .text_color(p.amber)
                 .child(glyph_el(glyph::WARNING, 16.))
-                .child(div().flex_1().min_w_0().text_color(p.text).child(text))
+                .child(div().rest().text_color(p.text).child(text))
                 .child(
                     btn("sx-py-get", Btn::Ghost, Size::Sm, Some(glyph::DOWNLOAD), L("Get Python", "Скачать Python"), false, p)
                         .on_click(|_, _, cx| cx.open_url(PYTHON_DOWNLOAD)),
@@ -520,9 +511,7 @@ impl SearchView {
                 .px(px(10.))
                 .py(px(5.))
                 .rounded(theme::r(6.))
-                .flex()
-                .items_center()
-                .gap(px(8.))
+                .row(8.)
                 .cursor_pointer()
                 .key_stop()
                 .hover(move |s| s.bg(hover))
@@ -537,12 +526,11 @@ impl SearchView {
                 }))
         });
         let under = div()
-            .flex()
-            .flex_col()
+            .col()
             .items_center()
             .gap(px(12.))
             .when(alone, |d| d.child(add))
-            .when(!self.history.is_empty(), |d| d.child(div().flex().flex_col().children(recent)));
+            .when(!self.history.is_empty(), |d| d.child(div().col().children(recent)));
         empty_state(glyph::FIND, L("What are you looking for?", "Что ищем?"), text, Some(under.into_any_element()), p)
             .debug_selector(move || if alone { "sx-start-archive".into() } else { "sx-start".into() })
             .into_any_element()

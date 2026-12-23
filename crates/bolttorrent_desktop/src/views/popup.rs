@@ -11,6 +11,7 @@ use gpui_kit::{
     prelude::FluentBuilder as _, px,
 };
 
+use crate::theme::Words as _;
 use crate::{
     theme::{self, Palette},
     views::{
@@ -149,8 +150,7 @@ pub fn layer<V: 'static>(
     let (up, down) = (step(false), step(true));
     let picked = runs.clone();
     let mut card = div()
-        .id("popup")
-        .debug_selector(|| "popup".into())
+        .named("popup")
         .track_focus(&popup.focus)
         .key_context(MENU)
         .on_action(cx.listener(move |this, _: &MenuPrev, _, cx| up(this, cx)))
@@ -170,16 +170,14 @@ pub fn layer<V: 'static>(
         }))
         .occlude()
         .min_w(px(200.))
-        .flex()
-        .flex_col()
+        .col()
         .p(px(4.))
         .bg(p.menu)
         .border_1()
         .border_color(p.line_2)
         .rounded(theme::r(8.))
         .shadow(p.shadow_sm())
-        .text_size(theme::fs(13.))
-        .line_height(theme::fs(18.));
+        .text(13., 18.);
     for (i, line) in lines.into_iter().enumerate() {
         let Some(it) = line else {
             card = card.child(div().h(px(1.)).mx(px(6.)).my(px(4.)).bg(p.line));
@@ -190,12 +188,9 @@ pub fn layer<V: 'static>(
         let (id, run) = (it.id.clone(), it.run);
         card = card.child(
             div()
-                .id(id.clone())
-                .debug_selector(move || id.to_string())
+                .named(id.clone())
                 .w_full()
-                .flex()
-                .items_center()
-                .gap(px(10.))
+                .row(10.)
                 .px(px(10.))
                 .min_h(theme::menu_line(p))
                 .rounded(theme::r(5.))

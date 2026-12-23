@@ -14,6 +14,7 @@ use gpui_kit::{
     prelude::FluentBuilder as _, px,
 };
 
+use crate::theme::Words as _;
 use crate::{
     api::{GivenBy, Kind, Snapshot, Torrent},
     format,
@@ -361,8 +362,7 @@ pub fn card(
     skin.panel().debug_selector(|| "stats-best".into()).child(head).child(
         div()
             .flex_1()
-            .flex()
-            .flex_col()
+            .col()
             .gap(px(5.))
             // A full list spreads over the height it shares with its neighbour.
             .when(full, |d| d.justify_between())
@@ -394,8 +394,7 @@ fn line(
     div()
         .id(SharedString::from(format!("stats-best-{i}")))
         .debug_selector(move || format!("stats-best-{i}"))
-        .flex()
-        .flex_col()
+        .col()
         .gap(px(4.))
         .px(px(6.))
         .mx(px(-6.))
@@ -404,9 +403,7 @@ fn line(
         .text_size(theme::fs(12.))
         .child(
             div()
-                .flex()
-                .items_center()
-                .gap(px(8.))
+                .row(8.)
                 // The dot tells the network: without Air there is one, and downloads have one.
                 .when_some(dot.filter(|_| skin.split && rank != Rank::Downloaded), |d, dot| {
                     d.child(div().size(px(7.)).rounded_full().flex_shrink_0().bg(dot))
@@ -443,9 +440,7 @@ fn line(
                 div()
                     .text_size(theme::fs(11.))
                     .text_color(p.text_3)
-                    .whitespace_nowrap()
-                    .overflow_hidden()
-                    .text_ellipsis()
+                    .truncate()
                     .child(r.about),
             )
         })

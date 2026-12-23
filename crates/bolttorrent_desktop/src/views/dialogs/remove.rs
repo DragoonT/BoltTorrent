@@ -6,6 +6,7 @@
 //! goes, and Enter does not press it. What is asked stands still while it is read: the numbers
 //! are those it opened with, and ticking the box moves nothing.
 
+use crate::theme::Words as _;
 use std::{collections::{HashMap, HashSet}, rc::Rc, sync::Arc};
 
 use gpui_kit::{
@@ -273,8 +274,7 @@ fn names(list: &[Item], scroll: &ScrollHandle, p: &Palette, window: &Window) -> 
         .key_scroll(scroll)
         .h(inside)
         .overflow_y_scroll()
-        .flex()
-        .flex_col();
+        .col();
     let part = Rows::new(scroll, list.len(), row.as_f32(), window);
     rows = rows.children(part.before());
     for (i, t) in list[part.range.clone()].iter().enumerate() {
@@ -285,10 +285,8 @@ fn names(list: &[Item], scroll: &ScrollHandle, p: &Palette, window: &Window) -> 
                 .flex_shrink_0()
                 .h(row)
                 .px(px(12.))
-                .flex()
-                .items_center()
-                .gap(px(12.))
-                .child(div().flex_1().min_w_0().truncate().child(t.name.clone()))
+                .row(12.)
+                .child(div().rest().truncate().child(t.name.clone()))
                 .child(
                     div()
                         .flex_shrink_0()
@@ -376,7 +374,7 @@ impl Render for RemoveView {
         // Red is for what cannot be taken back.
         let for_good = with_files && !bin;
 
-        let mut body = div().flex().flex_col().gap(px(12.)).pt(px(4.)).pb(px(8.));
+        let mut body = div().col().gap(px(12.)).pt(px(4.)).pb(px(8.));
         // One is named under the title, as in every question.
         let about_one = match list.as_slice() {
             [one] => Some(one.name.clone()),

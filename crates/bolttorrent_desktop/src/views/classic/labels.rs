@@ -8,6 +8,7 @@ use gpui_kit::{
     ParentElement as _, Styled as _, Subscription, Window, div, px,
 };
 
+use crate::theme::Words as _;
 use crate::{
     api::{Category, Torrent, TorrentMeta},
     format::speed,
@@ -505,8 +506,7 @@ impl ClassicView {
         let n = self.naming.as_ref()?;
         Some(
             div()
-                .id("cl-naming")
-                .debug_selector(|| "cl-naming".to_owned())
+                .named("cl-naming")
                 .key_context("ClassicNaming")
                 .capture_key_down(cx.listener(|this, e: &gpui_kit::KeyDownEvent, window, cx| {
                     if e.keystroke.key == "escape" {
@@ -530,7 +530,7 @@ impl ClassicView {
                 .border_1()
                 .border_color(theme::field_edge(true, p))
                 .child(
-                    div().flex_1().min_w_0().text_color(p.text).child(
+                    div().rest().text_color(p.text).child(
                         Input::new(&n.input)
                             .appearance(false)
                             .bordered(false)

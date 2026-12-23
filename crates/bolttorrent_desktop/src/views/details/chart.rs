@@ -15,7 +15,7 @@ use crate::{
     api::{ChartSpan, Kind, Torrent, UploadDays},
     format::{bytes, local, speed},
     i18n::{L, Lf},
-    theme::{self, KeyStop as _, Palette},
+    theme::{self, KeyStop as _, Words as _, Palette},
     views::tablo::meters,
 };
 
@@ -256,8 +256,7 @@ fn chart_of(
         );
     }
     div()
-        .flex()
-        .flex_col()
+        .col()
         .gap(px(6.))
         .child(bars)
         .child(

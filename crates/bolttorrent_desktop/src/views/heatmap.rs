@@ -12,6 +12,7 @@ use gpui_kit::{
     StatefulInteractiveElement as _, Styled as _, Window, div, prelude::FluentBuilder as _, px,
 };
 
+use crate::theme::Words as _;
 use crate::{
     api::{DayTotal, Kind},
     format::{bytes, day, parse_ymd, weekday_short},
@@ -181,8 +182,7 @@ impl Render for HeatmapView {
         let columns: Vec<AnyElement> = (0..WEEKS)
             .map(|w| {
                 div()
-                    .flex()
-                    .flex_col()
+                    .col()
                     .gap(px(GAP))
                     .children((0..7).map(|d| {
                         let i = w * 7 + d;
@@ -220,19 +220,16 @@ impl Render for HeatmapView {
             .collect();
 
         div()
-            .flex()
-            .flex_col()
+            .col()
             .child(
                 div()
                     .flex()
                     .gap(px(6.))
                     .child(
                         div()
-                            .flex()
-                            .flex_col()
+                            .col()
                             .gap(px(GAP))
-                            .text_size(theme::fs(9.))
-                            .line_height(theme::fs(CELL))
+                            .text(9., CELL)
                             .text_color(p.text_3)
                             .children(labels.iter().map(|l| div().h(px(CELL)).child(*l))),
                     )

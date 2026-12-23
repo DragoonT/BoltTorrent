@@ -1,6 +1,7 @@
 //! «Изменено вами»: the rows that are not as installed, and «Вернуть всё», one row after another.
 
 use super::*;
+use crate::theme::Words as _;
 
 /// «Вернуть всё» of «Изменено вами», one row at a time: a row's reset is found when the page is
 /// drawn, so the next one goes once the one before reads as done (or after `BULK_PATIENCE`
@@ -250,8 +251,7 @@ impl SettingsView {
             return div()
                 .pt(px(70.))
                 .px(px(40.))
-                .flex()
-                .flex_col()
+                .col()
                 .items_center()
                 .gap(px(8.))
                 .text_color(p.text_2)
@@ -260,23 +260,19 @@ impl SettingsView {
                         .size(px(48.))
                         .rounded_full()
                         .bg(p.raise_2)
-                        .flex()
-                        .items_center()
-                        .justify_center()
+                        .middle()
                         .child(theme::svg_icon("circle-check", 20., p.text_2)),
                 )
                 .child(
                     div()
-                        .text_size(theme::fs(15.))
-                        .line_height(theme::fs(20.))
+                        .text(15., 20.)
                         .font_weight(FontWeight::SEMIBOLD)
                         .text_color(p.text)
                         .child(L("Everything is as installed", "Всё как после установки")),
                 )
                 .child(
                     div()
-                        .text_size(theme::fs(12.5))
-                        .line_height(theme::fs(18.))
+                        .text(12.5, 18.)
                         .child(L(
                             "Settings you change will be listed here.",
                             "Здесь появятся настройки, которые вы поменяли",
@@ -287,15 +283,11 @@ impl SettingsView {
         let top = div()
             .mt(px(18.))
             .mx(px(2.))
-            .flex()
-            .items_center()
-            .gap(px(14.))
+            .row(14.)
             .child(
                 div()
-                    .flex_1()
-                    .min_w_0()
-                    .text_size(theme::fs(12.5))
-                    .line_height(theme::fs(18.))
+                    .rest()
+                    .text(12.5, 18.)
                     .text_color(p.text_2)
                     .child(help::nb(L(
                         "Settings that differ from a new install. “Reset” on a row puts back only that one.",
@@ -320,7 +312,7 @@ impl SettingsView {
                     )
                 }),
             );
-        let mut body = div().flex().flex_col().child(top);
+        let mut body = div().col().child(top);
         for (s, rows) in found {
             let words = ui::crumb_words(group_of(s), s.label(), p);
             let rows = ui::card(ui::draw_changed(rows, p), p);

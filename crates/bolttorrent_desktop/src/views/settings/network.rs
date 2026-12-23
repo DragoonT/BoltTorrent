@@ -12,16 +12,18 @@
 use std::rc::Rc;
 
 use gpui_kit::{
-    AnyElement, AsyncApp, Context, Div, FocusHandle, Focusable as _, ParentElement as _, StatefulInteractiveElement as _,
-    Styled as _, WeakEntity, Window, div, prelude::FluentBuilder as _, px,
+    AnyElement, AsyncApp, Context, Div, FocusHandle, Focusable as _, ParentElement as _,
+    StatefulInteractiveElement as _, Styled as _, WeakEntity, Window, div,
+    prelude::FluentBuilder as _,
 };
 
 use super::{Key, SettingsView, advice::advices, defaults, help::Term, ui};
+use crate::theme::Words as _;
 use crate::{
     api::{AppSettings, Encryption, EngineSettings, IntakeLink, Kind, Link, NetworkSettings, Snapshot},
     i18n::{L, Lf},
     model::{AppModel, SettingsSection, ToastAction, ToastTone},
-    theme::{self, Palette},
+    theme::{Palette},
     views::dialogs::{OnPick, select},
 };
 
@@ -78,8 +80,7 @@ fn now_unix() -> u64 {
 fn state_word(text: &str, p: &Palette) -> Div {
     div()
         .flex_shrink_0()
-        .text_size(theme::fs(12.5))
-        .line_height(theme::fs(17.))
+        .text(12.5, 17.)
         .text_color(p.text_3)
         .child(text.to_owned())
 }
@@ -1089,8 +1090,7 @@ impl SettingsView {
         let vpn = self.air_groups(app, snap, s, p, window, cx);
 
         let mut page = div()
-            .flex()
-            .flex_col()
+            .col()
             .child(intake_link.build(p))
             .child(intake_peers.build(p))
             .child(peers.build(p));
@@ -1130,7 +1130,7 @@ impl SettingsView {
         });
         let boxed =
             ui::text_box(&state, focus.clone(), focus.is_focused(window), error.is_some(), Some(96.), p);
-        let control = div().flex().items_center().gap(px(6.)).child(boxed).child(button);
+        let control = div().row(6.).child(boxed).child(button);
         (control, error, focus)
     }
 

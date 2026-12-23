@@ -21,6 +21,7 @@ use gpui_kit::{
 };
 
 use super::{Key, SettingsView, Turns, carry, defaults, help::Term, newest, ui};
+use crate::theme::Words as _;
 use crate::{
     api::{Alerts, AppSettings, MailSecurity, RssOptions},
     i18n::{L, Lf},
@@ -566,8 +567,7 @@ impl SettingsView {
             .rows([from, to, server, security, auth, user, password, test]);
 
         div()
-            .flex()
-            .flex_col()
+            .col()
             .child(windows.build(p))
             .child(programs.build(p))
             .child(email.build(p))
@@ -607,9 +607,7 @@ impl SettingsView {
             .error(error)
             .control(
                 div()
-                    .flex()
-                    .items_center()
-                    .gap(px(8.))
+                    .row(8.)
                     .when(testing, |d| d.child(spinner("set-al-testing", 16., p)))
                     .when(sent, |d| d.child(theme::svg_icon("check", 16., p.green)))
                     .child(button),
@@ -826,8 +824,7 @@ impl SettingsView {
                     .appearance(false)
                     .bordered(false)
                     .font_family(theme::font_mono())
-                    .text_size(theme::fs(12.))
-                    .line_height(theme::fs(18.))
+                    .text(12., 18.)
                     .h(px(4. * f32::from(theme::fs(18.)) + 8.)),
             ),
         )
@@ -850,8 +847,7 @@ impl SettingsView {
             .rows([repacks, filters_row]);
 
         div()
-            .flex()
-            .flex_col()
+            .col()
             .child(reading.build(p))
             .child(downloading.build(p))
     }

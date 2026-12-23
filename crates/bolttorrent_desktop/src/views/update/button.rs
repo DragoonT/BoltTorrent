@@ -15,7 +15,7 @@ use gpui_kit::{
 use crate::{
     model::AppModel,
     motion::{self, Presence},
-    theme::{self, KeyStop as _, Palette},
+    theme::{self, KeyStop as _, Words as _, Palette},
     views::{fixes, tablo::figures_width, tip::tip},
 };
 
@@ -115,17 +115,14 @@ fn pill(
         _ => theme::svg_icon_inherit_as("refresh-cw", SIGN, false).into_any_element(),
     };
     div()
-        .id("update-pill")
-        .debug_selector(|| "update-pill".into())
+        .named("update-pill")
         .occlude()
         .h(theme::ctl(28.))
         .rounded(theme::r(8.))
         .border_1()
         .border_color(edge)
         .bg(ground)
-        .flex()
-        .items_center()
-        .justify_center()
+        .middle()
         .gap(px(GAP))
         .whitespace_nowrap()
         .text_size(theme::fs(12.))

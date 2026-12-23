@@ -52,6 +52,7 @@ use gpui_kit::{
     prelude::FluentBuilder as _, px,
 };
 
+use crate::theme::Words as _;
 use crate::{
     api::{Kind, SessionStats, Snapshot, Source, StateName, Torrent},
     i18n::{L, Lf, Lang, lang},
@@ -982,11 +983,9 @@ impl Render for ClassicView {
         let main = if f.stats_open {
             div()
                 .relative()
-                .flex_1()
-                .min_w_0()
+                .rest()
                 .min_h_0()
-                .flex()
-                .flex_col()
+                .col()
                 .child(StatsView::page(&self.stats))
                 .into_any_element()
         } else {
@@ -995,8 +994,7 @@ impl Render for ClassicView {
                 .then(|| self.render_pane(&f, &l, (main_w, main_h), window, cx));
             div()
                 .id("cl-main")
-                .flex_1()
-                .min_w_0()
+                .rest()
                 .min_h_0()
                 .flex()
                 .when(pane_dock != PaneDock::Right, |d| d.flex_col())
@@ -1049,8 +1047,7 @@ impl Render for ClassicView {
             .key_context(ROOT)
             .track_focus(&self.focus)
             .size_full()
-            .flex()
-            .flex_col()
+            .col()
             .text_size(theme::fs(12.5))
             // The app binds Esc to CloseTop with no context, so in an open menu Esc arrives as
             // CloseTop rather than as the menu's own Cancel: close the menu the way Cancel would.

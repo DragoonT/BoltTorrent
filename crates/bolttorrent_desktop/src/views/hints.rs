@@ -15,7 +15,7 @@ use crate::{
     format::bytes,
     i18n::{L, Lf, count},
     model::AppModel,
-    theme::{self, KeyStop as _, Palette},
+    theme::{self, KeyStop as _, Words as _, Palette},
     views::dialogs::tip,
 };
 
@@ -106,8 +106,7 @@ pub fn adapter_bar(button: AnyElement, dense: bool, p: &Palette) -> Stateful<Div
         )
         .child(
             div()
-                .flex_1()
-                .min_w_0()
+                .rest()
                 .line_height(theme::fs(if dense { 16. } else { 17. }))
                 .child(adapter_text()),
         )
@@ -133,11 +132,8 @@ pub fn folder_line(
         )
         .child(
             div()
-                .flex_1()
-                .min_w_0()
-                .flex()
-                .items_center()
-                .gap(px(5.))
+                .rest()
+                .row(5.)
                 .whitespace_nowrap()
                 .overflow_hidden()
                 .child(div().flex_shrink_0().text_color(p.text_2).child(before))
@@ -184,15 +180,12 @@ pub fn qb_line(
     let model = model.clone();
     let (hover, press, ink) = (p.raise_2, p.raise_3, p.text);
     let close = div()
-        .id("qb-line-x")
-        .debug_selector(|| "qb-line-x".into())
+        .named("qb-line-x")
         .key_stop()
         .flex_shrink_0()
         .size(px(28.))
         .rounded(theme::r(6.))
-        .flex()
-        .items_center()
-        .justify_center()
+        .middle()
         .text_color(p.text_3)
         .cursor_pointer()
         .hover(move |s| s.bg(hover).text_color(ink))
@@ -207,7 +200,7 @@ pub fn qb_line(
                 .text_color(p.text_2)
                 .child(theme::svg_icon_inherit("log-in", 16.)),
         )
-        .child(div().flex_1().min_w_0().truncate().child(qb_text(n)))
+        .child(div().rest().truncate().child(qb_text(n)))
         .child(button)
         .child(close)
 }

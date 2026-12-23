@@ -15,7 +15,7 @@ mod cells;
 #[cfg(test)]
 mod tests;
 
-use crate::theme::KeyStop as _;
+use crate::theme::{KeyStop as _, Words as _};
 use crate::views::list::actions::RenameTorrent;
 use std::{
     collections::{BTreeSet, HashMap},
@@ -302,8 +302,7 @@ impl DetailsView {
             .child(tree);
         div()
             .pt(px(4.))
-            .flex()
-            .flex_col()
+            .col()
             .child(tools)
             .children(columns)
             .child(tree)

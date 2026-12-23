@@ -7,6 +7,7 @@ use gpui_kit::{
 };
 
 use super::{Key, SettingsView, category_rules::rules_line, defaults, fields::same_path, fmt_num, help::Term, ui};
+use crate::theme::Words as _;
 use crate::{
     api::{AppSettings, Category, EngineSettings, Filed},
     i18n::{L, Lf, plural},
@@ -94,9 +95,7 @@ impl SettingsView {
             .control(
                 div()
                     .w_full()
-                    .flex()
-                    .items_center()
-                    .gap(px(6.))
+                    .row(6.)
                     .child(ui::text_box(
                         &list_state,
                         list_focus.clone(),
@@ -222,8 +221,7 @@ impl SettingsView {
 
         // By how often people need them: the proxy first.
         div()
-            .flex()
-            .flex_col()
+            .col()
             .child(intake.build(p))
             .child(lists.build(p))
             .child(banned.build(p))

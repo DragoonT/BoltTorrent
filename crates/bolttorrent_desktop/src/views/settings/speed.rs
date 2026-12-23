@@ -8,6 +8,7 @@ use gpui_kit::{
 };
 
 use super::{Key, Num, SettingsView, defaults, ui};
+use crate::theme::Words as _;
 use crate::{
     api::{AppSettings, EngineSettings},
     format::{speed, weekday_short},
@@ -125,8 +126,7 @@ impl SettingsView {
             .rows(self.rate_rules(s, p, window, cx));
 
         div()
-            .flex()
-            .flex_col()
+            .col()
             .child(global.build(p))
             .child(quiet.build(p))
             .child(schedule.build(p))
@@ -206,9 +206,7 @@ impl SettingsView {
             .focus_on_label(from_focus)
             .control(
                 div()
-                    .flex()
-                    .items_center()
-                    .gap(px(8.))
+                    .row(8.)
                     .child(from)
                     .child(dash)
                     .child(to),

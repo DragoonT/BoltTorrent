@@ -1,6 +1,7 @@
 //! The rest of «Обзор»: how long to seed, the files, where they lie and what the torrent is.
 
 use super::*;
+use crate::theme::Words as _;
 
 /// A value and a quieter tail: "41 GB · 3.4 copies".
 /// When it was added: how long ago within a day, the date alone further back. Together they said
@@ -45,8 +46,7 @@ impl DetailsView {
             .then(|| super::super::many::seed_to(t.ratio_limit));
         let value = div()
             .debug_selector(|| "panel-seed-seg".into())
-            .flex()
-            .flex_col()
+            .col()
             .gap(px(4.))
             .children(own)
             .child(seg.w_full());
@@ -62,13 +62,11 @@ impl DetailsView {
             .border_color(p.line)
             .text_size(theme::fs(12.5));
         if self.tight() {
-            row.flex().flex_col().gap(px(6.)).child(label).child(value).into_any_element()
+            row.col().gap(px(6.)).child(label).child(value).into_any_element()
         } else {
-            row.flex()
-                .items_center()
-                .gap(px(12.))
+            row.row(12.)
                 .child(label.w(px(label_w())))
-                .child(value.flex_1().min_w_0())
+                .child(value.rest())
                 .into_any_element()
         }
     }
@@ -290,14 +288,12 @@ impl DetailsView {
         if let Some(c) = self.comment_text("pn-comment", p, cx) {
             items.push(
                 div()
-                    .flex()
-                    .flex_col()
+                    .col()
                     .gap(px(3.))
                     .py(px(6.))
                     .border_b_1()
                     .border_color(p.line)
-                    .text_size(theme::fs(12.5))
-                    .line_height(theme::fs(17.))
+                    .text(12.5, 17.)
                     .child(div().text_color(p.text_2).child(L("Comment", "Комментарий")))
                     .child(div().text_color(p.text).child(c))
                     .into_any_element(),

@@ -17,7 +17,7 @@ use crate::{
     model::ToastTone,
     motion,
     prefs::Look,
-    theme::{self, KeyStop as _, Palette},
+    theme::{self, KeyStop as _, Words as _, Palette},
     views::{
         classic::ui::quoted,
         details::ui as dt,
@@ -341,17 +341,14 @@ impl RemoteScreen {
         div()
             .flex_1()
             .min_h_0()
-            .flex()
-            .flex_col()
+            .col()
             .items_center()
             .justify_center()
             .gap(px(16.))
             .debug_selector(|| "rq-connecting".into())
             .child(
                 div()
-                    .flex()
-                    .items_center()
-                    .gap(px(10.))
+                    .row(10.)
                     .text_size(theme::fs(14.))
                     .text_color(p.text)
                     .child(motion::spinner_in("rq-spin", 20., p.k, cx.reduce_motion()))
@@ -366,22 +363,19 @@ impl RemoteScreen {
     pub(super) fn render_servers(&mut self, p: &Palette, window: &mut Window, cx: &mut Context<Self>) -> Div {
         let lone = self.servers.is_empty();
         let head = div()
-            .flex()
-            .flex_col()
+            .col()
             .gap(px(4.))
             .child(
                 div()
                     .font_family(theme::font_display())
-                    .text_size(theme::fs(22.))
-                    .line_height(theme::fs(28.))
+                    .text(22., 28.)
                     .font_weight(FontWeight::SEMIBOLD)
                     .text_color(p.text)
                     .child(L("qBittorrent on another computer", "qBittorrent на другом компьютере")),
             )
             .child(
                 div()
-                    .text_size(theme::fs(13.))
-                    .line_height(theme::fs(19.))
+                    .text(13., 19.)
                     .text_color(p.text_2)
                     .child(L(
                         "Its torrents open on this page and stay apart from the ones on this computer. Turn on the Web UI there first: qBittorrent's settings, the Web UI section.",
@@ -395,15 +389,14 @@ impl RemoteScreen {
             .items_start()
             .gap(px(16.))
             .when(!lone, |d| d.child(self.render_saved(p, cx)))
-            .child(form.flex_1().min_w_0());
-        div().flex_1().min_h_0().flex().flex_col().child(
+            .child(form.rest());
+        div().flex_1().min_h_0().col().child(
             div()
                 .id("rq-servers")
                 .flex_1()
                 .min_h_0()
                 .overflow_y_scroll()
-                .flex()
-                .flex_col()
+                .col()
                 .items_center()
                 .px(px(24.))
                 .py(px(28.))
@@ -412,8 +405,7 @@ impl RemoteScreen {
                         .w_full()
                         .max_w(px(if lone { 560. } else { 880. }))
                         .flex_shrink_0()
-                        .flex()
-                        .flex_col()
+                        .col()
                         .gap(px(20.))
                         .child(head)
                         .child(body),
@@ -424,7 +416,7 @@ impl RemoteScreen {
     /// The saved servers, one below the other.
     fn render_saved(&self, p: &Palette, cx: &mut Context<Self>) -> Div {
         let open = self.api.connected().map(|s| s.id);
-        let mut col = div().w(px(260.)).flex_shrink_0().flex().flex_col().gap(px(4.));
+        let mut col = div().w(px(260.)).flex_shrink_0().col().gap(px(4.));
         for (i, s) in self.servers.iter().enumerate() {
             let on = self.form.id.as_ref() == Some(&s.id);
             let live = open.as_ref() == Some(&s.id);
@@ -435,15 +427,12 @@ impl RemoteScreen {
                     .child(theme::svg_icon("server", 16., if live { p.k } else { p.text_2 }))
                     .child(
                         div()
-                            .flex_1()
-                            .min_w_0()
-                            .flex()
-                            .flex_col()
+                            .rest()
+                            .col()
                             .child(
                                 div()
                                     .truncate()
-                                    .text_size(theme::fs(13.))
-                                    .line_height(theme::fs(18.))
+                                    .text(13., 18.)
                                     .font_weight(FontWeight::MEDIUM)
                                     .text_color(p.text)
                                     .child(s.name.clone()),
@@ -451,8 +440,7 @@ impl RemoteScreen {
                             .child(
                                 div()
                                     .truncate()
-                                    .text_size(theme::fs(12.))
-                                    .line_height(theme::fs(16.))
+                                    .text(12., 16.)
                                     .text_color(p.text_3)
                                     .child(if live {
                                         L("Connected", "Подключено").to_owned()
@@ -546,8 +534,7 @@ impl RemoteScreen {
         };
         let half = || div().flex_1().min_w(px(180.));
         let mut form = div()
-            .flex()
-            .flex_col()
+            .col()
             .child(field(
                 L("Address", "Адрес"),
                 text_box(&url, bad_url, false, window, cx, p).debug_selector(|| "rq-url".into()),
@@ -560,8 +547,7 @@ impl RemoteScreen {
                     .flex()
                     .items_start()
                     .gap(px(7.))
-                    .text_size(theme::fs(12.))
-                    .line_height(theme::fs(17.))
+                    .text(12., 17.)
                     .text_color(if loud { p.text } else { p.text_3 })
                     .child(
                         theme::svg_icon(
@@ -571,7 +557,7 @@ impl RemoteScreen {
                         )
                         .mt(px(1.5)),
                     )
-                    .child(div().flex_1().min_w_0().child(text))
+                    .child(div().rest().child(text))
             }))
             .child(field(
                 L("Name in this list", "Название в этом списке"),
@@ -673,9 +659,7 @@ impl RemoteScreen {
             .when(busy, |d| {
                 d.child(
                     div()
-                        .flex()
-                        .items_center()
-                        .gap(px(8.))
+                        .row(8.)
                         .text_size(theme::fs(13.))
                         .text_color(p.text_2)
                         .child(motion::spinner_in("rq-form-spin", 16., p.k, cx.reduce_motion()))
@@ -723,15 +707,12 @@ impl RemoteScreen {
             .bg(p.red.opacity(0.1))
             .border_1()
             .border_color(p.red.opacity(0.35))
-            .text_size(theme::fs(13.))
-            .line_height(theme::fs(19.))
+            .text(13., 19.)
             .child(theme::svg_icon("circle-alert", 16., p.red).mt(px(1.5)))
             .child(
                 div()
-                    .flex_1()
-                    .min_w_0()
-                    .flex()
-                    .flex_col()
+                    .rest()
+                    .col()
                     .gap(px(2.))
                     .child(div().text_color(p.text).font_weight(FontWeight::MEDIUM).child(s.head))
                     .when(!s.todo.is_empty(), |d| d.child(div().text_color(p.text_2).child(s.todo)))
@@ -786,8 +767,7 @@ impl RemoteScreen {
         rows.push((
             L("Fingerprint, SHA-256", "Отпечаток, SHA-256").to_owned(),
             div()
-                .flex()
-                .flex_col()
+                .col()
                 .font_family(theme::font_mono())
                 .text_size(theme::fs(12.))
                 .child(a.trim_end_matches(':').to_owned())
@@ -812,21 +792,16 @@ impl RemoteScreen {
         let print = c.fingerprint.clone();
         div()
             .debug_selector(|| "rq-cert".into())
-            .flex()
-            .flex_col()
+            .col()
             .pt(px(12.))
             .child(
                 div()
-                    .flex()
-                    .items_center()
-                    .gap(px(10.))
+                    .row(10.)
                     .child(theme::svg_icon("lock-keyhole", 20., if c.changed { p.red } else { p.amber }))
                     .child(
                         div()
-                            .flex_1()
-                            .min_w_0()
-                            .text_size(theme::fs(16.))
-                            .line_height(theme::fs(22.))
+                            .rest()
+                            .text(16., 22.)
                             .font_weight(FontWeight::SEMIBOLD)
                             .text_color(p.text)
                             .child(title),
@@ -835,8 +810,7 @@ impl RemoteScreen {
             .child(
                 div()
                     .mt(px(8.))
-                    .text_size(theme::fs(13.))
-                    .line_height(theme::fs(19.))
+                    .text(13., 19.)
                     .text_color(p.text_2)
                     .child(text),
             )
@@ -844,8 +818,7 @@ impl RemoteScreen {
                 d.child(
                     div()
                         .mt(px(4.))
-                        .text_size(theme::fs(13.))
-                        .line_height(theme::fs(19.))
+                        .text(13., 19.)
                         .text_color(p.text_2)
                         .child(words::cert_trouble(c)),
                 )
@@ -901,9 +874,7 @@ fn line(id: SharedString, on: bool, p: &Palette) -> Stateful<Div> {
     let hover = p.raise_2;
     div()
         .id(id)
-        .flex()
-        .items_center()
-        .gap(px(10.))
+        .row(10.)
         .px(px(12.))
         .py(px(8.))
         .rounded(theme::r(10.))
@@ -916,8 +887,7 @@ fn line(id: SharedString, on: bool, p: &Palette) -> Stateful<Div> {
 pub(super) fn quiet(text: &'static str, p: &Palette) -> Div {
     div()
         .mt(px(6.))
-        .text_size(theme::fs(12.))
-        .line_height(theme::fs(17.))
+        .text(12., 17.)
         .text_color(p.text_3)
         .child(text)
 }

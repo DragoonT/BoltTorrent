@@ -1,6 +1,7 @@
 //! Classic's pane of details: where it is docked, how big it is, dragged and folded.
 
 use super::*;
+use crate::theme::Words as _;
 
 /// How wide the docked details pane is drawn in a window `vw` wide: beside the table, the
 /// user's width as far as the table keeps its least; under it, the window less the sidebar.
@@ -136,8 +137,7 @@ impl ClassicView {
                 .flex_shrink_0()
                 .w(px(w))
                 .h_full()
-                .flex()
-                .flex_col()
+                .col()
                 .when(w > 0.5, |d| d.border_l_1())
                 .border_color(p.line_2)
                 .bg(p.window_bg())
@@ -164,8 +164,7 @@ impl ClassicView {
             .relative()
             .flex_shrink_0()
             .h(px(h))
-            .flex()
-            .flex_col()
+            .col()
             .border_t_1()
             .border_color(p.line_2)
             .bg(p.window_bg())

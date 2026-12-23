@@ -232,9 +232,7 @@ pub fn svg_icon_as(name: &str, size: f32, color: Hsla, filled: bool) -> gpui_kit
     gpui_kit::div()
         .flex_shrink_0()
         .size(s)
-        .flex()
-        .items_center()
-        .justify_center()
+        .middle()
         .child(
             gpui_kit::svg()
                 .path(icon_path(name, filled))
@@ -257,9 +255,7 @@ pub fn svg_icon_inherit_as(name: &str, size: f32, filled: bool) -> gpui_kit::Div
     gpui_kit::div()
         .flex_shrink_0()
         .size(s)
-        .flex()
-        .items_center()
-        .justify_center()
+        .middle()
         .child(
             gpui_kit::component::Icon::empty()
                 .path(icon_path(name, filled))

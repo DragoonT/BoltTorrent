@@ -18,6 +18,7 @@ mod fonts;
 mod icons;
 mod menu;
 mod kit;
+mod words;
 #[cfg(test)]
 mod tests;
 
@@ -63,6 +64,7 @@ pub use icons::{
 };
 pub use menu::{menu_hinted, menu_icon, menu_item, menu_keyed, menu_line, menu_title};
 pub use kit::{apply, init_kit};
+pub use words::Words;
 #[cfg(test)]
 pub use {keys::key_spot_take, palette::contrast, sizes::AS_MAC};
 
@@ -97,9 +99,7 @@ pub fn check_box(on: bool, mixed: bool, p: &Palette) -> gpui_kit::Div {
         .border(px(1.5))
         .border_color(if filled { p.k } else { p.text_3 })
         .when(filled, |d| d.bg(p.k))
-        .flex()
-        .items_center()
-        .justify_center()
+        .middle()
         .when(filled, |d| {
             d.child(svg_icon(if on { "check" } else { "minus" }, 12., p.k_ink))
         })

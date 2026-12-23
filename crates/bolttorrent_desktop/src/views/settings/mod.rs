@@ -70,7 +70,7 @@ mod saving;
 mod changed;
 mod frame;
 
-use crate::theme::KeyStop as _;
+use crate::theme::{KeyStop as _, Words as _};
 use std::{
     cell::{Cell, RefCell},
     collections::HashMap,
@@ -925,7 +925,7 @@ impl Render for SettingsView {
         let often = if toc.is_some() { None } else { self.often_line(section, &p, cx) };
         let lift = if often.is_some() { 0. } else { TOP_LIFT };
         let body =
-            div().flex().flex_col().children(often).child(div().mt(px(-lift)).child(page));
+            div().col().children(often).child(div().mt(px(-lift)).child(page));
         let parts = self.toc(toc, &p, cx);
         let aside = match self.aside {
             Some(w) => {

@@ -1,6 +1,7 @@
 //! A line of the files: a folder or a file, on one line or on two, and its buttons.
 
 use super::*;
+use crate::theme::Words as _;
 
 /// How much of a file is here (None: the engine did not say, or the file is empty).
 pub(super) fn file_share(f: Option<&FileRow>) -> Option<f64> {
@@ -102,9 +103,7 @@ impl DetailsView {
             .when(!tc.compact, |d| d.ml(px(-4.)))
             .flex_shrink_0()
             .rounded(crate::theme::r(4.))
-            .flex()
-            .items_center()
-            .justify_center()
+            .middle()
             .text_color(p.text_3)
             .cursor_pointer()
             .key_stop()
@@ -130,7 +129,7 @@ impl DetailsView {
             }));
         // Tablo: tick, twisty, folder, name, so the ticks of a level stand in one column and
         // a folder's files step in under it; Classic: twisty, tick, folder, name.
-        let mut name = div().flex().items_center().gap(px(4.)).min_w_0();
+        let mut name = div().row(4.).min_w_0();
         let mut twisty = Some(twisty);
         if tc.compact {
             name = name.children(twisty.take());
@@ -155,8 +154,7 @@ impl DetailsView {
         let tick_gap = if tc.compact { 8. } else { 10. };
         let label: AnyElement = if let Some(field) = renaming {
             div()
-                .flex_1()
-                .min_w_0()
+                .rest()
                 .flex()
                 .items_center()
                 .gap(px(tick_gap))
@@ -167,8 +165,7 @@ impl DetailsView {
             div()
                 .id(SharedString::from(format!("ft-chk-{}", node.id)))
                 .when_some(own_path, |d, path| d.on_action(Self::rename_listener(path, cx)))
-                .flex_1()
-                .min_w_0()
+                .rest()
                 .flex()
                 .items_center()
                 .gap(px(tick_gap))
@@ -205,8 +202,7 @@ impl DetailsView {
             return div()
                 .id(SharedString::from(format!("ft-d-{}", node.id)))
                 .debug_selector(move || format!("ft-dline-{id}"))
-                .flex()
-                .flex_col()
+                .col()
                 .gap(px(2.))
                 .py(px(6.))
                 .pr(px(16.))
@@ -221,9 +217,7 @@ impl DetailsView {
                 .child(div().flex().items_center().min_h(px(20.)).child(label))
                 .child(
                     div()
-                        .flex()
-                        .items_center()
-                        .gap(px(8.))
+                        .row(8.)
                         .min_h(px(18.))
                         // Under the name: past the tick, the twisty and the folder's icon.
                         .pl(px(
@@ -243,9 +237,7 @@ impl DetailsView {
         }
         let row = div()
             .id(SharedString::from(format!("ft-d-{}", node.id)))
-            .flex()
-            .items_center()
-            .gap(px(8.))
+            .row(8.)
             .pr(px(12.))
             .font_weight(FontWeight::SEMIBOLD)
             .hover(move |s| s.bg(hover))
@@ -350,11 +342,8 @@ impl DetailsView {
             .flatten();
         let label: AnyElement = if let Some(field) = renaming {
             div()
-                .flex_1()
-                .min_w_0()
-                .flex()
-                .items_center()
-                .gap(px(10.))
+                .rest()
+                .row(10.)
                 .child(check_box(on, false, p))
                 .child(field)
                 .into_any_element()
@@ -370,20 +359,15 @@ impl DetailsView {
             div()
                 .id(SharedString::from(format!("ft-chk-f{idx}")))
                 .on_action(Self::rename_listener(real.clone(), cx))
-                .flex_1()
-                .min_w_0()
-                .flex()
-                .items_center()
-                .gap(px(10.))
+                .rest()
+                .row(10.)
                 .cursor_pointer()
                 .key_stop()
                 .child(check_box(on, false, p))
                 .child(
                     div()
                         .min_w_0()
-                        .flex()
-                        .items_center()
-                        .gap(px(6.))
+                        .row(6.)
                         .child(crate::theme::svg_icon(file_svg(&name), 12., p.text_3))
                         .child(
                             div()
@@ -401,11 +385,8 @@ impl DetailsView {
                 .into_any_element()
         } else {
             div()
-                .flex_1()
-                .min_w_0()
-                .flex()
-                .items_center()
-                .gap(px(6.))
+                .rest()
+                .row(6.)
                 .child(crate::theme::svg_icon(file_svg(&name), 12., p.text_3))
                 .child(div().min_w_0().truncate().child(name.clone()))
                 .children(reading.then(|| checking_tag(idx, p)))
@@ -466,9 +447,7 @@ impl DetailsView {
                 MouseButton::Right,
                 self.file_menu_listener(idx, real.clone(), tc.disk_path(idx, &real), cx),
             );
-        row.flex()
-            .items_center()
-            .gap(px(8.))
+        row.row(8.)
             .child(label)
             .children(bar)
             .when(tc.act_w > 0., |d| {
@@ -524,11 +503,8 @@ impl DetailsView {
         let mut tools: Vec<AnyElement> = Vec::new();
         let label: AnyElement = if let Some(field) = renaming {
             div()
-                .flex_1()
-                .min_w_0()
-                .flex()
-                .items_center()
-                .gap(px(8.))
+                .rest()
+                .row(8.)
                 .when(tc.editable, |d| d.child(check_box(on, false, p)))
                 .child(field)
                 .into_any_element()
@@ -553,9 +529,7 @@ impl DetailsView {
             };
             let words = div()
                 .min_w_0()
-                .flex()
-                .items_center()
-                .gap(px(4.))
+                .row(4.)
                 .child(
                     div()
                         .id(SharedString::from(format!("ft-n-{idx}")))
@@ -571,11 +545,8 @@ impl DetailsView {
                 div()
                     .id(SharedString::from(format!("ft-chk-f{idx}")))
                     .on_action(Self::rename_listener(real.clone(), cx))
-                    .flex_1()
-                    .min_w_0()
-                    .flex()
-                    .items_center()
-                    .gap(px(8.))
+                    .rest()
+                    .row(8.)
                     .cursor_pointer()
                     .key_stop()
                     .child(check_box(on, false, p))
@@ -666,16 +637,13 @@ impl DetailsView {
                 mark.into_iter().chain([cell]).collect()
             };
             return row
-                .flex()
-                .flex_col()
+                .col()
                 .gap(px(2.))
                 .py(px(6.))
                 .child(div().flex().items_center().min_h(px(20.)).child(label))
                 .child(
                     div()
-                        .flex()
-                        .items_center()
-                        .gap(px(8.))
+                        .row(8.)
                         .min_h(px(18.))
                         .when(tc.editable, |d| d.pl(px(crate::theme::CHECK_BOX + 8.)))
                         .when(sized, |d| {
@@ -688,18 +656,14 @@ impl DetailsView {
                         .child(
                             div()
                                 .ml_auto()
-                                .flex()
-                                .items_center()
-                                .gap(px(8.))
+                                .row(8.)
                                 .children(end),
                         ),
                 )
                 .into_any_element();
         }
         let row = row
-            .flex()
-            .items_center()
-            .gap(px(8.))
+            .row(8.)
             .min_h(px(32.))
             .py(px(2.))
             .child(label);

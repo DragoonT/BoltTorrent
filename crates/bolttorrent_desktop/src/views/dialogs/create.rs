@@ -5,7 +5,7 @@
 //! whether to seed it right away: over the regular network, or through the VPN while Air is on.
 //! While it hashes, the progress is asked for every 400 ms; the creation can be cancelled.
 
-use crate::theme::KeyStop as _;
+use crate::theme::{KeyStop as _, Words as _};
 use std::{rc::Rc, time::Duration};
 
 use gpui_kit::component::input::{Input, InputState, Textarea, TextareaState};
@@ -670,8 +670,7 @@ impl CreateView {
             Way::Tracker => L("What to seed", "Что раздавать"),
         };
         div()
-            .flex()
-            .flex_col()
+            .col()
             .child(self.render_ways(p, cx))
             .child(field(label, what, p))
     }
@@ -714,8 +713,7 @@ impl CreateView {
         let made = Self::made_line(done, p);
         match &done.seed_error {
             Some(_) => div()
-                .flex()
-                .flex_col()
+                .col()
                 .child(made)
                 .child(note(false, not_seeded(done), p))
                 .into_any_element(),
@@ -732,10 +730,8 @@ impl CreateView {
             .child(theme::icon(glyph::CHECK, 24., p.green))
             .child(
                 div()
-                    .flex_1()
-                    .min_w_0()
-                    .flex()
-                    .flex_col()
+                    .rest()
+                    .col()
                     .child(
                         div()
                             .font_weight(FontWeight::BOLD)
@@ -902,8 +898,7 @@ impl Render for CreateView {
                     .appearance(false)
                     .bordered(false)
                     .font_family(theme::font_mono())
-                    .text_size(theme::fs(13.))
-                    .line_height(theme::fs(19.))
+                    .text(13., 19.)
                     .h(px(2.4 * 19. + 16.)),
             );
             let trackers_box = trackers_box.debug_selector(|| "cr-trackers".into());
@@ -1045,9 +1040,7 @@ impl Render for CreateView {
                 .child(
                     div()
                         .mt(px(8.))
-                        .flex()
-                        .items_center()
-                        .gap(px(10.))
+                        .row(10.)
                         .child(
                             check(
                                 "cr-seed",
@@ -1278,8 +1271,7 @@ impl Render for CreateView {
             .relative()
             .flex_1()
             .min_h_0()
-            .flex()
-            .flex_col()
+            .col()
             .child(
                 div()
                     .id("cr-body")
@@ -1328,10 +1320,7 @@ impl Render for CreateView {
             Rc::new(|this: &mut Self, window, cx| this.close(window, cx)),
         );
         div()
-            .absolute()
-            .top_0()
-            .left_0()
-            .size_full()
+            .cover()
             .when(open, |d| {
                 d.capture_key_down(cx.listener(|this, e: &KeyDownEvent, window, cx| {
                     let typing = this.typing(window, cx);

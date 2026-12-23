@@ -11,6 +11,7 @@ use gpui_kit::{
     Window, div, prelude::FluentBuilder as _, px,
 };
 
+use crate::theme::Words as _;
 use crate::{
     api::{Kind, RemovedTracker, StateName, Torrent, Tracker, TrackerRow},
     format::duration,
@@ -247,8 +248,7 @@ impl DetailsView {
                 div()
                     .debug_selector(|| "dt-verdict".into())
                     .min_w_0()
-                    .text_size(theme::fs(13.))
-                    .line_height(theme::fs(18.))
+                    .text(13., 18.)
                     .font_weight(FontWeight::SEMIBOLD)
                     .text_color(p.text)
                     .child(verdict(t, dht)),
@@ -261,19 +261,16 @@ impl DetailsView {
             return div()
                 .pt(px(14.))
                 .pb(px(20.))
-                .flex()
-                .flex_col()
+                .col()
                 .child(top.px(px(16.)).pb(px(6.)))
                 .child(self.tracker_table(t, &own, p, cx))
                 .child(div().px(px(16.)).child(editor))
                 .into_any_element();
         }
         let mut list = div()
-            .flex()
-            .flex_col()
+            .col()
             .when(!t.trackers.is_empty(), |d| d.border_t_1().border_color(p.line))
-            .text_size(theme::fs(13.))
-            .line_height(theme::fs(18.6));
+            .text(13., 18.6);
         for (i, x) in t.trackers.iter().enumerate() {
             let (h, own) = (t.info_hash.clone(), own[i].clone());
             let address = own.as_ref().map_or(&x.host, |(_, r)| &r.url).clone();
@@ -301,21 +298,16 @@ impl DetailsView {
                     .child(sign(x, p))
                     .child(
                         div()
-                            .flex_1()
-                            .min_w_0()
-                            .flex()
-                            .flex_col()
+                            .rest()
+                            .col()
                             .gap(px(1.))
                             .child(
                                 div()
-                                    .flex()
-                                    .items_center()
-                                    .gap(px(10.))
+                                    .row(10.)
                                     .child(
                                         div()
                                             .id(SharedString::from(format!("dt-tr-host-{i}")))
-                                            .flex_1()
-                                            .min_w_0()
+                                            .rest()
                                             .truncate()
                                             .line_height(theme::fs(20.))
                                             .text_color(p.text)
@@ -332,8 +324,7 @@ impl DetailsView {
                                     .flex_wrap()
                                     .items_center()
                                     .gap_x(px(10.))
-                                    .text_size(theme::fs(12.))
-                                    .line_height(theme::fs(17.))
+                                    .text(12., 17.)
                                     .text_color(p.text_3)
                                     .child(sub)
                                     .children(next.map(|n| {
@@ -352,8 +343,7 @@ impl DetailsView {
             .pt(px(14.))
             .px(px(16.))
             .pb(px(20.))
-            .flex()
-            .flex_col()
+            .col()
             .child(top)
             .child(list)
             .child(editor)
@@ -398,22 +388,19 @@ impl DetailsView {
         p: &Palette,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let mut col = div().mt(px(12.)).flex().flex_col().gap(px(8.));
+        let mut col = div().mt(px(12.)).col().gap(px(8.));
         for (index, r) in self.tracker_rows.iter().flatten().enumerate() {
             if shown.contains(&r.id) {
                 continue;
             }
             col = col.child(
                 div()
-                    .flex()
-                    .items_center()
-                    .gap(px(8.))
+                    .row(8.)
                     .min_w_0()
                     .child(
                         div()
                             .id(SharedString::from(format!("dt-url-{index}")))
-                            .flex_1()
-                            .min_w_0()
+                            .rest()
                             .truncate()
                             .font_family(theme::font_mono())
                             .text_size(theme::fs(12.))

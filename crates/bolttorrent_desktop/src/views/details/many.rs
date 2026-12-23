@@ -16,7 +16,7 @@ use crate::{
     i18n::{L, Lf},
     model::{AppModel, UiEvent},
     present::{self, state_word},
-    theme::{self, KeyStop as _, Palette, glyph},
+    theme::{self, KeyStop as _, Words as _, Palette, glyph},
     views::{
         classic::many::Sum,
         list::{actions as row_actions, menu::RowAct, sort::starts},
@@ -159,18 +159,14 @@ impl DetailsView {
             .pb(px(12.))
             .border_b_1()
             .border_color(p.line)
-            .flex()
-            .flex_col()
+            .col()
             .gap(px(8.))
             .child(
                 div()
-                    .flex()
-                    .items_center()
-                    .gap(px(2.))
+                    .row(2.)
                     .child(
                         div()
-                            .flex_1()
-                            .min_w_0()
+                            .rest()
                             .truncate()
                             .text_size(theme::fs(10.5))
                             .font_weight(FontWeight::SEMIBOLD)
@@ -192,16 +188,14 @@ impl DetailsView {
             )
             .child(
                 div()
-                    .text_size(theme::fs(17.))
-                    .line_height(theme::fs(21.))
+                    .text(17., 21.)
                     .font_weight(FontWeight::SEMIBOLD)
                     .text_color(p.text)
                     .child(Lf!("{n} torrents selected", "Выбрано раздач: {n}", n = s.n)),
             )
             .child(
                 div()
-                    .text_size(theme::fs(12.5))
-                    .line_height(theme::fs(16.))
+                    .text(12.5, 16.)
                     .text_color(p.text_2)
                     .font_features(theme::tnum())
                     .child(states(&list)),
@@ -256,8 +250,7 @@ impl DetailsView {
             .px(px(16.))
             .pt(px(6.))
             .pb(px(18.))
-            .flex()
-            .flex_col()
+            .col()
             // The head's own line stands right above: no second one.
             .child(rows(facts, &p).border_t_0())
             .child(sec(L("In common", "Общее"), Some(edit), 20., &p).child(rows(common_rows, &p)))
@@ -294,8 +287,7 @@ impl DetailsView {
         let fig = head_figures(digits, unit, p.text, facts, self.room, p, window, cx);
         div()
             .mt(px(4.))
-            .flex()
-            .flex_col()
+            .col()
             .gap(px(10.))
             .child(fig)
             .when(s.left > 0, |d| {
@@ -325,9 +317,7 @@ impl DetailsView {
             .px(px(8.))
             .h(theme::fs(30.))
             .rounded(theme::r(6.))
-            .flex()
-            .items_center()
-            .gap(px(8.))
+            .row(8.)
             .text_size(theme::fs(12.5))
             .cursor_pointer()
             .key_stop()
@@ -338,7 +328,7 @@ impl DetailsView {
                 16.,
                 if t.error.is_some() { p.red } else { p.text_2 },
             )))
-            .child(div().flex_1().min_w_0().truncate().text_color(p.text).child(t.name.clone()))
+            .child(div().rest().truncate().text_color(p.text).child(t.name.clone()))
             .child(
                 div()
                     .flex_shrink_0()
@@ -415,9 +405,7 @@ impl DetailsView {
             .pt(px(10.))
             .pb(px(14.))
             .px(px(16.))
-            .flex()
-            .items_center()
-            .gap(px(6.))
+            .row(6.)
             .border_t_1()
             .border_color(p.line)
             .children(rounds)

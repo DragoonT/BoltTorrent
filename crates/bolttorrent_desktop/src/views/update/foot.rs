@@ -8,6 +8,7 @@ use gpui_kit::{
     prelude::FluentBuilder as _, px, relative,
 };
 
+use crate::theme::Words as _;
 use crate::{
     api::{UpdateMode, UpdatePhase, UpdatePlace},
     format::{bytes, percent},
@@ -265,13 +266,9 @@ impl NewsView {
 
         let line = div()
             .debug_selector(|| "news-line".into())
-            .flex_1()
-            .min_w_0()
-            .flex()
-            .items_center()
-            .gap(px(8.))
-            .text_size(theme::fs(12.5))
-            .line_height(theme::fs(17.))
+            .rest()
+            .row(8.)
+            .text(12.5, 17.)
             .text_color(if bad { p.text } else { p.text_2 })
             .when(bad, |d| d.child(theme::svg_icon_as("triangle-alert", 16., p.amber, true)))
             .child(div().min_w_0().child(words));
@@ -301,11 +298,8 @@ fn filling(part: f32, wide: f32, p: &Palette) -> AnyElement {
         .min_w(px(wide))
         .rounded(r)
         .bg(p.raise_2)
-        .flex()
-        .items_center()
-        .justify_center()
-        .text_size(theme::fs(13.))
-        .line_height(theme::fs(13.))
+        .middle()
+        .text(13., 13.)
         .font_weight(FontWeight::SEMIBOLD)
         .font_features(theme::tnum())
         .text_color(p.text)

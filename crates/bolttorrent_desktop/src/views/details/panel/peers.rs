@@ -1,6 +1,7 @@
 //! «Пиры» of the panel.
 
 use super::*;
+use crate::theme::Words as _;
 
 /// The address of a peer without its port, which tells nobody anything (the hint has it): whole
 /// where the host's name was cut. An I2P peer goes by the short form of its name.
@@ -55,7 +56,7 @@ impl DetailsView {
         p: &Palette,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let body = div().px(px(16.)).pt(px(12.)).pb(px(16.)).flex().flex_col();
+        let body = div().px(px(16.)).pt(px(12.)).pb(px(16.)).col();
         let Some(rows) = &self.peers else {
             return body
                 .child(ui::note(L("Loading peers…", "Загружаем пиров…"), p).mt_0())
@@ -137,10 +138,10 @@ impl DetailsView {
         let th = |s: &str, w: Option<f32>| {
             div()
                 .when_some(w, |d, w| d.w(px(w)).flex_shrink_0().flex().justify_end())
-                .when(w.is_none(), |d| d.flex_1().min_w_0())
+                .when(w.is_none(), |d| d.rest())
                 .child(s.to_owned())
         };
-        let table = div().flex().flex_col().child(
+        let table = div().col().child(
             div()
                 .flex()
                 .gap(px(8.))
@@ -179,11 +180,9 @@ impl DetailsView {
                 (x.up_bps, x.uploaded_bytes)
             };
             let first = div()
-                .flex()
-                .items_center()
-                .gap(px(8.))
+                .row(8.)
                 .font_features(theme::tnum())
-                .child(who.flex_1().min_w_0())
+                .child(who.rest())
                 .child(
                     div()
                         .w(px(has_w))
@@ -238,9 +237,7 @@ impl DetailsView {
                     .tooltip(ui::tip(super::super::peer_extra::country_tip(c)))
             });
             let second = div()
-                .flex()
-                .items_center()
-                .gap(px(4.))
+                .row(4.)
                 .text_size(theme::fs(11.))
                 .text_color(p.text_3)
                 .font_features(theme::tnum())
@@ -250,8 +247,7 @@ impl DetailsView {
                     div()
                         .id(SharedString::from(format!("panel-addr-{i}")))
                         .debug_selector(move || format!("panel-addr-{i}"))
-                        .flex_1()
-                        .min_w_0()
+                        .rest()
                         .truncate()
                         .font_family(theme::font_mono())
                         .child(shown_address(&x))
@@ -282,11 +278,9 @@ impl DetailsView {
                 .py(px(6.))
                 .border_b_1()
                 .border_color(p.line)
-                .text_size(theme::fs(12.5))
-                .line_height(theme::fs(16.))
+                .text(12.5, 16.)
                 .when(!live, |d| d.opacity(0.6))
-                .flex()
-                .flex_col()
+                .col()
                 .gap(px(1.))
                 .child(first)
                 .child(second)

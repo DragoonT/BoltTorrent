@@ -19,7 +19,7 @@ use crate::{
     format::ago,
     i18n::{L, Lf},
     model::{AppModel, LikeFrom, NewFeed, ToastAction, ToastTone},
-    theme::{self, KeyStop as _, Palette, glyph},
+    theme::{self, KeyStop as _, Words as _, Palette, glyph},
     views::{
         dialogs::{Btn, Size, btn, glyph_el, scroll_thumb, wait},
         popup::{self, Item},
@@ -768,15 +768,11 @@ impl RssView {
             .flex_shrink_0()
             .h(px(32.))
             .mb(px(8.))
-            .flex()
-            .items_center()
-            .gap(px(8.))
+            .row(8.)
             .child(
                 div()
-                    .flex_1()
-                    .min_w_0()
-                    .text_size(theme::fs(12.))
-                    .line_height(theme::fs(16.))
+                    .rest()
+                    .text(12., 16.)
                     .text_color(p.text_3)
                     .child(L(
                         "Rules download new items by themselves while BoltTorrent runs. The first that fits takes the item.",
@@ -802,8 +798,7 @@ impl RssView {
             .flex_1()
             .min_h_0()
             .overflow_y_scroll()
-            .flex()
-            .flex_col()
+            .col()
             .border_t_1()
             .border_color(p.line);
         for (i, r) in rules.iter().enumerate() {
@@ -812,8 +807,7 @@ impl RssView {
         div()
             .flex_1()
             .min_h_0()
-            .flex()
-            .flex_col()
+            .col()
             .children(self.stopped_note(p, cx))
             .children(asked)
             .child(head)
@@ -822,8 +816,7 @@ impl RssView {
                     .relative()
                     .flex_1()
                     .min_h_0()
-                    .flex()
-                    .flex_col()
+                    .col()
                     .child(list)
                     .children(scroll_thumb(&self.rules_scroll, p.line_2)),
             )
@@ -851,9 +844,7 @@ impl RssView {
             .id(("rr-item", i))
             .debug_selector(move || format!("rr-item-{i}"))
             .flex_shrink_0()
-            .flex()
-            .items_center()
-            .gap(px(14.))
+            .row(14.)
             .px(px(10.))
             .py(px(8.))
             .border_b_1()
@@ -888,15 +879,12 @@ impl RssView {
             )
             .child(
                 div()
-                    .flex_1()
-                    .min_w_0()
-                    .flex()
-                    .flex_col()
+                    .rest()
+                    .col()
                     .child(
                         div()
                             .truncate()
-                            .text_size(theme::fs(13.))
-                            .line_height(theme::fs(18.))
+                            .text(13., 18.)
                             .font_weight(FontWeight::SEMIBOLD)
                             .text_color(if on { p.text } else { p.text_3 })
                             .child(name),
@@ -904,8 +892,7 @@ impl RssView {
                     .child(
                         div()
                             .truncate()
-                            .text_size(theme::fs(12.))
-                            .line_height(theme::fs(16.))
+                            .text(12., 16.)
                             .text_color(if broken { p.amber } else { p.text_3 })
                             .child(line),
                     ),
@@ -1020,8 +1007,7 @@ pub(super) fn note(color: gpui_kit::Hsla, g: char, text: impl Into<SharedString>
         .mb(px(10.))
         .rounded(theme::r(8.))
         .bg(color.opacity(0.12))
-        .text_size(theme::fs(12.))
-        .line_height(theme::fs(17.))
+        .text(12., 17.)
         .text_color(color)
         .child(glyph_el(g, 16.))
         .child(div().flex_1().min_w(px(200.)).text_color(p.text).child(text.into()))

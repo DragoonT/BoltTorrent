@@ -13,6 +13,7 @@ use gpui_kit::{
     SharedString, StatefulInteractiveElement as _, Styled as _, div, prelude::FluentBuilder as _, px,
 };
 
+use crate::theme::Words as _;
 use crate::{
     api::Kind,
     i18n::L,
@@ -175,8 +176,7 @@ pub fn render(model: &Entity<AppModel>, kind: Kind, width: f32, p: &Palette) -> 
         body = body.child(way.debug_selector(move || w.id.to_owned()));
     }
     div()
-        .id("cl-ways")
-        .debug_selector(|| "cl-ways".to_owned())
+        .named("cl-ways")
         .size_full()
         .overflow_y_scroll()
         .child(body)
@@ -203,8 +203,7 @@ fn title(w: &Way, size: f32, p: &Palette) -> Div {
 
 fn words(w: &Way, p: &Palette) -> Div {
     div()
-        .text_size(theme::fs(11.5))
-        .line_height(theme::fs(16.))
+        .text(11.5, 16.)
         .text_color(p.text_2)
         .child(w.text)
 }
@@ -213,10 +212,8 @@ fn words(w: &Way, p: &Palette) -> Div {
 fn card(w: &Way, p: &Palette) -> gpui_kit::Stateful<Div> {
     div()
         .id(w.id)
-        .flex_1()
-        .min_w_0()
-        .flex()
-        .flex_col()
+        .rest()
+        .col()
         .gap(px(6.))
         .p(px(14.))
         .rounded(theme::r(12.))
@@ -239,18 +236,14 @@ fn row(
     let (under, beside) = if tight { (button, None) } else { (None, button) };
     div()
         .id(w.id)
-        .flex()
-        .items_center()
-        .gap(px(12.))
+        .row(12.)
         .py(px(5.))
         .when(ruled, |d| d.border_t_1().border_color(p.line))
         .child(theme::svg_icon(w.icon, 20., p.blue))
         .child(
             div()
-                .flex_1()
-                .min_w_0()
-                .flex()
-                .flex_col()
+                .rest()
+                .col()
                 .child(title(w, 12.5, p))
                 .child(words(w, p))
                 .children(under.map(|b| div().pt(px(5.)).pb(px(3.)).flex().child(b))),

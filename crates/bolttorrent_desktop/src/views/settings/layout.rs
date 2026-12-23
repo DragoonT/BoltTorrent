@@ -16,6 +16,7 @@ use gpui_kit::{
 };
 
 use super::{Key, SettingsView, ui};
+use crate::theme::Words as _;
 use crate::{
     api::{AppSettings, Kind},
     i18n::{L, Lf},
@@ -86,9 +87,7 @@ fn mini(
         .flex_shrink_0()
         .size(px(28.))
         .rounded(theme::r(6.))
-        .flex()
-        .items_center()
-        .justify_center()
+        .middle()
         .text_color(if enabled {
             p.text_2
         } else {
@@ -116,8 +115,7 @@ fn tile_net(t: Tile) -> &'static str {
 /// The frame of an ordered list in a wide row: lines under one another with hairlines.
 fn list_box(p: &Palette) -> Div {
     div()
-        .flex()
-        .flex_col()
+        .col()
         .rounded(theme::r(8.))
         .border_1()
         .border_color(p.line)
@@ -128,9 +126,7 @@ fn list_box(p: &Palette) -> Div {
 /// One line of a list; `last` has no hairline under it.
 fn list_line(last: bool, p: &Palette) -> Div {
     div()
-        .flex()
-        .items_center()
-        .gap(px(8.))
+        .row(8.)
         .min_h(px(40.))
         .pt(px(4.))
         .pb(px(4.))
@@ -142,19 +138,15 @@ fn list_line(last: bool, p: &Palette) -> Div {
 /// The name of a line (cut with an ellipsis) and optional quiet words, in a column after it.
 fn line_text(name: &'static str, line: Option<SharedString>, p: &Palette) -> Div {
     div()
-        .flex_1()
-        .min_w_0()
-        .flex()
-        .items_center()
-        .gap(px(12.))
+        .rest()
+        .row(12.)
         .child(
             div()
                 // In a Mac's smallest window the name gives room to the line.
                 .when(line.is_some(), |d| d.w(px(200. * ui::text_scale())).flex_shrink(1.))
                 .min_w_0()
                 .truncate()
-                .text_size(theme::fs(13.))
-                .line_height(theme::fs(18.))
+                .text(13., 18.)
                 .font_weight(FontWeight::MEDIUM)
                 .text_color(p.text)
                 .child(name),
@@ -166,8 +158,7 @@ fn line_text(name: &'static str, line: Option<SharedString>, p: &Palette) -> Div
                     .min_w(px(100. * ui::text_scale()))
                     .line_clamp(2)
                     .text_ellipsis()
-                    .text_size(theme::fs(12.5))
-                    .line_height(theme::fs(18.))
+                    .text(12.5, 18.)
                     .text_color(p.text_2)
                     .child(s),
             )
@@ -252,9 +243,7 @@ impl SettingsView {
             .h(px(28.))
             .ml(px(-6.))
             .rounded(theme::r(5.))
-            .flex()
-            .items_center()
-            .justify_center()
+            .middle()
             .text_color(p.text_3)
             .cursor_grab()
             .hover(move |s| s.text_color(hover))
@@ -448,8 +437,7 @@ impl SettingsView {
                 .child(name_box)
                 .child(
                     div()
-                        .flex_1()
-                        .min_w_0()
+                        .rest()
                         .line_clamp(2)
                         .text_ellipsis()
                         .text_size(theme::fs(12.5))
@@ -1082,8 +1070,7 @@ impl SettingsView {
             (tablo, classic)
         };
         div()
-            .flex()
-            .flex_col()
+            .col()
             .child(tabs.build(p))
             .child(first.build(p))
             .child(windows.build(p))

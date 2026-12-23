@@ -1,6 +1,7 @@
 //! Switches, choices, buttons, and the boxes of numbers, texts and folders.
 
 use super::*;
+use crate::theme::Words as _;
 
 /// Animated 38×22 pill toggle switch keyed by `id`: slides smoothly over `motion::TOGGLE`
 /// (160ms ease-out) and jumps under reduced motion.
@@ -76,12 +77,9 @@ pub fn chip(
         .min_w(px(42.))
         .px(px(10.))
         .rounded(theme::r(13.))
-        .flex()
-        .items_center()
-        .justify_center()
+        .middle()
         .border_1()
-        .text_size(theme::fs(12.))
-        .line_height(theme::fs(12.))
+        .text(12., 12.)
         .font_weight(FontWeight::MEDIUM)
         .cursor_pointer()
         .key_stop()
@@ -104,8 +102,7 @@ pub fn cs(text: impl Into<SharedString>, lead: bool, p: &Palette) -> Div {
     div()
         .mt(px(if lead { 4. } else { 8. }))
         .when(lead, |this| this.mb(px(4.)))
-        .text_size(theme::fs(12.))
-        .line_height(theme::fs(17.))
+        .text(12., 17.)
         .text_color(p.text_3)
         .child(text.into())
 }
@@ -115,8 +112,7 @@ pub fn none(text: impl Into<SharedString>, p: &Palette) -> Div {
     div()
         .px(px(12.))
         .py(px(10.))
-        .text_size(theme::fs(12.))
-        .line_height(theme::fs(16.))
+        .text(12., 16.)
         .text_color(p.text_3)
         .child(text.into())
 }
@@ -126,18 +122,15 @@ pub fn empty(g: char, text: impl Into<SharedString>, p: &Palette) -> Div {
     div()
         .mt(px(12.))
         .p(px(14.))
-        .flex()
-        .items_center()
-        .gap(px(10.))
+        .row(10.)
         .border_1()
         .border_dashed()
         .border_color(p.line_2)
         .rounded(theme::r(10.))
-        .text_size(theme::fs(13.))
-        .line_height(theme::fs(18.))
+        .text(13., 18.)
         .text_color(p.text_2)
         .child(theme::icon(g, 16., p.k))
-        .child(div().flex_1().min_w_0().child(text.into()))
+        .child(div().rest().child(text.into()))
 }
 
 /// Keys as rounded `<kbd>` keycaps: "Ctrl+Shift+O" is one chord, ", " separates keys that do
@@ -155,7 +148,7 @@ pub fn kbd_chord(keys: &str, p: &Palette) -> Div {
                     .child(","),
             );
         }
-        let mut g_div = div().flex().items_center().gap(px(4.));
+        let mut g_div = div().row(4.);
         for (ai, alt) in group.split(" / ").enumerate() {
             if ai > 0 {
                 g_div = g_div.child(
@@ -165,7 +158,7 @@ pub fn kbd_chord(keys: &str, p: &Palette) -> Div {
                         .child("/"),
                 );
             }
-            let mut chord = div().flex().items_center().gap(px(3.));
+            let mut chord = div().row(3.);
             for (ki, key) in alt.trim().split('+').enumerate() {
                 if ki > 0 {
                     chord = chord.child(
@@ -191,8 +184,7 @@ pub fn kbd_chord(keys: &str, p: &Palette) -> Div {
                             inset: false,
                         }])
                         .font_family(theme::font_mono())
-                        .text_size(theme::fs(11.))
-                        .line_height(theme::fs(13.))
+                        .text(11., 13.)
                         .font_weight(FontWeight::SEMIBOLD)
                         .text_color(p.text)
                         .child(key.trim().to_owned()),
@@ -212,9 +204,7 @@ pub fn check_square(on: bool, p: &Palette) -> Div {
         .flex_shrink_0()
         .size(px(18.))
         .rounded(theme::r(5.))
-        .flex()
-        .items_center()
-        .justify_center()
+        .middle()
         .map(|d| {
             if on {
                 d.bg(p.k).child(theme::svg_icon("check", 12., p.k_ink))
@@ -264,19 +254,15 @@ pub fn segment(
     let hover = p.text;
     let id: SharedString = id.into();
     div()
-        .id(id.clone())
-        .debug_selector(move || id.to_string())
+        .named(id.clone())
         .flex_shrink_0()
         .min_h(px(26.))
         .py(px(4.))
         .px(px(11.))
-        .flex()
-        .items_center()
-        .justify_center()
+        .middle()
         .rounded(theme::r(6.))
         .whitespace_nowrap()
-        .text_size(theme::fs(12.5))
-        .line_height(theme::fs(17.))
+        .text(12.5, 17.)
         .font_weight(FontWeight::MEDIUM)
         .map(|d| {
             if on {
@@ -329,21 +315,17 @@ pub fn button_if(
     let press = crate::views::dialogs::press_shade(bg, hover, p);
     let id: SharedString = id.into();
     div()
-        .id(id.clone())
-        .debug_selector(|| id.to_string())
+        .named(id.clone())
         .flex_shrink_0()
         .h(px(30.))
         .px(px(12.))
-        .flex()
-        .items_center()
-        .gap(px(7.))
+        .row(7.)
         .rounded(theme::r(7.))
         .bg(bg)
         .border_1()
         .border_color(p.line_2)
         .whitespace_nowrap()
-        .text_size(theme::fs(12.5))
-        .line_height(theme::fs(15.))
+        .text(12.5, 15.)
         .font_weight(FontWeight::MEDIUM)
         .text_color(p.text)
         .map(|d| {
@@ -370,14 +352,11 @@ pub fn x_btn(
     let (hover_bg, hover_fg) = (p.raise_2, p.text);
     let id: SharedString = id.into();
     div()
-        .id(id.clone())
-        .debug_selector(|| id.to_string())
+        .named(id.clone())
         .flex_shrink_0()
         .size(px(28.))
         .rounded(theme::r(6.))
-        .flex()
-        .items_center()
-        .justify_center()
+        .middle()
         .text_color(p.text_3)
         .cursor_pointer()
         .key_stop()
@@ -389,7 +368,7 @@ pub fn x_btn(
 /// The quiet icon buttons ([`x_btn`]) at the end of a row: the last icon, not the empty part of
 /// its button, ends on the line of the other rows' controls.
 pub fn acts() -> Div {
-    div().flex().items_center().gap(px(2.)).mr(px(-6.))
+    div().row(2.).mr(px(-6.))
 }
 
 /// A quiet icon button inside a field, at its right end: × that empties it, or open.
@@ -518,12 +497,9 @@ fn path_control(
     let whole = path.or(Some(empty).filter(|e| e.contains(['\\', '/'])));
     let value = div()
         .id(SharedString::from(format!("{id}-path")))
-        .flex_1()
-        .min_w_0()
+        .rest()
         .h(px(30.))
-        .flex()
-        .items_center()
-        .gap(px(8.))
+        .row(8.)
         .pl(px(10.))
         .pr(px(if tail.is_some() { 4. } else { 10. }))
         .rounded(theme::r(7.))
@@ -538,8 +514,7 @@ fn path_control(
         .child(
             div()
                 .id(SharedString::from(format!("{id}-path-text")))
-                .flex_1()
-                .min_w_0()
+                .rest()
                 .truncate()
                 .child(path.map_or_else(|| empty.to_owned(), str::to_owned))
                 .when_some(whole, |d, f| d.tooltip(tip(f.to_owned()))),
@@ -548,9 +523,7 @@ fn path_control(
     div()
         .flex_shrink_0()
         .w(px(PATH_W))
-        .flex()
-        .items_center()
-        .gap(px(6.))
+        .row(6.)
         .child(value)
         .child(
             button(SharedString::from(format!("{id}-pick")), None, pick, p)
@@ -607,9 +580,7 @@ pub fn num_box_saying(
         .min_w(px(140. * scale))
         .h(px(h))
         .px(px(10.))
-        .flex()
-        .items_center()
-        .gap(px(6.))
+        .row(6.)
         .rounded(theme::r(7.))
         .bg(field_bg(p))
         .border_1()
@@ -633,8 +604,7 @@ pub fn num_box_saying(
             div()
                 .flex_1()
                 .min_w(px(NUM_ROOM * scale))
-                .flex()
-                .flex_col()
+                .col()
                 .child(input)
                 // The placeholder again, unseen and no higher than nothing: the box takes its
                 // width.
@@ -726,7 +696,7 @@ pub fn text_box_inert(
             }
         })
         .child(
-            div().flex_1().min_w_0().child(
+            div().rest().child(
                 Input::new(state)
                     .appearance(false)
                     .bordered(false)

@@ -29,7 +29,7 @@ use crate::{
     format::{clock, local},
     i18n::{L, Lf, count},
     model::{DetailsTab, ToastTone},
-    theme::{self, KeyStop as _, Palette, glyph},
+    theme::{self, KeyStop as _, Words as _, Palette, glyph},
     views::{
         list::viewport::{Lines, line_key},
         tablo::text_width,
@@ -585,9 +585,7 @@ impl DetailsView {
                 // They go to the next line together: a peer's address then has the first to itself.
                 .child(
                     div()
-                        .flex()
-                        .items_center()
-                        .gap(px(6.))
+                        .row(6.)
                         .child(select)
                         .children(self.any_port(p, cx)),
                 )
@@ -607,8 +605,7 @@ impl DetailsView {
         of.ip()?;
         Some(
             div()
-                .id("log-any-port")
-                .debug_selector(|| "log-any-port".into())
+                .named("log-any-port")
                 .flex()
                 .flex_shrink_0()
                 .items_center()
@@ -702,8 +699,7 @@ impl DetailsView {
             self.scroll.scroll_to_bottom();
         }
         div()
-            .id("log-list")
-            .debug_selector(|| "log-list".into())
+            .named("log-list")
             .track_focus(&focus)
             .on_key_down(cx.listener(Self::log_key))
             .on_action(cx.listener(|this, _: &crate::app::CloseTop, window, cx| {
@@ -735,8 +731,7 @@ impl DetailsView {
         div()
             .px(px(16.))
             .pt(px(8.))
-            .flex()
-            .flex_col()
+            .col()
             .items_start()
             .gap(px(10.))
             .child(ui::note(text, p))
@@ -790,8 +785,7 @@ impl DetailsView {
             .gap(px(8.))
             .px(px(16.))
             .py(px(3.))
-            .text_size(theme::fs(12.5))
-            .line_height(theme::fs(18.))
+            .text(12.5, 18.)
             .map(|d| if on { d.bg(sel) } else { d.hover(move |s| s.bg(hover)) })
             .on_click(cx.listener(move |this, e: &ClickEvent, window, cx| {
                 let m = e.modifiers();
@@ -813,8 +807,7 @@ impl DetailsView {
             .child(div().pt(px(1.)).child(theme::svg_icon(icon(l), 16., ink)))
             .child(
                 div()
-                    .flex_1()
-                    .min_w_0()
+                    .rest()
                     .flex()
                     .flex_wrap()
                     .gap_x(px(8.))
@@ -974,8 +967,7 @@ fn peer_name(of: &OfPeer, p: &Palette) -> AnyElement {
     };
     let size = theme::fs(12.5);
     div()
-        .id("log-peer")
-        .debug_selector(|| "log-peer".into())
+        .named("log-peer")
         .flex_grow(1.)
         .flex_basis(px(104.))
         .min_w_0()

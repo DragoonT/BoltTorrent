@@ -22,6 +22,7 @@ use gpui_kit::{
     size,
 };
 
+use crate::theme::Words as _;
 use crate::{
     api::Award,
     model::AppModel,
@@ -342,9 +343,6 @@ impl Render for Stage {
                 }
             },
         )
-        .absolute()
-        .top_0()
-        .left_0()
-        .size_full()
+        .cover()
     }
 }

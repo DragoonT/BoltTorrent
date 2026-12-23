@@ -2,11 +2,10 @@
 //! timeouts, DHT bootstrap nodes, window refresh interval and shutdown wait. Groups of rows
 //! (`ui`); the log rows are in `access.rs` (`logs`) and `behaviour.rs` (`log_file`).
 
-use gpui_kit::{
-    Context, Div, Focusable as _, ParentElement as _, Styled as _, Window, div,
-};
+use gpui_kit::{Context, Div, Focusable as _, ParentElement as _, Window, div};
 
 use super::{Key, Num, SettingsView, behaviour, defaults, help::Term, ui};
+use crate::theme::Words as _;
 use crate::{
     api::{AppSettings, EngineSettings},
     i18n::{L, Lf},
@@ -182,8 +181,7 @@ impl SettingsView {
 
         // By how often people need them: the log first, the timeouts and DHT last.
         div()
-            .flex()
-            .flex_col()
+            .col()
             .child(log.build(p))
             .child(quitting.build(p))
             .child(checks.build(p))

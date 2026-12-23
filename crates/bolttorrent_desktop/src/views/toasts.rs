@@ -17,7 +17,7 @@
 //! place (`MOVE`, in and out). The stack is laid out by hand from each toast's measured height,
 //! so the moves are offsets and nothing jumps.
 
-use crate::theme::KeyStop as _;
+use crate::theme::{KeyStop as _, Words as _};
 use std::{cell::RefCell, collections::HashMap, rc::Rc, time::Duration};
 
 use gpui_kit::{
@@ -321,8 +321,7 @@ fn card(
         line.child(sign)
             .child(
                 div()
-                    .flex_1()
-                    .min_w_0()
+                    .rest()
                     .child(super::dialogs::rich(
                         &[(&t.message(), None), (&again, Some((p.text_3, FontWeight::MEDIUM)))],
                         p.text,
@@ -379,8 +378,7 @@ fn card(
                 )
         })
         .w(px(w))
-        .flex()
-        .flex_col()
+        .col()
         .gap(px(8.))
         .pl(px(14.))
         .pr(px(8.))
@@ -628,10 +626,7 @@ impl Render for ToastsView {
                 },
                 |_, _, _, _| {},
             )
-            .absolute()
-            .top_0()
-            .left_0()
-            .size_full();
+            .cover();
             let c = card(&t, left.get(&t.id).copied(), on && v > 0., spot.w, &p, cx)
                 .when(on && v > 0., |d| d.occlude())
                 .absolute();

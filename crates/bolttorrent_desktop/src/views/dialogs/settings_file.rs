@@ -15,6 +15,7 @@ use gpui_kit::{
 };
 
 use self::words::part_name;
+use crate::theme::Words as _;
 use crate::{
     api::{BackupDone, BackupLook, BackupPart, BackupParts, BackupTake},
     i18n::{L, Lf},
@@ -237,7 +238,7 @@ impl SettingsFileView {
 
     fn export_body(&mut self, p: &Palette, cx: &mut Context<Self>) -> Div {
         let n = self.model.read(cx).snap.as_deref().map_or(0, |s| s.torrents.len());
-        let mut list = div().flex().flex_col();
+        let mut list = div().col();
         for part in BackupPart::ALL {
             let on = self.parts.contains(&part);
             let text = words::part_holds(part, n);
@@ -258,8 +259,7 @@ impl SettingsFileView {
             cx.notify();
         }));
         div()
-            .flex()
-            .flex_col()
+            .col()
             .child(list)
             .child(rule(p))
             .child(passwords)
@@ -377,11 +377,10 @@ impl SettingsFileView {
     }
 
     fn import_body(&self, look: &BackupLook, p: &Palette, cx: &mut Context<Self>) -> Div {
-        let mut body = div().flex().flex_col().child(
+        let mut body = div().col().child(
             div()
                 .mb(px(6.))
-                .text_size(theme::fs(12.))
-                .line_height(theme::fs(17.))
+                .text(12., 17.)
                 .text_color(p.text_3)
                 .child(words::made(look)),
         );
@@ -456,19 +455,16 @@ impl SettingsFileView {
             return None;
         }
         let mut out = div()
-            .flex()
-            .flex_col()
+            .col()
             .child(caption(L("Folders not on this computer", "Папки, которых здесь нет"), p));
         for (i, (from, to)) in self.folders.iter().enumerate() {
             out = out.child(
                 div()
-                    .flex()
-                    .items_center()
-                    .gap(px(8.))
+                    .row(8.)
                     .mb(px(8.))
                     .text_size(theme::fs(13.))
                     .child(theme::icon(glyph::CHECK, 16., p.green))
-                    .child(div().flex_1().min_w_0().child(format!("{from} → {}", to.display())))
+                    .child(div().rest().child(format!("{from} → {}", to.display())))
                     .child(
                         icon_button(
                             SharedString::from(format!("sf-unmap-{i}")),
@@ -538,8 +534,7 @@ impl SettingsFileView {
             rows.truncate(CHANGES_SHOWN);
         }
         let mut list = div()
-            .flex()
-            .flex_col()
+            .col()
             .rounded(theme::r(8.))
             .border_1()
             .border_color(p.line)
@@ -564,15 +559,13 @@ impl SettingsFileView {
                     .px(px(12.))
                     .py(px(6.))
                     .when(i > 0, |d| d.border_t_1().border_color(p.line))
-                    .text_size(theme::fs(13.))
-                    .line_height(theme::fs(18.))
-                    .child(div().flex_1().min_w_0().text_color(p.text_2).child(names::name(&c.key)))
+                    .text(13., 18.)
+                    .child(div().rest().text_color(p.text_2).child(names::name(&c.key)))
                     .child(div().w(px(250.)).flex_shrink_0().child(values)),
             );
         }
         let mut out = div()
-            .flex()
-            .flex_col()
+            .col()
             .child(caption(L("Settings that will change", "Какие настройки изменятся"), p))
             .child(list);
         if some_only || self.all_changes {
@@ -596,7 +589,7 @@ impl SettingsFileView {
     }
 
     fn done_body(&self, done: &BackupDone, p: &Palette, cx: &mut Context<Self>) -> Div {
-        let mut body = div().flex().flex_col();
+        let mut body = div().col();
         for (bad, text) in words::outcome(done) {
             body = body.child(line(bad, text, p));
         }
@@ -664,20 +657,17 @@ fn tick(
 ) -> gpui_kit::Stateful<Div> {
     let text: SharedString = text.into();
     let label = div()
-        .flex()
-        .flex_col()
+        .col()
         .child(
             div()
-                .text_size(theme::fs(14.))
-                .line_height(theme::fs(19.))
+                .text(14., 19.)
                 .text_color(p.text)
                 .child(title),
         )
         .when(!text.is_empty(), |d| {
             d.child(
                 div()
-                    .text_size(theme::fs(12.))
-                    .line_height(theme::fs(16.))
+                    .text(12., 16.)
                     .text_color(p.text_2)
                     .child(text),
             )
@@ -708,8 +698,7 @@ fn tick_line(
         )
         .child(
             div()
-                .flex_1()
-                .min_w_0()
+                .rest()
                 .text_size(theme::fs(13.))
                 .text_color(if quiet { p.text_3 } else { p.text_2 })
                 .child(text.into()),
@@ -726,8 +715,7 @@ fn caption(text: &'static str, p: &Palette) -> Div {
     div()
         .mt(px(16.))
         .mb(px(8.))
-        .text_size(theme::fs(13.))
-        .line_height(theme::fs(18.))
+        .text(13., 18.)
         .font_weight(FontWeight::SEMIBOLD)
         .text_color(p.text)
         .child(text)
@@ -739,14 +727,13 @@ fn line(warn: bool, text: String, p: &Palette) -> Div {
         .flex()
         .gap(px(10.))
         .mb(px(6.))
-        .text_size(theme::fs(13.))
-        .line_height(theme::fs(18.))
+        .text(13., 18.)
         .child(div().flex_shrink_0().mt(px(1.)).child(if warn {
             theme::icon(glyph::WARNING, 16., p.amber)
         } else {
             theme::icon(glyph::INFO, 16., p.text_3)
         }))
-        .child(div().flex_1().min_w_0().text_color(if warn { p.text } else { p.text_2 }).child(text))
+        .child(div().rest().text_color(if warn { p.text } else { p.text_2 }).child(text))
 }
 
 fn show_file(file: String) -> ToastAction {
@@ -881,10 +868,7 @@ impl Render for SettingsFileView {
             Rc::new(|this: &mut Self, window, cx| this.close(window, cx)),
         );
         div()
-            .absolute()
-            .top_0()
-            .left_0()
-            .size_full()
+            .cover()
             .when(open, |d| {
                 d.on_action(cx.listener(|this, _: &enter::PressMain, _, cx| this.press_main(cx)))
             })

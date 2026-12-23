@@ -12,6 +12,7 @@ use gpui_kit::{
     div, fill, point, prelude::FluentBuilder as _, px, size,
 };
 
+use crate::theme::Words as _;
 use crate::{
     api::{ChartSpan, History},
     format::speed,
@@ -243,9 +244,7 @@ pub fn draw<V: 'static>(
             .whitespace_nowrap()
             .child(
                 div()
-                    .flex()
-                    .items_center()
-                    .gap(px(4.))
+                    .row(4.)
                     .text_size(theme::fs(big))
                     .child(theme::svg_icon(icon, 12., fill))
                     .when(names, |d| d.child(div().pr(px(3.)).text_color(p.text_2).child(name)))
@@ -278,8 +277,7 @@ pub fn draw<V: 'static>(
     .size_full();
     let plot = format!("{id}-plot");
     div()
-        .flex()
-        .flex_col()
+        .col()
         .font_features(theme::tnum())
         .child(over)
         .child(

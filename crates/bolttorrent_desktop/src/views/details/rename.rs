@@ -10,6 +10,7 @@ use gpui_kit::{
     Subscription, WeakEntity, Window, div, px,
 };
 
+use crate::theme::Words as _;
 use crate::{i18n::{L, Lf}, present::engine_text, theme::Palette, theme::glyph};
 
 use super::{DetailsView, ui};
@@ -160,10 +161,8 @@ impl DetailsView {
         Some(
             div()
                 .id("ft-rename")
-                .flex_1()
-                .min_w_0()
-                .flex()
-                .flex_col()
+                .rest()
+                .col()
                 .gap(px(2.))
                 .py(px(2.))
                 // Esc drops the new name here, not the whole panel.

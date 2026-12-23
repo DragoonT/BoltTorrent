@@ -4,7 +4,7 @@
 
 use gpui_kit::{
     Context, Div, InteractiveElement as _, ParentElement as _, SharedString,
-    StatefulInteractiveElement as _, Styled as _, Window, div,
+    StatefulInteractiveElement as _, Window, div,
 };
 
 use super::{
@@ -14,6 +14,7 @@ use super::{
     help::Term,
     ui,
 };
+use crate::theme::Words as _;
 use crate::{
     api::{AppSettings, EngineSettings, ShareAction},
     i18n::L,
@@ -141,8 +142,7 @@ impl SettingsView {
             .rows(out);
 
         div()
-            .flex()
-            .flex_col()
+            .col()
             .child(queue.build(p))
             .child(stopping.build(p))
             .child(seeding.build(p))

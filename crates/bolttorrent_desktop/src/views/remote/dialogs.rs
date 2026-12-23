@@ -10,6 +10,7 @@ use gpui_kit::{
     prelude::FluentBuilder as _, px,
 };
 
+use crate::theme::Words as _;
 use crate::{
     api::{RemoteAct, RemoteCategory, RemoteServerAct, RemoteTorrent},
     i18n::{L, Lf},
@@ -207,7 +208,7 @@ impl RemoteScreen {
 
     fn render_remove(&self, list: &List, files: bool, at: At, p: &Palette, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let server = self.server().map(|s| quoted(&s.name)).unwrap_or_default();
-        let mut names = div().flex().flex_col().gap(px(2.));
+        let mut names = div().col().gap(px(2.));
         for t in list.iter().take(5) {
             names = names.child(div().truncate().text_color(p.text).child(t.name.clone()));
         }
@@ -216,8 +217,7 @@ impl RemoteScreen {
             names = names.child(div().text_color(p.text_3).child(Lf!("and {more} more", "и ещё {more}")));
         }
         let body = div()
-            .flex()
-            .flex_col()
+            .col()
             .gap(px(14.))
             .pb(px(12.))
             .text_size(theme::fs(13.))
@@ -290,8 +290,7 @@ impl RemoteScreen {
         let half = || div().flex_1().min_w(px(150.));
         let (bad_down, bad_up) = (bad(&b.down), bad(&b.up));
         let body = div()
-            .flex()
-            .flex_col()
+            .col()
             .pb(px(12.))
             .child(
                 div()
@@ -332,8 +331,7 @@ impl RemoteScreen {
         let name = b.fresh.read(cx).value().trim().to_owned();
         let bad = !name.is_empty() && !category_ok(&name);
         let body = div()
-            .flex()
-            .flex_col()
+            .col()
             .pb(px(12.))
             .child(field(L("Name", "Название"), text_box(&b.fresh, bad, false, window, cx, p), p))
             .when(bad, |d| {
@@ -367,7 +365,7 @@ impl RemoteScreen {
 
     fn render_tags(&self, ask: &Ask, list: &List, at: At, p: &Palette, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let Some(b) = &self.boxes else { return div().into_any_element() };
-        let body = div().flex().flex_col().pb(px(12.)).child(field(
+        let body = div().col().pb(px(12.)).child(field(
             L("Tags, separated by commas", "Метки через запятую"),
             text_box(&b.fresh, false, false, window, cx, p),
             p,

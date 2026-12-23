@@ -1,6 +1,7 @@
 //! The window's look, its themes and its accent.
 
 use super::*;
+use crate::theme::Words as _;
 
 /// The title of a font slot's row.
 pub(super) fn slot_title(slot: FontSlot) -> &'static str {
@@ -48,9 +49,7 @@ fn check_badge(p: &Palette) -> Div {
         .size(px(18.))
         .rounded_full()
         .bg(p.k)
-        .flex()
-        .items_center()
-        .justify_center()
+        .middle()
         .child(theme::icon(glyph::CHECK, 12., p.k_ink))
 }
 
@@ -180,12 +179,9 @@ impl SettingsView {
                 div()
                     .id(SharedString::from(format!("set-look-tile-{}", l.as_str())))
                     .relative()
-                    .flex_1()
-                    .min_w_0()
+                    .rest()
                     .p(px(10.))
-                    .flex()
-                    .items_center()
-                    .gap(px(14.))
+                    .row(14.)
                     .rounded(theme::r(12.))
                     .bg(if on { theme::picked_bg(p) } else { p.raise })
                     .border_1()
@@ -198,16 +194,13 @@ impl SettingsView {
                     .child(look_pic(l, &q))
                     .child(
                         div()
-                            .flex_1()
-                            .min_w_0()
-                            .flex()
-                            .flex_col()
+                            .rest()
+                            .col()
                             .child(
                                 // Beside the check.
                                 div()
                                     .pr(px(22.))
-                                    .text_size(theme::fs(13.5))
-                                    .line_height(theme::fs(19.))
+                                    .text(13.5, 19.)
                                     .font_weight(FontWeight::SEMIBOLD)
                                     .text_color(p.text)
                                     .child(look_name(l)),
@@ -215,8 +208,7 @@ impl SettingsView {
                             .child(
                                 div()
                                     .mt(px(3.))
-                                    .text_size(theme::fs(12.))
-                                    .line_height(theme::fs(16.))
+                                    .text(12., 16.)
                                     .text_color(if on { p.text_2 } else { p.text_3 })
                                     .child(line),
                             ),
@@ -298,7 +290,7 @@ impl SettingsView {
         p: &Palette,
         cx: &mut Context<Self>,
     ) -> Div {
-        let mut out = div().flex().flex_col();
+        let mut out = div().col();
         for dark in [true, false] {
             let title = if dark {
                 L("Dark", "Тёмные")
@@ -311,11 +303,8 @@ impl SettingsView {
                 .mt(px(if dark { 0. } else { 14. }))
                 .mb(px(8.))
                 .min_h(px(PILL_H))
-                .flex()
-                .items_center()
-                .gap(px(8.))
-                .text_size(theme::fs(12.))
-                .line_height(theme::fs(16.))
+                .row(8.)
+                .text(12., 16.)
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_color(p.text_2)
                 .child(title)
@@ -329,7 +318,7 @@ impl SettingsView {
                 n += 1;
             }
             for _ in n..4 {
-                grid = grid.child(div().flex_1().min_w_0());
+                grid = grid.child(div().rest());
             }
             out = out.child(head).child(grid);
         }
@@ -365,8 +354,7 @@ impl SettingsView {
             .h(px(36.))
             .py(px(6.))
             .px(px(8.))
-            .flex()
-            .flex_col()
+            .col()
             .gap(px(4.))
             .rounded(theme::r(6.))
             .bg(q.bg_2)
@@ -425,10 +413,8 @@ impl SettingsView {
         div()
             .id(SharedString::from(format!("set-preset-{key}")))
             .relative()
-            .flex_1()
-            .min_w_0()
-            .flex()
-            .flex_col()
+            .rest()
+            .col()
             .overflow_hidden()
             .rounded(theme::r(10.))
             .bg(ground)
@@ -442,16 +428,12 @@ impl SettingsView {
                 div()
                     .px(px(7.))
                     .h(px((f32::from(theme::fs(16.)) + 15.).max(31.)))
-                    .flex()
-                    .items_center()
-                    .gap(px(4.))
+                    .row(4.)
                     .child(
                         div()
-                            .flex_1()
-                            .min_w_0()
+                            .rest()
                             .truncate()
-                            .text_size(theme::fs(12.))
-                            .line_height(theme::fs(16.))
+                            .text(12., 16.)
                             // One weight: the picked tile is told by its ground and check.
                             .font_weight(FontWeight::MEDIUM)
                             .text_color(if on { p.text } else { p.text_2 })
@@ -531,9 +513,7 @@ impl SettingsView {
                 .border_1()
                 .border_color(if own_on { theme::picked_bg(p) } else { p.line_2 })
                 .when(own_on, |d| d.bg(theme::picked_bg(p)))
-                .flex()
-                .items_center()
-                .gap(px(7.))
+                .row(7.)
                 .cursor_pointer()
                 .key_stop()
                 .when(!own_on, |d| d.hover(move |s| s.bg(hover)).active(move |s| s.bg(press)))
@@ -590,9 +570,7 @@ impl SettingsView {
                             .bg(c)
                             .border_1()
                             .border_color(gpui_kit::black().opacity(0.14))
-                            .flex()
-                            .items_center()
-                            .justify_center()
+                            .middle()
                             .when(on, |d| d.child(theme::svg_icon("check", 16., theme::ink_for(c)))),
                     )
                     .tooltip(tip(L(en, ru)))
@@ -624,9 +602,7 @@ impl SettingsView {
             .w(px(150. * ui::text_scale()))
             .h(px(field_h))
             .px(px(10.))
-            .flex()
-            .items_center()
-            .gap(px(8.))
+            .row(8.)
             .rounded(theme::r(7.))
             .bg(ui::field_bg(p))
             .border_1()
@@ -656,7 +632,7 @@ impl SettingsView {
                     }),
             )
             .child(
-                div().flex_1().min_w_0().child(
+                div().rest().child(
                     Input::new(&hex)
                         .appearance(false)
                         .bordered(false)
@@ -687,7 +663,7 @@ impl SettingsView {
                 ),
             })
         };
-        div().flex().flex_col().child(row).child(
+        div().col().child(row).child(
             div()
                 .mt(px(12.))
                 .flex()
@@ -696,9 +672,7 @@ impl SettingsView {
                 .gap(px(14.))
                 .child(
                     div()
-                        .flex()
-                        .items_center()
-                        .gap(px(10.))
+                        .row(10.)
                         .child(
                             div()
                                 .text_size(theme::fs(12.5))
@@ -711,8 +685,7 @@ impl SettingsView {
                 .child(
                     line.flex_1()
                         .min_w(px(200.))
-                        .text_size(theme::fs(12.))
-                        .line_height(theme::fs(16.8)),
+                        .text(12., 16.8),
                 ),
         )
     }

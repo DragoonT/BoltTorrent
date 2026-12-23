@@ -22,7 +22,7 @@ use gpui_kit::{
     prelude::FluentBuilder as _, px, size,
 };
 
-use crate::theme::{KeyStop as _, TextFont as _};
+use crate::theme::{KeyStop as _, Words as _, TextFont as _};
 use crate::{
     brand,
     chrome::{self, Corners as _},
@@ -373,9 +373,7 @@ pub fn button(id: &'static str, panel: Panel, p: &Palette) -> gpui_kit::Stateful
         .flex_shrink_0()
         .size(px(26.))
         .rounded(theme::r(6.))
-        .flex()
-        .items_center()
-        .justify_center()
+        .middle()
         .text_color(p.text_3)
         .cursor_pointer()
         .key_stop()
@@ -562,9 +560,7 @@ impl PopView {
         let mut strip = div()
             .flex_shrink_0()
             .h(px(classic::STRIP_H))
-            .flex()
-            .items_center()
-            .gap(px(2.))
+            .row(2.)
             .px(px(10.))
             .border_b_1()
             .border_color(p.line);
@@ -580,9 +576,7 @@ impl PopView {
                     .h(px(28.))
                     .px(px(if icon_only { 7. } else { 11. }))
                     .rounded(theme::r(7.))
-                    .flex()
-                    .items_center()
-                    .gap(px(6.))
+                    .row(6.)
                     .whitespace_nowrap()
                     .cursor_pointer()
                     .border_1()
@@ -648,9 +642,7 @@ impl Render for PopView {
             .px(px(10.))
             .mr(px(6.))
             .rounded(theme::r(7.))
-            .flex()
-            .items_center()
-            .gap(px(6.))
+            .row(6.)
             .text_size(theme::fs(12.))
             .text_color(p.text_2)
             .cursor_pointer()
@@ -678,12 +670,9 @@ impl Render for PopView {
             .child(
                 div()
                     .id("pop-drag")
-                    .flex_1()
-                    .min_w_0()
+                    .rest()
                     .h_full()
-                    .flex()
-                    .items_center()
-                    .gap(px(10.))
+                    .row(10.)
                     .pl(px(chrome::lead(14., window)))
                     .map(|d| chrome::drag(d, window, cx))
                     .child(brand::tile(20.))
@@ -712,14 +701,12 @@ impl Render for PopView {
             Panel::Stats => div()
                 .flex_1()
                 .min_h_0()
-                .flex()
-                .flex_col()
+                .col()
                 .children(self.stats.as_ref().map(StatsView::page)),
             Panel::Details => div()
                 .flex_1()
                 .min_h_0()
-                .flex()
-                .flex_col()
+                .col()
                 .text_size(theme::fs(12.5))
                 .child(self.tabs(&p, window, cx))
                 .child(
@@ -735,8 +722,7 @@ impl Render for PopView {
             .key_root()
             .track_focus(&self.focus)
             .size_full()
-            .flex()
-            .flex_col()
+            .col()
             .bg(p.window_bg())
             .window_corners(window)
             .text_color(p.text)

@@ -25,6 +25,7 @@ use super::{
     help::Term,
     ui,
 };
+use crate::theme::Words as _;
 use crate::{
     api::{DynDnsService, WebUiSettings, WebUiView},
     i18n::{L, Lf},
@@ -781,8 +782,7 @@ impl SettingsView {
                         .bordered(false)
                         .disabled(!headers_on)
                         .font_family(theme::font_mono())
-                        .text_size(theme::fs(12.))
-                        .line_height(theme::fs(18.))
+                        .text(12., 18.)
                         .h(px(3. * f32::from(theme::fs(18.)) + 8.)),
                 ),
             )

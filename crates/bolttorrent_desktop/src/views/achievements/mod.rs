@@ -10,7 +10,7 @@ pub mod art;
 pub mod copy;
 mod lottie;
 
-use crate::theme::KeyStop as _;
+use crate::theme::{KeyStop as _, Words as _};
 use std::{
     collections::HashMap,
     rc::Rc,
@@ -243,12 +243,11 @@ pub fn tier_color(t: Tier, p: &Palette) -> Hsla {
 
 /// What a badge says under its name: the date, or a bar and the numbers.
 pub fn status_line(s: &AwardState, w: f32, p: &Palette) -> Div {
-    let mut d = div().flex().flex_col().items_center().gap(px(4.)).w_full();
+    let mut d = div().col().items_center().gap(px(4.)).w_full();
     if let Some(at) = s.earned_unix {
         d = d.child(
             div()
-                .text_size(theme::fs(11.))
-                .line_height(theme::fs(14.))
+                .text(11., 14.)
                 .text_color(p.text_2)
                 .whitespace_nowrap()
                 .child(copy::earned_on(at)),
@@ -259,12 +258,9 @@ pub fn status_line(s: &AwardState, w: f32, p: &Palette) -> Div {
             .child(
                 div()
                     .max_w_full()
-                    .text_size(theme::fs(11.))
-                    .line_height(theme::fs(14.))
+                    .text(11., 14.)
                     .text_color(p.text_2)
-                    .whitespace_nowrap()
-                    .overflow_hidden()
-                    .text_ellipsis()
+                    .truncate()
                     .child(text),
             );
     } else {
@@ -273,8 +269,7 @@ pub fn status_line(s: &AwardState, w: f32, p: &Palette) -> Div {
         d = d.child(
             div()
                 .max_w_full()
-                .text_size(theme::fs(11.))
-                .line_height(theme::fs(14.))
+                .text(11., 14.)
                 .text_color(if hint.is_some() { p.text_2 } else { p.text_3 })
                 .line_clamp(2)
                 .text_ellipsis()
@@ -326,10 +321,8 @@ pub fn toast_line(t: &Toast, narrow: bool, p: &Palette, action: Option<AnyElemen
     let text = if single {
         let (name, rule) = copy::text(t.awards[0]);
         div()
-            .flex_1()
-            .min_w_0()
-            .flex()
-            .flex_col()
+            .rest()
+            .col()
             .gap(px(1.))
             .child(
                 div()
@@ -347,8 +340,7 @@ pub fn toast_line(t: &Toast, narrow: bool, p: &Palette, action: Option<AnyElemen
             )
             .child(
                 div()
-                    .text_size(theme::fs(12.))
-                    .line_height(theme::fs(16.))
+                    .text(12., 16.)
                     .text_color(p.text_2)
                     .child(rule),
             )
@@ -361,10 +353,8 @@ pub fn toast_line(t: &Toast, narrow: bool, p: &Palette, action: Option<AnyElemen
             list = Lf!("{list} and {more} more", "{list} и ещё {more}");
         }
         div()
-            .flex_1()
-            .min_w_0()
-            .flex()
-            .flex_col()
+            .rest()
+            .col()
             .gap(px(2.))
             .child(
                 div()
@@ -375,14 +365,13 @@ pub fn toast_line(t: &Toast, narrow: bool, p: &Palette, action: Option<AnyElemen
             )
             .child(
                 div()
-                    .text_size(theme::fs(12.))
-                    .line_height(theme::fs(16.))
+                    .text(12., 16.)
                     .text_color(p.text_2)
                     .child(list),
             )
             .children(action.map(|a| div().mt(px(6.)).flex().child(a)))
     };
-    let line = div().flex_1().min_w_0().flex();
+    let line = div().rest().flex();
     if narrow {
         let text = text.flex_none().w_full();
         line.flex_col().gap(px(6.)).child(stack).child(text)
@@ -601,8 +590,7 @@ fn seg(id: &'static str, label: String, on: bool, p: &Palette) -> gpui_kit::Stat
         .px(px(10.))
         .py(px(3.))
         .rounded(theme::r(if p.look == Look::Classic { 4. } else { 6. }))
-        .text_size(theme::fs(12.))
-        .line_height(theme::fs(18.))
+        .text(12., 18.)
         .font_weight(FontWeight::MEDIUM)
         .whitespace_nowrap()
         .cursor_pointer()
@@ -737,9 +725,7 @@ impl Render for AchievementsView {
             };
             medals = medals.child(
                 div()
-                    .flex()
-                    .items_center()
-                    .gap(px(6.))
+                    .row(6.)
                     .whitespace_nowrap()
                     .text_size(theme::fs(12.))
                     .text_color(p.text_2)
@@ -748,9 +734,7 @@ impl Render for AchievementsView {
             );
         }
         let bar = div()
-            .flex()
-            .items_center()
-            .gap(px(12.))
+            .row(12.)
             .pb(px(10.))
             .font_features(theme::tnum())
             .child(segs)
@@ -770,8 +754,7 @@ impl Render for AchievementsView {
             .overflow_y_scroll()
             .pr(px(10.))
             .font_features(theme::tnum())
-            .flex()
-            .flex_col()
+            .col()
             .gap(px(22.));
         // Picked: a filled ground, a step brighter than under the pointer.
         let on = flat(p.raise_3, p.surface);
@@ -804,8 +787,7 @@ impl Render for AchievementsView {
                         .id(SharedString::from(format!("ach-{}", a.rule().key)))
                         .debug_selector(|| format!("ach-{}", a.rule().key))
                         .w(px(card_w))
-                        .flex()
-                        .flex_col()
+                        .col()
                         .items_center()
                         .px(px(10.))
                         .pt(px(12.))
@@ -831,12 +813,9 @@ impl Render for AchievementsView {
                                 .mb(px(4.))
                                 .h(theme::fs(34.))
                                 .w_full()
-                                .flex()
-                                .items_center()
-                                .justify_center()
+                                .middle()
                                 .text_center()
-                                .text_size(theme::fs(13.))
-                                .line_height(theme::fs(17.))
+                                .text(13., 17.)
                                 .font_weight(FontWeight::SEMIBOLD)
                                 .text_color(if dim { p.text_2 } else { p.text })
                                 .child(div().w_full().child(copy::name(s))),
@@ -857,8 +836,7 @@ impl Render for AchievementsView {
             }
             grid = grid.child(
                 div()
-                    .flex()
-                    .flex_col()
+                    .col()
                     .gap(px(8.))
                     .child(
                         div()
@@ -898,8 +876,7 @@ impl Render for AchievementsView {
             .px(px(24.))
             .pt(px(8.))
             .pb(px(8.))
-            .flex()
-            .flex_col()
+            .col()
             .child(bar)
             .child(
                 div()
@@ -911,11 +888,9 @@ impl Render for AchievementsView {
                     .child(
                         div()
                             .relative()
-                            .flex_1()
-                            .min_w_0()
+                            .rest()
                             .min_h_0()
-                            .flex()
-                            .flex_col()
+                            .col()
                             .child(grid)
                             .children(dialogs::scroll_thumb(&self.scroll, p.line_2)),
                     )
@@ -972,9 +947,7 @@ fn detail(
         };
         // The words wrap under a bigger text instead of running out of the panel.
         div()
-            .flex()
-            .items_center()
-            .justify_center()
+            .middle()
             .gap(px(8.))
             .text_size(theme::fs(12.5))
             .text_color(p.text)
@@ -982,8 +955,7 @@ fn detail(
             .child(div().min_w_0().child(text))
     } else if let Some(progress) = copy::progress(s) {
         div()
-            .flex()
-            .flex_col()
+            .col()
             .gap(px(6.))
             .w_full()
             .child(meters::meter(s.fraction(), 6., accent(p), p.piece_miss).w_full())
@@ -1027,8 +999,7 @@ fn detail(
                 div()
                     .id(SharedString::from(format!("ach-step-{}", a.rule().key)))
                     .debug_selector(|| format!("ach-step-{}", a.rule().key))
-                    .flex()
-                    .flex_col()
+                    .col()
                     .items_center()
                     .gap(px(2.))
                     .p(px(STEP_PAD))
@@ -1048,8 +1019,7 @@ fn detail(
             );
         }
         div()
-            .flex()
-            .flex_col()
+            .col()
             .gap(px(8.))
             .child(
                 div()
@@ -1066,8 +1036,7 @@ fn detail(
         .w(px(room.panel))
         .flex_shrink_0()
         .min_h_0()
-        .flex()
-        .flex_col()
+        .col()
         .rounded(theme::r(if classic { 6. } else { 14. }))
         .bg(panel)
         .border_1()
@@ -1081,8 +1050,7 @@ fn detail(
                 .flex_1()
                 .min_h_0()
                 .overflow_y_scroll()
-                .flex()
-                .flex_col()
+                .col()
                 .items_center()
                 .gap(px(14.))
                 .p(px(PANEL_PAD))
@@ -1107,8 +1075,7 @@ fn detail(
                 .child(
                     div()
                         .opacity(fade)
-                        .flex()
-                        .flex_col()
+                        .col()
                         .items_center()
                         .gap(px(4.))
                         .text_center()
@@ -1125,16 +1092,14 @@ fn detail(
                         .child(
                             div()
                                 .font_family(theme::font_display())
-                                .text_size(theme::fs(22.))
-                                .line_height(theme::fs(28.))
+                                .text(22., 28.)
                                 .font_weight(FontWeight::SEMIBOLD)
                                 .text_color(p.text)
                                 .child(copy::name(s)),
                         )
                         .child(
                             div()
-                                .text_size(theme::fs(13.5))
-                                .line_height(theme::fs(19.))
+                                .text(13.5, 19.)
                                 .text_color(p.text_2)
                                 .child(copy::rule_text(s)),
                         ),

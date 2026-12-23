@@ -7,11 +7,12 @@ use gpui_kit::{
     StatefulInteractiveElement as _, Styled as _, canvas, div, px,
 };
 
+use crate::theme::Words as _;
 use crate::{
     api::{DayTotal, StateName, Torrent},
     format::{bytes, day, weekday_short},
     i18n::{L, Lf, plural},
-    theme::{self, Palette},
+    theme::{Palette},
     views::dialogs::tip,
 };
 
@@ -162,19 +163,16 @@ pub fn week_columns(days: &[(NaiveDate, u64)], ghost: Hsla, p: &Palette) -> Div 
         div()
             .id(SharedString::from(format!("hero-day-{i}")))
             .debug_selector(move || format!("hero-day-{i}"))
-            .flex_1()
-            .min_w_0()
+            .rest()
             .h_full()
-            .flex()
-            .flex_col()
+            .col()
             .items_center()
             .gap(px(3.))
             .tooltip(tip(format!("{} · {}\n{more}", day(date), bytes(v))))
             .child(column(v as f32 / top, ink, ghost).w(px(10.)).flex_1().min_h_0())
             .child(
                 div()
-                    .text_size(theme::fs(10.))
-                    .line_height(theme::fs(12.))
+                    .text(10., 12.)
                     .whitespace_nowrap()
                     .text_color(if today { p.text } else { p.text_3 })
                     .child(letters(date)),

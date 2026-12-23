@@ -23,7 +23,7 @@ mod looks;
 mod fonts;
 mod rest;
 
-use crate::theme::KeyStop as _;
+use crate::theme::{KeyStop as _, Words as _};
 use std::ops::Range;
 
 use gpui_kit::component::input::{Input, InputEvent, InputState};
@@ -176,8 +176,7 @@ impl SettingsView {
             (m.prefs.appearance.clone(), m.look(), m.prefs.theme)
         };
         let page = div()
-            .flex()
-            .flex_col()
+            .col()
             .child(self.look_group(&a, look, p, cx))
             .child(self.theme_group(&a, look, theme_now, p, cx))
             .child(self.accent_group(&a, look, p, window, cx))
@@ -250,14 +249,12 @@ impl SettingsView {
             .debug_selector(|| "set-look-aside".to_owned())
             .size_full()
             .pt(px(ui::GROUP_GAP))
-            .flex()
-            .flex_col()
+            .col()
             .child(preview::window(l, &q, w, room))
             .child(
                 div()
                     .mt(px(14.))
-                    .text_size(theme::fs(13.5))
-                    .line_height(theme::fs(19.))
+                    .text(13.5, 19.)
                     .font_weight(FontWeight::SEMIBOLD)
                     .text_color(p.text)
                     .child(if trying {
@@ -270,8 +267,7 @@ impl SettingsView {
                 div()
                     .mt(px(2.))
                     .truncate()
-                    .text_size(theme::fs(12.))
-                    .line_height(theme::fs(16.))
+                    .text(12., 16.)
                     .font_weight(FontWeight::MEDIUM)
                     .text_color(if trying { p.text } else { p.text_2 })
                     .child(name),
@@ -279,8 +275,7 @@ impl SettingsView {
             .child(
                 div()
                     .mt(px(6.))
-                    .text_size(theme::fs(12.5))
-                    .line_height(theme::fs(18.))
+                    .text(12.5, 18.)
                     .text_color(p.text_2)
                     .child(L(
                         "Rest the pointer on a theme or a colour to try it here. A click applies it.",

@@ -20,8 +20,7 @@ pub fn menu_item(label: impl Into<SharedString>) -> gpui_kit::component::menu::P
     let name = label.clone();
     gpui_kit::component::menu::PopupMenuItem::element(move |_, cx| {
         div()
-            .flex_1()
-            .min_w_0()
+            .rest()
             .min_h(menu_line(&colors(cx)))
             .flex()
             .items_center()
@@ -78,8 +77,7 @@ pub fn menu_keyed(
     gpui_kit::component::menu::PopupMenuItem::element(move |_, cx| {
         let p = colors(cx);
         div()
-            .flex_1()
-            .min_w_0()
+            .rest()
             .min_h(menu_line(&p))
             .flex()
             .items_center()

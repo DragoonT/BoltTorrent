@@ -14,7 +14,7 @@ use crate::{
     i18n::{L, Lf},
     layout::{ClassicLayout, Section},
     model::AppModel,
-    theme::{self, KeyStop as _, Palette},
+    theme::{self, KeyStop as _, Words as _, Palette},
     views::list::find::TrackerFilter,
 };
 
@@ -188,9 +188,7 @@ impl ClassicView {
                 .pl(px(6.))
                 .pr(px(5.))
                 .rounded(theme::r(5.))
-                .flex()
-                .items_center()
-                .gap(px(5.))
+                .row(5.)
                 .map(|d| if whole { d.flex_shrink_0() } else { d.min_w(px(64.)) })
                 .bg(rest)
                 .text_color(p.text)
@@ -212,14 +210,11 @@ impl ClassicView {
         let ink = p.text;
         Some(
             div()
-                .id("cl-filters")
-                .debug_selector(|| "cl-filters".to_owned())
+                .named("cl-filters")
                 .flex_shrink_0()
                 .h(px(size::part(30., 25.)))
                 .px(px(crate::layout::COL_PAD))
-                .flex()
-                .items_center()
-                .gap(px(6.))
+                .row(6.)
                 .border_b_1()
                 .border_color(p.line)
                 .whitespace_nowrap()
@@ -237,8 +232,7 @@ impl ClassicView {
                 .child(div().flex_1())
                 .child(
                     div()
-                        .id("cl-filters-reset")
-                        .debug_selector(|| "cl-filters-reset".to_owned())
+                        .named("cl-filters-reset")
                         .flex_shrink_0()
                         .h(px(high))
                         .px(px(7.))

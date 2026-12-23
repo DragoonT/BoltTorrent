@@ -20,6 +20,7 @@ use gpui_kit::{
     UnderlineStyle, Window, anchored, deferred, div, point, px,
 };
 
+use crate::theme::Words as _;
 use crate::{
     i18n::{L, Lf},
     model::ToastTone,
@@ -572,8 +573,7 @@ impl DetailsView {
         });
         Some(
             div()
-                .flex()
-                .flex_col()
+                .col()
                 .items_start()
                 .min_w_0()
                 .child(

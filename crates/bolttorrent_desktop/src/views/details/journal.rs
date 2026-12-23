@@ -16,6 +16,7 @@ use gpui_kit::{
     px,
 };
 
+use crate::theme::Words as _;
 use crate::{
     api::{EngineEvent, EventKind, Kind, Torrent},
     format::{clock, day, day_year, local},
@@ -230,9 +231,7 @@ fn icon_dot(icon: &'static str, mark: Mark, p: &Palette) -> AnyElement {
         .size(px(28.))
         .rounded_full()
         .bg(bg)
-        .flex()
-        .items_center()
-        .justify_center()
+        .middle()
         .child(theme::svg_icon_as(icon, 16., fg, solid))
         .into_any_element()
 }
@@ -317,7 +316,7 @@ impl DetailsView {
             .and_then(|i| list.iter().position(|x| x.key == all[i].key));
         let me = cx.entity().downgrade();
         let today = local(unix_now()).date_naive();
-        let mut body = div().flex().flex_col().px(px(16.)).pt(px(12.)).pb(px(16.));
+        let mut body = div().col().px(px(16.)).pt(px(12.)).pb(px(16.));
         // What «Очистить» of the head takes: the entries drawn now (`log_head`).
         self.journal.clears = list.iter().map(|e| e.at).max().map(|upto| (upto, list.len()));
         let mut i = 0;
@@ -374,11 +373,9 @@ impl DetailsView {
                         .child(icon_dot(e.icon, e.mark, p))
                         .child(
                             div()
-                                .flex_1()
-                                .min_w_0()
+                                .rest()
                                 .pt(px(4.))
-                                .text_size(theme::fs(12.5))
-                                .line_height(theme::fs(17.5))
+                                .text(12.5, 17.5)
                                 .text_color(p.text)
                                 .child(e.text.clone()),
                         )
@@ -461,10 +458,7 @@ impl DetailsView {
             },
             |_, _, _, _| {},
         )
-        .absolute()
-        .top_0()
-        .left_0()
-        .size_full()
+        .cover()
     }
 }
 

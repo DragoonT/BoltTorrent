@@ -1,6 +1,7 @@
 //! «Общие» of the pane: the facts of a torrent in columns.
 
 use super::*;
+use crate::theme::Words as _;
 
 /// One decimal and a percent sign: "9.4%" / "9,4 %".
 fn pct(f: f64) -> String {
@@ -122,11 +123,8 @@ fn check_line(t: &Torrent, p: &Palette) -> Option<gpui_kit::Stateful<Div>> {
     };
     Some(
         div()
-            .id("pane-check-file")
-            .debug_selector(|| "pane-check-file".to_owned())
-            .flex()
-            .items_center()
-            .gap(px(6.))
+            .named("pane-check-file")
+            .row(6.)
             .min_w_0()
             .text_color(p.text_2)
             .child(theme::svg_icon(icon, 16., ink).flex_shrink_0())
@@ -428,9 +426,7 @@ impl DetailsView {
                     div()
                         .w(px(label_w))
                         .flex_shrink_0()
-                        .flex()
-                        .items_center()
-                        .gap(px(2.))
+                        .row(2.)
                         .whitespace_nowrap()
                         .text_color(p.text_3)
                         .child(label.to_owned())
@@ -460,8 +456,7 @@ impl DetailsView {
             .px(px(16.))
             .pt(px(12.))
             .pb(px(14.))
-            .flex()
-            .flex_col()
+            .col()
             .gap(px(10.));
         if let Some(e) = &t.error {
             // The engine's words in the user's language; the original stays in the tooltip.
@@ -487,9 +482,7 @@ impl DetailsView {
                             .tooltip(ui::tip(raw))
                             .flex_1()
                             .min_w(theme::fs(300.))
-                            .flex()
-                            .items_center()
-                            .gap(px(8.))
+                            .row(8.)
                             .text_color(p.red)
                             .child(theme::svg_icon("triangle-alert", 16., p.red))
                             .child(div().min_w_0().child(said)),
@@ -516,8 +509,7 @@ impl DetailsView {
         };
         body.child(
             div()
-                .flex()
-                .flex_col()
+                .col()
                 .gap(px(8.))
                 .child(bar_row(L("Done", "Готово"), None, pieces_bar, done))
                 .child(bar_row(
@@ -585,13 +577,12 @@ impl DetailsView {
             .is_some()
             .then(|| self.comment_text("pane-comment", p, cx))
             .flatten();
-        let mut out = div().flex().flex_col().gap(px(8.));
+        let mut out = div().col().gap(px(8.));
         // The comment, the pane's whole width under the facts: a fact's line would cut it.
         if let Some(c) = comment {
             out = out.child(
                 div()
-                    .flex()
-                    .flex_col()
+                    .col()
                     .gap(px(3.))
                     .pb(px(4.))
                     .border_b_1()

@@ -20,6 +20,7 @@ use gpui_kit::{
     Window, canvas, div, prelude::FluentBuilder as _, px,
 };
 
+use crate::theme::Words as _;
 use crate::{format, i18n::{L, Lf}, motion, prefs::Flow, theme, views::tablo::meters::Snap};
 
 use super::{
@@ -430,8 +431,7 @@ pub fn chart(
             .left_0()
             .w(px(gutter_w - 8.))
             .text_right()
-            .text_size(theme::fs(10.5))
-            .line_height(theme::fs(13.))
+            .text(10.5, 13.)
             .text_color(p.text_3)
             .whitespace_nowrap()
             .child(text)
@@ -570,8 +570,7 @@ pub fn chart(
             div()
                 .relative()
                 .mt(px(4.))
-                .flex()
-                .flex_col()
+                .col()
                 .gap(px(10.))
                 .child(
                     div()

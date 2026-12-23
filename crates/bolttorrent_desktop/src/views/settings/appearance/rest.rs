@@ -1,6 +1,7 @@
 //! Sizes, motion, and a theme as a file.
 
 use super::*;
+use crate::theme::Words as _;
 
 impl SettingsView {
     /// «Размер и плотность»: text size, density and corners.
@@ -253,8 +254,7 @@ impl SettingsView {
             .child(
                 div()
                     .id("set-look-reset")
-                    .text_size(theme::fs(12.5))
-                    .line_height(theme::fs(17.))
+                    .text(12.5, 17.)
                     .font_weight(FontWeight::MEDIUM)
                     .whitespace_nowrap()
                     .map(|d| {

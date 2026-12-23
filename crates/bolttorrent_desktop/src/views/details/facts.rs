@@ -10,7 +10,7 @@ use gpui_kit::{
 };
 
 use crate::{
-    theme::{self, KeyStop as _, Palette},
+    theme::{self, KeyStop as _, Words as _, Palette},
     views::{
         explain::Explain,
         tablo::{figures_width, text_width},
@@ -107,14 +107,14 @@ pub(super) fn grid(
 ) -> AnyElement {
     let room = (w - 32. - BETWEEN * (cols - 1) as f32) / cols as f32 - label - GAP;
     let mut columns: Vec<_> = (0..cols)
-        .map(|_| div().flex_1().min_w_0().flex().flex_col().gap(px(GROUPS)))
+        .map(|_| div().rest().col().gap(px(GROUPS)))
         .collect();
     for (i, group) in groups.into_iter().enumerate().filter(|g| !g.1.is_empty()) {
         let lines = group.into_iter().map(|f| line(f, label, room, p, window, cx));
         let lines: Vec<_> = lines.collect();
         let at = column_of(i, cols);
         let column = std::mem::replace(&mut columns[at], div());
-        columns[at] = column.child(div().flex().flex_col().children(lines));
+        columns[at] = column.child(div().col().children(lines));
     }
     div().flex().gap(px(BETWEEN)).children(columns).into_any_element()
 }
@@ -166,15 +166,13 @@ fn line(
             div()
                 .w(px(label))
                 .flex_shrink_0()
-                .flex()
-                .items_center()
-                .gap(px(2.))
+                .row(2.)
                 .whitespace_nowrap()
                 .text_color(p.text_3)
                 .child(f.label)
                 .children(f.help),
         )
-        .child(div().flex_1().min_w_0().flex().child(value))
+        .child(div().rest().flex().child(value))
         .into_any_element()
 }
 

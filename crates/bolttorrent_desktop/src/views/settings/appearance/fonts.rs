@@ -1,6 +1,7 @@
 //! Fonts: a row for each place letters stand in, and the list that opens under it.
 
 use super::*;
+use crate::theme::Words as _;
 
 /// The height of a line of the font list.
 const FONT_ROW_H: f32 = 34.;
@@ -129,16 +130,13 @@ impl SettingsView {
             .bg(ui::field_bg(p))
             .border_1()
             .border_color(if open { p.text_3 } else { p.line_2 })
-            .flex()
-            .items_center()
-            .gap(px(8.))
+            .row(8.)
             .cursor_pointer()
             .key_stop()
             .when(!open, |d| d.hover(move |s| s.border_color(hover)))
             .child(
                 div()
-                    .flex_1()
-                    .min_w_0()
+                    .rest()
                     .truncate()
                     .font_family(now)
                     .text_size(theme::fs(12.5))
@@ -156,15 +154,13 @@ impl SettingsView {
                 cx.notify();
             }));
         let below = div()
-            .flex()
-            .flex_col()
+            .col()
             .gap(px(4.))
             .child(
                 div()
                     .truncate()
                     .font_family(now)
-                    .text_size(theme::fs(size))
-                    .line_height(theme::fs(size + 6.))
+                    .text(size, size + 6.)
                     .when(slot == FontSlot::Display, |d| {
                         d.font_weight(FontWeight::SEMIBOLD).text_color(p.text)
                     })
@@ -174,8 +170,7 @@ impl SettingsView {
             .when_some(missing, |d, f| {
                 d.child(
                     div()
-                        .text_size(theme::fs(12.))
-                        .line_height(theme::fs(16.))
+                        .text(12., 16.)
                         .text_color(p.amber)
                         .child(Lf!(
                             "“{f}” is not installed; {font} stands in.",
@@ -256,9 +251,7 @@ impl SettingsView {
                             .id(SharedString::from(format!("set-font-item-{name}")))
                             .h(px(FONT_ROW_H))
                             .px(px(10.))
-                            .flex()
-                            .items_center()
-                            .gap(px(8.))
+                            .row(8.)
                             .rounded(theme::r(6.))
                             .cursor_pointer()
                             .key_stop()
@@ -266,8 +259,7 @@ impl SettingsView {
                             .hover(move |s| s.bg(pal.raise_2))
                             .child(
                                 div()
-                                    .flex_1()
-                                    .min_w_0()
+                                    .rest()
                                     .truncate()
                                     .font_family(name)
                                     .text_size(theme::fs(15.))
@@ -290,16 +282,13 @@ impl SettingsView {
             .px(px(ui::ROW_X))
             .pt(px(12.))
             .pb(px(8.))
-            .flex()
-            .flex_col()
+            .col()
             .gap(px(10.))
             .bg(p.bg_2.opacity(if p.dark { 0.35 } else { 0.5 }))
             .child(chips)
             .child(
                 div()
-                    .flex()
-                    .items_center()
-                    .gap(px(10.))
+                    .row(10.)
                     .child(
                         div()
                             .flex_1()
@@ -309,13 +298,11 @@ impl SettingsView {
                             .bg(ui::field_bg(p))
                             .border_1()
                             .border_color(p.line_2)
-                            .flex()
-                            .items_center()
-                            .gap(px(6.))
+                            .row(6.)
                             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                             .child(theme::svg_icon("search", 16., p.text_3))
                             .child(
-                                div().flex_1().min_w_0().child(
+                                div().rest().child(
                                     Input::new(&search)
                                         .appearance(false)
                                         .bordered(false)

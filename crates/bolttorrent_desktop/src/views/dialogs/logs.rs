@@ -11,7 +11,7 @@
 #[cfg(test)]
 mod tests;
 
-use crate::theme::KeyStop as _;
+use crate::theme::{KeyStop as _, Words as _};
 use std::{collections::HashSet, rc::Rc};
 
 use gpui_kit::component::input::{Input, InputEvent, InputState};
@@ -123,8 +123,7 @@ fn list_frame(
         .h(crate::chrome::room(window).height * 0.52)
         .flex_shrink(1.)
         .min_h(px(120.))
-        .flex()
-        .flex_col()
+        .col()
         .rounded(theme::r(8.))
         .border_1()
         .border_color(p.line)
@@ -349,8 +348,7 @@ impl LogsView {
             .key_scroll(&self.events_scroll)
             .overflow_y_scroll()
             .py(px(6.))
-            .text_size(theme::fs(12.5))
-            .line_height(theme::fs(18.));
+            .text(12.5, 18.);
         if days.is_empty() {
             rows = rows.children(empty);
         }
@@ -431,8 +429,7 @@ impl LogsView {
         let words = div()
             .id(("ev", i))
             .debug_selector(move || format!("ev-{i}"))
-            .flex_1()
-            .min_w_0()
+            .rest()
             .flex()
             .gap(px(6.))
             .rounded(theme::r(4.))
@@ -452,8 +449,7 @@ impl LogsView {
             })
             .child(
                 div()
-                    .flex_1()
-                    .min_w_0()
+                    .rest()
                     .text_color(if event_tone(e) == EventTone::Red { p.red } else { p.text_2 })
                     .child(event_text(e)),
             )
@@ -474,9 +470,7 @@ impl LogsView {
                 .px(px(6.))
                 .rounded(theme::r(6.))
                 .bg(p.raise_2)
-                .flex()
-                .items_center()
-                .gap(px(3.))
+                .row(3.)
                 .text_size(theme::fs(11.5))
                 .text_color(p.text_2)
                 .whitespace_nowrap()
@@ -562,7 +556,7 @@ impl LogsView {
             .child(bin);
         let inset = px(12. + 10. + 16. + 10.) + time_w
             + if tags { em(12.5, 5.6) + px(10.) } else { px(0.) };
-        div().flex().flex_col().child(line).when(open, |d| {
+        div().col().child(line).when(open, |d| {
             d.child(self.unfold(i, entry, p, cx).pl(inset).pr(px(12.)).pb(px(4.)))
         })
     }
@@ -575,8 +569,7 @@ impl LogsView {
         let more = entry.events.len().saturating_sub(MOST);
         let list = div()
             .flex()
-            .text_size(theme::fs(12.))
-            .line_height(theme::fs(18.))
+            .text(12., 18.)
             .text_color(p.text_2)
             .font_features(theme::tnum());
         let rest = (more > 0).then(|| {
@@ -685,8 +678,7 @@ impl LogsView {
             .overflow_y_scroll()
             .py(px(6.))
             .font_family(theme::font_mono())
-            .text_size(theme::fs(12.))
-            .line_height(theme::fs(18.));
+            .text(12., 18.);
         if shown.is_empty() {
             rows = rows.child(if none_at_all {
                 empty_note(
@@ -734,8 +726,7 @@ impl LogsView {
                     )
                     .child(
                         div()
-                            .flex_1()
-                            .min_w_0()
+                            .rest()
                             .text_color(p.text_2)
                             .child(b.why.clone()),
                     ),
@@ -754,8 +745,7 @@ fn empty_note(
 ) -> gpui_kit::Div {
     div()
         .h_full()
-        .flex()
-        .flex_col()
+        .col()
         .items_center()
         .justify_center()
         .gap(px(6.))
@@ -764,8 +754,7 @@ fn empty_note(
         .text_center()
         .child(
             div()
-                .text_size(theme::fs(14.))
-                .line_height(theme::fs(20.))
+                .text(14., 20.)
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_color(p.text)
                 .child(title),
@@ -773,8 +762,7 @@ fn empty_note(
         .child(
             div()
                 .max_w(px(460.))
-                .text_size(theme::fs(12.5))
-                .line_height(theme::fs(18.))
+                .text(12.5, 18.)
                 .text_color(p.text_2)
                 .child(line),
         )
@@ -791,14 +779,11 @@ fn seg(
     let hover = p.text;
     div()
         .id(id)
-        .flex()
-        .items_center()
-        .justify_center()
+        .middle()
         .px(px(10.))
         .py(px(3.))
         .rounded(theme::r(6.))
-        .text_size(theme::fs(12.))
-        .line_height(theme::fs(18.))
+        .text(12., 18.)
         .font_weight(FontWeight::MEDIUM)
         .whitespace_nowrap()
         .cursor_pointer()
@@ -910,8 +895,7 @@ impl Render for LogsView {
             .overflow_y_scroll()
             .py(px(6.))
             .font_family(theme::font_mono())
-            .text_size(theme::fs(12.))
-            .line_height(theme::fs(18.));
+            .text(12., 18.);
         if shown.is_empty() {
             let note = if total == 0 {
                 empty_note(
@@ -1029,8 +1013,7 @@ impl Render for LogsView {
                     )
                     .child(
                         div()
-                            .flex_1()
-                            .min_w_0()
+                            .rest()
                             .text_color(xc)
                             .child(l.text.clone()),
                     ),
@@ -1133,15 +1116,12 @@ impl Render for LogsView {
                     })
                     .pl(px(10.))
                     .pr(px(4.))
-                    .flex()
-                    .items_center()
-                    .gap(px(6.))
+                    .row(6.)
                     .text_color(p.text_3)
                     .child(glyph_el(glyph::SEARCH, 12.))
                     .child(
                         div()
-                            .flex_1()
-                            .min_w_0()
+                            .rest()
                             .text_size(theme::fs(13.))
                             .text_color(p.text)
                             .child(
@@ -1302,8 +1282,7 @@ impl Render for LogsView {
         let body = div()
             .flex_shrink(1.)
             .min_h_0()
-            .flex()
-            .flex_col()
+            .col()
             .px(px(24.))
             .py(px(8.))
             .child(bar)

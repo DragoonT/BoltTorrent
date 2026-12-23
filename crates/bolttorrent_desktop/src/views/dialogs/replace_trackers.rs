@@ -12,6 +12,7 @@ use gpui_kit::{
     prelude::FluentBuilder as _, px,
 };
 
+use crate::theme::Words as _;
 use crate::{
     api::{Torrent, TrackerReplace},
     i18n::{L, Lf},
@@ -246,8 +247,7 @@ impl Render for ReplaceTrackersView {
         let bad = self.error.is_some();
         let found = hosts(&targets);
         let mut body = div()
-            .flex()
-            .flex_col()
+            .col()
             .gap(px(10.))
             .child(field(
                 L("Old start of the address", "Старое начало адреса"),

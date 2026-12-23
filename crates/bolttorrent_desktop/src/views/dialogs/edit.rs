@@ -25,7 +25,7 @@ use crate::{
     format::{ratio, speed},
     i18n::{L, Lf, count},
     model::AppModel,
-    theme::{self, KeyStop as _, Palette, glyph},
+    theme::{self, KeyStop as _, Words as _, Palette, glyph},
     views::{
         dialogs::{
             Btn, DialogFocus, Frame, Menus, Shown, Size, btn, dialog, field, field_err, hint,
@@ -717,9 +717,7 @@ impl EditView {
                 .flex_shrink_0()
                 .size(px(20.))
                 .rounded_full()
-                .flex()
-                .items_center()
-                .justify_center()
+                .middle()
                 .cursor_pointer()
                 .key_stop()
                 .text_color(p.text_3)
@@ -743,9 +741,7 @@ impl EditView {
             .border_1()
             .border_color(if chip == Chip::All { gpui_kit::transparent_black() } else { p.line_2 })
             .when(chip == Chip::All, |d| d.bg(p.raise_2))
-            .flex()
-            .items_center()
-            .gap(px(4.))
+            .row(4.)
             .text_size(theme::fs(13.))
             .text_color(if chip == Chip::All { p.text } else { p.text_2 })
             .child(
@@ -910,8 +906,7 @@ impl Render for EditView {
             .into_any_element();
         let tags = self.tag_row(&targets, tag_box, &p, cx);
         let mut body = div()
-            .flex()
-            .flex_col()
+            .col()
             .child(field(L("Category", "Категория"), div().flex().child(cat_select), &p))
             .child(field(L("Tags", "Метки"), tags, &p));
 
@@ -1001,8 +996,7 @@ impl Render for EditView {
                             // The time alone can follow Settings: to the speeds and the peers an
                             // empty box and 0 are the same.
                             div()
-                                .flex()
-                                .flex_col()
+                                .col()
                                 .child(time)
                                 .child(
                                     hint(
@@ -1039,10 +1033,8 @@ impl Render for EditView {
         };
         let footer = vec![
             div()
-                .flex_1()
-                .min_w_0()
-                .text_size(theme::fs(12.))
-                .line_height(theme::fs(16.))
+                .rest()
+                .text(12., 16.)
                 .text_color(p.text_2)
                 .child(foot)
                 .into_any_element(),

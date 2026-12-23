@@ -12,6 +12,7 @@ use gpui_kit::{
     div, prelude::FluentBuilder as _, px, relative,
 };
 
+use crate::theme::Words as _;
 use crate::{
     api::{Kind, SessionStats},
     format::{bytes, clock},
@@ -182,18 +183,14 @@ impl HealthView {
                     .size(px(22.))
                     .flex_shrink_0()
                     .rounded_full()
-                    .flex()
-                    .items_center()
-                    .justify_center()
+                    .middle()
                     .bg(bg)
                     .child(theme::svg_icon(icon, 12., fg)),
             )
             .child(
                 div()
-                    .flex_1()
-                    .min_w_0()
-                    .flex()
-                    .flex_col()
+                    .rest()
+                    .col()
                     .child(
                         div()
                             .flex()
@@ -202,8 +199,7 @@ impl HealthView {
                             .font_weight(FontWeight::SEMIBOLD)
                             .child(
                                 div()
-                                    .flex_1()
-                                    .min_w_0()
+                                    .rest()
                                     .text_size(theme::fs(13.))
                                     .child(c.title),
                             )
@@ -222,13 +218,11 @@ impl HealthView {
                     )
                     .children(c.parts.into_iter().enumerate().map(|(i, part)| {
                         div()
-                            .flex()
-                            .flex_col()
+                            .col()
                             .mt(px(if i == 0 { 2. } else { 8. }))
                             .child(
                                 div()
-                                    .text_size(theme::fs(12.))
-                                    .line_height(theme::fs(17.))
+                                    .text(12., 17.)
                                     .text_color(p.text_2)
                                     .child(part.text),
                             )
@@ -274,20 +268,17 @@ fn verdict(v: Verdict, p: &Palette) -> Div {
         )
         .child(
             div()
-                .flex_1()
-                .min_w_0()
+                .rest()
                 .child(
                     div()
-                        .text_size(theme::fs(14.))
-                        .line_height(theme::fs(20.))
+                        .text(14., 20.)
                         .font_weight(FontWeight::SEMIBOLD)
                         .child(v.title),
                 )
                 .child(
                     div()
                         .mt(px(3.))
-                        .text_size(theme::fs(12.5))
-                        .line_height(theme::fs(17.5))
+                        .text(12.5, 17.5)
                         .text_color(p.text_2)
                         .child(v.text),
                 ),
@@ -299,11 +290,8 @@ fn verdict(v: Verdict, p: &Palette) -> Div {
 /// A row of the day: its name, what it draws, its figure on the right.
 fn day_row(name: &str, chart: impl IntoElement, figure: Option<(String, Hsla)>, p: &Palette) -> Div {
     div()
-        .flex()
-        .items_center()
-        .gap(px(10.))
-        .text_size(theme::fs(12.))
-        .line_height(theme::fs(16.))
+        .row(10.)
+        .text(12., 16.)
         .child(
             div()
                 .w(px(with_text(NAME_W)))
@@ -312,7 +300,7 @@ fn day_row(name: &str, chart: impl IntoElement, figure: Option<(String, Hsla)>, 
                 .text_color(p.text_2)
                 .child(name.to_owned()),
         )
-        .child(div().flex_1().min_w_0().child(chart))
+        .child(div().rest().child(chart))
         .child(
             div()
                 .w(px(with_text(FIGURE_W)))
@@ -338,8 +326,7 @@ fn with_text(w: f32) -> f32 {
 fn lines_tip(lines: Vec<String>) -> impl Fn(&mut Window, &mut App) -> AnyView {
     crate::views::tip::tip_of(move |_, _| {
         div()
-            .flex()
-            .flex_col()
+            .col()
             .gap(px(2.))
             .children(lines.iter().map(|l| div().child(l.clone())))
     })
@@ -366,9 +353,7 @@ fn marks(d: &Day, p: &Palette) -> Div {
                 .left(relative(*x))
                 .ml(px(-8.))
                 .size(px(16.))
-                .flex()
-                .items_center()
-                .justify_center()
+                .middle()
                 .child(sign(*s, p))
                 .tooltip(lines_tip(lines.clone()))
         }))
@@ -491,8 +476,7 @@ fn incoming(d: &Day, p: &Palette) -> Div {
                 .border_b_1()
                 .border_color(p.line)
                 .pb(px(4.))
-                .text_size(theme::fs(11.))
-                .line_height(theme::fs(14.))
+                .text(11., 14.)
                 .text_color(p.text_3)
                 .truncate()
                 .child(L("not counted yet", "ещё не считали")),
@@ -508,8 +492,7 @@ fn axis(d: &Day, room: f32, p: &Palette) -> Div {
     div()
         .relative()
         .h(theme::fs(14.))
-        .text_size(theme::fs(11.))
-        .line_height(theme::fs(14.))
+        .text(11., 14.)
         .text_color(p.text_3)
         .font_features(theme::tnum())
         .children(
@@ -550,8 +533,7 @@ fn day(h: &Health, up_since: Option<u64>, now: u64, room: f32, p: &Palette) -> D
     };
     let charts = room - with_text(NAME_W + FIGURE_W) - 20.;
     div()
-        .flex()
-        .flex_col()
+        .col()
         .gap(px(10.))
         .when(!d.signs.is_empty(), |t| {
             t.child(day_row(L("Events", "События"), marks(d, p), None, p))
@@ -594,7 +576,7 @@ fn story(lines: Vec<Line>, now: u64, p: &Palette) -> Div {
                 "В журнале нет пропаж адаптера, смен порта и молчащих трекеров.",
             ));
     }
-    div().flex().flex_col().children(lines.into_iter().map(|l| {
+    div().col().children(lines.into_iter().map(|l| {
         div()
             .flex()
             .items_start()
@@ -602,19 +584,16 @@ fn story(lines: Vec<Line>, now: u64, p: &Palette) -> Div {
             .py(px(6.))
             .border_b_1()
             .border_color(p.line)
-            .text_size(theme::fs(12.))
-            .line_height(theme::fs(16.))
+            .text(12., 16.)
             .child(
                 div()
                     .w(px(16.))
                     .h(theme::fs(16.))
                     .flex_shrink_0()
-                    .flex()
-                    .items_center()
-                    .justify_center()
+                    .middle()
                     .child(sign(l.sign, p)),
             )
-            .child(div().flex_1().min_w_0().child(l.text))
+            .child(div().rest().child(l.text))
             .child(
                 div()
                     .flex_shrink_0()
@@ -664,8 +643,7 @@ impl Render for HealthView {
                 let last = checks.len().saturating_sub(1);
                 let lines = std::mem::take(&mut h.story);
                 div()
-                    .flex()
-                    .flex_col()
+                    .col()
                     .gap(px(6.))
                     .pb(px(6.))
                     .child(verdict(h.verdict.clone(), &p))
@@ -678,8 +656,7 @@ impl Render for HealthView {
                                 div()
                                     .w(px(CHECKS_W))
                                     .flex_shrink_0()
-                                    .flex()
-                                    .flex_col()
+                                    .col()
                                     .children(
                                         checks
                                             .into_iter()
@@ -689,11 +666,9 @@ impl Render for HealthView {
                             )
                             .child(
                                 div()
-                                    .flex_1()
-                                    .min_w_0()
+                                    .rest()
                                     .pt(px(12.))
-                                    .flex()
-                                    .flex_col()
+                                    .col()
                                     .gap(px(12.))
                                     .child(theme::caps(L("24 hours", "Сутки"), &p))
                                     .child(day(&h, up_since, now, right, &p))

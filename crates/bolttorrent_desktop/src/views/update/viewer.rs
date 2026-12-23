@@ -11,6 +11,7 @@ use gpui_kit::{
     px, size,
 };
 
+use crate::theme::Words as _;
 use crate::{
     api::Picture,
     app::CloseTop,
@@ -228,8 +229,7 @@ impl NewsView {
         let low = r * if from.is_some() { 1. - v } else { 0. };
         let corners = Corners { top_left: r, top_right: r, bottom_left: low, bottom_right: low };
         let picture = div()
-            .id("news-large")
-            .debug_selector(|| "news-large".into())
+            .named("news-large")
             .absolute()
             .left(now.origin.x)
             .top(now.origin.y)
@@ -278,23 +278,19 @@ impl NewsView {
             .gap(px(16.))
             .child(
                 div()
-                    .flex_1()
-                    .min_w_0()
-                    .flex()
-                    .flex_col()
+                    .rest()
+                    .col()
                     .gap(px(2.))
                     .child(
                         div()
-                            .text_size(theme::fs(14.))
-                            .line_height(theme::fs(20.))
+                            .text(14., 20.)
                             .font_weight(FontWeight::SEMIBOLD)
                             .text_color(p.text)
                             .child(text::plain(&shot.title)),
                     )
                     .child(
                         div()
-                            .text_size(theme::fs(12.5))
-                            .line_height(theme::fs(18.))
+                            .text(12.5, 18.)
                             .child(text::styled(&shot.text, text::Ink { first: p.text_2, rest: p.text_2 })),
                     ),
             )
@@ -353,11 +349,8 @@ impl NewsView {
         };
         let layer = div()
             .id("news-viewer")
-            .absolute()
-            .top_0()
-            .left_0()
-            .size_full()
-            .child(div().absolute().top_0().left_0().size_full().opacity(v).child(ground))
+            .cover()
+            .child(div().cover().opacity(v).child(ground))
             .child(words)
             .children(arrows.into_iter().flatten())
             .child(picture);
@@ -388,14 +381,12 @@ pub fn play_sign(large: bool, p: &Palette) -> gpui_kit::Div {
         .bg(p.menu)
         .border_1()
         .border_color(p.line_2)
-        .flex()
-        .items_center()
-        .justify_center()
+        .middle()
         .text_color(p.text)
         .child(theme::svg_icon_inherit_as("play", icon, true));
     let d = div().absolute();
     if large {
-        d.top_0().left_0().size_full().flex().items_center().justify_center().child(disc)
+        d.top_0().left_0().size_full().middle().child(disc)
     } else {
         d.right(px(8.)).bottom(px(8.)).child(disc)
     }

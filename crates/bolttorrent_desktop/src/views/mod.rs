@@ -73,6 +73,7 @@ use gpui_kit::{
     Div, InteractiveElement as _, ParentElement as _, SharedString, Styled as _, div, px,
 };
 
+use crate::theme::Words as _;
 use crate::{
     chrome::{self, Corners as _},
     theme::{self, Palette},
@@ -86,10 +87,7 @@ pub fn smoke(id: &'static str, p: &Palette) -> Div {
     let (caps, left) = (chrome::captions(), chrome::captions_left());
     let top = theme::size::title_bar();
     div()
-        .absolute()
-        .top_0()
-        .left_0()
-        .size_full()
+        .cover()
         .bg(p.smoke)
         .main_corners()
         .child(

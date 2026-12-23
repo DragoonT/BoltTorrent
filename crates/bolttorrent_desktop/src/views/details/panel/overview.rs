@@ -1,6 +1,7 @@
 //! «Обзор» of the panel: the road of copies, the facts, the pieces.
 
 use super::*;
+use crate::theme::Words as _;
 
 impl DetailsView {
     /// The map of the pieces is worth its place only while they come or are checked.
@@ -33,7 +34,7 @@ impl DetailsView {
     ) -> AnyElement {
         let air = t.kind == Kind::Air;
         let downloading = !air && !t.finished;
-        let mut body = div().px(px(16.)).pt(px(14.)).pb(px(18.)).flex().flex_col();
+        let mut body = div().px(px(16.)).pt(px(14.)).pb(px(18.)).col();
         if let Some(e) = &t.error {
             // What went wrong. The way out its error names is the wide button below.
             let again = self.mend_buttons(t, false, p, cx);
@@ -46,15 +47,12 @@ impl DetailsView {
                     .px(px(12.))
                     .rounded(theme::r(10.))
                     .bg(p.red.opacity(0.1))
-                    .flex()
-                    .flex_col()
+                    .col()
                     .gap(px(9.))
-                    .text_size(theme::fs(12.5))
-                    .line_height(theme::fs(17.))
+                    .text(12.5, 17.)
                     .child(
                         div()
-                            .flex()
-                            .flex_col()
+                            .col()
                             .gap(px(2.))
                             .child(div().text_color(p.red).child(crate::present::engine_text(e)))
                             .children(room.map(|r| div().text_color(p.text_2).child(r))),
@@ -121,9 +119,7 @@ impl DetailsView {
         // What it has grown into: the block's one spot of colour.
         let rank = at.rank().map(|r| {
             div()
-                .flex()
-                .items_center()
-                .gap(px(5.))
+                .row(5.)
                 .text_size(theme::fs(12.))
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_color(p.text)
@@ -164,8 +160,7 @@ impl DetailsView {
         let ticks = div()
             .flex()
             .gap(px(meters::STEP_GAP))
-            .text_size(theme::fs(10.5))
-            .line_height(theme::fs(12.))
+            .text(10.5, 12.)
             .font_features(theme::tnum())
             .children(behind.iter().map(|&m| tick(m, false).w(px(pip)).flex_shrink_0()))
             .children(at.next.map(|m| tick(m, true).flex_1()))
@@ -193,9 +188,7 @@ impl DetailsView {
         let line = |m: u32, reached: bool, what: AnyElement, fact: String| {
             div()
                 .debug_selector(move || format!("panel-mile-{m}"))
-                .flex()
-                .items_center()
-                .gap(px(8.))
+                .row(8.)
                 .min_h(theme::fs(23.))
                 .text_size(theme::fs(12.))
                 .font_features(theme::tnum())
@@ -208,7 +201,7 @@ impl DetailsView {
                         .text_color(if reached { p.text } else { p.text_2 })
                         .child(mile(m)),
                 )
-                .child(div().flex_1().min_w_0().child(what))
+                .child(div().rest().child(what))
                 .child(
                     div()
                         .flex_shrink_0()
@@ -224,9 +217,7 @@ impl DetailsView {
                 (p.text_3, p.text_2)
             };
             div()
-                .flex()
-                .items_center()
-                .gap(px(5.))
+                .row(5.)
                 .text_color(name)
                 .child(meters::rank_mark(r, reached, mark))
                 .child(r.name())
@@ -237,7 +228,7 @@ impl DetailsView {
         let limit = miles::stops_at(t);
         let cut = |m: u32| limit.is_some_and(|l| l < f64::from(m));
         let stop = limit.filter(|_| !at.next.is_some_and(cut) && later.iter().any(|&m| cut(m)));
-        let mut next = div().flex().flex_col();
+        let mut next = div().col();
         let reachable: Vec<u32> = later.into_iter().filter(|&m| !cut(m)).collect();
         let ahead_of_it = !reachable.is_empty() || stop.is_some();
         for m in reachable {
@@ -252,8 +243,7 @@ impl DetailsView {
         next = next.when_some(stop, |d, l| {
             d.child(
                 div()
-                    .text_size(theme::fs(12.))
-                    .line_height(theme::fs(17.))
+                    .text(12., 17.)
                     .text_color(p.text_3)
                     .child(Lf!(
                         "At {ratio} seeding stops: the limit is in Options",
@@ -271,7 +261,7 @@ impl DetailsView {
         let open = self.miles_open || older.len() < 2;
         let tight = self.tight();
         let shown = if open { marks.len() } else { fresh };
-        let mut reached = div().flex().flex_col();
+        let mut reached = div().col();
         for (i, m) in marks.iter().enumerate().take(shown) {
             // The narrowest column has the day without its hour, and one unit of the time it took.
             let when = m.at_unix.map_or_else(
@@ -321,11 +311,8 @@ impl DetailsView {
             };
             reached = reached.child(
                 div()
-                    .id("panel-miles-older")
-                    .debug_selector(|| "panel-miles-older".into())
-                    .flex()
-                    .items_center()
-                    .gap(px(4.))
+                    .named("panel-miles-older")
+                    .row(4.)
                     .min_h(theme::fs(23.))
                     .text_size(theme::fs(12.))
                     .text_color(p.text_3)
@@ -349,16 +336,14 @@ impl DetailsView {
         sec_with(L("Copies", "Копии"), Some(help), rank, top, p)
             .child(
                 div()
-                    .flex()
-                    .flex_col()
+                    .col()
                     .gap(px(6.))
                     .child(meters::road(&at, pip, 6., p).w_full())
                     .child(ticks),
             )
             .child(
                 div()
-                    .text_size(theme::fs(12.))
-                    .line_height(theme::fs(17.))
+                    .text(12., 17.)
                     .text_color(p.text_2)
                     .font_features(theme::tnum())
                     .child(way)
@@ -446,8 +431,7 @@ impl DetailsView {
                     L("Tracker", "Трекер"),
                     // What it said has a line of its own: beside the host it was cut.
                     div()
-                        .flex()
-                        .flex_col()
+                        .col()
                         .child(tr.host.clone())
                         .child(div().text_color(p.text_3).child(tracker_sub(tr))),
                     p,

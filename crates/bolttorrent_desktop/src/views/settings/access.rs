@@ -4,11 +4,12 @@
 use std::rc::Rc;
 
 use gpui_kit::{
-    Context, Div, Focusable as _, ParentElement as _, SharedString,
-    StatefulInteractiveElement as _, Styled as _, Window, div,
+    Context, Div, Focusable as _, ParentElement as _, SharedString, StatefulInteractiveElement as _,
+    Window, div,
 };
 
 use super::{Key, SettingsView, defaults, help::Term, ui};
+use crate::theme::Words as _;
 use crate::{
     api::AppSettings,
     i18n::{L, Lf},
@@ -103,7 +104,7 @@ impl SettingsView {
         // The web UI first (what people come here for), with its sign-in and security; then the
         // local API, then dynamic DNS.
         let mut web = self.webui_groups(p, window, cx).into_iter();
-        let mut page = div().flex().flex_col();
+        let mut page = div().col();
         for g in web.by_ref().take(3) {
             page = page.child(g.build(p));
         }
@@ -310,7 +311,7 @@ pub(super) fn keys(tabs: usize, p: &Palette) -> Div {
     let groups = key_groups(tabs);
     // The keys' groups need no «что здесь» line: each row says what its keys do.
     let icons = ["app-window", "square-plus", "list", "play", "list-ordered", "chart-line"];
-    let mut out = div().flex().flex_col();
+    let mut out = div().col();
     for (gi, (title, lines)) in groups.into_iter().enumerate() {
         let mut g = ui::Group::new(title).icon(icons[gi]);
         for (i, &(k, what)) in lines.iter().enumerate() {

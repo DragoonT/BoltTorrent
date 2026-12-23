@@ -30,6 +30,7 @@ use gpui_kit::{
 /// How well a line answers.
 mod rank;
 
+use crate::theme::Words as _;
 use crate::{
     api::{AfterDone, ChartSpan, Kind, SpeedMode, StateName, Torrent},
     format::{bytes, speed},
@@ -289,12 +290,10 @@ impl gpui_kit::Render for PaletteView {
             .py(px(12.))
             .border_b_1()
             .border_color(p.line)
-            .flex()
-            .items_center()
-            .gap(px(10.))
+            .row(10.)
             .child(theme::svg_icon("search", 16., p.k))
             .child(
-                div().flex_1().min_w_0().child(
+                div().rest().child(
                     Input::new(&inp)
                         .appearance(false)
                         .bordered(false)
@@ -325,8 +324,7 @@ impl gpui_kit::Render for PaletteView {
             .max_h((crate::chrome::room(window).height - px(80. + 60. + 16.)).min(px(540.)))
             .overflow_y_scroll()
             .p(px(8.))
-            .flex()
-            .flex_col()
+            .col()
             .gap(px(1.));
 
         // Where each item sits among the list's children (group titles come between them), for
@@ -336,8 +334,7 @@ impl gpui_kit::Render for PaletteView {
             list = list.child(
                 div()
                     .py(px(36.))
-                    .flex()
-                    .flex_col()
+                    .col()
                     .items_center()
                     .gap(px(6.))
                     .text_color(p.text_3)
@@ -393,9 +390,7 @@ impl gpui_kit::Render for PaletteView {
                         .h(theme::fs(13.) * 2.6)
                         .px(px(10.))
                         .rounded(theme::r(8.))
-                        .flex()
-                        .items_center()
-                        .gap(px(12.))
+                        .row(12.)
                         .cursor_pointer()
                         .when(active, |d| {
                             d.bg(if p.dark { p.raise_2 } else { p.menu }).child(
@@ -425,8 +420,7 @@ impl gpui_kit::Render for PaletteView {
                             // One weight for every line: the title never reflows as the
                             // highlight moves.
                             div()
-                                .flex_1()
-                                .min_w_0()
+                                .rest()
                                 .truncate()
                                 .text_size(theme::fs(13.))
                                 .font_weight(FontWeight::MEDIUM)
@@ -468,8 +462,7 @@ impl gpui_kit::Render for PaletteView {
         }
         let list = div()
             .relative()
-            .flex()
-            .flex_col()
+            .col()
             .child(list)
             .children(crate::views::dialogs::scroll_thumb(&self.scroll, p.line_2));
 
@@ -485,8 +478,7 @@ impl gpui_kit::Render for PaletteView {
             .rounded(theme::r(14.))
             .shadow(p.shadow())
             .overflow_hidden()
-            .flex()
-            .flex_col()
+            .col()
             .on_action(
                 cx.listener(|this, _: &crate::app::CloseTop, window, cx| this.close(window, cx)),
             )
@@ -527,10 +519,7 @@ impl gpui_kit::Render for PaletteView {
         // A command menu is opened many times a day: it opens and closes at once, with no
         // motion to wait for (the `emil-animations` rule for things used a hundred times a day).
         div()
-            .absolute()
-            .top_0()
-            .left_0()
-            .size_full()
+            .cover()
             .child(
                 smoke("palette", &p)
                     .child(
@@ -556,10 +545,7 @@ impl gpui_kit::Render for PaletteView {
             )
             .child(
                 div()
-                    .absolute()
-                    .top_0()
-                    .left_0()
-                    .size_full()
+                    .cover()
                     .flex()
                     .items_start()
                     .justify_center()

@@ -1,6 +1,7 @@
 //! A row: one setting, its title, hint and control.
 
 use super::*;
+use crate::theme::Words as _;
 use super::pass::{FLASH, PASS};
 
 /// One setting: a row of a group's card. See the module's documentation.
@@ -287,8 +288,7 @@ impl Row {
             .child(
                 div()
                     .min_w_0()
-                    .text_size(theme::fs(size))
-                    .line_height(theme::fs(size + 6.))
+                    .text(size, size + 6.)
                     .font_weight(FontWeight::MEDIUM)
                     .text_color(if inert { p.text_3 } else { p.text })
                     .when(mono, |d| {
@@ -331,8 +331,7 @@ impl Row {
         .map(|d| {
             d.mt(px(3.))
                 .max_w(hint_width())
-                .text_size(theme::fs(12.5))
-                .line_height(theme::fs(18.))
+                .text(12.5, 18.)
         });
 
         // The text takes the room the control leaves, and never less than about 220 px: a
@@ -341,14 +340,13 @@ impl Row {
         let basis = px(220. * text_scale());
         let column = |d: Div| -> Div {
             if wide {
-                d.flex_1().min_w_0()
+                d.rest()
             } else {
                 d.flex_grow_1().flex_shrink_1().flex_basis(basis).min_w_0()
             }
         };
         let mut text = div()
-            .flex()
-            .flex_col()
+            .col()
             .child(title_line)
             .children(line)
             .when_some(below, |d, b| {
@@ -367,11 +365,9 @@ impl Row {
         let text = match lead {
             Some(l) => column(
                 div()
-                    .flex()
-                    .items_center()
-                    .gap(px(12.))
+                    .row(12.)
                     .child(div().flex_shrink_0().when(inert, |d| d.opacity(0.5)).child(l))
-                    .child(text.flex_1().min_w_0()),
+                    .child(text.rest()),
             ),
             None => column(text),
         };
@@ -380,8 +376,7 @@ impl Row {
 
         let raise_2 = p.raise_2;
         let mut row = div()
-            .id(id.clone())
-            .debug_selector(|| id.to_string())
+            .named(id.clone())
             .group(group)
             .relative()
             .w_full()
@@ -402,10 +397,7 @@ impl Row {
             .when_some(lit.filter(|v| *v > 0.001), |d, v| {
                 d.child(
                     div()
-                        .absolute()
-                        .top_0()
-                        .left_0()
-                        .size_full()
+                        .cover()
                         .when(ends.0, |d| d.rounded_t(theme::r_in(12., 1.)))
                         .when(ends.1, |d| d.rounded_b(theme::r_in(12., 1.)))
                         .bg(theme::mix(p.k, p.raise, if p.dark { 0.16 } else { 0.14 }).opacity(v)),
@@ -462,9 +454,7 @@ impl Row {
             let controls = (control.is_some() || reset_btn.is_some()).then(|| {
                 div()
                     .flex_shrink_0()
-                    .flex()
-                    .items_center()
-                    .gap(px(8.))
+                    .row(8.)
                     .children(reset_btn)
                     .children(control.map(|c| cover(div().relative().child(c))))
             });
@@ -482,20 +472,14 @@ impl Row {
             row = row.child(
                 div()
                     .id(SharedString::from(format!("{id}-inert")))
-                    .absolute()
-                    .top_0()
-                    .left_0()
-                    .size_full()
+                    .cover()
                     .block_mouse_except_scroll(),
             );
         }
         if let Some(at) = jumped {
             row = row.child(
                 canvas(move |bounds, _, _| at.set(Some(bounds)), |_, _, _, _| {})
-                    .absolute()
-                    .top_0()
-                    .left_0()
-                    .size_full(),
+                    .cover(),
             );
         }
         row.into_any_element()
@@ -538,10 +522,7 @@ pub fn jump_anchor(id: &str, p: &Palette) -> Option<AnyElement> {
             .when_some(at, |d, at| {
                 d.child(
                     canvas(move |bounds, _, _| at.set(Some(bounds)), |_, _, _, _| {})
-                        .absolute()
-                        .top_0()
-                        .left_0()
-                        .size_full(),
+                        .cover(),
                 )
             })
             .into_any_element(),

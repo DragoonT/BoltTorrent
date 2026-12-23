@@ -28,7 +28,7 @@ mod menus;
 #[cfg(test)]
 mod tests;
 
-use crate::theme::KeyStop as _;
+use crate::theme::{KeyStop as _, Words as _};
 use std::{cell::Cell, rc::Rc, time::UNIX_EPOCH};
 
 use gpui_kit::component::menu::PopupMenu;
@@ -831,14 +831,10 @@ impl Render for HeroView {
                 });
             },
         )
-        .absolute()
-        .top_0()
-        .left_0()
-        .size_full();
+        .cover();
 
         let chart = div()
-            .id("hero-chart")
-            .debug_selector(|| "hero-chart".into())
+            .named("hero-chart")
             .relative()
             .h(px(chart_h()))
             .w_full()
@@ -930,17 +926,13 @@ impl Render for HeroView {
                     div()
                         .text_size(theme::fs(11.5))
                         .text_color(p.text_3)
-                        .whitespace_nowrap()
-                        .overflow_hidden()
-                        .text_ellipsis()
+                        .truncate()
                         .child(text)
                 })),
             )
             .child(
                 div()
-                    .flex()
-                    .items_center()
-                    .gap(px(10.))
+                    .row(10.)
                     .child(readout(big, unit, big_size(), &p))
                     .when(switch, |d| {
                         d.child(div().flex_1()).child(kind_switch(mode, &p, cx))
@@ -987,8 +979,7 @@ impl Render for HeroView {
             .child(
                 // As high as the columns of the tiles beside it.
                 div()
-                    .id("hero-days")
-                    .debug_selector(|| "hero-days".into())
+                    .named("hero-days")
                     .mt_auto()
                     .h(px(bars_h()))
                     .rounded(theme::r(4.))
@@ -1030,8 +1021,7 @@ impl Render for HeroView {
                         .flex()
                         .items_center()
                         .whitespace_nowrap()
-                        .text_size(theme::fs(15.))
-                        .line_height(theme::fs(18.))
+                        .text(15., 18.)
                         .font_weight(FontWeight::SEMIBOLD)
                         .text_color(p.text_2)
                         .child(queue.word()),
@@ -1092,17 +1082,14 @@ impl Render for HeroView {
                     .child(
                         // Quiet while nothing is to happen, in full ink once something is.
                         div()
-                            .flex()
-                            .items_center()
-                            .gap(px(3.))
+                            .row(3.)
                             .text_size(theme::fs(11.5))
                             .whitespace_nowrap()
                             .text_color(if armed { p.text } else { p.text_2 })
                             .when(armed, |d| d.font_weight(FontWeight::SEMIBOLD))
                             .child(after_label(after))
                             .child(theme::svg_icon_inherit("chevron-down", 12.))
-                            .id("hero-after")
-                            .debug_selector(|| "hero-after".into())
+                            .named("hero-after")
                             .cursor_pointer()
                             .key_stop()
                             .hover(|s| s.text_color(p.text))
@@ -1170,8 +1157,7 @@ impl Render for HeroView {
                     Some(
                         div()
                             .mt_auto()
-                            .flex()
-                            .flex_col()
+                            .col()
                             .gap(px(8.))
                             .child(meters::road(&at, 8., 6., &p).w_full())
                             .child(tile_foot(&to, left, false, &p)),
@@ -1199,8 +1185,7 @@ impl Render for HeroView {
                 let adapter_tile =
                     tile(&p)
                         .map(sized)
-                        .id("hero-adapter")
-                        .debug_selector(|| "hero-adapter".into())
+                        .named("hero-adapter")
                         .flex_shrink_0()
                         .gap(px(4.))
                         // The whole tile asks «why»: it opens «Здоровье Эфира».
@@ -1236,10 +1221,8 @@ impl Render for HeroView {
                                 )
                                 .child(
                                     div()
-                                        .flex_1()
-                                        .min_w_0()
-                                        .text_size(theme::fs(12.))
-                                        .line_height(theme::fs(15.))
+                                        .rest()
+                                        .text(12., 15.)
                                         .font_weight(FontWeight::SEMIBOLD)
                                         .text_color(if adapter.up == Some(false) {
                                             p.red
@@ -1253,8 +1236,7 @@ impl Render for HeroView {
                             // Cut with "…" to its lines; the tooltip has it whole.
                             div()
                                 .id("hero-adapter-note")
-                                .text_size(theme::fs(11.))
-                                .line_height(theme::fs(13.5))
+                                .text(11., 13.5)
                                 .line_clamp(note_lines)
                                 .text_ellipsis()
                                 .tooltip(tip(n.clone()))
@@ -1342,10 +1324,7 @@ impl Render for HeroView {
             },
             |_, (), _, _| {},
         )
-        .absolute()
-        .top_0()
-        .left_0()
-        .size_full();
+        .cover();
         div()
             .id("hero")
             .track_focus(&self.focus)

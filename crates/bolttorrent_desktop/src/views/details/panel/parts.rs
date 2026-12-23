@@ -1,6 +1,7 @@
 //! What the panel is built from: its sections and rows, its buttons, and what the wide one at the foot does.
 
 use super::*;
+use crate::theme::Words as _;
 
 /// The width of a fact's label.
 const LABEL_W: f32 = 96.;
@@ -18,7 +19,7 @@ pub(super) fn sec_with(
     top: f32,
     p: &Palette,
 ) -> Div {
-    div().mt(px(top)).flex().flex_col().gap(px(8.)).child(
+    div().mt(px(top)).col().gap(px(8.)).child(
         div()
             .flex()
             .items_center()
@@ -26,9 +27,7 @@ pub(super) fn sec_with(
             .gap(px(10.))
             .child(
                 div()
-                    .flex()
-                    .items_center()
-                    .gap(px(4.))
+                    .row(4.)
                     .child(
                         div()
                             .text_size(theme::fs(13.))
@@ -45,8 +44,7 @@ pub(super) fn sec_with(
 /// The rows of a section of facts: label and value, hairlines between them.
 pub(in crate::views::details) fn rows(items: Vec<AnyElement>, p: &Palette) -> Div {
     div()
-        .flex()
-        .flex_col()
+        .col()
         .border_t_1()
         .border_color(p.line)
         .children(items)
@@ -77,8 +75,7 @@ pub(super) fn row_with(
         .py(px(6.))
         .border_b_1()
         .border_color(p.line)
-        .text_size(theme::fs(12.5))
-        .line_height(theme::fs(17.))
+        .text(12.5, 17.)
         .child(
             div()
                 .w(px(label_w()))
@@ -92,8 +89,7 @@ pub(super) fn row_with(
         )
         .child(
             div()
-                .flex_1()
-                .min_w_0()
+                .rest()
                 .text_color(p.text)
                 .font_features(theme::tnum())
                 .child(value),
@@ -110,7 +106,7 @@ pub(in crate::views::details) fn line(
     p: &Palette,
 ) -> AnyElement {
     let label = div().flex_shrink_0().text_color(p.text_2).child(label.to_owned());
-    let value = div().flex_1().min_w_0().child(value);
+    let value = div().rest().child(value);
     let line = div()
         .min_h(px(36.))
         .py(px(4.))
@@ -118,14 +114,12 @@ pub(in crate::views::details) fn line(
         .border_color(p.line)
         .text_size(theme::fs(12.5));
     if tight {
-        line.flex().flex_col().child(label).child(
-            div().flex().items_center().gap(px(10.)).child(value).children(buttons),
+        line.col().child(label).child(
+            div().row(10.).child(value).children(buttons),
         )
     } else {
         // The gap of `row`: the values of all the sections stand on one edge.
-        line.flex()
-            .items_center()
-            .gap(px(12.))
+        line.row(12.)
             .child(label.w(px(label_w())))
             .child(value)
             .children(buttons)
@@ -156,9 +150,7 @@ pub(in crate::views::details) fn ib(id: String, icon: &str, tip: &str, p: &Palet
         .flex_shrink_0()
         .size(px(28.))
         .rounded(theme::r(8.))
-        .flex()
-        .items_center()
-        .justify_center()
+        .middle()
         .text_color(p.text_2)
         .cursor_pointer()
         .key_stop()
@@ -178,9 +170,7 @@ pub(in crate::views::details) fn round(id: String, g: char, p: &Palette) -> Stat
         .size(px(40.))
         .rounded_full()
         .bg(p.raise_2)
-        .flex()
-        .items_center()
-        .justify_center()
+        .middle()
         .when(g == glyph::PLAY, |d| d.pl(px(1.)))
         .text_color(p.text_2)
         .cursor_pointer()
@@ -224,8 +214,7 @@ pub(in crate::views::details) fn main_button(
     let sign = theme::icon_inherit(act.glyph(), 16.);
     div()
         .id(SharedString::from(id))
-        .flex_1()
-        .min_w_0()
+        .rest()
         .h(px(40.))
         .rounded_full()
         .bg(bg)
@@ -256,9 +245,7 @@ pub(in crate::views::details) fn main_button(
                 .rounded_full()
                 .bg(ground)
                 .text_color(ink)
-                .flex()
-                .items_center()
-                .justify_center()
+                .middle()
                 .when(act == MainAct::Resume, |d| d.pl(px(1.)))
                 .child(sign),
             None => sign,

@@ -2,6 +2,7 @@
 //! beside it, and the toast of the last change.
 
 use super::*;
+use crate::theme::Words as _;
 
 /// The height of an item of the menu: 30 px, taller with larger text.
 fn nav_item_h() -> f32 {
@@ -149,11 +150,8 @@ impl SettingsView {
                 .pl(px(12.))
                 .pr(px(10.))
                 .rounded(theme::r(8.))
-                .flex()
-                .items_center()
-                .gap(px(10.))
-                .text_size(theme::fs(13.))
-                .line_height(theme::fs(18.))
+                .row(10.)
+                .text(13., 18.)
                 .font_weight(FontWeight::MEDIUM)
                 .cursor_pointer()
                 .key_stop()
@@ -184,7 +182,7 @@ impl SettingsView {
                         // The open section's icon is its Fill twin.
                         .child(theme::svg_icon_inherit_as(section_svg(s), 16., on)),
                 )
-                .child(div().flex_1().min_w_0().truncate().child(s.label()))
+                .child(div().rest().truncate().child(s.label()))
                 .when_some(count, |d, n| {
                     d.child(
                         div()
@@ -194,11 +192,8 @@ impl SettingsView {
                             .px(px(6.))
                             .rounded(px(9.))
                             .bg(k_soft)
-                            .flex()
-                            .items_center()
-                            .justify_center()
-                            .text_size(theme::fs(11.))
-                            .line_height(theme::fs(12.))
+                            .middle()
+                            .text(11., 12.)
                             .text_color(p.text)
                             .child(n.to_string()),
                     )
@@ -225,8 +220,7 @@ impl SettingsView {
             .overflow_y_scroll()
             .px(px(10.))
             .pb(px(10.))
-            .flex()
-            .flex_col()
+            .col()
             .gap(px(1.));
         for (gi, (g_title, secs)) in nav_groups().into_iter().enumerate() {
             list = list.child(
@@ -250,13 +244,11 @@ impl SettingsView {
             .bg(p.raise_2)
             .border_1()
             .border_color(if search_focused { p.text_3 } else { p.line })
-            .flex()
-            .items_center()
-            .gap(px(7.))
+            .row(7.)
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .child(theme::svg_icon("search", 16., p.text_3))
             .child(
-                div().flex_1().min_w_0().child(
+                div().rest().child(
                     Input::new(&search_state)
                         .appearance(false)
                         .bordered(false)
@@ -279,8 +271,7 @@ impl SettingsView {
                             .rounded(theme::r(5.))
                             .border_1()
                             .border_color(p.line_2)
-                            .text_size(theme::fs(10.5))
-                            .line_height(theme::fs(11.))
+                            .text(10.5, 11.)
                             .font_weight(FontWeight::MEDIUM)
                             .text_color(p.text_3)
                             .child(crate::keys::shown("Ctrl+F")),
@@ -312,8 +303,7 @@ impl SettingsView {
             let (hover_bg, hover_fg) = (p.raise_2, p.text);
             let press_bg = press_shade(gpui_kit::transparent_black(), hover_bg, p);
             div()
-                .id("set-nav-changed")
-                .debug_selector(|| "set-nav-changed".to_owned())
+                .named("set-nav-changed")
                 .relative()
                 .flex_shrink_0()
                 .mt(px(CHANGED_GAP - 10.))
@@ -322,11 +312,8 @@ impl SettingsView {
                 .pl(px(12.))
                 .pr(px(10.))
                 .rounded(theme::r(8.))
-                .flex()
-                .items_center()
-                .gap(px(10.))
-                .text_size(theme::fs(13.))
-                .line_height(theme::fs(18.))
+                .row(10.)
+                .text(13., 18.)
                 .font_weight(FontWeight::MEDIUM)
                 .cursor_pointer()
                 .map(|this| {
@@ -357,8 +344,7 @@ impl SettingsView {
                 )
                 .child(
                     div()
-                        .flex_1()
-                        .min_w_0()
+                        .rest()
                         .truncate()
                         .child(L("Changed by you", "Изменено вами")),
                 )
@@ -369,8 +355,7 @@ impl SettingsView {
                         div()
                             .flex_shrink_0()
                             .ml(px(-4.))
-                            .text_size(theme::fs(12.))
-                            .line_height(theme::fs(16.))
+                            .text(12., 16.)
                             .font_weight(FontWeight::SEMIBOLD)
                             .text_color(if on { p.text } else { p.text_3 })
                             .child(changed.to_string()),
@@ -386,22 +371,19 @@ impl SettingsView {
             .bg(p.bg_2)
             .border_r_1()
             .border_color(p.line)
-            .flex()
-            .flex_col()
+            .col()
             .child(
                 div()
                     .px(px(12.))
                     .pt(px(16.))
                     .pb(px(10.))
-                    .flex()
-                    .flex_col()
+                    .col()
                     .gap(px(10.))
                     .child(
                         div()
                             .pl(px(6.))
                             .font_family(theme::font_display())
-                            .text_size(theme::fs(19.))
-                            .line_height(theme::fs(24.))
+                            .text(19., 24.)
                             .font_weight(FontWeight::SEMIBOLD)
                             .text_color(p.text)
                             .child(L("Settings", "Настройки")),
@@ -414,8 +396,7 @@ impl SettingsView {
                     .relative()
                     .flex_1()
                     .min_h_0()
-                    .flex()
-                    .flex_col()
+                    .col()
                     .child(list)
                     .children(scroll_thumb(&self.nav_scroll, p.line_2)),
             )
@@ -461,9 +442,7 @@ impl SettingsView {
                 .bg(p.raise_2)
                 .border_1()
                 .border_color(p.line)
-                .flex()
-                .items_center()
-                .justify_center()
+                .middle()
                 .text_color(p.text)
                 .child(theme::svg_icon_inherit(i, 20.))
         });
@@ -475,21 +454,16 @@ impl SettingsView {
             .pr(px(14.))
             .border_b_1()
             .border_color(p.line)
-            .flex()
-            .items_center()
-            .gap(px(12.))
+            .row(12.)
             .children(tile)
             .child(
                 div()
-                    .flex_1()
-                    .min_w_0()
-                    .flex()
-                    .flex_col()
+                    .rest()
+                    .col()
                     .child(
                         div()
                             .font_family(theme::font_display())
-                            .text_size(theme::fs(18.))
-                            .line_height(theme::fs(22.))
+                            .text(18., 22.)
                             .font_weight(FontWeight::SEMIBOLD)
                             .text_color(p.text)
                             .child(title),
@@ -499,8 +473,7 @@ impl SettingsView {
                             .line_clamp(2)
                             .text_ellipsis()
                             .mt(px(1.))
-                            .text_size(theme::fs(12.5))
-                            .line_height(theme::fs(17.))
+                            .text(12.5, 17.)
                             .text_color(p.text_2)
                             .child(desc),
                     ),
@@ -516,20 +489,17 @@ impl SettingsView {
         let toast = self.toast(p, cx);
         let page_top = self.page_top.clone();
         let right_pane = div()
-            .flex_1()
-            .min_w_0()
+            .rest()
             .h_full()
             .bg(p.surface)
-            .flex()
-            .flex_col()
+            .col()
             .child(header)
             .child(
                 div()
                     .relative()
                     .flex_1()
                     .min_h_0()
-                    .flex()
-                    .flex_col()
+                    .col()
                     .child(
                         div()
                             .id("set-body")
@@ -547,18 +517,14 @@ impl SettingsView {
                             .child(
                                 div()
                                     .relative()
-                                    .flex()
-                                    .flex_col()
+                                    .col()
                                     .pb(px(72.))
                                     .child(
                                         canvas(
                                             move |b, _, _| page_top.set(Some(b)),
                                             |_, _, _, _| {},
                                         )
-                                        .absolute()
-                                        .top_0()
-                                        .left_0()
-                                        .size_full(),
+                                        .cover(),
                                     )
                                     .child(body),
                             ),
@@ -672,8 +638,7 @@ impl SettingsView {
             .rounded(theme::r(14.))
             .overflow_hidden()
             .shadow(p.shadow())
-            .text_size(theme::fs(14.))
-            .line_height(theme::fs(20.))
+            .text(14., 20.)
             .text_color(p.text)
             .child(nav.rounded_l(theme::r_in(14., 1.)))
             .child(right_pane.rounded_r(theme::r_in(14., 1.)))
@@ -711,20 +676,12 @@ impl SettingsView {
         };
         // The card and its smoke come and go as one (`dialogs::dialog` does the same).
         div()
-            .absolute()
-            .top_0()
-            .left_0()
-            .size_full()
+            .cover()
             .child(smoke.opacity(at.v))
             .child(
                 div()
-                    .absolute()
-                    .top_0()
-                    .left_0()
-                    .size_full()
-                    .flex()
-                    .items_center()
-                    .justify_center()
+                    .cover()
+                    .middle()
                     .pt(px(dialog_top()))
                     .px(px(EDGE))
                     .pb(px(EDGE))
@@ -771,15 +728,12 @@ impl SettingsView {
             .py(px(4.))
             .pl(px(14.))
             .pr(px(5.))
-            .flex()
-            .items_center()
-            .gap(px(10.))
+            .row(10.)
             .rounded(px(20.))
             .bg(p.menu)
             .shadow(shadow)
             .whitespace_nowrap()
-            .text_size(theme::fs(12.5))
-            .line_height(theme::fs(16.))
+            .text(12.5, 16.)
             .text_color(p.text)
             .child(theme::svg_icon("circle-check", 16., p.text_2))
             // The name of a long row takes a second line.
@@ -788,8 +742,7 @@ impl SettingsView {
             )
             .child(
                 div()
-                    .id("set-saved-undo")
-                    .debug_selector(|| "set-saved-undo".into())
+                    .named("set-saved-undo")
                     .flex_shrink_0()
                     .h(px(30.))
                     .px(px(13.))
@@ -875,7 +828,7 @@ impl SettingsView {
         let twice = |s: &ui::Part| parts.iter().filter(|x| x.name == s.name).count() > 1;
         let (text, press) = (p.text, p.text_2);
         // A pixel in: the mark of the part being read is wider than the line it lies on.
-        let mut list = div().ml(px(1.)).flex().flex_col().border_l_1().border_color(p.line_2);
+        let mut list = div().ml(px(1.)).col().border_l_1().border_color(p.line_2);
         for (i, s) in parts.iter().enumerate() {
             let on = i == now;
             let id = SharedString::from(format!("set-part-{i}"));
@@ -886,13 +839,11 @@ impl SettingsView {
             };
             list = list.child(
                 div()
-                    .id(id.clone())
-                    .debug_selector(|| id.to_string())
+                    .named(id.clone())
                     .relative()
                     .pl(px(14.))
                     .py(px(5.))
-                    .text_size(theme::fs(12.5))
-                    .line_height(theme::fs(17.))
+                    .text(12.5, 17.)
                     .font_weight(FontWeight::MEDIUM)
                     .text_color(if on { p.text } else { p.text_3 })
                     .cursor_pointer()
@@ -921,10 +872,9 @@ impl SettingsView {
         let w = w?;
         let column = div().debug_selector(|| "set-parts".to_owned()).size_full().overflow_hidden();
         let column = column.when(many, |d| {
-            d.pt(px(4. + ui::GROUP_GAP - TOP_LIFT)).flex().flex_col().gap(px(10.)).child(
+            d.pt(px(4. + ui::GROUP_GAP - TOP_LIFT)).col().gap(px(10.)).child(
                 div()
-                    .text_size(theme::fs(12.))
-                    .line_height(theme::fs(22.))
+                    .text(12., 22.)
                     .text_color(p.text_3)
                     .child(L("On this page", "На этой странице")),
             )
@@ -951,8 +901,7 @@ impl SettingsView {
             let link_id = SharedString::from(format!("set-often-{id}"));
             line = line.child(
                 div()
-                    .id(link_id.clone())
-                    .debug_selector(|| link_id.to_string())
+                    .named(link_id.clone())
                     .whitespace_nowrap()
                     .text_size(theme::fs(12.5))
                     .font_weight(FontWeight::MEDIUM)

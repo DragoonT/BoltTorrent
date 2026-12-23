@@ -11,6 +11,7 @@ use gpui_kit::{
     Styled as _, Task, WeakEntity, Window, div, img, prelude::FluentBuilder as _, px,
 };
 
+use crate::theme::Words as _;
 use crate::{
     i18n::{L, Lf},
     model::{AppModel, ToastTone},
@@ -233,8 +234,7 @@ impl Render for MonthPictureView {
             }));
         let words = |text: &'static str| {
             div()
-                .text_size(theme::fs(13.))
-                .line_height(theme::fs(18.))
+                .text(13., 18.)
                 .text_color(p.text_2)
                 .child(text)
         };
@@ -264,8 +264,7 @@ impl Render for MonthPictureView {
             })
         };
         let body = div()
-            .flex()
-            .flex_col()
+            .col()
             .gap(px(14.))
             .child(picture)
             .children(under);

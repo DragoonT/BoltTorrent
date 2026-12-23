@@ -108,16 +108,12 @@ pub trait KeyStop:
     /// around it can bring it into sight. The innermost one speaks. Its tooltip, if it has one,
     /// comes as soon as `views::tip` says.
     fn key_spot(mut self) -> Self {
-        use gpui_kit::Styled as _;
         self.interactivity().tooltip_show_delay(crate::views::tip::delay());
         let at = std::rc::Rc::new(std::cell::Cell::new(None));
         let seen = at.clone();
         self.child(
             gpui_kit::canvas(move |b, _, _| seen.set(Some(b)), |_, _, _, _| {})
-                .absolute()
-                .top_0()
-                .left_0()
-                .size_full(),
+                .cover(),
         )
         .on_key_up(move |e, _, _| {
             if e.keystroke.key == "tab" && KEY_SPOT.with(|k| k.get().is_none()) {

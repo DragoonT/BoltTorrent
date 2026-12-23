@@ -1,6 +1,7 @@
 //! The list «Что починить» and the badge that opens it.
 
 use super::*;
+use crate::theme::Words as _;
 
 /// What the badge says: how many, and whether any of them is red.
 pub fn tally(m: &AppModel) -> (usize, bool) {
@@ -46,10 +47,7 @@ pub fn badge_probe(m: &AppModel) -> impl IntoElement + use<> {
         },
         |_, _, _, _| {},
     )
-    .absolute()
-    .top_0()
-    .left_0()
-    .size_full()
+    .cover()
 }
 
 /// A press on the badge: opens the list, or closes it.
@@ -288,11 +286,8 @@ impl FixesView {
             .min_h(px(28.))
             .px(px(10.))
             .rounded(theme::r(8.))
-            .flex()
-            .items_center()
-            .gap(px(6.))
-            .text_size(theme::fs(12.))
-            .line_height(theme::fs(16.))
+            .row(6.)
+            .text(12., 16.)
             .font_weight(FontWeight::SEMIBOLD)
             .whitespace_nowrap()
             .bg(bg)
@@ -327,21 +322,18 @@ impl FixesView {
             .id(SharedString::from(format!("fix-line-{i}")))
             .debug_selector(move || format!("fix-line-{i}"))
             .relative()
-            .flex()
-            .flex_col()
+            .col()
             .gap(px(3.))
             .child(
                 div()
-                    .text_size(theme::fs(13.))
-                    .line_height(theme::fs(17.))
+                    .text(13., 17.)
                     .font_weight(FontWeight::SEMIBOLD)
                     .text_color(p.text)
                     .child(x.title.clone()),
             )
             .child(
                 div()
-                    .text_size(theme::fs(12.))
-                    .line_height(theme::fs(17.))
+                    .text(12., 17.)
                     .text_color(p.text_2)
                     .child(x.text.clone()),
             )
@@ -362,8 +354,7 @@ impl FixesView {
         let when = x.when.clone().map(|w| {
             div()
                 .flex_shrink_0()
-                .text_size(theme::fs(11.5))
-                .line_height(theme::fs(17.))
+                .text(11.5, 17.)
                 .font_features(theme::tnum())
                 .text_color(p.text_3)
                 .whitespace_nowrap()
@@ -378,8 +369,7 @@ impl FixesView {
         );
         let aside = div()
             .flex_shrink_0()
-            .flex()
-            .flex_col()
+            .col()
             .items_end()
             .gap(px(1.))
             .children(when)
@@ -396,22 +386,19 @@ impl FixesView {
                     .flex_shrink_0()
                     .size(px(28.))
                     .rounded_full()
-                    .flex()
-                    .items_center()
-                    .justify_center()
+                    .middle()
                     .bg(soft(tone, p))
                     .child(theme::svg_icon(x.icon, 16., tone)),
             )
             .child(
                 div()
-                    .flex_1()
-                    .min_w_0()
+                    .rest()
                     .child(
                         div()
                             .flex()
                             .items_start()
                             .gap(px(11.))
-                            .child(div().flex_1().min_w_0().child(words))
+                            .child(div().rest().child(words))
                             .child(aside),
                     )
                     // Under the time too: two long buttons fit side by side.
@@ -477,16 +464,12 @@ impl FixesView {
         let lines = list.iter().enumerate().filter(|_| open).map(|(i, x)| {
             let mute = x.mute.clone();
             div()
-                .flex()
-                .items_center()
-                .gap(px(8.))
+                .row(8.)
                 .child(
                     div()
-                        .flex_1()
-                        .min_w_0()
+                        .rest()
                         .truncate()
-                        .text_size(theme::fs(12.))
-                        .line_height(theme::fs(17.))
+                        .text(12., 17.)
                         .text_color(p.text_2)
                         .child(x.title.clone()),
                 )
@@ -501,12 +484,11 @@ impl FixesView {
         });
         Some(
             div()
-                .flex()
-                .flex_col()
+                .col()
                 .items_start()
                 .py(px(6.))
                 .child(head)
-                .child(div().w_full().flex().flex_col().children(lines)),
+                .child(div().w_full().col().children(lines)),
         )
     }
 
@@ -526,7 +508,7 @@ impl FixesView {
             L("Regular network", "Обычная сеть"),
         ];
         let loud = loudest(list);
-        let mut body = div().flex().flex_col();
+        let mut body = div().col();
         for (net, name) in [Kind::Air, Kind::Intake].into_iter().zip(names) {
             let n = list.iter().filter(|x| x.net == net).count();
             if n == 0 {
@@ -535,9 +517,7 @@ impl FixesView {
             body = body.when(headed, |d| {
                 d.child(
                     div()
-                        .flex()
-                        .items_center()
-                        .gap(px(6.))
+                        .row(6.)
                         .pt(px(8.))
                         .child(theme::caps(name, p))
                         .child(
@@ -563,13 +543,10 @@ impl FixesView {
             .pb(px(6.))
             .border_b_1()
             .border_color(p.line)
-            .flex()
-            .items_center()
-            .gap(px(8.))
+            .row(8.)
             .child(
                 div()
-                    .text_size(theme::fs(14.))
-                    .line_height(theme::fs(20.))
+                    .text(14., 20.)
                     .font_weight(FontWeight::SEMIBOLD)
                     .text_color(p.text)
                     .child(L("What to fix", "Что починить")),
@@ -598,13 +575,11 @@ impl FixesView {
                 .on_click(cx.listener(|this, _, _, cx| this.close(cx))),
             );
         div()
-            .id("fixes")
-            .debug_selector(|| "fixes".into())
+            .named("fixes")
             .occlude()
             .w_full()
             .max_h(px(max_h))
-            .flex()
-            .flex_col()
+            .col()
             .pt(px(12.))
             .pb(px(4.))
             .bg(p.menu)
@@ -621,8 +596,7 @@ impl FixesView {
                     .relative()
                     .flex_shrink(1.)
                     .min_h_0()
-                    .flex()
-                    .flex_col()
+                    .col()
                     .child(
                         div()
                             .id("fixes-scroll")
@@ -669,9 +643,7 @@ fn quiet_word(id: String, icon: &'static str, label: &str, p: &Palette) -> State
         .h(px(28.))
         .px(px(8.))
         .rounded(theme::r(8.))
-        .flex()
-        .items_center()
-        .gap(px(5.))
+        .row(5.)
         .text_size(theme::fs(12.))
         .font_weight(FontWeight::MEDIUM)
         .whitespace_nowrap()

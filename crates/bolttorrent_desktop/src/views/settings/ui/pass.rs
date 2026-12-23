@@ -2,6 +2,7 @@
 //! frame meanwhile: the parts of the page, the row that is lit, the row pressed last.
 
 use super::*;
+use crate::theme::Words as _;
 
 /// What a pass over a page is for.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -218,10 +219,7 @@ pub fn part(name: impl Into<SharedString>, air: bool, frame: Div, p: &Palette) -
         .flex_shrink_0()
         .child(
             canvas(move |b, _, _| at.set(Some(b)), |_, _, _, _| {})
-                .absolute()
-                .top_0()
-                .left_0()
-                .size_full(),
+                .cover(),
         )
         .when_some(lit, |d, v| {
             d.child(

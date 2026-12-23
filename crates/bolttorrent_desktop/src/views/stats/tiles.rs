@@ -11,6 +11,7 @@ use gpui_kit::{
     relative,
 };
 
+use crate::theme::Words as _;
 use crate::{
     format,
     i18n::{L, Lf},
@@ -162,7 +163,7 @@ pub fn records(
     let lists: Vec<Div> = std::iter::from_fn(|| {
         let part: Vec<_> = rows.by_ref().take(each).collect();
         (!part.is_empty()).then(|| {
-            div().flex_1().min_w_0().flex().flex_col().children(part.into_iter().enumerate().map(
+            div().rest().col().children(part.into_iter().enumerate().map(
                 |(i, (label, value, note))| {
                     stat_row(label, value, note, skin)
                         .when(i > 0, |d| d.border_t_1().border_color(p.line))
@@ -200,8 +201,7 @@ pub fn records(
         .children(to_come.map(|text| {
             div()
                 .pt(px(8.))
-                .text_size(theme::fs(11.5))
-                .line_height(theme::fs(16.))
+                .text(11.5, 16.)
                 .text_color(p.text_3)
                 .child(text)
         }))
@@ -383,8 +383,7 @@ fn lines(l: Lines, skin: &Skin) -> Div {
     div()
         .mt(px(6.))
         .flex_1()
-        .flex()
-        .flex_col()
+        .col()
         .gap(px(6.))
         .child(
             div()
@@ -757,8 +756,7 @@ pub fn hours(a: HoursArgs, skin: &Skin, cx: &mut Context<StatsView>) -> Div {
     .h_full();
 
     let days = div()
-        .flex()
-        .flex_col()
+        .col()
         .w(px(DAY_COL))
         .h_full()
         .flex_shrink_0()
@@ -849,8 +847,7 @@ pub fn hours(a: HoursArgs, skin: &Skin, cx: &mut Context<StatsView>) -> Div {
                 .relative()
                 .mt(px(4.))
                 .flex_1()
-                .flex()
-                .flex_col()
+                .col()
                 .child(
                     div()
                         .flex_1()

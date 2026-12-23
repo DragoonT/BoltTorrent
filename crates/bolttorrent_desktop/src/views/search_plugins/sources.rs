@@ -18,7 +18,7 @@ use crate::{
     i18n::{L, Lf},
     model::SettingsSection,
     present::engine_text,
-    theme::{self, KeyStop as _, Palette, glyph},
+    theme::{self, KeyStop as _, Words as _, Palette, glyph},
     views::{
         dialogs::{
             Btn, Frame, Size, btn, dialog, field_err, glyph_el, input_frame, tinted, wait,
@@ -99,9 +99,7 @@ impl PluginsDialog {
             .id(s.id.clone())
             .debug_selector(move || name.to_string())
             .flex_shrink_0()
-            .flex()
-            .items_center()
-            .gap(px(14.))
+            .row(14.)
             .px(px(12.))
             .py(px(8.))
             .border_t_1()
@@ -113,23 +111,19 @@ impl PluginsDialog {
             .child(switch_at(format!("src-{}", s.id), s.on, p, window, cx))
             .child(
                 div()
-                    .flex_1()
-                    .min_w_0()
-                    .flex()
-                    .flex_col()
+                    .rest()
+                    .col()
                     .child(
                         div()
                             .truncate()
-                            .text_size(theme::fs(13.))
-                            .line_height(theme::fs(18.))
+                            .text(13., 18.)
                             .font_weight(FontWeight::SEMIBOLD)
                             .text_color(if s.on { p.text } else { p.text_2 })
                             .child(s.name),
                     )
                     .child(
                         div()
-                            .text_size(theme::fs(12.))
-                            .line_height(theme::fs(16.))
+                            .text(12., 16.)
                             .text_color(if s.broken { p.amber } else { p.text_3 })
                             .child(s.line),
                     ),
@@ -147,27 +141,22 @@ impl PluginsDialog {
             .overflow_hidden()
             .child(
                 div()
-                    .flex()
-                    .items_center()
-                    .gap(px(12.))
+                    .row(12.)
                     .px(px(12.))
                     .py(px(10.))
                     .child(
                         div()
-                            .flex_1()
-                            .min_w_0()
+                            .rest()
                             .child(
                                 div()
-                                    .text_size(theme::fs(13.))
-                                    .line_height(theme::fs(18.))
+                                    .text(13., 18.)
                                     .font_weight(FontWeight::SEMIBOLD)
                                     .text_color(p.text)
                                     .child(name.to_owned()),
                             )
                             .child(
                                 div()
-                                    .text_size(theme::fs(12.))
-                                    .line_height(theme::fs(17.))
+                                    .text(12., 17.)
                                     .text_color(p.text_2)
                                     .child(about.to_owned()),
                             ),
@@ -340,7 +329,7 @@ impl PluginsDialog {
             rows,
             p,
         );
-        div().flex().flex_col().child(built).child(sites).child(own)
+        div().col().child(built).child(sites).child(own)
     }
 
     /// Sites were added and nothing can run their plugins.
@@ -355,8 +344,7 @@ impl PluginsDialog {
             .px(px(12.))
             .py(px(8.))
             .bg(p.amber.opacity(0.12))
-            .text_size(theme::fs(12.))
-            .line_height(theme::fs(17.))
+            .text(12., 17.)
             .text_color(p.amber)
             .child(glyph_el(glyph::WARNING, 16.))
             .child(
@@ -385,8 +373,7 @@ impl PluginsDialog {
         div()
             .debug_selector(|| "src-warning".into())
             .flex_shrink_0()
-            .flex()
-            .flex_col()
+            .col()
             .gap(px(10.))
             .px(px(14.))
             .py(px(12.))
@@ -395,9 +382,7 @@ impl PluginsDialog {
             .bg(p.amber.opacity(0.12))
             .child(
                 div()
-                    .flex()
-                    .items_center()
-                    .gap(px(8.))
+                    .row(8.)
                     .text_color(p.amber)
                     .child(glyph_el(glyph::WARNING, 16.))
                     .child(div().font_weight(FontWeight::SEMIBOLD).text_color(p.text).child(L(
@@ -407,8 +392,7 @@ impl PluginsDialog {
             )
             .child(
                 div()
-                    .text_size(theme::fs(13.))
-                    .line_height(theme::fs(19.))
+                    .text(13., 19.)
                     .text_color(p.text_2)
                     .child(L(
                         "Someone else wrote it. BoltTorrent runs it as it is: like any program it can read and change your files and go online. Install plugins only from people you trust.",
@@ -439,8 +423,7 @@ impl PluginsDialog {
         let focused = s.read(cx).focus_handle(cx).is_focused(window);
         div()
             .flex_shrink_0()
-            .flex()
-            .flex_col()
+            .col()
             .mb(px(12.))
             // Esc in the box gives up the link, not the whole window (whichever of the box's Esc
             // and the window's comes first).
@@ -448,13 +431,10 @@ impl PluginsDialog {
             .on_action(cx.listener(|this, _: &CloseTop, window, cx| this.close_link(window, cx)))
             .child(
                 div()
-                    .flex()
-                    .items_center()
-                    .gap(px(8.))
+                    .row(8.)
                     .child(
                         input_frame(focused, self.link_err.is_some(), p)
-                            .flex_1()
-                            .min_w_0()
+                            .rest()
                             .h(px(32.))
                             .px(px(10.))
                             .flex()
@@ -581,8 +561,7 @@ impl Render for PluginsDialog {
             Some(v) => {
                 let list = self.sources(&v, window, &p, cx);
                 div()
-                    .flex()
-                    .flex_col()
+                    .col()
                     .when(self.pending.is_some(), |d| d.child(self.warning(&p, cx)))
                     .when(self.link_open, |d| d.child(self.link_row(window, &p, cx)))
                     .child(list)
@@ -604,7 +583,7 @@ impl Render for PluginsDialog {
                     .into(),
                 ),
                 // As high as its list; the dialog scrolls it when the window is lower.
-                body: div().flex().flex_col().child(body).children(menu).into_any_element(),
+                body: div().col().child(body).children(menu).into_any_element(),
                 footer: None,
                 at,
                 body_scrolls: false,

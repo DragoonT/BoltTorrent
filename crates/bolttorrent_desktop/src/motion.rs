@@ -15,6 +15,7 @@
 //! `--slow <x>` stretches every duration here by `x`, for frame-by-frame pictures
 //! (`tools/gpui-film.ps1`).
 
+use crate::theme::Words as _;
 use std::{
     sync::atomic::{AtomicBool, AtomicU32, Ordering},
     time::{Duration, Instant},
@@ -476,9 +477,7 @@ pub fn status_dot(size_px: f32, color: Hsla, active: bool) -> impl IntoElement {
         .relative()
         .flex_shrink_0()
         .size(px(size_px))
-        .flex()
-        .items_center()
-        .justify_center()
+        .middle()
         .when(active, |d| {
             d.child(
                 div()

@@ -1,7 +1,7 @@
 //! The small parts of Classic: its extra tokens, the toolbar buttons, the state of a torrent as colour, icon
 //! and word, the progress bar with its figure beside it.
 
-use crate::theme::KeyStop as _;
+use crate::theme::{KeyStop as _, Words as _};
 use gpui_kit::{
     Div, FontWeight, Hsla, InteractiveElement as _, IntoElement, ParentElement as _, SharedString,
     Stateful, StatefulInteractiveElement as _, Styled as _, TextRun, Window, canvas, div,
@@ -32,10 +32,7 @@ pub fn probe(probes: Probes, key: &'static str) -> impl IntoElement {
         },
         |_, _, _, _| {},
     )
-    .absolute()
-    .top_0()
-    .left_0()
-    .size_full()
+    .cover()
 }
 
 /// How wide `text` is in the body font at `size` px, its figures as they come. For a text drawn
@@ -165,9 +162,7 @@ pub fn tool_button(
         .flex_shrink_0()
         .h(theme::ctl(32.))
         .rounded(theme::r(8.))
-        .flex()
-        .items_center()
-        .justify_center()
+        .middle()
         .gap(px(7.))
         .map(|d| match label {
             Some(_) => d.px(px(11.)),
@@ -226,8 +221,7 @@ pub fn kbd(text: &str, p: &Palette) -> Div {
         .rounded(theme::r(5.))
         .border_1()
         .border_color(p.line_2)
-        .text_size(theme::fs(10.5))
-        .line_height(theme::fs(15.))
+        .text(10.5, 15.)
         .text_color(p.text_3)
         .child(text.to_owned())
 }
@@ -385,8 +379,7 @@ pub fn progress(frac: f32, text: String, fill: Hsla, width: f32, window: &Window
         .children(bar)
         .child(
             div()
-                .flex_1()
-                .min_w_0()
+                .rest()
                 .when(barred, |d| d.pr(px(BAR_END)))
                 .flex()
                 .justify_end()

@@ -1,6 +1,7 @@
 //! A group of a page: its heading, the line under it and its card.
 
 use super::*;
+use crate::theme::Words as _;
 use super::pass::PASS;
 
 /// A group of a page: a plain semibold heading (with an optional scope tag) over one card that
@@ -123,8 +124,7 @@ pub fn group_frame(
     let iconed = icon.is_some();
     div()
         .pt(px(GROUP_GAP))
-        .flex()
-        .flex_col()
+        .col()
         .child(heading_with(icon, title, scope, p))
         .when_some(about, |d, a| d.child(about_line(a, iconed, p)))
         .child(div().mt(px(12.)).child(content))
@@ -136,8 +136,7 @@ pub fn line_frame(label: &'static str, content: Div, p: &Palette) -> Div {
         .mt(px(20.))
         .flex()
         .items_start()
-        .text_size(theme::fs(12.5))
-        .line_height(theme::fs(18.))
+        .text(12.5, 18.)
         .child(
             div()
                 .flex_shrink_0()
@@ -146,7 +145,7 @@ pub fn line_frame(label: &'static str, content: Div, p: &Palette) -> Div {
                 .text_color(p.text_3)
                 .child(label),
         )
-        .child(content.flex_1().min_w_0())
+        .child(content.rest())
 }
 
 /// The room a group's icon takes before its heading: the «что здесь» line starts under the
@@ -160,8 +159,7 @@ fn about_line(text: SharedString, iconed: bool, p: &Palette) -> Div {
         .ml(px(2. + if iconed { ICON_ROOM } else { 0. }))
         .mr(px(2.))
         .max_w(hint_width())
-        .text_size(theme::fs(13.))
-        .line_height(theme::fs(19.))
+        .text(13., 19.)
         .text_color(p.text_2)
         .child(text)
 }
@@ -173,9 +171,7 @@ fn heading_icon(i: &'static str, p: &Palette) -> Div {
         .flex_shrink_0()
         .w(px(ICON_ROOM - 8.))
         .mr(px(8.))
-        .flex()
-        .items_center()
-        .justify_center()
+        .middle()
         .text_color(p.text_2)
         .child(theme::svg_icon_inherit(i, 16.))
 }
@@ -201,8 +197,7 @@ pub fn heading(
         .flex()
         .items_center()
         .mx(px(2.))
-        .text_size(theme::fs(15.5))
-        .line_height(theme::fs(22.))
+        .text(15.5, 22.)
         .font_weight(FontWeight::SEMIBOLD)
         .text_color(p.text)
         .child(title)
@@ -231,8 +226,7 @@ pub fn crumb_words(group: &str, section: &str, p: &Palette) -> Div {
 pub fn card(rows: Vec<AnyElement>, p: &Palette) -> Div {
     let line = p.line;
     let mut c = div()
-        .flex()
-        .flex_col()
+        .col()
         .rounded(theme::r(12.))
         .bg(p.raise)
         .border_1()
@@ -257,9 +251,7 @@ pub fn card(rows: Vec<AnyElement>, p: &Palette) -> Div {
 pub fn scope_tag(icon: &'static str, text: impl Into<SharedString>, p: &Palette) -> Div {
     div()
         .flex_shrink_0()
-        .flex()
-        .items_center()
-        .gap(px(4.))
+        .row(4.)
         .h(px(20.))
         .pl(px(5.))
         .pr(px(7.))
@@ -267,8 +259,7 @@ pub fn scope_tag(icon: &'static str, text: impl Into<SharedString>, p: &Palette)
         .rounded(theme::r(10.))
         .bg(p.raise_2)
         .text_color(p.text_2)
-        .text_size(theme::fs(11.))
-        .line_height(theme::fs(14.))
+        .text(11., 14.)
         .font_weight(FontWeight::MEDIUM)
         .child(theme::svg_icon(icon, 12., p.text_2))
         .child(text.into())

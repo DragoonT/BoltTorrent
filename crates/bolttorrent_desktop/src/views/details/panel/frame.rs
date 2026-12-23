@@ -1,6 +1,7 @@
 //! The panel itself: which page it shows, its head, its tabs and its foot.
 
 use super::*;
+use crate::theme::Words as _;
 
 /// The tabs the panel shows for a torrent: Files only with more than one file, HTTP sources only
 /// when it has some (or the user is about to add the first one, from Trackers): a tab most
@@ -257,8 +258,7 @@ impl DetailsView {
                 }
             }))
             .size_full()
-            .flex()
-            .flex_col()
+            .col()
             .overflow_hidden()
             .rounded(theme::r(18.))
             .bg(p.bg_2)
@@ -279,8 +279,7 @@ impl DetailsView {
             .relative()
             .flex_1()
             .min_h_0()
-            .flex()
-            .flex_col()
+            .col()
             .child(
                 div()
                     .id("panel-body")
@@ -412,18 +411,14 @@ impl DetailsView {
             .flex_shrink_0()
             .pt(px(15.))
             .px(px(16.))
-            .flex()
-            .flex_col()
+            .col()
             .gap(px(8.))
             .child(
                 div()
-                    .flex()
-                    .items_center()
-                    .gap(px(2.))
+                    .row(2.)
                     .child(
                         div()
-                            .flex_1()
-                            .min_w_0()
+                            .rest()
                             .truncate()
                             .text_size(theme::fs(10.5))
                             .font_weight(FontWeight::SEMIBOLD)
@@ -471,8 +466,7 @@ impl DetailsView {
             .child(
                 div()
                     .id("panel-name")
-                    .text_size(theme::fs(17.))
-                    .line_height(theme::fs(21.))
+                    .text(17., 21.)
                     .font_weight(FontWeight::SEMIBOLD)
                     .text_color(p.text)
                     .line_clamp(2)
@@ -507,12 +501,10 @@ impl DetailsView {
                 let tip = crate::stops::hint(t).unwrap_or_else(|| rest.clone());
                 div()
                     .id("panel-status")
-                    .flex()
-                    .flex_col()
+                    .col()
                     .gap(px(2.))
                     .min_w_0()
-                    .text_size(theme::fs(12.5))
-                    .line_height(theme::fs(16.))
+                    .text(12.5, 16.)
                     .text_color(p.text_2)
                     .map(|d| {
                         if split {
@@ -662,9 +654,7 @@ impl DetailsView {
                 .when(open, |d| d.text_color(p.text))
                 .child(
                     div()
-                        .flex()
-                        .items_center()
-                        .gap(px(3.))
+                        .row(3.)
                         .child(more)
                         .child(theme::icon_inherit(glyph::CHEVRON_DOWN, 12.)),
                 )
@@ -882,9 +872,7 @@ impl DetailsView {
             .pt(px(10.))
             .pb(px(14.))
             .px(px(16.))
-            .flex()
-            .items_center()
-            .gap(px(6.))
+            .row(6.)
             .border_t_1()
             .border_color(p.line)
             .children(rounds)

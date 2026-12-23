@@ -1,6 +1,7 @@
 //! The signs of the engine's events over the chart (round 13, «Знаки»).
 
 use super::*;
+use crate::theme::Words as _;
 
 fn tone_color(t: EventTone, p: &Palette) -> Hsla {
     match t {
@@ -120,8 +121,7 @@ pub(super) fn event_mark(
         .border_1()
         .border_color(p.line_2)
         .shadow(p.shadow())
-        .flex()
-        .flex_col()
+        .col()
         .gap(px(2.))
         .text_size(theme::fs(11.5))
         .children(told.iter().take(MARK_LINES).map(|e| line(e)))
@@ -165,9 +165,7 @@ pub(super) fn event_mark(
         .top(px(MARKS_H * 0.6 - MARK_HIT / 2.))
         .left(px(x - MARK_HIT / 2.))
         .size(px(MARK_HIT))
-        .flex()
-        .items_center()
-        .justify_center()
+        .middle()
         .cursor_pointer()
         .key_stop()
         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
@@ -187,9 +185,7 @@ pub(super) fn event_mark(
             div()
                 .size(px(if show { MARK_HIT } else { MARK_DISC }))
                 .rounded_full()
-                .flex()
-                .items_center()
-                .justify_center()
+                .middle()
                 .map(|d| {
                     if show {
                         d.bg(hot).border_1().border_color(ring)

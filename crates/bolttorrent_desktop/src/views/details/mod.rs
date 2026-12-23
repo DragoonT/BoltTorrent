@@ -59,6 +59,7 @@ use gpui_kit::{
     WeakEntity, Window, anchored, deferred, div, point, prelude::FluentBuilder as _, px,
 };
 
+use crate::theme::Words as _;
 use crate::{
     api::{
         Backend, Call, ChartSpan, FileRow, Haves, Kind, PeerDetail, StateName, Torrent,
@@ -622,8 +623,7 @@ impl Render for DetailsView {
             inset: false,
         };
         let drawer = div()
-            .id("drawer")
-            .debug_selector(|| "drawer".into())
+            .named("drawer")
             .track_focus(&self.focus)
             .occlude()
             .absolute()
@@ -631,8 +631,7 @@ impl Render for DetailsView {
             .right_0()
             .bottom_0()
             .w(px(size::DRAWER))
-            .flex()
-            .flex_col()
+            .col()
             .bg(p.bg_2)
             .border_l_1()
             .border_color(p.line_2)
@@ -646,10 +645,7 @@ impl Render for DetailsView {
                 d.child(
                     div()
                         .id("drawer-leaving")
-                        .absolute()
-                        .top_0()
-                        .left_0()
-                        .size_full()
+                        .cover()
                         .occlude(),
                 )
             });

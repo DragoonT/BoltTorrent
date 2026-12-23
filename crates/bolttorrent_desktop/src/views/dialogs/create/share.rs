@@ -11,6 +11,7 @@ use gpui_kit::{
 };
 
 use super::CreateView;
+use crate::theme::Words as _;
 use crate::{
     api::{CreateRequest, Created, Kind, NetworkSettings},
     format::bytes,
@@ -131,8 +132,7 @@ impl CreateView {
             .child(
                 div()
                     .mt(px(12.))
-                    .text_size(theme::fs(13.))
-                    .line_height(theme::fs(19.))
+                    .text(13., 19.)
                     .text_color(p.text_2)
                     .child(words),
             )
@@ -275,8 +275,7 @@ impl CreateView {
             .child(
                 div()
                     .mt(px(12.))
-                    .text_size(theme::fs(13.))
-                    .line_height(theme::fs(19.))
+                    .text(13., 19.)
                     .text_color(p.text_2)
                     .child(words),
             )

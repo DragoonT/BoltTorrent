@@ -13,6 +13,7 @@ use gpui_kit::{
 
 use std::sync::Arc;
 
+use crate::theme::Words as _;
 use crate::{
     format::{decimal, percent_sign},
     api::{Backend, Call, HttpSource, Kind, PeerDetail, Torrent},
@@ -505,7 +506,7 @@ impl DetailsView {
         p: &Palette,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let body = div().pt(px(14.)).px(px(16.)).pb(px(20.)).flex().flex_col();
+        let body = div().pt(px(14.)).px(px(16.)).pb(px(20.)).col();
         if t.kind == Kind::Air {
             return body
                 .child(ui::note(
@@ -540,7 +541,7 @@ impl DetailsView {
                 .child(ui::note(L("Loading…", "Загружаем…"), p))
                 .into_any_element();
         };
-        let mut ul = div().flex().flex_col().gap(px(2.)).mb(px(10.));
+        let mut ul = div().col().gap(px(2.)).mb(px(10.));
         if list.is_empty() {
             ul = ul.child(ui::note(
                 L(
@@ -557,16 +558,13 @@ impl DetailsView {
             let (h_r, src_e, src_r) = (h.clone(), src.clone(), src.clone());
             ul = ul.child(
                 div()
-                    .flex()
-                    .items_center()
-                    .gap(px(8.))
+                    .row(8.)
                     .min_w_0()
                     .py(px(2.))
                     .child(
                         div()
                             .id(SharedString::from(format!("dt-src-{i}")))
-                            .flex_1()
-                            .min_w_0()
+                            .rest()
                             .truncate()
                             .font_family(theme::font_mono())
                             .text_size(theme::fs(12.))
@@ -648,13 +646,10 @@ impl DetailsView {
             go = go.on_click(cx.listener(|this, _, _, cx| this.submit_source(cx)));
         }
         let mut row = div()
-            .flex()
-            .items_center()
-            .gap(px(8.))
+            .row(8.)
             .child(
                 div()
-                    .flex_1()
-                    .min_w_0()
+                    .rest()
                     .child(ui::input(&state, focused, p)),
             )
             .child(go);

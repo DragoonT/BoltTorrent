@@ -32,9 +32,7 @@ impl DetailsView {
         }
         let mut head = div()
             .flex_shrink_0()
-            .flex()
-            .items_center()
-            .gap(px(8.))
+            .row(8.)
             .h(px(HEAD_H))
             .pl(px(24.))
             .pr(px(12.))
@@ -47,13 +45,11 @@ impl DetailsView {
         for (key, w, right) in cols {
             let cell = div()
                 .h_full()
-                .flex()
-                .items_center()
-                .gap(px(3.))
+                .row(3.)
                 .overflow_hidden()
                 .when(right, |d| d.justify_end())
                 .map(|d| match w {
-                    None => d.flex_1().min_w_0(),
+                    None => d.rest(),
                     Some(w) => d.w(px(w)).flex_shrink_0(),
                 });
             let Some(key) = key else {
@@ -170,11 +166,8 @@ impl DetailsView {
                 L("Tick all", "Отметить все")
             };
             div()
-                .id("ft-all")
-                .debug_selector(|| "ft-all".into())
-                .flex()
-                .items_center()
-                .gap(px(8.))
+                .named("ft-all")
+                .row(8.)
                 .cursor_pointer()
                 .key_stop()
                 .child(check_box(every, ticked > 0 && !every, p))
@@ -231,7 +224,7 @@ impl DetailsView {
             let focused = b.focus_handle(cx).is_focused(window);
             div().px(px(16.)).pt(px(6.)).child(ui::input(b, focused, p).max_w(px(420.)))
         });
-        div().flex().flex_col().children(filter).child(bar).into_any_element()
+        div().col().children(filter).child(bar).into_any_element()
     }
 
     /// Tablo's order of the files, narrow enough for the panel: what by (a select) and which

@@ -8,6 +8,7 @@ use gpui_kit::{
     StatefulInteractiveElement as _, Styled as _, div, prelude::FluentBuilder as _, px,
 };
 
+use crate::theme::Words as _;
 use crate::{
     api::{SessionStats, StateName, Torrent},
     i18n::L,
@@ -103,8 +104,7 @@ impl DetailsView {
         });
         let words = div()
             .debug_selector(|| "why-words".into())
-            .text_size(theme::fs(12.5))
-            .line_height(theme::fs(17.))
+            .text(12.5, 17.)
             .text_color(p.text)
             .font_features(theme::tnum())
             .child(cause.text());
@@ -123,14 +123,12 @@ impl DetailsView {
             .child(div().flex_shrink_0().h(theme::fs(17.)).flex().items_center().child(sign))
             .map(|d| {
                 if wide {
-                    d.child(words.flex_1().min_w_0()).children(button)
+                    d.child(words.rest()).children(button)
                 } else {
                     d.child(
                         div()
-                            .flex_1()
-                            .min_w_0()
-                            .flex()
-                            .flex_col()
+                            .rest()
+                            .col()
                             .items_start()
                             .gap(px(9.))
                             .child(words)
