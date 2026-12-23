@@ -591,7 +591,11 @@ fn row_in_session(
         } else if let Some(l) = handle.live() {
             let copies = l.piece_availability();
             row.availability = crate::peer_facts::distributed_copies(&copies);
-            row.lone_pieces = handle.pieces_without_a_source(&copies).ok();
+            // Of a finished one no piece is missed.
+            row.lone_pieces = match stats.finished {
+                true => Some(0),
+                false => handle.pieces_without_a_source(&copies).ok(),
+            };
         }
     }
     let not_asked = TrackerStatus::default();

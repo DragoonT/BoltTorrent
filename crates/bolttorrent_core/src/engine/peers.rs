@@ -12,7 +12,7 @@ pub(super) struct PeerUploadSample {
     at: Instant,
 }
 
-pub(super) type PeerUploadSamples = HashMap<(Id20, String), PeerUploadSample>;
+pub(super) type PeerUploadSamples = HashMap<(Id20, SocketAddr), PeerUploadSample>;
 
 #[derive(Clone, Copy)]
 pub(super) struct PeerTrafficSample {
@@ -278,22 +278,15 @@ pub(super) fn snapshot_peers(
     let Some(live) = handle.live() else {
         return Vec::new();
     };
-    let snapshot = live.per_peer_stats_snapshot(Default::default());
     let at = Instant::now();
-    let mut peers = Vec::with_capacity(snapshot.peers.len());
-    for (addr, peer) in snapshot.peers {
+    let mut peers = Vec::new();
+    live.each_connected_peer(|addr, progress, uploaded_bytes| {
         let key = (handle.info_hash(), addr);
-        let sample = PeerUploadSample {
-            uploaded_bytes: peer.counters.uploaded_bytes,
-            at,
-        };
+        let sample = PeerUploadSample { uploaded_bytes, at };
         let up_bps = peer_upload_bps(previous.get(&key).copied(), sample);
         samples.insert(key, sample);
-        peers.push(PeerRow {
-            progress: peer.progress,
-            up_bps,
-        });
-    }
+        peers.push(PeerRow { progress, up_bps });
+    });
     peers.sort_unstable_by(|a, b| {
         b.up_bps.cmp(&a.up_bps).then_with(|| {
             b.progress

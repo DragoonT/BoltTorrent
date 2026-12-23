@@ -1057,21 +1057,30 @@ impl TorrentStateLive {
         &locks[piece.get_usize()]
     }
 
+    /// BoltTorrent (issue #63): of each connected peer its address, its part of the pieces and the bytes
+    /// sent to it. A row of the list says no more of them, and every row is made twice a second.
+    pub fn each_connected_peer(&self, mut f: impl FnMut(SocketAddr, Option<f32>, u64)) {
+        if self.nobody_is_connected() {
+            return;
+        }
+        let total = self.lengths.total_pieces() as usize;
+        for entry in self.peers.states.iter() {
+            if let Some(live) = entry.value().get_live() {
+                let sent = entry.value().stats.counters.uploaded_bytes.load(Ordering::Relaxed);
+                f(*entry.key(), live.progress(total), sent);
+            }
+        }
+    }
+
     /// How many connected peers have each piece (the pieces availability bar).
     pub fn piece_availability(&self) -> Vec<u32> {
-        let total = self.lengths.total_pieces() as usize;
-        let mut counts = vec![0u32; total];
+        let mut counts = vec![0u32; self.lengths.total_pieces() as usize];
         if self.nobody_is_connected() {
             return counts;
         }
         for entry in self.peers.states.iter() {
-            let Some(live) = entry.value().get_live() else {
-                continue;
-            };
-            if let Some(bits) = live.bitfield.get(..total) {
-                for i in bits.iter_ones() {
-                    counts[i] += 1;
-                }
+            if let Some(live) = entry.value().get_live() {
+                live.count_pieces(&mut counts);
             }
         }
         counts
@@ -3254,14 +3263,24 @@ mod tests {
             pex_taken_at: Mutex::new(None),
             read_ahead: state.cached.read_ahead(),
         };
-        let addr = addr.to_string();
-        let progress = || state.per_peer_stats_snapshot(Default::default()).peers[&addr].progress;
+        let text = addr.to_string();
+        // The rows of the list (issue #63) and the list of peers say the same.
+        let progress = || {
+            let mut rows = Vec::new();
+            state.each_connected_peer(|addr, progress, sent| rows.push((addr, progress, sent)));
+            let all = state.per_peer_stats_snapshot(Default::default()).peers;
+            assert_eq!(all.len(), 1);
+            assert_eq!(rows, [(addr, all[&text].progress, all[&text].counters.uploaded_bytes)]);
+            rows[0].1
+        };
 
+        assert_eq!(state.piece_availability(), [0]);
         assert_eq!(progress(), None);
         handler.on_received_message(Message::Choke).await.unwrap();
         assert_eq!(progress(), Some(0.0));
         handler.on_received_message(Message::Have(0)).await.unwrap();
         assert_eq!(progress(), Some(1.0));
+        assert_eq!(state.piece_availability(), [1]);
 
         session.stop().await;
     }

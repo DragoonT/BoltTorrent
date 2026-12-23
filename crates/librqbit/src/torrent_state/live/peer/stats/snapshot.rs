@@ -105,12 +105,6 @@ impl PeerStats {
     pub(crate) fn from_peer(peer: &Peer, total_pieces: usize) -> Self {
         let state = peer.get_state();
         let live = peer.get_live();
-        let progress = if total_pieces == 0 {
-            None
-        } else {
-            live.and_then(|l| l.pieces_have(total_pieces))
-                .map(|pieces_have| pieces_have as f32 / total_pieces as f32)
-        };
         Self {
             incoming: live.is_some_and(|l| l.incoming),
             am_interested: live.is_some_and(|l| l.am_interested),
@@ -126,7 +120,7 @@ impl PeerStats {
             conn_kind: live.map(|l| l.connection_kind),
             encrypted: live.is_some_and(|l| l.encrypted),
             client_name: live.and_then(|l| l.client()),
-            progress,
+            progress: live.and_then(|l| l.progress(total_pieces)),
         }
     }
 }

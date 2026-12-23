@@ -111,6 +111,8 @@ items into the signed update file. -->
 - Thousands of torrents that seed and wait take a third of the processor time they took, and over a quarter less memory.
 - With thousands of torrents, every encrypted connection from another peer took up to half a second of the processor on
   Windows, and with many peers several cores were busy all the time. Now it takes next to nothing, however long the list.
+- With thousands of torrents, what BoltTorrent works out every second for the whole list, the peers and their pieces above
+  all, takes a small part of the processor time it took.
 - Checking files on Windows takes well under half the processor time, and on a fast drive a check is over sooner.
 - The start of a long list no longer waits for checks. While torrents of a drive are still being opened, a check that reads
   a whole torrent does not begin there, unless you ask for it.
