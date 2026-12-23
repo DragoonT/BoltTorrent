@@ -1,5 +1,5 @@
 {
- "changes": 280,
+ "changes": 284,
  "versions": [
   {
    "v": "2.1.0",
@@ -879,8 +879,9 @@
      ]
     },
     {
-     "t": "Adding from the tray",
+     "t": "Adding torrents",
      "items": [
+      "The category is the first line of the add dialog, always in sight, and the folder below it follows. It used to stand among the other options, below the folder it changes. The same goes for several torrents at once.",
       "Click a <code>.torrent</code> file or a magnet link while BoltTorrent is in the tray, and only a small window comes up, not the whole program: the torrent, its files and the folder, in the middle of the screen your pointer is on. After Download, Cancel or Esc BoltTorrent is still in the tray. More links you click meanwhile join the same window. It is as high as it needs to be, and you can drag it bigger for a long list of files. “Add torrent…” in the tray’s menu opens it too.",
       "With the add dialog switched off, a link you click while BoltTorrent is in the tray is added without any window, and a notification says so. If something went wrong after the window had closed, a notification says that too."
      ]
@@ -907,13 +908,16 @@
       "Thousands of torrents that seed and wait take a third of the processor time they took, and over a quarter less memory.",
       "In Tablo a list of thousands of torrents scrolls more lightly: it is sorted, filtered and counted when something in it changes, not again at every step of the wheel.",
       "On Windows BoltTorrent takes about a third of the processor time it took while nothing happens, and next to none while it is in the tray. A long list that only waits for others to come costs less too, on every system.",
-      "Checking files on Windows takes well under half the processor time, and on a fast drive a check is over sooner.",
+      "Checking files on Windows takes noticeably less processor time, and on a fast drive a check is over sooner.",
+      "A piece that is checked is read a megabyte at a time instead of in small parts. That spares a hard disk that others read from too, most of all when pieces are checked right before they are uploaded.",
       "The installer for Windows is a quarter smaller, and so is what it puts on the disk."
      ]
     },
     {
      "t": "Fixed",
      "items": [
+      "A download no longer crawls while your other torrents upload a lot. Downloaded data waited for the disk in one line with everything read for uploads. With “Seed at once, check each piece on its first upload”, or after “Mark as complete”, a download from dozens of seeds could stay under 1 MB/s. Now it is written without waiting for the uploads, and torrents you add meanwhile open right away.",
+      "The line that says why a download is slow names the disk only when downloaded data waits to be written. Uploads that wait for the disk are no reason for it.",
       "A file you did not choose can be missing or cut short, and the rest of the torrent is not checked for it any more: only the pieces it shares with your files are in doubt. The torrent counts as complete and seeds without them. When somebody has those pieces they are downloaded, and nothing is written over your files. When you check the files and nothing can tell whether your part of such a piece is right, the torrent’s log says so, and the piece is downloaded again.",
       "Torrents moved over from qBittorrent use what it keeps in its <code>.unwanted</code> folders: those pieces are not downloaded again, and nothing in the folders is moved or deleted. The torrents you moved over earlier are looked through once, at the next start. A second copy that BoltTorrent had made is deleted when <code>.unwanted</code> has all of it.",
       "“Mark as complete” helps a torrent stuck at 99 % because of a file you did not choose and no longer have. It also keeps the pieces your files share with files you did not choose. 2.7 forgot them and downloaded them again, although they were on the disk.",
@@ -927,8 +931,8 @@
      ]
     }
    ],
-   "changes": 51,
-   "fixed": 10,
+   "changes": 55,
+   "fixed": 12,
    "story": {
     "title": "At home everywhere",
     "lead": "BoltTorrent now runs on Linux, and on a home server without a window. A long list is ready much sooner, too: in our test all 3,170 torrents were running half a minute after a start, where 2.7 took 16 minutes.",
@@ -994,7 +998,7 @@
       "ms": 11267
      }
     ],
-    "also": "through a VPN, uTP connections no longer break off after their first packets. “Add trackers from a list on the web” can be turned on before its address is typed. A file downloading from a link could end up cut short if you took it off the list and put it back at once; that is fixed. An encrypted connection finds its torrent at once, where 2.7 went through the whole list for each: with 3,165 torrents that alone kept more than one processor core busy.",
+    "also": "a download no longer crawls while your other torrents upload a lot; in our test on a slow disk it went from under 1 MB/s to the 50 MB/s we allowed it. The add dialog begins with the category, and the folder below it follows. Through a VPN, uTP connections no longer break off after their first packets. “Add trackers from a list on the web” can be turned on before its address is typed. A file downloading from a link could end up cut short if you took it off the list and put it back at once; that is fixed. An encrypted connection finds its torrent at once, where 2.7 went through the whole list for each: with 3,165 torrents that alone kept more than one processor core busy.",
     "people": [
      "leonardobetti",
      "Ritul13",
