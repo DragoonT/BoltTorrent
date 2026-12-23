@@ -747,6 +747,10 @@ impl Backend for LiveBackend {
         self.call(async move |s| s.set_air_adapter(name).await)
     }
 
+    fn allow_air_vpn(&self, vpn: KnownVpn) -> Call<()> {
+        self.call(async move |s| s.allow_air_vpn(vpn).await)
+    }
+
     fn set_intake_adapter(&self, name: Option<String>) -> Call<()> {
         self.call(async move |s| s.set_intake_adapter(name).await)
     }
@@ -1245,6 +1249,7 @@ fn convert_snapshot(
         events_rev: s.events_rev,
         startup: s.startup.clone(),
         parts_gone: s.parts_gone.clone(),
+        air_question: s.air_question.clone(),
     }
 }
 

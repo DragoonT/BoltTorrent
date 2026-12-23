@@ -67,6 +67,8 @@ mod supervisor;
 mod sessions;
 /// DHT, ports, adapters and encryption, as the window sets them.
 mod network;
+/// Whose adapter it is: the question when another VPN has got its name.
+mod air_vpn;
 /// The session's pause, starting paused, Mark-of-the-Web and the Advanced options.
 mod session_ctl;
 /// Settings of the engine that are no one torrent's.
@@ -243,6 +245,7 @@ struct View {
     air_held_port: Option<librqbit::dualstack::HeldPort>,
     /// See `AirReach::answers_past`.
     air_answers_past: bool,
+    air_question: Option<crate::known_vpn::VpnQuestion>,
 }
 
 #[derive(Clone, Default)]
@@ -517,6 +520,7 @@ impl Engine {
                 #[cfg(target_os = "linux")]
                 air_held_port: None,
                 air_answers_past: false,
+                air_question: None,
             }),
             op_lock: tokio::sync::Mutex::new(()),
             asked: asked::AskedFor::default(),

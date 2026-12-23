@@ -67,7 +67,14 @@ mod adapter {
             #[cfg(any(windows, target_os = "macos"))]
             return Some(self.dns_servers.clone());
             #[cfg(target_os = "linux")]
-            return super::os::dns::servers(self);
+            return super::os::dns::about(self).map(|about| about.servers);
+        }
+
+        /// The connection of NetworkManager's this adapter belongs to, by the name its user gave it.
+        /// The outer None as in `dns`.
+        #[cfg(target_os = "linux")]
+        pub fn connection(&self) -> Option<Option<String>> {
+            super::os::dns::about(self).map(|about| about.connection)
         }
 
         /// Whether `wanted` names this adapter: its name (in any case), or the system's own name

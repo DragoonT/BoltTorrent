@@ -78,6 +78,11 @@ in a terminal shows the same names. A name is taken exactly as it is written: `w
 | OpenVPN | `tun0`, or `tun1` when that is taken. For a name of its own, put `dev vpn0` and `dev-type tun` into the `.ovpn` file |
 | A VPN provider's app | What the app makes, for example `proton0` or `wg0-mullvad` |
 
+Names like `tun0`, `tap0` and `ppp0` go to whichever VPN connects first. BoltTorrent remembers which VPN Air went through
+under such a name: its network, and the connection's name in NetworkManager. When plainly another VPN has it, Air stops and
+asks before anything is sent. A new address from the same VPN, or another server of the same provider, is no question. A
+name of its own, as in the table, saves you the question.
+
 Set up in the usual way, a VPN takes everything on the computer, your downloads too. Air needs nothing more.
 
 ### Only Air through the VPN

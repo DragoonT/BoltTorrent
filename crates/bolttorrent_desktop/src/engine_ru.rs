@@ -1040,6 +1040,11 @@ const SAYS: &[(&str, &str)] = &[
     // ---- adapters, the port, names (bolttorrent_core)
     ("Adapter \"{}\" not found", "Адаптер {} не найден"),
     ("Adapter \"{}\" is down", "Адаптер {} отключён"),
+    ("Adapter \"{}\" is another VPN than before", "За адаптером {} теперь другой VPN"),
+    (
+        "The adapter has changed again. Look at it once more",
+        "Адаптер снова сменился: посмотрите на него ещё раз",
+    ),
     ("Adapter \"{}\" has no IP address", "У адаптера {} нет IP-адреса"),
     ("Adapter \"{}\" has no IPv4 address", "У адаптера {} нет IP-адреса"),
     ("Adapter \"{}\"", "Адаптер {}"),

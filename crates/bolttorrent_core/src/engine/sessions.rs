@@ -46,6 +46,9 @@ impl IntakeNet {
 
 impl Shared {
     pub(super) async fn start_air(self: &Arc<Self>, adapter: AdapterInfo) {
+        if !self.may_go_through(&adapter) {
+            return;
+        }
         {
             let mut v = self.view.lock();
             v.link = Link::Starting {

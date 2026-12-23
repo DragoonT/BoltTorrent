@@ -92,10 +92,11 @@ impl Shared {
         previous: &PeerUploadSamples,
         samples: &mut PeerUploadSamples,
     ) -> Snapshot {
-        let answers_past;
+        let (answers_past, air_question);
         let (link, intake_link, sessions, up_since_unix, intake_up_since_unix) = {
             let v = self.view.lock();
             answers_past = v.link.is_up() && v.air_answers_past;
+            air_question = v.air_question.clone();
             (
                 v.link.clone(),
                 v.intake_link.clone(),
@@ -169,6 +170,7 @@ impl Shared {
             link,
             intake_link,
             air_reach,
+            air_question,
             intake_reach,
             torrents: rows,
             total_up_speed_bps,

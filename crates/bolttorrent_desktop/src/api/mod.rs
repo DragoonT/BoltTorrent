@@ -276,6 +276,8 @@ pub trait Backend: Send + Sync + 'static {
     /// None = follow Windows routing.
     /// Binds Air to this adapter (None: the one config.toml names); Air restarts on it.
     fn set_air_adapter(&self, name: Option<String>) -> Call<()>;
+    /// "Yes, this is my VPN": the answer to `Snapshot::air_question`.
+    fn allow_air_vpn(&self, vpn: KnownVpn) -> Call<()>;
     fn set_intake_adapter(&self, name: Option<String>) -> Call<()>;
     fn unban_peer(&self, ip: &str) -> Call<()>;
     /// What a qBittorrent on this computer has that is not here yet.

@@ -3,6 +3,7 @@
 //! changed, its session is stopped at once, also while a long command holds `op_lock` (`cut_off`).
 
 use super::*;
+use crate::known_vpn::Verdict;
 
 /// How often the chart's long history is written: losing the last minutes of it to a power cut
 /// costs little.
@@ -197,6 +198,12 @@ impl Shared {
                     let past = adapter::answers_past(&now, self.cfg.ipv6);
                     self.view.lock().air_answers_past = past;
                 }
+                // Whose connection it is may be known only now.
+                if matches!(self.judge_air_vpn(&now), Some(Verdict::Ask(_))) {
+                    self.stop_session(Kind::Air, "Adapter address changed").await;
+                    self.start_air(now).await;
+                    return;
+                }
                 if cur != now
                     && let Link::Up { adapter, .. } = &mut self.view.lock().link
                 {
@@ -226,6 +233,7 @@ impl Shared {
             (None, Err(reason)) => {
                 *self.adapter_was_down.lock() = true;
                 let mut v = self.view.lock();
+                v.air_question = None;
                 v.link = Link::Waiting { reason };
             }
         }
@@ -273,6 +281,7 @@ impl Shared {
                         reason: reason.to_owned(),
                     };
                     v.air_up_since_unix = None;
+                    v.air_question = None;
                     #[cfg(target_os = "linux")]
                     {
                         v.air_held_port = None;
@@ -370,7 +379,7 @@ impl Shared {
         }
     }
 
-    fn adapter_lost(&self, reason: &str) {
+    pub(super) fn adapter_lost(&self, reason: &str) {
         *self.adapter_was_down.lock() = true;
         self.link_event(EventKind::AdapterLost, Kind::Air, reason);
     }

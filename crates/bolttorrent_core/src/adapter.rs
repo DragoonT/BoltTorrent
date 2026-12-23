@@ -2,6 +2,8 @@
 
 use std::net::{Ipv4Addr, Ipv6Addr, SocketAddr};
 
+use crate::known_vpn::KnownVpn;
+
 #[derive(Debug, Clone, serde::Serialize)]
 pub struct AdapterRow {
     pub name: String,
@@ -250,6 +252,12 @@ pub trait AdapterProbe: Send + Sync + 'static {
 
     /// From now on look at the adapter called `name`: the user chose another one for Air.
     fn look_at(&self, name: &str);
+
+    /// What tells the VPN behind `adapter` from another one that gets its name. None: the system is
+    /// still being asked, for two seconds at the most.
+    fn vpn(&self, adapter: &AdapterInfo) -> Option<KnownVpn> {
+        Some(KnownVpn::of(adapter))
+    }
 }
 
 /// The real thing: asks the system.
@@ -287,6 +295,17 @@ impl AdapterProbe for SystemProbe {
 
     fn look_at(&self, name: &str) {
         *self.name.write() = name.to_owned();
+    }
+
+    #[cfg(target_os = "linux")]
+    fn vpn(&self, adapter: &AdapterInfo) -> Option<KnownVpn> {
+        let mut vpn = KnownVpn::of(adapter);
+        let all = librqbit::dualstack::list_adapters().unwrap_or_default();
+        if let Some(now) = all.iter().find(|a| a.index == adapter.index) {
+            vpn.wireguard = ["WireGuard", "AmneziaWG"].iter().any(|w| now.description.starts_with(w));
+            vpn.connection = now.connection()?;
+        }
+        Some(vpn)
     }
 }
 

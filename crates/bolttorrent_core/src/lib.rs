@@ -14,6 +14,7 @@ pub mod disk;
 pub mod engine;
 mod file_found;
 pub mod i2p;
+pub mod known_vpn;
 pub mod miles;
 mod more_peers;
 #[cfg(target_os = "linux")]
@@ -58,6 +59,7 @@ pub use librqbit::{
 };
 pub use direct::{DirectLook, DirectRetry, DirectRow};
 pub use i2p::{I2pSettings, I2pState, I2pView};
+pub use known_vpn::{KnownVpn, VpnQuestion};
 pub use miles::copy_milestones;
 pub use librqbit::{EnvProxy, HttpRoute, ReadCacheStats, ReadMode, read_cache::TTL as READ_CACHE_TTL};
 pub use netx::{BanRule, HttpUser, NetExtras, NetExtrasStatus, NetExtrasView, http_route};

@@ -261,6 +261,8 @@ impl Shared {
         }
         self.edit_settings(|s| {
             s.air_adapter = name;
+            // Picked by hand, whichever VPN has the name now is the one that was meant.
+            s.air_vpns.retain(|vpn| vpn.name != wanted);
             Ok(())
         })?;
         // Air leaves the old adapter before anything looks at the new one.
@@ -268,6 +270,7 @@ impl Shared {
             self.stop_session(Kind::Air, "Changing Air's adapter").await;
         }
         self.probe.look_at(&wanted);
+        self.view.lock().air_question = None;
         *self.next_air_start_after.lock() = None;
         match self.probe.probe() {
             Ok(adapter) => self.start_air(adapter).await,

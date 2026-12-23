@@ -4,7 +4,8 @@
 //!
 //!     air make  <dir>                      a file of 2 MB, one.torrent and two.torrent of it
 //!     air seed  <dir> <adapter> [ipv6] [plain]   the engine as the program runs it, until <dir>/quit
-//!                                          is there; plain: DHT and uTP off, as after the first start
+//!                                          is there; plain: DHT and uTP off, as after the first start;
+//!                                          <dir>/yes answers the question whose VPN it is
 //!     air fetch <dir> <own address> <peer> tcp|utp   downloads one.torrent from it again and again
 //!     air loose <dir>                      seeds one.torrent past every adapter
 //!     air adapters                         what the system says about each adapter
@@ -113,10 +114,18 @@ async fn seed(dir: &Path, adapter: &str, words: &[&str]) -> anyhow::Result<()> {
     engine.add(dir.join("one.torrent"), dir).await.context("one.torrent")?;
 
     let links = tokio::spawn(open_links(engine.clone(), dir.to_owned()));
-    let (mut before, mut past) = (String::new(), None);
+    let (mut before, mut past, mut asked) = (String::new(), None, None);
     while !dir.join("quit").exists() {
         tokio::time::sleep(Duration::from_millis(100)).await;
         let snapshot = engine.snapshot();
+        if let Some(question) = &snapshot.air_question {
+            if asked.replace(question.clone()).as_ref() != Some(question) {
+                say(format!("asks: was {}, now {}", question.was.says(), question.now.says()));
+            }
+            if std::fs::remove_file(dir.join("yes")).is_ok() {
+                engine.allow_air_vpn(question.now.clone()).await?;
+            }
+        }
         if snapshot.link.is_up() && past != Some(snapshot.air_reach.answers_past) {
             past = Some(snapshot.air_reach.answers_past);
             say(format!("the system's own answers leave past the adapter: {}", snapshot.air_reach.answers_past));

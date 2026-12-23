@@ -45,6 +45,8 @@ items into the signed update file. -->
   `wg0`. The networks Docker makes for its containers stay out of it.
 - On Linux, when only Air uses the VPN, one rule is needed so that the system's own answers to peers go through it too. **Air
   health** says when the rule is missing and has the command that adds it.
+- On Linux names like `tun0` go to whichever VPN connects first. When another VPN has the name of Air's adapter, Air stops
+  and asks whether it may use it. A new address from the same VPN is no question.
 - On Linux BoltTorrent knows your other drives: while one is not connected, its torrents wait for it instead of saying
   that their files are gone. Deleted files go to the Trash of their own drive; where there is none, nothing is deleted
   and you are told.

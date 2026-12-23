@@ -19,6 +19,8 @@
 #           try uTP all the same must not be refused by the kernel, whose refusals take the ordinary route then
 #   bare    the same with everything on. Between two sessions of Air the kernel itself refuses the peers that knock at its
 #           closed port. No program can stop that; it is counted apart, and nothing else may be there.
+#   turn    the tunnel is called tun0, a name that is given in turn: the same VPN with another address of its network goes on,
+#           another VPN under that name gets nothing of Air before the user has said yes
 #   denied  the kernel does not let the engine tie a socket to the adapter (Linux before 5.7, some containers): Air must not start
 #
 # Needs root, ip, wg, tcpdump, dnsmasq, python3. The namespaces have no way to the real network, and are taken away at the
@@ -31,7 +33,7 @@ for tool in ip wg tcpdump dnsmasq python3 setpriv; do
 done
 here=$PWD
 owner=$(stat -c %U .)
-cases=("$@"); [ $# -gt 0 ] || cases=(full split plain bare denied loose)
+cases=("$@"); [ $# -gt 0 ] || cases=(full split plain bare turn denied loose)
 export LC_ALL=C
 
 # The engine runs as an ordinary user: tying a socket to an adapter needs no rights.
@@ -142,27 +144,34 @@ run_case() {
 
     (umask 077; wg genkey > "$dir/home.key"; wg genkey > "$dir/vpn.key")
     ip -n "$V" link add wg0 type wireguard
-    in_ "$V" wg set wg0 listen-port 51820 private-key "$dir/vpn.key" peer "$(wg pubkey < "$dir/home.key")" allowed-ips 10.2.0.0/24,fd00:2::/64
-    ip -n "$V" addr add 10.2.0.1/24 dev wg0; ip -n "$V" addr add fd00:2::1/64 dev wg0 nodad; ip -n "$V" link set wg0 up
+    in_ "$V" wg set wg0 listen-port 51820 private-key "$dir/vpn.key" peer "$(wg pubkey < "$dir/home.key")" allowed-ips 10.2.0.0/16,10.77.0.0/24,fd00:2::/64
+    ip -n "$V" addr add 10.2.0.1/16 dev wg0; ip -n "$V" addr add fd00:2::1/64 dev wg0 nodad; ip -n "$V" link set wg0 up
+    ip -n "$V" route add 10.77.0.0/24 dev wg0
+    local W=wg0; [ "$case" != turn ] || W=tun0
     [ "$case" = full ] || [ "$case" = split ] && v6=ipv6
     if [ "$case" = split ]; then
         ip -n "$H" rule add from 10.2.0.0/24 table 51820; ip -n "$H" -6 rule add from fd00:2::/64 table 51820
+    elif [ "$case" = turn ]; then
+        ip -n "$H" rule add from 10.0.0.0/8 table 51820
     elif [ "$case" = full ]; then
         for f in -4 -6; do ip -n "$H" $f rule add not fwmark 51820 table 51820; ip -n "$H" $f rule add table main suppress_prefixlength 0; done
     fi
     tunnel() { # the tunnel as it should be, whatever is left of it
-        if ! ip -n "$H" link show wg0 > /dev/null 2>&1; then
-            ip -n "$H" link add wg0 type wireguard
-            in_ "$H" wg set wg0 listen-port 51821 private-key "$dir/home.key" peer "$(wg pubkey < "$dir/vpn.key")" \
+        if ! ip -n "$H" link show $W > /dev/null 2>&1; then
+            ip -n "$H" link add $W type wireguard
+            in_ "$H" wg set $W listen-port 51821 private-key "$dir/home.key" peer "$(wg pubkey < "$dir/vpn.key")" \
                 endpoint 198.51.100.1:51820 allowed-ips 0.0.0.0/0,::/0 persistent-keepalive 1
         fi
         [ "$case" != full ] || in_ "$H" wg set wg0 fwmark 51820
-        ip -n "$H" addr replace "$1/32" dev wg0
+        ip -n "$H" addr replace "$1/32" dev $W
         [ -z "$v6" ] || ip -n "$H" addr replace fd00:2::2/128 dev wg0 nodad
-        ip -n "$H" link set wg0 up
-        routes wg0
+        ip -n "$H" link set $W up
+        routes $W
     }
-    routes() { [ -z "$v6" ] || for f in -4 -6; do ip -n "$H" $f route replace default dev "$1" table 51820; done; }
+    routes() {
+        [ "$case" != turn ] || ip -n "$H" route replace default dev "$1" table 51820
+        [ -z "$v6" ] || for f in -4 -6; do ip -n "$H" $f route replace default dev "$1" table 51820; done
+    }
 
     if [ "$case" = denied ]; then
         phase=denied; now; tunnel 10.2.0.2
@@ -194,6 +203,30 @@ while True: s.sendto(b"\x41\0" + bytes(18), ("10.2.0.2", 51413)); time.sleep(0.2
         local knocks; knocks=$(tcpdump -nr "$dir/vpn.pcap" 'udp and src host 203.0.113.21 and dst port 51413' 2> /dev/null | wc -l)
         [ "$knocks" -gt 0 ] || problem "nobody tried uTP"
         echo "      through the tunnel: $(grep -c ^fetched "$dir/tcp.log") downloads by peers, $knocks knocks over uTP"
+        nothing_else; verdict; return
+    fi
+
+    if [ "$case" = turn ]; then
+        phase="the VPN that was chosen"; now; tunnel 10.2.0.2
+        as_user "$H" "$air" seed "$dir" tun0 > "$dir/seed.log" 2>&1 &
+        seen seed '^up 10\.2\.0\.2' 10; seen net 'http announce tracker\.test started 10\.2\.0\.2' 15
+
+        phase="it connects again"; ip -n "$H" link del tun0; seen seed 'waiting: .*not found' 10; now; tunnel 10.2.9.9
+        seen seed '^up 10\.2\.9\.9' 10; seen net 'http announce tracker\.test started 10\.2\.9\.9' 15
+
+        phase="another VPN"; ip -n "$H" link del tun0; now; tunnel 10.77.0.5
+        seen seed 'waiting: .*another VPN' 10; seen seed '^asks: was 10\.2\.0\.2, now 10\.77\.0\.5' 10; seen seed 'link refused' 10; sleep 6
+        local through; through=$(tcpdump -nr "$dir/vpn.pcap" 'src host 10.77.0.5' 2> /dev/null | wc -l)
+        [ "$through" = 0 ] || problem "$through packets of Air went through another VPN before the user said yes"
+
+        phase="the user says yes"; now; touch "$dir/yes"
+        seen seed '^up 10\.77\.0\.5' 10; seen net 'http announce tracker\.test started 10\.77\.0\.5' 15
+
+        phase="the first one is back"; ip -n "$H" link del tun0; now; tunnel 10.2.0.2
+        seen seed '^up 10\.2\.0\.2' 10
+        [ "$(grep -c '^asks' "$dir/seed.log")" = 1 ] || problem "asked more than once"
+        touch "$dir/quit"; seen seed '^stopped' 15; sleep 1
+        echo "      through another VPN before the answer: $through packets; asked once"
         nothing_else; verdict; return
     fi
 

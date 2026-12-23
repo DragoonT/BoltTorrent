@@ -408,7 +408,8 @@ pub fn on_adapter_lost(state: &AppState) {
     {
         return;
     }
-    let text = adapter_lost_text(&state.engine.air_adapter(), localize);
+    let asks = state.engine.snapshot().air_question.is_some();
+    let text = adapter_lost_text(&state.engine.air_adapter(), asks, localize);
     let sound = state.alerts.get().sound;
     let icon = icon_file(state.engine.data_dir());
     state
@@ -416,7 +417,15 @@ pub fn on_adapter_lost(state: &AppState) {
         .spawn_blocking(move || toast("BoltTorrent", &text, icon.exists().then_some(icon.as_path()), sound));
 }
 
-fn adapter_lost_text(adapter: &str, l: Translate) -> String {
+/// `asks`: another VPN has the adapter's name (`Snapshot::air_question`).
+fn adapter_lost_text(adapter: &str, asks: bool, l: Translate) -> String {
+    if asks {
+        return l(
+            "Air stopped: {} is another VPN now. Open BoltTorrent to say whether Air may use it.",
+            "Эфир остановлен: {} теперь другой VPN. Откройте BoltTorrent и скажите, можно ли Эфиру через него.",
+        )
+        .replace("{}", adapter);
+    }
     l(
         "Air stopped: {} is gone. Seeding resumes when it is back.",
         "Эфир остановлен: {} пропал. Раздача продолжится, когда он вернётся.",
@@ -686,9 +695,12 @@ mod tests {
     #[test]
     fn notifications_speak_both_languages() {
         let (en, ru): (Translate, Translate) = (|en, _| en, |_, ru| ru);
-        let t = adapter_lost_text("TorrentVPN", en);
+        let t = adapter_lost_text("TorrentVPN", false, en);
         assert_eq!(t, "Air stopped: TorrentVPN is gone. Seeding resumes when it is back.");
-        assert!(adapter_lost_text("TorrentVPN", ru).starts_with("Эфир остановлен: TorrentVPN"));
+        assert!(adapter_lost_text("TorrentVPN", false, ru).starts_with("Эфир остановлен: TorrentVPN"));
+        // Another VPN got the name: it does not come back by itself.
+        let asks = adapter_lost_text("tun0", true, en);
+        assert!(asks.contains("tun0 is another VPN now") && !asks.contains("resumes"), "{asks}");
         let one = ["a.torrent".to_owned()];
         assert_eq!(watch_failed_text(&one, en), "Not added: a.torrent. The log says why.");
         let two = [one[0].clone(), one[0].clone()];

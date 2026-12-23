@@ -1,4 +1,4 @@
-//! The DNS servers of one adapter. `/etc/resolv.conf` knows only one list for the whole computer,
+//! The DNS servers of one adapter, and the connection it belongs to. `/etc/resolv.conf` knows only one list for the whole computer,
 //! and with systemd-resolved (Ubuntu, Fedora) that list is a program on 127.0.0.53, which nothing
 //! bound to an adapter can reach. So systemd-resolved is asked, then NetworkManager, both over the
 //! system's D-Bus; the file comes last, and of it only what this adapter leads to.
@@ -28,10 +28,18 @@ const LIMIT: Duration = Duration::from_secs(2);
 /// connection.
 const FORGET: Duration = Duration::from_secs(3600);
 
+/// What the system says about an adapter.
+#[derive(Clone, Default, Debug, PartialEq, Eq)]
+pub(crate) struct About {
+    pub servers: Vec<SocketAddr>,
+    /// The name NetworkManager's user gave the connection ("Work").
+    pub connection: Option<String>,
+}
+
 struct Known {
     addresses: Vec<IpAddr>,
     /// None: the first answer is still to come.
-    servers: Option<Vec<SocketAddr>>,
+    about: Option<About>,
     from_bus: bool,
     asked: Instant,
     /// A question about this adapter is under way.
@@ -43,18 +51,18 @@ static KNOWN: Book = Mutex::new(BTreeMap::new());
 
 /// What is known about the adapter now, asked anew every few seconds; None until the first answer
 /// about it, or about its new addresses. Never waits.
-pub(crate) fn servers(adapter: &AdapterSummary) -> Option<Vec<SocketAddr>> {
-    servers_of(&KNOWN, adapter.index, &adapter.all_addresses, |index, addresses| {
+pub(crate) fn about(adapter: &AdapterSummary) -> Option<About> {
+    about_of(&KNOWN, adapter.index, &adapter.all_addresses, |index, addresses| {
         answer(Builder::system(), index, addresses)
     })
 }
 
-fn servers_of(
+fn about_of(
     book: &'static Book,
     index: u32,
     addresses: &[IpAddr],
-    ask: impl FnOnce(u32, &[IpAddr]) -> zbus::Result<Vec<SocketAddr>> + Send + 'static,
-) -> Option<Vec<SocketAddr>> {
+    ask: impl FnOnce(u32, &[IpAddr]) -> zbus::Result<About> + Send + 'static,
+) -> Option<About> {
     let lock = || book.lock().unwrap_or_else(PoisonError::into_inner);
     let now = Instant::now();
     {
@@ -62,7 +70,7 @@ fn servers_of(
         known.retain(|_, k| k.asking || now - k.asked < FORGET);
         let one = known.entry(index).or_insert_with(|| Known {
             addresses: addresses.to_vec(),
-            servers: None,
+            about: None,
             from_bus: false,
             asked: now,
             asking: false,
@@ -70,11 +78,11 @@ fn servers_of(
         if one.addresses != addresses {
             // What was said about it as it was before does not count, the answer on its way too.
             one.addresses = addresses.to_vec();
-            one.servers = None;
+            one.about = None;
             one.from_bus = false;
         }
-        if one.asking || one.servers.is_some() && now - one.asked < FRESH {
-            return one.servers.clone();
+        if one.asking || one.about.is_some() && now - one.asked < FRESH {
+            return one.about.clone();
         }
         one.asking = true;
     }
@@ -98,7 +106,7 @@ fn servers_of(
         let _over = over;
         let found = ask(index, &addresses);
         let from_file = match &found {
-            Ok(found) if !found.is_empty() => Vec::new(),
+            Ok(found) if !found.servers.is_empty() => Vec::new(),
             _ => of_the_file(index, &addresses),
         };
         let mut known = book.lock().unwrap_or_else(PoisonError::into_inner);
@@ -106,14 +114,15 @@ fn servers_of(
             return;
         };
         match found {
-            Ok(found) if !found.is_empty() => {
-                one.servers = Some(found);
+            Ok(found) if !found.servers.is_empty() => {
+                one.about = Some(found);
                 one.from_bus = true;
             }
-            // No answer this once: the servers did not change by it.
+            // No answer this once: nothing changed by it.
             Err(_) if one.from_bus => {}
-            _ => {
-                one.servers = Some(from_file);
+            found => {
+                let connection = found.ok().and_then(|f| f.connection);
+                one.about = Some(About { servers: from_file, connection });
                 one.from_bus = false;
             }
         }
@@ -122,9 +131,9 @@ fn servers_of(
     let one = known.get_mut(&index)?;
     if asking.is_err() {
         // No thread to be had: the adapter names none, and is asked about again later.
-        one.servers.get_or_insert_default();
+        one.about.get_or_insert_default();
     }
-    one.servers.clone()
+    one.about.clone()
 }
 
 /// The whole question with its limit. Dropped at the end of it, the connection and all that zbus
@@ -133,7 +142,7 @@ fn answer(
     bus: zbus::Result<Builder<'_>>,
     index: u32,
     addresses: &[IpAddr],
-) -> zbus::Result<Vec<SocketAddr>> {
+) -> zbus::Result<About> {
     let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build()?;
     let asked = runtime.block_on(async {
         tokio::time::timeout(LIMIT, async { ask(&bus?.build().await?, index, addresses).await }).await
@@ -144,29 +153,39 @@ fn answer(
     })
 }
 
-/// Those who know, in turn. Neither is started for the question. An error: one of them did not
-/// answer, and nobody else had one.
-async fn ask(bus: &Connection, index: u32, addresses: &[IpAddr]) -> zbus::Result<Vec<SocketAddr>> {
+/// Those who know; neither is started for the question. systemd-resolved has the last word on the
+/// servers. An error: one of them did not answer, and nobody else had any.
+async fn ask(bus: &Connection, index: u32, addresses: &[IpAddr]) -> zbus::Result<About> {
     let names = DBusProxy::new(bus).await?;
+    let mut about = About::default();
     let mut failed = None;
-    for name in [RESOLVED, NETWORK_MANAGER] {
+    for name in [NETWORK_MANAGER, RESOLVED] {
         if !names.name_has_owner(name.try_into()?).await? {
             continue;
         }
         let found = match name {
-            RESOLVED => of_resolved(bus, index).await,
+            RESOLVED => of_resolved(bus, index)
+                .await
+                .map(|servers| About { servers, connection: None }),
             _ => of_network_manager(bus, index, addresses).await,
         };
         match found {
-            Ok(found) if !found.is_empty() => return Ok(found),
-            Ok(_) => {}
+            Ok(found) => {
+                if !found.servers.is_empty() {
+                    about.servers = found.servers;
+                }
+                about.connection = about.connection.or(found.connection);
+            }
             Err(e) => {
-                tracing::debug!("{name} did not say the DNS servers of adapter {index}: {e:#}");
+                tracing::debug!("{name} said nothing about adapter {index}: {e:#}");
                 failed = Some(e);
             }
         }
     }
-    failed.map_or(Ok(Vec::new()), Err)
+    match failed {
+        Some(e) if about.servers.is_empty() => Err(e),
+        _ => Ok(about),
+    }
 }
 
 /// A server that can be asked through adapter `index`: not one of this computer. A link-local
@@ -222,14 +241,14 @@ const NETWORK_MANAGER: &str = "org.freedesktop.NetworkManager";
 
 /// NetworkManager keeps the servers with each connection. A VPN's is found by its address: its
 /// devices are the ones it runs over, not its tunnel.
-async fn of_network_manager(bus: &Connection, index: u32, addresses: &[IpAddr]) -> zbus::Result<Vec<SocketAddr>> {
+async fn of_network_manager(bus: &Connection, index: u32, addresses: &[IpAddr]) -> zbus::Result<About> {
     type Rows = Vec<HashMap<String, OwnedValue>>;
     let address_of = |row: &HashMap<String, OwnedValue>| -> Option<IpAddr> {
         row.get("address")?.downcast_ref::<&str>().ok()?.parse().ok()
     };
     let manager = proxy(bus, NETWORK_MANAGER, "/org/freedesktop/NetworkManager", NETWORK_MANAGER).await?;
     let active: Vec<OwnedObjectPath> = manager.get_property("ActiveConnections").await?;
-    let mut out = Vec::new();
+    let mut out = About::default();
     for path in active {
         let connection = proxy(
             bus,
@@ -258,12 +277,15 @@ async fn of_network_manager(bus: &Connection, index: u32, addresses: &[IpAddr]) 
             if !own.iter().filter_map(address_of).any(here) {
                 continue;
             }
+            if out.connection.is_none() {
+                out.connection = connection.get_property("Id").await.ok();
+            }
             if property == "Ip4Config" {
                 let rows: Rows = config.get_property("NameserverData").await?;
-                out.extend(rows.iter().filter_map(address_of).filter_map(|ip| server(ip, 53, index)));
+                out.servers.extend(rows.iter().filter_map(address_of).filter_map(|ip| server(ip, 53, index)));
             } else {
                 let rows: Vec<Vec<u8>> = config.get_property("Nameservers").await?;
-                out.extend(rows.iter().filter_map(|ip| server(ip_of(ip)?, 53, index)));
+                out.servers.extend(rows.iter().filter_map(|ip| server(ip_of(ip)?, 53, index)));
             }
         }
     }
@@ -437,9 +459,13 @@ options edns0
                 .to_vec()
         }
     }
-    struct Active(&'static str, &'static str);
+    struct Active(&'static str, &'static str, &'static str);
     #[zbus::interface(name = "org.freedesktop.NetworkManager.Connection.Active")]
     impl Active {
+        #[zbus(property)]
+        fn id(&self) -> String {
+            self.2.to_owned()
+        }
         #[zbus(property)]
         fn ip4_config(&self) -> OwnedObjectPath {
             ObjectPath::from_static_str_unchecked(self.0).into()
@@ -484,9 +510,9 @@ options edns0
         let (bus, _service) = talk_to(|b| {
             b.serve_at("/org/freedesktop/NetworkManager", Manager)
                 .unwrap()
-                .serve_at("/active/1", Active("/ip4/1", "/"))
+                .serve_at("/active/1", Active("/ip4/1", "/", "Home Wi-Fi"))
                 .unwrap()
-                .serve_at("/active/2", Active("/ip4/2", "/ip6/2"))
+                .serve_at("/active/2", Active("/ip4/2", "/ip6/2", "Work"))
                 .unwrap()
                 .serve_at("/ip4/1", Ip4("192.168.1.5", "192.168.1.1"))
                 .unwrap()
@@ -500,12 +526,13 @@ options edns0
             let ips: Vec<IpAddr> = ips.iter().map(|ip| ip.parse().unwrap()).collect();
             of_network_manager(&bus, 7, &ips).await.unwrap()
         };
-        assert_eq!(of(&["192.168.1.5"]).await, ["192.168.1.1:53".parse().unwrap()]);
-        assert_eq!(
-            of(&["10.2.0.2", "fd00::2"]).await,
-            ["10.2.0.1:53".parse().unwrap(), "[fd00::1]:53".parse().unwrap()]
-        );
-        assert_eq!(of(&["172.17.0.1"]).await, []);
+        let about = |servers: &[&str], connection: &str| About {
+            servers: servers.iter().map(|s| s.parse().unwrap()).collect(),
+            connection: Some(connection.to_owned()),
+        };
+        assert_eq!(of(&["192.168.1.5"]).await, about(&["192.168.1.1:53"], "Home Wi-Fi"));
+        assert_eq!(of(&["10.2.0.2", "fd00::2"]).await, about(&["10.2.0.1:53", "[fd00::1]:53"], "Work"));
+        assert_eq!(of(&["172.17.0.1"]).await, About::default());
     }
 
     fn until(what: &str, mut done: impl FnMut() -> bool) {
@@ -545,7 +572,7 @@ options edns0
         let here = [IpAddr::from([10, 2, 0, 2])];
         let look = |addresses: &[IpAddr]| {
             let asked = asked.clone();
-            servers_of(&BOOK, 7, addresses, move |_, _| {
+            about_of(&BOOK, 7, addresses, move |_, _| {
                 asked.fetch_add(1, Ordering::SeqCst);
                 std::thread::sleep(Duration::from_millis(200));
                 Err(zbus::Error::Failure("silent".to_owned()))

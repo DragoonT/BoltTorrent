@@ -3,7 +3,10 @@
 //! engine's journal and the session's numbers; `views::dialogs::health` draws it.
 
 use crate::{
-    api::{AirHour, EngineEvent, EventKind, Kind, Link, SessionStats, Snapshot, StateName},
+    api::{
+        AirHour, EngineEvent, EventKind, Kind, KnownVpn, Link, SessionStats, Snapshot, StateName,
+        VpnQuestion,
+    },
     format::{bytes, clock, duration, when},
     i18n::{L, Lf, count, plural},
     present::{after_colon, engine_text, event_for, event_text, human_error},
@@ -68,6 +71,8 @@ pub enum Act {
         all: bool,
     },
     AskAgain(Vec<String>),
+    /// The VPN that has the adapter's name now is Air's.
+    AllowVpn(KnownVpn),
     /// A command for the terminal, to the clipboard.
     CopyCommand(String),
 }
@@ -339,6 +344,13 @@ fn verdict(f: &Facts) -> Verdict {
                 L("Looking for the adapter…", "Ищем адаптер…").to_owned(),
             );
         }
+        Link::Waiting { .. } if s.air_question.is_some() => {
+            return say(
+                Level::Red,
+                L("Air is stopped: is this your VPN?", "Эфир стоит: это ваш VPN?").to_owned(),
+                s.air_question.as_ref().map(whose_vpn).unwrap_or_default(),
+            );
+        }
         Link::Waiting { reason, .. } => {
             let gone = f
                 .losses
@@ -557,6 +569,22 @@ fn not_running(key: &'static str, title: &'static str) -> Check {
     }
 }
 
+/// Names like `tun0` go to whichever VPN connects first.
+pub fn whose_vpn(q: &VpnQuestion) -> String {
+    Lf!(
+        "{name} was {was}, now it is {now}. Whichever VPN connects first gets this name, so it can be another one. Air sends nothing through it until you say it may.",
+        "{name} был {was}, теперь это {now}. Такое имя получает тот VPN, который подключился первым, и это может быть другой. Пока вы не разрешите, Эфир ничего через него не отправит.",
+        name = q.now.name,
+        was = q.was.says(),
+        now = q.now.says(),
+    )
+}
+
+/// The button that answers it.
+pub fn it_is_mine() -> &'static str {
+    L("Yes, use this VPN", "Да, раздавать через него")
+}
+
 fn adapter(f: &Facts) -> Check {
     let (state, value, parts) = match &f.i.s.link {
         Link::Up { adapter, address, .. } => {
@@ -568,6 +596,13 @@ fn adapter(f: &Facts) -> Check {
         }
         Link::Starting { adapter, .. } => {
             (State::Idle, L("looking for it", "ищем").to_owned(), plain(adapter.clone()))
+        }
+        Link::Waiting { reason, .. } if let Some(q) = &f.i.s.air_question => {
+            let part = Part {
+                text: whose_vpn(q),
+                acts: vec![Act::AllowVpn(q.now.clone()), Act::PickAdapter],
+            };
+            (State::Bad, engine_text(reason), vec![part])
         }
         Link::Waiting { reason, .. } => {
             let gone = f.losses.last().filter(|l| l.gone);
@@ -1320,6 +1355,31 @@ mod tests {
         assert_eq!(check(&h, "adapter").state, State::Bad);
         assert_eq!(check(&h, "port").state, State::Idle);
         crate::i18n::set_lang(Lang::En);
+    }
+
+    /// Another VPN got the name: nothing is guessed, both are named, and the answer is one press.
+    #[test]
+    fn another_vpn_under_the_name_is_a_question() {
+        let vpn = |ip: [u8; 4], connection: &str| KnownVpn {
+            name: "tun0".into(),
+            ipv4: Some(ip.into()),
+            ipv6: None,
+            wireguard: false,
+            connection: Some(connection.into()),
+        };
+        let mut s = snap();
+        s.link = Link::Waiting {
+            reason: "Adapter \"tun0\" is another VPN than before".into(),
+            adapter: "tun0".into(),
+        };
+        let now = vpn([172, 16, 4, 9], "Work");
+        s.air_question = Some(VpnQuestion { was: vpn([10, 8, 0, 6], "Mullvad"), now: now.clone() });
+        let h = health(&s, &[]);
+        assert_eq!(h.verdict.level, Level::Red);
+        for part in ["10.8.0.6 (Mullvad)", "172.16.4.9 (Work)"] {
+            assert!(h.verdict.text.contains(part), "{}", h.verdict.text);
+        }
+        assert_eq!(check(&h, "adapter").parts[0].acts, [Act::AllowVpn(now), Act::PickAdapter]);
     }
 
     /// The system's own answers go past the VPN: the health says so, and hands over the cure.

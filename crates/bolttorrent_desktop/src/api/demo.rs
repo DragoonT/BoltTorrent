@@ -1225,6 +1225,7 @@ struct State {
     log: Vec<EngineEvent>,
     events_rev: u64,
     parts_gone: Option<crate::api::PartsGone>,
+    air_question: Option<crate::api::VpnQuestion>,
     days: Vec<DayTotal>,
     settings: EngineSettings,
     app: AppSettings,
@@ -1331,6 +1332,7 @@ impl State {
             log: Vec::new(),
             events_rev: 1,
             parts_gone: None,
+            air_question: None,
             days: Vec::new(),
             settings: EngineSettings {
                 max_active_downloads: 3,
@@ -2394,6 +2396,7 @@ impl State {
             }),
             events_rev: self.events_rev,
             parts_gone: self.parts_gone.clone(),
+            air_question: self.air_question.clone(),
             startup: (self.opts.scenario == Scenario::Loading && self.intake_link.is_up()).then(
                 || Startup {
                     step: StartupStep::Loading,
@@ -4293,6 +4296,16 @@ impl DemoBackend {
         s.emit();
     }
 
+    /// Another VPN has the name of Air's adapter.
+    #[cfg(test)]
+    pub fn ask_about_vpn(&self, question: crate::api::VpnQuestion) {
+        let mut s = self.state.lock();
+        let adapter = question.now.name.clone();
+        s.link = Link::Waiting { reason: format!("Adapter \"{adapter}\" is another VPN than before"), adapter };
+        s.air_question = Some(question);
+        s.emit();
+    }
+
     /// The folder for parts of files goes, or comes back (issue #55).
     #[cfg(test)]
     pub fn lose_parts(&self, gone: Option<crate::api::PartsGone>) {
@@ -5296,6 +5309,19 @@ impl Backend for DemoBackend {
                     ..a
                 })
                 .collect())
+        })
+    }
+
+    fn allow_air_vpn(&self, vpn: crate::api::KnownVpn) -> Call<()> {
+        self.now(|s| {
+            s.air_question = None;
+            s.link = Link::Up {
+                address: vpn.says(),
+                adapter: vpn.name,
+                listen_port: s.settings.air_port,
+            };
+            s.emit();
+            Ok(())
         })
     }
 

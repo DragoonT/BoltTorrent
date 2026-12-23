@@ -482,6 +482,9 @@ pub struct Snapshot {
     /// The download session's start with its list: its step and how far it got. None once the
     /// list is in and the checks the start found are over.
     pub startup: Option<Startup>,
+    /// Another VPN has the name of Air's adapter, and Air waits for the answer whether it is its own
+    /// (`Engine::allow_air_vpn`).
+    pub air_question: Option<crate::known_vpn::VpnQuestion>,
     /// The folder for parts of files left out (issue #55) is not there: said once for every
     /// download that has some in it.
     pub parts_gone: Option<PartsGone>,
@@ -562,6 +565,7 @@ impl Snapshot {
             notice: None,
             blocklist_count: 0,
             startup: None,
+            air_question: None,
             parts_gone: None,
         }
     }

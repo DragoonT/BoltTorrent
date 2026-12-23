@@ -557,6 +557,15 @@ impl SettingsView {
                 .to_owned(),
             )),
             Link::Up { .. } => adapter.hint(hint).warn(plain),
+            Link::Waiting { .. } if let Some(q) = &snap.air_question => {
+                let vpn = q.now.clone();
+                let yes = ui::button("set-air-vpn-yes", Some("check"), crate::health::it_is_mine(), p).on_click(
+                    cx.listener(move |this, _, _, cx| {
+                        this.model.update(cx, |m, cx| m.allow_air_vpn(vpn.clone(), cx));
+                    }),
+                );
+                adapter.hint(hint).error(Some(crate::health::whose_vpn(q))).below(yes)
+            }
             Link::Waiting { .. } => adapter.hint(hint).error(Some(
                 L(
                     "The adapter is not there: Air stopped. Turn the VPN on or pick another adapter.",
