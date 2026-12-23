@@ -512,6 +512,32 @@ fn dialog_with<V: 'static>(
     close: OnClose<V>,
     ok: Option<OnClose<V>>,
 ) -> AnyElement {
+    let (close, ok) = (of_view(close, cx), ok.map(|ok| of_view(ok, cx)));
+    dialog_card(f, act, foot, focus, p, window, cx, close, ok)
+}
+
+/// What a press does, with the view it does it to inside.
+type Does = Rc<dyn Fn(&mut Window, &mut App)>;
+
+/// `does` with its view: what draws a dialog is compiled once then, not anew for every view that
+/// has one (70 KB each, nineteen times).
+fn of_view<V: 'static>(does: OnClose<V>, cx: &mut Context<V>) -> Does {
+    let run = cx.listener(move |this, _: &(), window, cx| does(this, window, cx));
+    Rc::new(move |window, cx| run(&(), window, cx))
+}
+
+#[allow(clippy::too_many_arguments)]
+fn dialog_card(
+    f: Frame,
+    act: Option<AnyElement>,
+    foot: Option<(&Foot, bool)>,
+    focus: &FocusHandle,
+    p: &Palette,
+    window: &mut Window,
+    cx: &mut App,
+    close: Does,
+    ok: Option<Does>,
+) -> AnyElement {
     let id = f.id;
     let At { v, leaving } = f.at;
     let (c1, c2, c3, c4) = (close.clone(), close.clone(), close.clone(), close);
@@ -582,27 +608,25 @@ fn dialog_with<V: 'static>(
         .child(
             close_button(SharedString::from(format!("{id}-close")), p)
                 .debug_selector(move || format!("{id}-close"))
-                .on_click(cx.listener(move |this, _, window, cx| c1(this, window, cx))),
+                .on_click(move |_, window, cx| c1(window, cx)),
         );
     let card = div()
         .id(SharedString::from(format!("{id}-dlg")))
         .when(!leaving, |this| {
             this.track_focus(focus)
-                .on_action(cx.listener(move |this, _: &CloseTop, window, cx| c2(this, window, cx)))
+                .on_action(move |_: &CloseTop, window, cx| c2(window, cx))
         })
         .when_some(ok.filter(|_| !leaving), |this, ok| {
             let card = focus.clone();
             let from_tick = ok.clone();
-            this.on_action(cx.listener(move |this, _: &enter::PressMain, window, cx| {
-                from_tick(this, window, cx)
-            }))
-            .on_key_down(cx.listener(move |this, e: &KeyDownEvent, window, cx| {
-                let k = &e.keystroke;
-                if k.key == "enter" && !k.modifiers.modified() && !e.is_held && card.is_focused(window) {
-                    cx.stop_propagation();
-                    ok(this, window, cx);
-                }
-            }))
+            this.on_action(move |_: &enter::PressMain, window, cx| from_tick(window, cx))
+                .on_key_down(move |e: &KeyDownEvent, window, cx| {
+                    let k = &e.keystroke;
+                    if k.key == "enter" && !k.modifiers.modified() && !e.is_held && card.is_focused(window) {
+                        cx.stop_propagation();
+                        ok(window, cx);
+                    }
+                })
         })
         .relative()
         .occlude()
@@ -696,7 +720,7 @@ fn dialog_with<V: 'static>(
                     .left_0()
                     .right(px(caps))
                     .h(px(sz::title_bar()))
-                    .on_click(cx.listener(move |this, _, window, cx| c3(this, window, cx))),
+                    .on_click(move |_, window, cx| c3(window, cx)),
             )
             .child(
                 div()
@@ -706,7 +730,7 @@ fn dialog_with<V: 'static>(
                     .left_0()
                     .right_0()
                     .bottom_0()
-                    .on_click(cx.listener(move |this, _, window, cx| c4(this, window, cx))),
+                    .on_click(move |_, window, cx| c4(window, cx)),
             )
     };
     div()
@@ -1174,6 +1198,50 @@ pub fn select<V: 'static>(
     pick: OnPick<V>,
     is_open: bool,
 ) -> AnyElement {
+    let change = cx.listener(move |this, change: &Change, _, cx| {
+        if change(menus(this)) {
+            cx.notify();
+        }
+    });
+    let pick = cx.listener(move |this, &(n, by_click): &(usize, bool), window, cx| {
+        if by_click {
+            menus(this).open = None;
+        }
+        pick(this, n, window, cx);
+        cx.notify();
+    });
+    let does = SelectDoes { change: Rc::new(change), pick: Rc::new(pick) };
+    select_box(id, choices, chosen, height, p, window, cx, does, is_open)
+}
+
+/// A change of which list is open; whether it changed anything.
+type Change = dyn Fn(&mut Menus) -> bool;
+
+/// A listener of a view (`Context::listener`), whatever the view is.
+type Hears<E> = Rc<dyn Fn(&E, &mut Window, &mut App)>;
+
+/// What a select does with its view, the view inside: the box and its list are compiled once, not
+/// anew for each of the thirty places that have one.
+#[derive(Clone)]
+struct SelectDoes {
+    /// Which list is open; the view is drawn again if the change says so.
+    change: Hears<Change>,
+    /// Takes a choice, and puts the list away when it was clicked there.
+    pick: Hears<(usize, bool)>,
+}
+
+#[allow(clippy::too_many_arguments)]
+fn select_box(
+    id: &'static str,
+    choices: &[String],
+    chosen: usize,
+    height: f32,
+    p: &Palette,
+    window: &mut Window,
+    cx: &mut App,
+    does: SelectDoes,
+    is_open: bool,
+) -> AnyElement {
     // Wide enough for the longest choice at the text size in use (about 0.57 em a letter), so
     // picking a longer one does not push its neighbours aside.
     let longest = choices.iter().map(|c| c.chars().count()).max().unwrap_or(4) as f32;
@@ -1204,8 +1272,8 @@ pub fn select<V: 'static>(
     let (hover_bg, press_bg) = (p.raise_3, press_shade(p.raise_2, p.raise_3, p));
     // As a native select: ↑ and ↓ pick the neighbour, Enter or Space opens the list and puts
     // it away.
-    let (n, by_key) = (choices.len(), pick.clone());
-    let keys = cx.listener(move |this, e: &KeyDownEvent, window, cx| {
+    let (n, by_key) = (choices.len(), does.clone());
+    let keys = move |e: &KeyDownEvent, window: &mut Window, cx: &mut App| {
         if e.keystroke.modifiers.modified() {
             return;
         }
@@ -1214,19 +1282,21 @@ pub fn select<V: 'static>(
             "up" => chosen.wrapping_sub(1),
             "enter" | "space" => {
                 cx.stop_propagation();
-                let m = menus(this);
-                m.open = if m.open == Some(id) { None } else { Some(id) };
-                cx.notify();
+                let turn = move |m: &mut Menus| {
+                    m.open = if m.open == Some(id) { None } else { Some(id) };
+                    true
+                };
+                (by_key.change)(&turn, window, cx);
                 return;
             }
             _ => return,
         };
         cx.stop_propagation();
         if to < n {
-            by_key(this, to, window, cx);
-            cx.notify();
+            (by_key.pick)(&(to, false), window, cx);
         }
-    });
+    };
+    let by_press = does.clone();
     let boxed = div()
         .id(SharedString::from(format!("{id}-sel")))
         .debug_selector(move || format!("{id}-sel"))
@@ -1262,35 +1332,41 @@ pub fn select<V: 'static>(
         .child(glyph_el(glyph::CHEVRON_DOWN, 12.).text_color(p.text_2))
         .on_mouse_down(
             MouseButton::Left,
-            cx.listener(move |this, e: &MouseDownEvent, _, cx| {
-                let m = menus(this);
-                if m.closed_at == Some((id, e.position)) {
-                    m.closed_at = None;
-                } else if m.open == Some(id) {
-                    m.open = None;
-                } else {
-                    m.open = Some(id);
-                }
-                cx.notify();
-            }),
+            move |e: &MouseDownEvent, window, cx| {
+                let at = e.position;
+                let turn = move |m: &mut Menus| {
+                    if m.closed_at == Some((id, at)) {
+                        m.closed_at = None;
+                    } else if m.open == Some(id) {
+                        m.open = None;
+                    } else {
+                        m.open = Some(id);
+                    }
+                    true
+                };
+                (by_press.change)(&turn, window, cx);
+            },
         );
     let mut out = div().relative().flex_shrink_0().child(boxed);
     if let Some(v) = shown {
         let leaving = !is_open;
         let hover = p.raise_2;
+        let by_press = does.clone();
         let mut card = div()
             .id(SharedString::from(format!("{id}-list")))
             .when(!leaving, |this| {
-                this.occlude().on_mouse_down_out(cx.listener(
-                    move |this, e: &MouseDownEvent, _, cx| {
-                        let m = menus(this);
-                        if m.open == Some(id) {
+                this.occlude().on_mouse_down_out(move |e: &MouseDownEvent, window, cx| {
+                    let at = e.position;
+                    let close = move |m: &mut Menus| {
+                        let open = m.open == Some(id);
+                        if open {
                             m.open = None;
-                            m.closed_at = Some((id, e.position));
-                            cx.notify();
+                            m.closed_at = Some((id, at));
                         }
-                    },
-                ))
+                        open
+                    };
+                    (by_press.change)(&close, window, cx);
+                })
             })
             .min_w(px(width))
             .flex()
@@ -1305,7 +1381,7 @@ pub fn select<V: 'static>(
             .font_weight(FontWeight::NORMAL);
         for (i, c) in choices.iter().enumerate() {
             let on = i == chosen;
-            let pick = pick.clone();
+            let pick = does.pick.clone();
             card = card.child(
                 div()
                     .id(SharedString::from(format!("{id}-opt-{i}")))
@@ -1327,11 +1403,7 @@ pub fn select<V: 'static>(
                     .when(!leaving, |this| {
                         this.cursor_pointer()
                             .hover(move |s| s.bg(hover))
-                            .on_click(cx.listener(move |this, _, window, cx| {
-                                menus(this).open = None;
-                                pick(this, i, window, cx);
-                                cx.notify();
-                            }))
+                            .on_click(move |_, window, cx| pick(&(i, true), window, cx))
                     }),
             );
         }
