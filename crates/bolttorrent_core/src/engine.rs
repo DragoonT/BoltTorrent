@@ -803,7 +803,7 @@ impl Engine {
         T: Send + 'static,
         F: Future<Output = anyhow::Result<T>> + Send + 'static,
     {
-        let join = self.handle.spawn(fut);
+        let join = crate::task::run_on(&self.handle, Box::pin(fut));
         async move { join.await.map_err(|e| anyhow!("Internal error: {e}"))? }
     }
 

@@ -44,7 +44,7 @@ impl LiveBackend {
         F: Future<Output = anyhow::Result<T>> + Send + 'static,
     {
         let services = self.services.clone();
-        let task = self.rt.spawn(async move { f(services).await });
+        let task = core::task::run_on(&self.rt, Box::pin(async move { f(services).await }));
         Box::pin(async move { task.await? })
     }
 }
