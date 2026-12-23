@@ -196,6 +196,11 @@ fn describe(net: &Path, name: &str, kind: Option<&str>, loopback: bool) -> (Stri
     (what, false)
 }
 
+/// Whether `describe` said so of a tunnel.
+pub fn is_tunnel(description: &str) -> bool {
+    description.contains("tunnel") || description.starts_with("Tunnel") || description == "PPP connection"
+}
+
 /// The state of every IPv6 address: `/proc/net/if_inet6`, "address index prefix scope flags name",
 /// all in hexadecimal.
 fn ipv6_flags(table: &str) -> HashMap<(u32, Ipv6Addr), u8> {
@@ -444,6 +449,12 @@ fe800000000000000000000000000001 02 40 20 80     eth0
         assert_eq!(say("docker0", Some("bridge")), of("Network bridge", true));
         assert_eq!(say("br0", Some("bridge")), of("Network bridge", false));
         assert_eq!(describe(&net, "lo", None, true), of("Loopback", false));
+        let tunnel = |name, kind| is_tunnel(&say(name, kind).0);
+        assert!(["wireguard", "amneziawg", "ovpn", "tun", "ipip", "ppp"].iter().all(|k| tunnel("office", Some(k))));
+        assert!(tunnel("home", None) && tunnel("tap0", Some("tun")));
+        // A container's own network, whatever it is called.
+        assert!(!["veth", "macvlan", "ipvlan", "bridge", "vxlan"].iter().any(|k| tunnel("wg0", Some(k))));
+        assert!(!tunnel("enp4s0", None) && !tunnel("wlp3s0", None));
         std::fs::remove_dir_all(net).unwrap();
     }
 

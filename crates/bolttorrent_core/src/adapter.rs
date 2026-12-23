@@ -226,13 +226,47 @@ pub(crate) const NO_ADAPTER: &str = "No adapter is chosen for Air";
 /// The real thing: asks the system.
 pub struct SystemProbe {
     name: parking_lot::RwLock<String>,
+    /// `tunnels_only`.
+    #[cfg(target_os = "linux")]
+    tunnel: bool,
 }
 
 impl SystemProbe {
     pub fn new(name: impl Into<String>) -> Self {
         Self {
             name: parking_lot::RwLock::new(name.into()),
+            #[cfg(target_os = "linux")]
+            tunnel: false,
         }
+    }
+
+    /// One that finds no adapter but a tunnel, whatever name it is asked for: in a container the
+    /// others are its own network, which leads out without any VPN.
+    #[cfg(target_os = "linux")]
+    pub fn tunnels_only(name: impl Into<String>) -> Self {
+        Self { tunnel: true, ..Self::new(name) }
+    }
+
+    /// Asked for the same adapter that is about to be used, by its number: a name can change hands.
+    #[cfg(target_os = "linux")]
+    fn is_good(&self, adapter: AdapterInfo) -> Result<AdapterInfo, String> {
+        let tunnel = || {
+            let all = librqbit::dualstack::list_adapters().map_err(|e| e.to_string())?;
+            Ok::<_, String>(all.iter().any(|a| a.index == adapter.index && a.is_tunnel()))
+        };
+        if self.tunnel && !tunnel()? {
+            return Err(format!(
+                "Adapter \"{}\" is no VPN tunnel. In a container it is the container's own network, and \
+                 Air would go out without a VPN",
+                adapter.name
+            ));
+        }
+        Ok(adapter)
+    }
+
+    #[cfg(not(target_os = "linux"))]
+    fn is_good(&self, adapter: AdapterInfo) -> Result<AdapterInfo, String> {
+        Ok(adapter)
     }
 }
 
@@ -244,7 +278,7 @@ impl AdapterProbe for SystemProbe {
             return Err(NO_ADAPTER.to_owned());
         }
         match BindDevice::new_from_name(&name) {
-            Ok(bd) => Ok(AdapterInfo {
+            Ok(bd) => self.is_good(AdapterInfo {
                 name: bd.name().to_owned(),
                 index: bd.index().get(),
                 ipv4: bd.ipv4(),
@@ -267,6 +301,19 @@ impl AdapterProbe for SystemProbe {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A container's `eth0` can have any name, Air's too: only the kernel's word counts.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn in_a_container_only_a_tunnel_will_do() {
+        assert!(SystemProbe::new("lo").probe().is_ok());
+        let e = SystemProbe::tunnels_only("lo").probe().unwrap_err();
+        assert!(e.contains("no VPN tunnel"), "{e}");
+        let probe = SystemProbe::tunnels_only("wg9");
+        assert!(probe.probe().unwrap_err().contains("not found"));
+        probe.look_at("lo");
+        assert!(probe.probe().is_err(), "chosen later, the same");
+    }
     use std::net::{IpAddr, SocketAddrV6};
 
     #[test]
