@@ -62,6 +62,7 @@ fn tracker(error: Option<&str>) -> Tracker {
         contacted: true,
         updating: false,
         warning: None,
+        sent_peers: None,
     }
 }
 

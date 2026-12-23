@@ -524,6 +524,7 @@ mod tests {
             contacted: false,
             updating: false,
             warning: None,
+            sent_peers: None,
         }
     }
 

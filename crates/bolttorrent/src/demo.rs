@@ -25,6 +25,7 @@ fn tracker(host: &str, seeders: u32, leechers: u32, ok: u64) -> TrackerRow {
         contacted: true,
         updating: false,
         warning: None,
+        sent_peers: None,
     }
 }
 
@@ -112,6 +113,7 @@ pub fn snapshot(kind: &str) -> Snapshot {
         contacted: false,
         updating: false,
         warning: None,
+        sent_peers: None,
     }];
 
     let mut c = row("Лекции по астрономии, курс 2", SeedState::Error, 42.1, 0.0);
@@ -133,6 +135,7 @@ pub fn snapshot(kind: &str) -> Snapshot {
         contacted: true,
         updating: false,
         warning: None,
+        sent_peers: None,
     }];
 
     let e = row("Документальный фильм 2024", SeedState::Paused, 3.1, 12.7);

@@ -290,6 +290,8 @@ pub struct TrackerStatus {
     pub ok_count: u32,
     /// The "warning message" of the last successful announce, if it had one.
     pub warning: Option<String>,
+    /// BoltTorrent (issue #56): how many addresses of peers that announce brought.
+    pub sent_peers: Option<u32>,
     /// BoltTorrent (issue #37): the seeds and peers of one answer, and when it came: the last
     /// announce or scrape that told both.
     pub swarm: Option<crate::SwarmReport>,
@@ -314,6 +316,19 @@ impl ManagedTorrentShared {
                 url: tracker.to_string(),
                 ..Default::default()
             });
+        if let tracker_comms::TrackerEvent::Counted(numbers) = event {
+            // The rest of the announce before it, which is written down already. It found us
+            // in the swarm, as an announce's own numbers do.
+            st.seeders = Some(numbers.seeders);
+            st.leechers = Some(numbers.leechers);
+            st.swarm = Some(crate::SwarmReport {
+                seeders: numbers.seeders,
+                leechers: numbers.leechers,
+                at: now,
+                announced: true,
+            });
+            return;
+        }
         st.last_attempt = Some(now);
         self.journal_tracker(tracker, &event, st.error.is_some());
         match event {
@@ -322,11 +337,12 @@ impl ManagedTorrentShared {
                 leechers,
                 interval,
                 warning,
-                ..
+                peers,
             } => {
                 st.last_ok = Some(now);
                 st.error = None;
                 st.warning = warning;
+                st.sent_peers = Some(u32::try_from(peers).unwrap_or(u32::MAX));
                 st.seeders = seeders.or(st.seeders);
                 st.leechers = leechers.or(st.leechers);
                 if let (Some(seeders), Some(leechers)) = (seeders, leechers) {
@@ -350,6 +366,7 @@ impl ManagedTorrentShared {
                 }
                 st.error = Some(e);
             }
+            tracker_comms::TrackerEvent::Counted(_) => {}
         }
     }
 }
@@ -404,6 +421,7 @@ impl ManagedTorrentShared {
                     again: was_failing,
                 },
             ),
+            tracker_comms::TrackerEvent::Counted(_) => {}
         }
     }
 

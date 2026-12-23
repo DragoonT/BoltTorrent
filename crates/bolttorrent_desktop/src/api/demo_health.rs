@@ -110,6 +110,7 @@ impl State {
             contacted: true,
             updating: false,
             warning: None,
+            sent_peers: None,
         };
         for t in &mut self.torrents {
             let t = &mut t.t;

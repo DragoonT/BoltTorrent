@@ -389,6 +389,7 @@ fn trackers_for(r: &mut Rng, private: bool, n: usize, broken: bool) -> Vec<Track
                     contacted: true,
                     updating: false,
                     warning: None,
+                    sent_peers: None,
                 }
             } else {
                 let seeders = 4.0 + r.below(60.0);
@@ -407,6 +408,7 @@ fn trackers_for(r: &mut Rng, private: bool, n: usize, broken: bool) -> Vec<Track
                     // A tracker that answers with a warning (the tracker filter's "Warning").
                     warning: (host == "bt2.example.org")
                         .then(|| "Please update your client to the latest version".to_owned()),
+                    sent_peers: Some((seeders + leechers) as u32),
                 }
             }
         })

@@ -271,6 +271,11 @@ async fn anonymous_mode_sends_no_client_name_or_prefix() {
             !head.to_ascii_lowercase().contains("user-agent"),
             "no User-Agent: {head}"
         );
+        // Its answer has no numbers, so it is asked for them alone (issue #56): without a peer id.
+        if head.starts_with("GET /scrape?") {
+            assert!(!head.contains("peer_id"), "{head}");
+            continue;
+        }
         assert!(
             head.contains(&format!("peer_id={}", String::from_utf8_lossy(peer_id))),
             "{head}"
