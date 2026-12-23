@@ -15,6 +15,8 @@
 //! (`part_sums.rs`) is known. A part without a sum is neither right nor wrong then. It is said so, and
 //! the piece is needed.
 
+use std::collections::BTreeSet;
+
 use bitvec::{order::Msb0, slice::BitSlice};
 use librqbit_core::lengths::Lengths;
 use serde_derive::{Deserialize, Serialize};
@@ -39,6 +41,10 @@ pub(crate) struct SavedBorders {
     /// needed, and until its hash confirms what comes nothing is written over them.
     #[serde(default)]
     pub(crate) unproven: Vouched,
+    /// The pieces that chosen files share with files left out and that were read here, all of their
+    /// bytes being on the disk, and are not whole: they are not read again at each start (issue #62).
+    #[serde(default)]
+    pub(crate) read: BTreeSet<u32>,
     /// The sums of the parts of pieces that were whole. They outlive the map.
     #[serde(default, serialize_with = "as_text")]
     pub(crate) sums: PartSums,
@@ -46,12 +52,17 @@ pub(crate) struct SavedBorders {
 
 impl SavedBorders {
     pub(crate) fn is_empty(&self) -> bool {
-        self.lacking.is_empty() && self.unproven.is_empty() && self.sums.is_empty()
+        self.lacking.is_empty()
+            && self.unproven.is_empty()
+            && self.read.is_empty()
+            && self.sums.is_empty()
     }
 
-    /// The map these claims were made by goes: what was vouched for is only not known to be wrong.
+    /// The map these claims were made by goes: what was vouched for is only not known to be wrong. And
+    /// every file is read then.
     pub(crate) fn doubt(&mut self) {
         self.unproven.append(&mut self.lacking);
+        self.read.clear();
     }
 }
 
@@ -180,13 +191,13 @@ impl LeftOut<'_> {
         Some(out)
     }
 
-    /// The border pieces saved as lacking bytes that are on the disk now: they may be read again.
-    pub(crate) fn back(&self, saved: &SavedBorders, have: &BitSlice<u8, Msb0>) -> Vec<u32> {
-        saved
-            .lacking
-            .keys()
-            .copied()
-            .filter(|p| *p < self.lengths.total_pieces() && !have[*p as usize])
+    /// The pieces that chosen files share with files left out and that are not in `have`, although every
+    /// file is long enough for its part of them: they may be here (issue #62).
+    pub(crate) fn maybe_here(&self, have: &BitSlice<u8, Msb0>) -> BTreeSet<u32> {
+        self.border_pieces(true)
+            .iter_ones()
+            .filter(|p| have.get(*p).is_some_and(|b| !*b))
+            .filter_map(|p| u32::try_from(p).ok())
             .filter(|p| self.files_of(*p).all(|(i, end)| self.has_part(i, end)))
             .collect()
     }
@@ -343,10 +354,12 @@ mod tests {
         assert_eq!(l(&short).still_vouched(&lacking, &have), Vouched::from([(5, vec![2])]));
         // The bytes are back, and may be read; until then nothing changes.
         let there = [Some(25), Some(33), Some(22)];
-        let saved = SavedBorders { lacking: lacking.clone(), ..Default::default() };
         assert_eq!(l(&there).still_vouched(&lacking, &have), lacking);
-        assert_eq!(l(&there).back(&saved, &have), [2, 5]);
-        assert!(l(&gone).back(&saved, &have).is_empty());
+        assert_eq!(l(&there).maybe_here(&have), [2, 5].into());
+        assert!(l(&gone).maybe_here(&have).is_empty());
+        // Of a short one only what it is long enough for; nothing that is here, or b's own.
+        assert_eq!(l(&[Some(25), Some(5), Some(22)]).maybe_here(&have), [2].into());
+        assert!(l(&there).maybe_here(&map(&lengths, [2, 5])).is_empty());
         // Here again: nothing to know of them. Nor of another torrent's.
         assert!(l(&there).still_vouched(&lacking, &map(&lengths, 0..8)).is_empty());
         let odd = Vouched::from([(90, vec![0]), (0, vec![7])]);

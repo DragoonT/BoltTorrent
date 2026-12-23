@@ -157,8 +157,8 @@ pub struct Session {
 
     // Limits and throttling
     pub(crate) concurrent_initialize_semaphore: Arc<tokio::sync::Semaphore>,
-    /// BoltTorrent (issue #54): one border piece at a time is read for its sums.
-    pub(crate) border_sums: Arc<tokio::sync::Semaphore>,
+    /// BoltTorrent (issues #54, #62): one border piece at a time is read.
+    pub(crate) quiet_reads: Arc<crate::quiet_reads::QuietReads>,
     pub ratelimits: Limits,
     /// Places for connected peers across all torrents of the session, if capped.
     pub(crate) peer_semaphore: Option<Arc<tokio::sync::Semaphore>>,
@@ -630,6 +630,9 @@ pub struct SessionOptions {
     /// how many concurrent torrent initializations can happen
     pub concurrent_init_limit: Option<usize>,
 
+    /// BoltTorrent: begins as after [`Session::hold_quiet_reads`].
+    pub hold_quiet_reads: bool,
+
     /// How many blocking threads does the tokio runtime have.
     /// Will limit blocking work to that number to avoid starving the runtime.
     pub runtime_worker_threads: Option<usize>,
@@ -723,6 +726,7 @@ impl Default for SessionOptions {
             default_storage_factory: None,
             cancellation_token: None,
             concurrent_init_limit: None,
+            hold_quiet_reads: false,
             runtime_worker_threads: None,
             root_span: None,
             ratelimits: LimitsConfig::default(),
@@ -1193,7 +1197,7 @@ impl Session {
                 concurrent_initialize_semaphore: Arc::new(tokio::sync::Semaphore::new(
                     opts.concurrent_init_limit.unwrap_or(3),
                 )),
-                border_sums: Arc::new(tokio::sync::Semaphore::new(1)),
+                quiet_reads: Arc::new(crate::quiet_reads::QuietReads::new(opts.hold_quiet_reads)),
                 udp_tracker_client,
                 ratelimits: match opts.shared_upload_limit {
                     Some(limits) => limits.share_upload(opts.ratelimits.download_bps),
@@ -2814,6 +2818,12 @@ impl Session {
     pub async fn forget_part_sums(&self, hash: Id20) -> anyhow::Result<()> {
         let none = crate::torrent_state::SavedBorders::default();
         self.bitv_factory.store_borders(TorrentIdOrHash::Hash(hash), &none).await
+    }
+
+    /// BoltTorrent (issue #62): whether the reads nobody waits for (`quiet_reads.rs`) wait: the disk
+    /// has a list to load, say.
+    pub fn hold_quiet_reads(&self, is_held: bool) {
+        self.quiet_reads.hold(is_held);
     }
 
     /// BoltTorrent (issue #14): saves `have` (as `CheckedPieces::have` gives it) as a torrent's

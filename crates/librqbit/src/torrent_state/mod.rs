@@ -562,6 +562,12 @@ impl ManagedTorrent {
         Ok(bits.into_boxed_slice())
     }
 
+    /// BoltTorrent (issue #62): all this torrent lacks are pieces that may be on the disk. It asks
+    /// nobody for them until they are read.
+    pub fn waits_for_its_own_reads(&self) -> bool {
+        self.with_chunk_tracker(|c| c.lacks_only_unread_borders()).unwrap_or(false)
+    }
+
     /// BoltTorrent (issue #21): a local stream is about to read `piece`. When it is one taken on
     /// trust and not hashed yet, it is hashed first (`TorrentStateLive::verify_before_upload`);
     /// one that fails is not read. Blocks.
@@ -1150,6 +1156,8 @@ impl ManagedTorrent {
                     && wanted.get(i).is_some_and(|w| *w)
                     && have.get(i).is_some_and(|h| !*h)
                     && !tracker.is_border(i)
+                    // It may be here (issue #62).
+                    && !tracker.waits_to_be_read(i)
             });
             u32::try_from(lone.count()).unwrap_or(u32::MAX)
         })

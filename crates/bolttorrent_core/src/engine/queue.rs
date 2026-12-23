@@ -146,7 +146,12 @@ impl Shared {
                         share,
                         now,
                     );
-                    if errored || seed.forced || slow {
+                    // Issue #62: it asks nobody for anything until it has looked on the disk, so it
+                    // takes no place from one that downloads.
+                    let looks = !finished
+                        && torrent_handle(session, &seed.info_hash)
+                            .is_some_and(|h| h.waits_for_its_own_reads());
+                    if errored || seed.forced || slow || looks {
                         // A forced one ignores the queues and takes no place in them.
                         seed.set_pause_reason(None);
                     } else if !finished {

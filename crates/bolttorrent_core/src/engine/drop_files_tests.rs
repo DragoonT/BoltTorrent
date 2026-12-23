@@ -326,6 +326,17 @@ impl World {
         (0..self.layout.pieces).map(|p| has(&bits, p)).collect()
     }
 
+    /// The same once what may be on the disk is read, a second apart (issue #62).
+    pub(in crate::engine) async fn have_in_time(&self, have: &[bool]) {
+        for _ in 0..400 {
+            if self.have().await == have {
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(25)).await;
+        }
+        assert_eq!(self.have().await, have);
+    }
+
     /// The pieces that really are on the disk, hashed where the list has the files.
     pub(in crate::engine) fn true_pieces(&self) -> Vec<bool> {
         let seed = self.seed();
@@ -351,7 +362,7 @@ impl World {
             if again {
                 self.engine().recheck(&self.hash).await.unwrap();
             }
-            assert_eq!(self.have().await, have, "again: {again}");
+            self.have_in_time(have).await;
             assert_eq!(self.true_pieces(), have, "again: {again}");
             for rel in stay {
                 let mut stream =

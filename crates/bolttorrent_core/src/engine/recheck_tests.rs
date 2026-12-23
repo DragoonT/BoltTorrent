@@ -76,3 +76,35 @@ async fn a_check_replaces_what_was_marked_by_hand() {
     assert!(!w.settle().await.stats().finished);
     w.close().await;
 }
+
+/// Issue #62: all that is missing may be on the disk, and nobody is asked for it before that is known. Such
+/// a download takes no place from one that downloads, and nobody is told that it stands still.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_download_that_looks_on_the_disk_first_takes_no_place() {
+    let mut w = World::new(PACK).await;
+    w.sh().edit_seed(&w.hash, |s| {
+        s.only_files = Some(vec![0, 2]);
+        s.finished_unix = None;
+        Ok(())
+    })
+    .unwrap();
+    w.sh().store.lock().settings.max_active_downloads = 0;
+    w.close().await;
+    // As 2.7 leaves it when it was marked complete: c's own piece, none that is shared with b.
+    let id = Id20::from_str(&w.hash).unwrap();
+    let map = w.root().join("state/session-intake").join(format!("{id:?}.bitv"));
+    fs::write(&map, [0b0001_0000]).unwrap();
+    let _ = fs::remove_file(map.with_extension("border"));
+    w.open().await;
+    let session = w.sh().session(Kind::Intake).unwrap();
+    session.hold_quiet_reads(true);
+    let handle = w.settle().await;
+    w.tick().await;
+    assert!(handle.waits_for_its_own_reads());
+    assert_eq!((w.seed().paused, handle.is_paused(), handle.stats().finished), (false, false, false));
+    session.hold_quiet_reads(false);
+    w.have_in_time(&[true, false, true, true]).await;
+    assert!(handle.stats().finished && !handle.waits_for_its_own_reads());
+    drop((handle, session));
+    w.close().await;
+}

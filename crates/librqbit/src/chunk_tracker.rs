@@ -362,6 +362,8 @@ impl ChunkTracker {
         if let Some(s) = self.chunk_status.get_mut(self.lengths.chunk_range(index)) {
             s.fill(false);
         }
+        // Read by whoever found it out: not again at the next start.
+        self.border_is_read(index, Some(false));
         if self.selected[id] {
             self.hns.needed_bytes += len;
             let is_barred = self.is_barred(id);

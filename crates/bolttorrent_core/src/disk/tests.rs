@@ -498,6 +498,34 @@ fn a_read_aside_leaves_no_file_open() {
     next.pread_exact_aside(0, 0, &mut buf).unwrap();
 }
 
+/// Issue #62: a place in a file made with its whole length that nobody wrote to is known without a read.
+#[test]
+fn what_was_never_written_is_known() {
+    // A Mac makes no hole in a file under 16 MB.
+    const HALF: u64 = 32 << 20;
+    let dir = tempfile::tempdir().unwrap();
+    let mut m = meta(&["a.bin", "b.bin"]);
+    m.files[0].length = 2 * HALF;
+    let layout = DiskLayout::new(dir.path(), &m, false, true);
+    let disk = storage(&layout, 2);
+    let file = std::fs::File::create(dir.path().join("a.bin.!qB")).unwrap();
+    #[cfg(windows)]
+    librqbit::storage::filesystem::mark_file_sparse(&file);
+    file.set_len(2 * HALF).unwrap();
+    file.pwrite_all(0, b"0123456789").unwrap();
+    file.pwrite_all(HALF, b"0123456789").unwrap();
+    for _ in 0..2 {
+        assert!(disk.is_written(0, 0..10) && disk.is_written(0, 5..HALF + 1));
+        assert!(!disk.is_written(0, HALF / 2..HALF / 2 + 1000));
+        assert!(!disk.is_written(1, 0..10), "it is not there");
+        assert!(matches!(*disk.slots[0].read(), Slot::Shut | Slot::Open { .. }));
+        // The same by the open handle, which goes on reading where it is told to.
+        let mut buf = [0u8; 4];
+        disk.pread_exact(0, HALF, &mut buf).unwrap();
+        assert_eq!(&buf, b"0123");
+    }
+}
+
 /// Issue #21: every rename, move, copy, change of size and removal moves the count that
 /// makes pieces taken on trust wait for a new hash; reads and writes of pieces do not, nor a
 /// size that is right already. A storage `take` makes shares it.
