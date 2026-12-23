@@ -35,7 +35,7 @@ pub struct World {
     pub place: Option<u32>,
     /// The disk guard's threshold, GB.
     pub guard_gb: u32,
-    /// How long a disk write waited on average just now; None: not measured.
+    /// How long a downloaded block waited on average just now until it was written; None: not measured.
     pub disk_wait_ms: Option<u32>,
     /// Unix seconds.
     pub now: u64,

@@ -324,7 +324,8 @@ impl TorrentStateLive {
             return self
                 .shared
                 .spawner
-                .block_in_place_with_semaphore(|| self.webseed_store(addr, piece, &data))
+                .job(piece_len as u64)
+                .write(|| self.webseed_store(addr, piece, &data))
                 .await;
         }
         let mut absolute = self.lengths.piece_offset(piece);
@@ -362,7 +363,8 @@ impl TorrentStateLive {
         let addr = ws.addr;
         self.shared
             .spawner
-            .block_in_place_with_semaphore(|| self.webseed_store(addr, piece, &data))
+            .job(piece_len as u64)
+            .write(|| self.webseed_store(addr, piece, &data))
             .await
     }
 

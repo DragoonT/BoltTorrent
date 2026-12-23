@@ -125,10 +125,19 @@ items into the signed update file. -->
 - On Windows BoltTorrent takes about a third of the processor time it took while nothing happens, and next to none while
   it is in the tray. A long list that only waits for others to come costs less too, on every system.
 - Checking files on Windows takes noticeably less processor time, and on a fast drive a check is over sooner.
+- Checking files on Windows takes well under half the processor time, and on a fast drive a check is over sooner.
+- A piece that is checked is read a megabyte at a time instead of in small parts. That spares a hard disk that others read from
+  too, most of all when pieces are checked right before they are uploaded.
 - The installer for Windows is a quarter smaller, and so is what it puts on the disk.
 
 ### Fixed
 
+- A download no longer crawls while your other torrents upload a lot. Downloaded data waited for the disk in one line with
+  everything read for uploads. With “Seed at once, check each piece on its first upload”, or after “Mark as complete”, a
+  download from dozens of seeds could stay under 1 MB/s. Now it is written without waiting for the uploads, and torrents you
+  add meanwhile open right away.
+- The line that says why a download is slow names the disk only when downloaded data waits to be written. Uploads that wait for
+  the disk are no reason for it.
 - A file you did not choose can be missing or cut short, and the rest of the torrent is not checked for it any more: only
   the pieces it shares with your files are in doubt. The torrent counts as complete and seeds without them. When somebody
   has those pieces they are downloaded, and nothing is written over your files. When you check the files and nothing can

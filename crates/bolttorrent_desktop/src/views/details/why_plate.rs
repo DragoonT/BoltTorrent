@@ -38,9 +38,10 @@ pub(super) struct Cause {
 }
 
 impl Cause {
-    /// The session's disk jobs since the look before this one.
+    /// What the session wrote of its downloads of late. How long the reads for uploads wait is no
+    /// reason for a slow download (issue #66).
     pub fn note_disk(&mut self, s: &SessionStats) {
-        self.disk_wait_ms = self.disk.look(s.io_started_jobs, s.io_wait_us_total);
+        self.disk_wait_ms = self.disk.look(s.io_written_jobs, s.io_write_us_total);
     }
 
     /// Nobody asks about the disk now: the next look begins anew.
@@ -197,17 +198,20 @@ mod tests {
         let mut s =
             futures::executor::block_on(crate::api::Backend::session_stats(&demo)).unwrap();
         let mut c = Cause::default();
-        (s.io_started_jobs, s.io_wait_us_total) = (1000, 900_000_000);
+        (s.io_written_jobs, s.io_write_us_total) = (1000, 900_000_000);
         c.note_disk(&s);
         assert_eq!(c.disk_wait_ms, None, "one look tells nothing of now");
-        (s.io_started_jobs, s.io_wait_us_total) = (1100, 940_000_000);
+        (s.io_written_jobs, s.io_write_us_total) = (1100, 940_000_000);
         c.note_disk(&s);
         assert_eq!(c.disk_wait_ms, Some(400));
-        // A few jobs are no measure, and a new session counts from zero.
-        s.io_started_jobs += 5;
+        // Uploads that wait for the disk hold up no download.
+        s.io_written_jobs += 100;
+        s.io_started_jobs += 5000;
+        s.io_wait_us_total += 5000 * 1_300_000;
         c.note_disk(&s);
-        assert_eq!(c.disk_wait_ms, None);
-        (s.io_started_jobs, s.io_wait_us_total) = (50, 1000);
+        assert_eq!(c.disk_wait_ms, Some(0));
+        // A new session counts from zero.
+        (s.io_written_jobs, s.io_write_us_total) = (50, 1000);
         c.note_disk(&s);
         assert_eq!(c.disk_wait_ms, None);
     }

@@ -184,6 +184,8 @@ impl State {
             io_queued_bytes: 3 * 16 * 1024,
             io_started_jobs: 96_402,
             io_wait_us_total: 96_402 * 310,
+            io_written_jobs: 41_870,
+            io_write_us_total: 41_870 * 420,
             announces_in_flight: 2,
             read_cache: demo_read_cache(&s.behaviour),
             all_time_up: (self.sess_up + 1873.4 * GB) as u64,

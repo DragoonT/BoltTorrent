@@ -39,7 +39,7 @@ pub(crate) struct Channel {
     pub total_bps: u64,
     /// Downloads that run.
     pub active: u64,
-    /// How long a disk write waits; None: not known.
+    /// How long a disk write takes, its wait for a turn included; None: not known.
     pub disk_wait_ms: Option<u32>,
 }
 
