@@ -11,11 +11,12 @@ const PW = 1682, PH = 1054, K = W / PW;
 type Step = { view: string; part: string; pos: (w: number, h: number) => [number, number, number] };
 /* pos: where the window stands (left, top, scale) in units of the sheet, in the space w by h that the text leaves free.
    part: what comes out of it, a CSS selector (app/part.ts). */
+const foot: Step['pos'] = (w, h) => [w - 1722, Math.min(60, h - 1086), 1]; // its lower right corner
 const steps: Step[] = [
   { view: 'tablo', part: '[data-tile=speed] .row.now', pos: () => [48, 60, 1] },
   { view: 'tablo', part: '[data-tile=queue] .a-readout', pos: (w) => [w / 2 - 835, 60, 1] },
-  { view: 'tablo', part: '.a-details .a-pieces', pos: (w) => [w - 1722, 60, 1] },
-  { view: 'files', part: '.body > .si-btn', pos: (w) => [w - 1722, 60, 1] },
+  { view: 'tablo', part: '.a-details .a-pieces', pos: foot },
+  { view: 'files', part: '.act .watch', pos: foot },
   { view: 'rss', part: '.rf-roll > :first-child .rf-title', pos: (w) => [w / 2 - 810, 0, 1] },
 ];
 const FAR = 116, HOVER = (TIP - HEAD) * SLOT.k + 16; // between two plates, and the bolt above the first

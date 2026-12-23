@@ -15,7 +15,7 @@ export interface View { t: string; alt: string; classic?: boolean; draw: (live?:
 export const views: Record<string, View> = {
   palette: { t: 'The command palette', alt: 'The command palette over the BoltTorrent window: a line to type in and under it the actions, from Switch to Torrents to Create .torrent from folder, with their keys', draw: palette },
   remote: { t: 'Another computer', alt: 'The BoltTorrent window with a qBittorrent on another computer in it: a lilac bar with its name on top and a table of its thirteen torrents', draw: remote },
-  files: { t: 'Details, Files', alt: 'The BoltTorrent window with a torrent of lessons selected and the tab Files beside the list: nine files, each with a tick, its size and how much of it is here', draw: files },
+  files: { t: 'Details, Files', alt: 'The BoltTorrent window with a torrent of lessons selected and the tab Files beside the list: files with a tick, their size and how much of each is here', draw: files },
   peers: { t: 'Details, Peers', alt: 'The BoltTorrent window with the tab Peers beside the list: who the torrent is connected to, each with its program, country, share of the torrent and speed', draw: peers },
   journal: { t: 'Details, Log', alt: 'The BoltTorrent window with the tab Log beside the list: the torrent was added today, and its milestones will be written here', draw: journal },
   table: { t: 'The list as a table', alt: 'The BoltTorrent window with its list as a table: eight torrents in the groups Downloading, Seeding and Stopped, a day of uploading as small bars in each line, and a line of totals below', draw: table },

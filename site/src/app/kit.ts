@@ -22,8 +22,8 @@ export const help = () => `<span class="a-help">${ic('circle-question-mark')}</s
 export const select = (label: string, width?: number) => `<span class="a-select"${width ? ` style="width:${width}px"` : ''}><span>${label}</span>${ic('chevron-down', 12)}</span>`;
 export const tag = (t: string, quiet = false) => `<span ${cx('a-tag', quiet && 'quiet')}>${t}</span>`;
 export const key = (t: string) => `<span class="a-key">${t}</span>`;
-/** One track lit from the left, 0 to 1 */
-export const meter = (part: number, h = 6) => `<span class="a-meter" style="height:${h}px"><i style="width:${(part * 100).toFixed(2)}%"></i></span>`;
+/** One track lit from the left, 0 to 1. `whole`: all of it is here, so its ground is a full bar itself, softer, and what is lit is what was given back */
+export const meter = (part: number, h = 6, whole = false) => `<span ${cx('a-meter', whole && 'whole')} style="height:${h}px"><i style="width:${(part * 100).toFixed(2)}%"></i></span>`;
 
 /** A repeatable stream of numbers from 0 to 1 for a name */
 export const dice = (seed: string) => { let a = 2166136261; for (const c of seed) a = Math.imul(a ^ c.charCodeAt(0), 16777619); return () => { a = (a + 0x6d2b79f5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; };
@@ -53,12 +53,12 @@ const caption = () => `<span class="a-caption"><i><svg viewBox="0 0 10 10"><path
 export { caption };
 
 /** Tablo's title bar. `tab`: the open one; `gear`: Settings is open; `net`: what the network is called; `wrong`: how many things ask to be put right. */
-export const titleBar = ({ tab = 'torrents', gear = false, count = 3, net = 'Connected', wrong = 0, live = false }: { tab?: 'torrents' | 'stats' | ''; gear?: boolean; count?: number; net?: string; wrong?: number; live?: boolean } = {}) => `<div class="a-title">${name()}
+export const titleBar = ({ tab = 'torrents', gear = false, count = 3, net = 'Connected', wrong = 0 }: { tab?: 'torrents' | 'stats' | ''; gear?: boolean; count?: number; net?: string; wrong?: number } = {}) => `<div class="a-title">${name()}
 <span class="a-tabs"><span ${cx('a-tab', tab === 'torrents' && 'on')} data-tab="torrents">${ic('arrow-up-down', 16, tab === 'torrents')}Torrents <small data-sum="active">${count}</small></span><span ${cx('a-tab', tab === 'stats' && 'on')} data-tab="stats">${ic('chart-column', 16, tab === 'stats')}Stats</span></span>
 <span class="a-commands">${ic('command')}Commands ${key('Ctrl+P')}</span><span class="a-space"></span>
-${when(wrong, `<span class="a-wrong">${ic('triangle-alert', 12, true)}${wrong}</span>`)}<span class="a-net">${dot()}${net}</span><span class="a-tool">${ic('satellite-dish')}</span><span class="a-tool">${ic('rocket')}</span><${live ? 'button type="button" aria-label="Light or dark window"' : 'span'} class="a-tool" data-act="side"><span class="by-light">${ic('sun')}</span><span class="by-dark">${ic('moon')}</span></${live ? 'button' : 'span'}><span ${cx('a-tool', gear && 'on')}>${ic('settings', 16, gear)}</span>${caption()}</div>`;
-/** Tablo's status bar */
-export const statusBar = (down = '7.5 MB/s', up = '1.3 MB/s') => `<div class="a-status"><span class="lit">${ic('arrow-down', 12)}<span data-sum="down">${down}</span></span><span class="lit">${ic('arrow-up', 12)}<span data-sum="up">${up}</span></span><span class="gap">${ic('users', 12)}<span>peers <span data-sum="peers">42</span> · connecting 4</span></span><span class="gap">session ↓ 9.8 GB ↑ 6.2 GB</span><span class="a-space"></span><span>412 GB free on D:</span><span class="log">${ic('scroll-text', 12)}Log</span></div>`;
+${when(wrong, `<span class="a-wrong">${ic('triangle-alert', 12, true)}${wrong}</span>`)}<span class="a-net">${dot()}${net}</span><span class="a-tool">${ic('satellite-dish')}</span><span class="a-tool">${ic('gauge')}</span><span ${cx('a-tool', gear && 'on')}>${ic('settings', 16, gear)}</span>${caption()}</div>`;
+/** Tablo's status bar. The speeds stand in it only where no tile says them (`speeds`); `short`: the disk has less than the downloads need. */
+export const statusBar = ({ peers = 42, speeds, disk = '412 GB free on D:', short = false }: { peers?: number; speeds?: [down: string, up: string]; disk?: string; short?: boolean } = {}) => `<div class="a-status">${when(speeds, `<span class="lit">${ic('arrow-down', 12)}${speeds?.[0]}</span><span class="lit">${ic('arrow-up', 12)}${speeds?.[1]}</span>`)}<span>${ic('users', 12)}<span>peers <span data-sum="peers">${peers}</span></span></span><span>session ↓ 9.8 GB ↑ 6.2 GB</span><span class="a-space"></span><span ${cx(short && 'short')}>${when(short, ic('triangle-alert', 12, true))}${disk}</span><span class="log">${ic('scroll-text', 12)}Log</span></div>`;
 
 /** A button of a dialog, 32 high; `small` 28, `big` 36 (the main one of a foot in 2.6). `kind`: the main one in the accent, `tint` in its tint, a quiet one (`ghost`),
  *  the main one that waits (`off`), the plain one that waits (`dim`), or the plain one */

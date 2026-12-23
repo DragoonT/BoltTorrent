@@ -13,9 +13,30 @@ const WIDE = 1346, TALL = 844, UNIT = 1682 / 1345.6; // the window is laid out a
 const appOf = (win: Element) => win.querySelector<HTMLElement>(':scope > .app');
 const clear = (c: string) => c === 'transparent' || /[,/] ?0\)$/.test(c);
 
+/* A panel longer than its place (data-roll) is rolled to the part, as a visitor would do with the wheel. --roll on what the panel stands in says how far. */
+const ends = (all: Element[], from: Element, k: number) => (Math.max(...all.map((e) => e.getBoundingClientRect().bottom)) - from.getBoundingClientRect().bottom) / k;
+const panel = (app: HTMLElement) => app.querySelector<HTMLElement>('[data-roll]');
+const rolled = (body: HTMLElement) => parseFloat(body.parentElement!.style.getPropertyValue('--roll')) || 0;
+const turn = (body: HTMLElement, by: number) => { if (by) body.parentElement!.style.setProperty('--roll', `${by.toFixed(1)}px`); else body.parentElement!.style.removeProperty('--roll'); };
+/** How far the panel has to be rolled to show all of the part */
+function need(app: HTMLElement, what: string) {
+  const body = panel(app), all = body ? [...body.querySelectorAll(what)].filter((e) => !e.closest('.lifted')) : []; if (!body || !all.length) return 0;
+  const k = app.getBoundingClientRect().width / WIDE, over = ends(all, body, k) - rolled(body), most = ends([body.firstElementChild!], body, k) - rolled(body);
+  return over > 0 ? -Math.min(over + 16, Math.max(0, most)) : 0;
+}
+/** Rolls it there. It stands at its new place at once, so that it can be measured, and only looks as if it still moved. */
+function roll(app: HTMLElement, by: number) {
+  const body = panel(app); if (!body) return; const was = rolled(body); if (Math.abs(was - by) < .5) return; turn(body, by);
+  if (!matchMedia('(prefers-reduced-motion: reduce)').matches) body.firstElementChild!.animate({ transform: [`translateY(${was - by}px)`, 'none'] }, { duration: 260, easing: 'cubic-bezier(.3,0,.1,1)' });
+}
+
 /** Where the part is, in pixels of the layout. A part with a face of its own (a button, a tile, a row) keeps its shape; loose words get some room around them. */
 export function find(win: Element, what: string): Found | null {
   const app = appOf(win); if (!app) return null;
+  const body = panel(app), by = need(app, what), was = body ? rolled(body) : 0; if (body && by !== was) { turn(body, by); try { return measure(app, what); } finally { turn(body, was); } }
+  return measure(app, what);
+}
+function measure(app: HTMLElement, what: string): Found | null {
   const a = app.getBoundingClientRect(), k = a.width / WIDE; if (!k) return null;
   const all = [...app.querySelectorAll(what)].filter((e) => !e.closest('.lifted')), boxes: [l: number, t: number, r: number, b: number][] = []; let own = false, round = 10;
   for (const e of all) {
@@ -54,7 +75,7 @@ export const isOut = (win: Element) => now.has(win);
 
 /** Puts the parts back */
 export function drop(win: Element) {
-  const s = now.get(win); if (!s) return; now.delete(win);
+  const s = now.get(win); if (!s) return; now.delete(win); if (s.app.isConnected) roll(s.app as HTMLElement, 0);
   s.box.classList.remove('on'); s.box.querySelectorAll(':scope > .lifted-part').forEach((p) => p.classList.remove('on')); setTimeout(() => s.box.remove(), 320);
 }
 /** Takes a part out of the window, or several. What was out before goes back. The window must be drawn (lazy.ts). */
@@ -69,6 +90,7 @@ export function lift(win: Element, what: string | string[], look: Look = {}) {
   s.key = key; s.box.style.setProperty('--veil', String(look.veil ?? .6)); const { box } = s, old = [...box.querySelectorAll('.lifted-part')];
   old.forEach((p) => { p.classList.remove('on'); setTimeout(() => p.remove(), 320); });
 
+  roll(app, Math.min(...list.map((p) => need(app, p))));
   const scale = app.getBoundingClientRect().width / WIDE, [vx, vy, vw, vh] = look.view ? (look.view.map((v) => v / UNIT) as Box) : seen(app), u = look.wide ? look.wide / vw : scale;
   const thick = vw * u < 520 ? 4 : 5.5, edge = (thick + 9) / u, most = look.most ?? 1.55;
   const hold = (mid: number, size: number, from: number, room: number) => (size + 2 * edge > room ? from + room / 2 : Math.min(Math.max(mid, from + edge + size / 2), from + room - edge - size / 2));

@@ -33,7 +33,8 @@
 .tb-card :is(.sz, .sn) small { margin-left: 5px; width: 20px; text-align: left; }
 .tb-row .nm > .i { margin-right: 9px; color: var(--text); }
 .tb-row.still .nm > .i { color: var(--text-3); }
-.tb-row .nm b { flex: 1; color: var(--text); }
+.tb-row .nm b { color: var(--text); }
+.tb-row .nm b + .i { margin-left: 9px; color: var(--text-2); }
 .tb-tools { display: flex; gap: 1px; color: var(--text-2); }
 .tb-tools .i { box-sizing: content-box; padding: 4px; }
 .tb-row .ca i { width: 8px; height: 8px; border-radius: 3px; background: var(--tb-blue); }
@@ -42,15 +43,11 @@
 .tb-row :is(.dn, .ul) { font-weight: 500; color: var(--text); }
 .tb-row .pr { display: flex; align-items: center; }
 .tb-row .bar { flex: 1; display: flex; }
-.tb-row.still .bar { opacity: .55; }
+.tb-row.still .bar i { opacity: .55; }
 .tb-row .pr b { width: 39.4px; text-align: right; font-weight: 500; color: var(--text); }
 .tb-row.still .pr b { color: var(--text-2); }
 .tb-row .pr b.none { color: var(--text-3); }
 .tb-row .pr small { top: 1.2px; width: 13.4px; margin-left: 2.6px; }
-.tb-road { flex: 1; display: flex; gap: 3px; height: 5px; }
-.tb-road i { flex: none; width: 8px; border-radius: 2.5px; background: var(--miss); }
-.tb-road i:first-child { background: color-mix(in srgb, var(--text) 32%, transparent); }
-.tb-road i:nth-child(2) { flex: 1; }
 .tb-row .da svg { display: block; fill: var(--text-2); }
 .tb-row .da .no { fill: var(--miss); }
 .tb-group .nm { font-size: 13px; }
