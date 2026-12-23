@@ -6,7 +6,7 @@ use gpui_kit::{
     StatefulInteractiveElement as _, Styled as _, Window, div, px,
 };
 
-use super::{Key, SettingsView, category_rules::rules_line, defaults, fmt_num, help::Term, same_path, ui};
+use super::{Key, SettingsView, category_rules::rules_line, defaults, fields::same_path, fmt_num, help::Term, ui};
 use crate::{
     api::{AppSettings, Category, EngineSettings, Filed},
     i18n::{L, Lf, plural},
