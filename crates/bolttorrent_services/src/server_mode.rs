@@ -279,6 +279,8 @@ async fn run(
     tx: &UnboundedSender<Stop>,
     rx: &mut UnboundedReceiver<Stop>,
 ) -> anyhow::Result<Stop> {
+    // There is no window to look at the list; the Web UI asks when it wants to know.
+    services.state.engine.set_watched(false);
     say_how_air_is(services);
     let one_time = services.set_up_server(args).await?;
     warn_of_open_doors(services);
