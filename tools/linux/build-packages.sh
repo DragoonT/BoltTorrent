@@ -115,6 +115,13 @@ fi
 
 # ---- what every package of the window holds ---------------------------------------------------------------
 [ -x "$stage/bolttorrent" ] || stop "nothing is compiled yet ($stage)"
+# The program itself says whether it was built for a check (bolttorrent_services::update::FOR_CHECKS): what lies there may be of
+# another run. The words are looked for in both cases, so that they cannot be renamed on one side only.
+if grep -qaF 'This BoltTorrent was built for a check' "$stage/bolttorrent"; then
+    [ -n "$key" ] || stop "what is compiled trusts a key made for a check (update-test.sh leaves it so). Build it again, without --no-build"
+elif [ -n "$key" ]; then
+    stop "what is compiled is not a build for checks"
+fi
 "$pack/needs.sh" "$glibc" "$stage/bolttorrent" "$stage"/lib/*
 desktop-file-validate "$pack/bolttorrent.desktop"
 day=$(sed -n "s/^## ${version//./\\.} — \([0-9-]*\)$/\1/p" "$root/CHANGELOG.md" | head -1)

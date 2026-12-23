@@ -121,19 +121,27 @@ mod wire {
     pub fn address(key: &str) -> Address {
         // The hash alone: every letter of the path counts.
         let hash = key.rsplit('-').next().unwrap_or(key);
-        let name = format!("ipc-{hash}.sock");
-        let usual = crate::sys::run_dir().join(&name);
+        let usual = crate::sys::run_dir().join(format!("ipc-{hash}.sock"));
         if usual.as_os_str().len() <= LONGEST {
             return usual;
         }
-        // Keep fallback sockets inside a private (`0700`) subdirectory rather than world-readable `/tmp`.
-        let fallback_dir = std::env::temp_dir().join(format!("bt-{hash}"));
-        let fallback = fallback_dir.join("ipc.sock");
-        if fallback.as_os_str().len() <= LONGEST {
-            fallback
-        } else {
-            std::env::temp_dir().join(name)
-        }
+        in_temp(&std::env::temp_dir(), hash)
+    }
+
+    /// A folder of our own (`0700`) in the one for temporary files. Everybody may write there, and the name can be
+    /// guessed: one that another user has made is passed by, for the start of BoltTorrent and for whoever calls it alike.
+    fn in_temp(temp: &Path, hash: &str) -> Address {
+        let dir = |n: u32| temp.join(format!("bt-{hash}-{n}"));
+        let free = (0..50).map(dir).find(|d| d.symlink_metadata().is_err() || safe(d));
+        free.unwrap_or_else(|| dir(0)).join("ipc.sock")
+    }
+
+    /// What lies in `dir` nobody else has put there: it is a true folder of this user, or it stands where not everybody
+    /// may make one (the usual folder; with `sudo` that may be another user's, and it is right all the same).
+    fn safe(dir: &Path) -> bool {
+        use std::os::unix::fs::MetadataExt as _;
+        let open = dir.parent().and_then(|p| p.metadata().ok()).is_none_or(|m| m.mode() & 0o002 != 0);
+        !open || crate::sys::own_folder(dir)
     }
 
     pub struct Listener {
@@ -156,6 +164,10 @@ mod wire {
                     .recursive(true)
                     .mode(0o700)
                     .create(dir)?;
+                if !safe(dir) {
+                    let why = format!("{} belongs to another user", dir.display());
+                    return Err(io::Error::new(io::ErrorKind::PermissionDenied, why));
+                }
                 let _ = std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700));
             }
             let _ = std::fs::remove_file(path);
@@ -187,8 +199,11 @@ mod wire {
         }
     }
 
-    /// None when nobody listens there now.
+    /// None when nobody listens there now. In somebody else's folder it is not BoltTorrent who listens.
     pub async fn connect(path: &Path) -> anyhow::Result<Option<UnixStream>> {
+        if !path.parent().is_some_and(safe) {
+            return Ok(None);
+        }
         match UnixStream::connect(path).await {
             Ok(client) => Ok(Some(client)),
             Err(e)
@@ -200,6 +215,41 @@ mod wire {
                 Ok(None)
             }
             Err(e) => Err(e).context("Could not contact the open BoltTorrent window"),
+        }
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+
+        /// A name in `/tmp` can be taken before BoltTorrent comes: by a link, a file or another user's folder.
+        #[tokio::test]
+        async fn a_folder_of_somebody_else_is_passed_by() {
+            let t = std::env::temp_dir().join(format!("bolttorrent-temp-{}", std::process::id()));
+            let other = t.join("other");
+            std::fs::create_dir_all(&other).unwrap();
+            let mode = |m| std::fs::set_permissions(&t, std::os::unix::fs::PermissionsExt::from_mode(m)).unwrap();
+            mode(0o1777);
+            let at = |n: u32| t.join(format!("bt-abc-{n}"));
+            assert_eq!(in_temp(&t, "abc"), at(0).join("ipc.sock"));
+            // A link leads where its owner wants, even to a folder of ours.
+            std::os::unix::fs::symlink(&other, at(0)).unwrap();
+            std::fs::write(at(1), "").unwrap();
+            let path = in_temp(&t, "abc");
+            assert_eq!(path, at(2).join("ipc.sock"));
+            let _socket = Listener::new(&path).unwrap();
+            assert_eq!(in_temp(&t, "abc"), path, "whoever calls it finds the same");
+            assert!(connect(&path).await.unwrap().is_some());
+
+            // Somebody listens behind the link: nothing is handed over there, and no socket is made.
+            let _theirs = UnixListener::bind(other.join("ipc.sock")).unwrap();
+            let bait = at(0).join("ipc.sock");
+            assert!(UnixStream::connect(&bait).await.is_ok() && connect(&bait).await.unwrap().is_none());
+            assert_eq!(Listener::new(&bait).err().unwrap().kind(), io::ErrorKind::PermissionDenied);
+            // Where only we may write, a link is our own doing.
+            mode(0o755);
+            assert!(connect(&bait).await.unwrap().is_some());
+            std::fs::remove_dir_all(&t).unwrap();
         }
     }
 }

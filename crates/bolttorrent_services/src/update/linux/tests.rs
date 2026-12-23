@@ -205,6 +205,21 @@ fn nothing_is_changed_while_it_runs_or_where_it_is_no_more() {
     assert!(done.is_none() || lab.there() == both());
 }
 
+/// The result cannot be written, as on a full disk: then nothing would tell that the new version did not start.
+#[test]
+fn nothing_is_changed_where_the_result_cannot_be_written() {
+    for open in [Some(vec![]), None] {
+        let lab = lab();
+        std::fs::write(lab.dir.path().join("full"), "").unwrap();
+        let job = Job { open: open.clone(), result: lab.dir.path().join("full/result"), ..lab.job() };
+        let mut world = Pretend { starts: vec![OLD], ..Pretend::default() };
+        assert_eq!(finish(&job, &mut world, &|_| {}), code::DISK);
+        assert_eq!(lab.there(), both());
+        let opened: Vec<&str> = world.opened.iter().map(|o| o.0.as_str()).collect();
+        assert_eq!(opened, if open.is_some() { vec![OLD] } else { vec![] });
+    }
+}
+
 #[test]
 fn two_files_change_places_in_one_step_or_in_three() {
     for (way, name) in [(exchange as fn(&Path, &Path) -> _, "one"), (in_steps, "three")] {

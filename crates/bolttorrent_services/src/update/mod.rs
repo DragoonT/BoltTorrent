@@ -61,6 +61,12 @@ const BASE_VAR: &str = "BOLTTORRENT_UPDATE_BASE";
 /// The public half of a key made for one check (`tools/linux/update-test.sh`), so that nobody has to take the real
 /// one out for it. A release is built without: `tools/linux/build-packages.sh` puts it only into builds for checks.
 const CHECK_KEY: Option<&str> = option_env!("BOLTTORRENT_BUILD_CHECK_KEY");
+/// What such a build says of itself (`--help`), and what `build-packages.sh` looks for in the program: with these
+/// words in it, it is never packed for people. In a release they are not there.
+pub const FOR_CHECKS: Option<&str> = match CHECK_KEY {
+    Some(_) => Some("This BoltTorrent was built for a check: it also trusts updates signed with a key made for it."),
+    None => None,
+};
 
 /// Between two checks.
 const EVERY: Duration = Duration::from_secs(12 * 3600);

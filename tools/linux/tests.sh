@@ -4,7 +4,10 @@
 #   tools/linux/tests.sh                              # everything that exists on Linux
 #   tools/linux/tests.sh -p bolttorrent-core          # one crate; more -p for more
 #   tools/linux/tests.sh -p bolttorrent-core -- adapter   # only tests with this in their name
-#   AT_ONCE=2 tools/linux/tests.sh                    # programs at a time (4)
+#   tools/linux/tests.sh --bin bolttorrent -- input_tests::fit::   # one program of all, built as with the others
+#   AT_ONCE=2 tools/linux/tests.sh                    # programs at a time (one for every eight processors)
+#   LIMIT=3600 tools/linux/tests.sh                   # seconds a program may take (1800)
+#   STEP=fit tools/linux/tests.sh …                   # keeps what it said in test-logs/fit, beside that of other steps
 #
 # From Windows: tools/linux/wsl.sh 'tools/linux/tests.sh -p bolttorrent-core'. Each program's output stays in
 # $CARGO_TARGET_DIR/test-logs. Runs on the network of the computer it is started on: the tests use loopback only.
@@ -14,9 +17,12 @@ which=()
 while [ $# -gt 0 ] && [ "$1" != -- ]; do which+=("$1"); shift; done
 [ $# -eq 0 ] || shift
 # What only Windows has: the first window, the installer, the registry.
-[ ${#which[@]} -gt 0 ] || which=(--workspace --exclude bolttorrent --exclude bolttorrent-setup --exclude bolttorrent-winint)
+case " ${which[*]-} " in
+    *" -p "* | *" --package "* | *" --workspace "*) ;;
+    *) which=(--workspace --exclude bolttorrent --exclude bolttorrent-setup --exclude bolttorrent-winint "${which[@]}") ;;
+esac
 
-logs=${CARGO_TARGET_DIR:-target}/test-logs
+logs=${CARGO_TARGET_DIR:-target}/test-logs${STEP:+/$STEP}
 rm -rf "$logs"; mkdir -p "$logs"
 cargo test --locked --no-run --message-format=json-render-diagnostics "${which[@]}" > "$logs/build.json" 2> >(grep -vE '^ *(Compiling|Downloaded|Downloading|Executable) ' >&2)
 jq -r 'select(.reason == "compiler-artifact" and .executable != null and .profile.test)
@@ -25,12 +31,18 @@ jq -r 'select(.reason == "compiler-artifact" and .executable != null and .profil
 run() {
     IFS=$'\t' read -r exe dir name <<< "$1"
     out=$logs/$(basename "$dir")-$name.txt
-    (cd "$dir" && CARGO_MANIFEST_DIR=$dir timeout 900 "$exe" "${@:2}") > "$out" 2>&1 && ok=ok || ok=FAILED
-    echo "$ok  $(basename "$dir") $name: $(grep -E '^test result' "$out" | sed 's/; 0 measured.*in /; /' || tail -1 "$out")"
+    (cd "$dir" && CARGO_MANIFEST_DIR=$dir timeout "$limit" "$exe" "${@:2}") > "$out" 2>&1 && ok=ok || { [ $? != 124 ] || echo "stopped: longer than $limit s" >> "$out"; ok=FAILED; }
+    said=$(grep -E '^test result' "$out" | sed 's/; 0 measured.*in /; /')
+    echo "$ok  $(basename "$dir") $name: ${said:-$(tail -1 "$out")}"
 }
-export -f run; export logs
+# Each program takes all processors by itself. On four of them (GitHub's) several at a time are too much for the tests that
+# wait ten seconds for something, and `cargo test` starts one after the other too.
+at_once=${AT_ONCE:-$((($(nproc) + 7) / 8))}
+# The tests of a macro are linked with the compiler's own libraries; `cargo test` says where they are.
+export LD_LIBRARY_PATH="$(rustc --print target-libdir)${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+export -f run; export logs limit=${LIMIT:-1800}
 start=$SECONDS
-tr '\n' '\0' < "$logs/programs" | xargs -0 -P "${AT_ONCE:-4}" -I{} bash -c 'run "$@"' _ {} "$@" | sort | tee "$logs/summary"
+tr '\n' '\0' < "$logs/programs" | xargs -0 -P "$at_once" -I{} bash -c 'run "$@"' _ {} "$@" | sort | tee "$logs/summary"
 echo "== $(wc -l < "$logs/programs") programs in $((SECONDS - start)) s"
 grep -hE '^test .* \.\.\. FAILED$' "$logs"/*.txt | sort -u || true
 ! grep -q ^FAILED "$logs/summary"

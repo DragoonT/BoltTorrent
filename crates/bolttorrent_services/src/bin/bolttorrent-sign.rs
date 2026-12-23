@@ -15,7 +15,8 @@
 //! ```
 //!
 //! `--mac`: the folder with the two archives of the Mac's app (`manifest::MAC_FILES`). `--linux`: the one with
-//! the two AppImages (`manifest::LINUX_FILES`). `--root`: the news come from the
+//! the two AppImages (`manifest::LINUX_FILES`); `--without linux-arm64` leaves the one for ARM out, and only by that
+//! word: a release that lost it on the way is not signed. `--root`: the news come from the
 //! changelogs, stories and pictures there; `--news`: from a file `news` has written.
 //!
 //! The private key comes from `--key`, else from the variable BOLTTORRENT_UPDATE_KEY (base64, as the
@@ -75,7 +76,7 @@ fn run(args: &[String]) -> anyhow::Result<()> {
                 .as_secs();
             let mut m = Manifest::new(version, now, measure(setup)?, Notes::short(news.first()));
             m.mac = named.get("mac").map(|dir| mac_part(Path::new(dir))).transpose()?;
-            m.linux = named.get("linux").map(|dir| linux_part(Path::new(dir))).transpose()?;
+            m.linux = named.get("linux").map(|dir| linux_part(Path::new(dir), without_arm(&named)?)).transpose()?;
             m.news = news;
             if *what == "prepare" {
                 std::fs::write(out, m.text()?).with_context(|| out.clone())?;
@@ -104,6 +105,10 @@ fn run(args: &[String]) -> anyhow::Result<()> {
             }
             if let Some(dir) = named.get("linux") {
                 let linux = m.linux.as_ref().context("nothing was signed for Linux")?;
+                ensure!(
+                    linux.arm64.is_none() == without_arm(&named)?,
+                    "the part for Linux on ARM is there or not, and --without says otherwise"
+                );
                 for p in [Some(&linux.x86_64), linux.arm64.as_ref()].into_iter().flatten() {
                     let is = pack(Path::new(dir), &p.file)?;
                     ensure!(is == *p, "{} is not the one that was signed", p.file);
@@ -169,13 +174,23 @@ fn mac_part(dir: &Path) -> anyhow::Result<MacPart> {
     })
 }
 
+/// `--without linux-arm64`: this release has nothing for Linux on ARM, and whoever makes it knows.
+fn without_arm(named: &HashMap<String, String>) -> anyhow::Result<bool> {
+    match named.get("without").map(String::as_str) {
+        None => Ok(false),
+        Some("linux-arm64") => Ok(true),
+        Some(other) => bail!("--without {other}: only linux-arm64 can be left out"),
+    }
+}
+
 /// The two AppImages in `dir`, as `tools/linux/build-packages.sh` leaves them.
-fn linux_part(dir: &Path) -> anyhow::Result<LinuxPart> {
+fn linux_part(dir: &Path, without_arm: bool) -> anyhow::Result<LinuxPart> {
     let [(_, x86_64), (_, arm64)] = LINUX_FILES;
+    ensure!(!without_arm || !dir.join(arm64).exists(), "{arm64} is there, and --without leaves it out");
     Ok(LinuxPart {
         glibc: LINUX_GLIBC.to_owned(),
         x86_64: pack(dir, x86_64)?,
-        arm64: Some(pack(dir, arm64)?),
+        arm64: (!without_arm).then(|| pack(dir, arm64)).transpose()?,
     })
 }
 
@@ -199,4 +214,24 @@ fn measure(setup: &str) -> anyhow::Result<SetupFile> {
         size,
         sha256: hex::encode(h.finalize()),
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn arm_is_left_out_only_by_its_name() {
+        let dir = tempfile::tempdir().unwrap();
+        let [(_, x86_64), (_, arm64)] = LINUX_FILES;
+        std::fs::write(dir.path().join(x86_64), "x").unwrap();
+        assert!(linux_part(dir.path(), false).is_err(), "it got lost");
+        assert_eq!(linux_part(dir.path(), true).unwrap().arm64, None);
+        std::fs::write(dir.path().join(arm64), "a").unwrap();
+        assert_eq!(linux_part(dir.path(), false).unwrap().arm64.unwrap().file, arm64);
+        assert!(linux_part(dir.path(), true).is_err(), "it is there");
+        let named = |v: &str| HashMap::from([("without".to_owned(), v.to_owned())]);
+        assert!(without_arm(&named("linux-arm64")).unwrap() && !without_arm(&HashMap::new()).unwrap());
+        assert!(without_arm(&named("mac")).is_err());
+    }
 }

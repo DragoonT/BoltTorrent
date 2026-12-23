@@ -263,10 +263,12 @@ jobs:
     name: Tests (Linux)
     if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository
     runs-on: ubuntu-24.04
-    timeout-minutes: 90
+    timeout-minutes: 120
     env:
       # The runner's disk is small, and nobody steps through these programs.
       CARGO_PROFILE_DEV_DEBUG: line-tables-only
+      # A program may take an hour here: the job's own limit is what stops one that hangs.
+      LIMIT: 3600
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -285,8 +287,24 @@ jobs:
           shared-key: linux
           save-if: ${{ github.ref == 'refs/heads/main' }}
 
+      # The same three steps as on Windows, for the same reason.
       - name: Test the app and the patched torrent libraries
-        run: tools/linux/tests.sh
+        run: >-
+          tools/linux/tests.sh -- --skip input_tests::fit:: --skip input_tests::polish_awards::
+
+      - name: Test what goes by the clock, one at a time
+        if: ${{ !cancelled() }}
+        env:
+          STEP: clock
+        run: >-
+          tools/linux/tests.sh --bin bolttorrent -- input_tests::polish_awards:: --test-threads=1
+
+      - name: Test that every text fits its place
+        if: ${{ !cancelled() }}
+        env:
+          STEP: fit
+        run: >-
+          tools/linux/tests.sh --bin bolttorrent -- input_tests::fit::
 
       # The program the tests have just built: a first start, a download from a tracker of its own, every way to stop,
       # and all of it without a home and without D-Bus.
@@ -298,7 +316,7 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: test-logs-of-linux
-          path: target/test-logs/*.txt
+          path: target/test-logs/**/*.txt
           if-no-files-found: ignore
           retention-days: 7
 

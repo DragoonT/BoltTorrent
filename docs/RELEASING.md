@@ -33,7 +33,9 @@ For maintainers. A release is a tag; GitHub Actions builds it, signs it and leav
 5. The [Release workflow](../.github/workflows/release.yml) checks that the tag, the crates and the
    changelogs agree, runs the tests on Windows, a Mac and Linux, builds and packs all three, signs, checks the signature with the keys
    built into the app, and makes a **draft** release. If a job fails for a reason outside the code,
-   press **Re-run failed jobs**: what is built already stays.
+   press **Re-run failed jobs**: what is built already stays. When only GitHub's ARM computers are in the way,
+   run the workflow by hand with the tag and tick **Leave Linux on ARM out**: the release page then says that this version has no
+   files for them, and an AppImage there waits for the next one. A pushed tag always wants both.
 6. Open the draft, try `bolttorrent-setup.exe` from it (and each `.dmg` on a matching Mac, the AppImage on Linux), press **Publish release**. Keep **Set as the latest
    release** on: installed copies look only at the latest one.
 7. `py -3.12 -I -X utf8 tools/github_tasks.py released 2.2.0 --quiet`: every issue done in the version gets the status
@@ -216,8 +218,8 @@ that takes an Apple Developer ID: give its name to `--sign` (the hardened runtim
 
 ## The packages for Linux
 
-The two `linux` jobs, one for each processor, run `tools/linux/build-packages.sh` and `tools/linux/check-packages.sh`, the same scripts as on your
-computer.
+The two `linux` jobs, one for each processor, run `tools/linux/build-packages.sh`, and `linux-check` runs `tools/linux/check-packages.sh` on a copy, the
+same scripts as on your computer.
 
 - **The old base.** The program is compiled in a container of AlmaLinux 8 (`tools/linux/pack/base.Containerfile`, by the image's checksum).
   Its glibc 2.28 is older than that of Ubuntu 20.04, Debian 12 and RHEL 9, and it gets security updates until 2029. The number stands in
@@ -233,9 +235,19 @@ computer.
   they only tell of new versions. The `.tar.gz` is for the rest. Flatpak and Snap are not made: each wants a store account and
   a recipe of its own that somebody has to keep up.
 - **The checks** start every form in Ubuntu 22.04, Debian 12, AlmaLinux 9, Fedora and Arch without a network and look whether the window is
-  drawn. What they cannot show is a real graphics card.
+  drawn; that an AppImage mounts itself is tried on the computer itself. What they cannot show is a real graphics card. The images are
+  pinned by digest in the script, which says how to raise them. They are other people's programs all the same: they get the packages to read,
+  without the right to mount anything, and only in a job from which no file goes on.
 - **After a change to `update/linux.rs`** run `tools/linux/update-test.sh`: the whole way with two builds and a key made for the test. Only builds
   made with `--for-checks` trust that key, and only from a server on the same computer.
+
+## From the build to the signature
+
+Whoever could change a file between the two would have their program signed. So each build job writes down the SHA-256 of what it made as an
+answer of the job (`outputs`), which nothing outside of that job can change, and uploads at once. `sign` and `draft` take only files with
+these sums, all of them and none beside them. An artifact alone proves nothing: any job of the run that gets out of hand could put another one in
+its place. Keep it that way when you change the workflow: nothing that is not ours runs in a build job after the build, and whatever tries the
+files works on a download in a job of its own that `prepare`, `sign` and `draft` wait for.
 
 ## The image for Docker
 

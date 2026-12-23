@@ -313,6 +313,14 @@ mod imp {
         bolttorrent_core::Config::default_dir().join("run")
     }
 
+    /// `dir` is a folder, no link to one, and this user's.
+    pub fn own_folder(dir: &Path) -> bool {
+        use std::os::unix::fs::MetadataExt as _;
+        // SAFETY: asks for a number and cannot fail.
+        let me = unsafe { libc::geteuid() };
+        dir.symlink_metadata().is_ok_and(|m| m.is_dir() && m.uid() == me)
+    }
+
     /// A file locked for as long as this lives; the system lets go of it when the process ends.
     pub struct InstanceLock {
         file: File,
