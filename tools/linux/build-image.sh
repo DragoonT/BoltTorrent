@@ -60,5 +60,6 @@ elif command -v docker >/dev/null; then
 else
     echo "build-image.sh: needs podman or docker" >&2; exit 1
 fi
-"${engine[@]}" build -q "${format[@]}" --build-arg TARGETARCH="$here" --build-arg VERSION="$version" -t "$tag" "$to"
+# Named, or a base of the other processor that was fetched last is taken for this one.
+"${engine[@]}" build -q "${format[@]}" --platform "linux/$here" --build-arg TARGETARCH="$here" --build-arg VERSION="$version" -t "$tag" "$to"
 echo "== $tag  $("${engine[@]}" image inspect "$tag" --format '{{.Size}}' | awk '{ printf "%.1f MB", $1 / 1e6 }')"
