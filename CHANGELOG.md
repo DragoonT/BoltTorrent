@@ -16,6 +16,8 @@ items into the signed update file. -->
 - On Linux BoltTorrent knows your other drives: while one is not connected, its torrents wait for it instead of saying
   that their files are gone. Deleted files go to the Trash of their own drive; where there is none, nothing is deleted
   and you are told.
+- Notifications on Linux have their buttons, a click on one opens BoltTorrent, and with the sound off they are silent.
+  On a desktop that shows no notifications the window itself comes up before the computer goes to sleep.
 
 ### Fixed
 

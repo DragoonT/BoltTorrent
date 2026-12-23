@@ -60,7 +60,10 @@ libc = "0.2"
 socket2.workspace = true
 
 [target.'cfg(target_os = "linux")'.dependencies]
-zbus = { version = "5", default-features = false, features = ["blocking-api", "tokio"] }
+zbus = { version = "5", default-features = false, features = ["tokio"] }
+# The signals of D-Bus come as a stream; those of the system as tokio's.
+futures.workspace = true
+tokio = { workspace = true, features = ["signal"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 block2 = "0.6"

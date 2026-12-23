@@ -287,14 +287,23 @@ fn make_toast(title: &str, text: &str, icon: Option<&Path>, sound: bool) -> taur
     if !sound {
         t = t.sound(None);
     }
-    #[cfg(not(windows))]
+    #[cfg(target_os = "linux")]
+    {
+        t = t.sound(sound);
+    }
+    #[cfg(target_os = "macos")]
     let _ = sound;
     t
 }
 
-fn show_toast(t: tauri_winrt_notification::Toast) {
-    if let Err(e) = t.show() {
-        tracing::warn!("Could not show the notification: {e}");
+/// False when the system did not take it: a Linux desktop may have nobody to show it.
+fn show_toast(t: tauri_winrt_notification::Toast) -> bool {
+    match t.show() {
+        Ok(()) => true,
+        Err(e) => {
+            tracing::warn!("Could not show the notification: {e}");
+            false
+        }
     }
 }
 
@@ -302,7 +311,6 @@ fn toast(title: &str, text: &str, icon: Option<&Path>, sound: bool) {
     show_toast(make_toast(title, text, icon, sound));
 }
 
-#[cfg(any(windows, target_os = "macos"))]
 pub fn on_disk_guard(state: &AppState, volume: &str) {
     if !state.alerts.get().show {
         return;
@@ -347,15 +355,25 @@ fn register_sender(state: &AppState, on: bool) {
     if state.background || cfg!(test) || cfg!(target_os = "macos") {
         return;
     }
-    if cfg!(target_os = "linux") {
-        if on {
-            let icon = icon_file(state.engine.data_dir());
-            if std::fs::read(&icon).map_or(true, |b| b != ICON_PNG) {
-                let _ = std::fs::write(&icon, ICON_PNG);
-            }
+    #[cfg(target_os = "linux")]
+    {
+        // A click on any of them brings the window up.
+        let events = state.events.clone();
+        crate::linux::toast::on_click(move || {
+            let _ = events.send(ServiceEvent::ShowRequested);
+        });
+        let icon = icon_file(state.engine.data_dir());
+        if on && std::fs::read(&icon).map_or(true, |b| b != ICON_PNG) {
+            let _ = std::fs::write(&icon, ICON_PNG);
         }
         return;
     }
+    #[cfg(windows)]
+    register_in_windows(state, on);
+}
+
+#[cfg(windows)]
+fn register_in_windows(state: &AppState, on: bool) {
     let root = crate::winint::Root::user();
     let icon = icon_file(state.engine.data_dir());
     // a picture from an older build is replaced
@@ -419,10 +437,11 @@ pub fn on_after_done(state: &Arc<AppState>, action: AfterDone, countdown: Arc<()
         let icon = icon_file(state.engine.data_dir());
         let weak = Arc::downgrade(state);
         let sound = state.alerts.get().sound;
+        let events = state.events.clone();
         state.rt.spawn_blocking(move || {
             let icon = icon.exists().then_some(icon.as_path());
             let title = localize("Everything is downloaded", "Всё скачано");
-            show_toast(
+            let shown = show_toast(
                 make_toast(title, text, icon, sound)
                     .duration(tauri_winrt_notification::Duration::Long)
                     .add_button(localize("Cancel", "Отменить"), "cancel")
@@ -435,6 +454,10 @@ pub fn on_after_done(state: &Arc<AppState>, action: AfterDone, countdown: Arc<()
                         Ok(())
                     }),
             );
+            // Nobody would see the countdown: the window comes up with its own.
+            if !shown && cfg!(target_os = "linux") {
+                let _ = events.send(ServiceEvent::ShowRequested);
+            }
         });
     }
 }
