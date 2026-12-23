@@ -86,6 +86,9 @@ fn main() {
     if args.help {
         sys::attach_console();
         println!("{}", cli::help());
+        if let Some(note) = bolttorrent_services::update::FOR_CHECKS {
+            println!("\n{note}");
+        }
         return;
     }
     if let Some(x) = args.slow {
