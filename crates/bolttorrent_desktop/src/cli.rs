@@ -26,7 +26,18 @@ pub fn help() -> String {
         .replace("without focus or taskbar button", "without focus")
         .replace("start minimized, or in the tray when enabled", "start without the window")
     } else if cfg!(target_os = "linux") {
-        HELP.replace("%APPDATA%\\bolttorrent\\config.toml", "~/.local/share/bolttorrent/config.toml")
+        // Nobody but the desktop itself takes pictures of a window there: tools/linux/desktop.sh.
+        let pictures = |line: &&str| !line.trim_start().starts_with("--shot");
+        let text: String = HELP.split_inclusive('\n').filter(pictures).collect();
+        text.replace("%APPDATA%\\bolttorrent\\config.toml", "~/.local/share/bolttorrent/config.toml")
+            .replace(
+                "keep the window off screen, without focus or taskbar button",
+                "run without showing the window; no desktop is needed",
+            )
+            .replace(
+                "photograph the window frame after frame into <dir>, then exit",
+                "play --act and exit after --film-span; no pictures on Linux",
+            )
     } else {
         HELP.to_owned()
     }

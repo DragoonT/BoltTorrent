@@ -9,28 +9,15 @@ use std::{
 
 use gpui_kit::Window;
 
+#[path = "linux/start.rs"]
+pub mod start;
+
 /// Says why BoltTorrent cannot start, with whatever the desktop has for it: it is mostly started
 /// from a menu, where nobody reads the terminal.
 pub fn fatal(text: &str) {
+    use bolttorrent_services::linux::alert::{Alert, alert};
     eprintln!("{text}");
-    let tools: [(&str, &[&str]); 3] = [
-        ("zenity", &["--error", "--no-markup", "--title=BoltTorrent", "--text"]),
-        ("kdialog", &["--title", "BoltTorrent", "--error"]),
-        ("xmessage", &["-center"]),
-    ];
-    for (tool, args) in tools {
-        let shown = Command::new(tool)
-            .args(args)
-            .arg(text)
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .status();
-        // zenity and xmessage end with 1 when the box is closed by its corner.
-        if shown.is_ok_and(|s| matches!(s.code(), Some(0 | 1))) {
-            return;
-        }
-    }
+    alert(Alert::Stop, "BoltTorrent", text, "OK", None);
 }
 
 pub fn attach_console() {}

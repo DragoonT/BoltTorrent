@@ -64,6 +64,8 @@ items into the signed update file. -->
   .deb and an .rpm package, and an archive with an install script.
 - On Linux the AppImage updates itself, as BoltTorrent does on Windows and on a Mac. If a new version does not start, the
   previous one comes back. A copy from a package tells you about a new version and how to get it.
+- On Linux BoltTorrent also opens on a computer without a graphics card, in a virtual machine and on a system without a single
+  font. If it can't open its window, it says what is missing and which package to install.
 
 ### Fixed
 

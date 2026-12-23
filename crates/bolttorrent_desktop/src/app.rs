@@ -1487,6 +1487,9 @@ pub fn run(backend: Arc<dyn Backend>, mut o: RunOptions) -> i32 {
                 let opened = match opened {
                     Ok(window) => window,
                     Err(e) => {
+                        #[cfg(target_os = "linux")]
+                        let reason = sys::start::no_window(&format!("{e:#}"));
+                        #[cfg(not(target_os = "linux"))]
                         let reason = format!("Could not open the window: {e:#}");
                         if o.live.is_some() && !o.offscreen {
                             sys::fatal(&reason);
@@ -1498,6 +1501,8 @@ pub fn run(backend: Arc<dyn Backend>, mut o: RunOptions) -> i32 {
                         return;
                     }
                 };
+                #[cfg(target_os = "linux")]
+                sys::start::opened();
                 let model = model.get().expect("an open window has its model").clone();
                 let film_model = model.clone();
                 let main_target = cx.update(|cx| {

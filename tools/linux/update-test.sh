@@ -119,9 +119,9 @@ until_ 10 grep -q "X11-unix/X$display\$" /proc/net/unix || { echo "Xvfb does not
 if wants quit "the version goes in when BoltTorrent quits ($from to $to)"; then
 release "$work/to/$file"
 reset
-# A picture nobody can take here ends the program the way the menu does. `--do quit` is the installer's word: it leaves a
+# A film nobody can take here ends the program the way the menu does. `--do quit` is the installer's word: it leaves a
 # downloaded version alone.
-start --shot "$box/a.png" --shot-delay-ms 20000
+start --film "$box/film" --film-span 20000-20100
 ok "$(until_ 15 ready && echo ready)" ready "it is downloaded and checked by itself, beside the old one"
 ok "$(is "$app")" old "nothing is changed while it runs"
 until_ 40 gone || true
