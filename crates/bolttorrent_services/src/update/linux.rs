@@ -333,9 +333,12 @@ fn in_steps(a: &Path, b: &Path) -> Result<(), (i32, String)> {
 }
 
 fn finish(job: &Job, world: &mut dyn World, log: &dyn Fn(&str)) -> i32 {
+    let write = |code: i32| super::write_whole(&job.result, code.to_string().as_bytes());
     let tell = |code: i32| {
-        if let Err(e) = super::write_whole(&job.result, code.to_string().as_bytes()) {
+        if let Err(e) = write(code) {
             log(&format!("could not write the result: {e}"));
+            // An older word must not stand for this one.
+            let _ = std::fs::remove_file(&job.result);
         }
         code
     };
@@ -360,6 +363,11 @@ fn finish(job: &Job, world: &mut dyn World, log: &dyn Fn(&str)) -> i32 {
         // nobody would notice until the next start.
         log("the new version does not start on this computer; nothing was changed");
         code::NO_START
+    } else if let Err(e) = write(code::OK) {
+        // Also before anything is changed: by taking this file the new version shows that it has started. Where it cannot
+        // be written (a full disk) one that does not start would look the same, and nothing would lead back.
+        log(&format!("could not write the result: {e}; nothing was changed"));
+        code::DISK
     } else {
         match exchange(&job.ready, &job.file) {
             Ok(()) => {
@@ -372,7 +380,9 @@ fn finish(job: &Job, world: &mut dyn World, log: &dyn Fn(&str)) -> i32 {
             }
         }
     };
-    tell(done);
+    if done != code::OK {
+        tell(done);
+    }
     let Some(args) = &job.open else {
         log(&format!("done, {done}"));
         return done;
