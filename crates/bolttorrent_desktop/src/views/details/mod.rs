@@ -223,6 +223,8 @@ pub struct DetailsView {
     /// A second click turned it round.
     peer_back: bool,
     peers_all: bool,
+    /// The point of the Speed tab's graph under the pointer.
+    speed_at: Option<usize>,
 
     tracker_rows: Option<Vec<TrackerRow>>,
     /// The added addresses went in, or another torrent opened: empty the box on the next draw
@@ -479,6 +481,7 @@ impl DetailsView {
             peer_sort: PeerSort::Up,
             peer_back: false,
             peers_all: false,
+            speed_at: None,
             tracker_rows: None,
             clear_trackers_box: false,
             inputs: None,

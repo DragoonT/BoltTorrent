@@ -591,8 +591,12 @@ pub struct ClassicView {
     grouped_by: layout::GroupBy,
     /// The table's sideways scroll, while its columns do not step aside (`ClassicLayout::wide`).
     wide_scroll: ScrollHandle,
-    /// The window has room for the speed card of the sidebar.
+    /// The window has room for the speed graph of the sidebar, and how much higher than usual
+    /// it may be.
     tall: bool,
+    speed_spare: f32,
+    /// The point of that graph under the pointer.
+    speed_at: Option<usize>,
     /// The sidebar's trackers with their counts, kept for a snapshot: taking every tracker's
     /// host apart at each move of the pointer is dear with thousands of torrents.
     sites: RefCell<Option<side::Sites>>,
@@ -717,6 +721,8 @@ impl ClassicView {
             all_folders: false,
             naming: None,
             tall: true,
+            speed_spare: 0.,
+            speed_at: None,
             sites: RefCell::new(None),
             tally: RefCell::new(None),
             kept: None,
@@ -1451,6 +1457,7 @@ impl Render for ClassicView {
         }
         let vp = window.viewport_size();
         self.tall = Self::tall_enough(vp.height.as_f32());
+        self.speed_spare = Self::speed_spare(vp.height.as_f32());
         let main_h = vp.height.as_f32() - title_h() - tool_h() - status_h();
         let main_w = vp.width.as_f32() - Self::side_room(&l);
         let folded = self.model.read(cx).pane_folded;

@@ -438,17 +438,94 @@ fn every_tracker_of_a_long_list_is_reached(cx: &mut TestAppContext) {
     assert_eq!(shown_of(&mut w), 1);
 }
 
-/// The speeds stand in the status bar and once: over the graph only where the user took them from there.
+/// Issue #57: download and upload have a half each, the speed and the top of the scale of each at
+/// its edge; the pointer reads the graph and leaves nothing behind.
 #[gpui_kit::test]
-fn the_speeds_are_said_once(cx: &mut TestAppContext) {
-    use crate::layout::StatusItem;
+fn the_sidebars_graph_has_a_half_for_each_direction(cx: &mut TestAppContext) {
+    on_both(|| {
+        let mut w = plain(cx);
+        w.frames(2);
+        let card = bounds(&mut w, "cl-speed-card");
+        let [down, plot, up] = ["cl-speed-down", "cl-speed-plot", "cl-speed-up"].map(|s| bounds(&mut w, s));
+        assert!(card.top() < down.top() && up.bottom() <= card.bottom(), "{down:?} {up:?} in {card:?}");
+        assert!(down.bottom() <= plot.top() && plot.bottom() <= up.top(), "{down:?} {plot:?} {up:?}");
+        assert!(plot.size.height > px(40.), "{plot:?}");
+        for edge in ["cl-speed-down-top", "cl-speed-up-top"] {
+            assert_eq!(bounds(&mut w, edge).right(), plot.right(), "{edge}");
+        }
+        w.cx.simulate_mouse_move(plot.center(), None, Modifiers::none());
+        w.frames(1);
+        assert!(w.drawn("cl-speed-when"), "the time under the pointer");
+        assert_eq!(bounds(&mut w, "cl-speed-plot"), plot, "nothing moves");
+        w.cx.simulate_mouse_move(gpui_kit::point(plot.right() + px(300.), plot.top()), None, Modifiers::none());
+        w.frames(1);
+        assert!(!w.drawn("cl-speed-when") && w.drawn("cl-speed-down-top"));
+    });
+}
+
+/// A right click on the graph gives it another time, which is kept; its upper edge makes it higher,
+/// a double click there gives it back its height, and neither opens Statistics.
+#[gpui_kit::test]
+fn the_sidebars_graph_takes_another_time_and_height(cx: &mut TestAppContext) {
+    use crate::{api::ChartSpan, layout::SPEED_H};
     let mut w = plain(cx);
+    w.cx.simulate_resize(gpui_kit::size(px(1200.), px(900.)));
+    w.frames(3);
+    let card = bounds(&mut w, "cl-speed-card");
+    let menu = |w: &mut Win, keys: &str| {
+        w.cx.simulate_mouse_move(card.center(), None, Modifiers::none());
+        w.cx.simulate_mouse_down(card.center(), gpui_kit::MouseButton::Right, Modifiers::none());
+        w.cx.simulate_mouse_up(card.center(), gpui_kit::MouseButton::Right, Modifiers::none());
+        w.frames(3);
+        assert!(w.drawn("row-menu"));
+        w.keys(keys);
+        w.frames(4);
+        assert!(!w.drawn("row-menu") && w.drawn("cl-speed-card"), "{keys}");
+        w.read(|m| m.prefs.charts.side)
+    };
+    assert_eq!(menu(&mut w, "down down down enter"), Some(ChartSpan::Day));
+    assert!(w.read(|m| m.history_of(ChartSpan::Day).is_some()));
+    assert_eq!(menu(&mut w, "down down enter"), Some(ChartSpan::HalfHour));
+    assert_eq!(menu(&mut w, "down enter"), None);
+    assert!(w.read(|m| m.trends.is_empty()), "nothing is kept for a graph nobody sees");
+
+    let edge = gpui_kit::point(card.center().x, card.top());
+    let none = Modifiers::none();
+    w.cx.simulate_mouse_move(edge, None, none);
+    w.cx.simulate_mouse_down(edge, gpui_kit::MouseButton::Left, none);
+    for up in [10., 30., 40.] {
+        let at = gpui_kit::point(edge.x, edge.y - px(up));
+        w.cx.simulate_mouse_move(at, Some(gpui_kit::MouseButton::Left), none);
+        w.frames(1);
+    }
+    w.cx.simulate_mouse_up(gpui_kit::point(edge.x, edge.y - px(40.)), gpui_kit::MouseButton::Left, none);
     w.frames(2);
-    let high = bounds(&mut w, "cl-speed-card").size.height;
-    assert!(w.drawn("cl-speed-top"));
-    w.update_model(|m, cx| m.edit_layout(|l| l.classic.toggle_status(StatusItem::Down), cx));
-    w.frames(2);
-    assert!(bounds(&mut w, "cl-speed-card").size.height > high, "the numbers stand over the graph");
+    let high = bounds(&mut w, "cl-speed-card");
+    assert!((high.size.height - card.size.height - px(40.)).abs() < px(2.), "{card:?} {high:?}");
+    let edge = gpui_kit::point(card.center().x, high.top());
+    for n in [1, 2] {
+        w.cx.simulate_event(gpui_kit::MouseDownEvent {
+            button: gpui_kit::MouseButton::Left,
+            position: edge,
+            modifiers: none,
+            click_count: n,
+            first_mouse: false,
+        });
+        w.cx.simulate_event(gpui_kit::MouseUpEvent {
+            button: gpui_kit::MouseButton::Left,
+            position: edge,
+            modifiers: none,
+            click_count: n,
+        });
+        w.frames(1);
+    }
+    assert_eq!(w.read(|m| m.prefs.layout.classic.speed_h), SPEED_H);
+    assert!(!w.read(|m| m.session_stats_open), "the edge is not the graph");
+    // In a low window it gives way to the filters.
+    w.update_model(|m, cx| m.edit_layout(|l| l.classic.speed_h = 320., cx));
+    w.cx.simulate_resize(gpui_kit::size(px(1200.), px(720.)));
+    w.frames(3);
+    assert!(bounds(&mut w, "cl-speed-card").size.height < px(SPEED_H + 12.) * theme::fit().text.max(1.));
 }
 
 /// «Общее»: a value begins right after its label, in one line with the bars; a press on the hash

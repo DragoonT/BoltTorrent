@@ -614,6 +614,9 @@ impl StatusItem {
 pub const SIDE_W: f32 = 214.;
 pub const SIDE_MIN: f32 = 168.;
 pub const SIDE_MAX: f32 = 360.;
+pub const SPEED_H: f32 = 104.;
+pub const SPEED_MIN: f32 = 80.;
+pub const SPEED_MAX: f32 = 320.;
 pub const PANE_H: f32 = 270.;
 pub const PANE_MIN: f32 = 140.;
 pub const PANE_W: f32 = 480.;
@@ -648,6 +651,8 @@ pub struct ClassicLayout {
     pub hidden_tools: Vec<Tool>,
     /// The live speed with its graph at the foot of the sidebar.
     pub speed_card: bool,
+    /// How high that graph is, with its words.
+    pub speed_h: f32,
     /// The sidebar leaves out filters nothing passes.
     pub hide_empty: bool,
     pub side: bool,
@@ -683,6 +688,7 @@ impl Default for ClassicLayout {
             open_done: RowOpen::Details,
             hidden_tools: Tool::EXTRA.to_vec(),
             speed_card: true,
+            speed_h: SPEED_H,
             hide_empty: true,
             side: true,
             side_w: SIDE_W,
@@ -717,6 +723,7 @@ impl From<Value> for ClassicLayout {
         pick(&m, "open_done", &mut l.open_done);
         pick_list(&m, "hidden_tools", &mut l.hidden_tools);
         pick(&m, "speed_card", &mut l.speed_card);
+        pick_f32(&m, "speed_h", &mut l.speed_h);
         pick(&m, "hide_empty", &mut l.hide_empty);
         l.widths = pick_widths(&m);
         pick(&m, "side", &mut l.side);
@@ -746,6 +753,7 @@ impl ClassicLayout {
             *w = w.clamp(c.min_width(), COL_MAX);
         }
         self.side_w = self.side_w.clamp(SIDE_MIN, SIDE_MAX);
+        self.speed_h = self.speed_h.clamp(SPEED_MIN, SPEED_MAX);
         complete(&mut self.sections, &Section::ALL);
         dedup(&mut self.hidden_sections);
         dedup(&mut self.folded_sections);

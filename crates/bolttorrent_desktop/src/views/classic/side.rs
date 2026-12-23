@@ -12,23 +12,24 @@ use crate::theme::KeyStop as _;
 use std::rc::Rc;
 
 use gpui_kit::{
-    AnyElement, Bounds, Context, Div, DragMoveEvent, FontWeight, Hsla, InteractiveElement as _,
-    IntoElement, MouseButton, MouseDownEvent, ParentElement as _, PathBuilder, Pixels,
-    SharedString, StatefulInteractiveElement as _, Styled as _, Window, canvas, div, point,
+    AnyElement, AppContext as _, Context, Div, DragMoveEvent, FontWeight, Hsla,
+    InteractiveElement as _, IntoElement, MouseButton, MouseDownEvent, ParentElement as _, Pixels,
+    Point, SharedString, StatefulInteractiveElement as _, Styled as _, Window, div,
     prelude::FluentBuilder as _, px,
 };
 
 use crate::{
-    api::{Kind, Link, Torrent},
-    format::speed,
+    api::{ChartSpan, Kind, Link, Torrent},
     i18n::{L, Lf},
-    layout::{Section, StatusItem},
+    layout::{self, ClassicLayout, Section},
     model::SettingsSection,
+    model_chart::{ChartAt, span_name},
     tabs::TabId,
     theme::{self, Palette},
     views::{
         drag,
         list::find::{self, TrackerFilter},
+        speed_halves::{self, Dress, Halves},
     },
 };
 
@@ -43,13 +44,18 @@ use super::{
 /// rest; a rest shorter than that line is worth is listed at once.
 const FIRST: usize = 8;
 const REST: usize = 2;
-/// The speed graph at the sidebar's foot, the speeds over it where the status bar has none, and the
-/// window height it needs.
-const CARD_H: f32 = 64.;
-const CARD_NUMBERS: f32 = 20.;
+/// The window height the speed graph at the sidebar's foot needs.
 const CARD_ROOM: f32 = 700.;
-/// How much of the history its graph shows: three minutes, a sample a second.
+/// How much of the history it shows until another time is chosen: three minutes, a sample a second.
 const CARD_SPAN: usize = 180;
+/// The most points of its lines: about as many as it is wide for.
+const CARD_POINTS: usize = 200;
+/// Its margins are those of the filters over it.
+const CARD_PAD: f32 = 18.;
+
+/// The upper edge of the speed graph being dragged.
+#[derive(Clone, Copy)]
+struct SpeedDrag;
 
 /// A section of the sidebar being dragged to another place.
 #[derive(Clone, Copy)]
@@ -975,7 +981,7 @@ impl ClassicView {
                     .children(marker),
             );
         }
-        let card = (l.speed_card && f.ready && self.tall).then(|| self.speed_card(&p, cx));
+        let card = (l.speed_card && f.ready && self.tall).then(|| self.speed_card(width, &p, window, cx));
         div()
             .flex_shrink_0()
             .w(px(width))
@@ -985,6 +991,9 @@ impl ClassicView {
             .bg(p.bg_2)
             .border_r_1()
             .border_color(p.line)
+            .on_drag_move(cx.listener(|this, ev: &DragMoveEvent<SpeedDrag>, _, cx| {
+                this.drag_speed(ev, cx)
+            }))
             .child(
                 div()
                     .relative()
@@ -1002,147 +1011,158 @@ impl ClassicView {
             .into_any_element()
     }
 
-    /// Whether a window `h` px high has room for the speed card under the filters.
+    /// Whether a window `h` px high has room for the speed graph under the filters.
     pub(super) fn tall_enough(h: f32) -> bool {
         h >= CARD_ROOM
     }
 
-    /// The speeds of the last minutes, at the sidebar's foot: the line over the graph is the most
-    /// there was. The speeds now are in the status bar right under it, whose arrows have the
-    /// graph's colours; they stand here only where the user took them from there. A click opens
-    /// Statistics, a right click puts the graph away.
-    fn speed_card(&self, p: &Palette, cx: &mut Context<Self>) -> AnyElement {
+    /// How much higher than usual the speed graph may be in a window `h` px high: what is over
+    /// goes to the filters and to it in halves.
+    pub(super) fn speed_spare(h: f32) -> f32 {
+        ((h - CARD_ROOM) / 2.).max(0.)
+    }
+
+    /// How high the speed graph is drawn, before the user's text size.
+    fn speed_h(&self, l: &ClassicLayout) -> f32 {
+        l.speed_h.min(layout::SPEED_H + self.speed_spare)
+    }
+
+    fn drag_speed(&mut self, ev: &DragMoveEvent<SpeedDrag>, cx: &mut Context<Self>) {
+        let h = (ev.bounds.bottom() - ev.event.position.y).as_f32() / ui::text_scale();
+        let most = layout::SPEED_MAX.min(layout::SPEED_H + self.speed_spare);
+        let h = h.clamp(layout::SPEED_MIN, most);
+        if (self.layout(cx).speed_h - h).abs() > 0.5 {
+            self.edit_layout(cx, |l| l.speed_h = h);
+        }
+    }
+
+    /// The speeds of the last minutes at the sidebar's foot, each direction in a half of its own
+    /// (`speed_halves`). A click opens Statistics; a right click chooses the time or puts the
+    /// graph away; its upper edge makes it higher.
+    fn speed_card(&self, width: f32, p: &Palette, window: &Window, cx: &mut Context<Self>) -> AnyElement {
         let m = self.model.read(cx);
-        let last = |v: &[u64]| v[v.len().saturating_sub(CARD_SPAN)..].to_vec();
-        let (down, up) = m
-            .history
-            .as_ref()
-            .map_or_else(Default::default, |h| (last(&h.down), last(&h.up)));
-        let top = down.iter().chain(&up).copied().max().unwrap_or(0).max(CARD_LEAST);
-        let l = &m.prefs.layout.classic;
-        let numbers = !(l.shows(StatusItem::Down) && l.shows(StatusItem::Up));
-        let (d, u) = m.snap.as_deref().map_or((0, 0), |s| (s.down_bps, s.up_bps));
-        let hover = p.raise_2;
-        let value = |icon: &'static str, v: u64, c: Hsla| {
-            div()
-                .flex()
-                .items_center()
-                .gap(px(4.))
-                .child(theme::svg_icon(icon, 12., c))
-                .child(
-                    div()
-                        .text_size(theme::fs(12.))
-                        .font_weight(FontWeight::MEDIUM)
-                        .text_color(if v > 0 { p.text } else { p.text_3 })
-                        .child(if v > 0 { speed(v) } else { L("0 B/s", "0 Б/с").to_owned() }),
-                )
+        let span = m.prefs.charts.side;
+        let steps = if span.is_none() { CARD_SPAN } else { usize::MAX };
+        let now = m.snap.as_deref().map_or((0, 0), |s| (s.down_bps, s.up_bps));
+        let limits = m.snap.as_deref().map_or((None, None), |s| s.settings.limits_now());
+        let halves = m
+            .history_of(span.unwrap_or_default())
+            .map(|h| Halves::new(h, steps, CARD_POINTS, limits))
+            .unwrap_or_default();
+        let dress = Dress {
+            id: "cl-speed",
+            names: false,
+            text: (11.5, 10.5),
+            stroke: 1.25,
+            room: width - 1. - 2. * CARD_PAD,
+            span: span.unwrap_or_default(),
         };
+        let height = self.speed_h(&m.prefs.layout.classic) * ui::text_scale();
+        let hover = p.raise_2;
+        let graph = speed_halves::draw(
+            halves,
+            now,
+            self.speed_at,
+            dress,
+            Some(card_tip(span)),
+            if self.speed_at.is_some() { p.raise_2 } else { p.bg_2 },
+            p,
+            window,
+            |this: &mut Self, at, cx| {
+                if this.speed_at != at {
+                    this.speed_at = at;
+                    cx.notify();
+                }
+            },
+            cx,
+        );
+        let grip = drag::grip("cl-speed-grip", false, p.blue.opacity(0.6))
+            .top(px(-4.))
+            .on_drag(SpeedDrag, |_, _, _, cx| cx.new(|_| gpui_kit::EmptyView))
+            .on_click(cx.listener(|this, ev: &gpui_kit::ClickEvent, _, cx| {
+                // Not the click of the graph under it, which opens Statistics.
+                cx.stop_propagation();
+                if ev.click_count() == 2 {
+                    this.edit_layout(cx, |l| l.speed_h = layout::SPEED_H);
+                }
+            }));
         div()
             .id("cl-speed-card")
             .debug_selector(|| "cl-speed-card".to_owned())
+            .relative()
             .flex_shrink_0()
-            .h(px(CARD_H + if numbers { CARD_NUMBERS } else { 0. }))
+            .h(px(height))
             .border_t_1()
             .border_color(p.line)
             .flex()
-            .flex_col()
+            .px(px(CARD_PAD))
             .pt(px(6.))
+            .pb(px(5.))
             .cursor_pointer()
             .hover(move |s| s.bg(hover))
-            .font_features(theme::tnum())
-            .tooltip(ui::tip(L(
-                "Speeds of the last 3 minutes. Download is blue, upload is green, the top line is the highest speed. Click for the statistics, right click to hide the graph",
-                "Скорости за последние 3 минуты. Приём синий, отдача зелёная, на верхней линии наибольшая скорость. Щелчок открывает статистику, правый щелчок убирает график",
-            )))
-            .when(numbers, |card| {
-                card.child(
-                    div()
-                        .h(px(CARD_NUMBERS))
-                        .px(px(18.))
-                        .flex()
-                        .items_center()
-                        .justify_between()
-                        .child(value("arrow-down", d, p.blue))
-                        .child(value("arrow-up", u, p.green)),
-                )
-            })
-            .child(
-                div()
-                    .px(px(10.))
-                    .pb(px(2.))
-                    .flex()
-                    .justify_between()
-                    .text_size(theme::fs(10.5))
-                    .line_height(theme::fs(14.))
-                    .text_color(p.text_3)
-                    .child(div().debug_selector(|| "cl-speed-top".to_owned()).child(speed(top)))
-                    .child(L("3 min", "3 мин")),
-            )
-            .child(
-                div()
-                    .flex_1()
-                    .min_h_0()
-                    .border_t_1()
-                    .border_color(p.line_2)
-                    .child(graph(down, up, top as f32, p)),
-            )
+            .child(graph.flex_1().min_w_0())
             .on_click(cx.listener(|this, _, _, cx| {
                 this.model.update(cx, |m, cx| m.open_session_stats(true, cx))
             }))
             .on_mouse_down(
                 MouseButton::Right,
                 cx.listener(|this, ev: &MouseDownEvent, window, cx| {
-                    let items = vec![Pop::item(
-                        L("Hide the speed graph", "Убрать график скорости"),
-                        Some("eye-off"),
-                        |this, _, cx| this.edit_layout(cx, |l| l.speed_card = false),
-                    )];
-                    this.popup(ev.position, items, window, cx);
+                    this.speed_card_menu(ev.position, window, cx);
+                    // The keys stay with the menu.
+                    window.prevent_default();
                 }),
             )
+            .child(grip)
             .into_any_element()
+    }
+
+    /// How much time the graph shows, and the way to put it away.
+    fn speed_card_menu(&mut self, at: Point<Pixels>, window: &mut Window, cx: &mut Context<Self>) {
+        let now = self.model.read(cx).prefs.charts.side;
+        let time = |span: Option<ChartSpan>| {
+            let label = span.map_or(L("3 minutes", "3 минуты"), span_name);
+            Pop::check(label, span == now, false, move |this, _, cx| {
+                this.speed_at = None;
+                this.model.update(cx, |m, cx| m.set_chart(ChartAt::Side, span, cx))
+            })
+        };
+        let mut items: Vec<Pop> = CARD_TIMES.map(time).into();
+        items.push(Pop::Sep);
+        items.push(Pop::item(
+            L("Hide the speed graph", "Убрать график скорости"),
+            Some("eye-off"),
+            |this, _, cx| this.edit_layout(cx, |l| l.speed_card = false),
+        ));
+        self.popup(at, items, window, cx);
     }
 }
 
-/// The least the graph is high for: a trickle does not fill it.
-const CARD_LEAST: u64 = 64 * 1024;
+/// The times the graph can show, three minutes first.
+const CARD_TIMES: [Option<ChartSpan>; 3] = [None, Some(ChartSpan::HalfHour), Some(ChartSpan::Day)];
 
-/// Two small filled lines against one scale, `top` at the upper edge.
-fn graph(down: Vec<u64>, up: Vec<u64>, top: f32, p: &Palette) -> impl IntoElement {
-    let (blue, green) = (p.blue, p.green);
-    canvas(
-        |_, _, _| (),
-        move |b: Bounds<Pixels>, (), window, _| {
-            let (x0, y0) = (b.origin.x.as_f32(), b.origin.y.as_f32());
-            let (w, h) = (b.size.width.as_f32(), b.size.height.as_f32());
-            for (list, c) in [(&down, blue), (&up, green)] {
-                let n = list.len();
-                if n < 2 {
-                    continue;
-                }
-                let at = |i: usize| {
-                    let x = x0 + i as f32 / (n - 1) as f32 * w;
-                    let y = y0 + h - 1. - (list[i] as f32 / top).min(1.) * (h - 2.);
-                    point(px(x), px(y))
-                };
-                let mut area = PathBuilder::fill();
-                area.move_to(point(px(x0), px(y0 + h)));
-                (0..n).for_each(|i| area.line_to(at(i)));
-                area.line_to(point(px(x0 + w), px(y0 + h)));
-                area.close();
-                if let Ok(path) = area.build() {
-                    window.paint_path(path, c.opacity(0.14));
-                }
-                let mut line = PathBuilder::stroke(px(1.25));
-                line.move_to(at(0));
-                (1..n).for_each(|i| line.line_to(at(i)));
-                if let Ok(path) = line.build() {
-                    window.paint_path(path, c);
-                }
-            }
-        },
-    )
-    .size_full()
+/// The hint of the graph's words.
+fn card_tip(span: Option<ChartSpan>) -> String {
+    let time = match span {
+        None => L("Speeds of the last 3 minutes", "Скорости за последние 3 минуты"),
+        Some(ChartSpan::Day) => L("Speeds of the last 24 hours", "Скорости за последние сутки"),
+        Some(_) => L("Speeds of the last 30 minutes", "Скорости за последние 30 минут"),
+    };
+    [
+        time,
+        L(
+            "Download goes up from the middle line, upload goes down from it",
+            "Приём идёт вверх от средней линии, отдача вниз",
+        ),
+        L(
+            "Each has a scale of its own, its highest speed is written at the edge",
+            "У каждого своя шкала, наибольшая скорость написана у края",
+        ),
+        L(
+            "Click for the statistics, right click for another time or to hide the graph",
+            "Щелчок открывает статистику, правый щелчок меняет время или убирает график",
+        ),
+    ]
+    .join("\n")
 }
 
 #[cfg(test)]

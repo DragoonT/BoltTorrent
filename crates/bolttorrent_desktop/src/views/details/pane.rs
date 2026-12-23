@@ -10,7 +10,7 @@ use crate::theme::KeyStop as _;
 use gpui_kit::{
     AnyElement, Bounds, ClipboardItem, Context, Div, FontWeight,
     Hsla, InteractiveElement as _, IntoElement, MouseButton, MouseDownEvent, ParentElement as _,
-    PathBuilder, Pixels, SharedString, StatefulInteractiveElement as _, Styled as _, Window,
+    Pixels, SharedString, StatefulInteractiveElement as _, Styled as _, Window,
     canvas, div, fill, point, prelude::FluentBuilder as _, px, relative, size,
 };
 
@@ -24,6 +24,7 @@ use crate::{
     stops::Stop,
     theme::{self, Palette, glyph},
     views::explain::{Explain, Term},
+    views::speed_halves::{self, Dress, Halves},
     views::list::sort,
     views::tablo::{figures_width, meters},
 };
@@ -43,21 +44,6 @@ const SPAN: usize = 300;
 /// line through more of them is a blur.
 const POINTS: usize = 480;
 
-/// The speeds of `vals` over the time BoltTorrent ran, in at most [`POINTS`] points; none where
-/// it did not.
-fn line(vals: &[u64], secs: &[u32]) -> Vec<Option<f32>> {
-    let n = vals.len();
-    let points = n.min(POINTS);
-    (0..points)
-        .map(|i| {
-            let part = i * n / points..(i + 1) * n / points;
-            let ran: u64 = secs.get(part.clone())?.iter().map(|s| u64::from(*s)).sum();
-            let sum: u64 = vals[part].iter().sum();
-            (ran > 0).then(|| (sum as f64 / ran as f64) as f32)
-        })
-        .collect()
-}
-
 /// A direction's colour, its name and how fast it goes now.
 fn legend(c: Hsla, label: &str, v: u64, p: &Palette) -> Div {
     div()
@@ -67,21 +53,6 @@ fn legend(c: Hsla, label: &str, v: u64, p: &Palette) -> Div {
         .child(div().size(px(8.)).rounded(theme::r(2.)).bg(c))
         .child(div().text_color(p.text_3).child(label.to_owned()))
         .child(div().font_weight(FontWeight::MEDIUM).text_color(p.text).child(speed(v)))
-}
-
-/// The stretches of a line without a hole, each with where it begins.
-fn runs(v: &[Option<f32>]) -> Vec<(usize, Vec<f32>)> {
-    let mut out: Vec<(usize, Vec<f32>)> = Vec::new();
-    let mut open = false;
-    for (i, x) in v.iter().enumerate() {
-        match x {
-            Some(x) if open => out.last_mut().expect("open").1.push(*x),
-            Some(x) => out.push((i, vec![*x])),
-            None => {}
-        }
-        open = x.is_some();
-    }
-    out
 }
 
 /// The user's text size against the design's: widths made for text (labels, the peers'
@@ -385,7 +356,7 @@ impl DetailsView {
             PaneTab::Peers => self.render_peer_table(&t, &p, window, cx),
             PaneTab::Files => self.render_files(&t, window, &p, cx),
             PaneTab::Speed if self.model.read(cx).prefs.charts.pane_all => {
-                self.render_speed(&p, cx)
+                self.render_speed(&p, window, cx)
             }
             PaneTab::Speed => self.torrent_speed(&t, &p, cx),
             PaneTab::Options => div()
@@ -1394,86 +1365,45 @@ impl DetailsView {
     // ---- Speed --------------------------------------------------------------------------------
 
     /// Both networks' speeds over the last five minutes, or as long as was picked, as
-    /// qBittorrent's Speed tab.
-    fn render_speed(&self, p: &Palette, cx: &mut Context<Self>) -> AnyElement {
+    /// qBittorrent's Speed tab, each direction in a half of its own (`speed_halves`).
+    fn render_speed(&self, p: &Palette, window: &Window, cx: &mut Context<Self>) -> AnyElement {
         let m = self.model.read(cx);
         let span = m.prefs.charts.pane;
-        let (down, up) = match m.history_of(span.unwrap_or_default()) {
-            Some(h) => {
-                let from = match span {
-                    None => h.down.len().saturating_sub(SPAN),
-                    Some(_) => 0,
-                };
-                let of = |v: &[u64]| line(&v[from..], &h.secs[from..]);
-                (of(&h.down), of(&h.up))
-            }
-            None => (Vec::new(), Vec::new()),
+        let steps = if span.is_none() { SPAN } else { usize::MAX };
+        let now = m.snap.as_deref().map_or((0, 0), |s| (s.down_bps, s.up_bps));
+        let limits = m.snap.as_deref().map_or((None, None), |s| s.settings.limits_now());
+        let halves = m
+            .history_of(span.unwrap_or_default())
+            .map(|h| Halves::new(h, steps, POINTS, limits))
+            .unwrap_or_default();
+        let dress = Dress {
+            id: "pane-speed-all",
+            names: true,
+            text: (12.5, 11.5),
+            stroke: 1.5,
+            room: f32::INFINITY,
+            span: span.unwrap_or_default(),
         };
-        let (now_d, now_u) = m.snap.as_deref().map_or((0, 0), |s| (s.down_bps, s.up_bps));
-        let top = down
-            .iter()
-            .chain(up.iter())
-            .flatten()
-            .fold(64. * 1024., |a: f32, b| a.max(*b))
-            * 1.15;
-        let (blue, green, grid_c) = (p.blue, p.green, p.line);
-        let legend = |c: Hsla, label: &str, v: u64| legend(c, label, v, p);
-        let graph = canvas(
-            |_, _, _| (),
-            move |b: Bounds<Pixels>, (), window, _| {
-                let (x0, y0) = (b.origin.x.as_f32(), b.origin.y.as_f32());
-                let (w, h) = (b.size.width.as_f32(), b.size.height.as_f32());
-                for k in 0..4 {
-                    let y = y0 + (h * k as f32 / 4.).floor();
-                    window.paint_quad(fill(
-                        Bounds::new(point(px(x0), px(y)), size(px(w), px(1.))),
-                        grid_c,
-                    ));
-                }
-                let at = |i: usize, n: usize, v: f32| {
-                    let x = x0
-                        + if n > 1 {
-                            i as f32 / (n - 1) as f32 * w
-                        } else {
-                            w
-                        };
-                    let y = y0 + h - (v / top).min(1.) * (h - 2.);
-                    point(px(x), px(y))
-                };
-                // The time BoltTorrent was not running leaves a hole in both lines.
-                for (line, color, filled) in [(&down, blue, true), (&up, green, false)] {
-                    let n = line.len();
-                    for (first, run) in runs(line).into_iter().filter(|(_, r)| r.len() > 1) {
-                        let last = first + run.len() - 1;
-                        if filled {
-                            let mut area = PathBuilder::fill();
-                            area.move_to(point(at(first, n, 0.).x, px(y0 + h)));
-                            for (i, &v) in run.iter().enumerate() {
-                                area.line_to(at(first + i, n, v));
-                            }
-                            area.line_to(point(at(last, n, 0.).x, px(y0 + h)));
-                            area.close();
-                            if let Ok(path) = area.build() {
-                                window.paint_path(path, color.opacity(0.16));
-                            }
-                        }
-                        let mut stroke = PathBuilder::stroke(px(1.5));
-                        stroke.move_to(at(first, n, run[0]));
-                        for (i, &v) in run.iter().enumerate().skip(1) {
-                            stroke.line_to(at(first + i, n, v));
-                        }
-                        if let Ok(path) = stroke.build() {
-                            window.paint_path(path, color);
-                        }
-                    }
+        let graph = speed_halves::draw(
+            halves,
+            now,
+            self.speed_at,
+            dress,
+            None,
+            p.window_bg(),
+            p,
+            window,
+            |this: &mut Self, at, cx| {
+                if this.speed_at != at {
+                    this.speed_at = at;
+                    cx.notify();
                 }
             },
-        )
-        .size_full();
+            cx,
+        );
         div()
             .px(px(16.))
             .pt(px(10.))
-            .pb(px(12.))
             .flex()
             .flex_col()
             .gap(px(8.))
@@ -1482,22 +1412,14 @@ impl DetailsView {
                     .flex()
                     .flex_wrap()
                     .items_center()
+                    .justify_between()
                     .gap_x(px(18.))
                     .gap_y(px(6.))
                     .child(self.speed_of(true, p, cx))
-                    .child(legend(blue, L("Download", "Приём"), now_d))
-                    .child(legend(green, L("Upload", "Отдача"), now_u))
-                    .child(div().flex_1())
-                    // The scale's top, not the peak: it stands a little above the fastest
-                    // second (and at no less than 64 KiB/s).
-                    .child(div().text_color(p.text_3).whitespace_nowrap().child(Lf!(
-                        "scale to {speed}",
-                        "шкала до {speed}",
-                        speed = speed(top as u64),
-                    )))
                     .child(self.speed_spans(span, p, cx)),
             )
-            .child(div().h(px(150.)).child(graph))
+            // As high as the pane out of the box has room for.
+            .child(graph.h(px(128.) + theme::fs(32.)))
             .into_any_element()
     }
 
@@ -1613,23 +1535,6 @@ mod tests {
         assert!((reachable(&t) - 1.0).abs() < 1e-6);
         t.peers.clear();
         assert_eq!(reachable(&t), 0.);
-    }
-
-    #[test]
-    fn a_speed_line_breaks_where_bolttorrent_was_closed() {
-        // Two hours of ten-second steps: a point for a few of them.
-        let (mut vals, mut secs) = (vec![10u64 * 4096; 720], vec![10u32; 720]);
-        secs[300..360].fill(0);
-        vals[300..360].fill(0);
-        let l = line(&vals, &secs);
-        assert_eq!(l.len(), POINTS);
-        assert_eq!((l[0], l[220]), (Some(4096.), None));
-        let parts = runs(&l);
-        assert_eq!(parts.len(), 2);
-        assert_eq!((parts[0].0, parts[0].1.len()), (0, 200));
-        assert_eq!(parts[1].0, 240);
-        assert!(parts.iter().flat_map(|r| &r.1).all(|v| *v == 4096.));
-        assert!(runs(&line(&[], &[])).is_empty());
     }
 
     #[test]
