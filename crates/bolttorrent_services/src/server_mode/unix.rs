@@ -43,16 +43,64 @@ fn stand_behind() {
         libc::sigprocmask(libc::SIG_SETMASK, &raw const all, &raw mut before);
         let server = libc::fork();
         if server > 0 {
-            std::process::exit(keep_house(server, &all));
+            std::process::exit(keep_house(server, &all, Bell::hang(server).as_ref()));
         }
         // The server, or no second process could be made: then this one goes on alone.
         libc::sigprocmask(libc::SIG_SETMASK, &raw const before, null_mut());
     }
 }
 
+/// Ends the server where this process may not. AppArmor's rules for containers together with `no-new-privileges` (as
+/// docker/compose.yaml has it) refuse every signal between two processes of one container on Ubuntu 24.04, and then
+/// `docker stop` would end in a kill, nothing saved and no tracker told. What a pipe has to say to its owner comes
+/// from the kernel itself, which asks nobody.
+#[cfg(target_os = "linux")]
+struct Bell {
+    pull: libc::c_int,
+    heard: libc::c_int,
+}
+
+#[cfg(target_os = "linux")]
+impl Bell {
+    /// None where the kernel has no such thing. Both ends live as long as this process.
+    fn hang(server: libc::pid_t) -> Option<Bell> {
+        // Of asm-generic/fcntl.h, for x86-64 and ARM alike; the crate `libc` does not have it.
+        const F_SETSIG: libc::c_int = 10;
+        let mut ends = [0; 2];
+        // SAFETY: `ends` has room for the two numbers, and the calls after it get what they made.
+        unsafe {
+            (libc::pipe2(ends.as_mut_ptr(), libc::O_CLOEXEC | libc::O_NONBLOCK) == 0
+                && libc::fcntl(ends[0], libc::F_SETOWN, server) == 0
+                && libc::fcntl(ends[0], F_SETSIG, libc::SIGTERM) == 0
+                && libc::fcntl(ends[0], libc::F_SETFL, libc::O_NONBLOCK | libc::O_ASYNC) == 0)
+                .then_some(Bell { pull: ends[1], heard: ends[0] })
+        }
+    }
+
+    /// The server gets SIGTERM.
+    fn ring(&self) {
+        let mut byte = 0u8;
+        // SAFETY: one byte from here and back; the pipe is empty again for the next time.
+        unsafe {
+            libc::write(self.pull, (&raw const byte).cast(), 1);
+            libc::read(self.heard, (&raw mut byte).cast(), 1);
+        }
+    }
+}
+
+/// Whether the server got it.
+#[cfg(target_os = "linux")]
+fn pass_on(server: libc::pid_t, signal: libc::c_int) -> bool {
+    if cfg!(test) && std::env::var_os("BT_TEST_REFUSED").is_some() {
+        return false;
+    }
+    // SAFETY: the server is not buried yet, so the number is still its own.
+    unsafe { libc::kill(server, signal) == 0 }
+}
+
 /// Until `server` has ended; its exit code.
 #[cfg(target_os = "linux")]
-fn keep_house(server: libc::pid_t, all: &libc::sigset_t) -> i32 {
+fn keep_house(server: libc::pid_t, all: &libc::sigset_t, bell: Option<&Bell>) -> i32 {
     loop {
         // SAFETY: both live through the calls, and every signal of `all` is blocked.
         let (signal, info) = unsafe {
@@ -77,8 +125,13 @@ fn keep_house(server: libc::pid_t, all: &libc::sigset_t) -> i32 {
             }
         } else if signal > 0 && info.si_code != libc::SI_KERNEL {
             // One of the kernel is a key in the terminal (Ctrl+C), and the server has it already.
-            // SAFETY: the server is not buried yet, so the number is still its own.
-            unsafe { libc::kill(server, signal) };
+            let to_end = matches!(signal, libc::SIGTERM | libc::SIGINT | libc::SIGHUP | libc::SIGQUIT);
+            if !pass_on(server, signal)
+                && to_end
+                && let Some(bell) = bell
+            {
+                bell.ring();
+            }
         }
     }
 }
@@ -130,6 +183,28 @@ mod tests {
     fn the_first_process_ends_as_the_server_did() {
         assert_eq!(init("exit 7").output().unwrap().status.code(), Some(7));
         assert_eq!(init("kill -9 $$").output().unwrap().status.code(), Some(128 + 9));
+    }
+
+    #[test]
+    fn the_server_ends_in_order_where_no_signal_may_be_sent() {
+        for signal in [libc::SIGTERM, libc::SIGINT] {
+            let script = "trap 'echo bye; exit 3' TERM; echo server $$; while :; do sleep 0.05; done";
+            let mut run = init(script).env("BT_TEST_REFUSED", "1").spawn().unwrap();
+            let mut lines = BufReader::new(run.stdout.take().unwrap()).lines().map_while(Result::ok);
+            let mut first = None;
+            loop {
+                let line = lines.next().expect("it runs");
+                if let Some(pid) = line.strip_prefix("first ") {
+                    first = pid.parse::<libc::pid_t>().ok();
+                } else if line.starts_with("server ") {
+                    break;
+                }
+            }
+            // SAFETY: that process is there until the script ends.
+            unsafe { libc::kill(first.unwrap(), signal) };
+            assert!(lines.any(|l| l == "bye"), "the server heard it");
+            assert_eq!(run.wait().unwrap().code(), Some(3));
+        }
     }
 
     #[test]
