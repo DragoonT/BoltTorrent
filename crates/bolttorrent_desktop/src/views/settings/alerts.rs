@@ -1095,7 +1095,9 @@ impl SettingsView {
             ))
             .row(on_done)
             .row(on_added)
-            .rows([self.params_row(p), console]);
+            .row(self.params_row(p))
+            // Nothing on Linux has a console window of its own.
+            .rows((!cfg!(target_os = "linux")).then_some(console));
 
         // ---- e-mail -------------------------------------------------------------------------
         let mail_on = a.mail.enabled;
