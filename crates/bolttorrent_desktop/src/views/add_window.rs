@@ -143,7 +143,7 @@ fn guess(m: &AppModel) -> f32 {
     match m.gate.as_ref().and_then(|g| g.source.as_ref()) {
         None => 372.,
         Some(_) if n > 1. => 290. + 46. * n,
-        Some(Source::File(_)) => 440.,
+        Some(Source::File(_)) => 480.,
         Some(_) => 420.,
     }
     .clamp(LEAST, MOST)
@@ -298,6 +298,8 @@ struct AddWindow {
     /// The heights it was last given, the newest last: a size that is none of them is the user's.
     asked: Vec<f32>,
     seen: gpui_kit::Size<Pixels>,
+    /// How high it was made.
+    first: f32,
     /// It is being given one now: on its way to a screen of another scale it has others too.
     giving: bool,
     /// The user gave it another size, or the desktop did: it keeps that.
@@ -338,6 +340,7 @@ impl AddWindow {
             lang: lang(),
             asked: Vec::new(),
             seen: chrome::room(window),
+            first: chrome::room(window).height.as_f32(),
             giving: false,
             by_hand: false,
             up: false,
@@ -346,9 +349,18 @@ impl AddWindow {
     }
 
     /// How high it may be by itself on the screen it is on.
-    fn most(window: &Window, cx: &App) -> f32 {
-        let screen = window.display(cx).map(|d| d.visible_bounds().size.height.as_f32());
-        let room = screen.map_or(MOST, |h| h - 2. * AROUND);
+    fn most(&self, window: &Window, cx: &App) -> f32 {
+        let screen = window.display(cx).or_else(|| cx.primary_display());
+        let screen = screen.map(|d| d.visible_bounds().size.height.as_f32());
+        let room = screen.map_or(MOST, |h| {
+            if cfg!(target_os = "linux") {
+                // No program can move its window there: it grows downward from where the desktop
+                // put it, mostly in the middle.
+                (h + self.first) / 2. - AROUND
+            } else {
+                h - 2. * AROUND
+            }
+        });
         MOST.min(room).max(LEAST)
     }
 
@@ -356,7 +368,7 @@ impl AddWindow {
     fn wants(&self, window: &Window, cx: &App) -> Option<f32> {
         let lacks = self.gate.read(cx).lacks()?;
         let h = (chrome::room(window).height + lacks).as_f32().ceil();
-        Some(h.clamp(LEAST, Self::most(window, cx)))
+        Some(h.clamp(LEAST, self.most(window, cx)))
     }
 
     /// Its first size, in its place. Ends once it is there.

@@ -346,7 +346,7 @@ fn the_window_is_as_high_as_it_needs_to_be(cx: &mut TestAppContext) {
     small.tick_until("the files are found", |s| s.here("g-file-0"));
     let (found, lacks) = grown(&mut small);
     assert!(found > waiting + 100., "{waiting} → {found}");
-    assert!(lacks.abs() <= 1. || lacks > 0. && found == 780., "{lacks} at {found}");
+    assert!(lacks.abs() <= 1. || lacks > 0. && found >= 700., "{lacks} at {found}");
     small.click_on("g-more");
     let (most, lacks) = grown(&mut small);
     assert!((found..=780.).contains(&most) && lacks > 0., "no higher than {most}, the rest scrolls");

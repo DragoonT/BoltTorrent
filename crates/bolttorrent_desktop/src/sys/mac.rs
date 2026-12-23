@@ -188,7 +188,7 @@ pub fn fit_window(target: WindowTarget, (w, h): (f32, f32), how: super::Grow) {
     };
     let was = window.frame();
     let screens = NSScreen::screens(mtm).to_vec();
-    let at = if how == Grow::Open {
+    let at: NSPoint = if how == Grow::Open {
         // SAFETY: a class method of NSEvent without arguments.
         unsafe { msg_send![objc2::class!(NSEvent), mouseLocation] }
     } else {
