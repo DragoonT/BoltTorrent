@@ -2847,6 +2847,13 @@ async fn answers_are_packed_and_files_are_kept() {
         assert!(again.bytes().await.unwrap().is_empty());
     }
     assert_eq!(ask(&t, "app.css", &[("if-none-match", &tag)]).await.status(), 200);
+    // its letters are its own: a font is as it was made, and kept too
+    let font = ask(&t, "fonts/inter-500.woff2", &[]).await;
+    assert_eq!(font.headers()["content-type"], "font/woff2");
+    let tag = font.headers()["etag"].to_str().unwrap().to_owned();
+    assert!(font.bytes().await.unwrap().starts_with(b"wOF2"));
+    assert_eq!(ask(&t, "fonts/inter-500.woff2", &[("if-none-match", &tag)]).await.status(), 304);
+    assert_eq!(ask(&t, "fonts/../app.js.woff2", &[]).await.status(), 404);
 
     // its words in a language with a file: here one of the user's own
     let own = t.dir.path().join("languages");
@@ -2909,6 +2916,28 @@ fn the_built_in_page_does_what_it_shows() {
     };
     let text = String::from_utf8_lossy(&out.stdout);
     assert!(out.status.success(), "{text}{}", String::from_utf8_lossy(&out.stderr));
+}
+
+/// What the page takes from the program's window: its themes and the last half hour of its speed.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_page_asks_for_the_window_s_look_and_its_chart() {
+    let mut t = start(|_| {}).await;
+    for path in ["app/windowLook", "transfer/speedHistory"] {
+        assert_eq!(t.get(path).await.0, 403, "{path}: only for those who signed in");
+    }
+    t.login().await;
+    assert_eq!(t.json("app/windowLook").await, serde_json::json!({}), "no window has been here");
+    std::fs::write(
+        t.state.engine.data_dir().join("window.json"),
+        r#"{"appearance": {"tablo_dark": "graphite", "text_size": 110}}"#,
+    )
+    .unwrap();
+    assert_eq!(t.json("app/windowLook").await, serde_json::json!({ "tablo_dark": "graphite" }));
+    let h = t.json("transfer/speedHistory").await;
+    assert_eq!(h["step"], 15);
+    for k in ["down", "up"] {
+        assert!(h[k].as_array().unwrap().len() <= 120, "{h}");
+    }
 }
 
 #[tokio::test(flavor = "multi_thread")]

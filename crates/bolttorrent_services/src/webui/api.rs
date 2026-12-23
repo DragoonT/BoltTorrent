@@ -1070,6 +1070,7 @@ async fn transfer_call(ctx: &Ctx<'_>, name: &str) -> ApiResult {
             Ok(Reply::json(&out))
         }
         "speedLimitsMode" => Ok(Reply::text(StatusCode::OK, if quiet { "1" } else { "0" })),
+        "speedHistory" => Ok(Reply::json(&super::look::speed_history(ctx.state))),
         "toggleSpeedLimitsMode" => {
             engine
                 .set_speed_mode(if quiet {

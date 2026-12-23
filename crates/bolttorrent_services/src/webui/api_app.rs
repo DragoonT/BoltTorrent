@@ -38,6 +38,7 @@ pub async fn call(ctx: &mut Ctx<'_>, name: &str) -> ApiResult {
         "setPreferences" => set_preferences(ctx).await,
         "exportSettings" => export_settings(ctx).await,
         "importSettings" => import_settings(ctx).await,
+        "windowLook" => Ok(Reply::json(&super::look::window_look(ctx.state.engine.data_dir()))),
         "defaultSavePath" => Ok(Reply::text(
             StatusCode::OK,
             ctx.state.settings.lock().download_dir.clone(),

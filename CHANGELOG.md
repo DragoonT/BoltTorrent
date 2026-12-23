@@ -58,6 +58,16 @@ items into the signed update file. -->
 - The Web UI's built-in page can change its own user name and password, under Settings. On a new server a “Set a password”
   button takes you there, and the page speaks your browser's language.
 
+### The Web UI
+
+- The Web UI's page has a new look, that of the program itself. Classic, a table with the filters at the left and the
+  details below, opens first; Tablo, with large numbers, is one button away. The colours are the theme you chose in
+  BoltTorrent.
+- The Web UI's page is made for a phone too: the list fits the screen, the main buttons are under the thumb, and holding
+  a torrent selects several.
+- In the Web UI's page a pause and a changed setting can be undone at once, a search and the keyboard work in the list,
+  and thousands of torrents scroll smoothly.
+
 ### Downloading and peers
 
 - A peer that gave you something or took something from you and then dropped off is called back by BoltTorrent itself:

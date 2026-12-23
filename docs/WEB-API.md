@@ -24,6 +24,9 @@ Both the Web UI and the local API are off until you switch them on, in **Setting
 - With **HTTPS** give a certificate and its key in PEM files. Without it the password travels unprotected: fine at home, but
   do not open the port to the internet that way
 - After 5 wrong passwords in a row an address is banned for an hour. Both numbers are settings
+- The page has the two looks of the program's window: **Classic**, a table as in qBittorrent, opens first, **Tablo** is one
+  button away. The browser remembers which. Light or dark follows the device, the colours are the themes chosen in the window.
+  On a phone the main buttons are at the bottom, and holding a torrent begins to select several
 - The page of its own can be replaced by another web UI for qBittorrent, such as VueTorrent (**Alternative Web UI**)
 - There are also: no sign-in for this computer or for chosen subnets, a reverse proxy, CSRF and `Host` checks, extra HTTP
   headers, forwarding the port on the router, a dynamic DNS name
@@ -197,6 +200,11 @@ qBittorrent's `max_active_checking_torrents` is 1 to 4 here.
 | `bolt_startup` | how far a long start is: the `step` (`opening`, `loading` or `checking`), `done` of `total`, `progress`, `eta`, and how many torrents wait, are checked and seed. Null once it is over |
 | `bolt_dht` | the DHT's nodes, buckets, searches and traffic, for downloads (`intake`) and Air (`air`) apart |
 | `bolt_read_cache` | what the read cache saved |
+
+Two calls are for the page itself. `GET transfer/speedHistory` returns the last half hour of the speed chart: `down` and `up`,
+oldest first, each number the average of `step` seconds in bytes a second. `GET app/windowLook` returns the themes and the
+accents chosen in the program's window (`classic_dark`, `classic_light`, `tablo_dark`, `tablo_light`, `classic_accent`,
+`tablo_accent`), only those that were chosen.
 
 ## The local HTTP API
 
