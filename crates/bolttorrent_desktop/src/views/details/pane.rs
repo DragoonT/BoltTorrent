@@ -993,6 +993,7 @@ impl DetailsView {
             .child(
                 div()
                     .id("pane-peers-all")
+                    .debug_selector(|| "pane-peers-all".into())
                     .text_color(k)
                     .cursor_pointer()
                     .key_stop()
@@ -1240,7 +1241,32 @@ impl DetailsView {
             } else {
                 div().into_any_element()
             }));
+        // When it is called back (issue #51), in the place of the bar and the speeds, which say
+        // nothing of a peer that is gone.
+        let call = super::peers::call_words(&x, false);
+        let of_call = |key: &Option<PeerSort>| {
+            matches!(key, Some(PeerSort::Progress | PeerSort::Down | PeerSort::Up))
+        };
         for (key, _, w, right) in cols {
+            if let Some(call) = call.as_ref().filter(|_| of_call(key)) {
+                if *key == Some(PeerSort::Progress) {
+                    let widths = cols.iter().filter(|c| of_call(&c.0)).map(|c| c.2 + 10.);
+                    let room = widths.sum::<f32>() - 10.;
+                    let short = super::peers::call_words(&x, true).filter(|_| room < 220. * text_scale());
+                    let id = SharedString::from(format!("pane-call-{i}"));
+                    row = row.child(
+                        cell(room, false).child(
+                            div()
+                                .id(id.clone())
+                                .debug_selector(move || id.to_string())
+                                .truncate()
+                                .child(short.unwrap_or_else(|| call.clone()))
+                                .tooltip(ui::tip(call.clone())),
+                        ),
+                    );
+                }
+                continue;
+            }
             let c = cell(*w, *right);
             let content: AnyElement = match key {
                 Some(PeerSort::Addr) => match &x.host {

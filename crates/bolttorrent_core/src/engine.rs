@@ -144,6 +144,8 @@ mod program_values;
 mod paths;
 /// One look at each folder instead of several at each file.
 mod look;
+/// The useful peers of each torrent across restarts (issue #51).
+mod peer_memory;
 /// Files that lie on the disk under other names than the list reads (issues #43 and #44).
 mod found_names;
 /// The ending of unfinished files, chosen in the settings (issue #37).
@@ -154,6 +156,8 @@ mod qb_disk;
 mod again;
 /// A download's files into another folder, and the moves of finished ones.
 mod moves;
+/// A slow download looks for more peers (issue #53).
+mod more_peers;
 /// "Use existing folder…" (issue #14).
 mod relocate;
 /// Files of a torrent deleted from the disk while it stays (issue #34).
@@ -320,6 +324,9 @@ struct Shared {
     /// Issue #37: what happened to the torrents and their peers, in both sessions; it outlives
     /// their restarts (`journal_api`).
     journal: Arc<librqbit::Journal>,
+    peer_memory: peer_memory::PeerMemory,
+    /// Issue #53: which slow downloads looked for more peers, and when.
+    more_peers: Mutex<more_peers::MorePeers>,
     /// Held while the chart's history is written: the last copy taken is the last one written.
     trend_file: Mutex<()>,
     adapter_was_down: Mutex<bool>,
@@ -482,6 +489,7 @@ impl Engine {
             download_bps: None,
         }));
         let directs = direct::Directs::load(&data_dir);
+        let peer_memory = peer_memory::PeerMemory::load(&data_dir, &store);
         let read_cache = Arc::new(librqbit::ReadCache::new(store.settings.behaviour.read_cache()));
         let shared = Arc::new(Shared {
             cfg,
@@ -519,6 +527,8 @@ impl Engine {
             urls: Mutex::new(VecDeque::new()),
             telemetry: Mutex::new(telemetry),
             journal,
+            peer_memory,
+            more_peers: Mutex::default(),
             trend_file: Mutex::new(()),
             adapter_was_down: Mutex::new(false),
             peer_upload_samples: Mutex::new(HashMap::new()),

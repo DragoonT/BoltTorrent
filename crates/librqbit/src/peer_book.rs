@@ -1,0 +1,409 @@
+//! BoltTorrent (issue #51): the last useful peers of each torrent. A peer is useful when it was
+//! connected and data went one way or the other. One that drops off is called back by the torrent
+//! itself (`torrent_state::live::call_back`), without a tracker, the DHT or another peer naming it
+//! again, and a torrent that starts calls the ones it knows at once.
+//!
+//! The book is the caller's: it outlives the session, and the caller may keep it on the disk
+//! ([`PeerBook::all`], [`PeerBook::put`]). Give each network its own one: the peers met through
+//! one adapter are none of the other's business.
+
+use std::{
+    collections::{HashMap, HashSet},
+    net::{IpAddr, SocketAddr},
+    sync::{
+        Arc,
+        atomic::{AtomicU64, Ordering},
+    },
+    time::{Duration, Instant},
+};
+
+use librqbit_core::hash_id::Id20;
+use parking_lot::Mutex;
+use tokio::sync::Notify;
+
+/// Useful peers kept per torrent unless told otherwise, and the most a list may hold.
+pub const REMEMBERED_PEERS: usize = 50;
+pub const MAX_REMEMBERED_PEERS: usize = 500;
+
+/// How long after its connection broke a peer is called: soon, then more and more rarely. After
+/// the last of these it is given up, about a day after it was lost.
+const LADDER: [Duration; 9] = [
+    Duration::from_secs(10),
+    Duration::from_secs(60),
+    Duration::from_secs(5 * 60),
+    Duration::from_secs(30 * 60),
+    Duration::from_secs(3600),
+    Duration::from_secs(2 * 3600),
+    Duration::from_secs(4 * 3600),
+    Duration::from_secs(8 * 3600),
+    Duration::from_secs(8 * 3600),
+];
+/// Tests climb the ladder this many times faster.
+const FASTER: u32 = if cfg!(test) { 50 } else { 1 };
+
+/// The pause before call number `tries` (from 0), a fifth shorter or longer as `luck` (0 to 1)
+/// has it: the peers of a line that broke are not all called in the same second.
+fn pause(tries: usize, luck: f64) -> Option<Duration> {
+    LADDER.get(tries).map(|step| step.mul_f64(0.8 + 0.4 * luck))
+}
+
+/// A peer worth a call.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct UsefulPeer {
+    /// Where it is reached: not the port it called us from.
+    pub addr: SocketAddr,
+    /// When it was last connected, in seconds since 1970.
+    pub seen: u64,
+    /// It had the whole torrent then.
+    pub seed: bool,
+    /// Where we know it from: a mask of `PEER_SOURCE_*`.
+    pub from: u8,
+}
+
+struct Entry {
+    peer: UsefulPeer,
+    /// Calls planned since it last stayed for a while.
+    tries: usize,
+    again_at: Option<Instant>,
+}
+
+#[derive(Default)]
+struct List {
+    peers: Vec<Entry>,
+    /// Who sent bad data: never kept again.
+    spoiled: HashSet<IpAddr>,
+}
+
+/// The useful peers of one torrent. Its lock is taken last: nothing else is locked under it.
+#[derive(Default)]
+pub(crate) struct TorrentPeers {
+    list: Mutex<List>,
+    /// A call was planned, or those put off may be made now.
+    pub changed: Notify,
+    revision: Arc<AtomicU64>,
+}
+
+impl TorrentPeers {
+    fn touched(&self) {
+        self.revision.fetch_add(1, Ordering::Relaxed);
+    }
+
+    /// Keeps `peer`, or brings what is known of it up to date. Past `limit` the one seen longest
+    /// ago goes.
+    pub fn note(&self, peer: UsefulPeer, limit: usize) {
+        let mut list = self.list.lock();
+        if limit == 0 || list.spoiled.contains(&peer.addr.ip()) {
+            return;
+        }
+        match list.peers.iter_mut().find(|e| e.peer.addr == peer.addr) {
+            Some(e) => {
+                let from = e.peer.from | peer.from;
+                let news = (e.peer.from, e.peer.seed) != (from, peer.seed);
+                e.peer = UsefulPeer { from, ..peer };
+                if !news {
+                    return;
+                }
+            }
+            None => list.peers.push(Entry { peer, tries: 0, again_at: None }),
+        }
+        while list.peers.len() > limit {
+            let last = list.peers.len() - 1;
+            // Of those seen in the same second, the one noted first.
+            let oldest = (0..list.peers.len())
+                .filter(|i| list.peers[*i].peer.addr != peer.addr)
+                .min_by_key(|i| list.peers[*i].peer.seen)
+                .unwrap_or(last);
+            list.peers.remove(oldest);
+        }
+        self.touched();
+    }
+
+    pub fn knows(&self, addr: SocketAddr) -> bool {
+        self.list.lock().peers.iter().any(|e| e.peer.addr == addr)
+    }
+
+    /// Plans the next call to a peer that is gone. `stayed`: the connection that ended had lasted
+    /// for a while. One that takes a block and goes, again and again, is called ever more rarely
+    /// all the same. Returns false when the last call was made: the peer is given up and
+    /// forgotten.
+    pub fn plan(&self, addr: SocketAddr, stayed: bool) -> bool {
+        let mut list = self.list.lock();
+        let Some(i) = list.peers.iter().position(|e| e.peer.addr == addr) else {
+            return false;
+        };
+        let e = &mut list.peers[i];
+        if stayed {
+            e.tries = 0;
+        }
+        match pause(e.tries, rand::random_range(0.0..1.0)) {
+            Some(pause) => {
+                e.tries += 1;
+                e.again_at = Some(Instant::now() + pause / FASTER);
+                drop(list);
+                self.changed.notify_one();
+                true
+            }
+            None => {
+                list.peers.remove(i);
+                self.touched();
+                false
+            }
+        }
+    }
+
+    /// The peer is here again, or need not be called.
+    pub fn unplan(&self, addr: SocketAddr) -> bool {
+        let mut list = self.list.lock();
+        let e = list.peers.iter_mut().find(|e| e.peer.addr == addr);
+        e.is_some_and(|e| e.again_at.take().is_some())
+    }
+
+    /// Every call that was planned is made now.
+    pub fn call_now(&self) {
+        let now = Instant::now();
+        let mut list = self.list.lock();
+        for at in list.peers.iter_mut().filter_map(|e| e.again_at.as_mut()) {
+            *at = now;
+        }
+        drop(list);
+        self.changed.notify_one();
+    }
+
+    /// When the next call is to be made.
+    pub fn next_call(&self) -> Option<Instant> {
+        self.list.lock().peers.iter().filter_map(|e| e.again_at).min()
+    }
+
+    /// The peers whose time has come.
+    pub fn take_due(&self) -> Vec<SocketAddr> {
+        let now = Instant::now();
+        let mut list = self.list.lock();
+        let due = list.peers.iter_mut().filter(|e| e.again_at.is_some_and(|at| at <= now));
+        due.map(|e| {
+            e.again_at = None;
+            e.peer.addr
+        })
+        .collect()
+    }
+
+    /// The peers that will be called, and in how long.
+    pub fn waiting(&self) -> HashMap<SocketAddr, Duration> {
+        let now = Instant::now();
+        let list = self.list.lock();
+        list.peers
+            .iter()
+            .filter_map(|e| Some((e.peer.addr, e.again_at?.saturating_duration_since(now))))
+            .collect()
+    }
+
+    /// The torrent starts: everyone, those seen last first, as if none had been called yet.
+    pub fn begin(&self, limit: usize) -> Vec<UsefulPeer> {
+        let mut list = self.list.lock();
+        list.peers.sort_by_key(|e| std::cmp::Reverse(e.peer.seen));
+        if list.peers.len() > limit {
+            list.peers.truncate(limit);
+            self.touched();
+        }
+        let begun = list.peers.iter_mut().map(|e| {
+            (e.tries, e.again_at) = (0, None);
+            e.peer
+        });
+        begun.collect()
+    }
+
+    pub fn forget(&self, addr: SocketAddr) {
+        let mut list = self.list.lock();
+        let before = list.peers.len();
+        list.peers.retain(|e| e.peer.addr != addr);
+        if list.peers.len() != before {
+            self.touched();
+        }
+    }
+
+    /// This address sent a piece that does not match its hash.
+    pub fn spoil(&self, ip: IpAddr) {
+        /// More of them say something of the torrent rather than of the peers.
+        const MAX_NOTED: usize = 1000;
+        let mut list = self.list.lock();
+        if list.spoiled.len() < MAX_NOTED {
+            list.spoiled.insert(ip);
+        }
+        let before = list.peers.len();
+        list.peers.retain(|e| e.peer.addr.ip() != ip);
+        if list.peers.len() != before {
+            self.touched();
+        }
+    }
+
+    pub fn is_spoiled(&self, ip: IpAddr) -> bool {
+        self.list.lock().spoiled.contains(&ip)
+    }
+
+    fn all(&self) -> Vec<UsefulPeer> {
+        self.list.lock().peers.iter().map(|e| e.peer).collect()
+    }
+
+    fn clear(&self) {
+        let mut list = self.list.lock();
+        if !list.peers.is_empty() {
+            list.peers.clear();
+            self.touched();
+        }
+    }
+}
+
+/// The useful peers of the torrents of one network.
+#[derive(Default)]
+pub struct PeerBook {
+    torrents: Mutex<HashMap<Id20, Arc<TorrentPeers>>>,
+    revision: Arc<AtomicU64>,
+}
+
+impl std::fmt::Debug for PeerBook {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("PeerBook").field("torrents", &self.torrents.lock().len()).finish()
+    }
+}
+
+impl PeerBook {
+    pub(crate) fn of(&self, torrent: Id20) -> Arc<TorrentPeers> {
+        let mut torrents = self.torrents.lock();
+        let list = torrents.entry(torrent).or_insert_with(|| {
+            Arc::new(TorrentPeers { revision: self.revision.clone(), ..Default::default() })
+        });
+        list.clone()
+    }
+
+    /// The torrents that have useful peers, with them.
+    pub fn all(&self) -> Vec<(Id20, Vec<UsefulPeer>)> {
+        let torrents = self.torrents.lock();
+        let lists = torrents.iter().map(|(hash, list)| (*hash, list.all()));
+        lists.filter(|(_, peers)| !peers.is_empty()).collect()
+    }
+
+    /// Gives a torrent the peers kept of it.
+    pub fn put(&self, torrent: Id20, peers: impl IntoIterator<Item = UsefulPeer>) {
+        let list = self.of(torrent);
+        for peer in peers {
+            list.note(peer, MAX_REMEMBERED_PEERS);
+        }
+    }
+
+    /// The torrent is gone from the list.
+    pub fn forget(&self, torrent: Id20) {
+        if let Some(list) = self.torrents.lock().remove(&torrent) {
+            list.clear();
+        }
+    }
+
+    /// Nobody is remembered. A running torrent goes on with an empty list.
+    pub fn clear(&self) {
+        for list in self.torrents.lock().values() {
+            list.clear();
+        }
+    }
+
+    /// Another number when a peer came into a list or left one, not each time one is seen.
+    pub fn revision(&self) -> u64 {
+        self.revision.load(Ordering::Relaxed)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn peer(n: u8, seen: u64) -> UsefulPeer {
+        UsefulPeer { addr: ([10, 0, 0, n], 6881).into(), seen, seed: false, from: 1 }
+    }
+
+    fn known(list: &TorrentPeers) -> Vec<u8> {
+        let mut known: Vec<u8> = list
+            .all()
+            .iter()
+            .map(|p| match p.addr.ip() {
+                IpAddr::V4(a) => a.octets()[3],
+                IpAddr::V6(_) => 0,
+            })
+            .collect();
+        known.sort_unstable();
+        known
+    }
+
+    #[test]
+    fn the_pauses_grow_and_end() {
+        let secs = |tries, luck| pause(tries, luck).map(|d| d.as_secs());
+        assert_eq!((secs(0, 0.0), secs(0, 0.5), secs(0, 1.0)), (Some(8), Some(10), Some(12)));
+        assert_eq!((secs(1, 0.0), secs(1, 0.5), secs(1, 1.0)), (Some(48), Some(60), Some(72)));
+        assert_eq!(secs(2, 0.5), Some(300));
+        let whole: u64 = (0..).map_while(|n| secs(n, 0.5)).sum();
+        assert!((23 * 3600..24 * 3600).contains(&whole), "{whole}");
+        assert_eq!(secs(LADDER.len(), 0.0), None);
+    }
+
+    #[test]
+    fn the_oldest_make_room_and_a_limit_of_zero_keeps_nobody() {
+        let list = TorrentPeers::default();
+        for (n, seen) in [(1, 100), (2, 50), (3, 200)] {
+            list.note(peer(n, seen), 3);
+        }
+        list.note(peer(4, 10), 3);
+        assert_eq!(known(&list), [1, 3, 4], "the new one stays, however old");
+        list.note(peer(4, 300), 3);
+        list.note(peer(5, 300), 3);
+        assert_eq!(known(&list), [3, 4, 5]);
+        assert_eq!(list.begin(2).iter().map(|p| p.seen).collect::<Vec<_>>(), [300, 300]);
+        assert_eq!(known(&list), [4, 5]);
+        list.note(peer(6, 400), 0);
+        assert_eq!(known(&list), [4, 5]);
+    }
+
+    #[test]
+    fn a_peer_is_given_up_unless_it_stays() {
+        let list = TorrentPeers::default();
+        let p = peer(1, 1);
+        assert!(!list.plan(p.addr, true), "not one of ours");
+        list.note(p, 5);
+        for n in 0..LADDER.len() {
+            assert!(list.plan(p.addr, false), "call {n}");
+        }
+        assert!(list.waiting().contains_key(&p.addr));
+        // It was here for a while: from the start.
+        for n in 0..LADDER.len() {
+            assert!(list.plan(p.addr, n == 0), "call {n} after it was here");
+        }
+        assert!(list.unplan(p.addr) && list.next_call().is_none());
+        assert!(!list.plan(p.addr, false));
+        assert!(!list.knows(p.addr) && list.next_call().is_none());
+    }
+
+    #[test]
+    fn who_sent_bad_data_is_not_kept_on_any_port() {
+        let list = TorrentPeers::default();
+        list.note(peer(1, 1), 5);
+        list.note(peer(2, 1), 5);
+        list.spoil([10, 0, 0, 1].into());
+        assert_eq!(known(&list), [2]);
+        list.note(UsefulPeer { addr: ([10, 0, 0, 1], 7000).into(), ..peer(1, 2) }, 5);
+        assert_eq!(known(&list), [2]);
+    }
+
+    #[test]
+    fn a_book_counts_who_comes_and_goes() {
+        let book = PeerBook::default();
+        let (a, b) = (Id20::new([1; 20]), Id20::new([2; 20]));
+        book.put(a, [peer(1, 1), peer(2, 2)]);
+        let _nobody = book.of(b);
+        assert_eq!(book.all().len(), 1);
+        let before = book.revision();
+        book.put(a, [peer(1, 5)]);
+        assert_eq!(book.revision(), before, "seen again: nothing to write for");
+        let running = book.of(a);
+        book.clear();
+        assert!(book.revision() > before && running.all().is_empty());
+        running.note(peer(3, 3), 5);
+        assert_eq!(book.all().len(), 1, "a running torrent keeps its place in the book");
+        book.forget(a);
+        assert!(book.all().is_empty());
+    }
+}

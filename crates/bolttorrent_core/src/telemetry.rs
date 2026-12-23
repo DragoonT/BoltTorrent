@@ -752,6 +752,21 @@ impl Telemetry {
         }
     }
 
+    /// What came down in the last `secs` seconds, bytes: in all, and by torrent (or file from a
+    /// link). None until this run has counted that many in a row.
+    pub fn down_of_late(&self, secs: u64) -> Option<(u64, HashMap<&str, u64>)> {
+        let secs = usize::try_from(secs).ok()?;
+        let late = || self.history.iter().rev().take(secs);
+        if late().filter(|f| f.ran).count() < secs {
+            return None;
+        }
+        let mut came: HashMap<&str, u64> = HashMap::new();
+        for (hash, share) in late().flat_map(|f| &f.shares) {
+            *came.entry(hash).or_default() += share.down;
+        }
+        Some((late().map(|f| f.sample.down).sum(), came))
+    }
+
     pub fn minutes(&self, hash: &str) -> Vec<u64> {
         let mut buckets = vec![0u64; HISTORY_MINUTES];
         for (age, frame) in self.history.iter().rev().enumerate() {

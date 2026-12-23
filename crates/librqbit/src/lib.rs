@@ -68,6 +68,7 @@ mod mse;
 mod peer_connection;
 mod peer_info_reader;
 mod peer_sources;
+pub mod peer_book;
 pub mod peer_rules;
 mod piece_tracker;
 mod read_buf;
@@ -118,6 +119,7 @@ pub use read_cache::{ReadCache, ReadCacheConfig, ReadCacheStats, ReadMode};
 pub use read_only_check::{CheckedPieces, PieceRead, ReadOnlyCheck, TorrentLayout};
 pub use storage::kept::{KEPT_FOLDER, KeptEnds};
 pub use peer_connection::PeerConnectionOptions;
+pub use peer_book::{MAX_REMEMBERED_PEERS, PeerBook, REMEMBERED_PEERS, UsefulPeer};
 pub use peer_rules::PeerRulesConfig;
 pub use scrape::{MAX_SCRAPE, ScrapeReads, SwarmReport};
 pub use session::{

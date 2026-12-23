@@ -1,5 +1,6 @@
 pub mod test_util;
 
+mod call_back;
 mod i2p;
 mod journal;
 mod peer_rules;

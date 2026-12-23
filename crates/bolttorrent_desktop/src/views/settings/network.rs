@@ -992,6 +992,26 @@ impl SettingsView {
         .keywords("pex dht")
         .help(Term::Dht)
         .help(Term::Pex);
+        let (more, dm) = (s.rules.search_when_slow, d.rules.search_when_slow);
+        let in_more = ui::switch_row(
+            "set-in-more-peers",
+            more,
+            L("Look for more peers when a download is slow", "Искать ещё пиров, когда загрузка идёт медленно"),
+            p,
+            window,
+            cx,
+        )
+        .hint(L(
+            "When there is room in the channel and a download gets less than its share of it. It asks a tracker no sooner than that allows.",
+            "Когда в\u{a0}канале есть место, а загрузке достаётся меньше её доли. Трекер спрашивает не раньше, чем тот разрешает",
+        ))
+        .on_click(cx.listener(|this, _, _, cx| {
+            this.save_rules(cx, |r| r.search_when_slow = !r.search_when_slow)
+        }))
+        .changed(
+            more != dm,
+            cx.listener(move |this, _, _, cx| this.save_rules(cx, move |r| r.search_when_slow = dm)),
+        );
         let in_upnp = switch(
             "set-in-upnp",
             L(
@@ -1056,6 +1076,7 @@ impl SettingsView {
             ))
             .rows(proxied)
             .row(in_dht)
+            .row(in_more)
             .row(in_upnp)
             .rows(router)
             .row(in_enc)

@@ -34,6 +34,7 @@ impl Shared {
         self.run_motw();
         self.run_directs();
         self.flush_sample();
+        self.look_for_more_peers(sessions.get(Kind::Intake));
         if changed {
             self.save_logged().await;
         } else {

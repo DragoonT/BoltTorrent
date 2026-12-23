@@ -411,6 +411,14 @@ pub(super) const RULES: &[Pref<PeerRules>] = &[
     pref!("max_outstanding_block_requests", |r| r.max_peer_requests.unwrap_or(0).into(), |r, j| {
         Limit::take(&mut r.max_peer_requests, "max_outstanding_block_requests", j)
     }),
+    pref!("bolttorrent_remembered_peers", |r| r.remembered_peers.into(), |r, j| {
+        if let Some(n) = j.i64("bolttorrent_remembered_peers") {
+            r.remembered_peers = u32::try_from(n)
+                .map_err(|_| bad("bolttorrent_remembered_peers must be 0 or more"))?;
+        }
+        Ok(())
+    }),
+    pref!("bolttorrent_search_when_slow", search_when_slow),
 ];
 
 pub(super) const NET: &[Pref<NetExtras>] = &[

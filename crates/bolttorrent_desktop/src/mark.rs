@@ -62,7 +62,7 @@ impl Trackers {
 
 /// A download younger than this in its session has no mark: trackers and peers are still
 /// answering, after a restart too.
-pub const YOUNG_SECS: u64 = 5 * 60;
+pub use bolttorrent_core::slow::YOUNG_SECS;
 /// Standing, or silent trackers, count from here.
 const LONG_SECS: u64 = 30 * 60;
 

@@ -845,6 +845,25 @@ async fn the_seed_rotation_over_the_api() {
     assert_eq!(now(), (true, 10, 45));
 }
 
+/// How many peers a torrent remembers (issue #51), beside qBittorrent's connection limits.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_remembered_peers_over_the_api() {
+    let mut t = start(|_| {}).await;
+    t.login().await;
+    let now = || t.state.engine.torrents_snapshot().settings.rules.remembered_peers;
+    assert_eq!(t.json("app/preferences").await["bolttorrent_remembered_peers"], 50);
+    for (n, status, want) in [(0, 200, 0), (120, 200, 120), (-1, 400, 120), (501, 400, 120)] {
+        let sent = format!(r#"{{"bolttorrent_remembered_peers": {n}}}"#);
+        assert_eq!(t.post("app/setPreferences", &[("json", &sent)]).await.0, status, "{sent}");
+        assert_eq!(now(), want, "{sent}");
+    }
+    let other = r#"{"max_uploads": 7, "bolttorrent_search_when_slow": false}"#;
+    assert_eq!(t.json("app/preferences").await["bolttorrent_search_when_slow"], true);
+    assert_eq!(t.post("app/setPreferences", &[("json", other)]).await.0, 200);
+    assert_eq!(now(), 120, "left alone");
+    assert!(!t.state.engine.torrents_snapshot().settings.rules.search_when_slow);
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn add_list_filter_sync_and_change_torrents() {
     let mut t = start(|_| {}).await;
@@ -1980,6 +1999,7 @@ async fn web_seeds_and_availability() {
     // peers come with qBittorrent's fields even when there are none
     let peers = t.json(&format!("sync/torrentPeers?hash={hash}&rid=0")).await;
     assert_eq!(peers["show_flags"], true);
+    assert_eq!(peers["bolttorrent_reconnecting"], serde_json::json!({}));
 }
 
 #[tokio::test(flavor = "multi_thread")]

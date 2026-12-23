@@ -383,7 +383,10 @@ pub(super) async fn supervise(sh: Arc<Shared>) {
                     _ = save.tick() => sh.save_logged().await,
                     _ = trend.tick() => {
                         let sh = sh.clone();
-                        tokio::task::spawn_blocking(move || sh.save_trend());
+                        tokio::task::spawn_blocking(move || {
+                            sh.save_trend();
+                            sh.save_peers(false);
+                        });
                     }
                 }
             }
@@ -424,6 +427,8 @@ pub(super) async fn supervise(sh: Arc<Shared>) {
     }
     let _ = background.await;
     let _guard = sh.op_lock.lock().await;
+    let peers = sh.clone();
+    let _ = tokio::task::spawn_blocking(move || peers.save_peers(true)).await;
     tokio::join!(
         sh.stop_session(Kind::Air, "BoltTorrent closed"),
         sh.stop_session(Kind::Intake, "BoltTorrent closed"),

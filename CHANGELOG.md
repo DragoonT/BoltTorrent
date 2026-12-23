@@ -11,6 +11,20 @@ items into the signed update file. -->
 
 ## Next
 
+### New
+
+- A peer that gave you something or took something from you and then dropped off is called back by BoltTorrent itself:
+  after about 10 seconds, a minute, 5 minutes, then more and more rarely for a day. No tracker has to name it again. It
+  works while seeding too, and helps most when a torrent has few peers.
+- After a pause or a restart of BoltTorrent a torrent calls the peers it had right away, before its trackers answer. Their
+  addresses are kept on your computer, in a file of their own, for a week. In anonymous mode nothing is kept.
+- Under “All” the Peers tab says “Reconnecting in 40 s” about a peer that is called back. Settings → Network → Peers has how
+  many peers a torrent remembers: 50 unless you change it, 0 turns all of this off.
+- A download that is slower than its share looks for more peers by itself. If the limit is 15 MB/s and five torrents are
+  downloading, each has a share of 3 MB/s; without a limit the best speed of the last week counts. It tries the peers it
+  knows and asks the DHT, and its trackers no sooner than they allow. If a search brings nothing, the next one waits
+  longer, up to 15 minutes. The torrent's log says so, and Settings → Network turns it off.
+
 ### Fixed
 
 - “Add trackers from a list on the web” can be turned on before its address is typed. It used to refuse, and the box took

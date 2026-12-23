@@ -26,15 +26,11 @@ use super::{
     ui::{Variant, button},
 };
 
-/// Fewer disk writes than this between two looks say nothing of how the disk keeps up.
-const ENOUGH_JOBS: u64 = 20;
-
 /// The cause shown and what it is worked out from besides the snapshot.
 #[derive(Default)]
 pub(super) struct Cause {
     steady: Steady,
-    /// Disk jobs that started and how long they waited in all, at the last look.
-    disk: Option<(u64, u64)>,
+    disk: bolttorrent_core::slow::DiskWait,
     disk_wait_ms: Option<u32>,
     /// «Изменить» led to Options: the box of the download limit takes the focus there.
     pub to_limit: bool,
@@ -43,17 +39,13 @@ pub(super) struct Cause {
 impl Cause {
     /// The session's disk jobs since the look before this one.
     pub fn note_disk(&mut self, s: &SessionStats) {
-        let now = (s.io_started_jobs, s.io_wait_us_total);
-        let was = self.disk.replace(now);
-        self.disk_wait_ms = was.and_then(|was| {
-            let jobs = now.0.checked_sub(was.0).filter(|n| *n >= ENOUGH_JOBS)?;
-            u32::try_from(now.1.saturating_sub(was.1) / jobs / 1000).ok()
-        });
+        self.disk_wait_ms = self.disk.look(s.io_started_jobs, s.io_wait_us_total);
     }
 
     /// Nobody asks about the disk now: the next look begins anew.
     pub fn forget_disk(&mut self) {
-        (self.disk, self.disk_wait_ms) = (None, None);
+        self.disk.forget();
+        self.disk_wait_ms = None;
     }
 }
 
@@ -62,7 +54,7 @@ impl DetailsView {
     pub(super) fn wants_disk(&self, cx: &Context<Self>) -> bool {
         let t = self.hash.as_deref().and_then(|h| self.model.read(cx).torrent(h));
         t.is_some_and(|t| {
-            t.state == StateName::Downloading && t.down_bps > 0 && t.down_bps < crate::why::SLOW_BPS
+            t.state == StateName::Downloading && t.down_bps > 0 && t.down_bps < bolttorrent_core::slow::SLOW_BPS
         })
     }
 

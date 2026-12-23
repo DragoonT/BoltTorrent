@@ -80,6 +80,10 @@ A link to a file that is not a torrent (`.zip`, `.mp4`, an installer) downloads 
 - Other limits on a schedule, by hours and days
 - What the limits count: uTP, peers on your local network, protocol overhead
 - Upload slots, and a cap on requests per peer
+- **Peers a torrent remembers** (Settings → Network → Peers), 50 unless you change it: those it exchanged data with. One that
+  drops off is connected to again without waiting for a tracker, while seeding too, and after a restart all of them at once
+- **Look for more peers when a download is slow** (Settings → Network): one that gets less than its share while the channel has
+  room tries the peers it knows and asks the DHT, and its trackers as soon as they allow it. The torrent's log says when
 
 ## Seeding
 
@@ -204,8 +208,8 @@ A link to a file that is not a torrent (`.zip`, `.mp4`, an installer) downloads 
 - Time left, speed, folder and files first; pieces and technical facts last
 - Files with progress and priority, sorted by any column
 - Peers with client, address, country (DB-IP Lite) and host name if you switch them on, TCP or uTP, encryption,
-  progress, the files a peer has, what came from it and went to it, and qBittorrent's flags with a legend. Add peers by
-  hand, or ban one
+  progress, the files a peer has, what came from it and went to it, and qBittorrent's flags with a legend. One that dropped
+  off says when it is connected to again. Add peers by hand, or ban one
 - Trackers: add, remove, edit, announce now, and replace the start of an address in many torrents at once. Personal keys
   are hidden
 - Availability among peers, and a map of the pieces
