@@ -124,11 +124,8 @@ impl AppModel {
     }
 
     fn keep_charts(&mut self, cx: &mut Context<Self>) {
-        // The demo has no window.json of its own.
-        if let Some(path) = self.prefs_path() {
-            let saved = self.prefs.charts.save_to(&path);
-            self.prefs_saved(saved, cx);
-        }
+        let charts = self.prefs.charts;
+        self.keep(|path| charts.save_to(path), cx);
         cx.notify();
     }
 

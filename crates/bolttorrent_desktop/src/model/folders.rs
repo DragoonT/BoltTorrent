@@ -85,11 +85,7 @@ impl AppModel {
     /// where it is, and «Отменить» brings it back.
     pub fn decline_qb(&mut self, declined: bool, cx: &mut Context<Self>) {
         self.prefs.qb_declined = declined;
-        if let Some(path) = &self.prefs_path
-            && let Err(e) = crate::prefs::save_qb_declined(path, declined)
-        {
-            eprintln!("Could not save the window's settings: {e:#}");
-        }
+        self.keep_quietly("the window's settings", |path| crate::prefs::save_qb_declined(path, declined));
         if declined {
             let undo = ToastAction::undo(|m, cx| m.decline_qb(false, cx));
             let said = L(
@@ -200,12 +196,7 @@ impl AppModel {
             folder: folder.to_owned(),
             default_dir: app.download_dir.clone(),
         };
-        if !self.is_demo()
-            && let Some(path) = &self.prefs_path
-        {
-            let saved = last.save_to(path);
-            self.prefs_saved(saved, cx);
-        }
+        self.keep(|path| last.save_to(path), cx);
         // A torrent was just added there: it is there.
         self.add_folder_there = Some((last.folder.clone(), true));
         self.prefs.last_download = Some(last);

@@ -36,12 +36,7 @@ impl AppModel {
         self.prefs.air = Some(on);
         self.settle_mode();
         self.relist(was);
-        if !self.is_demo()
-            && let Some(path) = self.prefs_path.clone()
-        {
-            let saved = crate::prefs::save_air(&path, on);
-            self.prefs_saved(saved, cx);
-        }
+        self.keep(|path| crate::prefs::save_air(path, on), cx);
         cx.notify();
     }
 
@@ -135,11 +130,7 @@ impl AppModel {
             return;
         }
         self.prefs.air_worked = true;
-        if let Some(path) = &self.prefs_path
-            && let Err(e) = crate::prefs::save_air_worked(path)
-        {
-            eprintln!("Could not save the window's settings: {e:#}");
-        }
+        self.keep_quietly("the window's settings", crate::prefs::save_air_worked);
     }
 
     /// Air's adapter by name: the one the engine reports, else the one the settings name; none

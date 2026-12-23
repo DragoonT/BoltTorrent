@@ -200,12 +200,8 @@ impl AppModel {
         if self.prefs.stats == was {
             return;
         }
-        if !self.is_demo()
-            && let Some(path) = self.prefs_path.clone()
-        {
-            let saved = self.prefs.stats.save_to(&path);
-            self.prefs_saved(saved, cx);
-        }
+        let stats = self.prefs.stats.clone();
+        self.keep(|path| stats.save_to(path), cx);
         cx.notify();
     }
 

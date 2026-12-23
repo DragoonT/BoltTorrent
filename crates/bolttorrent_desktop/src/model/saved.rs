@@ -1,6 +1,7 @@
 //! What the window keeps in its window.json by itself.
 
 use super::*;
+use std::path::Path;
 use crate::views::after::After as _;
 
 impl AppModel {
@@ -30,15 +31,32 @@ impl AppModel {
         }
     }
 
-    /// The main window's place, for the next start (`sys::place_main`); not in the demo.
-    pub fn save_main_place(&self) {
-        if self.is_demo() {
-            return;
+    /// Saves a part of window.json, where there is one (the demo has none); a failure is told once
+    /// (`prefs_saved`).
+    pub(crate) fn keep(
+        &mut self,
+        save: impl FnOnce(&Path) -> anyhow::Result<()>,
+        cx: &mut Context<Self>,
+    ) {
+        if let Some(path) = &self.prefs_path {
+            let saved = save(path);
+            self.prefs_saved(saved, cx);
         }
-        if let (Some(path), Some(place)) = (&self.prefs_path, &self.prefs.main)
-            && let Err(e) = place.save_to(path)
+    }
+
+    /// `keep` for what nobody waits for: a failure is a line in the console.
+    pub(crate) fn keep_quietly(&self, what: &str, save: impl FnOnce(&Path) -> anyhow::Result<()>) {
+        if let Some(path) = &self.prefs_path
+            && let Err(e) = save(path)
         {
-            eprintln!("Could not save the window's place: {e:#}");
+            eprintln!("Could not save {what}: {e:#}");
+        }
+    }
+
+    /// The main window's place, for the next start (`sys::place_main`).
+    pub fn save_main_place(&self) {
+        if let Some(place) = &self.prefs.main {
+            self.keep_quietly("the window's place", |path| place.save_to(path));
         }
     }
 
@@ -52,17 +70,10 @@ impl AppModel {
         }
     }
 
-    /// Whether the window is locked, for the next start; not in the demo.
+    /// Whether the window is locked, for the next start.
     pub fn save_locked(&mut self, locked: bool) {
         self.prefs.locked = locked;
-        if self.is_demo() {
-            return;
-        }
-        if let Some(path) = &self.prefs_path
-            && let Err(e) = crate::prefs::save_locked(path, locked)
-        {
-            eprintln!("Could not save the window's lock: {e:#}");
-        }
+        self.keep_quietly("the window's lock", |path| crate::prefs::save_locked(path, locked));
     }
 
     /// Keeps the open tab and the selected torrent for the next start, once the clicks (or a
@@ -107,11 +118,7 @@ impl AppModel {
     }
 
     pub(super) fn save_last_open(&self) {
-        if let Some(path) = &self.prefs_path
-            && let Err(e) = self.prefs.last.save_to(path)
-        {
-            eprintln!("Could not save the open tab: {e:#}");
-        }
+        self.keep_quietly("the open tab", |path| self.prefs.last.save_to(path));
     }
 
     /// Selects the torrent that was selected at the last exit, if the open list still has it;
@@ -130,11 +137,7 @@ impl AppModel {
     }
 
     pub fn save_mini_prefs(&self) {
-        if let Some(path) = &self.prefs_path
-            && let Err(e) = self.prefs.mini.save_to(path)
-        {
-            eprintln!("Could not save the mini window's settings: {e:#}");
-        }
+        self.keep_quietly("the mini window's settings", |path| self.prefs.mini.save_to(path));
     }
 
     /// Some of window.json could not be read at this start; `copy` is the file as it was.

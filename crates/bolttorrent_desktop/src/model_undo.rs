@@ -5,7 +5,6 @@
 //! it: Del, Del, Del is one removal to the hand that did it.
 
 use std::{
-    rc::Rc,
     time::{Duration, Instant},
 };
 

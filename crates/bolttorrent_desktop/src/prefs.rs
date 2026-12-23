@@ -99,21 +99,24 @@ impl JournalCleared {
     }
 }
 
+/// Writes one value of window.json; the rest of it stays.
+fn keep(path: &std::path::Path, key: &str, value: impl serde::Serialize) -> anyhow::Result<()> {
+    bolttorrent_services::update_window_json(path, |m| {
+        m.insert(key.into(), serde_json::json!(value));
+    })
+}
+
 /// Keeps in window.json what was cleared from the torrents' journals (`Prefs::journal_cleared`).
 pub fn save_journal_cleared(
     path: &std::path::Path,
     cleared: &BTreeMap<String, JournalCleared>,
 ) -> anyhow::Result<()> {
-    bolttorrent_services::update_window_json(path, |m| {
-        m.insert("journal_cleared".into(), serde_json::json!(cleared));
-    })
+    keep(path, "journal_cleared", cleared)
 }
 
 /// Keeps in window.json which commands were run last from the palette.
 pub fn save_palette_recent(path: &std::path::Path, keys: &[String]) -> anyhow::Result<()> {
-    bolttorrent_services::update_window_json(path, |m| {
-        m.insert("palette_recent".into(), serde_json::json!(keys));
-    })
+    keep(path, "palette_recent", keys)
 }
 
 /// What Statistics tells of: everything, only what was sent, or only what was received.
@@ -226,16 +229,12 @@ impl LastDownload {
 
 /// Keeps in window.json the folders last chosen by hand (`Prefs::recent_folders`).
 pub fn save_recent_folders(path: &std::path::Path, list: &[String]) -> anyhow::Result<()> {
-    bolttorrent_services::update_window_json(path, |m| {
-        m.insert("recent_folders".into(), serde_json::json!(list));
-    })
+    keep(path, "recent_folders", list)
 }
 
 /// Keeps in window.json which way «Создать .torrent» opens (`Prefs::create_for_tracker`).
 pub fn save_create_way(path: &std::path::Path, for_tracker: bool) -> anyhow::Result<()> {
-    bolttorrent_services::update_window_json(path, |m| {
-        m.insert("create_for_tracker".into(), for_tracker.into());
-    })
+    keep(path, "create_for_tracker", for_tracker)
 }
 
 /// The network's tab and the torrent selected in it, for the next start
@@ -262,16 +261,12 @@ impl LastOpen {
 
 /// Keeps in window.json whether seeding through a VPN shows (`Prefs::air`).
 pub fn save_air(path: &std::path::Path, on: bool) -> anyhow::Result<()> {
-    bolttorrent_services::update_window_json(path, |m| {
-        m.insert("vpn_seeding".into(), on.into());
-    })
+    keep(path, "vpn_seeding", on)
 }
 
 /// Keeps in window.json the hidden troubles (`Prefs::hidden_fixes`).
 pub fn save_hidden_fixes(path: &std::path::Path, hidden: &[String]) -> anyhow::Result<()> {
-    bolttorrent_services::update_window_json(path, |m| {
-        m.insert("hidden_troubles".into(), serde_json::json!(hidden));
-    })
+    keep(path, "hidden_troubles", hidden)
 }
 
 /// Keeps in window.json that the next start opens on Statistics (`Prefs::reopen_stats`).
@@ -287,9 +282,7 @@ pub fn save_reopen_stats(path: &std::path::Path, on: bool) -> anyhow::Result<()>
 
 /// Keeps in window.json whether the window is locked (`Prefs::locked`).
 pub fn save_locked(path: &std::path::Path, locked: bool) -> anyhow::Result<()> {
-    bolttorrent_services::update_window_json(path, |m| {
-        m.insert("locked".into(), locked.into());
-    })
+    keep(path, "locked", locked)
 }
 
 /// Notes in window.json whether the offer to move from qBittorrent was declined
@@ -306,9 +299,7 @@ pub fn save_qb_declined(path: &std::path::Path, declined: bool) -> anyhow::Resul
 
 /// Notes in window.json that Air's adapter was up once (`Prefs::air_worked`).
 pub fn save_air_worked(path: &std::path::Path) -> anyhow::Result<()> {
-    bolttorrent_services::update_window_json(path, |m| {
-        m.insert("air_worked".into(), true.into());
-    })
+    keep(path, "air_worked", true)
 }
 
 /// The main window's place as GPUI gives it (`Window::window_bounds`: the size it has when not

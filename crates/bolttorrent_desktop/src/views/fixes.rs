@@ -20,7 +20,6 @@ mod tests;
 
 use std::{
     collections::{HashMap, HashSet},
-    rc::Rc,
     time::Duration,
 };
 

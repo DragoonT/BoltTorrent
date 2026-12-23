@@ -44,24 +44,14 @@ impl AppModel {
         if self.prefs.recent_folders == list {
             return;
         }
-        if !self.is_demo()
-            && let Some(path) = self.prefs_path()
-        {
-            let saved = crate::prefs::save_recent_folders(&path, &list);
-            self.prefs_saved(saved, cx);
-        }
+        self.keep(|path| crate::prefs::save_recent_folders(path, &list), cx);
         self.prefs.recent_folders = list;
         cx.notify();
     }
 
     /// Which way «Создать .torrent» opens the next time.
     pub fn set_create_for_tracker(&mut self, on: bool, cx: &mut Context<Self>) {
-        if !self.is_demo()
-            && let Some(path) = self.prefs_path()
-        {
-            let saved = crate::prefs::save_create_way(&path, on);
-            self.prefs_saved(saved, cx);
-        }
+        self.keep(|path| crate::prefs::save_create_way(path, on), cx);
         self.prefs.create_for_tracker = Some(on);
     }
 

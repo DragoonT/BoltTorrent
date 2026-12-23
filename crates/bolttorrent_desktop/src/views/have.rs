@@ -8,7 +8,6 @@
 use std::{
     collections::HashMap,
     hash::{Hash as _, Hasher as _},
-    rc::Rc,
     sync::Arc,
 };
 
