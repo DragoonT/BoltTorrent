@@ -1353,11 +1353,12 @@ impl Render for GateView {
                     ));
             }
             if !air && already.is_none() {
-                    b = b.child(self.render_folder(&p, cx));
+                b = b.children(self.render_category(&categories, &p, window, cx));
+                b = b.child(self.render_folder(&p, cx));
                 // Over the files: under them the line was cut by the buttons in every longer torrent.
                 b = b.child(self.opts_header(self.opts_open, &p, cx));
                 if self.opts_open {
-                    b = b.child(self.render_opts(&categories, &p, window, cx));
+                    b = b.child(self.render_opts(&p, window, cx));
                 }
             }
             let files = if list {
@@ -1635,9 +1636,6 @@ impl GateView {
             }
             .to_owned(),
         ];
-        if !self.category.is_empty() {
-            said.push(Lf!("category {category}", "категория {category}", category = self.category));
-        }
         if self.is_file() {
             return self.more_line(open, &said, p, cx);
         }

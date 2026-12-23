@@ -217,6 +217,47 @@ fn the_last_folders_are_offered(cx: &mut TestAppContext) {
     assert!(recent(&mut w).is_empty() && w.read(|m| !m.prefs.remembers_download_folder()));
 }
 
+/// Issue #65: the category is the first line, in sight without the options, and the folder under it
+/// follows, also for several torrents at once. Without categories there is no such line.
+#[gpui_kit::test]
+fn the_category_comes_first_and_gives_the_folder(cx: &mut TestAppContext) {
+    let dir = Temp::new("category-first");
+    for look in [Look::Tablo, Look::Classic] {
+        let mut w = open(cx, look);
+        w.add_dialog(Kind::Intake, dir.torrent("One", &[("a.bin", 5)]), "g-ren-0");
+        let top = |w: &mut Win, id: &'static str| w.cx.debug_bounds(id).expect(id).top();
+        assert!(top(&mut w, "g-cat-sel") < top(&mut w, "g-folder"), "{look:?}");
+        assert!(top(&mut w, "g-folder") < top(&mut w, "g-more"), "{look:?}");
+        // The demo's first category with a folder of its own.
+        let (n, name, folder) = w.read(|m| {
+            let all = &m.snap.as_ref().unwrap().settings.categories;
+            let at = all.iter().position(|c| c.folder.as_ref().is_some_and(|f| !f.is_empty())).unwrap();
+            (at + 1, all[at].name.clone(), all[at].folder.clone().unwrap())
+        });
+        // The list opens, the arrows choose in it, Enter puts it away.
+        w.click_on("g-cat-sel");
+        for _ in 0..n {
+            w.keys("down");
+        }
+        w.keys("enter");
+        w.frames(2);
+        w.click_at("g-start");
+        w.wait(|m| m.gate.is_none());
+        let got = w.read(|m| {
+            let all = &m.snap.as_ref().unwrap().torrents;
+            let t = all.iter().find(|t| t.original_name == "One").expect("it was added");
+            (t.category.clone(), t.folder.clone())
+        });
+        assert_eq!(got.0.as_deref(), Some(name.as_str()), "{look:?}");
+        assert!(got.1.starts_with(&folder), "{look:?}: {}", got.1);
+    }
+    let mut w = open(cx, Look::Tablo);
+    w.update_model(|m, cx| {
+        m.receive(vec![dir.torrent("Two", &[("b.bin", 5)]), dir.torrent("Three", &[("c.bin", 5)])], cx);
+    });
+    w.tick_until("both are read", |w| w.drawn("g-cat-sel") && w.drawn("g-folder"));
+}
+
 /// A series: the seasons are closed and ticked one by one; what is found shows wherever it lies,
 /// and «Все» and «Ничего» are then for what is found.
 #[gpui_kit::test]
