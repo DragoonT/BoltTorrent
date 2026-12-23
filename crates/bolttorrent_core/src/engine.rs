@@ -7014,13 +7014,15 @@ fn port_free_for_tcp_and_udp(ip: IpAddr, exclude: &[Option<u16>]) -> Option<u16>
     None
 }
 
-/// WSAEACCES (10013, reserved port range) or WSAEADDRINUSE (10048) while binding the listener.
+/// WSAEACCES (10013, reserved port range) or WSAEADDRINUSE (10048) while binding the listener. On
+/// Linux EACCES (13): a port below 1024 is not for an ordinary user.
 fn port_unavailable(e: &anyhow::Error) -> bool {
     if e.chain()
         .filter_map(|cause| cause.downcast_ref::<std::io::Error>())
         .any(|io| {
             io.kind() == std::io::ErrorKind::AddrInUse
                 || matches!(io.raw_os_error(), Some(10013 | 10048))
+                || cfg!(target_os = "linux") && io.raw_os_error() == Some(13)
         })
     {
         return true;
@@ -7032,6 +7034,16 @@ fn port_unavailable(e: &anyhow::Error) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A port kept for administrators is taken like a busy one: another is opened. That the system
+    /// will not tie a socket to the adapter (EPERM) is no matter of ports.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_port_that_needs_an_administrator_is_unavailable() {
+        let error = |code| anyhow::Error::from(std::io::Error::from_raw_os_error(code)).context("session");
+        assert!(port_unavailable(&error(13)) && port_unavailable(&error(98)));
+        assert!(!port_unavailable(&error(1)) && !port_unavailable(&error(19)));
+    }
 
     #[test]
     fn a_long_gap_in_a_short_wait_is_sleep() {
