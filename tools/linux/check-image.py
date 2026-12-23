@@ -16,6 +16,7 @@ import argparse
 import importlib.util
 import json
 import os
+import platform
 import re
 import secrets
 import shutil
@@ -113,7 +114,9 @@ def main() -> int:
 
     try:
         size = int(engine("image", "inspect", a.image, "--format", "{{.Size}}"))
-        check(size < 90e6, f"the image takes {size / 1e6:.1f} MB")
+        # The same program is a tenth larger for ARM.
+        most = 100e6 if platform.machine() == "aarch64" else 90e6
+        check(size < most, f"the image takes {size / 1e6:.1f} MB")
 
         # ---- as docker/compose.yaml starts it, with new volumes
         b = box("-v", f"{volumes[0]}:/config", "-v", f"{volumes[1]}:/downloads", "-e", "TZ=Asia/Tokyo",
