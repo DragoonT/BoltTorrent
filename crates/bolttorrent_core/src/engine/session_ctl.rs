@@ -109,6 +109,7 @@ impl Shared {
         let b = &settings.behaviour;
         // Issue #37: both sessions read for peers into one cache, under one budget.
         opts.read_cache = Some(self.read_cache.clone());
+        opts.check_ended = Some(self.check_ended.clone());
         opts.peer_book = Some(self.peer_memory.for_session(kind, settings.net.anonymous));
         let (connect, rw) = b.timeouts(kind, &self.cfg);
         if connect.is_some() || rw.is_some() {

@@ -10,9 +10,14 @@
 //! again from the first piece.
 //!
 //! Only the count and the order are shared: each session starts its own torrents, in its own
-//! network, when the queue decides for that session (`Shared::reconcile`).
+//! network, when the queue decides for that session (`Shared::reconcile`), and a check that ends
+//! passes its place on at once (`Shared::pass_checks_on`).
 
-use super::*;
+use super::{queue::Decided, *};
+
+/// How long after the end of a check the next ones start: those that end together are looked at
+/// together, and a look at a long list is no more than a part of the processor's time.
+const NEXT_CHECKS: Duration = Duration::from_millis(20);
 
 /// A torrent waiting for its check, as `checks_to_start` sees it.
 #[derive(Clone, Copy, Debug, Default)]
@@ -173,6 +178,59 @@ impl Waiting {
 }
 
 impl Shared {
+    /// A check that ends gives its place to the next one in the line. While only the look of every
+    /// second did, no more than `max_checking` checks started in a second, however short: after a
+    /// start with three thousand torrents the last one seeded a quarter of an hour later.
+    pub(super) async fn pass_checks_on(&self) {
+        loop {
+            tokio::select! {
+                _ = self.shutdown.cancelled() => return,
+                _ = self.check_ended.notified() => {}
+            }
+            tokio::time::sleep(NEXT_CHECKS).await;
+            let _guard = self.op_lock.lock().await;
+            if self.shutdown.is_cancelled() {
+                return;
+            }
+            self.start_next_checks().await;
+        }
+    }
+
+    /// Starts the checks there is a place for now, of the torrents the last look at the queue lets
+    /// run. Call with `op_lock` held.
+    async fn start_next_checks(&self) {
+        let sessions = self.view.lock().sessions.clone();
+        for kind in [Kind::Air, Kind::Intake] {
+            let Some(session) = sessions.get(kind) else { continue };
+            let waits: HashMap<String, Arc<ManagedTorrent>> = session.with_torrents(|all| {
+                all.filter(|(_, t)| waits_for_check(t) || t.rest_of_check().is_some())
+                    .map(|(_, t)| (t.info_hash().as_string(), t.clone()))
+                    .collect()
+            });
+            if waits.is_empty() {
+                continue;
+            }
+            let unloaded = self.unloaded();
+            let resume = {
+                let store = self.store.lock();
+                let errors = self.seed_errors.lock();
+                let runs = |s: &&Seed| {
+                    s.kind == kind
+                        && !s.paused
+                        && !unloaded.contains(&s.info_hash)
+                        && !errors.contains_key(&s.info_hash)
+                };
+                let waiting = |s: &Seed| {
+                    let handle = waits.get(&s.info_hash)?;
+                    (handle.is_paused() && waits_for_check(handle))
+                        .then(|| (s.clone(), handle.clone()))
+                };
+                store.seeds.iter().filter(runs).filter_map(waiting).collect()
+            };
+            self.carry_out(kind, session, Decided { resume, ..Default::default() }).await;
+        }
+    }
+
     /// Of the torrents of `kind` the queue lets run (`resume`), the ones that still have to check
     /// their files start as checks become free; the others go as they are. Paused ones whose
     /// check is wanted all the same start theirs here too. A place the line gives to the other
@@ -184,8 +242,11 @@ impl Shared {
         kind: Kind,
         session: &Arc<Session>,
         resume: Vec<(Seed, Arc<ManagedTorrent>)>,
-        max: usize,
     ) -> Vec<(Seed, Arc<ManagedTorrent>)> {
+        let max = {
+            let max = self.store.lock().settings.behaviour.max_checking;
+            max.clamp(1, crate::behaviour::MAX_CHECKING) as usize
+        };
         let (checks, mut go): (Vec<_>, Vec<_>) =
             resume.into_iter().partition(|(_, h)| waits_for_check(h));
         let (mut line, mut running) = self.check_line(kind, session, max);
@@ -539,6 +600,16 @@ pub(in crate::engine) mod tests {
 
     /// A session that reads `slots` torrents' files at once.
     pub(in crate::engine) async fn session_with_slots(root: &Path, name: &str, slots: usize) -> Arc<Session> {
+        session_that_tells(root, name, slots, None).await
+    }
+
+    /// The same, and it says when a check ends.
+    async fn session_that_tells(
+        root: &Path,
+        name: &str,
+        slots: usize,
+        check_ended: Option<Arc<tokio::sync::Notify>>,
+    ) -> Arc<Session> {
         Session::new_with_opts(
             root.join(name),
             SessionOptions {
@@ -549,6 +620,7 @@ pub(in crate::engine) mod tests {
                 }),
                 listen: None,
                 concurrent_init_limit: Some(slots),
+                check_ended,
                 ..Default::default()
             },
         )
@@ -692,6 +764,45 @@ pub(in crate::engine) mod tests {
         for s in [&sessions.air, &sessions.intake].into_iter().flatten() {
             s.stop().await;
         }
+    }
+
+    /// A check that ends passes its place on at once, and never takes more than there are: a long
+    /// list is checked to its end after a single look at the queue. (With a look a second it took
+    /// as many seconds as there are places in the list.)
+    #[tokio::test]
+    async fn a_check_that_ends_starts_the_next_one() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let engine = offline(root);
+        let sh = engine.shared.clone();
+        let told = Some(sh.check_ended.clone());
+        let session = session_that_tells(root, "session-intake", 2, told).await;
+        let sessions = Sessions { air: None, intake: Some(session.clone()) };
+        sh.view.lock().sessions = sessions.clone();
+        {
+            let mut store = sh.store.lock();
+            store.settings.behaviour.max_checking = 2;
+            store.settings.max_active_downloads = 100;
+        }
+        for id in 0..30 {
+            let seed = listed(&engine, root, Kind::Intake, &format!("d{id}"), id);
+            let _guard = sh.op_lock.lock().await;
+            sh.attach(&session, &seed, Vec::new(), false).await;
+        }
+        let next = tokio::spawn({
+            let sh = sh.clone();
+            async move { sh.pass_checks_on().await }
+        });
+        tick(&engine, &sessions).await;
+        let end = Instant::now() + Duration::from_secs(60);
+        while session.with_torrents(|all| all.filter(|(_, t)| waits_for_check(t) || t.is_checking()).count()) > 0 {
+            assert!(checking(&engine, &sessions).len() <= 2);
+            assert!(Instant::now() < end, "the line stands");
+            tokio::time::sleep(Duration::from_millis(1)).await;
+        }
+        sh.shutdown.cancel();
+        next.await.unwrap();
+        session.stop().await;
     }
 
     /// Issue #17: with one check at a time, one is under way in both sessions together, never

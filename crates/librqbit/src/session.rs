@@ -200,6 +200,8 @@ pub struct Session {
     pub(crate) journal: Arc<crate::journal::Journal>,
     /// BoltTorrent (issue #51): the last useful peers of each torrent.
     pub(crate) peer_book: Arc<crate::peer_book::PeerBook>,
+    /// BoltTorrent: told each time a check of a torrent's files ends.
+    pub(crate) check_ended: Arc<Notify>,
 }
 
 /// Whether `key` was not in `log` for an hour; it is there from `now` on then.
@@ -699,6 +701,9 @@ pub struct SessionOptions {
     /// BoltTorrent (issue #51): the useful peers of torrents. Given by the caller, they outlive
     /// the session; None: the session keeps its own.
     pub peer_book: Option<Arc<crate::peer_book::PeerBook>>,
+    /// BoltTorrent: told (`notify_one`) each time a check of a torrent's files ends, however it
+    /// ends: whoever starts the checks has a free place again.
+    pub check_ended: Option<Arc<Notify>>,
 }
 
 impl Default for SessionOptions {
@@ -742,6 +747,7 @@ impl Default for SessionOptions {
             read_cache: None,
             journal: None,
             peer_book: None,
+            check_ended: None,
         }
     }
 }
@@ -1216,6 +1222,7 @@ impl Session {
                 read_cache: opts.read_cache.unwrap_or_default(),
                 journal: opts.journal.unwrap_or_default(),
                 peer_book: opts.peer_book.unwrap_or_default(),
+                check_ended: opts.check_ended.unwrap_or_default(),
             });
             if session.peer_rules.remembered_peers() == 0 {
                 session.peer_book.clear();

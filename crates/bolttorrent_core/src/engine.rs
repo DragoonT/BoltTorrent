@@ -298,6 +298,9 @@ struct Shared {
     /// stay paused after: Air's paused ones at every start, a download rechecked while it stood
     /// paused or at its limits (issue #17, `check_queue.rs`).
     paused_checks: Mutex<HashSet<String>>,
+    /// A check of a torrent's files has ended, in either session: its place is free
+    /// (`Shared::pass_checks_on`).
+    check_ended: Arc<tokio::sync::Notify>,
     /// Downloads attached with a saved bitfield: their check reads a sample, not every piece,
     /// so they go before the full checks and seed again within minutes (issue #6).
     has_fastresume: Mutex<HashSet<String>>,
@@ -516,6 +519,7 @@ impl Engine {
             verified: Mutex::new(HashMap::new()),
             check_first: Mutex::new(HashSet::new()),
             paused_checks: Mutex::new(HashSet::new()),
+            check_ended: Arc::default(),
             has_fastresume: Mutex::new(HashSet::new()),
             absent_files: Mutex::new(HashMap::new()),
             rechecks_due: Mutex::new(HashSet::new()),

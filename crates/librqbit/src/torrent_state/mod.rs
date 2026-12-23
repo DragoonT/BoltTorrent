@@ -857,6 +857,8 @@ impl ManagedTorrent {
                         "initialize_and_start",
                         token.clone(),
                         async move {
+                            // First, so it goes last: the torrent is in its next state by then.
+                            let _ended = CheckEnded(session.check_ended.clone());
                             // A torrent whose bitfield is vouched for, or whose files are on no
                             // disk (issue #32), reads nothing: it does not wait behind the checks
                             // that read whole disks (`check` takes a slot itself if it has to
@@ -1328,6 +1330,15 @@ impl ManagedTorrent {
 
         g.only_files = Some(only_files.iter().copied().collect());
         Ok(())
+    }
+}
+
+/// Says that a check of a torrent's files has ended (`SessionOptions::check_ended`), whichever way.
+pub(crate) struct CheckEnded(pub(crate) Arc<Notify>);
+
+impl Drop for CheckEnded {
+    fn drop(&mut self) {
+        self.0.notify_one();
     }
 }
 

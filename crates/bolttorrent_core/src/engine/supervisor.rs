@@ -405,6 +405,10 @@ pub(super) async fn supervise(sh: Arc<Shared>) {
         let sh = sh.clone();
         async move { sh.watch_adapters().await }
     });
+    tokio::spawn({
+        let sh = sh.clone();
+        async move { sh.pass_checks_on().await }
+    });
     // Air first: its list is the user's own releases and short, while Intake may attach
     // thousands of torrents, and Air's seeding waited for all of them.
     sh.check_link().await;

@@ -55,6 +55,9 @@ impl Drop for Ends {
     fn drop(&mut self) {
         self.0.rest.progress.set_phase(CheckPhase::Waiting);
         self.0.rest.running.store(false, Ordering::Release);
+        if let Some(session) = self.0.shared.session.upgrade() {
+            session.check_ended.notify_one();
+        }
     }
 }
 
