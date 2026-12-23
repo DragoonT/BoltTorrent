@@ -81,10 +81,12 @@ for name in "${where[@]}"; do
     # What a desktop has, both ways to draw among it, and one that draws into memory with a processor for a graphics card.
     # Kept for the next time. BoltTorrent takes the way a person would get: in the two oldest the Vulkan for computers without a
     # graphics card leaves a window black on X11, and it has to see that by itself (sys/linux/start.rs). Debian has no font at all.
+    # AlmaLinux has no such Vulkan for ARM: OpenGL has to do there.
+    vulkan=mesa-vulkan-drivers; [ "$name $(uname -m)" != "almalinux-9 aarch64" ] || vulkan=
     case $name in
         ubuntu* | debian*) font=fonts-dejavu-core; [ "$name" != debian-12 ] || font=
             get='apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends xvfb x11-utils '"$font"' libegl1 libgl1-mesa-dri libvulkan1 mesa-vulkan-drivers desktop-file-utils shared-mime-info hicolor-icon-theme >/dev/null' ;;
-        almalinux* | fedora*) get='dnf -y -q install --setopt=install_weak_deps=False xorg-x11-server-Xvfb /usr/bin/xwininfo mesa-libEGL mesa-dri-drivers vulkan-loader mesa-vulkan-drivers dejavu-sans-fonts desktop-file-utils shared-mime-info hicolor-icon-theme findutils >/dev/null' ;;
+        almalinux* | fedora*) get='dnf -y -q install --setopt=install_weak_deps=False xorg-x11-server-Xvfb /usr/bin/xwininfo mesa-libEGL mesa-dri-drivers vulkan-loader '"$vulkan"' dejavu-sans-fonts desktop-file-utils shared-mime-info hicolor-icon-theme findutils >/dev/null' ;;
         archlinux*) get='pacman -Sy --noconfirm --needed archlinux-keyring && pacman -Su --noconfirm --needed xorg-server-xvfb xorg-xwininfo mesa vulkan-icd-loader vulkan-swrast ttf-dejavu desktop-file-utils shared-mime-info hicolor-icon-theme >/dev/null' ;;
     esac
     # Named after what it is made of, and with the package in it after this run: two checks at a time do not get each other's.
