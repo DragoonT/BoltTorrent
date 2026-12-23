@@ -156,6 +156,15 @@ impl Default for SeedLimits {
     }
 }
 
+/// What a torrent had of its own before it was let follow its category (`Engine::follow_category`).
+#[derive(Debug, Clone, PartialEq)]
+pub struct OwnLimits {
+    pub info_hash: String,
+    pub limits: SeedLimits,
+    /// The limit it follows may switch it on.
+    pub super_seeding: bool,
+}
+
 /// The share-limit part of a seed in seeds.json. The own ratio and seeding time stay where
 /// they were (`Seed::ratio_limit`, `Seed::seed_time_limit_mins`), so an older file reads as
 /// "own value or none" for both, as it meant.

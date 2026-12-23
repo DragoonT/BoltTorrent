@@ -983,6 +983,15 @@ impl Backend for LiveBackend {
         self.call(async move |s| s.set_share_limits(&hash, limits).await)
     }
 
+    fn follow_category(&self, category: &str) -> Call<Vec<OwnLimits>> {
+        let category = category.to_owned();
+        self.call(async move |s| s.follow_category(&category).await)
+    }
+
+    fn restore_own_limits(&self, own: Vec<OwnLimits>) -> Call<()> {
+        self.call(async move |s| s.restore_own_limits(own).await)
+    }
+
     fn set_adding(&self, adding: AddingSettings) -> Call<()> {
         self.call(async move |s| s.set_adding(adding).await)
     }

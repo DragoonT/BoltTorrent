@@ -4,7 +4,7 @@
 
 use super::*;
 use crate::{
-    api::{GlobalLimits, ShareAction},
+    api::{GlobalLimits, LimitChoice, SeedLimits, ShareAction, Torrent},
     model::SettingsSection,
 };
 
@@ -46,5 +46,49 @@ fn the_limits_of_qbittorrent_come_over_by_a_tick(cx: &mut TestAppContext) {
         w.tick_until("a ratio of our own", |w| globals(w) == chosen);
         bring_over(&mut w, press);
         assert_eq!(globals(&mut w), after, "pressed: {press}");
+    }
+}
+
+/// The downloads of the demo's first category, as they are now.
+fn of_linux(w: &mut Win) -> Vec<Torrent> {
+    w.read(|m| {
+        let all = &m.snap.as_deref().unwrap().torrents;
+        let linux = |t: &&Torrent| t.kind == Kind::Intake && t.category.as_deref() == Some("Linux");
+        all.iter().filter(linux).cloned().collect()
+    })
+}
+
+/// "3 torrents have limits of their own" in a category's options, the button under it, and «Undo».
+#[gpui_kit::test]
+fn the_torrents_of_a_category_follow_it_again(cx: &mut TestAppContext) {
+    for look in [Look::Tablo, Look::Classic] {
+        let mut w = open(cx, look);
+        let imported = SeedLimits {
+            ratio: LimitChoice::Own(0.1),
+            action: Some(ShareAction::Stop),
+            ..SeedLimits::default()
+        };
+        let all = of_linux(&mut w);
+        assert!(all.len() > 1, "the demo has some");
+        for t in &all {
+            w.update_model(|m, _| drop(m.backend().set_share_limits(&t.info_hash, SeedLimits::default())));
+        }
+        w.update_model(|m, cx| {
+            m.settings_start = Some("cat:Linux".into());
+            m.open_settings(true, Some(SettingsSection::Downloads), cx)
+        });
+        w.tick_until("the options of Linux", |w| w.drawn("set-catrule-ratio-row"));
+        assert!(!w.drawn("set-catrule-own-row"), "they all follow it");
+
+        for t in &all {
+            w.update_model(|m, _| drop(m.backend().set_share_limits(&t.info_hash, imported)));
+        }
+        w.tick_until("it says so", |w| w.drawn("set-catrule-own-row"));
+        w.scroll_to("set-catrule-follow");
+        w.click_at("set-catrule-follow");
+        let follow = |w: &mut Win| of_linux(w).iter().all(|t| t.share == SeedLimits::default());
+        w.tick_until("they follow it", follow);
+        w.tick_until("nothing is left to say", |w| !w.drawn("set-catrule-own-row"));
+        w.undo_until("each has its own again", |w| of_linux(w).iter().all(|t| t.share == imported));
     }
 }

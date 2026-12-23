@@ -380,6 +380,10 @@ pub trait Backend: Send + Sync + 'static {
     fn set_alt_limits(&self, up_kib: Option<u32>, down_kib: Option<u32>) -> Call<()>;
     /// A torrent's share limits: each global, none or its own, and its action (None = global).
     fn set_share_limits(&self, hash: &str, limits: SeedLimits) -> Call<()>;
+    /// Issue #67: the downloads of a category let go of the share limits and the action of their own,
+    /// all at once. Answers what they had, for `restore_own_limits`.
+    fn follow_category(&self, category: &str) -> Call<Vec<OwnLimits>>;
+    fn restore_own_limits(&self, own: Vec<OwnLimits>) -> Call<()>;
     // ---- adding and placing (qBittorrent's Options → Downloads) ------------------------------
     /// Replaces the adding options; the engine keeps the download folder of automatic mode.
     fn set_adding(&self, adding: AddingSettings) -> Call<()>;

@@ -1689,6 +1689,14 @@ impl Backend for DemoBackend {
         self.demo_share_limits(hash, limits)
     }
 
+    fn follow_category(&self, category: &str) -> Call<Vec<OwnLimits>> {
+        self.demo_follow_category(category)
+    }
+
+    fn restore_own_limits(&self, own: Vec<OwnLimits>) -> Call<()> {
+        self.demo_restore_own_limits(own)
+    }
+
     fn pause_session(&self, kind: Option<Kind>, paused: bool) -> Call<usize> {
         self.demo_pause_session(kind, paused)
     }

@@ -2,7 +2,7 @@
 //! engine (`bolttorrent_core::share`, `bolttorrent_core::speed_rules`).
 
 use anyhow::Result;
-use bolttorrent_core::{PeerRules, SeedLimits, ShareSettings, ShareTry, TorrentTry};
+use bolttorrent_core::{OwnLimits, PeerRules, SeedLimits, ShareSettings, ShareTry, TorrentTry};
 
 use crate::Services;
 
@@ -24,6 +24,15 @@ impl Services {
     /// Keeps these downloads whatever the global action becomes.
     pub async fn keep_at_limit(&self, hashes: Vec<String>) -> Result<()> {
         self.state.engine.keep_at_limit(hashes).await
+    }
+
+    /// The downloads of a category let go of the share limits of their own; what those were.
+    pub async fn follow_category(&self, category: &str) -> Result<Vec<OwnLimits>> {
+        self.state.engine.follow_category(category).await
+    }
+
+    pub async fn restore_own_limits(&self, own: Vec<OwnLimits>) -> Result<()> {
+        self.state.engine.restore_own_limits(own).await
     }
 
     pub async fn set_peer_rules(&self, rules: PeerRules) -> Result<()> {

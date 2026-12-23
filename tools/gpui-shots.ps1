@@ -47,6 +47,10 @@ $views = [ordered]@{
     "intake-brush"   = "mode=intake&brush=12-7"
     "intake-details" = "mode=intake&open=details&pick=arch"
     "intake-files"   = "mode=intake&open=details&pick=kdenlive&tab=2"
+    # Issue #67: a category's torrents with share limits of their own, and qBittorrent's in the import.
+    "category-own"         = "mode=intake&scenario=stops&open=settings&section=downloads&settings-show=cat:Video@set-catrule-own-row"
+    "category-own-classic" = "look=classic&mode=intake&scenario=stops&open=settings&section=downloads&settings-show=cat:Video@set-catrule-own-row"
+    "qb-limits"            = "mode=intake&open=settings&section=general&settings-show=jump:set-qb-import"
     # Issue #42: what a check of chosen files found, file by file, and such a check under way.
     "chosen-files"         = "mode=intake&scenario=chosen&open=details&pick=1080p&tab=2"
     "chosen-files-classic" = "look=classic&mode=intake&scenario=chosen&open=details&pick=1080p&tab=2"

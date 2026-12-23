@@ -140,6 +140,8 @@ A link to a file that is not a torrent (`.zip`, `.mp4`, an installer) downloads 
 
 - A category has a folder of its own, and if you want its own share limits, speed limits, tags and folder for unfinished
   files
+- A torrent with share limits of its own does not follow its category's. The category's options say how many there are, and a
+  button lets them all follow it
 - A category can take new torrents by their name or files, such as “podcast” or `*.mkv`
 - Automatic management: a download lies in its category's folder and moves along when the category changes
 - Tags, as many as you like. In Classic, drag torrents onto a category or a tag

@@ -66,7 +66,7 @@ pub use netx::{BanRule, HttpUser, NetExtras, NetExtrasStatus, NetExtrasView, htt
 pub use preflight::{Analysis, analyze};
 pub use category::{AutoAssign, CategoryRules, DownloadPath};
 pub use share::{
-    CategoryShare, Given, Hits, LimitChoice, Origin, Origins, Resolved, SeedLimits, ShareAction,
+    CategoryShare, Given, Hits, LimitChoice, Origin, Origins, OwnLimits, Resolved, SeedLimits, ShareAction,
     ShareSettings, ShareTry, TorrentTry,
 };
 pub use speed_rules::{AltSpeed, PeerRules};

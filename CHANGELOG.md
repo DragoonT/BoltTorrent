@@ -15,6 +15,9 @@ items into the signed update file. -->
   when you change them later. Before, each of them got limits of its own, and a change in the category did nothing for it.
   Where qBittorrent's share limits differ from the ones here, the import names both and offers a tick that takes them into
   Settings.
+- A category's options say how many of its torrents have share limits of their own: a change there does nothing for those. One
+  button lets them all follow the category, for example the ones an earlier import from qBittorrent gave such limits, and
+  "Undo" gives each its own back.
 - A torrent that stands stopped at its share limit starts again when what happens there becomes super seeding, in its own
   options, in its category or in Settings, and it keeps its limits. Until now only resuming it by hand helped, and that took its
   limits away.
