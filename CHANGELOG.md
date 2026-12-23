@@ -11,6 +11,10 @@ items into the signed update file. -->
 
 ## Next
 
+![BoltTorrent 2.8: at home everywhere](docs/media/releases/2.8.0/cover.png)
+
+**At home everywhere.** [What is new, in films](docs/releases/2.8.0.md)
+
 ### Linux
 
 - BoltTorrent for Linux, for x86-64 and 64-bit ARM computers: an AppImage, which is one file to open and nothing to install, a
