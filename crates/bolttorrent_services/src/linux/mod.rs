@@ -3,6 +3,7 @@
 //! downloading, the end of the session. All of it over D-Bus or in files the desktops agree on
 //! (freedesktop.org); without a desktop each says so and the rest goes on.
 
+pub mod alert;
 pub mod bus;
 pub mod desktop;
 pub mod open;
