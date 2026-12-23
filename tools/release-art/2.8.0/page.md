@@ -17,7 +17,7 @@ BoltTorrent now runs on Linux, and on a home server without a window. A long lis
 </tr>
 <tr>
 <td valign="top">{{film parts | Three of eight files are ticked. The ghosts of the others in the folder shrink to the slivers they really weigh and slide into one folder for parts}}<br><b>Only the files you chose.</b> A piece can lie half in a file you did not tick, and that half has to come too. Give such halves a folder of their own in <b>Settings → Downloads</b>, and yours holds your files alone.</td>
-<td valign="top">{{film tray | A magnet link is clicked on a web page. A small window grows out of the tray icon, Download is pressed, and it folds back into the icon}}<br><b>Only the window you need.</b> With BoltTorrent in the tray, a magnet link or a <code>.torrent</code> brings up the small add window and nothing else. Links you click while it is open join it.</td>
+<td valign="top">{{film tray | A magnet link is clicked on a web page, and a small window grows out of the taskbar beside the icon in the tray. Two more links land in it. Download 3 is pressed, and it runs back into the icon}}<br><b>Only the window you need.</b> With BoltTorrent in the tray, a magnet link or a <code>.torrent</code> brings up the small add window and nothing else. Links you click while it is open join it.</td>
 </tr>
 </table>
 
@@ -75,7 +75,7 @@ Classic's **Trackers** tab is a table, and a click on a title sorts it. A tracke
 On Windows the installer went from 62 to 47 MB. A window in which nothing happens takes about a third of the processor time it took, and next to none in the tray. Our list of 3,170 torrents took about a quarter of a processor core at rest, and takes 6 to 10 % of one now.
 
 {{shut}}
-{{open vpn | The right VPN on Linux. It asks before it seeds through another | The tag tun0 moves from one VPN to another. Seeding stops and asks, and goes on when the answer is yes.}}
+{{open vpn | The right VPN on Linux. It asks before it seeds through another | The tag tun0 drops from the VPN at home and is caught by the one at work. A gate shuts, seeding stops and asks. The VPN at home is back, takes the tag, and seeding goes on.}}
 Seeding through a VPN uses its adapter only and stops when that goes. Names like `tun0` are given out in turn, so tomorrow it can be your work's VPN: BoltTorrent notices and asks first. [How to set it up](../VPN.md#on-linux)
 
 {{shut}}
