@@ -6,6 +6,11 @@
 use crate::i18n::L;
 
 const SAYS: &[(&str, &str)] = &[
+    // ---- Linux without the program that shows its file windows (GPUI's words)
+    (
+        "Couldn't open file picker due to missing xdg-desktop-portal implementation",
+        "На этом компьютере нечем показать окно выбора файла: установите xdg-desktop-portal и его часть для вашего рабочего стола, например xdg-desktop-portal-gtk",
+    ),
     // ---- files from links (issue #46)
     ("The server has no such file any more (HTTP {})", "На сервере больше нет этого файла (HTTP {})"),
     (

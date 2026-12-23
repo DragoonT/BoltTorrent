@@ -117,7 +117,7 @@ fn list_frame(
 ) -> AnyElement {
     div()
         .relative()
-        .h(window.viewport_size().height * 0.52)
+        .h(crate::chrome::room(window).height * 0.52)
         .flex_shrink(1.)
         .min_h(px(120.))
         .flex()

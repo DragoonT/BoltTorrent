@@ -14,9 +14,9 @@ use gpui_kit::component::{
     menu::PopupMenu,
 };
 use gpui_kit::{
-    Action, Anchor, AnyElement, Context, Div, FocusHandle, Focusable as _, FontWeight, Hsla,
+    Action, Anchor, AnyElement, Context, FocusHandle, Focusable as _, FontWeight,
     InteractiveElement as _, IntoElement, MouseButton, ParentElement as _,
-    StatefulInteractiveElement as _, Styled as _, Window, WindowControlArea, canvas, div, point,
+    StatefulInteractiveElement as _, Styled as _, Window, canvas, div, point,
     prelude::FluentBuilder as _, px,
 };
 
@@ -27,10 +27,11 @@ use crate::{
         OpenRss, OpenSearch, OpenSettings, ShowAir, ShowIntake, ShowKeys, ShowStats, ToggleMini, ToggleQuiet,
     },
     brand,
+    chrome::Corners as _,
     i18n::L,
     layout::PaneDock,
     prefs::Look,
-    theme::{self, Palette, glyph},
+    theme::{self, Palette},
     views::list::{
         actions::{
             self as row_actions, AddPeersTo, AfterDoneNothing,
@@ -66,59 +67,6 @@ use super::{
 /// newer version.
 const TITLE_END: &str = "cl-title-end";
 const PILL_GAP: f32 = 8.;
-
-/// Windows' minimize, maximize and close, through GPUI's window control areas (snap layouts
-/// included), as Tablo's title bar draws them. A Mac draws its own (`crate::chrome`).
-pub fn caption_buttons(p: &Palette, maximized: bool) -> Div {
-    if crate::chrome::captions() == 0. {
-        return div();
-    }
-    let cap = |id: &'static str, g: char, area: WindowControlArea, close: bool| {
-        let (hover_bg, hover_fg): (Hsla, Hsla) = if close {
-            (gpui_kit::rgb(0xc42b1c).into(), gpui_kit::white())
-        } else {
-            (p.raise_2, p.text)
-        };
-        div()
-            .id(id)
-            .w(px(theme::size::CAPTION_BUTTON))
-            .h_full()
-            .flex()
-            .items_center()
-            .justify_center()
-            .text_color(p.text_2)
-            .hover(move |s| s.bg(hover_bg).text_color(hover_fg))
-            .window_control_area(area)
-            .child(theme::caption_icon(g, 10.))
-    };
-    div()
-        .flex()
-        .flex_shrink_0()
-        .h_full()
-        .child(cap(
-            "cl-cap-min",
-            glyph::MINIMIZE,
-            WindowControlArea::Min,
-            false,
-        ))
-        .child(cap(
-            "cl-cap-max",
-            if maximized {
-                glyph::RESTORE
-            } else {
-                glyph::MAXIMIZE
-            },
-            WindowControlArea::Max,
-            false,
-        ))
-        .child(cap(
-            "cl-cap-close",
-            glyph::CLOSE,
-            WindowControlArea::Close,
-            true,
-        ))
-}
-
 
 /// What the menus need to know when they open.
 #[derive(Clone)]
@@ -836,7 +784,7 @@ impl ClassicView {
             let menu =
                 menu.action_context(ctx.clone())
                     // No bar over a menu that fits, and none taller than the window.
-                    .max_h(window.viewport_size().height - at.y - px(8.))
+                    .max_h(crate::chrome::room(window).height - crate::chrome::inside(at, window).y - px(8.))
                     .min_w(px(if which == Menu::Help { 230. } else { 260. }));
             build(menu, lines(which, &n), &ctx, window, cx)
         });
@@ -963,8 +911,8 @@ impl ClassicView {
         let model = self.model.clone();
         let word = {
             let [full, _] = button::widths(&model.read(cx).update_say(), window);
-            let menus = self.probes.borrow().get(TITLE_END).map_or(0., |b| b.left().as_f32());
-            let free = window.viewport_size().width.as_f32() - crate::chrome::captions() - menus;
+            let menus = self.probes.borrow().get(TITLE_END).map_or(0., |b| crate::chrome::inside(b.origin, window).x.as_f32());
+            let free = crate::chrome::room(window).width.as_f32() - crate::chrome::captions() - menus;
             free >= full + 2. * PILL_GAP
         };
         let pill = self.update.draw(&model, word, &p, window, cx);
@@ -1012,6 +960,7 @@ impl ClassicView {
         });
         div()
             .id("cl-title")
+            .window_top(window)
             .h(px(super::title_h()))
             .flex_shrink_0()
             .flex()
@@ -1048,7 +997,7 @@ impl ClassicView {
                     .child(div().flex_1())
                     .children(pill.map(|pill| div().flex_shrink_0().mx(px(PILL_GAP)).child(pill))),
             )
-            .child(caption_buttons(&p, window.is_maximized()))
+            .child(crate::chrome::buttons(&p, window.is_maximized()))
             .into_any_element()
     }
 }

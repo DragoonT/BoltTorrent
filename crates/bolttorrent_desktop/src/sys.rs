@@ -1,7 +1,8 @@
 //! System calls the window needs around GPUI: an invisible window for checks (`--offscreen`),
 //! a picture of it (`--shot`), rounded corners, the Windows build (for Mica), one instance per
 //! data folder, a console for messages and a box for fatal errors. Taken from the classic
-//! window (crates/bolttorrent/src/sys.rs). What macOS does is in `sys/mac.rs`.
+//! window (crates/bolttorrent/src/sys.rs). What macOS and Linux do is in `sys/mac.rs` and
+//! `sys/linux.rs`.
 
 #[cfg(windows)]
 mod imp {
@@ -441,50 +442,9 @@ mod imp {
 #[path = "sys/mac.rs"]
 mod imp;
 
-#[cfg(not(any(windows, target_os = "macos")))]
-mod imp {
-    use std::path::Path;
-
-    pub fn fatal(text: &str) {
-        eprintln!("{text}");
-    }
-    pub fn attach_console() {}
-    #[derive(Clone, Copy)]
-    pub struct WindowTarget;
-    pub fn window_target(_window: &gpui_kit::Window) -> Option<WindowTarget> {
-        None
-    }
-    pub fn set_main_window(_: WindowTarget) {}
-    pub fn main_in_tray() -> bool {
-        false
-    }
-    pub fn set_window_shown(_: WindowTarget, _: bool) {}
-    pub fn frame_mini(_: WindowTarget) {}
-    pub fn park_window(_: WindowTarget, _: (f32, f32)) {}
-    pub fn show_mini(_: WindowTarget, _: (f32, f32), _: Option<[i32; 2]>) {}
-    pub fn window_position(_: &gpui_kit::Window) -> Option<[i32; 2]> {
-        None
-    }
-    pub fn maximized(_: &gpui_kit::Window) -> Option<bool> {
-        None
-    }
-    pub fn start_mini_move(window: &gpui_kit::Window) {
-        window.start_window_move();
-    }
-    pub fn round_window_corners(_: WindowTarget) {}
-    pub fn capture_window(_: Option<WindowTarget>, _out: &Path) -> anyhow::Result<(u32, u32)> {
-        anyhow::bail!("screenshots need Windows")
-    }
-    pub fn grab_window(_: Option<WindowTarget>) -> anyhow::Result<(u32, u32, Vec<u8>)> {
-        anyhow::bail!("screenshots need Windows")
-    }
-    pub fn windows_build() -> u32 {
-        0
-    }
-    pub fn animations_enabled() -> bool {
-        true
-    }
-}
+#[cfg(target_os = "linux")]
+#[path = "sys/linux.rs"]
+mod imp;
 
 pub use imp::*;
 

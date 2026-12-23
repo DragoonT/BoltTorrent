@@ -180,7 +180,7 @@ impl NewsView {
         let at = self.viewer.at;
         let shot = self.shots.get(at).cloned()?;
 
-        let vp = window.viewport_size();
+        let vp = crate::chrome::room(window);
         let (vw, vh) = (vp.width.as_f32(), vp.height.as_f32());
         let top = sz::title_bar();
         let most = (NATURAL / window.scale_factor()).max(LEAST);
@@ -200,7 +200,9 @@ impl NewsView {
         // From the picture on the page to its place here, and back. One that is scrolled out of
         // sight has nowhere to come from: it only fades.
         let spot = self.spots.borrow().get(&at).copied();
-        let from = spot.filter(|b| self.scroll.bounds().intersects(b));
+        let from = spot
+            .filter(|b| self.scroll.bounds().intersects(b))
+            .map(|b| Bounds::new(crate::chrome::inside(b.origin, window), b.size));
         let now = from.map_or(place, |f| {
             let mix = |a: Pixels, b: Pixels| a + (b - a) * v;
             Bounds::new(

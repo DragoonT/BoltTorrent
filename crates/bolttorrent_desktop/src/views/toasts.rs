@@ -413,7 +413,7 @@ fn card(
 /// stand at the left in both.
 fn corner(m: &AppModel, window: &Window, cx: &gpui_kit::App) -> Spot {
     use crate::layout::{InspectorDock, LIST_MIN};
-    let vp = window.viewport_size();
+    let vp = crate::chrome::room(window);
     let (vw, vh) = (vp.width.as_f32(), vp.height.as_f32());
     let plain = Spot::right(16., size::status_bar() + 12.);
     match m.look() {

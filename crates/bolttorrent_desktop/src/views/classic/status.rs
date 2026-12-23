@@ -15,6 +15,7 @@ use gpui_kit::{
 
 use crate::{
     api::{IntakeLink, Kind, Link, StartupStep},
+    chrome::Corners as _,
     format::{bytes, speed},
     i18n::{L, Lf, plural},
     layout::StatusItem,
@@ -181,7 +182,7 @@ impl ClassicView {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let p = theme::colors(cx);
-        let w = window.viewport_size().width.as_f32();
+        let w = crate::chrome::room(window).width.as_f32();
         let m = self.model.read(cx);
         // «5 ошибок» stands first and always; the parts after it step aside that much sooner.
         let (fixes_n, fixes_red) = self.mend(cx);
@@ -539,6 +540,7 @@ impl ClassicView {
 
         let mut bar = div()
             .id("cl-sb")
+            .window_bottom(window)
             .debug_selector(|| "cl-sb".into())
             .h(px(status_h()))
             .flex_shrink_0()

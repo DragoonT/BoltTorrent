@@ -215,7 +215,7 @@ impl Render for NewsView {
         };
         let sub = about.into_iter().chain(date).chain([yours]).collect::<Vec<_>>().join(" · ");
 
-        let wide = WIDE.min(window.viewport_size().width.as_f32() - 2. * DIALOG_EDGE);
+        let wide = WIDE.min(crate::chrome::room(window).width.as_f32() - 2. * DIALOG_EDGE);
         // Inside the card's hairlines and the page's padding.
         let column = wide - 2. - 2. * PAD;
         let release = bolttorrent_services::update::release_page(&version);

@@ -11,6 +11,8 @@ use std::{
     sync::OnceLock,
 };
 
+use crate::own_texts::{System, system};
+
 pub use bolttorrent_lang::{
     Lang, Lf, lang,
     numbers::{colon, comma, stop},
@@ -86,34 +88,25 @@ pub fn Lc<'a>(what: &str, en: &'a str, ru: &'a str) -> &'a str {
     text
 }
 
-/// Whether the texts are a Mac's: on one, or in a test that lays its window out on Windows.
-pub fn on_mac() -> bool {
-    #[cfg(test)]
-    if crate::theme::AS_MAC.get() {
-        return true;
-    }
-    cfg!(target_os = "macos")
+/// Whether deleted files go to a Trash, as on a Mac and on Linux, or to Windows' Recycle Bin. The
+/// two have a gender and cases in other languages, so a sentence with either is written twice.
+pub fn has_trash() -> bool {
+    system() != System::Windows
 }
 
-/// A text as this computer's system has it: on a Mac with its own names and keys
-/// (`crate::mac_texts`).
+/// A text as this computer's system has it: with its own names and keys.
 fn of_here(text: &str) -> &str {
-    if on_mac() { crate::mac_texts::of(text) } else { text }
+    system().of(text)
 }
 
 /// The same without the keys, which a translation writes as Windows does.
 fn words_here(text: &str) -> &str {
-    if on_mac() { crate::mac_texts::words(text) } else { text }
+    system().words(text)
 }
 
-/// The same for a text put together with `format!`: the keys and the word Windows. The Recycle Bin
-/// has a gender and cases in other languages, so a sentence with it is written twice (`on_mac`).
+/// The same for a text put together with `format!`: the keys and the word Windows.
 pub fn here(text: String) -> String {
-    if cfg!(target_os = "macos") {
-        crate::mac_texts::made(text)
-    } else {
-        text
-    }
+    system().made(text)
 }
 
 /// A word for a count: `plural(3, ["peer", "peers"], ["пир", "пира", "пиров"])` → "peers".

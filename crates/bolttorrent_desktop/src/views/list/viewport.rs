@@ -31,7 +31,7 @@ impl Rows {
         let viewport = if viewport > 0. {
             viewport
         } else {
-            window.viewport_size().height.as_f32()
+            crate::chrome::room(window).height.as_f32()
         };
         Self::layout(n, height, -scroll.offset().y.as_f32(), viewport)
     }
@@ -108,7 +108,7 @@ impl Steps {
         let viewport = if viewport > 0. {
             viewport
         } else {
-            window.viewport_size().height.as_f32()
+            crate::chrome::room(window).height.as_f32()
         };
         self.layout(-scroll.offset().y.as_f32(), viewport)
     }
@@ -261,7 +261,7 @@ impl Lines {
         let viewport = if viewport > 0. {
             viewport
         } else {
-            window.viewport_size().height.as_f32()
+            crate::chrome::room(window).height.as_f32()
         };
         let odd = |i: usize| m.odd.get(&key(i)).copied();
         let mut part = Part::layout(

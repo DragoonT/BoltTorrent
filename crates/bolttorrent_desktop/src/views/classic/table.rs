@@ -1751,7 +1751,7 @@ impl ClassicView {
         window: &Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let picture = window.viewport_size().height.as_f32() >= hints::SHORT_WINDOW;
+        let picture = crate::chrome::room(window).height.as_f32() >= hints::SHORT_WINDOW;
         // The button whole in the smallest window too: the words go first, the pane under the table
         // says each of the ways at length.
         let s = ui::text_scale();

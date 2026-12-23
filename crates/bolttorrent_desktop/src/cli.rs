@@ -25,6 +25,8 @@ pub fn help() -> String {
         )
         .replace("without focus or taskbar button", "without focus")
         .replace("start minimized, or in the tray when enabled", "start without the window")
+    } else if cfg!(target_os = "linux") {
+        HELP.replace("%APPDATA%\\bolttorrent\\config.toml", "~/.local/share/bolttorrent/config.toml")
     } else {
         HELP.to_owned()
     }

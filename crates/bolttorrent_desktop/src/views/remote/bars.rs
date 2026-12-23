@@ -10,7 +10,7 @@ use gpui_kit::{
 };
 
 use crate::{
-    chrome,
+    chrome::{self, Corners as _},
     format::{bytes, speed},
     i18n::{L, Lf},
     motion,
@@ -112,6 +112,7 @@ impl RemoteScreen {
             });
         let bar = div()
             .id("remote-strip")
+            .window_top(window)
             .flex_shrink_0()
             .w_full()
             .h(px(h))
@@ -138,7 +139,7 @@ impl RemoteScreen {
             );
         let maximized = window.is_maximized();
         chrome::drag(bar, window, cx)
-            .child(classic::title::caption_buttons(p, maximized))
+            .child(chrome::buttons(p, maximized))
             .into_any_element()
     }
 
@@ -183,8 +184,8 @@ impl RemoteScreen {
     pub(super) fn render_torrents(&mut self, p: &Palette, window: &mut Window, cx: &mut Context<Self>) -> Div {
         let look = self.look;
         let gap = gutter(look);
-        let vw = window.viewport_size().width.as_f32();
-        let vh = window.viewport_size().height.as_f32();
+        let vw = crate::chrome::room(window).width.as_f32();
+        let vh = crate::chrome::room(window).height.as_f32();
         if self.view.is_none() {
             return div().flex_1().min_h_0().flex().items_center().justify_center().child(
                 div()

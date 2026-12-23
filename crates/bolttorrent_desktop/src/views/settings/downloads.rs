@@ -683,7 +683,9 @@ impl SettingsView {
                 "A check after downloading, copies of .torrent files and the mark for Windows",
                 "Проверка после загрузки, копии файлов .torrent и пометка для Windows",
             ))
-            .rows([recheck, copy_added, copy_done, motw]);
+            .rows([recheck, copy_added, copy_done])
+            // Nothing on Linux reads such a mark.
+            .rows((!cfg!(target_os = "linux")).then_some(motw));
 
         // ---- removing ------------------------------------------------------------------------
         let remove = self.adding_choice(

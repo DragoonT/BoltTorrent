@@ -74,7 +74,6 @@ pub use status::drive_of;
 pub use strip::tab_look;
 pub use ui::{cat_color, text_w_in};
 pub use table::{Sort, leeches, seeds};
-pub use title::caption_buttons;
 pub use ui::{grouped, two};
 #[cfg(test)]
 pub(crate) use ui::look_of;
@@ -1216,7 +1215,7 @@ impl ClassicView {
         let view = cx.weak_entity();
         // As high as the window lets it: gpui-component stops a long menu halfway and gives it a
         // bar to scroll, with room for all of it around.
-        let high = window.viewport_size().height - px(16.);
+        let high = crate::chrome::room(window).height - px(16.);
         let menu = PopupMenu::build(window, cx, move |menu, window, cx| {
             Pop::fill(menu.min_w(px(220.)).max_h(high), items, &view, window, cx)
         });
@@ -1455,7 +1454,7 @@ impl Render for ClassicView {
         if self.bar.is_some() && !self.menus_shown(cx) {
             self.bar = None;
         }
-        let vp = window.viewport_size();
+        let vp = crate::chrome::room(window);
         self.tall = Self::tall_enough(vp.height.as_f32());
         self.speed_spare = Self::speed_spare(vp.height.as_f32());
         let main_h = vp.height.as_f32() - title_h() - tool_h() - status_h();

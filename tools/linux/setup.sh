@@ -20,7 +20,7 @@ apt-get install -y -qq --no-install-recommends \
   build-essential pkg-config cmake clang lld mold nasm git curl ca-certificates rsync file unzip xz-utils zstd python3 jq \
   libssl-dev libfontconfig1-dev libfreetype-dev libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev \
   libxcb1-dev libxcb-shape0-dev libxcb-xfixes0-dev libx11-xcb-dev libvulkan-dev libasound2-dev libdbus-1-dev \
-  mesa-vulkan-drivers vulkan-tools sway swaybg weston xvfb openbox grim wtype xdotool wl-clipboard x11-utils imagemagick \
+  mesa-vulkan-drivers vulkan-tools sway swaybg labwc wlr-randr wlrctl xvfb openbox grim wtype xdotool wl-clipboard x11-utils imagemagick \
   dbus-user-session dbus-x11 dunst libnotify-bin xdg-utils xdg-desktop-portal shared-mime-info desktop-file-utils appstream \
   wireguard-tools iproute2 iputils-ping tcpdump nftables dnsmasq-base dnsutils network-manager systemd-resolved \
   fonts-dejavu-core fonts-noto-cjk squashfs-tools patchelf podman strace gdb procps bsdmainutils >/tmp/apt.log 2>&1 || { tail -20 /tmp/apt.log; exit 1; }

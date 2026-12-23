@@ -15,6 +15,7 @@ use gpui_kit::{
 use crate::{
     api::Kind,
     brand,
+    chrome::Corners as _,
     i18n::L,
     model::AppModel,
     motion,
@@ -22,7 +23,7 @@ use crate::{
     theme::{self, Palette},
 };
 
-use super::{anim, title, ui::tok};
+use super::{anim, ui::tok};
 
 /// The choice leaves like a page: it fades over the chosen layout, sinking a few px.
 const OUT: Duration = motion::PAGE;
@@ -670,6 +671,7 @@ impl Render for LookPicker {
             .size_full()
             .opacity(1. - gone)
             .bg(p.bg)
+            .window_corners(window)
             .flex()
             .flex_col()
             .on_key_down(cx.listener(|this, e: &KeyDownEvent, _, cx| {
@@ -710,7 +712,7 @@ impl Render for LookPicker {
                                     .child("BoltTorrent"),
                             ),
                     )
-                    .child(title::caption_buttons(&p, window.is_maximized())),
+                    .child(crate::chrome::buttons(&p, window.is_maximized())),
             )
             .child(
                 div()

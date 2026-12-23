@@ -38,7 +38,6 @@ const ICONS: [&[u8]; 4] = [
 enum TrayCmd {
     UpdateMenu(Vec<Entry>),
     UpdateTip(String),
-    Shutdown,
 }
 
 struct SniTray {
@@ -76,7 +75,7 @@ impl ksni::Tray for SniTray {
 
     /// Left-click on QuickShell / Waybar / KDE brings up the main window (qBittorrent convention).
     fn activate(&mut self, _x: i32, _y: i32) {
-        let _ = self.win_tx.try_send(WindowAction::Show);
+        self.ask(WindowAction::Show);
     }
 
     fn menu(&self) -> Vec<MenuItem<Self>> {
@@ -85,12 +84,24 @@ impl ksni::Tray for SniTray {
 
     fn watcher_online(&self) {
         self.watcher_online.store(true, Ordering::Release);
+        let _ = self.win_tx.try_send(WindowAction::Panel(true));
     }
 
     fn watcher_offline(&self, _reason: OfflineReason) -> bool {
         self.watcher_online.store(false, Ordering::Release);
+        let _ = self.win_tx.try_send(WindowAction::Panel(false));
         // Stay registered so the icon reappears if QuickShell or GNOME Shell restarts.
         true
+    }
+}
+
+impl SniTray {
+    /// Hands over a press, with the leave the panel gave for it to bring a window forward.
+    fn ask(&self, action: WindowAction) {
+        if let Some(token) = ksni::current_xdg_activation_token() {
+            let _ = self.win_tx.try_send(WindowAction::Leave(token));
+        }
+        let _ = self.win_tx.try_send(action);
     }
 }
 
@@ -103,7 +114,7 @@ fn build_menu(lines: &[Entry]) -> Vec<MenuItem<SniTray>> {
                 MenuItem::Standard(StandardItem {
                     label: unescape_label(label),
                     activate: Box::new(move |this: &mut SniTray| {
-                        let _ = this.win_tx.try_send(action.clone());
+                        this.ask(action.clone());
                     }),
                     ..Default::default()
                 })
@@ -115,7 +126,7 @@ fn build_menu(lines: &[Entry]) -> Vec<MenuItem<SniTray>> {
                     enabled: on.is_some(),
                     checked: *on == Some(true),
                     activate: Box::new(move |this: &mut SniTray| {
-                        let _ = this.win_tx.try_send(action.clone());
+                        this.ask(action.clone());
                     }),
                     ..Default::default()
                 })
@@ -178,13 +189,21 @@ fn load_icons() -> Vec<Icon> {
 }
 
 fn run_tray_worker(sni: SniTray, rx: mpsc::Receiver<TrayCmd>) {
+    let (online, win_tx) = (sni.watcher_online.clone(), sni.win_tx.clone());
+    // `watcher_online` is called only after an absence: while the icon is put up, no news is good.
+    online.store(true, Ordering::Release);
     let handle = match sni.assume_sni_available(true).spawn() {
         Ok(handle) => handle,
         Err(e) => {
             tracing::warn!("Could not start the Linux tray icon: {e}");
+            online.store(false, Ordering::Release);
+            let _ = win_tx.try_send(WindowAction::Panel(false));
             return;
         }
     };
+    if online.load(Ordering::Acquire) {
+        let _ = win_tx.try_send(WindowAction::Panel(true));
+    }
     while let Ok(cmd) = rx.recv() {
         match cmd {
             TrayCmd::UpdateMenu(lines) => {
@@ -197,7 +216,6 @@ fn run_tray_worker(sni: SniTray, rx: mpsc::Receiver<TrayCmd>) {
                     tray.tooltip = tooltip;
                 });
             }
-            TrayCmd::Shutdown => break,
         }
     }
     handle.shutdown();
@@ -205,6 +223,7 @@ fn run_tray_worker(sni: SniTray, rx: mpsc::Receiver<TrayCmd>) {
 
 #[derive(Default)]
 pub struct Tray {
+    /// To the thread with the icon; without it the thread ends and takes the icon away.
     tx: Option<mpsc::Sender<TrayCmd>>,
     watcher_online: Arc<AtomicBool>,
     close_to_tray: bool,
@@ -220,9 +239,12 @@ impl Tray {
     /// True only when an SNI watcher is online and "Close to the tray" is enabled in Settings,
     /// so closing the window never hides it without a visible tray host to bring it back.
     pub fn active(&self) -> bool {
-        self.tx.is_some()
-            && self.close_to_tray
-            && self.watcher_online.load(Ordering::Acquire)
+        self.wanted() && self.watcher_online.load(Ordering::Acquire)
+    }
+
+    /// The user keeps BoltTorrent in the tray, whether or not somebody shows its icon.
+    pub fn wanted(&self) -> bool {
+        self.tx.is_some() && self.close_to_tray
     }
 
     pub fn sync_language(&self) {
@@ -291,7 +313,10 @@ impl Tray {
         }
         let was_close_to_tray = self.close_to_tray;
         self.close_to_tray = services.app_settings().tray;
-        if self.tx.is_none() {
+        if !self.close_to_tray {
+            self.tx = None;
+            self.watcher_online = Arc::default();
+        } else if self.tx.is_none() {
             let want = entries(&self.state.borrow(), self.locked.get());
             let (down, up) = self.speeds.get();
             let tip = super::tip(self.locked.get(), down, up, self.startup.borrow().as_ref());
@@ -321,17 +346,24 @@ impl Tray {
     }
 }
 
-impl Drop for Tray {
-    fn drop(&mut self) {
-        if let Some(tx) = self.tx.take() {
-            let _ = tx.send(TrayCmd::Shutdown);
-        }
-    }
+/// What the close button does. Without anybody to show the icon a hidden window would have no way
+/// back: it is put away where the desktop can do that, else BoltTorrent quits, as it does with
+/// the setting off.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum OnClose {
+    Hide,
+    Minimize,
+    Quit,
 }
 
-pub fn show_window() {}
-pub fn hide_window() {}
-pub fn minimize_window() {}
+pub fn on_close(wanted: bool, shown: bool, can_minimize: bool) -> OnClose {
+    match (wanted, shown) {
+        (false, _) => OnClose::Quit,
+        (true, true) => OnClose::Hide,
+        (true, false) if can_minimize => OnClose::Minimize,
+        (true, false) => OnClose::Quit,
+    }
+}
 
 #[cfg(test)]
 mod tests {
@@ -373,11 +405,22 @@ mod tests {
     }
 
     #[test]
+    fn the_cross_never_hides_the_window_for_good() {
+        use OnClose::*;
+        assert_eq!(on_close(true, true, true), Hide);
+        assert_eq!(on_close(true, true, false), Hide);
+        // GNOME without the extension, and a tiling desktop without a tray.
+        assert_eq!(on_close(true, false, true), Minimize);
+        assert_eq!(on_close(true, false, false), Quit);
+        for (shown, can) in [(true, true), (false, false)] {
+            assert_eq!(on_close(false, shown, can), Quit, "the setting is off");
+        }
+    }
+
+    #[test]
     fn active_requires_watcher_online_and_close_to_tray() {
         let (tx, _rx) = mpsc::channel();
-        let mut tray = Tray::default();
-        tray.tx = Some(tx);
-        tray.close_to_tray = true;
+        let tray = Tray { tx: Some(tx), close_to_tray: true, ..Tray::default() };
         assert!(!tray.active(), "offline watcher must not hide the window");
         tray.watcher_online.store(true, Ordering::Release);
         assert!(tray.active());

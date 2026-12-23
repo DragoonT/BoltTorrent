@@ -756,14 +756,14 @@ impl Render for SideView {
         let p = theme::colors(cx);
         // 384 px (300 under 1120 px), or the width the user dragged it to (layout.rs).
         let width = self.model.read(cx).prefs.layout.tablo.inspector_width(
-            window.viewport_size().width.as_f32(),
+            crate::chrome::room(window).width.as_f32(),
             crate::layout::LIST_MIN,
         );
         let mode = self.model.read(cx).mode;
         let body = match mode {
             Kind::Air => self.air(&p, cx),
             Kind::Intake => {
-                let window_w = window.viewport_size().width.as_f32();
+                let window_w = crate::chrome::room(window).width.as_f32();
                 let list_w = self.model.read(cx).list_width(window_w);
                 self.intake(&p, list_w, cx)
             }

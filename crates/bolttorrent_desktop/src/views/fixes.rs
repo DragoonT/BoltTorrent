@@ -1634,7 +1634,7 @@ impl Render for FixesView {
             self.last = split(m, of_with(m, &self.free));
         }
         let p = theme::colors(cx);
-        let vp = window.viewport_size();
+        let vp = crate::chrome::room(window);
         let (vw, vh) = (vp.width.as_f32(), vp.height.as_f32());
         let badge = at.map_or_else(
             // Not drawn yet (the first frame): about where it will be.
@@ -1643,12 +1643,9 @@ impl Render for FixesView {
                 Look::Classic => (12., vh - status_h(), 90., vh),
             },
             |b| {
-                (
-                    b.left().as_f32(),
-                    b.top().as_f32(),
-                    b.right().as_f32(),
-                    b.bottom().as_f32(),
-                )
+                let at = crate::chrome::inside(b.origin, window);
+                let end = at + b.size.into();
+                (at.x.as_f32(), at.y.as_f32(), end.x.as_f32(), end.y.as_f32())
             },
         );
         let (x, y, w, max_h) = place(look, badge, vw, vh);

@@ -150,7 +150,9 @@ impl SettingsView {
             .rows([language, look, eta, translate]);
 
         // ---- Startup and the tray
-        let tray_text = if app.tray {
+        // A Linux desktop may have nothing that shows the icon: GNOME by itself does not.
+        let no_icon = app.tray && crate::tray::nobody_shows_it(cx);
+        let tray_text = if app.tray && !no_icon {
             L(
                 "Only the tray icon shows; click it to open the window.",
                 "Виден только значок в\u{a0}трее; щелчок по нему открывает окно",
@@ -172,10 +174,17 @@ impl SettingsView {
                 app.tray,
                 d.tray,
                 L("Close to the tray", "Закрывать в\u{a0}трей"),
-                L(
-                    "The close button hides the window and BoltTorrent keeps seeding and downloading. Quit from the tray icon's menu.",
-                    "Кнопка закрытия прячет окно, а BoltTorrent продолжает раздавать и качать. Выйти можно в меню значка в трее",
-                ),
+                if no_icon {
+                    L(
+                        "Nothing on this desktop shows tray icons, so the close button minimizes the window. If windows can't be minimized here, BoltTorrent quits. On GNOME the extension “AppIndicator and KStatusNotifierItem Support” shows the icons.",
+                        "На этом рабочем столе значки в\u{a0}трее никто не\u{a0}показывает, поэтому кнопка закрытия сворачивает окно. Если окна здесь не\u{a0}сворачиваются, BoltTorrent закрывается. В\u{a0}GNOME значки показывает расширение «AppIndicator and KStatusNotifierItem Support»",
+                    )
+                } else {
+                    L(
+                        "The close button hides the window and BoltTorrent keeps seeding and downloading. Quit from the tray icon's menu.",
+                        "Кнопка закрытия прячет окно, а BoltTorrent продолжает раздавать и качать. Выйти можно в меню значка в трее",
+                    )
+                },
                 |a| &mut a.tray,
                 p,
                 window,
@@ -365,8 +374,8 @@ impl SettingsView {
                 "Открываются ли .torrent и magnet-ссылки в BoltTorrent",
             ))
             .rows(self.associations(p, window, cx))
-            // A Mac keeps no such page of its settings: the switches above are all there is.
-            .rows((!cfg!(target_os = "macos")).then_some(default_apps));
+            // Only Windows has such a page: elsewhere the switches above are all there is.
+            .rows(cfg!(windows).then_some(default_apps));
 
         // ---- Moving in, a copy to keep, starting over
         let words = "backup restore copy transfer move computer резервная копия перенос сохранить восстановить другой компьютер";

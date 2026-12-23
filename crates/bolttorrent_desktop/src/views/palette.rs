@@ -1795,7 +1795,7 @@ impl gpui_kit::Render for PaletteView {
             .id("palette-list")
             .track_scroll(&self.scroll)
             // The box stands 80 px from the top; its head takes some 60 more.
-            .max_h((window.viewport_size().height - px(80. + 60. + 16.)).min(px(540.)))
+            .max_h((crate::chrome::room(window).height - px(80. + 60. + 16.)).min(px(540.)))
             .overflow_y_scroll()
             .p(px(8.))
             .flex()
@@ -1951,7 +1951,7 @@ impl gpui_kit::Render for PaletteView {
             .track_focus(&self.focus)
             .occlude()
             .w(px(580.))
-            .max_w(window.viewport_size().width - px(48.))
+            .max_w(crate::chrome::room(window).width - px(48.))
             .bg(p.surface)
             .border_1()
             .border_color(p.line_2)
@@ -2011,7 +2011,7 @@ impl gpui_kit::Render for PaletteView {
                             .id("palette-out-bar")
                             .absolute()
                             .top_0()
-                            .left_0()
+                            .left(px(crate::chrome::captions_left()))
                             .right(px(caps))
                             .h(px(sz::title_bar()))
                             .on_click(cx.listener(|this, _, window, cx| this.close(window, cx))),

@@ -172,7 +172,14 @@ fn the_search_answers_what_people_type(cx: &mut TestAppContext) {
 fn every_saying_has_its_row(cx: &mut TestAppContext) {
     let mut w = open_with(cx, Look::Tablo, Scenario::Plain, Prefs::default(), StartOptions::default());
     let finder = Finder::new(&mut w);
+    // Rows of Windows alone, and one Linux has no use for.
+    let here = |id: &str| match id {
+        "set-mica" => cfg!(windows),
+        "set-motw" => !cfg!(target_os = "linux"),
+        _ => true,
+    };
     let lost: Vec<_> = settings::said_rows()
+        .filter(|(id, _)| here(id))
         .filter(|(id, wish)| !Finder::ask(&finder, &mut w, wish).iter().any(|(_, x)| x == id))
         .collect();
     assert!(lost.is_empty(), "no page draws these, or they do not answer their own first wish: {lost:?}");
@@ -202,6 +209,7 @@ fn a_link_leads_to_its_row_wherever_it_stands_now(cx: &mut TestAppContext) {
         (Connections, "set-num-PeersGlobal", Network),
         (Connections, "set-peer-countries", Network),
         (Downloads, "set-qb-import", General),
+        #[cfg(not(target_os = "linux"))]
         (General, "set-motw", Downloads),
         (Downloads, "set-dl-merge", Downloads),
         (Access, "set-api", Access),

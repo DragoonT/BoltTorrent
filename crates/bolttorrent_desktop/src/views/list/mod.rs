@@ -1436,7 +1436,7 @@ impl ListView {
     /// `app.rs` lays them out. The header and the controls fit their parts to it.
     fn list_width(&self, window: &Window, cx: &App) -> f32 {
         let m = self.model.read(cx);
-        let vw = window.viewport_size().width.as_f32();
+        let vw = crate::chrome::room(window).width.as_f32();
         let tl = &m.prefs.layout.tablo;
         let side = match m.view {
             ViewMode::Rows => tl.inspector != crate::layout::InspectorDock::Hidden,
@@ -1460,7 +1460,7 @@ impl ListView {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let mode = scope.unwrap_or(Kind::Intake);
-        let picture = window.viewport_size().height.as_f32() >= hints::SHORT_WINDOW;
+        let picture = crate::chrome::room(window).height.as_f32() >= hints::SHORT_WINDOW;
         let gate = move |this: &mut Self, cx: &mut Context<Self>| this.open_gate(mode, cx);
         let (title, text) = match scope {
             // What Air is, in a line («Вид и подсказки», round 13).

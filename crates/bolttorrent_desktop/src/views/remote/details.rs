@@ -275,7 +275,7 @@ impl RemoteScreen {
 
     /// The pane lies under the list, as wide as it.
     fn details_wide(&self, window: &Window) -> bool {
-        self.look == Look::Classic || window.viewport_size().width.as_f32() / cl::text_scale() < super::bars::BESIDE
+        self.look == Look::Classic || crate::chrome::room(window).width.as_f32() / cl::text_scale() < super::bars::BESIDE
     }
 
     fn hollow(&self, text: &'static str, p: &Palette) -> AnyElement {

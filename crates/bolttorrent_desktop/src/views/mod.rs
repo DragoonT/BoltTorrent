@@ -73,14 +73,17 @@ use gpui_kit::{
     Div, InteractiveElement as _, ParentElement as _, SharedString, Styled as _, div, px,
 };
 
-use crate::theme::{self, Palette};
+use crate::{
+    chrome::{self, Corners as _},
+    theme::{self, Palette},
+};
 
 /// The layer under a dialog (`.smoke` of app.css): it dims the whole window and takes every
 /// click outside the dialog, except on the window buttons, which keep working (they are
 /// Windows' own caption buttons, and a dialog should not make the window impossible to close).
 /// Put the dialog over it, in a full-size box that centres it.
 pub fn smoke(id: &'static str, p: &Palette) -> Div {
-    let caps = crate::chrome::captions();
+    let (caps, left) = (chrome::captions(), chrome::captions_left());
     let top = theme::size::title_bar();
     div()
         .absolute()
@@ -88,13 +91,14 @@ pub fn smoke(id: &'static str, p: &Palette) -> Div {
         .left_0()
         .size_full()
         .bg(p.smoke)
+        .main_corners()
         .child(
             div()
                 .id(SharedString::from(format!("{id}-smoke-bar")))
                 .occlude()
                 .absolute()
                 .top_0()
-                .left_0()
+                .left(px(left))
                 .right(px(caps))
                 .h(px(top)),
         )

@@ -43,6 +43,7 @@ use gpui_kit::{
 use crate::{
     api::{Kind, Torrent},
     app::CloseTop,
+    chrome::Corners as _,
     i18n::{L, Lf},
     model::{AppModel, ToastTone},
     motion::{self, Presence},
@@ -395,7 +396,7 @@ pub fn close_button(id: SharedString, p: &Palette) -> Stateful<Div> {
 /// `.smoke` that only dims: no clicks, nothing behind it held back. A dialog on its way out
 /// leaves it so the window answers at once.
 pub fn smoke_still(p: &Palette) -> Div {
-    div().absolute().top_0().left_0().size_full().bg(p.smoke)
+    div().absolute().top_0().left_0().size_full().bg(p.smoke).main_corners()
 }
 
 /// A cover over a card on its way out: the card's buttons take no clicks, no hover, no wheel.
@@ -448,7 +449,7 @@ pub struct Foot(Rc<Cell<Option<(Pixels, Pixels)>>>);
 impl Foot {
     /// The foot, if the window is as high as it was then.
     fn at(&self, window: &Window) -> Option<Pixels> {
-        let h = window.viewport_size().height;
+        let h = crate::chrome::room(window).height;
         self.0.get().filter(|x| x.0 == h).map(|x| x.1)
     }
 
@@ -457,7 +458,10 @@ impl Foot {
         let at = self.0.clone();
         canvas(
             // Inside the card's hairline.
-            move |b, window, _| at.set(Some((window.viewport_size().height, b.bottom() + px(1.)))),
+            move |b, window, _| {
+                let foot = crate::chrome::inside(b.bottom_left(), window).y;
+                at.set(Some((crate::chrome::room(window).height, foot + px(1.))))
+            },
             |_, _, _, _| {},
         )
         .absolute()
@@ -542,7 +546,7 @@ fn dialog_card(
     let At { v, leaving } = f.at;
     let (c1, c2, c3, c4) = (close.clone(), close.clone(), close.clone(), close);
     let caps = crate::chrome::captions();
-    let window_h = window.viewport_size().height;
+    let window_h = crate::chrome::room(window).height;
     let held = foot.filter(|x| x.1).and_then(|x| x.0.at(window));
     let below = held.map_or(px(DIALOG_EDGE), |y| window_h - y);
     let max_h = (window_h - px(dialog_top()) - below).max(px(200.));
@@ -717,7 +721,7 @@ fn dialog_card(
                     .id(SharedString::from(format!("{id}-out-bar")))
                     .absolute()
                     .top_0()
-                    .left_0()
+                    .left(px(crate::chrome::captions_left()))
                     .right(px(caps))
                     .h(px(sz::title_bar()))
                     .on_click(move |_, window, cx| c3(window, cx)),

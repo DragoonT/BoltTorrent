@@ -1049,6 +1049,8 @@ dependencies = [
  "tracing",
  "tray-icon",
  "ttf-parser",
+ "wayland-client",
+ "wayland-protocols",
  "windows 0.62.2",
  "windows-sys 0.61.2",
 ]

@@ -92,7 +92,7 @@ impl ClassicView {
         // What of the strip is inside the window: a pane pushed wider than the window by its
         // content must not count its hidden part.
         let room_of = |b: &Bounds<Pixels>, window: &Window| {
-            let inside = window.viewport_size().width.as_f32() - b.origin.x.as_f32();
+            let inside = (crate::chrome::room(window).width - crate::chrome::inside(b.origin, window).x).as_f32();
             b.size.width.as_f32().min(inside)
         };
         let strip_room = self
@@ -108,7 +108,7 @@ impl ClassicView {
         let level = match strip_room {
             Some(w) => fit(w),
             // Before the first measure: by the window, as before.
-            None => usize::from(window.viewport_size().width.as_f32() < 1100.),
+            None => usize::from(crate::chrome::room(window).width.as_f32() < 1100.),
         };
         let narrow = level >= 1;
         let strip_probes = self.probes.clone();

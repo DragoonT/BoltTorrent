@@ -14,7 +14,7 @@ use gpui_kit::{
 use crate::{
     api::{DeletedFiles, FileDeletion, FileRow, Kind, StateName, Torrent},
     format::{bytes, count},
-    i18n::{L, Lf, here, on_mac, plural},
+    i18n::{L, Lf, here, has_trash, plural},
     model::{AppModel, ToastRun, ToastTone},
     present::{after_colon, engine_text},
     theme::Palette,
@@ -70,11 +70,11 @@ fn question(d: &FileDeletion, name: Option<&str>, seeding: bool, run: ToastRun) 
     };
     let room = bytes(d.freed_bytes);
     let mut text = match (d.to_bin, d.on_disk) {
-        (true, 1) if on_mac() => Lf!(
+        (true, 1) if has_trash() => Lf!(
             "The file goes to the Trash. Emptying it frees {room}.",
             "Файл уйдёт в\u{a0}корзину. Когда вы её очистите, освободится {room}.",
         ),
-        (true, _) if on_mac() => Lf!(
+        (true, _) if has_trash() => Lf!(
             "The files go to the Trash. Emptying it frees {room}.",
             "Файлы уйдут в\u{a0}корзину. Когда вы её очистите, освободится {room}.",
         ),
@@ -135,7 +135,7 @@ fn question(d: &FileDeletion, name: Option<&str>, seeding: bool, run: ToastRun) 
 /// those still on the disk with the reason.
 fn said(done: &DeletedFiles, bin: bool) -> (String, ToastTone) {
     let gone = files_n(done.deleted as usize);
-    let went = if bin && on_mac() {
+    let went = if bin && has_trash() {
         Lf!("Moved to the Trash: {gone}", "Убрано в\u{a0}корзину: {gone}")
     } else if bin {
         here(Lf!("Moved to the Recycle Bin: {gone}", "Убрано в\u{a0}корзину: {gone}"))
@@ -475,6 +475,11 @@ mod tests {
     use super::*;
     use crate::i18n::{Lang, TEST_LOCK, set_lang};
 
+    /// What stands here for the Recycle Bin.
+    fn bin(text: &str) -> String {
+        if has_trash() { text.replace("Recycle Bin", "Trash") } else { text.to_owned() }
+    }
+
     fn asked(d: FileDeletion, name: Option<&str>, seeding: bool) -> (String, String, bool) {
         let c = question(&d, name, seeding, Rc::new(|_, _| {}));
         (c.title, c.text.replace('\u{a0}', " "), c.danger)
@@ -511,11 +516,10 @@ mod tests {
         assert_eq!(title, "Delete 5 files from the disk?");
         assert_eq!(
             text,
-            here(
+            bin(
                 "The files go to the Recycle Bin. Emptying it frees 1.0 GB. Of these, 2 are on the \
                  disk. 2.0 MB stays in a hidden folder: pieces shared with the files you keep. \
-                 The other files stay. To download a deleted file again, tick it."
-                    .into()
+                 The other files stay. To download a deleted file again, tick it.",
             )
         );
         assert!(!danger, "it can be taken back");
@@ -545,7 +549,7 @@ mod tests {
         let (text, tone) = said(&done(3, &[]), false);
         assert_eq!(text, "Deleted from the disk: 3 files");
         assert!(tone == ToastTone::Ok);
-        assert_eq!(said(&done(1, &[]), true).0, here("Moved to the Recycle Bin: 1 file".into()));
+        assert_eq!(said(&done(1, &[]), true).0, bin("Moved to the Recycle Bin: 1 file"));
         let (text, tone) = said(&done(1, &["D:\\a.mkv: it is in use"]), false);
         assert_eq!(
             text,

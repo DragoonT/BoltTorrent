@@ -1500,6 +1500,8 @@ pub fn first_font<'a>(names: &'a [String], choices: &[&str]) -> Option<&'a str> 
 /// installed falls back to the default.
 fn set_live(cx: &App, a: &Appearance) {
     let names = installed_fonts(cx);
+    #[cfg(target_os = "linux")]
+    LINUX_MONO.get_or_init(|| linux_mono(names));
     let pick = |slot| a.font(slot).and_then(|f| find_font(names, f)).map(intern);
     let next = Live {
         text: pick(FontSlot::Text),
@@ -1548,18 +1550,26 @@ pub fn font_display() -> &'static str {
 /// Who draws the letters the chosen font has not. One Han character has a shape of its own in
 /// Chinese, in Japanese and in Korean, and the system goes by its own language, not by the
 /// window's: a Chinese window on a Russian Windows would be written partly in Japanese shapes.
-/// The names are Windows' and the Mac's; one that is not installed is passed over.
+/// The names are each system's own; one that is not installed is passed over.
 pub fn font_rest() -> Option<FontFallbacks> {
     let code = crate::i18n::lang().as_str();
-    let [windows, mac] = match code.split('-').next()? {
-        "zh" if ["Hant", "TW", "HK", "MO"].iter().any(|t| code.contains(t)) => ["Microsoft JhengHei UI", "PingFang TC"],
-        "zh" => ["Microsoft YaHei UI", "PingFang SC"],
-        "ja" => ["Yu Gothic UI", "Hiragino Sans"],
-        "ko" => ["Malgun Gothic", "Apple SD Gothic Neo"],
+    let [windows, mac, linux, other] = match code.split('-').next()? {
+        "zh" if ["Hant", "TW", "HK", "MO"].iter().any(|t| code.contains(t)) => {
+            ["Microsoft JhengHei UI", "PingFang TC", "Noto Sans CJK TC", "Source Han Sans TC"]
+        }
+        "zh" => ["Microsoft YaHei UI", "PingFang SC", "Noto Sans CJK SC", "Source Han Sans SC"],
+        "ja" => ["Yu Gothic UI", "Hiragino Sans", "Noto Sans CJK JP", "Source Han Sans"],
+        "ko" => ["Malgun Gothic", "Apple SD Gothic Neo", "Noto Sans CJK KR", "Source Han Sans K"],
         _ => return None,
     };
-    let name = if cfg!(target_os = "macos") { mac } else { windows };
-    Some(FontFallbacks::from_fonts(vec![name.to_owned()]))
+    let names: &[&str] = if cfg!(target_os = "macos") {
+        &[mac]
+    } else if cfg!(target_os = "linux") {
+        &[linux, other]
+    } else {
+        &[windows]
+    };
+    Some(FontFallbacks::from_fonts(names.iter().map(|n| (*n).to_owned()).collect()))
 }
 
 /// A font for text that is measured or drawn by hand, with the same letters as in the window.
@@ -1637,11 +1647,39 @@ pub fn font_mono() -> &'static str {
     live().mono.unwrap_or_else(default_mono)
 }
 
-/// The mono font without a choice: Cascadia Mono, else Consolas; Menlo on a Mac.
+/// The mono font without a choice: Cascadia Mono, else Consolas; Menlo on a Mac; on Linux the
+/// desktop's own (`linux_mono`).
 pub fn default_mono() -> &'static str {
     if cfg!(target_os = "macos") {
         return "Menlo";
     }
+    #[cfg(target_os = "linux")]
+    return LINUX_MONO.get().copied().unwrap_or("DejaVu Sans Mono");
+    #[cfg(not(target_os = "linux"))]
+    windows_mono()
+}
+
+#[cfg(target_os = "linux")]
+static LINUX_MONO: OnceLock<&str> = OnceLock::new();
+
+/// What fontconfig gives for «monospace», the choice of the desktop or of its user; else the
+/// first there is of those most systems come with. GPUI knows families by name alone.
+#[cfg(target_os = "linux")]
+fn linux_mono(names: &[String]) -> &'static str {
+    let said = std::process::Command::new("fc-match")
+        .args(["-f", "%{family[0]}", "monospace"])
+        .stderr(std::process::Stdio::null())
+        .output();
+    let said = said.map(|o| String::from_utf8_lossy(&o.stdout).into_owned()).unwrap_or_default();
+    let usual = [
+        said.as_str(), "Adwaita Mono", "Noto Sans Mono", "Ubuntu Sans Mono", "Ubuntu Mono",
+        "DejaVu Sans Mono", "Liberation Mono", "Hack", "Nimbus Mono PS",
+    ];
+    first_font(names, &usual).map_or("DejaVu Sans Mono", intern)
+}
+
+#[cfg(not(target_os = "linux"))]
+fn windows_mono() -> &'static str {
     static F: OnceLock<&str> = OnceLock::new();
     F.get_or_init(|| {
         first_installed(&[
@@ -1742,8 +1780,11 @@ pub mod glyph {
     pub const DOCUMENT: char = '\u{E8A5}';
     pub const COPY: char = '\u{E8C8}';
     pub const CLOSE: char = '\u{E8BB}';
+    #[cfg(any(test, not(target_os = "linux")))]
     pub const MINIMIZE: char = '\u{E921}';
+    #[cfg(any(test, not(target_os = "linux")))]
     pub const MAXIMIZE: char = '\u{E922}';
+    #[cfg(any(test, not(target_os = "linux")))]
     pub const RESTORE: char = '\u{E923}';
     pub const CODE: char = '\u{E943}';
     pub const INFO: char = '\u{E946}';
@@ -2153,6 +2194,10 @@ pub fn apply(
         t.radius = r(8.);
         t.radius_lg = r(16.);
         t.shadow = true;
+        #[cfg(target_os = "linux")]
+        {
+            t.window_radius = px(crate::chrome::RADIUS);
+        }
 
         let c = &mut t.colors;
         c.background = p.window_bg();
@@ -2163,7 +2208,8 @@ pub fn apply(
         c.caret = p.text;
         c.selection = p.k.opacity(0.35);
         c.overlay = p.smoke;
-        c.window_border = clear;
+        // Linux draws the frame of a window that lies free (`chrome::linux`).
+        c.window_border = if cfg!(target_os = "linux") { p.line_2 } else { clear };
 
         c.accent = p.raise_2;
         c.accent_foreground = p.text;

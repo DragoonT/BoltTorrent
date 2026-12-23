@@ -111,6 +111,9 @@ mod polish_settings;
 mod polish_fix_window;
 /// Issue #46: files from links.
 mod links;
+/// The window's frame on Linux, and its way into the tray.
+#[cfg(target_os = "linux")]
+mod linux;
 
 /// The text boxes made so far, in the order they were made.
 #[derive(Clone, Default)]
@@ -2431,8 +2434,8 @@ fn with_panels(w: &mut Win) {
     let model = w.model.clone();
     w.cx.update(|window, cx| {
         let main = window.window_handle();
-        crate::views::mini::init(cx, main, model.clone(), false);
-        crate::views::popout::init(cx, main, model, false);
+        crate::views::mini::init(cx, Some(main), model.clone(), false);
+        crate::views::popout::init(cx, model, false);
     });
 }
 
@@ -2457,9 +2460,13 @@ fn the_panels_windows_come_with_the_main_one(cx: &mut TestAppContext) {
     w.update_model(|m, cx| crate::views::session_ctl::set_locked(m, false, cx));
     assert!(up(&mut w));
     assert!(w.read(|m| m.win.panels_up));
-    // Locked with it open: it is out of sight, and nobody looks at it.
+    // Locked with it open: it is out of sight, and nobody looks at it. On Linux, where a window
+    // cannot be hidden, it is gone, and comes back after the lock.
     lock(&mut w);
-    assert!(up(&mut w) && w.read(|m| !m.win.panels_up));
+    assert_eq!(up(&mut w), !cfg!(target_os = "linux"));
+    assert!(w.read(|m| !m.win.panels_up));
+    w.update_model(|m, cx| crate::views::session_ctl::set_locked(m, false, cx));
+    assert!(up(&mut w) && w.read(|m| m.win.panels_up));
 }
 
 /// Ctrl+H folds Tablo's tiles, also for the next start; in Classic, which has none, it changes

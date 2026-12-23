@@ -1334,8 +1334,8 @@ impl Render for HeroView {
         let bubble = match (m.brush, band, history, self.drag) {
             (Some(b), Some(band), Some(h), None) => {
                 // The window's edges, as the chart counts its own width.
-                let left = self.bounds.get().origin.x.as_f32();
-                let room = (8. - left, window.viewport_size().width.as_f32() - left - 8.);
+                let left = crate::chrome::inside(self.bounds.get().origin, window).x.as_f32();
+                let room = (8. - left, crate::chrome::room(window).width.as_f32() - left - 8.);
                 Some(bubble(
                     b,
                     span,

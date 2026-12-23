@@ -288,7 +288,7 @@ impl Render for KeysCard {
         }
         let p = theme::colors(cx);
         let groups = groups(self.model.read(cx), cx);
-        let vp = window.viewport_size();
+        let vp = crate::chrome::room(window);
         // As many columns as fit, and no more than there are groups for.
         let col = theme::fs(COLUMN).as_f32();
         let fits = ((vp.width.as_f32() - 48. - 48. + GAP) / (col + GAP)).floor() as usize;

@@ -249,7 +249,7 @@ impl Render for StatusBarView {
                 (true, false) => Lf!("{n} short on {disk}", "на {disk} не хватит {n}"),
             }
         });
-        let room = window.viewport_size().width.as_f32();
+        let room = crate::chrome::room(window).width.as_f32();
         let told = hero::speeds_in_sight(m, m.list_width(room));
 
         let keep = {

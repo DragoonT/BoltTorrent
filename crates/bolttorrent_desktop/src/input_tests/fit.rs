@@ -210,8 +210,8 @@ impl Glass {
         let model = w.model.clone();
         w.cx.update(|window, cx| {
             let main = window.window_handle();
-            mini::init(cx, main, model.clone(), true);
-            popout::init(cx, main, model, true);
+            mini::init(cx, Some(main), model.clone(), true);
+            popout::init(cx, model, true);
         });
         Glass {
             w,

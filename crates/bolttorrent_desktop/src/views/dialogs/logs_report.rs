@@ -118,8 +118,19 @@ fn system() -> String {
             .and_then(|o| String::from_utf8(o.stdout).ok());
         format!("macOS {}", version.unwrap_or_default().trim())
     };
-    #[cfg(not(any(windows, target_os = "macos")))]
-    let name = std::env::consts::OS.to_owned();
+    // "Ubuntu 24.04.3 LTS (GNOME, wayland)": much of a window depends on all three.
+    #[cfg(target_os = "linux")]
+    let name = {
+        let release = std::fs::read_to_string("/etc/os-release").unwrap_or_default();
+        let pretty = release.lines().find_map(|l| l.strip_prefix("PRETTY_NAME="));
+        let of = |name| std::env::var(name).unwrap_or_else(|_| "?".into());
+        format!(
+            "{} ({}, {})",
+            pretty.unwrap_or("Linux").trim_matches('"'),
+            of("XDG_CURRENT_DESKTOP"),
+            of("XDG_SESSION_TYPE"),
+        )
+    };
     format!("{name}, {}", std::env::consts::ARCH)
 }
 
