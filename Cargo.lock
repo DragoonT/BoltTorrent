@@ -5219,8 +5219,8 @@ name = "librqbit-i2p-sam"
 version = "9.1.0"
 dependencies = [
  "anyhow",
- "crypto-hash",
  "data-encoding",
+ "librqbit-sha1-wrapper",
  "parking_lot",
  "rand 0.10.3",
  "tempfile",
