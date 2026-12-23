@@ -101,6 +101,30 @@ impl Place {
     }
 }
 
+/// The places of a download's files. Issue #63: a look over all of them that found nothing to do says so
+/// here, and whoever may change one of them takes that back: `DerefMut` does.
+struct Places {
+    all: Vec<Option<Place>>,
+    /// Every file has the name it should have, and no complete one is open for writing, while the
+    /// files have so many bytes together.
+    in_order: Option<u64>,
+}
+
+impl std::ops::Deref for Places {
+    type Target = Vec<Option<Place>>;
+
+    fn deref(&self) -> &Self::Target {
+        &self.all
+    }
+}
+
+impl std::ops::DerefMut for Places {
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        self.in_order = None;
+        &mut self.all
+    }
+}
+
 /// The handle of one file.
 enum Slot {
     /// Not open: opened by the next read or write.
@@ -117,7 +141,7 @@ pub(crate) struct DiskLayout {
     /// The torrent's folder, where its files are unless a `Place` names another one.
     folder: PathBuf,
     /// By torrent file index; None for padding files.
-    places: Mutex<Vec<Option<Place>>>,
+    places: Mutex<Places>,
     /// By torrent file index: written since its data was last sent to the drive.
     unflushed: Vec<AtomicBool>,
     /// Sent to the drive, which may still hold it in a cache of its own. Locked while data is
@@ -190,7 +214,7 @@ impl DiskLayout {
         }
         Arc::new(Self {
             folder: folder.to_owned(),
-            places: Mutex::new(places),
+            places: Mutex::new(Places { all: places, in_order: None }),
             unflushed: (0..count).map(|_| AtomicBool::new(false)).collect(),
             in_drive_cache: Mutex::new(false),
             open: Mutex::new(Weak::new()),
@@ -250,7 +274,21 @@ impl DiskLayout {
     }
 
     pub(crate) fn set_incomplete_ext(&self, on: bool) {
+        let mut places = self.places.lock();
+        places.in_order = None;
         self.incomplete_ext.store(on, Ordering::SeqCst);
+    }
+
+    /// Nothing is to be done with the names and the handles of the files (`sync_names_but`,
+    /// `to_settle`) while they have `have` bytes together: the last look over them found so, and no file has
+    /// been opened, moved or named since (issue #63: with thousands of torrents nearly all are complete).
+    pub(crate) fn in_order(&self, have: u64) -> bool {
+        self.places.lock().in_order == Some(have)
+    }
+
+    /// The next second looks at the files again, whatever this one found.
+    pub(crate) fn look_again(&self) {
+        self.places.lock().in_order = None;
     }
 
     /// Where file `index` is on disk now, if it was opened.
@@ -526,21 +564,25 @@ impl DiskLayout {
         let Some(slots) = self.open.lock().upgrade() else {
             return Vec::new();
         };
-        let places = self.places.lock();
-        places
-            .iter()
-            .enumerate()
-            .filter(|(index, place)| {
-                let complete = place.as_ref().is_some_and(|p| {
-                    progress.get(*index).is_some_and(|&have| have >= p.length)
-                });
-                complete
-                    && slots.get(*index).and_then(|s| s.try_read()).is_some_and(|s| {
-                        matches!(*s, Slot::Open { writable: true, .. })
-                    })
-            })
-            .map(|(index, _)| index)
-            .collect()
+        let mut places = self.places.lock();
+        let (mut writable, mut busy) = (Vec::new(), false);
+        for (index, (place, have)) in places.iter().zip(progress).enumerate() {
+            if let (Some(place), Some(slot)) = (place, slots.get(index))
+                && *have >= place.length
+            {
+                match slot.try_read() {
+                    Some(slot) if matches!(*slot, Slot::Open { writable: true, .. }) => {
+                        writable.push(index);
+                    }
+                    Some(_) => {}
+                    None => busy = true,
+                }
+            }
+        }
+        if busy || !writable.is_empty() {
+            places.in_order = None;
+        }
+        writable
     }
 
     /// Closes these complete files; they open again for reading. While a program holds a file
@@ -579,16 +621,18 @@ impl DiskLayout {
         self.sync_names_but(progress, |_| false)
     }
 
-    /// `sync_names`, the files `keep` names left with the name they have.
+    /// `sync_names`, the files `keep` names left with the name they have. When nothing is left to do
+    /// `in_order` says so from now on.
     pub(crate) fn sync_names_but(
         &self,
         progress: &[u64],
         keep: impl Fn(usize) -> bool,
     ) -> Vec<String> {
-        let ext = self.incomplete_ext.load(Ordering::SeqCst);
         let mut problems = Vec::new();
         let mut places = self.places.lock();
+        let ext = self.incomplete_ext.load(Ordering::SeqCst);
         let suffix = self.endings.lock().now.clone();
+        let mut kept_back = false;
         for (index, place) in places.iter_mut().enumerate() {
             let Some(place) = place.as_mut().filter(|p| p.kept.is_none()) else {
                 continue;
@@ -597,6 +641,7 @@ impl DiskLayout {
                 continue;
             };
             let Some(&have) = progress.get(index).filter(|_| !keep(index)) else {
+                kept_back = true;
                 continue;
             };
             let unfinished = ext && have < place.length;
@@ -633,6 +678,7 @@ impl DiskLayout {
                 )),
             }
         }
+        places.in_order = (problems.is_empty() && !kept_back).then(|| progress.iter().sum());
         problems
     }
 
@@ -745,7 +791,8 @@ impl DiskLayout {
     /// file is found by any of them.
     pub(crate) fn set_endings(&self, endings: Endings) {
         // Not while a name is looked for or a file is renamed.
-        let _places = self.places.lock();
+        let mut places = self.places.lock();
+        places.in_order = None;
         *self.endings.lock() = endings;
     }
 

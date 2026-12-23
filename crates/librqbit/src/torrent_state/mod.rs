@@ -1120,6 +1120,12 @@ impl ManagedTorrent {
         )
     }
 
+    /// BoltTorrent (issue #63): `file_progress` of `stats`, all files together, and nothing is copied for it.
+    /// None while the files are checked, or when the torrent has failed.
+    pub fn bytes_in_files(&self) -> Option<u64> {
+        self.with_chunk_tracker(|tracker| tracker.per_file_have_bytes().iter().sum()).ok()
+    }
+
     /// BoltTorrent: what is here and what is wanted, while the torrent is live or paused.
     pub(crate) fn have_needed_selected(
         &self,
