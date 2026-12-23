@@ -479,6 +479,25 @@ fn complete_files_are_closed_for_writing_once_their_data_is_on_the_disk() {
     assert!(!dir.path().join("sub/b.bin.!qB").exists());
 }
 
+/// Issue #54: a read nobody asked for opens a file for itself alone; one that is open serves it.
+#[test]
+fn a_read_aside_leaves_no_file_open() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(dir.path().join("a.bin"), b"0123456789").unwrap();
+    let layout = DiskLayout::new(dir.path(), &meta(&["a.bin"]), false, true);
+    let disk = storage(&layout, 1);
+    let is_open = || matches!(*disk.slots[0].read(), Slot::Open { .. });
+    let mut buf = [0u8; 4];
+    disk.pread_exact_aside(0, 3, &mut buf).unwrap();
+    assert_eq!((&buf, is_open()), (b"3456", false));
+    disk.pread_exact(0, 0, &mut buf).unwrap();
+    disk.pread_exact_aside(0, 6, &mut buf).unwrap();
+    assert_eq!((&buf, is_open()), (b"6789", true));
+    let next = disk.take().unwrap();
+    assert!(disk.pread_exact_aside(0, 0, &mut buf).is_err(), "another storage has the files now");
+    next.pread_exact_aside(0, 0, &mut buf).unwrap();
+}
+
 /// Issue #21: every rename, move, copy, change of size and removal moves the count that
 /// makes pieces taken on trust wait for a new hash; reads and writes of pieces do not, nor a
 /// size that is right already. A storage `take` makes shares it.

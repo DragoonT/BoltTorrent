@@ -61,7 +61,7 @@ pub(crate) fn matches(
     let mut buf = vec![0; 1 << 16];
     while at < to {
         let n = usize::try_from((to - at).min(buf.len() as u64))?;
-        files.pread_exact(index, at, &mut buf[..n])?;
+        files.pread_exact_aside(index, at, &mut buf[..n])?;
         hash.update(&buf[..n]);
         at += n as u64;
     }
@@ -91,7 +91,7 @@ struct Reads<'a> {
 
 impl TorrentStorage for Reads<'_> {
     fn pread_exact(&self, id: usize, offset: u64, buf: &mut [u8]) -> anyhow::Result<()> {
-        self.files.pread_exact(id, offset, buf)?;
+        self.files.pread_exact_aside(id, offset, buf)?;
         let mut parts = self.parts.lock();
         let part = parts
             .entry(id)
