@@ -49,12 +49,12 @@ forget() { # the namespaces of a run
         rm -rf "/etc/netns/$ns"
     done
 }
-for old in $(ip netns list | grep -oE '^btleak-[0-9]+' | sort -u); do
-    kill -0 "${old#btleak-}" 2> /dev/null || forget "${old#btleak-}"
+for old in $({ ip netns list; ls /tmp; } | grep -oE '^btleak-[0-9]+' | sort -u); do
+    kill -0 "${old#btleak-}" 2> /dev/null || { forget "${old#btleak-}"; rm -rf "/tmp/$old"; }
 done
-work=$(mktemp -d /tmp/btleak.XXXXXX); chmod 755 "$work"
+work=/tmp/btleak-$$; mkdir -m 755 "$work" || exit 2
 finish() {
-    trap - EXIT INT TERM HUP
+    trap - EXIT; trap '' INT TERM HUP # a second signal does not stop the cleaning
     jobs -p | xargs -r kill 2> /dev/null; wait 2> /dev/null
     forget $$
     [ -n "${KEEP:-}" ] && echo "logs and captures: $work" || rm -rf "$work"
@@ -101,8 +101,8 @@ run_case() {
     mkdir -p "/etc/netns/$H"; echo "nameserver 192.0.2.1" > "/etc/netns/$H/resolv.conf"
 
     # The provider's end of the cable is what it sees.
-    in_ "$P" tcpdump -i home --immediate-mode -U -Z root -w "$dir/provider.pcap" 2> "$dir/tcpdump-p.log" &
-    in_ "$V" tcpdump -i any --immediate-mode -U -Z root -w "$dir/vpn.pcap" 'net 203.0.113.0/24 or net 2001:db8:f::/64' 2> "$dir/tcpdump-v.log" &
+    in_ "$P" tcpdump -i home --immediate-mode -s 200 -U -Z root -w "$dir/provider.pcap" 2> "$dir/tcpdump-p.log" &
+    in_ "$V" tcpdump -i any --immediate-mode -s 200 -U -Z root -w "$dir/vpn.pcap" 'net 203.0.113.0/24 or net 2001:db8:f::/64' 2> "$dir/tcpdump-v.log" &
     until grep -q 'listening on' "$dir/tcpdump-p.log" && grep -q 'listening on' "$dir/tcpdump-v.log"; do sleep 0.05; done
     local names=(--address=/tracker.test/203.0.113.10 --address=/udp.test/203.0.113.10 --address=/files.test/203.0.113.10
         --address=/tracker6.test/2001:db8:f::10)
