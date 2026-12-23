@@ -19,6 +19,7 @@ items into the signed update file. -->
 - On Linux BoltTorrent goes into the tray and comes back, can start there, and keeps its icon when the panel restarts.
   Where nothing shows tray icons (GNOME without its extension), the close button minimises the window, and Settings say
   why. A magnet link or a `.torrent` file opened while BoltTorrent runs brings its window to the front.
+- On Linux addresses, paths and the log are written in the monospace font your desktop uses.
 
 ### Fixed
 
