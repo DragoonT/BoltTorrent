@@ -65,16 +65,17 @@ pub fn typed(text: &str) -> Result<u32, String> {
     // What is after the unit can only be "a second".
     let (unit, rest) = unit.split_once('/').map_or((unit, None), |(u, rest)| (u, Some(rest)));
     let own = per_second().trim_start_matches('/').to_lowercase();
-    if rest.is_some_and(|r| !["s", "sec", "с", "сек"].contains(&r) && r != own) {
+    if rest.is_some_and(|r| !"s|sec|с|сек".split('|').any(|w| w == r) && r != own) {
         return Err(said());
     }
-    let words: [(&[&str], f64); 3] = [
-        (&["k", "kb", "kib", "к", "кб", "киб"], 1.),
-        (&["m", "mb", "mib", "м", "мб", "миб"], 1024.),
-        (&["g", "gb", "gib", "г", "гб", "гиб"], 1024. * 1024.),
+    // In one text each: two literals side by side, English and Russian, are for the translators.
+    let words = [
+        ("k|kb|kib|к|кб|киб", 1.),
+        ("m|mb|mib|м|мб|миб", 1024.),
+        ("g|gb|gib|г|гб|гиб", 1024. * 1024.),
     ];
-    let of = |(i, (names, times)): (usize, &(&[&str], f64))| {
-        (names.contains(&unit) || units()[i + 1].to_lowercase() == unit).then_some(*times)
+    let of = |(i, (names, times)): (usize, &(&str, f64))| {
+        (names.split('|').any(|n| n == unit) || units()[i + 1].to_lowercase() == unit).then_some(*times)
     };
     let times = words.iter().enumerate().find_map(of).ok_or_else(said)?;
     // «1,500 KB/s» is fifteen hundred: nobody means a thousandth of a kilobyte.
