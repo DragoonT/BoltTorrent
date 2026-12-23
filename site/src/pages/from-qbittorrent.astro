@@ -58,7 +58,7 @@ const pc = (v: number, of: number) => `${((v / of) * 100).toFixed(3)}%`;
         <h2 class="ink" id="h-how">Quit one program, press a button in the other.</h2>
         <ol class="fq-steps">
           <li><b>1</b><div><h3>Quit qBittorrent</h3><p>Use <b>Exit</b> in the menu of its tray icon. It saves its list when it quits.</p></div></li>
-          <li><b>2</b><div><h3>Open the import</h3><p>BoltTorrent finds the list by itself and says so over its own:</p><p class="fq-bar"><span>87 torrents can be brought over from qBittorrent</span><i>Bring over…</i></p><p>The same place is in Settings, Downloads, <b>Moving from qBittorrent</b>.</p></div></li>
+          <li><b>2</b><div><h3>Open the import</h3><p>BoltTorrent finds the list by itself and says so over its own:</p><p class="fq-bar"><span>87 torrents can be brought over from qBittorrent</span><i>Bring over…</i></p><p>The same place is in Settings, General, <b>Moving and backup</b>.</p></div></li>
           <li><b>3</b><div><h3>Press Bring over</h3><p>Or <b>Bring over stopped</b>, if you want to look at everything before it starts. It takes every torrent that is not here yet, in the order of the queue; you cannot pick single ones. Press it again some day and it takes only the new ones.</p></div></li>
           <li><b>4</b><div><h3>Read the line it leaves</h3><p>It counts what came, what was here already, which torrents have no files on the disk and what was left out. The reasons are in the log.</p></div></li>
         </ol>
@@ -117,7 +117,7 @@ const pc = (v: number, of: number) => `${((v / of) * 100).toFixed(3)}%`;
             <div><dt>User name</dt><dd><code>admin</code>, unless you change it</dd></div>
             <div><dt>Password</dt><dd>The one you chose. Until there is one, nobody can sign in.</dd></div>
           </dl>
-          <p class="note" id="fq-note" data-live>For this alone you can set <b>Listen on</b> to 127.0.0.1. Then no other computer can reach it.</p>
+          <p class="note" id="fq-note" data-live>For this alone you can set <b>Who can connect</b> to Only this computer.</p>
         </div>
         <figure class="fq-access"><div class="fq-win"><Window view="access" alt="Settings, Remote access in BoltTorrent: the switch Turn on the Web UI, its status and address, Listen on, and the port 8080" lazy /></div></figure>
         <div class="fq-talk">

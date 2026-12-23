@@ -33,7 +33,7 @@ export const changes = [
   { t: 'Files that are not on the disk', d: 'The torrent comes over stopped. <b>Use existing folder…</b> points it at the right place.' },
 ];
 export const stays = [
-  { t: 'The program’s settings', d: 'Its options, RSS feeds, search plugins and the password of its Web UI. RSS rules have an import of their own: export them there, then press <b>Import from qBittorrent…</b> in the rules editor.' },
+  { t: 'The program’s settings', d: 'Its options, RSS feeds, search plugins and the password of its Web UI. RSS rules have an import of their own: export them there, then choose <b>Import qBittorrent’s rules…</b> in the menu over the rules.' },
   { t: 'Links without a file list', d: 'A magnet link that has not found its files yet, and a torrent with no file chosen.' },
   { t: 'The list itself', d: 'Complete, as it was. BoltTorrent writes nothing there.' },
 ];

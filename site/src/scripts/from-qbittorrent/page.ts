@@ -39,7 +39,7 @@ export function fromQbittorrent(root: HTMLElement) {
   const where = () => {
     const here = $<HTMLInputElement>('[name=where]:checked', root).value;
     host.innerHTML = here === 'here' ? '<code>127.0.0.1</code>' : t('The address of the computer BoltTorrent runs on, such as <code>192.168.1.20</code>');
-    note.innerHTML = here === 'here' ? t('For this alone you can set <b>Listen on</b> to 127.0.0.1. Then no other computer can reach it.') : t('Leave <b>Listen on</b> at All addresses. Without <b>Use HTTPS</b> the password crosses your network in plain text, so keep it to a network you trust.');
+    note.innerHTML = here === 'here' ? t('For this alone you can set <b>Who can connect</b> to Only this computer.') : t('Leave <b>Who can connect</b> at Any device. Without <b>Use HTTPS</b> the password crosses your network in plain text, so keep it to a network you trust.');
     // the switch, and what else matters: who may listen, or the password's way
     if (near) void out(access, ['.sg-rows > :nth-child(1)', `.sg-rows > :nth-child(${here === 'here' ? 3 : 5})`]);
   };
