@@ -1,5 +1,324 @@
 [
   {
+    "version": "2.8.0",
+    "date": "2026-12-23",
+    "tagline": [
+      "At home everywhere",
+      "Везде как дома"
+    ],
+    "cover": {
+      "file": "cover.png",
+      "size": 50091,
+      "sha256": "3be0114a806bce2768ed594d95134fab695cb82e9ea6b545e91e272c17026787",
+      "width": 1600,
+      "height": 533
+    },
+    "highlights": [
+      {
+        "en": {
+          "title": "On Linux too",
+          "text": "The same window, with the tray, notifications, magnet links and seeding through a VPN. The AppImage is a single file that updates itself. There are a .deb, an .rpm and an archive as well: how to install it."
+        },
+        "ru": {
+          "title": "Теперь и на Linux",
+          "text": "То же окно, трей, уведомления, magnet-ссылки и раздача через VPN. AppImage состоит из одного файла и обновляется сам, есть и .deb, .rpm и архив."
+        },
+        "picture": {
+          "file": "linux.webp",
+          "size": 1921480,
+          "sha256": "cff0139d9c65ce3a4a87b8ced85398331dd12a84bcd75ea3b9608dd4c801c14f",
+          "width": 720,
+          "height": 480
+        }
+      },
+      {
+        "en": {
+          "title": "On a home server",
+          "text": "No window, only a Docker image or a plain program that you manage from the browser. Sonarr and Radarr connect to it as to qBittorrent. With 1,000 torrents it takes 130 MB of memory: how to run it."
+        },
+        "ru": {
+          "title": "На домашнем сервере",
+          "text": "Без окна: образ для Docker или обычная программа, которой управляют из браузера. Sonarr и Radarr подключаются к ней как к qBittorrent. Тысяча раздач занимает 130 МБ памяти."
+        },
+        "picture": {
+          "file": "server.webp",
+          "size": 1703654,
+          "sha256": "9721e8372325e556f10c7cd1cec1115b42b364c74fbcd796543fac5f6b598118",
+          "width": 720,
+          "height": 480
+        }
+      },
+      {
+        "en": {
+          "title": "A long list is ready at once",
+          "text": "Each drive opens its own torrents, and none of them waits for the slowest. A full check begins only when the rest of the list is loaded."
+        },
+        "ru": {
+          "title": "Длинный список готов сразу",
+          "text": "В нашей проверке 3170 раздач заработали через полминуты после запуска, а версии 2.7 на это понадобилось 16 минут. Полные проверки ждут, пока загрузится весь список."
+        },
+        "picture": {
+          "file": "start.webp",
+          "size": 2836384,
+          "sha256": "e64d144865ef953511def425f9e960304d45dfa2a0493270dd18d3eb03a2ce77",
+          "width": 720,
+          "height": 480
+        }
+      },
+      {
+        "en": {
+          "title": "Good peers come back",
+          "text": "A peer that gave you something and dropped off is called again after 10 seconds, a minute, 5 minutes, then more and more rarely for a day. No tracker has to name it. It works while seeding, and right after a restart."
+        },
+        "ru": {
+          "title": "Хорошие пиры возвращаются",
+          "text": "Если пир, с которым шёл обмен, отвалился, BoltTorrent зовёт его снова: через 10 секунд, минуту, 5 минут, а потом всё реже в течение суток. Работает и на раздаче, и сразу после перезапуска."
+        },
+        "picture": {
+          "file": "back.webp",
+          "size": 2540478,
+          "sha256": "66ef7944a5b6194b4ff36c279c06759bf49a6dc9dc1fb26a23d27d93c26e2b8e",
+          "width": 720,
+          "height": 480
+        }
+      },
+      {
+        "en": {
+          "title": "Only the files you chose",
+          "text": "A piece can lie half in a file you did not tick, and that half has to come too. Give such halves a folder of their own in **Settings → Downloads**, and yours holds your files alone."
+        },
+        "ru": {
+          "title": "Только выбранные файлы",
+          "text": "Кусок может наполовину лежать в файле, который вам не нужен. Для таких половинок можно завести отдельную папку в «Настройках → Загрузки», и в вашей останутся только ваши файлы."
+        },
+        "picture": {
+          "file": "parts.webp",
+          "size": 1492316,
+          "sha256": "7ccc8d78b55ac22eaca70806634eff8eb1285ac147d56b97d604734121e73fa8",
+          "width": 720,
+          "height": 480
+        }
+      },
+      {
+        "en": {
+          "title": "Only the window you need",
+          "text": "With BoltTorrent in the tray, a magnet link or a .torrent brings up the small add window and nothing else. Links you click while it is open join it."
+        },
+        "ru": {
+          "title": "Только нужное окно",
+          "text": "Когда BoltTorrent в трее, magnet-ссылка или `.torrent` открывает одно маленькое окно добавления. Ссылки, нажатые, пока оно открыто, попадают в него же."
+        },
+        "picture": {
+          "file": "tray.webp",
+          "size": 1256078,
+          "sha256": "3ded9a06611582a3414520c2b29752b4c0b12f257ebe5009ba40c1b3a33a972e",
+          "width": 720,
+          "height": 480
+        }
+      }
+    ],
+    "en": [
+      {
+        "title": "Linux",
+        "items": [
+          "BoltTorrent for Linux, for x86-64 and 64-bit ARM computers: an AppImage, which is one file to open and nothing to install, a .deb and an .rpm package, and an archive with an install script.",
+          "On Linux the AppImage updates itself, as BoltTorrent does on Windows and on a Mac. If a new version does not start, the previous one comes back. A copy from a package tells you about a new version and how to get it.",
+          "On Linux the window has a frame like the ones around it: its buttons stand where your desktop keeps them, the title bar moves the window, a double click on it maximises, the edges resize it. Where the desktop draws the frame itself (Hyprland, sway), there is no second one.",
+          "On Linux BoltTorrent goes into the tray and comes back, can start there, and keeps its icon when the panel restarts. Where nothing shows tray icons (GNOME without its extension), the close button minimises the window, and Settings say why. A magnet link or a `.torrent` file opened while BoltTorrent runs brings its window to the front.",
+          "Notifications on Linux have their buttons, a click on one opens BoltTorrent, and with the sound off they are silent. On a desktop that shows no notifications the window itself comes up before the computer goes to sleep.",
+          "On Linux BoltTorrent can open when you sign in, and can open `.torrent` files and magnet links. Switched off, it hands them back to the program that had them. If you move the AppImage or download a newer one, all of this follows it.",
+          "Seeding through a VPN works on Linux as it does on Windows and a Mac: Air uses the VPN's adapter only, stops when it goes and resumes when it is back. How to set up WireGuard, OpenVPN and NetworkManager for it: Seeding through a VPN.",
+          "On Linux names like `tun0` go to whichever VPN connects first. When another VPN has the name of Air's adapter, Air stops and asks whether it may use it. A new address from the same VPN is no question.",
+          "On Linux the list of network adapters says which ones are VPNs, whatever they are called: `proton0` and `office` as well as `wg0`. The networks Docker makes for its containers stay out of it.",
+          "On Linux, when only Air uses the VPN, one rule is needed so that the system's own answers to peers go through it too. **Air health** says when the rule is missing and has the command that adds it.",
+          "On Linux BoltTorrent knows your other drives: while one is not connected, its torrents wait for it instead of saying that their files are gone. Deleted files go to the Trash of their own drive; where there is none, nothing is deleted and you are told.",
+          "On Linux the computer does not fall asleep while something downloads, and downloads pause when a drive is nearly full, as on Windows and a Mac.",
+          "On Linux your torrents come over from qBittorrent too, also from its Flatpak.",
+          "On Linux BoltTorrent also opens on a computer without a graphics card, in a virtual machine and on a system without a single font. If it can't open its window, it says what is missing and which package to install.",
+          "On Linux addresses, paths and the log are written in the monospace font your desktop uses."
+        ]
+      },
+      {
+        "title": "A home server",
+        "items": [
+          "BoltTorrent can run without a window on a computer that stays on, a home server for example. Start `bolttorrent-server` on Linux, or the app itself with `--server` on any system, and manage your downloads in the Web UI. It prints a password for the first sign-in. The server has a list and settings of its own, and its Web UI answers on that computer only until you open it to your network. Step by step.",
+          "An image for Docker for home servers, `ghcr.io/piwqust/bolttorrent`, for x86-64 and 64-bit ARM. It runs as an ordinary user, takes about 30 MB of memory with an empty list and 130 MB with 1000 torrents, and stops within Docker's ten seconds with your list saved. A second example puts all of it behind a VPN.",
+          "The Web UI's built-in page can change its own user name and password, under Settings. On a new server a “Set a password” button takes you there, and the page speaks your browser's language."
+        ]
+      },
+      {
+        "title": "The Web UI",
+        "items": [
+          "The Web UI's page has a new look, that of the program itself. Classic, a table with the filters at the left and the details below, opens first; Tablo, with large numbers, is one button away. The colours are the theme you chose in BoltTorrent.",
+          "The Web UI's page is made for a phone too: the list fits the screen, the main buttons are under the thumb, and holding a torrent selects several.",
+          "In the Web UI's page a pause and a changed setting can be undone at once, a search and the keyboard work in the list, and thousands of torrents scroll smoothly."
+        ]
+      },
+      {
+        "title": "Downloading and peers",
+        "items": [
+          "A peer that gave you something or took something from you and then dropped off is called back by BoltTorrent itself: after about 10 seconds, a minute, 5 minutes, then more and more rarely for a day. No tracker has to name it again. It works while seeding too, and helps most when a torrent has few peers.",
+          "After a pause or a restart of BoltTorrent a torrent calls the peers it had right away, before its trackers answer. Their addresses are kept on your computer, in a file of their own, for a week. In anonymous mode nothing is kept. When you switch a VPN on or off, or change the adapter or the proxy, they are forgotten: a peer that knew your old address does not learn the new one from such a call.",
+          "Under “All” the Peers tab says “Reconnecting in 40 s” about a peer that is called back. Settings → Network → Peers has how many peers a torrent remembers: 50 unless you change it, 0 turns all of this off.",
+          "A download that is slower than its share looks for more peers by itself. If the limit is 15 MB/s and five torrents are downloading, each has a share of 3 MB/s; without a limit the best speed of the last week counts. It tries the peers it knows and asks the DHT, and its trackers no sooner than they allow. If a search brings nothing, the next one waits longer, up to 15 minutes. The torrent's log says so, and Settings → Network turns it off.",
+          "The folder of a torrent can hold only the files you chose. In **Settings → Downloads** name a folder for parts of unchosen files: what BoltTorrent has to download of them goes there, a few megabytes instead of files that look like whole ones. What such files have left in your folders moves there too. Choose a file later, and nothing of it is downloaded twice. If the folder is gone, you are told once for all torrents, and your files go on seeding."
+        ]
+      },
+      {
+        "title": "Adding torrents",
+        "items": [
+          "The category is the first line of the add dialog, always in sight, and the folder below it follows. It used to stand among the other options, below the folder it changes. The same goes for several torrents at once.",
+          "Click a `.torrent` file or a magnet link while BoltTorrent is in the tray, and only a small window comes up, not the whole program: the torrent, its files and the folder, in the middle of the screen your pointer is on. After Download, Cancel or Esc BoltTorrent is still in the tray. More links you click meanwhile join the same window. It is as high as it needs to be, and you can drag it bigger for a long list of files. “Add torrent…” in the tray's menu opens it too.",
+          "With the add dialog switched off, a link you click while BoltTorrent is in the tray is added without any window, and a notification says so. If something went wrong after the window had closed, a notification says that too."
+        ]
+      },
+      {
+        "title": "Classic",
+        "items": [
+          "The Trackers tab of Classic is a table: the seeds and the peers each tracker reports stand in columns of their own, and a click on a column's name sorts by it.",
+          "A tracker that answers but doesn't say how many seeds and peers there are is marked “doesn't report”, with how many peers it sent. If a tracker gives these numbers only when asked for them separately, BoltTorrent does that right after the usual announce.",
+          "The speed graph at the foot of Classic's sidebar has a half for each direction: download goes up, upload goes down. Each has a scale of its own, with its speed now and its peak beside it, so a fast upload no longer hides the download.",
+          "That graph shows an average over about 5 seconds instead of jumping every second, and your speed limit as a dashed line. Point at it to read the time and both speeds. A right click switches it to 30 minutes or 24 hours, and its upper edge can be dragged. The Speed tab draws all torrents the same way.",
+          "The ready-made speeds in the speed menu are yours to choose. “Edit speeds…” at its foot adds, changes and removes them, for download and for upload, and puts the usual ones back. The limits of one torrent have a list of their own. Type a speed with its unit, such as 750 KB/s or 40 MB/s, and the menu puts it in its place. The lists go along when you export your settings.",
+          "“Other…” in the same menus sets a limit you type once, without adding it to the list. The speed boxes in “Category, tags, limits” have an arrow that opens the ready-made speeds."
+        ]
+      },
+      {
+        "title": "Faster and lighter",
+        "items": [
+          "After a start a long list is seeding again within a minute. Torrents had their short check three a second at most, and with 3000 of them the last one had to wait a quarter of an hour.",
+          "Each drive opens its own torrents at a start. One that is busy or slow no longer holds up the torrents on the others, and the window does not stand still while the folders of the whole list are looked up.",
+          "The start of a long list no longer waits for checks. While torrents of a drive are still being opened, a check that reads a whole torrent does not begin there, unless you ask for it.",
+          "With thousands of torrents, what BoltTorrent works out every second for the whole list, the peers and their pieces above all, takes a small part of the processor time it took. A command of yours no longer waits for it.",
+          "With thousands of torrents, every encrypted connection from another peer took up to half a second of the processor on Windows, and with many peers several cores were busy all the time. Now it takes next to nothing, however long the list.",
+          "Thousands of torrents that seed and wait take a third of the processor time they took, and over a quarter less memory.",
+          "In Tablo a list of thousands of torrents scrolls more lightly: it is sorted, filtered and counted when something in it changes, not again at every step of the wheel.",
+          "On Windows BoltTorrent takes about a third of the processor time it took while nothing happens, and next to none while it is in the tray. A long list that only waits for others to come costs less too, on every system.",
+          "Checking files on Windows takes noticeably less processor time, and on a fast drive a check is over sooner.",
+          "A piece that is checked is read a megabyte at a time instead of in small parts. That spares a hard disk that others read from too, most of all when pieces are checked right before they are uploaded.",
+          "The installer for Windows is a quarter smaller, and so is what it puts on the disk."
+        ]
+      },
+      {
+        "title": "Fixed",
+        "items": [
+          "A download no longer crawls while your other torrents upload a lot. Downloaded data waited for the disk in one line with everything read for uploads. With “Seed at once, check each piece on its first upload”, or after “Mark as complete”, a download from dozens of seeds could stay under 1 MB/s. Now it is written without waiting for the uploads, and torrents you add meanwhile open right away.",
+          "The line that says why a download is slow names the disk only when downloaded data waits to be written. Uploads that wait for the disk are no reason for it.",
+          "A file you did not choose can be missing or cut short, and the rest of the torrent is not checked for it any more: only the pieces it shares with your files are in doubt. The torrent counts as complete and seeds without them. When somebody has those pieces they are downloaded, and nothing is written over your files. When you check the files and nothing can tell whether your part of such a piece is right, the torrent's log says so, and the piece is downloaded again.",
+          "Torrents moved over from qBittorrent use what it keeps in its `.unwanted` folders: those pieces are not downloaded again, and nothing in the folders is moved or deleted. The torrents you moved over earlier are looked through once, at the next start. A second copy that BoltTorrent had made is deleted when `.unwanted` has all of it.",
+          "“Mark as complete” helps a torrent stuck at 99 % because of a file you did not choose and no longer have. It also keeps the pieces your files share with files you did not choose. 2.7 forgot them and downloaded them again, although they were on the disk.",
+          "A piece that your file shares with a file you did not choose is looked for on the disk before anybody is asked for it. A torrent that has stood at 99 % since “Mark as complete” in 2.7 becomes complete without a download. BoltTorrent reads only such pieces, one at a time, after the whole list is loaded.",
+          "“Add trackers from a list on the web” can be turned on before its address is typed. It used to refuse, and the box took no text until it was on.",
+          "The “?” at “Reserve disk space for whole files” says why a big download can pause at the start on a hard disk.",
+          "When the search in Settings finds nothing, it suggests a few things to type. In Portuguese, Hungarian and Chinese it did not understand its own examples; now it does.",
+          "Through a VPN, or a line that takes smaller packets than usual, a connection over uTP broke off after its first packets. Now it carries on.",
+          "Choosing a VPN for seeding for the first time no longer says that the adapter came back, and gives no award for it.",
+          "A file downloading from a link could end up cut short if you took it off the list and put it back at once, and one you deleted could leave a piece of itself in the folder. Now neither happens."
+        ]
+      }
+    ],
+    "ru": [
+      {
+        "title": "Linux",
+        "items": [
+          "BoltTorrent для Linux, для компьютеров x86-64 и 64-битных ARM: AppImage (один файл, устанавливать ничего не нужно), пакеты .deb и .rpm и архив со скриптом установки.",
+          "На Linux AppImage обновляется сам, как BoltTorrent на Windows и на Mac. Если новая версия не запустится, вернётся прежняя. Копия из пакета сообщает о новой версии и подсказывает, как её получить.",
+          "На Linux у окна такая же рамка, как у остальных: кнопки стоят там, где их держит ваш рабочий стол, за заголовок окно перетаскивается, двойной щелчок по нему разворачивает, края меняют размер. Где рамку рисует сам рабочий стол (Hyprland, sway), второй нет.",
+          "На Linux BoltTorrent уходит в трей и возвращается, может там запускаться и не теряет значок, когда перезапускается панель. Где значки в трее никто не показывает (GNOME без расширения), кнопка закрытия сворачивает окно, а в настройках сказано почему. Магнет-ссылка или файл `.torrent`, открытые при работающем BoltTorrent, выводят его окно вперёд.",
+          "У уведомлений на Linux работают кнопки, щелчок по самому уведомлению открывает BoltTorrent, а с выключенным звуком они молчат. Если рабочий стол не показывает уведомлений, перед сном компьютера откроется само окно.",
+          "На Linux BoltTorrent умеет запускаться при входе в систему и открывать файлы `.torrent` и magnet-ссылки. Если выключить, они вернутся программе, у которой были раньше. Если перенести AppImage или скачать новее, всё это переедет за ним.",
+          "Раздача через VPN работает на Linux так же, как на Windows и на Маке: Эфир идёт только через адаптер VPN, встаёт, когда тот пропал, и продолжает, когда он вернулся. Как настроить для этого WireGuard, OpenVPN и NetworkManager, написано по-английски: Seeding through a VPN.",
+          "На Linux имя вроде `tun0` получает тот VPN, который подключился первым. Если под именем адаптера Эфира оказался другой VPN, Эфир останавливается и спрашивает, можно ли через него раздавать. Новый адрес у того же VPN вопроса не вызывает.",
+          "На Linux в списке сетевых адаптеров видно, какие из них VPN, как бы они ни назывались: и `wg0`, и `proton0`, и `office`. Сетей, которые Docker заводит для своих контейнеров, в списке нет.",
+          "На Linux, когда через VPN идёт один Эфир, нужно правило, чтобы через него уходили и собственные ответы системы пирам. «Здоровье Эфира» скажет, если правила нет, и даст команду, которая его добавит.",
+          "На Linux BoltTorrent знает ваши другие диски: пока диск не подключён, его раздачи ждут, а не сообщают, что файлы пропали. Удалённые файлы уходят в корзину своего диска; если её там нет, ничего не удаляется и об этом сказано.",
+          "На Linux компьютер не засыпает, пока что-то скачивается, а загрузки останавливаются, когда на диске почти нет места, как на Windows и Маке.",
+          "На Linux раздачи тоже переезжают из qBittorrent, в том числе из его Flatpak.",
+          "На Linux BoltTorrent открывается и на компьютере без видеокарты, и в виртуальной машине, и в системе без единого шрифта. Если окно открыть не удалось, он говорит, чего не хватает и какой пакет поставить.",
+          "На Linux адреса, пути и журнал написаны моноширинным шрифтом вашего рабочего стола."
+        ]
+      },
+      {
+        "title": "Домашний сервер",
+        "items": [
+          "BoltTorrent может работать без окна на компьютере, который всегда включён, например на домашнем сервере. Запустите `bolttorrent-server` на Linux или само приложение с ключом `--server` на любой системе и управляйте загрузками в веб-интерфейсе. Пароль для первого входа появится в консоли. Список торрентов и настройки у сервера свои, а веб-интерфейс открывается только на этом же компьютере, пока вы не откроете его для домашней сети. Настройка по шагам.",
+          "Образ для Docker на домашнем сервере: `ghcr.io/piwqust/bolttorrent`, для x86-64 и 64-битных ARM. Работает от обычного пользователя, занимает около 30 МБ памяти с пустым списком и 130 МБ с 1000 торрентов, а при остановке успевает сохранить список за десять секунд, которые даёт Docker. Есть и второй пример, где весь трафик идёт через VPN.",
+          "На встроенной странице веб-интерфейса в «Настройках» можно сменить имя пользователя и пароль для входа. На новом сервере туда ведёт кнопка «Задать пароль», а сама страница открывается на языке вашего браузера."
+        ]
+      },
+      {
+        "title": "Веб-интерфейс",
+        "items": [
+          "У страницы веб-интерфейса новый вид, как у самой программы. Первой открывается Классика: таблица, фильтры слева, подробности снизу. Табло с крупными цифрами включается одной кнопкой. Цвета берутся из темы, которую вы выбрали в BoltTorrent.",
+          "Страница веб-интерфейса удобна и на телефоне: список помещается на экран, главные кнопки под большим пальцем, а если подержать торрент, можно выбрать несколько.",
+          "На странице веб-интерфейса паузу и изменённую настройку можно сразу отменить, в списке работают поиск и клавиатура, а тысячи торрентов прокручиваются плавно."
+        ]
+      },
+      {
+        "title": "Загрузка и пиры",
+        "items": [
+          "Если пир что-то вам отдал или у вас взял, а потом отвалился, BoltTorrent сам подключится к нему снова: секунд через 10, через минуту, через 5 минут, а дальше всё реже в течение суток. Ждать, пока его снова назовёт трекер, не нужно. Это работает и на раздаче, а больше всего помогает там, где пиров мало.",
+          "После паузы и после перезапуска BoltTorrent раздача сразу подключается к пирам, с которыми уже обменивалась, не дожидаясь трекеров. Их адреса хранятся у вас на компьютере, в отдельном файле, неделю. В анонимном режиме не хранится ничего. Если включить или выключить VPN, сменить адаптер или прокси, они забываются: пир, который знал ваш прежний адрес, не узнает из такого звонка новый.",
+          "На вкладке «Пиры», среди всех известных, у такого пира написано «Подключится снова через 40 с». В «Настройки → Сеть → Пиры» задаётся, скольких пиров помнит раздача: сначала это 50, а 0 выключает всё это целиком.",
+          "Если загрузке достаётся меньше её доли, она сама ищет ещё пиров. Когда предел 15 МБ/с и качаются пять раздач, доля каждой 3 МБ/с; если предела нет, считается лучшая скорость за неделю. Загрузка пробует уже известных пиров и спрашивает DHT, а трекеры не раньше, чем те разрешают. Если поиск ничего не дал, следующий будет позже, вплоть до 15 минут. В журнале раздачи это видно, а выключается это в «Настройки → Сеть».",
+          "В папке раздачи могут лежать только выбранные файлы. Укажите в **Настройках → Загрузки** папку для частей невыбранных файлов: то, что от них приходится качать, ляжет туда, и это несколько мегабайт, а не файлы размером с настоящие. Остатки таких файлов из ваших папок тоже переедут туда. Если выбрать файл позже, второй раз ничего не скачается. Если папка пропадёт, BoltTorrent скажет об этом один раз на все раздачи, а ваши файлы раздаются дальше."
+        ]
+      },
+      {
+        "title": "Добавление",
+        "items": [
+          "Категория стоит в окне добавления первой строкой и всегда на виду, а папка под ней меняется вслед. Раньше её приходилось искать в остальных параметрах, ниже папки, которую она меняет. Так же и когда торрентов несколько.",
+          "Щёлкните по файлу `.torrent` или magnet-ссылке, когда BoltTorrent в трее, и откроется только маленькое окно, а не вся программа: торрент, его файлы и папка, посреди того экрана, где указатель. После «Скачать», «Отмена» или Esc BoltTorrent так и остаётся в трее. Если тем временем щёлкнуть по другим ссылкам, они попадут в то же окно. Оно такой высоты, какая нужна, а для длинного списка файлов его можно растянуть. То же окно открывает «Добавить торрент…» в меню трея.",
+          "Если окно добавления у вас выключено, ссылка, по которой вы щёлкнули, пока BoltTorrent в трее, добавится без всяких окон, и об этом скажет уведомление. Оно же скажет, если что-то не вышло уже после того, как окно закрылось."
+        ]
+      },
+      {
+        "title": "Классика",
+        "items": [
+          "Вкладка «Трекеры» в «Классике» стала таблицей: сиды и пиры, о которых сообщает каждый трекер, стоят в своих колонках, а щелчок по названию колонки сортирует по ней.",
+          "Если трекер отвечает, но не говорит, сколько сидов и пиров, так и написано: «не сообщает», и рядом, сколько пиров он прислал. Если эти числа трекер отдаёт только по отдельному запросу, BoltTorrent спрашивает их сразу после обычного.",
+          "В графике скорости внизу боковой панели «Классики» у каждого направления своя половина: приём идёт вверх, отдача вниз. У каждой своя шкала, рядом написаны скорость сейчас и пик, и быстрая отдача больше не закрывает приём.",
+          "Этот график показывает среднее примерно за 5 секунд и не скачет каждую секунду, а ограничение скорости видно пунктиром. Наведите указатель, и он покажет время и обе скорости. Правый щелчок переключает его на 30 минут или сутки, верхний край можно перетащить. Вкладка «Скорость» рисует все раздачи так же.",
+          "Готовые скорости в меню скорости теперь ваши. «Изменить скорости…» внизу меню добавляет, меняет и убирает их, отдельно для приёма и для отдачи, и возвращает обычные. У пределов одной раздачи свой список. Пишите скорость с единицей, например 750 КБ/с или 40 МБ/с, на своё место в меню она встанет сама. Списки переезжают вместе с настройками, если сохранить их в файл.",
+          "«Другая…» в тех же меню задаёт предел, который вы впишете один раз, в список он не попадёт. А у полей скорости в окне «Категория, метки, пределы» появилась стрелка с готовыми скоростями."
+        ]
+      },
+      {
+        "title": "Быстрее и легче",
+        "items": [
+          "После запуска длинный список снова раздаётся меньше чем через минуту. Короткую проверку проходило не больше трёх раздач в секунду, и последняя из 3000 ждала своей очереди четверть часа.",
+          "При запуске каждый диск открывает свои раздачи сам. Занятый или медленный диск больше не задерживает раздачи на остальных, и окно не замирает, пока программа ищет папки всего списка.",
+          "Длинный список при запуске больше не ждёт проверок. Пока открываются раздачи какого-то диска, полная проверка на нём не начинается, если вы не попросили о ней сами.",
+          "Когда раздач тысячи, на то, что BoltTorrent каждую секунду считает по всему списку, прежде всего на пиров и их куски, уходит лишь малая часть прежнего времени процессора. Ваши команды этого подсчёта больше не ждут.",
+          "Когда раздач тысячи, на Windows каждое шифрованное подключение от чужого пира отнимало до полусекунды процессора, и при множестве пиров постоянно были заняты несколько ядер. Теперь оно почти ничего не стоит, сколько бы раздач ни было.",
+          "Тысячи раздач, которые просто ждут, тратят втрое меньше времени процессора и на четверть с лишним меньше памяти.",
+          "В «Табло» список из тысяч раздач прокручивается легче: сортировка, фильтры и подсчёты делаются, когда в списке что-то меняется, а не заново на каждый шаг колёсика.",
+          "На Windows BoltTorrent, пока ничего не происходит, тратит втрое меньше времени процессора, а в трее почти не тратит его. Длинный список, который просто ждёт, когда к нему придут, тоже обходится дешевле, на любой системе.",
+          "Проверка файлов на Windows тратит заметно меньше времени процессора, а на быстром диске и заканчивается раньше.",
+          "При проверке кусок читается по мегабайту за раз, а не мелкими частями. Жёсткому диску, с которого одновременно читают и другие, от этого легче, особенно когда куски проверяются прямо перед отдачей.",
+          "Установщик для Windows на четверть меньше, и на диске BoltTorrent тоже занимает на четверть меньше."
+        ]
+      },
+      {
+        "title": "Исправлено",
+        "items": [
+          "Загрузка больше не ползёт, пока остальные торренты много отдают. Скачанное ждало диска в одной очереди со всем, что читается для отдачи. С настройкой «Раздавать сразу, проверяя кусок при первой отдаче» или после «Отметить завершённой…» загрузка с десятков сидов могла идти медленнее 1 МБ/с. Теперь скачанное записывается, не дожидаясь отдачи, а торренты, которые вы в это время добавляете, открываются сразу.",
+          "Строка, которая объясняет, почему загрузка идёт медленно, называет диск, только когда скачанное ждёт записи. То, что диска ждёт отдача, теперь не считается причиной.",
+          "Если файла, который вы не выбирали, нет на диске или он обрезан, торрент больше не проверяется из-за него целиком: под сомнением только куски, общие с вашими файлами. Торрент считается скачанным и раздаётся без них. Когда эти куски у кого-то найдутся, они докачаются, и поверх ваших файлов ничего не запишется. Если при проверке файлов не по чему понять, цела ли ваша часть такого куска, журнал торрента так и скажет, а кусок скачается заново.",
+          "Торренты, перенесённые из qBittorrent, берут то, что он держит в папках `.unwanted`: эти куски не качаются заново, а в самих папках ничего не переносится и не удаляется. Перенесённые раньше торренты просматриваются один раз, при следующем запуске. Вторая копия, которую успел сделать BoltTorrent, удаляется, если в `.unwanted` есть всё то же самое.",
+          "«Отметить завершённой…» помогает торренту, который застрял на 99 % из-за файла, который вы не выбирали и которого уже нет. И она больше не забывает куски, общие у ваших файлов с невыбранными. Версия 2.7 забывала их и качала заново, хотя они лежали на диске.",
+          "Кусок, который ваш файл делит с невыбранным, сначала ищется на диске, и только потом его просят у пиров. Торрент, который после «Отметить завершённой…» в 2.7 стоит на 99 %, станет скачанным без загрузки. BoltTorrent читает только такие куски, по одному, когда весь список уже загружен.",
+          "«Добавлять трекеры из списка по ссылке» включается и без адреса: его можно вписать потом. Раньше переключатель отказывал, а поле не давало печатать, пока он выключен.",
+          "«?» у «Сразу занимать место под файлы целиком» объясняет, почему на жёстком диске большая загрузка поначалу может замирать.",
+          "Когда поиск в настройках ничего не находит, он предлагает, что ещё набрать. На португальском, венгерском и китайском он не понимал своих же примеров, теперь понимает.",
+          "Через VPN и по линиям, где пакеты меньше обычных, соединение uTP обрывалось после первых же пакетов. Теперь оно работает.",
+          "Первый выбор VPN для раздачи больше не считается возвращением адаптера, и награда «Феникс» за него не выдаётся.",
+          "Файл, который качался по ссылке, мог оказаться обрезанным, если убрать его из списка и сразу вернуть, а от удалённого в папке мог остаться кусок. Больше ни того, ни другого не бывает."
+        ]
+      }
+    ]
+  },
+  {
     "version": "2.7.0",
     "date": "2026-12-23",
     "tagline": [
@@ -850,260 +1169,7 @@
         }
       }
     ],
-    "en": [
-      {
-        "title": "Fixed",
-        "items": [
-          "On Windows uTP no longer stops until the next start when one peer goes away or sends too large a packet.",
-          "Libraries with published security problems are replaced with fixed versions: `serde_json` 1.0.157, `url` 2.5.9 and `ringbuf` 0.5.2. Withdrawn versions of `serde` and `pin-project-lite` are gone too."
-        ]
-      }
-    ],
-    "ru": [
-      {
-        "title": "Исправлено",
-        "items": [
-          "В Windows протокол uTP больше не отключается до перезапуска, когда один пир пропал или прислал слишком большой пакет.",
-          "Библиотеки, в которых нашли уязвимости, заменены на исправленные версии: `serde_json` 1.0.157, `url` 2.5.9 и `ringbuf` 0.5.2. Отозванных версий `serde` и `pin-project-lite` тоже больше нет."
-        ]
-      }
-    ]
-  },
-  {
-    "version": "2.4.0",
-    "date": "2026-12-19",
-    "tagline": [
-      "Torrents that grow",
-      "Раздачи растут"
-    ],
-    "cover": {
-      "file": "cover.png",
-      "size": 91721,
-      "sha256": "1f310730be63a9c30ac8076827520fde17368a293436008c00394ee09a573944",
-      "width": 1600,
-      "height": 533
-    },
-    "highlights": [
-      {
-        "en": {
-          "title": "Sent and received, apart",
-          "text": "One switch changes all of Statistics and the CSV. Today is there too, by the hour."
-        },
-        "ru": {
-          "title": "Отдано и скачано отдельно",
-          "text": "Один переключатель меняет всю «Статистику» и выгрузку в CSV. Сегодняшний день показан по часам."
-        },
-        "picture": {
-          "file": "stats.webp",
-          "size": 238400,
-          "sha256": "0d89110d724a05d290b58340b859ba5cb9113d8bb153b7e4ce290ae10917ba13",
-          "width": 1000,
-          "height": 667
-        }
-      },
-      {
-        "en": {
-          "title": "A month of speed",
-          "text": "Press the time on the tile: from 30 minutes to a month. The history survives a restart."
-        },
-        "ru": {
-          "title": "Скорость за месяц",
-          "text": "Нажмите на время в плитке и выберите от 30 минут до месяца. После перезапуска график остаётся."
-        },
-        "picture": {
-          "file": "chart.webp",
-          "size": 262626,
-          "sha256": "f35538ad028b7c650e17ba620082a29cc78407c1b4868fc8ceedb52d76cd4f62",
-          "width": 1000,
-          "height": 667
-        }
-      },
-      {
-        "en": {
-          "title": "A new table",
-          "text": "Groups by state with totals, a chart of the last 24 hours, columns of your own. The switch is over the list."
-        },
-        "ru": {
-          "title": "Новая таблица",
-          "text": "Группы по состоянию с итогами, график за сутки и столбцы на ваш выбор."
-        },
-        "picture": {
-          "file": "table.png",
-          "size": 43845,
-          "sha256": "78609399427d383cbe7a4c8c648c784e2ace8a3764e9bd607159398a12354fbf",
-          "width": 1000,
-          "height": 667
-        }
-      },
-      {
-        "en": {
-          "title": "Torrents grow with their copies",
-          "text": "Sprout, Tree, Grove, Forest, Taiga. The details show how much is left to the next milestone."
-        },
-        "ru": {
-          "title": "Торренты растут вместе с копиями",
-          "text": "Росток, Дерево, Роща, Лес, Тайга. В подробностях видно, сколько осталось до следующей ступени."
-        },
-        "picture": {
-          "file": "road.png",
-          "size": 12077,
-          "sha256": "7be6203b363b0909d6a4366d2a4ff6d4cb2157c92f13f5ec75ce27759ce2f6a5",
-          "width": 1000,
-          "height": 667
-        }
-      },
-      {
-        "en": {
-          "title": "24 new awards",
-          "text": "64 in all. 14 of the new ones are secret and give only a hint."
-        },
-        "ru": {
-          "title": "24 новые награды",
-          "text": "Всего их теперь 64. 14 новых секретные, о них есть только намёк."
-        },
-        "picture": {
-          "file": "awards.webp",
-          "size": 1211310,
-          "sha256": "e4bc4116f2e5a78bd8350c8c851d213dbc8c432e42c3e6c99ec4a7837474c267",
-          "width": 800,
-          "height": 533
-        }
-      },
-      {
-        "en": {
-          "title": "At home on a Mac",
-          "text": "The system's font and sizes, one bar on top instead of two."
-        },
-        "ru": {
-          "title": "На Маке как дома",
-          "text": "Системный шрифт и размеры, одна полоса сверху вместо двух."
-        },
-        "picture": {
-          "file": "mac.png",
-          "size": 42219,
-          "sha256": "9c3534123ebfe35c8f60f642d59b3ca4ac71ee4c2cbc7eff218403b497a9530a",
-          "width": 1000,
-          "height": 667
-        }
-      }
-    ],
-    "en": [
-      {
-        "title": "New",
-        "items": [
-          "Statistics can show only what you sent or only what you received: one switch changes the whole page and the CSV. There is a new Today by the hour, and a running total beside the period before.",
-          "The speed chart can show 30 minutes, 3 or 12 hours, a day, a week or a month: press the time on the tile. The history survives a restart. A torrent's details show its upload over a week and a month.",
-          "The table is new: torrents grouped by state with totals, progress and copies as bars, a chart of the last 24 hours, and columns you can choose, move and resize.",
-          "Copy milestones no longer end at 50×. A torrent grows from Sprout to Tree, Grove, Forest and Taiga, and its details show what comes next and roughly when.",
-          "24 new awards, 14 of them secret, each with its own animated trophy. Secrets now give a hint. The awards window and the trophies are much larger, and a trophy no longer blinks when its animation ends.",
-          "Refreshed the artwork and animations for all 64 awards. Medals, cups and magnets are easier to tell apart by tier.",
-          "What is wrong can be hidden: each line of \"What to fix\" has \"Hide\", and hidden ones can be brought back."
-        ]
-      },
-      {
-        "title": "Easier",
-        "items": [
-          "Settings take nearly the whole window and are easier to read: larger text and more room between the groups. \"On this page\" on the right shows where you are and takes you to a group. In Appearance the preview stands there.",
-          "Tabs of the title bar can be dragged into another order again.",
-          "Nothing you pick gets a frame round it any more: it lies on a stronger ground.",
-          "The menu of a torrent is shorter: queue, copying and rare commands are one press further. If the details are open already, it offers them in a window of their own.",
-          "The Pause button shows the speed it stops. The rocket opens speed limits and tells in amber what holds the speed.",
-          "A magnet link can be downloaded without waiting for its file list.",
-          "Ctrl+P finds settings and opens them in place.",
-          "\"Create .torrent\" asks only for what is needed, and a torrent without trackers is no longer private by default. The add dialog also leads to sharing your own files.",
-          "The details and the rows no longer repeat themselves, and the status bar shows the free space on the disk."
-        ]
-      },
-      {
-        "title": "On a Mac",
-        "items": [
-          "On a Mac the window has the system's own font and sizes, with one bar on top instead of two."
-        ]
-      }
-    ],
-    "ru": [
-      {
-        "title": "Новое",
-        "items": [
-          "Статистику можно смотреть отдельно по отдаче или по загрузке: один переключатель меняет всю страницу и CSV. Появились период «Сегодня» по часам и график нарастающим итогом рядом с прошлым периодом.",
-          "График скорости показывает 30 минут, 3 или 12 часов, сутки, неделю или месяц: нажмите на время в плитке. История сохраняется после перезапуска. В подробностях раздачи видна отдача за неделю и за месяц.",
-          "Новая таблица: торренты сгруппированы по состоянию, с итогами; готовность и копии показаны полосками, есть график за сутки, а колонки можно выбирать, двигать и менять по ширине.",
-          "Вехи копий больше не кончаются на 50×. Раздача растёт: Росток, Дерево, Роща, Лес, Тайга, а в подробностях видно, что дальше и примерно когда.",
-          "24 новые награды, из них 14 секретных, у каждой свой анимированный трофей. У секретных появились подсказки. Окно наград и трофеи стали намного больше, а трофей больше не моргает в конце анимации.",
-          "Обновили рисунки и анимации всех 64 наград. Медали, кубки и магниты разных уровней теперь легче различить.",
-          "Неполадки можно скрывать: у каждой строки в «Что починить» есть «Скрыть», а скрытые можно вернуть."
-        ]
-      },
-      {
-        "title": "Удобнее",
-        "items": [
-          "Настройки занимают почти всё окно и стали просторнее: крупнее текст, больше воздуха между группами. Справа список «На этой странице» показывает, где вы, и ведёт к нужной группе. В «Оформлении» там стоит превью.",
-          "Вкладки в заголовке снова можно менять местами перетаскиванием.",
-          "Вокруг выбранного больше нет рамок: оно лежит на более заметном фоне.",
-          "Меню раздачи стало короче: очередь, копирование и редкие команды — на одно нажатие дальше. Если подробности уже открыты, меню предлагает их в отдельном окне.",
-          "Кнопка «Пауза» показывает скорость, которую остановит. Ракета открывает пределы скорости и жёлтым показывает, что её держит.",
-          "Magnet-ссылку можно скачать, не дожидаясь списка файлов.",
-          "Ctrl+P находит настройки и открывает их на нужном месте.",
-          "«Создать .torrent» спрашивает только нужное; без трекеров раздача больше не закрытая сама по себе. Из окна добавления можно раздать свои файлы.",
-          "Подробности и строки больше не повторяют одно и то же, а в строке состояния видно свободное место на диске."
-        ]
-      },
-      {
-        "title": "На Маке",
-        "items": [
-          "На Маке окно набрано системным шрифтом и в системных размерах, сверху одна полоса вместо двух."
-        ]
-      }
-    ]
-  },
-  {
-    "version": "2.3.0",
-    "date": "2026-12-17",
-    "tagline": [
-      "",
-      ""
-    ],
-    "cover": null,
-    "highlights": [],
-    "en": [
-      {
-        "title": "",
-        "items": [
-          "BoltTorrent no longer takes about two processor cores while it seeds or waits, as 2.2.0 did.",
-          "BoltTorrent runs on a Mac too: macOS 13 or later, Apple silicon and Intel, with the menu bar, the Dock and shortcuts with ⌘.",
-          "Downloads and seeds stand in one list. Two tabs, as before, are a choice in **Settings → Layout** while seeding through a VPN is on.",
-          "Seeding through a VPN (Air) is turned on in **Settings → Network**. Until then nothing in the window speaks of it. If you have used it, it stays on with everything as it was.",
-          "\"Intake\" is no more: its tab is called \"Downloads\", and its network is simply the regular one. Your torrents, folders and settings stay.",
-          "A torrent you have just created can be seeded at once on the regular network, from where its files are.",
-          "Without seeding through a VPN, Statistics show what was sent and received, without a split by network.",
-          "Classic is rebuilt. Torrents can be shown in groups: by status, category, tracker, folder or day added, and a group folds with a click.",
-          "Classic has many more columns, and the table can scroll sideways instead of hiding them. The sorting, the columns and the groups are kept.",
-          "In Classic, categories and tags are made, renamed and removed right in the sidebar; drag torrents onto one to file them. The sidebar also filters by tag, by folder, and by active or stalled torrents.",
-          "The search understands conditions in both looks: `size:>1gb`, `ratio:<1`, `added:<7d`, `tag:linux`, and a minus before a word to exclude it. In Classic the button in the search box lists them.",
-          "Select several torrents in Classic, and the panel below sums them up, with buttons for all of them.",
-          "The buttons of Classic's toolbar are yours to choose: right-click the toolbar. What a double click does is a choice too, for downloads and for finished torrents apart."
-        ]
-      }
-    ],
-    "ru": [
-      {
-        "title": "",
-        "items": [
-          "BoltTorrent больше не занимает около двух ядер процессора, пока раздаёт или ждёт, как это делала 2.2.0.",
-          "BoltTorrent работает и на Маке: macOS 13 и новее, Apple silicon и Intel, со строкой меню, Dock и сочетаниями с ⌘.",
-          "Загрузки и раздачи стоят в одном списке. Две вкладки, как раньше, можно вернуть в разделе **Настройки → Раскладка**, пока включена раздача через VPN.",
-          "Раздача через VPN («Эфир») включается в разделе **Настройки → Сеть**. До этого окно о ней не упоминает. Если вы ей уже пользовались, она останется включённой, и всё будет как было.",
-          "«Приёмной» больше нет: её вкладка называется «Загрузки», а её сеть — просто обычная. Торренты, папки и настройки остаются на месте.",
-          "Только что созданный торрент можно сразу раздавать через обычную сеть прямо оттуда, где лежат файлы.",
-          "Без раздачи через VPN статистика показывает отданное и скачанное, не разделяя их по сетям.",
-          "«Классика» переделана. Раздачи можно собрать в группы: по статусу, категории, трекеру, папке или дню добавления; щелчок сворачивает группу.",
-          "В «Классике» намного больше колонок, а таблица умеет прокручиваться вбок, а не прятать их. Сортировка, колонки и группы запоминаются.",
-          "Категории и метки в «Классике» создаются, переименовываются и удаляются прямо в боковой панели, а раздачи туда можно перетащить. Там же фильтры по меткам, папкам, активным и простаивающим раздачам.",
-          "Поиск в обоих видах понимает условия: `размер:>1гб`, `рейтинг:<1`, `добавлен:<7д`, `метка:linux`; минус перед словом исключает его. В «Классике» их список открывает кнопка в поле поиска.",
-          "Если в «Классике» выбрать несколько раздач, панель снизу покажет сводку по ним и кнопки сразу для всех.",
-          "Кнопки на панели «Классики» выбираете вы: щёлкните по ней правой кнопкой. Действие двойного щелчка тоже настраивается, отдельно для загрузок и для скачанного."
-        ]
-      }
-    ]
+    "en": [],
+    "ru": []
   }
 ]
