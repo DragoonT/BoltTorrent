@@ -42,7 +42,7 @@ impl Shared {
             Kind::Intake => self.unloaded(),
             Kind::Air => HashSet::new(),
         };
-        let (pause, resume, superseed) = {
+        let decided = {
             // Taken before the store: downloads whose files are being moved right now.
             let moving: HashSet<String> = self.moving.lock().keys().cloned().collect();
             let mut store = self.store.lock();
@@ -121,38 +121,18 @@ impl Shared {
                     // failed, the files were being moved, the program stopped first): again.
                     crate::share::retry_removal(&mut watch, seed, selected_bytes, &settings, now);
                 }
-                if !held && seed.finished_unix.is_some() {
-                    let limits = crate::share::resolve(seed, &settings);
-                    if let Some(hit) = crate::share::reached(seed, selected_bytes, &limits) {
-                        use crate::share::ShareAction;
-                        let text = match limits.action {
-                            ShareAction::SuperSeed if seed.super_seeding => None,
-                            ShareAction::SuperSeed => {
-                                seed.super_seeding = true;
-                                superseed.push(seed.info_hash.clone());
-                                changed = true;
-                                Some(format!("{} · super seeding on", hit.text()))
-                            }
-                            action => {
-                                seed.set_pause_reason(Some(PauseReason::Ratio));
-                                stopped = true;
-                                let files = action == ShareAction::RemoveWithFiles;
-                                if action != ShareAction::Stop {
-                                    watch.queue_removal(&seed.info_hash, files, now);
-                                }
-                                Some(match action {
-                                    ShareAction::Remove => format!("{} · removing", hit.text()),
-                                    ShareAction::RemoveWithFiles => {
-                                        format!("{} · removing with files", hit.text())
-                                    }
-                                    _ => hit.text().to_owned(),
-                                })
-                            }
-                        };
-                        if let Some(text) = text {
-                            telemetry.record_event(EventKind::RatioReached, Some(seed), &text);
-                        }
+                if !held
+                    && seed.finished_unix.is_some()
+                    && let Some((text, stops)) =
+                        reach_limit(seed, selected_bytes, &settings, &mut watch, now)
+                {
+                    if stops {
+                        stopped = true;
+                    } else {
+                        superseed.push(seed.info_hash.clone());
+                        changed = true;
                     }
+                    telemetry.record_event(EventKind::RatioReached, Some(seed), &text);
                 }
                 if seed.kind == Kind::Intake && !held && !stopped {
                     // Until this session has looked at the pieces (new session, recheck), the
@@ -210,63 +190,75 @@ impl Shared {
                 let holders = holders.iter().map(String::as_str);
                 self.rotation.lock().ranks.settle(holders, now);
             }
-            (pause, resume, superseed)
+            Decided { pause, resume, superseed }
         };
+        if let Some(session) = session {
+            self.carry_out(kind, session, decided, max_checking).await;
+        }
+        changed
+    }
+
+    /// Stops and starts in the session what `reconcile` decided.
+    async fn carry_out(
+        &self,
+        kind: Kind,
+        session: &Arc<Session>,
+        decided: Decided,
+        max_checking: usize,
+    ) {
+        let Decided { pause, resume, superseed } = decided;
         for hash in superseed {
-            if let Some(handle) = torrent_handle(session, &hash) {
+            if let Some(handle) = torrent_handle(Some(session), &hash) {
                 handle.set_super_seeding(true);
             }
         }
-        if let Some(session) = session {
-            for (seed, handle) in pause {
-                if let Err(e) = asked::pause_handle(session, &handle).await {
-                    self.record_fault(&seed, e.context("Could not pause torrent"));
-                }
-            }
-            let mut resume = self.queue_checks(kind, session, resume, max_checking);
-            // Issue #50: what the user has just started goes first. While another command waits,
-            // one more is started and the others are left to the next look, a second later: on a
-            // busy disk each takes long.
-            let wanted = |seed: &Seed| self.asked.is(&seed.info_hash, Asked::Start);
-            resume.sort_by_key(|(seed, _)| !wanted(seed));
-            let mut one_more = true;
-            for (seed, handle) in resume {
-                if self.asked.is(&seed.info_hash, Asked::Pause) {
-                    continue;
-                }
-                if self.asked.somebody_waits()
-                    && !wanted(&seed)
-                    && matches!(handle.stats().state, TorrentStatsState::Paused)
-                    && !std::mem::take(&mut one_more)
-                {
-                    continue;
-                }
-                // One waiting for its check was looked at as it came into the session; it may have
-                // waited for long when the user starts it.
-                if kind == Kind::Intake
-                    && seed.finished_unix.is_some()
-                    && (matches!(handle.stats().state, TorrentStatsState::Paused)
-                        || self.check_first.lock().contains(&seed.info_hash))
-                    && let Ok(meta) = self.metainfo(&seed.info_hash)
-                    && let Err(e) = paths::ensure_files_in_place(&seed, &meta)
-                {
-                    self.record_fault(&seed, e);
-                    continue;
-                }
-                if matches!(handle.stats().state, TorrentStatsState::Initializing { .. }) {
-                    self.telemetry
-                        .lock()
-                        .observed
-                        .entry(seed.info_hash.clone())
-                        .or_default()
-                        .checking = true;
-                }
-                if let Err(e) = session.unpause(&handle).await {
-                    self.record_fault(&seed, e.context("Could not start torrent"));
-                }
+        for (seed, handle) in pause {
+            if let Err(e) = asked::pause_handle(session, &handle).await {
+                self.record_fault(&seed, e.context("Could not pause torrent"));
             }
         }
-        changed
+        let mut resume = self.queue_checks(kind, session, resume, max_checking);
+        // Issue #50: what the user has just started goes first. While another command waits,
+        // one more is started and the others are left to the next look, a second later: on a
+        // busy disk each takes long.
+        let wanted = |seed: &Seed| self.asked.is(&seed.info_hash, Asked::Start);
+        resume.sort_by_key(|(seed, _)| !wanted(seed));
+        let mut one_more = true;
+        for (seed, handle) in resume {
+            if self.asked.is(&seed.info_hash, Asked::Pause) {
+                continue;
+            }
+            if self.asked.somebody_waits()
+                && !wanted(&seed)
+                && matches!(handle.stats().state, TorrentStatsState::Paused)
+                && !std::mem::take(&mut one_more)
+            {
+                continue;
+            }
+            // One waiting for its check was looked at as it came into the session; it may have
+            // waited for long when the user starts it.
+            if kind == Kind::Intake
+                && seed.finished_unix.is_some()
+                && (matches!(handle.stats().state, TorrentStatsState::Paused)
+                    || self.check_first.lock().contains(&seed.info_hash))
+                && let Ok(meta) = self.metainfo(&seed.info_hash)
+                && let Err(e) = paths::ensure_files_in_place(&seed, &meta)
+            {
+                self.record_fault(&seed, e);
+                continue;
+            }
+            if matches!(handle.stats().state, TorrentStatsState::Initializing { .. }) {
+                self.telemetry
+                    .lock()
+                    .observed
+                    .entry(seed.info_hash.clone())
+                    .or_default()
+                    .checking = true;
+            }
+            if let Err(e) = session.unpause(&handle).await {
+                self.record_fault(&seed, e.context("Could not start torrent"));
+            }
+        }
     }
 
     async fn set_disk_guard_paused(
@@ -390,6 +382,46 @@ impl Shared {
         }
         done
     }
+}
+
+/// What a look at the queue decided, for the session to carry out.
+struct Decided {
+    pause: Vec<(Seed, Arc<ManagedTorrent>)>,
+    resume: Vec<(Seed, Arc<ManagedTorrent>)>,
+    /// These seed on past their limit, super seeding.
+    superseed: Vec<String>,
+}
+
+/// What is done to a finished torrent that has reached a share limit: a word on it for its event,
+/// and whether it stops (else it seeds on, super seeding).
+fn reach_limit(
+    seed: &mut Seed,
+    selected_bytes: u64,
+    settings: &EngineSettings,
+    watch: &mut crate::share::Watch,
+    now: Instant,
+) -> Option<(String, bool)> {
+    use crate::share::ShareAction;
+    let limits = crate::share::resolve(seed, settings);
+    let hit = crate::share::reached(seed, selected_bytes, &limits)?;
+    if limits.action == ShareAction::SuperSeed {
+        if seed.super_seeding {
+            return None;
+        }
+        seed.super_seeding = true;
+        return Some((format!("{} · super seeding on", hit.text()), false));
+    }
+    seed.set_pause_reason(Some(PauseReason::Ratio));
+    let with_files = limits.action == ShareAction::RemoveWithFiles;
+    if limits.action != ShareAction::Stop {
+        watch.queue_removal(&seed.info_hash, with_files, now);
+    }
+    let text = match limits.action {
+        ShareAction::Remove => format!("{} · removing", hit.text()),
+        ShareAction::RemoveWithFiles => format!("{} · removing with files", hit.text()),
+        _ => hit.text().to_owned(),
+    };
+    Some((text, true))
 }
 
 /// (upload, download) bytes per second of a live torrent; None when it is not live.
