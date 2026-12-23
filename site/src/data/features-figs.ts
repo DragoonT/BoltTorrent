@@ -74,6 +74,7 @@ export const lines: Record<string, Line> = {
 
   'Your list comes over from qBittorrent in one go': { more: 'import migrate move switch', to: { href: '/from-qbittorrent/', t: 'From qBittorrent' } },
   'Web UI and WebAPI v2 compatible with qBittorrent, with HTTPS and login': { see: [['access', '.sg-rows > :nth-child(2)']], more: 'browser remote password' },
+  'A Web UI with the program’s two looks, at home on a phone too': { more: 'browser mobile remote tablo classic' },
   'Works with VueTorrent, Sonarr, Radarr, Prowlarr and phone apps': { see: [['access', '.sg-group:first-child > .sg-gh, .sg-group:first-child > .sg-about']], more: 'lidarr arr android ios mobile' },
   'A remote qBittorrent on a server, a NAS or a seedbox on a page of its own': { see: [['remote', '.rq-name, .rq-at']], more: 'connect' },
   'Run a program when a torrent is added or finishes': { more: 'script command hook' },

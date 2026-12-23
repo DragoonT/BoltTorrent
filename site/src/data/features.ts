@@ -53,6 +53,7 @@ export const groups: Group[] = [
   { id: 'others', t: 'With other programs', items: [
     'Your list comes over from qBittorrent in one go',
     'Web UI and WebAPI v2 compatible with qBittorrent, with HTTPS and login',
+    'A Web UI with the program’s two looks, at home on a phone too',
     'Works with VueTorrent, Sonarr, Radarr, Prowlarr and phone apps',
     'A remote qBittorrent on a server, a NAS or a seedbox on a page of its own',
     'Run a program when a torrent is added or finishes',

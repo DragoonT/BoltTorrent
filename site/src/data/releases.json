@@ -1,5 +1,5 @@
 {
- "changes": 284,
+ "changes": 287,
  "versions": [
   {
    "v": "2.1.0",
@@ -869,6 +869,14 @@
      ]
     },
     {
+     "t": "The Web UI",
+     "items": [
+      "The Web UI’s page has a new look, that of the program itself. Classic, a table with the filters at the left and the details below, opens first; Tablo, with large numbers, is one button away. The colours are the theme you chose in BoltTorrent.",
+      "The Web UI’s page is made for a phone too: the list fits the screen, the main buttons are under the thumb, and holding a torrent selects several.",
+      "In the Web UI’s page a pause and a changed setting can be undone at once, a search and the keyboard work in the list, and thousands of torrents scroll smoothly."
+     ]
+    },
+    {
      "t": "Downloading and peers",
      "items": [
       "A peer that gave you something or took something from you and then dropped off is called back by BoltTorrent itself: after about 10 seconds, a minute, 5 minutes, then more and more rarely for a day. No tracker has to name it again. It works while seeding too, and helps most when a torrent has few peers.",
@@ -931,7 +939,7 @@
      ]
     }
    ],
-   "changes": 55,
+   "changes": 58,
    "fixed": 12,
    "story": {
     "title": "At home everywhere",
