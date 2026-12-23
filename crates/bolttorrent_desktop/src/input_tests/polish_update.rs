@@ -8,7 +8,7 @@ use gpui_kit::TestAppContext;
 use super::{Win, open, open_on};
 use crate::{
     api::{
-        BackendEvent, UpdateFault, UpdateMode, UpdatePhase, UpdatePlace, UpdateView,
+        BackendEvent, Package, UpdateFault, UpdateMode, UpdatePhase, UpdatePlace, UpdateView,
         demo::{DemoBackend, DemoOptions},
     },
     model::StartOptions,
@@ -72,6 +72,7 @@ fn the_pill_lights_up_and_opens_the_news(cx: &mut TestAppContext) {
         (UpdatePlace::Installed, UpdatePhase::Ready, Some(UpdateFault::NotAllowed)),
         (UpdatePlace::Installed, UpdatePhase::Installing, None),
         (UpdatePlace::Portable, UpdatePhase::Found, None),
+        (UpdatePlace::Package(Package::Deb), UpdatePhase::Found, None),
         (UpdatePlace::NoRight, UpdatePhase::Found, None),
     ];
     for look in [Look::Tablo, Look::Classic] {

@@ -16,7 +16,7 @@ use crate::{
     theme::{self, Palette},
     views::{
         dialogs::{Btn, Size, btn, svg_btn, tip},
-        settings::updates::fault_words,
+        settings::updates::{fault_words, package_words},
         tablo::figures_width,
     },
 };
@@ -230,6 +230,9 @@ impl NewsView {
                 false,
                 vec![by_hand(Btn::Primary)],
             ),
+            _ if let UpdatePlace::Package(from) = v.place => {
+                (package_words(from).into(), false, vec![by_hand(Btn::Primary)])
+            }
             _ => (
                 fault.clone().unwrap_or_else(|| {
                     L(

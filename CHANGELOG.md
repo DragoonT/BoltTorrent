@@ -11,6 +11,11 @@ items into the signed update file. -->
 
 ## Next
 
+### New
+
+- On Linux the AppImage updates itself, as BoltTorrent does on Windows and on a Mac. If a new version does not start, the
+  previous one comes back. A copy from a package tells you about a new version and how to get it.
+
 ### Fixed
 
 - “Add trackers from a list on the web” can be turned on before its address is typed. It used to refuse, and the box took

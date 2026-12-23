@@ -154,7 +154,8 @@ pub const HELP: &str = "bolttorrent: BoltTorrent's window on GPUI + GPUI Kit
   --reach none               nobody has reached Air yet
   --update <state>           how it stands with a new version of BoltTorrent: idle, fresh, checking,
                              found, downloading, ready, installing, updated; plain (ready, no pictures
-                             come); offline, failed, refused; portable, image, image-stuck, no-right
+                             come); offline, failed, refused; portable, package, image,
+                             image-stuck, no-right
   --awards none|one|secrets|all   the demo's awards: none earned, the first one, all but the
                              secrets, every one
   --help                     show this help

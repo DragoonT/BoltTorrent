@@ -34,6 +34,16 @@ pub const MAC_FILES: [(System, &str); 2] = [
 /// `MACOSX_DEPLOYMENT_TARGET` of tools/mac/build.sh.
 pub const MAC_SYSTEM: &str = "13.0";
 
+/// The AppImages: people download the same files.
+pub const LINUX_FILES: [(System, &str); 2] = [
+    (System::Linux, "bolttorrent-linux-x86_64.AppImage"),
+    (System::LinuxArm, "bolttorrent-linux-arm64.AppImage"),
+];
+
+/// The oldest glibc they start with: that of tools/linux/pack/base.Containerfile. `build-packages.sh` checks
+/// that the program asks for no newer one.
+pub const LINUX_GLIBC: &str = "2.28";
+
 const PRODUCT: &str = "bolttorrent";
 /// What is signed starts with this, so a signature made for anything else never fits.
 const CONTEXT: &[u8] = b"bolttorrent-update-v1\n";
@@ -71,6 +81,9 @@ pub struct Manifest {
     /// Releases up to 2.6 have none: there the app on a Mac had to be replaced by hand.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub mac: Option<MacPart>,
+    /// Releases up to 2.7 have none: Linux came with 2.8.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub linux: Option<LinuxPart>,
     /// What is new, for the apps from 2.1 to 2.6: they show a list.
     #[serde(default)]
     pub notes: Notes,
@@ -95,6 +108,15 @@ pub struct MacPart {
     pub x86_64: Pack,
 }
 
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+pub struct LinuxPart {
+    /// The oldest glibc the program starts with: `2.28`.
+    pub glibc: String,
+    pub x86_64: Pack,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub arm64: Option<Pack>,
+}
+
 /// A file of the release and what it must look like.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 pub struct Pack {
@@ -102,6 +124,19 @@ pub struct Pack {
     pub size: u64,
     /// Lower-case hex.
     pub sha256: String,
+}
+
+impl Pack {
+    fn check(&self, end: &str) -> anyhow::Result<()> {
+        // It becomes a part of an address and of a file's name here.
+        let plain = |b: u8| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.');
+        ensure!(
+            self.file.bytes().all(plain) && self.file.ends_with(end) && !self.file.starts_with('.'),
+            "{:?} is no name for a file",
+            self.file
+        );
+        looks_right(&self.file, self.size, &self.sha256)
+    }
 }
 
 /// The computer an update is for.
@@ -112,16 +147,19 @@ pub enum System {
     /// Apple silicon gets the native one.
     MacArm,
     MacIntel,
-    /// Nothing is released for it.
-    Other,
+    /// By the program's own processor: x86-64, or 64-bit ARM.
+    Linux,
+    LinuxArm,
 }
 
 impl System {
     pub fn here() -> Self {
         #[cfg(target_os = "macos")]
         return if super::mac::apple_silicon() { System::MacArm } else { System::MacIntel };
-        #[cfg(not(target_os = "macos"))]
-        if cfg!(windows) { System::Windows } else { System::Other }
+        #[cfg(target_os = "linux")]
+        return if cfg!(target_arch = "aarch64") { System::LinuxArm } else { System::Linux };
+        #[cfg(windows)]
+        System::Windows
     }
 }
 
@@ -179,17 +217,22 @@ impl Manifest {
             published,
             setup,
             mac: None,
+            linux: None,
             notes,
             news: Vec::new(),
         }
     }
 
-    /// The file for `system` at the version `os`. None: this release has nothing for it, or
+    /// The file for `system` at the version `os` (Linux: of glibc). None: this release has nothing for it, or
     /// wants a newer system.
     pub fn pack(&self, system: System, os: (u32, u32)) -> Option<Pack> {
         let mac = |of: fn(&MacPart) -> &Pack| {
             let part = self.mac.as_ref()?;
             (system_version(&part.system)? <= os).then(|| of(part).clone())
+        };
+        let linux = |of: fn(&LinuxPart) -> Option<&Pack>| {
+            let part = self.linux.as_ref()?;
+            of(part).filter(|_| system_version(&part.glibc).is_some_and(|v| v <= os)).cloned()
         };
         match system {
             System::Windows => Some(Pack {
@@ -199,7 +242,8 @@ impl Manifest {
             }),
             System::MacArm => mac(|p| &p.arm64),
             System::MacIntel => mac(|p| &p.x86_64),
-            System::Other => None,
+            System::Linux => linux(|p| Some(&p.x86_64)),
+            System::LinuxArm => linux(|p| p.arm64.as_ref()),
         }
     }
 
@@ -223,14 +267,13 @@ impl Manifest {
         if let Some(mac) = &self.mac {
             ensure!(system_version(&mac.system).is_some(), "its macOS is not a version");
             for p in [&mac.arm64, &mac.x86_64] {
-                // It becomes a part of an address and of a file's name here.
-                let plain = |b: u8| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.');
-                ensure!(
-                    p.file.bytes().all(plain) && p.file.ends_with(".tar.xz") && !p.file.starts_with('.'),
-                    "{:?} is no name for a file",
-                    p.file
-                );
-                looks_right(&p.file, p.size, &p.sha256)?;
+                p.check(".tar.xz")?;
+            }
+        }
+        if let Some(linux) = &self.linux {
+            ensure!(system_version(&linux.glibc).is_some(), "its glibc is not a version");
+            for p in [Some(&linux.x86_64), linux.arm64.as_ref()].into_iter().flatten() {
+                p.check(".AppImage")?;
             }
         }
         self.news.iter().try_for_each(ReleaseNews::check)
@@ -415,6 +458,39 @@ mod tests {
         assert_eq!(Manifest::open(&sealed, &[&public]).unwrap(), m);
     }
 
+    /// 2.7, which does not know of Linux, as it reads the file: its own structs and its own look at them.
+    #[test]
+    fn version_2_7_reads_a_file_with_a_part_for_linux() {
+        #[derive(Deserialize, Debug, PartialEq)]
+        struct Manifest27 {
+            product: String,
+            version: String,
+            #[serde(default)]
+            published: u64,
+            setup: SetupFile,
+            #[serde(default)]
+            mac: Option<MacPart>,
+            #[serde(default)]
+            notes: Notes,
+            #[serde(default)]
+            news: Vec<ReleaseNews>,
+        }
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let mut m = manifest("2.7.0");
+        m.news = news::read(&root, "2.7.0").unwrap();
+        m.notes = Notes::short(m.news.first());
+        (m.mac, m.linux) = (Some(mac("13.0")), Some(linux("2.28")));
+        let (key, public) = new_key().unwrap();
+        let sealed = m.seal(&key).unwrap();
+        assert!(sealed.len() <= 256 * 1024 * 3 / 4, "{} bytes", sealed.len());
+        let e: Envelope = serde_json::from_slice(&sealed).unwrap();
+        assert!(e.manifest.contains("\"linux\""));
+        let old: Manifest27 = serde_json::from_str(&e.manifest).unwrap();
+        assert_eq!((old.product.as_str(), old.version.as_str(), old.published), (PRODUCT, "2.7.0", m.published));
+        assert_eq!((&old.setup, &old.mac, &old.notes, &old.news), (&m.setup, &m.mac, &m.notes, &m.news));
+        assert_eq!(Manifest::open(&sealed, &[&public]).unwrap(), m);
+    }
+
     /// And the other way: what 2.1 to 2.6 were released with.
     #[test]
     fn a_newer_app_reads_an_older_file() {
@@ -428,6 +504,34 @@ mod tests {
         assert_eq!(news.list(false)[0].version, "2.6.0");
         assert!(m.pack(System::Windows, (0, 0)).is_some());
         assert_eq!(m.pack(System::MacArm, (27, 3)), None, "no part for a Mac");
+        assert_eq!(m.pack(System::Linux, (2, 41)), None, "nor for Linux");
+    }
+
+    fn linux(glibc: &str) -> LinuxPart {
+        let pack = |file: &str| Pack { file: file.into(), size: 45_000_000, sha256: "ef".repeat(32) };
+        LinuxPart { glibc: glibc.into(), x86_64: pack(LINUX_FILES[0].1), arm64: Some(pack(LINUX_FILES[1].1)) }
+    }
+
+    #[test]
+    fn linux_gets_the_appimage_of_its_processor() {
+        let mut m = manifest("2.8.0");
+        m.linux = Some(linux(LINUX_GLIBC));
+        let file = |m: &Manifest, s, os| m.pack(s, os).map(|p| p.file);
+        assert_eq!(file(&m, System::Linux, (2, 28)).as_deref(), Some("bolttorrent-linux-x86_64.AppImage"));
+        assert_eq!(file(&m, System::LinuxArm, (2, 41)).as_deref(), Some("bolttorrent-linux-arm64.AppImage"));
+        assert_eq!(file(&m, System::Linux, (2, 27)), None, "glibc is too old for it");
+        assert_eq!(file(&m, System::MacArm, (27, 3)), None);
+        let (key, _) = new_key().unwrap();
+        for bad in ["../x.AppImage", "x.tar.gz", ".AppImage", "a b.AppImage"] {
+            let mut m = m.clone();
+            m.linux.as_mut().unwrap().x86_64.file = bad.into();
+            assert!(m.seal(&key).is_err(), "{bad}");
+        }
+        m.linux.as_mut().unwrap().arm64 = None;
+        assert_eq!(file(&m, System::LinuxArm, (2, 41)), None, "a release without it");
+        assert!(m.seal(&key).is_ok());
+        m.linux.as_mut().unwrap().glibc = "new".into();
+        assert!(m.seal(&key).is_err());
     }
 
     fn mac(system: &str) -> MacPart {
@@ -444,7 +548,7 @@ mod tests {
         assert_eq!(file(System::MacIntel, (14, 0)).as_deref(), Some("bolttorrent-update-macos-x86_64.tar.xz"));
         assert_eq!(file(System::Windows, (0, 0)).as_deref(), Some(SETUP_FILE));
         assert_eq!(file(System::MacArm, (13, 9)), None, "macOS is too old for it");
-        assert_eq!(file(System::Other, (0, 0)), None);
+        assert_eq!(file(System::Linux, (2, 39)), None, "no part for Linux");
         assert_eq!(system_version("27.3.1"), Some((27, 3)));
         assert_eq!(system_version("14"), Some((14, 0)));
         assert_eq!(system_version("x"), None);

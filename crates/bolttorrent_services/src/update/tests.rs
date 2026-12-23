@@ -479,3 +479,109 @@ fn only_a_local_server_can_stand_in_for_github() {
         "https://github.com/Piwqust/bolttorrent/releases/download/v2.2.0/bolttorrent-setup.exe"
     );
 }
+
+/// An AppImage: the new one comes beside the old one, and the old one is told to put it in.
+#[cfg(target_os = "linux")]
+#[tokio::test]
+async fn an_appimage_is_downloaded_beside_the_old_one() {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    let lab = Lab::new();
+    let pack = Pack {
+        file: manifest::LINUX_FILES[0].1.into(),
+        size: SETUP.len() as u64,
+        sha256: hex::encode(Sha256::digest(SETUP.as_bytes())),
+    };
+    let release = |glibc: &str| {
+        let mut m = Manifest::new(
+            "2.9.0",
+            1,
+            SetupFile { size: 1, sha256: "ab".repeat(32) },
+            manifest::Notes::default(),
+        );
+        m.linux = Some(manifest::LinuxPart { glibc: glibc.into(), x86_64: pack.clone(), arm64: None });
+        String::from_utf8(m.seal(&lab.key).unwrap()).unwrap()
+    };
+    let github = |manifest: String| {
+        serve(move |path| {
+            if path.ends_with(MANIFEST_FILE) {
+                Reply::ok(&manifest)
+            } else if path == "/releases/download/v2.9.0/bolttorrent-linux-x86_64.AppImage" {
+                Reply::ok(SETUP)
+            } else {
+                Reply::status(404)
+            }
+        })
+    };
+    // The old one says what it was told. A shell writes it (`linux::tests::program`).
+    let apps = lab.dir.path().join("Apps");
+    std::fs::create_dir(&apps).unwrap();
+    let file = apps.join("BoltTorrent.AppImage");
+    let told = apps.join("told");
+    let made = std::process::Command::new("sh")
+        .args(["-c", "printf '#!/bin/sh\\necho \"$1\" > \"%s\"\\ncp \"$2\" \"%s.json\"\\n' \"$1\" \"$1\" > \"$2\" && chmod 700 \"$2\"", "sh"])
+        .args([&told, &file])
+        .status()
+        .unwrap();
+    assert!(made.success());
+    let here = |base: &str| {
+        let mut u = lab.updates(base, "2.8.0");
+        (u.src.system, u.src.os) = (System::Linux, (2, 35));
+        u.place = Place::AppImage { file: file.clone() };
+        u.view.lock().place = u.place.shown();
+        u
+    };
+
+    // One for newer systems only is no new version here.
+    let u = here(&github(release("2.39")).await);
+    assert!(u.check().await);
+    assert_eq!(u.phase(), UpdatePhase::Fresh);
+
+    let u = here(&github(release("2.28")).await);
+    assert!(u.check().await && u.download().await);
+    assert_eq!(u.phase(), UpdatePhase::Ready);
+    let ready = apps.join(".BoltTorrent.AppImage.update");
+    assert_eq!(std::fs::read_to_string(&ready).unwrap(), SETUP);
+    assert_eq!(ready.metadata().unwrap().permissions().mode() & 0o777, 0o700, "as the old one");
+    assert_eq!(lab.files(), [MANIFEST_FILE, "state.json"]);
+    // The next start finds it, and it is put in as BoltTorrent quits.
+    let u = here("http://127.0.0.1:1");
+    u.settle().await;
+    assert!(u.may_install_alone(UpdateMode::Auto));
+    u.install(Some(&Relaunch::Hidden)).await.unwrap();
+    let job = told.with_extension("json");
+    for _ in 0..500 {
+        if std::fs::read(&job).is_ok_and(|b| b.ends_with(b"}")) {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    assert_eq!(std::fs::read_to_string(&told).unwrap().trim(), linux::HELPER);
+    let job: linux::Job = serde_json::from_slice(&std::fs::read(&job).unwrap()).unwrap();
+    assert_eq!((job.wait, &job.file, &job.ready, &job.pack), (std::process::id() as i32, &file, &ready, &pack));
+    assert_eq!(job.open.unwrap()[0], "--minimized");
+    assert!(u.memo.lock().pending.is_some());
+
+    // The new version takes away what is left of the old one.
+    let mut u = here("http://127.0.0.1:1");
+    u.src.current = "2.9.0".into();
+    u.settle().await;
+    assert_eq!(u.view().updated_from.as_deref(), Some("2.8.0"));
+    assert!(!ready.exists() && file.exists());
+}
+
+/// A copy from a package hears of a new version and changes nothing.
+#[cfg(target_os = "linux")]
+#[tokio::test]
+async fn a_package_only_hears_of_it() {
+    let lab = Lab::new();
+    let base = github(lab.release("2.2.0", SETUP), "2.2.0", SETUP).await;
+    let mut u = lab.updates(&base, "2.1.0");
+    u.place = Place::Package(Package::Deb);
+    u.view.lock().place = u.place.shown();
+    assert!(u.check().await && u.download().await);
+    assert_eq!(u.phase(), UpdatePhase::Found);
+    assert!(!u.view().installed() && !u.may_install_alone(UpdateMode::Auto));
+    assert!(u.install(None).await.is_err());
+    assert_eq!(lab.files(), ["state.json"]);
+}

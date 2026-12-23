@@ -61,9 +61,13 @@ use api::{
 use tray::WindowAction;
 
 fn main() {
+    // An update's last steps are done by the program itself, once BoltTorrent has quit.
+    #[cfg(target_os = "linux")]
+    if let Some(code) = bolttorrent_services::update::linux::helper(std::env::args_os()) {
+        std::process::exit(code);
+    }
     #[cfg(target_os = "macos")]
     {
-        // An update's last steps are done by the program itself, once BoltTorrent has quit.
         if let Some(code) = bolttorrent_services::update::mac::helper(std::env::args_os()) {
             std::process::exit(code);
         }

@@ -7,7 +7,7 @@ use gpui_kit::{AnyElement, Context, IntoElement as _, StatefulInteractiveElement
 
 use super::{SettingsView, defaults, ui};
 use crate::{
-    api::{AppSettings, UpdateFault, UpdateMode, UpdatePhase, UpdatePlace, UpdateView},
+    api::{AppSettings, Package, UpdateFault, UpdateMode, UpdatePhase, UpdatePlace, UpdateView},
     format::{ago, bytes, percent},
     i18n::{L, Lf, Lang, lang},
     model::unix_now,
@@ -148,7 +148,7 @@ impl SettingsView {
                         .into_any_element()
                 }
             }
-            Say::Out(_) if v.place == UpdatePlace::Portable => by_hand(cx),
+            Say::Out(_) if matches!(v.place, UpdatePlace::Portable | UpdatePlace::Package(_)) => by_hand(cx),
             Say::Out(_) => ui::button(id, Some("download"), L("Download", "Скачать"), p)
                 .on_click(cx.listener(|this, _, _, cx| {
                     this.model.update(cx, |m, cx| m.download_update(cx))
@@ -209,6 +209,11 @@ pub fn state_words(v: &UpdateView, say: &Say, now: u64) -> String {
             "Version {version} is out. This is a portable copy: download the new one and replace the files.",
             "Вышла версия {version}. Эта копия переносная: скачайте новую и замените файлы",
         ),
+        Say::Out(_) if let UpdatePlace::Package(from) = v.place => Lf!(
+            "Version {version} is out. {how}",
+            "Вышла версия {version}. {how}",
+            how = package_words(from),
+        ),
         Say::Out(_) => Lf!("Version {version} is out, {size}", "Вышла версия {version}, {size}"),
         Say::Coming(_, part) => Lf!(
             "Downloading version {version}: {part} of {size}",
@@ -238,6 +243,28 @@ pub fn state_words(v: &UpdateView, say: &Say, now: u64) -> String {
     }
 }
 
+/// How a copy from a package of Linux gets a new version.
+pub fn package_words(from: Package) -> &'static str {
+    match from {
+        Package::Deb => L(
+            "This copy came as a .deb package. Download the new one and install it over this one.",
+            "Эта копия из\u{a0}пакета .deb. Скачайте новый и\u{a0}установите его поверх этого.",
+        ),
+        Package::Rpm => L(
+            "This copy came as an .rpm package. Download the new one and install it over this one.",
+            "Эта копия из\u{a0}пакета .rpm. Скачайте новый и\u{a0}установите его поверх этого.",
+        ),
+        Package::Archive => L(
+            "This copy came as an archive. Download the new one, unpack it and run install.sh from it.",
+            "Эта копия из\u{a0}архива. Скачайте новый, распакуйте и\u{a0}запустите из\u{a0}него install.sh.",
+        ),
+        Package::Other => L(
+            "Update it the way you installed it.",
+            "Обновите его так\u{a0}же, как ставили.",
+        ),
+    }
+}
+
 fn mode_words(mode: UpdateMode, place: UpdatePlace) -> &'static str {
     match (mode, place) {
         (UpdateMode::Off, _) => L(
@@ -247,6 +274,10 @@ fn mode_words(mode: UpdateMode, place: UpdatePlace) -> &'static str {
         (_, UpdatePlace::Portable) => L(
             "This is a portable copy: BoltTorrent only tells you about new versions.",
             "Эта копия переносная: о\u{a0}новых версиях BoltTorrent только сообщит",
+        ),
+        (_, UpdatePlace::Package(_)) => L(
+            "This copy came as a package: BoltTorrent only tells you about new versions.",
+            "Эта копия из\u{a0}пакета: о\u{a0}новых версиях BoltTorrent только сообщит",
         ),
         (_, UpdatePlace::Image { .. } | UpdatePlace::NoRight) => L(
             "BoltTorrent can't change its own files here, so it only tells you about new versions.",
@@ -370,6 +401,10 @@ mod tests {
         v.alone = true;
         v.phase = UpdatePhase::Found;
         assert!(words(&v).contains("переносная"));
+        v.place = UpdatePlace::Package(Package::Deb);
+        assert!(words(&v).starts_with("Вышла версия 2.2.0. Эта копия из\u{a0}пакета .deb"), "{}", words(&v));
+        v.place = UpdatePlace::Package(Package::Other);
+        assert_eq!(words(&v), "Вышла версия 2.2.0. Обновите его так\u{a0}же, как ставили.");
         v.phase = UpdatePhase::Fresh;
         v.found = None;
         v.checked_unix = Some(1_800_000_000 - 300);

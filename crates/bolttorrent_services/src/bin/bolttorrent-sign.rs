@@ -5,16 +5,17 @@
 //! bolttorrent-sign keygen <private key file>      makes a key pair; prints only the public half
 //! bolttorrent-sign public <private key file>      the public half of a key
 //! bolttorrent-sign sign --setup <exe> --version 2.1.0 --out bolttorrent-update.json
-//!                    [--mac <folder>] [--root <repository> | --news <file>] [--key <file>]
-//! bolttorrent-sign prepare --setup <exe> --version 2.1.0 --out manifest.json [--mac …] [--root …]
+//!                    [--mac <folder>] [--linux <folder>] [--root <repository> | --news <file>] [--key <file>]
+//! bolttorrent-sign prepare --setup <exe> --version 2.1.0 --out manifest.json [--mac …] [--linux …] [--root …]
 //!                                                what `sign` would sign: needs no key
-//! bolttorrent-sign check <bolttorrent-update.json> --setup <exe> [--mac <folder>]
+//! bolttorrent-sign check <bolttorrent-update.json> --setup <exe> [--mac <folder>] [--linux <folder>]
 //! bolttorrent-sign notes <changelog> <version>    the changes of one version, for the release page
 //! bolttorrent-sign news --version 2.1.0 --out crates/bolttorrent_services/src/update/news.json [--root .]
 //!                                                what the version brought, for the window (`update::news`)
 //! ```
 //!
-//! `--mac`: the folder with the two archives of the Mac's app (`manifest::MAC_FILES`). `--root`: the news come from the
+//! `--mac`: the folder with the two archives of the Mac's app (`manifest::MAC_FILES`). `--linux`: the one with
+//! the two AppImages (`manifest::LINUX_FILES`). `--root`: the news come from the
 //! changelogs, stories and pictures there; `--news`: from a file `news` has written.
 //!
 //! The private key comes from `--key`, else from the variable BOLTTORRENT_UPDATE_KEY (base64, as the
@@ -31,7 +32,7 @@ use sha2::{Digest as _, Sha256};
 
 use bolttorrent_services::update::{
     manifest::{
-        MAC_FILES, MAC_SYSTEM, MacPart, Manifest, Notes, PUBLIC_KEYS, Pack, SetupFile, new_key, public_of,
+        LINUX_FILES, LINUX_GLIBC, LinuxPart, MAC_FILES, MAC_SYSTEM, MacPart, Manifest, Notes, PUBLIC_KEYS, Pack, SetupFile, new_key, public_of,
     },
     news::{self, ReleaseNews},
 };
@@ -74,6 +75,7 @@ fn run(args: &[String]) -> anyhow::Result<()> {
                 .as_secs();
             let mut m = Manifest::new(version, now, measure(setup)?, Notes::short(news.first()));
             m.mac = named.get("mac").map(|dir| mac_part(Path::new(dir))).transpose()?;
+            m.linux = named.get("linux").map(|dir| linux_part(Path::new(dir))).transpose()?;
             m.news = news;
             if *what == "prepare" {
                 std::fs::write(out, m.text()?).with_context(|| out.clone())?;
@@ -85,7 +87,9 @@ fn run(args: &[String]) -> anyhow::Result<()> {
                 .context("the key is not the one this version of BoltTorrent trusts")?;
             std::fs::write(out, sealed).with_context(|| out.clone())?;
             println!("{out}: {version}, {} bytes, sha256 {}", m.setup.size, m.setup.sha256);
-            println!("   {} versions of news, {}", m.news.len(), if m.mac.is_some() { "with the Mac's part" } else { "nothing for a Mac" });
+            let part = |there: bool, what: &str| format!("{} for {what}", if there { "a part" } else { "nothing" });
+            let (mac, linux) = (part(m.mac.is_some(), "a Mac"), part(m.linux.is_some(), "Linux"));
+            println!("   {} versions of news, {mac}, {linux}", m.news.len());
         }
         ["check", file] => {
             let m = Manifest::open(&std::fs::read(file)?, PUBLIC_KEYS)?;
@@ -94,6 +98,13 @@ fn run(args: &[String]) -> anyhow::Result<()> {
             if let Some(dir) = named.get("mac") {
                 let mac = m.mac.as_ref().context("nothing was signed for a Mac")?;
                 for p in [&mac.arm64, &mac.x86_64] {
+                    let is = pack(Path::new(dir), &p.file)?;
+                    ensure!(is == *p, "{} is not the one that was signed", p.file);
+                }
+            }
+            if let Some(dir) = named.get("linux") {
+                let linux = m.linux.as_ref().context("nothing was signed for Linux")?;
+                for p in [Some(&linux.x86_64), linux.arm64.as_ref()].into_iter().flatten() {
                     let is = pack(Path::new(dir), &p.file)?;
                     ensure!(is == *p, "{} is not the one that was signed", p.file);
                 }
@@ -155,6 +166,16 @@ fn mac_part(dir: &Path) -> anyhow::Result<MacPart> {
         system: MAC_SYSTEM.to_owned(),
         arm64: pack(dir, arm64)?,
         x86_64: pack(dir, x86_64)?,
+    })
+}
+
+/// The two AppImages in `dir`, as `tools/linux/build-packages.sh` leaves them.
+fn linux_part(dir: &Path) -> anyhow::Result<LinuxPart> {
+    let [(_, x86_64), (_, arm64)] = LINUX_FILES;
+    Ok(LinuxPart {
+        glibc: LINUX_GLIBC.to_owned(),
+        x86_64: pack(dir, x86_64)?,
+        arm64: Some(pack(dir, arm64)?),
     })
 }
 
