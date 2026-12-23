@@ -188,7 +188,7 @@ mod tests {
         /// Files whose words are for Windows, or go through `i18n::here` or the engine's list.
         const OTHER: &[&str] = &[
             "sys.rs", "shell.rs", "tray.rs", "cli.rs", "engine_ru.rs", "present.rs", "demo.rs",
-            "demo_search.rs", "demo_settings_file.rs", "keys.rs", "theme.rs", "mac.rs",
+            "search_plugins.rs", "settings_file.rs", "keys.rs", "theme.rs", "mac.rs",
             // the system's name in a report for GitHub, a Mac's stands beside it
             "logs_report.rs",
         ];
