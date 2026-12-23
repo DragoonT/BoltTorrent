@@ -2,3 +2,5 @@
 # without it neither bolttorrent-setup.exe nor bolttorrent.exe would start.
 [target.x86_64-pc-windows-msvc]
 rustflags = ["-C", "target-feature=+crt-static"]
+# LLVM's linker, which comes with Rust, for the tests. The scripts that make what people run ask for Microsoft's.
+linker = "rust-lld.exe"

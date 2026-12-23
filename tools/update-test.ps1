@@ -29,6 +29,7 @@ if ($To -notmatch '^\d+\.\d+\.\d+$') { throw "-To is like 99.0.0" }
 if (-not $Key -or -not (Test-Path $Key)) { throw "no signing key: pass -Key or set BOLTTORRENT_KEY_FILE (docs\RELEASING.md)" }
 $root = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
 if (-not $env:CARGO_TARGET_DIR) { $env:CARGO_TARGET_DIR = "C:\sb-target" }
+$env:CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER = "link.exe"   # as make-setup.ps1 does
 $rel = Join-Path $env:CARGO_TARGET_DIR "release"
 $utf8 = New-Object Text.UTF8Encoding $false
 $m = Select-String -Path (Join-Path $root "crates\bolttorrent_desktop\Cargo.toml") -Pattern '^version\s*=\s*"([^"]+)"' | Select-Object -First 1
