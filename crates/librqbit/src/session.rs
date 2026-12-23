@@ -100,22 +100,55 @@ pub struct SessionDatabase {
     /// list by hash several times a second, and a walk over all of them for each made that the
     /// square of the list.
     by_hash: HashMap<Id20, TorrentId>,
+    /// BoltTorrent: the same for the other hash of a hybrid torrent (`ManagedTorrent::alt_info_hash`),
+    /// which its peers of BEP 52 name.
+    by_alt_hash: HashMap<Id20, TorrentId>,
+    /// BoltTorrent (issue #61): either hash of a torrent by the HASH('req2', …) of it that an encrypted
+    /// connection begins with. Every such connection had all torrents hashed until one fitted.
+    by_req2: HashMap<[u8; 20], Id20>,
 }
 
 impl SessionDatabase {
     fn add_torrent(&mut self, torrent: ManagedTorrentHandle, id: TorrentId) {
         self.by_hash.insert(torrent.info_hash(), id);
+        if let Some(alt) = torrent.alt_info_hash() {
+            self.by_alt_hash.entry(alt).or_insert(id);
+        }
+        for hash in Self::hashes(&torrent) {
+            self.by_req2.insert(crate::mse::req2_hash(&hash), hash);
+        }
         self.torrents.insert(id, torrent);
     }
 
     fn remove_torrent(&mut self, id: TorrentId) -> Option<ManagedTorrentHandle> {
         let torrent = self.torrents.remove(&id)?;
         self.by_hash.remove(&torrent.info_hash());
+        if let Some(alt) = torrent.alt_info_hash()
+            && self.by_alt_hash.get(&alt) == Some(&id)
+        {
+            self.by_alt_hash.remove(&alt);
+        }
+        for hash in Self::hashes(&torrent) {
+            // The v2 part of a hybrid may be here as a torrent of its own.
+            if self.of_either_hash(hash).is_none() {
+                self.by_req2.remove(&crate::mse::req2_hash(&hash));
+            }
+        }
         Some(torrent)
+    }
+
+    fn hashes(torrent: &ManagedTorrentHandle) -> impl Iterator<Item = Id20> {
+        [Some(torrent.info_hash()), torrent.alt_info_hash()].into_iter().flatten()
     }
 
     fn of_hash(&self, hash: Id20) -> Option<&ManagedTorrentHandle> {
         self.torrents.get(self.by_hash.get(&hash)?)
+    }
+
+    /// The torrent a peer means by this hash.
+    fn of_either_hash(&self, hash: Id20) -> Option<&ManagedTorrentHandle> {
+        self.of_hash(hash)
+            .or_else(|| self.torrents.get(self.by_alt_hash.get(&hash)?))
     }
 }
 
@@ -1444,14 +1477,12 @@ impl Session {
             bail!("the handshake is for another torrent than the encryption handshake");
         }
 
-        let (id, torrent) = {
-            let db = self.db.read();
-            let all = || db.torrents.values();
-            db.of_hash(h.info_hash)
-                .or_else(|| all().find(|t| t.alt_info_hash() == Some(h.info_hash)))
-                .map(|t| (t.id(), t.clone()))
-        }
-        .with_context(|| format!("didn't find a matching torrent {:?}", h.info_hash))?;
+        let (id, torrent) = self
+            .db
+            .read()
+            .of_either_hash(h.info_hash)
+            .map(|t| (t.id(), t.clone()))
+            .with_context(|| format!("didn't find a matching torrent {:?}", h.info_hash))?;
 
         // BoltTorrent: an I2P torrent without mixed mode takes only I2P peers, the others none.
         if !self.peer_net_of(&torrent).allows(&addr) {
@@ -1478,14 +1509,8 @@ impl Session {
     }
 
     /// The torrent whose HASH('req2', info hash) an MSE handshake carries.
-    fn find_torrent_by_req2(&self, req2: &[u8; 20]) -> Option<Id20> {
-        self.db
-            .read()
-            .torrents
-            .values()
-            .flat_map(|t| [Some(t.info_hash()), t.alt_info_hash()])
-            .flatten()
-            .find(|hash| crate::mse::req2_hash(hash) == *req2)
+    pub(crate) fn find_torrent_by_req2(&self, req2: &[u8; 20]) -> Option<Id20> {
+        self.db.read().by_req2.get(req2).copied()
     }
 
     async fn task_listener<A: Accept>(
