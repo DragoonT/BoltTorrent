@@ -534,6 +534,8 @@ impl Shared {
             no_place_for: self.no_place_for(seed),
             verify_on_upload,
             saved_bitfield_unchecked: hand_made,
+            // One that has to be read whole after all goes back into the line of checks (issue #62).
+            full_check_waits: true,
             ..Default::default()
         };
         // Paused, its files are checked all the same, as before the line: Air's paused ones at

@@ -195,7 +195,7 @@ impl Shared {
     }
 
     /// Stops and starts in the session what `reconcile` decided.
-    pub(super) async fn carry_out(&self, kind: Kind, session: &Arc<Session>, decided: Decided) {
+    async fn carry_out(&self, kind: Kind, session: &Arc<Session>, decided: Decided) {
         let Decided { pause, resume, superseed } = decided;
         for hash in superseed {
             if let Some(handle) = torrent_handle(Some(session), &hash) {
@@ -207,7 +207,17 @@ impl Shared {
                 self.record_fault(&seed, e.context("Could not pause torrent"));
             }
         }
-        let mut resume = self.queue_checks(kind, session, resume);
+        let resume = self.queue_checks(kind, session, resume);
+        self.start_these(kind, session, resume).await;
+    }
+
+    /// Starts them, those the user has just started first.
+    pub(super) async fn start_these(
+        &self,
+        kind: Kind,
+        session: &Arc<Session>,
+        mut resume: Vec<(Seed, Arc<ManagedTorrent>)>,
+    ) {
         // Issue #50: what the user has just started goes first. While another command waits,
         // one more is started and the others are left to the next look, a second later: on a
         // busy disk each takes long.
@@ -375,12 +385,11 @@ impl Shared {
 }
 
 /// What a look at the queue decided, for the session to carry out.
-#[derive(Default)]
-pub(super) struct Decided {
-    pub(super) pause: Vec<(Seed, Arc<ManagedTorrent>)>,
-    pub(super) resume: Vec<(Seed, Arc<ManagedTorrent>)>,
+struct Decided {
+    pause: Vec<(Seed, Arc<ManagedTorrent>)>,
+    resume: Vec<(Seed, Arc<ManagedTorrent>)>,
     /// These seed on past their limit, super seeding.
-    pub(super) superseed: Vec<String>,
+    superseed: Vec<String>,
 }
 
 /// What is done to a finished torrent that has reached a share limit: a word on it for its event,

@@ -8,6 +8,10 @@ use super::*;
 /// (`volume_is_there`), nothing under it can be said to be missing.
 pub fn volume_root(folder: &Path) -> PathBuf {
     use std::path::Component;
+    #[cfg(test)]
+    if let Some(drive) = MORE_DRIVES.lock().iter().find(|d| folder.starts_with(d)) {
+        return drive.clone();
+    }
     #[cfg(target_os = "linux")]
     if folder.is_absolute() {
         return crate::mounts::root_of(folder);
@@ -28,6 +32,10 @@ pub fn volume_root(folder: &Path) -> PathBuf {
         _ => PathBuf::from("."),
     }
 }
+
+/// Folders that are drives of their own for a test.
+#[cfg(test)]
+pub(crate) static MORE_DRIVES: parking_lot::Mutex<Vec<PathBuf>> = parking_lot::Mutex::new(Vec::new());
 
 /// Whether the drive with this root (`volume_root`) is there. On Linux the folder a drive is
 /// mounted on stays without it, empty.
