@@ -28,7 +28,7 @@ html[data-chip="intel"] .g-intel { background: var(--lemon); color: var(--on-lem
 .g-below { position: relative; flex: 1; display: flex; flex-direction: column; }
 .g-row { flex: 1; gap: .5rem; margin-top: .5rem; }
 .g-row li { grid-column: span 2; display: grid; }
-.g-row a { position: relative; display: grid; grid-template: auto auto 1fr / 1fr; padding: 1.1rem 1.25rem 1.25rem; border: 1px solid var(--line); border-radius: var(--r4); background: var(--card); text-decoration: none; transition: border-color .14s; }
+.g-row a { position: relative; display: grid; min-height: 17rem; grid-template: auto auto 1fr / 1fr; padding: 1.1rem 1.25rem 1.25rem; border: 1px solid var(--line); border-radius: var(--r4); background: var(--card); text-decoration: none; transition: border-color .14s; }
 .g-row a:hover { border-color: var(--line-2); } .g-row a:focus-visible { border-radius: var(--r4); outline-offset: 2px; }
 .g-name { border-radius: .3em; font-size: 1.375rem; line-height: 1.25; letter-spacing: -.014em; width: fit-content; background: linear-gradient(var(--lemon), var(--lemon)) no-repeat 0 60% / 0 88%; transition: background-size .22s var(--snap); padding: 0 .15em; margin-left: -.15em; }
 .g-name b { font-weight: 500; }
