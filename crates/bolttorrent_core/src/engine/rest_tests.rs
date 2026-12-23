@@ -641,9 +641,11 @@ async fn files_that_go_away_meanwhile() {
     b.meet(unplugged, seeds[2].1).await;
     b.until("it is finished", || b.row(unplugged).finished).await;
     b.assert_whole(unplugged, &made[2]);
-    // Checked again, as the message says, the other one gets its file anew.
+    // Checked again, as the message says, the other one gets its file anew: from the peer it had,
+    // which nobody has to name again (issue #51).
     b.engine.recheck(&touched.info_hash).await.unwrap();
-    b.until("it is checked", || b.row(touched).progress_bytes == 7 * P).await;
+    b.until("it is whole again", || b.row(touched).finished).await;
+    b.assert_whole(touched, &made[1]);
     b.stop().await;
 }
 
