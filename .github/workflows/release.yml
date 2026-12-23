@@ -26,6 +26,11 @@ on:
       tag:
         description: "Tag to build (it must exist), e.g. v2.1.0"
         required: true
+      # For a release that cannot wait for GitHub's ARM computers. Only by hand: a pushed tag always wants both.
+      without_arm:
+        description: "Leave Linux on ARM out. The release page says so, and copies there wait for the next version"
+        type: boolean
+        default: false
 
 permissions: {}
 
@@ -78,7 +83,7 @@ jobs:
           foreach ($f in "CHANGELOG.md", "CHANGELOG.ru.md") {
             if (-not (Select-String $f -Pattern "^## $([regex]::Escape($ver)) " -Quiet)) { throw "$f says nothing about $ver" }
           }
-          .\tools\release-notes.ps1 -Version $ver -Ref $env:TAG -Repo "${{ github.server_url }}/${{ github.repository }}" -Out notes.md
+          .\tools\release-notes.ps1 -Version $ver -Ref $env:TAG -Repo "${{ github.server_url }}/${{ github.repository }}" -Out notes.md -WithoutArm:("${{ inputs.without_arm }}" -eq "true")
           "VERSION=$ver" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
           "version=$ver" | Out-File -Append -Encoding utf8 $env:GITHUB_OUTPUT
 
@@ -271,7 +276,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        arch: [x86_64, arm64]
+        arch: ${{ fromJSON(inputs.without_arm && '["x86_64"]' || '["x86_64", "arm64"]') }}
     runs-on: ${{ matrix.arch == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
     timeout-minutes: 120
     permissions:
@@ -312,7 +317,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        arch: [x86_64, arm64]
+        arch: ${{ fromJSON(inputs.without_arm && '["x86_64"]' || '["x86_64", "arm64"]') }}
     runs-on: ${{ matrix.arch == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
     timeout-minutes: 60
     permissions:
@@ -384,7 +389,8 @@ jobs:
         run: |
           $ErrorActionPreference = "Stop"
           New-Item -ItemType Directory -Force manifest | Out-Null
-          & next\bolttorrent-sign.exe prepare --setup out\bolttorrent-setup.exe --mac out --linux out --root . --version $env:VERSION --out manifest\manifest.json
+          $without = if ("${{ inputs.without_arm }}" -eq "true") { "--without", "linux-arm64" } else { @() }
+          & next\bolttorrent-sign.exe prepare --setup out\bolttorrent-setup.exe --mac out --linux out @without --root . --version $env:VERSION --out manifest\manifest.json
           if ($LASTEXITCODE) { throw "no manifest" }
           "{0:N0} bytes" -f (Get-Item manifest\manifest.json).Length
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -422,6 +428,7 @@ jobs:
         env:
           BOLTTORRENT_UPDATE_KEY: ${{ secrets.BOLTTORRENT_UPDATE_KEY }}
           VERSION: ${{ needs.build.outputs.version }}
+          WITHOUT_ARM: ${{ inputs.without_arm }}
           # The sums the build jobs gave.
           BUILT: |
             ${{ needs.build.outputs.sums }}
@@ -444,6 +451,8 @@ jobs:
             file=bolttorrent-update-macos-$arch.tar.xz
             jq -e --arg a "$arch" --arg f "$file" --arg sha "$(sha256sum "out/$file" | cut -d' ' -f1)" --argjson size "$(stat -c %s "out/$file")" \
               '.mac[$a] == {file: $f, size: $size, sha256: $sha}' next/manifest.json
+            # Left out only where that was asked for, and then altogether.
+            if [ "$arch" = arm64 ] && [ "$WITHOUT_ARM" = true ]; then jq -e '.linux | has("arm64") | not' next/manifest.json; continue; fi
             file=bolttorrent-linux-$arch.AppImage
             jq -e --arg a "$arch" --arg f "$file" --arg sha "$(sha256sum "out/$file" | cut -d' ' -f1)" --argjson size "$(stat -c %s "out/$file")" \
               '.linux[$a] == {file: $f, size: $size, sha256: $sha}' next/manifest.json
@@ -498,7 +507,8 @@ jobs:
       - name: Check
         shell: pwsh
         run: |
-          & next\bolttorrent-sign.exe check out\bolttorrent-update.json --setup out\bolttorrent-setup.exe --mac out --linux out
+          $without = if ("${{ inputs.without_arm }}" -eq "true") { "--without", "linux-arm64" } else { @() }
+          & next\bolttorrent-sign.exe check out\bolttorrent-update.json --setup out\bolttorrent-setup.exe --mac out --linux out @without
           if ($LASTEXITCODE) { throw "the signed file does not check" }
 
   draft:
@@ -557,7 +567,8 @@ jobs:
         run: |
           $ErrorActionPreference = "Stop"
           $names = "macos-arm64.dmg", "macos-x86_64.dmg", "macos-universal.dmg", "update-macos-arm64.tar.xz", "update-macos-x86_64.tar.xz"
-          foreach ($arch in "x86_64", "arm64") {
+          $arches = if ("${{ inputs.without_arm }}" -eq "true") { "x86_64" } else { "x86_64", "arm64" }
+          foreach ($arch in $arches) {
             foreach ($kind in "AppImage", "tar.gz", "deb", "rpm") { $names += "linux-$arch.$kind" }
           }
           foreach ($name in $names) {

@@ -6,11 +6,13 @@
 #
 # -Ref: where the pictures and links point, the tag unless said otherwise. A version whose pictures were made after its
 # tag takes the commit that has them.
+# -WithoutArm: this release has no files for Linux on ARM (the switch of the Release workflow), and the page says so.
 param(
     [Parameter(Mandatory = $true)][string]$Version,
     [Parameter(Mandatory = $true)][string]$Out,
     [string]$Repo = "https://github.com/Piwqust/BoltTorrent",
-    [string]$Ref
+    [string]$Ref,
+    [switch]$WithoutArm
 )
 $ErrorActionPreference = "Stop"
 $root = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
@@ -91,6 +93,13 @@ changes, signed with BoltTorrent's key, and what a Mac downloads to update. You 
 </details>
 '@
 $install = $install.Replace("`r`n", "`n").Replace("{VERSION}", $Version).Replace("{OWNER}", ($Repo -replace '^https://[^/]+/', ''))
+if ($WithoutArm) {
+    # In the table and in words: whoever has such a computer looks for a file that is not there.
+    $install = [regex]::Replace($install, '(\*\*bolttorrent-(?:server-)?linux-x86_64\.[\w.]+\*\*), \*\*…-arm64\.[\w.]+\*\*', '$1')
+    $said = "**This version has no files for Linux on 64-bit ARM.** A BoltTorrent there stays at the version it has and will find the next one.`n`n"
+    $install = $install.Replace("Linux with glibc", "$($said)Linux with glibc")
+    if ($install -match '…-arm64' -or -not $install.Contains($said)) { throw "the page still promises files for Linux on ARM" }
+}
 
 $page = @(
     (Join-Wrapped $story).Trim()

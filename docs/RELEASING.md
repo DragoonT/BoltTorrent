@@ -33,7 +33,9 @@ For maintainers. A release is a tag; GitHub Actions builds it, signs it and leav
 5. The [Release workflow](../.github/workflows/release.yml) checks that the tag, the crates and the
    changelogs agree, runs the tests on Windows, a Mac and Linux, builds and packs all three, signs, checks the signature with the keys
    built into the app, and makes a **draft** release. If a job fails for a reason outside the code,
-   press **Re-run failed jobs**: what is built already stays.
+   press **Re-run failed jobs**: what is built already stays. When only GitHub's ARM computers are in the way,
+   run the workflow by hand with the tag and tick **Leave Linux on ARM out**: the release page then says that this version has no
+   files for them, and an AppImage there waits for the next one. A pushed tag always wants both.
 6. Open the draft, try `bolttorrent-setup.exe` from it (and each `.dmg` on a matching Mac, the AppImage on Linux), press **Publish release**. Keep **Set as the latest
    release** on: installed copies look only at the latest one.
 7. `py -3.12 -I -X utf8 tools/github_tasks.py released 2.2.0 --quiet`: every issue done in the version gets the status
