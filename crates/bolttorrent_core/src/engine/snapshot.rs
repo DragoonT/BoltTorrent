@@ -181,6 +181,7 @@ impl Shared {
                 .as_ref()
                 .map_or(0, |(_, list)| list.len()),
             startup,
+            parts_gone: self.parts_gone(),
         }
     }
 

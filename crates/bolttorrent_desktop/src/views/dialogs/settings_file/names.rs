@@ -73,6 +73,7 @@ const NAMES: &[(&str, &str, &str, As)] = &[
     ("move_completed_to", "Move finished downloads to", "Переносить готовые загрузки в", Plain),
     ("move_completed_files", "Move finished files to their folder one by one", "Переносить готовые файлы в\u{a0}папку загрузки по одному", Plain),
     ("incomplete_folder", "Folder for unfinished downloads", "Папка для недокачанного", Plain),
+    ("parts_folder", "Folder for parts of unchosen files", "Папка для частей невыбранных файлов", Plain),
     ("incomplete_ext", "An ending on unfinished files", "Окончание у\u{a0}недокачанных файлов", Plain),
     ("incomplete_suffix", "Ending to add", "Какое окончание добавлять", Plain),
     ("preallocate", "Reserve disk space for whole files", "Сразу занимать место под файлы целиком", Plain),

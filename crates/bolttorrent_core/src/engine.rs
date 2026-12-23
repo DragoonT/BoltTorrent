@@ -118,6 +118,7 @@ mod direct;
 mod remove;
 /// A torrent just removed from the list, brought back.
 mod undo;
+mod unwanted;
 /// Settings and torrents of a copy of another profile (issue #37).
 mod carry;
 /// Commands on many torrents at once.
@@ -190,6 +191,7 @@ pub use carry::{
 };
 pub use batch::{Batch, TorrentMeta};
 pub use program_values::ProgramValues;
+mod parts;
 pub use paths::InUse;
 pub use drop_files::{DeletedFiles, FileDeletion};
 pub use trust::{CompleteFile, CompleteReport};
@@ -402,6 +404,8 @@ struct Shared {
     file_checks: file_check::FileChecks,
     /// Issue #46: files from http(s) links. Its locks are held alone, `live` before `list`.
     directs: direct::Directs,
+    /// Issue #55: the folder for parts of files left out (`parts.rs`).
+    parts: parts::PartsState,
 }
 
 impl Engine {
@@ -568,9 +572,11 @@ impl Engine {
             kept: Mutex::new(Vec::new()),
             file_checks: Default::default(),
             directs,
+            parts: Default::default(),
         });
         undo::sweep(&shared.data_dir, |hash| shared.seed(hash).is_ok());
         shared.recover_drops();
+        shared.recover_parts();
         for recovery in moves::journal::recover_all(&shared) {
             if start_network {
                 shared.recoveries.lock().push(recovery);

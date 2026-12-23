@@ -262,6 +262,15 @@ pub(crate) fn kept_path(info_hash: &str, index: usize) -> Vec<String> {
     vec![KEPT_FOLDER.to_owned(), format!("{hash}-{index}.kept")]
 }
 
+/// Where the parts of file `index`, left out of torrent `info_hash`, are in the folder for them
+/// (issue #55, `Seed::part_of`): a folder for each torrent, a small file for each of its files.
+pub(crate) fn part_path(folder: &Path, info_hash: &str, index: usize) -> PathBuf {
+    folder.join(info_hash).join(format!("{index}{PART_EXT}"))
+}
+
+/// The ending of those small files.
+pub(crate) const PART_EXT: &str = ".part";
+
 /// Puts the small file of what is kept in the place of each file deleted from the disk
 /// (`Seed::deleted_files`): from here on that is the file of the torrent there. `meta.deleted`
 /// keeps its own path.

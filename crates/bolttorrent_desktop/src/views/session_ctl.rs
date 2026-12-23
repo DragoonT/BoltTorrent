@@ -412,6 +412,7 @@ pub fn tells_news(old: &Snapshot, new: &Snapshot) -> bool {
         || old.link != new.link
         || old.intake_link != new.intake_link
         || old.notice != new.notice
+        || old.parts_gone != new.parts_gone
         || old.torrents.len() != new.torrents.len()
         || old.torrents.iter().zip(&new.torrents).any(|(a, b)| {
             a.info_hash != b.info_hash

@@ -15,7 +15,7 @@ use tracing::debug_span;
 use crate::{chunk_tracker::Unread, spawn_utils::BlockingSpawner};
 
 mod saved;
-pub(crate) use saved::{part_filename, read_part};
+pub(crate) use saved::{part_filename, read_part, remove_if_there, write_whole};
 use saved::{Saved, SavedFile};
 
 /// Brings the data written so far from the system's cache to the disk itself

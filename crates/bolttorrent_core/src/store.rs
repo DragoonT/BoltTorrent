@@ -154,6 +154,11 @@ pub struct EngineSettings {
     /// download's own folder at once, the rest downloads on (`engine/moves/files.rs`).
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub move_completed_files: bool,
+    /// Intake (issue #55): the parts of files left out that chosen ones share pieces with are kept
+    /// in this folder, one for all downloads, and not among the torrent's files. None: those files
+    /// are made in the torrent's folder (`engine/parts.rs`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub parts_folder: Option<PathBuf>,
     /// Share limit action, inactive seeding time, "match all", the overall queue cap and the
     /// slow-torrent exemption (`share`).
     pub share: crate::share::ShareSettings,
@@ -207,6 +212,7 @@ impl Default for EngineSettings {
             incomplete_ext: false,
             incomplete_suffix: qb_suffix(),
             move_completed_files: false,
+            parts_folder: None,
             share: Default::default(),
             rules: Default::default(),
             alt: Default::default(),
@@ -698,6 +704,24 @@ pub struct Seed {
     /// (`Engine::download_again`). Until it is complete a start does not ask once more.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub fetch_again: bool,
+    /// Intake: its files left out were looked for in qBittorrent's folder `.unwanted` (issue #54,
+    /// `engine/unwanted.rs`). That reads pieces, so it is done once.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub looked_aside: bool,
+    /// Intake (issue #55): the files left out whose parts are kept apart from the torrent's files.
+    /// None: it was not looked at so yet.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub parts: Option<Parts>,
+}
+
+/// Where parts of files left out are kept (`EngineSettings::parts_folder` as it was when they were
+/// put there).
+#[derive(Debug, Default, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Parts {
+    pub folder: PathBuf,
+    /// By torrent file index: which bytes of the file its small file has.
+    #[serde(default)]
+    pub files: BTreeMap<usize, KeptEnds>,
 }
 
 /// Files of a download kept apart from its folder: the new files of a finished download in the
@@ -807,6 +831,14 @@ impl Seed {
     /// The name shown in the list and the journal.
     pub fn shown_name(&self) -> &str {
         self.display_name.as_deref().unwrap_or(&self.name)
+    }
+
+    /// Of a file left out whose parts are kept apart (issue #55): the small file they are in, which
+    /// may not be there yet, and which bytes of the file it has.
+    pub(crate) fn part_of(&self, index: usize) -> Option<(PathBuf, KeptEnds)> {
+        let parts = self.parts.as_ref()?;
+        let ends = parts.files.get(&index)?;
+        Some((crate::disk::part_path(&parts.folder, &self.info_hash, index), *ends))
     }
 
     /// The folder file `index` is in now: `folder`, or the other one for a file in `split`.

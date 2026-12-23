@@ -43,6 +43,7 @@ impl Shared {
         self.publish();
         self.start_recoveries();
         self.start_pending_moves();
+        self.look_after_parts();
         self.let_go_of_old();
         self.start_share_removals();
         self.start_scrapes();

@@ -131,6 +131,22 @@ impl SettingsView {
                 this.save_disk(cx, move |d| d.one_by_one = one_default)
             }),
         );
+        let parts = self.folder_row(
+            "set-parts-folder",
+            L("Folder for parts of unchosen files", "Папка для частей невыбранных файлов"),
+            s.parts_folder.clone(),
+            L(
+                "Where a file you chose meets one you didn't, both are downloaded a little. The part you don't need stays here, and the torrent's folder has only your files.",
+                "На стыке выбранного и\u{a0}невыбранного файла качается немного от обоих. Лишнее лежит здесь, а\u{a0}в папке раздачи только ваши файлы",
+            ),
+            Some(L(
+                "Off: such files appear in the torrent's folder, nearly empty.",
+                "Выключено: такие файлы появляются в\u{a0}папке раздачи, почти пустые",
+            )),
+            Rc::new(|this, f, cx| this.save_parts(f, cx)),
+            p,
+            cx,
+        );
         let ext_default = d.incomplete_ext;
         let ext = ui::switch_row(
             "set-incomplete-ext",
@@ -175,7 +191,28 @@ impl SettingsView {
                 this.save_disk(cx, move |d| d.preallocate = pre_default)
             }),
         );
-        vec![folder, one_by_one, ext, suffix, prealloc]
+        vec![folder, one_by_one, ext, suffix, parts, prealloc]
+    }
+
+    /// The folder for parts of files that are not chosen (issue #55): turned on, off, or where it
+    /// is now.
+    pub(super) fn save_parts(&mut self, folder: Option<String>, cx: &mut Context<Self>) {
+        let Some(s) = self.engine(cx) else { return };
+        let old = s.parts_folder.clone();
+        if old == folder {
+            return;
+        }
+        let (shown, sent) = (folder.clone(), folder);
+        self.change_engine(
+            L(
+                "Couldn't change the folder for parts of files",
+                "Не удалось сменить папку для частей файлов",
+            ),
+            cx,
+            move |s| s.parts_folder.clone_from(&shown),
+            move |b| b.set_parts_folder(sent),
+            move |this, cx| this.save_parts(old, cx),
+        );
     }
 
     /// The ending itself (issue #37), under the switch: a box saved when left or on Enter. The

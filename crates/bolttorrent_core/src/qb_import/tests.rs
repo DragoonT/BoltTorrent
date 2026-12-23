@@ -279,7 +279,7 @@ fn resume_data_of_libtorrent_2_brings_its_map() {
 
 /// The map comes over only as far as the files on the disk can hold it: a file it downloads
 /// that is not there, or too short or too long for the pieces the map has of it, leaves the
-/// whole map behind; one it does not download takes only its own pieces out.
+/// whole map behind; one it does not download is no reason to (issue #54).
 #[test]
 fn the_map_comes_over_only_where_the_files_are() {
     let case = |raw: &[u8], keys: &[(&str, Vec<u8>)], files: &[(&str, u64)]| {
@@ -289,7 +289,9 @@ fn the_map_comes_over_only_where_the_files_are() {
         std::fs::create_dir_all(&backup).unwrap();
         std::fs::create_dir_all(&show).unwrap();
         for (name, len) in files {
-            let file = std::fs::File::create(show.join(name)).unwrap();
+            let path = show.join(name);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            let file = std::fs::File::create(path).unwrap();
             file.set_len(*len).unwrap();
         }
         let folder = tmp.path().to_string_lossy().replace('\\', "/");
@@ -323,12 +325,34 @@ fn the_map_comes_over_only_where_the_files_are() {
     let (have, seen) = case(COMPLETE, &[], &both[..1]);
     assert_eq!(have, None, "b.txt is chosen and not there");
     assert!(seen.lost);
-    // b.txt not chosen there and not here: its piece, shared with a.bin, is fetched again.
-    let priorities = ("file_priority", listed([num(4), num(0)].into_iter()));
-    let (have, seen) = case(COMPLETE, &[priorities], &both[..1]);
-    assert_eq!(have, Some(vec![0xff, 0xf0]));
+    // b.txt not chosen there and not here: the piece it shares with a.bin was whole in a.bin,
+    // and the check settles the rest (issue #54).
+    let left_out = ("file_priority", listed([num(4), num(0)].into_iter()));
+    let (have, seen) = case(COMPLETE, std::slice::from_ref(&left_out), &both[..1]);
+    assert_eq!(have, Some(vec![0xff, 0xf8]));
     assert_eq!(seen.found.request.only_files.as_deref(), Some(&[0][..]));
-    assert!(!seen.lost);
+    assert!(!seen.lost && carried(&seen.found).renames.is_empty());
+    // In `.unwanted`, as its record says or not, whole or not: read there.
+    let at = |name: &str| ("mapped_files", listed([text("Show/a.bin"), text(name)].into_iter()));
+    let there = |files: &[(&str, u64)], name: &str| {
+        let files = [&both[..1], files].concat();
+        let (have, seen) = case(COMPLETE, &[left_out.clone(), at(name)], &files);
+        assert_eq!(have, Some(vec![0xff, 0xf8]));
+        carried(&seen.found).renames.get(&1).map(|p| p.join("/"))
+    };
+    let inside = Some(".unwanted/b.txt".to_owned());
+    assert_eq!(there(&[(".unwanted/b.txt.!qB", 9_000)], "Show/.unwanted/b.txt.!qB"), inside);
+    assert_eq!(there(&[(".unwanted/b.txt", 10_000)], "Show/.unwanted/b.txt"), inside);
+    assert_eq!(there(&[(".unwanted/b.txt", 9_000)], "Show/b.txt"), inside);
+    // At its own place too: qBittorrent's is the one its record names.
+    let two = [(".unwanted/b.txt.!qB", 9_000), ("b.txt.!qB", 10_000)];
+    assert_eq!(there(&two, "Show/.unwanted/b.txt.!qB"), inside);
+    assert_eq!(there(&two, "Show/b.txt.!qB"), None);
+    assert_eq!(there(&two[1..], "Show/.unwanted/b.txt.!qB"), None);
+    // Nothing there that could be it.
+    let odd = [(".unwanted/b.txt", 9_000), (".unwanted/b.txt.!qB", 9_000)];
+    assert_eq!(there(&odd, "Show/.unwanted/b.txt"), None);
+    assert_eq!(there(&[(".unwanted/b.txt", 10_001)], "Show/.unwanted/b.txt"), None);
     // A damaged map is no map.
     let short = ("pieces", string(&[0xff]));
     let (have, seen) = case(COMPLETE, &[short], &both);

@@ -35,7 +35,7 @@ impl ChunkTracker {
         if self.is_piece_have(piece) || self.is_unread(piece) || self.is_held(piece) {
             return true;
         }
-        if self.selected[id] && !self.queue_pieces[id] {
+        if self.selected[id] && !self.queue_pieces[id] && !self.is_barred(id) {
             return false;
         }
         self.queue_pieces.set(id, false);
@@ -101,9 +101,7 @@ impl ChunkTracker {
                 let start = self.lengths.piece_offset(piece);
                 let end = start + u64::from(self.lengths.piece_length(piece));
                 for (i, fi) in files_in(file_infos, start, end) {
-                    self.per_file_bytes[i] += self
-                        .lengths
-                        .size_of_piece_in_file(piece.get(), fi.offset_in_torrent, fi.len);
+                    self.count_part(piece, i, fi);
                 }
                 Found::Gained
             }

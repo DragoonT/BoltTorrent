@@ -189,6 +189,7 @@ impl PieceTracker {
             if self.chunks.is_piece_have(piece)
                 || self.chunks.is_unread(piece)
                 || self.chunks.is_held(piece)
+                || self.chunks.is_barred(piece.get_usize())
                 || !(req.peer_has_piece)(piece)
             {
                 continue;
@@ -372,6 +373,15 @@ impl PieceTracker {
     pub(crate) fn claims_failed(&mut self) {
         let inflight = &self.inflight;
         self.chunks.claims_failed(|piece| inflight.contains_key(&piece));
+    }
+
+    /// BoltTorrent (issue #54): see [`ChunkTracker::doubt_borders`].
+    pub(crate) fn doubt_borders(
+        &mut self,
+        file_infos: &FileInfos,
+        all: bool,
+    ) -> Option<crate::chunk_tracker::Vouched> {
+        self.chunks.doubt_borders(file_infos, all)
     }
 
     /// BoltTorrent (issue #42): a check of chosen files is about to read this piece. Whether it

@@ -19,6 +19,7 @@ pub enum FolderOf {
     Downloads,
     Completed,
     Incomplete,
+    Parts,
     CopyAdded,
     CopyFinished,
     Watch,

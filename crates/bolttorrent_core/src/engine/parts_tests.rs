@@ -1,0 +1,319 @@
+//! See `parts.rs`. On files of a temporary folder, in a session without network; what others in
+//! the swarm see of it is in `tests/parts.rs`.
+
+use std::fs;
+
+use super::{
+    super::drop_files::tests::{PACK, World, tree},
+    *,
+};
+
+/// Where a test looks in on a change of place, or cuts it off.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum At {
+    /// The small files are written; the list knows nothing of them.
+    Written,
+    /// The list names them; what they were made of is still there.
+    Listed,
+}
+
+type Look = Arc<dyn Fn(At) -> bool + Send + Sync>;
+static LOOKS: Mutex<Vec<(String, Look)>> = Mutex::new(Vec::new());
+
+/// True: it is cut off here.
+pub(super) fn reached(hash: &str, at: At) -> bool {
+    let looks: Vec<Look> =
+        LOOKS.lock().iter().filter(|(h, _)| h == hash).map(|(_, look)| look.clone()).collect();
+    looks.iter().any(|look| look(at))
+}
+
+/// a | b b b | c of `PACK`: b is left out, and has its two ends in the pieces 0 and 2.
+const HEAD: usize = 16384 - 5000;
+const TAIL: usize = 45000 - 2 * 16384;
+const HAVE: [bool; 4] = [true, false, true, true];
+
+struct Case {
+    w: World,
+    folder: PathBuf,
+}
+
+impl Case {
+    /// All of it was downloaded but the piece that is b's alone, and b is not chosen. `b`: what
+    /// lies at its place.
+    async fn new(b: impl FnOnce(&World)) -> Self {
+        let w = World::new(PACK).await;
+        let folder = w.root().join("dl").join("Parts");
+        let mut case = Self { w, folder };
+        fs::remove_file(case.b()).unwrap();
+        b(&case.w);
+        case.sh().edit_seed(&case.w.hash, |s| {
+            s.only_files = Some(vec![0, 2]);
+            Ok(())
+        })
+        .unwrap();
+        case.w.engine().recheck(&case.w.hash).await.unwrap();
+        case.w.reopen().await;
+        case
+    }
+
+    fn sh(&self) -> &Arc<Shared> {
+        self.w.sh()
+    }
+
+    fn b(&self) -> PathBuf {
+        self.w.home().join("b.bin")
+    }
+
+    fn part(&self) -> PathBuf {
+        self.folder.join(&self.w.hash).join("1.part")
+    }
+
+    /// The two ends of b.
+    fn ends(&self) -> Vec<u8> {
+        let b = self.w.data("b.bin");
+        [&b[..HEAD], &b[b.len() - TAIL..]].concat()
+    }
+
+    /// The option is turned on (or another folder named), and what follows is done.
+    async fn turn_on(&self, folder: &Path) {
+        self.w.engine().set_parts_folder(Some(folder.to_owned())).await.unwrap();
+        self.round().await;
+    }
+
+    async fn round(&self) {
+        self.w.settle().await;
+        self.sh().parts_round().await;
+        self.w.settle().await;
+    }
+}
+
+/// As a download leaves it: as long as the file, with nothing between its ends.
+fn leftover(w: &World, name: &str) {
+    let data = w.data("b.bin");
+    let path = w.home().join(name);
+    fs::create_dir_all(path.parent().unwrap()).unwrap();
+    let file = fs::File::create(path).unwrap();
+    #[cfg(windows)]
+    librqbit::storage::filesystem::mark_file_sparse(&file);
+    use librqbit::storage::filesystem::OurFileExt as _;
+    file.set_len(data.len() as u64).unwrap();
+    file.pwrite_all(0, &data[..HEAD]).unwrap();
+    file.pwrite_all((data.len() - TAIL) as u64, &data[data.len() - TAIL..]).unwrap();
+}
+
+/// The files made for the ends go into the folder when the option is turned on: by the name of an
+/// unfinished file, by its own, or out of qBittorrent's `.unwanted`. Every piece stays, also over a
+/// restart and a check of every file. Turned off, they stay there.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn what_is_left_of_files_moves_into_the_folder() {
+    for name in ["b.bin", "b.bin.!qB", ".unwanted/b.bin.!qB"] {
+        let mut case = Case::new(|w| leftover(w, name)).await;
+        assert_eq!(case.w.have().await, HAVE, "{name}");
+        case.turn_on(&case.folder).await;
+        assert_eq!(tree(&case.w.home()), ["a.bin", "c.bin"], "{name}");
+        assert_eq!(fs::read(case.part()).unwrap(), case.ends(), "{name}");
+        assert!(case.w.seed().renames.is_empty());
+        case.w.sound(&HAVE, &["a.bin", "c.bin"]).await;
+        assert!(case.w.settle().await.stats().finished);
+        case.w.engine().set_parts_folder(None).await.unwrap();
+        case.w.reopen().await;
+        case.round().await;
+        case.w.sound(&HAVE, &["a.bin", "c.bin"]).await;
+        assert!(case.part().exists());
+        assert!(!case.sh().data_dir.join("parts").join(format!("{}.json", case.w.hash)).exists());
+        case.w.close().await;
+    }
+}
+
+/// What may be somebody's, or is worth more than its ends, stays where it is.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn no_other_file_is_taken_for_one_left_over() {
+    // Another version of the file, whole.
+    let mut case = Case::new(|w| fs::write(w.home().join("b.bin"), vec![7; 40_000]).unwrap()).await;
+    case.turn_on(&case.folder).await;
+    assert_eq!(fs::read(case.b()).unwrap(), vec![7; 40_000]);
+    assert!(!case.part().exists());
+    case.w.close().await;
+    // A shorter one, with nothing of the torrent's in it.
+    let mut case = Case::new(|w| fs::write(w.home().join("b.bin"), vec![7; 900]).unwrap()).await;
+    case.turn_on(&case.folder).await;
+    assert_eq!(fs::read(case.b()).unwrap(), vec![7; 900]);
+    case.w.close().await;
+    // The file itself: it was wanted once.
+    let mut case = Case::new(|w| fs::write(w.home().join("b.bin"), w.data("b.bin")).unwrap()).await;
+    case.turn_on(&case.folder).await;
+    assert!(fs::read(case.b()).unwrap() == case.w.data("b.bin"));
+    case.w.sound(&[true; 4], &["a.bin", "b.bin", "c.bin"]).await;
+    case.w.close().await;
+    // Unfinished, with a piece of its own.
+    let mut case = Case::new(|w| {
+        let mut data = w.data("b.bin").to_vec();
+        data[40_000 - TAIL..].fill(0);
+        fs::write(w.home().join("b.bin.!qB"), data).unwrap();
+    })
+    .await;
+    case.turn_on(&case.folder).await;
+    assert!(case.w.home().join("b.bin.!qB").exists() && !case.part().exists());
+    assert_eq!(case.w.have().await, [true, true, false, true]);
+    case.w.close().await;
+    // The same out of `.unwanted`, and the download never read that piece: another client's.
+    let mut case = Case::new(|w| leftover(w, ".unwanted/b.bin.!qB")).await;
+    let apart = case.w.home().join(".unwanted").join("b.bin.!qB");
+    fs::write(&apart, case.w.data("b.bin")).unwrap();
+    case.turn_on(&case.folder).await;
+    assert!(fs::read(&apart).unwrap() == case.w.data("b.bin") && !case.part().exists());
+    assert_eq!(case.w.have().await, HAVE);
+    case.w.close().await;
+}
+
+/// The power goes after the small files are written, and after the list names them: the next start
+/// undoes the one and finishes the other, and no piece is lost either way.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_power_cut_is_undone_or_finished_by_the_next_start() {
+    // By that name it is ours also in a copy, which has no holes.
+    const OLD: &str = "b.bin.!qB";
+    let mut case = Case::new(|w| leftover(w, OLD)).await;
+    let (hash, old) = (case.w.hash.clone(), case.w.home().join(OLD));
+    let root = case.w.root().to_owned();
+    LOOKS.lock().push((
+        hash.clone(),
+        Arc::new(move |at| {
+            if at == At::Written {
+                for part in ["state", "dl"] {
+                    copy_all(&root.join(part), &root.join("cut").join(part));
+                }
+            }
+            false
+        }),
+    ));
+    case.turn_on(&case.folder).await;
+    LOOKS.lock().retain(|(h, _)| *h != hash);
+    case.w.power_cut().await;
+    assert!(case.part().exists() && old.exists(), "both are there");
+    case.w.engine_again();
+    assert!(!case.part().exists() && old.exists(), "only the old one is known");
+    case.w.open().await;
+    assert_eq!(case.w.have().await, HAVE);
+
+    LOOKS.lock().push((hash.clone(), Arc::new(|at| at == At::Listed)));
+    case.turn_on(&case.folder).await;
+    LOOKS.lock().retain(|(h, _)| *h != hash);
+    assert!(case.part().exists() && old.exists(), "the old one is still there");
+    case.w.close().await;
+    case.w.engine_again();
+    assert!(case.part().exists() && !old.exists());
+    case.w.open().await;
+    case.w.sound(&HAVE, &["a.bin", "c.bin"]).await;
+    case.w.close().await;
+}
+
+fn copy_all(from: &Path, to: &Path) {
+    fs::create_dir_all(to).unwrap();
+    for entry in fs::read_dir(from).unwrap().flatten() {
+        let at = to.join(entry.file_name());
+        if entry.file_type().unwrap().is_dir() {
+            copy_all(&entry.path(), &at);
+        } else {
+            fs::copy(entry.path(), at).unwrap();
+        }
+    }
+}
+
+/// Chosen again, the file is made in its place with both ends, and the folder keeps nothing of it.
+/// One that lies there already is not written over: every piece is read again.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_file_that_is_chosen_takes_its_parts_along() {
+    let mut case = Case::new(|w| leftover(w, "b.bin")).await;
+    case.turn_on(&case.folder).await;
+    case.w.engine().set_only_files(&case.w.hash, vec![0, 1, 2]).await.unwrap();
+    assert_eq!(case.w.have().await, HAVE, "nothing was lost on the way");
+    let made = fs::read(case.b()).unwrap();
+    assert_eq!([&made[..HEAD], &made[40_000 - TAIL..]].concat(), case.ends());
+    assert!(!case.folder.join(&case.w.hash).exists());
+    assert_eq!(tree(&case.w.home()), ["a.bin", "b.bin", "c.bin"]);
+    // Left out once more, it goes back.
+    case.w.engine().set_only_files(&case.w.hash, vec![0, 2]).await.unwrap();
+    case.round().await;
+    assert_eq!(fs::read(case.part()).unwrap(), case.ends());
+    assert_eq!(tree(&case.w.home()), ["a.bin", "c.bin"]);
+
+    fs::write(case.b(), case.w.data("b.bin")).unwrap();
+    case.w.engine().set_only_files(&case.w.hash, vec![0, 1, 2]).await.unwrap();
+    case.w.sound(&[true; 4], &["a.bin", "b.bin", "c.bin"]).await;
+    case.w.close().await;
+}
+
+/// The folder is gone: said once with its numbers, the download is complete all the same. The folder
+/// it was moved to is named, and every piece is there again.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_folder_that_is_gone_and_found_elsewhere() {
+    let mut case = Case::new(|w| leftover(w, "b.bin")).await;
+    case.turn_on(&case.folder).await;
+    case.w.close().await;
+    let moved = case.w.root().join("dl").join("Elsewhere");
+    fs::rename(&case.folder, &moved).unwrap();
+    case.w.open().await;
+    let gone = [false, false, false, true];
+    assert_eq!(case.w.have().await, gone);
+    assert!(case.w.settle().await.stats().finished);
+    case.round().await;
+    let said = case.sh().parts_gone().unwrap();
+    assert_eq!((&said.folder, said.torrents, said.pieces), (&case.folder, 1, 2));
+    assert!(!case.folder.exists(), "it is not made anew behind the user's back");
+    // Another start, and it is still so.
+    case.w.reopen().await;
+    assert_eq!(case.w.have().await, gone);
+
+    case.folder = moved.clone();
+    case.turn_on(&moved).await;
+    case.round().await;
+    assert_eq!(case.sh().parts_gone(), None);
+    case.w.sound(&HAVE, &["a.bin", "c.bin"]).await;
+    // Yet another folder, with this one there: the parts go along.
+    let third = case.w.root().join("dl").join("Third");
+    case.turn_on(&third).await;
+    assert!(!moved.join(&case.w.hash).exists());
+    case.folder = third;
+    assert_eq!(fs::read(case.part()).unwrap(), case.ends());
+    case.w.sound(&HAVE, &["a.bin", "c.bin"]).await;
+    case.w.close().await;
+}
+
+/// A file deleted from the disk while the shared pieces lack their other part: the download was
+/// finished before, and does not finish a second time.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_deletion_does_not_unfinish_a_download_without_its_parts() {
+    let mut case = Case::new(|w| leftover(w, "b.bin")).await;
+    case.turn_on(&case.folder).await;
+    case.w.close().await;
+    fs::remove_dir_all(&case.folder).unwrap();
+    case.w.open().await;
+    case.w.settle().await;
+    case.w.tick().await;
+    let finished = case.w.seed().finished_unix;
+    assert!(finished.is_some());
+    case.w.engine().delete_files(&case.w.hash, vec![2], false).await.unwrap();
+    assert_eq!(case.w.seed().finished_unix, finished);
+    assert!(case.w.settle().await.stats().finished);
+    case.w.close().await;
+}
+
+/// The folder comes and goes while the program runs.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_folder_that_comes_back_is_noticed() {
+    let mut case = Case::new(|w| leftover(w, "b.bin")).await;
+    case.turn_on(&case.folder).await;
+    let away = case.w.root().join("dl").join("Away");
+    // Nothing reads it now: Windows renames no folder with an open file in it.
+    case.w.reopen().await;
+    case.round().await;
+    fs::rename(&case.folder, &away).unwrap();
+    case.round().await;
+    assert_eq!(case.w.have().await, [false, false, false, true]);
+    assert_eq!(case.sh().parts_gone().map(|g| g.pieces), Some(2));
+    fs::rename(&away, &case.folder).unwrap();
+    case.round().await;
+    assert_eq!(case.w.have().await, HAVE);
+    assert_eq!(case.sh().parts_gone(), None);
+    case.w.close().await;
+}

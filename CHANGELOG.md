@@ -24,9 +24,20 @@ items into the signed update file. -->
   downloading, each has a share of 3 MB/s; without a limit the best speed of the last week counts. It tries the peers it
   knows and asks the DHT, and its trackers no sooner than they allow. If a search brings nothing, the next one waits
   longer, up to 15 minutes. The torrent's log says so, and Settings → Network turns it off.
+- The folder of a torrent can hold only the files you chose. In **Settings → Downloads** name a folder for parts of
+  unchosen files: what BoltTorrent has to download of them goes there, a few megabytes instead of files that look like
+  whole ones. What such files have left in your folders moves there too. Choose a file later, and nothing of it is
+  downloaded twice. If the folder is gone, you are told once for all torrents, and your files go on seeding.
 
 ### Fixed
 
+- A file you did not choose can be missing or cut short, and the rest of the torrent is not checked for it any more: only
+  the pieces it shares with your files are in doubt. The torrent counts as complete and seeds without them. When somebody
+  has those pieces they are downloaded, and nothing is written over your files.
+- Torrents moved over from qBittorrent use what it keeps in its `.unwanted` folders: those pieces are not downloaded
+  again, and nothing in the folders is moved or deleted. The torrents you moved over earlier are looked through once, at
+  the next start. A second copy that BoltTorrent had made is deleted when `.unwanted` has all of it.
+- “Mark as complete” helps a torrent stuck at 99 % because of a file you did not choose and no longer have.
 - “Add trackers from a list on the web” can be turned on before its address is typed. It used to refuse, and the box took
   no text until it was on.
 - The installer for Windows is a quarter smaller, and so is what it puts on the disk.

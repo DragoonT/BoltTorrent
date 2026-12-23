@@ -358,6 +358,12 @@ pub struct AddTorrentOptions {
     /// without reading; if one turned up, it waits for a slot and reads as ever.
     #[serde(default)]
     pub absent_files: Option<Vec<usize>>,
+
+    /// BoltTorrent (issue #55): files left out that cannot be written now (by index): the drive
+    /// their parts are kept on is away. The pieces they lie in are asked of nobody until the torrent
+    /// is added again.
+    #[serde(default)]
+    pub no_place_for: Vec<usize>,
     /// BoltTorrent (issue #21): take the saved bitfield without reading the files first, and
     /// hash each claimed piece the first time anything of it is to be uploaded (to a peer or a
     /// local stream); a piece that fails is never sent, loses its `have` bit and is reported
@@ -2154,6 +2160,7 @@ impl Session {
                     } else {
                         opts.initial_peers.unwrap_or_default()
                     },
+                    no_place_for: opts.no_place_for.clone(),
                     #[cfg(feature = "disable-upload")]
                     _disable_upload: self._disable_upload,
                 },
@@ -2782,6 +2789,49 @@ impl Session {
 
     pub async fn clear_fastresume(&self, hash: Id20) -> anyhow::Result<()> {
         self.bitv_factory.clear(TorrentIdOrHash::Hash(hash)).await
+    }
+
+    /// BoltTorrent (issue #54): takes a torrent out to have every file of it read anew: its saved
+    /// pieces go. What they say of the pieces chosen files share with files left out stays for that
+    /// check: one that cannot be put together, because the other file is gone, was whole in these.
+    pub async fn forget_to_check(&self, hash: Id20) -> anyhow::Result<()> {
+        use crate::{torrent_state::LeftOut, type_aliases::BF};
+        let id = TorrentIdOrHash::Hash(hash);
+        let mut borders = self.bitv_factory.load_borders(id).await.unwrap_or_default();
+        let handle = self.get(id);
+        if let Some(handle) = &handle {
+            let have = match handle.have_pieces() {
+                Ok((have, _)) => Some(have.into_boxed_slice()),
+                Err(_) => self.load_fastresume(hash).await.ok().flatten(),
+            };
+            let only_files = handle.only_files();
+            if let (Some(have), Some(meta)) = (have, handle.metadata.load_full())
+                && have.len() == meta.lengths().piece_bitfield_bytes()
+            {
+                // The check looks at what is on the disk.
+                let there: Vec<Option<u64>> = meta.file_infos.iter().map(|f| Some(f.len)).collect();
+                let left_out = LeftOut {
+                    lengths: meta.lengths(),
+                    files: &meta.file_infos,
+                    chosen: only_files.as_deref(),
+                    on_disk: &there,
+                };
+                borders.claimed.extend(left_out.claims(&BF::from_boxed_slice(have)));
+            }
+            self.delete(id, false).await?;
+        } else if let Err(e) = self.clear_fastresume(hash).await
+            && !e
+                .downcast_ref::<std::io::Error>()
+                .is_some_and(|e| e.kind() == std::io::ErrorKind::NotFound)
+        {
+            return Err(e.context("Could not clear the saved piece verification data"));
+        }
+        if !borders.is_empty()
+            && let Err(e) = self.bitv_factory.store_borders(id, &borders).await
+        {
+            warn!(info_hash = ?hash, "error saving border pieces: {e:#}");
+        }
+        Ok(())
     }
 
     /// BoltTorrent (issue #14): saves `have` (as `CheckedPieces::have` gives it) as a torrent's

@@ -74,15 +74,7 @@ impl Shared {
         self.absent_files.lock().remove(hash);
         self.check_soon(hash);
         let id = Id20::from_str(hash).map_err(|e| anyhow!("{e}"))?;
-        if session.get(TorrentIdOrHash::Hash(id)).is_some() {
-            session.delete(TorrentIdOrHash::Hash(id), false).await?;
-        } else if let Err(e) = session.clear_fastresume(id).await
-            && !e
-                .downcast_ref::<std::io::Error>()
-                .is_some_and(|e| e.kind() == std::io::ErrorKind::NotFound)
-        {
-            return Err(e.context("Could not clear the saved piece verification data"));
-        }
+        session.forget_to_check(id).await?;
         self.seed_errors.lock().remove(hash);
         self.telemetry.lock().observed.remove(hash);
         if let Some(seed) = self.store.lock().find_mut(hash) {

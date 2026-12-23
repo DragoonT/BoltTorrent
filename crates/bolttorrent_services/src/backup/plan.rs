@@ -209,6 +209,7 @@ impl Planner<'_, '_> {
         for (key, of) in [
             ("move_completed_to", FolderOf::Completed),
             ("incomplete_folder", FolderOf::Incomplete),
+            ("parts_folder", FolderOf::Parts),
         ] {
             self.folder_of(&mut settings, key, of);
         }

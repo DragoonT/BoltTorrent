@@ -32,6 +32,7 @@ pub mod task;
 mod telemetry;
 pub mod tracker_server;
 pub mod trend;
+mod unwanted;
 pub mod web_seeds;
 
 pub use adapter::{AdapterInfo, AdapterProbe, AdapterRow, SystemProbe};
@@ -71,7 +72,8 @@ pub use file_found::{
 pub use status::{
     AirReach, Asked, CheckPhase, CheckRow, CheckingFile, ConnStat, DhtPart, DhtStats, Event, EventKind,
     FileCheck,
-    FileRow, FolderLook, FoundFiles, History, IntakeLink, IntakeReach, Link, PeerDetail, PeerRow,
+    FileRow, FolderLook, FoundFiles, History, IntakeLink, IntakeReach, Link, PartsGone, PeerDetail,
+    PeerRow,
     RemovedTracker, RestRow, Sample, SeedState, SessionStats, Snapshot, Startup, StartupStep, TorrentInfo,
     TorrentRow, TrackerListRow, TrackerReplace, TrackerReplaceFailure, TrackerRow, TrackerState,
     TrackerSummary, WindowShare, host_of, tracker_summary,

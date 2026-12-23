@@ -40,6 +40,9 @@
 // > same order (peers one first, then the global one).
 
 mod bad_senders;
+#[cfg(test)]
+mod border_tests;
+mod border_writes;
 mod call_back;
 pub mod peer;
 pub mod peers;
@@ -242,6 +245,9 @@ pub struct TorrentStateLive {
     /// how many ([`Self::check_written_piece`]). `None` while the checks work.
     unreadable_since: Mutex<Option<(Instant, u32)>>,
 
+    /// BoltTorrent (issue #54): what came for border pieces and is not written yet.
+    held_back: border_writes::HeldBack,
+
     /// BoltTorrent: who sent pieces that do not match their hashes.
     bad_senders: bad_senders::BadSenders,
 
@@ -378,6 +384,7 @@ impl TorrentStateLive {
             held_back_outgoing: Default::default(),
             piece_trees: Default::default(),
             unreadable_since: Default::default(),
+            held_back: Default::default(),
             bad_senders: Default::default(),
             useful: session.peer_book.of(paused.shared.info_hash),
             called_tx,
@@ -1251,11 +1258,13 @@ impl TorrentStateLive {
 
     // We might have the torrent "finished" i.e. no selected files. But if someone is streaming files despite
     // them being selected, we aren't fully "finished".
+    // BoltTorrent (issue #54): nor while a border piece is lacking that somebody may have.
     fn is_finished_and_no_active_streams(&self) -> bool {
-        self.is_finished()
-            && !self.has_active_streams_unfinished_files(
-                &self.lock_read("is_finished_and_dont_need_peers"),
-            )
+        self.is_finished() && {
+            let g = self.lock_read("is_finished_and_dont_need_peers");
+            !self.has_active_streams_unfinished_files(&g)
+                && !g.get_chunks().is_ok_and(|c| c.wants_borders())
+        }
     }
 
     fn on_piece_completed(&self, id: ValidPieceIndex) -> anyhow::Result<()> {
@@ -1296,7 +1305,9 @@ impl TorrentStateLive {
             }
             self.finished_notify.notify_waiters();
 
-            if !self.has_active_streams_unfinished_files(locked) {
+            if !self.has_active_streams_unfinished_files(locked)
+                && !locked.get_chunks()?.wants_borders()
+            {
                 // prevent deadlocks.
                 drop(g);
                 // There is not point being connected to peers that have all the torrent, when
@@ -1315,7 +1326,7 @@ impl TorrentStateLive {
         let e = match self.file_ops().check_piece(piece) {
             Ok(matches) => {
                 *self.unreadable_since.lock() = None;
-                return Ok(matches);
+                return self.with_held_back(piece, matches);
             }
             Err(e) => e.context(format!("error checking piece={piece}")),
         };
@@ -2932,7 +2943,7 @@ impl PeerHandler {
 
             state.on_piece_write(chunk_info.piece_index);
             if !cfg!(feature = "_disable_disk_write_net_benchmark") {
-                match state.file_ops().write_chunk(addr, piece, chunk_info) {
+                match state.write_block(addr, piece, chunk_info) {
                     Ok(()) => {}
                     Err(e) => {
                         error!(

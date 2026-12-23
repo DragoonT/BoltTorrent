@@ -25,6 +25,9 @@ pub(super) struct Prepared {
     pub(super) mended: Option<Box<Mended>>,
     /// Not all of them do, and it was complete: it is refused once the list has the names.
     pub(super) lost: Option<again::FilesLost>,
+    /// Its files left out were looked for in qBittorrent's folder `.unwanted` (issue #54): the
+    /// record as it becomes. The rest here is of that one.
+    pub(super) aside: Option<Box<unwanted::Aside>>,
 }
 
 /// Reads the torrent's .torrent file and looks at its folders: `check_output_paths` in its folder
@@ -67,9 +70,37 @@ fn plan(look: &mut Look, seed: &Seed, meta: &Metainfo) {
     }
 }
 
-/// What `prepare` finds, after `plan`: where the list has the files, or under the other names they
-/// have on the disk (`found_names`), when something of them is not there.
+/// What `prepare` finds, after `plan`: the files as `look_by_names` finds them, those left out in
+/// qBittorrent's folder `.unwanted` when they lie there (`unwanted.rs`).
 fn look_at(
+    seed: &Seed,
+    data_dir: &Path,
+    look: &mut Look,
+    bytes: Bytes,
+    meta: Metainfo,
+) -> anyhow::Result<Prepared> {
+    let looked = look_by_names(seed, data_dir, look, bytes, meta)?;
+    if looked.mended.is_some() || looked.lost.is_some() {
+        return Ok(looked);
+    }
+    let found = unwanted::look_for(seed, &looked.bytes, &looked.meta, data_dir);
+    let aside = found.unwrap_or_else(|e| {
+        tracing::debug!("\"{}\": {e:#}", seed.shown_name());
+        None
+    });
+    let Some(aside) = aside else {
+        return Ok(looked);
+    };
+    let (bytes, meta) = with_names(&aside.seed, looked.bytes)?;
+    let mut look = Look::default();
+    plan(&mut look, &aside.seed, &meta);
+    let looked = look_where_listed(&aside.seed, data_dir, &mut look, bytes, meta)?;
+    Ok(Prepared { aside: Some(Box::new(aside)), ..looked })
+}
+
+/// Where the list has the files, or under the other names they have on the disk (`found_names`),
+/// when something of them is not there.
+fn look_by_names(
     seed: &Seed,
     data_dir: &Path,
     look: &mut Look,
@@ -109,6 +140,7 @@ fn look_at(
                     saved_bitfield: false,
                     mended: Some(mended),
                     lost: Some(lost),
+                    aside: None,
                 }),
             };
         }
@@ -141,6 +173,7 @@ fn look_where_listed(
             saved_bitfield: false,
             mended: None,
             lost: None,
+            aside: None,
         });
     }
     if !meta.deleted.is_empty() {
@@ -197,6 +230,7 @@ fn look_where_listed(
         saved_bitfield,
         mended: None,
         lost: None,
+        aside: None,
     })
 }
 
@@ -350,6 +384,7 @@ impl Shared {
                 saved_bitfield: false,
                 mended: None,
                 lost: None,
+                aside: None,
             }
         } else {
             self.prepare_off_thread(seed).await?
@@ -376,10 +411,24 @@ impl Shared {
             saved_bitfield,
             mended,
             lost,
+            aside,
         } = prepared;
-        let renamed = match &mended {
-            Some(mended) => Some(self.take_names(mended, &meta).await?),
-            None => None,
+        let renamed = match (&mended, aside) {
+            (Some(mended), _) => Some(self.take_names(mended, &meta).await?),
+            (None, Some(aside)) => match self.take_aside(*aside, &meta).await {
+                Ok(seed) => Some(seed),
+                Err(e) => {
+                    // As it was, then (issue #54).
+                    tracing::warn!("\"{}\": {e:#}", seed.shown_name());
+                    let seed = self.edit_seed(&seed.info_hash, |s| {
+                        s.looked_aside = true;
+                        Ok(())
+                    })?;
+                    let again = self.add_seed_to_session(session, &seed, peers, recheck);
+                    return Box::pin(again).await;
+                }
+            },
+            (None, None) => None,
         };
         if let Some(lost) = lost {
             return Err(lost.into());
@@ -485,6 +534,7 @@ impl Shared {
                     .get(&seed.info_hash)
                     .is_some_and(|folder| *folder == seed.folder),
             absent_files: absent.as_ref().map(|a| a.files.clone()),
+            no_place_for: self.no_place_for(seed),
             verify_on_upload,
             saved_bitfield_unchecked: hand_made,
             ..Default::default()

@@ -25,8 +25,8 @@ const AT_ONCE: usize = 32;
 const FOLDER: &str = "removed";
 
 /// The extensions of what is put aside of a torrent, beside `torrent`: its saved pieces
-/// (`librqbit`'s two forms of them).
-const PIECES: [&str; 2] = ["bitv", "part"];
+/// (`librqbit`'s two forms of them) and what is known of those it shares with files left out.
+const PIECES: [&str; 3] = ["bitv", "part", "border"];
 
 /// The extensions of everything put aside of a torrent.
 fn extensions() -> impl Iterator<Item = &'static str> {
@@ -67,6 +67,9 @@ fn gone_for_good() -> anyhow::Error {
 struct Sides {
     hash: String,
     folder: PathBuf,
+    /// The folder with the parts of its files left out (issue #55).
+    #[serde(default)]
+    parts: Option<PathBuf>,
 }
 
 /// The name of what is put aside of a torrent.
@@ -118,10 +121,12 @@ fn put_aside(data: &Path, seed: &Seed, shared: bool) -> anyhow::Result<()> {
             carry(&saved, &aside(data, &seed.info_hash, extension))?;
         }
     }
-    if !seed.deleted_files.is_empty() {
+    let parts = seed.parts.as_ref().filter(|p| !p.files.is_empty()).map(|p| p.folder.clone());
+    if !seed.deleted_files.is_empty() || parts.is_some() {
         let sides = Sides {
             hash: seed.info_hash.clone(),
             folder: seed.folder.clone(),
+            parts,
         };
         crate::store::save_json(&aside(data, &seed.info_hash, "json"), &sides)?;
     }
@@ -186,6 +191,9 @@ pub(super) fn sweep(data: &Path, listed: impl Fn(&str) -> bool) {
             && !listed(&sides.hash)
         {
             drop_files::sweep_kept_ends(&sides.folder, &sides.hash);
+            if let Some(parts) = &sides.parts {
+                parts::sweep(parts, &sides.hash, |_| false);
+            }
         }
         if let Err(e) = std::fs::remove_file(&path) {
             tracing::debug!("{}: {e}", path.display());
@@ -295,6 +303,9 @@ impl Shared {
         for k in over {
             self.forget_journal(hash);
             drop_aside(&self.data_dir, hash);
+            if k.seed.parts.as_ref().map(|p| &p.folder) != seed.parts.as_ref().map(|p| &p.folder) {
+                self.forget_parts(&k.seed);
+            }
             let here = path_key(&k.seed.folder).ok() == path_key(&seed.folder).ok();
             let still: HashSet<usize> = seed.deleted_files.keys().copied().filter(|_| here).collect();
             if !k.seed.deleted_files.is_empty() {

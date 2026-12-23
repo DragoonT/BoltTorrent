@@ -251,6 +251,7 @@ impl Shared {
                 }
             }
         }
+        self.give_parts_a_place(&mut seed, &meta, &source.bytes);
         {
             let mut store = self.store.lock();
             let queue_before: Vec<u32> = store.seeds.iter().map(|s| s.queue_pos).collect();

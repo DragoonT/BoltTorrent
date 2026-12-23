@@ -388,7 +388,7 @@ impl TorrentStateLive {
         for chunk in self.lengths.iter_chunk_infos(piece) {
             let begin = chunk.offset as usize;
             let block = &data[begin..begin + chunk.size as usize];
-            if let Err(e) = self.file_ops().write_chunk(
+            if let Err(e) = self.write_block(
                 addr,
                 &Piece::from_data(piece.get(), chunk.offset, block),
                 &chunk,

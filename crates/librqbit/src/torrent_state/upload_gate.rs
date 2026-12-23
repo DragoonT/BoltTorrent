@@ -424,13 +424,15 @@ pub(crate) fn files_of_piece(meta: &TorrentMetadata, piece: ValidPieceIndex) -> 
 }
 
 /// Whether a saved bitfield can be taken on trust for this run: the right length, no bits past
-/// the last piece, and every file that holds a claimed piece on disk with exactly its length.
-/// Asks the storage for lengths only; nothing is created, opened for writing or resized. The
-/// error says what does not fit.
+/// the last piece, and every file that holds a claimed piece on disk with exactly its length. One
+/// that is not among the `chosen` ones is there only for the pieces it shares with them, and may
+/// be as short as those let it (issue #54). Asks the storage for lengths only; nothing is created,
+/// opened for writing or resized. The error says what does not fit.
 pub(crate) fn trustworthy_bitfield(
     meta: &TorrentMetadata,
     files: &dyn TorrentStorage,
     have: &[u8],
+    chosen: Option<&[usize]>,
 ) -> anyhow::Result<()> {
     let lengths = meta.lengths();
     ensure!(
@@ -449,15 +451,20 @@ pub(crate) fn trustworthy_bitfield(
         if file.attrs.padding || file.len == 0 {
             continue;
         }
-        if !bits
-            .get(file.piece_range_usize())
-            .is_some_and(|claimed| claimed.any())
-        {
+        let mut range = file.piece_range_usize().rev();
+        let Some(last) = range.find(|p| bits.get(*p).is_some_and(|b| *b)) else {
             continue;
-        }
+        };
+        let needed = if chosen.is_none_or(|c| c.contains(&index)) {
+            file.len
+        } else {
+            let end = (last + 1) as u64
+                * u64::from(lengths.default_piece_length());
+            end.min(file.offset_in_torrent + file.len) - file.offset_in_torrent
+        };
         let name = &file.relative_filename;
         match files.length_on_disk(index)? {
-            Some(len) if len == file.len => {}
+            Some(len) if (needed..=file.len).contains(&len) => {}
             Some(len) => anyhow::bail!("{name:?} has {len} bytes, not {}", file.len),
             None => anyhow::bail!("{name:?} is missing"),
         }

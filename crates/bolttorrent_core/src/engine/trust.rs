@@ -151,11 +151,19 @@ fn report_of(seed: &Seed) -> anyhow::Result<CompleteReport> {
     };
     for file in &meta.files {
         let placed = where_now.get(&file.index);
-        let on_disk = placed.and_then(|p| p.on_disk());
+        // Left out, its parts in a folder of their own (issue #55).
+        let part = seed.part_of(file.index);
+        let on_disk = match &part {
+            Some((path, _)) => path.is_file().then(|| path.clone()),
+            None => placed.and_then(|p| p.on_disk()),
+        };
         let (found, unreadable) = match &on_disk {
             Some(path) => match librqbit::storage::regular_file_length(path) {
                 // Deleted (issue #34), and all that is kept of it is there: the pieces its
                 // neighbours share with it can be claimed.
+                Ok(Some(there)) if let Some((_, ends)) = &part => {
+                    (Some(ends.whole_length(file.length, there)), None)
+                }
                 Ok(Some(there)) if let Some(gone) = meta.deleted.get(&file.index) => {
                     (Some(gone.kept.whole_length(file.length, there)), None)
                 }
@@ -174,7 +182,7 @@ fn report_of(seed: &Seed) -> anyhow::Result<CompleteReport> {
                 .is_none_or(|chosen| chosen.contains(&file.index)),
             on_disk,
             found,
-            both_names: placed.is_some_and(|p| p.twice()),
+            both_names: part.is_none() && placed.is_some_and(|p| p.twice()),
             unreadable,
             damaged: None,
         };
@@ -336,10 +344,16 @@ impl Shared {
         let id = Id20::from_str(hash).map_err(|e| anyhow!("{e}"))?;
         let handle = torrent_handle(Some(&session), hash)
             .context("The torrent is not in its session yet. Try again in a moment")?;
+        // A file left out that is not there at all takes nothing from the chosen ones (issue #54):
+        // the pieces it shares with them are claimed for those, and its check finds that they
+        // cannot be put together.
+        let is_gone = |f: &CompleteFile| {
+            !f.chosen && f.found.is_none() && f.unreadable.is_none() && !f.both_names
+        };
         let whole: HashSet<usize> = report
             .files
             .iter()
-            .filter(|f| f.fits())
+            .filter(|f| f.fits() || is_gone(f))
             .map(|f| f.index)
             .collect();
         let bits = handle.claimable_pieces(seed.only_files.as_deref(), |i| whole.contains(&i))?;

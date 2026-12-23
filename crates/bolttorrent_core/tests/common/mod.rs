@@ -2,6 +2,8 @@
 //! server, local peers and the loopback pseudo-adapter standing in for the VPN adapter.
 #![allow(dead_code)]
 
+pub mod pack;
+
 use std::{
     collections::HashMap,
     net::{SocketAddr, SocketAddrV4},

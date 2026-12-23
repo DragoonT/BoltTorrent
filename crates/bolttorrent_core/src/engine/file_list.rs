@@ -120,14 +120,21 @@ impl Shared {
 
     /// Changes the files a download fetches. Call with `op_lock` held.
     async fn select_files(&self, hash: &str, mut files: Vec<usize>) -> anyhow::Result<()> {
-        let back = self.deleted_among(hash, &files);
-        if back.is_empty() {
+        let (back, parts) = (self.deleted_among(hash, &files), self.parts_among(hash, &files));
+        // Files left out now may leave parts for the folder for them (issue #55).
+        self.parts_due(hash);
+        if back.is_empty() && parts.is_empty() {
             return self.select_files_there(hash, files).await;
         }
-        // Issue #34: deleted from the disk before, these download again.
         self.ensure_not_moving(hash)?;
         self.metainfo(hash)?.validate_selection(&mut files)?;
-        self.bring_back(hash, &back).await?;
+        if !back.is_empty() {
+            // Issue #34: deleted from the disk before, these download again.
+            self.bring_back(hash, &back).await?;
+        }
+        if !parts.is_empty() {
+            self.out_of_parts(hash, &parts).await?;
+        }
         let chosen = self.select_files_there(hash, files).await;
         self.back_to_session(hash).await;
         chosen
@@ -148,6 +155,8 @@ impl Shared {
         }
         let session = self.collected(seed.kind);
         let handle = torrent_handle(session.as_ref(), hash);
+        // Out of qBittorrent's folder `.unwanted` (issue #54).
+        let seed = self.out_of_unwanted(seed, &files).await?;
         // Before the session can make them (`qb_disk.rs`).
         let apart = self.keep_new_files_apart(&seed, &files)?;
         if let (Some(session), Some(handle)) = (&session, &handle) {

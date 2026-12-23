@@ -447,6 +447,20 @@ pub struct Snapshot {
     /// The download session's start with its list: its step and how far it got. None once the
     /// list is in and the checks the start found are over.
     pub startup: Option<Startup>,
+    /// The folder for parts of files left out (issue #55) is not there: said once for every
+    /// download that has some in it.
+    pub parts_gone: Option<PartsGone>,
+}
+
+/// `Snapshot::parts_gone`.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct PartsGone {
+    pub folder: PathBuf,
+    /// Downloads with parts in it.
+    pub torrents: u32,
+    /// Pieces their chosen files share with those parts. Nobody is given them now, and they are
+    /// downloaded again if the folder does not come back.
+    pub pieces: u32,
 }
 
 impl Snapshot {
@@ -513,6 +527,7 @@ impl Snapshot {
             notice: None,
             blocklist_count: 0,
             startup: None,
+            parts_gone: None,
         }
     }
 }

@@ -18,6 +18,7 @@ use tracing::{debug, debug_span, info, warn};
 use crate::{
     peer_connection::WriterRequest,
     torrent_state::{
+        SavedBorders,
         check_progress::{CheckProgress, files_in},
         initializing::pieces_to_sample,
         paused::size_chosen_files,
@@ -151,6 +152,7 @@ impl TorrentStateLive {
                     info_hash = ?self.shared.info_hash,
                     "the saved progress does not fit the files: reading all it did not know better"
                 );
+                self.doubt_borders(true).await?;
                 let mut g = self.lock_write("claims_failed");
                 g.get_pieces_mut()?.claims_failed();
                 // The saved progress goes at once.
@@ -324,8 +326,29 @@ impl TorrentStateLive {
         }
     }
 
+    /// Issue #54: what was known of border pieces is given up, `all` of it or that of files that
+    /// turned out not to be whole themselves.
+    async fn doubt_borders(&self, all: bool) -> anyhow::Result<()> {
+        let left = {
+            let mut g = self.lock_write("doubt_borders");
+            g.get_pieces_mut()?.doubt_borders(&self.metadata.file_infos, all)
+        };
+        let Some(lacking) = left else {
+            return Ok(());
+        };
+        let session = self.shared.session.upgrade().context("session is dead")?;
+        let factory = session.bitv_factory.clone();
+        drop(session);
+        let saved = SavedBorders { lacking, ..Default::default() };
+        if let Err(e) = factory.store_borders(self.shared.info_hash.into(), &saved).await {
+            warn!(id = self.shared.id, info_hash = ?self.shared.info_hash, "error saving border pieces: {e:#}");
+        }
+        Ok(())
+    }
+
     /// Every piece is known now: here, or to be downloaded.
     async fn rest_is_read(&self, chosen: Option<Vec<usize>>) -> anyhow::Result<()> {
+        self.doubt_borders(false).await?;
         {
             // Saved as a plain bitfield from now on.
             let mut g = self.lock_write("rest_is_read");

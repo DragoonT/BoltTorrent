@@ -411,11 +411,11 @@ pub fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Args, String> {
                 out.start.indexers_none = true;
             }
             "--toast" => {
-                const TOASTS: [&str; 6] =
-                    ["countdown", "error", "info", "achievement", "rank", "all"];
-                let v = value("countdown, error, info, achievement, rank, or all")?;
+                const TOASTS: [&str; 7] =
+                    ["countdown", "error", "info", "achievement", "rank", "parts", "all"];
+                let v = value("countdown, error, info, achievement, rank, parts, or all")?;
                 if !TOASTS.contains(&v.as_str()) {
-                    return Err(bad(&key, "countdown, error, info, achievement, rank, or all"));
+                    return Err(bad(&key, "countdown, error, info, achievement, rank, parts, or all"));
                 }
                 out.start.toast = Some(v);
             }
