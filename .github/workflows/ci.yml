@@ -47,14 +47,6 @@ jobs:
           ref: ${{ inputs.ref }}
           persist-credentials: false
 
-      # The tag v2.8.0 holds a test that now and then hangs up before its answer is out (Windows, twice of three times).
-      # The program under test is the tag's; only this file of tests comes from the commit this workflow stands on.
-      - name: Take the corrected test
-        if: inputs.ref == 'v2.8.0'
-        run: |
-          git fetch --depth 1 origin ${{ github.sha }}
-          git checkout ${{ github.sha }} -- crates/bolttorrent_services/src/server_mode/tests.rs
-
       # The toolchain the code is checked with locally; bump it on purpose, so a new clippy lint
       # never turns CI red on its own.
       - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master, 2026-12-17
@@ -225,14 +217,6 @@ jobs:
           ref: ${{ inputs.ref }}
           persist-credentials: false
 
-      # The tag v2.8.0 holds a test that now and then hangs up before its answer is out (Windows, twice of three times).
-      # The program under test is the tag's; only this file of tests comes from the commit this workflow stands on.
-      - name: Take the corrected test
-        if: inputs.ref == 'v2.8.0'
-        run: |
-          git fetch --depth 1 origin ${{ github.sha }}
-          git checkout ${{ github.sha }} -- crates/bolttorrent_services/src/server_mode/tests.rs
-
       - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master, 2026-12-17
         with:
           toolchain: "1.100.0"
@@ -290,14 +274,6 @@ jobs:
         with:
           ref: ${{ inputs.ref }}
           persist-credentials: false
-
-      # The tag v2.8.0 holds a test that now and then hangs up before its answer is out (Windows, twice of three times).
-      # The program under test is the tag's; only this file of tests comes from the commit this workflow stands on.
-      - name: Take the corrected test
-        if: inputs.ref == 'v2.8.0'
-        run: |
-          git fetch --depth 1 origin ${{ github.sha }}
-          git checkout ${{ github.sha }} -- crates/bolttorrent_services/src/server_mode/tests.rs
 
       - name: System libraries
         run: tools/linux/ci-setup.sh build
