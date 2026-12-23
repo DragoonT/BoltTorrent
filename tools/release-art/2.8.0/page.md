@@ -60,7 +60,7 @@ Classic's **Trackers** tab is a table, and a click on a title sorts it. A tracke
 **Edit speeds…** at the foot of the speed menu has a list for download, one for upload and one for the limits of a single torrent. **Other…** sets a speed you type once.
 
 {{shut}}
-{{open web | A new Web UI. In the program's two looks, and made for a phone | The table of the page turns into Tablo with one press, then the page narrows to a phone: the columns become the second lines of the rows, the filters a strip of chips, and Add goes down under the thumb.}}
+{{open web | A new Web UI. In the program's two looks, and made for a phone | One press turns the table into Tablo and back. Then the page narrows to a phone: the columns become the second lines of the rows, the filters a strip of chips, and Add goes down under the thumb.}}
 The page you open in a browser looks like the program now, in the colours of your theme. Classic opens first, Tablo is one button away. On a phone the main buttons are under the thumb, and holding a torrent selects several. A pause or a changed setting can be undone at once. VueTorrent and other pages work as before.
 
 {{shut}}
