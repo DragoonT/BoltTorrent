@@ -32032,7 +32032,7 @@ msgstr "Pausado manualmente ou adicionado pausado"
 #. Russian: Начнут качаться, когда вы скажете
 #: crates/bolttorrent_services/src/webui/assets/words.json
 msgid "They start when you say so"
-msgstr ""
+msgstr "Só começam quando você mandar"
 
 #. Russian: Слишком много неудачных попыток: этот адрес временно заблокирован
 #: crates/bolttorrent_services/src/webui/assets/words.json
@@ -32042,17 +32042,17 @@ msgstr "Muitas tentativas sem sucesso: este endereço foi bloqueado temporariame
 #. Russian: По рейтингу
 #: crates/bolttorrent_services/src/webui/assets/words.json
 msgid "By ratio"
-msgstr ""
+msgstr "por proporção"
 
 #. Russian: Папка, если нужна своя
 #: crates/bolttorrent_services/src/webui/assets/words.json
 msgid "Folder, if it needs its own"
-msgstr ""
+msgstr "Pasta própria, se precisar"
 
 #. Russian: Категории и метки
 #: crates/bolttorrent_services/src/webui/assets/words.json
 msgid "Categories and tags"
-msgstr ""
+msgstr "Categorias e etiquetas"
 
 #. Russian: {d} д {h} ч
 #: crates/bolttorrent_services/src/webui/assets/words.json
@@ -32074,7 +32074,7 @@ msgstr "O DHT encontrou {peers}, novos: {fresh}"
 #. Russian: Находит пиров без трекеров
 #: crates/bolttorrent_services/src/webui/assets/words.json
 msgid "Finds peers without trackers"
-msgstr ""
+msgstr "Encontra peers sem trackers"
 
 #. Russian: Уже ищут много раздач сразу. Попробуйте через минуту
 #: crates/bolttorrent_services/src/webui/assets/words.json
@@ -32115,12 +32115,12 @@ msgstr "Desconectado"
 #: crates/bolttorrent_services/src/webui/assets/words.json
 #, python-brace-format
 msgid "Download {torrents}"
-msgstr ""
+msgstr "Baixar {torrents}"
 
 #. Russian: Перетащите .torrent на страницу
 #: crates/bolttorrent_services/src/webui/assets/words.json
 msgid "Drop a .torrent on the page"
-msgstr ""
+msgstr "Solte um .torrent na página"
 
 #. Russian: Здесь пусто
 #: crates/bolttorrent_services/src/webui/assets/words.json
@@ -32130,12 +32130,12 @@ msgstr "Nenhum torrent aqui"
 #. Russian: Обмен
 #: crates/bolttorrent_services/src/webui/assets/words.json
 msgid "Exchange"
-msgstr ""
+msgstr "Tráfego"
 
 #. Russian: Файлы исчезнут с диска того компьютера, где работает BoltTorrent.
 #: crates/bolttorrent_services/src/webui/assets/words.json
 msgid "The files are deleted from the computer BoltTorrent runs on."
-msgstr ""
+msgstr "Os arquivos são excluídos do computador onde o BoltTorrent roda."
 
 #. Russian: Нет входящих соединений
 #: crates/bolttorrent_services/src/webui/assets/words.json
@@ -32145,33 +32145,33 @@ msgstr "Sem conexões de entrada"
 #. Russian: На компьютере, где работает BoltTorrent
 #: crates/bolttorrent_services/src/webui/assets/words.json
 msgid "On the computer BoltTorrent runs on"
-msgstr ""
+msgstr "No computador onde o BoltTorrent roda"
 
 #. Russian: Забыли пароль? Задайте новый на компьютере с BoltTorrent: Настройки → Удалённый доступ
 #: crates/bolttorrent_services/src/webui/assets/words.json
 msgid "Forgot the password? Set a new one on the computer with BoltTorrent: Settings → Remote access"
-msgstr ""
+msgstr "Esqueceu a senha? Defina uma nova no computador com o BoltTorrent: Configurações → Acesso remoto"
 
 #. Russian: От {min} до {max}
 #: crates/bolttorrent_services/src/webui/assets/words.json
 #, python-brace-format
 msgid "From {min} to {max}"
-msgstr ""
+msgstr "De {min} a {max}"
 
 #. Russian: Продолжаем
 #: crates/bolttorrent_services/src/webui/assets/words.json
 msgid "Goes on"
-msgstr ""
+msgstr "Retomado"
 
 #. Russian: Скрыть пароль
 #: crates/bolttorrent_services/src/webui/assets/words.json
 msgid "Hide the password"
-msgstr ""
+msgstr "Ocultar senha"
 
 #. Russian: высокий
 #: crates/bolttorrent_services/src/webui/assets/words.json
 msgid "high"
-msgstr ""
+msgstr "alta"
 
 #. Russian: {h} ч {m} мин
 #: crates/bolttorrent_services/src/webui/assets/words.json
@@ -32183,7 +32183,7 @@ msgstr "{h} h {m} min"
 #: crates/bolttorrent_services/src/webui/assets/words.json
 #, python-brace-format
 msgid "in {folder}"
-msgstr ""
+msgstr "em {folder}"
 
 #. Russian: Неактивные
 #: crates/bolttorrent_services/src/webui/assets/words.json
@@ -32203,14 +32203,12 @@ msgstr "Leechers"
 #. Russian: Отпустите, чтобы добавить
 #: crates/bolttorrent_services/src/webui/assets/words.json
 msgid "Let go to add"
-msgstr ""
+msgstr "Solte para adicionar"
 
 #. Russian: Ссылки, по одной в строке
 #: crates/bolttorrent_services/src/webui/assets/words.json
-#, fuzzy
-#| msgid "Links (one a line)"
 msgid "Links, one a line"
-msgstr "Links (um por linha)"
+msgstr "Links, um por linha"
 
 #. Russian: Выйти
 #: crates/bolttorrent_services/src/webui/assets/words.json
@@ -32230,12 +32228,12 @@ msgstr "Descoberta de peers locais"
 #. Russian: Находит пиров у вас дома
 #: crates/bolttorrent_services/src/webui/assets/words.json
 msgid "Finds peers at home"
-msgstr ""
+msgstr "Encontra peers na sua rede"
 
 #. Russian: Не короче 6 символов, потом войдите заново
 #: crates/bolttorrent_services/src/webui/assets/words.json
 msgid "At least 6 characters, then sign in again"
-msgstr ""
+msgstr "Pelo menos 6 caracteres; depois entre de novo"
 
 #. Russian: {m} мин
 #: crates/bolttorrent_services/src/webui/assets/words.json
@@ -32252,48 +32250,48 @@ msgstr "Mensagem"
 #: crates/bolttorrent_services/src/webui/assets/words.json
 #, python-brace-format
 msgid "Added: {torrents}"
-msgstr ""
+msgstr "Adicionados: {torrents}"
 
 #. Russian: качаются {n}
 #: crates/bolttorrent_services/src/webui/assets/words.json
 #, python-brace-format
 msgid "{n} downloading"
-msgstr ""
+msgstr "{n} baixando"
 
 #. Russian: {n} из {total}
 #: crates/bolttorrent_services/src/webui/assets/words.json
 #, python-brace-format
 msgid "{n} of {total}"
-msgstr ""
+msgstr "{n} de {total}"
 
 #. Russian: На паузе: {n}
 #: crates/bolttorrent_services/src/webui/assets/words.json
 #, python-brace-format
 msgid "Paused: {n}"
-msgstr ""
+msgstr "Pausados: {n}"
 
 #. Russian: раздаются {n}
 #: crates/bolttorrent_services/src/webui/assets/words.json
 #, python-brace-format
 msgid "{n} seeding"
-msgstr ""
+msgstr "{n} semeando"
 
 #. Russian: показано {n}
 #: crates/bolttorrent_services/src/webui/assets/words.json
 #, python-brace-format
 msgid "{n} shown"
-msgstr ""
+msgstr "mostrando {n}"
 
 #. Russian: ждёт {n}
 #: crates/bolttorrent_services/src/webui/assets/words.json
 #, python-brace-format
 msgid "{n} waiting"
-msgstr ""
+msgstr "{n} na fila"
 
 #. Russian: Нужен файл .torrent
 #: crates/bolttorrent_services/src/webui/assets/words.json
 msgid "A .torrent file is needed"
-msgstr ""
+msgstr "É preciso um arquivo .torrent"
 
 #. Russian: Новое имя
 #: crates/bolttorrent_services/src/webui/assets/words.json
@@ -32304,18 +32302,18 @@ msgstr "Novo nome"
 #: crates/bolttorrent_services/src/webui/assets/words.json
 #, python-brace-format
 msgid "No torrent has “{text}” in its name"
-msgstr ""
+msgstr "Nenhum torrent tem “{text}” no nome"
 
 #. Russian: Перетащите .torrent на страницу или вставьте magnet-ссылку ({keys}).
 #: crates/bolttorrent_services/src/webui/assets/words.json
 #, python-brace-format
 msgid "Drop a .torrent on the page or paste a magnet link ({keys})."
-msgstr ""
+msgstr "Solte um .torrent na página ou cole um link magnet ({keys})."
 
 #. Russian: Вставьте ссылку или выберите .torrent. Качать будет компьютер, а не телефон.
 #: crates/bolttorrent_services/src/webui/assets/words.json
 msgid "Paste a link or choose a .torrent. The computer downloads it, not the phone."
-msgstr ""
+msgstr "Cole um link ou escolha um .torrent. Quem baixa é o computador, não o celular."
 
 #. Russian: Вы вошли с временным паролем. Задайте здесь свой, иначе после перезапуска BoltTorrent придумает другой.
 #: crates/bolttorrent_services/src/webui/assets/words.json
@@ -32325,12 +32323,12 @@ msgstr "Você entrou com uma senha criada só para esta execução. Defina a sua
 #. Russian: или выберите файл на этом устройстве
 #: crates/bolttorrent_services/src/webui/assets/words.json
 msgid "or choose a file on this device"
-msgstr ""
+msgstr "ou escolha um arquivo neste dispositivo"
 
 #. Russian: Порядок и отбор
 #: crates/bolttorrent_services/src/webui/assets/words.json
 msgid "Order and filter"
-msgstr ""
+msgstr "Ordem e filtro"
 
 #. Russian: У некоторых есть и другие метки: они останутся
 #: crates/bolttorrent_services/src/webui/assets/words.json
@@ -32340,52 +32338,52 @@ msgstr "Alguns também têm outras etiquetas: elas serão mantidas"
 #. Russian: Остальные ждут в очереди
 #: crates/bolttorrent_services/src/webui/assets/words.json
 msgid "The others wait in the queue"
-msgstr ""
+msgstr "Os outros esperam na fila"
 
 #. Russian: из {total}
 #: crates/bolttorrent_services/src/webui/assets/words.json
 #, python-brace-format
 msgid "of {total}"
-msgstr ""
+msgstr "de {total}"
 
 #. Russian: {n}-я в очереди
 #: crates/bolttorrent_services/src/webui/assets/words.json
 #, python-brace-format
 msgid "no. {n} in the queue"
-msgstr ""
+msgstr "{n}º na fila"
 
 #. Russian: Для входящих соединений
 #: crates/bolttorrent_services/src/webui/assets/words.json
 msgid "For incoming connections"
-msgstr ""
+msgstr "Para conexões de entrada"
 
 #. Russian: порт {n}
 #: crates/bolttorrent_services/src/webui/assets/words.json
 #, python-brace-format
 msgid "port {n}"
-msgstr ""
+msgstr "porta {n}"
 
 #. Russian: Приоритет и имя
 #: crates/bolttorrent_services/src/webui/assets/words.json
 msgid "Priority and name"
-msgstr ""
+msgstr "Prioridade e nome"
 
 #. Russian: Приоритет: {name}
 #: crates/bolttorrent_services/src/webui/assets/words.json
 #, python-brace-format
 msgid "Priority: {name}"
-msgstr ""
+msgstr "Prioridade: {name}"
 
 #. Russian: Когда интернет нужен для другого
 #: crates/bolttorrent_services/src/webui/assets/words.json
 msgid "When the internet is needed for something else"
-msgstr ""
+msgstr "Quando você precisa da internet para outra coisa"
 
 #. Russian: рейтинг дошёл до {ratio}
 #: crates/bolttorrent_services/src/webui/assets/words.json
 #, python-brace-format
 msgid "reached {ratio}"
-msgstr ""
+msgstr "chegou a {ratio}"
 
 #. Russian: Обновить трекеры
 #: crates/bolttorrent_services/src/webui/assets/words.json
@@ -32400,7 +32398,7 @@ msgstr "O BoltTorrent recusou esta página: ele não reconhece o endereço no se
 #. Russian: осталось
 #: crates/bolttorrent_services/src/webui/assets/words.json
 msgid "to go"
-msgstr ""
+msgstr "restantes"
 
 #. Russian: Убрать {torrents}?
 #: crates/bolttorrent_services/src/webui/assets/words.json
@@ -32426,12 +32424,12 @@ msgstr "Buscar no DHT"
 #. Russian: Потом раздача остановится. Пусто: без предела
 #: crates/bolttorrent_services/src/webui/assets/words.json
 msgid "Then a torrent stops. Empty: no limit"
-msgstr ""
+msgstr "Depois o torrent para. Vazio: sem limite"
 
 #. Russian: Выберите раздачи
 #: crates/bolttorrent_services/src/webui/assets/words.json
 msgid "Select torrents"
-msgstr ""
+msgstr "Selecione torrents"
 
 #. Russian: Загружать по порядку
 #: crates/bolttorrent_services/src/webui/assets/words.json
@@ -32441,7 +32439,7 @@ msgstr "Baixar em ordem"
 #. Russian: За сессию
 #: crates/bolttorrent_services/src/webui/assets/words.json
 msgid "This session"
-msgstr ""
+msgstr "Nesta sessão"
 
 #. Russian: Категория…
 #: crates/bolttorrent_services/src/webui/assets/words.json
@@ -32461,12 +32459,12 @@ msgstr "Mostrar todos os torrents"
 #. Russian: Показать пароль
 #: crates/bolttorrent_services/src/webui/assets/words.json
 msgid "Show the password"
-msgstr ""
+msgstr "Mostrar senha"
 
 #. Russian: Показать ошибки
 #: crates/bolttorrent_services/src/webui/assets/words.json
 msgid "Show the problems"
-msgstr ""
+msgstr "Mostrar problemas"
 
 #. Russian: Сохранено. Войдите с новым именем и паролем
 #: crates/bolttorrent_services/src/webui/assets/words.json
@@ -32481,30 +32479,30 @@ msgstr "Entrar"
 #. Russian: Вход на эту страницу
 #: crates/bolttorrent_services/src/webui/assets/words.json
 msgid "Signing in to this page"
-msgstr ""
+msgstr "Acesso a esta página"
 
 #. Russian: Вы вошли на {address}
 #: crates/bolttorrent_services/src/webui/assets/words.json
 #, python-brace-format
 msgid "Signed in at {address}"
-msgstr ""
+msgstr "Conectado em {address}"
 
 #. Russian: Входим…
 #: crates/bolttorrent_services/src/webui/assets/words.json
 msgid "Signing in…"
-msgstr ""
+msgstr "Entrando…"
 
 #. Russian: нужно {size}, хватит
 #: crates/bolttorrent_services/src/webui/assets/words.json
 #, python-brace-format
 msgid "{size} needed, enough"
-msgstr ""
+msgstr "precisa de {size}, cabe"
 
 #. Russian: осталось {size}
 #: crates/bolttorrent_services/src/webui/assets/words.json
 #, python-brace-format
 msgid "{size} to go"
-msgstr ""
+msgstr "{size} restantes"
 
 #. Russian: Не загружать
 #: crates/bolttorrent_services/src/webui/assets/words.json
@@ -32519,12 +32517,12 @@ msgstr "Pular verificação de arquivos"
 #. Russian: не качать
 #: crates/bolttorrent_services/src/webui/assets/words.json
 msgid "not downloaded"
-msgstr ""
+msgstr "não baixar"
 
 #. Russian: Это устройство
 #: crates/bolttorrent_services/src/webui/assets/words.json
 msgid "This device"
-msgstr ""
+msgstr "Este dispositivo"
 
 #. Russian: Уровень
 #: crates/bolttorrent_services/src/webui/assets/words.json
@@ -32535,32 +32533,32 @@ msgstr "Nível"
 #: crates/bolttorrent_services/src/webui/assets/words.json
 #, python-brace-format
 msgid "Torrents on {address}"
-msgstr ""
+msgstr "Torrents em {address}"
 
 #. Russian: Не отвечает
 #: crates/bolttorrent_services/src/webui/assets/words.json
 msgid "Not answering"
-msgstr ""
+msgstr "Sem resposta"
 
 #. Russian: Отключён
 #: crates/bolttorrent_services/src/webui/assets/words.json
 msgid "Turned off"
-msgstr ""
+msgstr "Desativado"
 
 #. Russian: Введите число
 #: crates/bolttorrent_services/src/webui/assets/words.json
 msgid "Type a number"
-msgstr ""
+msgstr "Digite um número"
 
 #. Russian: Введите пароль
 #: crates/bolttorrent_services/src/webui/assets/words.json
 msgid "Type the password"
-msgstr ""
+msgstr "Digite a senha"
 
 #. Russian: Открывать порт на роутере
 #: crates/bolttorrent_services/src/webui/assets/words.json
 msgid "Port forwarding"
-msgstr ""
+msgstr "Redirecionamento de porta"
 
 #. Russian: Адрес
 #: crates/bolttorrent_services/src/webui/assets/words.json
@@ -32570,12 +32568,12 @@ msgstr "URL"
 #. Russian: Те же торренты, другая раскладка
 #: crates/bolttorrent_services/src/webui/assets/words.json
 msgid "The same torrents, laid out in another way"
-msgstr ""
+msgstr "Os mesmos torrents, em outra disposição"
 
 #. Russian: Классика или Табло
 #: crates/bolttorrent_services/src/webui/assets/words.json
 msgid "Classic or Tablo"
-msgstr ""
+msgstr "Clássico ou Tablo"
 
 #. Russian: Неверное имя или пароль
 #: crates/bolttorrent_services/src/webui/assets/words.json
