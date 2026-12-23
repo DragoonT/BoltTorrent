@@ -3,6 +3,7 @@
 //! and with thousands of torrents each count of them all was felt in the hand.
 
 use std::{
+    cell::RefCell,
     collections::{HashMap, HashSet},
     rc::Rc,
     sync::Arc,
@@ -14,6 +15,7 @@ use crate::{
     api::{Kind, Snapshot},
     i18n::{Lang, lang},
     layout::GroupBy,
+    model::AppModel,
     theme::Palette,
     views::list::sort::cmp_names,
 };
@@ -150,12 +152,37 @@ impl PartialEq for RowsKey {
     }
 }
 
-/// How much there is to mend («5 ошибок» of the status bar), and what it was asked of.
-pub(super) struct Mend {
+/// How much there is to mend («5 ошибок» of the status bar and of Tablo's title), once for a
+/// snapshot: `fixes::tally` looks through every torrent and its trackers.
+#[derive(Default)]
+pub(crate) struct Mend(RefCell<Option<Mended>>);
+
+/// What was found, and what it was asked of.
+struct Mended {
     snap: Arc<Snapshot>,
     /// The events, what the user hid, the minute (some troubles come with time), the adapter.
     of: (usize, usize, u64, bool, bool),
     found: (usize, bool),
+}
+
+impl Mend {
+    pub fn tally(&self, m: &AppModel) -> (usize, bool) {
+        let Some(snap) = &m.snap else { return (0, false) };
+        let of = (
+            m.events.len(),
+            m.prefs.hidden_fixes.len(),
+            super::unix_now() / 60,
+            m.needs_adapter(),
+            m.air_on(),
+        );
+        let mut kept = self.0.borrow_mut();
+        if let Some(k) = kept.as_ref().filter(|k| Arc::ptr_eq(&k.snap, snap) && k.of == of) {
+            return k.found;
+        }
+        let found = crate::views::fixes::tally(m);
+        *kept = Some(Mended { snap: snap.clone(), of, found });
+        found
+    }
 }
 
 /// The rows that pass, as places among the network's torrents, and the groups they stand in.
@@ -168,24 +195,8 @@ pub(super) struct Rows {
 }
 
 impl ClassicView {
-    /// `fixes::tally`, once for a snapshot: it looks through every torrent and its trackers.
     pub(super) fn mend(&self, cx: &App) -> (usize, bool) {
-        let m = self.model.read(cx);
-        let Some(snap) = &m.snap else { return (0, false) };
-        let of = (
-            m.events.len(),
-            m.prefs.hidden_fixes.len(),
-            super::unix_now() / 60,
-            m.needs_adapter(),
-            m.air_on(),
-        );
-        let mut kept = self.mend.borrow_mut();
-        if let Some(k) = kept.as_ref().filter(|k| Arc::ptr_eq(&k.snap, snap) && k.of == of) {
-            return k.found;
-        }
-        let found = crate::views::fixes::tally(m);
-        *kept = Some(Mend { snap: snap.clone(), of, found });
-        found
+        self.mend.tally(self.model.read(cx))
     }
 
     /// The numbers of this snapshot, counted at the first question.

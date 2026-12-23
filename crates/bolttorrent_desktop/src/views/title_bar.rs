@@ -55,6 +55,8 @@ pub struct TitleBarView {
     menu_gone: Option<(Entity<PopupMenu>, Point<Pixels>)>,
     /// Where a dragged tab would land: beside which tab, after it or before.
     tab_drop: Option<(TabId, bool)>,
+    /// The number of the badge: how much there is to mend.
+    mend: super::classic::tally::Mend,
     /// The speed menu under the gauge.
     speed: SpeedMenu,
     /// The pill of a newer version (`views::update::button`).
@@ -76,6 +78,7 @@ impl TitleBarView {
             menu: None,
             menu_gone: None,
             tab_drop: None,
+            mend: Default::default(),
             speed: SpeedMenu::default(),
             update: button::Pill::default(),
         }
@@ -713,7 +716,7 @@ impl Render for TitleBarView {
         let settings_open = m.settings_open;
         let remote_saved = m.remote_saved;
         let pill = pill(&p, m);
-        let (fixes_n, fixes_red) = fixes::tally(m);
+        let (fixes_n, fixes_red) = self.mend.tally(m);
         let fixes_probe = fixes::badge_probe(m);
         let say = m.update_say();
         let maximized = window.is_maximized();
