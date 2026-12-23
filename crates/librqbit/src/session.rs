@@ -2170,12 +2170,14 @@ impl Session {
 
         let _permit = self.spawner.semaphore().acquire_owned().await?;
 
+        let here = |db: &SessionDatabase| {
+            let handle = db.of_hash(info_hash).or_else(|| db.torrents.get(&id))?.clone();
+            Some(AddTorrentResponse::AlreadyManaged(handle.id(), handle))
+        };
+        if let Some(here) = here(&self.db.read()) {
+            return Ok(here);
+        }
         let (managed_torrent, metadata) = {
-            let mut g = self.db.write();
-            if let Some(handle) = g.of_hash(info_hash).or_else(|| g.torrents.get(&id)) {
-                return Ok(AddTorrentResponse::AlreadyManaged(handle.id(), handle.clone()));
-            }
-
             let span = debug_span!(parent: self.rs(), "torrent", id);
             let peer_opts = self.merge_peer_opts(opts.peer_opts);
             let metadata = Arc::new(metadata);
@@ -2228,6 +2230,9 @@ impl Session {
                 upload_gate: Default::default(),
             });
 
+            // BoltTorrent (issue #62): the storage may ask the drive for its folders, and a busy one
+            // answers after seconds. Not with the table of torrents locked: everything stood
+            // meanwhile, the rows of the list and the peers of the others too.
             let initializing = Arc::new(TorrentStateInitializing::new(
                 minfo.clone(),
                 metadata.clone(),
@@ -2259,6 +2264,10 @@ impl Session {
                 metadata: ArcSwapOption::new(Some(metadata.clone())),
             });
 
+            let mut g = self.db.write();
+            if let Some(here) = here(&g) {
+                return Ok(here);
+            }
             g.add_torrent(handle.clone(), id);
             (handle, metadata)
         };
