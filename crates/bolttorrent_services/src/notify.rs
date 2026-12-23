@@ -302,7 +302,6 @@ fn toast(title: &str, text: &str, icon: Option<&Path>, sound: bool) {
     show_toast(make_toast(title, text, icon, sound));
 }
 
-#[cfg(any(windows, target_os = "macos"))]
 pub fn on_disk_guard(state: &AppState, volume: &str) {
     if !state.alerts.get().show {
         return;
