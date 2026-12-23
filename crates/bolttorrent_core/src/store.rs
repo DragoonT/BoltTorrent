@@ -698,6 +698,10 @@ pub struct Seed {
     /// (`Engine::download_again`). Until it is complete a start does not ask once more.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub fetch_again: bool,
+    /// Intake: its files left out were looked for in qBittorrent's folder `.unwanted` (issue #54,
+    /// `engine/unwanted.rs`). That reads pieces, so it is done once.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub looked_aside: bool,
 }
 
 /// Files of a download kept apart from its folder: the new files of a finished download in the

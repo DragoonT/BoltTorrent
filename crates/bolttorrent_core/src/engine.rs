@@ -115,6 +115,7 @@ mod relocate;
 mod rotation;
 /// A torrent just removed from the list, brought back.
 mod undo;
+mod unwanted;
 pub use undo::KEPT_FOR;
 /// A download that starts before all of its files are checked (issue #32).
 mod rest;
@@ -4240,6 +4241,7 @@ impl Shared {
                 saved_bitfield: false,
                 mended: None,
                 lost: None,
+                aside: None,
             }
         } else {
             self.prepare_off_thread(seed).await?
@@ -4266,10 +4268,24 @@ impl Shared {
             saved_bitfield,
             mended,
             lost,
+            aside,
         } = prepared;
-        let renamed = match &mended {
-            Some(mended) => Some(self.take_names(mended, &meta).await?),
-            None => None,
+        let renamed = match (&mended, aside) {
+            (Some(mended), _) => Some(self.take_names(mended, &meta).await?),
+            (None, Some(aside)) => match self.take_aside(*aside, &meta).await {
+                Ok(seed) => Some(seed),
+                Err(e) => {
+                    // As it was, then (issue #54).
+                    tracing::warn!("\"{}\": {e:#}", seed.shown_name());
+                    let seed = self.edit_seed(&seed.info_hash, |s| {
+                        s.looked_aside = true;
+                        Ok(())
+                    })?;
+                    let again = self.add_seed_to_session(session, &seed, peers, recheck);
+                    return Box::pin(again).await;
+                }
+            },
+            (None, None) => None,
         };
         if let Some(lost) = lost {
             return Err(lost.into());
@@ -4785,6 +4801,8 @@ impl Shared {
             self.collect(seed.kind, session);
         }
         let handle = torrent_handle(session.as_ref(), hash);
+        // Out of qBittorrent's folder `.unwanted` (issue #54).
+        let seed = self.out_of_unwanted(seed, &files).await?;
         // Before the session can make them (`qb_disk.rs`).
         let apart = self.keep_new_files_apart(&seed, &files)?;
         if let (Some(session), Some(handle)) = (&session, &handle) {

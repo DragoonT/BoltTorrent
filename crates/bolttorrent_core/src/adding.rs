@@ -261,6 +261,8 @@ impl Carried {
         seed.forced = self.forced;
         seed.final_folder = self.final_folder;
         seed.set_share_limits(self.limits);
+        // Its files left out are where the client it comes from had them (`qb_import`).
+        seed.looked_aside = true;
     }
 }
 

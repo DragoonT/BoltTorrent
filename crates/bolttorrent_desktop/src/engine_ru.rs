@@ -361,6 +361,15 @@ const SAYS: &[(&str, &str)] = &[
         "Its files were found under the names they have on the disk in {}, {} of {}. Nothing was renamed or moved",
         "Файлы нашлись под теми именами, какие у них на диске, в {}, {} из {}. Ничего не переименовано и не перенесено",
     ),
+    // The same for parts of files that are not downloaded (issue #54).
+    (
+        "Parts of {} files that are not downloaded were found in the folder .unwanted, pieces that need no download {}. Second copies made by BoltTorrent deleted {}",
+        "Части файлов, которые не качаются, нашлись в папке .unwanted. Таких файлов {}, кусков качать не нужно {}. Вторых копий от BoltTorrent удалено {}",
+    ),
+    (
+        "Parts of {} files that are not downloaded were found in the folder .unwanted, pieces that need no download {}",
+        "Части файлов, которые не качаются, нашлись в папке .unwanted. Таких файлов {}, кусков качать не нужно {}",
+    ),
     (
         "The files are not in {}. Put them back and check again, choose the folder they are in, or download them again",
         "Файлов нет в {}. Верните их и проверьте снова, укажите папку, где они лежат, или скачайте их заново",

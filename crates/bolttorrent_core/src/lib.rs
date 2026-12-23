@@ -29,6 +29,7 @@ pub mod store;
 mod telemetry;
 pub mod tracker_server;
 pub mod trend;
+mod unwanted;
 pub mod web_seeds;
 
 pub use adapter::{AdapterInfo, AdapterProbe, AdapterRow, SystemProbe};

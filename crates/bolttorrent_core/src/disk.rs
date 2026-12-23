@@ -402,6 +402,13 @@ impl Place {
     fn full(&self) -> PathBuf {
         self.folder.join(&self.rel)
     }
+
+    /// It lies in qBittorrent's folder `.unwanted` (issue #54), which may still look for it by the
+    /// name it has.
+    fn is_aside(&self) -> bool {
+        let folder = self.rel.parent().and_then(Path::file_name);
+        folder.is_some_and(|name| name == crate::unwanted::FOLDER)
+    }
 }
 
 /// The handle of one file.
@@ -863,7 +870,7 @@ impl DiskLayout {
         let mut places = self.places.lock();
         let suffix = self.endings.lock().now.clone();
         for (index, place) in places.iter_mut().enumerate() {
-            let Some(place) = place.as_mut().filter(|p| p.kept.is_none()) else {
+            let Some(place) = place.as_mut().filter(|p| p.kept.is_none() && !p.is_aside()) else {
                 continue;
             };
             let Some(current) = &place.on_disk else {
@@ -983,7 +990,10 @@ impl DiskLayout {
     pub(crate) fn has_unfinished(&self, progress: &[u64], finished: bool) -> bool {
         self.places.lock().iter().zip(progress).any(|(place, have)| {
             place.as_ref().is_some_and(|p| {
-                p.kept.is_none() && *have < p.length && (!finished || p.on_disk.is_some())
+                p.kept.is_none()
+                    && !p.is_aside()
+                    && *have < p.length
+                    && (!finished || p.on_disk.is_some())
             })
         })
     }

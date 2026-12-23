@@ -35,7 +35,7 @@ use record::{Entry, Record};
 
 mod back;
 mod record;
-pub(super) use record::{is_whole as is_kept_whole, side_of as kept_file};
+pub(super) use record::{has_unread, is_whole as is_kept_whole, saved_pieces, side_of as kept_file};
 
 /// The event of files deleted while their torrent stays begins with this; their number follows.
 pub(super) const FILES_DELETED: &str = "Files deleted from the disk";

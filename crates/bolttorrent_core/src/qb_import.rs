@@ -5,7 +5,8 @@
 //! `<hash>.torrent` with the metadata but without trackers, and `<hash>.fastresume` with
 //! libtorrent's resume data (folder, trackers, priorities, renamed files, counters, dates) and
 //! qBittorrent's own keys (`qBt-…`). Nothing is ever written there, and no file is moved: the
-//! download goes on from the same folder, checked again unless qBittorrent had every piece.
+//! download goes on from the same folder, checked again unless qBittorrent had every piece. What
+//! it keeps of files left out in its folder `.unwanted` is read there (`unwanted.rs`).
 
 use std::{
     collections::BTreeMap,
@@ -17,12 +18,13 @@ use anyhow::{Context, bail, ensure};
 
 use crate::{
     adding::{AddOptions, Carried, ContentLayout, StopCondition},
-    disk::{INCOMPLETE_EXT, Lies},
+    disk::{Endings, INCOMPLETE_EXT, Lies},
     engine::{AddRequest, Source},
     preflight::{Metainfo, validate_component},
     qb_names::QbNames,
     share::{LimitChoice, SeedLimits, ShareAction},
     store::Kind,
+    unwanted,
 };
 
 /// A resume file bigger than this is not one.
@@ -94,11 +96,16 @@ pub struct Found {
 /// A file of the torrent: where it must be now and where its bytes are in the torrent.
 #[derive(Debug)]
 struct Span {
+    index: usize,
     path: PathBuf,
+    /// The same inside the folder the torrent's files are in.
+    rel: Vec<String>,
     offset: u64,
     length: u64,
     /// Chosen in qBittorrent.
     wanted: bool,
+    /// qBittorrent's record has it in the folder `.unwanted`.
+    apart: bool,
 }
 
 impl Found {
@@ -123,16 +130,38 @@ impl Found {
         beside(&self.content, &self.files)
     }
 
-    /// qBittorrent's map of the pieces it has, kept only as far as the disk agrees: every file
-    /// a piece of the map lies in must be there (by its name or with `.!qB`) and long enough
-    /// for it. A file it does not download that is not there takes its pieces out of the map;
-    /// one it downloads, the whole map: a drive not connected, a folder moved by hand. Then the
-    /// first check reads everything, as before. Nothing is written.
+    /// The files left out that lie in `.unwanted`: that is where BoltTorrent reads them. One at its
+    /// own place is read there, unless qBittorrent says it is in `.unwanted` and it is: the other
+    /// one is not qBittorrent's then. Nothing is written.
+    fn look_into_unwanted(&mut self) {
+        let Some(carried) = self.request.opts.carried.as_deref_mut() else {
+            return;
+        };
+        let there = |path: &Path, length: u64| unwanted::the_one(path, &Endings::default(), length);
+        for span in self.spans.iter_mut().filter(|s| !s.wanted && s.length > 0) {
+            let rel = unwanted::inside(&span.rel);
+            let path = rel.iter().fold(self.content.clone(), |p, c| p.join(c));
+            if there(&path, span.length).is_some()
+                && (span.apart || there(&span.path, span.length).is_none())
+            {
+                carried.renames.insert(span.index, rel.clone());
+                (span.path, span.rel) = (path, rel);
+            }
+        }
+    }
+
+    /// qBittorrent's map of the pieces it has, kept only as far as the disk agrees: every file it
+    /// downloads that a piece of the map lies in must be there (by its name or with `.!qB`) and
+    /// long enough for it. One that is not leaves the whole map behind: a drive not connected, a
+    /// folder moved by hand. Then the first check reads everything, as before. What is not there
+    /// of a file left out says nothing of the others (issue #54): the check takes the pieces it
+    /// lies in out of the map, and knows that they were whole in the chosen files. Nothing is
+    /// written.
     fn look_at_pieces(&mut self) {
         let Some(carried) = self.request.opts.carried.as_deref_mut() else {
             return;
         };
-        let Some(map) = carried.have.as_deref_mut() else {
+        let Some(map) = carried.have.as_deref() else {
             return;
         };
         if self.spans.is_empty() || !agrees(map, &self.spans, self.piece_length, self.pieces) {
@@ -165,7 +194,7 @@ impl Found {
 }
 
 /// `Found::look_at_pieces` for one map. False: the map is not to be taken.
-fn agrees(map: &mut [u8], spans: &[Span], piece_length: u64, pieces: u32) -> bool {
+fn agrees(map: &[u8], spans: &[Span], piece_length: u64, pieces: u32) -> bool {
     if piece_length == 0 || map.len() != (pieces as usize).div_ceil(8) {
         return false;
     }
@@ -174,6 +203,9 @@ fn agrees(map: &mut [u8], spans: &[Span], piece_length: u64, pieces: u32) -> boo
         let (first, last) = (span.offset / piece_length, (end - 1) / piece_length);
         if last >= u64::from(pieces) {
             return false;
+        }
+        if !span.wanted {
+            continue;
         }
         let Some(furthest) = (first..=last).rev().find(|&p| has_piece(map, p)) else {
             continue;
@@ -184,14 +216,8 @@ fn agrees(map: &mut [u8], spans: &[Span], piece_length: u64, pieces: u32) -> boo
             let m = std::fs::symlink_metadata(p).ok()?;
             m.is_file().then_some(m.len())
         });
-        if len.is_some_and(|len| len >= needed && len <= span.length) {
-            continue;
-        }
-        if span.wanted {
+        if !len.is_some_and(|len| len >= needed && len <= span.length) {
             return false;
-        }
-        for p in first..=last {
-            map[(p / 8) as usize] &= !(0x80 >> (p % 8));
         }
     }
     map.iter().any(|&b| b != 0)
@@ -370,6 +396,7 @@ pub fn read(backup: &Path, hash: &str, global: GlobalLimits) -> anyhow::Result<F
     );
     let torrent = file("torrent")?;
     let mut found = take_with(&resume, &torrent, global, &crate::disk::lies)?;
+    found.look_into_unwanted();
     found.look_at_pieces();
     Ok(found)
 }
@@ -403,6 +430,11 @@ fn take_with(
         .list("mapped_files")
         .iter()
         .map(|n| n.as_text().filter(|t| !t.is_empty()).map(|t| now_named(&t)))
+        .collect();
+    let apart: Vec<bool> = r
+        .list("mapped_files")
+        .iter()
+        .map(|n| n.as_text().is_some_and(|t| is_unwanted(&t)))
         .collect();
     if mapped.iter().all(Option::is_none) {
         mapped = as_saved(&meta, &torrent, &base, lies);
@@ -521,9 +553,11 @@ fn take_with(
         incomplete_suffix: None,
         suffixes_before: Vec::new(),
     };
+    let rel = |f: &crate::engine::PreviewFile| {
+        carried.renames.get(&f.index).unwrap_or(&f.path).clone()
+    };
     let on_disk = |f: &crate::engine::PreviewFile| {
-        let path = carried.renames.get(&f.index).unwrap_or(&f.path);
-        path.iter().fold(content.clone(), |p, c| p.join(c))
+        rel(f).iter().fold(content.clone(), |p, c| p.join(c))
     };
     let files = meta
         .files
@@ -536,10 +570,13 @@ fn take_with(
         .iter()
         .map(|f| {
             Some(Span {
+                index: f.index,
                 path: on_disk(f),
+                rel: rel(f),
                 offset: *offsets.as_ref()?.get(f.index)?,
                 length: f.length,
                 wanted: priority(f.index) > 0,
+                apart: apart.get(f.index).copied().unwrap_or(false),
             })
         })
         .collect::<Option<_>>()
@@ -666,9 +703,14 @@ fn own_path(path: &str) -> PathBuf {
 fn now_named(path: &str) -> Vec<String> {
     let path = path.strip_suffix(INCOMPLETE_EXT).unwrap_or(path);
     path.split(['\\', '/'])
-        .filter(|c| !c.is_empty() && *c != ".unwanted")
+        .filter(|c| !c.is_empty() && *c != unwanted::FOLDER)
         .map(str::to_owned)
         .collect()
+}
+
+/// A path of `mapped_files` in the `.unwanted` folder beside the file's own place.
+fn is_unwanted(path: &str) -> bool {
+    path.split(['\\', '/']).rev().nth(1) == Some(unwanted::FOLDER)
 }
 
 /// The names its files have when qBittorrent's record names none (issue #44): it saved them under
@@ -1219,7 +1261,7 @@ mod tests {
 
     /// The map comes over only as far as the files on the disk can hold it: a file it downloads
     /// that is not there, or too short or too long for the pieces the map has of it, leaves the
-    /// whole map behind; one it does not download takes only its own pieces out.
+    /// whole map behind; one it does not download is no reason to (issue #54).
     #[test]
     fn the_map_comes_over_only_where_the_files_are() {
         let case = |raw: &[u8], keys: &[(&str, Vec<u8>)], files: &[(&str, u64)]| {
@@ -1229,7 +1271,9 @@ mod tests {
             std::fs::create_dir_all(&backup).unwrap();
             std::fs::create_dir_all(&show).unwrap();
             for (name, len) in files {
-                let file = std::fs::File::create(show.join(name)).unwrap();
+                let path = show.join(name);
+                std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+                let file = std::fs::File::create(path).unwrap();
                 file.set_len(*len).unwrap();
             }
             let folder = tmp.path().to_string_lossy().replace('\\', "/");
@@ -1263,12 +1307,34 @@ mod tests {
         let (have, seen) = case(COMPLETE, &[], &both[..1]);
         assert_eq!(have, None, "b.txt is chosen and not there");
         assert!(seen.lost);
-        // b.txt not chosen there and not here: its piece, shared with a.bin, is fetched again.
-        let priorities = ("file_priority", listed([num(4), num(0)].into_iter()));
-        let (have, seen) = case(COMPLETE, &[priorities], &both[..1]);
-        assert_eq!(have, Some(vec![0xff, 0xf0]));
+        // b.txt not chosen there and not here: the piece it shares with a.bin was whole in a.bin,
+        // and the check settles the rest (issue #54).
+        let left_out = ("file_priority", listed([num(4), num(0)].into_iter()));
+        let (have, seen) = case(COMPLETE, std::slice::from_ref(&left_out), &both[..1]);
+        assert_eq!(have, Some(vec![0xff, 0xf8]));
         assert_eq!(seen.found.request.only_files.as_deref(), Some(&[0][..]));
-        assert!(!seen.lost);
+        assert!(!seen.lost && carried(&seen.found).renames.is_empty());
+        // In `.unwanted`, as its record says or not, whole or not: read there.
+        let at = |name: &str| ("mapped_files", listed([text("Show/a.bin"), text(name)].into_iter()));
+        let there = |files: &[(&str, u64)], name: &str| {
+            let files = [&both[..1], files].concat();
+            let (have, seen) = case(COMPLETE, &[left_out.clone(), at(name)], &files);
+            assert_eq!(have, Some(vec![0xff, 0xf8]));
+            carried(&seen.found).renames.get(&1).map(|p| p.join("/"))
+        };
+        let inside = Some(".unwanted/b.txt".to_owned());
+        assert_eq!(there(&[(".unwanted/b.txt.!qB", 9_000)], "Show/.unwanted/b.txt.!qB"), inside);
+        assert_eq!(there(&[(".unwanted/b.txt", 10_000)], "Show/.unwanted/b.txt"), inside);
+        assert_eq!(there(&[(".unwanted/b.txt", 9_000)], "Show/b.txt"), inside);
+        // At its own place too: qBittorrent's is the one its record names.
+        let two = [(".unwanted/b.txt.!qB", 9_000), ("b.txt.!qB", 10_000)];
+        assert_eq!(there(&two, "Show/.unwanted/b.txt.!qB"), inside);
+        assert_eq!(there(&two, "Show/b.txt.!qB"), None);
+        assert_eq!(there(&two[1..], "Show/.unwanted/b.txt.!qB"), None);
+        // Nothing there that could be it.
+        let odd = [(".unwanted/b.txt", 9_000), (".unwanted/b.txt.!qB", 9_000)];
+        assert_eq!(there(&odd, "Show/.unwanted/b.txt"), None);
+        assert_eq!(there(&[(".unwanted/b.txt", 10_001)], "Show/.unwanted/b.txt"), None);
         // A damaged map is no map.
         let short = ("pieces", string(&[0xff]));
         let (have, seen) = case(COMPLETE, &[short], &both);
