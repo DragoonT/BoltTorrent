@@ -75,6 +75,18 @@ sudo dnf install ./bolttorrent-linux-x86_64.rpm      # Fedora, RHEL
 **The archive.** Unpack it and run `./install.sh`. It puts BoltTorrent into `~/.local` for you alone, without administrator rights;
 `sudo ./install.sh --system` puts it into `/usr/local` for everybody. `bin/bolttorrent` in the unpacked folder also runs as it is.
 
+**The AppImage in the menu.** Your desktop does not know about a single file. Let BoltTorrent open `.torrent` files or magnet links
+(Settings → General → File associations), and it stands in the menu with its icon. The packages and `install.sh` do this at once.
+
+**If something is missing.** BoltTorrent uses what your desktop has. On a small or hand-made one a part may not be there:
+
+| What happens | What to install |
+| --- | --- |
+| No window opens when you choose a file or a folder (often with Hyprland, sway or i3) | `xdg-desktop-portal` and its part for your desktop, such as `xdg-desktop-portal-gtk`. Then sign in again |
+| No icon in the tray on GNOME | The extension [AppIndicator and KStatusNotifierItem Support](https://extensions.gnome.org/extension/615/appindicator-support/). Ubuntu has it already |
+| BoltTorrent says that it can't draw its window | The graphics driver: `mesa-vulkan-drivers` and `libegl1` on Debian and Ubuntu, `mesa-vulkan-drivers` and `mesa-libEGL` on Fedora |
+| Chinese, Japanese or Korean names show as boxes | `fonts-noto-cjk` on Debian and Ubuntu, `google-noto-sans-cjk-fonts` on Fedora, `noto-fonts-cjk` on Arch |
+
 ## Warnings at the first start
 
 **Windows: “Windows protected your PC”.** BoltTorrent has no paid code-signing certificate yet, and SmartScreen warns about
