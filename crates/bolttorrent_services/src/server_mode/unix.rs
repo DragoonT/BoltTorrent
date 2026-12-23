@@ -11,6 +11,15 @@ pub fn set_umask(mode: u32) {
     unsafe { libc::umask(mode as libc::mode_t) };
 }
 
+/// glibc gives every thread a heap of its own, up to eight for each processor, and what one thread has given back another
+/// does not use. With 1000 torrents that was 164 MB instead of 95 on a computer with 32 processors. Called before there
+/// are other threads.
+#[cfg(all(target_os = "linux", target_env = "gnu"))]
+pub fn keep_memory_together() {
+    // SAFETY: only sets a number of the allocator.
+    unsafe { libc::mallopt(libc::M_ARENA_MAX, 2) };
+}
+
 /// The first process of a container (PID 1) has two duties, and the kernel drops every signal it
 /// does not answer itself: it passes signals on, and it buries what other programs leave behind (the
 /// user's own, run when a download is done). So the server starts itself once more: that one goes on

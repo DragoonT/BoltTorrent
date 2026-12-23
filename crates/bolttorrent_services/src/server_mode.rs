@@ -70,6 +70,8 @@ pub fn main(args: impl IntoIterator<Item = OsString>) -> i32 {
     if !(args.help || args.version || args.health) {
         unix::stand_behind_if_first();
     }
+    #[cfg(all(target_os = "linux", target_env = "gnu"))]
+    unix::keep_memory_together();
     // SAFETY: no other thread is there to read the environment.
     unsafe { std::env::remove_var(args::PASSWORD) };
     if args.help {
