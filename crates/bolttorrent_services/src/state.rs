@@ -258,9 +258,7 @@ pub struct AppState {
     pub events: broadcast::Sender<ServiceEvent>,
     pub started: OnceCell<()>,
     pub settings_lock: tokio::sync::Mutex<()>,
-    #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
     pub power: Mutex<Option<crate::power::Monitor>>,
-    #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
     pub power_wake: tokio::sync::Notify,
     completion: Mutex<Completion>,
     pub logging: crate::logs::Logging,
@@ -394,9 +392,7 @@ impl AppState {
             events,
             started: OnceCell::new(),
             settings_lock: tokio::sync::Mutex::new(()),
-            #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
             power: Mutex::new(None),
-            #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
             power_wake: tokio::sync::Notify::new(),
             completion: Mutex::default(),
             logging,

@@ -80,7 +80,6 @@ pub fn apply_settings(
             notify::sync_sender(state);
         }
     }
-    #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
     if next.keep_awake != cur.keep_awake
         || next.behaviour.keep_awake_seeding != cur.behaviour.keep_awake_seeding
         || next.disk_guard != cur.disk_guard
