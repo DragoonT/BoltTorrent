@@ -99,6 +99,8 @@ pub use paths::InUse;
 mod attach;
 /// One look at each folder instead of several at each file.
 mod look;
+/// The useful peers of each torrent across restarts (issue #51).
+mod peer_memory;
 /// A starting Intake session and the downloads not in it yet.
 mod load;
 mod moves;
@@ -447,6 +449,7 @@ struct Shared {
     /// Issue #37: what happened to the torrents and their peers, in both sessions; it outlives
     /// their restarts (`journal_api`).
     journal: Arc<librqbit::Journal>,
+    peer_memory: peer_memory::PeerMemory,
     /// Held while the chart's history is written: the last copy taken is the last one written.
     trend_file: Mutex<()>,
     adapter_was_down: Mutex<bool>,
@@ -620,6 +623,7 @@ impl Engine {
             download_bps: None,
         }));
         let directs = direct::Directs::load(&data_dir);
+        let peer_memory = peer_memory::PeerMemory::load(&data_dir, &store);
         let read_cache = Arc::new(librqbit::ReadCache::new(store.settings.behaviour.read_cache()));
         let shared = Arc::new(Shared {
             cfg,
@@ -657,6 +661,7 @@ impl Engine {
             urls: Mutex::new(VecDeque::new()),
             telemetry: Mutex::new(telemetry),
             journal,
+            peer_memory,
             trend_file: Mutex::new(()),
             adapter_was_down: Mutex::new(false),
             peer_upload_samples: Mutex::new(HashMap::new()),
@@ -2129,7 +2134,10 @@ async fn supervise(sh: Arc<Shared>) {
                     _ = save.tick() => sh.save_logged().await,
                     _ = trend.tick() => {
                         let sh = sh.clone();
-                        tokio::task::spawn_blocking(move || sh.save_trend());
+                        tokio::task::spawn_blocking(move || {
+                            sh.save_trend();
+                            sh.save_peers(false);
+                        });
                     }
                 }
             }
@@ -2170,6 +2178,8 @@ async fn supervise(sh: Arc<Shared>) {
     }
     let _ = background.await;
     let _guard = sh.op_lock.lock().await;
+    let peers = sh.clone();
+    let _ = tokio::task::spawn_blocking(move || peers.save_peers(true)).await;
     tokio::join!(
         sh.stop_session(Kind::Air, "BoltTorrent closed"),
         sh.stop_session(Kind::Intake, "BoltTorrent closed"),

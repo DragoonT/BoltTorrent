@@ -331,9 +331,10 @@ impl Shared {
         }
     }
 
-    /// The torrent is gone from the list: so is its journal, and the same hash added again
-    /// starts a new one.
+    /// The torrent is gone from the list: so are its journal and the peers it remembered, and the
+    /// same hash added again starts a new one.
     pub(super) fn forget_journal(&self, hash: &str) {
+        self.peer_memory.forget(hash);
         if let Ok(hash) = hash.parse::<Id20>() {
             self.journal.forget(hash);
         }
