@@ -43,6 +43,7 @@ use crate::{
     tray::{self, WindowAction},
     views::{
         achievements::AchievementsView,
+        add_window,
         classic::{ClassicView, picker::LookPicker},
         details::DetailsView,
         dialogs::{
@@ -172,7 +173,7 @@ pub struct AppView {
     /// The window is on the Mica backdrop.
     mica: bool,
     /// The (dark, tab, look, appearance) the theme was last built for.
-    applied: Option<(bool, Kind, Look, Appearance)>,
+    applied: Option<Dress>,
     /// The height of the title bar a Mac's window buttons stand in the middle of.
     bar_height: f32,
     offscreen: bool,
@@ -437,13 +438,7 @@ impl AppView {
 
     /// Builds the theme again when light/dark (the choice or Windows') or the tab changed.
     fn sync_theme(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let (pref, smooth) = {
-            let a = &self.model.read(cx).prefs.appearance;
-            (a.motion, a.smooth_scroll)
-        };
-        motion::sync_reduce(cx, pref);
-        // Reduced motion scrolls a step at once, like the rest of the window.
-        crate::smooth::set_enabled(smooth && !cx.reduce_motion());
+        sync_motion(&self.model, cx);
         let m = self.model.read(cx);
         // The first-start choice of the look has Classic's bar too.
         let bar_height = if m.picking_look {
@@ -457,15 +452,8 @@ impl AppView {
             self.bar_height = bar_height;
             chrome::place_lights(bar_height, window);
         }
-        let dark = match m.prefs.theme {
-            ThemePref::Dark => true,
-            ThemePref::Light => false,
-            ThemePref::System => matches!(
-                window.appearance(),
-                WindowAppearance::Dark | WindowAppearance::VibrantDark
-            ),
-        };
-        let want = (dark, m.mode, m.look(), m.prefs.appearance.clone());
+        let want = dress_of(m, window);
+        let dark = want.0;
         if self.applied.as_ref() != Some(&want) {
             // Mica where Windows has it and the user keeps it on («Оформление»).
             let mica = self.mica && want.3.mica;
@@ -589,6 +577,48 @@ impl AppView {
             m.open_gate(Some(gate), cx)
         });
     }
+}
+
+/// What a theme is made for: dark or light, the tab, the look and what is chosen under «Оформление».
+type Dress = (bool, Kind, Look, Appearance);
+
+fn dress_of(m: &AppModel, window: &Window) -> Dress {
+    let dark = match m.prefs.theme {
+        ThemePref::Dark => true,
+        ThemePref::Light => false,
+        ThemePref::System => matches!(
+            window.appearance(),
+            WindowAppearance::Dark | WindowAppearance::VibrantDark
+        ),
+    };
+    (dark, m.mode, m.look(), m.prefs.appearance.clone())
+}
+
+fn sync_motion(model: &Entity<AppModel>, cx: &mut App) {
+    let a = &model.read(cx).prefs.appearance;
+    let (pref, smooth) = (a.motion, a.smooth_scroll);
+    motion::sync_reduce(cx, pref);
+    // Reduced motion scrolls a step at once, like the rest of the window.
+    crate::smooth::set_enabled(smooth && !cx.reduce_motion());
+}
+
+/// The theme for a small window without the main one, which keeps it otherwise: on Linux that is
+/// not there while it is in the tray.
+pub fn dress_alone(window: &Window, cx: &mut App) {
+    struct Worn(Dress);
+    impl gpui_kit::Global for Worn {}
+    if !mini::out_of_sight(cx) {
+        return;
+    }
+    let Some(model) = mini::model(cx) else { return };
+    let want = dress_of(model.read(cx), window);
+    if cx.try_global::<Worn>().is_some_and(|worn| worn.0 == want) {
+        return;
+    }
+    sync_motion(&model, cx);
+    theme::apply(cx, want.0, want.1, false, want.2, &want.3);
+    cx.set_global(Worn(want));
+    cx.refresh_windows();
 }
 
 /// Whether a text box has the keys now.
@@ -1305,7 +1335,10 @@ pub fn open_main_again(minimized: bool, cx: &mut App) {
     cx.spawn(async move |cx: &mut AsyncApp| {
         let opened = match opening.await {
             Ok(window) => window,
-            Err(e) => return tracing::error!("Could not open the window again: {e:#}"),
+            Err(e) => {
+                tracing::error!("Could not open the window again: {e:#}");
+                return cx.update(mini::main_did_not_come);
+            }
         };
         cx.update(|cx| {
             mini::main_is_back(opened.into(), cx);
@@ -1437,6 +1470,12 @@ pub fn run(backend: Arc<dyn Backend>, mut o: RunOptions) -> i32 {
                 Some("details-window") => Some(crate::layout::Panel::Details),
                 _ => None,
             };
+            // The add dialog in a window of its own (issue #58), likewise.
+            let open_add = o.offscreen
+                && matches!(
+                    o.start.open.as_deref(),
+                    Some("gate-window" | "several-window" | "links-window")
+                );
 
             let how = MainWindow {
                 mica,
@@ -1503,6 +1542,7 @@ pub fn run(backend: Arc<dyn Backend>, mut o: RunOptions) -> i32 {
                 let main_target = cx.update(|cx| {
                     mini::init(cx, opened.map(Into::into), model.clone(), o.offscreen);
                     popout::init(cx, model.clone(), o.offscreen);
+                    add_window::init(cx, model.clone(), o.offscreen);
                     if model.read(cx).win.locked
                         && let Some(tray) = cx.try_global::<tray::Tray>()
                     {
@@ -1555,6 +1595,18 @@ pub fn run(backend: Arc<dyn Backend>, mut o: RunOptions) -> i32 {
                             }
                         }
                     }
+                    None if open_add => {
+                        // The dialog's file is read first (`add_window::open`).
+                        let mut target = None;
+                        for _ in 0..100 {
+                            target = cx.update(|cx| add_window::target(cx));
+                            if target.is_some() {
+                                break;
+                            }
+                            cx.background_executor().timer(Duration::from_millis(50)).await;
+                        }
+                        target
+                    }
                     None => {
                         if !o.offscreen {
                             // Started in the tray (or minimised), they come with the main window.
@@ -1584,10 +1636,15 @@ pub fn run(backend: Arc<dyn Backend>, mut o: RunOptions) -> i32 {
                         if minimize_to_taskbar {
                             tray::minimize_window();
                         }
+                        cx.update(add_window::catch_up);
                         while let Ok(action) = live.win_rx.recv().await {
                             let show = match &action {
                                 WindowAction::Show => true,
-                                WindowAction::Do(task) => task.opens_window(),
+                                // The add dialog need not bring the whole window out of the tray.
+                                WindowAction::Do(task) => {
+                                    let apart = || cx.update(|cx| model.read(cx).main_away(cx));
+                                    task.opens_window() && !(task.adds() && apart())
+                                }
                                 _ => false,
                             };
                             if show && !offscreen {
@@ -1684,13 +1741,14 @@ pub fn run(backend: Arc<dyn Backend>, mut o: RunOptions) -> i32 {
 
                 let target = if open_mini {
                     mini_target
-                } else if open_pop.is_some() {
+                } else if open_pop.is_some() || open_add {
                     pop_target
                 } else {
                     main_target
                 };
                 if o.offscreen {
-                    if let Some(target) = target {
+                    // The add dialog's window has parked itself, in the size it wants.
+                    if let Some(target) = target.filter(|_| !open_add) {
                         let size = if open_mini {
                             sys::frame_mini(target);
                             mini::SIZE
@@ -1928,6 +1986,10 @@ pub(crate) fn apply_shell_task(task: Task, m: &mut AppModel, cx: &mut Context<Ap
                     }),
                     cx,
                 );
+            } else {
+                // It is open already: where it can be seen.
+                m.place_gate(false, cx);
+                cx.notify();
             }
         }
         Task::Create => m.open_create(true, cx),

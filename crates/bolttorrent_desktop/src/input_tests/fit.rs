@@ -52,7 +52,7 @@ use crate::{
     layout::Panel,
     model::{DetailsTab, PaneTab},
     theme,
-    views::{mini, popout},
+    views::{add_window, mini, popout},
 };
 
 mod figures;
@@ -101,6 +101,8 @@ enum Pane {
     Mini,
     /// `--open stats-window`, `--open details-window`.
     Out(Panel),
+    /// `--open gate-window` and the like: the add dialog in a window of its own.
+    Add,
 }
 
 impl Pane {
@@ -109,6 +111,7 @@ impl Pane {
             "mini" => Pane::Mini,
             "stats-window" => Pane::Out(Panel::Stats),
             "details-window" => Pane::Out(Panel::Details),
+            "gate-window" | "several-window" | "links-window" => Pane::Add,
             _ => Pane::Main,
         }
     }
@@ -120,11 +123,13 @@ impl Pane {
             Pane::Main => theme::size::window_min(text),
             Pane::Mini => mini::SIZE,
             Pane::Out(p) => popout::min_size(p),
+            Pane::Add => add_window::min_size(),
         };
         let big = match self {
             Pane::Main => theme::size::window_default(),
             Pane::Mini => mini::SIZE,
             Pane::Out(p) => popout::default_size(p),
+            Pane::Add => (add_window::min_size().0, add_window::MOST),
         };
         let size = |(w, h), text| Size { w, h, text };
         let mut out = vec![size(min(1.25), 125), size(big, 125), size(big, 100), size(min(1.), 100)];
@@ -211,7 +216,8 @@ impl Glass {
         w.cx.update(|window, cx| {
             let main = window.window_handle();
             mini::init(cx, Some(main), model.clone(), true);
-            popout::init(cx, model, true);
+            popout::init(cx, model.clone(), true);
+            add_window::init(cx, model, true);
         });
         Glass {
             w,
@@ -236,6 +242,7 @@ impl Glass {
         if self.own.take().is_some() {
             self.w.cx.update(|_, cx| match Pane::of(&was) {
                 Pane::Out(p) => popout::close(cx, p),
+                Pane::Add => add_window::cancel(cx),
                 _ => mini::toggle(cx),
             });
             self.w.settle();
@@ -261,13 +268,15 @@ impl Glass {
             "a dialog of «{}» stays open after `AppModel::close_all_dialogs`: the lock would leave it on screen",
             was.0,
         );
+        let main: Vec<AnyWindowHandle> = self.w.cx.windows();
         self.w.update_model(|m, cx| m.apply_start(start, cx));
         self.w.frames(1);
         let pane = Pane::of(scene);
         if pane != Pane::Main {
-            let main: Vec<AnyWindowHandle> = self.w.cx.windows();
             self.w.cx.update(|_, cx| match pane {
                 Pane::Out(p) => popout::open(cx, p).detach(),
+                // It opens by itself: the model says that the dialog has a window of its own.
+                Pane::Add => {}
                 _ => mini::open(cx, mode).detach(),
             });
             self.w.settle();

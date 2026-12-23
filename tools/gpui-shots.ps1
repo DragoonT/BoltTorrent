@@ -405,6 +405,15 @@ $views = [ordered]@{
     "stats-window"       = "open=stats-window&theme=dark"
     "details-window"     = "mode=intake&pick=arch&open=details-window&theme=dark"
     "details-window-classic" = "mode=intake&look=classic&pick=arch&open=details-window&theme=light"
+    # The add dialog in a window of its own (issue #58), which takes the size it needs.
+    "add-window"         = "mode=intake&open=gate-window&theme=dark"
+    "add-window-source"  = "mode=intake&open=gate-window&src=none&theme=light"
+    "add-window-several" = "mode=intake&open=several-window&theme=dark"
+    "add-window-links"   = "mode=intake&open=links-window&theme=light"
+    "add-window-page"    = "mode=intake&open=gate-window&src=https://bt.example.org/forum/topic/7&theme=dark"
+    "add-window-twin"    = "look=classic&mode=intake&open=gate-window&src=C:\Users\you\Downloads\Arch Linux 2026.12.01.torrent&theme=light"
+    "add-window-full"    = "mode=intake&scenario=troubles&open=gate-window&theme=dark"
+    "add-window-air"     = "mode=air&open=gate-window&theme=dark"
     # «Оформление»: the page in both looks and modes.
     "appearance"               = "open=settings&section=appearance&theme=dark"
     "appearance-light"         = "open=settings&section=appearance&theme=light"

@@ -212,6 +212,7 @@ pub fn tell_not_added(m: &mut AppModel, source: Source, e: &anyhow::Error, cx: &
             crate::views::rss::open_web(source.key(), cx)
         }),
     };
+    m.tell_unseen(page_words());
     m.toast(page_words().to_owned(), ToastTone::Error, None, Some(open), cx);
 }
 
@@ -226,6 +227,7 @@ pub fn tell_failed(m: &mut AppModel, source: Source, why: &str, cx: &mut Context
             m.ask_about(Kind::Intake, vec![source.clone()], cx)
         }),
     };
+    m.tell_unseen(&text);
     m.toast(text, ToastTone::Error, None, Some(again), cx);
 }
 

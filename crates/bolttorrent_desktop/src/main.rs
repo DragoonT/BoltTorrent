@@ -26,6 +26,7 @@ mod miles;
 mod model;
 mod model_chart;
 mod model_folders;
+mod model_gate;
 mod model_toasts;
 mod model_undo;
 mod model_update;
@@ -380,7 +381,9 @@ fn route_launch(
             files.push(item);
         }
     }
-    if show && (empty_launch || !files.is_empty()) {
+    // For files and links the model brings up the window they are asked about in, which may be a
+    // small one of their own (`AppModel::opened_with`).
+    if show && empty_launch {
         let _ = window.try_send(WindowAction::Show);
     }
     services.open_items(files);

@@ -4502,6 +4502,10 @@ impl Backend for DemoBackend {
     }
 
     fn add(&self, req: AddRequest) -> Call<String> {
+        #[cfg(test)]
+        if let Some(why) = self.state.lock().refuse.take() {
+            return ready(Err(anyhow!(why)));
+        }
         self.later(200, move |s| {
             let link = req.source.key().to_owned();
             let hash = s.add(req)?;

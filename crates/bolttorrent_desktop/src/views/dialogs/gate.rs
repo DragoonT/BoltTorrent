@@ -118,6 +118,13 @@ struct Inputs {
 
 pub struct GateView {
     model: Entity<AppModel>,
+    /// This one is in a window of its own (`views::add_window`), and the main window has another:
+    /// `AppModel::gate_apart` says which of the two is open.
+    apart: bool,
+    /// The user made that window as big as they want it: the files fill it.
+    pub roomy: bool,
+    /// What went wrong, said in the dialog: in a window of its own there are no toasts.
+    trouble: Option<String>,
     focus: DialogFocus,
     shown: Shown<()>,
     inputs: Option<Inputs>,
@@ -165,6 +172,9 @@ pub struct GateView {
 /// Text longer than this that came into the link's box at once was pasted.
 const PASTED: usize = 12;
 
+/// The air under the last thing in the body.
+const BODY_END: f32 = 14.;
+
 /// The height held for a link's files while they are looked for.
 const WAIT_H: f32 = 150.;
 
@@ -200,6 +210,9 @@ impl GateView {
         cx.observe(&model, |_, _, cx| cx.notify()).detach();
         Self {
             model,
+            apart: false,
+            roomy: false,
+            trouble: None,
             focus: DialogFocus::new(cx),
             shown: Shown::default(),
             inputs: None,
@@ -229,6 +242,80 @@ impl GateView {
             file_lines: Lines::default(),
             opts_open: false,
         }
+    }
+
+    /// The dialog for a window of its own.
+    pub fn apart(model: Entity<AppModel>, cx: &mut Context<Self>) -> Self {
+        Self { apart: true, ..Self::new(model, cx) }
+    }
+
+    /// What the dialog is open for, if this is the one that is.
+    fn gate<'m>(&self, m: &'m AppModel) -> Option<&'m Gate> {
+        m.gate.as_ref().filter(|_| m.gate_apart == self.apart)
+    }
+
+    /// By how much its window is too low for the dialog, or, below zero, too high. None before it
+    /// was drawn.
+    pub fn lacks(&self) -> Option<gpui_kit::Pixels> {
+        let body = &self.body_scroll;
+        let over = body.max_offset().y;
+        if over > px(0.) {
+            return Some(over);
+        }
+        let parts = (0..).map_while(|i| body.bounds_for_item(i));
+        let end = parts.map(|b| b.bottom()).reduce(|a, b| a.max(b))?;
+        Some(end + px(BODY_END) - body.bounds().bottom())
+    }
+
+    /// The files of a link are looked for: when they come, the button stays under the pointer.
+    pub fn holds_its_foot(&self) -> bool {
+        !self.is_list() && self.one.is_link()
+    }
+
+    /// Nothing that comes in a moment would change its height: a file has been read.
+    pub fn settled(&self) -> bool {
+        self.ones().all(|one| !one.loading || one.is_link())
+    }
+
+    /// Runs `call` and says in the dialog what went wrong, or in a toast where there are some.
+    fn act<T: Send + 'static>(
+        &mut self,
+        what: &'static str,
+        call: crate::api::Call<T>,
+        cx: &mut Context<Self>,
+    ) -> gpui_kit::Task<Option<T>> {
+        self.trouble = None;
+        if !self.apart {
+            return self.model.update(cx, |m, cx| m.act(what, call, cx));
+        }
+        cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| match call.await {
+            Ok(v) => Some(v),
+            Err(e) => {
+                let _ = this.update(cx, |this, cx| this.say_trouble(what, &e, cx));
+                None
+            }
+        })
+    }
+
+    fn say_trouble(&mut self, what: &str, e: &anyhow::Error, cx: &mut Context<Self>) {
+        if !self.apart {
+            return self.model.update(cx, |m, cx| m.failed(what, e, cx));
+        }
+        self.trouble = Some(crate::model::failed_text(what, e));
+        // The dialog went meanwhile.
+        if self.gate(self.model.read(cx)).is_none() {
+            self.model.update(cx, |m, cx| {
+                m.tell_unseen(&crate::model::failed_text(what, e));
+                m.failed(what, e, cx);
+            });
+        }
+        self.body_scroll.set_offset(gpui_kit::point(px(0.), px(0.)));
+        cx.notify();
+    }
+
+    /// The card of the dialog: where its keys are.
+    pub fn card(&self) -> gpui_kit::FocusHandle {
+        self.focus.handle.clone()
     }
 
     fn ensure_inputs(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -263,7 +350,7 @@ impl GateView {
             }),
             // Back from Explorer, where something may have been deleted to make room.
             cx.observe_window_activation(window, |this, window, cx| {
-                if window.is_window_active() && this.model.read(cx).gate.is_some() {
+                if window.is_window_active() && this.gate(this.model.read(cx)).is_some() {
                     this.look_at_folder(cx);
                 }
             }),
@@ -288,6 +375,7 @@ impl GateView {
         self.all.clear();
         self.at = None;
         self.src_error = None;
+        self.trouble = None;
         self.link_len = 0;
         self.air_folder = None;
         // `--folder`: chosen already, for pictures.
@@ -496,7 +584,6 @@ impl GateView {
             multiple,
             prompt: None,
         });
-        let model = self.model.clone();
         cx.spawn(
             async move |this: WeakEntity<Self>, cx: &mut AsyncApp| match rx.await {
                 Ok(Ok(Some(paths))) => {
@@ -515,7 +602,7 @@ impl GateView {
                             "Не удалось открыть выбор файла",
                         )
                     };
-                    model.update(cx, |m, cx| m.failed(what, &e, cx));
+                    let _ = this.update(cx, |this, cx| this.say_trouble(what, &e, cx));
                 }
                 _ => {}
             },
@@ -585,14 +672,9 @@ impl GateView {
         self.busy = true;
         cx.notify();
         let model = self.model.clone();
-        let task = model.update(cx, |m, cx| {
-            let call = m.backend().add(req);
-            m.act(
-                L("Couldn't add the torrent", "Не удалось добавить"),
-                call,
-                cx,
-            )
-        });
+        let call = model.read(cx).backend().add(req);
+        let task = self.act(L("Couldn't add the torrent", "Не удалось добавить"), call, cx);
+        let apart = self.apart;
         cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
             let hash = task.await;
             let _ = this.update(cx, |this, cx| {
@@ -622,6 +704,9 @@ impl GateView {
                     m.leave_gate(&[source], cx);
                     m.set_mode(kind, cx);
                     m.select(Some(hash.clone()), cx);
+                }
+                if apart && !m.shown {
+                    return;
                 }
                 let show = crate::views::have::show_action(m, &hash);
                 if air {
@@ -790,9 +875,13 @@ impl GateView {
                 "Поделиться папкой или файлом…",
             ))
             .on_click(cx.listener(|this, _, _, cx| {
+                let apart = this.apart;
                 this.model.update(cx, |m, cx| {
                     m.open_gate(None, cx);
                     m.open_create(true, cx);
+                    if apart {
+                        cx.defer(crate::views::mini::show_main);
+                    }
                 })
             }));
         div()
@@ -998,9 +1087,10 @@ impl GateView {
 
 impl Render for GateView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let gate = self.model.read(cx).gate.clone();
+        let gate = self.gate(self.model.read(cx)).cloned();
         // Come under a question, it takes the keys once that is answered.
-        let has_keys = gate.is_some() && (self.focus.open || !self.model.read(cx).gate_covered());
+        let covered = !self.apart && self.model.read(cx).gate_covered();
+        let has_keys = gate.is_some() && (self.focus.open || !covered);
         let opened = self.focus.sync(has_keys, window, cx);
         self.ensure_inputs(window, cx);
         let fresh = self.follow(window, cx) || opened;
@@ -1024,8 +1114,14 @@ impl Render for GateView {
             self.menus.close();
             self.folders.close(cx);
         }
-        // The view keeps what it shows: on its way out it looks as it was.
-        let Some(at) = self.shown.tick_open(gate.is_some(), window, cx) else {
+        // The view keeps what it shows: on its way out it looks as it was. A window of its own comes
+        // and goes with it.
+        let at = if self.apart {
+            gate.is_some().then_some(dialogs::At { v: 1., leaving: false })
+        } else {
+            self.shown.tick_open(gate.is_some(), window, cx)
+        };
+        let Some(at) = at else {
             return div().into_any_element();
         };
         let p = tinted(&theme::colors(cx), self.kind);
@@ -1171,7 +1267,7 @@ impl Render for GateView {
                 .flex_col()
                 .px(px(24.))
                 .pt(px(14.))
-                .pb(px(14.))
+                .pb(px(BODY_END))
         };
         let inner_body = if self.on_first_page() {
             scroll_body().child(self.render_source(&p, window, cx))
@@ -1273,12 +1369,17 @@ impl Render for GateView {
             };
             scroll_body().child(b).children(files)
         };
+        let trouble = self.trouble.clone().map(|text| {
+            let edge = div().flex_shrink_0().px(px(24.)).pt(px(14.));
+            edge.child(note(false, text, &p).mb(px(0.)).debug_selector(|| "g-trouble".into()))
+        });
         let body = div()
             .relative()
             .flex_1()
             .min_h_0()
             .flex()
             .flex_col()
+            .children(trouble)
             .child(inner_body)
             .children(scroll_thumb(&self.body_scroll, p.line_2))
             .children(self.names_menu(window, &p, cx))
@@ -1304,7 +1405,14 @@ impl Render for GateView {
                     btn("g-space", Btn::Quiet, Size::Md, None, words, false, &p)
                         .on_click(cx.listener(|this, _, _, cx| {
                             let disk = crate::views::fixes::disk_of(&this.folder);
-                            this.model.update(cx, |m, cx| m.open_space(Some(disk), cx));
+                            let apart = this.apart;
+                            this.model.update(cx, |m, cx| {
+                                m.open_space(Some(disk), cx);
+                                if apart {
+                                    // It is one of the main window's: this one waits beside it.
+                                    cx.defer(crate::views::mini::show_main);
+                                }
+                            });
                         }))
                         .into_any_element(),
                 );
@@ -1410,16 +1518,12 @@ impl Render for GateView {
         // whatever is found.
         let stays = !list && self.one.is_link() && !self.one.sought();
         let foot = self.one.foot.clone();
-        let card = dialogs::dialog_on_foot(
-            frame,
-            act,
-            (&foot, stays),
-            &self.focus.handle,
-            &p,
-            window,
-            cx,
-            close,
-        );
+        let focus = &self.focus.handle;
+        let card = if self.apart {
+            dialogs::dialog_apart(frame, act, focus, &p, window, cx, close)
+        } else {
+            dialogs::dialog_on_foot(frame, act, (&foot, stays), focus, &p, window, cx, close)
+        };
         div()
             .absolute()
             .top_0()

@@ -543,7 +543,9 @@ fn dialog_card(
     ok: Option<Does>,
 ) -> AnyElement {
     let id = f.id;
-    let At { v, leaving } = f.at;
+    let at = f.at;
+    let At { v, leaving } = at;
+    let width = f.width;
     let (c1, c2, c3, c4) = (close.clone(), close.clone(), close.clone(), close);
     let caps = crate::chrome::captions();
     let window_h = crate::chrome::room(window).height;
@@ -552,68 +554,10 @@ fn dialog_card(
     let max_h = (window_h - px(dialog_top()) - below).max(px(200.));
     // Read while nothing holds it, and only where it stands: on its way in it is still rising.
     let probe = foot.filter(|x| !x.1 && v >= 1.).map(|x| x.0.probe());
-    let body_scrolls = f.body_scrolls;
-    // The scroll of a body the dialog scrolls itself: kept while the dialog is drawn, so its
-    // thumb shows how much is below (a short window, bigger text); a new opening starts at
-    // the top.
-    let body_scroll = (!body_scrolls).then(|| {
-        window
-            .use_keyed_state(
-                SharedString::from(format!("{id}-body-scroll")),
-                cx,
-                |_, _| ScrollHandle::new(),
-            )
-            .read(cx)
-            .clone()
-    });
-    let header = div()
-        .flex()
-        .items_start()
-        .justify_between()
-        .gap(px(12.))
-        .pt(px(20.))
-        .pr(px(20.))
-        .pb(px(4.))
-        .pl(px(24.))
-        .child(
-            div()
-                .flex_1()
-                .min_w_0()
-                .flex()
-                .flex_col()
-                .child(
-                    div()
-                        .font_family(theme::font_display())
-                        .text_size(theme::fs(22.))
-                        .line_height(theme::fs(28.))
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .text_color(p.text)
-                        // A torrent's name, where that is the title, may take two lines.
-                        .line_clamp(2)
-                        .text_ellipsis()
-                        .child(f.title),
-                )
-                .when_some(f.sub, |this, sub| {
-                    this.child(
-                        div()
-                            .mt(px(2.))
-                            // `.fx-dlg .dlg-sub` (RSS and search, 1060 px wide): wrapped, however
-                            // long; the others take one line, two with big text, and only a
-                            // torrent's name longer than that is cut with an ellipsis.
-                            .when(f.width < 1000., |this| this.line_clamp(2).text_ellipsis())
-                            .text_size(theme::fs(13.))
-                            .line_height(theme::fs(18.))
-                            .text_color(p.text_2)
-                            .child(sub),
-                    )
-                }),
-        )
-        .children(act)
-        .child(
-            close_button(SharedString::from(format!("{id}-close")), p)
-                .debug_selector(move || format!("{id}-close"))
-                .on_click(move |_, window, cx| c1(window, cx)),
-        );
+    let close_button = close_button(SharedString::from(format!("{id}-close")), p)
+        .debug_selector(move || format!("{id}-close"))
+        .on_click(move |_, window, cx| c1(window, cx));
+    let parts = parts(f, act, Some(close_button), p, window, cx);
     let card = div()
         .id(SharedString::from(format!("{id}-dlg")))
         .when(!leaving, |this| {
@@ -634,7 +578,7 @@ fn dialog_card(
         })
         .relative()
         .occlude()
-        .w(px(f.width))
+        .w(px(width))
         .min_w_0()
         .max_w_full()
         .max_h(max_h)
@@ -649,65 +593,17 @@ fn dialog_card(
         .text_size(theme::fs(14.))
         .line_height(theme::fs(20.))
         .text_color(p.text)
-        .child(header)
-        .child(match body_scroll {
-            None => div()
-                .id(SharedString::from(format!("{id}-c")))
-                .flex_shrink(1.)
-                .min_h_0()
-                .flex()
-                .flex_col()
-                .child(f.body)
-                .into_any_element(),
-            Some(scroll) => div()
-                .relative()
-                .flex_shrink(1.)
-                .min_h_0()
-                .flex()
-                .flex_col()
-                .child(
-                    div()
-                        .id(SharedString::from(format!("{id}-c")))
-                        .track_scroll(&scroll)
-                        .key_scroll(&scroll)
-                        .flex_shrink(1.)
-                        .min_h_0()
-                        .overflow_y_scroll()
-                        .px(px(24.))
-                        .py(px(8.))
-                        .child(f.body),
-                )
-                .children(scroll_thumb(&scroll, p.line_2))
-                .into_any_element(),
-        })
-        .when_some(f.footer, |this, footer| {
-            this.child(
-                div()
-                    .flex_shrink_0()
-                    .bg(p.bg_2)
-                    .rounded_b(theme::r_in(14., 1.))
-                    .border_t_1()
-                    .border_color(p.line)
-                    .flex()
-                    .items_center()
-                    .justify_end()
-                    .gap(px(10.))
-                    .pt(px(14.))
-                    .px(px(24.))
-                    .pb(px(16.))
-                    .children(footer),
-            )
-        })
+        .children(parts)
         .children(probe)
         .when(leaving, |this| this.child(inert_cover(id)));
     // Tab and Shift+Tab go round the card's boxes, never to one of the window under the smoke.
     let card = if leaving {
-        card_at(card, f.at).into_any_element()
+        card_at(card, at).into_any_element()
     } else {
         let id = SharedString::from(format!("{id}-dlg"));
         card_at(
             gpui_kit::base::FocusTrapElement::focus_trap(card, id, focus),
-            f.at,
+            at,
         )
         .into_any_element()
     };
@@ -759,6 +655,154 @@ fn dialog_card(
                 .child(card),
         )
         .into_any_element()
+}
+
+/// What a dialog is made of, wherever it stands: its name, what is in it, its buttons. `close`: the
+/// button that closes it; none where its window has one.
+fn parts(
+    f: Frame,
+    act: Option<AnyElement>,
+    close: Option<Stateful<Div>>,
+    p: &Palette,
+    window: &mut Window,
+    cx: &mut App,
+) -> Vec<AnyElement> {
+    let id = f.id;
+    let apart = close.is_none();
+    // The scroll of a body the dialog scrolls itself: kept while the dialog is drawn, so its
+    // thumb shows how much is below (a short window, bigger text); a new opening starts at
+    // the top.
+    let body_scroll = (!f.body_scrolls).then(|| {
+        window
+            .use_keyed_state(
+                SharedString::from(format!("{id}-body-scroll")),
+                cx,
+                |_, _| ScrollHandle::new(),
+            )
+            .read(cx)
+            .clone()
+    });
+    let header = div()
+        .flex()
+        .items_start()
+        .justify_between()
+        .gap(px(12.))
+        // Under the bar of a window of its own less air is enough.
+        .pt(px(if apart { 6. } else { 20. }))
+        .pr(px(20.))
+        .pb(px(4.))
+        .pl(px(24.))
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .flex()
+                .flex_col()
+                .child(
+                    div()
+                        .font_family(theme::font_display())
+                        .text_size(theme::fs(22.))
+                        .line_height(theme::fs(28.))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(p.text)
+                        // A torrent's name, where that is the title, may take two lines.
+                        .line_clamp(2)
+                        .text_ellipsis()
+                        .child(f.title),
+                )
+                .when_some(f.sub, |this, sub| {
+                    this.child(
+                        div()
+                            .mt(px(2.))
+                            // `.fx-dlg .dlg-sub` (RSS and search, 1060 px wide): wrapped, however
+                            // long; the others take one line, two with big text, and only a
+                            // torrent's name longer than that is cut with an ellipsis.
+                            .when(f.width < 1000., |this| this.line_clamp(2).text_ellipsis())
+                            .text_size(theme::fs(13.))
+                            .line_height(theme::fs(18.))
+                            .text_color(p.text_2)
+                            .child(sub),
+                    )
+                }),
+        )
+        .children(act)
+        .children(close);
+    let body = match body_scroll {
+        None => div()
+            .id(SharedString::from(format!("{id}-c")))
+            // A card is as high as what is in it; in a window of its own the buttons stand at the
+            // foot of that.
+            .map(|d| if apart { d.flex_1() } else { d.flex_shrink(1.) })
+            .min_h_0()
+            .flex()
+            .flex_col()
+            .child(f.body)
+            .into_any_element(),
+        Some(scroll) => div()
+            .relative()
+            .flex_shrink(1.)
+            .min_h_0()
+            .flex()
+            .flex_col()
+            .child(
+                div()
+                    .id(SharedString::from(format!("{id}-c")))
+                    .track_scroll(&scroll)
+                    .key_scroll(&scroll)
+                    .flex_shrink(1.)
+                    .min_h_0()
+                    .overflow_y_scroll()
+                    .px(px(24.))
+                    .py(px(8.))
+                    .child(f.body),
+            )
+            .children(scroll_thumb(&scroll, p.line_2))
+            .into_any_element(),
+    };
+    let footer = f.footer.map(|footer| {
+        let foot = div().flex_shrink_0().bg(p.bg_2);
+        let foot = if apart { foot.window_bottom(window) } else { foot.rounded_b(theme::r_in(14., 1.)) };
+        foot.border_t_1()
+            .border_color(p.line)
+            .flex()
+            .items_center()
+            .justify_end()
+            .gap(px(10.))
+            .pt(px(14.))
+            .px(px(24.))
+            .pb(px(16.))
+            .children(footer)
+            .into_any_element()
+    });
+    [header.into_any_element(), body].into_iter().chain(footer).collect()
+}
+
+/// `dialog_acting` with a window to itself (`views::add_window`): the same parts, without the card,
+/// its shadow and the smoke, and without the close button, which the window has. It fills what it
+/// is put into.
+pub fn dialog_apart<V: 'static>(
+    f: Frame,
+    act: Option<AnyElement>,
+    focus: &FocusHandle,
+    p: &Palette,
+    window: &mut Window,
+    cx: &mut Context<V>,
+    close: OnClose<V>,
+) -> AnyElement {
+    let close = of_view(close, cx);
+    let id = SharedString::from(format!("{}-dlg", f.id));
+    let card = div()
+        .id(id.clone())
+        .track_focus(focus)
+        .on_action(move |_: &CloseTop, window, cx| close(window, cx))
+        .size_full()
+        .flex()
+        .flex_col()
+        .text_size(theme::fs(14.))
+        .line_height(theme::fs(20.))
+        .text_color(p.text)
+        .children(parts(f, act, None, p, window, cx));
+    gpui_kit::base::FocusTrapElement::focus_trap(card, id, focus).into_any_element()
 }
 
 /// A dialog's card where it is in its coming and going: fading in while it rises `RISE` px,

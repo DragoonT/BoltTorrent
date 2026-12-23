@@ -4,6 +4,20 @@
 //! window (crates/bolttorrent/src/sys.rs). What macOS and Linux do is in `sys/mac.rs` and
 //! `sys/linux.rs`.
 
+/// How a window takes another size (`fit_window`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(target_os = "linux", allow(dead_code))]
+pub enum Grow {
+    /// It comes up, in the middle of the screen the pointer is on.
+    Open,
+    /// Both ways from where it is.
+    Middle,
+    /// Upward: its foot, with the button under the pointer, stays.
+    Foot,
+    /// Out of everybody's sight, for a picture.
+    Parked,
+}
+
 #[cfg(windows)]
 mod imp {
     use std::{
@@ -13,6 +27,7 @@ mod imp {
 
     use anyhow::{Context as _, bail};
     use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+    use super::Grow;
     use windows_sys::Win32::{
         Foundation::{HWND, POINT, RECT},
         Graphics::{
@@ -23,7 +38,8 @@ mod imp {
             Gdi::{
                 BI_RGB, BITMAPINFO, BITMAPINFOHEADER, CreateCompatibleDC, CreateDIBSection,
                 DIB_RGB_COLORS, DeleteDC, DeleteObject, GetDC, GetMonitorInfoW,
-                MONITOR_DEFAULTTOPRIMARY, MONITORINFO, MonitorFromPoint, ReleaseDC, SelectObject,
+                MONITOR_DEFAULTTONEAREST, MONITOR_DEFAULTTOPRIMARY, MONITORINFO, MonitorFromPoint,
+                MonitorFromWindow, ReleaseDC, SelectObject,
             },
         },
         Storage::Xps::PrintWindow,
@@ -35,12 +51,13 @@ mod imp {
             HiDpi::{GetDpiForMonitor, GetDpiForWindow, MDT_EFFECTIVE_DPI},
             Input::KeyboardAndMouse::ReleaseCapture,
             WindowsAndMessaging::{
-                GWL_EXSTYLE, GWL_STYLE, GetWindowLongPtrW, GetWindowPlacement,
+                GWL_EXSTYLE, GWL_STYLE, GetClientRect, GetCursorPos, GetWindowLongPtrW,
+                GetWindowPlacement,
                 GetWindowRect, IsWindow, IsWindowVisible, IsZoomed, SW_HIDE, SW_SHOWMINIMIZED, SW_SHOWNA,
                 ShowWindow, WINDOWPLACEMENT, WPF_RESTORETOMAXIMIZED,
                 HTCAPTION, HWND_BOTTOM, HWND_TOPMOST,
                 LWA_ALPHA, MB_ICONERROR, MB_OK, MessageBoxW, PostMessageW, SC_MOVE,
-                SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_SHOWWINDOW, SetLayeredWindowAttributes,
+                SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOSIZE, SWP_NOZORDER, SWP_SHOWWINDOW, SetLayeredWindowAttributes,
                 SetWindowLongPtrW, SetWindowPos, WM_SYSCOMMAND, WS_EX_LAYERED, WS_EX_NOACTIVATE,
                 WS_EX_TOOLWINDOW, WS_EX_TRANSPARENT, WS_POPUP,
             },
@@ -179,6 +196,72 @@ mod imp {
                 h,
                 SWP_NOACTIVATE | SWP_FRAMECHANGED | SWP_SHOWWINDOW,
             );
+        }
+    }
+
+    /// The screen the pointer is on, by the number GPUI knows it by.
+    pub fn pointer_display() -> Option<u64> {
+        let mut at = POINT { x: 0, y: 0 };
+        let known = unsafe { GetCursorPos(&mut at) } != 0;
+        known.then(|| unsafe { MonitorFromPoint(at, MONITOR_DEFAULTTOPRIMARY) } as u64)
+    }
+
+    /// Gives the add dialog's own window (`views::add_window`) this room for what is in it. Its
+    /// frame, which Windows keeps outside of what is seen, comes on top.
+    pub fn fit_window(target: WindowTarget, (w, h): (f32, f32), how: Grow) {
+        let hwnd = target.hwnd();
+        unsafe {
+            if how != Grow::Parked && IsZoomed(hwnd) != 0 {
+                return;
+            }
+            let mut at = POINT { x: 0, y: 0 };
+            let monitor = if how == Grow::Open && GetCursorPos(&mut at) != 0 {
+                MonitorFromPoint(at, MONITOR_DEFAULTTOPRIMARY)
+            } else {
+                MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST)
+            };
+            let mut info = MONITORINFO {
+                cbSize: std::mem::size_of::<MONITORINFO>() as u32,
+                ..Default::default()
+            };
+            if GetMonitorInfoW(monitor, &mut info) == 0 {
+                tracing::warn!("Could not find a monitor for the add window");
+                return;
+            }
+            let work = info.rcWork;
+            if how == Grow::Open {
+                // First over to its screen: on one of another scale Windows changes its size as it
+                // comes there.
+                let keep = SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE;
+                SetWindowPos(hwnd, std::ptr::null_mut(), work.left, work.top, 0, 0, keep);
+            }
+            let (mut whole, mut inner) = (RECT::default(), RECT::default());
+            GetWindowRect(hwnd, &mut whole);
+            GetClientRect(hwnd, &mut inner);
+            let (was_w, was_h) = (whole.right - whole.left, whole.bottom - whole.top);
+            let scale = GetDpiForWindow(hwnd).max(96) as f32 / 96.;
+            let w = (w * scale).round() as i32 + was_w - (inner.right - inner.left);
+            let h = (h * scale).round() as i32 + was_h - (inner.bottom - inner.top);
+            let (x, y) = match how {
+                Grow::Parked => (PARK, PARK),
+                Grow::Open => (
+                    work.left + (work.right - work.left - w) / 2,
+                    work.top + (work.bottom - work.top - h) / 2,
+                ),
+                Grow::Middle => (whole.left + (was_w - w) / 2, whole.top + (was_h - h) / 2),
+                Grow::Foot => (whole.left + (was_w - w) / 2, whole.bottom - h),
+            };
+            let (x, y) = if how == Grow::Parked {
+                (x, y)
+            } else {
+                (
+                    x.min(work.right - w).max(work.left),
+                    y.min(work.bottom - h).max(work.top),
+                )
+            };
+            let show = if how == Grow::Open { SWP_SHOWWINDOW } else { 0 };
+            let flags = SWP_NOZORDER | SWP_NOACTIVATE | show;
+            SetWindowPos(hwnd, std::ptr::null_mut(), x, y, w, h, flags);
         }
     }
 

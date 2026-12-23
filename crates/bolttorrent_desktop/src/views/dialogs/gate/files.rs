@@ -607,11 +607,14 @@ impl GateView {
             s.offset().y.clamp(-most, px(0.))
         };
         let (stood, wheel) = (place(&scroll), scroll.clone());
+        // In a window the user made bigger it takes what the body has.
+        let room = self.body_scroll.bounds().size.height.as_f32() - 60.;
+        let box_h = if self.roomy { room.max(360.) } else { 360. };
         div()
             .relative()
             .flex_shrink_0()
             .when(!grows, move |d| {
-                d.h(px(360.)).on_scroll(move |_, _, cx| {
+                d.h(px(box_h)).on_scroll(move |_, _, cx| {
                     if place(&wheel) != stood {
                         cx.stop_propagation();
                     }

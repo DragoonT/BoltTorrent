@@ -49,6 +49,11 @@ pub fn main_in_tray() -> bool {
 pub fn set_window_shown(_: WindowTarget, _: bool) {}
 pub fn frame_mini(_: WindowTarget) {}
 pub fn park_window(_: WindowTarget, _: (f32, f32)) {}
+pub fn fit_window(_: WindowTarget, _: (f32, f32), _: super::Grow) {}
+/// Only the desktop knows, and it places the window itself.
+pub fn pointer_display() -> Option<u64> {
+    None
+}
 pub fn show_mini(_: WindowTarget, _: (f32, f32), _: Option<[i32; 2]>) {}
 pub fn window_position(_: &Window) -> Option<[i32; 2]> {
     None

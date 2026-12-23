@@ -64,6 +64,12 @@ items into the signed update file. -->
   .deb and an .rpm package, and an archive with an install script.
 - On Linux the AppImage updates itself, as BoltTorrent does on Windows and on a Mac. If a new version does not start, the
   previous one comes back. A copy from a package tells you about a new version and how to get it.
+- Click a `.torrent` file or a magnet link while BoltTorrent is in the tray, and only a small window comes up, not the whole
+  program: the torrent, its files and the folder, in the middle of the screen your pointer is on. After Download, Cancel or
+  Esc BoltTorrent is still in the tray. More links you click meanwhile join the same window. It is as high as it needs to
+  be, and you can drag it bigger for a long list of files. “Add torrent…” in the tray's menu opens it too.
+- With the add dialog switched off, a link you click while BoltTorrent is in the tray is added without any window, and a
+  notification says so. If something went wrong after the window had closed, a notification says that too.
 
 ### Fixed
 

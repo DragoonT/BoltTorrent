@@ -9,7 +9,7 @@ use super::gate::here::{show_action, tell_it_is_here};
 use crate::{
     api::{AddRequest, Kind, Source},
     i18n::{L, Lf},
-    model::{AppModel, ToastTone},
+    model::{AppModel, ToastTone, failed_text},
     model_toasts::added_words,
 };
 
@@ -38,7 +38,8 @@ enum Was {
     Here,
 }
 
-/// Adds every source to Intake, one after another, and says how it went.
+/// Adds every source to Intake, one after another, and says how it went: in the window, or in a
+/// notification while there is none (a link clicked with BoltTorrent in the tray).
 pub fn add_now(m: &mut AppModel, sources: Vec<Source>, cx: &mut Context<AppModel>) {
     let b = m.backend();
     let folder = m
@@ -58,6 +59,8 @@ pub fn add_now(m: &mut AppModel, sources: Vec<Source>, cx: &mut Context<AppModel
         })
         .unwrap_or((false, Some(2.0)));
     cx.spawn(async move |this: WeakEntity<AppModel>, cx: &mut AsyncApp| {
+        // Settings may have asked for a notification of each torrent that is added.
+        let told = b.alerts().await.is_ok_and(|a| a.show && a.added);
         for source in sources {
             let from = source.clone();
             // The name, the info hash, and whether the list had it before.
@@ -86,16 +89,24 @@ pub fn add_now(m: &mut AppModel, sources: Vec<Source>, cx: &mut Context<AppModel
                 Ok((name, hash, Was::Merged)) => {
                     crate::views::have::added(m, &from, &hash);
                     let text = merged_text(&name);
+                    m.tell_unseen(&text);
                     m.toast(text, ToastTone::Ok, None, Some(show_action(hash)), cx);
                 }
                 Ok((name, hash, Was::New)) => {
                     crate::views::have::added(m, &from, &hash);
                     let show = crate::views::have::show_action(m, &hash);
                     m.show_added(hash, cx);
+                    if !told {
+                        m.tell_unseen(&added_words(std::slice::from_ref(&name)));
+                    }
                     m.toast_joined("added", name, ToastTone::Ok, None, show, added_words, cx);
                 }
                 Err(e) if super::links::gave_a_page(&e) => super::links::tell_not_added(m, from, &e, cx),
-                Err(e) => m.failed(L("Couldn't add the torrent", "Не удалось добавить"), &e, cx),
+                Err(e) => {
+                    let what = L("Couldn't add the torrent", "Не удалось добавить");
+                    m.tell_unseen(&failed_text(what, &e));
+                    m.failed(what, &e, cx);
+                }
             });
         }
     })

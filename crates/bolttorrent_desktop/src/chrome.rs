@@ -209,6 +209,12 @@ pub fn room(window: &Window) -> gpui_kit::Size<Pixels> {
     all
 }
 
+/// What the frame takes of the window around that part: nothing where the system draws it.
+pub fn around(window: &Window) -> gpui_kit::Size<Pixels> {
+    let (all, ours) = (window.viewport_size(), room(window));
+    gpui_kit::size(all.width - ours.width, all.height - ours.height)
+}
+
 /// A place of the window (the pointer's, an element's) in the numbers of our views.
 pub fn inside(at: gpui_kit::Point<Pixels>, window: &Window) -> gpui_kit::Point<Pixels> {
     #[cfg(target_os = "linux")]

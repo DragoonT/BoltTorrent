@@ -54,7 +54,7 @@ impl GateView {
     /// joins those that are here, one that is dealt with goes. True for a new opening.
     pub(super) fn follow(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
         let m = self.model.read(cx);
-        let Some(gate) = m.gate.clone() else {
+        let Some(gate) = self.gate(m).cloned() else {
             if self.seen.take().is_some() {
                 self.gate_gen += 1;
                 // Closed: nothing more is looked for. Those that were begun early go on by
@@ -340,6 +340,7 @@ impl GateView {
         cx.notify();
         let (model, gate_gen) = (self.model.clone(), self.gate_gen);
         let backend = model.read(cx).backend();
+        let apart = self.apart;
         cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
             let mut first = None;
             for (id, req, name, merges) in now {
@@ -350,7 +351,11 @@ impl GateView {
                         done.push(source.clone());
                         model.update(cx, |m, cx| {
                             have::added(m, &source, &hash);
+                            let unseen = apart && !m.shown;
                             if merges {
+                                if unseen {
+                                    return;
+                                }
                                 let text = quick::merged_text(&name);
                                 m.toast(text, ToastTone::Ok, None, Some(show_action(hash)), cx);
                                 return;
@@ -359,6 +364,9 @@ impl GateView {
                                 m.remember_add_folder(folder, cx);
                             }
                             first.get_or_insert(hash);
+                            if unseen {
+                                return;
+                            }
                             let words = crate::model_toasts::added_words;
                             m.toast_joined("added", name, ToastTone::Ok, None, None, words, cx);
                         });
