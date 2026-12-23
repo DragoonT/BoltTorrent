@@ -2,6 +2,8 @@
 
 use std::net::{Ipv4Addr, Ipv6Addr, SocketAddr};
 
+use crate::known_vpn::KnownVpn;
+
 #[derive(Debug, Clone, serde::Serialize)]
 pub struct AdapterRow {
     pub name: String,
@@ -45,7 +47,8 @@ fn looks_like_vpn(name: &str, description: &str) -> bool {
 #[derive(Clone)]
 pub(crate) struct IntakeBinding {
     pub adapter: AdapterInfo,
-    pub dns: Vec<SocketAddr>,
+    /// The adapter's DNS servers. None: the system is still being asked for them.
+    pub dns: Option<Vec<SocketAddr>>,
     /// Every address on the adapter, not only the two in `adapter`.
     pub addresses: Vec<std::net::IpAddr>,
 }
@@ -59,7 +62,15 @@ impl IntakeBinding {
         let v6 = was.ipv6 == is.ipv6
             || was.ipv6.is_some_and(|ip| now.addresses.contains(&ip.into()));
         v6 && (&was.name, was.index, was.ipv4) == (&is.name, is.index, is.ipv4)
-            && self.dns == now.dns
+            && (now.dns.is_none() || self.dns == now.dns)
+    }
+
+    /// Whom to ask for names: the adapter's own servers, else public ones, through the adapter too.
+    pub fn dns_servers(&self) -> Vec<SocketAddr> {
+        match &self.dns {
+            Some(servers) if !servers.is_empty() => servers.clone(),
+            _ => vec![([1, 1, 1, 1], 53).into(), ([8, 8, 8, 8], 53).into()],
+        }
     }
 }
 
@@ -165,9 +176,8 @@ pub(crate) fn intake_binding(name: &str) -> anyhow::Result<IntakeBinding> {
         anyhow::ensure!(ipv4.is_some(), "Adapter {name:?} has no IPv4 address");
         let ipv6 = adapter.ipv6.first().copied();
         let mut dns = adapter.dns();
-        dns.retain(|server| !server.ip().is_unspecified() && (server.is_ipv4() || ipv6.is_some()));
-        if dns.is_empty() {
-            dns = vec![([1, 1, 1, 1], 53).into(), ([8, 8, 8, 8], 53).into()];
+        if let Some(dns) = &mut dns {
+            dns.retain(|server| !server.ip().is_unspecified() && (server.is_ipv4() || ipv6.is_some()));
         }
         Ok(IntakeBinding {
             adapter: AdapterInfo {
@@ -180,6 +190,30 @@ pub(crate) fn intake_binding(name: &str) -> anyhow::Result<IntakeBinding> {
             addresses: adapter.all_addresses,
         })
     }
+}
+
+/// Whether an answer the system sends by itself from the adapter's address, a refusal to somebody
+/// who knocks at a closed port, would leave through another adapter. Sockets are tied to theirs,
+/// such an answer is not (`dualstack::HeldPort`).
+#[cfg(target_os = "linux")]
+pub(crate) fn answers_past(air: &AdapterInfo, ipv6: bool) -> bool {
+    let v6 = air.ipv6.filter(|_| ipv6).map(std::net::IpAddr::V6);
+    air.ipv4.map(std::net::IpAddr::V4).into_iter().chain(v6).any(|ip| {
+        matches!(librqbit::dualstack::route_from(ip), Ok(Some(way)) if way != air.index)
+    })
+}
+
+/// Waits, at most `limit`, until the system has said the DNS servers of the adapter `name`: false
+/// when it has not. Before `op_lock` is taken: with it held nobody waits for the system.
+pub(crate) async fn dns_known(name: &str, limit: std::time::Duration) -> bool {
+    let end = tokio::time::Instant::now() + limit;
+    while intake_binding(name).is_ok_and(|b| b.dns.is_none()) {
+        if tokio::time::Instant::now() >= end {
+            return false;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+    true
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -218,6 +252,12 @@ pub trait AdapterProbe: Send + Sync + 'static {
 
     /// From now on look at the adapter called `name`: the user chose another one for Air.
     fn look_at(&self, name: &str);
+
+    /// What tells the VPN behind `adapter` from another one that gets its name. None: the system is
+    /// still being asked, for two seconds at the most.
+    fn vpn(&self, adapter: &AdapterInfo) -> Option<KnownVpn> {
+        Some(KnownVpn::of(adapter))
+    }
 }
 
 /// The real thing: asks the system.
@@ -256,6 +296,17 @@ impl AdapterProbe for SystemProbe {
     fn look_at(&self, name: &str) {
         *self.name.write() = name.to_owned();
     }
+
+    #[cfg(target_os = "linux")]
+    fn vpn(&self, adapter: &AdapterInfo) -> Option<KnownVpn> {
+        let mut vpn = KnownVpn::of(adapter);
+        let all = librqbit::dualstack::list_adapters().unwrap_or_default();
+        if let Some(now) = all.iter().find(|a| a.index == adapter.index) {
+            vpn.wireguard = ["WireGuard", "AmneziaWG"].iter().any(|w| now.description.starts_with(w));
+            vpn.connection = now.connection()?;
+        }
+        Some(vpn)
+    }
 }
 
 #[cfg(test)]
@@ -284,7 +335,7 @@ mod tests {
 
         let binding = |ipv6: Option<Ipv6Addr>, all: &[Option<Ipv6Addr>]| IntakeBinding {
             adapter: adapter(ipv6),
-            dns: vec![([1, 1, 1, 1], 53).into()],
+            dns: Some(vec![([1, 1, 1, 1], 53).into()]),
             addresses: all.iter().flatten().map(|&ip| IpAddr::V6(ip)).collect(),
         };
         let was = binding(v6(1), &[v6(1)]);
@@ -292,8 +343,13 @@ mod tests {
         assert!(!was.still_holds(&binding(v6(2), &[v6(2)])), "the old one is gone");
         assert!(!binding(None, &[]).still_holds(&was), "IPv6 came: use it");
         let mut other_dns = was.clone();
-        other_dns.dns.clear();
+        other_dns.dns = Some(Vec::new());
         assert!(!was.still_holds(&other_dns));
+        // Nothing said about them yet is no change of them; a start without them is made good.
+        other_dns.dns = None;
+        assert!(was.still_holds(&other_dns));
+        assert!(!other_dns.still_holds(&was));
+        assert_eq!(other_dns.dns_servers().len(), 2);
     }
 
     #[test]

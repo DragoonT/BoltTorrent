@@ -26,8 +26,9 @@ use librqbit::TorrentLayout;
 
 /// The settings that belong to this computer or to the moment: never in a copy, never taken from
 /// one. The categories travel by themselves (`Engine::set_categories`).
-pub const OWN_SETTINGS: [&str; 8] = [
+pub const OWN_SETTINGS: [&str; 9] = [
     "air_adapter",
+    "air_vpns",
     "intake_adapter",
     "air_port",
     "intake_port",
@@ -145,6 +146,7 @@ pub fn settings_in(
 /// `next` with what belongs to this computer taken from `here`.
 fn keep_own(mut next: EngineSettings, here: &EngineSettings) -> EngineSettings {
     next.air_adapter.clone_from(&here.air_adapter);
+    next.air_vpns.clone_from(&here.air_vpns);
     next.intake_adapter.clone_from(&here.intake_adapter);
     next.air_port = here.air_port;
     next.intake_port = here.intake_port;

@@ -78,6 +78,11 @@ in a terminal shows the same names. A name is taken exactly as it is written: `w
 | OpenVPN | `tun0`, or `tun1` when that is taken. For a name of its own, put `dev vpn0` and `dev-type tun` into the `.ovpn` file |
 | A VPN provider's app | What the app makes, for example `proton0` or `wg0-mullvad` |
 
+Names like `tun0`, `tap0` and `ppp0` go to whichever VPN connects first. BoltTorrent remembers which VPN Air went through
+under such a name: its network, and the connection's name in NetworkManager. When plainly another VPN has it, Air stops and
+asks before anything is sent. A new address from the same VPN, or another server of the same provider, is no question. A
+name of its own, as in the table, saves you the question.
+
 Set up in the usual way, a VPN takes everything on the computer, your downloads too. Air needs nothing more.
 
 ### Only Air through the VPN
@@ -93,9 +98,14 @@ PreDown = ip rule del from 10.2.0.2 table 51820
 
 If the tunnel has an IPv6 address, add the same for it with `ip -6 rule`.
 
-Do not leave the rule out. While Air is stopped or starting, peers still knock at its port, and it is the system that turns
-them away, not BoltTorrent. Without the rule those answers go out over your ordinary connection, with the tunnel's address
-and the peer's on them.
+Do not leave the rule out. BoltTorrent ties everything it sends to the interface, but some answers are the system's own: when
+a packet comes to a port that nobody has open, Linux turns the sender away by itself. Without the rule that answer goes out
+over your ordinary connection, with the tunnel's address and the peer's on it.
+
+While Air runs, BoltTorrent keeps its own port occupied, with DHT and uTP on or off, so that a peer who tries it is not
+answered that way. What is left are the moments when Air is stopped, starts or starts again, and packets that come late,
+after a connection is over. Only the rule covers those. **Air health** says when it is missing and has the command that adds
+it until the VPN connects again.
 
 With OpenVPN, `pull-filter ignore redirect-gateway` in the `.ovpn` file keeps the rest of the computer outside. In
 NetworkManager it is "Use this connection only for resources on its network". Both need the rule too, and a route for it to
@@ -112,7 +122,7 @@ lead to: `ip route add default dev tun0 table 51820`.
 
 `tools/linux/leak-test.sh` in the source code checks all this with two small networks of its own, one behind a provider and
 one behind WireGuard: while the tunnel comes, changes, disappears and returns, the provider's side may see the tunnel's
-own packets and nothing else.
+own packets and nothing else. It also counts what is left without the rule.
 
 ## Can peers reach you
 
@@ -141,6 +151,7 @@ For **Air**, every byte goes through the adapter:
 | Tracker names | Resolved by BoltTorrent's own DNS client through the adapter; the system resolver is not used |
 | Magnet and http links | Only inside Air's live session: trackers, DHT and the http fetch all go through the adapter |
 | DHT and uTP | Off by default; when on, bound to the adapter |
+| Refusals the system sends by itself | On Linux they need [a rule](#only-air-through-the-vpn) when the VPN is not the way out for the whole computer. Air health says when it is missing |
 | LSD, UPnP, NAT-PMP, I2P, the proxy, web seeds | Never used: that traffic would not go through the adapter |
 | Adapter lost or its IP changed | Checked every second. Air's session stops, its port closes, no announces; it restarts by itself when the adapter is back |
 | Air's files | Read-only storage and no downloading for every Air torrent. A hash mismatch is an error, and nothing is reported to the tracker |

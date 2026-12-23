@@ -46,6 +46,9 @@ impl IntakeNet {
 
 impl Shared {
     pub(super) async fn start_air(self: &Arc<Self>, adapter: AdapterInfo) {
+        if !self.may_go_through(&adapter) {
+            return;
+        }
         {
             let mut v = self.view.lock();
             v.link = Link::Starting {
@@ -60,6 +63,8 @@ impl Shared {
         {
             Ok((session, notice)) => {
                 let up_since = unix_now();
+                #[cfg(target_os = "linux")]
+                self.hold_air_port(&adapter, session.listen_addr());
                 self.restore_air(&session).await;
                 let listen = session.listen_addr();
                 {
@@ -90,6 +95,24 @@ impl Shared {
                 v.link = Link::Waiting { reason };
             }
         }
+    }
+
+    /// A peer that tries Air over uTP while it is off must not be answered by the kernel: its
+    /// answer is tied to no adapter.
+    #[cfg(target_os = "linux")]
+    fn hold_air_port(&self, adapter: &AdapterInfo, listen: Option<SocketAddr>) {
+        use librqbit::dualstack::{BindDevice, HeldPort};
+        let device = BindDevice::new_from_name(&adapter.name).ok();
+        let held = match (device, listen) {
+            (Some(device), Some(listen)) if device.index().get() == adapter.index => {
+                Some(HeldPort::of(&device, listen.port()))
+            }
+            _ => None,
+        };
+        let past = crate::adapter::answers_past(adapter, self.cfg.ipv6);
+        let mut v = self.view.lock();
+        v.air_held_port = held;
+        v.air_answers_past = past;
     }
 
     fn air_options(&self, adapter: &AdapterInfo, listen_port: u16) -> SessionOptions {
@@ -316,7 +339,7 @@ impl Shared {
                 ..Default::default()
             }),
             bind_device_name: binding.map(|b| b.adapter.name.clone()),
-            dns_servers: binding.map_or_else(Vec::new, |b| b.dns.clone()),
+            dns_servers: binding.map_or_else(Vec::new, IntakeBinding::dns_servers),
             // an adapter without IPv6 (most Wi-Fi at home) can't take the dual-stack [::] sockets
             ipv4_only: binding.is_some_and(|b| b.adapter.ipv6.is_none()),
             fastresume: true,

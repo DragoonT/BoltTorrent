@@ -5,7 +5,7 @@ use gpui_kit::{Bounds, Modifiers, Pixels, TestAppContext, px};
 
 use super::{Win, air_on, open, open_with};
 use crate::{
-    api::{Kind, demo::Scenario},
+    api::{Kind, demo::{DemoBackend, DemoOptions, Scenario}},
     model::{DetailsTab, PaneTab, SettingsSection, StartOptions, ViewMode},
     prefs::{Look, Prefs},
     trouble,
@@ -98,6 +98,42 @@ fn without_an_adapter_it_leads_to_the_setting(cx: &mut TestAppContext) {
         w.press_on(from);
         assert!(w.read(|m| m.settings_open && !m.health_open), "{from}");
         assert_eq!(w.read(|m| m.settings_section), SettingsSection::Network);
+    }
+}
+
+/// Another VPN has the name of Air's adapter: the question stands in the health and in the
+/// settings, and one press of the answer in either starts Air.
+#[gpui_kit::test]
+fn another_vpn_is_allowed_with_one_press(cx: &mut TestAppContext) {
+    let vpn = |ip: [u8; 4], connection: &str| crate::api::KnownVpn {
+        name: "tun0".into(),
+        ipv4: Some(ip.into()),
+        ipv6: None,
+        wireguard: false,
+        connection: Some(connection.into()),
+    };
+    let question = crate::api::VpnQuestion {
+        was: vpn([10, 8, 0, 6], "Mullvad"),
+        now: vpn([172, 16, 4, 9], "Work"),
+    };
+    for button in ["health-adapter-0-0", "set-air-vpn-yes"] {
+        let demo = std::sync::Arc::new(DemoBackend::without_clock(DemoOptions::default()));
+        let mut w = super::open_on(cx, Look::Tablo, demo.clone(), air_on(), StartOptions::default());
+        demo.ask_about_vpn(question.clone());
+        let asked = |w: &mut Win| w.read(|m| m.snap.as_deref().is_some_and(|s| s.air_question.is_some()));
+        w.tick_until("the question", asked);
+        w.update_model(|m, cx| match button {
+            "health-adapter-0-0" => m.open_health(true, cx),
+            _ => m.pick_adapter(cx),
+        });
+        w.frames(4);
+        if button.starts_with("set-") {
+            w.scroll_to(button);
+        }
+        w.press_on(button);
+        w.tick_until("Air runs", |w| !asked(w) && w.read(|m| m.snap.as_deref().is_some_and(|s| s.link.is_up())));
+        w.frames(2);
+        assert!(!w.drawn(button), "{button}: answered");
     }
 }
 

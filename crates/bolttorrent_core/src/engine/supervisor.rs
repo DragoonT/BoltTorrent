@@ -3,6 +3,7 @@
 //! changed, its session is stopped at once, also while a long command holds `op_lock` (`cut_off`).
 
 use super::*;
+use crate::known_vpn::Verdict;
 
 /// How often the chart's long history is written: losing the last minutes of it to a power cut
 /// costs little.
@@ -192,6 +193,18 @@ impl Shared {
         // was bound to before the user chose another, and Air would start on the old one.
         match (current, self.probe.probe()) {
             (Some(cur), Ok(now)) if !cut && cur.same_for_air(&now, self.cfg.ipv6) => {
+                #[cfg(target_os = "linux")]
+                {
+                    // Routes change while the adapter stays.
+                    let past = adapter::answers_past(&now, self.cfg.ipv6);
+                    self.view.lock().air_answers_past = past;
+                }
+                // Whose connection it is may be known only now.
+                if matches!(self.judge_air_vpn(&now), Some(Verdict::Ask(_))) {
+                    self.stop_session(Kind::Air, "Adapter address changed").await;
+                    self.start_air(now).await;
+                    return;
+                }
                 if cur != now
                     && let Link::Up { adapter, .. } = &mut self.view.lock().link
                 {
@@ -221,12 +234,18 @@ impl Shared {
             (None, Err(reason)) => {
                 *self.adapter_was_down.lock() = true;
                 let mut v = self.view.lock();
+                v.air_question = None;
                 v.link = Link::Waiting { reason };
             }
         }
     }
 
     async fn check_intake(self: &Arc<Self>) {
+        let name = self.store.lock().settings.intake_adapter.clone();
+        let dns_known = match name {
+            Some(name) => adapter::dns_known(&name, Duration::from_millis(200)).await,
+            None => true,
+        };
         let _guard = self.op_lock.lock().await;
         let due = self
             .next_intake_start_after
@@ -236,14 +255,19 @@ impl Shared {
             return;
         }
         match self.session(Kind::Intake) {
-            None if due => self.start_intake().await,
+            None if due && dns_known => self.start_intake().await,
             None => {}
             Some(session) => {
                 let bound = self.view.lock().intake_binding.clone();
                 // `cut_off`: the adapter may be back, its session is not.
                 let cut = session.cancellation_token().is_cancelled();
                 if bound.is_some_and(|b| cut || !self.binding_holds(&b)) {
-                    self.restart_session(Kind::Intake, "The adapter changed").await;
+                    if dns_known {
+                        self.restart_session(Kind::Intake, "The adapter changed").await;
+                    } else {
+                        // Its start waits for the new DNS servers, a second or two.
+                        self.stop_session(Kind::Intake, "The adapter changed").await;
+                    }
                 }
             }
         }
@@ -258,6 +282,11 @@ impl Shared {
                         reason: reason.to_owned(),
                     };
                     v.air_up_since_unix = None;
+                    v.air_question = None;
+                    #[cfg(target_os = "linux")]
+                    {
+                        v.air_held_port = None;
+                    }
                     v.sessions.air.take()
                 }
                 Kind::Intake => {
@@ -351,7 +380,7 @@ impl Shared {
         }
     }
 
-    fn adapter_lost(&self, reason: &str) {
+    pub(super) fn adapter_lost(&self, reason: &str) {
         *self.adapter_was_down.lock() = true;
         self.link_event(EventKind::AdapterLost, Kind::Air, reason);
     }

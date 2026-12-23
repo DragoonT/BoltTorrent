@@ -552,7 +552,26 @@ fn engine_words_read_in_russian() {
                  D:\\dl\\a.zip"
         )
     );
-    let gone = "The files are not in D:\\dl. Put them back and check again. A check without \
+    // Issue #54: more than "Files checked".
+        for (text, begins) in [
+            (
+                "File check complete. Everything that could be checked is fine. Pieces that could not \
+                 be checked 2, because they also hold bytes of files that are not downloaded and not on \
+                 the disk. They will be downloaded again. If you know that your files are whole, choose \
+                 \"Mark as complete\"",
+                "Файлы проверены. Всё, что можно было проверить, в порядке. Не удалось проверить кусков 2, ",
+            ),
+            (
+                "Parts of 3 files that are not downloaded were found in the folder .unwanted, pieces \
+                 that need no download 5",
+                "Части файлов, которые не качаются, нашлись в папке .unwanted. Таких файлов 3, ",
+            ),
+            ("File check complete", "Файлы проверены"),
+        ] {
+            let said = event_words(EventKind::CheckDone, text);
+            assert!(said.starts_with(begins), "{said}");
+        }
+        let gone = "The files are not in D:\\dl. Put them back and check again. A check without \
                     them downloads them once more";
     assert!(files_missing(gone));
     assert_eq!(

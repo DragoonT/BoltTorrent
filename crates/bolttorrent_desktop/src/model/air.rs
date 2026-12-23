@@ -118,6 +118,12 @@ impl AppModel {
         self.open_network_at(row, cx);
     }
 
+    /// "Yes, use this VPN": the answer to `Snapshot::air_question`.
+    pub fn allow_air_vpn(&mut self, vpn: crate::api::KnownVpn, cx: &mut Context<Self>) {
+        let call = self.backend().allow_air_vpn(vpn);
+        self.act(L("Couldn't start Air", "Не удалось запустить Эфир"), call, cx).detach();
+    }
+
     /// «Раздача через VPN…»: Settings → Network, brought to the feature's switch and lit.
     pub fn open_air_setting(&mut self, cx: &mut Context<Self>) {
         self.open_network_at(AIR_ROW, cx);

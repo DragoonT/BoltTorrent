@@ -180,6 +180,7 @@ impl State {
             log: Vec::new(),
             events_rev: 1,
             parts_gone: None,
+            air_question: None,
             days: Vec::new(),
             settings: EngineSettings {
                 max_active_downloads: 3,

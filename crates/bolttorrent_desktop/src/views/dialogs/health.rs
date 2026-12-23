@@ -6,7 +6,7 @@
 use std::{rc::Rc, time::Duration};
 
 use gpui_kit::{
-    AnyElement, AnyView, App, AsyncApp, Context, Div, Entity, FontWeight, Hsla,
+    AnyElement, AnyView, App, AsyncApp, ClipboardItem, Context, Div, Entity, FontWeight, Hsla,
     InteractiveElement as _, IntoElement, ParentElement as _, Render, SharedString,
     StatefulInteractiveElement as _, Styled as _, WeakEntity, Window,
     div, prelude::FluentBuilder as _, px, relative,
@@ -21,7 +21,7 @@ use crate::{
         hour_tip, line_time,
     },
     i18n::{L, Lf, plural},
-    model::{AppModel, SettingsSection},
+    model::{AppModel, SettingsSection, ToastTone},
     theme::{self, Palette},
     trouble,
     views::{
@@ -120,6 +120,11 @@ impl HealthView {
             Act::RestorePort(_) => trouble::restore_port(m, Kind::Air, cx),
             Act::RemoveTracker { host, hashes, .. } => trouble::remove_tracker(m, host, hashes, cx),
             Act::AskAgain(hashes) => trouble::ask_again(m, hashes, cx),
+            Act::AllowVpn(vpn) => m.allow_air_vpn(vpn, cx),
+            Act::CopyCommand(command) => {
+                cx.write_to_clipboard(ClipboardItem::new_string(command));
+                m.toast(L("Command copied", "Команда скопирована"), ToastTone::Ok, None, None, cx);
+            }
         });
     }
 
@@ -148,6 +153,12 @@ impl HealthView {
                 Btn::Ghost,
                 "refresh-cw",
                 L("Ask again", "Обновить").to_owned(),
+            ),
+            Act::AllowVpn(_) => (Btn::Primary, "check", crate::health::it_is_mine().to_owned()),
+            Act::CopyCommand(_) => (
+                Btn::Primary,
+                "copy",
+                L("Copy the command", "Скопировать команду").to_owned(),
             ),
         };
         let some = matches!(act, Act::RemoveTracker { all: false, .. });

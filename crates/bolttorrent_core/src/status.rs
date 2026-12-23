@@ -482,6 +482,9 @@ pub struct Snapshot {
     /// The download session's start with its list: its step and how far it got. None once the
     /// list is in and the checks the start found are over.
     pub startup: Option<Startup>,
+    /// Another VPN has the name of Air's adapter, and Air waits for the answer whether it is its own
+    /// (`Engine::allow_air_vpn`).
+    pub air_question: Option<crate::known_vpn::VpnQuestion>,
     /// The folder for parts of files left out (issue #55) is not there: said once for every
     /// download that has some in it.
     pub parts_gone: Option<PartsGone>,
@@ -562,6 +565,7 @@ impl Snapshot {
             notice: None,
             blocklist_count: 0,
             startup: None,
+            air_question: None,
             parts_gone: None,
         }
     }
@@ -575,6 +579,9 @@ pub struct AirReach {
     /// The last 24 clock hours, oldest first; the last is the current one so far. None: before
     /// BoltTorrent counted them.
     pub hours: [Option<AirHour>; 24],
+    /// What the system answers by itself from the adapter's address, to a peer that knocks at a
+    /// closed port, leaves past the adapter: its routes say so. Linux only.
+    pub answers_past: bool,
 }
 
 /// Whether peers can reach the download session: the incoming connections since it came up.

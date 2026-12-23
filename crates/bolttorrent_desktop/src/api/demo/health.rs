@@ -24,6 +24,7 @@ impl State {
             private_address: true,
             up_since_unix: self.up().then(|| self.started.saturating_sub(session)),
             hours: self.air_hours(session),
+            answers_past: false,
         }
     }
 

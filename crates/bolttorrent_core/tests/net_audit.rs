@@ -25,6 +25,12 @@ fn listen_addr(engine: &Engine) -> std::net::SocketAddr {
     }
 }
 
+/// An address of the loopback adapter. On Linux Air's port is held on its IPv6 one too, where
+/// nothing of the session listens (`HeldPort`).
+fn is_the_adapters(host: &str) -> bool {
+    host == "127.0.0.1" || cfg!(target_os = "linux") && host == "::1"
+}
+
 /// TCP states of sockets that are still open on our side.
 fn is_open(line: &str) -> bool {
     if line.starts_with("UDP") {
@@ -131,7 +137,7 @@ async fn dht_and_utp_stay_on_the_adapter_and_close_with_it() {
         }
         let host = local_host_of(line);
         assert!(
-            host == "127.0.0.1" || host == DNS_HOST,
+            is_the_adapters(host) || host == DNS_HOST,
             "a socket outside the adapter (or a wildcard): {line}"
         );
     }
@@ -223,14 +229,17 @@ async fn dht_and_utp_stay_on_the_adapter_and_close_with_it() {
         }
         let host = local_host_of(line);
         assert!(
-            host == "127.0.0.1" || host == DNS_HOST,
+            is_the_adapters(host) || host == DNS_HOST,
             "a socket outside the adapter (or a wildcard): {line}"
         );
     }
-    assert!(
-        !table
+    // On Linux the port is held all the same, or the kernel would refuse whoever tries it by the
+    // ordinary route (`HeldPort`).
+    assert_eq!(
+        table
             .iter()
             .any(|l| l.starts_with("UDP") && local_addr_of(l) == listen.to_string()),
+        cfg!(target_os = "linux"),
         "no uTP socket when uTP is off"
     );
     let dht_port = format!(":{}", dht.port);

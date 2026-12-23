@@ -112,6 +112,10 @@ pub struct EngineSettings {
     pub intake_port_lost: Option<u16>,
     /// Air's adapter, chosen in the window. None = `interface` of config.toml.
     pub air_adapter: Option<String>,
+    /// The VPNs Air has gone through under names that are given in turn (`tun0`), the newest last:
+    /// another one is asked about (`known_vpn.rs`).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub air_vpns: Vec<crate::known_vpn::KnownVpn>,
     pub intake_adapter: Option<String>,
     pub intake_dht: bool,
     pub intake_utp: bool,
@@ -190,6 +194,7 @@ impl Default for EngineSettings {
             air_port_lost: None,
             intake_port_lost: None,
             air_adapter: None,
+            air_vpns: Vec::new(),
             intake_adapter: None,
             intake_dht: true,
             intake_utp: false,

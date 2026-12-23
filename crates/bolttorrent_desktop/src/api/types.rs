@@ -501,6 +501,9 @@ pub struct AirReach {
     /// The last 24 clock hours, oldest first; the last is the current one so far. None: before
     /// BoltTorrent counted them.
     pub hours: [Option<AirHour>; 24],
+    /// What the system answers by itself from the adapter's address leaves past the adapter
+    /// (`bolttorrent_core::AirReach`).
+    pub answers_past: bool,
 }
 
 /// Who connected in during a clock hour, and how long Air's session ran in it.
@@ -566,12 +569,17 @@ pub struct Snapshot {
     /// The download session's start with its list: its step and how far it got (issue #12).
     /// None once the list is in and the checks the start found are over.
     pub startup: Option<Startup>,
+    /// Another VPN has the name of Air's adapter: Air waits for the answer (`allow_air_vpn`).
+    pub air_question: Option<VpnQuestion>,
     /// The folder of `EngineSettings::parts_folder` is not there, and downloads have parts in it.
     pub parts_gone: Option<PartsGone>,
 }
 
 /// The folder for parts of files left out is not there (issue #55).
 pub use bolttorrent_core::PartsGone;
+
+/// Whose Air's adapter is, where its name is given in turn.
+pub use bolttorrent_core::{KnownVpn, VpnQuestion};
 
 /// A start of the download session with its list, as the engine tells it.
 pub use bolttorrent_core::{Startup, StartupStep};

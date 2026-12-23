@@ -6,7 +6,10 @@
 mod tests;
 
 use crate::{
-    api::{AirHour, EngineEvent, EventKind, Kind, Link, SessionStats, Snapshot, StateName},
+    api::{
+        AirHour, EngineEvent, EventKind, Kind, KnownVpn, Link, SessionStats, Snapshot, StateName,
+        VpnQuestion,
+    },
     format::{bytes, clock, duration, when},
     i18n::{L, Lf, count, plural},
     present::{after_colon, engine_text, event_for, event_text, human_error},
@@ -71,6 +74,10 @@ pub enum Act {
         all: bool,
     },
     AskAgain(Vec<String>),
+    /// The VPN that has the adapter's name now is Air's.
+    AllowVpn(KnownVpn),
+    /// A command for the terminal, to the clipboard.
+    CopyCommand(String),
 }
 
 /// A sentence of a check with its own buttons.
@@ -340,6 +347,13 @@ fn verdict(f: &Facts) -> Verdict {
                 L("Looking for the adapter…", "Ищем адаптер…").to_owned(),
             );
         }
+        Link::Waiting { .. } if s.air_question.is_some() => {
+            return say(
+                Level::Red,
+                L("Air is stopped: is this your VPN?", "Эфир стоит: это ваш VPN?").to_owned(),
+                s.air_question.as_ref().map(whose_vpn).unwrap_or_default(),
+            );
+        }
         Link::Waiting { reason, .. } => {
             let gone = f
                 .losses
@@ -517,6 +531,17 @@ fn verdict(f: &Facts) -> Verdict {
             .to_owned(),
         );
     }
+    if s.air_reach.answers_past {
+        return say(
+            Level::Amber,
+            L("Air seeds, but one rule is missing", "Эфир раздаёт, но не хватает одного правила").to_owned(),
+            L(
+                "The system's own answers to peers leave past the VPN. “Kill switch” below says how to mend it.",
+                "Собственные ответы системы пирам уходят мимо VPN. Как это исправить, написано ниже, в «Защите».",
+            )
+            .to_owned(),
+        );
+    }
     let n = s.air_reach.incoming;
     say(
         Level::Calm,
@@ -547,6 +572,22 @@ fn not_running(key: &'static str, title: &'static str) -> Check {
     }
 }
 
+/// Names like `tun0` go to whichever VPN connects first.
+pub fn whose_vpn(q: &VpnQuestion) -> String {
+    Lf!(
+        "{name} was {was}, now it is {now}. Whichever VPN connects first gets this name, so it can be another one. Air sends nothing through it until you say it may.",
+        "{name} был {was}, теперь это {now}. Такое имя получает тот VPN, который подключился первым, и это может быть другой. Пока вы не разрешите, Эфир ничего через него не отправит.",
+        name = q.now.name,
+        was = q.was.says(),
+        now = q.now.says(),
+    )
+}
+
+/// The button that answers it.
+pub fn it_is_mine() -> &'static str {
+    L("Yes, use this VPN", "Да, раздавать через него")
+}
+
 fn adapter(f: &Facts) -> Check {
     let (state, value, parts) = match &f.i.s.link {
         Link::Up { adapter, address, .. } => {
@@ -558,6 +599,13 @@ fn adapter(f: &Facts) -> Check {
         }
         Link::Starting { adapter, .. } => {
             (State::Idle, L("looking for it", "ищем").to_owned(), plain(adapter.clone()))
+        }
+        Link::Waiting { reason, .. } if let Some(q) = &f.i.s.air_question => {
+            let part = Part {
+                text: whose_vpn(q),
+                acts: vec![Act::AllowVpn(q.now.clone()), Act::PickAdapter],
+            };
+            (State::Bad, engine_text(reason), vec![part])
         }
         Link::Waiting { reason, .. } => {
             let gone = f.losses.last().filter(|l| l.gone);
@@ -615,13 +663,45 @@ fn protection(f: &Facts) -> Check {
         };
         format!("{}{stop}{end}", tell(&day), stop = crate::i18n::stop())
     };
+    let mut parts = plain(text);
+    let missing = missing_rule(&f.i.s.link).filter(|_| f.i.s.air_reach.answers_past);
+    let (state, value) = match &missing {
+        Some(_) => (State::Warn, L("a rule is missing", "не хватает правила").to_owned()),
+        None => (State::Ok, value),
+    };
+    parts.extend(missing);
     Check {
         key: "protection",
-        state: State::Ok,
+        state,
         title: L("Kill switch", "Защита"),
         value,
-        parts: plain(text),
+        parts,
     }
+}
+
+/// Air's packets are tied to the adapter, the kernel's own are not: a VPN that is not the
+/// computer's way out needs a rule for them (docs/VPN.md, «Only Air through the VPN»).
+fn missing_rule(link: &Link) -> Option<Part> {
+    let Link::Up { adapter, address, .. } = link else { return None };
+    let ip = address.split(',').map(str::trim).find(|ip| ip.parse::<std::net::Ipv4Addr>().is_ok())?;
+    let text = L(
+        "When a peer knocks at a closed port, Linux turns it away by itself, and that answer leaves over your ordinary connection: your provider sees the peer's address. A rule sends it through the VPN. Copy the command and run it in a terminal; it holds until the VPN connects again. How to keep it for good is in docs/VPN.md, “Only Air through the VPN”",
+        "Когда пир стучится в закрытый порт, Linux сам отвечает отказом, и этот ответ уходит через обычное подключение: провайдер видит адрес пира. Правило отправит его через VPN. Скопируйте команду и выполните её в терминале; она действует до следующего подключения VPN. Как оставить её навсегда, написано в docs/VPN.md, раздел «Only Air through the VPN»",
+    );
+    Some(Part {
+        text: text.to_owned(),
+        // A name goes into the command only when a shell reads nothing in it.
+        acts: adapter
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || "._-".contains(c))
+            .then(|| Act::CopyCommand(rule_command(adapter, ip)))
+            .into_iter()
+            .collect(),
+    })
+}
+
+fn rule_command(adapter: &str, ip: &str) -> String {
+    format!("sudo sh -c 'ip route replace default dev {adapter} table 51820 && ip rule add from {ip} table 51820'")
 }
 
 /// «Адаптер пропадал в 03:02 на 6 мин и в 11:19 на 40 с, в 14:33 сменил адрес».

@@ -61,12 +61,20 @@ mod adapter {
 
     impl AdapterSummary {
         /// The DNS servers the system would ask through this adapter, never ones it would ask
-        /// through another; empty when it names none.
-        pub fn dns(&self) -> Vec<SocketAddr> {
+        /// through another; empty when it names none. None: the system is still being asked, for
+        /// two seconds at the most (Linux). Never waits.
+        pub fn dns(&self) -> Option<Vec<SocketAddr>> {
             #[cfg(any(windows, target_os = "macos"))]
-            return self.dns_servers.clone();
+            return Some(self.dns_servers.clone());
             #[cfg(target_os = "linux")]
-            return super::os::dns::servers(self);
+            return super::os::dns::about(self).map(|about| about.servers);
+        }
+
+        /// The connection of NetworkManager's this adapter belongs to, by the name its user gave it.
+        /// The outer None as in `dns`.
+        #[cfg(target_os = "linux")]
+        pub fn connection(&self) -> Option<Option<String>> {
+            super::os::dns::about(self).map(|about| about.connection)
         }
 
         /// Whether `wanted` names this adapter: its name (in any case), or the system's own name
@@ -505,6 +513,9 @@ pub use {
     adapter::{AdapterSummary, BindDevice},
     os::{ipv4_default_gateway, ipv4_default_route, list_adapters},
 };
+
+#[cfg(target_os = "linux")]
+pub use os::route_from;
 
 impl FromStr for BindDevice {
     type Err = crate::Error;

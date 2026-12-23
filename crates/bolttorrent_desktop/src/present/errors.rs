@@ -811,6 +811,12 @@ pub(super) fn adapter_lost(reason: &str) -> String {
     {
         return Lf!("Adapter {n} lost its address: Air stopped", "Адаптер {n} потерял адрес: Эфир встал");
     }
+    if let Some(n) = between("Adapter \"", "\" is another VPN than before") {
+        return Lf!(
+            "{n} is another VPN now: Air stopped and asks",
+            "{n} теперь другой VPN: Эфир встал и спрашивает",
+        );
+    }
     if reason == "Adapter address changed" {
         return L(
             "The adapter's address changed: Air restarted",

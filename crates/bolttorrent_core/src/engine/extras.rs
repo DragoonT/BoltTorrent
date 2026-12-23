@@ -837,7 +837,7 @@ mod tests {
                 ipv4: Some(lan[0]),
                 ipv6: None,
             },
-            dns: Vec::new(),
+            dns: None,
             addresses: Vec::new(),
         });
         assert_eq!(tracker_binds(&binding, None), vec![lan[0]]);

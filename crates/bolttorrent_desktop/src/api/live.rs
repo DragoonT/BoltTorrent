@@ -755,6 +755,10 @@ impl Backend for LiveBackend {
         self.call(async move |s| s.set_air_adapter(name).await)
     }
 
+    fn allow_air_vpn(&self, vpn: KnownVpn) -> Call<()> {
+        self.call(async move |s| s.allow_air_vpn(vpn).await)
+    }
+
     fn set_intake_adapter(&self, name: Option<String>) -> Call<()> {
         self.call(async move |s| s.set_intake_adapter(name).await)
     }

@@ -969,6 +969,19 @@ impl Backend for DemoBackend {
         })
     }
 
+    fn allow_air_vpn(&self, vpn: crate::api::KnownVpn) -> Call<()> {
+        self.now(|s| {
+            s.air_question = None;
+            s.link = Link::Up {
+                address: vpn.says(),
+                adapter: vpn.name,
+                listen_port: s.settings.air_port,
+            };
+            s.emit();
+            Ok(())
+        })
+    }
+
     fn set_air_adapter(&self, name: Option<String>) -> Call<()> {
         self.now(|s| {
             let wanted = name.clone().unwrap_or_else(|| DEMO_ADAPTER.into());

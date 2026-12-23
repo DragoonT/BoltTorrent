@@ -3,7 +3,9 @@
 //! test has to notice).
 //!
 //!     air make  <dir>                      a file of 2 MB, one.torrent and two.torrent of it
-//!     air seed  <dir> <adapter> [ipv6]     the engine as the program runs it, until <dir>/quit is there
+//!     air seed  <dir> <adapter> [ipv6] [plain]   the engine as the program runs it, until <dir>/quit
+//!                                          is there; plain: DHT and uTP off, as after the first start;
+//!                                          <dir>/yes answers the question whose VPN it is
 //!     air fetch <dir> <own address> <peer> tcp|utp   downloads one.torrent from it again and again
 //!     air loose <dir>                      seeds one.torrent past every adapter
 //!     air adapters                         what the system says about each adapter
@@ -88,14 +90,15 @@ async fn open_links(engine: Engine, dir: PathBuf) {
     }
 }
 
-async fn seed(dir: &Path, adapter: &str, ipv6: bool) -> anyhow::Result<()> {
+async fn seed(dir: &Path, adapter: &str, words: &[&str]) -> anyhow::Result<()> {
+    let udp = !words.contains(&"plain");
     let cfg = Config {
         interface: adapter.to_owned(),
         listen_port: PORT,
         dns: vec!["203.0.113.53".parse().map_err(anyhow::Error::msg)?],
-        ipv6,
-        dht: true,
-        utp: true,
+        ipv6: words.contains(&"ipv6"),
+        dht: udp,
+        utp: udp,
         data_dir: Some(dir.join("data")),
         ..Default::default()
     };
@@ -111,10 +114,23 @@ async fn seed(dir: &Path, adapter: &str, ipv6: bool) -> anyhow::Result<()> {
     engine.add(dir.join("one.torrent"), dir).await.context("one.torrent")?;
 
     let links = tokio::spawn(open_links(engine.clone(), dir.to_owned()));
-    let mut before = String::new();
+    let (mut before, mut past, mut asked) = (String::new(), None, None);
     while !dir.join("quit").exists() {
         tokio::time::sleep(Duration::from_millis(100)).await;
-        let now = match &engine.snapshot().link {
+        let snapshot = engine.snapshot();
+        if let Some(question) = &snapshot.air_question {
+            if asked.replace(question.clone()).as_ref() != Some(question) {
+                say(format!("asks: was {}, now {}", question.was.says(), question.now.says()));
+            }
+            if std::fs::remove_file(dir.join("yes")).is_ok() {
+                engine.allow_air_vpn(question.now.clone()).await?;
+            }
+        }
+        if snapshot.link.is_up() && past != Some(snapshot.air_reach.answers_past) {
+            past = Some(snapshot.air_reach.answers_past);
+            say(format!("the system's own answers leave past the adapter: {}", snapshot.air_reach.answers_past));
+        }
+        let now = match &snapshot.link {
             Link::Up { adapter, listen } => format!(
                 "up {} listening on {}",
                 adapter.addresses(),
@@ -215,8 +231,7 @@ async fn main() -> anyhow::Result<()> {
     let dir = |d: &str| PathBuf::from(d);
     match args[..] {
         ["make", d] => make(&dir(d)).await,
-        ["seed", d, adapter] => seed(&dir(d), adapter, false).await,
-        ["seed", d, adapter, "ipv6"] => seed(&dir(d), adapter, true).await,
+        ["seed", d, adapter, ref words @ ..] => seed(&dir(d), adapter, words).await,
         ["fetch", d, own, peer, how @ ("tcp" | "utp")] => {
             fetch(&dir(d), own.parse()?, peer.parse()?, how == "utp").await
         }

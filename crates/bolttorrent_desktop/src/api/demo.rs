@@ -176,6 +176,7 @@ struct State {
     log: Vec<EngineEvent>,
     events_rev: u64,
     parts_gone: Option<crate::api::PartsGone>,
+    air_question: Option<crate::api::VpnQuestion>,
     days: Vec<DayTotal>,
     settings: EngineSettings,
     app: AppSettings,
@@ -514,6 +515,16 @@ impl DemoBackend {
     pub fn edit_settings(&self, edit: impl FnOnce(&mut EngineSettings)) {
         let mut s = self.state.lock();
         edit(&mut s.settings);
+        s.emit();
+    }
+
+    /// Another VPN has the name of Air's adapter.
+    #[cfg(test)]
+    pub fn ask_about_vpn(&self, question: crate::api::VpnQuestion) {
+        let mut s = self.state.lock();
+        let adapter = question.now.name.clone();
+        s.link = Link::Waiting { reason: format!("Adapter \"{adapter}\" is another VPN than before"), adapter };
+        s.air_question = Some(question);
         s.emit();
     }
 

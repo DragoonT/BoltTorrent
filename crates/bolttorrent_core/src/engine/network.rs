@@ -261,6 +261,8 @@ impl Shared {
         }
         self.edit_settings(|s| {
             s.air_adapter = name;
+            // Picked by hand, whichever VPN has the name now is the one that was meant.
+            s.air_vpns.retain(|vpn| vpn.name != wanted);
             Ok(())
         })?;
         // Air leaves the old adapter before anything looks at the new one.
@@ -268,6 +270,7 @@ impl Shared {
             self.stop_session(Kind::Air, "Changing Air's adapter").await;
         }
         self.probe.look_at(&wanted);
+        self.view.lock().air_question = None;
         *self.next_air_start_after.lock() = None;
         // Nothing came back: this is another one than the one that was lost, or the first of all.
         *self.adapter_was_down.lock() = false;
@@ -285,6 +288,9 @@ impl Shared {
             name.as_deref() != Some(""),
             "Choose an adapter or use system routing"
         );
+        if let Some(name) = &name {
+            adapter::dns_known(name, Duration::from_secs(3)).await;
+        }
         let _guard = self.lock_open().await?;
         if let Some(name) = name.as_deref() {
             ensure!(

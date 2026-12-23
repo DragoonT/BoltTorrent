@@ -139,6 +139,52 @@ fn the_verdict_names_the_worst_thing() {
     crate::i18n::set_lang(Lang::En);
 }
 
+/// Another VPN got the name: nothing is guessed, both are named, and the answer is one press.
+#[test]
+fn another_vpn_under_the_name_is_a_question() {
+    let vpn = |ip: [u8; 4], connection: &str| KnownVpn {
+        name: "tun0".into(),
+        ipv4: Some(ip.into()),
+        ipv6: None,
+        wireguard: false,
+        connection: Some(connection.into()),
+    };
+    let mut s = snap();
+    s.link = Link::Waiting {
+        reason: "Adapter \"tun0\" is another VPN than before".into(),
+        adapter: "tun0".into(),
+    };
+    let now = vpn([172, 16, 4, 9], "Work");
+    s.air_question = Some(VpnQuestion { was: vpn([10, 8, 0, 6], "Mullvad"), now: now.clone() });
+    let h = health(&s, &[]);
+    assert_eq!(h.verdict.level, Level::Red);
+    for part in ["10.8.0.6 (Mullvad)", "172.16.4.9 (Work)"] {
+        assert!(h.verdict.text.contains(part), "{}", h.verdict.text);
+    }
+    assert_eq!(check(&h, "adapter").parts[0].acts, [Act::AllowVpn(now), Act::PickAdapter]);
+}
+
+/// The system's own answers go past the VPN: the health says so, and hands over the cure.
+#[test]
+fn a_missing_rule_is_said_with_its_command() {
+    let mut s = snap();
+    s.air_reach.incoming = 3;
+    s.link = Link::Up {
+        adapter: "wg0".into(),
+        address: "10.2.0.2, fd00:2::2".into(),
+        listen_port: Some(51413),
+    };
+    assert_eq!(health(&s, &[]).verdict.level, Level::Calm);
+    assert_eq!(check(&health(&s, &[]), "protection").state, State::Ok);
+    s.air_reach.answers_past = true;
+    let h = health(&s, &[]);
+    assert_eq!(h.verdict.level, Level::Amber);
+    let c = check(&h, "protection");
+    assert_eq!((c.state, c.parts.len()), (State::Warn, 2));
+    let cure = "sudo sh -c 'ip route replace default dev wg0 table 51820 && ip rule add from 10.2.0.2 table 51820'";
+    assert_eq!(c.parts[1].acts, [Act::CopyCommand(cure.into())]);
+}
+
 #[test]
 fn long_silence_after_visitors_is_amber() {
     let mut s = snap();

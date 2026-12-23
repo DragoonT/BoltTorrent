@@ -343,6 +343,10 @@ impl Services {
         self.state.engine.set_air_adapter(name).await
     }
 
+    pub async fn allow_air_vpn(&self, vpn: bolttorrent_core::KnownVpn) -> Result<()> {
+        self.state.engine.allow_air_vpn(vpn).await
+    }
+
     pub async fn set_intake_adapter(&self, name: Option<String>) -> Result<()> {
         self.state.engine.set_intake_adapter(name).await
     }

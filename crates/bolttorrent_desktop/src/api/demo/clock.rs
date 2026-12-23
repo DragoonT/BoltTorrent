@@ -332,6 +332,7 @@ impl State {
             }),
             events_rev: self.events_rev,
             parts_gone: self.parts_gone.clone(),
+            air_question: self.air_question.clone(),
             startup: (self.opts.scenario == Scenario::Loading && self.intake_link.is_up()).then(
                 || Startup {
                     step: StartupStep::Loading,
