@@ -63,7 +63,7 @@ They are made from the demo engine by scripts in `tools`, off screen, never by h
 
 | Path | What lives there |
 | --- | --- |
-| `crates/bolttorrent_core` | The engine: the regular network's session (`Intake` in the code), the adapter-bound session of VPN seeding with its kill switch (`Air`), queue, share limits, history, journal |
+| `crates/bolttorrent_core` | The engine: the regular network's session (`Intake` in the code), the adapter-bound session of VPN seeding with its kill switch (`Air`), queue, share limits, history, journal. [Which file holds what, and what each lock protects](../crates/bolttorrent_core/README.md) |
 | `crates/bolttorrent_services` | App settings, updates, RSS, search and search plugins, the local server, Web UI and WebAPI v2, a remote qBittorrent, watch folders, notifications, the integration with Windows and macOS; `bolttorrent-sign`, which signs a release |
 | `crates/bolttorrent_desktop` | The window (`bolttorrent.exe`, `BoltTorrent.app`) on GPUI and GPUI Kit, the tray, the Mac's menu bar, single-instance IPC |
 | `crates/bolttorrent_setup` | The installer (`bolttorrent-setup.exe`): install, update, repair, change, uninstall |
