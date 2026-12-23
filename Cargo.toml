@@ -69,6 +69,8 @@ librqbit-dualstack-sockets = { path = "crates/dualstack_sockets" }
 schannel = { path = "vendor/schannel" }
 # Two fixes that are not on crates.io yet (see its Cargo.toml).
 librqbit-utp = { path = "vendor/librqbit-utp" }
+# A window on which nothing moves lets the computer rest (see its Cargo.toml).
+gpui_platform_windows = { path = "vendor/gpui_platform_windows" }
 
 [workspace.dependencies]
 # Internal crates - keys are import names used in source code, package is the actual crate name
