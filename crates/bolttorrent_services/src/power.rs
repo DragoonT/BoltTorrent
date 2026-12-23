@@ -83,6 +83,15 @@ impl Drop for Awake {
     }
 }
 
+#[cfg(target_os = "linux")]
+#[derive(Default)]
+struct Awake(());
+
+#[cfg(target_os = "linux")]
+impl Awake {
+    fn set(&mut self, _: bool) {}
+}
+
 fn downloading(t: &TorrentRow) -> bool {
     t.kind == Kind::Intake && !t.finished && t.state == SeedState::Downloading
 }
@@ -195,6 +204,25 @@ async fn check_disks(
                 .get(id)
                 .is_some_and(|free| free.is_none_or(|free| free <= resume_above))
     });
+}
+
+#[cfg(target_os = "linux")]
+fn volume_of(folder: &Path) -> Option<(OsString, PathBuf)> {
+    use std::os::unix::fs::MetadataExt as _;
+    let path = sys::existing(folder)?.canonicalize().ok()?;
+    let dev = path.metadata().ok()?.dev();
+    let mut mount = path.as_path();
+    while let Some(parent) = mount.parent() {
+        if parent == mount {
+            break;
+        }
+        if parent.metadata().ok().is_some_and(|m| m.dev() == dev) {
+            mount = parent;
+        } else {
+            break;
+        }
+    }
+    Some((dev.to_string().into(), mount.to_path_buf()))
 }
 
 #[cfg(target_os = "macos")]

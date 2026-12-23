@@ -244,13 +244,19 @@ mod imp {
 
     #[cfg(not(target_os = "macos"))]
     fn spawn_xdg_open(target: &Path) -> io::Result<()> {
-        Command::new("xdg-open")
+        let mut child = Command::new("xdg-open")
             .arg(target)
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::null())
-            .spawn()
-            .map(|_| ())
+            .spawn()?;
+        // Reap the short-lived `xdg-open` wrapper so it never lingers as a zombie.
+        let _ = std::thread::Builder::new()
+            .name("bolttorrent-xdg-open".into())
+            .spawn(move || {
+                let _ = child.wait();
+            });
+        Ok(())
     }
 
     #[cfg(target_os = "macos")]
@@ -281,11 +287,14 @@ mod imp {
     }
 
     /// The folder for locks and sockets of running copies.
-    /// On Linux, prefers `$XDG_RUNTIME_DIR/bolttorrent` when available.
+    /// On Linux, prefers an absolute `$XDG_RUNTIME_DIR/bolttorrent` when available.
     pub fn run_dir() -> PathBuf {
         #[cfg(target_os = "linux")]
-        if let Some(runtime) = std::env::var_os("XDG_RUNTIME_DIR").filter(|v| !v.is_empty()) {
-            return PathBuf::from(runtime).join("bolttorrent");
+        if let Some(runtime) = std::env::var_os("XDG_RUNTIME_DIR")
+            .map(PathBuf::from)
+            .filter(|p| p.is_absolute())
+        {
+            return runtime.join("bolttorrent");
         }
         bolttorrent_core::Config::default_dir().join("run")
     }

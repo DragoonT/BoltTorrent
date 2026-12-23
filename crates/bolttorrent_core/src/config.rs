@@ -202,8 +202,9 @@ impl Config {
             std::env::home_dir().map(|h| h.join("Library/Application Support/BoltTorrent"))
         } else if cfg!(target_os = "linux") {
             std::env::var_os("XDG_DATA_HOME")
-                .filter(|p| !p.is_empty())
-                .map(|p| PathBuf::from(p).join("bolttorrent"))
+                .map(PathBuf::from)
+                .filter(|p| p.is_absolute())
+                .map(|p| p.join("bolttorrent"))
                 .or_else(|| std::env::home_dir().map(|h| h.join(".local/share/bolttorrent")))
         } else {
             std::env::var_os("APPDATA").map(|p| PathBuf::from(p).join("bolttorrent"))
