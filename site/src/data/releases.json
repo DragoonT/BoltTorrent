@@ -1,5 +1,5 @@
 {
- "changes": 158,
+ "changes": 229,
  "versions": [
   {
    "v": "2.1.0",
@@ -630,6 +630,208 @@
      "w": 1600,
      "h": 533,
      "alt": "A desktop window and a server joined by a lightning bolt"
+    }
+   }
+  },
+  {
+   "v": "2.7.0",
+   "date": "2026-12-23",
+   "intro": [],
+   "groups": [
+    {
+     "t": "Updates",
+     "items": [
+      "Every new version has a window of its own: a cover, the main things with pictures and short films, and below them all the changes and what came in the versions you skipped.",
+      "When a new version is ready, an “Update” button lights up in the title bar. A click opens what’s new and restarts nothing by itself. The pop-up notes about versions are gone.",
+      "A new version installs by itself when it is not in your way: as you quit, as you start, or while the window is hidden. BoltTorrent opens where it was.",
+      "On a Mac BoltTorrent now updates itself as it does on Windows. If a new version does not start, the previous one comes back.",
+      "On a Mac, BoltTorrent opened from the disk image or from Downloads moves itself to Applications if you agree."
+     ]
+    },
+    {
+     "t": "Adding and sharing",
+     "items": [
+      "A link to a file that is not a torrent downloads too: paste <code>https://…/file.zip</code>, choose the folder, and it stands in the list beside the torrents. Several download at once and the rest wait their turn. A paused one goes on where it stopped if the server allows it, and after a broken connection it goes on by itself. These downloads use the same VPN adapter, proxy and speed limit as your torrents.",
+      "The add dialog says less at once: the torrent’s name and size, the folder, one line with the other options, and the files. Enter starts the download. A long file name keeps its end, so the episode number stays in sight.",
+      "Several torrents are added in one window. Files dropped together, pasted links and anything that comes while it is open stand in one list with one folder and one “Download” button, which does not wait for the links to be looked up.",
+      "The folder opens a menu of your last ten folders and the folders of your categories, with the free space on each drive. A category’s folder files the download there too.",
+      "Before the download starts, the add dialog says how much space the ticked files lack, whether the drive is connected and whether the folder can be written to.",
+      "A season is ticked with one click: when a torrent has many files, its folders start closed. Ctrl+F finds files by a part of the name, *.mkv or /regex/, and “Only these” ticks what it found.",
+      "A torrent that is already in the list is shown there, and its new trackers are added to it with one button.",
+      "Share a folder or a file with a friend by link: drop it on the window or press “Share a folder or file…” (it was “Create .torrent”), then Enter, and copy the link. The form for a tracker is next to it.",
+      "A link to a web page no longer passes for a torrent: the add dialog says what it is and opens the page."
+     ]
+    },
+    {
+     "t": "Search and RSS",
+     "items": [
+      "Search works from the first minute. With no source of your own it looks in the Internet Archive for old films, music, books and programs, without Python or Jackett.",
+      "“Where to search” is one window for every source: the Internet Archive, the sites you added, your Jackett or Prowlarr. Each has a switch. It replaces the plugins window.",
+      "A slow source no longer holds back the others: results come as each one answers. A result you already have says so, for example “In the list” or “Downloading · 42 %”.",
+      "“Download new episodes” on an episode in RSS or on a search result makes the next ones download by themselves. The series, the first episode and the quality are filled in for you.",
+      "RSS rules read as words and have a switch each. While you change a rule, you see what fits it. A feed that moved keeps its items and rules: “Change the address…” is in its menu.",
+      "Search and RSS work from the keyboard: arrows, Enter to download, Ctrl+Enter to download without questions. The add dialog opens over them and gives them back."
+     ]
+    },
+    {
+     "t": "The list",
+     "items": [
+      "Why is it slow? The details of a slow or waiting download name the reason in one sentence: its place in the queue, a speed limit, no seeds, silent trackers, a full or slow disk, nobody able to connect to you. Where something helps, its button is there. A torrent in error has a “Fix” button in its row.",
+      "Drag a download to its place in the queue, or move it with Alt+↑ and Alt+↓. Several picked ones move together, and every waiting download says its place, such as “2nd in line”.",
+      "“Resume all” starts only what “Pause all” stopped. A torrent you had paused yourself before that waits on.",
+      "A torrent removed by mistake can be brought back within ten minutes: “Bring back” in the note or Ctrl+Z. It keeps its category, limits and place, and is not checked again. A removal with the files cannot be undone.",
+      "Pick several torrents in Tablo, and the panel on the right speaks of all of them and acts on all of them.",
+      "One bar shows how much is downloaded and, after that, how much you gave back on the way to the limit or the next milestone. The words under the name say the same: “sent 140 MB of 3.4 GB”.",
+      "Rows keep their places while the pointer moves over the list, also when it is sorted by speed.",
+      "Type the beginning of a name to go to that torrent. PageUp and PageDown move by a screen and select with Shift. When nothing in the list has the name, a button in Tablo looks for it on the web.",
+      "One line over Tablo’s list instead of two: “Rows” or “Table” and the filters on the left; order, search, RSS and “Add” on the right."
+     ]
+    },
+    {
+     "t": "Details",
+     "items": [
+      "Tablo’s details begin with what you open them for: the time left, the speed, the folder and the files. Pieces and technical facts come last. In a narrow window the tabs stay words.",
+      "Options save by themselves: a choice at once, a box on Enter or when you leave it. Esc puts back what was there. If a new category would move the files, BoltTorrent asks first.",
+      "Check only the files you choose: “Check file” is in the menu of the Files tab, and Ctrl or Shift pick several. One film of a huge torrent is checked quickly, and a paused torrent stays paused. BoltTorrent offers to cut off what is extra at the end of a file. The Web API has it as <code>torrents/recheckFiles</code>.",
+      "The speed chart covers the time before you opened it: the last half hour, day, week or month.",
+      "In Tablo a peer shows its program, its whole address and how much came from it, and the Trackers page begins with whether they answer."
+     ]
+    },
+    {
+     "t": "Classic",
+     "items": [
+      "The percentage stands beside its bar and is easy to read in every theme. “Compact” fits 20 torrents where 13 stood.",
+      "A line over the table names the filters that are on and removes each with a click.",
+      "The View menu holds the columns, row height, groups and the double click. “Fit all the columns” is in the header’s right-click menu.",
+      "The Speed tab shows the torrent you picked, over half an hour, a day, a week or a month.",
+      "Downloads can be dragged in the queue, and rows stand still under the pointer, as in Tablo.",
+      "Alt or F10 opens the menu bar for the arrows, F2 renames, and Shift+Del asks whether to remove the torrent with its files."
+     ]
+    },
+    {
+     "t": "The window and Settings",
+     "items": [
+      "<code>.torrent</code> files have an icon of their own, on Windows and on a Mac: a dark sheet split by a glowing lightning. They no longer look like BoltTorrent itself.",
+      "BoltTorrent can speak any language. A language is one file that anybody can translate and send: the window, the notifications, the Web UI and the installer all use it. Settings → General → “How to translate” tells how.",
+      "Portuguese (Brazil), Hungarian and Simplified Chinese are in it from the start. A word that sounds wrong to you can be corrected the same way.",
+      "You can try a translation of your own without building anything: put the file into BoltTorrent’s folder, choose it in the list of languages, and see the new words each time you save it.",
+      "A new BoltTorrent starts in the language of your system, if it speaks it well enough.",
+      "Free up space: click the free space at the bottom to see what you have downloaded, biggest first or longest without uploads. Tick what is in the way and you see how much it frees; delete it or move it to another disk.",
+      "The tiles answer at a glance when the queue will be done, how the upload goes and what each of the last seven days brought. In a low window they fold into one line, and Ctrl+H does it by hand.",
+      "The search in Settings and Ctrl+P understand “at night”, “don’t seed” or “port closed”, forgive a wrong letter and find a word typed in the other keyboard layout.",
+      "Settings → Network says whether others connect to you. If nobody does, it tells which port to open on the router, or asks the router for you.",
+      "Settings have clearer places: “Queue and seeding”, “Remote access”, all about peers in “Network”. When something is wrong, the button that helps stands beside it. New there: “Don’t seed” and notifications without a sound.",
+      "“When downloads finish” is in Settings → Downloads too: quit BoltTorrent, sleep or shut down once the whole queue is downloaded.",
+      "F1 or ? shows the keyboard shortcuts that work where you are.",
+      "Notes at the bottom join into one (“Torrents added: 5”), wait while the pointer is over them and close with Esc.",
+      "In Statistics the awards stand right under the chart. The new trophies come alive, the latest one is large, and the next ones show how much is left: the less it is, the more colour a trophy has.",
+      "Statistics begin with how much, on which days and which torrents give the most. The month in review can be shared as a picture, with the torrent’s name on it only if you tick it.",
+      "The log is sorted by days and shows one kind of event or one torrent. “Copy for a report” copies it for GitHub without names of torrents, addresses and folders.",
+      "On a new install, the files of deleted torrents go to the Recycle Bin. If you already use BoltTorrent, nothing changes: the choice is in Settings → Downloads."
+     ]
+    },
+    {
+     "t": "Fixed",
+     "items": [
+      "A torrent that was complete is no longer downloaded again unless you say so. When its files are not found, it stands, says where it looked, and offers to point at the folder, check again or “Download again”.",
+      "Torrents added before 2.5.0 whose names were read wrongly find their files again at the next start. So do files that qBittorrent saved with “_” in place of letters it could not read. Nothing on the disk is renamed.",
+      "Pause, start and check answer at once, also while a big list loads or the disk is busy: the row says “Pausing…”, “Starting…” or “Will be checked”. A pause stops the traffic right away, and you can still take back what has not begun. The Web API no longer keeps a program waiting for minutes: it says that the command is accepted, and <code>bolttorrent_asked</code> in <code>torrents/info</code> tells what is still to be done.",
+      "Opening a .torrent or a magnet link while BoltTorrent is open reaches its window again. On some computers it waited half a minute and ended with an error. If it still cannot be handed over, the message names what was not taken and how to add it.",
+      "“Use existing folder…” accepts the folder the torrent already has when the files in it have other names.",
+      "“Move up in queue” and “Move down in queue” move a download by one place again, also when some downloads have finished.",
+      "“Delete with files” no longer asks for another folder when a second torrent uses the same files: it says so and keeps them.",
+      "Enter no longer presses “Delete” where the files can’t be brought back. And when a new share limit would at once take torrents together with their files, BoltTorrent asks first.",
+      "If the VPN goes away, seeding through it stops at once, even while BoltTorrent is busy with a long command.",
+      "The Mac disk image shows its picture with the arrow and its icons again.",
+      "macOS no longer asks about folders and the local network again after every version. The first start of this one asks for the last time.",
+      "The mini window shows uploads too. It can also pause everything and open the main window.",
+      "An RSS rule without words can no longer be saved by accident for every feed.",
+      "Classic no longer slows down with thousands of torrents as the pointer moves over the table."
+     ]
+    }
+   ],
+   "changes": 71,
+   "fixed": 14,
+   "story": {
+    "title": "Ask away",
+    "lead": "Why is a download slow, where is the next episode, what was that I just removed? BoltTorrent 2.7 answers in its own window, and that window is calmer now and speaks five languages.",
+    "features": [
+     {
+      "alt": "The window of 2.6 turns into the one of 2.7: two lines over the list become one, the switch between rows and table stands at its left end, the tiles get charts, and Ctrl+H folds them into a line",
+      "t": "A calmer window",
+      "d": "One line over the list instead of two, and tiles that say more: when the queue will be done, how uploads go, what came in on each of the last seven days. <b>Ctrl+H</b> folds them away.",
+      "src": "/releases/2.7.0/design.webp",
+      "w": 720,
+      "h": 480,
+      "film": "/releases/2.7.0/design-film.webp",
+      "ms": 13400
+     },
+     {
+      "alt": "Four slow downloads, and the details say why each one is: nobody has all of it, the disk is full, a limit of its own, no tracker answers. A click on Announce now, and it runs",
+      "t": "Why is it slow?",
+      "d": "The details name the reason in one sentence: a speed limit, the queue, no seeds, a full disk, nobody able to connect to you. Where something helps, its button is next to it.",
+      "src": "/releases/2.7.0/slow.webp",
+      "w": 720,
+      "h": 480,
+      "film": "/releases/2.7.0/slow-film.webp",
+      "ms": 13200
+     },
+     {
+      "alt": "An episode is found. Download new episodes is pressed, its title comes apart into the series, the episode and the quality, and the next episodes come into the list and download",
+      "t": "Find one, get the next ones",
+      "d": "Search works from the first minute: with no source of your own it looks in the Internet Archive. <b>Download new episodes</b> on a result or in RSS, and the rest of the series comes by itself.",
+      "src": "/releases/2.7.0/find.webp",
+      "w": 720,
+      "h": 480,
+      "film": "/releases/2.7.0/find-film.webp",
+      "ms": 12000
+     },
+     {
+      "alt": "Two waiting downloads are dragged to the front of the queue together. One is removed by mistake and becomes a note; Bring back puts it in its place again",
+      "t": "Drag it up, bring it back",
+      "d": "Take a waiting download by its row and drop it where you want it. One removed by mistake returns to its place for ten minutes: <b>Bring back</b> in the note, or Ctrl+Z.",
+      "src": "/releases/2.7.0/list.webp",
+      "w": 720,
+      "h": 480,
+      "film": "/releases/2.7.0/list-film.webp",
+      "ms": 12600
+     },
+     {
+      "alt": "A link to an .iso file is pasted. It comes apart into the name, the size and the folder, and the file downloads in the list among the torrents. The connection breaks and it goes on by itself",
+      "t": "Any file by its link",
+      "d": "Paste &lt;code&gt;https://…/file.zip&lt;/code&gt;, and it downloads in the same list as the torrents, through the same VPN and speed limit. When the connection breaks, it goes on by itself.",
+      "src": "/releases/2.7.0/link.webp",
+      "w": 720,
+      "h": 480,
+      "film": "/releases/2.7.0/link-film.webp",
+      "ms": 12600
+     },
+     {
+      "alt": "In the list of languages one after another is chosen, and the words of the window change to Russian, Hungarian, Portuguese and Chinese",
+      "t": "It speaks your language",
+      "d": "Portuguese (Brazil), Hungarian and simplified Chinese join English and Russian. A language is one file, and anybody can send one: <b>Settings → General → How to translate</b>.",
+      "src": "/releases/2.7.0/lang.webp",
+      "w": 720,
+      "h": 480,
+      "film": "/releases/2.7.0/lang-film.webp",
+      "ms": 12800
+     }
+    ],
+    "also": "opening a <code>.torrent</code> or a magnet link while BoltTorrent is open reaches its window again. “Resume all” starts only what “Pause all” stopped. RSS rules read as words and have a switch each. F1 shows the shortcuts that work where you are. The log is copied for a report without names, addresses and folders. On a new install, the files of deleted torrents go to the Recycle Bin.",
+    "people": [
+     "igorcesarcode",
+     "1983lynx",
+     "matiasarce-debug",
+     "expamandro",
+     "UkrZilla",
+     "Ritul13",
+     "rohoal1012"
+    ],
+    "cover": {
+     "src": "/releases/2.7.0/cover.webp",
+     "w": 1600,
+     "h": 533,
+     "alt": "The search box of BoltTorrent up close: “at night” finds other limits on a schedule, “port closed” finds incoming connections"
     }
    }
   }
