@@ -3,10 +3,10 @@
 
 <p><a id="window"></a><picture><source media="(prefers-color-scheme: dark)" srcset="docs/media/logo-dark.svg"><img src="docs/media/logo-light.svg" width="420" alt="BoltTorrent"></picture></p>
 
-**A fast BitTorrent client for Windows and macOS.**<br>
+**A fast BitTorrent client for Windows, macOS and Linux.**<br>
 It does what qBittorrent does, in a native window of its own, and your torrents come over in one go.
 
-<a href="https://github.com/Piwqust/BoltTorrent/releases/latest/download/bolttorrent-setup.exe"><img src="docs/media/readme/btn-windows.svg" alt="Download for Windows" height="72" hspace="4"></a> <a href="#install"><img src="docs/media/readme/btn-macos.svg" alt="Download for macOS" height="72" hspace="4"></a>
+<a href="https://github.com/Piwqust/BoltTorrent/releases/latest/download/bolttorrent-setup.exe"><img src="docs/media/readme/btn-windows.svg" alt="Download for Windows" height="72" hspace="4"></a> <a href="#install"><img src="docs/media/readme/btn-macos.svg" alt="Download for macOS" height="72" hspace="4"></a> <a href="#install"><img src="docs/media/readme/btn-linux.svg" alt="Download for Linux" height="72" hspace="4"></a>
 
 [What's new](CHANGELOG.md) · [Every feature](docs/FEATURES.md) · [FAQ](#faq)
 
@@ -102,11 +102,15 @@ Copy a torrent's link, or drop a folder of your own on the window, and send it t
 
 ## Install
 
-<p>{{pic i-top | The link lands in the dialog Add BoltTorrent and becomes the program: it keeps itself up to date with signed versions and needs no administrator rights.}}{{pic i-note | For Windows 10 and 11, 64-bit, and macOS 13 or later | 46.98 | 100}}<a href="https://github.com/Piwqust/BoltTorrent/releases/latest/download/bolttorrent-macos-arm64.dmg">{{pic i-mac | Download for macOS, Apple silicon | 27.95 | 100}}</a><a href="https://github.com/Piwqust/BoltTorrent/releases/latest/download/bolttorrent-setup.exe">{{pic i-win | Download for Windows | 25.06 | 100}}</a></p>
+<p>{{pic i-top | The link lands in the dialog Add BoltTorrent and becomes the program: it keeps itself up to date with signed versions and needs no administrator rights.}}{{pic i-note | For Windows 10 and 11, macOS 13 or later, and Linux, 64-bit | 34.93 | 100}}<a href="https://github.com/Piwqust/BoltTorrent/releases/latest/download/bolttorrent-linux-x86_64.AppImage">{{pic i-linux | Download for Linux, the AppImage | 16.38 | 100}}</a><a href="https://github.com/Piwqust/BoltTorrent/releases/latest/download/bolttorrent-macos-arm64.dmg">{{pic i-mac | Download for macOS, Apple silicon | 27.95 | 100}}</a><a href="https://github.com/Piwqust/BoltTorrent/releases/latest/download/bolttorrent-setup.exe">{{pic i-win | Download for Windows | 20.72 | 100}}</a></p>
 
 **Windows 10 and 11, 64-bit.** Run [bolttorrent-setup.exe](https://github.com/Piwqust/BoltTorrent/releases/latest/download/bolttorrent-setup.exe). It needs no administrator rights. It is not code-signed yet, so SmartScreen may stop it: **More info → Run anyway**.
 
 **macOS 13 or later.** Open the disk image for [Apple silicon](https://github.com/Piwqust/BoltTorrent/releases/latest/download/bolttorrent-macos-arm64.dmg) or [Intel](https://github.com/Piwqust/BoltTorrent/releases/latest/download/bolttorrent-macos-x86_64.dmg) and drag BoltTorrent into Applications. The first time, macOS asks for **System Settings → Privacy & Security → Open Anyway**.
+
+**Linux, 64-bit.** Take the [AppImage](https://github.com/Piwqust/BoltTorrent/releases/latest/download/bolttorrent-linux-x86_64.AppImage), allow it to run and open it: one file that needs no installing. There is a build for ARM as well, a `.deb`, an `.rpm` and an archive: [which one to take](docs/INSTALL.md#linux). It runs on Ubuntu 20.04, Debian 12, RHEL 8, Fedora, Arch and anything newer.
+
+**A home server.** The [Docker image](docs/SERVER.md) has no window: you manage it from the browser, and Sonarr and Radarr connect to it as to qBittorrent.
 
 Then BoltTorrent [keeps itself up to date](docs/INSTALL.md#updates) with signed versions. Your list and settings survive updates and uninstalling.
 
@@ -131,9 +135,9 @@ No. BoltTorrent downloads and seeds on your regular connection, like any torrent
 No telemetry. Besides BitTorrent, it asks GitHub twice a day whether a new version is out; **Settings → General → Updates → Don't check** switches that off. Everything else goes out only for what you turn on, such as RSS or search.
 
 </div></details>
-<details name="faq"><summary>{{row q4 | Linux? Not yet}}</summary><div align="left">
+<details name="faq"><summary>{{row q4 | Linux? Yes}}</summary><div align="left">
 
-Not yet. Binding to an adapter and everything around the window are written for each system separately.
+Yes, since version 2.8, with the tray, notifications, magnet links and seeding through a VPN. The [AppImage](docs/INSTALL.md#linux) updates itself; a `.deb` or an `.rpm` tells you that a new version is out.
 
 </div></details>
 <details name="faq"><summary>{{row q5 | Is it legal? Yes}}</summary><div align="left">
