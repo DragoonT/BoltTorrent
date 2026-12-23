@@ -120,7 +120,7 @@ use self::{
         PeerRx, PeerState, PeerTx, RemoveInflightRequestResult,
         stats::{
             atomic::PeerCountersAtomic as AtomicPeerCounters,
-            snapshot::{PeerStats, PeerStatsFilter, PeerStatsSnapshot},
+            snapshot::{PeerStats, PeerStatsFilter, PeerStatsFilterState, PeerStatsSnapshot},
         },
     },
     peers::PeerStates,
@@ -338,7 +338,7 @@ impl TorrentStateLive {
             peers: PeerStates {
                 session_stats: session_stats.peers.clone(),
                 stats: Default::default(),
-                states: Default::default(),
+                states: peers::no_peers_yet(),
                 live_outgoing_peers: Default::default(),
                 no_room_since: Default::default(),
             },
@@ -942,6 +942,9 @@ impl TorrentStateLive {
     }
 
     pub fn per_peer_stats_snapshot(&self, filter: PeerStatsFilter) -> PeerStatsSnapshot {
+        if matches!(filter.state, PeerStatsFilterState::Live) && self.nobody_is_connected() {
+            return PeerStatsSnapshot { peers: Default::default() };
+        }
         let total_pieces = self.lengths.total_pieces() as usize;
         // Our pieces, for each peer's relevance; the sources the session saw in its stream.
         let ours: Option<BF> = self
@@ -984,10 +987,18 @@ impl TorrentStateLive {
         }
     }
 
+    /// BoltTorrent: a torrent that only waits has nobody to look at, and is looked at four times a second.
+    fn nobody_is_connected(&self) -> bool {
+        self.peers.stats().live == 0
+    }
+
     /// How many connected peers have each piece (the pieces availability bar).
     pub fn piece_availability(&self) -> Vec<u32> {
         let total = self.lengths.total_pieces() as usize;
         let mut counts = vec![0u32; total];
+        if self.nobody_is_connected() {
+            return counts;
+        }
         for entry in self.peers.states.iter() {
             let Some(live) = entry.value().get_live() else {
                 continue;

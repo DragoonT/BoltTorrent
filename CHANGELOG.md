@@ -17,7 +17,7 @@ items into the signed update file. -->
   no text until it was on.
 - The installer for Windows is a quarter smaller, and so is what it puts on the disk.
 - On Windows BoltTorrent takes about a third of the processor time it took while nothing happens, and next to none while
-  it is in the tray.
+  it is in the tray. A long list that only waits for others to come costs less too, on every system.
 
 ## 2.7.0 — 2026-12-23
 
