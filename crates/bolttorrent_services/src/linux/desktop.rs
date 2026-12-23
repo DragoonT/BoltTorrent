@@ -110,10 +110,11 @@ impl Places {
         Ok(())
     }
 
-    /// Whether the system's own file (of a package) starts this program: then none of ours is needed.
+    /// Whether a file somebody else brought starts this program: then none of ours is needed. A
+    /// package's is the system's; the archive's `install.sh` puts its own where ours would be, and
+    /// taken for ours it was deleted with "off", and BoltTorrent was gone from the menu.
     fn installed(&self, program: &Path) -> bool {
-        let Some(file) = self.entry(&format!("{APP}.desktop")).filter(|f| *f != self.entry_file())
-        else {
+        let Some(file) = self.entry(&format!("{APP}.desktop")).filter(|f| !is_ours(f)) else {
             return false;
         };
         let text = read(&file);
@@ -522,6 +523,23 @@ mod tests {
         fs::write(&image, b"").unwrap();
         p.set_associations(dir.path(), &image, BOTH).unwrap();
         assert!(p.entry_file().exists());
+    }
+
+    /// What `install.sh` of the archive put into the menu stays there, with its icon.
+    #[test]
+    fn the_archive_keeps_its_place_in_the_menu() {
+        let dir = tempfile::tempdir().unwrap();
+        let p = places(dir.path());
+        let program = dir.path().join("bin/bolttorrent");
+        put(program.clone(), "");
+        let entry = format!("{ENTRY}\nExec=\"{}\" %U\nMimeType={TORRENT};{MAGNET};\n", program.display());
+        put(p.entry_file(), &entry);
+        put(p.data.join(ICON), "its icon");
+        for want in [BOTH, Assoc::default(), BOTH, Assoc::default()] {
+            p.set_associations(dir.path(), &program, want).unwrap();
+            assert_eq!(p.associations(), want);
+            assert_eq!((read(&p.entry_file()), read(&p.data.join(ICON))), (entry.clone(), "its icon".into()));
+        }
     }
 
     #[test]
