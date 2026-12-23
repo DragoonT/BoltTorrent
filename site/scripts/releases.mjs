@@ -4,6 +4,7 @@
 import { mkdir, readFile, readdir, rm, stat, writeFile, copyFile } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import { createHash } from 'node:crypto';
+import { posix } from 'node:path';
 import sharp from 'sharp';
 
 const REPO = 'https://github.com/Piwqust/BoltTorrent';
@@ -19,12 +20,12 @@ const esc = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, 
 const print = (s) => s
   .replace(/(^|[\s([{/])"/g, '$1“').replace(/"/g, '”').replace(/(^|[\s([{])'/g, '$1‘').replace(/'/g, '’')
   .replace(/\s+[—–]\s+/g, ': ').replace(/(\d)–(\d)/g, '$1 to $2');
-/** The Markdown the two sources use inside a line: bold, code, links. */
-function inline(md) {
+/** The Markdown the two sources use inside a line: bold, code, links; in the cells of a story's table the same as HTML. `at`: the folder its links start from. */
+function inline(md, at = '') {
   const kept = [], keep = (html) => `\u0001${kept.push(html) - 1}\u0002`;
-  let s = md.replace(/\s+/g, ' ').replace(/<\/?b>/g, '**').trim()
+  let s = md.replace(/\s+/g, ' ').replace(/<\/?b>/g, '**').replace(/<code>(.*?)<\/code>/g, '`$1`').replace(/<a href="([^"]+)">(.*?)<\/a>/g, '[$2]($1)').trim()
     .replace(/`([^`]+)`/g, (_, c) => keep(`<code>${esc(c)}</code>`))
-    .replace(/\[([^\]]+)\]\(([^)]+)\)/g, (_, t, u) => keep(`<a href="${/^https?:/.test(u) ? u : `${REPO}/blob/main/${u.replace(/^(\.\.\/)+/, '')}`}">${esc(print(t))}</a>`));
+    .replace(/\[([^\]]+)\]\(([^)]+)\)/g, (_, t, u) => keep(`<a href="${/^https?:/.test(u) ? u : `${REPO}/blob/main/${posix.join(at, u)}`}">${esc(print(t))}</a>`));
   s = esc(print(s)).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>')
     .replace(/(^|[\s(])#(\d+)\b/g, `$1<a href="${REPO}/issues/$2">#$2</a>`);
   return s.replace(/\u0001(\d+)\u0002/g, (_, i) => kept[i]);
@@ -57,16 +58,17 @@ function changelog(text) {
 
 /* ---- a story: its title, its first words, the features with their pictures, "Also" and the people it thanks ---- */
 function story(text) {
+  const words = (md) => inline(md, 'docs/releases');
   const body = text.replace(/<!-- only here -->[\s\S]*?<!-- \/only here -->/g, '');
   const title = body.match(/^# BoltTorrent [\d.]+: (.+)$/m)[1];
   const cover = body.match(/^!\[([^\]]*)\]\(([^)]+)\)/m);
   const lead = body.slice(body.indexOf(cover[0]) + cover[0].length, body.indexOf('<table>')).trim();
-  const features = [...body.matchAll(/<td[^>]*><img src="([^"]+)"[^>]*alt="([^"]*)"><br><b>([\s\S]*?)<\/b>([\s\S]*?)<\/td>/g)].map((m) => ({ pic: m[1].match(/([^/]+)\.\w+$/)[1], file: m[1].match(/[^/]+$/)[0].replace(/\.svg$/, '.webp'), alt: print(m[2]), t: inline(m[3]).replace(/[.,]$/, ''), d: inline(m[4].trim().replace(/^[a-z]/, (c) => c.toUpperCase())) }));
+  const features = [...body.matchAll(/<td[^>]*><img src="([^"]+)"[^>]*alt="([^"]*)"><br><b>([\s\S]*?)<\/b>([\s\S]*?)<\/td>/g)].map((m) => ({ pic: m[1].match(/([^/]+)\.\w+$/)[1], file: m[1].match(/[^/]+$/)[0].replace(/\.svg$/, '.webp'), alt: print(m[2]), t: words(m[3]).replace(/[.,]$/, ''), d: words(m[4].trim().replace(/^[a-z]/, (c) => c.toUpperCase())) }));
   const rest = body.slice(body.lastIndexOf('</table>') + 8).trim().split(/\n\s*\n/);
   const also = rest.find((p) => p.startsWith('**Also:**'));
   const people = [...new Set(rest.filter((p) => p !== also).join(' ').match(/@[\w-]+/g) ?? [])].map((p) => p.slice(1));
   const alt = print(cover[1]).replace(/^.*?\. /, '');
-  return { title: title[0].toUpperCase() + title.slice(1), lead: inline(lead), coverAlt: alt, features, also: also ? inline(also.replace('**Also:**', '')) : '', people };
+  return { title: title[0].toUpperCase() + title.slice(1), lead: words(lead), coverAlt: alt, features, also: also ? words(also.replace('**Also:**', '')) : '', people };
 }
 
 /* ---- the pictures ---- */

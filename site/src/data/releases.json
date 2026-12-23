@@ -799,7 +799,7 @@
      {
       "alt": "A link to an .iso file is pasted. It comes apart into the name, the size and the folder, and the file downloads in the list among the torrents. The connection breaks and it goes on by itself",
       "t": "Any file by its link",
-      "d": "Paste &lt;code&gt;https://…/file.zip&lt;/code&gt;, and it downloads in the same list as the torrents, through the same VPN and speed limit. When the connection breaks, it goes on by itself.",
+      "d": "Paste <code>https://…/file.zip</code>, and it downloads in the same list as the torrents, through the same VPN and speed limit. When the connection breaks, it goes on by itself.",
       "src": "/releases/2.7.0/link.webp",
       "w": 720,
       "h": 480,
