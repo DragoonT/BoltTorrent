@@ -74,14 +74,45 @@ pub struct QbLost {
 /// Where qBittorrent keeps its things.
 #[derive(Debug, Clone)]
 struct Places {
-    /// `%LOCALAPPDATA%\qBittorrent`: `BT_backup`, `torrents.db`.
+    /// `%LOCALAPPDATA%\qBittorrent`, `~/.local/share/qBittorrent`: `BT_backup`, `torrents.db`.
     data: PathBuf,
-    /// `%APPDATA%\qBittorrent`: `qBittorrent.ini`, `categories.json`.
+    /// `%APPDATA%\qBittorrent`, `~/.config/qBittorrent`: `qBittorrent.ini`, `categories.json`.
     config: PathBuf,
 }
 
 impl Places {
-    #[cfg(not(windows))]
+    #[cfg(target_os = "linux")]
+    fn of_user() -> Option<Self> {
+        let var = |name| std::env::var_os(name).map(PathBuf::from).filter(|p| p.is_absolute());
+        Some(Self::of_linux(&std::env::home_dir()?, var("XDG_DATA_HOME"), var("XDG_CONFIG_HOME")))
+    }
+
+    /// Of a package and of Flatpak, the list saved last when there are both.
+    #[cfg(target_os = "linux")]
+    fn of_linux(home: &Path, data: Option<PathBuf>, config: Option<PathBuf>) -> Self {
+        let data = data.unwrap_or_else(|| home.join(".local/share"));
+        let config = config.unwrap_or_else(|| home.join(".config"));
+        let flatpak = home.join(".var/app/org.qbittorrent.qBittorrent");
+        let places = |data: PathBuf, config: PathBuf| Self {
+            data: data.join("qBittorrent"),
+            config: config.join("qBittorrent"),
+        };
+        let own = places(data.clone(), config.clone());
+        let saved = |p: &Self| {
+            let at = |path: PathBuf| path.metadata().and_then(|m| m.modified()).ok();
+            at(p.backup()).max(at(p.data.join("torrents.db")))
+        };
+        [
+            // Before 4.2 its list was here.
+            places(data.join("data"), config),
+            places(flatpak.join("data"), flatpak.join("config")),
+        ]
+        .into_iter()
+        .filter(|p| saved(p).is_some())
+        .fold(own, |best, p| if saved(&p) > saved(&best) { p } else { best })
+    }
+
+    #[cfg(target_os = "macos")]
     fn of_user() -> Option<Self> {
         let home = std::env::home_dir()?;
         Some(Self {
@@ -116,7 +147,8 @@ impl Places {
 
     /// The text of `qBittorrent.ini`; empty without one.
     fn ini(&self) -> String {
-        std::fs::read(self.config.join("qBittorrent.ini"))
+        let name = if cfg!(target_os = "linux") { "qBittorrent.conf" } else { "qBittorrent.ini" };
+        std::fs::read(self.config.join(name))
             .map(|b| String::from_utf8_lossy(&b).into_owned())
             .unwrap_or_default()
     }
@@ -458,7 +490,21 @@ fn is_open() -> bool {
     }
 }
 
-#[cfg(not(windows))]
+/// The user's own processes, by name only.
+#[cfg(target_os = "linux")]
+fn is_open() -> bool {
+    use std::os::unix::fs::MetadataExt as _;
+    // SAFETY: always succeeds.
+    let user = unsafe { libc::getuid() };
+    std::fs::read_dir("/proc").is_ok_and(|all| {
+        all.filter_map(|p| Some(p.ok()?.path()))
+            .filter(|p| p.metadata().is_ok_and(|m| m.uid() == user))
+            .filter_map(|p| std::fs::read_to_string(p.join("comm")).ok())
+            .any(|name| is_qbittorrent(name.trim()))
+    })
+}
+
+#[cfg(target_os = "macos")]
 fn is_open() -> bool {
     // The programs of this user, by name only.
     std::process::Command::new("/bin/ps")
@@ -777,6 +823,31 @@ mod tests {
             assert!(is_qbittorrent(exe), "{exe}");
         }
         assert!(!is_qbittorrent("bolttorrent.exe") && !is_qbittorrent(""));
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn the_list_saved_last_is_taken_of_a_package_and_of_flatpak() {
+        let tmp = tempfile::tempdir().unwrap();
+        let home = tmp.path();
+        let own = home.join(".local/share/qBittorrent");
+        let flatpak = home.join(".var/app/org.qbittorrent.qBittorrent");
+        let found = || Places::of_linux(home, None, None);
+        assert_eq!((found().data, found().config), (own.clone(), home.join(".config/qBittorrent")));
+        let made = |dir: PathBuf, at: u64| {
+            std::fs::create_dir_all(&dir).unwrap();
+            let at = std::time::UNIX_EPOCH + std::time::Duration::from_secs(at);
+            std::fs::File::open(dir).unwrap().set_modified(at).unwrap();
+        };
+        made(flatpak.join("data/qBittorrent/BT_backup"), 1_700_000_000);
+        assert_eq!(found().data, flatpak.join("data/qBittorrent"));
+        assert_eq!(found().config, flatpak.join("config/qBittorrent"));
+        made(own.join("BT_backup"), 1_800_000_000);
+        assert_eq!(found().data, own);
+        made(home.join(".local/share/data/qBittorrent/BT_backup"), 1_900_000_000);
+        assert_eq!(found().data, home.join(".local/share/data/qBittorrent"));
+        let other = Places::of_linux(home, Some("/d".into()), Some("/c".into()));
+        assert_eq!(other.config, flatpak.join("config/qBittorrent"), "only that one is there");
     }
 
     #[test]

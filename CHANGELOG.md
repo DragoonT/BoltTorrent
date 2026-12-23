@@ -22,6 +22,7 @@ items into the signed update file. -->
   as on Windows and a Mac.
 - On Linux BoltTorrent can open when you sign in, and can open `.torrent` files and magnet links. Switched off, it hands them
   back to the program that had them. If you move the AppImage or download a newer one, all of this follows it.
+- On Linux your torrents come over from qBittorrent too, also from its Flatpak.
 
 ### Fixed
 
