@@ -207,7 +207,9 @@ pub struct TorrentStateLive {
 
     pub(crate) files: FileStorage,
 
-    per_piece_locks: Vec<RwLock<()>>,
+    /// BoltTorrent: made when the first piece is written (`Self::piece_lock`): a torrent that only
+    /// seeds has no use for them, and they are eight bytes for each of its pieces.
+    per_piece_locks: std::sync::OnceLock<Vec<RwLock<()>>>,
 
     stats: AtomicStats,
     lengths: Lengths,
@@ -378,9 +380,7 @@ impl TorrentStateLive {
             have_broadcast_tx,
             session_stats,
             streams: paused.streams,
-            per_piece_locks: (0..lengths.total_pieces())
-                .map(|_| RwLock::new(()))
-                .collect(),
+            per_piece_locks: Default::default(),
             ratelimit_upload_tx,
             held_back_outgoing: Default::default(),
             piece_trees: Default::default(),
@@ -1032,6 +1032,14 @@ impl TorrentStateLive {
     /// BoltTorrent: a torrent that only waits has nobody to look at, and is looked at four times a second.
     fn nobody_is_connected(&self) -> bool {
         self.peers.stats().live == 0
+    }
+
+    /// Held while a block of the piece is written.
+    fn piece_lock(&self, piece: ValidPieceIndex) -> &RwLock<()> {
+        let locks = self.per_piece_locks.get_or_init(|| {
+            (0..self.lengths.total_pieces()).map(|_| RwLock::new(())).collect()
+        });
+        &locks[piece.get_usize()]
     }
 
     /// How many connected peers have each piece (the pieces availability bar).
@@ -2340,9 +2348,7 @@ impl PeerHandler {
                     file_infos: &self.state.metadata.file_infos,
                     peer_has_piece: |p| bf.get(p.get() as usize).map(|v| *v) == Some(true),
                     can_steal: |p| {
-                        self.state.per_piece_locks[p.get_usize()]
-                            .try_write()
-                            .is_some()
+                        self.state.piece_lock(p).try_write().is_some()
                     },
                 });
 
@@ -2881,10 +2887,7 @@ impl PeerHandler {
             let ppl_guard = {
                 let g = state.lock_read("check_steal");
 
-                let ppl = state
-                    .per_piece_locks
-                    .get(piece.index as usize)
-                    .map(|l| l.read());
+                let ppl = state.piece_lock(chunk_info.piece_index).read();
 
                 match g.get_pieces()?.get_inflight(chunk_info.piece_index) {
                     Some(inflight) if inflight.peer == addr => {}

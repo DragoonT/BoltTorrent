@@ -51,10 +51,20 @@ impl StreamState {
     }
 }
 
-#[derive(Default)]
 pub(crate) struct TorrentStreams {
     next_stream_id: AtomicUsize,
     streams: DashMap<StreamId, StreamState>,
+}
+
+impl Default for TorrentStreams {
+    fn default() -> Self {
+        Self {
+            next_stream_id: Default::default(),
+            // BoltTorrent: for the few players of one torrent. By itself dashmap makes four parts for
+            // each processor, 16 KB on a computer of 32, and every running torrent has this map.
+            streams: DashMap::with_shard_amount(2),
+        }
+    }
 }
 
 impl TorrentStreams {
