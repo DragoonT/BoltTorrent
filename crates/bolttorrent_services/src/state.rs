@@ -311,6 +311,8 @@ impl AppState {
         logging: crate::logs::Logging,
     ) -> Self {
         let data_dir = engine.data_dir().to_path_buf();
+        #[cfg(target_os = "linux")]
+        crate::linux::secret::keep_in(&data_dir);
         let settings_file = data_dir.join("window.json");
         let (saved, damaged): (Saved, _) = {
             let _guard = WINDOW_JSON_LOCK.lock();

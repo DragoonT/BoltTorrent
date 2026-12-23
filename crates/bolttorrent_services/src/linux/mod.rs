@@ -4,6 +4,7 @@
 //! (freedesktop.org); without a desktop each says so and the rest goes on.
 
 pub mod bus;
+pub mod secret;
 pub mod toast;
 
 /// The name of the program's `.desktop` file and of its icon, and the window's app id.
