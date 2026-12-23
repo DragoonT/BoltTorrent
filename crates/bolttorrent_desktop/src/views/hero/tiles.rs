@@ -104,7 +104,7 @@ pub(super) struct QueueNow {
 impl QueueNow {
     pub(super) fn of(m: &AppModel) -> Self {
         QueueNow {
-            queue: Queue::of(m.torrents_of(Kind::Intake).into_iter()),
+            queue: Queue::of(m.torrents_of(Kind::Intake)),
             at_once: m.snap.as_deref().map_or(3, |s| s.settings.max_active_downloads),
             after: m.app.as_ref().map_or(AfterDone::Nothing, |a| a.after_done),
         }

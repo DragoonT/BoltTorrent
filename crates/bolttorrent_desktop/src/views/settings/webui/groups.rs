@@ -83,7 +83,7 @@ impl SettingsView {
             .error(state_error)
             .keywords("listening address url адрес")
             .control(open)
-            .below_all(advices(self.web_advice(&view, p, cx), p));
+            .below_all(advices(self.web_advice(view, p, cx), p));
 
         let mut choices: Vec<String> = view
             .addresses

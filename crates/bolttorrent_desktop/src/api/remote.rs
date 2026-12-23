@@ -1,5 +1,5 @@
 //! The calls of the page of a qBittorrent on another computer (issue #16, `views::remote`): the
-//! real ones go to `bolttorrent_services::Remote`, the demo's are made up (`demo_remote`). None of
+//! real ones go to `bolttorrent_services::Remote`, the demo's are made up (`demo::remote`). None of
 //! them touches this computer's torrents. A call that fails says why as a `RemoteFault`.
 
 use std::{pin::Pin, sync::Arc};

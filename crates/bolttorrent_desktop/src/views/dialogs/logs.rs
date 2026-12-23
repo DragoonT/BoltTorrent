@@ -975,7 +975,7 @@ impl LogsView {
                             .text_size(theme::fs(13.))
                             .text_color(p.text)
                             .child(
-                                Input::new(&query)
+                                Input::new(query)
                                     .appearance(false)
                                     .bordered(false)
                                     .h(px(26.))
