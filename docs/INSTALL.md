@@ -2,7 +2,7 @@
 
 [Back to the README](../README.md)
 
-[Windows](#windows) · [Mac](#mac) · [Warnings at the first start](#warnings-at-the-first-start) ·
+[Windows](#windows) · [Mac](#mac) · [Linux](#linux) · [Warnings at the first start](#warnings-at-the-first-start) ·
 [Check a download](#check-a-download) · [The installer](#the-installer) · [Updates](#updates) ·
 [Where your list and settings are](#where-your-list-and-settings-are) ·
 [Backup and another computer](#backup-and-another-computer) · [The configuration file](#the-configuration-file) ·
@@ -42,6 +42,39 @@ itself.
 The red button only hides the window: BoltTorrent goes on working, a click in the Dock brings the window back, and ⌘Q
 quits.
 
+## Linux
+
+Four forms of the same program. Take the AppImage unless you have a reason for another: it is the only one that updates itself.
+
+| | x86-64 | 64-bit ARM | |
+| --- | --- | --- | --- |
+| **AppImage** | [Download](https://github.com/Piwqust/BoltTorrent/releases/latest/download/bolttorrent-linux-x86_64.AppImage) | [Download](https://github.com/Piwqust/BoltTorrent/releases/latest/download/bolttorrent-linux-arm64.AppImage) | One file, nothing to install. Updates itself |
+| **.deb** | [Download](https://github.com/Piwqust/BoltTorrent/releases/latest/download/bolttorrent-linux-x86_64.deb) | [Download](https://github.com/Piwqust/BoltTorrent/releases/latest/download/bolttorrent-linux-arm64.deb) | Debian, Ubuntu, Mint |
+| **.rpm** | [Download](https://github.com/Piwqust/BoltTorrent/releases/latest/download/bolttorrent-linux-x86_64.rpm) | [Download](https://github.com/Piwqust/BoltTorrent/releases/latest/download/bolttorrent-linux-arm64.rpm) | Fedora, RHEL, AlmaLinux |
+| **.tar.gz** | [Download](https://github.com/Piwqust/BoltTorrent/releases/latest/download/bolttorrent-linux-x86_64.tar.gz) | [Download](https://github.com/Piwqust/BoltTorrent/releases/latest/download/bolttorrent-linux-arm64.tar.gz) | Everything else, with `install.sh` |
+
+`uname -m` in a terminal says which processor you have: `x86_64` or `aarch64` (ARM).
+
+**The AppImage.** Put it where it can stay, such as `~/Applications`: it updates itself in that place. Allow it to run in your file
+manager (Properties → Executable as program), or in a terminal, then open it:
+
+```sh
+chmod +x bolttorrent-linux-x86_64.AppImage
+./bolttorrent-linux-x86_64.AppImage
+```
+
+It does not need the old `libfuse2`. If it says that it cannot be mounted, start it with `--appimage-extract-and-run`.
+
+**The packages:**
+
+```sh
+sudo apt install ./bolttorrent-linux-x86_64.deb      # Debian, Ubuntu
+sudo dnf install ./bolttorrent-linux-x86_64.rpm      # Fedora, RHEL
+```
+
+**The archive.** Unpack it and run `./install.sh`. It puts BoltTorrent into `~/.local` for you alone, without administrator rights;
+`sudo ./install.sh --system` puts it into `/usr/local` for everybody. `bin/bolttorrent` in the unpacked folder also runs as it is.
+
 ## Warnings at the first start
 
 **Windows: “Windows protected your PC”.** BoltTorrent has no paid code-signing certificate yet, and SmartScreen warns about
@@ -64,6 +97,7 @@ Get-FileHash .\bolttorrent-setup.exe                 # Windows, PowerShell
 
 ```sh
 shasum -a 256 bolttorrent-macos-arm64.dmg            # Mac, Terminal
+sha256sum bolttorrent-linux-x86_64.AppImage          # Linux
 ```
 
 With the [GitHub CLI](https://cli.github.com) you can also see that the file was built by this repository:
@@ -118,7 +152,7 @@ Start-Process -Wait .\bolttorrent-setup.exe -ArgumentList "--install --quiet --a
 
 ## Updates
 
-BoltTorrent keeps itself up to date from its [releases](https://github.com/Piwqust/BoltTorrent/releases) on GitHub, on Windows and on a Mac. It looks twice
+BoltTorrent keeps itself up to date from its [releases](https://github.com/Piwqust/BoltTorrent/releases) on GitHub, on Windows, on a Mac and, as an AppImage, on Linux. It looks twice
 a day and downloads a new version in the background. When the version is ready, an **Update** button lights up in the title
 bar. A click opens what's new and restarts nothing by itself: **Update and restart** does that, **Later** puts it off.
 
@@ -136,10 +170,12 @@ where it was. **What's new** can be opened again at any time, also with the vers
 - **Signed.** Each release carries a signature (Ed25519) made with a key that only the maintainer has. A file that does not
   match it is never run
 - **Safe to fail.** If the new files cannot be put in place, the old ones come back and the old version starts again. On a
-  Mac this also happens when the new version does not start
+  Mac and on Linux this also happens when the new version does not start
 - **Regular network.** The check and the download never go through the adapter of [VPN seeding](VPN.md)
 - **On a Mac** it updates itself in Applications. If another user or an administrator installed it, that person has to update
   it. If macOS does not let it, switch BoltTorrent on in **System Settings → Privacy & Security → App Management** and try again
+- **On Linux** the AppImage updates itself, in the folder where it lies and under the name you gave it. In a folder you may not
+  write to it only tells you. A copy from a `.deb`, an `.rpm` or the archive tells you too: install the new one over the old one
 - **A portable copy** only tells you about new versions: replace the files yourself
 
 How it works inside: [Releasing BoltTorrent](RELEASING.md#how-the-app-updates-itself).
@@ -150,6 +186,7 @@ How it works inside: [Releasing BoltTorrent](RELEASING.md#how-the-app-updates-it
 | --- | --- |
 | Windows | `%APPDATA%\bolttorrent` |
 | Mac | `~/Library/Application Support/BoltTorrent` |
+| Linux | `~/.local/share/bolttorrent`, or `bolttorrent` in `$XDG_DATA_HOME` |
 
 They survive every update, and an uninstall too. **Settings → General → BoltTorrent's data folder → Open** shows the folder.
 In it are your list (`seeds.json`), a copy of each `.torrent`, your settings, RSS feeds and rules, statistics and awards. What
@@ -224,3 +261,7 @@ drive or an expected file has been replaced, startup stops and the journal stays
 
 **Mac:** quit it with ⌘Q and drag it from Applications to the Trash. The list and settings stay in
 `~/Library/Application Support/BoltTorrent` until you delete that folder.
+
+**Linux:** quit it first. Delete the AppImage; or `sudo apt remove bolttorrent`, `sudo dnf remove bolttorrent`; or run `./install.sh --remove`
+from the unpacked archive (with `--system` if you installed it so). The list and settings stay in `~/.local/share/bolttorrent` until you
+delete that folder.

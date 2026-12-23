@@ -60,6 +60,8 @@ $install = @'
 | **bolttorrent-macos-arm64.dmg** | Mac with Apple silicon (M-series chip) |
 | **bolttorrent-macos-x86_64.dmg** | Mac with an Intel processor |
 | **bolttorrent-macos-universal.dmg** | Either Mac: both in one app, twice the size |
+| **bolttorrent-linux-x86_64.AppImage**, **…-arm64.AppImage** | Linux, one file for every distribution. Updates itself |
+| **bolttorrent-linux-….deb**, **….rpm**, **….tar.gz** | Linux as a package or an archive with `install.sh`. It tells you about new versions, you install them |
 
 Already have BoltTorrent 2.1 or later? It finds this version by itself: **Settings → General → Updates**.
 
@@ -70,6 +72,9 @@ macOS 13 or later. Check **Apple menu → About This Mac** to pick the right fil
 BoltTorrent into **Applications**. From 2.7 on it updates itself there; an older version has to be replaced by hand once.
 The list and the settings live in `~/Library/Application Support/BoltTorrent`.
 The app is not notarized by Apple, so macOS stops its first start: open **System Settings → Privacy & Security** and press **Open Anyway**.
+
+Linux with glibc 2.28 or later (Ubuntu 20.04, Debian 12, RHEL 8 and newer). Allow the AppImage to run (`chmod +x`) and open it.
+The list and the settings live in `~/.local/share/bolttorrent`.
 
 <details>
 <summary>Check what you downloaded</summary>

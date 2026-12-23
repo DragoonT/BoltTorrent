@@ -13,6 +13,8 @@ items into the signed update file. -->
 
 ### New
 
+- BoltTorrent for Linux, for x86-64 and 64-bit ARM computers: an AppImage, which is one file to open and nothing to install, a
+  .deb and an .rpm package, and an archive with an install script.
 - On Linux the AppImage updates itself, as BoltTorrent does on Windows and on a Mac. If a new version does not start, the
   previous one comes back. A copy from a package tells you about a new version and how to get it.
 
