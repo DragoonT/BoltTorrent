@@ -174,7 +174,6 @@ pub(crate) fn rows_saying(
     out
 }
 
-#[allow(unused_imports)] // the palette's (Ctrl+P), when it takes it
 pub use access::{KeyLine, key_groups, tab_keys};
 pub use found::find_pages;
 

@@ -59,7 +59,7 @@
 //!   while Air is on; never write it into a heading), `.icon(name)` (16 px before the heading; never on rows),
 //!   `.about(text)` (round 12, «Подписи»: one quiet line under the heading saying what the group
 //!   is for, in plain words, no full stop; search finds it too), `.row(r)`, `.rows(iter)`,
-//!   `.row_if(cond, || r)`, then `.build(p)`. Put the groups in order of how often they are
+//!   then `.build(p)`. Put the groups in order of how often they are
 //!   needed. Nothing is folded away (round 26, the owner: «зачем какие-то разделы скрывать, если
 //!   и так места достаточно?»): the rare rows come last in their group, the dependents of a
 //!   switch that is off are dimmed (`.sub(false)`). A page that draws a group without [`Group`]
@@ -127,13 +127,6 @@
 //! colours from the palette. No animation besides the switch knob, the toast's entrance, the
 //! help card's short fade and the flash of a row «Часто нужно» brought into view. Pages are drawn
 //! in both looks (Tablo, Classic), light and dark, 960×640 at 125 % text.
-//!
-//! # The older pieces
-//!
-//! The functions below the «Группы» section that are marked *Deprecated* (`row`, `group`,
-//! `label`, `title`, `seg_item`, `chip`, …) draw the round-10 cards (`.set-row`, …). Every
-//! page is on the blocks above now; the few still used here and there go when their last use
-//! does. Do not use them in new code.
 
 use crate::theme::KeyStop as _;
 use std::{
@@ -147,9 +140,7 @@ use gpui_kit::{
     Anchor, AnyElement, App, Bounds, ClickEvent, Div, Entity, FocusHandle, FontWeight,
     HighlightStyle, Hsla, InteractiveElement as _, IntoElement, MouseButton, ParentElement as _,
     Pixels, SharedString, Stateful, StatefulInteractiveElement as _, Styled as _, StyledText,
-    Window, anchored, canvas, deferred, div,
-    prelude::FluentBuilder,
-    px,
+    Window, anchored, canvas, deferred, div, prelude::FluentBuilder, px,
 };
 
 use super::{
@@ -157,30 +148,11 @@ use super::{
     help::Term,
 };
 use crate::{
-    i18n::L,
-    motion,
-    theme::{self, Palette},
-    views::dialogs::{glyph_el, tip},
+  i18n::L,
+  motion,
+  theme::{self, Palette},
+  views::dialogs::{tip},
 };
-
-fn card_surface(d: Div, p: &Palette) -> Div {
-    let d = d
-        .rounded(theme::r(12.))
-        .bg(p.raise)
-        .border_1()
-        .border_color(p.line);
-    if p.dark {
-        d
-    } else {
-        d.shadow(vec![gpui_kit::BoxShadow {
-            color: gpui_kit::black().opacity(0.035),
-            offset: gpui_kit::point(px(0.), px(1.)),
-            blur_radius: px(3.),
-            spread_radius: px(0.),
-            inset: false,
-        }])
-    }
-}
 
 /// What a pass over a page is for.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -542,7 +514,6 @@ impl FocusPool {
         self.by_id.insert(id.clone(), h.clone());
         Some(h)
     }
-
 }
 
 /// What the «?» of the rows need while a frame is built: which card is out (`shown`: the row
@@ -586,7 +557,6 @@ fn in_card(rows: Vec<Row>, p: &Palette) -> Vec<AnyElement> {
 
 /// Whether the page being built is only searched or combed for changed rows (nothing of it
 /// will be shown but the rows picked). A page can skip work that matters only on screen.
-#[allow(dead_code)] // for the pages still to move
 pub fn searching() -> bool {
     PASS.with(|f| f.borrow().as_ref().is_some_and(|f| f.mode != Mode::Page))
 }
@@ -684,93 +654,7 @@ pub fn text_scale() -> f32 {
     f32::from(theme::fs(13.)) / 13.
 }
 
-/// *Deprecated: use the «Группы» blocks.* `.seg > button`; attach the click.
-#[allow(dead_code)] // kept while pages move; no page of this branch uses it any more
-pub fn seg_item(
-    id: impl Into<SharedString>,
-    text: impl Into<SharedString>,
-    on: bool,
-    p: &Palette,
-) -> Stateful<Div> {
-    seg_item_inner(id, None, text, on, p)
-}
-
-fn seg_item_inner(
-    id: impl Into<SharedString>,
-    svg: Option<&'static str>,
-    text: impl Into<SharedString>,
-    on: bool,
-    p: &Palette,
-) -> Stateful<Div> {
-    let on_bg = if p.dark { p.raise_3 } else { gpui_kit::white() };
-    let hover = p.text;
-    // A press shows a hint of the picked segment's panel.
-    let press = on_bg.opacity(0.5);
-    div()
-        .id(id.into())
-        .flex_1()
-        .flex()
-        .items_center()
-        .justify_center()
-        .gap(px(6.))
-        .py(px(5.))
-        .px(px(8.))
-        .rounded(theme::r(5.))
-        .whitespace_nowrap()
-        .text_size(theme::fs(13.))
-        .line_height(theme::fs(18.))
-        .font_weight(FontWeight::MEDIUM)
-        .cursor_pointer()
-        .key_stop()
-        .map(|this| {
-            if on {
-                this.bg(on_bg)
-                    .text_color(p.text)
-                    .shadow(vec![gpui_kit::BoxShadow {
-                        color: gpui_kit::black().opacity(if p.dark { 0.2 } else { 0.12 }),
-                        offset: gpui_kit::point(px(0.), px(1.)),
-                        blur_radius: px(2.),
-                        spread_radius: px(0.),
-                        inset: false,
-                    }])
-            } else {
-                this.text_color(p.text_2)
-                    .hover(move |s| s.text_color(hover))
-                    .active(move |s| s.text_color(hover).bg(press))
-            }
-        })
-        .when_some(svg, |this, icon| {
-            this.child(crate::theme::svg_icon_inherit(icon, 16.))
-        })
-        .child(text.into())
-}
-
-/// `.ibtn`: a 30 px glyph button with its label as a tooltip; attach the click.
-#[allow(dead_code)] // kept while pages move; no page of this branch uses it any more
-pub fn icon_btn(
-    id: impl Into<SharedString>,
-    g: char,
-    label: impl Into<SharedString>,
-    p: &Palette,
-) -> Stateful<Div> {
-    let (hover_bg, hover_fg) = (p.raise_2, p.text);
-    div()
-        .id(id.into())
-        .flex_shrink_0()
-        .size(px(30.))
-        .rounded(theme::r(6.))
-        .flex()
-        .items_center()
-        .justify_center()
-        .text_color(p.text_2)
-        .cursor_pointer()
-        .key_stop()
-        .hover(move |s| s.bg(hover_bg).text_color(hover_fg))
-        .child(glyph_el(g, 16.))
-        .tooltip(tip(label.into()))
-}
-
-/// *Deprecated: use the «Группы» blocks.* `.chip` (`.sch-days .chip`: at least 42 px, centred); attach the click.
+/// `.chip` (`.sch-days .chip`: at least 42 px, centred); attach the click.
 pub fn chip(
     id: impl Into<SharedString>,
     text: impl Into<SharedString>,
@@ -808,7 +692,7 @@ pub fn chip(
         .child(text.into())
 }
 
-/// *Deprecated: use the «Группы» blocks.* `.cs`: a quiet paragraph (`lead`: `.set-lead`, 4 px above and under).
+/// `.cs`: a quiet paragraph (`lead`: `.set-lead`, 4 px above and under).
 pub fn cs(text: impl Into<SharedString>, lead: bool, p: &Palette) -> Div {
     div()
         .mt(px(if lead { 4. } else { 8. }))
@@ -819,21 +703,7 @@ pub fn cs(text: impl Into<SharedString>, lead: bool, p: &Palette) -> Div {
         .child(text.into())
 }
 
-/// *Deprecated: use the «Группы» blocks.* `.set-group`: an elevated card holding a list of its own.
-#[allow(dead_code)] // kept while pages move; no page uses it any more
-pub fn group(p: &Palette) -> Div {
-    card_surface(
-        div()
-            .flex()
-            .flex_col()
-            .px(px(16.))
-            .py(px(13.))
-            .mb(px(8.)),
-        p,
-    )
-}
-
-/// *Deprecated: use the «Группы» blocks.* `.set-none`: the line of an empty list.
+/// `.set-none`: the line of an empty list.
 pub fn none(text: impl Into<SharedString>, p: &Palette) -> Div {
     div()
         .px(px(12.))
@@ -861,17 +731,6 @@ pub fn empty(g: char, text: impl Into<SharedString>, p: &Palette) -> Div {
         .text_color(p.text_2)
         .child(theme::icon(g, 16., p.k))
         .child(div().flex_1().min_w_0().child(text.into()))
-}
-
-/// *Deprecated: use the «Группы» blocks.* `.set-bar`: a line of buttons under a list (`indent`: under a tick box).
-#[allow(dead_code)] // kept while pages move; no page of this branch uses it any more
-pub fn bar(indent: bool) -> Div {
-    div()
-        .flex()
-        .items_center()
-        .gap(px(10.))
-        .pt(px(12.))
-        .when(indent, |this| this.pl(px(28.)))
 }
 
 /// Keys as rounded `<kbd>` keycaps: "Ctrl+Shift+O" is one chord, ", " separates keys that do
@@ -1028,12 +887,6 @@ impl Group {
     pub fn rows(mut self, rows: impl IntoIterator<Item = Row>) -> Self {
         self.rows.extend(rows);
         self
-    }
-
-    /// A row only when `cond` holds (it is made only then).
-    #[allow(dead_code)] // for the pages still to move
-    pub fn row_if(self, cond: bool, row: impl FnOnce() -> Row) -> Self {
-        if cond { self.row(row()) } else { self }
     }
 
     /// The heading and the card; in a search pass, nothing: the rows go to the frame. In a
@@ -1360,7 +1213,6 @@ impl Row {
     }
 
     /// Something before the title: the square tick box of a list item, an icon.
-    #[allow(dead_code)] // for the pages still to move (`check_row`)
     pub fn lead(mut self, lead: impl IntoElement) -> Self {
         self.lead = Some(lead.into_any_element());
         self
@@ -2014,7 +1866,6 @@ pub fn switch_row(
 
 /// An item of a list (which notifications, which columns): a square tick box before the title,
 /// the whole row is the button (attach `.on_click`).
-#[allow(dead_code)] // for the pages still to move (Notifications, Layout)
 pub fn check_row(
     id: impl Into<SharedString>,
     on: bool,

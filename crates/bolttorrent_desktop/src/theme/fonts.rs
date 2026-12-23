@@ -234,12 +234,6 @@ pub fn tnum() -> FontFeatures {
     FontFeatures(Arc::new(vec![("tnum".into(), 1)]))
 }
 
-/// Proportional figures again: a name, a host or a sentence inside an element set to `tnum()`.
-#[allow(dead_code)] // FIXME(round 7): the area branches use it; drop the allow after they merge.
-pub fn plain() -> FontFeatures {
-    FontFeatures(Arc::new(vec![("tnum".into(), 0)]))
-}
-
 /// `--mono`: hashes, addresses, the log; or the user's mono font.
 pub fn font_mono() -> &'static str {
     live().mono.unwrap_or_else(default_mono)

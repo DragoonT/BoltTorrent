@@ -143,7 +143,6 @@ fn read(q: &str, rows: &Rows) -> (Ask, Read) {
 
 /// The sections of Settings that answer what was typed by their name or what they are about, the
 /// best first; as `find_rows` reads it (words apart, wishes, the other layout, one wrong letter).
-#[allow(dead_code)] // the palette's, when it takes it
 pub fn find_pages(q: &str) -> Vec<SettingsSection> {
     let mut asks = std::iter::once(Ask::new(q)).chain(Ask::others(q));
     let found = asks.find_map(|a| Some(pages_about(&a)).filter(|p| !p.is_empty()));
