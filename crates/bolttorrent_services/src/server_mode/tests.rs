@@ -310,7 +310,11 @@ fn the_health_check_asks_the_server_that_is_there() {
     settings(true);
     assert!(health::check(dir.path()).unwrap().contains("HTTPS"));
     drop(door);
+    // Kept without listening on it: a port that is free goes to the next test that asks for one.
+    let shut = socket2::Socket::new(socket2::Domain::IPV4, socket2::Type::STREAM, None).unwrap();
+    shut.bind(&std::net::SocketAddr::from(([127, 0, 0, 1], port)).into()).unwrap();
     assert!(said(health::check(dir.path())).unwrap_err().contains("nothing listens"));
+    drop(shut);
     let missing = p(&["--health", "--data-dir", &dir.path().join("none").display().to_string()]).unwrap();
     assert!(config_of(&missing, false).is_err() && !dir.path().join("none").exists(), "it makes nothing");
 }
