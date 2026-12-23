@@ -87,11 +87,22 @@ pub(super) struct Directs {
     path: PathBuf,
     list: Mutex<Vec<Direct>>,
     live: Mutex<HashMap<String, Live>>,
+    /// None of these is started: its file or its record is being changed (`hold`).
+    held: Mutex<HashSet<String>>,
     looked: Mutex<VecDeque<Looked>>,
     /// Taken off the list without their files a moment ago, with their places (`undo.rs`).
     kept: Mutex<Vec<(usize, Direct, Instant)>>,
     /// One writer of the file at a time: the last list taken is the last one written.
     file: Mutex<()>,
+}
+
+/// See `Directs::hold`.
+struct Held<'a>(&'a Directs, String);
+
+impl Drop for Held<'_> {
+    fn drop(&mut self) {
+        self.0.held.lock().remove(&self.1);
+    }
 }
 
 impl Directs {
@@ -101,10 +112,18 @@ impl Directs {
             list: Mutex::new(direct::load(&path)),
             path,
             live: Mutex::default(),
+            held: Mutex::default(),
             looked: Mutex::default(),
             kept: Mutex::default(),
             file: Mutex::default(),
         }
+    }
+
+    /// Keeps this one from being started for as long as the answer lives. A task that is told to stop
+    /// still flushes its file, and the tick of that second would start another one beside it.
+    fn hold(&self, id: &str) -> Held<'_> {
+        self.held.lock().insert(id.to_owned());
+        Held(self, id.to_owned())
     }
 
     pub(super) fn has(&self, id: &str) -> bool {
@@ -482,6 +501,7 @@ impl Shared {
 
     /// From its first byte again: its file is gone, or not wanted as it is.
     pub(super) async fn direct_again(self: &Arc<Self>, id: &str) -> anyhow::Result<()> {
+        let held = self.directs.hold(id);
         self.stop_direct(id).await;
         let old = self.directs.get(id).context("Torrent not found in the list")?;
         let file = old.file();
@@ -494,6 +514,7 @@ impl Shared {
             d.start_over();
             (d.finished_unix, d.paused, d.paused_with_all, d.error) = (None, None, false, None);
         });
+        drop(held);
         self.directs_changed(true);
         Ok(())
     }
@@ -551,6 +572,7 @@ impl Shared {
                 batch.fail(&id, &e);
                 continue;
             }
+            let _held = self.directs.hold(&id);
             self.stop_direct(&id).await;
             self.direct_event(EventKind::Removed, &id, "Download removed");
             let gone = {
@@ -710,7 +732,10 @@ impl Shared {
         let mut live = self.directs.live.lock();
         let go = match &session {
             Some(_) if !held && !self.shutdown.is_cancelled() => {
-                direct::wanted(&self.directs.list.lock(), places)
+                let mut go = direct::wanted(&self.directs.list.lock(), places);
+                let held = self.directs.held.lock();
+                go.retain(|id| !held.contains(id));
+                go
             }
             _ => Vec::new(),
         };
@@ -801,6 +826,7 @@ impl Shared {
                 return;
             }
             let wait = direct::wait_after(tries, failed.wait);
+            tracing::debug!("Direct download stopped at byte {}: {}. Asked again in {wait:?}", now.have.load(Ordering::Relaxed), failed.why);
             *now.retry.lock() = Some((Instant::now() + wait, tries, failed.why));
             tokio::select! {
                 _ = stop.cancelled() => return,
@@ -843,6 +869,7 @@ impl Shared {
                     .map_err(|e| Failed::of(&e))?,
             };
             let said = Said::of(answer.status, &answer.headers, &answer.url);
+            tracing::debug!("Direct download from {}: asked from byte {have}, HTTP {}", d.host(), answer.status);
             match answer.status {
                 206 if direct::range_of(&answer.headers).is_some_and(|(from, _)| from == have)
                     && (have == 0 || said.total.is_none() || d.total.is_none() || said.total == d.total) => {

@@ -112,6 +112,8 @@ items into the signed update file. -->
 - Through a VPN, or a line that takes smaller packets than usual, a connection over uTP broke off after its first
   packets. Now it carries on.
 - Choosing a VPN for seeding for the first time no longer says that the adapter came back, and gives no award for it.
+- A file downloading from a link could end up cut short if you took it off the list and put it back at once, and one you
+  deleted could leave a piece of itself in the folder. Now neither happens.
 
 ## 2.7.0 — 2026-12-23
 

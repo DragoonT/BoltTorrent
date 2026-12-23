@@ -266,6 +266,52 @@ async fn a_broken_connection_goes_on_from_where_it_was() {
     engine.shutdown().await;
 }
 
+/// Taken off the list while it comes, and put back or removed for good: nothing starts it a second
+/// time beside its own end. Two of them on one file cut a finished one short, and left a piece of a
+/// deleted one behind.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn one_taken_off_the_list_is_not_started_beside_its_own_end() {
+    let dir = tempfile::tempdir().unwrap();
+    let data = noise(7, 1_500_000);
+    let server = Server::start(data.clone()).await;
+    let engine = start(dir.path()).await;
+    engine.set_max_active(30).await.unwrap();
+    let mut adding = engine.torrents_snapshot().settings.adding.clone();
+    adding.remove_mode = bolttorrent_core::RemoveMode::Delete;
+    engine.set_adding(adding).await.unwrap();
+    let folder = dir.path().join("in");
+    server.set(|w| w.pace = Some(500_000));
+    let mut ids = Vec::new();
+    for n in 0..16 {
+        ids.push(engine.add_any(link(server.url(&format!("{n}.bin")), &folder)).await.unwrap());
+    }
+    wait_until("all come", 20, || ids.iter().all(|id| is(&engine, id, |t| t.progress_bytes > 50_000))).await;
+    // Over more than a second, so that the engine's tick falls into some of them.
+    let (back, gone) = ids.split_at(10);
+    for id in back {
+        assert_eq!(engine.remove_many(vec![id.clone()], false, true).await.unwrap().done.len(), 1);
+        engine.bring_back(vec![id.clone()]).await.unwrap();
+        tokio::time::sleep(Duration::from_millis(90)).await;
+    }
+    for id in gone {
+        assert_eq!(engine.remove_many(vec![id.clone()], true, false).await.unwrap().done.len(), 1);
+        tokio::time::sleep(Duration::from_millis(90)).await;
+    }
+    server.set(|w| w.pace = None);
+    for id in back {
+        done(&engine, id).await;
+    }
+    tokio::time::sleep(Duration::from_millis(1200)).await;
+    let mut want: Vec<String> = (0..10).map(|n| format!("{n}.bin")).collect();
+    want.sort();
+    assert_eq!(names(&folder), want);
+    for name in want {
+        let got = std::fs::read(folder.join(&name)).unwrap();
+        assert!(got == data, "{name}: {} bytes of {}", got.len(), data.len());
+    }
+    engine.shutdown().await;
+}
+
 /// Paused, closed, started again: it goes on with what it has. When the file changed on the server
 /// meanwhile, the new one comes whole and no half of the old is in it.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
