@@ -33,12 +33,18 @@ if ($story -notmatch '\.\./media/releases/') { throw "$Version.md has no picture
 $story = $story.Replace("](../media/", "]($Repo/raw/$Ref/docs/media/").Replace('src="../media/', "src=`"$Repo/raw/$Ref/docs/media/").Replace('srcset="../media/', "srcset=`"$Repo/raw/$Ref/docs/media/")
 $story = $story.Replace("](../../", "]($Repo/blob/$Ref/")
 $story = [regex]::Replace($story, '\]\((?=[\w.]+\.md\))', "]($Repo/blob/$Ref/docs/releases/")
+$story = [regex]::Replace($story, '(\]\(|href=")\.\./(?=[\w-]+\.md)', "`$1$Repo/blob/$Ref/docs/")   # the guides beside it
 
 $log = [IO.File]::ReadAllText((Join-Path $root "CHANGELOG.md"), $utf8).Replace("`r`n", "`n")
 $part = [regex]::Match($log, "(?ms)^## $([regex]::Escape($Version)) [^\n]*\n(.*?)(?=^## |\z)")
 if (-not $part.Success) { throw "CHANGELOG.md says nothing about $Version" }
 $first = [regex]::Match($part.Groups[1].Value, '(?m)^(###|- )')                           # its cover and the link to the story stay out
 $short = $part.Groups[1].Value.Substring($first.Index).Trim()
+$short = $short.Replace("](docs/", "]($Repo/blob/$Ref/docs/")
+foreach ($text in $story, $short) {
+    $lost = [regex]::Match($text, '(?:\]\(|href="|src="|srcset=")(?!https?://|#|mailto:)[^)"]*')
+    if ($lost.Success) { throw "a link of $Version would lead nowhere on the release page: $($lost.Value)" }
+}
 
 # A release's page, unlike a file, breaks the line at every line end: wrapped paragraphs and items become one line each.
 function Join-Wrapped([string]$text) {
