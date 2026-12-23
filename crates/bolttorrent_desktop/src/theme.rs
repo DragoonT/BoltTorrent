@@ -6,9 +6,9 @@
 //! dialogs and scrollbars match), and into `Palette`, a GPUI global the views read for their
 //! own drawing: `theme::colors(cx)`.
 //!
-//! In `theme/`: `presets` (the themes and accents), `palette` (`colors`, mixing, contrast), `sizes` (`fs`, `r`,
-//! `row_h`, …), `fonts`, `icons`, `menu` (the items of a menu), `keys` (what Tab stops at and how it shows),
-//! `kit` (what the kit's own parts take from the palette).
+//! In `theme/`: `presets` (the themes and accents), `palette` (`colors`, mixing, contrast), `sizes` (`fs`,
+//! `r`, `row_h`, …), `fonts`, `icons`, `menu` (the items of a menu), `keys` (what Tab stops at and how it
+//! shows), `kit` (what the kit's own parts take from the palette).
 
 mod presets;
 mod sizes;
