@@ -18,6 +18,7 @@ items into the signed update file. -->
 - A category's options say how many of its torrents have share limits of their own: a change there does nothing for those. One
   button lets them all follow the category, for example the ones an earlier import from qBittorrent gave such limits, and
   "Undo" gives each its own back.
+- "Category, tags, limits" for several torrents also sets what happens at the share limit, "As in the category" included.
 - A torrent that stands stopped at its share limit starts again when what happens there becomes super seeding, in its own
   options, in its category or in Settings, and it keeps its limits. Until now only resuming it by hand helped, and that took its
   limits away.

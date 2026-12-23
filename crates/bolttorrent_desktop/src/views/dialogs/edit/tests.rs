@@ -11,6 +11,7 @@ fn keep() -> Change {
         peers: None,
         ratio: None,
         seed_mins: None,
+        action: None,
     }
 }
 
@@ -118,6 +119,7 @@ fn limits_go_on_top_of_the_torrents_own() {
         down: Some(Some(5)),
         ratio: Some(LimitChoice::Own(2.0)),
         seed_mins: Some(LimitChoice::Own(60)),
+        action: Some(Some(ShareAction::SuperSeed)),
         ..keep()
     };
     assert!(steps(&air, &c).is_empty());
@@ -151,4 +153,39 @@ fn a_seeding_limit_changed_leaves_the_others_as_they_were() {
         ..a.share
     };
     assert_eq!(steps(&a, &c), vec![Step::Share(share)]);
+}
+
+/// Issue #67: the action at the limits, "as in the category" too, and what that comes to is said.
+#[test]
+fn the_action_at_the_limit_is_given_to_all_and_the_rest_stays() {
+    let _g = crate::i18n::TEST_LOCK.lock();
+    crate::i18n::set_lang(crate::i18n::Lang::En);
+    let mut a = torrent("a", Kind::Intake, StateName::Done);
+    a.share = SeedLimits {
+        ratio: LimitChoice::Own(3.0),
+        action: Some(ShareAction::Stop),
+        ..SeedLimits::default()
+    };
+    a.category = Some("Films".into());
+    let follow = Change { action: Some(None), ..keep() };
+    assert_eq!(follow.words(), ["what happens at the limit"]);
+    let share = SeedLimits { action: None, ..a.share };
+    assert_eq!(steps(&a, &follow), vec![Step::Share(share)]);
+    let same = Change { action: Some(Some(ShareAction::Stop)), ..keep() };
+    assert!(steps(&a, &same).is_empty());
+
+    let mut films = Category::new("Films", None);
+    films.rules.share.action = Some(ShareAction::SuperSeed);
+    let categories = [films, Category::new("Music", None)];
+    let mut b = torrent("b", Kind::Intake, StateName::Done);
+    let both = |a: &Torrent, b: &Torrent, to: CatChoice| {
+        followed(&[a.clone(), b.clone()], &to, &categories, ShareAction::Stop)
+    };
+    assert_eq!(both(&a, &b, CatChoice::Keep), "As in the category", "one is in none");
+    assert_eq!(both(&a, &b, CatChoice::None), "As in Settings: stop seeding");
+    let films = "As in category Films: switch on super seeding";
+    assert_eq!(both(&a, &b, CatChoice::Named("Films".into())), films, "they are about to go there");
+    b.category = Some("Music".into());
+    assert_eq!(both(&b, &b, CatChoice::Keep), "As in Settings: stop seeding");
+    assert_eq!(both(&a, &a, CatChoice::Keep), films);
 }

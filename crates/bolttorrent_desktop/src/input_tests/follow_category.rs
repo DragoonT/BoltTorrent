@@ -4,7 +4,7 @@
 
 use super::*;
 use crate::{
-    api::{GlobalLimits, LimitChoice, SeedLimits, ShareAction, Torrent},
+    api::{GlobalLimits, LimitChoice, PauseReason, SeedLimits, ShareAction, StateName, Torrent},
     model::SettingsSection,
 };
 
@@ -90,5 +90,31 @@ fn the_torrents_of_a_category_follow_it_again(cx: &mut TestAppContext) {
         w.tick_until("they follow it", follow);
         w.tick_until("nothing is left to say", |w| !w.drawn("set-catrule-own-row"));
         w.undo_until("each has its own again", |w| of_linux(w).iter().all(|t| t.share == imported));
+    }
+}
+
+/// The action for several at once in "Category, tags, limits": one that stands at its limit seeds on.
+#[gpui_kit::test]
+fn the_action_is_set_for_several_torrents(cx: &mut TestAppContext) {
+    for look in [Look::Tablo, Look::Classic] {
+        let mut w = open(cx, look);
+        w.update_model(|m, cx| m.set_mode(Kind::Intake, cx));
+        let all: Vec<String> = of_linux(&mut w).into_iter().map(|t| t.info_hash.clone()).collect();
+        let edit = all.clone();
+        w.update_model(|m, cx| m.ask_edit(Some(edit), cx));
+        w.frames(3);
+        w.click_at("ed-more");
+        w.frames(2);
+        w.scroll_to("ed-action-sel");
+        w.click_at("ed-action-sel");
+        w.frames(2);
+        w.click_at("ed-action-opt-4");
+        w.frames(2);
+        w.click_at("ed-go");
+        w.tick_until("all of them super seed", |w| {
+            of_linux(w).iter().all(|t| t.share.action == Some(ShareAction::SuperSeed))
+        });
+        let stands = |t: &Torrent| t.state == StateName::Done || t.pause_reason == Some(PauseReason::Ratio);
+        assert!(!of_linux(&mut w).iter().any(stands));
     }
 }

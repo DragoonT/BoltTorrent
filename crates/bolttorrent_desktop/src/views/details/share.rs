@@ -121,6 +121,24 @@ pub fn action_label(a: ShareAction) -> &'static str {
     }
 }
 
+/// A choice of the action in words. None is the one it follows: its category's (`of_category`: the
+/// name and the action), else the one of Settings.
+pub fn action_text(a: Option<ShareAction>, of_category: Option<&(String, ShareAction)>, global: ShareAction) -> String {
+    match (a, of_category) {
+        (None, Some((name, a))) => Lf!(
+            "As in category {name}: {action_label}",
+            "Как в\u{a0}категории «{name}»: {action_label}",
+            action_label = action_label(*a).to_lowercase(),
+        ),
+        (None, None) => Lf!(
+            "As in Settings: {action_label}",
+            "Как в настройках: {action_label}",
+            action_label = action_label(global).to_lowercase(),
+        ),
+        (Some(a), _) => action_label(a).to_owned(),
+    }
+}
+
 /// An own limit as typed: a ratio above zero, or whole minutes from 1.
 fn own_typed(which: Which, text: &str) -> Result<f64, ()> {
     match which {
@@ -745,19 +763,7 @@ impl DetailsView {
             .as_ref()
             .and_then(|n| self.model.read(cx).snap.as_deref()?.settings.categories.iter().find(|c| &c.name == n).cloned());
         let of_category = category.as_ref().and_then(|c| Some((c.name.clone(), c.rules.share.action?)));
-        let text = |a: Option<ShareAction>| match (a, &of_category) {
-            (None, Some((name, a))) => Lf!(
-                "As in category {name}: {action_label}",
-                "Как в\u{a0}категории «{name}»: {action_label}",
-                action_label = action_label(*a).to_lowercase(),
-            ),
-            (None, None) => Lf!(
-                "As in Settings: {action_label}",
-                "Как в настройках: {action_label}",
-                action_label = action_label(*global).to_lowercase(),
-            ),
-            (Some(a), _) => action_label(a).to_owned(),
-        };
+        let text = |a: Option<ShareAction>| action_text(a, of_category.as_ref(), *global);
         let choices: Vec<(String, bool)> =
             options.iter().map(|&a| (text(a), a == current)).collect();
         let of = t.clone();
