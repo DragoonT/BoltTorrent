@@ -17,7 +17,7 @@ impl Shared {
         // it here stopped the loop that publishes, and the window and the Web API showed an old
         // second all that time. A short one is waited for; a long one costs this second's look,
         // and the window still gets the snapshot.
-        let Ok(_guard) = tokio::time::timeout(TICK_LOCK_WAIT, self.op_lock.lock()).await else {
+        let Ok(guard) = tokio::time::timeout(TICK_LOCK_WAIT, self.op_lock.lock()).await else {
             self.publish();
             return;
         };
@@ -40,13 +40,16 @@ impl Shared {
         } else {
             self.save_events();
         }
-        self.publish();
         self.start_recoveries();
         self.start_pending_moves();
         self.look_after_parts();
         self.let_go_of_old();
         self.start_share_removals();
         self.start_scrapes();
+        // Issue #63: a command that waits goes on while the rows of a long list are made. They show what
+        // is so now, as the ones of the half second do.
+        drop(guard);
+        self.publish();
     }
 
     /// The session of `kind`, if it runs; what it did up to now is in the list.
@@ -402,5 +405,34 @@ mod tests {
             .expect("the look waited for the start");
         let startup = engine.snapshot().startup.clone().unwrap();
         assert_eq!((startup.step, startup.done, startup.total), (StartupStep::Loading, 7, 3163));
+    }
+
+    /// Issue #63: with thousands of torrents their rows take a while, and a command does not wait for them.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_command_does_not_wait_for_the_rows_of_the_list() {
+        let dir = tempfile::tempdir().unwrap();
+        let engine = offline_in(dir.path());
+        let sh = engine.shared.clone();
+        // Whoever makes the rows needs these, and gets them when this test lets go.
+        let held = sh.peer_upload_samples.lock();
+        let tick = tokio::spawn({
+            let sh = sh.clone();
+            async move { sh.tick().await }
+        });
+        // Its look is over once the chart has its second.
+        let looked = || sh.telemetry.lock().sample().is_some();
+        for _ in 0..500 {
+            if looked() {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        let free = (0..500).any(|_| {
+            std::thread::sleep(Duration::from_millis(10));
+            sh.op_lock.try_lock().is_ok()
+        });
+        assert!(free && !tick.is_finished(), "the lock of the commands is held for the rows");
+        drop(held);
+        tick.await.unwrap();
     }
 }
