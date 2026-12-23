@@ -23625,26 +23625,6 @@ msgstr ""
 msgid "Add the unit: {number} MB/s or {number} KB/s."
 msgstr ""
 
-#. Russian: с
-#: crates/bolttorrent_desktop/src/views/speed_menu.rs
-msgid "sec"
-msgstr ""
-
-#. Russian: к
-#: crates/bolttorrent_desktop/src/views/speed_menu.rs
-msgid "kib"
-msgstr ""
-
-#. Russian: м
-#: crates/bolttorrent_desktop/src/views/speed_menu.rs
-msgid "mib"
-msgstr ""
-
-#. Russian: г
-#: crates/bolttorrent_desktop/src/views/speed_menu.rs
-msgid "gib"
-msgstr ""
-
 #. Russian: Самый низкий предел: {speed}.
 #: crates/bolttorrent_desktop/src/views/speed_menu.rs
 #, python-brace-format
