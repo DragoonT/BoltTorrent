@@ -2909,6 +2909,28 @@ fn the_built_in_page_does_what_it_shows() {
     assert!(out.status.success(), "{text}{}", String::from_utf8_lossy(&out.stderr));
 }
 
+/// What the page takes from the program's window: its themes and the last half hour of its speed.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_page_asks_for_the_window_s_look_and_its_chart() {
+    let mut t = start(|_| {}).await;
+    for path in ["app/windowLook", "transfer/speedHistory"] {
+        assert_eq!(t.get(path).await.0, 403, "{path}: only for those who signed in");
+    }
+    t.login().await;
+    assert_eq!(t.json("app/windowLook").await, serde_json::json!({}), "no window has been here");
+    std::fs::write(
+        t.state.engine.data_dir().join("window.json"),
+        r#"{"appearance": {"tablo_dark": "graphite", "text_size": 110}}"#,
+    )
+    .unwrap();
+    assert_eq!(t.json("app/windowLook").await, serde_json::json!({ "tablo_dark": "graphite" }));
+    let h = t.json("transfer/speedHistory").await;
+    assert_eq!(h["step"], 15);
+    for k in ["down", "up"] {
+        assert!(h[k].as_array().unwrap().len() <= 120, "{h}");
+    }
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn the_download_port_leaves_air_alone() {
     let mut t = start(|_| {}).await;

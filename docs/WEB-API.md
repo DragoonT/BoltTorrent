@@ -188,6 +188,11 @@ qBittorrent's `max_active_checking_torrents` is 1 to 4 here.
 | `bolt_dht` | the DHT's nodes, buckets, searches and traffic, for downloads (`intake`) and Air (`air`) apart |
 | `bolt_read_cache` | what the read cache saved |
 
+Two calls are for the page itself. `GET transfer/speedHistory` returns the last half hour of the speed chart: `down` and `up`,
+oldest first, each number the average of `step` seconds in bytes a second. `GET app/windowLook` returns the themes and the
+accents chosen in the program's window (`classic_dark`, `classic_light`, `tablo_dark`, `tablo_light`, `classic_accent`,
+`tablo_accent`), only those that were chosen.
+
 ## The local HTTP API
 
 For scripts on this computer. Switch it on in **Settings → Remote access → Programs on this computer**. It listens on
