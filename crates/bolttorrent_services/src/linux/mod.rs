@@ -164,6 +164,26 @@ mod tests {
         assert_eq!(program().unwrap(), std::env::current_exe().unwrap());
     }
 
+    /// By hand, in a desktop with a home of its own: what dunst, logind, `xdg-mime` and
+    /// `desktop-file-validate` make of all this. It writes into $HOME and shows a notification.
+    #[ignore = "changes the desktop it runs in"]
+    #[test]
+    fn on_this_desktop() {
+        let data = bolttorrent_core::Config::default_dir();
+        std::fs::create_dir_all(&data).unwrap();
+        toast::Toast::new("").title("Done <b>").text1("A <b> & c.mkv").sound(false).show().unwrap();
+        let awake = power::NoSleep::new().expect("somebody keeps it awake");
+        desktop::set_autostart(true).unwrap();
+        desktop::set_associations(&data, crate::Assoc { torrent: true, magnet: true }).unwrap();
+        assert!(desktop::autostart() && desktop::associations().magnet);
+        println!("ready");
+        std::thread::sleep(Duration::from_secs(8));
+        drop(awake);
+        desktop::set_associations(&data, crate::Assoc::default()).unwrap();
+        desktop::set_autostart(false).unwrap();
+        println!("sleep: {:?}", open::open("/no/such/file".as_ref()).map_err(|e| e.to_string()));
+    }
+
     /// A program that has ended is a zombie until somebody asks how.
     #[test]
     fn a_started_program_leaves_nothing_behind() {

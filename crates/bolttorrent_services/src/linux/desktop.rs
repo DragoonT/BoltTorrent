@@ -354,11 +354,17 @@ fn plain(program: &Path) -> anyhow::Result<String> {
     Ok(text_of(program)?.replace('\\', "\\\\"))
 }
 
-/// The program in a command line (`Exec`): in quotes, with what means something in them escaped,
-/// and that once more as in any value; `%` begins a parameter.
+/// The program in a command line (`Exec`); `%` begins a parameter. In quotes only where it must
+/// be, with what means something in them escaped, and that once more as in any value: `xdg-mime`,
+/// which `xdg-open` asks outside GNOME and KDE, takes the quotes for a part of the name and leaves
+/// the program out.
 fn quoted(program: &Path) -> anyhow::Result<String> {
+    let text = text_of(program)?;
+    if text.chars().all(|c| c.is_alphanumeric() || "/._-+@:,=%".contains(c)) {
+        return Ok(text.replace('%', "%%"));
+    }
     let mut out = String::from("\"");
-    for c in text_of(program)?.chars() {
+    for c in text.chars() {
         match c {
             '\\' => out.push_str(r"\\\\"),
             '"' | '`' | '$' => out.extend(["\\\\", c.encode_utf8(&mut [0; 4])]),
@@ -374,7 +380,7 @@ fn quoted(program: &Path) -> anyhow::Result<String> {
 fn first_of(exec: &str) -> Option<String> {
     let exec = exec.replace("\\\\", "\\");
     let Some(rest) = exec.strip_prefix('"') else {
-        return exec.split_whitespace().next().map(str::to_owned);
+        return exec.split_whitespace().next().map(|p| p.replace("%%", "%"));
     };
     let (mut out, mut chars) = (String::new(), rest.chars().peekable());
     while let Some(c) = chars.next() {
@@ -452,11 +458,13 @@ mod tests {
 
     #[test]
     fn a_program_is_named_so_that_any_folder_works() {
-        for name in ["/opt/bolt", "/home/ann/My Apps/Bolt 100%.AppImage", "/a/$x`y\"z\\w/b", "/дом/Болт"] {
+        for name in ["/opt/bolt", "/opt/100%/bolt", "/home/ann/My Apps/Bolt 100%.AppImage", "/a/$x`y\"z\\w/b", "/дом/Болт"] {
             let exec = format!("{} %U", quoted(Path::new(name)).unwrap());
             assert_eq!(first_of(&exec).as_deref(), Some(name), "{exec}");
         }
         assert_eq!(quoted(Path::new("/a b/100%$")).unwrap(), "\"/a b/100%%\\\\$\"");
+        // `xdg-mime` knows no quotes.
+        assert_eq!(quoted(Path::new("/home/ann/Bolt_2.8-x86_64.AppImage")).unwrap(), "/home/ann/Bolt_2.8-x86_64.AppImage");
         assert_eq!(first_of("bolttorrent %U").as_deref(), Some("bolttorrent"));
         assert!(quoted(Path::new("/a\nExec=x")).is_err());
     }
