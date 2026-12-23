@@ -50,17 +50,17 @@ Downloaded at run time, not part of the repository or the installer:
 | librqbit-tracker-comms 9.1.0 | Apache-2.0 | https://github.com/ikatson/rqbit |
 | librqbit-upnp 9.1.0 | Apache-2.0 | https://github.com/ikatson/rqbit |
 
-## Crates from crates.io (913)
+## Crates from crates.io (908)
 
 By licence expression (as each crate declares it):
 
 | Licence | Crates |
 | --- | --- |
-| MIT OR Apache-2.0 | 396 |
-| MIT | 215 |
+| MIT OR Apache-2.0 | 395 |
+| MIT | 214 |
 | Apache-2.0 OR MIT | 67 |
 | Apache-2.0 | 50 |
-| MIT/Apache-2.0 | 43 |
+| MIT/Apache-2.0 | 40 |
 | Unicode-3.0 | 22 |
 | Zlib OR Apache-2.0 OR MIT | 20 |
 | Unlicense OR MIT | 18 |
@@ -353,7 +353,6 @@ By licence expression (as each crate declares it):
 | futures-task | 0.3.34 | MIT OR Apache-2.0 | https://github.com/rust-lang/futures-rs |
 | futures-timer | 3.0.4 | MIT/Apache-2.0 | https://github.com/async-rs/futures-timer |
 | futures-util | 0.3.34 | MIT OR Apache-2.0 | https://github.com/rust-lang/futures-rs |
-| generic-array | 0.12.4 | MIT | https://github.com/fizyk20/generic-array.git |
 | generic-array | 0.14.7 | MIT | https://github.com/fizyk20/generic-array.git |
 | gethostname | 1.1.0 | Apache-2.0 | https://codeberg.org/swsnr/gethostname.rs.git |
 | getrandom | 0.2.17 | MIT OR Apache-2.0 | https://github.com/rust-random/getrandom |
@@ -550,17 +549,14 @@ By licence expression (as each crate declares it):
 | notify-types | 2.3.1 | MIT OR Apache-2.0 | https://github.com/notify-rs/notify.git |
 | ntapi | 0.4.3 | Apache-2.0 OR MIT | https://github.com/MSxDOS/ntapi |
 | nu-ansi-term | 0.50.3 | MIT | https://github.com/nushell/nu-ansi-term |
-| num | 0.2.1 | MIT/Apache-2.0 | https://github.com/rust-num/num |
 | num | 0.4.3 | MIT OR Apache-2.0 | https://github.com/rust-num/num |
 | num-bigint | 0.4.8 | MIT OR Apache-2.0 | https://github.com/rust-num/num-bigint |
 | num-bigint-dig | 0.9.1 | MIT/Apache-2.0 | https://github.com/dignifiedquire/num-bigint |
-| num-complex | 0.2.4 | MIT/Apache-2.0 | https://github.com/rust-num/num-complex |
 | num-complex | 0.4.6 | MIT OR Apache-2.0 | https://github.com/rust-num/num-complex |
 | num-conv | 0.2.2 | MIT OR Apache-2.0 | https://github.com/jhpratt/num-conv |
 | num-derive | 0.4.2 | MIT OR Apache-2.0 | https://github.com/rust-num/num-derive |
 | num-integer | 0.1.47 | MIT OR Apache-2.0 | https://github.com/rust-num/num-integer |
 | num-iter | 0.1.46 | MIT OR Apache-2.0 | https://github.com/rust-num/num-iter |
-| num-rational | 0.2.4 | MIT/Apache-2.0 | https://github.com/rust-num/num-rational |
 | num-rational | 0.4.2 | MIT OR Apache-2.0 | https://github.com/rust-num/num-rational |
 | num-traits | 0.2.19 | MIT OR Apache-2.0 | https://github.com/rust-num/num-traits |
 | num_cpus | 1.17.0 | MIT OR Apache-2.0 | https://github.com/seanmonstar/num_cpus |
@@ -765,7 +761,6 @@ By licence expression (as each crate declares it):
 | similar | 2.7.0 | Apache-2.0 | https://github.com/mitsuhiko/similar |
 | simplecss | 0.2.2 | Apache-2.0 OR MIT | https://github.com/linebender/simplecss |
 | siphasher | 1.0.4 | MIT OR Apache-2.0 | https://github.com/jedisct1/rust-siphash |
-| size_format | 1.0.2 | MIT OR Apache-2.0 | https://github.com/aticu/size_format |
 | skrifa | 0.40.0 | MIT OR Apache-2.0 | https://github.com/googlefonts/fontations |
 | skrifa | 0.44.0 | MIT OR Apache-2.0 | https://github.com/googlefonts/fontations |
 | slab | 0.4.12 | MIT | https://github.com/tokio-rs/slab |
@@ -1027,7 +1022,7 @@ Each licence text as the crates ship it, given once, followed by the crates that
 
 ### 1. Apache License
 
-Used by 361 crate(s), with their copyright lines:
+Used by 357 crate(s), with their copyright lines:
 
 - addr2line 0.27.1: copyright notice that is included in or attached to the work; copyright license to reproduce, prepare Derivative Works of,; (c) You must retain, in the Source form of any Derivative Works; Copyright [yyyy] [name of copyright owner]
 - aes 0.9.4: copyright notice that is included in or attached to the work; copyright license to reproduce, prepare Derivative Works of,; (c) You must retain, in the Source form of any Derivative Works; Copyright [yyyy] [name of copyright owner]
@@ -1212,16 +1207,13 @@ Used by 361 crate(s), with their copyright lines:
 - nonzero_ext 0.3.0: copyright notice that is included in or attached to the work; copyright license to reproduce, prepare Derivative Works of,; (c) You must retain, in the Source form of any Derivative Works; Copyright 2018 Andreas Fuchs
 - notify-types 2.3.1: copyright notice that is included in or attached to the work; copyright license to reproduce, prepare Derivative Works of,; (c) You must retain, in the Source form of any Derivative Works; Copyright 2023 Notify Contributors
 - ntapi 0.4.3: copyright notice that is included in or attached to the work; copyright license to reproduce, prepare Derivative Works of,; (c) You must retain, in the Source form of any Derivative Works; Copyright [yyyy] [name of copyright owner]
-- num 0.2.1: copyright notice that is included in or attached to the work; copyright license to reproduce, prepare Derivative Works of,; (c) You must retain, in the Source form of any Derivative Works; Copyright [yyyy] [name of copyright owner]
 - num 0.4.3: copyright notice that is included in or attached to the work; copyright license to reproduce, prepare Derivative Works of,; (c) You must retain, in the Source form of any Derivative Works; Copyright [yyyy] [name of copyright owner]
 - num-bigint 0.4.8: copyright notice that is included in or attached to the work; copyright license to reproduce, prepare Derivative Works of,; (c) You must retain, in the Source form of any Derivative Works; Copyright [yyyy] [name of copyright owner]
 - num-bigint-dig 0.9.1: copyright notice that is included in or attached to the work; copyright license to reproduce, prepare Derivative Works of,; (c) You must retain, in the Source form of any Derivative Works; Copyright [yyyy] [name of copyright owner]
-- num-complex 0.2.4: copyright notice that is included in or attached to the work; copyright license to reproduce, prepare Derivative Works of,; (c) You must retain, in the Source form of any Derivative Works; Copyright [yyyy] [name of copyright owner]
 - num-complex 0.4.6: copyright notice that is included in or attached to the work; copyright license to reproduce, prepare Derivative Works of,; (c) You must retain, in the Source form of any Derivative Works; Copyright [yyyy] [name of copyright owner]
 - num-derive 0.4.2: copyright notice that is included in or attached to the work; copyright license to reproduce, prepare Derivative Works of,; (c) You must retain, in the Source form of any Derivative Works; Copyright [yyyy] [name of copyright owner]
 - num-integer 0.1.47: copyright notice that is included in or attached to the work; copyright license to reproduce, prepare Derivative Works of,; (c) You must retain, in the Source form of any Derivative Works; Copyright [yyyy] [name of copyright owner]
 - num-iter 0.1.46: copyright notice that is included in or attached to the work; copyright license to reproduce, prepare Derivative Works of,; (c) You must retain, in the Source form of any Derivative Works; Copyright [yyyy] [name of copyright owner]
-- num-rational 0.2.4: copyright notice that is included in or attached to the work; copyright license to reproduce, prepare Derivative Works of,; (c) You must retain, in the Source form of any Derivative Works; Copyright [yyyy] [name of copyright owner]
 - num-rational 0.4.2: copyright notice that is included in or attached to the work; copyright license to reproduce, prepare Derivative Works of,; (c) You must retain, in the Source form of any Derivative Works; Copyright [yyyy] [name of copyright owner]
 - num-traits 0.2.19: copyright notice that is included in or attached to the work; copyright license to reproduce, prepare Derivative Works of,; (c) You must retain, in the Source form of any Derivative Works; Copyright [yyyy] [name of copyright owner]
 - num_cpus 1.17.0: copyright notice that is included in or attached to the work; copyright license to reproduce, prepare Derivative Works of,; (c) You must retain, in the Source form of any Derivative Works; Copyright [yyyy] [name of copyright owner]
@@ -1289,7 +1281,6 @@ Used by 361 crate(s), with their copyright lines:
 - similar 2.7.0: copyright notice that is included in or attached to the work; copyright license to reproduce, prepare Derivative Works of,; (c) You must retain, in the Source form of any Derivative Works; Copyright [yyyy] [name of copyright owner]
 - simplecss 0.2.2: copyright notice that is included in or attached to the work; copyright license to reproduce, prepare Derivative Works of,; (c) You must retain, in the Source form of any Derivative Works; Copyright [yyyy] [name of copyright owner]
 - siphasher 1.0.4: copyright notice that is included in or attached to the work; copyright license to reproduce, prepare Derivative Works of,; (c) You must retain, in the Source form of any Derivative Works; Copyright [yyyy] [name of copyright owner]
-- size_format 1.0.2: copyright notice that is included in or attached to the work; copyright license to reproduce, prepare Derivative Works of,; (c) You must retain, in the Source form of any Derivative Works; Copyright [yyyy] [name of copyright owner]
 - smallvec 1.16.4: copyright notice that is included in or attached to the work; copyright license to reproduce, prepare Derivative Works of,; (c) You must retain, in the Source form of any Derivative Works; Copyright [yyyy] [name of copyright owner]
 - smol 2.0.2: copyright notice that is included in or attached to the work; copyright license to reproduce, prepare Derivative Works of,; (c) You must retain, in the Source form of any Derivative Works; Copyright [yyyy] [name of copyright owner]
 - smol_str 0.3.7: copyright notice that is included in or attached to the work; copyright license to reproduce, prepare Derivative Works of,; (c) You must retain, in the Source form of any Derivative Works; Copyright [yyyy] [name of copyright owner]
@@ -1593,7 +1584,7 @@ limitations under the License.
 
 ### 2. Permission is hereby granted, free of charge, to any
 
-Used by 473 crate(s), with their copyright lines:
+Used by 470 crate(s), with their copyright lines:
 
 - addr2line 0.27.1: Copyright (c) 2016-2018 The gimli Developers
 - adler2 2.0.1
@@ -1825,17 +1816,14 @@ Used by 473 crate(s), with their copyright lines:
 - nohash-hasher 0.2.0: Copyright 2018 Parity Technologies (UK) Ltd.
 - nom 8.0.0: Copyright (c) 2014-2019 Geoffroy Couprie
 - notify-types 2.3.1: Copyright (c) 2023 Notify Contributors
-- num 0.2.1: Copyright (c) 2014 The Rust Project Developers
 - num 0.4.3: Copyright (c) 2014 The Rust Project Developers
 - num-bigint 0.4.8: Copyright (c) 2014 The Rust Project Developers
 - num-bigint-dig 0.9.1: Copyright (c) 2014 The Rust Project Developers
-- num-complex 0.2.4: Copyright (c) 2014 The Rust Project Developers
 - num-complex 0.4.6: Copyright (c) 2014 The Rust Project Developers
 - num-conv 0.2.2: Copyright (c) Jacob Pratt
 - num-derive 0.4.2: Copyright (c) 2014 The Rust Project Developers
 - num-integer 0.1.47: Copyright (c) 2014 The Rust Project Developers
 - num-iter 0.1.46: Copyright (c) 2014 The Rust Project Developers
-- num-rational 0.2.4: Copyright (c) 2014 The Rust Project Developers
 - num-rational 0.4.2: Copyright (c) 2014 The Rust Project Developers
 - num-traits 0.2.19: Copyright (c) 2014 The Rust Project Developers
 - num_cpus 1.17.0: Copyright (c) 2015-2025 Sean McArthur
@@ -2354,7 +2342,7 @@ You may use this code under the terms of either license.
 
 ### 6. The MIT License (MIT)
 
-Used by 77 crate(s), with their copyright lines:
+Used by 75 crate(s), with their copyright lines:
 
 - aho-corasick 1.1.5: Copyright (c) 2015 Andrew Gallant
 - arraydeque 0.5.1: Copyright (c) 2018 Andy Lok <andylokandy@hotmail.com>
@@ -2384,7 +2372,6 @@ Used by 77 crate(s), with their copyright lines:
 - fontdb 0.24.0: Copyright (c) 2020 Yevhenii Reizner
 - freetype-sys 0.20.1: Copyright (c) 2014 PistonDevelopers
 - futures-concurrency 7.7.1: Copyright (c) 2020 Yoshua Wuyts
-- generic-array 0.12.4: Copyright (c) 2015 Bartłomiej Kamiński
 - generic-array 0.14.7: Copyright (c) 2015 Bartłomiej Kamiński
 - gif 0.14.2: Copyright (c) 2015 nwin
 - globset 0.4.22: Copyright (c) 2015 Andrew Gallant
@@ -2416,7 +2403,6 @@ Used by 77 crate(s), with their copyright lines:
 - shellexpand 3.1.2: Copyright (c) 2016 Vladimir Matveev
 - shlex 2.0.1: Copyright (c) 2015 Nicholas Allegra (comex).
 - simplecss 0.2.2: Copyright (c) 2018 Reizner Evgeniy
-- size_format 1.0.2: Copyright (c) 2018 aticu
 - spin 0.10.1: Copyright (c) 2014 Mathijs van de Nes
 - spin 0.9.9: Copyright (c) 2014 Mathijs van de Nes
 - strsim 0.11.1: Copyright (c) 2015 Danny Guo; Copyright (c) 2016 Titus Wormer <tituswormer@gmail.com>; Copyright (c) 2018 Akash Kurdekar
