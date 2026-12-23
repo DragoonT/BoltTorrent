@@ -127,242 +127,13 @@ impl Shared {
                 .map_or(0, |s| s.stats_snapshot().counters.incoming),
             up_since_unix: intake_up_since_unix,
         };
-        let running: HashMap<String, u64> = {
-            let now = Instant::now();
-            let telemetry = self.telemetry.lock();
-            let secs = |(hash, obs): (&String, &Observation)| (hash.clone(), obs.running_secs(now));
-            telemetry.observed.iter().map(secs).collect()
-        };
-        // Moving with how far it is, or only waiting for its turn.
-        let moves: HashMap<String, Option<f32>> = {
-            let moving = self.moving.lock();
-            let shares = self.move_shares.lock();
-            let of = |(hash, share): (&String, &Arc<moves::MoveShare>)| {
-                let fraction = moving.contains_key(hash).then(|| share.fraction());
-                (hash.clone(), fraction)
-            };
-            shares.iter().map(of).collect()
-        };
-        let metadata = self.metadata.lock().clone();
-        let errors = self.seed_errors.lock().clone();
-        let verifying = self.verifying.lock().clone();
-        let unloaded = self.unloaded();
-        let asked = self.asked.all();
+        let at = self.lists(now, at_unix, settings);
         let mut rows = Vec::with_capacity(seeds.len());
         let mut total_up_speed_bps = 0u64;
         let mut total_down_speed_bps = 0u64;
         let mut tab_speeds = [(0u64, 0u64); 2];
         for seed in &seeds {
-            let session = sessions.get(seed.kind);
-            let pause_state = match seed.pause_reason {
-                Some(PauseReason::Manual | PauseReason::DiskGuard | PauseReason::Session) => {
-                    Some(SeedState::Paused)
-                }
-                Some(PauseReason::Queue) => Some(SeedState::Queued),
-                Some(PauseReason::Ratio) => Some(SeedState::Done),
-                None => None,
-            };
-            let selected_bytes = selected_seed_bytes(seed, &metadata);
-            let limits = crate::share::resolve(seed, &settings);
-            let mut row = TorrentRow {
-                info_hash: seed.info_hash.clone(),
-                name: seed.shown_name().to_owned(),
-                original_name: seed.name.clone(),
-                display_name: seed.display_name.clone(),
-                up_limit_kib: seed.up_limit_kib,
-                down_limit_kib: seed.down_limit_kib,
-                peer_limit: seed.peer_limit,
-                seed_time_limit_mins: limits.seed_time_mins,
-                seeding_secs: seed.seeding_secs,
-                forced: seed.forced,
-                asked: asked.get(&seed.info_hash).map(|(_, what)| *what),
-                category: seed.category.clone(),
-                tags: seed.tags.clone(),
-                kind: seed.kind,
-                state: match seed.kind {
-                    Kind::Air => pause_state.clone().unwrap_or(SeedState::WaitingAdapter),
-                    // Its session runs and takes the list in steps: this one's turn comes.
-                    Kind::Intake if unloaded.contains(&seed.info_hash) => {
-                        load::unloaded_state(seed)
-                    }
-                    Kind::Intake => pause_state.clone().unwrap_or(SeedState::WaitingNetwork),
-                },
-                total_bytes: seed.total_bytes,
-                selected_bytes,
-                progress_bytes: if seed.finished_unix.is_some() {
-                    selected_bytes
-                } else {
-                    0
-                },
-                uploaded_bytes: seed.uploaded_total,
-                downloaded_bytes: seed.downloaded_total,
-                added_unix: seed.added_unix,
-                folder: seed.folder.clone(),
-                root: match metadata.get(&seed.info_hash) {
-                    Some(meta) => seed.root_name(meta.multi_file),
-                    // Its files are not read yet: a record that keeps its root says it, and an
-                    // older one has its own folder when that is named like the torrent.
-                    None if seed.root.is_some() => seed.root_name(true),
-                    None => seed
-                        .folder
-                        .file_name()
-                        .filter(|n| n.to_string_lossy().eq_ignore_ascii_case(&seed.name)),
-                }
-                .map(|n| n.to_string_lossy().into_owned()),
-                finished: seed.finished_unix.is_some(),
-                finished_unix: seed.finished_unix,
-                first_copy_unix: seed.first_copy_unix,
-                copy_marks: seed.copy_marks.clone(),
-                up_hours: seed.up_hours.aligned(at_unix).to_vec(),
-                ratio_limit: limits.ratio,
-                pause_reason: seed.pause_reason,
-                paused_with_all: seed.paused_with_all,
-                super_seeding: seed.super_seeding,
-                web_seeds: match (&seed.web_seeds, &seed.http_seeds) {
-                    (Some(web), Some(http)) => {
-                        u32::try_from(web.len() + http.len()).unwrap_or(u32::MAX)
-                    }
-                    _ => metadata
-                        .get(&seed.info_hash)
-                        .map_or(0, |meta| meta.web_seeds),
-                },
-                sequential: seed.sequential,
-                first_last_pieces: seed.first_last_pieces,
-                final_folder: seed.final_folder.clone(),
-                apart_folder: seed.split.as_ref().map(|s| s.folder.clone()),
-                note: self.file_move_note(&seed.info_hash).map(|note| sanitize(&note)),
-                share: seed.share_limits(),
-                inactive_limit_mins: limits.inactive_mins,
-                idle_secs: seed.share.idle_secs,
-                stalled_secs: seed.stalled_secs,
-                share_action: limits.action,
-                share_from: limits.from,
-                limits_hit: if seed.finished_unix.is_some() {
-                    crate::share::Given::of(seed, selected_bytes).hits(&limits)
-                } else {
-                    Default::default()
-                },
-                auto_tmm: seed.auto_tmm,
-                folder_by_hand: seed.folder_by_hand,
-                found_part: seed.found_part.clone(),
-                info_hash_v2: metadata
-                    .get(&seed.info_hash)
-                    .and_then(|meta| meta.info_hash_v2.clone()),
-                private: metadata.get(&seed.info_hash).is_some_and(|meta| meta.private),
-                ..TorrentRow::default()
-            };
-            if let Some(handle) = torrent_handle(session, &seed.info_hash) {
-                let stats = handle.stats();
-                row.running_secs = running.get(&seed.info_hash).copied().unwrap_or(0);
-                let rest = rest::row(&stats);
-                row.rest = rest.as_ref().map(|(row, _)| *row);
-                row.state = match stats.state {
-                    TorrentStatsState::Error => SeedState::Error,
-                    state => pause_state.unwrap_or_else(|| match state {
-                        // Not paused by anyone: it waits for one of the few checks at once.
-                        TorrentStatsState::Initializing { paused: true } => SeedState::CheckWaiting,
-                        TorrentStatsState::Paused => SeedState::Paused,
-                        TorrentStatsState::Initializing { paused: false } => SeedState::Checking {
-                            fraction: if stats.total_bytes == 0 {
-                                0.0
-                            } else {
-                                (stats.progress_bytes as f32 / stats.total_bytes as f32).min(1.0)
-                            },
-                        },
-                        TorrentStatsState::Live if stats.finished => SeedState::Seeding,
-                        TorrentStatsState::Live => {
-                            rest.map_or(SeedState::Downloading, |(_, state)| state)
-                        }
-                        TorrentStatsState::Error => SeedState::Error,
-                    }),
-                };
-                if matches!(
-                    stats.state,
-                    TorrentStatsState::Live | TorrentStatsState::Paused
-                ) {
-                    row.finished = stats.finished;
-                    row.progress_bytes = match &seed.only_files {
-                        Some(files) => files
-                            .iter()
-                            .filter_map(|&i| stats.file_progress.get(i))
-                            .sum(),
-                        None => stats.file_progress.iter().sum::<u64>().min(selected_bytes),
-                    };
-                }
-                row.error = stats.error.as_deref().map(sanitize);
-                // Issue #9: the file the check reads now. One paused midway keeps its row (the
-                // window says the check stopped); one paused before it read anything has none.
-                let paused = checking::held(stats.state, seed.pause_reason.is_some());
-                let meta = metadata.get(&seed.info_hash);
-                let files = meta.map(|m| &m.files[..]).unwrap_or_default();
-                row.check = stats
-                    .check
-                    .as_ref()
-                    .filter(|c| checking::shows_check(c, paused))
-                    .map(|c| checking::check_row(c, files))
-                    .or_else(|| rest::check_row(&stats, files));
-                // By its own name, not the one of what is kept of it (issue #34).
-                if let Some(file) = row.check.as_mut().and_then(|c| c.file.as_mut())
-                    && let Some(gone) = meta.and_then(|m| m.deleted.get(&file.index))
-                {
-                    file.path.clone_from(&gone.path);
-                }
-                if let Some(live) = &stats.live {
-                    row.up_speed_bps = live.upload_speed.as_bytes();
-                    row.down_speed_bps = live.download_speed.as_bytes();
-                    row.eta_secs = live.time_remaining.as_ref().map(|eta| eta.as_secs());
-                    row.peers_connected = live.snapshot.peer_stats.live;
-                    if !seed.paused {
-                        row.peers = snapshot_peers(&handle, previous, samples);
-                    }
-                    if let Some(l) = handle.live() {
-                        let copies = l.piece_availability();
-                        row.availability = crate::peer_facts::distributed_copies(&copies);
-                        row.lone_pieces = handle.pieces_without_a_source(&copies).ok();
-                    }
-                }
-                for t in handle.tracker_statuses() {
-                    row.trackers.push(TrackerRow {
-                        host: host_of(&t.url),
-                        seeders: t.seeders,
-                        leechers: t.leechers,
-                        last_ok_secs: t
-                            .last_ok
-                            .and_then(|ok| now.duration_since(ok).ok())
-                            .map(|d| d.as_secs()),
-                        next_announce_secs: next_announce_secs(&t, now),
-                        error: t.error.as_deref().map(sanitize),
-                        contacted: t.last_attempt.is_some(),
-                        updating: t.request.strong_count() > 0,
-                        warning: t.warning.as_deref().map(sanitize),
-                    });
-                }
-                row.seeders = row.trackers.iter().filter_map(|t| t.seeders).max();
-                row.leechers = row.trackers.iter().filter_map(|t| t.leechers).max();
-            }
-            match moves.get(&seed.info_hash) {
-                Some(&Some(fraction)) => row.state = SeedState::Moving { fraction },
-                waits => row.move_waits = waits.is_some(),
-            }
-            // Its files are checked in a folder pointed at by hand (`relocate.rs`), out of its
-            // session: the check's own state.
-            if let Some(job) = verifying.get(&seed.info_hash) {
-                row.state = SeedState::Checking {
-                    fraction: job.fraction(),
-                };
-                row.check = Some(checking::check_row(&job.check.stats(), &job.files));
-                row.error = None;
-            }
-            row.file_check = self.file_checks.row(&seed.info_hash);
-            if let Some(error) = errors.get(&seed.info_hash)
-                && (seed.kind == Kind::Air || session.is_some())
-            {
-                row.state = SeedState::Error;
-                row.error = Some(error.clone());
-            }
-            if seed.kind == Kind::Intake && !row.finished {
-                row.queue_pos = Some(seed.queue_pos);
-            }
+            let row = self.row(seed, sessions.get(seed.kind), &at, previous, samples);
             total_up_speed_bps = total_up_speed_bps.saturating_add(row.up_speed_bps);
             total_down_speed_bps = total_down_speed_bps.saturating_add(row.down_speed_bps);
             let (up, down) = &mut tab_speeds[usize::from(seed.kind == Kind::Intake)];
@@ -379,30 +150,7 @@ impl Shared {
             tab_speeds[1].1 = tab_speeds[1].1.saturating_add(row.down_speed_bps);
         }
         let [air, intake] = tab_speeds.map(|(up, down)| up.max(down));
-        if air.max(intake) > 0 {
-            let local = chrono::DateTime::<chrono::Local>::from(now);
-            let mut store = self.store.lock();
-            let day = store
-                .daily
-                .entry(local.format("%Y-%m-%d").to_string())
-                .or_default();
-            let bytes_per_sec = air.max(intake);
-            if day
-                .peak
-                .is_none_or(|peak| bytes_per_sec > peak.bytes_per_sec)
-            {
-                day.peak = Some(DayPeak {
-                    bytes_per_sec,
-                    at_unix: local.timestamp().max(0) as u64,
-                    kind: if air >= intake {
-                        Kind::Air
-                    } else {
-                        Kind::Intake
-                    },
-                });
-            }
-            store.trim_daily();
-        }
+        self.note_peak(now, air, intake);
         // Of the torrents: a file from a link needs no loading and no check.
         let startup = self.startup(&intake_link, &rows);
         rows.extend(directs);
@@ -417,7 +165,7 @@ impl Shared {
             total_down_speed_bps,
             updated: now,
             notice: self.notice.lock().clone(),
-            settings,
+            settings: at.settings,
             events_rev,
             sample: telemetry.sample(),
             blocklist_count: self
@@ -428,6 +176,330 @@ impl Shared {
             startup,
         }
     }
+
+    fn lists(&self, now: SystemTime, at_unix: u64, settings: EngineSettings) -> Lists {
+        let running: HashMap<String, u64> = {
+            let now = Instant::now();
+            let telemetry = self.telemetry.lock();
+            let secs = |(hash, obs): (&String, &Observation)| (hash.clone(), obs.running_secs(now));
+            telemetry.observed.iter().map(secs).collect()
+        };
+        // Moving with how far it is, or only waiting for its turn.
+        let moves: HashMap<String, Option<f32>> = {
+            let moving = self.moving.lock();
+            let shares = self.move_shares.lock();
+            let of = |(hash, share): (&String, &Arc<moves::MoveShare>)| {
+                let fraction = moving.contains_key(hash).then(|| share.fraction());
+                (hash.clone(), fraction)
+            };
+            shares.iter().map(of).collect()
+        };
+        // One after another, never in the literal below: a guard there lives to its end, and
+        // these locks are not held together.
+        let metadata = self.metadata.lock().clone();
+        let errors = self.seed_errors.lock().clone();
+        let verifying = self.verifying.lock().clone();
+        let unloaded = self.unloaded();
+        let asked = self.asked.all();
+        Lists {
+            now,
+            at_unix,
+            settings,
+            metadata,
+            errors,
+            verifying,
+            unloaded,
+            asked,
+            running,
+            moves,
+        }
+    }
+
+    fn row(
+        &self,
+        seed: &Seed,
+        session: Option<&Arc<Session>>,
+        at: &Lists,
+        previous: &PeerUploadSamples,
+        samples: &mut PeerUploadSamples,
+    ) -> TorrentRow {
+        let mut row = self.row_of_record(seed, at);
+        if let Some(handle) = torrent_handle(session, &seed.info_hash) {
+            row_in_session(&mut row, seed, &handle, at, previous, samples);
+        }
+        match at.moves.get(&seed.info_hash) {
+            Some(&Some(fraction)) => row.state = SeedState::Moving { fraction },
+            waits => row.move_waits = waits.is_some(),
+        }
+        // Its files are checked in a folder pointed at by hand (`relocate.rs`), out of its
+        // session: the check's own state.
+        if let Some(job) = at.verifying.get(&seed.info_hash) {
+            row.state = SeedState::Checking {
+                fraction: job.fraction(),
+            };
+            row.check = Some(checking::check_row(&job.check.stats(), &job.files));
+            row.error = None;
+        }
+        row.file_check = self.file_checks.row(&seed.info_hash);
+        if let Some(error) = at.errors.get(&seed.info_hash)
+            && (seed.kind == Kind::Air || session.is_some())
+        {
+            row.state = SeedState::Error;
+            row.error = Some(error.clone());
+        }
+        if seed.kind == Kind::Intake && !row.finished {
+            row.queue_pos = Some(seed.queue_pos);
+        }
+        row
+    }
+
+    /// What the list itself says of a torrent.
+    fn row_of_record(&self, seed: &Seed, at: &Lists) -> TorrentRow {
+        let stopped = stopped_state(seed);
+        let selected_bytes = selected_seed_bytes(seed, &at.metadata);
+        let limits = crate::share::resolve(seed, &at.settings);
+        TorrentRow {
+            info_hash: seed.info_hash.clone(),
+            name: seed.shown_name().to_owned(),
+            original_name: seed.name.clone(),
+            display_name: seed.display_name.clone(),
+            up_limit_kib: seed.up_limit_kib,
+            down_limit_kib: seed.down_limit_kib,
+            peer_limit: seed.peer_limit,
+            seed_time_limit_mins: limits.seed_time_mins,
+            seeding_secs: seed.seeding_secs,
+            forced: seed.forced,
+            asked: at.asked.get(&seed.info_hash).map(|(_, what)| *what),
+            category: seed.category.clone(),
+            tags: seed.tags.clone(),
+            kind: seed.kind,
+            state: match seed.kind {
+                Kind::Air => stopped.unwrap_or(SeedState::WaitingAdapter),
+                // Its session runs and takes the list in steps: this one's turn comes.
+                Kind::Intake if at.unloaded.contains(&seed.info_hash) => {
+                    load::unloaded_state(seed)
+                }
+                Kind::Intake => stopped.unwrap_or(SeedState::WaitingNetwork),
+            },
+            total_bytes: seed.total_bytes,
+            selected_bytes,
+            progress_bytes: if seed.finished_unix.is_some() {
+                selected_bytes
+            } else {
+                0
+            },
+            uploaded_bytes: seed.uploaded_total,
+            downloaded_bytes: seed.downloaded_total,
+            added_unix: seed.added_unix,
+            folder: seed.folder.clone(),
+            root: match at.metadata.get(&seed.info_hash) {
+                Some(meta) => seed.root_name(meta.multi_file),
+                // Its files are not read yet: a record that keeps its root says it, and an
+                // older one has its own folder when that is named like the torrent.
+                None if seed.root.is_some() => seed.root_name(true),
+                None => seed
+                    .folder
+                    .file_name()
+                    .filter(|n| n.to_string_lossy().eq_ignore_ascii_case(&seed.name)),
+            }
+            .map(|n| n.to_string_lossy().into_owned()),
+            finished: seed.finished_unix.is_some(),
+            finished_unix: seed.finished_unix,
+            first_copy_unix: seed.first_copy_unix,
+            copy_marks: seed.copy_marks.clone(),
+            up_hours: seed.up_hours.aligned(at.at_unix).to_vec(),
+            ratio_limit: limits.ratio,
+            pause_reason: seed.pause_reason,
+            paused_with_all: seed.paused_with_all,
+            super_seeding: seed.super_seeding,
+            web_seeds: match (&seed.web_seeds, &seed.http_seeds) {
+                (Some(web), Some(http)) => {
+                    u32::try_from(web.len() + http.len()).unwrap_or(u32::MAX)
+                }
+                _ => at.metadata.get(&seed.info_hash).map_or(0, |meta| meta.web_seeds),
+            },
+            sequential: seed.sequential,
+            first_last_pieces: seed.first_last_pieces,
+            final_folder: seed.final_folder.clone(),
+            apart_folder: seed.split.as_ref().map(|s| s.folder.clone()),
+            note: self.file_move_note(&seed.info_hash).map(|note| sanitize(&note)),
+            share: seed.share_limits(),
+            inactive_limit_mins: limits.inactive_mins,
+            idle_secs: seed.share.idle_secs,
+            stalled_secs: seed.stalled_secs,
+            share_action: limits.action,
+            share_from: limits.from,
+            limits_hit: if seed.finished_unix.is_some() {
+                crate::share::Given::of(seed, selected_bytes).hits(&limits)
+            } else {
+                Default::default()
+            },
+            auto_tmm: seed.auto_tmm,
+            folder_by_hand: seed.folder_by_hand,
+            found_part: seed.found_part.clone(),
+            info_hash_v2: at
+                .metadata
+                .get(&seed.info_hash)
+                .and_then(|meta| meta.info_hash_v2.clone()),
+            private: at.metadata.get(&seed.info_hash).is_some_and(|meta| meta.private),
+            ..TorrentRow::default()
+        }
+    }
+
+    /// The most a network moved in a second of this day.
+    fn note_peak(&self, now: SystemTime, air: u64, intake: u64) {
+        if air.max(intake) == 0 {
+            return;
+        }
+        let local = chrono::DateTime::<chrono::Local>::from(now);
+        let mut store = self.store.lock();
+        let day = store
+            .daily
+            .entry(local.format("%Y-%m-%d").to_string())
+            .or_default();
+        let bytes_per_sec = air.max(intake);
+        if day
+            .peak
+            .is_none_or(|peak| bytes_per_sec > peak.bytes_per_sec)
+        {
+            day.peak = Some(DayPeak {
+                bytes_per_sec,
+                at_unix: local.timestamp().max(0) as u64,
+                kind: if air >= intake {
+                    Kind::Air
+                } else {
+                    Kind::Intake
+                },
+            });
+        }
+        store.trim_daily();
+    }
+}
+
+/// The engine's lists at one moment, for the rows of a snapshot.
+struct Lists {
+    now: SystemTime,
+    at_unix: u64,
+    settings: EngineSettings,
+    metadata: HashMap<String, Arc<Metainfo>>,
+    errors: HashMap<String, String>,
+    verifying: HashMap<String, Arc<relocate::Verifying>>,
+    unloaded: HashSet<String>,
+    asked: HashMap<String, (u64, Asked)>,
+    /// How long each has been running, seconds.
+    running: HashMap<String, u64>,
+    /// Moving with how far it is, or only waiting for its turn.
+    moves: HashMap<String, Option<f32>>,
+}
+
+/// The state of a torrent that somebody or something stopped.
+fn stopped_state(seed: &Seed) -> Option<SeedState> {
+    match seed.pause_reason {
+        Some(PauseReason::Manual | PauseReason::DiskGuard | PauseReason::Session) => {
+            Some(SeedState::Paused)
+        }
+        Some(PauseReason::Queue) => Some(SeedState::Queued),
+        Some(PauseReason::Ratio) => Some(SeedState::Done),
+        None => None,
+    }
+}
+
+/// What the session of a torrent adds to its row.
+fn row_in_session(
+    row: &mut TorrentRow,
+    seed: &Seed,
+    handle: &ManagedTorrent,
+    at: &Lists,
+    previous: &PeerUploadSamples,
+    samples: &mut PeerUploadSamples,
+) {
+    let stats = handle.stats();
+    row.running_secs = at.running.get(&seed.info_hash).copied().unwrap_or(0);
+    let rest = rest::row(&stats);
+    row.rest = rest.as_ref().map(|(row, _)| *row);
+    row.state = match stats.state {
+        TorrentStatsState::Error => SeedState::Error,
+        state => stopped_state(seed).unwrap_or_else(|| match state {
+            // Not paused by anyone: it waits for one of the few checks at once.
+            TorrentStatsState::Initializing { paused: true } => SeedState::CheckWaiting,
+            TorrentStatsState::Paused => SeedState::Paused,
+            TorrentStatsState::Initializing { paused: false } => SeedState::Checking {
+                fraction: if stats.total_bytes == 0 {
+                    0.0
+                } else {
+                    (stats.progress_bytes as f32 / stats.total_bytes as f32).min(1.0)
+                },
+            },
+            TorrentStatsState::Live if stats.finished => SeedState::Seeding,
+            TorrentStatsState::Live => {
+                rest.map_or(SeedState::Downloading, |(_, state)| state)
+            }
+            TorrentStatsState::Error => SeedState::Error,
+        }),
+    };
+    if matches!(
+        stats.state,
+        TorrentStatsState::Live | TorrentStatsState::Paused
+    ) {
+        row.finished = stats.finished;
+        row.progress_bytes = match &seed.only_files {
+            Some(files) => files
+                .iter()
+                .filter_map(|&i| stats.file_progress.get(i))
+                .sum(),
+            None => stats.file_progress.iter().sum::<u64>().min(row.selected_bytes),
+        };
+    }
+    row.error = stats.error.as_deref().map(sanitize);
+    // Issue #9: the file the check reads now. One paused midway keeps its row (the
+    // window says the check stopped); one paused before it read anything has none.
+    let paused = checking::held(stats.state, seed.pause_reason.is_some());
+    let meta = at.metadata.get(&seed.info_hash);
+    let files = meta.map(|m| &m.files[..]).unwrap_or_default();
+    row.check = stats
+        .check
+        .as_ref()
+        .filter(|c| checking::shows_check(c, paused))
+        .map(|c| checking::check_row(c, files))
+        .or_else(|| rest::check_row(&stats, files));
+    // By its own name, not the one of what is kept of it (issue #34).
+    if let Some(file) = row.check.as_mut().and_then(|c| c.file.as_mut())
+        && let Some(gone) = meta.and_then(|m| m.deleted.get(&file.index))
+    {
+        file.path.clone_from(&gone.path);
+    }
+    if let Some(live) = &stats.live {
+        row.up_speed_bps = live.upload_speed.as_bytes();
+        row.down_speed_bps = live.download_speed.as_bytes();
+        row.eta_secs = live.time_remaining.as_ref().map(|eta| eta.as_secs());
+        row.peers_connected = live.snapshot.peer_stats.live;
+        if !seed.paused {
+            row.peers = snapshot_peers(&handle, previous, samples);
+        }
+        if let Some(l) = handle.live() {
+            let copies = l.piece_availability();
+            row.availability = crate::peer_facts::distributed_copies(&copies);
+            row.lone_pieces = handle.pieces_without_a_source(&copies).ok();
+        }
+    }
+    for t in handle.tracker_statuses() {
+        row.trackers.push(TrackerRow {
+            host: host_of(&t.url),
+            seeders: t.seeders,
+            leechers: t.leechers,
+            last_ok_secs: t
+                .last_ok
+                .and_then(|ok| at.now.duration_since(ok).ok())
+                .map(|d| d.as_secs()),
+            next_announce_secs: next_announce_secs(&t, at.now),
+            error: t.error.as_deref().map(sanitize),
+            contacted: t.last_attempt.is_some(),
+            updating: t.request.strong_count() > 0,
+            warning: t.warning.as_deref().map(sanitize),
+        });
+    }
+    row.seeders = row.trackers.iter().filter_map(|t| t.seeders).max();
+    row.leechers = row.trackers.iter().filter_map(|t| t.leechers).max();
 }
 
 pub(super) fn next_announce_secs(tracker: &TrackerStatus, now: SystemTime) -> Option<u64> {
