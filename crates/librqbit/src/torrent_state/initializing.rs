@@ -319,38 +319,6 @@ impl TorrentStateInitializing {
         Some(have)
     }
 
-    /// Issue #54: the border pieces whose bytes are on the disk again, read. Those that match are
-    /// here.
-    async fn read_borders_back(&self, have: &mut dyn BitV, pieces: &[u32]) {
-        let found = self
-            .shared
-            .spawner
-            .block_in_place_with_semaphore(|| {
-                let ops = FileOps::new(&self.metadata.info, &self.files, &self.metadata.file_infos);
-                let is_whole = |p: &&u32| {
-                    let piece = self.metadata.lengths().validate_piece_index(**p);
-                    piece.is_some_and(|p| matches!(ops.check_piece(p), Ok(true)))
-                };
-                pieces.iter().filter(is_whole).copied().collect::<Vec<u32>>()
-            })
-            .await;
-        info!(
-            id = ?self.shared.id,
-            info_hash = ?self.shared.info_hash,
-            read = pieces.len(),
-            whole = found.len(),
-            "parts of files left out are on the disk again"
-        );
-        for piece in &found {
-            have.as_slice_mut().set(*piece as usize, true);
-        }
-        if !found.is_empty()
-            && let Err(e) = have.flush(true)
-        {
-            warn!(id=?self.shared.id, info_hash = ?self.shared.info_hash, "error flushing bitfield: {e:#}");
-        }
-    }
-
     /// The usual way for a saved bitfield that is not taken as it is: a sample of its pieces, or
     /// none of it when it was made by hand (issue #29) or does not fit the files on disk
     /// (`misfit`: a sample could miss the pieces of a file cut short), then the full check.
@@ -655,7 +623,7 @@ impl TorrentStateInitializing {
         );
 
         // Issue #54: those that are missing and that no chosen file lacks anything of are no reason
-        // to start before the check.
+        // to start before the check, nor are those that may be here (issue #62).
         let wanted_first = {
             let none = no_pieces(lengths);
             let have = have_pieces.as_ref().map_or(none.as_bitslice(), |hp| hp.as_slice());
@@ -665,6 +633,9 @@ impl TorrentStateInitializing {
                     if left_out.covers_chosen(piece, &files) {
                         wanted.set(piece as usize, false);
                     }
+                }
+                for piece in left_out.maybe_here(have).difference(&borders.read) {
+                    wanted.set(*piece as usize, false);
                 }
             }
             wanted
@@ -820,19 +791,6 @@ impl TorrentStateInitializing {
             have_pieces.flush_data_first(flusher);
         }
 
-        let back = left_out.back(&borders, have_pieces.as_slice());
-        if unread.is_none() && !read_all && !back.is_empty() {
-            if without_slot && _slot.is_none() {
-                let slots = session.concurrent_initialize_semaphore.clone();
-                _slot = Some(
-                    slots
-                        .acquire_owned()
-                        .await
-                        .context("bug: concurrent init semaphore was closed")?,
-                );
-            }
-            self.read_borders_back(&mut *have_pieces, &back).await;
-        }
         // Every file was read: what was claimed of them before counts for nothing. Else it stands, and
         // the sums may know of more (the files were found in another folder, say).
         let mut vouched = if read_all {
@@ -847,6 +805,11 @@ impl TorrentStateInitializing {
             lacking.retain(|piece, _| !vouched.contains_key(piece));
             let (sure, wrong) = self.by_sums(&borders.sums, &lacking).await;
             vouched.extend(left_out.still_vouched(&sure, have_pieces.as_slice()));
+            if std::mem::take(&mut borders.by_hand) {
+                // What is known better than by somebody's word.
+                let (_, wrong) = self.by_sums(&borders.sums, &vouched).await;
+                vouched.retain(|piece, _| !wrong.contains_key(piece));
+            }
             if read_all {
                 let now = left_out.unproven(have_pieces.as_slice(), &sure, &wrong);
                 said_unproven = u32::try_from(now.len()).unwrap_or(u32::MAX);
@@ -859,6 +822,17 @@ impl TorrentStateInitializing {
         unproven.retain(|piece, _| !vouched.contains_key(piece));
         borders.lacking.clone_from(&vouched);
         borders.unproven.clone_from(&unproven);
+        // Issue #62: a piece the map does not have may be on the disk all the same. It is read before
+        // anybody is asked for it, once (`live/border_reads.rs`).
+        let mut maybe_here = left_out.maybe_here(have_pieces.as_slice());
+        if read_all {
+            borders.read = std::mem::take(&mut maybe_here);
+        } else {
+            borders.read.retain(|p| maybe_here.contains(p));
+            maybe_here.retain(|p| {
+                !borders.read.contains(p) && !unread.as_ref().is_some_and(|u| u.has(*p as usize))
+            });
+        }
         if borders != saved_borders {
             self.save_borders(&*bitv_factory, &borders).await;
         }
@@ -887,6 +861,7 @@ impl TorrentStateInitializing {
         }
         chunk_tracker.set_borders(vouched, &self.metadata.file_infos, |i| left_out.is_chosen(i));
         chunk_tracker.set_unproven(unproven);
+        chunk_tracker.read_borders_first(maybe_here, borders.read);
         chunk_tracker.set_part_sums(borders.sums);
         // Worth a word only when nothing else is missing: an unfinished download lacks such pieces
         // like any other.

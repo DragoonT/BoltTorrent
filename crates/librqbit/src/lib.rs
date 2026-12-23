@@ -71,6 +71,7 @@ mod peer_sources;
 pub mod peer_book;
 pub mod peer_rules;
 mod piece_tracker;
+mod quiet_reads;
 mod read_buf;
 /// BoltTorrent (issue #37): blocks read for peers, kept in a bounded amount of RAM.
 pub mod read_cache;
@@ -131,7 +132,7 @@ pub use torrent_state::live::peer::stats::snapshot::{
     PeerStats, PeerStatsFilter, PeerStatsFilterState, PeerStatsSnapshot,
 };
 pub use torrent_state::{
-    AskedPiece, CheckFiles, CheckPhase, CheckStats, CheckedFile, FileStream, FoundPiece,
+    AskedPiece, CheckFiles, CheckPhase, CheckStats, CheckedFile, FileStream, FoundPiece, HandMade,
     ManagedTorrent, ManagedTorrentShared, ManagedTorrentState, PieceToRead, RestOfCheck, TorrentMetadata, TorrentStateLive,
     TorrentStats, TorrentStatsState, TrackerStatus, UploadCheckFailure,
 };

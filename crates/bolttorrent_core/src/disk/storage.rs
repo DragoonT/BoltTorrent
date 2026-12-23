@@ -275,6 +275,18 @@ impl TorrentStorage for DiskStorage {
         Some(kept.gone(*length))
     }
 
+    fn is_written(&self, file_id: usize, bytes: std::ops::Range<u64>) -> bool {
+        let Ok(len) = usize::try_from(bytes.end - bytes.start) else { return true };
+        let Ok(at) = self.layout.place_in_file(file_id, bytes.start, len) else { return false };
+        let is_in = |file: &File| next_written(file, at, at + len as u64).is_some();
+        let Ok(slot) = self.slot(file_id) else { return true };
+        match &*slot.read() {
+            Slot::Open { file, .. } => is_in(file),
+            Slot::Shut => self.layout.open_for_reading(file_id).is_ok_and(|file| is_in(&file)),
+            Slot::Gone => true,
+        }
+    }
+
     /// Issue #37: by the open handle, which asks nothing of the disk.
     fn file_stamp(&self, file_id: usize) -> Option<librqbit::storage::FileStamp> {
         self.read(file_id, |file| Ok(librqbit::storage::FileStamp::of(file)))

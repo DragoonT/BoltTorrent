@@ -33,6 +33,7 @@ use librqbit_core::lengths::Lengths;
 use librqbit_core::spawn_utils::spawn_with_cancel;
 use librqbit_core::torrent_metainfo::ValidatedTorrentMetaV1Info;
 pub use file_check::{AskedPiece, FoundPiece, PieceToRead};
+pub use left_out::HandMade;
 pub(crate) use left_out::SavedBorders;
 pub(crate) use part_sums::PartSums;
 pub use live::*;
@@ -532,34 +533,39 @@ impl ManagedTorrent {
         self.shared.upload_gate.remaining()
     }
 
-    /// BoltTorrent (issue #29): the bitfield "marked complete by hand" for this torrent: the
-    /// pieces of the chosen files (`only_files`, or every file), each of whose files is whole on
-    /// disk as `whole(file index)` says. A piece that also lies in a file that is not whole is
-    /// left out, and so is every piece of a file not chosen: equal sizes prove nothing of them.
-    /// In the order the saved bitfield has (`store_fastresume`).
-    pub fn claimable_pieces(
+    /// BoltTorrent (issue #29): what "marked complete by hand" says of this torrent: the
+    /// pieces that lie in chosen files alone (`only_files`, or every file), each of them whole by its
+    /// length on the disk (`on_disk`, by file). A piece that also lies in a file not chosen is in it only
+    /// when it was here before and all of it is still there (issue #62): equal sizes prove nothing of
+    /// it. It is read before anybody is asked for it, and the chosen files are complete without it.
+    /// `Session::store_hand_made` saves it.
+    pub fn made_by_hand(
         &self,
         only_files: Option<&[usize]>,
-        whole: impl Fn(usize) -> bool,
-    ) -> anyhow::Result<Box<[u8]>> {
+        on_disk: impl Fn(usize) -> Option<u64>,
+        had: Option<&[u8]>,
+    ) -> anyhow::Result<HandMade> {
         let meta = self
             .metadata
             .load_full()
             .context("the torrent has no metadata yet")?;
-        let mut bits = crate::chunk_tracker::compute_selected_pieces(
-            meta.lengths(),
-            |i| only_files.is_none_or(|chosen| chosen.contains(&i)),
-            &meta.file_infos,
-        );
-        for (index, file) in meta.file_infos.iter().enumerate() {
-            if file.attrs.padding || file.len == 0 || whole(index) {
-                continue;
-            }
-            if let Some(range) = bits.get_mut(file.piece_range_usize()) {
-                range.fill(false);
-            }
-        }
-        Ok(bits.into_boxed_slice())
+        let on_disk: Vec<Option<u64>> = (0..meta.file_infos.len()).map(on_disk).collect();
+        let left_out = left_out::LeftOut {
+            lengths: meta.lengths(),
+            files: &meta.file_infos,
+            chosen: only_files,
+            on_disk: &on_disk,
+        };
+        let had = had.filter(|h| h.len() == meta.lengths().piece_bitfield_bytes());
+        let had = had.map(|h| crate::type_aliases::BF::from_boxed_slice(h.into()));
+        let have = left_out.made_by_hand(had.as_deref());
+        Ok(HandMade { lacking: left_out.said_by_hand(&have), have: have.into_boxed_slice() })
+    }
+
+    /// BoltTorrent (issue #62): all this torrent lacks are pieces that may be on the disk. It asks
+    /// nobody for them until they are read.
+    pub fn waits_for_its_own_reads(&self) -> bool {
+        self.with_chunk_tracker(|c| c.lacks_only_unread_borders()).unwrap_or(false)
     }
 
     /// BoltTorrent (issue #21): a local stream is about to read `piece`. When it is one taken on
@@ -1150,6 +1156,8 @@ impl ManagedTorrent {
                     && wanted.get(i).is_some_and(|w| *w)
                     && have.get(i).is_some_and(|h| !*h)
                     && !tracker.is_border(i)
+                    // It may be here (issue #62).
+                    && !tracker.waits_to_be_read(i)
             });
             u32::try_from(lone.count()).unwrap_or(u32::MAX)
         })

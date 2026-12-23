@@ -40,9 +40,9 @@
 // > same order (peers one first, then the global one).
 
 mod bad_senders;
+mod border_reads;
 #[cfg(test)]
 mod border_tests;
-mod border_sums;
 mod border_writes;
 mod call_back;
 pub mod peer;
@@ -251,7 +251,7 @@ pub struct TorrentStateLive {
 
     /// BoltTorrent (issue #54): what came for border pieces and is not written yet.
     held_back: border_writes::HeldBack,
-    /// BoltTorrent (issue #54): there may be a border piece without its sums now.
+    /// BoltTorrent (issue #54): there may be a border piece to read now (`border_reads.rs`).
     border_news: Notify,
 
     /// BoltTorrent: who sent pieces that do not match their hashes.
@@ -413,9 +413,9 @@ impl TorrentStateLive {
         );
         if !session.seed_only && !state.shared.options.seed_only {
             state.spawn(
-                debug_span!(parent: state.shared.span.clone(), "border_sums"),
-                format!("[{}]border_sums", state.shared.id),
-                state.clone().task_border_sums(),
+                debug_span!(parent: state.shared.span.clone(), "border_reads"),
+                format!("[{}]border_reads", state.shared.id),
+                state.clone().task_border_reads(),
             );
         }
         // Before any tracker is asked.

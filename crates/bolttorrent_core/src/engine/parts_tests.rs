@@ -326,7 +326,7 @@ async fn a_folder_that_comes_back_is_noticed() {
     assert_eq!(case.sh().parts_gone().map(|g| g.pieces), Some(2));
     fs::rename(&away, &case.folder).unwrap();
     case.round().await;
-    assert_eq!(case.w.have().await, HAVE);
+    case.w.have_in_time(&HAVE).await;
     assert_eq!(case.sh().parts_gone(), None);
     case.w.close().await;
 }

@@ -13,6 +13,10 @@ const TICK_LOCK_WAIT: Duration = Duration::from_millis(400);
 
 impl Shared {
     pub(super) async fn tick(self: &Arc<Self>) {
+        if let Some(intake) = self.session(Kind::Intake) {
+            // Issue #62: what nobody waits for is read once the whole list is in.
+            intake.hold_quiet_reads(!self.intake_load.lock().pending.is_empty());
+        }
         // A long command, or a session that starts, may hold the lock for a while. Waiting for
         // it here stopped the loop that publishes, and the window and the Web API showed an old
         // second all that time. A short one is waited for; a long one costs this second's look,
@@ -143,7 +147,8 @@ impl Shared {
             );
             let live = matches!(stats.state, TorrentStatsState::Live) && !handle.is_paused();
             obs.note_running(live, now);
-            let nothing_to_fetch = stats.rest.is_some_and(|rest| rest.missing_bytes == 0);
+            let nothing_to_fetch = stats.rest.is_some_and(|rest| rest.missing_bytes == 0)
+                || handle.waits_for_its_own_reads();
             let fetching = if seed.paused || errored || (has_pieces && stats.finished) {
                 Fetching::Over
             } else if live && !nothing_to_fetch {
@@ -231,9 +236,11 @@ impl Shared {
         let mut changed = std::mem::take(&mut seed.fetch_again);
         changed |= seed.found_part.take().is_some();
         // Finished now, and by downloading: files that were there already (a torrent
-        // added over them, a check of all of them) are no "Download complete".
+        // added over them, a check of all of them, one marked complete by hand) are no
+        // "Download complete".
         let just_done = seed.kind == Kind::Intake
             && seed.finished_unix.is_none()
+            && !seed.marked_complete
             && seed.downloaded_total > 0;
         let mut queued = false;
         if seed.finished_unix.is_none() {

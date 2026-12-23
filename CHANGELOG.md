@@ -102,7 +102,12 @@ items into the signed update file. -->
 - Torrents moved over from qBittorrent use what it keeps in its `.unwanted` folders: those pieces are not downloaded
   again, and nothing in the folders is moved or deleted. The torrents you moved over earlier are looked through once, at
   the next start. A second copy that BoltTorrent had made is deleted when `.unwanted` has all of it.
-- “Mark as complete” helps a torrent stuck at 99 % because of a file you did not choose and no longer have.
+- “Mark as complete” helps a torrent stuck at 99 % because of a file you did not choose and no longer have. It also keeps
+  the pieces your files share with files you did not choose. 2.7 forgot them and downloaded them again, although they were
+  on the disk.
+- A piece that your file shares with a file you did not choose is looked for on the disk before anybody is asked for it. A
+  torrent that has stood at 99 % since “Mark as complete” in 2.7 becomes complete without a download. BoltTorrent reads
+  only such pieces, one at a time, after the whole list is loaded.
 - “Add trackers from a list on the web” can be turned on before its address is typed. It used to refuse, and the box took
   no text until it was on.
 - The “?” at “Reserve disk space for whole files” says why a big download can pause at the start on a hard disk.

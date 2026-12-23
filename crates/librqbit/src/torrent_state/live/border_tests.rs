@@ -108,6 +108,10 @@ impl Case {
     }
 
     async fn run(&self, verify_on_upload: bool) -> (Arc<ManagedTorrent>, Arc<TorrentStateLive>) {
+        self.run_with(AddTorrentOptions { verify_on_upload, ..Default::default() }).await
+    }
+
+    async fn run_with(&self, options: AddTorrentOptions) -> (Arc<ManagedTorrent>, Arc<TorrentStateLive>) {
         let folder: &Path = &self.root.path().join("data");
         let handle = self
             .session
@@ -117,8 +121,7 @@ impl Case {
                     overwrite: true,
                     output_folder: Some(folder.to_str().unwrap().to_owned()),
                     only_files: Some(CHOSEN.to_vec()),
-                    verify_on_upload,
-                    ..Default::default()
+                    ..options
                 }),
             )
             .await
@@ -144,11 +147,29 @@ impl Case {
         panic!("never learnt: {}", saved());
     }
 
+    async fn border_saved_with(&self, what: &str) {
+        let saved = || std::fs::read_to_string(self.state("border")).unwrap_or_default();
+        for _ in 0..400 {
+            if saved().contains(what) {
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(25)).await;
+        }
+        panic!("{what} is not in {}", saved());
+    }
+
     /// Every file is to be read anew, as the user's check has it.
     async fn check_all(&self) -> (Arc<ManagedTorrent>, Arc<TorrentStateLive>) {
         self.session.clear_fastresume(self.id).await.ok();
         assert!(!self.state("bitv").exists());
         self.run(false).await
+    }
+
+    /// The map 2.7 leaves when a torrent is marked complete by hand: nothing of what is shared with
+    /// b is in it.
+    async fn marked_by_2_7(&self) {
+        let own = vec![0b1100_0011, 0b1100_0000].into_boxed_slice();
+        self.session.store_fastresume(self.id, own).await.unwrap();
     }
 
     /// The map another client has: every piece. Nothing was read here.
@@ -160,6 +181,24 @@ impl Case {
     async fn stop(&self) {
         self.session.forget_keep_fastresume(self.id.into()).await.unwrap();
     }
+}
+
+/// The pieces it lacks and asks nobody for.
+fn held(live: &TorrentStateLive) -> Vec<u32> {
+    let g = live.lock_read("test_held");
+    let chunks = g.get_chunks().unwrap();
+    (0..10).filter(|p| chunks.is_held(live.lengths.validate_piece_index(*p).unwrap())).collect()
+}
+
+/// They are read a second apart.
+async fn has_in_time(live: &TorrentStateLive, pieces: &[usize]) {
+    for _ in 0..400 {
+        if have(live) == pieces {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(25)).await;
+    }
+    assert_eq!(have(live), pieces);
 }
 
 fn have(live: &TorrentStateLive) -> Vec<usize> {
@@ -331,6 +370,131 @@ async fn a_file_left_out_with_other_bytes_is_no_reason_to_read_the_others() {
     }
 }
 
+/// Issue #62: the map lacks what a and c share with b, and all of it is on the disk but the end of b, as
+/// in the `.!qB` file of a file left out. What is there is asked of nobody before it is read; what is not
+/// is asked for at once.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_piece_that_is_on_the_disk_is_read_before_anybody_is_asked() {
+    let case = Case::new().await;
+    case.marked_by_2_7().await;
+    std::fs::write(case.file("b.bin"), &case.whole("b.bin")[..9_152]).unwrap();
+    case.session.hold_quiet_reads(true);
+    let (handle, live) = case.run(true).await;
+    assert_eq!((held(&live), have(&live)), (vec![2], vec![0, 1, 6, 7, 8, 9]));
+    assert_eq!(missing(&handle), 2 * PIECE as u64);
+    assert!(!handle.waits_for_its_own_reads(), "the other one is not here");
+    // Paused and running again it still is not known.
+    case.session.pause(&handle).await.unwrap();
+    case.session.unpause(&handle).await.unwrap();
+    let live = handle.live_wait_initializing(Duration::from_secs(20)).await.unwrap();
+    assert_eq!(held(&live), [2]);
+    case.session.hold_quiet_reads(false);
+    has_in_time(&live, &[0, 1, 2, 6, 7, 8, 9]).await;
+    assert_eq!(missing(&handle), PIECE as u64);
+    assert!(held(&live).is_empty());
+    // Hashed just now: it goes to peers without another look.
+    assert_eq!(handle.unverified_pieces(), 6);
+    drop((handle, live));
+    case.stop().await;
+    // And it is in the map for the next start.
+    case.session.hold_quiet_reads(true);
+    let (handle, live) = case.run(true).await;
+    assert_eq!((held(&live), have(&live)), (vec![], vec![0, 1, 2, 6, 7, 8, 9]));
+    drop((handle, live));
+    case.session.stop().await;
+}
+
+/// A piece that is not whole is asked for after that one read, and no start reads it again. Nor does a
+/// check of every file leave anything to read.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_piece_that_is_not_whole_is_read_once() {
+    let case = Case::new().await;
+    case.marked_by_2_7().await;
+    let mut b = case.whole("b.bin").to_vec();
+    b[100] ^= 0xff;
+    std::fs::write(case.file("b.bin"), &b).unwrap();
+    let (handle, live) = case.run(true).await;
+    has_in_time(&live, &[0, 1, 5, 6, 7, 8, 9]).await;
+    assert!(held(&live).is_empty());
+    assert_eq!(missing(&handle), PIECE as u64);
+    case.border_saved_with("\"read\":[2]").await;
+    drop((handle, live));
+    case.stop().await;
+    case.session.hold_quiet_reads(true);
+    let (handle, live) = case.run(true).await;
+    assert_eq!((held(&live), missing(&handle)), (vec![], PIECE as u64));
+    drop((handle, live));
+    case.stop().await;
+    let (handle, live) = case.check_all().await;
+    assert_eq!((held(&live), missing(&handle)), (vec![], PIECE as u64));
+    drop((handle, live));
+    case.session.stop().await;
+}
+
+/// Marked complete by hand: the chosen files are whole, so the torrent is, whatever there is of b. What
+/// of the shared pieces is on the disk is found all the same, and what is not takes nothing back.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn marked_by_hand_it_is_complete_from_the_start() {
+    let whole = [0, 1, 6, 7, 8, 9];
+    for (b, found) in [(9_152, vec![2]), (0, vec![]), (50_000, vec![2, 5])] {
+        let case = Case::new().await;
+        case.marked_by_2_7().await;
+        std::fs::write(case.file("b.bin"), &case.whole("b.bin")[..b]).unwrap();
+        if b == 0 {
+            std::fs::remove_file(case.file("b.bin")).unwrap();
+        }
+        case.session.hold_quiet_reads(true);
+        let (handle, live) = case.run(true).await;
+        let on_disk = |i: usize| std::fs::metadata(case.file(FILES[i].0)).ok().map(|m| m.len());
+        let said = handle.made_by_hand(Some(&CHOSEN), on_disk, None).unwrap();
+        drop((handle, live));
+        case.stop().await;
+        case.session.store_hand_made(case.id, said).await.unwrap();
+        for _ in 0..2 {
+            let (handle, live) = case
+                .run_with(AddTorrentOptions {
+                    verify_on_upload: true,
+                    saved_bitfield_unchecked: true,
+                    ..Default::default()
+                })
+                .await;
+            assert_eq!((missing(&handle), held(&live)), (0, found.clone()), "{b}");
+            assert_eq!(have(&live), whole);
+            drop((handle, live));
+            case.stop().await;
+        }
+        let (handle, live) = case.run(true).await;
+        case.session.hold_quiet_reads(false);
+        let mut all: Vec<usize> = found.iter().map(|p| *p as usize).chain(whole).collect();
+        all.sort_unstable();
+        has_in_time(&live, &all).await;
+        assert_eq!(missing(&handle), 0);
+        drop((handle, live));
+        case.session.stop().await;
+    }
+}
+
+/// A sum knows better than a person.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_mark_by_hand_does_not_make_a_damaged_part_whole() {
+    let case = Case::new().await;
+    case.learnt().await;
+    std::fs::remove_file(case.file("b.bin")).unwrap();
+    let mut a = case.whole("a.bin").to_vec();
+    a[39_000] ^= 0xff;
+    std::fs::write(case.file("a.bin"), &a).unwrap();
+    let (handle, live) = case.run(true).await;
+    let on_disk = |i: usize| std::fs::metadata(case.file(FILES[i].0)).ok().map(|m| m.len());
+    let said = handle.made_by_hand(Some(&CHOSEN), on_disk, None).unwrap();
+    drop((handle, live));
+    case.stop().await;
+    case.session.store_hand_made(case.id, said).await.unwrap();
+    let (handle, live) = case.run(true).await;
+    assert_eq!(missing(&handle), PIECE as u64);
+    drop((handle, live));
+    case.session.stop().await;
+}
+
 /// A part nobody can vouch for is somebody's all the same: a peer that sends damaged bytes for the
 /// piece writes nothing over it, also after a restart, and one that sends the right ones completes it.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -418,16 +582,17 @@ async fn a_part_that_is_back_is_read_again() {
     case.stop().await;
     std::fs::write(case.file("b.bin"), &case.whole("b.bin")[..20_000]).unwrap();
     let (handle, live) = case.run(true).await;
-    assert_eq!(have(&live), [0, 1, 2, 6, 7, 8, 9]);
+    assert!(handle.stats().finished);
+    has_in_time(&live, &[0, 1, 2, 6, 7, 8, 9]).await;
     assert!(handle.stats().finished);
     drop((handle, live));
     case.stop().await;
     std::fs::write(case.file("b.bin"), case.whole("b.bin")).unwrap();
     let (handle, live) = case.run(true).await;
-    assert_eq!(have(&live), [0, 1, 2, 5, 6, 7, 8, 9]);
+    has_in_time(&live, &[0, 1, 2, 5, 6, 7, 8, 9]).await;
     assert!(live.is_finished_and_no_active_streams());
-    let saved = std::fs::read_to_string(case.state("border")).unwrap_or_default();
-    assert!(!saved.contains("\"lacking\":{\""), "nothing is claimed of them any more: {saved}");
+    // Nothing is claimed of them any more.
+    case.border_saved_with("\"lacking\":{}").await;
     drop((handle, live));
     case.session.stop().await;
 }

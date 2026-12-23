@@ -2,6 +2,9 @@
 //! It reads pieces of a torrent that goes on meanwhile, whatever is known of them: here, missing
 //! or not read yet (issue #32). A piece we lack is held while it may be read: nobody is asked for
 //! it, so nothing is written over bytes that may be right. A held piece still counts as needed.
+//!
+//! The border pieces that may be here (issue #62, `borders.rs`) are held the same way from the start of
+//! the torrent, until they are read.
 
 use librqbit_core::lengths::ValidPieceIndex;
 
@@ -25,7 +28,7 @@ pub(crate) enum Found {
 impl ChunkTracker {
     pub(crate) fn is_held(&self, piece: ValidPieceIndex) -> bool {
         let id = piece.get_usize();
-        self.held.as_ref().is_some_and(|h| h.get(id).is_some_and(|b| *b))
+        self.held.as_ref().is_some_and(|h| h.get(id).is_some_and(|b| *b)) || self.waits_to_be_read(id)
     }
 
     /// The check may read this piece: one we have or that waits to be read, as it is; one we lack
@@ -45,6 +48,7 @@ impl ChunkTracker {
     }
 
     fn unhold(&mut self, piece: ValidPieceIndex) {
+        self.border_is_read(piece, None);
         if let Some(held) = &mut self.held {
             held.set(piece.get_usize(), false);
             if !held.any() {
@@ -93,6 +97,7 @@ impl ChunkTracker {
                 Found::Lost
             }
             (false, true) => {
+                self.border_is_read(piece, Some(true));
                 self.unhold(piece);
                 if let Some(chunks) = self.chunk_status.get_mut(self.lengths.chunk_range(piece)) {
                     chunks.fill(true);
@@ -107,6 +112,7 @@ impl ChunkTracker {
             }
             (false, false) => {
                 self.let_go_of(piece);
+                self.border_is_read(piece, Some(false));
                 Found::Missing
             }
         }

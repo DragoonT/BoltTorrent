@@ -211,6 +211,13 @@ pub trait TorrentStorage: Send + Sync {
         anyhow::bail!("this storage does not say what is on the disk")
     }
 
+    /// BoltTorrent (issue #62): false when nothing was ever written to these bytes of the file, as its
+    /// drive tells without a read: a file made with its whole length has a hole there. True when that
+    /// is not known.
+    fn is_written(&self, _file_id: usize, _bytes: Range<u64>) -> bool {
+        true
+    }
+
     /// BoltTorrent (issue #34): the bytes of a file deleted from the disk that are on no disk,
     /// while the ends its neighbours need are kept (`kept`): `length_on_disk` then says the
     /// length of the whole file. Its pieces with such a byte are missing, whatever a saved
@@ -320,6 +327,10 @@ impl<U: TorrentStorage + ?Sized> TorrentStorage for Box<U> {
 
     fn length_on_disk(&self, file_id: usize) -> anyhow::Result<Option<u64>> {
         (**self).length_on_disk(file_id)
+    }
+
+    fn is_written(&self, file_id: usize, bytes: Range<u64>) -> bool {
+        (**self).is_written(file_id, bytes)
     }
 
     fn gone_from_disk(&self, file_id: usize) -> Option<Range<u64>> {

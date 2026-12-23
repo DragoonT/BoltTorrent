@@ -36,6 +36,11 @@ pub(super) struct Borders {
     sums: PartSums,
     /// Parts of pieces we lack that may be right, for all anybody knows (`SavedBorders::unproven`).
     unproven: Vouched,
+    /// The pieces we lack that may be on the disk (issue #62): they are read first, and until then
+    /// nobody is asked for them.
+    to_read: BTreeSet<u32>,
+    /// Those that were read and are not whole (`SavedBorders::read`).
+    read: BTreeSet<u32>,
 }
 
 impl ChunkTracker {
@@ -135,6 +140,48 @@ impl ChunkTracker {
         self.borders.unproven = parts;
     }
 
+    /// The pieces `to_read` are held until they are read (`live/border_reads.rs`): they may be here.
+    /// `read`: those that turned out not to be.
+    pub(crate) fn read_borders_first(&mut self, to_read: BTreeSet<u32>, read: BTreeSet<u32>) {
+        for piece in &to_read {
+            self.queue_pieces.set(*piece as usize, false);
+        }
+        (self.borders.to_read, self.borders.read) = (to_read, read);
+    }
+
+    /// The next of them. One that waits for its check with others is left to that.
+    pub(crate) fn border_to_read(&self) -> Option<ValidPieceIndex> {
+        let valid = |p: &u32| self.lengths.validate_piece_index(*p);
+        self.borders.to_read.iter().filter_map(valid).find(|p| !self.is_unread(*p))
+    }
+
+    /// The pieces that are read first are all that is missing.
+    pub(crate) fn lacks_only_unread_borders(&self) -> bool {
+        let have = self.have.as_slice();
+        !self.borders.to_read.is_empty()
+            && self
+                .selected
+                .iter_ones()
+                .filter(|p| !have[*p] && !self.is_border(*p))
+                .all(|p| self.waits_to_be_read(p))
+    }
+
+    pub(crate) fn waits_to_be_read(&self, piece: usize) -> bool {
+        !self.borders.to_read.is_empty()
+            && u32::try_from(piece).is_ok_and(|p| self.borders.to_read.contains(&p))
+    }
+
+    /// It is known whether this piece is here (None: it is not read after all).
+    pub(super) fn border_is_read(&mut self, piece: ValidPieceIndex, is_here: Option<bool>) {
+        let was_shared = self.borders.to_read.remove(&piece.get())
+            || self.borders.shared.contains(&piece.get());
+        match is_here {
+            Some(false) if was_shared => drop(self.borders.read.insert(piece.get())),
+            Some(true) => drop(self.borders.read.remove(&piece.get())),
+            _ => {}
+        }
+    }
+
     pub(crate) fn note_part_sums(&mut self, piece: ValidPieceIndex, sums: BTreeMap<usize, Id20>) {
         self.borders.sums.insert(piece.get(), sums);
     }
@@ -148,6 +195,8 @@ impl ChunkTracker {
         SavedBorders {
             lacking: self.borders.vouched.clone(),
             unproven: self.borders.unproven.clone(),
+            by_hand: false,
+            read: self.borders.read.clone(),
             sums: self.borders.sums.clone(),
         }
     }
@@ -181,12 +230,13 @@ impl ChunkTracker {
             && self.have.as_slice().get(piece).is_some_and(|h| !*h)
     }
 
-    /// Border pieces are still to be downloaded, when somebody has them.
+    /// Border pieces are still to be downloaded, when somebody has them. Not those that may be here.
     pub(crate) fn wants_borders(&self) -> bool {
         self.borders
             .whole
             .iter()
             .map(|p| *p as usize)
+            .filter(|p| !self.waits_to_be_read(*p))
             .any(|p| self.selected[p] && !self.have.as_slice()[p] && !self.is_barred(p))
     }
 
