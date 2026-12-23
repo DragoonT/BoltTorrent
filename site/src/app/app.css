@@ -303,8 +303,20 @@
 .app.live button { cursor: pointer; }
 .app.live button:disabled { cursor: default; }
 
-/* The Russian words are longer */
-:lang(ru) .a-details .tabs { gap: 8px; } :lang(ru) .a-details .tabs > * { font-size: 13.5px; }
+/* The Russian words are longer: the program shows fewer of them */
+.a-details .full [data-t="more"] { display: none; }
+:lang(ru) .a-details .tabs [data-t="more"] { display: flex; }
+:lang(ru) .a-details .tabs :is([data-t="log"]:not(.on), .on[data-t="log"] ~ [data-t="trackers"], small) { display: none; }
+:lang(ru) .a-details .full [data-t="trackers"] { display: none; }
+:lang(ru) .a-hero .a-more { display: inline; }
+:lang(ru) .a-listhead:not(.wide) .a-find { justify-content: center; width: 28px; margin-left: 0; padding: 0; }
+:lang(ru) .a-listhead:not(.wide) .a-find > span { display: none; }
+:lang(ru) .c-table .pr { width: 132px; } :lang(ru) .c-row .pr > i { width: 65.6px; } :lang(ru) .c-table .c-st { width: 146px; }
+:lang(ru) .fi-prio { min-width: 86px; }
+:lang(ru) .gt-ways > div { height: auto; min-height: 60px; padding-block: 10px; } :lang(ru) .gt-ways small { white-space: pre-line; }
+:lang(ru) .wf-acts { flex-wrap: wrap; } :lang(ru) .wf-panel { height: auto; padding-bottom: 6px; }
+:lang(ru) .sg-row.under { flex-direction: column; align-items: flex-start; gap: 10px; } :lang(ru) .sg-row .sg-pick { width: 239px; }
+:lang(ru) .c-facts { --label: 128px; } :lang(ru) .c-facts .done svg, :lang(ru) .c-facts .avail { width: 874px; }
 
 /* A part taken out of the window (part.ts): a plate as on the cover, an ink line around it and a lemon edge below. --px is one pixel of the screen. */
 .lifted { position: absolute; inset: 0; pointer-events: none; }

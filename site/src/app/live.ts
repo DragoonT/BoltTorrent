@@ -9,7 +9,7 @@ import { details, filters, hero, row } from './tablo';
 const AT_ONCE = 3;
 /** What a torrent does once it downloads: the demo has no such numbers for the two that stand still at first */
 const run: Record<string, Partial<Torrent>> = {
-  fedora: { line: '0 B of 2.4 GB · 18 min left · 12 peers', down: 2200, peers: 12, left: '18 min', avail: '7.02' },
+  fedora: { line: '0 B of 2.4 GB · 18 min left · 12 peers', down: 2200, peers: 12, left: '18 min', swarm: [167, 19], avail: '7.02' },
   freesound: { line: '378 MB of 922 MB · 14 min left · 4 peers', down: 640, up: 12, peers: 4, left: '14 min', avail: '3.41' },
 };
 const place = (n: number) => `${n}${['st', 'nd', 'rd'][n - 1] ?? 'th'} in line`;

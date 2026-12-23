@@ -21,9 +21,9 @@ const settings = ({ icon, t, sub, body, parts = [], aside, thumb }: Page) => {
 
 /** A group of a page: its heading over one card of rows */
 const group = (icon: string, t: string, about: string, rows: string[]) => `<div class="sg-group"><span class="sg-gh">${ic(icon)}${t}</span>${when(about, `<span class="sg-about">${about}</span>`)}<div class="sg-rows">${rows.join('')}</div></div>`;
-/** A row: `sub` hangs on the switch above it, `off` when that switch is off; `changed` has the dot, `help` the question mark */
-interface Row { t: string; s?: string; c?: string; lead?: string; under?: string; sub?: boolean; off?: boolean; slim?: boolean; narrow?: boolean; changed?: boolean; help?: boolean }
-const row = (r: Row) => `<div ${cx('sg-row', r.sub && 'sub', r.off && 'off', r.slim && 'slim', r.narrow && 'narrow')}>${when(r.lead, r.lead ?? '')}<span class="tx"><span class="t">${r.t}${when(r.changed, '<i></i>')}${when(r.help, ic('circle-question-mark'))}</span>${when(r.s, `<span class="s">${r.s}</span>`)}${when(r.under, r.under ?? '')}</span>${when(r.c, `<span class="c">${r.c}</span>`)}</div>`;
+/** A row: `sub` hangs on the switch above it, `off` when that switch is off; `low` puts its choice below where the words are long; `changed` has the dot, `help` the question mark */
+interface Row { t: string; s?: string; c?: string; lead?: string; under?: string; sub?: boolean; off?: boolean; slim?: boolean; narrow?: boolean; low?: boolean; changed?: boolean; help?: boolean }
+const row = (r: Row) => `<div ${cx('sg-row', r.sub && 'sub', r.off && 'off', r.slim && 'slim', r.narrow && 'narrow', r.low && 'under')}>${when(r.lead, r.lead ?? '')}<span class="tx"><span class="t">${r.t}${when(r.changed, '<i></i>')}${when(r.help, ic('circle-question-mark'))}</span>${when(r.s, `<span class="s">${r.s}</span>`)}${when(r.under, r.under ?? '')}</span>${when(r.c, `<span class="c">${r.c}</span>`)}</div>`;
 const sw = (on: boolean) => `<i ${cx('sg-switch', on && 'sg-on')}></i>`;
 const button = (t: string, icon = '') => `<span class="sg-btn">${when(icon, ic(icon))}${t}</span>`;
 const box = (t: string, { w = 156, unit = '', ph = false } = {}) => `<span ${cx('sg-box', ph && 'ph')} style="width:${w}px"><span>${t}</span>${when(unit, `<small>${unit}</small>`)}</span>`;
@@ -55,7 +55,7 @@ export const downloads = () => settings({
     row({ t: 'Low disk space guard', s: 'Pauses downloads when their drive has less free space than the minimum', c: sw(true) }),
     row({ t: 'Minimum free space', s: 'Downloads resume by themselves once 1 GB more than the minimum is free', sub: true, c: box('2', { unit: 'GB' }) }),
   ]) + group('power', 'After downloading', 'What the computer and BoltTorrent do once the whole queue is downloaded', [
-    row({ t: 'When downloads finish', s: 'Works once, then goes back to “Do nothing”. You get a minute to cancel. Downloads you paused yourself are not waited for.', c: segs(['Do nothing', 'Sleep', 'Shut down', 'Quit BoltTorrent'], 'Do nothing') }),
+    row({ t: 'When downloads finish', s: 'Works once, then goes back to “Do nothing”. You get a minute to cancel. Downloads you paused yourself are not waited for.', c: segs(['Do nothing', 'Sleep', 'Shut down', 'Quit BoltTorrent'], 'Do nothing'), low: true }),
   ]) + group('square-plus', 'When adding', '', []),
 });
 

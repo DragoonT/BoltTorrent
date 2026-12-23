@@ -31,11 +31,11 @@ ${quiet('list-filter', '')}<span class="a-search">${ic('search')}${live ? '<inpu
 };
 
 const word: Record<Torrent['state'], string> = { down: 'Downloading', queued: 'Queued', paused: 'Paused', up: 'Seeding', done: 'Limit reached' };
-/** The tabs of the details. A torrent of many files has them on a tab of their own; without it the rare ones stand under More. */
-export const detailTabs = (on: string, files = 0) => `<div ${cx('tabs', files > 0 && 'full')}>${each(files ? ['General', 'Files', 'Log', 'Peers', 'Trackers', 'Options'] : ['General', 'Log', 'Peers', 'Trackers', 'Options', 'More'], (n) => `<span ${cx(n === on && 'on')} data-t="${n.toLowerCase()}">${n}${n === 'Files' ? `<small>${files}</small>` : n === 'More' ? ic('chevron-down', 12) : ''}</span>`)}</div>`;
+/** The tabs of the details. A torrent of many files has them on a tab of their own; without it the rare ones stand under More. In Russian the words are longer, and more of them go there (the end of app.css). */
+export const detailTabs = (on: string, files = 0) => `<div ${cx('tabs', files > 0 && 'full')}>${each(files ? ['General', 'Files', 'Log', 'Peers', 'Trackers', 'Options', 'More'] : ['General', 'Log', 'Peers', 'Trackers', 'Options', 'More'], (n) => `<span ${cx(n === on && 'on')} data-t="${n.toLowerCase()}">${n}${n === 'Files' ? `<small>${files}</small>` : n === 'More' ? ic('chevron-down', 12) : ''}</span>`)}</div>`;
 const tabsOf = (t: Torrent, on: string) => detailTabs(on, t.files > 1 ? t.files : 0);
 export const detailHead = (t: Torrent, tab = 'General') => {
-  const whole = t.part === 1, runs = t.state === 'down' || t.state === 'up', side = (v: string, s: string) => `<span><b>${v}</b>${s}</span>`;
+  const whole = t.part === 1, runs = t.state === 'down' || t.state === 'up', side = (v: string, s: string) => `<span ${cx(s.startsWith('peer') && `n-${+v % 10 === 1 && v !== '11' ? 'one' : /(^|[^1])[2-4]$/.test(v) ? 'few' : 'many'}`)}><b>${v}</b>${s}</span>`;
   const rest = t.state === 'down' && t.down ? `· ↓ ${speed(t.down)}` : t.state === 'up' && t.up ? `· ↑ ${speed(t.up)} · ${t.peers} peer${t.peers === 1 ? '' : 's'}` : t.state === 'done' ? '· ratio 2.00 of 2.00' : '';
   return `<div class="top"><span class="eyebrow">DETAILS · ${t.what.toUpperCase()}<span class="a-space"></span><i>${ic('external-link')}</i><i>${ic('close')}</i></span><span class="title">${t.name}</span>
 <span ${cx('state', !runs && 'still')}>${dot(runs)}<b>${word[t.state]}</b>${when(rest, `<span>${rest}</span>`)}</span>
@@ -78,7 +78,7 @@ const copies = (t: Torrent) => {
 };
 /** The map of pieces stands below what is seen of the panel: part.ts rolls the panel to it when somebody asks for it */
 const map = (t: Torrent) => `<div class="a-map"><span class="a-sec first">Pieces ${help()}</span>${pieceMap(pieces(t.id, 330, t.part), 350.4, 5, 8, 5)}<span class="a-cap">${t.done} of ${t.pieces} pieces${when(t.state === 'down', ` · the peers have ${Math.floor(+t.avail)} copies of each`)}</span></div>`;
-const why = (t: Torrent) => `<div class="a-why">${ic('clock')}<span>${t.place === '1st in line' ? 'Next in the queue. 3 download at once.' : 'In the queue. 3 download at once.'}<span class="a-dbtn sm">Force start</span></span></div>`;
+const why = (t: Torrent) => `<div class="a-why">${ic('clock')}<span>${t.place === '1st in line' ? 'Next in the queue. 3 download at once.' : `Waiting in the queue, ${parseInt(t.place ?? '2') - 1} before it. 3 download at once.`}<span class="a-dbtn sm">Force start</span></span></div>`;
 export const overview = (t: Torrent) => `<div class="body" data-roll><div>${t.state === 'queued' ? why(t) + place(t, true) + about(t) : t.part < 1 ? chart(t, true) + place(t) + about(t) + map(t) : place(t, true) + chart(t) + copies(t) + about(t)}</div></div>`;
 export const details = (t: Torrent, live = false) => `<div class="a-details" data-of="${t.id}">${detailHead(t)}${overview(t)}<i class="a-scroll" style="top:189px;height:254px;--per:.34"></i>${detailFoot(t, live)}</div>`;
 
