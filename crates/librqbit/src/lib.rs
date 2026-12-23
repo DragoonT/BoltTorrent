@@ -109,7 +109,7 @@ pub use journal::{
     JournalWire, PeerEnd,
 };
 pub use tracker_comms::TrackerOptions;
-pub use librqbit_core::Id20;
+pub use librqbit_core::{Id20, merkle::sha256};
 pub use librqbit_core::speed_estimator::SpeedEstimator;
 pub use librqbit_dualstack_sockets as dualstack;
 pub use librqbit_core::spawn_utils::spawn as librqbit_spawn;
@@ -119,7 +119,7 @@ pub use read_cache::{ReadCache, ReadCacheConfig, ReadCacheStats, ReadMode};
 pub use read_only_check::{CheckedPieces, PieceRead, ReadOnlyCheck, TorrentLayout};
 pub use storage::kept::{KEPT_FOLDER, KeptEnds};
 pub use peer_connection::PeerConnectionOptions;
-pub use peer_book::{MAX_REMEMBERED_PEERS, PeerBook, REMEMBERED_PEERS, UsefulPeer};
+pub use peer_book::{MAX_REMEMBERED_PEERS, PeerBook, REMEMBERED_PEERS, SameWay, UsefulPeer};
 pub use peer_rules::PeerRulesConfig;
 pub use scrape::{MAX_SCRAPE, ScrapeReads, SwarmReport};
 pub use session::{

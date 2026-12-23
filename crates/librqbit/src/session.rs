@@ -2778,6 +2778,17 @@ impl Session {
         }
     }
 
+    /// BoltTorrent (issue #51): the network is reached another way than before, for example because
+    /// a VPN came or went under a session that is bound to no adapter. The peers met until now are
+    /// not called over the new way: they would learn that both addresses are one computer's.
+    pub fn network_changed(&self) {
+        self.peer_book.other_way();
+        let torrents: Vec<_> = self.db.read().torrents.values().cloned().collect();
+        for live in torrents.iter().filter_map(|t| t.live()) {
+            live.forget_who_was_met();
+        }
+    }
+
     /// Whether every socket is bound to one adapter.
     pub(crate) fn bound_to_device(&self) -> bool {
         self.bound_to_device

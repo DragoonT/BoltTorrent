@@ -421,6 +421,88 @@ async fn wanting_more_peers_tries_those_it_knows() {
     seed.stop().await;
 }
 
+/// The network is reached another way: nobody met before is called over it, neither those who wait
+/// nor those whose connection ends only later, whatever makes the calls. One that is named again
+/// is a new peer.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn who_was_met_another_way_is_not_called() {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    // More than all of them ask for at once, so each is asked for something.
+    const PIECES: usize = 600;
+    let dir = tempfile::tempdir().unwrap();
+    let (seed, _, torrent) = seeder(&dir.path().join("s"), PIECES).await;
+    let data = std::fs::read(dir.path().join("s").join("data.bin")).unwrap();
+    let book = Arc::new(PeerBook::default());
+    let same = Arc::new(AtomicBool::new(true));
+    let way = same.clone();
+    book.ask_before_calls(Arc::new(move || Some(way.load(Ordering::SeqCst))));
+    let s = session_with(&dir.path().join("l"), |o| o.peer_book = Some(book.clone())).await;
+    let t = leech(&s, &torrent, &dir.path().join("l"), None).await;
+    let known = |addr: SocketAddr| {
+        let all = PeerStatsFilter { state: PeerStatsFilterState::All };
+        let peers = t.live().unwrap().per_peer_stats_snapshot(all).peers;
+        peers.contains_key(&addr.to_string())
+    };
+    // Each gives a piece.
+    let mut useful = Vec::new();
+    for n in 1..=3u64 {
+        let (l, addr) = listener().await;
+        add_peer(&t, addr);
+        let mut p = FakePeer::accept_as(10 + n as u8, &l, t.info_hash()).await;
+        p.offer_all(PIECES).await;
+        let r = p.next_request(WITHIN).await;
+        p.answer(&r, &data).await;
+        wait_for("the piece", WITHIN, || t.stats().progress_bytes >= n * PIECE as u64).await;
+        useful.push((l, addr, Some(p)));
+    }
+    // One that gave nothing: rqbit's own pause after the error brings it back.
+    let (idler, idler_addr) = listener().await;
+    add_peer(&t, idler_addr);
+    drop(called(&idler, &t, WITHIN).await.unwrap());
+
+    // The first is lost just as the way changes, and nobody has noticed that yet.
+    same.store(false, Ordering::SeqCst);
+    let (l, addr, p) = &mut useful[0];
+    *p = None;
+    waits_for(&t, *addr).await;
+    assert!(called(l, &t, A_WHILE).await.is_none(), "called over the new way");
+    wait_for("it to be forgotten", WITHIN, || !known(*addr)).await;
+    // The second waits when it is noticed.
+    let (l, addr, p) = &mut useful[1];
+    *p = None;
+    waits_for(&t, *addr).await;
+    s.network_changed();
+    same.store(true, Ordering::SeqCst);
+    assert!(!known(*addr) && !known(idler_addr));
+    assert!(called(l, &t, A_WHILE).await.is_none(), "called over the new way");
+    // The third is still connected from before: neither kept nor called.
+    s.note_useful_peers();
+    assert!(book.all().is_empty());
+    let (_, addr, p) = &mut useful[2];
+    assert!(known(*addr));
+    *p = None;
+    wait_for("it to be forgotten", WITHIN, || !known(*addr)).await;
+    tokio::time::sleep(Duration::from_millis(2500)).await;
+    s.look_for_more_peers(&t);
+    s.pause(&t).await.unwrap();
+    s.unpause(&t).await.unwrap();
+    for l in [&useful[0].0, &useful[1].0, &useful[2].0, &idler] {
+        assert!(called(l, &t, Duration::from_millis(200)).await.is_none(), "called over the new way");
+    }
+    // Named over the new way, useful, lost: called back as ever.
+    let (l, addr, _) = &useful[0];
+    add_peer(&t, *addr);
+    let mut p = called(l, &t, WITHIN).await.unwrap();
+    p.offer_all(PIECES).await;
+    let r = p.next_request(WITHIN).await;
+    p.answer(&r, &data).await;
+    wait_for("the piece", WITHIN, || t.stats().progress_bytes >= 4 * PIECE as u64).await;
+    drop(p);
+    assert!(called(l, &t, WITHIN).await.is_some(), "not called back");
+    s.stop().await;
+    seed.stop().await;
+}
+
 async fn with_rules(dir: &Path, rules: PeerRulesConfig) -> (Arc<Session>, ManagedTorrentHandle) {
     let file = dir.join("data.bin");
     create_new_file_with_random_content(&file, 4 * PIECE);

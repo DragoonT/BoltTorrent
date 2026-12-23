@@ -65,7 +65,22 @@ async fn a_restart_calls_the_peers_of_last_time() {
     wait_until("it to be called again", 20, || gives(&engine)).await;
     assert!(!download.stats().finished, "it needs us no more: the test says nothing");
 
+    // Met another way to the network than the one there is at the next start: not called.
+    engine.shutdown().await;
+    drop(engine);
+    let mut file: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(&peers_json).unwrap()).unwrap();
+    assert!(file["air_way"].is_string() && file["air"][&tor.hash].is_array(), "{file}");
+    file["air_way"] = "another".into();
+    std::fs::write(&peers_json, file.to_string()).unwrap();
+    let engine = start().await;
+    wait_until("seeding", 20, || row(&engine, &tor.hash).state == SeedState::Seeding).await;
+    tokio::time::sleep(std::time::Duration::from_secs(3)).await;
+    assert!(engine.peers(&tor.hash).unwrap().is_empty(), "called over another way");
+
     // Gone from the list, gone from the file.
+    engine.add_peers(&tor.hash, vec![listens]).await.unwrap();
+    wait_until("it to be met again", 20, || gives(&engine)).await;
     engine.remove(&tor.hash, false).await.unwrap();
     engine.shutdown().await;
     let saved = std::fs::read_to_string(&peers_json).unwrap();

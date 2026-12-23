@@ -136,6 +136,7 @@ impl Shared {
             if self.op_lock.try_lock().is_err() {
                 self.cut_off();
             }
+            self.follow_the_way();
         }
     }
 

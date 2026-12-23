@@ -98,12 +98,36 @@ pub(crate) struct TorrentPeers {
     list: Mutex<List>,
     /// A call was planned, or those put off may be made now.
     pub changed: Notify,
-    revision: Arc<AtomicU64>,
+    common: Arc<Common>,
+}
+
+/// Whether the way to the network is the one the peers of the book were met on. `None`: there is
+/// no network now.
+pub type SameWay = Arc<dyn Fn() -> Option<bool> + Send + Sync>;
+
+/// What the lists of a book share.
+#[derive(Default)]
+struct Common {
+    revision: AtomicU64,
+    /// Since when the network is reached the way it is now ([`PeerBook::other_way`]).
+    this_way_since: Mutex<Option<Instant>>,
+    same_way: Mutex<Option<SameWay>>,
 }
 
 impl TorrentPeers {
     fn touched(&self) {
-        self.revision.fetch_add(1, Ordering::Relaxed);
+        self.common.revision.fetch_add(1, Ordering::Relaxed);
+    }
+
+    /// Whether a connection made at `since` was made the way the network is reached now.
+    pub fn met_this_way(&self, since: Instant) -> bool {
+        self.common.this_way_since.lock().is_none_or(|from| since >= from)
+    }
+
+    /// Asked right before a peer that was met is called ([`PeerBook::ask_before_calls`]).
+    pub fn same_way(&self) -> Option<bool> {
+        let ask = self.common.same_way.lock().clone();
+        ask.map_or(Some(true), |ask| ask())
     }
 
     /// Keeps `peer`, or brings what is known of it up to date. Past `limit` the one seen longest
@@ -300,7 +324,7 @@ impl TorrentPeers {
 #[derive(Default)]
 pub struct PeerBook {
     torrents: Mutex<HashMap<Id20, Arc<TorrentPeers>>>,
-    revision: Arc<AtomicU64>,
+    common: Arc<Common>,
 }
 
 impl std::fmt::Debug for PeerBook {
@@ -313,7 +337,7 @@ impl PeerBook {
     pub(crate) fn of(&self, torrent: Id20) -> Arc<TorrentPeers> {
         let mut torrents = self.torrents.lock();
         let list = torrents.entry(torrent).or_insert_with(|| {
-            Arc::new(TorrentPeers { revision: self.revision.clone(), ..Default::default() })
+            Arc::new(TorrentPeers { common: self.common.clone(), ..Default::default() })
         });
         list.clone()
     }
@@ -347,9 +371,30 @@ impl PeerBook {
         }
     }
 
+    /// The network is reached another way than before (another adapter, a proxy, a VPN that came or
+    /// went): whoever was met until now would learn that both addresses are one computer's, so
+    /// everybody is forgotten, and who is still connected from before is not remembered either.
+    /// For a session that runs meanwhile there is `Session::network_changed`.
+    pub fn other_way(&self) {
+        *self.common.this_way_since.lock() = Some(Instant::now());
+        self.clear();
+    }
+
+    /// `same_way` is asked right before each call to a peer that was met, because the way may have
+    /// changed a moment ago with nobody told yet. It has to be quick.
+    pub fn ask_before_calls(&self, same_way: SameWay) {
+        *self.common.same_way.lock() = Some(same_way);
+    }
+
+    /// What [`Self::ask_before_calls`] was given says now.
+    pub fn same_way(&self) -> Option<bool> {
+        let ask = self.common.same_way.lock().clone();
+        ask.map_or(Some(true), |ask| ask())
+    }
+
     /// Another number when a peer came into a list or left one, not each time one is seen.
     pub fn revision(&self) -> u64 {
-        self.revision.load(Ordering::Relaxed)
+        self.common.revision.load(Ordering::Relaxed)
     }
 }
 
@@ -505,6 +550,23 @@ mod tests {
         list.unplan(p.addr);
         assert!(list.plan_at(p.addr, true, after(9000)));
         assert!(list.next_call() < Some(after(9013)));
+    }
+
+    #[test]
+    fn another_way_to_the_network_is_a_new_book() {
+        let book = PeerBook::default();
+        let a = Id20::new([1; 20]);
+        book.put(a, [peer(1, 1)]);
+        let running = book.of(a);
+        let before = Instant::now();
+        assert!(running.met_this_way(before) && running.same_way() == Some(true));
+        std::thread::sleep(Duration::from_millis(5));
+        book.other_way();
+        assert!(book.all().is_empty());
+        assert!(!running.met_this_way(before) && running.met_this_way(Instant::now()));
+        assert!(!book.of(Id20::new([2; 20])).met_this_way(before), "for every torrent");
+        book.ask_before_calls(Arc::new(|| Some(false)));
+        assert_eq!(running.same_way(), Some(false));
     }
 
     #[test]
