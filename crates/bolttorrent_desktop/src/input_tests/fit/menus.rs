@@ -196,7 +196,7 @@ fn the_menus_fit() {
     // each look for it in that one alone.
     let mut langs = crate::i18n::checked();
     let (mine, of) = share();
-    let a_language_each = langs.len() % of == 0;
+    let a_language_each = langs.len().is_multiple_of(of);
     if a_language_each {
         langs = langs.into_iter().skip(mine).step_by(of).collect();
     }
