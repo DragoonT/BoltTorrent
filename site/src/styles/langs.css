@@ -28,6 +28,8 @@
 :root:lang(ru) .foot-index a[aria-current] b::after { content: " (вы здесь)"; }
 :root:lang(pt) .foot-index a[aria-current] b::after { content: " (você está aqui)"; }
 :root:lang(hu) .foot-index a[aria-current] b::after { content: " (itt jársz)"; }
+/* In Portuguese a point stands in the thousands. Among figures of one width it would be as wide as they are */
+:root:lang(pt) .solid-part .solid-n, :root:lang(pt) :is(.gw-now, .gw-steps) :is(p, b, span, small) { font-feature-settings: normal; }
 /* Russian, Portuguese and Hungarian words are longer than the English ones */
 @media (min-width: 861px) {
   :root:is(:lang(ru), :lang(pt), :lang(hu)) .b-list li { grid-template-columns: minmax(0, 1.05fr) minmax(0, 1.3fr) minmax(0, 2.65fr); }
