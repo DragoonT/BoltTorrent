@@ -45,6 +45,9 @@ class Cable {
   }
   /** Whatever loops it has thrown, it finds back to where it rested */
   settle(c: Cable, k: number) { for (let i = 1; i < N; i++) { const mx = (c.x[i] - this.x[i]) * k, my = (c.y[i] - this.y[i]) * k; this.x[i] += mx; this.y[i] += my; this.ox[i] += mx * .8; this.oy[i] += my * .8; } }
+  /** How far it is from there at the worst place; and straight there, past all its laws: a loop that has drawn itself tight does not come undone by falling */
+  far(c: Cable) { let m = 0; for (let i = 1; i < N; i++) m = Math.max(m, Math.hypot(c.x[i] - this.x[i], c.y[i] - this.y[i])); return m; }
+  ease(c: Cable, k: number) { for (let i = 1; i < N + 2; i++) { this.ox[i] = this.x[i] += (c.x[i] - this.x[i]) * k; this.oy[i] = this.y[i] += (c.y[i] - this.y[i]) * k; } }
   /** Throws the plug: its front and its end, in rem a second */
   push(front: P, end: P) { [end, front].forEach(([vx, vy], i) => { this.ox[N + i] = this.x[N + i] - vx * STEP; this.oy[N + i] = this.y[N + i] - vy * STEP; }); }
   /** The page has jerked, and it comes after */
@@ -72,7 +75,7 @@ export function solid(card: HTMLElement, taken: () => void): Scene {
   };
 
   /* The plug: in the socket, in a hand, on its own, or on its way home. stuck: its pins are still in */
-  let clock = 0, where: 'in' | 'held' | 'free' | 'home' = 'in', since = 0, front: P = S, was: P = S, turn = 0, spin = 0, stuck = true, loose = 0, looseV = 0, loosen = 0, small = 0, smallV = 0, fall = .3, hand: P | undefined, hold: P = [0, 0], power = true, cutAt = -99, backAt = -99, onAt = -99;
+  let clock = 0, where: 'in' | 'held' | 'free' | 'home' = 'in', since = 0, front: P = S, was: P = S, turn = 0, spin = 0, stuck = true, loose = 0, looseV = 0, loosen = 0, small = 0, smallV = 0, fall = .3, hand: P | undefined, hold: P = [0, 0], power = true, knot = false, cutAt = -99, backAt = -99, onAt = -99;
   let left: { front: P; turn: number; v: P } = { front: S, turn: 0, v: [0, 0] };
   const go = (to: typeof where) => { where = to; since = clock; };
   const cut = () => { stuck = false; if (!power) return; power = false; cutAt = clock; noted = [now()]; win.classList.add('solid-dark'); };
@@ -101,7 +104,7 @@ export function solid(card: HTMLElement, taken: () => void): Scene {
       const T = clamp(.15 + away(left.front, S) / 120, .1, .36), q = clamp((clock - since) / T), e = q ** 1.8, n = 1 - e; turn = lerp(left.turn, base, smooth(q / .62));
       front = [0, 1].map((i) => n * n * n * left.front[i] + 3 * n * n * e * (left.front[i] + left.v[i] * T * .3) + 3 * n * e * e * (S[i] - D[i] * 6.5) + e * e * e * S[i]) as P; if (q >= 1) { go('in'); stuck = true; loose = looseV = 0; backAt = clock; }
     }
-    if (where === 'free') { cable.step(); front = cable.front; turn = cable.turn; if (clock - since > fall) home(); } else { cable.step({ front, turn }); if (where === 'in') cable.settle(calm, .035 * smooth((clock - backAt - .45) / 1.1)); }
+    if (where === 'free') { cable.step(); front = cable.front; turn = cable.turn; if (clock - since > fall) home(); } else if (where === 'in' && !loosen && clock - backAt > .9 && cable.far(calm) > (knot ? .04 : 1.2)) { knot = true; cable.ease(calm, .02); } else { knot = false; cable.step({ front, turn }); if (where === 'in') cable.settle(calm, .035 * smooth((clock - backAt - .45) / 1.1)); }
     was = old; if (!done && power && noted.length === 2 && clock - Math.max(onAt, began + lasts) > .3) { done = true; okAt = clock; }
   }
 
