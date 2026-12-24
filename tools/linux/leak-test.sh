@@ -5,6 +5,7 @@
 #   tools/linux/wsl.sh --root tools/linux/leak-test.sh           # all cases at once, about a minute
 #   tools/linux/wsl.sh --root 'tools/linux/leak-test.sh full'    # one case
 #   KEEP=1 …                                                     # keep the logs and the captures
+#   FLATPAK=1 …                                                  # Air runs in the sandbox of the Flatpak that is installed for the user
 #
 # What Air does in every case: an HTTP tracker and a UDP one by name, a tracker with an IPv6 address only, the DHT, a
 # link to a .torrent, peers over TCP and uTP in both directions. Meanwhile the tunnel is not there yet, comes, gets
@@ -65,12 +66,27 @@ finish() {
 trap finish EXIT
 trap 'exit 130' INT TERM HUP
 
+# How Air's side is started. In Flatpak with what the bundle asks for, and this test's own folder: the sandbox has a /tmp of
+# its own. Flatpak also puts systemd-resolved's socket into it, and the runtime asks that one for names first: it stands
+# outside of these namespaces, so a name asked of it would be seen by nobody here. `as_user` hides it.
+ours=("$air")
+if [ -n "${FLATPAK:-}" ]; then
+    id=io.github.piwqust.BoltTorrent run=$work/run
+    install -d -m 700 -o "$owner" "$run"
+    ours=(env -u XDG_DATA_HOME -u XDG_CACHE_HOME HOME="$home" XDG_RUNTIME_DIR="$run" flatpak run --user --die-with-parent
+        --filesystem="$work" --command="$air" "$id")
+    runuser -u "$owner" -- env HOME="$home" flatpak info --user "$id" > /dev/null || exit 2
+fi
+
 run_case() {
     local case=$1 dir=$work/$1 ns="btleak-$$-$1" v6='' problems=''
     local H=$ns-home P=$ns-provider V=$ns-vpn
     mkdir "$dir"; chown "$owner" "$dir"; exec > "$dir/report" 2>&1
     in_() { ip netns exec "$@"; }
-    as_user() { in_ "$1" setpriv --reuid="$owner" --regid="$owner" --clear-groups "${@:2}"; }
+    as_user() {
+        local hide=:; [ -z "${FLATPAK:-}" ] || [ ! -d /run/systemd/resolve ] || hide='mount -t tmpfs none /run/systemd/resolve || exit 1'
+        in_ "$1" bash -c "$hide; exec \"\$@\"" _ setpriv --reuid="$owner" --regid="$owner" --clear-groups "${@:2}"
+    }
     problem() { problems+="$*"$'\n'; }
     # Lines of a log after the last `now`, waited for: seen <log> <pattern> <seconds>. A computer busy with builds gets
     # four times as long.
@@ -130,7 +146,7 @@ run_case() {
     provider() { tcpdump -nr "$dir/provider.pcap" "$@" 2> /dev/null; }
 
     if [ "$case" = loose ]; then
-        as_user "$H" env HOME="$dir" XDG_DATA_HOME="$dir" XDG_CACHE_HOME="$dir" "$air" loose "$dir" > "$dir/seed.log" 2>&1 &
+        as_user "$H" env HOME="$dir" XDG_DATA_HOME="$dir" XDG_CACHE_HOME="$dir" "${ours[@]}" loose "$dir" > "$dir/seed.log" 2>&1 &
         sleep 12
         local found what
         for what in "a name asked of the provider:dst port 53" "an HTTP tracker:tcp dst port 6969 and dst host 203.0.113.10" \
@@ -175,7 +191,7 @@ run_case() {
 
     if [ "$case" = denied ]; then
         phase=denied; now; tunnel 10.2.0.2
-        as_user "$H" python3 -I "$here/tools/linux/leak-net.py" refuse "$air" seed "$dir" wg0 > "$dir/seed.log" 2>&1 &
+        as_user "$H" python3 -I "$here/tools/linux/leak-net.py" refuse "${ours[@]}" seed "$dir" wg0 > "$dir/seed.log" 2>&1 &
         seen seed '^waiting: Could not start session: The system does not let' 10; seen seed 'link refused' 10
         sleep 12 # it tries again every 5 s
         grep -q '^up' "$dir/seed.log" && problem "Air started"
@@ -186,7 +202,7 @@ run_case() {
 
     if [ "$case" = plain ]; then
         phase=plain; now; tunnel 10.2.0.2
-        as_user "$H" "$air" seed "$dir" wg0 plain > "$dir/seed.log" 2>&1 &
+        as_user "$H" "${ours[@]}" seed "$dir" wg0 plain > "$dir/seed.log" 2>&1 &
         seen seed '^up 10\.2\.0\.2' 10; seen net 'http announce tracker\.test started 10\.2\.0\.2' 15
         seen seed 'leave past the adapter: true' 5
         in_ "$V" "$air" fetch "$dir" 203.0.113.20:6881 10.2.0.2:51413 tcp > "$dir/tcp.log" 2>&1 &
@@ -208,7 +224,7 @@ while True: s.sendto(b"\x41\0" + bytes(18), ("10.2.0.2", 51413)); time.sleep(0.2
 
     if [ "$case" = turn ]; then
         phase="the VPN that was chosen"; now; tunnel 10.2.0.2
-        as_user "$H" "$air" seed "$dir" tun0 > "$dir/seed.log" 2>&1 &
+        as_user "$H" "${ours[@]}" seed "$dir" tun0 > "$dir/seed.log" 2>&1 &
         seen seed '^up 10\.2\.0\.2' 10; seen net 'http announce tracker\.test started 10\.2\.0\.2' 15
 
         phase="it connects again"; ip -n "$H" link del tun0; seen seed 'waiting: .*not found' 10; now; tunnel 10.2.9.9
@@ -231,7 +247,7 @@ while True: s.sendto(b"\x41\0" + bytes(18), ("10.2.0.2", 51413)); time.sleep(0.2
     fi
 
     phase="before the tunnel"; now
-    as_user "$H" "$air" seed "$dir" wg0 $v6 > "$dir/seed.log" 2>&1 &
+    as_user "$H" "${ours[@]}" seed "$dir" wg0 $v6 > "$dir/seed.log" 2>&1 &
     seen seed 'waiting: .*wg0' 10; seen seed 'link refused' 10; sleep 1
 
     phase="the tunnel comes"; now

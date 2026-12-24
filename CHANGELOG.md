@@ -41,6 +41,8 @@ items into the signed update file. -->
 - On Windows the mark that a file came from the internet no longer changes the file's modification time. It stays the time
   the download was written.
 - A change of the Web UI's password or address could also cut off a page that was opened right after it.
+- On Linux BoltTorrent also comes as a Flatpak bundle, for x86-64 and 64-bit ARM: one file to install on any distribution with Flatpak.
+  It tells you about new versions, like the other packages.
 
 ## 2.8.0 — 2026-12-23
 
