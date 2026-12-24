@@ -47,7 +47,7 @@ html:not(.js) .yours-undo { display: none; }
 .yours-say h3 { font-size: 1.5rem; } .yours-say p { margin: .4rem 0 .875rem; color: var(--grey); } .yours-say a { margin-top: auto; }
 @media (prefers-reduced-motion: no-preference) { .yours-say.waits { opacity: 0; } .yours-say.comes li { animation: lift .85s var(--come) backwards; } .yours-say.comes li:nth-child(2) { animation-delay: .09s; } .yours-say.comes li:nth-child(3) { animation-delay: .18s; } }
 
-/* A phone: the window lies over its code, so that a thumb on a number does not cover what it changes */
+/* A phone: the window lies over its code, so that a thumb on a number does not cover what it changes. It stays under the head while the lines go by, or their effect would be off the screen */
 @media (max-width: 860px) {
   .yours { padding-top: 4.5rem; } .yours h2, .yours .lead { grid-column: 1 / -1; } .yours .lead { margin-top: 1.25rem; }
   .yours-tile { --code: 0rem; --crop: 564; display: flex; flex-direction: column; height: auto; margin: 1.75rem .5rem 0; } .yours-code { padding: 1.5rem 0 1.375rem 1.25rem; } .yours-line code:last-of-type::before { left: -1.25rem; }
@@ -56,3 +56,4 @@ html:not(.js) .yours-undo { display: none; }
   .yours-show { order: -1; height: calc(428 * var(--u)); } .yours-show .app { width: 960px; } .yours-show .a-row .strip { display: none; } .yours-show .a-tile .chart { left: auto; right: 14px; } .yours-show .speed .chart { width: 326px; overflow: hidden; } .yours-show .speed .chart svg { margin-left: -60px; }
   .yours-say { grid-template-columns: 1fr; gap: 1.75rem; }
 }
+@media (max-width: 860px) and (min-height: 40rem) { .yours-tile { overflow: clip; } .yours-show { position: sticky; top: var(--head); z-index: 3; } }
