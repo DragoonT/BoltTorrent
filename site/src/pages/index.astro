@@ -5,6 +5,8 @@ import Window from '../app/Window.astro';
 import Crop from '../components/Crop.astro';
 import Files from '../components/Files.astro';
 import Hero from '../components/home/Hero.astro';
+import Room from '../components/home/Room.astro';
+import Said from '../components/home/Said.astro';
 import { ic } from '../app/kit';
 import { site } from '../data/site';
 import { faq } from '../data/faq';
@@ -12,6 +14,8 @@ import { asked, cards, film, moving, numbers, watch } from '../data/home';
 import '../styles/home.css';
 import '../styles/home-motion.css';
 import '../styles/home/hero.css';
+import '../styles/home/room.css';
+import '../styles/home/said.css';
 
 const answers = asked.map((id) => faq.flatMap((c) => c.list).find((q) => q.id === id)!);
 ---
@@ -21,6 +25,12 @@ const answers = asked.map((id) => faq.flatMap((c) => c.list).find((q) => q.id ==
     try { const been = sessionStorage.getItem('opened'), how = performance.getEntriesByType('navigation')[0]; if (!been || how?.type === 'reload') document.documentElement.classList.add('opens'); sessionStorage.setItem('opened', '1'); } catch (e) {}
   </script>
   <Hero />
+
+  <section class="light" id="light" aria-labelledby="h-light">
+    <div class="cols"><h2 class="ink" id="h-light" data-come>It hardly takes any room</h2></div>
+    <Room />
+    <Said />
+  </section>
 
   <section class="does" id="does" aria-labelledby="h-does">
     <div class="cols">
@@ -115,6 +125,8 @@ const answers = asked.map((id) => faq.flatMap((c) => c.list).find((q) => q.id ==
 <script>
   import { asPicture, looks } from '../scripts/home/looks';
   import { play } from '../scripts/home/play';
+  import { room } from '../scripts/home/room';
+  import { said } from '../scripts/home/said';
   import { buttons, reveal } from '../scripts/home/reveal';
   import { acts } from '../scripts/home/acts';
   import { hero } from '../scripts/home/hero';
@@ -125,7 +137,7 @@ const answers = asked.map((id) => faq.flatMap((c) => c.list).find((q) => q.id ==
   import { pick } from '../scripts/home/scenes/pick';
   import { search } from '../scripts/home/scenes/search';
   import { $ } from '../scripts/util';
-  reveal(); buttons(); void hero($('.hero')); asPicture($('.hero'));
-  const watch = $('#do-watch'), both = $('.both'), leave = acts([[watch, play($('#play'), () => leave(watch))], [$('#do-pick'), pick], [$('#do-search'), search], [$('#do-episodes'), episodes], [$('#do-mend'), mend], [$('#do-numbers'), numbers], [both, arrive]]);
+  reveal(); buttons(); void hero($('.hero')); asPicture($('.hero')); said($('#said'));
+  const light = $('#room'), watch = $('#do-watch'), both = $('.both'), leave = acts([[light, room(light, () => leave(light))], [watch, play($('#play'), () => leave(watch))], [$('#do-pick'), pick], [$('#do-search'), search], [$('#do-episodes'), episodes], [$('#do-mend'), mend], [$('#do-numbers'), numbers], [both, arrive]]);
   looks($('#moving'), () => leave(both));
 </script>

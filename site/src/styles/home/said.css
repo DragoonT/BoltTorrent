@@ -1,0 +1,17 @@
+/* The sentence that is read at the speed of the download (scripts/home/said.ts). --read: how far the marker is, --long: how long it takes */
+@property --read { syntax: '<percentage>'; initial-value: 0%; inherits: false; }
+@keyframes read { from { --read: 0%; } to { --read: 100%; } }
+.said { padding: 6.5rem calc(var(--m) + var(--pad)) 0; }
+.said-line { max-width: 69rem; font-size: 4.75rem; font-weight: 500; line-height: 1.17; letter-spacing: -.042em; text-wrap: balance; }
+/* One stroke through all of its lines, one after the other */
+.said-line span { padding-right: .05em; background: linear-gradient(var(--lemon), var(--lemon)) no-repeat 0 0 / var(--read) 100%; -webkit-box-decoration-break: slice; box-decoration-break: slice; border-radius: .12em; }
+/* At night the letters are white, and dark where the marker has been */
+[data-theme="night"] .said-line span { color: transparent; background: linear-gradient(var(--on-lemon), var(--on-lemon)) no-repeat 0 0 / var(--read) 100%, linear-gradient(var(--ink), var(--ink)), linear-gradient(var(--lemon), var(--lemon)) no-repeat 0 0 / var(--read) 100%; -webkit-background-clip: text, text, border-box; background-clip: text, text, border-box; }
+.said.runs .said-line span { animation: read var(--long, 4s) linear forwards; } .said.done:not(.runs) .said-line span { --read: 100%; }
+.said-foot { display: flex; align-items: center; min-height: 3rem; gap: .75rem 1.25rem; margin-top: 1.75rem; font-size: 1.25rem; } .said-foot .btn { margin-left: auto; }
+.said-n { display: flex; align-items: center; gap: .35em; color: var(--grey); } .said-n b { font-weight: 500; color: var(--ink); font-feature-settings: "tnum"; } .said-n .i { width: 1.375rem; height: 1.375rem; margin-left: .2rem; color: var(--ink); }
+.js .said:not(.done) .said-n .i { visibility: hidden; } .said.done .said-n .i { animation: stamp .5s cubic-bezier(.2, 1.7, .4, 1); } @keyframes stamp { from { transform: scale(0) rotate(-40deg); } }
+html[data-os="mac"] .said-n:not([data-for="mac"]), html[data-os="linux"] .said-n:not([data-for="linux"]), html:not([data-os="mac"], [data-os="linux"]) .said-n:not([data-for="windows"]) { display: none; }
+.js .said:not(.done) .btn { visibility: hidden; } html:not(.js) .said .btn { display: none; } .said.done .btn { animation: lift .6s cubic-bezier(.16, 1, .3, 1); }
+@media (prefers-reduced-motion: reduce) { .said .said-line span { --read: 100%; } .said .btn { display: none; } }
+@media (max-width: 860px) { .said { padding: 4.5rem calc(var(--m) + var(--pad)) 0; } .said-line { font-size: clamp(2.125rem, 9.4vw, 3.5rem); line-height: 1.18; } .said-foot { flex-wrap: wrap; font-size: 1.0625rem; } .said-foot .btn { margin-left: 0; } }
