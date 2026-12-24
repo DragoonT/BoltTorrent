@@ -166,21 +166,36 @@ class Upright:
 
 
 def beats(t, a, b, n=3, calm=None):
-    """The frames of something that has a move of its own from a to b on the way in, and only sways after that."""
+    """The frames of something that has a move of its own from a to b on the way in, and only sways after that.
+    In a play all of it may move at any time."""
+    if t.plays:
+        return [*range(0, END, max(n, 3)), END]
     return sorted({0, *range(a, b, n), b, *range(b, END, 12), END}) if t.enters else calm or swing()
+
+
+def blow(f, t0, k=1.0):
+    """What a blow leaves in something soft: down at once, then up and down, less and less, for forty frames."""
+    return k * keyed((0, 0, "out"), (4, 1), (15, -0.5), (26, 0.25), (38, 0))(f - t0) if t0 < f < t0 + 38 else 0.0
 
 
 # ---- found by a peer ---------------------------------------------------------------------------------
 
-@trophy("first_incoming", fit=(0.98, (256, -160)), acts=True)
+@trophy("first_incoming", fit=(0.98, (256, -160)), acts=True, plays=True)
 def found(t):
-    """A folded map falls and springs open, the way runs from the house to the target, and the pin strikes it like a dart."""
+    """A folded map falls and springs open, the way runs from the house to the target, and the pin strikes it like a dart.
+    Under the pointer the pin jumps up, turns over, stands on its head on the target, laughing, and flips back on its point."""
     down, opens, runs, hit = 12, 14, 36, 72
+    calms = not (t.enters or t.plays)
     LONG, D, LOOK, FAR = 131.6, 133, 27, 1200          # a leaf of the map, half its depth, how far from above it is seen
     yaw = add(come(t, (0, -74), (down, -46), (opens + 18, 5), (opens + 30, -2), (opens + 40, 0), (END, 0)), t.live(sway(11)))
     clap = come(t, (0, 0), (hit, 0, "out"), (hit + 6, 1), (hit + 17, -0.34), (hit + 28, 0.32), (hit + 40, -0.1), (hit + 52, 0), (END, 0))
     dent = come(t, (0, 0), (hit, 0, "out"), (hit + 4, 1), (hit + 15, -0.6), (hit + 26, 0.3), (hit + 38, 0), (END, 0))
     fold = come(t, (0, 85), (opens, 85, "io"), (opens + 14, 7), (opens + 22, 20), (opens + 31, 13), (opens + 39, 14.6), (END, 14.6))
+    # The play: off the point, down on the head, off the head, down on the point.
+    off, on_head, up_again, back_ = 11, 38, 86, 112
+    if t.plays:
+        clap = (lambda f: blow(f, on_head, 0.55) + blow(f, back_, 0.9))
+        dent = (lambda f: blow(f, on_head, 0.7) + blow(f, back_))
     lift = t.live(sway(2.2, 1, 0.3))
 
     @cache
@@ -201,6 +216,8 @@ def found(t):
         k = FAR / (FAR - z * cos(LOOK) - h * sin(LOOK))
         return 256 + x * k, 404 + (z * sin(LOOK) - h * cos(LOOK)) * k, k
     calmly = sorted({*range(0, opens + 40, 3), 60, *range(hit, hit + 20, 3), *range(hit + 20, hit + 54, 5), 134, 146, 158, 170, END}) if t.enters else swing()
+    if t.plays:
+        calmly = sorted({0, 12, 25, *range(on_head, on_head + 20, 3), 62, 74, *range(back_ - 12, back_, 6), *range(back_, back_ + 20, 3), *range(back_ + 20, 152, 6), 164, END})
 
     def on_map(draw):
         return Morph(lambda f: draw(lambda u, v: spot_(f, u, v)[:2]), calmly)
@@ -248,18 +265,22 @@ def found(t):
     # What stands on the map pops up out of it, and jumps when the pin strikes.
     def standing(name, u, v, draw, born, lag, h):
         def hop_(f):
-            if not t.enters:
-                return 0.0
-            q = (f - hit - lag) / 22
-            if 0 < q < 1:
-                return -h * 4 * q * (1 - q)
-            q = (q - 1) / 0.6
-            return -h * 0.3 * 4 * q * (1 - q) if 0 < q < 1 else 0.0
+            for at, k in ((hit, 1.0),) if t.enters else ((on_head, 0.7), (back_, 1.0)) if t.plays else ():
+                q = (f - at - lag) / 22
+                if 0 < q < 1:
+                    return -h * k * 4 * q * (1 - q)
+                q = (q - 1) / 0.6
+                if 0 < q < 1:
+                    return -h * k * 0.3 * 4 * q * (1 - q)
+            return 0.0
         up = come(t, (0, 0), (born, 0, "out"), (born + 8, 1.2), (born + 15, 0.94), (born + 21, 1), (END, 1))
         when = sorted({*calmly, *range(born, born + 21, 2), *range(hit, hit + 40, 3)}) if t.enters else calmly
+        if t.plays:
+            when = sorted({*calmly, *range(on_head, on_head + 42, 4), *range(back_, back_ + 42, 4)})
         l = t.layer(name, root, pivot=(0, 0), ip=born if t.enters else 0, d=B(lambda f: (spot_(f, u, v)[0], spot_(f, u, v)[1] + hop_(f)), when),
                     s=B(lambda f: (100 * spot_(f, u, v)[2] * up(f) ** 0.5, 100 * spot_(f, u, v)[2] * up(f)), when),
-                    r=B(add(lambda f: 12 * ring(f, hit + lag, 1, 30, 0.06) if t.enters else 0.0, t.live(sway(2.5, 1, 0.1 * u))), when))
+                    r=B(add(lambda f: 12 * ring(f, hit + lag, 1, 30, 0.06) if t.enters else sum(k * ring(f, a + lag, 1, 30, 0.07) for a, k in ((on_head, 8), (back_, 11))) * (1 - smooth((f - 160) / 20)) if t.plays else 0.0,
+                            t.live(sway(2.5, 1, 0.1 * u))), when))
         draw(l)
 
     def tree(k):
@@ -302,11 +323,40 @@ def found(t):
     aim = add(come(t, (0, 40), (comes, 40), (hit - 13, 20, "in"), (hit, -5, "out"), (hit + 7, 0), (END, 0)), t.live(sway(1.6, 1, 0.04)))
     path = (lambda f: (aim_at(f)[0] + 118 * away(f), aim_at(f)[1] - 222 * away(f) + 9 * dent(f)))
     every = sorted({*range(comes, hit, 2), hit - 1, *range(hit, hit + 40, 2), *range(hit + 40, END, 10), END}) if t.enters else swing()
+    if t.plays:
+        # It turns over about the middle between its point and the top of its head.
+        HEAD, LONG_ = 132 * 0.885, 372 * 0.885
+        over = act(t, (0, 0), (off, 0, "lin"), (on_head, 180, "out"), (on_head + 11, 196), (on_head + 23, 167), (on_head + 34, 189), (on_head + 43, 178), (up_again, 180, "lin"), (back_, 360), (END, 360))
+        leaps = (lambda f: sum(h * 4 * q * (1 - q) for a, b, h in ((off, on_head, 44), (up_again, back_, 52)) for q in (clamp((f - a) / (b - a)),)))
+        bend = add(bend, act(t, (0, 0), (off - 4, 0.10), (off + 4, -0.06), (24, 0), (on_head - 1, -0.03, "out"), (on_head + 5, 0.12), (on_head + 15, -0.04), (on_head + 25, 0.01), (up_again - 12, 0), (up_again - 3, 0.10),
+                             (up_again + 5, -0.06), (back_ - 1, -0.05, "out"), (back_ + 5, 0.11), (back_ + 14, -0.045), (back_ + 24, 0.015), (back_ + 34, 0), (END, 0)))
+        lean = (lambda f: 0.11 * ring(f, back_ + 1, 1, 15, 0.065) * (1 - smooth((f - 160) / 20)))
+        calm_aim, high_ = aim, leaps
+        aim = add(calm_aim, over)
+
+        def path(f):
+            x0, y0 = aim_at(f)
+            q, a = bend(f), over(f)
+            long = LONG_ / (1 + q)
+            if on_head <= f <= up_again:
+                # It rolls on its round head.
+                r_, d = HEAD / (1 + q), a - 180
+                cx_, cy_ = HEAD * math.radians(d), 4 - r_
+                return x0 + cx_ + sin(d) * (long - r_), y0 + cy_ - cos(d) * (long - r_)
+            m = -long / 2 - high_(f) + 4 * smooth((f - off) / (on_head - off)) * (1 - smooth((f - up_again) / (back_ - up_again))) + 8 * blow(f, back_)
+            return x0 - sin(a) * long / 2, y0 + m + cos(a) * long / 2
+        every = [*range(0, END, 2), END]
+        lift_ = (lambda f: clamp(high_(f) / 60))
+        away = (lambda f: 0.0)
     sh = t.layer("pin shadow", root, pivot=tip, ip=ip, d=B(aim_at, calmly), s=B(lambda f: (100 - 72 * away(f),) * 2, every), o=B(lambda f: 70 - 58 * away(f), every))
+    if t.plays:
+        # The ball of its head stands on a wider shadow than its point does.
+        flat_ = (lambda f: smooth((f - 20) / 18) * (1 - smooth((f - up_again) / 24)))
+        sh.tr.update(s=B(lambda f: (100 + 95 * flat_(f) - 40 * lift_(f), 100 + 40 * flat_(f) - 40 * lift_(f)), 3), o=B(lambda f: 70 - 40 * lift_(f), 3))
     sh.fill(ell(264, 411, 25, 9), "#3a0712", o=75)
     if t.enters:
         burst(t, None, (256, 300), 6, hit, hearts(21), power=216, up=0.86, spread_=214, dur=62, seed=11, stagger=0.4, fall=0.16, turn=60)
-    pin_ = pose(t, "pin", None, tip, d=path, r=aim, lean=lean if t.enters else None, squash=bend, k=k_, step=every)
+    pin_ = pose(t, "pin", None, tip, d=path, r=aim, lean=None if calms else lean, squash=bend, k=k_, step=every)
     red = enamel("#f2323f")
     pin = t.layer("pin", pin_, pivot=tip, ip=ip)
     drop = Path([(256, 408, 244, 384, 268, 384), (388, 168, 388, 266, 388, 94), (256, 36, 330, 36, 182, 36), (124, 168, 124, 94, 124, 266)])
@@ -334,33 +384,41 @@ def found(t):
     face.stroke(arc(*c, 84, 84, 25, 155), "#ffb378", 7)
     for side in (-1, 1):
         on_ball(256 + side * 45, 189, 112).fill(ell(256 + side * 45, 189, 12.5, 8.5), "#ff829c")
-    wink_ = (hit - 1, 132) if t.enters else (38, 122)
+    wink_ = (hit - 1, 132) if t.enters else (136,) if t.plays else (38, 122)
     shut = blinks(*wink_)
     blink = sorted({*slow, *[f for a in wink_ for f in (a, a + 2, a + 4, a + 6, a + 9, a + 12)]})
     look = come(t, (0, 0), (comes, 0), (hit - 12, 9), (hit, 10), (hit + 9, 0), (END, 0))
     glad = (lambda f: hit + 12 <= f < hit + 46)
     wide = (lambda f: 1 + 0.26 * during(f, comes, hit, 6)) if t.enters else (lambda f: 1.0)
+    if t.plays:
+        glad = (lambda f: on_head + 5 <= f < up_again - 4)
+        wide = (lambda f: 1 + 0.2 * during(f, 2, on_head + 4, 7) + 0.2 * during(f, up_again - 4, back_ + 6, 6))
+        look = act(t, (0, 0), (off - 4, 8), (off + 6, -7), (on_head, 0), (up_again, 0), (up_again + 8, -8), (back_, 6), (back_ + 12, 0), (END, 0))
     for side in (-1, 1):
         px, py = 256 + side * 26, 165
-        e = on_ball(px, py, 118, lambda f: (0, look(f)), lambda f: 1 - 0.92 * shut(f), blink)
-        if t.enters:
+        e = on_ball(px, py, 118, lambda f: (0, look(f)), lambda f: 1 - 0.92 * shut(f), blink if not t.plays else 3)
+        if not calms:
             g = on_ball(px, py).group(o=B(lambda f: 100 if glad(f) else 0, 1))
             g.stroke(arc(px, py + 9, 15.6, 18, 200, 340, 4), INK, 7.5)
-            e = e.group(pivot=(px, py), o=B(lambda f: 0 if glad(f) else 100, 1), s=B(lambda f: (100 * wide(f),) * 2, slow))
+            e = e.group(pivot=(px, py), o=B(lambda f: 0 if glad(f) else 100, 1), s=B(lambda f: (100 * wide(f),) * 2, slow if t.enters else 3))
         e.fill(ell(px, py, 13, 20), INK)
         e.fill(ell(px - 3.6, py - 8.4, 5.2, 6.6), "#ffffff")
     mouth = on_ball(256, 196, 122)
     if t.enters:
         gape = come(t, (0, 0.5), (comes, 0.5), (hit - 2, 0.35), (hit + 6, 0.85), (hit + 40, 0.9), (hit + 54, 0), (END, 0))
         mouth_of(mouth, 256, 192, 15, gape, lambda f: 0.8 * during(f, comes - 8, hit + 2, 6), line=6.5, spans=((0, 50), (comes, 3), (hit + 8, 10), (hit + 38, 4), (hit + 56, 30)))
+    elif t.plays:
+        gape = act(t, (0, 0), (8, 0), (20, 0.6), (on_head, 0.35, "out"), (on_head + 8, 0.95), (up_again - 6, 0.85), (up_again + 6, 0.5), (back_, 0.5), (back_ + 6, 0.8), (back_ + 26, 0.0), (END, 0))
+        mouth_of(mouth, 256, 192, 15, gape, lambda f: 0.8 * during(f, 8, on_head + 2, 6) + 0.8 * during(f, up_again, back_ + 2, 6), line=6.5, spans=((0, 8), (8, 3), (on_head + 10, 10), (up_again - 6, 3), (back_ + 28, 30)))
     else:
         mouth.stroke(Path([(241, 192, 241, 192, 246.7, 202.8), (271, 192, 265.3, 202.8, 271, 192)], False), INK, 6.5)
     pin.stroke(arc(256, 168, 112, 112, 194, 250, 4), "#ffffff", 11, o=85)
     if t.enters:
         spark(t, 168, 96, hit + 22, 42, parent=pin_, dur=38)
     else:
-        shine(pin, drop, drop.bbox(), 56, 108, 0.5)
-        spark(t, 172, 92, 6, 38, parent=pin_, dur=38)
+        if calms:
+            shine(pin, drop, drop.bbox(), 56, 108, 0.5)
+            spark(t, 172, 92, 6, 38, parent=pin_, dur=38)
         spark(t, 352, 232, 132, 34, parent=pin_, dur=38)
 
 
@@ -383,11 +441,14 @@ def notes(k=1.0, colours=("#ffd23f", "#ff7fb0", "#7be8ff", "#b9f05a")):
     return draw
 
 
-@trophy("air_day", fit=(0.98, (256, 492)), acts=True)
+@trophy("air_day", fit=(0.98, (256, 492)), acts=True, plays=True)
 def radio(t):
     """It is put down on one foot and then the other, runs out its aerial, and a whole day goes by on its dial, sun,
-    moon and sun again, before the needle finds the song."""
+    moon and sun again, before the needle finds the song. Under the pointer somebody turns it up: three beats, each harder,
+    and the last one lifts it off its feet."""
     down, up, day, song = 32, 62, 74, 116
+    booms = ((20, 0.7), (44, 1.05), (80, 1.75))
+    air_, floor_ = booms[2][0] + 2, booms[2][0] + 26
     yaw = add(come(t, (0, 80, "go"), (down + 4, -16), (56, -4), (72, 0), (END, 0)), t.live(sway(14)))
     # It comes down slanting, knocks on its right foot, on its left one, and stands.
     roll = come(t, (0, -20), (down - 4, 9, "in"), (down, 9.5, "out"), (down + 7, 5.5, "in"), (down + 14, -5, "out"), (down + 19, -3, "in"), (down + 25, 1.6), (down + 32, 0), (END, 0))
@@ -396,16 +457,30 @@ def radio(t):
     thump = (lambda f: settle(f, song, 1, 15, 0.13) * smooth((f - song) / 3) + 0.8 * settle(f, song + 16, 1, 15, 0.13) * smooth((f - song - 16) / 3) if t.enters else 0.0)
     squash = add(come(t, (0, 0), (down - 6, -0.03), (down, 0, "out"), (down + 5, 0.07), (down + 14, -0.02), (down + 22, 0.02), (down + 32, 0), (END, 0)), lambda f: 0.018 * thump(f))
     step = grid(t, yaw, 72)
+    fine = [*range(0, END, 2), END]
+    if t.plays:
+        # Before the last beat it draws in a long breath; then it is in the air.
+        breath = act(t, (0, 0), (booms[1][0] + 16, 0), (booms[2][0] - 2, 1, "out"), (booms[2][0] + 3, 0), (END, 0))
+        thump = (lambda f: sum(k * settle(f, b, 1, 17, 0.105) * smooth((f - b) / 3) for b, k in booms) * (1 - smooth((f - 150) / 24)) - 0.55 * breath(f))
+        squash = (lambda f: 0.022 * thump(f) + 0.075 * breath(f) - 0.04 * during(f, air_, floor_ - 2, 5) + 0.075 * blow(f, floor_))
+        size = (lambda f: 1 + 0.022 * thump(f) - 0.03 * breath(f))
+        roll = act(t, (0, 0), (booms[0][0], 0, "out"), (booms[0][0] + 6, -4), (booms[0][0] + 17, 0.6), (booms[1][0], 0, "out"), (booms[1][0] + 6, 5.5), (booms[1][0] + 19, -0.8), (booms[1][0] + 28, 0), (booms[2][0], 0, "out"),
+                   (booms[2][0] + 12, -5.5), (floor_, -3, "out"), (floor_ + 7, 2.4), (floor_ + 18, -1), (floor_ + 28, 0), (END, 0))
+        step = swing()
 
     def place(f):
         # It stands on the foot it leans to.
         a, w = math.radians(roll(f)), 116
         return w * (1 - math.cos(a)) * (1 if a > 0 else -1), high(f) - w * math.sin(abs(a)) * (1 if f > 8 else f / 8)
-    sh = shadow_of(t, 474, 190, height=lambda f: 1.1 * high(f) if t.enters else 0)
+    if t.plays:
+        high = (lambda f: -34 * 4 * (lambda q: q * (1 - q))(clamp((f - air_) / (floor_ - air_))))
+        for q in (-1, 1):
+            dust(t, None, 256 + q * 128, 466, floor_, 0.7, q, dur=26)
+    sh = shadow_of(t, 474, 190, height=lambda f: 1.1 * high(f) if t.enters else 0) if not t.plays else shadow_of(t, 474, 190, height=lambda f: 1.6 * high(f))
     if t.enters:
         dust(t, None, 372, 466, down, 0.8, 1, dur=26)
         dust(t, None, 140, 466, down + 14, 0.6, -1, dur=24)
-    root = pose(t, "radio", None, (256, 464), d=place, r=roll, k=size, squash=squash, step=beats(t, 0, down + 34, 2) if t.enters else 9)
+    root = pose(t, "radio", None, (256, 464), d=place, r=roll, k=size, squash=squash, step=beats(t, 0, down + 34, 2) if t.enters else fine if t.plays else 9)
     F = 50.0
     s = Upright(yaw, c=(256, 317), front=F, step=step)
     if t.enters:
@@ -415,6 +490,11 @@ def radio(t):
     # The aerial stands behind, in its own socket: three tubes, one out of the other.
     out = come(t, (0, 0.0), (up, 0.0, "out"), (up + 10, 1.0), (up + 14, 1.0, "out"), (up + 25, 2.09), (up + 32, 1.97), (up + 39, 2), (END, 2))
     whip = add(come(t, (0, 14), (18, -9), (down, 10, "out"), (down + 8, -13), (down + 17, 9), (down + 28, -5), (up, 0), (up + 26, 0, "out"), (up + 33, 4), (up + 42, -2), (up + 52, 0), (END, 0)), t.live(sway(2.2, 1, -0.12)))
+    if t.plays:
+        # Every beat knocks a piece of it in and sets it swinging.
+        out = act(t, (0, 2), (booms[0][0], 2, "out"), (booms[0][0] + 5, 1.75), (booms[0][0] + 17, 1.9), (booms[1][0], 1.9, "out"), (booms[1][0] + 5, 1.62), (booms[1][0] + 18, 1.86), (booms[2][0] - 14, 1.86), (booms[2][0], 1.35, "out"),
+                  (booms[2][0] + 6, 0.7), (floor_, 0.8), (floor_ + 18, 1.9), (floor_ + 26, 1.97), (floor_ + 34, 2), (END, 2))
+        whip = add(sway(2.2, 1, -0.12), lambda f: sum(k * 15 * ring(f, b, 1, 21, 0.055) for b, k in booms) * (1 - smooth((f - 146) / 26)))
     foot, L = (366, 192), 48
     ant = t.layer("aerial", root)
     back = s.plane(ant, -30)
@@ -468,25 +548,49 @@ def radio(t):
     f_.fill(front, lin((90, 208), (422, 420), "#d1fff1", "#51d4c8", "#1c8892", "#146576"))
     f_.stroke(front.inset(7), lin((90, 212), (330, 420), (0, BRONZE.hi, 1), (1, BRONZE.hi, 0)), 4)
     c = (182, 316)
+    if t.plays:
+        # The whole speaker jumps out at you: it has a layer of its own, before all the rest, and a neck behind it.
+        f_.fill(ell(*c, 82), "#2a1006")
+        speaker, board = t.layer("speaker", root), f_
+        b1, b2, b3 = (b for b, _ in booms)
+        pop = act(t, (0, 1), (b1, 0.97, "out"), (b1 + 5, 1.24), (b1 + 14, 0.94), (b1 + 21, 1), (b2, 0.96, "out"), (b2 + 5, 1.38), (b2 + 15, 0.92), (b2 + 23, 1.02), (b3 - 1, 0.82, "out"), (b3 + 5, 1.66),
+                  (b3 + 13, 1.44), (b3 + 20, 1.58), (floor_, 1.42, "in"), (floor_ + 8, 0.84, "out"), (floor_ + 17, 1.08), (floor_ + 27, 0.98), (floor_ + 36, 1), (END, 1))
+        front_ = s.plane(speaker)
+        front_.group(pivot=c, d=B(lambda f: (0, 26 * max(pop(f) - 1, 0)), fine), s=B(lambda f: (100 * pop(f),) * 2, fine)).fill(ell(*c, 84), "#0b2f38", o=38)
+        for q in (0.0, 0.3, 0.6, 0.85):
+            front_.group(pivot=c, s=B(lambda f, q=q: (100 * lerp(1, pop(f), q),) * 2, fine)).paint(ell(*c, 78), (BRONZE.dark, 100, 8), lin((100, 240), (260, 390), *(mix(v, BRONZE.dark, 0.5 - 0.3 * q) for v in BRONZE.fill)))
+        f_ = front_.group(pivot=c, s=B(lambda f: (100 * pop(f),) * 2, fine))
     f_.fill(ell(*c, 82), BRONZE.dark)
     f_.fill(ell(*c, 75), lin((120, 250), (240, 380), "#5b2c14", "#3a1809", "#2a1006"))
     # The cone goes down into the case: the further in, the less it goes along.
     for i, (r, col) in enumerate(((62, "#7a3c1a"), (46, "#a45a2c"), (30, "#c97b40"))):
-        cone = s.deep(f_, F - 8 - 9 * i).group(pivot=c, s=B(lambda f, i=i: (100 + (5 + 3 * i) * thump(f) + (t.live(sway(1.1 + 0.5 * i, 2))(f)),) * 2, beats(t, song, song + 50, 2, 6)))
+        cone = s.deep(f_, F - 8 - 9 * i).group(pivot=c, s=B(lambda f, i=i: (100 + ((5 + 3 * i) if not t.plays else (6, 12, 24)[i]) * thump(f) + (t.live(sway(1.1 + 0.5 * i, 2))(f)),) * 2, beats(t, song, song + 50, 2, 6) if not t.plays else fine))
         cone.fill(ell(*c, r), rad((c[0] - 8, c[1] - 12), r * 1.3, tone(col, 0.13), col, tone(col, -0.14)))
         cone.stroke(ell(*c, r), "#2a1006", 4)
         if i == 2:
             cone.fill(ell(*c, 16), rad((177, 309), 19, (0, "#fff0df"), (0.5, "#dd9c67"), (1, "#7a3c1a")))
     for i in range(-3, 4):
         h = math.sqrt(75 ** 2 - (i * 21) ** 2) - 4
+        if t.plays:
+            # The bars are bent out by the beat, as if the cone knocked on them from inside.
+            def bent(f, i=i, h=h):
+                x = c[0] + i * 21
+                b = x + (3 if i == 0 else 0) * thump(f) + 7 * i / 3 * (2 - abs(i) / 3) * thump(f)
+                return Path([(x, c[1] - h) * 3, (b, c[1], b, c[1] - h * 0.5, b, c[1] + h * 0.5), (x, c[1] + h) * 3], False)
+            p = Morph(bent, 3)
+            f_.paint(p, ("#2a1006", 80, 9))
+            f_.stroke(p.move(-2, 0), "#f2bf92", 3.6, o=90)
+            continue
         f_.stroke(poly((c[0] + i * 21, c[1] - h), (c[0] + i * 21, c[1] + h), closed=False), "#2a1006", 9, o=80)
         f_.stroke(poly((c[0] - 2 + i * 21, c[1] - h), (c[0] - 2 + i * 21, c[1] + h), closed=False), "#f2bf92", 3.6, o=90)
     f_.stroke(ell(*c, 78), lin((139, 232), (214, 396), *BRONZE.fill), 8)
+    if t.plays:
+        f_ = board
     for i in range(6):
         x = 299 + 17 * i
         f_.fill(rrect(x, 401, 11, 7, 3), "#0b465f")
         on_ = come(t, (0, 0), (song - 4, 0), (song + 8, 1), (END, 1))
-        f_.fill(rrect(x, 401, 11, 7, 3), "#ffe782", o=B(lambda f, i=i: 100 * on_(f) * clamp(0.62 + 0.3 * math.sin(TAU * (2 * f / END - 0.13 * i)) + 0.5 * thump(f) - 0.13 * i + 0.3), 5))
+        f_.fill(rrect(x, 401, 11, 7, 3), "#ffe782", o=B(lambda f, i=i: 100 * on_(f) * clamp(0.62 + 0.3 * math.sin(TAU * (2 * f / END - 0.13 * i)) + 0.5 * thump(f) - 0.13 * i + 0.3), 5 if not t.plays else 3))
     # The dial: a strip of day, night and day goes by behind the needle.
     win = rrect(282, 234, 122, 72, 14)
     f_.stroke(win, BRONZE.dark, 14)
@@ -506,6 +610,10 @@ def radio(t):
     for i in range(9):
         dial.stroke(poly((295 + i * 12, 243), (295 + i * 12, 256 if i % 4 == 0 else 250), closed=False), "#5b2a10", 3.6)
     needle = add(come(t, (0, -46), (day - 4, -46), (day + 16, 38), (day + 30, -14), (song - 6, 12), (song + 4, -4), (song + 14, 0), (END, 0)), t.live(sway(3, 2)))
+    if t.plays:
+        needle = add(needle, lambda f: 16 * thump(f) * math.cos(f * 0.3))
+        # The left knob is turned up, notch by notch, and goes back by itself.
+        volume = act(t, (0, 0), (3, 0, "out"), (14, 52), (30, 52, "out"), (40, 100), (54, 100, "out"), (68, 152), (floor_, 152), (floor_ + 34, -8), (floor_ + 46, 0), (END, 0))
     n = s.deep(dial, F - 3).group(pivot=(343, 270), d=B(lambda f: (needle(f), 0), beats(t, day - 4, song + 14, 2, swing(2))))
     n.stroke(poly((343, 247), (343, 297), closed=False), "#7a0f22", 9)
     n.stroke(poly((343, 247), (343, 297), closed=False), "#ff4a4a", 4.5)
@@ -517,12 +625,16 @@ def radio(t):
         q = ell(*o, 25)
         dial.fill(ell(x, 361, 33), "#0b465f", o=45)
         s.block(dial, q, F, F + 15, grey, w=11, n=5)
-        knob = s.deep(dial, F + 15).group(pivot=o, r=B(lambda f, sgn=sgn: sgn * 2.4 * (needle(f)), beats(t, day - 4, song + 14, 3, swing(2))))
+        knob = s.deep(dial, F + 15).group(pivot=o, r=B(lambda f, sgn=sgn: sgn * 2.4 * (needle(f)) if not t.plays else sgn * 2.4 * sway(3, 2)(f) + (volume(f) if sgn > 0 else 0), beats(t, day - 4, song + 14, 3, swing(2))))
         knob.fill(q, lin((x - 20, 338), (x + 20, 380), "#fffaf2", "#ecd2ba", "#c69a78"))
         knob.stroke(ell(*o, 21), "#ffffff", 2.4, o=60)
         knob.stroke(poly((x, 339), (x, 354), closed=False), "#7a2c10", 6.5)
     if t.enters:
         spark(t, 108, 214, song + 12, 36, parent=root, dur=36)
+    elif t.plays:
+        t.layers.remove(speaker)
+        t.layers.append(speaker)
+        spark(t, 408, 428, 132, 30, parent=root, dur=40)
     else:
         shine(dial, case, case.bbox(), 22, 86, 0.4)
         spark(t, 116, 214, 78, 34, parent=root, dur=40)
@@ -541,13 +653,18 @@ def bolts(r=17, colours=("#ffe14a", "#5fe0ff", "#ffb13d")):
     return draw
 
 
-@trophy("air_week", fit=(0.95, (256, 486)), acts=True)
+@trophy("air_week", fit=(0.95, (256, 486)), acts=True, plays=True)
 def mic(t):
-    """It is put up piece by piece, foot, neck, yoke and head; its seven lamps light up, then the sign, letter by letter."""
+    """It is put up piece by piece, foot, neck, yoke and head; its seven lamps light up, then the sign, letter by letter.
+    Under the pointer comes the rock singer's move: its foot is kicked aside, it hangs far aslant over one edge and sings,
+    and is whipped back on its foot."""
     down, grows, clicks, first, letters_at, boom = 14, 17, 50, 56, (82, 86, 90, 95, 99), 104
+    calms = not (t.enters or t.plays)
     yaw = add(come(t, (0, -40), (down, -24), (clicks, 7), (clicks + 14, -3), (clicks + 26, 0), (END, 0)), t.live(sway(14)))
     turn = add(come(t, (0, -76), (grows + 12, -76, "out"), (clicks, 16), (clicks + 11, -7), (clicks + 22, 3), (clicks + 34, 0), (END, 0)), t.live(sway(15, 1, -0.03)))
     step, quick = grid(t, yaw, clicks + 34), grid(t, turn, clicks + 34)
+    if t.plays:
+        step = quick = swing()
     s, face = Upright(yaw, c=(256, 254), step=step), Upright(turn, c=(256, 254), front=118, step=quick)
     foot_y, SIN = 446, sin(PITCH)
     # The foot drops first.
@@ -557,8 +674,25 @@ def mic(t):
         for q in (-1, 1):
             dust(t, None, 256 + q * 96, 478, down, 0.8, q, dur=24)
     else:
-        shadow_of(t, 484, 122)
-    base = pose(t, "base", None, (256, 480), d=lambda f: (0, high(f)), k=come(t, (0, 0, "out"), (down - 3, 1), (END, 1)),
+        sh = shadow_of(t, 484, 122)
+    kick, whipped, stands = 9, 90, 106
+    if t.plays:
+        slant = act(t, (0, 0), (kick, -5, "io"), (kick + 18, 28.5), (kick + 28, 23.5), (46, 26.5), (58, 23), (72, 27), (whipped, 24, "io"), (stands, -8.5, "out"), (stands + 5, -9, "in"), (stands + 13, 3.6), (stands + 22, -1.6), (stands + 30, 0), (END, 0))
+        slide = act(t, (0, 0), (kick, 6), (kick + 18, -112, "out"), (kick + 30, -100), (whipped, -102, "io"), (stands, 12), (stands + 13, 0), (END, 0))
+
+        def stood(f):
+            """Where the middle of its foot is while it stands on one edge of it."""
+            a, e = slant(f), 92 if slant(f) > 0 else -92
+            return e - e * cos(a) - 4 * sin(a) + slide(f), -e * sin(a) + 4 * cos(a) - 4
+        sh.tr.update(d=B(lambda f: (slide(f) + 0.4 * slant(f), 0), 3), s=B(lambda f: (100 - 0.7 * abs(slant(f)), 14 - 0.12 * abs(slant(f))), 3))
+        for q in (-1, 1):
+            dust(t, None, 256 + q * 92, 478, stands + 13, 0.7, q, dur=24)
+        lead_ = trail(slant, 0.035, 0.13, 0.55)
+        sings = (lambda f: during(f, 26, whipped + 2, 10))
+        base = pose(t, "base", None, (256, 480), d=stood, r=slant, squash=add(act(t, (0, 0), (kick, 0.03), (kick + 14, -0.03), (kick + 26, 0), (whipped, 0), (stands + 13, 0, "out"), (stands + 18, 0.035), (stands + 28, 0), (END, 0)),
+                                                                           lambda f: 0.014 * math.sin(TAU * (f - 26) / 21) * sings(f)), step=2)
+    else:
+        base = pose(t, "base", None, (256, 480), d=lambda f: (0, high(f)), k=come(t, (0, 0, "out"), (down - 3, 1), (END, 1)),
                 squash=come(t, (0, 0), (down, 0, "out"), (down + 3, 0.09), (down + 9, -0.03), (down + 15, 0), (clicks, 0, "out"), (clicks + 4, 0.05), (clicks + 12, -0.015), (clicks + 20, 0), (END, 0)), step=beats(t, 0, clicks + 20, 2))
     stand = t.layer("stand", base)
     plinth(stand, 256, foot_y, 166, 22, SILVER, r=11)
@@ -609,17 +743,20 @@ def mic(t):
     # The head comes from afar, turning, and clicks into the yoke; it rocks there on its two pins.
     size = come(t, (0, 0), (grows + 12, 0, "out"), (grows + 24, 0.72, "io"), (clicks - 4, 1.015), (clicks, 1), (END, 1))
     rock = add(come(t, (0, 14), (grows + 12, 14), (clicks, 7, "out"), (clicks + 8, -8), (clicks + 18, 5), (clicks + 28, -2.4), (clicks + 38, 0), (boom, 0), (END, 0)), t.live(sway(1.3, 1, -0.14)))
-    beat = (lambda f: sum(settle(f, a, 1, 14, 0.2) * smooth((f - a + 1) / 3) for a in letters_at) + 2.2 * settle(f, boom, 1, 18, 0.12) * smooth((f - boom + 1) / 4)) if t.enters else (lambda f: 0.0)
+    if t.plays:
+        # The head is late on its pins; while it sings it throws itself back at every note.
+        rock = add(sway(1.3, 1, -0.14), lead_, lambda f: -7 * math.sin(TAU * (f - 26) / 21) * sings(f))
+    beat = (lambda f: sum(settle(f, a, 1, 14, 0.2) * smooth((f - a + 1) / 3) for a in letters_at) + 2.2 * settle(f, boom, 1, 18, 0.12) * smooth((f - boom + 1) / 4)) if t.enters else (lambda f: 0.0) if calms else (lambda f: 3.4 * max(0.0, math.sin(TAU * (f - 26) / 21)) * sings(f))
     head_ = t.null("head", root, pivot=(256, 254), d=B((lambda f, h=come(t, (0, 24), (grows + 12, 24, "io"), (clicks - 5, -14, "in"), (clicks, 0), (END, 0)): (0, h(f))), beats(t, grows + 12, clicks, 2)),
                    r=B(rock, beats(t, clicks, clicks + 38, 2)), s=B(lambda f: (100 * size(f) * (1 + 0.012 * beat(f)), 100 * size(f) * (1 + 0.010 * beat(f))), beats(t, grows + 12, boom + 30, 2)))
     ip = grows + 11 if t.enters else 0
     prof = ((0, 28), (70, 48), (101, 104), (110, 178), (102, 250), (74, 316), (0, 344))
     head = spline(*[(256 + r, yy) for r, yy in prof], *[(256 - r, yy) for r, yy in reversed(prof[1:-1])])
-    light = (lambda f: clamp(0.5 * sum(during(f, a, a + 9, 4) for a in letters_at) + during(f, boom - 2, boom + 26, 9))) if t.enters else (lambda f: 0.0)
+    light = (lambda f: clamp(0.5 * sum(during(f, a, a + 9, 4) for a in letters_at) + during(f, boom - 2, boom + 26, 9))) if t.enters else (lambda f: 0.0) if calms else (lambda f: (0.35 + 0.65 * max(0.0, math.sin(TAU * (f - 26) / 21))) * sings(f))
     l = t.layer("mic", head_, ip=ip)
     l.stroke(head, SILVER.dark, 17)
     l.fill(head, lin((146, 40), (366, 340), "#26356e", "#101a44", "#0a1030"))
-    if t.enters:
+    if not calms:
         l.group(o=B(lambda f: 85 * light(f), beats(t, letters_at[0], boom + 28, 2))).fill(head, rad((256, 186), 190, (0, "#d8ffff", 1), (0.35, "#43e6ff", 0.95), (0.75, "#2f6bff", 0.55), (1, "#2f6bff", 0.12)))
 
     # The cage goes round with it: every rib on its own meridian, seen a little from above.
@@ -687,7 +824,12 @@ def mic(t):
             else:
                 pl.fill(glyph, "#ffffff")
         x += w
-    if t.enters:
+    if t.plays:
+        # Three notes go up out of it, into the room its tilt has left.
+        for i, (pts, a) in enumerate((([(190, 140), (140, 104), (104, 114), (66, 62)], 32), ([(236, 84), (186, 54), (150, 74), (112, 36)], 53), ([(180, 190), (126, 186), (98, 204), (52, 166)], 72))):
+            mote(t, pts, a, a + 50, shape=lambda g, i=i: notes(1.75)(g, i))
+        spark(t, 382, 250, 138, 34, parent=root, dur=38)
+    elif t.enters:
         spark(t, 330, 96, boom + 8, 42, parent=head_, dur=36)
     else:
         shine(top, head, head.bbox(), 30, 84, 0.55)
@@ -697,11 +839,29 @@ def mic(t):
 
 # ---- a month on air ----------------------------------------------------------------------------------
 
-@trophy("air_month", fit=(0.95, (256, 256)), acts=True)
+def portrait(g, w=92, h=106):
+    """A print fresh from the camera, about its upper edge: you, against the sky."""
+    card, pane = rrect(-w / 2, 0, w, h, 6), rrect(-w / 2 + 9, 11, w - 18, h - 38, 4)
+    g.stroke(card, "#3a4668", 13)
+    g.fill(card, lin((-w / 2, 0), (w / 2, h), "#ffffff", "#f4f1e8", "#d9d6cc"))
+    g.fill(pane, lin((0, 11), (0, h - 27), "#1f6fe0", "#63c4ff"))
+    c = (0, 11 + (h - 38) / 2)
+    g.fill(ell(*c, 25), "#a8560a")
+    g.fill(ell(*c, 21), rad((c[0] - 6, c[1] - 8), 32, "#fff6a8", "#ffd23f", "#ff9d2e"))
+    g.fill([ell(c[0] + s * 7.5, c[1] - 4, 3.4, 5) for s in (-1, 1)], INK)
+    g.stroke(arc(c[0], c[1] + 3, 10, 8, 20, 160, 3), INK, 4)
+    return pane
+
+
+@trophy("air_month", fit=(0.95, (256, 256)), acts=True, plays=True)
 def satellite(t):
-    """It comes round from behind the new moon, brakes, unfolds its wings and its dish and calls home, and the moon is full."""
+    """It comes round from behind the new moon, brakes, unfolds its wings and its dish and calls home, and the moon is full.
+    Under the pointer it takes your picture: the lens comes out, the flash goes, and a print slides out of it and sails away."""
     brake, opens, runs, send = 44, 48, 84, 104
     yaw = add(come(t, (0, -76), (8, -74), (brake - 6, 34), (brake + 8, -12), (opens + 26, 5), (opens + 42, 0), (END, 0)), t.live(sway(15)))
+    flash, lets = 50, 104
+    if t.plays:
+        yaw = add(yaw, act(t, (0, 0), (10, 2), (26, -20), (flash, -20), (lets, -12), (lets + 32, 0), (END, 0)))
     step = grid(t, yaw, opens + 42)
     C, SIN = (256, 270), sin(PITCH)
     s = Upright(yaw, c=C, step=step)
@@ -736,7 +896,11 @@ def satellite(t):
     fx, fy = come(t, (0, 92), (8, 92, "out"), (brake - 8, -30, "io"), (brake + 8, 8), (brake + 22, 0), (END, 0)), come(t, (0, -96), (8, -96, "in"), (brake - 8, 34, "out"), (brake + 8, -8), (brake + 22, 0), (END, 0))
     root = pose(t, "root", None, (256, 256), d=lambda f, u=t.live(lambda f: 1.0): (fx(f) + 4 * u(f) * math.sin(TAU * f / END), fy(f) - 7 * u(f) * math.sin(TAU * f / END + 0.9) + 7 * u(f) * math.sin(0.9)),
                 r=add(lambda f: -24, come(t, (0, 96), (8, 96), (brake - 6, -16), (brake + 8, 9), (brake + 24, -3), (brake + 38, 0), (send, 0, "out"), (send + 7, 3), (send + 20, -1), (send + 32, 0), (END, 0)), t.live(sway(2.4, 1, -0.1))),
-                k=come(t, (0, 0), (8, 0, "lin"), (brake - 6, 0.97, "out"), (brake + 6, 1.03), (brake + 20, 1), (END, 1)), step=beats(t, 6, send + 32, 2))
+                k=come(t, (0, 0), (8, 0, "lin"), (brake - 6, 0.97, "out"), (brake + 6, 1.03), (brake + 20, 1), (END, 1)), step=beats(t, 6, send + 32, 2)) if not t.plays else pose(
+        t, "root", None, (256, 256), d=lambda f, jump=act(t, (0, 0), (flash, 0, "out"), (flash + 6, 1), (flash + 22, -0.25), (flash + 38, 0), (END, 0)), low=act(t, (0, 0), (16, 1), (flash, 1), (lets, 1), (lets + 24, 0), (END, 0)):
+        (4 * math.sin(TAU * f / END) - 5 * jump(f) - 6 * low(f), -7 * math.sin(TAU * f / END + 0.9) + 7 * math.sin(0.9) - 12 * jump(f) - 26 * low(f)),
+        r=add(lambda f: -24, act(t, (0, 0), (12, -4), (28, 11), (flash, 11, "out"), (flash + 6, 3), (flash + 20, 14), (flash + 36, 11), (lets, 11, "out"), (lets + 8, 6), (lets + 34, 0), (END, 0)), sway(2.4, 1, -0.1)),
+        k=act(t, (0, 1), (10, 0.98), (26, 1), (flash, 1, "out"), (flash + 5, 0.93), (flash + 18, 1.02), (flash + 32, 1), (END, 1)), step=2)
 
     # The wings: three leaves each, hinged. Shut they lie on each other, open they still stand a little in folds.
     FAR = 1000
@@ -755,12 +919,15 @@ def satellite(t):
             a = (86 * keys[i](f) + t.live(sway(3.5, 1, -0.1 * i - 0.05))(f)) * (1 if i % 2 == 0 else -1)
             x, z = x + long * cos(a), z + long * sin(a)
         return side * x, z
-    act = beats(t, 6, opens + 56, 2, step)
+    act_ = beats(t, 6, opens + 56, 2, step) if not t.plays else sorted({*range(0, flash, 6), *range(flash, flash + 36, 4), *range(flash + 36, 150, 7), 158, 169, END})
+    if t.plays:
+        # It holds its breath, and the flash goes through its wings.
+        keys = [add(k, act(t, (0, 0), (12, -0.05), (32 + 3 * i, 0.20), (flash + i, 0.20, "out"), (flash + 6 + 2 * i, -0.17), (flash + 18 + 3 * i, 0.12), (flash + 32 + 3 * i, -0.03), (flash + 44 + 3 * i, 0), (END, 0))) for i, k in enumerate(keys)]
     if t.enters:
-        act = sorted({*range(8, opens, 5), *range(opens, opens + 40, 2), *range(opens + 40, opens + 56, 4), *range(opens + 56, END, 16), END})
+        act_ = sorted({*range(8, opens, 5), *range(opens, opens + 40, 2), *range(opens + 40, opens + 56, 4), *range(opens + 56, END, 16), END})
     wing = t.layer("wings", root)
     for side in (-1, 1):
-        rod_ = Morph(lambda f, side=side: poly(at(f, side * 40, 0), at(f, side * 98, 0), closed=False), act)
+        rod_ = Morph(lambda f, side=side: poly(at(f, side * 40, 0), at(f, side * 98, 0), closed=False), act_)
         wing.stroke(rod_, GOLD.dark, 24)
         wing.stroke(rod_, lin((0, 264), (0, 277), *GOLD.fill[:4]), 10)
 
@@ -772,16 +939,16 @@ def satellite(t):
             (xa, za), (xb, zb) = hinge(f, i, side), hinge(f, i + 1, side)
             n = View(yaw(f), PITCH).turn(-(zb - za) * side, 0, (xb - xa) * side)
             return lit(n)
-        leaves = [Morph(lambda f, i=i: cut(f, i, 0, 1), act) for i in range(3)]
+        leaves = [Morph(lambda f, i=i: cut(f, i, 0, 1), act_) for i in range(3)]
         wing.stroke(leaves, GOLD.dark, 19)
         for i, p in enumerate(leaves):
             wing.stroke(p, lin((256 + side * 92, 206), (256 + side * 236, 334), *GOLD.fill), 8)
             wing.fill(p, lin((256 - 164 * (side < 0), 200), (256 + 164 * (side > 0), 340), "#6be6ff", "#2660f1", "#3736c5", "#62bfff", "#19257d"))
-            wing.stroke([Morph(lambda f, i=i: Path(cut(f, i, 0.5, 0.5).pts[1:3], False), act), *[Morph(lambda f, i=i, v=v: Path(cut(f, i, 0.03, 0.97, v, v).pts[:2], False), act) for v in (-0.34, 0.34)]], "#0c1f66", 4.6)
-            wing.stroke(Morph(lambda f, i=i: Path(cut(f, i, 0.12, 0.88, -0.9, -0.9).pts[:2], False), act), "#cfe6ff", 4, o=85)
+            wing.stroke([Morph(lambda f, i=i: Path(cut(f, i, 0.5, 0.5).pts[1:3], False), act_), *[Morph(lambda f, i=i, v=v: Path(cut(f, i, 0.03, 0.97, v, v).pts[:2], False), act_) for v in (-0.34, 0.34)]], "#0c1f66", 4.6)
+            wing.stroke(Morph(lambda f, i=i: Path(cut(f, i, 0.12, 0.88, -0.9, -0.9).pts[:2], False), act_), "#cfe6ff", 4, o=85)
             # Each leaf takes the light as it stands.
-            wing.fill(p, "#070c38", o=B(lambda f, i=i: 100 * clamp((0.76 - light(f, i)) * 1.9, 0, 0.7), act))
-            wing.fill(p, "#e6fbff", o=B(lambda f, i=i: 100 * clamp((light(f, i) - 0.80) * 2.6, 0, 0.55), act))
+            wing.fill(p, "#070c38", o=B(lambda f, i=i: 100 * clamp((0.76 - light(f, i)) * 1.9, 0, 0.7), act_))
+            wing.fill(p, "#e6fbff", o=B(lambda f, i=i: 100 * clamp((light(f, i) - 0.80) * 2.6, 0, 0.55), act_))
             if t.enters:
                 for h in (0, 1):
                     a = runs + 4 * (2 * i + h)
@@ -789,6 +956,8 @@ def satellite(t):
 
     # The dish, on its neck: a turned bowl whose struts go round with everything.
     nod = add(come(t, (0, 74), (opens + 8, 74, "io"), (opens + 24, -11), (opens + 36, 6), (opens + 48, 0), (send - 10, 0), (send - 3, 9, "out"), (send + 5, -7), (send + 16, 3), (send + 28, 0), (END, 0)), t.live(sway(3, 1, -0.18)))
+    if t.plays:
+        nod = add(nod, act(t, (0, 0), (10, 9), (28, -7), (flash, -7, "out"), (flash + 7, 15), (flash + 20, -9), (flash + 34, 3), (flash + 46, 0), (END, 0)))
     size = come(t, (0, 0.5), (opens + 8, 0.5, "io"), (opens + 24, 1.04), (opens + 36, 1), (END, 1))
     dish = t.layer("dish", root, pivot=(256, 214), r=B(nod, beats(t, opens + 8, send + 28, 2)), s=B(lambda f: (100 * size(f),) * 2, beats(t, opens + 8, opens + 36, 2)))
     body(dish, poly((246, 170), (266, 170), (272, 236), (240, 236), r=3), SILVER, w=8)
@@ -826,6 +995,15 @@ def satellite(t):
         return [(x * k, y, z * k) for x, z in ((-46, 60), (46, 60), (64, 42), (64, -42), (46, -60), (-46, -60), (-64, -42), (-64, 42))]
     a, b, c, e = ring_(0.80, -68), ring_(1, -52), ring_(1, 52), ring_(0.80, 68)
     faces = outward([a, e, *[[p[i], p[(i + 1) % 8], q[(i + 1) % 8], q[i]] for p, q in ((a, b), (b, c), (c, e)) for i in range(8)]])
+    if t.plays:
+        # The print comes out from behind the lower edge, in four short pulls, and is let go.
+        slot, born = (256, 330), flash + 12
+        slip = keyed((born, -112), (born + 7, -72), (born + 10, -72, "out"), (born + 17, -34), (born + 20, -34, "out"), (born + 27, 4), (born + 30, 4, "out"), (born + 37, 26))
+        drop_ = (lambda f: max(0.0, (f - lets) / 56))
+        pr = t.layer("print", root, pivot=(0, 0), ip=born, op=lets + 56, d=B(lambda f: (slot[0] + 4 - 128 * drop_(f) + 30 * math.sin(7.5 * drop_(f)), slot[1] + slip(min(f, lets)) + 96 * drop_(f) ** 1.3), 2, born, lets + 56),
+                     r=B(lambda f: 4 * math.sin(f * 0.5) * during(f, born, lets - 6, 6) + 40 * math.sin(7.5 * drop_(f)) * (1 - 0.3 * drop_(f)), 2, born, lets + 56), s=B(lambda f: (100 * (1 - smooth((drop_(f) - 0.25) / 0.75)),) * 2, 3, born, lets + 56))
+        pane_ = portrait(pr)
+        pr.fill(pane_, "#141a33", o=K((born, 100), (born + 26, 100), (lets - 4, 0)))
     l = t.layer("body", root)
     solid3(l, faces, lambda f: View(yaw(f), PITCH, c=C), GOLD, w=17, step=step, gain=0.95, level=0.42, edge=2.4, edge_o=60)
     front = s.plane(l, 60)
@@ -838,6 +1016,25 @@ def satellite(t):
     for i, (x, col) in enumerate(((228, "#ff4d4d"), (256, "#5dff9b"), (284, "#58c4ff"))):
         front.fill(ell(x, 309, 8), GOLD.dark)
         front.fill(ell(x, 309, 5.2), B(lambda f, col=col, i=i: mix(mix(col, "#301000", 0.45), col, 0.5 + 0.5 * math.sin(TAU * (2 * f / END - i / 3))), 9))
+    if t.plays:
+        # The lens is run out in two pulls, finds its focus, and after the picture goes home.
+        far_ = act(t, (0, 0), (6, 0, "out"), (16, 0.5), (22, 0.5, "out"), (33, 1.06), (39, 0.86), (flash - 4, 1), (flash, 1, "out"), (flash + 5, 0.72), (flash + 14, 1), (lets - 14, 1, "io"), (lets + 8, -0.04), (lets + 16, 0), (END, 0))
+
+        def tube_(k):
+            def off(f):
+                a, p, z = yaw(f), s.pitch(f), 2 + (13 + 78 * far_(f)) * k
+                return z * math.tan(math.radians(a)), z * sin(p) * cos(PITCH) / cos(p) / cos(a)
+            return front.group(pivot=(256, 262), d=B(off, 3), s=B(lambda f: (100 + 52 * max(far_(f), 0) * k,) * 2, 3))
+        for k in (0, 0.16, 0.32, 0.48, 0.64, 0.8, 0.92):
+            tube_(k).paint(ell(256, 262, 32), (GOLD.dark, 100, 8), lin((224, 0), (288, 0), *(round_bands(GOLD) if k not in (0.32, 0.64) else ["#8a4a10", "#c98222", "#8a4a10"])))
+        eye_ = tube_(1)
+        jewel(eye_, 256, 262, 27, "#1ecdf5")
+        eye_.fill(ell(256, 262, 27), "#ffffff", o=K((0, 0), (flash - 3, 0, "in"), (flash, 100), (flash + 8, 80, "out"), (flash + 24, 0), (END, 0)))
+        lamp_ = eye_.group(pivot=(256, 262), s=K((0, (0, 0), "hold"), (flash - 3, (12, 12), "out"), (flash + 4, (100, 100), "io"), (flash + 19, (0, 0)), (END, (0, 0))), r=K((0, 0), (flash - 3, -20), (flash + 24, 40), (END, 40)))
+        glow(lamp_, (256, 262), 190, "#dff6ff", 0.95)
+        lamp_.fill([spark_path(168, 0.09).move(256, 262), spark_path(104, 0.13).rot(45, (0, 0)).move(256, 262)], "#ffffff")
+        spark(t, 100, 212, 128, 34, parent=root, dur=38)
+        return
     for z in (62, 66, 70):
         s.deep(front, z, 60).fill(ell(256, 262, 36), GOLD.dark)
     jewel(s.deep(front, 73, 60), 256, 262, 27, "#1ecdf5")
@@ -947,6 +1144,8 @@ def fellow(t, name, x, y, k, mat, turn, act, tie=None, ip=0, busy=130):
     every = beats(t, ip, busy, 3)
     fine = beats(t, ip, busy, 2)
     slow = grid(t, turn, busy)
+    if t.plays:
+        every, fine, slow = ([*range(0, 129, n), *range(129, END, m), END] for n, m in ((4, 12), (3, 6), (6, 12)))
     sh = t.layer("shade", pivot=(x, y), ip=ip, d=B(lambda f: (act.x(f), 0), fine), s=B(lambda f: (100 * act.size(f) * clamp(1 + act.y(f) / 210, 0.3),) * 2, fine))
     sh.fill(ell(x, y, 68 * k, 15 * k), "#000000", o=30)
     root = pose(t, name, None, (x, y + 6 * k), d=lambda f: (act.x(f), act.y(f)), r=act.r, squash=act.q, k=act.size, step=fine)
@@ -1006,25 +1205,27 @@ def fellow(t, name, x, y, k, mat, turn, act, tie=None, ip=0, busy=130):
     for s in (-1, 1):
         px, py = x + s * 18, y - 167
         e = on_ball(px, py, act.look, lambda f: 1 - 0.92 * shut(f), blink)
-        if t.enters:
+        if t.enters or t.plays:
             g = on_ball(px, py).group(o=B(lambda f: 100 if act.glad(f) else 0, 1))
             g.stroke(arc(px, py + 5.6, 9.6, 11, 200, 340, 4), "#1d1426", 5)
             e = e.group(o=B(lambda f: 0 if act.glad(f) else 100, 1))
         e.fill(ell(px, py, 8, 12.5), "#1d1426")
         e.fill(ell(px - 2.2, py - 5.2, 3.2, 4.1), "#ffffff")
     m = on_ball(x, y - 145)
-    if t.enters:
+    if t.enters or t.plays:
         mouth_of(m, x, y - 149, 10.5, act.gape, ink="#39112d", line=4.8, spans=((0, 6), (max(ip, 6), 3), (busy, 25)))
     else:
         m.stroke(Path([(x - 10.5, y - 149, x - 10.5, y - 149, x - 6.5, y - 141.4), (x + 10.5, y - 149, x + 6.5, y - 141.4, x + 10.5, y - 149)], False), "#39112d", 4.8)
     return root
 
 
-@trophy("crowd_25", fit=(0.935, (256, 484)), acts=True)
+@trophy("crowd_25", fit=(0.935, (256, 484)), acts=True, plays=True)
 def company(t):
-    """The first one hops in from afar, two friends look out from behind him and jump to his sides, and all three cheer."""
+    """The first one hops in from afar, two friends look out from behind him and jump to his sides, and all three cheer.
+    Under the pointer the two hug him so hard that he pops up out of the hug like a cork, and comes down between them."""
     shadow_of(t, 474, 200, wide=(lambda f: smooth((f - 30) / 45) - 1) if t.enters else None)
     lands, cheer = 22, 82
+    acts = {}
 
     class Act:
         pass
@@ -1063,16 +1264,65 @@ def company(t):
         a.look = (lambda f: (gaze(f), 0.0))
         a.glad = (lambda f: up + 3 <= f < down + 12)
         a.gape = come(t, (0, 0.5 if not side else 0), (lands, 0.35 if not side else 0), (lands + 10, 0), (up - 4, 0, "out"), (up + 4, 1), (down + 8, 0.9), (down + 20, 0), (END, 0))
+        if t.plays:
+            hug, pop, back = 24, 56, 90
+            shiver = (lambda f: math.sin(f * 0.72) * during(f, hug + 6, pop, 6))
+            if side:
+                # In with both arms, tighter and tighter; then they hug each other, for he is gone, and he comes down between them.
+                close = act(t, (0, 0), (9, -5), (hug, 15), (hug + 7, 11), (hug + 15, 22), (hug + 22, 17), (pop, 29, "out"), (pop + 10, 48), (back - 1, 44, "out"), (back + 10, -7), (back + 23, 3), (back + 35, 0), (END, 0))
+                bow_ = act(t, (0, 0), (9, -5), (hug, 9, "out"), (pop, 12), (pop + 10, 4), (back - 1, 2, "out"), (back + 10, -7), (back + 23, 3), (back + 36, 0), (END, 0))
+                a.x, a.r = (lambda f: -side * close(f) + 1.2 * shiver(f)), add(a.r, lambda f: -side * bow_(f))
+                a.y = act(t, (0, 0), (back, 0, "out"), (back + 8, -16, "in"), (back + 16, 0), (END, 0))
+                a.q = add(a.q, act(t, (0, 0), (9, 0.05), (hug, -0.03), (pop, 0.03), (pop + 8, -0.04), (back - 1, 0, "out"), (back + 5, -0.05), (back + 16, -0.01, "out"), (back + 20, 0.06), (back + 29, -0.02), (back + 38, 0), (END, 0)))
+                turn = add(turn, act(t, (0, 0), (9, -side * 6), (hug, side * 22), (pop, side * 24), (pop + 12, side * 12), (back, side * 12), (back + 22, 0), (END, 0)))
+                a.arms = add(a.arms, act(t, (0, 0), (9, -0.05), (hug - 4, 0.42), (pop, 0.34), (pop + 12, 0.4), (back, 0.4, "out"), (back + 7, 0.52), (back + 24, -0.05), (back + 34, 0), (END, 0)))
+                up_ = act(t, (0, 0), (pop, 0), (pop + 10, 1), (back - 6, 1), (back + 6, 0), (END, 0))
+                a.look = (lambda f: (0.0, -5.5 * up_(f)))
+                a.glad = (lambda f: hug - 4 <= f < pop)
+                a.gape = act(t, (0, 0), (pop, 0, "out"), (pop + 7, 0.75), (back + 4, 0.75), (back + 24, 0), (END, 0))
+            else:
+                a.x = (lambda f: 1.6 * shiver(f))
+                a.y = act(t, (0, 0), (hug - 4, 0), (pop - 2, -16), (pop, -14, "out"), (pop + 17, -112, "in"), (back, 0), (END, 0))
+                a.r = add(a.r, act(t, (0, 0), (pop, 0, "out"), (pop + 15, -7), (back, 3, "out"), (back + 12, -2), (back + 24, 0), (END, 0)))
+                a.q = add(a.q, act(t, (0, 0), (9, 0.03), (hug, -0.10), (hug + 7, -0.07), (hug + 15, -0.165), (hug + 22, -0.125), (pop - 2, -0.225), (pop + 3, -0.17), (pop + 14, 0.01), (back - 2, -0.07, "out"), (back + 4, 0.10), (back + 13, -0.035), (back + 23, 0.012), (back + 32, 0), (END, 0)))
+                a.arms = add(a.arms, act(t, (0, 0), (hug, -0.08), (pop, -0.08, "out"), (pop + 9, 1.04), (back + 2, 0.98), (back + 18, -0.07), (back + 28, 0), (END, 0)))
+                side_ = act(t, (0, 0), (5, 0), (11, -5), (16, -5), (hug, 5), (hug + 6, 5), (hug + 12, 0), (END, 0))
+                a.look = (lambda f: (side_(f), 0.0))
+                a.glad = (lambda f: pop + 5 <= f < back + 16)
+                a.gape = act(t, (0, 0), (hug - 4, 0), (hug + 6, 0.55), (pop, 0.5, "out"), (pop + 6, 1), (back + 8, 0.9), (back + 24, 0), (END, 0))
+            acts[side] = a, x, y, k, mat
+            dust(t, None, x, y + 6, back + (16 if side else 0), 0.75 * k, side, dur=24)
         if t.enters:
             for when in ([lands] if not side else [there]) + [down]:
                 dust(t, None, x, y + 6, when, 0.75 * k, side, dur=24)
         return fellow(t, name, x, y, k, mat, turn, a, tie, ip, down + 30)
     if t.enters:
         burst(t, None, (256, 200), 6, cheer + 3, confetti(w=24, h=14), power=226, up=0.82, spread_=170, dur=66, seed=5, stagger=0.7, fall=0.75, flip=True)
-    one("left", 121, 440, 1.10, enamel("#2f8cff"), -1, 27 if t.enters else 0, (56, 150) if t.enters else (34, 128))
-    one("right", 391, 440, 1.10, enamel("#34c77b"), 1, 36 if t.enters else 0, (52, 158) if t.enters else (70, 160))
-    mid = one("mid", 256, 466, 1.40, BRONZE, 0, 0, (32, 140) if t.enters else (12, 104), ("#2d62ca", "#1acde8"))
-    if not t.enters:
+    one("left", 121, 440, 1.10, enamel("#2f8cff"), -1, 27 if t.enters else 0, (56, 150) if t.enters else (12, 136) if t.plays else (34, 128))
+    one("right", 391, 440, 1.10, enamel("#34c77b"), 1, 36 if t.enters else 0, (52, 158) if t.enters else (12, 160) if t.plays else (70, 160))
+    mid = one("mid", 256, 466, 1.40, BRONZE, 0, 0, (32, 140) if t.enters else (132,) if t.plays else (12, 104), ("#2d62ca", "#1acde8"))
+    if t.plays:
+        # The near arms of the two come round his front, tighten, and let go when he is off.
+        when = [*range(9, 57, 3), 57, 59, 61, 63]
+        for s in (-1, 1):
+            a, x, y, k, mat = acts[s]
+            reach_, free = keyed((9, 0), (22, 1.0), (30, 0.9), (56, 1.12), (63, 0.4)), keyed((9, 0.3), (14, 0), (55, 0, "in"), (63, 1))
+
+            def arm_(f, a=a, x=x, y=y, k=k, s=s, reach_=reach_, free=free):
+                q, r_ = reach_(f), math.radians(a.r(f))
+                sx, sy = lerp(-s * 30, s * 16, free(f)) * k, -104 * k
+                p = (x + a.x(f) + sx * math.cos(r_) - sy * math.sin(r_), y + sx * math.sin(r_) + sy * math.cos(r_))
+                h = (256 + s * lerp(14, 150, free(f)), 392 + 20 * (s > 0) - 40 * free(f))
+                e = (lerp(p[0], h[0], q), lerp(p[1], h[1], q))
+                return p, (lerp(p[0], e[0], 0.5) + s * 5 * q, lerp(p[1], e[1], 0.5) + 16 * q), e
+            l = t.layer("hug", ip=10, op=63)
+            p, h = Morph(lambda f, arm_=arm_: spline(*arm_(f), closed=False), when, 9, 63), Morph(lambda f, arm_=arm_: ell(*arm_(f)[2], 15), when, 9, 63)
+            l.stroke(p, mat.dark, 39)
+            l.stroke(h, mat.dark, 14)
+            l.stroke(p, mix(mat.fill[1], mat.fill[2], 0.35), 23)
+            l.fill(h, mix(mat.fill[0], mat.fill[1], 0.5))
+        spark(t, 330, 434, 138, 32, parent=mid, dur=36)
+    elif not t.enters:
         spark(t, 212, 196, 44, 34, parent=mid, dur=38)
         spark(t, 330, 434, 138, 32, parent=mid, dur=36)
 
@@ -1130,9 +1380,10 @@ def coronet(g, x, y, k, yaw, keys, tilt=17):
         s.fill(ell(0, 0, 5.4 * k), rad((-2, -2), 8 * k, (0, "#ffffff"), (0.45, c), (1, tone(c, -0.25))))
 
 
-@trophy("crowd_100", fit=(0.92, (256, 492)), acts=True)
+@trophy("crowd_100", fit=(0.92, (256, 492)), acts=True, plays=True)
 def crowd(t):
-    """They pop up one after another, the king last; his crown drops from above, sits askew, and he puts it straight."""
+    """They pop up one after another, the king last; his crown drops from above, sits askew, and he puts it straight.
+    Under the pointer they toss their king, once low and once high, and the crown comes down a little after him."""
     ground(t, y=476, r=222)
     cols = ("#ff5a6b", "#ffb52e", "#9a6bff", "#2fc2d6", "#ff7d3c", "#34c77b", "#2f8cff", "#ff6ab0")
     kx, ky, kk = 256, 442, 1.24
@@ -1141,6 +1392,9 @@ def crowd(t):
     turn = t.live(sway(5.6))
     keys = swing()
     cheer = (lambda f, a, n=30: during(f, a, a + n, 9)) if t.enters else (lambda f, a, n=30: 0.0)
+    # The play: he goes up at `low` and at `top`, and is caught at `mid` and `last`.
+    low, mid_, top, last = 20, 50, 62, 102
+    lively = [*range(0, 132, 4), *range(132, END, 9), END]
 
     def stand(name, x, y, k, z, t0, hop, side):
         """The null one of them stands on: up out of the floor with a hop, then moved with the eye."""
@@ -1155,7 +1409,7 @@ def crowd(t):
         root = stand("stand", x, y, k, z, t0, hop, side)
         a = nudge + 6 + (i * 5) % 13
         jump, bend = leap(20 * k, a - 4, 20, wind=7, crouch=0.07, stretch=0.05, land=0.08) if t.enters else ((lambda f: 0.0),) * 2
-        wave = (lambda f: during(f, waves, waves + 62, 12) * (0.93 + 0.1 * math.sin(TAU * (f - waves) / 17))) if waves is not None and not t.enters else (lambda f: 0.0)
+        wave = (lambda f: during(f, waves, waves + 62, 12) * (0.93 + 0.1 * math.sin(TAU * (f - waves) / 17))) if waves is not None and not t.enters and not t.plays else (lambda f: 0.0)
         glance = t.live(sway(2.6, 1, 0.13 * i))
         gaze = come(t, (0, 0.0), (crowned - 34, 0.0, "io"), (crowned - 16, 1), (nudge + 6, 1, "io"), (nudge + 26, 0.0), (END, 0))
         act = Act(y=jump, q=add(bend, t.live(sway(0.016, 2, 0.17 * i))),
@@ -1165,8 +1419,20 @@ def crowd(t):
                   glad=lambda f: (t.enters and a - 2 <= f < a + 24) or (not t.enters and waves is not None and waves + 6 <= f < waves + 60),
                   gape=lambda f: 0.9 * cheer(f, a - 4, 30) + (0.8 * during(f, waves, waves + 62, 9) if waves is not None and not t.enters else 0),
                   narrow=lambda f: 0.2)
+        if t.plays:
+            # Down together, up together; everyone a little in his own time.
+            e = (i * 5) % 7 - 3
+            act.arms = keyed((0, 0), (low - 10 + e, 0), (low - 4 + e, 0.10, "out"), (low + 5 + e, 0.98), (mid_ - 8, 0.95), (mid_ + 4 + e, 0.58), (top - 2, 0.55, "out"), (top + 7 + e, 1.04), (last - 9, 1.0), (last + 5 + e, 0.5), (last + 22 + e, 0), (END, 0))
+            heave = keyed((0, 0), (low - 5 + e, 0.075), (low + 4 + e, -0.05), (low + 16 + e, 0), (mid_, 0, "out"), (mid_ + 6 + e, 0.085), (top + 5 + e, -0.065), (top + 18 + e, 0), (last, 0, "out"), (last + 6 + e, 0.09), (last + 17 + e, -0.03), (last + 28 + e, 0), (END, 0))
+            hop_ = keyed((0, 0), (low + e, 0, "out"), (low + 8 + e, -9 * k, "in"), (low + 16 + e, 0), (top + e, 0, "out"), (top + 10 + e, -17 * k, "in"), (top + 20 + e, 0), (END, 0))
+            up_to = keyed((0, 0), (8, 0), (low, 0.5), (low + 12, 1), (mid_, 0.6), (top + 14, 1.15), (last, 0.6), (last + 18, 0), (END, 0))
+            act.q, act.y = add(heave, sway(0.016, 2, 0.17 * i)), hop_
+            act.look = (lambda f: (to_king * 3.4 * up_to(f) + glance(f) * (1 - up_to(f) / 1.2) + 0.62 * turn(f), -5.5 * up_to(f)))
+            act.glad = (lambda f: low + 3 + e <= f < mid_ - 4 or top + 26 + e <= f < last + 16 + e)
+            act.gape = keyed((0, 0), (low - 4 + e, 0, "out"), (low + 4 + e, 0.8), (mid_, 0.4), (top + 4 + e, 0.95), (last + 6 + e, 0.8), (last + 22 + e, 0), (END, 0))
+            act.shut = blinks(8, 136 + (i * 7) % 20)
         mat = enamel(cols[i])
-        _, l = pawn(t, root, x, y, k, mat, act, small=True, step=3 if t.enters else 5)
+        _, l = pawn(t, root, x, y, k, mat, act, small=True, step=3 if t.enters else lively if t.plays else 5)
         base = arc(x, y - 19, 59, 14, 16, 164, 4)
         l.stroke(base, mat.dark, 5, o=55)
         l.stroke(base.move(0, 5), mat.hi, 3.4, o=65)
@@ -1189,20 +1455,37 @@ def crowd(t):
               gape=lambda f: 0.75 * during(f, crowned - 24, crowned, 7) + 0.9 * during(f, nudge + 4, nudge + 40, 9) if t.enters else 0.0,
               narrow=lambda f: 0.8 * during(f, crowned - 24, crowned, 6) if t.enters else 0.0)
     spans = ((0, 30), (60, 4), (150, 10)) if t.enters else ((0, 60),)
-    king, _ = pawn(t, root, kx, ky, kk, SILVER, act, name="king", tie=("#df154d", "#ec3d50"), step=3 if t.enters else 5, spans=spans)
+    if t.plays:
+        act.y = keyed((0, 0), (low, 0, "out"), (low + 15, -58, "in"), (mid_, -14, "out"), (mid_ + 6, -5), (top, -9, "out"), (top + 21, -86, "in"), (last, 0), (END, 0))
+        act.r = keyed((0, 0), (low, 0, "out"), (low + 15, 6), (mid_ + 5, -3), (top, -2, "out"), (top + 21, -9), (last, 2), (last + 12, -1.5), (last + 24, 0), (END, 0))
+        act.q = add(sway(0.013, 2), keyed((0, 0), (low - 4, 0.05), (low + 4, -0.06), (low + 16, 0.01), (mid_ - 1, -0.03, "out"), (mid_ + 6, 0.085), (top + 5, -0.07), (top + 20, 0.015), (last - 1, -0.04, "out"),
+                                          (last + 5, 0.10), (last + 15, -0.03), (last + 25, 0.01), (last + 34, 0), (END, 0)))
+        act.arms = keyed((0, 0), (low - 2, 0, "out"), (low + 8, 0.72), (mid_, 0.5), (top, 0.45, "out"), (top + 11, 1.04), (last - 2, 1.0), (last + 14, -0.05), (last + 24, 0), (END, 0))
+        act.look = (lambda f, h=keyed((0, 0), (low, 0), (low + 10, 5), (mid_, 5), (top + 6, 0), (END, 0)): (aside(f) * (1 - during(f, 8, 140, 10)) + 0.8 * turn(f), h(f)))
+        act.shut = blinks(136,)
+        act.glad = (lambda f: top + 4 <= f < last + 20)
+        act.gape = keyed((0, 0), (low - 2, 0, "out"), (low + 6, 0.6), (mid_ + 4, 0.45), (top + 6, 1), (last + 8, 0.9), (last + 24, 0), (END, 0))
+        act.narrow = keyed((0, 0.8), (top - 4, 0.8), (top + 4, 0), (END, 0))
+        spans = ((0, 20), (18, 3), (last + 26, 60))
+    king, _ = pawn(t, root, kx, ky, kk, SILVER, act, name="king", tie=("#df154d", "#ec3d50"), step=3 if t.enters else [*range(0, 134, 2), *range(134, END, 9), END] if t.plays else 5, spans=spans)
     tx, ty = kx, ky - 217 * kk
     drop = come(t, (0, -66), (crowned - 24, -66, "out"), (crowned - 12, -76, "in"), (crowned, 0, "out"), (crowned + 9, -20, "in"), (crowned + 18, 0), (END, 0))
     askew = add(come(t, (0, -20), (crowned - 26, -20), (crowned - 12, -8, "in"), (crowned, 15), (crowned + 9, 21), (crowned + 18, 15), (nudge, 16, "out"), (nudge + 7, -5), (nudge + 16, 2), (nudge + 25, 0), (END, 0)), t.live(sway(0.9, 2, 0.2)))
     spun = add(come(t, (0, -15), (crowned - 26, -15), (crowned + 12, 12), (nudge, 12), (nudge + 14, 0), (END, 0)), lambda f: 2.2 * turn(f))
     there = B(lambda f: 100 if f >= crowned - 25 else 0, 1) if t.enters else 100
     size = come(t, (0, 0.02), (crowned - 26, 0.02, "out"), (crowned - 17, 1.1), (crowned - 10, 1), (END, 1))
-    crown = t.layer("crown", king, pivot=(tx, ty + 14), o=there, d=B(lambda f: (0.35 * turn(f), drop(f)), 2) if t.enters else B(lambda f: (0.35 * turn(f), 0), keys), r=B(askew, 2 if t.enters else swing(2)),
+    if t.plays:
+        drop = keyed((0, 0), (low + 8, 0, "out"), (low + 21, -17, "in"), (mid_ + 3, 0), (top + 12, 0, "out"), (top + 26, -30, "in"), (last + 8, 0, "out"), (last + 14, -9, "in"), (last + 20, 0), (END, 0))
+        askew = add(sway(0.9, 2, 0.2), keyed((0, 0), (low + 8, 0), (low + 21, -9), (mid_ + 3, 4), (mid_ + 12, 0), (top + 12, 0), (top + 28, 17), (last + 8, 9, "out"), (last + 14, -5), (last + 22, 5), (last + 32, 0), (END, 0)))
+    crown = t.layer("crown", king, pivot=(tx, ty + 14), o=there, d=B(lambda f: (0.35 * turn(f), drop(f)), 2) if t.enters or t.plays else B(lambda f: (0.35 * turn(f), 0), keys), r=B(askew, 2 if t.enters or t.plays else swing(2)),
                     s=B(lambda f: (100 * size(f),) * 2, 3))
     coronet(crown, tx, ty, kk * 0.96, spun, Glide([*range(crowned - 25, crowned + 14, 6), nudge, nudge + 7, nudge + 14, 140, 160], spun, 0) if t.enters else keys)
     for i, x in enumerate((150, 362)):
         one(6 + i, x, 466, 0.96, 110, 50 + 7 * i, 30, side=-1 if i == 0 else 1)
     if t.enters:
         spark(t, 300, 96, nudge + 10, 46)
+    elif t.plays:
+        spark(t, 316, 108, 136, 40, dur=36)
     else:
         spark(t, 206, 140, 8, 40, dur=36)
         spark(t, 316, 108, 104, 40, dur=36)
