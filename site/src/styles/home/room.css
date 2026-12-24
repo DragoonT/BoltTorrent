@@ -9,11 +9,11 @@
 .room .pair { --mark: var(--lemon); --mark-low: none; width: fit-content; margin-top: 1.5rem; background: #ffffff14; } .room .pair span { color: #c9c7c0; font-size: 1.0625rem; } .room .pair label:hover span { color: #fff; }
 .room .pair input:checked + span, .room .pair label:hover input:checked + span { color: var(--on-lemon); box-shadow: none; } .room .pair input:focus-visible + span { outline-color: #fff; } @supports not (anchor-scope: --here) { .room .pair input:checked + span { background: var(--lemon); } }
 .room .room-torrents { margin-top: .5rem; font-size: 1rem; }
-/* 30 by 14 squares. Before the canvas is there, and without scripts, the same field stands as a plain pattern */
+/* 30 by 14 squares. Without scripts, and so without the canvas, the same field stands as a plain pattern */
 .room-field { position: relative; flex: 1; align-self: center; aspect-ratio: 30 / 14; --c: calc(100cqw / 30); container-type: inline-size; }
-.room-field::before { content: ""; position: absolute; inset: 0; background: conic-gradient(from 90deg at calc(var(--c) * .16) calc(var(--c) * .16), #27272b 90deg, transparent 0) 0 0 / var(--c) var(--c); }
+html:not(.js) .room-field::before { content: ""; position: absolute; inset: 0; background: conic-gradient(from 90deg at calc(var(--c) * .16) calc(var(--c) * .16), #27272b 90deg, transparent 0) 0 0 / var(--c) var(--c); }
 .room-field::after { content: ""; position: absolute; left: calc(var(--c) * 4.16); top: calc(var(--c) * 6.16); width: calc(var(--c) * .84); height: calc(var(--c) * .84); border-radius: 18%; background: var(--lemon); }
-.room.drawn .room-field::before, .room.drawn .room-field::after { display: none; }
+.room.drawn .room-field::after { display: none; }
 /* What this page takes: its squares are white (on the canvas), and the words stand behind them */
 .room .room-page { position: absolute; left: calc(100% / 30 * 19); top: calc(100% / 14 * 9.5); translate: 0 -50%; margin: 0; padding: .1rem .75rem .2rem; background: #131215; color: #f2f2f0; font-size: 1.0625rem; line-height: 1.5; white-space: nowrap; } [data-theme="night"] .room .room-page { background: var(--card); } .room-page b { font-weight: 600; }
 @media (max-width: 1140px) { .room { gap: 2rem; } .room-say { width: 18rem; } }

@@ -45,10 +45,10 @@ export function yours(card: HTMLElement, taken: () => void): Scene {
   const field = $<HTMLInputElement>('input', card), size = $('.yours-size', card), undo = $<HTMLButtonElement>('.yours-undo', card), digits = { accent: $('span', lines.accent.face), round: $('span', lines.round.face), high: $('span', lines.high.face) };
 
   /* What takes the accent and what has corners, each with how far it is from the code, 0 to 1. On a phone the window lies over its code */
-  const lit = $$('.a-name, .a-tab.on, .a-row.on', app), bent = $$('.a-tile, .a-tabs, .a-tab.on, .a-commands, .a-key, .span, .a-seg, .a-seg > .on, .a-chip.on, .a-search, .a-list, .a-details, .a-tag', app); let litAt: number[] = [], bentAt: number[] = [], addAt = [0, 0], wide = 1;
+  const lit = $$('.a-name, .a-tab.on, .a-row.on', app), bent = $$('.a-tile, .a-tabs, .a-tab.on, .a-commands, .a-key, .span, .a-seg, .a-seg > .on, .a-chip.on, .a-search, .a-list, .a-details, .a-tag', app); let litAt: number[] = [], bentAt: number[] = [], addAt = 0, wide = 1;
   const measure = () => {
     const s = show.getBoundingClientRect(), a = app.getBoundingClientRect(), b = button.getBoundingClientRect(), x = (v: number) => clamp((v - a.left) / s.width), at = (e: Element) => { const r = e.getBoundingClientRect(); return narrow.matches ? clamp(1 - (r.bottom - a.top) / s.height) : x(r.left); };
-    litAt = lit.map(at); bentAt = bent.map(at); addAt = [x(b.left), x(b.right)]; wide = narrow.matches ? .8 : card.offsetWidth / 1216;
+    litAt = lit.map(at); bentAt = bent.map(at); addAt = x((b.left + b.right) / 2); wide = narrow.matches ? .8 : card.offsetWidth / 1216;
   };
   const set = (e: HTMLElement, name: string, v: string) => { if (e.style.getPropertyValue(name) !== v) e.style.setProperty(name, v); }, write = (e: Element, s: string) => { if (e.textContent !== s) e.textContent = s; };
   /** The line over the list makes room for a longer word as it does in the program: the search gets narrow, then "More" goes and its arrow stands at the last filter (list/header.rs, fit) */
@@ -69,11 +69,11 @@ export function yours(card: HTMLElement, taken: () => void): Scene {
       set(band, 'clip-path', (gone >= 1 || run <= 0) && !q ? 'inset(0 100% 0 0)' : gone > 0 && gone < 1 ? `inset(0 0 0 calc(1.25rem + (100% - 1.25rem) * ${gone.toFixed(4)}))` : `inset(0 calc((100% - 1.25rem - ${(q * .75).toFixed(3)}rem) * ${(1 - (gone < 1 ? run : 0)).toFixed(4)}) 0 0)`);
       if (!quick) push += thud(t, a + .15, 0, 1.8) + (b < EVER ? thud(t, b + .22, 0, 3) : 0); // the window feels it come and go
     }
-    if (!quick) set(lines.accent.band, 'background-image', `linear-gradient(90deg, ${[0, .02, .04, .06].map((d) => tone(was('accent', d)).k).join()})`);
+    set(lines.accent.band, 'background-color', tone(was('accent', lag * .03)).k);
     // the window: whatever is nearer to the code is there first. The lines of what is being changed light up
     const glow = (k: Key, d: number) => { const [a, b] = hold[k]; return Math.max(quick ? +(t >= a && t < b) : io(t, a + d, a + d + .14) * (1 - io(t, b + .12 + d, b + .5 + d)), .6 * (warm?.[k] ?? 0)); };
     lit.forEach((e, i) => set(e, '--k', tone(was('accent', lag * (.02 + .08 * litAt[i]))).k));
-    const [p, q] = addAt, [a, m, b] = [p, (p + q) / 2, q].map((x) => tone(was('accent', lag * (.02 + .1 * x)))); set(button, 'background', `linear-gradient(90deg, ${a.k}, ${m.k}, ${b.k})`); set(button, 'color', m.ink);
+    const add = tone(was('accent', lag * (.02 + .1 * addAt))); set(button, 'background', add.k); set(button, 'color', add.ink);
     bent.forEach((e, i) => { const d = lag * (.015 + .09 * bentAt[i]); set(e, '--f', was('round', d).toFixed(3)); set(e, '--on', glow('round', d).toFixed(3)); });
     rows.forEach((e, i) => { const d = lag * (.01 + .025 * i); set(e, 'height', `${was('high', d).toFixed(2)}px`); set(e, '--on', glow('high', d).toFixed(3)); });
     push = 3.5 * Math.tanh(push / 3.5) * wide; set(win, 'transform', Math.abs(push) < .01 ? 'none' : narrow.matches ? `translateY(${(-push).toFixed(2)}px)` : `translateX(${push.toFixed(2)}px)`);

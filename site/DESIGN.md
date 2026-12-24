@@ -151,6 +151,8 @@ It shows what the program is by letting it work, and what it says by letting it 
   questions roll down, the ground of the download fills from below and the files come up out of it, and at the very end the bolt strikes into the name. Text comes up from behind its own lower edge, it does not fade. Whoever is taken somewhere by a link,
   or scrolls past, finds everything in its place. Nothing that could already be read goes away again.
 - **A solid button fills** from where the pointer comes in. A press on a download lets its sign fall, as the file does, runs a line through the button, and says below what the system will ask at the first start.
+- **The first time counts.** Chrome compiles every new kind of gradient when it is first seen, and whatever moves stands still for 50 to 130 ms meanwhile. A stroke of one colour is an element or `--stroke` (`motion.css`), never a `linear-gradient`;
+  the awards in the wood are painted by the processor (`trophy-canvas.ts`). What stays as it is lies on a canvas of its own and is not painted again (`wood.ts`).
 
 The other openings: the rails of the swarm run in, the piles of the releases grow. Before the scripts come a picture is
 whole (the window, the keyboard, the bolt) or its place is empty and of the right size (the swarm); never a half of it. An opening starts from what stands there. Motion that a script starts must hold when it is pressed ten times in a second.

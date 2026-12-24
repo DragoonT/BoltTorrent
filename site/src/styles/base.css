@@ -154,7 +154,7 @@ code { font: 400 .92em/1.45 ui-monospace, "Cascadia Mono", Consolas, Menlo, mono
 .foot-index a[aria-current] b::after { content: " (you are here)"; font-weight: 400; color: var(--grey); }
 /* how much of each sheet has been on this screen, in pieces, like a torrent */
 .foot-index i, #foot-have { display: none; }
-.js .foot-index i { display: block; height: .375rem; margin-top: .625rem; border-radius: 3px; background-color: var(--tint); }
+.js .foot-index i { display: block; height: .375rem; margin-top: .625rem; border-radius: 3px; background: var(--tint) 0 0 / 100% 100%; }
 .js #foot-have { display: block; font-size: .9375rem; line-height: 1.35; background: none; }
 #foot-have p { color: var(--grey); }
 #foot-have.whole b { width: fit-content; margin-left: -.4rem; padding: 0 .4rem; border-radius: var(--r1); background: var(--lemon); color: var(--on-lemon); }

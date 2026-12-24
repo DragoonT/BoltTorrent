@@ -18,9 +18,9 @@ try { given = Number(localStorage.getItem('given')) || 0; } catch { /* the same 
 function paint() {
   let got = 0;
   for (const b of bars) {
-    const m = have[b.dataset.have!] ?? 0, stops: string[] = []; got += bits(m);
-    for (let i = 0; i < PIECES; i++) { const c = m >> i & 1 ? 'var(--lemon)' : 'transparent'; stops.push(`${c} ${i * 100 / PIECES}%`, `${c} ${(i + 1) * 100 / PIECES}%`); }
-    b.style.backgroundImage = m ? `linear-gradient(90deg, ${stops.join(', ')})` : '';
+    const m = have[b.dataset.have!] ?? 0; let d = ''; got += bits(m);
+    for (let i = 0; i < PIECES; i++) if (m >> i & 1) { const from = i; while (m >> (i + 1) & 1) i++; d += `M${from} 0h${i + 1 - from}v1H${from}z`; }
+    b.style.backgroundImage = m ? `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 ${PIECES} 1' preserveAspectRatio='none'%3E%3Cpath fill='%23e4f21a' d='${d}'/%3E%3C/svg%3E")` : '';
   }
   const whole = got >= all;
   sum.classList.toggle('whole', whole);

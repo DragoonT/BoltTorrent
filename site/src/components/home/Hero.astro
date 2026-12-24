@@ -16,7 +16,7 @@ const tag = langs[(Astro.currentLocale ?? 'en') as Lang].tag;
   </div>
   <div class="years" aria-hidden="true" translate="no">
     <span class="years-old">{elders.map((e) => <b>{e.year} {e.names}</b>)}</span><span class="years-new"><span class="years-now"></span> <span class="years-name">BoltTorrent</span></span>
-    <i class="years-line"></i>
+    <div class="years-line">{Array.from({ length: 22 }, () => <i></i>)}</div>
   </div>
   <div class="stage">
     <Window view="tablo" side="dark" live alt="The BoltTorrent window: download speed with its graph, the queue, eight torrents in rows, and the details of one. The list, the filters and Pause answer." />

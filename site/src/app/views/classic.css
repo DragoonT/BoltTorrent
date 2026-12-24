@@ -103,7 +103,7 @@
 .c-facts .done .a-pieces path { fill: var(--blue); }
 .c-facts .done.green .a-pieces path { fill: var(--green); }
 .c-facts .done.grey .a-pieces path { fill: var(--gray); }
-.c-facts .avail { width: 885px; height: 14px; background: repeating-linear-gradient(90deg, #0000 0 37px, #0000000a 37px 52px, #0000 52px 81px, #ffffff14 81px 90px), color-mix(in srgb, var(--green) 30%, var(--bg)); }
+.c-facts .avail { width: 885px; height: 14px; background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='90' height='14'%3E%3Cpath fill-opacity='.04' d='M37 0h15v14H37z'/%3E%3Cpath fill='%23fff' fill-opacity='.08' d='M81 0h9v14h-9z'/%3E%3C/svg%3E") color-mix(in srgb, var(--green) 30%, var(--bg)); }
 .c-facts .avail.none { background: var(--miss); }
 .c-facts .three { width: 1106px; display: grid; grid-template-columns: repeat(3, 368.6px); margin-top: 2px; }
 .c-facts .three > div > span { display: flex; align-items: center; height: 25.6px; padding-right: 20px; }

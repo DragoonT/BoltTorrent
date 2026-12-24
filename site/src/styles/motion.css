@@ -53,10 +53,12 @@
 /* The list of languages */
 .langs [open] .langs-list, .langs-hint:not([hidden]) { animation: menu .16s var(--snap); }
 
+/* A stroke of ink as a picture. As a gradient it would have to be compiled by the graphics card when it is seen for the first time, and the page would stand still for a tenth of a second in the middle of a scroll */
+:root { --stroke: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1 1' preserveAspectRatio='none'%3E%3Cpath fill='%23131215' d='M0 0h1v1H0z'/%3E%3C/svg%3E"); } [data-theme="night"] { --stroke: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1 1' preserveAspectRatio='none'%3E%3Cpath fill='%23f2f2f0' d='M0 0h1v1H0z'/%3E%3C/svg%3E"); }
 /* The plus of a fold: its upright goes when it opens */
 :is(.fq-says, .rel-groups, .asked-list) summary::after {
   content: ""; flex: none; align-self: center; width: .75rem; height: .75rem; transition: background-size .24s var(--snap);
-  background: linear-gradient(currentColor, currentColor) center / 100% 1.5px no-repeat, linear-gradient(currentColor, currentColor) center / 1.5px 100% no-repeat;
+  background: var(--stroke) center / 100% 1.5px no-repeat, var(--stroke) center / 1.5px 100% no-repeat;
 }
 :is(.fq-says, .rel-groups, .asked-list) [open] > summary::after { background-size: 100% 1.5px, 1.5px 0; }
 

@@ -8,7 +8,7 @@
 /* As wide as the screen from here on, so that a line can leave it */
 .wish-theirs { position: relative; display: block; width: calc(50vw + min(50vw, 40.5rem) - var(--m) - var(--pad)); height: var(--bar); margin-top: .375rem; overflow: hidden; font-size: 1.25rem; text-align: left; color: var(--ink); } .wish-theirs:focus-visible { outline-offset: -3px; border-radius: 1rem 0 0 1rem; }
 .wish-bar { position: absolute; inset: 0; width: calc(var(--d) * var(--all)); border-radius: 1rem; background: #131215; color: #f2f2f0; overflow: hidden; } [data-theme="night"] .wish-bar { background: #2e2e33; }
-.wish-days { position: absolute; inset: 0; opacity: 0; background: linear-gradient(90deg, #ffffff30 1px, transparent 0) 0 0 / 9rem 100%; }
+.wish-days { position: absolute; inset: 0; opacity: 0; background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='144' height='10' preserveAspectRatio='none' viewBox='0 0 144 10'%3E%3Cpath fill='%23fff' fill-opacity='.19' d='M0 0h1v10H0z'/%3E%3C/svg%3E") 0 0 / 9rem 100%; }
 .wish-year { position: absolute; left: 0; top: 0; bottom: 0; display: grid; place-items: center start; padding-left: .4rem; border-left: 1px solid #ffffff30; font-size: 1rem; font-style: normal; color: #b9b7b1; transform: translateX(calc(var(--d) * var(--at))); }
 /* In the still picture a year that would begin under the name is left out; the script does the same as it goes */
 .wishes:not(.runs) .under { visibility: hidden; }

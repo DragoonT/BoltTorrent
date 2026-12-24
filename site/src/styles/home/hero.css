@@ -2,7 +2,7 @@
    (the class `opens` comes from the head of the page, scripts/home/hero.ts takes it away). */
 @property --year { syntax: '<integer>'; initial-value: 2026; inherits: false; }
 .years { position: relative; height: 3.25rem; margin: -1.25rem calc(var(--m) + 1.75rem) .5rem; container-type: inline-size; font-size: 1rem; font-weight: 500; line-height: 1; white-space: nowrap; color: var(--grey); font-feature-settings: "tnum"; }
-.years-line { position: absolute; inset: auto 0 0; height: .5rem; clip-path: inset(0); background: linear-gradient(var(--grey), var(--grey)) 0 100% / 100% 1px no-repeat, repeating-linear-gradient(90deg, var(--grey) 0 1px, transparent 1px calc((100% - 1px) / 21)); opacity: .7; }
+.years-line { position: absolute; inset: auto 0 0; display: flex; justify-content: space-between; height: .5rem; border-bottom: 1px solid var(--grey); clip-path: inset(0); opacity: .7; } .years-line i { width: 1px; background: var(--grey); }
 .years b { display: inline-block; font-weight: 500; } .years-old, .years-new { position: absolute; bottom: 1.125rem; } .years-old { left: 0; } .years-old b + b { margin-left: 1.25rem; }
 .years-new { right: 0; color: var(--ink); } .years-now { counter-reset: y var(--year, 2026); } .years-now::after { content: counter(y); }
 .hero .years ~ .stage { margin-top: 0; }
