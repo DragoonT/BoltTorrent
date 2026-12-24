@@ -7,6 +7,9 @@ use crate::views::{classic::table::eta_in, tablo::figures_width};
 /// column: a cell lets what does not fit out at its front, and «10 ч 18 мин» read as «0 ч 18 мин».
 #[test]
 fn a_time_left_fits_its_cell() {
+    if another_does_it() {
+        return;
+    }
     let letters = Arc::new(Letters::new());
     let _lang = crate::i18n::own_lang();
     for lang in crate::i18n::checked() {

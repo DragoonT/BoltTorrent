@@ -192,8 +192,16 @@ fn the_menus_fit() {
     // torrent in each state have the menus of any other.
     let each = |s: &Scene| s.0.contains("scenario=") && s.0.contains("pick=");
     scenes.retain(|s| Pane::of(s) != Pane::Mini && !s.0.contains("toast=") && (scenes::ask().is_some() || !each(s)));
+    // What to press is looked for in every scene before the presses are shared out. Machines that can take a language
+    // each look for it in that one alone.
+    let mut langs = crate::i18n::checked();
+    let (mine, of) = share();
+    let a_language_each = langs.len() % of == 0;
+    if a_language_each {
+        langs = langs.into_iter().skip(mine).step_by(of).collect();
+    }
     let all = Mutex::new(BTreeMap::new());
-    on_all_cores(&shared(&scenes, 12, &crate::i18n::checked()), |(lang, some), letters| {
+    on_all_cores(&shared(&scenes, 12, &langs), |(lang, some), letters| {
         let mut g = Glass::new(&scenes[some[0]], *lang, letters.clone());
         for &n in some {
             let spots = g.spots(&scenes[n]);
@@ -217,7 +225,7 @@ fn the_menus_fit() {
     let (found, menus) = (Mutex::new(BTreeMap::new()), Mutex::new(BTreeSet::new()));
     // Some forty presses for a window: one scene may have three hundred.
     let mut jobs: Vec<(Lang, Presses)> = Vec::new();
-    for (lang, some) in shared(&scenes, usize::MAX, &crate::i18n::checked()) {
+    for (lang, some) in shared(&scenes, usize::MAX, &langs) {
         let mut left = 0;
         for n in some {
             for spots in all[&(lang.as_str(), n)].chunks(40) {
@@ -230,7 +238,7 @@ fn the_menus_fit() {
             }
         }
     }
-    let jobs = my_share(jobs, 1);
+    let jobs = if a_language_each { jobs } else { my_share(jobs, 1) };
     on_all_cores(&jobs, |(lang, some), letters| {
         let mut g = Glass::new(&scenes[some[0].0], *lang, letters.clone());
         for (n, spots) in some {

@@ -42,6 +42,9 @@ fn every_dialog_has_a_name() {
 /// A name that opens nothing would be a scene that looks at the bare window again.
 #[test]
 fn every_name_opens_something() {
+    if another_does_it() {
+        return;
+    }
     let names = scenes::values("--open");
     let empty = Mutex::new(Vec::new());
     on_all_cores(&names, |name, letters| {

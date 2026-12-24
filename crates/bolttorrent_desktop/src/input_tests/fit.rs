@@ -590,6 +590,11 @@ fn share() -> (usize, usize) {
     (n - 1, of)
 }
 
+/// For a check that takes seconds and is not shared out: the machine with the first share does it.
+fn another_does_it() -> bool {
+    share().0 > 0
+}
+
 /// Those of `jobs` that are done here. `side_by_side` of them stay together: the same window in each language.
 fn my_share<J>(jobs: Vec<J>, side_by_side: usize) -> Vec<J> {
     let (mine, of) = share();
