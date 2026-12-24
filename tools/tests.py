@@ -46,8 +46,8 @@ FIT = "input_tests::fit::"
 # What goes by the real clock: one at a time, after the others.
 ALONE = ["input_tests::polish_awards::"]
 
-# Programs whose tests wait for something most of the time: more of them side by side than there are processors.
-WAITING = {"bolttorrent_core-end_to_end": 16}
+# Programs whose tests wait for something most of the time: twice as many side by side as there are processors, 16 at the most.
+WAITING = {"bolttorrent_core-end_to_end"}
 
 AGAIN_AT_MOST = 5
 
@@ -152,7 +152,8 @@ class Runner:
         skip = os.environ.get("BT_SKIP", "").split() + ([] if alone else job.get("skip", []) + ALONE)
         args += [a for s in skip for a in ("--skip", s)]
         start = time.time()
-        threads = 1 if alone else max(self.threads, WAITING.get(program[2], 0))
+        many = min(16, 2 * (os.cpu_count() or 4)) if program[2] in WAITING else 0
+        threads = 1 if alone else max(self.threads, many)
         code = self.start(program, args, threads, log)
         said = log.read_text(encoding="utf-8", errors="replace")
         end = re.findall(r"^test result: \w+\. (\d+) passed; (\d+) failed", said, re.M)

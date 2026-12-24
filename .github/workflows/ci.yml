@@ -84,10 +84,12 @@ jobs:
           # The window's texts: every crate that says something, and what the check reads.
           fit=$(yes '^crates/bolttorrent|^vendor/gpui|^tools/(layouts/|gpui-shots\.ps1|tests\.py)')
           tests=
-          for os in windows-2025=Windows ubuntu-24.04=Linux; do
+          # A Mac has a smaller window and other words. All of that is laid out on Windows: GitHub's Macs are few.
+          for os in windows-2025=Windows ubuntu-24.04=Linux "windows-2025=a Mac on Windows"; do
             for part in engine window "fit --share 1/2" "fit --share 2/2"; do
               [[ "$part" != fit* ]] || [ "$fit" = true ] || continue
-              tests="$tests{\"on\":\"${os%=*}\",\"os\":\"${os#*=}\",\"part\":\"$part\"},"
+              [[ "$part" = fit* ]] || [[ "$os" != *Mac* ]] || continue
+              tests="$tests{\"on\":\"${os%%=*}\",\"os\":\"${os#*=}\",\"part\":\"$part\"},"
             done
           done
           say tests "{\"include\":[${tests%,}]}"
@@ -127,11 +129,11 @@ jobs:
           save-if: ${{ github.ref == 'refs/heads/main' && !startsWith(matrix.part, 'fit') }}
 
       - name: Test
+        if: matrix.os != 'a Mac on Windows'
         run: python tools/tests.py ${{ matrix.part }}
 
-      # A Mac has a smaller window and other words. All of that is laid out here: GitHub's Macs are few.
       - name: Test that every text fits on a Mac
-        if: ${{ !cancelled() && startsWith(matrix.part, 'fit') && matrix.os == 'Windows' }}
+        if: matrix.os == 'a Mac on Windows'
         env:
           BT_FIT_MAC: 1
         run: python tools/tests.py ${{ matrix.part }} -- every_text_fits the_menus_fit
