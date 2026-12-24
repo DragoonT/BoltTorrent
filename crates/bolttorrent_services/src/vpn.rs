@@ -10,6 +10,7 @@
 //! waits while it is down and goes nowhere else. So nothing here can send a torrent past the VPN; the
 //! most that can happen is that they wait.
 
+mod carry;
 mod find;
 #[cfg(test)]
 mod tests;
@@ -37,6 +38,7 @@ use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
 
 use crate::state::AppState;
+pub(crate) use carry::{CarriedVpn, VpnKeys, VpnsCarried};
 use find::Found;
 
 const FILE: &str = "vpn.json";

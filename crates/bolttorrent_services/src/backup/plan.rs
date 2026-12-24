@@ -25,6 +25,7 @@ use crate::{
     rss::RssCarry,
     schedule::{Limits, Schedule},
     state::AppState,
+    vpn::{CarriedVpn, VpnKeys, VpnsCarried},
     webui::WebUiSettings,
 };
 
@@ -51,6 +52,8 @@ pub(super) struct Plan {
     pub(super) webui: Option<WebUiSettings>,
     /// The remote servers, and the passwords taken of them.
     pub(super) remotes: Option<(Vec<CarriedServer>, Vec<CarriedSecret>)>,
+    /// The VPNs kept, and their keys taken.
+    pub(super) vpns: Option<(Vec<CarriedVpn>, VpnKeys)>,
     pub(super) torrents: Vec<Returning>,
 }
 
@@ -91,6 +94,7 @@ pub(super) fn plan(state: &AppState, copy: &Copy, take: &BackupTake) -> anyhow::
         planner.window()?;
         planner.alerts()?;
         planner.indexers()?;
+        planner.vpns()?;
     }
     if taken(Part::Schedule) {
         planner.schedule()?;
@@ -719,6 +723,23 @@ impl Planner<'_, '_> {
         if changed || !next.dyndns_password.is_empty() {
             self.p.webui = Some(next);
         }
+        Ok(())
+    }
+
+    fn vpns(&mut self) -> anyhow::Result<()> {
+        let Some(list) = self.copy.part::<Vec<CarriedVpn>>("vpns")? else {
+            return Ok(());
+        };
+        let keys = self.secrets.map(|s| s.vpns.clone()).unwrap_or_default();
+        let VpnsCarried { new, without_key } = self.state.vpns.carry_look(&list, &keys);
+        if without_key > 0 {
+            let in_file = self.copy.secrets.as_ref().is_some_and(|s| !s.vpns.is_empty());
+            self.note(Part::Settings, Note::PasswordNeeded { of: Service::Vpns, in_file });
+        }
+        if !new.is_empty() {
+            self.p.vpns = Some((list, keys));
+        }
+        self.p.told.vpns_new = new;
         Ok(())
     }
 
