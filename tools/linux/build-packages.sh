@@ -148,8 +148,8 @@ tree() {
     done
     install -Dm644 -t "$to/share/doc/bolttorrent" "$root"/{LICENSE,NOTICE,THIRD-PARTY-NOTICES.md} \
         "$root/crates/bolttorrent_setup/assets/LICENSE-with-icons.txt"
-    echo "$kind" > "$work/kind"
-    install -Dm644 "$work/kind" "$to/lib/bolttorrent/package"
+    echo "$kind" > "$work/kind-$kind"
+    install -Dm644 "$work/kind-$kind" "$to/lib/bolttorrent/package"
 }
 
 # ---- the AppImage ---------------------------------------------------------------------------------------
@@ -189,7 +189,7 @@ fi
 # ---- Flatpak ------------------------------------------------------------------------------------------------
 # The same program and libraries as in the archive, packed and not compiled again. The bundle is one file that names where its
 # runtime comes from (Flathub), so nothing of ours lies in a store. Its files carry the id: Flatpak shows no others to the desktop.
-if wants flatpak; then
+pack_flatpak() {
     id=io.github.piwqust.BoltTorrent
     dir=$work/flatpak
     # A runtime lives for two years: https://freedesktop-sdk.gitlab.io/documentation/updating-and-release/release-schedule/
@@ -223,12 +223,12 @@ if wants flatpak; then
     to=$out/bolttorrent-linux-$arch.flatpak
     flatpak build-bundle --arch="$(uname -m)" --runtime-repo=https://dl.flathub.org/repo/flathub.flatpakrepo "$work/repo" "$to" "$id" stable
     made "$to"
-fi
+}
 
 # ---- for package managers ------------------------------------------------------------------------------------
 # These take the three libraries from the distribution, which everyone has. Menus, icons and the kinds of files are brought
 # up to date by the distribution itself, so neither runs a script of ours.
-if wants deb; then
+pack_deb() {
     dir=$work/deb
     tree "$dir/usr" deb
     mv "$dir/usr/share/doc/bolttorrent/LICENSE" "$dir/usr/share/doc/bolttorrent/copyright"
@@ -253,9 +253,9 @@ C
     to=$out/bolttorrent-linux-$arch.deb
     dpkg-deb --root-owner-group -Zxz -z9 -b "$dir" "$to" >/dev/null
     made "$to"
-fi
+}
 
-if wants rpm; then
+pack_rpm() {
     dir=$work/rpm
     tree "$dir/files/usr" rpm
     cat > "$work/bolttorrent.spec" <<C
@@ -289,4 +289,17 @@ C
     to=$out/bolttorrent-linux-$arch.rpm
     mv "$dir/top/RPMS/$rpm_arch/"*.rpm "$to"
     made "$to"
-fi
+}
+
+# Each of these presses for a minute, and on one processor: side by side. Each is a shell of its own, and shares only the
+# program and the libraries, which nobody changes any more.
+running=()
+for one in flatpak deb rpm; do
+    if wants "$one"; then
+        ("pack_$one") &
+        running+=("$!")
+    fi
+done
+failed=
+for job in "${running[@]}"; do wait "$job" || failed=1; done
+[ -z "$failed" ] || stop "a package was not made: what it said stands above"
