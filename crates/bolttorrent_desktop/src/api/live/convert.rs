@@ -60,9 +60,7 @@ pub(super) fn snapshot(services: &Services, s: &core::Snapshot, kept: &mut KeptR
         kept,
     );
     out.settings.schedule_now = services.schedule_now();
-    if let Some(name) = out.through.as_deref().and_then(|name| services.vpn_name(name)) {
-        out.through = Some(name);
-    }
+    out.through = s.settings.intake_adapter.as_deref().and_then(|name| services.vpn_through(name));
     (out.settings.air_port_fixed, out.settings.intake_port_fixed) = services.fixed_ports();
     out
 }

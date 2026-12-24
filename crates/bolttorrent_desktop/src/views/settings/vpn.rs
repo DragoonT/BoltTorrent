@@ -312,9 +312,15 @@ impl SettingsView {
         let waiting = self.model.read(cx).air_torrents();
         let sentence = |a: String, b: String| if b.is_empty() { a } else { format!("{a}{} {b}", crate::i18n::stop().trim_end()) };
         let Some(w) = of_downloads.or(of_air).cloned() else {
-            let straight = match &view.direct {
+            let straight = match (&view.direct, &view.plain) {
+                (Some(ip), Some(name)) => {
+                    Lf!("Past any VPN, over {name}. Peers see {ip}", "Мимо VPN, через {name}. Пиры видят {ip}")
+                }
+                (None, Some(name)) => Lf!("Past any VPN, over {name}", "Мимо VPN, через {name}"),
+                (direct, None) => match direct {
                 Some(ip) => Lf!("Peers see your usual address: {ip}", "Пиры видят ваш обычный адрес: {ip}"),
                 None => L("Peers see your usual address", "Пиры видят ваш обычный адрес").to_owned(),
+                },
             };
             let (title, text) = if s.intake_proxy.is_some() {
                 (
@@ -376,9 +382,13 @@ impl SettingsView {
                 "shield-check",
                 Some(true),
                 Lf!("Your seeds go through {name}", "Ваши раздачи идут через {name}"),
-                match &view.direct {
-                    Some(ip) => Lf!("Downloads go as usual: peers see {ip}", "Загрузки идут как обычно: пиры видят {ip}"),
-                    None => L("Downloads go as usual", "Загрузки идут как обычно").to_owned(),
+                match (&view.direct, &view.plain) {
+                    (Some(ip), Some(name)) => {
+                        Lf!("Downloads go over {name}: peers see {ip}", "Загрузки идут через {name}: пиры видят {ip}")
+                    }
+                    (None, Some(name)) => Lf!("Downloads go over {name}", "Загрузки идут через {name}"),
+                    (Some(ip), None) => Lf!("Downloads go as usual: peers see {ip}", "Загрузки идут как обычно: пиры видят {ip}"),
+                    (None, None) => L("Downloads go as usual", "Загрузки идут как обычно").to_owned(),
                 },
             ),
             _ => (

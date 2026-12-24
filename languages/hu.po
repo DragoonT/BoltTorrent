@@ -23255,6 +23255,18 @@ msgstr "Felkerült a listára"
 msgid "Couldn't rename the VPN"
 msgstr "Nem sikerült átnevezni a VPN-t"
 
+#. Russian: Мимо VPN, через {name}. Пиры видят {ip}
+#: crates/bolttorrent_desktop/src/views/settings/vpn.rs
+#, python-brace-format
+msgid "Past any VPN, over {name}. Peers see {ip}"
+msgstr "VPN nélkül, ezen át: {name}. A peerek ezt látják: {ip}"
+
+#. Russian: Мимо VPN, через {name}
+#: crates/bolttorrent_desktop/src/views/settings/vpn.rs
+#, python-brace-format
+msgid "Past any VPN, over {name}"
+msgstr "VPN nélkül, ezen át: {name}"
+
 #. Russian: Пиры видят ваш обычный адрес: {ip}
 #: crates/bolttorrent_desktop/src/views/settings/vpn.rs
 #, python-brace-format
@@ -23347,6 +23359,18 @@ msgstr "A peerek nem látják a szokásos címedet"
 #, python-brace-format
 msgid "Your seeds go through {name}"
 msgstr "A seedelésed ezen át megy: {name}"
+
+#. Russian: Загрузки идут через {name}: пиры видят {ip}
+#: crates/bolttorrent_desktop/src/views/settings/vpn.rs
+#, python-brace-format
+msgid "Downloads go over {name}: peers see {ip}"
+msgstr "A letöltések ezen át mennek: {name}. A peerek ezt látják: {ip}"
+
+#. Russian: Загрузки идут через {name}
+#: crates/bolttorrent_desktop/src/views/settings/vpn.rs
+#, python-brace-format
+msgid "Downloads go over {name}"
+msgstr "A letöltések ezen át mennek: {name}"
 
 #. Russian: Загрузки идут как обычно: пиры видят {ip}
 #: crates/bolttorrent_desktop/src/views/settings/vpn.rs

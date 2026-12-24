@@ -81,6 +81,32 @@ async fn a_file_is_added_used_and_left() {
     engine.shutdown().await;
 }
 
+/// Downloads bound to an ordinary adapter go straight, whatever name is chosen; a VPN's adapter that is gone
+/// is still a VPN.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_ordinary_adapter_is_no_vpn() {
+    let dir = tempfile::tempdir().unwrap();
+    let (engine, vpns) = world(dir.path(), None);
+    let all = librqbit_dualstack_sockets::list_adapters().unwrap();
+    let loopback = all.into_iter().find(|a| a.ipv4.iter().any(std::net::Ipv4Addr::is_loopback)).unwrap().name;
+    engine.set_intake_adapter(Some(loopback.clone())).await.unwrap();
+    let v = vpns.view(&engine);
+    assert_eq!((v.plain.as_ref(), v.system, v.can_leave), (Some(&loopback), None, false));
+    assert!(!v.ways.iter().any(|w| w.downloads), "{:?}", v.ways);
+    assert_eq!(vpns.through(&loopback), None);
+    engine.set_intake_adapter(Some("ProtonVPN".into())).await.unwrap();
+    vpns.keep(&engine);
+    assert_eq!(vpns.through("ProtonVPN").as_deref(), Some("ProtonVPN"));
+    let v = vpns.view(&engine);
+    assert!(v.plain.is_none() && v.can_leave);
+    assert!(matches!(v.ways[0], VpnWay { downloads: true, state: WayState::Lost(_), .. }));
+    // A card that was there and is pulled out is no VPN for that.
+    *vpns.bound.lock() = Some(("Wi-Fi".into(), false));
+    engine.set_intake_adapter(Some("Wi-Fi".into())).await.unwrap();
+    assert_eq!(vpns.view(&engine).plain.as_deref(), Some("Wi-Fi"));
+    engine.shutdown().await;
+}
+
 /// What does not answer is not turned on, and what was chosen stays.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_vpn_that_does_not_answer_changes_nothing() {

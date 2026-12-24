@@ -333,7 +333,9 @@ impl State {
             events_rev: self.events_rev,
             parts_gone: self.parts_gone.clone(),
             air_question: self.air_question.clone(),
-            through: self.settings.intake_adapter.as_deref().map(|a| self.vpn.name_of(a)),
+            through: (self.settings.intake_adapter.as_deref())
+                .filter(|a| !["Wi-Fi", "Ethernet"].contains(a))
+                .map(|a| self.vpn.name_of(a)),
             startup: (self.opts.scenario == Scenario::Loading && self.intake_link.is_up()).then(
                 || Startup {
                     step: StartupStep::Loading,

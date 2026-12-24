@@ -361,6 +361,11 @@ impl Services {
         self.state.vpns.name_of(adapter)
     }
 
+    /// The VPN the downloads go through when they are bound to `adapter`. None: that is no VPN.
+    pub fn vpn_through(&self, adapter: &str) -> Option<String> {
+        self.state.vpns.through(adapter)
+    }
+
     /// Looks for the VPN programs of this computer and asks what address others see.
     pub async fn look_for_vpns(&self) {
         self.state.vpns.look(&self.state.engine).await;

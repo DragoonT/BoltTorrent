@@ -23255,6 +23255,18 @@ msgstr ""
 msgid "Couldn't rename the VPN"
 msgstr ""
 
+#. Russian: Мимо VPN, через {name}. Пиры видят {ip}
+#: crates/bolttorrent_desktop/src/views/settings/vpn.rs
+#, python-brace-format
+msgid "Past any VPN, over {name}. Peers see {ip}"
+msgstr ""
+
+#. Russian: Мимо VPN, через {name}
+#: crates/bolttorrent_desktop/src/views/settings/vpn.rs
+#, python-brace-format
+msgid "Past any VPN, over {name}"
+msgstr ""
+
 #. Russian: Пиры видят ваш обычный адрес: {ip}
 #: crates/bolttorrent_desktop/src/views/settings/vpn.rs
 #, python-brace-format
@@ -23346,6 +23358,18 @@ msgstr ""
 #: crates/bolttorrent_desktop/src/views/settings/vpn.rs
 #, python-brace-format
 msgid "Your seeds go through {name}"
+msgstr ""
+
+#. Russian: Загрузки идут через {name}: пиры видят {ip}
+#: crates/bolttorrent_desktop/src/views/settings/vpn.rs
+#, python-brace-format
+msgid "Downloads go over {name}: peers see {ip}"
+msgstr ""
+
+#. Russian: Загрузки идут через {name}
+#: crates/bolttorrent_desktop/src/views/settings/vpn.rs
+#, python-brace-format
+msgid "Downloads go over {name}"
 msgstr ""
 
 #. Russian: Загрузки идут как обычно: пиры видят {ip}

@@ -109,7 +109,9 @@ pub struct VpnView {
     pub ways: Vec<VpnWay>,
     /// Nothing is chosen for the downloads, and everything on this computer goes through this VPN.
     pub system: Option<String>,
-    /// The address others see when nothing is chosen.
+    /// The downloads are bound to this adapter, which is no VPN: Wi-Fi beside a VPN that takes the rest.
+    pub plain: Option<String>,
+    /// The address others see when no VPN is chosen for the downloads.
     pub direct: Option<IpAddr>,
     /// The programs of this computer were looked through at least once.
     pub looked: bool,
@@ -333,6 +335,8 @@ struct Look {
 
 pub struct Vpns {
     file: PathBuf,
+    /// The system's adapter that the downloads were last seen bound to, and whether it is a VPN's.
+    bound: Mutex<Option<(String, bool)>>,
     saved: Mutex<Saved>,
     /// What config.toml names.
     of_config: Option<(Kept, Result<Conf, String>)>,
@@ -413,6 +417,7 @@ impl Vpns {
         saved.ways.retain(|w| !w.id.is_empty() && w.id != OF_CONFIG);
         Self {
             file,
+            bound: Mutex::default(),
             saved: Mutex::new(saved),
             of_config: config.vpn.as_deref().map(of_config),
             live: Mutex::default(),
@@ -456,6 +461,28 @@ impl Vpns {
         self.all().into_iter().find(|k| k.id == id).map(|k| k.name)
     }
 
+    /// Whether the downloads' adapter is a VPN's. One that is not there is what it was before; when nobody
+    /// ever saw it, a VPN: those take their adapters away, a card stays.
+    fn is_vpn(&self, name: &str, adapters: &[AdapterRow]) -> bool {
+        let mut bound = self.bound.lock();
+        let is = match adapters.iter().find(|a| a.name.eq_ignore_ascii_case(name.trim())) {
+            Some(a) => a.vpn,
+            None => bound.as_ref().is_none_or(|(was, vpn)| was != name || *vpn),
+        };
+        *bound = Some((name.to_owned(), is));
+        is
+    }
+
+    /// The VPN the downloads go through, by the name people know. None: they go straight, bound to an
+    /// ordinary adapter or to none.
+    pub fn through(&self, adapter: &str) -> Option<String> {
+        if is_of_ours(adapter) {
+            return self.name_of(adapter);
+        }
+        let bound = self.bound.lock();
+        bound.as_ref().filter(|(name, vpn)| name == adapter && *vpn).map(|(name, _)| name.clone())
+    }
+
     /// Those that can be chosen as an adapter: the name people know, and the engine's.
     pub fn adapters(&self) -> Vec<(String, String)> {
         self.all().into_iter().map(|k| (k.name.clone(), k.system_name())).collect()
@@ -465,6 +492,9 @@ impl Vpns {
     /// while, and makes a way known anew when its port is another. On a runtime.
     fn keep(&self, engine: &Engine) {
         let chosen = Chosen::now(engine);
+        if let Some(name) = chosen.downloads.as_deref().filter(|n| !is_of_ours(n)) {
+            self.is_vpn(name, &engine.adapters().unwrap_or_default());
+        }
         let wanted = |kept: &Kept, tried: &Option<String>| {
             let name = Some(kept.system_name());
             chosen.downloads == name || chosen.air == name || *tried == Some(kept.id.clone())
@@ -509,14 +539,22 @@ impl Vpns {
     /// The list, from what is known already: nobody is asked but the system for its adapters.
     pub fn view(&self, engine: &Engine) -> VpnView {
         let snap = engine.snapshot();
-        let downloads = snap.settings.intake_adapter.clone();
         let adapters = engine.adapters().unwrap_or_default();
+        let bound = snap.settings.intake_adapter.clone();
+        // An ordinary adapter is no way through a VPN, whoever chose it.
+        let (downloads, plain) = match bound {
+            Some(name) if !is_of_ours(&name) && !self.is_vpn(&name, &adapters) => (None, Some(name)),
+            bound => (bound, None),
+        };
         // The name config.toml has when nobody ever wrote another is no choice.
         let air = snap.settings.air_adapter.clone().or_else(|| {
             let name = engine.air_adapter();
             let chosen = name != Config::default().interface || adapters.iter().any(|a| a.air);
             (chosen && !name.trim().is_empty()).then_some(name)
         });
+        // The same of Air: the Network page warns of such an adapter, and this one does not call it a VPN.
+        let ordinary = |name: &String| adapters.iter().any(|a| !a.vpn && a.name.eq_ignore_ascii_case(name.trim()));
+        let air = air.filter(|name| !ordinary(name));
         let is = |chosen: &Option<String>, name: &str| chosen.as_deref().is_some_and(|c| c.trim().eq_ignore_ascii_case(name));
         let look = self.look.lock();
         let seen = |id: &str| look.seen.get(id).and_then(|(_, ip)| *ip);
@@ -641,9 +679,10 @@ impl Vpns {
         let now = Chosen::now(engine);
         let ours = matches!(&self.saved.lock().before, Some((_, with)) if *with == now);
         VpnView {
-            can_leave: now.downloads.is_some() || ours,
-            system: system.filter(|_| downloads.is_none()).map(product),
-            direct: seen(""),
+            can_leave: downloads.is_some() || ours,
+            system: system.filter(|_| downloads.is_none() && plain.is_none()).map(product),
+            direct: seen(plain.as_deref().unwrap_or("")),
+            plain,
             looked: look.looked,
             ways,
         }
@@ -666,11 +705,11 @@ impl Vpns {
             look.there = there.into_iter().flatten().collect();
             look.looked = true;
         }
-        let ways = self.view(engine).ways;
+        let VpnView { ways, plain, .. } = self.view(engine);
         let mut ask: Vec<String> =
             ways.iter().filter(|w| w.used() && w.state == WayState::On).map(|w| w.id.clone()).collect();
         if !ways.iter().any(|w| w.downloads) {
-            ask.push(String::new());
+            ask.push(plain.unwrap_or_default());
         }
         {
             // One that was off can have come back as another.

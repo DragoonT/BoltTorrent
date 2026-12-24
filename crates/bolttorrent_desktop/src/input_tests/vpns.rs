@@ -112,6 +112,19 @@ fn a_proxy_is_typed_in(cx: &mut TestAppContext) {
     assert!(!w.drawn("set-vpn-proxy-error"));
 }
 
+/// Downloads bound to Wi-Fi go past the VPN: nothing says that their address is hidden.
+#[gpui_kit::test]
+fn downloads_over_wifi_are_not_called_hidden(cx: &mut TestAppContext) {
+    let mut w = page(cx, Scenario::Vpns, Prefs::default());
+    w.update_model(|m, _| drop(m.backend().set_intake_adapter(Some("Wi-Fi".into()))));
+    until(&mut w, "bound", |w| through(w).0.as_deref() == Some("Wi-Fi"));
+    w.frames(3);
+    assert!(!w.drawn("set-vpn-off") && !w.drawn("set-vpn-kill"));
+    assert!(w.read(|m| m.snap.as_ref().unwrap().through.is_none()));
+    let words = w.read(title_bar::pill_words);
+    assert!(!words.iter().any(|x| x.contains("Wi-Fi")), "{words:?}");
+}
+
 /// The VPN is gone: the title, the list of what to mend and the page say that the torrents wait for it.
 #[gpui_kit::test]
 fn a_vpn_that_is_gone_is_told_of_by_name(cx: &mut TestAppContext) {

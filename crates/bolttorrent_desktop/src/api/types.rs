@@ -593,8 +593,8 @@ pub struct Snapshot {
     /// Air's adapter.
     pub link: Link,
     pub intake_link: IntakeLink,
-    /// What the downloads are bound to, by the name people know: a VPN or an adapter. None: they go as
-    /// everything on this computer does.
+    /// The VPN the downloads are bound to, by the name people know. None: they go straight, as everything on
+    /// this computer or through an ordinary adapter.
     pub through: Option<String>,
     /// Whether peers can reach Air: incoming connections since its session came up.
     pub air_reach: AirReach,

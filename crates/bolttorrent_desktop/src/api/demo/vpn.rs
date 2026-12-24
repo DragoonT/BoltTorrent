@@ -105,10 +105,12 @@ pub(super) fn view(s: &State) -> VpnView {
         }
     }
     ways.sort_by_key(|w| (!w.used(), w.state == WayState::Off));
-    let free = s.settings.intake_adapter.is_none();
+    let plain = s.settings.intake_adapter.clone().filter(|a| ["Wi-Fi", "Ethernet"].contains(&a.as_str()));
+    let free = s.settings.intake_adapter.is_none() || plain.is_some();
     VpnView {
-        system: (free && !many(s) && s.link.is_up()).then(|| DEMO_ADAPTER.to_owned()),
+        system: (free && plain.is_none() && !many(s) && s.link.is_up()).then(|| DEMO_ADAPTER.to_owned()),
         direct: (free && s.vpn.looked).then_some([91, 10, 20, 30].into()),
+        plain,
         looked: s.vpn.looked,
         can_leave: !free || s.vpn.before.is_some(),
         ways,
