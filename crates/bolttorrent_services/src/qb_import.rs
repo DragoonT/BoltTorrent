@@ -97,6 +97,9 @@ struct Places {
     config: PathBuf,
 }
 
+/// What qBittorrent calls the file of its settings.
+const INI: &str = if cfg!(target_os = "linux") { "qBittorrent.conf" } else { "qBittorrent.ini" };
+
 impl Places {
     #[cfg(target_os = "linux")]
     fn of_user() -> Option<Self> {
@@ -170,8 +173,7 @@ impl Places {
 
     /// The text of `qBittorrent.ini`; empty without one.
     fn ini(&self) -> String {
-        let name = if cfg!(target_os = "linux") { "qBittorrent.conf" } else { "qBittorrent.ini" };
-        std::fs::read(self.config.join(name))
+        std::fs::read(self.config.join(INI))
             .map(|b| String::from_utf8_lossy(&b).into_owned())
             .unwrap_or_default()
     }
@@ -636,7 +638,7 @@ mod tests {
         )
         .unwrap();
         std::fs::write(
-            places.config.join("qBittorrent.ini"),
+            places.config.join(INI),
             "[BitTorrent]\r\nSession\\GlobalMaxRatio=2\r\n",
         )
         .unwrap();
@@ -766,7 +768,7 @@ mod tests {
         };
         assert_eq!(places.look(&HashSet::new(), false).limits, None, "no settings of it are there");
         let ini = "[BitTorrent]\r\nSession\\GlobalMaxRatio=3\r\nSession\\ShareLimitAction=EnableSuperSeeding\r\n";
-        std::fs::write(places.config.join("qBittorrent.ini"), ini).unwrap();
+        std::fs::write(places.config.join(INI), ini).unwrap();
         let theirs = places.look(&HashSet::new(), false).limits.unwrap();
         assert_eq!((theirs.ratio, theirs.action), (Some(3.), ShareAction::SuperSeed));
 
