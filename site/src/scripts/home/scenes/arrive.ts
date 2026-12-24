@@ -18,4 +18,4 @@ export const arrive: Scene = ({ app, hand }) => {
     counts.forEach(([e, is]) => { hand.text(e, String(came.filter(is).length)); hand.put(e, { y: here.reduce((a, T, i) => a + (is(torrents[i]) ? thud(t, T, 0, -1.6) : 0), 0) }); }); trackers.forEach((e) => hand.text(e, String(n))); hand.text(all, n === 8 ? whole : String(n));
   } };
 };
-arrive.once = arrive.calm = true; arrive.opens = .4;
+arrive.once = true; arrive.opens = .4;

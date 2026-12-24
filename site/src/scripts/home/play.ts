@@ -66,5 +66,5 @@ export function play(root: HTMLElement, taken: () => void): Scene {
       root.classList.toggle('again', q > AGAIN && q < AGAIN + 1); draw();
     } };
   };
-  scene.calm = true; return scene;
+  return scene;
 }
