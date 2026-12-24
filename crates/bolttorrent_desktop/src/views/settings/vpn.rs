@@ -100,6 +100,7 @@ struct Now {
     title: String,
     text: String,
     way: Option<VpnWay>,
+    can_leave: bool,
 }
 
 impl SettingsView {
@@ -335,7 +336,7 @@ impl SettingsView {
             let held = (air && waiting > 0 && !snap.link.is_up()).then(|| {
                 Lf!("Your seeds in Air wait for a VPN: {waiting}", "Ваши раздачи в\u{a0}Эфире ждут VPN: {waiting}")
             });
-            return Now { icon: "globe", good: None, title, text: sentence(text, held.unwrap_or_default()), way: None };
+            return Now { icon: "globe", good: None, title, text: sentence(text, held.unwrap_or_default()), way: None, can_leave: false };
         };
         let name = w.name.clone();
         let all = of_downloads.is_some();
@@ -387,7 +388,7 @@ impl SettingsView {
                 L("The torrents wait until it answers", "Торренты ждут, пока он ответит").to_owned(),
             ),
         };
-        Now { icon, good, title, text: sentence(text, apart.unwrap_or_default()), way: Some(w) }
+        Now { icon, good, title, text: sentence(text, apart.unwrap_or_default()), way: Some(w), can_leave: view.can_leave }
     }
 
     /// The block at the top: what is so now, and the way drawn under it.
@@ -416,7 +417,7 @@ impl SettingsView {
                     )
                     .child(div().mt(px(2.)).text(13., 19.).text_color(p.text_2).child(now.text.clone())),
             )
-            .when(now.way.is_some(), |d| {
+            .when(now.can_leave, |d| {
                 d.child(
                     ui::button("set-vpn-off", None, L("Turn off", "Отключить"), p)
                         .on_click(cx.listener(|this, _, _, cx| this.leave_vpn(cx))),
@@ -571,7 +572,7 @@ impl SettingsView {
                 }))
             },
         );
-        let what = ui::Row::new("set-vpn-scope-row", L("What goes through the VPN", "Через VPN идут"))
+        let what = ui::Row::new("set-vpn-scope-row", L("Through the VPN", "Через VPN идут"))
             .hint(if scope == VpnScope::Seeding {
                 L(
                     "Only what you seed in Air, the network for your own torrents. Downloads go as usual.",
@@ -596,6 +597,8 @@ impl SettingsView {
             .control(word(L("Always on", "Всегда включено")));
         let port = ui::Row::new("set-vpn-port", L("Port for incoming peers", "Порт для входящих"))
             .keywords("port forward forwarding проброс порта");
+        // Each network has a port of its own.
+        let row = if scope == VpnScope::Seeding { "set-air-port-row" } else { "set-in-port-row" };
         let port = match (w.port, w.kind) {
             (Some(open), _) => port
                 .hint(Lf!(
@@ -620,7 +623,7 @@ impl SettingsView {
                     "Сам этот VPN порт не открыл. Если он выдал вам порт в\u{a0}личном кабинете, впишите его на странице «Сеть»",
                 ))
                 .control(ui::button("set-vpn-port-go", None, L("Enter the port", "Указать порт"), p).on_click(cx.listener(
-                    |this, _, window, cx| this.lead_to(SettingsSection::Network, "set-in-port-row", window, cx),
+                    move |this, _, window, cx| this.lead_to(SettingsSection::Network, row, window, cx),
                 ))),
         };
         let udp = (w.udp == Some(false)).then(|| {

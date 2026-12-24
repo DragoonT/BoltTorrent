@@ -27,6 +27,8 @@ const HELP: &str = "BoltTorrent server: the engine and the Web UI without a wind
                                 https are taken from its X-Forwarded headers
   --peer-port <port>            the port for incoming peers of downloads, to open on the router or
                                 publish from a container (default: a free one, kept)
+  --vpn <file>                  a WireGuard or AmneziaWG file: BoltTorrent connects it by itself, all
+                                torrents go through it, and wait while it is down
   --restore-list                after \"seeds.json is damaged\": start with its last good copy;
                                 the damaged file is kept beside it
   --stop-timeout <seconds>      the most a stop by the system may take (default: {STOP}): the list is
@@ -40,7 +42,7 @@ const HELP: &str = "BoltTorrent server: the engine and the Web UI without a wind
   The same as environment variables: BOLTTORRENT_DATA_DIR, BOLTTORRENT_DOWNLOAD_DIR,
   BOLTTORRENT_WEBUI_PASSWORD_FILE, BOLTTORRENT_WEBUI_PASSWORD (the password itself),
   BOLTTORRENT_WEBUI_USERNAME, BOLTTORRENT_WEBUI_ADDRESS, BOLTTORRENT_WEBUI_PORT,
-  BOLTTORRENT_WEBUI_PROXY, BOLTTORRENT_PEER_PORT, BOLTTORRENT_STOP_TIMEOUT{UMASK}.
+  BOLTTORRENT_WEBUI_PROXY, BOLTTORRENT_PEER_PORT, BOLTTORRENT_VPN, BOLTTORRENT_STOP_TIMEOUT{UMASK}.
   An option is applied when it is new or has changed since the last start, so what you change
   later in the Web UI stays.
 
@@ -86,6 +88,7 @@ pub const ADDRESS: &str = "BOLTTORRENT_WEBUI_ADDRESS";
 pub const PORT: &str = "BOLTTORRENT_WEBUI_PORT";
 pub const PROXY: &str = "BOLTTORRENT_WEBUI_PROXY";
 pub const PEER_PORT: &str = "BOLTTORRENT_PEER_PORT";
+pub const VPN: &str = "BOLTTORRENT_VPN";
 pub const STOP_TIMEOUT: &str = "BOLTTORRENT_STOP_TIMEOUT";
 pub const UMASK: &str = "BOLTTORRENT_UMASK";
 
@@ -101,6 +104,8 @@ pub struct ServerArgs {
     /// The reverse proxies in front of the Web UI, as `WebUiSettings::trusted_proxies` has them.
     pub proxy: Option<String>,
     pub peer_port: Option<u16>,
+    /// `vpn` of config.toml, for this start.
+    pub vpn: Option<PathBuf>,
     pub stop_timeout: Option<Duration>,
     pub umask: Option<u32>,
     pub health: bool,
@@ -173,6 +178,7 @@ pub fn parse(
             "--webui-port" => out.port = Some(port(&key, &text(value("a port")?))?),
             "--webui-proxy" => out.proxy = Some(text(value("an address or a network")?)),
             "--peer-port" => out.peer_port = Some(port(&key, &text(value("a port")?))?),
+            "--vpn" => out.vpn = Some(value("a file path")?.into()),
             "--stop-timeout" => {
                 out.stop_timeout = Some(seconds(&key, &text(value("a number of seconds")?))?);
             }
@@ -197,6 +203,8 @@ pub fn parse(
     }
     out.data_dir = out.data_dir.or_else(|| env(DATA_DIR).map(PathBuf::from));
     out.download_dir = out.download_dir.or_else(|| env(DOWNLOAD_DIR).map(PathBuf::from));
+    // Set and left empty, as in an example that was not filled in, it says nothing.
+    out.vpn = out.vpn.or_else(|| env(VPN).filter(|v| !v.is_empty()).map(PathBuf::from));
     out.username = out.username.or_else(|| env(USERNAME).map(text));
     out.address = out.address.or_else(|| env(ADDRESS).map(text));
     if out.port.is_none() {

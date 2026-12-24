@@ -38,6 +38,11 @@ async fn a_file_is_added_used_and_left() {
     vpns.rename(&id, " Амстердам ").unwrap();
     assert!(vpns.rename(&id, "  ").is_err());
 
+    // Air's adapter was given to it by hand: it is not taken from it here.
+    assert!(!vpns.view(&engine).can_leave);
+    engine.set_air_adapter(Some("Bridge".into())).await.unwrap();
+    assert!(!vpns.view(&engine).can_leave);
+    engine.set_air_adapter(None).await.unwrap();
     // Another adapter was chosen for the downloads before.
     engine.set_intake_adapter(Some("Cable".into())).await.unwrap();
     vpns.take(&engine, &id, VpnScope::Downloads).await.unwrap();
@@ -53,6 +58,7 @@ async fn a_file_is_added_used_and_left() {
     // Only what is seeded in Air: the downloads have their own adapter again.
     vpns.take(&engine, &id, VpnScope::Seeding).await.unwrap();
     assert_eq!(Chosen::now(&engine), chosen(Some("Cable"), Some(&id)));
+    assert!(vpns.view(&engine).can_leave);
     vpns.take(&engine, &id, VpnScope::All).await.unwrap();
     vpns.leave(&engine).await.unwrap();
     assert_eq!(Chosen::now(&engine), chosen(Some("Cable"), None));

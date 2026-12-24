@@ -113,6 +113,9 @@ pub struct VpnView {
     pub direct: Option<IpAddr>,
     /// The programs of this computer were looked through at least once.
     pub looked: bool,
+    /// It can be turned off here. Not where Air alone has an adapter that was given to it by hand: its
+    /// torrents would have nowhere to go.
+    pub can_leave: bool,
 }
 
 /// What is to go through the VPN.
@@ -441,6 +444,11 @@ impl Vpns {
         self.all().into_iter().find(|k| k.id == id).map(|k| k.name)
     }
 
+    /// Those that can be chosen as an adapter: the name people know, and the engine's.
+    pub fn adapters(&self) -> Vec<(String, String)> {
+        self.all().into_iter().map(|k| (k.name.clone(), k.system_name())).collect()
+    }
+
     /// Starts what is chosen in the engine and does not run, ends what nobody has gone through for a
     /// while, and makes a way known anew when its port is another. On a runtime.
     fn keep(&self, engine: &Engine) {
@@ -618,7 +626,10 @@ impl Vpns {
         }
         ways.sort_by_key(|w| (!w.used(), w.state == WayState::Off));
         let system = adapters.iter().find(|a| a.default_route && a.vpn && !no_way_out(a));
+        let now = Chosen::now(engine);
+        let ours = matches!(&self.saved.lock().before, Some((_, with)) if *with == now);
         VpnView {
+            can_leave: now.downloads.is_some() || ours,
             system: system.filter(|_| downloads.is_none()).map(product),
             direct: seen(""),
             looked: look.looked,
@@ -875,6 +886,9 @@ fn of_config(path: &Path) -> (Kept, Result<Conf, String>) {
 
 /// Keeps the ways in step with what is chosen, as long as the program runs.
 pub fn start(state: &Arc<AppState>) {
+    if state.engine.is_offline() {
+        return;
+    }
     let st = state.clone();
     state.rt.spawn(async move {
         loop {

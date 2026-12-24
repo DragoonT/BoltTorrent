@@ -221,6 +221,7 @@ use trust::upload_failure_text;
 pub struct Engine {
     shared: Arc<Shared>,
     handle: tokio::runtime::Handle,
+    offline: bool,
 }
 
 /// What a command of the engine answers once it is done. The command is under way already, and
@@ -635,7 +636,12 @@ impl Engine {
             *shared.supervisor.lock() = Some(task);
             Self::start_extras(&shared, &handle);
         }
-        Ok(Self { shared, handle })
+        Ok(Self { shared, handle, offline: !start_network })
+    }
+
+    /// Started for a check (`start_offline`): no session, nothing goes to the network.
+    pub fn is_offline(&self) -> bool {
+        self.offline
     }
 
     pub fn config(&self) -> &Config {

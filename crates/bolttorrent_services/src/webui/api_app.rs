@@ -55,7 +55,10 @@ pub async fn call(ctx: &mut Ctx<'_>, name: &str) -> ApiResult {
                 .adapters()
                 .unwrap_or_default()
                 .into_iter()
-                .map(|a| json!({ "name": a.name, "value": a.name }))
+                .map(|a| (a.name.clone(), a.name))
+                // The VPNs that BoltTorrent connects by itself, and the proxies.
+                .chain(ctx.state.vpns.adapters())
+                .map(|(name, value)| json!({ "name": name, "value": value }))
                 .collect();
             Ok(Reply::json(&list))
         }

@@ -120,7 +120,10 @@ fn fixed(state: &AppState, s: &EngineSettings) -> Map<String, Value> {
         ("scan_dirs", Value::Object(watched.collect())),
         ("proxy_bittorrent", json!(proxied)),
         ("proxy_peer_connections", json!(proxied)),
-        ("current_interface_name", text(&s.intake_adapter)),
+        ("current_interface_name", {
+            let named = s.intake_adapter.as_deref().and_then(|a| state.vpns.name_of(a));
+            text(&named.or_else(|| s.intake_adapter.clone()))
+        }),
     ];
     let named = |keys: &'static [&'static str], v: Value| keys.iter().map(move |k| (*k, v.clone()));
     named(OFF, json!(false))

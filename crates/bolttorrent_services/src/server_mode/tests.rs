@@ -112,6 +112,12 @@ fn the_folder_is_the_one_that_was_named() {
     std::fs::write(at("far.toml"), "data_dir = \"elsewhere\"\n").unwrap();
     let far = ["--config", &text(&at("far.toml")), "--data-dir", &text(&at("here"))];
     assert_eq!(config_of(&p(&far).unwrap(), true).unwrap().1.data_dir(), at("here"));
+    // a VPN of the command line, before that of the file
+    std::fs::write(at("vpn.toml"), "vpn = \"home.conf\"\n").unwrap();
+    let file = text(&at("vpn.toml"));
+    let vpn = |args: &[&str]| config_of(&p(args).unwrap(), true).unwrap().1.vpn;
+    assert_eq!(vpn(&["--config", &file]), Some(at("home.conf")));
+    assert_eq!(vpn(&["--config", &file, "--vpn", &text(&at("wg0.conf"))]), Some(at("wg0.conf")));
     // a mistyped file is not made anew
     let e = config_of(&p(&["--config", &text(&at("none.toml"))]).unwrap(), true).unwrap_err();
     assert!(e.to_string().contains("--data-dir"), "{e}");
@@ -244,9 +250,12 @@ fn what_stands_in_a_compose_file_reaches_the_server() {
         (args::PROXY, "172.16.0.0/12, 10.0.0.5"),
         (args::PEER_PORT, "51413"),
         (args::STOP_TIMEOUT, "50"),
+        (args::VPN, "wg0.conf"),
     ];
     let a = with_env(&[], &env).unwrap();
     assert_eq!((a.peer_port, a.stop_timeout), (Some(51413), Some(Duration::from_secs(50))));
+    assert_eq!(a.vpn.as_deref(), Some(Path::new("wg0.conf")));
+    assert_eq!(with_env(&[], &[(args::VPN, "")]).unwrap().vpn, None, "an example that was not filled in");
     let web = web_setup(&WebUiSettings::default(), &a, Some("s3cret-pass"), &mut Given::default(), &[]).unwrap();
     assert!(web.settings.reverse_proxy, "{:?}", web.settings.trusted_proxies);
     assert!(crate::webui::auth::in_list(&web.settings.trusted_proxies, "172.18.0.3".parse().unwrap()));
@@ -268,7 +277,7 @@ fn the_help_has_every_variable() {
     let help = args::help();
     for name in [
         args::DATA_DIR, args::DOWNLOAD_DIR, args::PASSWORD_FILE, args::PASSWORD, args::USERNAME, args::ADDRESS,
-        args::PORT, args::PROXY, args::PEER_PORT, args::STOP_TIMEOUT,
+        args::PORT, args::PROXY, args::PEER_PORT, args::STOP_TIMEOUT, args::VPN,
     ] {
         assert!(help.contains(name), "{name}");
     }

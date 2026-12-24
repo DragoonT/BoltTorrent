@@ -426,7 +426,9 @@ async fn run(sh: Weak<Shared>, shutdown: CancellationToken) {
         }
 
         // ---- Air's addresses: nothing of Intake's answers or forwards there.
-        let air = shared.probe.probe().ok();
+        // One of our own is none of the system's: nothing of its listeners is there, and its address can be
+        // the same as one of this computer's.
+        let air = shared.probe.probe().ok().filter(|a| a.of_ours().is_none());
         let air_ips: Vec<IpAddr> = air
             .iter()
             .flat_map(|a| {
@@ -726,7 +728,7 @@ fn tracker_binds(binding: &Option<IntakeBinding>, air: Option<&AdapterInfo>) -> 
         return addresses_but_air(
             adapters
                 .iter()
-                .filter(|a| a.up)
+                .filter(|a| a.up && !a.of_ours)
                 .map(|a| (a.index, a.ipv4.as_slice())),
             air,
         );
@@ -762,7 +764,7 @@ fn refuse_air(probe: Arc<dyn AdapterProbe>, seen: Vec<IpAddr>) -> RefuseLocal {
             return true;
         }
         probe.probe().is_ok_and(|a| {
-            a.ipv4.map(IpAddr::V4) == Some(local) || a.ipv6.map(IpAddr::V6) == Some(local)
+            a.of_ours().is_none() && (a.ipv4.map(IpAddr::V4) == Some(local) || a.ipv6.map(IpAddr::V6) == Some(local))
         })
     })
 }

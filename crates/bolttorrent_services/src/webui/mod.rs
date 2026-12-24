@@ -281,6 +281,11 @@ impl WebUi {
     /// may block on the adapter list: call it off the async threads.
     pub(crate) fn arrived_on_air(&self, state: &AppState, local: std::net::SocketAddr) -> bool {
         let ip = auth::canonical(local.ip());
+        if bolttorrent_core::adapter::is_of_ours(&state.engine.air_adapter()) {
+            // Nobody comes to the system's listeners through a VPN inside BoltTorrent, and its address can
+            // be one of this computer's too.
+            return false;
+        }
         let up = match &state.engine.torrents_snapshot().link {
             bolttorrent_core::Link::Up { adapter, .. } => Some(adapter.clone()),
             _ => None,
@@ -344,6 +349,9 @@ impl AirLinkCache {
 
 fn air_addresses_now(state: &AppState) -> Vec<IpAddr> {
     let mut ips = Vec::new();
+    if bolttorrent_core::adapter::is_of_ours(&state.engine.air_adapter()) {
+        return ips;
+    }
     if let bolttorrent_core::Link::Up { adapter, .. } = &state.engine.torrents_snapshot().link {
         ips.extend(adapter.ipv4.map(IpAddr::V4));
         ips.extend(adapter.ipv6.map(IpAddr::V6));

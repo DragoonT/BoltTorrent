@@ -143,9 +143,9 @@ impl AdapterAddresses {
 }
 
 /// The adapter called `name` (its name or `{GUID}`) as it is now; None when it is not there or
-/// adapters cannot be listed.
+/// adapters cannot be listed. None for a network of our own: no socket of the system's is there.
 pub fn adapter_addresses(name: &str) -> Option<AdapterAddresses> {
-    if name.trim().is_empty() {
+    if name.trim().is_empty() || is_of_ours(name) {
         return None;
     }
     {

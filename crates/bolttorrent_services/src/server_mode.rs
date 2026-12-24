@@ -138,6 +138,9 @@ fn config_of(args: &ServerArgs, make: bool) -> anyhow::Result<(PathBuf, Config)>
     }
     let mut cfg = Config::load_or_create(&path)?;
     cfg.data_dir = Some(given.or(cfg.data_dir).unwrap_or(own));
+    if let Some(file) = &args.vpn {
+        cfg.vpn = Some(std::path::absolute(file)?);
+    }
     Ok((path, cfg))
 }
 
@@ -282,6 +285,7 @@ async fn run(
     // There is no window to look at the list; the Web UI asks when it wants to know.
     services.state.engine.set_watched(false);
     say_how_air_is(services);
+    say_how_the_vpn_is(services);
     let one_time = services.set_up_server(args).await?;
     warn_of_open_doors(services);
     #[cfg(target_os = "macos")]
@@ -453,8 +457,47 @@ fn air_probe(interface: &str) -> SystemProbe {
     SystemProbe::new(interface)
 }
 
+/// The VPN that the downloads go through: connected or not, each time that changes, and the address
+/// others see behind it. No window shows it.
+fn say_how_the_vpn_is(services: &Services) {
+    use crate::vpn::WayState;
+    let state = services.state.clone();
+    if state.engine.is_offline() {
+        return;
+    }
+    services.state.rt.spawn(async move {
+        let mut said = String::new();
+        loop {
+            let way = state.vpns.view(&state.engine).ways.into_iter().find(|w| w.downloads);
+            let now = match way.as_ref().map(|w| (&w.name, &w.state)) {
+                None | Some((_, WayState::Connecting | WayState::Ready)) => String::new(),
+                Some((name, WayState::On)) => format!("the torrents go through {name}"),
+                Some((name, WayState::Off)) => format!("{name} is off, the torrents wait"),
+                Some((name, WayState::Lost(why))) if why.is_empty() => format!("{name} is off, the torrents wait"),
+                Some((name, WayState::Lost(why))) => format!("{name} is not connected, the torrents wait. {why}"),
+            };
+            if now != said && !now.is_empty() {
+                tracing::info!("VPN: {now}");
+                if way.is_some_and(|w| w.state == WayState::On) {
+                    state.vpns.look(&state.engine).await;
+                    let seen = state.vpns.view(&state.engine).ways.into_iter().find(|w| w.downloads).and_then(|w| w.seen);
+                    if let Some(ip) = seen {
+                        tracing::info!("VPN: others see {ip}");
+                    }
+                }
+            }
+            said = now;
+            tokio::time::sleep(Duration::from_secs(2)).await;
+        }
+    });
+}
+
 fn say_how_air_is(services: &Services) {
     let air = services.state.engine.air_adapter();
+    if bolttorrent_core::adapter::is_of_ours(&air) {
+        // It is said of the VPN, whose torrents Air's are too.
+        return;
+    }
     let air = air.trim();
     if air.is_empty() {
         tracing::info!("Air (seeding through a VPN adapter) is off: no adapter is chosen for it");
