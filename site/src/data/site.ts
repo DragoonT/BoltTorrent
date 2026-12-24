@@ -12,8 +12,8 @@ const day = new Date(release.released + 'T00:00:00Z');
 
 export const site = {
   name: 'BoltTorrent',
-  title: 'BoltTorrent: a fast torrent client for Windows, Mac and Linux',
-  description: 'A free torrent client for Windows, Mac and Linux, written in Rust. It brings your qBittorrent list over, has a compatible Web UI and no ads, account or telemetry.',
+  title: 'BoltTorrent: a new torrent client for Windows, Mac and Linux',
+  description: 'A new torrent client for Windows, Mac and Linux, written in Rust. It takes 39 MB of memory with a hundred torrents and brings your qBittorrent list over. Free and open source, with no ads, account or telemetry.',
   repo,
   version: release.version,
   released: release.released,

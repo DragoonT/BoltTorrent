@@ -37,7 +37,7 @@ export const groups: Group[] = [
   { id: 'server', t: 'On a home server', items: [
     'Without a window on a computer that stays on, managed from a browser',
     'An image for Docker, for x86-64 and 64-bit ARM, which runs as an ordinary user',
-    'About 30 MB of memory with an empty list, 130 MB with a thousand torrents',
+    'About 30 MB of memory for the server with an empty list, 130 MB with a thousand torrents',
     'On Linux without Docker, a program and a service file for systemd',
     'The first password is in its log, and the page asks you to set your own',
   ] },
