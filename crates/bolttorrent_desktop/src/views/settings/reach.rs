@@ -38,7 +38,7 @@ fn reach(st: &NetExtrasStatus, sharing: bool) -> Reach {
 }
 
 /// The ports of "TCP 6881 → 6881", the inner and the outer one of each, once.
-fn mapped(list: &[String]) -> Vec<(u16, u16)> {
+pub(super) fn mapped(list: &[String]) -> Vec<(u16, u16)> {
     let mut out = Vec::new();
     for line in list {
         let mut ports = line.split(|c: char| !c.is_ascii_digit()).filter_map(|n| n.parse().ok());

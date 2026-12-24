@@ -109,7 +109,7 @@ pub use webui::{
     WebUiStatus,
     WebUiView,
 };
-pub use vpn::{VpnScope, VpnView, VpnWay, WayKind, WayState};
+pub use vpn::{Hides, VpnScope, VpnView, VpnWay, WayKind, WayState};
 pub use winint::Assoc;
 /// Being asked to quit by the installer, on Linux by a signal or by the end of the session.
 #[cfg(target_os = "linux")]

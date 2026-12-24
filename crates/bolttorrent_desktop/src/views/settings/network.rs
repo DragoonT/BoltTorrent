@@ -909,8 +909,10 @@ impl SettingsView {
                 .warn(vpn_warn.then_some(adapter_text))
                 .keywords("vpn adapter interface wi-fi ethernet адаптер впн")
                 .control(adapter_select)
+                // A VPN is no change to put back among others («Вернуть всё»): the torrents would go
+                // straight without a word. It is turned off on its own page.
                 .changed(
-                    current.is_some(),
+                    current.is_some() && !chosen_vpn && snap.through.is_none(),
                     cx.listener(move |this, _, _, cx| this.set_adapter(None, current.clone(), cx)),
                 );
         // The port: the same row as Air's (a box and «Задать»).

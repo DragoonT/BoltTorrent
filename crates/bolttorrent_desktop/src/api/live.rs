@@ -795,6 +795,17 @@ impl Backend for LiveBackend {
         self.call(async move |s| s.leave_vpn().await)
     }
 
+    fn undo_vpn(&self) -> Call<()> {
+        self.call(async move |s| s.undo_vpn().await)
+    }
+
+    fn give_up_vpn(&self) -> Call<()> {
+        self.call(async move |s| {
+            s.give_up_vpn();
+            Ok(())
+        })
+    }
+
     fn rename_vpn(&self, way: String, name: String) -> Call<()> {
         self.call(async move |s| s.rename_vpn(&way, &name))
     }

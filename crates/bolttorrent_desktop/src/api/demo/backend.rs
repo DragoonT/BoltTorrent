@@ -1115,12 +1115,27 @@ impl Backend for DemoBackend {
     }
 
     fn use_vpn(&self, way: String, scope: VpnScope) -> Call<()> {
+        drop(self.now::<()>(|s| {
+            s.vpn.given_up = false;
+            Ok(())
+        }));
         self.later(900, move |s| vpn::take(s, &way, scope))
     }
 
     fn leave_vpn(&self) -> Call<()> {
         self.now(|s| {
             vpn::leave(s);
+            Ok(())
+        })
+    }
+
+    fn undo_vpn(&self) -> Call<()> {
+        self.now(vpn::undo)
+    }
+
+    fn give_up_vpn(&self) -> Call<()> {
+        self.now(|s| {
+            s.vpn.given_up = true;
             Ok(())
         })
     }

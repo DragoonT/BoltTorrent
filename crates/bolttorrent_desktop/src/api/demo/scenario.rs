@@ -76,6 +76,10 @@ pub enum Scenario {
     VpnOn,
     /// The same, and the VPN they went through is gone.
     VpnLost,
+    /// The same, and it is in no list any more.
+    VpnGone,
+    /// The torrents go through a program's proxy, and a rule of the program lets them past its VPN.
+    VpnPast,
 }
 
 /// What the demo address of the React window chose for the engine itself.
@@ -134,16 +138,21 @@ impl Scenario {
             "vpns" => Some(Scenario::Vpns),
             "vpnon" => Some(Scenario::VpnOn),
             "vpnlost" => Some(Scenario::VpnLost),
+            "vpngone" => Some(Scenario::VpnGone),
+            "vpnpast" => Some(Scenario::VpnPast),
             _ => None,
         }
     }
 
     /// As most people have it: the regular network, no Air.
     pub(super) fn plain(self) -> bool {
-        matches!(
-            self,
-            Scenario::Plain | Scenario::Unreached | Scenario::Vpns | Scenario::VpnOn | Scenario::VpnLost
-        )
+        matches!(self, Scenario::Plain | Scenario::Unreached) || self.vpns()
+    }
+
+    /// A computer with VPNs (`api::demo::vpn`).
+    pub(super) fn vpns(self) -> bool {
+        use Scenario::{VpnGone, VpnLost, VpnOn, VpnPast, Vpns};
+        matches!(self, Vpns | VpnOn | VpnLost | VpnGone | VpnPast)
     }
 
     /// No torrents and no history yet.

@@ -167,6 +167,9 @@ pub const HELP: &str = "bolttorrent: BoltTorrent's window on GPUI + GPUI Kit
              stops           one torrent stopped by each cause (issue #39)
              slow            one download held back by each cause («Почему медленно?»)
              chosen          chosen files of a download checked, each with another result
+             vpns, vpnon, vpnlost, vpngone, vpnpast   a computer with VPNs (Settings, VPN): none is
+                             used; one is; it is gone; it was removed; its program lets torrents
+                             past it
   --reach none               nobody has reached Air yet
   --update <state>           how it stands with a new version of BoltTorrent: idle, fresh, checking,
                              found, downloading, ready, installing, updated; plain (ready, no pictures

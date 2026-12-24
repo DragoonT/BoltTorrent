@@ -18,7 +18,11 @@ items into the signed update file. -->
 - BoltTorrent connects WireGuard and AmneziaWG files by itself. Add the `.conf` file from your account at Proton, Mullvad,
   Surfshark, AirVPN and others, or drop it on the window. No other program, no driver and no administrator is needed, and the rest of your
   computer stays outside the VPN.
-- The page shows the way your torrents take, the address other people see and how fast the VPN answers.
+- The page shows the way your torrents take, the address other people see and how fast the VPN answers. It compares that address with your
+  usual one and warns you if the VPN does not hide it.
+- Programs like v2rayN can have a rule that lets torrents past the VPN. BoltTorrent learns it from the peers and tells you.
+- Turning the VPN off asks first when your usual address would be seen. “Undo” goes back to the VPN you had a moment before, and brings
+  back one you removed.
 - When the VPN is gone, the torrents wait and go on by themselves when it is back. Nothing goes around it. The title, the list of
   what to mend, each torrent and a notification name the VPN they wait for.
 - A VPN that gives a port when it is asked, as Proton does, is asked for it, and BoltTorrent listens there.

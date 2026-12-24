@@ -7,7 +7,7 @@ is gone. Which protocol it speaks does not matter. This page is there from versi
 
 [Your torrents through your VPN](#your-torrents-through-your-vpn) · [What it finds](#what-it-finds) ·
 [A WireGuard or AmneziaWG file](#a-wireguard-or-amneziawg-file) · [Another proxy](#another-proxy) ·
-[When it is gone](#when-it-is-gone) · [The port for incoming peers](#the-port-for-incoming-peers) ·
+[When it is gone](#when-it-is-gone) · [Programs that let torrents past](#programs-that-let-torrents-past) · [The port for incoming peers](#the-port-for-incoming-peers) ·
 [What goes through it](#what-goes-through-it) · [On a server](#on-a-server)
 
 And for people who publish torrents of their own, [seeding only through a VPN](#seeding-only-through-a-vpn), beside downloads that go as usual.
@@ -18,7 +18,12 @@ And for people who publish torrents of their own, [seeding only through a VPN](#
 2. Open **Settings → VPN**. It is in the list. Press **Use**.
 
 BoltTorrent first looks whether anything comes through it. If nothing does, it says so and changes nothing. Once it is used, the top of the
-page shows the way your torrents take and the address other people see. **Turn off** puts back what was chosen before.
+page shows the way your torrents take and the address other people see. It asks for your usual address too and compares them: if they are the
+same, the VPN hides nothing, and the page says that.
+
+**Turn off** puts back what was chosen before. If that means that your torrents go straight, it asks first, for other people see your usual
+address at once. To change the VPN there is no need to turn the first one off. **Undo** goes back one step: to the VPN you had a moment
+before.
 
 If everything on your computer goes through the VPN anyway, your torrents do too, and the page says that. Pressing **Use** still
 changes something: without it they go straight as soon as the VPN drops, with it they wait.
@@ -61,6 +66,15 @@ proxy carries UDP; the page says when it does not.
 There is no switch for this, it is always on. Everything your torrents send belongs to the VPN: the adapter, the tunnel or the proxy. When
 it is gone they have no other way out. The window names the VPN they wait for, in the title and beside each torrent, a notification tells you when the
 window is hidden, and they go on by themselves when it is back.
+
+## Programs that let torrents past
+
+v2rayN, Hiddify, Clash and programs like them follow rules of their own, and one of the rules can be “BitTorrent direct”: some ready sets of rules
+for v2rayN begin with it. Then the program takes your torrents and sends them past its VPN, and BoltTorrent, on this side of the proxy, cannot see it
+or stop it. Turn such a rule off in the routing of the program.
+
+BoltTorrent notices it by the peers, who tell which address they see. When several of them name your usual one, the page, the title of the window
+and the list of what to mend say so. By then those peers have seen it, so look at the rules first. An adapter or a file has no such rules.
 
 ## The port for incoming peers
 

@@ -418,6 +418,8 @@ impl SettingsView {
         }
         // Network, Privacy and Access: the adapters, the extras, I2P and the Web UI.
         self.load_net_for_search(cx);
+        // VPN: its block on top stands there at once when the page opens.
+        self.load_vpns(cx);
         // Notifications and RSS (`alerts.json`, the RSS options); Search's plugins and
         // Python (its indexers need the window for their boxes: they are found once the page
         // has read them).

@@ -18,12 +18,15 @@ use std::{
     collections::{HashMap, HashSet},
     net::IpAddr,
     path::{Path, PathBuf},
-    sync::Arc,
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
     time::{Duration, Instant},
 };
 
 use anyhow::{Context, Result, bail, ensure};
-use bolttorrent_core::{AdapterRow, Config, Engine, adapter::is_of_ours};
+use bolttorrent_core::{AdapterRow, Config, Engine, Kind, adapter::is_of_ours};
 use bolttorrent_vpn::{
     Conf,
     socks::{self, Address, Proxy},
@@ -47,6 +50,12 @@ const PATIENCE: Duration = Duration::from_secs(if cfg!(test) { 10 } else { 15 })
 const IDLE: Duration = Duration::from_secs(5);
 /// How long the address that others see is taken for the same.
 const SEEN: Duration = Duration::from_secs(60);
+/// The same of the usual address while nobody looks at the page: it is asked again after that.
+const USUAL: Duration = Duration::from_secs(600);
+/// How many peers have to see the usual address before it is believed: one can say anything.
+const WITNESSES: usize = 2;
+/// How long the last change can be taken back. The window offers it for a few seconds.
+const BACK: Duration = Duration::from_secs(60);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "lowercase")]
@@ -71,6 +80,23 @@ pub enum WayState {
     Connecting,
     /// Something goes through it, and it does not answer. Why, in English; empty: not known.
     Lost(String),
+    /// Something is to go through it, and it is in no list any more: it has no name and no key.
+    Gone,
+}
+
+/// What others see behind a way, beside the usual address of this computer.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Hides {
+    /// One of the two addresses is not known, or everything on this computer goes through a VPN.
+    #[default]
+    Unknown,
+    Yes,
+    /// The other end has the very same address.
+    No,
+    /// The VPN has another address, and still peers see the usual one: its program has a rule that lets
+    /// torrents past it.
+    Past,
 }
 
 /// One way out, as it is now.
@@ -95,6 +121,9 @@ pub struct VpnWay {
     pub port: Option<u16>,
     /// The address others see behind it.
     pub seen: Option<IpAddr>,
+    /// It was asked for: without `seen`, nobody could say it.
+    pub asked: bool,
+    pub hides: Hides,
 }
 
 impl VpnWay {
@@ -118,6 +147,8 @@ pub struct VpnView {
     /// It can be turned off here. Not where Air alone has an adapter that was given to it by hand: its
     /// torrents would have nowhere to go.
     pub can_leave: bool,
+    /// Turned off, the downloads go straight at once, and others see the usual address.
+    pub exposes: bool,
 }
 
 /// What is to go through the VPN.
@@ -182,6 +213,13 @@ struct Kept {
     disguised: bool,
     /// `dpapi::protect` of the file, or of a proxy's name and password as JSON. Empty: a proxy without one.
     sealed: String,
+}
+
+/// What the last change can be taken back to. Never written anywhere: it can hold the key of a VPN that was removed.
+enum Was {
+    Chosen { chosen: Chosen, before: Option<(Chosen, Chosen)>, now: Chosen },
+    /// Where it stood in the list.
+    Removed(usize, Kept),
 }
 
 impl std::fmt::Debug for Kept {
@@ -330,6 +368,8 @@ struct Look {
     there: HashSet<String>,
     /// By the way (empty: the system's own), when it was asked, and what was seen.
     seen: HashMap<String, (Instant, Option<IpAddr>)>,
+    /// The adapter that everything on this computer went through when its address was asked.
+    route: Option<String>,
     looked: bool,
 }
 
@@ -344,6 +384,9 @@ pub struct Vpns {
     look: Mutex<Look>,
     /// One change at a time.
     turn: tokio::sync::Mutex<()>,
+    last: Mutex<Option<(Instant, Was)>>,
+    /// The program of the VPN in use lets the downloads past it (`Hides::Past`).
+    past: AtomicBool,
 }
 
 /// Names of those that join computers into a network of their own, and of the system's own business: they
@@ -423,6 +466,8 @@ impl Vpns {
             live: Mutex::default(),
             look: Mutex::default(),
             turn: tokio::sync::Mutex::default(),
+            last: Mutex::default(),
+            past: AtomicBool::default(),
         }
     }
 
@@ -488,10 +533,16 @@ impl Vpns {
         self.all().into_iter().map(|k| (k.name.clone(), k.system_name())).collect()
     }
 
+    /// Peers see the usual address of this computer though the downloads go through a VPN.
+    pub fn lets_past(&self) -> bool {
+        self.past.load(Ordering::Relaxed)
+    }
+
     /// Starts what is chosen in the engine and does not run, ends what nobody has gone through for a
     /// while, and makes a way known anew when its port is another. On a runtime.
     fn keep(&self, engine: &Engine) {
         let chosen = Chosen::now(engine);
+        self.last.lock().take_if(|(at, _)| at.elapsed() > BACK);
         if let Some(name) = chosen.downloads.as_deref().filter(|n| !is_of_ours(n)) {
             self.is_vpn(name, &engine.adapters().unwrap_or_default());
         }
@@ -558,6 +609,21 @@ impl Vpns {
         let is = |chosen: &Option<String>, name: &str| chosen.as_deref().is_some_and(|c| c.trim().eq_ignore_ascii_case(name));
         let look = self.look.lock();
         let seen = |id: &str| look.seen.get(id).and_then(|(_, ip)| *ip);
+        let system = adapters.iter().find(|a| a.default_route && a.vpn && !no_way_out(a));
+        let usual = match &plain {
+            Some(name) => seen(name),
+            None => seen("").filter(|_| system.is_none()),
+        };
+        let hides = |id: &str, d: bool, a: bool| {
+            let Some(usual) = usual.filter(|_| d || a) else { return Hides::Unknown };
+            let told = |kind| engine.peers_that_see(kind, usual) >= WITNESSES;
+            match seen(id) {
+                Some(ip) if ip == usual => Hides::No,
+                _ if d && told(Kind::Intake) || a && told(Kind::Air) => Hides::Past,
+                Some(ip) if ip.is_ipv4() == usual.is_ipv4() => Hides::Yes,
+                _ => Hides::Unknown,
+            }
+        };
 
         let mut ways = Vec::new();
         {
@@ -580,6 +646,8 @@ impl Vpns {
                 };
                 ways.push(VpnWay {
                     seen: seen(&id),
+                    asked: look.seen.contains_key(&id),
+                    hides: hides(&id, d, a),
                     id,
                     kind: match kept.kind {
                         KeptKind::Proxy => WayKind::Proxy,
@@ -618,6 +686,8 @@ impl Vpns {
             udp: Some(true),
             port: None,
             seen: seen(&a.name),
+            asked: look.seen.contains_key(&a.name),
+            hides: hides(&a.name, d, on_air),
         };
         for a in &adapters {
             let (d, on_air) = (is(&downloads, &a.name), is(&air, &a.name) || air.is_some() && a.air);
@@ -650,7 +720,7 @@ impl Vpns {
             let mut way = adapter(&row, d, on_air);
             if ours {
                 (way.name, way.place) = (String::new(), String::new());
-                way.state = WayState::Lost("This VPN was removed".to_owned());
+                way.state = WayState::Gone;
             }
             ways.push(way);
         }
@@ -671,17 +741,23 @@ impl Vpns {
                     udp: None,
                     port: None,
                     seen: None,
+                    asked: false,
+                    hides: Hides::Unknown,
                 });
             }
         }
         ways.sort_by_key(|w| (!w.used(), w.state == WayState::Off));
-        let system = adapters.iter().find(|a| a.default_route && a.vpn && !no_way_out(a));
         let now = Chosen::now(engine);
         let ours = matches!(&self.saved.lock().before, Some((_, with)) if *with == now);
+        let straight = match self.without(&now).downloads {
+            None => system.is_none(),
+            Some(name) => ordinary(&name),
+        };
         VpnView {
             can_leave: downloads.is_some() || ours,
+            exposes: straight && downloads.is_some() && snap.settings.intake_proxy.is_none(),
             system: system.filter(|_| downloads.is_none() && plain.is_none()).map(product),
-            direct: seen(plain.as_deref().unwrap_or("")),
+            direct: seen(plain.as_deref().unwrap_or("")).filter(|_| downloads.is_none()),
             plain,
             looked: look.looked,
             ways,
@@ -708,16 +784,28 @@ impl Vpns {
         let VpnView { ways, plain, .. } = self.view(engine);
         let mut ask: Vec<String> =
             ways.iter().filter(|w| w.used() && w.state == WayState::On).map(|w| w.id.clone()).collect();
-        if !ways.iter().any(|w| w.downloads) {
-            ask.push(plain.unwrap_or_default());
-        }
+        // The usual address too: what a VPN shows is compared with it.
+        ask.push(plain.unwrap_or_default());
+        self.ask(engine, ask, SEEN).await;
+    }
+
+    /// Asks what address others see behind each of `ways` (empty: as everything on this computer goes), unless it
+    /// was asked less than `fresh` ago. The others are forgotten.
+    async fn ask(&self, engine: &Engine, mut ways: Vec<String>, fresh: Duration) {
+        let route = engine.adapters().ok().and_then(|all| all.into_iter().find(|a| a.default_route)).map(|a| a.name);
         {
             // One that was off can have come back as another.
             let mut look = self.look.lock();
-            look.seen.retain(|id, _| ask.contains(id));
-            ask.retain(|id| look.seen.get(id).is_none_or(|(at, ip)| at.elapsed() > SEEN || ip.is_none()));
+            if look.route != route {
+                look.seen.remove("");
+                look.route = route;
+            }
+            look.seen.retain(|id, _| ways.contains(id));
+            // Nobody said it: asked again sooner.
+            let old = |(at, ip): &(Instant, Option<IpAddr>)| at.elapsed() > if ip.is_some() { fresh } else { fresh / 10 };
+            ways.retain(|id| look.seen.get(id).is_none_or(old));
         }
-        let asked = ask.into_iter().map(|id| async move {
+        let asked = ways.into_iter().map(|id| async move {
             let device = if id.is_empty() { None } else { Some(BindDevice::new_from_name(&id).ok()?) };
             Some((id, bolttorrent_vpn::seen_address(device.as_ref()).await))
         });
@@ -726,6 +814,33 @@ impl Vpns {
         for (id, ip) in seen.into_iter().flatten() {
             look.seen.insert(id, (Instant::now(), ip));
         }
+        drop(look);
+        self.note_past(engine);
+    }
+
+    fn note_past(&self, engine: &Engine) {
+        let past = self.view(engine).ways.iter().any(|w| w.downloads && w.hides == Hides::Past);
+        if !self.past.swap(past, Ordering::Relaxed) && past {
+            tracing::warn!("Peers see this computer's usual address: the VPN's program lets torrents past the VPN");
+        }
+    }
+
+    /// While the torrents go through a program's proxy, also with nobody looking at the page: its program can have a
+    /// rule for torrents that lets them past the VPN, and only peers tell that.
+    async fn watch(&self, engine: &Engine) {
+        let now = Chosen::now(engine);
+        let proxy = |way: &Option<String>| {
+            let id = way.as_deref().and_then(|w| w.strip_prefix(VIRTUAL));
+            id.is_some_and(|id| self.saved.lock().ways.iter().any(|k| k.id == id && k.kind == KeptKind::Proxy))
+        };
+        if !proxy(&now.downloads) && !proxy(&now.air) {
+            self.past.store(false, Ordering::Relaxed);
+            return;
+        }
+        let VpnView { ways, plain, .. } = self.view(engine);
+        let mut ask: Vec<String> = ways.into_iter().filter(|w| w.used()).map(|w| w.id).collect();
+        ask.push(plain.unwrap_or_default());
+        self.ask(engine, ask, USUAL).await;
     }
 
     /// A name nobody in the list has.
@@ -817,10 +932,56 @@ impl Vpns {
             ![&chosen.downloads, &chosen.air].into_iter().flatten().any(|c| c == way),
             "Torrents go through this VPN: turn it off first"
         );
-        let id = way.strip_prefix(VIRTUAL).unwrap_or_default();
-        self.change(|s| s.ways.retain(|w| w.id != id))?;
-        self.live.lock().running.remove(id);
+        if let Some(was) = self.forget(way)? {
+            *self.last.lock() = Some((Instant::now(), was));
+        }
         Ok(())
+    }
+
+    fn forget(&self, way: &str) -> Result<Option<Was>> {
+        let id = way.strip_prefix(VIRTUAL).unwrap_or_default();
+        let was = self.change(|s| {
+            let at = s.ways.iter().position(|w| w.id == id)?;
+            Some(Was::Removed(at, s.ways.remove(at)))
+        })?;
+        self.live.lock().running.remove(id);
+        Ok(was)
+    }
+
+    /// Takes the last change back, whichever it was: another VPN, another choice of what goes through it, the VPN
+    /// turned off, one removed. All is as it was a moment before, not as it was before there was any VPN; and
+    /// nobody has to answer first, for the torrents wait for the one they had.
+    pub async fn undo(&self, engine: &Engine) -> Result<()> {
+        let _turn = self.turn.lock().await;
+        let last = self.last.lock().take().filter(|(at, _)| at.elapsed() < BACK);
+        match last.context("There is nothing to take back any more")?.1 {
+            Was::Removed(at, kept) => self.change(|s| {
+                if !s.ways.iter().any(|w| w.id == kept.id) {
+                    s.ways.insert(at.min(s.ways.len()), kept);
+                }
+            }),
+            Was::Chosen { chosen, before, now } => {
+                ensure!(Chosen::now(engine) == now, "Something else was chosen since");
+                self.put(engine, &chosen, before).await
+            }
+        }
+    }
+
+    /// Chooses in the engine, all or nothing.
+    async fn put(&self, engine: &Engine, next: &Chosen, before: Option<(Chosen, Chosen)>) -> Result<()> {
+        let now = Chosen::now(engine);
+        if let Err(e) = next.put(engine).await {
+            let _ = now.put(engine).await;
+            return Err(e);
+        }
+        self.past.store(false, Ordering::Relaxed);
+        self.keep(engine);
+        self.change(|s| s.before = before)
+    }
+
+    /// Gives up the way that is being tried: `take` fails, and everything is as it was.
+    pub fn give_up(&self) {
+        self.live.lock().tried = None;
     }
 
     /// Lets the torrents through a way: first it has to answer. If it does not, everything stays as it was.
@@ -836,7 +997,7 @@ impl Vpns {
         let r = self.enter(engine, &way, scope).await;
         if r.is_err() {
             // It was not kept before: nobody asked for a line that does not work.
-            let _ = self.remove(engine, &way);
+            let _ = self.forget(&way);
         }
         r
     }
@@ -850,7 +1011,8 @@ impl Vpns {
             ensure!(there, "This VPN is off: turn it on in its program first");
         }
         let now = Chosen::now(engine);
-        let before = match &self.saved.lock().before {
+        let had = self.saved.lock().before.clone();
+        let before = match &had {
             Some((before, with)) if *with == now => before.clone(),
             _ => now.clone(),
         };
@@ -865,14 +1027,11 @@ impl Vpns {
                 VpnScope::All | VpnScope::Seeding => Some(way.to_owned()),
             },
         };
-        if let Err(e) = next.put(engine).await {
-            let _ = now.put(engine).await;
-            return Err(e);
-        }
+        self.put(engine, &next, had.clone()).await?;
         // What the engine calls it: config.toml's own adapter is kept as no choice.
         let next = Chosen::now(engine);
-        self.change(|s| s.before = Some((before, next)))?;
-        Ok(())
+        *self.last.lock() = Some((Instant::now(), Was::Chosen { chosen: now, before: had, now: next.clone() }));
+        self.change(|s| s.before = Some((before, next)))
     }
 
     async fn wait_up(&self, engine: &Engine, id: &str) -> Result<()> {
@@ -883,6 +1042,7 @@ impl Vpns {
             self.keep(engine);
             {
                 let live = self.live.lock();
+                ensure!(live.tried.as_deref() == Some(id), "Connecting was cancelled");
                 if let Some(why) = live.broken.get(id) {
                     bail!("{why}");
                 }
@@ -907,13 +1067,19 @@ impl Vpns {
     /// computer does, and Air, which goes nowhere without an adapter, waits.
     pub async fn leave(&self, engine: &Engine) -> Result<()> {
         let _turn = self.turn.lock().await;
-        let now = Chosen::now(engine);
-        let next = match self.saved.lock().before.clone() {
-            Some((before, with)) if with == now => before,
+        let (now, had) = (Chosen::now(engine), self.saved.lock().before.clone());
+        self.put(engine, &self.without(&now), None).await?;
+        let was = Was::Chosen { chosen: now, before: had, now: Chosen::now(engine) };
+        *self.last.lock() = Some((Instant::now(), was));
+        Ok(())
+    }
+
+    /// What is chosen once the VPN is turned off.
+    fn without(&self, now: &Chosen) -> Chosen {
+        match self.saved.lock().before.clone() {
+            Some((before, with)) if with == *now => before,
             _ => Chosen { downloads: None, air: now.air.clone().filter(|a| now.downloads.as_ref().is_some_and(|d| d != a)) },
-        };
-        next.put(engine).await?;
-        self.change(|s| s.before = None)
+        }
     }
 }
 
@@ -945,6 +1111,13 @@ pub fn start(state: &Arc<AppState>) {
         loop {
             st.vpns.keep(&st.engine);
             tokio::time::sleep(Duration::from_secs(1)).await;
+        }
+    });
+    let st = state.clone();
+    state.rt.spawn(async move {
+        loop {
+            tokio::time::sleep(Duration::from_secs(10)).await;
+            st.vpns.watch(&st.engine).await;
         }
     });
 }

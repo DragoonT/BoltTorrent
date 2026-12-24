@@ -209,6 +209,22 @@ fn session(f: &Facts, net: Kind, out: &mut Vec<Fix>) {
                     hash: None,
                     acts: vec![act(L("Open VPN", "Открыть VPN"), "shield-check", Tone::Main, Act::VpnSettings)],
                 });
+            } else if let Some(name) = f.snap.through.as_deref().filter(|_| f.snap.goes_past) {
+                out.push(Fix {
+                    key: "vpn-past".into(),
+                    mute: "vpn-past".into(),
+                    net,
+                    red: true,
+                    icon: "triangle-alert",
+                    title: Lf!("{name} lets torrents past the VPN", "{name} пускает торренты мимо VPN"),
+                    text: Lf!(
+                        "Peers see your usual address. Find the rule about torrents (BitTorrent) in the routing of {name} and turn it off",
+                        "Пиры видят ваш обычный адрес. Найдите в\u{a0}маршрутизации {name} правило про торренты (BitTorrent) и\u{a0}выключите его",
+                    ),
+                    when: None,
+                    hash: None,
+                    acts: vec![act(L("Open VPN", "Открыть VPN"), "shield-check", Tone::Main, Act::VpnSettings)],
+                });
             } else if let IntakeLink::Error { reason } = &f.snap.intake_link {
                 let why = reason
                     .strip_prefix("Could not start the download session: ")

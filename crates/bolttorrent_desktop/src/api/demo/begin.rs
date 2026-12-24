@@ -476,6 +476,8 @@ impl State {
             | Scenario::Vpns
             | Scenario::VpnOn
             | Scenario::VpnLost
+            | Scenario::VpnGone
+            | Scenario::VpnPast
             | Scenario::Waking
             | Scenario::Slow => {
                 self.link = Link::Waiting {
@@ -779,10 +781,7 @@ impl State {
         if scenario == Scenario::Lost {
             ev(self, 95, EventKind::AdapterLost, NO_ADAPTER, None);
         }
-        if matches!(
-            scenario,
-            Scenario::Plain | Scenario::Unreached | Scenario::Waking | Scenario::Slow | Scenario::Vpns | Scenario::VpnOn | Scenario::VpnLost
-        ) {
+        if scenario.plain() || matches!(scenario, Scenario::Waking | Scenario::Slow) {
             self.log.retain(|e| e.scope != Some(Kind::Air));
         }
         if scenario == Scenario::Miles {

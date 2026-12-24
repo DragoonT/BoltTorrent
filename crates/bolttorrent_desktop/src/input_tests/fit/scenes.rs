@@ -26,7 +26,7 @@ const OPENS: [&str; 9] = ["open", "section", "tab", "pick", "mode", "rss", "q", 
 /// What no command line opens, only a press in a scene (`Glass::press_all`): a question over the
 /// files of a torrent, a dialog of the remote page. The presses go one after another: a name of
 /// `debug_selector`, or `=` and the English words (or the name) on screen; `^` is the right button.
-const PRESSED: [&str; 43] = [
+const PRESSED: [&str; 56] = [
     "mode=intake&scenario=chosen&press=^=MIT 18.06 Linear Algebra+=More+=Mark as complete…",
     "mode=intake&scenario=chosen&open=details&pick=1080p&tab=2&press=^ft-line-1+file-menu-cut",
     "open=stats&press=stats-by-1",
@@ -70,6 +70,20 @@ const PRESSED: [&str; 43] = [
     "mode=intake&open=plugins&press=src-m-0",
     "open=settings&section=connections&press==Rarest downloads first",
     "open=settings&section=advanced&press==Read ahead",
+    // The VPN page in each of its states (issue #75), and what the window says of them.
+    "open=settings&section=vpn&scenario=vpns",
+    "open=settings&section=vpn&scenario=vpns&press=set-vpn-use-0",
+    "open=settings&section=vpn&scenario=vpnon",
+    "open=settings&section=vpn&scenario=vpnon&press=set-vpn-off",
+    "open=settings&section=vpn&scenario=vpnon&press=set-vpn-name-0",
+    "open=settings&section=vpn&scenario=vpnlost",
+    "open=settings&section=vpn&scenario=vpngone",
+    "open=settings&section=vpn&scenario=vpnpast",
+    "open=settings&section=vpn&scenario=plain",
+    "mode=intake&scenario=vpnon",
+    "mode=intake&scenario=vpnlost",
+    "mode=intake&scenario=vpngone",
+    "mode=intake&scenario=vpnpast",
 ];
 
 /// A scene: the window's command line, as in the table.
