@@ -76,6 +76,11 @@ h1 .hl.lit::before, h2 .hl.lit::before, .js-off :is(h1, h2) .hl::before { transf
 .btn:focus-visible { border-radius: var(--rr); }
 .more { font-weight: 500; text-decoration: underline; text-decoration-thickness: 1px; }
 .more:hover, .text a:hover { text-decoration-thickness: 3px; }
+/* A line draws itself under what is pointed at */
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  :is(.more, .foot-out li a, .facts a, .and a, .last-top a, .files ul a) { background: linear-gradient(currentColor, currentColor) 0 calc(100% - .02em) / 0 .14em no-repeat; transition: background-size .24s var(--snap); }
+  :is(.more, .foot-out li a, .facts a, .and a, .last-top a, .files ul a):hover { text-decoration-thickness: 1px; background-size: 100% .14em; }
+}
 
 /* A pair of positions, one of them taken: a track with a lifted thumb, like the tabs of the program */
 .pair { position: relative; display: inline-grid; grid-auto-flow: column; grid-auto-columns: minmax(6rem, 1fr); gap: 2px; padding: 3px; border: 0; border-radius: var(--r2); background: var(--tint); min-width: 0; }
@@ -118,7 +123,8 @@ code { font: 400 .92em/1.45 ui-monospace, "Cascadia Mono", Consolas, Menlo, mono
 .head { position: sticky; top: 0; z-index: 30; height: var(--head); background: var(--paper); border-bottom: 1px solid var(--line); view-transition-name: head; }
 .head-in { display: flex; align-items: center; gap: 1rem; height: 100%; padding-inline: calc(var(--m) + var(--pad)) var(--m); }
 .head-logo { display: block; padding: .5rem 0; border-radius: var(--r1); }
-.head-logo svg { width: 8.1rem; height: auto; fill: var(--ink); }
+.head-logo svg { width: 8.1rem; height: auto; fill: var(--ink); overflow: visible; }
+@media (hover: hover) and (prefers-reduced-motion: no-preference) { .head-logo:hover .bolt { animation: bolt .52s; } } @keyframes bolt { 45% { transform: translateY(-22px) rotate(-7deg); animation-timing-function: cubic-bezier(.7, 0, 1, .6); } 72% { transform: translateY(3px); } } .head-logo .bolt { transform-box: fill-box; transform-origin: 50% 60%; }
 .head nav { display: flex; gap: 2px; margin-left: .75rem; padding: 3px; border-radius: .875rem; background: var(--card); box-shadow: inset 0 0 0 1px var(--line); }
 .head nav a { position: relative; padding: .375rem .8125rem .4375rem; border-radius: .6875rem; font-size: 1rem; line-height: 1.375rem; font-weight: 500; color: var(--grey); text-decoration: none; white-space: nowrap; transition: color .14s; }
 .head nav a:hover { color: var(--ink); }
