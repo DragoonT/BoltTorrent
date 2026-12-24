@@ -305,13 +305,29 @@
 .app.live button { cursor: pointer; }
 .app.live button:disabled { cursor: default; }
 
-/* What a window that answers opens (doors.ts): a dialog over it, or a whole other window */
-.a-layer { position: absolute; inset: 0; z-index: 5; } .a-layer.whole { display: flex; flex-direction: column; background: var(--bg); }
+/* What a window that answers opens (doors.ts): a dialog over it, or a whole other window. The smoke under a dialog is a part of its own, so it stays when one dialog takes the place of another */
+.a-layer { position: absolute; inset: 0; z-index: 7; outline: none; } .a-layer.whole { z-index: 5; display: flex; flex-direction: column; background: var(--bg); } .a-layer.goes { pointer-events: none; } .a-layer.whole { will-change: clip-path, opacity; } .a-layer.unseen { opacity: .001; }
+.a-veil { position: absolute; inset: 0; z-index: 6; background: var(--smoke); pointer-events: none; } .a-layer > :is(.a-over, .sg-over) { background: none; } .a-layer > .a-over > * { z-index: 1; } .a-layer :is(.a-rim, .a-dark) { position: absolute; z-index: 0; border-radius: 14px; } .a-layer .a-rim { background: color-mix(in srgb, var(--text) 14%, var(--surface)); } .a-layer .a-dark { box-shadow: var(--shadow); } .a-layer > :has(> .a-dark) > :is(.a-dialog, .pa-box, .sg-card) { box-shadow: none; }
+/* Something laid over what stood in its place (lay): the one before is still whole underneath, so each of them has a ground of its own */
+.app .was { position: absolute; z-index: -1; margin: 0; pointer-events: none; } .app.live :is(.a-details, .c-pane), .a-layer .sg-card { isolation: isolate; } .app.live .c-pane { background: var(--bg); } .app.live .c-pane:not(.was) { position: relative; } .app.live .c-pane > :nth-child(2) { background: var(--bg); } .app.live .a-details > .body { background: var(--bg-2); } .a-layer .sg-pane { background: var(--surface); }
+/* The dialog on its way into its line: a plate that closes, its rim, and its shadow that stays behind */
+.a-fold { position: absolute; inset: 0; z-index: 8; pointer-events: none; } .a-fold > :not(.a-fold-dark) { position: absolute; inset: 0; will-change: clip-path; } .a-fold-rim { background: color-mix(in srgb, var(--text) 14%, var(--surface)); } .a-fold-dark { position: absolute; border-radius: 14px; box-shadow: var(--shadow); }
+.a-fold .a-dialog { position: absolute; max-height: none; border-color: transparent; background: none; box-shadow: none; transform-origin: 0 0; will-change: transform; }
+/* Figures that turn (live.ts, rise), and the columns that get lower beside a new peak */
+.app .od { display: inline-flex; justify-content: center; position: relative; clip-path: inset(0 -.06em); white-space: pre; } .app .od > * { flex: none; } .app .od-b { position: absolute; top: 0; } .app .od:not(.od-line) .od-b { left: 50%; translate: -50% 0; } .app .od-line { justify-content: flex-start; clip-path: inset(0 -99rem 0 0); } .app .od-line .od-b { left: 0; }
+.a-row .v.turns { display: block; text-align: right; } .a-row .v.turns .od-line { justify-content: flex-end; clip-path: inset(0 0 0 -99rem); } .a-row .v.turns .od-line .od-b { left: auto; right: 0; } @media (prefers-reduced-motion: no-preference) { .climbs .speed .a-columns path { transition: d .18s linear; } }
 .app.live :is([data-open], [data-do]) { cursor: pointer; }
 .a-tool[data-open]:hover, .a-seg > [data-open]:hover { background: var(--raise-2); color: var(--text); } .a-quiet[data-open]:hover { border-radius: 14px; background: var(--raise-2); color: var(--text); } .a-tab[data-open]:hover, .a-tab[data-do]:hover { color: var(--text); } .a-commands[data-open]:hover { border-color: var(--line-2); color: var(--text-2); }
 .a-add[data-open]:hover, .c-add[data-open]:hover, .a-dbtn.main[data-do]:hover { background: color-mix(in srgb, var(--k), #fff 22%); } .c-tool[data-open]:hover { background: var(--raise-2); } .a-dbtn[data-do]:not(.main):hover, .a-dialog .dh > i[data-do]:hover, .acts > [data-do]:hover { background: var(--raise-3); border-radius: 6px; color: var(--text); } .gt-files > [data-do]:hover { background: var(--raise); } .gt-head > [data-do]:hover { color: var(--text); }
-@media (prefers-reduced-motion: no-preference) { .a-layer .a-over { animation: a-smoke .14s ease-out; } .a-layer :is(.a-dialog, .pa-box) { animation: a-comes .2s cubic-bezier(.2, .9, .3, 1); } }
-@keyframes a-smoke { from { background-color: transparent; } } @keyframes a-comes { from { opacity: 0; transform: translateY(8px) scale(.975); } }
+.a-details .tabs > button:hover { color: var(--text); }
+
+/* What Settings can do to the window (views/settings.live.ts). Every corner of the program is its radius in the design times one number, and never under 2 px (theme/sizes.rs, rounded); --f is that number */
+.app[data-density="compact"] button.a-row { height: 44px; } .app[data-density="roomy"] button.a-row { height: 60px; } .app[data-density] .a-row.on::before { top: calc(50% - 14px); } .app[data-density="compact"] button.c-row { height: 29px; } .app[data-density="roomy"] button.c-row { height: 39px; }
+.app:is([data-corners="soft"], [data-corners="square"]) {
+  :is(.a-details) { border-radius: max(2px, 18px * var(--f)); } :is(.a-tile, .a-list) { border-radius: max(2px, 16px * var(--f)); } :is(.a-dialog, .pa-box, .sg-card) { border-radius: max(2px, 14px * var(--f)); } :is(.a-chip) { border-radius: max(2px, 13px * var(--f)); } :is(.sg-rows, .sg-look, .sts-card, .rq-panel, .tb-card) { border-radius: max(2px, 12px * var(--f)); }
+  :is(.a-tabs) { border-radius: max(2px, 11px * var(--f)); } :is(.a-why, .a-field, .sg-theme, .sg-head > i, .sg-mini, .sg-mini .tiles > span, .sg-mini .rows) { border-radius: max(2px, 10px * var(--f)); } :is(.sg-seg) { border-radius: max(2px, 9px * var(--f)); } :is(.a-tab, .a-commands, .a-seg, .sg-item, .sg-find, .pa-item, .gt-folder, .gt-files, .a-net, .c-add, .c-find, .c-limits, .c-tool) { border-radius: max(2px, 8px * var(--f)); }
+  :is(.sg-btn, .sg-box, .sg-hex, .sg-font, .gt-sel, .sg-look .pic, .sg-mini .tabs, .c-t) { border-radius: max(2px, 7px * var(--f)); } :is(.a-search, .a-tool, .a-dbtn, .a-pick, .a-tile .span, .a-seg > *, .sg-seg > *, .sg-pick, .fi-sort) { border-radius: max(2px, 6px * var(--f)); } :is(.a-tag, .pa-ask kbd, .sg-mini .tabs > span) { border-radius: max(2px, 5px * var(--f)); } :is(.a-key, .a-tick) { border-radius: max(2px, 4px * var(--f)); }
+}
 
 /* The Russian words are longer: the program shows fewer of them */
 .a-details .full [data-t="more"] { display: none; }

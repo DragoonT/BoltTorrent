@@ -15,3 +15,8 @@
 [data-theme="night"] .app:not([data-side="light"]) .pa-at, .app[data-side="dark"] .pa-at { background: var(--raise-2); }
 .pa-at::before { content: ""; position: absolute; left: 1.6px; top: 5px; bottom: 5px; width: 2.5px; border-radius: 1.5px; background: var(--k); }
 .pa-at > .i { color: var(--text); }
+/* In a window that answers (palette.live.ts) */
+.pa-ask input { flex: 1; min-width: 0; height: 29.4px; padding: 0; border: 0; background: none; outline: none; font-size: 16.5px; color: var(--text); user-select: text; -webkit-user-select: text; } .pa-ask input::placeholder { color: var(--text-3); opacity: 1; } .app .pa-ask input { font-size: 16.5px; }
+.pa-item[role] { cursor: pointer; } .pa-item > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; } .pa-item > .pa-of { max-width: 50%; overflow: hidden; text-overflow: ellipsis; } .pa-torrent > .i { color: var(--blue); }
+.a-layer .pa-list { position: relative; max-height: 540px; overflow-y: auto; scrollbar-width: none; } .a-layer .pa-box { position: relative; } .pa-box > .a-thumb { top: 0; }
+.pa-none { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 28px 0 28.4px; font-size: 14.5px; line-height: 23.5px; color: var(--text-2); } .pa-none .i { color: var(--text-3); }

@@ -13,10 +13,14 @@ const inkFor = (c: C) => {
   const deep = mix(c, BLACK, 0.1), pale = mix(c, WHITE, 0.06), best = contrast(deep, c) >= contrast(pale, c) ? deep : pale;
   return contrast(best, c) >= 4.5 ? best : contrast(BLACK, c) >= contrast(WHITE, c) ? BLACK : WHITE;
 };
-/** The accent of Tablo and the ink on it */
-export function pair(colour: string, dark: boolean): { k: string; ink: string } {
-  const c = rgb(colour), bg = rgb(dark ? '#0a0a0b' : '#eeede8'), pill = rgb('#141414');
+/** The accent of Tablo and the ink on it. bg, text: those of another theme than Night and Paper; without a text it is one of Classic, which has no pill for a pale accent */
+export function pair(colour: string, dark: boolean, on: { bg: string; text?: string } = { bg: dark ? '#0a0a0b' : '#eeede8', text: '#141414' }): { k: string; ink: string } {
+  const c = rgb(colour), bg = rgb(on.bg), pill = rgb(on.text ?? '#000000');
   if (dark) { const k = readable(c, bg, 3, WHITE); return { k: hex(k), ink: hex(inkFor(k)) }; }
-  if (contrast(c, bg) < 3) return { k: hex(pill), ink: hex(readable(c, pill, 7, WHITE)) };
+  if (on.text && contrast(c, bg) < 3) return { k: hex(pill), ink: hex(readable(c, pill, 7, WHITE)) };
   const k = readable(c, bg, 3, BLACK); return { k: hex(k), ink: hex(inkFor(k)) };
 }
+/** The ink on a face of this colour, and the colour itself where it is written with: moved towards the text until it can be read on every ground (text_tone) */
+export const inkOn = (colour: string) => hex(inkFor(rgb(colour)));
+export const forWords = (colour: string, text: string, grounds: string[]) => { const c = rgb(colour), to = rgb(text); for (let i = 0; i <= 20; i++) { const m = mix(to, c, i / 20); if (grounds.every((g) => contrast(m, rgb(g)) >= 4.5)) return hex(m); } return text; };
+export const blend = (a: string, b: string, part: number) => hex(mix(rgb(a), rgb(b), part));
