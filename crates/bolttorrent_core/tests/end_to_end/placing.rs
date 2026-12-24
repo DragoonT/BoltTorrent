@@ -436,16 +436,14 @@ async fn completion_checks_again_and_copies_the_torrent_files() {
         "a copy of the added .torrent"
     );
 
-    let checks = |engine: &Engine| {
-        engine
-            .events()
-            .iter()
-            .filter(|e| e.kind == EventKind::CheckDone && e.info_hash.as_deref() == Some(&hash))
-            .count()
+    // By the journal, newest first, and not counted from when this test sees the end: by then the check may be over.
+    let checked_since = |engine: &Engine| {
+        let events = engine.events();
+        let of_it = |kind| events.iter().position(|e| e.kind == kind && e.info_hash.as_deref() == Some(&hash));
+        of_it(EventKind::DownloadDone).is_some_and(|done| of_it(EventKind::CheckDone).is_some_and(|check| check < done))
     };
     wait_until("downloaded", 30, || row(&engine, &hash).finished).await;
-    let before = checks(&engine);
-    wait_until("checked once more", 20, || checks(&engine) > before).await;
+    wait_until("checked once more", 20, || checked_since(&engine)).await;
     wait_until("the finished copy", 10, || {
         done_dir.join(&copy_name).is_file()
     })
