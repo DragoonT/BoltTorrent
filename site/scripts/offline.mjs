@@ -19,6 +19,9 @@ for (const l of others) Object.assign(files, { [`/${l}/`]: `${l}/index.html`, [`
 const from = (folder) => Object.fromEntries(Object.entries(files).map(([url, to]) => [url, path.posix.relative(folder, to)]));
 const source = (url) => path.join(dist, url.endsWith('/') ? `${url}index.html` : url);
 
+/** The windows there are, each a page of its own */
+const views = (await readdir(path.join(dist, 'window'), { withFileTypes: true })).filter((d) => d.isDirectory()).map((d) => d.name);
+
 const types = { '.woff2': 'font/woff2', '.webp': 'image/webp', '.png': 'image/png', '.svg': 'image/svg+xml', '.ico': 'image/x-icon', '.tgs': 'application/gzip' };
 const kept = new Map();
 const data = async (url) => {
@@ -79,9 +82,10 @@ for (const [url, to] of Object.entries(files)) {
   html = html.replace(/<script type="module"(?: src="([^"]+)")?[^>]*>([\s\S]*?)<\/script>/g, (_m, src, code) => { modules.push(src ? `import ${JSON.stringify(src)};` : code); return ''; });
   const js = await bundle([...new Set(modules)].join('\n'), url, canonical);
 
-  // what comes later: windows (data-late names one that only a script asks for), and the awards of a page that plays them
+  // what comes later: windows, those of a window that answers too (its script calls them by name), and the awards of a page that plays them
   const root = lang === 'ru' ? '/ru' : '';
-  for (const [, name] of html.matchAll(/data-(?:view|late)="([^"]+)"/g)) late[`${root}/window/${name}/`] = await view(root, name);
+  const asked = html.includes('data-view=') ? views.filter((name) => new RegExp(`["'\`]${name}["'\`]`).test(js)) : [];
+  for (const name of new Set([...[...html.matchAll(/data-view="([^"]+)"/g)].map((m) => m[1]), ...asked])) late[`${root}/window/${name}/`] = await view(root, name);
   if (lang !== 'en') late[`/words/${lang}.json`] = await readFile(path.join(dist, 'words', `${lang}.json`), 'utf8');
   if (js.includes('.tgs')) for (const [, id] of html.matchAll(/\/trophies\/([a-z0-9_]+)\.webp/g)) if (existsSync(path.join(dist, 'trophies', `${id}.tgs`))) late[`/trophies/${id}.tgs`] = await data(`/trophies/${id}.tgs`);
   let sprite = '';
