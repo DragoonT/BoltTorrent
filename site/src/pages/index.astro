@@ -1,18 +1,23 @@
 ---
-// The first page says what the program is, shows it as it looks, then what it does and where to get it. Nothing else.
+// The first page tells one story, and its thread is time: a program of a few days among those of twenty years. How light it is, how fast it goes on, what it does not lose, what it does for you, and that it is yours. Then where to get it.
 import Sheet from '../layouts/Sheet.astro';
 import Window from '../app/Window.astro';
-import Crop from '../components/Crop.astro';
 import Files from '../components/Files.astro';
 import Hero from '../components/home/Hero.astro';
 import Room from '../components/home/Room.astro';
 import Said from '../components/home/Said.astro';
 import Pace from '../components/home/Pace.astro';
 import Wishes from '../components/home/Wishes.astro';
+import Solid from '../components/home/Solid.astro';
+import Why from '../components/home/Why.astro';
+import Episodes from '../components/home/Episodes.astro';
+import Mend from '../components/home/Mend.astro';
+import Grows from '../components/home/Grows.astro';
+import Yours from '../components/home/Yours.astro';
 import { ic } from '../app/kit';
 import { site } from '../data/site';
 import { faq } from '../data/faq';
-import { alive, asked, cards, film, moving, numbers, watch } from '../data/home';
+import { alive, asked, film, moving, watch } from '../data/home';
 import '../styles/home.css';
 import '../styles/home-motion.css';
 import '../styles/home/hero.css';
@@ -20,6 +25,10 @@ import '../styles/home/room.css';
 import '../styles/home/said.css';
 import '../styles/home/pace.css';
 import '../styles/home/wishes.css';
+import '../styles/home/solid.css';
+import '../styles/home/help.css';
+import '../styles/home/grows.css';
+import '../styles/home/yours.css';
 
 const answers = asked.map((id) => faq.flatMap((c) => c.list).find((q) => q.id === id)!);
 ---
@@ -53,9 +62,11 @@ const answers = asked.map((id) => faq.flatMap((c) => c.list).find((q) => q.id ==
     <p class="wishes-note">All lines run at the same speed, two days in a second. Press a dark one to change the scale.</p>
   </section>
 
+  <Solid />
+
   <section class="does" id="does" aria-labelledby="h-does">
     <div class="cols">
-      <h2 class="ink" id="h-does" data-come>What you can do with it</h2>
+      <h2 class="ink" id="h-does" data-come>It does more than download</h2>
       <p class="ink lead" data-come>Links, files, a queue and seeding work as in any torrent client. This is what comes on top.</p>
     </div>
     <ul class="cards">
@@ -77,18 +88,12 @@ const answers = asked.map((id) => faq.flatMap((c) => c.list).find((q) => q.id ==
           </div>
         </div>
       </li>
-      {cards.map((c) => (
-        <li class="card" id={`do-${c.id}`} data-come="now">
-          <div class="card-say"><h3><a href={c.href}>{c.t}</a></h3><p>{c.d}</p></div>
-          <Crop view={c.view} at={c.at} alt={c.alt} />
-        </li>
-      ))}
-      <li class="card card-wide" id="do-numbers" data-come="now" data-late="year">
-        <div class="card-say"><h3><a href={numbers.href}>{numbers.t}</a></h3><p>{numbers.d}</p><p class="card-more"><a class="more" href={numbers.more.href}>{numbers.more.t}</a></p></div>
-        <Crop view={numbers.view} at={numbers.at} alt={numbers.alt} side="dark" />
-      </li>
+      <Why />
+      <Episodes />
+      <Mend />
+      <Grows />
     </ul>
-    <p class="and ink" data-come>And there is more: <a href="/vpn/">seeding through a VPN</a>, <a href="/features/#server">a server without a window</a>, <a href="/keyboard/">a key for everything</a>. <a href="/features/">Everything it does</a></p>
+    <p class="and ink" data-come>And there is more: <a href="/features/#finding">search without a browser</a>, <a href="/features/#server">a server without a window</a>, <a href="/keyboard/">a key for everything</a>, <a href="/vpn/">seeding through a VPN</a>. <a href="/features/">Everything it does</a></p>
   </section>
 
   <section class="moving" id="moving" aria-labelledby="h-moving">
@@ -114,6 +119,8 @@ const answers = asked.map((id) => faq.flatMap((c) => c.list).find((q) => q.id ==
       <p class="ink moving-more" data-come><a class="more" href="/from-qbittorrent/">How moving works</a></p>
     </div>
   </section>
+
+  <Yours />
 
   <section class="plain sheet" id="facts" aria-labelledby="h-facts">
     <div class="cols">
@@ -152,16 +159,19 @@ const answers = asked.map((id) => faq.flatMap((c) => c.list).find((q) => q.id ==
   import { said } from '../scripts/home/said';
   import { wishes } from '../scripts/home/wishes';
   import { buttons, reveal } from '../scripts/home/reveal';
-  import { acts } from '../scripts/home/acts';
+  import { acts, type Scene } from '../scripts/home/acts';
   import { hero } from '../scripts/home/hero';
   import { arrive } from '../scripts/home/scenes/arrive';
   import { episodes } from '../scripts/home/scenes/episodes';
+  import { grows } from '../scripts/home/scenes/grows';
   import { mend } from '../scripts/home/scenes/mend';
-  import { numbers } from '../scripts/home/scenes/numbers';
-  import { pick } from '../scripts/home/scenes/pick';
-  import { search } from '../scripts/home/scenes/search';
+  import { why } from '../scripts/home/scenes/why';
+  import { solid } from '../scripts/home/solid';
+  import { yours } from '../scripts/home/yours';
   import { $ } from '../scripts/util';
   reveal(); buttons(); void hero($('.hero')); asPicture($('.hero')); said($('#said')); wishes($('#wishes'));
-  const light = $('#room'), fresh = $('#pace'), watch = $('#do-watch'), both = $('.both'), leave = acts([[light, room(light, () => leave(light))], [fresh, pace(fresh, () => leave(fresh))], [watch, play($('#play'), () => leave(watch))], [$('#do-pick'), pick], [$('#do-search'), search], [$('#do-episodes'), episodes], [$('#do-mend'), mend], [$('#do-numbers'), numbers], [both, arrive]]);
+  // each part with its scene; a part that the visitor has taken into their own hands says so and is left alone
+  const both = $('.both'), parts: [string, (e: HTMLElement, taken: () => void) => Scene][] = [['#room', room], ['#pace', pace], ['#unplug', solid], ['#do-watch', (e, taken) => play($('#play', e), taken)], ['#do-why', why], ['#do-episodes', episodes], ['#do-mend', mend], ['#do-grows', grows], ['#yours', yours]];
+  const leave = acts([...parts.map(([id, scene]): [HTMLElement, Scene] => { const e = $(id); return [e, scene(e, () => leave(e))]; }), [both, arrive]]);
   looks($('#moving'), () => leave(both));
 </script>

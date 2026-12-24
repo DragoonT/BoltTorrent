@@ -28,10 +28,11 @@ The finished site is the branch `gh-pages` of the repository.
 ```sh
 node scripts/release.mjs     # version, date, file sizes and checksums into src/data/release.json
 node scripts/releases.mjs    # the stories of all versions and their pictures, from docs/releases and CHANGELOG.md
+node scripts/pulse.mjs       # the days of the first page: versions, requests and how long they waited, from GitHub, into src/data/pulse.json
 npm run build && npm run words -- numbers    # texts that are new only by their numbers; read what it prints, then npm run words for the rest
 ```
 
-Then look at `src/data/home.ts`, `features.ts`, `faq.ts` and `keys.ts`: they are written by hand from the README and the program's page Settings, Shortcuts.
+The memory on the first page is measured by hand, in Task Manager: `memory` in `src/data/home.ts` says how. The numbers of tests stand in `pulse.json`. Then look at `src/data/home.ts`, `features.ts`, `faq.ts` and `keys.ts`: they are written by hand from the README and the program's page Settings, Shortcuts.
 If the program's window has changed, change it in `src/app` too (below).
 
 ## Languages

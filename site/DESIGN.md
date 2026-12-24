@@ -5,10 +5,14 @@ It joins two of the styles the owner chose from: the quiet one (warm paper, the 
 and the manual (the program taken apart in isometric line drawings, toys that work). And it is as round as the program itself:
 the same tiles, the same paper, the same corners, so that the site and the window look like one thing.
 
-**The first page is plain.** It is for somebody who has never heard of the program, so it is built like the page of any good app: what it is in
-one line, one button, the window as it looks, six things it does with a picture each, the way over from qBittorrent, facts, answers, the files.
-No metaphor, nothing to decode, no scene that plays while you scroll. The cover that stood here before, the program taken apart, told neither what the
-program is nor what it looks like. The manual and its toys begin on the pages behind it.
+**The first page tells one story, and its thread is time.** It is for somebody who has never heard of the program, so it begins like the page of any good app: what it is
+in a few words, one button, the window as it looks, and it works. Then the story. The clients everybody knows are twenty years old, this one is a few days old. It takes 39 MB of memory,
+and is fetched before a sentence is read. It had ten versions in eight days, and wishes that are fourteen years old elsewhere took a day here. The power goes, and the download goes on from where
+it was. Then what it does for you, the way over from qBittorrent, and that anybody may change it. Facts, answers, the files.
+Each part says one thing, shows it at work, and can be taken in hand. The manual and its toys begin on the pages behind it.
+
+**What it says is true.** Every number on the first page is measured or comes from GitHub (`src/data/home.ts`, `src/data/pulse.json`), and the page says how. No word that nobody can check: not
+the smallest, the fastest, the first or the only one. No figure of another program that we did not measure. What is not there yet stands in the list of facts like everything else.
 
 **What people should remember.** The window, dark on lemon: the same picture as in the README and in its films.
 
@@ -70,7 +74,7 @@ no label above a heading, no decorative numbers, no gradients, no glass. Two sha
 
 ## The window
 
-The pages show no screenshot of the window. `src/app` draws it in HTML and CSS from the program's own numbers, twenty-two views of it:
+The pages show no screenshot of the window. `src/app` draws it in HTML and CSS from the program's own numbers, twenty-four views of it:
 `<Window view="files" alt="…" lazy />`. It is sharp at any size, turns with the sheet, takes an accent (`/brand/`) and, where it is `live`, answers.
 Its rules are in [src/app/README.md](src/app/README.md). The pictures inside the stories on `/releases/`, and the covers and the installer
 on `/brand/`, are what was published and stay as they are.
@@ -123,26 +127,30 @@ What a motion says is the same on every page. `src/styles/motion.css` holds what
 
 ### The first page
 
-It shows what the program is by letting it work.
+It shows what the program is by letting it work, and what it says by letting it happen.
 
-- **It opens once in a visit** (`src/styles/home-motion.css`, about two seconds). The words come up line by line, a stroke of the marker rolls down and is the lemon ground, the window comes up onto it, and in it the tiles, the columns and the
-  rows take their places. The class `opens` is set in the head of the page before anything is painted, and `hero.ts` takes it away; whoever comes back from another sheet finds the page as it was.
-- **Its window lives** (`src/app/alive.ts`). Each second the speeds waver and bytes come in, and the percent, the time left, the tiles and the queue follow by the program's own rules; what is complete seeds, and the next in line starts.
-  Its numbers change at once, as in the program. If nobody touches the window, our pointer uses it once, by real presses, and goes as soon as the visitor's own comes.
-- **What lies further down comes when it is got to**, once (`reveal.ts`, the rest of `home-motion.css`), and each part in a way that means something: the marker writes "No ads. No account. No telemetry.", the list of
-  questions rolls down, the ground of the download fills from below and the files fall into it, the torrents of the other program come over into the table one by one and are counted as they come, and at the very end the bolt strikes
-  into the name. When the look of the window changes, each torrent flies from its old place to its new one; light and dark open in a circle from the button. Nothing that could already be read goes away again.
-- **A solid button fills** from where the pointer comes in, and a press on a download lets its sign fall, as the file does.
-- **Every card plays a scene of its own** (`src/scripts/home/scenes/`, the first card in `play.ts`), and `acts.ts` gives them their turns. For these:
+- **It opens once in a visit** (`src/styles/home-motion.css`, `home/hero.css`, about two seconds). The words come up line by line; twenty-one years run by on a scale, and the lemon ground of the window grows out of the last of them;
+  the window comes up onto it, and in it the tiles, the columns and the rows take their places. The class `opens` is set in the head of the page before anything is painted, and `hero.ts` takes it away; whoever comes back
+  from another sheet finds the page as it was.
+- **Its window lives and works** (`src/app/alive.ts`, `doors.ts`). Each second the speeds waver and bytes come in, and the percent, the time left, the tiles and the queue follow by the program's own rules. Its buttons open its other
+  windows. If nobody touches it, our pointer uses it once, by real presses, and goes as soon as the visitor's own comes.
+- **A part tells its sentence by one thing that happens.** The sign of the program shrinks into one square of a laptop's memory. The marker reads a sentence for exactly as long as the download takes. Every request runs along its line until the
+  version that has it comes out. A line of a day and a line of fourteen years start together, and only one of them gets anywhere. The plug is pulled in the middle of a download. A number is pulled out of the code and the window changes with it.
+- **Every card plays a scene of its own** (`src/scripts/home/scenes/`, the first card in `play.ts`), and `acts.ts` gives all of them their turns. For these:
 
-- **A scene is one thing that becomes another, and that says what the card is about.** A tick runs out into the line of its download; the word that was typed drops out of the field and is the tab of its search; the "+1" of a feed
-  lies down and is the bar of the new episode; the button that helps grows over its problem and is the answer; a month sinks and a year grows; the play button is the sun of the film. Never the same trick in two cards.
-- **It is a function of time.** `draw(t)` puts everything where it is at that moment, so any moment can be looked at: `acts.hold('do-pick', 2.5)` in the console, `acts.go()` to go on. It begins and ends with the window as it is drawn:
-  without scripts, with `prefers-reduced-motion` and at rest the card is that picture. `Hand` puts places, styles and words on the parts of a window and takes all of it off again.
+- **A scene is one thing that becomes another, and that says what the card is about.** The play button is the sun of the film; a question lies on the graph and presses it flat, and is the answer once it has been asked; a list hangs crooked until
+  nothing on it is wrong; a leaf of the calendar lies down and is the new episode; one sprout is a wood. Never the same trick in two cards.
+- **It is a function of time.** `draw(t)` puts everything where it is at that moment, so any moment can be looked at: `acts.hold('do-why', 2.5)` in the console, `acts.go()` to go on. It begins and ends with something that is true and can stand:
+  without scripts, with `prefers-reduced-motion` and at rest the card is that picture. `Hand` puts places, styles and words on the parts of a window and takes all of it off again. What is not there at first is taken away before the card is seen (`opens`).
 - **The window stays true.** Its own words (`say` gives them in Russian), sums that are right at every moment, and nothing the program would not do.
 - **What moves, moves whole:** by `transform` and `clip-path`, never by a crossfade. Whoever lands is felt by the neighbours (`thud`), rows make room first (`give`), a press is the button itself getting smaller (`tap`), figures turn digit by digit (`odo`).
 - **The pointer is our own** (`pointer.ts`, the one of the films in the README), and it is there only where somebody has to press something.
-- **It ends.** A card plays twice by itself and then rests until it is pointed at or comes back to the screen; at most two play at once; a card that the visitor has taken into his own hands plays no scene any more.
+- **It waits for nobody the first time, and it ends.** The first round begins as soon as half of the card is seen, whatever else is playing; the next ones take turns, with a rest between them. Then the card rests until it is pointed at or comes back
+  to the screen. A part that the visitor has taken into their own hands plays no scene any more, and does what they do.
+- **What lies further down comes when it is got to**, once (`reveal.ts`, the rest of `home-motion.css`), and each part in a way that means something: the marker writes "No ads. No account. No telemetry.", the facts come up into their rows, the
+  questions roll down, the ground of the download fills from below and the files come up out of it, and at the very end the bolt strikes into the name. Text comes up from behind its own lower edge, it does not fade. Whoever is taken somewhere by a link,
+  or scrolls past, finds everything in its place. Nothing that could already be read goes away again.
+- **A solid button fills** from where the pointer comes in. A press on a download lets its sign fall, as the file does, runs a line through the button, and says below what the system will ask at the first start.
 
 The other openings: the rails of the swarm run in, the piles of the releases grow. Before the scripts come a picture is
 whole (the window, the keyboard, the bolt) or its place is empty and of the right size (the swarm); never a half of it. An opening starts from what stands there. Motion that a script starts must hold when it is pressed ten times in a second.

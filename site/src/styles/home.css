@@ -1,4 +1,4 @@
-/* The first page: the words, the window on its lemon stage, six things it does, the way over from qBittorrent, facts, answers, files */
+/* The first page: the words, the window on its lemon stage, the cards of what it does, the way over from qBittorrent, facts, answers, files. The other parts have a sheet each in styles/home/ */
 
 /* It is narrower than the sheets of the manual: a page to be read down the middle. The head stays where it is on all of them. */
 main, .foot { max-width: 81rem; }
@@ -41,12 +41,6 @@ html[data-os="mac"] .get [data-for]:not([data-for="mac"]), html[data-os="linux"]
 .card-wide .card-more { margin-top: auto; padding-bottom: 2rem; font-size: 1.125rem; color: inherit; } .card-more a { position: relative; z-index: 2; }
 .card-wide h3 { font-size: 2.5rem; line-height: 1.06; } .card-wide p { margin-top: .875rem; font-size: 1.1875rem; }
 .card-wide .crop { flex: none; width: 62%; aspect-ratio: 1346 / 724; margin: 2.25rem 0 0 auto; }
-/* These two are narrow, so they stand in the middle; the two others go on past the right edge */
-:is(#do-pick, #do-mend) .crop { width: 31rem; margin-inline: auto; border-radius: .875rem .875rem 0 0; } #do-mend .crop { width: 28rem; }
-/* The list goes on under the edge of the card, or the window behind it would look out */
-#do-mend .wf-few { min-height: 60%; }
-/* The window that asks for the files ends where the card does, with its button */
-#do-pick .crop { flex: none; aspect-ratio: 638 / 527; margin-top: auto; }
 
 /* A film that is still coming in */
 .ink-card { background: #131215; color: #f2f2f0; } .ink-card:hover { background: #1a191d; } .ink-card p { color: #a19f9a; }
@@ -119,18 +113,6 @@ html[data-os="mac"] .files [data-for="mac"] .btn, html[data-os="linux"] .files [
 /* The scenes in the cards (scripts/home/acts.ts). They stand in the window's own pixels and take its colours */
 .ptr { position: absolute; left: 0; top: 0; z-index: 3; visibility: hidden; pointer-events: none; }
 .od { display: inline-flex; justify-content: center; position: relative; clip-path: inset(0 -.06em); white-space: pre; } .od > * { flex: none; } .od-b { position: absolute; top: 0; } .od:not(.od-line) .od-b { left: 50%; translate: -50% 0; } .od-line { justify-content: flex-start; clip-path: inset(0 -99rem 0 0); } .od-line .od-b { left: 0; }
-.sc-line { position: absolute; left: 63px; right: 12px; bottom: -1px; height: 2.4px; background: var(--k); }
-.sc-typed { display: inline-block; min-height: 1.2em; padding-right: 1px; border-right: 1.5px solid; vertical-align: middle; line-height: 1.25; }
-.sc-word { position: absolute; left: 0; top: 0; z-index: 12; transform-origin: 0 0; font-weight: 600; }
-.sc-under { position: absolute; left: 0; right: 0; bottom: 0; height: 1.6px; background: var(--k); }
-.sc-asks { position: absolute; left: 0; bottom: -1px; width: 180px; height: 1.6px; border-radius: 1px; background: var(--k); } .rf-tabs:has(> .sc-asks) { overflow: hidden; }
-.sc-new { position: absolute !important; left: 0; right: 0; top: 0; height: 52.8px; background: var(--surface); } .sc-new .rf-title { position: relative; overflow: visible !important; }
-.sc-bar { position: absolute; left: 13.6px; right: 0; bottom: -1px; height: 3px; padding: 0 !important; background: var(--k); } .sc-got { position: absolute; left: -4px; top: 9px; padding: 0 !important; color: var(--k); } .sc-done .rf-title.new b::before { display: none; }
-.sc-pill { position: absolute; left: 0; top: 0; z-index: 12; display: grid; place-items: center; border-radius: 10px; background: var(--k); color: var(--k-ink); font-size: 13px; line-height: 1; font-weight: 700; overflow: hidden; }
-.sc-answer { position: absolute; inset: 0 -14px 0 -14px; background: var(--k); color: var(--k-ink); } .sc-answer > span { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; gap: 10px; font-size: 17.5px; font-weight: 600; }
-.sc-fine { position: absolute; left: 50%; top: 150px; width: 104px; height: 104px; margin-left: -52px; display: grid; place-items: center; border-radius: 50%; background: var(--k); color: var(--k-ink); } .sc-fine .i { width: 56px; height: 56px; }
-.sc-thumb { position: absolute; left: 0; top: 1.6px; height: 28px; border-radius: 9px; background: var(--menu); box-shadow: 0 1px 3px var(--sts-drop); }
-.sc-over { position: absolute; inset: 0; background: var(--lemon); color: #131215; } .sc-over > span { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; gap: 8px; }
 
 /* A phone: one thing under the other */
 @media (max-width: 860px) {
@@ -139,8 +121,7 @@ html[data-os="mac"] .files [data-for="mac"] .btn, html[data-os="linux"] .files [
   .hero .win { width: 215%; border-radius: .75rem 0 0; margin-bottom: -22%; } .moving .stage { padding-bottom: 0; } .both { width: 215%; margin-bottom: -22%; }
   .does, .moving, .plain, .asked, .last { padding-top: 4.5rem; } .does h2, .does .lead, .plain h2, .plain .facts, .asked .cols > .ink, .asked-list { grid-column: 1 / -1; } .does .lead, .plain .facts, .asked-list { margin-top: 1.25rem; }
   .cards { grid-template-columns: minmax(0, 1fr); margin-top: 1.75rem; gap: .5rem; } .card { height: 27rem; } .card-say { padding: 1.375rem 1.25rem 0; } .card h3, .card-wide h3 { font-size: 1.5rem; } .card p, .card-wide p { font-size: 1.0625rem; } .card .crop { margin: 1.25rem 0 0 1.25rem; } .card .crop-in { width: 250% !important; }
-  :is(#do-pick, #do-mend) .crop { width: calc(100% - 2.5rem); margin-inline: 1.25rem; } #do-mend .crop-in { width: 289.5% !important; } #do-pick .crop-in { width: 210.9% !important; } #do-pick { height: auto; } #do-pick .crop { margin-top: 1.25rem; }
-  .card-wide { flex-direction: column; } .card-wide .card-say { width: auto; padding: 1.375rem 1.25rem 0; } .card-wide .card-more { margin-top: .75rem; padding: 0; } #do-numbers { height: 29rem; } .card-wide .crop { flex: 1; width: auto; aspect-ratio: auto; margin: 1.25rem 0 0 1.25rem; } .ink-card { height: auto; min-height: 0; } .play { align-self: stretch; margin: 1.5rem 1rem 1rem; } .play-film { aspect-ratio: 1.9; } .play-line, .play-times { margin-inline: 1rem; } .play-row { grid-template-columns: auto 1fr auto; gap: .75rem; padding-inline: 1rem; } .play-bar { display: none; } .play-pieces { gap: 2px; height: 2.5rem; }
+  .card-wide { flex-direction: column; } .card-wide .card-say { width: auto; padding: 1.375rem 1.25rem 0; } .card-wide .card-more { margin-top: .75rem; padding: 0; } .card-wide .crop { flex: 1; width: auto; aspect-ratio: auto; margin: 1.25rem 0 0 1.25rem; } .ink-card { height: auto; min-height: 0; } .play { align-self: stretch; margin: 1.5rem 1rem 1rem; } .play-film { aspect-ratio: 1.9; } .play-line, .play-times { margin-inline: 1rem; } .play-row { grid-template-columns: auto 1fr auto; gap: .75rem; padding-inline: 1rem; } .play-bar { display: none; } .play-pieces { gap: 2px; height: 2.5rem; }
   .stage-top { flex-direction: column; align-items: flex-start; gap: 1.25rem; padding: .25rem 1rem 1.25rem 0; } .stage-do { flex-wrap: wrap; } .moving-say { grid-template-columns: 1fr; gap: 1.5rem; }
   .last-in { margin-inline: .5rem; padding: 1.75rem .75rem .75rem; } .last-top { flex-direction: column; align-items: flex-start; gap: .75rem; padding-inline: .5rem; } .last h2 { font-size: 11vw; } .files { grid-template-columns: 1fr; margin-top: 1.5rem; } .files p { min-height: 0; }
 }
