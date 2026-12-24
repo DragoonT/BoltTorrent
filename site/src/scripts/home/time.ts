@@ -62,10 +62,10 @@ export class Hand {
   }
 }
 
-/** A figure that is told what it is now and turns to it by itself. t: any clock that goes on */
+/** A figure that is told what it is now and turns to it by itself. t: any clock that goes on; still: it is that at once */
 export function figure(e: HTMLElement) {
   const hand = new Hand(); let steps: Steps = [e.textContent!];
-  return (now: string, t: number) => { const last = steps[steps.length - 1], was = typeof last === 'string' ? last : last[1]; if (now !== was) steps = [was, [t, now]]; hand.odo(e, steps, t); };
+  return (now: string, t: number, still = false) => { if (still) steps = [now]; const last = steps[steps.length - 1], was = typeof last === 'string' ? last : last[1]; if (now !== was) steps = [was, [t, now]]; hand.odo(e, steps, t); };
 }
 
 /* A changing line as columns: what stays is plain text, what changes is a wheel with the old and the new sign on it */

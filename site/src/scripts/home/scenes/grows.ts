@@ -58,7 +58,7 @@ export function grows(card: HTMLElement, taken: () => void): Scene {
   const show = (i: number) => { if (now === i) return; if (now >= 0) ones[now].e.classList.remove('gw-on'); now = i; if (i < 0) return; ones[i].e.classList.add('gw-on'); ones[i].reel?.goToAndPlay(0, true); };
   /** One moves at a time, and says what it is for. The one under the pointer goes first */
   function tour(dt: number) {
-    if (over >= 0) return; if ((left -= dt) > 0) return; if (now >= 0) { show(-1); left = .7; return; }
+    if (over >= 0) return; if ((left -= dt) > 0) return; if (now < 0 && had < 100) return; if (now >= 0) { show(-1); left = .7; return; }
     for (let q = 0; q < ones.length; q++) { turn = (turn + 1) % ones.length; if (there(ones[turn])) { show(turn); left = 3.1; return; } } left = 1;
   }
   function place(dt: number) {
@@ -99,12 +99,12 @@ export function grows(card: HTMLElement, taken: () => void): Scene {
     for (const o of all) {
       const mine = o.n > 1 && o.n <= goal, stands = o.from <= clock && clock < o.till;
       if (mine && !stands) { o.till = Infinity; const at = clock + (still.matches ? -9 : up ? long * clamp(Math.log(Math.max(o.n, was + 1) / was) / Math.log(goal / was)) : 0) + .05; o.from = at; if (k++ < 26 && !still.matches) { o.from = Math.max(at, clock + .5 + k * .03); copies.push({ tree: o, from: o.from - .5, low: crown(grown) }); } }
-      else if (!mine && stands) o.till = still.matches ? clock : clock + long * .6 * (1 - clamp(Math.log(Math.max(1, o.n / goal)) / Math.log(Math.max(1.01, was / goal)))); else if (!mine) o.from = Infinity;
+      else if (mine) o.till = Infinity; else if (stands) o.till = still.matches ? clock : clock + long * .6 * (1 - clamp(Math.log(Math.max(1, o.n / goal)) / Math.log(Math.max(1.01, was / goal)))); else o.from = Infinity;
     }
     copies = copies.filter((c) => c.tree.from < Infinity); if (still.matches) wood!.renew(); else wood!.until(clock + Math.max(long, .5 + 26 * .03) + .1); guests(goal, long); more = 3.4;
   }
   /** The awards that so many copies allow come, the others go */
-  function guests(n: number, long: number) { let i = 0; for (const o of ones) { const here = o.from <= clock && clock < o.till; if (n >= o.least && !here) { o.from = still.matches ? -99 : clock + long + .12 * i++; o.till = Infinity; } else if (n < o.least && here) o.till = still.matches ? clock - 9 : clock + .1 * i++; else if (n < o.least) o.from = Infinity; } if (now >= 0 && n < ones[now].least) show(-1); }
+  function guests(n: number, long: number) { let i = 0; for (const o of ones) { const here = o.from <= clock && clock < o.till; if (n >= o.least && !here) { o.from = still.matches ? -99 : clock + long + .12 * i++; o.till = Infinity; } else if (n < o.least && here) o.till = still.matches ? clock - 9 : clock + .1 * i++; else if (n < o.least) o.from = Infinity; } if (now >= 0 && over < 0 && n < Math.max(100, ones[now].least)) show(-1); }
 
   function make() {
     if (wood) return; wood = new Wood(land, $('.gw-far', land), $('.gw-back', land), $('.gw-front', land)); perch = wood.trees.find((o) => o.n === PERCH)!; wood.prepare(FOREST); card.classList.add('gw-live');
@@ -126,7 +126,7 @@ export function grows(card: HTMLElement, taken: () => void): Scene {
 
   if (still.matches) { const near = onScreen(card, (on) => { if (on) { near.disconnect(); make(); whole(); } }, '600px 0px'); }
   /** The opening is over. The small pictures of all the other trees are made while nobody needs the time, for whoever goes on to ten thousand */
-  const done = () => { opens = false; hand.back(); wake(); (window.requestIdleCallback ?? setTimeout)(() => wood!.prepare(Infinity)); };
+  const done = () => { opens = false; hand.back(); had = number(); called(names[rankOf(had)], clock, true); counted(many(had), clock, true); wake(); (window.requestIdleCallback ?? setTimeout)(() => wood!.prepare(Infinity)); };
   const scene: Scene = () => {
     opens = true; clock = 0; had = aim = -1; for (const o of wood!.trees) { o.from = o.n <= FOREST ? when(o.n) : Infinity; o.till = Infinity; o.lean = o.v = 0; } for (const o of ones) o.from = o.at;
     copies = wood!.trees.filter((o) => o.n <= 34).map((tree) => { const from = tree.from - .52 - .12 * (((tree.n * 7) % 5) / 5); return { tree, from, low: crown(Math.log10(landed(from)) / 3) }; }); wood!.until(when(FOREST));
