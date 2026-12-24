@@ -45,6 +45,9 @@ items into the signed update file. -->
   It tells you about new versions, like the other packages.
 - In a small window of Tablo the progress bars no longer leave only “fiel…” of long names, and the button “Add” is not cut off
   beside the details in a Mac's smallest window: it becomes a plus.
+- The window no longer waits for the disk after you pick a torrent or move a window. BoltTorrent remembers both for the next start, and
+  on a hard disk, or a busy one, writing that down could hold the window for a moment after each click.
+- Encrypted connections, which most peers use, take less of the processor: their cipher works about 1.4 times as fast.
 
 ## 2.8.0 — 2026-12-23
 

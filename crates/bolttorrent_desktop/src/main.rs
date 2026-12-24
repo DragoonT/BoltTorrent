@@ -18,6 +18,7 @@ mod i18n;
 mod icons;
 mod health;
 mod keys;
+mod later;
 mod layout;
 mod linux_texts;
 mod mac_texts;
@@ -375,6 +376,7 @@ fn run_live(mut args: cli::Args) -> anyhow::Result<i32> {
         }
         Ok(code)
     })();
+    later::finish();
     rt.block_on(services.shutdown());
     // Everything is saved and closed: a downloaded version goes in on the way out.
     rt.block_on(services.install_update_on_exit());

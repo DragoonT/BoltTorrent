@@ -450,6 +450,7 @@ impl AppModel {
             if m.last_save.take().is_some() {
                 m.save_last_open();
             }
+            crate::later::finish();
             std::future::ready(())
         })
         .detach();

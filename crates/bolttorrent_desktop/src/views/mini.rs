@@ -477,6 +477,7 @@ impl MiniView {
             cx.on_app_quit(|this, cx| {
                 if this.save_position.take().is_some() {
                     this.model.read(cx).save_mini_prefs();
+                    crate::later::finish();
                 }
                 std::future::ready(())
             })

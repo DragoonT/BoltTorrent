@@ -85,7 +85,7 @@ impl AppModel {
     /// where it is, and «Отменить» brings it back.
     pub fn decline_qb(&mut self, declined: bool, cx: &mut Context<Self>) {
         self.prefs.qb_declined = declined;
-        self.keep_quietly("the window's settings", |path| crate::prefs::save_qb_declined(path, declined));
+        self.keep_quietly("the window's settings", move |path| crate::prefs::save_qb_declined(path, declined));
         if declined {
             let undo = ToastAction::undo(|m, cx| m.decline_qb(false, cx));
             let said = L(

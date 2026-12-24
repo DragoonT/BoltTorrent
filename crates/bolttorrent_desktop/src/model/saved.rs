@@ -44,19 +44,25 @@ impl AppModel {
         }
     }
 
-    /// `keep` for what nobody waits for: a failure is a line in the console.
-    pub(crate) fn keep_quietly(&self, what: &str, save: impl FnOnce(&Path) -> anyhow::Result<()>) {
-        if let Some(path) = &self.prefs_path
-            && let Err(e) = save(path)
-        {
-            eprintln!("Could not save {what}: {e:#}");
+    /// `keep` for what nobody waits for: written in a thread of its own (`later`), and a failure is a line in the console.
+    pub(crate) fn keep_quietly(
+        &self,
+        what: &'static str,
+        save: impl FnOnce(&Path) -> anyhow::Result<()> + Send + 'static,
+    ) {
+        if let Some(path) = self.prefs_path.clone() {
+            crate::later::later(move || {
+                if let Err(e) = save(&path) {
+                    eprintln!("Could not save {what}: {e:#}");
+                }
+            });
         }
     }
 
     /// The main window's place, for the next start (`sys::place_main`).
     pub fn save_main_place(&self) {
-        if let Some(place) = &self.prefs.main {
-            self.keep_quietly("the window's place", |path| place.save_to(path));
+        if let Some(place) = self.prefs.main.clone() {
+            self.keep_quietly("the window's place", move |path| place.save_to(path));
         }
     }
 
@@ -73,7 +79,7 @@ impl AppModel {
     /// Whether the window is locked, for the next start.
     pub fn save_locked(&mut self, locked: bool) {
         self.prefs.locked = locked;
-        self.keep_quietly("the window's lock", |path| crate::prefs::save_locked(path, locked));
+        self.keep_quietly("the window's lock", move |path| crate::prefs::save_locked(path, locked));
     }
 
     /// Keeps the open tab and the selected torrent for the next start, once the clicks (or a
@@ -118,7 +124,8 @@ impl AppModel {
     }
 
     pub(super) fn save_last_open(&self) {
-        self.keep_quietly("the open tab", |path| self.prefs.last.save_to(path));
+        let last = self.prefs.last.clone();
+        self.keep_quietly("the open tab", move |path| last.save_to(path));
     }
 
     /// Selects the torrent that was selected at the last exit, if the open list still has it;
@@ -137,7 +144,8 @@ impl AppModel {
     }
 
     pub fn save_mini_prefs(&self) {
-        self.keep_quietly("the mini window's settings", |path| self.prefs.mini.save_to(path));
+        let mini = self.prefs.mini;
+        self.keep_quietly("the mini window's settings", move |path| mini.save_to(path));
     }
 
     /// Some of window.json could not be read at this start; `copy` is the file as it was.
