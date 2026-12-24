@@ -81,8 +81,8 @@ Choose **Download new episodes** on one of them. The next ones download as they 
 - A qBittorrent on a NAS or a seedbox opens in this window too: **File → Remote qBittorrent…**
 
 {{shut}}
-{{open lang | In your language. English, Russian, Hungarian, Portuguese, Chinese | Settings with the list of languages open. Russian, Hungarian, Portuguese and Chinese are pressed in turn, and from the pointer a wave turns every word of the window.}}
-English, Russian, Hungarian, Portuguese (Brazil) and Simplified Chinese. Another language is one file, and [anybody can add it](languages/README.md).
+{{open lang | In your language. English, Russian, Hungarian, Portuguese, Italian, Chinese | Settings with the list of languages open. Russian, Hungarian, Portuguese, Italian and Chinese are pressed in turn, and from the pointer a wave turns every word of the window.}}
+English, Russian, Hungarian, Portuguese (Brazil), Italian and Simplified Chinese. Another language is one file, and [anybody can add it](languages/README.md).
 
 {{shut}}
 
