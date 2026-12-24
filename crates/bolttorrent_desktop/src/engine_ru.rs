@@ -42,14 +42,6 @@ const SAYS: &[(&str, &str)] = &[
         "Это файл по ссылке, а не торрент: для него этого нет",
     ),
     // ---- search plugins (issue #74: each that is not installed says why)
-    (
-        "Search plugins need Python {} or later, and it isn't installed",
-        "Поисковым плагинам нужен Python {} или новее, а он не установлен",
-    ),
-    (
-        "Search plugins need Python {} or later; found {}",
-        "Поисковым плагинам нужен Python {} или новее, а найден {}",
-    ),
     ("Pick the plugin's .py file", "Выберите файл плагина .py"),
     (
         "The link must end with the plugin's file name, such as …/engines/eztv.py",
