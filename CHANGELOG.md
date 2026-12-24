@@ -30,6 +30,10 @@ items into the signed update file. -->
 - A server needs no second container for a VPN any more: put the WireGuard or AmneziaWG file into the `config` folder and set
   `BOLTTORRENT_VPN`. Every torrent goes through it from the first moment, and waits while it is down.
 
+### Languages
+
+- BoltTorrent speaks Polish: Settings → General → Language.
+
 ## 2.8.1 — 2026-12-24
 
 ![BoltTorrent 2.8.1: right where it left off](docs/media/releases/2.8.1/cover.png)

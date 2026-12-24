@@ -354,7 +354,7 @@ Besides the peers and trackers of your torrents:
 - Panels, columns, tiles, tabs and Classic's toolbar buttons can be rearranged or hidden
 - A speed graph at the foot of Classic's sidebar, over 3 minutes, 30 minutes or 24 hours: download above the middle line,
   upload below it, each with a scale of its own, your speed limits as dashed lines
-- English, Russian, Portuguese (Brazil), Hungarian, Italian and Simplified Chinese, and
+- English, Russian, Portuguese (Brazil), Hungarian, Italian, Polish and Simplified Chinese, and
   [any language you translate it into](../languages/README.md). A new BoltTorrent starts in the language of your system,
   if it speaks it
 - Tiles over Tablo's list tell the speed, when the queue will be done, how the upload goes and what the last seven days
