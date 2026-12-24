@@ -68,7 +68,8 @@ def parts():
     return {
         "engine": dict(packages=[p for p in rest if p not in app]),
         "window": dict(packages=WINDOW + app, skip=[FIT]),
-        "fit": dict(packages=WINDOW, only=[FIT], targets=["--bin", "bolttorrent"]),
+        # Built with the same packages as `window`: with fewer, cargo gives the libraries other features and builds them anew.
+        "fit": dict(packages=WINDOW + app, only=[FIT], programs=["bolttorrent_desktop-bolttorrent"]),
     }
 
 
@@ -96,7 +97,6 @@ def build(job):
     line = cargo() + ["test", "--locked", "--no-run", "--message-format=json-render-diagnostics"]
     for p in job["packages"]:
         line += ["-p", p]
-    line += job.get("targets", [])
     print("==", " ".join(line), flush=True)
     start, programs = time.time(), []
     with subprocess.Popen(line, cwd=ROOT, stdout=subprocess.PIPE, text=True, encoding="utf-8", **gentle()) as p:
@@ -110,6 +110,8 @@ def build(job):
     if p.returncode:
         sys.exit(p.returncode)
     print(f"== built in {time.time() - start:.0f} s: {len(programs)} programs", flush=True)
+    if job.get("programs"):
+        programs = [p for p in programs if p[2] in job["programs"]]
     if sys.platform == "linux":
         # The build has written gigabytes. Until they are on the disk every flush of a test waits for them.
         os.sync()
@@ -195,6 +197,9 @@ def why(log, test):
 
 
 def main():
+    # Texts of the window are told in every language, also where the console has a code page of its own.
+    for out in (sys.stdout, sys.stderr):
+        out.reconfigure(encoding="utf-8", errors="replace")
     asked = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     asked.add_argument("part", nargs="*", help="engine, window, fit; all of them when nothing is named")
     asked.add_argument("-p", "--package", action="append", default=[])
