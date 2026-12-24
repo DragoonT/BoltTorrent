@@ -41,6 +41,8 @@ html:not(.js) .fx-sw, html:not(.js) .fx-calls, html:not(.js) .fx-hot { display: 
 [data-side="dark"] .fx-calls .in { stroke: #f1efea; }
 .fx-calls .dot { position: absolute; width: .5rem; height: .5rem; margin: -.25rem; border-radius: 50%; background: #faf9f5; border: 1px solid #131215; pointer-events: none; }
 .fx-calls .num { position: absolute; display: grid; place-items: center; cursor: pointer; pointer-events: auto; padding: .35rem; translate: -50% -50%; }
+/* While a dialog lies over the window, the lines do not run into it */
+.fx-plate:has(.a-layer) .fx-calls :is(svg, .dot) { opacity: 0; }
 .num b { display: grid; place-items: center; width: 1.6rem; height: 1.6rem; border: 1px solid var(--line-2); border-radius: 50%; background: var(--card); font-size: 1rem; font-weight: 500; line-height: 1; padding-bottom: .08rem; transition: background-color .12s, color .12s; }
 .num:hover b { background: var(--tint); } .num.on b { background: var(--lemon); border-color: var(--ink); color: var(--on-lemon); }
 .num::before { content: ""; position: absolute; background: var(--ink); }

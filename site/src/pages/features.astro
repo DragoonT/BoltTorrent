@@ -30,7 +30,7 @@ const russian = Astro.currentLocale === 'ru', looks = all.map((l) => ({ ...l, pa
       </div>
 
       <div class="fx-text">
-        <p class="fx-lead">The window, drawn in this page. <span class="fx-wide">Point at a number or a line. The window answers too: pick a torrent, pause it, type in the filter.</span><span class="fx-slim">Choose a line, and the part comes out of the window.</span> <a href="#all">The full list</a> has {total} lines.</p>
+        <p class="fx-lead">The window, drawn in this page. <span class="fx-wide">Point at a number or a line. The window answers too: press Add, pause a torrent, type in the filter.</span><span class="fx-slim">Choose a line, and the part comes out of the window.</span> <a href="#all">The full list</a> has {total} lines.</p>
         {looks.map((l, i) => (
           <div class:list={['fx-parts', i === 0 && 'on']} data-look={l.id}>
             <h2 class="vh">The parts of the {l.t} look</h2>
