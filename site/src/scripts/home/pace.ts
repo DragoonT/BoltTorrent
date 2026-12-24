@@ -1,20 +1,21 @@
-// The first days of the program go by. "Now" runs over them from the left: the requests begin at their hour and run along with it, and each version that it reaches drops into its place and takes the ones it brought.
+// The first days of the program go by. The chart stands there finished; "now" runs back over it to the first hour, and then forward again from the left: the requests begin at their hour and run along with it, and each version that it reaches drops into its place and takes the ones it brought.
 // The visitor can take it by hand and go to any hour; let go, it returns to the end.
-//  .3 to 1.4 the days before anybody asked for anything · to 3.9 the others, slower · 4.6 it is gone, and everything stands
+//  0 to .6 back · .85 to 1.9 the days before anybody asked for anything · to 4.4 the others, slower · 4.7 it is gone, and everything stands
 import { lang } from '../../i18n/t';
 import { $, $$, clamp, Glide, mover, still, wake } from '../util';
 import type { Scene } from './acts';
+import { smooth } from './time';
 
-const BEGIN = .3, LONG = 3.6, EARLY = .5; // the first half of the days goes by in a third of the time
+const BACK = .6, BEGIN = .85, LONG = 3.5, EARLY = .5; // the first half of the days goes by in a third of the time
 /** How far "now" is: one speed, then another, and no jerk between them */
 const way = (k: number) => { const a = EARLY / .3, b = (1 - EARLY) / .7, q = .06, s = clamp((k - .3 + q) / (2 * q)); return k <= 0 ? 0 : k < .3 - q ? a * k : k > .3 + q ? EARLY + b * (k - .3) : a * (.3 - q) + 2 * q * (a * s + ((b - a) * s * s) / 2); };
 export function pace(root: HTMLElement, taken: () => void): Scene {
   const from = +root.dataset.from!, to = +root.dataset.to!, chart = $('.pace-chart', root), inside = $('.pace-in', chart), line = $('.pace-now', chart), when = $('[data-when]', chart), v = $('[data-v]', chart), what = $('[data-what]', chart), many = $('[data-many]', chart);
   const asks = $$('.pace-asks li', chart).map((e) => ({ e, a: +e.dataset.a!, b: +e.dataset.b!, k: -1 })), versions = $$('.pace-versions li', chart).map((e) => ({ e, at: +e.dataset.at!, v: $('b', e).textContent!, t: $('span', e).textContent!, n: $('i', e)?.textContent ?? '', on: true })), END = to + (to - from) * .01;
   const date = new Intl.DateTimeFormat(lang === 'en' ? 'en-GB' : document.documentElement.lang, { month: 'long', day: 'numeric', timeZone: 'UTC' });
-  let said = versions.length - 1, day = when.textContent!;
+  let said = versions.length - 1, day = when.textContent!, quick = false;
   /** New words come up from behind the edge of the old ones */
-  const say = (e: HTMLElement, s: string, wait = 0) => { if (e.textContent === s) return; e.textContent = s; if (!still.matches) e.animate({ transform: ['translateY(70%)', 'none'], clipPath: ['inset(0 0 100%)', 'inset(-10% 0 -20%)'] }, { duration: 340, delay: wait, easing: 'cubic-bezier(.16,1,.3,1)', fill: 'backwards' }); };
+  const say = (e: HTMLElement, s: string, wait = 0) => { if (e.textContent === s) return; e.textContent = s; if (!still.matches && !quick) e.animate({ transform: ['translateY(70%)', 'none'], clipPath: ['inset(0 0 100%)', 'inset(-10% 0 -20%)'] }, { duration: 340, delay: wait, easing: 'cubic-bezier(.16,1,.3,1)', fill: 'backwards' }); };
   function show(now: number, seen = true) {
     for (const r of asks) { const k = clamp((now - r.a) / (r.b - r.a)); if (k === r.k) continue; r.k = k; r.e.style.setProperty('--k', k.toFixed(4)); r.e.classList.toggle('yet', now < r.a); r.e.classList.toggle('goes', k < 1); }
     versions.forEach((x) => { const on = now >= x.at; if (on !== x.on) { x.on = on; x.e.classList.toggle('yet', !on); } });
@@ -32,6 +33,6 @@ export function pace(root: HTMLElement, taken: () => void): Scene {
   chart.addEventListener('pointermove', (e) => { if (e.pointerType === 'mouse' ? e.movementX || e.movementY || over : e.buttons) place(e); }); chart.addEventListener('pointerdown', (e) => { place(e); if (e.pointerType !== 'mouse') chart.setPointerCapture(e.pointerId); });
   chart.addEventListener('pointerleave', leave); chart.addEventListener('pointerup', (e) => { if (e.pointerType !== 'mouse') leave(); }); chart.addEventListener('pointercancel', leave);
 
-  const scene: Scene = () => ({ long: BEGIN + LONG + .8, end() { if (!mine) rest(); }, draw(t) { const k = (t - BEGIN) / LONG; show(k < 0 ? from - 1 : from + (to - from) * Math.min(1.02, way(k)), k > 0 && k < 1.02); } });
-  scene.opens = .4; return scene;
+  const scene: Scene = () => ({ long: BEGIN + LONG + .3, until: BEGIN + LONG, end() { if (!mine) rest(); }, draw(t) { const k = (t - BEGIN) / LONG, back = 1 - smooth(t / BACK); quick = back > 0; show(back > 0 ? from + (to - from) * back : k < 0 ? from - 1 : from + (to - from) * Math.min(1.02, way(k)), k < 1.02); } });
+  return scene;
 }
