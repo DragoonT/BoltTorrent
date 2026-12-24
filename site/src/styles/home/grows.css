@@ -18,7 +18,9 @@
 .ep-pad:focus-visible { outline: .1875rem solid #fffefb; outline-offset: .25rem; }
 
 /* What you give away grows. The picture is laid out in units of its own (scripts/home/scenes/wood.ts): --k is one of them on the screen, --dx and --dy where its corner lies; the script writes them */
-.gw { height: 35rem; --k: .0625rem; --dx: 0rem; --dy: 0rem; } .gw:hover { background: var(--tint); } .gw:hover h3 a { text-decoration: none; } .gw .card-say:hover h3 a { text-decoration: underline; }
+.gw { height: 35rem; --k: .0625rem; --dx: 0rem; --dy: 0rem; }
+/* In both cards only the words are the link: the picture answers by itself */
+:is(.ep, .gw):hover { background: var(--tint); } :is(.ep, .gw):hover h3 a { text-decoration: none; } :is(.ep, .gw) .card-say:hover h3 a { text-decoration: underline; } .ep .card-say { position: relative; }
 .gw-land { position: absolute; inset: 0; border-radius: inherit; }
 .gw-land canvas { position: absolute; left: 0; top: 0; width: 100%; height: 100%; pointer-events: none; }
 .card-wide.gw .card-say { position: relative; z-index: 1; width: 27rem; padding: 2.25rem 0 0 2.25rem; }
