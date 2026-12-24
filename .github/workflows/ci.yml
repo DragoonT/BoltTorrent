@@ -97,7 +97,7 @@ jobs:
               [[ "$part" != fit* ]] || [ "$fit" = true ] || continue
               [[ "$part" = fit* ]] || [[ "$os" != *Mac* ]] || continue
               # In a Mac's small window each scene is looked at in more places: three machines for it, two for the others.
-              case "$os $part" in *Mac*/2 | Windows*/3 | Linux*/3) continue ;; esac
+              case "${os#*=} $part" in *Mac*/2 | Windows*/3 | Linux*/3) continue ;; esac
               tests="$tests{\"on\":\"${os%%=*}\",\"os\":\"${os#*=}\",\"part\":\"$part\"},"
             done
           done
