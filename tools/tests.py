@@ -46,8 +46,17 @@ FIT = "input_tests::fit::"
 # What goes by the real clock: one at a time, after the others.
 ALONE = ["input_tests::polish_awards::"]
 
-# Programs whose tests wait for something most of the time: twice as many side by side as there are processors, 16 at the most.
-WAITING = {"bolttorrent_core-end_to_end"}
+# Programs whose tests wait for something most of the time (a peer, a timer, the disk): how many tests side by side for
+# each processor, 16 at the most. Measured on four of them, each program alone: these three kept 4, 17 and 10 % busy.
+WAITING = {
+    "librqbit-librqbit": 4,
+    "bolttorrent_core-end_to_end": 4,
+    "bolttorrent_core-bolttorrent_core": 2,
+    "bolttorrent_services-bolttorrent_services": 2,
+    "bolttorrent_desktop-bolttorrent": 1.5,
+}
+# On GitHub so many programs at once, the longest first: the short ones run beside them.
+AT_ONCE = 4
 
 AGAIN_AT_MOST = 5
 
@@ -154,7 +163,7 @@ class Runner:
         skip = os.environ.get("BT_SKIP", "").split() + ([] if alone else job.get("skip", []) + ALONE)
         args += [a for s in skip for a in ("--skip", s)]
         start = time.time()
-        many = min(16, 2 * (os.cpu_count() or 4)) if program[2] in WAITING else 0
+        many = 0 if job.get("only") else min(16, int(WAITING.get(program[2], 0) * (os.cpu_count() or 4)))
         threads = 1 if alone else max(self.threads, many)
         code = self.start(program, args, threads, log)
         said = log.read_text(encoding="utf-8", errors="replace")
@@ -200,6 +209,13 @@ def main():
     # Texts of the window are told in every language, also where the console has a code page of its own.
     for out in (sys.stdout, sys.stderr):
         out.reconfigure(encoding="utf-8", errors="replace")
+    if not WINDOWS:
+        # A Mac gives a program 256 open files, and tests side by side want more.
+        import resource
+        now, most = resource.getrlimit(resource.RLIMIT_NOFILE)
+        want = 8192 if most == resource.RLIM_INFINITY else min(8192, most)
+        if now != resource.RLIM_INFINITY and now < want:
+            resource.setrlimit(resource.RLIMIT_NOFILE, (want, most))
     asked = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     asked.add_argument("part", nargs="*", help="engine, window, fit; all of them when nothing is named")
     asked.add_argument("-p", "--package", action="append", default=[])
@@ -220,8 +236,8 @@ def main():
 
     cores = os.cpu_count() or 4
     mine = cores if ON_GITHUB else max(2, cores * 2 // 3)
-    at_once = args.at_once or max(1, mine // 8)
-    args.threads = args.threads or max(2, mine // at_once)
+    at_once = args.at_once or (AT_ONCE if ON_GITHUB else max(1, mine // 8))
+    args.threads = args.threads or max(2, mine if ON_GITHUB else mine // at_once)
     os.environ.setdefault("CARGO_BUILD_JOBS", str(mine))
 
     if args.package:
@@ -241,6 +257,8 @@ def main():
         programs = build(job)
         if args.no_run:
             continue
+        # The longest first (`WAITING` names them), or one of them would begin when all the others are over.
+        programs.sort(key=lambda p: -WAITING.get(p[2], 0))
         # `fit` takes every thread there is by itself.
         few = 1 if job.get("only") else at_once
         with ThreadPoolExecutor(few) as pool:

@@ -8,6 +8,7 @@
 #[path = "../common/mod.rs"]
 mod common;
 
+mod a_minute;
 mod apart;
 mod borders;
 mod call_back;

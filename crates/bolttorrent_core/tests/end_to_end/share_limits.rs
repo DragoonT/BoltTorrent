@@ -12,7 +12,7 @@ use bolttorrent_core::{
 };
 use tokio::runtime::Handle;
 
-async fn start(cfg: &Config) -> Engine {
+pub async fn start(cfg: &Config) -> Engine {
     let engine = Engine::start(
         cfg.clone(),
         FakeProbe::new(&cfg.interface, true),
@@ -32,7 +32,7 @@ fn has(engine: &Engine, hash: &str) -> bool {
         .any(|r| r.info_hash == hash)
 }
 
-fn event_text(engine: &Engine, hash: &str, kind: EventKind) -> Option<String> {
+pub fn event_text(engine: &Engine, hash: &str, kind: EventKind) -> Option<String> {
     engine
         .events()
         .into_iter()
@@ -49,7 +49,7 @@ fn at_once(action: ShareAction) -> SeedLimits {
     }
 }
 
-async fn add_download(engine: &Engine, file: &Path, folder: &Path) -> String {
+pub async fn add_download(engine: &Engine, file: &Path, folder: &Path) -> String {
     engine
         .add_request(intake(Source::File(file.to_owned()), folder.to_owned()))
         .await
@@ -222,47 +222,6 @@ async fn match_all_waits_for_every_limit_set() {
     assert_eq!(
         event_text(&engine, &hash, EventKind::RatioReached).as_deref(),
         Some("Ratio limit reached")
-    );
-    engine.shutdown().await;
-    source.stop().await;
-}
-
-/// A minute seeding without any upload reaches an inactive limit of one minute; the global
-/// value applies to a download that follows the global limits.
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn the_inactive_seeding_time_stops_an_idle_download() {
-    init_logs();
-    let tmp = tempfile::tempdir().unwrap();
-    let tracker = FakeTracker::start().await;
-    let tor = make_single(tmp.path(), 1, &tracker).await;
-    let source = serve(&tor, &tracker).await;
-    let engine = start(&test_config(tmp.path())).await;
-    engine
-        .set_share_settings(ShareSettings {
-            inactive_mins: Some(1),
-            ..ShareSettings::default()
-        })
-        .await
-        .unwrap();
-    let hash = add_download(&engine, &tor.torrent_file, &tmp.path().join("dl")).await;
-    assert_eq!(row(&engine, &hash).inactive_limit_mins, Some(1));
-    wait_until("seeding", 30, || {
-        row(&engine, &hash).state == SeedState::Seeding
-    })
-    .await;
-    wait_until("the idle time is counted", 10, || {
-        row(&engine, &hash).idle_secs >= 2
-    })
-    .await;
-    assert_eq!(row(&engine, &hash).state, SeedState::Seeding);
-    wait_until("stopped after a minute without upload", 90, || {
-        row(&engine, &hash).state == SeedState::Done
-    })
-    .await;
-    assert!(row(&engine, &hash).idle_secs >= 60);
-    assert_eq!(
-        event_text(&engine, &hash, EventKind::RatioReached).as_deref(),
-        Some("Inactive seeding time limit reached")
     );
     engine.shutdown().await;
     source.stop().await;
