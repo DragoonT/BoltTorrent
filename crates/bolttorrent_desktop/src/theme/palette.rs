@@ -193,6 +193,18 @@ impl Palette {
             .unwrap_or(self.text)
     }
 
+    /// The hint in an empty box («127.0.0.1:1080»): the third grey, moved toward the text until it reads on the
+    /// ground of a box, which in the dark is lighter than anything else words stand on.
+    pub fn hint(&self) -> Hsla {
+        readable(self.text_3, self.box_ground(), 4.5, self.text)
+    }
+
+    /// The ground of a box on a card of Settings.
+    pub(super) fn box_ground(&self) -> Hsla {
+        let card = over(self.raise, self.surface);
+        if self.dark { over(self.raise_2, card) } else { card }
+    }
+
     /// The window background: `--bg`, see-through on Mica.
     pub fn window_bg(&self) -> Hsla {
         if self.mica {

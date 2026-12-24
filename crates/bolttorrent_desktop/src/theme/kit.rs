@@ -75,7 +75,7 @@ pub fn apply(
         c.accent = p.raise_2;
         c.accent_foreground = p.text;
         c.muted = p.raise_2;
-        c.muted_foreground = p.text_3;
+        c.muted_foreground = p.hint();
         c.popover = p.menu;
         c.popover_foreground = p.text;
         c.skeleton = p.raise_2;
