@@ -1,0 +1,79 @@
+---
+// New, but not raw: the window hangs on a cable, and the visitor may pull its plug. The tile it is plugged into runs through the names of the program's own tests and stops at the one that is about to be played (scripts/home/solid.ts).
+import '../../app/app.css';
+import { ic, meter, name } from '../../app/kit';
+import { speed, torrents } from '../../app/demo';
+import { tests } from '../../data/home';
+
+/** Names of tests as they stand in the source of 2.8.1 (crates, #[test] and #[tokio::test]), in the order in which they go by */
+const names = `what_others_use_is_refused a_silent_router_is_an_error nothing_unsigned_or_changed_gets_in a_dead_tracker_is_told_once a_helper_that_hangs_is_not_left_behind the_full_moon_is_where_the_almanac_has_it
+a_full_drive_still_saves_the_list_once an_anniversary_comes_once_a_year a_damaged_piece_is_neither_sent_nor_kept no_file_is_deleted_while_the_rest_waits a_paused_download_stays_paused a_power_cut_at_any_step_is_finished_by_the_next_start
+a_crash_in_the_middle_loses_nothing
+every_dialog_has_a_name a_slow_source_holds_nobody_back an_import_can_be_undone english_has_one_and_many a_removed_torrent_comes_back_whole a_press_faster_than_the_answer_is_not_lost a_busy_disk_is_left_alone_for_longer awards_and_statistics_have_no_gradients nothing_changed_sends_nothing
+it_goes_on_after_a_crash
+a_second_click_turns_the_order_round the_recycle_bin_has_a_size a_failed_update_starts_the_old_app_again one_bad_value_costs_only_itself a_disk_that_fills_up_leaves_no_half_folder an_episode_is_taken_once a_log_off_saves_the_list_in_its_few_seconds the_journal_goes_on_over_a_restart
+an_unfinished_download_goes_on_at_the_start
+a_name_from_the_network_is_only_a_name a_tracker_hears_each_event_once nothing_is_kept_longer_than_a_minute an_older_app_reads_a_newer_file a_silent_peer_keeps_its_connection who_sent_bad_data_is_not_called_back a_damaged_list_is_set_aside a_restart_goes_on_where_it_was
+saved_progress_says_what_is_missing
+a_folder_of_somebody_else_is_passed_by the_order_stays_while_speeds_change a_file_in_use_is_refused a_clock_that_starts_years_back_loses_nothing the_password_never_shows_in_debug_or_errors an_update_waits_out_a_long_file_move a_piece_that_is_lacked_goes_first a_broken_connection_goes_on_from_where_it_was
+the_data_reaches_the_disk_before_the_bitfield
+a_long_name_keeps_both_its_ends a_locked_file_rolls_the_update_back days_nobody_counted_are_not_called_quiet the_menu_fits_a_short_window files_that_share_nothing_leave_nothing a_pause_is_answered_while_the_engine_is_busy a_start_calls_them_before_the_tracker_answers
+a_restart_calls_the_peers_of_last_time`.split(/\s+/);
+/** Those it stops at say what is about to happen in the window. Below each stands what it does, after its own comment in the source */
+const stops: [name: string, does: string][] = [
+  ['a_crash_in_the_middle_loses_nothing', 'The power goes at the worst moments.'],
+  ['it_goes_on_after_a_crash', 'It stops without a word in the middle, and starts again.'],
+  ['an_unfinished_download_goes_on_at_the_start', 'Its saved progress says what it lacks.'],
+  ['saved_progress_says_what_is_missing', 'And that is enough to go on.'],
+  ['the_data_reaches_the_disk_before_the_bitfield', 'Or a power cut would leave holes that count as checked.'],
+  ['a_restart_calls_the_peers_of_last_time', 'They are called at once, before any tracker answers.'],
+];
+const at = stops.map(([n]) => names.indexOf(n)), first = at[0];
+
+const rows = torrents.filter((t) => t.state === 'down'), sum = (f: (t: (typeof rows)[number]) => number) => torrents.reduce((a, t) => a + f(t), 0), pc = (part: number) => Math.floor(part * 100), num = (n: number) => n.toLocaleString('en-US');
+const readout = (v: string) => { const [n, unit] = v.split(' '); return `<span class="a-readout"><b>${n}</b><span>${unit}</span></span>`; };
+---
+<section class="solid-part" id="solid" aria-labelledby="h-solid">
+  <div class="solid-in" id="unplug">
+    <div class="solid-say">
+      <h2 id="h-solid" data-come>New, but not raw</h2>
+      <p class="lead" data-come>You are right to be careful with a program this young. So here is its plug: pull it in the middle of a download.</p>
+    </div>
+    <div class="solid-win" role="img" aria-label="The mini window of BoltTorrent with three downloads: 64, 22 and 7 percent of them are here">
+      <div class="solid-face"><div class="app solid-mini alive">
+        <div class="solid-mini-head"><Fragment set:html={name()} /><span class="a-space"></span><Fragment set:html={ic('pause')} /><svg class="i" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 4h16a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2m-2 6h20M5.5 7H6m3.5 0h.5m3.5 0h.5" /></svg><Fragment set:html={ic('x')} /></div>
+        <div class="solid-mini-speeds">
+          <span><small><Fragment set:html={ic('arrow-down', 12)} />DOWN</small><Fragment set:html={readout(speed(sum((t) => t.down)))} /></span>
+          <span><small><Fragment set:html={ic('arrow-up', 12)} />UP</small><Fragment set:html={readout(speed(Math.round(sum((t) => t.up))))} /></span>
+          <span class="solid-mini-all"><span>≈ 1 h 16 min</span><span>{rows.length} downloading</span></span>
+        </div>
+        <div class="solid-mini-list">{rows.map((t) => <div><span>{t.name}</span><Fragment set:html={meter(t.part, 4)} /><b>{pc(t.part)}<small>%</small></b></div>)}</div>
+      </div></div>
+      <i class="solid-boot" aria-hidden="true"></i>
+    </div>
+    <i class="solid-still" aria-hidden="true"></i>
+    <div class="solid-tile ink-card">
+      <p class="solid-n" data-live><b data-n>{num(tests.all)}</b></p>
+      <h3>tests passed before version {tests.of} went out</h3>
+      <p>{num(tests.windows)} on Windows, {num(tests.linux)} on Linux, {num(tests.mac)} on a Mac. A version goes out only when all of them pass.</p>
+      <ol class="solid-list" aria-hidden="true" translate="no" data-live>{names.map((n, i) => <li class:list={[at.includes(i) && 'solid-stop', i === first && 'solid-on']} style={`--d:${i - first}`}><span>{n}</span><b>ok</b></li>)}</ol>
+      <div class="solid-what" data-live>
+        {stops.map(([, does], i) => <p hidden={i > 0}>{does}</p>)}
+        <dl><div><dt>Before</dt>{rows.map((t) => <dd><span>{pc(t.part)}%</span></dd>)}</div><div><dt>After</dt>{rows.map((t) => <dd><span>{pc(t.part)}%</span></dd>)}</div></dl>
+      </div>
+      <i class="solid-holes" aria-hidden="true"></i>
+      <button type="button" class="solid-plug" aria-label="Pull the plug">
+        <svg viewBox="0 0 99 60" aria-hidden="true">
+          <g class="solid-ink"><path d="M79 9.5h18a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2H79zM79 41.5h18a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2H79zM0 26h20v8H0z" /><rect x="1.5" y="23.5" width="4.5" height="13" rx="1.5" /><rect x="7.5" y="21.5" width="4.5" height="17" rx="1.5" /><rect x="13.5" y="19" width="5.5" height="22" rx="1.5" /></g>
+          <rect class="solid-body" x="20.5" y="1.5" width="57" height="57" rx="12.5" />
+          <g class="solid-up"><path class="solid-bolt" transform="translate(31.2 9.2) scale(.412) translate(-256.95 0)" d="M265.4.85a2.9 2.9 0 0 1 2-.85h61.9a2.9 2.9 0 0 1 2.1.85l7.5 7.56a2.9 2.9 0 0 1 .9 2.05v8.72a2.07 2.07 0 0 1-2.1 2.07H259a2.07 2.07 0 0 1-2-2.07v-8.72a2.9 2.9 0 0 1 .8-2.05zM282.2 30.7a1.85 1.85 0 0 1 1.7-1.3h35.9a1.85 1.85 0 0 1 1.8 2.4l-7.2 24a1.1 1.1 0 0 0 1.1 1.4h9.9a1.85 1.85 0 0 1 1.3 3.2l-46 40.4a1.67 1.67 0 0 1-2.7-1.7l7.9-26.3a1.1 1.1 0 0 0-1.1-1.4h-12.3a1.85 1.85 0 0 1-1.8-2.4z" /></g>
+        </svg>
+      </button>
+    </div>
+  </div>
+  <div class="solid-foot">
+    <p>After every 16 MB of a download, BoltTorrent makes sure they are on the disk and writes that down. After a power cut it goes on from there: a few megabytes come again, the rest does not.</p>
+    <p>It is written in Rust. The compiler refuses code that uses memory it has already given back, one of the old ways to crash. The tests look for the rest.</p>
+  </div>
+  <p class="vh" role="status" data-solid-said></p>
+</section>
