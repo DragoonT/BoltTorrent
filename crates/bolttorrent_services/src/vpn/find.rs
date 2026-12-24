@@ -42,13 +42,18 @@ fn program(file: &str) -> Option<&'static str> {
 }
 
 /// Whom to ask, each port once: the ports known for it, and whatever a known program listens on. The core
-/// of a program (`xray`) at the usual port of another is that one's.
+/// of a program (`xray`) at the usual port of another is that one's, with all its ports.
 fn suspects(listeners: &[(u16, String)]) -> Vec<Found> {
     let usual = |port| PORTS.iter().find(|(p, _)| *p == port).map(|(_, name)| *name);
+    let core = |file: &str| ["xray", "v2ray", "sing-box", "mihomo"].iter().any(|c| file.to_ascii_lowercase().starts_with(c));
+    // `v2rayN` itself begins with the name of a core.
+    let whose = |file: &str| {
+        let ports = listeners.iter().filter(|(_, f)| f == file).map(|(port, _)| *port);
+        ports.filter_map(usual).next().filter(|_| core(file))
+    };
     let mut out: Vec<Found> = Vec::new();
     for (port, file) in listeners {
-        let core = ["xray", "v2ray", "sing-box", "mihomo"].iter().any(|c| file.to_ascii_lowercase().starts_with(c));
-        let name = program(file).map(|name| usual(*port).filter(|_| core).unwrap_or(name));
+        let name = program(file).map(|name| whose(file).unwrap_or(name));
         if let Some(name) = name
             && !out.iter().any(|f| f.port == *port)
         {
@@ -199,6 +204,9 @@ mod tests {
         assert!(!found.iter().any(|(_, p)| *p == 8080), "a stranger is not asked");
         assert!(!found.iter().any(|(_, p)| *p == 7890), "nor one that is known to be another");
         assert!(found.contains(&("Hiddify".to_owned(), 12334)), "a usual port is asked where nobody is seen");
+        // One program with two ports is there once in the end (`look`), by one name.
+        let two = names(&[(10810, "xray.exe"), (10808, "xray.exe")]);
+        assert!(two[..2].iter().all(|(name, _)| name == "v2rayN"), "{two:?}");
         assert_eq!(names(&[(3000, "sing-box")])[0], ("sing-box".to_owned(), 3000));
         assert_eq!(names(&[(12334, "")]).iter().filter(|(_, p)| *p == 12334).count(), 1, "whose it is may be hidden");
     }
