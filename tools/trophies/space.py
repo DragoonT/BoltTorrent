@@ -80,6 +80,7 @@ class Turned:
 
     def __init__(self, yaw, pitch=None, cx=CX, foot=476, step=9):
         self.yaw, self.pitch, self.cx, self.foot, self.step = yaw, pitch or (lambda f: PITCH), cx, foot, step
+        self.turns = max(0, round(yaw(END) / 360))
 
     # -- where things are
     def y(self, f, y):
@@ -179,8 +180,8 @@ class Turned:
 
             def now(f):
                 a0, s, k = az + self.yaw(f), sin(self.pitch(f)), sin(PITCH)
-                # After a whole turn it is in front again (a play ends there; an entrance comes from below 0).
-                a0 -= 360 * max(0, math.floor((a0 + 180) / 360))
+                # A play can end whole turns further: there it is in front again.
+                a0 -= 360 * min(self.turns, max(0, math.floor((a0 + 180) / 360)))
 
                 def to(x, y):
                     R = reach(y)
