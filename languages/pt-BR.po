@@ -1428,7 +1428,7 @@ msgstr "Conectado"
 #: crates/bolttorrent_desktop/src/views/title_bar.rs
 #, python-brace-format
 msgid "{name} is not connected · torrents wait"
-msgstr "{name} não está conectado · os torrents esperam"
+msgstr "{name} não está conectado · torrents esperam"
 
 #. Russian: Торренты ждут
 #: crates/bolttorrent_desktop/src/views/classic/status.rs

@@ -41,8 +41,8 @@ mod tests {
         assert_eq!(s.at(ip(200)), 2, "the same peer twice is one");
         s.note(ip(1), ip(201));
         assert_eq!((s.at(ip(200)), s.at(ip(201))), (1, 1), "its last word holds");
-        for n in 0..PEERS {
-            s.note(IpAddr::from([198, 51, 100, n as u8]), ip(202));
+        for n in (0..=u8::MAX).take(PEERS) {
+            s.note(IpAddr::from([198, 51, 100, n]), ip(202));
         }
         assert_eq!((s.at(ip(200)), s.at(ip(202))), (0, PEERS));
     }

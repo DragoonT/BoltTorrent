@@ -1428,7 +1428,7 @@ msgstr "Kapcsolódva"
 #: crates/bolttorrent_desktop/src/views/title_bar.rs
 #, python-brace-format
 msgid "{name} is not connected · torrents wait"
-msgstr "{name} nincs csatlakozva · a torrentek várnak"
+msgstr "{name} nincs csatlakozva · torrentek várnak"
 
 #. Russian: Торренты ждут
 #: crates/bolttorrent_desktop/src/views/classic/status.rs

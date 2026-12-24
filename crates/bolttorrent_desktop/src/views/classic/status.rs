@@ -240,6 +240,15 @@ impl ClassicView {
                 (false, true, text, None)
             }
             (Kind::Intake, Some(s), None) => match &s.intake_link {
+                IntakeLink::Up { .. } if let Some(name) = s.through.as_deref().filter(|_| s.goes_past) => (
+                    false,
+                    false,
+                    match tight {
+                        false => Lf!("{name} lets torrents past the VPN", "{name} пускает торренты мимо VPN"),
+                        true => L("Past the VPN", "Мимо VPN").to_owned(),
+                    },
+                    None,
+                ),
                 IntakeLink::Up { listen_port } => (
                     true,
                     false,
@@ -302,6 +311,8 @@ impl ClassicView {
                 ),
             },
         };
+        // A VPN's name can be as long as somebody likes.
+        let named = mode == Kind::Intake && snap.is_some_and(|s| s.through.is_some());
         let dot: AnyElement = if wait {
             motion::spinner_in("cl-sb-spin", 12., p.text_3, cx.reduce_motion())
         } else {
@@ -329,7 +340,7 @@ impl ClassicView {
             .gap(px(6.))
             .when(!ok && !wait, |d| d.text_color(p.red))
             // A start's words are the last to give way, cut short.
-            .when(startup.is_some(), |d| d.flex_shrink_1().min_w_0())
+            .when(startup.is_some() || named, |d| d.flex_shrink_1().min_w_0())
             .child(dot)
             // The words and the number one gap apart, as in the other parts ("DHT: 312 узлов"):
             // the "·" sits evenly between them.
@@ -338,8 +349,9 @@ impl ClassicView {
             } else {
                 div()
                     .flex()
+                    .when(named, |d| d.min_w_0())
                     .gap(px(4.))
-                    .child(text)
+                    .child(div().when(named, |d| d.min_w_0().truncate()).child(text))
                     .when_some(port, |d, port| {
                         d.child("·")
                             .child(L("port", "порт"))
