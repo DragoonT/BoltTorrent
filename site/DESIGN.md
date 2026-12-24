@@ -117,7 +117,7 @@ What a motion says is the same on every page. `src/styles/motion.css` holds what
 
 - **Another one of the same kind is chosen.** The marker slides from the old place to the new one: `.pair` for a switch, the class `slides` for any other row or list of choices.
   Between words that stand far apart it runs out of the one and into the other instead.
-- **Something takes the place of something else** (a view, a dialog, the words beside a key, the next steps). The new one is laid on from the top, `wipe` in `util.ts`, 200 to 280 ms.
+- **Something takes the place of something else** (a view, a dialog, the words beside a key, the next steps). The new one is laid on from the top, `wipe` in `util.ts`, 200 to 280 ms. A switch between two looks goes back the way it came.
   Whatever is large stays whole underneath until it is covered, so there is never an empty frame. A picture is changed only when the new one is ready.
 - **More of the same is shown.** A fold opens to its height: the class `folds` on the list, `unfold` when a script opens it. "Open all" opens at once.
 - **Something comes over the page** (the finder, the languages, a tip). It comes a few pixels from where it was called, and leaves faster than it came.
