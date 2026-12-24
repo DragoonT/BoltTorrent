@@ -95,5 +95,5 @@ export function episodes(card: HTMLElement, taken: () => void): Scene {
     begin(stageOf.app); measure(); const again = stageOf.times > 0 ? BACK : 0, { point, far, at } = stageOf, [bx, by] = at(page.go, .5, .62), way: Way = [[.02, ...far(.86, 1.1)], [PRESS - .13, bx, by, .6, .16], [PRESS + 1.15, ...far(-.12, 1.04), .9, -.18]];
     return { long: LONG + again, draw(q) { const t = q - again; clock = t < 0 ? LONG * (1 - smooth(q / again)) : t; draw(clock); point(t, narrow.matches ? [[0, 0, 0], [0, 0, 0]] : way, [PRESS]); }, end() { if (!mine) draw((clock = LONG)); } };
   };
-  scene.opens = .5; scene.stays = true; return scene;
+  scene.opens = .5; scene.stays = true; scene.until = 3.1; return scene;
 }

@@ -1,6 +1,6 @@
 // How little memory it takes. The tile of the program stands there large; then it gets as small as it is, and what it lay on comes out from under it: the squares of a laptop's memory, one for a hundred torrents.
-// White ones are what this very page takes. Then a thousand torrents fly out of the switch into it, and it is two squares and a half.
-//  .1 the tile · .75 to 1.55 it shrinks into its square · the others come out from under it and around it · 2.1 the squares of this page · 3.3 "1,000" is pressed · 3.4 to 5.2 they fly in · 7.2 "100" · 8.3 as before
+// White ones are what this very page takes. Whoever comes back to it sees a thousand torrents fly out of the switch into it, and it is two squares and a half.
+//  .1 the tile · .75 to 1.55 it shrinks into its square · the others come out from under it and around it · 2.1 the squares of this page · 3 all is there    after that: .95 "1,000" is pressed · to 2.9 they fly in · 4.85 "100" · 6 as before
 import { num } from '../../i18n/t';
 import { $, $$, clamp, mover, narrow, still, wake } from '../util';
 import type { Scene } from './acts';
@@ -77,16 +77,17 @@ export function room(card: HTMLElement, taken: () => void): Scene {
   if (still.matches) { rest = true; measure(); paint(9, HOME); }
 
   const scene: Scene = ({ point, far, times }) => {
-    const opening = !times, IN = opening ? 3.3 : .95, OUT = IN + 3.9, [, some, many] = inputs.map((i) => i.nextElementSibling as HTMLElement), more = counts[2] - HOME; rest = false; measure();
+    if (!times) { rest = false; measure(); return { long: 3, until: 2.6, end() { if (!mine) { rest = true; paint(9, HOME); } }, draw(t) { paint(t, HOME); } }; }
+    const IN = .95, OUT = IN + 3.9, [, some, many] = inputs.map((i) => i.nextElementSibling as HTMLElement), more = counts[2] - HOME; rest = false; measure();
     const on = (e: HTMLElement, fx = .6): [number, number] => { const r = card.getBoundingClientRect(), b = e.getBoundingClientRect(); return [b.left - r.left + b.width * fx, b.top - r.top + b.height * .72]; };
-    const way: Way = [[IN - 1.15, ...far(.62, 1.12)], [IN - .16, ...on(many), .95, .16], [IN + 1.5, ...far(.4, .98), 1, -.2], [OUT - .16, ...on(some), .9, .18], [OUT + 1.35, ...far(.5, 1.12), .95, -.2]];
+    const way: Way = [[IN - 1.15, ...far(.62, 1.12)], [IN - .16, ...on(many), .95, .16], [IN + 1.5, ...far(.4, 1.15), 1, -.2], [OUT - .16, ...on(some), .9, .18], [OUT + 1.35, ...far(.5, 1.12), .95, -.2]];
     const set = (i: number) => { if (!inputs[i].checked) inputs[i].checked = true; };
-    return { long: OUT + 2.2, end() { if (!mine) { rest = true; set(1); inputs.forEach((i) => (i.nextElementSibling as HTMLElement).style.removeProperty('transform')); paint(9, HOME); } }, draw(t) {
+    return { long: OUT + 2.2, until: OUT + 1.35, end() { if (!mine) { rest = true; set(1); inputs.forEach((i) => (i.nextElementSibling as HTMLElement).style.removeProperty('transform')); paint(9, HOME); } }, draw(t) {
       const a = t - IN, b = t - OUT; set(a > 0 && b < 0 ? 2 : 1);
       many.style.transform = `scale(${1 - .07 * tap(t, IN)})`; some.style.transform = `scale(${1 - .07 * tap(t, OUT)})`;
       if (b > 0) { const [gone, fly] = swarm(b, more); paint(9, counts[2] - gone, fly.map(([i, f]) => [i, 1 - f])); }
       else if (a > 0) { const [there, fly] = swarm(a, more); paint(9, HOME + there, fly, 2, .16 * clamp(fly.length / 60) + thud(t, IN + 2.05, 0, .05)); }
-      else paint(opening ? t : 9, HOME);
+      else paint(9, HOME);
       point(t, narrow.matches ? [[0, 0, 0], [0, 0, 0]] : way, [IN, OUT]);
     } };
   };

@@ -68,5 +68,5 @@ export function play(root: HTMLElement, taken: () => void): Scene {
       evening = q >= long; draw();
     } };
   };
-  scene.stays = true; return scene;
+  scene.stays = true; scene.until = 2.8; return scene;
 }

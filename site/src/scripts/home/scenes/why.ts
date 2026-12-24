@@ -101,7 +101,7 @@ export function why(card: HTMLElement, taken: () => void): Scene {
     plan = lay ? { ...LIES, off: PRESS } : { falls: .3, says, off: PRESS };
     return { long: PRESS + 2.4, end() { if (!mine) paint(now); }, draw(t) { now = t; paint(t); point(t, way, [PRESS]); } };
   };
-  scene.ready = ready; scene.opens = .75; scene.stays = true;
+  scene.ready = ready; scene.opens = .75; scene.stays = true; scene.until = 3.3;
   onScreen(card, (on) => { if (on) return void ready(); if (!columns.length || grip) return; plan = LIES; now = 9; paint(now); }, '60% 0px');
   return scene;
 }

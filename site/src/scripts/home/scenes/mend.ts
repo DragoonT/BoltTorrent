@@ -100,7 +100,7 @@ export function mend(card: HTMLElement, taken: () => void): Scene {
     const way: Way = [[FROM - .95, ...far(.7, 1.12)], [P[0] - .13, ...spot(0), .82, -.16], [P[1] - .13, ...spot(1), .62, .2], [P[2] - .13, ...spot(2), .6, -.2], [P[2] + 1.35, ...far(1.04, 1.1), .95, -.2]];
     return { long: P[2] + 1.9, end() { if (!mine) paint(now); }, draw(t) { now = t; paint(t); point(t, way, P); } };
   };
-  scene.ready = ready; scene.opens = .6; scene.stays = true;
+  scene.ready = ready; scene.opens = .6; scene.stays = true; scene.until = 3.9;
   onScreen(card, (on) => { if (on) return void ready(); if (!rows.length || grip) return; plan = bad(); left = [AGO, 0]; jolt = 0; now = 9; paint(now); lift(); }, '60% 0px');
   return scene;
 }

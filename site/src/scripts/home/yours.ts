@@ -148,7 +148,7 @@ export function yours(card: HTMLElement, taken: () => void): Scene {
       [h - .05, ...start.high, .34, -.2], [h + .52, ...goal('high', to.high), .5, 0], [W - .08, wx, wy, .36, -.2], [W + .45, wx + 34 * wide, wy + 26 * wide, .38, 0], [END - .15, ...far(.34, 1.12), .7, .1]];
     // the value goes with the pointer
     const val = (k: Key, t: number) => (t <= G[k][0] ? from[k] : clamp(from[k] + ((along(way, Math.min(t, G[k][1]))[0] - start[k][0]) * RANGE[k].per) / wide, RANGE[k].min, RANGE[k].max)), held: Hold = { ...G, word: [W, TYPED + .3] };
-    return { long: END, end: () => settle(to), draw(t) {
+    return { long: END, until: END, end: () => settle(to), draw(t) {
       const text = t < W ? from.word : typed.slice(0, clamp(Math.floor((t - W - .12) / LETTER) + 1, 0, typed.length)); Object.assign(here, { accent: val('accent', t), round: val('round', t), high: val('high', t), word: text });
       paint(t, (k, ago) => val(k, t - ago), held, text); lines.word.face.classList.toggle('yours-types', t > W + .04 && t < TYPED + .3); point(t, way, [...KEYS.map((k) => clamp(t, ...G[k])), W]); if (t >= END) settle(to);
     } };
@@ -157,7 +157,7 @@ export function yours(card: HTMLElement, taken: () => void): Scene {
   function back({ point, at, far }: Stage, from: Look): Round {
     const T = .95, zero = Math.round(from.accent / N) * N, val = (k: Key, t: number) => lerp(from[k], k === 'accent' ? zero : HOME[k], smooth((t - T - .06 - KEYS.indexOf(k) * .05) / .5)), held = Object.fromEntries(ALL.map((k, i) => [k, [T + .03 + i * .05, T + .5 + i * .05]])) as Hold;
     const way: Way = [[.05, ...far(.5, 1.12)], [T - .15, ...at(undo, .55, .62), .72, -.14], [T + 1.35, ...far(.42, 1.14), .8, .16]], END = T + 1.5;
-    return { long: END, end: () => { undo.style.removeProperty('scale'); settle(HOME); }, draw(t) {
+    return { long: END, until: END, end: () => { undo.style.removeProperty('scale'); settle(HOME); }, draw(t) {
       const text = from.word.slice(0, clamp(from.word.length - Math.floor((t - T - .08) / .04), 0, from.word.length)); Object.assign(here, { accent: val('accent', t), round: val('round', t), high: val('high', t), word: text });
       paint(t, (k, ago) => val(k, t - ago), held, text); set(undo, 'scale', (1 - .08 * tap(t, T)).toFixed(3)); point(t, way, [T]); if (t >= END) settle(HOME);
     } };

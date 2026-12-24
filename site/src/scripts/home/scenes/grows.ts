@@ -132,5 +132,5 @@ export function grows(card: HTMLElement, taken: () => void): Scene {
     copies = wood!.trees.filter((o) => o.n <= 34).map((tree) => { const from = tree.from - .52 - .12 * (((tree.n * 7) % 5) / 5); return { tree, from, low: crown(Math.log10(landed(from)) / 3) }; }); wood!.until(when(FOREST));
     return { long: LONG, draw(t) { frame(t); if (t >= LONG) done(); }, end: done };
   };
-  scene.opens = .42; scene.once = scene.stays = true; scene.ready = async () => { make(); void reels().catch(() => {}); }; return scene;
+  scene.opens = .42; scene.until = 3.4; scene.once = scene.stays = true; scene.ready = async () => { make(); void reels().catch(() => {}); }; return scene;
 }
