@@ -64,7 +64,8 @@ Save it as `Dockerfile` beside `compose.yaml` and write `build: .` there instead
 
 ## All of it behind a VPN
 
-**With a WireGuard or AmneziaWG file** BoltTorrent connects by itself. No second container, no `NET_ADMIN` and no `/dev/net/tun` are needed.
+**With a WireGuard or AmneziaWG file** BoltTorrent connects by itself, from version 2.9 on. An older one does not know the variable below and goes
+out without the VPN, so look into the log after the start. No second container, no `NET_ADMIN` and no `/dev/net/tun` are needed.
 Put the `.conf` file of your VPN into the `config` folder, for example as `vpn.conf`, and add to `environment` in `compose.yaml`:
 
 ```yaml

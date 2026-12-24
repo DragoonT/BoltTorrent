@@ -3,7 +3,7 @@
 [Back to the README](../README.md)
 
 BoltTorrent needs no VPN. If you have one, **Settings → VPN** lets your torrents through it with one press, and they wait whenever it
-is gone. Which protocol it speaks does not matter.
+is gone. Which protocol it speaks does not matter. This page is there from version 2.9 on.
 
 [Your torrents through your VPN](#your-torrents-through-your-vpn) · [What it finds](#what-it-finds) ·
 [A WireGuard or AmneziaWG file](#a-wireguard-or-amneziawg-file) · [Another proxy](#another-proxy) ·
@@ -81,7 +81,7 @@ no router and no neighbour at the other end. **Only my seeds** sends through the
 
 ## On a server
 
-`--vpn /path/to/wg0.conf`, the variable `BOLTTORRENT_VPN` or `vpn = "wg0.conf"` in the
+From version 2.9 on: `--vpn /path/to/wg0.conf`, the variable `BOLTTORRENT_VPN` or `vpn = "wg0.conf"` in the
 [configuration file](INSTALL.md#the-configuration-file). It holds from before the first connection. [With Docker](SERVER.md#all-of-it-behind-a-vpn)
 no second container is needed.
 
