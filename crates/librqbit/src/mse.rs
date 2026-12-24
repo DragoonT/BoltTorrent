@@ -182,6 +182,8 @@ impl Rc4 {
         rc4
     }
 
+    // Everything in the table is a byte, and so is `j`.
+    #[allow(clippy::cast_possible_truncation)]
     pub(crate) fn apply(&mut self, data: &mut [u8]) {
         let (mut i, mut j) = (self.i, u32::from(self.j));
         let s = &mut self.s;
