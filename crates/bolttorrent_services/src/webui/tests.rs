@@ -2587,6 +2587,39 @@ async fn a_renewed_certificate_is_taken_without_a_restart() {
     assert_eq!(t.state.webui.status.lock().error, None);
 }
 
+/// A new password hangs up on whoever is connected. Who comes a moment later, before the listener has
+/// heard of it, is a new connection: it was reset with the others now and then.
+#[tokio::test(flavor = "multi_thread")]
+async fn who_comes_after_the_others_were_hung_up_on_stays() {
+    use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
+    let t = start(|_| {}).await;
+    let ask = b"GET /api/v2/app/version HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n";
+    for _ in 0..300 {
+        let mut before = tokio::net::TcpStream::connect(("127.0.0.1", t.port)).await.unwrap();
+        before.write_all(b"GET /").await.unwrap();
+        t.state.webui.running.lock().as_ref().unwrap().hang_up();
+        let mut after = tokio::net::TcpStream::connect(("127.0.0.1", t.port)).await.unwrap();
+        let mut said = Vec::new();
+        after.write_all(ask).await.unwrap();
+        after.read_to_end(&mut said).await.unwrap();
+        assert!(said.starts_with(b"HTTP/1.1 "), "{}", String::from_utf8_lossy(&said));
+    }
+}
+
+/// Open connections end with a new password, whatever they are at.
+#[tokio::test(flavor = "multi_thread")]
+async fn whoever_is_connected_is_hung_up_on() {
+    use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
+    let t = start(|_| {}).await;
+    let mut open = tokio::net::TcpStream::connect(("127.0.0.1", t.port)).await.unwrap();
+    open.write_all(b"GET /api/v2/app/version HTTP/1.1\r\nHost: localhost\r\n\r\n").await.unwrap();
+    let mut some = [0; 9];
+    open.read_exact(&mut some).await.unwrap();
+    t.state.webui.running.lock().as_ref().unwrap().hang_up();
+    let ends = async { while open.read(&mut [0; 1024]).await.is_ok_and(|n| n > 0) {} };
+    tokio::time::timeout(Duration::from_secs(5), ends).await.expect("it is kept open");
+}
+
 /// A client that shows the whole page of settings sends all of it back to change one thing.
 #[tokio::test(flavor = "multi_thread")]
 async fn preferences_sent_back_as_they_came_change_nothing() {

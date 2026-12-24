@@ -404,23 +404,20 @@ async fn accept_loop(
     listener: TcpListener,
     state: Arc<AppState>,
     shared: Arc<Shared>,
-    mut hang_up: tokio::sync::watch::Receiver<u64>,
+    hang_up: tokio::sync::watch::Receiver<u64>,
 ) {
     let any = shared.any;
     let mut conns = tokio::task::JoinSet::new();
     loop {
         while conns.try_join_next().is_some() {}
-        let accepted = tokio::select! {
-            accepted = listener.accept() => accepted,
-            Ok(()) = hang_up.changed() => {
-                conns.abort_all();
-                continue;
-            }
-        };
-        let Ok((stream, peer)) = accepted else {
+        let Ok((stream, peer)) = listener.accept().await else {
             tokio::time::sleep(Duration::from_millis(50)).await;
             continue;
         };
+        // Each connection listens for the word to end by itself, from here on: one that comes right after it is new, and
+        // was reset with the others when this loop ended them all.
+        let mut ended = hang_up.clone();
+        ended.mark_unchanged();
         let Ok(local) = stream.local_addr() else {
             continue;
         };
@@ -484,15 +481,17 @@ async fn accept_loop(
                     None => serve(TokioIo::new(stream), ctx).await,
                 }
             };
-            match info {
-                // pushed out for a new connection: it closes
-                Some(info) => {
-                    tokio::select! {
-                        () = work => {}
-                        () = info.close.notified() => {}
-                    }
+            // pushed out for a new connection: it closes
+            let pushed_out = async {
+                match info {
+                    Some(info) => info.close.notified().await,
+                    None => std::future::pending().await,
                 }
-                None => work.await,
+            };
+            tokio::select! {
+                () = work => {}
+                () = pushed_out => {}
+                Ok(()) = ended.changed() => {}
             }
         });
     }

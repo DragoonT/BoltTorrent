@@ -40,6 +40,7 @@ items into the signed update file. -->
   Pieces read by a full check or checked as they were downloaded count too. After a pause nothing is read twice either.
 - On Windows the mark that a file came from the internet no longer changes the file's modification time. It stays the time
   the download was written.
+- A change of the Web UI's password or address could also cut off a page that was opened right after it.
 
 ## 2.8.0 — 2026-12-23
 
