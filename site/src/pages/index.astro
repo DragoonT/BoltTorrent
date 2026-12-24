@@ -32,21 +32,22 @@ const answers = asked.map((id) => faq.flatMap((c) => c.list).find((q) => q.id ==
       <p class="ink lead">Links, files, a queue and seeding work as in any torrent client. This is what comes on top.</p>
     </div>
     <ul class="cards">
-      <li class="card card-wide ink-card">
+      <li class="card card-wide ink-card" id="do-watch">
         <div class="card-say"><h3><a href={watch.href}>{watch.t}</a></h3><p>{watch.d}</p><p class="card-more"><a class="more" href={watch.more.href}>{watch.more.t}</a></p></div>
         <div class="play" id="play" data-live>
+          <div class="play-film"><canvas aria-hidden="true"></canvas><button type="button" aria-label="Play" set:html={ic('play', 20, true) + ic('pause', 20, true)} /></div>
+          <div class="play-line">
+            <div class="play-pieces" aria-hidden="true">{film.have.map((h, i) => <i class:list={[h && 'have', i < film.at && 'on']} style={`--i:${i}`}></i>)}</div>
+            <i class="play-head" aria-hidden="true"></i>
+            <input type="range" min="0" max={film.long} step="1" value={film.time} aria-label="Where the film plays" />
+          </div>
+          <div class="play-times"><span data-time>0:18</span><small>2:30</small></div>
           <div class="play-row">
             <span class="play-st" set:html={ic('circle-arrow-down', 20, true) + ic('circle-check', 20)} />
             <span class="play-n"><b translate="no">Caminandes S01E01</b><small><span data-have>1.3 GB</span> / <span>1.9 GB</span></small></span>
-            <span class="play-bar" aria-hidden="true"><i style={`width:${(film.have.filter(Boolean).length / film.have.length) * 100}%`}></i></span>
+            <span class="play-bar" aria-hidden="true"><i style={`transform:scaleX(${film.have.filter(Boolean).length / film.have.length})`}></i></span>
             <span class="play-v"><span data-speed>31.2 MB/s</span></span>
           </div>
-          <div class="play-line">
-            <div class="play-pieces" aria-hidden="true">{film.have.map((h, i) => <i class:list={[h && 'have', i < film.at && 'on']}></i>)}</div>
-            <i class="play-head" aria-hidden="true" style={`left:${(film.time / film.long) * 100}%`}></i>
-            <input type="range" min="0" max={film.long} step="1" value={film.time} aria-label="Where the film plays" />
-          </div>
-          <div class="play-foot"><button type="button" aria-label="Play" set:html={ic('play', 20, true) + ic('pause', 20, true)} /><span data-time>0:18</span><small>2:30</small></div>
         </div>
       </li>
       {cards.map((c) => (
@@ -119,7 +120,14 @@ const answers = asked.map((id) => faq.flatMap((c) => c.list).find((q) => q.id ==
   import { wake } from '../app/live';
   import { asPicture, looks } from '../scripts/home/looks';
   import { play } from '../scripts/home/play';
+  import { acts } from '../scripts/home/acts';
+  import { episodes } from '../scripts/home/scenes/episodes';
+  import { mend } from '../scripts/home/scenes/mend';
+  import { numbers } from '../scripts/home/scenes/numbers';
+  import { pick } from '../scripts/home/scenes/pick';
+  import { search } from '../scripts/home/scenes/search';
   import { $ } from '../scripts/util';
-  void wake($('.hero')); asPicture($('.hero')); looks($('#moving')); play($('#play'));
+  void wake($('.hero')); asPicture($('.hero')); looks($('#moving'));
+  const watch = $('#do-watch'), leave = acts([[watch, play($('#play'), () => leave(watch))], [$('#do-pick'), pick], [$('#do-search'), search], [$('#do-episodes'), episodes], [$('#do-mend'), mend], [$('#do-numbers'), numbers]]);
   setTimeout(() => $('#fast').classList.add('lit'), 700);
 </script>

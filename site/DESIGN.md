@@ -105,7 +105,7 @@ A selector has to find something in the English and in the Russian window; one p
 ## Motion
 
 Mechanical and short: things slide on their axis, keys sink, a lever swings, drums turn, the marker runs. 120 to 420 ms; `--snap`; `Glide` and `run` in `src/scripts/util.ts`.
-Nothing loops for decoration and nothing moves before the visitor scrolls, points or presses, except one opening per page at most.
+Nothing loops for decoration and nothing moves before the visitor scrolls, points or presses, except one opening per page at most. The first page has more: see "The scenes of the first page".
 A running simulation is the visitor's own (they started it), and stops off the screen. The page itself never takes over scrolling.
 `prefers-reduced-motion`: everything stands in its end state, all of the text included.
 
@@ -120,6 +120,19 @@ What a motion says is the same on every page. `src/styles/motion.css` holds what
 - **A value changes.** The bar, the gauge or the block goes to its new size; it does not start from nothing again.
 - **Another sheet.** It comes in from the side on which it lies in the head, and the marker of the head runs to it. A link that is pointed at is drawn ahead, so nothing is waited for.
   Read whatever the visitor may have changed meanwhile (day or night, the marks) once more on `prerenderingchange`: `late` in `core.ts`.
+
+### The scenes of the first page
+
+It shows what the program does by doing it: every card plays a scene of its own (`src/scripts/home/scenes/`, the first card in `play.ts`), and `acts.ts` gives them their turns.
+
+- **A scene is one thing that becomes another, and that says what the card is about.** A tick runs out into the line of its download; the word that was typed drops out of the field and is the tab of its search; the "+1" of a feed
+  lies down and is the bar of the new episode; the button that helps grows over its problem and is the answer; a month sinks and a year grows; the play button is the sun of the film. Never the same trick in two cards.
+- **It is a function of time.** `draw(t)` puts everything where it is at that moment, so any moment can be looked at: `acts.hold('do-pick', 2.5)` in the console, `acts.go()` to go on. It begins and ends with the window as it is drawn:
+  without scripts, with `prefers-reduced-motion` and at rest the card is that picture. `Hand` puts places, styles and words on the parts of a window and takes all of it off again.
+- **The window stays true.** Its own words (`say` gives them in Russian), sums that are right at every moment, and nothing the program would not do.
+- **What moves, moves whole:** by `transform` and `clip-path`, never by a crossfade. Whoever lands is felt by the neighbours (`thud`), rows make room first (`give`), a press is the button itself getting smaller (`tap`), figures turn digit by digit (`odo`).
+- **The pointer is our own** (`pointer.ts`, the one of the films in the README), and it is there only where somebody has to press something.
+- **It ends.** A card plays twice by itself and then rests until it is pointed at or comes back to the screen; at most two play at once; a card that the visitor has taken into his own hands plays no scene any more.
 
 The openings: the marker runs through one word of the first page, the rails of the swarm run in, the piles of the releases grow. Before the scripts come a picture is
 whole (the window, the keyboard, the bolt) or its place is empty and of the right size (the swarm); never a half of it. An opening starts from what stands there. Motion that a script starts must hold when it is pressed ten times in a second.
