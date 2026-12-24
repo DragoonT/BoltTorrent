@@ -44,7 +44,7 @@
 .c-pace > span { display: flex; align-items: center; gap: 4px; height: 17.2px; font-size: 12.5px; }
 .c-pace b { font-weight: 500; }
 .c-pace small { margin-left: auto; font-size: 11.5px; font-weight: 400; color: var(--text-3); }
-.c-pace .c-d { color: var(--blue); }
+.c-pace .c-d { color: var(--blue); } .c-pace .c-d b { color: var(--blue-text); }
 .c-pace .c-u { color: var(--green); }
 .c-pace > svg { display: block; }
 .c-pace .fd { fill: var(--blue); opacity: .18; }
