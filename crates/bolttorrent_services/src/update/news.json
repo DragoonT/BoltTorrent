@@ -1,5 +1,192 @@
 [
   {
+    "version": "2.8.1",
+    "date": "2026-12-24",
+    "tagline": [
+      "Right where it left off",
+      "С того же места"
+    ],
+    "cover": {
+      "file": "cover.png",
+      "size": 37403,
+      "sha256": "aece0ee284fd98cc76440cc200be2beda1fbadaa2dfd5b0344c079d65eb34c75",
+      "width": 1600,
+      "height": 533
+    },
+    "highlights": [
+      {
+        "en": {
+          "title": "Checked once",
+          "text": "With “Seed at once, check each piece on its first upload”, or after “Mark as complete”, BoltTorrent used to begin again after every restart. Now it remembers which pieces it has checked and does not read them twice while their file stays as it was. A long list on hard disks feels it most."
+        },
+        "ru": {
+          "title": "Проверено один раз",
+          "text": "С настройкой «Раздавать сразу, проверяя кусок при первой отдаче» и после «Отметить завершённой…» проверка раньше начиналась заново после каждого перезапуска. Теперь BoltTorrent помнит проверенные куски и не читает их второй раз, пока файл не изменился. Заметнее всего это на длинном списке и жёстких дисках."
+        },
+        "picture": {
+          "file": "once.webp",
+          "size": 548860,
+          "sha256": "bacd01e2b5182eab470b5b373af2e7c278fd696788b247ee2738968235987987",
+          "width": 720,
+          "height": 480
+        }
+      },
+      {
+        "en": {
+          "title": "Your browser, your look",
+          "text": "Each browser has its own theme, a text size from 90 to 130 % and its own font, in the settings of the Web UI. You can also add, change and remove the trackers of a torrent there."
+        },
+        "ru": {
+          "title": "У каждого браузера свой вид",
+          "text": "В настройках веб-интерфейса выбираются тема, размер текста от 90 до 130 % и шрифт, и каждый браузер помнит своё. Там же можно добавлять, менять и убирать трекеры торрента."
+        },
+        "picture": {
+          "file": "look.webp",
+          "size": 891448,
+          "sha256": "feb3c82aa34a7e9e19b2410b0b7eb7fdd90ce92632b4112a8e03c7f5289a5f96",
+          "width": 720,
+          "height": 480
+        }
+      },
+      {
+        "en": {
+          "title": "Limits follow the category",
+          "text": "Torrents brought over from qBittorrent used to get limits of their own, and a change in the category did nothing for them. Now they follow it. For those you imported before, the category's options have one button, and it can be undone."
+        },
+        "ru": {
+          "title": "Пределы следуют категории",
+          "text": "Раздачи из qBittorrent раньше получали собственные пределы, и правка категории на них не действовала. Теперь они ей следуют. Для перенесённых раньше в параметрах категории есть одна кнопка, и её можно отменить."
+        },
+        "picture": {
+          "file": "follow.webp",
+          "size": 630936,
+          "sha256": "c4264ca0ec5cb0d5f476998930f6fa2c6e50cec746d6878ab78b64023226bf03",
+          "width": 720,
+          "height": 480
+        }
+      },
+      {
+        "en": {
+          "title": "Search plugins, all at once",
+          "text": "Pick as many .py files as you like, drop them on **Where to search**, or paste a link on each line. One that does not go in is named with the reason, and the others are added all the same."
+        },
+        "ru": {
+          "title": "Поисковые плагины сразу все",
+          "text": "Выберите сколько угодно файлов .py, перетащите их на окно «Где искать» или вставьте ссылки, по одной в строке. Если какой-то не подошёл, он назван вместе с причиной, а остальные добавлены."
+        },
+        "picture": {
+          "file": "plugins.webp",
+          "size": 1183594,
+          "sha256": "a6bbdae8f41764f9cddc32a9d585d0f4292d7fafa1f06f494f2a19baf342628d",
+          "width": 720,
+          "height": 480
+        }
+      }
+    ],
+    "en": [
+      {
+        "title": "Seeding and limits",
+        "items": [
+          "With “Seed at once, check each piece on its first upload”, or after “Mark as complete”, BoltTorrent now remembers after a restart which pieces it has checked. While a file keeps its place, its size and its modification time, the checked pieces are not read again before they are sent, so a long list on hard disks no longer starts over after each restart or update. Pieces read by a full check or checked as they were downloaded count too. After a pause nothing is read twice either.",
+          "Torrents brought over from qBittorrent follow their category and Settings where their limits there were \"Default\", now and when you change them later. Before, each of them got limits of its own, and a change in the category did nothing for it. Where qBittorrent's share limits differ from the ones here, the import names both and offers a tick that takes them into Settings.",
+          "A category's options say how many of its torrents have share limits of their own: a change there does nothing for those. One button lets them all follow the category, for example the ones an earlier import from qBittorrent gave such limits, and \"Undo\" gives each its own back.",
+          "\"Category, tags, limits\" for several torrents also sets what happens at the share limit, \"As in the category\" included.",
+          "A torrent that stands stopped at its share limit starts again when what happens there becomes super seeding, in its own options, in its category or in Settings, and it keeps its limits. Until now only resuming it by hand helped, and that took its limits away."
+        ]
+      },
+      {
+        "title": "The Web UI",
+        "items": [
+          "The Web UI has its own choice of theme: light, dark or as on the device, and any of BoltTorrent's themes. Each browser keeps its own, so a phone and a computer can look different. \"As in BoltTorrent\" goes back to the themes of the window.",
+          "The text of the Web UI can be smaller or larger, from 90 to 130 %, and in another font: Inter as before, the one of the device, or any font installed there. Rows, columns and windows grow with it.",
+          "In the Web UI you can add trackers to a torrent, or to several at once, change the address of a tracker and remove one. A personal key in an address stays off the screen until you change that address.",
+          "The Web UI's settings have the trackers that are added to every new download: a switch and the list, as in the window."
+        ]
+      },
+      {
+        "title": "Search",
+        "items": [
+          "Search plugins go in several at once (Search → **Where to search…** → **Add a site**): pick as many .py files as you like, drop them on that window, or paste a link on each line. One that doesn't go in stops none of the others; it is named with the reason, and its link stays in the box (#74)."
+        ]
+      },
+      {
+        "title": "Languages and Linux",
+        "items": [
+          "BoltTorrent speaks Italian: Settings → General → Language.",
+          "On Linux BoltTorrent also comes as a Flatpak bundle, for x86-64 and 64-bit ARM: one file to install on any distribution with Flatpak. It tells you about new versions, like the other packages."
+        ]
+      },
+      {
+        "title": "Faster and steadier",
+        "items": [
+          "Changing **Peers in total** no longer restarts anything: the peers that fit stay connected, and those over the new limit that gave and took least are let go (#69).",
+          "The window no longer waits for the disk after you pick a torrent or move a window. BoltTorrent remembers both for the next start, and on a hard disk, or a busy one, writing that down could hold the window for a moment after each click.",
+          "Encrypted connections, which most peers use, take less of the processor: their cipher works about 1.4 times as fast."
+        ]
+      },
+      {
+        "title": "Fixed",
+        "items": [
+          "When a setting does restart the downloads or Air, they come back on the port they had. BoltTorrent could take its own port, not closed yet, for another program's and switch to a random one that the router doesn't forward (#69).",
+          "A change of the Web UI's password or address could also cut off a page that was opened right after it.",
+          "On Windows the mark that a file came from the internet no longer changes the file's modification time. It stays the time the download was written.",
+          "In a small window of Tablo the progress bars no longer leave only “fiel…” of long names, and the button “Add” is not cut off beside the details in a Mac's smallest window: it becomes a plus."
+        ]
+      }
+    ],
+    "ru": [
+      {
+        "title": "Раздача и пределы",
+        "items": [
+          "С настройкой «Раздавать сразу, проверяя кусок при первой отдаче» и после «Отметить завершённой…» BoltTorrent и после перезапуска помнит, какие куски уже проверил. Пока файл лежит на том же месте, а его размер и время изменения прежние, проверенные куски не читаются ещё раз перед отдачей: большой список на жёстких дисках не проверяется заново после каждого запуска или обновления. Засчитываются и куски, прочитанные полной проверкой или проверенные при скачивании. После паузы ничего не читается второй раз.",
+          "Раздачи, перенесённые из qBittorrent, следуют своей категории и настройкам, если там у них стояло «По умолчанию»: и сейчас, и когда вы поменяете их потом. Раньше каждая получала собственные пределы, и правка категории на неё не действовала. Если пределы раздачи в qBittorrent другие, чем здесь, перенос показывает и те, и другие и предлагает галочкой взять их в настройки.",
+          "В параметрах категории видно, у скольких её раздач свои пределы: на них правки категории не действуют. Одна кнопка возвращает их под категорию, например те, которым такие пределы записал прежний перенос из qBittorrent, а «Отменить» отдаёт каждой её собственные.",
+          "В окне «Категория, метки, пределы» для нескольких раздач теперь задаётся и действие на пределе, в том числе «Как в категории».",
+          "Раздача, которая встала на своём пределе, снова раздаёт, если действием на пределе стал суперсид: в её параметрах, в её категории или в настройках. Пределы остаются при ней. Раньше помогало только продолжить её вручную, а это снимало с неё все пределы."
+        ]
+      },
+      {
+        "title": "Веб-интерфейс",
+        "items": [
+          "Тему веб-интерфейса можно выбрать на самой странице: светлая, тёмная или как на устройстве, и любая из тем BoltTorrent. Каждый браузер помнит свою, поэтому телефон и компьютер могут выглядеть по-разному. «Как в BoltTorrent» возвращает темы окна.",
+          "Текст веб-интерфейса можно сделать мельче или крупнее, от 90 до 130 %, и выбрать другой шрифт: прежний Inter, шрифт устройства или любой, который на нём установлен. Строки, колонки и окна растут вместе с текстом.",
+          "В веб-интерфейсе можно добавлять трекеры торренту или сразу нескольким, менять адрес трекера и убирать лишние. Личный ключ из адреса не виден на экране, пока вы не начнёте этот адрес менять.",
+          "В настройках веб-интерфейса появились трекеры, которые добавляются к каждой новой загрузке: переключатель и список, как в окне."
+        ]
+      },
+      {
+        "title": "Поиск",
+        "items": [
+          "Поисковые плагины можно ставить сразу по несколько (Поиск → **Где искать…** → **Добавить сайт**): выберите сколько угодно файлов .py, перетащите их на это окно или вставьте ссылки, по одной в строке. Если какой-то не установился, остальным это не мешает: он назван вместе с причиной, а его ссылка остаётся в поле (#74)."
+        ]
+      },
+      {
+        "title": "Языки и Linux",
+        "items": [
+          "BoltTorrent говорит по-итальянски: «Настройки → Общие → Язык».",
+          "На Linux BoltTorrent есть и в виде Flatpak, для x86-64 и 64-битных ARM: один файл, который ставится на любой дистрибутив с Flatpak. О новых версиях он сообщает, как и другие пакеты."
+        ]
+      },
+      {
+        "title": "Быстрее и ровнее",
+        "items": [
+          "Если сменить **Пиров всего**, ничего больше не перезапускается: пиры, которые помещаются, остаются, а из лишних отключаются те, с кем меньше всего обменялись (#69).",
+          "Окно больше не ждёт диск, когда вы выбираете раздачу или двигаете окно. BoltTorrent запоминает и то и другое до следующего запуска, и на жёстком или занятом диске эта запись могла на мгновение задержать окно после каждого щелчка.",
+          "Шифрованные соединения, а таких у пиров большинство, меньше нагружают процессор: их шифр работает примерно в 1,4 раза быстрее."
+        ]
+      },
+      {
+        "title": "Исправлено",
+        "items": [
+          "Если настройка всё же перезапускает загрузки или Эфир, они возвращаются на тот же порт. Раньше BoltTorrent мог принять свой ещё не закрытый порт за чужой и перейти на случайный, который роутер не пробрасывает (#69).",
+          "После смены пароля или адреса веб-интерфейс мог оборвать и страницу, открытую сразу после этого.",
+          "На Windows отметка о том, что файл скачан из интернета, больше не меняет время изменения файла: остаётся время, когда его дописала загрузка.",
+          "В маленьком окне «Табло» полосы прогресса больше не оставляют от длинных названий одно «fiel…», а кнопка «Добавить» рядом с подробностями в самом маленьком окне Mac не обрезается: от неё остаётся плюс."
+        ]
+      }
+    ]
+  },
+  {
     "version": "2.8.0",
     "date": "2026-12-23",
     "tagline": [
@@ -781,222 +968,8 @@
         }
       }
     ],
-    "en": [
-      {
-        "title": "Remote qBittorrent",
-        "items": [
-          "A qBittorrent on another computer, such as a server, a NAS or a seedbox, now has a page in BoltTorrent. Enter the address of its Web UI, the user name and password (or an API key), and see its torrents with progress and speeds, their files, trackers and peers. Add magnet links and .torrent files, start, stop, check and remove torrents, set limits, categories and tags. Open it from File → Remote qBittorrent…, Settings → Access or the command palette. Your own torrents stay on their page, and no action there touches them. Saved passwords are encrypted, and a self-signed certificate is accepted only after you have seen it and agreed.",
-          "On the page of a qBittorrent on another computer, a torrent that reached its share limit says Limit reached, and the hint shows the numbers. qBittorrent does not say what stopped the others, and the hint tells you so. If BoltTorrent runs there, you see the exact cause."
-        ]
-      },
-      {
-        "title": "Adding and files",
-        "items": [
-          "Rename files and folders in the add dialog before the download starts: use the pencil beside a name, “Rename…” in its right-click menu, or F2. The files are saved under the new names from the start, and the arrow beside a changed name puts the torrent's own name back.",
-          "The add dialog shows which files are already in the chosen folder. Those of another size are marked, because the download will overwrite them.",
-          "When you rename a file in a torrent's Files tab, only the name before the extension is selected, so typing keeps the extension.",
-          "You can delete some files of a torrent from the disk and keep seeding the rest. Right-click a file or a folder in the torrent's file list and choose “Delete from disk…”, or untick files and press the button that appears beside Apply. BoltTorrent asks first and says how much space this frees. The files go to the Recycle Bin (the Trash on a Mac) if Settings send removed files there. Pieces that a deleted file shares with the files you keep stay in a small hidden folder, so the rest of the torrent remains complete. Tick a deleted file to download it again. The Web API has it as `torrents/deleteFiles`.",
-          "You can choose the ending of unfinished files: `.!qB` as before, or your own, such as `.part` or `.!bt` (Settings → Downloads, under “An ending on unfinished files”). The files you are downloading now are renamed too. The Web API has the ending as `bolttorrent_incomplete_files_ext`; `incomplete_files_ext` still turns it on and off.",
-          "“Remember last download folder” is on by default. You can turn it off beside the folder in Add Torrent or Add Links, or in Settings → Downloads."
-        ]
-      },
-      {
-        "title": "Categories",
-        "items": [
-          "A category can have its own share limits (ratio, seeding time, inactive seeding time), the action at them, a folder for unfinished files, speed limits and tags. Open them with the gear beside the category in Settings → Downloads, or with “Options…” in Classic's sidebar. A torrent's own setting still wins over its category's.",
-          "A category can take new torrents by their name or their files, such as “podcast” or *.mkv. When several categories match, the one higher in the list wins; the arrow beside a category moves it up.",
-          "The add dialog picks the category whose name rules the torrent matches. You can still choose another one or none.",
-          "A torrent's Options say when a share limit or the action at it comes from its category."
-        ]
-      },
-      {
-        "title": "Starting and checking",
-        "items": [
-          "A download with some of its files on the disk, and others missing or cut short, gets the missing pieces at once. Its files on the disk are checked in their turn while it goes on. Until then nothing is written over them, no peer is offered them, and the download does not count as finished. At a start, unfinished downloads go on the same way, without waiting for a check.",
-          "Tablo and Classic say in the list and the details how much of a download still waits for its check, such as “1.9 GB waiting for check”, or how far that check is. “Check first” works for it too.",
-          "A download with none of its files on the disk yet starts at once instead of waiting for a check. When only some files are there, the check reads only those. Files on a drive that is not connected, or in a folder BoltTorrent cannot open, are never taken as missing.",
-          "Shorter background checks go first within each priority group, so more torrents can start seeding sooner. Checks you request still take priority.",
-          "New option in Settings → Advanced → Checking files: “Seed at once, check each piece on its first upload”. Downloads with saved check data start seeding without reading their files, and each piece is checked before it is first sent. A damaged piece is never sent, and its torrent is checked again in full. Off by default; also in the Web API.",
-          "“Mark as complete…” under More in the torrent menu, in Tablo and Classic, and in the command palette: a download whose files you copied in yourself starts seeding without a full check, keeping its category, tags and statistics. It asks first, and refuses when a chosen file is missing or has another size, naming the file. Each piece is then checked before it is first sent. The Web API has it as `torrents/setComplete`."
-        ]
-      },
-      {
-        "title": "Seeding",
-        "items": [
-          "“Read cache” in Settings → Advanced → Reading for upload is for seeding from a hard disk to many peers. BoltTorrent can read together the blocks a peer has already asked for, read ahead, or read the rest of a piece at once, and keeps what it read in memory (64 MB unless you change it). In our test with 32 peers a hard disk read the same data in 3 to 6 seconds instead of 18; an SSD gained nothing you would notice, so it is off by default. Statistics shows how much was answered from memory. In the Web API, qBittorrent's `disk_cache` turns it on and sets the memory.",
-          "“Rarest downloads first” in Settings → Connections decides who seeds when you keep more finished downloads than “Seed at once” allows. The places go to the downloads with the fewest seeds per downloading peer. BoltTorrent compares them again every 15 minutes, lets each one seed for at least 30, and gives away the place of one that uploaded nothing for half an hour. It asks the trackers for the numbers, so waiting downloads show their seeds and peers in the list too. Forced torrents keep running, and seeding through the VPN is not affected. Off by default. In the Web API: `bolttorrent_seed_rotation`, `bolttorrent_seed_rotation_interval` and `bolttorrent_seed_rotation_min_active`.",
-          "Resuming a torrent that is past its share limit asks first, because it would stop again at once. You can seed it without a limit, change the limit or leave it stopped. Several selected torrents get one question, and the ones below their limits start without waiting for the answer. Force start asks the same way."
-        ]
-      },
-      {
-        "title": "The list and the log",
-        "items": [
-          "The list says why a torrent is stopped, in the same words in Tablo, Classic, the details and the web page: Paused, All paused, Session paused, Low disk space, Not all files or Limit reached. Point at it to read more. For a limit, the hint gives its numbers and the category it comes from, such as “ratio 3.00 of 3.00 (category “Series”)”.",
-          "“Completed” now means one thing: the download is complete. Only the filters use the word, also in Tablo, where the filter was called “Done”. Classic's “Paused” filter is now “Stopped”, because it also holds torrents that reached their limit.",
-          "The Journal tab of a torrent is now called Log and has two views. Highlights is what the tab showed before. Full log lists everything since BoltTorrent started: what the trackers and the DHT answered, which peers connected and why they left, refused bans, damaged pieces, checks and moved files. You can show only problems or errors, and copy the lines you pick or all of them. The list stays where you scrolled it while new lines arrive.",
-          "A peer has a log of its own: choose “Log of this peer” in its menu on the Peers tab, or click its address in the full log. “Any port” adds its other connections, and the “Full log” button leads back.",
-          "“Search DHT now” under More in the torrent menu, and in the command palette, asks the DHT for a download's peers without waiting for the next search, then says how many it found and how many are new. A torrent can be searched for again after 20 seconds. The command is not offered for private torrents and those in Air.",
-          "Statistics shows how the DHT is doing: its state, nodes, buckets, searches and traffic, for downloads and Air apart.",
-          "Classic and Tablo's table can show a Tracker status column: Working, Updating…, Not working, Not contacted yet or No trackers, with how many trackers work, such as “Working 1/3”. Sort by it to bring the torrents no tracker answers to the top. Its hint shows what each tracker said, the seeds and peers it counted and when it is asked next. In Tablo's rows, a running torrent says when no tracker works, and the tracker filter has “No tracker works”.",
-          "The Trackers tab says “updating…” while BoltTorrent is waiting for a tracker's answer, and the Web API reports the torrent's tracker status as `updating` then.",
-          "“Replace tracker address…” in the torrent menu changes the start of the tracker addresses of all selected torrents at once, for example from `http://` to `https://`, and keeps each torrent's own key. The list is saved once. The Web API has the same call, `torrents/replaceTrackers`."
-        ]
-      },
-      {
-        "title": "Settings and the app",
-        "items": [
-          "“Export settings…” in Settings → General puts your settings, categories, tags, RSS feeds and rules, the speed schedule, the Web UI options and the saved servers of Remote qBittorrent into one file. Tick Torrents for a full backup with the list and its .torrent files. Passwords stay out unless you tick them; they are written as plain text.",
-          "“Import settings…” shows what a file would change before it changes anything. You choose which parts to take and say where folders of the other computer are on this one. Your present settings are saved to a file first. New torrents come in stopped, and those you have are not touched.",
-          "“Quit BoltTorrent” closes the app when downloads finish and leaves the computer on. You have a minute to cancel. It applies once, in both Tablo and Classic.",
-          "Mac downloads are smaller. Choose Apple silicon or Intel to get just the version for your Mac."
-        ]
-      },
-      {
-        "title": "Moving from qBittorrent",
-        "items": [
-          "The qBittorrent import brings over each category's share limits, the action at them, its folder for unfinished files, and automatic management. Torrents whose limits were “Default” there follow their category. A category that removed torrents at its limits stops them instead, and the import summary says so.",
-          "Importing from qBittorrent keeps the pieces qBittorrent already had of an unfinished torrent, so they are not downloaded again. They are saved at once, even before downloading starts, and a restart does not lose them. A sample of them is checked first, and the whole torrent if one does not match or a file is missing.",
-          "Importing from qBittorrent now recognises complete torrents with a packed piece map, including the last partial byte. Those torrents can use the shorter sample check when their files are in place."
-        ]
-      },
-      {
-        "title": "Web API",
-        "items": [
-          "The Web API's torrent list has `stop_reason` beside qBittorrent's `state`: one word for why a torrent is stopped, such as `limit`, `user` or `low_disk`.",
-          "The Web API now reports the status, working count and message for each torrent's trackers in the torrent list.",
-          "The Web API's torrent list says how many bytes of a running download are on the disk and not checked yet (`bolttorrent_unchecked`) and how far their check is (`bolttorrent_unchecked_progress`, from 0 to 1, or null while it waits). The built-in web page shows both beside the state.",
-          "In the Web API, `log/main` takes `hash` and `peer` and answers with the log of that torrent, or of that peer: trackers, the DHT, connections and why they ended, bans, damaged pieces, checks and moved files. The log keeps tracker names only, never their keys. Without the two parameters the call answers as before.",
-          "The Web API has `torrents/searchDht`: it asks the DHT for the peers of public downloads at once, without announcing to their trackers, and the torrent's log then says how many peers it found. Private torrents and those in Air are refused with the reason. The web page has a “Search DHT” button, and `transfer/info` and `sync/maindata` describe the DHT in `bolt_dht`.",
-          "The Web API's createCategory and editCategory take qBittorrent's fields for a category's share limits, the action at them and its folder for unfinished files. torrents/categories and sync/maindata return them.",
-          "The Web API exports and imports the settings with `app/exportSettings` and `app/importSettings`, with a preview too.",
-          "The Web API's `torrents/trackers` gives full tracker addresses, as qBittorrent does, so a script can send them back to `editTracker` and `removeTrackers`. The window, the logs and the built-in web page still hide the keys.",
-          "The Web API accepts full tracker addresses for edits and removals. When two trackers share a masked address, it asks for the full address before making a change."
-        ]
-      },
-      {
-        "title": "Fixed",
-        "items": [
-          "Labels, numbers and buttons no longer lose their ends or lie over each other in a small window with large text. This was wrong in the tiles, a torrent's details, its peers, Statistics, awards, Classic's file list and the add dialogs. A line that has no room now wraps or gives way to a shorter one. On a Mac the smallest window grows with the text size.",
-          "Number fields in Settings now grow to fit longer units, leaving room for the value and the cursor.",
-          "Classic and the Web API leave torrents that are still opening or checking out of Completed. Unknown progress at startup appears as a dash. The Russian labels distinguish opening the list from downloading.",
-          "You can drag the scrollbar in Classic and Tablo, even in lists with thousands of torrents. Click above or below the thumb to move one page.",
-          "Before reading a block queued for upload, BoltTorrent checks that the piece is still marked as available.",
-          "In Classic, “Add an HTTP source…” under a torrent's trackers now opens the HTTP sources tab.",
-          "With less motion on, the arrow keys work in the list again after you close a question or another dialog.",
-          "On a narrow screen the Web UI keeps each number in the status bar beside its unit, and a wide table of files scrolls by itself instead of stretching the page.",
-          "On a Mac, a torrent of a few hundred files, or a long list of them, no longer fails with \"Too many open files\": BoltTorrent now asks macOS for room for as many open files as it allows, instead of the 256 an app starts with.",
-          "On macOS, the Dock icon now shows a bright yellow bolt against the dark background in Dark Mode."
-        ]
-      }
-    ],
-    "ru": [
-      {
-        "title": "Удалённый qBittorrent",
-        "items": [
-          "У qBittorrent на другом компьютере (сервере, NAS или сидбоксе) теперь есть своя страница в BoltTorrent. Введите адрес его веб-интерфейса, имя и пароль или API-ключ, и вы увидите его торренты с прогрессом и скоростями, их файлы, трекеры и пиров. Можно добавлять magnet-ссылки и .torrent-файлы, запускать, останавливать, проверять и убирать торренты, задавать пределы, категории и метки. Страница открывается через «Файл → Удалённый qBittorrent…», «Настройки → Доступ» или палитру команд. Ваши торренты остаются на своей странице, действия с сервером их не трогают. Сохранённые пароли зашифрованы, а самодельный сертификат принимается, только если вы его увидели и согласились.",
-          "На странице qBittorrent с другого компьютера у торрента, достигшего лимита раздачи, написано «Лимит достигнут», а числа видны в подсказке. Почему остановлены остальные, qBittorrent не сообщает, и подсказка об этом говорит. Если там работает BoltTorrent, видна точная причина."
-        ]
-      },
-      {
-        "title": "Добавление и файлы",
-        "items": [
-          "В окне добавления можно переименовать файлы и папки до начала загрузки: карандашом рядом с именем, пунктом «Переименовать…» по правой кнопке или клавишей F2. Файлы с самого начала сохраняются под новыми именами, а стрелка рядом с изменённым именем возвращает имя из торрента.",
-          "Окно добавления показывает, какие файлы уже есть в выбранной папке. Файлы другого размера отмечены: загрузка их перезапишет.",
-          "При переименовании файла во вкладке «Файлы» выделяется только имя до расширения, и само расширение при наборе остаётся.",
-          "Можно удалить с диска часть файлов торрента и раздавать остальные. Щёлкните файл или папку в списке файлов правой кнопкой и выберите «Удалить с диска…» или снимите галочки и нажмите такую же кнопку рядом с «Применить». BoltTorrent спросит подтверждение и скажет, сколько места освободится. Файлы уйдут в корзину, если в настройках выбрано удаление в неё. Куски, общие с остальными файлами, останутся в маленькой скрытой папке, поэтому остаток торрента по-прежнему раздаётся целиком. Чтобы скачать удалённый файл снова, отметьте его. В Web API это `torrents/deleteFiles`.",
-          "Окончание недокачанных файлов теперь можно выбрать: оставить `.!qB` или вписать своё, например `.part` или `.!bt` («Настройки → Загрузки», под «Окончание у недокачанных файлов»). Файлы, которые качаются сейчас, тоже переименуются. В Web API это `bolttorrent_incomplete_files_ext`, а `incomplete_files_ext` по-прежнему его включает.",
-          "Флажок «Запоминать последнюю папку загрузки» по умолчанию установлен. Его можно снять рядом с папкой при добавлении торрента или ссылок, а также в разделе «Настройки → Загрузки»."
-        ]
-      },
-      {
-        "title": "Категории",
-        "items": [
-          "У категории могут быть свои пределы раздачи (рейтинг, время раздачи, время без отдачи), действие на пределе, папка для недокачанного, пределы скорости и метки. Они открываются шестерёнкой рядом с категорией в разделе «Настройки → Загрузки» или пунктом «Параметры…» в боковой панели Classic. Своя настройка торрента важнее настройки категории.",
-          "Категория может сама забирать новые торренты по названию или файлам, например «podcast» или *.mkv. Если подходят несколько категорий, побеждает та, что выше в списке; стрелка рядом с категорией поднимает её.",
-          "Окно добавления само выбирает категорию, правилам которой подходит торрент. Можно выбрать другую или убрать её.",
-          "В параметрах торрента видно, когда предел раздачи или действие на пределе берётся из его категории."
-        ]
-      },
-      {
-        "title": "Запуск и проверка",
-        "items": [
-          "Если часть файлов загрузки уже на диске, а других нет или они обрезаны, недостающие куски качаются сразу. Файлы на диске проверяются в свою очередь, пока загрузка идёт. До проверки поверх них ничего не пишется, пирам они не предлагаются, и загрузка не считается завершённой. После запуска BoltTorrent недокачанные торренты так же продолжают качаться, не дожидаясь проверки.",
-          "В Tablo и Classic в списке и в подробностях загрузки видно, сколько её файлов ещё не проверено, например «1,9 ГБ ждут проверки», или докуда дошла проверка. «Проверить первым» действует и для неё.",
-          "Загрузка, файлов которой ещё нет на диске, начинается сразу и не ждёт проверки. Если на диске только часть файлов, проверка читает только их. Файлы на отключённом диске или в папке, которую BoltTorrent не может открыть, не считаются пропавшими.",
-          "Среди фоновых проверок с одинаковым приоритетом первыми идут короткие. Так больше торрентов успевают начать раздачу раньше. У проверок, которые вы запустили вручную, по-прежнему высший приоритет.",
-          "В разделе «Настройки → Дополнительно → Проверка файлов» появился флажок «Раздавать сразу, проверяя кусок при первой отдаче». Загрузки с сохранёнными данными проверки начинают раздачу, не читая файлы, а каждый кусок проверяется перед первой отправкой. Повреждённый кусок не уходит пирам, и раздача проверяется заново целиком. По умолчанию выключено; есть и в Web API.",
-          "В меню торрента в разделе «Ещё» (в Tablo и Classic) и в палитре команд появилось «Отметить завершённой…»: загрузка, файлы которой вы скопировали сами, начинает раздачу без полной проверки и сохраняет категорию, метки и статистику. Сначала BoltTorrent спрашивает подтверждение, а если выбранного файла нет или у него другой размер, отказывает и называет файл. Каждый кусок затем проверяется перед первой отправкой. В Web API это `torrents/setComplete`."
-        ]
-      },
-      {
-        "title": "Раздача",
-        "items": [
-          "«Кэш чтения» в разделе «Настройки → Дополнительно → Чтение для отдачи» пригодится, если вы раздаёте с жёсткого диска многим пирам. BoltTorrent может читать вместе уже запрошенные блоки, читать наперёд или сразу дочитывать кусок до конца, а прочитанное держит в памяти (64 МБ, если не задать другое). В нашей проверке с 32 пирами жёсткий диск прочитал те же данные за 3–6 секунд вместо 18. На SSD заметной разницы не было, поэтому по умолчанию кэш выключен. В статистике сессии видно, сколько отдано из памяти. В Web API кэш включает и задаёт его память параметр qBittorrent `disk_cache`.",
-          "«Сначала самые редкие» в разделе «Настройки → Соединения» решает, кому раздавать, если готовых загрузок у вас больше, чем позволяет «Раздавать одновременно». Места получают те, где меньше всего сидов на каждого, кто качает. BoltTorrent сравнивает загрузки каждые 15 минут, даёт каждой раздавать не меньше 30 и забирает место у той, что полчаса ничего не отдала. Числа он спрашивает у трекеров, поэтому сиды и пиры теперь видны в списке и у ожидающих загрузок. Запущенные вне очереди продолжают раздачу, раздачи через VPN это не меняет. По умолчанию выключено. В Web API: `bolttorrent_seed_rotation`, `bolttorrent_seed_rotation_interval` и `bolttorrent_seed_rotation_min_active`.",
-          "Если продолжить торрент, достигший лимита раздачи, он тут же остановился бы снова, поэтому BoltTorrent сначала спрашивает. Можно раздавать его без лимита, изменить лимит или оставить как есть. На несколько выбранных торрентов вопрос один, а те, что до лимита не дошли, запускаются сразу. Так же спрашивает «Запустить вне очереди»."
-        ]
-      },
-      {
-        "title": "Список и журнал",
-        "items": [
-          "В списке видно, почему торрент остановлен: «Пауза», «Всё на паузе», «Сессия на паузе», «Мало места», «Не все файлы» или «Лимит достигнут». Слова одинаковы в Tablo, Classic, подробностях и на веб-странице. Подробнее расскажет подсказка: у лимита в ней числа и категория, из которой он взят, например «рейтинг 3,00 из 3,00 (категория «Сериалы»)».",
-          "«Завершены» теперь значит одно: торрент скачан целиком. Это слово осталось только у фильтров, в Tablo оно заменило «Готово». Фильтр «На паузе» в Classic называется «Остановлены»: в нём есть и торренты, достигшие лимита.",
-          "Во вкладке «Журнал» у торрента теперь два вида. «Главное» показывает то же, что и раньше. «Весь журнал» перечисляет всё с запуска BoltTorrent: что ответили трекеры и DHT, какие пиры подключились и почему ушли, кому отказали из-за блокировки, какие части пришли испорченными, чем кончились проверки и куда переехали файлы. Можно оставить только неполадки или ошибки и скопировать выбранные строки или все сразу. Пока приходят новые строки, список стоит там, куда вы его прокрутили.",
-          "У каждого пира есть свой журнал: выберите «Журнал этого пира» в его меню на вкладке «Пиры» или щёлкните по его адресу во всём журнале. Флажок «любой порт» добавляет другие подключения с того же адреса, а кнопка «Весь журнал» возвращает назад.",
-          "Команда «Искать в DHT» (в меню торрента, раздел «Ещё», и в палитре команд) ищет пиров для загрузки, не дожидаясь очередного поиска, и сообщает, сколько пиров нашлось и сколько среди них новых. Повторить поиск для того же торрента можно через 20 секунд. Для приватных торрентов и торрентов в Эфире этой команды нет.",
-          "В статистике видно, как работает DHT: состояние, узлы, корзины, поиски и трафик, отдельно для загрузок и Эфира.",
-          "В Classic и в таблице Tablo можно включить колонку «Статус трекера»: «Работает», «Обновляется…», «Не работает», «Ещё не опрошен» или «Без трекеров», с числом работающих трекеров, например «Работает 1/3». Сортировка по ней поднимает наверх торренты, которым не отвечает ни один трекер. В подсказке видно, что ответил каждый трекер, сколько сидов и пиров он насчитал и когда его спросят снова. В строках Tablo у запущенного торрента написано, что трекеры не работают, а в фильтре трекеров есть «Трекеры не работают».",
-          "Пока BoltTorrent ждёт ответа трекера, во вкладке «Трекеры» написано «обновляется…», а Web API сообщает статус трекеров `updating`.",
-          "Команда «Заменить адрес трекера…» в меню торрента меняет начало адресов трекеров сразу у всех выбранных торрентов, например с `http://` на `https://`, и сохраняет личный ключ каждого. Список сохраняется один раз. В Web API то же делает `torrents/replaceTrackers`."
-        ]
-      },
-      {
-        "title": "Настройки и приложение",
-        "items": [
-          "«Экспорт настроек…» (Настройки → Общие) сохраняет в один файл настройки, категории, метки, RSS-ленты и правила, расписание скорости, параметры веб-интерфейса и сохранённые серверы удалённого qBittorrent. Отметьте «Раздачи», и получится полная копия со списком и файлами .torrent. Пароли попадают в файл, только если их отметить, и записываются открытым текстом.",
-          "«Импорт настроек…» сначала показывает, что изменит файл. Можно выбрать, какие части взять, и указать, где на этом компьютере лежат папки с другого. Прежние настройки перед этим сохраняются в отдельный файл. Новые раздачи появляются остановленными, а те, что уже есть, не меняются.",
-          "В меню «Когда всё скачается» можно выбрать «Выйти из BoltTorrent». Компьютер останется включённым. На отмену есть минута. Выбор действует один раз в обоих видах окна.",
-          "Версия для Мака теперь занимает меньше места. Выберите свой процессор при скачивании — Apple silicon или Intel."
-        ]
-      },
-      {
-        "title": "Переезд с qBittorrent",
-        "items": [
-          "Импорт из qBittorrent переносит пределы раздачи категорий, действие на пределе, папку для недокачанного и автоматическое управление. Торренты, у которых там стояло «По умолчанию», следуют своей категории. Если категория удаляла торренты на пределе, здесь она их останавливает, и итог импорта об этом говорит.",
-          "При импорте из qBittorrent у недокачанного торрента остаются части, которые qBittorrent уже скачал, и заново они не качаются. Они сохраняются сразу, даже до начала загрузки, и не теряются при перезапуске. Сначала проверяется выборка этих частей, а если какая-то не сходится или файла нет, то весь торрент.",
-          "При импорте из qBittorrent BoltTorrent распознаёт полностью скачанные торренты с упакованной картой частей. Если файлы на месте, достаточно выборочной проверки."
-        ]
-      },
-      {
-        "title": "Web API",
-        "items": [
-          "В списке торрентов Web API рядом с `state` из qBittorrent появилось поле `stop_reason`: одно слово о том, почему торрент остановлен, например `limit`, `user` или `low_disk`.",
-          "В списке торрентов Web API появились статус трекеров, число работающих трекеров и сообщение об ошибке или предупреждение.",
-          "В списке торрентов Web API видно, сколько байтов идущей загрузки уже на диске, но ещё не проверено (`bolttorrent_unchecked`), и докуда дошла их проверка (`bolttorrent_unchecked_progress`, от 0 до 1; null, пока она ждёт очереди). Встроенная веб-страница показывает это рядом с состоянием.",
-          "В Web API `log/main` принимает `hash` и `peer` и отдаёт журнал этого торрента или этого пира: трекеры, DHT, подключения и причины разрывов, блокировки, испорченные части, проверки и переносы файлов. От адреса трекера в журнал попадает только имя сервера, без ключа. Без этих параметров ответ прежний.",
-          "В Web API появился вызов `torrents/searchDht`: он сразу ищет в DHT пиров для публичных загрузок и не трогает их трекеры, а сколько пиров нашлось, пишет в журнал торрента. Для приватных торрентов и торрентов в Эфире он отвечает отказом с причиной. На встроенной странице есть кнопка «Искать в DHT», а `transfer/info` и `sync/maindata` описывают состояние DHT в `bolt_dht`.",
-          "В Web API createCategory и editCategory принимают поля qBittorrent для пределов раздачи категории, действия на пределе и папки для недокачанного. torrents/categories и sync/maindata их возвращают.",
-          "Экспорт и импорт настроек есть и в Web API: `app/exportSettings` и `app/importSettings`, тоже с предпросмотром.",
-          "`torrents/trackers` в Web API отдаёт полные адреса трекеров, как qBittorrent, и скрипт может передать их обратно в `editTracker` и `removeTrackers`. В окне, журналах и встроенной веб-странице ключи по-прежнему скрыты.",
-          "В Web API можно менять и удалять трекеры по полному адресу. Если под одним скрытым адресом оказались два трекера, API попросит указать полный адрес."
-        ]
-      },
-      {
-        "title": "Исправлено",
-        "items": [
-          "В маленьком окне с крупным текстом надписи, числа и кнопки больше не обрезаются и не заезжают друг на друга. Такое было в плитках, подробностях раздачи, списке пиров, статистике, наградах, списке файлов Classic и окнах добавления. Теперь длинная строка переносится или уступает место короткой. На Маке самое маленькое окно растёт вместе с размером текста.",
-          "В настройках поля с числами расширяются под длинные подписи. Значение и курсор больше не перекрывают друг друга.",
-          "При запуске «Открываем торренты» и «Ещё не открыт» обозначают чтение списка. Пока прогресс неизвестен, виден прочерк. В Classic и Web API торренты, которые ещё открываются или проверяются, не попадают в «Завершены».",
-          "В Classic и Tablo теперь можно перетаскивать ползунок мышью даже в списке из тысяч торрентов. Щелчок по полосе выше или ниже ползунка прокручивает список на страницу.",
-          "Перед чтением блока из очереди отдачи BoltTorrent повторно проверяет, доступна ли ещё эта часть.",
-          "В Classic кнопка «Добавить HTTP-источник…» под списком трекеров теперь открывает вкладку «HTTP-источники».",
-          "При сокращённой анимации стрелки снова работают в списке после закрытия вопроса или другого окна.",
-          "В веб-интерфейсе на узком экране число в строке состояния стоит рядом со своей единицей, а широкая таблица файлов прокручивается сама и не растягивает страницу.",
-          "На Маке раздача из нескольких сотен файлов или длинный список таких раздач больше не падает с ошибкой «Too many open files»: BoltTorrent просит у macOS столько открытых файлов, сколько она разрешает, а не 256, с которыми программа запускается.",
-          "В тёмном режиме macOS молния на значке в Dock теперь ярко-жёлтая и хорошо видна на тёмном фоне."
-        ]
-      }
-    ]
+    "en": [],
+    "ru": []
   },
   {
     "version": "2.5.0",
@@ -1169,7 +1142,23 @@
         }
       }
     ],
-    "en": [],
-    "ru": []
+    "en": [
+      {
+        "title": "Fixed",
+        "items": [
+          "On Windows uTP no longer stops until the next start when one peer goes away or sends too large a packet.",
+          "Libraries with published security problems are replaced with fixed versions: `serde_json` 1.0.157, `url` 2.5.9 and `ringbuf` 0.5.2. Withdrawn versions of `serde` and `pin-project-lite` are gone too."
+        ]
+      }
+    ],
+    "ru": [
+      {
+        "title": "Исправлено",
+        "items": [
+          "В Windows протокол uTP больше не отключается до перезапуска, когда один пир пропал или прислал слишком большой пакет.",
+          "Библиотеки, в которых нашли уязвимости, заменены на исправленные версии: `serde_json` 1.0.157, `url` 2.5.9 и `ringbuf` 0.5.2. Отозванных версий `serde` и `pin-project-lite` тоже больше нет."
+        ]
+      }
+    ]
   }
 ]
