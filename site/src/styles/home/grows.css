@@ -1,0 +1,63 @@
+/* Nothing in these two can be scrolled to: a box that only hides what sticks out of it moves when something in it gets the focus */
+.ep, .gw, .gw-land { overflow: clip; } .ep, .gw { isolation: isolate; }
+
+/* A series that comes by itself: the window, and on it a calendar whose leaves are torn off (scripts/home/scenes/episodes.ts). The calendar is measured in its own type, so one size makes all of it smaller; --near does the same
+   for the places of the leaves that lie below */
+.ep-stage { position: relative; flex: 1; min-height: 0; margin-top: 1.75rem; } .card .ep-stage .crop { position: absolute; inset: 0 0 0 2rem; margin: 0; }
+.ep-pad, .ep-leaf { font-size: 1rem; }
+.ep-pad { position: absolute; z-index: 3; right: 1.5rem; top: 1.375rem; width: 10.5em; height: 13.25em; padding-top: 1.25em; border-radius: .875em; }
+.ep-pad::before { content: ""; position: absolute; z-index: 1; inset: 0 0 auto; height: 1.25em; border-radius: .75em .75em 0 0; background: var(--lemon); }
+.ep-leaf { position: absolute; left: 0; bottom: 0; width: 10.5em; height: 12em; border-radius: 0 0 .875em .875em; background: #fffefb; color: #131215; font-family: Overused, sans-serif; text-align: center; box-shadow: 0 0 0 1px #13121526; }
+.ep-leaf b { display: block; padding-top: .7778em; font-size: 1.125em; font-weight: 500; line-height: 1.2; } .ep-leaf :is(b, small)::first-letter { text-transform: uppercase; } .ep-leaf i { display: block; margin: .0536em 0 .0357em; font-style: normal; font-size: 7em; font-weight: 500; line-height: .95; letter-spacing: -.065em; text-indent: -.065em; } .ep-leaf small { display: block; font-size: 1.125em; line-height: 1.2; color: #5a5955; }
+.ep-heap { position: absolute; z-index: 2; inset: 0; overflow: clip; border-radius: 0 0 var(--r4) 0; container-type: size; pointer-events: none; }
+.ep-heap .ep-leaf { top: 0; bottom: auto; transform: translate(calc(100cqw - var(--x) * var(--near, 1) - 5.25em), calc(100cqh - var(--y) * var(--near, 1) - 6em)) rotate(var(--r)); }
+.ep-stage > .ep-falls { left: 0; top: 0; bottom: auto; z-index: 4; } .ep-plate { position: absolute; z-index: 4; inset: 0; background: var(--lemon); } .ep-falls, .ep-plate { pointer-events: none; } .ep-plate .ep-leaf { top: 0; bottom: auto; background: none; box-shadow: none; transform-origin: 50% 50%; } .ep-lemon { background: var(--lemon); } :is(.ep-lemon, .ep-plate) small { color: inherit; }
+/* The visitor's own week: the leaf on top comes off at one corner, and the next one is under it */
+.ep-pad::after { content: ""; position: absolute; z-index: -1; inset: 1.25em 0 0; border-radius: 0 0 .875em .875em; background: #fffefb; box-shadow: 0 0 0 1px #13121526; }
+.ep-pad .ep-leaf { transform-origin: 0 0; } @media (hover: hover) { .ep-pad:hover .ep-leaf { rotate: 3deg; } } .ep-pad:active .ep-leaf { rotate: 6deg; } @media (prefers-reduced-motion: no-preference) { .ep-pad .ep-leaf { transition: rotate .16s cubic-bezier(.2, .9, .3, 1.4); } .ep-pad:active .ep-leaf { transition-duration: .04s; } }
+.ep-pad:focus-visible { outline: .1875rem solid #fffefb; outline-offset: .25rem; }
+
+/* What you give away grows. The picture is laid out in units of its own (scripts/home/scenes/wood.ts): --k is one of them on the screen, --dx and --dy where its corner lies; the script writes them */
+.gw { height: 35rem; --k: .0625rem; --dx: 0rem; --dy: 0rem; } .gw:hover { background: var(--tint); } .gw:hover h3 a { text-decoration: none; } .gw .card-say:hover h3 a { text-decoration: underline; }
+.gw-land { position: absolute; inset: 0; border-radius: inherit; }
+.gw-land canvas { position: absolute; left: 0; top: 0; width: 100%; height: 100%; pointer-events: none; }
+.card-wide.gw .card-say { position: relative; z-index: 1; width: 27rem; padding: 2.25rem 0 0 2.25rem; }
+.gw .card-say p { font-size: 1.125rem; line-height: 1.4; } .gw .card-say p + p { margin-top: .5rem; }
+.gw .gw-more { position: relative; z-index: 2; display: flex; flex-wrap: wrap; gap: .125rem 1.25rem; color: inherit; }
+/* The step it is at, and all five of them */
+.gw-now { position: absolute; z-index: 1; left: 2.25rem; bottom: 1.75rem; }
+.gw-now p { margin: 0 0 .75rem; max-width: none; color: inherit; line-height: 1; white-space: nowrap; } .gw-now b { display: block; margin-bottom: .5rem; font-size: 3.25rem; font-weight: 500; letter-spacing: -.045em; } .gw-now p span { font-size: 1.125rem; color: var(--grey); font-feature-settings: "tnum"; }
+.gw-steps { --mark: var(--lemon); --mark-low: none; grid-auto-columns: 3.25rem; margin-left: -.1875rem; }
+.gw-steps label > span { padding: .4375rem 0 .375rem; color: var(--grey); } .gw-steps svg { width: 1.625rem; height: 1.625rem; margin-inline: auto; } .gw-steps small { display: block; margin-top: .0625rem; font-size: .8125rem; line-height: 1.2; font-feature-settings: "tnum"; }
+.gw-steps input:checked + span, .gw-steps label:hover input:checked + span { color: var(--on-lemon); }
+/* The awards that live there. The medal hangs on its ribbon, all others stand on their feet */
+.gw-one { position: absolute; left: calc(var(--x) * var(--k) + var(--dx)); top: calc(var(--y) * var(--k) + var(--dy)); width: calc(var(--s) * var(--k)); aspect-ratio: 1; border-radius: 50%; color: var(--ink); text-decoration: none; }
+.gw-film { display: block; width: 100%; height: 100%; transform-origin: 50% 92%; pointer-events: none; } [data-id="copies_1000"] .gw-film { transform-origin: 50% 8%; } .gw-film > * { position: absolute; inset: 0; width: 100%; height: 100%; }
+.gw-says { position: absolute; z-index: 3; width: max-content; max-width: 15rem; padding: .5rem .75rem .5625rem; border-radius: var(--r2); background: var(--lift); box-shadow: 0 0 0 1px var(--line-2), 0 .5rem 1.25rem #1a170f24; line-height: 1.25; opacity: 0; pointer-events: none; }
+.gw-says b { display: block; font-weight: 500; font-size: 1.0625rem; } .gw-says small { display: block; font-size: .9375rem; color: var(--grey); }
+.gw-top .gw-says { left: 50%; bottom: calc(100% + .375rem); translate: -50%; } .gw-right .gw-says { left: calc(100% + .375rem); top: 50%; translate: 0 -50%; }
+.gw-one:focus-visible { outline: .1875rem solid var(--ink); outline-offset: 0; border-radius: var(--r3); box-shadow: 0 0 0 .3125rem var(--lift); } .gw-one.gw-on .gw-says { opacity: 1; }
+/* One that is not in the wood cannot be pointed at, and the keyboard passes it by */
+.js .gw:not(.gw-live) .gw-one { visibility: hidden; }
+
+/* Where the words and the wood do not fit side by side they stand one under the other, and only the middle of the picture is shown: --part says how much of its width, --mid what is in its middle (wood.ts reads both) */
+@media (max-width: 1080px) {
+  .ep { --near: .8; } .ep :is(.ep-pad, .ep-leaf) { font-size: .8rem; }
+  .card-wide.gw { flex-direction: column; height: auto; } .card-wide.gw .card-say { width: auto; padding: 1.875rem 2rem 0; }
+  .gw-land { position: relative; inset: auto; --part: 900; --mid: 716; aspect-ratio: 900 / 560; border-radius: 0; }
+  .gw-now { position: static; padding: .5rem 2rem 1.75rem; background: var(--f-left); } [data-theme="night"] .gw-now { background: var(--card); }
+}
+/* A phone. The page is as wide as the window there, so the calendar comes in after the press (episodes.ts) and lies on the old episodes, not on the new one */
+@media (max-width: 860px) {
+  .card.ep { height: 36rem; --w: 320; --near: .64; } .card.ep .crop-in { width: 420.5% !important; } .ep-stage { margin-top: 1.25rem; } .card .ep-stage .crop { inset: 0 0 0 1.25rem; }
+  .ep :is(.ep-pad, .ep-leaf) { font-size: .64rem; } .ep-pad { top: auto; bottom: 1.25rem; right: 1rem; }
+  .card-wide.gw .card-say { padding: 1.375rem 1.25rem 0; } .gw .card-say p { font-size: 1.0625rem; } .gw-land { --part: 620; --mid: 640; aspect-ratio: 620 / 560; } .gw-now { padding: .25rem 1.25rem 1.25rem; } .gw-now b { font-size: 2.5rem; }
+  /* what an award says stays on the picture */
+  .gw-says { max-width: 11rem; } [data-id="up_100g"] .gw-says { left: auto; right: calc(100% + .375rem); } [data-id="copies_1000"] .gw-says { left: 50%; top: auto; bottom: calc(100% + .375rem); translate: -50%; } [data-id="night_owl"] .gw-says { translate: -72%; }
+}
+
+/* Without scripts nothing comes and nothing grows: the words are there, and the awards with what each of them is for */
+html:not(.js) :is(.ep-stage, .gw-now, .gw canvas) { display: none; } html:not(.js) .card-wide.gw { flex-direction: column; } html:not(.js) .card-wide.gw .card-say { width: auto; }
+html:not(.js) .gw-land { position: static; display: flex; flex-wrap: wrap; gap: 1.25rem 2.5rem; padding: 1.75rem 2.25rem 0; aspect-ratio: auto; } html:not(.js) .gw-one { position: static; display: flex; align-items: center; gap: .75rem; width: auto; aspect-ratio: auto; border-radius: var(--r2); }
+html:not(.js) .gw-film { position: relative; flex: none; width: 4.5rem; height: 4.5rem; } html:not(.js) .gw-says { position: static; max-width: 15rem; padding: 0; background: none; box-shadow: none; opacity: 1; translate: none; }
+@media (max-width: 860px) { html:not(.js) .gw-land { padding: 1.5rem 1.25rem 0; } }

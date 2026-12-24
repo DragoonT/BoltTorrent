@@ -1,0 +1,19 @@
+---
+// A series that comes by itself: one press, and then only the calendar goes on (scripts/home/scenes/episodes.ts)
+import Crop from '../Crop.astro';
+import { langs, type Lang } from '../../i18n/langs';
+
+/** The days of the calendar in the language of the page: the first is Friday, 4 September 2026 */
+const tag = langs[(Astro.currentLocale ?? 'en') as Lang].tag, day = (n: number) => { const d = new Date(Date.UTC(2026, 8, 4 + n)), say = (o: Intl.DateTimeFormatOptions) => d.toLocaleDateString(tag, { timeZone: 'UTC', ...o }); return { month: say({ month: 'long' }), n: d.getUTCDate(), week: say({ weekday: 'long' }) }; };
+/** Those that lie below when it is over: which day, and where, in rem from the right lower corner, and how they are turned */
+const heap: [day: number, x: number, y: number, r: number][] = [[9, 12.6, -.6, -64], [20, 4.2, .9, 38], [33, 9, .9, -21], [47, 14.4, -2.4, 74], [60, 1.6, 2.2, -48], [72, 6.6, 2.4, 12], [85, 11, .6, 52], [98, 2.6, 4, -9], [109, 7.4, 3.2, -38]];
+---
+<li class="card ep" id="do-episodes" data-come="now">
+  <div class="card-say"><h3><a href="/features/#finding">New episodes come by themselves</a></h3><p>Find one and press Download new episodes. The rest of the season comes without you, and so does the next one.</p></div>
+  <div class="ep-stage">
+    <Crop view="serial" at={[0, 0, 430]} side="dark" alt="A rule of BoltTorrent with its switch on: Paper Boats, 1080p, from S02E06. Under it are the episodes it has brought since, each with a tick, up to the first one of the next season" />
+    <div class="ep-heap" aria-hidden="true" translate="no">{heap.map(([d, x, y, r]) => <span class="ep-leaf" data-day={d} style={`--x:${x}rem;--y:${y}rem;--r:${r}deg`}><b>{day(d).month}</b><i>{day(d).n}</i><small>{day(d).week}</small></span>)}</div>
+    <button type="button" class="ep-pad" aria-label="Let a week go by"><span class="ep-leaf" aria-hidden="true" translate="no"><b>{day(127).month}</b><i>{day(127).n}</i><small>{day(127).week}</small></span></button>
+    <span class="vh" role="status" translate="no"></span>
+  </div>
+</li>
