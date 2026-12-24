@@ -135,7 +135,7 @@ It shows what the program is by letting it work, and what it says by letting it 
 - **Its window lives and works** (`src/app/alive.ts`, `doors.ts`). Each second the speeds waver and bytes come in, and the percent, the time left, the tiles and the queue follow by the program's own rules. Its buttons open its other
   windows. If nobody touches it, our pointer uses it once, by real presses, and goes as soon as the visitor's own comes.
 - **A part tells its sentence by one thing that happens.** The sign of the program shrinks into one square of a laptop's memory. The marker reads a sentence for exactly as long as the download takes. Every request runs along its line until the
-  version that has it comes out. A line of a day and a line of fourteen years start together, and only one of them gets anywhere. The plug is pulled in the middle of a download. A number is pulled out of the code and the window changes with it.
+  version that has it comes out. A line of a day and a line of fourteen years stand on one scale, and the scale has to be opened until the short one can be seen. The plug is pulled in the middle of a download. A number is pulled out of the code and the window changes with it.
 - **Every card plays a scene of its own** (`src/scripts/home/scenes/`, the first card in `play.ts`), and `acts.ts` gives all of them their turns. For these:
 
 - **A scene is one thing that becomes another, and that says what the card is about.** The play button is the sun of the film; a question lies on the graph and presses it flat, and is the answer once it has been asked; a list hangs crooked until
@@ -145,8 +145,8 @@ It shows what the program is by letting it work, and what it says by letting it 
 - **The window stays true.** Its own words (`say` gives them in Russian), sums that are right at every moment, and nothing the program would not do.
 - **What moves, moves whole:** by `transform` and `clip-path`, never by a crossfade. Whoever lands is felt by the neighbours (`thud`), rows make room first (`give`), a press is the button itself getting smaller (`tap`), figures turn digit by digit (`odo`).
 - **The pointer is our own** (`pointer.ts`, the one of the films in the README), and it is there only where somebody has to press something.
-- **It waits for nobody the first time, and it ends.** The first round begins as soon as half of the card is seen, whatever else is playing; the next ones take turns, with a rest between them. Then the card rests until it is pointed at or comes back
-  to the screen. A part that the visitor has taken into their own hands plays no scene any more, and does what they do.
+- **One has the word at a time, and then it is quiet.** A round begins when half of the card is seen and the one before has said what it has to say (`until`), so there is never more than one pointer. After its round the picture stands: nobody can read
+  one that begins again. It plays again only for whoever comes back to it. What stands there before the round must not look as if it had not loaded. A part that the visitor has taken into their own hands plays no scene any more, and does what they do.
 - **What lies further down comes when it is got to**, once (`reveal.ts`, the rest of `home-motion.css`), and each part in a way that means something: the marker writes "No ads. No account. No telemetry.", the facts come up into their rows, the
   questions roll down, the ground of the download fills from below and the files come up out of it, and at the very end the bolt strikes into the name. Text comes up from behind its own lower edge, it does not fade. Whoever is taken somewhere by a link,
   or scrolls past, finds everything in its place. Nothing that could already be read goes away again.
