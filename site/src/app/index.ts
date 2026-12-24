@@ -9,7 +9,7 @@ import { files, journal, peers } from './views/side';
 import { table } from './views/table';
 import { access, appearance, downloads, shortcuts } from './views/settings';
 import { stats, year } from './views/stats';
-import { fixes } from './views/fixes';
+import { fixes, mend } from './views/fixes';
 
 export interface View { t: string; alt: string; classic?: boolean; draw: (live?: boolean) => string }
 export const views: Record<string, View> = {
@@ -34,4 +34,5 @@ export const views: Record<string, View> = {
   stats: { t: 'Stats, 30 days', alt: 'The Stats tab of the BoltTorrent window over 30 days: 206 GB sent and 112 GB received, a chart of the traffic by day, the latest awards, and below them the records and the ratio over time', draw: stats },
   year: { t: 'Stats, 12 months', alt: 'The Stats tab of the BoltTorrent window over 12 months: 2.0 TB sent and 531 GB received, a chart of the traffic by month, the latest awards, and below them the records and the ratio over time', draw: year },
   fixes: { t: 'What to fix', alt: 'The list of problems hanging from the red number in the title bar of the BoltTorrent window: five of them, each with what happened and the button that mends it', draw: fixes },
+  mend: { t: 'What to fix, without a VPN', alt: 'The list of problems hanging from the red number in the title bar of the BoltTorrent window: a disk without room and two trackers that do not answer, each with buttons that mend it', draw: mend },
 };

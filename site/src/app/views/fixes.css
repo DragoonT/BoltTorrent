@@ -1,6 +1,7 @@
 /* "What to fix" under the red number (views/fixes.rs), lengths on whole pixels of the screen as in settings.css */
 .wf-panel { position: absolute; left: 449.6px; top: 40.6px; width: 469.6px; height: 709.6px; padding: 11.8px 13.6px 0 13.4px; border: 1px solid var(--line-2); border-radius: 14px; background: var(--menu); box-shadow: var(--shadow); font-size: 13px; line-height: 18.4px; white-space: nowrap; --wf-soft: 10%; }
 [data-theme="night"] .app:not([data-side="light"]) .wf-panel, .app[data-side="dark"] .wf-panel { --wf-soft: 13%; }
+.wf-few { height: auto; padding-bottom: 5.6px; }
 .wf-head { display: flex; align-items: center; gap: 9.4px; height: 28px; padding-bottom: 5.6px; border-bottom: 1px solid var(--line); color: var(--text-3); }
 .wf-head b { font-size: 15.5px; font-weight: 600; color: var(--text); }
 .wf-head .i { margin: 0 6px 0 auto; }
