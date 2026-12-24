@@ -14,8 +14,8 @@ export const elders = [{ year: 2005, names: 'Transmission, µTorrent' }, { year:
 
 /* ---- how light ---- */
 /** Memory of the window as Task Manager on Windows 11 shows it (private working set), after minutes at rest: version 2.8.1, 24 December 2026. All torrents were seeding and nobody was connected.
- *  A Mac counts the surfaces the window is drawn on in as well: 143 MB in Activity Monitor. page: this first page as a tab of Chrome, counted the same way on the same computer */
-export const memory = { laptop: 16, none: 25, some: { torrents: 100, mb: 39 }, many: { torrents: 1000, mb: 99 }, mac: 140, page: 90 };
+ *  A Mac counts the surfaces the window is drawn on in as well: 143 MB in Activity Monitor. page: this first page as a tab of Chrome 159, counted the same way on the same computer when it has been scrolled to this card: 140 to 145 MB in a window of 1440 or 1920 px, more in a larger one */
+export const memory = { laptop: 16, none: 25, some: { torrents: 100, mb: 39 }, many: { torrents: 1000, mb: 99 }, mac: 140, page: 140 };
 /** How long each file takes on a line of 100 Mbit/s, in seconds */
 export const fetched: (Build & { long: number })[] = [builds.setup, builds.arm, builds.appimage].map((b) => ({ ...b, long: Math.round((b.size * 8) / 1e7) / 10 }));
 

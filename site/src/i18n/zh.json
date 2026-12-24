@@ -38,7 +38,7 @@
  "torrents in the list, all of them seeding": "个种子在列表里，全部在做种",
  "Task Manager on Windows 11, at rest. A Mac counts in what the window is drawn on, and shows about 140 MB.": "程序空闲时 Windows 11 任务管理器的读数。Mac 会把绘制窗口用的内存也算进去，显示约 140 MB。",
  "16 GB of memory as 420 squares. One of them is lit: that is BoltTorrent. Beside it are the ones this page takes.": "16 GB 内存，画成 420 个方格。其中一格亮着，那就是 BoltTorrent。旁边几格是这一页占用的。",
- "This page in Chrome: <1>90 MB</1>": "这一页在 Chrome 里占 <1>90 MB</1>",
+ "This page in Chrome: <1>140 MB</1>": "这一页在 Chrome 里占 <1>140 MB</1>",
  "By the time you get to the end of this sentence, the whole program has been downloaded.": "读到这句话的最后一个字，整个程序已经下载完了。",
  "at 100 Mbit/s take 4.1 seconds.": "在 100 Mbit/s 的线路上，4.1 秒下完。",
  "at 100 Mbit/s take 2.5 seconds.": "在 100 Mbit/s 的线路上，2.5 秒下完。",

@@ -8,7 +8,7 @@ import type { Way } from './pointer';
 import { lerp, smooth, spring, tap, thud } from './time';
 
 // where the tile has its square, and where those of the page begin
-const COLS = 30, ROWS = 14, AT = [4, 6], PAGE = () => (narrow.matches ? [4, 10] : [16, 9]), EMPTY = '#27272b', LEMON = '#e4f21a', INK = '#0a0a0b', WHITE = '#f2f2f0', GAP = .16;
+const COLS = 30, ROWS = 14, AT = [4, 6], PAGE = () => (narrow.matches ? [4, 10] : [15, 9]), EMPTY = '#27272b', LEMON = '#e4f21a', INK = '#0a0a0b', WHITE = '#f2f2f0', GAP = .16;
 const HEAD = 'M265.4.85a2.9 2.9 0 0 1 2-.85h61.9a2.9 2.9 0 0 1 2.1.85l7.5 7.56a2.9 2.9 0 0 1 .9 2.05v8.72a2.07 2.07 0 0 1-2.1 2.07H259a2.07 2.07 0 0 1-2-2.07v-8.72a2.9 2.9 0 0 1 .8-2.05zM282.2 30.7a1.85 1.85 0 0 1 1.7-1.3h35.9a1.85 1.85 0 0 1 1.8 2.4l-7.2 24a1.1 1.1 0 0 0 1.1 1.4h9.9a1.85 1.85 0 0 1 1.3 3.2l-46 40.4a1.67 1.67 0 0 1-2.7-1.7l7.9-26.3a1.1 1.1 0 0 0-1.1-1.4h-12.3a1.85 1.85 0 0 1-1.8-2.4z';
 /** A number between 0 and 1 for each torrent, always the same one */
 const dice = (i: number) => { const x = Math.sin(i * 127.1 + 11.7) * 43758.5453; return x - Math.floor(x); };
