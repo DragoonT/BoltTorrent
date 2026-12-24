@@ -4,6 +4,8 @@ The site shows the program without a single screenshot: its window is drawn here
 `Window.astro` puts one on a page: `<Window view="files" />`, with `side="light" | "dark"` to keep it from following the sheet and `live` for a
 window that answers (`live.ts`, only `tablo` and `classic`). With `lazy` the page carries an empty frame and `lazy.ts` fetches the window from its own page,
 `/window/<view>/`, when the frame comes near the screen; with `lazy="wait"` a script calls `fill()` for it.
+A window that answers writes only what has changed (`morph.ts`), so whatever is pointed at or focused stays the same element. Asked to live (`wake(root, { alive: true })`), it answers with a
+function that lets a second pass: `alive.ts` counts what comes in and works out everything the program would work out of it.
 
 * `index.ts` lists the views. `kit.ts` holds the parts they share, `demo.ts` the eight torrents of the program's demo, `tablo.ts` and `classic.ts`
   the two looks. Every other view is a file in `views/`: a function that returns markup, and a `.css` beside it, imported in `all.css`.

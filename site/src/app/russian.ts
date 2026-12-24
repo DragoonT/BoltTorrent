@@ -15,7 +15,7 @@ const date = String.raw`\d{1,2} (?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|D
 const small = (s: string) => s
   .replace(/(\d+)\.(\d+)(?= ?(?:[KMGT]?B\b|×|%))/g, '$1,$2')
   .replace(/(\d) ((?:[KMGT]B\/s)|[KMGT]?B)\b/g, (_, n, u) => `${n}\u00a0${UNIT[u]}`)
-  .replace(/(\d)%/g, '$1\u00a0%').replace(/(\d) d\b/g, '$1 дн').replace(/(\d) h (\d+) min\b/g, '$1 ч $2 мин').replace(/(\d) min\b/g, '$1 мин').replace(/(\d) h\b/g, '$1 ч')
+  .replace(/(\d)%/g, '$1\u00a0%').replace(/(\d) d\b/g, '$1 дн').replace(/(\d) h (\d+) min\b/g, '$1 ч $2 мин').replace(/(\d) min\b/g, '$1 мин').replace(/(\d) h\b/g, '$1 ч').replace(/(\d) s\b/g, '$1 с')
   .replace(/\b(\d{1,2}) (Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)\b/g, (_, n, m) => `${n} ${MONTH[m]}`)
   .replace(/\b(\d{1,2})–(\d{1,2}) (Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)\b/g, (_, a, b, m) => `${a}–${b} ${MONTH[m]}`)
   .replace(/\b(Mon|Tue|Wed|Thu|Fri|Sat|Sun)(?=,|$| at )/g, (d) => DAY[d]).replace(/^(пн|вт|ср|чт|пт|сб|вс) at /, '$1 в ');
@@ -29,7 +29,7 @@ const rules: [RegExp, (...m: string[]) => string][] = [
   [/^(\d+) feeds?$/, (n) => plural(n, 'лента', 'ленты', 'лент')], [/^(\d+) items?$/, (n) => plural(n, 'запись', 'записи', 'записей')], [/^(\d+) new$/, (n) => plural(n, 'новая', 'новые', 'новых')],
   [/^([\d.]+ (?:[KMGT]?B)) of ([\d.]+ [KMGT]?B)$/, (a, b) => `${small(a)} из ${small(b)}`], [/^(\d+) of (\d+)$/, (a, b) => `${a} из ${b}`], [/^(\d+) \(of (\d+)\)$/, (a, b) => `${a} (из ${b})`], [/^of (.+)$/, (a) => `из ${small(a)}`],
   [/^(\d+) of (\d+) pieces$/, (a, b) => `${a} из ${b} кусков`], [/^the peers have (\d+) copies of each$/, (n) => `у пиров ${copies(n)} каждого`], [/^Connected (\d+)$/, (n) => `На связи ${n}`], [/^(All|Active) (\d+)$/, (a, n) => `${words[a]} ${n}`], [/^(\d+) of (\d+) files, (.+)$/, (a, b, s) => `${a} из ${b} ${one(b) ? 'файла' : 'файлов'}, ${small(s)}`],
-  [/^((?:\d+ h )?\d+ min) left$/, (d) => `ещё ${small(d)}`], [/^in (\d+ min)$/, (d) => `через ${small(d)}`], [/^replied (.+) ago$/, (d) => `ответил ${small(d)} назад`], [/^refreshed (.+) ago$/, (d) => `обновлена ${small(d)} назад`],
+  [/^((?:\d+ h )?\d+ min|\d+ [hs]) left$/, (d) => `ещё ${small(d)}`], [/^in (\d+ min)$/, (d) => `через ${small(d)}`], [/^replied (.+) ago$/, (d) => `ответил ${small(d)} назад`], [/^refreshed (.+) ago$/, (d) => `обновлена ${small(d)} назад`],
   [/^seed to (.+)$/, (r) => `раздавать до ${r.replace('.', ',')}`], [/^ratio ([\d.]+) of ([\d.]+)$/, (a, b) => `рейтинг ${a.replace('.', ',')} из ${b.replace('.', ',')}`],
   [/^sent (.+?)(?: of (.+))?$/, (a, b) => `отдано ${small(a)}${b ? ` из ${small(b)}` : ''}`], [/^(.+) more to a full copy$/, (n) => `до целой копии ещё ${small(n)}`], [/^(.+) more to (\d+×), once seeding goes on$/, (n, x) => `До ${x} ещё ${small(n)}, если продолжить раздачу`], [/^(.+) more to (\d+×)$/, (n, x) => `до ${x} ещё ${small(n)}`],
   [/^(.+) more to the first full copy, (about|under) an hour$/, (n, h) => `До первой полной копии ещё ${small(n)}, ${h === 'about' ? 'примерно час' : 'меньше часа'}`], [/^(.+ [KMGT]?B) more$/, (n) => `ещё ${small(n)}`],
@@ -71,11 +71,11 @@ export const own = (classes: string): Record<string, string> | undefined => { co
 /** The same on a page that lives: whatever live.ts writes is turned before it is painted. */
 export function keep(app: HTMLElement) {
   const said = (t: Text) => { const w = t.data.trim(); for (let e = t.parentElement; e && e !== app; e = e.parentElement) { const s = own(e.getAttribute('class') ?? '')?.[w]; if (s) return s; } return say(t.data); };
+  const NAMES = ['title', 'aria-label', 'placeholder'], named = (e: Element) => { for (const a of NAMES) { const v = e.getAttribute(a), s = v && say(v); if (s && s !== v) e.setAttribute(a, s); } };
   const turn = (n: Node) => {
     if (n.nodeType === 3) { const s = said(n as Text); if (s !== undefined && s !== (n as Text).data) (n as Text).data = s; return; }
     if (n.nodeType !== 1) return;
-    for (const a of ['title', 'aria-label', 'placeholder']) { const v = (n as Element).getAttribute(a), s = v && say(v); if (s) (n as Element).setAttribute(a, s); }
-    n.childNodes.forEach(turn);
+    named(n as Element); n.childNodes.forEach(turn);
   };
-  new MutationObserver((all) => all.forEach((m) => (m.type === 'characterData' ? turn(m.target) : m.addedNodes.forEach(turn)))).observe(app, { childList: true, characterData: true, subtree: true });
+  new MutationObserver((all) => all.forEach((m) => (m.type === 'childList' ? m.addedNodes.forEach(turn) : m.type === 'characterData' ? turn(m.target) : named(m.target as Element)))).observe(app, { childList: true, characterData: true, subtree: true, attributes: true, attributeFilter: NAMES });
 }

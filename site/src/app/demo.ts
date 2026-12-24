@@ -7,6 +7,8 @@ export interface Torrent {
   down: number; up: number; peers: number; left: string; swarm: [number, number]; pieces: number; done: number; avail: string; replied: string; next: string; added: string; day: string; seeding: string; hash: string;
   /** How many files it has, and the name of a single one */
   files: number; file?: string;
+  /** Columns of its chart and the line below it, where they are not those of the demo (tablo.ts) */
+  past?: [columns: number[], says: string];
 }
 const today = 'today at 09:13';
 export const torrents: readonly Torrent[] = [

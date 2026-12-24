@@ -1,7 +1,9 @@
 // A window that answers: pick a torrent, pause it, filter, find. The queue keeps the program's rule:
-// three downloads at once, and when one stops, the next in line starts. Nothing moves by itself.
+// three downloads at once, and when one stops, the next in line starts. Nothing moves by itself, unless the window is asked to live: then a second passes in it each second (alive.ts).
+import { keep, mb, pass, size, type Own } from './alive';
 import { classicPane, classicRow, catFilters, statusFilters, type Tab } from './classic';
-import { speed, torrents, type Torrent } from './demo';
+import { halfHour, speed, torrents, type Torrent } from './demo';
+import { morph, morphList, parse } from './morph';
 import { base } from '../i18n/base';
 import { icons } from './kit';
 import { details, filters, hero, row } from './tablo';
@@ -14,21 +16,24 @@ const run: Record<string, Partial<Torrent>> = {
 };
 const place = (n: number) => `${n}${['st', 'nd', 'rd'][n - 1] ?? 'th'} in line`;
 const still = { down: 0, up: 0, peers: 0 };
-const mb = (t: Torrent) => parseFloat(t.size) * (t.size.endsWith('GB') ? 1024 : 1), minutes = (left: string) => { const [, h = '0', m = '0'] = /^(?:(\d+) h )?(\d+) min$/.exec(left) ?? []; return +h * 60 + +m; };
+const minutes = (left: string) => { const [, h = '0', m = '0'] = /^(?:(\d+) h ?)?(?:(\d+) min)?$/.exec(left) ?? []; return +h * 60 + +m; };
 /** When the slowest of the running downloads will be done, as the tile of the queue says it */
 const last = (list: Torrent[]): [string, string] => { const m = Math.max(0, ...list.filter((t) => t.state === 'down').map((t) => minutes(t.left))); return m < 60 ? [String(m), 'min left'] : [`${Math.floor(m / 60)}:${String(m % 60).padStart(2, '0')}`, 'h left']; };
 
-export function start(box: HTMLElement, onPick?: (id: string) => void) {
+export interface Way { onPick?: (id: string) => void; alive?: boolean }
+export function start(box: HTMLElement, { onPick, alive = false }: Way = {}) {
   const app = box.matches('.app') ? box : box.querySelector<HTMLElement>('.app'); if (!app || app.dataset.on) return; app.dataset.on = '';
   const classic = app.classList.contains('classic'), $ = <E extends Element = HTMLElement>(q: string) => app.querySelector<E>(q);
   const rows = $(classic ? '.c-table' : '.a-list'), field = $<HTMLInputElement>('input'); if (!rows) return;
-  let list = torrents.map((t) => ({ ...t })), on = 'arch', filter = 'all', text = '', tab: Tab = 'General';
+  let list: Torrent[] = torrents.map((t) => ({ ...t })), on = 'arch', filter = 'all', text = '', tab: Tab = 'General';
+  /** What came since midnight and in this session, in megabytes, and the half hour of the large chart: it moves on by a column every 33 seconds */
+  const day = { today: 18.7 * 1024, down: 9.8 * 1024, up: 6.2 * 1024, half: [...halfHour], moved: 0, peak: 8500, seconds: 0 };
   // The same torrent in another state
   const as = (t: Torrent, state: Torrent['state']): Torrent => {
     const born = torrents.find((x) => x.id === t.id)!;
     if (state === 'paused') return { ...t, ...still, state, left: t.part === 1 ? '—' : '∞', line: t.part === 1 ? t.line.replace(/ · \d+ peers?$/, '') : t.part ? `${t.have} of ${t.size}` : `${t.size}, not started yet` };
     if (state === 'queued') return { ...t, ...still, state, left: '∞', line: t.part ? `${t.have} of ${t.size}` : `${t.size}, not started yet` };
-    return { ...born, ...(state === 'down' ? run[t.id] : {}), state };
+    return keep(t, { ...born, ...(state === 'down' ? run[t.id] : {}), state });
   };
   const queue = () => {
     let free = AT_ONCE - list.filter((t) => t.state === 'down').length;
@@ -40,17 +45,20 @@ export function start(box: HTMLElement, onPick?: (id: string) => void) {
 
   const draw = () => {
     const was = document.activeElement as HTMLElement | null, key = was && app.contains(was) ? (was.dataset.id ? `[data-id="${was.dataset.id}"]` : was.dataset.act ? `[data-act="${was.dataset.act}"]` : was.dataset.tab ? `[data-tab="${was.dataset.tab}"]` : '') : '';
-    const see = shown(), now = list.find((t) => t.id === on)!, sum = (f: (t: Torrent) => number) => list.reduce((a, t) => a + f(t), 0), down = sum((t) => t.down), up = sum((t) => t.up), peers = sum((t) => t.peers);
+    const see = shown(), now = list.find((t) => t.id === on)!, sum = (f: (t: Torrent) => number) => list.reduce((a, t) => a + f(t), 0), down = sum((t) => t.down), up = sum((t) => t.up), peers = sum((t) => t.peers); day.peak = Math.max(day.peak, down);
     const none = `<div class="a-none">Nothing in the list matches</div>`, all = see.map((t) => (classic ? classicRow(t, list.indexOf(t), t.id === on, true) : row(t, t.id === on, true))).join('') || none;
-    if (classic) { rows.querySelectorAll('.c-row, .a-none').forEach((r) => r.remove()); rows.insertAdjacentHTML('beforeend', all); $('.c-pane')!.outerHTML = classicPane(now, tab, true); }
+    /** Another torrent in the details is another panel; the same one says what is new */
+    const panel = (q: string, html: string) => { const old = $(q)!, next = parse(html)[0]; if (old.dataset.of === (next as HTMLElement).dataset.of) morph(old, next); else old.replaceWith(next); };
+    morphList(rows, all, '.c-head');
+    if (classic) panel('.c-pane', classicPane(now, tab, true));
     else {
-      rows.innerHTML = all; $('.a-details')!.outerHTML = details(now, true);
+      panel('.a-details', details(now, true));
       const [d, u] = speed(down).split(' '), [a, b] = speed(up).split(' ');
-      const rest = list.filter((t) => t.state === 'down' || t.state === 'queued'), whole = rest.reduce((a, t) => a + mb(t), 0);
-      $('.a-hero')!.outerHTML = hero({ down: d, unit: u, up: a, upUnit: b, seeding: list.filter((t) => t.state === 'up').length, waiting: list.filter((t) => t.state === 'queued').length, active: list.filter((t) => t.state === 'down').length, last: Math.min(1, down / 7500), left: last(list), part: whole ? rest.reduce((a, t) => a + mb(t) * t.part, 0) / whole : 1 });
+      const rest = list.filter((t) => t.state === 'down' || t.state === 'queued'), whole = rest.reduce((a, t) => a + mb(t.size), 0), top = Math.min(1, down / 7500);
+      morph($('.a-hero')!, parse(hero({ down: d, unit: u, up: a, upUnit: b, seeding: list.filter((t) => t.state === 'up').length, waiting: list.filter((t) => t.state === 'queued').length, active: list.filter((t) => t.state === 'down').length, last: top, left: last(list), part: whole ? rest.reduce((a, t) => a + mb(t.size) * t.part, 0) / whole : 1, today: (day.today / 1024).toFixed(1), peak: (day.peak / 1000).toFixed(1) }, { v: day.half, marks: [283, 317].map((x) => x - day.moved * 344 / 54) }))[0]);
     }
-    const say: Record<string, string> = { down: speed(down), up: speed(Math.round(up)), peers: String(peers), active: String(list.filter((t) => t.state === 'down').length) };
-    app.querySelectorAll<HTMLElement>('[data-sum]').forEach((e) => { const v = say[e.dataset.sum!]; if (v !== undefined) e.textContent = v; });
+    const say: Record<string, string> = { down: speed(down), up: speed(Math.round(up)), peers: String(peers), active: String(list.filter((t) => t.state === 'down').length), session: `session ↓ ${size(day.down)} ↑ ${size(day.up)}` };
+    app.querySelectorAll<HTMLElement>('[data-sum]').forEach((e) => { const v = say[e.dataset.sum!]; if (v !== undefined && e.dataset.said !== v) { e.dataset.said = v; e.textContent = v; } });
     app.querySelectorAll<HTMLElement>('[data-filter]').forEach((b) => {
       const f = b.dataset.filter!, test = (classic ? [...statusFilters.map((x) => [x[0], x[4]] as const), ...catFilters.map((x) => [x[0], x[3]] as const)] : filters.map((x) => [x[0], x[2]] as const)).find((x) => x[0] === f)?.[1];
       b.classList.toggle('on', f === filter); b.setAttribute('aria-pressed', String(f === filter)); const n = b.querySelector('small'); if (n && test) n.textContent = String(list.filter(test).length);
@@ -82,6 +90,15 @@ export function start(box: HTMLElement, onPick?: (id: string) => void) {
   // The label stands on the whole field, so a press beside the words also reaches it
   field?.parentElement?.addEventListener('click', () => field.focus({ preventScroll: true }));
   tabs();
+  if (!alive) return;
+  app.classList.add('alive');
+  const second = () => {
+    const was = list, n = ++day.seconds; list = list.map((t) => pass(t, n)); if (list.some((t, i) => t.state !== was[i].state)) queue();
+    const down = list.reduce((a, t) => a + t.down, 0), up = list.reduce((a, t) => a + t.up, 0); day.today += down / 1000; day.down += down / 1000; day.up += up / 1000;
+    if (n % 33 === 0) { day.half = [...day.half.slice(1), 1]; day.half[52] = Math.min(1, down / 7500); day.moved++; }
+    draw();
+  };
+  return second;
 }
 /** Takes the icons into the page: one that is drawn again from the file would blink */
 let taken: Promise<void> | undefined;
@@ -89,7 +106,8 @@ export const takeIcons = () => (taken ??= fetch(`${base}/window/icons.svg`).then
   const box = document.createElement('div'); box.hidden = true; box.innerHTML = t.slice(t.indexOf('<svg')); document.body.append(box); const from = icons.at; icons.at = '';
   document.querySelectorAll(`use[href^="${from}#"]`).forEach((u) => u.setAttribute('href', u.getAttribute('href')!.slice(from.length)));
 }).catch(() => { taken = undefined; }));
-export async function wake(root: ParentNode = document) {
+/** Answers with what lets a second pass, one for each window, where they were asked to live */
+export async function wake(root: ParentNode = document, way: Way = {}) {
   const russian = document.documentElement.lang === 'ru' ? await import('./russian') : undefined;
-  root.querySelectorAll<HTMLElement>('.app.live').forEach((a) => { russian?.keep(a); start(a); void takeIcons(); });
+  return [...root.querySelectorAll<HTMLElement>('.app.live')].map((a) => { russian?.keep(a); const second = start(a, way); void takeIcons(); return second; });
 }

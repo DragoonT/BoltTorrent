@@ -6,14 +6,14 @@ export const readout = (n: string, unit: string, big = false) => `<span ${cx('a-
 const tile = (name: string, head: string, sub: string, body: string) => `<div class="a-tile" data-tile="${name}"><span class="t">${head}</span><span class="s">${sub}</span>${body}</div>`;
 
 /** What the big tiles say; the live window works it out again when something stops. `left`: when the queue will be done; `part`: how much of it is here. */
-export interface Sums { down: string; unit: string; up: string; upUnit: string; seeding: number; waiting: number; active: number; last: number; left: [string, string]; part: number }
+export interface Sums { down: string; unit: string; up: string; upUnit: string; seeding: number; waiting: number; active: number; last: number; left: [string, string]; part: number; today?: string; peak?: string }
 export const demo: Sums = { down: '7.5', unit: 'MB/s', up: '1.3', upUnit: 'MB/s', seeding: 2, waiting: 1, active: 3, last: 1, left: ['1:16', 'h left'], part: .158 };
 /** `chart`: what the wide tile draws, `w` px wide, and where its two ticks stand; `up`: the columns of the upload, `upW` px wide; `wide`: the tiles have room for more words */
-export const hero = (s = demo, { v = halfHour as readonly number[], w = 344, marks = [283, 317], up = upHour as readonly number[], upW = 144, wide = false } = {}) => `<div ${cx('a-hero', wide && 'wide')}><div class="a-tile speed" data-tile="speed"><span class="row"><span class="t">Download</span><span class="a-space"></span><span class="span">30 min ${ic('chevron-down', 12)}</span><span class="s">peak ${wide ? '8.8' : '8.5'} MB/s</span></span>
+export const hero = (s = demo, { v = halfHour as readonly number[], w = 344, marks = [283, 317], up = upHour as readonly number[], upW = 144, wide = false } = {}) => `<div ${cx('a-hero', wide && 'wide')}><div class="a-tile speed" data-tile="speed"><span class="row"><span class="t">Download</span><span class="a-space"></span><span class="span">30 min ${ic('chevron-down', 12)}</span><span class="s">peak ${s.peak ?? (wide ? '8.8' : '8.5')} MB/s</span></span>
 <span class="row now">${readout(s.down, s.unit, true)}</span><span class="chart">${columns([...v.slice(0, -1), s.last], w, 38)}<i style="left:${marks[0]}px">${ic('check', 12)}</i><i class="old" style="left:${marks[1]}px">${ic('check', 12)}</i></span></div>
 ${tile('upload', 'Upload', `${s.seeding} seeding`, readout(s.up, s.upUnit) + `<span class="up">${columns(up, upW, 38)}</span>`)}
 ${tile('queue', 'Queue', `<span>${s.active} downloading</span>${when(s.waiting, `<span class="a-more"> · ${s.waiting} waiting</span>`)}`, `${s.active ? readout(...s.left) : `<span class="a-word">${s.waiting ? 'Waiting' : 'All done'}</span>`}<span class="a-space"></span>${meter(s.part)}<span class="then">Then: nothing${ic('chevron-down', 12)}</span>`)}
-${tile('today', 'Today', 'received since midnight', readout('18.7', 'GB') + `<span class="days">${each(week, ([d, v], i) => `<span ${cx(i === 6 && 'now')}><i><b style="height:${v ? Math.max(4, v * 100) : 0}%"></b></i>${d}</span>`)}</span>`)}</div>`;
+${tile('today', 'Today', 'received since midnight', readout(s.today ?? '18.7', 'GB') + `<span class="days">${each(week, ([d, v], i) => `<span ${cx(i === 6 && 'now')}><i><b style="height:${v ? Math.max(4, v * 100) : 0}%"></b></i>${d}</span>`)}</span>`)}</div>`;
 
 export const row = (t: Torrent, on = false, live = false) => {
   const [icon, solid] = stateIcon[t.state], fast = t.state === 'down' ? t.down : t.up, whole = t.part === 1;
@@ -51,7 +51,7 @@ export const detailFoot = (t: Torrent, live = false) => {
 export const facts = (rows: [string, string, boolean?][]) => `<div class="a-facts">${each(rows, ([a, b, q]) => `<div><span>${a}${when(q, help())}</span><span>${b}</span></div>`)}</div>`;
 
 /** The last half an hour, or the day, of one torrent: 30 or 24 columns, the most of them dark. A download has only the minutes since it was added. */
-const past: Record<string, [columns: number[], axis: [string, string, string], says: string]> = {
+export const past: Record<string, [columns: number[], axis: [string, string, string], says: string]> = {
   arch: [[.67, .78, .91, 1], ['30 min ago', '15', 'now'], '852 MB in 4 min, 3.5 MB/s on average'],
   osm: [[.79, .84, .78, .85, .91, .84, .77, .9, 1], ['30 min ago', '15', 'now'], '879 MB in 9 min, 1.6 MB/s on average'],
   kdenlive: [[.77, .76, .85, .92, .84, .76, .9, 1], ['30 min ago', '15', 'now'], '444 MB in 8 min, 948 KB/s on average'],
@@ -62,8 +62,8 @@ const past: Record<string, [columns: number[], axis: [string, string, string], s
   bunny: [[.67, .59, .59, .59, .69, .64, .78, .95, .8, 1, .78, .81, .69, .57, 0, 0, 0, 0, 0, 0, .52, .57, .58, .5], ['12:00', '00:00', 'now'], '6.8 MB in the last day, most at 21:00'],
 };
 const chart = (t: Torrent, first = false) => {
-  const [had, axis, says] = past[t.id], day = axis[0] === '12:00', n = day ? 24 : 30, v = [...Array<number>(n - had.length).fill(0), ...had], w = 350.4 / n, most = v.indexOf(1);
-  const bars = each(v, (x, i) => { const h = x ? x * 81.6 : .8; return `<rect ${i === most ? 'class="now" ' : x ? '' : 'class="no" '}x="${(i * w).toFixed(2)}" y="${(81.6 - h).toFixed(2)}" width="${(w - 1.6).toFixed(2)}" height="${h.toFixed(2)}"${x ? ' rx="1.6"' : ''}/>`; });
+  const [had, axis, says] = t.past ? [t.past[0], past.arch[1], t.past[1]] as const : past[t.id], day = axis[0] === '12:00', n = day ? 24 : 30, v = [...Array<number>(n - had.length).fill(0), ...had], w = 350.4 / n, most = v.indexOf(Math.max(...v));
+  const bars = each(v, (x, i) => { const h = x ? x * 81.6 : .8; return `<rect ${i === most && x ? 'class="now" ' : x ? '' : 'class="no" '}x="${(i * w).toFixed(2)}" y="${(81.6 - h).toFixed(2)}" width="${(w - 1.6).toFixed(2)}" height="${h.toFixed(2)}"${x ? ' rx="1.6"' : ''}/>`; });
   return `<span ${cx('a-sec', first && 'first')}>${t.part < 1 ? 'Download' : 'Upload'}<span class="a-space"></span><span class="a-seg spans">${each(['30 min', 'Day', 'Week', 'Month'], (s, i) => `<span ${cx(i === (day ? 1 : 0) && 'on')}>${s}</span>`)}</span></span><svg class="pace" viewBox="0 0 350.4 81.6" width="350.4" height="81.6" aria-hidden="true">${bars}</svg>
 <span class="a-axis">${each(axis, (a) => `<span>${a}</span>`)}</span><span class="a-cap">${says}</span>`;
 };
@@ -74,7 +74,7 @@ const about = (t: Torrent) => `<span class="a-sec">Torrent</span>${facts([['Swar
 const copies = (t: Torrent) => {
   const next = (n: string, what: string, more: string) => `<span class="mile"><b>${n}</b><span>${what}</span><small>${more}</small></span>`, sprout = t.ratio >= 1;
   return `<span class="a-sec">Copies ${help()}<span class="a-space"></span>${when(sprout, `<span class="rank">${ic('shoot', 16, true)}Sprout</span>`)}</span>${sprout ? '<span class="road"><i class="was"></i><i></i><i></i></span><span class="ticks"><span>2×</span><b>5×</b><span>10×</span></span>' : `${meter(t.ratio)}<span class="ticks"><span>${ic('shoot', 12)}Sprout <b>1×</b></span></span>`}
-<span class="a-cap">${sprout ? '2.6 GB more to 5×, once seeding goes on' : t.id === 'sintel' ? '1.3 GB more to the first full copy, about an hour' : '1.6 GB more to the first full copy, under an hour'}</span><span class="next">What comes next</span>${sprout ? next('10×', `${ic('tree')}Tree`, '6.8 GB more') + next('20×', '', '15.3 GB more') : next('2×', '', t.id === 'sintel' ? '5.7 GB more' : '3.3 GB more')}`;
+<span class="a-cap">${sprout ? '2.6 GB more to 5×, once seeding goes on' : t.id === 'godot' ? '1.6 GB more to the first full copy, under an hour' : '1.3 GB more to the first full copy, about an hour'}</span><span class="next">What comes next</span>${sprout ? next('10×', `${ic('tree')}Tree`, '6.8 GB more') + next('20×', '', '15.3 GB more') : next('2×', '', { sintel: '5.7 GB more', godot: '3.3 GB more' }[t.id] ?? '2.6 GB more')}`;
 };
 /** The map of pieces stands below what is seen of the panel: part.ts rolls the panel to it when somebody asks for it */
 const map = (t: Torrent) => `<div class="a-map"><span class="a-sec first">Pieces ${help()}</span>${pieceMap(pieces(t.id, 330, t.part), 350.4, 5, 8, 5)}<span class="a-cap">${t.done} of ${t.pieces} pieces${when(t.state === 'down', ` · the peers have ${Math.floor(+t.avail)} copies of each`)}</span></div>`;

@@ -4,6 +4,7 @@
 main, .foot { max-width: 81rem; }
 
 /* What it is */
+.line { display: block; }
 .hero-say { display: flex; flex-direction: column; align-items: center; padding: 2.75rem var(--m) 2.25rem; text-align: center; }
 .hero h1 { font-size: min(4.875rem, 5.4vw); }
 .hero .lead { margin-top: 1.125rem; font-size: 1.3125rem; color: var(--grey); text-wrap: balance; }
@@ -14,7 +15,7 @@ main, .foot { max-width: 81rem; }
 html[data-os="mac"] .get [data-for]:not([data-for="mac"]), html[data-os="linux"] .get [data-for]:not([data-for="linux"]), html:not([data-os="mac"], [data-os="linux"]) .get [data-for]:not([data-for="windows"]) { display: none; }
 
 /* Where the window stands: a lemon ground, as in the README */
-.stage { margin-inline: var(--m); padding: 2.25rem 2.25rem 1.125rem; border-radius: var(--r4); background: var(--lemon); color: var(--on-lemon); }
+.stage { position: relative; margin-inline: var(--m); padding: 2.25rem 2.25rem 1.125rem; border-radius: var(--r4); background: var(--lemon); color: var(--on-lemon); }
 .stage .win { border-radius: .875rem; box-shadow: 0 0 0 1px #13121526, 0 1.25rem 2.75rem #13121540; }
 .stage-note { padding-top: 1.125rem; text-align: center; font-size: 1.0625rem; font-weight: 500; }
 
@@ -128,7 +129,7 @@ html .files > li .btn:hover { background: #fff; border-color: #fff; color: #1312
 
 /* A phone: one thing under the other */
 @media (max-width: 860px) {
-  .hero-say { padding: 2rem var(--m) 1.75rem; } .hero h1 { font-size: clamp(2.25rem, 10.4vw, 4.5rem); } .hero h1 br { display: none; } .hero .lead { font-size: 1.125rem; } .get { width: 100%; margin-top: 1.375rem; } .get .btn { width: 100%; max-width: 24rem; justify-content: center; }
+  .hero-say { padding: 2rem var(--m) 1.75rem; } .hero h1 { font-size: clamp(2.25rem, 10.4vw, 4.5rem); } .hero h1 .line { display: inline; } .hero .lead { font-size: 1.125rem; } .get { width: 100%; margin-top: 1.375rem; } .get .btn { width: 100%; max-width: 24rem; justify-content: center; }
   .stage { margin-inline: .5rem; padding: 1rem 0 0 1rem; overflow: hidden; } .stage-note { display: none; }
   .hero .win { width: 215%; border-radius: .75rem 0 0; margin-bottom: -22%; } .moving .stage { padding-bottom: 0; } .both { width: 215%; margin-bottom: -22%; }
   .does, .moving, .plain, .asked, .last { padding-top: 4.5rem; } .does h2, .does .lead, .plain h2, .plain .facts, .asked .cols > .ink, .asked-list { grid-column: 1 / -1; } .does .lead, .plain .facts, .asked-list { margin-top: 1.25rem; }

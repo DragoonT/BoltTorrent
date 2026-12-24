@@ -10,13 +10,18 @@ import { site } from '../data/site';
 import { faq } from '../data/faq';
 import { asked, cards, film, moving, numbers, watch } from '../data/home';
 import '../styles/home.css';
+import '../styles/home-motion.css';
 
 const answers = asked.map((id) => faq.flatMap((c) => c.list).find((q) => q.id === id)!);
 ---
 <Sheet>
+  <script is:inline slot="head">
+    // The page opens once in a visit, and again when it is loaded anew; whoever comes back from another sheet finds it as it was
+    try { const been = sessionStorage.getItem('opened'), how = performance.getEntriesByType('navigation')[0]; if (!been || how?.type === 'reload') document.documentElement.classList.add('opens'); sessionStorage.setItem('opened', '1'); } catch (e) {}
+  </script>
   <section class="hero" aria-labelledby="h1">
     <div class="hero-say">
-      <h1 id="h1">A <span class="hl" id="fast">fast</span> torrent client <br />for Windows, Mac and Linux.</h1>
+      <h1 id="h1"><span class="line">A <span class="hl" id="fast">fast</span> torrent client</span> <span class="line">for Windows, Mac and Linux.</span></h1>
       <p class="lead"><span>Paste a magnet link or drop in a .torrent file, and it downloads.</span> <span>Free and open source, without ads or an account.</span></p>
       <Get />
     </div>
@@ -67,7 +72,7 @@ const answers = asked.map((id) => faq.flatMap((c) => c.list).find((q) => q.id ==
   <section class="moving" id="moving" aria-labelledby="h-moving">
     <div class="stage">
       <div class="stage-top">
-        <h2 id="h-moving">Coming from qBittorrent? <br />Bring everything.</h2>
+        <h2 id="h-moving"><span class="line">Coming from qBittorrent?</span> <span class="line">Bring everything.</span></h2>
         <div class="stage-do">
           <fieldset class="pair" id="look"><legend>The look of the window</legend>
             <label><input type="radio" name="look" value="classic" checked /><span>Classic</span></label><label><input type="radio" name="look" value="tablo" /><span>Tablo</span></label>
@@ -90,7 +95,7 @@ const answers = asked.map((id) => faq.flatMap((c) => c.list).find((q) => q.id ==
 
   <section class="plain sheet" id="facts" aria-labelledby="h-facts">
     <div class="cols">
-      <h2 class="ink" id="h-facts">No ads. <br />No account. <br />No telemetry.</h2>
+      <h2 class="ink" id="h-facts"><span class="line">No ads.</span> <span class="line">No account.</span> <span class="line">No telemetry.</span></h2>
       <dl class="facts">
         <div><dt>Runs on</dt><dd>Windows 10 or 11, 64-bit, with Direct3D 11. A Mac with macOS 13 or later. Linux from Ubuntu 20.04, Debian 12 or RHEL 8 on, x86-64 or 64-bit ARM.</dd></div>
         <div><dt>Engine</dt><dd>A fork of rqbit, in Rust. The window is drawn on the GPU, so a list of thousands stays quick.</dd></div>
@@ -117,17 +122,16 @@ const answers = asked.map((id) => faq.flatMap((c) => c.list).find((q) => q.id ==
   </section>
 </Sheet>
 <script>
-  import { wake } from '../app/live';
   import { asPicture, looks } from '../scripts/home/looks';
   import { play } from '../scripts/home/play';
   import { acts } from '../scripts/home/acts';
+  import { hero } from '../scripts/home/hero';
   import { episodes } from '../scripts/home/scenes/episodes';
   import { mend } from '../scripts/home/scenes/mend';
   import { numbers } from '../scripts/home/scenes/numbers';
   import { pick } from '../scripts/home/scenes/pick';
   import { search } from '../scripts/home/scenes/search';
   import { $ } from '../scripts/util';
-  void wake($('.hero')); asPicture($('.hero')); looks($('#moving'));
+  void hero($('.hero')); asPicture($('.hero')); looks($('#moving'));
   const watch = $('#do-watch'), leave = acts([[watch, play($('#play'), () => leave(watch))], [$('#do-pick'), pick], [$('#do-search'), search], [$('#do-episodes'), episodes], [$('#do-mend'), mend], [$('#do-numbers'), numbers]]);
-  setTimeout(() => $('#fast').classList.add('lit'), 700);
 </script>
