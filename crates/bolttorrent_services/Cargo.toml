@@ -10,6 +10,10 @@ description = "BoltTorrent's app services without a window toolkit: settings, lo
 bolttorrent-core = { path = "../bolttorrent_core" }
 bolttorrent-lang = { path = "../bolttorrent_lang" }
 bolttorrent-winint = { path = "../bolttorrent_winint" }
+# The tunnel and the proxy that the torrents can go through (`vpn`), and the list the engine finds them in.
+bolttorrent-vpn = { path = "../bolttorrent_vpn" }
+librqbit-dualstack-sockets = { path = "../dualstack_sockets" }
+futures.workspace = true
 # `signal`: the server (`server_mode`) ends on Ctrl+C, the console's close and SIGTERM.
 tokio = { workspace = true, features = ["rt-multi-thread", "time", "sync", "macros", "net", "io-util", "process", "signal"] }
 anyhow.workspace = true
@@ -51,6 +55,8 @@ hex.workspace = true
 lettre = { version = "0.11", default-features = false, features = ["builder", "hostname", "smtp-transport", "tokio1", "tokio1-rustls", "rustls", "aws-lc-rs", "rustls-platform-verifier"] }
 
 [dev-dependencies]
+# A VPN server on this computer.
+bolttorrent-vpn = { path = "../bolttorrent_vpn", features = ["testing"] }
 # A port that is taken and does not answer.
 socket2.workspace = true
 tempfile.workspace = true
@@ -63,9 +69,8 @@ libc = "0.2"
 socket2.workspace = true
 
 [target.'cfg(target_os = "linux")'.dependencies]
+# The signals of D-Bus come as a stream (`futures`); those of the system as tokio's.
 zbus = { version = "5", default-features = false, features = ["tokio"] }
-# The signals of D-Bus come as a stream; those of the system as tokio's.
-futures.workspace = true
 tokio = { workspace = true, features = ["signal"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
@@ -97,6 +102,7 @@ tauri-winrt-notification = "0.8"
 version = "0.61"
 features = [
     "Win32_Foundation",
+    "Win32_NetworkManagement_IpHelper",
     "Win32_Networking_WinSock",
     "Win32_Security",
     "Win32_Storage_FileSystem",

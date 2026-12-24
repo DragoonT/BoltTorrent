@@ -46,6 +46,8 @@ pub mod server_mode;
 mod state;
 pub mod sys;
 pub mod update;
+/// The VPN the torrents go through (issue #75).
+mod vpn;
 #[cfg(test)]
 mod testserver;
 mod watch;
@@ -107,6 +109,8 @@ pub use webui::{
     WebUiStatus,
     WebUiView,
 };
+pub use bolttorrent_vpn::socks::Address as ProxyAddress;
+pub use vpn::{VpnScope, VpnView, VpnWay, WayKind, WayState};
 pub use winint::Assoc;
 /// Being asked to quit by the installer, on Linux by a signal or by the end of the session.
 #[cfg(target_os = "linux")]
@@ -262,6 +266,7 @@ impl Services {
 }
 
 async fn start_tasks(state: &Arc<AppState>) -> anyhow::Result<()> {
+    vpn::start(state);
     let token = server::token();
     let (port, _) = server::start_player(state.clone(), token.clone()).await?;
     *state.streams.lock() = Some(server::Streams { port, token });

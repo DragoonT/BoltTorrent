@@ -61,8 +61,8 @@ fn refusal(code: u8) -> io::Error {
     io::Error::new(kind, text)
 }
 
-const CONNECT: u8 = 1;
-const ASSOCIATE: u8 = 3;
+pub(crate) const CONNECT: u8 = 1;
+pub(crate) const ASSOCIATE: u8 = 3;
 
 fn put_address(out: &mut Vec<u8>, a: &SocketAddr) {
     match a.ip() {
@@ -119,7 +119,7 @@ impl Address {
                     s.read_exact(&mut answer).await?;
                     ensure!(answer[1] == 0, "The proxy does not take this name and password");
                 }
-                (2, None) => bail!("The proxy asks for a name and a password"),
+                (2 | 0xFF, None) => bail!("The proxy asks for a name and a password"),
                 _ => bail!("The proxy wants to know us in a way BoltTorrent does not have"),
             }
             Ok(s)
@@ -216,6 +216,21 @@ impl Proxy {
 /// Whether there is a SOCKS5 proxy that takes us, for the search of the VPN programs on this computer.
 pub async fn is_there(address: &Address) -> bool {
     address.enter().await.is_ok()
+}
+
+/// Whether a SOCKS5 proxy answers there at all, one that wants a password too.
+pub async fn speaks(host: &str, port: u16) -> bool {
+    let ask = async {
+        let mut s = TcpStream::connect((host, port)).await?;
+        s.write_all(&[5, 2, 0, 2]).await?;
+        s.read_u8().await
+    };
+    matches!(timeout(NEAR, ask).await, Ok(Ok(5)))
+}
+
+/// The same for one that a person typed in: what is wrong with it is said.
+pub async fn check(address: &Address) -> anyhow::Result<()> {
+    address.enter().await.map(drop)
 }
 
 impl VirtualNet for Proxy {
@@ -430,6 +445,7 @@ async fn watch(me: Weak<Proxy>, address: Address, shared: Arc<Mutex<Shared>>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::testing::proxy;
     use librqbit_dualstack_sockets::{BindDevice, BindOpts, ConnectOpts, UdpSocket as AnyUdp, register, tcp_connect};
 
     #[test]
@@ -443,73 +459,6 @@ mod tests {
             for cut in 0..m.len() - 4 {
                 assert_eq!(take_address(&m[..cut]), None);
             }
-        }
-    }
-
-    /// A proxy that leads everybody to one name server of its own, whatever address was asked for, and
-    /// counts the connections it made.
-    async fn proxy(login: bool, udp: bool) -> (SocketAddr, JoinHandle<()>) {
-        let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let at = l.local_addr().unwrap();
-        let task = tokio::spawn(async move {
-            while let Ok((s, _)) = l.accept().await {
-                tokio::spawn(async move { drop(serve(s, login, udp).await) });
-            }
-        });
-        (at, task)
-    }
-
-    async fn serve(mut s: TcpStream, login: bool, udp: bool) -> io::Result<()> {
-        let mut hello = vec![0; 2];
-        s.read_exact(&mut hello).await?;
-        let mut ways = vec![0; usize::from(hello[1])];
-        s.read_exact(&mut ways).await?;
-        if login {
-            if !ways.contains(&2) {
-                return s.write_all(&[5, 0xFF]).await;
-            }
-            s.write_all(&[5, 2]).await?;
-            let mut m = [0; 2 + 2 + 1 + 4];
-            s.read_exact(&mut m).await?;
-            let right = m == *b"\x01\x02me\x04word";
-            s.write_all(&[1, u8::from(!right)]).await?;
-            if !right {
-                return Ok(());
-            }
-        } else {
-            s.write_all(&[5, 0]).await?;
-        }
-        let mut ask = [0; 10];
-        s.read_exact(&mut ask).await?;
-        match ask[1] {
-            CONNECT => {
-                s.write_all(&[5, 0, 0, 1, 0, 0, 0, 0, 0, 0]).await?;
-                // A name server that knows nothing.
-                loop {
-                    let mut m = vec![0; usize::from(s.read_u16().await?)];
-                    s.read_exact(&mut m).await?;
-                    m[2] |= 0x80;
-                    s.write_u16(u16::try_from(m.len()).unwrap()).await?;
-                    s.write_all(&m).await?;
-                }
-            }
-            ASSOCIATE if udp => {
-                let u = UdpSocket::bind("127.0.0.1:0").await?;
-                let port = u.local_addr()?.port().to_be_bytes();
-                s.write_all(&[5, 0, 0, 1, 0, 0, 0, 0, port[0], port[1]]).await?;
-                let (mut buf, mut end) = (vec![0; 2000], [0; 1]);
-                loop {
-                    tokio::select! {
-                        _ = s.read(&mut end) => return Ok(()),
-                        r = u.recv_from(&mut buf) => {
-                            let (n, from) = r?;
-                            buf[10 + 2] |= 0x80;
-                            u.send_to(&buf[..n], from).await?;
-                        }
-                    }
-                }
-            }
-            _ => s.write_all(&[5, 7, 0, 1, 0, 0, 0, 0, 0, 0]).await,
         }
     }
 

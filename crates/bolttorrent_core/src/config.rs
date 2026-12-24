@@ -54,6 +54,10 @@ pub struct Config {
     /// interface's name (`wg0`), letter case included.
     /// Empty: none is chosen and Air is off, whatever adapters there are (how the server begins).
     pub interface: String,
+    /// A WireGuard or AmneziaWG file that BoltTorrent connects by itself: all torrents go through it, from
+    /// before the first connection, and wait while it is down. For a server, where nobody chooses it in a
+    /// window. A relative one starts at the config file's folder.
+    pub vpn: Option<PathBuf>,
     /// TCP port for incoming peer connections, on the adapter's address. 0 = pick any free port
     /// (default). Set a number only if the bridge forwards that port to this computer.
     pub listen_port: u16,
@@ -97,6 +101,7 @@ impl Default for Config {
     fn default() -> Self {
         Self {
             interface: "TorrentVPN".to_owned(),
+            vpn: None,
             listen_port: 0,
             intake_listen_port: 0,
             announce_port: None,
@@ -121,6 +126,11 @@ const TEMPLATE: &str = r#"# bolttorrent settings. Restart the program after edit
 # When the adapter disappears, Air waits for it and Intake stays online. "" switches Air off.
 # This value applies until you pick an adapter in the window (Settings, Network).
 interface = "TorrentVPN"
+
+# A WireGuard or AmneziaWG file from your VPN provider, next to this one or with its whole path.
+# BoltTorrent connects it by itself, and every torrent goes through it. While the VPN is down
+# the torrents wait: nothing goes around it. In the window: Settings, VPN.
+# vpn = "wg0.conf"
 
 # Air's TCP port for incoming connections on the adapter. 0 = any free port.
 # Set a number only if your bridge forwards that port to this computer. (Windows reserves
@@ -273,10 +283,10 @@ impl Config {
             toml::from_str(&text).with_context(|| format!("error in {}", path.display()))?;
         cfg.validate()?;
         // From the file's own folder, not from wherever the program was started.
-        if let Some(dir) = cfg.data_dir.as_mut().filter(|d| d.is_relative())
-            && let Some(own) = std::path::absolute(path)?.parent()
-        {
-            *dir = std::path::absolute(own.join(&*dir))?;
+        if let Some(own) = std::path::absolute(path)?.parent() {
+            for part in [&mut cfg.data_dir, &mut cfg.vpn].into_iter().flatten().filter(|p| p.is_relative()) {
+                *part = std::path::absolute(own.join(&*part))?;
+            }
         }
         Ok(cfg)
     }
@@ -416,6 +426,10 @@ mod tests {
         Config::create_for_server(&old.join("config.toml"), &old).unwrap();
         std::fs::rename(&old, &new).unwrap();
         let cfg = Config::load_or_create(&new.join("config.toml")).unwrap();
-        assert_eq!(cfg.data_dir(), new);
+        assert_eq!((cfg.data_dir(), cfg.vpn), (new.clone(), None));
+        // A file of a VPN is looked for there too.
+        let text = std::fs::read_to_string(new.join("config.toml")).unwrap();
+        std::fs::write(new.join("config.toml"), text.replace("# vpn = ", "vpn = ")).unwrap();
+        assert_eq!(Config::load_or_create(&new.join("config.toml")).unwrap().vpn, Some(new.join("wg0.conf")));
     }
 }

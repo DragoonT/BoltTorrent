@@ -461,6 +461,14 @@ impl Engine {
             .with_context(|| format!("cannot create {}", data_dir.display()))?;
         let mut store = Store::load(data_dir.join("seeds.json"))?;
         store.start_writer()?;
+        for chosen in [&mut store.settings.intake_adapter, &mut store.settings.air_adapter] {
+            if cfg.vpn.is_some() {
+                // Before anything can connect. Whoever has to wait for it does.
+                *chosen = Some(adapter::VPN_OF_CONFIG.to_owned());
+            } else if chosen.as_deref() == Some(adapter::VPN_OF_CONFIG) {
+                *chosen = None;
+            }
+        }
         // The adapter chosen in the window wins over config.toml's, which the probe looks at.
         if let Some(name) = &store.settings.air_adapter {
             probe.look_at(name);

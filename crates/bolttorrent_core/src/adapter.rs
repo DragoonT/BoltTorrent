@@ -24,6 +24,9 @@ pub fn is_of_ours(name: &str) -> bool {
     name.trim().starts_with(librqbit::dualstack::VIRTUAL)
 }
 
+/// The one that `vpn` of config.toml makes.
+pub const VPN_OF_CONFIG: &str = "vpn:config";
+
 /// Whether an adapter's name or its driver's description looks like a VPN or a tunnel.
 fn looks_like_vpn(name: &str, description: &str) -> bool {
     let text = format!("{name}\n{description}").to_ascii_lowercase();

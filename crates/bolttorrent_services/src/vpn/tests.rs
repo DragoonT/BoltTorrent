@@ -1,0 +1,207 @@
+use bolttorrent_core::SystemProbe;
+use bolttorrent_vpn::testing::{self, Server};
+
+use super::*;
+
+/// An engine that connects nowhere by itself, with the ways kept in `dir`.
+fn world(dir: &Path, vpn: Option<PathBuf>) -> (Arc<Engine>, Vpns) {
+    let config = Config { data_dir: Some(dir.into()), interface: "No such adapter".into(), vpn, ..Config::default() };
+    let probe = Arc::new(SystemProbe::new(config.interface.clone()));
+    let engine = Arc::new(Engine::start_offline(config, probe, tokio::runtime::Handle::current()).unwrap());
+    let vpns = Vpns::load(dir, engine.config());
+    (engine, vpns)
+}
+
+fn way(vpns: &Vpns, engine: &Engine, id: &str) -> VpnWay {
+    vpns.view(engine).ways.into_iter().find(|w| w.id == id).expect("in the list")
+}
+
+fn chosen(downloads: Option<&str>, air: Option<&str>) -> Chosen {
+    Chosen { downloads: downloads.map(Into::into), air: air.map(Into::into) }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_file_is_added_used_and_left() {
+    let dir = tempfile::tempdir().unwrap();
+    let (engine, vpns) = world(dir.path(), None);
+    let server = Server::start(([127, 0, 0, 1], 0).into(), None).await;
+    let text = testing::file(server.at);
+    let file = dir.path().join("nl-ams.conf");
+    std::fs::write(&file, &text).unwrap();
+
+    let id = vpns.add_file(&file).unwrap();
+    assert_eq!(vpns.add_file(&file).unwrap(), id, "the same one is not there twice");
+    let w = way(&vpns, &engine, &id);
+    assert_eq!((w.name.as_str(), w.kind, w.state, w.place), ("nl-ams", WayKind::WireGuard, WayState::Ready, server.at.to_string()));
+    let key = text.lines().find_map(|l| l.strip_prefix("PrivateKey = ")).unwrap();
+    assert!(!std::fs::read_to_string(dir.path().join(FILE)).unwrap().contains(key), "no key can be read there");
+    vpns.rename(&id, " Амстердам ").unwrap();
+    assert!(vpns.rename(&id, "  ").is_err());
+
+    // Another adapter was chosen for the downloads before.
+    engine.set_intake_adapter(Some("Cable".into())).await.unwrap();
+    vpns.take(&engine, &id, VpnScope::All).await.unwrap();
+    assert_eq!(Chosen::now(&engine), chosen(Some(&id), Some(&id)));
+    let w = way(&vpns, &engine, &id);
+    assert_eq!((w.name.as_str(), w.state.clone(), w.downloads, w.air), ("Амстердам", WayState::On, true, true));
+    assert!(w.round_trip_ms.is_some());
+    assert_eq!(vpns.name_of(&id).as_deref(), Some("Амстердам"));
+    assert!(vpns.remove(&engine, &id).unwrap_err().to_string().contains("turn it off first"));
+
+    // Only what is seeded in Air: the downloads have their own adapter again.
+    vpns.take(&engine, &id, VpnScope::Seeding).await.unwrap();
+    assert_eq!(Chosen::now(&engine), chosen(Some("Cable"), Some(&id)));
+    vpns.take(&engine, &id, VpnScope::All).await.unwrap();
+    vpns.leave(&engine).await.unwrap();
+    assert_eq!(Chosen::now(&engine), chosen(Some("Cable"), None));
+
+    // It goes on for a moment, and is no more.
+    assert!(vpns.live.lock().running.contains_key(id.strip_prefix(VIRTUAL).unwrap()));
+    let end = Instant::now() + IDLE * 2;
+    while !vpns.live.lock().running.is_empty() && Instant::now() < end {
+        vpns.keep(&engine);
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    assert_eq!(way(&vpns, &engine, &id).state, WayState::Ready);
+    assert!(BindDevice::new_from_name(&id).is_err());
+
+    // Kept over a restart, and forgotten when told to.
+    let again = Vpns::load(dir.path(), engine.config());
+    assert_eq!(way(&again, &engine, &id).name, "Амстердам");
+    again.remove(&engine, &id).unwrap();
+    assert!(!std::fs::read_to_string(dir.path().join(FILE)).unwrap().contains("sealed"));
+    engine.shutdown().await;
+}
+
+/// What does not answer is not turned on, and what was chosen stays.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_vpn_that_does_not_answer_changes_nothing() {
+    let dir = tempfile::tempdir().unwrap();
+    let (engine, vpns) = world(dir.path(), None);
+    let silent = tokio::net::UdpSocket::bind("127.0.0.1:0").await.unwrap();
+    let file = vpns.add_text("silent", &testing::file(silent.local_addr().unwrap())).unwrap();
+    let nobody = {
+        let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        l.local_addr().unwrap().port()
+    };
+    let wrong = Address { host: "127.0.0.1".into(), port: nobody, login: None };
+    vpns.look.lock().found = vec![Found { name: "Hiddify".into(), port: nobody }];
+    let found = format!("{FOUND}{nobody}");
+    let (a, b, c, d) = tokio::join!(
+        vpns.take(&engine, &file, VpnScope::All),
+        vpns.take(&engine, "Cable", VpnScope::All),
+        vpns.add_proxy("", wrong),
+        vpns.take(&engine, &found, VpnScope::All),
+    );
+    let says = |r: Result<()>| r.unwrap_err().to_string();
+    assert!(says(a).contains("does not answer"));
+    assert!(says(b).contains("is off"));
+    assert_eq!(c.unwrap_err().to_string(), "The proxy is not there");
+    assert_eq!(says(d), "The proxy is not there");
+    assert_eq!(Chosen::now(&engine), Chosen::default());
+    let ways = vpns.view(&engine).ways;
+    assert_eq!(way(&vpns, &engine, &file).state, WayState::Ready);
+    assert!(ways.iter().any(|w| w.id == found) && !ways.iter().any(|w| w.kept && w.kind == WayKind::Proxy), "{ways:?}");
+    assert!(vpns.add_text("x", "hello").unwrap_err().to_string().contains("not a WireGuard file"));
+    engine.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_proxy_is_found_and_one_is_typed_in() {
+    let dir = tempfile::tempdir().unwrap();
+    let (engine, vpns) = world(dir.path(), None);
+    let ((open, _a), (shut, b)) = tokio::join!(testing::proxy(false, true), testing::proxy(true, false));
+    vpns.look.lock().found = vec![Found { name: "Hiddify".into(), port: open.port() }];
+    vpns.take(&engine, &format!("{FOUND}{}", open.port()), VpnScope::All).await.unwrap();
+    let ways = vpns.view(&engine).ways;
+    let w = &ways[0];
+    assert_eq!((w.name.as_str(), w.kind, &w.state, w.udp, w.kept), ("Hiddify", WayKind::Proxy, &WayState::On, Some(true), true));
+    assert!(!ways.iter().any(|w| w.id.starts_with(FOUND)), "it is there once: {ways:?}");
+    let first = w.id.clone();
+
+    let at = |login: Option<&str>| Address {
+        host: "127.0.0.1".into(),
+        port: shut.port(),
+        login: login.map(|word| ("me".to_owned(), word.to_owned())),
+    };
+    let no = vpns.add_proxy("Mine", at(None)).await.unwrap_err().to_string();
+    assert_eq!(no, "The proxy asks for a name and a password");
+    assert!(vpns.add_proxy("Mine", at(Some("beef"))).await.unwrap_err().to_string().contains("does not take"));
+    let id = vpns.add_proxy("Mine", at(Some("word"))).await.unwrap();
+    assert!(!std::fs::read_to_string(dir.path().join(FILE)).unwrap().contains("word\""));
+    vpns.look(&engine).await;
+    assert_eq!(way(&vpns, &engine, &id).state, WayState::On, "somebody answers there, whom we do not go through");
+    vpns.take(&engine, &id, VpnScope::Seeding).await.unwrap();
+    assert_eq!(Chosen::now(&engine), chosen(None, Some(&id)));
+    assert_eq!(way(&vpns, &engine, &id).udp, Some(false));
+    vpns.remove(&engine, &first).unwrap();
+
+    // Its program is closed: nobody takes its place, and Air waits.
+    b.abort();
+    let end = Instant::now() + Duration::from_secs(20);
+    while !matches!(way(&vpns, &engine, &id).state, WayState::Lost(_)) {
+        assert!(Instant::now() < end, "{:?}", way(&vpns, &engine, &id));
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    assert_eq!(Chosen::now(&engine), chosen(None, Some(&id)));
+    engine.shutdown().await;
+}
+
+/// The file of config.toml holds at each start, whatever was chosen; without the line nothing of it stays.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_server_goes_through_the_file_of_config_toml() {
+    use bolttorrent_core::adapter::VPN_OF_CONFIG;
+    let dir = tempfile::tempdir().unwrap();
+    let server = Server::start(([127, 0, 0, 1], 0).into(), None).await;
+    let file = dir.path().join("wg0.conf");
+    let (engine, vpns) = world(dir.path(), Some(file.clone()));
+    assert_eq!(Chosen::now(&engine), chosen(Some(VPN_OF_CONFIG), Some(VPN_OF_CONFIG)));
+    vpns.keep(&engine);
+    let w = way(&vpns, &engine, VPN_OF_CONFIG);
+    assert!(matches!(&w.state, WayState::Lost(why) if why.contains("Could not read")), "no file, no way: {w:?}");
+    engine.shutdown().await;
+    drop((engine, vpns));
+
+    std::fs::write(&file, testing::file(server.at)).unwrap();
+    let (engine, vpns) = world(dir.path(), Some(file));
+    let end = Instant::now() + Duration::from_secs(10);
+    while way(&vpns, &engine, VPN_OF_CONFIG).state != WayState::On {
+        assert!(Instant::now() < end);
+        vpns.keep(&engine);
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    let w = way(&vpns, &engine, VPN_OF_CONFIG);
+    assert_eq!((w.name.as_str(), w.kept), ("wg0", false));
+    assert!(!dir.path().join(FILE).exists(), "it is not kept");
+    engine.shutdown().await;
+    drop((engine, vpns));
+
+    let (engine, _) = world(dir.path(), None);
+    assert_eq!(Chosen::now(&engine), Chosen::default());
+    engine.shutdown().await;
+}
+
+#[test]
+fn programs_have_their_names_and_places_are_read() {
+    let row = |name: &str, description: &str| AdapterRow {
+        name: name.into(),
+        description: description.into(),
+        ipv4: None,
+        up: true,
+        default_route: false,
+        vpn: true,
+        air: false,
+    };
+    assert_eq!(product(&row("ProtonVPN", "WireGuard Tunnel")), "Proton VPN");
+    assert_eq!(product(&row("Ethernet 5", "NordLynx Tunnel")), "NordVPN");
+    assert_eq!(product(&row("work", "WireGuard Tunnel")), "work");
+    assert!(no_way_out(&row("Tailscale", "Tailscale Tunnel")) && no_way_out(&row("Radmin VPN", "Famatech Radmin VPN Ethernet Adapter")));
+    assert!(!no_way_out(&row("tun0", "sing-tun Tunnel")));
+    assert_eq!(host_port(" 127.0.0.1:1080 "), Some(("127.0.0.1".into(), 1080)));
+    assert_eq!(host_port("[::1]:9050"), Some(("::1".into(), 9050)));
+    for wrong in ["127.0.0.1", ":1080", "host:0", "host:70000", ""] {
+        assert_eq!(host_port(wrong), None, "{wrong}");
+    }
+    assert_eq!(place("::1", 1), "[::1]:1");
+    assert_eq!(name_of_file(Path::new("/tmp/wg-NL-42.conf")), "wg-NL-42");
+}

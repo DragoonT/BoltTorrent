@@ -15,11 +15,16 @@ use boringtun::{
 };
 use futures::future::BoxFuture;
 use librqbit_dualstack_sockets::{VirtualListener, VirtualNet, VirtualState, VirtualStream, VirtualUdp};
-use tokio::io::AsyncWriteExt as _;
+use tokio::{
+    io::{AsyncReadExt as _, AsyncWriteExt as _},
+    net::{TcpStream, UdpSocket},
+    task::JoinHandle,
+};
 
 use crate::{
     conf::{Conf, Disguise, Peer},
     disguise::Dress,
+    socks::{ASSOCIATE, CONNECT},
     stack::Stack,
 };
 
@@ -135,6 +140,17 @@ fn send(socket: &tokio::net::UdpSocket, dress: Option<&Dress>, m: &[u8], to: Soc
     }
 }
 
+/// The same as a file.
+pub fn file(at: SocketAddr) -> String {
+    use base64::Engine as _;
+    let text = |key: [u8; 32]| base64::engine::general_purpose::STANDARD.encode(key);
+    format!(
+        "[Interface]\nPrivateKey = {}\nAddress = {CLIENT}/32\nDNS = {SERVER}\n\n[Peer]\nPublicKey = {}\nEndpoint = {at}\n",
+        text(keys(2).0),
+        text(keys(1).1)
+    )
+}
+
 /// The file of a client of the server at `at`.
 pub fn conf(at: SocketAddr, disguise: Option<Disguise>) -> Conf {
     Conf {
@@ -182,5 +198,75 @@ impl VirtualNet for Server {
 
     fn udp(&self, port: u16) -> io::Result<Arc<dyn VirtualUdp>> {
         self.stack.udp(port)
+    }
+}
+
+/// A proxy that leads everybody to one name server of its own, whatever address was asked for.
+/// With `login` it knows `me` with the password `word`.
+///
+/// # Panics
+/// When it cannot be there: it is a test's.
+pub async fn proxy(login: bool, udp: bool) -> (SocketAddr, JoinHandle<()>) {
+    let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let at = l.local_addr().unwrap();
+    let task = tokio::spawn(async move {
+        while let Ok((s, _)) = l.accept().await {
+            tokio::spawn(async move { drop(serve(s, login, udp).await) });
+        }
+    });
+    (at, task)
+}
+
+async fn serve(mut s: TcpStream, login: bool, udp: bool) -> io::Result<()> {
+    let mut hello = vec![0; 2];
+    s.read_exact(&mut hello).await?;
+    let mut ways = vec![0; usize::from(hello[1])];
+    s.read_exact(&mut ways).await?;
+    if login {
+        if !ways.contains(&2) {
+            return s.write_all(&[5, 0xFF]).await;
+        }
+        s.write_all(&[5, 2]).await?;
+        let mut m = [0; 2 + 2 + 1 + 4];
+        s.read_exact(&mut m).await?;
+        let right = m == *b"\x01\x02me\x04word";
+        s.write_all(&[1, u8::from(!right)]).await?;
+        if !right {
+            return Ok(());
+        }
+    } else {
+        s.write_all(&[5, 0]).await?;
+    }
+    let mut ask = [0; 10];
+    s.read_exact(&mut ask).await?;
+    match ask[1] {
+        CONNECT => {
+            s.write_all(&[5, 0, 0, 1, 0, 0, 0, 0, 0, 0]).await?;
+            // A name server that knows nothing.
+            loop {
+                let mut m = vec![0; usize::from(s.read_u16().await?)];
+                s.read_exact(&mut m).await?;
+                m[2] |= 0x80;
+                s.write_u16(u16::try_from(m.len()).unwrap()).await?;
+                s.write_all(&m).await?;
+            }
+        }
+        ASSOCIATE if udp => {
+            let u = UdpSocket::bind("127.0.0.1:0").await?;
+            let port = u.local_addr()?.port().to_be_bytes();
+            s.write_all(&[5, 0, 0, 1, 0, 0, 0, 0, port[0], port[1]]).await?;
+            let (mut buf, mut end) = (vec![0; 2000], [0; 1]);
+            loop {
+                tokio::select! {
+                    _ = s.read(&mut end) => return Ok(()),
+                    r = u.recv_from(&mut buf) => {
+                        let (n, from) = r?;
+                        buf[10 + 2] |= 0x80;
+                        u.send_to(&buf[..n], from).await?;
+                    }
+                }
+            }
+        }
+        _ => s.write_all(&[5, 7, 0, 1, 0, 0, 0, 0, 0, 0]).await,
     }
 }

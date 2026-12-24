@@ -308,6 +308,8 @@ pub struct AppState {
     pub plugins: crate::plugins::Plugins,
     /// The remote qBittorrent of the window's «Remote server» screen (`remote`).
     pub remote: crate::remote::Remote,
+    /// The VPNs the torrents can go through (`vpn`).
+    pub vpns: crate::vpn::Vpns,
     /// New versions of BoltTorrent itself (`update`).
     pub updates: crate::update::Updates,
     /// One import of settings at a time (`backup`).
@@ -407,6 +409,7 @@ impl AppState {
                 events.clone(),
                 route.clone(),
             ),
+            vpns: crate::vpn::Vpns::load(&data_dir, engine.config()),
             engine,
             rt,
             settings: Mutex::new(settings),

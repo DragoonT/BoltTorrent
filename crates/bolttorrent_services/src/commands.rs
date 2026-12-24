@@ -13,7 +13,7 @@ use bolttorrent_core::{
     Received, TorrentInfo, TorrentMeta, TrackerListRow, UploadDays, WindowShare,
 };
 
-use crate::{AppSettings, LogLine, Services, automation, sys};
+use crate::{AppSettings, LogLine, Services, VpnScope, VpnView, automation, sys};
 
 /// A .torrent export selected before the window asks where to write it.
 pub struct TorrentExport(Export);
@@ -349,6 +349,46 @@ impl Services {
 
     pub async fn set_intake_adapter(&self, name: Option<String>) -> Result<()> {
         self.state.engine.set_intake_adapter(name).await
+    }
+
+    /// The VPNs of this computer and those that are kept here, from what is known already.
+    pub fn vpns(&self) -> VpnView {
+        self.state.vpns.view(&self.state.engine)
+    }
+
+    /// What people call a VPN that the engine knows as `vpn:<id>`.
+    pub fn vpn_name(&self, adapter: &str) -> Option<String> {
+        self.state.vpns.name_of(adapter)
+    }
+
+    /// Looks for the VPN programs of this computer and asks what address others see.
+    pub async fn look_for_vpns(&self) {
+        self.state.vpns.look(&self.state.engine).await;
+    }
+
+    pub fn add_vpn_file(&self, path: &Path) -> Result<String> {
+        self.state.vpns.add_file(path)
+    }
+
+    pub async fn add_vpn_proxy(&self, name: &str, at: crate::ProxyAddress) -> Result<String> {
+        self.state.vpns.add_proxy(name, at).await
+    }
+
+    /// Lets the torrents through a VPN, once it answers.
+    pub async fn use_vpn(&self, way: &str, scope: VpnScope) -> Result<()> {
+        self.state.vpns.take(&self.state.engine, way, scope).await
+    }
+
+    pub async fn leave_vpn(&self) -> Result<()> {
+        self.state.vpns.leave(&self.state.engine).await
+    }
+
+    pub fn rename_vpn(&self, way: &str, name: &str) -> Result<()> {
+        self.state.vpns.rename(way, name)
+    }
+
+    pub fn remove_vpn(&self, way: &str) -> Result<()> {
+        self.state.vpns.remove(&self.state.engine, way)
     }
 
     pub async fn set_network(
