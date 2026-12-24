@@ -415,7 +415,7 @@ async fn test_tcp_from_fd_dualstack() {
     use std::os::fd::OwnedFd;
     let listener = std::net::TcpListener::bind("[::]:0").unwrap();
     let fd: OwnedFd = listener.into();
-    let sock: TcpListener = fd.try_into().unwrap();
+    let sock: crate::socket::MaybeDualstackSocket<tokio::net::TcpListener> = fd.try_into().unwrap();
     assert!(sock.is_dualstack());
     assert!(sock.bind_addr().is_ipv6());
 }
@@ -428,7 +428,7 @@ async fn test_tcp_from_fd_v6_only() {
     use std::os::fd::OwnedFd;
     let listener = std::net::TcpListener::bind("[::1]:0").unwrap();
     let fd: OwnedFd = listener.into();
-    let sock: TcpListener = fd.try_into().unwrap();
+    let sock: crate::socket::MaybeDualstackSocket<tokio::net::TcpListener> = fd.try_into().unwrap();
     assert!(!sock.is_dualstack());
     assert!(sock.bind_addr().is_ipv6());
 }
@@ -441,7 +441,7 @@ async fn test_tcp_from_fd_v4_only() {
     use std::os::fd::OwnedFd;
     let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let fd: OwnedFd = listener.into();
-    let sock: TcpListener = fd.try_into().unwrap();
+    let sock: crate::socket::MaybeDualstackSocket<tokio::net::TcpListener> = fd.try_into().unwrap();
     assert!(!sock.is_dualstack());
     assert!(sock.bind_addr().is_ipv4());
 }
@@ -455,7 +455,7 @@ async fn test_tcp_from_fd_wrong_socket() {
     let udp_socket = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
     let fd: OwnedFd = udp_socket.into();
     assert!(
-        TcpListener::try_from(fd).is_err(),
+        crate::socket::MaybeDualstackSocket::<tokio::net::TcpListener>::try_from(fd).is_err(),
         "should not convert a UDP socket into a TCP listener",
     );
 }

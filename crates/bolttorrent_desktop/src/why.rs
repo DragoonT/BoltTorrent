@@ -254,8 +254,8 @@ impl Why {
     pub fn text(&self) -> String {
         match self {
             Why::NoVpn(name) => Lf!(
-                "Waits for {name}: it is not connected. It goes on by itself, and nothing goes around the VPN.",
-                "Ждёт {name}: он не подключён. Продолжится сама, в\u{a0}обход VPN ничего не уходит.",
+                "Waits for {name}: it is not connected. When it is back, this goes on by itself. Nothing goes around it.",
+                "Ждёт {name}: он не подключён. Когда вернётся, всё продолжится само. В\u{a0}обход ничего не уходит.",
             ),
             Why::NoNetwork(reason) => {
                 let why = reason
