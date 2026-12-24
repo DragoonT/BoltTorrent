@@ -1,6 +1,7 @@
-// The globe in the head: its list closes like a menu, a chosen language is remembered, and a page in another language than the browser's says once that it could be read.
+// The globe in the head: its list closes like a menu, a chosen language is remembered, and a page in another language than the browser's says once in a visit that it could be read. It says so at the top of the page only:
+// as soon as somebody reads on, it is out of the way.
 import { isLang, type Lang } from '../i18n/langs';
-import { $, $$ } from './util';
+import { $, $$, still } from './util';
 
 const box = $<HTMLDetailsElement>('.langs details'), hint = $('.langs-hint'), now = document.documentElement.lang.split('-')[0];
 const keep = (l: string) => { try { localStorage.setItem('lang', l); } catch { /* a private window keeps nothing */ } };
@@ -11,10 +12,13 @@ box.addEventListener('keydown', (e) => { if (e.key === 'Escape' && box.open) { e
 box.addEventListener('focusout', (e) => { if (e.relatedTarget && !box.contains(e.relatedTarget as Node)) box.open = false; });
 
 const mine = navigator.languages.map((l) => l.split('-')[0]).find(isLang) as Lang | undefined;
-if (!kept() && mine && mine !== now) {
+const told = () => { try { return !!sessionStorage.getItem('told'); } catch { return false; } };
+if (!kept() && !told() && mine && mine !== now && scrollY < 80) {
   const a = $<HTMLAnchorElement>('a', hint), to = $<HTMLAnchorElement>(`.langs-list [data-lang=${mine}]`, box);
-  a.textContent = JSON.parse(hint.dataset.offer!)[mine]; a.lang = to.lang; a.href = to.getAttribute('href')!; a.addEventListener('click', () => keep(mine));
+  a.textContent = JSON.parse(hint.dataset.offer!)[mine]; a.lang = to.lang; a.dataset.lang = mine; a.href = to.getAttribute('href')!; a.addEventListener('click', () => keep(mine));
   $('button', hint).addEventListener('click', () => { keep(now); hint.hidden = true; $('summary', box).focus({ preventScroll: true }); });
   box.addEventListener('toggle', () => { if (box.open) hint.hidden = true; });
   hint.hidden = false;
+  const away = () => { if (scrollY < 80) return; removeEventListener('scroll', away); try { sessionStorage.setItem('told', '1'); } catch { /* it may say so again */ } if (hint.hidden || still.matches) { hint.hidden = true; return; } hint.animate({ clipPath: ['inset(-2rem)', 'inset(-2rem -2rem 100%)'] }, { duration: 140, easing: 'ease-in' }).onfinish = () => { hint.hidden = true; }; };
+  addEventListener('scroll', away, { passive: true });
 }
