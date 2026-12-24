@@ -15,7 +15,7 @@ impl Engine {
 impl Shared {
     /// None: the system is still being asked about the adapter.
     pub(super) fn judge_air_vpn(&self, adapter: &AdapterInfo) -> Option<Verdict> {
-        if !(cfg!(target_os = "linux") && known_vpn::given_in_turn(&adapter.name)) {
+        if !(cfg!(target_os = "linux") && known_vpn::given_in_turn(&adapter.name) && adapter.of_ours().is_none()) {
             return Some(Verdict::Go);
         }
         let now = self.probe.vpn(adapter)?;

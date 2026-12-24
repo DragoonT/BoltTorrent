@@ -15,6 +15,8 @@ pub mod conf;
 mod disguise;
 pub mod socks;
 mod stack;
+#[cfg(any(test, feature = "testing"))]
+pub mod testing;
 #[cfg(test)]
 mod tests;
 pub mod wg;

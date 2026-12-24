@@ -201,7 +201,7 @@ async fn intakes_port_of_config_toml_is_not_changed_alone_either() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn intake_accepts_on_the_selected_loopback_and_rejects_the_air_adapter() {
+async fn intake_accepts_on_the_selected_loopback() {
     let tmp = tempfile::tempdir().unwrap();
     let mut cfg = test_config(tmp.path());
     let loopback = cfg.interface.clone();
@@ -218,12 +218,6 @@ async fn intake_accepts_on_the_selected_loopback_and_rejects_the_air_adapter() {
             .unwrap()
             .iter()
             .any(|a| { a.name == loopback && a.up && a.ipv4.is_some_and(|ip| ip.is_loopback()) })
-    );
-    assert!(
-        engine
-            .set_intake_adapter(Some(cfg.interface.to_uppercase()))
-            .await
-            .is_err()
     );
 
     engine
@@ -282,8 +276,12 @@ async fn airs_adapter_is_chosen_while_running_and_kept() {
     assert!(engine.adapters().unwrap().iter().any(|a| a.air && a.name == loopback));
     let port = air_port(&engine);
     drop(TcpStream::connect(("127.0.0.1", port)).await.unwrap());
-    // Intake can't take it now.
-    assert!(engine.set_intake_adapter(Some(loopback.clone())).await.is_err());
+    // Downloads can go through the same one, each on a port of its own.
+    engine.set_intake_adapter(Some(loopback.clone())).await.unwrap();
+    let downloads = intake_port(&engine);
+    assert_ne!(downloads, port);
+    drop(TcpStream::connect(("127.0.0.1", downloads)).await.unwrap());
+    assert_eq!(air_port(&engine), port);
 
     // One that is not there: Air stops, its port closes, and it stays stopped.
     engine.set_air_adapter(Some("Gone adapter".to_owned())).await.unwrap();
@@ -291,10 +289,8 @@ async fn airs_adapter_is_chosen_while_running_and_kept() {
     assert!(TcpStream::connect(("127.0.0.1", port)).await.is_err());
     tokio::time::sleep(Duration::from_millis(400)).await;
     assert!(!engine.snapshot().link.is_up());
-    // The old one is free for Intake, and then not for Air.
-    engine.set_intake_adapter(Some(loopback.clone())).await.unwrap();
-    assert!(engine.set_air_adapter(Some(loopback.clone())).await.is_err());
-    assert_eq!(engine.air_adapter(), "Gone adapter");
+    // Downloads stay where they are.
+    assert!(engine.snapshot().intake_link.is_up());
     engine.set_intake_adapter(None).await.unwrap();
     assert!(engine.set_air_adapter(Some("  ".to_owned())).await.is_err());
 

@@ -44,6 +44,8 @@ pub struct VirtualState {
     pub dns: Vec<SocketAddr>,
     /// Datagrams go through too: a proxy can be for connections only.
     pub udp: bool,
+    /// The port that the VPN opened for us at its end: whoever listens, listens there.
+    pub port: Option<u16>,
 }
 
 pub trait VirtualNet: Send + Sync + std::fmt::Debug + 'static {
@@ -110,6 +112,16 @@ pub(crate) fn find(wanted: &str) -> Option<(u32, Arc<dyn VirtualNet>)> {
         return None;
     }
     NETS.read().iter().find(|k| k.net.system_name() == wanted).map(|k| (k.index, k.net.clone()))
+}
+
+/// The network of ours with this interface number: its system name, and what it is now. None: the number
+/// is an adapter's of the system's, or nobody's any more.
+pub fn virtual_net(index: u32) -> Option<(String, VirtualState)> {
+    if index < FIRST_INDEX {
+        return None;
+    }
+    let net = NETS.read().iter().find(|k| k.index == index).map(|k| k.net.clone())?;
+    Some((net.system_name(), net.state()))
 }
 
 /// They in the list of adapters.
@@ -227,7 +239,7 @@ impl TcpListener {
         let Some(net) = opts.device.and_then(crate::BindDevice::virtual_net) else {
             return crate::socket::MaybeDualstackSocket::<tokio::net::TcpListener>::bind_tcp(addr, opts).map(Self::System);
         };
-        let listener = net.listen(addr.port()).map_err(crate::Error::Listen)?;
+        let listener = net.listen(addr.port()).map_err(crate::Error::Bind)?;
         let addr = own_address(&net.state(), addr, listener.port());
         Ok(Self::Virtual { listener, addr })
     }

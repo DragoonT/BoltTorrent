@@ -1,16 +1,10 @@
-//! The tunnel against a server made of the same parts: `Tunn` answers instead of asking, and a stack of
-//! its own has a name server, an echo and somebody who comes to us.
+//! The tunnel against the server of `testing`.
 
 use std::{
-    net::{Ipv4Addr, SocketAddr},
-    sync::Arc,
+    net::SocketAddr,
     time::{Duration, Instant},
 };
 
-use boringtun::{
-    noise::{Tunn, TunnResult},
-    x25519::{PublicKey, StaticSecret},
-};
 use librqbit_dualstack_sockets::{BindDevice, BindOpts, ConnectOpts, TcpListener, UdpSocket, VirtualNet as _, register, tcp_connect};
 use tokio::{
     io::{AsyncReadExt as _, AsyncWriteExt as _},
@@ -18,131 +12,10 @@ use tokio::{
 };
 
 use crate::{
-    conf::{Conf, Disguise, Peer, Piece},
-    disguise::Dress,
-    stack::Stack,
+    conf::{Disguise, Piece},
+    testing::{CLIENT, SERVER, Server, conf},
     wg::Tunnel,
 };
-
-const SERVER: Ipv4Addr = Ipv4Addr::new(10, 9, 0, 1);
-const CLIENT: Ipv4Addr = Ipv4Addr::new(10, 9, 0, 2);
-
-fn keys(n: u8) -> ([u8; 32], [u8; 32]) {
-    let private = StaticSecret::from([n; 32]);
-    (private.to_bytes(), *PublicKey::from(&private).as_bytes())
-}
-
-struct Server {
-    at: SocketAddr,
-    stack: Arc<Stack>,
-    task: tokio::task::JoinHandle<()>,
-}
-
-impl Drop for Server {
-    fn drop(&mut self) {
-        self.task.abort();
-    }
-}
-
-impl Server {
-    async fn start(at: SocketAddr, how: Option<Disguise>) -> Self {
-        let socket = tokio::net::UdpSocket::bind(at).await.unwrap();
-        let at = socket.local_addr().unwrap();
-        let stack = Stack::new(Some(SERVER), None, 1400);
-        let ((private, public), (_, client)) = (keys(1), keys(2));
-        let dress = how.map(|h| Dress::new(h, &client, &public));
-        let mut tunn = Tunn::new(StaticSecret::from(private), PublicKey::from(client), None, None, 7, None);
-        let s = stack.clone();
-        let task = tokio::spawn(async move {
-            let (mut buf, mut room) = (vec![0; 1 << 16], vec![0; 1 << 16]);
-            let mut to = None;
-            let mut clock = tokio::time::interval(Duration::from_millis(100));
-            loop {
-                tokio::select! {
-                    r = socket.recv_from(&mut buf) => {
-                        let Ok((n, from)) = r else { continue };
-                        let start = match &dress {
-                            Some(d) => match d.off(&mut buf[..n]) { Some(s) => s, None => continue },
-                            None => 0,
-                        };
-                        let mut first = true;
-                        loop {
-                            let m = if first { &buf[start..n] } else { &[][..] };
-                            match tunn.decapsulate(Some(from.ip()), m, &mut room) {
-                                TunnResult::WriteToNetwork(m) => { to = Some(from); send(&socket, dress.as_ref(), m, from); }
-                                TunnResult::WriteToTunnelV4(p, _) => { to = Some(from); s.take_in(std::iter::once(p.to_vec())); break }
-                                _ => break,
-                            }
-                            first = false;
-                        }
-                    }
-                    () = s.work.notified() => {}
-                    _ = clock.tick() => {
-                        if let (TunnResult::WriteToNetwork(m), Some(to)) = (tunn.update_timers(&mut room), to) {
-                            send(&socket, dress.as_ref(), m, to);
-                        }
-                    }
-                }
-                s.think();
-                for p in s.take_out(usize::MAX) {
-                    if let (TunnResult::WriteToNetwork(m), Some(to)) = (tunn.encapsulate(&p, &mut room), to) {
-                        send(&socket, dress.as_ref(), m, to);
-                    }
-                }
-            }
-        });
-        let me = Self { at, stack, task };
-        me.names();
-        me.echo();
-        me
-    }
-
-    /// A name server that knows nothing, which is an answer.
-    fn names(&self) {
-        let socket = self.stack.udp(53).unwrap();
-        tokio::spawn(async move {
-            let mut buf = vec![0; 1500];
-            loop {
-                let Ok((n, from)) = std::future::poll_fn(|cx| socket.poll_recv_from(cx, &mut buf)).await else { return };
-                buf[2] |= 0x80;
-                let m = buf[..n].to_vec();
-                let _ = std::future::poll_fn(|cx| socket.poll_send_to(cx, &[std::io::IoSlice::new(&m)], from)).await;
-            }
-        });
-    }
-
-    fn echo(&self) {
-        let l = self.stack.listen(7).unwrap();
-        tokio::spawn(async move {
-            while let Ok((s, _)) = std::future::poll_fn(|cx| l.poll_accept(cx)).await {
-                tokio::spawn(async move {
-                    let (mut r, mut w) = tokio::io::split(s);
-                    let _ = tokio::io::copy(&mut r, &mut w).await;
-                    let _ = w.shutdown().await;
-                });
-            }
-        });
-    }
-}
-
-fn send(socket: &tokio::net::UdpSocket, dress: Option<&Dress>, m: &[u8], to: SocketAddr) {
-    match dress {
-        Some(d) => d.on(m, |p| drop(socket.try_send_to(p, to))),
-        None => drop(socket.try_send_to(m, to)),
-    }
-}
-
-fn conf(at: SocketAddr, disguise: Option<Disguise>) -> Conf {
-    Conf {
-        private_key: keys(2).0,
-        ipv4: Some(CLIENT),
-        ipv6: None,
-        dns: vec![SERVER.into()],
-        mtu: None,
-        peer: Peer { public_key: keys(1).1, preshared_key: None, endpoint: at.to_string(), keepalive: None },
-        disguise,
-    }
-}
 
 async fn until(what: &str, limit: Duration, is: impl Fn() -> bool) {
     let began = Instant::now();

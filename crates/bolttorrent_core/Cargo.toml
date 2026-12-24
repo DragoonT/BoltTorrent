@@ -74,5 +74,6 @@ libc = "0.2"
 trash = "5"
 
 [dev-dependencies]
+bolttorrent-vpn = { path = "../bolttorrent_vpn", features = ["testing"] }
 i2p_sam = { workspace = true, features = ["fake"] }
 tracing-subscriber = { workspace = true, features = ["fmt", "std", "env-filter"] }

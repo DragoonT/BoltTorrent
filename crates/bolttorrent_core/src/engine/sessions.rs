@@ -60,7 +60,7 @@ impl Shared {
             };
         }
         match self
-            .build_session(Kind::Air, adapter.ipv4, |port| {
+            .build_session(Kind::Air, adapter.ipv4, adapter.of_ours(), |port| {
                 self.air_options(&adapter, port)
             })
             .await
@@ -106,6 +106,10 @@ impl Shared {
     #[cfg(target_os = "linux")]
     fn hold_air_port(&self, adapter: &AdapterInfo, listen: Option<SocketAddr>) {
         use librqbit::dualstack::{BindDevice, HeldPort};
+        // The system knows nothing of a network of our own and answers nobody there.
+        if adapter.of_ours().is_some() {
+            return;
+        }
         let device = BindDevice::new_from_name(&adapter.name).ok();
         let held = match (device, listen) {
             (Some(device), Some(listen)) if device.index().get() == adapter.index => {
@@ -142,7 +146,7 @@ impl Shared {
                     config_filename: Some(self.data_dir.join("dht.json")),
                 }),
             }),
-            bind_device_name: Some(adapter.name.clone()),
+            bind_device_name: Some(adapter.bind_name()),
             fastresume: true,
             disable_persistence_restore: true,
             persistence: Some(SessionPersistenceConfig::Json {
@@ -215,6 +219,7 @@ impl Shared {
         &self,
         kind: Kind,
         ipv4: Option<Ipv4Addr>,
+        ours: Option<librqbit::dualstack::VirtualState>,
         options: impl Fn(u16) -> SessionOptions,
     ) -> anyhow::Result<(Arc<Session>, Option<String>)> {
         let (fixed, remembered, label) = match kind {
@@ -230,6 +235,21 @@ impl Shared {
             ),
         };
         let wanted = if fixed != 0 { Some(fixed) } else { remembered };
+        if let Some(net) = ours {
+            // The port the VPN opened for us, else ours. Nobody else listens there, and what the system
+            // would say of it is about its own adapters. Air and the downloads can be there together:
+            // the first to come has the VPN's port.
+            let free = || rand::random_range(32768..=65535);
+            let mut last = None;
+            for port in net.port.into_iter().chain([wanted.unwrap_or_else(free), free(), free()]) {
+                match self.open_session(options(port)).await {
+                    Ok(session) => return Ok((session, None)),
+                    Err(e) if port_unavailable(&e) => last = Some(e),
+                    Err(e) => return Err(e),
+                }
+            }
+            return Err(last.context("no port was tried")?);
+        }
         let ip = port_probe_ip(kind, ipv4);
         if let Some(port) = wanted {
             let ours_until = self.ports_had.lock().get(&port).map(|ended| *ended + OWN_PORT_PATIENCE);
@@ -344,7 +364,11 @@ impl Shared {
         binding: Option<&IntakeBinding>,
     ) -> SessionOptions {
         let settings = self.store.lock().settings.clone();
-        let net = IntakeNet::of(&settings);
+        let mut net = IntakeNet::of(&settings);
+        // No neighbours and no router of ours stand there.
+        if binding.is_some_and(|b| b.adapter.of_ours().is_some()) {
+            (net.lsd, net.upnp) = (false, false);
+        }
         let mut listen = ListenerOptions::default();
         listen.listen_addr.set_port(listen_port);
         if binding.is_some() {
@@ -363,7 +387,7 @@ impl Shared {
                 }),
                 ..Default::default()
             }),
-            bind_device_name: binding.map(|b| b.adapter.name.clone()),
+            bind_device_name: binding.map(|b| b.adapter.bind_name()),
             // Until the list is in (`tick`).
             hold_quiet_reads: true,
             dns_servers: binding.map_or_else(Vec::new, IntakeBinding::dns_servers),
@@ -410,14 +434,7 @@ impl Shared {
 
     pub(super) fn intake_binding(&self) -> anyhow::Result<Option<IntakeBinding>> {
         let name = self.store.lock().settings.intake_adapter.clone();
-        name.map(|name| {
-            ensure!(
-                !adapter::same_adapter(&self.air_adapter(), &name),
-                "Downloads cannot use Air's adapter"
-            );
-            adapter::intake_binding(&name)
-        })
-        .transpose()
+        name.map(|name| adapter::intake_binding(&name)).transpose()
     }
 
     async fn build_intake(
@@ -427,8 +444,9 @@ impl Shared {
         let persistence = self.data_dir.join("session-intake");
         self.move_intake_fastresume(&persistence).await?;
         let ipv4 = binding.as_ref().and_then(|b| b.adapter.ipv4);
+        let ours = binding.as_ref().and_then(|b| b.adapter.of_ours());
         let (session, notice) = self
-            .build_session(Kind::Intake, ipv4, |port| {
+            .build_session(Kind::Intake, ipv4, ours, |port| {
                 self.intake_options(port, persistence.clone(), binding.as_ref())
             })
             .await?;

@@ -239,6 +239,7 @@ impl VirtualNet for Proxy {
             ipv6: None,
             dns: crate::public_dns(true),
             udp: s.udp == Some(true),
+            port: None,
         }
     }
 

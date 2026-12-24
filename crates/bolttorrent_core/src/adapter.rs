@@ -18,6 +18,12 @@ pub struct AdapterRow {
     pub air: bool,
 }
 
+/// A network of our own (`dualstack::VirtualNet`) goes by a name no adapter can have, `vpn:` and its
+/// identifier; what people call it is known to the one who made it (`bolttorrent_services::vpn`).
+pub fn is_of_ours(name: &str) -> bool {
+    name.trim().starts_with(librqbit::dualstack::VIRTUAL)
+}
+
 /// Whether an adapter's name or its driver's description looks like a VPN or a tunnel.
 fn looks_like_vpn(name: &str, description: &str) -> bool {
     let text = format!("{name}\n{description}").to_ascii_lowercase();
@@ -74,18 +80,6 @@ impl IntakeBinding {
     }
 }
 
-pub(crate) fn same_adapter(air: &str, intake: &str) -> bool {
-    if air.trim().eq_ignore_ascii_case(intake.trim()) {
-        return true;
-    }
-    if let Ok(adapters) = librqbit::dualstack::list_adapters() {
-        return adapters
-            .iter()
-            .any(|a| a.is_called(air) && a.is_called(intake));
-    }
-    false
-}
-
 pub(crate) fn adapters(air: &str, intake: Option<&str>) -> anyhow::Result<Vec<AdapterRow>> {
     {
         use librqbit::dualstack::{ipv4_default_route, list_adapters};
@@ -96,6 +90,8 @@ pub(crate) fn adapters(air: &str, intake: Option<&str>) -> anyhow::Result<Vec<Ad
             // A Mac has about thirty interfaces, most of them its own business (AirDrop, the
             // coprocessor, tunnels of iCloud): only one with an address can be of use.
             .filter(|a| cfg!(windows) || a.up && !a.ipv4.is_empty())
+            // They have a page of their own.
+            .filter(|a| !a.of_ours)
             // On Linux Docker makes a bridge for each of its networks.
             .filter(|a| {
                 !a.internal
@@ -170,7 +166,8 @@ pub(crate) fn intake_binding(name: &str) -> anyhow::Result<IntakeBinding> {
         let adapter = librqbit::dualstack::list_adapters()?
             .into_iter()
             .find(|a| a.is_called(name))
-            .ok_or_else(|| anyhow::anyhow!("Adapter {name:?} not found"))?;
+            .ok_or_else(|| if is_of_ours(name) { anyhow::anyhow!(OUR_VPN_DOWN) } else { anyhow::anyhow!("Adapter {name:?} not found") })?;
+        anyhow::ensure!(adapter.up || !adapter.of_ours, OUR_VPN_DOWN);
         anyhow::ensure!(adapter.up, "Adapter {name:?} is down");
         let ipv4 = adapter.ipv4.first().copied();
         anyhow::ensure!(ipv4.is_some(), "Adapter {name:?} has no IPv4 address");
@@ -225,6 +222,16 @@ pub struct AdapterInfo {
 }
 
 impl AdapterInfo {
+    /// The name a session is bound to it by. That of a network of our own is not the one people see.
+    pub(crate) fn bind_name(&self) -> String {
+        librqbit::dualstack::virtual_net(self.index).map_or_else(|| self.name.clone(), |(name, _)| name)
+    }
+
+    /// The network of our own this is. None: an adapter of the system's.
+    pub(crate) fn of_ours(&self) -> Option<librqbit::dualstack::VirtualState> {
+        librqbit::dualstack::virtual_net(self.index).map(|(_, state)| state)
+    }
+
     /// Whether Air, started on `self`, can go on with the adapter as it is `now`. Its IPv6
     /// address counts only when Air uses IPv6 (`ipv6` of config.toml): it comes a second after
     /// IPv4 on many VPNs, and a temporary one changes every day.
@@ -262,6 +269,9 @@ pub trait AdapterProbe: Send + Sync + 'static {
 
 /// Why Air waits while `interface` of config.toml is empty and none was chosen in the window.
 pub(crate) const NO_ADAPTER: &str = "No adapter is chosen for Air";
+
+/// Why a session waits for a network of our own.
+pub(crate) const OUR_VPN_DOWN: &str = "The VPN is not connected";
 
 /// The real thing: asks the system.
 pub struct SystemProbe {
@@ -324,6 +334,7 @@ impl AdapterProbe for SystemProbe {
                 ipv4: bd.ipv4(),
                 ipv6: bd.ipv6(),
             }),
+            Err(Error::AdapterNotFound(_) | Error::AdapterDown(_)) if is_of_ours(&name) => Err(OUR_VPN_DOWN.to_owned()),
             Err(Error::AdapterNotFound(_)) => Err(format!("Adapter \"{name}\" not found")),
             Err(Error::AdapterDown(_)) => Err(format!("Adapter \"{name}\" is down")),
             Err(Error::AdapterNoAddress(..)) => {

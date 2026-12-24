@@ -26,7 +26,7 @@ pub use socket::BindOpts;
 pub use traits::PollSendToVectored;
 pub use virt::{
     Duplex, Registration, TcpListener, TcpStream, UdpSocket, VIRTUAL, VirtualListener, VirtualNet, VirtualState, VirtualStream,
-    VirtualUdp, register,
+    VirtualUdp, register, virtual_net,
 };
 
 #[cfg(feature = "axum")]

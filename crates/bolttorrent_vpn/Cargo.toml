@@ -6,6 +6,10 @@ license = "GPL-3.0-or-later"
 publish = false
 description = "Ways out of its own for BoltTorrent: a WireGuard tunnel inside the program, a SOCKS5 proxy"
 
+[features]
+# A WireGuard server in this computer's memory, for the tests of others.
+testing = []
+
 [dependencies]
 anyhow.workspace = true
 base64.workspace = true

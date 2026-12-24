@@ -251,11 +251,6 @@ impl Shared {
         );
         let _guard = self.lock_open().await?;
         let wanted = name.clone().unwrap_or_else(|| self.cfg.interface.clone());
-        let intake = self.store.lock().settings.intake_adapter.clone();
-        ensure!(
-            !intake.is_some_and(|intake| adapter::same_adapter(&wanted, &intake)),
-            "Downloads use this adapter: choose another one for them first"
-        );
         if self.store.lock().settings.air_adapter == name {
             return Ok(());
         }
@@ -292,12 +287,6 @@ impl Shared {
             adapter::dns_known(name, Duration::from_secs(3)).await;
         }
         let _guard = self.lock_open().await?;
-        if let Some(name) = name.as_deref() {
-            ensure!(
-                !adapter::same_adapter(&self.air_adapter(), name),
-                "Downloads cannot use Air's adapter"
-            );
-        }
         if self.store.lock().settings.intake_adapter == name {
             return Ok(());
         }

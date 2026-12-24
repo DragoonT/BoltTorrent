@@ -101,6 +101,8 @@ fn system() -> Look {
         let own = if wanted.is_none() { Some(own_address()?) } else { None };
         let is_there = |ip: Ipv4Addr| match own {
             Some(own) => own == ip,
+            // No socket of the system's can be there, and it is asked about often.
+            None if wanted.is_some_and(crate::adapter::is_of_ours) => true,
             None => UdpSocket::bind((ip, 0)).is_ok(),
         };
         let key = wanted.map(str::to_owned);

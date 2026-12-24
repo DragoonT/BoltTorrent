@@ -140,6 +140,7 @@ impl VirtualNet for Tunnel {
             ipv6: self.conf.ipv6,
             dns: self.conf.dns_servers(),
             udp: true,
+            port: None,
         }
     }
 

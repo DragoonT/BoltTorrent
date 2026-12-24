@@ -499,7 +499,9 @@ async fn run(sh: Weak<Shared>, shutdown: CancellationToken) {
 
         // ---- Port forwarding: NAT-PMP for Intake's port (and the tracker's), UPnP for the
         // tracker's port (Intake's own UPnP is the session's).
-        let forwarding = intake.upnp && session.is_some();
+        // Behind a network of our own is no router to ask: its own port is `VirtualState::port`.
+        let ours = binding.as_ref().is_some_and(|b| b.adapter.of_ours().is_some());
+        let forwarding = intake.upnp && session.is_some() && !ours;
         let listen_port = session
             .as_ref()
             .and_then(|s| s.listen_addr())
@@ -717,7 +719,8 @@ fn natpmp_route(
 /// address, and `refuse_air` turns away what arrives on Air's.
 fn tracker_binds(binding: &Option<IntakeBinding>, air: Option<&AdapterInfo>) -> Vec<Ipv4Addr> {
     if let Some(b) = binding {
-        return b.adapter.ipv4.into_iter().collect();
+        // None in a network of our own: the tracker is a listener of the system's.
+        return b.adapter.ipv4.filter(|_| b.adapter.of_ours().is_none()).into_iter().collect();
     }
     if let Ok(adapters) = librqbit::dualstack::list_adapters() {
         return addresses_but_air(
