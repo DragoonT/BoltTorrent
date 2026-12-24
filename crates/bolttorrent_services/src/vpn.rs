@@ -380,7 +380,19 @@ fn product(a: &AdapterRow) -> String {
 
 fn no_way_out(a: &AdapterRow) -> bool {
     let text = format!("{}\n{}", a.name, a.description).to_ascii_lowercase();
-    NO_WAY_OUT.iter().any(|part| text.contains(part))
+    NO_WAY_OUT.iter().any(|part| text.contains(part)) || is_tailscale(a)
+}
+
+/// On a Mac a tunnel has no name. Tailscale's is told by the IPv6 network that is always its own; the
+/// IPv4 one (100.64.0.0/10) it has in common with some VPNs.
+fn is_tailscale(a: &AdapterRow) -> bool {
+    let shared = a.ipv4.is_some_and(|ip| matches!(ip.octets(), [100, 64..128, ..]));
+    shared
+        && bolttorrent_core::adapter::adapter_addresses(&a.name).is_some_and(|all| all.addresses.iter().any(tailscales))
+}
+
+fn tailscales(ip: &IpAddr) -> bool {
+    matches!(ip, IpAddr::V6(ip) if ip.segments()[..3] == [0xfd7a, 0x115c, 0xa1e0])
 }
 
 /// "nl-ams" of "C:\Downloads\nl-ams.conf", shortened to what a line can hold.
@@ -553,7 +565,7 @@ impl Vpns {
             name: product(a),
             kind: WayKind::Adapter,
             place: match a.ipv4 {
-                Some(ip) if a.up => format!("{}, {ip}", a.name),
+                Some(ip) if a.up && !a.name.contains(&ip.to_string()) => format!("{}, {ip}", a.name),
                 _ => a.name.clone(),
             },
             state: match a.up && a.ipv4.is_some() {

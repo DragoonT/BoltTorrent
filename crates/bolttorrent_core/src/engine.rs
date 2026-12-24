@@ -349,6 +349,8 @@ struct Shared {
     /// Held while the chart's history is written: the last copy taken is the last one written.
     trend_file: Mutex<()>,
     adapter_was_down: Mutex<bool>,
+    /// The downloads' session was up once in this run.
+    downloads_were_up: Mutex<bool>,
     peer_upload_samples: Mutex<PeerUploadSamples>,
     /// Taken with the samples, by whoever makes a snapshot (`snapshot.rs`).
     last_list: Mutex<snapshot::LastList>,
@@ -570,6 +572,7 @@ impl Engine {
             more_peers: Mutex::default(),
             trend_file: Mutex::new(()),
             adapter_was_down: Mutex::new(false),
+            downloads_were_up: Mutex::new(false),
             peer_upload_samples: Mutex::new(HashMap::new()),
             last_list: Mutex::default(),
             watched: AtomicBool::new(true),

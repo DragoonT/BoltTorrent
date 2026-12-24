@@ -199,6 +199,7 @@ fn programs_have_their_names_and_places_are_read() {
     assert_eq!(product(&row("work", "WireGuard Tunnel")), "work");
     assert!(no_way_out(&row("Tailscale", "Tailscale Tunnel")) && no_way_out(&row("Radmin VPN", "Famatech Radmin VPN Ethernet Adapter")));
     assert!(!no_way_out(&row("tun0", "sing-tun Tunnel")));
+    assert!(tailscales(&"fd7a:115c:a1e0::1:2".parse().unwrap()) && !tailscales(&"fd00::1".parse().unwrap()));
     assert_eq!(host_port(" 127.0.0.1:1080 "), Some(("127.0.0.1".into(), 1080)));
     assert_eq!(host_port("[::1]:9050"), Some(("::1".into(), 9050)));
     for wrong in ["127.0.0.1", ":1080", "host:0", "host:70000", ""] {

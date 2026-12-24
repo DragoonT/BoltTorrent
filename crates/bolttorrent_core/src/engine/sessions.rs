@@ -336,6 +336,7 @@ impl Shared {
                     v.intake_binding = binding;
                     v.sessions.intake = Some(session.clone());
                 }
+                *self.downloads_were_up.lock() = true;
                 // See `start_air`: what changed during the start reaches this session too.
                 self.apply_filters(&session);
                 *self.next_intake_start_after.lock() = None;
@@ -349,14 +350,21 @@ impl Shared {
             }
             Err(e) => {
                 let reason = format!("Could not start the download session: {}", why_not_started(&e));
-                tracing::error!("{reason}");
-                if !failing {
+                // A VPN of ours connects a moment after the start: no error, and nothing for the journal
+                // until it was there once.
+                let connects = e.to_string() == adapter::OUR_VPN_DOWN;
+                if connects {
+                    tracing::info!("The downloads wait: {reason}");
+                } else {
+                    tracing::error!("{reason}");
+                }
+                if !failing && (!connects || *self.downloads_were_up.lock()) {
                     self.link_event(EventKind::SessionError, Kind::Intake, &reason);
                 }
                 self.end_load();
                 self.view.lock().intake_link = IntakeLink::Error { reason };
                 *self.next_intake_start_after.lock() =
-                    Some(Instant::now() + Duration::from_secs(5));
+                    Some(Instant::now() + Duration::from_secs(if connects { 1 } else { 5 }));
             }
         }
         self.save_logged().await;

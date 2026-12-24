@@ -37,6 +37,7 @@ const SHUT: Duration = Duration::from_secs(20);
 /// Shut for so long: begin anew, the server can have moved and so can we.
 const ANEW: Duration = Duration::from_secs(40);
 const AGAIN: Duration = Duration::from_secs(5);
+const SILENT: &str = "The VPN server does not answer";
 /// When a VPN that opened no port is asked again.
 const NO_PORT: Duration = Duration::from_secs(60);
 /// Datagrams taken at once before the answers go out.
@@ -192,7 +193,7 @@ async fn carry(conf: Conf, dress: Option<Arc<Dress>>, stack: Arc<Stack>, shared:
     loop {
         shared.lock().agreed = false;
         let trouble = match carry_once(&conf, dress.as_deref(), &stack, &shared).await {
-            Ok(()) => "The VPN server does not answer".to_owned(),
+            Ok(()) => SILENT.to_owned(),
             Err(e) => format!("{e:#}"),
         };
         tracing::debug!("the tunnel begins anew: {trouble}");
@@ -405,7 +406,9 @@ async fn watch(me: std::sync::Weak<Tunnel>, shared: Arc<Mutex<Shared>>) {
             // Another server, or the same one started anew, opens another.
             (s.port, due) = (None, Instant::now());
             if s.agreed {
-                s.health.trouble = Some("The VPN server answers, but nothing comes through it".to_owned());
+                // Keys that were agreed on before it went silent say nothing of now.
+                let says = if s.heard.is_none() { "The VPN server answers, but nothing comes through it" } else { SILENT };
+                s.health.trouble = Some(says.to_owned());
             }
         }
     }
