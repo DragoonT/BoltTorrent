@@ -1,0 +1,85 @@
+name: Warm up for a release
+
+# A release compiled everything from nothing, some 400 libraries besides our own code: a run of a tag finds only what
+# main has kept. Here main keeps them, compiled exactly as release.yml does (the same settings, the same commands), and
+# a release has only our own crates left to compile. Nothing made here gets into a release except those libraries.
+#
+# When they change, and twice a week: GitHub forgets what nobody took for seven days. The commit of a version changes
+# Cargo.lock too, but the release that comes with it needs the computers itself.
+on:
+  push:
+    branches: [main]
+    paths: ["Cargo.lock", ".github/workflows/warm.yml", ".github/workflows/release.yml"]
+  schedule:
+    - cron: "17 3 * * 1,4"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: warm
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: 0
+
+jobs:
+  windows:
+    name: Libraries for Windows
+    if: github.repository == 'Piwqust/BoltTorrent' && !startsWith(github.event.head_commit.message, 'BoltTorrent ')
+    runs-on: windows-2025
+    timeout-minutes: 60
+    env:
+      CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER: link.exe
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master, 2026-12-17
+        with:
+          toolchain: "1.100.0"
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          shared-key: windows-release
+
+      - name: Build
+        shell: bash
+        run: |
+          # Our window is not kept, and it takes the longest: an empty one has the same libraries.
+          echo 'fn main() {}' > crates/bolttorrent_desktop/src/main.rs
+          cargo build --locked --release -p bolttorrent-desktop -p bolttorrent
+          cargo build --locked --release -p bolttorrent-services --bin bolttorrent-sign
+          cargo build --locked --profile setup -p bolttorrent-setup
+
+  macos:
+    name: Libraries for macOS
+    if: github.repository == 'Piwqust/BoltTorrent' && !startsWith(github.event.head_commit.message, 'BoltTorrent ')
+    runs-on: macos-26
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master, 2026-12-17
+        with:
+          toolchain: "1.100.0"
+          targets: aarch64-apple-darwin, x86_64-apple-darwin
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          shared-key: macos-release
+
+      - name: Build
+        run: |
+          echo 'fn main() {}' > crates/bolttorrent_desktop/src/main.rs
+          # As tools/mac/build.sh has it: the libraries written in C are compiled for this macOS.
+          export MACOSX_DEPLOYMENT_TARGET=$(sed -n 's/^export MACOSX_DEPLOYMENT_TARGET=//p' tools/mac/build.sh)
+          [ -n "$MACOSX_DEPLOYMENT_TARGET" ]
+          for t in aarch64-apple-darwin x86_64-apple-darwin; do
+            cargo build --locked --profile release --target "$t" -p bolttorrent-desktop
+          done

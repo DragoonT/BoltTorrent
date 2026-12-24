@@ -59,6 +59,7 @@ jobs:
           REPO: repos/${{ github.repository }}
           PULL: ${{ github.event.pull_request.number }}
           BEFORE: ${{ inputs.ref == '' && github.event.before || '' }}
+          MESSAGE: ${{ github.event.head_commit.message }}
         run: |
           set -euo pipefail
           # The names, or nothing when they cannot all be known: then everything runs.
@@ -79,16 +80,24 @@ jobs:
           yes() { if [ -n "$all" ] || has "$1"; then echo true; else echo false; fi; }
           say code "$(yes .)"
           say web "$(yes '/webui/|^tools/webui')"
-          say packages "$(yes '^tools/linux/|^docker/|linux')"
-          say mac_app "$(yes '^tools/mac/|/mac(/|\.rs)|macos')"
+          # The commit of a version (tools/release.ps1): the Release workflow, which waits for this run, makes the packages
+          # and the app of it at the same time, and starts them too. Here they would only hold the release up.
+          if [[ "${MESSAGE%%$'\n'*}" =~ ^BoltTorrent\ [0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            say packages false; say mac_app false
+          else
+            say packages "$(yes '^tools/linux/|^docker/|linux')"
+            say mac_app "$(yes '^tools/mac/|/mac(/|\.rs)|macos')"
+          fi
           # The window's texts: every crate that says something, and what the check reads.
           fit=$(yes '^crates/bolttorrent|^vendor/gpui|^tools/(layouts/|gpui-shots\.ps1|tests\.py)')
           tests=
           # A Mac has a smaller window and other words. All of that is laid out on Windows: GitHub's Macs are few.
           for os in windows-2025=Windows ubuntu-24.04=Linux "windows-2025=a Mac on Windows"; do
-            for part in engine window "fit --share 1/2" "fit --share 2/2"; do
+            for part in engine window "fit --share 1/2" "fit --share 2/2" "fit --share 1/3" "fit --share 2/3" "fit --share 3/3"; do
               [[ "$part" != fit* ]] || [ "$fit" = true ] || continue
               [[ "$part" = fit* ]] || [[ "$os" != *Mac* ]] || continue
+              # In a Mac's small window each scene is looked at in more places: three machines for it, two for the others.
+              case "$os $part" in *Mac*/2 | Windows*/3 | Linux*/3) continue ;; esac
               tests="$tests{\"on\":\"${os%%=*}\",\"os\":\"${os#*=}\",\"part\":\"$part\"},"
             done
           done
@@ -361,9 +370,10 @@ jobs:
           cargo clippy --locked --release --workspace --exclude bolttorrent --exclude bolttorrent-setup --exclude bolttorrent-winint
           --all-targets -- -D warnings
 
+      # Without the last optimisations, as the packages for Linux below: that it is put together and signed is what is asked.
       - name: BoltTorrent.app
         if: needs.changes.outputs.mac_app == 'true' && inputs.ref == ''
-        run: tools/mac/build.sh
+        run: tools/mac/build.sh --local
 
       - name: Keep what the tests said
         if: failure()
