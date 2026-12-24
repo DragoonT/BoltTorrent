@@ -39,6 +39,7 @@ export const builds = {
   appimageArm: build('appimageArm', 'linux', 'Linux', 'AppImage, ARM', 'The same for 64-bit ARM', 'bolttorrent-linux-arm64.AppImage'),
   deb: build('deb', 'linux', 'Linux', '.deb', 'Debian, Ubuntu, Mint', 'bolttorrent-linux-x86_64.deb'),
   rpm: build('rpm', 'linux', 'Linux', '.rpm', 'Fedora, RHEL, AlmaLinux', 'bolttorrent-linux-x86_64.rpm'),
+  flatpak: build('flatpak', 'linux', 'Linux', '.flatpak', 'Any distribution with Flatpak', 'bolttorrent-linux-x86_64.flatpak'),
 };
 
 /** The sheets of the manual, in the order of the index at the foot of each page. nav: it stands in the head too. */

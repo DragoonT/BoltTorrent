@@ -5,7 +5,7 @@ import { signs } from '../data/systems';
 const systems: { t: string; first: Build; rest: Build[] }[] = [
   { t: 'Windows', first: builds.setup, rest: [builds.portable] },
   { t: 'Mac', first: builds.arm, rest: [builds.intel] },
-  { t: 'Linux', first: builds.appimage, rest: [builds.appimageArm, builds.deb, builds.rpm] },
+  { t: 'Linux', first: builds.appimage, rest: [builds.appimageArm, builds.deb, builds.rpm, builds.flatpak] },
 ];
 ---
 <ul class="files">

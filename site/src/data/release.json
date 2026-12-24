@@ -18,6 +18,11 @@
       "sha256": "75fc2541988264319965e13ac3ef0608bd4e24a348aba6303d6d6bd46150e244"
     },
     {
+      "name": "bolttorrent-linux-arm64.flatpak",
+      "size": 30252048,
+      "sha256": "2d813e4cc25aca26700c049457d2057e46bfd28a9d96bd16935add5b0cfc598b"
+    },
+    {
       "name": "bolttorrent-linux-arm64.rpm",
       "size": 30044329,
       "sha256": "174435ea3afd1b0f15275933b58450f7316706724031d34660156affabd6fd78"
@@ -36,6 +41,11 @@
       "name": "bolttorrent-linux-x86_64.deb",
       "size": 31931100,
       "sha256": "424b57eed14b3176e2a5b199d8d1397413d502e8feef4c26dbc0ef9a46a1b27a"
+    },
+    {
+      "name": "bolttorrent-linux-x86_64.flatpak",
+      "size": 32204344,
+      "sha256": "8c6c5e36452c7e6937be78e96ed6c17cd6e351920ae3a89cea0bec8454b2eaa7"
     },
     {
       "name": "bolttorrent-linux-x86_64.rpm",
