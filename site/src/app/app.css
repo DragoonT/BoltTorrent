@@ -320,7 +320,7 @@
 :lang(ru) .sg-row.sg-low { flex-direction: column; align-items: flex-start; gap: 10px; } :lang(ru) .sg-row .sg-pick { width: 239px; }
 :lang(ru) .c-facts { --label: 128px; } :lang(ru) .c-facts .done svg, :lang(ru) .c-facts .avail { width: 874px; }
 
-/* A part taken out of the window (part.ts): a plate as on the cover, an ink line around it and a lemon edge below. --px is one pixel of the screen. */
+/* A part taken out of the window (part.ts): a plate with an ink line around it and a lemon edge below. --px is one pixel of the screen. */
 .lifted { position: absolute; inset: 0; pointer-events: none; }
 .lifted-veil { position: absolute; inset: 0; background: var(--bg); opacity: 0; transition: opacity .26s; }
 .lifted.on > .lifted-veil { opacity: var(--veil); }

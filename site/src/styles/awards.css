@@ -183,3 +183,34 @@
   .aw-shot { margin-top: 1.5rem; }
   .aw-rules .facts { margin-top: 2rem; }
 }
+
+/* The forest: a tree for each copy (scripts/grow.ts) */
+.grow { height: calc(100svh - var(--head)); min-height: 40rem; }
+.grow canvas { position: absolute; left: 0; right: 0; bottom: 10.5rem; width: 100%; height: calc(100% - 10.5rem - 3rem); }
+.grow .cols { position: relative; }
+.grow-text { grid-column: 1 / 5; padding: 3.5rem var(--pad) 0; }
+.grow-text h2 { white-space: nowrap; }
+.grow-text p { margin-top: 1rem; max-width: 27rem; }
+.grow-now { grid-column: 5 / 9; padding: 3.25rem var(--pad) 0 0; text-align: right; }
+.drums { display: inline-flex; font-size: 9rem; height: 1em; line-height: 1; overflow: hidden; }
+.drum { height: 1em; overflow: hidden; } .drum > div { height: 1em; } .drum span { display: block; height: 1em; text-align: center; min-width: .58em; font-variant-numeric: tabular-nums; }
+.drum.idle { opacity: .14; }
+.rank-now { font-size: 1.5rem; font-weight: 500; letter-spacing: -.014em; }
+.grow-rule { position: absolute; left: var(--m); right: var(--m); bottom: 1rem; }
+.ranks { position: relative; height: 4.75rem; }
+.ranks button { position: absolute; top: 0; padding: .4rem .9rem .5rem; text-align: left; line-height: 1.2; background: var(--card); border: 1px solid var(--line-2); border-radius: .875rem; transition: background-color .14s, color .14s, border-color .14s; }
+.ranks b { display: block; font-weight: 500; } .ranks span { font-size: .9375rem; }
+.ranks button:hover { background: var(--lift); border-color: var(--ink); } .ranks button[aria-pressed="true"] { background: var(--ink); border-color: var(--ink); color: var(--paper); }
+.ranks button:focus-visible { border-radius: .875rem; }
+.rule { position: relative; height: 5rem; background: var(--card); border: 1px solid var(--line); border-radius: var(--r3); }
+.rule svg { width: 100%; height: 100%; overflow: visible; } .rule text { fill: var(--ink); font-family: Overused, sans-serif; } .rule path { stroke: var(--ink); fill: none; stroke-linecap: round; } .rule .big { stroke-width: 1.2; } .rule .small { stroke-width: .7; }
+.rule input { position: absolute; inset: -.5rem 0 0; width: 100%; height: calc(100% + .5rem); margin: 0; opacity: 0; cursor: ew-resize; }
+.cursor { position: absolute; top: -.6rem; bottom: -.375rem; width: 6px; margin-left: -3px; border-radius: 3px; background: var(--lemon); box-shadow: 0 0 0 1px var(--ink); pointer-events: none; }
+.cursor::before { content: ""; position: absolute; left: 50%; top: -.35rem; width: 1.5rem; height: 1.5rem; translate: -50% -.2rem; border-radius: 50%; background: var(--lemon); box-shadow: 0 0 0 1px var(--ink); }
+.rule:has(input:focus-visible) .cursor { box-shadow: 0 0 0 3px var(--ink); }
+@media (max-width: 860px) {
+  .grow-text, .grow-now { grid-column: 1 / -1; }
+  .grow { min-height: 38rem; } .grow-text { padding-top: 2rem; } .grow-text p { margin-top: .6rem; font-size: 1rem; } .grow-now { padding-top: .75rem; text-align: left; } .drums { font-size: 4.25rem; } .rank-now { display: none; }
+  .grow canvas { bottom: 9rem; height: calc(100% - 23.5rem); }
+  .ranks { height: 3.25rem; display: flex; justify-content: space-between; align-items: start; } .ranks button { position: static; padding: .3rem .55rem .35rem; border-radius: .75rem; font-size: .9375rem; } .ranks span { display: none; } .rule { height: 4rem; }
+}

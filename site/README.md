@@ -31,7 +31,7 @@ node scripts/releases.mjs    # the stories of all versions and their pictures, f
 npm run build && npm run words -- numbers    # texts that are new only by their numbers; read what it prints, then npm run words for the rest
 ```
 
-Then look at `src/data/features.ts`, `faq.ts` and `keys.ts`: they are written by hand from the README and the program's page Settings, Shortcuts.
+Then look at `src/data/home.ts`, `features.ts`, `faq.ts` and `keys.ts`: they are written by hand from the README and the program's page Settings, Shortcuts.
 If the program's window has changed, change it in `src/app` too (below).
 
 ## Languages
@@ -49,9 +49,9 @@ by the English text itself and puts the translation in its place. A text without
 * Sizes, dates and figure numbers are turned by rules in `src/i18n/auto.ts`.
 * Its drawn window is Russian on the Russian pages, in the program's own words
   (`src/app/russian.json` and the rules in `russian.ts`), and English everywhere else. Where a mark on a figure has to stand elsewhere in the
-  Russian window, the data says so: `ru` in `features-figs.ts`, `features-parts.ts` and `jobs.ts`.
+  Russian window, the data says so: `ru` in `features-figs.ts` and `features-parts.ts`.
 * The next version speaks Brazilian Portuguese too (`languages/pt-BR.po` of the program). When it is out, the Portuguese pages take the window, the names of
-  buttons and the names of the awards from there, and "English and Russian" changes on the cover, in Features and in From qBittorrent.
+  buttons and the names of the awards from there, and "English and Russian" changes on the first page, in Features and in From qBittorrent.
 * `src/i18n/fonts.ts` says which letters a language is set in; `scripts/fonts.py` cuts the Cyrillic out of the program's Inter.
 * A new language: a line in `src/i18n/langs.ts` and `astro.config.mjs`, an empty `src/i18n/<lang>.json`, its book.
 
@@ -61,7 +61,7 @@ by the English text itself and puts the translation in its place. A text without
 src/data/       every fact the pages show
 src/layouts/    Sheet.astro: head, foot, finder, marker, night print
 src/app/        the program's window, drawn in HTML and CSS: see src/app/README.md
-src/draw/       isometric drawings: the camera and boxes, the bolt, the plates of the cover, the forest
+src/draw/       isometric drawings: the camera and boxes, the bolt, the plates of the page 404, the forest
 src/scripts/    core.ts is on every page; one file or folder for each page's own toy
 src/i18n/       the languages: the books, the rules, t() for scripts
 src/styles/     tokens.css and base.css for all, one file for each page (always loaded last: astro.config.mjs puts the styles in order)

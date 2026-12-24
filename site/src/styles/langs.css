@@ -37,12 +37,11 @@
 }
 :root:lang(hu) .kn h1 { font-size: calc(5.2 * var(--u)); }
 @media (min-width: 861px) and (max-width: 1320px) {
-  :root:is(:lang(ru), :lang(pt), :lang(hu)) .pieces-steps li { max-width: 19.25rem; }
   :root:is(:lang(ru), :lang(pt), :lang(hu)) .b-do .btn { padding-inline: .65rem; gap: .35rem; font-size: .9375rem; } :root:is(:lang(ru), :lang(pt), :lang(hu)) .b-do .btn span { font-size: .9375rem !important; } :root:lang(ru) .b-do .btn small { font-size: .8125rem; }
   :root:lang(ru) .sw-knobs .pair { grid-auto-columns: auto; } :root:lang(ru) .sw-knobs .pair span { padding-inline: .1rem; font-size: .8125rem; }
   :root:is(:lang(ru), :lang(pt)) .b-words h1 { font-size: 6.4rem; }
 }
-@media (max-width: 860px) { :root:is(:lang(ru), :lang(pt), :lang(hu)) .pieces-text h2 { font-size: min(1.75rem, 6.6vw); } :root:is(:lang(ru), :lang(pt), :lang(hu)) .kb-head h1 { white-space: normal; } :root:is(:lang(ru), :lang(pt), :lang(hu)) .grow-text h2 { white-space: normal; }
+@media (max-width: 860px) { :root:is(:lang(ru), :lang(pt), :lang(hu)) .kb-head h1 { white-space: normal; } :root:is(:lang(ru), :lang(pt), :lang(hu)) .grow-text h2 { white-space: normal; }
   :root:is(:lang(ru), :lang(pt), :lang(hu)) .b-gap h2 { white-space: normal; padding-right: var(--pad); }
   :root:lang(ru) .hero h1 { font-size: clamp(1.6rem, 8.1vw, 4.2rem); } :root:lang(ru) .g-top h1 { font-size: 13vw; } :root:lang(ru)[data-device="phone"] .g-top h1 { font-size: 14.5vw; }
   :root:lang(ru) .b-do { gap: .375rem; } :root:lang(ru) .b-do .btn { padding-inline: .6rem; gap: .3rem; font-size: .9375rem; } :root:lang(ru) .b-do .btn span { font-size: .9375rem !important; } :root:lang(ru) .b-do .btn small { font-size: .8125rem; }
@@ -57,6 +56,6 @@
 :root:lang(zh) .hero h1 { font-size: min(4.65rem, 5.15vw); } :root:lang(zh) .kn h1 { font-size: calc(4.5 * var(--u)); } :root:lang(zh) .fq-top h1 { font-size: 4.5rem; line-height: 1.08; }
 :root:lang(zh) .kn-word { line-height: 1; font-weight: 600; }
 @media (max-width: 860px) {
-  :root:lang(zh) h1 { font-size: clamp(2.1rem, 10.5vw, 4rem); } :root:lang(zh) h2:not(.huge, .pieces-text h2) { font-size: clamp(2rem, 8.6vw, 3rem); } :root:lang(zh) .pieces-text h2 { font-size: min(1.75rem, 6.3vw); }
+  :root:lang(zh) h1 { font-size: clamp(2.1rem, 10.5vw, 4rem); } :root:lang(zh) h2:not(.huge) { font-size: clamp(2rem, 8.6vw, 3rem); }
   :root:lang(zh) .hero h1 { font-size: clamp(1.7rem, 7.9vw, 4rem); } :root:lang(zh) .kn h1 { font-size: 11vw; } :root:lang(zh) .b-words h1 { font-size: 14.5vw; } :root:lang(zh) .fq-top h1 { font-size: 2.35rem; }
 }

@@ -1,8 +1,8 @@
 // A slide rule from 1 to 10,000 copies, a counter with five drums, and the forest in which each tree is one copy.
-import { el } from '../../draw/iso';
-import { paintForest, type Look } from '../../draw/forest';
-import { t, w } from '../../i18n/t';
-import { $, clamp, onScreen, say, still } from '../util';
+import { el } from '../draw/iso';
+import { paintForest, type Look } from '../draw/forest';
+import { t, w } from '../i18n/t';
+import { $, clamp, onScreen, say, still } from './util';
 
 const ranks: [string, number][] = [[w('Sprout'), 1], [w('Tree'), 10], [w('Grove'), 100], [w('Forest'), 1000], [w('Taiga'), 10000]];
 const many = (n: number) => t('{n} copy | {n} copies', { n });

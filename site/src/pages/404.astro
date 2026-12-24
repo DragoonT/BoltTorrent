@@ -18,8 +18,8 @@ const main = ['features', 'from', 'releases', 'help', 'download'].map((id) => sh
 <div class="p-miss">
   <div class="m-words">
     <h1>This part is not in the box.</h1>
-    <p class="lead"><span id="m-asked" hidden>You asked for <code id="m-path"></code>. </span>There is no sheet at this address. <span id="m-near" hidden>The nearest thing is <a href="/">Cover</a>.</span></p>
-    <p class="m-do"><button type="button" class="btn solid" id="m-find">Find it</button><a class="btn" href="/">Back to the cover</a></p>
+    <p class="lead"><span id="m-asked" hidden>You asked for <code id="m-path"></code>. </span>There is no sheet at this address. <span id="m-near" hidden>The nearest thing is <a href="/">Overview</a>.</span></p>
+    <p class="m-do"><button type="button" class="btn solid" id="m-find">Find it</button><a class="btn" href="/">To the first page</a></p>
     <ul class="m-list" aria-label="Parts that are in the box">
       {main.map((s) => <li><a href={s.href}><b>{s.t}</b><span>{s.d}</span></a></li>)}
     </ul>

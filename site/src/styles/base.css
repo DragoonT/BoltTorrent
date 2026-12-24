@@ -238,38 +238,7 @@ code { font: 400 .92em/1.45 ui-monospace, "Cascadia Mono", Consolas, Menlo, mono
 .turning .head { view-transition-name: none; }
 .turning .head nav a[aria-current]::before { view-transition-name: none; }
 
-/* The three downloads: yours first and solid */
-.get2 { display: grid; gap: .5rem; justify-items: stretch; }
-html[data-os="linux"] .get2 [data-for="linux"] { order: -1; }
-html[data-os="linux"] .get2 :is([data-for="windows"], [data-for="mac"]), html:not([data-os="linux"]) .get2 [data-for="linux"] { background: var(--card); color: var(--ink); border-color: var(--line-2); }
-html[data-os="linux"] .get2 :is([data-for="windows"], [data-for="mac"]) small, html:not([data-os="linux"]) .get2 [data-for="linux"] small { color: var(--grey); }
-html[data-os="mac"] .get2 [data-for="mac"], html:not([data-os="mac"], [data-os="linux"]) .get2 [data-for="windows"] { order: -1; }
-html[data-os="mac"] .get2 [data-for="windows"], html:not([data-os="mac"]) .get2 [data-for="mac"] { background: var(--card); color: var(--ink); border-color: var(--line-2); }
-html[data-os="mac"] .get2 [data-for="windows"] small, html:not([data-os="mac"]) .get2 [data-for="mac"] small { color: var(--grey); }
-html .get2 .btn.solid:hover, html .get2 .btn.solid:hover small { background: var(--lemon) !important; color: var(--on-lemon) !important; border-color: var(--lemon) !important; }
-.get-more { display: flex; flex-wrap: wrap; gap: .25rem 1.25rem; margin-top: .75rem; font-size: 1rem; }
-
 /* A trophy: its still, and the moving one over it once it has been pointed at */
 .film { position: relative; display: block; aspect-ratio: 1; }
 .film img, .film .moving { position: absolute; inset: 0; width: 100%; height: 100%; }
 .film.live img { visibility: hidden; }
-
-/* The files of a release: four tiles in a row, yours in ink */
-.files { gap: .625rem 0; }
-.files li { grid-column: span 2; display: grid; padding-right: .625rem; }
-.files li:nth-child(4n) { padding-right: 0; }
-.files a { display: flex; flex-direction: column; min-height: 15rem; padding: 1rem 1.125rem 1.125rem; border: 1px solid var(--line); border-radius: 1.25rem; background: var(--card); text-decoration: none; transition: background-color .14s, color .14s, border-color .14s, scale .12s ease-out; }
-.files a:focus-visible { border-radius: 1.25rem; }
-.files b { font-weight: 500; font-size: 1.375rem; line-height: 1.2; letter-spacing: -.014em; }
-.files span { font-size: 1.375rem; line-height: 1.2; letter-spacing: -.014em; }
-.files strong { font-weight: 500; font-size: 3.5rem; line-height: 1; letter-spacing: -.04em; margin-top: auto; padding-top: 2rem; }
-.files small { font-size: .9375rem; line-height: 1.35; color: var(--grey); margin-top: .5rem; min-height: 2.7em; transition: color .14s; }
-html[data-os="linux"] .files [data-build="appimage"], html[data-os="mac"] .files [data-build="arm"], html:not([data-os="mac"], [data-os="linux"]) .files [data-build="setup"] { background: var(--solid); border-color: var(--solid); color: var(--on-solid); }
-html[data-os="linux"] .files [data-build="appimage"] small, html[data-os="mac"] .files [data-build="arm"] small, html:not([data-os="mac"], [data-os="linux"]) .files [data-build="setup"] small { color: var(--on-solid-2); }
-html .files a[data-build]:hover, html .files a[data-build]:hover small { background: var(--lemon); border-color: var(--lemon); color: var(--on-lemon); }
-.files a:active { scale: .985; }
-@media (max-width: 860px) {
-  .files a { min-height: 10.5rem; padding: .875rem .9375rem; }
-  .files li:nth-child(even) { padding-right: 0; }
-  .files strong { font-size: 2.5rem; }
-}

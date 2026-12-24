@@ -1,0 +1,9 @@
+---
+// A part of the drawn window: <Crop view="gate" at={[352, 53, 640]} />. at: left, top and width of what is shown, in the window's own pixels
+// (it is 1346 x 844); how much is seen of its height is up to the place it stands in.
+import Window from '../app/Window.astro';
+interface Props { view: string; at: [left: number, top: number, width: number]; alt: string; side?: 'light' | 'dark'; class?: string }
+const { view, at: [x, y, w], alt, side, class: cls } = Astro.props;
+const pc = (v: number, of: number) => `${((v / of) * 100).toFixed(3)}%`;
+---
+<div class:list={['crop', cls]}><div class="crop-in" style={`width:${pc(1345.6, w)};transform:translate(${pc(-x, 1345.6)},${pc(-y, 843.2)})`}><Window view={view} side={side} alt={alt} lazy /></div></div>

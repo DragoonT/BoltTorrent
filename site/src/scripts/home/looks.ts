@@ -1,27 +1,30 @@
-// The window in four looks that meet in one point. The visitor holds the point.
-import { $, $$, Glide, clamp, mover, wake } from '../util';
-const HOME: [number, number] = [0.5642, 0.5621]; // between two tiles of Tablo, and between two rows
+// The window in its two looks, light and dark. The one that is chosen is laid over the last one from the top.
+import { fill } from '../../app/lazy';
+import { $, $$, narrow, onScreen, still } from '../util';
+
+type Side = 'light' | 'dark';
+/** On a phone the window is cut off and its buttons are too small for a finger, so there it is a picture and does not answer */
+export const asPicture = (root: HTMLElement) => { const set = () => $$('.app', root).forEach((a) => { a.inert = narrow.matches; }); narrow.addEventListener('change', set); set(); };
 
 export function looks(root: HTMLElement) {
-  const pane = $('.pane', root), grip = $('.grip', root), tabs = $$<HTMLButtonElement>('[data-to]', root);
-  const x = new Glide(1, 5.5), y = new Glide(1, 5.5);
-  let seen = false;
-  const go = (a: number, b: number) => { seen = true; x.to = a; y.to = b; for (const t of tabs) t.setAttribute('aria-pressed', String(t.dataset.to === `${a},${b}`)); wake(); };
-  for (const b of tabs) b.addEventListener('click', () => { const [a, c] = b.dataset.to!.split(',').map(Number); if (x.to === a && y.to === c) go(...HOME); else go(a, c); });
-  const point = (e: PointerEvent): [number, number] => { const r = pane.getBoundingClientRect(); return [(e.clientX - r.left) / r.width, (e.clientY - r.top) / r.height].map((v) => (v < 0.03 ? 0 : v > 0.97 ? 1 : v)) as [number, number]; };
-  pane.addEventListener('pointerdown', (e) => {
-    if (e.button || (e.pointerType === 'touch' && !grip.contains(e.target as Node))) return; // a finger scrolls the page, and drags only the handle
-    e.preventDefault(); pane.setPointerCapture(e.pointerId); pane.classList.add('held'); grip.focus({ preventScroll: true }); go(...point(e));
-  });
-  pane.addEventListener('pointermove', (e) => { if (!pane.hasPointerCapture(e.pointerId)) return; x.w = y.w = 22; go(...point(e)); });
-  const end = () => { pane.classList.remove('held'); x.w = y.w = 5.5; };
-  pane.addEventListener('pointerup', end); pane.addEventListener('pointercancel', end);
-  grip.addEventListener('keydown', (e) => {
-    const d = ({ ArrowLeft: [-0.05, 0], ArrowRight: [0.05, 0], ArrowUp: [0, -0.05], ArrowDown: [0, 0.05] } as Record<string, number[]>)[e.key];
-    if (d) { e.preventDefault(); go(clamp(x.to + d[0]), clamp(y.to + d[1])); }
-  });
-  // It opens by itself once, when half of the window is on the screen: until then it is the window from the tour above.
-  new IntersectionObserver(([e], o) => { if (e.isIntersecting) { o.disconnect(); if (!seen) go(...HOME); } }, { threshold: 0.5 }).observe(pane);
-  const show = () => { pane.style.setProperty('--x', x.v * 100 + '%'); pane.style.setProperty('--y', y.v * 100 + '%'); };
-  mover((dt) => { const a = x.step(dt), b = y.step(dt); show(); return a || b; }); show();
+  const box = $('.both', root), wins = $$('.win', box), sheet = (): Side => (document.documentElement.dataset.theme === 'night' ? 'dark' : 'light');
+  const chosen = (name: string) => $<HTMLInputElement>(`input[name=${name}]:checked`, root).value;
+  let turn = 0;
+  async function show() {
+    const me = ++turn, next = wins.find((w) => w.dataset.view === chosen('look'))!, old = wins.find((w) => w.classList.contains('on'))!, side = chosen('side') as Side, empty = next.hasAttribute('data-lazy');
+    if (empty) next.dataset.side = side;
+    await fill(next).catch(() => {}); const app = $('.app', next); if (!app || me !== turn) return;
+    app.inert = narrow.matches; if (next === old && (empty || app.dataset.side === side)) return;
+    // light and dark are the same window, so a copy of it stays below for a moment
+    const below = next === old ? (old.cloneNode(true) as HTMLElement) : old;
+    const land = () => { if (below !== old) below.remove(); if (me === turn) wins.forEach((w) => { w.classList.toggle('on', w === next); w.classList.remove('over'); w.inert = w !== next; }); };
+    if (below !== old) { below.setAttribute('aria-hidden', 'true'); below.inert = true; next.before(below); }
+    app.dataset.side = side; next.classList.add('on', 'over');
+    if (!still.matches) await next.animate({ clipPath: ['inset(0 0 100% 0)', 'inset(0)'] }, { duration: 260, easing: 'cubic-bezier(.3,0,.1,1)' }).finished.catch(() => {});
+    land();
+  }
+  const follow = () => { $<HTMLInputElement>(`input[name=side][value=${sheet()}]`, root).checked = true; if (!wins[0].hasAttribute('data-lazy')) void show(); };
+  $$('fieldset', root).forEach((f) => f.addEventListener('change', () => void show()));
+  addEventListener('side', follow); follow(); asPicture(box);
+  const near = onScreen(box, (on) => { if (on) { near.disconnect(); void show(); } }, '80% 0px');
 }

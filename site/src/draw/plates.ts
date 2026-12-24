@@ -1,5 +1,5 @@
-// The parts of the program as plates of one size, each drawn with its upper side at the level 0. The bolt goes through all of them.
-import { box, bar, body, cells, COLS, ROWS, dice, draw, el, line, poly, some, tile, type P3 } from './iso';
+// The parts of the program as plates of one size, each drawn with its upper side at the level 0. The bolt goes through all of them: the page 404 has lost one.
+import { box, bar, body, dice, draw, el, line, poly, tile, type P3 } from './iso';
 
 /** The proportions of the window's picture, 1682 by 1054, so that the picture can lie on the first plate. */
 export const W = 360, D = (360 * 1054) / 1682, T = 8;
@@ -15,16 +15,6 @@ export function keysPlate(g: Element) {
   for (let r = rows - 1; r >= 0; r--) { // the far row first
     const b = b0 + r * u, keys: [number, number][] = r === 0 ? [[0, 1.5], [1.5, 1], [2.5, 1.25], [3.75, 4.5], [8.25, 1.25], [9.5, 1], [10.5, 1.5]] : r === 1 ? [[0, 2.25], ...Array.from({ length: 7 }, (_, i) => [2.25 + i, 1] as [number, number]), [9.25, 2.75]] : Array.from({ length: 12 }, (_, i) => [i, 1] as [number, number]);
     keys.forEach(([x, w], i) => draw(g, box(a0 + x * u + gap / 2, b + gap / 2, 0, a0 + (x + w) * u - gap / 2, b + u - gap / 2, 9), lit.has(`${r}-${i}`) ? 'lemon' : ''));
-  }
-}
-export function piecesPlate(g: Element, share = 219 / 333, seed = 7) {
-  plate(g); slot(g);
-  const s = 14.2, a0 = (W - s * COLS) / 2, b1 = D - (D - s * ROWS) / 2, q = 1.2, h = 8, have = some(share, seed);
-  const spot = (i: number) => { const [x, y] = cells[i]; return [a0 + x * s + q, b1 - (y + 1) * s + q, a0 + (x + 1) * s - q, b1 - y * s - q]; };
-  el('path', { class: 'sock', d: cells.map((_, i) => i).filter((i) => !have.has(i)).map((i) => { const [a, b, a1, bb] = spot(i); return poly(tile(a, b, a1, bb)); }).join('') }, g);
-  for (const i of [...have].sort((p, r) => cells[p][1] - cells[r][1] || cells[p][0] - cells[r][0])) {
-    const s3 = box(...([spot(i)[0], spot(i)[1], 0, spot(i)[2], spot(i)[3], h] as [number, number, number, number, number, number]));
-    el('path', { class: 'p-right', d: s3.right }, g); el('path', { class: 'p-left', d: s3.left }, g); el('path', { class: 'p-top', d: s3.top }, g);
   }
 }
 export function switchPlate(g: Element) {
@@ -62,4 +52,3 @@ export function forestPlate(g: Element) {
   }
   for (const [a, b, h] of spots.sort((p, q) => q[1] - q[0] - (p[1] - p[0]))) tree(g, a, b, h);
 }
-export const plates = [null, plate, keysPlate, piecesPlate, switchPlate, forestPlate] as const;

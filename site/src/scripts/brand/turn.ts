@@ -11,7 +11,7 @@ const left = a - lean * (m2 - top), right = a + w - lean * (m1 - top), tip = lef
 const say = {
   front: () => t('This is the logo. It is flat. The depth is something this page adds, so that you can walk round it.'),
   above: () => t('From above it is a bolt like any other. The lightning hides under the head.'),
-  solid: () => t('The same view as in every other drawing here. This is how it stands on the cover.'),
+  solid: () => t('The same view as in every other drawing here.'),
   behind: () => t('From behind it is the wrong way round. Nobody else will ever look at it from here.'),
   below: () => t('The underside. It is as tidy as the rest.'),
   side: () => t('Edge on, 20 thick. The logo itself has no edge.'),
@@ -128,7 +128,7 @@ export function turn(root: HTMLElement) {
   });
 
   layout();
-  // it arrives as it stands on the cover, and turns to face you
+  // it arrives as it stands in the other drawings, and turns to face you
   if (!still.matches && scrollY < 40) { yaw.jump(ISO[0]); pitch.jump(ISO[1]); pose(); let live = true; const t = setTimeout(() => { const s = run(950, (q) => { yaw.jump(ISO[0] * (1 - q)); pitch.jump(ISO[1] * (1 - q)); pose(); }); stop = () => { live = false; s(); }; }, 450); stop = () => { if (live) clearTimeout(t); }; }
   pose();
   const again = () => { layout(); pose(); };

@@ -6,7 +6,7 @@ const path = Astro.url.pathname;
 ---
 <header class="head">
   <div class="head-in">
-    <a class="head-logo" href="/" aria-label="BoltTorrent, the cover" aria-current={path === '/' ? 'page' : undefined}><Wordmark /></a>
+    <a class="head-logo" href="/" aria-label="BoltTorrent, the first page" aria-current={path === '/' ? 'page' : undefined}><Wordmark /></a>
     <nav aria-label="Main">
       {sheets.filter((s) => s.nav).map((s) => <a href={s.href} aria-current={path === s.href ? 'page' : undefined}>{s.t}</a>)}
     </nav>

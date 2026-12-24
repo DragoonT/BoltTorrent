@@ -5,8 +5,12 @@ It joins two of the styles the owner chose from: the quiet one (warm paper, the 
 and the manual (the program taken apart in isometric line drawings, toys that work). And it is as round as the program itself:
 the same tiles, the same paper, the same corners, so that the site and the window look like one thing.
 
-**What people should remember.** On the cover the program stands taken apart. You scroll, the plates close, the bolt of the logo
-drops through them, the whole thing turns to face you and is the window, and the head of the bolt lands on the first part that comes out of it.
+**The first page is plain.** It is for somebody who has never heard of the program, so it is built like the page of any good app: what it is in
+one line, one button, the window as it looks, six things it does with a picture each, the way over from qBittorrent, facts, answers, the files.
+No metaphor, nothing to decode, no scene that plays while you scroll. The cover that stood here before, the program taken apart, told neither what the
+program is nor what it looks like. The manual and its toys begin on the pages behind it.
+
+**What people should remember.** The window, dark on lemon: the same picture as in the README and in its films.
 
 ## Colours: three
 
@@ -65,16 +69,20 @@ no label above a heading, no decorative numbers, no gradients, no glass. Two sha
 
 ## The window
 
-The pages show no screenshot of the window. `src/app` draws it in HTML and CSS from the program's own numbers, twenty-one views of it:
+The pages show no screenshot of the window. `src/app` draws it in HTML and CSS from the program's own numbers, twenty-two views of it:
 `<Window view="files" alt="…" lazy />`. It is sharp at any size, turns with the sheet, takes an accent (`/brand/`) and, where it is `live`, answers.
 Its rules are in [src/app/README.md](src/app/README.md). The pictures inside the stories on `/releases/`, and the covers and the installer
 on `/brand/`, are what was published and stay as they are.
+
+On the first page the whole window stands on `.stage`, a lemon ground, and answers. A card there shows a part of it: `<Crop view="gate" at={[353, 290, 638]} alt="…" />`, left, top and width
+in the window's own pixels. A crop begins at an edge that the window really has (a dialog, a panel) and is cut off by the edge of the card. It shows one thing, large enough to be read,
+in the words of somebody who has just installed the program: no VPN, no Air.
 
 ## Drawings
 
 `src/draw/iso.ts`: isometric, light from above. An edge with one visible face is thick, an edge between two faces is thin; joins are round.
 `box`, `bar`, `body`, `prism` give faces, `draw(parent, shape, 'lemon' | 'dark' | '')` puts them in and redraws them in place. `at()` moves a group.
-`src/draw/bolt.ts` is the bolt of the logo as a solid, `plates.ts` the five plates of the cover and a `tree`, `forest.ts` the forest on a canvas.
+`src/draw/bolt.ts` is the bolt of the logo as a solid, `plates.ts` the plates of the page 404 and a `tree`, `forest.ts` the forest of `/awards/` on a canvas.
 Painter's order: far things first (larger b, smaller a), low things first.
 The logo itself is never redrawn: `src/data/letters.ts` and `public/favicon.svg` come from `tools/brand/make.py`.
 
@@ -87,7 +95,7 @@ The visitor has the marker too (`M`): what they mark is kept in their browser, f
 ## A part of the window
 
 The marker is for words. A place in the drawn window is never painted over: the part itself comes out of the window (`src/app/part.ts`), as a plate with an ink line around it
-and a lemon edge below, like the plates of the cover. A small part grows, the rest of the window goes quiet under a veil of its own ground. It works the same by day, at night and in Classic.
+and a lemon edge below. A small part grows, the rest of the window goes quiet under a veil of its own ground. It works the same by day, at night and in Classic.
 A part is named by a CSS selector inside the window (`part:` in `src/data/*`), never by pixels: so it is right in every language and after every change of the window, and it takes the shape and
 the corners of the real element. `lift` takes parts out, `drop` puts them back, `show` draws the window first, `showSeen` waits until it is scrolled to, `find` and `boxOf` tell where a part is.
 The window must not be turned while it is measured. What lies further down in a panel is rolled into sight first.
@@ -112,8 +120,8 @@ What a motion says is the same on every page. `src/styles/motion.css` holds what
 - **Another sheet.** It comes in from the side on which it lies in the head, and the marker of the head runs to it. A link that is pointed at is drawn ahead, so nothing is waited for.
   Read whatever the visitor may have changed meanwhile (day or night, the marks) once more on `prerenderingchange`: `late` in `core.ts`.
 
-The openings: the cover is taken apart, the rails of the swarm run in, the piles of the releases grow. Before the scripts come a picture is
-whole (the window, the keyboard, the bolt) or its place is empty and of the right size (the cover, the swarm); never a half of it. An opening starts from what stands there. Motion that a script starts must hold when it is pressed ten times in a second.
+The openings: the marker runs through one word of the first page, the rails of the swarm run in, the piles of the releases grow. Before the scripts come a picture is
+whole (the window, the keyboard, the bolt) or its place is empty and of the right size (the swarm); never a half of it. An opening starts from what stands there. Motion that a script starts must hold when it is pressed ten times in a second.
 
 ## Words
 

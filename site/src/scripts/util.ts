@@ -3,7 +3,6 @@ import { num } from '../i18n/t';
 export const $ = <T extends Element = HTMLElement>(s: string, root: ParentNode = document) => root.querySelector<T>(s)!;
 export const $$ = <T extends Element = HTMLElement>(s: string, root: ParentNode = document) => [...root.querySelectorAll<T>(s)];
 export const clamp = (v: number, lo = 0, hi = 1) => Math.min(hi, Math.max(lo, v));
-export const ease = (t: number) => t * t * (3 - 2 * t);
 export const still = matchMedia('(prefers-reduced-motion: reduce)');
 export const narrow = matchMedia('(max-width: 860px)');
 export const onMac = /Mac|iPhone|iPad/.test(navigator.userAgent);

@@ -1,9 +1,10 @@
 ---
-// The three downloads. The visitor's own system comes first: the head script has written it on <html>.
+// The download for the visitor's own system, one button. The head script has written the system on <html>; the other two are not shown, and wait below at #get.
 import { builds } from '../data/site';
+import { signs } from '../data/systems';
 const three = [builds.setup, builds.arm, builds.appimage];
 ---
-<div class="get2">
-  {three.map((b) => <a class="btn solid" data-for={b.os} href={b.href}><span>Download for {b.label}</span><small>{b.mb}</small></a>)}
+<div class="get">
+  {three.map((b) => <a class="btn solid big" data-for={b.os} href={b.href}><svg viewBox="0 0 24 24" aria-hidden="true"><path d={signs[b.os]} /></svg><span>Download for {b.label}</span><small>{b.mb}</small></a>)}
+  <a class="btn big" href="#get">Other systems</a>
 </div>
-<p class="get-more"><a href={builds.portable.href}>Portable .zip</a><a href={builds.intel.href}>Mac with Intel</a><a href={builds.deb.href}>.deb</a><a href={builds.rpm.href}>.rpm</a><a href="/download/">All files</a></p>

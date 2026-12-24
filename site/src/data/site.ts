@@ -44,7 +44,7 @@ export const builds = {
 /** The sheets of the manual, in the order of the index at the foot of each page. nav: it stands in the head too. */
 export type Sheet = { id: string; href: string; t: string; d: string; nav?: boolean };
 export const sheets: Sheet[] = [
-  { id: 'home', href: '/', t: 'Cover', d: 'The program, taken apart' },
+  { id: 'home', href: '/', t: 'Overview', d: 'What it is and what it looks like' },
   { id: 'features', href: '/features/', t: 'Features', d: 'Everything it does, line by line', nav: true },
   { id: 'how', href: '/how-it-works/', t: 'How it works', d: 'A swarm you can take the seed out of', nav: true },
   { id: 'vpn', href: '/vpn/', t: 'VPN seeding', d: 'Through the adapter or not at all', nav: true },

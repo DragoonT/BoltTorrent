@@ -54,11 +54,11 @@
 .langs [open] .langs-list, .langs-hint:not([hidden]) { animation: menu .16s var(--snap); }
 
 /* The plus of a fold: its upright goes when it opens */
-:is(.fq-says, .rel-groups) summary::after {
+:is(.fq-says, .rel-groups, .asked-list) summary::after {
   content: ""; flex: none; align-self: center; width: .75rem; height: .75rem; transition: background-size .24s var(--snap);
   background: linear-gradient(currentColor, currentColor) center / 100% 1.5px no-repeat, linear-gradient(currentColor, currentColor) center / 1.5px 100% no-repeat;
 }
-:is(.fq-says, .rel-groups) [open] > summary::after { background-size: 100% 1.5px, 1.5px 0; }
+:is(.fq-says, .rel-groups, .asked-list) [open] > summary::after { background-size: 100% 1.5px, 1.5px 0; }
 
 /* A fold opens to its height. --fold: 0s opens it at once (util.ts, unfold) */
 @supports (interpolate-size: allow-keywords) {

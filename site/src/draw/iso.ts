@@ -7,10 +7,6 @@ export interface Cam { a: V2; b: V2; z: V2 }
 
 const C = Math.cos(Math.PI / 6), S = 0.5;
 export const ISO: Cam = { a: [C, S], b: [C, -S], z: [0, -1] };
-/** Straight from above: a to the right, b up, no height. */
-export const TOP: Cam = { a: [1, 0], b: [0, -1], z: [0, 0] };
-const mix2 = (p: V2, q: V2, t: number): V2 => [p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t];
-export const between = (p: Cam, q: Cam, t: number): Cam => ({ a: mix2(p.a, q.a, t), b: mix2(p.b, q.b, t), z: mix2(p.z, q.z, t) });
 
 export const proj = ([a, b, z]: P3, c: Cam = ISO): V2 => [a * c.a[0] + b * c.b[0] + z * c.z[0], a * c.a[1] + b * c.b[1] + z * c.z[1]];
 /** The way to the eye. */
@@ -120,17 +116,4 @@ export function prism(ring: V2[], b0: number, b1: number, cam: Cam = ISO): { cls
 /** The same random numbers on every visit: a drawing must not change between two looks. */
 export function dice(seed: number) {
   return () => { seed = (seed + 0x6d2b79f5) | 0; let t = Math.imul(seed ^ (seed >>> 15), 1 | seed); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
-}
-
-/** The file of every drawing: 333 pieces, 24 by 14 less the last three, because a file ends where it ends. */
-export const COLS = 24, ROWS = 14, PIECES = 333;
-export const cells: V2[] = Array.from({ length: PIECES }, (_, i) => [i % COLS, Math.floor(i / COLS)]);
-/** A set with this share of the pieces, in runs, like the map of pieces in the program's window. */
-export function some(share: number, seed: number): Set<number> {
-  const r = dice(seed), want = Math.round(cells.length * share), have = new Set<number>();
-  let on = r() < share;
-  for (let i = 0; i < cells.length;) { const n = 1 + Math.floor(r() * (on ? 9 * share + 1 : 7 * (1 - share) + 1)); for (let k = 0; k < n && i < cells.length; k++, i++) if (on) have.add(i); on = !on; }
-  while (have.size > want) have.delete([...have][Math.floor(r() * have.size)]);
-  while (have.size < want) have.add(Math.floor(r() * cells.length));
-  return have;
 }

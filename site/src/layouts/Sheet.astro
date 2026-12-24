@@ -13,7 +13,7 @@ const { title, description = site.description, noindex = false } = Astro.props;
 const fullTitle = title ? `${title} | ${site.name}` : site.title;
 // the page knows its language, but its words are English until the middleware has turned them
 const lang = (Astro.currentLocale ?? 'en') as Lang, path = Astro.url.pathname;
-const order = sheets.map((s) => s.href.split('/')[1]).filter(Boolean); // the cover is before them all
+const order = sheets.map((s) => s.href.split('/')[1]).filter(Boolean); // the first page is before them all
 const canonical = new URL(inLang(path, lang), Astro.site).href;
 const image = new URL('/og.png', Astro.site).href;
 const jsonLd = {
@@ -44,7 +44,7 @@ const jsonLd = {
     <meta property="og:image" content={image} />
     <meta property="og:image:width" content="1200" />
     <meta property="og:image:height" content="630" />
-    <meta property="og:image:alt" content="BoltTorrent taken apart: the window, the keys, the pieces, the switch and the forest, and the lemon bolt above them" />
+    <meta property="og:image:alt" content="A fast torrent client for Windows, Mac and Linux, and its window beside the words: the download speed with a graph, the queue and a list of eight torrents" />
     <meta name="twitter:card" content="summary_large_image" />
     {first(lang).map((f) => <link rel="preload" href={`/fonts/${f}.woff2`} as="font" type="font/woff2" crossorigin />)}
     <style is:inline set:html={faces[lang]} />
