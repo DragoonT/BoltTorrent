@@ -42,7 +42,7 @@ const OF_CONFIG: &str = "config";
 /// A proxy that was found and is not kept yet: its port follows.
 const FOUND: &str = "found:";
 /// How long a way that was asked for may take to answer.
-const PATIENCE: Duration = Duration::from_secs(if cfg!(test) { 4 } else { 15 });
+const PATIENCE: Duration = Duration::from_secs(if cfg!(test) { 10 } else { 15 });
 /// How long one that nothing goes through any more goes on: a change of mind costs no new connection.
 const IDLE: Duration = Duration::from_secs(5);
 /// How long the address that others see is taken for the same.

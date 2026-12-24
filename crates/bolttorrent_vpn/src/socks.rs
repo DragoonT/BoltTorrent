@@ -103,10 +103,12 @@ impl Address {
             let mut s = TcpStream::connect((self.host.as_str(), self.port)).await.context("The proxy is not there")?;
             let _ = s.set_nodelay(true);
             let hello: &[u8] = if self.login.is_some() { &[5, 2, 0, 2] } else { &[5, 1, 0] };
-            s.write_all(hello).await?;
+            // Another program can say something else, or hang up at once.
+            const ANOTHER: &str = "What answers there is no SOCKS5 proxy";
+            s.write_all(hello).await.context(ANOTHER)?;
             let mut answer = [0; 2];
-            s.read_exact(&mut answer).await?;
-            ensure!(answer[0] == 5, "What answers there is no SOCKS5 proxy");
+            s.read_exact(&mut answer).await.context(ANOTHER)?;
+            ensure!(answer[0] == 5, ANOTHER);
             match (answer[1], &self.login) {
                 (0, _) => {}
                 (2, Some((name, word))) => {
