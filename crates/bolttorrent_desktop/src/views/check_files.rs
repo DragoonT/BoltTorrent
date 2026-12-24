@@ -353,7 +353,7 @@ pub(crate) fn cut_words(done: &CutFiles) -> (String, ToastTone) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::i18n::{Lang, TEST_LOCK, set_lang};
+    use crate::i18n::{Lang, own_lang, set_lang};
 
     fn found(length: u64, good: u64, on_disk: Option<u64>) -> FileFound {
         FileFound { length, good, on_disk, ..Default::default() }
@@ -373,7 +373,7 @@ mod tests {
     /// damage, and an error's colour is kept for what is wrong.
     #[test]
     fn each_result_has_its_own_words() {
-        let _g = TEST_LOCK.lock();
+        let _g = own_lang();
         let whole = found(100 * MB, 100 * MB, Some(100 * MB));
         let longer = found(100 * MB, 100 * MB, Some(100 * MB + 4_823_449));
         let unsure = FileFound {

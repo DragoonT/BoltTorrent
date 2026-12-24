@@ -325,7 +325,7 @@ mod tests {
 
     #[test]
     fn rows_gather_under_their_group_and_keep_their_order() {
-        let _g = crate::i18n::TEST_LOCK.lock();
+        let _g = crate::i18n::own_lang();
         crate::i18n::set_lang(crate::i18n::Lang::En);
         let of = |name: &str, cat: Option<&str>| {
             let mut t = torrent(name, Kind::Intake, StateName::Seeding);
@@ -378,7 +378,7 @@ mod tests {
 
     #[test]
     fn days_are_counted_by_the_calendar() {
-        let _g = crate::i18n::TEST_LOCK.lock();
+        let _g = crate::i18n::own_lang();
         crate::i18n::set_lang(crate::i18n::Lang::En);
         let now = 1_800_000_000;
         let mut t = torrent("a", Kind::Intake, StateName::Seeding);

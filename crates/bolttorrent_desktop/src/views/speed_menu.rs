@@ -375,11 +375,11 @@ impl SpeedMenu {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::i18n::{Lang, TEST_LOCK, set_lang};
+    use crate::i18n::{Lang, own_lang, set_lang};
 
     #[test]
     fn a_whole_limit_has_no_tenths() {
-        let _g = TEST_LOCK.lock();
+        let _g = own_lang();
         set_lang(Lang::Ru);
         let said = |k| kib(k).replace('\u{a0}', " ");
         assert_eq!(said(20 * 1024), "20 МБ/с");
@@ -395,7 +395,7 @@ mod tests {
 
     #[test]
     fn a_speed_is_read_as_people_write_it() {
-        let _g = TEST_LOCK.lock();
+        let _g = own_lang();
         for lang in [Lang::En, Lang::Ru] {
             set_lang(lang);
             for (text, want) in [
@@ -434,7 +434,7 @@ mod tests {
 
     #[test]
     fn a_limit_of_ones_own_stands_among_the_steps() {
-        let _g = TEST_LOCK.lock();
+        let _g = own_lang();
         set_lang(Lang::En);
         let list = SpeedLists::default().up;
         let on = |now| {

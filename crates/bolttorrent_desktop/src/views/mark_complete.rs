@@ -303,7 +303,7 @@ fn file_problem(f: &CompleteFile) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::i18n::{Lang, TEST_LOCK, set_lang};
+    use crate::i18n::{Lang, own_lang, set_lang};
 
     fn file(path: &str, expected: u64, found: Option<u64>) -> CompleteFile {
         CompleteFile {
@@ -334,7 +334,7 @@ mod tests {
     /// number of bytes; one that is there and short a check by itself; one that is not there none.
     #[test]
     fn what_stops_it_can_be_checked_from_the_same_question() {
-        let _g = TEST_LOCK.lock();
+        let _g = own_lang();
         let of = |files| report("Set", files, &["refused"]);
         let long = file("Show/e1.mkv", 1 << 30, Some((1 << 30) + 4_823_449));
         set_lang(Lang::Ru);
@@ -360,7 +360,7 @@ mod tests {
     /// asked then.
     #[test]
     fn the_question_and_the_refusal_say_what_matters() {
-        let _g = TEST_LOCK.lock();
+        let _g = own_lang();
         let go: ToastRun = Rc::new(|_, _| {});
         let fine = report("Film", vec![file("a.mkv", 2048, Some(2048))], &[]);
         set_lang(Lang::En);

@@ -254,7 +254,7 @@ mod ui {
 
 #[test]
 fn a_running_search_says_whom_it_waits_for() {
-    let _g = crate::i18n::TEST_LOCK.lock();
+    let _g = crate::i18n::own_lang();
     crate::i18n::set_lang(crate::i18n::Lang::En);
     let w = |names: &[&str], asked| {
         waiting_text(&names.iter().map(|n| (*n).to_owned()).collect::<Vec<_>>(), asked)

@@ -247,7 +247,7 @@ mod tests {
 
     #[test]
     fn the_folder_line_says_where_and_how_much_room() {
-        let _lang = crate::i18n::TEST_LOCK.lock();
+        let _lang = crate::i18n::own_lang();
         crate::i18n::set_lang(Lang::Ru);
         let (a, b, c) = folder_text("D:\\Downloads", Some(412 * (1 << 30)));
         assert_eq!((a.as_str(), b.as_str()), ("Качаем в", "D:\\Downloads"));

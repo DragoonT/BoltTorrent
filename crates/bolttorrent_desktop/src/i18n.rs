@@ -204,9 +204,23 @@ pub mod said {
     }
 }
 
-/// Tests that switch the language hold this lock (with `--test-threads=1` they share a thread).
+/// What a test that switches the language holds: the language is its own thread's (`set_lang`), so nobody waits for
+/// it, and at the end it is English again for whoever has the thread next (`--test-threads=1`).
 #[cfg(test)]
-pub static TEST_LOCK: parking_lot::Mutex<()> = parking_lot::Mutex::new(());
+#[must_use]
+pub struct OwnLang(());
+
+#[cfg(test)]
+pub fn own_lang() -> OwnLang {
+    OwnLang(())
+}
+
+#[cfg(test)]
+impl Drop for OwnLang {
+    fn drop(&mut self) {
+        bolttorrent_lang::set_lang_here(None);
+    }
+}
 
 #[cfg(test)]
 mod tests {
@@ -217,7 +231,7 @@ mod tests {
 
     #[test]
     fn english_has_one_and_many() {
-        let _g = TEST_LOCK.lock();
+        let _g = own_lang();
         set_lang(Lang::En);
         assert_eq!(count(0, PEER_EN, PEER_RU), "0 peers");
         assert_eq!(count(1, PEER_EN, PEER_RU), "1 peer");
@@ -228,7 +242,7 @@ mod tests {
 
     #[test]
     fn russian_has_one_few_and_many() {
-        let _g = TEST_LOCK.lock();
+        let _g = own_lang();
         set_lang(Lang::Ru);
         let cases = [
             (0, "пиров"),

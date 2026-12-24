@@ -351,7 +351,7 @@ mod tests {
 
     #[test]
     fn the_lines_say_real_numbers_or_a_dash() {
-        let _g = crate::i18n::TEST_LOCK.lock();
+        let _g = crate::i18n::own_lang();
         crate::i18n::set_lang(Lang::En);
         let s = sample();
         let l = lines(&s);
@@ -429,7 +429,7 @@ mod tests {
 
     #[test]
     fn each_sessions_dht_has_its_own_group() {
-        let _g = crate::i18n::TEST_LOCK.lock();
+        let _g = crate::i18n::own_lang();
         crate::i18n::set_lang(Lang::En);
         let part = DhtPart {
             nodes_v4: 248,

@@ -68,7 +68,7 @@ fn dead(t: &mut Torrent, host: &str, error: bool) {
 
 #[test]
 fn the_verdict_names_the_worst_thing() {
-    let _g = crate::i18n::TEST_LOCK.lock();
+    let _g = crate::i18n::own_lang();
     crate::i18n::set_lang(Lang::Ru);
     let of = |s: &Snapshot| {
         let v = health(s, &[]).verdict;
@@ -204,7 +204,7 @@ fn long_silence_after_visitors_is_amber() {
 
 #[test]
 fn losses_pair_with_returns_and_say_what_is_not_known() {
-    let _g = crate::i18n::TEST_LOCK.lock();
+    let _g = crate::i18n::own_lang();
     crate::i18n::set_lang(Lang::Ru);
     let s = snap();
     use EventKind::*;
@@ -256,7 +256,7 @@ fn a_dead_tracker_is_told_once() {
 
 #[test]
 fn hours_without_data_are_not_zeros() {
-    let _g = crate::i18n::TEST_LOCK.lock();
+    let _g = crate::i18n::own_lang();
     crate::i18n::set_lang(Lang::En);
     let mut s = snap();
     s.air_reach.up_since_unix = Some(NOW - 100);

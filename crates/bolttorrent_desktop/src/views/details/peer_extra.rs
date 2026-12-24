@@ -660,7 +660,7 @@ mod tests {
 
     #[test]
     fn the_flags_legend_names_each_flag() {
-        let _g = crate::i18n::TEST_LOCK.lock();
+        let _g = crate::i18n::own_lang();
         crate::i18n::set_lang(Lang::En);
         let l = flags_legend("D U I E H P");
         assert_eq!(l.lines().count(), 6);

@@ -145,7 +145,7 @@ const WISHES: &[(&str, &str)] = &[
 
 #[gpui_kit::test]
 fn the_search_answers_what_people_type(cx: &mut TestAppContext) {
-    let _lang = crate::i18n::TEST_LOCK.lock();
+    let _lang = crate::i18n::own_lang();
     let mut bad = Vec::new();
     for lang in [Lang::Ru, Lang::En] {
         crate::i18n::set_lang(lang);
@@ -189,7 +189,7 @@ fn every_saying_has_its_row(cx: &mut TestAppContext) {
 #[test]
 fn pages_are_found_by_what_they_are_about() {
     use settings::find_pages;
-    let _lang = crate::i18n::TEST_LOCK.lock();
+    let _lang = crate::i18n::own_lang();
     crate::i18n::set_lang(Lang::Ru);
     assert_eq!(find_pages("скорость").first(), Some(&SettingsSection::Speed));
     assert_eq!(find_pages("crjhjcnm").first(), Some(&SettingsSection::Speed));

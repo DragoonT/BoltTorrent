@@ -1486,7 +1486,7 @@ mod tests {
 
     #[test]
     fn the_state_speaks_only_when_it_adds_something() {
-        let _g = crate::i18n::TEST_LOCK.lock();
+        let _g = crate::i18n::own_lang();
         crate::i18n::set_lang(Lang::En);
         let of = |state| torrent("t", Kind::Intake, state);
         assert_eq!(words(&of(StateName::Seeding), None), None);
@@ -1512,7 +1512,7 @@ mod tests {
 
     #[test]
     fn an_amount_splits_into_a_figure_and_its_unit() {
-        let _g = crate::i18n::TEST_LOCK.lock();
+        let _g = crate::i18n::own_lang();
         crate::i18n::set_lang(Lang::Ru);
         assert_eq!(split(Column::Size, 3 << 29), ("1,5".into(), "ГБ".into()));
         assert_eq!(split(Column::Up, 1 << 20), ("1,0".into(), "МБ/с".into()));

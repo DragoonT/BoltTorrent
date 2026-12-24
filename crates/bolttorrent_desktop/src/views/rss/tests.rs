@@ -16,7 +16,7 @@ fn rule(name: &str, must: &str, not: &str) -> RssRule {
 
 #[test]
 fn regex_patterns_are_checked_only_between_slashes() {
-    let _g = crate::i18n::TEST_LOCK.lock();
+    let _g = crate::i18n::own_lang();
     crate::i18n::set_lang(Lang::En);
     assert_eq!(pattern_error("fedora workstation"), None);
     assert_eq!(pattern_error("/fedora \\d+/"), None);
@@ -28,7 +28,7 @@ fn regex_patterns_are_checked_only_between_slashes() {
 
 #[test]
 fn why_a_source_did_not_answer_is_short_and_in_the_readers_words() {
-    let _g = crate::i18n::TEST_LOCK.lock();
+    let _g = crate::i18n::own_lang();
     crate::i18n::set_lang(Lang::Ru);
     assert_eq!(source_error("could not connect to the server (error sending request)"), "нет связи с сервером");
     for e in [
@@ -48,7 +48,7 @@ fn why_a_source_did_not_answer_is_short_and_in_the_readers_words() {
 
 #[test]
 fn a_rule_without_feeds_says_so() {
-    let _g = crate::i18n::TEST_LOCK.lock();
+    let _g = crate::i18n::own_lang();
     crate::i18n::set_lang(Lang::En);
     let feeds = [feed("a", "")];
     let mut r = rule("R", "", "");
@@ -205,7 +205,7 @@ fn the_feed_list_is_a_tree() {
 
 #[test]
 fn clone_and_episode_checks() {
-    let _g = crate::i18n::TEST_LOCK.lock();
+    let _g = crate::i18n::own_lang();
     crate::i18n::set_lang(Lang::En);
     let mut a = rule("Show", "show", "");
     a.previously_matched = vec!["1x1".into()];

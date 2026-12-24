@@ -158,7 +158,7 @@ fn a_seeding_limit_changed_leaves_the_others_as_they_were() {
 /// Issue #67: the action at the limits, "as in the category" too, and what that comes to is said.
 #[test]
 fn the_action_at_the_limit_is_given_to_all_and_the_rest_stays() {
-    let _g = crate::i18n::TEST_LOCK.lock();
+    let _g = crate::i18n::own_lang();
     crate::i18n::set_lang(crate::i18n::Lang::En);
     let mut a = torrent("a", Kind::Intake, StateName::Done);
     a.share = SeedLimits {

@@ -54,7 +54,7 @@ impl Render for Harness {
 pub struct Ui {
     pub window: AnyWindowHandle,
     pub h: Entity<Harness>,
-    _lang: parking_lot::MutexGuard<'static, ()>,
+    _lang: crate::i18n::OwnLang,
 }
 
 impl Ui {
@@ -119,7 +119,7 @@ impl Ui {
 
 /// The demo engine standing still, the window 1200×820, English.
 pub fn open(cx: &mut TestAppContext) -> Ui {
-    let lang = crate::i18n::TEST_LOCK.lock();
+    let lang = crate::i18n::own_lang();
     crate::i18n::set_lang(crate::i18n::Lang::En);
     cx.update(|cx| {
         gpui_kit::init(cx);

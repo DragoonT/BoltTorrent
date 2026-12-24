@@ -428,7 +428,7 @@ fn delete(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::i18n::{Lang, TEST_LOCK, set_lang};
+    use crate::i18n::{Lang, own_lang, set_lang};
 
     /// What stands here for the Recycle Bin.
     fn bin(text: &str) -> String {
@@ -442,7 +442,7 @@ mod tests {
 
     #[test]
     fn the_question_says_what_goes_and_what_stays() {
-        let _lock = TEST_LOCK.lock();
+        let _lock = own_lang();
         let one = FileDeletion {
             files: vec![2],
             bytes: 3 << 30,
@@ -495,7 +495,7 @@ mod tests {
 
     #[test]
     fn what_stayed_is_told_with_its_reason() {
-        let _lock = TEST_LOCK.lock();
+        let _lock = own_lang();
         set_lang(Lang::En);
         let done = |deleted, kept: &[&str]| DeletedFiles {
             deleted,

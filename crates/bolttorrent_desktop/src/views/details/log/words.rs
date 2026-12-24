@@ -167,7 +167,7 @@ mod tests {
     use super::*;
     use crate::{
         api::JournalWire,
-        i18n::{Lang, TEST_LOCK, set_lang},
+        i18n::{Lang, own_lang, set_lang},
     };
 
     /// One of every kind, with both of its shapes where it has two.
@@ -209,7 +209,7 @@ mod tests {
 
     #[test]
     fn every_event_has_words_in_both_languages() {
-        let _g = TEST_LOCK.lock();
+        let _g = own_lang();
         let say = |lang| {
             set_lang(lang);
             every()
@@ -238,7 +238,7 @@ mod tests {
 
     #[test]
     fn the_engines_events_read_as_in_the_other_journal() {
-        let _g = TEST_LOCK.lock();
+        let _g = own_lang();
         set_lang(Lang::Ru);
         let kind = bolttorrent_core::EventKind::Upload;
         let spell = "bytes=1048576;secs=600;peers=2".to_owned();

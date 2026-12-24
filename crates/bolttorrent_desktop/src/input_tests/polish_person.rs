@@ -33,7 +33,7 @@ const SAID_FULLY: &[(&str, &str)] = &[
 
 #[gpui_kit::test]
 fn a_word_too_many_does_not_empty_the_search(cx: &mut TestAppContext) {
-    let _lang = crate::i18n::TEST_LOCK.lock();
+    let _lang = crate::i18n::own_lang();
     let mut bad = Vec::new();
     for lang in [Lang::Ru, Lang::En] {
         crate::i18n::set_lang(lang);
@@ -55,7 +55,7 @@ fn a_word_too_many_does_not_empty_the_search(cx: &mut TestAppContext) {
 /// The palette takes the same questions, and its commands do without the little words.
 #[gpui_kit::test]
 fn the_palette_understands_whole_sentences(cx: &mut TestAppContext) {
-    let _lang = crate::i18n::TEST_LOCK.lock();
+    let _lang = crate::i18n::own_lang();
     crate::i18n::set_lang(Lang::Ru);
     let mut w = plain(cx, Look::Tablo);
     let mut go = |typed: &str| {
@@ -286,7 +286,7 @@ fn classic_warns_that_the_downloads_will_not_fit(cx: &mut TestAppContext) {
 /// The step of the panel is the menu's, and RSS's menu calls it as its page does.
 #[gpui_kit::test]
 fn one_name_for_one_step(cx: &mut TestAppContext) {
-    let _lang = crate::i18n::TEST_LOCK.lock();
+    let _lang = crate::i18n::own_lang();
     for lang in [Lang::En, Lang::Ru] {
         crate::i18n::set_lang(lang);
         let mut w = plain(cx, Look::Tablo);

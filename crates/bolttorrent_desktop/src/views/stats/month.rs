@@ -666,7 +666,7 @@ mod tests {
     use crate::{
         api::DayTotal,
         format::parse_ymd,
-        i18n::{Lang, TEST_LOCK, set_lang},
+        i18n::{Lang, own_lang, set_lang},
     };
     use bolttorrent_core::{BestGiven, DailyArchive, DayHours};
 
@@ -697,7 +697,7 @@ mod tests {
 
     #[test]
     fn a_month_is_told_against_the_one_before() {
-        let _g = TEST_LOCK.lock();
+        let _g = own_lang();
         set_lang(Lang::Ru);
         let archive = DailyArchive::default();
         let days = [
@@ -733,7 +733,7 @@ mod tests {
     /// The month that goes on is held against as many days of the one before, up to this hour.
     #[test]
     fn a_month_still_going_is_compared_as_far() {
-        let _g = TEST_LOCK.lock();
+        let _g = own_lang();
         set_lang(Lang::En);
         let archive = DailyArchive::default();
         let mut days = [
@@ -779,7 +779,7 @@ mod tests {
 
     #[test]
     fn copies_read_as_words() {
-        let _g = TEST_LOCK.lock();
+        let _g = own_lang();
         set_lang(Lang::Ru);
         let said = |n: f64| copies(n).unwrap().replace('\u{a0}', " ");
         assert_eq!(said(1.), "1 полная копия");

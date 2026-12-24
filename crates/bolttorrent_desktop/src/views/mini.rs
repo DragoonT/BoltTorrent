@@ -839,7 +839,7 @@ mod tests {
     /// 3.4 MB/s went out while the window said that nothing was going on.
     #[test]
     fn uploads_are_seen_too() {
-        let _lang = crate::i18n::TEST_LOCK.lock();
+        let _lang = crate::i18n::own_lang();
         let mut film = torrent("film", Kind::Intake, StateName::Seeding);
         (film.finished, film.up_bps) = (true, 50);
         let mut air = torrent("air", Kind::Air, StateName::Seeding);
@@ -878,7 +878,7 @@ mod tests {
 
     #[test]
     fn eta_uses_the_whole_intake_queue_and_needs_download_speed() {
-        let _lang = crate::i18n::TEST_LOCK.lock();
+        let _lang = crate::i18n::own_lang();
         let mut downloading = torrent("running", Kind::Intake, StateName::Downloading);
         downloading.down_bps = 7;
         let mut queued = torrent("queued", Kind::Intake, StateName::Queued);

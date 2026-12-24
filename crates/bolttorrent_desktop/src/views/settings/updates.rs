@@ -364,13 +364,13 @@ mod tests {
     use super::*;
     use crate::{
         api::{FoundUpdate, UpdatePlace},
-        i18n::{TEST_LOCK, set_lang},
+        i18n::{own_lang, set_lang},
         views::update::say::say,
     };
 
     #[test]
     fn the_row_says_where_the_update_stands() {
-        let _lang = TEST_LOCK.lock();
+        let _lang = own_lang();
         set_lang(Lang::Ru);
         let mut v = UpdateView {
             place: UpdatePlace::Installed,

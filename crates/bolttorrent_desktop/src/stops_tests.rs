@@ -3,7 +3,7 @@ use std::{collections::HashMap, rc::Rc};
 use super::*;
 use crate::{
     api::{CheckPhase, CheckRow, Hits, Kind, Origins},
-    i18n::{Lang, TEST_LOCK, set_lang},
+    i18n::{Lang, own_lang, set_lang},
     theme::Palette,
     views::{classic, details, list::sort},
 };
@@ -92,7 +92,7 @@ fn every() -> Vec<(&'static str, Torrent)> {
 /// and none takes the word the filters have for what is downloaded.
 #[test]
 fn every_state_and_every_cause_has_words_of_its_own() {
-    let _g = TEST_LOCK.lock();
+    let _g = own_lang();
     let p = Palette::new(true, Kind::Intake, false, crate::prefs::Look::Classic);
     let words = |t: &Torrent| {
         [
@@ -133,7 +133,7 @@ fn every_state_and_every_cause_has_words_of_its_own() {
 /// under the filters' word.
 #[test]
 fn the_headings_name_the_limit_too() {
-    let _g = TEST_LOCK.lock();
+    let _g = own_lang();
     for l in LANGS {
         set_lang(l);
         let head = |t: &Torrent| classic::groups::group_of(crate::layout::GroupBy::Status, t, 0).1;
@@ -155,7 +155,7 @@ fn at_limits() -> Torrent {
 
 #[test]
 fn a_limit_is_told_with_its_numbers_and_its_category() {
-    let _g = TEST_LOCK.lock();
+    let _g = own_lang();
     set_lang(Lang::En);
     let mut t = at_limits();
     assert_eq!(limit_facts(&t).as_deref(), Some("ratio 3.00 of 3.00"));
@@ -194,7 +194,7 @@ fn a_limit_is_told_with_its_numbers_and_its_category() {
 /// What stopped it but its person comes first in the row; one paused by hand keeps its line.
 #[test]
 fn a_row_begins_with_the_cause() {
-    let _g = TEST_LOCK.lock();
+    let _g = own_lang();
     for l in LANGS {
         set_lang(l);
         for (what, t) in every() {
@@ -231,7 +231,7 @@ fn only_one_past_its_limit_is_asked_about() {
 
 #[test]
 fn the_question_says_what_would_happen() {
-    let _g = TEST_LOCK.lock();
+    let _g = own_lang();
     let nothing: ToastRun = Rc::new(|_, _| {});
     let say = |list: &[&Torrent], started| {
         let c = question(list, started, nothing.clone(), nothing.clone());

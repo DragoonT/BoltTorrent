@@ -715,7 +715,7 @@ mod tests {
 
     #[test]
     fn boxes_are_checked_and_saved_into_the_rules() {
-        let _g = crate::i18n::TEST_LOCK.lock();
+        let _g = crate::i18n::own_lang();
         assert!(check(CatBox::Ratio, "1,5").is_ok() && check(CatBox::Ratio, "0").is_err());
         assert!(check(CatBox::SeedTime, "60").is_ok() && check(CatBox::SeedTime, "").is_err());
         assert!(check(CatBox::Up, "").is_ok() && check(CatBox::Up, "x").is_err());

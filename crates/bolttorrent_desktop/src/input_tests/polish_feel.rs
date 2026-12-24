@@ -400,7 +400,7 @@ fn palette_of(w: &mut Win) -> Entity<crate::views::palette::PaletteView> {
 #[gpui_kit::test]
 fn a_command_is_found_in_either_language(cx: &mut TestAppContext) {
     use crate::{i18n::{Lang, set_lang}, text_match::{Fit, fit}};
-    let _lang = crate::i18n::TEST_LOCK.lock();
+    let _lang = crate::i18n::own_lang();
     let mut missing = Vec::new();
     for look in [Look::Tablo, Look::Classic] {
         let mut w = open(cx, look);

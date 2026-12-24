@@ -482,7 +482,7 @@ mod tests {
 
     #[test]
     fn the_journal_tells_the_torrents_story_newest_first() {
-        let _g = crate::i18n::TEST_LOCK.lock();
+        let _g = crate::i18n::own_lang();
         crate::i18n::set_lang(crate::i18n::Lang::En);
         let mut t = crate::views::list::sort::tests::torrent("aa", Kind::Air, StateName::Seeding);
         t.added_unix = 1_000;
@@ -539,7 +539,7 @@ mod tests {
     /// gone here too, and «Скачана» of the torrent does not come in its stead.
     #[test]
     fn entries_are_cleared_one_by_one() {
-        let _g = crate::i18n::TEST_LOCK.lock();
+        let _g = crate::i18n::own_lang();
         let mut t = crate::views::list::sort::tests::torrent("aa", Kind::Air, StateName::Seeding);
         t.added_unix = 10;
         t.copy_marks.clear();
@@ -585,7 +585,7 @@ mod tests {
     /// the journal does not have lights nothing.
     #[test]
     fn a_mark_finds_the_entry_of_its_own_kind() {
-        let _g = crate::i18n::TEST_LOCK.lock();
+        let _g = crate::i18n::own_lang();
         let mut t = crate::views::list::sort::tests::torrent("aa", Kind::Air, StateName::Seeding);
         t.added_unix = 1_000;
         // The torrent's milestone is a moment off the engine's event.

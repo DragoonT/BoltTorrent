@@ -675,7 +675,7 @@ pub(super) fn bounds(w: &mut Win, selector: String) -> Option<gpui_kit::Bounds<g
 #[gpui_kit::test]
 fn tablo_keeps_the_name_of_the_file_being_read(cx: &mut TestAppContext) {
     use crate::api::FileCheck;
-    let _lang = crate::i18n::TEST_LOCK.lock();
+    let _lang = crate::i18n::own_lang();
     for (lang, width) in [(Lang::Ru, 960.), (Lang::En, 960.), (Lang::Ru, 1480.)] {
         let at = format!("{lang:?}, {width} wide");
         let mut w = checks(cx, Look::Tablo, lang, width);
@@ -729,7 +729,7 @@ fn tablo_keeps_the_name_of_the_file_being_read(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn a_narrow_panel_gives_a_files_name_a_line_of_its_own(cx: &mut TestAppContext) {
     use crate::api::FileCheck;
-    let _lang = crate::i18n::TEST_LOCK.lock();
+    let _lang = crate::i18n::own_lang();
     for lang in [Lang::Ru, Lang::En] {
         let at = format!("{lang:?}");
         let mut w = checks(cx, Look::Tablo, lang, 960.);
@@ -810,7 +810,7 @@ fn a_download_shows_what_waits_for_its_check(cx: &mut TestAppContext) {
         layout::Column,
         views::{classic::table::cell_text_of, list::actions, list::menu::RowAct},
     };
-    let _lang = crate::i18n::TEST_LOCK.lock();
+    let _lang = crate::i18n::own_lang();
     let rest = |t: &Torrent| t.rest.is_some();
     let mut w = checks(cx, Look::Classic, Lang::En, 1480.);
     let t = pane(&mut w, PaneTab::General, rest);
@@ -849,7 +849,7 @@ fn a_download_shows_what_waits_for_its_check(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn a_check_waiting_or_paused_promises_no_share(cx: &mut TestAppContext) {
     use crate::{api::FileCheck, layout::Column, views::classic::table::cell_text_of};
-    let _lang = crate::i18n::TEST_LOCK.lock();
+    let _lang = crate::i18n::own_lang();
     let mut w = checks(cx, Look::Tablo, Lang::En, 1480.);
     for like in [waits_for_check as fn(&Torrent) -> bool, check_paused] {
         let t = column(&mut w, DetailsTab::Files, like);
@@ -882,7 +882,7 @@ fn a_check_waiting_or_paused_promises_no_share(cx: &mut TestAppContext) {
 /// resumed it starts over at the first.
 #[gpui_kit::test]
 fn classic_says_where_each_check_stands(cx: &mut TestAppContext) {
-    let _lang = crate::i18n::TEST_LOCK.lock();
+    let _lang = crate::i18n::own_lang();
     let mut w = checks(cx, Look::Classic, Lang::En, 1480.);
     for like in [waits_for_check as fn(&Torrent) -> bool, check_paused, full_check] {
         let t = pane(&mut w, PaneTab::General, like);
@@ -968,7 +968,7 @@ fn text_w(w: &mut Win, text: &str, size: f32, weight: gpui_kit::FontWeight) -> g
 #[gpui_kit::test]
 fn the_share_limits_words_keep_whole(cx: &mut TestAppContext) {
     use crate::i18n::L;
-    let _lang = crate::i18n::TEST_LOCK.lock();
+    let _lang = crate::i18n::own_lang();
     for (lang, width) in [
         (Lang::Ru, 960.),
         (Lang::En, 960.),
@@ -1008,7 +1008,7 @@ fn the_share_limits_words_keep_whole(cx: &mut TestAppContext) {
 fn the_panels_status_line_is_not_cut(cx: &mut TestAppContext) {
     use crate::api::StateName;
     type Like = fn(&Torrent) -> bool;
-    let _lang = crate::i18n::TEST_LOCK.lock();
+    let _lang = crate::i18n::own_lang();
     let loading = |t: &Torrent| t.state == StateName::Loading;
     let downloading = |t: &Torrent| t.state == StateName::Downloading && t.down_bps > 0;
     for lang in [Lang::Ru, Lang::En] {

@@ -281,7 +281,7 @@ mod tests {
 
     #[test]
     fn every_language_has_three_examples_and_understands_them() {
-        let _lang = crate::i18n::TEST_LOCK.lock();
+        let _lang = crate::i18n::own_lang();
         for lang in crate::i18n::Lang::packed() {
             crate::i18n::set_lang(lang);
             let words: Vec<_> = quoted(another_way()).map(str::to_lowercase).collect();

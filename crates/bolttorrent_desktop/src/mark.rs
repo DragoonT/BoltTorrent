@@ -470,7 +470,7 @@ mod tests {
 
     #[test]
     fn the_words_are_plain() {
-        let _g = crate::i18n::TEST_LOCK.lock();
+        let _g = crate::i18n::own_lang();
         crate::i18n::set_lang(Lang::Ru);
         let stands = |alone, seeders, trackers, private| Mark::Stands {
             secs: 7200,

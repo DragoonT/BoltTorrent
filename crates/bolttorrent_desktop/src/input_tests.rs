@@ -2526,7 +2526,7 @@ fn folding_the_tiles_is_tablos_and_is_kept(cx: &mut TestAppContext) {
 /// The palette's box was made when the window opened: it follows the language.
 #[gpui_kit::test]
 fn the_palettes_box_follows_the_language(cx: &mut TestAppContext) {
-    let _lang = crate::i18n::TEST_LOCK.lock();
+    let _lang = crate::i18n::own_lang();
     let mut w = open(cx, Look::Tablo);
     w.keys("ctrl-p escape");
     w.update_model(|m, cx| m.set_lang(crate::i18n::Lang::Ru, cx));

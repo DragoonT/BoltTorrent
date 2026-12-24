@@ -367,7 +367,7 @@ pub fn parse_ymd(s: &str) -> Option<NaiveDate> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::i18n::{Lang, TEST_LOCK, set_lang};
+    use crate::i18n::{Lang, own_lang, set_lang};
 
     const KB: u64 = 1024;
     const MB: u64 = 1024 * KB;
@@ -375,7 +375,7 @@ mod tests {
 
     #[test]
     fn sizes_use_binary_units() {
-        let _g = TEST_LOCK.lock();
+        let _g = own_lang();
         set_lang(Lang::En);
         assert_eq!(bytes(0), "0\u{a0}B");
         assert_eq!(bytes(512), "512\u{a0}B");
@@ -392,7 +392,7 @@ mod tests {
 
     #[test]
     fn speeds_and_ratios() {
-        let _g = TEST_LOCK.lock();
+        let _g = own_lang();
         set_lang(Lang::En);
         assert_eq!(speed(0), "—");
         assert_eq!(speed(2 * MB), "2.0\u{a0}MB/s");
@@ -415,7 +415,7 @@ mod tests {
 
     #[test]
     fn percents_never_claim_zero_or_full_too_early() {
-        let _g = TEST_LOCK.lock();
+        let _g = own_lang();
         set_lang(Lang::En);
         assert_eq!(percent(0.0), "0%");
         assert_eq!(percent(0.004), "<1%");
@@ -430,7 +430,7 @@ mod tests {
 
     #[test]
     fn durations_take_two_units_at_most() {
-        let _g = TEST_LOCK.lock();
+        let _g = own_lang();
         set_lang(Lang::En);
         assert_eq!(duration(59), "59\u{a0}s");
         assert_eq!(duration(360), "6\u{a0}min");
@@ -445,7 +445,7 @@ mod tests {
 
     #[test]
     fn times_read_relative_to_now() {
-        let _g = TEST_LOCK.lock();
+        let _g = own_lang();
         set_lang(Lang::En);
         let at = |y, m, d, h, min| {
             Local
@@ -483,11 +483,11 @@ mod tests {
 #[cfg(test)]
 mod eta_tests {
     use super::*;
-    use crate::i18n::{Lang, TEST_LOCK, set_lang};
+    use crate::i18n::{Lang, own_lang, set_lang};
 
     #[test]
     fn eta_shows_seconds_only_when_asked() {
-        let _g = TEST_LOCK.lock();
+        let _g = own_lang();
         set_lang(Lang::En);
         assert_eq!(eta_with_seconds(42), "42\u{a0}s");
         assert_eq!(eta_with_seconds(80), "1\u{a0}min 20\u{a0}s");

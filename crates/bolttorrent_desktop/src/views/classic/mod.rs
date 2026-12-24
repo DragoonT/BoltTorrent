@@ -1218,7 +1218,7 @@ mod tests {
 
     #[test]
     fn the_pane_is_laid_out_by_the_width_it_is_drawn() {
-        let _g = crate::i18n::TEST_LOCK.lock();
+        let _g = crate::i18n::own_lang();
         let mut l = ClassicLayout {
             pane: PaneDock::Right,
             ..ClassicLayout::default()
@@ -1235,7 +1235,7 @@ mod tests {
 
     #[test]
     fn toasts_stand_over_the_sidebar_and_keep_the_corner_without_it() {
-        let _g = crate::i18n::TEST_LOCK.lock();
+        let _g = crate::i18n::own_lang();
         let mut l = ClassicLayout::default();
         // Over the sidebar: at the left, just above the status bar, about as wide as it.
         let s = toast_room(&l, false, false, false, 820.);

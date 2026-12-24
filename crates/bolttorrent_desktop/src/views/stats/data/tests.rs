@@ -1,6 +1,6 @@
 use super::*;
 use super::ranks::GroupRow;
-use crate::i18n::{Lang, TEST_LOCK, set_lang};
+use crate::i18n::{Lang, own_lang, set_lang};
 use bolttorrent_core::DayHours;
 
 fn date(s: &str) -> NaiveDate {
@@ -512,7 +512,7 @@ fn csv_has_a_row_a_day_and_blank_split_for_old_days() {
 
 #[test]
 fn changes_read_as_words() {
-    let _g = TEST_LOCK.lock();
+    let _g = own_lang();
     let said = |share: f64, period: Period| {
         let (what, than) = change_words(share, period);
         format!("{what}{than}").replace('\u{a0}', " ")

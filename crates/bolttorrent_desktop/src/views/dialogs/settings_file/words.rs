@@ -457,7 +457,7 @@ mod tests {
     /// The notes are those of the parts taken, a kind in a line, what may cost files first.
     #[test]
     fn notes_follow_what_is_ticked() {
-        let _g = crate::i18n::TEST_LOCK.lock();
+        let _g = crate::i18n::own_lang();
         set_lang(Lang::En);
         let look = look();
         let all = notes(&look, &look.has, false);
@@ -476,7 +476,7 @@ mod tests {
 
     #[test]
     fn a_missing_folder_names_what_waits_for_it() {
-        let _g = crate::i18n::TEST_LOCK.lock();
+        let _g = crate::i18n::own_lang();
         let gap = &look().gaps[0];
         set_lang(Lang::En);
         let of = |parts: &[Part]| gap_line(gap, &parts.iter().copied().collect());
@@ -490,7 +490,7 @@ mod tests {
 
     #[test]
     fn the_outcome_names_what_was_left_out() {
-        let _g = crate::i18n::TEST_LOCK.lock();
+        let _g = crate::i18n::own_lang();
         set_lang(Lang::En);
         let mut d = BackupDone::default();
         assert_eq!(outcome(&d).len(), 1);

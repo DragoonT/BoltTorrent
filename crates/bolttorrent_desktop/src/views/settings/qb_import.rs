@@ -612,7 +612,7 @@ mod tests {
     /// Issue #67: each limit that would change in Settings is named with both values, and no other.
     #[test]
     fn the_limits_that_differ_are_named_with_both_values() {
-        let _g = crate::i18n::TEST_LOCK.lock();
+        let _g = crate::i18n::own_lang();
         set_lang(Lang::En);
         let ours = GlobalLimits { ratio: Some(2.), ..GlobalLimits::default() };
         assert!(limits_apart(ours, ours, false).is_empty());

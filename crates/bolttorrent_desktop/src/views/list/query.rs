@@ -315,7 +315,7 @@ mod tests {
 
     #[test]
     fn every_example_is_understood() {
-        let _g = crate::i18n::TEST_LOCK.lock();
+        let _g = crate::i18n::own_lang();
         for lang in [crate::i18n::Lang::En, crate::i18n::Lang::Ru] {
             crate::i18n::set_lang(lang);
             for (_, q) in examples() {

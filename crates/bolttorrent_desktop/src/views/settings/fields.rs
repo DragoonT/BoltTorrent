@@ -832,7 +832,7 @@ mod tests {
 
     #[test]
     fn checks_of_typed_values() {
-        let _g = crate::i18n::TEST_LOCK.lock();
+        let _g = crate::i18n::own_lang();
         crate::i18n::set_lang(Lang::En);
         assert_eq!(comes_to(3600, 1).as_deref(), Some("3600 s is 1\u{a0}h"));
         assert_eq!(comes_to(1440, 60).as_deref(), Some("1440 min is 1\u{a0}d"));

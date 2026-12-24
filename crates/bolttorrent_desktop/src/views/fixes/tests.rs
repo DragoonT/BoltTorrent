@@ -6,7 +6,7 @@ use crate::{
         Backend as _, Tracker,
         demo::{DemoBackend, DemoOptions},
     },
-    i18n::{Lang, TEST_LOCK, set_lang},
+    i18n::{Lang, own_lang, set_lang},
     views::list::sort::tests::torrent as a_torrent,
 };
 
@@ -80,14 +80,14 @@ fn acts(x: &Fix) -> Vec<&Act> {
 
 #[test]
 fn nothing_wrong_is_an_empty_list() {
-    let _g = TEST_LOCK.lock();
+    let _g = own_lang();
     let s = snap(vec![a_torrent("a", Kind::Air, StateName::Seeding)]);
     assert!(read(&s, &[], false).is_empty());
 }
 
 #[test]
 fn a_missing_adapter_is_red_unless_none_was_ever_chosen() {
-    let _g = TEST_LOCK.lock();
+    let _g = own_lang();
     set_lang(Lang::Ru);
     let mut s = snap(Vec::new());
     s.link = Link::Waiting {
@@ -115,7 +115,7 @@ fn a_missing_adapter_is_red_unless_none_was_ever_chosen() {
 /// VPN. Air has not stood for three days.
 #[test]
 fn an_old_loss_does_not_tell_how_long_air_stands_now() {
-    let _g = TEST_LOCK.lock();
+    let _g = own_lang();
     let mut s = snap(Vec::new());
     s.link = Link::Waiting {
         reason: "Adapter \"VPN\" not found".into(),
@@ -133,7 +133,7 @@ fn an_old_loss_does_not_tell_how_long_air_stands_now() {
 /// One tracker of a big list goes silent: the tally is made at every draw of the title bar.
 #[test]
 fn a_silent_tracker_of_twenty_thousand_torrents_is_counted_at_once() {
-    let _g = TEST_LOCK.lock();
+    let _g = own_lang();
     let list = (0..20_000)
         .map(|i| {
             let mut t = a_torrent("a", Kind::Air, StateName::Seeding);
@@ -153,7 +153,7 @@ fn a_silent_tracker_of_twenty_thousand_torrents_is_counted_at_once() {
 
 #[test]
 fn a_moved_port_counts_only_while_nobody_comes_in() {
-    let _g = TEST_LOCK.lock();
+    let _g = own_lang();
     let mut s = snap(Vec::new());
     s.link = Link::Up {
         adapter: "VPN".into(),
@@ -185,7 +185,7 @@ fn a_moved_port_counts_only_while_nobody_comes_in() {
 
 #[test]
 fn intakes_session_offers_a_port_only_when_the_port_is_to_blame() {
-    let _g = TEST_LOCK.lock();
+    let _g = own_lang();
     let mut s = snap(Vec::new());
     let mut with = |reason: &str| {
         s.intake_link = IntakeLink::Error {
@@ -205,7 +205,7 @@ fn intakes_session_offers_a_port_only_when_the_port_is_to_blame() {
 
 #[test]
 fn a_silent_tracker_counts_after_half_an_hour() {
-    let _g = TEST_LOCK.lock();
+    let _g = own_lang();
     let with = |ok: Option<u64>, other: Option<&str>, events: &[EngineEvent]| {
         let mut t = a_torrent("a", Kind::Air, StateName::Seeding);
         t.trackers = vec![
@@ -257,7 +257,7 @@ fn a_silent_tracker_counts_after_half_an_hour() {
 
 #[test]
 fn each_error_of_a_torrent_names_its_own_way_out() {
-    let _g = TEST_LOCK.lock();
+    let _g = own_lang();
     set_lang(Lang::Ru);
     let one = |t: Torrent| {
         let list = read(&snap(vec![t]), &[], false);
@@ -329,7 +329,7 @@ fn each_error_of_a_torrent_names_its_own_way_out() {
 
 #[test]
 fn the_disk_guard_is_one_amber_line_a_disk() {
-    let _g = TEST_LOCK.lock();
+    let _g = own_lang();
     let held = |h: &str, folder: &str| {
         let mut t = a_torrent(h, Kind::Intake, StateName::Paused);
         t.pause_reason = Some(PauseReason::DiskGuard);
@@ -353,7 +353,7 @@ fn the_disk_guard_is_one_amber_line_a_disk() {
 
 #[test]
 fn air_comes_first_and_red_before_amber() {
-    let _g = TEST_LOCK.lock();
+    let _g = own_lang();
     let mut quiet = a_torrent("q", Kind::Air, StateName::Seeding);
     quiet.trackers = vec![
         tracker("dead.example", Some("timed out"), Some(9000)),

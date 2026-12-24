@@ -73,7 +73,7 @@ fn said(w: &mut Win, tone: ToastTone) -> String {
 
 #[gpui_kit::test]
 fn a_file_is_deleted_from_its_menu_and_comes_back_when_ticked(cx: &mut TestAppContext) {
-    let _lang = crate::i18n::TEST_LOCK.lock();
+    let _lang = crate::i18n::own_lang();
     crate::i18n::set_lang(Lang::En);
     for look in [Look::Classic, Look::Tablo] {
         let mut w = open(cx, look);
@@ -114,7 +114,7 @@ fn a_file_is_deleted_from_its_menu_and_comes_back_when_ticked(cx: &mut TestAppCo
 
 #[gpui_kit::test]
 fn files_just_unticked_can_leave_the_disk(cx: &mut TestAppContext) {
-    let _lang = crate::i18n::TEST_LOCK.lock();
+    let _lang = crate::i18n::own_lang();
     crate::i18n::set_lang(Lang::En);
     for look in [Look::Classic, Look::Tablo] {
         let mut w = open(cx, look);
@@ -156,7 +156,7 @@ fn files_just_unticked_can_leave_the_disk(cx: &mut TestAppContext) {
 
 #[gpui_kit::test]
 fn a_folder_goes_whole_but_never_the_last_file(cx: &mut TestAppContext) {
-    let _lang = crate::i18n::TEST_LOCK.lock();
+    let _lang = crate::i18n::own_lang();
     crate::i18n::set_lang(Lang::Ru);
     for look in [Look::Classic, Look::Tablo] {
         let mut w = open(cx, look);

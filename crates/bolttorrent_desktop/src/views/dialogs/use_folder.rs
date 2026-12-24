@@ -335,7 +335,7 @@ pub fn ask_about<V: 'static>(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::i18n::{Lang, TEST_LOCK, set_lang};
+    use crate::i18n::{Lang, own_lang, set_lang};
 
     fn found(total: u32, found: u32, verified: u32, partly: u32) -> FoundFiles {
         FoundFiles {
@@ -351,7 +351,7 @@ mod tests {
 
     #[test]
     fn what_was_found_reads_in_both_languages() {
-        let _g = TEST_LOCK.lock();
+        let _g = own_lang();
         let part = found(13, 9, 8, 1);
         set_lang(Lang::En);
         assert_eq!(

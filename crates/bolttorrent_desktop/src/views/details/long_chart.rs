@@ -78,7 +78,7 @@ pub(super) fn long_caption(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::i18n::{Lang, TEST_LOCK, set_lang};
+    use crate::i18n::{Lang, own_lang, set_lang};
 
     /// 18 Dec 2026 is day 20805 since 1970, a Friday.
     const FRIDAY: u64 = 20_805;
@@ -99,7 +99,7 @@ mod tests {
         let week = long_bars(&d, ChartSpan::Week);
         assert_eq!((week.len(), week[0], week[27]), (28, 93, 120));
 
-        let _g = TEST_LOCK.lock();
+        let _g = own_lang();
         set_lang(Lang::Ru);
         assert_eq!(long_label(d.end, ChartSpan::Week), "пт 12:00–18:00");
         assert_eq!(long_label(d.end - 3, ChartSpan::Week), "чт 18:00–24:00");
@@ -109,7 +109,7 @@ mod tests {
 
     #[test]
     fn days_nobody_counted_are_not_called_quiet() {
-        let _g = TEST_LOCK.lock();
+        let _g = own_lang();
         set_lang(Lang::Ru);
         let now = FRIDAY * 86_400;
         let said = |since, added, total, span| {

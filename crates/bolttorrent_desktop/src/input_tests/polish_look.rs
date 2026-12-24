@@ -84,7 +84,7 @@ fn what_is_done_to_several_is_in_sight(cx: &mut TestAppContext) {
     const ALL: [&str; 6] = [
         "cl-many-start", "cl-many-pause", "cl-many-edit", "cl-many-check", "cl-many-magnets", "cl-many-remove",
     ];
-    let _lang = crate::i18n::TEST_LOCK.lock();
+    let _lang = crate::i18n::own_lang();
     for lang in crate::i18n::checked() {
         crate::i18n::set_lang(lang);
         let mut w = plain(cx, Look::Classic);
@@ -117,7 +117,7 @@ fn what_stands_has_one_name() {
         model::Filter,
         views::list::sort::{filter_label, filter_label_in},
     };
-    let _lang = crate::i18n::TEST_LOCK.lock();
+    let _lang = crate::i18n::own_lang();
     for lang in crate::i18n::checked() {
         crate::i18n::set_lang(lang);
         let air = filter_label(Kind::Air, Filter::Waiting);

@@ -1007,7 +1007,7 @@ mod tests {
     use super::*;
     use crate::{
         api::StateName,
-        i18n::{Lang, TEST_LOCK, set_lang},
+        i18n::{Lang, own_lang, set_lang},
         views::list::sort::tests::torrent,
     };
 
@@ -1072,7 +1072,7 @@ mod tests {
 
     #[test]
     fn every_torrent_command_is_in_the_menu_bar() {
-        let _g = TEST_LOCK.lock();
+        let _g = own_lang();
         set_lang(Lang::En);
         let mut t = torrent("x", Kind::Intake, StateName::Downloading);
         t.progress_bytes = 10;
@@ -1136,7 +1136,7 @@ mod tests {
     #[test]
     fn the_menu_bar_has_every_torrent_command_of_the_palette() {
         use crate::views::list::menu::RowAct as R;
-        let _g = TEST_LOCK.lock();
+        let _g = own_lang();
         set_lang(Lang::En);
         let mut t = torrent("x", Kind::Intake, StateName::Checking);
         t.queue_pos = Some(1);
@@ -1193,7 +1193,7 @@ mod tests {
     /// One line adds a torrent, a link or several: three opened the same page.
     #[test]
     fn one_line_of_the_file_menu_adds() {
-        let _g = TEST_LOCK.lock();
+        let _g = own_lang();
         for (lang, add) in [(Lang::En, "Add "), (Lang::Ru, "Добавить ")] {
             set_lang(lang);
             let file = items(&lines(Menu::File, &now_with(None, Kind::Intake)));
@@ -1207,7 +1207,7 @@ mod tests {
     /// of it.
     #[test]
     fn the_view_menu_arranges_the_table() {
-        let _g = TEST_LOCK.lock();
+        let _g = own_lang();
         set_lang(Lang::Ru);
         let mut n = now_with(None, Kind::Intake);
         let view = items(&lines(Menu::View, &n));
@@ -1230,7 +1230,7 @@ mod tests {
 
     #[test]
     fn torrent_items_wait_for_a_torrent_and_follow_it() {
-        let _g = TEST_LOCK.lock();
+        let _g = own_lang();
         set_lang(Lang::En);
         let none = now_with(None, Kind::Air);
         for (label, _, disabled, _) in items(&lines(Menu::Torrent, &none)) {
@@ -1261,7 +1261,7 @@ mod tests {
 
     #[test]
     fn merged_the_networks_of_the_view_menu_follow_the_sidebar() {
-        let _g = TEST_LOCK.lock();
+        let _g = own_lang();
         set_lang(Lang::En);
         let checked = |n: &Now| -> Vec<&'static str> {
             items(&lines(Menu::View, n))
@@ -1291,7 +1291,7 @@ mod tests {
     /// Nothing of the VPN in the menus until it is turned on, but the way to it.
     #[test]
     fn without_the_vpn_the_menus_do_not_speak_of_networks() {
-        let _g = TEST_LOCK.lock();
+        let _g = own_lang();
         set_lang(Lang::Ru);
         let mut n = now_with(None, Kind::Intake);
         n.net = Some(None);
@@ -1308,7 +1308,7 @@ mod tests {
 
     #[test]
     fn edit_items_wait_for_something_to_change() {
-        let _g = TEST_LOCK.lock();
+        let _g = own_lang();
         set_lang(Lang::En);
         let t = torrent("x", Kind::Intake, StateName::Downloading);
         let mut n = now_with(Some(t), Kind::Intake);
@@ -1323,7 +1323,7 @@ mod tests {
 
     #[test]
     fn the_after_done_choice_is_checked() {
-        let _g = TEST_LOCK.lock();
+        let _g = own_lang();
         set_lang(Lang::Ru);
         let n = now_with(None, Kind::Intake);
         let tools = items(&lines(Menu::Tools, &n));
@@ -1340,7 +1340,7 @@ mod tests {
     /// Issue #20: Tools → When downloads finish has «Выйти из BoltTorrent», ticked when chosen.
     #[test]
     fn when_done_quit_is_in_classic_tools_menu() {
-        let _g = TEST_LOCK.lock();
+        let _g = own_lang();
         set_lang(Lang::Ru);
         let mut n = now_with(None, Kind::Intake);
         n.after = AfterDone::Quit;

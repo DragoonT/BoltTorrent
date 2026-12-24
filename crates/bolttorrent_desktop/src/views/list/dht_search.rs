@@ -172,7 +172,7 @@ mod tests {
     use super::*;
     use crate::{
         api::StateName,
-        i18n::{Lang, TEST_LOCK, set_lang},
+        i18n::{Lang, own_lang, set_lang},
         views::list::sort::tests::torrent,
     };
 
@@ -188,7 +188,7 @@ mod tests {
 
     #[test]
     fn the_toasts_say_what_the_dht_did() {
-        let _g = TEST_LOCK.lock();
+        let _g = own_lang();
         set_lang(Lang::En);
         let started = DhtSearchResult::Started { lookups: 2 };
         let text = |said: &[DhtSearchResult]| started_text(said).unwrap().0;

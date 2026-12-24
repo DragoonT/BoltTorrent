@@ -836,7 +836,7 @@ mod tests {
 
     #[test]
     fn an_own_ratio_keeps_its_decimals() {
-        let _g = crate::i18n::TEST_LOCK.lock();
+        let _g = crate::i18n::own_lang();
         crate::i18n::set_lang(Lang::Ru);
         assert_eq!(ratio_digits(2.), "2.0");
         assert_eq!(ratio_digits(1.25), "1.25");
@@ -849,7 +849,7 @@ mod tests {
     #[test]
     fn the_general_choice_names_the_category_it_comes_from() {
         use crate::{api::StateName, views::list::sort::tests::torrent};
-        let _g = crate::i18n::TEST_LOCK.lock();
+        let _g = crate::i18n::own_lang();
         crate::i18n::set_lang(Lang::En);
         let mut serials = Category::new("serials", None);
         serials.rules.share.ratio = LimitChoice::Own(3.0);

@@ -440,13 +440,13 @@ impl DetailsView {
 mod tests {
     use super::*;
     use crate::{
-        i18n::{Lang, TEST_LOCK, set_lang},
+        i18n::{Lang, own_lang, set_lang},
         views::list::sort::tests::torrent,
     };
 
     #[test]
     fn what_they_share_is_named_and_the_rest_is_various() {
-        let _g = TEST_LOCK.lock();
+        let _g = own_lang();
         set_lang(Lang::En);
         let mut a = torrent("a", Kind::Intake, StateName::Downloading);
         let mut b = torrent("b", Kind::Intake, StateName::Queued);

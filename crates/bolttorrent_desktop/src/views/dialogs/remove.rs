@@ -467,7 +467,7 @@ mod tests {
     /// much room it takes by more than a line, and only a deletion for good says so.
     #[test]
     fn the_words_say_what_happens_to_the_files() {
-        let _g = crate::i18n::TEST_LOCK.lock();
+        let _g = crate::i18n::own_lang();
         let about = About {
             n: 1,
             air: false,

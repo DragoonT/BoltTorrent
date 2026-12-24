@@ -270,7 +270,7 @@ impl DetailsView {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::i18n::{Lang, TEST_LOCK, set_lang};
+    use crate::i18n::{Lang, own_lang, set_lang};
 
     fn answers(host: &str, seeds: Option<u32>, peers: Option<u32>) -> Tracker {
         Tracker {
@@ -319,7 +319,7 @@ mod tests {
 
     #[test]
     fn a_tracker_that_tells_no_numbers_is_not_one_that_was_not_asked() {
-        let _g = TEST_LOCK.lock();
+        let _g = own_lang();
         set_lang(Lang::En);
         let [fails, silent, new, one, none] = <[Tracker; 5]>::try_from(five()).unwrap();
         let cells = |x: &Tracker| {
@@ -343,7 +343,7 @@ mod tests {
 
     #[test]
     fn the_status_says_what_is_wrong_and_what_the_tracker_asks() {
-        let _g = TEST_LOCK.lock();
+        let _g = own_lang();
         set_lang(Lang::En);
         let list = five();
         assert_eq!(status_words(&list[0]), "The tracker did not answer in time");

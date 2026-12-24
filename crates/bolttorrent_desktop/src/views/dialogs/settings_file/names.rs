@@ -497,7 +497,7 @@ mod tests {
 
     #[test]
     fn values_read_as_on_the_pages() {
-        let _g = crate::i18n::TEST_LOCK.lock();
+        let _g = crate::i18n::own_lang();
         set_lang(Lang::En);
         let of = |key: &str, a: Value, b: Value| values(&change(key, a, b));
         let is = |a: &str, b: &str| Some((a.to_owned(), b.to_owned()));
@@ -524,7 +524,7 @@ mod tests {
     /// Addresses with somebody's key in them, tokens in headers and passwords never show.
     #[test]
     fn keys_and_passwords_do_not_show() {
-        let _g = crate::i18n::TEST_LOCK.lock();
+        let _g = crate::i18n::own_lang();
         set_lang(Lang::En);
         let secret = "s3cretkey";
         for (key, v) in [

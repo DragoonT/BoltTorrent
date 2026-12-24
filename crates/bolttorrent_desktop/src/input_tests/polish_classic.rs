@@ -606,7 +606,7 @@ fn a_move_of_the_pointer_counts_nothing(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn the_toolbar_ends_inside_the_window(cx: &mut TestAppContext) {
     use crate::i18n::Lang;
-    let _lang = crate::i18n::TEST_LOCK.lock();
+    let _lang = crate::i18n::own_lang();
     for (lang, text) in [(Lang::Ru, 100), (Lang::Ru, 125), (Lang::En, 100), (Lang::En, 125)] {
         crate::i18n::set_lang(lang);
         let prefs = Prefs { lang, ..with_density(Density::Normal, text) };

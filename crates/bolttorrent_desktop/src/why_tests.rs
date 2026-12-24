@@ -5,7 +5,7 @@ use crate::{
         demo::{DemoBackend, DemoOptions, Scenario},
     },
     api::{Peer, ScheduleNow},
-    i18n::{Lang, TEST_LOCK, set_lang},
+    i18n::{Lang, own_lang, set_lang},
     views::list::sort::tests::torrent,
 };
 
@@ -97,7 +97,7 @@ fn it_says_nothing_when_all_is_well_or_nothing_is_known() {
 
 #[test]
 fn the_queue_tells_the_place_and_how_many_run() {
-    let _g = TEST_LOCK.lock();
+    let _g = own_lang();
     set_lang(Lang::Ru);
     let mut s = snap();
     s.settings.max_active_downloads = 3;
@@ -121,7 +121,7 @@ fn the_queue_tells_the_place_and_how_many_run() {
 
 #[test]
 fn a_limit_is_named_by_whose_it_is() {
-    let _g = TEST_LOCK.lock();
+    let _g = own_lang();
     set_lang(Lang::En);
     let mut s = snap();
     let mut t = download();
@@ -173,7 +173,7 @@ fn a_limit_is_named_by_whose_it_is() {
 
 #[test]
 fn what_stopped_it_is_told_and_goes_on_by_its_button() {
-    let _g = TEST_LOCK.lock();
+    let _g = own_lang();
     set_lang(Lang::En);
     let mut s = snap();
     let mut t = download();
@@ -296,7 +296,7 @@ fn a_port_nobody_reaches_is_named_only_when_it_may_be_the_cause() {
 
 #[test]
 fn a_disk_that_is_behind_is_named_before_the_port() {
-    let _g = TEST_LOCK.lock();
+    let _g = own_lang();
     set_lang(Lang::Ru);
     let mut s = snap();
     s.intake_reach = IntakeReach { incoming: 0, up_since_unix: Some(NOW - 2400) };
@@ -367,7 +367,7 @@ fn a_figure_that_swings_does_not_make_the_line_blink() {
 
 #[test]
 fn every_cause_has_words_a_sign_and_no_dash() {
-    let _g = TEST_LOCK.lock();
+    let _g = own_lang();
     let stands = |alone, trackers, seeders, private| {
         Why::Mark(Mark::Stands { secs: 7200, alone, seeders, trackers, private })
     };

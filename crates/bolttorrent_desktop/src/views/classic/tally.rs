@@ -228,7 +228,7 @@ mod tests {
     /// Counted in one pass, as by asking each filter of each torrent.
     #[test]
     fn the_tally_is_what_the_filters_pass() {
-        let _g = crate::i18n::TEST_LOCK.lock();
+        let _g = crate::i18n::own_lang();
         let demo = DemoBackend::without_clock(DemoOptions::default());
         let mut snap = futures::executor::block_on(demo.snapshot()).unwrap();
         snap.torrents[2].tags = vec!["one".into(), "two".into()];

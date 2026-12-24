@@ -360,7 +360,7 @@ mod tests {
     /// says why, and shows no key.
     #[test]
     fn the_toast_counts_what_changed_and_names_what_did_not() {
-        let _g = crate::i18n::TEST_LOCK.lock();
+        let _g = crate::i18n::own_lang();
         crate::i18n::set_lang(Lang::En);
         let fail = |n: usize| TrackerReplaceFailure {
             hash: format!("h{n}"),

@@ -446,7 +446,7 @@ pub fn bgra(s: &Sheet, ink: &Ink, width: u32) -> Option<(Vec<u8>, u32, u32)> {
 mod tests {
     use super::*;
     use crate::{
-        i18n::{Lang, TEST_LOCK, set_lang},
+        i18n::{Lang, own_lang, set_lang},
         prefs::Look,
         views::stats::month::{NoTop, Top},
     };
@@ -481,7 +481,7 @@ mod tests {
     /// A name goes on the picture only when it was asked for.
     #[test]
     fn the_name_is_asked_for() {
-        let _g = TEST_LOCK.lock();
+        let _g = own_lang();
         set_lang(Lang::Ru);
         let said = |s: &Sheet| format!("{s:?}");
         let plain = Sheet::new(&facts(), false);
@@ -504,7 +504,7 @@ mod tests {
     /// The picture is of its size, opaque, on the theme's ground, and the words are on it.
     #[test]
     fn it_is_drawn_in_every_theme() {
-        let _g = TEST_LOCK.lock();
+        let _g = own_lang();
         for lang in [Lang::En, Lang::Ru] {
             set_lang(lang);
             for look in [Look::Tablo, Look::Classic] {

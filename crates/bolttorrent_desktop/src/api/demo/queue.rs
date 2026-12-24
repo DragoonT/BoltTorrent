@@ -109,7 +109,7 @@ mod tests {
     /// minute to make for them all.
     #[test]
     fn five_thousand_do_not_carry_their_last_half_hour() {
-        let _g = crate::i18n::TEST_LOCK.lock();
+        let _g = crate::i18n::own_lang();
         let demo = DemoBackend::without_clock(DemoOptions { scenario: Scenario::Many, ..Default::default() });
         demo.tick();
         let all = futures::executor::block_on(demo.snapshot()).unwrap().torrents;

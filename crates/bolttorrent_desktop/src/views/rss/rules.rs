@@ -1004,7 +1004,7 @@ pub(super) fn note(color: gpui_kit::Hsla, g: char, text: impl Into<SharedString>
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::i18n::{Lang, TEST_LOCK, set_lang};
+    use crate::i18n::{Lang, own_lang, set_lang};
 
     fn rule(name: &str, must: &str, not: &str) -> RssRule {
         RssRule {
@@ -1018,7 +1018,7 @@ mod tests {
 
     #[test]
     fn a_rule_needs_a_name_words_or_feeds_and_expressions_that_read() {
-        let _g = TEST_LOCK.lock();
+        let _g = own_lang();
         set_lang(Lang::En);
         assert!(!validate(&rule("Fedora", "fedora", "beta")).any());
         assert!(validate(&rule("  ", "x", "")).name.is_some());
@@ -1036,7 +1036,7 @@ mod tests {
 
     #[test]
     fn a_rule_says_what_it_takes() {
-        let _g = TEST_LOCK.lock();
+        let _g = own_lang();
         set_lang(Lang::En);
         let line = |must: &str, not: &str, eps: &str| {
             rule_line(&RssRule { episode_filter: eps.into(), category: Some("Series".into()), ..rule("R", must, not) })

@@ -63,7 +63,7 @@ mod tests {
     use super::*;
     use crate::{
         api::LogLevel,
-        i18n::{Lang, TEST_LOCK, set_lang},
+        i18n::{Lang, own_lang, set_lang},
     };
 
     fn line(at_ms: u64, text: &str) -> LogLine {
@@ -77,7 +77,7 @@ mod tests {
 
     #[test]
     fn the_peers_page_lists_the_refused_addresses() {
-        let _g = TEST_LOCK.lock();
+        let _g = own_lang();
         set_lang(Lang::En);
         let lines = [
             line(1, "Banned peer 10.0.0.7: incoming connection refused"),

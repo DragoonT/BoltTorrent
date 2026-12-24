@@ -441,7 +441,7 @@ mod tests {
     use super::*;
     use crate::{
         api::{CopyMark, Kind},
-        i18n::{Lang, TEST_LOCK, set_lang},
+        i18n::{Lang, own_lang, set_lang},
         views::list::sort::tests::torrent,
     };
 
@@ -547,7 +547,7 @@ mod tests {
 
     #[test]
     fn the_way_on_is_said_in_plain_words() {
-        let _g = TEST_LOCK.lock();
+        let _g = own_lang();
         let mut t = seeding(35.);
         for h in [2, 9, 20, 21] {
             t.up_hours[h] = GB + GB / 4;
@@ -579,7 +579,7 @@ mod tests {
 
     #[test]
     fn only_a_new_rank_of_a_torrent_already_here_is_news() {
-        let _g = TEST_LOCK.lock();
+        let _g = own_lang();
         set_lang(Lang::Ru);
         let mark = |copies| CopyMark {
             copies,

@@ -65,7 +65,7 @@ fn start(cx: &mut TestAppContext, look: Look) -> Win {
 /// Of one that is too long the extra bytes go after a question with their number, never before.
 #[gpui_kit::test]
 fn a_file_is_checked_from_its_menu_and_cut_after_a_question(cx: &mut TestAppContext) {
-    let _lang = crate::i18n::TEST_LOCK.lock();
+    let _lang = crate::i18n::own_lang();
     crate::i18n::set_lang(Lang::En);
     for look in [Look::Classic, Look::Tablo] {
         let mut w = start(cx, look);
@@ -119,7 +119,7 @@ fn a_file_is_checked_from_its_menu_and_cut_after_a_question(cx: &mut TestAppCont
 /// command, and a tick is not touched. Esc and a plain click let go of them.
 #[gpui_kit::test]
 fn several_picked_files_are_checked_together(cx: &mut TestAppContext) {
-    let _lang = crate::i18n::TEST_LOCK.lock();
+    let _lang = crate::i18n::own_lang();
     crate::i18n::set_lang(Lang::En);
     for look in [Look::Classic, Look::Tablo] {
         let mut w = start(cx, look);
@@ -161,7 +161,7 @@ fn several_picked_files_are_checked_together(cx: &mut TestAppContext) {
 /// bytes, and the yes to it goes the whole way by itself.
 #[gpui_kit::test]
 fn a_longer_file_is_checked_cut_and_the_torrent_marked_in_one_go(cx: &mut TestAppContext) {
-    let _lang = crate::i18n::TEST_LOCK.lock();
+    let _lang = crate::i18n::own_lang();
     crate::i18n::set_lang(Lang::En);
     let mut w = start(cx, Look::Tablo);
     let hash = files_of(&mut w, Look::Tablo, "18.06");

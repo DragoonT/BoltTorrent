@@ -1122,7 +1122,7 @@ pub fn say(s: &str) -> Option<String> {
 mod tests {
     use super::*;
     use crate::{
-        i18n::{Lang, TEST_LOCK, set_lang},
+        i18n::{Lang, own_lang, set_lang},
         present::engine_text,
     };
 
@@ -1130,7 +1130,7 @@ mod tests {
     /// `present` takes a piece of it and leaves the rest in English.
     #[test]
     fn every_known_message_reads_in_russian() {
-        let _g = TEST_LOCK.lock();
+        let _g = own_lang();
         set_lang(Lang::Ru);
         for (en, ru) in SAYS {
             assert!(!en.contains(": "), "{en:?} would be cut in two");
@@ -1154,7 +1154,7 @@ mod tests {
 
     #[test]
     fn whole_messages_of_the_engine() {
-        let _g = TEST_LOCK.lock();
+        let _g = own_lang();
         set_lang(Lang::Ru);
         for (en, ru) in [
             (

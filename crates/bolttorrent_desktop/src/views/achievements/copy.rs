@@ -573,7 +573,7 @@ pub fn summary(n: usize, past: bool) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::i18n::{Lang, TEST_LOCK, set_lang};
+    use crate::i18n::{Lang, own_lang, set_lang};
 
     fn state(award: Award, value: u64) -> AwardState {
         let r = award.rule();
@@ -592,7 +592,7 @@ mod tests {
 
     #[test]
     fn progress_reads_in_the_units_of_the_rule() {
-        let _g = TEST_LOCK.lock();
+        let _g = own_lang();
         set_lang(Lang::Ru);
         assert_eq!(
             progress(&state(Award::Streak30, 23)).as_deref(),
@@ -654,7 +654,7 @@ mod tests {
     /// What is left reads as a thing to do, never as nothing, and never as less than it is.
     #[test]
     fn what_is_left_reads_in_the_words_of_the_award() {
-        let _g = TEST_LOCK.lock();
+        let _g = own_lang();
         let is = |award: Award, value: u64, ru: &str, en: &str| {
             let s = state(award, value);
             set_lang(Lang::Ru);

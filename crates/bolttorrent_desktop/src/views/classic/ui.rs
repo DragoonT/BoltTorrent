@@ -425,11 +425,11 @@ pub fn cat_color(name: &str, p: &Palette) -> Hsla {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{i18n::{Lang, TEST_LOCK, set_lang}, theme::contrast};
+    use crate::{i18n::{Lang, own_lang, set_lang}, theme::contrast};
 
     #[test]
     fn numbers_read_the_local_way() {
-        let _g = TEST_LOCK.lock();
+        let _g = own_lang();
         set_lang(Lang::Ru);
         assert_eq!(grouped(1063), "1\u{a0}063");
         assert_eq!(two(0.0), "0,00");

@@ -1188,7 +1188,7 @@ mod tests {
 
     #[test]
     fn spans_read_as_dates() {
-        let _g = crate::i18n::TEST_LOCK.lock();
+        let _g = crate::i18n::own_lang();
         crate::i18n::set_lang(Lang::En);
         let span = data::Span {
             start: date("2025-12-20"),

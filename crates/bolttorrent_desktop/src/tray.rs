@@ -645,7 +645,7 @@ mod tests {
     use super::*;
     use crate::{
         api::{Kind, Snapshot, SpeedMode, StateName},
-        i18n::{Lang, TEST_LOCK, set_lang},
+        i18n::{Lang, own_lang, set_lang},
     };
 
     fn snapshot() -> Snapshot {
@@ -683,7 +683,7 @@ mod tests {
 
     #[test]
     fn the_menu_names_the_last_five_finished_downloads() {
-        let _lang = TEST_LOCK.lock();
+        let _lang = own_lang();
         set_lang(Lang::Ru);
         let mut s = with(&[
             ("a", Some(10)),
@@ -721,7 +721,7 @@ mod tests {
 
     #[test]
     fn with_nothing_finished_the_block_is_absent() {
-        let _lang = TEST_LOCK.lock();
+        let _lang = own_lang();
         set_lang(Lang::Ru);
         let menu = entries(&MenuState::of(&with(&[("going", None)])), false);
         assert!(!menu.iter().any(|e| matches!(e, Entry::Note(_))));
@@ -834,7 +834,7 @@ mod tests {
 
     #[test]
     fn a_mac_shows_the_speeds_that_are_beside_the_icon() {
-        let _lang = crate::i18n::TEST_LOCK.lock();
+        let _lang = crate::i18n::own_lang();
         assert_eq!(super::beside(0, 0), "");
         let both = super::beside(5 << 20, 1 << 20);
         assert!(both.starts_with(" ↓ 5") && both.contains(" ↑ 1"), "{both}");
@@ -843,7 +843,7 @@ mod tests {
 
     #[test]
     fn the_tooltip_shows_speeds_unless_locked() {
-        let _lang = crate::i18n::TEST_LOCK.lock();
+        let _lang = crate::i18n::own_lang();
         crate::i18n::set_lang(crate::i18n::Lang::Ru);
         assert_eq!(super::tip(false, 0, 0, None), "BoltTorrent");
         let t = super::tip(false, 5 << 20, 0, None);
@@ -855,7 +855,7 @@ mod tests {
 
     #[test]
     fn the_tooltip_tells_how_far_a_long_start_got() {
-        let _lang = crate::i18n::TEST_LOCK.lock();
+        let _lang = crate::i18n::own_lang();
         crate::i18n::set_lang(crate::i18n::Lang::Ru);
         let mut start = crate::api::Startup {
             step: crate::api::StartupStep::Loading,

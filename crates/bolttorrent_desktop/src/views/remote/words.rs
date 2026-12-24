@@ -423,7 +423,7 @@ mod tests {
 
     #[test]
     fn remote_words_say_every_fault_in_both_languages() {
-        let _g = crate::i18n::TEST_LOCK.lock();
+        let _g = crate::i18n::own_lang();
         let cert = crate::api::demo::remote::demo_cert(false);
         let all = [
             RemoteFault::BadUrl,
@@ -472,7 +472,7 @@ mod tests {
     /// BoltTorrent sends; from qBittorrent, the limit where its numbers show it was reached.
     #[test]
     fn remote_words_say_why_one_is_stopped() {
-        let _g = crate::i18n::TEST_LOCK.lock();
+        let _g = crate::i18n::own_lang();
         let p = Palette::new(true, crate::api::Kind::Intake, false, crate::prefs::Look::Classic);
         let of = |status, reason: &str, max: Option<f64>| RemoteTorrent {
             status,
@@ -508,7 +508,7 @@ mod tests {
 
     #[test]
     fn remote_words_warn_about_http_only() {
-        let _g = crate::i18n::TEST_LOCK.lock();
+        let _g = crate::i18n::own_lang();
         assert_eq!(way_note(crate::api::remote_way("https://nas.example")), None);
         assert_eq!(way_note(crate::api::remote_way("http://127.0.0.1:8080")), None);
         let loud = |u: &str| way_note(crate::api::remote_way(u)).map(|n| n.0);

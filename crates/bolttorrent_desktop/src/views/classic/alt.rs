@@ -201,8 +201,8 @@ mod tests {
 
     #[test]
     fn a_letter_finds_its_menu() {
-        use crate::i18n::{Lang, TEST_LOCK, set_lang};
-        let _g = TEST_LOCK.lock();
+        use crate::i18n::{Lang, own_lang, set_lang};
+        let _g = own_lang();
         set_lang(Lang::Ru);
         assert_eq!(Menu::File.by_letter("в"), Some((Menu::View, true)));
         assert_eq!(Menu::View.by_letter("Ф"), Some((Menu::File, true)));

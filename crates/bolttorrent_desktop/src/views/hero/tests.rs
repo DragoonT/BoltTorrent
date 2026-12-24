@@ -156,7 +156,7 @@ fn the_bubble_stays_in_the_window() {
 #[test]
 fn times_say_the_day_where_the_chart_has_several() {
     use chrono::TimeZone as _;
-    let _g = crate::i18n::TEST_LOCK.lock();
+    let _g = crate::i18n::own_lang();
     crate::i18n::set_lang(Lang::Ru);
     let at = |d, h, m| {
         let t = chrono::Local.with_ymd_and_hms(2026, 12, d, h, m, 7).unwrap();
@@ -178,7 +178,7 @@ fn times_say_the_day_where_the_chart_has_several() {
 /// before anything was counted.
 #[test]
 fn the_tip_tells_quiet_from_closed_from_unknown() {
-    let _g = crate::i18n::TEST_LOCK.lock();
+    let _g = crate::i18n::own_lang();
     crate::i18n::set_lang(Lang::Ru);
     let axis = Axis::new(ChartSpan::Week, 1_797_249_600, 28.);
     let (mut vals, mut secs) = (vec![0u64; 672], vec![0u32; 672]);

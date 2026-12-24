@@ -841,7 +841,7 @@ pub fn cat_menu(
 mod tests {
     use super::*;
     use crate::{
-        i18n::{Lang, TEST_LOCK, set_lang},
+        i18n::{Lang, own_lang, set_lang},
         views::list::sort::tests::torrent,
     };
 
@@ -877,7 +877,7 @@ mod tests {
 
     #[test]
     fn the_columns_menu_has_every_column_and_group_once() {
-        let _g = TEST_LOCK.lock();
+        let _g = own_lang();
         set_lang(Lang::En);
         let l = ListTable::default();
         let menu = columns_menu(&l, |c| (c == Column::Tracker).then_some("no room"));
@@ -902,7 +902,7 @@ mod tests {
 
     #[test]
     fn air_menu_has_no_queue_and_removes_from_air() {
-        let _g = TEST_LOCK.lock();
+        let _g = own_lang();
         set_lang(Lang::En);
         let mut t = torrent("x", Kind::Air, StateName::Seeding);
         t.content = ContentHint::Video;
@@ -940,7 +940,7 @@ mod tests {
 
     #[test]
     fn intake_menu_moves_files_and_in_the_queue() {
-        let _g = TEST_LOCK.lock();
+        let _g = own_lang();
         set_lang(Lang::En);
         let mut t = torrent("x", Kind::Intake, StateName::Queued);
         t.queue_pos = Some(0);
@@ -1018,7 +1018,7 @@ mod tests {
 
     #[test]
     fn the_piece_order_is_two_ticked_toggles_for_downloads_only() {
-        let _g = TEST_LOCK.lock();
+        let _g = own_lang();
         set_lang(Lang::En);
         let mut t = torrent("x", Kind::Intake, StateName::Downloading);
         t.queue_pos = Some(1);
@@ -1047,7 +1047,7 @@ mod tests {
     /// beside "Use existing folder…"; never for Air, a finished download or one being checked.
     #[test]
     fn an_unfinished_download_can_be_marked_complete_from_more() {
-        let _g = TEST_LOCK.lock();
+        let _g = own_lang();
         set_lang(Lang::En);
         let t = torrent("x", Kind::Intake, StateName::Paused);
         let more = submenu(&t, RowAct::MoreMenu).unwrap();
@@ -1071,7 +1071,7 @@ mod tests {
     /// checked or not checked at all does not (issue #10).
     #[test]
     fn a_download_waiting_for_its_check_can_go_first() {
-        let _g = TEST_LOCK.lock();
+        let _g = own_lang();
         set_lang(Lang::En);
         let mut t = torrent("x", Kind::Intake, StateName::Checking);
         assert!(t.check_waits());
@@ -1099,7 +1099,7 @@ mod tests {
 
     #[test]
     fn a_list_in_the_menus_place_leads_back() {
-        let _g = TEST_LOCK.lock();
+        let _g = own_lang();
         set_lang(Lang::En);
         let mut t = torrent("x", Kind::Intake, StateName::Downloading);
         t.queue_pos = Some(1);
@@ -1119,7 +1119,7 @@ mod tests {
 
     #[test]
     fn every_command_with_a_key_says_which() {
-        let _g = TEST_LOCK.lock();
+        let _g = own_lang();
         set_lang(Lang::En);
         let mut t = torrent("x", Kind::Intake, StateName::Downloading);
         t.queue_pos = Some(2);
@@ -1160,7 +1160,7 @@ mod tests {
 
     #[test]
     fn the_menu_fits_a_short_window() {
-        let _g = TEST_LOCK.lock();
+        let _g = own_lang();
         set_lang(Lang::Ru);
         // The longest menu: a queued download that plays and seeds.
         let mut t = torrent("x", Kind::Intake, StateName::Queued);
@@ -1196,7 +1196,7 @@ mod tests {
 
     #[test]
     fn copy_opens_name_hash_magnet_comment_and_path() {
-        let _g = TEST_LOCK.lock();
+        let _g = own_lang();
         set_lang(Lang::En);
         let t = torrent("x", Kind::Intake, StateName::Seeding);
         assert_eq!(
@@ -1223,7 +1223,7 @@ mod tests {
 
     #[test]
     fn selects_mark_the_current_choice() {
-        let _g = TEST_LOCK.lock();
+        let _g = own_lang();
         set_lang(Lang::En);
         let now = Order { by: SortKey::Name, turned: true };
         let s = order_menu(Some(Kind::Air), now, ViewMode::Rows, true);

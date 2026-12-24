@@ -238,7 +238,7 @@ mod tests {
     use super::*;
     use crate::{
         api::Kind,
-        i18n::{Lang, TEST_LOCK, set_lang},
+        i18n::{Lang, own_lang, set_lang},
         views::list::sort::tests::torrent,
     };
 
@@ -250,7 +250,7 @@ mod tests {
 
     #[test]
     fn the_queue_says_when_it_is_done_and_what_it_waits_for() {
-        let _g = TEST_LOCK.lock();
+        let _g = own_lang();
         set_lang(Lang::Ru);
         use StateName::*;
         let q = Queue::of(&[of(Downloading, 400, 2), of(Queued, 0, 0), of(Paused, 0, 0)]);
@@ -287,7 +287,7 @@ mod tests {
         let week = week(&[of("2026-12-15", 9), of("2026-12-16", 5), of("2026-12-22", 7)], today, false);
         assert_eq!(week.iter().map(|d| d.1).collect::<Vec<_>>(), [5, 0, 0, 0, 0, 0, 7]);
         assert_eq!(week[6].0, today);
-        let _g = TEST_LOCK.lock();
+        let _g = own_lang();
         set_lang(Lang::Ru);
         assert_eq!(letters(today), "вт");
         set_lang(Lang::En);

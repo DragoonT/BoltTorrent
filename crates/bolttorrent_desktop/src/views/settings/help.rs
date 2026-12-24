@@ -950,7 +950,7 @@ mod tests {
 
     #[test]
     fn every_term_has_both_languages() {
-        let _g = crate::i18n::TEST_LOCK.lock();
+        let _g = crate::i18n::own_lang();
         use Term::*;
         let all = [
             Peer, Seed, Piece, Availability, Slot, Requests, Slow, Rotation, Ratio, Miles, SeedTime, SuperSeed, Tracker, Tiers, Announce,

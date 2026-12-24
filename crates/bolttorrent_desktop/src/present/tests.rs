@@ -4,12 +4,12 @@ use super::errors::os_error;
 use super::state::ordinal;
 use crate::{
     api::{Backend, demo::DemoBackend},
-    i18n::{TEST_LOCK, set_lang},
+    i18n::{own_lang, set_lang},
 };
 
 #[test]
 fn rows_tell_their_story() {
-    let _g = TEST_LOCK.lock();
+    let _g = own_lang();
     set_lang(Lang::En);
     let demo = DemoBackend::without_clock(Default::default());
     let snap = futures::executor::block_on(demo.snapshot()).unwrap();
@@ -41,7 +41,7 @@ fn rows_tell_their_story() {
 
 #[test]
 fn an_error_has_a_short_form() {
-    let _g = TEST_LOCK.lock();
+    let _g = own_lang();
     let full = "error writing to \"lesson-02.mkv\": There is not enough space on the disk. (os error 112)";
     let gone = "The files do not match the torrent: verified 2147483648 of 2576980377 bytes (83.3%). \
                     Choose the folder with the complete original files and check again";
@@ -62,7 +62,7 @@ fn an_error_has_a_short_form() {
 #[cfg(target_os = "linux")]
 #[test]
 fn the_reasons_of_linux_are_read_as_its_own() {
-    let _g = TEST_LOCK.lock();
+    let _g = own_lang();
     set_lang(Lang::En);
     let brief = |code: i32| {
         let e = std::io::Error::from_raw_os_error(code);
@@ -97,7 +97,7 @@ fn a_download_says_what_waits_for_its_check() {
         api::{CheckRow, CheckingFile, RestRow},
         views::list::sort::{share_of, tests::torrent},
     };
-    let _g = TEST_LOCK.lock();
+    let _g = own_lang();
     let mb = 1024 * 1024;
     let mut t = torrent("a", Kind::Intake, StateName::Downloading);
     (t.selected_bytes, t.progress_bytes) = (800 * mb, 200 * mb);
@@ -164,7 +164,7 @@ fn a_download_says_what_waits_for_its_check() {
 /// Issue #37: why an ending of unfinished files is refused is said in Russian too.
 #[test]
 fn every_refused_ending_is_explained_in_russian() {
-    let _g = TEST_LOCK.lock();
+    let _g = own_lang();
     set_lang(Lang::Ru);
     for bad in ["part", ".", ".a/b", ".a b", ".part.", ".exe", ".mkv", &format!(".{}", "x".repeat(40))] {
         let e = bolttorrent_core::disk::validate_incomplete_suffix(bad).unwrap_err();
@@ -177,7 +177,7 @@ fn every_refused_ending_is_explained_in_russian() {
 #[test]
 fn the_check_names_the_file_it_reads() {
     use crate::api::{CheckRow, CheckingFile};
-    let _g = TEST_LOCK.lock();
+    let _g = own_lang();
     let mut t = crate::views::list::sort::tests::torrent("a", Kind::Air, StateName::Checking);
     assert_eq!(check_now(&t), None, "the engine said nothing");
     let file = CheckingFile {
@@ -222,7 +222,7 @@ fn the_check_names_the_file_it_reads() {
 /// Russian it is «ещё не открыта», not «ждёт загрузки», which reads as waiting to download.
 #[test]
 fn a_download_waiting_to_load_says_so_and_what_comes_next() {
-    let _g = TEST_LOCK.lock();
+    let _g = own_lang();
     set_lang(Lang::En);
     let mut t = crate::views::list::sort::tests::torrent("a", Kind::Intake, StateName::Loading);
     (t.selected_bytes, t.progress_bytes, t.finished) = (922 << 20, 0, false);
@@ -241,7 +241,7 @@ fn a_download_waiting_to_load_says_so_and_what_comes_next() {
 /// downloading («Загружаем торренты» did).
 #[test]
 fn the_start_opens_torrents_and_never_says_it_downloads_them() {
-    let _g = TEST_LOCK.lock();
+    let _g = own_lang();
     let s = Startup {
         step: StartupStep::Loading,
         done: 65,
@@ -265,7 +265,7 @@ fn the_start_opens_torrents_and_never_says_it_downloads_them() {
 #[test]
 fn a_check_that_reads_nothing_promises_no_share() {
     use crate::api::CheckRow;
-    let _g = TEST_LOCK.lock();
+    let _g = own_lang();
     set_lang(Lang::En);
     let mut t = crate::views::list::sort::tests::torrent("a", Kind::Intake, StateName::Checking);
     (t.selected_bytes, t.progress_bytes) = (100, 0);
@@ -322,7 +322,7 @@ fn a_check_that_reads_nothing_promises_no_share() {
 
 #[test]
 fn the_line_names_the_limit_that_holds() {
-    let _g = TEST_LOCK.lock();
+    let _g = own_lang();
     set_lang(Lang::En);
     let mut t = crate::views::list::sort::tests::torrent("a", Kind::Intake, StateName::Seeding);
     t.finished = true;
@@ -337,7 +337,7 @@ fn the_line_names_the_limit_that_holds() {
 /// A seed's line is the twin of a download's «856 MB of 1.3 GB»: no ratio to know about.
 #[test]
 fn a_seed_says_what_it_gave_and_of_how_much() {
-    let _g = TEST_LOCK.lock();
+    let _g = own_lang();
     let gb = 1024 * 1024 * 1024;
     let mut t = crate::views::list::sort::tests::torrent("a", Kind::Intake, StateName::Seeding);
     (t.finished, t.selected_bytes, t.uploaded_bytes) = (true, 2 * gb, gb / 2);
@@ -366,7 +366,7 @@ fn a_seed_says_what_it_gave_and_of_how_much() {
 /// An original of a moved file that stays is said on the row, and in full in Russian too.
 #[test]
 fn an_original_left_behind_is_on_the_row_and_reads_in_russian() {
-    let _g = TEST_LOCK.lock();
+    let _g = own_lang();
     set_lang(Lang::En);
     let mut t =
         crate::views::list::sort::tests::torrent("a", Kind::Intake, StateName::Downloading);
@@ -414,7 +414,7 @@ fn an_original_left_behind_is_on_the_row_and_reads_in_russian() {
 /// A path that holds a network word is a path, not a tracker's trouble.
 #[test]
 fn a_torrents_error_is_not_read_as_a_trackers() {
-    let _g = TEST_LOCK.lock();
+    let _g = own_lang();
     set_lang(Lang::En);
     let text = r#"error writing to "D:\Kessler\tls.mkv": Access is denied. (os error 5)"#;
     let e = EngineEvent {
@@ -432,7 +432,7 @@ fn a_torrents_error_is_not_read_as_a_trackers() {
 
 #[test]
 fn errors_read_in_plain_words() {
-    let _g = TEST_LOCK.lock();
+    let _g = own_lang();
     set_lang(Lang::En);
     assert_eq!(
         human_error("bt.example.org · tracker timed out after 20 s"),
@@ -448,7 +448,7 @@ fn errors_read_in_plain_words() {
 /// What the real engine sends (bolttorrent_core, librqbit) reads in Russian in the Russian UI.
 #[test]
 fn engine_words_read_in_russian() {
-    let _g = TEST_LOCK.lock();
+    let _g = own_lang();
     set_lang(Lang::Ru);
     let ev = |kind, text: &str| EngineEvent {
         id: 0,
@@ -611,7 +611,7 @@ fn engine_words_read_in_russian() {
 /// download marked complete read in Russian; the latter never as «Файлы проверены».
 #[test]
 fn the_check_before_upload_reads_in_russian() {
-    let _g = TEST_LOCK.lock();
+    let _g = own_lang();
     set_lang(Lang::Ru);
     let ev = |kind, text: &str| EngineEvent {
         id: 0,
@@ -662,7 +662,7 @@ fn the_check_before_upload_reads_in_russian() {
 /// word of peers, seeds or a ratio.
 #[test]
 fn a_file_from_a_link_tells_its_own_story() {
-    let _g = crate::i18n::TEST_LOCK.lock();
+    let _g = crate::i18n::own_lang();
     crate::i18n::set_lang(Lang::En);
     let mut t = crate::views::list::sort::tests::torrent("a.zip", Kind::Intake, StateName::Downloading);
     (t.total_bytes, t.selected_bytes, t.progress_bytes) = (4 << 20, 4 << 20, 1 << 20);

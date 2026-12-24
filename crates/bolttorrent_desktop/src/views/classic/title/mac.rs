@@ -557,7 +557,7 @@ fn collect(menu: &NSMenu, out: &mut Vec<(Retained<NSMenuItem>, Option<Sel>)>) {
 mod tests {
     use super::*;
     use crate::{
-        i18n::{TEST_LOCK, set_lang},
+        i18n::{own_lang, set_lang},
         views::classic::arrange::Table,
     };
 
@@ -633,7 +633,7 @@ mod tests {
 
     #[test]
     fn the_bar_is_a_macs_in_both_languages() {
-        let _lang = TEST_LOCK.lock();
+        let _lang = own_lang();
         for (l, settings, close) in [
             (Lang::Ru, "Настройки…", "Закрыть окно"),
             (Lang::En, "Settings…", "Close window"),

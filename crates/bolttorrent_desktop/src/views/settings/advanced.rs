@@ -285,12 +285,12 @@ fn at_once_unit(n: u32) -> String {
 #[cfg(test)]
 mod tests {
     use super::{AT_ONCE_HINT, at_once_unit};
-    use crate::i18n::{Lang, TEST_LOCK, set_lang};
+    use crate::i18n::{Lang, own_lang, set_lang};
 
     /// Issue #23: the unit agrees with the number in the box.
     #[test]
     fn the_unit_of_checks_at_once_agrees_with_the_number() {
-        let _g = TEST_LOCK.lock();
+        let _g = own_lang();
         set_lang(Lang::Ru);
         let ru: Vec<String> = [1, 2, 4, 5, 11, 21].into_iter().map(at_once_unit).collect();
         set_lang(Lang::En);

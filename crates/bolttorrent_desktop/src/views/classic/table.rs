@@ -2372,7 +2372,7 @@ mod tests {
 
     #[test]
     fn every_column_measures_as_text() {
-        let _g = crate::i18n::TEST_LOCK.lock();
+        let _g = crate::i18n::own_lang();
         crate::i18n::set_lang(Lang::En);
         let mut t = torrent("Arch Linux", Kind::Intake, StateName::Downloading);
         t.down_bps = 2048;
@@ -2457,7 +2457,7 @@ mod tests {
     /// without a working tracker first.
     #[test]
     fn the_tracker_column_counts_and_sorts_errors_first() {
-        let _g = crate::i18n::TEST_LOCK.lock();
+        let _g = crate::i18n::own_lang();
         crate::i18n::set_lang(Lang::En);
         let mut ok = torrent("ok", Kind::Intake, StateName::Seeding);
         ok.trackers = vec![tr("a.example", Some("timed out"), true, false), tr("b.example", None, true, false)];
@@ -2504,7 +2504,7 @@ mod tests {
     /// The hint names hosts only: the key in an address never reaches it, nor the row.
     #[test]
     fn the_tracker_hint_keeps_keys_out() {
-        let _g = crate::i18n::TEST_LOCK.lock();
+        let _g = crate::i18n::own_lang();
         crate::i18n::set_lang(Lang::En);
         let mut t = torrent("t", Kind::Intake, StateName::Seeding);
         let host = bolttorrent_core::host_of("http://plab.site/ann?uk=SECRET_KEY");
@@ -2650,7 +2650,7 @@ mod tests {
 
     #[test]
     fn progress_reads_with_one_decimal() {
-        let _g = crate::i18n::TEST_LOCK.lock();
+        let _g = crate::i18n::own_lang();
         crate::i18n::set_lang(Lang::En);
         assert_eq!(pct(0.642), "64.2%");
         assert_eq!(pct(1.0), "100%");

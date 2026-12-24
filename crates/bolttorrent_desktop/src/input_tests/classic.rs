@@ -185,7 +185,7 @@ fn a_double_click_does_what_was_chosen_for_it(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn the_waiting_words_read_whole_in_the_status_column(cx: &mut TestAppContext) {
     use crate::{api::Torrent, i18n::Lang};
-    let _lang = crate::i18n::TEST_LOCK.lock();
+    let _lang = crate::i18n::own_lang();
     crate::i18n::set_lang(Lang::Ru);
     let loads = |t: &Torrent| t.state == StateName::Loading;
     let waits = |t: &Torrent| t.check_waits();
@@ -220,7 +220,7 @@ fn the_waiting_words_read_whole_in_the_status_column(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn a_start_keeps_the_free_space_in_the_status_bar(cx: &mut TestAppContext) {
     use crate::i18n::Lang;
-    let _lang = crate::i18n::TEST_LOCK.lock();
+    let _lang = crate::i18n::own_lang();
     for lang in [Lang::Ru, Lang::En] {
         crate::i18n::set_lang(lang);
         let start = StartOptions::default();

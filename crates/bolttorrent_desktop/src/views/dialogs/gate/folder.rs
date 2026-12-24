@@ -311,11 +311,11 @@ fn away(folder: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::i18n::{Lang, TEST_LOCK, set_lang};
+    use crate::i18n::{Lang, own_lang, set_lang};
 
     #[test]
     fn the_disks_word_in_both_languages() {
-        let _g = TEST_LOCK.lock();
+        let _g = own_lang();
         let ok = DirLook { drive: true, there: true, free: Some(12 * GB), writable: Some(true) };
         let line = |look: &DirLook, need: Option<u64>, keep: Option<u64>| {
             let (tone, text) = says(look, "E:\\Video", need, keep);

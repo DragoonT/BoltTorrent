@@ -215,7 +215,7 @@ fn a_changed_name_is_put_back(cx: &mut TestAppContext) {
 /// «Скачать» waits. A name typed and not yet taken goes with the start.
 #[gpui_kit::test]
 fn a_name_that_cannot_be_holds_the_start_back(cx: &mut TestAppContext) {
-    let _lang = crate::i18n::TEST_LOCK.lock();
+    let _lang = crate::i18n::own_lang();
     let dir = Temp::new("clash");
     for lang in [Lang::En, Lang::Ru] {
         crate::i18n::set_lang(lang);

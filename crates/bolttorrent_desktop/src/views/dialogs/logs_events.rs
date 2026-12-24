@@ -199,7 +199,7 @@ pub fn filter<'a>(events: &[&'a EngineEvent], sort: Sort, q: &str) -> Vec<&'a En
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::i18n::{Lang, TEST_LOCK, set_lang};
+    use crate::i18n::{Lang, own_lang, set_lang};
 
     fn at(day: u32, hour: u32) -> u64 {
         use chrono::TimeZone as _;
@@ -221,7 +221,7 @@ mod tests {
 
     #[test]
     fn a_day_says_the_same_thing_once() {
-        let _g = TEST_LOCK.lock();
+        let _g = own_lang();
         set_lang(Lang::Ru);
         use EventKind::*;
         let list = [

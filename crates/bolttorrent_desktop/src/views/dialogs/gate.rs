@@ -1698,7 +1698,7 @@ mod tests {
 
     #[test]
     fn what_went_wrong_is_said_in_the_windows_language() {
-        let _g = crate::i18n::TEST_LOCK.lock();
+        let _g = crate::i18n::own_lang();
         let page = b"<html>404</html>";
         let no_torrent = bolttorrent_core::preflight::listing(page).unwrap_err();
         let nobody = anyhow::anyhow!("Could not fetch magnet metadata within 60 seconds");

@@ -750,7 +750,7 @@ pub(crate) mod tests {
 
     #[test]
     fn the_headings_of_states_start_with_trouble() {
-        let _g = crate::i18n::TEST_LOCK.lock();
+        let _g = crate::i18n::own_lang();
         crate::i18n::set_lang(crate::i18n::Lang::En);
         let a = torrent("a", Kind::Air, StateName::Seeding);
         let b = torrent("b", Kind::Intake, StateName::Paused);

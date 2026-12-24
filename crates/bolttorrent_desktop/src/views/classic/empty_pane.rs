@@ -257,7 +257,7 @@ mod tests {
 
     #[test]
     fn intake_has_four_ways_and_air_three() {
-        let _g = crate::i18n::TEST_LOCK.lock();
+        let _g = crate::i18n::own_lang();
         let go = |k| -> Vec<Option<Open>> {
             ways(k).iter().map(|w| w.go.map(|(_, o)| o)).collect()
         };
@@ -277,7 +277,7 @@ mod tests {
 
     #[test]
     fn a_wide_pane_shows_cards_and_a_narrow_one_rows() {
-        let _g = crate::i18n::TEST_LOCK.lock();
+        let _g = crate::i18n::own_lang();
         // Under the table in a 1200 px window (the sidebar takes 215): four cards.
         assert!(as_cards(4, 1200. - 215.));
         // Docked on the right (480 px) or a 960 px window at 125 %: rows.

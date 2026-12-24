@@ -466,7 +466,7 @@ pub fn question_words(p: Picked, only: Option<&str>, bin: bool) -> [String; 2] {
 mod tests {
     use super::*;
     use crate::{
-        i18n::{Lang, TEST_LOCK, set_lang},
+        i18n::{Lang, own_lang, set_lang},
         views::list::sort::tests::torrent,
     };
 
@@ -608,7 +608,7 @@ mod tests {
 
     #[test]
     fn a_row_says_when_it_gave_last() {
-        let _g = TEST_LOCK.lock();
+        let _g = own_lang();
         let mut t = done("a", "D:\\x", 1);
         t.finished_unix = Some(NOW - 200 * DAY);
         set_lang(Lang::Ru);
@@ -637,7 +637,7 @@ mod tests {
 
     #[test]
     fn the_foot_tells_what_it_gives() {
-        let _g = TEST_LOCK.lock();
+        let _g = own_lang();
         set_lang(Lang::Ru);
         let room = Some(DiskRoom { free: 1 << 30, total: 100 << 30 });
         let p = |gb: u64| Picked { n: 1, bytes: gb << 30, ..Default::default() };

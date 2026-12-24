@@ -404,7 +404,7 @@ impl DetailsView {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::i18n::{Lang, TEST_LOCK, set_lang};
+    use crate::i18n::{Lang, own_lang, set_lang};
 
     const MB: u64 = 1 << 20;
 
@@ -415,7 +415,7 @@ mod tests {
     /// «30 мин» is half an hour, however young the download is.
     #[test]
     fn a_young_download_has_the_half_hour_it_says() {
-        let _g = TEST_LOCK.lock();
+        let _g = own_lang();
         set_lang(Lang::Ru);
         let mut m = [0u64; 30];
         m[26..].copy_from_slice(&[60 * MB, 120 * MB, 180 * MB, 30 * MB]);
@@ -450,7 +450,7 @@ mod tests {
 
     #[test]
     fn what_is_not_known_whole_is_said_so() {
-        let _g = TEST_LOCK.lock();
+        let _g = own_lang();
         set_lang(Lang::En);
         let mut hours = [0u64; 24];
         hours[20] = 40 * MB;

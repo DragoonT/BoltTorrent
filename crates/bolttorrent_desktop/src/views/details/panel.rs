@@ -72,7 +72,7 @@ mod tests {
 
     #[test]
     fn the_day_it_was_added_is_said_once() {
-        let _g = crate::i18n::TEST_LOCK.lock();
+        let _g = crate::i18n::own_lang();
         crate::i18n::set_lang(crate::i18n::Lang::Ru);
         let now = 1_800_000_000;
         let days = |s: &str| ["сегодня", "вчера", "янв"].iter().filter(|d| s.contains(**d)).count();

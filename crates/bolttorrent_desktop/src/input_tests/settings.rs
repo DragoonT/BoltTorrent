@@ -227,7 +227,7 @@ fn the_preview_stands_beside_the_page_when_there_is_room(cx: &mut TestAppContext
 #[gpui_kit::test]
 fn number_boxes_keep_room_for_the_number_beside_any_unit(cx: &mut TestAppContext) {
     use crate::i18n::Lang;
-    let _lang = crate::i18n::TEST_LOCK.lock();
+    let _lang = crate::i18n::own_lang();
     let leak = |s: String| -> &'static str { Box::leak(s.into_boxed_str()) };
     let mut bad = Vec::new();
     for lang in [Lang::Ru, Lang::En] {

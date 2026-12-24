@@ -464,7 +464,7 @@ mod tests {
     use super::*;
     use crate::{
         api::{Backend as _, StateName, demo::{DemoBackend, DemoOptions}},
-        i18n::{TEST_LOCK, set_lang},
+        i18n::{own_lang, set_lang},
     };
     use bolttorrent_core::GivenDays;
 
@@ -505,7 +505,7 @@ mod tests {
     /// totals; the rest of the categories is counted.
     #[test]
     fn the_rows_follow_the_period() {
-        let _g = TEST_LOCK.lock();
+        let _g = own_lang();
         set_lang(Lang::En);
         let snap = torrents(40);
         let week = GivenDays { by: [("t7".to_owned(), 80), ("t3".to_owned(), 20)].into(), since_unix: Some(1) };

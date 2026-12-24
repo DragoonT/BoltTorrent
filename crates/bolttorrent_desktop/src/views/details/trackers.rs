@@ -533,7 +533,7 @@ fn own_rows(t: &Torrent, rows: Option<&[TrackerRow]>) -> Vec<Option<(usize, Trac
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::i18n::{Lang, TEST_LOCK, set_lang};
+    use crate::i18n::{Lang, own_lang, set_lang};
 
     fn tr() -> Tracker {
         Tracker {
@@ -582,7 +582,7 @@ mod tests {
     #[test]
     fn the_verdict_says_whether_they_answer() {
         use crate::views::list::sort::tests::torrent;
-        let _g = TEST_LOCK.lock();
+        let _g = own_lang();
         set_lang(Lang::Ru);
         let mut t = torrent("x", Kind::Intake, StateName::Downloading);
         let good = Tracker { contacted: true, last_ok_secs: Some(5), ..tr() };
@@ -613,7 +613,7 @@ mod tests {
     /// Issue #56: an answer without numbers is told apart from no answer.
     #[test]
     fn a_line_says_when_a_tracker_tells_no_numbers() {
-        let _g = TEST_LOCK.lock();
+        let _g = own_lang();
         set_lang(Lang::En);
         let mut x = Tracker { contacted: true, last_ok_secs: Some(600), sent_peers: Some(12), ..tr() };
         assert_eq!(line_of(&x), "doesn't report numbers · sent 12 peers");
@@ -633,7 +633,7 @@ mod tests {
 
     #[test]
     fn trackers_say_what_they_did() {
-        let _g = TEST_LOCK.lock();
+        let _g = own_lang();
         set_lang(Lang::En);
         assert_eq!(tracker_sub(&tr()), "not contacted yet");
         let mut x = tr();
