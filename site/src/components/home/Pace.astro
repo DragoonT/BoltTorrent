@@ -1,0 +1,33 @@
+---
+// The first days of the program as they went: a line for every request, from the hour it was made to the version that brought it. "Now" goes over it, and the visitor can take it by hand (scripts/home/pace.ts).
+import { alive, brought, told } from '../../data/home';
+import { langs, type Lang } from '../../i18n/langs';
+import { site } from '../../data/site';
+const lang = (Astro.currentLocale ?? 'en') as Lang, tag = lang === 'en' ? 'en-GB' : langs[lang].tag, DAY = 864e5, LAST = alive.versions.length - 1;
+const at = (s: string) => Date.parse(s), first = Math.floor(at(alive.versions[0].at) / DAY) * DAY, end = Math.ceil(at(alive.versions[LAST].at) / DAY) * DAY, x = (t: number) => ((t - first) / (end - first)) * 100;
+const days = Array.from({ length: (end - first) / DAY }, (_, i) => new Date(first + i * DAY)), out = new Map(alive.versions.map((v) => [v.v, at(v.at)])), long = (d: Date) => d.toLocaleDateString(tag, { month: 'long', day: 'numeric', timeZone: 'UTC' });
+const hours = (h: number) => new Intl.NumberFormat(tag, { style: 'unit', unit: 'hour', unitDisplay: 'long' }).format(Math.round(h));
+/** A version reaches down to the last request it brought, and says there how many they were */
+const reach = (v: string) => alive.asks.reduce((a, r, i) => (r.v === v ? i + 1 : a), 0), many = (v: string) => alive.asks.filter((r) => r.v === v).length;
+---
+<div class="tempo" id="pace" style={`--n:${days.length};--asks:${alive.asks.length}`} data-from={first} data-to={end}>
+  <div class="pace-chart">
+    <div class="pace-in">
+      <ol class="pace-scale" aria-hidden="true" translate="no">{days.map((d, i) => <li>{i ? d.getUTCDate() : long(d)}</li>)}</ol>
+      <ol class="pace-asks" aria-hidden="true">
+        {alive.asks.map((a, i) => <li style={`--i:${i};--a:${x(at(a.asked)).toFixed(3)}%;--b:${x(out.get(a.v)!).toFixed(3)}%`} data-a={at(a.asked)} data-b={out.get(a.v)}>{told[a.n] && <span class="pace-told"><span>{told[a.n]}</span> <b translate="no">{hours(a.long)}</b></span>}</li>)}
+      </ol>
+      <ol class="pace-versions" aria-label="Versions">
+        {alive.versions.map((v, i) => <li class:list={[i === LAST && 'newest']} style={`--x:${x(at(v.at)).toFixed(3)}%;--reach:${reach(v.v)}`} data-at={at(v.at)}><b translate="no">{v.v}</b> <span>{brought[v.v]}</span>{many(v.v) > 0 && <i translate="no" aria-hidden="true">{many(v.v)}</i>}</li>)}
+      </ol>
+      <i class="pace-now" aria-hidden="true"></i>
+    </div>
+    <div class="pace-caption" aria-hidden="true" data-live><small translate="no" data-when>{long(new Date(at(alive.versions[LAST].at)))}</small><b translate="no" data-v>{alive.versions[LAST].v}</b><p data-what>{brought[alive.versions[LAST].v]}</p><p class="pace-granted"><span>Requests in it:</span> <i translate="no" data-many>{many(alive.versions[LAST].v)}</i></p></div>
+  </div>
+  <ul class="pace-say">
+    <li><b translate="no">{alive.day} / {alive.asks.length}</b><p>of the requests written on GitHub were in a new version within a day.</p></li>
+    <li><b translate="no">{hours(alive.half)}</b><p>were enough for half of them.</p></li>
+    <li><b translate="no">{hours(alive.longest)}</b><p>is the longest that anybody had to wait. They had asked for Linux.</p></li>
+  </ul>
+  <p class="pace-do"><a class="btn" href={`${site.links.issues}/new/choose`}>Write what you miss</a></p>
+</div>
