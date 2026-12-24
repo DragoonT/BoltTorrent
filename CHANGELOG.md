@@ -11,10 +11,16 @@ items into the signed update file. -->
 
 ## Next
 
-- Changing **Peers in total** no longer restarts anything: the peers that fit stay connected, and those over the new limit
-  that gave and took least are let go (#69).
-- When a setting does restart the downloads or Air, they come back on the port they had. BoltTorrent could take its own port,
-  not closed yet, for another program's and switch to a random one that the router doesn't forward (#69).
+![BoltTorrent 2.8.1: right where it left off](docs/media/releases/2.8.1/cover.png)
+
+**Right where it left off.** [What is new, in films](docs/releases/2.8.1.md)
+
+### Seeding and limits
+
+- With “Seed at once, check each piece on its first upload”, or after “Mark as complete”, BoltTorrent now remembers after a
+  restart which pieces it has checked. While a file keeps its place, its size and its modification time, the checked pieces
+  are not read again before they are sent, so a long list on hard disks no longer starts over after each restart or update.
+  Pieces read by a full check or checked as they were downloaded count too. After a pause nothing is read twice either.
 - Torrents brought over from qBittorrent follow their category and Settings where their limits there were "Default", now and
   when you change them later. Before, each of them got limits of its own, and a change in the category did nothing for it.
   Where qBittorrent's share limits differ from the ones here, the import names both and offers a tick that takes them into
@@ -26,31 +32,46 @@ items into the signed update file. -->
 - A torrent that stands stopped at its share limit starts again when what happens there becomes super seeding, in its own
   options, in its category or in Settings, and it keeps its limits. Until now only resuming it by hand helped, and that took its
   limits away.
-- In the Web UI you can add trackers to a torrent, or to several at once, change the address of a tracker and remove one.
-  A personal key in an address stays off the screen until you change that address.
-- The Web UI's settings have the trackers that are added to every new download: a switch and the list, as in the window.
+
+### The Web UI
+
 - The Web UI has its own choice of theme: light, dark or as on the device, and any of BoltTorrent's themes. Each browser keeps its
   own, so a phone and a computer can look different. "As in BoltTorrent" goes back to the themes of the window.
 - The text of the Web UI can be smaller or larger, from 90 to 130 %, and in another font: Inter as before, the one of the device, or
   any font installed there. Rows, columns and windows grow with it.
-- BoltTorrent speaks Italian: Settings → General → Language.
-- With “Seed at once, check each piece on its first upload”, or after “Mark as complete”, BoltTorrent now remembers after a
-  restart which pieces it has checked. While a file keeps its place, its size and its modification time, the checked pieces
-  are not read again before they are sent, so a long list on hard disks no longer starts over after each restart or update.
-  Pieces read by a full check or checked as they were downloaded count too. After a pause nothing is read twice either.
-- On Windows the mark that a file came from the internet no longer changes the file's modification time. It stays the time
-  the download was written.
-- A change of the Web UI's password or address could also cut off a page that was opened right after it.
-- On Linux BoltTorrent also comes as a Flatpak bundle, for x86-64 and 64-bit ARM: one file to install on any distribution with Flatpak.
-  It tells you about new versions, like the other packages.
-- In a small window of Tablo the progress bars no longer leave only “fiel…” of long names, and the button “Add” is not cut off
-  beside the details in a Mac's smallest window: it becomes a plus.
-- The window no longer waits for the disk after you pick a torrent or move a window. BoltTorrent remembers both for the next start, and
-  on a hard disk, or a busy one, writing that down could hold the window for a moment after each click.
-- Encrypted connections, which most peers use, take less of the processor: their cipher works about 1.4 times as fast.
+- In the Web UI you can add trackers to a torrent, or to several at once, change the address of a tracker and remove one.
+  A personal key in an address stays off the screen until you change that address.
+- The Web UI's settings have the trackers that are added to every new download: a switch and the list, as in the window.
+
+### Search
+
 - Search plugins go in several at once (Search → **Where to search…** → **Add a site**): pick as many .py files as you like, drop them on
   that window, or paste a link on each line. One that doesn't go in stops none of the others; it is named with the reason, and its
   link stays in the box (#74).
+
+### Languages and Linux
+
+- BoltTorrent speaks Italian: Settings → General → Language.
+- On Linux BoltTorrent also comes as a Flatpak bundle, for x86-64 and 64-bit ARM: one file to install on any distribution with Flatpak.
+  It tells you about new versions, like the other packages.
+
+### Faster and steadier
+
+- Changing **Peers in total** no longer restarts anything: the peers that fit stay connected, and those over the new limit
+  that gave and took least are let go (#69).
+- The window no longer waits for the disk after you pick a torrent or move a window. BoltTorrent remembers both for the next start, and
+  on a hard disk, or a busy one, writing that down could hold the window for a moment after each click.
+- Encrypted connections, which most peers use, take less of the processor: their cipher works about 1.4 times as fast.
+
+### Fixed
+
+- When a setting does restart the downloads or Air, they come back on the port they had. BoltTorrent could take its own port,
+  not closed yet, for another program's and switch to a random one that the router doesn't forward (#69).
+- A change of the Web UI's password or address could also cut off a page that was opened right after it.
+- On Windows the mark that a file came from the internet no longer changes the file's modification time. It stays the time
+  the download was written.
+- In a small window of Tablo the progress bars no longer leave only “fiel…” of long names, and the button “Add” is not cut off
+  beside the details in a Mac's smallest window: it becomes a plus.
 
 ## 2.8.0 — 2026-12-23
 

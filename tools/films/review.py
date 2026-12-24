@@ -45,5 +45,5 @@ document.querySelector("header").addEventListener("click",e=>{const b=e.target.c
 if __name__ == "__main__":
     p = argparse.ArgumentParser(); p.add_argument("version"); p.add_argument("--out"); a = p.parse_args(); v = a.version; docs = ROOT / "docs"
     print("README:", end=" "); r = pack((ROOT / "README.md").read_text("utf-8"), "docs/media/", docs); print("release:", end=" "); n = pack(notes(v), RAW.format(v), docs, release=True)
-    say = {"readme": ["Главная страница на GitHub. Строки под картинками раскрываются.", *r[1]], "release": ["Страница выпуска. Шесть фильмов в таблице, остальное в строках; в конце все изменения и установка.", *n[1]]}
+    say = {"readme": ["Главная страница на GitHub. Строки под картинками раскрываются.", *r[1]], "release": ["Страница выпуска. Главное в таблице с фильмами, остальное в строках; в конце все изменения и установка.", *n[1]]}
     h = PAGE.replace("@V", v.removesuffix(".0")).replace("@F5", font("Inter-Medium.ttf")).replace("@F6", font("Inter-SemiBold.ttf")).replace("@T", json.dumps(say, ensure_ascii=False)).replace("@P", json.dumps({"readme": r[0], "release": n[0]})); out = Path(a.out) if a.out else TOP / f"review-{v}.html"; out.write_text(h, "utf-8", newline="\n"); print(f"{out}: {len(h.encode()) / 1e6:.1f} MB")

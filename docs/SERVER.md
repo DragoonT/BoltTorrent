@@ -36,7 +36,7 @@ copied.
 to that user. For another one put your numbers (`id -u`, `id -g`) into `user: "1000:1000"`. `PUID` and `PGID`, known from other images, do
 nothing here. `BOLTTORRENT_UMASK: "002"` lets your group change the files too.
 
-**A new version:** `docker compose pull && docker compose up -d`. The log tells when one is out. Tags: `latest`, `2`, `2.8` and `2.8.0`.
+**A new version:** `docker compose pull && docker compose up -d`. The log tells when one is out. Tags: `latest`, `2`, `2.8` and `2.8.1`.
 
 **Without compose:**
 
