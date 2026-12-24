@@ -8550,7 +8550,7 @@ msgstr "tempo di seeding"
 #. Russian: действие на пределе
 #: crates/bolttorrent_desktop/src/views/dialogs/edit.rs
 msgid "what happens at the limit"
-msgstr ""
+msgstr "cosa succede al limite"
 
 #. Russian: Сохранено
 #. Russian: Сохранён
@@ -8612,7 +8612,7 @@ msgstr "Niente seeding"
 #. Russian: Как в категории
 #: crates/bolttorrent_desktop/src/views/dialogs/edit.rs
 msgid "As in the category"
-msgstr ""
+msgstr "Come nella categoria"
 
 #. Russian: отдача
 #: crates/bolttorrent_desktop/src/views/dialogs/edit.rs
@@ -8654,13 +8654,13 @@ msgstr "seeding senza limite"
 #: crates/bolttorrent_desktop/src/views/dialogs/edit.rs
 #, python-brace-format
 msgid "at the limit: {differ}"
-msgstr ""
+msgstr "al limite: {differ}"
 
 #. Russian: на пределе: {action}
 #: crates/bolttorrent_desktop/src/views/dialogs/edit.rs
 #, python-brace-format
 msgid "at the limit: {action}"
-msgstr ""
+msgstr "al limite: {action}"
 
 #. Russian: у {k} из {n}
 #: crates/bolttorrent_desktop/src/views/dialogs/edit.rs
@@ -11030,6 +11030,7 @@ msgstr "Non è stato modificato nulla."
 #: crates/bolttorrent_desktop/src/views/dialogs/settings_file.rs
 #: crates/bolttorrent_desktop/src/views/keys_card.rs
 #: crates/bolttorrent_desktop/src/views/mini.rs
+#: crates/bolttorrent_desktop/src/views/search_plugins/sources.rs
 #: crates/bolttorrent_setup/src/ui/kit.rs
 #: crates/bolttorrent_setup/src/ui/screens/done.rs
 #: crates/bolttorrent_setup/src/ui/screens/maintenance.rs
@@ -15701,6 +15702,12 @@ msgstr "versione {version}"
 msgid "Its plugin doesn't start. Look for a newer one."
 msgstr "Il suo plugin non si avvia. Cercane uno più recente."
 
+#. Russian: Ставим {n} из {total}…
+#: crates/bolttorrent_desktop/src/views/search_plugins/sources.rs
+#, python-brace-format
+msgid "Adding {n} of {total}…"
+msgstr "Aggiunta {n} di {total}…"
+
 #. Russian: Выполняем…
 #: crates/bolttorrent_desktop/src/views/search_plugins/sources.rs
 msgid "Working…"
@@ -15777,6 +15784,18 @@ msgstr "L'ha scritto qualcun altro. BoltTorrent lo esegue così com'è: come qua
 msgid "I understand, continue"
 msgstr "Ho capito, continua"
 
+#. Russian: плагин не добавлен, плагина не добавлено, плагинов не добавлено
+#: crates/bolttorrent_desktop/src/views/search_plugins/sources.rs
+msgid "plugin was not added"
+msgid_plural "plugins were not added"
+msgstr[0] "plugin non aggiunto"
+msgstr[1] "plugin non aggiunti"
+
+#. Russian: По одной ссылке в строке
+#: crates/bolttorrent_desktop/src/views/search_plugins/sources.rs
+msgid "One link on each line"
+msgstr "Un link per riga"
+
 #. Russian: По ссылке на плагин…
 #: crates/bolttorrent_desktop/src/views/search_plugins/sources.rs
 msgid "By a link to its plugin…"
@@ -15801,6 +15820,11 @@ msgstr "Cerca versioni nuove"
 #: crates/bolttorrent_desktop/src/views/search_plugins/sources.rs
 msgid "Open the site"
 msgstr "Apri il sito"
+
+#. Russian: Добавить эти поисковые плагины
+#: crates/bolttorrent_desktop/src/views/search_plugins/sources.rs
+msgid "Add these search plugins"
+msgstr "Aggiungi questi plugin di ricerca"
 
 #. Russian: Минуту…
 #: crates/bolttorrent_desktop/src/views/search_plugins/sources.rs
@@ -15836,6 +15860,24 @@ msgstr "Aggiornati: {list}"
 msgid "Not updated: {names}. {why}"
 msgstr "Non aggiornati: {names}. {why}"
 
+#. Russian: Вставьте ссылку https:// на файл плагина .py.
+#: crates/bolttorrent_desktop/src/views/search_plugins.rs
+msgid "Paste an https:// link to the plugin's .py file."
+msgstr "Incolla un link https:// al file .py del plugin."
+
+#. Russian: «{name}» {v} установлен
+#: crates/bolttorrent_desktop/src/views/search_plugins.rs
+#, python-brace-format
+msgid "“{name}” {v} installed"
+msgstr "“{name}” {v} installato"
+
+#. Russian: плагин установлен, плагина установлено, плагинов установлено
+#: crates/bolttorrent_desktop/src/views/search_plugins.rs
+msgid "plugin installed"
+msgid_plural "plugins installed"
+msgstr[0] "plugin installato"
+msgstr[1] "plugin installati"
+
 #. Russian: Не удалось изменить плагин
 #: crates/bolttorrent_desktop/src/views/search_plugins.rs
 msgid "Couldn't change the plugin"
@@ -15852,21 +15894,15 @@ msgstr "“{name}” rimosso"
 msgid "Couldn't uninstall the plugin"
 msgstr "Impossibile disinstallare il plugin"
 
+#. Russian: Дождитесь, пока установятся предыдущие плагины
+#: crates/bolttorrent_desktop/src/views/search_plugins.rs
+msgid "Wait until the plugins before these are installed"
+msgstr "Attendi che i plugin precedenti siano installati"
+
 #. Russian: Не удалось установить плагин
 #: crates/bolttorrent_desktop/src/views/search_plugins.rs
 msgid "Couldn't install the plugin"
 msgstr "Impossibile installare il plugin"
-
-#. Russian: «{name}» {v} установлен
-#: crates/bolttorrent_desktop/src/views/search_plugins.rs
-#, python-brace-format
-msgid "“{name}” {v} installed"
-msgstr "“{name}” {v} installato"
-
-#. Russian: Вставьте ссылку https:// на файл плагина .py.
-#: crates/bolttorrent_desktop/src/views/search_plugins.rs
-msgid "Paste an https:// link to the plugin's .py file."
-msgstr "Incolla un link https:// al file .py del plugin."
 
 #. Russian: Не удалось проверить обновления
 #: crates/bolttorrent_desktop/src/views/search_plugins.rs
@@ -17545,30 +17581,30 @@ msgstr "{m} min"
 #: crates/bolttorrent_desktop/src/views/settings/category_rules.rs
 msgid "torrent has limits of its own"
 msgid_plural "torrents have limits of their own"
-msgstr[0] ""
-msgstr[1] ""
+msgstr[0] "torrent ha limiti propri"
+msgstr[1] "torrent hanno limiti propri"
 
 #. Russian: Пусть следует категории
 #: crates/bolttorrent_desktop/src/views/settings/category_rules.rs
 msgid "Let it follow the category"
-msgstr ""
+msgstr "Fai seguire la categoria"
 
 #. Russian: Пусть следуют категории
 #: crates/bolttorrent_desktop/src/views/settings/category_rules.rs
 msgid "Let them follow the category"
-msgstr ""
+msgstr "Fai seguire la categoria"
 
 #. Russian: Рейтинг, время и действие, заданные ниже, на них не действуют: своё у раздачи важнее.
 #: crates/bolttorrent_desktop/src/views/settings/category_rules.rs
 msgid "The ratio, the times and the action below do nothing for them: what a torrent has of its own comes first."
-msgstr ""
+msgstr "Il rapporto, i tempi e l'azione qui sotto non hanno effetto su di loro: ciò che un torrent ha di proprio viene prima."
 
 #. Russian: раздача теперь следует категории, раздачи теперь следуют категории, раздач теперь следуют категории
 #: crates/bolttorrent_desktop/src/views/settings/category_rules.rs
 msgid "torrent follows its category now"
 msgid_plural "torrents follow their category now"
-msgstr[0] ""
-msgstr[1] ""
+msgstr[0] "torrent ora segue la sua categoria"
+msgstr[1] "torrent ora seguono la loro categoria"
 
 #. Russian: Своя папка…
 #: crates/bolttorrent_desktop/src/views/settings/category_rules.rs
@@ -21831,41 +21867,41 @@ msgstr "Esiste già una categoria “{n}”."
 #: crates/bolttorrent_desktop/src/views/settings/qb_import.rs
 #, python-brace-format
 msgid "Ratio limit: {theirs} in qBittorrent, {ours} here"
-msgstr ""
+msgstr "Limite di rapporto: {theirs} in qBittorrent, {ours} qui"
 
 #. Russian: Предел времени раздачи: в qBittorrent {theirs}, здесь {ours}
 #: crates/bolttorrent_desktop/src/views/settings/qb_import.rs
 #, python-brace-format
 msgid "Seeding time limit: {theirs} in qBittorrent, {ours} here"
-msgstr ""
+msgstr "Limite di tempo di seeding: {theirs} in qBittorrent, {ours} qui"
 
 #. Russian: Предел раздачи без отдачи: в qBittorrent {theirs}, здесь {ours}
 #: crates/bolttorrent_desktop/src/views/settings/qb_import.rs
 #, python-brace-format
 msgid "Inactive seeding time limit: {theirs} in qBittorrent, {ours} here"
-msgstr ""
+msgstr "Limite di seeding inattivo: {theirs} in qBittorrent, {ours} qui"
 
 #. Russian: Когда предел достигнут: здесь {ours}. qBittorrent удаляет раздачу, а вместо этого она будет останавливаться
 #: crates/bolttorrent_desktop/src/views/settings/qb_import.rs
 #, python-brace-format
 msgid "When a limit is reached: {ours} here. qBittorrent removes the torrent, and that would become “stop”"
-msgstr ""
+msgstr "Al raggiungimento di un limite: {ours} qui. qBittorrent rimuove il torrent, e diventerebbe “ferma”"
 
 #. Russian: Когда предел достигнут: в qBittorrent {theirs}, здесь {ours}
 #: crates/bolttorrent_desktop/src/views/settings/qb_import.rs
 #, python-brace-format
 msgid "When a limit is reached: {theirs} in qBittorrent, {ours} here"
-msgstr ""
+msgstr "Al raggiungimento di un limite: {theirs} in qBittorrent, {ours} qui"
 
 #. Russian: Какие пределы нужны: в qBittorrent все, здесь любой
 #: crates/bolttorrent_desktop/src/views/settings/qb_import.rs
 msgid "Limits that must be reached: all in qBittorrent, any one here"
-msgstr ""
+msgstr "Limiti da raggiungere: tutti in qBittorrent, uno qualsiasi qui"
 
 #. Russian: Какие пределы нужны: в qBittorrent любой, здесь все
 #: crates/bolttorrent_desktop/src/views/settings/qb_import.rs
 msgid "Limits that must be reached: any one in qBittorrent, all here"
-msgstr ""
+msgstr "Limiti da raggiungere: uno qualsiasi in qBittorrent, tutti qui"
 
 #. Russian: категории {list}
 #: crates/bolttorrent_desktop/src/views/settings/qb_import.rs
@@ -21912,13 +21948,13 @@ msgstr "Con la propria cartella invece di quella della categoria: {kept_manual}"
 #. Russian: его пределы раздачи теперь в настройках
 #: crates/bolttorrent_desktop/src/views/settings/qb_import.rs
 msgid "Settings have its share limits now"
-msgstr ""
+msgstr "i suoi limiti di condivisione sono ora nelle Impostazioni"
 
 #. Russian: уже за здешним пределом раздачи: {n}, они остановлены, а не удалены
 #: crates/bolttorrent_desktop/src/views/settings/qb_import.rs
 #, python-brace-format
 msgid "{n} past the share limit here, stopped instead of being removed"
-msgstr ""
+msgstr "{n} oltre il limite di condivisione di qui, fermati invece di essere rimossi"
 
 #. Russian: для {names} загрузки на пределе раздачи останавливаются, а не удаляются
 #: crates/bolttorrent_desktop/src/views/settings/qb_import.rs
@@ -22000,17 +22036,17 @@ msgstr "Trasferisci fermi"
 #. Russian: Они будут действовать для всех раздач без своих пределов, и для тех, что уже здесь.
 #: crates/bolttorrent_desktop/src/views/settings/qb_import.rs
 msgid "They will hold for every torrent without limits of its own, those already here too."
-msgstr ""
+msgstr "Varranno per ogni torrent senza limiti propri, anche per quelli già qui."
 
 #. Russian: Настройки останутся прежними, и раздачи, у которых в qBittorrent нет своих пределов, будут следовать им.
 #: crates/bolttorrent_desktop/src/views/settings/qb_import.rs
 msgid "Settings stay as they are, and the torrents that have no limits of their own in qBittorrent follow them."
-msgstr ""
+msgstr "Le Impostazioni restano come sono, e i torrent senza limiti propri in qBittorrent le seguono."
 
 #. Russian: Взять пределы раздачи из qBittorrent в настройки
 #: crates/bolttorrent_desktop/src/views/settings/qb_import.rs
 msgid "Take qBittorrent's share limits into Settings"
-msgstr ""
+msgstr "Porta i limiti di condivisione di qBittorrent nelle Impostazioni"
 
 #. Russian: Нет в {folder}
 #: crates/bolttorrent_desktop/src/views/settings/qb_import.rs
@@ -29939,6 +29975,53 @@ msgstr "Rimosso dall'elenco, ma {} resta"
 msgid "It came from a link and is no torrent, so this is not for it"
 msgstr "Arriva da un link e non è un torrent, quindi questa funzione non è disponibile"
 
+#. Russian: Выберите файл плагина .py
+#: crates/bolttorrent_desktop/src/engine_ru.rs
+msgid "Pick the plugin's .py file"
+msgstr "Scegli il file .py del plugin"
+
+#. Russian: Ссылка должна заканчиваться именем файла плагина, например …/engines/eztv.py
+#: crates/bolttorrent_desktop/src/engine_ru.rs
+msgid "The link must end with the plugin's file name, such as …/engines/eztv.py"
+msgstr "Il link deve finire con il nome del file del plugin, ad esempio …/engines/eztv.py"
+
+#. Russian: Плагины ставятся только по ссылкам https:// или из файла на этом компьютере
+#: crates/bolttorrent_desktop/src/engine_ru.rs
+msgid "Plugins are installed only from https:// links or from a file on this computer"
+msgstr "I plugin si installano solo da link https:// o da un file su questo computer"
+
+#. Russian: В файле нет класса «{}»
+#: crates/bolttorrent_desktop/src/engine_ru.rs
+#, python-brace-format
+msgid "The file has no class named \"{}\""
+msgstr "Il file non ha una classe chiamata “{}”"
+
+#. Russian: у файла плагина и класса в нём должно быть одно имя
+#: crates/bolttorrent_desktop/src/engine_ru.rs
+msgid "a plugin's file and its class share a name"
+msgstr "il file di un plugin e la sua classe hanno lo stesso nome"
+
+#. Russian: Плагин нельзя назвать «{}»
+#: crates/bolttorrent_desktop/src/engine_ru.rs
+#, python-brace-format
+msgid "\"{}\" can't be a plugin's name"
+msgstr "“{}” non può essere il nome di un plugin"
+
+#. Russian: нужны латинские буквы, цифры и _, как у класса внутри
+#: crates/bolttorrent_desktop/src/engine_ru.rs
+msgid "use letters, digits and _, as the class inside is named"
+msgstr "usa lettere, cifre e _, come nel nome della classe al suo interno"
+
+#. Russian: Не загружается как поисковый плагин
+#: crates/bolttorrent_desktop/src/engine_ru.rs
+msgid "It doesn't load as a search plugin"
+msgstr "Non si carica come plugin di ricerca"
+
+#. Russian: файл слишком большой для поискового плагина
+#: crates/bolttorrent_desktop/src/engine_ru.rs
+msgid "the file is too big for a search plugin"
+msgstr "il file è troppo grande per un plugin di ricerca"
+
 #. Russian: Раздача стоит. Запустите её и обновите трекеры снова
 #: crates/bolttorrent_desktop/src/engine_ru.rs
 msgid "The torrent is not running. Start it, then announce again"
@@ -32180,7 +32263,7 @@ msgstr "Messo in pausa a mano o aggiunto in pausa"
 #. Russian: По адресу в строке. Пустая строка отделяет запасную группу: к ней обращаются, если не ответила предыдущая
 #: crates/bolttorrent_services/src/webui/assets/words.json
 msgid "One address a line. An empty line starts a backup group, asked when the one before doesn't answer"
-msgstr ""
+msgstr "Un indirizzo per riga. Una riga vuota inizia un gruppo di riserva, interpellato quando il precedente non risponde"
 
 #. Russian: Начнут качаться, когда вы скажете
 #: crates/bolttorrent_services/src/webui/assets/words.json
@@ -32190,27 +32273,27 @@ msgstr "Partono quando lo dici tu"
 #. Russian: Закрытые раздачи остаются только со своими трекерами
 #: crates/bolttorrent_services/src/webui/assets/words.json
 msgid "Private torrents keep only their own trackers"
-msgstr ""
+msgstr "I torrent privati mantengono solo i propri tracker"
 
 #. Russian: Добавить трекеры
 #: crates/bolttorrent_services/src/webui/assets/words.json
 msgid "Add trackers"
-msgstr ""
+msgstr "Aggiungi tracker"
 
 #. Russian: По адресу в строке
 #: crates/bolttorrent_services/src/webui/assets/words.json
 msgid "One address a line"
-msgstr ""
+msgstr "Un indirizzo per riga"
 
 #. Russian: Только для этого браузера: на телефоне и на компьютере вид может быть разным
 #: crates/bolttorrent_services/src/webui/assets/words.json
 msgid "For this browser only: a phone and a computer can look different"
-msgstr ""
+msgstr "Solo per questo browser: telefono e computer possono avere un aspetto diverso"
 
 #. Russian: Как в BoltTorrent
 #: crates/bolttorrent_services/src/webui/assets/words.json
 msgid "As in BoltTorrent"
-msgstr ""
+msgstr "Come in BoltTorrent"
 
 #. Russian: Слишком много неудачных попыток: этот адрес временно заблокирован
 #: crates/bolttorrent_services/src/webui/assets/words.json
@@ -32328,27 +32411,27 @@ msgstr "Sul computer su cui è in esecuzione BoltTorrent"
 #. Russian: Как на устройстве
 #: crates/bolttorrent_services/src/webui/assets/words.json
 msgid "This device's own"
-msgstr ""
+msgstr "Quello del dispositivo"
 
 #. Russian: Название шрифта
 #: crates/bolttorrent_services/src/webui/assets/words.json
 msgid "Name of the font"
-msgstr ""
+msgstr "Nome del carattere"
 
 #. Russian: Он должен быть установлен на этом устройстве
 #: crates/bolttorrent_services/src/webui/assets/words.json
 msgid "It has to be installed on this device"
-msgstr ""
+msgstr "Deve essere installato su questo dispositivo"
 
 #. Russian: Другой…
 #: crates/bolttorrent_services/src/webui/assets/words.json
 msgid "Another…"
-msgstr ""
+msgstr "Un altro…"
 
 #. Russian: Inter, как в BoltTorrent
 #: crates/bolttorrent_services/src/webui/assets/words.json
 msgid "Inter, BoltTorrent's own"
-msgstr ""
+msgstr "Inter, quello di BoltTorrent"
 
 #. Russian: Забыли пароль? Задайте новый на компьютере с BoltTorrent: Настройки → Удалённый доступ
 #: crates/bolttorrent_services/src/webui/assets/words.json
@@ -32447,12 +32530,12 @@ msgstr "{m} min"
 #. Russian: Авто
 #: crates/bolttorrent_services/src/webui/assets/words.json
 msgid "Auto"
-msgstr ""
+msgstr "Auto"
 
 #. Russian: Авто: как на этом устройстве
 #: crates/bolttorrent_services/src/webui/assets/words.json
 msgid "Auto: as on this device"
-msgstr ""
+msgstr "Auto: come su questo dispositivo"
 
 #. Russian: Сообщение
 #: crates/bolttorrent_services/src/webui/assets/words.json
@@ -32514,7 +32597,7 @@ msgstr "Nuovo nome"
 #. Russian: Такого шрифта на этом устройстве нет. Проверьте название
 #: crates/bolttorrent_services/src/webui/assets/words.json
 msgid "This device has no font with that name. Check the spelling"
-msgstr ""
+msgstr "Su questo dispositivo non c'è un carattere con questo nome. Controlla come è scritto"
 
 #. Russian: Нет торрентов со словом «{text}»
 #: crates/bolttorrent_services/src/webui/assets/words.json
@@ -32537,7 +32620,7 @@ msgstr "Incolla un link o scegli un .torrent. Lo scarica il computer, non il tel
 #: crates/bolttorrent_services/src/webui/assets/words.json
 #, python-brace-format
 msgid "Line {n} is not a tracker address: use http://, https:// or udp://"
-msgstr ""
+msgstr "La riga {n} non è un indirizzo di tracker: usa http://, https:// o udp://"
 
 #. Russian: Вы вошли с временным паролем. Задайте здесь свой, иначе после перезапуска BoltTorrent придумает другой.
 #: crates/bolttorrent_services/src/webui/assets/words.json
@@ -32601,7 +32684,7 @@ msgstr "Priorità: {name}"
 #. Russian: Закрытые трекеры могут запрещать добавлять другие
 #: crates/bolttorrent_services/src/webui/assets/words.json
 msgid "Private trackers may not allow adding others"
-msgstr ""
+msgstr "I tracker privati potrebbero non consentire di aggiungerne altri"
 
 #. Russian: Когда интернет нужен для другого
 #: crates/bolttorrent_services/src/webui/assets/words.json
@@ -32751,7 +32834,7 @@ msgstr "non scaricato"
 #. Russian: Выбрана в этом браузере
 #: crates/bolttorrent_services/src/webui/assets/words.json
 msgid "Chosen in this browser"
-msgstr ""
+msgstr "Scelto in questo browser"
 
 #. Russian: Это устройство
 #: crates/bolttorrent_services/src/webui/assets/words.json
@@ -32782,28 +32865,28 @@ msgstr "Disattivato"
 #. Russian: Адрес трекера
 #: crates/bolttorrent_services/src/webui/assets/words.json
 msgid "Tracker address"
-msgstr ""
+msgstr "Indirizzo del tracker"
 
 #. Russian: В адресе ваш личный ключ. Никому его не показывайте
 #: crates/bolttorrent_services/src/webui/assets/words.json
 msgid "The address has your personal key in it. Show it to nobody"
-msgstr ""
+msgstr "L'indirizzo contiene la tua chiave personale. Non mostrarlo a nessuno"
 
 #. Russian: Изменить или убрать: {url}
 #: crates/bolttorrent_services/src/webui/assets/words.json
 #, python-brace-format
 msgid "Change or remove: {url}"
-msgstr ""
+msgstr "Modifica o rimuovi: {url}"
 
 #. Russian: Этот трекер уже есть в списке
 #: crates/bolttorrent_services/src/webui/assets/words.json
 msgid "This tracker is in the list already"
-msgstr ""
+msgstr "Questo tracker è già nell'elenco"
 
 #. Russian: Трекеры добавлены
 #: crates/bolttorrent_services/src/webui/assets/words.json
 msgid "Trackers added"
-msgstr ""
+msgstr "Tracker aggiunti"
 
 #. Russian: Введите число
 #: crates/bolttorrent_services/src/webui/assets/words.json
