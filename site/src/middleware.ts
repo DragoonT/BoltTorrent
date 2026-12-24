@@ -15,6 +15,8 @@ const told = new Set<string>();
 export const onRequest = defineMiddleware(async (context, next) => {
   const page = await next(), lang = context.currentLocale;
   if (!isLang(lang) || lang === 'en' || !page.headers.get('content-type')?.startsWith('text/html')) return page;
+  // on the outside the page has its words already
+  if (context.url.pathname.startsWith(`/${lang}/`)) return page;
   const at = context.url.pathname, name = at.replace(/^\/|\/$/g, '') || 'index', book = books[lang];
   const missing = (key: string) => { if (!told.has(lang + key)) { told.add(lang + key); console.warn(`[${lang}] ${at} has no translation of: ${key.slice(0, 160)}`); } };
   let html = translate(await page.text(), lang, at, book, pages, missing, lang === 'ru' ? { own, say } : undefined);
