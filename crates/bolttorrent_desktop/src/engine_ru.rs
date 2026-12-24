@@ -41,6 +41,33 @@ const SAYS: &[(&str, &str)] = &[
         "It came from a link and is no torrent, so this is not for it",
         "Это файл по ссылке, а не торрент: для него этого нет",
     ),
+    // ---- search plugins (issue #74: each that is not installed says why)
+    (
+        "Search plugins need Python {} or later, and it isn't installed",
+        "Поисковым плагинам нужен Python {} или новее, а он не установлен",
+    ),
+    (
+        "Search plugins need Python {} or later; found {}",
+        "Поисковым плагинам нужен Python {} или новее, а найден {}",
+    ),
+    ("Pick the plugin's .py file", "Выберите файл плагина .py"),
+    (
+        "The link must end with the plugin's file name, such as …/engines/eztv.py",
+        "Ссылка должна заканчиваться именем файла плагина, например …/engines/eztv.py",
+    ),
+    (
+        "Plugins are installed only from https:// links or from a file on this computer",
+        "Плагины ставятся только по ссылкам https:// или из файла на этом компьютере",
+    ),
+    ("The file has no class named \"{}\"", "В файле нет класса «{}»"),
+    ("a plugin's file and its class share a name", "у файла плагина и класса в нём должно быть одно имя"),
+    ("\"{}\" can't be a plugin's name", "Плагин нельзя назвать «{}»"),
+    (
+        "use letters, digits and _, as the class inside is named",
+        "нужны латинские буквы, цифры и _, как у класса внутри",
+    ),
+    ("It doesn't load as a search plugin", "Не загружается как поисковый плагин"),
+    ("the file is too big for a search plugin", "файл слишком большой для поискового плагина"),
     // ---- torrents and their commands
     (
         "The torrent is not running. Start it, then announce again",

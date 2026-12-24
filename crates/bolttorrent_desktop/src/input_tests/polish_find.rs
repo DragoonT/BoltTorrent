@@ -431,10 +431,49 @@ fn every_source_has_a_switch_in_one_window(cx: &mut TestAppContext) {
     assert!(w.drawn("src-m-file") && w.drawn("src-m-list"));
     w.click_at("src-m-link");
     w.frames(3);
-    assert!(w.box_in_focus().is_some());
+    let links = w.find(&["https://raw.githubusercontent.com/…/engines/name.py"]);
+    assert!(links.focused(&mut w.cx));
     w.keys("escape escape");
     w.frames(2);
     assert!(w.read(|m| !m.plugins_open && m.search_open), "back in Search");
+}
+
+/// Issue #74: plugins let go over «Где искать» go in, all at once, and a file that is none is named with the reason. Any
+/// other file is asked about in the add dialog, as ever.
+#[gpui_kit::test]
+fn plugins_dropped_on_where_to_search_go_in(cx: &mut TestAppContext) {
+    use gpui_kit::{ExternalPaths, FileDropEvent, Modifiers, point, px};
+    let mut w = open(cx, Look::Tablo);
+    w.update_model(|m, cx| m.open_plugins(true, cx));
+    w.frames(3);
+    let at = point(px(600.), px(400.));
+    // Whether the card says that the plugins are taken.
+    let let_go = |w: &mut Win, files: &[&str]| {
+        let paths = ExternalPaths(files.iter().map(std::path::PathBuf::from).collect());
+        // GPUI hears no drop while the last thing it had was a key.
+        w.cx.simulate_mouse_move(at, None, Modifiers::default());
+        w.cx.simulate_event(FileDropEvent::Entered { position: at, paths });
+        w.frames(1);
+        let told = w.drawn("src-drop");
+        w.cx.simulate_event(FileDropEvent::Pending { position: at });
+        w.settle();
+        w.cx.simulate_event(FileDropEvent::Submit { position: at });
+        w.frames(3);
+        told
+    };
+    assert!(let_go(&mut w, &["D:\\plugins\\one_site.py", "D:\\plugins\\readme.txt", "D:\\plugins\\two_site.py"]));
+    w.tick_until("they were gone through", |w| w.drawn("src-refused"));
+    let b = w.read(|m| m.backend());
+    let there = futures::executor::block_on(b.search_plugins(false)).unwrap().plugins;
+    for id in ["one_site", "two_site"] {
+        assert!(there.iter().any(|p| p.id == id), "{id}");
+    }
+    assert!(w.read(|m| m.gate.is_none() && m.plugins_open));
+    w.click_at("src-refused-x");
+    w.frames(2);
+    assert!(!w.drawn("src-refused"));
+    assert!(!let_go(&mut w, &["D:\\new\\ubuntu.torrent"]), "that is no plugin");
+    assert!(w.read(|m| m.gate.is_some()), "the add dialog comes over it");
 }
 
 /// From the keyboard alone: an item, its menu, the page, Enter. And a rule that would take

@@ -3,7 +3,7 @@
 use std::rc::Rc;
 
 use bolttorrent_services::archive_on;
-use gpui_kit::component::input::{Escape, Input, InputEvent, InputState};
+use gpui_kit::component::input::{Escape, InputEvent, Textarea, TextareaState};
 use gpui_kit::{
     AnyElement, AppContext as _, ClickEvent, Context, Div, Focusable as _, FontWeight,
     InteractiveElement as _, IntoElement, MouseButton, MouseDownEvent, ParentElement as _, Render,
@@ -15,13 +15,13 @@ use super::{Menu, Pending, PluginsDialog, python_line};
 use crate::{
     api::{Kind, PluginSettings, PluginsView, PythonState},
     app::CloseTop,
-    i18n::{L, Lf},
+    i18n::{L, Lf, comma, count},
     model::SettingsSection,
     present::engine_text,
     theme::{self, KeyStop as _, Words as _, Palette, glyph},
     views::{
         dialogs::{
-            Btn, Frame, Size, btn, dialog, field_err, glyph_el, input_frame, tinted, wait,
+            Btn, Frame, Size, btn, dialog, field_err, glyph_el, hint, input_frame, tinted, wait,
         },
         popup::{self, Item, Popup},
         rss::{empty_state, ibtn, is_web, open_web},
@@ -267,7 +267,13 @@ impl PluginsDialog {
             Btn::Ghost,
             Size::Sm,
             Some(glyph::ADD),
-            if self.busy { L("Working\u{2026}", "Выполняем\u{2026}") } else { L("Add a site", "Добавить сайт") },
+            match self.at {
+                (n, total) if self.busy && total > 1 => {
+                    Lf!("Adding {n} of {total}\u{2026}", "Ставим {n} из {total}\u{2026}")
+                }
+                _ if self.busy => L("Working\u{2026}", "Выполняем\u{2026}").to_owned(),
+                _ => L("Add a site", "Добавить сайт").to_owned(),
+            },
             self.busy,
             p,
         )
@@ -416,6 +422,49 @@ impl PluginsDialog {
             )
     }
 
+    /// Those of several that did not go in, and why: until it is closed or the next ones are installed.
+    fn not_added(&self, p: &Palette, cx: &mut Context<Self>) -> Div {
+        let n: u64 = self.refused.iter().map(|(names, _)| names.len() as u64).sum();
+        let title = count(
+            n,
+            ["plugin was not added", "plugins were not added"],
+            ["плагин не добавлен", "плагина не добавлено", "плагинов не добавлено"],
+        );
+        let reasons = self.refused.iter().map(|(names, why)| {
+            div()
+                .col()
+                .text(13., 19.)
+                .child(div().text_color(p.text).child(names.join(comma())))
+                .child(div().text_color(p.text_2).child(why.clone()))
+        });
+        div()
+            .debug_selector(|| "src-refused".into())
+            .flex_shrink_0()
+            .col()
+            .gap(px(8.))
+            .px(px(14.))
+            .py(px(12.))
+            .mb(px(12.))
+            .rounded(theme::r(10.))
+            .bg(p.amber.opacity(0.12))
+            .child(
+                div()
+                    .row(8.)
+                    .text_color(p.amber)
+                    .child(glyph_el(glyph::WARNING, 16.))
+                    .child(div().rest().font_weight(FontWeight::SEMIBOLD).text_color(p.text).child(title))
+                    .child(
+                        ibtn("src-refused-x", glyph::CLOSE, 24., L("Close", "Закрыть"), false, p)
+                            .debug_selector(|| "src-refused-x".into())
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.refused.clear();
+                                cx.notify();
+                            })),
+                    ),
+            )
+            .children(reasons)
+    }
+
     fn link_row(&self, window: &Window, p: &Palette, cx: &mut Context<Self>) -> Div {
         let Some(s) = self.link.clone() else {
             return div();
@@ -430,28 +479,27 @@ impl PluginsDialog {
             .on_action(cx.listener(|this, _: &Escape, window, cx| this.close_link(window, cx)))
             .on_action(cx.listener(|this, _: &CloseTop, window, cx| this.close_link(window, cx)))
             .child(
-                div()
-                    .row(8.)
+                input_frame(focused, self.link_err.is_some(), p)
+                    .w_full()
+                    .pr(px(10.))
+                    .font_family(theme::font_mono())
                     .child(
-                        input_frame(focused, self.link_err.is_some(), p)
-                            .rest()
-                            .h(px(32.))
-                            .px(px(10.))
-                            .flex()
-                            .items_center()
+                        Textarea::new(&s)
+                            .appearance(false)
+                            .bordered(false)
                             .font_family(theme::font_mono())
-                            .child(
-                                Input::new(&s)
-                                    .appearance(false)
-                                    .bordered(false)
-                                    .h(px(28.))
-                                    .px_0()
-                                    .text_size(theme::fs(12.)),
-                            ),
-                    )
+                            .text(12., 18.)
+                            .h(px(4. * 18. + 16.)),
+                    ),
+            )
+            .child(
+                div()
+                    .mt(px(8.))
+                    .row(8.)
+                    .child(hint(L("One link on each line", "По одной ссылке в строке"), p).mt_0().rest())
                     .child(
                         btn("pl-link-go", Btn::Primary, Size::Md, None, L("Add", "Добавить"), self.busy, p)
-                            .when(!self.busy, |b| b.on_click(cx.listener(|this, _, _, cx| this.install_link(cx)))),
+                            .when(!self.busy, |b| b.on_click(cx.listener(|this, _, _, cx| this.install_links(cx)))),
                     )
                     .child(
                         btn("pl-link-no", Btn::Ghost, Size::Md, None, L("Cancel", "Отмена"), false, p)
@@ -504,16 +552,40 @@ impl PluginsDialog {
     }
 }
 
+/// Over the window while plugins' files are dragged over this dialog.
+pub fn drop_card(p: &Palette) -> Div {
+    div().absolute().inset_0().bg(p.smoke).middle().child(
+        div()
+            .debug_selector(|| "src-drop".into())
+            .row(12.)
+            .px(px(24.))
+            .py(px(18.))
+            .rounded(theme::r(14.))
+            .bg(p.surface)
+            .border_2()
+            .border_color(p.k)
+            .text(15., 21.)
+            .font_weight(FontWeight::SEMIBOLD)
+            .text_color(p.text)
+            .child(div().text_color(p.k).child(glyph_el(glyph::ADD, 20.)))
+            .child(L("Add these search plugins", "Добавить эти поисковые плагины")),
+    )
+}
+
 impl Render for PluginsDialog {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let open = self.model.read(cx).plugins_open;
         let opened = self.focus.sync(open, window, cx);
         if self.link.is_none() {
             let s = cx.new(|cx| {
-                InputState::new(window, cx).placeholder("https://raw.githubusercontent.com/\u{2026}/engines/name.py")
+                TextareaState::new(window, cx)
+                    .rows(4)
+                    .soft_wrap(false)
+                    .placeholder("https://raw.githubusercontent.com/\u{2026}/engines/name.py")
             });
             self._subs.push(cx.subscribe(&s, |this, _, ev: &InputEvent, cx| match ev {
-                InputEvent::PressEnter { .. } => this.install_link(cx),
+                // Enter begins a new line; Ctrl+Enter adds, as the button does.
+                InputEvent::PressEnter { secondary: true, .. } => this.install_links(cx),
                 InputEvent::Change => {
                     this.link_err = None;
                     cx.notify();
@@ -522,11 +594,15 @@ impl Render for PluginsDialog {
             }));
             self.link = Some(s);
         }
-        if std::mem::take(&mut self.link_done)
+        if let Some(left) = self.link_left.take()
             && let Some(s) = &self.link
         {
-            s.update(cx, |s, cx| s.set_value("", window, cx));
-            if open {
+            let done = left.is_empty();
+            s.update(cx, |s, cx| s.set_value(left, window, cx));
+            if done {
+                self.link_open = false;
+            }
+            if done && open {
                 let h = self.focus.handle.clone();
                 window.defer(cx, move |window, cx| window.focus(&h, cx));
             }
@@ -536,6 +612,7 @@ impl Render for PluginsDialog {
             self.pending = None;
             self.popup = None;
             self.link_open = false;
+            self.refused.clear();
         }
         let Some(at) = self.presence.tick_open(open, window, cx) else {
             return div().into_any_element();
@@ -563,6 +640,7 @@ impl Render for PluginsDialog {
                 div()
                     .col()
                     .when(self.pending.is_some(), |d| d.child(self.warning(&p, cx)))
+                    .when(!self.refused.is_empty(), |d| d.child(self.not_added(&p, cx)))
                     .when(self.link_open, |d| d.child(self.link_row(window, &p, cx)))
                     .child(list)
                     .into_any_element()

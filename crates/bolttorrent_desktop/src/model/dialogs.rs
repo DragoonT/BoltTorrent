@@ -268,6 +268,16 @@ impl AppModel {
         self.remote_open && !self.dialog_open()
     }
 
+    /// «Где искать» has the window, with nothing that opens over it: it takes plugins dropped there.
+    pub fn plugins_on_top(&self) -> bool {
+        self.plugins_open
+            && !self.gate_here()
+            && !self.palette_open
+            && !self.keys_open
+            && self.win.confirm.is_none()
+            && !self.win.locked
+    }
+
     fn dialog_open(&self) -> bool {
         self.keys_open || self.dialog_under_keys()
     }

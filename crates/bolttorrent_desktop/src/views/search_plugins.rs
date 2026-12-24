@@ -1,31 +1,39 @@
 //! «Где искать» (qBittorrent's "Search plugins…" window, grown): every source Search asks, with a
 //! switch each: the built-in Internet Archive, the sites added by qBittorrent's search plugins, the
-//! owner's Jackett and Prowlarr. Plugins are installed here from a file or a link, removed and
+//! owner's Jackett and Prowlarr. Plugins are installed here from files or links, several at once (issue #74), removed and
 //! compared with the official ones. A plugin is a program of someone else's: the first install asks
 //! the owner to confirm that once. Opened from Search, Settings → Search and the palette
 //! (`AppModel::plugins_open`).
 
 
-use gpui_kit::component::input::InputState;
+use std::path::{Path, PathBuf};
+
+use gpui_kit::component::input::TextareaState;
 use gpui_kit::{AsyncApp, Context, Entity, PathPromptOptions, Subscription, WeakEntity, Window};
 
 use crate::views::after::After as _;
 use crate::{
     api::{Call, Indexer, PluginSettings, PluginUpdated, PluginsView, PythonState, SearchPlugin},
-    i18n::{L, Lf},
+    i18n::{L, Lf, count},
     model::{AppModel, ToastAction, ToastTone},
+    present::engine_text,
     views::{
-        dialogs::{DialogFocus, Shown},
+        dialogs::{DialogFocus, Shown, links::short},
         popup::Popup,
     },
 };
 
 /// What waits for the owner's word on running someone else's code.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, PartialEq, Eq, Debug)]
 enum Pending {
     File,
     Link,
+    /// Files let go over the dialog.
+    Dropped(Vec<String>),
 }
+
+/// Plugins that were not installed: their names by the reason, for one reason may be that of all.
+type Refused = Vec<(Vec<String>, String)>;
 
 /// What the open menu is of.
 #[derive(Clone, PartialEq, Eq, Debug)]
@@ -65,6 +73,65 @@ fn update_texts(done: &[PluginUpdated], plugins: &[SearchPlugin]) -> (Option<Str
     (updated, failed)
 }
 
+/// Whether a file dragged over the dialog is a plugin by its looks.
+pub fn is_plugin(file: &Path) -> bool {
+    file.extension().is_some_and(|e| e.eq_ignore_ascii_case("py"))
+}
+
+/// The links to plugins in the box, each once and in their order, and the words that are none. Only https: a plugin is a
+/// program, and nothing in between may swap it.
+fn links_in(text: &str) -> (Vec<String>, Vec<String>) {
+    let (mut links, mut others) = (Vec::new(), Vec::new());
+    for word in text.split_whitespace() {
+        let lower = word.to_ascii_lowercase();
+        let path = lower.split(['?', '#']).next().unwrap_or("");
+        let to = if lower.starts_with("https://") && path.ends_with(".py") { &mut links } else { &mut others };
+        if !to.iter().any(|x| x == word) {
+            to.push(word.to_owned());
+        }
+    }
+    (links, others)
+}
+
+fn paste_links() -> &'static str {
+    L(
+        "Paste an https:// link to the plugin's .py file.",
+        "Вставьте ссылку https:// на файл плагина .py.",
+    )
+}
+
+/// What to call a plugin that did not go in: its file's name.
+fn file_name(source: &str) -> String {
+    let link = source.to_ascii_lowercase().starts_with("https://");
+    // A file on the disk may have either of them in its name.
+    let path = if link { source.split(['?', '#']).next().unwrap_or(source) } else { source };
+    let name = path.rsplit(['/', '\\']).next().unwrap_or(path);
+    if name.is_empty() { short(source) } else { name.to_owned() }
+}
+
+fn refuse(refused: &mut Refused, name: String, why: String) {
+    match refused.iter_mut().find(|(_, x)| *x == why) {
+        Some((names, _)) => names.push(name),
+        None => refused.push((vec![name], why)),
+    }
+}
+
+/// What is said of those that were installed; None when there are none.
+fn installed_text(done: &[SearchPlugin]) -> Option<String> {
+    match done {
+        [] => None,
+        [p] => {
+            let (name, v) = (p.display_name(), &p.version);
+            Some(Lf!("\u{201c}{name}\u{201d} {v} installed", "«{name}» {v} установлен"))
+        }
+        _ => Some(count(
+            done.len() as u64,
+            ["plugin installed", "plugins installed"],
+            ["плагин установлен", "плагина установлено", "плагинов установлено"],
+        )),
+    }
+}
+
 pub struct PluginsDialog {
     model: Entity<AppModel>,
     focus: DialogFocus,
@@ -74,12 +141,17 @@ pub struct PluginsDialog {
     failed: bool,
     /// Installing or checking for updates.
     busy: bool,
-    link: Option<Entity<InputState>>,
+    /// Which one is being installed, and of how many.
+    at: (usize, usize),
+    /// Those of the last few that did not go in, until the user closes the note.
+    refused: Refused,
+    /// The links, one on a line.
+    link: Option<Entity<TextareaState>>,
     link_open: bool,
     link_err: Option<String>,
-    /// A plugin came from the link: the box is emptied and the dialog takes the focus back on
-    /// the next frame.
-    link_done: bool,
+    /// The links were gone through: what stays in the box, put there on the next frame. With nothing left the box goes
+    /// and the dialog takes the focus back.
+    link_left: Option<String>,
     pending: Option<Pending>,
     /// The owner's Torznab indexers.
     indexers: Option<Vec<Indexer>>,
@@ -119,10 +191,12 @@ impl PluginsDialog {
             view: None,
             failed: false,
             busy: false,
+            at: (0, 0),
+            refused: Refused::new(),
             link: None,
             link_open: false,
             link_err: None,
-            link_done: false,
+            link_left: None,
             pending: None,
             indexers: None,
             popup: None,
@@ -258,7 +332,21 @@ impl PluginsDialog {
         .detach();
     }
 
-    /// Install from a file or a link: the first time, after the warning.
+    /// Files let go over the dialog, a plugin among them (`AppModel::plugins_on_top`).
+    pub fn take_files(&mut self, paths: &[PathBuf], window: &mut Window, cx: &mut Context<Self>) {
+        if self.busy {
+            let text = L(
+                "Wait until the plugins before these are installed",
+                "Дождитесь, пока установятся предыдущие плагины",
+            );
+            self.toast(text.to_owned(), ToastTone::Info, cx);
+            return;
+        }
+        let files = paths.iter().map(|p| p.to_string_lossy().into_owned()).collect();
+        self.ask(Pending::Dropped(files), window, cx);
+    }
+
+    /// Install from files or links: the first time, after the warning.
     fn ask(&mut self, what: Pending, window: &mut Window, cx: &mut Context<Self>) {
         let warned = self.view.as_ref().is_some_and(|v| v.settings.warned);
         if !warned {
@@ -295,7 +383,8 @@ impl PluginsDialog {
 
     fn go(&mut self, what: Pending, window: &mut Window, cx: &mut Context<Self>) {
         match what {
-            Pending::File => self.pick_file(cx),
+            Pending::File => self.pick_files(cx),
+            Pending::Dropped(files) => self.install(files, None, cx),
             Pending::Link => {
                 self.link_open = true;
                 self.link_err = None;
@@ -309,21 +398,19 @@ impl PluginsDialog {
         }
     }
 
-    fn pick_file(&mut self, cx: &mut Context<Self>) {
+    fn pick_files(&mut self, cx: &mut Context<Self>) {
         let rx = cx.prompt_for_paths(PathPromptOptions {
             files: true,
             directories: false,
-            multiple: false,
+            multiple: true,
             prompt: None,
         });
         let model = self.model.clone();
         cx.spawn(
             async move |this: WeakEntity<Self>, cx: &mut AsyncApp| match rx.await {
                 Ok(Ok(Some(paths))) => {
-                    if let Some(path) = paths.into_iter().next() {
-                        let path = path.to_string_lossy().into_owned();
-                        let _ = this.update(cx, |this, cx| this.install(path, cx));
-                    }
+                    let files = paths.into_iter().map(|p| p.to_string_lossy().into_owned()).collect();
+                    let _ = this.update(cx, |this, cx| this.install(files, None, cx));
                 }
                 Ok(Err(e)) => model.update(cx, |m, cx| {
                     m.failed(
@@ -341,67 +428,86 @@ impl PluginsDialog {
         .detach();
     }
 
-    fn install(&mut self, source: String, cx: &mut Context<Self>) {
+    /// Installs files or links one after another; one that fails does not stop the others. `box_rest`: they came from the
+    /// box, and these words of it are no links.
+    fn install(&mut self, sources: Vec<String>, box_rest: Option<Vec<String>>, cx: &mut Context<Self>) {
+        if self.busy || sources.is_empty() {
+            return;
+        }
         self.busy = true;
-        let call = self.model.read(cx).backend().install_plugin(source);
-        let task = self.model.update(cx, |m, cx| {
-            m.act(
-                L(
-                    "Couldn't install the plugin",
-                    "Не удалось установить плагин",
-                ),
-                call,
-                cx,
-            )
-        });
-        cx.after(task, move |this, got, cx| {
-            this.busy = false;
-            if let Some(p) = got {
-                // Removed a moment ago and installed again: it stays.
-                this.going.take_if(|(old, _)| old.id == p.id);
-                let (name, v) = (p.display_name().to_owned(), p.version.clone());
-                this.toast(
-                    Lf!("\u{201c}{name}\u{201d} {v} installed", "«{name}» {v} установлен"),
-                    ToastTone::Ok,
-                    cx,
-                );
-                if this.link_open {
-                    this.link_open = false;
-                    this.link_done = true;
+        self.at = (1, sources.len());
+        self.refused.clear();
+        let backend = self.model.read(cx).backend();
+        cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
+            let (mut done, mut failed) = (Vec::new(), Vec::new());
+            for (i, source) in sources.into_iter().enumerate() {
+                let here = this.update(cx, |this, cx| {
+                    this.at.0 = i + 1;
+                    cx.notify();
+                });
+                if here.is_err() {
+                    return;
+                }
+                match backend.install_plugin(source.clone()).await {
+                    Ok(p) => done.push(p),
+                    Err(e) => failed.push((source, e)),
                 }
             }
-            this.load(false, cx);
-        });
+            let _ = this.update(cx, |this, cx| this.installed(&done, failed, box_rest, cx));
+        })
+        .detach();
         cx.notify();
     }
 
-    fn install_link(&mut self, cx: &mut Context<Self>) {
-        let url = self
-            .link
-            .as_ref()
-            .map(|s| s.read(cx).value().trim().to_owned())
-            .unwrap_or_default();
-        let lower = url.to_ascii_lowercase();
-        // Only https: a plugin is a program, and nothing in between may swap it.
-        if !lower.starts_with("https://")
-            || !lower
-                .split(['?', '#'])
-                .next()
-                .unwrap_or("")
-                .ends_with(".py")
+    fn installed(
+        &mut self,
+        done: &[SearchPlugin],
+        failed: Vec<(String, anyhow::Error)>,
+        box_rest: Option<Vec<String>>,
+        cx: &mut Context<Self>,
+    ) {
+        self.busy = false;
+        // Removed a moment ago and installed again: it stays.
+        self.going.take_if(|(old, _)| done.iter().any(|p| p.id == old.id));
+        if let Some(text) = installed_text(done) {
+            self.toast(text, ToastTone::Ok, cx);
+        }
+        for word in box_rest.iter().flatten() {
+            refuse(&mut self.refused, short(word), paste_links().to_owned());
+        }
+        match &failed[..] {
+            // It was alone: a toast says it all.
+            [(_, e)] if done.is_empty() && self.refused.is_empty() => {
+                let what = L("Couldn't install the plugin", "Не удалось установить плагин");
+                self.model.update(cx, |m, cx| m.failed(what, e, cx));
+            }
+            _ => {
+                for (source, e) in &failed {
+                    refuse(&mut self.refused, file_name(source), engine_text(&format!("{e:#}")));
+                }
+            }
+        }
+        // What did not go in stays in the box: to be mended there, or tried again.
+        if let Some(mut left) = box_rest
+            && self.link_open
         {
-            self.link_err = Some(
-                L(
-                    "Paste an https:// link to the plugin's .py file.",
-                    "Вставьте ссылку https:// на файл плагина .py.",
-                )
-                .to_owned(),
-            );
+            left.extend(failed.into_iter().map(|(link, _)| link));
+            self.link_left = Some(left.join("\n"));
+        }
+        self.load(false, cx);
+        cx.notify();
+    }
+
+    fn install_links(&mut self, cx: &mut Context<Self>) {
+        let text = self.link.as_ref().map(|s| s.read(cx).value().to_string()).unwrap_or_default();
+        let (links, others) = links_in(&text);
+        if links.is_empty() {
+            self.link_err = Some(paste_links().to_owned());
             cx.notify();
             return;
         }
         self.link_err = None;
-        self.install(url, cx);
+        self.install(links, Some(others), cx);
     }
 
     fn check_updates(&mut self, cx: &mut Context<Self>) {
@@ -517,6 +623,7 @@ pub fn python_line(v: &PluginsView) -> (String, Option<String>, bool) {
 }
 
 mod sources;
+pub use sources::drop_card;
 
 #[cfg(test)]
 mod tests {
@@ -545,6 +652,26 @@ mod tests {
         let failed = failed.unwrap();
         assert!(failed.contains("jackett") && !failed.contains("EZTV"), "{failed}");
         assert!(update_texts(&[bad], &plugins).0.is_none());
+    }
+
+    #[test]
+    fn what_did_not_go_in_is_named_by_its_reason() {
+        let mut refused = Refused::new();
+        for (what, why) in [
+            ("C:\\old #1\\eztv.py", "no Python"),
+            ("https://a.example/x/jackett.py?raw=1", "no Python"),
+            ("https://a.example/", "no name"),
+        ] {
+            refuse(&mut refused, file_name(what), why.into());
+        }
+        assert_eq!(refused[0], (vec!["eztv.py".to_owned(), "jackett.py".to_owned()], "no Python".to_owned()));
+        assert_eq!(refused[1].0, ["https://a.example/"]);
+        let one = SearchPlugin { id: "eztv".into(), name: "EZTV".into(), version: "1.2".into(), ..Default::default() };
+        let _g = crate::i18n::own_lang();
+        crate::i18n::set_lang(crate::i18n::Lang::En);
+        assert_eq!(installed_text(&[]), None);
+        assert!(installed_text(std::slice::from_ref(&one)).unwrap().ends_with("1.2 installed"));
+        assert_eq!(installed_text(&[one.clone(), one]).unwrap(), "2 plugins installed");
     }
 
     /// The plugins window in a headless window on the demo engine (`rss::ui_tests`).
@@ -599,6 +726,47 @@ mod tests {
                 !model.read_with(cx, |m, _| m.plugins_open),
                 "the next Esc closes the window"
             );
+        }
+
+        /// Issue #74: several links go in at once. One that fails and words that are no links stop nothing: they are
+        /// named with the reason, and stay in the box alone.
+        #[gpui_kit::test]
+        fn several_links_go_in_at_once(cx: &mut TestAppContext) {
+            let ui = open(cx);
+            let view = ui.h.read_with(cx, |h, _| h.plugins.clone());
+            let model = ui.model(cx);
+            ui.act(cx, |_, cx| model.update(cx, |m, cx| m.open_plugins(true, cx)));
+            let ids = |cx: &mut TestAppContext| -> Vec<String> {
+                view.read_with(cx, |v, _| v.view.as_ref().unwrap().plugins.iter().map(|p| p.id.clone()).collect())
+            };
+            let before = ids(cx).len();
+            ui.act(cx, |w, cx| view.update(cx, |v, cx| v.go(Pending::Link, w, cx)));
+            cx.write_to_clipboard(ClipboardItem::new_string(
+                "https://a.example/engines/first_one.py\n\n  http://a.example/plain.py\nhttps://a.example/.py\n\
+                 https://a.example/engines/second_one.py\nhttps://a.example/engines/first_one.py"
+                    .into(),
+            ));
+            ui.press(cx, "ctrl-v");
+            // Enter begins a new line there; with Ctrl it adds.
+            ui.press(cx, "ctrl-enter");
+            assert!(view.read_with(cx, |v, _| v.busy && v.at.1 == 3), "each link once");
+            // 600 ms for each, by the demo's own clock.
+            for _ in 0..100 {
+                ui.wait_engine(cx, 100);
+                if view.read_with(cx, |v, _| !v.busy) {
+                    break;
+                }
+            }
+            ui.settle(cx);
+            let now = ids(cx);
+            assert_eq!(now.len(), before + 2, "{now:?}");
+            assert!(["first_one", "second_one"].iter().all(|id| now.iter().any(|x| x == id)), "{now:?}");
+            let refused = view.read_with(cx, |v, _| v.refused.clone());
+            assert_eq!(refused.len(), 2, "{refused:?}");
+            assert_eq!(refused[0], (vec!["http://a.example/plain.py".to_owned()], paste_links().to_owned()));
+            assert_eq!(refused[1].0, [".py"]);
+            let left = view.read_with(cx, |v, cx| (v.link_open, v.link.as_ref().unwrap().read(cx).value().to_string()));
+            assert_eq!(left, (true, "http://a.example/plain.py\nhttps://a.example/.py".to_owned()));
         }
 
         /// Audit 15: «Удалить» hides the plugin and offers «Вернуть»; the file goes only when
@@ -657,7 +825,7 @@ mod tests {
             };
             ui.act(cx, |_, cx| view.update(cx, |v, cx| v.remove(first.clone(), cx)));
             let link = format!("https://example.org/{}.py", first.id);
-            ui.act(cx, |_, cx| view.update(cx, |v, cx| v.install(link, cx)));
+            ui.act(cx, |_, cx| view.update(cx, |v, cx| v.install(vec![link], None, cx)));
             ui.wait_engine(cx, 1500);
             assert!(view.read_with(cx, |v, _| v.going.is_none() && !v.busy), "shown again");
             cx.executor()

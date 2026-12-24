@@ -198,6 +198,11 @@ impl DropHalves {
         !same
     }
 
+    /// Whether one of the files over the window is `like` this.
+    pub fn any(&self, like: impl Fn(&Path) -> bool) -> bool {
+        self.drag.as_ref().is_some_and(|(paths, _)| paths.iter().any(|p| like(p)))
+    }
+
     /// What these files are, let go: read when they came in. The halves go.
     pub fn let_go(&mut self, paths: &ExternalPaths) -> FileDrag {
         match std::mem::take(self).drag {

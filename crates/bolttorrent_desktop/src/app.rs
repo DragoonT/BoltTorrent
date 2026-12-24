@@ -59,7 +59,7 @@ use crate::{
         popout,
         rss::RssView,
         search::SearchView,
-        search_plugins::PluginsDialog,
+        search_plugins::{self, PluginsDialog},
         session_ctl::{Held, hold},
         settings::SettingsView,
         side::SideView,
@@ -525,6 +525,11 @@ impl AppView {
             self.remote.update(cx, |r, cx| r.take_files(&paths, window, cx));
             return;
         }
+        if m.plugins_on_top() && paths.paths().iter().any(|p| search_plugins::is_plugin(p)) {
+            let paths = paths.paths().to_vec();
+            self.plugins.update(cx, |v, cx| v.take_files(&paths, window, cx));
+            return;
+        }
         let items: Vec<String> =
             paths.paths().iter().map(|p| p.to_string_lossy().into_owned()).collect();
         self.model.update(cx, |m, cx| m.take_incoming(&items, cx));
@@ -891,8 +896,15 @@ impl Render for AppView {
             .dropping
             .render(&self.model, over, look, window, cx)
             .map(|d| {
-                let to = self.model.read(cx).remote_on_top().then(|| self.remote.read(cx).drop_card(&p));
-                d.children(to.flatten()).on_drop(cx.listener(|this, paths: &ExternalPaths, window, cx| {
+                let m = self.model.read(cx);
+                let to = if m.remote_on_top() {
+                    self.remote.read(cx).drop_card(&p)
+                } else if m.plugins_on_top() && self.dropping.any(search_plugins::is_plugin) {
+                    Some(search_plugins::drop_card(&p))
+                } else {
+                    None
+                };
+                d.children(to).on_drop(cx.listener(|this, paths: &ExternalPaths, window, cx| {
                     this.on_drop(paths, window, cx)
                 }))
             });

@@ -153,7 +153,8 @@ A link to a file that is not a torrent (`.zip`, `.mp4`, an installer) downloads 
   and programs, without Python or Jackett
 - **Where to search…** holds every source with a switch for each: the Internet Archive, search plugins, your Jackett or
   Prowlarr (Torznab)
-- Search plugins in qBittorrent's format, from a file, a link or the official index. They need Python 3.9 or later
+- Search plugins in qBittorrent's format, from files, links or the official index, several at once: pick or drop their files, or paste a
+  link on each line. They need Python 3.9 or later
 - Results of all sources in one table, each as soon as it answers. A result you already have says so: “In the list”,
   “Downloading · 42 %”
 - Search tabs, history, and filters: names only, seeds, size, category

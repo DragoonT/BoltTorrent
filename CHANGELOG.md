@@ -48,6 +48,9 @@ items into the signed update file. -->
 - The window no longer waits for the disk after you pick a torrent or move a window. BoltTorrent remembers both for the next start, and
   on a hard disk, or a busy one, writing that down could hold the window for a moment after each click.
 - Encrypted connections, which most peers use, take less of the processor: their cipher works about 1.4 times as fast.
+- Search plugins go in several at once (Search → **Where to search…** → **Add a site**): pick as many .py files as you like, drop them on
+  that window, or paste a link on each line. One that doesn't go in stops none of the others; it is named with the reason, and its
+  link stays in the box (#74).
 
 ## 2.8.0 — 2026-12-23
 
