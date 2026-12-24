@@ -66,8 +66,8 @@ def packages():
         ["cargo", "metadata", "--no-deps", "--format-version", "1", "--locked"],
         cwd=ROOT, capture_output=True, text=True, encoding="utf-8", check=True,
     ).stdout
-    all_of = [p["name"] for p in json.loads(said)["packages"]]
-    return [p for p in all_of if WINDOWS or p not in ONLY_WINDOWS]
+    all_of = {p["name"]: Path(p["manifest_path"]).parent for p in json.loads(said)["packages"]}
+    return {p: folder for p, folder in all_of.items() if WINDOWS or p not in ONLY_WINDOWS}
 
 
 def parts():
@@ -101,10 +101,10 @@ def cargo():
     return ["cargo"]
 
 
-def build(job):
-    """The test programs of `job`: (file, folder of the package, name)."""
+def build(packages):
+    """The test programs of `packages`: (file, folder of the package, name)."""
     line = cargo() + ["test", "--locked", "--no-run", "--message-format=json-render-diagnostics"]
-    for p in job["packages"]:
+    for p in packages:
         line += ["-p", p]
     print("==", " ".join(line), flush=True)
     start, programs = time.time(), []
@@ -119,8 +119,6 @@ def build(job):
     if p.returncode:
         sys.exit(p.returncode)
     print(f"== built in {time.time() - start:.0f} s: {len(programs)} programs", flush=True)
-    if job.get("programs"):
-        programs = [p for p in programs if p[2] in job["programs"]]
     if sys.platform == "linux":
         # The build has written gigabytes. Until they are on the disk every flush of a test waits for them.
         os.sync()
@@ -253,10 +251,15 @@ def main():
     for old in logs.glob("*.txt"):
         old.unlink()
     runner, start = Runner(args, logs), time.time()
+    # In one go, also for several parts: with other packages beside them the libraries get other features, and each part
+    # would build a good half of them anew.
+    built = build(dict.fromkeys(p for job in jobs for p in job["packages"]))
+    if args.no_run:
+        return 0
+    folders = packages()
     for job in jobs:
-        programs = build(job)
-        if args.no_run:
-            continue
+        of_it = {folders[p] for p in job["packages"]}
+        programs = [p for p in built if p[1] in of_it and p[2] in job.get("programs", [p[2]])]
         # The longest first (`WAITING` names them), or one of them would begin when all the others are over.
         programs.sort(key=lambda p: -WAITING.get(p[2], 0))
         # `fit` takes every thread there is by itself.
@@ -267,8 +270,6 @@ def main():
             for p in programs:
                 if p[1].name == "bolttorrent_desktop":
                     runner.run(p, job, alone=True)
-    if args.no_run:
-        return 0
 
     still, unsteady = runner.again()
     for name, said in runner.broken:
