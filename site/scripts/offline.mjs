@@ -30,8 +30,9 @@ const replaceAll = async (text, re, fn) => {
   return text.replace(re, () => parts.shift());
 };
 const icons = (html) => html.replaceAll('/window/icons.svg#', '#');
-/** The window of /window/<view>/ alone, without the head of its page. `root` is the language: '' or '/ru'. */
-const view = async (root, name) => icons(await readFile(path.join(dist, root, 'window', name, 'index.html'), 'utf8')).replace(/^[\s\S]*?<body[^>]*>/, '').replace(/<script[\s\S]*?<\/script>|<\/body>[\s\S]*$/g, '');
+/** The window of /window/<view>/ alone, without the head of its page and with its pictures inside. `root` is the language: '' or '/ru'. */
+const view = async (root, name) => replaceAll(icons(await readFile(path.join(dist, root, 'window', name, 'index.html'), 'utf8')).replace(/^[\s\S]*?<body[^>]*>/, '').replace(/<script[\s\S]*?<\/script>|<\/body>[\s\S]*$/g, ''),
+  /(<img [^>]*?src=")(\/[^"]+)"/g, async (_m, before, file) => `${before}${await data(file)}"`);
 
 /** The page's module scripts with everything they import, as one script without imports. The page still believes it stands at its address. */
 const bundle = async (code, url, canonical) => {
