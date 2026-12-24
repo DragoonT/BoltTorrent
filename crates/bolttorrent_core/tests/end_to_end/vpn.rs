@@ -148,6 +148,8 @@ async fn air_seeds_through_the_same_tunnel_to_who_comes() {
     let tmp = tempfile::tempdir().unwrap();
     let world = world("e2e-air").await;
     let server = world.server.clone();
+    // It opens one port, and Air has something to give.
+    *server.opens.lock() = Some(50_505);
     let made = make(&tmp.path().join("mine"), "release.bin").await;
     let engine = start(tmp.path(), true);
     // Both networks of the program through one VPN.
@@ -161,12 +163,20 @@ async fn air_seeds_through_the_same_tunnel_to_who_comes() {
     let request = AddRequest { kind: Kind::Air, ratio_limit: None, ..intake(Source::File(file), tmp.path().join("mine")) };
     engine.add_request(request).await.unwrap();
     wait_until("seeding", 30, || row(&engine, &made.hash).state == SeedState::Seeding).await;
+    // Until now it was the downloads'.
+    assert!(matches!(engine.snapshot().intake_link, IntakeLink::Up { listen_port: Some(50_505) }), "{:?}", engine.snapshot().intake_link);
+    engine.set_intake_adapter(None).await.unwrap();
+    engine.set_air_adapter(None).await.unwrap();
+    engine.set_air_adapter(Some(world.name.clone())).await.unwrap();
+    engine.set_intake_adapter(Some(world.name.clone())).await.unwrap();
+    wait_until("Air is up", 30, || engine.snapshot().link.is_up()).await;
+    wait_until("the downloads are up", 30, || matches!(engine.snapshot().intake_link, IntakeLink::Up { .. })).await;
 
     let listen = match engine.snapshot().link.clone() {
         bolttorrent_core::Link::Up { listen: Some(addr), .. } => addr,
         other => panic!("{other:?}"),
     };
-    assert_eq!(listen.ip(), CLIENT, "it listens in the tunnel");
+    assert_eq!(listen, (CLIENT, 50_505).into(), "it listens in the tunnel, at the port that is open");
     let leecher = there(&server, &tmp.path().join("got"), 7002).await;
     let options = AddTorrentOptions { initial_peers: Some(vec![listen]), ..Default::default() };
     let got = leecher.add_torrent(AddTorrent::from_bytes(made.torrent.clone()), Some(options)).await.unwrap();

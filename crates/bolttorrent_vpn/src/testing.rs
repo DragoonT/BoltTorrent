@@ -39,6 +39,8 @@ fn keys(n: u8) -> ([u8; 32], [u8; 32]) {
 pub struct Server {
     pub at: SocketAddr,
     pub(crate) stack: Arc<Stack>,
+    /// The port it opens for whoever asks. None: it answers nobody.
+    pub opens: Arc<parking_lot::Mutex<Option<u16>>>,
     task: tokio::task::JoinHandle<()>,
 }
 
@@ -99,10 +101,25 @@ impl Server {
                 }
             }
         });
-        let me = Self { at, stack, task };
+        let me = Self { at, stack, opens: Arc::default(), task };
         me.names();
         me.echo();
+        me.ports();
         me
+    }
+
+    fn ports(&self) {
+        let (socket, opens) = (self.stack.udp(5351).unwrap(), self.opens.clone());
+        tokio::spawn(async move {
+            let mut buf = vec![0; 1500];
+            loop {
+                let Ok((_, from)) = std::future::poll_fn(|cx| socket.poll_recv_from(cx, &mut buf)).await else { return };
+                let Some(port) = *opens.lock() else { continue };
+                let port = port.to_be_bytes();
+                let m = [0, 128 + buf[1], 0, 0, 0, 0, 0, 1, 0, 0, port[0], port[1], 0, 0, 0, 60];
+                let _ = std::future::poll_fn(|cx| socket.poll_send_to(cx, &[std::io::IoSlice::new(&m)], from)).await;
+            }
+        });
     }
 
     /// A name server that knows nothing, which is an answer.

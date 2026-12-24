@@ -13,6 +13,7 @@ use std::net::SocketAddr;
 mod ask;
 pub mod conf;
 mod disguise;
+mod port;
 pub mod socks;
 mod stack;
 #[cfg(any(test, feature = "testing"))]

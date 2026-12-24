@@ -113,8 +113,11 @@ async fn a_server_that_returns_is_found_again() {
     until("up", SOON, || tunnel.health().up).await;
     drop(server);
     until("down", Duration::from_secs(40), || !tunnel.health().up).await;
-    let _server = Server::start(at, None).await;
+    assert_eq!(tunnel.state().port, None);
+    let server = Server::start(at, None).await;
+    *server.opens.lock() = Some(51413);
     until("up again", Duration::from_secs(90), || tunnel.health().up).await;
+    assert_eq!(tunnel.state().port, Some(51413), "with the port it opens, from the first moment");
     let device = BindDevice::of_net(tunnel.clone());
     talk(&device, 100_000).await;
 }

@@ -37,6 +37,8 @@ const SHUT: Duration = Duration::from_secs(20);
 /// Shut for so long: begin anew, the server can have moved and so can we.
 const ANEW: Duration = Duration::from_secs(40);
 const AGAIN: Duration = Duration::from_secs(5);
+/// When a VPN that opened no port is asked again.
+const NO_PORT: Duration = Duration::from_secs(60);
 /// Datagrams taken at once before the answers go out.
 const BURST: usize = 128;
 const UDP_BUFFER: usize = 4 << 20;
@@ -57,6 +59,8 @@ struct Shared {
     /// When something came from behind the tunnel, and since when keys are agreed.
     heard: Option<Instant>,
     agreed: bool,
+    /// The port the VPN opened for us.
+    port: Option<u16>,
 }
 
 pub struct Tunnel {
@@ -134,13 +138,14 @@ impl VirtualNet for Tunnel {
     }
 
     fn state(&self) -> VirtualState {
+        let s = self.shared.lock();
         VirtualState {
-            up: self.shared.lock().health.up,
+            up: s.health.up,
             ipv4: self.conf.ipv4,
             ipv6: self.conf.ipv6,
             dns: self.conf.dns_servers(),
             udp: true,
-            port: None,
+            port: s.port,
         }
     }
 
@@ -345,6 +350,8 @@ async fn carry_once(conf: &Conf, dress: Option<&Dress>, stack: &Arc<Stack>, shar
 
 /// Keeps `health` true to what is.
 async fn watch(me: std::sync::Weak<Tunnel>, shared: Arc<Mutex<Shared>>) {
+    // When the port is asked for next, and how many times in a row nobody gave one.
+    let (mut due, mut in_vain) = (Instant::now(), 0u32);
     loop {
         tokio::time::sleep(Duration::from_millis(500)).await;
         let Some(net) = me.upgrade() else { continue };
@@ -362,8 +369,31 @@ async fn watch(me: std::sync::Weak<Tunnel>, shared: Arc<Mutex<Shared>>) {
                 shared.lock().health.round_trip = trip;
             }
         }
+        let works = |s: &Shared| s.agreed && s.heard.is_some_and(|h| h.elapsed() < SHUT);
+        let asked = works(&shared.lock());
+        if asked && Instant::now() >= due {
+            // Before anybody is let in, so that whoever listens begins at the right one.
+            let device = librqbit_dualstack_sockets::BindDevice::of_net(net.clone());
+            let given = crate::port::ask(&device, &crate::port::gateways(&net.conf)).await;
+            let mut s = shared.lock();
+            if given.is_some() {
+                if s.port != given {
+                    tracing::info!("the VPN \"{}\" opened port {}", net.name.read(), given.unwrap_or_default());
+                }
+                (s.port, in_vain) = (given, 0);
+                due = Instant::now() + crate::port::AGAIN;
+            } else {
+                in_vain += 1;
+                let had = s.port.is_some();
+                // It is held for a while after the last time it was given: one lost answer is not the end.
+                if in_vain > 3 {
+                    s.port = None;
+                }
+                due = Instant::now() + if had { AGAIN } else { NO_PORT * in_vain.min(10) };
+            }
+        }
         let mut s = shared.lock();
-        let up = s.agreed && s.heard.is_some_and(|h| h.elapsed() < SHUT);
+        let up = works(&s) && (asked || s.health.up);
         if up != s.health.up {
             tracing::info!("the VPN connection \"{}\" is {}", net.name.read(), if up { "up" } else { "down" });
         }
@@ -372,6 +402,8 @@ async fn watch(me: std::sync::Weak<Tunnel>, shared: Arc<Mutex<Shared>>) {
             s.health.trouble = None;
         } else {
             s.health.round_trip = None;
+            // Another server, or the same one started anew, opens another.
+            (s.port, due) = (None, Instant::now());
             if s.agreed {
                 s.health.trouble = Some("The VPN server answers, but nothing comes through it".to_owned());
             }

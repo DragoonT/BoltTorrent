@@ -237,11 +237,17 @@ impl Shared {
         let wanted = if fixed != 0 { Some(fixed) } else { remembered };
         if let Some(net) = ours {
             // The port the VPN opened for us, else ours. Nobody else listens there, and what the system
-            // would say of it is about its own adapters. Air and the downloads can be there together:
-            // the first to come has the VPN's port.
+            // would say of it is about its own adapters. Air and the downloads can be there together, and
+            // then the port is Air's once it has something to give.
+            let opened = net.port.filter(|_| {
+                let air = self.air_adapter();
+                let store = self.store.lock();
+                let together = store.settings.intake_adapter.as_deref() == Some(air.as_str());
+                !together || (kind == Kind::Air) == store.seeds.iter().any(|s| s.kind == Kind::Air)
+            });
             let free = || rand::random_range(32768..=65535);
             let mut last = None;
-            for port in net.port.into_iter().chain([wanted.unwrap_or_else(free), free(), free()]) {
+            for port in opened.into_iter().chain([wanted.unwrap_or_else(free), free(), free()]) {
                 match self.open_session(options(port)).await {
                     Ok(session) => return Ok((session, None)),
                     Err(e) if port_unavailable(&e) => last = Some(e),
