@@ -1,4 +1,48 @@
-// What the first page tells about the program: six things, each with a picture of its own from the window.
+// What the first page tells. Its thread is time: programs of twenty years and one of a few days, a wish of fourteen years and one of a day, four seconds for the whole download.
+// Every number here is measured or comes from GitHub (pulse.json, written by scripts/pulse.mjs), and the page says how it was measured.
+import pulse from './pulse.json';
+import { builds, type Build } from './site';
+
+const hours = (a: string, b: string) => (Date.parse(b) - Date.parse(a)) / 36e5;
+const out = (v: string) => pulse.versions.find((x) => x.v === v)!.at;
+
+/* ---- how old ---- */
+/** The hour of the first version that anybody could download: the age of the program counts from it (age.ts) */
+export const born = Date.parse(pulse.versions[0].at);
+/** Those that most people use, and the years they came out: 15 and 18 September 2005, 16 May and 25 September 2006. They are the twenty years of the headline */
+export const elders = [{ year: 2005, names: 'Transmission, µTorrent' }, { year: 2006, names: 'qBittorrent, Deluge' }];
+
+/* ---- how light ---- */
+/** Memory of the window as Task Manager on Windows 11 shows it (private working set), after minutes at rest: version 2.8.1, 24 December 2026. All torrents were seeding and nobody was connected.
+ *  A Mac counts the surfaces the window is drawn on in as well: 143 MB in Activity Monitor. page: this first page as a tab of Chrome, counted the same way on the same computer */
+export const memory = { laptop: 16, none: 25, some: { torrents: 100, mb: 39 }, many: { torrents: 1000, mb: 99 }, mac: 140, page: 90 };
+/** How long each file takes on a line of 100 Mbit/s, in seconds */
+export const fetched: (Build & { long: number })[] = [builds.setup, builds.arm, builds.appimage].map((b) => ({ ...b, long: Math.round((b.size * 8) / 1e7) / 10 }));
+
+/* ---- how alive ---- */
+const last = pulse.versions[pulse.versions.length - 1], asks = pulse.asks.map((a) => ({ ...a, long: hours(a.asked, out(a.v)) })), sorted = asks.map((a) => a.long).sort((a, b) => a - b);
+export const alive = {
+  versions: pulse.versions, asks, count: pulse.versions.length, days: Math.round(hours(pulse.versions[0].at, last.at) / 24),
+  half: Math.ceil(sorted[sorted.length >> 1]), day: sorted.filter((h) => h <= 24).length, longest: Math.round(sorted[sorted.length - 1]),
+};
+/** What each version brought, in the words of the first page: one line for each */
+export const brought: Record<string, string> = {
+  '2.1.0': 'The first one', '2.2.0': 'Your list comes over from qBittorrent', '2.3.0': 'It runs on a Mac', '2.4.0': 'Torrents grow with their copies', '2.4.1': 'Safer parts inside', '2.5.0': 'A long list is awake in seconds',
+  '2.6.0': 'It opens a client on another computer', '2.7.0': 'It says why a download is slow', '2.8.0': 'Linux, and a server without a window', '2.8.1': 'Italian, and a Flatpak for Linux',
+};
+/** Two requests are told by name on the chart */
+export const told: Record<number, string> = { 13: 'Make it run on Linux', 35: 'Make it run on a home server' };
+/** The same wish in two places: its number here and at qBittorrent. One that is no longer open there is no longer told */
+export const wishes = [
+  { ours: 42, theirs: 257, t: 'Check one file, not the whole torrent' },
+  { ours: 16, theirs: 5191, t: 'See the client on another computer in this window' },
+  { ours: 34, theirs: 18168, t: 'Delete some files and go on seeding the rest' },
+].flatMap((w) => { const a = asks.find((x) => x.n === w.ours)!, b = pulse.elsewhere.find((x) => x.n === w.theirs)!; return b.open ? [{ ...w, long: a.long, v: a.v, since: b.asked }] : []; });
+
+/* ---- how solid ---- */
+export const tests = { ...pulse.tests, all: pulse.tests.windows + pulse.tests.linux + pulse.tests.mac };
+
+/* ---- what it does, each with a picture of its own from the window ---- */
 // at: left, top and width of what is shown, in the window's own pixels (components/Crop.astro).
 export type Card = { id: string; t: string; d: string; href: string; view: string; alt: string; at: [number, number, number] };
 

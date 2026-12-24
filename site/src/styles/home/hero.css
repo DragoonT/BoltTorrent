@@ -1,0 +1,26 @@
+/* A scale of twenty-one years over the window: the clients everybody knows stand at its beginning, ours at its very end. When the page opens, the years go by, and out of the last of them comes the ground of our window
+   (the class `opens` comes from the head of the page, scripts/home/hero.ts takes it away). */
+@property --year { syntax: '<integer>'; initial-value: 2026; inherits: false; }
+.years { position: relative; height: 3.25rem; margin: -1.25rem calc(var(--m) + 1.75rem) .5rem; container-type: inline-size; font-size: 1rem; font-weight: 500; line-height: 1; white-space: nowrap; color: var(--grey); font-feature-settings: "tnum"; }
+.years-line { position: absolute; inset: auto 0 0; height: .5rem; clip-path: inset(0); background: linear-gradient(var(--grey), var(--grey)) 0 100% / 100% 1px no-repeat, repeating-linear-gradient(90deg, var(--grey) 0 1px, transparent 1px calc((100% - 1px) / 21)); opacity: .7; }
+.years b { display: inline-block; font-weight: 500; } .years-old, .years-new { position: absolute; bottom: 1.125rem; } .years-old { left: 0; } .years-old b + b { margin-left: 1.25rem; }
+.years-new { right: 0; color: var(--ink); } .years-now { counter-reset: y var(--year, 2026); } .years-now::after { content: counter(y); }
+.hero .years ~ .stage { margin-top: 0; }
+
+/* The ground of the window grows out of the last year: --b and --l are how much of it is still cut off below and at the left */
+@property --b { syntax: '<percentage>'; initial-value: 0%; inherits: false; }
+@property --l { syntax: '<percentage>'; initial-value: 0%; inherits: false; }
+
+@keyframes years-line { from { clip-path: inset(0 100% 0 0); } }
+/* The year that runs along is the one of our own label: it goes to its place, and then it has a name */
+@keyframes years-now { from { transform: translateX(calc(7.5rem - 100cqw)); --year: 2005; } }
+@keyframes years-name { from { clip-path: inset(-20% 100% -20% 0); transform: translateX(-.5rem); } to { clip-path: inset(-20% -5% -20% 0); } }
+@keyframes years-pop { from { transform: translateY(.625rem); opacity: 0; } }
+@keyframes ground { from { clip-path: inset(0 0 100% 100%); } 1% { clip-path: inset(0 0 var(--b) var(--l) round var(--r4)); } to { clip-path: inset(0 0 var(--b) var(--l) round var(--r4)); } }
+@keyframes ground-l { from { --l: 99%; } } @keyframes ground-b { from { --b: 99%; } }
+@media (prefers-reduced-motion: no-preference) {
+  .opens .years-line { animation: years-line .75s cubic-bezier(.45, 0, .3, 1) .1s backwards; }
+  .opens .years-now { display: inline-block; animation: years-now .75s cubic-bezier(.45, 0, .3, 1) .1s backwards; } .opens .years-name { display: inline-block; animation: years-name .45s cubic-bezier(.2, .9, .3, 1) .82s backwards; }
+  .opens .years-old b { animation: years-pop .5s cubic-bezier(.2, 1.4, .4, 1) .3s backwards; } .opens .years-old b + b { animation-delay: .38s; }
+}
+@media (max-width: 860px) { .years { display: none; } }

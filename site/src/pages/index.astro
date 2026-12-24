@@ -3,14 +3,15 @@
 import Sheet from '../layouts/Sheet.astro';
 import Window from '../app/Window.astro';
 import Crop from '../components/Crop.astro';
-import Get from '../components/Get.astro';
 import Files from '../components/Files.astro';
+import Hero from '../components/home/Hero.astro';
 import { ic } from '../app/kit';
 import { site } from '../data/site';
 import { faq } from '../data/faq';
 import { asked, cards, film, moving, numbers, watch } from '../data/home';
 import '../styles/home.css';
 import '../styles/home-motion.css';
+import '../styles/home/hero.css';
 
 const answers = asked.map((id) => faq.flatMap((c) => c.list).find((q) => q.id === id)!);
 ---
@@ -19,17 +20,7 @@ const answers = asked.map((id) => faq.flatMap((c) => c.list).find((q) => q.id ==
     // The page opens once in a visit, and again when it is loaded anew; whoever comes back from another sheet finds it as it was
     try { const been = sessionStorage.getItem('opened'), how = performance.getEntriesByType('navigation')[0]; if (!been || how?.type === 'reload') document.documentElement.classList.add('opens'); sessionStorage.setItem('opened', '1'); } catch (e) {}
   </script>
-  <section class="hero" aria-labelledby="h1">
-    <div class="hero-say">
-      <h1 id="h1"><span class="hline">A <span class="hl" id="fast">fast</span> torrent client</span> <span class="hline">for Windows, Mac and Linux.</span></h1>
-      <p class="lead"><span>Paste a magnet link or drop in a .torrent file, and it downloads.</span> <span>Free and open source, without ads or an account.</span></p>
-      <Get />
-    </div>
-    <div class="stage">
-      <Window view="tablo" side="dark" live alt="The BoltTorrent window: download speed with its graph, the queue, eight torrents in rows, and the details of one. The list, the filters and Pause answer." />
-      <p class="stage-note">This window works. Pick a torrent, pause it, type in the filter.</p>
-    </div>
-  </section>
+  <Hero />
 
   <section class="does" id="does" aria-labelledby="h-does">
     <div class="cols">

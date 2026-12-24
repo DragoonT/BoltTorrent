@@ -1,0 +1,25 @@
+---
+// The first screen: what it is, told by its age, one button, and the window that works. Over the window lies a scale of the years since 2005 (styles/home/hero.css).
+import Window from '../../app/Window.astro';
+import Get from '../Get.astro';
+import { age } from '../../data/age';
+import { alive, born, elders, memory } from '../../data/home';
+import { langs, type Lang } from '../../i18n/langs';
+const tag = langs[(Astro.currentLocale ?? 'en') as Lang].tag;
+---
+<section class="hero" aria-labelledby="h1">
+  <div class="hero-say">
+    <h1 id="h1"><span class="hline">The torrent clients you know are twenty years old.</span> <span class="hline">This one is <span class="hl" id="age" translate="no">{age(tag, born, Date.now())}</span>.</span></h1>
+    <script is:inline set:html={`document.getElementById('age').textContent=(${age.toString()})(document.documentElement.lang,${born},Date.now())`} />
+    <p class="lead"><span>BoltTorrent is written in Rust, takes {memory.some.mb} MB of memory with a hundred torrents, and had {alive.count} versions in its first {alive.days} days.</span> <span>Free and open source, for Windows, Mac and Linux. No ads, no account.</span></p>
+    <Get />
+  </div>
+  <div class="years" aria-hidden="true" translate="no">
+    <span class="years-old">{elders.map((e) => <b>{e.year} {e.names}</b>)}</span><span class="years-new"><span class="years-now"></span> <span class="years-name">BoltTorrent</span></span>
+    <i class="years-line"></i>
+  </div>
+  <div class="stage">
+    <Window view="tablo" side="dark" live alt="The BoltTorrent window: download speed with its graph, the queue, eight torrents in rows, and the details of one. The list, the filters and Pause answer." />
+    <p class="stage-note">This window works. Pick a torrent, pause it, type in the filter.</p>
+  </div>
+</section>

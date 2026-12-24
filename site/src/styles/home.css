@@ -82,7 +82,7 @@ html[data-os="mac"] .get [data-for]:not([data-for="mac"]), html[data-os="linux"]
 .stage-top { display: flex; align-items: flex-end; justify-content: space-between; gap: 2rem; padding: 0 .25rem 2rem; }
 .stage-do { display: flex; gap: .5rem; }
 .stage .pair { --mark: #131215; --mark-low: none; background: #1312151a; } .stage .pair span { color: #131215; } .stage .pair label:hover span { color: #131215; }
-.stage .pair input:checked + span { background: #131215; color: var(--lemon); box-shadow: none; } .stage .pair label:hover input:checked + span { color: var(--lemon); } .stage .pair input:focus-visible + span { outline-color: #131215; }
+.stage .pair input:checked + span { color: var(--lemon); box-shadow: none; } @supports not (anchor-scope: --here) { .stage .pair input:checked + span { background: #131215; } } .stage .pair label:hover input:checked + span { color: var(--lemon); } .stage .pair input:focus-visible + span { outline-color: #131215; }
 .both { position: relative; aspect-ratio: 1682 / 1054; } .both .win { position: absolute; inset: 0; visibility: hidden; } .both .win.on { visibility: visible; } .both .win.over { z-index: 1; }
 /* The names on their way from one look to the other (looks.ts) */
 .both .fly { z-index: 2; background: none; box-shadow: none; pointer-events: none; } .fly .app { background: none; } .fly b { position: absolute; left: -8px; top: 0; padding: 0 8px; border-radius: 7px; transform-origin: 8px 50%; white-space: nowrap; }

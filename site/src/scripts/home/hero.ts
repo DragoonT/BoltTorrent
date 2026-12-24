@@ -10,15 +10,15 @@ const HAND = ['pointermove', 'pointerdown', 'wheel', 'focusin'], real = (e: Even
 export async function hero(root: HTMLElement) {
   const html = document.documentElement, stage = $('.stage', root), opens = html.classList.contains('opens') && !still.matches, began = performance.now(), opened = () => html.classList.remove('opens');
   // what the opening has not put in its place by now is there at once
-  if (opens) { setTimeout(opened, 3400); stage.addEventListener('pointerdown', opened, { capture: true, once: true }); stage.addEventListener('focusin', opened, { once: true }); } else opened();
-  setTimeout(() => $('#fast').classList.add('lit'), opens ? 950 : 350);
+  if (opens) { setTimeout(opened, 3300); stage.addEventListener('pointerdown', opened, { capture: true, once: true }); stage.addEventListener('focusin', opened, { once: true }); } else opened();
+  setTimeout(() => $('#age').classList.add('lit'), opens ? 830 : 350);
   const [second] = await live(root, { alive: !still.matches }); if (!second) return;
   let on = false, left = REST, timer = 0;
   const set = () => { clearInterval(timer); if (on && !document.hidden) timer = window.setInterval(() => { if (!stage.querySelector(':focus-visible') && left-- > 0) second(); }, 1000); }; // whoever walks it by keys is not talked over
-  setTimeout(() => onScreen(stage, (v) => { on = v; set(); }), opens ? Math.max(0, 1500 - (performance.now() - began)) : 0); document.addEventListener('visibilitychange', set); stage.addEventListener('pointerdown', () => { left = REST; });
+  setTimeout(() => onScreen(stage, (v) => { on = v; set(); }), opens ? Math.max(0, 1900 - (performance.now() - began)) : 0); document.addEventListener('visibilitychange', set); stage.addEventListener('pointerdown', () => { left = REST; });
   if (!opens || narrow.matches) return;
   let had = false; const hand = (e: Event) => { had ||= real(e); }; HAND.forEach((n) => stage.addEventListener(n, hand, { passive: true }));
-  setTimeout(() => { HAND.forEach((n) => stage.removeEventListener(n, hand)); if (!had) guide(stage); }, Math.max(0, 3300 - (performance.now() - began)));
+  setTimeout(() => { HAND.forEach((n) => stage.removeEventListener(n, hand)); if (!had) guide(stage); }, Math.max(0, 3400 - (performance.now() - began)));
 }
 
 function guide(stage: HTMLElement) {
