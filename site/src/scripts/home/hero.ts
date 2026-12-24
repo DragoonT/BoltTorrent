@@ -14,7 +14,7 @@ export async function hero(root: HTMLElement) {
   setTimeout(() => $('#fast').classList.add('lit'), opens ? 950 : 350);
   const [second] = await live(root, { alive: !still.matches }); if (!second) return;
   let on = false, left = REST, timer = 0;
-  const set = () => { clearInterval(timer); if (on && !document.hidden) timer = window.setInterval(() => { if (left-- > 0) second(); }, 1000); };
+  const set = () => { clearInterval(timer); if (on && !document.hidden) timer = window.setInterval(() => { if (!stage.querySelector(':focus-visible') && left-- > 0) second(); }, 1000); }; // whoever walks it by keys is not talked over
   setTimeout(() => onScreen(stage, (v) => { on = v; set(); }), opens ? Math.max(0, 1500 - (performance.now() - began)) : 0); document.addEventListener('visibilitychange', set); stage.addEventListener('pointerdown', () => { left = REST; });
   if (!opens || narrow.matches) return;
   let had = false; const hand = (e: Event) => { had ||= real(e); }; HAND.forEach((n) => stage.addEventListener(n, hand, { passive: true }));

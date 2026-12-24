@@ -39,4 +39,4 @@ export const numbers: Scene = ({ app, hand, at, far, point, times }) => {
 };
 // the year stands on a page of its own, in the language of this one; and the first time there is nothing on the chart yet
 numbers.ready = async () => { year ??= await get('year'); };
-numbers.opens = true;
+numbers.opens = .3;

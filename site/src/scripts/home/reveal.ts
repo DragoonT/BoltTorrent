@@ -3,10 +3,10 @@
 import { $, $$, still } from '../util';
 
 export function reveal() {
-  const sign = $('#sign svg'); sign.setAttribute('data-come', 'end'); if (still.matches) return;
+  const sign = $('#sign svg'); sign.setAttribute('data-come', 'now'); if (still.matches) return;
   const watch = (part: number) => { const o = new IntersectionObserver((r) => { for (const e of r) if (e.isIntersecting) { o.unobserve(e.target); e.target.classList.replace('waits', 'comes'); } }, { rootMargin: `0px 0px -${part}% 0px` }); return o; };
-  // what is large and comes from below has to be seen to a good part first, and what stands at the very end cannot come any higher
-  const at: Record<string, IntersectionObserver> = { '': watch(12), late: watch(38), end: watch(3) };
+  // late: it is large and comes from below, so it has to be seen to a good part first. now: a card, or there would be a hole where it stands; and what is at the very end cannot come any higher
+  const at: Record<string, IntersectionObserver> = { '': watch(12), late: watch(38), now: watch(2) };
   $$<HTMLElement>('[data-come]').forEach((e) => { if (e.getBoundingClientRect().top < innerHeight) return; e.classList.add('waits'); at[e.dataset.come!].observe(e); });
   // the mark of the bolt is the last thing: once it is in, the letters are the visitor's (core.ts)
   sign.addEventListener('pointerdown', () => sign.classList.remove('comes'), { capture: true });

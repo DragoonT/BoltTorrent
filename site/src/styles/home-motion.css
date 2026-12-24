@@ -44,15 +44,15 @@
   html { scroll-behavior: smooth; }
   [data-come] { --come: cubic-bezier(.16, 1, .3, 1); }
   .waits:is(h2, p) { clip-path: inset(0 0 100%); } .waits:is(.stage-do, .moving-say, .facts) { opacity: 0; }
-  h2.comes:not(:has(.line)), h2.comes .line, p.comes { animation: rise .95s var(--come) backwards; } h2.comes .line + .line { animation-delay: .1s; } p.comes { animation-delay: .08s; }
+  h2.comes:not(:has(.hline)), h2.comes .hline, p.comes { animation: rise .95s var(--come) backwards; } h2.comes .hline + .hline { animation-delay: .1s; } p.comes { animation-delay: .08s; }
   .card.waits { transform: translateY(5rem); } .card.comes { animation: card .9s var(--come) backwards; } .card.comes:nth-child(odd):not(.card-wide) { animation-delay: .09s; }
   .stage-do.comes { animation: lift .8s var(--come) .12s backwards; }
   .moving-say.comes li { animation: lift .85s var(--come) backwards; } .moving-say.comes li:nth-child(2) { animation-delay: .09s; } .moving-say.comes li:nth-child(3) { animation-delay: .18s; }
   /* No ads. No account. No telemetry. */
-  #h-facts.waits { clip-path: none; } #h-facts.waits .line { color: transparent; }
-  #h-facts .line { position: relative; width: fit-content; } #h-facts.comes .line { animation: written 1s linear backwards; }
-  #h-facts.comes .line::after { content: ""; position: absolute; inset: .06em -.09em -.03em; border-radius: .16em; background: var(--lemon); transform: scaleX(0); animation: sweep 1s var(--snap) backwards; }
-  #h-facts.comes .line:nth-child(2), #h-facts.comes .line:nth-child(2)::after { animation-delay: .22s; } #h-facts.comes .line:nth-child(3), #h-facts.comes .line:nth-child(3)::after { animation-delay: .44s; }
+  #h-facts.waits { clip-path: none; } #h-facts.waits .hline { color: transparent; }
+  #h-facts .hline { position: relative; width: fit-content; } #h-facts.comes .hline { animation: written 1s linear backwards; }
+  #h-facts.comes .hline::after { content: ""; position: absolute; inset: .06em -.09em -.03em; border-radius: .16em; background: var(--lemon); transform: scaleX(0); animation: sweep 1s var(--snap) backwards; }
+  #h-facts.comes .hline:nth-child(2), #h-facts.comes .hline:nth-child(2)::after { animation-delay: .22s; } #h-facts.comes .hline:nth-child(3), #h-facts.comes .hline:nth-child(3)::after { animation-delay: .44s; }
   .facts.comes > div { animation: lift .8s var(--come) backwards; animation-delay: calc(.2s + var(--n, 1) * .07s); } .facts > div:nth-child(2) { --n: 2; } .facts > div:nth-child(3) { --n: 3; } .facts > div:nth-child(4) { --n: 4; } .facts > div:nth-child(5) { --n: 5; } .facts > div:nth-child(6) { --n: 6; }
   .asked-list.waits { clip-path: inset(0 0 100%); } .asked-list.comes { animation: down 1.1s cubic-bezier(.5, 0, .1, 1) .1s backwards; }
   /* The download */
@@ -76,11 +76,11 @@
   .get .solid:hover { background: var(--solid); border-color: var(--fill, var(--lemon)); } .files > li > .btn:hover { border-color: var(--fill, var(--lemon)); color: var(--on-lemon); }
   .files h3 svg { transition: transform .5s cubic-bezier(.3, 1.6, .4, 1); } .files > li:hover h3 svg { transform: translateY(-.1875rem) scale(1.12); }
 }
-@media print { .waits, .waits * { clip-path: none !important; transform: none !important; opacity: 1 !important; } #h-facts.waits .line { color: inherit !important; } }
+@media print { .waits, .waits * { clip-path: none !important; transform: none !important; opacity: 1 !important; } #h-facts.waits .hline { color: inherit !important; } }
 
 /* On a phone the lines run on into each other, so there the heading and the words below come as one each */
 @media (prefers-reduced-motion: no-preference) and (min-width: 861px) {
-  .opens .hero h1 .line { animation: rise .95s var(--come) backwards; } .opens .hero h1 .line + .line { animation-delay: .08s; }
+  .opens .hero h1 .hline { animation: rise .95s var(--come) backwards; } .opens .hero h1 .hline + .hline { animation-delay: .08s; }
   .opens .hero .lead span { animation: rise .85s var(--come) .2s backwards; } .opens .hero .lead span + span { animation-delay: .26s; }
 }
 @media (prefers-reduced-motion: no-preference) and (max-width: 860px) {

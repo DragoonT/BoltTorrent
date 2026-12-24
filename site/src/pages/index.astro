@@ -21,7 +21,7 @@ const answers = asked.map((id) => faq.flatMap((c) => c.list).find((q) => q.id ==
   </script>
   <section class="hero" aria-labelledby="h1">
     <div class="hero-say">
-      <h1 id="h1"><span class="line">A <span class="hl" id="fast">fast</span> torrent client</span> <span class="line">for Windows, Mac and Linux.</span></h1>
+      <h1 id="h1"><span class="hline">A <span class="hl" id="fast">fast</span> torrent client</span> <span class="hline">for Windows, Mac and Linux.</span></h1>
       <p class="lead"><span>Paste a magnet link or drop in a .torrent file, and it downloads.</span> <span>Free and open source, without ads or an account.</span></p>
       <Get />
     </div>
@@ -37,7 +37,7 @@ const answers = asked.map((id) => faq.flatMap((c) => c.list).find((q) => q.id ==
       <p class="ink lead" data-come>Links, files, a queue and seeding work as in any torrent client. This is what comes on top.</p>
     </div>
     <ul class="cards">
-      <li class="card card-wide ink-card" id="do-watch" data-come>
+      <li class="card card-wide ink-card" id="do-watch" data-come="now">
         <div class="card-say"><h3><a href={watch.href}>{watch.t}</a></h3><p>{watch.d}</p><p class="card-more"><a class="more" href={watch.more.href}>{watch.more.t}</a></p></div>
         <div class="play" id="play" data-live>
           <div class="play-film"><canvas aria-hidden="true"></canvas><button type="button" aria-label="Play" set:html={ic('play', 20, true) + ic('pause', 20, true)} /></div>
@@ -56,12 +56,12 @@ const answers = asked.map((id) => faq.flatMap((c) => c.list).find((q) => q.id ==
         </div>
       </li>
       {cards.map((c) => (
-        <li class="card" id={`do-${c.id}`} data-come>
+        <li class="card" id={`do-${c.id}`} data-come="now">
           <div class="card-say"><h3><a href={c.href}>{c.t}</a></h3><p>{c.d}</p></div>
           <Crop view={c.view} at={c.at} alt={c.alt} />
         </li>
       ))}
-      <li class="card card-wide" id="do-numbers" data-come>
+      <li class="card card-wide" id="do-numbers" data-come="now" data-late="year">
         <div class="card-say"><h3><a href={numbers.href}>{numbers.t}</a></h3><p>{numbers.d}</p><p class="card-more"><a class="more" href={numbers.more.href}>{numbers.more.t}</a></p></div>
         <Crop view={numbers.view} at={numbers.at} alt={numbers.alt} side="dark" />
       </li>
@@ -72,7 +72,7 @@ const answers = asked.map((id) => faq.flatMap((c) => c.list).find((q) => q.id ==
   <section class="moving" id="moving" aria-labelledby="h-moving">
     <div class="stage">
       <div class="stage-top">
-        <h2 id="h-moving" data-come><span class="line">Coming from qBittorrent?</span> <span class="line">Bring everything.</span></h2>
+        <h2 id="h-moving" data-come><span class="hline">Coming from qBittorrent?</span> <span class="hline">Bring everything.</span></h2>
         <div class="stage-do" data-come>
           <fieldset class="pair" id="look"><legend>The look of the window</legend>
             <label><input type="radio" name="look" value="classic" checked /><span>Classic</span></label><label><input type="radio" name="look" value="tablo" /><span>Tablo</span></label>
@@ -95,7 +95,7 @@ const answers = asked.map((id) => faq.flatMap((c) => c.list).find((q) => q.id ==
 
   <section class="plain sheet" id="facts" aria-labelledby="h-facts">
     <div class="cols">
-      <h2 class="ink" id="h-facts" data-come><span class="line">No ads.</span> <span class="line">No account.</span> <span class="line">No telemetry.</span></h2>
+      <h2 class="ink" id="h-facts" data-come><span class="hline">No ads.</span> <span class="hline">No account.</span> <span class="hline">No telemetry.</span></h2>
       <dl class="facts" data-come>
         <div><dt>Runs on</dt><dd>Windows 10 or 11, 64-bit, with Direct3D 11. A Mac with macOS 13 or later. Linux from Ubuntu 20.04, Debian 12 or RHEL 8 on, x86-64 or 64-bit ARM.</dd></div>
         <div><dt>Engine</dt><dd>A fork of rqbit, in Rust. The window is drawn on the GPU, so a list of thousands stays quick.</dd></div>

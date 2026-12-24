@@ -79,9 +79,9 @@ for (const [url, to] of Object.entries(files)) {
   html = html.replace(/<script type="module"(?: src="([^"]+)")?[^>]*>([\s\S]*?)<\/script>/g, (_m, src, code) => { modules.push(src ? `import ${JSON.stringify(src)};` : code); return ''; });
   const js = await bundle([...new Set(modules)].join('\n'), url, canonical);
 
-  // what comes later: windows, and the awards of a page that plays them
+  // what comes later: windows (data-late names one that only a script asks for), and the awards of a page that plays them
   const root = lang === 'ru' ? '/ru' : '';
-  for (const [, name] of html.matchAll(/data-view="([^"]+)"/g)) late[`${root}/window/${name}/`] = await view(root, name);
+  for (const [, name] of html.matchAll(/data-(?:view|late)="([^"]+)"/g)) late[`${root}/window/${name}/`] = await view(root, name);
   if (lang !== 'en') late[`/words/${lang}.json`] = await readFile(path.join(dist, 'words', `${lang}.json`), 'utf8');
   if (js.includes('.tgs')) for (const [, id] of html.matchAll(/\/trophies\/([a-z0-9_]+)\.webp/g)) if (existsSync(path.join(dist, 'trophies', `${id}.tgs`))) late[`/trophies/${id}.tgs`] = await data(`/trophies/${id}.tgs`);
   let sprite = '';

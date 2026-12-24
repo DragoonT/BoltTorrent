@@ -23,9 +23,9 @@ export interface Stage {
   /** How often it has been played */
   times: number;
 }
-/** It is asked again before every round, so it may measure. ready: what it has to wait for; opens: its first round begins with something that is not there yet, so it takes that away before the card is seen;
+/** It is asked again before every round, so it may measure. ready: what it has to wait for; opens: its first round begins with something that is not there yet, so it takes that away before the card is seen, and begins when this part of the card is on the screen;
  * calm: there is something to press in the card, so it does not begin under the pointer; once: it is an opening and does not come again */
-export interface Scene { (s: Stage): Round; ready?: () => Promise<void>; opens?: boolean; calm?: boolean; once?: boolean }
+export interface Scene { (s: Stage): Round; ready?: () => Promise<void>; opens?: number; calm?: boolean; once?: boolean }
 
 let words: ((s: string) => string | undefined) | undefined;
 async function stage(card: HTMLElement, scene: Scene): Promise<Stage> {
@@ -39,9 +39,9 @@ async function stage(card: HTMLElement, scene: Scene): Promise<Stage> {
   };
 }
 
-interface Act { card: HTMLElement; scene: Scene; stage?: Stage; round?: Round; t: number; some: boolean; seen: boolean; over: boolean; waits?: boolean; ended: number; left: number; asked?: boolean; gone?: boolean }
+interface Act { card: HTMLElement; scene: Scene; stage?: Stage; round?: Round; t: number; some: boolean; seen: boolean; part: number; over: boolean; waits?: boolean; ended: number; left: number; asked?: boolean; gone?: boolean }
 export function acts(list: [card: HTMLElement, scene: Scene][]) {
-  const all: Act[] = list.map(([card, scene]) => ({ card, scene, t: 0, some: false, seen: false, over: false, ended: -9, left: scene.once ? 1 : 2 })); let clock = 0, began = -9, held = false;
+  const all: Act[] = list.map(([card, scene]) => ({ card, scene, t: 0, some: false, seen: false, part: 0, over: false, ended: -9, left: scene.once ? 1 : 2 })); let clock = 0, began = -9, held = false;
   const ready = async (a: Act) => {
     if (a.asked) return; a.asked = true; const bare = !$('.app', a.card);
     try {
@@ -56,7 +56,7 @@ export function acts(list: [card: HTMLElement, scene: Scene][]) {
   const middle = (a: Act) => { const r = a.card.getBoundingClientRect(); return Math.abs(r.top + r.height / 2 - innerHeight / 2) + r.left * .02; };
   const next = () => {
     // a window that stands empty for its opening waits for nobody
-    const empty = all.find((a) => a.waits && a.seen && !a.gone); if (empty) return empty;
+    const empty = all.find((a) => a.waits && a.part > a.scene.opens! && !a.gone); if (empty) return empty;
     const busy = all.filter((a) => a.round && !a.waits).length, free = all.filter((a) => a.seen && a.stage && !a.gone && (!a.round || a.waits) && (a.waits || !(a.over && a.scene.calm))), hot = free.find((a) => a.over && clock - a.ended > (a.stage!.times ? .9 : 0)); if (hot) return hot;
     const fresh = free.filter((a) => !a.stage!.times).sort((a, b) => middle(a) - middle(b))[0]; if (fresh) return busy < 2 && clock - began > (busy ? 1.3 : .35) ? fresh : undefined;
     return busy ? undefined : free.filter((a) => a.left > 0 && clock - Math.max(a.ended, began) > 2.2).sort((a, b) => a.ended - b.ended)[0];
@@ -70,7 +70,7 @@ export function acts(list: [card: HTMLElement, scene: Scene][]) {
   /** A card that the visitor has taken into his own hands plays no scene any more */
   const leave = (card: HTMLElement) => { const a = all.find((x) => x.card === card)!; if (a.gone) return; a.gone = true; a.waits = false; if (a.round) stop(a); };
   if (still.matches) return leave;
-  const look = new IntersectionObserver((r) => { for (const e of r) { const a = all.find((x) => x.card === e.target)!; if (a.some && !e.isIntersecting && !a.scene.once) a.left = Math.max(a.left, 1); a.some = e.isIntersecting; a.seen = e.intersectionRect.height / Math.min(e.boundingClientRect.height, innerHeight) > .62; } wake(); }, { threshold: Array.from({ length: 21 }, (_, i) => i / 20) });
+  const look = new IntersectionObserver((r) => { for (const e of r) { const a = all.find((x) => x.card === e.target)!; if (a.some && !e.isIntersecting && !a.scene.once) a.left = Math.max(a.left, 1); a.some = e.isIntersecting; a.part = e.intersectionRect.height / Math.min(e.boundingClientRect.height, innerHeight); a.seen = a.part > .62; } wake(); }, { threshold: Array.from({ length: 21 }, (_, i) => i / 20) });
   const near = new IntersectionObserver((r) => { for (const e of r) if (e.isIntersecting) { near.unobserve(e.target); void ready(all.find((x) => x.card === e.target)!); } }, { rootMargin: '70% 0px' });
   for (const a of all) {
     look.observe(a.card); near.observe(a.card);

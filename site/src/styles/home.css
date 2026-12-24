@@ -4,7 +4,7 @@
 main, .foot { max-width: 81rem; }
 
 /* What it is */
-.line { display: block; }
+.hline { display: block; }
 .hero-say { display: flex; flex-direction: column; align-items: center; padding: 2.75rem var(--m) 2.25rem; text-align: center; }
 .hero h1 { font-size: min(4.875rem, 5.4vw); }
 .hero .lead { margin-top: 1.125rem; font-size: 1.3125rem; color: var(--grey); text-wrap: balance; }
@@ -131,7 +131,7 @@ html[data-os="mac"] .files [data-for="mac"] .btn, html[data-os="linux"] .files [
 
 /* A phone: one thing under the other */
 @media (max-width: 860px) {
-  .hero-say { padding: 2rem var(--m) 1.75rem; } .hero h1 { font-size: clamp(2.25rem, 10.4vw, 4.5rem); } .hero h1 .line { display: inline; } .hero .lead { font-size: 1.125rem; } .get { width: 100%; margin-top: 1.375rem; } .get .btn { width: 100%; max-width: 24rem; justify-content: center; }
+  .hero-say { padding: 2rem var(--m) 1.75rem; } .hero h1 { font-size: clamp(2.25rem, 10.4vw, 4.5rem); } .hero h1 .hline { display: inline; } .hero .lead { font-size: 1.125rem; } .get { width: 100%; margin-top: 1.375rem; } .get .btn { width: 100%; max-width: 24rem; justify-content: center; }
   .stage { margin-inline: .5rem; padding: 1rem 0 0 1rem; overflow: hidden; } .stage-note { display: none; }
   .hero .win { width: 215%; border-radius: .75rem 0 0; margin-bottom: -22%; } .moving .stage { padding-bottom: 0; } .both { width: 215%; margin-bottom: -22%; }
   .does, .moving, .plain, .asked, .last { padding-top: 4.5rem; } .does h2, .does .lead, .plain h2, .plain .facts, .asked .cols > .ink, .asked-list { grid-column: 1 / -1; } .does .lead, .plain .facts, .asked-list { margin-top: 1.25rem; }
