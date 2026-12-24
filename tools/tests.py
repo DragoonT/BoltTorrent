@@ -187,7 +187,10 @@ def why(log, test):
     """What a program said of one test."""
     said = log.read_text(encoding="utf-8", errors="replace")
     of_it = re.search(rf"^---- {re.escape(test)} stdout ----$(.*?)(?=^---- |^failures:$)", said, re.M | re.S)
-    return (of_it[1] if of_it else said).strip()[-4000:]
+    if of_it:
+        # What it says first is why; a backtrace comes after.
+        return of_it[1].strip()[:3000]
+    return said.strip()[-4000:]
 
 
 def main():
@@ -251,7 +254,7 @@ def main():
         if ON_GITHUB:
             print(f"::error title=A test failed::{name} {test}")
     for name, test, _ in unsteady:
-        print(f"\nunsteady: {name} {test} failed, and passed alone. What it said:\n{why(logs / f'{name}.txt', test)[-1500:]}")
+        print(f"\nunsteady: {name} {test} failed, and passed alone. What it said:\n{why(logs / f'{name}.txt', test)[:1500]}")
         if ON_GITHUB:
             print(f"::warning title=An unsteady test::{name} {test} failed among the others and passed alone")
     bad = len(still) + len(runner.broken)
