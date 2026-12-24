@@ -59,7 +59,7 @@ const answers = asked.map((id) => faq.flatMap((c) => c.list).find((q) => q.id ==
       <p class="ink lead" data-come>qBittorrent is a good program, and with so many users it has to be careful. A young one can still run.</p>
     </div>
     <Wishes />
-    <p class="wishes-note">All lines run at the same speed, two days in a second. Press a dark one to change the scale.</p>
+    <p class="wishes-note">One scale for both. Press a dark line to look closer.</p>
   </section>
 
   <Solid />
@@ -169,9 +169,9 @@ const answers = asked.map((id) => faq.flatMap((c) => c.list).find((q) => q.id ==
   import { solid } from '../scripts/home/solid';
   import { yours } from '../scripts/home/yours';
   import { $ } from '../scripts/util';
-  reveal(); buttons(); void hero($('.hero')); asPicture($('.hero')); said($('#said')); wishes($('#wishes'));
+  reveal(); buttons(); void hero($('.hero')); asPicture($('.hero'));
   // each part with its scene; a part that the visitor has taken into their own hands says so and is left alone
-  const both = $('.both'), parts: [string, (e: HTMLElement, taken: () => void) => Scene][] = [['#room', room], ['#pace', pace], ['#unplug', solid], ['#do-watch', (e, taken) => play($('#play', e), taken)], ['#do-why', why], ['#do-episodes', episodes], ['#do-mend', mend], ['#do-grows', grows], ['#yours', yours]];
+  const both = $('.both'), parts: [string, (e: HTMLElement, taken: () => void) => Scene][] = [['#room', room], ['.said-line', said], ['#pace', pace], ['#wishes', wishes], ['#unplug', solid], ['#do-watch', (e, taken) => play($('#play', e), taken)], ['#do-why', why], ['#do-episodes', episodes], ['#do-mend', mend], ['#do-grows', grows], ['#yours', yours]];
   const leave = acts([...parts.map(([id, scene]): [HTMLElement, Scene] => { const e = $(id); return [e, scene(e, () => leave(e))]; }), [both, arrive]]);
   looks($('#moving'), () => leave(both));
 </script>

@@ -6,7 +6,7 @@ import { fetched } from '../../data/home';
 <div class="said" id="said">
   <p class="said-line"><span>By the time you get to the end of this sentence, the whole program has been downloaded.</span></p>
   <div class="said-foot">
-    {fetched.map((f) => <p class="said-n" data-for={f.os} data-long={f.long} data-mb={f.size / 1e6} data-live><b>{f.mb}</b> <span>at 100 Mbit/s take {f.long} seconds.</span><Fragment set:html={ic('circle-check', 20)} /></p>)}
+    {fetched.map((f) => <p class="said-n" data-for={f.os} data-long={f.long} data-mb={f.size / 1e6} data-live><b>{f.mb}</b> <span>at 100 Mbit/s take {f.long} seconds.</span><i class="said-end" aria-hidden="true"><span class="said-now" translate="no"></span><Fragment set:html={ic('circle-check', 20)} /></i></p>)}
     <button type="button" class="btn">Read it once more</button>
   </div>
 </div>

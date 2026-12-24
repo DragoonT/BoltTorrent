@@ -1,6 +1,5 @@
 ---
-// The same wish in two places. Two lines start at the moment somebody wrote it down and run at the same speed: ours ends when it came true, the other one leaves the screen. Then the scale gets smaller
-// until all the years are on it, and of ours a hair is left (scripts/home/wishes.ts). Without scripts that last picture stands here.
+// The same wish in two places: two lines on one scale, from the day somebody wrote it down. Theirs is years long, and ours is a hair, until the scale is opened (scripts/home/wishes.ts).
 import { wishes } from '../../data/home';
 import { langs, type Lang } from '../../i18n/langs';
 import { site } from '../../data/site';
@@ -14,7 +13,7 @@ const years = (s: string) => { const from = Date.parse(s), a = new Date(from).ge
   {wishes.map((w, i) => (
     <li class="wish" data-long={(w.long / 24).toFixed(4)} data-since={Date.parse(w.since)} style={`--long:${(w.long / 24).toFixed(4)};--all:${all[i]};--most:${most}`}>
       <div class="wish-top"><h3>{w.t}</h3><p class="note" translate="no"><a href={`${site.links.issues}/${w.ours}`}>BoltTorrent #{w.ours}</a> <a href={`https://github.com/qbittorrent/qBittorrent/issues/${w.theirs}`}>qBittorrent #{w.theirs}</a></p></div>
-      <div class="wish-ours"><i aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M5 12.8 9.8 17.4 19 7.6" pathLength="1" /></svg></i><p><b translate="no">{unit(Math.round(w.long), 'hour')}</b> <span>and it was in version {w.v}.</span></p></div>
+      <div class="wish-ours"><i aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M5 12.8 9.8 17.4 19 7.6" /></svg></i><p><b translate="no">{unit(Math.round(w.long), 'hour')}</b> <span>and it was in version {w.v}.</span></p></div>
       <button type="button" class="wish-theirs" disabled>
         <span class="wish-bar"><i class="wish-days" aria-hidden="true"></i>{years(w.since).map(({ y, at }) => <i class:list={['wish-year', (at / most) * .8 < .11 && 'under']} aria-hidden="true" translate="no" data-at={at} style={`--at:${at}`}>{y}</i>)}<span class="wish-who" translate="no">qBittorrent</span><span class="wish-day" aria-hidden="true" data-live></span></span>
         <span class="wish-end"><b translate="no">{unit(Math.floor((now - Date.parse(w.since)) / DAY / 365.2425), 'year')}</b> <span>and still open</span></span>
