@@ -3953,6 +3953,7 @@ msgstr "Udostępnianie"
 #. Russian: Загрузки
 #: crates/bolttorrent_desktop/src/views/achievements/copy.rs
 #: crates/bolttorrent_desktop/src/views/dialogs/logs/draw.rs
+#: crates/bolttorrent_desktop/src/views/settings/vpn.rs
 #: crates/bolttorrent_desktop/src/views/title_bar.rs
 #: crates/bolttorrent_desktop/src/model/types.rs
 #: crates/bolttorrent_desktop/src/tabs.rs
@@ -4897,9 +4898,11 @@ msgid "Couldn't save the awards"
 msgstr "Nie udało się zapisać nagród"
 
 #. Russian: Открыть
+#. Russian: Открыт
 #: crates/bolttorrent_desktop/src/views/achievements/mod.rs
 #: crates/bolttorrent_desktop/src/views/settings/access.rs
 #: crates/bolttorrent_desktop/src/views/settings/general.rs
+#: crates/bolttorrent_desktop/src/views/settings/vpn.rs
 #: crates/bolttorrent_desktop/src/model/journal.rs
 #: crates/bolttorrent_services/src/linux/toast.rs
 msgid "Open"
@@ -6603,6 +6606,7 @@ msgstr "Przenieś"
 #: crates/bolttorrent_desktop/src/views/rss/rules.rs
 #: crates/bolttorrent_desktop/src/views/search_plugins/sources.rs
 #: crates/bolttorrent_desktop/src/views/settings/updates.rs
+#: crates/bolttorrent_desktop/src/views/settings/vpn.rs
 #: crates/bolttorrent_desktop/src/views/update/foot.rs
 #: crates/bolttorrent_desktop/src/model.rs
 #: crates/bolttorrent_setup/src/ui/screens/problem.rs
@@ -8152,6 +8156,7 @@ msgstr "Wybierz folder…"
 #: crates/bolttorrent_desktop/src/views/settings/privacy.rs
 #: crates/bolttorrent_desktop/src/views/settings/ui/controls.rs
 #: crates/bolttorrent_desktop/src/views/settings/vpn.rs
+#: crates/bolttorrent_services/src/webui/assets/words.json
 msgid "Choose file…"
 msgstr "Wybierz plik…"
 
@@ -10608,6 +10613,12 @@ msgstr[0] "zmiana"
 msgstr[1] "zmiany"
 msgstr[2] "zmian"
 
+#. Russian: VPN: {names}
+#: crates/bolttorrent_desktop/src/views/dialogs/settings_file/words.rs
+#, python-brace-format
+msgid "VPN: {names}"
+msgstr "VPN: {names}"
+
 #. Russian: Новые: {names}
 #: crates/bolttorrent_desktop/src/views/dialogs/settings_file/words.rs
 #, python-brace-format
@@ -11914,6 +11925,7 @@ msgstr "Wybierz inny adapter"
 
 #. Russian: {name} не подключён
 #: crates/bolttorrent_desktop/src/views/fixes/found.rs
+#: crates/bolttorrent_services/src/webui/assets/words.json
 #, python-brace-format
 msgid "{name} is not connected"
 msgstr "{name} nie jest połączony"
@@ -11928,6 +11940,23 @@ msgstr "Torrenty czekają i same ruszą, gdy wróci. Nic go nie omija"
 #: crates/bolttorrent_desktop/src/why.rs
 msgid "Open VPN"
 msgstr "Otwórz VPN"
+
+#. Russian: {name} пускает торренты мимо VPN
+#: crates/bolttorrent_desktop/src/views/fixes/found.rs
+#: crates/bolttorrent_desktop/src/views/settings/vpn.rs
+#: crates/bolttorrent_desktop/src/views/title_bar.rs
+#: crates/bolttorrent_services/src/webui/assets/words.json
+#, python-brace-format
+msgid "{name} lets torrents past the VPN"
+msgstr "{name} przepuszcza torrenty poza VPN"
+
+#. Russian: Пиры видят ваш обычный адрес. Найдите в маршрутизации {name} правило про торренты (BitTorrent) и выключите его
+#: crates/bolttorrent_desktop/src/views/fixes/found.rs
+#: crates/bolttorrent_desktop/src/views/settings/vpn.rs
+#: crates/bolttorrent_services/src/webui/assets/words.json
+#, python-brace-format
+msgid "Peers see your usual address. Find the rule about torrents (BitTorrent) in the routing of {name} and turn it off"
+msgstr "Peerzy widzą Twój zwykły adres. Znajdź w regułach trasowania {name} regułę dotyczącą torrentów (BitTorrent) i wyłącz ją"
 
 #. Russian: Сеть не запустилась: {why}
 #: crates/bolttorrent_desktop/src/views/fixes/found.rs
@@ -13868,6 +13897,7 @@ msgstr "Połącz"
 #. Russian: Подключаем…
 #: crates/bolttorrent_desktop/src/views/remote/servers.rs
 #: crates/bolttorrent_desktop/src/views/settings/vpn.rs
+#: crates/bolttorrent_services/src/webui/assets/words.json
 msgid "Connecting…"
 msgstr "Łączenie…"
 
@@ -22524,6 +22554,7 @@ msgstr "Usuń ten adres"
 #. Russian: Удалить «{name}»
 #: crates/bolttorrent_desktop/src/views/settings/search.rs
 #: crates/bolttorrent_desktop/src/views/settings/vpn.rs
+#: crates/bolttorrent_services/src/webui/assets/words.json
 #, python-brace-format
 msgid "Remove {name}"
 msgstr "Usuń {name}"
@@ -22976,6 +23007,7 @@ msgstr "Nie wybrano"
 #. Russian: Отключить
 #: crates/bolttorrent_desktop/src/views/settings/ui/controls.rs
 #: crates/bolttorrent_desktop/src/views/settings/vpn.rs
+#: crates/bolttorrent_services/src/webui/assets/words.json
 msgid "Turn off"
 msgstr "Wyłącz"
 
@@ -23271,21 +23303,24 @@ msgstr "Połączony wewnątrz BoltTorrent"
 
 #. Russian: Включён
 #: crates/bolttorrent_desktop/src/views/settings/vpn.rs
+#: crates/bolttorrent_services/src/webui/assets/words.json
 msgid "On"
 msgstr "Włączony"
 
 #. Russian: Готов
 #: crates/bolttorrent_desktop/src/views/settings/vpn.rs
+#: crates/bolttorrent_services/src/webui/assets/words.json
 msgid "Ready"
 msgstr "Gotowy"
 
-#. Russian: включите его в его программе, и он подхватится сам
+#. Russian: подключитесь в самой программе, и он станет доступен
 #: crates/bolttorrent_desktop/src/views/settings/vpn.rs
-msgid "turn it on in its program, and it can be used here"
-msgstr "włącz go w jego programie, a będzie można go tu użyć"
+msgid "connect in its own program, and it can be used here"
+msgstr "połącz się w jego programie, a będzie można go tu użyć"
 
 #. Russian: Не отвечает
 #: crates/bolttorrent_desktop/src/views/settings/vpn.rs
+#: crates/bolttorrent_services/src/webui/assets/words.json
 msgid "Doesn't answer"
 msgstr "Nie odpowiada"
 
@@ -23299,10 +23334,67 @@ msgstr "BoltTorrent sam próbuje dalej"
 msgid "turn it on, and the torrents go on by themselves"
 msgstr "włącz go, a torrenty same ruszą dalej"
 
+#. Russian: Изменено, что идёт через VPN
+#: crates/bolttorrent_desktop/src/views/settings/vpn.rs
+msgid "Changed what goes through the VPN"
+msgstr "Zmieniono, co idzie przez VPN"
+
+#. Russian: Торренты идут через {name}
+#: crates/bolttorrent_desktop/src/views/settings/vpn.rs
+#, python-brace-format
+msgid "The torrents go through {name}"
+msgstr "Torrenty idą przez {name}"
+
+#. Russian: Не удалось отменить
+#: crates/bolttorrent_desktop/src/views/settings/vpn.rs
+msgid "Couldn't undo it"
+msgstr "Nie udało się cofnąć"
+
+#. Russian: Загрузки сразу пойдут напрямую, и пиры увидят ваш обычный адрес.
+#: crates/bolttorrent_desktop/src/views/settings/vpn.rs
+msgid "Downloads go straight at once, and peers see your usual address."
+msgstr "Pobieranie od razu pójdzie bezpośrednio, a peerzy zobaczą Twój zwykły adres."
+
+#. Russian: Торренты сразу пойдут напрямую, и пиры увидят ваш обычный адрес.
+#: crates/bolttorrent_desktop/src/views/settings/vpn.rs
+#: crates/bolttorrent_services/src/webui/assets/words.json
+msgid "The torrents go straight at once, and peers see your usual address."
+msgstr "Torrenty od razu pójdą bezpośrednio, a peerzy zobaczą Twój zwykły adres."
+
+#. Russian: {straight} Чтобы сменить VPN, отключать этот не нужно: нажмите «Использовать» у другого.
+#: crates/bolttorrent_desktop/src/views/settings/vpn.rs
+#, python-brace-format
+msgid "{straight} To change the VPN there is no need to turn this one off: press “Use” beside another."
+msgstr "{straight} Aby zmienić VPN, nie trzeba wyłączać tego: naciśnij „Użyj” przy innym."
+
+#. Russian: Отключить VPN?
+#: crates/bolttorrent_desktop/src/views/settings/vpn.rs
+#: crates/bolttorrent_services/src/webui/assets/words.json
+msgid "Turn the VPN off?"
+msgstr "Wyłączyć VPN?"
+
 #. Russian: Не удалось отключить VPN
 #: crates/bolttorrent_desktop/src/views/settings/vpn.rs
 msgid "Couldn't turn the VPN off"
 msgstr "Nie udało się wyłączyć VPN"
+
+#. Russian: VPN отключён
+#: crates/bolttorrent_desktop/src/views/settings/vpn.rs
+#: crates/bolttorrent_services/src/webui/assets/words.json
+msgid "The VPN is off"
+msgstr "VPN jest wyłączony"
+
+#. Russian: «{name}» удалён
+#: crates/bolttorrent_desktop/src/views/settings/vpn.rs
+#: crates/bolttorrent_services/src/webui/assets/words.json
+#, python-brace-format
+msgid "{name} removed"
+msgstr "Usunięto: {name}"
+
+#. Russian: Не удалось удалить VPN
+#: crates/bolttorrent_desktop/src/views/settings/vpn.rs
+msgid "Couldn't remove the VPN"
+msgstr "Nie udało się usunąć VPN"
 
 #. Russian: Добавлен в список
 #: crates/bolttorrent_desktop/src/views/settings/vpn.rs
@@ -23328,6 +23420,7 @@ msgstr "Poza VPN, przez {name}"
 
 #. Russian: Пиры видят ваш обычный адрес: {ip}
 #: crates/bolttorrent_desktop/src/views/settings/vpn.rs
+#: crates/bolttorrent_services/src/webui/assets/words.json
 #, python-brace-format
 msgid "Peers see your usual address: {ip}"
 msgstr "Peerzy widzą Twój zwykły adres: {ip}"
@@ -23349,6 +23442,7 @@ msgstr "Ustawiono je na stronie Prywatność"
 
 #. Russian: Торренты идут через {name}
 #: crates/bolttorrent_desktop/src/views/settings/vpn.rs
+#: crates/bolttorrent_services/src/webui/assets/words.json
 #, python-brace-format
 msgid "Torrents go through {name}"
 msgstr "Torrenty idą przez {name}"
@@ -23360,6 +23454,7 @@ msgstr "Tak jak wszystko na tym komputerze. Gdy się wyłączy, pójdą bezpośr
 
 #. Russian: Торренты идут напрямую
 #: crates/bolttorrent_desktop/src/views/settings/vpn.rs
+#: crates/bolttorrent_services/src/webui/assets/words.json
 msgid "Torrents go straight"
 msgstr "Torrenty idą bezpośrednio"
 
@@ -23369,11 +23464,21 @@ msgstr "Torrenty idą bezpośrednio"
 msgid "Your seeds in Air wait for a VPN: {waiting}"
 msgstr "Twoje torrenty w Eterze czekają na VPN: {waiting}"
 
-#. Russian: Ваши раздачи в Эфире идут через {name}
+#. Russian: VPN удалён, торренты ждут
 #: crates/bolttorrent_desktop/src/views/settings/vpn.rs
-#, python-brace-format
-msgid "Your seeds in Air go through {name}"
-msgstr "Twoje torrenty w Eterze idą przez {name}"
+#: crates/bolttorrent_services/src/webui/assets/words.json
+msgid "The VPN was removed, the torrents wait"
+msgstr "VPN został usunięty, torrenty czekają"
+
+#. Russian: VPN удалён, ваши раздачи ждут
+#: crates/bolttorrent_desktop/src/views/settings/vpn.rs
+msgid "The VPN was removed, your seeds wait"
+msgstr "VPN został usunięty, Twoje torrenty czekają"
+
+#. Russian: Того, через который они шли, больше нет в списке. Выберите другой ниже. В обход VPN ничего не ушло
+#: crates/bolttorrent_desktop/src/views/settings/vpn.rs
+msgid "The one they went through is not in the list any more. Choose another below. Nothing has gone around the VPN"
+msgstr "Tego, przez który szły, nie ma już na liście. Wybierz poniżej inny. Nic nie poszło poza VPN"
 
 #. Russian: VPN пропал, торренты ждут
 #: crates/bolttorrent_desktop/src/views/settings/vpn.rs
@@ -23396,6 +23501,20 @@ msgstr "{name} jest wyłączony"
 msgid "Nothing has gone around the VPN"
 msgstr "Nic nie ominęło VPN"
 
+#. Russian: {name} не скрывает ваш адрес
+#: crates/bolttorrent_desktop/src/views/settings/vpn.rs
+#: crates/bolttorrent_services/src/webui/assets/words.json
+#, python-brace-format
+msgid "{name} doesn't hide your address"
+msgstr "{name} nie ukrywa Twojego adresu"
+
+#. Russian: Пиры видят {ip}, тот же адрес, что и без VPN. Проверьте, какой сервер в нём выбран
+#: crates/bolttorrent_desktop/src/views/settings/vpn.rs
+#: crates/bolttorrent_services/src/webui/assets/words.json
+#, python-brace-format
+msgid "Peers see {ip}, the same address as without the VPN. Check which server is chosen in it"
+msgstr "Peerzy widzą {ip}, ten sam adres co bez VPN. Sprawdź, który serwer jest w nim wybrany"
+
 #. Russian: Загрузки идут через {name}
 #: crates/bolttorrent_desktop/src/views/settings/vpn.rs
 #, python-brace-format
@@ -23404,14 +23523,29 @@ msgstr "Pobieranie idzie przez {name}"
 
 #. Russian: Пиры видят {ip}, а не ваш обычный адрес
 #: crates/bolttorrent_desktop/src/views/settings/vpn.rs
+#: crates/bolttorrent_services/src/webui/assets/words.json
 #, python-brace-format
 msgid "Peers see {ip}, not your usual address"
 msgstr "Peerzy widzą {ip}, a nie Twój zwykły adres"
 
-#. Russian: Пиры не видят ваш обычный адрес
+#. Russian: Пиры видят {ip}
 #: crates/bolttorrent_desktop/src/views/settings/vpn.rs
-msgid "Peers don't see your usual address"
-msgstr "Peerzy nie widzą Twojego zwykłego adresu"
+#: crates/bolttorrent_services/src/webui/assets/words.json
+#, python-brace-format
+msgid "Peers see {ip}"
+msgstr "Peerzy widzą {ip}"
+
+#. Russian: Какой адрес видят пиры, узнать не удалось
+#: crates/bolttorrent_desktop/src/views/settings/vpn.rs
+#: crates/bolttorrent_services/src/webui/assets/words.json
+msgid "Nobody could tell which address peers see"
+msgstr "Nie udało się ustalić, jaki adres widzą peerzy"
+
+#. Russian: Узнаём, какой адрес видят пиры…
+#: crates/bolttorrent_desktop/src/views/settings/vpn.rs
+#: crates/bolttorrent_services/src/webui/assets/words.json
+msgid "Asking which address peers see…"
+msgstr "Sprawdzamy, jaki adres widzą peerzy…"
 
 #. Russian: Ваши раздачи идут через {name}
 #: crates/bolttorrent_desktop/src/views/settings/vpn.rs
@@ -23444,6 +23578,7 @@ msgstr "Pobieranie idzie jak zwykle"
 
 #. Russian: Подключаемся к {name}…
 #: crates/bolttorrent_desktop/src/views/settings/vpn.rs
+#: crates/bolttorrent_services/src/webui/assets/words.json
 #, python-brace-format
 msgid "Connecting to {name}…"
 msgstr "Łączenie z {name}…"
@@ -23453,41 +23588,70 @@ msgstr "Łączenie z {name}…"
 msgid "The torrents wait until it answers"
 msgstr "Torrenty czekają, aż odpowie"
 
+#. Russian: Ваши раздачи в Эфире ждут {name}
+#: crates/bolttorrent_desktop/src/views/settings/vpn.rs
+#, python-brace-format
+msgid "Your seeds in Air wait for {name}"
+msgstr "Twoje torrenty w Air czekają na {name}"
+
+#. Russian: Ваши раздачи в Эфире идут через {name}
+#: crates/bolttorrent_desktop/src/views/settings/vpn.rs
+#, python-brace-format
+msgid "Your seeds in Air go through {name}"
+msgstr "Twoje torrenty w Eterze idą przez {name}"
+
+#. Russian: Ваши раздачи
+#: crates/bolttorrent_desktop/src/views/settings/vpn.rs
+msgid "Your seeds"
+msgstr "Twoje torrenty"
+
+#. Russian: напрямую
+#: crates/bolttorrent_desktop/src/views/settings/vpn.rs
+msgid "straight"
+msgstr "bezpośrednio"
+
 #. Russian: {name} · {ms} мс
 #: crates/bolttorrent_desktop/src/views/settings/vpn.rs
 #, python-brace-format
 msgid "{name} · {ms} ms"
 msgstr "{name} · {ms} ms"
 
+#. Russian: нет VPN
+#: crates/bolttorrent_desktop/src/views/settings/vpn.rs
+msgid "no VPN"
+msgstr "brak VPN"
+
 #. Russian: пиры и трекеры
 #: crates/bolttorrent_desktop/src/views/settings/vpn.rs
 msgid "peers and trackers"
 msgstr "peerzy i trackery"
+
+#. Russian: Пока он не ответит, всё остаётся как было
+#: crates/bolttorrent_desktop/src/views/settings/vpn.rs
+msgid "Until it answers, everything stays as it was"
+msgstr "Dopóki nie odpowie, wszystko zostaje bez zmian"
+
+#. Russian: Смотрим, как идут торренты…
+#: crates/bolttorrent_desktop/src/views/settings/vpn.rs
+msgid "Checking how the torrents go…"
+msgstr "Sprawdzamy, którędy idą torrenty…"
 
 #. Russian: Сейчас
 #: crates/bolttorrent_desktop/src/views/settings/vpn.rs
 msgid "Now"
 msgstr "Teraz"
 
-#. Russian: Удалённый VPN
-#: crates/bolttorrent_desktop/src/views/settings/vpn.rs
-msgid "Removed VPN"
-msgstr "Usunięty VPN"
-
 #. Russian: Используется
 #: crates/bolttorrent_desktop/src/views/settings/vpn.rs
+#: crates/bolttorrent_services/src/webui/assets/words.json
 msgid "In use"
 msgstr "W użyciu"
 
 #. Russian: Использовать
 #: crates/bolttorrent_desktop/src/views/settings/vpn.rs
+#: crates/bolttorrent_services/src/webui/assets/words.json
 msgid "Use"
 msgstr "Użyj"
-
-#. Russian: Не удалось удалить VPN
-#: crates/bolttorrent_desktop/src/views/settings/vpn.rs
-msgid "Couldn't remove the VPN"
-msgstr "Nie udało się usunąć VPN"
 
 #. Russian: Только мои раздачи
 #: crates/bolttorrent_desktop/src/views/settings/vpn.rs
@@ -23524,26 +23688,16 @@ msgstr "Torrenty zatrzymają się i same ruszą, gdy wróci. Nic go nie omija."
 msgid "Always on"
 msgstr "Zawsze włączone"
 
-#. Russian: VPN открыл порт {open}, BoltTorrent взял его сам. К вам могут подключаться
+#. Russian: Правила {name}
 #: crates/bolttorrent_desktop/src/views/settings/vpn.rs
 #, python-brace-format
-msgid "The VPN opened port {open}, and BoltTorrent took it by itself. Others can connect to you."
-msgstr "VPN otworzył port {open}, a BoltTorrent sam go używa. Inni mogą się z Tobą łączyć."
+msgid "Rules of {name}"
+msgstr "Reguły {name}"
 
-#. Russian: Через прокси к вам никто не подключится, так они устроены. Скачиванию это не мешает, раздача дойдёт до меньшего числа людей
+#. Russian: В некоторых программах есть правило «торрент напрямую», оно пускает торренты мимо VPN. Выключите его там. Если пиры увидят ваш обычный адрес, BoltTorrent предупредит
 #: crates/bolttorrent_desktop/src/views/settings/vpn.rs
-msgid "Nobody can connect to you through a proxy: that is how proxies are. Downloading works, seeding reaches fewer people."
-msgstr "Przez proxy nikt nie może się z Tobą połączyć: tak działają proxy. Pobieranie działa, udostępnianie dociera do mniejszej liczby osób."
-
-#. Russian: Сам этот VPN порт не открыл. Если он выдал вам порт в личном кабинете, впишите его на странице «Сеть»
-#: crates/bolttorrent_desktop/src/views/settings/vpn.rs
-msgid "This VPN opened no port by itself. If it gave you one in your account, enter it on the Network page."
-msgstr "Ten VPN sam nie otworzył portu. Jeśli dał Ci port na koncie, wpisz go na stronie Sieć."
-
-#. Russian: Указать порт
-#: crates/bolttorrent_desktop/src/views/settings/vpn.rs
-msgid "Enter the port"
-msgstr "Wpisz port"
+msgid "Some programs have a rule that lets torrents past the VPN, “BitTorrent direct”. Turn it off there. If peers see your usual address, BoltTorrent tells you."
+msgstr "Niektóre programy mają regułę, która przepuszcza torrenty poza VPN („BitTorrent bezpośrednio”). Wyłącz ją tam. Jeśli peerzy zobaczą Twój zwykły adres, BoltTorrent o tym powie."
 
 #. Russian: Поиск пиров без трекера
 #: crates/bolttorrent_desktop/src/views/settings/vpn.rs
@@ -23559,6 +23713,46 @@ msgstr "To proxy nie przenosi UDP, więc DHT i uTP są wyłączone, a peerów je
 #: crates/bolttorrent_desktop/src/views/settings/vpn.rs
 msgid "What goes through the VPN"
 msgstr "Co idzie przez VPN"
+
+#. Russian: Через прокси к вам никто не подключится, так они устроены. Скачиванию это не мешает, раздача дойдёт до меньшего числа людей
+#: crates/bolttorrent_desktop/src/views/settings/vpn.rs
+msgid "Nobody can connect to you through a proxy: that is how proxies are. Downloading works, seeding reaches fewer people."
+msgstr "Przez proxy nikt nie może się z Tobą połączyć: tak działają proxy. Pobieranie działa, udostępnianie dociera do mniejszej liczby osób."
+
+#. Russian: До вас добираются: {n} подключений с запуска
+#: crates/bolttorrent_desktop/src/views/settings/vpn.rs
+#, python-brace-format
+msgid "Others get in: {n} connections since the start"
+msgstr "Inni się łączą: {n} połączeń od uruchomienia"
+
+#. Russian: VPN открыл порт {open}, BoltTorrent взял его сам. Пока никто не подключался
+#: crates/bolttorrent_desktop/src/views/settings/vpn.rs
+#, python-brace-format
+msgid "The VPN opened port {open}, and BoltTorrent took it by itself. Nobody has connected yet."
+msgstr "VPN otworzył port {open}, a BoltTorrent sam go używa. Nikt się jeszcze nie połączył."
+
+#. Russian: На странице «Сеть» вписан порт {n}. Пока никто не подключался. Он работает, если именно его вам выдал VPN
+#: crates/bolttorrent_desktop/src/views/settings/vpn.rs
+#, python-brace-format
+msgid "Port {n} is entered on the Network page. Nobody has connected yet. It works if this is the port your VPN gave you."
+msgstr "Na stronie Sieć wpisano port {n}. Nikt się jeszcze nie połączył. Działa, jeśli to port otrzymany od VPN."
+
+#. Russian: Изменить порт
+#. Russian: Сменить порт
+#: crates/bolttorrent_desktop/src/views/settings/vpn.rs
+#: crates/bolttorrent_desktop/src/views/settings/webui.rs
+msgid "Change the port"
+msgstr "Zmień port"
+
+#. Russian: Сам этот VPN порт не открыл. Если он выдал вам порт в личном кабинете, впишите его на странице «Сеть»
+#: crates/bolttorrent_desktop/src/views/settings/vpn.rs
+msgid "This VPN opened no port by itself. If it gave you one in your account, enter it on the Network page."
+msgstr "Ten VPN sam nie otworzył portu. Jeśli dał Ci port na koncie, wpisz go na stronie Sieć."
+
+#. Russian: Указать порт
+#: crates/bolttorrent_desktop/src/views/settings/vpn.rs
+msgid "Enter the port"
+msgstr "Wpisz port"
 
 #. Russian: Ваши VPN
 #: crates/bolttorrent_desktop/src/views/settings/vpn.rs
@@ -23580,10 +23774,10 @@ msgstr "Wybierz swój VPN. Nie trzeba nic ustawiać"
 msgid "No VPN found"
 msgstr "Nie znaleziono VPN"
 
-#. Russian: Включите его в его программе, и он появится здесь сам
+#. Russian: Подключитесь в программе вашего VPN, и он появится здесь сам
 #: crates/bolttorrent_desktop/src/views/settings/vpn.rs
-msgid "Turn it on in its program, and it will appear here by itself."
-msgstr "Włącz go w jego programie, a sam się tu pojawi."
+msgid "Connect in the program of your VPN, and it will appear here by itself."
+msgstr "Połącz się w programie swojego VPN, a sam się tu pojawi."
 
 #. Russian: Ищем…
 #: crates/bolttorrent_desktop/src/views/settings/vpn.rs
@@ -24148,11 +24342,6 @@ msgstr "Usługa potrzebuje go w oryginalnej postaci, więc jest przechowywane za
 #: crates/bolttorrent_desktop/src/views/settings/webui/groups.rs
 msgid "A name that stays when your home IP changes"
 msgstr "Nazwa, która zostaje, gdy zmieni się Twój domowy adres IP"
-
-#. Russian: Сменить порт
-#: crates/bolttorrent_desktop/src/views/settings/webui.rs
-msgid "Change the port"
-msgstr "Zmień port"
 
 #. Russian: Если порт занят другой программой, возьмите следующий, например 8081
 #: crates/bolttorrent_desktop/src/views/settings/webui.rs
@@ -25660,6 +25849,16 @@ msgstr "Pobieranie zatrzymane · zobacz dziennik"
 #, python-brace-format
 msgid " Also on: {list}."
 msgstr " Włączone też: {list}."
+
+#. Russian: Мимо VPN
+#: crates/bolttorrent_desktop/src/views/title_bar.rs
+msgid "Past the VPN"
+msgstr "Poza VPN"
+
+#. Russian: Пиры видят ваш обычный адрес. Щёлкните, чтобы открыть настройки VPN.
+#: crates/bolttorrent_desktop/src/views/title_bar.rs
+msgid "Peers see your usual address. Click for the VPN settings."
+msgstr "Peerzy widzą Twój zwykły adres. Kliknij, aby otworzyć ustawienia VPN."
 
 #. Russian: Ваши торренты идут через {name}. Щёлкните, чтобы открыть настройки VPN.
 #: crates/bolttorrent_desktop/src/views/title_bar.rs
@@ -30438,10 +30637,25 @@ msgstr "Nie można ustalić adresu serwera VPN"
 msgid "This VPN is off"
 msgstr "Ten VPN jest wyłączony"
 
-#. Russian: сначала включите его в его программе
+#. Russian: сначала подключитесь в самой программе
 #: crates/bolttorrent_desktop/src/engine_ru.rs
 msgid "turn it on in its program first"
 msgstr "najpierw włącz go w jego programie"
+
+#. Russian: С тех пор выбрано другое
+#: crates/bolttorrent_desktop/src/engine_ru.rs
+msgid "Something else was chosen since"
+msgstr "W międzyczasie wybrano coś innego"
+
+#. Russian: Отменять уже нечего
+#: crates/bolttorrent_desktop/src/engine_ru.rs
+msgid "There is nothing to take back any more"
+msgstr "Nie ma już czego cofać"
+
+#. Russian: Подключение отменено
+#: crates/bolttorrent_desktop/src/engine_ru.rs
+msgid "Connecting was cancelled"
+msgstr "Łączenie anulowano"
 
 #. Russian: Этот VPN удалён
 #: crates/bolttorrent_desktop/src/engine_ru.rs
@@ -33687,10 +33901,49 @@ msgstr "Te same torrenty, ułożone w inny sposób"
 msgid "Classic or Tablo"
 msgstr "Klasyczny lub Tablo"
 
+#. Russian: Файл WireGuard или AmneziaWG
+#: crates/bolttorrent_services/src/webui/assets/words.json
+msgid "WireGuard or AmneziaWG file"
+msgstr "Plik WireGuard lub AmneziaWG"
+
+#. Russian: BoltTorrent подключает его сам, другая программа не нужна
+#: crates/bolttorrent_services/src/webui/assets/words.json
+msgid "BoltTorrent connects it by itself, no other program is needed"
+msgstr "BoltTorrent łączy go sam, inny program nie jest potrzebny"
+
+#. Russian: Выберите другой ниже
+#: crates/bolttorrent_services/src/webui/assets/words.json
+msgid "Choose another one below"
+msgstr "Wybierz inny poniżej"
+
+#. Russian: Как и всё на том компьютере
+#: crates/bolttorrent_services/src/webui/assets/words.json
+msgid "As everything on that computer does"
+msgstr "Tak jak wszystko na tamtym komputerze"
+
+#. Russian: Выключен. Подключитесь в самой программе
+#: crates/bolttorrent_services/src/webui/assets/words.json
+msgid "Off. Connect in its own program"
+msgstr "Wyłączony. Połącz się w jego programie"
+
+#. Russian: Торренты ждут и продолжатся сами. В обход VPN ничего не идёт
+#: crates/bolttorrent_services/src/webui/assets/words.json
+msgid "The torrents wait and go on by themselves. Nothing goes around the VPN"
+msgstr "Torrenty czekają i same ruszą dalej. Nic nie idzie poza VPN"
+
 #. Russian: Неверное имя или пароль
 #: crates/bolttorrent_services/src/webui/assets/words.json
 msgid "Wrong user name or password"
 msgstr "Nieprawidłowa nazwa użytkownika lub hasło"
+
+#~ msgid "Peers don't see your usual address"
+#~ msgstr "Peerzy nie widzą Twojego zwykłego adresu"
+
+#~ msgid "Removed VPN"
+#~ msgstr "Usunięty VPN"
+
+#~ msgid "Turn it on in its program, and it will appear here by itself."
+#~ msgstr "Włącz go w jego programie, a sam się tu pojawi."
 
 #~ msgid "Downloads cannot use Air's adapter"
 #~ msgstr "Pobrania nie mogą używać adaptera Eteru"

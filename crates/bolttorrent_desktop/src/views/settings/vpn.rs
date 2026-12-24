@@ -663,7 +663,7 @@ impl SettingsView {
                 L("Until it answers, everything stays as it was", "Пока он не ответит, всё остаётся как было").to_owned(),
             ),
             None if ready => (now.icon, now.title.clone(), now.text.clone()),
-            None => ("shield-half", L("Looking how the torrents go…", "Смотрим, как идут торренты…").to_owned(), "\u{a0}".to_owned()),
+            None => ("shield-half", L("Checking how the torrents go…", "Смотрим, как идут торренты…").to_owned(), "\u{a0}".to_owned()),
         };
         let (bg, ink) = match now.how {
             How::Works if tried.is_none() && ready => (p.k, p.k_ink),
