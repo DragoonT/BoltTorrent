@@ -33,11 +33,11 @@ const answers = asked.map((id) => faq.flatMap((c) => c.list).find((q) => q.id ==
 
   <section class="does" id="does" aria-labelledby="h-does">
     <div class="cols">
-      <h2 class="ink" id="h-does">What you can do with it</h2>
-      <p class="ink lead">Links, files, a queue and seeding work as in any torrent client. This is what comes on top.</p>
+      <h2 class="ink" id="h-does" data-come>What you can do with it</h2>
+      <p class="ink lead" data-come>Links, files, a queue and seeding work as in any torrent client. This is what comes on top.</p>
     </div>
     <ul class="cards">
-      <li class="card card-wide ink-card" id="do-watch">
+      <li class="card card-wide ink-card" id="do-watch" data-come>
         <div class="card-say"><h3><a href={watch.href}>{watch.t}</a></h3><p>{watch.d}</p><p class="card-more"><a class="more" href={watch.more.href}>{watch.more.t}</a></p></div>
         <div class="play" id="play" data-live>
           <div class="play-film"><canvas aria-hidden="true"></canvas><button type="button" aria-label="Play" set:html={ic('play', 20, true) + ic('pause', 20, true)} /></div>
@@ -56,24 +56,24 @@ const answers = asked.map((id) => faq.flatMap((c) => c.list).find((q) => q.id ==
         </div>
       </li>
       {cards.map((c) => (
-        <li class="card" id={`do-${c.id}`}>
+        <li class="card" id={`do-${c.id}`} data-come>
           <div class="card-say"><h3><a href={c.href}>{c.t}</a></h3><p>{c.d}</p></div>
           <Crop view={c.view} at={c.at} alt={c.alt} />
         </li>
       ))}
-      <li class="card card-wide" id="do-numbers">
+      <li class="card card-wide" id="do-numbers" data-come>
         <div class="card-say"><h3><a href={numbers.href}>{numbers.t}</a></h3><p>{numbers.d}</p><p class="card-more"><a class="more" href={numbers.more.href}>{numbers.more.t}</a></p></div>
         <Crop view={numbers.view} at={numbers.at} alt={numbers.alt} side="dark" />
       </li>
     </ul>
-    <p class="and ink">And there is more: <a href="/vpn/">seeding through a VPN</a>, <a href="/features/#server">a server without a window</a>, <a href="/keyboard/">a key for everything</a>. <a href="/features/">Everything it does</a></p>
+    <p class="and ink" data-come>And there is more: <a href="/vpn/">seeding through a VPN</a>, <a href="/features/#server">a server without a window</a>, <a href="/keyboard/">a key for everything</a>. <a href="/features/">Everything it does</a></p>
   </section>
 
   <section class="moving" id="moving" aria-labelledby="h-moving">
     <div class="stage">
       <div class="stage-top">
-        <h2 id="h-moving"><span class="line">Coming from qBittorrent?</span> <span class="line">Bring everything.</span></h2>
-        <div class="stage-do">
+        <h2 id="h-moving" data-come><span class="line">Coming from qBittorrent?</span> <span class="line">Bring everything.</span></h2>
+        <div class="stage-do" data-come>
           <fieldset class="pair" id="look"><legend>The look of the window</legend>
             <label><input type="radio" name="look" value="classic" checked /><span>Classic</span></label><label><input type="radio" name="look" value="tablo" /><span>Tablo</span></label>
           </fieldset>
@@ -82,21 +82,21 @@ const answers = asked.map((id) => faq.flatMap((c) => c.list).find((q) => q.id ==
           </fieldset>
         </div>
       </div>
-      <div class="both">
+      <div class="both" id="both">
         <Window view="classic" live lazy="wait" class="on" alt="The window in the Classic look: menus, a toolbar, a sidebar of filters, a dense table and a details pane below. The table and the filters answer." />
         <Window view="tablo" live lazy="wait" alt="The same window in the Tablo look: big tiles with speeds, a list of torrents and the details of one" />
       </div>
     </div>
     <div class="cols">
-      <ul class="moving-say">{moving.map((m) => <li><h3>{m.t}</h3><p>{m.d}</p></li>)}</ul>
+      <ul class="moving-say" data-come>{moving.map((m) => <li><h3>{m.t}</h3><p>{m.d}</p></li>)}</ul>
       <p class="ink moving-more"><a class="more" href="/from-qbittorrent/">How moving works</a></p>
     </div>
   </section>
 
   <section class="plain sheet" id="facts" aria-labelledby="h-facts">
     <div class="cols">
-      <h2 class="ink" id="h-facts"><span class="line">No ads.</span> <span class="line">No account.</span> <span class="line">No telemetry.</span></h2>
-      <dl class="facts">
+      <h2 class="ink" id="h-facts" data-come><span class="line">No ads.</span> <span class="line">No account.</span> <span class="line">No telemetry.</span></h2>
+      <dl class="facts" data-come>
         <div><dt>Runs on</dt><dd>Windows 10 or 11, 64-bit, with Direct3D 11. A Mac with macOS 13 or later. Linux from Ubuntu 20.04, Debian 12 or RHEL 8 on, x86-64 or 64-bit ARM.</dd></div>
         <div><dt>Engine</dt><dd>A fork of rqbit, in Rust. The window is drawn on the GPU, so a list of thousands stays quick.</dd></div>
         <div><dt>Updates</dt><dd>Signed. A new version goes in when it is in nobody’s way, and a file whose signature does not match is never run.</dd></div>
@@ -109,13 +109,13 @@ const answers = asked.map((id) => faq.flatMap((c) => c.list).find((q) => q.id ==
 
   <section class="asked" id="asked" aria-labelledby="h-asked">
     <div class="cols">
-      <div class="ink"><h2 id="h-asked">Common questions</h2><p><a class="more" href="/help/">All answers</a></p></div>
-      <div class="asked-list folds">{answers.map((q) => <details name="asked"><summary>{q.q}</summary><div set:html={q.a} /></details>)}</div>
+      <div class="ink"><h2 id="h-asked" data-come>Common questions</h2><p><a class="more" href="/help/">All answers</a></p></div>
+      <div class="asked-list folds" data-come>{answers.map((q) => <details name="asked"><summary>{q.q}</summary><div set:html={q.a} /></details>)}</div>
     </div>
   </section>
 
   <section class="last" id="get" aria-labelledby="h-get">
-    <div class="last-in">
+    <div class="last-in" data-come="late">
       <div class="last-top"><h2 id="h-get">Download BoltTorrent</h2><p>Released {site.releasedWords}. <a href="/releases/">What is new</a></p></div>
       <Files />
     </div>
@@ -124,14 +124,17 @@ const answers = asked.map((id) => faq.flatMap((c) => c.list).find((q) => q.id ==
 <script>
   import { asPicture, looks } from '../scripts/home/looks';
   import { play } from '../scripts/home/play';
+  import { buttons, reveal } from '../scripts/home/reveal';
   import { acts } from '../scripts/home/acts';
   import { hero } from '../scripts/home/hero';
+  import { arrive } from '../scripts/home/scenes/arrive';
   import { episodes } from '../scripts/home/scenes/episodes';
   import { mend } from '../scripts/home/scenes/mend';
   import { numbers } from '../scripts/home/scenes/numbers';
   import { pick } from '../scripts/home/scenes/pick';
   import { search } from '../scripts/home/scenes/search';
   import { $ } from '../scripts/util';
-  void hero($('.hero')); asPicture($('.hero')); looks($('#moving'));
-  const watch = $('#do-watch'), leave = acts([[watch, play($('#play'), () => leave(watch))], [$('#do-pick'), pick], [$('#do-search'), search], [$('#do-episodes'), episodes], [$('#do-mend'), mend], [$('#do-numbers'), numbers]]);
+  reveal(); buttons(); void hero($('.hero')); asPicture($('.hero'));
+  const watch = $('#do-watch'), both = $('.both'), leave = acts([[watch, play($('#play'), () => leave(watch))], [$('#do-pick'), pick], [$('#do-search'), search], [$('#do-episodes'), episodes], [$('#do-mend'), mend], [$('#do-numbers'), numbers], [both, arrive]]);
+  looks($('#moving'), () => leave(both));
 </script>

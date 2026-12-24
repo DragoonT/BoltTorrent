@@ -84,6 +84,8 @@ html[data-os="mac"] .get [data-for]:not([data-for="mac"]), html[data-os="linux"]
 .stage .pair { --mark: #131215; --mark-low: none; background: #1312151a; } .stage .pair span { color: #131215; } .stage .pair label:hover span { color: #131215; }
 .stage .pair input:checked + span { background: #131215; color: var(--lemon); box-shadow: none; } .stage .pair label:hover input:checked + span { color: var(--lemon); } .stage .pair input:focus-visible + span { outline-color: #131215; }
 .both { position: relative; aspect-ratio: 1682 / 1054; } .both .win { position: absolute; inset: 0; visibility: hidden; } .both .win.on { visibility: visible; } .both .win.over { z-index: 1; }
+/* The names on their way from one look to the other (looks.ts) */
+.both .fly { z-index: 2; background: none; box-shadow: none; pointer-events: none; } .fly .app { background: none; } .fly b { position: absolute; left: -8px; top: 0; padding: 0 8px; border-radius: 7px; transform-origin: 8px 50%; white-space: nowrap; }
 .moving-say { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); margin-top: 2.25rem; } .moving-say li { padding: 0 2.5rem 0 var(--pad); }
 .moving-say h3 { font-size: 1.5rem; } .moving-say p { margin-top: .4rem; color: var(--grey); }
 .moving-more { grid-column: 1 / -1; margin-top: 1.5rem; font-size: 1.125rem; }
@@ -107,9 +109,9 @@ html[data-os="mac"] .get [data-for]:not([data-for="mac"]), html[data-os="linux"]
 .files p { margin-top: .875rem; min-height: 3em; color: var(--grey); }
 .files .btn { margin-top: 1rem; min-height: 3.5rem; font-size: 1.25rem; }
 .files ul { display: flex; flex-wrap: wrap; gap: .25rem 1.25rem; margin-top: 1rem; } .files small { color: var(--grey); font-size: 1em; }
-html[data-os="mac"] .files [data-for="mac"], html[data-os="linux"] .files [data-for="linux"], html:not([data-os="mac"], [data-os="linux"]) .files [data-for="windows"] { background: #131215; color: #f2f2f0; --grey: #a19f9a; }
+html[data-os="mac"] .files [data-for="mac"], html[data-os="linux"] .files [data-for="linux"], html:not([data-os="mac"], [data-os="linux"]) .files [data-for="windows"] { background: #131215; color: #f2f2f0; --grey: #a19f9a; --fill: #fff; }
 html[data-os="mac"] .files [data-for="mac"] .btn, html[data-os="linux"] .files [data-for="linux"] .btn, html:not([data-os="mac"], [data-os="linux"]) .files [data-for="windows"] .btn { background: var(--lemon); border-color: var(--lemon); color: #131215; } html .files > li .btn small { color: inherit; opacity: .7; }
-html .files > li .btn:hover { background: #fff; border-color: #fff; color: #131215; }
+@media (prefers-reduced-motion: reduce) { html .files > li .btn:hover { background: #fff; border-color: #fff; color: #131215; } }
 
 /* The scenes in the cards (scripts/home/acts.ts). They stand in the window's own pixels and take its colours */
 .ptr { position: absolute; left: 0; top: 0; z-index: 3; visibility: hidden; pointer-events: none; }

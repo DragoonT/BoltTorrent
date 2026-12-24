@@ -129,6 +129,10 @@ It shows what the program is by letting it work.
   rows take their places. The class `opens` is set in the head of the page before anything is painted, and `hero.ts` takes it away; whoever comes back from another sheet finds the page as it was.
 - **Its window lives** (`src/app/alive.ts`). Each second the speeds waver and bytes come in, and the percent, the time left, the tiles and the queue follow by the program's own rules; what is complete seeds, and the next in line starts.
   Its numbers change at once, as in the program. If nobody touches the window, our pointer uses it once, by real presses, and goes as soon as the visitor's own comes.
+- **What lies further down comes when it is got to**, once (`reveal.ts`, the rest of `home-motion.css`), and each part in a way that means something: the marker writes "No ads. No account. No telemetry.", the list of
+  questions rolls down, the ground of the download fills from below and the files fall into it, the torrents of the other program come over into the table one by one and are counted as they come, and at the very end the bolt strikes
+  into the name. When the look of the window changes, each torrent flies from its old place to its new one; light and dark open in a circle from the button. Nothing that could already be read goes away again.
+- **A solid button fills** from where the pointer comes in, and a press on a download lets its sign fall, as the file does.
 - **Every card plays a scene of its own** (`src/scripts/home/scenes/`, the first card in `play.ts`), and `acts.ts` gives them their turns. For these:
 
 - **A scene is one thing that becomes another, and that says what the card is about.** A tick runs out into the line of its download; the word that was typed drops out of the field and is the tab of its search; the "+1" of a feed
