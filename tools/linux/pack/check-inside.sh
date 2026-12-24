@@ -37,7 +37,12 @@ case $kind in
     flatpak)
         id=io.github.piwqust.BoltTorrent
         # Into the made-up home folder, runtime and all.
-        flatpak install --user --noninteractive "$p"/bolttorrent-linux-*.flatpak > "$to.txt" 2>&1 || fail "it does not install"
+        # Flathub is somebody else's computer: a moment without it is no fault of the bundle.
+        for try in 1 2 3; do
+            ! flatpak install --user --noninteractive "$p"/bolttorrent-linux-*.flatpak > "$to.txt" 2>&1 || { try=; break; }
+            sleep 20
+        done
+        [ -z "$try" ] || fail "it does not install"
         shown=$HOME/.local/share/flatpak/exports/share
         desktop-file-validate "$shown/applications/$id.desktop"
         grep -q "^application/x-bittorrent:$id-file$" "$shown/mime/icons" || fail "a .torrent has no picture"
