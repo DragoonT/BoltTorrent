@@ -439,7 +439,7 @@ impl PluginsDialog {
         self.refused.clear();
         let backend = self.model.read(cx).backend();
         cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
-            let (mut done, mut failed) = (Vec::new(), Vec::new());
+            let mut results = Vec::new();
             for (i, source) in sources.into_iter().enumerate() {
                 let here = this.update(cx, |this, cx| {
                     this.at.0 = i + 1;
@@ -448,12 +448,10 @@ impl PluginsDialog {
                 if here.is_err() {
                     return;
                 }
-                match backend.install_plugin(source.clone()).await {
-                    Ok(p) => done.push(p),
-                    Err(e) => failed.push((source, e)),
-                }
+                let got = backend.install_plugin(source.clone()).await;
+                results.push((source, got));
             }
-            let _ = this.update(cx, |this, cx| this.installed(&done, failed, box_rest, cx));
+            let _ = this.update(cx, |this, cx| this.installed(results, box_rest, cx));
         })
         .detach();
         cx.notify();
@@ -461,15 +459,24 @@ impl PluginsDialog {
 
     fn installed(
         &mut self,
-        done: &[SearchPlugin],
-        failed: Vec<(String, anyhow::Error)>,
+        results: Vec<(String, anyhow::Result<SearchPlugin>)>,
         box_rest: Option<Vec<String>>,
         cx: &mut Context<Self>,
     ) {
         self.busy = false;
+        let (mut done, mut went, mut failed) = (Vec::new(), Vec::new(), Vec::new());
+        for (source, got) in results {
+            match got {
+                Ok(p) => {
+                    done.push(p);
+                    went.push(source);
+                }
+                Err(e) => failed.push((source, e)),
+            }
+        }
         // Removed a moment ago and installed again: it stays.
         self.going.take_if(|(old, _)| done.iter().any(|p| p.id == old.id));
-        if let Some(text) = installed_text(done) {
+        if let Some(text) = installed_text(&done) {
             self.toast(text, ToastTone::Ok, cx);
         }
         for word in box_rest.iter().flatten() {
@@ -487,11 +494,15 @@ impl PluginsDialog {
                 }
             }
         }
-        // What did not go in stays in the box: to be mended there, or tried again.
-        if let Some(mut left) = box_rest
-            && self.link_open
-        {
-            left.extend(failed.into_iter().map(|(link, _)| link));
+        // What did not go in stays in the box, to be mended there or tried again, and so does what was typed meanwhile.
+        if let Some(links) = self.link.as_ref().filter(|_| box_rest.is_some() && self.link_open) {
+            let text = links.read(cx).value().to_string();
+            let mut left: Vec<&str> = Vec::new();
+            for word in text.split_whitespace() {
+                if !went.iter().any(|link| link == word) && !left.contains(&word) {
+                    left.push(word);
+                }
+            }
             self.link_left = Some(left.join("\n"));
         }
         self.load(false, cx);
