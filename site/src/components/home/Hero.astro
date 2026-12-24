@@ -3,7 +3,7 @@
 import Window from '../../app/Window.astro';
 import Get from '../Get.astro';
 import { age } from '../../data/age';
-import { alive, born, elders, memory } from '../../data/home';
+import { born, elders, memory } from '../../data/home';
 import { langs, type Lang } from '../../i18n/langs';
 const tag = langs[(Astro.currentLocale ?? 'en') as Lang].tag;
 ---
@@ -11,7 +11,7 @@ const tag = langs[(Astro.currentLocale ?? 'en') as Lang].tag;
   <div class="hero-say">
     <h1 id="h1"><span class="hline">The torrent clients you know are twenty years old.</span> <span class="hline">This one is <span class="hl" id="age" translate="no">{age(tag, born, Date.now())}</span>.</span></h1>
     <script is:inline set:html={`document.getElementById('age').textContent=(${age.toString()})(document.documentElement.lang,${born},Date.now())`} />
-    <p class="lead"><span>BoltTorrent is written in Rust, takes {memory.some.mb} MB of memory with a hundred torrents, and had {alive.count} versions in its first {alive.days} days.</span> <span>Free and open source, for Windows, Mac and Linux. No ads, no account.</span></p>
+    <p class="lead"><span>BoltTorrent is a free torrent client for Windows, Mac and Linux, without ads and without an account.</span> <span>It is open source, written in Rust, and takes {memory.some.mb} MB of memory with a hundred torrents.</span></p>
     <Get />
   </div>
   <div class="years" aria-hidden="true" translate="no">

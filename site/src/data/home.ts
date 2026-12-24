@@ -14,15 +14,15 @@ export const elders = [{ year: 2005, names: 'Transmission, µTorrent' }, { year:
 
 /* ---- how light ---- */
 /** Memory of the window as Task Manager on Windows 11 shows it (private working set), after minutes at rest: version 2.8.1, 24 December 2026. All torrents were seeding and nobody was connected.
- *  A Mac counts the surfaces the window is drawn on in as well: 143 MB in Activity Monitor. page: this first page as a tab of Chrome 159, counted the same way on the same computer when it has been scrolled to this card: 140 to 145 MB in a window of 1440 or 1920 px, more in a larger one */
-export const memory = { laptop: 16, none: 25, some: { torrents: 100, mb: 39 }, many: { torrents: 1000, mb: 99 }, mac: 140, page: 140 };
+ *  A Mac counts the surfaces the window is drawn on in as well: 143 MB in Activity Monitor, a hundred more. page: this first page as a tab of Chrome 159, counted the same way on the same computer when it has been scrolled to this card: 140 to 145 MB in a window of 1440 or 1920 px, more in a larger one */
+export const memory = { laptop: 16, none: 25, some: { torrents: 100, mb: 39 }, many: { torrents: 1000, mb: 99 }, mac: 100, page: 140 };
 /** How long each file takes on a line of 100 Mbit/s, in seconds */
 export const fetched: (Build & { long: number })[] = [builds.setup, builds.arm, builds.appimage].map((b) => ({ ...b, long: Math.round((b.size * 8) / 1e7) / 10 }));
 
 /* ---- how alive ---- */
 const last = pulse.versions[pulse.versions.length - 1], asks = pulse.asks.map((a) => ({ ...a, long: hours(a.asked, out(a.v)) })), sorted = asks.map((a) => a.long).sort((a, b) => a - b);
 export const alive = {
-  versions: pulse.versions, asks, count: pulse.versions.length, days: Math.round(hours(pulse.versions[0].at, last.at) / 24),
+  versions: pulse.versions, asks, people: pulse.people, count: pulse.versions.length, days: Math.round(hours(pulse.versions[0].at, last.at) / 24),
   half: Math.ceil(sorted[sorted.length >> 1]), day: sorted.filter((h) => h <= 24).length, longest: Math.round(sorted[sorted.length - 1]),
 };
 /** What each version brought, in the words of the first page: one line for each */
@@ -40,7 +40,7 @@ export const wishes = [
 ].flatMap((w) => { const a = asks.find((x) => x.n === w.ours)!, b = pulse.elsewhere.find((x) => x.n === w.theirs)!; return b.open ? [{ ...w, long: a.long, v: a.v, since: b.asked }] : []; });
 
 /* ---- how solid ---- */
-export const tests = { ...pulse.tests, all: pulse.tests.windows + pulse.tests.linux + pulse.tests.mac };
+export const { tests } = pulse;
 
 /* ---- what it does ---- */
 /** The first card: its picture is a player (scripts/home/play.ts). The others are parts of their own (components/home) */

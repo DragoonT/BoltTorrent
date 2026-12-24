@@ -53,9 +53,9 @@ const readout = (v: string) => { const [n, unit] = v.split(' '); return `<span c
     </div>
     <i class="solid-still" aria-hidden="true"></i>
     <div class="solid-tile ink-card">
-      <p class="solid-n" data-live><b data-n>{num(tests.all)}</b></p>
-      <h3>tests passed before version {tests.of} went out</h3>
-      <p>{num(tests.windows)} on Windows, {num(tests.linux)} on Linux, {num(tests.mac)} on a Mac. A version goes out only when all of them pass.</p>
+      <p class="solid-n" data-live><b data-n>{num(tests.windows)}</b></p>
+      <h3>tests passed on Windows before version {tests.of} went out</h3>
+      <p>{num(tests.linux)} on Linux, {num(tests.mac)} on a Mac. A version goes out only when all of them pass.</p>
       <ol class="solid-list" aria-hidden="true" translate="no" data-live>{names.map((n, i) => <li class:list={[at.includes(i) && 'solid-stop', i === first && 'solid-on']} style={`--d:${i - first}`}><span>{n}</span><b>ok</b></li>)}</ol>
       <div class="solid-what" data-live>
         {stops.map(([, does], i) => <p hidden={i > 0}>{does}</p>)}

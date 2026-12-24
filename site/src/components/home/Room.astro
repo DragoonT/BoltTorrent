@@ -11,7 +11,7 @@ const lists = [{ n: 0, mb: m.none, t: 'None' }, { n: m.some.torrents, mb: m.some
       {lists.map((l) => <label><input type="radio" name="room" value={l.n} data-mb={l.mb} checked={l.n === m.some.torrents} /><span>{l.t}</span></label>)}
     </fieldset>
     <p class="room-torrents">torrents in the list, all of them seeding</p>
-    <p class="note">Task Manager on Windows 11, at rest. A Mac counts in what the window is drawn on, and shows about {m.mac} MB.</p>
+    <p class="note">Task Manager on Windows 11, at rest. A Mac counts the picture of the window in, and shows about {m.mac} MB more.</p>
   </div>
   <div class="room-field" role="img" aria-label={`${m.laptop} GB of memory as 420 squares. One of them is lit: that is BoltTorrent. Beside it are the ones this page takes.`}><p class="room-page" aria-hidden="true">This page in Chrome: <b>{m.page} MB</b></p></div>
 </div>

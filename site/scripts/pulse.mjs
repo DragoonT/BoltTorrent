@@ -1,5 +1,5 @@
 // Asks GitHub how the program lives and writes what the first page says about it: node scripts/pulse.mjs (after a release; it needs `gh`, signed in)
-// src/data/pulse.json then holds the hour of every version, every request that was fulfilled and the version that brought it, how old the same
+// src/data/pulse.json then holds the hour of every version, every request that was fulfilled and the version that brought it, how many people wrote them, how old the same
 // wishes are at qBittorrent, and how many tests stood behind the last version. Nobody's name is taken, only numbers and hours.
 import { execFile } from 'node:child_process';
 import { readFile, writeFile } from 'node:fs/promises';
@@ -35,9 +35,9 @@ async function tests() {
 const was = await readFile(FILE, 'utf8').then(JSON.parse, () => ({})), counted = await tests();
 if (!counted) console.log('No tests were counted for this version, so the numbers stay those of', was.tests?.of);
 
-const data = { taken: new Date().toISOString().slice(0, 10), versions, asked: issues.length, answered: issues.filter((i) => i.state === 'closed').length, asks, elsewhere, tests: counted ?? was.tests };
+const data = { taken: new Date().toISOString().slice(0, 10), versions, asked: issues.length, people: new Set(issues.map((i) => i.user.login)).size, answered: issues.filter((i) => i.state === 'closed').length, asks, elsewhere, tests: counted ?? was.tests };
 await writeFile(FILE, JSON.stringify(data, null, 1) + '\n');
 
 const took = asks.map((a) => hours(a.asked, versions.find((x) => x.v === a.v).at)).sort((a, b) => a - b), half = took.length >> 1;
-console.log(versions.length, 'versions in', Math.round(hours(versions[0].at, versions.at(-1).at) / 24), 'days;', data.asked, 'requests,', asks.length, 'fulfilled, half of them within', took[half].toFixed(1), 'hours,', took.filter((h) => h <= 24).length, 'within a day, the longest', took.at(-1).toFixed(0));
+console.log(versions.length, 'versions in', Math.round(hours(versions[0].at, versions.at(-1).at) / 24), 'days;', data.asked, 'requests of', data.people, 'people,', asks.length, 'fulfilled, half of them within', took[half].toFixed(1), 'hours,', took.filter((h) => h <= 24).length, 'within a day, the longest', took.at(-1).toFixed(0));
 console.log('tests', JSON.stringify(data.tests), '| elsewhere', elsewhere.map((e) => `#${e.n} ${e.asked.slice(0, 10)} ${e.open ? 'open' : 'closed'}`).join(', '));

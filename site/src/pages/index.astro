@@ -40,7 +40,7 @@ const answers = asked.map((id) => faq.flatMap((c) => c.list).find((q) => q.id ==
   <Hero />
 
   <section class="light" id="light" aria-labelledby="h-light">
-    <div class="cols"><h2 class="ink" id="h-light" data-come>It hardly takes any room</h2></div>
+    <div class="cols"><h2 class="ink" id="h-light" data-come>It hardly uses any memory</h2></div>
     <Room />
     <Said />
   </section>
@@ -48,7 +48,7 @@ const answers = asked.map((id) => faq.flatMap((c) => c.list).find((q) => q.id ==
   <section class="fresh" id="fresh" aria-labelledby="h-fresh">
     <div class="cols">
       <h2 class="ink" id="h-fresh" data-come>{alive.count} versions in {alive.days} days</h2>
-      <p class="ink lead" data-come>People write what they miss, and a day later it is in the next version. That one comes by itself, and goes in when it is in nobody’s way.</p>
+      <p class="ink lead" data-come>{alive.people} people have written what they miss. The next version usually has it, and it comes by itself.</p>
     </div>
     <Pace />
   </section>
