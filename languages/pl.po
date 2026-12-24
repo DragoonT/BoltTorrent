@@ -28319,14 +28319,14 @@ msgstr "jeszcze brak peerów"
 #: crates/bolttorrent_desktop/src/present/state.rs
 #, python-brace-format
 msgid "queued, {nth} in line"
-msgstr "w kolejce, {nth} w kolejce"
+msgstr "w kolejce, {n}. miejsce"
 
 #. It may also use: {n}
 #. Russian: {n}-я в очереди
 #: crates/bolttorrent_desktop/src/present/state.rs
 #, python-brace-format
 msgid "{nth} in line"
-msgstr "{nth} w kolejce"
+msgstr "{n}. w kolejce"
 
 #. The place in the queue in as few letters as it can be: "2nd", or only {n}.
 #. It may also use: {n}
@@ -28334,7 +28334,7 @@ msgstr "{nth} w kolejce"
 #: crates/bolttorrent_desktop/src/present/state.rs
 #, python-brace-format
 msgid "{nth}"
-msgstr "{nth}"
+msgstr "{n}."
 
 #. Russian: {here} из {size}
 #: crates/bolttorrent_desktop/src/present/state.rs
