@@ -596,6 +596,11 @@ fn my_share<J>(jobs: Vec<J>, side_by_side: usize) -> Vec<J> {
     jobs.into_iter().enumerate().filter(|(i, _)| i / side_by_side % of == mine).map(|(_, j)| j).collect()
 }
 
+/// A Mac's sizes and words: on a Mac, and where `BT_FIT_MAC` asks for them. Each thread is told by itself.
+fn as_asked() {
+    crate::theme::AS_MAC.set(cfg!(target_os = "macos") || std::env::var("BT_FIT_MAC").is_ok());
+}
+
 /// Does `job` for each of `jobs`, on as many threads as the computer has, or as the tests may take.
 fn on_all_cores<J: Sync>(jobs: &[J], job: impl Fn(&J, &Arc<Letters>) + Sync) {
     let next = AtomicUsize::new(0);
@@ -605,7 +610,7 @@ fn on_all_cores<J: Sync>(jobs: &[J], job: impl Fn(&J, &Arc<Letters>) + Sync) {
     std::thread::scope(|s| {
         for _ in 0..threads.min(jobs.len()) {
             let work = || {
-                crate::theme::AS_MAC.set(std::env::var("BT_FIT_MAC").is_ok());
+                as_asked();
                 let letters = Arc::new(Letters::new());
                 while let Some(j) = jobs.get(next.fetch_add(1, Ordering::Relaxed)) {
                     job(j, &letters);
@@ -711,6 +716,7 @@ fn fail(found: Vec<String>) {
 /// Everything the window opens, in every language, size and text size.
 #[test]
 fn every_text_fits() {
+    as_asked();
     let scenes = scenes::asked();
     if scenes::ask().is_some() {
         scenes.iter().for_each(tell);

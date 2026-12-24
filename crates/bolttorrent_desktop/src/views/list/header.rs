@@ -84,7 +84,7 @@ struct Widths {
     create: Option<Word>,
     /// Seeding, beside Add; Add itself.
     seed: f32,
-    add: f32,
+    add: Word,
 }
 
 /// What the header keeps.
@@ -98,6 +98,7 @@ struct Fit {
     find: bool,
     sort: bool,
     cat: bool,
+    add: bool,
 }
 
 impl Widths {
@@ -136,14 +137,14 @@ impl Widths {
             + part(self.rss, f.rss)
             + part(self.create, f.create)
             + self.seed
-            + self.add
+            + pick(self.add, f.add)
     }
 }
 
 /// Short of room, in this order: the view keeps its glyphs alone; the search box narrows; RSS, "Create
 /// .torrent", Search and the order lose their words; the search box narrows to its least; the last
 /// chips go behind «More» (which shows the chosen filter when it is one of them); the category keeps
-/// its mark alone.
+/// its mark alone, and at the very last Add its plus.
 fn fit(w: &Widths) -> Fit {
     let mut f = Fit {
         chips: w.chips.len(),
@@ -154,6 +155,7 @@ fn fit(w: &Widths) -> Fit {
         find: true,
         sort: true,
         cat: true,
+        add: true,
     };
     let steps: [fn(&mut Fit); 6] = [
         |f| f.view = false,
@@ -175,6 +177,9 @@ fn fit(w: &Widths) -> Fit {
     }
     if w.total(&least(&f)) > w.list {
         f.cat = false;
+    }
+    if w.total(&least(&f)) > w.list {
+        f.add = false;
     }
     f.search = (f.search - (w.total(&f) - w.list).max(0.)).max(SEARCH_MIN);
     f
@@ -300,7 +305,7 @@ impl ListView {
             rss: finds.then(|| quiet("RSS")),
             create: (f.scope == Some(Kind::Air)).then(|| quiet(create_label())),
             seed: if f.scope.is_none() && f.air { 30. + GAP } else { 0. },
-            add: 32. + 16. + 7. + tw(add_label(f), 13., FontWeight::BOLD),
+            add: (32. + 16. + 7. + tw(add_label(f), 13., FontWeight::BOLD), 32. + 16.),
         };
         (w, chips)
     }
@@ -600,9 +605,12 @@ impl ListView {
         let mode = add_kind(f);
         let look = if mode == Kind::Air { Variant::Tint } else { Variant::Primary };
         row.child(
-            button("list-add", look, false, Some(glyph::ADD), add_label(f), p)
+            button("list-add", look, false, Some(glyph::ADD), if fit.add { add_label(f) } else { "" }, p)
                 .debug_selector(|| "list-add".into())
-                .tooltip(tip(crate::keys::shown("Ctrl+O")))
+                .tooltip(tip(match fit.add {
+                    true => crate::keys::shown("Ctrl+O").to_string(),
+                    false => format!("{} ({})", add_label(f), crate::keys::shown("Ctrl+O")),
+                }))
                 .on_click(cx.listener(move |this, _, _, cx| this.open_gate(mode, cx))),
         )
     }
@@ -842,7 +850,7 @@ mod tests {
             rss: Some((74., ROUND)),
             create: None,
             seed: 0.,
-            add: 121.,
+            add: (121., 48.),
         }
     }
 
@@ -876,6 +884,10 @@ mod tests {
         assert!(w.chips(2) > Widths { errors: None, ..w.clone() }.chips(2));
         // The least: everything is still there.
         let f = fit(&parts(300.));
-        assert_eq!((f.chips, f.search), (0, SEARCH_MIN));
+        assert_eq!((f.chips, f.search, f.add), (0, SEARCH_MIN, false));
+        // Beside the panel in a Mac's smallest window.
+        let f = fit(&parts(511.));
+        assert!(!f.add && parts(511.).total(&f) <= 511., "{f:?}");
+        assert!(fit(&parts(560.)).add);
     }
 }

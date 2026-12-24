@@ -55,6 +55,8 @@ pub fn button(
         Variant::Quiet => (gpui_kit::transparent_black(), p.text_2, p.raise_2, p.text),
     };
     let id: SharedString = id.into();
+    // Without a word: its glyph alone, and the tooltip says the word.
+    let label = Some(label.into()).filter(|l: &SharedString| !l.is_empty());
     div()
         .id(id)
         .flex_shrink_0()
@@ -82,7 +84,7 @@ pub fn button(
         .hover(move |s| s.bg(hover_bg).text_color(hover_fg))
         .active(move |s| s.bg(pressed(hover_bg, hover_fg)).text_color(hover_fg))
         .when_some(g, |this, g| this.child(icon(g, 16.)))
-        .child(label.into())
+        .children(label)
 }
 
 /// A vector glyph that takes the colour of the text around it.

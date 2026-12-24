@@ -161,13 +161,14 @@ impl ListView {
         if self.names_need.0 != list {
             self.names_need = (list, 0., 0.);
         }
-        let need = widest(rows.iter().map(|t| name_need(window, t)), room);
+        let least = crate::theme::fs(TEXT_LEAST).as_f32();
+        let need = widest(rows.iter().map(|t| name_need(window, t)), room, least);
         // The figures of a line change all the time: its room goes by whole steps.
         let lines = rows.iter().filter(|t| t.state != StateName::Error).map(|t| {
             let w = text_width(window, &story(t), crate::theme::fs(12.), FontWeight::NORMAL);
             (w / LINE_STEP).ceil() * LINE_STEP
         });
-        let line = widest(lines, room);
+        let line = widest(lines, room, least);
         let (_, names, was) = self.names_need;
         self.names_need = (list, names.max(need), was.max(line));
         strip_for(room, self.names_need.1, self.names_need.2)
@@ -719,10 +720,14 @@ fn story(t: &Torrent) -> String {
     crate::present::with_tracker_fact(story, t)
 }
 
+/// What a row's text keeps beside the bar when it is cut anyway.
+const TEXT_LEAST: f32 = 150.;
+
 /// The most any name needs, of those that `room` can hold: one that is cut without the bar too gets
-/// nothing from its going, and one such name took the bars of the whole list.
-fn widest(needs: impl Iterator<Item = f32>, room: f32) -> f32 {
-    needs.filter(|n| *n <= room).fold(0., f32::max)
+/// nothing from its going, and one such name took the bars of the whole list. It keeps `least`: in a
+/// narrow list of long names the bars took all but «fiel…».
+fn widest(needs: impl Iterator<Item = f32>, room: f32, least: f32) -> f32 {
+    needs.map(|n| if n <= room { n } else { least.min(room) }).fold(0., f32::max)
 }
 
 /// How wide a row's name line is in full: the name and its pills (the state, the category,
@@ -861,6 +866,11 @@ mod tests {
         assert_eq!(strip_for(420., 200., 264.), Some(143.));
         assert_eq!(strip_for(420., 200., 600.), Some(STRIP_MIN));
         // A name that is cut with the bar and without it does not take the others' bars.
-        assert_eq!(widest([240., 900.].into_iter(), 560. - ROW_BASE + 100.), 240.);
+        assert_eq!(widest([240., 900.].into_iter(), 560. - ROW_BASE + 100., TEXT_LEAST), 240.);
+        // All of them too long, in a Mac's smallest window with the panel: the bar leaves them some room.
+        let room = 516. - ROW_BASE;
+        let need = widest([400., 900.].into_iter(), room, TEXT_LEAST);
+        let bar = strip_for(room, need, need).unwrap();
+        assert!(need == TEXT_LEAST && bar >= STRIP_MIN && room - ROW_GAP - bar >= TEXT_LEAST, "{bar}");
     }
 }

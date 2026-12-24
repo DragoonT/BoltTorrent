@@ -43,6 +43,8 @@ items into the signed update file. -->
 - A change of the Web UI's password or address could also cut off a page that was opened right after it.
 - On Linux BoltTorrent also comes as a Flatpak bundle, for x86-64 and 64-bit ARM: one file to install on any distribution with Flatpak.
   It tells you about new versions, like the other packages.
+- In a small window of Tablo the progress bars no longer leave only “fiel…” of long names, and the button “Add” is not cut off
+  beside the details in a Mac's smallest window: it becomes a plus.
 
 ## 2.8.0 — 2026-12-23
 
