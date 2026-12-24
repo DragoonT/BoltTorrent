@@ -24,6 +24,7 @@ const of = (id: string) => awards.find((a) => a.id === id)!;
   </div>
   <div class="gw-land" data-live>
     {behind.map(([id, x, y, s, side]) => <a class:list={['gw-one', `gw-${side}`]} href={`/awards/#${id}`} data-id={id} style={`--x:${x};--y:${y};--s:${s}`}><span class="gw-film"><img src={`/trophies/${id}.webp`} alt="" width="320" height="320" loading="lazy" decoding="async" /></span><span class="gw-says"><b>{of(id).name}</b> <small>{of(id).how}</small></span></a>)}
+    <canvas class="gw-far" aria-hidden="true"></canvas>
     <canvas class="gw-back" aria-hidden="true"></canvas>
     <a class="gw-one gw-right gw-hides" href="/awards/" data-id="hidden" style="--x:432;--y:334;--s:104"><span class="gw-film"><img src="/trophies/hidden.webp" alt="" width="320" height="320" loading="lazy" decoding="async" /></span><span class="gw-says"><b>Secret</b> <small>There are {SECRET} of these. No hints here.</small></span></a>
     <canvas class="gw-front" aria-hidden="true"></canvas>

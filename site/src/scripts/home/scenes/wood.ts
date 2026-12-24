@@ -1,5 +1,5 @@
-// The wood of "What you give away grows" (grows.ts): white hills under the sky of the card, and on them a tree for every copy, ten thousand at the most. It is painted on two canvases, so that something can
-// hide between the hills behind and the one in front. A tree is a small picture that is made once for its size; when it is drawn it only grows and leans, so all of them can sway at once.
+// The wood of "What you give away grows" (grows.ts): white hills under the sky of the card, and on them a tree for every copy, ten thousand at the most. It is painted on three canvases: the hills far away,
+// which stand still most of the time, those behind, and the one in front, so that something can hide between them. A tree is a small picture that is made once for its size; when it is drawn it only grows and leans, so all of them can sway at once.
 import { clamp } from '../../util';
 import { lerp, smooth, spring } from '../time';
 
@@ -24,8 +24,10 @@ const HILLS: Hill[] = [
   { crest: through([[520, 452], [640, 424], [760, 384], [880, 346], [1000, 328], [1120, 332], [WIDE, 342]]), deep: 74, high: [54, 92], span: [604, WIDE], many: 503, haze: .03, white: .9, leafy: .3 },
   { crest: through([[0, 334], [150, 337], [300, 357], [430, 400], [540, 442], [640, 462], [760, 462], [900, 440], [1050, 410], [WIDE, 384]]), deep: 130, high: [104, 196], span: [836, WIDE], many: 0, haze: 0, white: 1, leafy: .25 },
 ], NEAR = HILLS.length - 1;
-/** So many hills lie so far away that their picture is kept, and after so many seconds a tree there has stopped growing */
-export const FAR = 2, SETTLED = .9;
+/** So many hills lie so far away that their picture is kept and painted anew only while something happens on them. On the first STIFF ones nothing leans, on the others only what the pointer goes through */
+export const FAR = 3, STIFF = 2;
+/** After so many seconds a tree has stopped growing */
+const settled = (hill: number) => (hill < STIFF ? .9 : 1.8);
 /** Where the first one stands */
 export const HOME: P2 = [600, 480];
 /** Those in front are large, and the first nine copies go to all sides: each of these has its place. x, y, how high, kind, tone, hill, and its number if it is one of the nine */
@@ -120,18 +122,18 @@ export class Wood {
   readonly trees = plant();
   /** Device pixels in a unit of the picture, and where its left upper corner lies in them; ratio: device pixels in one of the page */
   k = 1; dx = 0; dy = 0; ratio = 1;
-  private back: CanvasRenderingContext2D; private front: CanvasRenderingContext2D; private tones: Tone[][] = []; private dress!: Dress; private grounds: string[] = []; private lines: string[] = []; private shade = '';
+  private far: CanvasRenderingContext2D; private back: CanvasRenderingContext2D; private front: CanvasRenderingContext2D; private tones: Tone[][] = []; private dress!: Dress; private grounds: string[] = []; private lines: string[] = []; private shade = '';
   private kept = new Map<number, { x: number; y: number; w: number; h: number; tall: number }>(); private sheet = document.createElement('canvas'); private pen = { x: 0, y: 0, row: 0 }; private rows: Tree[][] = [];
-  /** The hills far away change only while something grows on them, so the picture of each is kept. until: it is painted anew until that moment, they in turn; stale: it is wrong and cannot wait */
-  private away = HILLS.slice(0, FAR).map(() => ({ canvas: document.createElement('canvas'), until: 0, stale: true })); private turn = 0;
+  /** The pictures that are kept. until: something grows there until that moment, and the stiff ones are painted anew in turn; leans: something leans there now; stale: it is wrong and cannot wait */
+  private away = HILLS.slice(0, FAR).map(() => ({ g: document.createElement('canvas').getContext('2d')!, until: 0, leans: false, stale: true })); private turn = 0; private upright = false;
 
-  constructor(private box: HTMLElement, back: HTMLCanvasElement, front: HTMLCanvasElement) { this.back = back.getContext('2d')!; this.front = front.getContext('2d')!; this.sort(); this.measure(); }
+  constructor(private box: HTMLElement, far: HTMLCanvasElement, back: HTMLCanvasElement, front: HTMLCanvasElement) { this.far = far.getContext('2d')!; this.back = back.getContext('2d')!; this.front = front.getContext('2d')!; this.sort(); this.measure(); }
   private sort() { this.rows = HILLS.map((_, j) => this.trees.filter((t) => t.hill === j).sort((a, b) => a.y - b.y)); }
   measure() {
     const r = this.box.getBoundingClientRect(), ratio = (this.ratio = Math.min(2, devicePixelRatio || 1)), css = getComputedStyle(this.box), at = (n: string, or: number) => parseFloat(css.getPropertyValue(n)) || or;
     // on a phone only a part of the picture is shown: --part says how wide it is, --mid what stands in its middle
     const part = at('--part', 0), k = part ? r.width / part : Math.max(r.width / WIDE, r.height / HIGH); this.k = k * ratio;
-    for (const c of [this.back.canvas, this.front.canvas, ...this.away.map((a) => a.canvas)]) { c.width = Math.round(r.width * ratio); c.height = Math.round(r.height * ratio); }
+    for (const { canvas: c } of [this.far, this.back, this.front, ...this.away.map((a) => a.g)]) { c.width = Math.round(r.width * ratio); c.height = Math.round(r.height * ratio); }
     this.dx = part ? (r.width / 2 - at('--mid', HOME[0]) * k) * ratio : 0; this.dy = (r.height - HIGH * k) * ratio; this.box.style.setProperty('--k', `${k}px`); this.box.style.setProperty('--dx', `${this.dx / ratio}px`); this.box.style.setProperty('--dy', `${this.dy / ratio}px`); this.colours();
   }
   colours() {
@@ -141,8 +143,10 @@ export class Wood {
     this.tones = HILLS.map((h) => four.map((t) => ({ lit: mix(t.lit, sky, h.haze), dim: mix(t.dim, sky, h.haze), line: mix(t.line, sky, h.haze) }))); this.dress = { ...four[0], half, deep: four[3].lit };
     this.kept.clear(); this.sheet.width = 2048; this.sheet.height = 1024; this.pen = { x: 0, y: 0, row: 0 }; this.renew();
   }
-  /** Trees on the far hills grow or go until the moment t, so they have to be painted until then */
-  until(t: number) { for (const a of this.away) a.until = Math.max(a.until, t); }
+  /** The last tree on this hill, or on any, stands up or goes at the moment t */
+  until(t: number, hill?: number) { this.away.forEach((a, j) => { if (hill === undefined || j === hill) a.until = Math.max(a.until, t + settled(j)); }); }
+  /** Something leans on this hill */
+  bends(hill: number) { if (hill < FAR) this.away[hill].leans = true; }
   /** The far hills are other ones from one moment to the next */
   renew() { for (const a of this.away) a.stale = true; }
   /** Makes the pictures that the first n trees need, before they are wanted: a sheet that is drawn on and drawn from at the same time is slow */
@@ -162,10 +166,10 @@ export class Wood {
     this.pen.x += w; this.pen.row = Math.max(this.pen.row, h); this.kept.set(key, p); return p;
   }
   private stand(g: CanvasRenderingContext2D, one: Tree, t: number, breeze: number) {
-    const a = t - one.from, far = one.hill < FAR; if (a <= 0 || t >= one.till + .3) return; let s = a > (far ? SETTLED : 1.8) ? 1 : spring(a, lerp(2.5, 1.3, one.h / 210), .56); if (t > one.till) s *= 1 - smooth((t - one.till) / .3); if (s <= .01) return;
+    const a = t - one.from, young = a < settled(one.hill); if (a <= 0 || t >= one.till + .3) return; let s = !young ? 1 : spring(a, lerp(2.5, 1.3, one.h / 210), .56); if (t > one.till) s *= 1 - smooth((t - one.till) / .3); if (s <= .01) return;
     // thousands of them, and too small to see them lean: upright they need no transform of their own, and that is most of what a tree costs
-    if (far) { const p = this.picture(one), z = (one.h / p.tall) * s, w = p.w * z; g.drawImage(this.sheet, p.x, p.y, p.w, p.h, one.x * this.k + this.dx - w / 2, one.y * this.k + this.dy + (4 - p.h) * z, w, p.h * z); return; }
-    const lean = one.lean + breeze * (Math.sin(one.x * .008 - t * .9) + .6 * Math.sin(one.x * .023 + one.y * .05 - t * 1.9)) + (a < 1.8 ? .11 * Math.exp(-2.8 * a) * Math.sin(12 * a) : 0), X = one.x * this.k + this.dx, Y = one.y * this.k + this.dy;
+    if (one.hill < STIFF || (!breeze && !one.lean && !young && one.h <= 104)) { if (!this.upright) { g.setTransform(1, 0, 0, 1, 0, 0); this.upright = true; } const p = this.picture(one), z = (one.h / p.tall) * s, w = p.w * z; g.drawImage(this.sheet, p.x, p.y, p.w, p.h, one.x * this.k + this.dx - w / 2, one.y * this.k + this.dy + (4 - p.h) * z, w, p.h * z); return; }
+    this.upright = false; const lean = one.lean + breeze * (Math.sin(one.x * .008 - t * .9) + .6 * Math.sin(one.x * .023 + one.y * .05 - t * 1.9)) + (a < 1.8 ? .11 * Math.exp(-2.8 * a) * Math.sin(12 * a) : 0), X = one.x * this.k + this.dx, Y = one.y * this.k + this.dy;
     if (one.h > 104) { g.setTransform(this.k * s, 0, -lean * this.k * s, this.k * s, X, Y); tree(g, one.kind, one.h, this.tones[one.hill][one.tone], outline(one.h)); return; }
     const p = this.picture(one), z = (one.h / p.tall) * s; g.setTransform(z, 0, -lean * z, z, X, Y); g.drawImage(this.sheet, p.x, p.y, p.w, p.h, -p.w / 2, 4 - p.h, p.w, p.h);
   }
@@ -175,11 +179,12 @@ export class Wood {
   }
   /** The whole picture at the moment t. grown: how far the first one has come, 0 to 1; stir: how much its leaves are shaken; breeze: how much everything sways */
   paint(t: number, { grown = 1, lean = 0, stir = 0, breeze = 0, copies = [] as Copy[] } = {}) {
-    const { back, front, away, shade } = this, growing = away.filter((a) => a.until > 0), next = growing[this.turn++ % growing.length]; for (const g of [back, front]) { g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, g.canvas.width, g.canvas.height); }
+    const { far, back, front, away, shade } = this, growing = away.filter((a, j) => j < STIFF && a.until > 0), next = growing[this.turn++ % growing.length], wipe = (g: CanvasRenderingContext2D) => { g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, g.canvas.width, g.canvas.height); }; let other = false;
     away.forEach((a, j) => {
-      if (a.stale || a === next) { const g = a.canvas.getContext('2d')!; g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, a.canvas.width, a.canvas.height); this.land(g, j); g.setTransform(1, 0, 0, 1, 0, 0); for (const one of this.rows[j]) this.stand(g, one, t, 0); a.stale = false; if (t > a.until) a.until = 0; }
-      back.drawImage(a.canvas, 0, 0);
+      if (!a.stale && !a.leans && a !== next && (j < STIFF || !a.until)) return;
+      wipe(a.g); this.land(a.g, j); this.upright = false; for (const one of this.rows[j]) this.stand(a.g, one, t, 0); a.stale = a.leans = false; if (t > a.until) a.until = 0; other = true;
     });
+    if (other) { wipe(far); for (const a of away) far.drawImage(a.g.canvas, 0, 0); } wipe(back); wipe(front);
     for (let j = FAR; j < NEAR; j++) { this.land(back, j); for (const one of this.rows[j]) this.stand(back, one, t, breeze); }
     this.land(front, NEAR); front.fillStyle = shade;
     const lies = (x: number, y: number, r: number) => { front.beginPath(); front.ellipse(x + r * .5, y - 1, r, r * .1, 0, 0, TAU); front.fill(); };

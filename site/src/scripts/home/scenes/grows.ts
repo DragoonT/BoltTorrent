@@ -6,7 +6,7 @@ import { t as say, w } from '../../../i18n/t';
 import { $, $$, clamp, mover, onScreen, still, wake } from '../../util';
 import type { Scene } from '../acts';
 import { figure, Hand, into, lerp, out, spring, type Steps } from '../time';
-import { crown, FAR, HIGH, HOME, SETTLED, WIDE, Wood, type Copy, type Tree } from './wood';
+import { crown, HIGH, HOME, STIFF, WIDE, Wood, type Copy, type Tree } from './wood';
 
 const RANKS = [w('Sprout'), w('Tree'), w('Grove'), w('Forest'), w('Taiga')], FOREST = 1000, LONG = 4.9;
 /** When the copies of the opening land: the first nine one by one, then ten times as many in each part of a second */
@@ -44,9 +44,9 @@ export function grows(card: HTMLElement, taken: () => void): Scene {
   function blow(dt: number) {
     const vx = wind.on ? clamp((wind.x - wind.px) / dt, -2400, 2400) : 0; wind.px = wind.x; wind.py = wind.y;
     for (const o of wood!.trees) {
-      if (o.hill < FAR || o.from > clock) continue;
+      if (o.hill < STIFF || o.from > clock) continue;
       if (vx) { const r = 40 + o.h * .5, dx = o.x - wind.x, dy = (o.y - o.h * .55 - wind.y) * .8, k = 1 - (dx * dx + dy * dy) / (r * r); if (k > 0) o.v += vx * k * dt * .03; }
-      if (!o.v && !o.lean) continue; const q = lerp(13, 7.5, o.h / 210); o.v += (-q * q * o.lean - .26 * q * o.v) * dt; o.lean = clamp(o.lean + o.v * dt, -.32, .32); if (Math.abs(o.lean) < 4e-4 && Math.abs(o.v) < 4e-3) o.lean = o.v = 0;
+      if (!o.v && !o.lean) continue; wood!.bends(o.hill); const q = lerp(13, 7.5, o.h / 210); o.v += (-q * q * o.lean - .26 * q * o.v) * dt; o.lean = clamp(o.lean + o.v * dt, -.32, .32); if (Math.abs(o.lean) < 4e-4 && Math.abs(o.v) < 4e-3) o.lean = o.v = 0;
     }
     const y = crown(grown), near = clamp(1 - Math.hypot(wind.x - HOME[0], wind.y - y) / 135); first.v += vx * near * dt * .014; first.v += (-52 * first.lean - 1.7 * first.v) * dt; first.lean = clamp(first.lean + first.v * dt, -.3, .3);
     stir = Math.max(0, stir * Math.exp(-2.6 * dt) - .01 * dt) + Math.abs(vx) * near * dt * .0022;
@@ -72,9 +72,10 @@ export function grows(card: HTMLElement, taken: () => void): Scene {
       const put = `translate(${(x * u).toFixed(2)}px, ${(y * u).toFixed(2)}px)${Math.abs(r) > .02 ? ` rotate(${r.toFixed(2)}deg)` : ''}`; if (put !== o.put) o.film.style.transform = o.put = put;
     }
   }
+  const large = (o: One) => Math.round(o.e.offsetWidth * wood!.ratio);
   async function reels() {
-    const { trophy } = await import('../../trophy');
-    for (const o of ones) { const box = document.createElement('span'), reel = await trophy(box, o.id, { loop: false, autoplay: false }); reel.goToAndStop(0, true); o.film.replaceChildren(box); o.reel = reel; reel.addEventListener('complete', () => { if (over >= 0 && ones[over] === o) reel.goToAndPlay(0, true); }); }
+    const { trophy } = await import('../../trophy-canvas');
+    for (const o of ones) { const box = document.createElement('canvas'), reel = await trophy(box, o.id, large(o)); reel.goToAndStop(0, true); o.film.replaceChildren(box); o.reel = reel; reel.addEventListener('complete', () => { if (over >= 0 && ones[over] === o) reel.goToAndPlay(0, true); }); }
   }
   ones.forEach((o, i) => {
     const enter = () => { over = i; show(i); wake(); }, leave = () => { if (over !== i) return; over = -1; left = .35; };
@@ -91,7 +92,7 @@ export function grows(card: HTMLElement, taken: () => void): Scene {
   }
 
   /** A copy leaves for its tree; it is there after so many seconds */
-  const send = (tree: Tree, wait = 0) => { const long = .46 + Math.hypot(tree.x - HOME[0], tree.y - HOME[1]) / 1900; tree.till = Infinity; tree.from = clock + wait + long; copies.push({ tree, from: clock + wait, low: crown(grown) }); if (tree.hill < FAR) wood!.until(tree.from + SETTLED); };
+  const send = (tree: Tree, wait = 0) => { const long = .46 + Math.hypot(tree.x - HOME[0], tree.y - HOME[1]) / 1900; tree.till = Infinity; tree.from = clock + wait + long; copies.push({ tree, from: clock + wait, low: crown(grown) }); wood!.until(tree.from, tree.hill); };
   /** The visitor takes a step: the wood goes there from where it is */
   function step(goal: number) {
     const all = wood!.trees, was = number(), up = goal > was; aim = rankOf(goal); const long = .45 + .55 * Math.abs(Math.log10(goal / was)); let k = 0;
@@ -100,15 +101,15 @@ export function grows(card: HTMLElement, taken: () => void): Scene {
       if (mine && !stands) { o.till = Infinity; const at = clock + (still.matches ? -9 : up ? long * clamp(Math.log(Math.max(o.n, was + 1) / was) / Math.log(goal / was)) : 0) + .05; o.from = at; if (k++ < 26 && !still.matches) { o.from = Math.max(at, clock + .5 + k * .03); copies.push({ tree: o, from: o.from - .5, low: crown(grown) }); } }
       else if (!mine && stands) o.till = still.matches ? clock : clock + long * .6 * (1 - clamp(Math.log(Math.max(1, o.n / goal)) / Math.log(Math.max(1.01, was / goal)))); else if (!mine) o.from = Infinity;
     }
-    copies = copies.filter((c) => c.tree.from < Infinity); if (still.matches) wood!.renew(); else wood!.until(clock + Math.max(long, .5 + 26 * .03) + .1 + SETTLED); guests(goal, long); more = 3.4;
+    copies = copies.filter((c) => c.tree.from < Infinity); if (still.matches) wood!.renew(); else wood!.until(clock + Math.max(long, .5 + 26 * .03) + .1); guests(goal, long); more = 3.4;
   }
   /** The awards that so many copies allow come, the others go */
   function guests(n: number, long: number) { let i = 0; for (const o of ones) { const here = o.from <= clock && clock < o.till; if (n >= o.least && !here) { o.from = still.matches ? -99 : clock + long + .12 * i++; o.till = Infinity; } else if (n < o.least && here) o.till = still.matches ? clock - 9 : clock + .1 * i++; else if (n < o.least) o.from = Infinity; } if (now >= 0 && n < ones[now].least) show(-1); }
 
   function make() {
-    if (wood) return; wood = new Wood(land, $('.gw-back', land), $('.gw-front', land)); perch = wood.trees.find((o) => o.n === PERCH)!; wood.prepare(FOREST); card.classList.add('gw-live');
+    if (wood) return; wood = new Wood(land, $('.gw-far', land), $('.gw-back', land), $('.gw-front', land)); perch = wood.trees.find((o) => o.n === PERCH)!; wood.prepare(FOREST); card.classList.add('gw-live');
     const redo = () => { wood!.prepare(wood!.trees.some((o) => o.n > FOREST && o.from < Infinity) ? Infinity : FOREST); if (!opens) frame(clock); };
-    let size = ''; new ResizeObserver(([r]) => { const s = `${r.contentRect.width} ${r.contentRect.height}`; if (size && s !== size) { wood!.measure(); redo(); } size = s; }).observe(card); addEventListener('side', () => { wood!.colours(); redo(); });
+    let size = ''; new ResizeObserver(([r]) => { const s = `${r.contentRect.width} ${r.contentRect.height}`; if (size && s !== size) { wood!.measure(); ones.forEach((o) => o.reel?.resize(large(o), large(o))); redo(); } size = s; }).observe(card); addEventListener('side', () => { wood!.colours(); redo(); });
   }
   const whole = () => { clock = LONG; opens = false; grown = 1; copies = []; for (const o of wood!.trees) o.from = o.n <= FOREST ? -99 : Infinity; for (const o of ones) o.from = -99; frame(clock); };
 
@@ -118,7 +119,7 @@ export function grows(card: HTMLElement, taken: () => void): Scene {
   const at = (e: PointerEvent | MouseEvent): [number, number] => { const r = land.getBoundingClientRect(), { k, dx, dy, ratio } = wood!; return [((e.clientX - r.left) * ratio - dx) / k, ((e.clientY - r.top) * ratio - dy) / k]; };
   card.addEventListener('pointermove', (e) => { if (!wood || e.pointerType !== 'mouse') return; [wind.x, wind.y] = at(e); if (!wind.on) { wind.on = true; wind.px = wind.x; wind.py = wind.y; } }); card.addEventListener('pointerleave', () => { wind.on = false; });
   /** A press on the land is one more copy, for that place */
-  const press = (e: PointerEvent | MouseEvent) => { if (!wood || (e.target as Element).closest('a, .gw-now, .card-say')) return; const [x, y] = at(e); if (x < 0 || x > WIDE || y > HIGH) return; const o = wood.add(x, y); if (!o) return; take(); o.from = still.matches ? clock - 9 : clock; if (o.hill < FAR) wood.until(clock + SETTLED); more = Math.max(more, 2); if (still.matches) { wood.renew(); frame(clock); } };
+  const press = (e: PointerEvent | MouseEvent) => { if (!wood || (e.target as Element).closest('a, .gw-now, .card-say')) return; const [x, y] = at(e); if (x < 0 || x > WIDE || y > HIGH) return; const o = wood.add(x, y); if (!o) return; take(); o.from = still.matches ? clock - 9 : clock; wood.until(clock, o.hill); more = Math.max(more, 2); if (still.matches) { wood.renew(); frame(clock); } };
   land.addEventListener('pointerdown', (e) => { if (e.pointerType === 'mouse' && !e.button) press(e); }); land.addEventListener('click', (e) => { if ((e as PointerEvent).pointerType !== 'mouse') press(e); });
   let mine = false; const take = () => { if (!mine) { mine = true; taken(); } wake(); };
   inputs.forEach((input) => input.addEventListener('change', () => { make(); take(); wood!.prepare(+input.value); step(+input.value); if (still.matches) { clock += 1; grown = Math.min(1, Math.log10(+input.value) / 3); frame(clock); } wake(); }));
@@ -128,7 +129,7 @@ export function grows(card: HTMLElement, taken: () => void): Scene {
   const done = () => { opens = false; hand.back(); wake(); (window.requestIdleCallback ?? setTimeout)(() => wood!.prepare(Infinity)); };
   const scene: Scene = () => {
     opens = true; clock = 0; had = aim = -1; for (const o of wood!.trees) { o.from = o.n <= FOREST ? when(o.n) : Infinity; o.till = Infinity; o.lean = o.v = 0; } for (const o of ones) o.from = o.at;
-    copies = wood!.trees.filter((o) => o.n <= 34).map((tree) => { const from = tree.from - .52 - .12 * (((tree.n * 7) % 5) / 5); return { tree, from, low: crown(Math.log10(landed(from)) / 3) }; }); wood!.until(when(FOREST) + SETTLED);
+    copies = wood!.trees.filter((o) => o.n <= 34).map((tree) => { const from = tree.from - .52 - .12 * (((tree.n * 7) % 5) / 5); return { tree, from, low: crown(Math.log10(landed(from)) / 3) }; }); wood!.until(when(FOREST));
     return { long: LONG, draw(t) { frame(t); if (t >= LONG) done(); }, end: done };
   };
   scene.opens = .42; scene.once = scene.stays = true; scene.ready = async () => { make(); void reels().catch(() => {}); }; return scene;
