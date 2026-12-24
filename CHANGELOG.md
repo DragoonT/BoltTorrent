@@ -26,6 +26,7 @@ items into the signed update file. -->
 - When the VPN is gone, the torrents wait and go on by themselves when it is back. Nothing goes around it. The title, the list of
   what to mend, each torrent and a notification name the VPN they wait for.
 - A VPN that gives a port when it is asked, as Proton does, is asked for it, and BoltTorrent listens there.
+- The Web UI has the VPN in its settings too: what your torrents go through, which VPN to use, and adding a file.
 - A copy of the settings carries the VPNs you added. Their keys go into it only together with the passwords.
 - DHT and uTP work through a proxy chosen on this page, if the proxy carries UDP.
 - Your seeds in Air can go through a file or a proxy too, and Air and the downloads can share one VPN.

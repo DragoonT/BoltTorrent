@@ -389,6 +389,7 @@ pub struct Vpns {
     last: Mutex<Option<(Instant, Was)>>,
     /// The program of the VPN in use lets the downloads past it (`Hides::Past`).
     past: AtomicBool,
+    looking: AtomicBool,
 }
 
 /// Names of those that join computers into a network of their own, and of the system's own business: they
@@ -470,6 +471,7 @@ impl Vpns {
             turn: tokio::sync::Mutex::default(),
             last: Mutex::default(),
             past: AtomicBool::default(),
+            looking: AtomicBool::default(),
         }
     }
 
@@ -763,6 +765,14 @@ impl Vpns {
             plain,
             looked: look.looked,
             ways,
+        }
+    }
+
+    /// [`Self::look`], unless one is on its way: the Web UI asks for the list every few seconds.
+    pub async fn look_once(&self, engine: &Engine) {
+        if !self.looking.swap(true, Ordering::Relaxed) {
+            self.look(engine).await;
+            self.looking.store(false, Ordering::Relaxed);
         }
     }
 

@@ -819,6 +819,52 @@ async fn the_seed_rotation_over_the_api() {
     assert_eq!(now(), (true, 10, 45));
 }
 
+/// The VPN page over the API (issue #75): the list says no key, a file is added and removed and comes back, and what
+/// does not answer changes nothing.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_vpns_over_the_api() {
+    use bolttorrent_vpn::testing;
+    use serde_json::json;
+    let mut t = start(|_| {}).await;
+    assert_eq!(t.get("app/vpn").await.0, 403, "signed in first");
+    t.login().await;
+    let kept = |v: &Value| v["ways"].as_array().unwrap().iter().filter(|w| w["kept"] == true).cloned().collect::<Vec<_>>();
+    assert!(kept(&t.json("app/vpn").await).is_empty());
+    let (at, _proxy) = testing::proxy(false, true).await;
+    let text = testing::file(([203, 0, 113, 5], 51820).into());
+    let (status, way) = t.post("app/vpnAdd", &[("name", "nl-ams"), ("file", &text)]).await;
+    assert_eq!(status, 200, "{way}");
+    let (status, proxy) = t.post("app/vpnAdd", &[("proxy", &at.to_string())]).await;
+    assert_eq!(status, 200, "{proxy}");
+    let id = |answer: &str| serde_json::from_str::<Value>(answer).unwrap()["way"].as_str().unwrap().to_owned();
+    let (file, proxy) = (id(&way), id(&proxy));
+    let (_, list) = t.get("app/vpn").await;
+    let key = text.lines().find_map(|l| l.strip_prefix("PrivateKey = ")).unwrap();
+    assert!(!list.contains(key), "no key is in it");
+
+    let bound = || t.state.engine.torrents_snapshot().settings.intake_adapter.clone();
+    assert_eq!(t.post("app/vpnUse", &[("way", &proxy)]).await.0, 200);
+    assert_eq!(bound(), Some(proxy.clone()));
+    let now = t.json("app/vpn").await;
+    let used = kept(&now).into_iter().find(|w| w["downloads"] == true).unwrap();
+    assert_eq!((&used["state"], &used["kind"], &now["can_leave"]), (&json!("on"), &json!("proxy"), &json!(true)));
+    assert_ne!(t.post("app/vpnRemove", &[("way", &proxy)]).await.0, 200, "it is in use");
+    assert_eq!(t.post("app/vpnOff", &[]).await.0, 200);
+    assert_eq!(bound(), None);
+    assert_eq!(t.post("app/vpnUndo", &[]).await.0, 200);
+    assert_eq!(bound(), Some(proxy));
+
+    assert_eq!(t.post("app/vpnRemove", &[("way", &file)]).await.0, 200);
+    assert_eq!(kept(&t.json("app/vpn").await).len(), 1);
+    assert_eq!(t.post("app/vpnUndo", &[]).await.0, 200);
+    assert_eq!(kept(&t.json("app/vpn").await).len(), 2);
+    for (call, sent) in [("app/vpnAdd", vec![("file", "hello")]), ("app/vpnAdd", vec![]), ("app/vpnUse", vec![]), ("app/vpnUse", vec![("way", "vpn:nobody")])] {
+        let (status, said) = t.post(call, &sent).await;
+        assert!((400..500).contains(&status) && !said.is_empty(), "{call}: {status} {said}");
+    }
+    assert_eq!(t.get("app/vpnOff").await.0, 405);
+}
+
 /// How many peers a torrent remembers (issue #51), beside qBittorrent's connection limits.
 #[tokio::test(flavor = "multi_thread")]
 async fn the_remembered_peers_over_the_api() {
