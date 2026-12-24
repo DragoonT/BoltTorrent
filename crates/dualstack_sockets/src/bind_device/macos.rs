@@ -240,6 +240,7 @@ pub fn list_adapters() -> crate::Result<Vec<AdapterSummary>> {
                 .chain(i.ipv6.into_iter().map(IpAddr::V6))
                 .collect(),
             ipv6_index: i.index,
+            of_ours: false,
         });
     }
     Ok(out)

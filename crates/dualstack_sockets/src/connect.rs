@@ -2,7 +2,7 @@ use std::net::{Ipv4Addr, Ipv6Addr, SocketAddr};
 
 use socket2::SockRef;
 
-use crate::{Error, bind_device::BindDevice};
+use crate::{Error, TcpStream, bind_device::BindDevice};
 
 #[derive(Clone, Copy, Debug, Default)]
 pub struct ConnectOpts<'a> {
@@ -13,7 +13,10 @@ pub struct ConnectOpts<'a> {
 pub async fn tcp_connect<'a>(
     addr: SocketAddr,
     opts: ConnectOpts<'a>,
-) -> crate::Result<tokio::net::TcpStream> {
+) -> crate::Result<TcpStream> {
+    if let Some(net) = opts.bind_device.and_then(BindDevice::virtual_net) {
+        return net.connect(addr).await.map(TcpStream::Virtual).map_err(Error::Connect);
+    }
     let (sock, mut bind_addr) = if addr.is_ipv6() {
         (
             tokio::net::TcpSocket::new_v6().map_err(Error::SocketNew)?,
@@ -46,5 +49,5 @@ pub async fn tcp_connect<'a>(
         sref.bind(&bind_addr.into()).map_err(Error::Bind)?;
     }
 
-    sock.connect(addr).await.map_err(Error::Connect)
+    sock.connect(addr).await.map(TcpStream::System).map_err(Error::Connect)
 }

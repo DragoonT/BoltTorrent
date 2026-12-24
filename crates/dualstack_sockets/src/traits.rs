@@ -34,7 +34,7 @@ impl PollSendToVectored for tokio::net::UdpSocket {
     }
 }
 
-impl PollSendToVectored for crate::UdpSocket {
+impl PollSendToVectored for crate::socket::MaybeDualstackSocket<tokio::net::UdpSocket> {
     fn poll_send_to_vectored(
         &self,
         cx: &mut Context<'_>,

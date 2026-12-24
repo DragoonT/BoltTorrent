@@ -176,6 +176,20 @@ pub(crate) struct StreamConnector {
     i2p: Option<Arc<crate::i2p::I2pRuntime>>,
 }
 
+/// The two halves of a connection. The system's own read straight into the pieces' buffers.
+pub(crate) fn halves(stream: librqbit_dualstack_sockets::TcpStream) -> (BoxAsyncReadVectored, BoxAsyncWrite) {
+    match stream {
+        librqbit_dualstack_sockets::TcpStream::System(s) => {
+            let (r, w) = s.into_split();
+            (Box::new(r), Box::new(w))
+        }
+        librqbit_dualstack_sockets::TcpStream::Virtual(s) => {
+            let (r, w) = tokio::io::split(s);
+            (Box::new(r.into_vectored_compat()), Box::new(w))
+        }
+    }
+}
+
 impl StreamConnector {
     /// BoltTorrent: our peer ID towards I2P peers, when I2P is on.
     pub(crate) fn i2p_peer_id(&self) -> Option<librqbit_core::hash_id::Id20> {
@@ -247,7 +261,7 @@ impl StreamConnector {
     async fn tcp_connect(
         &self,
         addr: SocketAddr,
-    ) -> librqbit_dualstack_sockets::Result<tokio::net::TcpStream> {
+    ) -> librqbit_dualstack_sockets::Result<librqbit_dualstack_sockets::TcpStream> {
         self.with_stat(
             ConnectionKind::Tcp,
             addr.is_ipv6(),
@@ -308,7 +322,7 @@ impl StreamConnector {
                     if let Some(net) = self.bound_net.as_ref() {
                         return net.connect_proxy(addr).await.map_err(Error::Anyhow);
                     }
-                    proxy.connect(addr).await.map_err(Error::from)
+                    proxy.connect(addr).await.map(librqbit_dualstack_sockets::TcpStream::System).map_err(Error::from)
                 })
                 .await?;
             let (r, w) = tokio::io::split(stream);
@@ -380,8 +394,8 @@ impl StreamConnector {
                 tcp_res = &mut tcp_connect, if tcp_err.is_none() => {
                     match tcp_res {
                         Ok(Some(stream)) => {
-                            let (r, w) = stream.into_split();
-                            return Ok((ConnectionKind::Tcp, Box::new(r), Box::new(w)));
+                            let (r, w) = halves(stream);
+                            return Ok((ConnectionKind::Tcp, r, w));
                         },
                         Ok(None) => {
                             tcp_err = Some(None);

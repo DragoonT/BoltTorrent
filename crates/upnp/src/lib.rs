@@ -386,7 +386,8 @@ pub async fn discover_once(
     )?;
 
     if let Some(ip) = bind_device.and_then(BindDevice::ipv4) {
-        socket2::SockRef::from(socket.socket()).set_multicast_if_v4(&ip)?;
+        let system = socket.socket().context("no router stands behind a network of our own")?;
+        socket2::SockRef::from(system).set_multicast_if_v4(&ip)?;
     }
 
     let message = make_ssdp_search_request(kind);

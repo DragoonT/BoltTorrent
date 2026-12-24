@@ -191,8 +191,7 @@ impl Accept for TcpListener {
         let (stream, addr) = self.accept().await.context("error accepting TCP")?;
         // As for outgoing connections (see `StreamConnector::connect`).
         let _ = stream.set_nodelay(true);
-        let (read, write) = stream.into_split();
-        Ok((addr, (read, write)))
+        Ok((addr, crate::stream_connect::halves(stream)))
     }
 }
 

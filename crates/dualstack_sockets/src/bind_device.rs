@@ -22,9 +22,11 @@ use crate::Error;
 /// What is the same wherever an adapter is bound by its index and its address.
 mod adapter {
     use super::{os::list_adapters, *};
+    use crate::VirtualNet;
     use std::{
         net::{IpAddr, Ipv4Addr, Ipv6Addr},
         num::NonZeroU32,
+        sync::Arc,
     };
 
     /// What the system reports about one network adapter.
@@ -45,9 +47,8 @@ mod adapter {
         /// Known on Linux only.
         pub internal: bool,
         pub ipv4_metric: u32,
-        /// See `dns()`. On Linux a listing does not know them.
-        #[cfg(any(windows, target_os = "macos"))]
-        pub(super) dns_servers: Vec<SocketAddr>,
+        /// See `dns()`. On Linux a listing does not know them, but of the networks of our own.
+        pub(crate) dns_servers: Vec<SocketAddr>,
         pub index: u32,
         pub up: bool,
         pub ipv4: Vec<Ipv4Addr>,
@@ -57,6 +58,8 @@ mod adapter {
         pub all_addresses: Vec<std::net::IpAddr>,
         /// The IPv6 interface index (the scope id of its link-local addresses).
         pub ipv6_index: u32,
+        /// A network of our own (`VirtualNet`), none of the system's.
+        pub of_ours: bool,
     }
 
     impl AdapterSummary {
@@ -67,21 +70,21 @@ mod adapter {
             #[cfg(any(windows, target_os = "macos"))]
             return Some(self.dns_servers.clone());
             #[cfg(target_os = "linux")]
-            return super::os::dns::about(self).map(|about| about.servers);
+            return if self.of_ours { Some(self.dns_servers.clone()) } else { super::os::dns::about(self).map(|about| about.servers) };
         }
 
         /// The connection of NetworkManager's this adapter belongs to, by the name its user gave it.
         /// The outer None as in `dns`.
         #[cfg(target_os = "linux")]
         pub fn connection(&self) -> Option<Option<String>> {
-            super::os::dns::about(self).map(|about| about.connection)
+            if self.of_ours { Some(None) } else { super::os::dns::about(self).map(|about| about.connection) }
         }
 
         /// A tunnel by the kernel's own word, whatever it is called: a VPN's, and never a card, a
         /// bridge or the network of a container (`veth`).
         #[cfg(target_os = "linux")]
         pub fn is_tunnel(&self) -> bool {
-            super::os::is_tunnel(&self.description)
+            self.of_ours || super::os::is_tunnel(&self.description)
         }
 
         /// Whether `wanted` names this adapter: its name (in any case), or the system's own name
@@ -91,6 +94,10 @@ mod adapter {
             let wanted = wanted.trim();
             if wanted.is_empty() {
                 return false;
+            }
+            // By the name that nobody else can have: a tunnel called "Ethernet" is not the card.
+            if self.of_ours || wanted.starts_with(crate::VIRTUAL) {
+                return self.guid == wanted;
             }
             if cfg!(target_os = "linux") {
                 return self.name == wanted;
@@ -109,6 +116,7 @@ mod adapter {
         system_name: String,
         v4: Option<Ipv4Addr>,
         v6: Option<Ipv6Addr>,
+        net: Option<Arc<dyn VirtualNet>>,
     }
 
     impl BindDevice {
@@ -118,6 +126,9 @@ mod adapter {
         /// that as "the VPN is gone".
         pub fn new_from_name(name: &str) -> crate::Result<Self> {
             let wanted = name.trim();
+            if let Some((index, net)) = crate::virt::find(wanted) {
+                return Self::of_ours(index, net);
+            }
             let adapters = list_adapters()?;
             let a = adapters
                 .iter()
@@ -138,7 +149,29 @@ mod adapter {
                 system_name: a.guid.clone(),
                 v4,
                 v6,
+                net: None,
             })
+        }
+
+        fn of_ours(index: u32, net: Arc<dyn VirtualNet>) -> crate::Result<Self> {
+            let (state, name) = (net.state(), net.name());
+            if !state.up {
+                return Err(Error::AdapterDown(name));
+            }
+            let index = NonZeroU32::new(index).ok_or_else(|| Error::AdapterNotFound(name.clone()))?;
+            Ok(Self { index, name, system_name: net.system_name(), v4: state.ipv4, v6: state.ipv6, net: Some(net) })
+        }
+
+        /// A device for `net` alone, known to nobody by a name and up whatever it says of itself: for its
+        /// own questions whether anything comes through it.
+        pub fn of_net(net: Arc<dyn VirtualNet>) -> Self {
+            let state = net.state();
+            Self { index: NonZeroU32::MIN, name: net.name(), system_name: net.system_name(), v4: state.ipv4, v6: state.ipv6, net: Some(net) }
+        }
+
+        /// The network of our own this device is. None: it is an adapter of the system's.
+        pub fn virtual_net(&self) -> Option<&Arc<dyn VirtualNet>> {
+            self.net.as_ref()
         }
 
         pub fn index(&self) -> NonZeroU32 {
@@ -189,7 +222,13 @@ mod adapter {
         }
 
         /// Pins the socket to the adapter (must be called before bind/connect).
+        ///
+        /// A network of our own has no socket of the system's, and whoever has one in hand is on the way
+        /// past it: refused.
         pub fn bind_sref(&self, sref: &socket2::Socket, is_v6: bool) -> crate::Result<()> {
+            if self.net.is_some() {
+                return Err(Error::BindDeviceInvalid);
+            }
             os::pin(sref, self.index, is_v6).map_err(|e| match e.kind() {
                 std::io::ErrorKind::PermissionDenied if cfg!(target_os = "linux") => Error::AdapterRefused,
                 _ => Error::BindDeviceSetDeviceError(e),
@@ -381,6 +420,7 @@ mod os {
                 ipv6,
                 all_addresses,
                 ipv6_index: a.Ipv6IfIndex,
+                of_ours: false,
             });
             cur = a.Next;
         }
@@ -521,8 +561,15 @@ mod os {
 
 pub use {
     adapter::{AdapterSummary, BindDevice},
-    os::{ipv4_default_gateway, ipv4_default_route, list_adapters},
+    os::{ipv4_default_gateway, ipv4_default_route},
 };
+
+/// Lists the system's network adapters with their addresses, and the networks of our own.
+pub fn list_adapters() -> crate::Result<Vec<AdapterSummary>> {
+    let mut all = os::list_adapters()?;
+    all.extend(crate::virt::summaries());
+    Ok(all)
+}
 
 #[cfg(target_os = "linux")]
 pub use os::route_from;

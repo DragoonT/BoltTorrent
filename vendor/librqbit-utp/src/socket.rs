@@ -777,11 +777,15 @@ impl UtpSocketUdp {
         )
         .map_err(|e| Error::Dualstack(Box::new(e)))?;
 
+        // BoltTorrent: a virtual network has no socket of the system's to set anything on.
+        let Some(system) = sock.socket() else {
+            return Self::new_with_opts(sock, Default::default(), opts);
+        };
         if bind_addr.is_ipv4() {
-            if let Err(e) = sock.socket().set_dontfrag_v4(true) {
+            if let Err(e) = system.set_dontfrag_v4(true) {
                 warn!("error setting IPV4_DONTFRAG: {e:#}");
             }
-        } else if let Err(e) = sock.socket().set_dontfrag_v6(true) {
+        } else if let Err(e) = system.set_dontfrag_v6(true) {
             debug!("error setting IPV6_DONTFRAG: {e:#}");
         }
 
@@ -799,7 +803,7 @@ impl UtpSocketUdp {
                 / 8; // add some heuristic overhead for uTP and ACK packets.
             max_vsocks.get() * rx_bufsize
         };
-        try_set_udp_rcvbuf(sock.socket(), so_recvbuf);
+        try_set_udp_rcvbuf(system, so_recvbuf);
 
         Self::new_with_opts(sock, Default::default(), opts)
     }

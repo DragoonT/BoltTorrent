@@ -333,12 +333,14 @@ pub fn list_adapters() -> crate::Result<Vec<AdapterSummary>> {
             internal,
             guid: system_name,
             ipv4_metric: 0,
+            dns_servers: Vec::new(),
             index: i.index,
             up: i.flags & running == running,
             ipv4,
             ipv6,
             all_addresses,
             ipv6_index: i.index,
+            of_ours: false,
         });
     }
     Ok(out)

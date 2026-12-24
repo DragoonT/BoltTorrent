@@ -12,7 +12,7 @@ use std::{
 };
 
 use anyhow::Context;
-use tokio::net::TcpStream;
+use librqbit_dualstack_sockets::TcpStream;
 use tokio_rustls::{
     TlsConnector,
     client::TlsStream,

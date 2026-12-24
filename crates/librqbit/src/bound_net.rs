@@ -16,7 +16,7 @@ use bytes::Bytes;
 use futures::future::BoxFuture;
 use http_body_util::{BodyExt, Full, Limited};
 use hyper_util::rt::TokioIo;
-use librqbit_dualstack_sockets::{BindDevice, BindOpts, ConnectOpts, UdpSocket, tcp_connect};
+use librqbit_dualstack_sockets::{BindDevice, BindOpts, ConnectOpts, TcpStream, UdpSocket, tcp_connect};
 use tokio::{
     io::{AsyncReadExt, AsyncWriteExt},
     time::timeout,
@@ -116,7 +116,7 @@ impl BoundTrackerNet {
     pub(crate) async fn connect_proxy<'a>(
         &self,
         target: impl tokio_socks::IntoTargetAddr<'a>,
-    ) -> anyhow::Result<tokio::net::TcpStream> {
+    ) -> anyhow::Result<TcpStream> {
         let proxy = self
             .proxy
             .as_ref()
@@ -391,7 +391,7 @@ async fn connect_any(
     device: &BindDevice,
     ips: &[IpAddr],
     port: u16,
-) -> anyhow::Result<tokio::net::TcpStream> {
+) -> anyhow::Result<TcpStream> {
     let mut last_err = None;
     for ip in ips {
         let addr = SocketAddr::new(*ip, port);
@@ -538,6 +538,10 @@ async fn query(
     let id: u16 = rand::random();
     let q = build_query(id, host, qtype)?;
     let server = target.ip();
+    // A proxy for connections only: names are asked over one of those.
+    if device.virtual_net().is_some_and(|net| !net.state().udp) {
+        return query_tcp(device, target, &q, id).await;
+    }
 
     let local: SocketAddr = if target.is_ipv4() {
         (Ipv4Addr::UNSPECIFIED, 0).into()

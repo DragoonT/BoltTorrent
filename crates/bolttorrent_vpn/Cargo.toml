@@ -1,0 +1,27 @@
+[package]
+name = "bolttorrent-vpn"
+version = "0.1.0"
+edition = "2024"
+license = "GPL-3.0-or-later"
+publish = false
+description = "Ways out of its own for BoltTorrent: a WireGuard tunnel inside the program, a SOCKS5 proxy"
+
+[dependencies]
+anyhow.workspace = true
+base64.workspace = true
+blake2 = "0.10"
+boringtun = { version = "0.7.1", default-features = false }
+futures.workspace = true
+librqbit-dualstack-sockets.workspace = true
+parking_lot.workspace = true
+rand.workspace = true
+smoltcp = { version = "0.14", default-features = false, features = [
+    "std", "medium-ip", "proto-ipv4", "proto-ipv6", "socket-tcp", "socket-tcp-cubic", "async",
+    "assembler-max-segment-count-32", "iface-max-addr-count-8",
+] }
+socket2 = { version = "0.6", features = ["all"] }
+tokio = { workspace = true, features = ["net", "rt", "time", "sync", "io-util", "macros"] }
+tracing.workspace = true
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["rt-multi-thread", "test-util"] }
