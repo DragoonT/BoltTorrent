@@ -393,7 +393,7 @@ msgstr "min do końca"
 #: crates/bolttorrent_desktop/src/views/tablo/glance.rs
 #: crates/bolttorrent_services/src/webui/assets/words.json
 msgid "h left"
-msgstr "godz. do końca"
+msgstr "h do końca"
 
 #. Russian: дн осталось
 #: crates/bolttorrent_desktop/src/views/tablo/glance.rs
@@ -33302,7 +33302,7 @@ msgstr "Kategorie i etykiety"
 #: crates/bolttorrent_services/src/webui/assets/words.json
 #, python-brace-format
 msgid "{d}d {h}h"
-msgstr "{d} d {h} godz."
+msgstr "{d} d {h} h"
 
 #. Russian: DHT для загрузок
 #: crates/bolttorrent_services/src/webui/assets/words.json
@@ -33446,7 +33446,7 @@ msgstr "wysoki"
 #: crates/bolttorrent_services/src/webui/assets/words.json
 #, python-brace-format
 msgid "{h}h {m}m"
-msgstr "{h} godz. {m} min"
+msgstr "{h} h {m} min"
 
 #. Russian: в {folder}
 #: crates/bolttorrent_services/src/webui/assets/words.json
