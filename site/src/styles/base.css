@@ -140,7 +140,7 @@ code { font: 400 .92em/1.45 ui-monospace, "Cascadia Mono", Consolas, Menlo, mono
 .tools .count { position: absolute; right: -.1rem; top: -.1rem; min-width: 1.15rem; height: 1.15rem; padding: 0 .3rem; border-radius: var(--rr); background: var(--solid); color: var(--on-solid); font-size: .75rem; line-height: 1.15rem; font-weight: 600; text-align: center; }
 .head-get { display: flex; align-items: center; gap: .625rem; height: 2.5rem; padding: 0 1.125rem .1rem; border-radius: var(--rr); background: var(--solid); color: var(--on-solid); font-weight: 500; text-decoration: none; white-space: nowrap; transition: background-color .14s, color .14s, scale .12s ease-out; }
 .head-get small { font-size: 1em; font-weight: 400; color: var(--on-solid-2); }
-.head-get:hover, .head-get:hover small, .head-get[aria-current], .head-get[aria-current] small { background: var(--lemon); color: var(--on-lemon); }
+.head-get:hover, .head-get[aria-current] { background: var(--lemon); } .head-get:hover, .head-get:hover small, .head-get[aria-current], .head-get[aria-current] small { color: var(--on-lemon); }
 .head-get:active { scale: .975; }
 .head-get:focus-visible { border-radius: var(--rr); }
 
