@@ -238,6 +238,8 @@ Almost everything is set in the window (**Ctrl+,**). The few things that need a 
 [data folder](#where-your-list-and-settings-are). It is written at the first start, with comments:
 
 ```toml
+# vpn = "wg0.conf"         # all torrents through this WireGuard or AmneziaWG file, from the first moment
+
 # Air, seeding through a VPN: everything here goes through the adapter
 interface = "TorrentVPN"   # the adapter's name, until you pick one in Settings → Network
 listen_port = 0            # Air's incoming port on the adapter's address; 0 picks a free one

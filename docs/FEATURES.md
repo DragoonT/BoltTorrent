@@ -41,7 +41,7 @@ torrent's name and size, the download folder, one line with the other options, a
 - `.torrent` files and magnet links open in BoltTorrent, if you want
 - Magnet links with `so=`, `ws=` and `x.pe=`; BitTorrent v2 and hybrid torrents (BEP 52)
 
-With [seeding through a VPN](VPN.md) on, the window first asks what to do: download, or seed your own files through the
+With [seeding through a VPN](VPN.md#seeding-only-through-a-vpn) on, the window first asks what to do: download, or seed your own files through the
 VPN. A `.torrent` dropped on the left half of the window is for the first, on the right half for the second.
 
 ## Downloading ordinary files
@@ -100,7 +100,7 @@ A link to a file that is not a torrent (`.zip`, `.mp4`, an installer) downloads 
 - **Read cache** (Settings → Advanced), for seeding from a hard disk to many peers. Off by default: an SSD needs none
 - Copies that grow: from its first copies to thousands, a torrent goes from Sprout to Tree, Grove, Forest and Taiga. Its
   details say what comes next and roughly when
-- Your own files, only through the VPN: [Seeding through a VPN](VPN.md)
+- Your own files, only through the VPN: [Seeding only through a VPN](VPN.md#seeding-only-through-a-vpn)
 
 ## Sharing your own files
 
@@ -285,11 +285,23 @@ All of it, step by step: [Web UI and API](WEB-API.md).
 - Runs without a window on a computer that stays on, and is managed from a browser: `bolttorrent-server` on Linux,
   `--server` in the app on every system
 - An image for Docker, `ghcr.io/piwqust/bolttorrent`, for x86-64 and 64-bit ARM: runs as an ordinary user, with nothing but its two
-  folders to write to. There is an example that puts all of it behind a VPN
+  folders to write to. A WireGuard file is all it needs to send every torrent through your VPN
 - Prints a password for the first sign-in, or takes yours from a file. Answers its own computer only until you open it to the network
 - On Linux it needs no desktop and no other packages, and comes with a service file for systemd
 
 All of it, step by step: [BoltTorrent on a home server](SERVER.md).
+
+## VPN
+
+- **Settings → VPN** finds the VPN you have by itself, whatever its protocol: by its adapter, or by the proxy that Hiddify, v2rayN,
+  Throne, Clash and others open. One press, and your torrents go through it
+- Connects WireGuard and AmneziaWG files by itself: no other program, no driver, no administrator, and the rest of your computer stays outside
+- Shows the address other people see
+- When the VPN is gone, the torrents wait and go on by themselves when it is back. Nothing goes around it
+- Asks the VPN for a port and listens there, where the VPN gives one (Proton)
+- All torrents, or only what you seed in Air
+
+All of it: [VPN](VPN.md).
 
 ## Network
 
@@ -309,7 +321,8 @@ All of it, step by step: [BoltTorrent on a home server](SERVER.md).
 
 - Private torrents get no DHT and no peer exchange. Personal tracker keys never show in the window or the log
 - A SOCKS5 proxy: with it set, no torrent traffic of the regular network goes around it. The system proxy of `HTTP_PROXY`
-  and `HTTPS_PROXY` is used only if you turn it on. Seeding through the VPN never uses either
+  and `HTTPS_PROXY` is used only if you turn it on. Seeding through the VPN never uses either. A proxy chosen in **Settings → VPN**
+  also carries DHT and uTP, if it can
 - An IP blocklist from a URL or a file (P2P or eMule format); bans of a peer, an address, a subnet or a range
 - Anonymous mode
 - Lock the window with a password. Only its hash is kept
@@ -324,6 +337,7 @@ Besides the peers and trackers of your torrents:
 | --- | --- | --- |
 | GitHub | Twice a day it asks whether a new version is out. GitHub sees your address and the version you run | Settings → General → Updates → **Don't check** |
 | DHT, your router, your local network | While it runs, to find peers and to open the port | Settings → Network |
+| DNS servers of Cloudflare, Google and OpenDNS | While **Settings → VPN** is open or your torrents go through a VPN, to tell whether anything comes through it and what address others see. They learn that address and nothing about your torrents | Nothing is asked unless you open that page or use a VPN |
 | RSS feeds | Those you added | Off until you add one |
 | Search | When you search: the sources that are on in **Where to search…**. With no source of your own that is the Internet Archive | **Where to search…** |
 | A list of trackers by URL, a blocklist by URL | Every 6 hours; once a day | Off until you give an address |
@@ -446,7 +460,6 @@ the key of every command.
 - Or a Mac with macOS 13 or later, Apple silicon or Intel
 - Or Linux with glibc 2.28 or later (Ubuntu 20.04, Debian 12, RHEL 8, Fedora, Arch and newer), x86-64 or 64-bit ARM, Wayland or
   X11, and a driver for Vulkan or OpenGL
-- For seeding through a VPN: any network adapter with an address, for example a WireGuard or OpenVPN one
 - Optional: Python 3.9 or later for search plugins; an I2P router (i2pd or Java I2P) for I2P
 
 ## What is left out

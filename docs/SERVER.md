@@ -64,11 +64,23 @@ Save it as `Dockerfile` beside `compose.yaml` and write `build: .` there instead
 
 ## All of it behind a VPN
 
-[compose.vpn.yaml](../docker/compose.vpn.yaml) puts BoltTorrent into the network of [gluetun](https://github.com/qdm12/gluetun), a container
+**With a WireGuard or AmneziaWG file** BoltTorrent connects by itself. No second container, no `NET_ADMIN` and no `/dev/net/tun` are needed.
+Put the `.conf` file of your VPN into the `config` folder, for example as `vpn.conf`, and add to `environment` in `compose.yaml`:
+
+```yaml
+      BOLTTORRENT_VPN: /config/vpn.conf
+```
+
+The log then says `VPN: the torrents go through vpn` and the address others see. While the VPN is down, or if the file is missing or
+wrong, the torrents wait and nothing goes around it. The Web UI stays where it was. If the VPN opens a port when it is asked, as Proton does, BoltTorrent
+takes it by itself; one that you got in your account goes into `BOLTTORRENT_PEER_PORT`. The file holds your key: `chmod 600`, and it has to belong to
+the user the container runs as. Without Docker it is `--vpn <file>`. [More about it](VPN.md).
+
+**With another protocol**, or to keep every program behind one VPN: [compose.vpn.yaml](../docker/compose.vpn.yaml) puts BoltTorrent into the network of [gluetun](https://github.com/qdm12/gluetun), a container
 that is a VPN client. BoltTorrent then has no other way out: when the VPN drops, gluetun lets nothing through, and the torrents wait. The Web
 UI's port is published by gluetun.
 
-Two things to know:
+Two things to know about gluetun:
 
 - If gluetun is started again without Compose, BoltTorrent has lost its network. `docker compose -f compose.vpn.yaml restart bolttorrent` helps
 - Peers can connect to you only if your VPN forwards a port. Give its number to both: `FIREWALL_VPN_INPUT_PORTS` and

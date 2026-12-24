@@ -105,7 +105,8 @@ They are made from the demo engine by scripts in `tools`, off screen, never by h
 | `languages`, `crates/bolttorrent_lang`, `crates/bolttorrent_words` | The translations, how the program reads them, and the tool that gathers the texts for translators ([how to translate](../languages/README.md)) |
 | `crates/bolttorrent` | The first, older window (`bolttorrent-classic.exe`) |
 | `crates/librqbit` and its neighbours | rqbit 9.1.0 with BoltTorrent's changes (listed in [NOTICE](../NOTICE)) |
-| `crates/dualstack_sockets` | Binding sockets to one adapter, on Windows and on macOS |
+| `crates/dualstack_sockets` | Binding sockets to one adapter, on Windows, macOS and Linux, or to a network of BoltTorrent's own that stands in an adapter's place |
+| `crates/bolttorrent_vpn` | Those networks: a WireGuard or AmneziaWG tunnel inside the program, a SOCKS5 proxy. `tools/vpn/check.sh` tries it against wireguard-go and amneziawg-go |
 | `crates/i2p_sam` | The SAM v3 client for I2P |
 | `crates/upnp` | UPnP and NAT-PMP port forwarding (the regular network only) |
 | `vendor` | Libraries with changes of our own |

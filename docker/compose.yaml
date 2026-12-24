@@ -23,6 +23,8 @@ services:
       BOLTTORRENT_UMASK: "022"
       # With many torrents it takes longer to tell every tracker goodbye: these seconds, and below a few more.
       # BOLTTORRENT_STOP_TIMEOUT: "50"
+      # All torrents through your VPN: its WireGuard or AmneziaWG file, put into the config folder. Nothing goes around it.
+      # BOLTTORRENT_VPN: /config/vpn.conf
       # A password from the start instead of the one in the log: one line in a file, at least 6 characters.
       # BOLTTORRENT_WEBUI_PASSWORD_FILE: /run/secrets/webui_password
     # secrets:

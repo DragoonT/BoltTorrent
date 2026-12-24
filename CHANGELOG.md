@@ -9,6 +9,27 @@ commit that makes the change; tools/release.ps1 gives it the version and the dat
 its cover and a link to its story (docs/releases), then the items under "###" headings. bolttorrent-sign puts the
 items into the signed update file. -->
 
+## Next
+
+### Your VPN
+
+- Settings have a page **VPN**. It finds the VPN on your computer by itself, whatever its protocol: by its network adapter, or by the
+  proxy that Hiddify, v2rayN, Throne, NekoBox, Clash, Happ and others open. Press “Use”, and your torrents go through it.
+- BoltTorrent connects WireGuard and AmneziaWG files by itself. Add the `.conf` file from your account at Proton, Mullvad,
+  Surfshark, AirVPN and others, or drop it on the window. No other program, no driver and no administrator is needed, and the rest of your
+  computer stays outside the VPN.
+- The page shows the way your torrents take, the address other people see and how fast the VPN answers.
+- When the VPN is gone, the torrents wait and go on by themselves when it is back. Nothing goes around it. The title, the list of
+  what to mend, each torrent and a notification name the VPN they wait for.
+- A VPN that gives a port when it is asked, as Proton does, is asked for it, and BoltTorrent listens there.
+- DHT and uTP work through a proxy chosen on this page, if the proxy carries UDP.
+- Your seeds in Air can go through a file or a proxy too, and Air and the downloads can share one VPN.
+
+### On a home server
+
+- A server needs no second container for a VPN any more: put the WireGuard or AmneziaWG file into the `config` folder and set
+  `BOLTTORRENT_VPN`. Every torrent goes through it from the first moment, and waits while it is down.
+
 ## 2.8.1 — 2026-12-24
 
 ![BoltTorrent 2.8.1: right where it left off](docs/media/releases/2.8.1/cover.png)

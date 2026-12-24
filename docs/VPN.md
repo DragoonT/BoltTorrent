@@ -1,15 +1,101 @@
-# Seeding through a VPN
+# VPN
 
 [Back to the README](../README.md)
 
-An extra for people who publish torrents of their own and want them to go out only through a VPN. It is a separate
+BoltTorrent needs no VPN. If you have one, **Settings → VPN** lets your torrents through it with one press, and they wait whenever it
+is gone. Which protocol it speaks does not matter.
+
+[Your torrents through your VPN](#your-torrents-through-your-vpn) · [What it finds](#what-it-finds) ·
+[A WireGuard or AmneziaWG file](#a-wireguard-or-amneziawg-file) · [Another proxy](#another-proxy) ·
+[When it is gone](#when-it-is-gone) · [The port for incoming peers](#the-port-for-incoming-peers) ·
+[What goes through it](#what-goes-through-it) · [On a server](#on-a-server)
+
+And for people who publish torrents of their own, [seeding only through a VPN](#seeding-only-through-a-vpn), beside downloads that go as usual.
+
+## Your torrents through your VPN
+
+1. Turn your VPN on, as you always do.
+2. Open **Settings → VPN**. It is in the list. Press **Use**.
+
+BoltTorrent first looks whether anything comes through it. If nothing does, it says so and changes nothing. Once it is used, the top of the
+page shows the way your torrents take and the address other people see. **Turn off** puts back what was chosen before.
+
+If everything on your computer goes through the VPN anyway, your torrents do too, and the page says that. Pressing **Use** still
+changes something: without it they go straight as soon as the VPN drops, with it they wait.
+
+## What it finds
+
+| Your VPN | How it is found |
+| --- | --- |
+| A program that makes a network adapter: Proton VPN, NordVPN, Mullvad, Surfshark, Windscribe, WireGuard, OpenVPN, AmneziaVPN and most others | By the adapter, while the VPN is on |
+| A program for VLESS, VMess, Trojan, Hysteria, Shadowsocks and the like: Hiddify, v2rayN, Throne, NekoBox, Clash, Happ, sing-box, Cloudflare WARP | By the SOCKS5 proxy it opens on this computer. It need not be in its VPN (TUN) mode |
+| A `.conf` file of WireGuard or AmneziaWG | You add it, and no program is needed |
+
+BoltTorrent itself speaks WireGuard, AmneziaWG and SOCKS5. The other protocols stay with the programs made for them, which keep up when
+they change. A key such as `vless://…` goes into such a program, not here.
+
+Networks that join your own computers, such as Tailscale, ZeroTier, Radmin and Hamachi, are not in the list: they lead to no internet.
+To go through one all the same, pick its adapter in **Settings → Network**.
+
+## A WireGuard or AmneziaWG file
+
+Proton, Mullvad, Surfshark, AirVPN, IVPN and others let you download one in your account, and so does a server of your own. Press **Choose
+file…**, or drop the file on the window.
+
+The tunnel is inside BoltTorrent. It makes no adapter, needs no driver and no administrator, and nothing else on the computer
+goes through it: your browser stays where it was. The key is kept encrypted for your user, and the file itself is not needed any more.
+
+AmneziaWG 1 and 2 work. For AmneziaWG 3 turn the VPN on in the Amnezia app and choose its adapter. Of a file with several servers the first
+one is used. Most providers allow a file on one computer at a time: do not use the same one in two programs at once.
+
+## Another proxy
+
+If your program was not found, type the address and the port of its SOCKS5 proxy, for example `127.0.0.1:1080`. With a name and a password:
+`name:password@host:1080`. An HTTP proxy will not do. Many programs open both kinds, each on a port of its own.
+
+Peers cannot connect to you through a proxy. Downloading works all the same, seeding reaches fewer people. DHT and uTP work if the
+proxy carries UDP; the page says when it does not.
+
+## When it is gone
+
+There is no switch for this, it is always on. Everything your torrents send belongs to the VPN: the adapter, the tunnel or the proxy. When
+it is gone they have no other way out. The window names the VPN they wait for, in the title and beside each torrent, a notification tells you when the
+window is hidden, and they go on by themselves when it is back.
+
+## The port for incoming peers
+
+- **Proton VPN** opens a port when it is asked. With a file (made with **NAT-PMP** on) BoltTorrent asks by itself, listens there and
+  follows when the port changes
+- **AirVPN and others** give you one in your account. Enter it in **Settings → Network → Port for incoming peers**
+- Without one, peers cannot connect to you. You still reach those whose own port is open
+
+## What goes through it
+
+| Through the VPN | As usual |
+| --- | --- |
+| Downloads and seeds: peers, trackers and their names, DHT, uTP, magnet links, files from links | Updates of BoltTorrent, RSS, search, e-mail |
+| What you seed in [Air](#seeding-only-through-a-vpn), if that is on | The Web UI and the local API |
+
+Web seeds are off meanwhile. So are UPnP, NAT-PMP with your router and local peer discovery, where BoltTorrent itself makes the connection: there is
+no router and no neighbour at the other end. **Only my seeds** sends through the VPN what you seed in Air and nothing else.
+
+## On a server
+
+`--vpn /path/to/wg0.conf`, the variable `BOLTTORRENT_VPN` or `vpn = "wg0.conf"` in the
+[configuration file](INSTALL.md#the-configuration-file). It holds from before the first connection. [With Docker](SERVER.md#all-of-it-behind-a-vpn)
+no second container is needed.
+
+---
+
+# Seeding only through a VPN
+
+An extra for people who publish torrents of their own and want them to go out only through a VPN, while downloads go as usual. It is a separate
 network, **Air** for short. It is off, and out of sight, until you turn it on.
 
 [Do I need it?](#do-i-need-it) · [Switch it on](#switch-it-on) · [Two networks](#two-networks) ·
 [When the VPN drops](#when-the-vpn-drops) · [Which VPNs work](#which-vpns-work) · [On Linux](#on-linux) ·
 [Can peers reach you](#can-peers-reach-you) · [A release on a private tracker](#a-release-on-a-private-tracker) ·
-[What is guaranteed](#what-is-guaranteed) · [What it does not do](#what-it-does-not-do) ·
-[Downloads through a VPN](#downloads-through-a-vpn)
+[What is guaranteed](#what-is-guaranteed) · [What it does not do](#what-it-does-not-do)
 
 ## Do I need it?
 
@@ -22,10 +108,11 @@ peers, DNS, DHT and uTP all leave from the adapter's own address with `IP_UNICAS
 
 ## Switch it on
 
-1. Turn your VPN on.
-2. In **Settings → Network**, at the end of the page, switch on **Seed through a VPN**.
-3. Pick the VPN's adapter in the list under the switch. No restart is needed. If the one you pick does not look like a VPN,
-   the page says so: peers and trackers would see your ordinary address.
+In **Settings → VPN** press **Use** beside your VPN and choose **Only my seeds**. A program's adapter, a file and a proxy will all do.
+
+Or pick an adapter by its name: in **Settings → Network**, at the end of the page, switch on **Seed through a VPN** and take it from the
+list under the switch. No restart is needed. If the one you pick does not look like a VPN, the page says so: peers and trackers would
+see your ordinary address.
 
 From then on the add dialog asks whether a torrent is for downloading or for seeding your files through the VPN. For
 seeding it asks for the folder with your files and shows at once whether every file is there and has the right size. The
@@ -64,7 +151,8 @@ Any adapter that has an address and that Windows lists in Network Connections: W
 Tailscale and other VPN or tunnel adapters. On a Mac those are the `utun` interfaces the VPN app makes. On Linux it is
 any interface that is up and has an address.
 
-BoltTorrent does not set up the VPN. It only refuses to seed through anything else.
+Also a [WireGuard or AmneziaWG file](#a-wireguard-or-amneziawg-file) that BoltTorrent connects by itself, and a
+[proxy](#another-proxy). What this part says of adapters is about the first kind.
 
 ## On Linux
 
@@ -171,13 +259,5 @@ A way around any of this is a security problem: [SECURITY.md](../SECURITY.md) sa
 ## What it does not do
 
 - It does not hide what you share: peers and trackers see the address of your VPN
-- It does not open a port at your VPN
+- It does not open a port at your VPN, unless the VPN gives one [when it is asked](#the-port-for-incoming-peers)
 - It does not cover the rest of the program: downloads, updates, RSS, search and e-mail use your regular connection
-
-## Downloads through a VPN
-
-That is another setting, and it does not need Air. In **Settings → Network → Network adapter** pick the VPN's adapter:
-downloads then go through it only, and stop while it is gone. **Follow Windows** (on a
-Mac, **Follow macOS**) puts back the usual way.
-
-Downloads and Air cannot share one adapter.

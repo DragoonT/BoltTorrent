@@ -127,7 +127,7 @@ No. The engine is a fork of [rqbit](https://github.com/ikatson/rqbit), written i
 </div></details>
 <details name="faq"><summary>{{row q2 | Do I need a VPN? No}}</summary><div align="left">
 
-No. BoltTorrent downloads and seeds on your regular connection, like any torrent client. [Seeding through a VPN](#seeding-only-through-a-vpn) stays off until you turn it on.
+No. BoltTorrent downloads and seeds on your regular connection, like any torrent client. If you have a VPN, **Settings → VPN** finds it, and one press sends your torrents [through it](docs/VPN.md).
 
 </div></details>
 <details name="faq"><summary>{{row q3 | Does it collect any data? No}}</summary><div align="left">
