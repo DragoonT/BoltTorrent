@@ -378,8 +378,18 @@ impl World {
     }
 
     pub(in crate::engine) async fn delete(&self, rels: &[&str]) -> anyhow::Result<DeletedFiles> {
-        let files = rels.iter().map(|rel| self.index(rel)).collect();
-        self.engine().delete_files(&self.hash, files, false).await
+        let files: Vec<usize> = rels.iter().map(|rel| self.index(rel)).collect();
+        let end = std::time::Instant::now() + Duration::from_secs(20);
+        loop {
+            match self.engine().delete_files(&self.hash, files.clone(), false).await {
+                // The step before has it opened again, and that takes a few reads.
+                Err(e) if format!("{e:#}").contains("are being checked") && std::time::Instant::now() < end => {
+                    self.tick().await;
+                    tokio::time::sleep(Duration::from_millis(10)).await;
+                }
+                said => return said,
+            }
+        }
     }
 
     pub(in crate::engine) async fn refused(&self, rels: &[&str]) -> String {

@@ -697,9 +697,9 @@ async fn a_seeding_torrent_calls_back_a_peer_that_is_named_again() {
     .await
     .expect("never called back");
 
-    // Now it has everything: there is nothing to give it.
-    p.offer_all(4).await;
+    // Now it has everything: there is nothing to give it. The seed hangs up at once, so nothing can be said after that.
     p.send(Message::NotInterested).await;
+    p.send(Message::Bitfield(ByteBuf(&[0xf0]))).await;
     while p.next(Duration::from_secs(8)).await.is_ok() {}
     wait_for("the seed is let go", Duration::from_secs(5), idle).await;
     tokio::time::sleep(Duration::from_secs(3)).await;

@@ -46,6 +46,8 @@ impl FakePeer {
         let block = Request { index: 0, begin: 0, length: PIECE as u32 };
         self.send(Message::Request(block)).await;
         while !matches!(self.next(WITHIN).await.unwrap(), Message::Piece(_)) {}
+        // The other side counts what it gave a moment after it is sent, and a hangup before that would leave it uncounted.
+        tokio::time::sleep(Duration::from_millis(100)).await;
     }
 
     /// Says on which port it takes connections.

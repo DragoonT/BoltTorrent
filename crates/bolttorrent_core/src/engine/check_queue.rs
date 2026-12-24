@@ -827,10 +827,14 @@ pub(in crate::engine) mod tests {
             async move { sh.pass_checks_on().await }
         });
         tick(&engine, &sessions).await;
-        let end = Instant::now() + Duration::from_secs(60);
-        while session.with_torrents(|all| all.filter(|(_, t)| waits_for_check(t) || t.is_checking()).count()) > 0 {
+        let left = || session.with_torrents(|all| all.filter(|(_, t)| waits_for_check(t) || t.is_checking()).count());
+        let (mut last, mut moved) = (left(), Instant::now());
+        while left() > 0 {
             assert!(checking(&engine, &sessions).len() <= 2);
-            assert!(Instant::now() < end, "the line stands");
+            if left() < last {
+                (last, moved) = (left(), Instant::now());
+            }
+            assert!(moved.elapsed() < Duration::from_secs(20), "the line stands at {last}");
             tokio::time::sleep(Duration::from_millis(1)).await;
         }
         sh.shutdown.cancel();

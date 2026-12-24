@@ -270,14 +270,14 @@ mod tests {
         let mut told: HashMap<(String, Url), u64> = HashMap::new();
         for s in secs {
             let now = t0 + Duration::from_secs(s);
-            for w in list.iter_mut() {
-                for (t, age) in &mut w.trackers {
-                    if let Some(at) = told.get(&(w.hash.clone(), t.clone())) {
-                        *age = Some(Duration::from_secs(s - at));
+            if plan.wants_list(now) {
+                for w in list.iter_mut() {
+                    for (t, age) in &mut w.trackers {
+                        if let Some(at) = told.get(&(w.hash.clone(), t.clone())) {
+                            *age = Some(Duration::from_secs(s - at));
+                        }
                     }
                 }
-            }
-            if plan.wants_list(now) {
                 plan.list(list, now);
             }
             while let Some(r) = plan.next(now) {

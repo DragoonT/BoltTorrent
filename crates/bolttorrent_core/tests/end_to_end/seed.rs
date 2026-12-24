@@ -871,7 +871,9 @@ async fn reserved_port_falls_back_to_a_random_one() {
         let mut it = l.split_whitespace();
         let a: u16 = it.next()?.parse().ok()?;
         let b: u16 = it.next()?.parse().ok()?;
-        (a >= 49152 && b >= a).then_some(a)
+        // A range somebody set aside by hand (marked with *) stands there too, and binding in it works.
+        let refused = |e: std::io::Error| e.kind() == std::io::ErrorKind::PermissionDenied;
+        (a >= 49152 && b >= a && std::net::TcpListener::bind(("127.0.0.1", a)).is_err_and(refused)).then_some(a)
     });
     let Some(port) = reserved else {
         eprintln!("no reserved port range on this machine: nothing to test");

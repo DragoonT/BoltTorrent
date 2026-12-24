@@ -30,8 +30,15 @@ impl World {
         store.save().unwrap();
     }
 
-    /// The look at the names a tick takes.
+    /// The look at the names a tick takes. It passes over a download that is still being opened.
     async fn names(&self) {
+        for _ in 0..1000 {
+            let handle = torrent_handle(self.session.as_ref(), &self.hash);
+            if !handle.is_some_and(|h| matches!(h.stats().state, TorrentStatsState::Initializing { .. })) {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
         let sh = self.sh();
         let _guard = sh.op_lock.lock().await;
         sh.sync_disk_names(self.session.as_ref());
