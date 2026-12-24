@@ -181,6 +181,8 @@ pub enum BackupService {
     Mail,
     SearchSites,
     RemoteServers,
+    /// The VPNs kept on the VPN page.
+    Vpns,
 }
 
 /// A setting that would be another one. `key` is its place in the copy: `net.anonymous`,
@@ -216,6 +218,8 @@ pub struct BackupLook {
     pub tags_new: Vec<String>,
     pub rss: RssCarried,
     pub remotes: RemotesCarried,
+    /// VPNs that are not here yet, by name. None of them is turned on.
+    pub vpns_new: Vec<String>,
     pub torrents_new: usize,
     pub torrents_here: usize,
     pub notes: Vec<(BackupPart, BackupNote)>,
@@ -277,6 +281,9 @@ struct Secrets {
     /// The passwords and API keys of the remote servers.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     remotes: Vec<CarriedSecret>,
+    /// The WireGuard files and the passwords of the proxies kept on the VPN page.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    vpns: crate::vpn::VpnKeys,
 }
 
 /// The part `secrets`: as text for another computer, or encrypted for this user of this one
@@ -399,6 +406,10 @@ fn take_out_secrets(state: &AppState, parts: &mut BTreeMap<&'static str, Value>)
             one["api_key"] = "".into();
         }
     }
+    if parts.contains_key("vpns") {
+        // The part itself has none (`CarriedVpn`).
+        out.vpns = state.vpns.keys_out();
+    }
     if parts.contains_key("remotes") {
         // The part itself has none (`CarriedServer`).
         out.remotes = state.remote.secrets_out();
@@ -475,6 +486,10 @@ fn make(state: &AppState, take: &BackupParts, with: With) -> anyhow::Result<(Str
         parts.insert("window", Value::Object(look));
         parts.insert("alerts", serde_json::to_value(state.alerts.get())?);
         parts.insert("indexers", serde_json::to_value(state.indexers.list())?);
+        let vpns = state.vpns.carry_out();
+        if !vpns.is_empty() {
+            parts.insert("vpns", serde_json::to_value(vpns)?);
+        }
     }
     if take.contains(&BackupPart::Categories) {
         parts.insert("categories", serde_json::to_value(&engine.categories)?);
@@ -793,6 +808,9 @@ async fn apply(services: &Services, p: Plan, done: &mut BackupDone) {
         && told.of(BackupPart::Rss, state.rss.carry_in(rss)).is_some()
     {
         let _ = state.events.send(ServiceEvent::RssChanged);
+    }
+    if let Some((vpns, keys)) = p.vpns {
+        told.of(BackupPart::Settings, state.vpns.carry_in(&vpns, &keys));
     }
     if let Some((servers, secrets)) = p.remotes {
         let carried = state.remote.carry_in(&servers, &secrets);

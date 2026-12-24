@@ -1,4 +1,4 @@
-use std::{sync::Arc, time::Duration};
+use std::{collections::HashSet, sync::Arc, time::Duration};
 
 use bolttorrent_core::{
     AddOptions, AddRequest, Category, Config, Engine, Kind, PauseReason, ShareAction, Source,
@@ -285,6 +285,45 @@ async fn settings_come_over_whole_and_without_passwords() {
     let nas = &here.state().remote.servers()[0];
     assert_eq!((nas.url.as_str(), nas.has_secret), ("https://nas.local:8080/", false));
     assert_eq!(here.state().remote.last(), None, "no server is connected to by itself");
+}
+
+/// The VPNs kept come over with their keys, only where passwords do, and none of them is turned on.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn vpns_come_over_with_their_keys() {
+    use bolttorrent_vpn::testing;
+    let there = Profile::new();
+    let text = testing::file(([203, 0, 113, 5], 51820).into());
+    let key = text.lines().find_map(|l| l.strip_prefix("PrivateKey = ")).unwrap();
+    let ((shut, _a), (open, _b)) = tokio::join!(testing::proxy(true, false), testing::proxy(false, true));
+    let vpns = &there.state().vpns;
+    vpns.add_text("nl-ams", &text).unwrap();
+    vpns.add_proxy(&format!("me:word@{shut}")).await.unwrap();
+    vpns.add_proxy(&open.to_string()).await.unwrap();
+
+    let without = there.export(settings_parts(), false).await;
+    let said = std::fs::read_to_string(&without).unwrap();
+    assert!(said.contains("nl-ams") && !said.contains(key) && !said.contains("\"word"));
+    let here = Profile::new();
+    let look = here.look(&without, Vec::new()).await.unwrap();
+    assert_eq!(look.vpns_new, [open.to_string()], "one without a password needs none");
+    let needed = |look: &BackupLook, in_file| {
+        look.notes.iter().any(|(_, n)| *n == BackupNote::PasswordNeeded { of: BackupService::Vpns, in_file })
+    };
+    assert!(needed(&look, false), "{:?}", look.notes);
+
+    let file = there.export(settings_parts(), true).await;
+    assert!(needed(&here.look(&file, Vec::new()).await.unwrap(), true));
+    let done = here.import(&file, with_secrets()).await.unwrap();
+    assert_eq!(done.problems, []);
+    let names = |p: &Profile| p.services.vpns().ways.into_iter().filter(|w| w.kept).map(|w| (w.name, w.place)).collect::<HashSet<_>>();
+    assert_eq!((names(&here).len(), names(&here)), (3, names(&there)));
+    assert!(!here.services.vpns().ways.iter().any(|w| w.kept && w.used()));
+    assert!(here.state().vpns.keys_out().values().any(|k| k.contains(key)));
+    // The same copy once more brings nothing.
+    let look = here.look(&file, Vec::new()).await.unwrap();
+    assert!(look.vpns_new.is_empty() && !needed(&look, true), "{:?}", look.notes);
+    here.import(&file, with_secrets()).await.unwrap();
+    assert_eq!(names(&here).len(), 3);
 }
 
 /// Where downloads went through a chosen adapter alone, a computer without one is told before

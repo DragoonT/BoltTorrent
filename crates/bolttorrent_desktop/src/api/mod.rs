@@ -295,6 +295,10 @@ pub trait Backend: Send + Sync + 'static {
     fn use_vpn(&self, way: String, scope: VpnScope) -> Call<()>;
     /// Back to what was chosen before.
     fn leave_vpn(&self) -> Call<()>;
+    /// Takes back the last of `use_vpn`, `leave_vpn` and `remove_vpn`.
+    fn undo_vpn(&self) -> Call<()>;
+    /// A `use_vpn` that waits for an answer waits no longer: it fails, and nothing has changed.
+    fn give_up_vpn(&self) -> Call<()>;
     fn rename_vpn(&self, way: String, name: String) -> Call<()>;
     fn remove_vpn(&self, way: String) -> Call<()>;
     fn unban_peer(&self, ip: &str) -> Call<()>;

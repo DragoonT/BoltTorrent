@@ -94,6 +94,7 @@ pub async fn call(ctx: &mut Ctx<'_>, name: &str) -> ApiResult {
                 .map_err(|e| super::api::conflict(format!("{e:#}")))?;
             Ok(Reply::ok())
         }
+        name if name.starts_with("vpn") => super::api_vpn::call(ctx, name).await,
         _ => Err(not_found("Endpoint does not exist")),
     }
 }

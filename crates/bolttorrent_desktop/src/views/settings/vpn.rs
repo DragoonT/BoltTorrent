@@ -3,10 +3,15 @@
 //! every VPN there is: of this computer's programs and those kept here (`bolttorrent_services::vpn`).
 //! One press turns one on, and only once it answers.
 //!
+//! What the block on top says is known, never supposed: that others don't see the usual address is said when both
+//! addresses were asked and differ. A VPN is not in «Изменено вами»: «Вернуть всё» would send the torrents
+//! straight without a word.
+//!
 //! The window speaks of Air here only while it is on: without it «все торренты» are the downloads.
 
-use std::path::PathBuf;
+use std::{cell::RefCell, path::PathBuf, rc::Rc};
 
+use futures::channel::oneshot;
 use gpui_kit::{
     AnyElement, AsyncApp, Context, Div, FontWeight, InteractiveElement as _, IntoElement as _, ParentElement as _, SharedString,
     StatefulInteractiveElement as _, Styled as _, WeakEntity, Window, div, prelude::FluentBuilder as _, px,
@@ -15,24 +20,37 @@ use gpui_kit::{
 use super::{Key, SettingsView, ui};
 use crate::theme::Words as _;
 use crate::{
-    api::{EngineSettings, Snapshot, VpnScope, VpnView, VpnWay, WayKind, WayState},
+    api::{EngineSettings, Hides, Snapshot, VpnScope, VpnView, VpnWay, WayKind, WayState},
     i18n::{L, Lf},
     model::SettingsSection,
     present::engine_text,
     theme::{self, Palette},
+    views::{after::After as _, session_ctl::Confirm},
 };
 
 /// The row of the way that is there first: links lead to it.
 const FIRST_WAY: &str = "set-vpn-way-0";
 /// The row where a proxy is typed in.
 const PROXY_ROW: &str = "set-vpn-proxy";
+/// The row that says what goes through the VPN.
+const SCOPE_ROW: &str = "set-vpn-scope-row";
+
+/// A way that is being tried.
+struct Try {
+    way: String,
+    name: String,
+    scope: VpnScope,
+    /// It is in use already: only what goes through it changes.
+    same: bool,
+    /// «Отмена» was pressed.
+    stopped: bool,
+}
 
 #[derive(Default)]
 pub(super) struct Page {
     view: Option<VpnView>,
-    /// The way that is being tried.
-    busy: Option<String>,
-    /// Which one did not work, and why. The way is empty for a file or a proxy that was not taken.
+    busy: Option<Try>,
+    /// Which one did not work, and why: a way or a row. Empty for a file that was not taken.
     error: Option<(String, String)>,
     /// The way whose pencil was pressed.
     rename: Option<String>,
@@ -66,14 +84,14 @@ fn state_of(w: &VpnWay) -> (&'static str, Option<bool>, String) {
         WayState::Off => (
             L("Off", "Выключен"),
             None,
-            L("turn it on in its program, and it can be used here", "включите его в\u{a0}его программе, и\u{a0}он подхватится сам").to_owned(),
+            L("connect in its own program, and it can be used here", "подключитесь в\u{a0}самой программе, и\u{a0}он станет доступен").to_owned(),
         ),
         WayState::Lost(_) if of_ours(w) => (
             L("Doesn't answer", "Не отвечает"),
             Some(false),
             L("BoltTorrent keeps trying by itself", "BoltTorrent пробует снова сам").to_owned(),
         ),
-        WayState::Lost(_) => (
+        WayState::Lost(_) | WayState::Gone => (
             L("Doesn't answer", "Не отвечает"),
             Some(false),
             L("turn it on, and the torrents go on by themselves", "включите его, и\u{a0}торренты продолжатся сами").to_owned(),
@@ -92,14 +110,47 @@ fn tile(icon: &'static str, size: f32, bg: gpui_kit::Hsla, ink: gpui_kit::Hsla) 
         .child(theme::svg_icon(icon, (size * 0.46).round(), ink))
 }
 
+/// How a VPN is, for the block at the top.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum How {
+    /// None is used.
+    Straight,
+    Works,
+    /// It is on and hides nothing.
+    Open,
+    Connects,
+    Lost,
+}
+
+impl How {
+    fn of(w: &VpnWay) -> Self {
+        match (&w.state, w.hides) {
+            (WayState::On, Hides::No | Hides::Past) => Self::Open,
+            (WayState::On, _) => Self::Works,
+            (WayState::Lost(_) | WayState::Gone | WayState::Off, _) => Self::Lost,
+            _ => Self::Connects,
+        }
+    }
+}
+
+/// A line of the drawing: what goes, through what, and how that is. An empty name: straight.
+struct Leg {
+    from: &'static str,
+    through: String,
+    ms: Option<u32>,
+    how: How,
+}
+
 /// What the torrents go through now, for the block at the top.
 struct Now {
     icon: &'static str,
-    /// Some(true): through a VPN that works. Some(false): one that does not.
-    good: Option<bool>,
+    how: How,
+    /// Which sentence it is, for the tests.
+    key: &'static str,
     title: String,
     text: String,
     way: Option<VpnWay>,
+    legs: Vec<Leg>,
     can_leave: bool,
 }
 
@@ -142,6 +193,10 @@ impl SettingsView {
     /// While the page is open: how they are, each time; who is there, now and then.
     pub(super) fn poll_vpns(&mut self, cx: &mut Context<Self>) {
         self.load_vpns(cx);
+        // What the router behind an adapter opened.
+        if !self.net.form.turns.busy() {
+            self.load_net_extras(cx);
+        }
         self.vpn.since_look += 1;
         if self.vpn.since_look >= 3 {
             self.look_for_vpns(cx);
@@ -165,22 +220,35 @@ impl SettingsView {
         if self.vpn.busy.is_some() {
             return;
         }
-        (self.vpn.busy, self.vpn.error) = (Some(way.clone()), None);
+        let there = self.vpn.view.iter().flat_map(|v| &v.ways).find(|w| w.id == way);
+        let name = there.map(|w| w.name.clone()).unwrap_or_default();
+        let same = there.is_some_and(VpnWay::used);
+        self.vpn.busy = Some(Try { way: way.clone(), name: name.clone(), scope, same, stopped: false });
+        self.vpn.error = None;
         cx.notify();
         let call = self.model.read(cx).backend().use_vpn(way.clone(), scope);
         cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
             let done = call.await;
             let _ = this.update(cx, |this, cx| {
-                this.vpn.busy = None;
+                let stopped = this.vpn.busy.take().is_some_and(|t| t.stopped);
                 match done {
                     Ok(()) => {
-                        if scope == VpnScope::Seeding && !this.air_on(cx) {
+                        let air = scope == VpnScope::Seeding && !this.air_on(cx);
+                        if air {
                             this.model.update(cx, |m, cx| m.set_air(true, cx));
                         }
-                        ui::touch("VPN".into());
-                        this.saved(|this, cx| this.leave_vpn(cx), cx);
+                        let said = if same || name.is_empty() {
+                            L("Changed what goes through the VPN", "Изменено, что идёт через VPN").to_owned()
+                        } else {
+                            Lf!("The torrents go through {name}", "Торренты идут через {name}")
+                        };
+                        this.said(said, air, cx);
                     }
-                    Err(e) => this.vpn.error = Some((way, format!("{e:#}"))),
+                    Err(_) if stopped => {}
+                    Err(e) => {
+                        let at = if same { SCOPE_ROW.to_owned() } else { way };
+                        this.vpn.error = Some((at, format!("{e:#}")));
+                    }
                 }
                 this.look_for_vpns(cx);
                 this.load_vpns(cx);
@@ -190,19 +258,83 @@ impl SettingsView {
         .detach();
     }
 
+    /// «Отмена» while a way is tried.
+    fn stop_trying(&mut self, cx: &mut Context<Self>) {
+        if let Some(t) = self.vpn.busy.as_mut() {
+            t.stopped = true;
+            drop(self.model.read(cx).backend().give_up_vpn());
+            cx.notify();
+        }
+    }
+
+    /// `said` with «Отменить», which goes back exactly one step: to the VPN that was there a moment before, if one
+    /// was. `air`: seeding through a VPN was turned on on the way.
+    fn said(&mut self, said: String, air: bool, cx: &mut Context<Self>) {
+        let undo = move |this: &mut Self, cx: &mut Context<Self>| {
+            if air {
+                this.model.update(cx, |m, cx| m.set_air(false, cx));
+            }
+            let call = this.model.read(cx).backend().undo_vpn();
+            this.after_vpn(L("Couldn't undo it", "Не удалось отменить"), call, cx, |this, cx| this.look_for_vpns(cx));
+        };
+        self.show_saved(Some(said.into()), true, Box::new(undo), cx);
+    }
+
+    /// «Отключить». Where others would see the usual address at once, it asks first: that is not taken back.
+    fn ask_to_leave(&mut self, cx: &mut Context<Self>) {
+        let Some(view) = self.vpn.view.as_ref().filter(|v| v.exposes) else {
+            return self.leave_vpn(cx);
+        };
+        let name = view.ways.iter().find(|w| w.downloads).map(|w| w.name.clone()).filter(|n| !n.is_empty());
+        let other = view.ways.iter().any(|w| !w.used() && matches!(w.state, WayState::On | WayState::Ready));
+        let straight = if self.air_on(cx) {
+            L("Downloads go straight at once, and peers see your usual address.", "Загрузки сразу пойдут напрямую, и\u{a0}пиры увидят ваш обычный адрес.")
+        } else {
+            L("The torrents go straight at once, and peers see your usual address.", "Торренты сразу пойдут напрямую, и\u{a0}пиры увидят ваш обычный адрес.")
+        };
+        let text = if other {
+            Lf!(
+                "{straight} To change the VPN there is no need to turn this one off: press “Use” beside another.",
+                "{straight} Чтобы сменить VPN, отключать этот не нужно: нажмите «Использовать» у\u{a0}другого.",
+            )
+        } else {
+            straight.to_owned()
+        };
+        let (tx, rx) = oneshot::channel::<()>();
+        let tx = RefCell::new(Some(tx));
+        self.model.update(cx, |m, cx| {
+            m.win.confirm = Some(Confirm {
+                title: L("Turn the VPN off?", "Отключить VPN?").to_owned(),
+                about: name,
+                text,
+                ok: L("Turn off", "Отключить").to_owned(),
+                danger: true,
+                run: Rc::new(move |_, _| {
+                    if let Some(tx) = tx.borrow_mut().take() {
+                        let _ = tx.send(());
+                    }
+                }),
+                other: None,
+            });
+            cx.notify();
+        });
+        cx.after_ok(rx, |this, (), cx| this.leave_vpn(cx));
+    }
+
     fn leave_vpn(&mut self, cx: &mut Context<Self>) {
         self.vpn.error = None;
         let call = self.model.read(cx).backend().leave_vpn();
-        let what = L("Couldn't turn the VPN off", "Не удалось отключить VPN");
-        let done = self.model.update(cx, |m, cx| m.act(what, call, cx));
-        cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
-            done.await;
-            let _ = this.update(cx, |this, cx| {
-                this.load_vpns(cx);
-                this.look_for_vpns(cx);
-            });
-        })
-        .detach();
+        self.after_vpn(L("Couldn't turn the VPN off", "Не удалось отключить VPN"), call, cx, |this, cx| {
+            this.said(L("The VPN is off", "VPN отключён").to_owned(), false, cx);
+            this.look_for_vpns(cx);
+        });
+    }
+
+    /// The trash. The key goes with it, and comes back with «Отменить».
+    fn remove_vpn(&mut self, way: &VpnWay, cx: &mut Context<Self>) {
+        let call = self.model.read(cx).backend().remove_vpn(way.id.clone());
+        let said = Lf!("{name} removed", "«{name}» удалён", name = way.name);
+        self.after_vpn(L("Couldn't remove the VPN", "Не удалось удалить VPN"), call, cx, move |this, cx| this.said(said, false, cx));
     }
 
     /// A way was added: with no other in use, it is what it was added for.
@@ -288,18 +420,26 @@ impl SettingsView {
         let name = self.text_of(Key::VpnName, cx).trim().to_owned();
         if enter && !name.is_empty() {
             let call = self.model.read(cx).backend().rename_vpn(way, name);
-            self.after_vpn(L("Couldn't rename the VPN", "Не удалось переименовать VPN"), call, cx);
+            self.after_vpn(L("Couldn't rename the VPN", "Не удалось переименовать VPN"), call, cx, |_, _| {});
         }
         cx.notify();
     }
 
-    fn after_vpn(&mut self, what: &str, call: crate::api::Call<()>, cx: &mut Context<Self>) {
+    /// Reads the list again once `call` is over; `then`, if it went well.
+    fn after_vpn(
+        &mut self,
+        what: &str,
+        call: crate::api::Call<()>,
+        cx: &mut Context<Self>,
+        then: impl FnOnce(&mut Self, &mut Context<Self>) + 'static,
+    ) {
         let done = self.model.update(cx, |m, cx| m.act(what, call, cx));
-        cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
-            done.await;
-            let _ = this.update(cx, |this, cx| this.load_vpns(cx));
-        })
-        .detach();
+        cx.after(done, |this, ok, cx| {
+            if ok.is_some() {
+                then(this, cx);
+            }
+            this.load_vpns(cx);
+        });
     }
 
     // ---- drawing -----------------------------------------------------------------------------
@@ -317,10 +457,8 @@ impl SettingsView {
                     Lf!("Past any VPN, over {name}. Peers see {ip}", "Мимо VPN, через {name}. Пиры видят {ip}")
                 }
                 (None, Some(name)) => Lf!("Past any VPN, over {name}", "Мимо VPN, через {name}"),
-                (direct, None) => match direct {
-                Some(ip) => Lf!("Peers see your usual address: {ip}", "Пиры видят ваш обычный адрес: {ip}"),
-                None => L("Peers see your usual address", "Пиры видят ваш обычный адрес").to_owned(),
-                },
+                (Some(ip), None) => Lf!("Peers see your usual address: {ip}", "Пиры видят ваш обычный адрес: {ip}"),
+                (None, None) => L("Peers see your usual address", "Пиры видят ваш обычный адрес").to_owned(),
             };
             let (title, text) = if s.intake_proxy.is_some() {
                 (
@@ -342,45 +480,81 @@ impl SettingsView {
             let held = (air && waiting > 0 && !snap.link.is_up()).then(|| {
                 Lf!("Your seeds in Air wait for a VPN: {waiting}", "Ваши раздачи в\u{a0}Эфире ждут VPN: {waiting}")
             });
-            return Now { icon: "globe", good: None, title, text: sentence(text, held.unwrap_or_default()), way: None, can_leave: false };
+            let text = sentence(text, held.unwrap_or_default());
+            return Now { icon: "globe", how: How::Straight, key: "straight", title, text, way: None, legs: Vec::new(), can_leave: false };
         };
         let name = w.name.clone();
         let all = of_downloads.is_some();
         // Air can have a way of its own.
-        let apart = of_air.filter(|a| all && a.id != w.id).map(|a| {
-            Lf!("Your seeds in Air go through {name}", "Ваши раздачи в\u{a0}Эфире идут через {name}", name = a.name)
-        });
-        let (icon, good, title, text) = match &w.state {
-            WayState::Lost(why) => {
+        let apart = of_air.filter(|a| all && a.id != w.id);
+        let how = How::of(&w);
+        let (icon, title, text) = match how {
+            How::Lost if w.state == WayState::Gone => (
+                "shield-x",
+                if all {
+                    L("The VPN was removed, the torrents wait", "VPN удалён, торренты ждут")
+                } else {
+                    L("The VPN was removed, your seeds wait", "VPN удалён, ваши раздачи ждут")
+                }
+                .to_owned(),
+                L(
+                    "The one they went through is not in the list any more. Choose another below. Nothing has gone around the VPN",
+                    "Того, через который они шли, больше нет в\u{a0}списке. Выберите другой ниже. В\u{a0}обход VPN ничего не ушло",
+                )
+                .to_owned(),
+            ),
+            How::Lost => {
                 let title = if all {
                     L("The VPN is gone, the torrents wait", "VPN пропал, торренты ждут")
                 } else {
                     L("The VPN is gone, your seeds wait", "VPN пропал, ваши раздачи ждут")
                 };
-                let why = if why.is_empty() {
-                    Lf!("{name} is off", "{name} выключен")
-                } else {
-                    format!("{name}{}{}", crate::i18n::colon(), crate::present::after_colon(&engine_text(why)))
+                let why = match &w.state {
+                    WayState::Lost(why) if !why.is_empty() => {
+                        format!("{name}{}{}", crate::i18n::colon(), crate::present::after_colon(&engine_text(why)))
+                    }
+                    _ => Lf!("{name} is off", "{name} выключен"),
                 };
                 let kept = L("Nothing has gone around the VPN", "В\u{a0}обход VPN ничего не ушло").to_owned();
-                ("shield-x", Some(false), title.to_owned(), sentence(why, kept))
+                ("shield-x", title.to_owned(), sentence(why, kept))
             }
-            WayState::On if all => (
+            How::Open if w.hides == Hides::Past => (
+                "triangle-alert",
+                Lf!("{name} lets torrents past the VPN", "{name} пускает торренты мимо VPN"),
+                Lf!(
+                    "Peers see your usual address. Find the rule about torrents (BitTorrent) in the routing of {name} and turn it off",
+                    "Пиры видят ваш обычный адрес. Найдите в\u{a0}маршрутизации {name} правило про торренты (BitTorrent) и\u{a0}выключите его",
+                ),
+            ),
+            How::Open => (
+                "triangle-alert",
+                Lf!("{name} doesn't hide your address", "{name} не скрывает ваш адрес"),
+                Lf!(
+                    "Peers see {ip}, the same address as without the VPN. Check which server is chosen in it",
+                    "Пиры видят {ip}, тот же адрес, что и\u{a0}без VPN. Проверьте, какой сервер в\u{a0}нём выбран",
+                    ip = w.seen.map(|ip| ip.to_string()).unwrap_or_default(),
+                ),
+            ),
+            How::Works if all => (
                 "shield-check",
-                Some(true),
                 if apart.is_some() {
                     Lf!("Downloads go through {name}", "Загрузки идут через {name}")
                 } else {
                     Lf!("Torrents go through {name}", "Торренты идут через {name}")
                 },
                 match &w.seen {
-                    Some(ip) => Lf!("Peers see {ip}, not your usual address", "Пиры видят {ip}, а\u{a0}не ваш обычный адрес"),
-                    None => L("Peers don't see your usual address", "Пиры не видят ваш обычный адрес").to_owned(),
+                    Some(ip) if w.hides == Hides::Yes => {
+                        Lf!("Peers see {ip}, not your usual address", "Пиры видят {ip}, а\u{a0}не ваш обычный адрес")
+                    }
+                    Some(ip) => Lf!("Peers see {ip}", "Пиры видят {ip}"),
+                    None if w.asked => {
+                        L("Nobody could tell which address peers see", "Какой адрес видят пиры, узнать не удалось").to_owned()
+                    }
+                    None => L("Asking which address peers see…", "Узнаём, какой адрес видят пиры…").to_owned(),
                 },
             ),
-            WayState::On => (
+            How::Works => (
                 "shield-check",
-                Some(true),
                 Lf!("Your seeds go through {name}", "Ваши раздачи идут через {name}"),
                 match (&view.direct, &view.plain) {
                     (Some(ip), Some(name)) => {
@@ -391,28 +565,127 @@ impl SettingsView {
                     (None, None) => L("Downloads go as usual", "Загрузки идут как обычно").to_owned(),
                 },
             ),
-            _ => (
+            How::Connects | How::Straight => (
                 "shield-half",
-                None,
                 Lf!("Connecting to {name}…", "Подключаемся к\u{a0}{name}…"),
                 L("The torrents wait until it answers", "Торренты ждут, пока он ответит").to_owned(),
             ),
         };
-        Now { icon, good, title, text: sentence(text, apart.unwrap_or_default()), way: Some(w), can_leave: view.can_leave }
+        let apart_text = apart.map(|a| match How::of(a) {
+            How::Lost => Lf!("Your seeds in Air wait for {name}", "Ваши раздачи в\u{a0}Эфире ждут {name}", name = a.name),
+            _ => Lf!("Your seeds in Air go through {name}", "Ваши раздачи в\u{a0}Эфире идут через {name}", name = a.name),
+        });
+        let leg = |from: &'static str, w: &VpnWay| Leg { from, through: w.name.clone(), ms: w.round_trip_ms, how: How::of(w) };
+        let (downloads, seeds) = (L("Downloads", "Загрузки"), L("Your seeds", "Ваши раздачи"));
+        let legs = match apart {
+            Some(a) => vec![leg(downloads, &w), leg(seeds, a)],
+            None if all => vec![leg("BoltTorrent", &w)],
+            // Air alone goes through it: the drawing has the other way too.
+            None => vec![leg(seeds, &w), Leg { from: downloads, through: String::new(), ms: None, how: How::Straight }],
+        };
+        let key = match (how, w.hides) {
+            (How::Works, _) if !all => "seeds",
+            (How::Works, Hides::Yes) => "hidden",
+            (How::Works, _) if w.seen.is_some() => "seen",
+            (How::Works, _) if w.asked => "unsaid",
+            (How::Works, _) => "asking",
+            (How::Open, Hides::Past) => "past",
+            (How::Open, _) => "same",
+            (How::Lost, _) if w.state == WayState::Gone => "gone",
+            (How::Lost, _) => "lost",
+            (How::Connects | How::Straight, _) => "connects",
+        };
+        Now { icon, how, key, title, text: sentence(text, apart_text.unwrap_or_default()), way: Some(w), legs, can_leave: view.can_leave }
     }
 
-    /// The block at the top: what is so now, and the way drawn under it.
+    /// One line of the drawing. What it goes through stands in the middle, so two lines are one under another.
+    fn vpn_leg(leg: &Leg, p: &Palette) -> Div {
+        let (on, warn) = (leg.how == How::Works, ui::warn_color(p));
+        let pill = |text: String| {
+            div()
+                .px(px(11.))
+                .py(px(6.))
+                .rounded(theme::r(8.))
+                .text(13., 18.)
+                .font_weight(FontWeight::SEMIBOLD)
+                .bg(p.raise_2)
+                .text_color(p.text)
+                .child(div().truncate().child(text))
+        };
+        let line = || {
+            let d = div().rest().min_w(px(14.)).h(px(0.)).border_t_2();
+            match leg.how {
+                How::Works => d.border_color(p.k),
+                How::Open => d.border_color(warn),
+                How::Straight => d.border_color(p.line_2),
+                How::Connects | How::Lost => d.border_dashed().border_color(p.line_2),
+            }
+        };
+        let through = if leg.how == How::Straight {
+            div().flex_shrink_0().text(12.5, 18.).text_color(p.text_2).child(L("straight", "напрямую")).into_any_element()
+        } else {
+            let text = match leg.ms {
+                Some(ms) if on => Lf!("{name} · {ms} ms", "{name} · {ms} мс", name = leg.through),
+                _ if leg.through.is_empty() => L("no VPN", "нет VPN").to_owned(),
+                _ => leg.through.clone(),
+            };
+            let d = pill(text).min_w_0();
+            match leg.how {
+                How::Works => d.bg(p.k).text_color(p.k_ink),
+                How::Open => d.bg(warn.opacity(0.18)).text_color(warn),
+                _ => d,
+            }
+            .into_any_element()
+        };
+        let there = matches!(leg.how, How::Works | How::Open | How::Straight);
+        let side = || div().flex_1().row(10.);
+        div()
+            .row(10.)
+            .child(side().child(pill(leg.from.to_owned()).flex_shrink_0()).child(line()))
+            .child(through)
+            .child(side().child(line()).child(
+                pill(L("peers and trackers", "пиры и\u{a0}трекеры").to_owned()).flex_shrink_0().when(!there, |d| d.opacity(0.5)),
+            ))
+    }
+
+    /// The block at the top: what is so now, and the way drawn under it. Before the page has read it the same
+    /// block stands there, so nothing under it moves.
     fn vpn_block(&self, now: &Now, p: &Palette, cx: &mut Context<Self>) -> AnyElement {
-        let (bg, ink) = match now.good {
-            Some(true) => (p.k, p.k_ink),
-            Some(false) => (ui::warn_color(p).opacity(0.18), ui::warn_color(p)),
-            None => (p.raise_2, p.text_2),
+        let ready = self.vpn.view.is_some();
+        let tried = self.vpn.busy.as_ref().filter(|t| !t.same);
+        let (icon, title, text) = match tried {
+            Some(t) => (
+                "shield-half",
+                match t.name.as_str() {
+                    "" => L("Connecting…", "Подключаем…").to_owned(),
+                    name => Lf!("Connecting to {name}…", "Подключаемся к\u{a0}{name}…"),
+                },
+                L("Until it answers, everything stays as it was", "Пока он не ответит, всё остаётся как было").to_owned(),
+            ),
+            None if ready => (now.icon, now.title.clone(), now.text.clone()),
+            None => ("shield-half", L("Checking how the torrents go…", "Смотрим, как идут торренты…").to_owned(), "\u{a0}".to_owned()),
+        };
+        let (bg, ink) = match now.how {
+            How::Works if tried.is_none() && ready => (p.k, p.k_ink),
+            How::Lost | How::Open if tried.is_none() && ready => (ui::warn_color(p).opacity(0.18), ui::warn_color(p)),
+            _ => (p.raise_2, p.text_2),
+        };
+        let key = format!("set-vpn-how-{}", if tried.is_some() { "tried" } else { now.key });
+        let button = match tried {
+            Some(t) => Some(ui::button_if("set-vpn-stop", None, L("Cancel", "Отмена"), !t.stopped, p).when(!t.stopped, |b| {
+                b.on_click(cx.listener(|this, _, _, cx| this.stop_trying(cx)))
+            })),
+            None => (ready && now.can_leave).then(|| {
+                let can = self.vpn.busy.is_none();
+                ui::button_if("set-vpn-off", None, L("Turn off", "Отключить"), can, p)
+                    .when(can, |b| b.on_click(cx.listener(|this, _, _, cx| this.ask_to_leave(cx))))
+            }),
         };
         let head = div()
             .row(16.)
             .px(px(ui::ROW_X))
             .py(px(18.))
-            .child(tile(now.icon, 52., bg, ink))
+            .child(tile(icon, 52., bg, ink))
             .child(
                 div()
                     .rest()
@@ -423,52 +696,24 @@ impl SettingsView {
                             .text(17., 24.)
                             .font_weight(FontWeight::SEMIBOLD)
                             .text_color(p.text)
-                            .child(now.title.clone()),
+                            .child(title),
                     )
-                    .child(div().mt(px(2.)).text(13., 19.).text_color(p.text_2).child(now.text.clone())),
+                    .child(div().debug_selector(move || key).mt(px(2.)).text(13., 19.).text_color(p.text_2).child(text)),
             )
-            .when(now.can_leave, |d| {
-                d.child(
-                    ui::button("set-vpn-off", None, L("Turn off", "Отключить"), p)
-                        .on_click(cx.listener(|this, _, _, cx| this.leave_vpn(cx))),
-                )
-            });
-        let path = now.way.as_ref().map(|w| {
-            let on = now.good == Some(true);
-            let pill = |text: String, on: bool| {
-                div()
-                    .flex_shrink_0()
-                    .px(px(11.))
-                    .py(px(6.))
-                    .rounded(theme::r(8.))
-                    .text(13., 18.)
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .map(|d| if on { d.bg(p.k).text_color(p.k_ink) } else { d.bg(p.raise_2).text_color(p.text) })
-                    .child(text)
-            };
-            let line = || {
-                let d = div().rest().h(px(0.)).border_t_2();
-                if on { d.border_color(p.k) } else { d.border_dashed().border_color(p.line_2) }
-            };
-            let vpn = match w.round_trip_ms {
-                Some(ms) if on => Lf!("{name} · {ms} ms", "{name} · {ms} мс", name = w.name),
-                _ => w.name.clone(),
-            };
+            .children(button);
+        let legs = (ready && !now.legs.is_empty()).then(|| {
             div()
                 .border_t_1()
                 .border_color(p.line)
-                .row(10.)
+                .col()
+                .gap(px(8.))
                 .px(px(ui::ROW_X))
                 .py(px(13.))
-                .child(pill("BoltTorrent".to_owned(), false))
-                .child(line())
-                .child(pill(vpn, on))
-                .child(line())
-                .child(pill(L("peers and trackers", "пиры и\u{a0}трекеры").to_owned(), false).when(!on, |d| d.opacity(0.5)))
+                .children(now.legs.iter().map(|leg| Self::vpn_leg(leg, p)))
         });
         let title = SharedString::from(L("Now", "Сейчас"));
-        let card = ui::card(vec![div().col().child(head).children(path).into_any_element()], p);
-        ui::part(title.clone(), false, ui::group_frame(Some(now.icon), title, None, None, card, p), p).into_any_element()
+        let card = ui::card(vec![div().col().child(head).children(legs).into_any_element()], p);
+        ui::part(title.clone(), false, ui::group_frame(Some(icon), title, None, None, card, p), p).into_any_element()
     }
 
     fn way_row(&mut self, i: usize, w: &VpnWay, p: &Palette, window: &mut Window, cx: &mut Context<Self>) -> ui::Row {
@@ -478,8 +723,7 @@ impl SettingsView {
             WayKind::Proxy => "shield-check",
             WayKind::WireGuard | WayKind::AmneziaWg => "file-lock",
         };
-        let name = if w.name.is_empty() { L("Removed VPN", "Удалённый VPN").to_owned() } else { w.name.clone() };
-        let row = ui::Row::new(id, name)
+        let row = ui::Row::new(id, w.name.clone())
             .lead(tile(icon, 38., p.raise_2, p.text))
             .keywords("vpn впн proton mullvad nordvpn surfshark airvpn wireguard amnezia hiddify v2rayn happ clash warp vless hysteria shadowsocks openvpn");
         if self.vpn.rename.as_deref() == Some(w.id.as_str()) {
@@ -510,7 +754,7 @@ impl SettingsView {
             .text_color(p.text_2)
             .child(div().mr(px(4.)).text_color(color).child(word))
             .child(format!("· {rest}"));
-        let busy = self.vpn.busy.as_deref() == Some(w.id.as_str());
+        let busy = self.vpn.busy.as_ref().is_some_and(|t| t.way == w.id && !t.same);
         let quiet = |text: &str| div().flex_shrink_0().text(13., 18.).text_color(p.text_3).child(text.to_owned());
         let control = if busy {
             quiet(L("Connecting…", "Подключаем…")).into_any_element()
@@ -535,14 +779,11 @@ impl SettingsView {
                 ui::x_btn(SharedString::from(format!("set-vpn-name-{i}")), "pencil", Lf!("Rename {name}", "Переименовать «{name}»", name = w.name), p)
                     .on_click(cx.listener(move |this, _, window, cx| this.start_vpn_rename(&of, window, cx))),
             );
-            let way = w.id.clone();
+            let of = w.clone();
             acts.when(!w.used(), |d| {
                 d.child(
                     ui::x_btn(SharedString::from(format!("set-vpn-del-{i}")), "trash", Lf!("Remove {name}", "Удалить «{name}»", name = w.name), p).on_click(
-                        cx.listener(move |this, _, _, cx| {
-                            let call = this.model.read(cx).backend().remove_vpn(way.clone());
-                            this.after_vpn(L("Couldn't remove the VPN", "Не удалось удалить VPN"), call, cx);
-                        }),
+                        cx.listener(move |this, _, _, cx| this.remove_vpn(&of, cx)),
                     ),
                 )
             })
@@ -564,8 +805,10 @@ impl SettingsView {
     }
 
     /// «Что пускать через VPN», while one works.
-    fn vpn_rules(&self, w: &VpnWay, p: &Palette, cx: &mut Context<Self>) -> AnyElement {
-        let scope = self.scope_now(cx);
+    fn vpn_rules(&self, w: &VpnWay, s: &EngineSettings, snap: &Snapshot, p: &Palette, cx: &mut Context<Self>) -> AnyElement {
+        // What was pressed stands there at once; if it does not come to that, it goes back and the row says why.
+        let tried = self.vpn.busy.as_ref();
+        let scope = tried.filter(|t| t.same).map_or_else(|| self.scope_now(cx), |t| t.scope);
         let way = w.id.clone();
         let all = self.all_of_it(cx);
         let choice = ui::choice(
@@ -582,7 +825,8 @@ impl SettingsView {
                 }))
             },
         );
-        let what = ui::Row::new("set-vpn-scope-row", L("Through the VPN", "Через VPN идут"))
+        let error = self.vpn.error.as_ref().filter(|(at, _)| at == SCOPE_ROW).map(|(_, e)| engine_text(e));
+        let what = ui::Row::new(SCOPE_ROW, L("Through the VPN", "Через VPN идут"))
             .hint(if scope == VpnScope::Seeding {
                 L(
                     "Only what you seed in Air, the network for your own torrents. Downloads go as usual.",
@@ -594,7 +838,9 @@ impl SettingsView {
                     "Скачивание, раздача, трекеры и\u{a0}поиск пиров. Обновления и\u{a0}веб-интерфейс идут как обычно",
                 )
             })
-            .control(choice);
+            .error(error)
+            // Nothing is chosen here while another VPN is tried.
+            .control(choice.when(tried.is_some_and(|t| !t.same), |d| d.opacity(0.5)));
         let word = |text: &str| {
             div().flex_shrink_0().text(13., 18.).font_weight(FontWeight::MEDIUM).text_color(p.k_text()).child(text.to_owned())
         };
@@ -605,37 +851,17 @@ impl SettingsView {
             ))
             .keywords("kill switch leak утечка защита")
             .control(word(L("Always on", "Всегда включено")));
-        let port = ui::Row::new("set-vpn-port", L("Port for incoming peers", "Порт для входящих"))
-            .keywords("port forward forwarding проброс порта");
-        // Each network has a port of its own.
-        let row = if scope == VpnScope::Seeding { "set-air-port-row" } else { "set-in-port-row" };
-        let port = match (w.port, w.kind) {
-            (Some(open), _) => port
-                .hint(Lf!(
-                    "The VPN opened port {open}, and BoltTorrent took it by itself. Others can connect to you.",
-                    "VPN открыл порт {open}, BoltTorrent взял его сам. К\u{a0}вам могут подключаться",
-                ))
-                .control(
-                    div()
-                        .flex_shrink_0()
-                        .row(7.)
-                        .child(div().size(px(8.)).rounded_full().bg(p.k))
-                        .child(div().text(13., 18.).text_color(p.text_2).child(L("Works", "Работает"))),
-                ),
-            (None, WayKind::Proxy) => port
+        let port = self.vpn_port(w, scope, s, snap, p, cx);
+        // Programs like v2rayN have such a rule, some sets of rules bring it along, and nobody on this side of the
+        // proxy sees it. Once peers tell of it, the block on top does.
+        let rules = (w.kind == WayKind::Proxy && w.place.starts_with("127.") && w.hides != Hides::Past).then(|| {
+            ui::Row::new("set-vpn-program", Lf!("Rules of {name}", "Правила {name}", name = w.name))
                 .hint(L(
-                    "Nobody can connect to you through a proxy: that is how proxies are. Downloading works, seeding reaches fewer people.",
-                    "Через прокси к\u{a0}вам никто не подключится, так они устроены. Скачиванию это не мешает, раздача дойдёт до меньшего числа людей",
-                )),
-            (None, _) => port
-                .hint(L(
-                    "This VPN opened no port by itself. If it gave you one in your account, enter it on the Network page.",
-                    "Сам этот VPN порт не открыл. Если он выдал вам порт в\u{a0}личном кабинете, впишите его на странице «Сеть»",
+                    "Some programs have a rule that lets torrents past the VPN, “BitTorrent direct”. Turn it off there. If peers see your usual address, BoltTorrent tells you.",
+                    "В\u{a0}некоторых программах есть правило «торрент напрямую», оно пускает торренты мимо VPN. Выключите его там. Если пиры увидят ваш обычный адрес, BoltTorrent предупредит",
                 ))
-                .control(ui::button("set-vpn-port-go", None, L("Enter the port", "Указать порт"), p).on_click(cx.listener(
-                    move |this, _, window, cx| this.lead_to(SettingsSection::Network, row, window, cx),
-                ))),
-        };
+                .keywords("v2rayn routing bittorrent direct rule маршрутизация правило напрямую")
+        });
         let udp = (w.udp == Some(false)).then(|| {
             ui::Row::new("set-vpn-udp", L("Finding peers without a tracker", "Поиск пиров без трекера")).hint(L(
                 "This proxy carries no UDP, so DHT and uTP are off and there are fewer peers.",
@@ -645,8 +871,70 @@ impl SettingsView {
         ui::Group::new(L("What goes through the VPN", "Что пускать через VPN"))
             .icon("arrow-left-right")
             .rows([what, gone, port])
+            .rows(rules)
             .rows(udp)
             .build(p)
+    }
+
+    /// «Порт для входящих»: whether others get in, as far as that is known, and else what the port is.
+    fn vpn_port(&self, w: &VpnWay, scope: VpnScope, s: &EngineSettings, snap: &Snapshot, p: &Palette, cx: &mut Context<Self>) -> ui::Row {
+        let port = ui::Row::new("set-vpn-port", L("Port for incoming peers", "Порт для входящих"))
+            .keywords("port forward forwarding проброс порта");
+        if w.kind == WayKind::Proxy {
+            return port.hint(L(
+                "Nobody can connect to you through a proxy: that is how proxies are. Downloading works, seeding reaches fewer people.",
+                "Через прокси к\u{a0}вам никто не подключится, так они устроены. Скачиванию это не мешает, раздача дойдёт до меньшего числа людей",
+            ));
+        }
+        // Each network has a port of its own.
+        let (row, came, typed) = if scope == VpnScope::Seeding {
+            ("set-air-port-row", snap.air_reach.incoming, s.air_port_fixed.or(s.air_port))
+        } else {
+            ("set-in-port-row", snap.intake_reach.incoming, s.intake_port_fixed.or(s.intake_port))
+        };
+        // A program's own adapter: the port was asked of the router behind it, as at home.
+        let mapped = (w.kind == WayKind::Adapter && w.downloads)
+            .then(|| self.net.form.view.as_ref())
+            .flatten()
+            .and_then(|v| super::reach::mapped(&v.status.natpmp_mapped).first().map(|(_, outer)| *outer));
+        let good = |text: &'static str| {
+            div()
+                .flex_shrink_0()
+                .row(7.)
+                .child(div().size(px(8.)).rounded_full().bg(p.k))
+                .child(div().text(13., 18.).text_color(p.text_2).child(text))
+        };
+        let to_network = |label: &'static str, cx: &mut Context<Self>| {
+            ui::button("set-vpn-port-go", None, label, p).on_click(cx.listener(move |this, _, window, cx| {
+                this.lead_to(SettingsSection::Network, row, window, cx);
+            }))
+        };
+        if came > 0 {
+            let n = super::fmt_num(came);
+            return port
+                .hint(Lf!("Others get in: {n} connections since the start", "До вас добираются: {n} подключений с\u{a0}запуска"))
+                .control(good(L("Works", "Работает")));
+        }
+        match (w.port.or(mapped), typed) {
+            (Some(open), _) => port
+                .hint(Lf!(
+                    "The VPN opened port {open}, and BoltTorrent took it by itself. Nobody has connected yet.",
+                    "VPN открыл порт {open}, BoltTorrent взял его сам. Пока никто не подключался",
+                ))
+                .control(good(L("Open", "Открыт"))),
+            (None, Some(n)) => port
+                .hint(Lf!(
+                    "Port {n} is entered on the Network page. Nobody has connected yet. It works if this is the port your VPN gave you.",
+                    "На странице «Сеть» вписан порт {n}. Пока никто не подключался. Он работает, если именно его вам выдал VPN",
+                ))
+                .control(to_network(L("Change the port", "Изменить порт"), cx)),
+            (None, None) => port
+                .hint(L(
+                    "This VPN opened no port by itself. If it gave you one in your account, enter it on the Network page.",
+                    "Сам этот VPN порт не открыл. Если он выдал вам порт в\u{a0}личном кабинете, впишите его на странице «Сеть»",
+                ))
+                .control(to_network(L("Enter the port", "Указать порт"), cx)),
+        }
     }
 
     pub(super) fn vpn(
@@ -660,11 +948,11 @@ impl SettingsView {
         let view = self.vpn.view.clone().unwrap_or_default();
         let now = self.vpn_now(&view, s, snap, cx);
         let mut page = div().flex().flex_col();
-        if !ui::searching() && self.vpn.view.is_some() {
+        if !ui::searching() {
             page = page.child(self.vpn_block(&now, p, cx));
         }
-        if let Some(w) = now.way.as_ref().filter(|_| now.good != Some(false)) {
-            page = page.child(self.vpn_rules(w, p, cx));
+        if let Some(w) = now.way.as_ref().filter(|_| now.how != How::Lost) {
+            page = page.child(self.vpn_rules(w, s, snap, p, cx));
         }
 
         let mut list = ui::Group::new(if now.way.is_some() {
@@ -677,14 +965,15 @@ impl SettingsView {
             list = list.about(L("Choose your VPN. There is nothing to set up", "Выберите свой VPN. Настраивать ничего не нужно"));
         }
         let mut rows = Vec::new();
-        for (i, w) in view.ways.iter().enumerate() {
+        // One that was removed is told of on top: there is nothing to press in a row of it.
+        for (i, w) in view.ways.iter().filter(|w| w.state != WayState::Gone).enumerate() {
             rows.push(self.way_row(i, w, p, window, cx));
         }
         if rows.is_empty() {
             rows.push(if view.looked {
                 ui::Row::new(FIRST_WAY, L("No VPN found", "VPN не нашёлся")).hint(L(
-                    "Turn it on in its program, and it will appear here by itself.",
-                    "Включите его в\u{a0}его программе, и\u{a0}он появится здесь сам",
+                    "Connect in the program of your VPN, and it will appear here by itself.",
+                    "Подключитесь в\u{a0}программе вашего VPN, и\u{a0}он появится здесь сам",
                 ))
             } else {
                 ui::Row::new(FIRST_WAY, L("Looking…", "Ищем…"))

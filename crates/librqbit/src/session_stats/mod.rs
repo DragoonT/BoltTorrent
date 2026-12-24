@@ -14,6 +14,7 @@ use crate::{
     torrent_state::{live::speed::{self, Measured}, peers::stats::AggregatePeerStatsAtomic},
 };
 
+mod seen_as;
 pub mod snapshot;
 
 gen_stats!(SessionCountersAtomic SessionCountersSnapshot, [
@@ -35,6 +36,8 @@ pub struct SessionStats {
     pub startup_time: Instant,
     /// BoltTorrent: the live torrents, whose speed is measured (`start_measuring_torrents`).
     pub(crate) measured: Mutex<Vec<Measured>>,
+    /// BoltTorrent: the address that peers see us at.
+    pub(crate) seen_as: Mutex<seen_as::SeenAs>,
 }
 
 impl SessionStats {
@@ -46,6 +49,7 @@ impl SessionStats {
             up_speed_estimator: SpeedEstimator::new(5),
             startup_time: Instant::now(),
             measured: Default::default(),
+            seen_as: Default::default(),
         }
     }
 }
@@ -57,6 +61,11 @@ impl Default for SessionStats {
 }
 
 impl Session {
+    /// BoltTorrent: how many of the peers heard last say that they see this session at `ip`.
+    pub fn peers_that_see(&self, ip: std::net::IpAddr) -> usize {
+        self.stats.seen_as.lock().at(ip)
+    }
+
     pub(crate) fn start_speed_estimator_updater(self: &Arc<Self>) {
         self.spawn(
             debug_span!(parent: self.rs(), "speed_estimator"),

@@ -1,11 +1,12 @@
 # How our trophies are drawn and how they act
 
-The bar is Telegram's collectible gifts. A trophy is **two animations of three seconds each**, two files:
+The bar is Telegram's collectible gifts. A trophy is **animations of three seconds each**, a file for each:
 
 * `<key>_in.tgs`, **how it comes**: once, when it is won or picked. Out of nothing, with one event of its own that
   says what the award is for, and then it settles.
 * `<key>.tgs`, **how it lives** after that: a calm loop, round and round. It breathes, turns a little, something
   glints. Nothing happens. Its frame 0 is the picture that stands on the card.
+* `<key>_play.tgs`, **what it does when the pointer comes to it**: out of the calm and back into it.
 
 The owner's words (22 December 2026): the ones that acted all the time were too much; one animation for the
 appearance and a separate one of calm, "a little animated, moving a little, but not so actively".
@@ -55,9 +56,29 @@ character is taken from them.
 * Measured on the gifts: `move` 0.6 to 1.6, `story` 0.17 to 0.34. Ours: `move` 0.25 to 1.5 (`check.py`).
 * **It closes.** Frame 180 is frame 0, in place and in speed: only `sway`, whole turns, and things that are gone.
 
+## How it plays (`t.plays`)
+
+The owner's words (24 December 2026): "when I point at a trophy, it plays some new animation of its own, seamless of course".
+A third file of three seconds, `<key>_play.tgs`: it starts the moment the pointer comes to a card and the trophy is back in
+its calm by the end.
+
+* **It is the calm act with something happening in it.** Frame 0 is the picture on the card and frame 180 is it again, in place and
+  in speed. So the drawer changes little: the swing of the calm act stays, and `act(t, (0, 0), (20, …), …, (END, 0))` adds to it.
+  In the other two acts `act` is the value it begins with.
+* **At once.** By frame 6 something has begun (a wind-up, a glance, a light), or it feels as if nobody was there. No jerk either:
+  the first key leaves at rest.
+* **One event, its own, and not the one of its entrance.** The entrance says what the award is for; the play is what the thing does when it
+  is touched, or what goes on with it later: the whale blows and dives with its tail up, the cup is tossed and caught, the
+  wolf howls, the mailbox flips its flag and a letter looks out. Funny is welcome. Say it in the docstring in one sentence.
+* **The peak is between frames 40 and 110**, and it reads at 96 px. From 130 on it only settles.
+* The same laws as in the entrance: weight, three to six loose things at the most, nothing changes shape without a reason, nothing is cut
+  by the canvas. What flies off is gone by frame 170.
+* `check.py`: it leaves and enters the calm act without a seam, `move` 0.9 to 5 and at least one and a half times the calm one, 64 KB.
+* Switch it on with `@trophy(key, acts=True, plays=True)`.
+
 ## Both from one drawing
 
-The drawer runs twice, once for each act (`@trophy(key, acts=True)`), and draws the same thing. What differs is the
+The drawer runs once for each act (`@trophy(key, acts=True)`), and draws the same thing. What differs is the
 motion, and these keep the two in step, so that the end of one is the start of the other without any work:
 
 * `come(t, (0, a), (40, b, "out"), ..., (END, c))`: the curve on the way in; in the calm act it is just `c`.

@@ -62,6 +62,12 @@ async fn a_file_is_added_used_and_left() {
     vpns.take(&engine, &id, VpnScope::All).await.unwrap();
     vpns.leave(&engine).await.unwrap();
     assert_eq!(Chosen::now(&engine), chosen(Some("Cable"), None));
+    // Turned off by mistake, and off again.
+    vpns.undo(&engine).await.unwrap();
+    assert_eq!(Chosen::now(&engine), chosen(Some(&id), Some(&id)));
+    assert!(vpns.undo(&engine).await.is_err(), "one step");
+    vpns.leave(&engine).await.unwrap();
+    assert_eq!(Chosen::now(&engine), chosen(Some("Cable"), None));
 
     // It goes on for a moment, and is no more.
     assert!(vpns.live.lock().running.contains_key(id.strip_prefix(VIRTUAL).unwrap()));
@@ -78,6 +84,98 @@ async fn a_file_is_added_used_and_left() {
     assert_eq!(way(&again, &engine, &id).name, "Амстердам");
     again.remove(&engine, &id).unwrap();
     assert!(!std::fs::read_to_string(dir.path().join(FILE)).unwrap().contains("sealed"));
+    engine.shutdown().await;
+}
+
+/// «Undo» gives back the VPN that was there a moment before, never the usual address; one that was removed comes back
+/// with its key.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn undo_goes_back_one_step() {
+    let dir = tempfile::tempdir().unwrap();
+    let (engine, vpns) = world(dir.path(), None);
+    let ((one, a), (two, _b)) = tokio::join!(testing::proxy(false, true), testing::proxy(false, true));
+    let one = vpns.add_proxy(&one.to_string()).await.unwrap();
+    let two = vpns.add_proxy(&two.to_string()).await.unwrap();
+    vpns.take(&engine, &one, VpnScope::Downloads).await.unwrap();
+    vpns.take(&engine, &two, VpnScope::Downloads).await.unwrap();
+    // The first one is closed meanwhile: back to it all the same, and the torrents wait.
+    a.abort();
+    vpns.undo(&engine).await.unwrap();
+    assert_eq!(Chosen::now(&engine), chosen(Some(&one), None));
+    vpns.take(&engine, &two, VpnScope::All).await.unwrap();
+    vpns.take(&engine, &two, VpnScope::Seeding).await.unwrap();
+    assert_eq!(Chosen::now(&engine), chosen(None, Some(&two)));
+    vpns.undo(&engine).await.unwrap();
+    assert_eq!(Chosen::now(&engine), chosen(Some(&two), Some(&two)));
+    // Turning it off still leads to what was before any of them.
+    vpns.leave(&engine).await.unwrap();
+    assert_eq!(Chosen::now(&engine), Chosen::default());
+
+    let there = |v: &Vpns| v.saved.lock().ways.clone();
+    let list = there(&vpns);
+    vpns.remove(&engine, &one).unwrap();
+    assert_eq!(there(&vpns).len(), 1);
+    vpns.undo(&engine).await.unwrap();
+    assert_eq!(there(&vpns), list, "in its place, with its key");
+    // Somebody chose something else since: that stays.
+    vpns.take(&engine, &two, VpnScope::Downloads).await.unwrap();
+    engine.set_intake_adapter(Some("Cable".into())).await.unwrap();
+    assert!(vpns.undo(&engine).await.unwrap_err().to_string().contains("Something else"));
+    assert_eq!(Chosen::now(&engine), chosen(Some("Cable"), None));
+    engine.shutdown().await;
+}
+
+/// A server that says nothing is not waited for longer than somebody wants.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_try_is_given_up() {
+    let dir = tempfile::tempdir().unwrap();
+    let (engine, vpns) = world(dir.path(), None);
+    let silent = tokio::net::UdpSocket::bind("127.0.0.1:0").await.unwrap();
+    let id = vpns.add_text("silent", &testing::file(silent.local_addr().unwrap())).unwrap();
+    let started = Instant::now();
+    let (r, ()) = tokio::join!(vpns.take(&engine, &id, VpnScope::All), async {
+        while vpns.live.lock().tried.is_none() {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        vpns.give_up();
+    });
+    assert!(r.unwrap_err().to_string().contains("cancelled") && started.elapsed() < PATIENCE / 2);
+    assert_eq!(Chosen::now(&engine), Chosen::default());
+    assert_eq!(way(&vpns, &engine, &id).state, WayState::Ready);
+    engine.shutdown().await;
+}
+
+/// The page says that a VPN hides the usual address only when both are known and differ.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_two_addresses_are_compared() {
+    let dir = tempfile::tempdir().unwrap();
+    let (engine, vpns) = world(dir.path(), None);
+    let ((at, _a), adapters) = (testing::proxy(false, true).await, engine.adapters().unwrap());
+    let id = vpns.add_proxy(&at.to_string()).await.unwrap();
+    vpns.take(&engine, &id, VpnScope::Downloads).await.unwrap();
+    let (home, vpn) = (IpAddr::from([198, 51, 100, 1]), IpAddr::from([203, 0, 113, 9]));
+    let say = |way: Option<IpAddr>, usual: Option<IpAddr>| {
+        let now = Instant::now();
+        vpns.look.lock().seen = HashMap::from([(id.clone(), (now, way)), (String::new(), (now, usual))]);
+        let v = vpns.view(&engine);
+        assert_eq!(v.direct, None, "no way straight is in use");
+        (v.ways[0].hides, v.ways[0].asked, v.exposes)
+    };
+    // A computer whose every connection goes through a VPN has no usual address to compare with.
+    let system = adapters.iter().any(|a| a.default_route && a.vpn && !no_way_out(a));
+    let or = |h: Hides| if system { Hides::Unknown } else { h };
+    assert_eq!(say(Some(vpn), Some(home)), (or(Hides::Yes), true, !system));
+    assert_eq!(say(Some(home), Some(home)).0, or(Hides::No));
+    assert_eq!(say(Some(vpn), None).0, Hides::Unknown);
+    assert_eq!(say(None, Some(home)).0, Hides::Unknown);
+    vpns.look.lock().seen.clear();
+    assert!(!vpns.view(&engine).ways[0].asked);
+    vpns.leave(&engine).await.unwrap();
+    assert!(!vpns.view(&engine).exposes, "it is off already");
+    // Kept by nobody any more: said so, and not that it does not answer.
+    engine.set_intake_adapter(Some("vpn:nobody".into())).await.unwrap();
+    let v = vpns.view(&engine);
+    assert_eq!((v.ways[0].state.clone(), v.can_leave, v.exposes), (WayState::Gone, true, !system));
     engine.shutdown().await;
 }
 

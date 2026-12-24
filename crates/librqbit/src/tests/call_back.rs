@@ -58,6 +58,21 @@ impl FakePeer {
     }
 }
 
+/// What a peer says of our address is remembered.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_peer_tells_where_it_sees_us() {
+    let dir = tempfile::tempdir().unwrap();
+    let (seed, t, _) = seeder(dir.path(), 4).await;
+    let ours = "203.0.113.7".parse().unwrap();
+    assert_eq!(seed.peers_that_see(ours), 0);
+    let mut p = FakePeer::connect(seed.listen_addr().unwrap(), t.info_hash()).await;
+    let mut hs = ExtendedHandshake::new();
+    hs.yourip = Some(std::net::IpAddr::into(ours));
+    p.send(Message::Extended(ExtendedMessage::Handshake(hs))).await;
+    wait_for("its word", WITHIN, || seed.peers_that_see(ours) == 1).await;
+    seed.stop().await;
+}
+
 /// The next connection of the session, if it makes one soon.
 async fn called(l: &TcpListener, t: &ManagedTorrentHandle, within: Duration) -> Option<FakePeer> {
     tokio::time::timeout(within, FakePeer::accept(l, t.info_hash())).await.ok()

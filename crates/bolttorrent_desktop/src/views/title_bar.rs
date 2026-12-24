@@ -428,6 +428,21 @@ fn pill(p: &Palette, m: &AppModel) -> Pill {
                     let list = extras.join(crate::i18n::comma());
                     Lf!(" Also on: {list}.", " Включены {list}.")
                 });
+                if let Some(name) = snap.filter(|s| s.goes_past).and_then(|s| s.through.as_deref()) {
+                    return tinted(
+                        p.amber,
+                        0.14,
+                        0.40,
+                        glyph::WARNING,
+                        Lf!("{name} lets torrents past the VPN", "{name} пускает торренты мимо VPN"),
+                        L("Past the VPN", "Мимо VPN"),
+                        L(
+                            "Peers see your usual address. Click for the VPN settings.",
+                            "Пиры видят ваш обычный адрес. Щёлкните, чтобы открыть настройки VPN.",
+                        )
+                        .to_owned(),
+                    );
+                }
                 if let Some(name) = snap.and_then(|s| s.through.as_deref()) {
                     let label = Lf!("Through {name}", "Через {name}");
                     let tip = Lf!(

@@ -2006,6 +2006,11 @@ impl PeerConnectionHandler for &'_ PeerHandler {
     fn on_extended_handshake(&self, hs: &ExtendedHandshake<ByteBuf>) -> anyhow::Result<()> {
         self.on_first_message(false);
 
+        // BoltTorrent: where this peer sees us. The stand-in address of one in I2P says nothing.
+        if let Some(ours) = hs.yourip.as_ref().filter(|_| !crate::i2p::is_i2p_addr(&self.addr)) {
+            self.state.session_stats.seen_as.lock().note(self.addr.ip(), ours.0);
+        }
+
         if let Some(client_name) = hs.v.as_ref().and_then(format_peer_client_name) {
             self.state.shared.journal(
                 Some(self.addr),

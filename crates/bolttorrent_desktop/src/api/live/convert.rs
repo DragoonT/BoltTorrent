@@ -60,7 +60,12 @@ pub(super) fn snapshot(services: &Services, s: &core::Snapshot, kept: &mut KeptR
         kept,
     );
     out.settings.schedule_now = services.schedule_now();
-    out.through = s.settings.intake_adapter.as_deref().and_then(|name| services.vpn_through(name));
+    out.through = s.settings.intake_adapter.as_deref().and_then(|name| {
+        // One that was removed has no name any more.
+        let removed = || bolttorrent_core::adapter::is_of_ours(name).then(|| "VPN".to_owned());
+        services.vpn_through(name).or_else(removed)
+    });
+    out.goes_past = out.through.is_some() && services.vpn_lets_past();
     (out.settings.air_port_fixed, out.settings.intake_port_fixed) = services.fixed_ports();
     out
 }
@@ -109,6 +114,7 @@ pub(super) fn convert_snapshot(
         link,
         intake_link,
         through: settings.intake_adapter.clone(),
+        goes_past: false,
         air_reach: AirReach {
             incoming: s.air_reach.incoming,
             private_address: s.air_reach.private_address,

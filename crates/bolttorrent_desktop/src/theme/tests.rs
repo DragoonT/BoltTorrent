@@ -179,6 +179,9 @@ fn text_reads_on_every_ground() {
         assert!(ink >= 4.5, "{k}: ink on green {ink:.2}");
         // Words in blue (a state, the log's «info») take the palette's blue for text.
         let pal = Palette::of(t, p.dark, Kind::Intake, false, p.look, None);
+        let hint = contrast(pal.hint(), pal.box_ground());
+        assert!(hint >= 4.5, "{k}: the hint in a box {hint:.2}");
+        assert!(contrast(pal.hint(), pal.text) > 1.3, "{k}: a hint does not look typed in");
         for (g, under) in grounds {
             let r = contrast(pal.blue_text, hsla(under));
             assert!(r >= 4.5, "{k}: blue text on {g}: {r:.2}");

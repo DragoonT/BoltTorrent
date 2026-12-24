@@ -596,6 +596,8 @@ pub struct Snapshot {
     /// The VPN the downloads are bound to, by the name people know. None: they go straight, as everything on
     /// this computer or through an ordinary adapter.
     pub through: Option<String>,
+    /// Peers see this computer's usual address all the same: the VPN's program lets torrents past it.
+    pub goes_past: bool,
     /// Whether peers can reach Air: incoming connections since its session came up.
     pub air_reach: AirReach,
     pub intake_reach: IntakeReach,
@@ -621,7 +623,7 @@ pub use bolttorrent_core::PartsGone;
 /// Whose Air's adapter is, where its name is given in turn.
 pub use bolttorrent_core::{KnownVpn, VpnQuestion};
 /// The VPN the torrents go through (Settings, VPN).
-pub use bolttorrent_services::{VpnScope, VpnView, VpnWay, WayKind, WayState};
+pub use bolttorrent_services::{Hides, VpnScope, VpnView, VpnWay, WayKind, WayState};
 
 /// A start of the download session with its list, as the engine tells it.
 pub use bolttorrent_core::{Startup, StartupStep};

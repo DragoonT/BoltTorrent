@@ -473,6 +473,7 @@ fn say_how_the_vpn_is(services: &Services) {
                 None | Some((_, WayState::Connecting | WayState::Ready)) => String::new(),
                 Some((name, WayState::On)) => format!("the torrents go through {name}"),
                 Some((name, WayState::Off)) => format!("{name} is off, the torrents wait"),
+                Some((_, WayState::Gone)) => "the VPN is not kept any more, the torrents wait".to_owned(),
                 Some((name, WayState::Lost(why))) if why.is_empty() => format!("{name} is off, the torrents wait"),
                 Some((name, WayState::Lost(why))) => format!("{name} is not connected, the torrents wait. {why}"),
             };

@@ -28,7 +28,7 @@ const VIEWS = {
   list: { view: "list" }, ...Object.fromEntries(TABS.map((k) => [k, { view: "list", tab: k }])), several: { view: "list", several: true },
   ...Object.fromEntries(OPENS.map((f) => [f, { view: "list", open: f }])),
   // The settings are longer than any window: what lies below, a screen at a time.
-  ...Object.fromEntries([2, 3, 4].map((n) => [`settingsDialog-${n}`, { view: "list", open: "settingsDialog", page: n - 1 }])),
+  ...Object.fromEntries([2, 3, 4, 5, 6, 7].map((n) => [`settingsDialog-${n}`, { view: "list", open: "settingsDialog", page: n - 1 }])),
   startup: { view: "startup" }, onetime: { view: "onetime" }, empty: { view: "empty" }, door: { view: "door" }, refused: { view: "refused" }, lost: { view: "list", lost: true }, nothing: { view: "list", query: "zzz" },
 };
 const jobs = [];

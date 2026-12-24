@@ -403,7 +403,9 @@ impl HeroView {
         } else {
             // The last pixels are the layout's rounding.
             beside -= 8. + 3. + SPAN_REST + text_width(window, span_short(span), theme::fs(11.5), FontWeight::NORMAL);
+            // With the session down no chart is drawn, and nobody measured how wide the line is now.
             fastest
+                .filter(|_| session_down.is_none())
                 .map(|b| Lf!("peak {speed}", "пик {speed}", speed = speed(b)))
                 .filter(|c| figures_width(window, c, theme::fs(11.5), FontWeight::NORMAL) <= beside)
         };

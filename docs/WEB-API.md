@@ -196,6 +196,21 @@ and changes nothing.
 
 qBittorrent's `max_active_checking_torrents` is 1 to 4 here.
 
+### The VPN
+
+`app/vpn` returns what **Settings → VPN** shows: `ways`, those in use first, and whether the VPN can be turned off (`can_leave`) and
+whether that would show other people your usual address (`exposes`). A way has an `id`, a `name`, its `kind` (`adapter`, `proxy`,
+`wireguard` or `amneziawg`), a `state` (`off`, `ready`, `on`, `connecting`, `lost` with a `why`, or `gone`), the address others see
+(`seen`) and what it does to yours (`hides`: `yes`, `no`, `past` or `unknown`). Keys and passwords are never in it.
+
+| Call (all `POST`) | What it does |
+| --- | --- |
+| `app/vpnUse` with `way` | the downloads go through it, once it answers. If it does not, the answer says why and nothing changes |
+| `app/vpnOff` | back to what was chosen before. It does not ask: look at `exposes` first |
+| `app/vpnUndo` | takes back the last use, turning off or removal, for a minute |
+| `app/vpnAdd` with `file` (the text of a `.conf`) and `name`, or with `proxy` (`127.0.0.1:1080`) | keeps it and returns its `way` |
+| `app/vpnRemove` with `way` | forgets one that is not in use |
+
 ### The state of the program
 
 `transfer/info` and the `server_state` of `sync/maindata` have three more objects:

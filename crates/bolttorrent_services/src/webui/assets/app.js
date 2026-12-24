@@ -464,8 +464,44 @@ function appearance() {
   told1();
   return [opt(t("mode"), t("modeHint"), mode), opt(t("theme"), say, back), el("div", { class: "opt tall themes" }, modes.map((m, i) => [el("small", { "aria-hidden": "true" }, t(`${m}Ones`)), groups[i]]))];
 }
+// Settings, VPN: what the torrents go through, as on the page of the program's window (settings/vpn.rs). It is asked for
+// again while it is on screen; `first` is what the server said when the settings were opened.
+function vpnPart(first) {
+  const card = el("div", { class: "card" });
+  let v = first, busy = "", why = "";
+  const load = async () => { const now = await get("app/vpn"); if (JSON.stringify(now) !== JSON.stringify(v)) { v = now; show(); } };
+  const watch = () => setTimeout(async () => { if (!card.isConnected) return; try { if (!busy) await load(); } catch { /* the page says itself that the server is gone */ } watch(); }, 3000);
+  // One change at a time. A VPN that does not answer has the words of the program under the list.
+  const change = (what, call, done) => act(async () => { if (busy) return; busy = what; why = ""; show(); try { await call(); if (done) toast(done, () => change("undo", () => api("app/vpnUndo"))); } catch (e) { if (e.message === "signed out") throw e; why = e.message; } finally { busy = ""; await load().catch(() => {}); show(); } });
+  const use = (w) => change(w.id, () => api("app/vpnUse", { way: w.id }), t("vpnThrough", { name: w.name }));
+  const off = () => { const go = () => change("off", () => api("app/vpnOff"), t("vpnIsOff")); if (v.exposes) dialog(t("vpnOffSure"), null, el("p", { class: "t2" }, t("vpnOffWhat")), (close) => [cancel(close), submit(t("vpnOff"), null, "kill")], { wide: "420px", go }); else go(); };
+  const add = (what) => change("add", async () => { const { way } = await api("app/vpnAdd", what); if (!v.ways.some((w) => w.downloads)) await api("app/vpnUse", { way }); });
+  const now = () => {
+    const w = v.ways.find((x) => x.downloads), values = w && { name: w.name, ip: w.seen || "" };
+    if (!w) return [v.system ? t("vpnThrough", { name: v.system }) : t("vpnStraight"), v.system ? t("vpnSystem") : v.direct ? t("vpnDirect", { ip: v.direct }) : ""];
+    if (w.state === "gone") return [t("vpnGone"), t("vpnGoneHint"), true];
+    if (w.state === "lost" || w.state === "off") return [t("vpnLost", values), t("vpnWaits"), true];
+    if (w.state !== "on") return [t("vpnTrying", values), t("vpnWaits")];
+    if (w.hides === "past") return [t("vpnPast", values), t("vpnPastHint", values), true];
+    if (w.hides === "no") return [t("vpnSame", values), t("vpnSameHint", values), true];
+    return [t("vpnThrough", values), w.hides === "yes" ? t("vpnHides", values) : w.seen ? t("vpnSeen", values) : t(w.asked ? "vpnUnsaid" : "vpnAsking")];
+  };
+  const word = (w) => t({ on: "vpnOn", ready: "vpnReady", connecting: "vpnConnecting", off: "vpnTurnOn" }[w.state] || "vpnSilent");
+  const row = (w) => opt(w.name, [word(w), w.state !== "off" && !w.place.startsWith("127.") ? w.place : ""].filter(Boolean).join(" · "), busy === w.id ? el("span", { class: "t2" }, t("vpnConnecting")) : w.downloads ? el("span", { class: "k" }, t("vpnUsed"))
+    : el("div", { class: "two" }, w.kept && !w.air && ico("trash", t("vpnRemove", { name: w.name }), () => change("remove", () => api("app/vpnRemove", { way: w.id }), t("vpnRemoved", { name: w.name }))), held(btn(t("vpnUse"), null, () => use(w), ""), w.state === "off")));
+  const held = (b, no) => { b.disabled = !!busy || !!no; return b; };
+  const file = el("input", { type: "file", accept: ".conf", hidden: true, onchange: async () => { const f = file.files[0]; if (!f) return; const text = await f.text(); file.value = ""; add({ name: f.name.replace(/\.conf$/i, ""), file: text }); } });
+  const show = () => {
+    const [title, hint, bad] = now(), say = el("small", { class: bad ? "red" : "" }, hint);
+    card.replaceChildren(opt(title, say, v.can_leave ? held(btn(t("vpnOff"), null, off)) : null), ...v.ways.filter((w) => w.state !== "gone").map(row),
+      opt(t("vpnAdd"), why ? el("small", { class: "red" }, why) : t("vpnAddHint"), el("div", {}, file, held(btn(t("vpnChoose"), "file-plus", () => file.click())))));
+  };
+  show(); watch();
+  return el("section", { "data-part": "vpn" }, el("h3", {}, "VPN"), card);
+}
 async function settingsDialog(at) {
-  await act(async () => { S.prefs = await get("app/preferences"); });
+  let vpn = null;
+  await act(async () => { [S.prefs, vpn] = await Promise.all([get("app/preferences"), get("app/vpn").catch(() => null)]); });
   const P = S.prefs, send = async (json) => { await api("app/setPreferences", { json: JSON.stringify(json) }); Object.assign(P, json); };
   // `then`: what follows the switch on the page.
   const sw = (word, hint, k, then = () => {}) => { const c = el("input", { type: "checkbox", class: "sw", role: "switch", checked: !!P[k], onchange: () => flip(c.checked, true) }); const flip = (v, undo) => act(async () => { try { await send({ [k]: v }); } catch (e) { c.checked = !!P[k]; throw e; } c.checked = v; then(); toast(t("saved"), undo ? () => flip(!v) : null); }); return opt(word, hint, c, "label"); };
@@ -499,6 +535,7 @@ async function settingsDialog(at) {
     part1("load", t("downloads"), opt(t("downloadFolder"), t("folderHint"), folder), nums(t("maxActive"), t("othersWait"), { value: active, none: active === null, min: 1, max: 1000, whole: true, keep: async (v) => { if (v) await send({ max_active_downloads: v }); } }),
       nums(t("seedTo"), t("seedToHint"), { value: P.max_ratio_enabled ? P.max_ratio : null, none: true, max: 9999, unit: "×", keep: (v) => send({ max_ratio_enabled: v !== null, max_ratio: v === null ? -1 : v }) }), sw(t("addPaused"), t("addPausedHint"), "add_stopped_enabled")),
     part1("net", t("network"), nums(t("port"), t("portHint"), { value: P.listen_port || null, min: 1, max: 65535, whole: true, keep: (v) => send({ listen_port: v }) }), sw(t("upnp"), "UPnP, NAT-PMP", "upnp"), sw(t("dht"), t("dhtHint"), "dht"), sw(t("lsd"), t("lsdHint"), "lsd"), sw(t("addToNew"), t("addToNewHint"), "add_trackers_enabled", listShown), listRow),
+    vpn && vpn.ways && vpnPart(vpn),
     part1("sign", t("signInPart"), P.bolttorrent_one_time_password && el("p", { class: "opt t2" }, t("oneTime")), signs(t("user"), t("min3"), 3, user, "web_ui_username"), signs(t("pass"), t("min6"), 6, pass, "web_ui_password"), opt(t("thisDevice"), t("signedInAt", { address: location.host }), btn(t("logout"), "log-out", leave)))));
   opened(d);
   for (const p of d.querySelectorAll(".pic")) { const pair = accentOn(p, PALETTES[S.look].dark.includes(p.dataset.palette)); if (pair) p.style.setProperty("--k", pair[0]); }

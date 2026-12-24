@@ -93,6 +93,7 @@ pub(super) fn look(file: PathBuf, folders: &[(String, PathBuf)]) -> anyhow::Resu
         tags_new: Vec::new(),
         rss: RssCarried { feeds_new: 4, rules_new: 2, rules_replaced: 1, ..RssCarried::default() },
         remotes: RemotesCarried { new: vec!["Seedbox".into()], bad: 0 },
+        vpns_new: vec!["nl-ams".into()],
         torrents_new: TORRENTS,
         torrents_here: 3,
         notes: vec![

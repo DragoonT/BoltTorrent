@@ -89,6 +89,9 @@ pub(super) fn part_brings(part: Part, look: &BackupLook) -> Option<String> {
             if changes > 0 {
                 out.push(settings(changes));
             }
+            if part == Part::Settings && !look.vpns_new.is_empty() {
+                out.push(Lf!("VPN: {names}", "VPN: {names}", names = few(&look.vpns_new)));
+            }
         }
         Part::Categories => {
             if !look.categories_new.is_empty() {
@@ -158,6 +161,7 @@ fn service(of: Service) -> &'static str {
         Service::Mail => L("e-mail", "почта"),
         Service::SearchSites => L("search sites", "поисковые сайты"),
         Service::RemoteServers => L("remote servers", "удалённые серверы"),
+        Service::Vpns => "VPN",
     }
 }
 

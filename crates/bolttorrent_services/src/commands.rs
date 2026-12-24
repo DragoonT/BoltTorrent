@@ -389,6 +389,21 @@ impl Services {
         self.state.vpns.leave(&self.state.engine).await
     }
 
+    /// Takes back the last of `use_vpn`, `leave_vpn` and `remove_vpn`, for a minute after it.
+    pub async fn undo_vpn(&self) -> Result<()> {
+        self.state.vpns.undo(&self.state.engine).await
+    }
+
+    /// A `use_vpn` that waits for an answer waits no longer.
+    pub fn give_up_vpn(&self) {
+        self.state.vpns.give_up();
+    }
+
+    /// The downloads go through a VPN, and peers see this computer's usual address all the same.
+    pub fn vpn_lets_past(&self) -> bool {
+        self.state.vpns.lets_past()
+    }
+
     pub fn rename_vpn(&self, way: &str, name: &str) -> Result<()> {
         self.state.vpns.rename(way, name)
     }
