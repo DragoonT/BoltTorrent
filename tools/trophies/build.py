@@ -1,6 +1,6 @@
 """Writes every trophy into the window's assets as `<key>.tgs` (Lottie JSON, gzip: Telegram's own
-format), and `<key>_in.tgs` beside it for one that has an entrance of its own; and checks what the
-window's small player and Telegram expect of them.
+format), and `<key>_in.tgs` beside it for one that has an entrance of its own, `<key>_play.tgs` for one that
+plays under the pointer; and checks what the window's small player and Telegram expect of them.
 
     py -3.12 tools\\trophies\\build.py              all of them
     py -3.12 tools\\trophies\\build.py whale ant    only these

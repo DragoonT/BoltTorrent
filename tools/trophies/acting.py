@@ -65,6 +65,16 @@ def come(t, *keys):
     return lambda f: last
 
 
+def act(t, *keys):
+    """What it does when the pointer comes to it (STYLE.md, "How it plays"): `keys` in the play act, and in the others
+    the value they begin with. It goes back to where it began, so the calm act goes on as if nothing had been."""
+    if not t.plays:
+        rest = keys[0][1]
+        return lambda f: rest
+    assert keys[0][0] == 0 and keys[-1][0] == END and (keys[-1][1] - keys[0][1]) % 360 == 0, "a play ends where it began, or whole turns further"
+    return keyed(*keys)
+
+
 def sway(amp, cycles=1, phase=0.0):
     """The calm swing: a sine that closes the loop."""
     return lambda f: amp * math.sin(TAU * (cycles * f / END + phase))

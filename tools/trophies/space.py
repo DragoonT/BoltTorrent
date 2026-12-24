@@ -15,7 +15,9 @@ PITCH = 11.5        # sin = 0.2: the ellipses of the cups
 
 
 def grid(t, yaw, busy=60):
-    """The frames of a thing that turns by `yaw`: close together while it comes, few in the calm."""
+    """The frames of a thing that turns by `yaw`: close together while it comes or plays, few in the calm."""
+    if t.plays:
+        return Glide([*range(0, END, 5)], yaw, END)
     if not t.enters:
         return swing()
     return Glide([*range(0, busy, 5), busy, 68, 78, 92, 110, 128, 146, 163], yaw, busy)
@@ -177,6 +179,8 @@ class Turned:
 
             def now(f):
                 a0, s, k = az + self.yaw(f), sin(self.pitch(f)), sin(PITCH)
+                # After a whole turn it is in front again (a play ends there; an entrance comes from below 0).
+                a0 -= 360 * max(0, math.floor((a0 + 180) / 360))
 
                 def to(x, y):
                     R = reach(y)

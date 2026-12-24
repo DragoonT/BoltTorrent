@@ -15,20 +15,23 @@ faithful full_moon friday_13 leap_day new_year anniversary hidden""".split()
 _DRAW = {}
 
 
-def trophy(key, fit=None, acts=False):
+def trophy(key, fit=None, acts=False, plays=False):
     """`fit`: (k, point) draws all of it k times the size about the point, to keep it off the edges.
-    `acts`: it is drawn in two acts, how it comes and how it lives after that (`Trophy.act`)."""
+    `acts`: it is drawn in two acts, how it comes and how it lives after that (`Trophy.act`); `plays`: and a third,
+    what it does when the pointer comes to it."""
     def keep(f):
         assert key in ORDER and key not in _DRAW, key
-        _DRAW[key] = f, fit, acts
+        _DRAW[key] = f, fit, acts, plays
         return f
     return keep
 
 
 def build(key, act=None):
-    """The trophy as it rests and loops; `act="in"`: how it comes, if it has that."""
-    draw, fit, acts = _DRAW[key]
+    """The trophy as it rests and loops; `act="in"`: how it comes, `act="play"`: what it does under the pointer, if
+    it has that."""
+    draw, fit, acts, plays = _DRAW[key]
     assert acts or act is None, f"{key} is one scene"
+    assert plays or act != "play", f"{key} does not play"
     t = Trophy(key, (act or "calm") if acts else None)
     t.fit = fit
     draw(t)
@@ -37,7 +40,8 @@ def build(key, act=None):
 
 def files(key):
     """What is written for it: the name of each file and the act in it."""
-    return {key: None, key + "_in": "in"} if _DRAW[key][2] else {key: None}
+    _, _, acts, plays = _DRAW[key]
+    return {key: None} | ({key + "_in": "in"} if acts else {}) | ({key + "_play": "play"} if plays else {})
 
 
 for _m in pkgutil.iter_modules(__path__):

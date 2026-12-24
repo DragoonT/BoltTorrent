@@ -6,7 +6,8 @@
 
 The gates are the ones of STYLE.md: nothing cut off by the canvas, no holes, jumps or flashes, a loop that
 closes, a file Telegram would take, a thing that fills its canvas. A scene has a silhouette that really acts. A
-trophy in two acts comes out of nothing, ends in the very picture the calm act begins with, and is calm there.
+trophy in two acts comes out of nothing, ends in the very picture the calm act begins with, and is calm there. One
+that plays leaves the calm act's first picture and comes back to it, and something is to be seen in between.
 """
 import os
 import sys
@@ -23,6 +24,7 @@ import sheet  # noqa: E402
 
 STORY, FILL, MOVE = 0.30, 0.82, 1.6
 CALM = 0.25, 1.5        # `move` of a calm act: it lives, and it does not fidget
+PLAY = 0.9, 5.0         # `move` of a play: more than the calm act, less than a storm
 
 
 def shots(data, at):
@@ -50,9 +52,31 @@ def acts(key, out):
     if not CALM[0] <= m["move"] <= CALM[1]:
         bad.append(f"move {m['move']:.2f} is not between {CALM[0]} and {CALM[1]}")
     yield key, len(calm.tgs()), paints(calm), m, bad
+    if "play" in art.files(key).values():
+        yield play(key, m, shots(b, (0, 1, 179)))
     if out:
-        for act in ("in", "calm"):
+        for act in art.files(key).values():
+            act = act or "calm"
             sheet.film(os.path.join(out, f"{key}_{act}.png"), key, act=act)
+
+
+def play(key, calm, seams):
+    """The play beside the calm act it leaves and comes back to."""
+    t = art.build(key, "play")
+    data = t.data()
+    n = measure.look(data)
+    first, second, last = shots(data, (0, 1, 179))
+    rest, after, end = seams
+    usual = np.abs(after - rest).mean()
+    bad = [x.split(": ", 1)[1] for x in build.check(key, t.lottie(), len(t.tgs()))] + list(edges.inspect(data))
+    for what, a, b in (("begin with", first, rest), ("end in", last, end)):
+        if np.abs(a - b).mean() > usual * 1.3 + 0.35:
+            bad.append(f"it does not {what} the calm act: {np.abs(a - b).mean():.2f}")
+    if np.abs(second - first).mean() > usual * 2 + 1:
+        bad.append("it starts with a jerk")
+    if not PLAY[0] <= n["move"] <= PLAY[1] or n["move"] < calm["move"] * 1.5:
+        bad.append(f"move {n['move']:.2f} is not between {PLAY[0]} and {PLAY[1]}, or too near the calm {calm['move']:.2f}")
+    return key + "_play", len(t.tgs()), paints(t), n, bad
 
 
 def paints(t):

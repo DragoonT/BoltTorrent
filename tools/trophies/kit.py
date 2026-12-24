@@ -677,8 +677,9 @@ class Layer(Group):
 
 
 class Trophy:
-    """`act`: a trophy drawn in two acts has two files of 180 frames each: "in", how it comes (once), and
-    "calm", how it lives after that (round and round). None: one scene that is both."""
+    """`act`: a trophy drawn in acts has a file of 180 frames for each: "in", how it comes (once), "calm", how it
+    lives after that (round and round), and "play", what it does when the pointer comes to it: out of the calm
+    act's first frame and back into it. None: one scene that is both of the first two."""
 
     def __init__(self, key, act=None):
         self.key, self.act, self.layers = key, act, []
@@ -688,6 +689,10 @@ class Trophy:
     @property
     def enters(self):
         return self.act == "in"
+
+    @property
+    def plays(self):
+        return self.act == "play"
 
     def live(self, fn, wake=(64, 172)):
         """The calm motion (a function of the frame that closes its loop). While the trophy comes it is
