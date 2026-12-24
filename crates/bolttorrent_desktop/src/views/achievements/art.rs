@@ -448,8 +448,23 @@ fn file(key: &'static str, tick: u32) -> &'static str {
     if tick < ACT { entrance(key) } else { key }
 }
 
-fn read(name: &str) -> Option<Lottie> {
-    find(name).and_then(|(_, tgs)| Lottie::read(tgs))
+#[cfg(not(test))]
+fn read(name: &str) -> Option<Arc<Lottie>> {
+    find(name).and_then(|(_, tgs)| Lottie::read(tgs)).map(Arc::new)
+}
+
+/// The windows of the tests come and go by the thousand, each with a shelf of its own: a file is read for the first of
+/// them, and stays.
+#[cfg(test)]
+fn read(name: &str) -> Option<Arc<Lottie>> {
+    static READ: parking_lot::Mutex<Option<HashMap<&'static str, Arc<Lottie>>>> = parking_lot::Mutex::new(None);
+    let (name, tgs) = find(name)?;
+    if let Some(known) = READ.lock().get_or_insert_default().get(name) {
+        return Some(known.clone());
+    }
+    let read = Arc::new(Lottie::read(tgs)?);
+    READ.lock().get_or_insert_default().insert(name, read.clone());
+    Some(read)
 }
 
 fn image(trophy: &Lottie, t: f32, side: u32) -> Option<RenderImage> {
@@ -503,7 +518,7 @@ fn trophy(name: &'static str, cx: &mut App) -> Option<Arc<Lottie>> {
         cx.update(|cx| {
             cx.default_global::<Shelf>()
                 .read
-                .insert(name, Made::from(made));
+                .insert(name, made.map_or(Made::Failed, Made::Ready));
             cx.refresh_windows();
         });
     })

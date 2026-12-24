@@ -96,19 +96,27 @@ impl Life {
 }
 
 impl State {
-    /// Fills every span but the half hour, whose seconds the chart has already (`hist`).
+    /// What each torrent gave by the day and the month. The spans of the chart come later
+    /// (`tell_spans`).
     pub(super) fn make_trend(&mut self) {
         self.trend = Trend::default();
-        if self.opts.scenario.empty() {
+        self.trend_told = self.opts.scenario.empty();
+        if self.trend_told {
             return;
         }
+        let life = self.life();
+        self.make_days(&life);
+        self.make_months();
+    }
+
+    fn life(&self) -> Life {
         let now = self.now;
         // On the first day BoltTorrent has run since this morning.
         let from = match self.opts.scenario {
             Scenario::FirstDay => now - 5 * HOUR,
             _ => 0,
         };
-        let life = Life {
+        Life {
             now,
             from,
             who: self
@@ -128,7 +136,17 @@ impl State {
                 .collect(),
             // The half hour the chart opens with, on the whole.
             up: self.hist.up.iter().sum::<f64>() / self.hist.up.len().max(1) as f64,
-        };
+        }
+    }
+
+    /// Fills every span but the half hour, whose seconds the chart has already (`hist`). A tenth of
+    /// a second in a plain build, and most windows of the tests never ask: so at the first look.
+    fn tell_spans(&mut self) {
+        if std::mem::replace(&mut self.trend_told, true) {
+            return;
+        }
+        let now = self.now;
+        let life = self.life();
         // From the finest span to the longest, whose peaks are never below the shorter ones'.
         let mut fastest: BTreeMap<u64, [u64; 3]> = self.fast_tens().into_iter().collect();
         let mut rates = vec![(0., 0.); life.who.len()];
@@ -195,8 +213,6 @@ impl State {
                 self.trend.fill(step, at, secs.max(1), moved, peak, &parts);
             }
         }
-        self.make_days(&life);
-        self.make_months();
     }
 
     /// The half hour by ten seconds: when each begins, and its speeds up, of Air, and down.
@@ -340,23 +356,29 @@ impl State {
                 down: t.t.down_bps,
                 peers: t.t.peers_connected,
             });
-        self.trend.add(self.now, moved, parts);
+        // Spans not told yet will have this second from the half hour.
+        if self.trend_told {
+            self.trend.add(self.now, moved, parts);
+        }
         for t in self.torrents.iter().take(super::queue::TOLD).filter(|t| t.t.up_bps > 0) {
             self.trend.count_day(&t.t.info_hash, self.now, t.t.up_bps);
         }
     }
 
-    pub(super) fn long_history(&self, span: ChartSpan) -> History {
+    pub(super) fn long_history(&mut self, span: ChartSpan) -> History {
+        self.tell_spans();
         self.trend.history(span, self.hist.end_unix)
     }
 
-    pub(super) fn long_window(&self, span: ChartSpan, from: u64, to: u64) -> Vec<WindowShare> {
+    pub(super) fn long_window(&mut self, span: ChartSpan, from: u64, to: u64) -> Vec<WindowShare> {
+        self.tell_spans();
         self.trend.window(span, from, to)
     }
 
     /// What a download received, no more than it has: the made-up past does not know how much of
     /// it is here.
-    pub(super) fn received(&self, hash: &str) -> anyhow::Result<Received> {
+    pub(super) fn received(&mut self, hash: &str) -> anyhow::Result<Received> {
+        self.tell_spans();
         let t = self.torrents.iter().find(|t| t.t.info_hash == hash);
         let t = t.ok_or_else(|| anyhow::anyhow!("Torrent not found"))?;
         let mut r = self.trend.received(hash, t.t.added_unix, self.hist.end_unix);
@@ -398,7 +420,7 @@ mod tests {
     /// computer slept, and a longer span never says a lower peak than a shorter one.
     #[test]
     fn the_long_history_looks_lived_in() {
-        let s = made(Scenario::Normal);
+        let mut s = made(Scenario::Normal);
         let month = s.long_history(ChartSpan::Month);
         let mean = |hours: std::ops::Range<u32>| {
             let (mut sum, mut ran) = (0, 0);

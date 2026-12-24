@@ -177,6 +177,8 @@ struct State {
     hist: HistF,
     /// The longer spans of the chart (`demo/trend.rs`).
     trend: bolttorrent_core::trend::Trend,
+    /// Whether its spans were made up yet: they are at the first look at one of them.
+    trend_told: bool,
     /// What each torrent gave in the last 1, 7 and 30 days.
     given: [bolttorrent_core::GivenDays; 3],
     /// How full the disks are (`demo/full.rs`).

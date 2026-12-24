@@ -175,6 +175,7 @@ impl State {
                 disk: Vec::new(),
             },
             trend: Default::default(),
+            trend_told: false,
             given: Default::default(),
             disks: Default::default(),
             log: Vec::new(),
