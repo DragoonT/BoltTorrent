@@ -1025,7 +1025,7 @@ msgstr "Wznów"
 #: crates/bolttorrent_desktop/src/views/settings/preview.rs
 #: crates/bolttorrent_services/src/webui/assets/words.json
 msgid "Pause"
-msgstr "Wstrzymaj"
+msgstr "Pauza"
 
 #. Russian: Проверить файлы
 #: crates/bolttorrent_desktop/src/views/classic/many.rs
@@ -2665,7 +2665,7 @@ msgstr "Ustawienia (Ctrl+,)"
 #: crates/bolttorrent_desktop/src/views/remote/words.rs
 #: crates/bolttorrent_services/src/webui/assets/words.json
 msgid "Downloading"
-msgstr "Pobieranie"
+msgstr "Pobiera"
 
 #. Russian: Раздаётся
 #. Russian: Отдают
@@ -2676,7 +2676,7 @@ msgstr "Pobieranie"
 #: crates/bolttorrent_desktop/src/views/remote/words.rs
 #: crates/bolttorrent_services/src/webui/assets/words.json
 msgid "Seeding"
-msgstr "Udostępnianie"
+msgstr "Udostępnia"
 
 #. Russian: Пауза проверки
 #. Russian: Проверка на паузе
@@ -6050,7 +6050,7 @@ msgstr[2] "wierszy"
 #. Russian: Весь журнал
 #: crates/bolttorrent_desktop/src/views/details/log/mod.rs
 msgid "Full log"
-msgstr "Pełny dziennik"
+msgstr "Dziennik"
 
 #. Russian: Главное
 #: crates/bolttorrent_desktop/src/views/details/log/mod.rs
@@ -7308,7 +7308,7 @@ msgstr "Pliki: {files}"
 #: crates/bolttorrent_desktop/src/views/details/panel/peers.rs
 #, python-brace-format
 msgid "Connected {live}"
-msgstr "Połączonych {live}"
+msgstr "Połączeni {live}"
 
 #. Russian: Все {known}
 #: crates/bolttorrent_desktop/src/views/details/panel/peers.rs
