@@ -7,7 +7,7 @@ name: Start again what never started
 # It runs nothing of the run it looks at: only its jobs' names and times are read.
 on:
   workflow_run:
-    workflows: [CI, Release]
+    workflows: [CI, Release, Warm up for a release]
     types: [completed]
 
 permissions: {}

@@ -144,10 +144,17 @@ jobs:
           shared-key: windows-release
           save-if: false
 
+      # The program that writes the update file in one go with the others: by itself it has other features, and half of the
+      # libraries would be compiled a second time for it. The installer, which make-setup.ps1 finds ready, beside them: the
+      # end of each of the two is one long piece of work for one processor.
       - name: Build
+        shell: bash
         run: |
-          cargo build --locked --release -p bolttorrent-desktop -p bolttorrent
-          cargo build --locked --release -p bolttorrent-services --bin bolttorrent-sign
+          set -euo pipefail
+          cargo build --locked --profile setup -p bolttorrent-setup & setup=$!
+          cargo build --locked --release -p bolttorrent-desktop -p bolttorrent -p bolttorrent-services \
+            --bin bolttorrent --bin bolttorrent-classic --bin bolttorrent-sign
+          wait "$setup"
 
       # What the version brought travels inside the program too: it must be what the changelogs and the story say now.
       - name: Check the news inside the program

@@ -51,9 +51,11 @@ jobs:
         run: |
           # Our window is not kept, and it takes the longest: an empty one has the same libraries.
           echo 'fn main() {}' > crates/bolttorrent_desktop/src/main.rs
-          cargo build --locked --release -p bolttorrent-desktop -p bolttorrent
-          cargo build --locked --release -p bolttorrent-services --bin bolttorrent-sign
-          cargo build --locked --profile setup -p bolttorrent-setup
+          set -euo pipefail
+          cargo build --locked --profile setup -p bolttorrent-setup & setup=$!
+          cargo build --locked --release -p bolttorrent-desktop -p bolttorrent -p bolttorrent-services \
+            --bin bolttorrent --bin bolttorrent-classic --bin bolttorrent-sign
+          wait "$setup"
 
   macos:
     name: Libraries for macOS

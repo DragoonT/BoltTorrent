@@ -137,8 +137,13 @@ jobs:
           shared-key: tests-${{ matrix.part == 'engine' && 'engine' || 'window' }}
           save-if: ${{ github.ref == 'refs/heads/main' && !startsWith(matrix.part, 'fit') }}
 
+      # Windows' own folder for passing files is on the slow one of GitHub's two disks, and the engine's tests write and
+      # flush thousands of them.
       - name: Test
         if: matrix.os != 'a Mac on Windows'
+        env:
+          TEMP: ${{ runner.temp }}
+          TMP: ${{ runner.temp }}
         run: python tools/tests.py ${{ matrix.part }}
 
       - name: Test that every text fits on a Mac
