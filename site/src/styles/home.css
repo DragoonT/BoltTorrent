@@ -62,7 +62,6 @@ html[data-os="mac"] .get [data-for]:not([data-for="mac"]), html[data-os="linux"]
 /* A piece that comes falls into its place from above */
 .play-pieces i { position: relative; flex: 1; border-radius: 2px; background: #131215; overflow: hidden; } .play-pieces i:first-child { border-radius: .625rem 2px 2px .625rem; } .play-pieces i:last-child { border-radius: 2px .625rem .625rem 2px; }
 .play-pieces i::before { content: ""; position: absolute; inset: 0; background: #85858e; transform: translateY(-101%); transition: transform .3s cubic-bezier(.2,.9,.3,1), background-color .25s; } .play-pieces .have::before { transform: none; } .play-pieces .have.on::before { background: var(--lemon); } .play-pieces .next { box-shadow: inset 0 0 0 2px var(--lemon); }
-.play.again .play-pieces i::before { transition-delay: calc(var(--i) * 9ms); }
 .play-head { position: absolute; left: 0; top: -.5rem; bottom: -.375rem; width: 4px; margin-left: -2px; border-radius: 2px; background: #fff; box-shadow: 0 0 0 2px #232327; pointer-events: none; }
 .play-line input { position: absolute; inset: -.5rem -.5rem -.5rem; width: calc(100% + 1rem); height: calc(100% + 1rem); margin: 0; opacity: 0; cursor: ew-resize; }
 .play-line:has(input:focus-visible) .play-head { box-shadow: 0 0 0 3px var(--lemon); }

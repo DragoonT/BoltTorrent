@@ -25,11 +25,11 @@ export function picture(canvas: HTMLCanvasElement) {
     if (night > 0) for (let i = 0; i < 34; i++) { const x = (i * .6180339 + .13) % 1, y = (i * .7548776 + .31) % 1; fill([240, 240, 225], night * (.35 + .5 * ((i * 7) % 5) / 5) * (1 - y * .5)); g.beginPath(); g.arc(x * w, y * hy * .74, (.8 + ((i * 3) % 4) * .3) * h / 380, 0, 7); g.fill(); }
     // the air around the sun, in rings without a gradient
     [4.6, 3.1, 1.95].forEach((q, i) => { fill(mix(sky, mix(lit, LEMON, .35), [.1, .2, .34][i] * (1 - low))); g.beginPath(); g.arc(sx, sy, R * q, 0, 7); g.fill(); });
+    // the clouds go by behind its disc: it is a button
+    [[.2, .2, 1], [.62, .13, .8], [.9, .3, 1.2]].forEach(([x, y, s], i) => { const X = (((x + t * .0011 * (1 + i * .4)) % 1.3) - .15) * w, Y = y * h, S = s * h * .05; fill(mix(sky, lit, .42)); g.beginPath(); g.roundRect(X - 2.6 * S, Y, 5.2 * S, S * .8, S * .4); g.roundRect(X - 1.2 * S, Y - S * .62, 3 * S, S * .8, S * .4); g.fill(); });
     fill(LEMON); g.beginPath(); g.arc(sx, sy, R, 0, 7); g.fill();
     if (moon > 0) [[2.1, .05], [1.5, .09]].forEach(([q, a]) => { fill(mix(sky, MOON, a)); g.beginPath(); g.arc(mx, my, R * q, 0, 7); g.fill(); });
     if (moon > 0) { fill(MOON); g.beginPath(); g.arc(mx, my, R, 0, 7); g.fill(); }
-    // clouds
-    [[.2, .2, 1], [.62, .13, .8], [.9, .3, 1.2]].forEach(([x, y, s], i) => { const X = (((x + t * .0011 * (1 + i * .4)) % 1.3) - .15) * w, Y = y * h, S = s * h * .05; fill(mix(sky, lit, .42)); g.beginPath(); g.roundRect(X - 2.6 * S, Y, 5.2 * S, S * .8, S * .4); g.roundRect(X - 1.2 * S, Y - S * .62, 3 * S, S * .8, S * .4); g.fill(); });
     // a mountain is two sides, and the one that looks at the sun is bright
     const shape = (l: number[][]) => { g.beginPath(); l.forEach(([x, y], i) => (i ? g.lineTo(x, y) : g.moveTo(x, y))); g.closePath(); g.fill(); };
     const range = (f: number, dim: number) => PEAKS.forEach(([x, high, a, b], i) => {
