@@ -8,6 +8,7 @@ import Hero from '../components/home/Hero.astro';
 import Room from '../components/home/Room.astro';
 import Said from '../components/home/Said.astro';
 import Pace from '../components/home/Pace.astro';
+import Wishes from '../components/home/Wishes.astro';
 import { ic } from '../app/kit';
 import { site } from '../data/site';
 import { faq } from '../data/faq';
@@ -18,6 +19,7 @@ import '../styles/home/hero.css';
 import '../styles/home/room.css';
 import '../styles/home/said.css';
 import '../styles/home/pace.css';
+import '../styles/home/wishes.css';
 
 const answers = asked.map((id) => faq.flatMap((c) => c.list).find((q) => q.id === id)!);
 ---
@@ -40,6 +42,15 @@ const answers = asked.map((id) => faq.flatMap((c) => c.list).find((q) => q.id ==
       <p class="ink lead" data-come>People write what they miss, and a day later it is in the next version. That one comes by itself, and goes in when it is in nobody’s way.</p>
     </div>
     <Pace />
+  </section>
+
+  <section class="since" id="since" aria-labelledby="h-old">
+    <div class="cols">
+      <h2 class="ink" id="h-old" data-come><span class="hline">Some wishes are old.</span> <span class="hline">Here they took a day.</span></h2>
+      <p class="ink lead" data-come>qBittorrent is a good program, and with so many users it has to be careful. A young one can still run.</p>
+    </div>
+    <Wishes />
+    <p class="wishes-note">All lines run at the same speed, two days in a second. Press a dark one to change the scale.</p>
   </section>
 
   <section class="does" id="does" aria-labelledby="h-does">
@@ -138,6 +149,7 @@ const answers = asked.map((id) => faq.flatMap((c) => c.list).find((q) => q.id ==
   import { pace } from '../scripts/home/pace';
   import { room } from '../scripts/home/room';
   import { said } from '../scripts/home/said';
+  import { wishes } from '../scripts/home/wishes';
   import { buttons, reveal } from '../scripts/home/reveal';
   import { acts } from '../scripts/home/acts';
   import { hero } from '../scripts/home/hero';
@@ -148,7 +160,7 @@ const answers = asked.map((id) => faq.flatMap((c) => c.list).find((q) => q.id ==
   import { pick } from '../scripts/home/scenes/pick';
   import { search } from '../scripts/home/scenes/search';
   import { $ } from '../scripts/util';
-  reveal(); buttons(); void hero($('.hero')); asPicture($('.hero')); said($('#said'));
+  reveal(); buttons(); void hero($('.hero')); asPicture($('.hero')); said($('#said')); wishes($('#wishes'));
   const light = $('#room'), fresh = $('#pace'), watch = $('#do-watch'), both = $('.both'), leave = acts([[light, room(light, () => leave(light))], [fresh, pace(fresh, () => leave(fresh))], [watch, play($('#play'), () => leave(watch))], [$('#do-pick'), pick], [$('#do-search'), search], [$('#do-episodes'), episodes], [$('#do-mend'), mend], [$('#do-numbers'), numbers], [both, arrive]]);
   looks($('#moving'), () => leave(both));
 </script>
