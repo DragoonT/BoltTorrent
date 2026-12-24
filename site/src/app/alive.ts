@@ -1,8 +1,7 @@
 // What a second does to the torrents of a window that lives: the speeds waver, bytes come in and go out, and everything the program works out of them goes along
 // (format.rs has the same rules for sizes and times). One that is complete seeds.
-import { torrents, type Torrent } from './demo';
+import { born, type Torrent } from './demo';
 
-const born = (t: Torrent) => torrents.find((x) => x.id === t.id)!;
 export const mb = (s: string) => parseFloat(s) * ({ B: 1 / 1048576, KB: 1 / 1024, GB: 1024 }[s.split(' ')[1]] ?? 1);
 export const size = (v: number) => { const [n, u] = v >= 999.5 ? [v / 1024, 'GB'] : v >= 1 ? [v, 'MB'] : v > 0 ? [v * 1024, 'KB'] : [0, 'B']; return `${v > 0 ? n.toFixed(n < 100 ? 1 : 0) : 0} ${u}`; };
 export const duration = (s: number) => { const m = Math.floor(s / 60), h = Math.floor(m / 60); return s < 60 ? `${Math.max(1, Math.floor(s))} s` : m < 60 ? `${m} min` : m % 60 ? `${h} h ${m % 60} min` : `${h} h`; };
@@ -12,7 +11,7 @@ const own = (t: Torrent & Partial<Own>): Own => ({ got: t.got ?? t.part * mb(t.s
 
 /** Says everything about a torrent that follows from what it has */
 function tell(t: Torrent & Own): Torrent & Own {
-  const all = mb(t.size), was = born(t), part = Math.min(1, t.got / all), whole = part === 1, left = whole ? '—' : t.pace[0] ? duration((all - t.got) / (t.pace[0] / 1000)) : '∞', peers = `${t.peers} peer${t.peers === 1 ? '' : 's'}`;
+  const all = mb(t.size), was = born(t.id), part = Math.min(1, t.got / all), whole = part === 1, left = whole ? '—' : t.pace[0] ? duration((all - t.got) / (t.pace[0] / 1000)) : '∞', peers = `${t.peers} peer${t.peers === 1 ? '' : 's'}`;
   return { ...t, part, pct: whole ? '100%' : `${(part * 100).toFixed(1)}%`, have: whole ? t.size : size(t.got), left, sent: size(t.gave), ratio: t.gave / all, given: t.gave / all / 2, done: whole ? t.pieces : Math.min(t.pieces, was.done + Math.floor((t.got - was.part * all) / 4)),
     line: whole ? `downloaded · sent ${size(t.gave)} of ${size(2 * all)} · ${peers}` : `${size(t.got)} of ${t.size} · ${left} left · ${peers}` };
 }

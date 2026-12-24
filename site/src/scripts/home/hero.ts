@@ -1,5 +1,6 @@
-// The first screen. The marker runs through its word, the window lives, a second in each second, and if nobody touches it our pointer shows once that it answers: it stops one download,
-// and the next in line starts (where the button for that is below the screen, it goes through the filters of the list). As soon as the visitor's own pointer comes, ours goes.
+// The first screen. The marker runs through its word, the window lives, a second in each second, and if nobody touches it our pointer shows once that it answers: it stops one download, the next in line starts,
+// and it adds a new one (where the button for that is below the screen, it goes through the filters of the list). As soon as the visitor's own pointer comes, ours goes.
+import { get } from '../../app/lazy';
 import { wake as live } from '../../app/live';
 import { $, clamp, mover, narrow, onScreen, still, wake } from '../util';
 import { along, Pointer, type Way } from './pointer';
@@ -26,18 +27,19 @@ function guide(stage: HTMLElement) {
   if (document.hidden || !seen()) return;
   const pointer = new Pointer(stage), size = clamp(stage.clientWidth / 1000 * 1.3, 1.1, 2), at = (e: Element, fx: number, fy: number): [number, number] => { const a = stage.getBoundingClientRect(), b = e.getBoundingClientRect(); return [b.left - a.left + b.width * fx, b.top - a.top + b.height * fy]; };
   const row = (id: string) => $(`.a-row[data-id="${id}"]`, stage), out: [number, number] = [stage.clientWidth * 1.04, stage.clientHeight * .82];
-  /** When it presses, on what, how long it is on its way there and how the way bends */
-  type Step = [T: number, what: () => HTMLElement, fx: number, fy: number, travel: number, bow: number];
+  /** When it presses, on what, how long it is on its way there and how the way bends. opens: the next thing to press comes with this press */
+  type Step = [T: number, what: () => HTMLElement, fx: number, fy: number, travel: number, bow: number, opens?: boolean];
   const chip = (id: string) => $(`.a-chip[data-filter="${id}"]`, stage), stop = () => $('[data-act="pause"].a-wide', stage), first: Step = [1.35, () => row('kdenlive'), .47, .62, 1.05, -.14];
-  const plan: Step[] = stop().getBoundingClientRect().bottom < innerHeight - 10 ? [first, [2.75, stop, .55, .6, .85, .16], [4.95, () => row('arch'), .43, .62, 1.1, .16]] : [first, [2.75, () => chip('completed'), .5, .7, .8, .16], [4.2, () => chip('active'), .5, .7, .5, -.2], [5.6, () => chip('all'), .5, .7, .45, -.2], [6.8, () => row('arch'), .43, .62, .75, -.2]], END = plan[plan.length - 1][0] + 1.55;
+  const plan: Step[] = stop().getBoundingClientRect().bottom < innerHeight - 10 ? [first, [2.75, stop, .55, .6, .85, .16], [4.3, () => $('.a-add', stage), .5, .7, .9, -.18, true], [5.85, () => $('.a-layer .a-dbtn.main', stage), .5, .7, .95, .2]] : [first, [2.75, () => chip('completed'), .5, .7, .8, .16], [4.2, () => chip('active'), .5, .7, .5, -.2], [5.6, () => chip('all'), .5, .7, .45, -.2], [6.8, () => row('arch'), .43, .62, .75, -.2]], END = plan[plan.length - 1][0] + 1.55;
+  if (plan.some((p) => p[6])) void get('gate').catch(() => {});
   const way: Way = [[.1, ...out]], press: number[] = []; let t = 0, step = 0, end = END;
   const leave = () => { if (end !== END) return; const [x, y] = along(way, t); way.length = 0; way.push([t - .01, x, y], [t + .5, ...out, .5, -.1]); step = plan.length; end = t + .5; };
-  const add = () => { const p = plan[step]; if (p) { way.push([p[0] - .16, ...at(p[1](), p[2], p[3]), p[4], p[5]]); press.push(p[0]); } else way.push([END, ...out, 1.05, -.16]); };
+  const add = () => { const p = plan[step]; if (p) { if (!p[1]()) return leave(); way.push([p[0] - .16, ...at(p[1](), p[2], p[3]), p[4], p[5]]); press.push(p[0]); } else way.push([END, ...out, 1.05, -.16]); };
   add();
   const mine = (e: Event) => { if (real(e)) leave(); }; HAND.forEach((n) => stage.addEventListener(n, mine, { passive: true }));
   const off = mover((dt) => {
     t += dt; const p = plan[step];
-    if (p && t >= p[0]) { const e = p[1](); if (!e.classList.contains('a-row')) e.animate({ transform: ['scale(.94)', 'none'] }, { duration: 260, easing: 'ease-out' }); e.click(); step++; add(); }
+    if (p && t >= p[0] && press.includes(p[0])) { const e = p[1](); if (!e.classList.contains('a-row')) e.animate({ transform: ['scale(.94)', 'none'] }, { duration: 260, easing: 'ease-out' }); e.click(); step++; if (p[6]) setTimeout(add, 120); else add(); }
     if (t >= end || !stage.isConnected) { pointer.hide(); HAND.forEach((n) => stage.removeEventListener(n, mine)); off(); return false; }
     pointer.draw(t, way, { s: size, press }); return true;
   });

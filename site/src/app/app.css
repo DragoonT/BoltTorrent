@@ -305,6 +305,14 @@
 .app.live button { cursor: pointer; }
 .app.live button:disabled { cursor: default; }
 
+/* What a window that answers opens (doors.ts): a dialog over it, or a whole other window */
+.a-layer { position: absolute; inset: 0; z-index: 5; } .a-layer.whole { display: flex; flex-direction: column; background: var(--bg); }
+.app.live :is([data-open], [data-do]) { cursor: pointer; }
+.a-tool[data-open]:hover, .a-seg > [data-open]:hover { background: var(--raise-2); color: var(--text); } .a-quiet[data-open]:hover { border-radius: 14px; background: var(--raise-2); color: var(--text); } .a-tab[data-open]:hover, .a-tab[data-do]:hover { color: var(--text); } .a-commands[data-open]:hover { border-color: var(--line-2); color: var(--text-2); }
+.a-add[data-open]:hover, .c-add[data-open]:hover, .a-dbtn.main[data-do]:hover { background: color-mix(in srgb, var(--k), #fff 22%); } .c-tool[data-open]:hover { background: var(--raise-2); } .a-dbtn[data-do]:not(.main):hover, .a-dialog .dh > i[data-do]:hover, .acts > [data-do]:hover { background: var(--raise-3); border-radius: 6px; color: var(--text); } .gt-files > [data-do]:hover { background: var(--raise); } .gt-head > [data-do]:hover { color: var(--text); }
+@media (prefers-reduced-motion: no-preference) { .a-layer .a-over { animation: a-smoke .14s ease-out; } .a-layer :is(.a-dialog, .pa-box) { animation: a-comes .2s cubic-bezier(.2, .9, .3, 1); } }
+@keyframes a-smoke { from { background-color: transparent; } } @keyframes a-comes { from { opacity: 0; transform: translateY(8px) scale(.975); } }
+
 /* The Russian words are longer: the program shows fewer of them */
 .a-details .full [data-t="more"] { display: none; }
 :lang(ru) .a-details .tabs [data-t="more"] { display: flex; }

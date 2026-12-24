@@ -21,6 +21,17 @@ export const torrents: readonly Torrent[] = [
   { id: 'sintel', name: 'Sintel 4K', cat: 'Video', kind: 'film', what: 'Video', state: 'up', part: 1, pct: '100%', size: '4.4 GB', have: '4.4 GB', line: 'downloaded · sent 3.1 GB of 8.8 GB · 3 peers', sent: '3.1 GB', given: .355, ratio: .71, down: 0, up: 802, peers: 3, left: '—', swarm: [66, 1], pieces: 1126, done: 1126, avail: '1.72', replied: 'replied 22 min ago', next: 'in 27 min', added: 'Mon at 09:13', day: 'Mon, 21 Dec', seeding: '20 h', hash: 'f90d7c98…5214', files: 9 },
   { id: 'bunny', name: 'Big Buck Bunny 60fps', cat: 'Video', kind: 'film', what: 'Video', state: 'done', part: 1, pct: '100%', size: '870 MB', have: '870 MB', line: 'limit reached · ratio 2.00 of 2.00', sent: '1.7 GB', given: 1, ratio: 2, down: 0, up: 0, peers: 0, left: '—', swarm: [249, 8], pieces: 218, done: 218, avail: '1.00', replied: 'replied 6 min ago', next: 'in 18 min', added: 'Sat at 09:13', day: 'Sat, 19 Dec', seeding: '2 d 22 h', hash: '35a18e0a…c415', files: 9 },
 ];
+/** Those that somebody added to a window that answers (live.ts) */
+const more = new Map<string, Torrent>();
+/** A new torrent of so many files. It downloads at once, over the queue of three */
+export function made(name: string, size: string, mb: number): Torrent {
+  const id = `new${more.size + 1}`, down = 9600, min = Math.max(1, Math.round(mb / 9.6 / 60)), left = min < 60 ? `${min} min` : `${Math.floor(min / 60)} h ${min % 60} min`, video = /\b(1080p|2160p|4K|S\d\dE\d\d)\b|\(\d{4}\)/.test(name);
+  const t: Torrent = { id, name, kind: video ? 'film' : 'disc', what: video ? 'Video' : 'Linux', state: 'down', part: 0, pct: '0%', size, have: '0 B', line: `0 B of ${size} · ${left} left · 31 peers`, sent: '0 B', given: 0, ratio: 0, down, up: 0, peers: 31, left, swarm: [214, 19], pieces: Math.max(1, Math.round(mb / 4)), done: 0, avail: '12.40',
+    replied: 'replied 1 min ago', next: 'in 29 min', added: today, day: today, seeding: '—', hash: '7c40e1b2…96fd', files: 1, file: name, past: [[1], '9.6 MB in 1 min, 9.6 MB/s on average'] };
+  more.set(id, t); return t;
+}
+/** A torrent as it was at first */
+export const born = (id: string) => torrents.find((t) => t.id === id) ?? more.get(id)!;
 export const speed = (kb: number) => (kb >= 1000 ? `${(kb / 1000).toFixed(1)} MB/s` : `${kb} KB/s`);
 export const stateIcon: Record<State, [string, boolean]> = { down: ['circle-arrow-down', true], queued: ['clock', false], paused: ['circle-pause', false], up: ['circle-arrow-up', true], done: ['circle-check', false] };
 /** The last half an hour of the download speed, as the big tile shows it: 54 columns, 0 to 1 */

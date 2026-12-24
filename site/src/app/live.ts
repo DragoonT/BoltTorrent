@@ -1,8 +1,9 @@
 // A window that answers: pick a torrent, pause it, filter, find. The queue keeps the program's rule:
-// three downloads at once, and when one stops, the next in line starts. Nothing moves by itself, unless the window is asked to live: then a second passes in it each second (alive.ts).
-import { keep, mb, pass, size, type Own } from './alive';
+// three downloads at once, and when one stops, the next in line starts. What opens another window of the program opens it (doors.ts). Nothing moves by itself, unless the window is asked to live: then a second passes in it each second (alive.ts).
+import { keep, mb, pass, size } from './alive';
 import { classicPane, classicRow, catFilters, statusFilters, type Tab } from './classic';
-import { halfHour, speed, torrents, type Torrent } from './demo';
+import { born, halfHour, made, speed, torrents, upHour, type Torrent } from './demo';
+import { doors } from './doors';
 import { morph, morphList, parse } from './morph';
 import { base } from '../i18n/base';
 import { icons } from './kit';
@@ -30,10 +31,10 @@ export function start(box: HTMLElement, { onPick, alive = false }: Way = {}) {
   const day = { today: 18.7 * 1024, down: 9.8 * 1024, up: 6.2 * 1024, half: [...halfHour], moved: 0, peak: 8500, seconds: 0 };
   // The same torrent in another state
   const as = (t: Torrent, state: Torrent['state']): Torrent => {
-    const born = torrents.find((x) => x.id === t.id)!;
+    const was = born(t.id);
     if (state === 'paused') return { ...t, ...still, state, left: t.part === 1 ? '—' : '∞', line: t.part === 1 ? t.line.replace(/ · \d+ peers?$/, '') : t.part ? `${t.have} of ${t.size}` : `${t.size}, not started yet` };
     if (state === 'queued') return { ...t, ...still, state, left: '∞', line: t.part ? `${t.have} of ${t.size}` : `${t.size}, not started yet` };
-    return keep(t, { ...born, ...(state === 'down' ? run[t.id] : {}), state });
+    return keep(t, { ...was, ...(state === 'down' ? run[t.id] : {}), state });
   };
   const queue = () => {
     let free = AT_ONCE - list.filter((t) => t.state === 'down').length;
@@ -54,8 +55,8 @@ export function start(box: HTMLElement, { onPick, alive = false }: Way = {}) {
     else {
       panel('.a-details', details(now, true));
       const [d, u] = speed(down).split(' '), [a, b] = speed(up).split(' ');
-      const rest = list.filter((t) => t.state === 'down' || t.state === 'queued'), whole = rest.reduce((a, t) => a + mb(t.size), 0), top = Math.min(1, down / 7500);
-      morph($('.a-hero')!, parse(hero({ down: d, unit: u, up: a, upUnit: b, seeding: list.filter((t) => t.state === 'up').length, waiting: list.filter((t) => t.state === 'queued').length, active: list.filter((t) => t.state === 'down').length, last: top, left: last(list), part: whole ? rest.reduce((a, t) => a + mb(t.size) * t.part, 0) / whole : 1, today: (day.today / 1024).toFixed(1), peak: (day.peak / 1000).toFixed(1) }, { v: day.half, marks: [283, 317].map((x) => x - day.moved * 344 / 54) }))[0]);
+      const rest = list.filter((t) => t.state === 'down' || t.state === 'queued'), whole = rest.reduce((a, t) => a + mb(t.size), 0), k = 8500 / day.peak;
+      morph($('.a-hero')!, parse(hero({ down: d, unit: u, up: a, upUnit: b, seeding: list.filter((t) => t.state === 'up').length, waiting: list.filter((t) => t.state === 'queued').length, active: list.filter((t) => t.state === 'down').length, last: down / day.peak, left: last(list), part: whole ? rest.reduce((a, t) => a + mb(t.size) * t.part, 0) / whole : 1, today: (day.today / 1024).toFixed(1), peak: (day.peak / 1000).toFixed(1) }, { v: day.half.map((x) => x * k), up: [...upHour.slice(0, -1), Math.min(1, upHour[21] * up / 1304)], marks: [283, 317].map((x) => x - day.moved * 344 / 54) }))[0]);
     }
     const say: Record<string, string> = { down: speed(down), up: speed(Math.round(up)), peers: String(peers), active: String(list.filter((t) => t.state === 'down').length), session: `session ↓ ${size(day.down)} ↑ ${size(day.up)}` };
     app.querySelectorAll<HTMLElement>('[data-sum]').forEach((e) => { const v = say[e.dataset.sum!]; if (v !== undefined && e.dataset.said !== v) { e.dataset.said = v; e.textContent = v; } });
@@ -90,12 +91,22 @@ export function start(box: HTMLElement, { onPick, alive = false }: Way = {}) {
   // The label stands on the whole field, so a press beside the words also reaches it
   field?.parentElement?.addEventListener('click', () => field.focus({ preventScroll: true }));
   tabs();
+  /** A new one comes in on top, and the others make room for it */
+  const add = (name: string, much: string) => {
+    list = [made(name, much, mb(much)), ...list]; on = list[0].id; draw(); if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    const all = [...rows.querySelectorAll<HTMLElement>('[data-id]')], high = all[0]?.offsetHeight ?? 0; all.forEach((r, i) => r.animate({ transform: [`translateY(${-high}px)`, 'none'] }, { duration: 320, delay: Math.min(i, 8) * 14, easing: 'cubic-bezier(.2,.9,.25,1.08)', fill: 'backwards' }));
+  };
+  doors(app, { add, now() { const t = list.find((x) => x.id === on)!; return { name: t.name, still: t.state === 'paused' || t.state === 'done' }; }, act(what) {
+    if (what === 'remove') { if (list.length < 2) return; const i = list.findIndex((t) => t.id === on); list = list.filter((t) => t.id !== on); on = list[Math.min(i, list.length - 1)].id; }
+    else list = list.map((t) => (what === 'all' ? (t.state === 'done' ? t : as(t, 'paused')) : t.id === on ? as(t, t.state === 'paused' || t.state === 'done' ? (t.part === 1 ? 'up' : 'queued') : 'paused') : t));
+    if (what !== 'all') queue(); draw();
+  } });
   if (!alive) return;
   app.classList.add('alive');
   const second = () => {
     const was = list, n = ++day.seconds; list = list.map((t) => pass(t, n)); if (list.some((t, i) => t.state !== was[i].state)) queue();
     const down = list.reduce((a, t) => a + t.down, 0), up = list.reduce((a, t) => a + t.up, 0); day.today += down / 1000; day.down += down / 1000; day.up += up / 1000;
-    if (n % 33 === 0) { day.half = [...day.half.slice(1), 1]; day.half[52] = Math.min(1, down / 7500); day.moved++; }
+    if (n % 33 === 0) { day.half = [...day.half.slice(1), 1]; day.half[52] = down / 8500; day.moved++; }
     draw();
   };
   return second;

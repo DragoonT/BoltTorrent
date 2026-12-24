@@ -6,6 +6,7 @@ window that answers (`live.ts`, only `tablo` and `classic`). With `lazy` the pag
 `/window/<view>/`, when the frame comes near the screen; with `lazy="wait"` a script calls `fill()` for it.
 A window that answers writes only what has changed (`morph.ts`), so whatever is pointed at or focused stays the same element. Asked to live (`wake(root, { alive: true })`), it answers with a
 function that lets a second pass: `alive.ts` counts what comes in and works out everything the program would work out of it.
+Its buttons open the other windows (`doors.ts`): each is a view from the list below, fetched when somebody points at the button. In them answers what can be done without the program: ticks, Download, the commands.
 
 * `index.ts` lists the views. `kit.ts` holds the parts they share, `demo.ts` the eight torrents of the program's demo, `tablo.ts` and `classic.ts`
   the two looks. Every other view is a file in `views/`: a function that returns markup, and a `.css` beside it, imported in `all.css`.
