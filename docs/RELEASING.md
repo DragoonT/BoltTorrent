@@ -11,7 +11,8 @@ For maintainers. A release is a tag; GitHub Actions builds it, signs it and leav
    group the items under `###` headings, put the cover and the link to the story over them.
 2. Make the story of the version and its pictures (next section).
 3. `tools\release.ps1 -Version 2.2.0` gives `Next` its number and date, sets the version, refreshes `Cargo.lock` and the
-   third-party notices, runs the tests and commits. Without the story it stops.
+   third-party notices and commits. Without the story it stops. The tests run on GitHub once the commit is there, and the
+   release waits for them; `-Tests` runs them here first.
 4. Send the version with its tag. `release.ps1` says which of the two ways is yours:
 
    - a checkout with `tools\publish.ps1` (the maintainer's working repository, which also holds files and
@@ -31,8 +32,9 @@ For maintainers. A release is a tag; GitHub Actions builds it, signs it and leav
      ```
 
 5. The [Release workflow](../.github/workflows/release.yml) checks that the tag, the crates and the
-   changelogs agree, runs the tests on Windows, a Mac and Linux, builds and packs all three, signs, checks the signature with the keys
-   built into the app, and makes a **draft** release. If a job fails for a reason outside the code,
+   changelogs agree, builds and packs for Windows, macOS and Linux while [CI](../.github/workflows/ci.yml) tests the same commit, waits for
+   that to pass, signs, checks the signature with the keys built into the app, and makes a **draft** release. The libraries come compiled
+   from the last run of [warm.yml](../.github/workflows/warm.yml) on `main`: twice a week, and whenever they change. If a job fails for a reason outside the code,
    press **Re-run failed jobs**: what is built already stays. When only GitHub's ARM computers are in the way,
    run the workflow by hand with the tag and tick **Leave Linux on ARM out**: the release page then says that this version has no
    files for them, and an AppImage there waits for the next one. A pushed tag always wants both.

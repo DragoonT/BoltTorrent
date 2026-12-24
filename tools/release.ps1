@@ -1,12 +1,13 @@
 ﻿# Gets the tree ready for a new version: checks that both changelogs tell about it and that its story with
-# pictures is there (docs\releases), sets it in the crates, refreshes Cargo.lock and THIRD-PARTY-NOTICES.md,
-# runs the tests and commits. It tags and sends nothing: docs\RELEASING.md says what comes after.
+# pictures is there (docs\releases), sets it in the crates, refreshes Cargo.lock and THIRD-PARTY-NOTICES.md
+# and commits. It tags and sends nothing: docs\RELEASING.md says what comes after.
 #
-#   tools\release.ps1 -Version 2.2.0            # everything
-#   tools\release.ps1 -Version 2.2.0 -NoTests   # when they have just run
+#   tools\release.ps1 -Version 2.2.0            # GitHub tests the commit, and the Release workflow waits for that
+#   tools\release.ps1 -Version 2.2.0 -Tests     # every test and clippy here first
 param(
     [Parameter(Mandatory = $true)][string]$Version,
-    [switch]$NoTests
+    [switch]$Tests,
+    [switch]$NoTests   # says nothing any more; notes from before 2.9 name it
 )
 $ErrorActionPreference = "Stop"
 $root = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
@@ -83,8 +84,8 @@ try {
     }
     Remove-Item $meta -ErrorAction SilentlyContinue
 
-    if (-not $NoTests) {
-        Invoke-Tool "tests" { cargo test --locked -p bolttorrent-core -p bolttorrent -p bolttorrent-services -p bolttorrent-desktop -p bolttorrent-setup -p bolttorrent-winint -p bolttorrent-lang -p bolttorrent-words }
+    if ($Tests) {
+        Invoke-Tool "tests" { py -3.12 tools\tests.py }
         Invoke-Tool "clippy" { cargo clippy --locked --release --all-targets -- -D warnings }
     }
 
