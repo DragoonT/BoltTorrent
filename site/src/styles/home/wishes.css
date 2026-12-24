@@ -10,6 +10,8 @@
 .wish-bar { position: absolute; inset: 0; width: calc(var(--d) * var(--all)); border-radius: 1rem; background: #131215; color: #f2f2f0; overflow: hidden; } [data-theme="night"] .wish-bar { background: #2e2e33; }
 .wish-days { position: absolute; inset: 0; opacity: 0; background: linear-gradient(90deg, #ffffff30 1px, transparent 0) 0 0 / 9rem 100%; }
 .wish-year { position: absolute; left: 0; top: 0; bottom: 0; display: grid; place-items: center start; padding-left: .4rem; border-left: 1px solid #ffffff30; font-size: 1rem; font-style: normal; color: #b9b7b1; transform: translateX(calc(var(--d) * var(--at))); }
+/* In the still picture a year that would begin under the name is left out; the script does the same as it goes */
+.wishes:not(.runs) .under { visibility: hidden; }
 .wish-who, .wish-day { position: absolute; top: 0; bottom: 0; display: flex; align-items: center; background: inherit; white-space: nowrap; } .wish-who { left: 0; padding-inline: 1.375rem .75rem; font-weight: 500; } .wish-day { right: 1.25rem; padding-inline: 1rem; font-weight: 600; font-feature-settings: "tnum"; visibility: hidden; } .wish-day::before { content: ""; position: absolute; left: 100%; width: 2rem; height: 100%; background: inherit; }
 .wish-end { position: absolute; left: 0; top: 0; bottom: 0; display: flex; align-items: center; gap: .3em; padding-left: 1rem; white-space: nowrap; transform: translateX(calc(var(--d) * var(--all))); }
 .wishes-note { margin-top: 1.75rem; padding-inline: calc(var(--m) + var(--pad)); font-size: 1.125rem; color: var(--grey); } html:not(.js) .wishes-note { display: none; }
