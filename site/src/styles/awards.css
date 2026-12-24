@@ -186,7 +186,8 @@
 
 /* The forest: a tree for each copy (scripts/grow.ts) */
 .grow { height: calc(100svh - var(--head)); min-height: 40rem; }
-.grow canvas { position: absolute; left: 0; right: 0; bottom: 10.5rem; width: 100%; height: calc(100% - 10.5rem - 3rem); }
+/* The forest takes the whole screen, also where the sheet does not */
+.grow canvas { position: absolute; left: 50%; bottom: 10.5rem; width: calc(100vw - var(--bar, 0px)); translate: -50% 0; height: calc(100% - 10.5rem - 3rem); }
 .grow .cols { position: relative; }
 .grow-text { grid-column: 1 / 5; padding: 3.5rem var(--pad) 0; }
 .grow-text h2 { white-space: nowrap; }

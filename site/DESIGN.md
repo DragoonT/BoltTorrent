@@ -56,10 +56,11 @@ Inside the drawn window stands Inter, as in the program.
 Overused Grotesk has the letters of English, Portuguese and Hungarian. The Russian pages are set in Inter at 92%, which gives small letters of the same
 height, with Inter Display for the large lines; Chinese is the reader's own system font, with Overused Grotesk for Latin letters and digits. What a
 language needs besides, smaller headings or wider lines, stands in `src/styles/langs.css` and nowhere else.
-`1rem` is the unit of the sheet: it grows with the window (16 px at 1440 x 900), so drawings and space keep their proportions. On a phone it is 16 px.
+`1rem` is the unit of the sheet: it grows with the window (16 px at 1440 x 900, never more than 19), so drawings and space keep their proportions. On a phone it is 16 px.
 
 ## Grid
 
+A sheet is never wider than `--sheet`, 90rem: on a large screen it lies in the middle. The first page is narrower still, 81rem, and the head stays the same on all of them.
 Eight columns with a margin (`--m`) of 2.5rem; four on a phone (860 px and narrower). `.cols` is the grid, and it is not drawn.
 A block of text inside it gets `.ink`: it stands `--pad` in, level with the text inside the tiles.
 Sections are divided by space alone. What belongs together lies in one tile (`--card`, a hairline of `--line`, `--r4`), its rows divided by hairlines.

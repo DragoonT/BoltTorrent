@@ -17,8 +17,10 @@
   --r1: .4375rem; --r2: .6875rem; --r3: 1rem; --r4: 1.75rem; --rr: 99rem;
   --low: 0 1px 2px #0000001c, 0 0 0 1px #1a170f0f; --high: 0 1.5rem 4rem #1a170f2e, 0 0 0 1px #1a170f1c;
 
+  /* A sheet is never wider than this. On a wider screen it lies in the middle, and what is inside stays as it is. */
+  --sheet: 90rem;
   --m: 2.5rem; --pad: .75rem; --head: 4rem;
-  --col: calc((100vw - var(--bar, 0px) - 2 * var(--m)) / 8);
+  --col: calc((min(100vw - var(--bar, 0px), var(--sheet)) - 2 * var(--m)) / 8);
   --snap: cubic-bezier(.3, 0, .1, 1);
 }
 /* The negative of the sheet */

@@ -1,5 +1,8 @@
 /* The first page: the words, the window on its lemon stage, six things it does, the way over from qBittorrent, facts, answers, files */
 
+/* It is narrower than the sheets of the manual: a page to be read down the middle. The head stays where it is on all of them. */
+main, .foot { max-width: 81rem; }
+
 /* What it is */
 .hero-say { display: flex; flex-direction: column; align-items: center; padding: 2.75rem var(--m) 2.25rem; text-align: center; }
 .hero h1 { font-size: min(4.875rem, 5.4vw); }

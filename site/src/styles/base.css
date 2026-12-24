@@ -1,9 +1,9 @@
 @import './tokens.css';
 *, *::before, *::after { box-sizing: border-box; }
 * { margin: 0; }
-/* One unit for type, space and drawings: it follows the width of the sheet, and its height where that is the tighter one */
+/* One unit for type, space and drawings: it follows the width of the sheet, and its height where that is the tighter one, up to a size that is still pleasant to read */
 html {
-  font-size: clamp(14px, min(1.1111vw, 1.8519vh), 26px); background: var(--paper); color: var(--ink);
+  font-size: clamp(14px, min(1.1111vw, 1.8519vh), 19px); background: var(--paper); color: var(--ink);
   -webkit-text-size-adjust: 100%; overflow-y: scroll;
 }
 body {
@@ -22,6 +22,7 @@ summary { cursor: pointer; }
 ::highlight(marked) { background-color: var(--lemon); color: var(--on-lemon); }
 ::highlight(found) { background-color: var(--lemon); color: var(--on-lemon); }
 main { display: block; }
+main, .foot, .head-in { max-width: var(--sheet); margin-inline: auto; }
 :target, [id] { scroll-margin-top: calc(var(--head) + 1.5rem); }
 main:focus { outline: none; }
 section { position: relative; }
