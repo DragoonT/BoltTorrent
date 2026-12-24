@@ -111,7 +111,7 @@ const answers = asked.map((id) => faq.flatMap((c) => c.list).find((q) => q.id ==
     </div>
     <div class="cols">
       <ul class="moving-say" data-come>{moving.map((m) => <li><h3>{m.t}</h3><p>{m.d}</p></li>)}</ul>
-      <p class="ink moving-more"><a class="more" href="/from-qbittorrent/">How moving works</a></p>
+      <p class="ink moving-more" data-come><a class="more" href="/from-qbittorrent/">How moving works</a></p>
     </div>
   </section>
 
@@ -131,7 +131,7 @@ const answers = asked.map((id) => faq.flatMap((c) => c.list).find((q) => q.id ==
 
   <section class="asked" id="asked" aria-labelledby="h-asked">
     <div class="cols">
-      <div class="ink"><h2 id="h-asked" data-come>Common questions</h2><p><a class="more" href="/help/">All answers</a></p></div>
+      <div class="ink"><h2 id="h-asked" data-come>Common questions</h2><p data-come><a class="more" href="/help/">All answers</a></p></div>
       <div class="asked-list folds" data-come>{answers.map((q) => <details name="asked"><summary>{q.q}</summary><div set:html={q.a} /></details>)}</div>
     </div>
   </section>
