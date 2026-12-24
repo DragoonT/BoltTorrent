@@ -1046,6 +1046,10 @@ impl Session {
                 let builder = route.apply(http_client_builder())?;
                 let builder = if proxy_url.is_some() {
                     builder
+                } else if bind_device.as_ref().is_some_and(|bd| bd.virtual_net().is_some()) {
+                    // A network of BoltTorrent's own has no address that this client could leave with. Nothing
+                    // asks it in such a session; whatever would, gets no further than a port nobody is at.
+                    builder.proxy(reqwest::Proxy::all("socks5h://127.0.0.1:1")?)
                 } else {
                     #[allow(unused_mut)]
                     let mut b = builder;

@@ -286,7 +286,6 @@ impl SettingsView {
     fn air_adapter_list(
         &mut self,
         es: &EngineSettings,
-        app: &AppSettings,
         unset: bool,
         called: &str,
         p: &Palette,
@@ -294,7 +293,8 @@ impl SettingsView {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let now = es.air_adapter.clone();
-        let name = now.clone().unwrap_or_else(|| app.interface.clone());
+        // None chosen: `called` is config.toml's.
+        let name = now.clone().unwrap_or_else(|| called.to_owned());
         let own = bolttorrent_core::adapter::is_of_ours(&name);
         let mut adapters: Vec<_> = self.adapters.clone().unwrap_or_default();
         // Not this computer's loopback: nothing leaves through it.
@@ -576,7 +576,7 @@ impl SettingsView {
                 adapter.hint(L("Looking for the adapter…", "Ищем адаптер…"))
             }
         };
-        let list = self.air_adapter_list(s, app, unset, snap.link.adapter(), p, window, cx);
+        let list = self.air_adapter_list(s, unset, snap.link.adapter(), p, window, cx);
         adapter = adapter.control(list);
         let config = app.config_path.clone();
         let more = ui::Row::new(
