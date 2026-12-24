@@ -162,6 +162,7 @@ pub enum SettingsSection {
     Speed,
     Connections,
     Network,
+    Vpn,
     Privacy,
     Search,
     Rss,
@@ -171,7 +172,7 @@ pub enum SettingsSection {
 }
 
 impl SettingsSection {
-    pub const ALL: [SettingsSection; 14] = [
+    pub const ALL: [SettingsSection; 15] = [
         SettingsSection::General,
         SettingsSection::Appearance,
         SettingsSection::Layout,
@@ -180,6 +181,7 @@ impl SettingsSection {
         SettingsSection::Speed,
         SettingsSection::Connections,
         SettingsSection::Network,
+        SettingsSection::Vpn,
         SettingsSection::Privacy,
         SettingsSection::Access,
         SettingsSection::Search,
@@ -198,6 +200,7 @@ impl SettingsSection {
             SettingsSection::Speed => "speed",
             SettingsSection::Connections => "connections",
             SettingsSection::Network => "network",
+            SettingsSection::Vpn => "vpn",
             SettingsSection::Privacy => "privacy",
             SettingsSection::Search => "search",
             SettingsSection::Rss => "rss",
@@ -232,6 +235,7 @@ impl SettingsSection {
             SettingsSection::Speed => L("Speed", "Скорость"),
             SettingsSection::Connections => L("Queue and seeding", "Очередь и раздача"),
             SettingsSection::Network => L("Network", "Сеть"),
+            SettingsSection::Vpn => "VPN",
             SettingsSection::Privacy => L("Privacy", "Приватность"),
             SettingsSection::Search => L("Search", "Поиск"),
             SettingsSection::Rss => L("RSS", "RSS"),

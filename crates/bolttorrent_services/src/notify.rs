@@ -6,7 +6,7 @@ use std::{
     sync::Arc,
 };
 
-use bolttorrent_core::{Event, Kind};
+use bolttorrent_core::{Event, IntakeLink, Kind, Snapshot};
 
 use crate::{
     ServiceEvent,
@@ -412,8 +412,56 @@ pub fn on_adapter_lost(state: &AppState) {
     {
         return;
     }
-    let asks = state.engine.snapshot().air_question.is_some();
-    let text = adapter_lost_text(&state.engine.air_adapter(), asks, localize);
+    let snap = state.engine.snapshot();
+    let adapter = state.engine.air_adapter();
+    if snap.settings.intake_adapter.as_ref() == Some(&adapter) {
+        // Everything goes through it: it is said once, of all the torrents (`on_downloads_wait`).
+        return;
+    }
+    let adapter = state.vpns.name_of(&adapter).unwrap_or(adapter);
+    let text = adapter_lost_text(&adapter, snap.air_question.is_some(), localize);
+    say_lost(state, text);
+}
+
+/// Whether the downloads had what they are bound to, a VPN most often, and lost it.
+#[derive(Default)]
+pub struct Waits {
+    had: Option<String>,
+}
+
+impl Waits {
+    /// The adapter that is gone since the last look. Not one the downloads were taken off.
+    pub fn gone(&mut self, s: &Snapshot) -> Option<String> {
+        match &s.intake_link {
+            IntakeLink::Up { .. } => {
+                self.had.clone_from(&s.settings.intake_adapter);
+                None
+            }
+            // Its session is made anew: the answer comes in a moment.
+            IntakeLink::Starting { .. } => None,
+            IntakeLink::Error { .. } => self.had.take().filter(|had| s.settings.intake_adapter.as_ref() == Some(had)),
+        }
+    }
+}
+
+pub fn on_downloads_wait(state: &AppState, adapter: &str) {
+    if state.background
+        || cfg!(test)
+        || !state.settings.lock().notify_adapter
+        || !state.alerts.get().show
+    {
+        return;
+    }
+    let name = state.vpns.name_of(adapter).unwrap_or_else(|| adapter.to_owned());
+    let text = localize(
+        "{} is gone, and the torrents wait. They go on when it is back, nothing goes around it.",
+        "{} пропал, торренты ждут. Продолжатся, когда он вернётся, в обход ничего не уходит.",
+    )
+    .replace("{}", &name);
+    say_lost(state, text);
+}
+
+fn say_lost(state: &AppState, text: String) {
     let sound = state.alerts.get().sound;
     let icon = icon_file(state.engine.data_dir());
     state
@@ -695,6 +743,34 @@ mod tests {
         .unwrap();
         s.behaviour.updates = UpdateMode::Off;
         assert!(wants_sender(&s, &Alerts::default()), "its countdown is said by Windows");
+    }
+
+    /// Said once when what the downloads go through is gone, and not when they were taken off it.
+    #[tokio::test]
+    async fn downloads_that_lost_their_vpn_are_told_of_once() {
+        let dir = tempfile::tempdir().unwrap();
+        let config = bolttorrent_core::Config { data_dir: Some(dir.path().into()), ..Default::default() };
+        let probe = std::sync::Arc::new(bolttorrent_core::SystemProbe::new(String::new()));
+        let engine = bolttorrent_core::Engine::start_offline(config, probe, tokio::runtime::Handle::current()).unwrap();
+        let mut s = Snapshot::clone(&engine.snapshot());
+        let mut w = Waits::default();
+        let mut look = |link: IntakeLink, adapter: Option<&str>| {
+            (s.intake_link, s.settings.intake_adapter) = (link, adapter.map(Into::into));
+            w.gone(&s)
+        };
+        let up = || IntakeLink::Up { listen_port: None };
+        let error = || IntakeLink::Error { reason: "The VPN is not connected".into() };
+        let starting = || IntakeLink::Starting { reason: String::new() };
+        assert_eq!(look(error(), Some("vpn:a")), None, "at the start it was not there yet");
+        assert_eq!(look(up(), Some("vpn:a")), None);
+        assert_eq!(look(starting(), Some("vpn:a")), None);
+        assert_eq!(look(error(), Some("vpn:a")).as_deref(), Some("vpn:a"));
+        assert_eq!(look(error(), Some("vpn:a")), None);
+        assert_eq!(look(up(), Some("vpn:a")), None);
+        assert_eq!(look(error(), Some("vpn:b")), None, "another one was chosen");
+        assert_eq!(look(up(), None), None);
+        assert_eq!(look(error(), None), None);
+        engine.shutdown().await;
     }
 
     #[test]

@@ -15,6 +15,7 @@ pub(super) fn row_search(s: SettingsSection) -> bool {
             | SettingsSection::General
             | SettingsSection::Layout
             | SettingsSection::Network
+            | SettingsSection::Vpn
             | SettingsSection::Privacy
             | SettingsSection::Access
             | SettingsSection::Keys
@@ -122,6 +123,8 @@ pub(super) fn section_often(
             }
             v
         }
+        // It is short, and the VPNs are at its top.
+        Vpn => Vec::new(),
         Privacy => vec![
             ("set-proxy", L("Proxy", "Прокси")),
             ("set-blocklist", L("IP blocklist", "Чёрный список")),
@@ -161,6 +164,7 @@ pub(crate) fn section_svg(s: SettingsSection) -> &'static str {
         SettingsSection::Speed => "gauge",
         SettingsSection::Connections => "arrow-up-down",
         SettingsSection::Network => "network",
+        SettingsSection::Vpn => "shield-check",
         SettingsSection::Privacy => "spy",
         SettingsSection::Search => "telescope",
         SettingsSection::Rss => "rss",
@@ -205,6 +209,10 @@ pub(super) fn section_desc(s: SettingsSection) -> &'static str {
         SettingsSection::Network => L(
             "Port, adapter, peers, trackers and I2P",
             "Порт, адаптер, пиры, трекеры и I2P",
+        ),
+        SettingsSection::Vpn => L(
+            "What your torrents go online through",
+            "Через что ваши торренты выходят в\u{a0}интернет",
         ),
         SettingsSection::Privacy => L(
             "Who not to connect to, proxy and anonymous mode",
@@ -255,6 +263,9 @@ fn section_keywords(s: SettingsSection) -> &'static str {
         SettingsSection::Network => {
             "peers slots requests country countries geoip flag host dns resolve пиры слоты запросы страна страны хост имена vpn adapter dht utp upnp lsd encryption port адаптер сеть шифрование порт nat-pmp natpmp tracker trackers embedded announce tier webtorrent трекер трекеры встроенный анонс уровень роутер проброс i2p sam b32 mixed tunnels pex router смешанный туннели маршрутизатор"
         }
+        SettingsSection::Vpn => {
+            "vpn впн wireguard amnezia amneziawg proton protonvpn mullvad nordvpn surfshark airvpn warp hiddify v2ray v2rayn nekobox throne clash happ vless vmess trojan hysteria shadowsocks openvpn socks proxy tunnel kill switch ip address туннель прокси адрес конфиг ключ обход блокировка"
+        }
         SettingsSection::Privacy => {
             "blocklist proxy socks anonymous ban range cidr прокси приватность анонимный блокировка диапазон"
         }
@@ -290,7 +301,7 @@ pub(super) fn nav_groups() -> [(&'static str, &'static [SettingsSection]); 4] {
         ),
         (
             L("Internet", "Интернет"),
-            &[SettingsSection::Network, SettingsSection::Privacy, SettingsSection::Access],
+            &[SettingsSection::Network, SettingsSection::Vpn, SettingsSection::Privacy, SettingsSection::Access],
         ),
         (
             L("More", "Ещё"),
@@ -322,6 +333,11 @@ impl SettingsView {
                 self.load_adapters(cx);
                 self.load_net_extras(cx);
                 self.load_i2p(cx);
+                self.poll_status(s, cx);
+            }
+            SettingsSection::Vpn => {
+                self.load_vpns(cx);
+                self.look_for_vpns(cx);
                 self.poll_status(s, cx);
             }
             SettingsSection::Privacy => self.load_net_extras(cx),
@@ -373,6 +389,7 @@ impl SettingsView {
                                         this.load_i2p(cx);
                                     }
                                 }
+                                SettingsSection::Vpn => this.poll_vpns(cx),
                                 SettingsSection::Access if !this.web.form.turns.busy() => {
                                     this.load_webui(cx);
                                 }
@@ -448,6 +465,7 @@ impl SettingsView {
             SettingsSection::Speed => self.speed(app, es, p, window, cx),
             SettingsSection::Connections => self.connections(es, p, window, cx),
             SettingsSection::Network => self.network(app, snap, es, p, window, cx),
+            SettingsSection::Vpn => self.vpn(es, snap, p, window, cx),
             SettingsSection::Privacy => self.privacy(es, p, window, cx),
             SettingsSection::Search => self.search_page(p, window, cx),
             SettingsSection::Rss => self.rss_settings(app, p, window, cx),
@@ -470,6 +488,9 @@ mod tests {
         let about = |s, q: &str| section_score(s, &Ask::new(q)).is_some();
         for q in ["geoip", "country", "страна", "dns", "host"] {
             assert!(about(SettingsSection::Network, q), "{q}");
+        }
+        for q in ["vpn", "впн", "wireguard", "hiddify", "vless"] {
+            assert!(about(SettingsSection::Vpn, q), "{q}");
         }
         for q in ["eta", "seconds", "секунд"] {
             assert!(about(SettingsSection::General, q), "{q}");
@@ -505,10 +526,8 @@ mod tests {
             assert_eq!(SettingsSection::parse(alias), Some(want), "{alias}");
         }
         assert_eq!(menu_order().collect::<Vec<_>>(), SettingsSection::ALL, "↑ and ↓ walk the menu");
-        assert!(
-            frame::nav_height() <= 716.,
-            "frame::nav_height()={} exceeded the 716 px card",
-            frame::nav_height()
-        );
+        let (w, h) = theme::Fit::DESIGN.window;
+        let (_, card) = frame::card_size(w, h, false);
+        assert!(frame::nav_height() <= card, "the menu, {} px, scrolls in a card of {card} px", frame::nav_height());
     }
 }

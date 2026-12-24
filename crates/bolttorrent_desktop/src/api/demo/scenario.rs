@@ -70,6 +70,12 @@ pub enum Scenario {
     Chosen,
     /// Files from http(s) links (issue #46, `demo/links.rs`).
     Links,
+    /// Plain, on a computer with VPNs to choose from (issue #75, `demo/vpn.rs`).
+    Vpns,
+    /// The same, and the torrents go through a WireGuard file.
+    VpnOn,
+    /// The same, and the VPN they went through is gone.
+    VpnLost,
 }
 
 /// What the demo address of the React window chose for the engine itself.
@@ -125,8 +131,19 @@ impl Scenario {
             "slow" => Some(Scenario::Slow),
             "chosen" => Some(Scenario::Chosen),
             "links" => Some(Scenario::Links),
+            "vpns" => Some(Scenario::Vpns),
+            "vpnon" => Some(Scenario::VpnOn),
+            "vpnlost" => Some(Scenario::VpnLost),
             _ => None,
         }
+    }
+
+    /// As most people have it: the regular network, no Air.
+    pub(super) fn plain(self) -> bool {
+        matches!(
+            self,
+            Scenario::Plain | Scenario::Unreached | Scenario::Vpns | Scenario::VpnOn | Scenario::VpnLost
+        )
     }
 
     /// No torrents and no history yet.

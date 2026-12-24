@@ -119,6 +119,8 @@ pub struct AppModel {
     pub gate_names: Option<String>,
     /// `--settings-show`: what Settings shows when it first opens, taken by it once.
     pub settings_start: Option<String>,
+    /// The file of a VPN that was dropped on the window: Settings takes it.
+    pub vpn_file: Option<PathBuf>,
 
     pub mode: Kind,
     pub stats_open: bool,
@@ -343,6 +345,7 @@ impl AppModel {
             gate_folder: None,
             gate_names: None,
             settings_start: None,
+            vpn_file: None,
             mode: start.mode.or(prefs.last.tab).unwrap_or(Kind::Intake),
             stats_open: false,
             selected: PerKind::default(),

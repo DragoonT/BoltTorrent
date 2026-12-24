@@ -95,7 +95,8 @@ fn an_ordinary_client_says_nothing_of_air(cx: &mut TestAppContext) {
             v.read(cx).every(cx)
         });
         let said: Vec<_> = words.iter().filter(|x| of_air(x)).collect();
-        assert_eq!(said.len(), 1, "{said:?}");
+        // And the page of the VPNs, which are for everybody.
+        assert_eq!(said.iter().filter(|x| !x.to_lowercase().ends_with("vpn")).count(), 1, "{said:?}");
         // Classic's own places for the networks.
         if look == Look::Classic {
             w.frames(2);
@@ -113,13 +114,15 @@ fn settings_without_it_have_the_switch_alone(cx: &mut TestAppContext) {
     let mut w = plain(cx, Look::Tablo, Prefs::default());
     for word in ["эфир", "air", "приёмн", "intake", "kill"] {
         let rows = settings_rows(&mut w, word);
-        assert!(rows.iter().all(|r| r == AIR_ROW), "{word}: {rows:?}");
+        // A provider is called AirVPN.
+        let own = |r: &str| r == AIR_ROW || word == "air" && r.starts_with("set-vpn-");
+        assert!(rows.iter().all(|r| own(r)), "{word}: {rows:?}");
     }
     assert_eq!(settings_rows(&mut w, "эфир"), [AIR_ROW]);
     // The regular network may be bound to a VPN's adapter too, as in any client.
     let rows = settings_rows(&mut w, "vpn");
     assert!(
-        rows.iter().all(|r| r == AIR_ROW || r == "set-in-adapter"),
+        rows.iter().all(|r| r == AIR_ROW || r == "set-in-adapter" || r.starts_with("set-vpn-")),
         "{rows:?}"
     );
     w.update_model(|m, cx| m.open_settings(true, Some(SettingsSection::Layout), cx));

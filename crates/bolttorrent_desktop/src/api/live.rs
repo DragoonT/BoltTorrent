@@ -768,6 +768,41 @@ impl Backend for LiveBackend {
         self.call(async move |s| s.set_intake_adapter(name).await)
     }
 
+    fn vpns(&self) -> Call<VpnView> {
+        self.call(async move |s| Ok(s.vpns()))
+    }
+
+    fn look_for_vpns(&self) -> Call<()> {
+        self.call(async move |s| {
+            s.look_for_vpns().await;
+            Ok(())
+        })
+    }
+
+    fn add_vpn_file(&self, path: PathBuf) -> Call<String> {
+        self.call(async move |s| s.add_vpn_file(&path))
+    }
+
+    fn add_vpn_proxy(&self, typed: String) -> Call<String> {
+        self.call(async move |s| s.add_vpn_proxy(&typed).await)
+    }
+
+    fn use_vpn(&self, way: String, scope: VpnScope) -> Call<()> {
+        self.call(async move |s| s.use_vpn(&way, scope).await)
+    }
+
+    fn leave_vpn(&self) -> Call<()> {
+        self.call(async move |s| s.leave_vpn().await)
+    }
+
+    fn rename_vpn(&self, way: String, name: String) -> Call<()> {
+        self.call(async move |s| s.rename_vpn(&way, &name))
+    }
+
+    fn remove_vpn(&self, way: String) -> Call<()> {
+        self.call(async move |s| s.remove_vpn(&way))
+    }
+
     fn qb_look(&self) -> Call<QbLook> {
         self.call(async move |s| s.qb_look().await)
     }

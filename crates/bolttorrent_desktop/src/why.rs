@@ -58,6 +58,8 @@ pub enum Cap {
 pub enum Why {
     /// The download session did not start: the engine's reason.
     NoNetwork(String),
+    /// What the downloads are bound to, by its name, is not there: they wait for it.
+    NoVpn(String),
     /// Paused with "Pause all", or with the whole session.
     PausedAll,
     PausedSession,
@@ -84,6 +86,7 @@ pub enum Why {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Act {
     NetworkSettings,
+    VpnSettings,
     ResumeAll,
     ResumeSession,
     MoveFiles,
@@ -102,6 +105,7 @@ impl Act {
     pub fn label(&self) -> &'static str {
         match self {
             Act::NetworkSettings => L("Network settings", "Настройки сети"),
+            Act::VpnSettings => L("Open VPN", "Открыть VPN"),
             Act::ResumeAll => L("Resume all", "Продолжить все"),
             Act::ResumeSession => L("Resume the session", "Продолжить сессию"),
             Act::MoveFiles => L("Move files…", "Перенести файлы…"),
@@ -129,6 +133,7 @@ pub fn why(t: &Torrent, s: &Snapshot, w: &World) -> Option<Why> {
     }
     match t.state {
         StateName::WaitingNetwork => match &s.intake_link {
+            IntakeLink::Error { .. } if let Some(name) = crate::trouble::waits_for(s) => Some(Why::NoVpn(name.to_owned())),
             IntakeLink::Error { reason } => Some(Why::NoNetwork(reason.clone())),
             _ => None,
         },
@@ -248,6 +253,10 @@ impl Why {
     /// The sentence.
     pub fn text(&self) -> String {
         match self {
+            Why::NoVpn(name) => Lf!(
+                "Waits for {name}: it is not connected. It goes on by itself, and nothing goes around the VPN.",
+                "Ждёт {name}: он не подключён. Продолжится сама, в\u{a0}обход VPN ничего не уходит.",
+            ),
             Why::NoNetwork(reason) => {
                 let why = reason
                     .strip_prefix("Could not start the download session: ")
@@ -376,6 +385,7 @@ impl Why {
 
     pub fn act(&self) -> Option<Act> {
         Some(match self {
+            Why::NoVpn(_) => Act::VpnSettings,
             Why::NoNetwork(_) | Why::Unreached { .. } => Act::NetworkSettings,
             Why::PausedAll => Act::ResumeAll,
             Why::PausedSession => Act::ResumeSession,
@@ -406,6 +416,7 @@ impl Why {
 
     pub fn icon(&self) -> &'static str {
         match self {
+            Why::NoVpn(_) => "shield-x",
             Why::NoNetwork(_) => "server",
             Why::PausedAll | Why::PausedSession => "circle-pause",
             Why::LowDisk { .. } | Why::Disk { .. } => "hard-drive",
@@ -421,7 +432,7 @@ impl Why {
     /// Whether it is the trouble the list marks `t` with: the same amber sign then.
     pub fn grave(&self, t: &Torrent) -> bool {
         matches!(self, Why::Mark(_)) && mark::mark(t).is_some()
-            || matches!(self, Why::NoNetwork(_) | Why::LowDisk { .. })
+            || matches!(self, Why::NoNetwork(_) | Why::NoVpn(_) | Why::LowDisk { .. })
     }
 
     /// Read from a speed or a count that goes up and down by the second, not from the state.

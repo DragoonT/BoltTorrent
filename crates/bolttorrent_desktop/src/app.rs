@@ -493,6 +493,11 @@ impl AppView {
         let drag = self.dropping.let_go(paths);
         cx.notify();
         let m = self.model.read(cx);
+        if let Some(file) = drag.vpn().filter(|_| !matches!(Over::of(m), Over::Other)) {
+            let file = file.to_owned();
+            self.model.update(cx, |m, cx| m.take_vpn_file(file, cx));
+            return;
+        }
         match Over::of(m) {
             Over::Window => {
                 let left = crate::views::drop_halves::is_left(

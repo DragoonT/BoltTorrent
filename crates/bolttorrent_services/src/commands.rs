@@ -370,8 +370,9 @@ impl Services {
         self.state.vpns.add_file(path)
     }
 
-    pub async fn add_vpn_proxy(&self, name: &str, at: crate::ProxyAddress) -> Result<String> {
-        self.state.vpns.add_proxy(name, at).await
+    /// `typed`: `127.0.0.1:1080`, `name:password@host:1080`, `socks5://…`.
+    pub async fn add_vpn_proxy(&self, typed: &str) -> Result<String> {
+        self.state.vpns.add_proxy(typed).await
     }
 
     /// Lets the torrents through a VPN, once it answers.

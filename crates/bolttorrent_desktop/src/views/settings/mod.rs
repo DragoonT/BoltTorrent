@@ -15,7 +15,7 @@
 //!
 //! One module per page or part of one: `general` (General), `appearance`, `layout`,
 //! `downloads` (+ `disk`, `watch_opts`, and the categories and watch folders in `privacy`),
-//! `speed`, `connections` (+ `limits`, `peerlist`), `network` (+ `netx`, `i2p`), `privacy`,
+//! `speed`, `connections` (+ `limits`, `peerlist`), `network` (+ `netx`, `i2p`), `vpn`, `privacy`,
 //! `search`, `search_plugins`, `alerts` (Notifications, RSS), `access` (+ `webui`), `advanced`
 //! (+ `behaviour`); the real defaults are in `defaults`; the pieces they share are in `ui`.
 //!
@@ -59,6 +59,7 @@ mod search;
 mod search_plugins;
 mod speed;
 pub mod updates;
+mod vpn;
 pub(in crate::views) mod ui;
 mod watch_opts;
 mod webui;
@@ -233,6 +234,8 @@ pub struct SettingsView {
     plug: search_plugins::Page,
     /// I2P (Network).
     i2p: i2p::I2pPage,
+    /// «VPN»: those there are, and the one being tried.
+    vpn: vpn::Page,
     /// What the disk says of the folders and programs named on the pages.
     places: places::Places,
     /// Last section change was keyboard Up/Down.
@@ -331,6 +334,7 @@ impl SettingsView {
             alerts: alerts::AlertsPage::default(),
             plug: search_plugins::Page::default(),
             i2p: i2p::I2pPage::default(),
+            vpn: vpn::Page::default(),
             places: Default::default(),
             nav_kbd: false,
             find_ask: Rc::default(),
@@ -714,6 +718,7 @@ impl Render for SettingsView {
             self.net.forget();
             self.web.forget();
             self.i2p.forget();
+            self.forget_vpns();
             self.alerts.forget();
             self.plug.forget();
             self.dl_page.forget();
@@ -721,6 +726,10 @@ impl Render for SettingsView {
             cx.defer_in(window, move |this, window, cx| {
                 this.enter(section, window, cx)
             });
+        }
+        // A file of a VPN was dropped on the window.
+        if ready && let Some(file) = self.model.update(cx, |m, _| m.vpn_file.take()) {
+            cx.defer_in(window, move |this, _, cx| this.add_vpn_file(file, cx));
         }
         // `--settings-show` (for pictures): «Изменено вами», a row's «?» card (the row brought
         // into sight first), a «Часто нужно» jump, or the whole page at once. Taken once.

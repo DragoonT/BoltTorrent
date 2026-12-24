@@ -52,7 +52,7 @@ pub(super) fn reading(tops: &[f32], y: f32, max: f32, view: f32) -> usize {
 }
 
 /// The height the menu of sections + pinned «Клавиши» needs: at the default text size it fits
-/// without scrolling (`<= 716`).
+/// without scrolling in the window as it opens for the first time.
 pub(super) fn nav_height() -> f32 {
     let fs = |v: f32| f32::from(theme::fs(v));
     // «Настройки», the search and «Изменено вами»: 16 above, 10 and 6 between, 10 under.

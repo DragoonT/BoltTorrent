@@ -47,6 +47,7 @@ mod follow_category;
 mod marks_and_hints;
 /// Seeding through a VPN, off (nothing of it shows) and on.
 mod vpn;
+mod vpns;
 /// Round 13, idea 10: the whole window by keyboard.
 mod keyboard;
 /// Selection, filtering and row commands on the demo engine.

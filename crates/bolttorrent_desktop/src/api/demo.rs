@@ -43,6 +43,7 @@ use super::{
 mod qb;
 use qb::{demo_peer_extra, demo_piece_availability};
 mod i2p;
+mod vpn;
 mod journal;
 mod troubles;
 mod unreached;
@@ -187,6 +188,8 @@ struct State {
     events_rev: u64,
     parts_gone: Option<crate::api::PartsGone>,
     air_question: Option<crate::api::VpnQuestion>,
+    /// The VPNs kept here, and how they stand (`demo/vpn.rs`).
+    vpn: vpn::DemoVpns,
     days: Vec<DayTotal>,
     settings: EngineSettings,
     app: AppSettings,

@@ -422,6 +422,12 @@ impl AppModel {
         self.open_settings(true, Some(section), cx);
     }
 
+    /// A WireGuard file dropped on the window: Settings opens at the VPNs and takes it.
+    pub fn take_vpn_file(&mut self, file: PathBuf, cx: &mut Context<Self>) {
+        self.vpn_file = Some(file);
+        self.open_settings(true, Some(SettingsSection::Vpn), cx);
+    }
+
     /// Settings → Network, from the connection in the title and the status bar; Air without its
     /// adapter goes straight to the adapter's row.
     pub fn open_connection(&mut self, cx: &mut Context<Self>) {
@@ -432,8 +438,11 @@ impl AppModel {
                 .is_some_and(|s| matches!(s.link, Link::Waiting { .. }));
         if waiting {
             self.pick_adapter(cx);
-        } else {
-            self.open_settings(true, Some(SettingsSection::Network), cx);
+            return;
         }
+        // Downloads that go through a VPN are the VPN page's matter.
+        let through = self.mode == Kind::Intake && self.snap.as_deref().is_some_and(|s| s.through.is_some());
+        let page = if through { SettingsSection::Vpn } else { SettingsSection::Network };
+        self.open_settings(true, Some(page), cx);
     }
 }

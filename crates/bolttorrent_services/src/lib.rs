@@ -109,7 +109,6 @@ pub use webui::{
     WebUiStatus,
     WebUiView,
 };
-pub use bolttorrent_vpn::socks::Address as ProxyAddress;
 pub use vpn::{VpnScope, VpnView, VpnWay, WayKind, WayState};
 pub use winint::Assoc;
 /// Being asked to quit by the installer, on Linux by a signal or by the end of the session.

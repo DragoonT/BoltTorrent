@@ -409,6 +409,7 @@ pub fn tells_news(old: &Snapshot, new: &Snapshot) -> bool {
     old.settings != new.settings
         || old.link != new.link
         || old.intake_link != new.intake_link
+        || old.through != new.through
         || old.notice != new.notice
         || old.parts_gone != new.parts_gone
         || old.air_question != new.air_question

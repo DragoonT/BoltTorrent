@@ -33,7 +33,11 @@ pub fn start(state: &Arc<AppState>) {
     let (mut seen, _) = st.engine.events_since(u64::MAX);
     rt.spawn(async move {
         let mut rx = st.engine.subscribe();
+        let mut downloads = notify::Waits::default();
         loop {
+            if let Some(name) = downloads.gone(&rx.borrow_and_update()) {
+                notify::on_downloads_wait(&st, &name);
+            }
             if rx.borrow_and_update().events_rev != seen {
                 let (latest, events) = st.engine.events_since(seen);
                 seen = latest;

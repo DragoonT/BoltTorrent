@@ -360,6 +360,10 @@ impl HeroView {
         let (num, unit) = parts_of(value);
         let session_down = (mode == Kind::Intake && !snap.is_some_and(|s| s.intake_link.is_up()))
             .then(|| match snap.map(|s| &s.intake_link) {
+                Some(IntakeLink::Error { .. }) if let Some(name) = snap.and_then(crate::trouble::waits_for) => Lf!(
+                    "Torrents wait for {name}: it is not connected. Nothing goes around it.",
+                    "Торренты ждут {name}: он не подключён. В\u{a0}обход ничего не уходит.",
+                ),
                 Some(IntakeLink::Error { reason }) => Lf!(
                     "The download session stopped: {reason}. BoltTorrent retries by itself.",
                     "Сессия загрузок остановилась: {reason}. BoltTorrent повторит сам.",

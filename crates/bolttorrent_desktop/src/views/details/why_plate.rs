@@ -149,6 +149,7 @@ impl DetailsView {
         };
         match act {
             Act::NetworkSettings => settings(SettingsSection::Network, "set-in-port-row", cx),
+            Act::VpnSettings => model.update(cx, |m, cx| m.open_settings(true, Some(SettingsSection::Vpn), cx)),
             Act::CommonLimit => settings(SettingsSection::Speed, "set-num-Down", cx),
             Act::ScheduleLimit => settings(SettingsSection::Speed, "set-num-SchDown", cx),
             Act::CategoryLimit(name) => model.update(cx, |m, cx| {

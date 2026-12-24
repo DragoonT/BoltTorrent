@@ -818,6 +818,9 @@ pub(super) fn adapter_lost(reason: &str) -> String {
             "{n} теперь другой VPN: Эфир встал и спрашивает",
         );
     }
+    if reason == "The VPN is not connected" {
+        return L("The VPN went away: Air stopped", "VPN пропал: Эфир встал").to_owned();
+    }
     if reason == "Adapter address changed" {
         return L(
             "The adapter's address changed: Air restarted",

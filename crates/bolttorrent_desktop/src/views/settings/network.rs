@@ -288,19 +288,17 @@ impl SettingsView {
         es: &EngineSettings,
         app: &AppSettings,
         unset: bool,
+        called: &str,
         p: &Palette,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let now = es.air_adapter.clone();
         let name = now.clone().unwrap_or_else(|| app.interface.clone());
+        let own = bolttorrent_core::adapter::is_of_ours(&name);
         let mut adapters: Vec<_> = self.adapters.clone().unwrap_or_default();
-        // Not Intake's own, and not this computer's loopback: nothing leaves through it.
-        adapters.retain(|a| {
-            a.air
-                || (Some(&a.name) != es.intake_adapter.as_ref()
-                    && !a.ipv4.as_ref().is_some_and(|ip| ip.starts_with("127.")))
-        });
+        // Not this computer's loopback: nothing leaves through it.
+        adapters.retain(|a| a.air || !a.ipv4.as_ref().is_some_and(|ip| ip.starts_with("127.")));
         adapters.sort_by_key(|a| (!a.vpn, !a.up || a.ipv4.is_none()));
         let mut rows: Vec<(String, Option<(String, bool)>)> = adapters
             .iter()
@@ -319,7 +317,10 @@ impl SettingsView {
             .unwrap_or_else(|| {
                 // Not among them now: a VPN that takes its adapter away when it is off, or no
                 // choice made yet.
-                let label = if unset || name.trim().is_empty() {
+                let label = if own {
+                    // Of BoltTorrent's own, chosen on the VPN page.
+                    called.to_owned()
+                } else if unset || name.trim().is_empty() {
                     L("Choose an adapter", "Выберите адаптер").to_owned()
                 } else {
                     Lf!("{name} · not found", "{name} · не\u{a0}найден")
@@ -575,7 +576,7 @@ impl SettingsView {
                 adapter.hint(L("Looking for the adapter…", "Ищем адаптер…"))
             }
         };
-        let list = self.air_adapter_list(s, app, unset, p, window, cx);
+        let list = self.air_adapter_list(s, app, unset, snap.link.adapter(), p, window, cx);
         adapter = adapter.control(list);
         let config = app.config_path.clone();
         let more = ui::Row::new(
@@ -758,7 +759,17 @@ impl SettingsView {
 
     /// Turns seeding through a VPN on or off; «Отменить» puts it back.
     fn turn_air(&mut self, on: bool, cx: &mut Context<Self>) {
-        self.model.update(cx, |m, cx| m.set_air(on, cx));
+        self.model.update(cx, |m, cx| {
+            m.set_air(on, cx);
+            // The downloads go through a VPN: Air, which has none yet, goes through the same.
+            let through = m.engine_now().and_then(|s| s.intake_adapter);
+            if m.needs_adapter()
+                && let Some(way) = through
+            {
+                let call = m.backend().use_vpn(way, crate::api::VpnScope::All);
+                m.act(couldnt_change_air(), call, cx).detach();
+            }
+        });
         self.saved(move |this, cx| this.turn_air(!on, cx), cx);
     }
 
@@ -791,14 +802,19 @@ impl SettingsView {
 
         let adapters = self.adapters.clone().unwrap_or_default();
         let windows_default = adapters.iter().find(|a| a.default_route).cloned();
-        let chosen_vpn = s
-            .intake_adapter
-            .as_ref()
-            .and_then(|n| adapters.iter().find(|a| &a.name == n))
-            .is_some_and(|a| a.vpn);
+        // A VPN of BoltTorrent's own is no adapter: it is chosen on its page and has another name here.
+        let own = s.intake_adapter.as_deref().is_some_and(bolttorrent_core::adapter::is_of_ours);
+        let called = |name: &str| snap.through.clone().filter(|_| own).unwrap_or_else(|| name.to_owned());
+        let chosen_vpn = own
+            || s.intake_adapter
+                .as_ref()
+                .and_then(|n| adapters.iter().find(|a| &a.name == n))
+                .is_some_and(|a| a.vpn);
         let on_vpn = s.intake_adapter.is_none() && windows_default.as_ref().is_some_and(|a| a.vpn);
         let adapter_text = match (&s.intake_adapter, &windows_default) {
-            (Some(name), _) => Lf!("Traffic goes through {name} only.", "Трафик идёт только через {name}."),
+            (Some(name), _) => {
+                Lf!("Traffic goes through {name} only.", "Трафик идёт только через {name}.", name = called(name))
+            }
             (None, Some(w)) if w.vpn => crate::i18n::here(Lf!(
                 "Windows sends traffic through {name}, a VPN. Pick your Wi-Fi or Ethernet to keep downloads off the VPN.",
                 "Windows отправляет трафик через {name}, а это VPN. Выберите Wi-Fi или Ethernet, чтобы загрузки шли мимо VPN.",
@@ -823,13 +839,12 @@ impl SettingsView {
         } else {
             adapter_text
         };
-        // The list of adapters: Windows' choice first, then each one but Air's own; one without
-        // an address can't be picked.
+        // The list of adapters: Windows' choice first; one without an address can't be picked.
         let mut choices = vec![L("Follow Windows", "Как решит Windows").to_owned()];
         let mut names: Vec<Option<String>> = vec![None];
         for a in adapters
             .iter()
-            .filter(|a| !a.air && !a.ipv4.as_ref().is_some_and(|ip| ip.starts_with("127.")))
+            .filter(|a| !a.ipv4.as_ref().is_some_and(|ip| ip.starts_with("127.")))
          {
             let addr = match &a.ipv4 {
                 Some(ip) => format!(" · {ip}"),
@@ -844,7 +859,7 @@ impl SettingsView {
             Some(n) => match names.iter().position(|x| x.as_ref() == Some(n)) {
                 Some(i) => i,
                 None => {
-                    choices.push(n.clone());
+                    choices.push(called(n));
                     names.push(Some(n.clone()));
                     choices.len() - 1
                 }

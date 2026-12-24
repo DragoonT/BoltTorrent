@@ -46,6 +46,8 @@ pub enum FileDrag {
     Folder { path: String, more: bool },
     /// A file to seed, as above.
     File { path: String, more: bool },
+    /// The WireGuard or AmneziaWG file of a VPN: BoltTorrent connects it by itself.
+    Vpn(PathBuf),
 }
 
 /// What the files are dragged over.
@@ -57,6 +59,8 @@ pub enum Over {
     Add { kind: Kind, list: bool },
     /// «Создать .torrent».
     Create,
+    /// Settings: only the file of a VPN is taken there.
+    Settings,
     /// A dialog that is about something else: it shows nothing.
     Other,
 }
@@ -72,6 +76,7 @@ impl Over {
         match &m.gate {
             Some(g) => Over::Add { kind: g.kind, list: g.source.is_some() },
             None if m.create_open => Over::Create,
+            None if m.settings_open => Over::Settings,
             None => Over::Other,
         }
     }
@@ -91,6 +96,9 @@ impl FileDrag {
             .collect();
         if !torrents.is_empty() {
             return FileDrag::Torrents(torrents);
+        }
+        if let Some(vpn) = paths.iter().find(|p| is_vpn(p)) {
+            return FileDrag::Vpn(vpn.clone());
         }
         let more = paths.len() > 1;
         let first = paths.first().map(PathBuf::as_path).unwrap_or(Path::new(""));
@@ -119,6 +127,7 @@ impl FileDrag {
     pub fn drop_on(self, left: bool, m: &mut AppModel, cx: &mut gpui_kit::Context<AppModel>) {
         let left = if m.air_on() { left } else { self.downloads() };
         match self {
+            FileDrag::Vpn(file) => m.take_vpn_file(file, cx),
             FileDrag::Torrents(list) => {
                 let kind = if left { Kind::Intake } else { Kind::Air };
                 m.receive_as(kind, list, cx);
@@ -149,7 +158,15 @@ impl FileDrag {
 
     /// Whether it is something to make a torrent of.
     pub fn is_own(&self) -> bool {
-        !self.downloads()
+        !self.downloads() && self.vpn().is_none()
+    }
+
+    /// The file of a VPN.
+    pub fn vpn(&self) -> Option<&Path> {
+        match self {
+            FileDrag::Vpn(file) => Some(file),
+            _ => None,
+        }
     }
 
     /// What the dim half is headed with.
@@ -160,6 +177,17 @@ impl FileDrag {
             L("This file can't be downloaded", "Этот файл не скачать")
         }
     }
+}
+
+/// Whether it is a file for WireGuard or AmneziaWG: by its name first, then by what is in it.
+fn is_vpn(path: &Path) -> bool {
+    use std::io::Read as _;
+    if !path.extension().is_some_and(|e| e.eq_ignore_ascii_case("conf")) {
+        return false;
+    }
+    let mut text = String::new();
+    std::fs::File::open(path).is_ok_and(|f| f.take(64 * 1024).read_to_string(&mut text).is_ok())
+        && text.to_ascii_lowercase().contains("[interface]")
 }
 
 fn can_download() -> &'static str {
@@ -233,7 +261,8 @@ impl DropHalves {
             .id("drop-layer")
             .cover()
             .occlude();
-        if over == Over::Other {
+        let vpn = drag.vpn().is_some();
+        if over == Over::Other || over == Over::Settings && !vpn {
             return Some(layer);
         }
         let (drag, left) = (drag.clone(), self.left);
@@ -246,7 +275,7 @@ impl DropHalves {
             Look::Tablo => (sz::title_bar(), sz::status_bar()),
             Look::Classic => (classic::title_h() + classic::tool_h(), classic::status_h()),
         };
-        let areas = if over == Over::Window && model.read(cx).air_on() {
+        let areas = if over == Over::Window && !vpn && model.read(cx).air_on() {
             let vpn = model
                 .read(cx)
                 .adapter_name()
@@ -360,6 +389,18 @@ fn whole(
         half("drop-whole", State::On, "file-plus", title, &format!("{text}{stop}{stays}", stop = crate::i18n::stop()), None, p)
     };
     match drag {
+        FileDrag::Vpn(_) => half(
+            "drop-whole",
+            State::On,
+            "shield-check",
+            L("Add this VPN", "Добавить этот VPN"),
+            L(
+                "BoltTorrent connects it by itself, and your torrents go through it",
+                "BoltTorrent подключит его сам, и\u{a0}ваши торренты пойдут через него",
+            ),
+            None,
+            p,
+        ),
         FileDrag::Folder { .. } => own(L("Share this folder", "Поделиться этой папкой")),
         FileDrag::File { .. } => own(L("Share this file", "Поделиться этим файлом")),
         FileDrag::Torrents(_) => {
@@ -410,6 +451,8 @@ fn seed_half(drag: &FileDrag, on: bool, vpn: &str, p: &Palette) -> AnyElement {
             "We'll make a .torrent of this folder and seed it through {vpn}",
             "Сделаем .torrent из этой папки и раздадим через {vpn}",
         ),
+        // One area, not two halves.
+        FileDrag::Vpn(_) => String::new(),
         FileDrag::File { .. } => Lf!(
             "We'll make a .torrent of this file and seed it through {vpn}",
             "Сделаем .torrent из этого файла и раздадим через {vpn}",

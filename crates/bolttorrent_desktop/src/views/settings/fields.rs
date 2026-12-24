@@ -28,6 +28,9 @@ pub(in crate::views) enum Key {
     CatName,
     /// The new name of the category whose pencil was pressed.
     CatRename,
+    /// A proxy typed in on the VPN page, and the new name of the VPN whose pencil was pressed.
+    VpnProxy,
+    VpnName,
     /// The name the user gives a tab of the title bar (Layout).
     TabName(TabId),
     // qBittorrent parity (limits.rs): Quiet mode limits, share limits, queue, slots.
@@ -442,7 +445,7 @@ impl SettingsView {
             Key::DhtNodes => dht_nodes(t).is_err(),
             Key::RunOnDone => bolttorrent_services::check_program(t).is_err(),
             Key::IncompleteSuffix => bolttorrent_core::disk::validate_incomplete_suffix(t).is_err(),
-            Key::CatName | Key::CatRename | Key::TabName(_) => false,
+            Key::CatName | Key::CatRename | Key::TabName(_) | Key::VpnProxy | Key::VpnName => false,
             Key::Cat(b) => category_rules::check(b, t).is_err(),
             _ => number_check(key, t).is_err(),
         };
@@ -498,6 +501,12 @@ impl SettingsView {
                     cx.notify();
                 }
             }
+            Key::VpnProxy => {
+                if enter {
+                    self.add_vpn_proxy(window, cx);
+                }
+            }
+            Key::VpnName => self.vpn_renamed(enter, cx),
             // Enter in Air's port box is its «Set»; leaving it keeps the text for the button.
             Key::AirPort => {
                 if enter {

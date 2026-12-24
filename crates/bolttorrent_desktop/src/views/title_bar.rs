@@ -380,6 +380,19 @@ fn pill(p: &Palette, m: &AppModel) -> Pill {
                     reason,
                 )
             }
+            Some(IntakeLink::Error { .. }) if let Some(name) = snap.and_then(crate::trouble::waits_for) => tinted(
+                p.red,
+                0.14,
+                0.40,
+                glyph::WARNING,
+                Lf!("{name} is not connected · torrents wait", "{name} не подключён · торренты ждут"),
+                L("Torrents wait", "Торренты ждут"),
+                L(
+                    "They go on by themselves when it is back. Nothing goes around it. Click for the VPN settings.",
+                    "Продолжатся сами, когда он вернётся. В\u{a0}обход ничего не уходит. Щёлкните, чтобы открыть настройки VPN.",
+                )
+                .to_owned(),
+            ),
             Some(IntakeLink::Error { reason }) => tinted(
                 p.red,
                 0.14,
@@ -415,6 +428,14 @@ fn pill(p: &Palette, m: &AppModel) -> Pill {
                     let list = extras.join(crate::i18n::comma());
                     Lf!(" Also on: {list}.", " Включены {list}.")
                 });
+                if let Some(name) = snap.and_then(|s| s.through.as_deref()) {
+                    let label = Lf!("Through {name}", "Через {name}");
+                    let tip = Lf!(
+                        "Your torrents go through {name}. Click for the VPN settings.",
+                        "Ваши торренты идут через {name}. Щёлкните, чтобы открыть настройки VPN.",
+                    );
+                    return tinted(p.blue, 0.11, 0.32, glyph::SHIELD, label, short, tip);
+                }
                 let label = short.to_owned();
                 let tip = match (air, listen_port) {
                     (true, n) => Lf!(

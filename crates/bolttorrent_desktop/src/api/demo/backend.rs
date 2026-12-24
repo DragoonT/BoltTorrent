@@ -985,9 +985,6 @@ impl Backend for DemoBackend {
     fn set_air_adapter(&self, name: Option<String>) -> Call<()> {
         self.now(|s| {
             let wanted = name.clone().unwrap_or_else(|| DEMO_ADAPTER.into());
-            if s.settings.intake_adapter.as_ref() == Some(&wanted) {
-                bail!("Downloads use this adapter: choose another one for them first");
-            }
             s.settings.air_adapter = name;
             let found = demo_adapters().into_iter().find(|a| a.name == wanted);
             s.link = match found.and_then(|a| a.ipv4) {
@@ -1086,9 +1083,6 @@ impl Backend for DemoBackend {
 
     fn set_intake_adapter(&self, name: Option<String>) -> Call<()> {
         self.now(|s| {
-            if name.as_deref() == Some("TorrentVPN") {
-                bail!("Downloads cannot use Air's adapter");
-            }
             let on = name.clone().unwrap_or_else(|| "Windows routing".into());
             s.settings.intake_adapter = name;
             s.add_log(
@@ -1099,6 +1093,44 @@ impl Backend for DemoBackend {
             s.emit();
             Ok(())
         })
+    }
+
+    fn vpns(&self) -> Call<VpnView> {
+        self.now(|s| Ok(vpn::view(s)))
+    }
+
+    fn look_for_vpns(&self) -> Call<()> {
+        self.later(500, |s| {
+            s.vpn.looked = true;
+            Ok(())
+        })
+    }
+
+    fn add_vpn_file(&self, path: PathBuf) -> Call<String> {
+        self.now(move |s| vpn::add_file(s, &path))
+    }
+
+    fn add_vpn_proxy(&self, typed: String) -> Call<String> {
+        self.later(300, move |s| vpn::add_proxy(s, &typed))
+    }
+
+    fn use_vpn(&self, way: String, scope: VpnScope) -> Call<()> {
+        self.later(900, move |s| vpn::take(s, &way, scope))
+    }
+
+    fn leave_vpn(&self) -> Call<()> {
+        self.now(|s| {
+            vpn::leave(s);
+            Ok(())
+        })
+    }
+
+    fn rename_vpn(&self, way: String, name: String) -> Call<()> {
+        self.now(move |s| vpn::rename(s, &way, &name))
+    }
+
+    fn remove_vpn(&self, way: String) -> Call<()> {
+        self.now(move |s| vpn::remove(s, &way))
     }
 
     fn unban_peer(&self, ip: &str) -> Call<()> {

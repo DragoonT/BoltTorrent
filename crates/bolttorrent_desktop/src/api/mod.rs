@@ -283,6 +283,20 @@ pub trait Backend: Send + Sync + 'static {
     /// "Yes, this is my VPN": the answer to `Snapshot::air_question`.
     fn allow_air_vpn(&self, vpn: KnownVpn) -> Call<()>;
     fn set_intake_adapter(&self, name: Option<String>) -> Call<()>;
+    /// The VPNs of this computer and those kept here, from what is known already.
+    fn vpns(&self) -> Call<VpnView>;
+    /// Looks for the VPN programs and asks what address others see: a few seconds.
+    fn look_for_vpns(&self) -> Call<()>;
+    /// Keeps a WireGuard or AmneziaWG file; the answer is the way's id.
+    fn add_vpn_file(&self, path: PathBuf) -> Call<String>;
+    /// Keeps a proxy as it was typed (`127.0.0.1:1080`, `name:password@host:1080`), if one answers.
+    fn add_vpn_proxy(&self, typed: String) -> Call<String>;
+    /// Lets the torrents through a VPN once it answers. If it does not, nothing changes.
+    fn use_vpn(&self, way: String, scope: VpnScope) -> Call<()>;
+    /// Back to what was chosen before.
+    fn leave_vpn(&self) -> Call<()>;
+    fn rename_vpn(&self, way: String, name: String) -> Call<()>;
+    fn remove_vpn(&self, way: String) -> Call<()>;
     fn unban_peer(&self, ip: &str) -> Call<()>;
     /// What a qBittorrent on this computer has that is not here yet.
     fn qb_look(&self) -> Call<QbLook>;

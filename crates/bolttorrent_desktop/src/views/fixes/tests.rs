@@ -200,7 +200,24 @@ fn intakes_session_offers_a_port_only_when_the_port_is_to_blame() {
         with("Could not open a free TCP and UDP port"),
         Act::FreePort(51413)
     );
-    assert_eq!(with("Adapter \"Wi-Fi\" not found"), Act::NetworkSettings);
+    assert_eq!(with("something else"), Act::NetworkSettings);
+}
+
+/// What the downloads are bound to is not there: they wait for it, and its page is the way out.
+#[test]
+fn downloads_that_wait_for_a_vpn_name_it() {
+    let _g = own_lang();
+    let mut s = snap(Vec::new());
+    for reason in ["The VPN is not connected", "Adapter \"wg0\" not found"] {
+        s.intake_link = IntakeLink::Error { reason: format!("Could not start the download session: {reason}") };
+        s.through = Some("nl-ams".into());
+        let list = read(&s, &[], false);
+        assert_eq!(keys(&list), ["intake-vpn"]);
+        assert!(list[0].title.contains("nl-ams"));
+        assert_eq!(list[0].acts[0].act, Act::VpnSettings);
+        s.through = None;
+        assert_eq!(keys(&read(&s, &[], false)), ["intake-session"]);
+    }
 }
 
 #[test]

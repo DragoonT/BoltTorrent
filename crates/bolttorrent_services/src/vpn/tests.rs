@@ -40,6 +40,8 @@ async fn a_file_is_added_used_and_left() {
 
     // Another adapter was chosen for the downloads before.
     engine.set_intake_adapter(Some("Cable".into())).await.unwrap();
+    vpns.take(&engine, &id, VpnScope::Downloads).await.unwrap();
+    assert_eq!(Chosen::now(&engine), chosen(Some(&id), None));
     vpns.take(&engine, &id, VpnScope::All).await.unwrap();
     assert_eq!(Chosen::now(&engine), chosen(Some(&id), Some(&id)));
     let w = way(&vpns, &engine, &id);
@@ -84,13 +86,12 @@ async fn a_vpn_that_does_not_answer_changes_nothing() {
         let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         l.local_addr().unwrap().port()
     };
-    let wrong = Address { host: "127.0.0.1".into(), port: nobody, login: None };
     vpns.look.lock().found = vec![Found { name: "Hiddify".into(), port: nobody }];
-    let found = format!("{FOUND}{nobody}");
+    let (found, typed) = (format!("{FOUND}{nobody}"), format!("127.0.0.1:{nobody}"));
     let (a, b, c, d) = tokio::join!(
         vpns.take(&engine, &file, VpnScope::All),
         vpns.take(&engine, "Cable", VpnScope::All),
-        vpns.add_proxy("", wrong),
+        vpns.add_proxy(&typed),
         vpns.take(&engine, &found, VpnScope::All),
     );
     let says = |r: Result<()>| r.unwrap_err().to_string();
@@ -119,15 +120,10 @@ async fn a_proxy_is_found_and_one_is_typed_in() {
     assert!(!ways.iter().any(|w| w.id.starts_with(FOUND)), "it is there once: {ways:?}");
     let first = w.id.clone();
 
-    let at = |login: Option<&str>| Address {
-        host: "127.0.0.1".into(),
-        port: shut.port(),
-        login: login.map(|word| ("me".to_owned(), word.to_owned())),
-    };
-    let no = vpns.add_proxy("Mine", at(None)).await.unwrap_err().to_string();
+    let no = vpns.add_proxy(&shut.to_string()).await.unwrap_err().to_string();
     assert_eq!(no, "The proxy asks for a name and a password");
-    assert!(vpns.add_proxy("Mine", at(Some("beef"))).await.unwrap_err().to_string().contains("does not take"));
-    let id = vpns.add_proxy("Mine", at(Some("word"))).await.unwrap();
+    assert!(vpns.add_proxy(&format!("me:beef@{shut}")).await.unwrap_err().to_string().contains("does not take"));
+    let id = vpns.add_proxy(&format!("socks5://me:word@{shut}/")).await.unwrap();
     assert!(!std::fs::read_to_string(dir.path().join(FILE)).unwrap().contains("word\""));
     vpns.look(&engine).await;
     assert_eq!(way(&vpns, &engine, &id).state, WayState::On, "somebody answers there, whom we do not go through");
@@ -203,5 +199,15 @@ fn programs_have_their_names_and_places_are_read() {
         assert_eq!(host_port(wrong), None, "{wrong}");
     }
     assert_eq!(place("::1", 1), "[::1]:1");
+    let with = |login: Option<(&str, &str)>| Address {
+        host: "a.example".into(),
+        port: 1080,
+        login: login.map(|(n, w)| (n.to_owned(), w.to_owned())),
+    };
+    assert_eq!(proxy_of(" a.example:1080").unwrap(), with(None));
+    assert_eq!(proxy_of("SOCKS5h://me:p:a@ss@a.example:1080/").unwrap(), with(Some(("me", "p:a@ss"))));
+    for (typed, says) in [("vless://id@a.example:443?x=1", "Hiddify"), ("http://127.0.0.1:8080", "SOCKS5"), ("a.example", "1080"), ("", "1080")] {
+        assert!(proxy_of(typed).unwrap_err().to_string().contains(says), "{typed}");
+    }
     assert_eq!(name_of_file(Path::new("/tmp/wg-NL-42.conf")), "wg-NL-42");
 }

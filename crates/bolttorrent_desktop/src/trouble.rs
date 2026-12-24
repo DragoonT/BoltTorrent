@@ -32,6 +32,14 @@ fn asks(t: &Torrent) -> bool {
     matches!(t.state, Seeding | Downloading | Checking)
 }
 
+/// The downloads are bound to a VPN or an adapter that is not there, and wait for it: its name.
+pub fn waits_for(s: &Snapshot) -> Option<&str> {
+    let IntakeLink::Error { reason } = &s.intake_link else { return None };
+    // `bolttorrent_core::adapter`: one of our own, or one of the system's.
+    let gone = reason.contains("The VPN is not connected") || reason.contains("Adapter \"");
+    s.through.as_deref().filter(|_| gone)
+}
+
 /// `retracker.local` answers only inside some providers' networks: its silence is normal.
 pub fn counts(host: &str) -> bool {
     !host.eq_ignore_ascii_case("retracker.local")

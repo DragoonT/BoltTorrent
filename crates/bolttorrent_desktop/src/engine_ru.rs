@@ -6,6 +6,61 @@
 use crate::i18n::L;
 
 const SAYS: &[(&str, &str)] = &[
+    // ---- VPN (issue #75: bolttorrent_vpn and services::vpn), before the shorter words that fit these too
+    ("The VPN is not connected", "VPN не подключён"),
+    ("The VPN server does not answer", "Сервер VPN не отвечает"),
+    ("The VPN server answers, but nothing comes through it", "Сервер VPN отвечает, но через него ничего не проходит"),
+    ("The address of the VPN server is not known", "Не удалось узнать адрес сервера VPN"),
+    ("This VPN is off", "Этот VPN выключен"),
+    ("turn it on in its program first", "сначала включите его в\u{a0}его программе"),
+    ("This VPN was removed", "Этот VPN удалён"),
+    ("This program does not answer any more", "Эта программа больше не отвечает"),
+    ("Torrents go through this VPN", "Через этот VPN идут торренты"),
+    ("turn it off first", "сначала отключите его"),
+    ("The saved key of this VPN cannot be read", "Сохранённый ключ этого VPN не читается"),
+    ("The address of this proxy is damaged", "Адрес этого прокси повреждён"),
+    ("add it again", "добавьте его снова"),
+    ("The key of this VPN could not be saved", "Не удалось сохранить ключ этого VPN"),
+    ("The password could not be saved", "Не удалось сохранить пароль"),
+    ("The proxy is not there", "Прокси по этому адресу нет"),
+    ("The proxy does not answer", "Прокси не отвечает"),
+    ("The proxy is there, but nothing comes through it", "Прокси есть, но через него ничего не проходит"),
+    ("What answers there is no SOCKS5 proxy", "По этому адресу отвечает не прокси SOCKS5"),
+    ("The proxy asks for a name and a password", "Прокси просит имя и\u{a0}пароль. Впишите их так: имя:пароль@адрес:порт"),
+    ("The proxy does not take this name and password", "Прокси не принял это имя и\u{a0}пароль"),
+    ("The name or the password for the proxy is too long", "Имя или пароль для прокси слишком длинные"),
+    ("The proxy wants to know us in a way BoltTorrent does not have", "Прокси требует вход, которого BoltTorrent не умеет"),
+    ("Type the proxy's address and port, such as 127.0.0.1:1080", "Впишите адрес и\u{a0}порт прокси, например 127.0.0.1:1080"),
+    (
+        "This is an HTTP proxy, and torrents need SOCKS5. Look for the SOCKS port in your program",
+        "Это HTTP-прокси, а\u{a0}торрентам нужен SOCKS5. Найдите в\u{a0}своей программе порт SOCKS",
+    ),
+    (
+        "This is a key for a VPN program. Add it to Hiddify, v2rayN or another one and turn the VPN on, and BoltTorrent will find it",
+        "Это ключ для VPN-программы. Добавьте его в\u{a0}Hiddify, v2rayN или другую и\u{a0}включите VPN, а\u{a0}BoltTorrent найдёт его сам",
+    ),
+    ("This is not a WireGuard file", "Это не файл WireGuard"),
+    ("it is too big", "он слишком большой"),
+    ("it has neither [Interface] nor [Peer] with keys", "в\u{a0}нём нет разделов [Interface] и\u{a0}[Peer] с\u{a0}ключами"),
+    ("The file has no key of yours (PrivateKey)", "В\u{a0}файле нет вашего ключа (PrivateKey)"),
+    ("The file has no key of the server's (PublicKey)", "В\u{a0}файле нет ключа сервера (PublicKey)"),
+    ("The file does not say where the server is (Endpoint)", "В\u{a0}файле не сказано, где сервер (Endpoint)"),
+    ("The file has no address of yours in the VPN (Address)", "В\u{a0}файле нет вашего адреса в\u{a0}VPN (Address)"),
+    ("Endpoint in this file is not an address with a port", "Endpoint в\u{a0}этом файле\u{a0}— не адрес с\u{a0}портом"),
+    ("Address in this file is not an IP address", "Address в\u{a0}этом файле\u{a0}— не IP-адрес"),
+    ("MTU in this file is out of the ordinary", "MTU в\u{a0}этом файле не бывает таким"),
+    ("Jmin in this file is more than Jmax", "Jmin в\u{a0}этом файле больше, чем Jmax"),
+    ("Jc and Jmax in this file are too much", "Jc и\u{a0}Jmax в\u{a0}этом файле слишком большие"),
+    ("S1 to S4 in this file are too much", "S1–S4 в\u{a0}этом файле слишком большие"),
+    ("H1 to H4 in this file overlap", "H1–H4 в\u{a0}этом файле пересекаются"),
+    ("{} in this file is not a number that fits", "{} в\u{a0}этом файле\u{a0}— не подходящее число"),
+    ("{} in this file is not a range", "{} в\u{a0}этом файле\u{a0}— не диапазон"),
+    ("{} in this file cannot be read", "{} в\u{a0}этом файле не читается"),
+    ("{} in this file is not a WireGuard key", "{} в\u{a0}этом файле\u{a0}— не ключ WireGuard"),
+    (
+        "This file is for AmneziaWG 3, which BoltTorrent cannot connect by itself. Turn it on in the Amnezia app and choose its adapter here",
+        "Это файл AmneziaWG\u{a0}3, его BoltTorrent сам подключить не может. Включите его в\u{a0}приложении Amnezia и\u{a0}выберите здесь её адаптер",
+    ),
     // ---- Linux: what opens files and folders
     (
         "No program on this computer opens it. Install one, for a folder a file manager",
@@ -557,10 +612,6 @@ const SAYS: &[(&str, &str)] = &[
     (
         "The download session is unavailable",
         "Сеть загрузок недоступна",
-    ),
-    (
-        "Downloads cannot use Air's adapter",
-        "Загрузки не могут идти через адаптер Эфира",
     ),
     (
         "LSD and UPnP are not available on Air",

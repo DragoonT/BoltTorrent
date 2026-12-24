@@ -243,8 +243,20 @@ impl ClassicView {
                 IntakeLink::Up { listen_port } => (
                     true,
                     false,
-                    L("Connected", "Подключено").to_owned(),
+                    match &s.through {
+                        Some(name) if !tight => Lf!("Through {name}", "Через {name}"),
+                        _ => L("Connected", "Подключено").to_owned(),
+                    },
                     *listen_port,
+                ),
+                IntakeLink::Error { .. } if let Some(name) = crate::trouble::waits_for(s) => (
+                    false,
+                    false,
+                    match tight {
+                        false => Lf!("{name} is not connected · torrents wait", "{name} не подключён · торренты ждут"),
+                        true => L("Torrents wait", "Торренты ждут").to_owned(),
+                    },
+                    None,
                 ),
                 IntakeLink::Starting { .. } => {
                     (false, true, L("Starting…", "Запуск…").to_owned(), None)

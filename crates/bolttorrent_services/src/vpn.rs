@@ -120,6 +120,8 @@ pub struct VpnView {
 #[serde(rename_all = "lowercase")]
 pub enum VpnScope {
     All,
+    /// All that the window speaks of while Air is off there: Air's adapter stays as it is.
+    Downloads,
     /// Air only: the downloads go as everything else on this computer.
     Seeding,
 }
@@ -192,6 +194,28 @@ fn host_port(place: &str) -> Option<(String, u16)> {
 
 fn place(host: &str, port: u16) -> String {
     if host.contains(':') { format!("[{host}]:{port}") } else { format!("{host}:{port}") }
+}
+
+/// What somebody typed or pasted for a proxy: `127.0.0.1:1080`, `name:password@host:1080`, the same with
+/// `socks5://` before it.
+fn proxy_of(text: &str) -> Result<Address> {
+    const SHAPE: &str = "Type the proxy's address and port, such as 127.0.0.1:1080";
+    let (scheme, rest) = text.trim().split_once("://").unwrap_or(("socks5", text.trim()));
+    match scheme.to_ascii_lowercase().as_str() {
+        "socks5" | "socks5h" | "socks" => {}
+        "http" | "https" => bail!("This is an HTTP proxy, and torrents need SOCKS5. Look for the SOCKS port in your program"),
+        "vless" | "vmess" | "trojan" | "ss" | "ssr" | "hysteria" | "hysteria2" | "hy2" | "tuic" | "vpn" | "wireguard" | "awg" => {
+            bail!("This is a key for a VPN program. Add it to Hiddify, v2rayN or another one and turn the VPN on, and BoltTorrent will find it")
+        }
+        _ => bail!(SHAPE),
+    }
+    let (login, place) = match rest.rsplit_once('@') {
+        Some((login, place)) => (Some(login), place),
+        None => (None, rest),
+    };
+    let (host, port) = host_port(place.split(['/', '?', '#']).next().unwrap_or_default()).context(SHAPE)?;
+    let login = login.map(|l| l.split_once(':').unwrap_or((l, ""))).map(|(name, word)| (name.to_owned(), word.to_owned()));
+    Ok(Address { host, port, login })
 }
 
 impl Kept {
@@ -687,10 +711,10 @@ impl Vpns {
     }
 
     /// Keeps a proxy that somebody typed in, if one answers there.
-    pub async fn add_proxy(&self, name: &str, at: Address) -> Result<String> {
-        ensure!(!at.host.trim().is_empty() && at.port != 0, "The proxy needs an address and a port");
+    pub async fn add_proxy(&self, typed: &str) -> Result<String> {
+        let at = proxy_of(typed)?;
         socks::check(&at).await?;
-        self.keep_proxy(name, &at)
+        self.keep_proxy("", &at)
     }
 
     fn keep_proxy(&self, name: &str, at: &Address) -> Result<String> {
@@ -770,11 +794,14 @@ impl Vpns {
         };
         let next = Chosen {
             downloads: match scope {
-                VpnScope::All => Some(way.to_owned()),
+                VpnScope::All | VpnScope::Downloads => Some(way.to_owned()),
                 // Back to what they had, which can be an adapter of their own.
                 VpnScope::Seeding => before.downloads.clone().filter(|d| d != way),
             },
-            air: Some(way.to_owned()),
+            air: match scope {
+                VpnScope::Downloads => now.air.clone(),
+                VpnScope::All | VpnScope::Seeding => Some(way.to_owned()),
+            },
         };
         if let Err(e) = next.put(engine).await {
             let _ = now.put(engine).await;

@@ -13,6 +13,8 @@ pub enum Act {
     /// Intake takes another free port; Air keeps its own (this one).
     FreePort(u16),
     NetworkSettings,
+    /// Settings → VPN.
+    VpnSettings,
     /// Settings → Downloads, on the threshold of the disk guard.
     GuardSettings,
     /// The torrents ask their trackers now.
@@ -190,7 +192,24 @@ fn session(f: &Facts, net: Kind, out: &mut Vec<Fix>) {
             }
         }
         Kind::Intake => {
-            if let IntakeLink::Error { reason } = &f.snap.intake_link {
+            if let Some(name) = crate::trouble::waits_for(f.snap) {
+                out.push(Fix {
+                    key: "intake-vpn".into(),
+                    mute: "intake-vpn".into(),
+                    net,
+                    red: true,
+                    icon: "shield-x",
+                    title: Lf!("{name} is not connected", "{name} не подключён"),
+                    text: L(
+                        "The torrents wait and go on by themselves when it is back. Nothing goes around it",
+                        "Торренты ждут и\u{a0}продолжатся сами, когда он вернётся. В\u{a0}обход ничего не уходит",
+                    )
+                    .to_owned(),
+                    when: None,
+                    hash: None,
+                    acts: vec![act(L("Open VPN", "Открыть VPN"), "shield-check", Tone::Main, Act::VpnSettings)],
+                });
+            } else if let IntakeLink::Error { reason } = &f.snap.intake_link {
                 let why = reason
                     .strip_prefix("Could not start the download session: ")
                     .unwrap_or(reason);

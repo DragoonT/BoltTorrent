@@ -182,6 +182,7 @@ impl State {
             events_rev: 1,
             parts_gone: None,
             air_question: None,
+            vpn: Default::default(),
             days: Vec::new(),
             settings: EngineSettings {
                 max_active_downloads: 3,
@@ -436,7 +437,7 @@ impl State {
             };
             for s in list {
                 let t = make_torrent(&mut self.r, &mut self.hash_n, &s, now);
-                if !matches!(scenario, Scenario::Plain | Scenario::Unreached | Scenario::Waking)
+                if !(scenario.plain() || scenario == Scenario::Waking)
                     || t.t.kind == Kind::Intake
                 {
                     self.torrents.push(t);
@@ -472,6 +473,9 @@ impl State {
             Scenario::NoAdapter
             | Scenario::Plain
             | Scenario::Unreached
+            | Scenario::Vpns
+            | Scenario::VpnOn
+            | Scenario::VpnLost
             | Scenario::Waking
             | Scenario::Slow => {
                 self.link = Link::Waiting {
@@ -492,6 +496,7 @@ impl State {
         if scenario == Scenario::Troubles {
             troubles::set(self);
         }
+        vpn::set(self);
         if scenario == Scenario::Unreached {
             unreached::set(self);
         }
@@ -776,7 +781,7 @@ impl State {
         }
         if matches!(
             scenario,
-            Scenario::Plain | Scenario::Unreached | Scenario::Waking | Scenario::Slow
+            Scenario::Plain | Scenario::Unreached | Scenario::Waking | Scenario::Slow | Scenario::Vpns | Scenario::VpnOn | Scenario::VpnLost
         ) {
             self.log.retain(|e| e.scope != Some(Kind::Air));
         }

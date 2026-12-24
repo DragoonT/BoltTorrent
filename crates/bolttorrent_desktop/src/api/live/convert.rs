@@ -49,6 +49,8 @@ impl KeptRecords {
 
 pub(super) fn snapshot(services: &Services, s: &core::Snapshot, kept: &mut KeptRecords) -> Snapshot {
     let adapter = services.adapter_name();
+    // A VPN of ours goes by the name people gave it.
+    let adapter = services.vpn_name(&adapter).unwrap_or(adapter);
     let mut out = convert_snapshot(
         s,
         services.quiet_upload_bps(),
@@ -58,6 +60,9 @@ pub(super) fn snapshot(services: &Services, s: &core::Snapshot, kept: &mut KeptR
         kept,
     );
     out.settings.schedule_now = services.schedule_now();
+    if let Some(name) = out.through.as_deref().and_then(|name| services.vpn_name(name)) {
+        out.through = Some(name);
+    }
     (out.settings.air_port_fixed, out.settings.intake_port_fixed) = services.fixed_ports();
     out
 }
@@ -105,6 +110,7 @@ pub(super) fn convert_snapshot(
     Snapshot {
         link,
         intake_link,
+        through: settings.intake_adapter.clone(),
         air_reach: AirReach {
             incoming: s.air_reach.incoming,
             private_address: s.air_reach.private_address,

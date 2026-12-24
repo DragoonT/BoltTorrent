@@ -373,6 +373,7 @@ fn every_cause_has_words_a_sign_and_no_dash() {
     };
     let mut all = vec![
         Why::NoNetwork("port in use".into()),
+        Why::NoVpn("nl-ams".into()),
         Why::PausedAll,
         Why::PausedSession,
         Why::LowDisk { disk: "D:".into(), gb: 2 },
