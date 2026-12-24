@@ -9,3 +9,6 @@
 @import './views/settings.css';
 @import './views/stats.css';
 @import './views/fixes.css';
+@import './views/slow.css';
+@import './views/wrong.css';
+@import './views/serial.css';

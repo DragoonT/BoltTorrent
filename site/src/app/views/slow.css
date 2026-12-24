@@ -1,0 +1,10 @@
+/* Why is it slow? The details of a download, cut down to what the plate is about. --w: how wide the panel is, in the window's pixels */
+.sl-side { position: absolute; left: 0; top: 0; width: calc(var(--w, 384) * 1px); height: 300px; display: flex; flex-direction: column; background: var(--bg-2); overflow: hidden; white-space: nowrap; }
+.sl-name { padding: 16px 16px 0; font-size: 18.5px; line-height: 23px; font-weight: 600; }
+.sl-now { display: flex; align-items: flex-end; justify-content: space-between; padding: 6px 16px 14px; font-feature-settings: "tnum"; }
+.sl-left { text-align: right; font-size: 14px; line-height: 17px; color: var(--text-2); } .sl-left b { display: block; font-size: 21.5px; line-height: 25px; color: var(--text); } .sl-left span { display: block; padding-bottom: 5px; }
+.sl-graph { position: relative; flex: 1; min-height: 0; display: flex; gap: 2.4px; padding: 0 16px; }
+.sl-graph > i { position: relative; flex: 1; border-radius: 3px 3px 0 0; background: var(--raise-3); overflow: hidden; }
+.sl-graph > i > b { position: absolute; inset: 0; border-radius: 3px 3px 0 0; background: var(--text); transform: translateY(calc((1 - var(--held)) * 100%)); }
+.app .sl-plate { position: absolute; left: 8px; right: 8px; bottom: calc(var(--held) * 100%); align-items: center; margin: 0; background: var(--menu); border-color: var(--line-2); box-shadow: var(--shadow-sm); white-space: normal; }
+.sl-plate > span { flex: 1; min-width: 0; text-wrap: balance; } .app .sl-plate .a-dbtn { flex: none; display: inline-flex; margin: 0; font-size: 13px; line-height: 12.8px; font-weight: 600; }

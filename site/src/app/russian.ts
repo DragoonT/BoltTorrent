@@ -59,6 +59,7 @@ export function say(text: string): string | undefined {
 }
 /** Words that depend on where they stand. In a button a word is what it does, "Download" is not a speed there; and one torrent is spoken of in the singular. */
 const places: [classes: RegExp, Record<string, string>][] = [
+  [/(^| )wr-done( |$)/, { '111 GB free on D:': 'Свободно на D: 111\u00a0ГБ' }],
   [/(^| )gt-sel( |$)/, { None: 'Без категории' }], [/(^| )(a-dbtn|gt-ways)( |$)/, { Download: 'Скачать', Search: 'Найти' }], [/(^| )rq-find( |$)/, { Search: 'Найти' }],
   [/(^| )(c-row|rq-row|a-row|a-details)( |$)/, { Downloading: 'Качается', Seeding: 'Раздаётся', 'limit reached': 'предел достигнут' }], [/(^| )rq-row( |$)/, { Checking: 'Проверка' }],
   [/(^| )c-row( |$)/, { '1 h 16 min': '1 ч' }], [/(^| )c-head( |$)/, { Ratio: 'Рейт.' }], [/(^| )(c-side|rq-chips)( |$)/, { Stopped: 'Остановлены' }], [/(^| )c-tr hd( |$)/, { 'Next announce': 'Следующий запрос' }],

@@ -1,7 +1,7 @@
 // "What to fix" (views/fixes.rs): everything that went wrong, each with the button that mends it, under the red number in the title bar.
 import { cx, each, ic, meter, statusBar, tag, titleBar, when } from '../kit';
 import { halfHour, torrents } from '../demo';
-import { demo, details, frame, hero, listHead, row as usual } from '../tablo';
+import { demo, details, frame, hero, listHead } from '../tablo';
 
 /** The shared parts say what the usual list has; here some of their words are others. A word that is gone stops the build. */
 const say = (html: string, words: [string, string][]) => words.reduce((h, [a, b]) => { if (!h.includes(a)) throw new Error(`fixes.ts: "${a}" is not there any more`); return h.replace(a, b); }, html);
@@ -35,7 +35,7 @@ const groups: [string, Fix[]][] = [
 ];
 const fix = (x: Fix) => `<div class="wf-fix"><i ${cx(x.red && 'wf-red')}>${ic(x.icon)}</i><div><div class="wf-words"><span><b>${x.t}</b><span>${x.s}</span></span><small>${x.when}</small></div>
 <div class="wf-acts">${each(x.acts, ([icon, label, tone]) => `<span ${cx(tone && `wf-${tone}`)}>${ic(icon)}${label}</span>`)}</div></div></div>`;
-const panel = (n: number, body: string, few = false) => `<div ${cx('wf-panel', few && 'wf-few')}><div class="wf-head"><b>What to fix</b><span>${n}</span>${ic('close', 12)}</div>${body}</div>`;
+const panel = (n: number, body: string) => `<div class="wf-panel"><div class="wf-head"><b>What to fix</b><span>${n}</span>${ic('close', 12)}</div>${body}</div>`;
 
 const top = () => say(hero({ ...demo, down: '7.1', up: '4.9', seeding: 8, left: ['26', 'min left'], part: .19 }, { v: [...halfHour.slice(1, 53), .97, 1] }), [
   ['peak 8.5', 'peak 7.3'],
@@ -45,6 +45,3 @@ const list = () => `${top()}${say(listHead(), [['All <small>8<', 'All <small>16<
 const side = () => details({ ...torrents[0], have: '857 MB', down: 5000 });
 export const fixes = () => `${frame(list(), side(), titleBar({ count: 9, wrong: 5, net: 'Regular network' }), statusBar({ peers: 51, disk: '9.9 GB short on D:', short: true }))}${panel(5, each(groups, ([t, of]) => `<div class="wf-caps">${t.toUpperCase()} <span>${of.length}</span></div>${each(of, fix)}`))}`;
 
-/** The same for somebody who seeds nothing through a VPN, as most people do: there is one network, so the list has no headings */
-const plain = () => `${hero({ ...demo, left: ['28', 'min left'], active: 2, part: .3 })}${say(listHead(), [['Active <small>3<', 'Active <small>2<'], ['Completed <small>3</small></span>', 'Completed <small>3</small></span><span class="a-chip wf-chip">Errors <small>1</small></span>'], ['a-quiet a-find', 'a-quiet round a-find'], ['<span>Find torrents</span>', '']])}<div class="a-list">${row(lines[0])}${each(torrents.filter((t) => t.id !== 'kdenlive'), (t) => usual(t, t.id === 'arch'))}</div>`;
-export const mend = () => `${frame(plain(), details(torrents[0]), titleBar({ count: 2, wrong: 3 }), statusBar({ disk: '9.9 GB short on D:', short: true }))}${panel(3, each([groups[1][1][0], ...groups[0][1].slice(2)], fix), true)}`;

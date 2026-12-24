@@ -4,12 +4,15 @@ import { tablo } from './tablo';
 import { create, gate, gatevpn } from './views/gate';
 import { rss, rules, search } from './views/search';
 import { palette } from './views/palette';
+import { serial } from './views/serial';
 import { remote } from './views/remote';
 import { files, journal, peers } from './views/side';
 import { table } from './views/table';
 import { access, appearance, downloads, shortcuts } from './views/settings';
 import { stats, year } from './views/stats';
-import { fixes, mend } from './views/fixes';
+import { fixes } from './views/fixes';
+import { slow } from './views/slow';
+import { wrong } from './views/wrong';
 
 export interface View { t: string; alt: string; classic?: boolean; draw: (live?: boolean) => string }
 export const views: Record<string, View> = {
@@ -34,5 +37,7 @@ export const views: Record<string, View> = {
   stats: { t: 'Stats, 30 days', alt: 'The Stats tab of the BoltTorrent window over 30 days: 206 GB sent and 112 GB received, a chart of the traffic by day, the latest awards, and below them the records and the ratio over time', draw: stats },
   year: { t: 'Stats, 12 months', alt: 'The Stats tab of the BoltTorrent window over 12 months: 2.0 TB sent and 531 GB received, a chart of the traffic by month, the latest awards, and below them the records and the ratio over time', draw: year },
   fixes: { t: 'What to fix', alt: 'The list of problems hanging from the red number in the title bar of the BoltTorrent window: five of them, each with what happened and the button that mends it', draw: fixes },
-  mend: { t: 'What to fix, without a VPN', alt: 'The list of problems hanging from the red number in the title bar of the BoltTorrent window: a disk without room and two trackers that do not answer, each with buttons that mend it', draw: mend },
+  slow: { t: 'Why is it slow?', alt: 'The details of a slow download: 1.0 MB/s and 1 h 13 min left, a graph that lies flat, and on it a plate that says: Quiet mode is on, 1 MB/s for all downloads together, with the button Full speed', draw: slow },
+  wrong: { t: 'What to fix, the list alone', alt: 'The list of problems hanging from the red number 3: a disk without room, files that are missing and a tracker that does not answer, each with buttons that mend it', draw: wrong },
+  serial: { t: 'A series that comes by itself', alt: 'What one press on an episode left behind in BoltTorrent: a rule with its switch on, Paper Boats in 1080p from episode S02E06 on, and under it the six episodes it has brought since, from S02E06 to S03E01, each with a tick', draw: serial },
 };
