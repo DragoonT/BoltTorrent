@@ -84,8 +84,12 @@ html[data-os="mac"] .get [data-for]:not([data-for="mac"]), html[data-os="linux"]
 .stage .pair { --mark: #131215; --mark-low: none; background: #1312151a; } .stage .pair span { color: #131215; } .stage .pair label:hover span { color: #131215; }
 .stage .pair input:checked + span { color: var(--lemon); box-shadow: none; } @supports not (anchor-scope: --here) { .stage .pair input:checked + span { background: #131215; } } .stage .pair label:hover input:checked + span { color: var(--lemon); } .stage .pair input:focus-visible + span { outline-color: #131215; }
 .both { position: relative; aspect-ratio: 1682 / 1054; } .both .win { position: absolute; inset: 0; visibility: hidden; } .both .win.on { visibility: visible; } .both .win.over { z-index: 1; }
-/* The names on their way from one look to the other (looks.ts) */
-.both .fly { z-index: 2; background: none; box-shadow: none; pointer-events: none; } .fly .app { background: none; } .fly b { position: absolute; left: -8px; top: 0; padding: 0 8px; border-radius: 7px; transform-origin: 8px 50%; white-space: nowrap; }
+/* The lines on their way from one look to the other (looks.ts) */
+.both .fly { z-index: 2; background: none; box-shadow: none; pointer-events: none; } .fly .app { background: none; } .fly .a-row { border-bottom-color: transparent; }
+/* The program somebody comes from, grey, and the line that goes over it (scenes/arrive.ts) */
+.sc-was { --was: #f1f1f0; --was-line: #dcdcda; --was-block: #cfcfcc; --was-text: #4a4a48; position: absolute; inset: 0; z-index: 6; background: var(--was); color: var(--was-text); font: 400 14px/1.3 "Segoe UI", system-ui, sans-serif; } .app[data-side="dark"] .sc-was { --was: #2c2c2e; --was-line: #3a3a3d; --was-block: #48484c; --was-text: #b4b4b8; }
+.sc-was > * { position: absolute; } .sc-was > b { left: 20px; top: 11px; font-size: 17px; font-weight: 600; } .sc-was > i { border-radius: 3px; background: var(--was-block); } .sc-was > u { background: var(--was-line); } .sc-was > span { white-space: nowrap; } .sc-was em { width: 130px; height: 15px; border: 1px solid var(--was-block); } .sc-was em i { display: block; height: 100%; background: var(--was-block); }
+.sc-line-now { position: absolute; left: -2px; top: 0; bottom: 0; z-index: 7; width: 4px; background: var(--lemon); box-shadow: 0 0 0 2px #131215; }
 .moving-say { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); margin-top: 2.25rem; } .moving-say li { padding: 0 2.5rem 0 var(--pad); }
 .moving-say h3 { font-size: 1.5rem; } .moving-say p { margin-top: .4rem; color: var(--grey); }
 .moving-more { grid-column: 1 / -1; margin-top: 1.5rem; font-size: 1.125rem; }

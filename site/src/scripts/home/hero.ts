@@ -2,10 +2,10 @@
 // and it adds a new one (where the button for that is below the screen, it goes through the filters of the list). As soon as the visitor's own pointer comes, ours goes.
 import { get } from '../../app/lazy';
 import { wake as live } from '../../app/live';
-import { $, clamp, mover, narrow, onScreen, still, wake } from '../util';
+import { $, clamp, mover, narrow, still, wake } from '../util';
+import { beat } from './beat';
 import { along, Pointer, type Way } from './pointer';
 
-const REST = 240; // so many seconds without a hand on it, and the window stands still
 /** What a hand on the window looks like. A browser also tells of a mouse that lies still while something moves under it: that is none. */
 const HAND = ['pointermove', 'pointerdown', 'wheel', 'focusin'], real = (e: Event) => e.isTrusted && !(e.type === 'pointermove' && !(e as PointerEvent).movementX && !(e as PointerEvent).movementY);
 export async function hero(root: HTMLElement) {
@@ -14,9 +14,7 @@ export async function hero(root: HTMLElement) {
   if (opens) { setTimeout(opened, 3300); stage.addEventListener('pointerdown', opened, { capture: true, once: true }); stage.addEventListener('focusin', opened, { once: true }); } else opened();
   setTimeout(() => $('#age').classList.add('lit'), opens ? 830 : 350);
   const [second] = await live(root, { alive: !still.matches }); if (!second) return;
-  let on = false, left = REST, timer = 0;
-  const set = () => { clearInterval(timer); if (on && !document.hidden) timer = window.setInterval(() => { if (!stage.querySelector(':focus-visible') && left-- > 0) second(); }, 1000); }; // whoever walks it by keys is not talked over
-  setTimeout(() => onScreen(stage, (v) => { on = v; set(); }), opens ? Math.max(0, 1900 - (performance.now() - began)) : 0); document.addEventListener('visibilitychange', set); stage.addEventListener('pointerdown', () => { left = REST; });
+  beat(stage, second, opens ? Math.max(0, 1900 - (performance.now() - began)) : 0);
   if (!opens || narrow.matches) return;
   let had = false; const hand = (e: Event) => { had ||= real(e); }; HAND.forEach((n) => stage.addEventListener(n, hand, { passive: true }));
   setTimeout(() => { HAND.forEach((n) => stage.removeEventListener(n, hand)); if (!had) guide(stage); }, Math.max(0, 3400 - (performance.now() - began)));
