@@ -40,6 +40,11 @@ impl Engine {
         self.shared.air_adapter()
     }
 
+    /// How many peers of the running session of `kind` say that they see this computer at `ip`.
+    pub fn peers_that_see(&self, kind: Kind, ip: std::net::IpAddr) -> usize {
+        self.shared.session(kind).map_or(0, |s| s.peers_that_see(ip))
+    }
+
     /// Binds Air to the adapter called `name` (None: `interface` of config.toml). Saved. A
     /// running Air stops first and starts again on the new adapter; one that is not there yet
     /// is waited for, like any other.
