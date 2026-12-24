@@ -894,7 +894,7 @@ impl SettingsView {
         };
         // A program's own adapter: the port was asked of the router behind it, as at home.
         let mapped = (w.kind == WayKind::Adapter && w.downloads)
-            .then(|| self.net.form.view.as_ref())
+            .then_some(self.net.form.view.as_ref())
             .flatten()
             .and_then(|v| super::reach::mapped(&v.status.natpmp_mapped).first().map(|(_, outer)| *outer));
         let good = |text: &'static str| {
