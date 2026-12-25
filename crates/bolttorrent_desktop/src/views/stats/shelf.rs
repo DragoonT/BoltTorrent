@@ -5,6 +5,7 @@ use std::cmp::Reverse;
 
 use crate::{
     api::{AwardState, Metric},
+    model::AppModel,
     views::achievements::copy,
 };
 
@@ -16,6 +17,17 @@ pub struct Now {
     pub streak: u32,
     /// Seconds Air holds without a drop.
     pub air: u64,
+}
+
+impl Now {
+    pub fn of(m: &AppModel) -> Now {
+        let local = crate::clock::local();
+        let up_since = m.snap.as_deref().and_then(|s| s.air_reach.up_since_unix);
+        Now {
+            streak: super::summarize(&m.daily, &m.daily_archive, local.date_naive()).1,
+            air: up_since.map_or(0, |since| (local.timestamp().max(0) as u64).saturating_sub(since)),
+        }
+    }
 }
 
 /// An award not earned yet, and where it stands.

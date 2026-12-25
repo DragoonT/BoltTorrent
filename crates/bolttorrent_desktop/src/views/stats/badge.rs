@@ -2,7 +2,7 @@
 //! large, with what it was given for; those before it; and what is next, standing in the shade
 //! and coloured as high as one has come. A press opens the gallery at that award, «Все награды →»
 //! opens it at the start. What is shown is chosen in `stats::shelf`, the trophies play on
-//! `stats::stage`, the rules live in bolttorrent_services.
+//! `achievements::stage`, the rules live in bolttorrent_services.
 
 use crate::theme::{KeyStop as _, Words as _};
 use std::{cell::Cell, rc::Rc};
@@ -18,14 +18,19 @@ use crate::{
     model::AppModel,
     theme,
     views::{
-        achievements::{accent, art::Place, copy, tier_color},
+        achievements::{
+            accent,
+            art::Place,
+            copy,
+            stage::{Dress, Stage},
+            tier_color,
+        },
         tip::tip_under,
     },
 };
 
 use super::{
     shelf::{Ahead, Now, Shelf},
-    stage::{Dress, Stage},
     ui::Skin,
 };
 

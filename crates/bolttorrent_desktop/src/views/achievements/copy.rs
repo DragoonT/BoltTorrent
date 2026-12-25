@@ -541,6 +541,30 @@ pub fn left(s: &AwardState, value: u64) -> String {
     Lf!("{what} to go", "Ещё {what}")
 }
 
+/// Where a path stands, in the words of the thing itself: "128 copies", "3.5×", "2.1 TB".
+pub fn standing(s: &AwardState) -> String {
+    let n = s.value;
+    let whole = |en: [&str; 2], ru: [&str; 3]| match grouped(n) {
+        digits if digits.len() > 4 => format!("{digits} {}", plural(n, en, ru)),
+        _ => count(n, en, ru),
+    };
+    match (s.award.rule().metric, s.unit) {
+        (_, Unit::Copies) => {
+            let digits = round(amount(s.unit, n));
+            if n < 1_000 && !n.is_multiple_of(100) {
+                return Lf!("{digits} copies", "{digits} копии");
+            }
+            format!("{digits} {}", plural(n / 100, ["copy", "copies"], ["копия", "копии", "копий"]))
+        }
+        (Metric::Downloads, _) => whole(["download", "downloads"], ["загрузка", "загрузки", "загрузок"]),
+        (Metric::Nights, _) => whole(["night", "nights"], ["ночь", "ночи", "ночей"]),
+        (Metric::Peers, _) => whole(["peer", "peers"], ["пир", "пира", "пиров"]),
+        (Metric::Rescued, _) => whole(["torrent", "torrents"], ["раздача", "раздачи", "раздач"]),
+        (_, Unit::Days) => whole(["day", "days"], ["день", "дня", "дней"]),
+        _ => amount(s.unit, n),
+    }
+}
+
 /// The month and year an award was earned: "Mar 2026" / "мар 2026".
 pub fn earned_on(unix: u64) -> String {
     let d = format::local(unix).date_naive();
@@ -649,6 +673,27 @@ mod tests {
         assert_eq!(summary(2, false), "2 новые награды");
         assert_eq!(summary(5, true), "За прошлое: 5 наград");
         assert_eq!(summary(21, true), "За прошлое: 21 награда");
+    }
+
+    #[test]
+    fn a_path_says_where_it_stands() {
+        let _g = own_lang();
+        let is = |award: Award, value: u64, ru: &str, en: &str| {
+            let s = state(award, value);
+            set_lang(Lang::Ru);
+            assert_eq!(standing(&s), ru, "{award:?}");
+            set_lang(Lang::En);
+            assert_eq!(standing(&s), en, "{award:?}");
+        };
+        is(Award::Copies100, 12_850, "128 копий", "128 copies");
+        is(Award::Copies10, 420, "4,2 копии", "4.2 copies");
+        is(Award::Copies10, 100, "1 копия", "1 copy");
+        is(Award::Copies10, 0, "0 копий", "0 copies");
+        is(Award::Ratio5, 350, "3,5×", "3.5×");
+        is(Award::Streak30, 24, "24 дня", "24 days");
+        is(Award::Downloads10, 9, "9 загрузок", "9 downloads");
+        is(Award::AirWeek, 31 * 3600, "31 ч", "31 h");
+        set_lang(Lang::Ru);
     }
 
     /// What is left reads as a thing to do, never as nothing, and never as less than it is.

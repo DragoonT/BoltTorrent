@@ -11,8 +11,8 @@
 //! along the days draws it alone), on the scale of `stats/scale.rs`; the panels under it
 //! from `stats/tiles.rs`, the calendar from `stats/calendar.rs`, the list of the best from
 //! `stats/best.rs`, the month from `stats/month.rs`, and its picture from `stats/picture.rs`. The
-//! awards are in `stats/badge.rs` (the card), `stats/shelf.rs` (which ones) and `stats/stage.rs`
-//! (where their trophies play: a view of its own over the page).
+//! awards are in `stats/badge.rs` (the card) and `stats/shelf.rs` (which ones); their trophies play on
+//! `achievements/stage.rs`, a view of its own over the page.
 
 mod badge;
 mod best;
@@ -25,8 +25,7 @@ pub mod month_dialog;
 mod picture;
 mod plot;
 mod scale;
-mod shelf;
-mod stage;
+pub(in crate::views) mod shelf;
 mod tiles;
 mod ui;
 
@@ -63,6 +62,7 @@ use self::{
     ui::{Skin, segmented},
 };
 use super::{
+    achievements::{art::Room, stage::Stage},
     hero::{readout, split_unit},
     tablo::figure::{figure, split_sign},
 };
@@ -210,7 +210,7 @@ pub struct StatsView {
     pub docked: bool,
     /// Where the trophies of the awards play, and the columns of the chart. The window lays both
     /// over the page (`over`).
-    stage: Entity<stage::Stage>,
+    stage: Entity<Stage>,
     plot: Entity<plot::Plot>,
     /// How many times the page was made.
     #[cfg(test)]
@@ -230,7 +230,7 @@ fn start_hover(s: &str) -> (Option<usize>, Option<(usize, usize)>) {
 impl StatsView {
     pub fn new(model: Entity<AppModel>, cx: &mut Context<Self>) -> Self {
         cx.observe(&model, |_, _, cx| cx.notify()).detach();
-        let stage = cx.new(|cx| stage::Stage::new(model.clone(), cx));
+        let stage = cx.new(|cx| Stage::new(model.clone(), Room::Stats, cx));
         let plot = cx.new(|_| plot::Plot::new(model.clone()));
         Self {
             model,

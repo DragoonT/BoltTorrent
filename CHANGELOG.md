@@ -48,6 +48,11 @@ items into the signed update file. -->
   and how far it really goes. A star marks the best day, a small cup the day you earned an award: press it to open the award.
 - Statistics: beside each big number there is a small picture of how it came about: how the total grew against the period before, how the
   ratio went, which day had the record.
+- Awards: every trophy plays something of its own when you point at it: the coin runs round the cup, the phoenix burns down and rises again.
+  Press the big one to see it once more. It works in the row on the Statistics page too.
+- Awards: the window is new. The nearest awards stand on top. The steps of one thing, such as 10, 100 and 1000 copies, are one path with a line that
+  fills up on the way to the next step. Secrets are a short list of hints. The big one tells which of your awards it was and what you sent
+  that day, or when it comes if you go on like this. “Earned” goes by the day, “Ahead” by how near an award is.
 
 ## 2.8.1 — 2026-12-24
 

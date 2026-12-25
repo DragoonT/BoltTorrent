@@ -6,7 +6,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use gpui_kit::{Modifiers, TestAppContext};
+use gpui_kit::{Entity, Modifiers, TestAppContext};
 
 use super::{Win, open_on};
 use crate::{
@@ -18,7 +18,11 @@ use crate::{
     appearance::MotionPref,
     model::StartOptions,
     prefs::{Look, Prefs},
-    views::achievements::art::{self, Place},
+    views::achievements::{
+        art::{self, Place, Shown},
+        play::Act,
+        stage::Stage,
+    },
 };
 
 /// The frames of one act: the calm loop begins there.
@@ -135,9 +139,15 @@ fn an_award_arrives_once_when_it_is_seen(cx: &mut TestAppContext) {
     let b = w.cx.debug_bounds("stats-ach-veteran").unwrap();
     w.cx.simulate_mouse_move(b.center(), None, Modifiers::none());
     w.frames(1);
-    assert_eq!(stage(&mut w).len(), 1, "only passed over so far");
-    w.cx.executor().advance_clock(Duration::from_millis(150));
+    let passed = stage(&mut w).into_iter().find(|(p, _)| *p == Place::Shelf(Award::Veteran));
+    assert!(passed.is_none_or(|(_, t)| t == ACT), "only passed over so far: {passed:?}");
+    w.cx.simulate_mouse_move(b.center() - gpui_kit::point(gpui_kit::px(400.), gpui_kit::px(400.)), None, Modifiers::none());
     w.frames(1);
+    assert!(!stage(&mut w).iter().any(|(p, _)| *p == Place::Shelf(Award::Veteran)), "it never moved");
+    w.cx.simulate_mouse_move(b.center(), None, Modifiers::none());
+    w.frames(2);
+    w.cx.executor().advance_clock(Duration::from_millis(100));
+    w.frames(3);
     assert!(stage(&mut w).iter().any(|(p, _)| *p == Place::Shelf(Award::Veteran)));
 
     // Out of the page for a while: no picture is left.
@@ -158,4 +168,172 @@ fn reduced_motion_stands_still(cx: &mut TestAppContext) {
     w.frames(3);
     assert_eq!(stage(&mut w), Vec::new());
     assert_eq!(w.read(|m| m.prefs.stats.award.clone()).as_deref(), Some("full_moon"));
+}
+
+// ---- the window of awards (round 44) ----------------------------------------------------------------
+
+fn full_motion(w: &mut Win) {
+    w.update_model(|m, cx| {
+        let mut a = m.prefs.appearance.clone();
+        a.motion = MotionPref::Full;
+        m.set_appearance(a, cx);
+    });
+}
+
+fn gallery(w: &mut Win) -> (Entity<Stage>, usize) {
+    w.cx.update(|window, cx| {
+        let root = window.root::<gpui_kit::base::Root>().flatten().unwrap();
+        let app = root.read(cx).view().clone().downcast::<AppView>().unwrap();
+        let view = app.read(cx).awards();
+        let view = view.read(cx);
+        (view.stage(), view.made)
+    })
+}
+
+/// What each trophy of the window does now.
+fn acts(w: &mut Win) -> std::collections::HashMap<Place, Act> {
+    let (stage, _) = gallery(w);
+    w.cx.update(|_, cx| stage.read(cx).acts()).into_iter().collect()
+}
+
+/// Real time and the clock of the test together: a play goes by the first, a rest of the pointer
+/// by the second.
+fn pass(w: &mut Win, ms: u64) {
+    for _ in 0..ms.div_ceil(20) {
+        std::thread::sleep(Duration::from_millis(20));
+        w.cx.executor().advance_clock(Duration::from_millis(20));
+        w.frames(1);
+    }
+}
+
+fn point_at(w: &mut Win, id: &'static str) {
+    let b = w.cx.debug_bounds(id).unwrap_or_else(|| panic!("{id}"));
+    w.cx.simulate_mouse_move(b.center(), None, Modifiers::none());
+    w.frames(1);
+}
+
+/// What `place` does first once it moves (a busy computer takes its time to draw it).
+fn first_act(w: &mut Win, place: Place) -> Act {
+    for _ in 0..300 {
+        pass(w, 20);
+        if let Some(act) = acts(w).get(&place) {
+            return *act;
+        }
+    }
+    panic!("{place:?} never moved");
+}
+
+fn rests(w: &mut Win, place: Place) {
+    for _ in 0..400 {
+        pass(w, 20);
+        if !acts(w).contains_key(&place) {
+            return;
+        }
+    }
+    panic!("{place:?} never came to rest");
+}
+
+/// The act a touch brings: the trophy's own, or its calm while it has none.
+fn touched(a: Award) -> Act {
+    if art::plays(a, Shown::Earned) { Act::Play } else { Act::Calm }
+}
+
+/// The owner's «когда я навожу, там запускается анимация»: a card plays at once when the pointer rests
+/// on it, a hand passing over many leaves them still, and the window itself is not made again
+/// for any of it.
+#[gpui_kit::test]
+fn a_card_plays_under_the_pointer(cx: &mut TestAppContext) {
+    let mut w = on(cx, Look::Tablo, Scenario::Few, None);
+    full_motion(&mut w);
+    w.update_model(|m, cx| m.open_achievements(true, Some(Award::Ratio2), cx));
+    pass(&mut w, 400);
+    let place = |a| Place::Card(a);
+    // Over five of them quickly: nobody begins.
+    for id in ["ach-first_copy", "ach-ratio_2", "ach-ratio_5", "ach-ratio_10"] {
+        point_at(&mut w, id);
+    }
+    let now = acts(&mut w);
+    assert!(!now.contains_key(&place(Award::FirstCopy)) && !now.contains_key(&place(Award::Ratio2)), "{now:?}");
+    assert_eq!(first_act(&mut w, place(Award::Ratio10)), touched(Award::Ratio10));
+    let (stage, _) = gallery(&mut w);
+    let frame = |w: &mut Win| {
+        w.cx.update(|_, cx| stage.update(cx, |_, cx| cx.notify()));
+        w.settle();
+    };
+    frame(&mut w);
+    let (_, made) = gallery(&mut w);
+    for _ in 0..3 {
+        frame(&mut w);
+    }
+    assert_eq!(gallery(&mut w).1, made, "a trophy that plays draws itself alone");
+    // The pointer goes: it plays to the end, and rests.
+    point_at(&mut w, "ach-f-all");
+    assert!(acts(&mut w).contains_key(&place(Award::Ratio10)), "it is not cut");
+    rests(&mut w, place(Award::Ratio10));
+}
+
+/// A press on the big one, and Enter, play it, in the middle of its loop too; a step under it plays
+/// under the pointer.
+#[gpui_kit::test]
+fn the_big_one_plays_when_pressed(cx: &mut TestAppContext) {
+    let mut w = on(cx, Look::Tablo, Scenario::Few, None);
+    full_motion(&mut w);
+    w.update_model(|m, cx| m.open_achievements(true, Some(Award::Ratio2), cx));
+    let until = |w: &mut Win, act: Act| {
+        for _ in 0..400 {
+            pass(w, 20);
+            if acts(w).get(&Place::Panel) == Some(&act) {
+                return;
+            }
+        }
+        panic!("the big one: never {act:?}");
+    };
+    until(&mut w, Act::Enter);
+    until(&mut w, Act::Calm);
+    w.click_at("ach-picked-ratio_2");
+    until(&mut w, touched(Award::Ratio2));
+    until(&mut w, Act::Calm);
+    let (stage, _) = gallery(&mut w);
+    // Enter is a press: the trophy takes the keyboard as a button does.
+    w.cx.update(|_, cx| stage.update(cx, |s, cx| s.touch(cx)));
+    until(&mut w, touched(Award::Ratio2));
+    point_at(&mut w, "ach-step-ratio_5");
+    assert_eq!(first_act(&mut w, Place::Step(Award::Ratio5)), touched(Award::Ratio5));
+}
+
+/// With reduced motion nothing plays, pointed at or pressed.
+#[gpui_kit::test]
+fn reduced_motion_keeps_the_window_still(cx: &mut TestAppContext) {
+    let mut w = on(cx, Look::Tablo, Scenario::Few, None);
+    w.update_model(|m, cx| m.open_achievements(true, Some(Award::Ratio2), cx));
+    point_at(&mut w, "ach-ratio_5");
+    pass(&mut w, 200);
+    w.click_at("ach-picked-ratio_2");
+    pass(&mut w, 100);
+    assert_eq!(acts(&mut w), Default::default());
+}
+
+/// The three lists have what their names and numbers say, and everything stands somewhere.
+#[gpui_kit::test]
+fn each_tab_has_its_awards(cx: &mut TestAppContext) {
+    for look in [Look::Tablo, Look::Classic] {
+        let mut w = on(cx, look, Scenario::Few, None);
+        w.update_model(|m, cx| m.open_achievements(true, None, cx));
+        w.frames(2);
+        let ids: Vec<(&'static str, bool)> = w.read(|m| {
+            let named = |a: Award| -> &'static str { Box::leak(format!("ach-{}", a.rule().key).into_boxed_str()) };
+            m.awards().iter().map(|s| (named(s.award), s.earned())).collect()
+        });
+        for (id, _) in &ids {
+            assert!(w.drawn(id), "{look:?}: {id} is in the list of all");
+        }
+        assert!(w.drawn("ach-near-veteran"), "{look:?}: the nearest stands on top");
+        for (tab, earned) in [("ach-f-earned", true), ("ach-f-ahead", false)] {
+            w.click_at(tab);
+            w.frames(2);
+            for (id, got) in &ids {
+                assert_eq!(w.drawn(id), *got == earned, "{look:?} {tab}: {id}");
+            }
+        }
+    }
 }

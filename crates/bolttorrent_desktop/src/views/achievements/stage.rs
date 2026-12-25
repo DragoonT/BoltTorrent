@@ -1,16 +1,24 @@
-//! Where the trophies of the card play. The card (`stats::badge`) only leaves room for them and
-//! says who stands there; they are painted here, by a small view that lies over the page and
-//! takes no pointer. So a frame of a trophy draws eight pictures, and the page with its
-//! calendar, hours and charts is taken as it was.
+//! Where trophies play: the card of Statistics (`stats::badge`) and the window of awards. What they
+//! stand on only leaves room for them and says who stands there; they are painted here, by a small
+//! view that lies over it and takes no pointer. So a frame of a trophy draws the trophies in sight,
+//! and the page with its calendar, hours and charts, or the window with its sixty awards, is taken
+//! as it was.
 //!
-//! The rules are the gallery's: a trophy plays while there is a reason and rests at the end of
+//! The rules are the same in both: a trophy plays while there is a reason and rests at the end of
 //! its loop; frames are drawn off the window's thread; the pictures leave the memory a while
-//! after nobody looks. The large one comes with its scene when it is first seen after it was
-//! earned, then lives while it is in sight, in the window in front, with nothing over it and
-//! somebody there. One in the row lives while the pointer rests on it, and the large one waits.
+//! after nobody looks.
+//!
+//! * The pointer comes to one: it **plays** (`play`), at once, and then lives while the pointer stays.
+//!   One only passed over does not. What it needs for that is read and drawn in the moment
+//!   the pointer has to rest on it, and its clock starts with its first picture, so it begins
+//!   without a jump. A trophy that has no act of its own for it just lives.
+//! * The large one comes with its scene when it is new here: in Statistics when it is first seen after
+//!   it was earned, in the window of awards when it is picked. Then it lives while it is in sight, in
+//!   the window in front, with nothing over it and somebody there; and waits while another one
+//!   plays under the pointer. Pointed at or pressed, it plays too, wherever in its loop it is.
 
 use std::{
-    cell::RefCell,
+    cell::{Cell, RefCell},
     collections::HashMap,
     rc::Rc,
     time::{Duration, Instant},
@@ -22,19 +30,22 @@ use gpui_kit::{
     size,
 };
 
-use crate::views::after::After as _;
-use crate::theme::Words as _;
+use super::{
+    art::{self, Frame, Place, Room, Shown},
+    play::{ACT, Play},
+};
 use crate::{
     api::Award,
     model::AppModel,
     motion,
-    views::achievements::art::{self, Place, Play, Shown},
+    theme::Words as _,
+    views::after::After as _,
 };
 
 /// How much of the large one has to be in sight before it plays.
 const ENOUGH: f32 = 0.6;
 /// The pointer rests on a trophy this long before it wakes: one passed over stays still.
-const REST: Duration = Duration::from_millis(120);
+const REST: Duration = Duration::from_millis(70);
 /// The pointer has not moved for this long: nobody is there to look, and the large one rests.
 const ALONE: Duration = Duration::from_secs(60);
 /// The page is drawn once a second at least: not drawn for longer, it was closed.
@@ -44,15 +55,38 @@ const KEEP: Duration = Duration::from_secs(60);
 /// The arrival counts as seen from here on, in frames: it has stood up by then. Scrolled away
 /// before that, it comes again.
 const MET: u32 = 100;
+const _: () = assert!(MET < ACT);
 
 /// How a trophy stands in its place.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Dress {
     Earned,
+    /// Not earned yet, without its colours.
+    Locked,
     /// Not earned yet, and how far it has come.
     Rising(f32),
     /// Under its cloth, for the secrets.
     Covered,
+}
+
+impl Dress {
+    fn shown(self) -> Shown {
+        match self {
+            Dress::Earned | Dress::Rising(_) => Shown::Earned,
+            Dress::Locked => Shown::Locked,
+            Dress::Covered => Shown::Hidden,
+        }
+    }
+}
+
+impl From<Shown> for Dress {
+    fn from(shown: Shown) -> Dress {
+        match shown {
+            Shown::Earned => Dress::Earned,
+            Shown::Locked => Dress::Locked,
+            Shown::Hidden => Dress::Covered,
+        }
+    }
 }
 
 /// A place for a trophy as the page laid it out: where it is, and what of the page shows there.
@@ -77,14 +111,26 @@ impl Slot {
     }
 }
 
-/// The places of the last layout, written by the page and read here.
-#[derive(Clone, Default)]
-pub struct Slots(Rc<RefCell<Vec<Slot>>>);
+/// The places of the last layout, written by the page and read here, and how far all of it has
+/// faded in.
+#[derive(Clone)]
+pub struct Slots(Rc<RefCell<Vec<Slot>>>, Rc<Cell<f32>>);
+
+impl Default for Slots {
+    fn default() -> Self {
+        Slots(Rc::default(), Rc::new(Cell::new(1.)))
+    }
+}
 
 impl Slots {
     /// The page is laid out anew.
     pub fn clear(&self) {
         self.0.borrow_mut().clear();
+    }
+
+    /// The window they stand in comes or goes: they fade with it.
+    pub fn fade(&self, seen: f32) {
+        self.1.set(seen);
     }
 
     /// Room for a trophy, `w` px wide and high.
@@ -112,6 +158,7 @@ impl Slots {
 pub struct Stage {
     model: Entity<AppModel>,
     pub slots: Slots,
+    room: Room,
     /// The place of the large one: its own in each window.
     pub large: Place,
     plays: HashMap<Place, (Award, Play)>,
@@ -133,11 +180,13 @@ pub struct Stage {
 }
 
 impl Stage {
-    pub fn new(model: Entity<AppModel>, cx: &mut Context<Self>) -> Self {
+    /// `room`: Statistics', or the window of awards'.
+    pub fn new(model: Entity<AppModel>, room: Room, cx: &mut Context<Self>) -> Self {
         Self {
             model,
             slots: Slots::default(),
-            large: Place::Latest(cx.entity_id()),
+            room,
+            large: if room == Room::Gallery { Place::Panel } else { Place::Latest(cx.entity_id()) },
             plays: HashMap::new(),
             hovered: None,
             awake: None,
@@ -161,13 +210,57 @@ impl Stage {
             }
             return;
         }
+        // It gets ready while the pointer rests: the next frame asks for its first pictures.
         self.hovered = Some(place);
+        self.awake = None;
+        cx.notify();
         cx.after_time(REST, move |this, cx| {
             if this.hovered == Some(place) {
                 this.awake = Some(place);
+                if place == this.large {
+                    this.touch(cx);
+                }
                 cx.notify();
             }
         }).detach();
+    }
+
+    /// The large one is pointed at or pressed: it plays.
+    pub fn touch(&mut self, cx: &mut Context<Self>) {
+        let dress = self.slots.0.borrow().iter().find(|s| s.place == self.large).map(|s| (s.award, s.dress));
+        let Some((award, dress)) = dress else {
+            return;
+        };
+        if cx.reduce_motion() || !art::plays(award, dress.shown()) {
+            return;
+        }
+        let now = Instant::now();
+        match self.plays.get_mut(&self.large) {
+            Some((_, play)) if play.tick(now).is_some() => play.touch(now),
+            _ => {
+                self.plays.insert(self.large, (award, Play::play(now).ready()));
+            }
+        }
+        self.pointer.1 = now;
+        cx.notify();
+    }
+
+    /// The large one is another award: it comes with its scene at `since`.
+    pub fn enter(&mut self, award: Award, since: Instant, cx: &mut Context<Self>) {
+        if cx.reduce_motion() {
+            self.plays.clear();
+            return;
+        }
+        self.plays.insert(self.large, (award, Play::enter(since).ready()));
+        self.pointer.1 = Instant::now();
+        cx.notify();
+    }
+
+    /// Everybody goes home: what they stood on is gone.
+    pub fn clear(&mut self) {
+        self.slots.clear();
+        self.plays.clear();
+        (self.hovered, self.awake) = (None, None);
     }
 
     /// Tells everyone what to do now: who begins, who goes on, who comes to rest.
@@ -180,40 +273,50 @@ impl Stage {
         }
         let mut coming = false;
         let still = cx.reduce_motion();
+        let gallery = self.room == Room::Gallery;
         let (front, met) = {
             let m = self.model.read(cx);
-            let front = (window.is_window_active() || self.offscreen) && !m.modal_open() && !m.win.locked;
-            (front, m.prefs.stats.award.clone())
+            let front = (window.is_window_active() || self.offscreen) && !m.win.locked;
+            (front && (gallery || !m.modal_open()), m.prefs.stats.award.clone())
         };
         let there = now.saturating_duration_since(self.pointer.1) < ALONE;
         let row = self.awake.is_some_and(|p| p != self.large);
         self.plays.retain(|place, (award, _)| {
             (slots.iter()).any(|s| (s.place, s.award) == (*place, *award) && s.seen() > 0.)
         });
+        self.wait(now, cx);
         for s in slots.iter().filter(|s| s.seen() > 0.) {
             let large = s.place == self.large;
-            let news = large && s.dress == Dress::Earned && met.as_deref() != Some(s.award.rule().key);
+            let news = !gallery
+                && large
+                && s.dress == Dress::Earned
+                && met.as_deref() != Some(s.award.rule().key);
+            let over = self.hovered == Some(s.place);
             let reason = front
                 && !still
-                && if large {
-                    s.seen() >= ENOUGH && (news || there && !row)
-                } else {
-                    self.awake == Some(s.place)
-                };
-            let on = (self.plays.get_mut(&s.place)).is_some_and(|(_, play)| play.go_on(reason, now));
+                && (there || news)
+                && if large { s.seen() >= ENOUGH && (news || over || !row) } else { over };
+            let known = self.plays.get_mut(&s.place);
+            // Passed over before it began: it never moves.
+            let begun = known.as_ref().is_some_and(|(_, play)| large || over || !play.stands());
+            let on = begun && known.is_some_and(|(_, play)| play.go_on(reason, now));
             if !on {
                 self.plays.remove(&s.place);
                 if reason {
-                    // The scene waits until the chart over it has grown.
                     let play = if news {
+                        // The scene waits until the chart over it has grown.
                         Play::enter(now + motion::d(motion::GLIDE))
+                    } else if large {
+                        Play::calm(now)
+                    } else if art::plays(s.award, s.dress.shown()) {
+                        Play::play(now)
                     } else {
                         Play::calm(now)
                     };
-                    self.plays.insert(s.place, (s.award, play));
+                    self.plays.insert(s.place, (s.award, play.ready()));
                 }
             }
-            let tick = self.tick(s.place, now);
+            let tick = self.frame(s.place, now).map(|f| f.tick());
             if news && front {
                 coming = !still && tick.is_none();
                 if s.seen() >= ENOUGH && (still || tick.is_some_and(|t| t >= MET)) {
@@ -224,17 +327,36 @@ impl Stage {
         coming
     }
 
-    /// The frame `place` shows. Once a trophy has come, thirty a second are enough for its calm,
-    /// and the page behind is drawn again half as often.
-    fn tick(&self, place: Place, now: Instant) -> Option<u32> {
-        let tick = self.plays.get(&place).and_then(|(_, play)| play.tick(now))?;
-        Some(if tick < art::ACT { tick } else { tick & !1 })
+    /// Who has not begun has his clock held: until the pointer has rested on him, and until his first
+    /// picture is there.
+    fn wait(&mut self, now: Instant, cx: &gpui_kit::App) {
+        for (place, (_, play)) in &mut self.plays {
+            if play.stands() {
+                let called = *place == self.large || self.awake == Some(*place);
+                play.wait(called, art::begun(*place, play, cx), now);
+            }
+        }
+    }
+
+    /// What `place` shows.
+    fn frame(&self, place: Place, now: Instant) -> Option<Frame> {
+        self.plays.get(&place).and_then(|(_, play)| Frame::eased(play, now))
     }
 
     #[cfg(test)]
     pub fn playing(&self) -> Vec<(Place, u32)> {
         let now = Instant::now();
-        self.plays.keys().filter_map(|p| Some((*p, self.tick(*p, now)?))).collect()
+        self.plays.keys().filter_map(|p| Some((*p, self.frame(*p, now)?.tick()))).collect()
+    }
+
+    /// Who moves now, and in which act: not those who only got ready.
+    #[cfg(test)]
+    pub fn acts(&self) -> Vec<(Place, super::play::Act)> {
+        let now = Instant::now();
+        (self.plays.iter())
+            .filter(|(_, (_, play))| !play.stands())
+            .filter_map(|(place, _)| Some((*place, self.frame(*place, now)?.act())))
+            .collect()
     }
 
     /// Its arrival was seen: from now on it is simply there, also after a restart.
@@ -252,17 +374,24 @@ impl Stage {
         // One moment for the whole frame: no loop ends between here and the painting.
         let now = Instant::now();
         let coming = self.direct(&slots, now, window, cx);
+        let faded = self.slots.1.get();
         self.painted.clear();
+        // Those a screen away are drawn before they come into sight.
+        let sight = Bounds::new(Point::default(), window.viewport_size());
+        let sight = sight.dilate(sight.size.height);
+        for s in slots.iter().filter(|s| s.seen() <= 0. && sight.intersects(&s.at)) {
+            art::prepare(s.award, s.dress.shown(), s.at.size.width.into(), s.place, window.scale_factor(), cx);
+        }
         let mut out = Vec::new();
         for s in slots.iter().filter(|s| s.seen() > 0. && !(coming && s.place == self.large)) {
-            let tick = self.tick(s.place, now);
-            self.painted.extend(tick.map(|t| (s.place, t)));
+            let frame = self.frame(s.place, now);
+            self.painted.extend(frame.map(|f| (s.place, f.tick())));
             let w = f32::from(s.at.size.width);
             let trophy = match s.dress {
-                Dress::Earned => art::still_or(s.award, Shown::Earned, w, s.place, tick),
-                Dress::Rising(level) => art::rising(s.award, level, w, s.place, tick),
-                Dress::Covered => art::still_or(s.award, Shown::Hidden, w, s.place, tick),
+                Dress::Rising(level) => art::rising(s.award, level, w, s.place, frame),
+                dress => art::still_or(s.award, dress.shown(), w, s.place, frame),
             };
+            let trophy = if faded < 1. { div().size_full().opacity(faded).child(trophy) } else { trophy };
             let mask = ContentMask { bounds: s.sight };
             let mut trophy = trophy.into_any_element();
             window.with_content_mask(Some(mask), |window| {
@@ -289,6 +418,7 @@ impl Stage {
             return;
         }
         cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
+            let room = this.read_with(cx, |this, _| this.room).unwrap_or(Room::Stats);
             loop {
                 cx.background_executor().timer(KEEP).await;
                 let left = this.update(cx, |this, _| {
@@ -300,7 +430,7 @@ impl Stage {
                     left
                 });
                 if left.unwrap_or(true) {
-                    cx.update(|cx| art::put_away(art::Room::Stats, cx));
+                    cx.update(|cx| art::put_away(room, cx));
                     break;
                 }
             }
@@ -309,13 +439,14 @@ impl Stage {
     }
 }
 
-/// Draws the stage again as soon as somebody on it has another frame (`Stage::tick`), not as
+/// Draws the stage again as soon as somebody on it has another frame (`Stage::frame`), not as
 /// often as the screen could.
 fn again(stage: WeakEntity<Stage>, window: &mut Window) {
     window.on_next_frame(move |window, cx| {
         let due = stage.update(cx, |this, cx| {
             let now = Instant::now();
-            let due = (this.painted.iter()).any(|(place, t)| this.tick(*place, now) != Some(*t));
+            this.wait(now, cx);
+            let due = (this.painted.iter()).any(|(place, t)| this.frame(*place, now).map(|f| f.tick()) != Some(*t));
             if due {
                 this.asked = false;
                 cx.notify();
