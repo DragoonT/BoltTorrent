@@ -1,7 +1,7 @@
 # BoltTorrent behind a VPN, all of it: it has no network of its own, only the one of the container gluetun. If the VPN
 # drops, gluetun lets nothing out, and BoltTorrent waits.
 #
-# With a WireGuard or AmneziaWG file you need none of this: from version 2.9 on, BOLTTORRENT_VPN in compose.yaml does it.
+# With a WireGuard or AmneziaWG file you need none of this: from version 2.8.2 on, BOLTTORRENT_VPN in compose.yaml does it.
 #
 # gluetun knows most VPN services: https://github.com/qdm12/gluetun-wiki. Fill in what yours asks for, then:
 #
