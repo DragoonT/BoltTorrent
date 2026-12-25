@@ -36,7 +36,7 @@ copied.
 to that user. For another one put your numbers (`id -u`, `id -g`) into `user: "1000:1000"`. `PUID` and `PGID`, known from other images, do
 nothing here. `BOLTTORRENT_UMASK: "002"` lets your group change the files too.
 
-**A new version:** `docker compose pull && docker compose up -d`. The log tells when one is out. Tags: `latest`, `2`, `2.8` and `2.8.1`.
+**A new version:** `docker compose pull && docker compose up -d`. The log tells when one is out. Tags: `latest`, `2`, `2.8` and `2.8.2`.
 
 **Without compose:**
 
@@ -64,7 +64,7 @@ Save it as `Dockerfile` beside `compose.yaml` and write `build: .` there instead
 
 ## All of it behind a VPN
 
-**With a WireGuard or AmneziaWG file** BoltTorrent connects by itself, from version 2.9 on. An older one does not know the variable below and goes
+**With a WireGuard or AmneziaWG file** BoltTorrent connects by itself, from version 2.8.2 on. An older one does not know the variable below and goes
 out without the VPN, so look into the log after the start. No second container, no `NET_ADMIN` and no `/dev/net/tun` are needed.
 Put the `.conf` file of your VPN into the `config` folder, for example as `vpn.conf`, and add to `environment` in `compose.yaml`:
 

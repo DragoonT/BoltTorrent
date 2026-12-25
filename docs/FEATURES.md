@@ -207,6 +207,8 @@ A link to a file that is not a torrent (`.zip`, `.mp4`, an installer) downloads 
   you choose: status, category, tracker, folder or day added
 - A row shows what is in a torrent, its last 24 hours, who is connected and how far it is from the next step; a download shows its last
   half hour, what is left and when it will be here
+- With no torrent selected, the column beside Tablo's list says what needs attention, what finishes next and at what time, and what came
+  lately. The rules for new downloads are changed right there: how many at a time, how long they seed
 - Rows keep their places while the pointer moves over the list
 - Select several torrents: the details sum them up, and the commands act on all of them
 - Type the beginning of a name to go to that torrent
@@ -254,11 +256,14 @@ A link to a file that is not a torrent (`.zip`, `.mp4`, an installer) downloads 
 - Sent and received, together or only one: today by the hour, by day or month, a running total beside the period before
 - The best day, week, month and hour, ratio over time, the hours of the week, a year of days, the torrents, trackers and
   categories that gave the most
+- Pull along the days of the chart to add them up. A star marks the best day, a cup the day of an award, and a day many times bigger than
+  the others is cut, with a scale that says so
 - The month in review, which can be shared as a picture
 - Export as CSV
 - Drag across the speed chart to see how much moved in that time and which torrents moved it. The chart shows from 30
   minutes to a month
-- 64 awards, 19 of them secret, counted from what the client really did, each with a trophy of its own
+- 64 awards, 19 of them secret, counted from what the client really did, each with a trophy of its own that plays under the
+  pointer. The nearest stand on top, and the steps of one thing, such as 10, 100 and 1000 copies, are one path
 
 ## Moving from qBittorrent
 
