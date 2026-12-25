@@ -47,7 +47,7 @@ use crate::{
         },
         drag,
         health_mark::sign,
-        tablo::{anim, figure::split_sign, torrent_icon},
+        tablo::{figure::split_sign, torrent_icon},
     },
 };
 
@@ -212,14 +212,30 @@ impl State {
         w
     }
 
+    /// Whether the name of `t` stands whole beside the buttons of its row.
+    pub fn whole_name(&self, window: &mut Window, t: &Torrent) -> bool {
+        let room = self.fitted.name - NAME_X - PAD - TOOLS - bar::rank_w(t);
+        self.cut(window, &t.name, room.max(0.)).is_none()
+    }
+
+    /// Where the buttons of a row stand: their left edge, and how wide they are.
+    pub fn tools_at(&self) -> (f32, f32) {
+        (self.fitted.name - PAD - TOOLS, TOOLS + PAD)
+    }
+
     /// `name` cut in the middle to fit `room`; None when it fits whole.
     fn cut(&self, window: &mut Window, name: &str, room: f32) -> Option<SharedString> {
-        let key = text_key(name, theme::fs(TEXT).as_f32(), FontWeight::SEMIBOLD, room);
+        self.cut_as(window, name, TEXT, room)
+    }
+
+    /// The same in letters of `size`, for the rows.
+    pub fn cut_as(&self, window: &mut Window, name: &str, size: f32, room: f32) -> Option<SharedString> {
+        let key = text_key(name, theme::fs(size).as_f32(), FontWeight::SEMIBOLD, room);
         if let Some(c) = self.cuts.borrow().get(&key) {
             return c.clone();
         }
         let c = cut_middle(name, room, |s| {
-            self.width(window, s, TEXT, FontWeight::SEMIBOLD)
+            self.width(window, s, size, FontWeight::SEMIBOLD)
         })
         .map(SharedString::from);
         let mut cuts = self.cuts.borrow_mut();
@@ -1073,10 +1089,9 @@ impl ListView {
             .into_any_element()
     }
 
-    /// The three buttons of a row at the end of its name, which is cut shorter for them: the
-    /// figures do not move and nothing is covered.
-    fn tools(&self, t: &Torrent, stop: bool, p: &Palette, cx: &mut Context<Self>) -> Div {
-        let tips = self.popup.is_none();
+    /// The three buttons of a row at the end of its name: the figures do not move and are not covered.
+    pub(super) fn tools(&self, t: &Torrent, stop: bool, p: &Palette, cx: &mut Context<Self>) -> Div {
+        let tips = !self.menu_open();
         let h = &t.info_hash;
         let (hp, hf, hm) = (h.clone(), h.clone(), h.clone());
         let go = if starts(t) { "play" } else { "pause" };
@@ -1168,25 +1183,17 @@ impl ListView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
+        #[cfg(test)]
+        super::DRAWN.set(super::DRAWN.get() + 1);
         let h = t.info_hash.clone();
         let key = |what: &str| SharedString::from(format!("tt-{what}-{h}"));
         let selected = f.selected.as_deref() == Some(h.as_str());
-        let over = self.hovered.as_ref() == Some(&h);
-        // As the rows': hover fades in briefly, a selection and a pick land at once.
-        let hov = anim::fade(window, cx, key("hov"), over, false);
-        let ground = match (picked, selected) {
-            (true, _) => Some(mix_over(p.k, p.raise, if selected { 0.2 } else { 0.12 })),
-            (false, true) => Some(p.raise_3),
-            (false, false) => (hov > 0.001).then(|| p.raise.opacity(hov)),
-        };
-        let tips = self.popup.is_none();
+        // A selection and a pick land at once; the shade and the buttons of the row under the pointer
+        // are `over.rs`'s.
+        let ground = line_ground(picked, selected, p);
+        let tips = !self.menu_open();
         let name_w = self.table.fitted.name;
-        // The row under the pointer has its buttons; the selected one keeps them while its whole
-        // name fits beside them.
-        let rank = bar::rank_w(t);
-        let beside = (name_w - NAME_X - PAD - TOOLS - rank).max(0.);
-        let tools = over || (selected && self.table.cut(window, &t.name, beside).is_none());
-        let room = if tools { beside } else { name_w - NAME_X - PAD - rank };
+        let room = name_w - NAME_X - PAD - bar::rank_w(t);
         let cut = self.table.cut(window, &t.name, room.max(0.));
         // No hint while a menu is open: it opens on the line, under the pointer.
         let full = (cut.is_some() && tips).then(|| t.name.clone());
@@ -1224,8 +1231,7 @@ impl ListView {
             .children(
                 bar::rank_mark(key("rank"), t, tips, p).map(|m| m.ml(px(bar::RANK_GAP))),
             )
-            .child(div().flex_1())
-            .when(tools, |d| d.child(self.tools(t, selected, p, cx)));
+            .child(div().flex_1());
         let mut line = div()
             .id(SharedString::from(format!("tt-{h}")))
             .relative()
@@ -1249,7 +1255,6 @@ impl ListView {
                 None => cell.into_any_element(),
             });
         }
-        let line = line.children(self.grip(t, 1., p, cx));
         self.row_events(self.queue_row(line, t, cx), &h, cx).into_any_element()
     }
 
@@ -1305,7 +1310,20 @@ impl ListView {
             .flex()
             .flex_col()
             .children(spare(above));
+        self.shown.clear();
         for i in shown {
+            if let Line::Row(r) = f.lines[i] {
+                let hash = &f.rows[r].info_hash;
+                let selected = f.selected.as_deref() == Some(hash.as_str());
+                let ground = line_ground(picked.contains(hash.as_str()), selected, p);
+                self.shown.push(super::Shown {
+                    hash: hash.clone(),
+                    line: i,
+                    ground: ground.map_or(p.bg_2, |c| theme::over(c, p.bg_2)),
+                    selected,
+                    edge: (i == 0, false),
+                });
+            }
             body = body.child(match f.lines[i] {
                 Line::Head(i) => {
                     let g = &f.groups[i];
@@ -1419,6 +1437,15 @@ impl Look {
 /// hang a pixel under it.
 fn on_line(d: Div) -> Div {
     d.relative().top((theme::fs(UNIT) - theme::fs(TEXT)) * 0.65)
+}
+
+/// What a line lies on where it is not the panel's own colour.
+fn line_ground(picked: bool, selected: bool, p: &Palette) -> Option<Hsla> {
+    match (picked, selected) {
+        (true, _) => Some(mix_over(p.k, p.raise, if selected { 0.2 } else { 0.12 })),
+        (false, true) => Some(p.raise_3),
+        (false, false) => None,
+    }
 }
 
 /// The box of a cell: its width and padding, figures at its right edge.

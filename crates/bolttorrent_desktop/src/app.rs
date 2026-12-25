@@ -51,7 +51,7 @@ use crate::{
             logs::LogsView, remove::RemoveView,
         },
         hero::HeroView,
-        list::ListView,
+        list::{ListOver, ListView},
         mini,
         drop_halves::{DropHalves, Over},
         fixes::FixesView,
@@ -180,6 +180,7 @@ pub struct AppView {
     title_bar: Entity<TitleBarView>,
     hero: Entity<HeroView>,
     list: Entity<ListView>,
+    list_over: Entity<ListOver>,
     side: Entity<SideView>,
     stats: Entity<StatsView>,
     status_bar: Entity<StatusBarView>,
@@ -314,6 +315,7 @@ impl AppView {
         }
         let (d, s) = (details.clone(), stats.clone());
         let settings = cx.new(|cx| SettingsView::new(m.clone(), cx));
+        let list = cx.new(|cx| ListView::new(m.clone(), cx));
         let mut this = AppView {
             focus: cx.focus_handle(),
             mica,
@@ -322,7 +324,8 @@ impl AppView {
             offscreen,
             title_bar: cx.new(|cx| TitleBarView::new(m.clone(), cx)),
             hero: cx.new(|cx| HeroView::new(m.clone(), cx)),
-            list: cx.new(|cx| ListView::new(m.clone(), cx)),
+            list_over: cx.new(|_| ListOver::new(list.clone())),
+            list,
             side: cx.new(|cx| SideView::new(m.clone(), cx)),
             stats,
             status_bar: cx.new(|cx| StatusBarView::new(m.clone(), cx)),
@@ -682,14 +685,17 @@ impl AppView {
                     ),
                 )
             })
+            // What the pointer brings to a row is a view of its own over the list: a move of the
+            // hand draws that anew, never the list (`views::list::ListOver`).
             .child(
-                self.list.clone().cached(
-                    gpui_kit::StyleRefinement::default()
-                        .flex_1()
-                        .min_w_0()
-                        .min_h_0()
-                        .h_full(),
-                ),
+                div()
+                    .relative()
+                    .flex_1()
+                    .min_w_0()
+                    .min_h_0()
+                    .h_full()
+                    .child(self.list.clone().cached(gpui_kit::StyleRefinement::default().size_full()))
+                    .child(self.list_over.clone()),
             );
         // The grip sits in the 12 px gap between the list and the inspector.
         let edge = 12. + side_w + 6. - 3.5;

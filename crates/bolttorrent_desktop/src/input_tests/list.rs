@@ -68,6 +68,10 @@ fn a_scroll_gathers_nothing(cx: &mut TestAppContext) {
         });
         w.frames(2);
         assert_eq!(GATHERED.get(), before, "{view:?}, one selected");
+        // Off the rows, or the search takes away the row under the pointer: one more thing asked.
+        w.cx.simulate_mouse_move(gpui_kit::point(px(500.), px(4.)), None, Modifiers::none());
+        w.frames(2);
+        let before = GATHERED.get();
         w.update_model(|m, cx| m.set_search("00042".into(), cx));
         w.frames(2);
         assert_eq!(GATHERED.get(), before + 1, "{view:?}, searched");

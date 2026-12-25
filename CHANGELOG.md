@@ -13,6 +13,14 @@ items into the signed update file. -->
 
 ### The window
 
+- The rows of the list say much more. Each torrent has a picture of what is in it, its size, what it gave, how much is left to the next
+  step and who is connected now, as dots. Over its bar grow the last 24 hours, so you see at a glance whether anybody wanted it today, and
+  at the end of the bar stands what it grows into next: a sprout, a tree, a grove.
+- Where a dash stood, a row says how it was lately: “taken 3 h ago”, “15 GB this week”. A download says when it will be here, how much is
+  left, which tracker it comes from and how the last half hour went.
+- A long name in the rows is cut in the middle, so its end stays in sight.
+- The list no longer lags under the pointer: a move of the mouse draws the row's light and buttons and leaves the list alone. The buttons
+  come in softly and lie over the bar without a jump.
 - What you point at answers at once: a soft light under the pointer, deeper under a press, and an icon that makes one small move, as a
   folder that opens or an arrow that sets off. The light under Rows, Table and the other switches slides to what you chose. With
   animations off nothing moves.

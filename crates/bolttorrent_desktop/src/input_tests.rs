@@ -53,6 +53,8 @@ mod keyboard;
 /// Selection, filtering and row commands on the demo engine.
 mod languages;
 mod list;
+/// Round 44: what answers the hand in the list.
+mod hand;
 /// Issue #37: a torrent's log and a peer's, "Search DHT now".
 mod log;
 /// Round 25: the road of copies.

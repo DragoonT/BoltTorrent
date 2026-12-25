@@ -10,6 +10,10 @@ mod bar;
 pub(crate) mod calm;
 mod header;
 mod columns;
+mod face;
+mod facts;
+mod lately;
+mod over;
 pub(crate) mod dht_search;
 pub(crate) mod find;
 pub(crate) mod gathered;
@@ -56,6 +60,9 @@ use crate::{
     },
 };
 
+pub use over::ListOver;
+
+use over::Shown;
 use menu::{
     Cat, Entry, Pick, RowAct, TableAct, cat_menu, columns_menu, filter_menu, row_menu,
 };
@@ -65,6 +72,12 @@ use sort::{
     state_group,
 };
 use ui::{Variant, button, icon, tip};
+
+#[cfg(test)]
+thread_local! {
+    /// How many rows and table lines were built: the pointer has to touch few.
+    pub(crate) static DRAWN: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
 
 const LIST: &str = "TorrentList";
 const SEARCH: &str = "TorrentSearch";
@@ -315,8 +328,13 @@ pub struct ListView {
     hand: calm::Hand,
     /// The button held over the rows, and the downloads of the queue it drags.
     held: Held,
-    /// The room the names and the lines asked for beside the bar, and the list it was for.
-    names_need: (u64, f32, f32),
+    /// The widest things of the rows seen so far, and where the parts of a row stand by them.
+    needs: row::Needs,
+    plan: row::Plan,
+    /// The rows of the last frame in sight, for what comes over them under the pointer (`over.rs`).
+    shown: Vec<Shown>,
+    /// When the torrents were taken last, and what the downloads got by the minute.
+    lately: lately::Lately,
     /// The letters of a name being typed.
     typed: jump::Typed,
     /// What the rows of the last frame were filtered by.
@@ -353,7 +371,7 @@ pub struct ListView {
     /// The keyboard moved last: a list without a chosen row shows that it has the keys, and
     /// the selection moves without a fade.
     kbd: bool,
-    /// The row under the pointer: its shade fades in and out.
+    /// The row under the pointer, as `over.rs` tells.
     hovered: Option<String>,
     /// The selection the list last scrolled to.
     scrolled_to: Option<String>,
@@ -399,7 +417,10 @@ impl ListView {
             queue_was: Vec::new(),
             hand: calm::Hand::default(),
             typed: jump::Typed::default(),
-            names_need: (0, 0., 0.),
+            needs: row::Needs::default(),
+            plan: row::Plan::default(),
+            shown: Vec::new(),
+            lately: lately::Lately::default(),
             held: Held::default(),
             shown_for: (Filter::All, Cat::All, String::new()),
             gathered: None,
@@ -743,7 +764,7 @@ impl ListView {
         };
         if self.shown_for != shown_for {
             // Other names: the bars may have another width.
-            self.names_need = (0, 0., 0.);
+            self.needs = row::Needs::default();
             self.shown_for = shown_for;
         }
         let passing: Vec<(usize, &Torrent)> = self
@@ -1221,6 +1242,11 @@ impl ListView {
             }
         });
         cx.notify();
+    }
+
+    /// A menu is open: no tooltip comes up over it.
+    fn menu_open(&self) -> bool {
+        self.popup.is_some()
     }
 
     fn open_row_menu(
