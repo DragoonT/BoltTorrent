@@ -528,8 +528,13 @@ mod tests {
             assert_eq!(SettingsSection::parse(alias), Some(want), "{alias}");
         }
         assert_eq!(menu_order().collect::<Vec<_>>(), SettingsSection::ALL, "↑ and ↓ walk the menu");
-        let (w, h) = theme::Fit::DESIGN.window;
-        let (_, card) = frame::card_size(w, h, false);
-        assert!(frame::nav_height() <= card, "the menu, {} px, scrolls in a card of {card} px", frame::nav_height());
+        let here = theme::AS_MAC.get();
+        for mac in [false, true] {
+            theme::AS_MAC.set(mac);
+            let (w, h) = theme::size::window_default();
+            let (_, card) = frame::card_size(w, h, false);
+            assert!(frame::nav_height() <= card, "the menu, {} px, scrolls in a card of {card} px, Mac {mac}", frame::nav_height());
+        }
+        theme::AS_MAC.set(here);
     }
 }

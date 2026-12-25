@@ -4,10 +4,11 @@
 use super::*;
 use crate::theme::Words as _;
 
-/// The height of an item of the menu: 28 px, taller with larger text. All of them fit the window as it
-/// opens for the first time (`nav_height`).
+/// The height of an item of the menu: 28 px, 25 on a Mac, whose window is lower and text tighter; more
+/// with larger text. All of them fit the window as it opens for the first time (`nav_height`).
 fn nav_item_h() -> f32 {
-    (f32::from(theme::fs(18.)) + 10.).max(28.)
+    let (line, least) = if theme::on_mac() { (16., 25.) } else { (18., 28.) };
+    (f32::from(theme::fs(line)) + least - line).max(least)
 }
 
 /// The room between the search and «Изменено вами» under it.
