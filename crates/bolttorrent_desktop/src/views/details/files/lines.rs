@@ -84,7 +84,7 @@ impl DetailsView {
         let key = format!("d{}", node.id);
         let hot = !tc.compact || self.line_hot(&key, window, cx);
         let own_path = folder_path.clone();
-        let folder_path = folder_path.filter(|_| hot);
+        let folder_path = folder_path.filter(|_| hot && !tc.name_alone);
         let in_two = |b: AnyElement| if tc.two_lines { overhang(b) } else { b };
         let copy = folder_path.as_ref().filter(|_| renaming.is_none()).map(|path| {
             in_two(self.copy_path_button(
@@ -129,7 +129,7 @@ impl DetailsView {
             }));
         // Tablo: tick, twisty, folder, name, so the ticks of a level stand in one column and
         // a folder's files step in under it; Classic: twisty, tick, folder, name.
-        let mut name = div().row(4.).min_w_0();
+        let mut name = div().row(4.).min_w_0().when(!tc.compact, |d| d.overflow_hidden());
         let mut twisty = Some(twisty);
         if tc.compact {
             name = name.children(twisty.take());
@@ -322,7 +322,7 @@ impl DetailsView {
         // In a window this small the name of the file being read needs the place of its pencil and
         // copy (the menu of the line has both), and in the smallest that of its mark too: the amber
         // bar says the same.
-        let (small, smallest) = (width < 1100., width < 860.);
+        let (small, smallest) = (width < 1100., width < 860. || tc.name_alone);
         // The file's own path (a filtered list shows it flattened).
         let real = tc
             .row(idx)
@@ -358,6 +358,7 @@ impl DetailsView {
                 .child(
                     div()
                         .min_w_0()
+                        .overflow_hidden()
                         .row(6.)
                         .child(crate::theme::svg_icon(file_svg(&name), 12., p.text_3))
                         .child(
@@ -368,7 +369,7 @@ impl DetailsView {
                                 .child(name.clone()),
                         )
                         .children((reading && !smallest).then(|| checking_tag(idx, p)))
-                        .when(!(reading && small), |d| d.child(pencil).child(copy)),
+                        .when(!(reading && small || tc.name_alone), |d| d.child(pencil).child(copy)),
                 )
                 .on_click(cx.listener(move |this, e: &ClickEvent, _, cx| {
                     this.click_file(idx, !on, e, cx)
@@ -377,16 +378,14 @@ impl DetailsView {
         } else {
             div()
                 .rest()
+                .overflow_hidden()
                 .row(6.)
                 .child(crate::theme::svg_icon(file_svg(&name), 12., p.text_3))
                 .child(div().min_w_0().truncate().child(name.clone()))
-                .children(reading.then(|| checking_tag(idx, p)))
-                .child(self.copy_path_button(
-                    format!("ft-cp-f{idx}"),
-                    tc.disk_path(idx, &real),
-                    p,
-                    cx,
-                ))
+                .children((reading && !tc.name_alone).then(|| checking_tag(idx, p)))
+                .children((!tc.name_alone).then(|| {
+                    self.copy_path_button(format!("ft-cp-f{idx}"), tc.disk_path(idx, &real), p, cx)
+                }))
                 .into_any_element()
         };
         let bar = match check.filter(|_| on || !tc.editable || tc.chosen_check) {

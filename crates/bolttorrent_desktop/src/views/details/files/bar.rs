@@ -18,7 +18,7 @@ impl DetailsView {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let act_w = act_width(editable, media);
-        let (done_w, spare) = self.file_columns(editable, media, flat, window, cx);
+        let (done_w, name_w, spare) = self.file_columns(editable, media, flat, window, cx);
         // (key, width (None: what is left), right-aligned), as `file_row` lays its cells out.
         let mut cols: Vec<(Option<FileKey>, Option<f32>, bool)> = vec![
             (Some(FileKey::Name), None, false),
@@ -88,12 +88,12 @@ impl DetailsView {
                     })),
             );
         }
-        let whole = self.file_name_room(editable, media, self.pane_width(window, cx));
         let name = super::super::pane::edges::Edge {
             key: NAME_KEY,
-            x: 24. + (whole - spare) + 4.,
+            x: 24. + name_w + 4.,
             sign: 1.,
-            w: whole - spare,
+            w: name_w,
+            least: NAME_LEAST * scale(),
             room: spare,
         };
         self.with_edges(head, id, vec![name], p, cx).into_any_element()

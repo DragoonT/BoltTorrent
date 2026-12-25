@@ -148,8 +148,16 @@ impl DetailsView {
         ]);
         // What the user made them (issue #81); the client has what is left.
         let width_key = |key: Option<PeerSort>| key.map_or("peers-link", PeerSort::width_key);
+        // The least they are dragged to: a figure is never cut, it would read as another one.
+        let least = |c: &(Option<PeerSort>, &str, f32, bool)| match c.0 {
+            Some(PeerSort::Progress) => 76. * s,
+            _ if c.3 => 68. * s,
+            _ => crate::layout::ClassicLayout::PANE_COL_MIN * s,
+        };
+        let usual: Vec<_> = cols.iter().map(|c| (c.0, c.2)).collect();
+        let usual = |key| usual.iter().find(|c| c.0 == key).map_or(0., |c| c.1);
         for c in cols.iter_mut().filter(|c| c.0 != Some(PeerSort::Client)) {
-            c.2 = self.own_width(width_key(c.0), cx).unwrap_or(c.2);
+            c.2 = self.own_width(width_key(c.0), cx).map_or(c.2, |w| w.max(least(c)));
         }
         // The lock, the ban button, the client's least room and a 10 px gap between cells.
         let need = |cols: &[(Option<PeerSort>, &str, f32, bool)]| {
@@ -169,8 +177,28 @@ impl DetailsView {
             Some(theirs),
             Some(PeerSort::Country),
         ];
+        // The columns that stay to the last. In a pane narrower than the one they were dragged in they
+        // give back what the user added, before they push anything out.
+        let stays = |key: Option<PeerSort>| key == Some(PeerSort::Country) || !drops.contains(&key);
+        let need_stays = |cols: &[(Option<PeerSort>, &str, f32, bool)]| {
+            let stay: Vec<_> = cols.iter().filter(|c| stays(c.0)).copied().collect();
+            need(&stay)
+        };
+        for key in [PeerSort::Addr, PeerSort::Progress, ours, PeerSort::Country].map(Some) {
+            let over = (need_stays(&cols) - room).max(0.);
+            if let Some(c) = cols.iter_mut().find(|c| c.0 == key) {
+                c.2 -= over.min((c.2 - usual(key)).max(0.));
+            }
+        }
         for d in drops {
-            if need(&cols) <= room {
+            let over = need(&cols) - room;
+            if over <= 0. {
+                break;
+            }
+            if let Some(c) = cols.iter_mut().find(|c| c.0 == d)
+                && c.2 - over >= usual(d)
+            {
+                c.2 -= over;
                 break;
             }
             cols.retain(|c| c.0 != d);
@@ -178,8 +206,8 @@ impl DetailsView {
         if need(&cols) > room {
             for c in cols.iter_mut() {
                 match c.0 {
-                    Some(PeerSort::Progress) => c.2 = 76. * s,
-                    Some(PeerSort::Addr) => c.2 = 136. * s,
+                    Some(PeerSort::Progress) => c.2 = c.2.min(76. * s),
+                    Some(PeerSort::Addr) => c.2 = c.2.min(136. * s),
                     _ => {}
                 }
             }
@@ -198,33 +226,47 @@ impl DetailsView {
                 cols.retain(|c| c.0 != Some(PeerSort::Progress));
             }
         }
-        // A long name of a host has the room that nobody else needs, not three dots.
+        // A long name of a host has the room that nobody else needs, not three dots. Without the client
+        // the address has all that is left as it is.
         let spare = room - need(&cols);
+        let has_client = cols.iter().any(|c| c.0 == Some(PeerSort::Client));
         if let Some(c) = cols.iter_mut().find(|c| c.0 == Some(PeerSort::Addr))
             && spare > 0.
-            && c.2 > 0.
-            && self.own_width(width_key(c.0), cx).is_none()
+            && has_client
         {
-            let of = |x: &&PeerDetail| x.host.as_ref().unwrap_or(&x.addr).chars().count();
-            if let Some(x) = shown.iter().copied().max_by_key(of) {
-                let text = x.host.as_ref().unwrap_or(&x.addr);
-                let size = theme::fs(13.);
-                let asks = crate::views::tablo::text_width(window, text, size, FontWeight::NORMAL) + 4.;
-                c.2 += (asks - c.2).clamp(0., spare * 0.7);
-            }
+            let own = self.own_width(width_key(c.0), cx);
+            c.2 += own.map_or_else(
+                || {
+                    let names = shown.iter().map(|x| x.host.as_ref().unwrap_or(&x.addr));
+                    let longest = names.max_by_key(|x| x.chars().count());
+                    let size = theme::fs(13.);
+                    let asks = longest.map_or(0., |x| {
+                        crate::views::tablo::text_width(window, x, size, FontWeight::NORMAL) + 4.
+                    });
+                    // Peers come and go every second: the widest stays, or the columns would move
+                    // under the eye with each of them.
+                    self.peer_name_w = self.peer_name_w.max(asks / s);
+                    (self.peer_name_w * s - c.2).clamp(0., spare * 0.7)
+                },
+                |own| (own - c.2).clamp(0., spare),
+            );
         }
         // Left of the client a column is dragged by its right edge, right of it by its left one:
         // the client gives the difference.
         let mut edges = Vec::new();
         if let Some(mid) = cols.iter().position(|c| c.0 == Some(PeerSort::Client)) {
             let spare = room - need(&cols);
+            // The address may push the others out, the least needed first: a host's name is long, and
+            // all the columns together leave it no room to be read in full.
+            let for_addr = spare.max(room - need_stays(&cols));
             let client = 100. * s + spare.max(0.);
             let mut x = 16. + 16. + 10.;
             for (i, c) in cols.iter().enumerate() {
                 let w = if i == mid { client } else { c.2 };
                 if i != mid {
                     let (x, sign) = if i < mid { (x + w + 5., 1.) } else { (x - 5., -1.) };
-                    edges.push(super::edges::Edge { key: width_key(c.0), x, sign, w, room: spare });
+                    let room = if c.0 == Some(PeerSort::Addr) { for_addr } else { spare };
+                    edges.push(super::edges::Edge { key: width_key(c.0), x, sign, w, least: least(c), room });
                 }
                 x += w + 10.;
             }
@@ -362,7 +404,7 @@ impl DetailsView {
                         .id(SharedString::from(format!("pane-host-{i}")))
                         .truncate()
                         .child(h.clone())
-                        .tooltip(ui::tip(x.addr.clone()))
+                        .tooltip(ui::tip(format!("{h}\n{}", x.addr)))
                         .into_any_element(),
                     None => div().truncate().child(x.addr.clone()).into_any_element(),
                 },

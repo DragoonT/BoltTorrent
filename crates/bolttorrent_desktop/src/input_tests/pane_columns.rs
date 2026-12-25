@@ -77,8 +77,116 @@ fn the_peers_columns_are_dragged(cx: &mut TestAppContext) {
     assert_eq!(wider.right(), up.right());
     // The order did not change under the hand, and nothing went out of the window.
     pull(&mut w, "pane-th-edge-peers-address", 3000.);
-    assert!(at(&mut w, "pane-th-Sent").right() <= px(1430.));
+    assert!(at(&mut w, "pane-th-Down").right() <= px(1430.));
     double_click(&mut w, "pane-th-edge-peers-address");
     assert_eq!(at(&mut w, "pane-th-Addr").left(), addr.left());
     assert!(!w.read(|m| m.prefs.layout.classic.pane_widths.contains_key("peers-address")));
+}
+
+/// Beside the table there is no room for the client; the address has all that is left, not a part.
+#[gpui_kit::test]
+fn a_narrow_pane_gives_the_address_what_is_left(cx: &mut TestAppContext) {
+    let mut w = on(cx, PaneTab::Peers);
+    w.update_model(|m, cx| {
+        m.edit_layout(
+            |l| {
+                l.classic.pane = crate::layout::PaneDock::Right;
+                l.classic.pane_w = 440.;
+            },
+            cx,
+        )
+    });
+    w.frames(3);
+    assert!(!w.drawn("pane-th-Client"));
+    // After the last column only the ban button stands, with a gap before it and the pane's padding.
+    let last = at(&mut w, "pane-th-Down");
+    assert!((px(1430. - 16. - 24. - 10.) - last.right()).abs() < px(3.), "{last:?}");
+}
+
+/// The digits of a speed stand at the right: a column cut to 36 px made 37 KB/s of 337.
+#[gpui_kit::test]
+fn a_figure_is_never_cut(cx: &mut TestAppContext) {
+    let mut w = on(cx, PaneTab::Peers);
+    pull(&mut w, "pane-th-edge-peers-down", 300.);
+    let down = at(&mut w, "pane-th-Down").size.width;
+    assert!((down - px(68.)).abs() < px(1.), "{down:?}");
+}
+
+/// Dragged to its end the name's column still shows names: its buttons went under the bars.
+#[gpui_kit::test]
+fn a_narrow_name_is_a_name(cx: &mut TestAppContext) {
+    let mut w = on(cx, PaneTab::Files);
+    assert!(w.drawn("ft-cp-f0"));
+    pull(&mut w, "ft-th-edge-files-name", -3000.);
+    let name = at(&mut w, "ft-th-Name");
+    assert!((name.size.width - px(140.)).abs() < px(2.), "{name:?}");
+    assert!(!w.drawn("ft-cp-f0"), "the menu of the line has it");
+    // A width of the version before, narrower than that.
+    w.update_model(|m, cx| m.edit_layout(|l| l.classic.set_pane_width("files-name", Some(36.)), cx));
+    w.frames(3);
+    assert_eq!(at(&mut w, "ft-th-Name").size.width, name.size.width);
+}
+
+/// In a window all columns of which leave the address no room a long host was cut, and a drag gave it
+/// ten pixels: it pushes the least needed of the others out, and they are back when it is let go.
+#[gpui_kit::test]
+fn a_host_is_dragged_as_wide_as_its_name(cx: &mut TestAppContext) {
+    let mut w = on(cx, PaneTab::Peers);
+    let (addr, country) = (at(&mut w, "pane-th-Addr"), at(&mut w, "pane-th-Country"));
+    assert!(w.drawn("pane-th-Sent"));
+    pull(&mut w, "pane-th-edge-peers-address", 250.);
+    let now = at(&mut w, "pane-th-Addr");
+    assert!((now.size.width - addr.size.width - px(250.)).abs() < px(3.), "{addr:?} {now:?}");
+    assert_eq!(now.left(), addr.left(), "it grows to the right, under the pointer");
+    assert!(!w.drawn("pane-th-Relevance"));
+    pull(&mut w, "pane-th-edge-peers-address", 3000.);
+    assert_eq!(at(&mut w, "pane-th-Country"), country);
+    assert!(at(&mut w, "pane-th-Down").right() <= px(1430.), "what matters most stays");
+    double_click(&mut w, "pane-th-edge-peers-address");
+    assert_eq!(at(&mut w, "pane-th-Addr"), addr);
+    assert!(w.drawn("pane-th-Sent"));
+}
+
+/// A width kept from a wide window took the address below its usual one in a narrow window, and the
+/// country and a speed went with it.
+#[gpui_kit::test]
+fn a_kept_width_gives_way_in_a_narrower_window(cx: &mut TestAppContext) {
+    let mut w = on(cx, PaneTab::Peers);
+    let small = gpui_kit::size(px(960.), px(700.));
+    w.cx.simulate_resize(small);
+    w.frames(3);
+    let usual = at(&mut w, "pane-th-Addr").size.width;
+    w.update_model(|m, cx| m.edit_layout(|l| l.classic.set_pane_width("peers-address", Some(600.)), cx));
+    w.frames(3);
+    let kept = at(&mut w, "pane-th-Addr").size.width;
+    assert!(kept > usual, "{kept:?} {usual:?}");
+    assert!(w.drawn("pane-th-Country") && w.drawn("pane-th-Client"));
+    assert!(at(&mut w, "pane-th-Down").right() <= px(960.));
+    // The width itself is not lost.
+    w.cx.simulate_resize(gpui_kit::size(px(2000.), px(766.)));
+    w.frames(3);
+    assert!((at(&mut w, "pane-th-Addr").size.width - px(600.)).abs() < px(1.));
+}
+
+/// The address is as wide as the longest host asks for. The peer that has it leaves, and the columns
+/// beside it stay where they are read.
+#[gpui_kit::test]
+fn a_peer_that_leaves_moves_no_column(cx: &mut TestAppContext) {
+    let mut w = on(cx, PaneTab::Peers);
+    w.cx.simulate_resize(gpui_kit::size(px(2400.), px(766.)));
+    let mut grew = 0;
+    for name in ["OpenStreetMap", "Kdenlive", "Godot", "Sintel"] {
+        let hash = w.download(name);
+        w.update_model(move |m, cx| m.select(Some(hash), cx));
+        w.frames(6);
+        let few = at(&mut w, "pane-th-Client");
+        w.click_at("pane-peers-all");
+        w.frames(3);
+        let all = at(&mut w, "pane-th-Client");
+        w.click_at("pane-peers-all");
+        w.frames(3);
+        assert_eq!(at(&mut w, "pane-th-Client"), all, "{name}, {few:?} at first");
+        grew += usize::from(all.left() > few.left());
+    }
+    assert!(grew > 0, "no torrent of the demo has its longest host among the peers that are gone");
 }

@@ -193,6 +193,8 @@ pub struct DetailsView {
     /// A second click turned it round.
     peer_back: bool,
     peers_all: bool,
+    /// What the longest address of this torrent's peers has asked for so far, at 100 % text.
+    peer_name_w: f32,
     /// The edge of a column of Classic's pane that is being dragged.
     pane_edge: Option<pane::edges::EdgeHeld>,
     /// The point of the Speed tab's graph under the pointer.
@@ -348,6 +350,7 @@ impl DetailsView {
             peer_sort: PeerSort::Up,
             peer_back: false,
             peers_all: false,
+            peer_name_w: 0.,
             pane_edge: None,
             speed_at: None,
             tracker_rows: None,

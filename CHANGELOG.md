@@ -38,6 +38,7 @@ items into the signed update file. -->
 - Classic: the line with the filters, their crosses and “4 of 91” stands over the table with any filter on, a category or a tracker alone too.
 - Classic: drag the columns of Peers and the name in Files to the width you like; it is kept, and a double click on the edge puts it back.
   In Files each file says its percent, and the other columns stand beside the names, not at the far end of the window.
+  A long host name is read in full: the columns that matter least make room for the address.
 - “Queue”, “Copy” and “More” in a torrent's menu open beside their line, and the menu stays where it is. Move the pointer there
   straight, over the other lines: they do not take over while you are on the way. The lists in all other menus work the same
   way, in Search, RSS and Classic too. With the keys: → goes in, ← goes back.

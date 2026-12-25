@@ -4,8 +4,8 @@
 use std::path::PathBuf;
 
 use gpui_kit::{
-    AnyElement, ClipboardItem, Context, IntoElement, SharedString, StatefulInteractiveElement as _,
-    Styled as _,
+    AnyElement, ClipboardItem, Context, InteractiveElement as _, IntoElement, SharedString,
+    StatefulInteractiveElement as _, Styled as _,
 };
 
 use super::{DetailsView, ui};
@@ -36,7 +36,10 @@ impl DetailsView {
             .unwrap_or_default();
         let tip = Lf!("Copy the path of “{name}”", "Скопировать путь к «{name}»");
         let model = self.model.clone();
+        let id: SharedString = id.into();
+        let named = id.to_string();
         ui::icon_button(id, glyph::COPY, true, &tip, p)
+            .debug_selector(move || named)
             .flex_shrink_0()
             .text_color(p.text_3)
             .on_click(cx.listener(move |_, _, _, cx| {

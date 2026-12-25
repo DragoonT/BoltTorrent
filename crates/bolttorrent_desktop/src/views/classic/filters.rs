@@ -1,8 +1,7 @@
 //! The filters at work, said in a slim line over the table: each with a cross of its own, how many
-//! torrents are left of all, and one way out of them together. The sidebar lights what is chosen
-//! in it and the search box shows its own words, so a filter alone that is in sight needs no line
-//! (the table would jump at every press on a status); the line is there for two and more, which
-//! narrow each other, and for one whose section is folded or whose sidebar is hidden.
+//! torrents are left of all, and one way out of them together. It is there for any filter of the
+//! list, alone too (issue #82). Only the choice of a network that is lit in the sidebar and a word in
+//! the search box, which has a cross of its own, need no line while they are alone.
 
 use gpui_kit::{
     AnyElement, Context, InteractiveElement as _, IntoElement, ParentElement as _, SharedString,
