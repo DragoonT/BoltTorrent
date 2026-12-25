@@ -115,6 +115,25 @@ fn the_switch_of_the_view_slides_and_then_rests(cx: &mut TestAppContext) {
     assert!(w.read(|m| m.view) == ViewMode::Rows);
 }
 
+/// The strip gets shorter and goes before a name is cut, at every width of the list.
+#[gpui_kit::test]
+fn a_name_is_cut_only_where_the_strip_is_gone(cx: &mut TestAppContext) {
+    let mut w = open(cx, Look::Tablo);
+    w.update_model(|m, cx| m.set_view(ViewMode::Rows, cx));
+    let mut strips = 0;
+    for width in (960..1500).step_by(60) {
+        w.cx.simulate_resize(gpui_kit::size(px(width as f32), px(1300.)));
+        w.frames(3);
+        let h = w.named("MIT 18.01");
+        assert!(w.at(format!("torrent-row-{h}")).is_some());
+        let whole = w.at(format!("row-name-whole-{h}")).is_some();
+        let strip = w.at(format!("row-bar-{h}")).is_some();
+        assert!(whole || !strip, "cut beside a strip at {width}");
+        strips += usize::from(strip);
+    }
+    assert!(strips > 4, "a wide list has them");
+}
+
 /// Whoever turned the motion off gets the light and the buttons at once, and no frame more.
 #[gpui_kit::test]
 fn without_motion_everything_is_there_at_once(cx: &mut TestAppContext) {

@@ -459,14 +459,18 @@ impl ListView {
                 .map(|s| 7. + (PILL_PAD + pill_text_w(window, s)).min(PILL_MOST))
                 .sum::<f32>();
         // In the middle, as in the table: names often differ at the end alone.
-        let cut = self.table.cut_as(window, &t.name, NAME, (room - taken + 0.5).max(0.));
-        let whole = cut.is_none();
+        // The table's letters are a little wider (its figures are all of one width), so whether it fits
+        // is asked with the row's own.
+        let left = room - taken;
+        let whole = text_width(window, &t.name, theme::fs(NAME), FontWeight::SEMIBOLD) <= left;
+        let cut = (!whole).then(|| self.table.cut_as(window, &t.name, NAME, left.max(0.))).flatten();
         let name_line = div()
             .row(bar::RANK_GAP)
             .min_w_0()
             .child(
                 div()
                     .id(key("name"))
+                    .debug_selector(|| format!("row-name-{}{h}", if whole { "whole-" } else { "" }))
                     .min_w_0()
                     .truncate()
                     .text(NAME, NAME_LINE)
