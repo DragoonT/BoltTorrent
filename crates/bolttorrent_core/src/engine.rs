@@ -524,6 +524,7 @@ impl Engine {
             download_bps: None,
         }));
         let directs = direct::Directs::load(&data_dir);
+        let extras = extras::Extras::load(&data_dir, &store.settings.net);
         let peer_memory = peer_memory::PeerMemory::load(&data_dir, &store);
         let read_cache = Arc::new(librqbit::ReadCache::new(store.settings.behaviour.read_cache()));
         let shared = Arc::new(Shared {
@@ -601,7 +602,7 @@ impl Engine {
             options_lock: tokio::sync::Mutex::new(()),
             udp_skipped: Mutex::new(HashSet::new()),
             retracker_skipped: Mutex::new(HashSet::new()),
-            extras: Default::default(),
+            extras,
             layouts: Mutex::new(HashMap::new()),
             share_watch: Mutex::new(Default::default()),
             placing: Default::default(),

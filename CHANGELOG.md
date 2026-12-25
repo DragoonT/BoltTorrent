@@ -71,6 +71,8 @@ items into the signed update file. -->
 - A router that refuses to forward the port with UPnP is asked again less and less often, at least once an hour, not every 30 seconds.
   The log says it once and names the reason the router gives.
 - BoltTorrent quits as soon as everything is saved and the trackers know: before, it always waited a whole second. On a Mac its windows go at once.
+- A .torrent file or a link that starts BoltTorrent gets the trackers of your list from the web too. The list is kept for the next start,
+  and a download added before the first one came gets them when it comes.
 
 ### The window
 
