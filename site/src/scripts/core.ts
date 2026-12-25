@@ -4,6 +4,7 @@ import { base } from '../i18n/base';
 import { lang, more, t } from '../i18n/t';
 import './read';
 import { begins, fold, known, opens, letter, split } from './search';
+import { impact, strikes } from './strike';
 import { $, $$, copy, latin, onMac, still } from './util';
 
 const root = document.documentElement;
@@ -241,7 +242,8 @@ function hold(on: boolean) { // on: the bolt is in
   pull.setAttribute('aria-pressed', String(out)); pull.setAttribute('aria-label', out ? t('Put the bolt back into the name') : t('The bolt of the name. Pull it out'));
   if (out) said.textContent = t('Told you. Drop it back between the letters, or press it.'); else said.innerHTML = first;
 }
-const home = () => { x = y = turn = 0; pose(still.matches ? 'none' : 'transform .3s cubic-bezier(.3,0,.1,1)'); setTimeout(() => hold(true), still.matches ? 0 : 210); };
+// it goes up over its place and strikes down into it; what leaned on each other is thrown upright
+const home = () => { if (still.matches) { x = y = turn = 0; pose('none'); return hold(true); } x = turn = 0; y = -95; pose('transform .2s cubic-bezier(.2,.8,.3,1)'); setTimeout(() => { y = 0; pose('transform .11s cubic-bezier(.6,0,1,.7)'); }, 230); setTimeout(() => { hold(true); impact($<SVGSVGElement>('svg', sign)); }, 335); };
 const fall = () => { y = 34; turn = 78; if (Math.abs(x) < 150) x = 0; pose(still.matches ? 'none' : 'transform .42s cubic-bezier(.5,0,.6,1.25)'); };
 pull.addEventListener('pointerdown', (e) => {
   e.preventDefault(); pull.setPointerCapture(e.pointerId); pull.classList.add('held');
@@ -253,4 +255,5 @@ pull.addEventListener('pointerdown', (e) => {
   };
   pull.addEventListener('pointermove', go); pull.addEventListener('pointerup', end); pull.addEventListener('pointercancel', end);
 });
+strikes();
 pull.addEventListener('keydown', (e) => { if (e.key !== 'Enter' && e.key !== ' ') return; e.preventDefault(); if (out) home(); else { hold(false); fall(); } });
