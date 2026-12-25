@@ -161,6 +161,7 @@ pub const HELP: &str = "bolttorrent: BoltTorrent's window on GPUI + GPUI Kit
              plain           no VPN and no Air: what most people see
              unreached       plain with what Settings can help with: a busy port, nobody gets in
              few             four seeds whose long names differ only at the end
+             again           two finished downloads, one refused by its trackers for hours
              full            hardly any room on a disk («Free up space»)
              queue           two downloads at a time and five waiting for their turn
              found           a download pointed at a folder with a part of its files

@@ -298,6 +298,12 @@ impl Glass {
         self.resize(Pane::of(&scene).sizes()[0]);
         self.frames(3);
         for step in scene.presses() {
+            // Nothing selected: the column beside the list.
+            if step == "escape" {
+                self.cx().simulate_keystrokes("escape");
+                self.frames(3);
+                continue;
+            }
             let (button, what) = match step.strip_prefix('^') {
                 Some(rest) => (MouseButton::Right, rest),
                 None => (MouseButton::Left, step),

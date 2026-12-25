@@ -1,7 +1,7 @@
 //! Round 44: the column beside the list with nothing selected, and the bubble over a stretch of the
 //! speed tile's chart, in the real window.
 
-use gpui_kit::{Bounds, Modifiers, Pixels, TestAppContext, point, px, size};
+use gpui_kit::{Bounds, Modifiers, MouseButton, Pixels, TestAppContext, point, px, size};
 
 use super::{Win, open_on};
 use crate::{
@@ -144,4 +144,145 @@ fn a_tiles_menu_goes_when_the_window_is_resized(cx: &mut TestAppContext) {
         !w.drawn("hero-menu")
     });
     assert_eq!(w.read(|m| m.chart_span()), ChartSpan::HalfHour, "nothing was picked");
+}
+
+// ---- the column --------------------------------------------------------------------------------
+
+/// Notes 11 and 12: the rules of new downloads are in sight without scrolling, over a log of a hundred
+/// lines, and are changed where they stand.
+#[gpui_kit::test]
+fn the_rules_are_in_sight_and_change_in_place(cx: &mut TestAppContext) {
+    let mut w = on(cx, Scenario::Again, Kind::Intake);
+    w.sized(1430., 766.);
+    let column = w.place_of("side-column");
+    for id in ["side-at-once-more", "side-ratio-less", "side-disk", "side-log-all", "side-log-0"] {
+        let at = w.place_of(id);
+        assert!(at.bottom() < column.bottom(), "{id} is below the fold: {at:?}");
+    }
+    let rules = |w: &mut Win| {
+        w.read(|m| {
+            let s = &m.snap.as_ref().unwrap().settings;
+            (s.max_active_downloads, s.default_ratio_limit)
+        })
+    };
+    assert_eq!(rules(&mut w), (3, Some(2.)));
+    w.click_at("side-at-once-more");
+    w.wait(|m| m.snap.as_ref().unwrap().settings.max_active_downloads == 4);
+    w.click_at("side-ratio-more");
+    w.wait(|m| m.snap.as_ref().unwrap().settings.default_ratio_limit == Some(3.));
+    w.click_at("side-ratio-more");
+    w.wait(|m| m.snap.as_ref().unwrap().settings.default_ratio_limit.is_none());
+    // There is nothing past no limit.
+    w.click_at("side-ratio-more");
+    w.frames(3);
+    assert_eq!(rules(&mut w), (4, None));
+    // The rest of them, and the disk.
+    w.click_at("side-disk");
+    assert!(w.read(|m| m.space_open));
+    w.update_model(|m, cx| m.close_space(cx));
+    w.frames(3);
+    w.click_at("side-rules");
+    assert!(w.read(|m| m.settings_open));
+}
+
+/// A limit that would delete finished downloads at once is asked about here as in Settings.
+#[gpui_kit::test]
+fn a_limit_that_deletes_asks_first(cx: &mut TestAppContext) {
+    let mut w = on(cx, Scenario::Plain, Kind::Intake);
+    w.update_model(|m, cx| {
+        let mut share = m.snap.as_ref().unwrap().settings.share.clone();
+        share.action = crate::api::ShareAction::RemoveWithFiles;
+        let call = m.backend().set_share_settings(share);
+        m.act("share", call, cx).detach();
+    });
+    w.wait(|m| m.snap.as_ref().unwrap().settings.share.action.removes());
+    let before = w.read(|m| m.snap.as_ref().unwrap().settings.default_ratio_limit);
+    for _ in 0..5 {
+        if w.read(|m| m.win.confirm.is_some()) {
+            break;
+        }
+        w.click_at("side-ratio-less");
+        w.settle();
+        w.frames(3);
+    }
+    assert!(w.read(|m| m.win.confirm.is_some()), "nobody asked");
+    assert!(w.read(|m| m.snap.as_ref().unwrap().settings.default_ratio_limit) <= before);
+}
+
+/// The log says a thing once, with how often it was; a press opens it at that torrent, and «Show all»
+/// the whole of it.
+#[gpui_kit::test]
+fn the_log_is_short_and_leads_on(cx: &mut TestAppContext) {
+    let mut w = on(cx, Scenario::Again, Kind::Intake);
+    w.sized(1430., 766.);
+    assert!(w.read(|m| m.events.len()) > 50);
+    // Two torrents: a story each, however often it was said.
+    assert!(w.drawn("side-log-0") && w.drawn("side-log-1") && !w.drawn("side-log-2"));
+    w.click_at("side-log-0");
+    let refused = w.read(|m| m.selected_torrent().map(|t| t.name.clone())).expect("opened");
+    assert!(refused.starts_with("Trackspacer"), "{refused}");
+    w.tick_until("its log is open at that line", |w| {
+        w.frames(1);
+        w.drawn("journal-lit")
+    });
+    w.update_model(|m, cx| m.select(None, cx));
+    w.frames(3);
+    w.click_at("side-log-all");
+    assert!(w.read(|m| m.logs_open));
+}
+
+/// What comes, in its order; a press shows the torrent. What was finished opens its folder.
+#[gpui_kit::test]
+fn the_column_tells_what_comes_next(cx: &mut TestAppContext) {
+    let mut w = on(cx, Scenario::Queue, Kind::Intake);
+    w.sized(1430., 900.);
+    assert!(w.drawn("side-next-0") && w.drawn("side-next-3") && !w.drawn("side-next-4"));
+    w.click_at("side-next-0");
+    let first = w.read(|m| m.selected_torrent().map(|t| (t.finished, t.eta_secs))).expect("shown");
+    let least = w.read(|m| m.torrents_of(Kind::Intake).iter().filter(|t| t.down_bps > 0).filter_map(|t| t.eta_secs).min());
+    assert_eq!(first, (false, least));
+    // Air: its torrents nearest to a milestone, with its days and its speed.
+    let mut w = on(cx, Scenario::Troubles, Kind::Air);
+    w.sized(1430., 900.);
+    assert!(w.drawn("side-next-0") && w.drawn("speed-0") && w.drawn("side-trouble-0"));
+    assert!(!w.drawn("side-rules"), "Air has no queue");
+    w.click_at("side-trouble-0");
+    assert!(w.read(|m| m.fixes_open));
+}
+
+/// The plate under the pointer belongs to one line, and comes in rather than jumps. The column is not
+/// drawn again for a snapshot that changes nothing in it.
+#[gpui_kit::test]
+fn a_quiet_snapshot_does_not_draw_the_column(cx: &mut TestAppContext) {
+    let demo = std::sync::Arc::new(DemoBackend::without_clock(DemoOptions {
+        scenario: Scenario::Again,
+        ..DemoOptions::default()
+    }));
+    let mut w = open_on(cx, Look::Tablo, demo.clone(), Prefs::default(), StartOptions::default());
+    w.wait(|m| !m.events.is_empty());
+    w.update_model(|m, cx| {
+        m.set_mode(Kind::Intake, cx);
+        m.select(None, cx);
+    });
+    w.sized(1430., 766.);
+    let side = w.cx.update(|window, cx| {
+        let root = window.root::<gpui_kit::base::Root>().flatten().expect("the root");
+        let app = root.read(cx).view().clone().downcast::<crate::app::AppView>().expect("the app");
+        app.read(cx).side_view()
+    });
+    let told = std::rc::Rc::new(std::cell::Cell::new(0));
+    let count = told.clone();
+    let _sub = w.cx.update(|_, cx| cx.observe(&side, move |_, _| count.set(count.get() + 1)));
+    let before = w.read(|m| m.history.as_ref().map(|h| h.end_unix));
+    for _ in 0..10 {
+        demo.tick();
+        w.settle();
+        w.frames(1);
+    }
+    assert!(w.read(|m| m.history.as_ref().map(|h| h.end_unix)) > before, "time went on");
+    assert!(told.get() <= 1, "drawn {} times in ten quiet seconds", told.get());
+    // Over a line it is drawn for that line, and when the plate has come in no more.
+    let at = w.place_of("side-done-0").center();
+    w.cx.simulate_mouse_move(at, None::<MouseButton>, Modifiers::none());
+    assert!(told.get() >= 1);
 }

@@ -234,6 +234,12 @@ impl AppView {
         self.stats.clone()
     }
 
+    /// The column beside the list, as this window shows it.
+    #[cfg(test)]
+    pub fn side_view(&self) -> Entity<SideView> {
+        self.side.clone()
+    }
+
     pub fn new(
         model: Entity<AppModel>,
         mica: bool,

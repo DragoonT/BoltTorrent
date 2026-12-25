@@ -18,6 +18,12 @@ items into the signed update file. -->
   the screen is smaller.
 - The card over a stretch chosen on the speed chart hangs over that stretch and points at it, however wide the window gets. It stays over its
   own tile, does not cover the label under the pointer, and goes when the stretch leaves the chart.
+- The column beside the list, with no torrent selected, is worth a look now: what needs attention, what finishes next and at what time, what
+  was downloaded lately (a press opens the folder), and the rules for new downloads, which you change right there: how many at a time,
+  how long they seed, and the room on the disk.
+- The log in it is short. The lines of one torrent stand together, and what happened again and again is said once: “4 times since 11:43”.
+  “Show all” opens the whole log.
+- Lines that do something on a press light up softly under the pointer, and the column no longer lags when there is a long log.
 
 ### Your VPN
 
