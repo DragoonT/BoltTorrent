@@ -3,6 +3,7 @@ with its shell for a hat, an oak grows, blossoms and bears acorns, a lifebuoy is
 seed opens under its glass. Afterwards they stand, turn a little and sway."""
 from space import *  # noqa: F403
 from art import trophy
+from art.thrift import every, keyed2, spun, thrift
 
 LEAF = enamel("#41c942")
 
@@ -213,20 +214,31 @@ def big_leaf(g, x, y, l, w, ang, mat=LEAF, curl=0.0, line=8, light=None):
     return p
 
 
-@trophy("first_copy", fit=(1.10, (256, 494)), acts=True)
+@trophy("first_copy", fit=(1.10, (256, 494)), acts=True, plays=True)
 def sprout(t):
     """The first seed: a pot drops in, and the sprout comes up with half of the seed on its head like a hat, opens
-    its leaves and throws the hat off."""
+    its leaves and throws the hat off. Play: it beats its leaves like wings, lifts its own pot off the ground, hangs there
+    as long as it can, and comes down with a bump."""
+    thrift(t, 1.1, rough=(12, 140))
+    beat_, takes, tires, lands = 13, 24, 88, 104            # the play: the first stroke, off the ground, too heavy, down
     up, open_, off, down_ = 50, 71, 73, 101
     clay = enamel("#137f90")
     yaw = add(come(t, (0, -215, "go"), (44, 6), (66, 0), (END, 0)), t.live(sway(16)))
-    s = Turned(yaw, lambda f: 14.2, step=grid(t, yaw, 46))
+    s = Turned(yaw, lambda f: 14.2, step=every(t, grid(t, yaw, 46), 5))
     far = sin(14.2)
     # The pot falls from above, turning, hits the floor with its edge and hops once.
     high = come(t, (0, -168, "out"), (12, -182, "in"), (31, 0, "out"), (39, -15, "in"), (47, 0), (END, 0))
     size = come(t, (0, 0.0, "out"), (16, 0.86), (30, 1), (END, 1))
     tilt = come(t, (0, -34), (12, -20), (31, 7), (39, -3), (47, 1.5), (58, 0), (END, 0))
     press = come(t, (0, 0), (24, -0.04), (31, -0.05, "out"), (35, 0.08), (42, -0.02), (49, 0.035), (58, 0), (up + 1, 0.03, "out"), (up + 8, -0.035), (up + 20, 0.01), (up + 32, 0), (END, 0))
+    if t.plays:
+        # How far up the leaves are, in degrees: five strokes of sixteen frames, the last ones in a hurry.
+        stroke = (lambda f: math.sin(TAU * ((f - beat_) / 18 + 0.010 * max(0, f - tires) ** 1.35)))
+        wings = (lambda f: act(t, (0, 0), (beat_ - 1, 15), (beat_ + 8, 0), (lands, 0, "out"), (lands + 5, -24), (lands + 17, 7), (lands + 30, -4), (lands + 44, 0), (END, 0))(f) + (28 * stroke(f - 4) - 11) * during(f, beat_ - 1, lands + 2, 9))
+        high = add(high, act(t, (0, 0), (takes, 0, "io"), (takes + 26, -40), (tires - 8, -47), (tires, -43, "in"), (lands, 0, "out"), (lands + 6, -8, "in"), (lands + 12, 0), (END, 0)), lambda f: -7 * stroke(f - 6) * during(f, takes + 4, lands - 4, 10))
+        size = add(size, act(t, (0, 0), (takes, 0), (takes + 26, -0.17), (tires + 3, -0.165, "in"), (lands, 0), (END, 0)))
+        tilt = add(tilt, act(t, (0, 0), (takes, 0), (takes + 14, -5), (takes + 32, 5), (takes + 50, -5), (tires, 4), (lands, 2, "out"), (lands + 7, -2.4), (lands + 16, 1.2), (lands + 26, 0), (END, 0)))
+        press = add(press, act(t, (0, 0), (beat_ - 2, 0.045), (takes - 3, 0.02), (takes + 5, -0.05), (takes + 18, 0), (lands - 3, -0.04, "out"), (lands + 4, 0.085), (lands + 12, -0.015), (lands + 21, 0.012), (lands + 32, 0), (END, 0)))
     shadow_of(t, 482, 124, height=lambda f: high(f) - 120 * (1 - size(f)))
     root = pose(t, "root", None, (256, 478), d=lambda f: (0, high(f)), r=tilt, k=size, squash=press)
 
@@ -250,7 +262,11 @@ def sprout(t):
     sunk = come(t, (0, 178), (up, 178, "out"), (up + 13, 22), (up + 22, 36), (off, 34, "in"), (off + 13, -9), (off + 25, 6), (off + 38, -2), (off + 50, 0), (END, 0))
     grown = come(t, (0, 0.44), (up, 0.44, "out"), (up + 18, 0.6, "io"), (open_ + 14, 1.02), (open_ + 27, 0.99), (open_ + 40, 1), (END, 1))
     swing = add(come(t, (0, 0), (up, 0), (up + 9, -7), (up + 20, 5), (off + 5, -9, "out"), (off + 17, 6), (off + 31, -3), (off + 46, 0), (END, 0)), t.live(sway(6, 1, -0.06)))
-    frames = [0, up, *range(up + 2, 104, 3), *range(108, 150, 7), *range(150, END, 10), END] if t.enters else 9
+    frames = [0, up, *range(up + 2, 104, 3), *range(108, 150, 7), *range(150, END, 10), END] if t.enters else every(t, 9)
+    if t.plays:
+        # The stalk is a spring between the wings and the pot.
+        sunk = add(sunk, act(t, (0, 0), (beat_ - 2, 20), (takes, -13), (takes + 14, 2), (tires, 0), (lands - 5, -12), (lands + 5, 34), (lands + 16, -13), (lands + 29, 6), (lands + 42, 0), (END, 0)), lambda f: -9 * stroke(f - 5) * during(f, beat_ + 6, lands - 6, 8))
+        swing = add(swing, act(t, (0, 0), (takes, 0), (takes + 14, 6), (takes + 32, -6), (takes + 50, 6), (tires, -5), (lands, 0), (lands + 9, 6), (lands + 21, -4), (lands + 36, 0), (END, 0)))
 
     def head(f):
         return 256 + swing(f), 176 + sunk(f)
@@ -272,6 +288,12 @@ def sprout(t):
     shut = come(t, (0, 1), (open_ - 1, 1, "in"), (open_ + 9, 0.1, "out"), (open_ + 15, -0.17), (open_ + 27, 0.09), (open_ + 39, -0.03), (open_ + 50, 0), (END, 0))
 
     for side, l, w, a, late, lean, ph in ((1, 178, 112, 58, 4, 0.20, -0.05), (-1, 196, 122, -54, 0, 0.26, -0.12)):
+        if t.plays:
+            # The stroke turns the whole leaf about its foot; only its tip bends, a little after the rest.
+            wing = plant.group(pivot=(0, 0), d=B(lambda f: (head(f)[0], head(f)[1] + 31), 2), r=B(add(sway(2.2, 1, ph), lambda f, side=side: -side * wings(f)), 2))
+            skin = in_air(yaw, lambda f: (0, 0), side, l, a, lean, every(t, 9), None, None, None, add(sway(5, 1, ph - 0.14), lambda f, side=side: 0.62 * side * (wings(f) - wings(max(0, f - 5)))), far)
+            blade(wing, skin, l, w, LEAF, curl=side * 0.12, light=60 - a)
+            continue
         skin = in_air(yaw, lambda f: (head(f)[0], head(f)[1] + 31 * grown(f)), side, l, a, lean, frames, grown, lambda f, late=late: shut(max(0.0, f - late)),
                       t.live(sway(2.2, 1, ph)), t.live(sway(5, 1, ph - 0.14)), far)
         blade(plant, skin, l, w, LEAF, curl=side * 0.12, light=60 - a)
@@ -286,12 +308,15 @@ def sprout(t):
         return x0 + X * cos(yaw(f)) + z * k * sin(yaw(f)), y0 + 16 * k + Y
     blade(plant, Skin(bud, frames), 97, 63, enamel("#9fea38"), light=61, line=8)
 
-    if t.enters:
+    if t.enters or t.plays:
         def clod(g, i):
             k = 5 + 3.2 * (i % 3)
             c = poly((-k, -k * 0.5), (-k * 0.1, -k), (k, -k * 0.35), (k * 0.6, k * 0.8), (-k * 0.6, k * 0.7), r=k * 0.35)
             g.stroke(c, "#2c140c", 6)
             g.fill(c, ("#8d5836", "#6d4028", "#b07c52")[i % 3])
+        if t.plays:
+            burst(t, root, (256, 320), 5, lands + 1, clod, power=104, up=0.6, spread_=120, dur=30, fall=1.6, seed=4, stagger=0.5)
+    if t.enters:
         burst(t, root, (256, 320), 3, 31, clod, power=96, up=0.6, spread_=110, dur=24, fall=1.7, seed=3, stagger=0.6)
         burst(t, root, (256, 322), 6, up + 1, clod, power=112, up=0.5, spread_=120, dur=36, fall=1.35, seed=7, stagger=0.5)
 
@@ -313,6 +338,9 @@ def sprout(t):
     lies = (62, 326, 98)
     way = come(t, (0, 0.0), (off, 0.0, "lin"), (down_, 1.0), (END, 1))
     skip = come(t, (0, 0), (down_, 0, "out"), (down_ + 5, -9, "in"), (down_ + 10, 0), (END, 0))
+
+    if t.plays:
+        skip = add(skip, act(t, (0, 0), (takes + 6, 0), (tires + 4, 0, "out"), (lands - 3, -20, "in"), (lands + 4, 0, "out"), (lands + 12, -26, "in"), (lands + 21, 0, "out"), (lands + 26, -6, "in"), (lands + 31, 0), (END, 0)))
 
     def hat(f):
         x, y, _ = s.at(f, *lies)
@@ -372,6 +400,13 @@ def sprout(t):
             wink(badge, [ell(256, 414, 27)], up, 30, 55, "#fff6c0")
     if t.enters:
         spark(t, 396, 128, 118, 36, parent=root, dur=40)
+    elif t.plays:
+        k0 = next(i for i, l in enumerate(t.layers) if l.name == "root")
+        n0 = len(t.layers)
+        dust(t, None, 256, 478, lands, 1.2, dur=24, colour="#eadfca")
+        made = t.layers[n0:]
+        del t.layers[n0:]
+        t.layers[k0:k0] = made
     else:
         spark(t, 118, 118, 24, 36, parent=root, dur=44)
         spark(t, 362, 330, 112, 32, parent=root, dur=44)
@@ -459,16 +494,41 @@ def wood(g, paths, mat, a, b, line=16):
         g.stroke(p.inset(5.5), lin(a, b, (0, mat.hi, 0.75), (0.42, mat.hi, 0.28), (0.62, mat.hi, 0)), 3.6)
 
 
-@trophy("veteran", fit=(0.97, (256, 492)), acts=True)
+def chick(g, colour, k=1.0, beak=lambda f: 0.0, look=(0, 0), blink=(100, 100), step=2):
+    """A small round bird about (0, 0) that looks at us. beak(f): how wide it is open, 0 to 1."""
+    m = enamel(colour)
+    g = g.group(s=(100 * k, 100 * k))
+    tuft = [leaf(-3, -26, -26, 19, 9), leaf(3, -26, 16, 23, 9)]
+    g.stroke(tuft, m.dark, 9)
+    g.fill(tuft, m.fill[0])
+    shape = spline((0, -33), (24, -24), (33, 2), (29, 30), (0, 40), (-29, 30), (-33, 2), (-24, -24))
+    g.paint(shape, (m.dark, 100, 13), lin((-16, -32), (18, 38), *m.fill))
+    g.fill(spline((0, 6), (17, 13), (20, 30), (0, 40), (-20, 30), (-17, 13)), "#fff6de", o=88)
+    for s in (-1, 1):
+        g.fill(ell(s * 21, 5, 7, 4.6), "#ff8f7a", o=70)
+        e = g.group(pivot=(s * 12.5, -8), s=blink)
+        e.fill(ell(s * 12.5, -8, 9.6, 10.6), "#ffffff")
+        q = e.group(d=look)
+        q.fill(ell(s * 12, -8, 6, 7.2), "#1d1426")
+        q.fill(ell(s * 12 - 2, -11, 2.4), "#ffffff")
+    low = g.group(pivot=(0, 4), s=B(lambda f: (100, 100 * beak(f)), step), o=B(lambda f: 100 if beak(f) > 0.08 else 0, 1))
+    low.paint(Path([(-8, 4) * 3, (0, 21, -5, 16, 5, 16), (8, 4) * 3]), ("#9a4a08", 100, 6), "#7a1f2a")
+    g.paint(Path([(-10, 3, -10, 3, -5, -4), (0, 12 - 2, -4, 9, 4, 9), (10, 3, 5, -4, 10, 3)]), ("#9a4a08", 100, 6), "#ffa81f")
+
+
+@trophy("veteran", fit=(0.97, (256, 492)), acts=True, plays=True)
 def oak(t):
     """The old-timer: a bare oak shoots up out of its hill, bursts into blossom, turns green from one side to the
-    other and bears its acorns; then its lodger looks out."""
+    other and bears its acorns; then its lodger looks out. Play: the whole crown turns out to be lived in: five birds
+    pop up one by one and sing, until the owl comes out and gives them a look."""
+    thrift(t, 1.15)
+    calls, scolds, gone_ = (8, 17, 26, 35, 44), 82, 97       # the play: when each bird is out; the owl; nobody was there
     up, burst_, green, ripe, wakes = 9, 36, 67, 92, 100
     SPRING, FADED = ("#a02a68", "#e86aa3", "#ffa6cb", "#ffd6e6"), ("#86803f", "#cbd07e", "#e4eda0", "#f8fbd8")
     yaw = add(come(t, (0, -40), (up, -40, "out"), (52, 5), (72, 0), (END, 0)), t.live(sway(15)))
-    s = Turned(yaw, cx=258, foot=430, step=grid(t, yaw, 40))
+    s = Turned(yaw, cx=258, foot=430, step=every(t, grid(t, yaw, 40), 6))
     lean = add(come(t, (0, 0), (up, 0.0), (22, -0.06), (36, 0.045), (50, -0.03), (66, 0.018), (84, -0.008), (100, 0), (END, 0)), t.live(sway(0.022, 1, -0.1)))
-    slow = 9
+    slow = every(t, 9)
 
     swell_ = come(t, (0, 0.0, "out"), (14, 1.05), (22, 0.98), (32, 1), (END, 1))
     grass = enamel("#58b947")
@@ -491,6 +551,11 @@ def oak(t):
     # The tree shoots up thin and fills out.
     tall = come(t, (0, 0.0), (up, 0.0, "out"), (up + 20, 1.05), (up + 31, 0.98), (up + 42, 1), (END, 1))
     thin = come(t, (0, -0.42), (up, -0.42, "out"), (up + 24, 0.02), (up + 34, 0), (burst_ + 6, 0.03, "out"), (burst_ + 18, -0.02), (burst_ + 32, 0), (END, 0))
+    if t.plays:
+        # So many of them weigh something, and it sways to their song.
+        tall = add(tall, act(t, (0, 0), (calls[0] - 2, -0.01), (calls[4] + 6, -0.075), (gone_ + 2, -0.075, "in"), (gone_ + 9, -0.09), (gone_ + 20, 0.012), (gone_ + 32, -0.004), (gone_ + 44, 0), (END, 0)))
+        thin = add(thin, lambda f: 0.024 * math.sin(TAU * (f - 34) / 13) * during(f, 32, scolds - 2, 10), act(t, (0, 0), (scolds - 4, 0), (scolds + 3, -0.02), (gone_, -0.015), (gone_ + 9, 0.05), (gone_ + 20, -0.025), (gone_ + 32, 0.01), (gone_ + 44, 0), (END, 0)))
+        lean = add(lean, lambda f: 0.052 * math.sin(TAU * (f - 34) / 26) * during(f, 26, scolds, 12))
     tree = pose(t, "tree", None, (256, 428), lean=lean, squash=thin, k=tall, step=[0, *range(up, 112, 2), *range(112, END, 9), END] if t.enters else slow)
 
     def coat(slot, late, dl):
@@ -506,6 +571,10 @@ def oak(t):
         """A ball of leaves at the depth z. It comes out of its bough, draws in when it changes, and rustles."""
         g = green + late
         size = come(t, (0, 0.0), (born, 0.0, "out"), (born + 11, 1.10), (born + 20, 0.96), (born + 29, 1), (g - 2, 1), (g + 5, 0.93), (g + 14, 1.05), (g + 23, 0.99), (g + 31, 1), (END, 1))
+        if t.plays:
+            # It gives way to the birds, and closes over them.
+            mine = {12: (0, 1), 3: (2,), 21: (0, 2), 7: (4,), 25: (1, 4), 31: (3,)}[seed]
+            size = add(size, *[act(t, (0, 0), (calls[i] - 5, 0, "out"), (calls[i] + 1, 0.055), (calls[i] + 9, -0.02), (calls[i] + 18, 0), (END, 0)) for i in mine], act(t, (0, 0), (gone_, 0), (gone_ + 6, -0.05), (gone_ + 14, 0.05), (gone_ + 24, -0.015), (gone_ + 34, 0), (END, 0)))
         at = deep(s, z).at
         fr = [born, *range(born + 1, born + 30, 2), *range(born + 34, 132, 4), *range(136, END, 9), END] if t.enters else slow
         rustle = t.live(lambda f: (3 * math.sin(TAU * (f / END + seed * 0.13)), 2.4 * math.sin(TAU * (f / END + seed * 0.17 + 0.2)))) if not t.enters else \
@@ -566,11 +635,15 @@ def oak(t):
     look = add(come(t, (0, -4), (wakes + 10, -4), (wakes + 17, 4), (wakes + 30, 4), (wakes + 40, 0), (END, 0)), t.live(sway(4)))
     nod = lambda f: (-0.32 * girth * sin(yaw(f)) + 0.25 * look(f), sits(f) + 1.2 * math.sin(TAU * 2 * f / END))
     den = t.layer("owl", tree, ip=wakes if t.enters else 0, **beside(s, girth, 344, 0, grow)).clip(hole)
-    fr = [wakes, *range(wakes + 1, wakes + 42, 2), *range(wakes + 44, END, 6), END] if t.enters else 9
+    fr = [wakes, *range(wakes + 1, wakes + 42, 2), *range(wakes + 44, END, 6), END] if t.enters else every(t, 9)
+    if t.plays:
+        # Its lodger comes out over the edge, twice as large as it seemed; while it is out the small one is not there.
+        comes, home_ = scolds - 12, gone_ + 27
+        den = den.group(o=B(lambda f: 0 if comes <= f < home_ else 100, 1))
     owl = den.group(d=B(nod, fr))
     coat_ = spline((235, 322, 0), (247, 331), (269, 331), (281, 322, 0), (283, 350), (275, 390), (241, 390), (233, 350))
     owl.fill(coat_, lin((240, 322), (280, 384), "#e9c89a", "#a9794a", "#6a4526"))
-    lids_ = (wakes + 24,) if t.enters else (52, 128, 140)
+    lids_ = (wakes + 24,) if t.enters else (52, 128, 140) if not t.plays else (24, 146)
 
     def shut(f):
         return max(smooth((f - a) / 3) * (1 - smooth((f - a - 4) / 4)) for a in lids_)
@@ -584,8 +657,51 @@ def oak(t):
         q.fill(ell(x, 345, 4.8), "#1a0b05")
         q.fill(ell(x - 2, 342.6, 2.1), "#ffffff")
     owl.fill(poly((254, 353), (262, 353), (258, 362), r=1.5), "#f07f1c")
+    if t.plays:
+        big = keyed((comes, 0.42, "out"), (comes + 8, 1.10), (comes + 15, 0.96), (comes + 22, 1), (home_ - 12, 1, "in"), (home_, 0.42))
+        side = keyed((comes, 0), (comes + 9, 0), (scolds + 4, -7), (gone_ - 4, -7), (gone_ + 4, 7), (gone_ + 12, 7), (home_ - 6, 0), (home_, 0))
+        ow = t.layer("the owl itself", tree, pivot=(0, 0), ip=comes, op=home_, d=B(lambda f: (s.at(f, girth, 344, 0)[0] + 0.5 * side(f), 352 - 27 * smooth((big(f) - 0.42) / 0.5)), 2, comes, home_),
+                     s=B(lambda f: (100 * big(f),) * 2, 2, comes, home_), r=B(lambda f: 0.7 * side(f), 2, comes, home_))
+        coat2 = spline((-46, -52, 0), (-26, -38), (26, -38), (46, -52, 0), (55, -8), (50, 34), (0, 58), (-50, 34), (-55, -8))
+        ow.paint(coat2, ("#3a1c0c", 100, 15), lin((-30, -50), (30, 56), "#f0cf9e", "#b98550", "#74482a"))
+        for sx in (-1, 1):
+            ow.paint(spline((sx * 53, -4), (sx * 40, 10), (sx * 34, 38), (sx * 46, 40), (sx * 55, 18)), ("#3a1c0c", 100, 5), "#8f5f38")
+        ow.stroke([Path([(x - 7, y) * 3, (x, y + 8, x - 6, y + 7, x + 6, y + 7), (x + 7, y) * 3], False) for x, y in ((-10, 28), (10, 28), (0, 39))], "#6a4526", 4)
+        for sx in (-1, 1):
+            ow.fill(ell(sx * 20, -8, 24, 25), "#fff0cf")
+        for sx in (-1, 1):
+            e = ow.group(pivot=(sx * 19, -8), s=B(lambda f: (100, 100 - 92 * during(f, gone_ + 11, gone_ + 19, 3)), 2, comes, home_))
+            e.paint(ell(sx * 19, -8, 17, 18), ("#3a1c0c", 100, 5), rad((sx * 19 - 4, -14), 24, "#ffe88a", "#ffb81f", "#f08a10"))
+            q = e.group(d=B(lambda f: (side(f), -5.5 * smooth((f - comes - 8) / 6)), 2, comes, home_))
+            q.fill(ell(sx * 19, -8, 8, 9.5), "#1a0b05")
+            q.fill(ell(sx * 19 - 3, -12, 3.4), "#ffffff")
+            # The look.
+            brow = ow.group(pivot=(sx * 20, -26), d=B(lambda f: (0, 9 * smooth((f - scolds + 3) / 5) * (1 - smooth((f - gone_ - 8) / 8))), 2, comes, home_), r=B(lambda f, sx=sx: sx * (-24 * smooth((f - scolds + 3) / 5) * (1 - smooth((f - gone_ - 8) / 8)) + 6), 2, comes, home_))
+            brow.stroke(poly((sx * 4, -28), (sx * 41, -28), closed=False), "#3a1c0c", 10)
+        ow.paint(poly((-8, 4), (8, 4), (0, 19), r=2.5), ("#7a3a08", 100, 6), "#f07f1c")
+        for sx in (-1, 1):
+            ow.paint([ell(sx * 17 + 7 * k, 56, 5, 7) for k in (-1, 0, 1)], ("#7a3a08", 100, 6), "#ffa81f")
+
+        def bird(name, i, hidden, out, turn, colour, k):
+            """The i-th of them, from behind the leaves at `hidden` to `out`."""
+            a = calls[i]
+            b = gone_ + (0, 1, 2, 3, 1)[i]
+            way = keyed((a - 7, 0, "out"), (a + 3, 1.05), (a + 10, 0.97), (a + 17, 1), (scolds + 1, 1), (scolds + 5, 1.06), (b, 1.02, "in"), (b + 8, 0))
+            sing = (lambda f: during(f, max(a + 10, 34 + 3 * i), scolds + 1, 6) * (0.5 - 0.5 * math.cos(TAU * (f - 34 - 3 * i) / 13)))
+            l = t.layer(name, tree, pivot=(0, 0), ip=a - 7, op=b + 9, d=B(lambda f: (lerp(hidden[0], out[0], way(f)), lerp(hidden[1], out[1], way(f)) - 5 * sing(f)), 2, a - 7, b + 9),
+                        r=B(lambda f: turn * (0.6 + 0.4 * way(f)) + 7 * math.sin(TAU * (f - 34) / 26 + i) * during(f, a + 8, scolds + 2, 8), 3, a - 7, b + 9),
+                        s=B(lambda f: (100 * (1 - 0.06 * sing(f)), 100 * (1 + 0.09 * sing(f))), 3, a - 7, b + 9))
+            to = math.atan2(330 - out[1], 258 - out[0]) - math.radians(turn)
+            eyes = keyed2((a - 7, (0, 0)), (a + 6, ((-3, 3, 3, -3, -3)[i], 0)), (a + 12, ((-3, 3, 3, -3, -3)[i], 0)), (a + 16, (0, 0)), (scolds - 2, (0, 0)), (scolds + 4, (3.6 * math.cos(to), 3.8 * math.sin(to))), (b + 9, (3.6 * math.cos(to), 3.8 * math.sin(to))))
+            chick(l, colour, k, sing, B(eyes, 2, a - 7, b + 9), B(lambda f: (100, 100 - 92 * during(f, a + 24, a + 31, 3)), 2, a - 7, b + 9))
+        bird("bird 1", 0, (204, 122), (146, 53), -26, "#ffcf2e", 1.08)
+        bird("bird 2", 1, (312, 118), (367, 46), 24, "#ff5260", 1.08)
+        bird("bird 3", 2, (124, 176), (55, 140), -44, "#3fa6ff", 1.02)
+        bird("bird 5", 4, (396, 176), (461, 134), 44, "#ff9d2e", 1.02)
 
     for i, (name, *q) in enumerate((("leaves top", 258, 106, 104, 80, -18, 12, burst_ + 8, 10), ("leaves l", 172, 150, 94, 78, 22, 21, burst_ + 5, 2), ("leaves r", 344, 146, 96, 80, 14, 25, burst_ + 11, 16), ("leaves m", 256, 182, 96, 74, 72, 31, burst_ + 15, 9))):
+        if t.plays and name == "leaves m":
+            bird("bird 4", 3, (258, 176), (258, 82), 0, "#ff9ad0", 1.16)
         heap(name, *q, dl=0.012 * i - 0.018)
 
     nut, hat = enamel("#e8a03e"), enamel("#8a5228")
@@ -604,6 +720,8 @@ def oak(t):
         size = come(t, (0, 0), (b, 0, "out"), (b + 9, 122), (b + 18, 92), (b + 27, 100), (END, 100))
         swings = add(come(t, (0, 0), (b, -16, "out"), (b + 11, 13), (b + 22, -8), (b + 34, 4), (b + 46, 0), (END, 0)), t.live(sway(5, 1, -0.15 - 0.04 * i)))
         at = deep(s, z).at
+        if t.plays:
+            swings = add(swings, act(t, (0, 0), (calls[0], 0), (calls[1] + i, 5), (calls[2] + i, -6), (calls[3] + i, 6), (calls[4] + i, -4), (gone_ - 14, 0), (gone_ + 2, 0), (gone_ + 11 + i, 15), (gone_ + 23 + i, -10), (gone_ + 36 + i, 5), (gone_ + 50 + i, 0), (END, 0)))
         fr = [b, *range(b + 1, b + 48, 3), *range(b + 50, END, 8), END] if t.enters else slow
         l = t.layer("acorn", tree, pivot=(x, y - 26), ip=b if t.enters else 0, d=B(lambda f, at=at, x=x, y=y: tuple(p - q for p, q in zip(at(f, x, y), (x, y))), fr),
                     s=B(lambda f, size=size: (size(f),) * 2, fr), r=B(swings, fr))
@@ -620,9 +738,40 @@ def oak(t):
             l.stroke(q, "#d8649a", 6)
             l.fill(q, ("#ffd3e4", "#ffffff")[i % 2])
         spark(t, 154, 112, 128, 38, parent=tree, dur=40)
+    elif t.plays:
+        for i, (x, y, to) in enumerate(((120, 190, (84, 330)), (392, 190, (428, 336)))):
+            t0 = gone_ + 6 + 4 * i
+            l = t.layer("leaf", pivot=(0, 0), ip=t0, op=t0 + 46, r=B(lambda f, i=i: 60 * i + 130 * math.sin(0.09 * f + i), 4, t0, t0 + 46),
+                        d=B(lambda f, x=x, y=y, to=to, t0=t0, i=i: (lerp(x, to[0], (f - t0) / 46) + 13 * math.sin(0.13 * (f - t0) + i), lerp(y, to[1], ((f - t0) / 46) ** 1.2)), 3, t0, t0 + 46),
+                        s=B(lambda f, t0=t0: (100 * smooth((f - t0) / 5) * (1 - smooth((f - t0 - 36) / 10)),) * 2, 3, t0, t0 + 46))
+            l.stroke(leaf(0, 12, 0, 26, 16), SUMMER[0], 7)
+            l.fill(leaf(0, 12, 0, 26, 16), SUMMER[3 - i])
     else:
         spark(t, 150, 112, 20, 36, parent=tree, dur=44)
         spark(t, 340, 100, 92, 36, parent=tree, dur=44)
+
+
+class Track:
+    """A way through points that something long follows, bent as the way is. `at(s, y)`: the point s pixels along it and
+    y to its right (below it, for one that goes to the right)."""
+
+    def __init__(self, *pts):
+        p = spline(*pts, closed=False).flat(24)
+        self.pts, self.far = p, [0.0]
+        for a, b in zip(p, p[1:]):
+            self.far.append(self.far[-1] + math.dist(a, b))
+        self.long = self.far[-1]
+
+    def on(self, s):
+        import bisect
+        i = min(max(bisect.bisect_right(self.far, s) - 1, 0), len(self.pts) - 2)
+        k = (s - self.far[i]) / (self.far[i + 1] - self.far[i])
+        return tuple(lerp(a, b, k) for a, b in zip(self.pts[i], self.pts[i + 1]))
+
+    def at(self, s, y=0.0):
+        (x0, y0), (x1, y1), (px, py) = self.on(s - 14), self.on(s + 14), self.on(s)
+        l = math.dist((x0, y0), (x1, y1)) or 1
+        return px - (y1 - y0) / l * y, py + (x1 - x0) / l * y
 
 
 # ---- the lifebuoy --------------------------------------------------------------------------------------
@@ -776,11 +925,36 @@ def buoy(t, name, parent, c, R, r, pitch=None, dark="#7a0f1c"):
     return layers
 
 
-@trophy("rescuer", fit=(1.0, (256, 480)), acts=True)
+def dolphin(g, skin):
+    """It swims to the right with its nose at (0, 0) and its tail at (-262, 0), laid on the way it goes."""
+    m = enamel("#86a8dc")
+    fluke = spline((-222, -9), (-250, -20), (-284, -46, 0), (-274, -12), (-270, 4), (-280, 30, 0), (-248, 17), (-222, 7))
+    fin = spline((-96, -30), (-118, -58), (-152, -74, 0), (-146, -50), (-146, -26))
+    far_ = spline((-86, 22), (-104, 44), (-132, 58, 0), (-124, 36), (-116, 20))
+    whole = spline((2, 4), (-14, -5), (-34, -9), (-47, -26), (-84, -40), (-134, -39), (-190, -22), (-232, -8), (-232, 7), (-190, 17), (-134, 31), (-78, 33), (-36, 20), (-10, 13))
+    g.stroke(skin([fluke, fin, far_, whole]), m.dark, 15)
+    g.fill(skin(far_), m.fill[2])
+    g.fill(skin(fluke), skin.lin((-240, -40), (-240, 30), *m.fill))
+    g.fill(skin(fin), skin.lin((-150, -70), (-110, -30), *m.fill))
+    g.paint(skin(whole), skin.lin((-110, -40), (-110, 34), m.hi, m.fill[0], m.fill[1], m.fill[2]))
+    g.fill(skin(spline((0, 6), (-34, 8), (-84, 12), (-140, 12), (-200, 5), (-228, 4), (-190, 15), (-134, 29), (-78, 31), (-36, 18), (-10, 11))), "#f4f8ff")
+    g.stroke(skin(spline((-60, -29), (-92, -35), (-134, -33), (-176, -22), closed=False)), "#ffffff", 5, o=85)
+    near = spline((-82, 14), (-90, 40), (-120, 62, 0), (-122, 38), (-112, 14))
+    g.paint(skin(near), (m.dark, 100, 9), skin.lin((-90, 14), (-116, 58), m.fill[0], m.fill[2]))
+    # Its smile, and an eye that looks where it goes.
+    g.stroke(skin(spline((-4, 5), (-32, 8), (-52, 0), closed=False)), m.dark, 5)
+    g.fill(skin(ell(-68, -9, 10.5, 12)), "#1d1b3a")
+    g.fill(skin(ell(-65, -13, 4.4)), "#ffffff")
+    g.fill(skin(ell(-76, 7, 8, 5)), "#ff9db4", o=75)
+
+
+@trophy("rescuer", fit=(1.0, (256, 480)), acts=True, plays=True)
 def lifebuoy(t):
     """Man overboard: the ring is thrown from far away, wobbling and rolling, plunges into the sea on its edge and
-    comes up streaming; then it rides on the swell."""
+    comes up streaming; then it rides on the swell. Play: it turns to one side, and a dolphin leaps through it."""
+    thrift(t, 1.6, rough=(24, 90))
     hit = 38
+    leaves, falls = 21, 66           # the play: its nose comes out of the water behind the ring, and goes in before it
     c, R, r = (256, 234), 124, 43
     # Thrown like a quoit: it leans over, the lean goes round once, and it rolls about its own middle.
     tilt = add(come(t, (0, 60), (10, 60), (hit - 6, 40), (hit + 6, -24), (hit + 20, 17), (hit + 34, -8), (hit + 46, 3), (hit + 58, 0), (END, 0)), t.live(sway(22, 1, -0.02), (84, 172)))
@@ -792,8 +966,12 @@ def lifebuoy(t):
     # It comes nearer at an even pace, so it grows faster and faster.
     size = (lambda f: smooth((f - 6) / 5) / (1 + 8 * (1 - clamp((f - 6) / (hit - 7))) ** 1.6)) if t.enters else (lambda f: 1.0)
     roll = add(come(t, (0, 0), (hit, 0), (hit + 12, 8), (hit + 30, -7), (hit + 48, 4), (hit + 64, -2), (hit + 80, 0), (END, 0)), t.live(sway(3.2, 1, 0.3), (84, 172)))
-    fine = Glide([6, 12, 17, 21, 25, *range(28, hit + 34, 3), *range(hit + 37, 100, 7), *range(105, END, 11)], None, hit + 24) if t.enters else 9
-    step = [6, *range(8, hit + 50, 2), *range(hit + 52, 130, 4), *range(134, END, 9), END] if t.enters else 9
+    fine = Glide([6, 12, 17, 21, 25, *range(28, hit + 34, 3), *range(hit + 37, 100, 7), *range(105, END, 11)], None, hit + 24) if t.enters else every(t, 9, 6)
+    step = [6, *range(8, hit + 50, 2), *range(hit + 52, 130, 4), *range(134, END, 9), END] if t.enters else every(t, 9, 2)
+    if t.plays:
+        tilt = add(tilt, act(t, (0, 0), (24, -56), (falls, -62), (falls + 22, -20), (falls + 40, 16), (falls + 62, -5), (falls + 84, 0), (END, 0)))
+        y = add(y, act(t, (0, 0), (leaves - 6, 8), (leaves + 12, -12), (falls - 8, 4), (falls + 6, 15), (falls + 20, -14), (falls + 36, 8), (falls + 52, -4), (falls + 68, 0), (END, 0)))
+        roll = add(roll, act(t, (0, 0), (leaves - 4, -4), (falls - 16, 3), (falls + 8, 12), (falls + 24, -8), (falls + 40, 5), (falls + 56, -2), (falls + 72, 0), (END, 0)))
     well = come(t, (0, 0.0, "out"), (16, 1.04), (24, 0.985), (32, 1), (END, 1))
     ring_ = t.null("ring", pivot=c, d=B(lambda f: (x(f), y(f)), step), r=B(roll, step), s=B(lambda f: (100 * size(f),) * 2, step))
     torus = Torus(c, R, r, tilt, axis, wheel, fine)
@@ -807,11 +985,20 @@ def lifebuoy(t):
             q = f - hit
             v += 34 * smooth(q / 4) * math.exp(-0.075 * q) * math.exp(-(far / 100) ** 2)          # pressed down under the ring
             v -= 26 * smooth((q - 2) / 7) * math.exp(-0.03 * q) * (1 - smooth((q - 64) / 30)) * math.exp(-((far - 30 - 3.6 * q) / 46) ** 2)     # and a ring of waves
+        if t.plays:
+            # It heaves before the leap, and is thrown up where the dolphin leaves it and comes back.
+            v -= 24 * smooth(f / 14) * (1 - smooth((f - leaves) / 9)) * math.exp(-((u - lerp(190, out_x, smooth(f / 18))) / 40) ** 2)
+            for u0, f0, k_ in ((out_x, leaves, 0.7), (in_x, falls, 1.0)):
+                q = f - f0
+                if q > 0:
+                    v += k_ * 22 * smooth(q / 5) * math.exp(-0.09 * q) * math.exp(-((u - u0) / 44) ** 2)
+                    v -= k_ * 20 * smooth((q - 3) / 7) * math.exp(-0.034 * q) * (1 - smooth((q - 50) / 30)) * math.exp(-((abs(u - u0) - 20 - 3.2 * q) / 40) ** 2)
         return base + v
+    out_x, in_x = 116, 398
 
     def water(name, base, amp, n, ph, way, colours, dark, deep_, x0, x1):
         l = t.layer(name, pivot=(256, 480), s=B(lambda f: (100 * (0.25 + 0.75 * well(f)) if well(f) > 0.01 else 0, 100 * well(f)), [*range(0, 34, 3), END]) if t.enters else (100, 100))
-        beats = [0, 20, hit - 1, *range(hit + 1, hit + 37, 4), *range(hit + 42, 130, 8), *range(136, END, 10), END] if t.enters else 9
+        beats = [0, 20, hit - 1, *range(hit + 1, hit + 37, 4), *range(hit + 42, 130, 8), *range(136, END, 10), END] if t.enters else every(t, 9)
 
         def crest(f, dx=0.0, dy=0.0, a=0, b=10):
             return spline(*[(q, surface(f, q, base, amp, n, ph, way) + dy) for q in (lerp(x0 + dx, x1 - dx, i / 10) for i in range(a, b + 1))], closed=False)
@@ -860,7 +1047,29 @@ def lifebuoy(t):
         crown("crown back", 104, 408, 384, 5, 104, 3, 150)
         for q in (-1, 1):
             burst(t, None, (256 + q * 128, 372), 5, hit, bead, power=205, up=0.62, spread_=40, dur=42, fall=1.0, seed=11 + q, stagger=0.7, turn=0, lead=-90 + q * 9)
+    if t.plays:
+        # Out of the water on the left behind the ring, through it, and into the water on the right before it. It is drawn
+        # twice: whole behind the ring, and from the middle of the hole on before it.
+        way = Track((out_x - 14, 760), (out_x - 10, 560), (out_x, 410), (162, 272), (252, 218), (350, 270), (in_x, 410), (in_x + 10, 560), (in_x + 14, 760))
+        s_out, s_in = (min(range(round(way.long)), key=lambda s, u=u: math.dist(way.on(s), (u, 410))) for u in (out_x, in_x))
+        over = falls + 23
+        nose = keyed((leaves - 6, s_out - 70, "lin"), (leaves, s_out, "lin"), (falls, s_in, "lin"), (over, s_in + 290))
 
+        def swims(name, x0, a, b):
+            """What of it is to the right of x0. The body goes with its middle; only its bend is written as a shape."""
+            def lies(f):
+                s = nose(clamp(f, a, b)) - 120
+                (x, y), (x1, y1), (x2, y2) = way.on(s), way.on(s - 60), way.on(s + 60)
+                return x, y, math.degrees(math.atan2(y2 - y1, x2 - x1))
+
+            def bent(f, x, y):
+                f = clamp(f, a, b)
+                (px, py), (x0, y0, r) = way.at(nose(f) + x, y), lies(f)
+                return (px - x0) * cos(r) + (py - y0) * sin(r), (py - y0) * cos(r) - (px - x0) * sin(r)
+            l = t.layer(name, pivot=(0, 0), ip=a, op=b).clip(poly((max(x0, 10), -60), (505, -60), (505, 398), (458, 408), (452, 440), (max(x0, 60), 440), (max(x0, 54), 408), (max(x0, 10), 398)))
+            dolphin(l.group(d=B(lambda f: lies(f)[:2], 2, a, b), r=B(lambda f: lies(f)[2], 2, a, b)), Skin(bent, [*range(a, b, 6), b]))
+        swims("dolphin", -40, leaves - 4, falls + 6)
+        burst(t, None, (out_x, 392), 4, leaves + 1, bead, power=120, up=0.6, spread_=70, dur=34, fall=1.1, seed=5, stagger=0.7, turn=0)
     # The ring. Its skin is painted on the tube, so the bands bow round it as it turns; the light stands still.
     dark = "#7a0f1c"
     b = t.layer("buoy", ring_, ip=6 if t.enters else 0)
@@ -895,6 +1104,9 @@ def lifebuoy(t):
     b.stroke(torus.along(28, 100, 0.40 * r, 0.54 * r, False), "#ffd0c8", 0.10 * r, o=45)
     if t.enters:
         crown("crown", 118, 394, 414, 4, 74, 8, 130)
+    if t.plays:
+        swims("dolphin before", 258, leaves + 12, over)
+        burst(t, None, (in_x - 4, 404), 6, falls + 1, bead, power=150, up=0.6, spread_=84, dur=38, fall=1.1, seed=9, stagger=0.8, turn=0, lead=-94)
 
     front, sea_, crest = water("water", 398, 12, 2, 0.0, 1, ("#8fe4ff", "#37a7f0", "#1c70d2", "#1450a4"), "#0f4796", 66, 38, 474)
     # What is under the water shows through it.
@@ -913,23 +1125,27 @@ def lifebuoy(t):
         for i, (u, t0) in enumerate(((168, hit + 26), (346, hit + 29), (214, hit + 34), (300, hit + 38))):
             mote(t, [(u, 330 + 14 * (i % 2)), (u + 1, 352), (u, 392)], t0, t0 + 20, shape=lambda g, i=i: bead(g, i))
         spark(t, 152, 140, 122, 42, parent=ring_, dur=44)
-    else:
+    elif not t.plays:
         spark(t, 152, 140, 26, 40, parent=ring_, dur=44)
         spark(t, 372, 196, 112, 34, parent=ring_, dur=44)
 
 
 # ---- the last seed ---------------------------------------------------------------------------------------
 
-@trophy("last_seed", fit=(1.02, (256, 496)), acts=True)
+@trophy("last_seed", fit=(1.02, (256, 496)), acts=True, plays=True)
 def cloche(t):
     """The last seed there is: it floats down all alight, a glass is put over it, and under the glass it comes up, opens
-    in a flood of light and folds its petals round itself again."""
+    in a flood of light and folds its petals round itself again. Play: it stretches, sets its head against the glass and
+    lifts one side of it, light pours out through the gap, and the glass sits down on it again."""
+    thrift(t, 1.5, rough=(10, 130))
+    tries, heaves, holds, shuts = 32, 48, 88, 99         # the play: a push that fails, one that does not, no strength left, the knock
     lies, land, up, open_, close = 25, 41, 46, 62, 88
     yaw = add(come(t, (0, -190, "go"), (38, 8), (58, 0), (END, 0)), t.live(sway(16)))
-    s = Turned(yaw, step=grid(t, yaw, 40))
+    s = Turned(yaw, step=every(t, grid(t, yaw, 40), 6))
     far = sin(PITCH)
-    size = come(t, (0, 0.0, "out"), (13, 1.05), (21, 0.985), (29, 1), (END, 1))
+    size = add(come(t, (0, 0.0, "out"), (13, 1.05), (21, 0.985), (29, 1), (END, 1)), act(t, (0, 0), (8, 0), (heaves, -0.05), (holds + 4, -0.05), (shuts + 24, 0), (END, 0)))
     press = come(t, (0, 0), (9, -0.05), (15, 0.05), (23, -0.015), (land, 0, "out"), (land + 4, 0.05), (land + 11, -0.02), (land + 19, 0), (END, 0))
+    press = add(press, act(t, (0, 0), (shuts - 2, 0, "out"), (shuts + 3, 0.04), (shuts + 10, -0.015), (shuts + 20, 0), (END, 0)))
     shadow_of(t, 488, 172, height=lambda f: -150 * (1 - size(f)))
     root = pose(t, "root", None, (256, 494), k=size, squash=press)
 
@@ -948,7 +1164,12 @@ def cloche(t):
     ks = come(t, (0, 0.0), (22, 0.0, "lin"), (25, 0.24, "in"), (land, 1), (END, 1))
     drop = come(t, (0, -250), (22, -250, "lin"), (25, -246, "in"), (land, 0, "out"), (land + 5, -9, "in"), (land + 11, 0, "out"), (land + 15, -2.5, "in"), (land + 19, 0), (END, 0))
     rock = come(t, (0, -16), (24, -16), (land, 2.4, "out"), (land + 5, 3.2), (land + 11, -1.4), (land + 17, 0.9), (land + 24, 0), (END, 0))
-    glass = pose(t, "glass", root, (256, 424), d=lambda f: (0, drop(f)), r=rock, k=ks)
+    hinge = root
+    if t.plays:
+        # It stands on its left edge: the right one goes up.
+        tip = act(t, (0, 0), (tries - 3, 0, "out"), (tries + 4, -4.5, "in"), (tries + 10, 0), (heaves - 1, 0, "io"), (heaves + 16, -15.5), (heaves + 26, -13), (heaves + 34, -14.5), (holds, -13, "in"), (shuts, 0, "out"), (shuts + 6, -3.4, "in"), (shuts + 12, 0, "out"), (shuts + 16, -0.9, "in"), (shuts + 20, 0), (END, 0))
+        hinge = t.null("hinge", root, pivot=(112, 424), r=B(lambda f: tip(f) + 0.5 * math.sin(f * 0.7) * during(f, heaves + 12, holds + 2, 6), 1))
+    glass = pose(t, "glass", hinge, (256, 424), d=lambda f: (0, drop(f)), r=rock, k=ks)
     there = 22 if t.enters else 0
     dome = join(Path([(116, 410, 116, 410, 116, 300)], False), Path([(116, 196, 116, 250, 116, 104), (256, 70, 184, 70, 328, 70), (396, 196, 396, 104, 396, 250), (396, 410, 396, 300, 396, 410)], False),
                 arc(256, 410, 140, 27, 0, 180, 6))
@@ -958,14 +1179,19 @@ def cloche(t):
     back.stroke(arc(256, 414, 143, 28, 180, 360, 6), lin((112, 0), (400, 0), *[mix(c, GOLD.lo, 0.4) for c in GOLD.fill[:6]]), 6)
 
     # ---- how the plant stands ----
-    frames = [0, up, up + 2, *range(up + 4, 72, 4), 77, 82, *range(87, 107, 4), 111, 118, 126, 136, 150, 164, END] if t.enters else 9
+    frames = [0, up, up + 2, *range(up + 4, 72, 4), 77, 82, *range(87, 107, 4), 111, 118, 126, 136, 150, 164, END] if t.enters else every(t, 9, 4)
     grown = come(t, (0, 0.0), (up, 0.0, "out"), (up + 16, 1.02), (up + 26, 0.97), (open_ + 14, 1.12), (close + 2, 1.10), (close + 14, 0.97), (close + 26, 1.01), (close + 36, 1), (END, 1))
     lean_ = add(come(t, (0, 0), (up, 0), (up + 9, 9), (up + 20, -7), (open_ + 14, 3), (close, 2), (close + 13, -5), (close + 25, 2.5), (close + 38, 0), (END, 0)), t.live(sway(7, 1, -0.05)))
     bloom = come(t, (0, 0.24), (open_ - 4, 0.24, "in"), (open_ + 6, 1.10, "out"), (open_ + 14, 0.95), (open_ + 21, 1), (close - 3, 1.03), (close + 11, -0.07), (close + 20, 0.03), (close + 29, 0), (END, 0))
     petals = come(t, (0, 0.0), (open_ - 5, 0.0, "out"), (open_ + 6, 1.04), (open_ + 15, 1), (END, 1))
     nod = come(t, (0, 0), (up + 4, 0), (open_ + 8, 64), (close - 3, 61), (close + 13, -5), (close + 25, 2), (close + 35, 0), (END, 0))
+    if t.plays:
+        grown = add(grown, act(t, (0, 0), (9, -0.10, "io"), (tries, 0.40, "out"), (tries + 4, 0.47), (tries + 12, 0.2), (heaves, 0.42), (heaves + 16, 0.62), (heaves + 26, 0.55), (heaves + 34, 0.60), (holds, 0.53, "in"), (shuts, 0.16, "out"), (shuts + 6, -0.12), (shuts + 16, 0.06), (shuts + 27, -0.02), (shuts + 38, 0), (END, 0)))
+        lean_ = add(lean_, act(t, (0, 0), (9, -7), (tries, 6), (tries + 12, 1), (heaves, 2), (heaves + 16, -3), (heaves + 26, -5), (heaves + 34, 0), (holds, 1, "in"), (shuts, 3, "out"), (shuts + 8, -10), (shuts + 20, 7), (shuts + 33, -3), (shuts + 46, 0), (END, 0)))
+        bloom = act(t, (0, 0), (heaves + 4, 0), (heaves + 18, 0.16), (holds - 2, 0.17), (shuts + 4, -0.06), (shuts + 16, 0.03), (shuts + 28, 0), (END, 0))
     roll = lambda f: 0.75 * lean_(f) + t.live(sway(2, 1, -0.17))(f)
-    blaze = add(come(t, (0, 0.6), (lies, 0.6), (up, 1.0), (open_ - 2, 0.8, "out"), (open_ + 7, 1.6), (open_ + 18, 1.35), (close, 1.2), (close + 18, 0.6), (END, 0.6)), t.live(sway(0.1, 1, 0.3)))
+    blaze = add(come(t, (0, 0.6), (lies, 0.6), (up, 1.0), (open_ - 2, 0.8, "out"), (open_ + 7, 1.6), (open_ + 18, 1.35), (close, 1.2), (close + 18, 0.6), (END, 0.6)), t.live(sway(0.1, 1, 0.3)),
+                act(t, (0, 0), (12, 0.12), (tries, 0.2), (heaves, 0.3), (heaves + 14, 1.0), (holds, 0.95), (shuts + 14, 0), (END, 0)))
 
     def head(f):
         """Where the petals grow from."""
@@ -1014,7 +1240,7 @@ def cloche(t):
         def foot(f, k=k):
             x, y = head(f)
             return 256 + (x - 256) * k + 3, lerp(390, y, k)
-        skin = in_air(yaw, foot, side, l, a, lean, [0, up, up + 3, *range(up + 7, 72, 5), 79, 88, 97, 106, 116, 128, 144, 162, END] if t.enters else 9, leafy, lambda f, late_=late_: shut(max(0.0, f - late_)), t.live(sway(2.4, 1, ph)), t.live(sway(5, 1, ph - 0.14)), far)
+        skin = in_air(yaw, foot, side, l, a, lean, [0, up, up + 3, *range(up + 7, 72, 5), 79, 88, 97, 106, 116, 128, 144, 162, END] if t.enters else every(t, 9, 5), leafy, lambda f, late_=late_: shut(max(0.0, f - late_)), t.live(sway(2.4, 1, ph)), t.live(sway(5, 1, ph - 0.14)), far)
         blade(plant, skin, l, w, LEAF, curl=side * 0.12, light=60 - a)
 
     # ---- the flower ----
@@ -1075,9 +1301,9 @@ def cloche(t):
             return f >= first and inside(f) == within
         if not any(shown(f) for f in range(END + 1)):
             return
-        o = B(lambda f: 100 if shown(f) else 0, 1) if t.enters else 100
+        o = B(lambda f: 100 if shown(f) else 0, 1) if t.enters or t.plays else 100
         h = g.group(o=o)
-        step = [first, *range(first + 3, 71, 3), 73, 79, 86, *range(89, 103, 4), 108, 116, 126, 140, 158, END] if t.enters else 9
+        step = [first, *range(first + 3, 71, 3), 73, 79, 86, *range(89, 103, 4), 108, 116, 126, 140, 158, END] if t.enters else every(t, 9, 5)
         at = lambda fn: B(frozen(fn, shown), step)
         colours = ("#e87408", "#ffb021", "#ffdc62", "#fff4bc") if within else ("#e26a08", "#ff9f1a", "#ffcf45", "#fff0a6") if row is outer else ("#e67408", "#ffa91f", "#ffd955", "#fff5ba")
         h.paint(Morph(frozen(outline, shown), step), ("#a34d08", 100, 14), lin(at(lambda f: mid(f, 0)), at(lambda f: mid(f, 10)), *colours), ("#fff8d0", 60, 4.5))
@@ -1100,7 +1326,7 @@ def cloche(t):
         x, y = put(f, 0, 8, 0)
         k = lifted(f)
         return lerp(256 + swim(f), x, k), lerp(lerp(122, 384, fall(f)) + hop(f), y, k)
-    seed_step = [0, 4, *range(6, up, 3), *frames[1:]] if t.enters else 9
+    seed_step = [0, 4, *range(6, up, 3), *frames[1:]] if t.enters else every(t, 9, 4)
     kernel = t.layer("seed", root, pivot=(0, 0), ip=4 if t.enters else 0, d=B(seat, seed_step),
                      r=B(lambda f: lerp(-1.1 * swim(f) + (36 if t.enters else 0), roll(f) + (0.35 * yaw(f) if f > up or not t.enters else 0), lifted(f)), seed_step),
                      s=B(lambda f: tuple(100 * born(f) * lerp(0.46, 1 - 0.36 * clamp(bloom(f), 0, 1) * petals(f), lifted(f)) * v for v in (1, 1 - 0.42 * sin(max(nod(f), 0)))), seed_step))
@@ -1138,6 +1364,16 @@ def cloche(t):
     if t.enters:
         for i, (x, y, dx, h, t0) in enumerate(((196, 214, -26, 70, 66), (318, 226, 28, 84, 68), (256, 190, 8, 70, 71), (224, 250, -44, 60, 75), (300, 180, 12, 44, 78), (178, 262, -14, 96, 82), (338, 268, 10, 90, 86))):
             mote(t, [(x, y), (x + dx, y - 0.55 * h), (x + 0.6 * dx, y - h)], t0, t0 + 46, 4.5 + 1.4 * (i % 3), ("#fff3a0", "#ffffff", "#ffe27a")[i % 3], parent=root)
+    elif t.plays:
+        # Out through the gap.
+        l = t.layer("gap", root, pivot=(392, 414), o=B(lambda f: 100 * smooth(-tip(f) / 13), 3), s=B(lambda f: (100 + 30 * smooth(-tip(f) / 14), 62), 6))
+        glow(l, (392, 414), 128, "#ffe066", 0.95)
+
+        def grain(g, i):
+            r = 8 + 2 * (i % 3)
+            glow(g, (0, 0), r * 2.8, "#ffe066", 0.7)
+            g.fill(ell(0, 0, r), ("#fff3a0", "#ffffff", "#ffe27a")[i % 3])
+        burst(t, root, (372, 412), 6, heaves + 11, grain, power=122, up=0.6, spread_=80, dur=50, fall=-0.6, seed=6, stagger=4.4, turn=0, lead=-28)
     else:
         for x, y, dx, h, t0, r in ((172, 330, 14, 92, 8, 4.5), (344, 318, -12, 104, 64, 5.5), (190, 240, 12, 84, 118, 4)):
             mote(t, [(x, y), (x + dx, y - 0.5 * h), (x, y - h)], t0, t0 + 58, r, "#fff3a0", parent=root)
@@ -1172,6 +1408,6 @@ def cloche(t):
         spark(t, 122, 430, land, 42, dur=34, parent=root)
         spark(t, 390, 428, land + 3, 38, dur=34, parent=root)
         spark(t, 152, 150, 122, 38, dur=44, parent=root)
-    else:
+    elif not t.plays:
         spark(t, 152, 150, 20, 38, dur=44, parent=root)
         spark(t, 264, 44, 108, 32, dur=44, parent=root)
