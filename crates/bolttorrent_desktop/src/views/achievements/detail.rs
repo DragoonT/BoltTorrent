@@ -28,6 +28,8 @@ use crate::{
 /// A step's trophy in the panel, and the air round it.
 const STEP_TROPHY: f32 = 52.;
 const STEP_PAD: f32 = 3.;
+/// The empty edge of the big trophy's square: what is round it comes nearer by that.
+const EDGE: f32 = 12.;
 /// The pace is that of so many last days.
 const LATELY: u64 = 30;
 
@@ -235,7 +237,7 @@ pub fn panel(
     let trophy = div()
         .id("ach-trophy")
         .debug_selector(|| format!("ach-picked-{}", s.award.rule().key))
-        .my(px(-12.))
+        .mb(px(-EDGE))
         .flex_shrink_0()
         .rounded(theme::r(if classic { 6. } else { 14. }))
         .child(stage.read(cx).slots.slot(Place::Panel, s.award, dress(s, of.ahead), of.room.trophy))
@@ -291,7 +293,10 @@ pub fn panel(
                 .col()
                 .items_center()
                 .gap(px(12.))
-                .p(px(PANEL_PAD))
+                .px(px(PANEL_PAD))
+                .pb(px(PANEL_PAD))
+                // Not a margin above the trophy: the scroll would count it as something to scroll to.
+                .pt(px(PANEL_PAD - EDGE))
                 // Picking another award is quick and frequent: the panel's words only fade in. The
                 // trophies change at once: a big picture that dims and comes back is a blink.
                 .child(trophy)
