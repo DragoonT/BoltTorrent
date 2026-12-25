@@ -263,7 +263,7 @@ pub fn speed_figure(up: bool, model: &Entity<AppModel>, cx: &App) -> Vec<Line> {
 }
 
 /// The queue: what it does now, and once it is done.
-fn queue(model: &Entity<AppModel>, cx: &App) -> Vec<Line> {
+pub fn queue(model: &Entity<AppModel>, cx: &App) -> Vec<Line> {
     let after = model.read(cx).app.as_ref().map_or(AfterDone::Nothing, |a| a.after_done);
     let then = [
         (AfterDone::Nothing, "r-after-nothing", L("Do nothing", "Ничего не делать")),
@@ -547,6 +547,21 @@ pub fn log_line(text: String, hash: Option<String>, model: &Entity<AppModel>) ->
             })
             .into(),
         );
+    }
+    out
+}
+
+/// A toast: its words, and away with it unless it holds the only way to cancel something.
+pub fn toast(text: String, id: u64, closes: bool, model: &Entity<AppModel>) -> Vec<Line> {
+    let none = text.trim().is_empty();
+    // Said with another toast it would push this one away.
+    let copied = act("r-copy", glyph::COPY, L("Copy", "Скопировать"), move |_, cx| {
+        cx.write_to_clipboard(ClipboardItem::new_string(text.clone()))
+    })
+    .off(none);
+    let mut out: Vec<Line> = vec![copied.into()];
+    if closes {
+        out.push(on("r-dismiss", glyph::CANCEL, L("Hide", "Скрыть"), model, move |m, cx| m.dismiss(id, cx)).into());
     }
     out
 }

@@ -450,6 +450,7 @@ impl SideView {
             )
             .child(
                 card(L("Upload speed", "Скорость отдачи"), Some("gauge"), None, p)
+                    .right_menu(right::of(&self.model, right::speeds))
                     .child(speed_seg)
                     .child(note(explain, p)),
             )
@@ -627,6 +628,7 @@ impl SideView {
         let (hover, press) = (p.text, p.raise_2);
         div()
             .named("side-rules")
+            .right_menu(right::of(&self.model, right::queue))
             .flex_shrink_0()
             .px(px(14.))
             .py(px(6.))

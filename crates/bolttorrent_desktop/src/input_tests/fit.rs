@@ -247,7 +247,7 @@ impl Glass {
             });
             self.w.settle();
         }
-        self.w.cx.update(|window, cx| popup::close(window, cx));
+        self.w.cx.update(popup::close);
         // Out of its box, off a slider, out of the panel.
         for _ in 0..3 {
             if self.w.drawn("speed-menu") {

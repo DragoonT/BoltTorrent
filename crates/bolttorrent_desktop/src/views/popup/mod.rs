@@ -603,7 +603,7 @@ impl Host {
 
     /// The list of the line the keys are on, with its first line in light; false for a line that
     /// opens none.
-    fn into_list(&mut self, cx: &mut Context<Self>) -> bool {
+    fn enter_list(&mut self, cx: &mut Context<Self>) -> bool {
         let Some(s) = self.live() else { return false };
         let Some(i) = s.walk.lit.filter(|_| !s.walk.within) else { return false };
         let Some(list) = list_of(&s.menu.lines, i) else { return false };
@@ -778,7 +778,7 @@ impl Host {
                     )
                 })
                 // The air after it gives way first: the longest one is not cut for a hair's breadth.
-                .child(div().flex_auto().min_w_0().truncate().child(f.label.clone()))
+                .child(div().flex_auto().min_w_0().flex().child(div().min_w_0().truncate().child(f.label.clone())))
                 .child(div().w(px(6.)).ml(px(-10.)).flex_shrink(1000.))
                 .when_some(f.keys.filter(|_| !opens), |d, k| {
                     d.child(
@@ -965,10 +965,10 @@ impl Render for Host {
                     .on_action(cx.listener(|h, _: &MenuPrev, _, cx| h.step(false, cx)))
                     .on_action(cx.listener(|h, _: &MenuNext, _, cx| h.step(true, cx)))
                     .on_action(cx.listener(|h, _: &MenuInto, _, cx| {
-                        h.into_list(cx);
+                        h.enter_list(cx);
                     }))
                     .on_action(cx.listener(|h, _: &MenuPick, window, cx| {
-                        if h.into_list(cx) {
+                        if h.enter_list(cx) {
                             return;
                         }
                         let Some(s) = h.live() else { return };
