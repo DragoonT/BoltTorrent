@@ -82,3 +82,23 @@ fn the_peers_columns_are_dragged(cx: &mut TestAppContext) {
     assert_eq!(at(&mut w, "pane-th-Addr").left(), addr.left());
     assert!(!w.read(|m| m.prefs.layout.classic.pane_widths.contains_key("peers-address")));
 }
+
+/// Beside the table there is no room for the client; the address has all that is left, not a part.
+#[gpui_kit::test]
+fn a_narrow_pane_gives_the_address_what_is_left(cx: &mut TestAppContext) {
+    let mut w = on(cx, PaneTab::Peers);
+    w.update_model(|m, cx| {
+        m.edit_layout(
+            |l| {
+                l.classic.pane = crate::layout::PaneDock::Right;
+                l.classic.pane_w = 440.;
+            },
+            cx,
+        )
+    });
+    w.frames(3);
+    assert!(!w.drawn("pane-th-Client"));
+    // After the last column only the ban button stands, with a gap before it and the pane's padding.
+    let last = at(&mut w, "pane-th-Down");
+    assert!((px(1430. - 16. - 24. - 10.) - last.right()).abs() < px(3.), "{last:?}");
+}

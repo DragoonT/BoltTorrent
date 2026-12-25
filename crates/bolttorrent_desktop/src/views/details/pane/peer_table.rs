@@ -194,19 +194,27 @@ impl DetailsView {
                 }
             }
         }
-        // A long name of a host has the room that nobody else needs, not three dots.
+        // A long name of a host has the room that nobody else needs, not three dots. Without the client
+        // the address has all that is left as it is.
         let spare = room - need(&cols);
+        let has_client = cols.iter().any(|c| c.0 == Some(PeerSort::Client));
         if let Some(c) = cols.iter_mut().find(|c| c.0 == Some(PeerSort::Addr))
             && spare > 0.
-            && self.own_width(width_key(c.0), cx).is_none()
+            && has_client
         {
-            let of = |x: &&PeerDetail| x.host.as_ref().unwrap_or(&x.addr).chars().count();
-            if let Some(x) = shown.iter().copied().max_by_key(of) {
-                let text = x.host.as_ref().unwrap_or(&x.addr);
-                let size = theme::fs(13.);
-                let asks = crate::views::tablo::text_width(window, text, size, FontWeight::NORMAL) + 4.;
-                c.2 += (asks - c.2).clamp(0., spare * 0.7);
-            }
+            let own = self.own_width(width_key(c.0), cx);
+            c.2 += own.map_or_else(
+                || {
+                    let names = shown.iter().map(|x| x.host.as_ref().unwrap_or(&x.addr));
+                    let longest = names.max_by_key(|x| x.chars().count());
+                    let size = theme::fs(13.);
+                    let asks = longest.map_or(0., |x| {
+                        crate::views::tablo::text_width(window, x, size, FontWeight::NORMAL) + 4.
+                    });
+                    (asks - c.2).clamp(0., spare * 0.7)
+                },
+                |own| (own - c.2).clamp(0., spare),
+            );
         }
         // Left of the client a column is dragged by its right edge, right of it by its left one:
         // the client gives the difference.
