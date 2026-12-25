@@ -23,7 +23,7 @@ items into the signed update file. -->
   how long they seed, and the room on the disk.
 - The log in it is short. The lines of one torrent stand together, and what happened again and again is said once: “4 times since 11:43”.
   “Show all” opens the whole log.
-- Lines that do something on a press light up softly under the pointer, and the column no longer lags when there is a long log.
+- A line that does something on a press lights up softly under the pointer instead of jumping; the others stay still.
 
 ### Your VPN
 
