@@ -3,6 +3,7 @@ rolls about its own axis, a planet whose ring is knocked out of its plane by a p
 from space import *  # noqa: F403
 from art import trophy
 from art.air import Beat, Flex, blinks, bolts, eyes, mouth_of, trail
+from art.flames import LIVELY
 
 
 def cloud(t, x, y, k, d=None, squash=None, colour="#dfe9f7", parent=None, o=100, grow=None):
@@ -24,11 +25,13 @@ def cloud(t, x, y, k, d=None, squash=None, colour="#dfe9f7", parent=None, o=100,
 ENVELOPE = ((0, 32), (84, 53), (138, 112), (145, 184), (100, 266), (38, 328))
 
 
-@trophy("up_100g", fit=(0.985, (256, 256)), acts=True)
+@trophy("up_100g", fit=(0.985, (256, 256)), acts=True, plays=True)
 def balloon(t):
     """A balloon comes floating out of the distance, the burner roars and lights it up from inside, and it hangs
-    there and slowly turns."""
+    there and slowly turns. Touched, it is off for a jump: a cloud hurries in under the basket, and the balloon bounces on it as
+    on a trampoline, three times and each time lower."""
     neck, tilt = 328, 15
+    hits = (42, 76, 101)
     # Everything on it is there six times round, so a sixth of a turn closes the loop.
     yaw = add(come(t, (0, -230, "go"), (112, 0), (END, 0)), lambda f: 60 * (f - (END if t.enters else 0)) / END)
     keys = Glide([*range(0, 60, 6), 60, 68, 78, 90, 104, 120, 136, 152, 166], yaw, 60) if t.enters else 12
@@ -42,15 +45,29 @@ def balloon(t):
     lift = come(t, (0, 176, "out"), (44, 20), (58, 24), (80, -13), (102, 6), (122, 0), (END, 0))
     side = come(t, (0, 70, "out"), (44, -14), (74, 6), (100, 0), (END, 0))
     bob, lull = t.live(sway(5, 1, 0.25)), t.live(sway(1.2))
-    root = pose(t, "float", None, (CX, 250), d=lambda f: (side(f), lift(f) + bob(f)), k=far, r=lambda f: -0.16 * side(f) + lull(f), step=3 if t.enters else swing())
+    a, b, e = hits
+    sat = (lambda f: 0.0)
+    if t.plays:
+        # It is a little farther away while it jumps, or there would be no room over it.
+        far = act(t, (0, 1), (5, 1.015), (26, 0.83), (e + 4, 0.83), (e + 42, 1), (END, 1))
+        lift = act(t, (0, 0), (6, 8), (25, -44, "in"), (a, 0, "out"), (a + 5, 21), (a + 10, 0, "out"), (a + 23, -50, "in"), (b, 0, "out"), (b + 4, 15), (b + 8, 0, "out"), (b + 17, -26, "in"),
+                   (e, 0, "out"), (e + 5, 9), (e + 17, -11), (e + 40, 2), (e + 54, 0), (END, 0))
+        side = act(t, (0, 0), (25, -6), (a, 0), (a + 22, 12), (b, 2), (b + 16, -8), (e, 0), (END, 0))
+        sat = act(t, (0, 0), (a - 1, 0, "out"), (a + 5, 0.30), (a + 13, -0.13), (a + 22, 0.05), (b - 1, 0, "out"), (b + 4, 0.22), (b + 11, -0.09), (b + 19, 0.03), (e - 1, 0, "out"), (e + 5, 0.13), (e + 14, -0.05), (e + 24, 0), (END, 0))
+        soft = act(t, (0, 0), (8, 0.03), (24, -0.02), (a - 2, -0.045, "out"), (a + 6, 0.085), (a + 16, -0.05), (a + 26, 0), (b - 2, -0.03, "out"), (b + 5, 0.06), (b + 14, -0.035), (e - 2, 0, "out"), (e + 6, 0.035), (e + 18, -0.012), (e + 32, 0), (END, 0))
+    root = pose(t, "float", None, (CX, 250), d=lambda f: (side(f), lift(f) + bob(f)), k=far, r=lambda f: -0.16 * side(f) + lull(f), squash=soft if t.plays else None, step=3 if t.enters else [*range(0, 157, 2), *range(160, END, 5)] if t.plays else swing())
     puff = [come(t, (0, 0), (a, 0, "out"), (a + 18, 1.08), (a + 30, 1), (END, 1)) for a in (4, 10)]
     cloud(t, 82, 226, 0.78, lambda f: (come(t, (0, 60), (70, 0), (END, 0))(f) + t.live(sway(9))(f), 0), grow=puff[1])
     # The basket hangs from the bag and swings after it.
     loose = trail(lambda f: side(f) * 1.2, 0.02, 0.05, 1.0, 40) if t.enters else (lambda f: 0.0)
     lag = t.live(sway(1.6, 1, -0.12))
-    hang = B(lambda f: 0.62 * loose(f) + lag(f), 3 if t.enters else swing())
+    if t.plays:
+        lag = add(lag, lambda f: ring(f, a, 7, 30, 0.05) - ring(f, b, 5, 28, 0.05))
+    hang = B(lambda f: 0.62 * loose(f) + lag(f), 3 if t.enters else LIVELY if t.plays else swing())
     behind = t.layer("basket", root, pivot=(CX, neck), r=hang)
     roar = come(t, (0, 0.6), (50, 0.6, "out"), (60, 2.1), (76, 1.9), (94, 0.9), (112, 1), (END, 1))
+    if t.plays:
+        roar = act(t, (0, 1), (6, 1), (12, 1.7), (22, 1.0), (e + 8, 1.0, "out"), (e + 18, 1.8), (e + 34, 1.5), (e + 48, 1), (END, 1))
     wicker, sack = enamel("#a9672f"), enamel("#d9a45a")
     dry = Turned(yaw, lambda f: tilt, foot=392, step=keys)
 
@@ -77,7 +94,7 @@ def balloon(t):
     dry.bowl(behind, 392, 50, BRONZE, "#5a2408", 10)
     dry.metal(behind, [(15, 368, 0), (19, 390, 0)], SILVER, up=0, down=0.2, strips=False, dark=11)
     behind.paint(dry.ring(15, 368), "#33405c", (SILVER.hi, 90, 3))
-    jet = behind.group(pivot=(CX, 370), s=B(lambda f: (100 * roar(f) ** 0.45, 100 * roar(f)), 3 if t.enters else 60))
+    jet = behind.group(pivot=(CX, 370), s=B(lambda f: (100 * roar(f) ** 0.45, 100 * roar(f)), 3 if t.enters else LIVELY if t.plays else 60))
     flame(jet, CX, 370, 30, 46, seed=0.2, line=5, halo=False, cycles=4, step=5)
     basket = [(48, 394, 0), (47, 420), (40, 456, 0)]
     dry.metal(behind, basket, wicker, up=0.2, down=0.45, strips=False)
@@ -144,7 +161,7 @@ def balloon(t):
         jewel(env.group(pivot=(CX, 260), d=B(lambda f, h=held: h(f)[:2], keys), s=B(lambda f, h=held: (round(100 * max(h(f)[2], 0.05)), 100), keys),
                         o=B(lambda f, g=gem_at: 100 if g(f)[2] > 0.2 else 0, 1)), CX, 260, 11, "#ff6539")
     # The fire seen through the cloth, light and shade.
-    env.fill(whole, rad((CX, neck), 270, (0, "#fff6b0", 0.95), (0.35, "#ffb52e", 0.62), (1, "#ff7a1e", 0)), o=B(lambda f: 12 + 5 * t.live(sway(1, 2))(f) + 72 * clamp((roar(f) - 1) / 1.1), 4 if t.enters else 9))
+    env.fill(whole, rad((CX, neck), 270, (0, "#fff6b0", 0.95), (0.35, "#ffb52e", 0.62), (1, "#ff7a1e", 0)), o=B(lambda f: 12 + 5 * t.live(sway(1, 2))(f) + 72 * clamp((roar(f) - 1) / 1.1), 4 if t.enters else LIVELY if t.plays else 9))
     env.fill(whole, lin((120, 60), (400, 300), (0, "#ffffff", 0.42), (0.35, "#ffffff", 0), (0.55, "#7a2408", 0), (1, "#5a1406", 0.6)))
     env.fill(ell(190, 112, 28, 46, 28), rad((190, 112), 46, (0, "#ffffff", 0.95), (0.5, "#ffffff", 0.5), (1, "#ffffff", 0)))
     env = t.layer("line", root)
@@ -152,9 +169,15 @@ def balloon(t):
     collar = Turned(yaw, lambda f: tilt, foot=neck, step=keys)
     collar.metal(env, [(39, neck, 0), (31, neck + 20, 0)], BRONZE, up=0.1, down=0.4, strips=False)
     env.stroke(arc(CX, neck, 39, 39 * dip, 10, 170, 4), BRONZE.hi, 3.4, o=90)
-    cloud(t, 414, 438, 1.0, lambda f: (come(t, (0, -70), (70, 0), (END, 0))(f) + t.live(sway(-8))(f), 0), grow=puff[0])
+    slide = (lambda f: (0.0, 0.0))
+    if t.plays:
+        over, under = act(t, (0, 0), (8, 12), (33, -166), (a, -158), (e + 6, -158), (e + 40, 6), (e + 54, 0), (END, 0)), act(t, (0, 0), (8, 0), (32, 30), (e + 6, 30), (e + 36, 0), (END, 0))
+        slide = (lambda f: (over(f), under(f) + 24 * max(sat(f), 0)))
+    cloud(t, 414, 438, 1.0, lambda f: (come(t, (0, -70), (70, 0), (END, 0))(f) + t.live(sway(-8))(f) + slide(f)[0], slide(f)[1]), squash=sat if t.plays else None, grow=puff[0])
     if t.enters:
         spark(t, 168, 84, 120, 40, parent=root, dur=40)
+    elif t.plays:
+        spark(t, 176, 78, 134, 38, parent=root, dur=40)
     else:
         spark(t, 176, 78, 24, 38, parent=root, dur=40)
         spark(t, 352, 214, 112, 36, parent=root, dur=40)
@@ -174,12 +197,13 @@ def rocket_flame(g, x, y, w, h, step=5):
     g.fill(Morph(lambda f: at(f, 0.32, 0.5), step), "#ffffff")
 
 
-@trophy("up_1t", acts=True)
+@trophy("up_1t", acts=True, plays=True)
 def rocket(t):
-    """The rocket flies in from far away, rolls to face us, brakes with its nose up, and hovers on its flame."""
+    """The rocket flies in from far away, rolls to face us, brakes with its nose up, and hovers on its flame. Touched,
+    it loops the loop, and the head of its pilot goes on turning when the rocket has long stopped."""
     axis = 32
     yaw = add(come(t, (0, -200, "go"), (64, 13), (92, -4), (116, 0), (END, 0)), t.live(sway(15)))
-    keys = grid(t, yaw, 64)
+    keys = grid(t, yaw, 64) if not t.plays else swing()
     s = Turned(yaw, foot=404, step=keys)
     back = t.null("sky", pivot=(256, 256), r=axis)
     # Stars: some stand there, others pass by slowly.
@@ -198,8 +222,27 @@ def rocket(t):
     nose = add(come(t, (0, 10), (34, 6), (62, -13), (88, 6), (112, -2), (132, 0), (END, 0)), t.live(sway(2.2, 1, 0.2)))
     hover = t.live(sway(5.5))
     blast = add(come(t, (0, 1.5), (34, 1.35), (56, 0.6), (74, 1.16), (96, 0.96), (112, 1), (END, 1)), t.live(sway(0.06, 2)))
-    ship = pose(t, "ship", back, (256, 280), d=lambda f: (0, way(f) + hover(f)), r=nose, k=far, step=3 if t.enters else swing())
-    fire = t.layer("fire", ship, pivot=(256, 392), s=B(lambda f: (100 * (0.72 + 0.28 * blast(f)), 100 * blast(f)), 3 if t.enters else swing(2)))
+    round_, beside = (lambda f: 0.0), (lambda f: 0.0)
+    if t.plays:
+        # It backs a little, shoots off, and flies a circle to the left about the middle of the picture, smaller while it does.
+        loop, beside = keyed((0, 0), (12, 7, "in"), (32, -78, "lin"), (72, -304, "out"), (100, -368), (116, -358), (130, -360), (END, -360)), act(t, (0, 0), (11, -8), (34, 112), (70, 112), (98, -5), (114, 0), (END, 0))
+        far = act(t, (0, 1), (11, 0.96), (33, 0.58), (70, 0.58), (98, 1.03), (113, 0.99), (126, 1), (END, 1))
+        way = act(t, (0, 0), (11, 15), (30, 0), (END, 0))
+        blast = add(blast, act(t, (0, 0), (8, -0.35, "out"), (18, 0.42), (68, 0.32), (92, -0.38), (106, -0.06), (122, 0), (END, 0)))
+        round_ = loop
+    busy_ = [*range(0, 133, 2), *range(136, END, 7), END]
+    ship = pose(t, "ship", back, (256, 280), d=lambda f: (beside(f) * cos(round_(f)), beside(f) * sin(round_(f)) + way(f) + hover(f) - 24 * (1 - far(f)) / 0.42), r=lambda f: nose(f) + round_(f), k=far, step=busy_) if t.plays else \
+        pose(t, "ship", back, (256, 280), d=lambda f: (0, way(f) + hover(f)), r=nose, k=far, step=3 if t.enters else swing())
+    if t.plays:
+        # Sparks stay behind where it flew.
+        for i in range(8):
+            f0 = 22 + 7 * i
+            a, k = nose(f0) + round_(f0), far(f0)
+            x, y = 256 + beside(f0) * cos(round_(f0)) - 150 * k * sin(a), 262 + beside(f0) * sin(round_(f0)) + 150 * k * cos(a)
+            l = mote(t, [(x, y), (x - 9 * sin(a), y + 9 * cos(a)), (x - 13 * sin(a), y + 13 * cos(a))], f0, f0 + 34, 9 - i % 3, ("#ffd23f", "#ff8a1e", "#fff3b8")[i % 3], parent=back)
+            t.layers.remove(l)
+            t.layers.insert(t.layers.index(ship), l)
+    fire = t.layer("fire", ship, pivot=(256, 392), s=B(lambda f: (100 * (0.72 + 0.28 * blast(f)), 100 * blast(f)), 3 if t.enters else LIVELY if t.plays else swing(2)))
     rocket_flame(fire, 256, 384, 76, 126)
     red = enamel("#e8313d")
     # Four fins a quarter of a turn apart: each a blade that is thick at its root and sharp outside.
@@ -281,12 +324,13 @@ def rocket(t):
     pilot.fill(Path([(233, 226, 233, 226, 238, 216), (279, 226, 274, 216, 268, 238), (256, 238, 264, 238, 244, 238)]), lin((236, 216), (276, 238), "#ffb35a", "#e8622c"))
     pilot.fill(ell(256, 211, 21.5, 19.5), "#7a3a1c")
     pilot.fill(ell(256, 211, 18.5, 16.5), lin((244, 196), (268, 228), "#fff4e2", "#ffcf9e"))
-    face = pilot.group(d=B(lambda f: (7 * sin(yaw(f)), 0), keys))
+    dizzy = B(keyed((0, 0), (12, 0), (40, 16), (78, 8, "go"), (128, -368), (142, -357), (154, -360), (END, -360)), 3) if t.plays else 0
+    face = pilot.group(pivot=(256, 211), r=dizzy).group(d=B(lambda f: (7 * sin(yaw(f)), 0), keys)) if t.plays else pilot.group(d=B(lambda f: (7 * sin(yaw(f)), 0), keys))
     for q in (-1, 1):
         face.fill(ell(256 + q * 12.5, 216, 3.8, 2.6), "#ff8f8f", o=80)
-    thrill = come(t, (0, 1), (60, 1), (96, 0), (END, 0))
-    eyes(face, (256, 209), 7.2, 3.1, 4.5, lambda f: (0, 0), blinks(104) if t.enters else blinks(46, 128), wide=lambda f: 1 + 0.25 * thrill(f), ink="#2b1230", w=3)
-    mouth_of(face, 256, 216, 4.6, lambda f: 0.8 * thrill(f), ink="#2b1230", line=2.2, spans=((0, 60), (60, 8), (100, 80)))
+    thrill = come(t, (0, 1), (60, 1), (96, 0), (END, 0)) if not t.plays else act(t, (0, 0), (12, 0), (22, 1), (124, 1), (146, 0), (END, 0))
+    eyes(face, (256, 209), 7.2, 3.1, 4.5, lambda f: (0, 0), blinks(104) if t.enters else blinks(142) if t.plays else blinks(46, 128), wide=lambda f: 1 + 0.25 * thrill(f), ink="#2b1230", w=3)
+    mouth_of(face, 256, 216, 4.6, lambda f: 0.8 * thrill(f), ink="#2b1230", line=2.2, spans=((0, 12), (12, 5), (24, 40), (124, 6), (148, 40)) if t.plays else ((0, 60), (60, 8), (100, 80)))
     port.stroke(arc(*c, 20.5, 20.5, 190, 258, 3), "#ffffff", 5, o=85)
     if not t.enters:
         shine(skin, hull, hull.bbox(), 70, 128, 0.5)
@@ -297,6 +341,8 @@ def rocket(t):
     fin(near, 0, True)
     if t.enters:
         spark(t, 226, 92, 118, 42, parent=ship, dur=40)
+    elif t.plays:
+        spark(t, 222, 92, 126, 40, parent=ship, dur=40)
     else:
         spark(t, 222, 92, 20, 40, parent=ship, dur=40)
         spark(t, 312, 250, 104, 34, parent=ship, dur=40)
@@ -304,9 +350,10 @@ def rocket(t):
 
 # ---- 10 TB -------------------------------------------------------------------------------------------
 
-@trophy("up_10t", acts=True)
+@trophy("up_10t", acts=True, plays=True)
 def planet(t):
-    """A ring whirls up out of nothing, a planet swells in the middle of it, and a moon comes round from behind and stays."""
+    """A ring whirls up out of nothing, a planet swells in the middle of it, and a moon comes round from behind and stays.
+    Touched, the planet twirls its ring like a hula hoop: the ring reels round it, slips down, is caught and brought up again."""
     c, R = (256, 256), 142
     lull = t.live(sway(1))
     # How far the pole leans to the eye: the ring is seen from above at first and lies down round the planet.
@@ -320,16 +367,31 @@ def planet(t):
     glow(far_, c, 246, "#ff9d3e", 0.42)
     root = t.null("planet", pivot=c, d=B(lambda f: (0, 5 * t.live(sway(1, 1, 0.3))(f)), keys), r=B(roll, 3 if t.enters else swing()), s=(86, 86))
     flat = (lambda f: sin(lean(f)))
-    size = B(lambda f: (100 * wide(f), 100 * wide(f) * flat(f)), 3 if t.enters else swing())
+    hoop, hips = root, None
+    if t.plays:
+        # The ring's own plane goes round in a circle: it dips to the left, to us, to the right, away from us. The hips of the
+        # planet are always on the other side.
+        reel = keyed((0, 0), (10, -40, "in"), (24, 150, "lin"), (108, 1420, "out"), (150, 1800), (END, 1800))
+        much = act(t, (0, 0), (10, 0.25), (28, 1), (100, 1), (142, 0), (END, 0))
+        slips = act(t, (0, 0), (10, -5), (34, 0), (66, 50), (72, 50), (92, -14), (108, 5), (124, 0), (END, 0))
+        flat = (lambda f: sin(lean(f) + 8.5 * much(f) * cos(reel(f))))
+        pace_ = [*range(0, 153, 3), *range(156, END, 8), END]
+        drawn = act(t, (0, 1), (10, 1.02), (30, 0.93), (104, 0.93), (134, 1), (END, 1))
+        root.tr.update(s=B(lambda f: (86 * drawn(f),) * 2, 4))
+        hoop = t.null("hoop", root, pivot=c, d=B(lambda f: (13 * much(f) * sin(reel(f)), slips(f)), pace_), r=B(lambda f: 9.5 * much(f) * sin(reel(f)), pace_))
+        hips = t.null("hips", root, pivot=c, d=B(lambda f: (-15 * much(f) * sin(reel(f) - 25), -5 * much(f) * cos(reel(f) - 25) - 0.16 * slips(f)), pace_), r=B(lambda f: -7 * much(f) * sin(reel(f) - 25), pace_))
+    size = B(lambda f: (100 * wide(f), 100 * wide(f) * flat(f)), 3 if t.enters else pace_ if t.plays else swing())
     # Ten stones on ten places: a tenth of a turn, twice, closes the loop.
     run = add(come(t, (0, -300, "go"), (130, 0), (END, 0)), lambda f: 72 * (f - (END if t.enters else 0)) / END)
+    if t.plays:
+        run = add(run, keyed((0, 0), (10, -10, "in"), (28, 40, "lin"), (104, 300, "out"), (144, 360), (END, 360)))
 
     def half(a0, r1, r2, lap=0):
         return join(arc(*c, r1, r1, a0 - lap, a0 + 180 + lap, 6), arc(*c, r2, r2, a0 + 180 + lap, a0 - lap, 6))
 
     def ring_half(name, a0):
         # A circle seen at an angle is a circle made flat: one scale tips the whole ring. It is a plate with a side.
-        l = t.layer(name, root)
+        l = t.layer(name, hoop)
         lap = 0 if a0 else 2                 # the front half laps over the back one, or a hair of light shows between them
         g = l.group(pivot=c, s=size, d=B(lambda f: (0, 9 * wide(f) * cos(lean(f))), keys))
         g.fill(half(a0, 281, 199, lap), "#7a3a04")
@@ -348,8 +410,8 @@ def planet(t):
             if not any(here.fn(f) for f in range(END + 1)):
                 continue
             k = 0.98 if i % 2 else 0.8
-            pace = [*range(0, 90, 4), *range(90, END, 8)] if t.enters else 9
-            l = t.layer(name, root, pivot=(0, 0), d=B(frozen(lambda f, ang=ang: (c[0] + 253 * wide(f) * cos(ang(f)), c[1] - 4 + 253 * wide(f) * flat(f) * sin(ang(f))), lambda f, h=here: h.fn(f) > 0), pace),
+            pace = [*range(0, 90, 4), *range(90, END, 8)] if t.enters else [*range(0, 145, 4), *range(150, END, 9), END] if t.plays else 9
+            l = t.layer(name, hoop, pivot=(0, 0), d=B(frozen(lambda f, ang=ang: (c[0] + 253 * wide(f) * cos(ang(f)), c[1] - 4 + 253 * wide(f) * flat(f) * sin(ang(f))), lambda f, h=here: h.fn(f) > 0), pace),
                         s=B(lambda f, ang=ang, k=k: (100 * k * min(wide(f), 1) * (1 + 0.2 * sin(ang(f))),) * 2, pace), o=here)
             col = ("#ff245c", "#54dcff")[i % 2]
             g = poly((-11, -4), (-4, -12), (6, -11), (12, -2), (5, 11), (-7, 9))
@@ -385,7 +447,7 @@ def planet(t):
     rocks("rock back", False)
 
     # ---- the ball: its pole leans to the eye as the ring does
-    hub = t.null("ball", root, pivot=c, s=B(lambda f: (100 * big(f),) * 2, 3 if t.enters else 60))
+    hub = t.null("ball", hips or root, pivot=c, s=B(lambda f: (100 * big(f),) * 2, 3 if t.enters else 60))
     ball = t.layer("ball", hub)
     b = ell(*c, R)
     ball.stroke(b, "#7d2c12", 17)
@@ -431,10 +493,10 @@ def planet(t):
     # The light does not lean with the ball: it comes from the upper left.
     light = t.layer("light", hub).clip(b)
     light.fill(b, rad((200, 190), 240, (0, "#ffffff", 0.42), (0.28, "#ffffff", 0), (0.58, "#5a1430", 0), (1, "#3a0a34", 0.8)))
-    dim = t.layer("shadow of the ring", root).clip(b)
+    dim = t.layer("shadow of the ring", hips or root).clip(b)
     if t.enters:
         dim.tr["o"] = B(lambda f: 100 * clamp((big(f) - 0.8) / 0.2), 4)
-    cast = dim.group(pivot=c, d=(0, 26), s=size)
+    cast = dim.group(pivot=c, d=B(lambda f: (0, 26 + 0.7 * slips(f)), pace_) if t.plays else (0, 26), r=B(lambda f: 16 * much(f) * sin(reel(f)), pace_) if t.plays else 0, s=size)
     cast.fill(half(0, 262, 214), "#4a1030", o=34)
     light2 = t.layer("rim", hub).clip(b)
     light2.stroke(arc(*c, R - 8, R - 8, -8, 92), "#ff8a5c", 10, o=75)
@@ -446,6 +508,8 @@ def planet(t):
     moon("moon", 108 if t.enters else 0, END)
     if t.enters:
         spark(t, 196, 168, 116, 44, parent=root, dur=40)
+    elif t.plays:
+        spark(t, 196, 168, 126, 44, parent=root, dur=40)
     else:
         spark(t, 196, 168, 22, 42, parent=root, dur=40)
         spark(t, 336, 316, 108, 38, parent=root, dur=40)
