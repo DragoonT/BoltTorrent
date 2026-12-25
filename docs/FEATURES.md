@@ -202,6 +202,8 @@ A link to a file that is not a torrent (`.zip`, `.mp4`, an installer) downloads 
 
 - Rows or a table, a click apart over Tablo's list, the columns you choose, and a second column to sort by. Tablo's table is grouped by state; in Classic
   you choose: status, category, tracker, folder or day added
+- A row shows what is in a torrent, its last 24 hours, who is connected and how far it is from the next step; a download shows its last
+  half hour, what is left and when it will be here
 - Rows keep their places while the pointer moves over the list
 - Select several torrents: the details sum them up, and the commands act on all of them
 - Type the beginning of a name to go to that torrent
