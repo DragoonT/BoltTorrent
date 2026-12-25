@@ -328,6 +328,50 @@ pub fn spark(heights: Vec<f32>, on: Hsla, rest: Hsla) -> Canvas<()> {
     .flex_shrink_0()
 }
 
+/// The columns that grow from a row's road: `heights` 0..1 each, from its left end to its right one. A
+/// column of nothing is left out: a quiet day is an empty sky, not a line of dashes. `last` is the ink of
+/// the newest one, where it differs. The size comes from the layout.
+pub fn grass(heights: Vec<f32>, on: Hsla, last: Option<Hsla>) -> Canvas<()> {
+    canvas(
+        |_, _, _| {},
+        move |b: Bounds<Pixels>, (), window, _| {
+            let snap = Snap::new(window);
+            let (left, w) = (b.left().as_f32(), b.size.width.as_f32());
+            let (h, bottom) = (b.size.height.as_f32(), b.bottom().as_f32());
+            let n = heights.len();
+            // Two device pixels between them, one where they are thin.
+            let gap = if w / n.max(1) as f32 / snap.one() >= 5. { 2. } else { 1. };
+            for (i, v) in heights.iter().enumerate().filter(|(_, v)| **v > 0.) {
+                let (x0, x1) = span(snap, left, w, i, n, gap);
+                let ink = last.filter(|_| i + 1 == n).unwrap_or(on);
+                let r = ((x1 - x0) / 3.).min(1.5);
+                snap.rect(window, [x0, bottom - (v * h).max(2.), x1, bottom], [r, r, 0., 0.], ink);
+            }
+        },
+    )
+    .flex_shrink_0()
+}
+
+/// `n` dots `side` wide in a line, `gap` apart, the first `lit` of them in `on`.
+pub fn dots(n: usize, lit: usize, side: f32, gap: f32, on: Hsla, off: Hsla) -> Canvas<()> {
+    canvas(
+        |_, _, _| {},
+        move |b: Bounds<Pixels>, (), window, _| {
+            let snap = Snap::new(window);
+            // Whole device pixels, so that all of them are alike.
+            let (d, step) = (whole_px(side, 1. / snap.one()), whole_px(side + gap, 1. / snap.one()));
+            let (x, y) = (snap.edge(b.left().as_f32()), snap.edge(b.top().as_f32()));
+            for i in 0..n {
+                let x = x + i as f32 * step;
+                let ink = if i < lit { on } else { off };
+                snap.rect(window, [x, y, x + d, y + d], [d; 4], ink);
+            }
+        },
+    )
+    .h(px(side))
+    .flex_shrink_0()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

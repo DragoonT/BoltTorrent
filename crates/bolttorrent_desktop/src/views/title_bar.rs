@@ -22,7 +22,7 @@ use crate::{
     brand, chrome,
     i18n::{L, Lf},
     model::{AppModel, SettingsSection},
-    motion,
+    motion::{self, touch},
     present::{engine_text, startup_details, startup_part, startup_short, startup_text},
     tabs::TabId,
     theme::{self, Palette, glyph, size},
@@ -30,7 +30,7 @@ use crate::{
         drag, fixes,
         speed_menu::{self, SpeedMenu},
         tablo::{
-            anim::{self, hit_area, pressed},
+            anim::{self, hit_area},
             figures_width,
         },
         update::button,
@@ -247,29 +247,35 @@ impl TitleBarView {
 
 /// A tool of the bar: `face` looks and lays out as it is drawn, while clicks land on a box
 /// 4 px taller above and below and 3 px wider each side (40 px high for the 32 px squares).
-/// Hover lights the face; a press takes it one shade further.
+/// Hover lights the face, whose first child is its [`tool_glow`]; a press takes it one shade further.
 fn tool(
     id: &'static str,
     face: gpui_kit::Div,
-    hover_bg: Hsla,
     hover_fg: Hsla,
     hover_line: Option<Hsla>,
 ) -> gpui_kit::Stateful<gpui_kit::Div> {
     let group = SharedString::from(format!("{id}-hit"));
-    let press = pressed(hover_bg, hover_fg);
     let face = face
         .id(SharedString::from(format!("{id}-face")))
         .group_hover(group.clone(), move |s| {
-            let s = s.bg(hover_bg).text_color(hover_fg);
+            let s = s.text_color(hover_fg);
             match hover_line {
                 Some(line) => s.border_color(line),
                 None => s,
             }
-        })
-        .group_active(group.clone(), move |s| s.bg(press).text_color(hover_fg));
-    hit_area(SharedString::from(id), group, 3., 4.)
+        });
+    hit_area(SharedString::from(id), group, TOOL_X, TOOL_Y)
         .occlude()
         .child(face)
+}
+
+/// How far past its face a tool of the bar takes the pointer.
+const TOOL_X: f32 = 3.;
+const TOOL_Y: f32 = 4.;
+
+/// The shade of a [`tool`]'s face under the pointer.
+fn tool_glow(hover: Hsla, ink: Hsla, r: Pixels) -> impl IntoElement {
+    touch::glow_wide(hover, touch::pressed(hover, ink), r, TOOL_X, TOOL_Y)
 }
 
 /// A zero-cost element that writes where its parent was laid out into `cell`, and draws the
@@ -943,23 +949,15 @@ impl Render for TitleBarView {
             let hint = crate::i18n::here(hint);
             // The label lights up as the highlight arrives under it (same weight, only colour).
             let color = theme::mix(p.text, p.text_2, lit[slot]);
-            let (hover, press) = (p.text, p.raise_2);
+            let hover = p.text;
+            let none = gpui_kit::transparent_black();
+            let (light, press) = if on { (none, none) } else { (p.raise, p.raise_2) };
             // The open tab's icon is filled.
-            let icon = if t == TabId::Stats {
-                theme::svg_icon_inherit_as(t.icon(), 16., on).into_any_element()
-            } else {
-                theme::svg_icon_as(
-                    t.icon(),
-                    16.,
-                    if count > 0 {
-                        theme::mix(p.k, color, lit[slot])
-                    } else {
-                        color
-                    },
-                    on,
-                )
-                .into_any_element()
-            };
+            let icon = div()
+                .when(t != TabId::Stats, |d| {
+                    d.text_color(if count > 0 { theme::mix(p.k, color, lit[slot]) } else { color })
+                })
+                .child(touch::icon_as(t.icon(), 16., on));
             let label: AnyElement = match &renaming {
                 Some((rt, st)) if *rt == t => div()
                     .w(px(150.))
@@ -1023,10 +1021,7 @@ impl Render for TitleBarView {
                     // it): GPUI tracks the pointer only for an element that has them, so a tab
                     // left while open would otherwise come back lit as if still under it.
                     .hover(move |s| s.text_color(hover))
-                    .active(move |s| {
-                        let s = s.text_color(hover);
-                        if on { s } else { s.bg(press) }
-                    })
+                    .child(touch::glow(light, press, theme::r(8.)))
                     .child(icon)
                     .child(label)
                     .when(count > 0 && fit.counts, |this| {
@@ -1231,7 +1226,8 @@ impl Render for TitleBarView {
             .gap(px(8.))
             .text_size(theme::fs(12.))
             .text_color(p.text_3)
-            .child(theme::svg_icon_inherit("command", 16.))
+            .child(tool_glow(p.raise_3, tool_hover_fg, theme::r(8.)))
+            .child(touch::icon("command", 16.))
             .when(fit.word, |d| d.child(L("Commands", "Команды")))
             .when(fit.word && fit.kbd, |d| {
                 d.child(
@@ -1251,7 +1247,6 @@ impl Render for TitleBarView {
         let palette_btn = tool(
             "tb-palette",
             palette_face,
-            p.raise_3,
             tool_hover_fg,
             Some(p.line_2),
         )
@@ -1312,14 +1307,15 @@ impl Render for TitleBarView {
             .bg(speed_bg)
             .text_color(speed_fg)
             .child(self.speed.probe())
+            .child(tool_glow(speed_hover, speed_hover_fg, theme::r(if held.is_some() { 7. } else { 6. })))
             // What is on is filled.
-            .child(theme::svg_icon_inherit_as(
+            .child(touch::icon_as(
                 if quiet_on { "feather" } else { "gauge" },
                 16.,
                 held.is_some(),
             ))
             .children(held.filter(|_| fit.limits).map(|[full, brief]| if fit.brief { brief } else { full }));
-        let speed_btn = tool("tb-speed", speed_face, speed_hover, speed_hover_fg, None)
+        let speed_btn = tool("tb-speed", speed_face, speed_hover_fg, None)
             .debug_selector(|| "tb-speed".into())
             .when(!speed_open, |d| d.tooltip(tip(speed_tip)))
             // On the press, so that a second one puts the menu away.
@@ -1356,8 +1352,8 @@ impl Render for TitleBarView {
                 "tb-remote",
                 square()
                     .text_color(p.text_2)
-                    .child(theme::svg_icon_inherit("satellite-dish", 16.)),
-                tool_hover_bg,
+                    .child(tool_glow(tool_hover_bg, tool_hover_fg, theme::r(6.)))
+                    .child(touch::icon("satellite-dish", 16.)),
                 tool_hover_fg,
                 None,
             )
@@ -1375,8 +1371,8 @@ impl Render for TitleBarView {
             square()
                 .when(settings_open, |this| this.bg(tool_hover_bg))
                 .text_color(if settings_open { p.text } else { p.text_2 })
-                .child(theme::svg_icon_inherit_as("settings", 16., settings_open)),
-            tool_hover_bg,
+                .child(tool_glow(tool_hover_bg, tool_hover_fg, theme::r(6.)))
+                .child(touch::icon_as("settings", 16., settings_open)),
             tool_hover_fg,
             None,
         )

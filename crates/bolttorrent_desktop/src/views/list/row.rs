@@ -1,33 +1,34 @@
-//! The rows view (`Row` of List.tsx, Tablo): one line per torrent in a single panel, with its
-//! state icon, name and tags, a story line, the bar (`bar.rs`), the number, and the speed or the
-//! round buttons.
+//! The rows view (`Row` of List.tsx, Tablo; round 44): the view for few torrents, where each has a face.
+//! A line is, from the left: the face (`face.rs`: what is in it, its state), the name with its rank and
+//! tags over a line of facts (`facts.rs`), the strip (the road to the next milestone with the last day
+//! growing from it, `bar::strip`), the figure with what it is of, and what goes on now over how it was
+//! lately. What comes under the pointer is no part of it: `over.rs` lays it over the row, so that the
+//! hand moves through the list without the list being drawn anew.
+//!
+//! A narrow list gives way in this order: the strip gets shorter, the facts go one by one, the strip goes
+//! (its way is said by the facts), the face becomes the sign of the state alone; the name is cut last.
 
 use std::collections::HashSet;
 
 use gpui_kit::{
-    AnyElement, Context, FontWeight, InteractiveElement as _, IntoElement, MouseButton,
+    AnyElement, Context, FontWeight, Hsla, InteractiveElement as _, IntoElement, MouseButton,
     MouseDownEvent, ParentElement as _, SharedString, Stateful, StatefulInteractiveElement as _,
     Styled as _, Window, div, prelude::FluentBuilder as _, px,
 };
 
 use crate::{
     api::{Kind, StateName, Torrent},
-    format::{bytes, percent, ratio, speed},
+    format::{bytes, percent, ratio},
     i18n::{L, Lf},
     present::{Tone, copies, line, share_unknown, tone},
-    theme::{self, Palette, glyph},
-    views::{
-        health_mark::sign,
-        tablo::{
-            anim,
-            torrent_icon,
-        },
-    },
+    theme::{self, Palette, Words as _, glyph},
+    views::{health_mark::sign, tablo::torrent_icon},
 };
 
 use super::{
-    Frame, ListView,
-    bar,
+    Frame, ListView, Shown,
+    bar, face,
+    facts::{self, Ink, Side, Story},
     menu::{RowAct, pause_label, playable},
     queue_drag::QueueList as _,
     sort::{rests, share_of, starts},
@@ -35,6 +36,7 @@ use super::{
         Variant, button, icon_button, mix_over, quiet_icon, state_pill, tag_pill, text_width, tip,
     },
 };
+
 /// The look of a row or table line from its marks, in the order app.css settles them.
 pub(super) struct Marks {
     pub selected: bool,
@@ -43,25 +45,35 @@ pub(super) struct Marks {
     pub dim: bool,
 }
 
+impl Marks {
+    /// The colour a row lies on: the panel's, a shade lighter where it is selected, tinted where it is
+    /// picked or in the chosen stretch of the chart. A selection and a pick land at once: rows are
+    /// picked all day long.
+    pub fn ground(&self, p: &Palette) -> Hsla {
+        if self.picked {
+            mix_over(p.k, p.bg_2, 0.11)
+        } else if self.hl {
+            mix_over(p.k, p.bg_2, 0.08)
+        } else if self.selected {
+            p.menu
+        } else {
+            p.bg_2
+        }
+    }
+}
+
 impl ListView {
-    /// Hover, click, double click and the right-click menu of a row or a table line.
+    /// Click, double click and the right-click menu of a row or a table line. What is under the
+    /// pointer `over.rs` tells.
     pub(super) fn row_events(
         &self,
         el: Stateful<gpui_kit::Div>,
         hash: &str,
         cx: &mut Context<Self>,
     ) -> Stateful<gpui_kit::Div> {
-        let (h0, h1, h2) = (hash.to_owned(), hash.to_owned(), hash.to_owned());
+        let (h1, h2) = (hash.to_owned(), hash.to_owned());
         let el = el.debug_selector(|| format!("torrent-row-{hash}"));
-        el.on_hover(cx.listener(move |this, on: &bool, _, cx| {
-            if *on {
-                this.hovered = Some(h0.clone());
-            } else if this.hovered.as_deref() == Some(h0.as_str()) {
-                this.hovered = None;
-            }
-            cx.notify();
-        }))
-        .on_click(cx.listener(move |this, ev, window, cx| this.click_row(&h1, ev, window, cx)))
+        el.on_click(cx.listener(move |this, ev, window, cx| this.click_row(&h1, ev, window, cx)))
         .on_mouse_down(
             MouseButton::Right,
             cx.listener(move |this, ev: &MouseDownEvent, window, cx| {
@@ -95,11 +107,19 @@ impl ListView {
             .flex()
             .flex_col();
         let n = f.rows.len();
-        // One strip width for every row, so the strips stand in one column.
-        let shown = super::viewport::Rows::new(&self.scroll, n, crate::theme::row_h(crate::theme::grow(crate::theme::fit().tablo_row)), window);
-        let strip = self.strip_width(&f.rows[shown.range.clone()], window);
+        let row_h = super::row_height();
+        let shown = super::viewport::Rows::new(&self.scroll, n, row_h, window);
+        self.ask_lately(&f.rows[shown.range.clone()], cx);
+        let told: Vec<Told> = {
+            let given = self.model.read(cx).given.clone();
+            f.rows[shown.range.clone()].iter().map(|t| self.tell(t, f, &given)).collect()
+        };
+        // One plan for every row, so the figures stand in columns.
+        let plan = self.plan_rows(&f.rows[shown.range.clone()], &told, window);
+        self.plan = plan;
+        self.shown.clear();
         list = list.children(shown.before());
-        for i in shown.range.clone() {
+        for (i, told) in shown.range.clone().zip(&told) {
             let t = f.rows[i];
             let share = f.shares.as_ref().and_then(|s| s.get(&t.info_hash));
             let marks = Marks {
@@ -111,11 +131,15 @@ impl ListView {
             let amount = share
                 .map(|s| if t.kind == Kind::Air { s.up } else { s.down })
                 .unwrap_or(0);
-            let queue_no = f.queue.get(&t.info_hash).copied();
             let edge = (i == 0, i + 1 == n);
-            list = list.child(self.row(
-                t, t.kind, &marks, amount, queue_no, edge, strip, p, window, cx,
-            ));
+            self.shown.push(Shown {
+                hash: t.info_hash.clone(),
+                line: i,
+                ground: marks.ground(p),
+                selected: marks.selected,
+                edge,
+            });
+            list = list.child(self.row(t, &marks, amount, told, edge, &plan, p, window, cx));
         }
         // Tablo: one panel for all the rows, a hairline between them.
         div()
@@ -142,113 +166,252 @@ impl ListView {
             .into_any_element()
     }
 
-    /// The bar's width in every row of the list now (round 13, «Полоса уступает»): see
-    /// [`strip_for`], with the widest name seen so far and its pills. So far, and not in sight:
-    /// the bars of a long list grew and shrank as it was scrolled.
-    fn strip_width(&mut self, rows: &[&Torrent], window: &mut Window) -> Option<f32> {
+    /// What a row says of its torrent now.
+    fn tell(&self, t: &Torrent, f: &Frame, given: &crate::api::GivenBy) -> Told {
+        let week = given.days[1].by.get(&t.info_hash).copied().unwrap_or(0);
+        let place = f.queue.get(&t.info_hash).copied();
+        Told {
+            story: Story::of(t, f.now),
+            side: Side::of(t, week, self.lately.last(t, f.now), place, f.now),
+            figure: row_figure(t),
+            goal: facts::goal(t),
+            now: f.now,
+        }
+    }
+
+    /// Where the parts of every row of the list stand now ([`Plan::of`]), with the widest name and
+    /// figures seen so far. So far, and not in sight: the strips of a long list grew and shrank as it
+    /// was scrolled.
+    fn plan_rows(&mut self, rows: &[&Torrent], told: &[Told], window: &mut Window) -> Plan {
         use std::hash::{BuildHasher as _, BuildHasherDefault, DefaultHasher};
         let width = self.scroll.bounds().size.width.as_f32();
-        if width <= 0. {
-            // Not laid out yet: the first frame draws it whole.
-            return Some(STRIP_W);
-        }
-        let room = width - ROW_BASE;
+        // Not laid out yet: the first frame draws it as wide as the window lets it.
+        let width = if width > 0. { width } else { crate::chrome::room(window).width.as_f32() };
         let list = BuildHasherDefault::<DefaultHasher>::default().hash_one((
             self.order_for.map(|x| (x.asked.0, x.set)),
             width.to_bits(),
-            crate::theme::fs(1.).as_f32().to_bits(),
+            theme::fs(1.).as_f32().to_bits(),
         ));
-        if self.names_need.0 != list {
-            self.names_need = (list, 0., 0.);
+        if self.needs.list != list {
+            self.needs = Needs { list, ..Needs::default() };
         }
-        let least = crate::theme::fs(TEXT_LEAST).as_f32();
-        let need = widest(rows.iter().map(|t| name_need(window, t)), room, least);
-        // The figures of a line change all the time: its room goes by whole steps.
-        let lines = rows.iter().filter(|t| t.state != StateName::Error).map(|t| {
-            let w = text_width(window, &story(t), crate::theme::fs(12.), FontWeight::NORMAL);
-            (w / LINE_STEP).ceil() * LINE_STEP
-        });
-        let line = widest(lines, room, least);
-        let (_, names, was) = self.names_need;
-        self.names_need = (list, names.max(need), was.max(line));
-        strip_for(room, self.names_need.1, self.names_need.2)
+        // Figures change all the time: their room goes by whole steps.
+        let step = |w: f32, by: f32| (w / by).ceil() * by;
+        let w = |s: &str, size: f32, weight| text_width(window, s, theme::fs(size), weight);
+        let (mut figure, mut side) = (self.needs.figure, self.needs.side);
+        for x in told {
+            figure = figure.max(step(w(&x.figure, FIGURE, FontWeight::SEMIBOLD), 4.));
+            figure = figure.max(x.goal.as_deref().map_or(0., |s| step(w(s, UNDER, FontWeight::NORMAL), 4.)));
+            side = side.max(x.side.now.as_deref().map_or(0., |s| step(w(s, NOW, FontWeight::MEDIUM), 8.)));
+            side = side.max(x.side.under.as_deref().map_or(0., |s| step(w(s, UNDER, FontWeight::NORMAL), 8.)));
+        }
+        (self.needs.figure, self.needs.side) = (figure, side);
+        let mut plan = Plan::bare(width, figure, side);
+        let least = theme::fs(TEXT_LEAST).as_f32();
+        let name = widest(rows.iter().map(|t| name_need(window, t)), plan.text(false), least);
+        let lines = rows.iter().zip(told).filter(|(t, _)| t.state != StateName::Error);
+        let lines = lines.map(|(t, x)| step(x.story.need(window) + facts::dots_room(t), LINE_STEP));
+        let line = widest(lines, plan.text(false), least);
+        self.needs.name = self.needs.name.max(name);
+        self.needs.line = self.needs.line.max(line);
+        plan.strip = strip_for(plan.text(false), self.needs.name, self.needs.line, strip_most(width));
+        plan
     }
 
     #[allow(clippy::too_many_arguments)]
     fn row(
         &self,
         t: &Torrent,
-        mode: Kind,
         marks: &Marks,
         amount: u64,
-        queue_no: Option<u32>,
+        told: &Told,
         (first, last): (bool, bool),
-        strip_w: Option<f32>,
+        plan: &Plan,
         p: &Palette,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let tn = tone(t);
-        let downloading = t.kind == Kind::Intake && t.state == StateName::Downloading;
-        let sp = if downloading { t.down_bps } else { t.up_bps };
-        let story = story(t);
+        #[cfg(test)]
+        super::DRAWN.set(super::DRAWN.get() + 1);
         let h = t.info_hash.clone();
         let key = |what: &str| SharedString::from(format!("row-{what}-{h}"));
-        let health = crate::mark::mark(t);
         // A menu opens under the pointer, right on the row: a row's hint would cover it.
-        let tips = self.popup.is_none();
+        let tips = !self.menu_open();
+        let ground = marks.ground(p);
+        let radius = theme::r_in(16., 1.);
+        let error = t.state == StateName::Error;
 
-        // The selected row is a shade lighter with a lime mark on its left edge. Hover fades in
-        // briefly; a selection and a pick land at once (rows are picked all day long, by mouse
-        // and by keyboard); the brush's tint follows the brush as it is dragged.
-        let hov = anim::fade(
-            window,
-            cx,
-            key("hov"),
-            self.hovered.as_ref() == Some(&h),
-            false,
-        );
-        let sel: f32 = if marks.selected { 1. } else { 0. };
-        let pk: f32 = if marks.picked { 1. } else { 0. };
-        let under = sel.max(pk).max(if marks.hl { 1. } else { 0. });
-        let radius = crate::theme::r_in(16., 1.);
-        let layer = |c: gpui_kit::Hsla| {
-            div()
-                .absolute()
-                .top_0()
-                .left_0()
-                .size_full()
-                .when(first, |s| s.rounded_t(radius))
-                .when(last, |s| s.rounded_b(radius))
-                .bg(c)
+        // What troubles it stands in the state's place, as in the table; a press leads to it. Tab goes
+        // to the signs and buttons of the selected row alone: the arrows bring the selection to any.
+        let health = crate::mark::mark(t).map(|m| {
+            let hk = h.clone();
+            sign(key("health"), m, tips, marks.selected, p).on_click(cx.listener(
+                move |this, _, _, cx| {
+                    cx.stop_propagation();
+                    this.select(Some(hk.clone()), cx);
+                    this.model
+                        .update(cx, |x, cx| x.open_details(Some(hk.clone()), Some(m.tab()), cx));
+                },
+            ))
+        });
+        let who = match plan.tile {
+            Some(side) => face::face(t, side, ground, health.map(IntoElement::into_any_element), p),
+            None => div().w(px(MARK_W)).flex().justify_center().flex_shrink_0().child(match health {
+                Some(sign) => sign.into_any_element(),
+                None => {
+                    let ink = if tone(t) == Tone::Red {
+                        p.red
+                    } else if face::moves(t) {
+                        p.text
+                    } else {
+                        p.text_3
+                    };
+                    torrent_icon(t, 16., ink).into_any_element()
+                }
+            }),
         };
-        let shades = [
-            (p.raise, hov * (1. - under)),
-            (p.menu, sel),
-            (mix_over(p.k, p.bg_2, 0.08), if marks.hl { 1. } else { 0. }),
-            (mix_over(p.k, p.bg_2, 0.11), pk),
-        ];
 
-        let icon_c = if tn == Tone::Red {
-            p.red
-        } else if sp > 0 || (t.state.on_files() && !t.check_waits()) {
-            p.text
-        } else {
-            p.text_3
-        };
-        let state_mark = div()
-            .w(px(18.))
-            .flex()
-            .justify_center()
+        // The sentence of an error has the strip's room too.
+        let room = plan.text(!error && plan.strip.is_some());
+        let text = self.words(t, marks, amount, told, room, tips, p, window);
+
+        let strip = plan.strip.filter(|_| !error).map(|w| {
+            let words = [Some(bar_words(t)), facts::day_words(t, told.now)];
+            let words = words.into_iter().flatten().collect::<Vec<_>>().join("\n");
+            bar::strip(t, w, self.lately.minutes(t), p)
+                .debug_selector(|| format!("row-bar-{h}"))
+                .child(
+                    // The buttons come over the columns; the road under them keeps its hint.
+                    div()
+                        .id(key("bar"))
+                        .absolute()
+                        .left_0()
+                        .right_0()
+                        .bottom_0()
+                        .h(px(bar::ROAD_ZONE))
+                        .when(tips, |d| d.tooltip(tip(words))),
+                )
+        });
+
+        let runs = !matches!(t.state, StateName::Paused | StateName::Queued | StateName::Done);
+        let figure = div()
+            .id(key("figure"))
+            .debug_selector(|| format!("row-figure-{h}"))
+            .when(tips, |d| d.tooltip(tip(bar_words(t))))
+            .w(px(plan.figure))
             .flex_shrink_0()
-            .child(torrent_icon(t, 16., icon_c));
+            .col()
+            .items_end()
+            .whitespace_nowrap()
+            .font_features(theme::tnum())
+            .child(
+                div()
+                    .text(FIGURE, NAME_LINE)
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_color(if runs { p.text } else { p.text_2 })
+                    .child(told.figure.clone()),
+            )
+            .children(told.goal.clone().map(|s| under(s, p)));
 
+        let side = &told.side;
+        let end = if error {
+            // An error has no speed: the way to mend it stands there.
+            button(key("fix"), Variant::Ghost, true, None, L("Fix", "Починить"), p)
+                .debug_selector(|| format!("row-fix-{h}"))
+                .tab_stop(marks.selected)
+                .when(tips, |d| {
+                    d.tooltip(tip(L(
+                        "What is wrong and what mends it",
+                        "Что не так и чем это починить",
+                    )))
+                })
+                .on_click(cx.listener(|this, _, _, cx| {
+                    cx.stop_propagation();
+                    this.model.update(cx, |m, cx| m.open_fixes(true, cx));
+                }))
+                .into_any_element()
+        } else {
+            div()
+                .id(key("now"))
+                .debug_selector(|| format!("row-speed-{h}"))
+                .col()
+                .items_end()
+                .whitespace_nowrap()
+                .font_features(theme::tnum())
+                .when_some(side.hint.clone().filter(|_| tips), |d, s| d.tooltip(tip(s)))
+                .children(side.now.clone().map(|s| {
+                    div()
+                        .text(NOW, NAME_LINE)
+                        .font_weight(FontWeight::MEDIUM)
+                        .text_color(match side.ink {
+                            Ink::Moves => p.text,
+                            Ink::Word => p.text_2,
+                            Ink::Quiet => p.text_3,
+                        })
+                        .child(s)
+                }))
+                .children(side.under.clone().map(|s| under(s, p)))
+                .into_any_element()
+        };
+
+        // The height follows the density (theme::row_h); the selection mark stays centred.
+        let row_h = super::row_height();
+        let el = div()
+            .id(SharedString::from(format!("row-{h}")))
+            .relative()
+            .flex_shrink_0()
+            .h(px(row_h))
+            .row(ROW_GAP)
+            .pl(px(PAD_L))
+            .pr(px(PAD_R))
+            .bg(ground)
+            .when(!last, |s| s.border_b_1().border_color(p.line))
+            .when(first, |s| s.rounded_t(radius))
+            .when(last, |s| s.rounded_b(radius))
+            .when(marks.dim, |s| s.opacity(0.45))
+            .when(marks.selected || marks.picked, |s| {
+                s.child(
+                    div()
+                        .absolute()
+                        .left_0()
+                        .top(px((row_h - MARK_H) / 2.))
+                        .w(px(3.))
+                        .h(px(MARK_H))
+                        .rounded_r(theme::r(3.))
+                        .bg(p.k),
+                )
+            })
+            .child(who)
+            .child(text)
+            .children(strip)
+            .child(figure)
+            .child(
+                div().w(px(plan.side)).flex_shrink_0().flex().justify_end().child(end),
+            );
+        self.row_events(self.queue_row(el, t, cx), &h, cx).into_any_element()
+    }
+
+    /// The name with its rank and tags, and the line under it, in `room` px.
+    #[allow(clippy::too_many_arguments)]
+    fn words(
+        &self,
+        t: &Torrent,
+        marks: &Marks,
+        amount: u64,
+        told: &Told,
+        room: f32,
+        tips: bool,
+        p: &Palette,
+        window: &mut Window,
+    ) -> gpui_kit::Div {
+        let h = &t.info_hash;
+        let key = |what: &str| SharedString::from(format!("row-{what}-{h}"));
         // The pills beside the name, and the room they leave it: a name cut short shows in
         // full on hover.
         let mut pills: Vec<AnyElement> = Vec::new();
         let mut pill_texts: Vec<String> = Vec::new();
         if marks.hl && amount > 0 {
-            let what = if mode == Kind::Air {
+            let what = if t.kind == Kind::Air {
                 L("sent", "ушло")
             } else {
                 L("received", "пришло")
@@ -260,9 +423,8 @@ impl ListView {
                     .flex_shrink_0()
                     .whitespace_nowrap()
                     .px(px(7.))
-                    .rounded(crate::theme::r(5.))
-                    .text_size(crate::theme::fs(10.5))
-                    .line_height(crate::theme::fs(17.))
+                    .rounded(theme::r(5.))
+                    .text(10.5, 17.)
                     .text_color(p.k_ink)
                     .bg(p.k)
                     .child(text)
@@ -291,293 +453,92 @@ impl ListView {
                 false => pill.max_w(px(PILL_MOST)).into_any_element(),
             });
         }
-        // The bar gives its place to the row's buttons while the pointer is on the row, so the
-        // percent and the speed stay in sight. A list too narrow for it has them where the speed
-        // is. An error needs no bar: its sentence takes that room, but for the buttons'.
-        let over = self.hovered.as_ref() == Some(&h);
-        let error = t.state == StateName::Error;
-        // Whoever walks with Tab sees the buttons of the selected row before coming to them.
-        let shows_tools = over || (marks.selected && crate::theme::walking());
-        let beside = strip_w.is_some_and(|w| w >= TOOLS_W);
-        let strip_w = strip_w.filter(|_| !error || (beside && shows_tools));
-        let room = self.scroll.bounds().size.width.as_f32()
-            - ROW_BASE
-            - strip_w.map_or(0., |w| w + ROW_GAP);
-        let cut = if room > 0. {
-            let taken: f32 = bar::rank_w(t) + pill_texts
+        let taken: f32 = bar::rank_w(t)
+            + pill_texts
                 .iter()
                 .map(|s| 7. + (PILL_PAD + pill_text_w(window, s)).min(PILL_MOST))
                 .sum::<f32>();
-            let name_w = text_width(
-                window,
-                &t.name,
-                crate::theme::fs(13.5),
-                FontWeight::SEMIBOLD,
-            );
-            name_w > room - taken
-        } else {
-            false
-        };
-        let story_shown = match t.error.as_deref().filter(|_| error) {
-            Some(e) => fit_error(window, &story, e, room),
-            None => fit_story(window, &story, room),
-        };
-        // A tooltip says what the row could not: never the words that stand under the pointer.
-        // Why one stands, the hint says in full (issue #39).
-        let story_cut = story_shown != story;
-        let story_tip = match (story_cut, crate::stops::hint(t)) {
-            (true, Some(why)) => Some(format!("{story}\n{why}")),
-            (true, None) => Some(story),
-            (false, why) => why,
-        };
+        // In the middle, as in the table: names often differ at the end alone.
+        // The table's letters are a little wider (its figures are all of one width), so whether it fits
+        // is asked with the row's own.
+        let left = room - taken;
+        let whole = text_width(window, &t.name, theme::fs(NAME), FontWeight::SEMIBOLD) <= left;
+        let cut = (!whole).then(|| self.table.cut_as(window, &t.name, NAME, left.max(0.))).flatten();
         let name_line = div()
-            .flex()
-            .items_center()
-            .gap(px(bar::RANK_GAP))
+            .row(bar::RANK_GAP)
             .min_w_0()
             .child(
                 div()
                     .id(key("name"))
+                    .debug_selector(|| format!("row-name-{}{h}", if whole { "whole-" } else { "" }))
                     .min_w_0()
                     .truncate()
-                    .text_size(crate::theme::fs(13.5))
+                    .text(NAME, NAME_LINE)
                     .font_weight(FontWeight::SEMIBOLD)
                     .text_color(p.text)
-                    .child(t.name.clone())
-                    .when(cut && tips, |d| d.tooltip(tip(t.name.clone()))),
+                    .child(cut.unwrap_or_else(|| t.name.clone().into()))
+                    .when(!whole && tips, |d| d.tooltip(tip(t.name.clone()))),
             )
             .children(bar::rank_mark(key("rank"), t, tips, p))
             .children(pills);
 
-        let text = div()
-            .flex_1()
+        let story = &told.story;
+        let facts = story.fitting(room, window);
+        let facts_w = facts::width(&facts, window);
+        let words_room = room - if facts.is_empty() { 0. } else { facts_w + facts::GAP };
+        let shown = match t.error.as_deref().filter(|_| t.state == StateName::Error) {
+            Some(e) => fit_error(window, &story.words, e, words_room),
+            None => fit_story(window, &story.words, words_room),
+        };
+        // A tooltip says what the row could not: never the words that stand under the pointer.
+        // Why one stands, the hint says in full (issue #39).
+        let story_cut = shown != story.words;
+        let story_tip = match (story_cut, crate::stops::hint(t)) {
+            (true, Some(why)) => Some(format!("{}\n{why}", story.words)),
+            (true, None) => Some(story.whole()),
+            (false, why) => why.or_else(|| (facts.len() < story.facts.len()).then(|| story.whole())),
+        };
+        // The dots of the peers come last, where they fit.
+        let dots = facts
+            .iter()
+            .any(|f| f.what == facts::What::Peers)
+            .then(|| facts::dots(t, p))
+            .flatten()
+            .filter(|_| facts_w + facts::dots_room(t) + if shown.is_empty() { 0. } else { words_w(window, &shown) + facts::GAP } <= room);
+        let mut dots = dots;
+        let red = tone(t) == Tone::Red;
+        let line = div()
+            .id(key("l"))
+            .row(facts::GAP)
             .min_w_0()
-            .flex()
-            .flex_col()
-            .gap(px(1.))
-            .child(name_line)
-            .child(
-                div()
-                    .id(SharedString::from(format!("row-l-{h}")))
-                    .min_w_0()
-                    .truncate()
-                    .text_size(crate::theme::fs(12.))
-                    .line_height(crate::theme::fs(16.))
-                    // The second line says what the torrent does: words to read, in the second
-                    // grey (the third is for captions).
-                    .text_color(if tn == Tone::Red { p.red } else { p.text_2 })
-                    .child(story_shown)
-                    .when_some(story_tip.filter(|_| tips), |d, s| d.tooltip(tip(s))),
-            );
-
-        // The strip sits in a box as high as the row's text, centred, so the tooltip has room.
-        // The bars show the latest numbers as they come: data changes twice a second, and a
-        // glide after each change kept the list moving all the time.
-        // In a narrow list the strip gives way to the name: narrower, then gone (the number
-        // after it stays, and says the same in its hint).
-        let tools = anim::fade(window, cx, key("tools"), shows_tools, self.kbd);
-        let place = strip_w.map(|w| {
-            div()
-                .relative()
-                .flex_shrink_0()
-                .child(
-                    bar::boxed(t, w, bar::ROW, p)
-                        .py(px(10.))
-                        .id(key("bar"))
-                        .debug_selector(|| format!("row-bar-{h}"))
-                        .opacity(if error { 0. } else if beside { 1. - tools } else { 1. })
-                        .when(tips && !shows_tools, |d| d.tooltip(tip(bar_words(t)))),
-                )
-                .when(beside && tools > 0.001, |d| {
-                    d.child(self.row_tools(t, true, tools, marks.selected, p, cx))
-                })
-        });
-
-        let pct = row_figure(t);
-        let pct_el = div()
-            .id(key("figure"))
-            .debug_selector(|| format!("row-figure-{h}"))
-            .when(tips, |d| d.tooltip(tip(bar_words(t))))
-            .w(px(48.))
-            .flex_shrink_0()
-            .flex()
-            .justify_end()
-            .whitespace_nowrap()
-            .text_size(crate::theme::fs(12.5))
-            .font_weight(FontWeight::MEDIUM)
-            .text_color(p.text_2)
-            .child(pct);
-
-        // «пауза» only for a pause: a torrent that is done says so on its second line («готово
-        // · раздача остановлена»), and a second state on the right contradicted it.
-        let on_pause = t.state == StateName::Paused;
-        // What stands has no speed, whatever its last second was.
-        let sp = if matches!(t.state, StateName::Paused | StateName::Done | StateName::Error) {
-            0
-        } else {
-            sp
-        };
-        let queued = (t.state == StateName::Queued)
-            .then(|| crate::present::place_in_line(queue_no.unwrap_or(0)));
-        let speed_text = if let Some((whole, short)) = queued {
-            // The place in the queue, right under the speeds of those that run.
-            let w = text_width(window, &whole, crate::theme::fs(12.5), FontWeight::MEDIUM);
-            if w <= SLOT_W { whole } else { short }
-        } else if sp > 0 {
-            format!("{} {}", if downloading { "↓" } else { "↑" }, speed(sp))
-        } else if on_pause {
-            L("paused", "пауза").to_owned()
-        } else {
-            "—".to_owned()
-        };
-        // In a row without a bar the speed gives way to the buttons; they cross-fade with the
-        // row's shade.
-        // «Починить» stays under the pointer there: it is what one comes to an error for.
-        let covers = if beside || error { 0. } else { tools };
-        let speed_el = div()
-            .debug_selector(|| format!("row-speed-{h}"))
-            .absolute()
-            .right_0()
-            .top_0()
-            .bottom_0()
-            .flex()
-            .items_center()
-            .whitespace_nowrap()
-            .text_size(crate::theme::fs(12.5))
-            .font_weight(FontWeight::MEDIUM)
-            .text_color(if sp > 0 {
-                p.text
-            } else if on_pause {
-                p.text_3
-            } else if t.state == StateName::Queued {
-                p.text_2
-            } else {
-                p.faint
-            })
-            .opacity(1. - covers)
-            .child(speed_text);
-
-        // An error has no speed: the way to mend it stands there.
-        let fix = error.then(|| {
-            div()
-                .absolute()
-                .right_0()
-                .top_0()
-                .bottom_0()
-                .flex()
-                .items_center()
-                .opacity(1. - covers)
-                .child(
-                    button(key("fix"), Variant::Ghost, true, None, L("Fix", "Починить"), p)
-                        .debug_selector(|| format!("row-fix-{h}"))
-                        .tab_stop(marks.selected)
-                        .when(tips, |d| {
-                            d.tooltip(tip(L(
-                                "What is wrong and what mends it",
-                                "Что не так и чем это починить",
-                            )))
-                        })
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            cx.stop_propagation();
-                            this.model.update(cx, |m, cx| m.open_fixes(true, cx));
-                        })),
-                )
-        });
-        // Tab goes to the buttons of the selected row alone: the others are out of sight, and the
-        // arrows bring the selection to any row.
-        let stop = marks.selected;
-        let hk = h.clone();
-        let health = health.map(|m| {
-            sign(key("health"), m, tips, stop, p).on_click(cx.listener(move |this, _, _, cx| {
-                cx.stop_propagation();
-                this.select(Some(hk.clone()), cx);
-                this.model
-                    .update(cx, |x, cx| x.open_details(Some(hk.clone()), Some(m.tab()), cx));
+            .text(12., 16.)
+            // The second line says what the torrent does: words to read, in the second grey (the
+            // third is for captions).
+            .text_color(if red { p.red } else { p.text_2 })
+            .when(!shown.is_empty(), |d| d.child(div().min_w_0().truncate().child(shown)))
+            .children(facts.iter().map(|f| {
+                let el = f.draw(t, tips, p);
+                match f.what {
+                    facts::What::Peers => el.children(dots.take().map(|d| d.ml(px(8. - facts::INNER)))),
+                    _ => el,
+                }
             }))
-        });
-        let slot = div()
-            .relative()
-            .w(px(SLOT_W))
-            .h(theme::ctl(30.))
-            .flex_shrink_0()
-            .child(match fix {
-                Some(fix) => fix.into_any_element(),
-                None => speed_el.into_any_element(),
-            })
-            .when(covers > 0.001, |d| {
-                d.child(self.row_tools(t, false, covers, marks.selected, p, cx))
-            });
-
-        // The height follows the density (theme::row_h); the selection mark stays centred. It
-        // comes with the row's shade: it fades in from two thirds of its height (never from
-        // nothing) and goes the same way.
-        let row_h = crate::theme::row_h(crate::theme::grow(crate::theme::fit().tablo_row));
-        let mark_v = sel.max(pk);
-        let mark_h = MARK_H * (0.66 + 0.34 * mark_v);
-        let el = div()
-            .id(SharedString::from(format!("row-{h}")))
-            .relative()
-            .flex_shrink_0()
-            .h(px(row_h))
-            .flex()
-            .items_center()
-            .gap(px(ROW_GAP))
-            .pl(px(14.))
-            .pr(px(12.))
-            .when(!last, |s| s.border_b_1().border_color(p.line))
-            .when(first, |s| s.rounded_t(radius))
-            .when(last, |s| s.rounded_b(radius))
-            .when(marks.dim, |s| s.opacity(0.45))
-            .children(
-                shades
-                    .into_iter()
-                    .filter(|(_, v)| *v > 0.001)
-                    .map(|(c, v)| layer(c.opacity(v))),
-            )
-            .when(mark_v > 0.001, |s| {
-                s.child(
-                    div()
-                        .absolute()
-                        .left_0()
-                        .top(px((row_h - mark_h) / 2.))
-                        .w(px(3.))
-                        .h(px(mark_h))
-                        .rounded_r(crate::theme::r(3.))
-                        .bg(p.k.opacity(mark_v)),
-                )
-            })
-            // What troubles it stands in the state icon's place, as in the table.
-            .child(match health {
-                Some(sign) => div()
-                    .w(px(18.))
-                    .flex()
-                    .justify_center()
-                    .flex_shrink_0()
-                    .child(sign)
-                    .into_any_element(),
-                None => state_mark.into_any_element(),
-            })
-            .child(text)
-            .children(place)
-            .child(pct_el)
-            .child(slot);
-        let el = el.children(self.grip(t, 2., p, cx));
-        self.row_events(self.queue_row(el, t, cx), &h, cx).into_any_element()
+            .when_some(story_tip.filter(|_| tips), |d, s| d.tooltip(tip(s)));
+        div().rest().col().gap(px(1.)).child(name_line).child(line)
     }
 
     /// The buttons of a row under the pointer: pause or resume, play what can be played, the
-    /// folder, the menu. In the bar's place (`beside`) without grounds of their own, or where the
-    /// speed is in a list too narrow for a bar; there «play» stays in the menu.
-    fn row_tools(
+    /// folder, the menu. Over the strip (`beside`) without grounds of their own, or where the
+    /// speed is in a list too narrow for a strip; there «play» stays in the menu.
+    pub(super) fn row_tools(
         &self,
         t: &Torrent,
         beside: bool,
-        seen: f32,
         stop: bool,
         p: &Palette,
         cx: &mut Context<Self>,
     ) -> gpui_kit::Div {
-        let tips = self.popup.is_none();
+        let tips = !self.menu_open();
         let h = &t.info_hash;
         let one = |what: &str, g: char, title: &'static str| {
             let id = SharedString::from(format!("row-{what}-{h}"));
@@ -590,14 +551,7 @@ impl ListView {
         let (hp, hv, hf, hm) = (h.clone(), h.clone(), h.clone(), h.clone());
         let go = if starts(t) { glyph::PLAY } else { glyph::PAUSE };
         div()
-            .absolute()
-            .right_0()
-            .top_0()
-            .bottom_0()
-            .flex()
-            .items_center()
-            .gap(px(if beside { 6. } else { 4. }))
-            .opacity(seen)
+            .row(if beside { 6. } else { 4. })
             .children((!rests(t)).then(|| {
                 one("pause", go, pause_label(t)).on_click(cx.listener(move |this, _, _, cx| {
                     cx.stop_propagation();
@@ -643,21 +597,102 @@ impl ListView {
     }
 }
 
-/// The row's buttons in the bar's place: four of 28 px and three gaps.
-const TOOLS_W: f32 = 4. * 28. + 3. * 6.;
-/// The strip of a row: its width, at most and at least.
-const STRIP_W: f32 = 190.;
+/// What a row says, worked out once a frame: how wide it wants to be goes into the plan of all rows.
+pub(super) struct Told {
+    story: Story,
+    side: Side,
+    figure: String,
+    goal: Option<String>,
+    now: u64,
+}
+
+/// The widest things of the list so far, which `list` it is.
+#[derive(Clone, Copy, Debug, Default)]
+pub(super) struct Needs {
+    list: u64,
+    name: f32,
+    line: f32,
+    figure: f32,
+    side: f32,
+}
+
+/// Where the parts of the rows stand: one for every row of a frame.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub(super) struct Plan {
+    width: f32,
+    /// The face; None: a narrow list has the sign of the state alone.
+    pub tile: Option<f32>,
+    /// The strip; None: it gave its place to the names.
+    pub strip: Option<f32>,
+    pub figure: f32,
+    pub side: f32,
+}
+
+impl Plan {
+    /// Without a strip yet.
+    fn bare(width: f32, figure: f32, side: f32) -> Plan {
+        Plan {
+            width,
+            tile: (width >= FACE_FROM).then(|| face::tile(super::row_height())),
+            strip: None,
+            figure: figure.max(FIGURE_LEAST),
+            side: side.max(SIDE_LEAST),
+        }
+    }
+
+    /// The room of a row's text, with the strip beside it or without.
+    fn text(&self, with_strip: bool) -> f32 {
+        let strip = self.strip.filter(|_| with_strip).map_or(0., |w| w + ROW_GAP);
+        self.width - PAD_L - self.tile.unwrap_or(MARK_W) - self.figure - self.side - PAD_R - 3. * ROW_GAP - strip
+    }
+
+    /// Whether the buttons have room over the strip; else they come where the speed is.
+    pub fn beside(&self) -> bool {
+        self.strip.is_some_and(|w| w >= TOOLS_W + bar::TAIL)
+    }
+
+    /// From the row's right edge to the end of the road, or of what stands at the end.
+    pub fn tools_right(&self) -> f32 {
+        if self.beside() { PAD_R + self.side + self.figure + 2. * ROW_GAP + bar::TAIL } else { PAD_R }
+    }
+}
+
+/// The row's buttons: four of 28 px and three gaps.
+pub(super) const TOOLS_W: f32 = 4. * 28. + 3. * 6.;
+/// The strip, at most in a list so wide and at least.
+fn strip_most(width: f32) -> f32 {
+    (width * 0.24).clamp(190., 320.).floor()
+}
 const STRIP_MIN: f32 = 64.;
-/// The mark on the selected row's left edge, at full height.
+/// A list as wide as this has faces; under it a row has the sign of its state.
+const FACE_FROM: f32 = 640.;
+const MARK_W: f32 = 18.;
+/// The mark on the selected row's left edge.
 const MARK_H: f32 = 28.;
-/// The gap between a row's parts.
-const ROW_GAP: f32 = 13.;
-/// What a row without its strip gives everything but its text: the padding (14 + 12), the
-/// state icon (18), the number (48), the speed slot (104) and the three gaps between them; the
-/// strip takes its width and one more gap.
-const ROW_BASE: f32 = 14. + 18. + 48. + SLOT_W + 12. + 3. * ROW_GAP;
-/// The room of the speed, and of what stands there instead.
-const SLOT_W: f32 = 104.;
+/// The gap between a row's parts, and the paddings of its ends.
+const ROW_GAP: f32 = 16.;
+const PAD_L: f32 = 14.;
+const PAD_R: f32 = 14.;
+/// The figure and what goes on now, at least so wide.
+const FIGURE_LEAST: f32 = 48.;
+const SIDE_LEAST: f32 = 88.;
+/// The letters of a name, of these two, and of the line under both.
+const NAME: f32 = 13.5;
+const FIGURE: f32 = 14.;
+const NOW: f32 = 12.5;
+const UNDER: f32 = 11.5;
+/// The first line of every column, so that they stand on one line; the second is 16.
+const NAME_LINE: f32 = 20.;
+
+/// The quiet line under a figure.
+fn under(s: String, p: &Palette) -> gpui_kit::Div {
+    div().text(UNDER, 16.).text_color(p.text_3).child(s)
+}
+
+fn words_w(window: &Window, s: &str) -> f32 {
+    text_width(window, s, theme::fs(12.), FontWeight::NORMAL)
+}
+
 /// A pill's padding and hairline, beyond its text.
 const PILL_PAD: f32 = 14.;
 
@@ -695,15 +730,15 @@ fn pill_text_w(window: &Window, s: &str) -> f32 {
     text_width(window, s, crate::theme::fs(10.5), FontWeight::NORMAL)
 }
 
-/// The bar's width when a row's text may have `room` px without it, the widest name (with its
-/// pills) needs `name` and the longest second line `line`: the whole 190 px while both fit beside
+/// The strip's width when a row's text may have `room` px without it, the widest name (with its
+/// pills) needs `name` and the longest second line `line`: the whole of `most` while both fit beside
 /// it, else what they leave down to 64 px. For a name it goes altogether (None), and only then is
-/// the name cut; a line has the bar at its shortest, which says the same as its percent.
-fn strip_for(room: f32, name: f32, line: f32) -> Option<f32> {
+/// the name cut; a line has the strip at its shortest, which says the same as its figure.
+fn strip_for(room: f32, name: f32, line: f32, most: f32) -> Option<f32> {
     let left = room - ROW_GAP - name;
     (left >= STRIP_MIN).then(|| {
         let beside = (room - ROW_GAP - line).max(STRIP_MIN);
-        STRIP_W.min(left).min(beside).floor()
+        most.min(left).min(beside).floor()
     })
 }
 
@@ -712,7 +747,7 @@ const LINE_STEP: f32 = 24.;
 
 /// A row's second line. The place in the queue stands at the right, with the speeds; a running
 /// torrent no tracker answers says so (issue #36).
-fn story(t: &Torrent) -> String {
+pub(super) fn story(t: &Torrent) -> String {
     let story = match t.state {
         StateName::Queued => crate::present::what_is_here(t),
         _ => line(t, None),
@@ -736,7 +771,7 @@ fn name_need(window: &mut Window, t: &Torrent) -> f32 {
     let name = text_width(
         window,
         &t.name,
-        crate::theme::fs(13.5),
+        crate::theme::fs(NAME),
         FontWeight::SEMIBOLD,
     );
     let pills: f32 = labels(t)
@@ -854,23 +889,40 @@ mod tests {
     /// only then is a name cut.
     #[test]
     fn the_strip_gives_way_before_a_name_is_cut() {
-        assert_eq!(strip_for(800., 300., 0.), Some(STRIP_W), "room for both");
-        assert_eq!(strip_for(400., 250., 0.), Some(137.), "what the name leaves");
-        assert_eq!(strip_for(327., 250., 0.), Some(STRIP_MIN));
-        assert_eq!(strip_for(326., 250., 0.), None, "narrower than 64 px: gone");
-        // Tablo at 960×640 with the details open leaves the list about 560 px: names up to
-        // ~240 px keep a short strip.
-        assert!(strip_for(560. - ROW_BASE, 240., 0.).is_some());
-        assert_eq!(strip_for(0., 0., 0.), None);
+        const MOST: f32 = 190.;
+        let strip = |room, name, line| strip_for(room, name, line, MOST);
+        assert_eq!(strip(800., 300., 0.), Some(MOST), "room for both");
+        assert_eq!(strip(400., 250., 0.), Some(400. - ROW_GAP - 250.), "what the name leaves");
+        let edge = 250. + ROW_GAP + STRIP_MIN;
+        assert_eq!(strip(edge, 250., 0.), Some(STRIP_MIN));
+        assert_eq!(strip(edge - 1., 250., 0.), None, "narrower than 64 px: gone");
+        assert_eq!(strip(0., 0., 0.), None);
         // The second line shortens it, and never takes it away.
-        assert_eq!(strip_for(420., 200., 264.), Some(143.));
-        assert_eq!(strip_for(420., 200., 600.), Some(STRIP_MIN));
-        // A name that is cut with the bar and without it does not take the others' bars.
-        assert_eq!(widest([240., 900.].into_iter(), 560. - ROW_BASE + 100., TEXT_LEAST), 240.);
-        // All of them too long, in a Mac's smallest window with the panel: the bar leaves them some room.
-        let room = 516. - ROW_BASE;
+        assert_eq!(strip(420., 200., 264.), Some(420. - ROW_GAP - 264.));
+        assert_eq!(strip(420., 200., 600.), Some(STRIP_MIN));
+        // Tablo at 960×640 with the details open leaves the list about 560 px: a sign for the face,
+        // and names up to 220 px keep a short strip.
+        let plan = Plan::bare(560., 0., 0.);
+        assert!(plan.tile.is_none() && strip(plan.text(false), 220., 0.).is_some(), "{}", plan.text(false));
+        assert!(Plan::bare(995., 0., 0.).tile.is_some());
+        // A name that is cut with the strip and without it does not take the others' strips.
+        assert_eq!(widest([240., 900.].into_iter(), 400., TEXT_LEAST), 240.);
+        // All of them too long, in a Mac's smallest window with the panel: the names keep some room.
+        let room = Plan::bare(516., 0., 0.).text(false);
         let need = widest([400., 900.].into_iter(), room, TEXT_LEAST);
-        let bar = strip_for(room, need, need).unwrap();
-        assert!(need == TEXT_LEAST && bar >= STRIP_MIN && room - ROW_GAP - bar >= TEXT_LEAST, "{bar}");
+        assert!(need == TEXT_LEAST);
+        if let Some(bar) = strip(room, need, need) {
+            assert!(bar >= STRIP_MIN && room - ROW_GAP - bar >= TEXT_LEAST, "{bar}");
+        }
+    }
+
+    #[test]
+    fn the_buttons_stand_over_the_strip_or_where_the_speed_is() {
+        let mut plan = Plan { width: 995., tile: Some(40.), strip: Some(230.), figure: 56., side: 104. };
+        assert!(plan.beside());
+        assert_eq!(plan.tools_right(), PAD_R + 104. + 56. + 2. * ROW_GAP + bar::TAIL);
+        assert_eq!(plan.text(false) - plan.text(true), 230. + ROW_GAP);
+        plan.strip = Some(TOOLS_W + bar::TAIL - 1.);
+        assert_eq!((plan.beside(), plan.tools_right()), (false, PAD_R));
     }
 }

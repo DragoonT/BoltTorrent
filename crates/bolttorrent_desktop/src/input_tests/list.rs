@@ -68,6 +68,10 @@ fn a_scroll_gathers_nothing(cx: &mut TestAppContext) {
         });
         w.frames(2);
         assert_eq!(GATHERED.get(), before, "{view:?}, one selected");
+        // Off the rows, or the search takes away the row under the pointer: one more thing asked.
+        w.cx.simulate_mouse_move(gpui_kit::point(px(500.), px(4.)), None, Modifiers::none());
+        w.frames(2);
+        let before = GATHERED.get();
         w.update_model(|m, cx| m.set_search("00042".into(), cx));
         w.frames(2);
         assert_eq!(GATHERED.get(), before + 1, "{view:?}, searched");
@@ -155,6 +159,32 @@ fn measure_large_windows(cx: &mut TestAppContext) {
             );
             w.keys("ctrl-f ctrl-a backspace escape");
         }
+    }
+}
+
+/// How long a frame of the wheel over 3000 torrents takes: `--ignored --nocapture`.
+#[gpui_kit::test]
+#[ignore = "a measurement, not a check"]
+fn how_long_a_scroll_takes(cx: &mut TestAppContext) {
+    for view in [ViewMode::Rows, ViewMode::Table] {
+        let mut w = open(cx, Look::Tablo);
+        w.update_model(|m, cx| m.set_view(view, cx));
+        populate(&mut w, 3000);
+        w.frames(3);
+        let mut took: Vec<_> = (0..200)
+            .map(|_| {
+                let at = std::time::Instant::now();
+                w.cx.simulate_event(gpui_kit::ScrollEvent {
+                    position: gpui_kit::point(px(400.), px(500.)),
+                    delta: gpui_kit::ScrollDelta::Pixels(gpui_kit::point(px(0.), px(-37.))),
+                    ..Default::default()
+                });
+                w.settle();
+                at.elapsed().as_secs_f64() * 1000.
+            })
+            .collect();
+        took.sort_by(f64::total_cmp);
+        println!("{view:?} of 3000 scrolled: {:.2} ms a frame, {:.2} of the slowest twentieth", took[100], took[190]);
     }
 }
 

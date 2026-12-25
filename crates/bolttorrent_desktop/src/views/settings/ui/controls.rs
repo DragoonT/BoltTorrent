@@ -1,7 +1,10 @@
 //! Switches, choices, buttons, and the boxes of numbers, texts and folders.
 
 use super::*;
-use crate::theme::Words as _;
+use crate::{
+    motion::touch::{self, Touch as _},
+    theme::Words as _,
+};
 
 /// Animated 38×22 pill toggle switch keyed by `id`: slides smoothly over `motion::TOGGLE`
 /// (160ms ease-out) and jumps under reduced motion.
@@ -13,13 +16,16 @@ pub fn switch_at(
     cx: &mut App,
 ) -> Div {
     let key = SharedString::from(format!("sw-{}", id.into()));
-    let t = motion::tween(window, cx, key, if on { 1. } else { 0. }, motion::TOGGLE);
-    switch_with_t(t, p)
+    let t = motion::tween(window, cx, key.clone(), if on { 1. } else { 0. }, motion::TOGGLE);
+    // Its knob slides when it is pressed; under the pointer its track lights up a little.
+    let (hover, press) = (p.text.opacity(0.1), p.text.opacity(0.18));
+    let glow = touch::glow_at(format!("{key}-glow"), hover, press, touch::ROUND);
+    switch_with_t(t, p, Some(glow.into_any_element()))
 }
 
 /// `.c-sw`: a 38×22 track with a 16 px knob; off, a hairline ring inside the track (a shadow,
 /// so it takes no room), on, the tab colour.
-fn switch_with_t(t: f32, p: &Palette) -> Div {
+fn switch_with_t(t: f32, p: &Palette, glow: Option<AnyElement>) -> Div {
     let t = t.clamp(0., 1.);
     let off_knob = if p.dark { p.text_2 } else { gpui_kit::white() };
     let off_track = if p.dark { p.raise_3 } else { p.line_2 };
@@ -41,6 +47,7 @@ fn switch_with_t(t: f32, p: &Palette) -> Div {
         }])
         .flex()
         .items_center()
+        .children(glow)
         .child(
             div()
                 .ml(px(t * 16.))
@@ -91,7 +98,7 @@ pub fn chip(
             } else {
                 this.text_color(p.text_2)
                     .border_color(p.line_2)
-                    .hover(move |s| s.bg(hover_bg).text_color(hover_fg))
+                    .touch(hover_bg, hover_fg, theme::r(13.))
             }
         })
         .child(text.into())
@@ -241,6 +248,7 @@ pub fn segmented(p: &Palette) -> Div {
         .p(px(3.))
         .rounded(theme::r(9.))
         .bg(p.raise_2)
+        .child(touch::plate())
 }
 
 /// `.c-seg button`: one item of a segmented choice; attach the click to the others.
@@ -250,8 +258,27 @@ pub fn segment(
     on: bool,
     p: &Palette,
 ) -> Stateful<Div> {
-    let on_bg = if p.dark { p.raise_3 } else { gpui_kit::white() };
-    let hover = p.text;
+    let r = theme::r(6.);
+    let ground = on.then(|| touch::Ground {
+        color: if p.dark { p.raise_3 } else { gpui_kit::white() },
+        shadow: vec![
+            gpui_kit::BoxShadow {
+                color: gpui_kit::black().opacity(0.14),
+                offset: gpui_kit::point(px(0.), px(1.)),
+                blur_radius: px(2.),
+                spread_radius: px(0.),
+                inset: false,
+            },
+            gpui_kit::BoxShadow {
+                color: p.line,
+                offset: gpui_kit::point(px(0.), px(0.)),
+                blur_radius: px(0.),
+                spread_radius: px(1.),
+                inset: false,
+            },
+        ],
+        r,
+    });
     let id: SharedString = id.into();
     div()
         .named(id.clone())
@@ -260,33 +287,19 @@ pub fn segment(
         .py(px(4.))
         .px(px(11.))
         .middle()
-        .rounded(theme::r(6.))
+        .rounded(r)
         .whitespace_nowrap()
         .text(12.5, 17.)
         .font_weight(FontWeight::MEDIUM)
+        .child(touch::member(id, ground))
         .map(|d| {
             if on {
-                d.bg(on_bg).text_color(p.text).shadow(vec![
-                    gpui_kit::BoxShadow {
-                        color: gpui_kit::black().opacity(0.14),
-                        offset: gpui_kit::point(px(0.), px(1.)),
-                        blur_radius: px(2.),
-                        spread_radius: px(0.),
-                        inset: false,
-                    },
-                    gpui_kit::BoxShadow {
-                        color: p.line,
-                        offset: gpui_kit::point(px(0.), px(0.)),
-                        blur_radius: px(0.),
-                        spread_radius: px(1.),
-                        inset: false,
-                    },
-                ])
+                d.text_color(p.text)
             } else {
                 d.text_color(p.text_2)
                     .cursor_pointer()
                     .key_stop()
-                    .hover(move |s| s.text_color(hover))
+                    .touch(p.raise_2.opacity(0.6), p.text, r)
             }
         })
         .child(text.into())
@@ -312,7 +325,6 @@ pub fn button_if(
     p: &Palette,
 ) -> Stateful<Div> {
     let (bg, hover) = (p.raise_2, p.raise_3);
-    let press = crate::views::dialogs::press_shade(bg, hover, p);
     let id: SharedString = id.into();
     div()
         .named(id.clone())
@@ -330,14 +342,12 @@ pub fn button_if(
         .text_color(p.text)
         .map(|d| {
             if enabled {
-                d.cursor_pointer().key_stop()
-                    .hover(move |s| s.bg(hover))
-                    .active(move |s| s.bg(press))
+                d.cursor_pointer().key_stop().touch(hover, p.text, theme::r(7.))
             } else {
                 d.opacity(0.5)
             }
         })
-        .when_some(icon, |d, i| d.child(theme::svg_icon_inherit(i, 16.)))
+        .when_some(icon, |d, i| d.child(touch::icon(i, 16.)))
         .child(text.into())
 }
 
@@ -360,8 +370,8 @@ pub fn x_btn(
         .text_color(p.text_3)
         .cursor_pointer()
         .key_stop()
-        .hover(move |s| s.bg(hover_bg).text_color(hover_fg))
-        .child(theme::svg_icon_inherit(icon, 16.))
+        .touch(hover_bg, hover_fg, theme::r(6.))
+        .child(touch::icon(icon, 16.))
         .tooltip(tip(label.into()))
 }
 
