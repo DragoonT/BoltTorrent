@@ -11,7 +11,11 @@ items into the signed update file. -->
 
 ## Next
 
-### The window
+![BoltTorrent 2.8.2: every torrent has a face](docs/media/releases/2.8.2/cover.png)
+
+**Every torrent has a face.** [What is new, in films](docs/releases/2.8.2.md)
+
+### The list
 
 - The rows of the list say much more. Each torrent has a picture of what is in it, its size, what it gave, how much is left to the next
   step and who is connected now, as dots. Over its bar grow the last 24 hours, so you see at a glance whether anybody wanted it today, and
@@ -21,6 +25,18 @@ items into the signed update file. -->
 - A long name in the rows is cut in the middle, so its end stays in sight.
 - The list no longer lags under the pointer: a move of the mouse draws the row's light and buttons and leaves the list alone. The buttons
   come in softly and lie over the bar without a jump.
+
+### The column beside the list
+
+- The column beside the list, with no torrent selected, is worth a look now: what needs attention, what finishes next and at what time, what
+  was downloaded lately (a press opens the folder), and the rules for new downloads, which you change right there: how many at a time,
+  how long they seed, and the room on the disk.
+- The log in the column is short. The lines of one torrent stand together, and what happened again and again is said once: “4 times since 11:43”.
+  “Show all” opens the whole log.
+- A line that does something on a press lights up softly under the pointer instead of jumping; the others stay still.
+
+### Speed, menus and the window
+
 - What you point at answers at once: a soft light under the pointer, deeper under a press, and an icon that makes one small move, as a
   folder that opens or an arrow that sets off. The light under Rows, Table and the other switches slides to what you chose. With
   animations off nothing moves.
@@ -29,16 +45,6 @@ items into the signed update file. -->
   the screen is smaller.
 - The card over a stretch chosen on the speed chart hangs over that stretch and points at it, however wide the window gets. It stays over its
   own tile, does not cover the label under the pointer, and goes when the stretch leaves the chart.
-- The column beside the list, with no torrent selected, is worth a look now: what needs attention, what finishes next and at what time, what
-  was downloaded lately (a press opens the folder), and the rules for new downloads, which you change right there: how many at a time,
-  how long they seed, and the room on the disk.
-- The log in it is short. The lines of one torrent stand together, and what happened again and again is said once: “4 times since 11:43”.
-  “Show all” opens the whole log.
-- A line that does something on a press lights up softly under the pointer instead of jumping; the others stay still.
-- Classic: the line with the filters, their crosses and “4 of 91” stands over the table with any filter on, a category or a tracker alone too.
-- Classic: drag the columns of Peers and the name in Files to the width you like; it is kept, and a double click on the edge puts it back.
-  In Files each file says its percent, and the other columns stand beside the names, not at the far end of the window.
-  A long host name is read in full: the columns that matter least make room for the address.
 - “Queue”, “Copy” and “More” in a torrent's menu open beside their line, and the menu stays where it is. Move the pointer there
   straight, over the other lines: they do not take over while you are on the way. The lists in all other menus work the same
   way, in Search, RSS and Classic too. With the keys: → goes in, ← goes back.
@@ -49,6 +55,9 @@ items into the signed update file. -->
 - The right button opens a menu nearly everywhere: on every tile, on the network, the speed and Settings in the title, on each part of the
   status bar, the empty part of the list, a filter, the details with their folder, trackers and dates, a line of a log, a finished
   download, a day in Statistics, an award, a setting. What can be copied is copied there. The menu of a text box speaks your language.
+
+### Statistics and awards
+
 - Statistics: the chart answers the pointer smoothly. The card with the numbers glides from day to day, the day in light comes up and the
   others step back. Pull along the days to add them up; Esc or a press lets the sum go.
 - Statistics: a day many times bigger than the others no longer flattens the chart. Its column is cut, and the scale says where
@@ -60,6 +69,13 @@ items into the signed update file. -->
 - Awards: the window is new. The nearest awards stand on top. The steps of one thing, such as 10, 100 and 1000 copies, are one path with a line that
   fills up on the way to the next step. Secrets are a short list of hints. The big one tells which of your awards it was and what you sent
   that day, or when it comes if you go on like this. “Earned” goes by the day, “Ahead” by how near an award is.
+
+### Classic
+
+- The line with the filters, their crosses and “4 of 91” stands over the table with any filter on, a category or a tracker alone too.
+- Drag the columns of Peers and the name in Files to the width you like; it is kept, and a double click on the edge puts it back.
+  In Files each file says its percent, and the other columns stand beside the names, not at the far end of the window.
+  A long host name is read in full: the columns that matter least make room for the address.
 
 ### Your VPN
 
