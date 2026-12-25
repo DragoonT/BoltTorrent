@@ -1110,3 +1110,36 @@ async fn trackers_are_told_true_numbers() {
     s.stop().await;
     seed.stop().await;
 }
+
+/// Issue #78: every way out took a whole second, with nothing to wait for too.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_program_that_ends_waits_only_for_what_there_is() {
+    let dir = tempfile::tempdir().unwrap();
+    let (s, _handle, _) = seeder(&dir.path().join("quiet"), 4).await;
+    let from = Instant::now();
+    s.stop_to_quit().await;
+    let took = from.elapsed();
+    assert!(took < Duration::from_millis(800), "nobody to say goodbye to, and it took {took:?}");
+
+    // A tracker that has heard "started" hears "stopped" before the program is gone.
+    let (url, said) = tracker().await;
+    let of = dir.path().join("told");
+    std::fs::create_dir_all(&of).unwrap();
+    let file = of.join("data.bin");
+    create_new_file_with_random_content(&file, 4 * PIECE);
+    let s = session_with(&of, |o| {
+        o.disable_trackers = false;
+        o.tracker_options.stop_timeout = Duration::from_secs(3);
+    })
+    .await;
+    let options = CreateTorrentOptions {
+        piece_length: Some(PIECE as u32),
+        trackers: vec![url],
+        ..Default::default()
+    };
+    s.create_and_serve_torrent(&file, options).await.unwrap();
+    wait_for("the start", Duration::from_secs(10), || said.lock().len() == 1).await;
+    s.stop_to_quit().await;
+    let said = said.lock().clone();
+    assert!(said.last().unwrap().starts_with("stopped"), "{said:?}");
+}

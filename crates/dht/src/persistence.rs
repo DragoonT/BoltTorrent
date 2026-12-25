@@ -14,6 +14,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 use tokio_util::sync::CancellationToken;
+use tokio_util::task::task_tracker::TaskTrackerToken;
 
 use tracing::{debug_span, error, info, trace, warn};
 
@@ -121,6 +122,8 @@ impl PersistentDht {
         cancellation_token: Option<CancellationToken>,
         bind_device: Option<&'a BindDevice>,
         resolver: Option<Arc<dyn BootstrapResolver>>,
+        // BoltTorrent (issue #78): held until the table is on disk after the DHT was cancelled.
+        saving: Option<TaskTrackerToken>,
     ) -> BoxFuture<'a, anyhow::Result<Dht>> {
         async move {
             let config_filename = match persistence_config.config_filename {
@@ -216,6 +219,7 @@ impl PersistentDht {
                     .dump_interval
                     .unwrap_or_else(|| Duration::from_secs(60));
                 async move {
+                    let _saving = saving;
                     // BoltTorrent: named after the file itself. Air and Intake keep theirs in
                     // one folder, and with one name for both their tables got mixed up.
                     let tempfile_name = {
@@ -265,7 +269,7 @@ mod tests {
                 dump_interval: Some(Duration::from_millis(1)),
                 config_filename: Some(file(name)),
             };
-            PersistentDht::create(persistence, None, true, Some(vec![]), None, None, None)
+            PersistentDht::create(persistence, None, true, Some(vec![]), None, None, None, None)
                 .await
                 .unwrap()
         };

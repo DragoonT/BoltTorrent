@@ -274,6 +274,11 @@ impl Shared {
     }
 
     pub(super) async fn stop_session(&self, kind: Kind, reason: &str) {
+        self.end_session(kind, reason, false).await;
+    }
+
+    /// `quits`: the program ends right after this.
+    async fn end_session(&self, kind: Kind, reason: &str, quits: bool) {
         let session = {
             let mut v = self.view.lock();
             match kind {
@@ -309,7 +314,11 @@ impl Shared {
             session.cancellation_token().cancel();
             self.collect(kind, &session);
             self.publish();
-            session.stop().await;
+            if quits {
+                session.stop_to_quit().await;
+            } else {
+                session.stop().await;
+            }
             if let Some(addr) = session.listen_addr() {
                 self.ports_had.lock().insert(addr.port(), Instant::now());
             }
@@ -470,8 +479,8 @@ pub(super) async fn supervise(sh: Arc<Shared>) {
     let peers = sh.clone();
     let _ = tokio::task::spawn_blocking(move || peers.save_peers(true)).await;
     tokio::join!(
-        sh.stop_session(Kind::Air, "BoltTorrent closed"),
-        sh.stop_session(Kind::Intake, "BoltTorrent closed"),
+        sh.end_session(Kind::Air, "BoltTorrent closed", true),
+        sh.end_session(Kind::Intake, "BoltTorrent closed", true),
     );
     sh.publish();
     drop(_guard);

@@ -70,6 +70,7 @@ items into the signed update file. -->
 - On some computers with Windows the program crashed unseen each time it was closed, after everything was saved. It closes cleanly now.
 - A router that refuses to forward the port with UPnP is asked again less and less often, at least once an hour, not every 30 seconds.
   The log says it once and names the reason the router gives.
+- BoltTorrent quits as soon as everything is saved and the trackers know: before, it always waited a whole second. On a Mac its windows go at once.
 
 ### The window
 

@@ -69,6 +69,7 @@ use peer_binary_protocol::Handshake;
 use serde::{Deserialize, Serialize};
 use tokio::sync::Notify;
 use tokio_util::sync::{CancellationToken, DropGuard};
+use tokio_util::task::{TaskTracker, task_tracker::TaskTrackerToken};
 use tracing::{Instrument, debug, debug_span, error, info, trace, warn};
 use tracker_comms::{TrackerComms, UdpTrackerClient};
 
@@ -178,6 +179,8 @@ pub struct Session {
     // Lifecycle management
     cancellation_token: CancellationToken,
     _cancellation_token_drop_guard: DropGuard,
+    /// BoltTorrent (issue #78): what has something to finish after `cancellation_token` is cancelled.
+    tasks: TaskTracker,
 
     // Runtime settings
     output_folder: PathBuf,
@@ -1125,6 +1128,7 @@ impl Session {
 
             // A DHT that cannot start is not worth losing the trackers and the peers for: the
             // session goes on without it (`get_dht()` tells), as it does without uTP.
+            let tasks = TaskTracker::new();
             let dht = if let Some(dht_config) = opts.dht.take() {
                 let dht = if let Some(persistence_config) = dht_config.persistence {
                     PersistentDht::create(
@@ -1135,6 +1139,7 @@ impl Session {
                         Some(token.clone()),
                         bind_device.as_ref(),
                         dht_resolver.clone(),
+                        Some(tasks.token()),
                     )
                     .await
                     .context("error initializing persistent DHT")
@@ -1226,6 +1231,7 @@ impl Session {
                 db: RwLock::new(Default::default()),
                 _cancellation_token_drop_guard: token.clone().drop_guard(),
                 cancellation_token: token,
+                tasks,
                 announce_port: listen_result.as_ref().and_then(|l| l.announce_port),
                 listen_addr: listen_result.as_ref().map(|l| l.addr),
                 default_storage_factory: opts.default_storage_factory,
@@ -1726,7 +1732,17 @@ impl Session {
         name: impl Into<Cow<'static, str>>,
         fut: impl std::future::Future<Output = anyhow::Result<()>> + Send + 'static,
     ) {
-        spawn_with_cancel(span, name, self.cancellation_token.clone(), fut);
+        let ends = self.ends();
+        spawn_with_cancel(span, name, self.cancellation_token.clone(), async move {
+            let _ends = ends;
+            fut.await
+        });
+    }
+
+    /// Held by a task of the session or of its torrents until all it has is let go: `stop_to_quit`
+    /// waits for these.
+    pub(crate) fn ends(&self) -> TaskTrackerToken {
+        self.tasks.token()
     }
 
     pub(crate) fn rs(&self) -> Option<tracing::Id> {
@@ -1735,6 +1751,26 @@ impl Session {
 
     /// Stop the session and all managed tasks.
     pub async fn stop(&self) {
+        // this sucks, but hopefully will be enough
+        self.stop_within(tokio::time::sleep(Duration::from_secs(1))).await;
+    }
+
+    /// BoltTorrent (issue #78): the same when the program ends right after it. Nothing will want the
+    /// ports again, so it takes as long as the tasks need to let go, the trackers to hear "stopped"
+    /// and the DHT to be saved: a moment, and no longer than the second of `stop`.
+    pub async fn stop_to_quit(&self) {
+        self.stop_within(async {
+            let gone = async {
+                self.tasks.close();
+                self.tasks.wait().await;
+                tracker_comms::every_stopped_is_told().await;
+            };
+            let _ = tokio::time::timeout(Duration::from_secs(1), gone).await;
+        })
+        .await;
+    }
+
+    async fn stop_within(&self, wind_down: impl Future<Output = ()>) {
         let torrents = self
             .db
             .read()
@@ -1756,8 +1792,7 @@ impl Session {
             // Issue #72: what was hashed since it was saved last.
             self.save_hashed_at_stop().await;
         });
-        // this sucks, but hopefully will be enough
-        let (saved, ()) = tokio::join!(saved, tokio::time::sleep(Duration::from_secs(1)));
+        let (saved, ()) = tokio::join!(saved, wind_down);
         if !are_pieces_saved {
             warn!("the disk is too slow: pieces downloaded last may be downloaded again");
         } else if saved.is_err() {

@@ -439,7 +439,11 @@ impl TorrentStateLive {
         name: impl Into<Cow<'static, str>>,
         fut: impl std::future::Future<Output = crate::Result<()>> + Send + 'static,
     ) {
-        spawn_with_cancel(span, name, self.cancellation_token.clone(), fut);
+        let ends = self.shared.session.upgrade().map(|s| s.ends());
+        spawn_with_cancel(span, name, self.cancellation_token.clone(), async move {
+            let _ends = ends;
+            fut.await
+        });
     }
 
     pub fn down_speed_estimator(&self) -> &SpeedEstimator {
