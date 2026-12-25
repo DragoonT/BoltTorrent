@@ -112,7 +112,7 @@ fn fact(icon: &'static str, text: String, p: &Palette) -> Div {
         .gap(px(7.))
         .text(12., 17.)
         .text_color(p.text_2)
-        .child(theme::svg_icon(icon, 14., p.text_3).flex_shrink_0().mt(px(1.5)))
+        .child(theme::svg_icon(icon, 16., p.text_3).flex_shrink_0().mt(px(0.5)))
         .child(div().min_w_0().child(text))
 }
 

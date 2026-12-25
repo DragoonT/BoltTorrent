@@ -449,7 +449,7 @@ impl Stage {
         let lit = self.light(now, window, cx);
         self.painted.clear();
         // Those a screen away are drawn before they come into sight.
-        let sight = Bounds::new(Point::default(), window.viewport_size());
+        let sight = Bounds::new(Point::default(), crate::chrome::room(window));
         let sight = sight.dilate(sight.size.height);
         for s in slots.iter().filter(|s| s.seen() <= 0. && sight.intersects(&s.at)) {
             art::prepare(s.award, s.dress.shown(), s.at.size.width.into(), s.place, window.scale_factor(), cx);
