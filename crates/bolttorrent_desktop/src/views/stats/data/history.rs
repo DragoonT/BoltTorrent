@@ -42,6 +42,28 @@ impl Sum {
         self.active += u32::from(day.up > 0);
     }
 
+    /// Both together: the columns of the chart added up.
+    pub fn and(&self, o: &Sum) -> Sum {
+        let add = |a: UpDown, b: UpDown| UpDown {
+            up: a.up.saturating_add(b.up),
+            down: a.down.saturating_add(b.down),
+        };
+        // The earlier of two equal peaks.
+        let peak = match (self.peak, o.peak) {
+            (Some(a), Some(b)) if b.bytes_per_sec > a.bytes_per_sec => Some(b),
+            (a, b) => a.or(b),
+        };
+        Sum {
+            up: self.up.saturating_add(o.up),
+            down: self.down.saturating_add(o.down),
+            air: add(self.air, o.air),
+            unsplit: add(self.unsplit, o.unsplit),
+            peak,
+            peers: self.peers.max(o.peers),
+            active: self.active + o.active,
+        }
+    }
+
     /// Intake's part: what is neither Air's nor unsplit.
     pub fn intake(&self) -> UpDown {
         UpDown {
@@ -724,6 +746,18 @@ impl<'a> History<'a> {
             points.push(ratio(up, down));
         }
         RatioLine { before, points }
+    }
+
+    /// What each hour of the day brought on the average of the days of `span` that know their hours.
+    pub fn usual_hours(&self, span: Span, flow: Flow) -> [f64; 24] {
+        let (mut sums, mut n) = ([0_f64; 24], 0_f64);
+        for hours in self.within(span).filter_map(|(_, day)| day.hours.as_ref()) {
+            n += 1.;
+            for (h, sum) in sums.iter_mut().enumerate() {
+                *sum += flow.of(hours.up[h], hours.down[h]) as f64;
+            }
+        }
+        sums.map(|v| v / n.max(1.))
     }
 
     /// The average day of each weekday by the hour, over the days of `span` whose hours are

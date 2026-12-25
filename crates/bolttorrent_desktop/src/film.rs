@@ -8,6 +8,8 @@
 //! Times are milliseconds from the moment the window is parked. Pointer acts are in the
 //! window's logical pixels and go through `Window::dispatch_event`, as if a real pointer had
 //! done it, so hovers, presses, menus and drags work; keys go through `dispatch_keystroke`.
+//! `1000 walk 100,300 900,300 800` takes the pointer there in 800 ms, 125 times a second as a
+//! mouse does, and draws nothing by itself: what a frame of it costs is what it costs a person.
 //! `--slow <x>` stretches the window's own animations so the frames come closer together.
 
 use std::path::PathBuf;
@@ -35,6 +37,8 @@ pub enum Act {
     /// What `--toast` takes.
     Toast(String),
     Move(f32, f32),
+    /// A step of a `walk`: as `Move`, but only what answers it is drawn again.
+    Step(f32, f32),
     /// The pointer moves with the left button down: after `down` it drags what is under it.
     Pull(f32, f32),
     Down(f32, f32),
@@ -105,6 +109,19 @@ pub fn parse_acts(s: &str) -> Result<Vec<(u64, Act)>, String> {
             .ok_or_else(|| format!("«{part}»: what to do?"))?;
         let rest: Vec<&str> = words.collect();
         let arg = rest.join(" ");
+        if verb == "walk" {
+            let [from, to, ms] = rest[..] else {
+                return Err(format!("«{part}»: walk x,y x,y ms"));
+            };
+            let ((x0, y0), (x1, y1)) = (xy(from)?, xy(to)?);
+            let ms: u64 = ms.parse().map_err(|_| format!("«{part}»: ms is not a number"))?;
+            let steps = (ms / 8).max(1);
+            out.extend((0..=steps).map(|i| {
+                let k = i as f32 / steps as f32;
+                (at + i * 8, Act::Step(x0 + (x1 - x0) * k, y0 + (y1 - y0) * k))
+            }));
+            continue;
+        }
         let act = match verb {
             "open" => Act::Open(arg),
             "close" | "esc" => Act::Close,
@@ -174,7 +191,7 @@ pub fn parse_acts(s: &str) -> Result<Vec<(u64, Act)>, String> {
             "type" if !arg.is_empty() => Act::Type(arg),
             _ => {
                 return Err(format!(
-                    "«{verb}»: acts are open, close, air, intake, stats, update, applications, toast, move, pull, down, up, \
+                    "«{verb}»: acts are open, close, air, intake, stats, update, applications, toast, move, walk, pull, down, up, \
                      click, menu, key, type, wheel, drag, dragto, drop, dragout"
                 ));
             }
@@ -243,6 +260,14 @@ pub fn perform(act: &Act, model: &Entity<AppModel>, window: &mut Window, cx: &mu
                 modifiers: m,
             }),
         ),
+        Act::Step(x, y) => {
+            let e = MouseMoveEvent {
+                position: at(*x, *y),
+                pressed_button: None,
+                modifiers: m,
+            };
+            window.dispatch_event(PlatformInput::MouseMove(e), cx);
+        }
         Act::Down(x, y) => pointer(
             window,
             cx,
@@ -415,6 +440,11 @@ mod tests {
             vec![(10, Act::Type("ubuntu 24.04".into()))]
         );
         assert!(parse_acts("10 type").is_err());
+        assert_eq!(
+            parse_acts("100 walk 0,10 20,10 16").unwrap(),
+            [(100, Act::Step(0., 10.)), (108, Act::Step(10., 10.)), (116, Act::Step(20., 10.))]
+        );
+        assert!(parse_acts("100 walk 0,10 20,10").is_err());
     }
 
     #[test]

@@ -241,6 +241,12 @@ impl AppView {
         self.side.clone()
     }
 
+    /// The window of awards as this one shows it.
+    #[cfg(test)]
+    pub fn awards(&self) -> Entity<AchievementsView> {
+        self.achievements.clone()
+    }
+
     pub fn new(
         model: Entity<AppModel>,
         mica: bool,
@@ -326,8 +332,10 @@ impl AppView {
         let m = &model;
         let details = cx.new(|cx| DetailsView::new(m.clone(), cx));
         let stats = cx.new(|cx| StatsView::new(m.clone(), cx));
+        let achievements = cx.new(|cx| AchievementsView::new(m.clone(), cx));
         if offscreen {
             stats.update(cx, |s, cx| s.off_screen(cx));
+            achievements.update(cx, |s, cx| s.off_screen(cx));
         }
         let (d, s) = (details.clone(), stats.clone());
         let settings = cx.new(|cx| SettingsView::new(m.clone(), cx));
@@ -375,7 +383,7 @@ impl AppView {
             plugins: cx.new(|cx| PluginsDialog::new(m.clone(), cx)),
             palette: cx.new(|cx| PaletteView::new(m.clone(), cx).with_settings(settings, cx)),
             keys: cx.new(|cx| crate::views::keys_card::KeysCard::new(m.clone(), window, cx)),
-            achievements: cx.new(|cx| AchievementsView::new(m.clone(), cx)),
+            achievements,
             toasts: cx.new(|cx| ToastsView::new(m.clone(), cx)),
             classic: cx.new(|cx| ClassicView::new(m.clone(), d, s, cx)),
             picker: cx.new(|cx| LookPicker::new(m.clone(), cx)),
@@ -790,6 +798,7 @@ impl AppView {
 
 impl Render for AppView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        crate::prof::frame_begins();
         let _prof = crate::prof::probe("app");
         let p = theme::colors(cx);
         let model = self.model.clone();
@@ -1105,8 +1114,9 @@ impl Render for AppView {
                 this
             })
             .child(layout)
-            // Right over the page they stand on: a trophy that moves draws itself, not the page.
-            .children((stats_open && ready && !remote).then(|| self.stats.read(cx).trophies()))
+            // Right over the page they stand on: a trophy that moves draws itself, not the page, and
+            // so does the chart under the pointer.
+            .children((stats_open && ready && !remote).then(|| self.stats.read(cx).over()).into_iter().flatten())
             // The drawer, when Tablo has no column for the details (the inspector hidden).
             .when(
                 look == Look::Tablo && !remote && !self.model.read(cx).tablo_panel_column(),
@@ -1141,7 +1151,7 @@ impl Render for AppView {
             // Over the add dialog too: that one may lack the room this one makes.
             .child(self.space.clone())
             .child(self.month.clone())
-            .child(self.achievements.clone())
+            .children(AchievementsView::layers(&self.achievements, cx))
             .child(self.palette.clone())
             .child(self.keys.clone())
             .child(self.confirm.clone())

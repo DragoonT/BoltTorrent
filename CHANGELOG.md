@@ -80,6 +80,19 @@ items into the signed update file. -->
 - The right button opens a menu nearly everywhere: on every tile, on the network, the speed and Settings in the title, on each part of the
   status bar, the empty part of the list, a filter, the details with their folder, trackers and dates, a line of a log, a finished
   download, a day in Statistics, an award, a setting. What can be copied is copied there. The menu of a text box speaks your language.
+### The window
+
+- Statistics: the chart answers the pointer smoothly. The card with the numbers glides from day to day, the day in light comes up and the
+  others step back. Pull along the days to add them up; Esc or a press lets the sum go.
+- Statistics: a day many times bigger than the others no longer flattens the chart. Its column is cut, and the scale says where
+  and how far it really goes. A star marks the best day, a small cup the day you earned an award: press it to open the award.
+- Statistics: beside each big number there is a small picture of how it came about: how the total grew against the period before, how the
+  ratio went, which day had the record.
+- Awards: every trophy plays something of its own when you point at it: the coin runs round the cup, the phoenix burns down and rises again.
+  Press the big one to see it once more. It works in the row on the Statistics page too.
+- Awards: the window is new. The nearest awards stand on top. The steps of one thing, such as 10, 100 and 1000 copies, are one path with a line that
+  fills up on the way to the next step. Secrets are a short list of hints. The big one tells which of your awards it was and what you sent
+  that day, or when it comes if you go on like this. “Earned” goes by the day, “Ahead” by how near an award is.
 
 ## 2.8.1 — 2026-12-24
 

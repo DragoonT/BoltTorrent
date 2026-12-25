@@ -839,6 +839,12 @@ impl State {
                 }
                 _ => down,
             };
+            // One day of a list like the owner's was ten times the others.
+            let (up, down) = match (scenario, d) {
+                (Scenario::Few, 15) => (155., 251.),
+                (Scenario::Few, 24) => (up, 123.),
+                _ => (up, down),
+            };
             let peak = (!off)
                 .then_some(date.and_hms_opt(if d == 0 { 0 } else { 21 }, 40, 0))
                 .flatten()
