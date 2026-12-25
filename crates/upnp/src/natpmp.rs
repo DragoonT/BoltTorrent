@@ -20,6 +20,9 @@ pub const NATPMP_PORT: u16 = 5351;
 /// The lifetime asked for, as the RFC recommends (2 hours).
 pub const DEFAULT_LIFETIME: u32 = 7200;
 const RETRIES: [u64; 4] = [250, 500, 1000, 2000];
+/// How long the removal of one forwarding may take: the program waits for it when it quits
+/// (issue #78), and a forwarding that stays ends with its lifetime.
+const REMOVAL: Duration = Duration::from_secs(1);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Protocol {
@@ -421,9 +424,14 @@ impl NatPmpForwarder {
         }
         if let Some(state) = last {
             for (proto, port, _) in state.mapped {
-                match client.unmap(proto, port).await {
-                    Ok(()) => debug!(port, "NAT-PMP forwarding removed"),
-                    Err(e) => debug!(port, "NAT-PMP forwarding not removed: {e:#}"),
+                match tokio::time::timeout(REMOVAL, client.unmap(proto, port)).await {
+                    Ok(Ok(())) => debug!(port, "NAT-PMP forwarding removed"),
+                    Ok(Err(e)) => debug!(port, "NAT-PMP forwarding not removed: {e:#}"),
+                    // Nor will it answer about the others.
+                    Err(_) => {
+                        debug!(port, "NAT-PMP forwarding not removed: the router is silent");
+                        break;
+                    }
                 }
             }
         }
@@ -494,8 +502,8 @@ mod tests {
         fake_router_with(Arc::new(AtomicU32::new(1)), None).await
     }
 
-    /// The router answers with the epoch in `epoch` and grants `granted` seconds (else what
-    /// was asked for).
+    /// The router answers with the epoch in `epoch` (`u32::MAX`: it is off) and grants `granted`
+    /// seconds (else what was asked for).
     async fn fake_router_with(
         epoch: Arc<AtomicU32>,
         granted: Option<u32>,
@@ -512,7 +520,11 @@ mod tests {
                 let (n, from) = sock.recv_from(&mut buf).await.unwrap();
                 let req = buf[..n].to_vec();
                 log.lock().unwrap().push(req.clone());
-                let e = epoch.load(Ordering::SeqCst).to_be_bytes();
+                let e = epoch.load(Ordering::SeqCst);
+                if e == u32::MAX {
+                    continue;
+                }
+                let e = e.to_be_bytes();
                 let answer: Vec<u8> = match req[1] {
                     0 => vec![0, 128, 0, 0, e[0], e[1], e[2], e[3], 198, 51, 100, 7],
                     op => {
@@ -579,6 +591,37 @@ mod tests {
         assert_eq!(seen.len(), 5, "{seen:?}");
         assert_eq!(seen[3], encode_map_request(Protocol::Tcp, 40000, 0, 0));
         assert_eq!(seen[4], encode_map_request(Protocol::Udp, 40000, 0, 0));
+    }
+
+    /// Issue #78: a router that went off since must not hold the program for seconds at its end.
+    #[tokio::test]
+    async fn a_router_that_went_silent_does_not_hold_the_end() {
+        let epoch = Arc::new(AtomicU32::new(1));
+        let (router, _) = fake_router_with(epoch.clone(), None).await;
+        let mut fwd = NatPmpForwarder::new(
+            Ipv4Addr::LOCALHOST,
+            Ipv4Addr::LOCALHOST,
+            vec![(Protocol::Tcp, 40300), (Protocol::Udp, 40300)],
+        );
+        fwd.gateway = router;
+        let (stop_tx, stop_rx) = tokio::sync::oneshot::channel::<()>();
+        let (mapped_tx, mapped) = tokio::sync::oneshot::channel::<usize>();
+        let mapped_tx = Mutex::new(Some(mapped_tx));
+        let task = tokio::spawn(fwd.run_until(
+            async move {
+                let _ = stop_rx.await;
+            },
+            move |s| {
+                let _ = mapped_tx.lock().unwrap().take().unwrap().send(s.mapped.len());
+            },
+        ));
+        assert_eq!(mapped.await.unwrap(), 2);
+        epoch.store(u32::MAX, Ordering::SeqCst);
+        let from = std::time::Instant::now();
+        stop_tx.send(()).unwrap();
+        task.await.unwrap().unwrap();
+        let took = from.elapsed();
+        assert!(took < Duration::from_secs(2), "it took {took:?}");
     }
 
     fn map_requests(seen: &Mutex<Vec<Vec<u8>>>) -> usize {

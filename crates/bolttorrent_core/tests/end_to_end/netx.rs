@@ -331,6 +331,8 @@ async fn trackers_of_the_web_list_reach_what_was_added_before_it() {
     let list = format!("http://{}/all.txt", listener.local_addr().unwrap());
     let (go, wait) = tokio::sync::watch::channel(false);
     let server = tokio::spawn(async move {
+        // BoltTorrent started before the network: the first question fails.
+        drop(listener.accept().await.unwrap());
         loop {
             let (mut s, _) = listener.accept().await.unwrap();
             let mut wait = wait.clone();
@@ -378,7 +380,7 @@ async fn trackers_of_the_web_list_reach_what_was_added_before_it() {
     let private = add(&engine, "the-private-one", true).await;
     assert!(of_web(&engine, &public).is_empty(), "the list is not here yet");
     go.send(true).unwrap();
-    wait_until("the list reaches the download", 15, || of_web(&engine, &public) == [1, 2]).await;
+    wait_until("the list reaches the download", 30, || of_web(&engine, &public) == [1, 2]).await;
     assert!(of_web(&engine, &private).is_empty(), "a private torrent keeps its own");
     engine.shutdown().await;
     drop(engine);
@@ -388,4 +390,24 @@ async fn trackers_of_the_web_list_reach_what_was_added_before_it() {
     let next = add(&engine, "after-a-restart", false).await;
     assert_eq!(of_web(&engine, &next), [1, 2], "the list of the last time");
     engine.shutdown().await;
+}
+
+/// Issue #78: a server that is slow with the list does not hold the program when it quits.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn quitting_does_not_wait_for_the_web_list() {
+    init_logs();
+    let tmp = tempfile::tempdir().unwrap();
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let list = format!("http://{}/all.txt", listener.local_addr().unwrap());
+    let engine = engine_with(tmp.path(), |s| {
+        s.settings.net.add_trackers_url_enabled = true;
+        s.settings.net.add_trackers_url = list;
+    })
+    .await;
+    // It takes the question and says nothing.
+    let (_asked, _) = tokio::time::timeout(Duration::from_secs(20), listener.accept()).await.unwrap().unwrap();
+    let from = std::time::Instant::now();
+    engine.shutdown().await;
+    let took = from.elapsed();
+    assert!(took < Duration::from_secs(3), "it took {took:?}");
 }

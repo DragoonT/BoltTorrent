@@ -21812,11 +21812,11 @@ msgstr "A lista 6 óránként újra letöltődik."
 msgid "A link to a text file with one tracker a line."
 msgstr "Link egy szövegfájlra, soronként egy trackerrel."
 
-#. Russian: Не удалось загрузить: {e}. Новая попытка через 10 минут.
+#. Russian: Не удалось загрузить: {e}. BoltTorrent попробует ещё раз сам.
 #: crates/bolttorrent_desktop/src/views/settings/netx.rs
 #, python-brace-format
-msgid "Couldn't load it: {e}. Trying again in 10 minutes."
-msgstr "Nem sikerült betölteni: {e}. Új próbálkozás 10 perc múlva."
+msgid "Couldn't load it: {e}. BoltTorrent will try again by itself."
+msgstr "Nem sikerült betölteni: {e}. A BoltTorrent magától újra próbálja."
 
 #. Russian: трекер, трекера, трекеров
 #: crates/bolttorrent_desktop/src/views/settings/netx.rs
@@ -34440,6 +34440,9 @@ msgstr "A torrentek várnak, és maguktól folytatódnak. Semmi sem kerüli meg 
 #: crates/bolttorrent_services/src/webui/assets/words.json
 msgid "Wrong user name or password"
 msgstr "Hibás felhasználónév vagy jelszó"
+
+#~ msgid "Couldn't load it: {e}. Trying again in 10 minutes."
+#~ msgstr "Nem sikerült betölteni: {e}. Új próbálkozás 10 perc múlva."
 
 #~ msgid "{got} of {in_group}"
 #~ msgstr "{got} / {in_group}"

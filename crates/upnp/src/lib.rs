@@ -163,29 +163,39 @@ fn tag(xml: &str, name: &str) -> Option<String> {
 #[derive(Debug, Default)]
 struct Refused {
     times: u32,
-    why: String,
+    /// The reasons the log has already; an empty one stands for a router that does not answer.
+    told: HashSet<String>,
 }
 
 impl Refused {
     const MOST: Duration = Duration::from_secs(60 * 60);
 
     /// How long to wait after this refusal, and whether the log has not said it yet.
-    fn again(&mut self, why: String, every: Duration) -> (Duration, bool) {
-        let news = self.times == 0 || self.why != why;
+    fn again(&mut self, why: &str, every: Duration) -> (Duration, bool) {
         let wait = every.saturating_mul(1u32 << self.times.min(16)).min(Self::MOST.max(every));
         self.times += 1;
-        self.why = why;
-        (wait, news)
+        (wait, self.told.insert(why.to_owned()))
+    }
+
+    /// The router did not answer: it is off, starts again, or this computer is away from it. That
+    /// is no refusal, and when it is back it is asked as if for the first time. True: news.
+    fn silent(&mut self) -> bool {
+        self.times = 0;
+        self.told.insert(String::new())
     }
 }
 
+/// How long a router may think about a forwarding: one that goes off meanwhile never answers.
+const ANSWER: Duration = Duration::from_secs(20);
+
+/// None: the port is forwarded. Some: why the router refused. An error: it did not answer.
 async fn forward_port(
     control_url: Url,
     local_ip: IpAddr,
     port: u16,
     lease_duration: Duration,
     http: Option<&dyn UpnpHttp>,
-) -> anyhow::Result<()> {
+) -> anyhow::Result<Option<String>> {
     let request_body = format!(
         r#"
         <s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/"
@@ -219,11 +229,10 @@ async fn forward_port(
 
     trace!(status = %status, text=response_text, "AddPortMapping response");
     if !(200..300).contains(&status) {
-        bail!("{}", refusal(status, &response_text));
-    } else {
-        debug!(%local_ip, port, "successfully port forwarded");
+        return Ok(Some(refusal(status, &response_text)));
     }
-    Ok(())
+    debug!(%local_ip, port, "successfully port forwarded");
+    Ok(None)
 }
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
@@ -606,32 +615,41 @@ impl UpnpPortForwarder {
             } else if tokio::time::Instant::now() < not_before {
                 continue;
             }
-            let answer = forward_port(
+            let asked = forward_port(
                 control_url.clone(),
                 ip,
                 port,
                 lease_duration,
                 self.http.as_deref(),
-            )
-            .await;
+            );
+            let answer = tokio::time::timeout(ANSWER, asked)
+                .await
+                .unwrap_or_else(|_| Err(anyhow::anyhow!("no answer in {} s", ANSWER.as_secs())));
             match answer {
-                Ok(()) => {
-                    if refused.times > 0 {
+                Ok(None) => {
+                    if !refused.told.is_empty() {
                         info!("the router forwards port {port} now");
                     }
                     refused = Refused::default();
                 }
                 Err(e) => {
-                    let (wait, news) = refused.again(format!("{e:#}"), every);
+                    not_before = tokio::time::Instant::now();
+                    if refused.silent() {
+                        warn!("the router does not answer, port {port} is not forwarded: {e:#}. BoltTorrent keeps asking");
+                    } else {
+                        debug!("the router does not answer about port {port}: {e:#}");
+                    }
+                }
+                Ok(Some(why)) => {
+                    let (wait, news) = refused.again(&why, every);
                     // The tick itself may come a moment early.
                     not_before = tokio::time::Instant::now() + wait - Duration::from_secs(1).min(every / 2);
                     if news {
                         warn!(
-                            "the router did not forward port {port}: {}. BoltTorrent asks again, less and less often, at least once an hour",
-                            refused.why
+                            "the router did not forward port {port}: {why}. BoltTorrent asks again, less and less often, at least once an hour"
                         );
                     } else {
-                        debug!("the router did not forward port {port}: {}", refused.why);
+                        debug!("the router did not forward port {port}: {why}");
                     }
                 }
             }
@@ -746,13 +764,13 @@ mod tests {
         let mut waits = Vec::new();
         let mut told = 0;
         for _ in 0..12 {
-            let (wait, news) = refused.again("HTTP 500".into(), half_minute);
+            let (wait, news) = refused.again("HTTP 500", half_minute);
             waits.push(wait.as_secs());
             told += u32::from(news);
         }
         assert_eq!(waits, [30, 60, 120, 240, 480, 960, 1920, 3600, 3600, 3600, 3600, 3600]);
         assert_eq!(told, 1);
-        assert!(refused.again("HTTP 500, error 718".into(), half_minute).1, "another reason is news");
+        assert!(refused.again("HTTP 500, error 718", half_minute).1, "another reason is news");
     }
 
     /// Its answers in turn: the port is asked for again after a refusal, and kept once it is given.
@@ -788,6 +806,59 @@ mod tests {
                 assert_eq!(count(), 6, "the forwarding is kept alive as before");
             } => {}
         }
+    }
+
+    /// A router that restarts, or a laptop away from home, is no refusal: within half a minute of its
+    /// return it is asked, as before there was a longer wait.
+    #[tokio::test(start_paused = true)]
+    async fn a_router_that_does_not_answer_is_asked_as_often_as_ever() {
+        struct Router(Arc<std::sync::atomic::AtomicU32>);
+        impl UpnpHttp for Router {
+            fn request(&self, _: reqwest::Request) -> BoxFuture<'static, anyhow::Result<(u16, String)>> {
+                let n = self.0.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                Box::pin(async move {
+                    match n {
+                        // It goes off in the middle of the fifth question and stays away.
+                        4 => std::future::pending().await,
+                        5..100 => bail!("nobody there"),
+                        _ => Ok((500, FAULT.to_owned())),
+                    }
+                })
+            }
+        }
+        let asked = Arc::new(std::sync::atomic::AtomicU32::new(0));
+        let pf = UpnpPortForwarder::new(vec![4240], None, None).unwrap().with_http(Arc::new(Router(asked.clone())));
+        let ip = LocalIp { router: None, last: IpAddr::from([192, 168, 1, 2]) };
+        let url = Url::parse("http://192.168.1.1/ctl").unwrap();
+        let after = |secs| tokio::time::sleep(Duration::from_secs(secs));
+        let count = || asked.load(std::sync::atomic::Ordering::SeqCst);
+        tokio::select! {
+            _ = pf.manage_port(url, ip, 4240) => unreachable!(),
+            _ = async {
+                after(455).await;
+                assert_eq!(count(), 5, "refused at 0, 30, 90 and 210 s, and asked again at 450");
+                after(600).await;
+                assert_eq!(count(), 25, "every half a minute while it is away");
+                after(75 * 30).await;
+                assert_eq!(count(), 100);
+                after(30).await;
+                assert_eq!(count(), 101, "it is back and refuses");
+                after(30).await;
+                assert_eq!(count(), 102, "the waits begin anew");
+                after(30).await;
+                assert_eq!(count(), 102, "and grow");
+            } => {}
+        }
+    }
+
+    #[test]
+    fn a_router_that_comes_and_goes_is_told_of_once() {
+        let every = Duration::from_secs(30);
+        let mut refused = Refused::default();
+        assert!(refused.again("HTTP 500", every).1);
+        assert!(refused.silent());
+        assert!(!refused.again("HTTP 500", every).1);
+        assert!(!refused.silent());
     }
 
     #[test]

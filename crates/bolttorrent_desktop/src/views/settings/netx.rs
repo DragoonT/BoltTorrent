@@ -352,8 +352,8 @@ impl SettingsView {
             .to_owned()
         } else if let Some(e) = &st.url_error {
             url_warn = Some(Lf!(
-                "Couldn't load it: {e}. Trying again in 10 minutes.",
-                "Не удалось загрузить: {e}. Новая попытка через 10 минут.",
+                "Couldn't load it: {e}. BoltTorrent will try again by itself.",
+                "Не удалось загрузить: {e}. BoltTorrent попробует ещё раз сам.",
             ));
             L(
                 "A link to a text file with one tracker a line.",

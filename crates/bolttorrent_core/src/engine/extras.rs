@@ -26,6 +26,8 @@ use crate::{
 
 /// How often the list from the URL is fetched again.
 const URL_REFRESH: Duration = Duration::from_secs(6 * 3600);
+/// The wait after a list that could not be fetched, at most.
+const URL_RETRY: Duration = Duration::from_secs(600);
 /// The loop's pace; a settings change wakes it at once.
 const LOOP: Duration = Duration::from_secs(5);
 /// Largest tracker list taken from a URL.
@@ -286,10 +288,11 @@ impl Shared {
         if seed.kind != Kind::Intake || meta.private {
             return;
         }
-        let extra = self.extra_trackers();
+        // Asked first: a list that comes in between is then in `extra`, or comes with `give_the_list`.
         if self.waits_for_list() {
             self.extras.without_list.lock().push(meta.info_hash.clone());
         }
+        let extra = self.extra_trackers();
         if extra.is_empty() {
             return;
         }
@@ -315,12 +318,10 @@ impl Shared {
 
     /// The list came: the downloads added before it get its trackers, as they would have.
     async fn give_the_list(&self) {
-        if self.extras.without_list.lock().is_empty() {
-            return;
-        }
-        // An add holds it from its look at the list until the download is in the store.
+        // An add holds it from its look at the list until the download is in the store, so nothing
+        // is asked before it: who waits may not have said so yet.
         let _guard = self.op_lock.lock().await;
-        if self.shutdown.is_cancelled() {
+        if self.shutdown.is_cancelled() || self.extras.without_list.lock().is_empty() {
             return;
         }
         let extra = self.extra_trackers();
@@ -447,6 +448,7 @@ async fn run(sh: Weak<Shared>, shutdown: CancellationToken) {
     let mut last_address: Option<(Option<Ipv4Addr>, Option<String>, Option<u16>)> = None;
     let mut next_url_fetch = tokio::time::Instant::now();
     let mut url_for: Option<String> = None;
+    let mut url_misses = 0;
     loop {
         let Some(shared) = sh.upgrade() else { break };
         let poke = shared.clone();
@@ -468,13 +470,19 @@ async fn run(sh: Weak<Shared>, shutdown: CancellationToken) {
                 shared.extras.without_list.lock().clear();
             }
             url_for = url.clone();
+            url_misses = 0;
             next_url_fetch = tokio::time::Instant::now();
         }
         if let (Some(url), Some(session)) = (&url, &session)
             && tokio::time::Instant::now() >= next_url_fetch
         {
+            // A server that does not answer must not hold the program when it quits (issue #78).
+            let fetched = tokio::select! {
+                fetched = fetch_tracker_list(session, url) => fetched,
+                _ = shutdown.cancelled() => break,
+            };
             next_url_fetch = tokio::time::Instant::now()
-                + match fetch_tracker_list(session, url).await {
+                + match fetched {
                     Ok(tiers) => {
                         let count = tiers.iter().map(Vec::len).sum();
                         tracing::info!("Tracker list loaded: {count} tracker(s)");
@@ -489,13 +497,16 @@ async fn run(sh: Weak<Shared>, shutdown: CancellationToken) {
                         status.url_trackers = count;
                         status.url_fetched_unix = Some(unix_now());
                         status.url_error = None;
+                        url_misses = 0;
                         URL_REFRESH
                     }
                     Err(e) => {
                         let why = sanitize(&format!("{e:#}"));
                         tracing::warn!("Could not load the tracker list: {why}");
                         shared.extras.status.lock().url_error = Some(why);
-                        Duration::from_secs(600)
+                        let wait = url_retry(url_misses, !shared.waits_for_list());
+                        url_misses += 1;
+                        wait
                     }
                 };
         }
@@ -844,6 +855,15 @@ fn refuse_air(probe: Arc<dyn AdapterProbe>, seen: Vec<IpAddr>) -> RefuseLocal {
     })
 }
 
+/// When a list that could not be fetched is asked for again. While there is none at all it is soon:
+/// BoltTorrent may have started before the network, and downloads wait for it (issue #79).
+fn url_retry(misses: u32, have_one: bool) -> Duration {
+    if have_one {
+        return URL_RETRY;
+    }
+    Duration::from_secs(10).saturating_mul(1 << misses.min(8)).min(URL_RETRY)
+}
+
 fn copy_header(url: &str) -> String {
     format!("# {url}\n")
 }
@@ -970,6 +990,32 @@ mod tests {
         assert_eq!(read(&net), Some((url.to_owned(), tiers)));
         net.add_trackers_url = "https://lists.example/all.txt2".into();
         assert_eq!(read(&net), None, "it is of another address");
+    }
+
+    /// Issue #79: the list comes while a download is being added, which has looked and found none.
+    #[tokio::test]
+    async fn a_list_that_comes_during_an_add_reaches_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let engine = offline_in(dir.path());
+        let sh = engine.shared.clone();
+        let add = sh.op_lock.lock().await;
+        let gives = tokio::spawn({
+            let sh = sh.clone();
+            async move { sh.give_the_list().await }
+        });
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        sh.extras.without_list.lock().push("the one being added".into());
+        drop(add);
+        gives.await.unwrap();
+        assert!(sh.extras.without_list.lock().is_empty(), "nobody looked at it");
+    }
+
+    #[test]
+    fn a_list_that_is_not_here_is_asked_for_soon() {
+        let waits: Vec<u64> = (0..8).map(|misses| url_retry(misses, false).as_secs()).collect();
+        assert_eq!(waits, [10, 20, 40, 80, 160, 320, 600, 600]);
+        assert_eq!(url_retry(u32::MAX, false), URL_RETRY);
+        assert_eq!(url_retry(0, true), URL_RETRY, "the copy of last time will do meanwhile");
     }
 
     #[test]

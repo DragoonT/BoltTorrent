@@ -21756,11 +21756,11 @@ msgstr "列表每 6 小时重新下载一次。"
 msgid "A link to a text file with one tracker a line."
 msgstr "指向文本文件的链接，文件里每行一个 Tracker。"
 
-#. Russian: Не удалось загрузить: {e}. Новая попытка через 10 минут.
+#. Russian: Не удалось загрузить: {e}. BoltTorrent попробует ещё раз сам.
 #: crates/bolttorrent_desktop/src/views/settings/netx.rs
 #, python-brace-format
-msgid "Couldn't load it: {e}. Trying again in 10 minutes."
-msgstr "无法载入：{e}。10 分钟后重试。"
+msgid "Couldn't load it: {e}. BoltTorrent will try again by itself."
+msgstr "无法载入：{e}。BoltTorrent 会自动重试。"
 
 #. Russian: трекер, трекера, трекеров
 #: crates/bolttorrent_desktop/src/views/settings/netx.rs
@@ -34372,6 +34372,9 @@ msgstr "种子会等待并自动继续。没有任何流量绕过 VPN"
 #: crates/bolttorrent_services/src/webui/assets/words.json
 msgid "Wrong user name or password"
 msgstr "用户名或密码错误"
+
+#~ msgid "Couldn't load it: {e}. Trying again in 10 minutes."
+#~ msgstr "无法载入：{e}。10 分钟后重试。"
 
 #~ msgid "{got} of {in_group}"
 #~ msgstr "{got} / {in_group}"
