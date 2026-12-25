@@ -505,7 +505,7 @@ fn classic_split(q: &Palette, n: usize, wide: bool) -> Div {
     };
     let side = div()
         .flex_shrink_0()
-        .w((theme::fs(10.) * 9.5).max(px(108.)))
+        .w((theme::fs(10.) * 9.5).max(px(115.)))
         .p(px(4.))
         .col()
         .gap(px(1.))
@@ -532,7 +532,7 @@ fn classic_split(q: &Palette, n: usize, wide: bool) -> Div {
         d.px(px(7.))
             .row(6.)
             .child(div().rest().truncate().child(a))
-            .child(div().flex_shrink_0().w(px(84.)).child(b))
+            .child(div().flex_shrink_0().w(px(78.)).child(b))
     };
     let text = |t: &'static str| div().child(t).into_any_element();
     let head = cols(
