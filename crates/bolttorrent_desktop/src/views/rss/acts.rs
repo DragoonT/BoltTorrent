@@ -110,7 +110,7 @@ impl RssView {
     }
 
     pub(super) fn close(&mut self, _: &mut Window, cx: &mut Context<Self>) {
-        if self.menus.close() || self.popup.take().is_some() {
+        if self.menus.close() {
             cx.notify();
             return;
         }

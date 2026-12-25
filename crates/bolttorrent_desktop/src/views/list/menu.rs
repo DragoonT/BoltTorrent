@@ -61,8 +61,8 @@ pub enum RowAct {
     Sequential,
     /// qBittorrent's "Download first and last pieces first".
     FirstLast,
-    /// These three open a list of their own (`submenu`): "Queue ›", "Copy ›" and "More ›".
-    /// Tablo's menu shows it in its place, Classic's beside it.
+    /// These three open a list of their own (`submenu`) beside their line: "Queue ›", "Copy ›" and
+    /// "More ›".
     QueueMenu,
     CopyMenu,
     MoreMenu,
@@ -384,17 +384,6 @@ fn submenu_title(act: RowAct) -> &'static str {
     }
 }
 
-/// `submenu` as it stands in the menu's own place: under the line that leads back.
-pub fn in_place(t: &Torrent, act: RowAct) -> Vec<Entry> {
-    let back = Item {
-        pick: Pick::Back,
-        ..row(submenu_title(act), glyph::BACK, act)
-    };
-    let mut items = vec![Entry::Item(back), Entry::Sep];
-    items.extend(submenu(t, act).unwrap_or_default());
-    items
-}
-
 /// The category filter of the list (`cat` of List.tsx): local to the list, like there.
 #[derive(Clone, Debug, PartialEq, Eq, Default)]
 pub enum Cat {
@@ -430,8 +419,6 @@ impl Cat {
 #[derive(Clone, Debug, PartialEq)]
 pub enum Pick {
     Row(RowAct),
-    /// From a list in the row menu's place back to the menu.
-    Back,
     Sort(SortKey),
     /// The order turned round.
     Turn,
@@ -1098,21 +1085,16 @@ mod tests {
     }
 
     #[test]
-    fn a_list_in_the_menus_place_leads_back() {
+    fn three_lines_open_a_list_and_a_command_none() {
         let _g = own_lang();
         set_lang(Lang::En);
         let mut t = torrent("x", Kind::Intake, StateName::Downloading);
         t.queue_pos = Some(1);
         let menu = row_menu(&t, Kind::Intake);
         for act in [RowAct::QueueMenu, RowAct::CopyMenu, RowAct::MoreMenu] {
-            let line = item(&menu, act).unwrap();
-            assert_eq!(line.hint, Some("›"));
-            let list = in_place(&t, act);
-            let Entry::Item(back) = &list[0] else {
-                panic!("the way back comes first");
-            };
-            assert_eq!((&back.label, &back.pick), (&line.label, &Pick::Back));
-            assert_eq!(list[2..], submenu(&t, act).unwrap());
+            assert_eq!(item(&menu, act).unwrap().hint, Some("›"));
+            let list = submenu(&t, act).unwrap();
+            assert!(list.iter().any(|e| e.item().is_some()), "{act:?}");
         }
         assert!(submenu(&t, RowAct::Check).is_none());
     }

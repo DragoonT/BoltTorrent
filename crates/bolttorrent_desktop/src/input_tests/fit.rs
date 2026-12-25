@@ -52,7 +52,7 @@ use crate::{
     layout::Panel,
     model::{DetailsTab, PaneTab},
     theme,
-    views::{add_window, mini, popout},
+    views::{add_window, mini, popout, popup},
 };
 
 mod figures;
@@ -247,6 +247,7 @@ impl Glass {
             });
             self.w.settle();
         }
+        self.w.cx.update(|window, cx| popup::close(window, cx));
         let start = scene.args().start;
         let mode = start.mode;
         self.w.update_model(|m, cx| {

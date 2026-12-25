@@ -196,7 +196,7 @@ impl ListView {
         let key = |what: &str| SharedString::from(format!("row-{what}-{h}"));
         let health = crate::mark::mark(t);
         // A menu opens under the pointer, right on the row: a row's hint would cover it.
-        let tips = self.popup.is_none();
+        let tips = !self.menu_open();
 
         // The selected row is a shade lighter with a lime mark on its left edge. Hover fades in
         // briefly; a selection and a pick land at once (rows are picked all day long, by mouse
@@ -577,7 +577,7 @@ impl ListView {
         p: &Palette,
         cx: &mut Context<Self>,
     ) -> gpui_kit::Div {
-        let tips = self.popup.is_none();
+        let tips = !self.menu_open();
         let h = &t.info_hash;
         let one = |what: &str, g: char, title: &'static str| {
             let id = SharedString::from(format!("row-{what}-{h}"));
@@ -631,7 +631,7 @@ impl ListView {
                 move |this, ev: &gpui_kit::ClickEvent, window, cx| {
                     cx.stop_propagation();
                     // A second click on «⋯» closes the menu it opened.
-                    if this.just_closed(0, ev) {
+                    if crate::views::popup::pressed_again(ev, window, cx) {
                         return;
                     }
                     this.select(Some(hm.clone()), cx);

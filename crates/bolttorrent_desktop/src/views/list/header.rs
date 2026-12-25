@@ -742,7 +742,7 @@ impl ListView {
                     .debug_selector(|| "bulk-more".into())
                     .tooltip(tip(L("More", "Ещё")))
                     .on_click(cx.listener(move |this, ev: &ClickEvent, window, cx| {
-                        if this.just_closed(0, ev) {
+                        if crate::views::popup::pressed_again(ev, window, cx) {
                             return;
                         }
                         if let Some(h) = first.clone() {
@@ -774,7 +774,7 @@ impl ListView {
         p: &Palette,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let card = self.popup_at(kind.slot(), p, cx).map(|(card, ..)| card);
+        let card = self.popup_at(kind.slot(), p, cx).map(|(card, _)| card);
         let face = face.on_click(cx.listener(move |this, ev: &ClickEvent, window, cx| {
             if this.just_closed(kind.slot(), ev) {
                 return;

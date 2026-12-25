@@ -34,7 +34,7 @@ pub struct Harness {
 }
 
 impl Render for Harness {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         div()
             .relative()
             .size_full()
@@ -48,6 +48,7 @@ impl Render for Harness {
             .child(self.rss.clone())
             .child(self.search.clone())
             .child(self.plugins.clone())
+            .child(crate::views::popup::host(window, cx))
     }
 }
 

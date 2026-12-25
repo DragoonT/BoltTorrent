@@ -340,7 +340,6 @@ impl RssView {
         self.matches = None;
         self.focus_next = focus;
         self.focus_dialog = focus.is_none();
-        self.popup = None;
         self.ed_scroll.set_offset(gpui_kit::point(px(0.), px(0.)));
         self.look(cx);
         self.ask_matches(true, cx);
@@ -775,7 +774,9 @@ impl RssView {
             .child(
                 ibtn("rr-more", glyph::MORE, 28., L("Import and export", "Импорт и экспорт"), false, p).on_click(
                     cx.listener(|this, e: &ClickEvent, window, cx| {
-                        this.open_menu(Menu::Rules, e.position(), false, window, cx)
+                        if !popup::pressed_again(e, window, cx) {
+                            this.open_menu(Menu::Rules, e.position(), false, window, cx)
+                        }
                     }),
                 ),
             );
@@ -897,7 +898,9 @@ impl RssView {
                 ibtn(SharedString::from(format!("rr-m-{i}")), glyph::MORE, 28., L("More", "Ещё"), false, p).on_click(
                     cx.listener(move |this, e: &ClickEvent, window, cx| {
                         cx.stop_propagation();
-                        this.open_menu(Menu::Rule(d.clone()), e.position(), false, window, cx)
+                        if !popup::pressed_again(e, window, cx) {
+                            this.open_menu(Menu::Rule(d.clone()), e.position(), false, window, cx)
+                        }
                     }),
                 ),
             )

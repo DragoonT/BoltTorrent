@@ -40,6 +40,12 @@ items into the signed update file. -->
 
 - BoltTorrent speaks Polish: Settings → General → Language.
 
+### The window
+
+- “Queue”, “Copy” and “More” in a torrent's menu open beside their line, and the menu stays where it is. Move the pointer there
+  straight, over the other lines: they do not take over while you are on the way. The lists in all other menus work the same
+  way, in Search, RSS and Classic too. With the keys: → goes in, ← goes back.
+
 ## 2.8.1 — 2026-12-24
 
 ![BoltTorrent 2.8.1: right where it left off](docs/media/releases/2.8.1/cover.png)

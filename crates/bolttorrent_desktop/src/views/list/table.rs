@@ -1076,7 +1076,7 @@ impl ListView {
     /// The three buttons of a row at the end of its name, which is cut shorter for them: the
     /// figures do not move and nothing is covered.
     fn tools(&self, t: &Torrent, stop: bool, p: &Palette, cx: &mut Context<Self>) -> Div {
-        let tips = self.popup.is_none();
+        let tips = !self.menu_open();
         let h = &t.info_hash;
         let (hp, hf, hm) = (h.clone(), h.clone(), h.clone());
         let go = if starts(t) { "play" } else { "pause" };
@@ -1115,7 +1115,7 @@ impl ListView {
                     .on_click(cx.listener(move |this, ev: &ClickEvent, window, cx| {
                         cx.stop_propagation();
                         // A second click on «⋯» closes the menu it opened.
-                        if this.just_closed(0, ev) {
+                        if crate::views::popup::pressed_again(ev, window, cx) {
                             return;
                         }
                         this.select(Some(hm.clone()), cx);
@@ -1136,7 +1136,7 @@ impl ListView {
     ) -> AnyElement {
         if let Some(m) = crate::mark::mark(t) {
             let h = t.info_hash.clone();
-            return sign(format!("tt-health-{h}"), m, self.popup.is_none(), selected, p)
+            return sign(format!("tt-health-{h}"), m, !self.menu_open(), selected, p)
                 .on_click(cx.listener(move |this, _, _, cx| {
                     cx.stop_propagation();
                     this.select(Some(h.clone()), cx);
@@ -1179,7 +1179,7 @@ impl ListView {
             (false, true) => Some(p.raise_3),
             (false, false) => (hov > 0.001).then(|| p.raise.opacity(hov)),
         };
-        let tips = self.popup.is_none();
+        let tips = !self.menu_open();
         let name_w = self.table.fitted.name;
         // The row under the pointer has its buttons; the selected one keeps them while its whole
         // name fits beside them.

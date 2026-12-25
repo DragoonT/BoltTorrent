@@ -416,7 +416,7 @@ impl ListView {
     }
 
     pub(super) fn grip(&self, t: &Torrent, left: f32, p: &Palette, cx: &App) -> Option<Stateful<Div>> {
-        let under = self.hovered.as_ref() == Some(&t.info_hash) && self.popup.is_none();
+        let under = self.hovered.as_ref() == Some(&t.info_hash) && !self.menu_open();
         under.then(|| self.grip_of(t, left, p, cx))?
     }
 

@@ -24,7 +24,7 @@ use crate::{
     views::{
         dialogs::{Btn, Size, btn, field_err, glyph_el, press_shade, scroll_thumb, select, spinner, tip},
         offers,
-        popup::{self, Item, Popup},
+        popup::{self, Item},
     },
 };
 
@@ -318,7 +318,9 @@ impl RssView {
                 )
                 .on_click(cx.listener(move |this, e: &ClickEvent, window, cx| {
                     cx.stop_propagation();
-                    this.open_menu(m.clone(), e.position(), false, window, cx)
+                    if !popup::pressed_again(e, window, cx) {
+                        this.open_menu(m.clone(), e.position(), false, window, cx)
+                    }
                 }))
                 .into_any_element(),
                 _ => div()
@@ -489,13 +491,11 @@ impl RssView {
         of: Menu,
         at: Point<Pixels>,
         by_key: bool,
-        window: &Window,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.menu = of;
-        self.menu_at = at;
-        self.popup = Some(Popup::new(at, by_key, window, cx));
-        cx.notify();
+        let items = self.menu_lines(of, cx);
+        popup::Menu::new(at, popup::lines(&cx.entity(), items)).by_key(by_key).open(window, cx);
     }
 
     pub(super) fn feed_menu(&self, id: &str) -> Vec<Option<Item<Self>>> {
@@ -504,8 +504,8 @@ impl RssView {
         };
         let (up, down) = self.feed_moves(id);
         let of = |f: &RssFeed| f.id.clone();
-        let (a, b, c, d, e, g, h, i, j) =
-            (of(&f), of(&f), of(&f), of(&f), of(&f), of(&f), of(&f), of(&f), of(&f));
+        let (a, b, c, d, g, h, i, j) =
+            (of(&f), of(&f), of(&f), of(&f), of(&f), of(&f), of(&f), of(&f));
         let (url, on) = (f.url.clone(), f.enabled);
         let mut out = vec![
             Some(popup::item("rss-m-now", glyph::REFRESH, L("Check now", "Проверить сейчас"), move |t: &mut Self, _, cx| {
@@ -530,10 +530,8 @@ impl RssView {
             None,
         ];
         if !self.folders.is_empty() {
-            out.push(Some(popup::item("rss-m-move", glyph::MOVE, L("Move to a folder\u{2026}", "Переместить в папку\u{2026}"), move |t: &mut Self, window, cx| {
-                // Its list comes where this menu was.
-                t.open_menu(Menu::MoveFeed(e.clone()), t.menu_at, true, window, cx)
-            })));
+            let folders = self.folders_for(id);
+            out.push(Some(popup::items("rss-m-move", glyph::MOVE, L("Move to a folder", "Переместить в папку"), folders)));
         }
         if up || down {
             out.push(Some(popup::item("rss-m-up", glyph::QUEUE_UP, L("Move up", "Выше"), move |t: &mut Self, _, cx| t.move_feed(g.clone(), true, cx)).off(!up)));
@@ -587,7 +585,7 @@ impl RssView {
     }
 
     /// The folders a feed can go to; its own is not among them.
-    pub(super) fn move_menu(&self, id: &str) -> Vec<Option<Item<Self>>> {
+    fn folders_for(&self, id: &str) -> Vec<Option<Item<Self>>> {
         let now = self.feeds.iter().flatten().find(|f| f.id == id).map(|f| f.folder.clone());
         let to = |n: usize, folder: String, label: String| {
             let id = id.to_owned();

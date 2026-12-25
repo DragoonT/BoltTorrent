@@ -5,8 +5,8 @@ use std::rc::Rc;
 
 use gpui_kit::{
     AnyElement, ClickEvent, ClipboardItem, Context, FontWeight, InteractiveElement as _,
-    IntoElement as _, KeyDownEvent, MouseButton, MouseDownEvent, ParentElement as _, SharedString,
-    StatefulInteractiveElement as _, Styled as _, Window, div, prelude::FluentBuilder as _, px,
+    IntoElement as _, KeyDownEvent, MouseButton, MouseDownEvent, ParentElement as _, Pixels, Point,
+    SharedString,    StatefulInteractiveElement as _, Styled as _, Window, div, prelude::FluentBuilder as _, px,
 };
 
 use super::{Menu, SearchView, SortKey, source_name};
@@ -20,7 +20,7 @@ use crate::{
         dialogs::{glyph_el, scroll_thumb, tip},
         have::{self, Offer},
         offers::{self, Act, Go, Take},
-        popup::{self, Item, Popup},
+        popup::{self, Item},
         rss::{cell, full_date, ibtn, is_web, open_web, text_scale, th, thead, unix_now},
         search_filter as sf,
     },
@@ -176,9 +176,7 @@ impl SearchView {
                     cx.listener(move |this, e: &MouseDownEvent, window, cx| {
                         this.walk.on = Some(k);
                         window.focus(&this.walk.focus, cx);
-                        this.menu = Menu::Result(k);
-                        this.popup = Some(Popup::new(e.position, false, window, cx));
-                        cx.notify();
+                        this.open_menu(Menu::Result(k), e.position, false, window, cx);
                     }),
                 )
                 .child(title)
@@ -338,9 +336,7 @@ impl SearchView {
                 // Under the box.
                 let b = self.query.as_ref().map(|q| q.read(cx).input_bounds()).unwrap_or_default();
                 let at = b.bottom_left() + gpui_kit::point(px(0.), px(6.));
-                self.menu = Menu::History;
-                self.popup = Some(Popup::new(at, true, window, cx));
-                cx.notify();
+                self.open_menu(Menu::History, at, true, window, cx);
             }
             return;
         };
@@ -366,9 +362,7 @@ impl SearchView {
         } else if act == Some(Act::Menu) {
             let Some(i) = now else { return };
             let at = self.lines.under(&self.scroll, i, ROW, |i| keys[i]);
-            self.menu = Menu::Result(keys[i]);
-            self.popup = Some(Popup::new(at, true, window, cx));
-            cx.notify();
+            self.open_menu(Menu::Result(keys[i]), at, true, window, cx);
         } else if !plain && act.is_none() {
             return;
         } else {
@@ -400,12 +394,21 @@ impl SearchView {
             .update(cx, |m, cx| m.say(said.to_owned(), ToastTone::Ok, cx));
     }
 
-    /// The lines of the open menu.
-    pub(super) fn menu_lines(&mut self, cx: &mut Context<Self>) -> Vec<Option<Item<Self>>> {
-        if self.popup.is_none() {
-            return Vec::new();
-        }
-        match self.menu {
+    pub(super) fn open_menu(
+        &mut self,
+        of: Menu,
+        at: Point<Pixels>,
+        by_key: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let items = self.menu_lines(of, cx);
+        popup::Menu::new(at, popup::lines(&cx.entity(), items)).by_key(by_key).open(window, cx);
+    }
+
+    /// The lines of a menu.
+    fn menu_lines(&mut self, of: Menu, cx: &mut Context<Self>) -> Vec<Option<Item<Self>>> {
+        match of {
             Menu::Result(k) => self.result_menu(k, cx),
             Menu::History => {
                 let line = |(i, q): (usize, &String)| {

@@ -17,7 +17,6 @@ use crate::{
     views::{
         dialogs::{DIALOG_EDGE, Frame, WINDOW_W, dialog, dialog_top, enter::PressMain, tinted},
         have::Have,
-        popup,
     },
 };
 
@@ -32,7 +31,6 @@ impl Render for RssView {
             self.era += 1;
             self.confirm = None;
             self.add_open = false;
-            self.popup = None;
             self.menus.close();
         }
         // The feeds and rules stay as they were while the dialog leaves.
@@ -88,15 +86,12 @@ impl Render for RssView {
             self.focus_dialog = true;
             cx.notify();
         }
-        let lines = self.menu_lines(cx);
-        let menu = popup::layer(self.popup.as_ref(), lines, |v: &mut Self| &mut v.popup, &p, window, cx);
         let head = if self.draft.is_some() { self.page_head(&p, cx) } else { self.tabs(&p, cx) };
         let body = div()
             .h(px(body_h))
             .col()
             .child(head)
-            .child(main)
-            .children(menu);
+            .child(main);
         let card = dialog(
             Frame {
                 id: "rss",
@@ -121,7 +116,7 @@ impl Render for RssView {
             .inset_0()
             // Esc leaves the page of a rule, not the window; an open list goes before it.
             .capture_action(cx.listener(|this, _: &CloseTop, _, cx| {
-                if this.draft.is_some() && this.menus.open.is_none() && this.popup.is_none() {
+                if this.draft.is_some() && this.menus.open.is_none() {
                     cx.stop_propagation();
                     this.leave_draft(cx);
                 }

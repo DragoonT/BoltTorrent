@@ -777,6 +777,13 @@ impl Render for AppView {
             let m = self.model.read(cx);
             (m.snap.is_some(), m.look(), m.stats_open, m.remote_open)
         };
+        // The lock hides what a menu says as well.
+        let menu = if self.model.read(cx).win.locked {
+            crate::views::popup::close(window, cx);
+            None
+        } else {
+            Some(crate::views::popup::host(window, cx))
+        };
 
         let body = if look == Look::Classic || remote {
             div()
@@ -1138,6 +1145,7 @@ impl Render for AppView {
                 .absolute()
                 .size_0(),
             )
+            .children(menu)
             .child(crate::smooth::layer())
     }
 }

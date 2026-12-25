@@ -23,7 +23,6 @@ use crate::{
             tip, wait,
         },
         have::Have,
-        popup,
         rss::{empty_state, source_error},
         search_filter as sf,
     },
@@ -46,7 +45,6 @@ impl Render for SearchView {
             self.shown = false;
             self.era += 1;
             self.menus.close();
-            self.popup = None;
         }
         // The results stay as they were while the dialog leaves.
         let Some(at) = self.presence.tick_open(open, window, cx) else {
@@ -95,8 +93,6 @@ impl Render for SearchView {
             .clamp(340., 640.);
         let body = self.body(&query, window, &p, cx);
         let footer = self.footer(&p, cx);
-        let lines = self.menu_lines(cx);
-        let menu = popup::layer(self.popup.as_ref(), lines, |v: &mut Self| &mut v.popup, &p, window, cx);
         let find = query.clone();
         let card = dialog(
             Frame {
@@ -108,7 +104,6 @@ impl Render for SearchView {
                     .h(px(body_h))
                     .col()
                     .child(body)
-                    .children(menu)
                     .into_any_element(),
                 footer: Some(footer),
                 at,

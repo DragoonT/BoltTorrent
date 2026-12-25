@@ -678,7 +678,7 @@ fn row_line(it: Item, hash: &str, view: &gpui_kit::WeakEntity<ClassicView>) -> P
     let hint = it.hint.filter(|_| !it.danger);
     let mut item = match hint {
         Some(hint) => theme::menu_hinted(it.label, hint, it.disabled),
-        None => PopupMenuItem::new(it.label),
+        None => theme::menu_item(it.label),
     }
     .checked(it.on)
     .disabled(it.disabled)
