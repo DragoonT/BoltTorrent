@@ -1,5 +1,292 @@
 [
   {
+    "version": "2.8.2",
+    "date": "2026-12-25",
+    "tagline": [
+      "Every torrent has a face",
+      "У каждой раздачи своё лицо"
+    ],
+    "cover": {
+      "file": "cover.png",
+      "size": 81287,
+      "sha256": "91c145063b1e6f00a80386df4ed3ed701c8977d724ad3d9031baa771190a5a9f",
+      "width": 1600,
+      "height": 556
+    },
+    "highlights": [
+      {
+        "en": {
+          "title": "The rows tell their day",
+          "text": "A picture of what is inside, how much you sent and who is connected now. The columns over the bar are the last 24 hours, and at its end stands what the torrent grows into next. A quiet one says when it was last taken."
+        },
+        "ru": {
+          "title": "Строки рассказывают, как прошёл день",
+          "text": "В строке видно, что внутри, сколько вы отдали и кто подключён сейчас. Столбики над полоской — последние сутки, а в конце стоит то, чем раздача станет дальше. Тихая раздача говорит, когда её качали в последний раз."
+        },
+        "picture": {
+          "file": "rows.webp",
+          "size": 2267470,
+          "sha256": "55e3f94bdc0ce1f56f373242fd5e832385c408a3067b35b97067122947ec6927",
+          "width": 720,
+          "height": 480
+        }
+      },
+      {
+        "en": {
+          "title": "Your VPN, for torrents only",
+          "text": "**Settings → VPN** finds the VPN on your computer. Or drop a WireGuard or AmneziaWG file on the window: BoltTorrent connects it by itself, without a driver or administrator rights, and the rest of your computer stays outside. How it works"
+        },
+        "ru": {
+          "title": "Свой VPN, только для торрентов",
+          "text": "Страница «VPN» в настройках сама находит VPN на компьютере. Можно и перетащить на окно файл WireGuard или AmneziaWG: BoltTorrent подключит его сам, без драйвера и прав администратора, а остальной компьютер останется вне VPN."
+        },
+        "picture": {
+          "file": "vpn.webp",
+          "size": 4354484,
+          "sha256": "428af855d4e32ce3ebe4c1dba50c7101ed285dda3726e7508e463ebf9aabb4b0",
+          "width": 720,
+          "height": 480
+        }
+      },
+      {
+        "en": {
+          "title": "Drag your speed",
+          "text": "The speed menu has a slider for download and one for upload. The speed you have now lies on the same scale, and what a limit would take off it turns amber while you drag. One press brings the old limit back."
+        },
+        "ru": {
+          "title": "Скорость ползунком",
+          "text": "В меню скорости один ползунок для приёма и один для отдачи. На той же шкале видна нынешняя скорость, и то, что предел от неё отрежет, желтеет, пока вы ведёте. Прежний предел возвращается одним нажатием."
+        },
+        "picture": {
+          "file": "speed.webp",
+          "size": 1581506,
+          "sha256": "d3bb13ead9051208a898306d5b04c92430312bcb3a7c5a343abbe2212a2438a5",
+          "width": 720,
+          "height": 480
+        }
+      },
+      {
+        "en": {
+          "title": "Trophies that play",
+          "text": "Point at any of the 64 and it does something of its own: a rocket loops the loop, a planet twirls its ring. The steps of one thing are one path now, and the nearest awards stand on top."
+        },
+        "ru": {
+          "title": "Трофеи, которые играют",
+          "text": "Наведите мышь на любой из 64, и он покажет что-то своё: ракета сделает мёртвую петлю, планета крутанёт кольцо. Ступени одного дела собраны в один путь, а ближайшие награды стоят наверху."
+        },
+        "picture": {
+          "file": "awards.webp",
+          "size": 3056170,
+          "sha256": "23738a2d615044cb6ef1274b52e7c1d14d8a2994e3ab83e8543a311c35903d07",
+          "width": 720,
+          "height": 480
+        }
+      },
+      {
+        "en": {
+          "title": "One huge day hides nothing",
+          "text": "In Statistics its column is cut, and the scale says how far it really goes. Pull along the days to add them up. A star marks the best one, a small cup the day of an award."
+        },
+        "ru": {
+          "title": "Один огромный день ничего не прячет",
+          "text": "В статистике его столбик срезан, а шкала говорит, сколько там на самом деле. Протяните мышью по дням, чтобы сложить их. Звезда отмечает лучший день, кубок — день награды."
+        },
+        "picture": {
+          "file": "stats.webp",
+          "size": 803132,
+          "sha256": "528bb01d2afed9885608b37d32b00f68eb9dabcce626552057075cd5cb37714a",
+          "width": 720,
+          "height": 480
+        }
+      },
+      {
+        "en": {
+          "title": "What comes next",
+          "text": "With no torrent selected, the column beside the list says what needs attention, what finishes next and at what time, and what is done. The rules for new downloads are changed right there."
+        },
+        "ru": {
+          "title": "Что будет дальше",
+          "text": "Когда торрент не выбран, колонка рядом со списком говорит, что требует внимания, что скачается следующим и во сколько, что уже готово. Правила для новых загрузок меняются прямо там."
+        },
+        "picture": {
+          "file": "column.webp",
+          "size": 1100428,
+          "sha256": "ab3bbefda3c9805092d7d00ed9b1cbc9f33a36e390bfecc717f5635dffc2074a",
+          "width": 720,
+          "height": 480
+        }
+      }
+    ],
+    "en": [
+      {
+        "title": "The list",
+        "items": [
+          "The rows of the list say much more. Each torrent has a picture of what is in it, its size, what it gave, how much is left to the next step and who is connected now, as dots. Over its bar grow the last 24 hours, so you see at a glance whether anybody wanted it today, and at the end of the bar stands what it grows into next: a sprout, a tree, a grove.",
+          "Where a dash stood, a row says how it was lately: “taken 3 h ago”, “15 GB this week”. A download says when it will be here, how much is left, which tracker it comes from and how the last half hour went.",
+          "A long name in the rows is cut in the middle, so its end stays in sight.",
+          "The list no longer lags under the pointer: a move of the mouse draws the row's light and buttons and leaves the list alone. The buttons come in softly and lie over the bar without a jump."
+        ]
+      },
+      {
+        "title": "The column beside the list",
+        "items": [
+          "The column beside the list, with no torrent selected, is worth a look now: what needs attention, what finishes next and at what time, what was downloaded lately (a press opens the folder), and the rules for new downloads, which you change right there: how many at a time, how long they seed, and the room on the disk.",
+          "The log in the column is short. The lines of one torrent stand together, and what happened again and again is said once: “4 times since 11:43”. “Show all” opens the whole log.",
+          "A line that does something on a press lights up softly under the pointer instead of jumping; the others stay still."
+        ]
+      },
+      {
+        "title": "Speed, menus and the window",
+        "items": [
+          "What you point at answers at once: a soft light under the pointer, deeper under a press, and an icon that makes one small move, as a folder that opens or an arrow that sets off. The light under Rows, Table and the other switches slides to what you chose. With animations off nothing moves.",
+          "BoltTorrent opens where you left it and as big as you left it, also when it starts minimised or in the tray: until now such a start came up at a size Windows chose, and that size was kept. The first time it opens at 1430 × 766 in the middle of the screen, less where the screen is smaller.",
+          "The card over a stretch chosen on the speed chart hangs over that stretch and points at it, however wide the window gets. It stays over its own tile, does not cover the label under the pointer, and goes when the stretch leaves the chart.",
+          "“Queue”, “Copy” and “More” in a torrent's menu open beside their line, and the menu stays where it is. Move the pointer there straight, over the other lines: they do not take over while you are on the way. The lists in all other menus work the same way, in Search, RSS and Classic too. With the keys: → goes in, ← goes back.",
+          "The speed menu in the title has sliders: one for the download, one for the upload, with your own speeds as notches and “no limit” at the end. The speed you have now lies on the same scale, and what a limit would take off it turns amber while you drag. The limit holds once you let go. The wheel and the arrow keys go by a notch, the number can be typed, and the limit there was comes back with one press or Ctrl+Z. Quiet mode is a switch there. “Show as a list” brings the old menu, and it is remembered.",
+          "The right button opens a menu nearly everywhere: on every tile, on the network, the speed and Settings in the title, on each part of the status bar, the empty part of the list, a filter, the details with their folder, trackers and dates, a line of a log, a finished download, a day in Statistics, an award, a setting. What can be copied is copied there. The menu of a text box speaks your language."
+        ]
+      },
+      {
+        "title": "Statistics and awards",
+        "items": [
+          "Statistics: the chart answers the pointer smoothly. The card with the numbers glides from day to day, the day in light comes up and the others step back. Pull along the days to add them up; Esc or a press lets the sum go.",
+          "Statistics: a day many times bigger than the others no longer flattens the chart. Its column is cut, and the scale says where and how far it really goes. A star marks the best day, a small cup the day you earned an award: press it to open the award.",
+          "Statistics: beside each big number there is a small picture of how it came about: how the total grew against the period before, how the ratio went, which day had the record.",
+          "Awards: every trophy plays something of its own when you point at it: the coin runs round the cup, the phoenix sneezes a ball of fire. Press the big one to see it once more. It works in the row on the Statistics page too.",
+          "Awards: the window is new. The nearest awards stand on top. The steps of one thing, such as 10, 100 and 1000 copies, are one path with a line that fills up on the way to the next step. Secrets are a short list of hints. The big one tells which of your awards it was and what you sent that day, or when it comes if you go on like this. “Earned” goes by the day, “Ahead” by how near an award is."
+        ]
+      },
+      {
+        "title": "Classic",
+        "items": [
+          "The line with the filters, their crosses and “4 of 91” stands over the table with any filter on, a category or a tracker alone too.",
+          "Drag the columns of Peers and the name in Files to the width you like; it is kept, and a double click on the edge puts it back. In Files each file says its percent, and the other columns stand beside the names, not at the far end of the window. A long host name is read in full: the columns that matter least make room for the address."
+        ]
+      },
+      {
+        "title": "Your VPN",
+        "items": [
+          "Settings have a page **VPN**. It finds the VPN on your computer by itself, whatever its protocol: by its network adapter, or by the proxy that Hiddify, v2rayN, Throne, NekoBox, Clash, Happ and others open. Press “Use”, and your torrents go through it.",
+          "BoltTorrent connects WireGuard and AmneziaWG files by itself. Add the `.conf` file from your account at Proton, Mullvad, Surfshark, AirVPN and others, or drop it on the window. No other program, no driver and no administrator is needed, and the rest of your computer stays outside the VPN.",
+          "The page shows the way your torrents take, the address other people see and how fast the VPN answers. It compares that address with your usual one and warns you if the VPN does not hide it.",
+          "Programs like v2rayN can have a rule that lets torrents past the VPN. BoltTorrent learns it from the peers and tells you.",
+          "Turning the VPN off asks first when your usual address would be seen. “Undo” goes back to the VPN you had a moment before, and brings back one you removed.",
+          "When the VPN is gone, the torrents wait and go on by themselves when it is back. Nothing goes around it. The title, the list of what to mend, each torrent and a notification name the VPN they wait for.",
+          "A VPN that gives a port when it is asked, as Proton does, is asked for it, and BoltTorrent listens there.",
+          "The Web UI has the VPN in its settings too: what your torrents go through, which VPN to use, and adding a file.",
+          "A copy of the settings carries the VPNs you added. Their keys go into it only together with the passwords.",
+          "DHT and uTP work through a proxy chosen on this page, if the proxy carries UDP.",
+          "Your seeds in Air can go through a file or a proxy too, and Air and the downloads can share one VPN."
+        ]
+      },
+      {
+        "title": "On a home server",
+        "items": [
+          "A server needs no second container for a VPN any more: put the WireGuard or AmneziaWG file into the `config` folder and set `BOLTTORRENT_VPN`. Every torrent goes through it from the first moment, and waits while it is down."
+        ]
+      },
+      {
+        "title": "Languages",
+        "items": [
+          "BoltTorrent speaks Polish: Settings → General → Language."
+        ]
+      },
+      {
+        "title": "Fixed",
+        "items": [
+          "On some computers with Windows the program crashed unseen each time it was closed, after everything was saved. It closes cleanly now.",
+          "A router that refuses to forward the port with UPnP is asked again less and less often, at least once an hour, not every 30 seconds. The log says it once and names the reason the router gives.",
+          "BoltTorrent quits as soon as everything is saved and the trackers know: before, it always waited a whole second. On a Mac its windows go at once.",
+          "A .torrent file or a link that starts BoltTorrent gets the trackers of your list from the web too. The list is kept for the next start, and a download added before the first one came gets them when it comes."
+        ]
+      }
+    ],
+    "ru": [
+      {
+        "title": "Список",
+        "items": [
+          "Строки списка рассказывают намного больше. У каждой раздачи есть картинка того, что внутри, размер, сколько она отдала, сколько осталось до следующей ступени и кто подключён сейчас, точками. Над полоской растут последние сутки: сразу видно, качал ли её кто-нибудь сегодня. В конце полоски стоит то, чем раздача станет дальше: росток, дерево, роща.",
+          "Там, где стоял прочерк, строка говорит, что было недавно: «качали 3 ч назад», «15 ГБ за неделю». Загрузка говорит, когда она будет здесь, сколько осталось, с какого она трекера и как шли последние полчаса.",
+          "Длинное имя в строках обрезается посередине, и его конец остаётся на виду.",
+          "Список больше не подтормаживает под курсором: движение мыши рисует только подсветку и кнопки строки, а сам список не трогает. Кнопки появляются мягко и ложатся на полоску без скачка."
+        ]
+      },
+      {
+        "title": "Колонка рядом со списком",
+        "items": [
+          "В колонке рядом со списком, когда торрент не выбран, теперь есть на что посмотреть: что требует внимания, что скачается следующим и во сколько, что скачалось недавно (нажатие открывает папку), и правила для новых загрузок, которые меняются прямо здесь: сколько качать одновременно, до скольких раздавать и сколько места на диске.",
+          "Журнал в колонке короткий. Строки одного торрента стоят вместе, а то, что повторялось, сказано один раз: «4 раза с 11:43». «Весь журнал» открывает его целиком.",
+          "Строка, на которую можно нажать, подсвечивается под курсором плавно, а не рывком; остальные не меняются."
+        ]
+      },
+      {
+        "title": "Скорость, меню и окно",
+        "items": [
+          "Всё, на что вы наводите, отвечает сразу: под курсором мягкий свет, при нажатии он глубже, а значок делает одно маленькое движение: папка открывается, стрелка трогается с места. Подсветка «Строк», «Таблицы» и других переключателей скользит к выбранному. Если анимация выключена, ничего не двигается.",
+          "BoltTorrent открывается там, где вы его оставили, и того же размера, даже если запускается свёрнутым или в трее: раньше после такого запуска окно получало размер, который выбирала Windows, и он же запоминался. В первый раз окно открывается размером 1430 × 766 посередине экрана, а на маленьком экране — меньше.",
+          "Карточка отрезка, выбранного на графике скорости, висит над этим отрезком и указывает на него при любой ширине окна. Она держится над своей плиткой, не закрывает подпись под курсором и исчезает, когда отрезок уходит с графика.",
+          "«Очередь», «Скопировать» и «Ещё» в меню торрента открываются рядом со своей строкой, а само меню остаётся на месте. Ведите указатель туда напрямик, через другие строки: пока вы в пути, они ничего не перехватывают. Так же работают списки во всех остальных меню, в том числе в поиске, RSS и классическом виде. С клавиатуры: → заходит в список, ← возвращает.",
+          "В меню скорости в заголовке окна теперь ползунки: один для приёма, другой для отдачи. Засечки на них — ваши скорости, последняя — «без предела». На той же шкале видна нынешняя скорость, а то, что предел от неё отрежет, желтеет, пока вы ведёте ползунок. Предел начинает действовать, когда вы его отпустите. Колесо и стрелки сдвигают на одну засечку, число можно ввести, а прежний предел возвращается одним нажатием или по Ctrl+Z. Тихий режим там же, переключателем. «Показать списком» вернёт прежнее меню, и выбор запомнится.",
+          "Правая кнопка открывает меню почти везде: на каждой плитке, на сети, скорости и настройках в заголовке, на каждой части строки состояния, на пустом месте списка, на фильтре, в подробностях с их папкой, трекерами и датами, на строке журнала, на скачанном торренте, на дне в статистике, на награде, на настройке. Всё, что можно скопировать, копируется там же. Меню текстового поля теперь на вашем языке."
+        ]
+      },
+      {
+        "title": "Статистика и награды",
+        "items": [
+          "Статистика: график плавно отвечает на мышь. Карточка с цифрами скользит от дня к дню, день под мышью загорается, остальные отступают. Протяните мышью по дням, чтобы сложить их; Esc или щелчок убирает сумму.",
+          "Статистика: день, который во много раз больше остальных, больше не сплющивает график. Его столбик срезан, а шкала говорит, где срез и сколько там на самом деле. Звезда отмечает лучший день, маленький кубок — день, когда получена награда: нажмите на него, и она откроется.",
+          "Статистика: рядом с каждой большой цифрой есть маленькая картинка, как она сложилась: как рос итог рядом с прошлым периодом, как менялся рейтинг, в какой день был рекорд.",
+          "Награды: каждый трофей показывает что-то своё, когда на него наводишь мышь: монета бегает по кубку, феникс чихает огненным шаром. Нажмите на большой, и он сыграет ещё раз. В ряду на странице статистики это тоже работает.",
+          "Награды: окно сделано заново. Наверху стоят ближайшие. Ступени одного дела, например 10, 100 и 1000 копий, собраны в один путь с линией, которая заполняется до следующей ступени. Секретные награды — короткий список подсказок. Большая награда говорит, какой по счёту она была и сколько вы отдали в тот день, или когда она придёт, если и дальше так. «Получено» идёт по дням, «Впереди» — по близости."
+        ]
+      },
+      {
+        "title": "Классика",
+        "items": [
+          "Строка с фильтрами, крестиками и «4 из 91» стоит над таблицей при любом фильтре, и когда выбрана одна только категория или один трекер.",
+          "Ширину колонок в «Пирах» и имени в «Файлах» можно менять мышью; она запоминается, а двойной щелчок по краю возвращает прежнюю. В «Файлах» у каждого файла виден процент, а остальные колонки стоят рядом с именами, а не на другом конце окна. Длинное имя хоста можно прочитать целиком: наименее нужные колонки уступают место адресу."
+        ]
+      },
+      {
+        "title": "Ваш VPN",
+        "items": [
+          "В настройках появилась страница **VPN**. Она сама находит VPN на вашем компьютере, на каком бы протоколе он ни работал: по его сетевому адаптеру или по прокси, который открывают Hiddify, v2rayN, Throne, NekoBox, Clash, Happ и другие. Нажмите «Использовать», и торренты пойдут через него.",
+          "Файлы WireGuard и AmneziaWG BoltTorrent подключает сам. Добавьте файл `.conf` из личного кабинета Proton, Mullvad, Surfshark, AirVPN и других или перетащите его на окно. Не нужны ни другая программа, ни драйвер, ни права администратора, а остальной компьютер в этот VPN не попадает.",
+          "Страница показывает, каким путём идут торренты, какой адрес видят другие и как быстро отвечает VPN. Она сравнивает этот адрес с обычным и предупреждает, если VPN его не скрывает.",
+          "В программах вроде v2rayN бывает правило, которое пускает торренты мимо VPN. BoltTorrent узнаёт об этом от пиров и говорит вам.",
+          "Отключение VPN сначала спрашивает, если другие увидят ваш обычный адрес. «Отменить» возвращает тот VPN, что был секунду назад, и тот, который вы удалили.",
+          "Если VPN пропал, торренты ждут и сами продолжают, когда он вернётся. В обход ничего не уходит. Заголовок окна, список «Что починить», каждый торрент и уведомление называют VPN, которого они ждут.",
+          "Если VPN выдаёт порт по запросу, как Proton, BoltTorrent просит его сам и принимает подключения на нём.",
+          "VPN есть и в настройках веб-интерфейса: видно, через что идут торренты, можно выбрать другой VPN и добавить файл.",
+          "Копия настроек переносит добавленные VPN. Их ключи попадают в неё только вместе с паролями.",
+          "Поиск без трекера (DHT) и uTP работают через прокси, выбранный на этой странице, если он пропускает UDP.",
+          "Раздачи Эфира тоже могут идти через файл или прокси, а Эфир и загрузки могут делить один VPN."
+        ]
+      },
+      {
+        "title": "Домашний сервер",
+        "items": [
+          "Серверу больше не нужен второй контейнер для VPN: положите файл WireGuard или AmneziaWG в папку `config` и задайте `BOLTTORRENT_VPN`. Все торренты идут через него с первой секунды и ждут, пока он не работает."
+        ]
+      },
+      {
+        "title": "Языки",
+        "items": [
+          "BoltTorrent говорит по-польски: «Настройки → Общие → Язык»."
+        ]
+      },
+      {
+        "title": "Исправлено",
+        "items": [
+          "На некоторых компьютерах с Windows программа незаметно падала при каждом закрытии, уже после того, как всё сохранила. Теперь она закрывается чисто.",
+          "Если роутер отказывается пробросить порт по UPnP, BoltTorrent спрашивает его всё реже, до раза в час. Раньше он спрашивал каждые 30 секунд. В журнал это пишется один раз и с причиной, которую назвал роутер.",
+          "BoltTorrent закрывается сразу, как только всё сохранено и трекеры предупреждены: раньше он всегда ждал целую секунду. На Маке окна исчезают сразу.",
+          "Файл .torrent или ссылка, которые запускают BoltTorrent, тоже получают трекеры из вашего списка в интернете. Список хранится до следующего запуска, а загрузка, добавленная раньше, чем он пришёл впервые, получит их, когда он придёт."
+        ]
+      }
+    ]
+  },
+  {
     "version": "2.8.1",
     "date": "2026-12-24",
     "tagline": [
@@ -963,127 +1250,6 @@
           "file": "import.png",
           "size": 46853,
           "sha256": "beec16bc1fdaa59ed843b13ee4cb74633841dce2a457c881ef46e45b5b34e9a2",
-          "width": 1000,
-          "height": 667
-        }
-      }
-    ],
-    "en": [],
-    "ru": []
-  },
-  {
-    "version": "2.5.0",
-    "date": "2026-12-21",
-    "tagline": [
-      "Awake in seconds",
-      "Проснулся за секунды"
-    ],
-    "cover": {
-      "file": "cover.png",
-      "size": 51320,
-      "sha256": "df9ba93a6c1a6cdc6d8a2524b132d082c251b09a07bb731a322dcd82e7c1ee13",
-      "width": 1600,
-      "height": 533
-    },
-    "highlights": [
-      {
-        "en": {
-          "title": "A big list, awake in seconds",
-          "text": "Downloads come in a few dozen at a time, the ones that can seed first, and the status bar says how far the start got. The rest say \"Waiting to load\"."
-        },
-        "ru": {
-          "title": "Большой список за секунды",
-          "text": "Первыми загружаются торренты, которые уже могут раздавать, а строка состояния показывает, сколько готово."
-        },
-        "picture": {
-          "file": "startup.webp",
-          "size": 156262,
-          "sha256": "085dc04a001926e405233098bbc7e044b15d59ca3fccdb687d8c72f0ecc23732",
-          "width": 1000,
-          "height": 667
-        }
-      },
-      {
-        "en": {
-          "title": "Checks wait in a line you can see",
-          "text": "**Check first** in a torrent's menu moves it up. How many run at once is in Settings → Advanced → Checking files, 1 to 4."
-        },
-        "ru": {
-          "title": "Очередь проверок на виду",
-          "text": "«Проверить первым» в меню торрента поднимает его в начало."
-        },
-        "picture": {
-          "file": "checks.webp",
-          "size": 250468,
-          "sha256": "aa7167809487fb9dafae99b04e7ece65e3d1a306bf1d94bab7ac5afe8a85b4f1",
-          "width": 1000,
-          "height": 667
-        }
-      },
-      {
-        "en": {
-          "title": "Name the folder",
-          "text": "The add dialog asks for the download's folder name and shows where the files go. Old-encoding names with a UTF-8 copy now read right: \"… - ТВ3\", not \"… - าย3\"."
-        },
-        "ru": {
-          "title": "Своё имя для папки",
-          "text": "Окно добавления спрашивает, как назвать папку загрузки, и показывает, куда лягут файлы."
-        },
-        "picture": {
-          "file": "folder.png",
-          "size": 40893,
-          "sha256": "2d4b45fc8c464256128fcd0c3bc0fbc1b53b69a35ab860e7f7bd2046c8dfda59",
-          "width": 1000,
-          "height": 667
-        }
-      },
-      {
-        "en": {
-          "title": "Use existing folder…",
-          "text": "Point a torrent at a folder that already holds its files, under any name. BoltTorrent checks every piece there and writes nothing; what is missing can be downloaded after."
-        },
-        "ru": {
-          "title": "Папка, которая уже есть",
-          "text": "Укажите торренту папку с его файлами, под любым именем. BoltTorrent проверит их и докачает недостающее."
-        },
-        "picture": {
-          "file": "usefolder.png",
-          "size": 63182,
-          "sha256": "f8c51d6533721ab342aa0fcd78e7239cd85d8cef6a4f14536175c1d108fb18b0",
-          "width": 1000,
-          "height": 667
-        }
-      },
-      {
-        "en": {
-          "title": "Finished files move one by one",
-          "text": "New in Settings → Downloads: each file leaves the folder for unfinished downloads once it is complete and checked, while the rest keeps downloading."
-        },
-        "ru": {
-          "title": "Готовые файлы переезжают по одному",
-          "text": "Серия попадает в папку загрузки, как только скачалась, а остальные ещё качаются. Включается в «Настройки → Загрузки»."
-        },
-        "picture": {
-          "file": "onebyone.webp",
-          "size": 80506,
-          "sha256": "02c8c4fead936d5ab0de86941763bc4f512c0152c1c176e2ce8364723b08950e",
-          "width": 1000,
-          "height": 667
-        }
-      },
-      {
-        "en": {
-          "title": "Sort a torrent's files",
-          "text": "By name, progress, priority, size or what is left. Folders come first, and the order is remembered."
-        },
-        "ru": {
-          "title": "Порядок в списке файлов",
-          "text": "По имени, готовности, приоритету, размеру или остатку."
-        },
-        "picture": {
-          "file": "sort.webp",
-          "size": 153596,
-          "sha256": "6fcb4d2332d42f8493d6dc3387dcc43ed4526538a8999492166706b2127f2c57",
           "width": 1000,
           "height": 667
         }

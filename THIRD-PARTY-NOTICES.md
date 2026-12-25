@@ -28,14 +28,15 @@ Downloaded at run time, not part of the repository or the installer:
 
 | Crate | Licence | Origin |
 | --- | --- | --- |
-| bolttorrent 2.8.1 | GPL-3.0-or-later | BoltTorrent |
+| bolttorrent 2.8.2 | GPL-3.0-or-later | BoltTorrent |
 | bolttorrent-core 0.1.0 | GPL-3.0-or-later | BoltTorrent |
-| bolttorrent-desktop 2.8.1 | GPL-3.0-or-later | BoltTorrent |
-| bolttorrent-lang 2.8.1 | GPL-3.0-or-later | BoltTorrent |
-| bolttorrent-lang-macros 2.8.1 | GPL-3.0-or-later | BoltTorrent |
-| bolttorrent-services 2.8.1 | GPL-3.0-or-later | BoltTorrent |
-| bolttorrent-setup 2.8.1 | GPL-3.0-or-later | BoltTorrent |
-| bolttorrent-winint 2.8.1 | GPL-3.0-or-later | BoltTorrent |
+| bolttorrent-desktop 2.8.2 | GPL-3.0-or-later | BoltTorrent |
+| bolttorrent-lang 2.8.2 | GPL-3.0-or-later | BoltTorrent |
+| bolttorrent-lang-macros 2.8.2 | GPL-3.0-or-later | BoltTorrent |
+| bolttorrent-services 2.8.2 | GPL-3.0-or-later | BoltTorrent |
+| bolttorrent-setup 2.8.2 | GPL-3.0-or-later | BoltTorrent |
+| bolttorrent-vpn 0.1.0 | GPL-3.0-or-later | BoltTorrent |
+| bolttorrent-winint 2.8.2 | GPL-3.0-or-later | BoltTorrent |
 | librqbit 9.1.0 | Apache-2.0 | https://github.com/ikatson/rqbit |
 | librqbit-bencode 9.1.0 | Apache-2.0 | https://github.com/ikatson/rqbit |
 | librqbit-buffers 9.1.0 | Apache-2.0 | BoltTorrent |
@@ -50,28 +51,28 @@ Downloaded at run time, not part of the repository or the installer:
 | librqbit-tracker-comms 9.1.0 | Apache-2.0 | https://github.com/ikatson/rqbit |
 | librqbit-upnp 9.1.0 | Apache-2.0 | https://github.com/ikatson/rqbit |
 
-## Crates from crates.io (908)
+## Crates from crates.io (928)
 
 By licence expression (as each crate declares it):
 
 | Licence | Crates |
 | --- | --- |
-| MIT OR Apache-2.0 | 395 |
-| MIT | 214 |
-| Apache-2.0 OR MIT | 67 |
+| MIT OR Apache-2.0 | 402 |
+| MIT | 216 |
+| Apache-2.0 OR MIT | 70 |
 | Apache-2.0 | 50 |
-| MIT/Apache-2.0 | 40 |
+| MIT/Apache-2.0 | 41 |
 | Unicode-3.0 | 22 |
 | Zlib OR Apache-2.0 OR MIT | 20 |
 | Unlicense OR MIT | 18 |
-| BSD-3-Clause | 10 |
+| BSD-3-Clause | 13 |
 | MIT OR Apache-2.0 OR Zlib | 7 |
 | ISC | 7 |
+| BSD-2-Clause | 6 |
 | Zlib | 6 |
 | Apache-2.0/MIT | 5 |
-| BSD-2-Clause | 4 |
+| 0BSD | 5 |
 | MPL-2.0 | 4 |
-| 0BSD | 3 |
 | Apache-2.0 OR ISC OR MIT | 3 |
 | MIT / Apache-2.0 | 2 |
 | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT | 2 |
@@ -117,6 +118,7 @@ By licence expression (as each crate declares it):
 | accesskit_windows | 0.35.2 | MIT OR Apache-2.0 | https://github.com/AccessKit/accesskit |
 | addr2line | 0.27.1 | Apache-2.0 OR MIT | https://github.com/gimli-rs/addr2line |
 | adler2 | 2.0.1 | 0BSD OR MIT OR Apache-2.0 | https://github.com/oyvindln/adler2 |
+| aead | 0.5.2 | MIT OR Apache-2.0 | https://github.com/RustCrypto/traits |
 | aes | 0.9.4 | MIT OR Apache-2.0 | https://github.com/RustCrypto/block-ciphers |
 | ahash | 0.8.16 | MIT OR Apache-2.0 | https://github.com/tkaitchuck/ahash |
 | aho-corasick | 1.1.5 | Unlicense OR MIT | https://github.com/BurntSushi/aho-corasick |
@@ -173,6 +175,7 @@ By licence expression (as each crate declares it):
 | backon | 1.6.0 | Apache-2.0 | https://github.com/Xuanwo/backon |
 | backtrace | 0.3.77 | MIT OR Apache-2.0 | https://github.com/rust-lang/backtrace-rs |
 | base62 | 2.2.6 | MIT | https://github.com/fbernier/base62 |
+| base64 | 0.22.1 | MIT OR Apache-2.0 | https://github.com/marshallpierce/rust-base64 |
 | base64 | 0.23.1 | MIT OR Apache-2.0 | https://github.com/marshallpierce/rust-base64 |
 | bit-set | 0.11.1 | Apache-2.0 OR MIT | https://github.com/contain-rs/bit-vec |
 | bit-vec | 0.10.2 | Apache-2.0 OR MIT | https://github.com/contain-rs/bit-vec |
@@ -181,12 +184,14 @@ By licence expression (as each crate declares it):
 | bitflags | 2.13.2 | MIT OR Apache-2.0 | https://github.com/bitflags/bitflags |
 | bitstream-io | 4.10.0 | MIT/Apache-2.0 | https://github.com/tuffy/bitstream-io |
 | bitvec | 1.1.1 | MIT | https://github.com/bitvecto-rs/bitvec |
+| blake2 | 0.10.6 | MIT OR Apache-2.0 | https://github.com/RustCrypto/hashes |
 | block-buffer | 0.10.4 | MIT OR Apache-2.0 | https://github.com/RustCrypto/utils |
 | block-buffer | 0.12.1 | MIT OR Apache-2.0 | https://github.com/RustCrypto/utils |
 | block-padding | 0.4.2 | MIT OR Apache-2.0 | https://github.com/RustCrypto/utils |
 | block2 | 0.5.1 | MIT | https://github.com/madsmtm/objc2 |
 | block2 | 0.6.2 | MIT | https://github.com/madsmtm/objc2 |
 | blocking | 1.7.0 | Apache-2.0 OR MIT | https://github.com/smol-rs/blocking |
+| boringtun | 0.7.1 | BSD-3-Clause | https://github.com/cloudflare/boringtun |
 | borsh | 1.8.1 | MIT OR Apache-2.0 | https://github.com/near/borsh-rs |
 | borsh-derive | 1.8.1 | Apache-2.0 | https://github.com/near/borsh-rs |
 | bs58 | 0.5.1 | MIT/Apache-2.0 | https://github.com/Nullus157/bs58-rs |
@@ -209,11 +214,14 @@ By licence expression (as each crate declares it):
 | cfg-if | 1.0.5 | MIT OR Apache-2.0 | https://github.com/rust-lang/cfg-if |
 | cfg_aliases | 0.2.2 | MIT | https://github.com/katharostech/cfg_aliases |
 | chacha20 | 0.10.2 | MIT OR Apache-2.0 | https://github.com/RustCrypto/stream-ciphers |
+| chacha20 | 0.9.1 | Apache-2.0 OR MIT | https://github.com/RustCrypto/stream-ciphers |
+| chacha20poly1305 | 0.10.1 | Apache-2.0 OR MIT | https://github.com/RustCrypto/AEADs/tree/master/chacha20poly1305 |
 | chardetng | 1.0.0 | Apache-2.0 OR MIT | https://github.com/hsivonen/chardetng |
 | chrono | 0.4.45 | MIT OR Apache-2.0 | https://github.com/chronotope/chrono |
 | ciborium | 0.2.2 | Apache-2.0 | https://github.com/enarx/ciborium |
 | ciborium-io | 0.2.2 | Apache-2.0 | https://github.com/enarx/ciborium |
 | ciborium-ll | 0.2.2 | Apache-2.0 | https://github.com/enarx/ciborium |
+| cipher | 0.4.4 | MIT OR Apache-2.0 | https://github.com/RustCrypto/traits |
 | cipher | 0.5.2 | MIT OR Apache-2.0 | https://github.com/RustCrypto/traits |
 | clap | 4.6.7 | MIT OR Apache-2.0 | https://github.com/clap-rs/clap |
 | clap_builder | 4.6.7 | MIT OR Apache-2.0 | https://github.com/clap-rs/clap |
@@ -260,6 +268,8 @@ By licence expression (as each crate declares it):
 | crypto-hash | 0.3.4 | MIT | https://github.com/malept/crypto-hash |
 | ctor | 1.0.14 | Apache-2.0 OR MIT | https://github.com/mmastrac/linktime |
 | ctutils | 0.4.9 | Apache-2.0 OR MIT | https://github.com/RustCrypto/utils |
+| curve25519-dalek | 4.1.3 | BSD-3-Clause | https://github.com/dalek-cryptography/curve25519-dalek/tree/main/curve25519-dalek |
+| curve25519-dalek-derive | 0.1.1 | MIT/Apache-2.0 | https://github.com/dalek-cryptography/curve25519-dalek |
 | darling | 0.24.1 | MIT | https://github.com/TedDriggs/darling |
 | darling_core | 0.24.1 | MIT | https://github.com/TedDriggs/darling |
 | darling_macro | 0.24.1 | MIT | https://github.com/TedDriggs/darling |
@@ -455,9 +465,13 @@ By licence expression (as each crate declares it):
 | indexmap | 2.14.2 | Apache-2.0 OR MIT | https://github.com/indexmap-rs/indexmap |
 | inotify | 0.11.5 | ISC | https://github.com/hannobraun/inotify-rs |
 | inotify-sys | 0.1.8 | ISC | https://github.com/hannobraun/inotify-sys |
+| inout | 0.1.4 | MIT OR Apache-2.0 | https://github.com/RustCrypto/utils |
 | inout | 0.2.6 | MIT OR Apache-2.0 | https://github.com/RustCrypto/utils |
 | intervaltree | 0.2.7 | MIT | https://github.com/main--/rust-intervaltree |
 | inventory | 0.3.25 | MIT OR Apache-2.0 | https://github.com/dtolnay/inventory |
+| ip_network | 0.4.1 | BSD-2-Clause | https://github.com/JakubOnderka/ip_network |
+| ip_network_table | 0.2.0 | BSD-2-Clause | https://github.com/JakubOnderka/ip_network_table |
+| ip_network_table-deps-treebitmap | 0.5.0 | MIT | https://github.com/JakubOnderka/treebitmap |
 | ipnet | 2.12.2 | MIT OR Apache-2.0 | https://github.com/krisprice/ipnet |
 | ipnetwork | 0.21.1 | MIT OR Apache-2.0 | https://github.com/achanda/ipnetwork |
 | is-docker | 0.2.0 | MIT | https://github.com/TheLarkInn/is-docker |
@@ -511,6 +525,7 @@ By licence expression (as each crate declares it):
 | mach2 | 0.8.1 | BSD-2-Clause OR MIT OR Apache-2.0 | https://github.com/JohnTitor/mach2 |
 | macro_rules_attribute | 0.2.3 | Apache-2.0 OR MIT OR Zlib | https://github.com/danielhenrymantilla/macro_rules_attribute-rs |
 | macro_rules_attribute-proc_macro | 0.2.3 | Apache-2.0 OR MIT OR Zlib | https://github.com/danielhenrymantilla/macro_rules_attribute-rs |
+| managed | 0.8.0 | 0BSD | https://github.com/m-labs/rust-managed.git |
 | markdown | 1.0.0 | MIT | https://github.com/wooorm/markdown-rs |
 | markup5ever | 0.12.1 | MIT OR Apache-2.0 | https://github.com/servo/html5ever |
 | markup5ever_rcdom | 0.3.0 | MIT OR Apache-2.0 | https://github.com/servo/html5ever |
@@ -538,6 +553,7 @@ By licence expression (as each crate declares it):
 | network-interface | 2.0.5 | MIT OR Apache-2.0 | https://github.com/EstebanBorai/network-interface |
 | new_debug_unreachable | 1.0.6 | MIT | https://github.com/mbrubeck/rust-debug-unreachable |
 | nix | 0.30.1 | MIT | https://github.com/nix-rust/nix |
+| nix | 0.31.4 | MIT | https://github.com/nix-rust/nix |
 | no_std_io2 | 0.9.4 | Apache-2.0 OR MIT | https://github.com/wcampbell0x2a/no-std-io2 |
 | nohash-hasher | 0.2.0 | Apache-2.0 OR MIT | https://github.com/paritytech/nohash-hasher |
 | nom | 8.0.0 | MIT | https://github.com/rust-bakery/nom |
@@ -592,6 +608,7 @@ By licence expression (as each crate declares it):
 | once_cell_polyfill | 1.70.2 | MIT OR Apache-2.0 | https://github.com/polyfill-rs/once_cell_polyfill |
 | oo7 | 0.7.3 | MIT | https://github.com/linux-credentials/oo7 |
 | oorandom | 11.1.5 | MIT | https://hg.sr.ht/~icefox/oorandom |
+| opaque-debug | 0.3.1 | MIT OR Apache-2.0 | https://github.com/RustCrypto/utils |
 | open | 5.4.5 | MIT | https://github.com/Byron/open-rs |
 | openssl | 0.10.81 | Apache-2.0 | https://github.com/rust-openssl/rust-openssl |
 | openssl-macros | 0.1.1 | MIT/Apache-2.0 |  |
@@ -641,6 +658,7 @@ By licence expression (as each crate declares it):
 | pollster | 0.2.5 | Apache-2.0/MIT | https://github.com/zesterer/pollster |
 | pollster | 0.4.0 | Apache-2.0/MIT | https://github.com/zesterer/pollster |
 | pollster | 1.0.3 | MIT OR Apache-2.0 | https://github.com/zesterer/pollster |
+| poly1305 | 0.8.0 | Apache-2.0 OR MIT | https://github.com/RustCrypto/universal-hashes |
 | polycool | 0.4.0 | MIT OR Apache-2.0 | https://github.com/linebender/kurbo |
 | portable-atomic | 1.15.0 | Apache-2.0 OR MIT | https://github.com/taiki-e/portable-atomic |
 | portable-atomic-util | 0.2.8 | Apache-2.0 OR MIT | https://github.com/taiki-e/portable-atomic-util |
@@ -768,6 +786,7 @@ By licence expression (as each crate declares it):
 | smallvec | 1.16.4 | MIT OR Apache-2.0 | https://github.com/servo/rust-smallvec |
 | smol | 2.0.2 | Apache-2.0 OR MIT | https://github.com/smol-rs/smol |
 | smol_str | 0.3.7 | MIT OR Apache-2.0 | https://github.com/rust-lang/rust-analyzer/tree/master/lib/smol_str |
+| smoltcp | 0.14.0 | 0BSD | https://github.com/smoltcp-rs/smoltcp.git |
 | socket2 | 0.6.5 | MIT OR Apache-2.0 | https://github.com/rust-lang/socket2 |
 | spin | 0.10.1 | MIT | https://github.com/mvdnes/spin-rs.git |
 | spin | 0.9.9 | MIT | https://github.com/mvdnes/spin-rs.git |
@@ -862,6 +881,7 @@ By licence expression (as each crate declares it):
 | unicode-segmentation | 1.13.3 | MIT OR Apache-2.0 | https://github.com/unicode-rs/unicode-segmentation |
 | unicode-vo | 0.1.0 | MIT/Apache-2.0 | https://github.com/RazrFalcon/unicode-vo |
 | unicode-width | 0.2.3 | MIT OR Apache-2.0 | https://github.com/unicode-rs/unicode-width |
+| universal-hash | 0.5.1 | MIT OR Apache-2.0 | https://github.com/RustCrypto/traits |
 | untrusted | 0.7.1 | ISC | https://github.com/briansmith/untrusted |
 | untrusted | 0.9.0 | ISC | https://github.com/briansmith/untrusted |
 | url | 2.5.9 | MIT OR Apache-2.0 | https://github.com/servo/rust-url |
@@ -954,6 +974,7 @@ By licence expression (as each crate declares it):
 | x11 | 2.21.0 | MIT | https://github.com/AltF02/x11-rs.git |
 | x11rb | 0.13.2 | MIT OR Apache-2.0 | https://github.com/psychon/x11rb |
 | x11rb-protocol | 0.13.2 | MIT OR Apache-2.0 | https://github.com/psychon/x11rb |
+| x25519-dalek | 2.0.1 | BSD-3-Clause | https://github.com/dalek-cryptography/curve25519-dalek/tree/main/x25519-dalek |
 | xcb | 1.7.1 | MIT | https://github.com/rust-x-bindings/rust-xcb |
 | xcursor | 0.3.12 | MIT | https://github.com/esposm03/xcursor-rs |
 | xim-ctext | 0.3.0 | MIT | https://github.com/Riey/xim-rs |
@@ -1014,7 +1035,7 @@ By licence expression (as each crate declares it):
 
 </details>
 
-Crates that ship no licence file of their own (their licence is the SPDX expression above; the standard texts are in this file): accesskit 0.24.1, accesskit 0.25.2, accesskit_atspi_common 0.19.1, accesskit_atspi_common 0.21.1, accesskit_consumer 0.38.0, accesskit_consumer 0.39.3, accesskit_macos 0.26.3, accesskit_macos 0.27.3, accesskit_unix 0.22.1, accesskit_unix 0.24.1, accesskit_windows 0.34.0, accesskit_windows 0.35.2, anes 0.1.6, assert_cfg 0.1.0, block2 0.5.1, block2 0.6.2, commoncrypto 0.2.0, commoncrypto-sys 0.2.0, dispatch2 0.3.1, dwrote 0.11.5, gl_generator 0.14.0, governor 0.10.4, gpui-kit 1.0.0, harfrust 0.5.2, khronos_api 3.1.0, lyon_geom 1.0.20, lyon_path 1.0.19, mac 0.1.1, mac-notification-sys 0.6.15, objc-sys 0.3.5, objc2 0.5.3, objc2 0.6.5, objc2-app-kit 0.2.2, objc2-app-kit 0.3.2, objc2-cloud-kit 0.3.2, objc2-core-data 0.2.2, objc2-core-data 0.3.2, objc2-core-foundation 0.3.2, objc2-core-graphics 0.3.2, objc2-core-image 0.2.2, objc2-core-image 0.3.2, objc2-core-services 0.3.2, objc2-core-text 0.3.2, objc2-core-video 0.3.2, objc2-encode 4.1.0, objc2-foundation 0.2.2, objc2-foundation 0.3.2, objc2-io-surface 0.3.2, objc2-metal 0.2.2, objc2-metal 0.3.2, objc2-quartz-core 0.2.2, objc2-quartz-core 0.3.2, objc2-security 0.3.2, objc2-service-management 0.3.2, objc2-uniform-type-identifiers 0.3.2, objc2-user-notifications 0.3.2, pathfinder_geometry 0.5.1, pathfinder_simd 0.5.7, perf-event-open-sys2 5.0.6, perf-event2 0.7.4, profiling 1.0.18, profiling-procmacros 1.0.18, rust-i18n-macro 4.2.4, rust-i18n-support 4.2.4, seahash 4.1.0, spirv 0.4.0+sdk-1.4.341.0, svg_fmt 0.4.5, taffy 0.16.1, xim-ctext 0.3.0, xim-parser 0.2.2, zed-xim-ctext 0.3.0, zed-xim-parser 0.3.0, zune-inflate 0.2.54.
+Crates that ship no licence file of their own (their licence is the SPDX expression above; the standard texts are in this file): accesskit 0.24.1, accesskit 0.25.2, accesskit_atspi_common 0.19.1, accesskit_atspi_common 0.21.1, accesskit_consumer 0.38.0, accesskit_consumer 0.39.3, accesskit_macos 0.26.3, accesskit_macos 0.27.3, accesskit_unix 0.22.1, accesskit_unix 0.24.1, accesskit_windows 0.34.0, accesskit_windows 0.35.2, anes 0.1.6, assert_cfg 0.1.0, block2 0.5.1, block2 0.6.2, boringtun 0.7.1, commoncrypto 0.2.0, commoncrypto-sys 0.2.0, dispatch2 0.3.1, dwrote 0.11.5, gl_generator 0.14.0, governor 0.10.4, gpui-kit 1.0.0, harfrust 0.5.2, khronos_api 3.1.0, lyon_geom 1.0.20, lyon_path 1.0.19, mac 0.1.1, mac-notification-sys 0.6.15, objc-sys 0.3.5, objc2 0.5.3, objc2 0.6.5, objc2-app-kit 0.2.2, objc2-app-kit 0.3.2, objc2-cloud-kit 0.3.2, objc2-core-data 0.2.2, objc2-core-data 0.3.2, objc2-core-foundation 0.3.2, objc2-core-graphics 0.3.2, objc2-core-image 0.2.2, objc2-core-image 0.3.2, objc2-core-services 0.3.2, objc2-core-text 0.3.2, objc2-core-video 0.3.2, objc2-encode 4.1.0, objc2-foundation 0.2.2, objc2-foundation 0.3.2, objc2-io-surface 0.3.2, objc2-metal 0.2.2, objc2-metal 0.3.2, objc2-quartz-core 0.2.2, objc2-quartz-core 0.3.2, objc2-security 0.3.2, objc2-service-management 0.3.2, objc2-uniform-type-identifiers 0.3.2, objc2-user-notifications 0.3.2, pathfinder_geometry 0.5.1, pathfinder_simd 0.5.7, perf-event-open-sys2 5.0.6, perf-event2 0.7.4, profiling 1.0.18, profiling-procmacros 1.0.18, rust-i18n-macro 4.2.4, rust-i18n-support 4.2.4, seahash 4.1.0, spirv 0.4.0+sdk-1.4.341.0, svg_fmt 0.4.5, taffy 0.16.1, xim-ctext 0.3.0, xim-parser 0.2.2, zed-xim-ctext 0.3.0, zed-xim-parser 0.3.0, zune-inflate 0.2.54.
 
 ## Licence texts
 
@@ -1022,9 +1043,10 @@ Each licence text as the crates ship it, given once, followed by the crates that
 
 ### 1. Apache License
 
-Used by 357 crate(s), with their copyright lines:
+Used by 368 crate(s), with their copyright lines:
 
 - addr2line 0.27.1: copyright notice that is included in or attached to the work; copyright license to reproduce, prepare Derivative Works of,; (c) You must retain, in the Source form of any Derivative Works; Copyright [yyyy] [name of copyright owner]
+- aead 0.5.2: copyright notice that is included in or attached to the work; copyright license to reproduce, prepare Derivative Works of,; (c) You must retain, in the Source form of any Derivative Works; Copyright [yyyy] [name of copyright owner]
 - aes 0.9.4: copyright notice that is included in or attached to the work; copyright license to reproduce, prepare Derivative Works of,; (c) You must retain, in the Source form of any Derivative Works; Copyright [yyyy] [name of copyright owner]
 - ahash 0.8.16: copyright notice that is included in or attached to the work; copyright license to reproduce, prepare Derivative Works of,; (c) You must retain, in the Source form of any Derivative Works; Copyright [yyyy] [name of copyright owner]
 - aligned 0.4.3: copyright notice that is included in or attached to the work; copyright license to reproduce, prepare Derivative Works of,; (c) You must retain, in the Source form of any Derivative Works; Copyright [yyyy] [name of copyright owner]
@@ -1051,12 +1073,14 @@ Used by 357 crate(s), with their copyright lines:
 - autocfg 1.5.1: copyright notice that is included in or attached to the work; copyright license to reproduce, prepare Derivative Works of,; (c) You must retain, in the Source form of any Derivative Works; Copyright [yyyy] [name of copyright owner]
 - backon 1.6.0: copyright notice that is included in or attached to the work; copyright license to reproduce, prepare Derivative Works of,; (c) You must retain, in the Source form of any Derivative Works; Copyright 2021 Datafuse Labs
 - backtrace 0.3.77: copyright notice that is included in or attached to the work; copyright license to reproduce, prepare Derivative Works of,; (c) You must retain, in the Source form of any Derivative Works; Copyright [yyyy] [name of copyright owner]
+- base64 0.22.1: copyright notice that is included in or attached to the work; copyright license to reproduce, prepare Derivative Works of,; (c) You must retain, in the Source form of any Derivative Works; Copyright [yyyy] [name of copyright owner]
 - base64 0.23.1: copyright notice that is included in or attached to the work; copyright license to reproduce, prepare Derivative Works of,; (c) You must retain, in the Source form of any Derivative Works; Copyright [yyyy] [name of copyright owner]
 - bit-set 0.11.1: copyright notice that is included in or attached to the work; copyright license to reproduce, prepare Derivative Works of,; (c) You must retain, in the Source form of any Derivative Works; Copyright [yyyy] [name of copyright owner]
 - bit-vec 0.10.2: copyright notice that is included in or attached to the work; copyright license to reproduce, prepare Derivative Works of,; (c) You must retain, in the Source form of any Derivative Works; Copyright [yyyy] [name of copyright owner]
 - bitflags 1.3.2: copyright notice that is included in or attached to the work; copyright license to reproduce, prepare Derivative Works of,; (c) You must retain, in the Source form of any Derivative Works; Copyright [yyyy] [name of copyright owner]
 - bitflags 2.13.2: copyright notice that is included in or attached to the work; copyright license to reproduce, prepare Derivative Works of,; (c) You must retain, in the Source form of any Derivative Works; Copyright [yyyy] [name of copyright owner]
 - bitstream-io 4.10.0: copyright notice that is included in or attached to the work; copyright license to reproduce, prepare Derivative Works of,; (c) You must retain, in the Source form of any Derivative Works; Copyright [yyyy] [name of copyright owner]
+- blake2 0.10.6: copyright notice that is included in or attached to the work; copyright license to reproduce, prepare Derivative Works of,; (c) You must retain, in the Source form of any Derivative Works; Copyright [yyyy] [name of copyright owner]
 - block-buffer 0.10.4: copyright notice that is included in or attached to the work; copyright license to reproduce, prepare Derivative Works of,; (c) You must retain, in the Source form of any Derivative Works; Copyright [yyyy] [name of copyright owner]
 - block-buffer 0.12.1: copyright notice that is included in or attached to the work; copyright license to reproduce, prepare Derivative Works of,; (c) You must retain, in the Source form of any Derivative Works; Copyright [yyyy] [name of copyright owner]
 - block-padding 0.4.2: copyright notice that is included in or attached to the work; copyright license to reproduce, prepare Derivative Works of,; (c) You must retain, in the Source form of any Derivative Works; Copyright [yyyy] [name of copyright owner]
@@ -1072,10 +1096,13 @@ Used by 357 crate(s), with their copyright lines:
 - cc 1.10.0: copyright notice that is included in or attached to the work; copyright license to reproduce, prepare Derivative Works of,; (c) You must retain, in the Source form of any Derivative Works; Copyright [yyyy] [name of copyright owner]
 - cfg-if 1.0.5: copyright notice that is included in or attached to the work; copyright license to reproduce, prepare Derivative Works of,; (c) You must retain, in the Source form of any Derivative Works; Copyright [yyyy] [name of copyright owner]
 - chacha20 0.10.2: copyright notice that is included in or attached to the work; copyright license to reproduce, prepare Derivative Works of,; (c) You must retain, in the Source form of any Derivative Works; Copyright [yyyy] [name of copyright owner]
+- chacha20 0.9.1: copyright notice that is included in or attached to the work; copyright license to reproduce, prepare Derivative Works of,; (c) You must retain, in the Source form of any Derivative Works; Copyright [yyyy] [name of copyright owner]
+- chacha20poly1305 0.10.1: copyright notice that is included in or attached to the work; copyright license to reproduce, prepare Derivative Works of,; (c) You must retain, in the Source form of any Derivative Works; Copyright [yyyy] [name of copyright owner]
 - chardetng 1.0.0: copyright notice that is included in or attached to the work; copyright license to reproduce, prepare Derivative Works of,; (c) You must retain, in the Source form of any Derivative Works; Copyright [yyyy] [name of copyright owner]
 - ciborium 0.2.2: copyright notice that is included in or attached to the work; copyright license to reproduce, prepare Derivative Works of,; (c) You must retain, in the Source form of any Derivative Works; Copyright [yyyy] [name of copyright owner]
 - ciborium-io 0.2.2: copyright notice that is included in or attached to the work; copyright license to reproduce, prepare Derivative Works of,; (c) You must retain, in the Source form of any Derivative Works; Copyright [yyyy] [name of copyright owner]
 - ciborium-ll 0.2.2: copyright notice that is included in or attached to the work; copyright license to reproduce, prepare Derivative Works of,; (c) You must retain, in the Source form of any Derivative Works; Copyright [yyyy] [name of copyright owner]
+- cipher 0.4.4: copyright notice that is included in or attached to the work; copyright license to reproduce, prepare Derivative Works of,; (c) You must retain, in the Source form of any Derivative Works; Copyright [yyyy] [name of copyright owner]
 - cipher 0.5.2: copyright notice that is included in or attached to the work; copyright license to reproduce, prepare Derivative Works of,; (c) You must retain, in the Source form of any Derivative Works; Copyright [yyyy] [name of copyright owner]
 - cmake 0.1.58: copyright notice that is included in or attached to the work; copyright license to reproduce, prepare Derivative Works of,; (c) You must retain, in the Source form of any Derivative Works; Copyright [yyyy] [name of copyright owner]
 - cmov 0.5.4: copyright notice that is included in or attached to the work; copyright license to reproduce, prepare Derivative Works of,; (c) You must retain, in the Source form of any Derivative Works; Copyright [yyyy] [name of copyright owner]
@@ -1106,6 +1133,7 @@ Used by 357 crate(s), with their copyright lines:
 - crypto-common 0.1.7: copyright notice that is included in or attached to the work; copyright license to reproduce, prepare Derivative Works of,; (c) You must retain, in the Source form of any Derivative Works; Copyright [yyyy] [name of copyright owner]
 - crypto-common 0.2.2: copyright notice that is included in or attached to the work; copyright license to reproduce, prepare Derivative Works of,; (c) You must retain, in the Source form of any Derivative Works; Copyright [yyyy] [name of copyright owner]
 - ctutils 0.4.9: copyright notice that is included in or attached to the work; copyright license to reproduce, prepare Derivative Works of,; (c) You must retain, in the Source form of any Derivative Works; Copyright [yyyy] [name of copyright owner]
+- curve25519-dalek-derive 0.1.1: copyright notice that is included in or attached to the work; copyright license to reproduce, prepare Derivative Works of,; (c) You must retain, in the Source form of any Derivative Works; Copyright [yyyy] [name of copyright owner]
 - data-url 0.3.2: copyright notice that is included in or attached to the work; copyright license to reproduce, prepare Derivative Works of,; (c) You must retain, in the Source form of any Derivative Works; Copyright [yyyy] [name of copyright owner]
 - defmt 1.2.0: copyright notice that is included in or attached to the work; copyright license to reproduce, prepare Derivative Works of,; (c) You must retain, in the Source form of any Derivative Works; Copyright [yyyy] [name of copyright owner]
 - defmt-macros 1.2.0: copyright notice that is included in or attached to the work; copyright license to reproduce, prepare Derivative Works of,; (c) You must retain, in the Source form of any Derivative Works; Copyright [yyyy] [name of copyright owner]
@@ -1175,6 +1203,7 @@ Used by 357 crate(s), with their copyright lines:
 - imgref 1.12.3: copyright notice that is included in or attached to the work; copyright license to reproduce, prepare Derivative Works of,; (c) You must retain, in the Source form of any Derivative Works; Copyright [yyyy] [name of copyright owner]
 - indexmap 1.9.3: copyright notice that is included in or attached to the work; copyright license to reproduce, prepare Derivative Works of,; (c) You must retain, in the Source form of any Derivative Works; Copyright [yyyy] [name of copyright owner]
 - indexmap 2.14.2: copyright notice that is included in or attached to the work; copyright license to reproduce, prepare Derivative Works of,; (c) You must retain, in the Source form of any Derivative Works; Copyright [yyyy] [name of copyright owner]
+- inout 0.1.4: copyright notice that is included in or attached to the work; copyright license to reproduce, prepare Derivative Works of,; (c) You must retain, in the Source form of any Derivative Works; Copyright [yyyy] [name of copyright owner]
 - inout 0.2.6: copyright notice that is included in or attached to the work; copyright license to reproduce, prepare Derivative Works of,; (c) You must retain, in the Source form of any Derivative Works; Copyright [yyyy] [name of copyright owner]
 - itertools 0.11.0: copyright notice that is included in or attached to the work; copyright license to reproduce, prepare Derivative Works of,; (c) You must retain, in the Source form of any Derivative Works; Copyright [yyyy] [name of copyright owner]
 - itertools 0.13.0: copyright notice that is included in or attached to the work; copyright license to reproduce, prepare Derivative Works of,; (c) You must retain, in the Source form of any Derivative Works; Copyright [yyyy] [name of copyright owner]
@@ -1219,6 +1248,7 @@ Used by 357 crate(s), with their copyright lines:
 - num_cpus 1.17.0: copyright notice that is included in or attached to the work; copyright license to reproduce, prepare Derivative Works of,; (c) You must retain, in the Source form of any Derivative Works; Copyright [yyyy] [name of copyright owner]
 - object 0.40.0: copyright notice that is included in or attached to the work; copyright license to reproduce, prepare Derivative Works of,; (c) You must retain, in the Source form of any Derivative Works; Copyright [yyyy] [name of copyright owner]
 - once_cell 1.21.4: copyright notice that is included in or attached to the work; copyright license to reproduce, prepare Derivative Works of,; (c) You must retain, in the Source form of any Derivative Works; Copyright [yyyy] [name of copyright owner]
+- opaque-debug 0.3.1: copyright notice that is included in or attached to the work; copyright license to reproduce, prepare Derivative Works of,; (c) You must retain, in the Source form of any Derivative Works; Copyright [yyyy] [name of copyright owner]
 - openssl-probe 0.2.2: copyright notice that is included in or attached to the work; copyright license to reproduce, prepare Derivative Works of,; (c) You must retain, in the Source form of any Derivative Works; Copyright [yyyy] [name of copyright owner]
 - ordered-stream 0.2.0: copyright notice that is included in or attached to the work; copyright license to reproduce, prepare Derivative Works of,; (c) You must retain, in the Source form of any Derivative Works; Copyright [yyyy] [name of copyright owner]
 - page_size 0.6.0: copyright notice that is included in or attached to the work; copyright license to reproduce, prepare Derivative Works of,; (c) You must retain, in the Source form of any Derivative Works; Copyright [yyyy] [name of copyright owner]
@@ -1236,6 +1266,7 @@ Used by 357 crate(s), with their copyright lines:
 - pollster 0.2.5: copyright notice that is included in or attached to the work; copyright license to reproduce, prepare Derivative Works of,; (c) You must retain, in the Source form of any Derivative Works; Copyright [yyyy] [name of copyright owner]
 - pollster 0.4.0: copyright notice that is included in or attached to the work; copyright license to reproduce, prepare Derivative Works of,; (c) You must retain, in the Source form of any Derivative Works; Copyright [yyyy] [name of copyright owner]
 - pollster 1.0.3: copyright notice that is included in or attached to the work; copyright license to reproduce, prepare Derivative Works of,; (c) You must retain, in the Source form of any Derivative Works; Copyright [yyyy] [name of copyright owner]
+- poly1305 0.8.0: copyright notice that is included in or attached to the work; copyright license to reproduce, prepare Derivative Works of,; (c) You must retain, in the Source form of any Derivative Works; Copyright [yyyy] [name of copyright owner]
 - polycool 0.4.0: copyright notice that is included in or attached to the work; copyright license to reproduce, prepare Derivative Works of,; (c) You must retain, in the Source form of any Derivative Works; Copyright [yyyy] [name of copyright owner]
 - powerfmt 0.2.1: copyright notice that is included in or attached to the work; copyright license to reproduce, prepare Derivative Works of,; (c) You must retain, in the Source form of any Derivative Works; Copyright 2023 Jacob Pratt et al.
 - ppv-lite86 0.2.21: copyright notice that is included in or attached to the work; copyright license to reproduce, prepare Derivative Works of,; (c) You must retain, in the Source form of any Derivative Works; Copyright 2019 The CryptoCorrosion Contributors
@@ -1316,6 +1347,7 @@ Used by 357 crate(s), with their copyright lines:
 - unicode-segmentation 1.13.3: copyright notice that is included in or attached to the work; copyright license to reproduce, prepare Derivative Works of,; (c) You must retain, in the Source form of any Derivative Works; Copyright [yyyy] [name of copyright owner]
 - unicode-vo 0.1.0: copyright notice that is included in or attached to the work; copyright license to reproduce, prepare Derivative Works of,; (c) You must retain, in the Source form of any Derivative Works; Copyright [yyyy] [name of copyright owner]
 - unicode-width 0.2.3: copyright notice that is included in or attached to the work; copyright license to reproduce, prepare Derivative Works of,; (c) You must retain, in the Source form of any Derivative Works; Copyright [yyyy] [name of copyright owner]
+- universal-hash 0.5.1: copyright notice that is included in or attached to the work; copyright license to reproduce, prepare Derivative Works of,; (c) You must retain, in the Source form of any Derivative Works; Copyright [yyyy] [name of copyright owner]
 - url 2.5.9: copyright notice that is included in or attached to the work; copyright license to reproduce, prepare Derivative Works of,; (c) You must retain, in the Source form of any Derivative Works; Copyright [yyyy] [name of copyright owner]
 - utf8_iter 1.0.4: copyright notice that is included in or attached to the work; copyright license to reproduce, prepare Derivative Works of,; (c) You must retain, in the Source form of any Derivative Works; Copyright [yyyy] [name of copyright owner]
 - uuid 1.29.0: copyright notice that is included in or attached to the work; copyright license to reproduce, prepare Derivative Works of,; (c) You must retain, in the Source form of any Derivative Works; Copyright [yyyy] [name of copyright owner]
@@ -1584,10 +1616,11 @@ limitations under the License.
 
 ### 2. Permission is hereby granted, free of charge, to any
 
-Used by 470 crate(s), with their copyright lines:
+Used by 481 crate(s), with their copyright lines:
 
 - addr2line 0.27.1: Copyright (c) 2016-2018 The gimli Developers
 - adler2 2.0.1
+- aead 0.5.2: Copyright (c) 2019 The RustCrypto Project Developers; Copyright (c) 2019 MobileCoin, LLC
 - aes 0.9.4: Copyright (c) 2018-2024 The RustCrypto Project Developers; Copyright (c) 2018 Artyom Pavlov
 - ahash 0.8.16: Copyright (c) 2018 Tom Kaitchuck
 - aligned 0.4.3: Copyright (c) 2017 Jorge Aparicio
@@ -1628,6 +1661,7 @@ Used by 470 crate(s), with their copyright lines:
 - bitflags 1.3.2: Copyright (c) 2014 The Rust Project Developers
 - bitflags 2.13.2: Copyright (c) 2014 The Rust Project Developers
 - bitstream-io 4.10.0: Copyright (c) 2017 Brian Langenberger
+- blake2 0.10.6: Copyright (c) 2015-2016 The blake2-rfc Developers, Cesar Barros; Copyright (c) 2017 Artyom Pavlov
 - block-buffer 0.10.4: Copyright (c) 2018-2019 The RustCrypto Project Developers
 - block-buffer 0.12.1: Copyright (c) 2018-2025 The RustCrypto Project Developers
 - block-padding 0.4.2: Copyright (c) 2018-2025 The RustCrypto Project Developers
@@ -1644,7 +1678,10 @@ Used by 470 crate(s), with their copyright lines:
 - cc 1.10.0: Copyright (c) 2014 Alex Crichton
 - cfg-if 1.0.5: Copyright (c) 2014 Alex Crichton
 - chacha20 0.10.2: Copyright (c) 2019-2026 The RustCrypto Project Developers
+- chacha20 0.9.1: Copyright (c) 2019-2023 The RustCrypto Project Developers
+- chacha20poly1305 0.10.1: Copyright (c) 2019 The RustCrypto Project Developers
 - chardetng 1.0.0: Copyright Mozilla Foundation
+- cipher 0.4.4: Copyright (c) 2016-2020 RustCrypto Developers
 - cipher 0.5.2: Copyright (c) 2016-2025 RustCrypto Developers
 - clap 4.6.7: Copyright (c) Individual contributors
 - clap_builder 4.6.7: Copyright (c) Individual contributors
@@ -1673,6 +1710,7 @@ Used by 470 crate(s), with their copyright lines:
 - crypto-hash 0.3.4: Copyright (c) 2015, 2016 Mark Lee
 - ctor 1.0.14
 - ctutils 0.4.9: Copyright (c) 2025-2026 The RustCrypto Project Developers
+- curve25519-dalek-derive 0.1.1
 - data-url 0.3.2: Copyright (c) 2013-2025 The rust-url developers
 - defmt 1.2.0: Copyright (c) Ferrous Systems
 - defmt-macros 1.2.0: Copyright (c) Ferrous Systems
@@ -1770,8 +1808,10 @@ Used by 470 crate(s), with their copyright lines:
 - idna_adapter 1.2.2: Copyright (c) The rust-url developers
 - indexmap 1.9.3: Copyright (c) 2016--2017
 - indexmap 2.14.2: Copyright (c) 2016--2017
+- inout 0.1.4: Copyright (c) 2022 The RustCrypto Project Developers; Copyright (c) 2022 Artyom Pavlov
 - inout 0.2.6: Copyright (c) 2022-2025 The RustCrypto Project Developers; Copyright (c) 2022 Artyom Pavlov
 - inventory 0.3.25
+- ip_network_table-deps-treebitmap 0.5.0: Copyright (c) 2016 Hroi Sigurdsson
 - ipnet 2.12.2: Copyright 2017 Juniper Networks, Inc.
 - ipnetwork 0.21.1: Copyright 2020 Developers of the ipnetwork project
 - is_terminal_polyfill 1.70.2: Copyright (c) Individual contributors
@@ -1830,6 +1870,7 @@ Used by 470 crate(s), with their copyright lines:
 - object 0.40.0: Copyright (c) 2015 The Gimli Developers
 - once_cell 1.21.4
 - once_cell_polyfill 1.70.2: Copyright (c) Individual contributors
+- opaque-debug 0.3.1: Copyright (c) 2018-2024 The RustCrypto Project Developers
 - openssl-macros 0.1.1: Copyright (c) 2022 Steven Fackler
 - openssl-probe 0.2.2: Copyright (c) 2014 Alex Crichton
 - openssl-sys 0.9.117: Copyright (c) 2014 Alex Crichton
@@ -1857,6 +1898,7 @@ Used by 470 crate(s), with their copyright lines:
 - pollster 0.2.5: Copyright (c) 2020-2021 Joshua Barretto
 - pollster 0.4.0: Copyright (c) 2020-2021 Joshua Barretto
 - pollster 1.0.3: Copyright (c) 2020-2021 Joshua Barretto
+- poly1305 0.8.0: Copyright (c) 2015-2019 RustCrypto Developers
 - polycool 0.4.0: Copyright (c) 2018 Raph Levien
 - portable-atomic 1.15.0
 - portable-atomic-util 0.2.8
@@ -1995,6 +2037,7 @@ Used by 470 crate(s), with their copyright lines:
 - unicode-ident 1.0.27
 - unicode-segmentation 1.13.3: Copyright (c) 2015 The Rust Project Developers
 - unicode-width 0.2.3: Copyright (c) 2015 The Rust Project Developers
+- universal-hash 0.5.1: Copyright (c) 2019-2020 RustCrypto Developers
 - url 2.5.9: Copyright (c) 2013-2025 The rust-url developers
 - urlencoding 2.1.3: © 2016 Bertram Truong; © 2021 Kornel Lesiński
 - usvg 0.49.0: Copyright 2017 the Resvg Authors
@@ -2085,10 +2128,12 @@ DEALINGS IN THE SOFTWARE.
 
 ### 3. Permission to use, copy, modify, and/or distribute this software for
 
-Used by 2 crate(s), with their copyright lines:
+Used by 4 crate(s), with their copyright lines:
 
 - adler2 2.0.1: Copyright (C) Jonas Schievink <jonasschievink@gmail.com>
+- managed 0.8.0: Copyright (C) 2017 whitequark@whitequark.org
 - quoted_printable 0.5.2: Copyright (C) 2019 by Kartikaya Gupta
+- smoltcp 0.14.0: Copyright (C) smoltcp contributors
 
 ```text
 Permission to use, copy, modify, and/or distribute this software for
@@ -2342,12 +2387,13 @@ You may use this code under the terms of either license.
 
 ### 6. The MIT License (MIT)
 
-Used by 75 crate(s), with their copyright lines:
+Used by 77 crate(s), with their copyright lines:
 
 - aho-corasick 1.1.5: Copyright (c) 2015 Andrew Gallant
 - arraydeque 0.5.1: Copyright (c) 2018 Andy Lok <andylokandy@hotmail.com>
 - async-broadcast 0.7.2: Copyright (c) 2020 Yoshua Wuyts
 - async-compression 0.4.51: Copyright (c) 2018 the rustasync developers
+- base64 0.22.1: Copyright (c) 2015 Alice Maz
 - base64 0.23.1: Copyright (c) 2025 Alice Maz, Marshall Pierce
 - bit_field 0.10.4: Copyright (c) 2016 Philipp Oppermann
 - bstr 1.13.1: Copyright (c) 2018-2019 Andrew Gallant
@@ -2391,6 +2437,7 @@ Used by 75 crate(s), with their copyright lines:
 - memchr 2.8.3: Copyright (c) 2015 Andrew Gallant
 - mime_guess 2.0.5: Copyright (c) 2015 Austin Bonander
 - nix 0.30.1: Copyright (c) 2015 Carl Lerche + nix-rust Authors
+- nix 0.31.4: Copyright (c) 2015 Carl Lerche + nix-rust Authors
 - nu-ansi-term 0.50.3: Copyright (c) 2014 Benjamin Sago; Copyright (c) 2021-2022 The Nushell Project Developers
 - oorandom 11.1.5: Copyright (c) 2019 Simon Heath
 - quick-xml 0.41.0: Copyright (c) 2016 Johann Tuffe
@@ -5556,7 +5603,76 @@ See the License for the specific language governing permissions and
 limitations under the License.
 ```
 
-### 29. Apache License
+### 29. Redistribution and use in source and binary forms, with or without
+
+Used by 1 crate(s), with their copyright lines:
+
+- curve25519-dalek 4.1.3: Copyright (c) 2016-2021 isis agora lovecruft. All rights reserved.; Copyright (c) 2016-2021 Henry de Valence. All rights reserved.; Copyright (c) 2012 The Go Authors. All rights reserved.; copyright notice, this list of conditions and the following disclaimer
+
+```text
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions are
+met:
+
+1. Redistributions of source code must retain the above copyright
+notice, this list of conditions and the following disclaimer.
+
+2. Redistributions in binary form must reproduce the above copyright
+notice, this list of conditions and the following disclaimer in the
+documentation and/or other materials provided with the distribution.
+
+3. Neither the name of the copyright holder nor the names of its
+contributors may be used to endorse or promote products derived from
+this software without specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS
+IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED
+TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A
+PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
+HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
+SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED
+TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR
+PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF
+LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING
+NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
+SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE. 
+
+========================================================================
+
+Portions of curve25519-dalek were originally derived from Adam Langley's
+Go ed25519 implementation, found at <https://github.com/agl/ed25519/>,
+under the following licence:
+
+========================================================================
+
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions are
+met:
+
+   * Redistributions of source code must retain the above copyright
+notice, this list of conditions and the following disclaimer.
+   * Redistributions in binary form must reproduce the above
+in the documentation and/or other materials provided with the
+distribution.
+   * Neither the name of Google Inc. nor the names of its
+contributors may be used to endorse or promote products derived from
+this software without specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS
+IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED
+TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A
+PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT OWNER
+OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL,
+EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO,
+PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR
+PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF
+LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING
+NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
+SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+```
+
+### 30. Apache License
 
 Used by 5 crate(s), with their copyright lines:
 
@@ -5740,7 +5856,7 @@ TERMS AND CONDITIONS FOR USE, REPRODUCTION, AND DISTRIBUTION
    of your accepting any such warranty or additional liability.
 ```
 
-### 30. rust-lang/libm as a whole is available for use under the MIT license:
+### 31. rust-lang/libm as a whole is available for use under the MIT license:
 
 Used by 1 crate(s), with their copyright lines:
 
@@ -5791,7 +5907,7 @@ have been licensed under extremely permissive terms.
 ------------------------------------------------------------------------------
 ```
 
-### 31. Creative Commons Legal Code
+### 32. Creative Commons Legal Code
 
 Used by 3 crate(s), with their copyright lines:
 
@@ -5923,7 +6039,7 @@ express Statement of Purpose.
     this CC0 or use of the Work.
 ```
 
-### 32. encoding_rs is copyright Mozilla Foundation.
+### 33. encoding_rs is copyright Mozilla Foundation.
 
 Used by 1 crate(s), with their copyright lines:
 
@@ -5949,15 +6065,16 @@ Test code within encoding_rs is dedicated to the Public Domain when so
 designated (see the individual files for PD/CC0-dedicated sections).
 ```
 
-### 33. Redistribution and use in source and binary forms, with or without
+### 34. Redistribution and use in source and binary forms, with or without
 
-Used by 5 crate(s), with their copyright lines:
+Used by 6 crate(s), with their copyright lines:
 
 - encoding_rs 0.8.42: Copyright © WHATWG (Apple, Google, Mozilla, Microsoft).
 - lebe 0.5.3: Copyright (c) 2022 Contributors to the lebe Project. All rights reserved.
 - moxcms 0.8.1: Copyright (c) Radzivon Bartoshyk. All rights reserved.
 - pxfm 0.1.30: Copyright (c) Radzivon Bartoshyk. All rights reserved.
 - subtle 2.6.1: Copyright (c) 2016-2017 Isis Agora Lovecruft, Henry de Valence. All rights reserved.; Copyright (c) 2016-2024 Isis Agora Lovecruft. All rights reserved.
+- x25519-dalek 2.0.1: Copyright (c) 2017-2021 isis agora lovecruft. All rights reserved.; Copyright (c) 2019-2021 DebugSteven. All rights reserved.
 
 ```text
 Redistribution and use in source and binary forms, with or without
@@ -5986,7 +6103,7 @@ OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ```
 
-### 34. This project is licensed under either of
+### 35. This project is licensed under either of
 
 Used by 1 crate(s), with their copyright lines:
 
@@ -6003,7 +6120,7 @@ This project is licensed under either of
 at your option.
 ```
 
-### 35. BSD Zero Clause License
+### 36. BSD Zero Clause License
 
 Used by 2 crate(s), with their copyright lines:
 
@@ -6026,7 +6143,7 @@ OTHER TORTIOUS ACTION, ARISING OUT OF OR IN CONNECTION WITH THE USE OR
 PERFORMANCE OF THIS SOFTWARE.
 ```
 
-### 36. Licensed under the Apache License, Version 2.0 (the "License");
+### 37. Licensed under the Apache License, Version 2.0 (the "License");
 
 Used by 4 crate(s), with their copyright lines:
 
@@ -6049,7 +6166,7 @@ See the License for the specific language governing permissions and
 limitations under the License.
 ```
 
-### 37. The MIT License (MIT)
+### 38. The MIT License (MIT)
 
 Used by 17 crate(s), with their copyright lines:
 
@@ -6092,7 +6209,7 @@ IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
 CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-### 38. # Licenses
+### 39. # Licenses
 
 Used by 1 crate(s), with their copyright lines:
 
@@ -6132,7 +6249,7 @@ Redistribution and use in source and binary forms, with or without modification,
 THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ```
 
-### 39. Permission is hereby granted, free of charge, to any person obtaining 
+### 40. Permission is hereby granted, free of charge, to any person obtaining 
 
 Used by 2 crate(s), with their copyright lines:
 
@@ -6147,7 +6264,7 @@ The above copyright notice and this permission notice shall be included in all c
 THE SOFTWARE IS PROVIDED “AS IS”, WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-### 40. Apache License
+### 41. Apache License
 
 Used by 6 crate(s), with their copyright lines:
 
@@ -6358,7 +6475,7 @@ See the License for the specific language governing permissions and
 limitations under the License.
 ```
 
-### 41. Licensed under the Apache License, Version 2.0 (the "License");
+### 42. Licensed under the Apache License, Version 2.0 (the "License");
 
 Used by 21 crate(s), with their copyright lines:
 
@@ -6603,7 +6720,7 @@ Apache License
    END OF TERMS AND CONDITIONS
 ```
 
-### 42. ISC License
+### 43. ISC License
 
 Used by 1 crate(s), with their copyright lines:
 
@@ -6652,7 +6769,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### 43. Inherited license notices:
+### 44. Inherited license notices:
 
 Used by 1 crate(s), with their copyright lines:
 
@@ -6676,7 +6793,7 @@ Modifications after commit `825edf857426d034954523fed19599635cbb5043` are Copyri
 Redistributions of this Work must include all inherited and new license notices, including the notices for Chen Yuheng, Ethiraric, and Bourumir Wyngs.
 ```
 
-### 44. ISC License (ISC)
+### 45. ISC License (ISC)
 
 Used by 3 crate(s), with their copyright lines:
 
@@ -6701,7 +6818,7 @@ ACTION, ARISING OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF
 THIS SOFTWARE.
 ```
 
-### 45. UNICODE LICENSE V3
+### 46. UNICODE LICENSE V3
 
 Used by 22 crate(s), with their copyright lines:
 
@@ -6775,7 +6892,7 @@ Portions of ICU4X may have been adapted from ICU4C and/or ICU4J.
 ICU 1.8.1 to ICU 57.1 © 1995-2016 International Business Machines Corporation and others.
 ```
 
-### 46. Permission to use, copy, modify, and/or distribute this software for a
+### 47. Permission to use, copy, modify, and/or distribute this software for a
 
 Used by 3 crate(s), with their copyright lines:
 
@@ -6797,7 +6914,36 @@ TORTIOUS ACTION, ARISING OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF
 THIS SOFTWARE.
 ```
 
-### 47. rust-lang/libm as a whole is available for use under the MIT license:
+### 48. Redistribution and use in source and binary forms, with or without
+
+Used by 2 crate(s), with their copyright lines:
+
+- ip_network 0.4.1: Copyright (c) 2017, Jakub Onderka
+- ip_network_table 0.2.0: Copyright (c) 2018, Jakub Onderka
+
+```text
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions are met:
+
+1. Redistributions of source code must retain the above copyright notice, this
+   list of conditions and the following disclaimer.
+2. Redistributions in binary form must reproduce the above copyright notice,
+   this list of conditions and the following disclaimer in the documentation
+   and/or other materials provided with the distribution.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND
+ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED
+WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
+DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT OWNER OR CONTRIBUTORS BE LIABLE FOR
+ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES
+(INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES;
+LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND
+ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
+(INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
+SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+```
+
+### 49. rust-lang/libm as a whole is available for use under the MIT license:
 
 Used by 1 crate(s), with their copyright lines:
 
@@ -7050,7 +7196,7 @@ have been licensed under extremely permissive terms.
 ------------------------------------------------------------------------------
 ```
 
-### 48. Short version for non-lawyers:
+### 50. Short version for non-lawyers:
 
 Used by 1 crate(s), with their copyright lines:
 
@@ -7088,7 +7234,7 @@ is licensed under:
 at your option.
 ```
 
-### 49. Apache License
+### 51. Apache License
 
 Used by 2 crate(s), with their copyright lines:
 
@@ -7312,7 +7458,7 @@ the License, but only in their entirety and only with respect to the Combined
 Software.
 ```
 
-### 50. zlib License
+### 52. zlib License
 
 Used by 4 crate(s), with their copyright lines:
 
@@ -7342,7 +7488,7 @@ freely, subject to the following restrictions:
 3. This notice may not be removed or altered from any source distribution.
 ```
 
-### 51. (The MIT License)
+### 53. (The MIT License)
 
 Used by 1 crate(s), with their copyright lines:
 
@@ -7372,7 +7518,7 @@ TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
 SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-### 52. ISC License
+### 54. ISC License
 
 Used by 1 crate(s), with their copyright lines:
 
@@ -7394,7 +7540,7 @@ ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
 OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 ```
 
-### 53. SPDXVersion: SPDX-2.1
+### 55. SPDXVersion: SPDX-2.1
 
 Used by 1 crate(s), with their copyright lines:
 
@@ -7422,7 +7568,7 @@ PackageDownloadLocation: git+ssh://github.com/tauri-apps/muda.git
 Creator: Person: Daniel Thompson-Yvetot
 ```
 
-### 54. Licensed under the Apache License (Version 2.0), or the MIT license,
+### 56. Licensed under the Apache License (Version 2.0), or the MIT license,
 
 Used by 1 crate(s), with their copyright lines:
 
@@ -7444,7 +7590,7 @@ See the Licenses for the specific language governing permissions and
 limitations under the Licenses.
 ```
 
-### 55. Some files also include explicit copyright notices.
+### 57. Some files also include explicit copyright notices.
 
 Used by 1 crate(s), with their copyright lines:
 
@@ -7458,7 +7604,7 @@ license <LICENSE-MIT>, at your option. All files in this project may not be
 copied, modified, or distributed except according to those terms.
 ```
 
-### 56. ======================================================================
+### 58. ======================================================================
 
 Used by 1 crate(s), with their copyright lines:
 
@@ -7903,7 +8049,7 @@ https://github.com/nvzqz/fruity/blob/320efcf715c2c5fbd2f3084f671f2be2e03a6f2b/LI
    limitations under the License.
 ```
 
-### 57. Creative Commons CC0 1.0 Universal
+### 59. Creative Commons CC0 1.0 Universal
 
 Used by 1 crate(s), with their copyright lines:
 
@@ -7953,7 +8099,7 @@ For these and/or other purposes and motivations, and without any expectation of 
      d. Affirmer understands and acknowledges that Creative Commons is not a party to this document and has no duty or obligation with respect to this CC0 or use of the Work.
 ```
 
-### 58. Permission is hereby granted, free of charge, to any person obtaining 
+### 60. Permission is hereby granted, free of charge, to any person obtaining 
 
 Used by 1 crate(s), with their copyright lines:
 
@@ -7979,7 +8125,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### 59. The MIT License (MIT)
+### 61. The MIT License (MIT)
 
 Used by 1 crate(s), with their copyright lines:
 
@@ -8012,7 +8158,7 @@ FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
 OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-### 60. 2013 Jack Lloyd
+### 62. 2013 Jack Lloyd
 
 Used by 1 crate(s), with their copyright lines:
 
@@ -8035,7 +8181,7 @@ See the License for the specific language governing permissions and
 limitations under the License.
 ```
 
-### 61. Mozilla Public License Version 2.0
+### 63. Mozilla Public License Version 2.0
 
 Used by 1 crate(s), with their copyright lines:
 
@@ -8416,7 +8562,7 @@ Exhibit B - "Incompatible With Secondary Licenses" Notice
   defined by the Mozilla Public License, v. 2.0.
 ```
 
-### 62. ======================================================================
+### 64. ======================================================================
 
 Used by 1 crate(s), with their copyright lines:
 
@@ -8433,7 +8579,7 @@ option. All files in the project carrying such notice may not be
 copied, modified, or distributed except according to those terms.
 ```
 
-### 63. ../LICENSE
+### 65. ../LICENSE
 
 Used by 3 crate(s), with their copyright lines:
 
@@ -8445,7 +8591,7 @@ Used by 3 crate(s), with their copyright lines:
 ../LICENSE
 ```
 
-### 64. // Copyright (c) 2019 Nuclear Furnace
+### 66. // Copyright (c) 2019 Nuclear Furnace
 
 Used by 1 crate(s), with their copyright lines:
 
@@ -8473,7 +8619,7 @@ Used by 1 crate(s), with their copyright lines:
 // SOFTWARE.
 ```
 
-### 65. Copyrights in the Rand project are retained by their contributors. No
+### 67. Copyrights in the Rand project are retained by their contributors. No
 
 Used by 9 crate(s), with their copyright lines:
 
@@ -8501,7 +8647,7 @@ The Rand project includes code from the Rust project
 published under these same licenses.
 ```
 
-### 66. Apache License
+### 68. Apache License
 
 Used by 5 crate(s), with their copyright lines:
 
@@ -8687,7 +8833,7 @@ TERMS AND CONDITIONS FOR USE, REPRODUCTION, AND DISTRIBUTION
 END OF TERMS AND CONDITIONS
 ```
 
-### 67. Copyrights in the Rand project are retained by their contributors. No
+### 69. Copyrights in the Rand project are retained by their contributors. No
 
 Used by 1 crate(s), with their copyright lines:
 
@@ -8704,7 +8850,7 @@ licensed under the Apache License, Version 2.0 <LICENSE-APACHE> or
 <LICENSE-MIT> or <http://opensource.org/licenses/MIT>, at your option.
 ```
 
-### 68. Apache License
+### 70. Apache License
 
 Used by 4 crate(s), with their copyright lines:
 
@@ -8900,7 +9046,7 @@ APPENDIX: How to apply the Apache License to your work.
    identification within third-party archives.
 ```
 
-### 69. BSD 2-Clause License
+### 71. BSD 2-Clause License
 
 Used by 1 crate(s), with their copyright lines:
 
@@ -8933,7 +9079,7 @@ OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ```
 
-### 70. *ring* uses an "ISC" license, like BoringSSL used to use, for new code
+### 72. *ring* uses an "ISC" license, like BoringSSL used to use, for new code
 
 Used by 1 crate(s), with their copyright lines:
 
@@ -8951,7 +9097,7 @@ See src/polyfill/once_cell/LICENSE-APACHE and src/polyfill/once_cell/LICENSE-MIT
 for the license to code that was sourced from the once_cell project.
 ```
 
-### 71. Apache License
+### 73. Apache License
 
 Used by 1 crate(s), with their copyright lines:
 
@@ -9223,7 +9369,7 @@ THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ```
 
-### 72. Permission to use, copy, modify, and/or distribute this software for a
+### 74. Permission to use, copy, modify, and/or distribute this software for a
 
 Used by 1 crate(s), with their copyright lines:
 
@@ -9242,7 +9388,7 @@ OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF OR IN
 CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 ```
 
-### 73. Short version for non-lawyers:
+### 75. Short version for non-lawyers:
 
 Used by 1 crate(s), with their copyright lines:
 
@@ -9280,7 +9426,7 @@ is licensed under:
 at your option.
 ```
 
-### 74. Rustls is distributed under the following three licenses:
+### 76. Rustls is distributed under the following three licenses:
 
 Used by 1 crate(s), with their copyright lines:
 
@@ -9298,7 +9444,7 @@ respectively.  You may use this software under the terms of any
 of these licenses, at your option.
 ```
 
-### 75. Except as otherwise noted, this project is licensed under the followin
+### 77. Except as otherwise noted, this project is licensed under the followin
 
 Used by 1 crate(s), with their copyright lines:
 
@@ -9324,7 +9470,7 @@ The files under third-party/chromium are licensed as described in
 third-party/chromium/LICENSE.
 ```
 
-### 76. Boost Software License - Version 1.0 - August 17th, 2003
+### 78. Boost Software License - Version 1.0 - August 17th, 2003
 
 Used by 2 crate(s), with their copyright lines:
 
@@ -9357,7 +9503,7 @@ ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### 77. GNU GENERAL PUBLIC LICENSE
+### 79. GNU GENERAL PUBLIC LICENSE
 
 Used by 1 crate(s), with their copyright lines:
 
@@ -9702,7 +9848,7 @@ library.  If this is what you want to do, use the GNU Lesser General
 Public License instead of this License.
 ```
 
-### 78. BSD 3-Clause License
+### 80. BSD 3-Clause License
 
 Used by 1 crate(s), with their copyright lines:
 
@@ -9768,7 +9914,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### 79. MIT License
+### 81. MIT License
 
 Used by 1 crate(s), with their copyright lines:
 
@@ -9813,7 +9959,7 @@ with no additional terms or restrictions, including for commercial use and
 redistribution in downstream crates and applications.
 ```
 
-### 80. Licensed under the Apache License, Version 2.0 <LICENSE-APACHE or
+### 82. Licensed under the Apache License, Version 2.0 <LICENSE-APACHE or
 
 Used by 1 crate(s), with their copyright lines:
 
@@ -9826,7 +9972,7 @@ http://www.apache.org/licenses/LICENSE-2.0> or the MIT license
 option.
 ```
 
-### 81. SPDXVersion: SPDX-2.1
+### 83. SPDXVersion: SPDX-2.1
 
 Used by 1 crate(s), with their copyright lines:
 
@@ -9854,7 +10000,7 @@ PackageDownloadLocation: git+ssh://github.com/tauri-apps/winrt-notification.git
 Creator: Person: Daniel Thompson-Yvetot
 ```
 
-### 82. Redistribution and use in source and binary forms, with or without
+### 84. Redistribution and use in source and binary forms, with or without
 
 Used by 2 crate(s), with their copyright lines:
 
@@ -9891,7 +10037,7 @@ THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ```
 
-### 83. SPDXVersion: SPDX-2.1
+### 85. SPDXVersion: SPDX-2.1
 
 Used by 1 crate(s), with their copyright lines:
 
@@ -9919,7 +10065,7 @@ PackageDownloadLocation: git+ssh://github.com/tauri-apps/tray-icon.git
 Creator: Person: Daniel Thompson-Yvetot
 ```
 
-### 84. MIT OR Apache-2.0
+### 86. MIT OR Apache-2.0
 
 Used by 1 crate(s), with their copyright lines:
 
@@ -9929,7 +10075,7 @@ Used by 1 crate(s), with their copyright lines:
 MIT OR Apache-2.0
 ```
 
-### 85. MIT License
+### 87. MIT License
 
 Used by 39 crate(s), with their copyright lines:
 
@@ -9996,7 +10142,7 @@ MIT License
     SOFTWARE
 ```
 
-### 86. This project is copyright 2015, The Servo Project Developers (given in
+### 88. This project is copyright 2015, The Servo Project Developers (given in
 
 Used by 1 crate(s), with their copyright lines:
 
@@ -10013,7 +10159,7 @@ carrying such notice may not be copied, modified, or distributed except
 according to those terms.
 ```
 
-### 87. UNICODE LICENSE V3
+### 89. UNICODE LICENSE V3
 
 Used by 1 crate(s), with their copyright lines:
 
@@ -10059,7 +10205,7 @@ dealings in these Data Files or Software without prior written
 authorization of the copyright holder.
 ```
 
-### 88. // Copyright 2015-2016 Brian Smith.
+### 90. // Copyright 2015-2016 Brian Smith.
 
 Used by 2 crate(s), with their copyright lines:
 
@@ -10082,7 +10228,7 @@ Used by 2 crate(s), with their copyright lines:
 // OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 ```
 
-### 89. Licensed under the Apache License (Version 2.0), or the MIT license,
+### 91. Licensed under the Apache License (Version 2.0), or the MIT license,
 
 Used by 1 crate(s), with their copyright lines:
 
@@ -10131,7 +10277,7 @@ licensed under the Apache License, Version 2.0 <LICENSE-APACHE> or
 <LICENSE-MIT> or <http://opensource.org/licenses/MIT>, at your option.
 ```
 
-### 90. MIT License
+### 92. MIT License
 
 Used by 1 crate(s), with their copyright lines:
 
@@ -10161,7 +10307,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### 91. Redistribution and use in source and binary forms, with or without
+### 93. Redistribution and use in source and binary forms, with or without
 
 Used by 2 crate(s), with their copyright lines:
 
@@ -10192,7 +10338,7 @@ THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ```
 
-### 92. Permission is hereby granted, free of charge, to any
+### 94. Permission is hereby granted, free of charge, to any
 
 Used by 1 crate(s), with their copyright lines:
 
@@ -10228,7 +10374,7 @@ benchmark (`benches/broadcast.rs`) come from the async-broadcast crate
 (https://github.com/smol-rs/async-broadcast), under the license above and this notice:
 ```
 
-### 93. BSD 3-Clause License
+### 95. BSD 3-Clause License
 
 Used by 3 crate(s), with their copyright lines:
 
@@ -10266,7 +10412,7 @@ OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ```
 
-### 94. The decoders for legacy formats, in zstd/lib/legacy/, include code und
+### 96. The decoders for legacy formats, in zstd/lib/legacy/, include code und
 
 Used by 1 crate(s), with their copyright lines:
 
@@ -10302,7 +10448,7 @@ THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ```
 
-### 95. The auto-generated bindings are under the 3-clause BSD license:
+### 97. The auto-generated bindings are under the 3-clause BSD license:
 
 Used by 1 crate(s), with their copyright lines:
 
