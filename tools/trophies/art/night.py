@@ -6,6 +6,7 @@ from functools import cache
 
 from space import *  # noqa: F403
 from art import trophy
+from art.flames import LIVELY
 
 
 def crescent(cx, cy, R, bite=0.62, rot=0.0):
@@ -27,10 +28,12 @@ LEAFY = enamel("#4cae44")
 COFFEE = "#4a210b"
 
 
-@trophy("night_shift", fit=(0.98, (256, 494)), acts=True)
+@trophy("night_shift", fit=(0.98, (256, 494)), acts=True, plays=True)
 def night_shift(t):
-    """The cup lands, the moon comes down on its rim, gives a yawn and nods off over the coffee; and so it sleeps on."""
+    """The cup lands, the moon comes down on its rim, gives a yawn and nods off over the coffee; and so it sleeps on. Touched, it
+    nods too far and dunks its horn in the coffee like a croissant, starts up wide awake, and dozes off again."""
     down, sit, yawn, doze = 28, 62, 74, 108
+    dunk, up_again = 44, 58
     yaw = add(come(t, (0, -96, "out"), (down, -20), (down + 20, 11), (down + 40, -5), (down + 58, 0), (END, 0)), t.live(sway(11)))
     keys = Glide([*range(0, 60, 6), 60, 70, 82, 98, 118, 140, 162], yaw, 34) if t.enters else swing()
     tilt = 14.5
@@ -40,6 +43,9 @@ def night_shift(t):
     up = come(t, (0, 10, "out"), (16, -34, "in"), (down, 0), (END, 0))
     give = add(come(t, (0, 0), (down - 4, -0.04), (down, -0.03, "out"), (down + 5, 0.09), (down + 15, -0.03), (down + 26, 0.01), (sit, 0, "out"), (sit + 5, 0.03), (sit + 14, -0.012), (sit + 26, 0), (END, 0)))
     rock = come(t, (0, 0), (sit, 0, "out"), (sit + 7, -2.4), (sit + 20, 1.2), (sit + 32, -0.4), (sit + 46, 0), (END, 0))
+    if t.plays:
+        rock = act(t, (0, 0), (dunk - 1, 0, "out"), (dunk + 5, 1.8), (up_again, 0.6, "out"), (up_again + 8, -2.4), (up_again + 21, 1.2), (up_again + 34, -0.4), (up_again + 46, 0), (END, 0))
+        give = act(t, (0, 0), (dunk - 1, 0, "out"), (dunk + 5, 0.03), (up_again, 0.012, "out"), (up_again + 7, -0.02), (up_again + 20, 0.03), (up_again + 32, -0.008), (up_again + 44, 0), (END, 0))
     ground(t, y=488, r=170)
 
     # ---- the stars behind it, thick ones that turn a little
@@ -88,7 +94,7 @@ def night_shift(t):
     pool = t.layer("coffee", root).clip(cof)
     pool.fill(ell(196, 280, 52, 11), rad((196, 280), 50, (0, "#ffd98a", 0.55), (1, "#ffd98a", 0)), o=B(lambda f: 100 * lamp(f), 6))
     pool.stroke(arc(CX, 283, 90, 90 * flat - 2, 200, 300, 4), "#c98350", 5, o=75)
-    for a in ((down, down + 9, sit) if t.enters else ()):
+    for a in ((down, down + 9, sit) if t.enters else (dunk, dunk + 9, up_again + 2, 91) if t.plays else ()):
         pool.stroke(Morph(lambda f, a=a: ell(CX, 283, 20 + 100 * clamp((f - a) / 28) ** 0.7, 4 + 22 * clamp((f - a) / 28) ** 0.7), 4, a, a + 28), "#e2a56c", 5, o=B(lambda f, a=a: 90 * during(f, a - 1, a + 28, 7) if a <= f else 0, 3))
     if t.enters:
         brown = drops(9, "#e8b27a", "#7a3c16")
@@ -112,6 +118,14 @@ def night_shift(t):
     breath = add(come(t, (0, 0), (sit, 0, "out"), (sit + 5, 0.12), (sit + 14, -0.05), (sit + 24, 0.0), (yawn + 12, -0.07), (yawn + 28, 0.02), (yawn + 42, 0), (END, 0)), t.live(sway(0.022, 2, 0.0)))
     turn_ = add(come(t, (0, -150), (sit - 28, -78, "out"), (sit + 6, 22), (sit + 30, -6), (sit + 50, 0), (END, 0)), t.live(sway(15, 1, 0.14)))
     mk = late(Glide([*range(30, 96, 6), 96, 110, 128, 146, 163], turn_, 70), sit - 28) if t.enters else swing()
+    if t.plays:
+        # Two sleepy nods, and at the third its lower horn is in the coffee up to here.
+        nod = add(nod, act(t, (0, 0), (7, -3), (17, 8), (24, 5), (31, 9), (35, 8, "in"), (dunk, 31, "out"), (dunk + 5, 34), (up_again - 1, 31, "out"), (up_again + 9, -15), (up_again + 21, -3), (up_again + 32, -8), (108, -6), (126, 3), (138, -1), (150, 0), (END, 0)),
+                  lambda f: 1.6 * during(f, up_again + 6, up_again + 26, 6) * math.sin(0.9 * f))
+        fall = act(t, (0, 0), (up_again - 1, 0, "out"), (up_again + 9, -7, "in"), (up_again + 19, 0), (END, 0))
+        breath = add(breath, act(t, (0, 0), (up_again, 0.04, "out"), (up_again + 7, -0.055), (up_again + 20, 0.07), (up_again + 31, -0.02), (up_again + 42, 0), (END, 0)))
+        turn_ = add(turn_, act(t, (0, 0), (dunk, -6), (up_again + 10, 8), (108, 4), (136, 0), (END, 0)))
+        mk = Glide([0, 15, 30, dunk, up_again, up_again + 10, 90, 108, 122, 136, 150, 165], turn_, 0)
     moon = pose(t, "moon", root, (C[0], C[1] + M), d=lambda f: (drift(f), fall(f)), r=nod, squash=breath, k=grown, step=3)
     m = t.layer("moon", moon)
     gold = Mat(["#9a6410", "#c98f28", "#9a6410"], ["#fff4b8", "#ffdf74", "#f3b63c"], "#fffce6", "#c4811a", side=["#d99a2c", "#c4811a", "#a86a14"])
@@ -129,25 +143,44 @@ def night_shift(t):
     # Awake, a yawn, and asleep.
     open_ = come(t, (0, 1), (yawn, 1), (yawn + 7, 0.1), (yawn + 28, 0.1), (yawn + 33, 0.62), (doze - 8, 0.55), (doze - 2, 0.1), (END, 0.1))
     gape = come(t, (0, 0.34), (yawn - 2, 0.34, "io"), (yawn + 10, 1.0), (yawn + 22, 0.95), (yawn + 31, 0.0), (END, 0))
+    awake = t.enters or t.plays
+    if t.plays:
+        open_ = act(t, (0, 0.1), (dunk + 3, 0.1, "out"), (dunk + 8, 0.75), (up_again, 0.9, "out"), (up_again + 6, 1.35), (up_again + 16, 1.15), (84, 1.1), (87, 0.1), (91, 1.05), (104, 0.62), (111, 0.7), (122, 0.1), (END, 0.1))
+        gape = act(t, (0, 0), (dunk + 6, 0.0), (up_again + 3, 0.55), (up_again + 24, 0.5), (up_again + 31, 0.0), (END, 0))
     for x in (-21, 21):
-        face.stroke(arc(x, -14, 13, 11, 14, 166, 4), ink, 7, o=B(lambda f: 100 if open_(f) < 0.2 else 0, 1) if t.enters else 100)
-        if t.enters:
+        face.stroke(arc(x, -14, 13, 11, 14, 166, 4), ink, 7, o=B(lambda f: 100 if open_(f) < 0.2 else 0, 1) if awake else 100)
+        if awake:
             e = face.group(pivot=(x, -10), s=B(lambda f: (100, 100 * open_(f)), 2), o=B(lambda f: 100 if open_(f) >= 0.2 else 0, 1))
             e.fill(ell(x, -10, 9.5, 13), ink)
             e.fill(ell(x - 3, -15, 3.8, 4.6), "#ffffff")
     face.fill([ell(-28, 16, 9, 5.5), ell(28, 16, 9, 5.5)], "#ff8a5c", o=62)
-    face.stroke(arc(0, 14, 8, 6, 20, 160, 3), ink, 5.5, o=B(lambda f: 100 if gape(f) < 0.15 else 0, 1) if t.enters else 100)
-    if t.enters:
+    face.stroke(arc(0, 14, 8, 6, 20, 160, 3), ink, 5.5, o=B(lambda f: 100 if gape(f) < 0.15 else 0, 1) if awake else 100)
+    if awake:
         g = face.group(pivot=(0, 14), s=B(lambda f: (70 + 30 * gape(f), 100 * max(gape(f), 0.1)), 2), o=B(lambda f: 100 if gape(f) >= 0.15 else 0, 1))
         g.stroke(ell(0, 25, 12, 14), ink, 6)
         g.fill(ell(0, 25, 12, 14), "#7a1f12")
         g.fill(ell(0, 32, 8, 5.5), "#ff7d6b")
 
+    if t.plays:
+        horn = look_(0).at(22 + M * cos(52), M * sin(52), 17)
+        # What was in the coffee is brown, and dries.
+        wet = t.layer("wet horn", moon, ip=dunk, op=152, o=K((dunk, 0, "hold"), (dunk + 4, 82, "hold"), (104, 82), (150, 0))).clip(ell(horn[0] + 6, horn[1] + 6, 46, 40))
+        wet.fill(lay(shape)[0], "#8a4a1c")
+        wet.stroke(lay(shape)[0], "#4a210b", 7)
+        # The near side of the coffee lies over the horn while that is in it.
+        over = t.layer("coffee before", root, ip=dunk - 4, op=up_again + 3).clip(cof)
+        over.fill(Path([(120, 285) * 3, (CX, 281, 200, 284, 312, 278), (392, 285) * 3, (392, 330) * 3, (120, 330) * 3]), lin((150, 256), (360, 306), "#2a1006", "#642f12", "#9a5526"))
+        brown = drops(10, "#e8b27a", "#7a3c16")
+        burst(t, root, (276, 268), 5, dunk, brown, power=128, up=0.75, spread_=110, dur=32, seed=21, stagger=0.5, fall=0.95, turn=0)
+        # The last drop falls from its tip.
+        x0, y0 = horn[0] - 22, horn[1] - 2
+        d = t.layer("drop", root, pivot=(0, 0), ip=68, op=92, d=K((68, (x0, y0 + 8)), (78, (x0 + 1, y0 + 15), "in"), (91, (x0 + 1, 280))), s=K((68, (0, 0), "out"), (78, (95, 110), "in"), (91, (78, 128))))
+        brown(d, 2)
     # ---- what it says in its sleep
-    for i, (a, dx, dy, size) in enumerate(((8, 0, 0, 26), (62, 7, -5, 34)) if not t.enters else ()):
-        life = 88
-        z = t.layer("z", moon, pivot=(0, 0), ip=a, op=a + life, d=B(lambda f, a=a, dx=dx, dy=dy: (232 + dx + 34 * (f - a) / life + 7 * math.sin((f - a) / 13), 116 + dy - 84 * (f - a) / life), 6, a, a + life),
-                    s=B(lambda f, a=a: (100 * smooth((f - a) / 26),) * 2, 5, a, a + life), r=B(lambda f, a=a: 10 * math.sin((f - a) / 15), 8, a, a + life), o=B(lambda f, a=a: 100 * during(f, a, a + life, 18), 5, a, a + life))
+    for i, (a, dx, dy, size) in enumerate(((3, 0, 0, 26), (126, 7, -5, 32)) if t.plays else ((8, 0, 0, 26), (62, 7, -5, 34)) if not t.enters else ()):
+        life = (43, 53)[i] if t.plays else 88
+        z = t.layer("z", moon, pivot=(0, 0), ip=a, op=a + life, d=B(lambda f, a=a, dx=dx, dy=dy, life=life: (232 + dx + 34 * (f - a) / life + 7 * math.sin((f - a) / 13), 116 + dy - (54 if t.plays else 84) * (f - a) / life), 6, a, a + life),
+                    s=B(lambda f, a=a: (100 * smooth((f - a) / 26),) * 2, 5, a, a + life), r=B(lambda f, a=a: 10 * math.sin((f - a) / 15), 8, a, a + life), o=B(lambda f, a=a, life=life: 100 * during(f, a, a + life, 18), 5, a, a + life))
         q = size / 2
         p = poly((-q, -q), (q, -q), (-q, q), (q, q), closed=False)
         z.stroke(p, "#33408f", 17)
@@ -198,7 +231,8 @@ def night_shift(t):
             dust(t, None, CX + q * 130, 478, down + 1, 0.8, side=q, dur=24)
         spark(t, 352, 420, 116, 36, parent=root)
     else:
-        shine(lip, whole, whole.bbox(), 40, 86, 0.4)
+        if not t.plays:
+            shine(lip, whole, whole.bbox(), 40, 86, 0.4)
         spark(t, 352, 420, 120, 34, parent=root, dur=36)
 
 
@@ -206,10 +240,12 @@ PLUME = Mat(["#34458f", "#5568b8", "#34458f"], ["#ffffff", "#dfe8ff", "#a9bcf2"]
 WING = Mat(["#27357c", "#3f55b4", "#27357c"], ["#93aefc", "#5b79e6", "#3a50b8"], "#dbe5ff", "#2c3c94")
 
 
-@trophy("night_owl", fit=(0.97, (256, 490)), acts=True)
+@trophy("night_owl", fit=(0.97, (256, 490)), acts=True, plays=True)
 def night_owl(t):
     """Thirty nights awake. The owl flies in out of the dark, sits down so hard that the branch dips, folds its wings,
-    opens its eyes, and its head goes right round; then it sits there, breathes and winks."""
+    opens its eyes, and its head goes right round; then it sits there, breathes and winks. Touched, it wants to see you better:
+    its head tips over on its side, and then right over, till it stares at you upside down; it blinks, and is back with a shake."""
+    aside_, over_, back_ = 16, 46, 94        # the head begins to tip; it is upside down; it goes back
     HX, HY, HW, HH = 256, 160, 121, 93
     land, fold, wake, spin, done = 34, 37, 47, 60, 110
     yaw = cache(add(come(t, (0, 0), (spin, 0), (spin + 8, -24, "go"), (spin + 26, 170), (spin + 32, 184, "go"), (done, 374), (done + 7, 354), (done + 16, 361), (done + 24, 360), (END, 360)), t.live(sway(16), (120, 176))))
@@ -229,7 +265,7 @@ def night_owl(t):
         g.fill(spark_path(r * 1.5, 0.3).move(x, y), "#e4ebff")
 
     # ---- the branch ----
-    whole = [0, *range(3, 80, 2), *range(82, 132, 4), *range(136, END, 9), END] if t.enters else 9
+    whole = [0, *range(3, 80, 2), *range(82, 132, 4), *range(136, END, 9), END] if t.enters else LIVELY if t.plays else 9
     dip = add(come(t, (0, 0), (land, 0, "out"), (land + 6, 3.9), (land + 15, -2.6), (land + 25, 1.5), (land + 36, -0.7), (land + 48, 0.25), (land + 60, 0), (END, 0)), t.live(sway(0.5, 1, 0.1), (110, 172)))
     grows = come(t, (0, 0.0), (2, 0.0, "out"), (13, 1.05), (20, 0.98), (28, 1), (END, 1))
     # It hangs in the night: no ground, and no shadow on it.
@@ -239,6 +275,11 @@ def night_owl(t):
     fly_y = come(t, (0, -300), (8, -300, "lin"), (19, -262, "io"), (28, -150, "in"), (land, -4, "lin"), (land + 1, 0), (END, 0))
     bank = add(come(t, (0, 20), (10, 20), (22, -14), (land - 3, 5), (land + 8, -1.2), (land + 18, 0), (END, 0)), t.live(sway(0.8, 1, 0.2), (112, 172)))
     press = add(come(t, (0, 0), (land - 3, -0.05), (land + 5, 0.085), (land + 14, -0.025), (land + 22, 0.01), (land + 26, 0), (spin, 0), (spin + 8, -0.02), (done - 4, 0.02), (done + 8, 0), (END, 0)), lambda f: 0.013 * breath(f))
+    if t.plays:
+        # The body leans the other way, and gives as the head snaps back.
+        bank = add(bank, act(t, (0, 0), (8, 1.5), (aside_ + 14, -3.4), (over_, -5), (over_ + 12, -3.6), (back_ - 2, -4.2, "out"), (back_ + 12, 4), (back_ + 26, -1.8), (back_ + 42, 0), (END, 0)))
+        press = add(press, act(t, (0, 0), (8, 0.02), (over_ - 4, -0.03), (over_ + 10, 0.015), (back_ - 5, 0.05), (back_ + 6, -0.015), (back_ + 18, 0.045), (back_ + 30, -0.015), (back_ + 44, 0), (END, 0)))
+        dip = add(dip, act(t, (0, 0), (over_ - 4, 0), (over_ + 8, 0.8), (back_, 0.4, "out"), (back_ + 10, 1.7), (back_ + 24, -0.9), (back_ + 40, 0.3), (back_ + 54, 0), (END, 0)))
     root = pose(t, "owl", None, (256, 436), d=lambda f: (fly_x(f), fly_y(f) + root_y(f)), r=bank, k=size, squash=press, step=whole)
     air = 8 if t.enters else 0
 
@@ -282,7 +323,8 @@ def night_owl(t):
     spread = come(t, (0, 1.0), (fold, 1.0, "io"), (fold + 13, -0.07), (fold + 22, 0.05), (fold + 31, 0), (END, 0))
     beat = (lambda f: math.sin(TAU * (f - 8) / 10.0) * (1 - smooth((f - land + 5) / 6))) if t.enters else (lambda f: 0.0)
     lift = come(t, (0, 0), (land - 7, 0), (land, 34), (fold + 2, 20), (fold + 12, 0), (END, 0))
-    wing_step = [8, *range(9, fold + 34, 2), *range(fold + 38, END, 12), END] if t.enters else 9
+    wing_step = [8, *range(9, fold + 34, 2), *range(fold + 38, END, 12), END] if t.enters else LIVELY if t.plays else 9
+    ruffle = act(t, (0, 0), (back_ + 2, 0, "out"), (back_ + 10, 15), (back_ + 19, -1), (back_ + 26, 8), (back_ + 35, -1), (back_ + 46, 0), (END, 0))
     for q in (-1, 1):
         px, py = 256 + q * 83, 222
 
@@ -298,7 +340,7 @@ def night_owl(t):
             def way(f, q=q, rest=rest, fan=fan, k=k):
                 p = spread(max(0, f - (2 if k < 4 else 0)))
                 late_ = max(0, f - 0.5 * (4 - k))
-                return q * (rest * (1 - clamp(p)) - fan * p - (36 * beat(late_) + lift(f)) * clamp(p)) + q * (0.8 if k < 4 else 0.4) * breath(f)
+                return q * (rest * (1 - clamp(p)) - fan * p - (36 * beat(late_) + lift(f)) * clamp(p)) + q * (0.8 if k < 4 else 0.4) * breath(f) - q * (1 - 0.13 * k) * ruffle(f)
             w = t.layer("feathers", wg, pivot=(px, py), ip=air, r=B(way, wing_step))
             fe = spline(*[(px + q * x, py + y) for x, y in ((-20, 2), (8, -16), (34, 14), (40, long * 0.5), (26, long * 0.86), (6, long), (-12, long * 0.84), (-24, long * 0.45))])
             w.stroke(fe, WING.dark, 15)
@@ -321,6 +363,9 @@ def night_owl(t):
     nods = add(come(t, (0, 0), (land, 0, "out"), (land + 7, 19), (land + 16, -5), (land + 24, 2), (spin, 0), (spin + 14, -8), (done, -6), (done + 9, 4), (done + 18, 0), (END, 0)), lambda f: -2.2 * breath(f))
     cocks = add(come(t, (0, 0), (land, 0), (spin, 0), (spin + 9, 4), (spin + 24, 0), (done - 4, -5), (done + 7, 2.5), (done + 17, 0), (END, 0)), t.live(sway(2.6, 1, 0.03), (118, 176)))
     head = pose(t, "head", root, (256, 236), d=lambda f: (0.32 * turn(f), nods(f)), r=cocks, step=whole)
+    if t.plays:
+        rolls_ = act(t, (0, 0), (aside_ - 8, -9), (aside_ + 13, 64), (aside_ + 19, 58), (over_ - 8, 62, "in"), (over_ + 3, 189), (over_ + 13, 176), (over_ + 22, 180), (back_ - 7, 180), (back_, 191, "in"), (back_ + 10, 40, "out"), (back_ + 17, -19), (back_ + 25, 11), (back_ + 33, -6), (back_ + 41, 3), (back_ + 50, 0), (END, 0))
+        head = pose(t, "roll", head, (HX, HY), d=lambda f: (0, -10 * sin(min(abs(rolls_(f)), 180) / 2) ** 2 - 9 * abs(sin(rolls_(f))) * (f < back_) + 12 * during(f, back_, back_ + 18, 6)), r=rolls_, step=[*range(0, back_, 2), *range(back_, back_ + 52, 1), *range(back_ + 54, END, 8), END])
     hc, hs = (lambda f, a=0: cos(yaw(f) + a)), (lambda f, a=0: sin(yaw(f) + a))
     hk = [8, spin, *range(spin + 2, done + 24, 3), *range(done + 30, END, 9), END] if t.enters else 9
     always = range(air, END + 1)
@@ -405,7 +450,7 @@ def night_owl(t):
     squeezed = (lambda f: t.enters and land - 1 <= f < wake)
     ek = [8, wake - 1, wake, *range(wake + 2, done + 24, 3), *range(done + 30, END, 9), END] if t.enters else 9
     for i, q in enumerate((-1, 1)):
-        winks = [(spin - 1, 8), (done + 26 + 11 * i, 9)] if t.enters else [(46 + 12 * i, 9), (122, 8)]
+        winks = [(spin - 1, 8), (done + 26 + 11 * i, 9)] if t.enters else [(aside_ + 14, 7), (over_ + 22 + 11 * i, 9), (back_ + 6, 12)] if t.plays else [(46 + 12 * i, 9), (122, 8)]
         pop = come(t, (0, 1.0), (wake, 0.2, "out"), (wake + 6, 1.16), (wake + 14, 0.97), (wake + 20, 1), (END, 1))
 
         def lid(f, winks=winks, pop=pop):
@@ -420,6 +465,8 @@ def night_owl(t):
         open_.fill(ell(0, 0, 39.5), rad((-8, -12), 56, (0, "#fff8b0"), (0.45, "#ffd02e"), (1, "#f08a0c")))
         open_.stroke(ell(0, 0, 32), "#d8700a", 3, o=55)
         wide = come(t, (0, 100), (wake, 66, "out"), (wake + 9, 114), (spin + 8, 88), (done - 8, 88), (done + 6, 108), (done + 18, 100), (END, 100))
+        if t.plays:
+            wide = act(t, (0, 100), (6, 82), (aside_ + 14, 92), (over_ + 4, 124), (back_ - 6, 118), (back_ + 12, 84), (back_ + 34, 104), (back_ + 48, 100), (END, 100))
         pu = open_.group(d=B(lambda f: (look_x(f), look_y(f)), ek), s=B(lambda f: (wide(f) + 3 * breath(f),) * 2, ek))
         pu.fill(ell(-2 * q, 0, 22.5), "#14121f")
         pu.fill(ell(-12, -12, 10.5), "#ffffff")
@@ -446,6 +493,8 @@ def night_owl(t):
                         s=B(lambda f, t0=t0: (100 * smooth((f - t0) / 5) * (1 - smooth((f - t0 - 42) / 14)),) * 2, 4, t0, t0 + 56))
             fluff(l, i)
         spark(t, 172, 98, 124, 38, parent=head, dur=42)
+    elif t.plays:
+        spark(t, 350, 312, 134, 32, parent=root, dur=40)
     else:
         spark(t, 172, 98, 14, 38, parent=head, dur=42)
         spark(t, 350, 312, 92, 32, parent=root, dur=42)
