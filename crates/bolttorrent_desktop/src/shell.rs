@@ -267,6 +267,7 @@ mod win {
             last: None,
             taskbar: None,
         });
+        let_go_at_quit(cx);
         // The button may already exist if Explorer sent its notification during window creation.
         cx.global_mut::<Shell>().refresh().ok();
         cx.observe(model, |model, cx| {
@@ -276,6 +277,16 @@ mod win {
         })
         .detach();
         Ok(())
+    }
+
+    /// The globals are dropped after GPUI's platform, whose drop closes OLE: Windows may have
+    /// unloaded the taskbar's library by then, and letting go of its object crashes (#80).
+    fn let_go_at_quit(cx: &mut App) {
+        cx.on_app_quit(|cx| {
+            cx.global_mut::<Shell>().taskbar = None;
+            std::future::ready(())
+        })
+        .detach();
     }
 
     /// The language changed: the jump list and the buttons of the thumbnail say it anew.
@@ -634,6 +645,34 @@ mod win {
     #[test]
     fn windows_accepts_the_thumbnail_glyph_resources() {
         assert!(Toolbar::new().is_ok());
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+        use windows::Win32::System::Com::{COINIT_APARTMENTTHREADED, CoInitializeEx};
+
+        /// Issue #80: every close of 2.5 to 2.8.1 crashed on some computers in the drop of this.
+        #[gpui_kit::test]
+        fn the_taskbar_is_let_go_before_the_platform(cx: &mut gpui_kit::TestAppContext) {
+            // SAFETY: a test has a thread of its own, and nothing else on it asks for another mode.
+            let _ = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) };
+            cx.update(|cx| {
+                let taskbar: ITaskbarList3 =
+                    unsafe { CoCreateInstance(&TaskbarList, None, CLSCTX_INPROC_SERVER) }.unwrap();
+                cx.set_global(Shell {
+                    hwnd: HWND::default(),
+                    toolbar: Toolbar::new().unwrap(),
+                    progress: TaskbarState::None,
+                    quiet: false,
+                    last: None,
+                    taskbar: Some(taskbar),
+                });
+                let_go_at_quit(cx);
+            });
+            cx.quit();
+            cx.update(|cx| assert!(cx.global::<Shell>().taskbar.is_none()));
+        }
     }
 }
 

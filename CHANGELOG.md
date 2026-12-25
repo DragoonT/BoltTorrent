@@ -40,6 +40,10 @@ items into the signed update file. -->
 
 - BoltTorrent speaks Polish: Settings → General → Language.
 
+### Fixed
+
+- On some computers with Windows the program crashed unseen each time it was closed, after everything was saved. It closes cleanly now.
+
 ## 2.8.1 — 2026-12-24
 
 ![BoltTorrent 2.8.1: right where it left off](docs/media/releases/2.8.1/cover.png)
