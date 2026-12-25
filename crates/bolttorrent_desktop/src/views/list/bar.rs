@@ -141,7 +141,7 @@ pub(super) fn strip(t: &Torrent, w: f32, minutes: Option<&[u64]>, p: &Palette) -
         false => bar(t, ROW, p),
     };
     let hours: Option<&[u64]> = if seeds { Some(&t.up_hours) } else { minutes };
-    let hours = hours.map(|h| together(h, road_w));
+    let hours = hours.filter(|_| road_w >= GRASS_FROM).map(|h| together(h, road_w));
     let most = hours.as_ref().and_then(|h| h.iter().copied().max()).filter(|m| *m > 0);
     let moves = runs && (t.up_bps > 0 && seeds || t.down_bps > 0 && !seeds);
     let grass = hours.zip(most).map(|(h, most)| {
@@ -172,6 +172,8 @@ pub(super) fn strip(t: &Torrent, w: f32, minutes: Option<&[u64]>, p: &Palette) -
         }))
 }
 
+/// A shorter road stands alone: two or three columns over it tell nothing and look like dirt.
+const GRASS_FROM: f32 = 90.;
 /// The least a column takes with the air beside it.
 const COLUMN: f32 = 5.;
 

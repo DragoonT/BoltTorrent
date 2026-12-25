@@ -75,7 +75,7 @@ impl Last {
         match self {
             Last::Hour => L("taken this hour", "качали в этот час").to_owned(),
             Last::Hours(n) => Lf!("taken {n} h ago", "качали {n} ч назад"),
-            Last::Days(n) => Lf!("taken {n} d ago", "качали {n} дн назад"),
+            Last::Days(n) => Lf!("taken {n} d ago", "качали {n} дн. назад"),
         }
     }
 }
