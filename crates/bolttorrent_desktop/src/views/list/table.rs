@@ -540,7 +540,13 @@ impl ListView {
             Column::Added | Column::Finished => {
                 let month = L("00 May", "00 ноя");
                 let w = tw(L("yesterday", "вчера")).max(tw(month));
-                if has.old { w.max(tw(&format!("{month} 0000"))) } else { w }
+                if has.old {
+                    // As the language writes it («2025年11月27日»), at its widest.
+                    let long = (1..=12).filter_map(|m| chrono::NaiveDate::from_ymd_opt(2000, m, 28));
+                    long.map(|d| tw(&crate::format::day_month_year(d))).fold(w, f32::max)
+                } else {
+                    w
+                }
             }
             Column::Eta => tw(&long),
             Column::Seeding => tw(&format!("00{NB}{}", L("min", "мин"))),
