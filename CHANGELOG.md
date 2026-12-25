@@ -35,6 +35,7 @@ items into the signed update file. -->
 - The log in it is short. The lines of one torrent stand together, and what happened again and again is said once: “4 times since 11:43”.
   “Show all” opens the whole log.
 - A line that does something on a press lights up softly under the pointer instead of jumping; the others stay still.
+- Classic: the line with the filters, their crosses and “4 of 91” stands over the table with any filter on, a category or a tracker alone too.
 
 ### Your VPN
 
