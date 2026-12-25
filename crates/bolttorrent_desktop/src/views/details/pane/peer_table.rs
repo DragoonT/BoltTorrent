@@ -239,7 +239,10 @@ impl DetailsView {
                     let asks = longest.map_or(0., |x| {
                         crate::views::tablo::text_width(window, x, size, FontWeight::NORMAL) + 4.
                     });
-                    (asks - c.2).clamp(0., spare * 0.7)
+                    // Peers come and go every second: the widest stays, or the columns would move
+                    // under the eye with each of them.
+                    self.peer_name_w = self.peer_name_w.max(asks / s);
+                    (self.peer_name_w * s - c.2).clamp(0., spare * 0.7)
                 },
                 |own| (own - c.2).clamp(0., spare),
             );

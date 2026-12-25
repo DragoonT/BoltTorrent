@@ -131,6 +131,7 @@ impl DetailsView {
         self.files_pointed = false;
         self.peers = None;
         self.peers_all = false;
+        self.peer_name_w = 0.;
         self.tracker_rows = None;
         self.clear_trackers_box = true;
         self.own_open = Default::default();

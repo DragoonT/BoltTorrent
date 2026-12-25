@@ -167,3 +167,26 @@ fn a_kept_width_gives_way_in_a_narrower_window(cx: &mut TestAppContext) {
     w.frames(3);
     assert!((at(&mut w, "pane-th-Addr").size.width - px(600.)).abs() < px(1.));
 }
+
+/// The address is as wide as the longest host asks for. The peer that has it leaves, and the columns
+/// beside it stay where they are read.
+#[gpui_kit::test]
+fn a_peer_that_leaves_moves_no_column(cx: &mut TestAppContext) {
+    let mut w = on(cx, PaneTab::Peers);
+    w.cx.simulate_resize(gpui_kit::size(px(2400.), px(766.)));
+    let mut grew = 0;
+    for name in ["OpenStreetMap", "Kdenlive", "Godot", "Sintel"] {
+        let hash = w.download(name);
+        w.update_model(move |m, cx| m.select(Some(hash), cx));
+        w.frames(6);
+        let few = at(&mut w, "pane-th-Client");
+        w.click_at("pane-peers-all");
+        w.frames(3);
+        let all = at(&mut w, "pane-th-Client");
+        w.click_at("pane-peers-all");
+        w.frames(3);
+        assert_eq!(at(&mut w, "pane-th-Client"), all, "{name}, {few:?} at first");
+        grew += usize::from(all.left() > few.left());
+    }
+    assert!(grew > 0, "no torrent of the demo has its longest host among the peers that are gone");
+}
