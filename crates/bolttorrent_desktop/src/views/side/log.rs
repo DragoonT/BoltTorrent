@@ -151,7 +151,7 @@ impl SideView {
             let words = div()
                 .rest()
                 .text_color(p.text)
-                .line_clamp(2)
+                .line_clamp(3)
                 .text_ellipsis()
                 .child(line.words.clone());
             rows = rows.child(
