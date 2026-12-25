@@ -69,7 +69,7 @@ Choose **Download new episodes** on one of them. The next ones download as they 
 
 ## Two looks
 
-**Tablo** has big figures and a speed graph. **Classic** has menus, a sidebar and a dense table, the way qBittorrent users expect. Switch in **Settings → Appearance**. Both come light and dark, with your own accent colour, fonts and density.
+**Tablo** has big figures, a speed graph and rows that show how a torrent's day went. **Classic** has menus, a sidebar and a dense table, the way qBittorrent users expect. Switch in **Settings → Appearance**. Both come light and dark, with your own accent colour, fonts and density.
 
 {{story looks | The torrent stands in the list of Tablo. Classic is chosen: every word of a row goes to its own column, the rows close up into a dense table, menus and a side bar come. Then back to Tablo.}}
 
@@ -81,16 +81,16 @@ Choose **Download new episodes** on one of them. The next ones download as they 
 - A qBittorrent on a NAS or a seedbox opens in this window too: **File → Remote qBittorrent…**
 
 {{shut}}
-{{open lang | In your language. English, Russian, Hungarian, Portuguese, Italian, Chinese | Settings with the list of languages open. Russian, Hungarian, Portuguese, Italian and Chinese are pressed in turn, and from the pointer a wave turns every word of the window.}}
-English, Russian, Hungarian, Portuguese (Brazil), Italian and Simplified Chinese. Another language is one file, and [anybody can add it](languages/README.md).
+{{open lang | In your language. English, Russian, Italian, Hungarian, Polish, Portuguese, Chinese | Settings with the list of languages open. Russian, Italian, Hungarian, Polish, Portuguese and Chinese are pressed in turn, and from the pointer a wave turns every word of the window.}}
+English, Russian, Italian, Hungarian, Polish, Portuguese (Brazil) and Simplified Chinese. Another language is one file, and [anybody can add it](languages/README.md).
 
 {{shut}}
 
 </div>
 
-## Seeding only through a VPN
+## Through your VPN
 
-An extra for people who publish torrents of their own, off until you turn it on. Seeding is bound to the VPN's adapter: when the VPN drops, it stops within a second, and goes on by itself when the VPN is back. Downloads don't notice. [How it works and what is guaranteed](docs/VPN.md)
+**Settings → VPN** finds the VPN you have and sends your torrents through it. A WireGuard or AmneziaWG file needs no other program: drop it on the window. When the VPN drops, the torrents wait and go on by themselves once it is back; nothing goes around it. Or send only what you seed that way, as here: the download beside it doesn't notice. [How it works and what is guaranteed](docs/VPN.md)
 
 {{story vpn | The torrent seeds through the adapter of the VPN. The adapter goes, and seeding stops at once, while the download beside it runs on. The adapter is back, and seeding goes on by itself.}}
 
@@ -110,7 +110,7 @@ Copy a torrent's link, or drop a folder of your own on the window, and send it t
 
 **Linux, 64-bit.** Take the [AppImage](https://github.com/Piwqust/BoltTorrent/releases/latest/download/bolttorrent-linux-x86_64.AppImage), allow it to run and open it: one file that needs no installing. There is a build for ARM as well, a `.deb`, an `.rpm` and an archive: [which one to take](docs/INSTALL.md#linux). It runs on Ubuntu 20.04, Debian 12, RHEL 8, Fedora, Arch and anything newer.
 
-**A home server.** The [Docker image](docs/SERVER.md) has no window: you manage it from the browser, and Sonarr and Radarr connect to it as to qBittorrent.
+**A home server.** The [Docker image](docs/SERVER.md) has no window: you manage it from the browser, and Sonarr and Radarr connect to it as to qBittorrent. A WireGuard file in its `config` folder and one variable send every torrent through your VPN.
 
 Then BoltTorrent [keeps itself up to date](docs/INSTALL.md#updates) with signed versions. Your list and settings survive updates and uninstalling.
 
@@ -127,17 +127,17 @@ No. The engine is a fork of [rqbit](https://github.com/ikatson/rqbit), written i
 </div></details>
 <details name="faq"><summary>{{row q2 | Do I need a VPN? No}}</summary><div align="left">
 
-No. BoltTorrent downloads and seeds on your regular connection, like any torrent client. If you have a VPN, **Settings → VPN** finds it (from version 2.9 on), and one press sends your torrents [through it](docs/VPN.md).
+No. BoltTorrent downloads and seeds on your regular connection, like any torrent client. If you have a VPN, **Settings → VPN** finds it, and one press sends your torrents [through it](docs/VPN.md).
 
 </div></details>
 <details name="faq"><summary>{{row q3 | Does it collect any data? No}}</summary><div align="left">
 
-No telemetry. Besides BitTorrent, it asks GitHub twice a day whether a new version is out; **Settings → General → Updates → Don't check** switches that off. Everything else goes out only for what you turn on, such as RSS or search.
+No telemetry. Besides BitTorrent, it asks GitHub twice a day whether a new version is out; **Settings → General → Updates → Don't check** switches that off. Everything else goes out only for what you turn on, such as RSS, search or a VPN.
 
 </div></details>
 <details name="faq"><summary>{{row q4 | Linux? Yes}}</summary><div align="left">
 
-Yes, since version 2.8, with the tray, notifications, magnet links and seeding through a VPN. The [AppImage](docs/INSTALL.md#linux) updates itself; a `.deb` or an `.rpm` tells you that a new version is out.
+Yes, with the tray, notifications, magnet links and seeding through a VPN. The [AppImage](docs/INSTALL.md#linux) updates itself; a `.deb` or an `.rpm` tells you that a new version is out.
 
 </div></details>
 <details name="faq"><summary>{{row q5 | Is it legal? Yes}}</summary><div align="left">
@@ -148,7 +148,7 @@ Yes. It is a general-purpose client for a file-transfer protocol. Share what you
 
 </div>
 
-[Every feature](docs/FEATURES.md) · [Seeding through a VPN](docs/VPN.md) · [Installing, updating, recovering](docs/INSTALL.md) · [Web UI and API](docs/WEB-API.md) · [On a home server](docs/SERVER.md) · [Build it yourself](docs/BUILDING.md)
+[Every feature](docs/FEATURES.md) · [Your VPN](docs/VPN.md) · [Installing, updating, recovering](docs/INSTALL.md) · [Web UI and API](docs/WEB-API.md) · [On a home server](docs/SERVER.md) · [Build it yourself](docs/BUILDING.md)
 
 Built on [rqbit](https://github.com/ikatson/rqbit), GPUI and GPUI Kit; the credits are in [NOTICE](NOTICE).
 
