@@ -162,6 +162,32 @@ fn measure_large_windows(cx: &mut TestAppContext) {
     }
 }
 
+/// How long a frame of the wheel over 3000 torrents takes: `--ignored --nocapture`.
+#[gpui_kit::test]
+#[ignore = "a measurement, not a check"]
+fn how_long_a_scroll_takes(cx: &mut TestAppContext) {
+    for view in [ViewMode::Rows, ViewMode::Table] {
+        let mut w = open(cx, Look::Tablo);
+        w.update_model(|m, cx| m.set_view(view, cx));
+        populate(&mut w, 3000);
+        w.frames(3);
+        let mut took: Vec<_> = (0..200)
+            .map(|_| {
+                let at = std::time::Instant::now();
+                w.cx.simulate_event(gpui_kit::ScrollEvent {
+                    position: gpui_kit::point(px(400.), px(500.)),
+                    delta: gpui_kit::ScrollDelta::Pixels(gpui_kit::point(px(0.), px(-37.))),
+                    ..Default::default()
+                });
+                w.settle();
+                at.elapsed().as_secs_f64() * 1000.
+            })
+            .collect();
+        took.sort_by(f64::total_cmp);
+        println!("{view:?} of 3000 scrolled: {:.2} ms a frame, {:.2} of the slowest twentieth", took[100], took[190]);
+    }
+}
+
 fn row_center(w: &mut Win, hash: &str) -> Point<Pixels> {
     let selector = format!("torrent-row-{hash}").leak();
     w.cx.debug_bounds(selector).unwrap().center()
