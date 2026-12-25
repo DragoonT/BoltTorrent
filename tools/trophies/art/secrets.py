@@ -57,9 +57,12 @@ class Ball:
         return g.group(pivot=(x, y), d=B(lambda f: tuple(a - b for a, b in zip(self.at(f, x, y, out), (x, y))), step or self.step), s=B(size, step or self.step), **kw)
 
 
-@trophy("phoenix", fit=(0.90, (256, 264)), acts=True)
+@trophy("phoenix", fit=(0.90, (256, 264)), acts=True, plays=True)
 def phoenix(t):
-    """A fire is lit, and when it burns low there is an egg in it; the egg cracks, the bird rises out of it and opens its wings."""
+    """A fire is lit, and when it burns low there is an egg in it; the egg cracks, the bird rises out of it and opens its wings.
+    Play: it has to sneeze. Ah, ah, and a ball of fire; then it looks at us as if somebody else had done it."""
+    thrift(t, 1.3, rough=(20, 120))
+    ah, aah, tchoo = 9, 29, 57      # the play: it breathes in, it breathes in again, and there it goes
     out = 58                        # the shell flies apart
     nest = (256, 432)
     # 1: the wings are folded round it, 0: open, less than 0: thrown up.
@@ -69,8 +72,13 @@ def phoenix(t):
     draw = come(t, (0, 0), (out, -0.10), (out + 12, -0.05), (out + 26, 0.05), (out + 42, -0.015), (out + 58, 0), (END, 0))
     yaw = add(come(t, (0, 0), (out + 4, 0), (out + 22, -9), (out + 46, 5), (out + 70, 0), (END, 0)), t.live(sway(13)))
     breath = t.live(sway(0.013, 2))
+    if t.plays:
+        fold = act(t, (0, 0), (ah, 0.03), (ah + 13, -0.07), (aah, 0.0), (aah + 18, -0.13), (tchoo - 2, -0.15, "in"), (tchoo + 5, 0.34, "out"), (tchoo + 12, 0.40), (tchoo + 27, -0.12), (tchoo + 42, 0.06), (tchoo + 57, -0.02), (tchoo + 72, 0), (END, 0))
+        rise = act(t, (0, 0), (ah + 13, 10), (aah, 4), (aah + 18, 18), (tchoo - 2, 18, "in"), (tchoo + 5, 20, "out"), (tchoo + 20, -8), (tchoo + 36, 5), (tchoo + 52, 0), (END, 0))
+        draw = act(t, (0, 0), (ah, 0.01), (ah + 13, -0.035), (aah, 0.0), (aah + 18, -0.055), (tchoo - 2, -0.058, "in"), (tchoo + 5, 0.10, "out"), (tchoo + 17, -0.03), (tchoo + 31, 0.015), (tchoo + 46, 0), (END, 0))
+        yaw = add(yaw, act(t, (0, 0), (ah + 13, -5), (aah, -2), (aah + 18, -13), (tchoo - 2, -14, "in"), (tchoo + 5, -10), (tchoo + 34, -6), (tchoo + 52, 0), (END, 0)))
     warm = come(t, (0, 0.0), (22, 1.1), (40, 0.7), (out - 2, 0.9, "out"), (out + 8, 1.5), (out + 40, 0.85), (END, 0.8))
-    light = halo(t, (256, 262), 250, "#ff8a1e", 0.5, add(warm, t.live(sway(0.09, 2, 0.1))))
+    light = halo(t, (256, 262), 250, "#ff8a1e", 0.5, add(warm, t.live(sway(0.09, 2, 0.1)), act(t, (0, 0), (aah + 18, 0.08), (tchoo, 0.1, "out"), (tchoo + 6, 0.24), (tchoo + 40, 0), (END, 0))))
     light.tr["d"] = K((0, (0, 150)), (24, (0, 78)), (out, (0, 78)), (out + 24, (0, 0)), (END, (0, 0))) if t.enters else (0, 0)
     busy = beats(t, (out - 1, out, 1), (out + 3, out + 45, 3), (out + 45, out + 72, 5))
     slow = beats(t, (out - 1, out, 1), (out + 6, out + 72, 6))
@@ -105,7 +113,8 @@ def phoenix(t):
     torso_ = Ball(256, 246, 50, 100, yaw, deep=42, step=slow)
 
     # The tail: long plumes, shut like a fan in the egg; they open after the wings do and swing out.
-    whip = add(come(t, (0, 0), (out + 8, 0), (out + 22, 20), (out + 38, -15), (out + 56, 7), (out + 74, -2), (out + 88, 0), (END, 0)))
+    whip = add(come(t, (0, 0), (out + 8, 0), (out + 22, 20), (out + 38, -15), (out + 56, 7), (out + 74, -2), (out + 88, 0), (END, 0)),
+               act(t, (0, 0), (ah + 13, -6), (aah, 2), (aah + 18, -13), (tchoo - 1, -13, "out"), (tchoo + 8, 24), (tchoo + 24, -17), (tchoo + 41, 8), (tchoo + 58, -3), (tchoo + 74, 0), (END, 0)))
     for i, (a, l_, w, c0, c1) in enumerate(((-38, 158, 46, "#ff5a1c", "#ffb52e"), (38, 158, 46, "#ff5a1c", "#ffb52e"), (-19, 182, 50, "#ff7a1e", "#ffd23f"),
                                             (19, 182, 50, "#ff7a1e", "#ffd23f"), (0, 196, 54, "#ff9a2a", "#fff0a0"))):
         drift = t.live(sway(7, 1, 0.06 * a / 19 + 0.1))
@@ -189,9 +198,15 @@ def phoenix(t):
     bow = add(come(t, (0, 30), (out, 30, "out"), (out + 16, -9), (out + 34, 6), (out + 50, -2), (out + 64, 0), (END, 0)), t.live(sway(1.6, 2, -0.08)))
     # The eyes are shut in the egg and open wide when it is out; in the calm they blink once.
     lids = keyed((0, 0.07), (out + 14, 0.07), (out + 22, 1.14), (out + 40, 1), (END, 1)) if t.enters else keyed((0, 1), (112, 1), (116, 0.07), (120, 0.07), (126, 1), (END, 1))
+    tossed, gapes = 0.0, None
+    if t.plays:
+        bow = add(bow, act(t, (0, 0), (ah + 13, -7), (aah, -2), (aah + 18, -13), (tchoo - 2, -14, "in"), (tchoo + 5, 30, "out"), (tchoo + 12, 32), (tchoo + 28, -7), (tchoo + 42, 3), (tchoo + 56, 0), (END, 0)))
+        lids = act(t, (0, 1), (5, 0.6), (ah + 13, 0.34), (aah, 0.62), (aah + 17, 0.18), (tchoo - 1, 0.07), (tchoo + 21, 0.07, "out"), (tchoo + 27, 1.2), (tchoo + 41, 1.16), (tchoo + 43, 0.07), (tchoo + 45, 0.07), (tchoo + 49, 1.1), (tchoo + 53, 1.1), (tchoo + 55, 0.07), (tchoo + 57, 0.07), (tchoo + 62, 1), (END, 1))
+        gapes = act(t, (0, 0), (ah, 0.1), (ah + 13, 0.55), (aah, 0.15), (aah + 18, 0.95), (tchoo - 2, 1.0, "in"), (tchoo + 4, 1.3), (tchoo + 14, 0.8), (tchoo + 24, 0.25), (tchoo + 42, 0.25), (tchoo + 54, 0), (END, 0))
+        tossed = act(t, (0, 0), (ah + 13, -13), (aah, -4), (aah + 18, -24), (tchoo - 2, -25, "in"), (tchoo + 5, 22, "out"), (tchoo + 12, 20), (tchoo + 28, -5), (tchoo + 44, 0), (END, 0))
     nod = t.null("nod", root, pivot=(256, 176), d=B(lambda f: (0, bow(f)), slow))
     face = add(lambda f: 1.15 * yaw(f), t.live(sway(3, 1, -0.04)))
-    skull = Ball(256, 142, 62, 52, face, deep=54, step=slow)
+    skull = Ball(256, 142, 62, 52, face, tossed or None, deep=54, step=slow)
     c = t.layer("crest", nod, d=B(lambda f: (8 * sin(face(f)), 0), slow))
     for i, (a, l_) in enumerate(((-36, 70), (-12, 88), (12, 92), (36, 76))):
         g = c.group(pivot=(258, 104), r=B(lambda f, i=i, a=a, s=t.live(sway(3.5, 1, 0.07 * i)), q=t.live(sway(1.6, 3, 0.2 * i)): -0.8 * a * clamp(fold(max(0.0, f - 4)), -0.6, 1) + 0.45 * whip(max(0.0, f - 3 - i)) + s(f) + q(f), busy))
@@ -207,7 +222,7 @@ def phoenix(t):
     for s in (-1, 1):
         brow = spline((257, 143, 0), (269, 119), (295, 119), (316, 110, 0), (299, 139), (275, 151))
         h.fill(skull.wrap(brow if s > 0 else brow.mirror()), "#ffda63")
-        g = skull.spot(h, 256 + s * 23, 134).group(pivot=(256 + s * 23, 134), s=B(lambda f: (100, 100 * lids(f)), beats(t, (out + 12, out + 24, 2)) if t.enters else [0, 112, 114, 116, 120, 122, 124, 126]))
+        g = skull.spot(h, 256 + s * 23, 134).group(pivot=(256 + s * 23, 134), s=B(lambda f: (100, 100 * lids(f)), beats(t, (out + 12, out + 24, 2)) if t.enters else [0, 112, 114, 116, 120, 122, 124, 126] if not t.plays else 1))
         g.fill(ell(256 + s * 23, 132, 12.5, 14.5), "#4a0c06")
         g.fill(ell(256 + s * 23, 132, 9, 11), "#ffe26b")
         g.fill(ell(256 + s * 21, 133, 5, 8), "#2a0604")
@@ -215,6 +230,14 @@ def phoenix(t):
         skull.spot(h, 256 + s * 26, 114).stroke(poly((256 + s * 38, 110), (256 + s * 14, 118), closed=False), "#8f1606", 7)
     beak = Path([(256, 142, 246, 142, 266, 142), (270, 158, 272, 150, 268, 168), (256, 184, 260, 178, 252, 178), (242, 158, 244, 168, 240, 150)])
     g = skull.spot(h, 256, 160, 20)
+    if t.plays:
+        # The lower half of the beak: it is behind the upper one while the mouth is shut.
+        low = g.group(pivot=(256, 160), d=B(lambda f: (0, 32 * gapes(f)), 2), s=B(lambda f: (88 + 24 * min(1, gapes(f)), 84 + 16 * min(1, gapes(f))), 2))
+        low.stroke(ell(256, 154, 14, 26), "#5c0a10", 13)
+        low.fill(ell(256, 154, 14, 26), "#8a1420")
+        jaw = Path([(240, 164, 240, 164, 243, 172), (256, 186, 247, 184, 265, 184), (272, 164, 269, 172, 272, 164), (256, 172, 264, 171, 248, 171)])
+        low.stroke(jaw, GOLD.dark, 13)
+        low.fill(jaw, lin((240, 164), (270, 186), "#ffd23f", "#e07a10"))
     g.stroke(beak, GOLD.dark, 13)
     body(g, beak, GOLD, w=5, edge=3)
 
@@ -249,15 +272,44 @@ def phoenix(t):
         t0 = (20, 30, 41, 74, 88, 104)[i] if t.enters else 6 + 42 * i
         x = (196, 318, 262, 150, 356, 210)[i] if t.enters else (168, 350, 232, 312)[i]
         mote(t, [(x + 14 * math.sin(k * 5 + i), 420 - 300 * k) for k in (0, 0.3, 0.6, 1)], t0, t0 + 48, 6 + i % 3, ("#ffd23f", "#ff8a1e", "#fff3b8")[i % 3])
-    if not t.enters:
+    if t.plays:
+        # The ball itself: it comes out of the beak and at us, its tongues behind it, and burns out.
+        a, b = tchoo + 2, tchoo + 33
+
+        def ember(g, i):
+            r = 8 + 2 * (i % 3)
+            glow(g, (0, 0), r * 2.4, "#ff8a1e", 0.7)
+            g.stroke(ell(0, 0, r), "#c93814", 5)
+            g.fill(ell(0, 0, r), ("#ffd23f", "#fff3b8", "#ff9a24")[i % 3])
+        burst(t, root, (252, 320), 6, tchoo + 15, ember, power=168, up=0.7, spread_=330, dur=44, fall=0.3, seed=8, stagger=0.8, turn=0, lead=90)
+        l = t.layer("ball", root, pivot=(0, 0), ip=a, op=b, d=K((a, (254, 190), "out"), (a + 15, (252, 336), "soft"), (b, (250, 372))),
+                    s=B(lambda f, k=keyed((a, 0.14, "out"), (a + 11, 1.04), (a + 18, 1.08, "in"), (b, 0.0)): (100 * k(f),) * 2, 2, a, b))
+        glow(l, (0, -20), 176, "#ffb52e", 0.9)
+
+        def blaze(k, seed):
+            """Round below, five tongues above; k of its size."""
+            def now(f):
+                w = [1 + 0.13 * math.sin(f * 0.55 + 1.9 * i + seed) for i in range(5)]
+                pts = [(0, 80), (62, 54), (86, -2), (74 * w[4], -70 * w[4], 0), (50, -50), (36 * w[3], -122 * w[3], 0), (18, -84), (0, -168 * w[2], 0), (-16, -88), (-40 * w[1], -132 * w[1], 0), (-50, -50), (-76 * w[0], -66 * w[0], 0), (-86, -2), (-62, 54)]
+                return spline(*[(p[0] * k, (p[1] - 78) * k + 78 - 16 * (1 - k), *p[2:]) for p in pts])
+            return Morph(now, 3, a, b)
+        l.stroke(blaze(1, 0), "#a11d08", 15)
+        l.fill(blaze(1, 0), lin((0, 78), (0, -140), "#ff9a24", "#ff6a1a", "#e02a10"))
+        l.fill(blaze(0.74, 1), lin((0, 60), (0, -90), "#ffd23f", "#ffb52e", "#ff8a1e"))
+        l.fill(blaze(0.46, 2), "#fff3a8")
+        l.fill(ell(0, 30, 25, 23), "#ffffff")
+    elif not t.enters:
         spark(t, 108, 140, 30, 38, dur=40)
         spark(t, 404, 176, 140, 38, dur=38)
 
 
-@trophy("super_seed", fit=(0.97, (256, 484)), acts=True)
+@trophy("super_seed", fit=(0.97, (256, 484)), acts=True, plays=True)
 def super_seed(t):
-    """The hero's landing: it comes flying from far away, fist first, drops on one knee and one fist, and stands up smiling."""
+    """The hero's landing: it comes flying from far away, fist first, drops on one knee and one fist, and stands up smiling.
+    Play: it shows its muscles, the left one, the right one, and then the best it has: a wink and a gleam on the teeth."""
+    thrift(t, 1.2)
     land = 42                       # it is down
+    shows, one_, two_, both, ends_ = 10, 36, 60, 84, 112          # the play: the arms go up, a muscle, the other, both, down
     foot = (256, 400)
     quick, soft = beats(t, (0, land + 14, 2), (land + 14, 112, 4)), beats(t, (0, land + 24, 4), (land + 24, 120, 6))
     yaw = add(come(t, (0, 0), (land - 6, 0), (land + 6, -13), (land + 24, -13), (land + 44, 6), (land + 62, 0), (END, 0)), t.live(sway(14)))
@@ -277,8 +329,13 @@ def super_seed(t):
     sink = come(t, (0, 0), (land - 3, -6, "in"), (land + 4, 56), (land + 11, 41), (land + 18, 46), (land + 26, 44), (land + 42, -8), (land + 54, 3), (land + 66, 0), (END, 0))
     tilt = come(t, (0, 0), (land - 6, 4), (land + 4, -15), (land + 14, -11), (land + 26, -12), (land + 42, 3), (land + 56, -1), (land + 68, 0), (END, 0))
     tilt = add(tilt, t.live(sway(1.1, 1, 0.12)))
+    if t.plays:
+        yaw = add(yaw, act(t, (0, 0), (shows, 4), (one_ - 8, 0), (one_ + 3, -24), (one_ + 16, -24), (two_ + 3, 14), (two_ + 16, 14), (both + 3, 1), (ends_, 2), (ends_ + 26, 0), (END, 0)))
+        sink = act(t, (0, 0), (shows, 10), (shows + 13, -7), (shows + 22, 0), (one_ - 3, 7), (one_ + 4, -4), (one_ + 14, 0), (two_ - 3, 7), (two_ + 4, -4), (two_ + 14, 0), (both - 4, 11), (both + 4, -8), (both + 14, 0), (ends_ - 2, 0), (ends_ + 13, 9), (ends_ + 25, -2), (ends_ + 38, 0), (END, 0))
+        tilt = add(tilt, act(t, (0, 0), (shows, 1), (one_ - 8, 0), (one_ + 4, -7), (one_ + 16, -6), (two_ + 4, 7), (two_ + 16, 6), (both + 4, 0), (END, 0)))
     flat = add(come(t, (0, -0.05), (land - 3, -0.08), (land + 4, 0.12), (land + 13, 0.02), (land + 21, 0.06), (land + 28, 0.04),
-                    (land + 40, -0.045), (land + 52, 0.02), (land + 64, 0), (END, 0)), t.live(sway(0.013, 2)))
+                    (land + 40, -0.045), (land + 52, 0.02), (land + 64, 0), (END, 0)), t.live(sway(0.013, 2)),
+               act(t, (0, 0), (shows, 0.045), (shows + 11, -0.035), (shows + 21, 0), (both - 4, 0.035), (both + 4, -0.03), (both + 14, 0), (ends_ + 4, 0), (ends_ + 14, 0.03), (ends_ + 26, -0.008), (ends_ + 38, 0), (END, 0)))
 
     def on(p, f, z=0.0):
         """A point of the seed where the seed is now; z: how far it is in front of the axis."""
@@ -315,6 +372,10 @@ def super_seed(t):
     hang = come(t, (0, 505), (24, 505), (land - 9, 300), (land - 1, 116), (land + 5, 96), (land + 22, 452), (land + 34, 424), (land + 48, 438), (land + 62, 432), (END, 432))
     wide = come(t, (0, 98), (24, 108), (land - 6, 150), (land + 5, 170), (land + 22, 196), (land + 38, 150), (land + 54, 160), (END, 158))
     side = come(t, (0, 20), (24, 26), (land - 2, 0), (land + 12, 26), (land + 28, -20), (land + 46, 10), (land + 62, 0), (END, 0))
+    if t.plays:
+        side = act(t, (0, 0), (one_, 0), (one_ + 12, 20), (two_, 12), (two_ + 12, -22), (both, -12), (both + 14, 8), (both + 30, -3), (both + 46, 0), (END, 0))
+        wide = act(t, (0, 158), (shows + 4, 150), (shows + 20, 172), (shows + 32, 160), (both + 2, 156), (both + 12, 176), (both + 26, 164), (ends_ + 20, 154), (ends_ + 36, 158), (END, 158))
+        hang = act(t, (0, 432), (shows + 6, 438), (shows + 20, 418), (shows + 32, 434), (both + 2, 436), (both + 13, 414), (both + 27, 434), (ends_ + 20, 436), (ends_ + 36, 432), (END, 432))
     flap = (lambda f: 1 + 0.6 * air(f) + 0.6 * during(f, land - 8, land + 24, 8)) if t.enters else (lambda f: 1.0)
 
     def hem(f, k, inside=0.0):
@@ -397,16 +458,26 @@ def super_seed(t):
     skin.spot(face, 256, 214, 6).fill(poly((239, 204), (256, 218), (273, 204), (256, 232), r=3), "#ffe148")
     lx = add(come(t, (0, 0), (land + 26, 0), (land + 36, 5), (land + 50, 5), (land + 62, 0), (END, 0)), t.live(sway(3.5, 1, -0.04)))
     ly = come(t, (0, -7), (24, -7), (land - 6, 7), (land + 22, 5), (land + 34, -4), (land + 50, 0), (END, 0))
+    if t.plays:
+        lx = add(lx, act(t, (0, 0), (shows + 14, 0), (one_ + 1, -9), (one_ + 17, -9), (two_ + 1, 9), (two_ + 17, 9), (both, 0), (END, 0)))
+        ly = act(t, (0, 0), (shows + 14, 0), (one_ + 1, -5), (one_ + 17, -5), (two_ + 1, -5), (two_ + 17, -5), (both, 0), (END, 0))
     lid = keyed((0, 1), (land - 2, 1), (land + 1, 0.08), (land + 14, 0.08), (land + 21, 1), (END, 1)) if t.enters else keyed((0, 1), (98, 1), (102, 0.08), (105, 0.08), (111, 1), (END, 1))
     for s in (-1, 1):
         x = 256 + s * 46
-        g = skin.spot(face, x, 230).group(pivot=(x, 230), s=B(lambda f: (100, 100 * lid(f)), beats(t, (land - 2, land + 22, 2)) if t.enters else [0, 98, 100, 102, 105, 107, 109, 111]))
+        if t.plays:
+            # It winks with the one eye, and the other one opens wider.
+            lid = act(t, (0, 1), (both - 1, 1), (both + 4, 0.08), (both + 20, 0.08), (both + 26, 1), (END, 1)) if s > 0 else act(t, (0, 1), (24, 1), (27, 0.08), (30, 0.08), (34, 1), (both, 1), (both + 5, 1.12), (both + 20, 1.12), (both + 26, 1), (END, 1))
+        g = skin.spot(face, x, 230).group(pivot=(x, 230), s=B(lambda f, lid=lid: (100, 100 * lid(f)), beats(t, (land - 2, land + 22, 2)) if t.enters else [0, 98, 100, 102, 105, 107, 109, 111] if not t.plays else 1))
+        if t.plays and s > 0:
+            skin.spot(face, x, 230, o=B(lambda f: 100 if both + 3 <= f < both + 22 else 0, 1)).stroke(Path([(x - 21, 236) * 3, (x, 218, x - 14, 218, x + 14, 218), (x + 21, 236) * 3], False), "#101a52", 9)
+            g = g.group(o=B(lambda f: 0 if both + 3 <= f < both + 22 else 100, 1))
         g.fill(ell(x, 228, 26, 24), blue.dark)
         g.fill(ell(x, 228, 21, 19.5), "#ffffff")
         q = g.group(pivot=(x, 228), d=B(lambda f: (lx(f), ly(f)), soft))
         q.fill(ell(x + 1, 229, 10.5, 12), "#1d1426")
         q.fill(ell(x - 3, 224, 4.4), "#ffffff")
     wide_ = come(t, (0, 1.1), (land - 8, 1.16), (land + 2, 0.72), (land + 26, 0.8), (land + 40, 1.14), (land + 56, 1), (END, 1))
+    wide_ = add(wide_, act(t, (0, 0), (shows, -0.12), (shows + 16, 0.2), (one_ - 2, 0.05), (one_ + 6, 0.22), (two_ - 2, 0.05), (two_ + 6, 0.22), (both - 3, 0.0), (both + 5, 0.42), (ends_ - 4, 0.36), (ends_ + 22, 0), (END, 0)))
     mouth_ = skin.spot(face, 256, 296).group(pivot=(256, 292), s=B(lambda f: (100 * (0.6 + 0.4 * wide_(f)), 100 * wide_(f)), soft))
     grin = Path([(217, 283) * 3, (256, 295, 236, 294, 276, 294), (295, 283) * 3, (256, 327, 290, 327, 222, 327)])
     mouth_.stroke(grin, "#6a2a08", 9)
@@ -427,6 +498,7 @@ def super_seed(t):
     shine(plate, badge, badge.bbox(), *((land + 60, land + 90) if t.enters else (52, 86)), 0.9)
 
     whisk = come(t, (0, 0), (land, 0), (land + 6, 11), (land + 16, -8), (land + 27, 5), (land + 39, -2), (land + 52, 0), (END, 0))
+    whisk = add(whisk, act(t, (0, 0), (shows + 4, 3), (one_, 2), (one_ + 8, 13), (one_ + 18, 4), (two_, -2), (two_ + 8, -14), (two_ + 18, -5), (both + 8, 6), (both + 20, -4), (both + 34, 0), (END, 0)))
     tuft = t.layer("sprout", root, pivot=(256, 90), r=B(add(whisk, sway(4, 1, 0.1), sway(1.5, 2)), soft))
     tuft.stroke(poly((256, 90), (256, 52), closed=False), green.dark, 19)
     tuft.stroke(poly((256, 90), (256, 52), closed=False), green.fill[0], 8)
@@ -440,10 +512,20 @@ def super_seed(t):
 
     # Arms: one fist ahead in the flight, one on the ground in the landing, then hands on the hips.
     ahead = (lambda f: 1 - smooth((f - land + 14) / 10)) if t.enters else (lambda f: 0.0)
+    raised = act(t, (0, 0), (shows - 2, -0.05), (shows + 16, 1.06), (shows + 23, 0.98), (shows + 29, 1), (ends_ - 2, 1), (ends_ + 14, -0.05), (ends_ + 25, 0), (END, 0))
     for s in (-1, 1):
-        def hand(f, s=s):
+        a0 = one_ if s < 0 else two_
+        pump = act(t, (0, 0), (shows + 10, 0), (shows + 20, 0.35), (a0 - 4, 0.2), (a0 + 4, 1.12), (a0 + 11, 0.94), (a0 + 17, 1), (a0 + 22, 0.3), (both - 3, 0.2), (both + 4, 1.12), (both + 11, 0.94), (both + 18, 1), (ends_ - 1, 0.9), (ends_ + 8, 0), (END, 0))
+
+        def hand(f, s=s, pump=pump):
             k, a = kneel(f), ahead(f)
             x, y = on((256 + s * 112, 344), f, 34)
+            if t.plays:
+                # Round the shoulder, over the side, up to beside the head; the harder it pulls, the nearer the fist.
+                u, (x0, y0) = raised(f), on((256 + s * 94, 284), f)
+                far, turn = math.hypot(x - x0, y - y0), math.degrees(math.atan2(y - y0, s * (x - x0)))
+                turn, far = lerp(turn, -58 - 7 * pump(f), u), lerp(far, 92 - 12 * pump(f), u) + 32 * math.sin(math.pi * clamp(u))
+                return x0 + s * far * cos(turn), y0 + far * sin(turn)
             if not t.enters:
                 return x, y
             tx, ty = (334, 34) if s > 0 else (134, 372)
@@ -452,7 +534,23 @@ def super_seed(t):
             x, y = lerp(x, 256 + s * 172, fall), lerp(y, 186, fall)
             tx, ty = (420, 226) if s > 0 else (112, 455)
             return lerp(x, tx, k), lerp(y, ty, k)
-        limb("arm", hero, lambda f, s=s: on((256 + s * 94, 284), f), hand, 58, 58, lambda f, s=s: s, shell)
+        if t.plays:
+            # The muscle stands on the upper arm: its outline behind the arm, its light before it.
+            def up_(f, s=s, hand=hand):
+                """The middle of the upper arm, its slope, and how large the muscle is."""
+                p, q = on((256 + s * 94, 284), f), hand(f)
+                gap = max(math.dist(p, q), 1.0)
+                b = math.sqrt(max(58 ** 2 - (gap / 2) ** 2, 0.0)) * -s
+                e = ((p[0] + q[0]) / 2 + (q[1] - p[1]) / gap * b, (p[1] + q[1]) / 2 - (q[0] - p[0]) / gap * b)
+                return lerp(p[0], e[0], 0.62), lerp(p[1], e[1], 0.62)
+            shown = lambda f: 100 if raised(f) > 0.7 else 0
+            place = dict(pivot=(0, 0), d=B(up_, quick), s=B(lambda f, pump=pump: (100 * (0.55 + 0.5 * pump(f)), 100 * (0.35 + 0.8 * pump(f))), quick), o=B(shown, 1))
+            t.layer("muscle", hero, **place).stroke(ell(0, -15, 23, 24), shell.dark, 14)
+        limb("arm", hero, lambda f, s=s: on((256 + s * 94, 284), f), hand, 58, 58, lambda f, s=s: s * (1 - 2 * smooth((raised(f) - 0.3) / 0.4)) if t.plays else s, shell)
+        if t.plays:
+            l = t.layer("muscle light", hero, **place)
+            l.fill(ell(0, -15, 23, 24), lin((-12, -38), (12, 8), "#ffe9b4", "#f8c46a", "#efad4a"))
+            l.fill(ell(-6 * s, -26, 9, 6, -20 * s), "#ffffff", o=70)
         fist = t.layer("fist", hero, pivot=(0, 0), d=B(hand, quick), s=B(lambda f, s=s: (100 * (1 + (0.35 * ahead(f) if s > 0 else 0.16 * kneel(f))),) * 2, soft))
         g = ell(0, 0, 24, 22)
         fist.stroke(g, red.dark, 15)
@@ -462,21 +560,29 @@ def super_seed(t):
     if t.enters:
         spark(t, 70, 340, 0, 34, dur=15)
         spark(t, 284, 300, land + 46, 46, parent=root, dur=40)
+    elif t.plays:
+        spark(t, 288, 300, both + 5, 62, parent=root, dur=34, drift=(0, 0))
     else:
         spark(t, 196, 140, 22, 34, parent=root, dur=40)
         spark(t, 330, 300, 124, 30, parent=root, dur=36)
 
 
-@trophy("hush", fit=(0.98, (256, 486)), acts=True)
+@trophy("hush", fit=(0.98, (256, 486)), acts=True, plays=True)
 def lotus(t):
     """A drop falls and is a pond; a bud comes up out of it and opens, petal by petal, round a light, and a dragonfly
-    flies once round the flower and settles on it."""
+    flies once round the flower and settles on it. Play: the flower takes a breath. It draws all its petals in and holds
+    still; then it breathes out light, ring after ring of petals bows down, and the dragonfly is blown off its seat."""
+    thrift(t, 3.0, rough=(6, 152))
+    draws, sighs, empty = 6, 50, 104        # the play: it breathes in, it breathes out, there is nothing more to come
     water, green = enamel("#2aa7c9"), enamel("#3fae5a")
     tip_ = 20                       # how far from above it is seen
     fell, up = 11, 30               # the drop is down; the bud comes out of the water
     yaw = add(come(t, (0, -13), (60, -13), (102, 4), (124, 0), (END, 0)), t.live(sway(12)))
     low = come(t, (0, 250), (up, 250, "out"), (up + 22, 8), (up + 34, 19), (up + 58, -3), (up + 74, 0), (END, 0))
-    light = add(come(t, (0, 0.0), (54, 0.0), (92, 1.15), (124, 0.55), (END, 0.5)), t.live(sway(0.14, 2)))
+    light = add(come(t, (0, 0.0), (54, 0.0), (92, 1.15), (124, 0.55), (END, 0.5)), t.live(sway(0.14, 2)),
+                act(t, (0, 0), (draws + 30, -0.22), (sighs - 2, -0.2, "in"), (sighs + 14, 0.95), (sighs + 34, 0.8), (empty + 30, 0), (END, 0)))
+    if t.plays:
+        low = act(t, (0, 0), (draws + 30, -7), (sighs, -8), (sighs + 15, 9), (sighs + 40, 4), (empty + 36, 0), (END, 0))
     calm_ = beats(t, (0, 128, 8), rest=12)
 
     # ---- the water
@@ -492,7 +598,7 @@ def lotus(t):
     rp = t.layer("ripples", pivot=(256, 404), s=grows)
     rp.clip(ell(256, 400, 220, 73))
     # Rings on the water: where the drop fell and the bud came up, then one now and again.
-    for a, dur in (((fell, 52), (up, 60), (up + 14, 70), (up + 66, 78)) if t.enters else ((0, 86), (88, 86))):
+    for a, dur in (((fell, 52), (up, 60), (up + 14, 70), (up + 66, 78)) if t.enters else ((0, 86), (88, 86)) if not t.plays else ((0, 60), (sighs + 3, 64), (sighs + 17, 72), (sighs + 33, 88))):
         def size(f, a=a, dur=dur):
             return clamp((f - a) / dur)
         at = [0, *range(a, a + dur, 8), a + dur, END]
@@ -552,6 +658,10 @@ def lotus(t):
             az = (360 * i / n + off + 180) % 360 - 180
             b = b0 + (i * 5) % n
             opened = add(come(t, (0, 0), (b, 0), (b + 26, 1.05), (b + 37, 0.98), (b + 48, 1), (END, 1)), t.live(sway(0.022, 1, 0.25 + 0.05 * row)))
+            if t.plays:
+                # The outer ones are the first to shut, the inner ones the first to open.
+                a, z, wide_ = draws + 4 * row + i % 2, sighs + 7 * (2 - row) + (i * 5) % 3, (0.30, 0.62, 2.7)[row]
+                opened = add(opened, act(t, (0, 0), (a, 0), (a + 28, -(0.62, 0.72, 0.9)[row]), (z - 1, -(0.66, 0.76, 0.95)[row], "in"), (z + 9, 0.6 * wide_, "out"), (z + 19, wide_), (z + 32, 0.86 * wide_), (empty + 4 * row, 0.9 * wide_), (empty + 32 + 4 * row, -0.05), (empty + 48 + 4 * row, 0), (END, 0)))
             every.append((Petal(az, long, wide, shut, bloom, opened, cup, (0.88, 0.78, 0.68)[row]), row, b))
     every.sort(key=lambda p: p[0].depth())
 
@@ -559,9 +669,9 @@ def lotus(t):
         """Those beyond the heart show their inside, pale and warm from its light; those before it their back."""
         far = p.az % 360
         inside = 90 < far < 270
-        at = Glide([0, b, *range(b, b + 36, 6), *range(b + 38, 170, 15), END], None, b + 37) if t.enters else swing()
+        at = Glide([0, b, *range(b, b + 36, 6), *range(b + 38, 170, 15), END], None, b + 37) if t.enters else swing() if not t.plays else [*range(0, 145, 6), 150, 160, 170, END]
         m = Morph(once(p.path()), at)
-        ends = [B(lambda f, v=v: p.at(f, 0, v), [0, b, b + 13, b + 26, END]) if t.enters else p.at(0, 0, v) for v in (1, 0.04)]
+        ends = [B(lambda f, v=v: p.at(f, 0, v), [0, b, b + 13, b + 26, END] if t.enters else [*range(0, END, 10), END]) if t.enters or t.plays else p.at(0, 0, v) for v in (1, 0.04)]
         side = abs(cos(p.az))
         if inside:
             cols = ("#ffd6ef", "#ff9fd4", "#f0559f", "#b92a86")
@@ -587,7 +697,7 @@ def lotus(t):
     ebb = [0, *range(56, 80, 3), END] if t.enters else END
     fl = t.layer("flower")
     fl.mask = Morph(shore, ebb) if t.enters else shore(0)
-    foam = t.layer("foam", o=K((0, 0), (up + 2, 0), (up + 14, 80), (END, 80)) if t.enters else 80)
+    foam = t.layer("foam", o=K((0, 0), (up + 2, 0), (up + 14, 80), (END, 80)) if t.enters else 80 if not t.plays else B(act(t, (0, 80), (draws + 8, 80), (draws + 26, 0), (sighs + 12, 0), (sighs + 26, 80), (END, 80)), 3))
     foam.stroke(Morph(lambda f: line(f, 24, 156, 4), ebb), "#d9fbff", 4)
     root = fl.group(pivot=(256, 396), d=B(lambda f: (0, low(f)), beats(t, (up, up + 74, 4))))
     for p, row, b in every:
@@ -620,8 +730,17 @@ def lotus(t):
     def angle(f):
         return -80 + 368 * smooth((f - off) / 60) if t.enters else 0.0
 
+    up_ = act(t, (0, 0.0), (sighs - 1, 0.0, "io"), (sighs + 14, 1), (empty + 18, 1), (empty + 42, 0), (END, 0))
+    if t.plays:
+        home = (lambda f, first=home: (first(f)[0], min(first(f)[1], 250)))
+
     def way(f):
         x, y = home(f)
+        if t.plays:
+            # Blown up and aside, it finds its wings and hangs over the light until there is a seat again.
+            k = up_(f)
+            q = f - sighs
+            return lerp(x, 256 + 92 * math.sin(q * 0.062) * math.exp(-0.007 * max(q, 0)), k), lerp(y, 91 + 11 * math.sin(q * 0.124 + 0.6), k)
         if not t.enters:
             return x, y
         a, k = angle(f), 1 - smooth((f - 112) / 18)
@@ -630,11 +749,13 @@ def lotus(t):
         return lerp(x, 256 + 172 * cos(a), k), lerp(y, 268 + 80 * sin(a), k) + over + dip
 
     def heading(f):
+        if t.plays:
+            return 6 + 2.0 * (way(min(f + 2, END))[0] - way(max(f - 2, 0))[0]) * clamp(f / 8) * clamp((END - f) / 8) + 34 * math.sin((f - sighs) * 0.42) * during(f, sighs, sighs + 26, 9) * math.exp(-0.05 * max(0, f - sighs))
         if not t.enters:
             return 6.0
         k = smooth((f - off) / 10) * (1 - smooth((f - 110) / 22))
         return lerp(6, -58 * sin(angle(f)), k)
-    flying = (lambda f: 1 - smooth((f - down + 4) / 14)) if t.enters else (lambda f: 0.0)
+    flying = (lambda f: 1 - smooth((f - down + 4) / 14)) if t.enters else (lambda f: 0.0) if not t.plays else (lambda f: during(f, sighs - 2, empty + 44, 7))
 
     def dragonfly(name, front, **live):
         behind = (lambda f: f < 124 and sin(angle(f)) < -0.001)
@@ -650,8 +771,8 @@ def lotus(t):
                     q = flying(f)
                     rest = 0.95 + 0.05 * math.sin(TAU * 2 * f / END + a) + 0.10 * math.sin((f - 96) * 0.6) * (during(f, 96, 118, 8) if not t.enters else 0)
                     return lerp(rest, 0.78 + 0.22 * math.sin(f * 0.7 + a), q), cos(14 + s * yaw(f)) / cos(14)
-                g = w.group(pivot=(0, -8), s=B(lambda f, z=lie: (100 * z(f)[1], 100 * z(f)[0]), beats(t, (off, down + 12, 2)) if t.enters else [*range(0, 96, 12), *range(96, 120, 3), *range(120, END + 1, 12)]),
-                            r=B(lambda f, s=s, a=a: s * (9 * math.sin(f * 0.7 + a) * flying(f) + (8 * (1 - flying(f)) if a < 90 else 0)), beats(t, (off, down + 12, 2))))
+                g = w.group(pivot=(0, -8), s=B(lambda f, z=lie: (100 * z(f)[1], 100 * z(f)[0]), beats(t, (off, down + 12, 2)) if t.enters else [*range(0, 96, 12), *range(96, 120, 3), *range(120, END + 1, 12)] if not t.plays else 2),
+                            r=B(lambda f, s=s, a=a: s * (9 * math.sin(f * 0.7 + a) * flying(f) + (8 * (1 - flying(f)) if a < 90 else 0)), beats(t, (off, down + 12, 2)) if not t.plays else 2))
                 p = leaf(0, -8, s * a, l_, 25)
                 g.stroke(p, "#1f6f86", 9, o=90)
                 g.fill(p, lin((-40, -40), (40, 20), "#ffffff", "#bff3ff", "#7fd6ee"), o=88)
@@ -695,6 +816,12 @@ def lotus(t):
             x = (214, 292, 240, 304)[i]
             mote(t, [(256 + (x - 256) * 0.4, 262), (x, 200), (x + 12 * math.sin(i), 140), (x - 6, 96)], 78 + 8 * i, 126 + 8 * i, 5 + i % 3, ("#fff3a8", "#ffffff", "#ffc6e8")[i % 3])
         spark(t, 330, 214, 126, 38, dur=40)
+    elif t.plays:
+        def pollen(g, i):
+            r = 7 + 2 * (i % 3)
+            glow(g, (0, 0), r * 2.8, "#ffe88a", 0.8)
+            g.fill(ell(0, 0, r), ("#fff3a8", "#ffffff", "#ffc6e8")[i % 3])
+        burst(t, None, (256, 236), 6, sighs + 8, pollen, power=186, up=0.6, spread_=126, dur=70, fall=-0.06, seed=4, stagger=2.6, turn=0)
     else:
         for i in range(3):
             x = (212, 300, 236)[i]
@@ -703,22 +830,34 @@ def lotus(t):
         spark(t, 350, 408, 118, 32, dur=40)
 
 
-@trophy("lightspeed", fit=(0.98, (256, 256)), acts=True)
+@trophy("lightspeed", fit=(0.98, (256, 256)), acts=True, plays=True)
 def bolt(t):
     """Two sparks run out and leave a ring of light behind them; the bolt comes from far away, from corner to corner,
-    thin as a wire, and snaps home inside it. Then it floats there, and the sparks go round and round."""
+    thin as a wire, and snaps home inside it. Then it floats there, and the sparks go round and round. Play: a gyroscope.
+    The bolt draws itself in and spins one way, the ring goes head over heels round it the other."""
+    thrift(t, 2.0, rough=(10, 130))
+    winds, whirls, slows = 9, 20, 116       # the play: it winds up, it is off, it has come to rest
     c, R = (256, 256), 216
     go, home = 24, 54               # the bolt sets out; it is there
     tilt = add(come(t, (0, 27), (home, 24, "in"), (home + 8, 40), (home + 22, 8), (home + 38, 26), (home + 54, 17), (home + 68, 19.5), (END, 19.5)), t.live(sway(5, 1, 0.2)))
     roll = add(come(t, (0, -32), (home - 2, -26, "in"), (home + 9, -12), (home + 24, -31), (home + 40, -21), (home + 56, -25), (home + 68, -24), (END, -24)), t.live(sway(3.2)))
     run = add(lambda f: 360 * f / END, come(t, (0, -182, "lin"), (24, -48, "out"), (60, 0), (END, 0)))
+    if t.plays:
+        tumble = spun(winds + 5, slows - 4, 360, 24, 46)
+        tilt = add(tilt, tumble, act(t, (0, 0), (winds + 5, -15), (whirls + 14, 0), (slows - 26, 0), (slows - 6, 11), (slows + 10, -7), (slows + 26, 3), (slows + 40, 0), (END, 0)))
+        roll = add(roll, act(t, (0, 0), (winds + 5, 5), (whirls + 26, -20), (whirls + 56, 16), (slows + 4, -4), (slows + 22, 2), (slows + 38, 0), (END, 0)))
+        run = add(run, spun(whirls, slows + 14, 360, 16, 40))
     drawn = (lambda f: clamp((run(f) + 180) / 180)) if t.enters else (lambda f: 1.0)
     beat = beats(t, (0, 28, 2), (home - 2, home + 70, 3), rest=12)
 
-    warm = add(come(t, (0, 0.0), (20, 0.55), (home - 1, 0.75, "out"), (home + 6, 1.3), (home + 40, 0.92), (END, 0.9)), t.live(sway(0.12, 2)))
+    warm = add(come(t, (0, 0.0), (20, 0.55), (home - 1, 0.75, "out"), (home + 6, 1.3), (home + 40, 0.92), (END, 0.9)), t.live(sway(0.12, 2)), act(t, (0, 0), (winds + 4, -0.12), (whirls + 34, 0.35), (whirls + 54, 0.3), (slows + 16, 0), (END, 0)))
     halo(t, c, 246, "#4f7bff", 0.62, warm)
     hoop = t.null("ring", pivot=c, r=B(roll, beat), s=B(lambda f: (100 + 4.5 * settle(f, home + 1, 1, 20, 0.07) * smooth((f - home - 1) / 3),) * 2, beats(t, (home, home + 45, 4), rest=60)))
     blue = enamel("#3f6bff")
+
+    def edgeways(f):
+        """1: it is seen from its edge, and what is round its two ends has to be drawn for itself."""
+        return smooth((0.22 - abs(sin(tilt(f)))) / 0.14)
 
     def ring(f, a, off=0.0, lift=0.0):
         """The point at the angle a of the ring, `off` its middle line: nearer things are larger."""
@@ -727,10 +866,12 @@ def bolt(t):
         x, y = R * cos(a), R * sin(a) * sin(tilt(f))
         nx, ny = cos(a) * sin(tilt(f)), sin(a)
         n = math.hypot(nx, ny) or 1
+        if t.plays:
+            n = math.sqrt(nx * nx + ny * ny + 0.03 * edgeways(f)) or 1
         w = off * (1 + 0.13 * z / R)
         return c[0] + x * k + nx / n * w, c[1] + y * k + ny / n * w - lift
 
-    def band(a0, off, lift=0.0, more=0.0):
+    def band(a0, off, lift=0.0, more=0.0, shown=None):
         def now(f):
             to = 180 * drawn(f)
             # Closer together at the two ends of the hoop, where it bends round.
@@ -747,19 +888,32 @@ def bolt(t):
                     out.append((*p, *away, *into) if back else (*p, *into, *away))
                 return out[::-1] if back else out
             return Path(line(0), False) if off is None else Path(line(off) + line(-off, True))
-        return Morph(once(now), beat)
+        return Morph(once(frozen(now, shown) if shown else now), beat)
 
-    def half(name, a0):
+    def end_of(colour, r):
+        for a0 in (0, 180):
+            g = t.layer("ring end", hoop, pivot=(0, 0), d=B(lambda f, a0=a0: ring(f, a0), 3), o=B(lambda f: 100 if edgeways(f) > 0.1 else 0, 1))
+            g.fill(ell(0, 0, r), colour)
+
+    def half(name, a0, front=True):
         more = 0 if a0 == 0 else 2.5
         if t.enters:
             # Its first end is round until the other half comes round to it.
             g = t.layer(name + " end", hoop, pivot=(0, 0), op=23, d=B(lambda f: ring(f, a0), 6), s=B(lambda f: (100 * smooth(f / 4),) * 2, [0, 1, 2, 3, 4, END]))
             g.fill(ell(0, 0, 17.6), blue.dark)
             g.fill(ell(0, 0, 10.4), "#8fe9ff" if a0 == 0 else "#7fe3ff")
-        g = t.layer(name, hoop)
-        g.fill(band(a0, 18.5, more=more), blue.dark)
-        g.fill(band(a0, 10.8, more=more), lin((34, 220), (478, 300), "#7fe3ff", "#3f6bff", "#b98cff", "#ffffff", "#5ba8ff", "#3f49d8", "#8fe9ff"))
-        g.stroke(band(a0, None, 4.4), "#ffffff", 4.6, o=85)
+        shows = 100
+        if t.plays:
+            # Upside down the far half of it is the near one.
+            shows = B(lambda f: 100 if ((cos(tilt(f)) > 0) == (a0 == 0)) == front else 0, 1)
+            if all(shows.fn(f) == 0 for f in range(END + 1)):
+                return
+        # The keys on both sides of a change are of the half that is seen.
+        there = (lambda f: any(shows.fn(clamp(f + d, 0, END)) > 0 for d in (-3, 0, 3))) if t.plays else None
+        g = t.layer(name, hoop, o=shows)
+        g.fill(band(a0, 18.5, more=more, shown=there), blue.dark)
+        g.fill(band(a0, 10.8, more=more + (1.4 if t.plays else 0), shown=there), lin((34, 220), (478, 300), "#7fe3ff", "#3f6bff", "#b98cff", "#ffffff", "#5ba8ff", "#3f49d8", "#8fe9ff"))
+        g.stroke(band(a0, None, 4.4, shown=there), "#ffffff", 4.6, o=85)
 
     def runner(name, front):
         """Two sparks that go round the ring, one after the other."""
@@ -769,10 +923,14 @@ def bolt(t):
                 return ring(f, a), sin(a) * cos(tilt(f)), sin(a)
             g = t.layer(name, hoop, pivot=(0, 0), d=B(lambda f, at=at: at(f)[0], beats(t, (0, 60, 2), rest=4)),
                         s=B(lambda f, at=at: (100 * (1 + 0.22 * at(f)[1]) * (smooth(f / 6) if t.enters else 1),) * 2, beats(t, (0, 60, 4), rest=12)),
-                        o=B(lambda f, at=at: 100 if (at(f)[2] >= -1e-6) == front else 0, 1))
+                        o=B(lambda f, at=at: 100 if (at(f)[2] * (1 if not t.plays or cos(tilt(f)) > 0 else -1) >= (-1e-6 if not t.plays else -0.1 * smooth(f / 9) * smooth((END - f) / 9) - 1e-6)) == front else 0, 1))
             glow(g, (0, 0), 46, "#a9f0ff", 0.95)
             g.fill(ell(0, 0, 12.5), "#ffffff")
-    half("ring back", 180)
+    if t.plays:
+        end_of(blue.dark, 18.2)
+    half("ring back", 180, False)
+    if t.plays:
+        half("ring back", 0, False)
     runner("run back", False)
 
     # The way of the dash: the head goes from point to point, the tail comes after, and the bolt is what is between.
@@ -801,6 +959,9 @@ def bolt(t):
                    (home + 45, -2), (home + 58, 0), (END, 0))
     snap = (lambda f: 0.17 * settle(f, home + 2, 1, 19, 0.075) * smooth((f - home - 1) / 4) if t.enters else 0.0)
     float_ = t.live(sway(6, 1, 0.35))
+    if t.plays:
+        small = act(t, (0, 1), (winds + 4, 1.03), (whirls + 16, 0.80), (slows - 26, 0.80), (slows - 6, 1.05), (slows + 10, 0.98), (slows + 24, 1), (END, 1))
+        heading = act(t, (0, 0), (winds + 4, -7), (whirls + 16, 10), (whirls + 50, 14), (slows - 4, -6), (slows + 14, 4), (slows + 30, 0), (END, 0))
     fine = beats(t, (go, home + 40, 1), rest=9)
     place = t.null("dash", pivot=c, d=B(lambda f: (streak(f)[0][0] - 256, streak(f)[0][1] - 256 + float_(f)), fine), r=B(lambda f: 20.5 + heading(f), fine))
     # Its own axis stands upright here, so that it is drawn out along its length.
@@ -812,8 +973,17 @@ def bolt(t):
     yaw = add(come(t, (0, 0), (home, 0), (home + 13, 30), (home + 32, -21), (home + 50, 11), (home + 66, -3), (home + 80, 0), (END, 0)), t.live(sway(19, 1, 0.0)))
     turn_ = beats(t, (home, home + 80, 4), rest=9)
     thick, high = 46, 20
+    if t.plays:
+        yaw = add(yaw, spun(winds + 5, slows + 2, -1080, 20, 44), act(t, (0, 0), (winds + 4, 24), (whirls + 14, 0), (slows - 22, 0), (slows + 2, -16), (slows + 18, 9), (slows + 34, -3), (slows + 48, 0), (END, 0)))
+        turn_ = [*range(0, winds + 4, 3), *range(winds + 4, slows + 6), *range(slows + 6, END, 3), END]
     l = t.layer("bolt", hit, ip=go if t.enters else 0)
     slab(l, c, z, thick, yaw, GOLD, w=17, n=6, step=turn_)
+    if t.plays:
+        turn_ = [*range(0, winds + 4, 3), *range(winds + 4, slows + 6, 2), *range(slows + 6, END, 4), END]
+        flips = [f for f in range(END) if (yaw(f) + 90) // 180 != (yaw(f + 1) + 90) // 180]
+        turn_ = sorted({*turn_, *flips, *[f + 1 for f in flips]})
+        # Both its sides are faces.
+        yaw = (lambda f, whole=yaw: (whole(f) + 90) % 180 - 90)
     f_ = t.layer("bolt face", hit, pivot=c, d=B(lambda f: (thick / 2 * sin(yaw(f)), 0), turn_), s=B(lambda f: (100 * cos(yaw(f)), 100), turn_), ip=go if t.enters else 0)
     f_.clip(z)
     A, B_, C, D, E, F = (302, 8), (116, 288), (238, 282), (190, 506), (400, 198), (276, 204)
@@ -844,9 +1014,12 @@ def bolt(t):
     if t.enters:
         f_.fill(z, "#ffffff", o=B(lambda f: 86 * white(f), beats(t, (home, home + 14, 2), rest=60)))
         shine(f_, z, z.bbox(), home + 22, home + 52, 0.85)
-    else:
+    elif not t.plays:
         shine(f_, z, z.bbox(), 96, 134, 0.8)
     half("ring front", 0)
+    if t.plays:
+        half("ring front", 180)
+        end_of("#83e5ff", 10.6)
     runner("run front", True)
 
     def fleck(g, i):
@@ -861,15 +1034,23 @@ def bolt(t):
         burst(t, None, c, 14, home + 1, fleck, power=212, up=0.78, spread_=352, dur=44, seed=17, stagger=0.2, fall=0.1)
         spark(t, 446, 74, go - 9, 36, dur=18)
         spark(t, 262, 120, home + 26, 46, parent=hit)
+    elif t.plays:
+        burst(t, None, c, 6, whirls + 34, fleck, power=206, up=0.75, spread_=340, dur=50, seed=5, stagger=5, fall=0.1)
+        spark(t, 276, 92, slows + 8, 46, parent=hit, dur=40)
     else:
         spark(t, 276, 92, 14, 42, parent=hit, dur=44)
         spark(t, 226, 408, 104, 38, parent=hit, dur=44)
 
 
-@trophy("new_year", fit=(0.97, (256, 490)), acts=True)
+@trophy("new_year", fit=(0.97, (256, 490)), acts=True, plays=True)
 def globe(t):
     """A snow globe comes from far away, head over heels, and lands with a rock; the storm inside it lies down and the
-    lights of the tree come on from the lowest up to the star. Then it snows, softly."""
+    lights of the tree come on from the lowest up to the star. Then it snows, softly. Play: midnight in there. It gets dark,
+    rockets go up from behind the cabin and burst over the tree, and the whole globe jumps for joy."""
+    thrift(t, 1.2)
+    # The play: a rocket leaves at t0 from x0 and bursts at t1 in the point p, r wide.
+    shots_ = ((7, 27, 150, (172, 142), 66, ("#ff5a9c", "#ffc2dc")), (21, 43, 196, (366, 150), 62, ("#38c8ff", "#c8f4ff")), (39, 63, 174, (262, 116), 92, ("#ffc62e", "#fff3b0")),
+              (62, 83, 150, (158, 178), 58, ("#7be04e", "#ddffc2")), (70, 92, 190, (374, 172), 56, ("#ff6a4a", "#ffd2b8")))
     c, R, mid = (256, 220), 170, (256, 262)
     land = 36
     tip = come(t, (0, -214), (6, -204, "in"), (land - 4, 2, "lin"), (land + 1, 13, "out"), (land + 10, -9), (land + 21, 5), (land + 31, -2.4), (land + 42, 0), (END, 0))
@@ -880,8 +1061,11 @@ def globe(t):
     # On the ground it rocks over the edge of its foot.
     root = pose(t, "globe", pivot=mid, d=(lambda f: (aside(f) + 150 * sin(tip(f)) * stands(f), down(f) - 150 * abs(sin(tip(f))) * stands(f))), r=tip, k=size,
                 step=beats(t, (0, land + 44, 2), rest=60)) if t.enters else None
+    if t.plays:
+        root = pose(t, "globe", pivot=(256, 480), d=lambda f: (0, act(t, (0, 0), (63, 0, "out"), (72, -13, "in"), (81, 0), (END, 0))(f)), r=act(t, (0, 0), (27, 0), (32, -1.7), (43, 0.6), (48, 1.9), (60, 0), (83, 0), (88, -1.5), (97, 1.2), (108, -0.6), (120, 0), (END, 0)),
+                    squash=act(t, (0, 0), (7, 0.028), (15, -0.016), (24, 0), (55, 0), (62, 0.034, "out"), (67, -0.028), (79, -0.02), (85, 0.032), (95, -0.012), (106, 0.006), (118, 0), (END, 0)))
     yaw = add(come(t, (0, -26), (land - 2, -26), (land + 28, 14), (land + 54, -5), (land + 76, 0), (END, 0)), t.live(sway(14)))
-    turn_ = Glide([0, 34, 40, 46, 52, 58, 64, 71, 80, 90, 101, 112, 126, 141, 157, END], yaw, 112) if t.enters else beats(t)
+    turn_ = Glide([0, 34, 40, 46, 52, 58, 64, 71, 80, 90, 101, 112, 126, 141, 157, END], yaw, 112) if t.enters else list(range(0, END + 1, 9))
     shadow_of(t, 484, 158, height=(lambda f: -190 * (1 - smooth((f - 10) / (land - 10)))) if t.enters else None)
 
     def ball_at(f):
@@ -890,7 +1074,7 @@ def globe(t):
         h = (aside(f) + 150 * sin(tip(f)) * stands(f), down(f) - 150 * abs(sin(tip(f))) * stands(f))
         x, y = c[0] - mid[0], c[1] - mid[1]
         return mid[0] + h[0] + k * (x * math.cos(a) - y * math.sin(a)) - c[0], mid[1] + h[1] + k * (x * math.sin(a) + y * math.cos(a)) - c[1]
-    light = t.null("light on the glass", pivot=c, d=B(ball_at, beats(t, (0, land + 44, 2), rest=60)), s=B(lambda f: (100 * size(f),) * 2, beats(t, (0, land + 44, 2), rest=60))) if t.enters else None
+    light = t.null("light on the glass", pivot=c, d=B(ball_at, beats(t, (0, land + 44, 2), rest=60)), s=B(lambda f: (100 * size(f),) * 2, beats(t, (0, land + 44, 2), rest=60))) if t.enters else root
 
     # ---- how the storm goes: it is over at 104
     storm = come(t, (0, 1), (land + 22, 1), (land + 62, 0), (END, 0))
@@ -902,6 +1086,8 @@ def globe(t):
     back.stroke(ball, "#1f4f8a", 16)
     back.fill(ball, rad((230, 170), 240, (0, "#4a78c9"), (0.5, "#27488f"), (1, "#152a5e")))
     glow(back, (256, 250), 150, "#ffe08a", 0.3)
+    if t.plays:
+        back.fill(ball, "#0a0f36", o=B(act(t, (0, 0), (14, 62), (100, 58), (136, 0), (END, 0)), 4))
 
     ax = Turned(yaw, foot=482, step=turn_)
     sc = t.layer("scene", root)
@@ -915,7 +1101,36 @@ def globe(t):
     if t.enters:
         drifts(sc, ("#5a76c4", "#5a76c4", "#5a76c4"), ((-116, 380, -70, 130, 62), (114, 384, -70, 140, 66), (0, 400, 0, 220, 66)))
     cover = sc.group(pivot=(256, 400), d=B(lambda f: (0, 84 * (1 - lain(f))), beats(t, (land + 10, land + 64, 6), rest=60)))
+    if t.plays:
+        def firework(g, t0, t1, x0, p, r, cols):
+            """A rocket goes up from behind the cabin, stops for a moment at the top, and is a ball of sparks."""
+            on_ = lambda a, b: B(lambda f: 100 if a <= f < b else 0, 1)
+            fly = lambda f: tuple(lerp(u, v, 1 - (1 - clamp((f - t0) / (t1 - t0))) ** w) for u, v, w in ((x0, p[0], 1.3), (330, p[1], 1.8)))
+            up_ = g.group(d=B(fly, [0, *range(t0, t1, 3), t1, END]), r=B(lambda f: math.degrees(math.atan2(fly(clamp(f, t0, t1 - 4) + 3)[1] - fly(clamp(f, t0, t1 - 4))[1], fly(clamp(f, t0, t1 - 4) + 3)[0] - fly(clamp(f, t0, t1 - 4))[0])) + 90, [0, *range(t0, t1, 4), t1, END]), o=on_(t0, t1))
+            tail = Morph(lambda f: spline((0, 12), (3 * math.sin(f * 0.9), 30), (0, 54 - 26 * smooth((f - t0) / (t1 - t0))), closed=False), [0, *range(t0, t1, 3), t1, END])
+            up_.stroke(tail, "#ffb52e", 9, o=70)
+            up_.stroke(tail, "#fff6c4", 4)
+            q = Path([(0, -15, -3, -9, 3, -9), (6, 0, 6, -6, 6, 0), (6, 12) * 3, (-6, 12) * 3, (-6, 0, -6, 0, -6, -6)])
+            up_.paint(q, ("#1a1238", 100, 8), cols[0])
+            size = keyed((t1, 0.10, "out"), (t1 + 24, 1.0), (t1 + 44, 1.07))
+            fr = [0, t1, *range(t1 + 2, t1 + 14, 3), *range(t1 + 16, t1 + 45, 6), t1 + 44, END]
+            fade = lambda f: 100 * (1 - smooth((f - t1 - 25) / 19)) if t1 <= f < t1 + 44 else 0
+            b = g.group(d=B(lambda f: (p[0], p[1] + 16 * clamp((f - t1) / 44) ** 2), fr), s=B(lambda f: (100 * size(f),) * 2, fr), o=B(fade, sorted({*fr, t1 - 1, t1 + 20, t1 + 32})))
+            glow(b, (0, 0), r * 1.5, cols[0], 0.75, opacity=B(lambda f: 100 * (1 - 0.75 * smooth((f - t1) / 18)), fr))
+            n = 11 if r > 80 else 9
+            for k0, k1, off, w, col in ((0.42, 0.98, 0, 6.5, cols[0]), (0.26, 0.62, 0.5, 5, cols[1])):
+                rays = [poly((r * k0 * cos(360 * (i + off) / n - 90), r * k0 * sin(360 * (i + off) / n - 90)), (r * k1 * cos(360 * (i + off) / n - 90), r * k1 * sin(360 * (i + off) / n - 90)), closed=False) for i in range(n)]
+                b.stroke(rays, col, w)
+                b.fill([ell(q_.pts[1][0], q_.pts[1][1], w * 0.95) for q_ in rays], "#ffffff" if off == 0 else col)
+            b.fill(ell(0, 0, r * 0.3), "#ffffff", o=B(lambda f: 100 * (1 - smooth((f - t1 - 3) / 10)), fr))
+        sky = sc.group()
+        for s_ in shots_:
+            firework(sky, *s_)
     drifts(cover, ("#b9cdf0", "#cbdcf6"), ((-116, 372, -70, 130, 66), (114, 376, -70, 140, 70)))
+    if t.plays:
+        # The drifts lie before the sky.
+        sc.items.remove(cover)
+        sc.items.append(cover)
 
     # ---- the cabin: a box with a gable, and two slabs of snow for its roof
     place = (-90, 299, -34)
@@ -1024,6 +1239,8 @@ def globe(t):
         g.fill(ell(x - 2.4, y - 2.8, 2.5), "#ffffff", o=95)
     on = land + 58 + 4 * len(bulbs) + 4
     lit = come(t, (0, 0), (on, 0, "out"), (on + 6, 1.5), (on + 20, 1), (END, 1))
+    if t.plays:
+        lit = add(lit, act(t, (0, 0), (63, 0, "out"), (69, 0.62), (100, 0.2), (122, 0), (END, 0)))
     fast = beats(t, (on, on + 20, 2), rest=15)
     sy = 112
     top = t.layer("star", tree, pivot=(tx, sy), s=B(lambda f: (100 * (0.94 + 0.06 * min(lit(f), 1) + 0.7 * max(lit(f) - 1, 0)),) * 2, fast))
@@ -1058,7 +1275,8 @@ def globe(t):
         # A flake that has come down begins again at the top, and nobody sees it go.
         again = round((360 - y0) / 360 * END) % END
         jump = {q for q in (again - 1, again, again + 1, again - 9, again + 9) if 0 < q < END}
-        g = snow.group(pivot=c, d=B(at, sorted({*beats(t, (0, land, 9), (land, land + 66, 6), rest=30), *jump})), o=B(seen, sorted({*beats(t, rest=30), *jump})))
+        some = list(range(0, END + 1, 30)) if t.plays else beats(t, (0, land, 9), (land, land + 66, 6), rest=30)
+        g = snow.group(pivot=c, d=B(at, sorted({*some, *jump})), o=B(seen, sorted({*(some if t.plays else beats(t, rest=30)), *jump})))
         g.fill(ell(*c, r), "#ffffff")
 
     gl = t.layer("glass", light)
@@ -1095,16 +1313,19 @@ def globe(t):
     if t.enters:
         spark(t, tx + 4, sy - 6, on + 2, 54, parent=tree, dur=28)
         spark(t, 372, 404, land + 20, 36, parent=root)
-    else:
+    elif not t.plays:
         spark(t, 148, 120, 30, 36, dur=44)
         spark(t, 372, 404, 112, 34, dur=44)
 
 
-@trophy("hidden", fit=(0.97, (256, 490)), acts=True)
+@trophy("hidden", fit=(0.97, (256, 490)), acts=True, plays=True)
 def covered(t):
     """An empty stand; a cloth opens out in the air, falls on it, and hangs on something that was not to be seen. A
     question mark claps on to it. Then a corner lifts, two eyes look out, see that they are being looked at, and the
-    cloth is down. What it is stays its secret."""
+    cloth is down. What it is stays its secret. Play: something runs round under the cloth and knocks the question mark
+    askew on its way, stands up in the middle, looks left and right, and ducks. Nothing of it is seen."""
+    thrift(t, 1.5, rough=(6, 124))
+    runs, knocks, stands, ducks = 5, 33, 58, 100          # the play
     vio = enamel("#7a3fe0")
     set_, opens, falls, hung, clap = 17, 9, 31, 45, 61        # the stand is there; the cloth; the sign claps on
     peek = 80
@@ -1114,12 +1335,23 @@ def covered(t):
     hangs = come(t, (0, 0.0), (falls - 3, 0.0, "in"), (hung, 1), (END, 1))                  # 0: a canopy in the air; 1: hung on something
     top = come(t, (0, 150), (opens, 112), (opens + 18, 60), (falls, 56), (falls + 9, 52, "in"), (hung, 78), (hung + 8, 54), (hung + 18, 63), (hung + 28, 60), (clap + 14, 60), (peek + 38, 60, "in"),
                (peek + 45, 68), (peek + 54, 57), (peek + 64, 60), (END, 60))
+    # What is under it, in the play: how far it pushes the cloth out, where (degrees from the front) and how high;
+    # and how far it pushes up the top of the cloth when it stands.
+    push = act(t, (0, 0), (runs, 0, "out"), (runs + 9, 56), (stands - 8, 56), (stands, 0), (END, 0))
+    where = keyed((0, 128), (runs, 128), (runs + 11, 74), (runs + 18, 66, "in"), (knocks, 6, "lin"), (knocks + 7, -48, "out"), (stands - 9, -84), (stands + 1, -140), (END, -140))
+    level = lambda f: 0.64 - 0.07 * abs(math.sin((f - runs) * 0.33))
+    poke = act(t, (0, 0), (stands - 3, 0, "io"), (stands + 8, 1.1), (stands + 15, 0.96), (ducks - 12, 1), (ducks - 8, 1.06, "in"), (ducks, 0), (END, 0))
+    if t.plays:
+        top = act(t, (0, 60), (runs + 12, 63), (stands - 3, 68, "io"), (stands + 8, 31), (stands + 15, 38), (ducks - 8, 35, "in"), (ducks, 78, "out"), (ducks + 9, 55), (ducks + 20, 62), (ducks + 32, 60), (END, 60))
     hem_ = come(t, (0, 200), (opens, 200), (opens + 14, 176), (falls - 2, 154, "in"), (hung, 436), (hung + 8, 415), (hung + 18, 427), (hung + 28, 424), (END, 424))
     lean = add(come(t, (0, 0.0), (hung - 4, 0), (hung + 6, 7), (hung + 18, -4), (hung + 30, 0), (clap - 1, 0, "out"), (clap + 5, -9), (clap + 14, 5), (peek, -5), (peek + 38, -7, "in"), (peek + 46, 5), (peek + 56, -2), (peek + 66, 0), (END, 0)),
-               t.live(sway(2.2, 1, 0.3)))
+               t.live(sway(2.2, 1, 0.3)),
+               act(t, (0, 0), (runs + 12, 4), (knocks, 1), (stands - 8, -7), (stands + 6, 0), (stands + 15, -20), (stands + 21, -20), (stands + 30, 19), (ducks - 10, 19), (ducks - 1, 0), (ducks + 8, -5), (ducks + 19, 3), (ducks + 32, 0), (END, 0)))
+    if t.plays:
+        wide = act(t, (0, 1), (stands - 3, 1), (stands + 7, 0.955), (stands + 14, 0.975), (ducks - 8, 0.965, "in"), (ducks, 1.06, "out"), (ducks + 10, 0.985), (ducks + 21, 1.006), (ducks + 32, 1), (END, 1))
     breath = t.live(sway(1, 2, 0.1))
     lift = add(come(t, (0, 0), (peek - 9, 0), (peek - 3, 0.26), (peek + 1, 0.18), (peek + 9, 1.04), (peek + 15, 1), (peek + 33, 1), (peek + 37, 1.08, "in"), (peek + 43, -0.05), (peek + 51, 0.05), (peek + 60, 0), (END, 0)),
-               (lambda f: 0.0) if t.enters else (lambda f: 0.15 * during(f, 84, 138, 24) * (0.8 + 0.2 * math.sin(f * 0.35))))
+               (lambda f: 0.0) if t.enters or t.plays else (lambda f: 0.15 * during(f, 84, 138, 24) * (0.8 + 0.2 * math.sin(f * 0.35))))
     fall_rock = (lambda f: 6 * math.sin((f - peek - 42) * 0.42) * during(f, peek + 40, peek + 80, 30)) if t.enters else (lambda f: 0.0)
 
     # ---- the cloth: a bell round the axis, its hem in folds
@@ -1133,6 +1365,10 @@ def covered(t):
         r0, y0 = [lerp(a, b, k) for a, b in zip(bell[j], bell[j + 1])]
         r1, y1 = [lerp(a, b, k) for a, b in zip(canopy[j], canopy[j + 1])]
         h = lerp(y1, (y0 - 60) / 364, hangs(f))
+        if t.plays and poke(f) and i < 4:
+            # Its head and its shoulders.
+            q, (r2, h2) = poke(f), [lerp(a, b, k) for a, b in zip(((0, 0.0), (51, 0.085), (60, 0.235), (117, 0.345), bell[4])[j], ((0, 0.0), (51, 0.085), (60, 0.235), (117, 0.345), (124, 140 / 364))[j + 1])]
+            r0, h = lerp(r0, r2, q), lerp(h, h2, q)
         return lerp(r1, r0, hangs(f)) * wide(f) * (1 + 0.011 * breath(f) * math.sin(math.pi * h)), lerp(top(f), hem_(f), h) - 1.6 * breath(f) * (1 - h), h
 
     def surf(f, az, i, up=True):
@@ -1143,6 +1379,10 @@ def covered(t):
             fold = cos(9 * (a - yaw(f)))                # the folds go round with it
             r *= 1 + 0.05 * h * h * fold
             y += 9 * h ** 6 * fold
+        if t.plays and push(f):
+            near = push(f) * math.exp(-((a - where(f)) / 25) ** 2)
+            r += near * math.exp(-((h - level(f)) / 0.17) ** 2)
+            y -= 0.34 * near * h ** 5
         x, y = 256 + r * sin(a), y + r * cos(a) * 0.2 * h
         x += lean(f) * (1 - h) ** 1.2 * 1.4 * hangs(f)
         y += (3.2 * math.sin(TAU * 2 * f / END + az * 0.06) + fall_rock(f) * math.sin(az * 0.05)) * h ** 4
@@ -1157,7 +1397,7 @@ def covered(t):
                 156, 165, 173, END]
         slow = Glide([f for f in slow if f <= END], yaw, peek + 48)
     else:
-        slow = Glide([*range(0, 84, 9), *range(84, 139, 6), *range(144, END, 9)], yaw)
+        slow = Glide([*range(0, 84, 9), *range(84, 139, 6), *range(144, END, 9)], yaw) if not t.plays else [*range(0, 126, 3), *range(126, END, 6), END]
 
     def hem_line(f, up=True, dy=0.0, far=90):
         out = []
@@ -1170,7 +1410,13 @@ def covered(t):
     def outline_(f, up=True):
         h = hem_line(f, up)
         edge = [i for i in (1, 2, 3, 4.5, 6, 7.2)]
-        right, left = ([surf(f, s * 90 - yaw(f), i, up)[:2] for i in edge] for s in (1, -1))
+        def side_(s, i):
+            """The side of the cloth: where it goes farthest out, and that is not always at its very edge."""
+            x, y, _ = surf(f, s * 90 - yaw(f), i, up)
+            if t.plays and push(f):
+                x = 256 + s * max(s * (surf(f, s * a - yaw(f), i, up)[0] - 256) for a in range(90, 24, -6))
+            return x, y
+        right, left = ([side_(s, i) for i in edge] for s in (1, -1))
         x, y, _ = surf(f, 0, 0, up)
         return spline((x, y), *right, (*h[-1], 0), *h[-2:0:-1], (*h[0], 0), *left[::-1])
 
@@ -1241,7 +1487,18 @@ def covered(t):
         stitch = folds.group(pivot=(x, y), d=B(lambda f, at=at, x=x, y=y: (at(f)[0] - x, at(f)[1] - y), slow), s=B(lambda f, az=az: (100 * clamp(cos(az + yaw(f)) * 1.1, 0.02, 1), 100), slow),
                              o=B(lambda f, az=az, n=n: (82 + 18 * math.sin(TAU * (2 * f / END + n / 7))) * smooth((cos(az + yaw(f)) - 0.08) * 5), beats(t, (opens, peek, 9), rest=15)))
         stitch.fill(spark_path(r, 0.31).move(x, y), "#ffde81" if n % 2 else "#dccbff")
-    sheen = folds.group(pivot=(200, 118), d=B(lambda f: (0.8 * lean(f), top(f) - 60), slow), o=B(lambda f: 100 * hangs(f), beats(t, (falls, hung, 4), rest=60)))
+    if t.plays:
+        # The light on the lump and the shade under it.
+        def lump(f):
+            b = clamp(where(f), -88, 88)
+            x, y, _ = surf(f, b - yaw(f), 8 * level(f))
+            return 256 + (x - 256) * 0.84, y
+        g = folds.group(pivot=(0, 0), d=B(lump, slow), s=B(lambda f: (100 * max(cos(where(f)), 0.2), 100), slow), o=B(lambda f: 100 * clamp(push(f) / 50) * smooth(cos(where(f)) * 2.4 - 0.5), slow))
+        g.fill(ell(4, 24, 66, 68), rad((4, 24), 68, (0, "#22065f", 0.7), (0.5, "#22065f", 0.5), (1, "#22065f", 0)))
+        g.fill(ell(-8, -8, 54, 58), rad((-8, -8), 58, (0, "#b98cff", 1), (0.5, "#9560f5", 0.9), (1, "#8a50f0", 0)))
+        g.fill(ell(-16, -24, 20, 16, -30), rad((-16, -24), 21, (0, "#ffffff", 0.6), (1, "#ffffff", 0)))
+    sheen = folds.group(pivot=(200, 118), d=B(lambda f: (0.8 * lean(f) + (39 + 0.5 * lean(f)) * poke(f), top(f) - 60 - 6 * poke(f)), slow), o=B(lambda f: 100 * hangs(f), beats(t, (falls, hung, 4), rest=60)),
+                         **(dict(s=B(lambda f: (100 - 52 * poke(f), 100 - 38 * poke(f)), slow)) if t.plays else {}))
     sheen.fill(ell(202, 122, 54, 31, -36), rad((202, 122), 54, (0, "#ffffff", 0.6), (1, "#ffffff", 0)))
 
     trim_ = t.layer("hem", near_, **live)
@@ -1268,12 +1525,18 @@ def covered(t):
     comes_ = come(t, (0, 1), (clap - 20, 1, "in"), (clap, 0), (END, 0))                   # 1: far away yet
     turn_ = add(yaw, come(t, (0, -330), (clap - 20, -330, "lin"), (clap, 0), (END, 0)))
     face_ = come(t, (0, 0.0), (clap - 20, 0.0), (clap - 14, 0.24), (clap - 1, 1.18, "in"), (clap + 3, 0.97), (clap + 12, 1.02), (clap + 22, 1), (END, 1))
+    askew = act(t, (0, 0), (knocks - 5, 0, "out"), (knocks + 6, 27), (knocks + 15, 13), (knocks + 23, 17), (stands + 12, 12), (ducks - 8, 11, "in"), (ducks + 2, -11), (ducks + 13, 6), (ducks + 24, -2.5), (ducks + 36, 0), (END, 0))
+    knock = act(t, (0, 0), (knocks - 8, 0), (knocks + 2, 1), (knocks + 14, 0.12), (ducks - 6, 0.12, "in"), (ducks + 2, 0), (END, 0))
+    if t.plays:
+        face_ = add(face_, lambda f: 0.15 * knock(f))
 
     def rides(f):
         x = 118 * sin(yaw(f)) + lean(f) * 0.6
+        if t.plays:
+            return x - 10 * knock(f), (top(f) - 60) * 0.6 - 1.2 * breath(f) - 24 * knock(f)
         return x * (1 - comes_(f)) + 128 * comes_(f), -118 * math.sin(math.pi * comes_(f)) * 0.5 - 20 * comes_(f) + (top(f) - 60) * 0.6 * (1 - comes_(f)) - 1.2 * breath(f)
     fine = beats(t, (clap - 20, clap + 24, 2), (peek - 6, peek + 66, 5), rest=9)
-    q = t.layer("question", pivot=sign, d=B(rides, fine), r=B(lambda f: 0.62 * lean(f) + 24 * comes_(f) + 1.4 * breath(f) * 0.8, fine), s=B(lambda f: (100 * face_(f),) * 2, fine), **(dict(ip=clap - 20) if t.enters else {}))
+    q = t.layer("question", pivot=sign, d=B(rides, fine), r=B(lambda f: 0.62 * lean(f) + 24 * comes_(f) + 1.4 * breath(f) * 0.8 + askew(f), fine), s=B(lambda f: (100 * face_(f),) * 2, fine), **(dict(ip=clap - 20) if t.enters else {}))
     g = text("?", FONT, 214, sign[0], sign[1] + 2)
     q.group(o=B(lambda f: 62 * smooth((f - clap + 4) / 5) if t.enters else 62, fine), d=B(lambda f: (4 - 0.35 * yaw(f), 10), fine)).stroke(g, "#2a0a66", 30)
     face = slab(q, sign, g, 22, turn_, GOLD, w=23, n=4, step=fine)
@@ -1282,6 +1545,6 @@ def covered(t):
     if t.enters:
         spark(t, 316, 168, clap + 4, 46, dur=30)
         spark(t, 214, 176, 146, 40, dur=30)
-    else:
+    elif not t.plays:
         spark(t, 316, 168, 26, 42, dur=44)
         spark(t, 200, 300, 118, 34, dur=44)
