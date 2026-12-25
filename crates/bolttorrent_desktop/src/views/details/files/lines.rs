@@ -238,7 +238,7 @@ impl DetailsView {
         let row = div()
             .id(SharedString::from(format!("ft-d-{}", node.id)))
             .row(8.)
-            .pr(px(12.))
+            .pr(px(12. + tc.spare))
             .font_weight(FontWeight::SEMIBOLD)
             .hover(move |s| s.bg(hover))
             .on_mouse_down(MouseButton::Right, menu)
@@ -272,23 +272,14 @@ impl DetailsView {
             // too: how far, the actions' place (empty), the size and what is left.
             let id = format!("ft-dp-{}", node.id);
             let bar = if in_check {
-                Some(classic_cell(id, progress, p).tooltip(ui::tip(check_tip.unwrap_or_default())))
+                Some(classic_cell(id, progress, tc.done_w, p).tooltip(ui::tip(check_tip.unwrap_or_default())))
             } else {
                 share.filter(|_| some_on || !tc.editable).map(|s| {
                     div()
                         .id(SharedString::from(id))
                         .flex_shrink_0()
-                        .w(px(done_w()))
-                        .py(px(4.))
-                        .child(
-                            crate::views::tablo::meters::meter(
-                                s as f32,
-                                4.,
-                                if s >= 1. { p.k } else { p.text },
-                                p.piece_miss,
-                            )
-                            .w_full(),
-                        )
+                        .w(px(tc.done_w))
+                        .child(classic_bar(s, tc.done_w, if s >= 1. { p.k } else { p.text }, p))
                         .tooltip(ui::tip(percent(s)))
                 })
             };
@@ -399,15 +390,15 @@ impl DetailsView {
                 .into_any_element()
         };
         let bar = match check.filter(|_| on || !tc.editable || tc.chosen_check) {
-            Some((r, c)) => Some(check_cell(idx, c, r, p)),
+            Some((r, c)) => Some(check_cell(idx, c, r, tc.done_w, p)),
             // What a check of this very file found (issue #42).
             None if let Some(r) = tc.row(idx).filter(|r| r.found.is_some()) => Some(
-                classic_cell(format!("ft-p-{idx}"), file_progress(Some(r), on), p)
+                classic_cell(format!("ft-p-{idx}"), file_progress(Some(r), on), tc.done_w, p)
                     .debug_selector(move || format!("ft-found-{idx}"))
                     .tooltip(ui::tip(found_hint(r).unwrap_or_default())),
             ),
             None if !on && tc.row(idx).is_some_and(|r| r.deleted) => Some(
-                classic_cell(format!("ft-p-{idx}"), Progress::Deleted, p)
+                classic_cell(format!("ft-p-{idx}"), Progress::Deleted, tc.done_w, p)
                     .debug_selector(move || format!("ft-gone-{idx}"))
                     .tooltip(ui::tip(deleted_words())),
             ),
@@ -415,17 +406,8 @@ impl DetailsView {
                 div()
                     .id(SharedString::from(format!("ft-p-{idx}")))
                     .flex_shrink_0()
-                    .w(px(done_w()))
-                    .py(px(4.))
-                    .child(
-                        crate::views::tablo::meters::meter(
-                            s as f32,
-                            4.,
-                            if s >= 1. { p.k } else { p.text },
-                            p.piece_miss,
-                        )
-                        .w_full(),
-                    )
+                    .w(px(tc.done_w))
+                    .child(classic_bar(s, tc.done_w, if s >= 1. { p.k } else { p.text }, p))
                     .tooltip(ui::tip(percent(s)))
             }),
         };
@@ -438,7 +420,7 @@ impl DetailsView {
         };
         let row = picked_line(self.file_line(idx, cx), self.extra.picked.has(idx), p)
             .py(px(3.))
-            .pr(px(12.))
+            .pr(px(12. + tc.spare))
             .pl(px(depth as f32 * 18. + 24.))
             .min_h(px(30.))
             .debug_selector(move || format!("ft-line-{idx}"))

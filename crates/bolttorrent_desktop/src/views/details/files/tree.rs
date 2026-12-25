@@ -18,6 +18,31 @@ pub(in crate::views::details) struct FileTree {
     pub(super) sorted: Option<(FileOrder, Instant)>,
     /// What the order reads changed since (the sums were added up anew).
     pub(super) stale: bool,
+    /// The longest names with their depth, in the tree and as the flat paths a filter shows: one of
+    /// them is the widest line.
+    long: [Vec<(usize, String)>; 2],
+}
+
+/// How many of the longest names are measured.
+const LONGEST: usize = 4;
+
+/// The longest of `names`, by a guess at their width that costs nothing.
+fn longest(names: Vec<(usize, String)>) -> Vec<(usize, String)> {
+    let guess = |(depth, name): &(usize, String)| {
+        let text: usize = name.chars().map(|c| if c < '\u{1100}' { 1 } else { 2 }).sum();
+        text * 7 + depth * 18
+    };
+    let mut by: Vec<_> = names.into_iter().map(|x| (guess(&x), x)).collect();
+    by.sort_by_key(|x| std::cmp::Reverse(x.0));
+    by.into_iter().take(LONGEST).map(|x| x.1).collect()
+}
+
+fn names_under(node: &Node, depth: usize, out: &mut Vec<(usize, String)>) {
+    for d in &node.dirs {
+        out.push((depth, d.name.clone()));
+        names_under(d, depth + 1, out);
+    }
+    out.extend(node.files.iter().filter_map(|f| Some((depth, f.path.last()?.clone()))));
 }
 
 /// The files of a folder, and the ticked ones among them: their sizes, how much of them is here,
@@ -82,8 +107,13 @@ impl FileTree {
                 have: None,
             })
             .collect();
+        let top = build(files);
+        let mut names = Vec::new();
+        names_under(&top, 0, &mut names);
+        let paths = rows.iter().map(|f| (0, f.path.join("/"))).collect();
         Self {
-            top: build(files),
+            long: [longest(names), longest(paths)],
+            top,
             at: rows.iter().enumerate().map(|(i, f)| (f.index, i)).collect(),
             media: rows.iter().any(|f| {
                 f.path
@@ -95,6 +125,11 @@ impl FileTree {
             sorted: None,
             stale: false,
         }
+    }
+
+    /// The lines that may be the widest: of the tree, or (`flat`) of what a filter finds.
+    pub(super) fn longest(&self, flat: bool) -> &[(usize, String)] {
+        &self.long[usize::from(flat)]
     }
 
     /// The lines wait for a new order: what it reads changed since they were put in it.
@@ -205,6 +240,9 @@ pub(super) struct TreeCtx<'a> {
     /// progress bars stand in one column: the priority and Play (Intake), Play alone (a
     /// torrent with media), or none.
     pub(super) act_w: f32,
+    /// Classic: the width of «Done», and what stays empty at the end of every line.
+    pub(super) done_w: f32,
+    pub(super) spare: f32,
     /// Chosen files are checked (issue #42), so a line shows its place in that whether it is ticked
     /// or not.
     pub(super) chosen_check: bool,

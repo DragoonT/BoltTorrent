@@ -70,7 +70,7 @@ impl Win {
         self.frames(1);
     }
 
-    fn drag(&mut self, from: gpui_kit::Point<Pixels>, to: gpui_kit::Point<Pixels>) {
+    pub(super) fn drag(&mut self, from: gpui_kit::Point<Pixels>, to: gpui_kit::Point<Pixels>) {
         let none = Modifiers::none();
         self.cx.simulate_mouse_move(from, None, none);
         self.cx.simulate_mouse_down(from, MouseButton::Left, none);

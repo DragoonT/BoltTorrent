@@ -36,6 +36,8 @@ items into the signed update file. -->
   “Show all” opens the whole log.
 - A line that does something on a press lights up softly under the pointer instead of jumping; the others stay still.
 - Classic: the line with the filters, their crosses and “4 of 91” stands over the table with any filter on, a category or a tracker alone too.
+- Classic: drag the columns of Peers and the name in Files to the width you like; it is kept, and a double click on the edge puts it back.
+  In Files each file says its percent, and the other columns stand beside the names, not at the far end of the window.
 
 ### Your VPN
 

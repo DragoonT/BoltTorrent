@@ -48,7 +48,7 @@ pub(in crate::views::details) use tree::FileTree;
 use tree::{Line, Ticked, TreeCtx};
 use lines::{file_share, scale};
 use cells::{
-    Progress, check_cell, check_words, checking_tag, classic_cell, deleted_words, file_progress,
+    Progress, check_cell, check_words, checking_tag, classic_bar, classic_cell, deleted_words, file_progress,
     found_hint, high_mark, overhang, progress_cell, progress_of, reading_cell, size_cell,
     unknown_yet,
 };
@@ -96,10 +96,20 @@ fn prio_width() -> f32 {
         }
 }
 
-/// Classic's columns of how far a file is, and of its size and what is left of it.
-fn done_w() -> f32 {
-    70. * scale()
+/// Classic's column of how far a file is, in a pane `room` wide: a bar, and the percent where there
+/// is room for it (issue #81).
+fn done_w(room: f32) -> f32 {
+    let s = scale();
+    if room < 560. * s { 70. * s } else { bar_and_percent_w() }
 }
+fn bar_and_percent_w() -> f32 {
+    78. + PERCENT_W * scale()
+}
+const PERCENT_W: f32 = 38.;
+/// The name's column in the layout.
+const NAME_KEY: &str = "files-name";
+
+/// Its column of a size, and of what is left of it.
 fn size_w() -> f32 {
     64. * scale()
 }
@@ -219,9 +229,14 @@ impl DetailsView {
             cx,
         );
         let act_w = act_width(editable, any_media);
+        let (done_w, spare) = if compact {
+            (0., 0.)
+        } else {
+            self.file_columns(editable, any_media, !q.is_empty(), window, cx)
+        };
         // Classic: the columns' names over the lines; Tablo orders from its tools above.
-        let columns =
-            (!compact).then(|| self.files_head("ft-th", order, editable, any_media, p, cx));
+        let columns = (!compact)
+            .then(|| self.files_head("ft-th", order, editable, any_media, !q.is_empty(), window, p, cx));
 
         let tc = TreeCtx {
             rows,
@@ -236,6 +251,8 @@ impl DetailsView {
             two_lines,
             line_w: self.room.unwrap_or(0.),
             act_w,
+            done_w,
+            spare,
             chosen_check: t.file_check.is_some(),
             play_slot: any_media,
         };
@@ -308,6 +325,47 @@ impl DetailsView {
             .child(tree)
             .children(self.file_menu_layer(t, window, p, cx))
             .into_any_element()
+    }
+
+    /// Classic's columns in the pane as it is now: how wide «Done» is, and what stays empty at the right
+    /// end. The name takes as much as the longest one asks for, or what the user gave it: with short
+    /// names in a wide window the eye had to travel across the whole screen to the rest (issue #81).
+    fn file_columns(
+        &self,
+        editable: bool,
+        media: bool,
+        flat: bool,
+        window: &mut Window,
+        cx: &Context<Self>,
+    ) -> (f32, f32) {
+        let room = self.pane_width(window, cx);
+        let done = done_w(room);
+        let whole = self.file_name_room(editable, media, room);
+        let wants = self.own_width(NAME_KEY, cx).unwrap_or_else(|| {
+            let long = self.file_tree.as_ref().map_or(&[][..], |t| t.longest(flat));
+            let size = crate::theme::fs(13.);
+            // The tick, the icon, the pencil and the copy button with the gaps between them.
+            let beside = if editable { crate::theme::CHECK_BOX + 10. } else { 0. } + 18. + 2. * 32. + 24.;
+            let asks = long.iter().map(|(depth, name)| {
+                let text = crate::views::tablo::text_width(window, name, size, FontWeight::SEMIBOLD);
+                *depth as f32 * 18. + beside + text
+            });
+            asks.fold(320. * scale(), f32::max)
+        });
+        (done, (whole - wants).max(0.))
+    }
+
+    /// The most the name's column can have in a pane `room` wide.
+    fn file_name_room(&self, editable: bool, media: bool, room: f32) -> f32 {
+        let act = act_width(editable, media);
+        let mut rest = 24. + 12. + done_w(room) + 8. + size_w() + 8.;
+        if act > 0. {
+            rest += act + 8.;
+        }
+        if editable {
+            rest += size_w() + 8.;
+        }
+        (room - rest).max(0.)
     }
 
     /// The order the files of `t` are in: the one kept in the layout, by name for a torrent

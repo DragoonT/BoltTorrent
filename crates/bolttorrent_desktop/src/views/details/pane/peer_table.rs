@@ -146,6 +146,11 @@ impl DetailsView {
             (Some(PeerSort::Files), L("Files", "Файлы"), 150. * s, false),
             (None, L("Link", "Связь"), 64. * s, false),
         ]);
+        // What the user made them (issue #81); the client has what is left.
+        let width_key = |key: Option<PeerSort>| key.map_or("peers-link", PeerSort::width_key);
+        for c in cols.iter_mut().filter(|c| c.0 != Some(PeerSort::Client)) {
+            c.2 = self.own_width(width_key(c.0), cx).unwrap_or(c.2);
+        }
         // The lock, the ban button, the client's least room and a 10 px gap between cells.
         let need = |cols: &[(Option<PeerSort>, &str, f32, bool)]| {
             16. + 24.
@@ -187,6 +192,36 @@ impl DetailsView {
                 if c.0 == Some(PeerSort::Addr) {
                     c.2 = 0.;
                 }
+            }
+        }
+        // A long name of a host has the room that nobody else needs, not three dots.
+        let spare = room - need(&cols);
+        if let Some(c) = cols.iter_mut().find(|c| c.0 == Some(PeerSort::Addr))
+            && spare > 0.
+            && self.own_width(width_key(c.0), cx).is_none()
+        {
+            let of = |x: &&PeerDetail| x.host.as_ref().unwrap_or(&x.addr).chars().count();
+            if let Some(x) = shown.iter().copied().max_by_key(of) {
+                let text = x.host.as_ref().unwrap_or(&x.addr);
+                let size = theme::fs(13.);
+                let asks = crate::views::tablo::text_width(window, text, size, FontWeight::NORMAL) + 4.;
+                c.2 += (asks - c.2).clamp(0., spare * 0.7);
+            }
+        }
+        // Left of the client a column is dragged by its right edge, right of it by its left one:
+        // the client gives the difference.
+        let mut edges = Vec::new();
+        if let Some(mid) = cols.iter().position(|c| c.0 == Some(PeerSort::Client)) {
+            let spare = room - need(&cols);
+            let client = 100. * s + spare.max(0.);
+            let mut x = 16. + 16. + 10.;
+            for (i, c) in cols.iter().enumerate() {
+                let w = if i == mid { client } else { c.2 };
+                if i != mid {
+                    let (x, sign) = if i < mid { (x + w + 5., 1.) } else { (x - 5., -1.) };
+                    edges.push(super::edges::Edge { key: width_key(c.0), x, sign, w, room: spare });
+                }
+                x += w + 10.;
             }
         }
         let cell = |w: f32, right: bool| {
@@ -240,6 +275,7 @@ impl DetailsView {
             }
         }
         header = header.child(cell(24., false));
+        header = self.with_edges(header, "pane-th", edges, p, cx);
 
         let rows = self.peer_list(&shown, 30., window, cx, |i, x, cx| {
             self.peer_line(i, x, &cols, p, cx, &cell, &line)
