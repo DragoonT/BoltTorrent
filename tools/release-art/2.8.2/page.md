@@ -9,10 +9,10 @@ another program. The speed menu, Statistics and the awards are new too, and the 
 <table>
 <tr>
 <td width="50%" valign="top">{{film rows | A plain row becomes one with a face. The day runs along its bar, each hour leaves a column, and at the end the bar reaches the sprout}}<br><b>The rows tell their day.</b> A picture of what is inside, how much you sent and who is connected now. The columns over the bar are the last 24 hours, and at its end stands what the torrent grows into next. A quiet one says when it was last taken.</td>
-<td width="50%" valign="top">{{film vpn | A WireGuard file is dropped on the window. The torrents go through the tunnel, everything else on the computer goes past it, and when the tunnel breaks the torrents wait}}<br><b>Your VPN, for torrents only.</b> <b>Settings → VPN</b> finds the VPN on your computer. Or drop a WireGuard or AmneziaWG file on the window: BoltTorrent connects it by itself, without a driver or administrator rights, and the rest of your computer stays outside. <a href="../VPN.md">How it works</a></td>
+<td width="50%" valign="top">{{film vpn | A WireGuard file is dropped on BoltTorrent and a tunnel opens for the torrents alone. When it breaks they wait, while the browser, mail, music and chat run on past it}}<br><b>Your VPN, for torrents only.</b> <b>Settings → VPN</b> finds the VPN on your computer. Or drop a WireGuard or AmneziaWG file on the window: BoltTorrent connects it by itself, without a driver or administrator rights, and the rest of your computer stays outside. <a href="../VPN.md">How it works</a></td>
 </tr>
 <tr>
-<td valign="top">{{film speed | The knob of the download limit is dragged down its scale. What the limit takes off the speed turns amber, and the graph follows once it is let go}}<br><b>Drag your speed.</b> The speed menu has a slider for download and one for upload. The speed you have now lies on the same scale, and what a limit would take off it turns amber while you drag. One press brings the old limit back.</td>
+<td valign="top">{{film speed | The speed slider is dragged from no limit to 2 MB/s. The 6.2 MB/s over it turn amber and fall off, and one press on “No limit” brings the speed back}}<br><b>Drag your speed.</b> The speed menu has a slider for download and one for upload. The speed you have now lies on the same scale, and what a limit would take off it turns amber while you drag. One press brings the old limit back.</td>
 <td valign="top">{{film awards | The pointer passes along a path of trophies and each plays something of its own, while the line of the path fills up to the next step}}<br><b>Trophies that play.</b> Point at any of the 65 and it does something of its own: a coin runs round its cup, a phoenix sneezes a ball of fire. The steps of one thing are one path now, and the nearest awards stand on top.</td>
 </tr>
 <tr>
@@ -48,7 +48,7 @@ In **Peers**, and the name in **Files**. The width is kept, and a double click o
 
 <div align="right">
 
-{{open server | A server with a VPN of its own. One file, no second container | Two containers, one for the VPN and one for BoltTorrent, become one. The file lies in its config folder, and every torrent goes through it.}}
+{{open server | A server with a VPN of its own. One file, no second container | Two containers become one: vpn.conf moves into BoltTorrent's config folder, and nothing leaves until the VPN answers.}}
 Put the WireGuard or AmneziaWG file into the `config` folder and set `BOLTTORRENT_VPN`. Every torrent goes through it from the first moment, and waits while it is down. [How to set it up](../SERVER.md)
 
 {{shut}}
