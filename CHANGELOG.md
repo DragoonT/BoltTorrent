@@ -68,6 +68,9 @@ items into the signed update file. -->
 ### Fixed
 
 - On some computers with Windows the program crashed unseen each time it was closed, after everything was saved. It closes cleanly now.
+- A router that refuses to forward the port with UPnP is asked again less and less often, at least once an hour, not every 30 seconds.
+  The log says it once and names the reason the router gives.
+
 ### The window
 
 - “Queue”, “Copy” and “More” in a torrent's menu open beside their line, and the menu stays where it is. Move the pointer there
