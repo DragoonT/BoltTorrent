@@ -16,7 +16,7 @@ const years = (s: string) => { const from = Date.parse(s), a = new Date(from).ge
       <div class="wish-ours"><i aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M5 12.8 9.8 17.4 19 7.6" /></svg></i><p><b translate="no">{unit(Math.round(w.long), 'hour')}</b> <span>and it was in version {w.v}.</span></p></div>
       <button type="button" class="wish-theirs" disabled>
         <span class="wish-bar"><i class="wish-days" aria-hidden="true"></i>{years(w.since).map(({ y, at }) => <i class:list={['wish-year', (at / most) * .8 < .11 && 'under']} aria-hidden="true" translate="no" data-at={at} style={`--at:${at}`}>{y}</i>)}<span class="wish-who" translate="no">qBittorrent</span><span class="wish-day" aria-hidden="true" data-live></span></span>
-        <span class="wish-end"><b translate="no">{unit(Math.floor((now - Date.parse(w.since)) / DAY / 365.2425), 'year')}</b> <span>and still open</span></span>
+        <span class="wish-end"><b translate="no">{unit(Math.floor((now - Date.parse(w.since)) / DAY / 365.2425), 'year')}</b> <span>and still open</span>{w.votes > 9 && <small><span>Votes:</span> <b translate="no">{w.votes}</b></small>}</span>
       </button>
     </li>
   ))}

@@ -12,7 +12,7 @@ await page.addStyleTag({ content: `
   .stage { position: absolute; left: 588px; top: 64px; width: 1010px; margin: 0 !important; padding: 0 !important; } .stage .win { border-radius: 16px !important; box-shadow: 0 20px 48px #13121559 !important; }` });
 await page.evaluate(() => {
   document.querySelector('.hero-say').prepend(document.querySelector('.head-logo svg').cloneNode(true));
-  document.querySelector('h1').innerHTML = 'A <span class="hl lit">new</span> torrent client for Windows, Mac\u00a0and\u00a0Linux';
+  document.querySelector('h1').innerHTML = 'A <span class="hl lit">free</span> torrent client for Windows, Mac\u00a0and\u00a0Linux';
 });
 await page.waitForTimeout(1200);
 await sharp(await page.screenshot()).resize(1200, 630, { kernel: 'lanczos3' }).png({ palette: true, quality: 95 }).toFile('public/og.png');

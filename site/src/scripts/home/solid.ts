@@ -1,13 +1,14 @@
-// The plug. The window hangs on a cable that is plugged into the tile with the tests, and whoever pulls it out plays one of them: the window is black at once, the plug goes back, and every percent is where it was. The wheel of names says
-// beforehand which test that is. Our pointer does it first; after that the plug is the visitor's. Places are counted in rem from the corner of the part, so a large screen and a phone fall equally fast.
-//  0 to 1.4 the names go round once, and each that passes is counted · .8 our pointer comes · 1.95 it pulls, and it is dark · 2.5 the plug is in, and a drop of lemon runs through the cable · 2.7 the window is back · 3.1 ok, and the count is whole
+// The plug. The window hangs on a cable that is plugged into a tile, and whoever pulls it out sees what a power cut does: the window is black at once, the plug goes back, and every percent is where it was. In the tile the last hour of a
+// download falls out of the bars of three programs, as much of each as it had not written down. Our pointer does it first; after that the plug is the visitor's. Places are counted in rem from the corner of the part, so a large screen and a
+// phone fall equally fast.
+//  .8 our pointer comes · 1.95 it pulls, and it is dark · 2.5 the plug is in, and a drop of lemon runs through the cable · 2.7 the window is back
 import { mb, pass } from '../../app/alive';
 import { speed, torrents, type Torrent } from '../../app/demo';
-import { lang, num, t } from '../../i18n/t';
+import { lang, t } from '../../i18n/t';
 import { $, $$, clamp, mover, narrow, onScreen, still, unit, wake } from '../util';
 import type { Scene } from './acts';
 import { along, Pointer, type Way } from './pointer';
-import { Hand, io, lerp, out, smooth, spring, thud } from './time';
+import { into, io, lerp, smooth, spring, thud, out } from './time';
 
 type P = [x: number, y: number];
 /** One step of the fall, the weight, what the air takes, and in how many pieces the cable is */
@@ -61,7 +62,7 @@ class Cable {
 
 const NS = 'http://www.w3.org/2000/svg';
 export function solid(card: HTMLElement, taken: () => void): Scene {
-  const win = $('.solid-win', card), tile = $('.solid-tile', card), plug = $('.solid-plug', card), boot = $('.solid-boot', card), what = $('.solid-what', card), count = $('[data-n]', card), whole = +count.textContent!.replace(/\D/g, '');
+  const win = $('.solid-win', card), tile = $('.solid-tile', card), plug = $('.solid-plug', card), boot = $('.solid-boot', card);
   const layer = (cls: string, parts: string[]) => { const svg = document.createElementNS(NS, 'svg'); svg.setAttribute('class', cls); svg.setAttribute('aria-hidden', 'true'); card.append(svg); return parts.map((c) => { const p = document.createElementNS(NS, 'path'); p.setAttribute('class', c); p.setAttribute('pathLength', '100'); svg.append(p); return p; }); };
   const cords = layer('solid-cable', ['solid-under', 'solid-line', 'solid-lump', 'solid-drop']), sparks = layer('solid-spark', Array<string>(8).fill('solid-shard'));
 
@@ -108,25 +109,18 @@ export function solid(card: HTMLElement, taken: () => void): Scene {
     was = old; if (!done && power && noted.length === 2 && clock - Math.max(onAt, began + lasts) > .3) { done = true; okAt = clock; }
   }
 
-  /* The wheel. It stands at one of the stops, and each name that goes by is run and counted once more */
-  const list = $$('.solid-list li', card), R = list.length, names = list.map((e) => $('span', e)), oks = list.map((e) => $('b', e)), stops = list.flatMap((e, i) => (e.classList.contains('solid-stop') ? [i] : [])), says = $$('p', what); let less = .7, roof = 9, fits: number[] = [], shown: number[] = [];
-  let stop = 0, from = stops[0], to = from, began = -99, lasts = 1, okAt = -99, done = true;
-  const roll = (n: number, time: number) => { stop = (stop + n) % stops.length; from = to; to += ((stops[stop] - to) % R + R) % R || R; began = clock; lasts = time; done = false; noted = []; };
-  const stood = () => clock > began + lasts;
-  function wheel() {
-    // it runs a little too far and falls back
-    const over = Math.min(.36, (to - from) * .03), at = stood() ? to : from + (to + over - from) * (1 - (1 - clamp((clock - began) / lasts / .9)) ** 3.1) - over * io(clock, began + lasts * .76, began + lasts), near = Math.round(at), here: number[] = [];
-    for (let i = near - roof - 1; i <= near + 5; i++) {
-      const j = ((i % R) + R) % R, d = i - at, big = smooth(1 - Math.abs(d)), own = i === to, ok = own ? done : d < -.35, y = d * 1.95 + clamp(d, -1, 1) * .7; here.push(j); if (!shown.includes(j)) list[j].style.visibility = 'visible';
-      list[j].style.transform = `translateY(${(y * k).toFixed(1)}px)`; names[j].style.transform = `scale(${lerp(Math.min(less, fits[j]), fits[j], big).toFixed(4)})`; names[j].style.opacity = lerp(d > 0 ? .4 : Math.max(.24, .52 - .022 * -d), 1, big).toFixed(3);
-      put(oks[j], own && !done ? '…' : 'ok'); oks[j].style.opacity = own ? (done || stood() ? '1' : '0') : ok ? '.62' : '0'; oks[j].style.transform = `scale(${(lerp(less, 1, big) * (own && done ? lerp(1.9, 1, spring(clock - okAt, 3.4, .5)) : 1)).toFixed(4)})`;
-    }
-    for (const j of shown) if (!here.includes(j)) list[j].style.visibility = 'hidden'; shown = here; return at;
+  /* The tile. A pull is noted when it begins, and it is over when the window is back */
+  let began = -99, lasts = 1, okAt = -99, done = true;
+  const roll = (time: number) => { began = clock; lasts = time; done = false; noted = []; };
+  /** The last hour in each program. When the power goes the part that was not written down falls out of its bar, and the bars stand like that: it is what the tile is about. The next pull begins with whole ones */
+  const bars = $$('.lost-bar i', card);
+  function hour() {
+    bars.forEach((e, i) => { const out = into(clock, cutAt + .04 + i * .05, cutAt + .3 + i * .05), gone = still.matches ? 1 : cutAt < 0 ? 0 : cutAt < began ? 1 - io(clock, began, began + .2) : out; e.style.setProperty('--gone', gone.toFixed(3)); });
   }
 
   /* The window lives a second in each second, as long as there is power. After a start the peers have to be called first */
-  const lines = $$('.solid-mini-list > div', card).map((e) => ({ name: $('span', e), bar: $('.a-meter i', e), n: $('b', e).firstChild as Text })), speeds = $$('.solid-mini-speeds .a-readout', card).map((e) => [$('b', e), $('span', e)]), [eta, many] = $$('.solid-mini-all span', card), cells = $$('dl > div', what).map((r) => $$('dd span', r));
-  let all: Torrent[] = [...torrents], n = 0, part = 1, noted: string[][] = [cells[0].map((e) => e.textContent!), cells[1].map((e) => e.textContent!)]; const down = () => all.filter((x) => x.state === 'down').sort((a, b) => b.down - a.down).slice(0, lines.length), now = () => down().map((x) => `${Math.floor(x.part * 100 + 1e-4)}%`);
+  const lines = $$('.solid-mini-list > div', card).map((e) => ({ name: $('span', e), bar: $('.a-meter i', e), n: $('b', e).firstChild as Text })), speeds = $$('.solid-mini-speeds .a-readout', card).map((e) => [$('b', e), $('span', e)]), [eta, many] = $$('.solid-mini-all span', card);
+  let all: Torrent[] = [...torrents], n = 0, part = 1, noted: string[][] = [[], []]; const down = () => all.filter((x) => x.state === 'down').sort((a, b) => b.down - a.down).slice(0, lines.length), now = () => down().map((x) => `${Math.floor(x.part * 100 + 1e-4)}%`);
   const put = (e: Element, s: string) => { if (e.textContent !== s) e.textContent = s; };
   if (lang === 'ru') void import('../../app/russian').then((r) => r.keep($('.app', card)));
   function tell() {
@@ -136,23 +130,19 @@ export function solid(card: HTMLElement, taken: () => void): Scene {
   const second = () => { if (!power) return; n++; all = all.map((x) => pass(x, n)); if (down().length < lines.length) all = all.map((x) => (x.state === 'queued' ? { ...x, state: 'down', down: 2200, peers: 12, left: '18 min' } : x)); tell(); };
 
   /* Everything where it is at this moment */
-  const digits = new Hand(); let told = -99;
+  let told = -99;
   function paint() {
     const x = (v: number) => (v * k).toFixed(2), back = clock - backAt, gone = thud(clock, cutAt, 0, 2.2), hit = thud(clock, backAt, 0, 5) - gone, squash = back < 0 ? 0 : Math.exp(-13 * back) * Math.cos(30 * back); plug.style.transform = `translate(${x(front[0] - S[0])}px, ${x(front[1] - S[1])}px) rotate(${turn.toFixed(4)}rad) scale(${(1 - .07 * small - .1 * squash).toFixed(4)}, ${(1 - .07 * small + .05 * squash).toFixed(4)})`; tile.style.transform = Math.abs(hit) > .02 ? `translate(${(hit * D[0]).toFixed(2)}px, ${(hit * D[1]).toFixed(2)}px)` : '';
     const d = cable.path(k), q = back / RUN, run = q > 0 && q < 1.12; cords.forEach((p, i) => { if (i < 2) p.setAttribute('d', d); else { p.setAttribute('d', run ? d : ''); p.style.strokeDashoffset = String(109 * q - 100); } }); win.style.setProperty('--lit', String(cutAt > backAt ? 0 : clamp((back - RUN) / LIT)));
     // the sparks fly from the two corners where the plug strikes the edge
     sparks.forEach((p, i) => { const f = back / .36; if (f <= 0 || f >= 1) return p.setAttribute('d', ''); const up = i < 4 ? -1 : 1, a = base + up * (.62 + (i % 4) * .64), r = lerp(.4, 2.2 + 1.9 * ((i * .618) % 1), out(f, 0, .9)), l = 2.6 * (1 - f * f) + .1, w = .55 * (1 - f) + .02, c = Math.cos(a), s = Math.sin(a), ox = S[0] - D[1] * up * HALF, oy = S[1] + D[0] * up * HALF, at = (r: number, o: number) => `${x(ox + c * r - s * o)} ${x(oy + s * r + c * o)}`; p.setAttribute('d', `M${at(r, -w)}L${at(r + l, 0)}L${at(r, w)}z`); });
-    const at = wheel(); if (done && mine && told !== okAt) { told = okAt; said.textContent = t('The window went black and came back. The downloads stand where they were: {list}.', { list: noted[1].join(', ') }); }
-    if (done) digits.odo(count, [num(whole - 1), [okAt, num(whole)]], clock); else digits.text(count, num(whole - Math.max(1, Math.ceil(to - at - .35))));
-    // the words below the name are laid on over the names that are still to come
-    const open = out(clock, began + lasts * .8, began + lasts * .8 + .3) + (1 - io(clock, began, began + .12)); what.style.clipPath = open < 1 ? `inset(0 0 ${((1 - open) * 100).toFixed(1)}% 0)` : ''; if (clock > began + .12) says.forEach((p, i) => { p.hidden = i !== stop; });
-    cells.forEach((r, i) => r.forEach((e, j) => { const v = noted[i]?.[j], o = out(clock, (i ? onAt + .1 : cutAt) + j * .05, (i ? onAt + .1 : cutAt) + j * .05 + .26); if (v) put(e, v); e.style.transform = `translateY(${v ? ((1 - o) * 110).toFixed(1) : 110}%)`; }));
+    hour(); if (done && mine && told !== okAt) { told = okAt; said.textContent = t('The window went black and came back. The downloads stand where they were: {list}.', { list: noted[1].join(', ') }); }
     const p = power ? Math.round(out(clock, onAt + .12, onAt + 1.4) * 12) / 12 : 0; if (power && p !== part) { part = p; tell(); }
   }
 
   /* From here on the script has it */
   const said = $('[data-solid-said]'), pointer = new Pointer(card); let auto = false, mine = false, ready = false, seen = false, rest = 0, size = '', laid = () => {}; const lies = new Promise<void>((r) => { laid = r; });
-  const lay = () => { card.classList.add('solid-drawn'); size = `${card.offsetWidth} ${card.offsetHeight} ${unit()}`; measure(); front = was = S; turn = base; less = narrow.matches ? .82 : .7; const box = list[0].parentElement!, high = box.clientHeight / k - parseFloat(getComputedStyle(card).getPropertyValue('--axis')) - .7; roof = Math.floor(high / 1.95 - .5); box.style.clipPath = `inset(${(high - (roof + .5) * 1.95).toFixed(2)}rem 0 0)`; const room = list[0].clientWidth - 2.6 * parseFloat(getComputedStyle(names[0]).fontSize), low = less * .85; fits = names.map((e) => { e.style.maxWidth = ''; const f = Math.min(1, room / e.offsetWidth); if (f < low) e.style.maxWidth = `${room / low}px`; return Math.max(f, low); }); ready = true; paint(); laid(); };
+  const lay = () => { card.classList.add('solid-drawn'); size = `${card.offsetWidth} ${card.offsetHeight} ${unit()}`; measure(); front = was = S; turn = base; ready = true; paint(); laid(); };
   const fit = () => { if (where === 'in' && power && size !== `${card.offsetWidth} ${card.offsetHeight} ${unit()}`) lay(); };
   const near = onScreen(card, (on) => { if (on) { near.disconnect(); void document.fonts.ready.then(() => { lay(); new ResizeObserver(fit).observe(card); }); } }, '90% 0px');
   let timer = 0; onScreen(card, (on) => { seen = on; clearInterval(timer); if (on && !still.matches) timer = window.setInterval(second, 1000); });
@@ -162,9 +152,9 @@ export function solid(card: HTMLElement, taken: () => void): Scene {
 
   /* The visitor's own hand */
   const place = (e: PointerEvent): P => { const r = card.getBoundingClientRect(); return [(e.clientX - r.left) / k, (e.clientY - r.top) / k]; };
-  const own = () => { if (!mine) { mine = true; loosen = 0; taken(); } if (done) roll(1, .85); };
+  const own = () => { if (!mine) { mine = true; loosen = 0; taken(); } if (done) roll(.85); };
   /** Without motion: the plug is out, it is dark, and a moment later all is as it was */
-  const plain = () => { if (!power) return; roll(1, .1); clock += 9; cut(); front = [S[0] - D[0] * 5, S[1] - D[1] * 5 + 1.5]; turn = base - .2; cable.lay([front[0] - Math.cos(turn) * LONG, front[1] - Math.sin(turn) * LONG]); for (let i = 0; i < 600; i++) cable.step({ front, turn }); clock += 9; paint(); setTimeout(() => { front = S; turn = base; stuck = true; cable.take(calm); backAt = clock; for (let i = 0; i < 2; i++) { clock += 9; step(); } clock += 9; paint(); }, 900); };
+  const plain = () => { if (!power) return; roll(.1); clock += 9; cut(); front = [S[0] - D[0] * 5, S[1] - D[1] * 5 + 1.5]; turn = base - .2; cable.lay([front[0] - Math.cos(turn) * LONG, front[1] - Math.sin(turn) * LONG]); for (let i = 0; i < 600; i++) cable.step({ front, turn }); clock += 9; paint(); setTimeout(() => { front = S; turn = base; stuck = true; cable.take(calm); backAt = clock; for (let i = 0; i < 2; i++) { clock += 9; step(); } clock += 9; paint(); }, 900); };
   plug.addEventListener('pointermove', (e) => { if (hand && mine) hand = place(e); else if (e.pointerType === 'mouse' && (e.movementX || e.movementY) && !still.matches) { loosen = .42; if (!auto) wake(); } });
   plug.addEventListener('pointerleave', () => { loosen = 0; if (!auto) wake(); });
   plug.addEventListener('pointerdown', (e) => { if (e.button || still.matches) return; own(); plug.setPointerCapture(e.pointerId); grab(place(e)); wake(); });
@@ -174,15 +164,15 @@ export function solid(card: HTMLElement, taken: () => void): Scene {
 
   /* Ours comes first */
   const scene: Scene = ({ far, times }) => {
-    const opening = !times, T0 = opening ? 1.95 : 1.75, T1 = T0 + .19, long = T1 + 5.4, c0 = clock, was0 = stop, to0 = to, large = clamp(card.clientWidth / 1000 * 1.75, 1.3, 2.4), [x, y]: P = [(S[0] - 2.6) * k, (S[1] + .9) * k];
+    const opening = !times, T0 = opening ? 1.95 : 1.75, T1 = T0 + .19, long = T1 + 3.4, c0 = clock, large = clamp(card.clientWidth / 1000 * 1.75, 1.3, 2.4), [x, y]: P = [(S[0] - 2.6) * k, (S[1] + .9) * k];
     const way: Way = [[T0 - 1.2, ...far(.5, 1.12)], [T0 - .1, x, y, 1, .14], [T0 + .27, x - 10 * k, y + 2.4 * k, .3, .12], [T1 + .95, ...far(.28, 1.16), .75, .1]]; let t = -1, lost = 0, met = false;
-    // our pointer waits for the plug to be on the screen, and all that time the wheel stands with the whole count
+    // our pointer waits for the plug to be on the screen,
     const there = () => { const r = plug.getBoundingClientRect(); return r.top > 60 && r.bottom < innerHeight - 6; };
-    const begin = () => { clock = c0; stop = was0; to = to0; where = 'in'; hand = undefined; stuck = power = done = true; win.classList.remove('solid-dark'); cutAt = backAt = onAt = okAt = began = c0 - 99; loose = looseV = loosen = small = smallV = spin = 0; front = was = S; turn = base; cable.take(calm); t = 0; };
-    return { get long() { return long + lost; }, get until() { return met ? T1 + 1.2 + lost : 0; }, end() { auto = false; pointer.hide(); if (hand) drop(.16); if (!mine && !done && cutAt < began) { noted = [now(), now()]; done = true; okAt = Math.max(clock, began + lasts); } wake(); }, draw(time) {
-      auto = true; if (t < 0 || time - lost < t - STEP) { lost = 0; begin(); if (opening) roll(0, 1.4); } // the count begins low before anybody sees it, or it would jump
+    const begin = () => { clock = c0; where = 'in'; hand = undefined; stuck = power = done = true; win.classList.remove('solid-dark'); cutAt = backAt = onAt = okAt = began = c0 - 99; loose = looseV = loosen = small = smallV = spin = 0; front = was = S; turn = base; cable.take(calm); t = 0; };
+    return { get long() { return long + lost; }, get until() { return met ? T1 + 1.6 + lost : 0; }, end() { auto = false; pointer.hide(); if (hand) drop(.16); if (!mine && !done && cutAt < began) { noted = [now(), now()]; done = true; okAt = Math.max(clock, began + lasts); } wake(); }, draw(time) {
+      auto = true; if (t < 0 || time - lost < t - STEP) { lost = 0; begin(); }
       const over = time - lost - (T0 - 1.25); if (!met && over > 0) { if (there()) met = true; else { lost += over; for (let q = over; q > 0; q -= STEP) step(); } } const at = time - lost;
-      while (t < at) { if (!t && !opening) roll(1, 1.25); t += STEP; if (!narrow.matches) { if (!hand && t >= T0 && t < T0 + STEP) grab([x / k, y / k]); if (hand) { if (t >= T1) drop(.09); else { const p = along(way, t); hand = [p[0] / k, p[1] / k]; } } } else if (t >= T0 && t < T0 + STEP) kick(); if (opening) loosen = t > T1 + 3 && t < T1 + 3.16 ? 1.1 : 0; step(); }
+      while (t < at) { if (!t) roll(1.4); t += STEP; if (!narrow.matches) { if (!hand && t >= T0 && t < T0 + STEP) grab([x / k, y / k]); if (hand) { if (t >= T1) drop(.09); else { const p = along(way, t); hand = [p[0] / k, p[1] / k]; } } } else if (t >= T0 && t < T0 + STEP) kick(); if (opening) loosen = t > T1 + 3 && t < T1 + 3.16 ? 1.1 : 0; step(); }
       paint(); if (at >= long - STEP) auto = false; const press = io(at, T0 - .09, T0) * (1 - spring(at - T1, 3.2, .45)); if (!narrow.matches) pointer.draw(at, way, { s: large * (1 - .26 * clamp(press, -.2, 1)), to: way[way.length - 1][0] });
     } };
   };

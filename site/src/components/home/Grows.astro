@@ -1,6 +1,5 @@
 ---
-// A torrent grows with every copy it gives away, from a sprout to a taiga, and the awards live in its wood (scripts/home/scenes/grows.ts)
-import { awards, SECRET } from '../../data/awards';
+// A torrent grows with every copy it gives away, from a sprout to a taiga (scripts/home/scenes/grows.ts)
 
 /** The steps of a torrent (crates/bolttorrent_desktop/src/miles.rs) with the program's own signs: the name, how many copies open it, and its sign, solid as it is once the step is reached */
 const steps: [name: string, copies: number, sign: string][] = [
@@ -10,25 +9,17 @@ const steps: [name: string, copies: number, sign: string][] = [
   ['Forest', 1000, '<path fill="currentColor" d="M8.6 2.8L13.2 9.6H11.6L15 16.2H2.2L5.6 9.6H4ZM17.4 8.8L22 16.2H18.4L16 11.4Z"/><path fill="none" stroke-width="2.4" d="M8.6 21.2V16.2M18.6 21.2V16.2"/>'],
   ['Taiga', 10000, '<path fill="currentColor" d="M12 2.8L17 16.4H7ZM5.4 8.6L2 16.4H7L8.2 13.2ZM18.6 8.6L22 16.4H17L15.8 13.2Z"/><path fill="none" stroke-width="2.4" d="M12 21.2V16.4M5 20V16.4M19 20V16.4"/>'],
 ];
-/** The awards that live in the wood: left, top and size in the units of the picture (scenes/wood.ts), and on which side of it its name stands */
-const living: [id: string, x: number, y: number, s: number, side: 'top' | 'left' | 'right'][] = [['copies_1000', 652, 330, 92, 'right'], ['night_owl', 786, 214, 140, 'top'], ['down_10t', 326, 384, 168, 'right']];
-const behind: typeof living = [['up_100g', 646, 26, 150, 'right']];
-const of = (id: string) => awards.find((a) => a.id === id)!;
 ---
 <li class="card card-wide gw" id="do-grows" data-come="now">
   <div class="card-say">
     <h3><a href="/awards/#grow">What you give away grows</a></h3>
     <p>Every full copy you give away is a tree here. One copy is a Sprout, ten thousand are a Taiga.</p>
-    <p>And there are {awards.length + SECRET} awards for what you really did, {SECRET} of them secret.</p>
-    <p class="gw-more"><a class="more" href="/awards/">All the awards</a> <a class="more" href="/features/#seeing">Statistics by hour, day and month</a></p>
+    <p class="gw-more"><a class="more" href="/features/#seeing">Statistics by hour, day and month</a></p>
   </div>
   <div class="gw-land" data-live>
-    {behind.map(([id, x, y, s, side]) => <a class:list={['gw-one', `gw-${side}`]} href={`/awards/#${id}`} data-id={id} style={`--x:${x};--y:${y};--s:${s}`}><span class="gw-film"><img src={`/trophies/${id}.webp`} alt="" width="320" height="320" loading="lazy" decoding="async" /></span><span class="gw-says"><b>{of(id).name}</b> <small>{of(id).how}</small></span></a>)}
     <canvas class="gw-far" aria-hidden="true"></canvas>
     <canvas class="gw-back" aria-hidden="true"></canvas>
-    <a class="gw-one gw-right gw-hides" href="/awards/" data-id="hidden" style="--x:432;--y:334;--s:104"><span class="gw-film"><img src="/trophies/hidden.webp" alt="" width="320" height="320" loading="lazy" decoding="async" /></span><span class="gw-says"><b>Secret</b> <small>There are {SECRET} of these. No hints here.</small></span></a>
     <canvas class="gw-front" aria-hidden="true"></canvas>
-    {living.map(([id, x, y, s, side]) => <a class:list={['gw-one', `gw-${side}`]} href={`/awards/#${id}`} data-id={id} style={`--x:${x};--y:${y};--s:${s}`}><span class="gw-film"><img src={`/trophies/${id}.webp`} alt="" width="320" height="320" loading="lazy" decoding="async" /></span><span class="gw-says"><b>{of(id).name}</b> <small>{of(id).how}</small></span></a>)}
   </div>
   <div class="gw-now">
     <p data-live><b data-name>Forest</b> <span data-copies>1,000 copies</span></p>

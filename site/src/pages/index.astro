@@ -1,32 +1,31 @@
 ---
-// The first page tells one story, and its thread is time: a program of a few days among those of twenty years. How light it is, how fast it goes on, what it does not lose, what it does for you, and that it is yours. Then where to get it.
+// The first page tells one story: this torrent client does what the others put off. Wishes that are years old there, what qBittorrent and Transmission leave to you, the three side by side, what a power cut takes from each, the way over, and
+// that it is yours to change. Then where to get it.
 import Sheet from '../layouts/Sheet.astro';
 import Window from '../app/Window.astro';
 import Files from '../components/Files.astro';
 import Hero from '../components/home/Hero.astro';
-import Room from '../components/home/Room.astro';
-import Said from '../components/home/Said.astro';
-import Pace from '../components/home/Pace.astro';
 import Wishes from '../components/home/Wishes.astro';
 import Solid from '../components/home/Solid.astro';
 import Why from '../components/home/Why.astro';
+import Disk from '../components/home/Disk.astro';
 import Episodes from '../components/home/Episodes.astro';
-import Mend from '../components/home/Mend.astro';
+import Undo from '../components/home/Undo.astro';
+import Versus from '../components/home/Versus.astro';
+import Vs from '../components/home/Vs.astro';
 import Grows from '../components/home/Grows.astro';
 import Yours from '../components/home/Yours.astro';
 import { ic } from '../app/kit';
 import { site } from '../data/site';
 import { faq } from '../data/faq';
-import { alive, asked, film, moving, watch } from '../data/home';
+import { asked, cards, film, moving } from '../data/home';
 import '../styles/home.css';
 import '../styles/home-motion.css';
 import '../styles/home/hero.css';
-import '../styles/home/room.css';
-import '../styles/home/said.css';
-import '../styles/home/pace.css';
 import '../styles/home/wishes.css';
 import '../styles/home/solid.css';
 import '../styles/home/help.css';
+import '../styles/home/cards.css';
 import '../styles/home/grows.css';
 import '../styles/home/moving.css';
 import '../styles/home/yours.css';
@@ -40,39 +39,23 @@ const answers = asked.map((id) => faq.flatMap((c) => c.list).find((q) => q.id ==
   </script>
   <Hero />
 
-  <section class="light" id="light" aria-labelledby="h-light">
-    <div class="cols"><h2 class="ink" id="h-light" data-come>It hardly uses any memory</h2></div>
-    <Room />
-    <Said />
-  </section>
-
-  <section class="fresh" id="fresh" aria-labelledby="h-fresh">
-    <div class="cols">
-      <h2 class="ink" id="h-fresh" data-come>{alive.count} versions in {alive.days} days</h2>
-      <p class="ink lead" data-come>{alive.people} people have written what they miss. The next version usually has it, and it comes by itself.</p>
-    </div>
-    <Pace />
-  </section>
-
   <section class="since" id="since" aria-labelledby="h-old">
     <div class="cols">
-      <h2 class="ink" id="h-old" data-come><span class="hline">Some wishes are old.</span> <span class="hline">Here they took a day.</span></h2>
-      <p class="ink lead" data-come>qBittorrent is a good program, and with so many users it has to be careful. A young one can still run.</p>
+      <h2 class="ink" id="h-old" data-come><span class="hline">There they wait for years.</span> <span class="hline">Here it took a day.</span></h2>
+      <p class="ink lead" data-come>Five wishes that people wrote down for qBittorrent, and for us. All of them are still open there.</p>
     </div>
     <Wishes />
     <p class="wishes-note">One scale for both. Press a dark line to look closer.</p>
   </section>
 
-  <Solid />
-
   <section class="does" id="does" aria-labelledby="h-does">
     <div class="cols">
-      <h2 class="ink" id="h-does" data-come>It does more than download</h2>
-      <p class="ink lead" data-come>Links, files, a queue and seeding work as in any torrent client. This is what comes on top.</p>
+      <h2 class="ink" id="h-does" data-come>What qBittorrent and Transmission leave to you</h2>
+      <p class="ink lead" data-come>Links, files, a queue and seeding work as you know them. Here is what you had to do by hand until now.</p>
     </div>
     <ul class="cards">
       <li class="card card-wide ink-card" id="do-watch" data-come="now">
-        <div class="card-say"><h3><a href={watch.href}>{watch.t}</a></h3><p>{watch.d}</p><p class="card-more"><a class="more" href={watch.more.href}>{watch.more.t}</a></p></div>
+        <div class="card-say"><h3><a href={cards.watch.href}>{cards.watch.t}</a></h3><p>{cards.watch.d}</p><Vs of={cards.watch} /></div>
         <div class="play" id="play" data-live>
           <div class="play-film"><canvas aria-hidden="true"></canvas><button type="button" aria-label="Play" set:html={ic('play', 20, true) + ic('pause', 20, true)} /></div>
           <div class="play-line">
@@ -90,12 +73,17 @@ const answers = asked.map((id) => faq.flatMap((c) => c.list).find((q) => q.id ==
         </div>
       </li>
       <Why />
+      <Disk />
       <Episodes />
-      <Mend />
+      <Undo />
       <Grows />
     </ul>
     <p class="and ink" data-come>And there is more: <a href="/features/#finding">search without a browser</a>, <a href="/features/#server">a server without a window</a>, <a href="/keyboard/">a key for everything</a>, <a href="/vpn/">seeding through a VPN</a>. <a href="/features/">Everything it does</a></p>
   </section>
+
+  <Versus />
+
+  <Solid />
 
   <section class="moving" id="moving" aria-labelledby="h-moving">
     <div class="stage">
@@ -155,24 +143,22 @@ const answers = asked.map((id) => faq.flatMap((c) => c.list).find((q) => q.id ==
 <script>
   import { asPicture, looks } from '../scripts/home/looks';
   import { play } from '../scripts/home/play';
-  import { pace } from '../scripts/home/pace';
-  import { room } from '../scripts/home/room';
-  import { said } from '../scripts/home/said';
   import { wishes } from '../scripts/home/wishes';
   import { buttons, reveal } from '../scripts/home/reveal';
   import { acts, type Scene } from '../scripts/home/acts';
   import { hero } from '../scripts/home/hero';
   import { arrive } from '../scripts/home/scenes/arrive';
+  import { disk } from '../scripts/home/scenes/disk';
   import { episodes } from '../scripts/home/scenes/episodes';
   import { grows } from '../scripts/home/scenes/grows';
-  import { mend } from '../scripts/home/scenes/mend';
+  import { undo } from '../scripts/home/scenes/undo';
   import { why } from '../scripts/home/scenes/why';
   import { solid } from '../scripts/home/solid';
   import { yours } from '../scripts/home/yours';
   import { $ } from '../scripts/util';
   reveal(); buttons(); void hero($('.hero')); asPicture($('.hero'));
   // each part with its scene; a part that the visitor has taken into their own hands says so and is left alone
-  const both = $('.both'), parts: [string, (e: HTMLElement, taken: () => void) => Scene][] = [['#room', room], ['.said-line', said], ['#pace', pace], ['#wishes', wishes], ['#unplug', solid], ['#do-watch', (e, taken) => play($('#play', e), taken)], ['#do-why', why], ['#do-episodes', episodes], ['#do-mend', mend], ['#do-grows', grows], ['#yours', yours]];
+  const both = $('.both'), parts: [string, (e: HTMLElement, taken: () => void) => Scene][] = [['#wishes', wishes], ['#unplug', solid], ['#do-watch', (e, taken) => play($('#play', e), taken)], ['#do-why', why], ['#do-disk', disk], ['#do-episodes', episodes], ['#do-undo', undo], ['#do-grows', grows], ['#yours', yours]];
   const leave = acts([...parts.map(([id, scene]): [HTMLElement, Scene] => { const e = $(id); return [e, scene(e, () => leave(e))]; }), [both, arrive]]);
   looks($('#moving'), () => leave(both));
 </script>
