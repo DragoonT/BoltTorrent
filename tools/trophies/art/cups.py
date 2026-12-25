@@ -1,9 +1,15 @@
 """The first of the ratio cups, X2: the little sister of the four in goblets.py, made of the same `Goblet`."""
 from space import *  # noqa: F403
 from art import trophy
-from art.goblets import Goblet
+from art.goblets import Goblet, beats
 
 HOP, JOIN = 44, 90      # the twin steps out from behind the cup; the two are one again
+
+
+def on_edge(a, w):
+    """Where a thing that stands on a foot of half-width w goes when it is tipped by a degrees: it stands on that edge."""
+    side = 1 if a > 0 else -1
+    return side * w * (1 - cos(a)), -w * abs(sin(a))
 
 
 class Twin(Goblet):
@@ -12,6 +18,13 @@ class Twin(Goblet):
     def __init__(self, t, side, mat, base, accent, prof, stem):
         self.t, self.mat, self.accent, self.prof, self.stem, self.first = t, mat, accent, prof, stem, len(t.layers)
         yaw = add(come(t, (0, -300, "go"), (HOP, 0), (HOP + 18, 16 * side), (JOIN - 18, 16 * side), (JOIN + 2, 0), (END, 0)), t.live(sway(15)))
+        # The two-step: onto one edge, onto the other, and a hop, the handles thrown up like arms.
+        rock = act(t, (0, 0), (7, 0, "out"), (21, -9.5, "in"), (32, 0, "soft"), (47, 11.5, "in"), (58, 0), (END, 0))
+        step_ = act(t, (0, 0), (7, 0), (22, 31), (32, 2), (46, -34), (58, -26), (68, 0), (END, 0))       # the foot goes the other way
+        jump, bend = leap(21, 57, 27, 0.12, 0.04, 0.10, 12, 0.02)
+        if t.plays:
+            yaw = add(yaw, act(t, (0, 0), (8, 1), (22, 17), (47, -20), (66, 0), (END, 0)))
+        self.flap = act(t, (0, 0), (9, -0.08), (22, 0.06), (32, -0.12, "out"), (45, 0.12), (58, -0.12), (67, -0.26, "out"), (81, 0.24), (92, 0.18, "in"), (99, -0.26), (109, 0.12), (121, -0.04), (132, 0), (END, 0))
         pitch = come(t, (0, 34), (10, 34), (32, 9), (44, PITCH), (END, PITCH)) if side < 0 else (lambda f: PITCH)
         small = 0.57
         size = come(t, (0, 0.0, "out"), (20, 0.54), (32, small), (JOIN - 13, small), (JOIN + 12, 1.025), (JOIN + 24, 0.992), (JOIN + 32, 1), (END, 1))
@@ -26,16 +39,21 @@ class Twin(Goblet):
                     (JOIN - 20, 0.06), (JOIN - 13, -0.06), (JOIN + 5, -0.025, "out"), (JOIN + 11, 0.075), (JOIN + 24, -0.026), (JOIN + 36, 0.01), (JOIN + 48, 0), (END, 0))
         busy = [*range(0, 33, 4), 38, HOP, *range(HOP + 4, HOP + 19, 5), HOP + 23, JOIN - 18, JOIN - 13, JOIN - 8, JOIN - 3, JOIN + 2]
         if not t.enters:
-            self.step = swing()
+            self.step = beats(yaw, 132, 4, 2) if t.plays else swing()
         elif side < 0:
             self.step = Glide([*busy, 104, 118, 134, 150, 165], yaw, JOIN + 2)
         else:
             self.step = Glide([f for f in busy if HOP <= f <= JOIN], yaw, JOIN + 2)
         self.s = Turned(yaw, pitch, step=self.step)
-        self.shadow = shadow_of(t, 484, 128, height=lambda f: up(f) - 150 * (1 - size(f)))
+        self.shadow = shadow_of(t, 484, 128, height=lambda f: up(f) - 150 * (1 - size(f)) + (jump(f) if t.plays else 0))
         if t.enters:
             self.shadow.tr["d"] = B(lambda f: (side * 112 * apart(f), 0), 3)
-        self.root = pose(t, "body", None, (CX, 476), d=lambda f: (side * 112 * apart(f), up(f)), k=size, squash=land)
+        if t.plays:
+            self.root = pose(t, "body", None, (CX, 476), d=lambda f: (step_(f) + on_edge(rock(f), 82)[0], on_edge(rock(f), 82)[1] + jump(f)), r=rock,
+                             squash=lambda f: bend(f) + 0.045 * during(f, 0, 24, 12) + ring(f, 32, 0.07, 16, 0.16) + ring(f, 58, 0.06, 16, 0.16) * (f < 66))
+            self.shadow.tr["d"] = B(lambda f: (step_(f), 0), 3)
+        else:
+            self.root = pose(t, "body", None, (CX, 476), d=lambda f: (side * 112 * apart(f), up(f)), k=size, squash=land)
         self._stand(base)
 
     def only(self, a, b):
@@ -56,15 +74,16 @@ class Twin(Goblet):
                 (lin(*diag(box_, 62), (0, m.hi, 1), (0.45, m.hi, 0.7), (1, m.hi, 0.1)), 100, 2.4))
 
 
-@trophy("ratio_2", fit=(1.05, (256, 498)), acts=True)
+@trophy("ratio_2", fit=(1.05, (256, 498)), acts=True, plays=True)
 def ratio_2(t):
-    """Twice over: a small cup lands, its double steps out from behind it, and the two leap together into one twice the size."""
+    """Twice over: a small cup lands, its double steps out from behind it, and the two leap together into one twice the size.
+    Touched, it dances a two-step: onto its left edge, onto its right one, and a hop with its handles thrown up."""
     if t.enters:
         burst(t, None, (CX, 230), 2, JOIN + 5, stars(19, GOLD), power=236, up=0.92, spread_=400, dur=50, fall=0.42, seed=4, stagger=0.3)
 
     def one(side):
         c = Twin(t, side, BRONZE, "#4a3560", "#17bdc3", [(120, 98, 0), (116, 186), (94, 258), (24, 312, 0)], [(20, 300, 0), (31, 322), (17, 344), (60, 388, 0)])
-        c.back([(112, 126), (154, 96), (186, 132), (166, 190), (134, 236), (98, 252)], 17)
+        c.back([(112, 126), (154, 96), (186, 132), (166, 190), (134, 236), (98, 252)], 17, c.flap if t.plays else None)
         s, r = c.s, radius(c.prof)
 
         def belt(g, sh):
@@ -72,7 +91,7 @@ def ratio_2(t):
             for y in (138, 154):
                 g.stroke(s.half(r(y) + 1, y - r(y) * sin(PITCH), True, 0, 180), BRONZE.dark, 8)
                 g.stroke(s.half(r(y) + 1, y - r(y) * sin(PITCH) - 1, True, 6, 174), BRONZE.hi, 3)
-        c.bowl(belt, glints=() if t.enters else ((20, 86),))
+        c.bowl(belt, glints=() if t.enters or t.plays else ((20, 86),))
         c.sign("X2", 76, 222, 76, 48)
         c.rim("#5a240a")
         return c, c.front()
@@ -81,6 +100,10 @@ def ratio_2(t):
     c, front = one(-1)
     if t.enters:
         spark(t, CX - 100, 116, JOIN + 18, 36, parent=front, dur=40)
+    elif t.plays:
+        for q in (-1, 1):
+            dust(t, None, CX + q * 70, 486, 96, 0.62, side=q, dur=26)
+        spark(t, 152, 112, 104, 40, parent=front, dur=40)
     else:
         spark(t, 152, 112, 70, 34, parent=front, dur=40)
         spark(t, 336, 268, 124, 30, parent=front, dur=40)
