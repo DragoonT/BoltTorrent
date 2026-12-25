@@ -267,10 +267,19 @@ impl HeroView {
             self.menu_back = window.focused(cx);
         }
         window.focus(&fh, cx);
+        self.menu_room = crate::chrome::room(window);
         self.menu_gone = None;
         self.span_open = false;
         self.menu = Some((menu, at, sub));
         cx.notify();
+    }
+
+    /// The window has another size: an open menu goes, as Windows' own do, and does not stay
+    /// where its tile was.
+    pub fn window_resized(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.menu.is_some() && self.menu_room != crate::chrome::room(window) {
+            self.close_menu(window, cx);
+        }
     }
 
     /// The tile's menu, over everything, while it is open and on its way out.

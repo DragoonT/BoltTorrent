@@ -1,28 +1,66 @@
-//! The bubble beside a stretch picked on the chart: what moved in it and who moved the most.
+//! The bubble over a stretch picked on the chart: what moved in it and who moved the most.
 
 use super::*;
 use crate::theme::Words as _;
 
-/// Where a bubble `w` wide begins beside the band `a`–`b`: after it, else before it, and always
-/// inside `room`, the window's edges.
-pub(super) fn bubble_x((a, b): (f32, f32), w: f32, room: (f32, f32)) -> f32 {
-    let (after, before) = (b + 10., a - 10. - w);
-    let x = if after + w > room.1 && before >= room.0 {
-        before
-    } else {
-        after
-    };
-    x.min(room.1 - w).max(room.0)
+/// The bubble's tail: how far it reaches down to the stretch, half its width, and how near it comes
+/// to the bubble's round corner.
+const TAIL: f32 = 6.;
+const TAIL_HALF: f32 = 6.;
+const TAIL_EDGE: f32 = 16.;
+
+/// Where a bubble `w` wide over the band `a`–`b` begins, and where its tail stands in it: its middle
+/// over the band's; moved aside to stay over its own `tile`, or, wider than that, inside `room`, the
+/// window's edges. The tail goes on pointing at the band.
+pub(super) fn bubble_x((a, b): (f32, f32), w: f32, tile: (f32, f32), room: (f32, f32)) -> (f32, f32) {
+    let middle = (a + b) / 2.;
+    let within = if w <= tile.1 - tile.0 { tile } else { room };
+    let x = (middle - w / 2.).min(within.1 - w).max(within.0);
+    (x, (middle - x).min(w - TAIL_EDGE).max(TAIL_EDGE))
+}
+
+/// The tail under the bubble's lower edge, `at` from its left.
+fn tail(at: f32, p: &Palette) -> impl IntoElement {
+    let (fill, line) = (p.surface, p.line_2);
+    canvas(|_, _, _| (), move |b, (), window, _| {
+        let (x, y) = (b.center().x, b.top());
+        let points = [
+            gpui_kit::point(x - px(TAIL_HALF), y),
+            gpui_kit::point(x, y + px(TAIL)),
+            gpui_kit::point(x + px(TAIL_HALF), y),
+        ];
+        // The ground covers the bubble's own hairline over it.
+        let mut ground = gpui_kit::PathBuilder::fill();
+        ground.move_to(points[0] - gpui_kit::point(px(0.), px(1.)));
+        points.iter().for_each(|&at| ground.line_to(at));
+        ground.line_to(points[2] - gpui_kit::point(px(0.), px(1.)));
+        ground.close();
+        if let Ok(path) = ground.build() {
+            window.paint_path(path, fill);
+        }
+        let mut edge = gpui_kit::PathBuilder::stroke(px(1.));
+        edge.move_to(points[0]);
+        points[1..].iter().for_each(|&at| edge.line_to(at));
+        if let Ok(path) = edge.build() {
+            window.paint_path(path, line);
+        }
+    })
+    .absolute()
+    .bottom(px(-TAIL - 1.))
+    // Inside the bubble's own hairline.
+    .left(px(at - 1. - TAIL_HALF))
+    .w(px(2. * TAIL_HALF))
+    .h(px(TAIL + 1.))
 }
 
 /// `.bubble`: what moved in the brushed stretch and who moved the most; `shown` 0..1 as it
-/// rises in.
+/// rises in. And where its left edge is.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn bubble(
     brush: Brush,
     span: ChartSpan,
     band: (f32, f32),
-    room: (f32, f32),
+    (tile, room): ((f32, f32), (f32, f32)),
     axis: &Axis,
     of: Counted,
     mode: Kind,
@@ -30,7 +68,7 @@ pub(super) fn bubble(
     shown: f32,
     window: &mut Window,
     p: &Palette,
-) -> AnyElement {
+) -> (AnyElement, f32) {
     let offset = axis.total.saturating_sub(of.series.len());
     let steps = axis.step_of(brush.from)..=axis.step_of(brush.to);
     let over = |v: &[u64]| -> u64 {
@@ -90,6 +128,8 @@ pub(super) fn bubble(
             .child(plain(disk));
     }
 
+    // Who, and what of it must stay in sight when a long name does not fit.
+    let mut amount = String::new();
     let second = match (shares, mine.first()) {
         (None, _) => L("working out who…", "считаем, кто…").to_owned(),
         (Some(_), Some(top)) => {
@@ -103,16 +143,9 @@ pub(super) fn bubble(
             } else {
                 String::new()
             };
-            format!(
-                "{}{}: {}{peers}",
-                if mine.len() > 1 {
-                    L("most: ", "больше всех — ")
-                } else {
-                    ""
-                },
-                top.name,
-                bytes(moved(top)),
-            )
+            amount = format!("{}{peers}", bytes(moved(top)));
+            let most = if mine.len() > 1 { L("most: ", "больше всех — ") } else { "" };
+            format!("{most}{}", top.name)
         }
         // Hours taken from the daily totals at the first start with a long history.
         (Some(_), None) if sum > 0 => L(
@@ -150,16 +183,19 @@ pub(super) fn bubble(
     let size = theme::fs(12.);
     // The tile's figures are tabular: a «1» takes the room of any other.
     let wide = |t: &str, w| text_width(window, &t.replace('1', "0"), size, w);
-    let w = (wide(&line, FontWeight::BOLD) + 8.)
-        .max(wide(&second, FontWeight::NORMAL))
-        .max(third.as_ref().map_or(0., |t| wide(t, FontWeight::NORMAL)));
-    let w = (w.ceil() + 27.).min(440. * size.as_f32() / 12.).min(room.1 - room.0);
+    let head = wide(&line, FontWeight::BOLD) + 8.;
+    let who = wide(&second, FontWeight::NORMAL) + 8. + wide(&amount, FontWeight::SEMIBOLD);
+    let w = head.max(who).max(third.as_ref().map_or(0., |t| wide(t, FontWeight::NORMAL)));
+    // No wider than its tile, which a long name gives way to; the first line needs what it needs.
+    let most = (440. * size.as_f32() / 12.).min((tile.1 - tile.0).max(head.ceil() + 27.));
+    let w = (w.ceil() + 27.).min(most).min(room.1 - room.0);
 
+    let (x, at) = bubble_x(band, w, tile, room);
     let el = div()
         .named("hero-bubble")
         .absolute()
         .bottom(px(chart_h() + 8.))
-        .left(px(bubble_x(band, w, room)))
+        .left(px(x))
         .w(px(w))
         .px(px(12.))
         .py(px(8.))
@@ -173,10 +209,15 @@ pub(super) fn bubble(
         .child(first)
         .child(
             div()
+                .flex()
+                .gap(px(6.))
                 .text_color(p.text)
-                .truncate()
-                .child(second),
+                .child(div().min_w_0().truncate().child(second))
+                .when(!amount.is_empty(), |d| {
+                    d.child(div().flex_shrink_0().font_weight(FontWeight::SEMIBOLD).child(amount))
+                }),
         )
-        .children(third.map(|t| div().text_color(p.text_3).child(t)));
-    motion::rise_by(el, shown, 6.).into_any_element()
+        .children(third.map(|t| div().text_color(p.text_3).child(t)))
+        .child(tail(at, p));
+    (motion::rise_by(el, shown, 6.).into_any_element(), x)
 }

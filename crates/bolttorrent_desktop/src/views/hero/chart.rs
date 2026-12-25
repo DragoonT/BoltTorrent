@@ -321,6 +321,8 @@ pub(super) struct ChartNow {
     tip: Option<(f32, String)>,
     /// Bytes a second at the fastest; none when nothing moved.
     pub(super) fastest: Option<u64>,
+    /// Where the bubble's left edge is: the big figure under it steps back.
+    pub(super) covered: Option<f32>,
 }
 
 impl HeroView {
@@ -426,21 +428,27 @@ impl HeroView {
             })
             .collect();
 
+        // What the chart shows of the stretch: time carries it off to the left, and a drag goes past
+        // the edges.
         let band = match (self.drag, m.brush) {
             (Some((x0, x1)), _) => Some((x0.min(x1), x0.max(x1))),
             (None, Some(b)) => Some((axis.x_of(b.from), axis.x_of(b.to))),
             _ => None,
-        };
+        }
+        .filter(|&(a, b)| b >= 0. && a <= wc)
+        .map(|(a, b)| (a.max(0.), b.min(wc)));
         let bubble = match (m.brush, band, history, self.drag) {
             (Some(b), Some(band), Some(h), None) => {
                 // The window's edges, as the chart counts its own width.
                 let left = crate::chrome::inside(self.bounds.get().origin, window).x.as_f32();
                 let room = (8. - left, crate::chrome::room(window).width.as_f32() - left - 8.);
+                // The tile's own, a little into its padding.
+                let tile = (-8., self.width() + 8.);
                 Some(bubble(
                     b,
                     span,
                     band,
-                    room,
+                    (tile, room),
                     &axis,
                     Counted { secs: &h.secs, series, disk },
                     mode,
@@ -468,6 +476,7 @@ impl HeroView {
             _ => None,
         };
 
+        let (bubble, covered) = bubble.unzip();
         // The tip's place: it begins at the pointer and never leaves the chart.
         let tip_el = tip_el.map(|(x, text)| {
             let chip = text_width(window, &text, theme::fs(11.5), FontWeight::MEDIUM) + 16.;
@@ -491,12 +500,13 @@ impl HeroView {
             bubble,
             tip: tip_el,
             fastest: has_data.then_some(fastest),
+            covered,
         }
     }
 
     /// The chart as it is drawn: the columns on a canvas, everything else over it.
     pub(super) fn chart(&self, now: ChartNow, p: &Palette, cx: &Context<Self>) -> Stateful<Div> {
-        let ChartNow { scene, marks, band, bubble, tip, fastest: _ } = now;
+        let ChartNow { scene, marks, band, bubble, tip, fastest: _, covered: _ } = now;
         let w = self.width();
         let bounds_cell = self.bounds.clone();
         let weak = cx.entity().downgrade();
@@ -581,7 +591,11 @@ impl HeroView {
                 let chip = div()
                     .debug_selector(|| "hero-tip".to_owned())
                     .absolute()
-                    .bottom(px(chart_h() + 4.))
+                    // Over the columns is the bubble's place while it is there.
+                    .map(|d| match bubble {
+                        Some(_) => d.top(px(chart_h() + 6.)),
+                        None => d.bottom(px(chart_h() + 4.)),
+                    })
                     .px(px(7.))
                     .py(px(2.))
                     .rounded(theme::r(6.))

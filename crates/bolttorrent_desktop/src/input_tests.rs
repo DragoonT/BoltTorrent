@@ -79,6 +79,8 @@ mod dialogs;
 mod review25;
 /// Round 25: the row menu, the palette, the speed menu, adding and making a torrent.
 mod flow25;
+/// Round 44: the column beside the list, and the bubble over the speed tile's chart.
+mod side;
 /// Rounds 25 and 26: the size of Settings, its table of contents and Appearance's preview.
 mod settings;
 /// Issue #37: «Экспорт настроек», «Импорт настроек» and what an import changes in the window.

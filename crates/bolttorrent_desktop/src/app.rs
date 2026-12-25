@@ -302,6 +302,7 @@ impl AppView {
                     cx.notify();
                 }
             });
+            this.hero.update(cx, |hero, cx| hero.window_resized(window, cx));
         })
         .detach();
         let placing = (!offscreen && !model.read(cx).is_demo())

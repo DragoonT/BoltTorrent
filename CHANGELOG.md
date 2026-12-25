@@ -16,6 +16,8 @@ items into the signed update file. -->
 - BoltTorrent opens where you left it and as big as you left it, also when it starts minimised or in the tray: until now such a start came up
   at a size Windows chose, and that size was kept. The first time it opens at 1430 × 766 in the middle of the screen, less where
   the screen is smaller.
+- The card over a stretch chosen on the speed chart hangs over that stretch and points at it, however wide the window gets. It stays over its
+  own tile, does not cover the label under the pointer, and goes when the stretch leaves the chart.
 
 ### Your VPN
 

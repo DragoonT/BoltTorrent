@@ -150,6 +150,12 @@ impl AppModel {
     /// The second a snapshot brought goes into the long histories too.
     pub(crate) fn note_trends(&mut self, s: &Snapshot, cx: &mut Context<Self>) {
         let Some(smp) = s.sample else { return };
+        // The stretch picked has left the chart: the list lets go of it too.
+        let span = self.chart_span();
+        let start = (smp.at_unix / span.step() * span.step()).saturating_sub(span.secs() - span.step());
+        if self.brush.is_some_and(|b| b.to < start) {
+            self.set_brush(None, cx);
+        }
         if self.trends.iter().any(|(_, h)| smp.at_unix + 5 < h.end_unix) {
             return self.load_trends(cx);
         }

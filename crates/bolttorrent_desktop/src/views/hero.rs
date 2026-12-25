@@ -233,6 +233,9 @@ pub struct HeroView {
     menu: Option<(Entity<PopupMenu>, Point<Pixels>, Subscription)>,
     /// The tile's menu on its way out, drawn as it was until its exit ends.
     menu_gone: Option<(Entity<PopupMenu>, Point<Pixels>)>,
+    /// How big the window was when it opened: its place is the window's, and a window that changed
+    /// its size has another there.
+    menu_room: gpui_kit::Size<Pixels>,
     /// Where the focus was before the tile's menu took it; Esc gives it back.
     menu_back: Option<FocusHandle>,
     /// Where the button of the chart's span was last drawn (its menu hangs from it), and
@@ -262,6 +265,7 @@ impl HeroView {
             drops: 0,
             menu: None,
             menu_gone: None,
+            menu_room: gpui_kit::Size::default(),
             menu_back: None,
             span_at: Rc::new(Cell::new(Bounds::default())),
             span_open: false,
@@ -385,6 +389,10 @@ impl HeroView {
             cx,
         );
         let fastest = now.fastest;
+        // Half of a figure beside the bubble reads as another figure: it steps back while the bubble
+        // lies over a part of it.
+        let figure_w = text_width(window, &num, theme::fs(big_size()), FontWeight::SEMIBOLD) + 60.;
+        let behind = if now.covered.is_some_and(|x| x < figure_w) { 0.12 } else { 1. };
         let chart = self.chart(now, &p, cx);
         let title = if mode == Kind::Air {
             L("Upload", "Отдача")
@@ -427,7 +435,7 @@ impl HeroView {
             .child(
                 div()
                     .row(10.)
-                    .child(readout(big, unit, big_size(), &p))
+                    .child(readout(big, unit, big_size(), &p).opacity(behind))
                     .when(switch, |d| {
                         d.child(div().flex_1()).child(kind_switch(mode, &p, cx))
                     }),

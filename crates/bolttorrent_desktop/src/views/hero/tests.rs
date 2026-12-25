@@ -141,16 +141,19 @@ fn a_long_axis_ends_with_the_step_that_runs_now() {
 }
 
 #[test]
-fn the_bubble_stays_in_the_window() {
-    // The leftmost tile of a wide window, then the rightmost of a narrow one.
-    let room = (-20., 1200.);
-    assert_eq!(bubble_x((100., 150.), 300., room), 160.);
-    assert_eq!(bubble_x((300., 350.), 300., room), 360.);
-    let room = (-500., 360.);
-    assert_eq!(bubble_x((100., 150.), 300., room), -210.);
-    // Neither side has the place: as far as the window goes.
-    assert_eq!(bubble_x((100., 150.), 300., (-20., 360.)), 60.);
-    assert_eq!(bubble_x((0., 350.), 390., (-20., 370.)), -20.);
+fn the_bubble_hangs_over_its_stretch() {
+    // The leftmost tile of a wide window: the middle of the bubble over the band's.
+    let (tile, room) = ((-8., 408.), (-20., 1200.));
+    assert_eq!(bubble_x((180., 220.), 300., tile, room), (50., 150.));
+    // Near an edge it stays over its tile, and the tail over the band.
+    assert_eq!(bubble_x((20., 40.), 300., tile, room), (-8., 38.));
+    assert_eq!(bubble_x((380., 400.), 300., tile, room), (108., 282.));
+    assert_eq!(bubble_x((0., 2.), 300., tile, room), (-8., 16.), "short of its round corner");
+    // Wider than the tile: the window's edges hold it.
+    let tile = (-8., 230.);
+    assert_eq!(bubble_x((100., 120.), 300., tile, room), (-20., 130.));
+    assert_eq!(bubble_x((200., 220.), 300., tile, room), (60., 150.));
+    assert_eq!(bubble_x((200., 220.), 300., tile, (-900., 240.)), (-60., 270.));
 }
 
 #[test]
