@@ -13,10 +13,10 @@ another program. The speed menu, Statistics and the awards are new too, and the 
 </tr>
 <tr>
 <td valign="top">{{film speed | The speed slider is dragged from no limit to 2 MB/s. The 6.2 MB/s over it turn amber and fall off, and one press on “No limit” brings the speed back}}<br><b>Drag your speed.</b> The speed menu has a slider for download and one for upload. The speed you have now lies on the same scale, and what a limit would take off it turns amber while you drag. One press brings the old limit back.</td>
-<td valign="top">{{film awards | The pointer passes along a path of trophies and each plays something of its own, while the line of the path fills up to the next step}}<br><b>Trophies that play.</b> Point at any of the 65 and it does something of its own: a coin runs round its cup, a phoenix sneezes a ball of fire. The steps of one thing are one path now, and the nearest awards stand on top.</td>
+<td valign="top">{{film awards | The pointer passes along a path of four trophies. A balloon bounces on a cloud, a rocket loops the loop, a planet twirls its ring and a galaxy swallows its arms, while the line of the path fills up to the next step}}<br><b>Trophies that play.</b> Point at any of the 65 and it does something of its own: a rocket loops the loop, a planet twirls its ring. The steps of one thing are one path now, and the nearest awards stand on top.</td>
 </tr>
 <tr>
-<td valign="top">{{film stats | One giant day presses all the others flat. Its column is cut, and the others grow to where they can be read. Then the pointer pulls along five days, and they are added up}}<br><b>One huge day hides nothing.</b> In Statistics its column is cut, and the scale says how far it really goes. Pull along the days to add them up. A star marks the best one, a small cup the day of an award.</td>
+<td valign="top">{{film stats | One giant day presses the others flat. Its column folds down, the others grow to where they can be read, and the pointer pulls along three days to add them up}}<br><b>One huge day hides nothing.</b> In Statistics its column is cut, and the scale says how far it really goes. Pull along the days to add them up. A star marks the best one, a small cup the day of an award.</td>
 <td valign="top">{{film column | Plus is pressed three times under “At a time”. Each time a waiting download starts, gets the time it will be here and leaps to its place in “What comes next”}}<br><b>What comes next.</b> With no torrent selected, the column beside the list says what needs attention, what finishes next and at what time, and what is done. The rules for new downloads are changed right there.</td>
 </tr>
 </table>
@@ -29,7 +29,7 @@ another program. The speed menu, Statistics and the awards are new too, and the 
 
 <div align="right">
 
-{{open menus | A menu nearly everywhere. The right button, and what can be copied is there | The menu of a torrent opens its list beside the line “Copy”. The pointer goes there straight, over the other lines, and the list stays.}}
+{{open menus | A menu nearly everywhere. The right button, and what can be copied is there | The right button opens a menu on a filter, on the free disk space and on a torrent. The list of “Copy” opens beside its line, and the pointer goes there straight over “More” while the list stays.}}
 On a tile, a part of the status bar, a filter, a day in Statistics, an award or a setting. The lists of a menu open beside their line, and you can go there straight, over the other lines.
 
 {{shut}}
