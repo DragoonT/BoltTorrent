@@ -124,7 +124,7 @@ export function solid(card: HTMLElement, taken: () => void): Scene {
   const put = (e: Element, s: string) => { if (e.textContent !== s) e.textContent = s; };
   if (lang === 'ru') void import('../../app/russian').then((r) => r.keep($('.app', card)));
   function tell() {
-    [all.reduce((a, x) => a + x.down, 0), all.reduce((a, x) => a + x.up, 0)].forEach((kb, i) => { const v = Math.round(kb * part); (v ? speed(v) : '0 B/s').split(' ').forEach((s, j) => put(speeds[i][j], s)); }); eta.style.opacity = part ? '' : '0';
+    [all.reduce((a, x) => a + x.down, 0), all.reduce((a, x) => a + x.up, 0)].forEach((kb, i) => { const v = Math.round(kb * part); (v ? speed(v) : lang === 'ru' ? '0 Б/с' : '0 B/s').split(' ').forEach((s, j) => put(speeds[i][j], s)); }); eta.style.opacity = part ? '' : '0';
     const list = down(), figures = now(); put(eta, `≈ ${list.reduce((a, x) => ((1 - x.part) * mb(x.size) / x.down > (1 - a.part) * mb(a.size) / a.down ? x : a)).left}`); put(many, `${list.length} downloading`); list.forEach((x, i) => { const l = lines[i]; put(l.name, x.name); if (`${l.n.data}%` !== figures[i]) l.n.data = figures[i].slice(0, -1); l.bar.style.width = `${(x.part * 100).toFixed(2)}%`; });
   }
   const second = () => { if (!power) return; n++; all = all.map((x) => pass(x, n)); if (down().length < lines.length) all = all.map((x) => (x.state === 'queued' ? { ...x, state: 'down', down: 2200, peers: 12, left: '18 min' } : x)); tell(); };
@@ -176,6 +176,6 @@ export function solid(card: HTMLElement, taken: () => void): Scene {
       paint(); if (at >= long - STEP) auto = false; const press = io(at, T0 - .09, T0) * (1 - spring(at - T1, 3.2, .45)); if (!narrow.matches) pointer.draw(at, way, { s: large * (1 - .26 * clamp(press, -.2, 1)), to: way[way.length - 1][0] });
     } };
   };
-  scene.ready = () => lies; scene.stays = true; scene.opens = .5;
+  scene.ready = () => lies; scene.stays = scene.once = true;
   return scene;
 }
