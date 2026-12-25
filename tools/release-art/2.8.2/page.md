@@ -8,7 +8,7 @@ another program. The speed menu, Statistics and the awards are new too, and the 
 
 <table>
 <tr>
-<td width="50%" valign="top">{{film rows | A plain row becomes one with a face. The day runs along its bar, each hour leaves a column, and at the end the bar reaches the sprout}}<br><b>The rows tell their day.</b> A picture of what is inside, how much you sent and who is connected now. The columns over the bar are the last 24 hours, and at its end stands what the torrent grows into next. A quiet one says when it was last taken.</td>
+<td width="50%" valign="top">{{film rows | A plain row opens into its day: every hour leaves a column over the bar. At ten copies the tree at its end jumps to the name, and then every row has a face and its last 24 hours}}<br><b>The rows tell their day.</b> A picture of what is inside, how much you sent and who is connected now. The columns over the bar are the last 24 hours, and at its end stands what the torrent grows into next. A quiet one says when it was last taken.</td>
 <td width="50%" valign="top">{{film vpn | A WireGuard file is dropped on BoltTorrent and a tunnel opens for the torrents alone. When it breaks they wait, while the browser, mail, music and chat run on past it}}<br><b>Your VPN, for torrents only.</b> <b>Settings → VPN</b> finds the VPN on your computer. Or drop a WireGuard or AmneziaWG file on the window: BoltTorrent connects it by itself, without a driver or administrator rights, and the rest of your computer stays outside. <a href="../VPN.md">How it works</a></td>
 </tr>
 <tr>
@@ -17,7 +17,7 @@ another program. The speed menu, Statistics and the awards are new too, and the 
 </tr>
 <tr>
 <td valign="top">{{film stats | One giant day presses all the others flat. Its column is cut, and the others grow to where they can be read. Then the pointer pulls along five days, and they are added up}}<br><b>One huge day hides nothing.</b> In Statistics its column is cut, and the scale says how far it really goes. Pull along the days to add them up. A star marks the best one, a small cup the day of an award.</td>
-<td valign="top">{{film column | The column beside the list tells what finishes next and at what time. The number of downloads at a time is raised, and the order of what comes next answers}}<br><b>What comes next.</b> With no torrent selected, the column beside the list says what needs attention, what finishes next and at what time, and what is done. The rules for new downloads are changed right there.</td>
+<td valign="top">{{film column | Plus is pressed three times under “At a time”. Each time a waiting download starts, gets the time it will be here and leaps to its place in “What comes next”}}<br><b>What comes next.</b> With no torrent selected, the column beside the list says what needs attention, what finishes next and at what time, and what is done. The rules for new downloads are changed right there.</td>
 </tr>
 </table>
 
@@ -33,7 +33,7 @@ another program. The speed menu, Statistics and the awards are new too, and the 
 On a tile, a part of the status bar, a filter, a day in Statistics, an award or a setting. The lists of a menu open beside their line, and you can go there straight, over the other lines.
 
 {{shut}}
-{{open classic | Columns to drag in Classic. As wide as the longest name | The edge of the column Address is dragged. The columns that matter least make room, and a long host name is read in full. A double click puts it back.}}
+{{open classic | Columns to drag in Classic. As wide as the longest name | The edge of the column Address is dragged until long host names are read in full. Two other columns make room, and a double click puts everything back.}}
 In **Peers**, and the name in **Files**. The width is kept, and a double click on the edge puts it back. Each file says its percent now, and the line with the filters and their crosses stands over the table with any filter on.
 
 {{shut}}
