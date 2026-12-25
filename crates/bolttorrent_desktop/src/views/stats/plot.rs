@@ -19,8 +19,8 @@ use chrono::Timelike as _;
 use gpui_kit::{
     AnyElement, AvailableSpace, Bounds, ContentMask, Context, CursorStyle, DispatchPhase, Div, Entity,
     FontWeight, Hitbox, HitboxBehavior, Hsla, IntoElement, MouseButton, MouseDownEvent, MouseExitEvent,
-    MouseMoveEvent, MouseUpEvent, ParentElement as _, PathBuilder, Pixels, Render, Styled as _, Window,
-    canvas, div, point, prelude::FluentBuilder as _, px, size,
+    MouseMoveEvent, MouseUpEvent, ParentElement as _, PathBuilder, Pixels, Point, Render, ShapedLine, Styled as _,
+    TextAlign, TextRun, Window, canvas, div, point, prelude::FluentBuilder as _, px, size,
 };
 
 use crate::{
@@ -259,8 +259,9 @@ struct Cast {
     light: Vec<f32>,
     lit: f32,
     band: [f32; 2],
-    /// The labels and marks, then the card over the columns.
-    words: AnyElement,
+    /// The labels, each with its place; the marks; then the card over the columns.
+    words: Vec<(ShapedLine, Point<Pixels>)>,
+    marks: Option<AnyElement>,
     card: Option<AnyElement>,
     /// The mark under the pointer opens an award.
     opens: bool,
@@ -478,7 +479,8 @@ impl Plot {
             self.told = None;
         }
 
-        let mut words = self.words(&sheet, gutter, w).into_any_element();
+        let words = self.words(&sheet, at.origin, gutter, w, window);
+        let mut marks = self.marks(&sheet, gutter, w).map(|d| d.into_any_element());
         let mask = ContentMask { bounds: sight };
         let room = size(AvailableSpace::Definite(at.size.width), AvailableSpace::Definite(at.size.height));
         let card = self.told.map(|told| {
@@ -489,7 +491,9 @@ impl Plot {
             div().relative().size_full().child(card).into_any_element()
         });
         let (hit, card) = window.with_content_mask(Some(mask), |window| {
-            words.prepaint_as_root(at.origin, room, window, cx);
+            if let Some(marks) = &mut marks {
+                marks.prepaint_as_root(at.origin, room, window, cx);
+            }
             let over = Bounds::new(bars.origin, size(bars.size.width, px(CHART_H + LANE)));
             let hit = window.insert_hitbox(over, HitboxBehavior::Normal);
             let card = card.map(|mut card| {
@@ -511,27 +515,41 @@ impl Plot {
             lit: self.lit,
             band: self.band,
             words,
+            marks,
             card,
             opens,
         })
     }
 
-    /// The scale at the left, the marks and the names of the days.
-    fn words(&self, s: &Sheet, gutter: f32, w: f32) -> Div {
+    /// The scale at the left and the names of the days. Written straight on the page: as boxes they
+    /// would be laid out anew in every frame of a scroll and of a walk along the days.
+    fn words(
+        &self,
+        s: &Sheet,
+        origin: Point<Pixels>,
+        gutter: f32,
+        w: f32,
+        window: &Window,
+    ) -> Vec<(ShapedLine, Point<Pixels>)> {
         let p = &s.skin.p;
         let n = s.buckets.len();
         let half = theme::fs(13.).as_f32() / 2.;
+        let shape = |text: String, color: Hsla| {
+            let run = TextRun {
+                len: text.len(),
+                font: theme::font_of(theme::font_text()),
+                color,
+                background_color: None,
+                underline: None,
+                strikethrough: None,
+            };
+            window.text_system().shape_line(text.into(), theme::fs(10.5), &[run], None)
+        };
+        let place = |x: f32, y: f32| origin + point(px(x), px(y));
         let label = |text: String, y: f32| {
-            div()
-                .absolute()
-                .left_0()
-                .w(px(gutter - 8.))
-                .top(px(y - half))
-                .text_right()
-                .text(10.5, 13.)
-                .text_color(p.text_3)
-                .whitespace_nowrap()
-                .child(text)
+            let line = shape(text, p.text_3);
+            let x = gutter - 8. - line.width().as_f32();
+            (line, place(x, y - half))
         };
         let size = |v: f64| format::bytes(v as u64);
         let (scale, line) = (&s.scale, s.scale.line());
@@ -585,22 +603,26 @@ impl Plot {
         let names = names.map(|(i, b)| {
             // The last one ends with the chart where its column is narrower than its words.
             let last = i + 1 == n && slot < em(10.5, 4.5).as_f32();
-            let x = gutter + i as f32 * slot;
-            div()
-                .absolute()
-                .top(px(CHART_H + LANE + 4.))
-                .left(px(x - 40.))
-                .w(px(slot + if last { 40. } else { 80. }))
-                .map(|d| if last { d.text_right() } else { d.text_center() })
-                .text_size(theme::fs(10.5))
-                .whitespace_nowrap()
-                .text_color(mix(p.text, p.text_3, light(i)))
-                .child(tick(b, i, s.unit, n))
+            let middle = gutter + (i as f32 + 0.5) * slot;
+            let line = shape(tick(b, i, s.unit, n), mix(p.text, p.text_3, light(i)));
+            let wide = line.width().as_f32();
+            let x = if last { gutter + w - wide } else { middle - wide / 2. };
+            (line, place(x, CHART_H + LANE + 4.))
         });
+        kept.into_iter().map(|(text, y)| label(text, y)).chain(names).collect()
+    }
+
+    /// What happened on the days, under their columns.
+    fn marks(&self, s: &Sheet, gutter: f32, w: f32) -> Option<Div> {
+        let p = &s.skin.p;
+        let slot = w / s.buckets.len().max(1) as f32;
+        let light = |i: usize| self.light.get(i).copied().unwrap_or(0.);
         // An icon where there is the room for one, else a dot.
         // Nearly every month has an award: there the card tells of them, and only the best has a mark.
         let awards = s.unit != Unit::Month;
         let marks = s.marks.iter().enumerate().filter(|(_, m)| m.best || awards && !m.awards.is_empty());
+        let mut marks = marks.peekable();
+        marks.peek()?;
         let marks = marks.map(|(i, m)| {
             let x = gutter + i as f32 * slot;
             let both = m.best && awards && !m.awards.is_empty() && slot >= 32.;
@@ -624,12 +646,7 @@ impl Plot {
                 .when(m.best, |d| d.child(mark("star", s.skin.accent)))
                 .when(award, |d| d.child(mark("trophy", quiet)))
         });
-        div()
-            .relative()
-            .size_full()
-            .children(kept.into_iter().map(|(text, y)| label(text, y)))
-            .children(marks)
-            .children(names)
+        Some(div().relative().size_full().children(marks))
     }
 }
 
@@ -649,7 +666,13 @@ impl Cast {
         let mask = ContentMask { bounds: self.sight };
         window.with_content_mask(Some(mask), |window| {
             self.bars(window);
-            self.words.paint(window, cx);
+            let height = theme::fs(13.);
+            for (line, at) in &self.words {
+                let _ = line.paint(*at, height, TextAlign::Left, None, window, cx);
+            }
+            if let Some(marks) = &mut self.marks {
+                marks.paint(window, cx);
+            }
             if let Some(card) = &mut self.card {
                 card.paint(window, cx);
             }
