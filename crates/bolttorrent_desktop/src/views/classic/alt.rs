@@ -72,6 +72,9 @@ impl ClassicView {
             self.close_row_menu(window, cx);
             return;
         }
+        if self.speed.close(cx) {
+            return;
+        }
         if !self.menus_shown(cx) {
             self.menu_peek = true;
         }

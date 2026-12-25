@@ -101,6 +101,12 @@ impl AppModel {
             (s.upload_limit_kib, kib)
         };
         let ends = s.speed_mode == SpeedMode::Quiet && (up || s.alt.down_kib.is_some());
+        self.put_speed_limits(u, d, ends.then_some(SpeedMode::Full), cx);
+    }
+
+    /// Both limits, KiB/s, and Quiet mode on or off when `mode` says so: what «Back to…» in the speed
+    /// menu brings back.
+    pub fn put_speed_limits(&mut self, u: Option<u32>, d: Option<u32>, mode: Option<SpeedMode>, cx: &mut Context<Self>) {
         self.save_engine_settings(
             Lane::Settings,
             L(
@@ -109,23 +115,30 @@ impl AppModel {
             ),
             move |s| {
                 (s.upload_limit_kib, s.download_limit_kib) = (u, d);
-                if ends {
-                    s.speed_mode = SpeedMode::Full;
+                if let Some(mode) = mode {
+                    s.speed_mode = mode;
                 }
             },
             move |b| {
                 let limits = b.set_limits(u, d);
-                let full = ends.then(|| b.set_speed_mode(SpeedMode::Full));
+                let mode = mode.map(|m| b.set_speed_mode(m));
                 Box::pin(async move {
                     limits.await?;
-                    match full {
-                        Some(full) => full.await,
+                    match mode {
+                        Some(mode) => mode.await,
                         None => Ok(()),
                     }
                 })
             },
             cx,
         );
+    }
+
+    /// The speed menu as a list, or as sliders.
+    pub fn set_speed_list(&mut self, on: bool, cx: &mut Context<Self>) {
+        self.keep(|path| crate::prefs::save_speed_list(path, on), cx);
+        self.prefs.speed_list = on;
+        cx.notify();
     }
 
     /// Serialises app-settings changes, updating optimistically and rolling back to the last

@@ -53,7 +53,7 @@ fn the_palette_finds_the_rows_of_settings(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
-fn the_gauge_opens_the_speed_menu(cx: &mut TestAppContext) {
+fn the_gauge_opens_the_speed_menu_as_a_list(cx: &mut TestAppContext) {
     let limits = |w: &mut Win| {
         w.read(|m| {
             let s = m.engine_now().unwrap();
@@ -61,6 +61,7 @@ fn the_gauge_opens_the_speed_menu(cx: &mut TestAppContext) {
         })
     };
     let mut w = open(cx, Look::Tablo);
+    w.update_model(|m, cx| m.set_speed_list(true, cx));
     assert_eq!(limits(&mut w), (SpeedMode::Full, None, None));
     w.click_at("tb-speed");
     assert!(w.drawn("speed-menu"), "a press opens it");

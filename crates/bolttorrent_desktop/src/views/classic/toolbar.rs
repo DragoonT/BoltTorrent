@@ -21,7 +21,10 @@ use crate::{
     model::{Gate, UiEvent},
     prefs::Look,
     theme::{self, Palette},
-    views::list::{SearchEscape, actions as row_actions, menu::{RowAct, playable}, query},
+    views::{
+        list::{SearchEscape, actions as row_actions, menu::{RowAct, playable}, query},
+        speed_menu::SpeedMenu,
+    },
 };
 
 use super::{
@@ -29,7 +32,6 @@ use super::{
     ui::{self, Btn, kbd, probe, tip, tok, tool_button, vsep},
 };
 
-const LIMITS_PROBE: &str = "cl-limits";
 const FIND_PROBE: &str = "cl-find-help";
 const MORE_PROBE: &str = "cl-more";
 
@@ -65,23 +67,6 @@ fn key(text: &str, keys: &str) -> String {
 }
 
 impl ClassicView {
-    /// The speed menu under its button; a second press puts it away.
-    fn press_limits(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.put_away(pop::LIMITS, window, cx) {
-            return;
-        }
-        let Some(b) = self.probes.borrow().get(LIMITS_PROBE).copied() else {
-            return;
-        };
-        let model = self.model.clone();
-        let Some((menu, lines)) = crate::views::speed_menu::build(&model, window, cx) else {
-            return;
-        };
-        let at = point(b.right(), b.bottom() + px(4.));
-        let corner = Some(Anchor::TopRight);
-        self.show_menu(menu, at, corner, lines, pop::LIMITS, false, window, cx);
-    }
-
     /// A press on the button of an open menu puts it away: true when it was there.
     fn put_away(&mut self, tag: usize, window: &mut Window, cx: &mut Context<Self>) -> bool {
         if !self.menu_is(tag) {
@@ -892,7 +877,7 @@ impl ClassicView {
         // The speed limits; a click opens their menu.
         let quiet = settings.as_ref().is_some_and(|s| s.speed_mode == SpeedMode::Quiet);
         let (hover_bg, press_bg) = (p.raise_2, p.raise_3);
-        let open = self.menu_is(pop::LIMITS) && self.row_menu.as_ref().is_some_and(|m| m.is_open());
+        let open = self.speed.is_open();
         let value = |text: String, c| {
             div()
                 .text_color(c)
@@ -920,7 +905,7 @@ impl ClassicView {
             .when(open, |d| d.bg(press_bg))
             .when(!open, |d| d.hover(move |s| s.bg(hover_bg)))
             .active(move |s| s.bg(press_bg))
-            .child(probe(self.probes.clone(), LIMITS_PROBE))
+            .child(self.speed.probe())
             .child(
                 div()
                     .row(4.)
@@ -950,12 +935,15 @@ impl ClassicView {
                 MouseButton::Left,
                 cx.listener(|this, _, window, cx| {
                     cx.stop_propagation();
-                    this.press_limits(window, cx);
+                    window.prevent_default();
+                    let model = this.model.clone();
+                    SpeedMenu::press(this, |v| &mut v.speed, &model, window, cx);
                 }),
             )
             .on_click(cx.listener(|this, ev: &gpui_kit::ClickEvent, window, cx| {
                 if matches!(ev, gpui_kit::ClickEvent::Keyboard(_)) {
-                    this.press_limits(window, cx);
+                    let model = this.model.clone();
+                    SpeedMenu::press(this, |v| &mut v.speed, &model, window, cx);
                 }
             }));
 

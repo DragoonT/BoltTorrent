@@ -61,6 +61,8 @@ mod miles;
 mod remote;
 /// Issue #60: the ready-made speeds of the menus.
 mod speeds;
+/// Round 44: the speed menu as sliders.
+mod speed_panel;
 /// Issue #31: the thumb of every list taken with the mouse.
 mod scrollbar;
 /// Round 25: Tablo's table.

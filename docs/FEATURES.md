@@ -77,6 +77,9 @@ A link to a file that is not a torrent (`.zip`, `.mp4`, an installer) downloads 
 - **Force start** runs a torrent past the queue
 - Upload and download limits for everything, for a category and for one torrent; peer limits for everything and for one
   torrent
+- The speed menu has a slider for the download and one for the upload, with your speeds as notches and the speed there is now on
+  the same scale. The wheel and the arrows move it by a notch, a number can be typed, and the limit there was is one press
+  away. A list instead of the sliders, if you like that better: the menu remembers it
 - The ready-made speeds of the menus are yours to edit, for download, for upload and for the limits of one torrent; “Other…”
   sets a speed you type once
 - **Quiet mode**: one switch caps the upload, and the download too if you give it a limit, so that games and calls keep

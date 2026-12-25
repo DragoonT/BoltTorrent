@@ -45,6 +45,10 @@ items into the signed update file. -->
 - “Queue”, “Copy” and “More” in a torrent's menu open beside their line, and the menu stays where it is. Move the pointer there
   straight, over the other lines: they do not take over while you are on the way. The lists in all other menus work the same
   way, in Search, RSS and Classic too. With the keys: → goes in, ← goes back.
+- The speed menu in the title has sliders: one for the download, one for the upload, with your own speeds as notches and “no limit”
+  at the end. The speed you have now lies on the same scale, and what a limit would take off it turns amber while you drag. The
+  limit holds once you let go. The wheel and the arrow keys go by a notch, the number can be typed, and the limit there was
+  comes back with one press or Ctrl+Z. Quiet mode is a switch there. “Show as a list” brings the old menu, and it is remembered.
 
 ## 2.8.1 — 2026-12-24
 

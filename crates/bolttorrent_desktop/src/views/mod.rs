@@ -62,6 +62,8 @@ pub mod settings;
 pub mod side;
 pub mod speed_halves;
 pub mod speed_menu;
+pub mod speed_panel;
+pub mod speed_slider;
 pub mod stats;
 pub mod status_bar;
 pub mod tablo;
