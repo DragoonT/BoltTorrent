@@ -168,7 +168,8 @@ fn state(of: &Of, days: &[DayTotal], today: NaiveDate, p: &Palette) -> Div {
 fn steps(of: &Of, stage: &Entity<Stage>, p: &Palette, cx: &mut Context<AchievementsView>) -> Option<Div> {
     let path = paths::path_of(of.list, of.s)?;
     let classic = p.look == Look::Classic;
-    let (hover, press) = (p.raise_2, p.raise_3);
+    let press = p.raise_3;
+    let radius = theme::r(if classic { 4. } else { 8. });
     // All in one row: a long path's steps are a little smaller.
     let n = path.steps.len() as f32;
     let w = ((of.room.panel - 2. * PANEL_PAD - 2. - 2. * (n - 1.)) / n - 2. * STEP_PAD).min(STEP_TROPHY).floor();
@@ -177,19 +178,17 @@ fn steps(of: &Of, stage: &Entity<Stage>, p: &Palette, cx: &mut Context<Achieveme
         let a = s.award;
         let place = Place::Step(a);
         let on_stage = stage.clone();
+        let picked = a == of.s.award;
+        let light = (!picked).then(|| stage.read(cx).slots.ground(place, radius));
         row = row.child(
             div()
                 .id(SharedString::from(format!("ach-step-{}", a.rule().key)))
                 .debug_selector(|| format!("ach-step-{}", a.rule().key))
+                .relative()
                 .p(px(STEP_PAD))
-                .rounded(theme::r(if classic { 4. } else { 8. }))
-                .map(|d| {
-                    if a == of.s.award {
-                        d.bg(p.raise_3)
-                    } else {
-                        d.hover(move |d| d.bg(hover)).active(move |d| d.bg(press))
-                    }
-                })
+                .rounded(radius)
+                .map(|d| if picked { d.bg(p.raise_3) } else { d.active(move |d| d.bg(press)) })
+                .children(light)
                 .cursor_pointer()
                 .key_stop()
                 .child(stage.read(cx).slots.slot(place, a, dress(s, of.ahead), w))

@@ -112,7 +112,8 @@ impl Drop for Probe {
     }
 }
 
-fn note(name: &'static str, took: Duration) {
+/// Something that took so long, under a name of its own.
+pub fn note(name: &'static str, took: Duration) {
     if let Some(table) = TABLE.get() {
         let mut t = table.lock().unwrap_or_else(|e| e.into_inner());
         let e = t.entry(name).or_default();

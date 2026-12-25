@@ -12,21 +12,23 @@
 //!   One only passed over does not. What it needs for that is read and drawn in the moment
 //!   the pointer has to rest on it, and its clock starts with its first picture, so it begins
 //!   without a jump. A trophy that has no act of its own for it just lives.
+//! * What it stands on lights up under the pointer (`Slots::ground`), here and not there: a hover
+//!   that the page itself drew would lay all of it out again, several milliseconds for each card passed.
 //! * The large one comes with its scene when it is new here: in Statistics when it is first seen after
 //!   it was earned, in the window of awards when it is picked. Then it lives while it is in sight, in
 //!   the window in front, with nothing over it and somebody there; and waits while another one
 //!   plays under the pointer. Pointed at or pressed, it plays too, wherever in its loop it is.
 
 use std::{
-    cell::{Cell, RefCell},
+    cell::RefCell,
     collections::HashMap,
     rc::Rc,
     time::{Duration, Instant},
 };
 
 use gpui_kit::{
-    AnyElement, AsyncApp, AvailableSpace, Bounds, ContentMask, Context, Entity, IntoElement,
-    ParentElement as _, Pixels, Point, Render, Styled as _, WeakEntity, Window, canvas, div, px,
+    AnyElement, AsyncApp, AvailableSpace, Bounds, ContentMask, Context, Entity, Hsla, IntoElement,
+    ParentElement as _, Pixels, Point, Render, Styled as _, WeakEntity, Window, canvas, div, fill, px,
     size,
 };
 
@@ -38,7 +40,7 @@ use crate::{
     api::Award,
     model::AppModel,
     motion,
-    theme::Words as _,
+    theme::{self, Words as _},
     views::after::After as _,
 };
 
@@ -111,26 +113,52 @@ impl Slot {
     }
 }
 
+/// What lights up under the pointer: the card or the cell a trophy stands on.
+#[derive(Clone, Copy, Debug)]
+struct Ground {
+    place: Place,
+    at: Bounds<Pixels>,
+    sight: Bounds<Pixels>,
+    radius: Pixels,
+}
+
+#[derive(Default)]
+struct Laid {
+    slots: Vec<Slot>,
+    grounds: Vec<Ground>,
+    /// How far what they stand in has faded out, 0 to 1.
+    gone: f32,
+}
+
 /// The places of the last layout, written by the page and read here, and how far all of it has
 /// faded in.
-#[derive(Clone)]
-pub struct Slots(Rc<RefCell<Vec<Slot>>>, Rc<Cell<f32>>);
-
-impl Default for Slots {
-    fn default() -> Self {
-        Slots(Rc::default(), Rc::new(Cell::new(1.)))
-    }
-}
+#[derive(Clone, Default)]
+pub struct Slots(Rc<RefCell<Laid>>);
 
 impl Slots {
     /// The page is laid out anew.
     pub fn clear(&self) {
-        self.0.borrow_mut().clear();
+        let mut laid = self.0.borrow_mut();
+        laid.slots.clear();
+        laid.grounds.clear();
     }
 
     /// The window they stand in comes or goes: they fade with it.
     pub fn fade(&self, seen: f32) {
-        self.1.set(seen);
+        self.0.borrow_mut().gone = 1. - seen;
+    }
+
+    /// Covers what a trophy stands on: that lights up while the pointer is over `place`.
+    pub fn ground(&self, place: Place, radius: Pixels) -> impl IntoElement + use<> {
+        let laid = self.0.clone();
+        canvas(
+            move |at, window, _| {
+                let sight = window.content_mask().bounds;
+                laid.borrow_mut().grounds.push(Ground { place, at, sight, radius });
+            },
+            |_, (), _, _| {},
+        )
+        .cover()
     }
 
     /// Room for a trophy, `w` px wide and high.
@@ -140,7 +168,7 @@ impl Slots {
             canvas(
                 move |at, window, _| {
                     let sight = window.content_mask().bounds;
-                    slots.borrow_mut().push(Slot {
+                    slots.borrow_mut().slots.push(Slot {
                         place,
                         award,
                         dress,
@@ -165,6 +193,9 @@ pub struct Stage {
     /// The trophy under the pointer, and the one it has rested on for `REST`.
     hovered: Option<Place>,
     awake: Option<Place>,
+    /// How lit the grounds are that are not dark, and when that was.
+    lit: HashMap<Place, f32>,
+    lit_at: Instant,
     /// Where the pointer was last, and since when.
     pointer: (Point<Pixels>, Instant),
     /// When the page was drawn last: after a while without it somebody has just opened it.
@@ -190,6 +221,8 @@ impl Stage {
             plays: HashMap::new(),
             hovered: None,
             awake: None,
+            lit: HashMap::new(),
+            lit_at: Instant::now(),
             pointer: (Point::default(), Instant::now()),
             last: None,
             painted: HashMap::new(),
@@ -227,7 +260,7 @@ impl Stage {
 
     /// The large one is pointed at or pressed: it plays.
     pub fn touch(&mut self, cx: &mut Context<Self>) {
-        let dress = self.slots.0.borrow().iter().find(|s| s.place == self.large).map(|s| (s.award, s.dress));
+        let dress = self.slots.0.borrow().slots.iter().find(|s| s.place == self.large).map(|s| (s.award, s.dress));
         let Some((award, dress)) = dress else {
             return;
         };
@@ -260,6 +293,7 @@ impl Stage {
     pub fn clear(&mut self) {
         self.slots.clear();
         self.plays.clear();
+        self.lit.clear();
         (self.hovered, self.awake) = (None, None);
     }
 
@@ -333,7 +367,9 @@ impl Stage {
         for (place, (_, play)) in &mut self.plays {
             if play.stands() {
                 let called = *place == self.large || self.awake == Some(*place);
-                play.wait(called, art::begun(*place, play, cx), now);
+                if let Some(waited) = play.wait(called, art::begun(*place, play, cx), now) {
+                    crate::prof::note("play waits", waited);
+                }
             }
         }
     }
@@ -368,13 +404,42 @@ impl Stage {
         });
     }
 
+    /// The grounds that are lit this frame, each with its colour.
+    fn light(&mut self, now: Instant, window: &mut Window, cx: &mut Context<Self>) -> Vec<(Ground, Hsla)> {
+        let grounds = self.slots.0.borrow().grounds.clone();
+        // After a rest the first step is one of a usual frame.
+        let dt = if self.lit.is_empty() { 0.008 } else { (now - self.lit_at).as_secs_f32() };
+        self.lit_at = now;
+        let step = if cx.reduce_motion() { 1. } else { dt / motion::d(motion::HOVER).as_secs_f32() };
+        let color = theme::colors(cx).raise_2;
+        let mut moving = false;
+        let mut out = Vec::new();
+        for g in grounds {
+            let on = self.hovered == Some(g.place);
+            let was = self.lit.get(&g.place).copied().unwrap_or(0.);
+            let v = if on { (was + step).min(1.) } else { (was - step).max(0.) };
+            moving |= v != if on { 1. } else { 0. };
+            if v > 0. {
+                self.lit.insert(g.place, v);
+                out.push((g, color.opacity(color.a * v)));
+            } else {
+                self.lit.remove(&g.place);
+            }
+        }
+        if moving {
+            window.request_animation_frame();
+        }
+        out
+    }
+
     /// The trophies in sight, laid out where the page has left room for them.
-    fn cast(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Vec<(ContentMask<Pixels>, AnyElement)> {
-        let slots = self.slots.0.borrow().clone();
+    fn cast(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Cast {
+        let slots = self.slots.0.borrow().slots.clone();
         // One moment for the whole frame: no loop ends between here and the painting.
         let now = Instant::now();
         let coming = self.direct(&slots, now, window, cx);
-        let faded = self.slots.1.get();
+        let faded = 1. - self.slots.0.borrow().gone;
+        let lit = self.light(now, window, cx);
         self.painted.clear();
         // Those a screen away are drawn before they come into sight.
         let sight = Bounds::new(Point::default(), window.viewport_size());
@@ -408,7 +473,7 @@ impl Stage {
         }
         self.drawn = true;
         self.keep(cx);
-        out
+        (lit, out)
     }
 
     /// Puts the pictures away once the page has not been drawn for a while: another tab, the
@@ -439,6 +504,9 @@ impl Stage {
     }
 }
 
+/// What a frame of the stage paints: the lit grounds, and the trophies over them.
+type Cast = (Vec<(Ground, Hsla)>, Vec<(ContentMask<Pixels>, AnyElement)>);
+
 /// Draws the stage again as soon as somebody on it has another frame (`Stage::frame`), not as
 /// often as the screen could.
 fn again(stage: WeakEntity<Stage>, window: &mut Window) {
@@ -465,7 +533,12 @@ impl Render for Stage {
         let this = cx.entity();
         canvas(
             move |_, window, cx| this.update(cx, |this, cx| this.cast(window, cx)),
-            |_, cast, window, cx| {
+            |_, (lit, cast): Cast, window, cx| {
+                for (g, color) in lit {
+                    window.with_content_mask(Some(ContentMask { bounds: g.sight }), |window| {
+                        window.paint_quad(fill(g.at, color).corner_radii(g.radius));
+                    });
+                }
                 for (mask, mut trophy) in cast {
                     window.with_content_mask(Some(mask), |window| trophy.paint(window, cx));
                 }

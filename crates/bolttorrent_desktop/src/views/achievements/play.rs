@@ -199,20 +199,23 @@ impl Play {
 
     /// One that stands ready begins once it is `called` and its first picture is `drawn`: with a clock
     /// that ran before that it would begin with a jump. A slow computer does not hold it for long.
-    pub fn wait(&mut self, called: bool, drawn: bool, now: Instant) {
+    /// Gives how long it waited for the picture, when it begins.
+    pub fn wait(&mut self, called: bool, drawn: bool, now: Instant) -> Option<Duration> {
         const LONG: Duration = Duration::from_millis(400);
         if !self.stands {
-            return;
+            return None;
         }
         if !called {
             self.called = None;
-            return;
+            return None;
         }
-        let since = *self.called.get_or_insert(now);
-        if drawn || now.saturating_duration_since(since) >= LONG {
-            self.stands = false;
-            self.since = self.since.max(now);
+        let waited = now.saturating_duration_since(*self.called.get_or_insert(now));
+        if !drawn && waited < LONG {
+            return None;
         }
+        self.stands = false;
+        self.since = self.since.max(now);
+        Some(waited)
     }
 
     /// While there is a reason to play it goes on; without one it goes to the end of the act or the

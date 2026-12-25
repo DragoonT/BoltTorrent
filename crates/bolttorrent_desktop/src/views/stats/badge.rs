@@ -117,18 +117,29 @@ impl Page<'_> {
     /// What answers the pointer and the keyboard, whatever is inside: it wakes the trophy, a
     /// press opens the gallery at it.
     /// `foot`: where it stands, for what is said under it.
-    fn spot(&self, id: String, place: Place, at: Option<Award>, foot: &Foot, skin: &Skin) -> Stateful<Div> {
-        let (hover, press) = (skin.p.raise_2, skin.p.raise_3);
+    fn spot(
+        &self,
+        id: String,
+        place: Place,
+        at: Option<Award>,
+        foot: &Foot,
+        skin: &Skin,
+        cx: &gpui_kit::App,
+    ) -> Stateful<Div> {
+        let press = skin.p.raise_3;
+        let radius = theme::r(if skin.classic { 6. } else { 12. });
+        // Under the pointer it lights up on the stage: the page is not laid out again for that.
+        let light = self.stage.read(cx).slots.ground(place, radius);
         let stage = self.stage.clone();
         let note = foot.clone();
         div()
             .id(SharedString::from(id.clone()))
             .relative()
             .debug_selector(move || id.clone())
-            .rounded(theme::r(if skin.classic { 6. } else { 12. }))
+            .rounded(radius)
             .cursor_pointer()
             .key_stop()
-            .hover(move |s| s.bg(hover))
+            .child(light)
             .active(move |s| s.bg(press))
             .on_hover(move |over, _, cx| {
                 stage.update(cx, |s, cx| s.hover(place, *over, cx));
@@ -165,7 +176,7 @@ impl Page<'_> {
                 .children(at.map(copy::earned_on)),
         };
         let stage = self.stage.read(cx);
-        self.spot("stats-ach-latest".into(), stage.large, Some(s.award), &Foot::default(), skin)
+        self.spot("stats-ach-latest".into(), stage.large, Some(s.award), &Foot::default(), skin, cx)
             .flex()
             .items_center()
             .gap(px(BESIDE))
@@ -221,7 +232,7 @@ impl Page<'_> {
             }
         }
         let at = Foot::default();
-        self.spot(format!("stats-ach-{}", a.rule().key), place, Some(a), &at, skin)
+        self.spot(format!("stats-ach-{}", a.rule().key), place, Some(a), &at, skin, cx)
             .map(cell)
             .tooltip(tip_under(at, says(copy::rule_text(s).to_owned(), more)))
             .child(self.stage.read(cx).slots.slot(place, a, dress, w))
@@ -241,7 +252,7 @@ impl Page<'_> {
         );
         let at = Foot::default();
         Some(
-            self.spot("stats-ach-secrets".into(), place, Some(a), &at, skin)
+            self.spot("stats-ach-secrets".into(), place, Some(a), &at, skin, cx)
                 .map(cell)
                 .tooltip(tip_under(at, says(hint.to_owned(), Vec::new())))
                 .child(self.stage.read(cx).slots.slot(place, a, Dress::Covered, w))

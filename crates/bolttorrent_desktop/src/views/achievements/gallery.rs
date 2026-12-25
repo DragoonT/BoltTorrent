@@ -127,6 +127,8 @@ pub struct AchievementsView {
     detail_scroll: ScrollHandle,
     /// Opened at this one: its line comes into view once the list is there.
     bring: Option<Award>,
+    /// What the model said last: open or not, at which award, and the list.
+    told: (bool, Option<Award>, Vec<AwardState>),
     /// It is in the window, coming or going too.
     drawn: bool,
     /// Where the trophies play (`over`).
@@ -138,7 +140,17 @@ pub struct AchievementsView {
 
 impl AchievementsView {
     pub fn new(model: Entity<AppModel>, cx: &mut Context<Self>) -> Self {
-        cx.observe(&model, |_, _, cx| cx.notify()).detach();
+        // The model speaks several times a second, nearly always of something else.
+        cx.observe(&model, |this: &mut Self, model, cx| {
+            let m = model.read(cx);
+            let open = m.achievements_open;
+            let now = (open, m.achievements_focus, if open { m.awards() } else { Vec::new() });
+            if this.told != now {
+                this.told = now;
+                cx.notify();
+            }
+        })
+        .detach();
         let stage = cx.new(|cx| Stage::new(model.clone(), art::Room::Gallery, cx));
         Self {
             model,
@@ -150,6 +162,7 @@ impl AchievementsView {
             scroll: ScrollHandle::new(),
             detail_scroll: ScrollHandle::new(),
             bring: None,
+            told: Default::default(),
             drawn: false,
             stage,
             #[cfg(test)]
@@ -244,7 +257,6 @@ type Line = (AnyElement, Vec<Award>);
 struct Ground {
     tile: gpui_kit::Hsla,
     on: gpui_kit::Hsla,
-    hover: gpui_kit::Hsla,
     press: gpui_kit::Hsla,
     radius: f32,
 }
@@ -275,20 +287,20 @@ impl Parts<'_> {
     /// What a press picks and the pointer wakes, whatever is inside.
     fn spot(&self, id: String, s: &AwardState, place: Place, cx: &mut Context<AchievementsView>) -> Stateful<Div> {
         let (a, g) = (s.award, self.ground);
+        let picked = self.picked == Some(a);
+        let radius = theme::r(g.radius);
+        let light = (!picked).then(|| self.stage.read(cx).slots.ground(place, radius));
         let stage = self.stage.clone();
         div()
             .id(SharedString::from(id.clone()))
             .debug_selector(move || id)
-            .rounded(theme::r(g.radius))
+            .relative()
+            .rounded(radius)
             .cursor_pointer()
             .key_stop()
-            .map(|d| {
-                if self.picked == Some(a) {
-                    d.bg(g.on)
-                } else {
-                    d.hover(move |d| d.bg(g.hover)).active(move |d| d.bg(g.press))
-                }
-            })
+            .map(|d| if picked { d.bg(g.on) } else { d.active(move |d| d.bg(g.press)) })
+            // Under the pointer it lights up on the stage, with the trophies.
+            .children(light)
             .on_hover(move |over, _, cx| stage.update(cx, |s, cx| s.hover(place, *over, cx)))
             .on_click(cx.listener(move |this, _, _, cx| this.pick(a, cx)))
     }
@@ -324,11 +336,12 @@ impl Parts<'_> {
             .child(div().text(12., 17.).text_color(p.text_3).whitespace_nowrap().child(of))
     }
 
-    /// The name of a trophy, and a line under it.
-    fn words(&self, name: &'static str, dim: bool, foot: Option<(String, bool)>) -> Div {
+    /// The name of a trophy, and a line under it, in a cell `w` wide. Its width is given all the way
+    /// down: in boxes that stretch, every text is measured again and again.
+    fn words(&self, name: &'static str, dim: bool, foot: Option<(String, bool)>, w: f32) -> Div {
         let p = self.p;
         div()
-            .w_full()
+            .w(px(w))
             .px(px(3.))
             .col()
             .gap(px(1.))
@@ -361,7 +374,8 @@ impl Parts<'_> {
         let row = div().flex().gap(px(GAP)).children(near.iter().map(|a| {
             let s = a.state;
             let place = Place::Near(s.award);
-            self.tile().w(px(w.floor())).child(
+            let w = w.floor();
+            self.tile().w(px(w)).child(
                 self.spot(format!("ach-near-{}", s.award.rule().key), s, place, cx)
                     .flex_1()
                     .row(12.)
@@ -370,7 +384,7 @@ impl Parts<'_> {
                     .child(self.trophy(s, place, 72., cx))
                     .child(
                         div()
-                            .rest()
+                            .w(px(w - 2. - 24. - 72. - 12.))
                             .col()
                             .gap(px(5.))
                             .child(
@@ -400,7 +414,7 @@ impl Parts<'_> {
     fn path(&self, path: &Path, w: f32, cx: &mut Context<AchievementsView>) -> Div {
         let p = self.p;
         let n = path.steps.len();
-        let (_, trophy) = step(w, n);
+        let (cell, trophy) = step(w, n);
         let next = path.next();
         let of = Lf!("{got} of {all}", "{got} из {all}", got = path.earned(), all = n);
         let standing = copy::standing(path.steps[0]);
@@ -415,8 +429,8 @@ impl Parts<'_> {
                 None => None,
             };
             self.spot(format!("ach-{}", s.award.rule().key), s, place, cx)
-                .flex_1()
-                .min_w_0()
+                .w(px(cell))
+                .flex_shrink_0()
                 .col()
                 .items_center()
                 .gap(px(6.))
@@ -425,7 +439,7 @@ impl Parts<'_> {
                 .child(self.trophy(s, place, trophy, cx))
                 // The line of the path goes through here (`track`).
                 .child(div().h(px(TRACK_H)))
-                .child(self.words(copy::name(s), !s.earned() && next != Some(i), foot))
+                .child(self.words(copy::name(s), !s.earned() && next != Some(i), foot, cell))
         }));
         let y = 6. + trophy + 6. + TRACK_H / 2.;
         self.tile()
@@ -445,9 +459,10 @@ impl Parts<'_> {
         let most = ((self.room.list - 2. * TILE_PAD) / 118.).floor().max(3.) as usize;
         let lines = list.len().div_ceil(most).max(1);
         let each = list.len().div_ceil(lines).max(1);
-        let (_, trophy) = step(self.room.list, each);
+        let trophy = step(self.room.list, each).1;
         (list.chunks(each))
             .map(|line| {
+                let (cell, _) = step(self.room.list, line.len());
                 div()
                     .flex()
                     .px(px(TILE_PAD))
@@ -455,15 +470,15 @@ impl Parts<'_> {
                         let place = Place::Card(s.award);
                         let foot = s.earned_unix.map(|at| (copy::earned_on(at), false));
                         self.spot(format!("ach-{}", s.award.rule().key), s, place, cx)
-                            .flex_1()
-                            .min_w_0()
+                            .w(px(cell))
+                            .flex_shrink_0()
                             .col()
                             .items_center()
                             .gap(px(6.))
                             .pt(px(6.))
                             .pb(px(10.))
                             .child(self.trophy(s, place, trophy, cx))
-                            .child(self.words(copy::name(s), !s.earned(), foot))
+                            .child(self.words(copy::name(s), !s.earned(), foot, cell))
                     }))
                     .into_any_element()
             })
@@ -496,7 +511,7 @@ impl Parts<'_> {
                 .px(px(6.))
                 .py(px(4.))
                 .child(self.trophy(s, place, 44., cx))
-                .child(div().rest().text(12., 16.).text_color(p.text_2).child(copy::rule_text(s)))
+                .child(div().w(px(w - 12. - 8. - 44.)).text(12., 16.).text_color(p.text_2).child(copy::rule_text(s)))
         }));
         let tile = self
             .tile()
@@ -784,7 +799,6 @@ impl Render for AchievementsView {
             ground: Ground {
                 tile,
                 on: flat(p.raise_3, p.surface),
-                hover,
                 press: dialogs::press_shade(tile, hover, &p),
                 radius: if classic { 6. } else { 12. },
             },
@@ -817,7 +831,7 @@ impl Render for AchievementsView {
             .font_features(theme::tnum())
             .col()
             .gap(px(GAP))
-            .children(lines.into_iter().map(|(line, _)| div().flex_shrink_0().child(line)));
+            .children(lines.into_iter().map(|(line, _)| div().w(px(room.list)).flex_shrink_0().child(line)));
 
         let fade = self.detail_fade(window, cx);
         let detail = (self.picked)
