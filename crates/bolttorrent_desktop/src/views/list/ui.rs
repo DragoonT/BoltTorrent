@@ -4,10 +4,11 @@
 use crate::theme::KeyStop as _;
 use gpui_kit::{
     Div, FontWeight, Hsla, InteractiveElement as _, ParentElement as _, SharedString, Stateful,
-    StatefulInteractiveElement as _, Styled as _, div, prelude::FluentBuilder as _, px,
+    Styled as _, div, prelude::FluentBuilder as _, px,
 };
 
 use crate::{
+    motion::touch::{self, ROUND, Touch as _},
     present::Tone,
     theme::{self, Palette, glyph, mix},
     views::{details::ui::seg_face, tablo::anim::{hit_area, pressed}},
@@ -81,9 +82,8 @@ pub fn button(
         .when(variant == Variant::Ghost, |this| {
             this.border_1().border_color(p.line_2)
         })
-        .hover(move |s| s.bg(hover_bg).text_color(hover_fg))
-        .active(move |s| s.bg(pressed(hover_bg, hover_fg)).text_color(hover_fg))
-        .when_some(g, |this, g| this.child(icon(g, 16.)))
+        .touch(hover_bg, hover_fg, ROUND)
+        .when_some(g, |this, g| this.child(touch::glyph(g, 16.)))
         .children(label)
 }
 
@@ -108,9 +108,9 @@ pub fn icon_button(id: impl Into<SharedString>, g: char, p: &Palette) -> Statefu
         .items_center()
         .justify_center()
         .text_color(p.text_2)
-        .group_hover(group.clone(), move |s| s.bg(hover_bg).text_color(hover_fg))
-        .group_active(group.clone(), move |s| s.bg(press).text_color(hover_fg))
-        .child(icon(g, 16.));
+        .group_hover(group.clone(), move |s| s.text_color(hover_fg))
+        .child(touch::glow_wide(hover_bg, press, ROUND, 2., 5.))
+        .child(touch::glyph(g, 16.));
     hit_area(id, group, 2., 5.).child(face)
 }
 
@@ -147,7 +147,7 @@ pub fn view_button(id: &'static str, g: char, word: Option<&'static str>, on: bo
         .px(px(if word.is_some() { 10. } else { 6. }))
         .py(px(3.))
         .text_size(theme::fs(12.))
-        .child(theme::icon_inherit_as(g, 16., on))
+        .children(theme::glyph_key(g).map(|name| touch::icon_as(name, 16., on)))
         .children(word)
 }
 
@@ -209,14 +209,12 @@ fn chip_face(id: impl Into<SharedString>, on: bool, p: &Palette) -> Stateful<Div
                 this.bg(face)
                     .text_color(ink)
                     .border_color(face)
-                    .hover(move |s| s.bg(face).text_color(ink))
-                    .active(move |s| s.bg(press).border_color(press))
+                    .hover(move |s| s.text_color(ink))
+                    .child(touch::glow(gpui_kit::transparent_black(), press, ROUND))
             } else {
-                let press = pressed(hover_bg, hover_fg);
                 this.text_color(p.text_2)
                     .border_color(p.line_2)
-                    .hover(move |s| s.bg(hover_bg).text_color(hover_fg))
-                    .active(move |s| s.bg(press).text_color(hover_fg))
+                    .touch(hover_bg, hover_fg, theme::r(13.))
             }
         })
 }
@@ -224,7 +222,7 @@ fn chip_face(id: impl Into<SharedString>, on: bool, p: &Palette) -> Stateful<Div
 /// A quiet button with only its glyph, 28 px round: `button(Quiet, sm)` when the row has no
 /// room for its word (the tooltip says it).
 pub fn quiet_icon(id: impl Into<SharedString>, g: char, p: &Palette) -> Stateful<Div> {
-    quiet_face(id, p).child(icon(g, 16.))
+    quiet_face(id, p).child(touch::glyph(g, 16.))
 }
 
 /// The same without its glyph, for an icon that has no key.
@@ -242,8 +240,7 @@ pub fn quiet_face(id: impl Into<SharedString>, p: &Palette) -> Stateful<Div> {
         .text_color(p.text_2)
         .cursor_pointer()
         .key_stop()
-        .hover(move |s| s.bg(hover_bg).text_color(hover_fg))
-        .active(move |s| s.bg(pressed(hover_bg, hover_fg)).text_color(hover_fg))
+        .touch(hover_bg, hover_fg, ROUND)
 }
 
 /// `.row-st`: the state word as a small pill.

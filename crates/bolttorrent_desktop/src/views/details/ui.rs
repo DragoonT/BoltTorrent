@@ -15,6 +15,7 @@ use gpui_kit::{
 };
 
 use crate::{
+    motion::touch::{self, Touch as _},
     theme::{self, Palette, glyph, mix},
     views::tablo::anim::{hit_area, pressed},
 };
@@ -68,13 +69,10 @@ pub fn button(
             if disabled {
                 this.opacity(0.45)
             } else {
-                let press = pressed(hover_bg, hover_fg);
-                this.cursor_pointer().key_stop()
-                    .hover(move |s| s.bg(hover_bg).text_color(hover_fg))
-                    .active(move |s| s.bg(press).text_color(hover_fg))
+                this.cursor_pointer().key_stop().touch(hover_bg, hover_fg, theme::r(6.))
             }
         })
-        .when_some(g, |this, g| this.child(icon(g, 16.)))
+        .when_some(g, |this, g| this.child(touch::glyph(g, 16.)))
         .child(label.into())
 }
 
@@ -118,9 +116,9 @@ pub fn icon_button_roomy(
         .rounded(theme::r(6.))
         .middle()
         .pl(px(nudge))
-        .group_hover(group.clone(), move |s| s.bg(hover_bg).text_color(hover_fg))
-        .group_active(group.clone(), move |s| s.bg(press).text_color(hover_fg))
-        .child(icon(g, if small { 12. } else { 16. }));
+        .group_hover(group.clone(), move |s| s.text_color(hover_fg))
+        .child(touch::glow_wide(hover_bg, press, theme::r(6.), 3., y))
+        .child(touch::glyph(g, if small { 12. } else { 16. }));
     hit_area(id, group, 3., y)
         .text_color(p.text_2)
         .child(face)
@@ -187,42 +185,32 @@ pub fn seg_button(
     seg_face(id, on, p).child(label.to_owned())
 }
 
-/// The same without its words.
+/// The same without its words. The chosen one's ground slides to the next (`touch::plate`).
 pub fn seg_face(id: impl Into<SharedString>, on: bool, p: &Palette) -> Stateful<Div> {
-    let hover_fg = p.text;
+    let id: SharedString = id.into();
+    let (color, shadow) = if p.dark { (p.raise_3, 0.2) } else { (gpui_kit::white(), 0.12) };
+    let r = theme::r(6.);
+    let ground = touch::Ground { color, shadow: vec![small_shadow(shadow)], r };
+    // The others answer with the chosen one's surface, faintly.
+    let hover = if on { gpui_kit::transparent_black() } else { p.raise_2.opacity(0.6) };
+    let press = if on { hover } else { p.raise_2 };
+    let ink = p.text;
     div()
-        .id(id.into())
+        .id(id.clone())
         .flex_1()
         .middle()
         .px(px(8.))
         .py(px(5.))
-        .rounded(theme::r(6.))
+        .rounded(r)
         .text(13., 18.)
         .font_weight(FontWeight::MEDIUM)
         .whitespace_nowrap()
         .cursor_pointer()
         .key_stop()
-        .map(|this| {
-            if on {
-                // Hover and press change nothing on the chosen one; they keep GPUI tracking the
-                // pointer over it, so it does not come back lit when another one is chosen.
-                let this = this
-                    .text_color(p.text)
-                    .hover(move |s| s.text_color(hover_fg))
-                    .active(move |s| s.text_color(hover_fg));
-                if p.dark {
-                    this.bg(p.raise_3).shadow(vec![small_shadow(0.2)])
-                } else {
-                    this.bg(gpui_kit::white()).shadow(vec![small_shadow(0.12)])
-                }
-            } else {
-                // The chosen one's surface, faintly, while the pointer presses.
-                let press = p.raise_2;
-                this.text_color(p.text_2)
-                    .hover(move |s| s.text_color(hover_fg))
-                    .active(move |s| s.bg(press).text_color(hover_fg))
-            }
-        })
+        .text_color(if on { p.text } else { p.text_2 })
+        .hover(move |s| s.text_color(ink))
+        .child(touch::member(id, on.then_some(ground)))
+        .child(touch::glow(hover, press, r))
 }
 
 /// `.seg`: the frame around its buttons.
@@ -233,6 +221,7 @@ pub fn seg(p: &Palette) -> Div {
         .gap(px(2.))
         .rounded(theme::r(8.))
         .bg(p.raise_2)
+        .child(touch::plate())
 }
 
 /// `0 1px 2px rgba(0,0,0,a)`.

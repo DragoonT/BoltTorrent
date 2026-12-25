@@ -11,6 +11,12 @@ items into the signed update file. -->
 
 ## Next
 
+### The window
+
+- What you point at answers at once: a soft light under the pointer, deeper under a press, and an icon that makes one small move, as a
+  folder that opens or an arrow that sets off. The light under Rows, Table and the other switches slides to what you chose. With
+  animations off nothing moves.
+
 ### Your VPN
 
 - Settings have a page **VPN**. It finds the VPN on your computer by itself, whatever its protocol: by its network adapter, or by the

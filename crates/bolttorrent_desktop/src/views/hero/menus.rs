@@ -1,7 +1,7 @@
 //! The menus of the tiles, and the row as the user arranges it: a tile dragged to another place.
 
 use super::*;
-use crate::theme::Words as _;
+use crate::{motion::touch::{self, Touch as _}, theme::Words as _};
 
 /// A tile being dragged to another place in the row.
 #[derive(Clone, Copy)]
@@ -33,21 +33,19 @@ pub(super) fn kind_switch(mode: Kind, p: &Palette, cx: &Context<HeroView>) -> Di
     // Arrows only: the tile's title says which side is shown, the hint says it in words.
     let item = |k: Kind, glyph: &'static str, hint: &'static str| {
         let on = mode == k;
-        let (hover, press) = (p.text_2, p.raise_3);
+        let r = theme::r(6.);
+        let ground = on.then(|| touch::Ground { color: p.raise_2, shadow: Vec::new(), r });
+        let id = SharedString::from(format!("hero-kind-{k:?}"));
         div()
-            .id(SharedString::from(format!("hero-kind-{k:?}")))
+            .id(id.clone())
             .occlude()
             .middle()
             .size(px(24.))
-            .rounded(theme::r(6.))
+            .rounded(r)
             .text_color(if on { p.text } else { p.text_3 })
-            .when(on, |d| d.bg(p.raise_2))
-            .when(!on, |d| {
-                d.cursor_pointer().key_stop()
-                    .hover(move |s| s.text_color(hover))
-                    .active(move |s| s.bg(press))
-            })
-            .child(theme::svg_icon_inherit_as(glyph, 16., on))
+            .child(touch::member(id, ground))
+            .when(!on, |d| d.cursor_pointer().key_stop().touch(p.raise, p.text, r))
+            .child(touch::icon_as(glyph, 16., on))
             .tooltip(tip(hint))
             .on_click(cx.listener(move |this, _, _, cx| {
                 this.model.update(cx, |m, cx| m.set_mode(k, cx));
@@ -59,6 +57,7 @@ pub(super) fn kind_switch(mode: Kind, p: &Palette, cx: &Context<HeroView>) -> Di
         .rounded(theme::r(8.))
         .border_1()
         .border_color(p.line)
+        .child(touch::plate())
         .child(item(
             Kind::Intake,
             "inbox",
@@ -136,11 +135,7 @@ impl HeroView {
     /// «30 мин ⌄» in the speed tile's title: how much time the chart shows.
     pub(super) fn span_button(&self, span: ChartSpan, p: &Palette, cx: &Context<Self>) -> AnyElement {
         // On paper the first raised ground is the tile's own white.
-        let (rest, hover, press) = if p.dark {
-            (p.raise, p.raise_2, p.raise_3)
-        } else {
-            (p.raise_2, p.raise_3, p.raise_3)
-        };
+        let (rest, hover) = if p.dark { (p.raise, p.raise_2) } else { (p.raise_2, p.raise_3) };
         let open = self.span_open;
         let at = self.span_at.clone();
         div()
@@ -160,11 +155,10 @@ impl HeroView {
             .whitespace_nowrap()
             .cursor_pointer()
             .key_stop()
-            .hover(|s| s.bg(hover).text_color(p.text))
-            .active(|s| s.bg(press))
+            .touch(hover, p.text, theme::r(6.))
             .child(canvas(move |b, _, _| at.set(b), |_, (), _, _| {}).cover())
             .child(span_short(span))
-            .child(theme::svg_icon_inherit("chevron-down", 12.))
+            .child(touch::icon("chevron-down", 12.))
             // The hint would cover the menu it opens.
             .when(self.menu.is_none(), |d| {
                 d.tooltip(tip(L("How much time the chart shows", "За какое время график")))

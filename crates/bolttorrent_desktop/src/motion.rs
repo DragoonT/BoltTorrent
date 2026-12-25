@@ -15,6 +15,8 @@
 //! `--slow <x>` stretches every duration here by `x`, for frame-by-frame pictures
 //! (`tools/gpui-film.ps1`).
 
+pub mod touch;
+
 use crate::theme::Words as _;
 use std::{
     sync::atomic::{AtomicBool, AtomicU32, Ordering},
@@ -220,6 +222,13 @@ impl Tween {
         self.at = Instant::now();
         self.dur = if still { Duration::ZERO } else { d(dur) };
         self.curve = curve;
+    }
+
+    /// It set off so much earlier: the first frame shows it on its way already.
+    fn ahead(&mut self, by: Duration) {
+        if !self.dur.is_zero() && let Some(at) = self.at.checked_sub(d(by)) {
+            self.at = at;
+        }
     }
 }
 
