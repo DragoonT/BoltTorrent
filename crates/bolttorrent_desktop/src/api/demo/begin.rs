@@ -137,6 +137,9 @@ impl State {
         if scenario == Scenario::Full {
             full::set(&mut st);
         }
+        if scenario == Scenario::Again {
+            again::set(&mut st);
+        }
         st
     }
 
@@ -429,6 +432,7 @@ impl State {
                 Scenario::Queue => queue::seeds(),
                 Scenario::Miles => miles::seeds(),
                 Scenario::Full => full::seeds(),
+                Scenario::Again => again::seeds(),
                 Scenario::Checks => checks::seeds(),
                 Scenario::Stops => stop_states::seeds(),
                 Scenario::Slow => slow::seeds(),

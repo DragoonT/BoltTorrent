@@ -24,6 +24,17 @@ items into the signed update file. -->
 - What you point at answers at once: a soft light under the pointer, deeper under a press, and an icon that makes one small move, as a
   folder that opens or an arrow that sets off. The light under Rows, Table and the other switches slides to what you chose. With
   animations off nothing moves.
+- BoltTorrent opens where you left it and as big as you left it, also when it starts minimised or in the tray: until now such a start came up
+  at a size Windows chose, and that size was kept. The first time it opens at 1430 × 766 in the middle of the screen, less where
+  the screen is smaller.
+- The card over a stretch chosen on the speed chart hangs over that stretch and points at it, however wide the window gets. It stays over its
+  own tile, does not cover the label under the pointer, and goes when the stretch leaves the chart.
+- The column beside the list, with no torrent selected, is worth a look now: what needs attention, what finishes next and at what time, what
+  was downloaded lately (a press opens the folder), and the rules for new downloads, which you change right there: how many at a time,
+  how long they seed, and the room on the disk.
+- The log in it is short. The lines of one torrent stand together, and what happened again and again is said once: “4 times since 11:43”.
+  “Show all” opens the whole log.
+- A line that does something on a press lights up softly under the pointer instead of jumping; the others stay still.
 
 ### Your VPN
 

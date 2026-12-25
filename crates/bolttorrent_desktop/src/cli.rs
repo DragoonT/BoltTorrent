@@ -110,7 +110,7 @@ pub const HELP: &str = "bolttorrent: BoltTorrent's window on GPUI + GPUI Kit
                              key <k>,
                              drag <path|path> <x>,<y>, dragto|drop <x>,<y>, dragout (files)
   --slow <x>                 the window's animations take x times longer
-  --size <W>x<H>             window size in logical pixels (default 1200x820)
+  --size <W>x<H>             window size in logical pixels (default 1430x766)
   --theme system|dark|light  the theme for this run
   --lang en|ru               the language for this run
   --look tablo|classic       the window's look for this run
@@ -161,6 +161,7 @@ pub const HELP: &str = "bolttorrent: BoltTorrent's window on GPUI + GPUI Kit
              plain           no VPN and no Air: what most people see
              unreached       plain with what Settings can help with: a busy port, nobody gets in
              few             four seeds whose long names differ only at the end
+             again           two finished downloads, one refused by its trackers for hours
              full            hardly any room on a disk («Free up space»)
              queue           two downloads at a time and five waiting for their turn
              found           a download pointed at a folder with a part of its files

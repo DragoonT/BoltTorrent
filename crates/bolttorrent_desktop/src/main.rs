@@ -33,6 +33,7 @@ mod model_undo;
 mod model_update;
 mod motion;
 mod own_texts;
+mod place;
 mod prefs;
 #[path = "../../recover_list.rs"]
 mod recover_list;

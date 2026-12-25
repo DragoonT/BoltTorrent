@@ -471,7 +471,8 @@ fn classic_tools(q: &Palette) -> Div {
                 .child(theme::svg_icon("plus", 11., q.bg))
                 .child(L("Add torrent", "Добавить торрент")),
         )
-        .child(tool("pause", L("Pause", "Пауза")))
+        // Larger text needs its room for the filter.
+        .when(super::ui::text_scale() < 1.1, |d| d.child(tool("pause", L("Pause", "Пауза"))))
         .child(
             div()
                 .rest()
@@ -493,8 +494,8 @@ fn classic_split(q: &Palette, n: usize, wide: bool) -> Div {
         div()
             .flex_shrink_0()
             .h(px(row_h(20.)))
-            .px(px(6.))
-            .row(5.)
+            .px(px(5.))
+            .row(4.)
             .rounded(theme::r(5.))
             .text_color(if on { q.text } else { q.text_2 })
             .when(on, |d| d.bg(q.raise_3))
@@ -504,8 +505,8 @@ fn classic_split(q: &Palette, n: usize, wide: bool) -> Div {
     };
     let side = div()
         .flex_shrink_0()
-        .w(px(108.))
-        .p(px(6.))
+        .w((theme::fs(10.) * 9.5).max(px(115.)))
+        .p(px(4.))
         .col()
         .gap(px(1.))
         .bg(q.bg_2)
@@ -528,10 +529,10 @@ fn classic_split(q: &Palette, n: usize, wide: bool) -> Div {
 
     // The columns: the name takes what is left.
     let cols = |d: Div, a: AnyElement, b: AnyElement| {
-        d.px(px(9.))
-            .row(8.)
+        d.px(px(7.))
+            .row(6.)
             .child(div().rest().truncate().child(a))
-            .child(div().flex_shrink_0().w(px(84.)).child(b))
+            .child(div().flex_shrink_0().w(px(78.)).child(b))
     };
     let text = |t: &'static str| div().child(t).into_any_element();
     let head = cols(

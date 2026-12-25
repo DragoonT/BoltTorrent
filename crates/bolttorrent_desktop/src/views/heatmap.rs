@@ -111,16 +111,51 @@ pub struct HeatmapView {
     hover: Option<usize>,
     /// Keyboard: the active day.
     active: Option<usize>,
+    /// What it was drawn with.
+    told: Option<Shown>,
+}
+
+#[derive(PartialEq)]
+struct Shown {
+    lang: crate::i18n::Lang,
+    first: NaiveDate,
+    shades: Vec<Option<u8>>,
+    total: String,
+    best: String,
 }
 
 impl HeatmapView {
     pub fn new(model: Entity<AppModel>, cx: &mut Context<Self>) -> Self {
-        cx.observe(&model, |_, _, cx| cx.notify()).detach();
+        // Today grows with every second: it is drawn again when that shows, not each time.
+        cx.observe(&model, |this, _, cx| {
+            let shown = this.shown(cx);
+            if this.told.as_ref() != Some(&shown) {
+                this.told = Some(shown);
+                cx.notify();
+            }
+        })
+        .detach();
         Self {
             model,
             focus: cx.focus_handle().tab_stop(true).tab_index(0),
             hover: None,
             active: None,
+            told: None,
+        }
+    }
+
+    /// What changes in the picture: the shade of each day, and the sums in words.
+    fn shown(&self, cx: &Context<Self>) -> Shown {
+        let m = self.model.read(cx);
+        let cells = cells(&m.daily, m.mode == Kind::Air, crate::clock::local().date_naive());
+        let steps = steps(&cells);
+        let sum = |v: u64| bytes(v);
+        Shown {
+            lang: crate::i18n::lang(),
+            first: cells[0].date,
+            shades: cells.iter().map(|c| c.v.map(|v| level(v, steps))).collect(),
+            total: sum(cells.iter().filter_map(|c| c.v).sum()),
+            best: sum(cells.iter().filter_map(|c| c.v).max().unwrap_or(0)),
         }
     }
 

@@ -2,7 +2,7 @@
 //! happened again and again on one day is one line with the number of times, and one tracker
 //! that failed for ten torrents is one line too; a press on the number shows each of them.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{HashMap, HashSet, hash_map::Entry as MapEntry};
 
 use chrono::NaiveDate;
 
@@ -132,26 +132,27 @@ pub struct Day {
 /// The events (newest first, as the engine keeps them) by the local day, with the alike ones of
 /// a day in one line where the newest of them stands.
 pub fn days(events: &[&EngineEvent]) -> Vec<Day> {
-    let mut out: Vec<Day> = Vec::new();
-    // What a line of this day says → its place.
+    let date = |e: &EngineEvent| local(e.at_unix).date_naive();
+    events
+        .chunk_by(|a, b| date(a) == date(b))
+        .map(|day| Day { date: date(day[0]), lines: lines(day) })
+        .collect()
+}
+
+/// The events (newest first) with the alike ones in one line, where the newest of them stands. The
+/// column beside the list counts them so too, over days (`views::side::log`).
+pub fn lines(events: &[&EngineEvent]) -> Vec<Entry> {
+    let mut out: Vec<Entry> = Vec::new();
+    // What a line says → its place.
     let mut at: HashMap<(KindKey, Option<&str>, &str), usize> = HashMap::new();
     for e in events {
-        let date = local(e.at_unix).date_naive();
-        if out.last().is_none_or(|d| d.date != date) {
-            out.push(Day { date, lines: Vec::new() });
-            at.clear();
-        }
-        let Some(day) = out.last_mut() else {
-            continue;
-        };
         // A tracker is one thing, however many torrents asked it.
         let who = if e.kind == EventKind::TrackerError { None } else { whose(e) };
-        let key = (KindKey(e.kind), who, e.text.as_str());
-        match at.get(&key) {
-            Some(&i) => day.lines[i].events.push((*e).clone()),
-            None => {
-                at.insert(key, day.lines.len());
-                day.lines.push(Entry { events: vec![(*e).clone()] });
+        match at.entry((KindKey(e.kind), who, e.text.as_str())) {
+            MapEntry::Occupied(i) => out[*i.get()].events.push((*e).clone()),
+            MapEntry::Vacant(place) => {
+                place.insert(out.len());
+                out.push(Entry { events: vec![(*e).clone()] });
             }
         }
     }

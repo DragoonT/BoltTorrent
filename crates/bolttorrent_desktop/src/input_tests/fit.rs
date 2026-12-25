@@ -126,7 +126,7 @@ impl Pane {
             Pane::Add => add_window::min_size(),
         };
         let big = match self {
-            Pane::Main => theme::size::window_default(),
+            Pane::Main => (theme::size::window_default().0, 820.),
             Pane::Mini => mini::SIZE,
             Pane::Out(p) => popout::default_size(p),
             Pane::Add => (add_window::min_size().0, add_window::MOST),
@@ -305,6 +305,12 @@ impl Glass {
         self.resize(Pane::of(&scene).sizes()[0]);
         self.frames(3);
         for step in scene.presses() {
+            // Nothing selected: the column beside the list.
+            if step == "escape" {
+                self.cx().simulate_keystrokes("escape");
+                self.frames(3);
+                continue;
+            }
             let (button, what) = match step.strip_prefix('^') {
                 Some(rest) => (MouseButton::Right, rest),
                 None => (MouseButton::Left, step),

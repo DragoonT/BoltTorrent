@@ -93,7 +93,7 @@ impl Fit {
         text: 1.,
         system_font: false,
         leading: None,
-        window: (1200., 820.),
+        window: (1430., 766.),
         window_min: (960., 640.),
     };
 

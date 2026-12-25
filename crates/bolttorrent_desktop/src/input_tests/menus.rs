@@ -30,7 +30,7 @@ impl Win {
         self.cx.debug_bounds(name.to_owned().leak()).unwrap_or_else(|| panic!("{name} is drawn"))
     }
 
-    fn is_there(&mut self, name: &str) -> bool {
+    pub(super) fn is_there(&mut self, name: &str) -> bool {
         self.drawn(name.to_owned().leak())
     }
 

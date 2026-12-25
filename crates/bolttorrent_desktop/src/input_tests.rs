@@ -85,6 +85,8 @@ mod review25;
 mod menus;
 /// Round 25: the row menu, the palette, the speed menu, adding and making a torrent.
 mod flow25;
+/// Round 44: the column beside the list, and the bubble over the speed tile's chart.
+mod side;
 /// Rounds 25 and 26: the size of Settings, its table of contents and Appearance's preview.
 mod settings;
 /// Issue #37: «Экспорт настроек», «Импорт настроек» and what an import changes in the window.
@@ -262,7 +264,7 @@ fn open_on(
     let model = cx.new(|cx| AppModel::new_with_prefs(backend, prefs, None, start, cx));
     let m = model.clone();
     // The same window on every system: the checks below point at places in it.
-    let (w, h) = crate::theme::Fit::DESIGN.window;
+    let (w, h) = (1200., 820.);
     let window = cx.open_window(
         gpui_kit::size(gpui_kit::px(w), gpui_kit::px(h)),
         |window, cx| {

@@ -68,6 +68,8 @@ pub enum Scenario {
     /// Chosen files of a download checked, each with another result, and such a check under way
     /// (issue #42, `demo/check_files.rs`).
     Chosen,
+    /// Two finished downloads, one refused by its trackers every few minutes (`demo/again.rs`).
+    Again,
     /// Files from http(s) links (issue #46, `demo/links.rs`).
     Links,
     /// Plain, on a computer with VPNs to choose from (issue #75, `demo/vpn.rs`).
@@ -135,6 +137,7 @@ impl Scenario {
             "slow" => Some(Scenario::Slow),
             "chosen" => Some(Scenario::Chosen),
             "links" => Some(Scenario::Links),
+            "again" => Some(Scenario::Again),
             "vpns" => Some(Scenario::Vpns),
             "vpnon" => Some(Scenario::VpnOn),
             "vpnlost" => Some(Scenario::VpnLost),

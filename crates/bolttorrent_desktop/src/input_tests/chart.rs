@@ -17,7 +17,7 @@ impl Win {
     }
 
     /// Drags over the chart from `a` to `b`, shares of its width.
-    fn drag_chart(&mut self, a: f32, b: f32) {
+    pub(super) fn drag_chart(&mut self, a: f32, b: f32) {
         self.settle();
         let r = self.cx.debug_bounds("hero-chart").expect("the chart is drawn");
         let at = |x: f32| point(r.left() + r.size.width * x, r.bottom() - px(8.));

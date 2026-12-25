@@ -8,7 +8,7 @@
 #   tools\gpui-film.ps1 -Name menu -Act "800 menu 400,420; 1600 key escape" -Slow 3 -Flags "--look classic"
 #   tools\gpui-film.ps1 -Name dialog -Act "600 open remove" -Crop 300,200,900,600
 #
-# Pointer acts are in logical pixels of the window (1200x820 by default). -Slow stretches the
+# Pointer acts are in logical pixels of the window (1430x766 by default). -Slow stretches the
 # window's own animations (motion::d), so the frames land closer together in animation time;
 # the sheet and the video show animation time (wall time / slow).
 param(
