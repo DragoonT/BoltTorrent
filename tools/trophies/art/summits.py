@@ -1,14 +1,17 @@
 """The last steps of the ladders: 100 TB given, 1000 downloads, 10 TB taken."""
 from art import trophy
 from art.beasts import part
+from art.flames import LIVELY
 from art.intake import PITCH_M, Horseshoe, brick, flat_shadow, rocking, toss
 from space import *  # noqa: F403
 
 
-@trophy("up_100t", acts=True)
+@trophy("up_100t", acts=True, plays=True)
 def galaxy(t):
     """Beyond the balloon, the rocket and the planet: a star lights up in the dark, a whole galaxy unwinds out of it and
-    lies down, and goes on turning slowly."""
+    lies down, and goes on turning slowly. Touched, its core goes black and drinks the light: arms and worlds are drawn in round
+    it, and then it gives everything back at once."""
+    deep, gives = 58, 76        # all of it is in there; it comes out again
     c, R, wound = (256, 256), 234, 0.84
     # Four arms alike, so a quarter of a turn closes the loop.
     spin_ = add(come(t, (0, 500, "go"), (124, 0), (END, 0)), lambda f: -90 * (f - (END if t.enters else 0)) / END)
@@ -16,8 +19,12 @@ def galaxy(t):
     grow = come(t, (0, 0.0), (20, 0.0, "out"), (70, 1.04), (90, 0.985), (108, 1), (END, 1))
     lay = add(come(t, (0, 0.88), (40, 0.86), (88, 0.47), (110, 0.55), (128, 0.53), (END, 0.53)), t.live(sway(0.035)))
     roll = add(come(t, (0, -10), (40, -10), (88, -26), (112, -21), (130, -22), (END, -22)), t.live(sway(2.5, 1, 0.2)))
-    keys = [*range(18, 90, 4), *range(90, 126, 7), 126] if t.enters else 60
-    slow = 3 if t.enters else swing()
+    if t.plays:
+        spin_ = add(spin_, keyed((0, 0), (8, 12, "in"), (deep, -430, "lin"), (gives, -640, "out"), (138, -900), (END, -900)))
+        turns = act(t, (0, wound), (8, wound), (deep, 1.75), (gives, 1.75, "out"), (gives + 20, 0.72), (gives + 40, 0.88), (gives + 58, wound), (END, wound))
+        grow = act(t, (0, 1), (8, 1.03, "in"), (deep, 0.24), (gives - 8, 0.27), (gives, 0.2, "out"), (gives + 16, 1.05), (gives + 32, 0.975), (gives + 48, 1), (END, 1))
+    keys = [*range(18, 90, 4), *range(90, 126, 7), 126] if t.enters else [8, 20, 30, 38, 45, 51, deep, gives, 80, 84, 89, 96, 106, 116, 134] if t.plays else 60
+    slow = 3 if t.enters else [*range(0, 141, 3), *range(145, END, 6), END] if t.plays else swing()
     hold = 0.75        # the arms wind round this part of their length
 
     def spiral(k, tw, side=0.0, w=0.0, r0=26, r1=R, a0=0.0):
@@ -41,7 +48,7 @@ def galaxy(t):
         return Path(out, False)
 
     def bent(fn):
-        return Morph(fn, keys) if t.enters else fn(0)
+        return Morph(fn, keys) if t.enters or t.plays else fn(0)
 
     def arm(w, n=6, **kw):
         ks = [i / n for i in range(n + 1)]
@@ -51,27 +58,39 @@ def galaxy(t):
 
     # ---- the sky behind
     lit_up = come(t, (0, 0.0, "out"), (16, 0.42), (26, 0.36), (70, 1.05), (92, 1), (END, 1))
+    if t.plays:
+        lit_up = act(t, (0, 1), (deep, 0.45), (gives, 0.4, "out"), (gives + 9, 1.18), (gives + 40, 1), (END, 1))
     far = t.layer("halo", pivot=c, s=B(lambda f: (100 * lit_up(f) + 3 * t.live(sway(1))(f),) * 2, slow))
     glow(far, c, 250, "#8a5bff", 0.5)
-    if not t.enters:
+    if not t.enters and not t.plays:
         tail = t.layer("comet", ip=70, op=122, pivot=(0, 0), d=K((70, (430, 40), "soft"), (122, (200, 152))), s=K((70, (0, 0), "out"), (86, (90, 90)), (122, (0, 0))))
         tail.fill(poly((0, -6), (86, -43), (2, 6)), lin((0, 0), (86, -43), (0, "#d2faff", 1), (1, "#64abff", 0)))
         tail.fill(spark_path(21), "#ffffff")
     tilt = t.null("tilt", pivot=c, r=B(roll, slow), d=B(lambda f: (0, t.live(sway(-5))(f)), slow))
 
     # ---- three worlds, thrown out of the middle to their places
-    out_ = come(t, (0, 0.0), (52, 0.0, "out"), (86, 1.06), (104, 0.98), (120, 1), (END, 1))
-    late_ = come(t, (0, -150), (52, -150, "out"), (118, 0), (END, 0))
+    out0 = come(t, (0, 0.0), (52, 0.0, "out"), (86, 1.06), (104, 0.98), (120, 1), (END, 1))
+    late0 = come(t, (0, -150), (52, -150, "out"), (118, 0), (END, 0))
+
+    def drawn(i):
+        """The nearest of the three goes first; they come back in the same order."""
+        a, b = deep - 14 + 6 * i, gives + 3 * i
+        return act(t, (0, 1), (6, 1.03), (18, 0.98, "in"), (a, 0), (b, 0, "out"), (b + 17, 1.06), (b + 33, 0.98), (b + 48, 1), (END, 1)), act(t, (0, 0), (10, 0, "in"), (a, -300), (b, -300, "out"), (b + 44, -360), (END, -360))
 
     def worlds(name, front):
         for i, (r, q, m, a0) in enumerate(((212, 22, GOLD, 12), (224, 17, enamel("#34c77b"), 163), (196, 15, enamel("#ff5a6b"), 118))):
-            def at(f, r=r, a0=a0, i=i):
+            if t.plays:
+                out_, late_ = drawn((1, 2, 0)[i])
+            else:
+                out_, late_ = out0, late0
+
+            def at(f, r=r, a0=a0, i=i, out_=out_, late_=late_):
                 a = a0 + late_(f) + t.live(sway(5, 1, i / 3))(f)
                 return c[0] + r * out_(f) * cos(a), c[1] + r * out_(f) * (lay(f) - 0.02) * sin(a) - 6, sin(a)
             here = B(lambda f, at=at: 100 if (at(f)[2] > 0) == front else 0, 1)
             if not any(here.fn(f) for f in range(END + 1)):
                 continue
-            l = t.layer(name, tilt, pivot=(0, 0), d=B(lambda f, at=at: at(f)[:2], slow), o=here, s=B(lambda f, at=at: (100 * clamp(out_(f) * 1.5 - 0.3, 0, 1.1) * (1 + 0.16 * at(f)[2]),) * 2, slow))
+            l = t.layer(name, tilt, pivot=(0, 0), d=B(lambda f, at=at: at(f)[:2], slow), o=here, s=B(lambda f, at=at, out_=out_: (100 * clamp(out_(f) * 1.5 - 0.3, 0, 1.1) * (1 + 0.16 * at(f)[2]),) * 2, slow))
             p = ell(0, 0, q)
             shade_ = rad((-q * 0.35, -q * 0.4), q * 1.7, (0, "#ffffff"), (0.35, m.fill[0]), (1, m.lo))
             l.paint(p, (m.dark, 100, 13), shade_)
@@ -82,10 +101,10 @@ def galaxy(t):
 
     # ---- the disc
     flat = t.null("flat", tilt, pivot=c, s=B(lambda f: (100, 100 * lay(f)), slow))
-    size, turn = B(lambda f: (100 * grow(f),) * 2, 3) if t.enters else (100, 100), B(spin_, 3) if t.enters else K((0, 0, "lin"), (END, -90))
+    size, turn = B(lambda f: (100 * grow(f),) * 2, 3) if t.enters or t.plays else (100, 100), B(spin_, 3) if t.enters or t.plays else K((0, 0, "lin"), (END, -90))
     mist = t.layer("mist", flat, pivot=c, s=size)
     mist.fill(ell(*c, 226), rad(c, 226, (0, "#ff9ee6", 0.9), (0.35, "#a05cff", 0.72), (0.7, "#4b3fd0", 0.5), (1, "#2d2a9c", 0)))
-    under, top = (t.layer(n, flat, pivot=c, r=turn, s=size, **kw) for n, kw in (("thick", {"d": B(lambda f: (0, 24 * grow(f)), 4) if t.enters else (0, 24)}), ("arms", {})))
+    under, top = (t.layer(n, flat, pivot=c, r=turn, s=size, **kw) for n, kw in (("thick", {"d": B(lambda f: (0, 24 * grow(f)), 4) if t.enters or t.plays else (0, 24)}), ("arms", {})))
     for j in range(4):
         under.group(pivot=c, r=90 * j).paint(wide, ("#160f45", 100, 14), "#33259a")
     for j in range(4):
@@ -96,19 +115,47 @@ def galaxy(t):
         for i in range(8):
             k, off, q = 0.24 + 0.72 * ((i * 0.618) % 1), 0.7 * math.cos(i * 2.3), 3.4 + (i * 7) % 4 * 0.9
             place = (lambda f, k=k, off=off: tuple(round(v, 1) for v in spiral(k, turns(f), off, 27)))
-            h = g.group(d=B(place, keys) if t.enters else place(0))
+            h = g.group(d=B(place, keys) if t.enters or t.plays else place(0))
             h.fill(ell(0, 0, q, q * 1.15) if i % 4 else spark_path(q * 3.1, 0.26), ("#ffffff", "#fff3a0", "#c9f5ff")[i % 3])
 
     # ---- the core
     beat = add(come(t, (0, 0.0, "out"), (14, 0.62), (24, 0.5, "out"), (40, 1.16), (58, 0.94), (74, 1), (END, 1)), t.live(sway(0.03, 2)))
-    core = t.layer("core", tilt, pivot=c, s=B(lambda f: (100 * beat(f),) * 2, slow if t.enters else swing(2)))
+    if t.plays:
+        beat = add(beat, act(t, (0, 0), (8, 0.08), (24, -0.18), (deep, 0.62), (gives - 7, 0.52, "in"), (gives, -0.30, "out"), (gives + 7, 0.42), (gives + 22, -0.10), (gives + 38, 0.03), (gives + 52, 0), (END, 0)))
+        hot = act(t, (0, 0.6), (26, 0.6), (deep, 1.5), (gives - 8, 1.52, "in"), (gives, 0.62), (gives + 3, 0.6), (END, 0.6))
+
+        def hoop(name, a0, a1):
+            """The light that goes round the hole before it falls in: the far half behind it, the near one before it."""
+            l = t.layer(name, tilt, ip=26, op=gives + 2, pivot=c, s=B(lambda f: (100 * hot(f), 100 * hot(f) * (0.92 + 0.08 * math.sin(0.5 * f))), 3, 26, gives + 2), r=B(lambda f: 3 * math.sin(0.44 * f), 3, 26, gives + 2),
+                        o=K((26, 0), (36, 100), (gives + 2, 100)))
+            p = arc(*c, 102, 36, a0, a1, 6)
+            l.stroke(p, "#a83a3a", 32, cap=1)
+            l.stroke(p, lin((c[0] - 110, c[1]), (c[0] + 110, c[1]), "#ff8a3c", "#ffd45e", "#fff6cf", "#ffd45e", "#ff6a8a"), 21, cap=1)
+            l.stroke(p, "#ffffff", 6, o=95, cap=1)
+        hoop("hoop far", 178, 362)
+    core = t.layer("core", tilt, pivot=c, s=B(lambda f: (100 * beat(f),) * 2, slow if t.enters or t.plays else swing(2)))
     glow(core, c, 132, "#ff9ad0", 0.75)
     glow(core, c, 100, "#ffe08a", 1.0)
     ball = ell(*c, 50, 43)
     core.paint(ball, ("#d25a26", 100, 13), rad((c[0], c[1] - 4), 54, (0, "#ffffff"), (0.38, "#fffbe2"), (0.66, "#ffe58a"), (0.86, "#ffc04a"), (1, "#ff9140")))
     core.stroke(ell(*c, 45, 38), lin((222, 222), (284, 286), (0, "#ffffff", 0.95), (0.45, "#ffffff", 0.1), (1, "#ffffff", 0)), 5)
+    if t.plays:
+        # Black, with a thin bright edge; it spreads from the middle.
+        h = core.group(pivot=c, s=K((0, (0, 0)), (6, (0, 0), "in"), (22, (103, 103)), (30, (100, 100), "hold"), (gives, (100, 100), "out"), (gives + 4, (0, 0)), (END, (0, 0))))
+        h.stroke(ball, "#ffb45e", 15)
+        h.stroke(ball, "#fff3d0", 7)
+        h.fill(ball, rad((c[0], c[1]), 52, (0, "#020108"), (0.8, "#06030f"), (1, "#1d0f38")))
+        hoop("hoop near", 0, 180)
+        for i in range(6):
+            a, b0 = 61 * i + 20, 16 + 5 * i
+            pts = [(c[0] + q * cos(a - w), c[1] + 0.6 * q * sin(a - w)) for q, w in ((226, 0), (176, 34), (118, 78), (64, 130), (14, 190))]
+            mote(t, pts, b0, b0 + 32, 7 - i % 3, ("#ffffff", "#ffd45e", "#9fe4ff")[i % 3], parent=tilt)
     worlds("world front", True)
-    if t.enters:
+    if t.plays:
+        spark(t, 256, 252, gives - 3, 150, tint="#ffe9b0", dur=26, drift=(0, 0))
+        for x, y, t0, s in ((104, 122, 112, 40), (424, 372, 132, 36)):
+            spark(t, x, y, t0, s, tint="#c9b4ff", dur=36)
+    elif t.enters:
         spark(t, 256, 256, 0, 84, tint="#ffe9b0", dur=26)
         for x, y, t0, s in ((104, 122, 84, 40), (424, 372, 104, 36)):
             spark(t, x, y, t0, s, tint="#c9b4ff", dur=36)
@@ -117,16 +164,21 @@ def galaxy(t):
             spark(t, x, y, t0, s, tint="#c9b4ff", dur=44)
 
 
-@trophy("downloads_1000", fit=(1.0, (256, 480)), acts=True)
+@trophy("downloads_1000", fit=(1.0, (256, 480)), acts=True, plays=True)
 def great_magnet(t):
     """The golden magnet swings up on its feet, a ruby grows out of the light between its poles, and out of the ruby bursts
-    a ring of cubes that flies round it and stays."""
+    a ring of cubes that flies round it and stays. Touched, the six cubes line up into a bridge from pole to pole, a current runs over
+    it, the ruby under it flares, and the bridge flies apart."""
+    shut, bang = 46, 80             # the bridge is closed; it flies apart
     up, lit_, out = 26, 40, 68         # it stands; the light comes; the ring bursts out
     red, n = enamel("#e0222f"), 6
     pitch = come(t, (0, 82), (4, 82), (up, 7, "out"), (up + 13, 24), (up + 27, 16), (up + 41, PITCH_M), (END, PITCH_M))
     yaw = add(come(t, (0, -34), (up, -22, "out"), (up + 20, -13), (out, -16), (END, -16)), (lambda f: ring(f, out, -7, 36, 0.05)) if t.enters else (lambda f: 0.0), t.live(sway(12)))
     tilt = add((lambda f: ring(f, out, 3.2, 34, 0.05)) if t.enters else (lambda f: 0.0), t.live(sway(1.2)))
     squash = come(t, (0, 0), (up - 4, -0.03), (up, -0.02, "out"), (up + 5, 0.06), (up + 15, -0.02), (up + 26, 0), (out - 8, 0.02), (out, 0.05, "out"), (out + 7, -0.045), (out + 18, 0.025), (out + 30, 0), (END, 0))
+    if t.plays:
+        tilt = add(tilt, act(t, (0, 0), (10, -1.2), (shut - 2, 0.6, "out"), (shut + 5, -1.4), (shut + 14, 0), (bang - 2, 0), (bang + 7, 2.6), (bang + 23, -1.8), (bang + 40, 0.7), (bang + 56, 0), (END, 0)), lambda f: 0.5 * during(f, shut + 12, bang, 8) * math.sin(0.72 * f))
+        squash = act(t, (0, 0), (shut - 3, -0.01, "out"), (shut + 4, 0.035), (shut + 14, 0), (bang - 6, 0.02), (bang, 0.05, "out"), (bang + 7, -0.035), (bang + 18, 0.02), (bang + 30, 0), (END, 0))
     step = Glide([*range(0, 28, 4), 30, 36, 44, 56, out, 77, 88, 102, 118, 136, 154], yaw, 28) if t.enters else swing()
     m = Horseshoe(yaw, pitch, step, r=112, w=84, leg=118, deep=80, foot=464)
     grow = come(t, (0, 0.0, "out"), (up - 2, 1), (END, 1))
@@ -137,6 +189,8 @@ def great_magnet(t):
     c = (CX, m.at(END, 0, m.top + 14)[1])
     hub = (CX, c[1] + 19)
     shine_ = add(come(t, (0, 0), (lit_ - 6, 0), (lit_ + 14, 0.9), (out - 2, 1.35, "out"), (out + 30, 0.85), (END, 0.8)), t.live(sway(0.08, 2)))
+    if t.plays:
+        shine_ = add(shine_, act(t, (0, 0), (shut, -0.2), (bang - 2, 0.42), (bang + 24, 0), (END, 0)))
     halo(t, c, 205, "#ffc24a", 0.6, shine_, root)
     size = come(t, (0, 0.0), (out, 0.0, "out"), (out + 14, 1.03), (out + 27, 0.98), (out + 40, 1), (END, 1))
     # Out of its rush the ring comes to rest; then it only drifts a little to and fro.
@@ -148,8 +202,29 @@ def great_magnet(t):
         a = turn(f) + 360 / n * i
         x, y, q = 193 * size(f) * cos(a), lay(f) * size(f) * sin(a), roll(f)
         return hub[0] + x * cos(q) - y * sin(q), hub[1] + x * sin(q) + y * cos(q), sin(a)
+
+    def arch(f, a):
+        """The bridge: a point of it, from the left pole (180) over the top to the right one (360)."""
+        x, y = m.at(f, 116 * cos(a), m.top, 0)
+        return x, y - 33 + 82 * sin(a)
+    if t.plays:
+        # Each cube takes the nearest place, the one at the bottom left the first of them, and goes there round the ruby.
+        slot = {1: 0, 2: 1, 3: 2, 4: 3, 5: 4, 0: 5}
+        turn = add(turn, act(t, (0, 0), (9, -9), (shut, 34), (bang, 34, "out"), (bang + 22, -12), (bang + 44, 3), (bang + 60, 0), (END, 0)))
+        orbit = place
+
+        def place(f, i):
+            j = slot[i]
+            near_ = act(t, (0, 0), (8 + 2 * abs(j - 2), 0), (shut - 6 + 2 * abs(j - 2), 1), (bang, 1, "out"), (bang + 13, -0.13), (bang + 29, 0.05), (bang + 44, 0), (END, 0))(f)
+            x, y, z = orbit(f, i)
+            u, v = arch(f, 183 + 34.8 * j)
+            a0, a1 = (math.degrees(math.atan2(*reversed([p - q for p, q in zip(w, hub)]))) for w in ((x, y), (u, v)))
+            a1 = a0 + (a1 - a0 + 180) % 360 - 180
+            r0, r1 = math.dist((x, y), hub), math.dist((u, v), hub)
+            a, r = lerp(a0, a1, near_), lerp(r0, r1, near_)
+            return hub[0] + r * cos(a), hub[1] + r * sin(a), lerp(z, 0.05, clamp(near_)) if j in (0, 5) else lerp(z, -0.05, clamp(2.4 * near_))
     S, mats = 24, (enamel("#2f8cff"), enamel("#2fc98a"))
-    beats = [out, *range(out + 2, 100, 3), *range(100, END, 5)] if t.enters else 5
+    beats = [out, *range(out + 2, 100, 3), *range(100, END, 5)] if t.enters else [*range(0, 132, 3), *range(135, END, 5), END] if t.plays else 5
     small = Glide([out, *[f for f in step if f > out]], yaw, 0) if t.enters else step
 
     def ring_of(front):
@@ -160,7 +235,21 @@ def great_magnet(t):
             brick(l, lambda f, i=i: View(yaw(f) + (-22, -36)[i % 2], PITCH_M + 6, c=(0, 0)), (-S, -S, -S, S, S, S), mats[i % 2], small, 1, w=14, gloss_=0.25)
     if t.enters:
         burst(t, root, c, 6, out, stars(17), power=205, up=0.75, spread_=170, dur=44, fall=0.55, seed=6, stagger=0.2)
+    if t.plays:
+        # The current: it runs over the bridge from the plus to the minus, and lights the cubes on its way.
+        l = t.layer("current", root, ip=shut + 2, op=bang, o=K((shut + 2, 100), (bang - 6, 100), (bang, 0)))
+        line = Morph(lambda f: spline(*[arch(f, a) for a in range(180, 361, 30)], closed=False), 6, shut + 2, bang)
+        for c_, w in (("#ff8a1e", 30), ("#ffd23f", 19), ("#fffbe0", 9)):
+            l.stroke(line, c_, w, trim=(0, K((shut + 2, 0, "io"), (shut + 20, 100), (END, 100))))
     ring_of(False)
+    def lights(ends):
+        for i, j in slot.items() if t.plays else ():
+            if (j in (0, 5)) != ends:
+                continue
+            on_ = shut + 3 + 3 * j
+            g = t.layer("lit", root, pivot=(0, 0), ip=on_, op=on_ + 22, d=B(lambda f, i=i: place(f, i)[:2], 4, on_, on_ + 22), o=K((on_, 0, "out"), (on_ + 5, 100), (on_ + 22, 0)))
+            glow(g, (0, 0), 62, "#ffffff", 0.95)
+    lights(False)
     l = t.layer("magnet", root)
     m.body(l, GOLD, () if t.enters else ((92, 156),), above=True)
     wire = ("#7a0f1c", "#a81526", "#e0222f", "#ff7f7a", "#ffe3dc")
@@ -175,19 +264,27 @@ def great_magnet(t):
     whirl = add(come(t, (0, -560), (lit_, -560, "go"), (146, 0), (END, 0)), lambda f: 60 * (f - (END if t.enters else 0)) / END + 12)
     beat = come(t, (0, 0.0), (lit_, 0.0, "out"), (lit_ + 15, 0.9), (out - 6, 0.98), (out - 1, 1.26, "out"), (out + 7, 0.88), (out + 18, 1.07), (out + 30, 1), (END, 1))
     float_ = t.live(sway(4))
+    if t.plays:
+        beat = act(t, (0, 1), (10, 0.95), (shut, 0.92), (shut + 14, 0.96), (bang - 4, 1.30, "out"), (bang + 3, 1.42), (bang + 14, 0.90), (bang + 27, 1.05), (bang + 40, 1), (END, 1))
+        whirl = add(whirl, act(t, (0, 0), (shut + 4, 0, "in"), (bang + 2, 210, "out"), (bang + 44, 360), (END, 360)))
     belt, table = [[(r * cos(60 * i), y, r * sin(60 * i)) for i in range(6)] for r, y in ((47, -8), (28, -39))]
     faces = [table, *[q for i in range(6) for q in ([belt[i], belt[(i + 1) % 6], table[(i + 1) % 6], table[i]], [belt[i], belt[(i + 1) % 6], (0, 60, 0)])]]
     stone = t.layer("ruby", root, ip=lit_ if t.enters else 0)
     glow(stone.group(pivot=c, d=B(lambda f: (0, float_(f)), 9), s=B(lambda f: (100 * beat(f),) * 2, 3)), c, 100, "#ff4d63", 0.75)
     solid3(stone, outward(faces), lambda f: View(whirl(f), 22, c=(c[0], c[1] + float_(f)), k=beat(f)), ruby, w=15, edge=3, edge_o=80, gain=1.25, level=0.42,
-           step=[lit_, *range(lit_ + 3, out + 24, 4), *range(out + 28, END, 11)] if t.enters else 9)
+           step=[lit_, *range(lit_ + 3, out + 24, 4), *range(out + 28, END, 11)] if t.enters else [0, 9, 18, 27, 36, *range(shut, bang + 46, 4), *range(bang + 50, END, 9), END] if t.plays else 9)
     ring_of(True)
+    lights(True)
 
     if t.enters:
         # Sparks run together where the stone will be.
         for i, (x, y) in enumerate(((-78, -84), (74, -92), (-22, 118), (6, -122), (34, 124))):
             mote(t, [(c[0] + x, c[1] + y), (c[0] + 0.55 * x - 0.2 * y, c[1] + 0.55 * y + 0.2 * x), c], lit_ - 12 + 3 * i, lit_ + 8 + 3 * i, 7, ("#ffe27a", "#ffffff")[i % 2], parent=root)
         spark(t, 282, 120, 122, 36, parent=root, dur=40)
+    elif t.plays:
+        spark(t, c[0], c[1], bang - 12, 96, parent=root, dur=30, drift=(0, 0), tint="#ff8f92")
+        burst(t, root, c, 5, bang, stars(16), power=185, up=0.8, spread_=300, dur=40, fall=0.45, seed=6, stagger=0.2)
+        spark(t, 158, 384, 132, 36, parent=root, dur=40)
     else:
         spark(t, 282, 118, 30, 36, parent=root, dur=40)
         spark(t, 158, 384, 88, 36, parent=root, dur=40)
@@ -230,19 +327,25 @@ def coronet(g, turn, x, y, r, h, mat, step, stones=("#ff3550", "#2fa8ff", "#ff35
         s.fill(ell(-1.5, -2, 1.8), "#ffffff", o=85)
 
 
-@trophy("down_10t", fit=(0.96, (256, 470)), acts=True)
+@trophy("down_10t", fit=(0.96, (256, 470)), acts=True, plays=True)
 def dragon(t):
     """The hoard swells out of the ground and a dragon bursts up through it; gold dust tickles its nose, it sneezes fire with
-    its wings flung open, lies down on everything that was ever downloaded and falls asleep."""
+    its wings flung open, lies down on everything that was ever downloaded and falls asleep. Touched, it blows a bubble at its nose
+    in its sleep; that bursts, it starts up, looks to one side and to the other: nobody there. It sleeps on."""
     green, belly, web = enamel("#17bd93"), enamel("#ffd36b"), enamel("#f0803c")
     out, boom, lies = 19, 48, 106           # it bursts out; it sneezes; its head is down again
+    pop = 66                                # the bubble bursts
     now = (lambda moving, calm_: moving if t.enters else calm_)
     calm2 = 9                               # how often what breathes and turns is written in the calm act
+    if t.plays:
+        calm2 = [*range(0, pop - 4, 9), pop - 2, *range(pop + 1, pop + 30, 3), *range(pop + 32, 145, 6), 153, 162, 171, END]
 
     # ---- the calm: it breathes twice, all of it turns a little, and once an eye opens
     yaw, look_ = now((lambda f: sway(6.5)(f) * smooth((f - 118) / 58)), sway(6.5)), t.live(sway(9))
     asleep = now((lambda f: smooth((f - lies) / 30)), (lambda f: 1.0))
     breath = (lambda f: math.sin(TAU * 2 * f / END) * asleep(f))
+    if t.plays:
+        breath = (lambda f: math.sin(TAU * 2 * f / END) + 0.9 * during(f, 26, pop, 20))      # a deep one, into the bubble
 
     def aside(z, more=None):
         """How far something `z` nearer to the eye than the middle goes aside as all of it turns."""
@@ -257,9 +360,19 @@ def dragon(t):
     fan = add(come(t, (0, 0.0), (out, 0.0), (30, 0.55), (37, 0.34), (boom - 3, 0.42, "in"), (boom, 0.32, "out"), (boom + 6, 1.10), (boom + 14, 0.93), (boom + 22, 1.0), (84, 0.82), (lies, 0.10), (lies + 10, -0.04), (lies + 20, 0), (END, 0)),
               (lambda f: 0.03 * breath(f)))
     peep = come(t, (0, 1.1), (36, 1.1), (40, 0), (boom + 9, 0, "out"), (boom + 14, 1.16), (86, 1.0), (100, 0.5), (lies + 4, 0), (END, 0)) if t.enters else keyed((0, 0), (92, 0), (103, 0.5), (124, 0.46), (136, 0), (END, 0))
+    if t.plays:
+        # Up with a start, the wings half open; then it listens, and its head sinks down on the gold again.
+        hx, hy, hr, fan = (add(calm_, act(t, *ks)) for calm_, ks in (
+            (hx, ((0, 0), (pop, 0, "out"), (pop + 8, 20), (pop + 20, 13), (pop + 50, 12), (pop + 66, 0), (END, 0))),
+            (hy, ((0, 0), (pop - 16, -5), (pop, -3, "out"), (pop + 8, -44), (pop + 19, -31), (pop + 30, -34), (pop + 46, -32), (pop + 63, 4), (pop + 74, 0), (END, 0))),
+            (hr, ((0, 0), (pop - 14, 4), (pop, 3, "out"), (pop + 7, -11), (pop + 18, 4), (pop + 28, 3), (pop + 36, -3), (pop + 48, -2), (pop + 62, 1), (pop + 74, 0), (END, 0))),
+            (fan, ((0, 0), (pop, 0, "out"), (pop + 9, 0.62), (pop + 19, 0.46), (pop + 44, 0.42), (pop + 62, -0.03), (pop + 74, 0), (END, 0)))))
+        peep = keyed((0, 0), (pop, 0, "out"), (pop + 5, 1.2), (pop + 16, 1.02), (pop + 42, 1.0), (pop + 50, 0.5), (pop + 56, 0.62), (pop + 68, 0), (END, 0))
     tight = now((lambda f: 39 <= f < boom + 9), (lambda f: False))
     jolt = now((lambda f: settle(f, boom + 4, 1, 20, 0.07)), (lambda f: 0.0))
     thud = now((lambda f: settle(f, lies, 1, 14, 0.13)), (lambda f: 0.0))
+    if t.plays:
+        thud = (lambda f: settle(f, pop + 64, 0.8, 14, 0.13))
     shove = (lambda f: 13 * during(f, 38, boom + 1, 9) * (f < boom + 1) + 15 * jolt(f))
     small = (lambda f: 0.42 + 0.58 * rise(f))
     ip = out - 2 if t.enters else 0
@@ -273,7 +386,7 @@ def dragon(t):
     if t.enters:
         light.tr["o"] = B(lambda f: 100 * smooth((f - 4) / 24), 4)
     back = t.null("back", pivot=(300, 430), d=B(lambda f: (shove(f), 46 * (1 - rise(f))), 2) if t.enters else (0, 0), r=B(lambda f: 0.22 * shove(f), 2) if t.enters else 0,
-                  s=B(lambda f: (small(f) * (100 + 1.0 * breath(f) + 5 * jolt(f)), small(f) * (100 + 2.6 * breath(f) - 7 * jolt(f) - 2 * thud(f))), now(2, swing(2))))
+                  s=B(lambda f: (small(f) * (100 + 1.0 * breath(f) + 5 * jolt(f)), small(f) * (100 + 2.6 * breath(f) - 7 * jolt(f) - 2 * thud(f))), LIVELY if t.plays else now(2, swing(2))))
 
     # ---- wings: a shoulder, a wrist and three fingers with the skin hung between them
     def wing(name, S, A, arms, tips, late_, mat, bone, z):
@@ -366,6 +479,8 @@ def dragon(t):
     raised = ((424, 358), (458, 390), (482, 350), (470, 304), (436, 296), (420, 262))
     proud = come(t, (0, 1), (boom - 1, 1, "out"), (boom + 6, 0), (END, 0))
     snap = come(t, (0, 0.7), (out, 0.7), (34, 1.06), (boom - 2, 0.9), (boom, 0.88, "out"), (boom + 8, 1.12), (boom + 17, 0.95), (boom + 27, 1), (82, 0.97), (lies, 0.08), (lies + 9, -0.05), (lies + 20, 0), (END, 0))
+    if t.plays:
+        snap = act(t, (0, 0), (pop, 0, "out"), (pop + 9, 0.34), (pop + 20, 0.2), (pop + 44, 0.18), (pop + 62, 0), (END, 0))
 
     def tail(f):
         q, y = snap(f), sin(yaw(f))
@@ -395,10 +510,10 @@ def dragon(t):
 
     # ---- the head. It turns: what lies nearer to the eye goes farther aside, and the snout gets shorter and longer
     J, G = (236, 330), (228, 350)
-    beats = now(2, calm2)
+    beats = [*range(0, pop, 6), *range(pop, 146, 2), *range(150, END, 6), END] if t.plays else now(2, calm2)
     hd = t.null("head", pivot=J, d=B(lambda f: (head_at(f)[0] - J[0] + 56 * sin(yaw(f)), head_at(f)[1] - J[1]), beats),
                 r=B(lambda f: hr(f) + 1.5 * breath(f) - 4 * jolt(f) + (1.2 * during(f, 39, boom, 5) * math.sin(f * 1.4) if t.enters else 0), beats),
-                s=B(lambda f: (92 * small(f) + 2.5 * thud(f) + 3 * jolt(f), 92 * small(f) - 4 * thud(f) - 3 * jolt(f)), now(3, END)))
+                s=B(lambda f: (92 * small(f) + 2.5 * thud(f) + 3 * jolt(f), 92 * small(f) - 4 * thud(f) - 3 * jolt(f)), LIVELY if t.plays else now(3, END)))
     slide = (lambda z: 0 if t.enters else B(lambda f: (z * sin(look_(f)), 0), swing()))
     on = (lambda g, z, **kw: g.group(d=(0, 0) if t.enters else slide(z), **kw))
 
@@ -407,7 +522,7 @@ def dragon(t):
         if t.enters:
             return path
         return Morph(lambda f: path.map(lambda x, y: (x + (z + 74 * clamp((176 - x) / 120)) * sin(look_(f)), y)), swing())
-    lag = (lambda f: clamp(1.7 * (hr(max(0, f - 3)) - hr(f)) + 0.35 * (hy(f) - hy(max(0, f - 3))), -26, 26) if t.enters else 0.0)
+    lag = (lambda f: clamp(1.7 * (hr(max(0, f - 3)) - hr(f)) + 0.35 * (hy(f) - hy(max(0, f - 3))), -26, 26) if t.enters or t.plays else 0.0)
 
     def head_of(ip, op):
         fins = t.layer("fins", hd, ip=ip, op=op)
@@ -465,7 +580,8 @@ def dragon(t):
         op = face.group(pivot=(168, 306), s=B(lambda f: (100, 100 * max(peep(f), 0.05)), 2), o=B(lambda f: 100 if peep(f) >= 0.12 and not tight(f) else 0, 1))
         op.fill(ell(168, 303, 28, 27), green.dark)
         op.fill(ell(168, 303, 22, 21), rad((162, 296), 32, (0, "#fffbd0"), (0.5, "#ffd02e"), (1, "#f0860c")))
-        glance = come(t, (0, -2), (40, -8), (62, -4), (78, -8), (90, 0), (END, 0)) if t.enters else keyed((0, -7), (106, -7), (112, 5), (122, 5), (END, 5))
+        look_at = keyed((0, -9), (pop + 10, -9), (pop + 17, -10), (pop + 24, 11), (pop + 38, 11), (pop + 44, -8), (END, -8))
+        glance = look_at if t.plays else come(t, (0, -2), (40, -8), (62, -4), (78, -8), (90, 0), (END, 0)) if t.enters else keyed((0, -7), (106, -7), (112, 5), (122, 5), (END, 5))
         iris = op.group(d=B(lambda f: (glance(f), 0), 2))
         iris.fill(ell(168, 304, 7.5, 15.5), "#14101c")
         iris.fill(ell(163, 296, 5.5), "#ffffff")
@@ -479,12 +595,14 @@ def dragon(t):
 
     # ---- the hoard, and what the dragon does to it
     def hops(f, i):
-        if not t.enters:
+        if not t.enters and not t.plays:
             return 0.0
 
         def one(t0, h, d):
             k = (f - t0) / d
             return -h * 4 * k * (1 - k) if 0 < k < 1 else 0.0
+        if t.plays:
+            return one(pop + 1 + 2 * i, 11 - i, 13) + one(pop + 62 + i, 6, 11)
         return one(11 + i, 7, 8) + one(out + 2 + 2 * i, 26 - 3 * i, 16) + one(boom + 3 + 2 * i, 20 - 3 * i, 14) + one(lies + i, 10, 11)
     if t.enters:
         toss(t, None, ((250, 372, -96, 150, 1.0, 300), (300, 366, 24, 176, 1.0, -260), (352, 366, 104, 138, 1.0, 340), (206, 384, -150, 92, 0.95, -300), (400, 382, 72, 96, 0.9, 260)), out + 1, lambda g, i: coins(17)(g, i), floor=440)
@@ -574,6 +692,21 @@ def dragon(t):
         fire.fill(blaze(0.72, 0.9), "#ffa51e")
         fire.fill(blaze(0.44, 1.8), "#ffe667")
         spark(t, 414, 392, 134, 38, dur=30)
+        return
+
+    if t.plays:
+        # ---- the bubble: it grows with each breath, trembles, and is gone in one frame
+        blown = keyed((0, 3), (3, 5, "io"), (22, 30), (32, 23), (48, 54), (55, 49), (pop - 4, 63), (pop, 66))
+        mid = (lambda f: (80 - 0.46 * blown(f), 312 - 0.93 * blown(f)))
+        skin = t.layer("bubble", hd, pivot=(0, 0), ip=1, op=pop, d=B(mid, 3, 1, pop), s=B(lambda f: tuple(blown(f) * (1 + q * 0.035 * math.sin(0.62 * f)) for q in (1, -1)), 3, 1, pop))
+        ball = ell(0, 0, 100)
+        skin.stroke(ball, "#2a8fb0", 11)
+        skin.fill(ball, rad((-10, -14), 116, (0, "#e8fdff", 0.12), (0.6, "#9fe9ff", 0.34), (0.86, "#7fd0ff", 0.62), (1, "#c9a8ff", 0.85)))
+        skin.stroke(arc(0, 0, 76, 76, 188, 262, 4), "#ffffff", 14, o=95)
+        skin.stroke(arc(0, 0, 78, 78, 20, 62, 3), "#ffe0fb", 9, o=80)
+        skin.fill(ell(-24, -44, 11, 8, -30), "#ffffff", o=90)
+        burst(t, hd, mid(pop), 6, pop, drops(10, "#a5ecff", "#2a8fb0"), power=112, up=0.8, spread_=400, dur=30, fall=0.55, seed=5, stagger=0.1, turn=0)
+        spark(t, 414, 392, 142, 38, dur=34)
         return
 
     # ---- it breathes out: a little steam from the nostril
