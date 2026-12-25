@@ -106,7 +106,7 @@ impl SideView {
                     .text(12.5, 17.)
                     .child(self.stepper(
                         "side-at-once",
-                        L("Downloads at a time", "Качать одновременно"),
+                        L("At a time", "Качать по"),
                         n.to_string(),
                         [at_once(n.checked_sub(1)), at_once(n.checked_add(1))],
                         p,
@@ -158,7 +158,7 @@ impl SideView {
         };
         div()
             .row(8.)
-            .child(div().rest().truncate().text_color(p.text_2).child(name))
+            .child(div().rest().text_color(p.text_2).child(name))
             .child(
                 div()
                     .flex_shrink_0()
