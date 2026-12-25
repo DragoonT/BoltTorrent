@@ -1,11 +1,15 @@
 """The four medals of the copies given: round plates with thickness on a folded silk ribbon. Ten comes down its
 ribbon like a yo-yo, a hundred is a coin caught by its ribbon that grows a laurel, a thousand swings in and
-opens its rays round the clock, ten thousand flies in on its own wings.
+opens its rays round the clock, ten thousand flies in on its own wings. Under the pointer the 1 of ten kicks its nought, the
+hundred whirls in its wreath, the thousand is wound up like a clock, and the ten thousand hides its face behind its wings.
 
 A plate that turns about the upright axis stays a flat picture that is only narrower, so a part that lies `z` in front
 of the middle of the plate is a group with a scale and an offset (`Medal.at`): the drawing itself is written once."""
+from copy import copy
+
 from space import *  # noqa: F403
 from art import trophy
+from art.goblets import beats
 
 HOOK = (256, 40)        # where the ribbon is held; the medal swings about it
 TINT = {BRONZE: "#ce4c20", SILVER: "#5254da", GOLD: "#d51b4e", PLAT: "#234ccc"}
@@ -31,7 +35,7 @@ class Medal:
         self.roll, self.yaw, self.pull, self.size = roll, yaw, pull or zero, size or (lambda f: 1.0)
         shift, tilt = shift or (lambda f: (0.0, 0.0)), tilt or zero
         self.step = step or (Glide([*range(0, busy, 3), busy, busy + 8, busy + 18, busy + 30, busy + 46, busy + 64, 163], yaw, busy) if t.enters else swing())
-        self.slow = [*range(0, busy + 30, 3), *range(busy + 34, END, 9), END] if t.enters else 9
+        self.slow = [*range(0, busy + 30, 3), *range(busy + 34, END, 9), END] if t.enters else [*range(0, 129, 3), *range(135, END, 9), END] if t.plays else 9
 
         self.tie = tie or roll
         loop = (256, cy - R - 22)
@@ -193,24 +197,57 @@ class Medal:
         return top
 
 
+    def digits(self, parts):
+        """The number, each digit by itself: (its paths, how it moves) from the back to the front, where a move is what
+        `Group.group` takes (pivot, d, r, s). `spin(f)` in it: how far the digit has turned about its own upright axis."""
+        mat, h = self.mat, self.half
+        dark, every = mix(mat.dark, "#000000", 0.16), [p for paths, _ in parts for p in paths]
+        bs = [p.bbox() for p in every]
+        whole = min(b[0] for b in bs), min(b[1] for b in bs), max(b[2] for b in bs), max(b[3] for b in bs)
+
+        def layer_(z, move):
+            move = dict(move)
+            spin = move.pop("spin", None)
+            g = self.at(self.g, z).group(**move)
+            if not spin:
+                return g
+
+            def way(f):
+                return 1 if cos(spin(f)) >= 0 else -1
+            every_ = [*range(0, 100, 2), END]
+            return g.group(pivot=move["pivot"], d=B(lambda f: ((z - h + 2) * 1.7 * sin(spin(f)) * way(f), 0), every_), s=B(lambda f: (100 * max(abs(cos(spin(f))), 0.03), 100), every_))
+        for z in (h - 9, h - 3):
+            for paths, move in parts:
+                layer_(z, move).stroke(paths, dark, 13)
+        for paths, move in parts:
+            layer_(h, move).fill(paths, lin(*diag(every[0].bbox(), 80), *mat.side[:3]))
+        for paths, move in parts:
+            relief(layer_(h + 5, move), paths, mat, whole, lift=False)
+
+
 def rolls(t, amp=2.4):
     """The calm swing of the whole medal."""
     return t.live(sway(amp))
 
 
-@trophy("copies_10", fit=(1.04, (256, 14)), acts=True)
+@trophy("copies_10", fit=(1.04, (256, 14)), acts=True, plays=True)
 def copies_10(t):
-    """It comes down its ribbon like a yo-yo, spinning, bounces at the end of it, and ten pearls light up round its rim."""
-    down = 38
+    """It comes down its ribbon like a yo-yo, spinning, bounces at the end of it, and ten pearls light up round its rim. Touched,
+    the 1 swings back and kicks the 0: that flies out of the medal turning over like a coin, and drops back into its place."""
+    down, kick, back = 38, 25, 80
     yaw = add(come(t, (0, 560, "io"), (down + 8, 22), (down + 26, -10), (down + 44, 4), (down + 60, 0), (END, 0)), t.live(sway(15)))
     pull = come(t, (0, -66), (12, -66, "in"), (down, 20, "out"), (down + 13, -20), (down + 27, 10), (down + 41, -4), (down + 54, 0), (END, 0))
     size = come(t, (0, 0.0), (6, 0.0, "out"), (15, 0.34), (down + 2, 1), (END, 1))
     roll = add(come(t, (0, 0), (down - 4, 0), (down + 14, 6.5), (down + 36, -4.5), (down + 58, 2.2), (down + 78, 0), (END, 0)), rolls(t))
-    m = Medal(t, BRONZE, 318, 142, roll, yaw, pull, size, busy=down + 10)
+    if t.plays:
+        yaw = add(yaw, act(t, (0, 0), (6, 0), (kick - 6, 9, "in"), (kick, 6, "out"), (kick + 9, -22), (kick + 26, 11), (back, -3, "out"), (back + 9, 17), (back + 24, -9), (back + 40, 0), (END, 0)))
+        roll = add(roll, act(t, (0, 0), (6, 0), (kick - 6, 4, "in"), (kick, 3, "out"), (kick + 12, -7.5), (kick + 32, 5), (back, -1.5, "out"), (back + 11, 4), (back + 29, -2), (back + 44, 0), (END, 0)))
+        pull = act(t, (0, 0), (kick, 0, "out"), (kick + 7, 15), (kick + 20, -7), (kick + 34, 2), (back, 0, "out"), (back + 6, 21), (back + 18, -10), (back + 31, 4), (back + 44, 0), (END, 0))
+    m = Medal(t, BRONZE, 318, 142, roll, yaw, pull, size, busy=down + 10, step=beats(yaw, 121, 4, 2) if t.plays else None)
     m.ribbon(enamel("#2f7fd6"), [(0.36, 0.64, "#ffd9a8")], bar=come(t, (0, 0.0, "out"), (12, 1.05), (20, 1), (END, 1)) if t.enters else None)
     m.eye()
     c = m.c
-    m.plate(ell(*c, 142), glints=() if t.enters else ((30, 100),))
+    m.plate(ell(*c, 142), glints=() if t.enters or t.plays else ((30, 100),))
     y = c[1] - 75
     m.enamel(108, studs=[poly((256, y - 14), (268, y), (256, y + 14), (244, y))])
     # Ten pearls, one for each.
@@ -226,18 +263,45 @@ def copies_10(t):
         p.fill(ell(x, y, 6.8), rad((x - 2, y - 2.4), 9, "#ffffff", "#fff0d8", "#f2b98a"))
         if t.enters:
             glow(rim, (x, y), 26, "#ffd9a0", 1, opacity=K((0, 0), (on_, 0, "out"), (on_ + 7, 90), (on_ + 26, 0), (END, 0)))
-    m.sign(text("10", FONT, 136, 254, 318, -6))
+        if t.plays:
+            # As the 0 falls into its place, the pearls ring from the top down both sides.
+            on_ = back + 3 * (4 - abs(4 - i) if i < 9 else 0)
+            p.group(pivot=(x, y)).fill(ell(x, y, 8.6), "#ffffff", o=K((0, 0), (on_, 0, "out"), (on_ + 5, 100), (on_ + 24, 0), (END, 0)))
+            glow(rim, (x, y), 30, "#ffd9a0", 1, opacity=K((0, 0), (on_, 0, "out"), (on_ + 6, 95), (on_ + 26, 0), (END, 0)))
+    ten = text("10", FONT, 136, 254, 318, -6)
+    if t.plays:
+        one, nought = [p for p in ten if p.bbox()[2] < 262], [p for p in ten if p.bbox()[2] >= 262]
+        (x0, y0, x1, y1), b1 = nought[0].bbox(), one[0].bbox()
+        middle = ((x0 + x1) / 2, (y0 + y1) / 2)
+        swings = act(t, (0, 0), (5, 0), (kick - 7, -21, "in"), (kick, 15, "out"), (kick + 9, 22), (kick + 24, -7), (kick + 38, 3), (kick + 50, 0), (END, 0))
+        high = keyed((0, 0), (kick - 2, 0, "out"), (kick + 27, -152, "in"), (back, 0), (END, 0))
+        aside = keyed((0, 0), (kick - 2, 0, "out"), (kick + 25, 34), (back, 0), (END, 0))
+        near = keyed((0, 1), (kick - 2, 1, "out"), (kick + 25, 1.5), (kick + 36, 1.48, "in"), (back, 1.02, "out"), (back + 5, 0.86), (back + 15, 1.05), (back + 26, 1), (END, 1))
+        spin = keyed((0, 0), (kick - 2, 0, "lin"), (back, 900), (END, 900))
+        m.digits([(one, dict(pivot=((b1[0] + b1[2]) / 2, b1[3]), r=B(swings, 2))),
+                  (nought, dict(pivot=middle, d=B(lambda f: (aside(f), high(f)), 2), s=B(lambda f: (100 * near(f),) * 2, 2), r=B(keyed((0, 0), (kick - 2, 0, "out"), (kick + 28, 16), (back, 0), (END, 0)), 3), spin=spin))])
+    else:
+        m.sign(ten)
     if t.enters:
         spark(t, 158, 214, 118, 40, parent=m.hang, dur=42)
+    elif t.plays:
+        spark(t, 158, 214, 124, 40, parent=m.hang, dur=42)
     else:
         spark(t, 158, 214, 60, 40, parent=m.hang, dur=44)
         spark(t, 356, 404, 126, 34, parent=m.hang, dur=42)
 
 
-@trophy("copies_100", fit=(0.99, (256, 10)), acts=True)
+def runs(u, p=1.2):
+    """From 0 to 1 like something that is set spinning: soon at speed, and a long while running down."""
+    u = clamp(u)
+    return 1 - (1 - u) ** (p + 1) * (1 + (p + 1) * u)
+
+
+@trophy("copies_100", fit=(0.99, (256, 10)), acts=True, plays=True)
 def copies_100(t):
     """A coin is tossed up out of the depth, its ribbon drops and catches it, and a laurel grows round it, leaf by
-    leaf from the foot up; last the three stars."""
+    leaf from the foot up; last the three stars. Touched, the coin whirls on the spot within its wreath, and the wind of it
+    ruffles the leaves."""
     catch, grow = 40, 56
     c, R = (256, 322), 128
     yaw = add(come(t, (0, -760, "out"), (catch, -40, "soft"), (catch + 16, 17), (catch + 34, -8), (catch + 52, 3), (catch + 66, 0), (END, 0)), t.live(sway(15)))
@@ -247,6 +311,10 @@ def copies_100(t):
     aside = come(t, (0, -120, "lin"), (catch, 0), (END, 0))
     size = come(t, (0, 0.0, "out"), (5, 0.2, "lin"), (22, 0.62), (catch + 2, 1), (END, 1))
     roll = add(come(t, (0, 0), (catch, 0, "out"), (catch + 13, -7), (catch + 34, 4.6), (catch + 56, -2.2), (catch + 76, 0), (END, 0)), rolls(t, 2.2))
+    if t.plays:
+        roll = add(roll, act(t, (0, 0), (9, 1.6), (26, -4.5), (46, 3.6), (66, -3), (86, 2.2), (106, -1), (124, 0), (END, 0)))
+        pull = act(t, (0, 0), (9, -6, "out"), (18, 9), (34, 4), (84, 3), (98, 12), (112, -4), (126, 0), (END, 0))
+    wind = (lambda f: during(f, 9, 116, 26) if t.plays else 0.0)
     m = Medal(t, SILVER, c[1], R, roll, yaw, pull, size, shift=(lambda f: (aside(f), fly(f) - pull(f)) if t.enters and f < catch else (0.0, 0.0)),
               tilt=come(t, (0, -34, "lin"), (catch, 0), (END, 0)), busy=catch + 8)
     m.ribbon(enamel("#7a52e8"), [(0.16, 0.30, "#e9e2ff"), (0.70, 0.84, "#e9e2ff")],
@@ -266,8 +334,10 @@ def copies_100(t):
             if side > 0:
                 pair, foot = [p.mirror(c[0]).reverse() for p in pair], (2 * c[0] - foot[0], foot[1])
             at, stir = grow + 4 * i, (lambda f, i=i, side=side: side * 1.5 * math.sin(TAU * (2 * f / END - 0.07 * i)))
+            if t.plays:
+                stir = (lambda f, i=i, side=side, still=stir: still(f) + wind(f) * (side * (10 + 1.6 * i) + (5 + 1.4 * i) * math.sin(0.42 * f - 0.8 * i)))
             g = wreath.group(pivot=foot, s=K((0, (0, 0)), (at, (0, 0), "out"), (at + 9, (116, 116)), (at + 20, (96, 96)), (at + 30, (100, 100)), (END, (100, 100))) if t.enters else (100, 100),
-                             r=K((0, side * 46), (at, side * 46, "out"), (at + 11, side * -7), (at + 24, 0), (END, stir(END))) if t.enters else B(stir, 9))
+                             r=K((0, side * 46), (at, side * 46, "out"), (at + 11, side * -7), (at + 24, 0), (END, stir(END))) if t.enters else B(stir, [*range(0, 126, 3), *range(135, END, 9), END] if t.plays else 9))
             g.stroke(pair, SILVER.dark, 12)
             for p in pair:
                 g.paint(p, (SILVER.dark, 100, 4), lin(*diag(p.bbox(), 50), *SILVER.fill[:6]))
@@ -276,9 +346,15 @@ def copies_100(t):
             if t.enters:
                 g.fill(pair, "#ffffff", o=K((0, 100), (at + 6, 100), (at + 22, 0), (END, 0)))
             else:
-                on_ = 20 + 5 * i
+                on_ = 108 + 2 * i if t.plays else 20 + 5 * i
                 g.fill(pair, "#ffffff", o=K((0, 0), (on_, 0), (on_ + 12, 62), (on_ + 30, 0), (END, 0)))
 
+    if t.plays:
+        # The plate has a turn of its own now, on the pin of its loop.
+        m = copy(m)
+        wound, home = keyed((0, 0), (10, -34), (END, -34)), keyed((102, 1098), (116, 1074), (128, 1082), (140, 1080), (END, 1080))
+        m.yaw = add(yaw, lambda f: wound(f) + 1132 * runs((f - 10) / 92) if f < 102 else home(f))
+        m.step = Glide([0, 3, 6, 8, *range(10, 100, 2), *range(100, 140, 5), 145, 155, 165], m.yaw, 100)
     m.plate(ell(*c, R))
     y = c[1] - 58
     m.enamel(96, studs=[star(c[0] + dx, y + abs(dx) * 0.26, r, r * 0.46, 5, round_out=1.5) for dx, r in ((-30, 8), (0, 14), (30, 8))],
@@ -286,31 +362,54 @@ def copies_100(t):
     m.sign(text("100", FONT, 92, 254, 322, -5))
     if t.enters:
         spark(t, 166, 232, 126, 42, parent=m.hang, dur=44)
+    elif t.plays:
+        spark(t, 166, 232, 122, 46, parent=m.hang, dur=44)
     else:
         spark(t, 166, 232, 104, 42, parent=m.hang, dur=44)
 
 
-@trophy("copies_1000", fit=(0.95, (256, 0)), acts=True)
+@trophy("copies_1000", fit=(0.95, (256, 0)), acts=True, plays=True)
 def copies_1000(t):
     """It swings in on its ribbon out of the depth, a plain gold star; then its twelve rays shoot out round the clock,
-    and each lights a gem."""
+    and each lights a gem. Touched, it is wound up like a clock: three clicks back, it trembles with the spring in it, and lets go:
+    the rays whirr round and throw sparks."""
     c = (256, 322)
+    clicks, go = (8, 20, 32), 52
     first, every = 54, 4                    # the first ray, and one more every so many frames
     last = first + 12 * every
     roll = add(come(t, (0, 52), (4, 52, "io"), (20, -36), (37, 15.5), (54, -9), (72, 4.5), (90, -2), (108, 0), (END, 0)), rolls(t, 2.2))
     yaw = add(come(t, (0, -70), (4, -70, "io"), (22, 42), (40, -30), (58, 20), (78, -12), (last, 8), (last + 20, -3), (last + 36, 0), (END, 0)), t.live(sway(15)))
     size = come(t, (0, 0.0), (7, 0.0, "out"), (13, 0.2, "io"), (42, 1.03), (54, 1), (last, 1, "out"), (last + 6, 1.05), (last + 20, 0.985), (last + 32, 1), (END, 1))
     pull = come(t, (0, -92), (6, -92, "io"), (38, 12), (52, -6), (66, 2), (80, 0), (END, 0))
+    wheel = lambda f: 0.0
+    if t.plays:
+        # Each click takes the rays a third of the way to the next one's place; then all of it runs off.
+        back_ = keyed((0, 0), *[q for i, a in enumerate(clicks) for q in ((a - 4, -10 * i, "in"), (a, -10 * i - 12.5), (a + 5, -10 * i - 10))], (go - 2, -34), (END, -34))
+        wheel = (lambda f: back_(f) + 394 * runs((f - go + 2) / 96, 1.5))
+        tight = (lambda f: during(f, clicks[-1] + 2, go + 2, 6))
+        roll = add(roll, lambda f: sum(ring(f, a - 2, -3.4, 15, 0.16) for a in clicks) + 1.5 * tight(f) * math.sin(0.72 * f), act(t, (0, 0), (go, 0, "out"), (go + 12, 6.5), (go + 32, -4), (go + 52, 2), (go + 72, 0), (END, 0)))
+        yaw = add(yaw, act(t, (0, 0), (6, 0), (clicks[-1], -14), (go - 1, -16, "out"), (go + 11, 20), (go + 32, -10), (go + 54, 4), (go + 74, 0), (END, 0)))
+        pull = act(t, (0, 0), (6, 0), (clicks[-1], -5), (go - 1, -9, "out"), (go + 7, 9), (go + 20, -7), (go + 34, 3), (go + 48, 0), (END, 0))
+        size = act(t, (0, 1), (6, 1), (clicks[-1], 0.985), (go - 1, 0.965, "out"), (go + 7, 1.04), (go + 22, 0.99), (go + 36, 1), (END, 1))
     # While the ribbon is still short it hardly leans: the star swings in the clasp.
-    m = Medal(t, GOLD, c[1], 142, roll, yaw, pull, size, tie=lambda f: roll(f) * lerp(0.12, 1, smooth((pull(f) + 78) / 78)), busy=60)
+    m = Medal(t, GOLD, c[1], 142, roll, yaw, pull, size, tie=lambda f: roll(f) * lerp(0.12, 1, smooth((pull(f) + 78) / 78)), busy=60,
+              step=Glide([*range(0, 128, 4), *[f for f in swing() if f > 130]], yaw, 127) if t.plays else None)
     m.ribbon(enamel("#e0222f"), [(0.38, 0.45, "#ffdf7a"), (0.55, 0.62, "#ffdf7a")], bar=come(t, (0, 0.0, "out"), (11, 1.05), (19, 1), (END, 1)) if t.enters else None)
     m.eye()
     glory = come(t, (0, 0.0), (first, 0.1), (last - 4, 0.45, "out"), (last + 6, 1), (last + 40, 0.5), (END, 0.5))
+    if t.plays:
+        glory = act(t, (0, 0.5), (8, 0.5), (go - 4, 0.25, "out"), (go + 8, 1), (go + 60, 0.8), (150, 0.5), (END, 0.5))
     glow(t.layer("glory", m.hang, pivot=c, o=B(lambda f: 100 * glory(f), 3)), c, 236, "#ffb52e", 0.55)
 
     # The rays stand behind the star.
     fan = t.layer("rays", m.hang, ip=first - 2 if t.enters else 0)
     back, front = m.at(fan, -20), m.at(fan, -11)
+    if t.plays:
+        whirr = B(wheel, [*range(0, go + 96, 2), END])
+        # They are drawn in a step with each click, and shoot out as it lets go.
+        out = act(t, (0, 1), *[q for i, a in enumerate(clicks) for q in ((a - 4, 1 - 0.05 * i, "in"), (a + 1, 0.94 - 0.05 * i), (a + 6, 0.95 - 0.05 * i))], (go - 1, 0.82, "out"), (go + 9, 1.05), (go + 60, 1.03), (150, 1), (END, 1))
+        size_ = B(lambda f: (100 * out(f),) * 2, 2)
+        back, front = back.group(pivot=c, r=whirr, s=size_), front.group(pivot=c, r=whirr, s=size_)
     for i in range(12):
         a = -75 + 30 * i
         at = first + every * i
@@ -342,9 +441,27 @@ def copies_1000(t):
             rim.fill(ell(x, y, 7), "#8e4a08")
         q = rim.group(pivot=(x, y), s=K((0, (0, 0)), (at, (0, 0), "out"), (at + 7, (150, 150)), (at + 17, (100, 100)), (END, (100, 100))) if t.enters else (100, 100))
         q.fill(ell(x, y, 7.2), rad((x - 2, y - 2.4), 10, "#ffffff", "#ff5a68" if red else "#f4fbff", "#a80f2a" if red else "#a9c4e6"))
+        if t.plays:
+            # The light runs round with the rays, once.
+            on_ = next(f for f in range(go, END) if wheel(f) >= 30 * i - 20)
+            q.fill(ell(x, y, 9), "#ffffff", o=K((0, 0), (on_, 0, "out"), (on_ + 5, 100), (on_ + 22, 0), (END, 0)))
+            glow(q, (x, y), 30, "#fff0b0", 1, opacity=K((0, 0), (on_, 0, "out"), (on_ + 5, 90), (on_ + 24, 0), (END, 0)))
     m.sign(text("1000", FONT, 70, 254, 322, -4))
     if t.enters:
         spark(t, 148, 218, last + 16, 44, parent=m.hang, dur=44)
+    elif t.plays:
+        # What the rays throw off flies along the rim, not away from the middle.
+        for i, (a, b0) in enumerate(((-150, go + 4), (-28, go + 9), (128, go + 15), (-80, go + 21), (-168, go + 28))):
+            life = 30
+            def off(f, a=a, b0=b0):
+                q = (f - b0) / life
+                k = 1 - (1 - q) ** 1.8
+                x, y = 150 * cos(a) - 118 * k * sin(a) + 34 * k * cos(a), 150 * sin(a) + 118 * k * cos(a) + 34 * k * sin(a)
+                return c[0] + x, c[1] + y + 34 * q * q
+            l = t.layer("chip", m.hang, pivot=(0, 0), ip=b0, op=b0 + life, d=B(off, 3, b0, b0 + life), r=K((b0, 0, "lin"), (b0 + life, 200)),
+                        s=K((b0, (40, 40), "out"), (b0 + 8, (100, 100)), (b0 + 18, (92, 92), "in"), (b0 + life, (0, 0))))
+            stars(19, GOLD)(l, 2)
+        spark(t, 148, 218, 128, 44, parent=m.hang, dur=44)
     else:
         spark(t, 148, 218, 36, 42, parent=m.hang, dur=44)
         spark(t, 372, 414, 118, 34, parent=m.hang, dur=42)
@@ -356,7 +473,7 @@ def feather(ln, broad):
                  (-broad * 0.46, -ln * 0.56, -broad * 0.46, -ln * 0.8, -broad * 0.46, -ln * 0.3)])
 
 
-def wing(m, g, side, foot, flap, rows):
+def wing(m, g, side, foot, flap, rows, every=9):
     """A wing of feathers that stands back from the plate: in a turn one opens to the eye and the other closes.
     flap(f): how far it is let down, degrees; the outer feathers come after."""
     t, back = m.t, 28
@@ -368,7 +485,7 @@ def wing(m, g, side, foot, flap, rows):
         for j in range(n):
             k = j / (n - 1)
             turn = (lambda f, k=k: side * flap(max(0.0, f - 7 * (1 - k)) if t.enters else f - 7 * (1 - k)) * (0.55 + 0.45 * (1 - k)))
-            h = w.group(pivot=foot, r=B(turn, 3 if t.enters else 9))
+            h = w.group(pivot=foot, r=B(turn, 3 if t.enters else every))
             ln = long * (0.52 + 0.48 * k ** 0.8)
             p = feather(ln, broad).rot(lerp(a0, a1, k), (0, 0))
             tip = (ln * sin(lerp(a0, a1, k)), -ln * cos(lerp(a0, a1, k)))
@@ -380,10 +497,28 @@ def wing(m, g, side, foot, flap, rows):
             h.stroke(poly(*[(lerp(foot[0], tip[0], q), lerp(foot[1], tip[1], q)) for q in (0.4, 0.88)], closed=False), PLAT.line[1], 3, o=55, cap=1)
 
 
-@trophy("copies_10000", fit=(0.95, (256, 0)), acts=True)
+def veil(m, g, side, turn, part):
+    """The same wing folded over the face of the medal, on the hinge at its side. turn(f): how far it has come round, 90 when it
+    points at the eye, 180 when it lies on the face; part(f): how far the feathers are spread away from the middle, degrees."""
+    hinge = (256 + side * 128, 384)
+    w = g.group(pivot=hinge, s=B(lambda f: (100 * max(-cos(turn(f)), 0.03), 100 * (1 + 0.1 * abs(sin(turn(f))))), 2), o=B(lambda f: 100 if turn(f) > 90 else 0, 1))
+    for r, (n, long, broad, a0, a1) in enumerate(((6, 218, 54, 86, 10), (5, 158, 48, 92, 14))):
+        for j in range(n):
+            k = j / (n - 1)
+            a, ln = lerp(a0, a1, k), long * (0.74 + 0.26 * math.sin(math.pi * (0.2 + 0.75 * k)))
+            p, tip = feather(ln, broad).rot(-side * a, (0, 0)).move(*hinge), (hinge[0] - side * ln * sin(a), hinge[1] - ln * cos(a))
+            h = w.group(pivot=hinge, r=B(lambda f, k=k: side * part(f - 4 * k) * (0.6 + 0.4 * (1 - k)), 3))
+            h.stroke(p, PLAT.dark, 11)
+            h.fill(p, lin(hinge, tip, PLAT.fill[(r * 2) % 5], PLAT.fill[1], "#ffffff"))
+            h.stroke(poly(*[(lerp(hinge[0], tip[0], q), lerp(hinge[1], tip[1], q)) for q in (0.4, 0.88)], closed=False), PLAT.line[1], 3, o=55, cap=1)
+
+
+@trophy("copies_10000", fit=(0.95, (256, 0)), acts=True, plays=True)
 def copies_10000(t):
     """Too great to be hung up: it comes flying on its own wings, rises into the clasp, and as it takes hold the
-    wings open wide and the gold rays burst out behind it."""
+    wings open wide and the gold rays burst out behind it. Touched, it is shy: it hides its face behind its wings, looks out
+    between them, hides again, and then flings them open."""
+    peep, fling = 52, 88
     c, R = (256, 326), 132
     hook = 54
     yaw = add(come(t, (0, 58, "io"), (22, -34), (44, 16), (hook + 8, -10), (hook + 28, 5), (hook + 48, 0), (END, 0)), t.live(sway(15)))
@@ -393,8 +528,15 @@ def copies_10000(t):
     aside = come(t, (0, -150, "io"), (30, 26), (hook - 6, 0), (END, 0))
     size = come(t, (0, 0.0, "out"), (6, 0.14, "io"), (hook - 4, 0.96), (hook + 8, 1.03), (hook + 22, 1), (END, 1))
     roll = add(come(t, (0, 0), (hook, 0, "out"), (hook + 12, 3.4), (hook + 32, -2.2), (hook + 52, 1), (hook + 68, 0), (END, 0)), rolls(t, 2.0))
+    if t.plays:
+        roll = add(roll, act(t, (0, 0), (8, 1.5), (26, -4), (peep, -3), (peep + 14, 5), (fling - 6, 1.5), (fling + 10, -4), (fling + 30, 2.4), (fling + 50, 0), (END, 0)),
+                   lambda f: 0.8 * during(f, 28, peep, 8) * math.sin(0.7 * f))
+        yaw = add(yaw, act(t, (0, 0), (10, 5), (28, -14), (peep, -12), (peep + 13, 15), (peep + 24, 12), (fling - 6, 0), (fling + 10, -8), (fling + 30, 4), (fling + 48, 0), (END, 0)))
+        pull = act(t, (0, 0), (8, -4), (26, 9), (peep, 5), (fling - 4, 11, "out"), (fling + 8, -15), (fling + 22, 8), (fling + 36, -3), (fling + 48, 0), (END, 0))
+        size = act(t, (0, 1), (8, 1.012), (26, 0.955), (fling - 3, 0.94, "out"), (fling + 8, 1.035), (fling + 24, 0.992), (fling + 38, 1), (END, 1))
     m = Medal(t, PLAT, c[1], R, roll, yaw, pull, size, shift=(lambda f: (aside(f), fly(f) - pull(f)) if t.enters and f < hook else (0.0, 0.0)),
-              tilt=come(t, (0, 24, "io"), (24, -11), (hook - 4, 0), (END, 0)), busy=hook + 8)
+              tilt=come(t, (0, 24, "io"), (24, -11), (hook - 4, 0), (END, 0)), busy=hook + 8,
+              step=beats(yaw, 141, 4, 2) if t.plays else None)
     m.ribbon(enamel("#2b46d8"), [(0.14, 0.26, "#ffdf7a"), (0.44, 0.56, "#ffffff"), (0.74, 0.86, "#ffdf7a")],
              bar=come(t, (0, 0.0), (20, 0.0, "out"), (31, 1.05), (39, 1), (END, 1)) if t.enters else None)
     m.eye()
@@ -403,14 +545,23 @@ def copies_10000(t):
     flap = add(come(t, (0, -30), (5, -30, "io"), (13, 36), (20, -28), (28, 36), (36, -26), (45, 32), (hook + 4, -21), (hook + 14, -25, "io"), (hook + 32, 9), (hook + 50, -4), (hook + 66, 0), (END, 0)),
                lambda f: (1 if not t.enters else smooth((f - 130) / 50)) * 3.2 * math.sin(TAU * 2 * f / END))
     wings = t.layer("wings", m.hang)
+    # Round to the front: at 90 degrees they point at the eye, and the wing behind gives way to the one before the face.
+    round_ = act(t, (0, 0), (9, -14, "in"), (28, 190, "out"), (35, 172), (43, 180), (peep, 180), (peep + 12, 135), (peep + 23, 138), (peep + 30, 183), (fling - 3, 188, "in"), (fling + 6, 26, "out"), (fling + 15, -20), (fling + 29, 11), (fling + 43, 0), (END, 0))
+    if t.plays:
+        flap = add(flap, act(t, (0, 0), (9, -9), (20, 0), (fling, 0), (fling + 7, 14, "out"), (fling + 17, -15), (fling + 32, 8), (fling + 47, 0), (END, 0)))
     for side in (-1, 1):
-        wing(m, wings, side, (256 + side * 30, 350), flap, ((6, 250, 48, 108, 34), (5, 196, 42, 102, 36)))
+        g = wings.group(pivot=(256 + side * 118, 350), s=B(lambda f: (100 * max(cos(round_(f)), 0.03), 100), 2), o=B(lambda f: 100 if round_(f) < 90 else 0, 1)) if t.plays else wings
+        wing(m, g, side, (256 + side * 30, 350), flap, ((6, 250, 48, 108, 34), (5, 196, 42, 102, 36)), [*range(0, 24, 4), *range(fling - 4, 140, 3), 150, 160, 170] if t.plays else 9)
 
     burst_ = hook + 10
     fan = t.layer("rays", m.hang, ip=burst_ - 1 if t.enters else 0)
     rays = star(*c, 166, 116, 16, rot=-78.75, round_out=4)
     breath = (lambda f: 1.3 * math.sin(TAU * 2 * f / END))
     grows = dict(pivot=c, s=K((0, (66, 66)), (burst_, (66, 66), "out"), (burst_ + 8, (110, 110)), (burst_ + 20, (96, 96)), (burst_ + 32, (100, 100)), (END, (100, 100))) if t.enters else B(lambda f: (100 + breath(f),) * 2, 9))
+    if t.plays:
+        # The rays draw in with it, and burst out as the wings fly open.
+        proud = act(t, (0, 1), (10, 1.03), (30, 0.86), (fling, 0.84, "out"), (fling + 9, 1.13), (fling + 24, 0.97), (fling + 38, 1), (END, 1))
+        grows = dict(pivot=c, s=B(lambda f: ((100 + breath(f)) * proud(f),) * 2, 3))
     m.at(fan, -20).group(**grows).paint(rays, (GOLD.dark, 100, 14), GOLD.side[1])
     g = m.at(fan, -10).group(**grows)
     g.paint(rays, (GOLD.dark, 100, 13), rad(c, 166, (0.62, "#d97f14"), (0.84, "#ffcf52"), (1, "#fff3a8")))
@@ -453,6 +604,12 @@ def copies_10000(t):
             l.paint(p, (PLAT.dark, 100, 9), lin((0, -28), (0, 28), "#ffffff", PLAT.fill[1], PLAT.fill[0]))
             l.stroke(poly((0, 36), (0, -8), closed=False), PLAT.line[1], 3, o=80, cap=1)
         spark(t, 150, 226, 128, 42, parent=m.hang, dur=44)
+    elif t.plays:
+        g = m.at(t.layer("veil", m.hang, ip=9, op=fling + 8), 30)
+        part = keyed((0, 14), (26, -4), (36, 0), (peep, 0), (peep + 12, 42), (peep + 23, 39), (peep + 30, -3), (fling - 4, 0), (END, 0))
+        for side in (-1, 1):
+            veil(m, g, side, round_, part)
+        spark(t, 150, 226, 122, 42, parent=m.hang, dur=44)
     else:
         spark(t, 150, 226, 24, 42, parent=m.hang, dur=44)
         spark(t, 352, 424, 112, 34, parent=m.hang, dur=42)
