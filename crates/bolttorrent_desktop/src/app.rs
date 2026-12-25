@@ -1077,8 +1077,9 @@ impl Render for AppView {
                 this
             })
             .child(layout)
-            // Right over the page they stand on: a trophy that moves draws itself, not the page.
-            .children((stats_open && ready && !remote).then(|| self.stats.read(cx).trophies()))
+            // Right over the page they stand on: a trophy that moves draws itself, not the page, and
+            // so does the chart under the pointer.
+            .children((stats_open && ready && !remote).then(|| self.stats.read(cx).over()).into_iter().flatten())
             // The drawer, when Tablo has no column for the details (the inspector hidden).
             .when(
                 look == Look::Tablo && !remote && !self.model.read(cx).tablo_panel_column(),

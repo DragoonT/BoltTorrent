@@ -6,7 +6,9 @@
 //! daily history exports as CSV. The direction and the period are the model's (`Prefs::stats`):
 //! the command palette and the window of its own share them.
 //!
-//! The numbers come from `stats/data.rs`; the chart from `stats/chart.rs`; the panels under it
+//! The numbers come from `stats/data.rs`; the chart's panel from `stats/chart.rs`, its columns and what
+//! answers the pointer there from `stats/plot.rs` (a view of its own over the page: the pointer
+//! along the days draws it alone), on the scale of `stats/scale.rs`; the panels under it
 //! from `stats/tiles.rs`, the calendar from `stats/calendar.rs`, the list of the best from
 //! `stats/best.rs`, the month from `stats/month.rs`, and its picture from `stats/picture.rs`. The
 //! awards are in `stats/badge.rs` (the card), `stats/shelf.rs` (which ones) and `stats/stage.rs`
@@ -17,13 +19,19 @@ mod best;
 mod calendar;
 mod chart;
 mod data;
+mod glance;
 pub mod month;
 pub mod month_dialog;
 mod picture;
+mod plot;
+mod scale;
 mod shelf;
 mod stage;
 mod tiles;
 mod ui;
+
+#[cfg(test)]
+pub use self::{chart::CHART_H, plot::gutter_w};
 
 use crate::theme::{KeyStop as _, Words as _};
 use std::{cell::Cell, rc::Rc};
@@ -49,8 +57,8 @@ use crate::{
 };
 
 use self::{
-    chart::ChartMotion,
-    data::{History, Period, Span},
+    data::{Bucket, History, Period, Span},
+    glance::Glance,
     tiles::hour_text,
     ui::{Skin, segmented},
 };
@@ -102,12 +110,16 @@ struct Figure {
     title: &'static str,
     value: (String, String),
     foot: Foot,
+    /// How it came about, small beside it.
+    glance: Option<Glance>,
 }
 
 /// `pairs`: the row has no room for four of them, and three and one would look like a mistake.
+/// `row`: the width of the row.
 fn figure_tile(
     f: Figure,
     pairs: bool,
+    row: f32,
     skin: &Skin,
     window: &mut Window,
     cx: &mut Context<StatsView>,
@@ -122,6 +134,13 @@ fn figure_tile(
         window,
         cx,
     );
+    let wide = {
+        let n = if pairs { 2. } else { 4. };
+        let pad = if skin.classic { 14. } else { theme::pad(14.).as_f32() };
+        (row - 10. * (n - 1.)) / n - 2. * (pad + 1.)
+    };
+    let figure = glance::figure_w(&f.value, skin.fig);
+    let picture = f.glance.and_then(|g| g.beside(wide, figure, skin));
     // In a narrow tile the words take a second line, and with big text a third; what does not
     // fit in them is in a tooltip.
     let (whole, words) = match &f.foot {
@@ -144,7 +163,7 @@ fn figure_tile(
         .min_w(px(150.))
         .min_h(px(if skin.classic { 108. } else { 132. }))
         .child(skin.head(f.title, None, None))
-        .child(readout(digits, f.value.1, skin.fig, p).mt(px(if skin.classic { 4. } else { 8. })))
+        .child(glance::line(readout(digits, f.value.1, skin.fig, p), picture).mt(px(if skin.classic { 4. } else { 8. })))
         .when(!whole.is_empty(), |d| {
             d.child(
                 div()
@@ -166,10 +185,6 @@ pub struct StatsView {
     model: Entity<AppModel>,
     /// What the page showed last: what was pointed at goes with it.
     seen: Option<(Period, Flow)>,
-    /// The chart's one growth, and the column pointed at while its highlight fades.
-    chart_motion: ChartMotion,
-    chart_bounds: Rc<Cell<Bounds<Pixels>>>,
-    hover: Option<usize>,
     hours_bounds: Rc<Cell<Bounds<Pixels>>>,
     hours_hover: Option<(usize, usize)>,
     /// The last hour under the pointer, while its highlight fades out.
@@ -193,8 +208,13 @@ pub struct StatsView {
     /// Shown in the main window: the toolbar offers a window of its own. False in that
     /// window (`views::popout`).
     pub docked: bool,
-    /// Where the trophies of the awards play. The window lays it over the page (`trophies`).
+    /// Where the trophies of the awards play, and the columns of the chart. The window lays both
+    /// over the page (`over`).
     stage: Entity<stage::Stage>,
+    plot: Entity<plot::Plot>,
+    /// How many times the page was made.
+    #[cfg(test)]
+    pub made: usize,
 }
 
 /// `--stats-hover <column>[,<weekday 1-7>,<hour>]`.
@@ -211,12 +231,10 @@ impl StatsView {
     pub fn new(model: Entity<AppModel>, cx: &mut Context<Self>) -> Self {
         cx.observe(&model, |_, _, cx| cx.notify()).detach();
         let stage = cx.new(|cx| stage::Stage::new(model.clone(), cx));
+        let plot = cx.new(|_| plot::Plot::new(model.clone()));
         Self {
             model,
             seen: None,
-            chart_motion: ChartMotion::default(),
-            chart_bounds: Rc::default(),
-            hover: None,
             hours_bounds: Rc::default(),
             hours_hover: None,
             hours_last: None,
@@ -231,26 +249,42 @@ impl StatsView {
             scroll: ScrollHandle::new(),
             docked: true,
             stage,
+            plot,
+            #[cfg(test)]
+            made: 0,
         }
     }
 
     /// The page as its window hangs it up: laid out once for each change of its own, and taken
-    /// as it was while something else in the window moves, the trophies first of all.
+    /// as it was while something else in the window moves, the trophies and the chart under the
+    /// pointer first of all.
     pub fn page(this: &Entity<Self>) -> impl IntoElement + use<> {
         let style = gpui_kit::StyleRefinement::default().w_full().flex_1().min_h_0();
         this.clone().cached(style)
     }
 
-    /// The trophies, to be laid over the page in the same window: right after what holds it, and
-    /// under everything that may cover it.
-    pub fn trophies(&self) -> impl IntoElement + use<> {
-        self.stage.clone()
+    /// The trophies and the chart's columns (whose card may hang over a trophy), to be laid over the
+    /// page in the same window: right after what holds it, and under everything that may cover it.
+    pub fn over(&self) -> [gpui_kit::AnyElement; 2] {
+        [self.stage.clone().into_any_element(), self.plot.clone().into_any_element()]
+    }
+
+    /// The column pointed at, the ones added up, and the ones the card tells of.
+    #[cfg(test)]
+    pub fn on_plot(&self, cx: &gpui_kit::App) -> plot::State {
+        self.plot.read(cx).state()
     }
 
     /// Who plays now, and at which frame.
     #[cfg(test)]
     pub fn on_stage(&self, cx: &gpui_kit::App) -> Vec<(super::achievements::art::Place, u32)> {
         self.stage.read(cx).playing()
+    }
+
+    /// The light or the card of the chart is on its way.
+    #[cfg(test)]
+    pub fn plot_moves(&self, cx: &gpui_kit::App) -> bool {
+        self.plot.read(cx).moves()
     }
 
     /// A window of the automatic checks, never in front.
@@ -270,13 +304,6 @@ impl StatsView {
                     window.focus(&back, cx);
                 }
             }));
-        }
-    }
-
-    pub(super) fn set_hover(&mut self, hover: Option<usize>, cx: &mut Context<Self>) {
-        if self.hover != hover {
-            self.hover = hover;
-            cx.notify();
         }
     }
 
@@ -473,6 +500,7 @@ impl StatsView {
     fn figures(&self, f: &Facts, skin: &Skin) -> [Figure; 4] {
         let Facts {
             history: h,
+            buckets,
             totals,
             records,
             told,
@@ -544,11 +572,17 @@ impl StatsView {
                 })
             }
         };
+        // The columns of the chart in one direction, and how the period grew beside the one before.
+        let bars = |of: fn(&Bucket, Flow) -> u64| buckets.iter().map(|b| of(b, flow) as f64).collect::<Vec<_>>();
+        let of_flow = |b: &Bucket, flow: Flow| flow.of(b.sum.up, b.sum.down);
         if flow != Flow::All {
+            let ink = skin.ink(flow);
             let good = flow == Flow::Up;
             let total = flow.of(up, down);
             let was = prev.map(|s| flow.of(s.up, s.down));
             let kept_total = flow.of(sum.up, sum.down);
+            // Months are of another height than the average day.
+            let by_day = period.unit(h.shown(period)) == data::Unit::Day;
             let average = if today {
                 let begun = (h.clock.floor() as u64 + 1).min(24);
                 let hours = format::count(
@@ -560,6 +594,7 @@ impl StatsView {
                     id: "stats-average",
                     title: L("An average hour", "В среднем за час"),
                     value: bytes((kept_total as f64 / h.clock.max(1.)) as u64),
+                    glance: Glance::average(bars(of_flow), kept_total as f64 / h.clock.max(1.), ink),
                     foot: Foot::Text(if flow == Flow::Up {
                         Lf!("seeding in {hours} of\u{a0}{begun}", "раздача шла {hours} из\u{a0}{begun}")
                     } else {
@@ -571,6 +606,7 @@ impl StatsView {
                     id: "stats-average",
                     title: L("An average day", "В среднем за день"),
                     value: bytes(kept_total / kept),
+                    glance: by_day.then(|| Glance::average(bars(of_flow), kept_total as f64 / kept as f64, ink)).flatten(),
                     foot: Foot::Text(calendar::ran_on(flow, days(h.ran(span, flow).0), kept)),
                 }
             };
@@ -579,6 +615,11 @@ impl StatsView {
                 id: "stats-best-hour",
                 title: L("Best hour", "Лучший час"),
                 value: hour.map_or_else(blank, |b| bytes(b.value)),
+                // The usual day by the hour: when the busy ones come.
+                glance: Glance::best(
+                    if today { bars(of_flow) } else { h.usual_hours(span, flow).to_vec() },
+                    ink,
+                ),
                 foot: match hour {
                     Some(b) if today => {
                         Foot::Text(format!("{}{}", chart::hour_name(b.hour), record(told.hour)))
@@ -593,6 +634,7 @@ impl StatsView {
                     id: "stats-usual",
                     title: L("A usual day", "Обычный день"),
                     value: usual.map_or_else(blank, |(v, _)| bytes(v)),
+                    glance: None,
                     foot: Foot::Text(match usual {
                         Some((_, n)) => Lf!(
                             "the average over {days}",
@@ -608,6 +650,7 @@ impl StatsView {
                     id: "stats-best-day",
                     title: L("Best day", "Лучший день"),
                     value: best.map_or_else(blank, |b| bytes(b.value)),
+                    glance: by_day.then(|| Glance::best(bars(of_flow), ink)).flatten(),
                     foot: match best {
                         Some(b) => Foot::Text(format!(
                             "{}{}",
@@ -629,6 +672,7 @@ impl StatsView {
                 },
                 value: bytes(total),
                 foot: total_foot(total, was, good),
+                glance: Glance::pace(h.pace(period, flow), ink),
             };
             let mut four = if today {
                 [total, average, best_hour, other]
@@ -637,7 +681,7 @@ impl StatsView {
             };
             if !moved {
                 for f in &mut four {
-                    (f.value, f.foot) = (blank(), nothing());
+                    (f.value, f.foot, f.glance) = (blank(), nothing(), None);
                 }
             }
             return four;
@@ -672,6 +716,9 @@ impl StatsView {
                 )
             },
         );
+        let (sent, received) = (h.pace(period, Flow::Up), h.pace(period, Flow::Down));
+        let ratio = Glance::ratio(&sent, &received, skin.accent);
+        let peaks = bars(|b, _| b.sum.peak.map_or(0, |p| p.bytes_per_sec));
         [
             // One title in every period, like its neighbours': the period is picked right above.
             Figure {
@@ -679,24 +726,28 @@ impl StatsView {
                 title: L("Sent", "Отдано"),
                 value: bytes(up),
                 foot: total_foot(up, prev.map(|s| s.up), true),
+                glance: Glance::pace(sent, skin.accent),
             },
             Figure {
                 id: "stats-download",
                 title: L("Received", "Скачано"),
                 value: bytes(down),
                 foot: total_foot(down, prev.map(|s| s.down), false),
+                glance: Glance::pace(received, skin.p.text_2),
             },
             Figure {
                 id: "stats-ratio",
                 title: L("Ratio", "Рейтинг"),
                 value: ratio_value,
                 foot: ratio_foot,
+                glance: ratio,
             },
             Figure {
                 id: "stats-peak",
                 title: L("Peak speed", "Пиковая скорость"),
                 value: peak_value,
                 foot: Foot::Text(peak_foot),
+                glance: Glance::best(peaks, skin.accent),
             },
         ]
     }
@@ -706,6 +757,8 @@ impl StatsView {
 #[derive(Clone, Copy)]
 struct Facts<'a> {
     history: &'a History<'a>,
+    /// The columns of the chart.
+    buckets: &'a [Bucket],
     totals: &'a DailyArchive,
     records: &'a data::Records,
     told: tiles::Told,
@@ -739,6 +792,10 @@ fn cell(basis: f32, grow: f32, child: Div) -> Div {
 impl Render for StatsView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let _prof = crate::prof::probe("stats");
+        #[cfg(test)]
+        {
+            self.made += 1;
+        }
         let p = theme::colors(cx);
         let skin = Skin::new(&p, self.model.read(cx).air_on());
         let now = crate::clock::local();
@@ -749,7 +806,9 @@ impl Render for StatsView {
         if !self.start_hover_taken
             && let Some(hover) = self.model.read(cx).stats_hover.as_deref()
         {
-            (self.hover, self.hours_hover) = start_hover(hover);
+            let (column, hour) = start_hover(hover);
+            self.hours_hover = hour;
+            self.plot.update(cx, |plot, cx| plot.point(column, cx));
             self.start_hover_taken = true;
         }
 
@@ -778,11 +837,9 @@ impl Render for StatsView {
             .and_then(Period::parse)
             .unwrap_or_else(|| Period::fitting(kept));
         if self.seen.is_some_and(|seen| seen != (period, flow)) {
-            self.hover = None;
             self.hours_hover = None;
             self.hours_last = None;
             self.day_hover = None;
-            self.chart_motion.forget_pointer();
             self.drop_months();
         }
         self.seen = Some((period, flow));
@@ -802,8 +859,11 @@ impl Render for StatsView {
             hour: history.best_hour(span, flow) == records.hour,
             peak: period == Period::All || history.sum(span).peak == records.peak,
         };
+        let unit = period.unit(shown);
+        let buckets = history.buckets(unit, shown);
         let facts = Facts {
             history: &history,
+            buckets: &buckets,
             totals: &totals,
             records: &records,
             told,
@@ -822,12 +882,10 @@ impl Render for StatsView {
         let figures = row().children(
             self.figures(&facts, &skin)
                 .into_iter()
-                .map(|f| figure_tile(f, pairs, &skin, window, cx)),
+                .map(|f| figure_tile(f, pairs, (room - px(24.)).as_f32(), &skin, window, cx)),
         );
 
         // ---- the chart ----
-        let unit = period.unit(shown);
-        let buckets = history.buckets(unit, shown);
         // What the plot says when its period has nothing: before anything has ever moved, what
         // the screen will show and how to start; later, that these days were quiet.
         let quiet = if moved {
@@ -860,23 +918,20 @@ impl Render for StatsView {
             });
         let chart = chart::chart(
             chart::ChartArgs {
-                buckets: &buckets,
+                marks: plot::marks(&buckets, unit, &records, &achievements),
+                buckets,
                 unit,
                 flow,
-                sum: &history.sum(span),
+                sum: history.sum(span),
                 clock,
-                hover: self.hover,
-                bounds: self.chart_bounds.clone(),
                 modal,
                 first_day,
                 quiet,
                 unsplit_until,
                 since: history.since().unwrap_or(today),
             },
-            &mut self.chart_motion,
+            self.plot.read(cx),
             &skin,
-            window,
-            cx,
         );
 
         // The days with history; the totals of all time reach back past the days kept one by
@@ -915,9 +970,10 @@ impl Render for StatsView {
         let page = div()
             .id("stats")
             .track_focus(&self.focus)
-            // Esc in the menu of months closes the menu, not what is around the page.
+            // Esc in the menu of months closes the menu, and the days added up are let go: not
+            // what is around the page.
             .on_action(cx.listener(|this, _: &crate::app::CloseTop, _, cx| {
-                if !this.close_months(cx) {
+                if !this.close_months(cx) && !this.plot.update(cx, |plot, cx| plot.clear(cx)) {
                     cx.propagate();
                 }
             }))

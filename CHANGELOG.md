@@ -40,6 +40,15 @@ items into the signed update file. -->
 
 - BoltTorrent speaks Polish: Settings → General → Language.
 
+### The window
+
+- Statistics: the chart answers the pointer smoothly. The card with the numbers glides from day to day, the day in light comes up and the
+  others step back. Pull along the days to add them up; Esc or a press lets the sum go.
+- Statistics: a day many times bigger than the others no longer flattens the chart. Its column is cut, and the scale says where
+  and how far it really goes. A star marks the best day, a small cup the day you earned an award: press it to open the award.
+- Statistics: beside each big number there is a small picture of how it came about: how the total grew against the period before, how the
+  ratio went, which day had the record.
+
 ## 2.8.1 — 2026-12-24
 
 ![BoltTorrent 2.8.1: right where it left off](docs/media/releases/2.8.1/cover.png)
