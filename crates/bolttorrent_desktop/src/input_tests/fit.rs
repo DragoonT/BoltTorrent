@@ -330,9 +330,21 @@ impl Glass {
                         break found;
                     }
                 },
-                None => self.cx().debug_bounds(what.to_owned().leak()).map(|b| b.center()),
+                None => {
+                    let what: &'static str = what.to_owned().leak();
+                    // A list keeps its place while its window is closed, and draws only what is in sight.
+                    if self.cx().debug_bounds(what).is_none() {
+                        self.wheel(gpui_kit::point(px(self.size.w * 0.6), px(self.size.h * 0.5)), 0., 60_000.);
+                        self.frames(2);
+                    }
+                    self.cx().debug_bounds(what).map(|b| b.center())
+                }
             };
-            let at = at.unwrap_or_else(|| panic!("«{}»: nothing on screen to press as {step}", scene.0));
+            let at = at.unwrap_or_else(|| {
+                // What is there instead tells why.
+                let there = self.frame().texts.iter().map(|t| t.text.to_string()).collect::<Vec<_>>().join(" | ");
+                panic!("«{}»: nothing on screen to press as {step}, only {there}", scene.0)
+            });
             self.cx().simulate_mouse_move(at, None, Modifiers::none());
             self.cx().simulate_mouse_down(at, button, Modifiers::none());
             self.cx().simulate_mouse_up(at, button, Modifiers::none());
