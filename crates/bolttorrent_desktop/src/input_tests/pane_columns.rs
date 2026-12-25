@@ -102,3 +102,27 @@ fn a_narrow_pane_gives_the_address_what_is_left(cx: &mut TestAppContext) {
     let last = at(&mut w, "pane-th-Down");
     assert!((px(1430. - 16. - 24. - 10.) - last.right()).abs() < px(3.), "{last:?}");
 }
+
+/// The digits of a speed stand at the right: a column cut to 36 px made 37 KB/s of 337.
+#[gpui_kit::test]
+fn a_figure_is_never_cut(cx: &mut TestAppContext) {
+    let mut w = on(cx, PaneTab::Peers);
+    pull(&mut w, "pane-th-edge-peers-down", 300.);
+    let down = at(&mut w, "pane-th-Down").size.width;
+    assert!((down - px(68.)).abs() < px(1.), "{down:?}");
+}
+
+/// Dragged to its end the name's column still shows names: its buttons went under the bars.
+#[gpui_kit::test]
+fn a_narrow_name_is_a_name(cx: &mut TestAppContext) {
+    let mut w = on(cx, PaneTab::Files);
+    assert!(w.drawn("ft-cp-f0"));
+    pull(&mut w, "ft-th-edge-files-name", -3000.);
+    let name = at(&mut w, "ft-th-Name");
+    assert!((name.size.width - px(140.)).abs() < px(2.), "{name:?}");
+    assert!(!w.drawn("ft-cp-f0"), "the menu of the line has it");
+    // A width of the version before, narrower than that.
+    w.update_model(|m, cx| m.edit_layout(|l| l.classic.set_pane_width("files-name", Some(36.)), cx));
+    w.frames(3);
+    assert_eq!(at(&mut w, "ft-th-Name").size.width, name.size.width);
+}

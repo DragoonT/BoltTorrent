@@ -108,6 +108,11 @@ fn bar_and_percent_w() -> f32 {
 const PERCENT_W: f32 = 38.;
 /// The name's column in the layout.
 const NAME_KEY: &str = "files-name";
+/// The least it is dragged to: a tick, an icon and the beginning of a name.
+const NAME_LEAST: f32 = 140.;
+/// Narrower than this it has the names alone, without the pencil, the copy button and the mark of the
+/// check beside them: the menu of the line and the bar have it all.
+const NAME_ALONE: f32 = 240.;
 
 /// Its column of a size, and of what is left of it.
 fn size_w() -> f32 {
@@ -229,8 +234,8 @@ impl DetailsView {
             cx,
         );
         let act_w = act_width(editable, any_media);
-        let (done_w, spare) = if compact {
-            (0., 0.)
+        let (done_w, name_w, spare) = if compact {
+            (0., 0., 0.)
         } else {
             self.file_columns(editable, any_media, !q.is_empty(), window, cx)
         };
@@ -253,6 +258,7 @@ impl DetailsView {
             act_w,
             done_w,
             spare,
+            name_alone: !compact && name_w < NAME_ALONE * scale(),
             chosen_check: t.file_check.is_some(),
             play_slot: any_media,
         };
@@ -327,9 +333,9 @@ impl DetailsView {
             .into_any_element()
     }
 
-    /// Classic's columns in the pane as it is now: how wide «Done» is, and what stays empty at the right
-    /// end. The name takes as much as the longest one asks for, or what the user gave it: with short
-    /// names in a wide window the eye had to travel across the whole screen to the rest (issue #81).
+    /// Classic's columns in the pane as it is now: how wide «Done» and the name are, and what stays empty
+    /// at the right end. The name takes as much as the longest one asks for, or what the user gave it: with
+    /// short names in a wide window the eye had to travel across the whole screen to the rest (issue #81).
     fn file_columns(
         &self,
         editable: bool,
@@ -337,11 +343,11 @@ impl DetailsView {
         flat: bool,
         window: &mut Window,
         cx: &Context<Self>,
-    ) -> (f32, f32) {
+    ) -> (f32, f32, f32) {
         let room = self.pane_width(window, cx);
         let done = done_w(room);
         let whole = self.file_name_room(editable, media, room);
-        let wants = self.own_width(NAME_KEY, cx).unwrap_or_else(|| {
+        let wants = self.own_width(NAME_KEY, cx).map(|w| w.max(NAME_LEAST * scale())).unwrap_or_else(|| {
             let long = self.file_tree.as_ref().map_or(&[][..], |t| t.longest(flat));
             let size = crate::theme::fs(13.);
             // The tick, the icon, the pencil and the copy button with the gaps between them.
@@ -352,7 +358,7 @@ impl DetailsView {
             });
             asks.fold(320. * scale(), f32::max)
         });
-        (done, (whole - wants).max(0.))
+        (done, whole.min(wants), (whole - wants).max(0.))
     }
 
     /// The most the name's column can have in a pane `room` wide.

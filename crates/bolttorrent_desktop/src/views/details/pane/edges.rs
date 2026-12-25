@@ -4,7 +4,6 @@
 use gpui_kit::{AppContext as _, ClickEvent, DragMoveEvent};
 
 use super::*;
-use crate::layout::ClassicLayout;
 
 /// An edge being dragged; its numbers are in `DetailsView::pane_edge`.
 #[derive(Clone, Copy)]
@@ -19,6 +18,7 @@ pub(in crate::views::details) struct EdgeHeld {
     x0: f32,
     /// At 100 % text, as the layout keeps it.
     w0: f32,
+    least: f32,
     most: f32,
 }
 
@@ -29,8 +29,10 @@ pub(in crate::views::details) struct Edge {
     /// Its middle, from the header's left side.
     pub x: f32,
     pub sign: f32,
-    /// How wide the column is drawn, and how much it may take from the others.
+    /// How wide the column is drawn, the least it is dragged to, and how much it may take from the
+    /// others.
     pub w: f32,
+    pub least: f32,
     pub room: f32,
 }
 
@@ -54,7 +56,7 @@ impl DetailsView {
             .on_drag_move(cx.listener(|this, ev: &DragMoveEvent<EdgeDrag>, _, cx| {
                 let Some(held) = this.pane_edge.clone() else { return };
                 let dx = held.sign * (ev.event.position.x.as_f32() - held.x0) / text_scale();
-                let w = (held.w0 + dx).clamp(ClassicLayout::PANE_COL_MIN.min(held.w0), held.most.max(held.w0));
+                let w = (held.w0 + dx).clamp(held.least.min(held.w0), held.most.max(held.w0));
                 this.set_pane_width(held.key, Some(w), cx);
             }))
             .children(edges.into_iter().map(|e| {
@@ -63,6 +65,7 @@ impl DetailsView {
                     sign: e.sign,
                     x0: 0.,
                     w0: e.w / s,
+                    least: e.least / s,
                     most: (e.w + e.room.max(0.)) / s,
                 };
                 let name = format!("{set}-edge-{}", e.key);

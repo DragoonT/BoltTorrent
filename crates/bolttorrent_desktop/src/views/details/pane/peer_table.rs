@@ -148,8 +148,14 @@ impl DetailsView {
         ]);
         // What the user made them (issue #81); the client has what is left.
         let width_key = |key: Option<PeerSort>| key.map_or("peers-link", PeerSort::width_key);
+        // The least they are dragged to: a figure is never cut, it would read as another one.
+        let least = |c: &(Option<PeerSort>, &str, f32, bool)| match c.0 {
+            Some(PeerSort::Progress) => 76. * s,
+            _ if c.3 => 68. * s,
+            _ => crate::layout::ClassicLayout::PANE_COL_MIN * s,
+        };
         for c in cols.iter_mut().filter(|c| c.0 != Some(PeerSort::Client)) {
-            c.2 = self.own_width(width_key(c.0), cx).unwrap_or(c.2);
+            c.2 = self.own_width(width_key(c.0), cx).map_or(c.2, |w| w.max(least(c)));
         }
         // The lock, the ban button, the client's least room and a 10 px gap between cells.
         let need = |cols: &[(Option<PeerSort>, &str, f32, bool)]| {
@@ -227,7 +233,7 @@ impl DetailsView {
                 let w = if i == mid { client } else { c.2 };
                 if i != mid {
                     let (x, sign) = if i < mid { (x + w + 5., 1.) } else { (x - 5., -1.) };
-                    edges.push(super::edges::Edge { key: width_key(c.0), x, sign, w, room: spare });
+                    edges.push(super::edges::Edge { key: width_key(c.0), x, sign, w, least: least(c), room: spare });
                 }
                 x += w + 10.;
             }

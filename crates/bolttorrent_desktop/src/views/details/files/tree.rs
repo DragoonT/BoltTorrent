@@ -243,6 +243,8 @@ pub(super) struct TreeCtx<'a> {
     /// Classic: the width of «Done», and what stays empty at the end of every line.
     pub(super) done_w: f32,
     pub(super) spare: f32,
+    /// Classic: the name's column is too narrow for anything beside the names.
+    pub(super) name_alone: bool,
     /// Chosen files are checked (issue #42), so a line shows its place in that whether it is ticked
     /// or not.
     pub(super) chosen_check: bool,
