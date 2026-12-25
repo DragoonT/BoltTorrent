@@ -21812,10 +21812,10 @@ msgstr ""
 msgid "A link to a text file with one tracker a line."
 msgstr ""
 
-#. Russian: Не удалось загрузить: {e}. Новая попытка через 10 минут.
+#. Russian: Не удалось загрузить: {e}. BoltTorrent попробует ещё раз сам.
 #: crates/bolttorrent_desktop/src/views/settings/netx.rs
 #, python-brace-format
-msgid "Couldn't load it: {e}. Trying again in 10 minutes."
+msgid "Couldn't load it: {e}. BoltTorrent will try again by itself."
 msgstr ""
 
 #. Russian: трекер, трекера, трекеров

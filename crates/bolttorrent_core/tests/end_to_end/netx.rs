@@ -331,6 +331,8 @@ async fn trackers_of_the_web_list_reach_what_was_added_before_it() {
     let list = format!("http://{}/all.txt", listener.local_addr().unwrap());
     let (go, wait) = tokio::sync::watch::channel(false);
     let server = tokio::spawn(async move {
+        // BoltTorrent started before the network: the first question fails.
+        drop(listener.accept().await.unwrap());
         loop {
             let (mut s, _) = listener.accept().await.unwrap();
             let mut wait = wait.clone();
@@ -378,7 +380,7 @@ async fn trackers_of_the_web_list_reach_what_was_added_before_it() {
     let private = add(&engine, "the-private-one", true).await;
     assert!(of_web(&engine, &public).is_empty(), "the list is not here yet");
     go.send(true).unwrap();
-    wait_until("the list reaches the download", 15, || of_web(&engine, &public) == [1, 2]).await;
+    wait_until("the list reaches the download", 30, || of_web(&engine, &public) == [1, 2]).await;
     assert!(of_web(&engine, &private).is_empty(), "a private torrent keeps its own");
     engine.shutdown().await;
     drop(engine);

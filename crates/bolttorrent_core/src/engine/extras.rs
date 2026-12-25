@@ -26,6 +26,8 @@ use crate::{
 
 /// How often the list from the URL is fetched again.
 const URL_REFRESH: Duration = Duration::from_secs(6 * 3600);
+/// The wait after a list that could not be fetched, at most.
+const URL_RETRY: Duration = Duration::from_secs(600);
 /// The loop's pace; a settings change wakes it at once.
 const LOOP: Duration = Duration::from_secs(5);
 /// Largest tracker list taken from a URL.
@@ -446,6 +448,7 @@ async fn run(sh: Weak<Shared>, shutdown: CancellationToken) {
     let mut last_address: Option<(Option<Ipv4Addr>, Option<String>, Option<u16>)> = None;
     let mut next_url_fetch = tokio::time::Instant::now();
     let mut url_for: Option<String> = None;
+    let mut url_misses = 0;
     loop {
         let Some(shared) = sh.upgrade() else { break };
         let poke = shared.clone();
@@ -467,6 +470,7 @@ async fn run(sh: Weak<Shared>, shutdown: CancellationToken) {
                 shared.extras.without_list.lock().clear();
             }
             url_for = url.clone();
+            url_misses = 0;
             next_url_fetch = tokio::time::Instant::now();
         }
         if let (Some(url), Some(session)) = (&url, &session)
@@ -493,13 +497,16 @@ async fn run(sh: Weak<Shared>, shutdown: CancellationToken) {
                         status.url_trackers = count;
                         status.url_fetched_unix = Some(unix_now());
                         status.url_error = None;
+                        url_misses = 0;
                         URL_REFRESH
                     }
                     Err(e) => {
                         let why = sanitize(&format!("{e:#}"));
                         tracing::warn!("Could not load the tracker list: {why}");
                         shared.extras.status.lock().url_error = Some(why);
-                        Duration::from_secs(600)
+                        let wait = url_retry(url_misses, !shared.waits_for_list());
+                        url_misses += 1;
+                        wait
                     }
                 };
         }
@@ -848,6 +855,15 @@ fn refuse_air(probe: Arc<dyn AdapterProbe>, seen: Vec<IpAddr>) -> RefuseLocal {
     })
 }
 
+/// When a list that could not be fetched is asked for again. While there is none at all it is soon:
+/// BoltTorrent may have started before the network, and downloads wait for it (issue #79).
+fn url_retry(misses: u32, have_one: bool) -> Duration {
+    if have_one {
+        return URL_RETRY;
+    }
+    Duration::from_secs(10).saturating_mul(1 << misses.min(8)).min(URL_RETRY)
+}
+
 fn copy_header(url: &str) -> String {
     format!("# {url}\n")
 }
@@ -992,6 +1008,14 @@ mod tests {
         drop(add);
         gives.await.unwrap();
         assert!(sh.extras.without_list.lock().is_empty(), "nobody looked at it");
+    }
+
+    #[test]
+    fn a_list_that_is_not_here_is_asked_for_soon() {
+        let waits: Vec<u64> = (0..8).map(|misses| url_retry(misses, false).as_secs()).collect();
+        assert_eq!(waits, [10, 20, 40, 80, 160, 320, 600, 600]);
+        assert_eq!(url_retry(u32::MAX, false), URL_RETRY);
+        assert_eq!(url_retry(0, true), URL_RETRY, "the copy of last time will do meanwhile");
     }
 
     #[test]
