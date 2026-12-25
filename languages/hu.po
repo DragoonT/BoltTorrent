@@ -1534,8 +1534,8 @@ msgstr "A táblázatban lévő torrentek száma és együttes mérete"
 #: crates/bolttorrent_desktop/src/health.rs
 msgid "node"
 msgid_plural "nodes"
-msgstr[0] "csomópont"
-msgstr[1] "csomópont"
+msgstr[0] "csomó"
+msgstr[1] "csomó"
 
 #. Russian: DHT выкл.
 #. Russian: DHT выкл
@@ -1610,7 +1610,7 @@ msgstr "Szabad:"
 #: crates/bolttorrent_desktop/src/views/classic/status.rs
 #, python-brace-format
 msgid "Free on {drive}"
-msgstr "Szabad itt: {drive}"
+msgstr "{drive} szabad"
 
 #. Russian: Не хватит места:
 #: crates/bolttorrent_desktop/src/views/classic/status.rs
@@ -5273,7 +5273,7 @@ msgstr "Összesen fogadva"
 #. Russian: Раздача через VPN без обрыва
 #: crates/bolttorrent_desktop/src/views/achievements/paths.rs
 msgid "VPN seeding without a drop"
-msgstr "Seedelés VPN-en át szakadás nélkül"
+msgstr "VPN-en át szakadás nélkül"
 
 #. Russian: С первого дня
 #: crates/bolttorrent_desktop/src/views/achievements/paths.rs
@@ -5296,7 +5296,7 @@ msgstr "Egyidejű peerek"
 #. Russian: Спасённые раздачи
 #: crates/bolttorrent_desktop/src/views/achievements/paths.rs
 msgid "Rare torrents saved"
-msgstr "Megmentett ritka torrentek"
+msgstr "Megmentett torrentek"
 
 #. Russian: Добавить торрент · BoltTorrent
 #: crates/bolttorrent_desktop/src/views/add_window.rs

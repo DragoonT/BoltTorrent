@@ -5287,7 +5287,7 @@ msgstr "Odebrano łącznie"
 #. Russian: Раздача через VPN без обрыва
 #: crates/bolttorrent_desktop/src/views/achievements/paths.rs
 msgid "VPN seeding without a drop"
-msgstr "Udostępnianie przez VPN bez przerwy"
+msgstr "Przez VPN bez przerwy"
 
 #. Russian: С первого дня
 #: crates/bolttorrent_desktop/src/views/achievements/paths.rs
@@ -5310,7 +5310,7 @@ msgstr "Peerzy naraz"
 #. Russian: Спасённые раздачи
 #: crates/bolttorrent_desktop/src/views/achievements/paths.rs
 msgid "Rare torrents saved"
-msgstr "Uratowane rzadkie torrenty"
+msgstr "Uratowane torrenty"
 
 #. Russian: Добавить торрент · BoltTorrent
 #: crates/bolttorrent_desktop/src/views/add_window.rs
@@ -28126,7 +28126,7 @@ msgstr "Otwieranie sieci…"
 #: crates/bolttorrent_desktop/src/present/errors.rs
 #, python-brace-format
 msgid "Loading torrents {done} / {total} · {part}"
-msgstr "Wczytywanie torrentów {done} / {total} · {part}"
+msgstr "Wczytywanie {done} / {total} · {part}"
 
 #. Russian: Проверяем раздачи: {done} из {total} · {part}
 #: crates/bolttorrent_desktop/src/present/errors.rs
