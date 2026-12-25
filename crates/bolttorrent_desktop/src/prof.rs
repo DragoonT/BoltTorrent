@@ -1,12 +1,16 @@
 //! A tiny render profiler for performance work: `BOLTTORRENT_PROFILE=<file>` makes the views
 //! count their renders and the time they take, and every 5 s a line per view is appended to
-//! the file (renders per second, milliseconds per second). Off, it costs one relaxed load.
+//! the file (renders per second, milliseconds per second, the longest one). Off, it costs one
+//! relaxed load. A view's line is the making of its elements alone, and how long the frames were that
+//! it was drawn in; `frame` is a whole frame of a window, from the first render to the last thing
+//! painted: layout, text and pictures too.
 //!
 //! ```ignore
 //! let _p = crate::prof::probe("hero");   // at the top of a render
 //! ```
 
 use std::{
+    cell::{Cell, RefCell},
     collections::BTreeMap,
     sync::{
         Mutex, OnceLock,
@@ -17,7 +21,24 @@ use std::{
 
 /// 0 not decided yet, 1 off, 2 on.
 static STATE: AtomicU8 = AtomicU8::new(0);
-static TABLE: OnceLock<Mutex<BTreeMap<&'static str, (u64, Duration)>>> = OnceLock::new();
+static TABLE: OnceLock<Mutex<BTreeMap<&'static str, Seen>>> = OnceLock::new();
+
+/// How often, how long together, and the longest.
+#[derive(Default)]
+struct Seen {
+    n: u64,
+    all: Duration,
+    most: Duration,
+    /// How many frames it was in, and how long those took together.
+    frames: u32,
+    drawn_in: Duration,
+}
+
+thread_local! {
+    /// When the frame being drawn began, and who was drawn in it.
+    static FRAME: Cell<Option<Instant>> = const { Cell::new(None) };
+    static WHO: RefCell<Vec<&'static str>> = const { RefCell::new(Vec::new()) };
+}
 
 fn on() -> bool {
     match STATE.load(Ordering::Relaxed) {
@@ -52,12 +73,16 @@ fn dump(path: std::path::PathBuf) {
         };
         let secs = every.as_secs_f64();
         let _ = writeln!(f, "--");
-        for (name, (n, t)) in taken {
+        for (name, seen) in taken {
+            let ms = |d: Duration| d.as_secs_f64() * 1000.;
             let _ = writeln!(
                 f,
-                "{name:<14} {:>6.1}/s {:>7.2} ms/s",
-                n as f64 / secs,
-                t.as_secs_f64() * 1000. / secs
+                "{name:<14} {:>6.1}/s {:>7.2} ms/s {:>7.2} ms each {:>7.2} at most, in frames of {:>6.2}",
+                seen.n as f64 / secs,
+                ms(seen.all) / secs,
+                ms(seen.all) / seen.n.max(1) as f64,
+                ms(seen.most),
+                ms(seen.drawn_in) / f64::from(seen.frames.max(1)),
             );
         }
     }
@@ -78,11 +103,48 @@ pub fn probe(name: &'static str) -> Option<Probe> {
 
 impl Drop for Probe {
     fn drop(&mut self) {
+        note(self.name, self.at.elapsed());
+        WHO.with_borrow_mut(|who| {
+            if !who.contains(&self.name) {
+                who.push(self.name);
+            }
+        });
+    }
+}
+
+fn note(name: &'static str, took: Duration) {
+    if let Some(table) = TABLE.get() {
+        let mut t = table.lock().unwrap_or_else(|e| e.into_inner());
+        let e = t.entry(name).or_default();
+        e.n += 1;
+        e.all += took;
+        e.most = e.most.max(took);
+    }
+}
+
+/// The root of a window begins to render.
+pub fn frame_begins() {
+    if on() {
+        FRAME.set(Some(Instant::now()));
+        WHO.with_borrow_mut(Vec::clear);
+    }
+}
+
+/// The last thing of a window is painted.
+pub fn frame_ends() {
+    if on()
+        && let Some(began) = FRAME.take()
+    {
+        let took = began.elapsed();
+        note("frame", took);
+        let who = WHO.take();
         if let Some(table) = TABLE.get() {
             let mut t = table.lock().unwrap_or_else(|e| e.into_inner());
-            let e = t.entry(self.name).or_default();
-            e.0 += 1;
-            e.1 += self.at.elapsed();
+            for name in who.into_iter().chain(["frame"]) {
+                let e = t.entry(name).or_default();
+                e.frames += 1;
+                e.drawn_in += took;
+            }
         }
     }
 }

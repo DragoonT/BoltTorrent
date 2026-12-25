@@ -768,6 +768,7 @@ impl AppView {
 
 impl Render for AppView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        crate::prof::frame_begins();
         let _prof = crate::prof::probe("app");
         let p = theme::colors(cx);
         let model = self.model.clone();

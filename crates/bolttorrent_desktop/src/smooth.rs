@@ -89,8 +89,8 @@ pub fn layer() -> impl IntoElement {
     canvas(
         |_, _, _| {},
         |_, _, window, cx| {
-            // One per painted frame of the window: the profiler's frame count.
-            drop(crate::prof::probe("frame"));
+            // The last thing painted in the window.
+            crate::prof::frame_ends();
             // The line height of the root's text: what GPUI would have scrolled by.
             let line = window.line_height();
             let glide = window.use_keyed_state("smooth-scroll", cx, |_, _| {
