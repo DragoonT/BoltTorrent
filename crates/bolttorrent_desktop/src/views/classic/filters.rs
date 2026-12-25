@@ -104,9 +104,12 @@ impl Part {
     }
 }
 
-/// Whether the line stands over the table for these filters.
+/// Whether the line stands over the table for these filters: a filter of the list always has its cross
+/// and the count (issue #82). The choice between Air and the downloads, and a word in the search box,
+/// say so themselves while they are alone and in sight.
 fn line_shows(parts: &[Part], l: &ClassicLayout) -> bool {
-    parts.len() > 1 || parts.iter().any(|x| !x.in_sight(l))
+    let quiet = |x: &Part| matches!(x, Part::Net(_) | Part::Search(_)) && x.in_sight(l);
+    parts.len() > 1 || parts.iter().any(|x| !quiet(x))
 }
 
 /// «3 из 214»: how many torrents the filters leave of all.
@@ -257,29 +260,28 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_line_is_there_for_what_nothing_else_says() {
+    fn the_line_is_there_for_every_filter() {
         let mut l = ClassicLayout::default();
         let status = Part::Status(Status::Downloading);
         let linux = Part::Category("Linux".into());
         let search = Part::Search("arch".into());
         assert!(!line_shows(&[], &l));
-        // Lit in the sidebar, or in its own box: no line, and no jump of the table.
+        // Issue #82: a category alone had no cross and no count while its line in the sidebar was lit.
         let one = |x: &Part, l: &ClassicLayout| line_shows(std::slice::from_ref(x), l);
-        assert!(!one(&status, &l));
-        assert!(!one(&search, &l));
+        assert!(one(&status, &l) && one(&linux, &l));
+        assert!(!one(&search, &l), "the box has its own cross");
+        let net = Part::Net(Kind::Intake);
+        assert!(!one(&net, &l), "one of two lists, and it is lit");
         // Together they narrow each other.
         assert!(line_shows(&[status.clone(), linux.clone()], &l));
         assert!(line_shows(&[status.clone(), search.clone()], &l));
-        l.folded_sections.push(Section::Categories);
-        assert!(one(&linux, &l), "its section is folded");
-        assert!(!one(&status, &l));
-        l.hidden_sections.push(Section::Status);
-        assert!(one(&status, &l), "its section is hidden");
+        l.folded_sections.push(Section::Network);
+        assert!(one(&net, &l), "its section is folded");
         let l = ClassicLayout {
             side: false,
             ..ClassicLayout::default()
         };
-        assert!(one(&status, &l), "the sidebar is hidden");
+        assert!(one(&net, &l), "the sidebar is hidden");
         assert!(!one(&search, &l), "the box is there");
     }
 }

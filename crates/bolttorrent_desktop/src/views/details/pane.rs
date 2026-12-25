@@ -8,6 +8,7 @@
 //!
 //! In `pane/`: `general`, `peer_table`, `speed`: the pages that are drawn otherwise than in the panel.
 
+pub(super) mod edges;
 mod general;
 mod peer_table;
 mod speed;
@@ -226,7 +227,7 @@ impl DetailsView {
         let head = self.log_head(&p, window, cx);
         // The files' header stays at the top while their lines scroll under it.
         let pinned = (tab == PaneTab::Files)
-            .then(|| self.files_pinned_head(&t, &p, cx))
+            .then(|| self.files_pinned_head(&t, window, &p, cx))
             .flatten();
         // Tabs are switched often: the new one is simply there (the owner's rule: no motion
         // on tab switches).

@@ -30,12 +30,16 @@ const URL_REFRESH: Duration = Duration::from_secs(6 * 3600);
 const LOOP: Duration = Duration::from_secs(5);
 /// Largest tracker list taken from a URL.
 const MAX_LIST: usize = 1024 * 1024;
+/// The list as it was fetched last; its first line names where it came from.
+const URL_COPY: &str = "trackers-from-url.txt";
 
 #[derive(Default)]
 pub(super) struct Extras {
     status: Mutex<NetExtrasStatus>,
     /// The tiers fetched from `add_trackers_url`, and that URL.
     url_trackers: Mutex<Option<(String, Vec<Vec<String>>)>>,
+    /// Downloads that were added while that list was not here yet: they get it when it comes (issue #79).
+    without_list: Mutex<Vec<String>>,
     tracker: Arc<TrackerState>,
     task: Mutex<Option<JoinHandle<()>>>,
     /// Wakes the loop after a change of the settings.
@@ -47,6 +51,23 @@ pub(super) struct Extras {
 }
 
 impl Extras {
+    /// With the list of the last run: a .torrent file that starts BoltTorrent is added before the
+    /// network has answered (issue #79).
+    pub(super) fn load(data_dir: &Path, net: &NetExtras) -> Self {
+        let mut this = Self::default();
+        if net.add_trackers_url_enabled
+            && let Ok(text) = std::fs::read_to_string(data_dir.join(URL_COPY))
+            && let Some(list) = text.strip_prefix(&copy_header(&net.add_trackers_url))
+        {
+            let tiers = parse_tracker_list(list);
+            if !tiers.is_empty() {
+                this.status.get_mut().url_trackers = tiers.iter().map(Vec::len).sum();
+                *this.url_trackers.get_mut() = Some((net.add_trackers_url.clone(), tiers));
+            }
+        }
+        this
+    }
+
     /// The router may have dropped the forwarding while the computer slept.
     pub(super) fn forward_again(&self) {
         self.woken.fetch_add(1, Ordering::Relaxed);
@@ -266,6 +287,9 @@ impl Shared {
             return;
         }
         let extra = self.extra_trackers();
+        if self.waits_for_list() {
+            self.extras.without_list.lock().push(meta.info_hash.clone());
+        }
         if extra.is_empty() {
             return;
         }
@@ -277,6 +301,48 @@ impl Shared {
                 list.len() - configured_trackers(seed, meta).len()
             );
             seed.trackers = Some(list);
+        }
+    }
+
+    /// The list from the URL is wanted and was never here.
+    fn waits_for_list(&self) -> bool {
+        let store = self.store.lock();
+        let net = &store.settings.net;
+        net.add_trackers_url_enabled
+            && !net.add_trackers_url.is_empty()
+            && (self.extras.url_trackers.lock().as_ref()).is_none_or(|(url, _)| *url != net.add_trackers_url)
+    }
+
+    /// The list came: the downloads added before it get its trackers, as they would have.
+    async fn give_the_list(&self) {
+        if self.extras.without_list.lock().is_empty() {
+            return;
+        }
+        // An add holds it from its look at the list until the download is in the store.
+        let _guard = self.op_lock.lock().await;
+        if self.shutdown.is_cancelled() {
+            return;
+        }
+        let extra = self.extra_trackers();
+        let waited = std::mem::take(&mut *self.extras.without_list.lock());
+        for hash in waited {
+            // Removed since, or gone to Air.
+            let Ok(seed) = self.seed(&hash) else { continue };
+            let Ok(meta) = self.metainfo(&hash) else { continue };
+            if seed.kind != Kind::Intake || meta.private {
+                continue;
+            }
+            let own = configured_trackers(&seed, &meta);
+            let had = own.len();
+            let (list, added) = merge_trackers(own, &extra);
+            if !added {
+                continue;
+            }
+            let more = list.len() - had;
+            match self.apply_trackers(&seed, list).await {
+                Ok(()) => tracing::info!("\"{}\": {more} tracker(s) added automatically", seed.shown_name()),
+                Err(e) => tracing::warn!("\"{}\": the trackers of the list were not added: {e:#}", seed.shown_name()),
+            }
         }
     }
 
@@ -398,6 +464,9 @@ async fn run(sh: Weak<Shared>, shutdown: CancellationToken) {
         let url = (net.add_trackers_url_enabled && !net.add_trackers_url.is_empty())
             .then(|| net.add_trackers_url.clone());
         if url != url_for {
+            if url.is_none() {
+                shared.extras.without_list.lock().clear();
+            }
             url_for = url.clone();
             next_url_fetch = tokio::time::Instant::now();
         }
@@ -409,7 +478,13 @@ async fn run(sh: Weak<Shared>, shutdown: CancellationToken) {
                     Ok(tiers) => {
                         let count = tiers.iter().map(Vec::len).sum();
                         tracing::info!("Tracker list loaded: {count} tracker(s)");
+                        if let Err(e) = keep_copy(&shared.data_dir, url, &tiers) {
+                            tracing::warn!("Could not save a copy of the tracker list: {e:#}");
+                        }
                         *shared.extras.url_trackers.lock() = Some((url.clone(), tiers));
+                        // Beside this loop: it may have to wait for a long command.
+                        let to = shared.clone();
+                        tokio::spawn(async move { to.give_the_list().await });
                         let mut status = shared.extras.status.lock();
                         status.url_trackers = count;
                         status.url_fetched_unix = Some(unix_now());
@@ -769,6 +844,17 @@ fn refuse_air(probe: Arc<dyn AdapterProbe>, seen: Vec<IpAddr>) -> RefuseLocal {
     })
 }
 
+fn copy_header(url: &str) -> String {
+    format!("# {url}\n")
+}
+
+/// Keeps a list that was fetched for the next start.
+fn keep_copy(data_dir: &Path, url: &str, tiers: &[Vec<String>]) -> anyhow::Result<()> {
+    let tiers: Vec<String> = tiers.iter().map(|t| t.join("\n")).collect();
+    let text = copy_header(url) + &tiers.join("\n\n") + "\n";
+    crate::store::write_atomic(&data_dir.join(URL_COPY), text.as_bytes())
+}
+
 /// Fetches a tracker list over Intake's network.
 async fn fetch_tracker_list(session: &Arc<Session>, url: &str) -> anyhow::Result<Vec<Vec<String>>> {
     let bytes = tokio::time::timeout(
@@ -868,6 +954,22 @@ mod tests {
         assert!(refuse(IpAddr::from([10, 8, 0, 9])));
         *probe.0.lock() = None;
         assert!(!refuse(IpAddr::from([10, 8, 0, 9])));
+    }
+
+    /// Issue #79: the list of the last run is there before the network is.
+    #[test]
+    fn the_list_from_the_url_is_kept_for_the_next_start() {
+        let dir = tempfile::tempdir().unwrap();
+        let url = "https://lists.example/all.txt";
+        let tiers = parse_tracker_list("udp://a.example:1/announce\nudp://b.example:1/announce\n\nudp://c.example:1/announce");
+        keep_copy(dir.path(), url, &tiers).unwrap();
+        let mut net = NetExtras { add_trackers_url: url.into(), ..NetExtras::default() };
+        let read = |net: &NetExtras| Extras::load(dir.path(), net).url_trackers.lock().clone();
+        assert_eq!(read(&net), None, "it is not wanted");
+        net.add_trackers_url_enabled = true;
+        assert_eq!(read(&net), Some((url.to_owned(), tiers)));
+        net.add_trackers_url = "https://lists.example/all.txt2".into();
+        assert_eq!(read(&net), None, "it is of another address");
     }
 
     #[test]

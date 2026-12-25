@@ -35,6 +35,9 @@ items into the signed update file. -->
 - The log in it is short. The lines of one torrent stand together, and what happened again and again is said once: “4 times since 11:43”.
   “Show all” opens the whole log.
 - A line that does something on a press lights up softly under the pointer instead of jumping; the others stay still.
+- Classic: the line with the filters, their crosses and “4 of 91” stands over the table with any filter on, a category or a tracker alone too.
+- Classic: drag the columns of Peers and the name in Files to the width you like; it is kept, and a double click on the edge puts it back.
+  In Files each file says its percent, and the other columns stand beside the names, not at the far end of the window.
 
 ### Your VPN
 
@@ -68,6 +71,12 @@ items into the signed update file. -->
 ### Fixed
 
 - On some computers with Windows the program crashed unseen each time it was closed, after everything was saved. It closes cleanly now.
+- A router that refuses to forward the port with UPnP is asked again less and less often, at least once an hour, not every 30 seconds.
+  The log says it once and names the reason the router gives.
+- BoltTorrent quits as soon as everything is saved and the trackers know: before, it always waited a whole second. On a Mac its windows go at once.
+- A .torrent file or a link that starts BoltTorrent gets the trackers of your list from the web too. The list is kept for the next start,
+  and a download added before the first one came gets them when it comes.
+
 ### The window
 
 - “Queue”, “Copy” and “More” in a torrent's menu open beside their line, and the menu stays where it is. Move the pointer there

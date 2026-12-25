@@ -268,6 +268,8 @@ pub struct ClassicLayout {
     pub pane_h: f32,
     pub pane_w: f32,
     pub pane_tab: PaneTab,
+    /// The widths the user gave the columns of the pane's tables, by their names.
+    pub pane_widths: BTreeMap<String, f32>,
     /// The toolbar's buttons say what they do.
     pub labels: bool,
     /// The menu bar shows; when not, Alt shows it.
@@ -302,6 +304,7 @@ impl Default for ClassicLayout {
             pane_h: PANE_H,
             pane_w: PANE_W,
             pane_tab: PaneTab::General,
+            pane_widths: BTreeMap::new(),
             labels: true,
             menu_bar: true,
             status_hidden: Vec::new(),
@@ -338,6 +341,11 @@ impl From<Value> for ClassicLayout {
         pick_f32(&m, "pane_h", &mut l.pane_h);
         pick_f32(&m, "pane_w", &mut l.pane_w);
         pick(&m, "pane_tab", &mut l.pane_tab);
+        if let Some(Value::Object(w)) = m.get("pane_widths") {
+            for (name, w) in w {
+                l.set_pane_width(name, w.as_f64().map(|w| w as f32));
+            }
+        }
         pick(&m, "labels", &mut l.labels);
         pick(&m, "menu_bar", &mut l.menu_bar);
         pick_list(&m, "status_hidden", &mut l.status_hidden);
@@ -365,6 +373,23 @@ impl ClassicLayout {
         self.pane_w = self.pane_w.clamp(PANE_W_MIN, PANE_W_MAX);
         dedup(&mut self.status_hidden);
         self
+    }
+
+    /// The least a column of the pane's tables is dragged to.
+    pub const PANE_COL_MIN: f32 = 36.;
+    const PANE_COL_MAX: f32 = 2000.;
+
+    /// The width of a column of the pane's tables; None: as it is by itself.
+    pub fn set_pane_width(&mut self, name: &str, w: Option<f32>) {
+        match w.filter(|w| w.is_finite()) {
+            Some(w) => {
+                let w = w.clamp(Self::PANE_COL_MIN, Self::PANE_COL_MAX);
+                self.pane_widths.insert(name.to_owned(), w);
+            }
+            None => {
+                self.pane_widths.remove(name);
+            }
+        }
     }
 
     pub fn width_of(&self, c: Column) -> f32 {

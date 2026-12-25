@@ -5,20 +5,24 @@ use super::*;
 impl DetailsView {
     /// Classic's header over the file list, its columns over the lines' cells: a name orders
     /// the files by it, a second click turns the order round, an arrow shows which way.
+    #[allow(clippy::too_many_arguments)]
     pub(super) fn files_head(
         &self,
-        id: &str,
+        id: &'static str,
         order: FileOrder,
         editable: bool,
         media: bool,
+        flat: bool,
+        window: &mut Window,
         p: &Palette,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let act_w = act_width(editable, media);
+        let (done_w, spare) = self.file_columns(editable, media, flat, window, cx);
         // (key, width (None: what is left), right-aligned), as `file_row` lays its cells out.
         let mut cols: Vec<(Option<FileKey>, Option<f32>, bool)> = vec![
             (Some(FileKey::Name), None, false),
-            (Some(FileKey::Progress), Some(done_w()), false),
+            (Some(FileKey::Progress), Some(done_w), false),
         ];
         if act_w > 0. {
             // Air's place for ▶ has no name: its files have no priority.
@@ -35,7 +39,7 @@ impl DetailsView {
             .row(8.)
             .h(px(HEAD_H))
             .pl(px(24.))
-            .pr(px(12.))
+            .pr(px(12. + spare))
             .border_b_1()
             .border_color(p.line)
             .whitespace_nowrap()
@@ -84,7 +88,15 @@ impl DetailsView {
                     })),
             );
         }
-        head.into_any_element()
+        let whole = self.file_name_room(editable, media, self.pane_width(window, cx));
+        let name = super::super::pane::edges::Edge {
+            key: NAME_KEY,
+            x: 24. + (whole - spare) + 4.,
+            sign: 1.,
+            w: whole - spare,
+            room: spare,
+        };
+        self.with_edges(head, id, vec![name], p, cx).into_any_element()
     }
 
     /// Classic's header pinned over the top of the pane while the one over the lines is
@@ -92,6 +104,7 @@ impl DetailsView {
     pub(in crate::views::details) fn files_pinned_head(
         &self,
         t: &Torrent,
+        window: &mut Window,
         p: &Palette,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
@@ -108,7 +121,8 @@ impl DetailsView {
         }
         let editable = t.kind == Kind::Intake;
         let order = self.file_order(t, cx);
-        let head = self.files_head("ft-thp", order, editable, tree.media, p, cx);
+        let flat = self.inputs.as_ref().is_some_and(|i| !i.files_q.read(cx).value().trim().is_empty());
+        let head = self.files_head("ft-thp", order, editable, tree.media, flat, window, p, cx);
         Some(
             div()
                 .absolute()

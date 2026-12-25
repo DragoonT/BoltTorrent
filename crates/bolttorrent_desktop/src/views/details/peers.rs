@@ -24,6 +24,26 @@ pub enum PeerSort {
     Files,
 }
 
+impl PeerSort {
+    /// Its name in the layout.
+    pub(super) fn width_key(self) -> &'static str {
+        match self {
+            Self::Addr => "peers-address",
+            Self::Client => "peers-client",
+            Self::Progress => "peers-progress",
+            Self::Down => "peers-down",
+            Self::Up => "peers-up",
+            Self::Got => "peers-got",
+            Self::Sent => "peers-sent",
+            Self::Country => "peers-country",
+            Self::Flags => "peers-flags",
+            Self::Relevance => "peers-relevance",
+            Self::Contribution => "peers-contribution",
+            Self::Files => "peers-files",
+        }
+    }
+}
+
 /// The peers in the table's order: the chosen column, biggest first for numbers; `back` turns
 /// it round. A value the peer has not told is last either way.
 pub fn sorted(rows: &[PeerDetail], key: PeerSort, back: bool, all: bool) -> Vec<&PeerDetail> {

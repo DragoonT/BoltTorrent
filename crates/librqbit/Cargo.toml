@@ -63,7 +63,7 @@ hex.workspace = true
 backon.workspace = true
 dashmap.workspace = true
 serde_with.workspace = true
-tokio-util = { workspace = true, features = ["io"] }
+tokio-util = { workspace = true, features = ["io", "rt"] }
 bytes.workspace = true
 rlimit.workspace = true
 memmap2 = { workspace = true, optional = true }

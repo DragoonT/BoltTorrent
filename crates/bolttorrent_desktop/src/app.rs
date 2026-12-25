@@ -1450,6 +1450,7 @@ pub fn run(backend: Arc<dyn Backend>, mut o: RunOptions) -> i32 {
                 let mut at_exit = o.live.as_mut().and_then(|l| l.at_exit.take());
                 cx.on_app_quit(move |_| {
                     if let Some(close) = at_exit.take() {
+                        sys::hide_windows_to_quit();
                         close();
                     }
                     let code = EXIT_CODE.load(Ordering::SeqCst);

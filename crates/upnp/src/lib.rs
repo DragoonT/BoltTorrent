@@ -14,7 +14,7 @@ use std::{
     time::Duration,
 };
 use tokio::sync::mpsc::{UnboundedSender, unbounded_channel};
-use tracing::{Instrument, Span, debug, debug_span, trace, warn};
+use tracing::{Instrument, Span, debug, debug_span, info, trace, warn};
 use url::Url;
 
 const SERVICE_TYPE_WAN_IP_CONNECTION: &str = "urn:schemas-upnp-org:service:WANIPConnection:1";
@@ -112,6 +112,73 @@ async fn send_request(
     Ok((status, text))
 }
 
+/// BoltTorrent (issue #77): the router answers 500 to whatever it does not like, and why stands in
+/// the body: `<errorCode>718</errorCode><errorDescription>ConflictInMappingEntry</errorDescription>`.
+fn refusal(status: u16, body: &str) -> String {
+    let code = tag(body, "errorCode");
+    let words = tag(body, "errorDescription").or_else(|| tag(body, "faultstring"));
+    let known = match code.as_deref() {
+        Some("402") => Some("it did not understand the request"),
+        Some("501" | "606") => Some("it did not do it, or does not let this computer do it"),
+        Some("716" | "724") => Some("it cannot forward this port"),
+        Some("718") => Some("the port is forwarded to another device already"),
+        Some("725") => Some("it only makes forwardings without an end"),
+        Some("728") => Some("its list of forwardings is full"),
+        _ => None,
+    };
+    let mut why = vec![format!("HTTP {status}")];
+    match (code, words) {
+        (Some(code), Some(words)) => why.push(format!("error {code} {words}")),
+        (Some(code), None) => why.push(format!("error {code}")),
+        (None, Some(words)) => why.push(words),
+        (None, None) => why.push("the router gave no reason".to_owned()),
+    }
+    why.extend(known.map(str::to_owned));
+    why.join(", ")
+}
+
+/// The text of the first `<name>` in `xml`, in one line and not longer than a log can bear.
+/// Routers write this XML by hand and not always well: a strict reader would lose the reason.
+fn tag(xml: &str, name: &str) -> Option<String> {
+    let mut rest = xml;
+    loop {
+        let (_, after) = rest.split_once('<')?;
+        rest = after;
+        // `<errorCode>`, `<u:errorCode>` or `<errorCode xmlns="…">`.
+        let (open, inside) = after.split_once('>')?;
+        let own = open.split_whitespace().next().unwrap_or_default();
+        if own.rsplit(':').next() != Some(name) || own.starts_with('/') {
+            continue;
+        }
+        let text = inside.split('<').next().unwrap_or_default();
+        let text: Vec<&str> = text.split(|c: char| c.is_whitespace() || c.is_control())
+            .filter(|w| !w.is_empty()).collect();
+        let text: String = text.join(" ").chars().take(200).collect();
+        return (!text.is_empty()).then_some(text);
+    }
+}
+
+/// BoltTorrent (issue #77): when to ask a router again that refuses, and whether it is news. It was
+/// asked every 30 seconds for as long as the program ran, with a warning each time.
+#[derive(Debug, Default)]
+struct Refused {
+    times: u32,
+    why: String,
+}
+
+impl Refused {
+    const MOST: Duration = Duration::from_secs(60 * 60);
+
+    /// How long to wait after this refusal, and whether the log has not said it yet.
+    fn again(&mut self, why: String, every: Duration) -> (Duration, bool) {
+        let news = self.times == 0 || self.why != why;
+        let wait = every.saturating_mul(1u32 << self.times.min(16)).min(Self::MOST.max(every));
+        self.times += 1;
+        self.why = why;
+        (wait, news)
+    }
+}
+
 async fn forward_port(
     control_url: Url,
     local_ip: IpAddr,
@@ -152,7 +219,7 @@ async fn forward_port(
 
     trace!(status = %status, text=response_text, "AddPortMapping response");
     if !(200..300).contains(&status) {
-        bail!("failed port forwarding: {}", status);
+        bail!("{}", refusal(status, &response_text));
     } else {
         debug!(%local_ip, port, "successfully port forwarded");
     }
@@ -504,31 +571,69 @@ impl UpnpPortForwarder {
         let mut discover_interval = tokio::time::interval(self.opts.discover_interval);
         discover_interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
 
+        // BoltTorrent (issue #77): said once, not every minute.
+        let mut said = None;
         loop {
             discover_interval.tick().await;
-            if let Err(e) = self.discover_once(&tx).await {
-                warn!("failed to run SSDP/UPNP discovery: {e:#}");
+            match self.discover_once(&tx).await {
+                Ok(()) => said = None,
+                Err(e) => {
+                    let why = format!("{e:#}");
+                    if said.as_ref() != Some(&why) {
+                        warn!("failed to run SSDP/UPNP discovery: {why}");
+                        said = Some(why);
+                    }
+                }
             }
         }
     }
 
     async fn manage_port(&self, control_url: Url, mut local_ip: LocalIp, port: u16) -> ! {
         let lease_duration = self.opts.lease_duration;
-        let mut interval = tokio::time::interval(lease_duration / 2);
+        let every = lease_duration / 2;
+        let mut interval = tokio::time::interval(every);
         interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+        let mut refused = Refused::default();
+        let mut not_before = tokio::time::Instant::now();
+        let mut asked_for = None;
 
         loop {
             interval.tick().await;
-            if let Err(e) = forward_port(
+            // A new address is a new question, however often the old one was refused.
+            let ip = local_ip.now();
+            if asked_for.replace(ip) != Some(ip) {
+                refused = Refused::default();
+            } else if tokio::time::Instant::now() < not_before {
+                continue;
+            }
+            let answer = forward_port(
                 control_url.clone(),
-                local_ip.now(),
+                ip,
                 port,
                 lease_duration,
                 self.http.as_deref(),
             )
-            .await
-            {
-                warn!("failed to forward port: {e:#}");
+            .await;
+            match answer {
+                Ok(()) => {
+                    if refused.times > 0 {
+                        info!("the router forwards port {port} now");
+                    }
+                    refused = Refused::default();
+                }
+                Err(e) => {
+                    let (wait, news) = refused.again(format!("{e:#}"), every);
+                    // The tick itself may come a moment early.
+                    not_before = tokio::time::Instant::now() + wait - Duration::from_secs(1).min(every / 2);
+                    if news {
+                        warn!(
+                            "the router did not forward port {port}: {}. BoltTorrent asks again, less and less often, at least once an hour",
+                            refused.why
+                        );
+                    } else {
+                        debug!("the router did not forward port {port}: {}", refused.why);
+                    }
+                }
             }
         }
     }
@@ -608,7 +713,82 @@ impl UpnpPortForwarder {
 mod tests {
     use quick_xml::de::from_str;
 
-    use crate::{Device, DeviceList, RootDesc, Service, ServiceList};
+    use super::*;
+
+    const FAULT: &str = r#"<?xml version="1.0"?>
+<s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/"><s:Body><s:Fault>
+<faultcode>s:Client</faultcode><faultstring>UPnPError</faultstring>
+<detail><UPnPError xmlns="urn:schemas-upnp-org:control-1-0"><errorCode>718</errorCode>
+<errorDescription>Conflict In
+   Mapping Entry</errorDescription></UPnPError></detail></s:Fault></s:Body></s:Envelope>"#;
+
+    #[test]
+    fn the_routers_reason_is_told() {
+        assert_eq!(
+            refusal(500, FAULT),
+            "HTTP 500, error 718 Conflict In Mapping Entry, the port is forwarded to another device already"
+        );
+        let own = "<e:errorCode xmlns:e='x'>501</e:errorCode>";
+        assert!(refusal(500, own).starts_with("HTTP 500, error 501, it did not do it"));
+        assert_eq!(refusal(500, "<faultstring>No</faultstring>"), "HTTP 500, No");
+        for nothing in ["", "Internal Server Error", "<errorCode></errorCode>", "<errorCode"] {
+            assert_eq!(refusal(500, nothing), "HTTP 500, the router gave no reason");
+        }
+        let long = format!("<errorDescription>{}</errorDescription>", "x".repeat(5000));
+        assert!(refusal(500, &long).len() < 300);
+    }
+
+    /// Issue #77: 370 warnings of one refusal in a session.
+    #[test]
+    fn a_router_that_refuses_is_asked_less_often_and_told_of_once() {
+        let half_minute = Duration::from_secs(30);
+        let mut refused = Refused::default();
+        let mut waits = Vec::new();
+        let mut told = 0;
+        for _ in 0..12 {
+            let (wait, news) = refused.again("HTTP 500".into(), half_minute);
+            waits.push(wait.as_secs());
+            told += u32::from(news);
+        }
+        assert_eq!(waits, [30, 60, 120, 240, 480, 960, 1920, 3600, 3600, 3600, 3600, 3600]);
+        assert_eq!(told, 1);
+        assert!(refused.again("HTTP 500, error 718".into(), half_minute).1, "another reason is news");
+    }
+
+    /// Its answers in turn: the port is asked for again after a refusal, and kept once it is given.
+    #[tokio::test(start_paused = true)]
+    async fn a_refusal_is_not_the_end() {
+        struct Router(Arc<std::sync::atomic::AtomicU32>);
+        impl UpnpHttp for Router {
+            fn request(&self, _: reqwest::Request) -> BoxFuture<'static, anyhow::Result<(u16, String)>> {
+                let n = self.0.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                Box::pin(async move { Ok(if n < 3 { (500, FAULT.to_owned()) } else { (200, String::new()) }) })
+            }
+        }
+        let asked = Arc::new(std::sync::atomic::AtomicU32::new(0));
+        let pf = UpnpPortForwarder::new(vec![4240], None, None).unwrap().with_http(Arc::new(Router(asked.clone())));
+        let ip = LocalIp { router: None, last: IpAddr::from([192, 168, 1, 2]) };
+        let url = Url::parse("http://192.168.1.1/ctl").unwrap();
+        let after = |secs| tokio::time::sleep(Duration::from_secs(secs));
+        let count = || asked.load(std::sync::atomic::Ordering::SeqCst);
+        tokio::select! {
+            _ = pf.manage_port(url, ip, 4240) => unreachable!(),
+            _ = async {
+                after(5).await;
+                assert_eq!(count(), 1);
+                after(30).await;
+                assert_eq!(count(), 2, "half a minute later");
+                after(30).await;
+                assert_eq!(count(), 2, "then a whole one");
+                after(30).await;
+                assert_eq!(count(), 3);
+                after(120).await;
+                assert_eq!(count(), 4, "and it is given");
+                after(60).await;
+                assert_eq!(count(), 6, "the forwarding is kept alive as before");
+            } => {}
+        }
+    }
 
     #[test]
     fn test_parse_root_desc() {

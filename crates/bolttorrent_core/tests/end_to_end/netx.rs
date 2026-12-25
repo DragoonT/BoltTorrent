@@ -319,3 +319,73 @@ async fn trackers_are_added_to_new_public_downloads_only() {
     }
     engine.shutdown().await;
 }
+
+/// Issue #79: a .torrent file that starts BoltTorrent is added before the list from the web is here. It
+/// gets those trackers when the list comes, and after a restart at once, with the web down.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn trackers_of_the_web_list_reach_what_was_added_before_it() {
+    init_logs();
+    let tmp = tempfile::tempdir().unwrap();
+    let tracker = FakeTracker::start().await;
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let list = format!("http://{}/all.txt", listener.local_addr().unwrap());
+    let (go, wait) = tokio::sync::watch::channel(false);
+    let server = tokio::spawn(async move {
+        loop {
+            let (mut s, _) = listener.accept().await.unwrap();
+            let mut wait = wait.clone();
+            tokio::spawn(async move {
+                let mut buf = [0u8; 2048];
+                let _ = s.read(&mut buf).await;
+                let _ = wait.wait_for(|go| *go).await;
+                let body = "udp://web.example:1/announce\n\nudp://web2.example:1/announce\n";
+                let head = format!("HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", body.len());
+                let _ = s.write_all((head + body).as_bytes()).await;
+            });
+        }
+    });
+    let downloads = tmp.path().join("downloads");
+    let of_web = |engine: &Engine, hash: &str| {
+        let rows = engine.trackers(hash).unwrap();
+        rows.iter().filter(|r| r.url.starts_with("udp://web")).map(|r| r.tier).collect::<Vec<_>>()
+    };
+    let add = async |engine: &Engine, name: &str, private: bool| {
+        let dir = tmp.path().join(name);
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("own.bin");
+        std::fs::write(&file, noise(name.len() as u64, 200_000)).unwrap();
+        let options = CreateTorrentOptions {
+            trackers: vec![tracker.url()],
+            piece_length: Some(64 * 1024),
+            private,
+            ..Default::default()
+        };
+        let made = create_torrent(&file, options, &BlockingSpawner::new(2)).await.unwrap();
+        let path = tmp.path().join(format!("{name}.torrent"));
+        std::fs::write(&path, made.as_bytes().unwrap()).unwrap();
+        let to = downloads.join(name);
+        std::fs::create_dir_all(&to).unwrap();
+        engine.add_request(intake(Source::File(path), to)).await.unwrap();
+        made.info_hash().as_string()
+    };
+
+    let engine = engine_with(tmp.path(), |s| {
+        s.settings.net.add_trackers_url_enabled = true;
+        s.settings.net.add_trackers_url = list.clone();
+    })
+    .await;
+    let public = add(&engine, "public", false).await;
+    let private = add(&engine, "the-private-one", true).await;
+    assert!(of_web(&engine, &public).is_empty(), "the list is not here yet");
+    go.send(true).unwrap();
+    wait_until("the list reaches the download", 15, || of_web(&engine, &public) == [1, 2]).await;
+    assert!(of_web(&engine, &private).is_empty(), "a private torrent keeps its own");
+    engine.shutdown().await;
+    drop(engine);
+
+    server.abort();
+    let engine = engine_with(tmp.path(), |_| {}).await;
+    let next = add(&engine, "after-a-restart", false).await;
+    assert_eq!(of_web(&engine, &next), [1, 2], "the list of the last time");
+    engine.shutdown().await;
+}

@@ -96,6 +96,16 @@ pub fn hide_main_window() {
     }
 }
 
+/// BoltTorrent quits: its windows go at once, and what is still to save and to say is done unseen
+/// (issue #78). On Windows they are gone by then by themselves.
+pub fn hide_windows_to_quit() {
+    let Some(app) = app() else { return };
+    // `hide:` waits for the event loop, which does not turn any more.
+    for window in app.windows().to_vec() {
+        window.orderOut(None);
+    }
+}
+
 /// Closes the window the keys go to, as its red button does.
 pub fn close_key_window() {
     if let Some(window) = app().and_then(|a| a.keyWindow()) {

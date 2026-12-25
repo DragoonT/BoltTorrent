@@ -420,6 +420,16 @@ async fn wait_for_stopped(key: &StopKey) {
     }
 }
 
+/// BoltTorrent (issue #78): waits until every "stopped" announce that is on its way was sent, or given up.
+pub async fn every_stopped_is_told() {
+    loop {
+        let Some(mut rx) = STOPPING.lock().values().next().cloned() else {
+            return;
+        };
+        let _ = rx.changed().await;
+    }
+}
+
 /// Sends "stopped" to the trackers that answered when the torrent's tracker stream ends.
 struct StopGuard {
     comms: Arc<TrackerComms>,

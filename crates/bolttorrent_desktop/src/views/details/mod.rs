@@ -193,6 +193,8 @@ pub struct DetailsView {
     /// A second click turned it round.
     peer_back: bool,
     peers_all: bool,
+    /// The edge of a column of Classic's pane that is being dragged.
+    pane_edge: Option<pane::edges::EdgeHeld>,
     /// The point of the Speed tab's graph under the pointer.
     speed_at: Option<usize>,
 
@@ -346,6 +348,7 @@ impl DetailsView {
             peer_sort: PeerSort::Up,
             peer_back: false,
             peers_all: false,
+            pane_edge: None,
             speed_at: None,
             tracker_rows: None,
             clear_trackers_box: false,

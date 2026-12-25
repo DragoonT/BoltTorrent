@@ -82,22 +82,20 @@ fn plain(cx: &mut TestAppContext) -> Win {
     open_with(cx, Look::Classic, Scenario::Plain, Prefs::default(), start)
 }
 
-/// Two filters stand over the table with a cross each; one that the sidebar lights needs no line,
-/// one that nothing shows does. What is let go lets its rows back.
+/// Every filter stands over the table with a cross of its own, alone too (issue #82). What is let go
+/// lets its rows back.
 #[gpui_kit::test]
 fn filters_that_narrow_each_other_are_said_and_let_go(cx: &mut TestAppContext) {
     let mut w = plain(cx);
     w.frames(2);
     let all = shown(&mut w).len();
     assert!(!w.drawn("cl-filters"));
-    let first = bounds(&mut w, "cl-head").top();
-    // «Качаются» alone: lit in the sidebar, and the table stays where it is.
+    // «Качаются» alone.
     w.click_at("cl-side-status-2");
     w.frames(2);
     let downloading = shown(&mut w).len();
     assert!(downloading < all && downloading > 1);
-    assert!(!w.drawn("cl-filters"));
-    assert_eq!(bounds(&mut w, "cl-head").top(), first);
+    assert!(w.drawn("cl-filter-0") && !w.drawn("cl-filter-1") && w.drawn("cl-filters-count"));
     // With a category they are two.
     w.click_at("cl-side-cat-0");
     w.frames(2);
@@ -105,14 +103,14 @@ fn filters_that_narrow_each_other_are_said_and_let_go(cx: &mut TestAppContext) {
     assert!(both < downloading, "they narrow each other");
     assert!(w.drawn("cl-filters") && w.drawn("cl-filter-1") && !w.drawn("cl-filter-2"));
     assert!(bounds(&mut w, "cl-filters").bottom() <= bounds(&mut w, "cl-head").top());
-    // The first cross is the status's: the category stays, alone and in sight.
+    // The first cross is the status's: the category stays, alone.
     w.click_at("cl-filter-0");
     w.frames(2);
-    assert!(!w.drawn("cl-filters"));
+    assert!(w.drawn("cl-filter-0") && !w.drawn("cl-filter-1") && w.drawn("cl-filters-count"));
     let linux = shown(&mut w);
     assert!(linux.len() > both && linux.len() < all);
     assert!(w.read(|m| linux.iter().all(|h| m.torrent(h).unwrap().category.as_deref() == Some("Linux"))));
-    // Without the sidebar nothing else tells of it.
+    // Without the sidebar too.
     w.keys("ctrl-b");
     w.frames(2);
     assert!(w.drawn("cl-filter-0") && !w.drawn("cl-filter-1"));

@@ -157,25 +157,43 @@ pub(super) fn checking_tag(idx: u32, p: &Palette) -> gpui_kit::Stateful<Div> {
 
 /// Classic's cell of how far a file is, while the files are checked: «waiting», an amber bar of
 /// what the check read of it, or once past it what it found (a red word if it could not read it).
-pub(super) fn check_cell(idx: u32, c: FileCheck, f: &FileRow, p: &Palette) -> gpui_kit::Stateful<Div> {
-    classic_cell(format!("ft-p-{idx}"), file_progress(Some(f), true), p)
+pub(super) fn check_cell(idx: u32, c: FileCheck, f: &FileRow, w: f32, p: &Palette) -> gpui_kit::Stateful<Div> {
+    classic_cell(format!("ft-p-{idx}"), file_progress(Some(f), true), w, p)
         .tooltip(ui::tip(check_words(c, f)))
 }
 
-/// Classic's cell of how far a file or a folder is, in a check of the files ([`check_cell`]).
-pub(super) fn classic_cell(id: String, progress: Progress, p: &Palette) -> gpui_kit::Stateful<Div> {
+/// Classic's bar of how far a file is in a cell `w` wide, with the percent where that has a place.
+pub(super) fn classic_bar(s: f64, w: f32, fill: gpui_kit::Hsla, p: &Palette) -> Div {
+    let bar = crate::views::tablo::meters::meter(s as f32, 4., fill, p.piece_miss).w_full();
+    div().w_full().row(8.).child(div().rest().child(bar)).when(w >= bar_and_percent_w() - 0.5, |d| {
+        d.child(
+            div()
+                .w(px(PERCENT_W * scale()))
+                .flex_shrink_0()
+                .flex()
+                .justify_end()
+                .whitespace_nowrap()
+                .text_size(crate::theme::fs(11.5))
+                .font_weight(FontWeight::NORMAL)
+                .font_features(crate::theme::tnum())
+                .text_color(p.text_2)
+                .child(percent(s)),
+        )
+    })
+}
+
+/// Classic's cell of how far a file or a folder is, `w` wide, in a check of the files ([`check_cell`]).
+pub(super) fn classic_cell(id: String, progress: Progress, w: f32, p: &Palette) -> gpui_kit::Stateful<Div> {
     let cell = div()
         .id(SharedString::from(id))
         .flex_shrink_0()
-        .w(px(done_w()))
+        .w(px(w))
         .py(px(4.))
         .whitespace_nowrap()
         .overflow_hidden()
         .text_size(crate::theme::fs(11.5))
         .font_weight(FontWeight::NORMAL);
-    let bar = |s: f64, fill| {
-        crate::views::tablo::meters::meter(s as f32, 4., fill, p.piece_miss).w_full()
-    };
+    let bar = |s: f64, fill| classic_bar(s, w, fill, p);
     match progress {
         Progress::Waiting => cell.text_color(p.text_3).child(L("waiting", "ждёт")),
         Progress::Checking(Some(s)) => cell.child(bar(s, p.amber)),
