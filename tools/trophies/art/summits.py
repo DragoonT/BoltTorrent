@@ -206,7 +206,7 @@ def great_magnet(t):
     def arch(f, a):
         """The bridge: a point of it, from the left pole (180) over the top to the right one (360)."""
         x, y = m.at(f, 116 * cos(a), m.top, 0)
-        return x, y - 33 + 82 * sin(a)
+        return x, y - 29 + 82 * sin(a)
     if t.plays:
         # Each cube takes the nearest place, the one at the bottom left the first of them, and goes there round the ruby.
         slot = {1: 0, 2: 1, 3: 2, 4: 3, 5: 4, 0: 5}
