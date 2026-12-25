@@ -193,11 +193,16 @@ impl DetailsView {
                     c.2 = 0.;
                 }
             }
+            // An address of two figures tells nothing: the bar goes for it.
+            if room - (need(&cols) - 100. * s) < 110. * s {
+                cols.retain(|c| c.0 != Some(PeerSort::Progress));
+            }
         }
         // A long name of a host has the room that nobody else needs, not three dots.
         let spare = room - need(&cols);
         if let Some(c) = cols.iter_mut().find(|c| c.0 == Some(PeerSort::Addr))
             && spare > 0.
+            && c.2 > 0.
             && self.own_width(width_key(c.0), cx).is_none()
         {
             let of = |x: &&PeerDetail| x.host.as_ref().unwrap_or(&x.addr).chars().count();
