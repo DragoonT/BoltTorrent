@@ -87,7 +87,7 @@ impl Scale {
     }
 }
 
-/// The words under the notches and where the middle of each is, in pixels of a line `width` long:
+/// The words under the notches and where each begins, in pixels of a line `width` long:
 /// with units where all of them have room, else a unit where it changes; what still finds no room
 /// is left out, never the end or the notch `at`.
 fn labels(scale: &Scale, at: usize, width: f32, wide: impl Fn(&str) -> f32) -> Vec<(usize, f32, String)> {
@@ -124,7 +124,7 @@ fn labels(scale: &Scale, at: usize, width: f32, wide: impl Fn(&str) -> f32) -> V
         kept
     };
     out.sort_by_key(|l| l.0);
-    out.into_iter().map(|(i, x, _, text)| (i, x, text)).collect()
+    out.into_iter().map(|(i, x, w, text)| (i, x - w / 2., text)).collect()
 }
 
 /// What the hand does with the slider.
@@ -192,6 +192,14 @@ impl SpeedSlider {
         }
         (self.now, self.held, self.live) = (now, held, live);
         cx.notify();
+    }
+
+    /// The text's size has changed, and the line with it.
+    pub fn set_width(&mut self, width: f32, cx: &mut Context<Self>) {
+        if self.width != width {
+            self.width = width;
+            cx.notify();
+        }
     }
 
     pub fn light(&mut self, on: bool, cx: &mut Context<Self>) {
@@ -387,14 +395,11 @@ impl Render for SpeedSlider {
             }))
             .child(div().h(px(KNOB + 2.)).w(px(width)).child(track))
             .child(div().relative().w(px(width)).h(high).mt(px(1.)).children(words.into_iter().map(|(i, x, text)| {
-                // Its middle is at `x`: a box twice as wide as any of them stands around it.
                 div()
                     .absolute()
-                    .left(px(x - 50.))
-                    .w(px(100.))
+                    .left(px(x))
                     .text_size(size_12)
                     .line_height(high)
-                    .text_center()
                     .whitespace_nowrap()
                     .text_color(if i == notch { p.text } else { p.text_3 })
                     .when(i == notch, |d| d.font_weight(FontWeight::MEDIUM))
@@ -454,7 +459,7 @@ mod tests {
             let scale = Scale::new(steps, None);
             let all = labels(&scale, at, width, wide);
             for w in all.windows(2) {
-                let room = w[1].1 - w[0].1 - (wide(&w[0].2) + wide(&w[1].2)) / 2.;
+                let room = w[1].1 - w[0].1 - wide(&w[0].2);
                 assert!(room > 0., "{all:?}");
             }
             all.into_iter().map(|(_, _, s)| s.replace('\u{a0}', " ")).collect::<Vec<_>>()

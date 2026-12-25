@@ -96,6 +96,11 @@ impl Focusable for SpeedPanel {
     }
 }
 
+/// How long the sliders are, in the user's text size.
+fn line_w() -> f32 {
+    LINE_W * theme::fs(13.).as_f32() / 13.
+}
+
 /// Quiet mode holds this way now.
 fn quiets(s: &EngineSettings, up: bool) -> bool {
     s.speed_mode == SpeedMode::Quiet && (up || s.alt.down_kib.is_some())
@@ -138,7 +143,7 @@ fn schedule_text(s: &EngineSettings) -> Option<String> {
 
 impl SpeedPanel {
     pub fn new(model: Entity<AppModel>, again: Again, _: &mut Window, cx: &mut Context<Self>) -> Self {
-        let line = px(LINE_W * theme::fs(13.).as_f32() / 13.).as_f32();
+        let line = line_w();
         let sliders = ["speed-down", "speed-up"].map(|name| cx.new(|_| SpeedSlider::new(name, line)));
         let mut subs = vec![cx.observe(&model, |this, _, cx| this.follow(cx))];
         for (i, s) in sliders.iter().enumerate() {
@@ -170,7 +175,10 @@ impl SpeedPanel {
         let live = m.snap.as_ref().map_or([0; 2], |s| [s.down_bps, s.up_bps]);
         for (up, steps) in [(false, &own.down), (true, &own.up)] {
             let i = usize::from(up);
-            self.sliders[i].update(cx, |sl, cx| sl.set(steps, holds(&s, up), quiets(&s, up), live[i], cx));
+            self.sliders[i].update(cx, |sl, cx| {
+                sl.set_width(line_w(), cx);
+                sl.set(steps, holds(&s, up), quiets(&s, up), live[i], cx)
+            });
         }
         cx.notify();
     }
@@ -415,7 +423,7 @@ impl SpeedPanel {
             Some(t) => input_frame(true, t.error.is_some(), p)
                 .debug_selector(move || name.into())
                 .rounded(theme::r(6.))
-                .w(theme::fs(116.))
+                .w(theme::fs(128.))
                 .h(theme::ctl(26.))
                 .px(px(8.))
                 .row(0.)
@@ -521,7 +529,7 @@ impl Render for SpeedPanel {
         let p = theme::colors(cx);
         let Some(s) = self.model.read(cx).engine_now() else { return div().into_any_element() };
         let rule = || div().h(px(1.)).mx(px(6.)).my(px(4.)).bg(p.line);
-        let line = LINE_W * theme::fs(13.).as_f32() / 13.;
+        let line = line_w();
         let typing = self.typing.is_some();
         div()
             .named("speed-panel")

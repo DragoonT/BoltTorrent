@@ -248,6 +248,12 @@ impl Glass {
             self.w.settle();
         }
         self.w.cx.update(|window, cx| popup::close(window, cx));
+        // Out of its box, off a slider, out of the panel.
+        for _ in 0..3 {
+            if self.w.drawn("speed-menu") {
+                self.w.keys("escape");
+            }
+        }
         let start = scene.args().start;
         let mode = start.mode;
         self.w.update_model(|m, cx| {

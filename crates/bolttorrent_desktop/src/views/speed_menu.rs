@@ -326,8 +326,10 @@ impl SpeedMenu {
     /// For the button: says where it is drawn.
     pub fn probe(&self) -> impl IntoElement + use<> {
         let at = self.button.clone();
-        canvas(move |b, _, _| at.set(b), |_, _, _, _| {})
+        div()
             .cover()
+            .debug_selector(|| "speed-button".into())
+            .child(canvas(move |b, _, _| at.set(b), |_, _, _, _| {}).cover())
     }
 
     /// A press on the button: the menu opens under it, or goes when it was there (the press itself
