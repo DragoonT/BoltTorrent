@@ -22,7 +22,7 @@ function paint() {
     for (let i = 0; i < PIECES; i++) if (m >> i & 1) { const from = i; while (m >> (i + 1) & 1) i++; d += `M${from} 0h${i + 1 - from}v1H${from}z`; }
     b.style.backgroundImage = m ? `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 ${PIECES} 1' preserveAspectRatio='none'%3E%3Cpath fill='%23e4f21a' d='${d}'/%3E%3C/svg%3E")` : '';
   }
-  const whole = got >= all;
+  const whole = got >= all; sum.hidden = got * 4 < all; // who has read little is not told how little
   sum.classList.toggle('whole', whole);
   write($('b', sum), whole ? t('You have the whole manual') : t('You have {n}% of this manual', { n: Math.floor(got * 100 / all) }));
   write($('span', sum), whole ? `${t('Ratio {ratio}.', { ratio: num(given, 2) })} ` : t('{n} of {all} pieces, kept in this browser', { n: got, all }));

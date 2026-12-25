@@ -1,26 +1,13 @@
-/* A scale of twenty-one years over the window: the clients everybody knows stand at its beginning, ours at its very end. When the page opens, the years go by, and out of the last of them comes the ground of our window
-   (the class `opens` comes from the head of the page, scripts/home/hero.ts takes it away). */
-@property --year { syntax: '<integer>'; initial-value: 2026; inherits: false; }
-.years { position: relative; height: 3.25rem; margin: -1.25rem calc(var(--m) + 1.75rem) .5rem; container-type: inline-size; font-size: 1rem; font-weight: 500; line-height: 1; white-space: nowrap; color: var(--grey); font-feature-settings: "tnum"; }
-.years-line { position: absolute; inset: auto 0 0; display: flex; justify-content: space-between; height: .5rem; border-bottom: 1px solid var(--grey); clip-path: inset(0); opacity: .7; } .years-line i { width: 1px; background: var(--grey); }
-.years b { display: inline-block; font-weight: 500; } .years-old, .years-new { position: absolute; bottom: 1.125rem; } .years-old { left: 0; } .years-old b + b { margin-left: 1.25rem; }
-.years-new { right: 0; color: var(--ink); } .years-now { counter-reset: y var(--year, 2026); } .years-now::after { content: counter(y); }
-.hero .years ~ .stage { margin-top: 0; }
-
-/* The ground of the window grows out of the last year: --b and --l are how much of it is still cut off below and at the left */
-@property --b { syntax: '<percentage>'; initial-value: 0%; inherits: false; }
-@property --l { syntax: '<percentage>'; initial-value: 0%; inherits: false; }
-
-@keyframes years-line { from { clip-path: inset(0 100% 0 0); } }
-/* The year that runs along is the one of our own label: it goes to its place, and then it has a name */
-@keyframes years-now { from { transform: translateX(calc(7.5rem - 100cqw)); --year: 2005; } }
-@keyframes years-name { from { clip-path: inset(-20% 100% -20% 0); transform: translateX(-.5rem); } to { clip-path: inset(-20% -5% -20% 0); } }
-@keyframes years-pop { from { transform: translateY(.625rem); opacity: 0; } }
-@keyframes ground { from { clip-path: inset(0 0 100% 100%); } 1% { clip-path: inset(0 0 var(--b) var(--l) round var(--r4)); } to { clip-path: inset(0 0 var(--b) var(--l) round var(--r4)); } }
-@keyframes ground-l { from { --l: 99%; } } @keyframes ground-b { from { --b: 99%; } }
+/* The opening (the class `opens` comes from the head of the page, scripts/home/hero.ts takes it away): the bolt of the name falls from above, strikes at .62 s, and the lemon ground bursts out of the place where it went in,
+   with the edges of a lightning. What stands above feels it, and the window is thrown up onto its ground. --g: how far the edges of the ground are from its middle */
+@property --g { syntax: '<percentage>'; initial-value: 62%; inherits: false; }
+.hero-in { position: relative; }
+.hero-bolt { display: none; position: absolute; z-index: 1; left: 50%; top: -1.5rem; width: 17rem; margin-left: -8.5rem; overflow: visible; fill: var(--lemon); stroke: #131215; stroke-width: 1.6; stroke-linejoin: round; paint-order: stroke; pointer-events: none; }
+@keyframes bolt-falls { from { transform: translateY(-130vh); animation-timing-function: cubic-bezier(.45, 0, 1, .75); } 62% { transform: none; stroke: #131215; } 72% { transform: translateY(1.5rem) scaleY(.9); } 99% { transform: translateY(5rem) scaleY(.7); stroke: var(--lemon); opacity: 1; } to { transform: translateY(5rem) scaleY(.7); opacity: 0; } }
+@keyframes ground { from { --g: 0%; opacity: 0; } 1% { --g: 1.2%; opacity: 1; } 12% { opacity: 1; } 13% { opacity: 0; } 22% { --g: 2.5%; opacity: 0; } 23% { opacity: 1; } 24% { --g: 3%; animation-timing-function: cubic-bezier(.12, .8, .2, 1); } to { --g: 62%; } }
+@keyframes felt { from, to { transform: none; } 18% { transform: translateY(.5625rem); } 46% { transform: translateY(-.25rem); } 74% { transform: translateY(.125rem); } }
 @media (prefers-reduced-motion: no-preference) {
-  .opens .years-line { animation: years-line .75s cubic-bezier(.45, 0, .3, 1) .1s backwards; }
-  .opens .years-now { display: inline-block; animation: years-now .75s cubic-bezier(.45, 0, .3, 1) .1s backwards; } .opens .years-name { display: inline-block; animation: years-name .45s cubic-bezier(.2, .9, .3, 1) .82s backwards; }
-  .opens .years-old b { animation: years-pop .5s cubic-bezier(.2, 1.4, .4, 1) .3s backwards; } .opens .years-old b + b { animation-delay: .38s; }
+  .opens .hero-bolt { display: block; animation: bolt-falls .52s linear .3s both; }
+  .opens .hero .stage { clip-path: polygon(calc(50% - var(--g) + 2.5rem) -2%, calc(50% - var(--g) - 1.75rem) 55%, calc(50% - var(--g) + 1rem) 46%, calc(50% - var(--g) - 2.5rem) 102%, calc(50% + var(--g) - 2.5rem) 102%, calc(50% + var(--g) + 1rem) 46%, calc(50% + var(--g) - 1.75rem) 55%, calc(50% + var(--g) + 2.5rem) -2%); animation: ground .62s linear .62s both; }
+  .opens .hero-say { animation: felt .46s ease-out .62s; }
 }
-@media (max-width: 860px) { .years { display: none; } }

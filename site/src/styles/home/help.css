@@ -1,5 +1,5 @@
-/* Two cards that help (components/home/Why.astro, Mend.astro). --w: how wide a part of the window is, in its own pixels; the card is always filled by it */
-#do-why, #do-mend { container: help / inline-size; overflow: clip; } :is(#do-why, #do-mend) .crop-in { width: calc(100% * 1345.6 / var(--w)) !important; }
+/* The card that helps (components/home/Why.astro). --w: how wide a part of the window is, in its own pixels; the card is always filled by it */
+#do-why { container: help / inline-size; overflow: clip; } #do-why .crop-in { width: calc(100% * 1345.6 / var(--w)) !important; }
 .crop.help-on { z-index: 2; } .crop.help-on:focus-visible { outline-offset: -2px; } .card:has(.help-on:hover) { background: var(--tint); } .card:has(.help-on:hover) h3 a { text-decoration: none; } .help-on button { cursor: pointer; transition: background-color .12s, color .12s, scale .1s; } .help-on button:active { scale: .96; } .help-on button:focus-visible { outline-offset: 2px; }
 
 /* Why is it slow? The details of a download, and on its graph lies the plate that holds it down (scripts/home/scenes/why.ts) */
@@ -11,30 +11,15 @@
 .help-gain { position: absolute; inset: 0; border-radius: 3px 3px 0 0; background: var(--lemon); transform: translateY(100%); }
 .help-on .sl-left .od-line { justify-content: flex-end; clip-path: inset(0 0 0 -99rem); } .help-on .sl-left .od-line .od-b { left: auto; right: 0; }
 
-/* What to fix: the list with its red number, taken out of the window. It hangs from the number, and what is wrong pulls it down (scripts/home/scenes/mend.ts) */
-#do-mend { height: 36rem; } #do-mend .card-more { display: flex; flex-direction: column; gap: .75rem; } #do-mend .card-more p { margin: 0; font-size: inherit; } .help-try { max-width: 17rem; } html:not(.js) .help-try { display: none; }
-#do-mend .crop { --w: 469.6; flex: none; width: min(45rem, 59.3%); aspect-ratio: auto; margin: 1.5rem 2.75rem 0 auto; overflow: visible; background: none; box-shadow: none; border-radius: 0; } #do-mend :is(.win, .app) { overflow: visible; background: none; } #do-mend .wf-few { min-height: 0; }
-#do-mend .help-on .wr-list { cursor: grab; } .help-on .wr-hang { transition: translate .25s cubic-bezier(.2, .8, .2, 1); } #do-mend .help-on .help-held { cursor: grabbing; } .help-on .wf-acts > button:hover { background: var(--raise-3); } .help-on .wf-acts > button.wf-quiet:hover { background: var(--raise-2); } .help-on .wf-acts > button.wf-main:hover { background: color-mix(in srgb, var(--k) 86%, var(--menu)); }
-.help-loose.wr-list { border-color: transparent; background: none; box-shadow: none; }
-.help-shade, .help-mid, .help-top, .help-end { position: absolute; z-index: -1; left: -1px; right: -1px; } .help-shade { top: -1px; bottom: -1px; border-radius: 14px; box-shadow: 0 1px 4px #1a170f1f, 0 14px 40px #1a170f26; transform-origin: 0 0; }
-.help-mid, .help-top, .help-end { border: 1px solid var(--line-2); background: var(--menu); } .help-top { top: -1px; height: 40px; border-bottom: 0; border-radius: 14px 14px 0 0; } .help-mid { top: 38px; bottom: 36px; border-width: 0 1px; transform-origin: 0 0; } .help-end { bottom: -1px; height: 40px; border-top: 0; border-radius: 0 0 14px 14px; }
-.help-tick { position: absolute; left: 0; top: 0; display: grid; place-items: center; color: #131215; visibility: hidden; pointer-events: none; } .help-tick > * { grid-area: 1 / 1; } .help-tick > :first-child { width: 100%; height: 100%; background: var(--lemon); } .help-tick > :nth-child(2) { display: flex; align-items: center; gap: 5.6px; font-size: 13px; font-weight: 600; white-space: nowrap; } .help-tick > .i { width: 22px; height: 22px; }
-/* A trouble on its way out, or in */
-.help-fly { position: absolute; left: 0; top: 0; z-index: 2; display: grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; background: var(--amber); color: #fff; visibility: hidden; pointer-events: none; } .help-fly.wf-red { background: var(--red); } [data-theme="night"] .help-fly { color: #131215; }
-.help-amber.a-wrong { border-color: color-mix(in srgb, var(--amber) 40%, transparent); background: color-mix(in srgb, var(--amber) 12%, transparent); color: var(--amber); }
-
 /* Where a card is narrow the button of the plate stands under its words, and the list wraps, as both do in a narrow window of the program */
 @media (max-width: 860px) {
-  #do-why { height: 32rem; } #do-mend { height: 45rem; } #do-mend .crop { width: auto; margin: 1rem 1.25rem 0; } .help-try { display: none; }
+  #do-why { height: 35rem; }
 }
 @container help (max-width: 30rem) {
   #do-why .crop { --w: 300; margin-inline: 1.25rem; } #do-why .sl-plate { flex-wrap: wrap; } #do-why .sl-plate > span { flex: 1 0 calc(100% - 24px); } #do-why .sl-plate .a-dbtn { margin-left: 24px; }
-  #do-mend .crop { --w: 336; } #do-mend .wf-acts { flex-wrap: wrap; } #do-mend .wr-done { font-size: 16px; line-height: 20px; white-space: normal; text-wrap: balance; }
 }
 
-/* Without scripts only the words are there. Where nothing may move the list hangs straight, so all of it has to be seen */
-html:not(.js) :is(#do-why, #do-mend) { height: auto; } html:not(.js) #do-mend .card-more { margin-top: 1rem; padding: 0; }
+/* Without scripts only the words are there */
+html:not(.js) #do-why { height: auto; }
 @media (prefers-reduced-motion: reduce) {
-  .help-try { display: none; } #do-why .help-on .sl-plate, #do-mend .help-on .wr-list { cursor: auto; } #do-mend { height: auto; } #do-mend .crop { align-self: flex-start; aspect-ratio: 469.6 / 486; margin-bottom: 1rem; }
-  @media (max-width: 860px) { #do-mend .crop { align-self: stretch; } } @container help (max-width: 30rem) { #do-mend .crop { aspect-ratio: 336 / 620; } }
 }

@@ -1,8 +1,9 @@
-// The first screen. The marker runs through its word, the window lives, a second in each second, and if nobody touches it our pointer shows once that it answers: it stops one download, the next in line starts,
+// The first screen. The bolt strikes (styles/home/hero.css), the marker runs through its word, the window lives, a second in each second, and if nobody touches it our pointer shows once that it answers: it stops one download, the next in line starts,
 // and it adds a new one (where the button for that is below the screen, it goes through the filters of the list). It comes as soon as enough of the window can be seen. When the visitor's own pointer comes, ours goes.
 import { get } from '../../app/lazy';
 import { wake as live } from '../../app/live';
-import { $, clamp, mover, narrow, still, wake } from '../util';
+import { shards } from '../strike';
+import { $, clamp, mover, narrow, still, unit, wake } from '../util';
 import { beat } from './beat';
 import { along, Pointer, type Way } from './pointer';
 
@@ -16,11 +17,12 @@ export async function hero(root: HTMLElement) {
   const html = document.documentElement, stage = $('.stage', root), opens = html.classList.contains('opens') && !still.matches, began = performance.now(), opened = () => html.classList.remove('opens');
   // what the opening has not put in its place by now is there at once
   if (opens) { setTimeout(opened, 3300); stage.addEventListener('pointerdown', opened, { capture: true, once: true }); stage.addEventListener('focusin', opened, { once: true }); } else opened();
-  setTimeout(() => $('#age').classList.add('lit'), opens ? 830 : 350);
+  const fall = opens ? $('.hero-bolt', root).getAnimations()[0] : undefined, hit = fall ? Math.max(0, 620 - Number(fall.currentTime ?? 0)) : 0; setTimeout(() => $('#hit').classList.add('lit'), opens ? hit : 350);
+  if (fall) setTimeout(() => { const r = stage.getBoundingClientRect(), k = unit() * 16; if (r.top > innerHeight) return; shards(r.left + r.width / 2, r.top + 4, { n: 11, far: 9 * k, size: 1.5 * k, wide: 178 }); shards(r.left + r.width / 2, r.top + 4, { n: 6, far: 5 * k, size: 1.1 * k, wide: 120 }); }, hit);
   const [second] = await live(root, { alive: !still.matches }); if (!second) return;
   beat(stage, second, opens ? Math.max(0, 1900 - (performance.now() - began)) : 0);
   if (!opens || narrow.matches) return;
-  void get('gate').catch(() => {}); comes(stage, began + 3400);
+  void get('gate').catch(() => {}); comes(stage, began + 3100);
 }
 
 /** How much of the window can be seen, of as much of it as fits on the screen under the head of the page */

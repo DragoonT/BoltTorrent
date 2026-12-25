@@ -8,7 +8,6 @@ const path = Astro.url.pathname;
   <div class="cols">
     <nav class="foot-index" aria-label="All sheets">
       {sheets.map((s) => <a href={s.href} aria-current={path === s.href ? 'page' : undefined}><b>{s.t}</b><span>{s.d}</span><i data-have={s.href} aria-hidden="true"></i></a>)}
-      <div id="foot-have" data-live><b></b><p><span></span><button type="button" hidden>Pass a copy on</button></p></div>
     </nav>
     <div class="foot-out">
       <ul>
@@ -18,6 +17,7 @@ const path = Astro.url.pathname;
         <li><a href={site.links.licence}>GPL-3.0-or-later</a></li>
       </ul>
       <Langs />
+      <div id="foot-have" data-live><b></b><p><span></span><button type="button" hidden>Pass a copy on</button></p></div>
       <p class="note" data-live id="sign-note">The bolt holds the name together. <br />Pull it out if you don’t believe it.</p>
     </div>
   </div>

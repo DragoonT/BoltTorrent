@@ -1,12 +1,12 @@
 /* The first page: the words, the window on its lemon stage, the cards of what it does, the way over from qBittorrent, facts, answers, files. The other parts have a sheet each in styles/home/ */
 
 /* It is narrower than the sheets of the manual: a page to be read down the middle. The head stays where it is on all of them. */
-main, .foot { max-width: 81rem; }
+main { max-width: 81rem; } .foot { --foot: 81rem; }
 
 /* What it is */
 .hline { display: block; }
 .hero-say { display: flex; flex-direction: column; align-items: center; padding: 2.75rem var(--m) 2.25rem; text-align: center; }
-.hero h1 { font-size: min(4.875rem, 5.4vw); }
+.hero h1 { font-size: min(5.5rem, 6.1vw); }
 .hero .lead { margin-top: 1.125rem; font-size: 1.3125rem; color: var(--grey); text-wrap: balance; }
 @media (min-width: 861px) { .hero .lead span { display: block; } }
 .get { display: flex; flex-wrap: wrap; justify-content: center; gap: .5rem; margin-top: 1.5rem; }
@@ -101,7 +101,7 @@ html[data-os="mac"] .get [data-for]:not([data-for="mac"]), html[data-os="linux"]
 .files .btn { margin-top: 1rem; min-height: 3.5rem; font-size: 1.25rem; }
 .files ul { display: flex; flex-wrap: wrap; gap: .25rem 1.25rem; margin-top: 1rem; } .files small { color: var(--grey); font-size: 1em; }
 html[data-os="mac"] .files [data-for="mac"], html[data-os="linux"] .files [data-for="linux"], html:not([data-os="mac"], [data-os="linux"]) .files [data-for="windows"] { background: #131215; color: #f2f2f0; --grey: #a19f9a; --fill: #fff; }
-html[data-os="mac"] .files [data-for="mac"] .btn, html[data-os="linux"] .files [data-for="linux"] .btn, html:not([data-os="mac"], [data-os="linux"]) .files [data-for="windows"] .btn { background: var(--lemon); border-color: var(--lemon); color: #131215; } html .files > li .btn small { color: inherit; opacity: .7; }
+html[data-os="mac"] .files [data-for="mac"] .btn, html[data-os="linux"] .files [data-for="linux"] .btn, html:not([data-os="mac"], [data-os="linux"]) .files [data-for="windows"] .btn { background: var(--lemon); border-color: var(--lemon); color: #131215; } html .files > li .btn small { color: inherit; opacity: .7; } html .files > li .btn { --flash: var(--lemon); --flash-ink: #131215; } html[data-os="mac"] .files [data-for="mac"] .btn, html[data-os="linux"] .files [data-for="linux"] .btn, html:not([data-os="mac"], [data-os="linux"]) .files [data-for="windows"] .btn { --flash: #fff; }
 @media (prefers-reduced-motion: reduce) { html .files > li .btn:hover { background: #fff; border-color: #fff; color: #131215; } }
 
 /* The scenes in the cards (scripts/home/acts.ts). They stand in the window's own pixels and take its colours */

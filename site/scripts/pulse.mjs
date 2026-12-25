@@ -7,7 +7,7 @@ import { promisify } from 'node:util';
 
 const REPO = 'Piwqust/BoltTorrent', FILE = 'src/data/pulse.json';
 /** The same wish at qBittorrent, by its number there. The first page sets each beside ours (src/data/home.ts). */
-const THEIRS = [257, 5191, 18168];
+const THEIRS = [257, 5191, 5779, 13556, 18168];
 
 const run = promisify(execFile), gh = async (...args) => (await run('gh', args, { maxBuffer: 256e6 })).stdout, api = async (path) => JSON.parse(await gh('api', path));
 const hours = (a, b) => (new Date(b) - new Date(a)) / 36e5;
@@ -22,7 +22,7 @@ const issues = all.filter((i) => !i.pull_request), done = issues.filter((i) => i
 const asks = done.map((i) => ({ n: i.number, asked: i.created_at, v: versions.find((x) => hours(i.closed_at, x.at) > -1.5)?.v })).filter((i) => i.v).sort((a, b) => (a.asked < b.asked ? -1 : 1));
 
 const elsewhere = [];
-for (const n of THEIRS) { const i = await api(`repos/qbittorrent/qBittorrent/issues/${n}`); elsewhere.push({ n, asked: i.created_at, open: i.state === 'open' }); }
+for (const n of THEIRS) { const i = await api(`repos/qbittorrent/qBittorrent/issues/${n}`); elsewhere.push({ n, asked: i.created_at, open: i.state === 'open', votes: i.reactions['+1'] }); }
 
 /** The tests of the last version, as the machines of GitHub counted them. The run of its commit has a job for each part and system, and each ends with "== 1768 tests in 318 s: all passed". */
 async function tests() {

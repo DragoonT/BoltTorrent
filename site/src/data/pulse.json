@@ -1,5 +1,5 @@
 {
- "taken": "2026-12-24",
+ "taken": "2026-12-25",
  "versions": [
   {
    "v": "2.1.0",
@@ -42,8 +42,8 @@
    "at": "2026-12-24T07:54:03Z"
   }
  ],
- "asked": 65,
- "people": 13,
+ "asked": 70,
+ "people": 14,
  "answered": 63,
  "asks": [
   {
@@ -356,17 +356,32 @@
   {
    "n": 257,
    "asked": "2012-11-30T13:25:00Z",
-   "open": true
+   "open": true,
+   "votes": 1
   },
   {
    "n": 5191,
    "asked": "2016-04-26T15:00:55Z",
-   "open": true
+   "open": true,
+   "votes": 68
+  },
+  {
+   "n": 5779,
+   "asked": "2016-09-27T14:14:50Z",
+   "open": true,
+   "votes": 22
+  },
+  {
+   "n": 13556,
+   "asked": "2020-10-19T20:14:50Z",
+   "open": true,
+   "votes": 47
   },
   {
    "n": 18168,
    "asked": "2022-12-07T04:21:45Z",
-   "open": true
+   "open": true,
+   "votes": 33
   }
  ],
  "tests": {

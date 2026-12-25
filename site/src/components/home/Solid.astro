@@ -1,43 +1,18 @@
 ---
-// New, but not raw: the window hangs on a cable, and the visitor may pull its plug. The tile it is plugged into runs through the names of the program's own tests and stops at the one that is about to be played (scripts/home/solid.ts).
+// The window hangs on a cable, and the visitor may pull its plug. The tile it is plugged into shows the last hour of a download in three programs, and what of it would have to come again (scripts/home/solid.ts).
 import '../../app/app.css';
 import { ic, meter, name } from '../../app/kit';
 import { speed, torrents } from '../../app/demo';
-import { tests } from '../../data/home';
+import { lost, others } from '../../data/home';
 
-/** Names of tests as they stand in the source of 2.8.1 (crates, #[test] and #[tokio::test]), in the order in which they go by */
-const names = `what_others_use_is_refused a_silent_router_is_an_error nothing_unsigned_or_changed_gets_in a_dead_tracker_is_told_once a_helper_that_hangs_is_not_left_behind the_full_moon_is_where_the_almanac_has_it
-a_full_drive_still_saves_the_list_once an_anniversary_comes_once_a_year a_damaged_piece_is_neither_sent_nor_kept no_file_is_deleted_while_the_rest_waits a_paused_download_stays_paused a_power_cut_at_any_step_is_finished_by_the_next_start
-a_crash_in_the_middle_loses_nothing
-every_dialog_has_a_name a_slow_source_holds_nobody_back an_import_can_be_undone english_has_one_and_many a_removed_torrent_comes_back_whole a_press_faster_than_the_answer_is_not_lost a_busy_disk_is_left_alone_for_longer awards_and_statistics_have_no_gradients nothing_changed_sends_nothing
-it_goes_on_after_a_crash
-a_second_click_turns_the_order_round the_recycle_bin_has_a_size a_failed_update_starts_the_old_app_again one_bad_value_costs_only_itself a_disk_that_fills_up_leaves_no_half_folder an_episode_is_taken_once a_log_off_saves_the_list_in_its_few_seconds the_journal_goes_on_over_a_restart
-an_unfinished_download_goes_on_at_the_start
-a_name_from_the_network_is_only_a_name a_tracker_hears_each_event_once nothing_is_kept_longer_than_a_minute an_older_app_reads_a_newer_file a_silent_peer_keeps_its_connection who_sent_bad_data_is_not_called_back a_damaged_list_is_set_aside a_restart_goes_on_where_it_was
-saved_progress_says_what_is_missing
-a_folder_of_somebody_else_is_passed_by the_order_stays_while_speeds_change a_file_in_use_is_refused a_clock_that_starts_years_back_loses_nothing the_password_never_shows_in_debug_or_errors an_update_waits_out_a_long_file_move a_piece_that_is_lacked_goes_first a_broken_connection_goes_on_from_where_it_was
-the_data_reaches_the_disk_before_the_bitfield
-a_long_name_keeps_both_its_ends a_locked_file_rolls_the_update_back days_nobody_counted_are_not_called_quiet the_menu_fits_a_short_window files_that_share_nothing_leave_nothing a_pause_is_answered_while_the_engine_is_busy a_start_calls_them_before_the_tracker_answers
-a_restart_calls_the_peers_of_last_time`.split(/\s+/);
-/** Those it stops at say what is about to happen in the window. Below each stands what it does, after its own comment in the source */
-const stops: [name: string, does: string][] = [
-  ['a_crash_in_the_middle_loses_nothing', 'The power goes at the worst moments.'],
-  ['it_goes_on_after_a_crash', 'It stops without a word in the middle, and starts again.'],
-  ['an_unfinished_download_goes_on_at_the_start', 'Its saved progress says what it lacks.'],
-  ['saved_progress_says_what_is_missing', 'And that is enough to go on.'],
-  ['the_data_reaches_the_disk_before_the_bitfield', 'Or a power cut would leave holes that count as checked.'],
-  ['a_restart_calls_the_peers_of_last_time', 'They are called at once, before any tracker answers.'],
-];
-const at = stops.map(([n]) => names.indexOf(n)), first = at[0];
-
-const rows = torrents.filter((t) => t.state === 'down'), sum = (f: (t: (typeof rows)[number]) => number) => torrents.reduce((a, t) => a + f(t), 0), pc = (part: number) => Math.floor(part * 100), num = (n: number) => n.toLocaleString('en-US');
+const rows = torrents.filter((t) => t.state === 'down'), sum = (f: (t: (typeof rows)[number]) => number) => torrents.reduce((a, t) => a + f(t), 0), pc = (part: number) => Math.floor(part * 100);
 const readout = (v: string) => { const [n, unit] = v.split(' '); return `<span class="a-readout"><b>${n}</b><span>${unit}</span></span>`; };
 ---
 <section class="solid-part" id="solid" aria-labelledby="h-solid">
   <div class="solid-in" id="unplug">
     <div class="solid-say">
-      <h2 id="h-solid" data-come>New, but not raw</h2>
-      <p class="lead" data-come>You are right to be careful with a program this young. So here is its plug: pull it in the middle of a download.</p>
+      <h2 id="h-solid" data-come><span class="hline">Pull the plug.</span> <span class="hline">The download stays.</span></h2>
+      <p class="lead" data-come>A power cut, a crash, a restart: BoltTorrent goes on from where it was. Try it, this plug comes out.</p>
     </div>
     <div class="solid-win" role="img" aria-label="The mini window of BoltTorrent with three downloads: 64, 22 and 7 percent of them are here">
       <div class="solid-face"><div class="app solid-mini alive">
@@ -53,14 +28,10 @@ const readout = (v: string) => { const [n, unit] = v.split(' '); return `<span c
     </div>
     <i class="solid-still" aria-hidden="true"></i>
     <div class="solid-tile ink-card">
-      <p class="solid-n" data-live><b data-n>{num(tests.windows)}</b></p>
-      <h3>tests passed on Windows before version {tests.of} went out</h3>
-      <p>{num(tests.linux)} on Linux, {num(tests.mac)} on a Mac. A version goes out only when all of them pass.</p>
-      <ol class="solid-list" aria-hidden="true" translate="no" data-live>{names.map((n, i) => <li class:list={[at.includes(i) && 'solid-stop', i === first && 'solid-on']} style={`--d:${i - first}`}><span>{n}</span><b>ok</b></li>)}</ol>
-      <div class="solid-what" data-live>
-        {stops.map(([, does], i) => <p hidden={i > 0}>{does}</p>)}
-        <dl><div><dt>Before</dt>{rows.map((t) => <dd><span>{pc(t.part)}%</span></dd>)}</div><div><dt>After</dt>{rows.map((t) => <dd><span>{pc(t.part)}%</span></dd>)}</div></dl>
-      </div>
+      <h3>What has to come again after a power cut</h3>
+      <p>The last hour of a download, in three programs:</p>
+      <ul class="lost" data-live>{lost.map((l, i) => <li class:list={[!i && 'lost-us']}><p><b translate="no">{l.name}</b> <span>{l.again}</span></p><div class="lost-bar" aria-hidden="true"><i style={`--part:${(l.min / 60).toFixed(5)}`}></i></div></li>)}</ul>
+      <p class="lost-why">BoltTorrent makes sure of its data after every 16 MB and writes that down. The others go by the clock.</p>
       <i class="solid-holes" aria-hidden="true"></i>
       <button type="button" class="solid-plug" aria-label="Pull the plug">
         <svg viewBox="0 0 99 60" aria-hidden="true">
@@ -71,9 +42,6 @@ const readout = (v: string) => { const [n, unit] = v.split(' '); return `<span c
       </button>
     </div>
   </div>
-  <div class="solid-foot">
-    <p>After every 16 MB of a download, BoltTorrent makes sure they are on the disk and writes that down. After a power cut it goes on from there: a few megabytes come again, the rest does not.</p>
-    <p>It is written in Rust. The compiler refuses code that uses memory it has already given back, one of the old ways to crash. The tests look for the rest.</p>
-  </div>
+  <p class="solid-note">The most that can be lost with the settings they come with, as their source has it: qBittorrent {others.qb}, where you can change the hour, and Transmission {others.tr}.</p>
   <p class="vh" role="status" data-solid-said></p>
 </section>
