@@ -12,6 +12,11 @@ from art.air import Upright, beats, blinks
 INK = "#43557e"
 
 
+def add_(at, dx, dy):
+    """A place and what is added to it."""
+    return lambda f: (at(f)[0] + dx(f), at(f)[1] + dy(f))
+
+
 def envelope(g, w, h, paper="#ffffff", seal="#ff4a55"):
     """A letter round (0, 0), its flap to the eye."""
     b = rrect(-w / 2, -h / 2, w, h, 6)
@@ -26,10 +31,52 @@ def envelope(g, w, h, paper="#ffffff", seal="#ff4a55"):
     g.fill(ell(0, h * 0.08, h * 0.135), rad((-h * 0.04, h * 0.03), h * 0.2, (0, "#ffd0cc"), (0.45, seal), (1, tone(seal, -0.12))))
 
 
-@trophy("feeds", fit=(0.98, (270, 490)), acts=True)
+class Letter:
+    """A letter that opens, drawn round (0, 0) as `envelope` is: its back, its flap, what comes out of it, its pocket.
+    `flap(f)`: 0 shut, 180 up. `out(f)`: how far the heart is out of it, `beat(f)`: how large it is."""
+
+    def __init__(self, g, w, h, flap, out, beat, paper="#ffffff", seal="#ff4a55"):
+        b, y = rrect(-w / 2, -h / 2, w, h, 6), -h / 2
+        up = B(lambda f: 100 if flap(f) >= 90 else 0, 1)
+        shut = B(lambda f: 0 if flap(f) >= 90 else 100, 1)
+        tall = B(lambda f: (100, 100 * max(abs(cos(flap(f))), 0.03)), 2)
+        g.stroke(b, INK, 13)
+        g.fill(b, lin((0, y), (0, h / 2), tone(paper, -0.24), tone(paper, -0.14)))
+        lifted = g.group(o=up).group(pivot=(0, y + 3), s=tall)
+        p = poly((-w / 2 + 4, y + 3), (0, y - h * 0.62, 6), (w / 2 - 4, y + 3))
+        lifted.stroke(p, INK, 13)
+        lifted.fill(p, lin((0, y - h * 0.62), (0, y), tone(paper, -0.05), tone(paper, -0.18)))
+        # The heart, with a light of its own.
+        m = enamel("#ff3d5a")
+        high = (lambda f: lerp(14, y - 24, out(f)))
+        q = g.group(d=B(lambda f: (0, high(f)), 1), s=B(lambda f: (100 * beat(f),) * 2, 1), o=up)
+        glow(q, (0, 0), 62, "#ff7a90", 0.55)
+        heart = Path([(0, 34, -9, 26, 9, 26), (38, -9, 38, 9, 38, -36), (0, -17, 8, -35, -8, -35), (-38, -9, -38, -36, -38, 9)])
+        q.stroke(heart, m.dark, 13)
+        body(q, heart, m, w=4, edge=4)
+        q.fill(ell(-19, -16, 8, 5.5, -35), "#ffffff", o=92)
+        # The pocket: the same paper without its flap.
+        pocket = poly((-w / 2, y + 5), (0, h * 0.10, 5), (w / 2, y + 5), (w / 2, h / 2, 6), (-w / 2, h / 2, 6))
+        g.fill(pocket, lin((-w / 2, -h / 2), (w / 2, h / 2), paper, tone(paper, -0.05), tone(paper, -0.16)))
+        g.group(o=up).stroke(poly((-w / 2 + 1, y + 5), (0, h * 0.10), (w / 2 - 1, y + 5), closed=False, r=5), INK, 5)
+        for s in (-1, 1):
+            g.stroke(poly((s * (w / 2 - 5), h / 2 - 5), (s * w * 0.1, h * 0.06), closed=False), INK, 3.6, o=45)
+        k = g.group(o=shut).group(pivot=(0, y + 3), s=tall)
+        k.fill(poly((-w / 2 + 4, y + 3), (w / 2 - 4, y + 3), (0, h * 0.16, 6)), lin((0, y), (0, h * 0.16), "#ffffff", tone(paper, -0.03)))
+        k.stroke(poly((-w / 2 + 4, y + 4), (0, h * 0.14), (w / 2 - 4, y + 4), closed=False, r=4), INK, 5)
+        k.fill(ell(0, h * 0.09, h * 0.19), mix(seal, "#400010", 0.45))
+        k.fill(ell(0, h * 0.08, h * 0.135), rad((-h * 0.04, h * 0.03), h * 0.2, (0, "#ffd0cc"), (0.45, seal), (1, tone(seal, -0.12))))
+
+
+@trophy("feeds", fit=(0.98, (270, 490)), acts=True, plays=True)
 def feeds(t):
-    """The post is put up, the box drops on it and lets its door fall; three letters fly in, and the flag goes up."""
+    """The post is put up, the box drops on it and lets its door fall; three letters fly in, and the flag goes up.
+    Under the pointer there is a letter for you: it climbs out of the box, opens its flap, and a heart comes up out of it and
+    beats; then it shuts and slips back to the others."""
     down, opens, eats, flag_ = 32, 40, (72, 84, 96), 104
+    frees, there, unfolds, folds, goes, home = 9, 32, 34, 92, 99, 120
+    if t.plays:
+        gives = act(t, (0, 0), (5, 0.6), (frees, 0, "out"), (frees + 5, 1.3), (frees + 16, -0.6), (frees + 28, 0.2), (frees + 38, 0), (home - 4, 0, "out"), (home + 1, -1.7), (home + 12, 0.8), (home + 24, -0.3), (home + 36, 0), (END, 0))
     orange, wood, green = enamel("#ff8a1e"), enamel("#9a6236"), enamel("#4cae44")
     cx, FLOOR, BASE, R, LEG, LONG = 292, 486, 338, 90, 74, 150
     YC = BASE - LEG
@@ -42,7 +89,7 @@ def feeds(t):
         shadow_of(t, 488, 126, cx=cx)
     push = add(*[(lambda f, a=a: 1.0 * settle(f, a, 1, 18, 0.12) * smooth((f - a) / 3)) for a in eats]) if t.enters else (lambda f: 0.0)
     lean = (lambda f: 0.035 * push(f))
-    root = pose(t, "body", None, (cx, FLOOR), lean=lean if t.enters else None, step=beats(t, eats[0], eats[-1] + 40, 3))
+    root = pose(t, "body", None, (cx, FLOOR), lean=lean if t.enters else (lambda f: -0.022 * gives(f)) if t.plays else None, step=beats(t, eats[0], eats[-1] + 40, 3))
 
     # The post stands in grass; the blades behind it first.
     def blades(name, rows):
@@ -70,7 +117,7 @@ def feeds(t):
     size = come(t, (0, 0), (9, 0, "out"), (22, 0.92), (down, 1), (END, 1))
     tip_ = come(t, (0, -16), (9, -16), (down - 2, 4), (down + 7, -3), (down + 17, 1.5), (down + 27, 0), (END, 0))
     flat = come(t, (0, 0), (down - 6, -0.03), (down, 0, "out"), (down + 5, 0.06), (down + 14, -0.02), (down + 23, 0), (END, 0))
-    bx = pose(t, "box", root, (cx, BASE), d=lambda f: (0, high(f)), k=size, r=add(tip_, lambda f: -1.2 * push(f)), squash=flat, step=beats(t, 0, eats[-1] + 40, 2))
+    bx = pose(t, "box", root, (cx, BASE), d=lambda f: (0, high(f)), k=size, r=add(tip_, lambda f: -1.2 * push(f)) if not t.plays else (lambda f: -1.6 * gives(f)), squash=flat if not t.plays else (lambda f: 0.012 * gives(f)), step=beats(t, 0, eats[-1] + 40, 2))
 
     def skin(f, x, y, z=None):
         """A point of the box's side: x along it from the middle, y as on paper; above its shoulder it goes over the arch."""
@@ -110,6 +157,9 @@ def feeds(t):
         def beat(f, i=i):
             if t.enters:
                 return max(during(f, a + 2 + 5 * i, a + 13 + 5 * i, 4) for a in eats)
+            if t.plays:
+                # It sends with every beat of the heart.
+                return max(during(f, a + 6 * i, a + 13 + 6 * i, 5) for a in (50, 72))
             return 0.8 * during(f, 24 + 9 * i, 58 + 9 * i, 14) + 0.8 * during(f, 114 + 9 * i, 148 + 9 * i, 14)
         tint = B(lambda f, beat=beat: mix("#fff6e2", "#ffe036", beat(f)), beats(t, eats[0], eats[-1] + 28, 3, 6))
         if not r:
@@ -118,7 +168,8 @@ def feeds(t):
             l.paint(on(arc(sx - 4, sy + 4, r, r, 272, 358, 4)), (orange.dark, 100, 25), (tint, 100, 14))
 
     # The flag lies along the side and stands up when there is post.
-    lift = add(come(t, (0, -84), (down, -84, "out"), (down + 6, -76), (down + 16, -86), (down + 26, -84), (flag_, -84, "out"), (flag_ + 9, 10), (flag_ + 19, -8), (flag_ + 30, 4), (flag_ + 42, -1), (flag_ + 52, 0), (END, 0)), t.live(sway(1.6, 1, -0.12)))
+    lift = add(come(t, (0, -84), (down, -84, "out"), (down + 6, -76), (down + 16, -86), (down + 26, -84), (flag_, -84, "out"), (flag_ + 9, 10), (flag_ + 19, -8), (flag_ + 30, 4), (flag_ + 42, -1), (flag_ + 52, 0), (END, 0)), t.live(sway(1.6, 1, -0.12)),
+               act(t, (0, 0), (6, 4), (15, -9), (27, 6), (39, -2), (50, 0), (home - 2, 0, "out"), (home + 6, -13), (home + 18, 8), (home + 31, -4), (home + 45, 0), (END, 0)))
     red, pivot = enamel("#f2323f"), (cx + 84, 252)
     fl = t.layer("flag", bx)
     pl = s.plane(fl, R + 5)
@@ -158,14 +209,24 @@ def feeds(t):
         g = s.deep(pile, deep_, 0, -90)
         jolt = (lambda f, y=y: 5 * max(0.0, push(f)) if t.enters else 0.0)
         g = g.group(d=B(lambda f, z=z, y=y, jolt=jolt: (cx + z, y + jolt(f)), beats(t, eats[0], eats[-1] + 30, 3)), r=r, o=B(lambda f, born=born: 100 if f >= born else 0, 1) if t.enters and born else 100)
+        if t.plays and deep_ == -20:
+            # The nearest of them comes forward in the mouth; from there on it is a letter of its own.
+            come_ = act(t, (0, 0), (2, 0), (frees, 1), (home, 1, "out"), (home + 9, 0), (END, 0))
+
+            def nearer(f, r=r):
+                a, p, k = yaw(f) - 90, s.pitch(f), 20 * come_(f)
+                x, y = k * math.tan(math.radians(a)), k * sin(p) * cos(PITCH) / cos(p) / cos(a) - 6 * come_(f)
+                return x * cos(r) + y * sin(r), y * cos(r) - x * sin(r)         # it lies aslant itself
+            g = g.group(d=B(nearer, 1), r=B(lambda f, r=r: -r * come_(f) - 5 * math.sin(f * 0.7) * during(f, 0, frees, 4), 1), o=B(lambda f: 0 if frees <= f < home else 100, 1))
         envelope(g, 112, 74, col)
 
     # The door hangs on the lower edge of the mouth. Shut it is 0, lying flat 90.
-    hang = add(come(t, (0, 0), (opens, 0, "in"), (opens + 13, 138, "out"), (opens + 21, 108), (opens + 30, 127), (opens + 40, 119), (opens + 50, 122), (END, 122)), lambda f: 5 * push(f), t.live(sway(1.8, 1, -0.1)))
+    hang = add(come(t, (0, 0), (opens, 0, "in"), (opens + 13, 138, "out"), (opens + 21, 108), (opens + 30, 127), (opens + 40, 119), (opens + 50, 122), (END, 122)), lambda f: 5 * push(f), t.live(sway(1.8, 1, -0.1)),
+               act(t, (0, 0), (frees, -3, "out"), (frees + 7, 9), (frees + 18, -4), (frees + 30, 0), (goes + 6, 0), (home, -12, "out"), (home + 9, 9), (home + 20, -5), (home + 32, 2), (home + 44, 0), (END, 0)))
     leafy = arch(R - 8, BASE)
     swing_ = beats(t, opens, eats[-1] + 34, 2)
     if not t.enters:
-        swing_ = step
+        swing_ = step if not t.plays else beats(t, 0, 0, 4)
 
     def door(q, out=0.0):
         """A drawing on the door, `out` before its outer side."""
@@ -206,7 +267,25 @@ def feeds(t):
                     s=B(lambda f, t0=t0: (100 * smooth((f - t0) / 9),) * 2, keys_, t0, land))
         card = Upright(lambda f, t0=t0, i=i: lerp(40 - 20 * i, yaw(f) - 90, smooth((f - t0 - 6) / 22)), c=(0, 0), step=keys_)
         envelope(card.plane(g, 0).group(r=B(lambda f, r=r, t0=t0, i=i: lerp((-40, 30, -30)[i], r, smooth((f - t0) / 28)), keys_)), 112, 74, col)
-    if t.enters:
+    if t.plays:
+        free = act(t, (0, 0), (frees, 0), (there, 1), (goes, 1), (home, 0), (END, 0))
+        kiss = act(t, (0, 0), (frees, 0, "out"), (there + 3, 1.08), (there + 14, 0.97), (there + 24, 1), (goes - 4, 1.03), (home, 0), (END, 0))
+        slot = (lambda f: s.at(f, cx - LONG, 292, 6))
+
+        def place(f):
+            (x0, y0), q = slot(f), free(f)
+            return lerp(x0, 134, q) - 34 * math.sin(math.pi * q), lerp(y0, 274, q) - 16 * math.sin(math.pi * q) + 5 * math.sin((f - there) * 0.11) * during(f, there, goes, 12)
+        when = [*range(frees, home, 2), home]
+        lt = t.layer("letter", bx, pivot=(0, 0), ip=frees, op=home, d=B(place, when, frees, home), s=B(lambda f: (100 * (1 + 0.48 * kiss(f)),) * 2, when, frees, home))
+        # In the mouth it is seen as the mouth is, outside it turns to the eye.
+        card = Upright(lambda f: lerp(yaw(f) - 90, -7, free(f)), c=(0, 0), step=when)
+        flap = act(t, (0, 0), (unfolds - 4, 0, "in"), (unfolds + 7, 180), (folds, 180, "in"), (folds + 8, 0), (END, 0))
+        rises = act(t, (0, 0), (unfolds + 4, 0, "out"), (unfolds + 17, 1.16), (unfolds + 30, 0.94), (unfolds + 40, 1), (folds - 13, 1.06, "in"), (folds, 0), (END, 0))
+        beat = act(t, (0, 0.6), (unfolds + 3, 0.6, "out"), (unfolds + 12, 1.05), (48, 1.0), (55, 1.34), (62, 1.02), (70, 1.0), (77, 1.38), (86, 0.98), (folds, 0.6), (END, 0.6))
+        Letter(card.plane(lt, 0).group(r=B(lambda f: lerp(0, (-4 + 2.5 * math.sin((f - there) * 0.14)), free(f)), when)), 112, 74, flap, rises, beat)
+        burst(t, bx, (134, 158), 3, 56, hearts(15), power=104, up=0.9, spread_=150, dur=40, seed=5, stagger=5, fall=-0.1, turn=30)
+        spark(t, 150, 214, 134, 32, parent=bx, dur=40)
+    elif t.enters:
         spark(t, 428, 92, flag_ + 12, 38, parent=bx, dur=38)
     else:
         shine(l, body_, body_.bbox(), 20, 80, 0.55)
@@ -214,11 +293,13 @@ def feeds(t):
         spark(t, 150, 214, 130, 32, parent=bx, dur=40)
 
 
-@trophy("seeker", fit=(0.96, (262, 474)), acts=True)
+@trophy("seeker", fit=(0.96, (262, 474)), acts=True, plays=True)
 def seeker(t):
-    """The glass sweeps in from afar, its eye opens and searches; the hat comes sailing on to its head, and it finds."""
+    """The glass sweeps in from afar, its eye opens and searches; the hat comes sailing on to its head, and it finds.
+    Under the pointer it is a gentleman: it bows, lifts its hat and winks, and the hat drops back on its head."""
     c, R = (226, 258), 132
     wakes, throw, lands, found = 36, 60, 88, 99
+    lifts, winks, claps = 9, 47, 104         # the play: the hat goes up, one wink, the hat is on again
     yaw = add(come(t, (0, -66, "out"), (14, -38), (27, 26), (38, -7), (48, 0), (64, 9), (lands, 6), (lands + 12, 0), (END, 0)), t.live(sway(14)))
     step = grid(t, yaw, 48)
     s = Upright(yaw, c=(262, 268), step=step)
@@ -226,7 +307,10 @@ def seeker(t):
     y = add(come(t, (0, -136), (14, 52), (27, -8), (38, 3), (48, 0), (lands, 0, "out"), (lands + 5, 11), (lands + 15, -4), (lands + 26, 0), (END, 0)), t.live(sway(4, 1, 0.25)))
     root = pose(t, "body", None, (262, 268), d=lambda f: (x(f), y(f)), k=come(t, (0, 0), (14, 0.62), (27, 1.03), (38, 1), (END, 1)),
                 r=add(come(t, (0, 64), (14, -34), (27, 13), (38, -4), (48, 0), (lands, 0, "out"), (lands + 6, -4), (lands + 17, 1.5), (lands + 28, 0), (END, 0)), t.live(sway(1.6, 1, -0.1))),
-                squash=come(t, (0, 0), (lands, 0, "out"), (lands + 4, 0.045), (lands + 13, -0.02), (lands + 23, 0), (END, 0)), step=beats(t, 0, lands + 28, 2))
+                squash=come(t, (0, 0), (lands, 0, "out"), (lands + 4, 0.045), (lands + 13, -0.02), (lands + 23, 0), (END, 0)), step=beats(t, 0, lands + 28, 2)) if not t.plays else \
+        pose(t, "body", None, (262, 268), d=add_(lambda f: (x(f), y(f)), act(t, (0, 0), (30, -22), (80, -22), (claps, 0), (END, 0)), act(t, (0, 0), (7, -4), (30, 25), (44, 18), (winks + 14, 22), (82, 20), (claps, 6, "out"), (claps + 6, 20), (claps + 17, -5), (claps + 29, 2), (claps + 42, 0), (END, 0))),
+             k=act(t, (0, 1), (26, 0.88), (88, 0.88), (claps + 8, 1), (END, 1)), r=add(sway(1.6, 1, -0.1), act(t, (0, 0), (8, -3), (30, 15), (43, 11.5), (80, 13), (claps, -1, "out"), (claps + 7, -5), (claps + 19, 2.4), (claps + 32, -0.8), (claps + 45, 0), (END, 0))),
+             squash=act(t, (0, 0), (7, 0.02), (18, -0.015), (30, 0.02), (44, 0), (claps, 0, "out"), (claps + 4, 0.05), (claps + 13, -0.022), (claps + 24, 0), (END, 0)), step=2)
     halo(t, c, 190, "#8fd4ff", 0.5, lambda f: (0.75 if not t.enters else 0.75 * smooth((f - 6) / 24)) + 0.35 * during(f, found, found + 34, 9) * t.enters, root)
     if t.enters:
         burst(t, root, c, 5, found, stars(21, GOLD), power=236, up=0.92, spread_=250, lead=-70, dur=44, seed=11, stagger=0.5, fall=0.3)
@@ -253,10 +337,19 @@ def seeker(t):
     look = add(come(t, (0, 0), (wakes + 6, 0), (wakes + 13, -28), (wakes + 21, -28), (throw + 6, 33), (throw + 14, 33), (lands, 6), (found, 0), (END, 0)), t.live(sway(8)))
     lookv = add(come(t, (0, 0), (wakes + 6, 0), (wakes + 13, 6), (throw + 4, 0), (throw + 14, -12), (lands, -26), (found, 0), (END, 0)), t.live(sway(2.5, 2)))
     shut = blinks(52, 140)
+    if t.plays:
+        shut = blinks(claps + 1, 148)
+        look = add(sway(8), act(t, (0, 0), (8, 0), (20, 4), (winks, 0), (END, 0)))
+        lookv = add(sway(2.5, 2), act(t, (0, 0), (7, -20), (26, 8), (winks + 22, 6), (80, -14), (claps - 6, -24), (claps + 6, 0), (END, 0)))
     lids = come(t, (0, 0.0), (wakes, 0.0), (wakes + 8, 0.6), (wakes + 20, 0.48), (throw + 6, 0.95), (lands - 2, 0.9, "in"), (lands + 3, 0.04), (lands + 7, 0.1, "out"), (found + 5, 1.2), (found + 14, 0.98), (found + 22, 1.08), (found + 34, 0.86), (END, 0.86))
     big = come(t, (0, 1), (lands, 0.97), (found, 0.95, "out"), (found + 6, 1.2), (found + 15, 1.06), (found + 24, 1.12), (found + 38, 1), (END, 1))
     open_ = (lambda f: lids(f) * (1 - (0 if t.enters else shut(f))))
     lidstep = beats(t, wakes, found + 38, 2, sorted({*range(0, 50, 10), *range(50, 70, 2), *range(70, 138, 10), *range(138, 158, 2), *range(160, END, 10), END}))
+    if t.plays:
+        # The wink is a slow one, screwed up from below; then it is all smiles.
+        lids = act(t, (0, 0.86), (8, 1.06), (winks - 6, 0.95), (winks, 0.0), (winks + 17, 0.0), (winks + 24, 1.05), (winks + 34, 0.92), (claps - 4, 1.05), (claps + 14, 0.86), (END, 0.86))
+        big = act(t, (0, 1), (24, 1.05), (winks + 20, 1.05), (claps, 1.0), (END, 1))
+        lidstep = [0, 4, 8, 20, 34, winks - 6, winks - 4, winks - 2, winks, winks + 17, winks + 19, winks + 21, winks + 24, winks + 34, 92, *range(claps - 4, claps + 16, 2), 126, 140, *range(146, 162, 2), 168, END]
 
     def ball(f, x, y):
         z = -24 + math.sqrt(max(165 ** 2 - x * x - y * y, 0)) - 165
@@ -264,6 +357,10 @@ def seeker(t):
 
     def almond(f, up, low, wide=95):
         k = big(f)
+        if t.plays:
+            # Shut in a wink, the line bends up like a smile turned over.
+            q = smooth((0.4 - up) / 0.4) * during(f, winks - 6, winks + 23, 5)
+            up, low = up + 0.42 * q, low - 0.42 * q
         return Path([tuple(v for a, b in zip(p[::2], p[1::2]) for v in ball(f, a * k, b * k)) for p in (
             (-wide, 4, -wide + 10, 4 + 20 * low, -wide + 26, 4 - 60 * up), (wide, 4, wide - 26, 4 - 60 * up, wide - 10, 4 + 20 * low), (0, 4 + 56 * low, 48, 4 + 56 * low, -48, 4 + 56 * low))])
     low = (lambda f: 0.03 + 0.97 * open_(f))
@@ -300,7 +397,7 @@ def seeker(t):
     lens.stroke(arc(*c, R - 36, R - 36, 196, 250, 5), "#ffffff", 13, o=90)
     lens.stroke(arc(*c, R - 36, R - 36, 262, 272, 3), "#ffffff", 13, o=90)
     lens.stroke(arc(*c, R - 34, R - 34, 24, 66, 4), "#ffffff", 7, o=55)
-    shine(top, e, e.bbox(), *((found + 6, found + 40) if t.enters else (84, 126)), 0.6)
+    shine(top, e, e.bbox(), *((found + 6, found + 40) if t.enters else (84, 126) if not t.plays else (116, 156)), 0.6)
     r_ = ell(*c, R)
     for z, w in ((-13, 34), (-5, 41), (5, 41), (13, 34)):
         s.deep(top, z, 0).stroke(r_, GOLD.dark, w)
@@ -317,9 +414,15 @@ def seeker(t):
     way = beats(t, throw, lands + 34, 2)
     fx = come(t, (0, 214), (throw, 214, "out"), (throw + 11, 176, "go"), (lands, 14, "out"), (lands + 9, -4), (lands + 20, 0), (END, 0))
     fy = come(t, (0, 74), (throw, 74, "out"), (throw + 16, -44, "in"), (lands, 0, "out"), (lands + 4, 9), (lands + 13, -7), (lands + 22, 0), (END, 0))
+    if t.plays:
+        # Up, over to the side and held there; a wave of it; then back in an arc.
+        fx = act(t, (0, 0), (lifts, 0), (lifts + 20, 96), (lifts + 32, 86), (winks + 4, 92), (winks + 18, 84), (80, 90, "io"), (claps - 3, 0), (END, 0))
+        fy = act(t, (0, 0), (lifts - 2, 5, "io"), (lifts + 10, -66), (lifts + 22, -34), (lifts + 34, -44), (winks + 8, -38), (80, -46), (92, -54, "in"), (claps, 0, "out"), (claps + 4, 9), (claps + 13, -7), (claps + 22, 0), (END, 0))
+        way = [*range(0, 134, 2), 142, 152, 165, END]
     spin_ = add(yaw, come(t, (0, -390), (throw, -390), (lands, -22, "out"), (lands + 12, 5), (lands + 24, 0), (END, 0)), t.live(sway(3, 1, -0.12)))
     turns = sorted({*way, *step}) if t.enters else step
-    askew = add(come(t, (0, 22), (throw, 22), (lands - 8, 12, "in"), (lands, -2, "out"), (lands + 7, -21), (lands + 17, -9), (lands + 28, -13), (END, -13)), t.live(sway(1.8, 1, -0.16)))
+    askew = add(come(t, (0, 22), (throw, 22), (lands - 8, 12, "in"), (lands, -2, "out"), (lands + 7, -21), (lands + 17, -9), (lands + 28, -13), (END, -13)), t.live(sway(1.8, 1, -0.16)),
+                act(t, (0, 0), (lifts, -4), (lifts + 20, 44), (lifts + 32, 33), (winks + 6, 40), (winks + 18, 33), (80, 38), (claps, -3, "out"), (claps + 6, -10), (claps + 17, 5), (claps + 29, -2), (claps + 41, 0), (END, 0)))
     felt = enamel("#8a6238")
     hat = t.layer("hat", root, pivot=(hc, hy), ip=ip, d=B(lambda f: tuple(a - b for a, b in zip((s.at(f, hc, hy, 0)[0] + fx(f), s.at(f, hc, hy, 0)[1] + fy(f)), (hc, hy))), way), r=B(askew, way),
                   s=B(lambda f, k=come(t, (0, 0), (throw, 0, "out"), (throw + 12, 0.5), (lands, 1), (END, 1)), q=come(t, (0, 0), (lands, 0, "out"), (lands + 4, 0.08), (lands + 13, -0.03), (lands + 22, 0), (END, 0)): (100 * k(f) * (1 + q(f)), 100 * k(f) / (1 + q(f))), way))
@@ -333,6 +436,8 @@ def seeker(t):
     brim = spline((hc - 140, hy - 4), (hc - 100, hy - 16), (hc, hy - 6), (hc + 100, hy - 16), (hc + 140, hy - 4), (hc + 96, hy + 20), (hc, hy + 30), (hc - 96, hy + 20))
     az = (lambda f: 29 + spin_(f))
     flies = come(t, (0, 14), (throw, 14), (lands - 4, 16, "in"), (lands + 6, -20), (lands + 16, 9), (lands + 28, -3), (lands + 38, 0), (END, 0))
+    if t.plays:
+        flies = act(t, (0, 0), (lifts, 5), (lifts + 14, -26), (lifts + 28, 15), (lifts + 42, -7), (winks + 14, 5), (80, 0), (claps - 6, 17, "in"), (claps + 6, -22), (claps + 17, 11), (claps + 29, -4), (claps + 41, 0), (END, 0))
 
     def plume(near):
         """The feather and its jewel, on the band; round the back they are behind the crown."""
@@ -363,13 +468,18 @@ def seeker(t):
     if t.enters:
         spark(t, 128, 196, found + 24, 42, parent=root, dur=36)
     else:
-        spark(t, 130, 186, 18, 40, parent=root, dur=38)
+        if t.plays:
+            # Its bald head shines.
+            spark(t, 188, 128, 28, 42, parent=root, dur=40)
+        else:
+            spark(t, 130, 186, 18, 40, parent=root, dur=38)
         spark(t, 330, 336, 134, 38, parent=root, dur=38)
 
 
-@trophy("author", fit=(0.97, (190, 486)), acts=True)
+@trophy("author", fit=(0.97, (190, 486)), acts=True, plays=True)
 def author(t):
-    """A rolled-up scroll drops in and springs open, the pen puts a name under it, and the seal comes down."""
+    """A rolled-up scroll drops in and springs open, the pen puts a name under it, and the seal comes down.
+    Under the pointer the pen shows off: it is twirled like a drumstick, thrown up over the sheet and caught where it was."""
     paper = Mat(["#7a4a1c", "#a5702f", "#7a4a1c"], ["#fffaea", "#fdeabf", "#f0cf8f"], "#ffffff", "#c99a56")
     fall, up_, sign, stamp = 24, 38, (76, 106), 122
     X, TOP, FOOT, SIDE = 236, 76, 444, 140
@@ -394,6 +504,12 @@ def author(t):
     # The sheet stands behind its rolls and bellies out to the eye, which shows at its edges when it turns.
     live = beats(t, up_, stamp + 26, 3, swing(2))
     belly = add(come(t, (0, 0), (up_ + 4, 0), (up_ + 13, 34), (up_ + 23, -12), (up_ + 34, 7), (up_ + 46, 0), (stamp, 0, "out"), (stamp + 5, -8), (stamp + 14, 5), (stamp + 24, 0), (END, 0)), t.live(sway(2.2, 2)))
+    thrown, caught = 56, 108
+    if t.plays:
+        # The sheet gives way to the wind of the pen, and to the catch.
+        belly = add(belly, act(t, (0, 0), (14, 0), (28, -7), (42, 6), (thrown, -5), (thrown + 14, 9), (thrown + 34, -6), (caught, 0, "out"), (caught + 6, -13), (caught + 17, 8), (caught + 30, -4), (caught + 44, 0), (END, 0)))
+        squash = act(t, (0, 0), (caught, 0, "out"), (caught + 5, 0.03), (caught + 14, -0.012), (caught + 24, 0), (END, 0))
+        live = beats(t, 0, 0, 4)
 
     @cache
     def bow(f):
@@ -501,6 +617,25 @@ def author(t):
         x, y, z = tip(f)
         x, y = s.at(f, x, y, z)
         return x, y + float_(f)
+    if t.plays:
+        rests, calm_aim = pen_at, aim
+        HALF = 119                                  # from its tip to its middle: it turns about that
+        # Wound up, round and round in the fingers, down for the throw, once round in the air, and into its place.
+        twirl = act(t, (0, 0), (12, -26, "in"), (22, 70, "lin"), (44, 610, "out"), (thrown - 2, 706), (thrown, 712, "lin"), (caught - 6, 1056, "out"), (caught + 4, 1096), (caught + 15, 1072), (caught + 27, 1083), (caught + 40, 1080), (END, 1080))
+        gx = act(t, (0, 0), (12, 6), (30, -46), (thrown - 5, -58), (80, -150), (caught, 0), (END, 0))
+        gy = act(t, (0, 0), (12, 8), (30, -14), (thrown - 5, 36, "out"), (80, -48, "in"), (caught, 6, "out"), (caught + 7, 17), (caught + 19, -6), (caught + 32, 2), (caught + 44, 0), (END, 0))
+        big = act(t, (0, 1), (30, 0.98), (thrown - 5, 0.94), (80, 1.4), (caught, 1), (END, 1))
+        aim = add(calm_aim, twirl)
+
+        def pen_at(f):
+            x0, y0 = rests(f)
+            a, b = calm_aim(f), aim(f)
+            return x0 + HALF * sin(a) + gx(f) - HALF * big(f) * sin(b), y0 - HALF * cos(a) + gy(f) + HALF * big(f) * cos(b)
+        far_ = act(t, (0, 0), (30, 0.35), (thrown - 5, 0.2), (80, 1), (caught, 0), (END, 0))
+        x0, y0 = rests(0)
+        sh.tr.update(d=B(lambda f: (tip(f)[0] + 8 + 0.3 * tip(f)[2] + (pen_at(f)[0] - rests(f)[0]) / cos(yaw(f)) + 34 * far_(f), tip(f)[1] + 8 + 0.22 * tip(f)[2] + pen_at(f)[1] - rests(f)[1] + 46 * far_(f)), 2),
+                     r=B(aim, 2), s=B(lambda f: (100 * big(f),) * 2, 3), o=B(lambda f: 26 - 12 * far_(f), 4))
+        fast = 1.5
     pen = t.layer("pen", root, pivot=(0, 0), ip=ip, d=B(pen_at, fast), r=B(aim, fast), s=B(lambda f: (100 * big(f),) * 2, fast))
     navy = enamel("#2b4fd0")
     nib = spline((0, 0, 0), (14, -30), (17, -58, 0), (-17, -58, 0), (-14, -30))
@@ -536,6 +671,8 @@ def author(t):
     grow = come(t, (0, 0), (b0, 0, "out"), (b0 + 10, 1.05), (stamp - 5, 1.34, "in"), (stamp, 0.93, "out"), (stamp + 6, 1.06), (stamp + 14, 0.98), (stamp + 22, 1), (END, 1))
     drop = come(t, (0, 1), (b0, 1), (stamp, 0), (END, 0))
     apart, hang = come(t, (0, 0), (b0 + 8, 0), (stamp - 5, -26, "in"), (stamp, -22, "out"), (stamp + 7, 17), (stamp + 16, -6), (stamp + 26, 2), (stamp + 36, 0), (END, 0)), t.live(sway(4, 1, -0.16))
+    if t.plays:
+        hang = add(hang, act(t, (0, 0), (16, 0), (30, 9), (46, -8), (62, 6), (78, -5), (caught, 0, "out"), (caught + 8, 13), (caught + 21, -9), (caught + 34, 5), (caught + 47, -2), (caught + 60, 0), (END, 0)))
     down = beats(t, b0, stamp + 24, 1)
     lay = t.layer("seal", root, ip=b0 if t.enters else 0)
     q = s.plane(lay, 36).group(pivot=(sx, sy), d=B(lambda f: (96 * drop(f), -310 * drop(f)), down), s=B(lambda f: (100 * grow(f),) * 2, down), r=B(come(t, (0, -40), (b0, -40), (stamp - 4, 6), (stamp, -8), (END, -8)), down))
@@ -553,14 +690,18 @@ def author(t):
     if t.enters:
         spark(t, 366, 372, stamp + 4, 40, parent=root, dur=38)
     else:
-        shine(pen, barrel, barrel.bbox(), 20, 66, 0.7)
-        spark(t, 104, 142, 70, 34, parent=root, dur=40)
-        spark(t, 352, 376, 128, 32, parent=root, dur=40)
+        shine(pen, barrel, barrel.bbox(), *((20, 66) if not t.plays else (120, 164)), 0.7)
+        if not t.plays:
+            spark(t, 104, 142, 70, 34, parent=root, dur=40)
+            spark(t, 352, 376, 128, 32, parent=root, dur=40)
+        else:
+            spark(t, *pen_at(caught), caught - 1, 42, parent=root, dur=34)
 
 
-@trophy("timetable", fit=(0.97, (256, 486)), acts=True)
+@trophy("timetable", fit=(0.97, (256, 486)), acts=True, plays=True)
 def timetable(t):
-    """A bare dial rolls in like a wheel, puts out its legs and its bells, the hands race to the hour, and it rings."""
+    """A bare dial rolls in like a wheel, puts out its legs and its bells, the hands race to the hour, and it rings.
+    Under the pointer it is late: it runs on the spot as fast as its legs go, its hands whirling, and brakes."""
     c, R, F = (256, 288), 140, 40.0
     stand, bells, hour = 38, (54, 60), 90
     yaw = add(come(t, (0, 58, "out"), (stand - 4, -10), (stand + 14, 5), (stand + 32, 0), (END, 0)), t.live(sway(16)))
@@ -572,15 +713,41 @@ def timetable(t):
     rolls = come(t, (0, -600, "lin"), (20, -150, "out"), (stand - 6, 9), (stand + 4, -3), (stand + 14, 0), (END, 0))
     down = stand + 17
     ringing = (lambda f: during(f, hour, hour + 34, 7) if t.enters else 0.0)
+    starts, brakes = 16, 100
+    if t.plays:
+        runs_ = (lambda f: smooth((f - starts) / 9) * (1 - smooth((f - brakes) / 5)))
+        ringing = (lambda f: 0.42 * runs_(f))
+        stride = (lambda f: TAU * (f - starts) / 21)
+        yaw = add(yaw, act(t, (0, 0), (13, -10), (32, 16), (brakes - 4, 18), (brakes + 14, 8), (brakes + 40, 0), (END, 0)))
+        x = act(t, (0, 0), (starts, -15, "io"), (starts + 20, 2), (brakes, 8, "out"), (brakes + 11, 22), (brakes + 32, 0), (END, 0))
+        slants = act(t, (0, 0), (starts - 3, -5), (starts + 11, 9), (brakes - 2, 10, "out"), (brakes + 9, -11), (brakes + 25, 4), (brakes + 40, -1.4), (brakes + 54, 0), (END, 0))
+
+        def leg(f, s):
+            """How a leg is turned, and how much it is drawn up: under the body and to and fro."""
+            a = stride(f) + (math.pi if s > 0 else 0)
+            brace = act(t, (0, 0), (brakes, 0, "out"), (brakes + 9, 15), (brakes + 24, -4), (brakes + 38, 0), (END, 0))(f)
+            return runs_(f) * (s * 29 + 40 * math.sin(a)) - s * brace, -24 * runs_(f) * max(0.0, math.cos(a))
+        bends = act(t, (0, 0), (starts - 3, 0.06), (starts + 8, -0.02), (starts + 16, 0), (brakes, 0, "out"), (brakes + 8, 0.06), (brakes + 20, -0.03), (brakes + 32, 0.012), (brakes + 44, 0), (END, 0))
+
+        def y(f):
+            """It stands on the leg that reaches lowest."""
+            low = max(103 * cos(29 - s * leg(f, s)[0]) + leg(f, s)[1] for s in (-1, 1))
+            return -(8 + 0.55 * (low - 98)) * runs_(f)
     buzz = (lambda f: math.sin(f * 0.66) * ringing(f))
     flat = add(come(t, (0, 0), (stand - 2, 0.02), (stand + 6, -0.05), (down - 1, -0.02, "out"), (down + 4, 0.075), (down + 14, -0.03), (down + 24, 0.012), (down + 34, 0), (hour - 9, 0), (hour - 1, 0.035, "out"), (hour + 6, -0.02), (hour + 16, 0), (END, 0)))
     step = grid(t, yaw, stand + 34)
+    if t.plays:
+        flat = bends
+        for i in range(4):
+            dust(t, None, 196, 478, starts + 10 + 21 * i, 0.72, side=-1, dur=24)
+        dust(t, None, 350, 478, brakes + 3, 0.95, side=1, dur=28)
     shadow_of(t, 484, 146, height=lambda f: 1.2 * min(y(f), 0) - 170 * (1 - size(f)) - 40 * (1 - legs(f)) if t.enters else 0)
     if t.enters:
         dust(t, None, 256, 478, down, 0.8, dur=26)
         for s in (-1, 1):
             burst(t, None, (256 + s * 150, 112), 3, hour + 3, stars(22, GOLD), power=84, up=0.9, spread_=110, lead=-90 + s * 70, dur=46, seed=23 + s, stagger=6, fall=0.35)
-    root = pose(t, "body", None, (256, 478), d=lambda f: (x(f), y(f) - 8 * abs(math.sin(f * 0.33)) * ringing(f)), k=size, squash=flat, r=lambda f: 2.2 * math.sin(f * 0.33) * ringing(f), step=beats(t, 0, hour + 40, 2))
+    root = pose(t, "body", None, (256, 478), d=lambda f: (x(f), y(f) - 8 * abs(math.sin(f * 0.33)) * ringing(f)), k=size, squash=flat, r=lambda f: 2.2 * math.sin(f * 0.33) * ringing(f), step=beats(t, 0, hour + 40, 2)) if not t.plays else \
+        pose(t, "body", None, (256, 478), d=lambda f: (x(f), y(f)), squash=flat, r=slants, step=2)
     s_ = Upright(yaw, c=c, front=F, step=step)
     red = enamel("#f0323e")
 
@@ -589,7 +756,8 @@ def timetable(t):
     for s in (-1, 1):
         # Out of the case along their own line, and a little apart when it bends its knees.
         a, b = (256 + s * 66, 372), (256 + s * 116, 462)
-        g = pl.group(pivot=a, d=B(lambda f, s=s: (-s * 46 * (1 - legs(f)), -83 * (1 - legs(f))), beats(t, stand - 1, down, 2)), r=B(lambda f, s=s: -s * 60 * max(0.0, flat(f)), beats(t, stand, hour + 16, 3)))
+        g = pl.group(pivot=a, d=B(lambda f, s=s: (-s * 46 * (1 - legs(f)), -83 * (1 - legs(f))), beats(t, stand - 1, down, 2)), r=B(lambda f, s=s: -s * 60 * max(0.0, flat(f)), beats(t, stand, hour + 16, 3))) if not t.plays else \
+            pl.group(pivot=a, d=B(lambda f, s=s: (0, leg(f, s)[1]), 2), r=B(lambda f, s=s: leg(f, s)[0] - s * 60 * max(0.0, flat(f)), 2))
         p = poly(a, b, closed=False)
         g.stroke(p, SILVER.dark, 38)
         g.stroke(p, lin((a[0] - 14, a[1] + 8), (a[0] + 14, a[1] - 8), *SILVER.fill[:6]), 23)
@@ -606,7 +774,7 @@ def timetable(t):
     lid = s_.deep(tube, 0)
     peep = [come(t, (0, 0.0), (b, 0.0, "out"), (b + 7, 1.16), (b + 14, 0.93), (b + 21, 1), (END, 1)) for b in (*bells, bells[1] + 6)]
     knock = add(lambda f: 27 * buzz(f), t.live(sway(2.2, 1, -0.15)))
-    h = lid.group(pivot=(256, 162), r=B(knock, beats(t, hour - 2, hour + 36, 1)), s=B(lambda f: (100 * peep[2](f),) * 2, beats(t, bells[1] + 6, bells[1] + 28, 2)))
+    h = lid.group(pivot=(256, 162), r=B(knock, beats(t, hour - 2, hour + 36, 1) if not t.plays else 2), s=B(lambda f: (100 * peep[2](f),) * 2, beats(t, bells[1] + 6, bells[1] + 28, 2)))
     h.stroke(poly((256, 160), (256, 88), closed=False), SILVER.dark, 20)
     h.stroke(poly((256, 160), (256, 88), closed=False), lin((252, 0), (260, 0), "#f4f8ff", "#a9b8d2"), 8)
     knob = rrect(233, 54, 46, 38, 13)
@@ -645,6 +813,8 @@ def timetable(t):
     deep.fill(ell(*c, 104), rad((236, 254), 150, (0, "#ffffff"), (0.65, "#f3f6fb"), (1, "#c9d5e6")))
     deep = deep.group(pivot=c, r=B(rolls, wheel))
     race = come(t, (0, -1130), (stand + 4, -1130, "in"), (stand + 22, -860, "lin"), (hour - 12, -190, "out"), (hour, 5), (hour + 7, -2), (hour + 14, 0), (END, 0))
+    if t.plays:
+        race = act(t, (0, 0), (starts - 2, -34, "in"), (starts + 20, 170, "lin"), (brakes - 6, 960, "out"), (brakes + 11, 1098), (brakes + 22, 1070), (brakes + 34, 1084), (brakes + 46, 1080), (END, 1080))
     # The schedule itself: full speed, half speed, the quiet hours. Each lights up as the hand runs over it.
     for i, (a0, a1, col) in enumerate(((-90, 30, "#34c77b"), (34, 146, "#ffb52e"), (150, 266, "#3b82f6"))):
         zone = arc(*c, 86, 86, a0 + 6, a1 - 6, 6)
@@ -653,6 +823,8 @@ def timetable(t):
         mid = (a0 + a1) / 2
 
         def lit_(f, mid=mid, i=i):
+            if t.plays:
+                return 100 * smooth((cos(race(f) + 52 - 90 - mid) - 0.35) / 0.4) * during(f, starts, brakes + 16, 9)
             if not t.enters:
                 # In the calm one hour after another breathes in light.
                 return 62 * during(f, 12 + 56 * i, 62 + 56 * i, 22)
@@ -663,7 +835,7 @@ def timetable(t):
         r0, r1 = (62, 70) if i % 3 else (55, 70)
         deep.stroke(poly((c[0] + r0 * math.cos(a), c[1] + r0 * math.sin(a)), (c[0] + r1 * math.cos(a), c[1] + r1 * math.sin(a)), closed=False), "#34405c", 5 if i % 3 else 8)
     # The hands stand over the dial, one over the other.
-    runs = beats(t, stand + 2, hour + 14, 2)
+    runs = beats(t, stand + 2, hour + 14, 2) if not t.plays else 2
     for z, long, tail, w, home, k in ((F - 5, 42, 10, 15, -52, 1 / 3), (F - 1, 70, 14, 11, 52, 1)):
         g = s_.deep(fr, z).group(pivot=c, r=B(rolls, wheel)).group(pivot=c, r=B(lambda f, home=home, k=k: home + k * race(f) + 3 * buzz(f + 2), runs))
         g.stroke(poly((c[0], c[1] + tail), (c[0], c[1] - long), closed=False), "#27314a", w)
@@ -678,8 +850,13 @@ def timetable(t):
     if t.enters:
         spark(t, 330, 108, bells[1] + 10, 36, parent=root, dur=30)
     else:
-        shine(fr, face, face.bbox(), 26, 84, 0.6)
-        spark(t, 128, 100, 74, 36, parent=root, dur=40)
+        if t.plays:
+            # In a sweat: three drops fly off behind it.
+            for i, a in enumerate((34, 55, 76)):
+                burst(t, root, (140, 226), 1, a, drops(17), power=88 + 10 * i, up=1.0, lead=-158 + 12 * i, spread_=10, dur=28, fall=0.7, seed=3 + i, turn=0)
+        else:
+            shine(fr, face, face.bbox(), 26, 84, 0.6)
+            spark(t, 128, 100, 74, 36, parent=root, dur=40)
         spark(t, 366, 372, 130, 32, parent=root, dur=40)
 
 
@@ -695,9 +872,11 @@ class Hung(View):
         return super().turn(x * a + z * b, y, -x * b + z * a + self.z)
 
 
-@trophy("order", fit=(0.95, (256, 250)), acts=True)
+@trophy("order", fit=(0.95, (256, 250)), acts=True, plays=True)
 def order(t):
-    """Three labels on one ring: they swing in as one stack, open like a fan, and the last one gets its tick."""
+    """Three labels on one ring: they swing in as one stack, open like a fan, and the last one gets its tick.
+    Under the pointer they are a Newton's cradle: the blue one swings against the gold one, the red one flies off on the other
+    side and comes back, to and fro, until they hang in a fan again."""
     HOOK = (256, 100)
     fan_, tick = 36, 66
     # From the back: the red one to the right, the blue one to the left, the gold one before them.
@@ -707,6 +886,17 @@ def order(t):
     size = come(t, (0, 0.0, "out"), (16, 1.06), (28, 0.985), (40, 1), (END, 1))
     hang = add(come(t, (0, 26), (12, 20, "io"), (32, -13), (56, 4), (78, -3), (100, 1.4), (120, 0), (END, 0)), t.live(sway(2.2, 1, 0.12)))
     drop_ = come(t, (0, -26), (16, 9), (30, -4), (44, 0), (END, 0))
+    # When a label strikes the gold one; how far each has swung from its place then.
+    knocks = ((26, 1.0, 1), (54, 1.0, -1), (80, 0.8, 1), (103, 0.6, -1))
+    swings = {"star": act(t, (0, 0), (13, 9.5, "in"), (26, -21), (54, -21, "out"), (67, 11.5, "in"), (80, -21), (103, -21, "out"), (117, 5), (131, -3), (144, 1), (156, 0), (END, 0)),
+              "heart": act(t, (0, 0), (9, -4), (20, 19, "in"), (24, 21), (26, 21, "out"), (40, -16, "in"), (54, 21), (80, 21, "out"), (92, -8, "in"), (103, 20, "out"), (119, -1.5), (133, 3), (146, -1), (158, 0), (END, 0)),
+              "check": (lambda f: sum(3.6 * k * way * ring(f, a, 1, 17, 0.11) for a, k, way in knocks) * (1 - smooth((f - 150) / 24)))}
+    if t.plays:
+        # The ring gives a little to each side after the label that is out.
+        hang = add(hang, act(t, (0, 0), (12, 1.2), (26, -1), (40, -3.4), (54, 1), (67, 3), (80, -0.5), (92, -2), (106, 0.8), (122, -0.8), (138, 0), (END, 0)))
+        drop_ = act(t, (0, 0), (10, 5), (26, 0), (40, 6), (54, 0), (67, 5), (80, 0), (92, 3), (103, 0), (END, 0))
+        # A little further from the eye, so that they have room to swing.
+        size = act(t, (0, 1), (9, 0.93), (15, 0.915), (92, 0.915), (130, 1), (END, 1))
     root = pose(t, "root", None, (256, 62), d=lambda f: (0, drop_(f)), r=hang, k=size)
     if t.enters:
         burst(t, root, (256, 262), 12, tick + 8, stars(16, GOLD), power=235, up=0.8, spread_=350, dur=42, seed=6, stagger=0.2, fall=0.2)
@@ -725,7 +915,7 @@ def order(t):
 
         def view(f):
             return Hung(twist(f), fan(f), z, yaw(f), 5, HOOK)
-        g = t.layer(sign, root)
+        g = t.layer(sign, root) if not t.plays else t.layer(sign, root, pivot=HOOK, r=B(swings[sign], 2))
         own = late(keys, t0 - 2) if t.enters and side else keys       # until then it is behind the gold one
         lay = slab3(g, p, thick, view, Mat(mat.line, mat.fill, mat.hi, mat.lo, side=[mix(mat.lo, mat.dark, k) for k in (0.0, 0.35, 0.6)]), step=keys, n=3 if t.enters else 4, w=14)
 
@@ -742,7 +932,7 @@ def order(t):
             a = tick + 8 + (0 if sign == "check" else 6)
             shine(g, face, face.bbox(), a + 8, a + 46, 0.55)
         elif sign == "check":
-            shine(g, face, face.bbox(), 78, 122, 0.5)
+            shine(g, face, face.bbox(), *((78, 122) if not t.plays else (122, 164)), 0.5)
         # The eyelet: a gold ring that stands on the face, dark inside.
         top = thick / 2
         g.stroke(lay(ell(0, 104, 20), top + 1)[0], mat.dark, 15)
@@ -806,5 +996,13 @@ def order(t):
     if t.enters:
         spark(t, 330, 148, tick + 26, 40, parent=root, dur=40)
     else:
-        spark(t, 232, 36, 16, 36, parent=root, dur=40)
+        if t.plays:
+            for a, k, way in knocks[:3]:
+                # Where the edges meet.
+                x, y = 256 + way * -78, 316
+                l = t.layer("knock", root, pivot=(0, 0), ip=a - 1, op=a + 14, d=(x, y), r=K((a - 1, -15, "out"), (a + 14, 25)), s=K((a - 1, (10, 10), "out"), (a + 3, (100 * k, 100 * k)), (a + 14, (0, 0))))
+                glow(l, (0, 0), 56, "#ffe08a", 0.75)
+                l.fill([spark_path(46, 0.18), spark_path(28, 0.22).rot(45, (0, 0))], "#fffbe6")
+        else:
+            spark(t, 232, 36, 16, 36, parent=root, dur=40)
         spark(t, 324, 176, 126, 40, parent=root, dur=40)
