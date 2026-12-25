@@ -62,11 +62,13 @@ def toss(t, parent, items, t0, draw, floor=430, stagger=0.7):
         draw(l, i)
 
 
-@trophy("first_download", fit=(0.97, (256, 486)), acts=True)
+@trophy("first_download", fit=(0.97, (256, 486)), acts=True, plays=True)
 def first_download(t):
-    """A closed box lands, its flaps fall open one after another, and the arrow drops in, dips and stays hovering over it."""
+    """A closed box lands, its flaps fall open one after another, and the arrow drops in, dips and stays hovering over it.
+    Under the pointer the box swallows the arrow, shuts its flaps, chews three times and throws it out again."""
     A, H = 116, 140                         # half its side, its height
     down = 34
+    gulp, chews, spit = 26, (46, 59, 72), 92
     yaw = add(come(t, (0, 26, "out"), (down, -45), (56, -34), (76, -39), (94, -38), (END, -38)), t.live(sway(10)))
     pitch = come(t, (0, 44), (14, 40), (down, 20), (50, 24), (66, 22), (END, 22))
     up = come(t, (0, 6, "out"), (18, -34, "in"), (down, 0), (END, 0))
@@ -74,8 +76,21 @@ def first_download(t):
     land = come(t, (0, 0), (down - 6, -0.04), (down, -0.05, "out"), (down + 5, 0.08), (down + 17, -0.03), (down + 30, 0.012), (down + 44, 0), (END, 0))
     keys = Glide([*range(0, 64, 4), 64, 72, 82, 94, 110, 128, 146, 163], yaw, 40) if t.enters else swing()
     flips = sorted({*range(38, 92, 3), 92, 100, 112, *keys}) if t.enters else keys
-    shadow_of(t, 466, 168, height=lambda f: up(f) - 150 * (1 - size(f)))
-    root = pose(t, "box", None, (CX, 470), d=lambda f: (0, up(f)), k=size, squash=land)
+    if t.plays:
+        flips = sorted({0, 6, *range(12, 136, 3), *range(136, END, 9), END})
+
+        def munch(f, amp):
+            """Three bites, each down and up again."""
+            return sum(amp * math.sin(math.pi * clamp((f - a + 1) / 11)) for a in chews)
+        land = act(t, (0, 0), (8, -0.025), (gulp - 3, -0.02, "out"), (gulp + 5, 0.07), (gulp + 14, -0.02), (chews[0] - 1, 0), (spit - 14, 0), (spit - 3, 0.12), (spit, 0.10, "out"), (spit + 5, -0.06), (spit + 13, 0.055), (spit + 24, -0.02), (spit + 36, 0), (END, 0))
+        land = add(land, lambda f: munch(f, 0.085) - 0.06 * sum(math.sin(math.pi * clamp((f - a - 9) / 7)) for a in chews))
+        up = act(t, (0, 0), (spit + 1, 0, "out"), (spit + 9, -15, "in"), (spit + 17, 0), (END, 0))
+        sways = act(t, (0, 0), (chews[0] - 4, 0), (chews[0] + 5, -3), (chews[1] + 5, 3), (chews[2] + 5, -3), (spit - 6, 0), (END, 0))
+        shadow_of(t, 466, 168, height=up)
+        root = pose(t, "box", None, (CX, 470), d=lambda f: (0, up(f)), r=sways, squash=land)
+    else:
+        shadow_of(t, 466, 168, height=lambda f: up(f) - 150 * (1 - size(f)))
+        root = pose(t, "box", None, (CX, 470), d=lambda f: (0, up(f)), k=size, squash=land)
 
     def view(f):
         return View(yaw(f), pitch(f), c=(CX, 412))
@@ -97,6 +112,8 @@ def first_download(t):
     back.paint(hole, (CARD.dark, 100, 15), lin((CX, 220), (CX, 350), "#1c1056", "#41328e", "#3a86d0"))
     back.fill(Morph(lambda f: inner(f, "right"), keys), lin((CX, 220), (CX, 350), "#120940", "#2c1f73", "#2a6dbb"))
     glad = add(come(t, (0, 0.0), (84, 0.0, "out"), (96, 1.5), (124, 1), (END, 1)), t.live(sway(0.16, 2)))
+    if t.plays:
+        glad = add(glad, act(t, (0, 0), (gulp, 0), (gulp + 14, 0.9), (spit, 0.9), (spit + 26, 0), (END, 0)))
     glow(back, (CX, 296), 150, "#6fe0ff", 0.8, opacity=B(lambda f: 52 * glad(f), 4 if t.enters else swing(2)))
 
     # ---- four flaps on the four edges of the rim: 0 lies shut, 90 stands up, 180 lies open
@@ -107,6 +124,13 @@ def first_download(t):
     def turn(name):
         a, t0 = rest[name]
         breath = t.live(sway(2.6, 1, {"left": 0.1, "back": 0.3, "front": 0.0, "right": 0.22}[name]))
+        if t.plays:
+            # Shut one after another over the arrow; the two upper ones clap as it chews; then all fly open at once.
+            i = ("back", "left", "right", "front").index(name)
+            shut_, lips = gulp - 7 + 3 * i, {"front": 50, "right": 40, "left": 14, "back": 14}[name]
+            falls = act(t, (0, a), (8, a + (7 if i > 1 else -7)), (shut_, a - 6, "in"), (shut_ + 12, 2, "out"), (shut_ + 16, 12, "in"), (shut_ + 20, 2), (spit, 2, "out"), (spit + 9, a + 24), (spit + 20, a - 13), (spit + 32, a + 6), (spit + 44, a - 2), (spit + 54, a), (END, a))
+            still = (lambda f: 1 - during(f, shut_, spit + 20, 10))
+            return lambda f: falls(f) + breath(f) * still(f) + lips * sum(math.sin(math.pi * clamp((f - c - 8) / 9)) for c in chews)
         return add(come(t, (0, 2), (t0, 2, "io"), (t0 + 15, a + 13), (t0 + 26, a - 7), (t0 + 38, a + 3), (t0 + 52, a), (END, a)), breath)
 
     def flap(g, name):
@@ -148,8 +172,16 @@ def first_download(t):
     thin = come(t, (0, 0), (dive + 10, 0.03), (dive + 20, -0.08), (dive + 28, 0.07), (dive + 42, -0.04), (dive + 58, 0), (END, 0))
     whirl = add(come(t, (0, -430), (dive - 6, -430, "out"), (dive + 74, 0), (END, 0)), t.live(sway(27, 1, 0.12)))
     glass = Mat(["#07619f", "#0b86c9", "#07619f"], ["#dcffff", "#55edff", "#009fe6"], "#ffffff", "#0a57a8", side=["#0a6db4", "#0fa3dc", "#0a5fa6"])
-    arrow = t.layer("arrow", root, pivot=(CX, 132), d=B(lambda f: (0, high(f)), 3 if t.enters else swing()), s=B(lambda f: (100 * near(f) * (1 + thin(f)), 100 * near(f) / (1 + thin(f))), 3))
+    if t.plays:
+        high = add(sway(7, 1, 0.25), act(t, (0, 0), (gulp - 14, -15, "in"), (gulp + 2, 210), (gulp + 6, 214), (spit - 2, 214), (spit - 1, 190, "out"), (spit + 13, -3, "io"), (spit + 27, 9), (spit + 40, -4), (spit + 52, 0), (END, 0)))
+        near = act(t, (0, 1), (gulp - 10, 1, "in"), (gulp + 3, 0.72), (spit - 1, 0.72, "out"), (spit + 12, 0.95), (spit + 28, 1), (END, 1))
+        thin = act(t, (0, 0), (gulp - 14, 0.05), (gulp - 5, -0.05), (gulp + 2, -0.10), (spit, -0.16, "out"), (spit + 13, 0.03), (spit + 27, -0.02), (spit + 38, 0), (END, 0))
+        whirl = add(whirl, act(t, (0, 0), (spit - 2, 0, "go"), (spit + 40, 366), (spit + 54, 360), (END, 360)))
+    arrow = t.layer("arrow", root, pivot=(CX, 132), d=B(lambda f: (0, high(f)), 3 if t.enters else 2 if t.plays else swing()), s=B(lambda f: (100 * near(f) * (1 + thin(f)), 100 * near(f) / (1 + thin(f))), 3))
     a_keys = late(Glide([*range(56, 100, 4), *range(100, 140, 8), 140, 152, 166], whirl, 90), 56, 100, 4) if t.enters else swing()
+    if t.plays:
+        arrow.tr["o"] = B(lambda f: 0 if gulp + 11 <= f < spit - 1 else 100, 1)
+        a_keys = [0, 15, 30, spit - 2, *range(spit - 2, spit + 24, 3), *range(spit + 24, spit + 56, 5), 162, END]
     seen = (lambda f: View(whirl(f), 10, c=(CX, 132)))
     a = arrow_down(0, 0, 1.0)
     lay = slab3(arrow, a, 36, seen, glass, step=a_keys, n=5)
@@ -196,8 +228,11 @@ def first_download(t):
         t.layers += [front, lids]
         spark(t, 226, 76, 128, 38, parent=root, dur=40)
     else:
-        spark(t, 226, 76, 24, 38, parent=root, dur=40)
-        spark(t, 412, 268, 108, 32, parent=root, dur=40)
+        if not t.plays:
+            spark(t, 226, 76, 24, 38, parent=root, dur=40)
+            spark(t, 412, 268, 108, 32, parent=root, dur=40)
+        else:
+            spark(t, 226, 76, 132, 38, parent=root, dur=40)
 
 
 def _rail(a, b):
@@ -219,6 +254,7 @@ class Horseshoe:
 
     def __init__(self, yaw, pitch, step, r=106, w=80, leg=96, deep=72, foot=468, side=1):
         self.yaw, self.pitch, self.step, self.r, self.w, self.leg, self.deep, self.foot, self.side = yaw, pitch, step, r, w, leg, deep, foot, side
+        self.slow = step                # for what only turns with it
         self.top = -leg - 50            # the upper side of the poles
 
     # -- where things are
@@ -331,7 +367,7 @@ class Horseshoe:
         a, d, k = self.w / 2 + over, self.deep / 2 + over, thick / 20
         X, O = self.side * a, -self.side * a
         pts = ((O, d - 6), (O, -d), (X, -d), (X, -d + 6)) if behind else ((O, d), (X, d), (X, -d))
-        p = Morph(lambda f: Path([(*q,) * 3 for q in (View(self.yaw(f), self.pitch(f), c=(0, 0)).at(x, 0, z) for x, z in pts)], False), self.step)
+        p = Morph(lambda f: Path([(*q,) * 3 for q in (View(self.yaw(f), self.pitch(f), c=(0, 0)).at(x, 0, z) for x, z in pts)], False), self.slow)
         dark, low, mid, high_, white = wire if not behind else [mix(c, wire[0], 0.45) for c in wire]
         g.stroke(p, dark, thick + 9)
         g.stroke(p, low, thick)
@@ -354,6 +390,40 @@ class Horseshoe:
         g.paint(self.on(p.inset(9), z + 10), (mat.line[1], 100, 5), lin((CX, y0), (CX, y1), tone(colour, -0.08), colour, tone(colour, 0.08)))
         ls = self.on(text(label, FONT, size, 0, y, -1), z + 12)
         g.paint(ls, (mix(mat.dark, "#000000", 0.16), 100, 9), lin((x0 + 14, y0 + 8), (x1 - 14, y1 - 8), *[mix(c, mat.hi, 0.42) for c in mat.fill]), (mat.hi, 75, 2.2))
+
+
+class Bent(View):
+    """A magnet whose arms can bend: from the round part up each arm goes over into an arc, `a` degrees at its end, inwards."""
+
+    def __init__(self, m, a, *args, **kw):
+        super().__init__(*args, **kw)
+        self.arm, self.leg, self.a = m.r, m.leg, math.radians(a)
+
+    def at(self, x, y, z=0.0):
+        if y < 0 and abs(self.a) > 1e-4:
+            s, side = -y, 1 if x > 0 else -1
+            a, u = self.a * min(s / self.leg, 1), abs(x) - self.arm
+            more = max(s - self.leg, 0)
+            in_ = self.leg / self.a * (1 - math.cos(a)) + more * math.sin(a)
+            up = self.leg / self.a * math.sin(a) + more * math.cos(a)
+            x, y = side * (self.arm - in_ + u * math.cos(a)), -up - u * math.sin(a)
+        return super().at(x, y, z)
+
+
+class Clapping(Horseshoe):
+    """The magnet with arms that bend by `bend(f)` degrees."""
+
+    def __init__(self, bend, *args, **kw):
+        super().__init__(*args, **kw)
+        self.bend = bend
+
+    def view(self, f, c=None):
+        v = super().view(f, c)
+        return v if c is not None else Bent(self, self.bend(f), self.yaw(f), self.pitch(f), c=v.c)
+
+    def still(self, f, *p):
+        """A point beside the magnet, that does not go with its arms."""
+        return super().view(f).at(*p)
 
 
 def brick(g, view, b, mat, step=9, side=1, w=15, gloss_=0.0, edge=3.0, front=None):
@@ -402,18 +472,20 @@ def rocking(t, m, tilt, squash, fly=None):
     """The null a magnet stands on: it rolls on its round bend, and gives a little under a blow.
     `fly`: a null that it hangs on while it is in the air."""
     R, foot = m.r + m.w / 2, m.foot + m.deep / 2 * sin(PITCH_M)
-    under = pose(t, "foot", fly, (CX, foot), squash=squash, step=2 if t.enters else swing())
+    at = 2 if t.enters or t.plays else swing()
+    under = pose(t, "foot", fly, (CX, foot), squash=squash, step=at)
     cy = m.foot - R * cos(PITCH_M)
-    return t.null("rock", under, pivot=(CX, cy), d=B(lambda f: (R * math.radians(tilt(f)), 0), 2 if t.enters else swing()), r=B(tilt, 2 if t.enters else swing()))
+    return t.null("rock", under, pivot=(CX, cy), d=B(lambda f: (R * math.radians(tilt(f)), 0), at), r=B(tilt, at))
 
 
 PITCH_M = 18        # from how far above the magnets are seen
 
 
-@trophy("downloads_10", fit=(1.04, (256, 480)), acts=True)
+@trophy("downloads_10", fit=(1.04, (256, 480)), acts=True, plays=True)
 def downloads_10(t):
     """Thrown like a horseshoe, it turns over in the air, lands on its bend and rocks; then three cubes come flying to its
-    poles from far away and clap on, one, two, three."""
+    poles from far away and clap on, one, two, three. Under the pointer it is nudged, the gold cube slips off and falls into
+    the U, and the magnet pulls it out again and claps it back on its place."""
     land, slams = 34, (62, 74, 87)
     blows = tuple(zip(slams, (5.5, -6.5, 5.0)))         # when each cube hits, and how far it pushes the magnet over
 
@@ -424,6 +496,10 @@ def downloads_10(t):
     squash = come(t, (0, 0), (land - 6, -0.03), (land, -0.03, "out"), (land + 5, 0.075), (land + 15, -0.025), (land + 26, 0), (slams[0], 0, "out"), (slams[0] + 4, 0.035), (slams[1], 0, "out"), (slams[1] + 4, 0.045),
                   (slams[2], 0, "out"), (slams[2] + 4, 0.055), (slams[2] + 14, -0.02), (slams[2] + 26, 0), (END, 0))
     step = Glide([*range(0, 40, 4), *range(40, 106, 6), 112, 124, 138, 152, 166], yaw, 34) if t.enters else swing()
+    slips, falls, sucked, clap = 16, 45, 88, 106
+    if t.plays:
+        tilt = add(tilt, act(t, (0, 0), (8, 3), (24, -16), (43, 3.5), (61, -7), (77, 2), (sucked, -1.5), (clap - 1, -4, "out"), (clap + 6, 5), (clap + 18, -3.5), (clap + 31, 2), (clap + 44, 0), (END, 0)))
+        squash = act(t, (0, 0), (8, 0.02), (20, 0), (falls, 0, "out"), (falls + 4, 0.045), (falls + 12, -0.015), (falls + 20, 0), (sucked - 12, 0.0), (sucked - 1, 0.055, "out"), (sucked + 7, -0.035), (clap, 0, "out"), (clap + 4, 0.05), (clap + 13, -0.018), (clap + 24, 0), (END, 0))
     m = Horseshoe(yaw, lambda f: PITCH_M, step, r=106, w=82, leg=92, deep=80, foot=464)
     size = come(t, (0, 0.0, "out"), (land, 1), (END, 1))
     flat_shadow(t, 484, 132, come(t, (0, 0), (12, 0.1), (land, 1), (END, 1)))
@@ -434,9 +510,10 @@ def downloads_10(t):
         return -140 * q ** 1.3, 60 * q - 150 * q * (1 - q)
     fly = t.null("fly", pivot=(CX, 300), d=B(thrown, 2), r=B(come(t, (0, -330, "lin"), (land, 0, "lin"), (END, 0)), 2), s=B(lambda f: (100 * size(f),) * 2, 2)) if t.enters else None
     root = rocking(t, m, tilt, squash, fly)
-    m.pull(t, root, "#4fe3ff", add(come(t, (0, 0), (land + 8, 0), (land + 22, 1), (slams[2], 1, "out"), (slams[2] + 26, 0.3), (END, 0.3)), t.live(sway(0.2, 2))))
+    m.pull(t, root, "#4fe3ff", add(come(t, (0, 0), (land + 8, 0), (land + 22, 1), (slams[2], 1, "out"), (slams[2] + 26, 0.3), (END, 0.3)), t.live(sway(0.2, 2)),
+                                   act(t, (0, 0), (sucked - 18, 0), (sucked - 2, 0.8), (clap, 0.7), (clap + 30, 0), (END, 0))))
     l = t.layer("magnet", root)
-    m.body(l, BRONZE, () if t.enters else ((96, 156),))
+    m.body(l, BRONZE, () if t.enters or t.plays else ((96, 156),))
     for s in (-1, 1):
         for y in (-m.leg + 47, -m.leg + 76):
             x, y0 = m.at(END, s * m.r, y, m.deep / 2)
@@ -451,7 +528,15 @@ def downloads_10(t):
         hit = slams[i]
         b0 = hit - 24
 
+        if t.plays and level:
+            # Over the edge of the red one, down the gap, to and fro in the bend; then straight up and on its place.
+            gx = keyed((0, m.r), (slips, m.r, "in"), (slips + 13, 42, "lin"), (slips + 21, 5), (falls, 0, "out"), (falls + 8, 13), (falls + 20, -12), (falls + 32, 6), (sucked - 4, 0), (sucked + 8, 0, "in"), (clap, m.r), (END, m.r))
+            gy = keyed((0, 0), (slips, 0), (slips + 11, 3, "in"), (falls, 258, "out"), (falls + 5, 238, "in"), (falls + 10, 257), (sucked - 1, 259, "in"), (sucked + 9, 2, "out"), (sucked + 12, -4, "in"), (clap, 0), (END, 0))
+            gr = keyed((0, 0), (slips, 0, "in"), (slips + 13, -62, "lin"), (falls, -360, "out"), (falls + 8, -349), (falls + 20, -371), (falls + 32, -355), (sucked, -360), (sucked + 4, -360, "out"), (clap, -720), (END, -720))
+
         def seat(f, s=s, level=level):
+            if t.plays and level:
+                return m.at(f, gx(f), m.top - S * 3 + gy(f), 0)
             x, y = m.at(f, s * m.r, m.top - S * (1 + 2 * level), 0)
             # The upper one is late after the magnet.
             return x + (1.3 * (tilt(max(0, f - 5)) - tilt(f)) if level and t.enters else 0), y
@@ -463,23 +548,36 @@ def downloads_10(t):
         if t.enters:
             x, y = seat(hit)
             burst(t, root, (x, y + S), 6, hit, lambda g, i: g.fill(spark_path(17 if i % 2 else 13, 0.2), ("#ffffff", "#8ffcff")[i % 2]), power=84, up=0.7, spread_=230, dur=20, fall=0.1, seed=i + 2, stagger=0.1)
-        frames = [b0, *range(b0 + 2, hit, 2), *range(hit, 120, 3), *range(120, END, 8)] if t.enters else swing()
+        frames = [b0, *range(b0 + 2, hit, 2), *range(hit, 120, 3), *range(120, END, 8)] if t.enters else [*range(0, clap + 20, 2), *range(clap + 20, END, 8), END] if t.plays else swing()
         near = come(t, (0, 0), (b0, 0, "out"), (b0 + 8, 0.42, "in"), (hit, 1), (END, 1))
         bump = come(t, (0, 0), (hit, 0, "out"), (hit + 3, 0.09), (hit + 9, -0.03), (hit + 16, 0), (END, 0))
         roll = add(come(t, (0, 0), (b0, 230 * (-1) ** i, "out"), (hit, 0), (END, 0)), t.live(sway(2.2, 1, 0.12)) if level else (lambda f: 0.0))
+        if t.plays:
+            # The others are shaken by each blow, and turn a little on their places.
+            if level:
+                roll = add(roll, gr)
+                near = act(t, (0, 1), (slips, 1), (slips + 14, 0.93), (falls, 1), (sucked, 1), (sucked + 10, 0.86), (clap, 1), (END, 1))
+                bump = add(act(t, (0, 0), (falls, 0, "out"), (falls + 3, 0.09), (falls + 10, -0.03), (falls + 17, 0), (sucked, 0), (sucked + 8, -0.10), (clap, 0, "out"), (clap + 4, 0.13), (clap + 12, -0.05), (clap + 21, 0), (END, 0)))
+                x, y = m.at(clap, m.r, m.top - 2 * S, 0)
+                burst(t, root, (x, y), 6, clap, lambda g, i: g.fill(spark_path(19 if i % 2 else 14, 0.2), ("#ffffff", "#ffe27a")[i % 2]), power=88, up=0.7, spread_=230, dur=22, fall=0.1, seed=5, stagger=0.1)
+            else:
+                bump = act(t, (0, 0), (clap, 0, "out"), (clap + 4, 0.10 if s > 0 else 0.04), (clap + 13, -0.03), (clap + 22, 0), (END, 0))
+                roll = act(t, (0, 0), (14, 2), (30, -3), (falls, 0, "out"), (falls + 5, 3 * s), (falls + 16, -2 * s), (falls + 26, 0), (clap, 0, "out"), (clap + 5, -4 * s), (clap + 15, 2 * s), (clap + 26, 0), (END, 0))
         c = t.layer("cube", root, pivot=(0, 0), ip=b0 if t.enters else 0, d=B(way, frames), r=B(roll, frames), s=B(lambda f, g=near, b=bump: (100 * g(f) * (1 + b(f)), 100 * g(f) / (1 + b(f))), frames))
         brick(c, lambda f, own=own: View(yaw(f) + own, PITCH_M, 0, c=(0, 0)), (-S, -S, -S, S, S, S), enamel(colour), Glide([b0, *[f for f in step if f > hit]], yaw) if t.enters else step, 1, w=14, gloss_=0.25)
     if t.enters:
         spark(t, 398, 74, 112, 34, parent=root, dur=40)
     else:
-        spark(t, 398, 74, 34, 34, parent=root, dur=40)
-        spark(t, 150, 372, 104, 32, parent=root, dur=40)
+        if not t.plays:
+            spark(t, 398, 74, 34, 34, parent=root, dur=40)
+        spark(t, 150, 372, 104 if not t.plays else 134, 32, parent=root, dur=40)
 
 
-@trophy("downloads_100", fit=(1.0, (256, 480)), acts=True)
+@trophy("downloads_100", fit=(1.0, (256, 480)), acts=True, plays=True)
 def downloads_100(t):
     """An electromagnet is put together: copper is threaded on its arms turn by turn, the poles drop on, the current climbs
-    the coils, an arc leaps, and three cubes float up into the field."""
+    the coils, an arc leaps, and three cubes float up into the field. Under the pointer the plus and the minus feel each other:
+    the two poles clap like hands, three times, with a spark, and the cubes jump out of the way."""
     wire = ("#7a2f0a", "#b9561c", "#f08c48", "#ffc391", "#fff1de")
     N, up, on = 5, 18, 72                               # turns on an arm; it stands; the current is on
     falls = {(s, i): 26 + 6 * i + (0 if s < 0 else 3) for s in (-1, 1) for i in range(N)}       # when each turn lands
@@ -491,7 +589,17 @@ def downloads_100(t):
     yaw = add(come(t, (0, 74, "out"), (up + 6, 16), (up + 22, 25), (100, 22), (END, 22)), t.live(sway(12)))
     squash = add(come(t, (0, -0.10), (up - 5, -0.08, "out"), (up + 2, 0.06), (up + 12, -0.02), (up + 22, 0), (END, 0)), knock if t.enters else (lambda f: 0.0))
     step = Glide([*range(0, 28, 4), 30, 36, 44, 58, 76, 94, 112, 130, 148, 165], yaw, 22) if t.enters else swing()
-    m = Horseshoe(yaw, lambda f: PITCH_M, step, r=108, w=80, leg=112, deep=76, foot=464, side=-1)
+    claps = ((28, 0.8), (54, 0.9), (80, 1.4))
+    if t.plays:
+        bend = act(t, (0, 0), (15, -10, "in"), (28, 27), (33, 25, "out"), (43, -6, "in"), (54, 27), (59, 25, "out"), (69, -13, "in"), (80, 28.5), (88, 26.5, "out"), (99, -14), (110, 9), (121, -5), (132, 2.4), (143, 0), (END, 0))
+        hits = (lambda f, k0=1.0: sum(k * settle(f, a, 1, 20, 0.12) * smooth((f - a) / 3) for a, k in claps))
+        tilt = add(tilt, lambda f: 2.4 * math.sin((f - 28) * 0.29) * during(f, 24, 118, 14))
+        squash = add(act(t, (0, 0), (15, 0.03), (24, -0.02), (28, 0), (69, 0.035), (76, -0.02), (80, 0), (90, 0.0), (101, 0.045), (114, -0.015), (128, 0), (END, 0)), lambda f: 0.022 * hits(f))
+        step = Glide([0, 15, 23, 28, 33, 38, 43, 50, 54, 59, 64, 69, 76, 80, 88, 93, 99, 110, 121, 132, 143, 162], bend)
+        m = Clapping(bend, yaw, lambda f: PITCH_M, step, r=108, w=80, leg=112, deep=76, foot=464, side=-1)
+        m.slow = swing()
+    else:
+        m = Horseshoe(yaw, lambda f: PITCH_M, step, r=108, w=80, leg=112, deep=76, foot=464, side=-1)
     grow = come(t, (0, 0.0, "out"), (up - 2, 1.04), (up + 10, 1), (END, 1))
     flat_shadow(t, 484, 132, grow)
     root = rocking(t, m, tilt, squash, t.null("up", pivot=(CX, 480), s=B(lambda f: (100 * grow(f),) * 2, 2)) if t.enters else None)
@@ -508,13 +616,18 @@ def downloads_100(t):
     def on_arm(l, s, i):
         b = falls[s, i]
         frames = sorted({*range(b - 15, b + 9), *[f for f in step if f > b + 9]}) if t.enters else step
+        if t.plays:
+            # A turn leans as the arm does where it sits.
+            return l.group(d=B(lambda f: seat(f, s, i), frames), r=B(lambda f: -s * bend(f) * clamp((24 * i - 19) / m.leg), frames))
         return l.group(d=B(lambda f: (seat(f, s, i)[0], seat(f, s, i)[1] - high(f, b, 168 - 23 * i)[0]), frames), s=B(lambda f: (100 * high(f, b)[1],) * 2, frames) if t.enters else (100, 100))
     if t.enters:
         for (s, i), b in sorted(falls.items(), key=lambda p: p[1]):
             m.turn_of(on_arm(t.layer("turn behind", root, ip=b - 15, op=b + 10), s, i), wire, behind=True)
     l = t.layer("magnet", root)
-    m.body(l, SILVER, () if t.enters else ((100, 160),), ends=t.enters)
+    m.body(l, SILVER, () if t.enters or t.plays else ((100, 160),), ends=t.enters)
+    m.step, busy = m.slow, m.step       # the plate sits on the bend, which does not move
     m.plate(l, SILVER, "100", "#263d96", 48)
+    m.step = busy
 
     # ---- the coils: the current runs up them, first with a rush, then as a soft light
     for i in range(N):
@@ -522,10 +635,12 @@ def downloads_100(t):
             def lights(f, i=i):
                 k = on - 12 + 3 * i
                 rush = 100 * math.sin(math.pi * clamp((f - k) / 34)) ** 0.7 if t.enters and 0 < f - k < 34 else 0
+                if t.plays:
+                    rush = max(100 * math.sin(math.pi * clamp((f - a + 16 - 2 * i) / 22)) for a, _ in claps)
                 return min(100, rush + 60 * (0.5 - 0.5 * math.cos(TAU * (2 * f / END - i / 7))) * t.live(lambda f: 1.0)(f))
-            m.turn_of(on_arm(l, s, i), wire, B(lights, 4 if t.enters else swing(2)))
+            m.turn_of(on_arm(l, s, i), wire, B(lights, 4 if t.enters or t.plays else swing(2)))
     tip = enamel("#2f62f0")
-    for s in (-1, 1):
+    for s in (-1, 1) if not t.plays else (1, -1):       # where the two meet, the left one is the nearer
         x, y = m.at(END, s * m.r, m.top + 36)
         b = caps[s]
         frames = [*range(b - 15, b + 10)] if t.enters else step
@@ -536,6 +651,9 @@ def downloads_100(t):
     x0, y0 = m.at(END, *hub)
     field = t.layer("field", root, pivot=(x0, y0), s=B(lambda f: (100 * (0.4 + 0.6 * min(1.2, live(f))),) * 2, 4 if t.enters else swing(2)), o=B(lambda f: 100 * min(1, live(f)), 4 if t.enters else swing(2)))
     glow(field, (x0, y0), 150, "#59b4ff", 0.62)
+    if t.plays:
+        field.tr.update(s=B(lambda f: (100 * (0.4 + 0.6 * min(1.6, live(f) + 0.5 * max(hits(f), 0))),) * 2, 4), o=B(lambda f: 100 * min(1, live(f) + max(hits(f), 0)), 4))
+        fled = add(*[(lambda f, a=a, k=k: k * keyed((0, 0), (9, 0.35, "lin"), (13, 1, "out"), (22, 0.8), (38, 0))(f - a + 11)) for a, k in ((28, 0.9), (54, 0.9), (80, 1.15))])
     S = 25
     for i, (colour, px, py, pz, lean, over) in enumerate((("#ff9d2e", -52, -40, 6, -9, 80), ("#2fc98a", 45, -50, -6, 8, -80), ("#ff4f86", -3, 13, 0, 6, 0))):
         born = on + 12 + 6 * i
@@ -548,13 +666,28 @@ def downloads_100(t):
         def place(f, px=px, py=py, pz=pz, out=out, wheel=wheel, bob=bob):
             a = wheel(f)
             x, y = (px * cos(a) - py * sin(a)) * out(f), (px * sin(a) + py * cos(a)) * out(f)
+            if t.plays:
+                # Out of the way of the poles: the outer two aside, the middle one up.
+                q = fled(f)
+                x, y = m.still(f, hub[0] + x * (1 + 0.95 * q), hub[1] + y + (12 if abs(px) > 20 else -46) * q, pz)
+                return x, y + bob(f)
             x, y = m.at(f, hub[0] + x, hub[1] + y + 60 * (1 - min(out(f), 1)), pz)
             return x, y + bob(f)
-        frames = [born, *range(born + 3, born + 45, 4), *range(born + 48, END, 10)] if t.enters else 9
+        frames = [born, *range(born + 3, born + 45, 4), *range(born + 48, END, 10)] if t.enters else 9 if not t.plays else [*range(0, 124, 5), *range(124, END, 9), END]
+        if t.plays:
+            own = add(own, act(t, (0, 0), (18, 0), (78, 180 * (1 if i % 2 else -1)), (130, 360 * (1 if i % 2 else -1)), (END, 360 * (1 if i % 2 else -1))))
         c = t.layer("cube", root, pivot=(0, 0), ip=born if t.enters else 0, d=B(place, frames), s=B(lambda f, z=size: (100 * z(f),) * 2, frames), r=B(add(lambda f, k=lean: k, t.live(sway(3, 1, 0.33 * i + 0.2))), 9))
         solid3(c, box(-S, -S, -S, S, S, S), lambda f, own=own: View(own(f), PITCH_M + 6, c=(0, 0)), enamel(colour), w=14, edge=3, step=frames, gain=1.5, level=0.17, gloss_=0.22)
 
-    if t.enters:
+    if t.plays:
+        for a, k in claps:
+            x, y = m.still(a, -4, m.top + 22, 30)
+            burst(t, root, (x, y), 5 if k < 1 else 7, a, lambda g, i: g.fill(spark_path(21 if i % 2 else 15, 0.2), ("#ffffff", "#8fe4ff")[i % 2]), power=110 * k, up=0.75, spread_=300, dur=24, fall=0.1, seed=round(a), stagger=0.1)
+            kiss = t.layer("kiss", root, pivot=(0, 0), ip=a - 1, op=a + 15, d=(x, y), r=K((a - 1, -20, "out"), (a + 15, 30)), s=K((a - 1, (8, 8), "out"), (a + 3, (100 * k, 100 * k), "io"), (a + 15, (0, 0))))
+            glow(kiss, (0, 0), 92, "#a8e6ff", 0.9)
+            kiss.fill([spark_path(76, 0.12), spark_path(44, 0.16).rot(45, (0, 0))], "#ffffff")
+        spark(t, 168, 384, 134, 34, parent=root, dur=40)
+    elif t.enters:
         # The arc: it leaps across, writhes and lets go on the other side.
         a0, a1 = on - 2, on + 26
 
@@ -651,10 +784,50 @@ class Cask:
         return Morph(frozen(now, lambda f: self.faces(az, 60)(f) > 0), self.step)
 
 
-@trophy("down_100g", fit=(1.0, (256, 480)), acts=True)
+class Belly(Cask):
+    """A barrel that can draw in its belly: `thin(f)` is how much of its middle is gone (0: as it was made)."""
+    thin = staticmethod(lambda f: 0.0)
+
+    def waist(self, f, h):
+        return 1 - self.thin(f) * math.exp(-((h - 150) / 92) ** 2)
+
+    def at(self, f, r, h, az, turned=True):
+        return super().at(f, r * self.waist(f, h), h, az, turned)
+
+    def body(self):
+        def now(f):
+            _, long, k = self.tip(f)[:3]
+            right = spline(*[(CX + r * self.waist(f, h), self.foot - h * long, *(() if 0 < i < len(self.prof) - 1 else (0,))) for i, (r, h) in enumerate(self.prof)], closed=False)
+            (r1, h1), (r0, h0) = self.prof[0], self.prof[-1]
+            r1, r0 = r1 * self.waist(f, h1), r0 * self.waist(f, h0)
+            return join(right, arc(CX, self.foot, r0, r0 * k, 0, 180, 3), right.mirror(CX), arc(CX, self.foot - h1 * long, r1, r1 * k, 180, 0, 3))
+        return Morph(now, self.step)
+
+    def hoop(self, rest, half, high, loose, wide):
+        """An iron hoop that can slip: it rests at the height `rest`, is at high(f), and is `wide` when it is loose (1).
+        Returns its near side, and line(dh, a0, a1): a line along it, dh above its middle."""
+        def reach(f, dh):
+            h = high(f) + dh
+            return lerp(self.r(h) * self.waist(f, h) + 4, wide, loose(f)), self.foot - h * self.tip(f)[1], self.tip(f)[2]
+
+        def near(f):
+            (ra, ya, k), (rb, yb, _) = reach(f, half), reach(f, -half)
+            return join(arc(CX, ya, ra, ra * k, 0, 180, 3), arc(CX, yb, rb, rb * k, 180, 0, 3))
+
+        def line(dh, a0, a1):
+            return Morph(lambda f: (lambda r, y, k: arc(CX, y, r - 1, (r - 1) * k, a0, a1, 3))(*reach(f, dh)), self.step)
+
+        def spot(f, a):
+            r, y, k = reach(f, 0)
+            return CX + r * sin(a + self.yaw(f)), y + r * k * cos(a + self.yaw(f)), cos(a + self.yaw(f))
+        return Morph(near, self.step), line, spot
+
+
+@trophy("down_100g", fit=(1.0, (256, 480)), acts=True, plays=True)
 def barrel(t):
     """It comes whirling round on its rim like a coin that is running down, and stands with a thump; the thump throws up what
-    lies in it, and the cubes fall back into a heap over the brim."""
+    lies in it, and the cubes fall back into a heap over the brim. Under the pointer it draws in its belly, and its hoops slip
+    down like trousers; it looks to the left and to the right, hops, puffs itself up, and they are in their places again."""
     P, down = 16.0, 58
     CP, SP = cos(P), sin(P)
     prof = [(134, 292), (158, 222), (166, 148), (156, 72), (128, 0)]
@@ -678,7 +851,14 @@ def barrel(t):
     path = come(t, (0, -120, "go"), (40, 0), (END, 0))
     step = [*range(0, down, 3), down, down + 8, down + 18, down + 34, 118, 134, 148, 164, END] if t.enters else swing()
     beats = 2 if t.enters else swing()
-    cask = Cask(prof, tip, yaw, step, 452)
+    slip, clank, hitch, lands_ = 24, 45, 100, 118
+    if t.plays:
+        yaw = add(yaw, act(t, (0, 0), (54, 0), (62, -17), (70, -17), (81, 17), (88, 17), (hitch, 0), (END, 0)))
+        step = [0, 8, 16, slip, 28, 32, 36, 40, clank, 50, 55, 62, 70, 75, 81, 88, hitch, 104, 108, 112, lands_, 124, 131, 140, 157, END]
+        beats = [*range(0, 146, 2), *range(146, END, 8), END]
+    cask = Cask(prof, tip, yaw, step, 452) if not t.plays else Belly(prof, tip, yaw, step, 452)
+    if t.plays:
+        cask.thin = act(t, (0, 0), (8, -0.03), (slip, 0.15), (hitch - 4, 0.17), (hitch + 1, 0.17, "out"), (hitch + 10, -0.055), (lands_ + 6, 0.02), (lands_ + 18, 0), (END, 0))
 
     # ---- the cubes: (colour, to the right, to the eye, height, half a side, turn, lean, when it is thrown, how high)
     heap = (("cyan", -82, -34, 292, 25, -34, -14, 2, 40), ("red", 84, -36, 290, 25, -26, 13, 4, 44), ("green", 52, -66, 316, 27, -40, 9, 0, 34), ("blue", -52, -62, 318, 28, -24, -8, 1, 30),
@@ -696,7 +876,12 @@ def barrel(t):
         dust(t, None, 160, 462, down, 0.9, side=-1, dur=30)
         dust(t, None, 352, 462, down, 0.9, side=1, dur=30)
     far = t.null("far", pivot=(CX, 470), d=B(lambda f: (0.8 * path(f), 0.5 * path(f)), 2), s=B(lambda f: (100 * size(f),) * 2, 2)) if t.enters else None
-    root = pose(t, "root", far, (CX, 476), squash=thump, step=beats)
+    hop_ = act(t, (0, 0), (hitch + 1, 0, "out"), (hitch + 10, -22, "in"), (lands_, 0), (END, 0))
+    if t.plays:
+        thump = act(t, (0, 0), (8, 0.03), (slip, -0.05), (clank, -0.045, "out"), (clank + 4, -0.015), (clank + 14, -0.04), (hitch - 10, -0.03), (hitch, 0.075, "out"), (hitch + 8, -0.045), (lands_, 0, "out"), (lands_ + 5, 0.06), (lands_ + 14, -0.02), (lands_ + 24, 0), (END, 0))
+        for q in (-1, 1):
+            dust(t, None, CX + q * 96, 462, lands_, 0.8, side=q, dur=28)
+    root = pose(t, "root", far, (CX, 476), squash=thump, step=beats, d=None if not t.plays else (lambda f: (0, hop_(f))))
     # It leans on one edge of its foot, so the middle of the foot is up in the air; and the foot swings out against the head.
     tilt = t.null("tilt", root, pivot=(CX, cask.foot), d=B(lambda f: (-70 * sin(tip(f)[0]), -128 * tip(f)[3] * CP), beats), r=B(lambda f: tip(f)[0], beats)) if t.enters else root
 
@@ -719,6 +904,10 @@ def barrel(t):
         def height(f, h=h, high=high, go=go, end=end, up=up, low=low, i=i):
             q = (f - go) / (end - go)
             if not t.enters or q >= 1:
+                if t.plays:
+                    # They rattle when the hoops fall, and jump when it lands.
+                    a, b = f - clank - i % 3, f - lands_ + 6 - i % 4
+                    return h + 7 * abs(math.sin(max(a, 0) * 0.3)) * math.exp(-0.12 * max(a, 0)) + (3 + 3.4 * (i % 3)) * 1.7 * abs(math.sin(max(b, 0) * 0.17)) * math.exp(-0.06 * max(b, 0)) * (1 - smooth((f - 150) / 24))
                 nudge = 0.0 if not t.enters else 11 * abs(math.sin((f - end) * 0.24)) * math.exp(-0.11 * (f - end)) + sum(5 * math.exp(-0.16 * (f - e)) * math.sin((f - e) * 0.4) for e in lands if e > end and f > e)
                 return h + nudge
             if q <= 0:
@@ -729,8 +918,8 @@ def barrel(t):
             x, y, _ = cask.at(f, r, height(f), az + (0 if not t.enters else -yaw(f) * (f < go)))
             return x, y
         tumble = come(t, (0, -150 * (1 if x < 0 else -1)), (go, -150 * (1 if x < 0 else -1), "lin"), (end, 9 * (1 if x < 0 else -1), "out"), (end + 9, -4 * (1 if x < 0 else -1)), (end + 20, 0), (END, 0))
-        l = t.layer("cube", tilt, pivot=(0, 0), d=B(seat, [*range(0, down, 3), *range(go, 124, 2), *range(126, END, 9)] if t.enters else swing()), r=B(lambda f, lean=lean, tumble=tumble: lean + tumble(f), 3 if t.enters else 60))
-        brick(l, lambda f, a=turn: View(a + (yaw(f) if f > 110 or not t.enters else 0), 30, c=(0, 0)), (-S, -S, -S, S, S, S), mats[name], [0, 118, 134, 148, 164, END] if t.enters else swing(), 1, w=15, gloss_=0.2)
+        l = t.layer("cube", tilt, pivot=(0, 0), d=B(seat, [*range(0, down, 3), *range(go, 124, 2), *range(126, END, 9)] if t.enters else beats), r=B(lambda f, lean=lean, tumble=tumble: lean + tumble(f), 3 if t.enters else 60))
+        brick(l, lambda f, a=turn: View(a + (yaw(f) if f > 110 or not t.enters else 0), 30, c=(0, 0)), (-S, -S, -S, S, S, S), mats[name], [0, 118, 134, 148, 164, END] if t.enters else [0, 27, 54, 62, 70, 81, 88, 100, 120, 145, 165, END] if t.plays else swing(), 1, w=15, gloss_=0.2)
 
     # ---- its side
     side = t.layer("barrel", tilt)
@@ -752,7 +941,28 @@ def barrel(t):
     h = side.group(o=seen)
     h.stroke(laid, "#6b3410", 11)
     h.fill(laid, lin((CX, 246), (CX, 366), "#fffdf0", "#ffe9bf", "#f3c480"))
-    for h0, h1 in ((258, 222), (74, 38)):
+    if t.plays:
+        loose = act(t, (0, 0), (slip - 5, 0), (slip + 4, 1), (hitch + 5, 1), (hitch + 12, 0), (END, 0))
+        falls = {240: act(t, (0, 240), (slip, 240, "in"), (clank, 64, "out"), (clank + 5, 78, "in"), (clank + 10, 63), (hitch, 62, "out"), (hitch + 11, 252), (hitch + 20, 237), (hitch + 28, 240), (END, 240)),
+                 56: act(t, (0, 56), (slip - 2, 56, "in"), (slip + 7, 22, "out"), (slip + 11, 28, "in"), (slip + 15, 22), (hitch + 1, 22, "out"), (hitch + 10, 64), (hitch + 19, 54), (hitch + 27, 56), (END, 56))}
+        for rest in (240, 56):
+            # Where the iron was, the wood is still pale.
+            pale, _, _ = cask.hoop(rest, 17, lambda f, rest=rest: rest, lambda f: 0.0, 0)
+            side.fill(pale, "#ffe9c6", o=62)
+        for rest in (240, 56):
+            m, line, spot = cask.hoop(rest, 18, falls[rest], loose, 163)
+            g = side.group(pivot=(CX, 452 - rest), r=B(lambda f, q=1 if rest > 100 else -1: q * 3.2 * loose(f) * (1 + 0.5 * math.sin(f * 0.3) * during(f, slip, clank + 16, 6)), 3))
+            g.stroke(m.move(0, 7), "#3a1604", 10, o=45)
+            g.paint(m, (BRONZE.dark, 100, 13), lin((96, 0), (416, 30), *round_bands(BRONZE)))
+            g.stroke(line(12, 14, 166), BRONZE.hi, 3.6, o=85)
+            g.stroke(line(-14, 8, 172), BRONZE.lo, 3.6, o=55)
+            for i in range(6):
+                a = 60 * i + 30
+                on = frozen(lambda f, a=a, spot=spot: spot(f, a), lambda f, a=a, spot=spot: spot(f, a)[2] > 0.04)
+                v = g.group(pivot=(0, 0), d=B(lambda f, on=on: on(f)[:2], step), s=B(lambda f, on=on: (100 * max(on(f)[2], 0.2), 100), step), o=B(lambda f, a=a, spot=spot: 100 if spot(f, a)[2] > 0.2 else 0, 1))
+                v.fill(ell(0, 0, 7.5), BRONZE.dark)
+                v.fill(ell(-1, -1.5, 4.4), BRONZE.hi)
+    for h0, h1 in ((258, 222), (74, 38)) if not t.plays else ():
         m = cask.band(h0, h1, 4)
         side.stroke(m.move(0, 7), "#3a1604", 10, o=45)
         side.paint(m, (BRONZE.dark, 100, 13), lin((96, 0), (416, 30), *round_bands(BRONZE)))
@@ -773,8 +983,9 @@ def barrel(t):
     if t.enters:
         spark(t, 262, 74, 128, 40, dur=40, parent=root)
     else:
-        spark(t, 262, 76, 22, 40, dur=42, parent=root)
-        spark(t, 128, 232, 84, 34, dur=40, parent=root)
+        if not t.plays:
+            spark(t, 262, 76, 22, 40, dur=42, parent=root)
+            spark(t, 128, 232, 84, 34, dur=40, parent=root)
         spark(t, 338, 122, 128, 34, dur=40, parent=root)
 
 
@@ -784,9 +995,11 @@ def tipped(s, at, yaw, pitch, roll=0.0):
     return [[tuple(a + b for a, b in zip(at, v.turn(*p))) for p in f] for f in box(-s, -s, -s, s, s, s)]
 
 
-@trophy("down_1t", fit=(0.94, (246, 480)), acts=True)
+@trophy("down_1t", fit=(0.94, (246, 480)), acts=True, plays=True)
 def chest(t):
-    """A shut chest lands heavily, the lid is thrown open by the light inside, and the gold swells up to the brim."""
+    """A shut chest lands heavily, the lid is thrown open by the light inside, and the gold swells up to the brim. Under the
+    pointer it is stingy: it slams shut before your hand, lifts its lid by a crack, two eyes look out of the dark to the left,
+    to the right and at you, and then it opens again."""
     W_, D_, H_, UP_ = 158, 100, 154, 98                  # half as wide, half as deep, how high, how high the lid is vaulted
     down, out = 32, 50
     wood = Mat(["#5b2415", "#7a3420", "#4a1a10"], ["#d98a58", "#b05f37", "#7d3b21"], "#ffd9ad", "#4a1a10")
@@ -798,6 +1011,13 @@ def chest(t):
     swing_ = add(come(t, (0, 0), (out, 0, "in"), (out + 7, 48, "go"), (out + 16, 130), (out + 27, 103), (out + 39, 116), (out + 53, 111), (out + 66, 112), (END, 112)), t.live(sway(2.2, 1, 0.3)))
     keys = Glide([*range(0, 56, 5), 56, 63, 72, 82, 94, 110, 128, 146, 163], yaw, 40) if t.enters else swing()
     flips = Glide([*[f for f in keys if f <= out], *range(out, out + 42, 3), out + 48, out + 56, out + 66, *[f for f in keys if f > out + 70]], yaw, out + 30) if t.enters else keys
+    slam, peeps, trusts = 14, 42, 94
+    if t.plays:
+        swing_ = add(act(t, (0, 112), (5, 118, "in"), (slam, 0, "out"), (slam + 4, 8, "in"), (slam + 8, 0), (peeps, 0, "out"), (peeps + 10, 27), (peeps + 18, 23), (76, 25), (trusts - 2, 21), (trusts, 20, "out"), (trusts + 10, 131), (trusts + 20, 107), (trusts + 31, 115), (trusts + 43, 111), (trusts + 53, 112), (END, 112)),
+                     lambda f: sway(2.2, 1, 0.3)(f) * (1 - during(f, 2, trusts + 14, 6)))
+        flips = [0, 5, 7, 9, 11, slam, slam + 2, slam + 4, slam + 6, slam + 8, peeps, peeps + 3, peeps + 6, peeps + 10, peeps + 18, 76, trusts, *range(trusts + 2, trusts + 12, 2), *range(trusts + 13, trusts + 24, 3), trusts + 27, trusts + 31, trusts + 37, trusts + 43, trusts + 53, 156, 168, END]
+        up = act(t, (0, 0), (slam, 0, "out"), (slam + 5, -9, "in"), (slam + 11, 0), (trusts + 4, 0, "out"), (trusts + 11, -10, "in"), (trusts + 18, 0), (END, 0))
+        squash = add(act(t, (0, 0), (5, -0.025), (slam - 1, 0, "out"), (slam + 3, 0.075), (slam + 9, -0.02), (slam + 16, 0), (peeps, 0.02), (peeps + 10, -0.025), (peeps + 24, 0), (trusts, 0.05, "out"), (trusts + 7, -0.04), (trusts + 18, 0.05), (trusts + 29, -0.018), (trusts + 41, 0), (END, 0)))
 
     def view(f):
         return View(yaw(f), pitch(f), c=(246, 262), k=1.03, far=1700)
@@ -808,9 +1028,12 @@ def chest(t):
     def flat(*pts, step=None, closed=True):
         return Morph(lambda f: poly(*[at(f, *p) for p in pts], closed=closed), step or keys)
     shadow_of(t, 454, 200, cx=246, height=lambda f: up(f) - 150 * (1 - size(f)), wide=squash)
-    root = pose(t, "root", None, (246, 470), d=lambda f: (0, up(f)), k=size, squash=squash)
+    # Shut, it trembles for its gold.
+    root = pose(t, "root", None, (246, 470), d=lambda f: (0, up(f)), k=size, squash=squash, r=None if not t.plays else (lambda f: 0.7 * math.sin(f * 0.66) * during(f, slam + 9, peeps - 2, 6)))
     theta = swing_
     bright = add(come(t, (0, 0.0), (out, 0.0, "out"), (out + 16, 1.5), (out + 50, 1), (END, 1)), t.live(sway(0.12, 2)))
+    if t.plays:
+        bright = act(t, (0, bright(0)), (slam, 0.35), (peeps, 0.35), (peeps + 12, 0.7), (trusts, 0.65, "out"), (trusts + 14, 1.45), (trusts + 48, bright(0)), (END, bright(0)))
     halo(t, (258, 204), 214, "#ffd24a", 0.62, bright, root)
 
     # ---- the lid in space: 0 is shut, 112 stands open
@@ -849,8 +1072,12 @@ def chest(t):
             lo, hi = (m, hi) if seen(f, m) else (lo, m)
         return lo
     shown_out, shown_in = (lambda f: seen(f, 0)), (lambda f: theta(f) > 17)
-    has_out = t.enters
+    has_out = t.enters or t.plays
     outside, inside = B(lambda f: 100 if shown_out(f) else 0, 1), B(lambda f: 100 if shown_in(f) else 0, 1) if t.enters else 100
+    if t.plays:
+        # Over its gold the lid is a layer of its own: behind it while it stands open, before it when it comes down.
+        over_it = (lambda f: theta(f) < 62)
+        outside, inside = B(lambda f: 100 if over_it(f) else 0, 1), B(lambda f: 0 if over_it(f) else 100, 1)
 
     def skin(x0, x1, s0=0.0, s1=1.0, n=5):
         def now(f):
@@ -868,20 +1095,26 @@ def chest(t):
     if t.enters:
         crack = Morph(frozen(lambda f: poly(at(f, *rim[0]), on(f, -LW, 0), on(f, LW, 0), at(f, *rim[2]), at(f, *rim[1])), lambda f: theta(f) < 24), 2)
         behind.fill(crack, lin((60, 280), (430, 280), "#fff6c0", "#ffe36a", "#ffc02e"), o=B(lambda f: 100 if out < f and theta(f) < 24 else 0, 1))
-    lid = t.layer("lid", root)
+    lid = t.layer("lid", root) if not t.plays else t.layer("lid", root, o=inside)
     cap_pts = [0, 0.14, 0.32, 0.5, 0.68, 0.86, 1]
 
     def cap(x, k=1.0, step=flips):
         return Morph(lambda f: spline(*[(*on(f, x, s, k), *((0,) if s in (0, 1) else ())) for s in cap_pts], k=0.46), step)
     far_end = cap(LW)
     mouth_ = inner(lambda f: poly(on(f, -LW, 0), on(f, LW, 0), on(f, LW, 1), on(f, -LW, 1)))
-    if has_out:
+    if t.enters:
         shell = skin(-LW, LW, n=6)
         lid.group(o=outside).stroke(shell, SILVER.dark, 17)
     lid.stroke(far_end, SILVER.dark, 17)
     lid.group(o=inside).stroke(mouth_, SILVER.dark, 17)
-    if has_out:
-        o = lid.group(o=outside)
+
+    def near_end(lid):
+        # Its near end, wood in a rim of metal.
+        lid.fill(far_end, lin((452, 220), (384, 100), "#4c1d11", "#7b3c22", "#a35a35"))
+        hoop = Morph(lambda f: spline(*[on(f, LW, s, 0.92) for s in cap_pts], closed=False, k=0.46), flips)
+        lid.paint(hoop, (SILVER.dark, 100, 21), (lin((390, 140), (470, 260), "#e8f0fb", "#a9bbd8", "#c9d6ea", "#7487ab"), 100, 13))
+
+    def roof_(o, shell):
         o.fill(shell, lin((200, 90), (250, 300), "#b9683c", "#efad78", "#d68750", "#ad5c34", "#8a4527"))
         for s in (0.30, 0.45):
             o.stroke(Morph(frozen(lambda f, s=s: poly(on(f, -LW, min(s, edge_(f))), on(f, LW, min(s, edge_(f))), closed=False), shown_out), flips), wood.dark, 5, o=80)
@@ -892,14 +1125,13 @@ def chest(t):
             rv = o.group(d=B(frozen(lambda f, x=x: on(f, x, 0.07), shown_out), flips))
             rv.fill(ell(0, 0, 6.5), SILVER.dark)
             rv.fill(ell(-1.2, -1.5, 3.8), "#ffffff")
-    # Its near end, wood in a rim of metal.
-    lid.fill(far_end, lin((452, 220), (384, 100), "#4c1d11", "#7b3c22", "#a35a35"))
-    hoop = Morph(lambda f: spline(*[on(f, LW, s, 0.92) for s in cap_pts], closed=False, k=0.46), flips)
-    lid.paint(hoop, (SILVER.dark, 100, 21), (lin((390, 140), (470, 260), "#e8f0fb", "#a9bbd8", "#c9d6ea", "#7487ab"), 100, 13))
+    if t.enters:
+        roof_(lid.group(o=outside), shell)
+    near_end(lid)
     # What the open lid shows: red velvet, quilted, in a silver frame.
     velvet = t.layer("velvet", root, o=inside)
     velvet.fill(mouth_, lin((230, 80), (200, 260), "#c22044", "#8c1030", "#6a0a24"))
-    velvet.group(o=B(lambda f: 100 if theta(f) > 74 else 0, 1) if t.enters else 100).fill(inner(lambda f: spline(*[(*on(f, -LW, s), *((0,) if s in (0, 1) else ())) for s in cap_pts], k=0.46)), "#e0405c", o=45)
+    velvet.group(o=B(lambda f: 100 if theta(f) > 74 else 0, 1) if has_out else 100).fill(inner(lambda f: spline(*[(*on(f, -LW, s), *((0,) if s in (0, 1) else ())) for s in cap_pts], k=0.46)), "#e0405c", o=45)
     for s in (0.3, 0.5, 0.7):
         velvet.stroke(inner(lambda f, s=s: spline(*[on(f, x, 0.5 + (s - 0.5) * q, 1) for x, q in ((-LW, 1), (0, 1.04), (LW, 1))], closed=False)), "#5c0820", 5, o=50)
     frame = t.layer("frame", root, o=inside)
@@ -907,15 +1139,19 @@ def chest(t):
 
     # ---- the hoard: a mound of coins that swells up when the lid is off it
     rise = come(t, (0, 0.0), (out + 8, 0.0, "out"), (out + 25, 1.12), (out + 38, 0.95), (out + 52, 1.02), (out + 64, 1), (END, 1))
+    if t.plays:
+        rise = act(t, (0, 1), (slam, 0.8), (trusts, 0.8, "out"), (trusts + 13, 1.2), (trusts + 24, 0.93), (trusts + 36, 1.03), (trusts + 48, 1), (END, 1))
 
     def mound(x, z):
         return 66 * (1 - (x / W_) ** 2) * (1 - 0.72 * (z / D_) ** 2) + 5
 
     def lift_(f, x, y, z):
         return at(f, x, -y * rise(f) + 40 * (1 - rise(f)), z)
-    shows = B(lambda f: 100 if f >= out + 7 else 0, 1) if t.enters else 100
+    shows = B(lambda f: 100 if f >= out + 7 else 0, 1) if t.enters else 100 if not t.plays else B(lambda f: 100 if theta(f) > 38 else 0, 1)
     pile = t.layer("pile", root, o=shows)
     after = late(flips, out + 6) if t.enters else flips
+    if t.plays:
+        after = [0, 27, 54, 94, 99, 104, 110, 118, 127, 137, 156, END]
     heap = Morph(lambda f: spline((*at(f, -W_ + 8, 0, D_ - 4), 0), (*at(f, -W_ + 8, 0, -D_ + 10), 0), *[lift_(f, x, mound(x, -20) + 3, -20) for x in (-112, -56, 0, 56, 112)],
                                   (*at(f, W_ - 8, 0, -D_ + 10), 0), (*at(f, W_ - 8, 0, D_ - 4), 0)), after)
     pile.paint(heap, (GOLD.dark, 100, 13), lin((120, 190), (380, 320), *GOLD.fill))
@@ -927,15 +1163,40 @@ def chest(t):
         n = (0.45 * x / W_ + rnd.uniform(-0.3, 0.3), -1.0, 0.45 * z / D_ + rnd.uniform(-0.1, 0.45))
         q = math.hypot(*n)
         disc(pile, lambda f, x=x, z=z: lift_(f, x, mound(x, z) + 2, z), tuple(v / q for v in n), 21, lambda f, n: view(f).turn(*n), GOLD, thick=6,
-             step=None if t.enters else keys, w=7)
+             step=None if has_out else keys, w=7)
     stones = (("#2f8cff", -78, -34, 23, 30, 18, -14), ("#ff4d63", 74, -34, 24, 55, 22, 12), ("#34c77b", -4, -42, 28, 20, 16, 3), ("#9a6bff", 124, 4, 19, 70, 20, 14), ("#25c9e6", -126, 6, 18, 48, 14, -14))
     for colour, x, z, s, a, b, r in stones:
         faces = tipped(s, (x, -mound(x, z) - s * 0.5, z), a, b, r)
-        g = pile.group(d=B(lambda f, x=x: (0, (1 - rise(f)) * (mound(x, 0) + 40)), 3)) if t.enters else pile
-        solid3(g, faces, view, enamel(colour), w=13, edge=3, step=after, gain=1.15, level=0.42, edge_o=60)
+        g = pile.group(d=B(lambda f, x=x: (0, (1 - rise(f)) * (mound(x, 0) + 40)), 3)) if has_out else pile
+        solid3(g, faces, view, enamel(colour), w=13, edge=3, step=after if not t.plays else keys, gain=1.15, level=0.42, edge_o=60)
     if t.enters:
         toss(t, root, ((200, 230, -96, 96, 1.0, 380), (292, 225, 84, 104, 1.0, -340), (246, 220, 22, 118, 1.0, -300), (226, 230, -30, 74, 0.9, 260), (320, 240, 118, 64, 0.95, 280), (170, 240, -128, 60, 0.9, -260)),
              out + 10, lambda g, i: coins(19)(g, i), floor=300, stagger=1.2)
+
+    if t.plays:
+        # The dark under the lid, and who sits in it.
+        gap = Morph(frozen(lambda f: poly(at(f, *rim[0]), on(f, -LW, 0), on(f, LW, 0), at(f, *rim[2]), at(f, *rim[1])), shown_out), flips)
+        lair = t.layer("dark", root, o=outside).clip(gap)
+        lair.fill(gap, lin((80, 200), (400, 330), "#2a0d08", "#140504", "#3a1608"))
+        glow(lair, (250, 296), 170, "#ffb02e", 0.55)
+        see = keyed((0, 0), (peeps + 10, 0), (peeps + 16, -10), (peeps + 25, -10), (peeps + 31, 10), (peeps + 40, 10), (peeps + 46, 0), (END, 0))
+        wide = keyed((0, 0.0), (peeps + 5, 0.0, "out"), (peeps + 12, 1.0), (trusts, 1.0), (END, 1))
+        shut = (lambda f: max(smooth((f - a) / 3) * (1 - smooth((f - a - 5) / 4)) for a in (peeps + 26, trusts - 8)))
+        for s in (-1, 1):
+            e = lair.group(d=B(lambda f, s=s: at(f, -8 + s * 33, -29 + 8 * (1 - wide(f)), D_ - 34), 2), s=B(lambda f: (100, 100 * max(0.06, wide(f) * (1 - 0.94 * shut(f)))), 1))
+            e.fill(ell(0, 0, 27, 29), "#7a3a04")
+            e.fill(ell(0, 0, 23, 25), rad((-4, -8), 40, "#ffffff", "#fff3c9", "#ffd45e"))
+            q = e.group(d=B(lambda f: (see(f), 2), 2))
+            q.fill(ell(0, 0, 11.5, 13.5), "#1d0d14")
+            q.fill(ell(-4, -5, 4.2), "#ffffff")
+        over = t.layer("lid over", root, o=outside)
+        shell = skin(-LW, LW, n=6)
+        over.stroke(shell, SILVER.dark, 17)
+        over.stroke(far_end, SILVER.dark, 17)
+        roof_(over, shell)
+        near_end(over)
+        # Two coins were too slow for the lid.
+        toss(t, root, ((188, 268, -112, 74, 1.0, 420), (300, 280, 96, 56, 0.9, -360)), slam - 3, lambda g, i: coins(20)(g, i), floor=330, stagger=2)
 
     # ---- the box
     def wall(x, y, z):
@@ -987,15 +1248,19 @@ def chest(t):
     x0, y0, x1, y1 = lock.bbox()
     front.paint(lock, lin((x0, y0), (x1, y1), *GOLD.fill), (GOLD.hi, 90, 4))
     front.fill([plate3(ell(0, 2, 10), 12), plate3(poly((-5, 4), (5, 4), (8, 30), (-8, 30)), 12)], GOLD.dark)
-    if t.enters:
-        tongue = front.group(d=B(frozen(lambda f: tuple(p - q for p, q in zip(on(f, 0, 0), at(f, 0, 0, D_))), shown_out), flips), o=B(lambda f: 100 if theta(f) < 26 else 0, 1))
-        tg = Morph(frozen(lambda f: poly((-19, -24), (19, -24), (17, 25), (0, 34), (-17, 25), r=7).map(lambda x, y: at(f, x, y, D_ + 16)), lambda f: f <= out), keys)
+    if has_out:
+        tongue = front.group(d=B(frozen(lambda f: tuple(p - q for p, q in zip(on(f, 0, 0), at(f, 0, 0, D_))), shown_out), flips), o=B(lambda f: 100 if theta(f) < 26 else 0, 1) if t.enters else outside)
+        tg = Morph(frozen(lambda f: poly((-19, -24), (19, -24), (17, 25), (0, 34), (-17, 25), r=7).map(lambda x, y: at(f, x, y, D_ + 16)), lambda f: f <= out or t.plays), keys)
         tongue.paint(tg, (GOLD.dark, 100, 13), lin((220, 250), (270, 330), *GOLD.fill), (GOLD.hi, 90, 4))
+    if t.enters:
         leak = t.layer("leak", root, o=B(lambda f: 100 * during(f, out - 6, out + 16, 6), 2))
         glow(leak, (246, 296), 170, "#ffe27a", 0.7)
         for i, x in enumerate((60, 150, 260, 360, 420)):
             mote(t, [(x, 270 - i % 2 * 12), (x - 18 + 9 * i, 226), (x - 26 + 13 * i, 190)], out + 4 + i % 3, out + 30 + i % 4, 6, ("#ffe27a", "#ffffff")[i % 2], parent=root)
         spark(t, 262, 152, 124, 42, parent=root, dur=40)
+    elif t.plays:
+        spark(t, 262, 152, trusts + 12, 46, parent=root, dur=40)
+        spark(t, 158, 196, 128, 38, parent=root, dur=40)
     else:
         shine(front, a, a.bbox(), 88, 134, 0.4)
         spark(t, 262, 152, 14, 42, parent=root, dur=40)
