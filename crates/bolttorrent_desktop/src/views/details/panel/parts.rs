@@ -131,6 +131,7 @@ pub(in crate::views::details) fn line(
 pub(in crate::views::details) fn mono(id: &'static str, s: String, p: &Palette) -> AnyElement {
     div()
         .id(id)
+        .debug_selector(move || id.into())
         .truncate()
         .font_family(theme::font_mono())
         .text_size(theme::fs(11.5))

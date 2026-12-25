@@ -11,6 +11,7 @@ pub mod copy;
 mod lottie;
 
 use crate::views::after::After as _;
+use crate::views::{popup::RightMenu as _, right};
 use crate::theme::{KeyStop as _, Words as _};
 use std::{
     collections::HashMap,
@@ -807,6 +808,10 @@ impl Render for AchievementsView {
                         .on_hover(cx.listener(move |this, over: &bool, _, cx| {
                             this.hover(place, *over, cx)
                         }))
+                        .right_menu({
+                            let s = s.clone();
+                            right::of(&self.model, move |m, _| right::award(&s, m))
+                        })
                         .on_click(cx.listener(move |this, _, _, cx| this.pick(a, cx))),
                 );
             }

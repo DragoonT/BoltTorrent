@@ -13,6 +13,7 @@ use gpui_kit::{
 use std::sync::Arc;
 
 use crate::theme::Words as _;
+use crate::views::{popup::RightMenu as _, right};
 use crate::{
     format::{decimal, percent_sign},
     api::{Backend, Call, HttpSource, Kind, PeerDetail, Torrent},
@@ -179,6 +180,8 @@ impl DetailsView {
         x: &PeerDetail,
         cx: &mut Context<Self>,
     ) {
+        // The panel around it has a menu too.
+        cx.stop_propagation();
         self.extra.menu = Some(PeerMenu {
             at,
             addr: x.addr.clone(),
@@ -505,8 +508,10 @@ impl DetailsView {
             let editing = self.extra.editing.as_ref() == Some(src);
             let url_r = url.clone();
             let (h_r, src_e, src_r) = (h.clone(), src.clone(), src.clone());
+            let copied = url.clone();
             ul = ul.child(
                 div()
+                    .right_menu(right::of(&self.model, move |m, _| right::source(&copied, m)))
                     .row(8.)
                     .min_w_0()
                     .py(px(2.))

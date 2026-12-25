@@ -13,6 +13,7 @@ use gpui_kit::{
 use bolttorrent_core::status::Told;
 
 use crate::theme::Words as _;
+use crate::views::popup::RightMenu as _;
 use crate::{
     api::{Torrent, Tracker, TrackerRow},
     format::{duration, grouped},
@@ -208,6 +209,7 @@ impl DetailsView {
             .map(|i| {
                 let (x, own) = (&t.trackers[i], own[i].clone());
                 let address = own.as_ref().map_or(&x.host, |(_, r)| &r.url).clone();
+                let menu = self.tracker_menu(t, x, own.as_ref());
                 let waits = x.state() == TrackerState::NotContacted;
                 let silent = x.silent();
                 let count = |id: &str, w: f32, (text, known): (String, bool)| {
@@ -227,6 +229,7 @@ impl DetailsView {
                 let sel = format!("dt-tr-row-{i}");
                 line(div())
                     .debug_selector(move || sel.clone())
+                    .right_menu(menu)
                     .font_features(theme::tnum())
                     .child(
                         cell(Width::Share(NAME_SHARE), false).child(

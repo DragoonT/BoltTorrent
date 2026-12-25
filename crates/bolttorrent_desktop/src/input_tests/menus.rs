@@ -254,3 +254,142 @@ fn the_diagonal_holds_in_classics_menus_too(cx: &mut TestAppContext) {
     let now = words(&mut w)[menu.len()..].to_vec();
     assert!(!now.is_empty() && now != list, "the list of «More»");
 }
+
+// ---- the right button -----------------------------------------------------------------------------
+
+/// Everywhere a person would press the right button there is a menu, with something in it to press;
+/// `then` is one of its lines.
+#[gpui_kit::test]
+fn the_right_button_opens_a_menu_wherever_one_is_looked_for(cx: &mut TestAppContext) {
+    let mut w = open(cx, Look::Tablo);
+    w.update_model(|m, cx| m.set_mode(Kind::Intake, cx));
+    w.cx.simulate_resize(gpui_kit::size(px(1430.), px(766.)));
+    let hash = w.download("Arch");
+    let h = hash.clone();
+    w.update_model(move |m, cx| m.open_details(Some(h), None, cx));
+    w.frames(4);
+    for (on, then) in [
+        ("tb-pill", "r-vpn"),
+        ("tb-speed", "r-no-limits"),
+        ("tb-settings", "r-page-speed"),
+        ("tb-palette", "r-keys"),
+        ("fix-badge", "r-fixes"),
+        ("tile-slot-Upload", "r-quiet"),
+        ("tile-slot-Queue", "r-after"),
+        ("tile-slot-Today", "r-stats"),
+        ("sb-peers", "r-copy"),
+        ("sb-session", "r-stats"),
+        ("sb-free", "r-space"),
+        ("sb-log", "r-events"),
+        ("status-bar", "r-pause-all"),
+        ("chip-All", "r-pick"),
+        ("list-cat", "r-pick"),
+        ("panel-name", "menu-CopyMenu"),
+    ] {
+        let at = w.area_named(on).center();
+        w.right_press(at);
+        assert!(w.is_there(then), "{on}: {then} is in its menu");
+        w.keys("escape");
+        w.frames(2);
+        assert!(!w.is_there(then), "{on}: Esc puts it away");
+    }
+    // Anywhere on the details, the torrent's; not over what has its own.
+    let panel = w.area_named("panel-name");
+    w.right_press(point(panel.left() + px(4.), panel.bottom() + px(20.)));
+    assert!(w.is_there("menu-CopyMenu"));
+    w.keys("escape");
+    w.frames(2);
+    assert!(w.is_there("panel-name"), "Esc went to the menu alone: the torrent is still picked");
+    // Under the last row the list itself.
+    w.cx.simulate_resize(gpui_kit::size(px(1430.), px(1300.)));
+    w.frames(3);
+    w.right_click("panel-folder-path");
+    assert!(w.is_there("r-folder") && !w.is_there("menu-CopyMenu"));
+    w.keys("escape");
+    let list = w.area_named("list-scroll");
+    w.right_press(point(list.center().x, list.bottom() - px(8.)));
+    assert!(w.is_there("r-add") && !w.is_there("menu-CopyMenu"));
+    w.keys("escape");
+    // On a row its own, and only its own.
+    w.right_click(&format!("torrent-row-{hash}"));
+    assert!(w.is_there("menu-CopyMenu") && !w.is_there("r-add"));
+}
+
+#[gpui_kit::test]
+fn a_text_is_copied_by_its_menu(cx: &mut TestAppContext) {
+    let mut w = open(cx, Look::Tablo);
+    w.update_model(|m, cx| m.set_mode(Kind::Intake, cx));
+    let hash = w.download("Arch");
+    let h = hash.clone();
+    w.update_model(move |m, cx| m.open_details(Some(h), None, cx));
+    w.frames(4);
+    // The folder in the details: its path, and the way to it.
+    let at = w.area_named("panel-folder-path").center();
+    w.right_press(at);
+    assert!(w.is_there("r-folder"));
+    w.click_at("r-copy");
+    w.frames(2);
+    let folder = w.read(|m| m.torrent(&hash).unwrap().folder.clone());
+    assert_eq!(w.clipboard(), Some(folder));
+    // The figures of the status bar.
+    w.right_click("sb-session");
+    w.click_at("r-copy");
+    w.frames(2);
+    assert!(w.clipboard().is_some_and(|t| t.contains('↓')));
+}
+
+/// A filter's torrents are picked and paused by its chip.
+#[gpui_kit::test]
+fn a_chips_menu_works_on_what_it_shows(cx: &mut TestAppContext) {
+    let mut w = open(cx, Look::Tablo);
+    w.update_model(|m, cx| m.set_mode(Kind::Intake, cx));
+    w.frames(3);
+    w.right_click("chip-Active");
+    w.click_at("r-pick");
+    w.frames(2);
+    let (picked, all) = w.read(|m| {
+        let these = m.list_torrents().into_iter().filter(|t| crate::views::list::sort::passes_in(m.scope(), crate::model::Filter::Active, t));
+        (m.picked.clone(), these.map(|t| t.info_hash.clone()).collect::<Vec<_>>())
+    });
+    assert!(!picked.is_empty() && picked.len() == all.len() && picked.iter().all(|h| all.contains(h)));
+}
+
+#[gpui_kit::test]
+fn a_line_of_the_log_leads_to_its_torrent(cx: &mut TestAppContext) {
+    let mut w = open(cx, Look::Tablo);
+    w.update_model(|m, cx| m.open_events(cx));
+    w.frames(4);
+    let i = (0..20).find(|i| {
+        w.right_click(&format!("ev-{i}"));
+        assert!(w.is_there("r-copy"), "line {i}");
+        let there = w.is_there("r-only");
+        if !there {
+            w.keys("escape");
+            w.frames(2);
+        }
+        there
+    });
+    assert!(i.is_some(), "a line of a torrent");
+    w.click_at("r-only");
+    w.frames(4);
+    assert_eq!(w.read(|m| (m.logs_open, m.panel_tab)), (false, crate::model::DetailsTab::Journal));
+}
+
+#[gpui_kit::test]
+fn a_row_of_settings_is_put_back_by_its_menu(cx: &mut TestAppContext) {
+    let mut w = open(cx, Look::Tablo);
+    w.update_model(|m, cx| m.set_after_done(crate::api::AfterDone::Sleep, cx));
+    w.update_model(|m, cx| m.open_settings_at(crate::model::SettingsSection::Connections, "set-num-Downloads", cx));
+    w.tick_until("the row is in sight", |w| w.drawn("set-num-Downloads"));
+    let row = w.area_named("set-num-Downloads");
+    w.right_press(point(row.left() + px(40.), row.center().y));
+    assert!(w.is_there("r-copy") && !w.is_there("r-reset"), "as installed: nothing to put back");
+    w.click_at("r-copy");
+    w.frames(2);
+    assert!(w.clipboard().is_some_and(|t| !t.is_empty()));
+    // A text box in a row keeps the menu of a text box.
+    w.click_at("set-num-Downloads");
+    let row = w.area_named("set-num-Downloads");
+    w.right_press(point(row.right() - px(60.), row.center().y));
+    assert!(!w.is_there("r-copy"));
+}

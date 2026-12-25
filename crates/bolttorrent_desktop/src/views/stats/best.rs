@@ -14,6 +14,7 @@ use gpui_kit::{
     prelude::FluentBuilder as _, px,
 };
 
+use crate::views::{popup::RightMenu as _, right};
 use crate::theme::Words as _;
 use crate::{
     api::{GivenBy, Kind, Snapshot, Torrent},
@@ -391,6 +392,7 @@ fn line(
     });
     let hover = p.raise;
     let long = r.name.clone();
+    let (whole, hash) = (r.name.clone(), r.hash.clone());
     div()
         .id(SharedString::from(format!("stats-best-{i}")))
         .debug_selector(move || format!("stats-best-{i}"))
@@ -444,6 +446,7 @@ fn line(
                     .child(r.about),
             )
         })
+        .right_menu(right::by(cx, |v| &v.model, move |m, _| right::named(whole.clone(), None, hash.clone(), m)))
         .when_some(r.hash, |d, hash| {
             d.cursor_pointer()
                 .key_stop()

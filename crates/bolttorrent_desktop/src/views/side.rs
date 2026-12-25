@@ -11,13 +11,14 @@
 //! The small controls of ui.tsx (`Card`, `Segmented`) are drawn here for now; other regions have
 //! their own until they move into a shared module.
 
+use crate::views::{popup::RightMenu as _, right};
 use crate::theme::Words as _;
 use crate::theme::KeyStop as _;
 use std::time::UNIX_EPOCH;
 
 use gpui_kit::{
     AnyElement, App, AppContext as _, BoxShadow, Context, Div, Entity, FontWeight, HighlightStyle, Hsla,
-    InteractiveElement as _, IntoElement, MouseButton, ParentElement as _, Render, ScrollHandle,
+    InteractiveElement as _, IntoElement, ParentElement as _, Render, ScrollHandle,
     SharedString, StatefulInteractiveElement as _, Styled as _, StyledText, Window, div, point, prelude::FluentBuilder as _, px, rgba,
 };
 
@@ -334,10 +335,13 @@ impl SideView {
             line.push_str(" \u{a0}");
         }
         line.push_str(&r.text);
+        let (said, whose) = (format!("{} {line}", journal_time(r.at_unix, now_unix())), r.hash.clone());
         let text = StyledText::new(line).with_highlights(highlights);
         let hover = p.raise_2;
         div()
             .id(SharedString::from(format!("j-{i}")))
+            .debug_selector(move || format!("side-log-{i}"))
+            .right_menu(right::of(&self.model, move |m, _| right::log_line(said.clone(), whose.clone(), m)))
             .flex()
             .items_start()
             .gap_2()
@@ -649,8 +653,7 @@ impl SideView {
             .into_any_element()
     }
 
-    /// The latest finished downloads, a line each: a click opens the folder, a right click the
-    /// details.
+    /// The latest finished downloads, a line each: a click opens the folder, a right click a menu.
     fn library(&self, list: Vec<Finished>, p: &Palette, cx: &mut Context<Self>) -> AnyElement {
         let now = now_unix();
         let hover = p.raise_2;
@@ -659,7 +662,7 @@ impl SideView {
         for (i, t) in list.into_iter().enumerate() {
             let when = t.finished.map(|f| ago(f, now)).unwrap_or_default();
             let hint = format!("{}\n{when}\n{}", t.name, L("Open folder", "Открыть папку"));
-            let (folder, hash) = (t.folder.clone(), t.hash.clone());
+            let folder = t.folder.clone();
             rows = rows.child(
                 div()
                     .id(SharedString::from(format!("done-{}", t.hash)))
@@ -704,14 +707,9 @@ impl SideView {
                             .detach();
                         });
                     }))
-                    .on_mouse_down(
-                        MouseButton::Right,
-                        cx.listener(move |this, _, _, cx| {
-                            let hash = hash.clone();
-                            this.model
-                                .update(cx, |m, cx| m.open_details(Some(hash), None, cx));
-                        }),
-                    ),
+                    .right_menu(right::of(&self.model, move |m, _| {
+                        right::named(t.name.clone(), Some(t.folder.clone()), Some(t.hash.clone()), m)
+                    })),
             );
         }
         rows.into_any_element()

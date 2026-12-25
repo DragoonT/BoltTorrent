@@ -368,6 +368,28 @@ Besides the peers and trackers of your torrents:
 - A command palette (Ctrl+P) finds commands and settings, also by words such as “port closed”
 - [Updates itself](INSTALL.md#updates) with signed releases, or only tells you, or never checks
 
+### The right button
+
+Whatever can be pressed has a menu under the right button, and a text that can be copied is copied by it. A line with an arrow opens
+its list beside the menu; the pointer may go there straight, over the other lines.
+
+| Where | What is in its menu |
+|---|---|
+| A torrent, in the list or by its name over the details | everything that can be done to it |
+| The empty part of the list | add, share, find, pause and resume all, rows or table |
+| A filter or the category button | select, pause or resume what it shows |
+| A tile | what it shows: the span of the chart, the speed, the queue, Statistics; hide the tile |
+| The title: tabs, the network, the troubles, the speed, Commands, Settings | rename or move a tab, VPN and network settings, what to fix, Quiet mode and no limits, every page of Settings |
+| The status bar | copy a number, this session's statistics, free up space, the logs, pause all |
+| The details: folder, file, hash, dates, a tracker, an HTTP source, a peer, a file | copy it; open the folder, announce now, ban the peer, priorities |
+| A line of a log | copy it, go to its torrent, the log of that torrent alone |
+| A finished download, a torrent in Statistics | details, go to the torrent, its folder, copy its name |
+| A day in Statistics, an award | copy it, the month as a picture |
+| Search, RSS, sources of search | download, open the page, copy the link; check, read, move, rename a feed |
+| A setting | copy its name, put it back as installed |
+| A text box | cut, copy, paste, select all |
+| Classic: the names of the columns, the toolbar, the sidebar, the status bar | which columns, buttons and sections there are, and what to do with a whole group |
+
 ## Settings and backup
 
 - Everything is saved at once, with undo

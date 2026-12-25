@@ -51,7 +51,7 @@ use crate::{
     i18n::{L, Lf, count, plural},
     layout::Tile,
     miles::{Place, left_to, mile},
-    model::{AppModel, Brush, SettingsSection},
+    model::{AppModel, Brush},
     model_chart::{ChartAt, span_name, span_short},
     motion,
     present::{EventTone, after_colon, engine_text, event_for, event_text, event_tone},

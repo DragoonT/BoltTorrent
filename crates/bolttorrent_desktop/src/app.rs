@@ -634,7 +634,7 @@ pub fn dress_alone(window: &Window, cx: &mut App) {
 }
 
 /// Whether a text box has the keys now.
-fn typing(window: &Window) -> bool {
+pub(crate) fn typing(window: &Window) -> bool {
     window.context_stack().iter().any(|c| c.contains("Input"))
 }
 

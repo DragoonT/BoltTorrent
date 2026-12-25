@@ -642,6 +642,7 @@ impl ListView {
             .on_mouse_down(
                 MouseButton::Right,
                 cx.listener(|this, ev: &MouseDownEvent, window, cx| {
+                    cx.stop_propagation();
                     this.open_columns(ev.position, window, cx);
                     // The menu keeps the focus, as a row's does.
                     window.prevent_default();

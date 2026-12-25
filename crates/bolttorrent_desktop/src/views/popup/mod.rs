@@ -19,7 +19,7 @@ use gpui_kit::{
     Entity, FocusHandle, FontWeight, InteractiveElement, IntoElement, KeyDownEvent, MouseButton,
     MouseDownEvent, MouseMoveEvent, ParentElement as _, Pixels, Point, Render, ScrollHandle,
     SharedString, StatefulInteractiveElement as _, Styled as _, Subscription, Task, Window, WindowId, anchored,
-    canvas, deferred, div, point, prelude::FluentBuilder as _, px, size,
+    canvas, deferred, div, prelude::FluentBuilder as _, px, size,
 };
 
 use self::aim::{Clock, Spot, Spots, Walk};
@@ -50,11 +50,30 @@ const MARGIN: f32 = 8.;
 
 // ---- what is in a menu --------------------------------------------------------------------------
 
+/// An icon of the set: by the program's glyph for it, or by its name.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Icon {
+    Glyph(char),
+    Named(&'static str),
+}
+
+impl From<char> for Icon {
+    fn from(g: char) -> Self {
+        Icon::Glyph(g)
+    }
+}
+
+impl From<&'static str> for Icon {
+    fn from(name: &'static str) -> Self {
+        Icon::Named(name)
+    }
+}
+
 /// How a line looks.
 #[derive(Clone)]
 struct Face {
     id: SharedString,
-    glyph: Option<char>,
+    glyph: Option<Icon>,
     label: SharedString,
     /// The keys that do the same.
     keys: Option<&'static str>,
@@ -95,26 +114,26 @@ impl From<Act> for Line {
     }
 }
 
-/// A line «`label`» with the icon `glyph`, drawn as `id`.
+/// A line «`label`» with its icon, drawn as `id`.
 pub fn act(
     id: impl Into<SharedString>,
-    glyph: char,
+    icon: impl Into<Icon>,
     label: impl Into<SharedString>,
     run: impl Fn(&mut Window, &mut App) + 'static,
 ) -> Act {
-    Act { face: Face::new(id.into(), glyph, label.into()), does: Does::Run(Rc::new(run)) }
+    Act { face: Face::new(id.into(), icon.into(), label.into()), does: Does::Run(Rc::new(run)) }
 }
 
 /// A line that opens `lines` beside itself.
-pub fn list(id: impl Into<SharedString>, glyph: char, label: impl Into<SharedString>, lines: Vec<Line>) -> Act {
+pub fn list(id: impl Into<SharedString>, icon: impl Into<Icon>, label: impl Into<SharedString>, lines: Vec<Line>) -> Act {
     let lines = tidy(lines);
-    let mut face = Face::new(id.into(), glyph, label.into());
+    let mut face = Face::new(id.into(), icon.into(), label.into());
     face.off = !lines.iter().any(|l| matches!(l, Line::Act(a) if !a.face.off));
     Act { face, does: Does::List(lines.into()) }
 }
 
 impl Face {
-    fn new(id: SharedString, glyph: char, label: SharedString) -> Self {
+    fn new(id: SharedString, glyph: Icon, label: SharedString) -> Self {
         Face { id, glyph: Some(glyph), label, keys: None, danger: false, off: false, on: false }
     }
 }
@@ -163,7 +182,7 @@ pub fn item<V: 'static>(
     label: impl Into<SharedString>,
     run: impl Fn(&mut V, &mut Window, &mut Context<V>) + 'static,
 ) -> Item<V> {
-    Item { face: Face::new(id.into(), glyph, label.into()), does: OnView::Run(Rc::new(run)) }
+    Item { face: Face::new(id.into(), glyph.into(), label.into()), does: OnView::Run(Rc::new(run)) }
 }
 
 /// [`list`] for lines that run on a view.
@@ -173,7 +192,7 @@ pub fn items<V: 'static>(
     label: impl Into<SharedString>,
     lines: Vec<Option<Item<V>>>,
 ) -> Item<V> {
-    Item { face: Face::new(id.into(), glyph, label.into()), does: OnView::List(lines) }
+    Item { face: Face::new(id.into(), glyph.into(), label.into()), does: OnView::List(lines) }
 }
 
 impl<V> Item<V> {
@@ -351,11 +370,20 @@ pub fn pressed_again(e: &ClickEvent, window: &mut Window, cx: &mut App) -> bool 
     matches!(e, ClickEvent::Mouse(m) if shut_by(m.down.position, window, cx))
 }
 
+/// The press was on a text box, which has a menu of its own (cut, copy, paste): the box has just
+/// taken the focus with it.
+pub fn on_a_box(window: &Window) -> bool {
+    window.default_prevented() && crate::app::typing(window)
+}
+
 /// A menu under the right button.
 pub trait RightMenu: InteractiveElement + Sized {
     /// `lines` are made when it is pressed; with none of them the press goes on to what is under.
     fn right_menu(self, lines: impl Fn(&mut Window, &mut App) -> Vec<Line> + 'static) -> Self {
         self.on_mouse_down(MouseButton::Right, move |e: &MouseDownEvent, window, cx| {
+            if on_a_box(window) {
+                return;
+            }
             let menu = Menu::new(e.position, lines(window, cx));
             if menu.lines.is_empty() {
                 return;
@@ -740,13 +768,18 @@ impl Host {
                             .w(px(16.))
                             .flex_shrink_0()
                             .text_color(ic)
-                            .when_some(f.glyph, |d, g| d.child(theme::icon_inherit_as(g, 16., false)))
+                            .when_some(f.glyph, |d, i| match i {
+                                Icon::Glyph(g) => d.child(theme::icon_inherit_as(g, 16., false)),
+                                Icon::Named(name) => d.child(theme::svg_icon_inherit(name, 16.)),
+                            })
                             .when(f.on, |d| {
                                 d.child(theme::svg_icon_inherit("check", 16.).text_color(p.k_text()))
                             }),
                     )
                 })
-                .child(div().rest().truncate().child(f.label.clone()))
+                // The air after it gives way first: the longest one is not cut for a hair's breadth.
+                .child(div().flex_auto().min_w_0().truncate().child(f.label.clone()))
+                .child(div().w(px(6.)).ml(px(-10.)).flex_shrink(1000.))
                 .when_some(f.keys.filter(|_| !opens), |d, k| {
                     d.child(
                         div()
@@ -781,7 +814,7 @@ impl Host {
             // On its way out it takes no clicks.
             .when(live, |d| d.occlude())
             .min_w(px(if of == Card::Menu { s.menu.least } else { LIST_W }))
-            .max_w(px(MOST_W))
+            .max_w(theme::fs(MOST_W))
             .bg(p.menu)
             .border_1()
             .border_color(p.line_2)
@@ -835,11 +868,14 @@ fn slid(el: gpui_kit::Div, v: f32, from_left: bool) -> gpui_kit::Div {
 
 impl Render for Host {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        // The place of the focus is there with nothing open too: a menu may be opened while a frame
+        // is being drawn, and a focus that this frame has no place for goes back to the list.
+        let nothing = |h: &Self| div().absolute().size_0().track_focus(&h.focus).into_any_element();
         let Some(mut s) = self.shown.take() else {
-            return div().into_any_element();
+            return nothing(self);
         };
         let Some(v) = s.presence.tick(!s.leaving, motion::POP_IN, motion::POP_OUT, window, cx) else {
-            return div().into_any_element();
+            return nothing(self);
         };
         let p = theme::colors(cx);
         // The lists: the open one, and the last one while it leaves.
@@ -880,7 +916,7 @@ impl Render for Host {
         let card = self.card(&s, Card::Menu, &lines, s.walk.lit, list, &p, window, cx);
         let live = !s.leaving;
         let name = s.menu.name;
-        let vh = window.viewport_size().height;
+        let vh = crate::chrome::room(window).height;
         let up = anim::opens_up(s.menu.at.y, height(&lines, &p), vh);
         let card = card
             .when(live, |d| d.debug_selector(move || name.into()))
@@ -952,11 +988,6 @@ impl Render for Host {
             .child(menu)
             .into_any_element()
     }
-}
-
-/// The point just under what was drawn at `b`: where a menu hangs from a button.
-pub fn under(b: Bounds<Pixels>) -> Point<Pixels> {
-    point(b.left(), b.bottom() + px(4.))
 }
 
 #[cfg(test)]

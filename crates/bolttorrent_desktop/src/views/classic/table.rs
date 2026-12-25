@@ -18,6 +18,7 @@ use gpui_kit::{
     Window, div, prelude::FluentBuilder as _, px, radians,
 };
 
+use crate::views::{popup::RightMenu as _, right};
 use crate::{
     api::{ContentHint, Kind, StateName, Torrent},
     format::{bytes, decimal, duration, percent_sign, speed, when},
@@ -1855,6 +1856,7 @@ impl ClassicView {
                     })
                 })),
             );
+        let content = content.right_menu(right::of(&self.model, right::list_ground));
         motion::enter_fade_slide_y(content, "cl-empty-anim", motion::RISE, motion::PAGE)
             .into_any_element()
     }
@@ -2057,6 +2059,7 @@ impl ClassicView {
                     div()
                         .id("cl-void")
                         .debug_selector(|| "cl-void".to_owned())
+                        .right_menu(right::of(&self.model, right::list_ground))
                         .flex_1()
                         .on_mouse_down(
                             MouseButton::Left,

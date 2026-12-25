@@ -25,6 +25,8 @@ use crate::{
         dialogs::space,
         fixes::disk_of,
         hero,
+        popup::RightMenu as _,
+        right,
         tablo::{anim::pressed, text_width},
     },
 };
@@ -293,6 +295,7 @@ impl Render for StatusBarView {
             .when(!told, |bar| {
                 bar.child(
                     part("sb-down", L("Download now", "Приём сейчас").to_owned())
+                        .right_menu(right::of(&self.model, |m, cx| right::speed_figure(false, m, cx)))
                         .debug_selector(|| "sb-down".into())
                         .when(down > 0, |this| this.text_color(p.text_2))
                         .child(theme::icon_inherit(glyph::DOWN, 12.))
@@ -300,6 +303,7 @@ impl Render for StatusBarView {
                 )
                 .child(
                     part("sb-up", L("Upload now", "Отдача сейчас").to_owned())
+                        .right_menu(right::of(&self.model, |m, cx| right::speed_figure(true, m, cx)))
                         .when(up > 0, |this| this.text_color(p.text_2))
                         .child(theme::icon_inherit(glyph::UP, 12.))
                         .child(speed(up)),
@@ -324,8 +328,11 @@ impl Render for StatusBarView {
                 .collect::<Vec<_>>()
                 .join("\n");
             if let Some(peers) = peers.filter(|_| keep.peers) {
+                let said = peers_tip.clone();
                 bar = bar.child(
                     part("sb-peers", peers_tip)
+                        .debug_selector(|| "sb-peers".into())
+                        .right_menu(right::of(&self.model, move |m, cx| right::bar_peers(said.clone(), m, cx)))
                         .child(theme::icon_inherit(glyph::PEOPLE, 12.))
                         .child(peers),
                 );
@@ -334,6 +341,7 @@ impl Render for StatusBarView {
             let hover_fg = p.text;
             let press = pressed(hover_bg, hover_fg);
             if let Some(session) = session.filter(|_| keep.session) {
+                let said = session.clone();
                 bar = bar.child(
                     part(
                         "sb-session",
@@ -348,6 +356,8 @@ impl Render for StatusBarView {
                             }
                         },
                     )
+                    .debug_selector(|| "sb-session".into())
+                    .right_menu(right::of(&self.model, move |m, cx| right::bar_session(said.clone(), m, cx)))
                     .px(px(6.))
                     .h(px(22.))
                     .rounded(theme::r(4.))
@@ -369,6 +379,7 @@ impl Render for StatusBarView {
         let (hover_bg, hover_fg) = (p.raise_2, p.text);
         let press = pressed(hover_bg, hover_fg);
         if let Some(free) = free.filter(|_| keep.free) {
+            let said = free.clone();
             bar = bar.child(
                 part("sb-free", space::room_hint(short > 0).to_owned())
                 .when(short > 0, |d| {
@@ -382,6 +393,7 @@ impl Render for StatusBarView {
                 .hover(move |s| s.bg(hover_bg).text_color(hover_fg))
                 .active(move |s| s.bg(press).text_color(hover_fg))
                 .debug_selector(|| "sb-free".into())
+                .right_menu(right::of(&self.model, move |m, cx| right::bar_disk(said.clone(), m, cx)))
                 .on_click(cx.listener(|this, _, _, cx| {
                     this.model.update(cx, |m, cx| m.open_space(None, cx));
                 }))
@@ -406,6 +418,7 @@ impl Render for StatusBarView {
                 .child(theme::icon_inherit(glyph::LOGS, 12.))
                 .child(L("Log", "Журнал"))
                 .debug_selector(|| "sb-log".into())
+                .right_menu(right::of(&self.model, right::bar_log))
                 .tooltip(tip(L(
                     "What happened: downloads, uploads, errors (Ctrl+Shift+E)",
                     "Что происходило: скачано, отдано, ошибки (Ctrl+Shift+E)",
@@ -414,7 +427,7 @@ impl Render for StatusBarView {
                     this.model.update(cx, |m, cx| m.open_events(cx));
                 })),
         );
-        div().id("status-bar").w_full().flex_shrink_0().child(bar)
+        div().id("status-bar").debug_selector(|| "status-bar".into()).w_full().flex_shrink_0().right_menu(right::of(&self.model, right::bar_ground)).child(bar)
     }
 }
 

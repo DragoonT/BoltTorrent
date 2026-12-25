@@ -203,6 +203,8 @@ impl DetailsView {
         files: Vec<u32>,
         cx: &mut Context<Self>,
     ) {
+        // The panel around it has a menu too.
+        cx.stop_propagation();
         self.extra.file_menu = Some(FileMenu {
             at,
             path,

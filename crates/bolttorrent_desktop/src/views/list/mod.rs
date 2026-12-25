@@ -50,7 +50,9 @@ use crate::{
     theme::{self, Palette, glyph},
     views::{
         classic::groups::{self, Group, Line},
-        hints, jump, popup,
+        hints, jump,
+        popup::{self, RightMenu as _},
+        right,
         tablo::anim,
     },
 };
@@ -1524,6 +1526,7 @@ impl ListView {
         // In a low window it scrolls: it ran over the status bar.
         let empty = div()
             .id("list-empty")
+            .right_menu(right::of(&self.model, right::list_ground))
             .flex_1()
             .min_h_0()
             .overflow_y_scroll()
@@ -1900,6 +1903,7 @@ impl Render for ListView {
             };
             div()
                 .id("list-rows")
+                .right_menu(right::of(&self.model, right::list_ground))
                 .key_context(LIST)
                 .track_focus(&self.focus)
                 .flex_1()

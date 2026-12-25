@@ -11,6 +11,7 @@ use gpui_kit::{
     Styled as _, canvas, div, prelude::FluentBuilder as _, px,
 };
 
+use crate::views::{popup::RightMenu as _, right};
 use crate::theme::Words as _;
 use crate::{
     format,
@@ -109,7 +110,7 @@ pub fn calendar(a: CalendarArgs, skin: &Skin, cx: &mut Context<StatsView>) -> Di
     let (title, body) = if months <= MONTHS {
         (
             L("Every day", "Каждый день"),
-            months_body(&a, month_start(first), months as usize, skin),
+            months_body(&a, month_start(first), months as usize, skin, cx),
         )
     } else {
         (
@@ -134,7 +135,7 @@ pub fn calendar(a: CalendarArgs, skin: &Skin, cx: &mut Context<StatsView>) -> Di
 }
 
 /// The months of a young history side by side, in the weeks of the calendar.
-fn months_body(a: &CalendarArgs, first: NaiveDate, n: usize, skin: &Skin) -> Div {
+fn months_body(a: &CalendarArgs, first: NaiveDate, n: usize, skin: &Skin, cx: &Context<StatsView>) -> Div {
     let p = &skin.p;
     let h = a.history;
     let value = |date: NaiveDate| h.day(date).map(|d| a.flow.of(d.up, d.down));
@@ -202,7 +203,12 @@ fn months_body(a: &CalendarArgs, first: NaiveDate, n: usize, skin: &Skin) -> Div
                         .child(format::bytes(v)),
                 )
             })
-            .when(v.is_some(), |d| d.tooltip(tip(format!("{name}{colon}{text}", colon = crate::i18n::colon()))))
+            .when(v.is_some(), |d| {
+                let said = format!("{name}{colon}{text}", colon = crate::i18n::colon());
+                let copied = said.clone();
+                d.tooltip(tip(said))
+                    .right_menu(right::by(cx, |v| &v.model, move |m, _| right::day(date, copied.clone(), m)))
+            })
     };
     div()
         .flex_1()
@@ -409,6 +415,11 @@ fn year_body(a: &CalendarArgs, skin: &Skin, cx: &mut Context<StatsView>) -> Div 
                 .relative()
                 .mt(px(6.))
                 .h(px(tall))
+                .when_some(hover.and_then(|i| year.date(i)), |d, date| {
+                    let (name, text) = told(a.history, date, a.flow);
+                    let said = format!("{name}{colon}{text}", colon = crate::i18n::colon());
+                    d.right_menu(right::by(cx, |v| &v.model, move |m, _| right::day(date, said.clone(), m)))
+                })
                 .child(grid)
                 .children(card),
         )

@@ -556,6 +556,7 @@ impl HeroView {
             .on_mouse_down(
                 MouseButton::Right,
                 cx.listener(|this, e: &MouseDownEvent, window, cx| {
+                    cx.stop_propagation();
                     this.tile_menu(Tile::Speed, e.position, window, cx);
                     window.prevent_default();
                 }),

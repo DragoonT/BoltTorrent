@@ -22,13 +22,17 @@ use crate::{
     model::{Filter, Gate, SortKey, ViewMode},
     motion,
     theme::{self, Palette, glyph},
-    views::details::{many::panel_speaks_of_many, ui::seg},
+    views::{
+        details::{many::panel_speaks_of_many, ui::seg},
+        popup::RightMenu as _,
+        right,
+    },
 };
 
 use super::{
     Frame, ListView, PopupKind, SEARCH, SearchEscape, actions,
     menu::{Cat, RowAct},
-    sort::{filter_label_in, pauses, sort_label_in, starts},
+    sort::{filter_label_in, passes_in, pauses, sort_label_in, starts},
     tracker_lines,
     ui::{self, Variant, button, icon, icon_button, quiet_icon, text_width, tip},
 };
@@ -365,6 +369,8 @@ impl ListView {
                     fk == Filter::Attention,
                     p,
                 )
+                .debug_selector(move || format!("chip-{fk:?}"))
+                .right_menu(right::of(&self.model, move |m, cx| right::group(m, cx, move |scope, t| passes_in(scope, fk, t))))
                 .on_click(cx.listener(move |this, ev: &ClickEvent, window, cx| {
                     this.model.update(cx, |m, cx| m.set_filter(fk, cx));
                     // A chip is a Tab stop; a click on it leaves the keys with the rows it
@@ -407,6 +413,7 @@ impl ListView {
 
     /// The category and the trackers: a mark alone, or the chosen one by its name.
     fn category_button(&mut self, word: bool, p: &Palette, cx: &mut Context<Self>) -> AnyElement {
+        let of = self.cat.clone();
         let title = L("Category and tracker", "Категория и трекер");
         let face = if self.cat == Cat::All {
             ui::quiet_face("list-cat", p).child(theme::svg_icon_inherit("tag", 16.))
@@ -426,6 +433,10 @@ impl ListView {
                 None => title.to_owned(),
             }))
         });
+        let face = face.debug_selector(|| "list-cat".into()).right_menu(right::of(&self.model, move |m, cx| {
+            let of = of.clone();
+            right::group(m, cx, move |_, t| of.passes(t))
+        }));
         self.opens(face, PopupKind::Category, false, p, cx)
     }
 

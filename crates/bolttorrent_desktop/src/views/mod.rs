@@ -54,6 +54,7 @@ pub mod popup;
 pub mod remote;
 pub mod removals;
 pub mod session_ctl;
+pub mod right;
 pub mod rss;
 pub mod search;
 pub mod search_filter;

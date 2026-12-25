@@ -49,6 +49,9 @@ items into the signed update file. -->
   at the end. The speed you have now lies on the same scale, and what a limit would take off it turns amber while you drag. The
   limit holds once you let go. The wheel and the arrow keys go by a notch, the number can be typed, and the limit there was
   comes back with one press or Ctrl+Z. Quiet mode is a switch there. “Show as a list” brings the old menu, and it is remembered.
+- The right button opens a menu nearly everywhere: on every tile, on the network, the speed and Settings in the title, on each part of the
+  status bar, the empty part of the list, a filter, the details with their folder, trackers and dates, a line of a log, a finished
+  download, a day in Statistics, an award, a setting. What can be copied is copied there. The menu of a text box speaks your language.
 
 ## 2.8.1 — 2026-12-24
 

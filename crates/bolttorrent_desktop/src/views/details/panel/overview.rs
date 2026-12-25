@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::theme::Words as _;
+use crate::views::{popup::RightMenu as _, right};
 
 impl DetailsView {
     /// The map of the pieces is worth its place only while they come or are checked.
@@ -419,13 +420,16 @@ impl DetailsView {
             "Here is everyone the tracker counts, not only those you are connected to.",
             "Здесь все, кого насчитал трекер, а не только те, с кем вы соединены.",
         ));
-        items.push(row_with(L("Swarm", "В рое"), Some(help), swarm, p).into_any_element());
+        let copied = t.seeders.map(|s| format!("{s} / {}", t.leechers.unwrap_or(0))).unwrap_or_default();
+        let swarm = row_with(L("Swarm", "В рое"), Some(help), swarm, p);
+        items.push(self.copied(swarm, L("Swarm", "В рое"), copied).into_any_element());
         if let Some(tr) = t
             .trackers
             .iter()
             .find(|x| x.error.is_none() && x.contacted)
             .or_else(|| t.trackers.first())
         {
+            let (h, host) = (t.info_hash.clone(), tr.host.clone());
             items.push(
                 row(
                     L("Tracker", "Трекер"),
@@ -436,6 +440,7 @@ impl DetailsView {
                         .child(div().text_color(p.text_3).child(tracker_sub(tr))),
                     p,
                 )
+                .right_menu(right::of(&self.model, move |m, _| right::tracker(&h, &host, None, m)))
                 .into_any_element(),
             );
         }
@@ -460,14 +465,16 @@ impl DetailsView {
                 .into_any_element(),
             );
         }
-        items.push(row(L("Added", "Добавлена"), added_words(t.added_unix, now), p).into_any_element());
+        let added = added_words(t.added_unix, now);
+        let line = row(L("Added", "Добавлена"), added.clone(), p);
+        items.push(self.copied(line, L("Added", "Добавлена"), added).into_any_element());
         if let Some(at) = t.finished_unix.filter(|_| t.kind == Kind::Intake) {
-            items.push(row(L("Downloaded", "Скачана"), ago(at, now), p).into_any_element());
+            let line = row(L("Downloaded", "Скачана"), ago(at, now), p);
+            items.push(self.copied(line, L("Downloaded", "Скачана"), ago(at, now)).into_any_element());
         }
         if t.seeding_secs > 0 && (t.kind == Kind::Air || t.finished) {
-            items.push(
-                row(L("Seeding for", "Раздаётся"), duration(t.seeding_secs), p).into_any_element(),
-            );
+            let line = row(L("Seeding for", "Раздаётся"), duration(t.seeding_secs), p);
+            items.push(self.copied(line, L("Seeding for", "Раздаётся"), duration(t.seeding_secs)).into_any_element());
         }
         if t.kind == Kind::Intake {
             items.push(self.seed_to_row(t, p, cx));
