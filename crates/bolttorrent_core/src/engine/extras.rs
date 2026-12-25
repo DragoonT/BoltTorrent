@@ -473,8 +473,13 @@ async fn run(sh: Weak<Shared>, shutdown: CancellationToken) {
         if let (Some(url), Some(session)) = (&url, &session)
             && tokio::time::Instant::now() >= next_url_fetch
         {
+            // A server that does not answer must not hold the program when it quits (issue #78).
+            let fetched = tokio::select! {
+                fetched = fetch_tracker_list(session, url) => fetched,
+                _ = shutdown.cancelled() => break,
+            };
             next_url_fetch = tokio::time::Instant::now()
-                + match fetch_tracker_list(session, url).await {
+                + match fetched {
                     Ok(tiers) => {
                         let count = tiers.iter().map(Vec::len).sum();
                         tracing::info!("Tracker list loaded: {count} tracker(s)");

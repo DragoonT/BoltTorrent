@@ -389,3 +389,23 @@ async fn trackers_of_the_web_list_reach_what_was_added_before_it() {
     assert_eq!(of_web(&engine, &next), [1, 2], "the list of the last time");
     engine.shutdown().await;
 }
+
+/// Issue #78: a server that is slow with the list does not hold the program when it quits.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn quitting_does_not_wait_for_the_web_list() {
+    init_logs();
+    let tmp = tempfile::tempdir().unwrap();
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let list = format!("http://{}/all.txt", listener.local_addr().unwrap());
+    let engine = engine_with(tmp.path(), |s| {
+        s.settings.net.add_trackers_url_enabled = true;
+        s.settings.net.add_trackers_url = list;
+    })
+    .await;
+    // It takes the question and says nothing.
+    let (_asked, _) = tokio::time::timeout(Duration::from_secs(20), listener.accept()).await.unwrap().unwrap();
+    let from = std::time::Instant::now();
+    engine.shutdown().await;
+    let took = from.elapsed();
+    assert!(took < Duration::from_secs(3), "it took {took:?}");
+}
