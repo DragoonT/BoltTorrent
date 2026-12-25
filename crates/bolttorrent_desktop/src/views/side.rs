@@ -325,7 +325,8 @@ impl SideView {
             .touch(p.raise_2, p.text, theme::r(6.))
     }
 
-    /// A line of one row: an icon, a name that gives way, and what is said of it on the right.
+    /// A line of one row: an icon, a name that gives way, and what is said of it on the right; under
+    /// the name where the column is too narrow for both.
     fn one_row(
         &self,
         id: String,
@@ -336,18 +337,26 @@ impl SideView {
     ) -> Stateful<Div> {
         self.pressable(id, p)
             .py(px(5.))
-            .row(8.)
+            .flex()
+            .gap(px(8.))
             .text(12.5, 18.)
-            .child(icon)
-            .child(div().rest().truncate().text_color(p.text).child(name.to_owned()))
+            .child(div().h(theme::fs(18.)).flex_shrink_0().middle().child(icon))
             .child(
                 div()
-                    .flex_shrink_0()
-                    .whitespace_nowrap()
-                    .text_size(theme::fs(12.))
-                    .font_features(theme::tnum())
-                    .text_color(p.text_3)
-                    .child(said),
+                    .rest()
+                    .flex()
+                    .flex_wrap()
+                    .gap_x(px(8.))
+                    .child(div().flex_1().min_w(theme::fs(72.)).truncate().text_color(p.text).child(name.to_owned()))
+                    .child(
+                        div()
+                            .flex_shrink_0()
+                            .whitespace_nowrap()
+                            .text_size(theme::fs(12.))
+                            .font_features(theme::tnum())
+                            .text_color(p.text_3)
+                            .child(said),
+                    ),
             )
     }
 
