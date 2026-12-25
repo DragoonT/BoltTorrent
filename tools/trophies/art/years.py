@@ -3,6 +3,7 @@ from far below and gets its golden crown; a lighthouse is pulled out of its rock
 from art import trophy
 from art.beasts import drop, part
 from art.nature import BUOY_RED, BUOY_WHITE, Few, Sparse, beside, buoy, clump, cloud, deep, limb, riding, wood
+from art.thrift import every, keyed2, spun, thrift
 from space import *  # noqa: F403
 
 
@@ -22,10 +23,43 @@ def blown(t, name, x, y, t0, life, to, colour, dark, k=1.0, seed=0, parent=None)
     return l
 
 
-@trophy("veteran_2", fit=(0.965, (256, 498)), acts=True)
+def tenant_whole(g, gape, wide=lambda f: 1.0, legs=lambda f: 0.0, step=2):
+    """The one that lives in the tree house, all of him, in his nightcap: his middle at (0, 0), about 90 px high.
+    gape(f): how wide his mouth is open, wide(f): his eyes, legs(f): degrees they swing."""
+    fur, cap_, suit = enamel("#e07f35"), enamel("#3f7be8"), enamel("#5b93f2")
+    tail = spline((8, 34, 0), (34, 40), (52, 22), (50, -2), (38, -16), (36, 6), (24, 18))
+    g.paint(tail, (fur.dark, 100, 11), lin((20, -10), (44, 40), "#ffe6c4", *fur.fill))
+    for sx in (-1, 1):
+        leg = g.group(pivot=(sx * 9, 32), r=B(lambda f, sx=sx: legs(f) + sx * 4, step))
+        leg.stroke(poly((sx * 9, 32), (sx * 11, 45), closed=False), fur.dark, 19)
+        leg.stroke(poly((sx * 9, 32), (sx * 11, 45), closed=False), fur.fill[0], 9)
+    g.paint(spline((0, 6), (17, 14), (21, 30), (12, 42), (-12, 42), (-21, 30), (-17, 14)), (suit.dark, 100, 11), lin((-12, 6), (14, 42), "#ffffff", "#e3eeff", "#a9c4f2"))
+    g.stroke([spline((-17, y), (0, y + 3), (17, y), closed=False) for y in (20, 32)], cap_.fill[1], 5)
+    for sx in (-1, 1):
+        g.paint(Path([(sx * 8, -31, sx * 8, -31, sx * 10, -43), (sx * 21, -55) * 3, (sx * 24, -25, sx * 26, -39, sx * 24, -25)]), (fur.dark, 100, 10), fur.fill[1])
+    g.paint(spline((0, -42), (22, -34), (29, -15), (20, 3), (0, 9), (-20, 3), (-29, -15), (-22, -34)), (fur.dark, 100, 11), lin((-20, -40), (20, 6), *fur.fill))
+    g.fill([ell(-9, -4, 11, 9), ell(9, -4, 11, 9)], "#ffe6c4")
+    for sx in (-1, 1):
+        e = g.group(pivot=(sx * 12, -17), s=B(lambda f: (100 * wide(f),) * 2, step))
+        e.fill(ell(sx * 12, -17, 8.4, 9.8), "#2a1420")
+        e.fill(ell(sx * 12 - 2.6, -21, 3.4), "#ffffff")
+    m = g.group(pivot=(0, -3), s=B(lambda f: (60 + 40 * gape(f), 100 * gape(f)), step))
+    m.fill(Path([(-8, -3) * 3, (0, 11, -6, 9, 6, 9), (8, -3) * 3]), "#7a2a24")
+    g.fill(ell(0, -8, 4.6, 3.4), "#7a2a24")
+    cap = spline((-24, -31, 0), (-14, -51), (10, -61), (36, -51), (44, -31, 0), (28, -41), (22, -31, 0), (0, -38))
+    g.paint(cap, (cap_.dark, 100, 10), lin((-20, -57), (40, -27), *cap_.fill))
+    g.stroke(spline((-23, -32), (0, -40), (23, -32), closed=False), cap_.dark, 15)
+    g.stroke(spline((-23, -32), (0, -40), (23, -32), closed=False), "#ffffff", 7)
+    g.paint(ell(43, -29, 6.5), (cap_.dark, 100, 8), "#ffffff")
+
+
+@trophy("veteran_2", fit=(0.965, (256, 498)), acts=True, plays=True)
 def tree_house(t):
     """In its second year the oak gets a tenant. The house is put up before our eyes: floor, walls, the roof dropped on
-    top, the ladder let down, sign and swing; then the light goes on and somebody looks out."""
+    top, the ladder let down, sign and swing; then the light goes on and somebody looks out. Play: he jumps out of the
+    window on to his swing, swings higher and higher, lets go, and flies home through the window head over heels."""
+    thrift(t, 1.4)
+    out_at, sits_at, goes, home = 8, 28, 77, 101          # the play
     grass, bark, plank, roof = enamel("#58b947"), enamel("#8a5a34"), enamel("#d2924e"), enamel("#d8453a")
     up, floor, walls, land, lets, light = 8, 27, 35, 55, 60, 82
     yaw = add(come(t, (0, -34), (up, -34, "out"), (50, 6), (72, 0), (END, 0)), t.live(sway(15)))
@@ -50,8 +84,10 @@ def tree_house(t):
     # ---- the tree ----
     tall = come(t, (0, 0.0), (up, 0.0, "out"), (up + 16, 1.05), (up + 25, 0.98), (up + 34, 1), (END, 1))
     thin = come(t, (0, -0.3), (up, -0.3, "out"), (up + 18, 0.03), (up + 27, 0), (land, 0, "out"), (land + 4, 0.05), (land + 11, -0.012), (land + 19, 0.008), (land + 28, 0), (END, 0))
-    lean = add(come(t, (0, 0), (up, 0.0), (22, -0.05), (34, 0.03), (48, -0.012), (land, 0), (land + 8, 0.018), (land + 20, -0.012), (land + 33, 0), (END, 0)), t.live(sway(0.012, 1, -0.1)))
-    whole = [0, *range(up, 100, 2), *range(100, END, 9), END] if t.enters else 9
+    lean = add(come(t, (0, 0), (up, 0.0), (22, -0.05), (34, 0.03), (48, -0.012), (land, 0), (land + 8, 0.018), (land + 20, -0.012), (land + 33, 0), (END, 0)), t.live(sway(0.012, 1, -0.1)),
+               act(t, (0, 0), (sits_at, 0), (37, -0.010), (51, 0.014), (65, -0.022), (goes, 0.028), (91, -0.018), (home, -0.004), (home + 6, -0.022), (home + 17, 0.012), (home + 29, -0.005), (home + 42, 0), (END, 0)))
+    thin = add(thin, act(t, (0, 0), (sits_at - 1, 0, "out"), (sits_at + 5, 0.018), (sits_at + 15, 0), (home - 1, 0, "out"), (home + 5, 0.022), (home + 15, -0.008), (home + 26, 0), (END, 0)))
+    whole = [0, *range(up, 100, 2), *range(100, END, 9), END] if t.enters else every(t, 9)
     tree = pose(t, "tree", None, (256, 432), lean=lean, squash=thin, k=tall, step=whole)
 
     def heap(name, cx, cy, rx, ry, z, seed, born, dl=0.0, n=9):
@@ -147,9 +183,10 @@ def tree_house(t):
     room = t.layer("tenant", deck, pivot=(256, 272), ip=light + 4 if t.enters else 0).clip(F(pane))
     look0 = light + 8
     peeps = come(t, (0, 48), (look0, 48, "out"), (look0 + 10, -5), (look0 + 17, 2), (look0 + 24, 0), (END, 0))
-    side_ = add(come(t, (0, 0), (look0 + 8, 0), (look0 + 15, -1), (look0 + 24, -1), (look0 + 32, 0.7), (look0 + 44, 0), (END, 0)), t.live(sway(1, 1, 0.12), (130, 176)))
+    peeps = add(peeps, act(t, (0, 0), (3, -4, "in"), (out_at + 1, 50), (home - 1, 50, "hold"), (home, 2, "in"), (home + 7, 48), (home + 18, 48, "out"), (home + 29, -5), (home + 37, 2), (home + 45, 0), (END, 0)))
+    side_ = add(act(t, (0, 0), (home + 29, 0), (home + 37, -1.6), (home + 45, 1.2), (home + 54, 0), (END, 0)), come(t, (0, 0), (look0 + 8, 0), (look0 + 15, -1), (look0 + 24, -1), (look0 + 32, 0.7), (look0 + 44, 0), (END, 0)), t.live(sway(1, 1, 0.12), (130, 176)))
     fur, cap_ = enamel("#e07f35"), enamel("#3f7be8")
-    fr = [light + 4, *range(look0, look0 + 48, 3), *range(look0 + 54, END, 9), END] if t.enters else 9
+    fr = [light + 4, *range(look0, look0 + 48, 3), *range(look0 + 54, END, 9), END] if t.enters else every(t, 9, 2)
     deepin = deep(s, 26)
     g = room.group(pivot=(290, 240), s=(80, 80), d=B(lambda f: (deepin.at(f, 216, 240)[0] - 290 + 2.5 * side_(f), peeps(f) - 14 + 1.0 * math.sin(TAU * 2 * f / END)), fr), r=B(lambda f: 5 * side_(f), fr))
     for sx in (-1, 1):
@@ -159,7 +196,7 @@ def tree_house(t):
     g.paint(head, (fur.dark, 100, 11), lin((270, 218), (310, 262), *fur.fill))
     face = g.group(d=B(lambda f: (6 * side_(f) + 0.12 * yaw(f), 0), fr))
     face.fill([ell(281, 253, 11, 9), ell(299, 253, 11, 9)], "#ffe6c4")
-    lids_ = (look0 + 28,) if t.enters else (44, 118, 131)
+    lids_ = (look0 + 28,) if t.enters else (44, 118, 131) if not t.plays else (home + 33, home + 42, home + 51)
 
     def shut(f):
         return max(smooth((f - a) / 3) * (1 - smooth((f - a - 4) / 4)) for a in lids_)
@@ -231,15 +268,15 @@ def tree_house(t):
         g.stroke(rail, plank.dark, 15)
         g.stroke(rail, plank.fill[0], 5.5)
 
-    def hang(name, x, y, z, t0, first, late_, amp):
+    def hang(name, x, y, z, t0, first, late_, amp, more=None):
         """It is let down on its ropes, brakes and swings itself out; afterwards it stirs, each in its own time."""
         out_ = come(t, (0, 0.0), (t0, 0.0, "in"), (t0 + 9, 1.10, "out"), (t0 + 14, 0.95), (t0 + 19, 1), (END, 1))
-        turn = add(come(t, (0, first), (t0 + 6, first), (t0 + 17, -0.72 * first), (t0 + 29, 0.45 * first), (t0 + 42, -0.22 * first), (t0 + 56, 0.07 * first), (t0 + 70, 0), (END, 0)), t.live(sway(amp, 1, late_), (138, 176)))
-        k = [t0, *range(t0 + 2, t0 + 22, 2), *range(t0 + 25, t0 + 72, 4), *range(t0 + 80, END, 9), END] if t.enters else 9
+        turn = add(come(t, (0, first), (t0 + 6, first), (t0 + 17, -0.72 * first), (t0 + 29, 0.45 * first), (t0 + 42, -0.22 * first), (t0 + 56, 0.07 * first), (t0 + 70, 0), (END, 0)), t.live(sway(amp, 1, late_), (138, 176)), more or (lambda f: 0.0))
+        k = [t0, *range(t0 + 2, t0 + 22, 2), *range(t0 + 25, t0 + 72, 4), *range(t0 + 80, END, 9), END] if t.enters else every(t, 9, 2 if name == "swing" else 3)
         at = deep(s, z).at
         return t.layer(name, deck, pivot=(x, y), ip=t0 if t.enters else 0, d=B(lambda f: tuple(p - q for p, q in zip(at(f, x, y), (x, y))), k), r=B(turn, k), s=B(lambda f: (100 * cos(yaw(f)), 100 * out_(f)), k))
     cord, rope = "#5a3410", "#f0d09a"
-    ld = hang("ladder", 256, 292, deck_z, lets, 7, -0.06, 1.5)
+    ld = hang("ladder", 256, 292, deck_z, lets, 7, -0.06, 1.5, act(t, (0, 0), (goes, 0), (goes + 6, 6), (goes + 18, -4), (goes + 31, 2), (goes + 45, 0), (END, 0)))
     ropes = [spline((x, 292), (x - 2, 340), (x + 1, 398), closed=False) for x in (238, 274)]
     ld.stroke(ropes, cord, 12)
     for i in range(5):
@@ -247,7 +284,7 @@ def tree_house(t):
         ld.stroke(rung, plank.dark, 16)
         ld.stroke(rung, plank.fill[0], 6.5)
     ld.stroke(ropes, rope, 4.5)
-    sn = hang("sign", 158, 292, deck_z - 8, lets + 5, 26, -0.1, 3.5)
+    sn = hang("sign", 158, 292, deck_z - 8, lets + 5, 26, -0.1, 3.5, act(t, (0, 0), (sits_at, 0), (40, 5), (54, -7), (68, 9), (82, -8), (home, 3), (home + 9, -15), (home + 21, 10), (home + 34, -5), (home + 48, 0), (END, 0)))
     for x in (142, 174):
         sn.stroke(poly((x, 290), (x, 326), closed=False), cord, 9)
         sn.stroke(poly((x, 290), (x, 326), closed=False), rope, 3.4)
@@ -257,17 +294,53 @@ def tree_house(t):
     sn.fill(two, lin((142, 330), (174, 370), *GOLD.fill[1:6]))
     heap("leaves low l", 106, 252, 52, 44, 44, 31, 18, 0.012, 7)
     heap("leaves low r", 402, 250, 52, 44, 40, 35, 20, 0.0, 7)
-    sg = hang("swing", 354, 292, deck_z - 8, lets + 10, -34, -0.16, 5)
+    swings = act(t, (0, 0), (sits_at, 0, "out"), (37, -26), (51, 38), (65, -52), (goes + 2, 62), (goes + 15, -40), (goes + 28, 26), (goes + 41, -15), (goes + 54, 8), (goes + 67, -3), (goes + 82, 0), (END, 0))
+    sg = hang("swing", 354, 292, deck_z - 8, lets + 10, -34, -0.16, 5, swings)
     for x in (338, 370):
         sg.stroke(poly((x, 290), (x, 378), closed=False), cord, 11)
         sg.stroke(poly((x, 290), (x, 378), closed=False), rope, 4.5)
     part(sg, rrect(324, 374, 60, 15, 6), roof, w=5, edge=3, ang=80, skirt=14)
+    if t.plays:
+        seat, big = deep(s, deck_z - 8).at, 1.12
+        rides_ = add(swings, sway(5, 1, -0.16))
+
+        def on_swing(f):
+            """His middle, 46 px over the seat along the ropes."""
+            (x, y), r = seat(f, 354, 292), rides_(f)
+            return x - 42 * sin(r), y + 42 * cos(r)
+        def leaps(a, b):
+            """Out of the window and on to the swing."""
+            l = t.layer("tenant leaps", deck, pivot=(0, 0), ip=a, op=b, d=B(lambda f: (lambda q, p, w: (lerp(w[0], p[0], q), lerp(w[1], p[1], q ** 1.5) - 74 * math.sin(math.pi * q ** 0.8)))(clamp((f - a) / (b - a)), on_swing(b), F.at(f, 216, 226)), 2, a, b),
+                        s=B(lambda f: (100 * lerp(0.58, big, smooth((f - a) / 15)),) * 2, 2, a, b), r=B(lambda f: 26 * math.sin(math.pi * (f - a) / (b - a)) - 5 * smooth((f - a) / (b - a)), 2, a, b))
+            tenant_whole(l, lambda f: 0.8, legs=lambda f: -30)
+
+        def swings_(a, b):
+            """He leans back on the way forth and pumps with his legs."""
+            l = t.layer("tenant swings", deck, pivot=(0, 0), ip=a, op=b, d=B(on_swing, 1, a, b), r=B(lambda f: rides_(f) + 0.22 * (rides_(max(f - 5, 0)) - rides_(f)), 2, a, b), s=(100 * big,) * 2)
+            tenant_whole(l, lambda f: 0.55 + 0.45 * smooth((f - 44) / 14), legs=lambda f: clamp(2.4 * (swings(min(f + 3, b)) - swings(f)), -34, 34), step=3)
+            for sx in (-1, 1):
+                # His hands on the ropes.
+                hand = spline((sx * 15, 16), (sx * 21, 10), (sx * 15, -1), closed=False)
+                l.stroke(hand, "#7a3c14", 13)
+                l.stroke(hand, "#f0a05a", 5.5)
+
+        def flies(a, b):
+            """Head over heels, and in at the window."""
+            l = t.layer("tenant flies", deck, pivot=(0, 0), ip=a, op=b, d=B(lambda f: (lambda q, p, w: (lerp(p[0], w[0], q), lerp(p[1], w[1], q) - 96 * math.sin(math.pi * q)))((f - a) / (b - a), on_swing(a), F.at(f, 216, 226)), 2, a, b),
+                        r=B(lambda f: lerp(rides_(a), -360, (f - a) / (b - a)), 2, a, b), s=B(lambda f: (100 * lerp(big, 0.56, smooth((f - a - 6) / (b - a - 7))),) * 2, 2, a, b))
+            tenant_whole(l, lambda f: 1.25, lambda f: 1.2, lambda f: 26 * math.sin(f * 0.8))
+        leaps(out_at, sits_at)
+        swings_(sits_at, goes)
+        flies(goes, home)
 
     if t.enters:
         # The roof shakes a few leaves out of the crown.
         for i, (x, y, dx, dy) in enumerate(((112, 150, -40, 150), (150, 90, -76, 120), (390, 130, 52, 150), (356, 84, 84, 130), (420, 220, 26, 190), (88, 230, -30, 190))):
             blown(t, "leaf", x, y, land + 1 + 2 * (i % 3), 40 + 4 * (i % 3), (x + dx, y + dy), ("#5fcf98", "#a4f0ac", "#2fa57c")[i % 3], PINE[0], 1.0, i)
         spark(t, 150, 100, 126, 36, dur=44)
+    elif t.plays:
+        for i, (x, y, dx, dy) in enumerate(((112, 150, -40, 150), (390, 130, 52, 150), (150, 90, -70, 130))):
+            blown(t, "leaf", x, y, home + 2 + 2 * i, 40, (x + dx, y + dy), ("#5fcf98", "#a4f0ac", "#2fa57c")[i % 3], PINE[0], 1.0, i)
     else:
         spark(t, 148, 104, 22, 36, dur=44)
         spark(t, 256, 36, 104, 34, dur=44)
@@ -276,11 +349,15 @@ def tree_house(t):
 HONEY = ("#8f3c08", "#e07d18", "#ffb52c", "#fff08a")
 
 
-@trophy("veteran_3", fit=(0.95, (256, 238)), acts=True)
+@trophy("veteran_3", fit=(0.95, (256, 238)), acts=True, plays=True)
 def golden_tree(t):
     """In its third year it does not need the ground any more. The island comes up out of the depth, turning, and brakes
-    on its crystals; the spring runs over the edge, golden leaves gather to a crown, the lanterns light one by one."""
+    on its crystals; the spring runs over the edge, golden leaves gather to a crown, the lanterns light one by one. Play: a
+    power cut. The crystals and the lanterns flicker and go out, the island drops, its leaves stay behind in the air;
+    then the crystals catch, and up it comes again."""
+    thrift(t, 1.5, rough=(18, 100))
     here, spill, leafs, lamps = 38, 42, 46, 68
+    gone_, drops_, catch = 16, 19, 48          # the play: dark; it falls; the crystals are on again
     c0 = (256, 256)
     yaw = add(come(t, (0, -96, "lin"), (here, 8, "out"), (here + 12, 13), (here + 34, 0), (END, 0)), t.live(sway(15)))
     s = Turned(yaw, cx=256, foot=344, step=grid(t, yaw, 45))
@@ -289,10 +366,20 @@ def golden_tree(t):
     near = (lambda f: smooth((f - 2) / 7) / (1 + 7 * (1 - clamp((f - 2) / (here - 2))) ** 1.5) + 0.035 * settle(f, here - 3, 1, 26, 0.07) * calm(f)) if t.enters else (lambda f: 1.0)
     down = add(come(t, (0, 150, "lin"), (12, 118, "lin"), (here, -8, "out"), (here + 9, -17), (here + 26, 5), (here + 44, -3), (here + 62, 2), (here + 78, 0), (END, 0)), t.live(sway(5, 1, 0.05)))
     tilt = add(come(t, (0, 12), (16, 10), (here, -7), (here + 16, 4), (here + 34, -2.2), (here + 54, 0.8), (here + 72, 0), (END, 0)), t.live(sway(1.2, 1, 0.2)))
+    dark = lambda f: 0.0
+    if t.plays:
+        dark = keyed((0, 0), (3, 0), (6, 0.75), (9, 0.1), (12, 0.1), (gone_, 1), (catch - 4, 1), (catch - 1, 0.4), (catch, 0.9), (catch + 3, 0), (END, 0))
+        fall = act(t, (0, 0), (drops_, 0, "in"), (catch - 3, 1, "out"), (catch + 7, 1.12), (catch + 14, 1.02, "io"), (catch + 34, -0.10), (catch + 50, 0.045), (catch + 66, -0.012), (catch + 80, 0), (END, 0))
+        near = lambda f: 1 - 0.27 * fall(f) * (1 if fall(f) > 0 else 0.35)
+        down = add(down, act(t, (0, 0), (8, 3), (12, 0), (drops_, 4), (END, 0)), lambda f: 58 * fall(f))
+        tilt = add(tilt, act(t, (0, 0), (7, -1.6), (13, 1.4), (drops_, 3), (catch - 6, 10), (catch + 8, -7), (catch + 24, 4), (catch + 42, -2), (catch + 60, 0), (END, 0)))
     power = add(come(t, (0, 1.2), (here - 12, 1.2, "in"), (here, 1.4, "out"), (here + 26, 0.9), (END, 0.9)), t.live(sway(0.16, 1, 0.35)))
-    whole = [0, 2, *range(5, here + 14, 2), *range(here + 14, 120, 4), *range(124, END, 9), END] if t.enters else 9
+    if t.plays:
+        shone = power
+        power = lambda f: shone(f) * (1 - 0.94 * dark(f)) + act(t, (0, 0), (catch - 1, 0, "out"), (catch + 5, 1.1), (catch + 40, 0.3), (catch + 66, 0), (END, 0))(f)
+    whole = [0, 2, *range(5, here + 14, 2), *range(here + 14, 120, 4), *range(124, END, 9), END] if t.enters else every(t, 9, 2)
     crowned = come(t, (0, 0.0), (leafs + 2, 0.0), (leafs + 24, 1.25), (leafs + 40, 0.9), (END, 0.9))
-    rich = add(crowned, t.live(sway(0.1, 1, 0.1)))
+    rich = add(crowned, t.live(sway(0.1, 1, 0.1)), lambda f: -0.85 * dark(f)) if t.plays else add(crowned, t.live(sway(0.1, 1, 0.1)))
     back = t.layer("halo", pivot=(256, 160), d=B(lambda f: (0, down(f)), whole), s=B(lambda f: (72 + 30 * rich(f),) * 2, whole), o=B(lambda f: min(100, 80 * rich(f)), whole))
     glow(back, (256, 160), 225, "#ffc93a", 0.5)
 
@@ -335,6 +422,11 @@ def golden_tree(t):
             return x + w * clamp(sin(az + 1.3 * yaw(f)), -0.98, 0.98)
         g.fill(s.morph(lambda f, x=x, y=y, w=w, h=h, cut=cut: poly((x - w, y - 12), (cut(f, -20), y - 12), (cut(f, -20), y + h * 0.6), (x, y + h), (x - w * 1.05, y + h * 0.55))), "#d4fbff")
         g.fill(s.morph(lambda f, x=x, y=y, w=w, h=h, cut=cut: poly((cut(f, 28), y - 12), (x + w, y - 12), (x + w * 1.05, y + h * 0.55), (x, y + h), (cut(f, 28), y + h * 0.6))), "#1285d2")
+
+        if t.plays:
+            # Out: cold and dark. Caught: white for a moment.
+            g.fill(body_, "#143a5c", o=B(lambda f: 82 * dark(f), 1))
+            g.fill(body_, "#ffffff", o=B(keyed((0, 0), (catch + 1, 0), (catch + 4, 88), (catch + 22, 0), (END, 0)), 2))
 
     rk = t.layer("rock", isle)
     rnd, n = random.Random(5), 9
@@ -423,8 +515,10 @@ def golden_tree(t):
         g.stroke(poly((0, 0), (0, l_), closed=False), "#ffffff", 4.5)
 
     # ---- the tree ----
-    lean = add(come(t, (0, 0), (here - 8, 0.04), (here + 8, -0.05), (here + 24, 0.03), (here + 42, -0.012), (here + 60, 0), (END, 0)), t.live(sway(0.014, 1, -0.1)))
-    tree = pose(t, "tree", isle, (256, 344), lean=lean, step=whole)
+    lean = add(come(t, (0, 0), (here - 8, 0.04), (here + 8, -0.05), (here + 24, 0.03), (here + 42, -0.012), (here + 60, 0), (END, 0)), t.live(sway(0.014, 1, -0.1)),
+               act(t, (0, 0), (7, 0.02), (13, -0.02), (drops_, 0), (catch - 6, -0.05), (catch + 7, 0.07), (catch + 23, -0.045), (catch + 40, 0.022), (catch + 58, -0.008), (catch + 72, 0), (END, 0)))
+    rush = act(t, (0, 0), (drops_ - 1, 0), (catch - 6, -0.07), (catch + 5, 0.075), (catch + 18, -0.025), (catch + 34, 0.03), (catch + 50, -0.01), (catch + 64, 0), (END, 0))
+    tree = pose(t, "tree", isle, (256, 344), lean=lean, step=whole, **(dict(squash=rush) if t.plays else {}))
 
     def heap(name, cx, cy, rx, ry, z, seed, born, dl=0.0, n=9):
         size = come(t, (0, 0.0), (born, 0.0, "out"), (born + 12, 1.10), (born + 22, 0.97), (born + 32, 1), (END, 1))
@@ -473,16 +567,20 @@ def golden_tree(t):
         out_ = come(t, (0, 0.0), (t0, 0.0, "in"), (t0 + 8, 1.12, "out"), (t0 + 13, 0.95), (t0 + 18, 1), (END, 1))
         turn = add(come(t, (0, 0), (t0, q * 26), (t0 + 13, -q * 17), (t0 + 25, q * 10), (t0 + 38, -q * 5), (t0 + 50, 0), (END, 0)), t.live(sway(5, 1, -0.13 - 0.05 * i), (128, 176)))
         lit_ = come(t, (0, 0.0), (t0 + 11, 0.0, "hold"), (t0 + 12, 1.0), (t0 + 15, 0.25), (t0 + 20, 1), (END, 1)) if t.enters else (lambda f: 1.0)
+        if t.plays:
+            j, on_ = (0, 2, 1, 3)[i], catch + 16 + 9 * (0, 1, 2, 3)[i]
+            lit_ = keyed((0, 1), (3 + j, 1), (6 + j, 0.2), (9 + j, 0.95), (12 + j, 0.9), (gone_ + j, 0), (on_, 0, "hold"), (on_ + 1, 1.0), (on_ + 4, 0.3), (on_ + 9, 1), (END, 1))
+            turn = add(turn, act(t, (0, 0), (8, q * 4), (drops_ - 2, -q * 3), (catch - 8, q * 24), (catch + 6, -q * 30), (catch + 19, q * 20), (catch + 32, -q * 12), (catch + 45, q * 6), (catch + 59, -q * 2), (catch + 74, 0), (END, 0)))
         breath = t.live(sway(0.16, 2, 0.23 * i))
         at = deep(s, z).at
-        k = [t0, *range(t0 + 2, t0 + 22, 2), *range(t0 + 26, t0 + 54, 5), *range(t0 + 60, END, 9), END] if t.enters else 9
+        k = [t0, *range(t0 + 2, t0 + 22, 2), *range(t0 + 26, t0 + 54, 5), *range(t0 + 60, END, 9), END] if t.enters else every(t, 9, 2)
         l = t.layer("lantern", tree, pivot=(x, y), ip=t0 if t.enters else 0, d=B(lambda f: tuple(a - b for a, b in zip(at(f, x, y), (x, y))), k), r=B(turn, k), s=B(lambda f: (100 * min(1, 1.6 * out_(f)), 100 * out_(f)), k))
         l.stroke(poly((x, y), (x, y + length), closed=False), "#3a1d10", 5)
         glow(l, (x, y + length + 20), 58, "#ffe27a", 0.85, opacity=B(lambda f: 82 * lit_(f) * (1 + breath(f)), k))
         b = rrect(x - 15, y + length + 4, 30, 35, 10)
         l.stroke(b, GOLD.dark, 12)
-        l.fill(b, "#8a6a3c") if t.enters else None
-        l.fill(b, rad((x - 3, y + length + 18), 27, (0, "#ffffff"), (0.4, "#fff3b0"), (1, "#ffb52e")), o=B(lambda f: 100 * lit_(f), k) if t.enters else 100)
+        l.fill(b, "#8a6a3c") if t.enters or t.plays else None
+        l.fill(b, rad((x - 3, y + length + 18), 27, (0, "#ffffff"), (0.4, "#fff3b0"), (1, "#ffb52e")), o=B(lambda f: 100 * lit_(f), k) if t.enters or t.plays else 100)
         for yy in (y + length + 2, y + length + 41):
             l.stroke(poly((x - 9, yy), (x + 9, yy), closed=False), GOLD.dark, 11)
             l.stroke(poly((x - 9, yy), (x + 9, yy), closed=False), GOLD.fill[1], 4)
@@ -525,6 +623,19 @@ def golden_tree(t):
             x = 256 + 22 * (i - 2)
             mote(t, [(x, 456 + 6 * (i % 2)), (x + 14 * (i - 2), 474), (x + 22 * (i - 2), 488)], here - 6 + 2 * i, here + 18 + 2 * i, 5 + i % 3, ("#e8ffff", "#6fe6ff")[i % 2])
         spark(t, 168, 92, 118, 38, parent=tree, tint="#fff0a0", dur=40)
+    elif t.plays:
+        # Leaves of the crown hang in the air where it was, and find their way down after it.
+        for i, (x, y, to) in enumerate(((150, 84, (112, 330)), (262, 44, (300, 250)), (368, 92, (410, 320)), (104, 160, (70, 360)), (330, 60, (352, 190)))):
+            a, b = drops_ + 5 + 2 * i, catch + 52 + 4 * i
+
+            def hangs_(f, x=x, y=y, to=to, a=a, b=b, i=i):
+                q = clamp((f - a - 14) / (b - a - 14))
+                return lerp(x, to[0], q) + 15 * math.sin((f - a) * 0.12 + i) * smooth((f - a) / 20), lerp(y, to[1], q ** 1.4) - 10 * smooth((f - a) / 14) * (1 - q)
+            l = t.layer("leaf", pivot=(0, 0), ip=a, op=b, d=B(hangs_, 3, a, b), r=B(lambda f, a=a, i=i: 60 * i + 70 * math.sin((f - a) * 0.10 + i), 4, a, b),
+                        s=B(lambda f, a=a, b=b: (112 * smooth((f - a) / 6) * (1 - smooth((f - b + 14) / 14)),) * 2, 3, a, b))
+            q = leaf(0, 13, 0, 28, 17)
+            l.stroke(q, HONEY[0], 7.5)
+            l.fill(q, ("#ffd84f", "#ff9d2e", "#fff3a6")[i % 3])
     else:
         # Now and then a leaf comes down.
         for t0, pts, k in ((14, [(118, 250), (92, 290), (112, 330), (84, 366)], 0), (96, [(424, 236), (446, 276), (424, 318), (440, 350)], 1)):
@@ -537,20 +648,27 @@ def golden_tree(t):
         spark(t, 338, 94, 118, 36, parent=tree, tint="#fff0a0", dur=44)
 
 
-@trophy("rescuer_10", fit=(0.935, (252, 254)), acts=True)
+@trophy("rescuer_10", fit=(0.935, (252, 254)), acts=True, plays=True)
 def helicopter(t):
     """The life-ring had to learn to fly. It comes out of the distance nose first, brakes, and the ring swings on;
-    then it hangs in the air, and the smallest passenger waves from the door."""
+    then it hangs in the air, and the smallest passenger waves from the door. Play: the passenger jumps out, its two leaves
+    whirl like a rotor of its own, it flies once round the ring and in at the door again."""
+    thrift(t, 1.1)
+    ducks, jumps, back_ = 3, 10, 116          # the play: it bends its knees, it is out, it is at the door again
     red, steel = enamel("#ee3340"), SILVER
     white = Mat(red.line, ["#ffffff", "#f2f5fb", "#cfd8e8"], "#ffffff", "#8592b3")
     here = 56                                          # it has arrived
     yaw = add(come(t, (0, 118, "out"), (here, 44), (here + 22, 22), (here + 44, 32), (END, 32)), t.live(sway(12)))
     pitch = come(t, (0, 2), (30, 6), (here, 20), (here + 26, 12), (END, 13))
-    keys = Glide([*range(0, 80, 6), 80, 90, 100, 112, 126, 144, 162], yaw, 44) if t.enters else swing()
+    keys = Glide([*range(0, 80, 6), 80, 90, 100, 112, 126, 144, 162], yaw, 44) if t.enters else swing() if not t.plays else [*range(0, END, 6), END]
     size = come(t, (0, 0.0, "out"), (14, 0.22, "io"), (here, 1.05), (here + 24, 0.985), (here + 44, 1), (END, 1))
     far = come(t, (0, 214), (18, 176, "io"), (here, -20), (here + 24, 8), (here + 46, 0), (END, 0))
     high = add(come(t, (0, -92), (18, -58), (38, 40, "io"), (here + 4, 10), (here + 26, -5), (here + 46, 0), (END, 0)), t.live(sway(6, 1, 0.0)))
     bank = add(come(t, (0, -4), (22, -15), (38, -12, "io"), (here + 2, 10), (here + 24, -5), (here + 44, 2), (here + 62, 0), (END, 0)), t.live(sway(1.7, 1, 0.3)))
+    if t.plays:
+        # It goes up when it loses him and sinks when it has him back; its nose follows him.
+        high = add(high, act(t, (0, 0), (jumps - 2, 4), (jumps + 12, -4), (jumps + 28, 3), (jumps + 46, 0), (back_, 0, "out"), (back_ + 9, 13), (back_ + 23, -6), (back_ + 38, 2), (back_ + 52, 0), (END, 0)))
+        bank = add(bank, act(t, (0, 0), (jumps - 2, 0), (jumps + 11, -3.4), (jumps + 34, 4), (jumps + 62, 6), (back_ - 14, -3), (back_, 0), (back_ + 9, 4.5), (back_ + 23, -2.5), (back_ + 38, 1), (back_ + 52, 0), (END, 0)))
     c = (208, 198)
     A, H, D = 122, 86, 92                              # the cabin: half as long, high, deep
 
@@ -571,7 +689,8 @@ def helicopter(t):
 
     # ---- the ring on its rope: it lags behind and swings on
     hook = (c[0], c[1] + H * cos(13) - 2)
-    swing_ = add(come(t, (0, 0), (20, -16), (40, -30, "io"), (here + 8, 38), (here + 32, -22), (here + 54, 12), (here + 76, -6), (here + 96, 2), (END, 0)), t.live(sway(4.6, 1, 0.12)))
+    swing_ = add(come(t, (0, 0), (20, -16), (40, -30, "io"), (here + 8, 38), (here + 32, -22), (here + 54, 12), (here + 76, -6), (here + 96, 2), (END, 0)), t.live(sway(4.6, 1, 0.12)),
+                 act(t, (0, 0), (jumps, 0), (jumps + 13, 8), (jumps + 32, -10), (jumps + 54, 14), (jumps + 76, -13), (back_ - 6, 9), (back_ + 10, -9), (back_ + 26, 5), (back_ + 42, -2), (back_ + 54, 0), (END, 0)))
     line = t.null("line", fly, pivot=hook, r=B(lambda f: swing_(f) - bank(f), 3))
     L, R, r = 142, 45, 15.5
     rope = t.layer("rope", line)
@@ -579,7 +698,9 @@ def helicopter(t):
     rope.stroke(drawn, "#5a3a18", 14)
     rope.stroke(drawn, "#f3d9a4", 6)
     whirl = add(come(t, (0, -120), (here, 40), (here + 40, -52), (here + 84, -24), (END, -30)), t.live(sway(17, 1, 0.2)))
-    rk = Glide([*range(0, 150, 9), 150, 164], whirl, 44) if t.enters else swing()
+    if t.plays:
+        whirl = add(whirl, act(t, (0, 0), (jumps + 20, 0), (jumps + 50, 38), (jumps + 78, -30), (back_ + 8, 14), (back_ + 34, -5), (back_ + 54, 0), (END, 0)))
+    rk = Glide([*range(0, 150, 9), 150, 164], whirl, 44) if t.enters else swing() if not t.plays else [*range(0, END, 4), END]
     o = (hook[0], hook[1] + L)
 
     def hoop(a0=0, a1=360, dx=0.0, dy=0.0):
@@ -666,8 +787,14 @@ def helicopter(t):
     wave = (lambda f: during(f, here + 52, here + 104, 9)) if t.enters else (lambda f: during(f, 42, 112, 12))
     lids = (lambda f: 1 - 0.92 * max(during(f, a, a + 7, 3) for a in ((here + 114,) if t.enters else (20, 124, 134))))
     inside = t.layer("passenger", fly).clip(door)
+    if t.plays:
+        # While he is out nobody is in the door.
+        inside = inside.group(o=B(lambda f: 0 if jumps <= f < back_ else 100, 1))
+        peep = act(t, (0, 0), (ducks + 1, 11, "in"), (jumps, 2), (back_ - 1, 2, "hold"), (back_, 0, "out"), (back_ + 6, 14), (back_ + 15, -5), (back_ + 24, 2), (back_ + 32, 0), (END, 0))
+        wave = lambda f: during(f, back_ + 12, back_ + 46, 9)
+        lids = lambda f: 1 - 0.92 * max(during(f, a, a + 7, 3) for a in (back_ + 9, back_ + 44))
     seat = (lambda f: cabin.at(f, 1, -4, 0.86))
-    s = inside.group(d=B(lambda f: (seat(f)[0], seat(f)[1] + peep(f)), 3 if t.enters else keys), r=B(add(lambda f: -0.8 * bank(f) - 6 * wave(f), t.live(sway(3, 1, 0.1))), 4), s=(98, 98))
+    s = inside.group(d=B(lambda f: (seat(f)[0], seat(f)[1] + peep(f)), 3 if t.enters else keys if not t.plays else 2), r=B(add(lambda f: -0.8 * bank(f) - 6 * wave(f), t.live(sway(3, 1, 0.1))), 4), s=(98, 98))
     seed, green = enamel("#ffbf2e"), enamel("#5cd048")
     s.stroke(poly((0, -22), (0, -40), closed=False), green.dark, 11)
     for i in (-1, 1):
@@ -722,17 +849,101 @@ def helicopter(t):
         blade.fill(poly((x - 2, y - 17), (x + 172, y - 28), (x + 180, y + 26), (x - 2, y + 14), r=7), lin((x, y), (x + 180, y), (0, "#ffffff", 0.75), (1, "#eef8ff", 0.42)))
     level.stroke(ell(x, y, 157), "#ffb457", 11, o=60)
     part(bl, ell(x, y - 2, 18, 13), GOLD, w=5, edge=3, skirt=13)
+    if t.plays:
+        # His round: out of the door to the right, down, behind the ring, up on the left, over the nose and home.
+        def door_(f):
+            """Where his seat is on the canvas."""
+            (x, y), a, h = seat(f), math.radians(bank(f)), high(f)
+            dx, dy = x - c[0], y - c[1]
+            return c[0] + dx * math.cos(a) - dy * math.sin(a), c[1] + h + dx * math.sin(a) + dy * math.cos(a)
+        points = [door_(jumps), (318, 178), (404, 262), (380, 388), (226, 436), (98, 386), (86, 272), (150, 232), door_(back_)]
+        way = spline(*points, closed=False).flat(30)
+        far_ = [0.0]
+        for p, q in zip(way, way[1:]):
+            far_.append(far_[-1] + math.dist(p, q))
+        gone = keyed((jumps, 0.0, "io"), (jumps + 22, 0.20, "lin"), (back_ - 26, 0.80, "lin"), (back_, 1.0))
+
+        def on_way(f):
+            v = far_[-1] * (0.5 * gone(f) + 0.5 * smooth((f - jumps) / (back_ - jumps)))
+            i = min(max(next((j for j, u in enumerate(far_) if u >= v), len(way) - 1), 1), len(way) - 1)
+            k = (v - far_[i - 1]) / max(far_[i] - far_[i - 1], 1e-6)
+            return tuple(lerp(p, q, k) for p, q in zip(way[i - 1], way[i]))
+        grows = keyed((jumps, 0.92), (jumps + 16, 1.45), (jumps + 40, 1.7), (jumps + 58, 1.35), (back_ - 24, 1.6), (back_, 0.92))
+        behind = (jumps + 45, jumps + 63)          # he is behind the ring
+
+        def flier(name, a, b, under=None):
+            l = t.layer(name, None, pivot=(0, 0), ip=a, op=b, d=B(lambda f: (on_way(f)[0], on_way(f)[1] + 3 * math.sin(f * 0.5)), 2, a, b), s=B(lambda f: (100 * grows(f),) * 2, 2, a, b),
+                        r=B(lambda f: clamp(2.4 * (on_way(min(f + 3, back_))[0] - on_way(max(f - 3, jumps))[0]) / 6 * 1.6, -24, 24), 3, a, b))
+            return l
+
+        def draws(l, a, b):
+            # The rotor of leaves: a shimmer, and two leaves that turn so fast that they swap sides.
+            rot = l.group(d=(0, -40))
+            rot.fill(ell(0, 0, 33, 7.5), "#a9f08a", o=42)
+            rot.stroke(ell(0, 0, 33, 7.5), "#e4ffd2", 2.5, o=60)
+            for i in (-1, 1):
+                lf = rot.group(pivot=(0, 0), s=B(lambda f, i=i: (100 * math.cos(f * 0.83 + (0 if i > 0 else math.pi)), 100), 1, a, b))
+                p = Path([(0, 0, 0, 5, 0, -5), (34, 0, 22, -10, 22, 8)])
+                lf.stroke(p, green.dark, 8)
+                lf.fill(p, green.fill[1 if i > 0 else 0])
+            l.stroke(poly((0, -22), (0, -40), closed=False), green.dark, 11)
+            l.stroke(poly((0, -22), (0, -40), closed=False), green.fill[1], 4)
+            for i in (-1, 1):
+                # His arms are wings, his legs swing under him.
+                arm = l.group(pivot=(i * 18, 2), r=B(lambda f, i=i: i * (-62 + 16 * math.sin(f * 0.42)), 3, a, b))
+                q = spline((i * 18, 2), (i * 29, 9), (i * 33, 18), closed=False)
+                arm.stroke(q, seed.dark, 14)
+                arm.stroke(q, seed.fill[1], 6)
+                leg = l.group(pivot=(i * 8, 22), r=B(lambda f, i=i: 20 * math.sin(f * 0.34 + i), 3, a, b))
+                q = poly((i * 8, 22), (i * 9, 36), closed=False)
+                leg.stroke(q, seed.dark, 14)
+                leg.stroke(q, seed.fill[1], 6)
+            l.stroke(shape, seed.dark, 13)
+            body(l, shape, seed, w=4, edge=4)
+            for i in (-1, 1):
+                l.fill(ell(i * 9, 0, 6.4, 7.8), "#3a1420")
+                l.fill(ell(i * 9 - 1.8, -3, 2.7), "#ffffff")
+            l.fill([ell(-16, 9, 4.2, 2.8), ell(16, 9, 4.2, 2.8)], "#ff7a4a", o=75)
+            l.fill(Path([(-7, 8) * 3, (0, 19, -6, 18, 6, 18), (7, 8) * 3]), "#8a1f2a")
+        for a, b in ((jumps, behind[0]), (behind[1], back_)):
+            draws(flier("flier", a, b), a, b)
+        n0 = len(t.layers)
+        draws(flier("flier behind", *behind), *behind)
+        made = t.layers[n0:]
+        del t.layers[n0:]
+        t.layers[t.layers.index(rope):t.layers.index(rope)] = made
     if t.enters:
         spark(t, 126, 150, here + 58, 40, parent=fly, dur=36)
-    else:
+    elif not t.plays:
         spark(t, 126, 150, 6, 38, parent=fly, dur=36)
         spark(t, 302, 158, 92, 34, parent=fly, dur=36)
 
 
-@trophy("night_100", fit=(0.98, (256, 494)), acts=True)
+def paper_boat(g, view, near, step=3):
+    """A boat folded of paper, its bow to the right. `near`: the side (1 or -1) that is before the other one."""
+    dark = "#4a5a8c"
+
+    def face(*pts):
+        return Morph(lambda f: poly(*[view(f).at(*p) for p in pts]), step)
+    bow, stern, k1, k2 = (56, -24, 0), (-56, -24, 0), (30, 15, 0), (-30, 15, 0)
+    far_side = face(bow, (0, -4, -22 * near), stern, k2, k1)
+    side_ = face(bow, (0, -4, 22 * near), stern, k2, k1)
+    top, a, b, m = (0, -70, 0), (28, -6, 0), (-28, -6, 0), (0, 2, 15 * near)
+    g.stroke([far_side, side_, face(top, a, m, b)], dark, 15)
+    g.fill(far_side, "#8fa2cc")
+    g.fill(face(top, a, m), "#c3d0ec" if near > 0 else "#f4f8ff")
+    g.fill(face(top, m, b), "#ffffff" if near > 0 else "#c3d0ec")
+    g.fill(side_, "#eef3ff")
+    g.fill(face((0, -4, 22 * near), bow, k1, (0, 15, 0)), "#cfdaf2" if near > 0 else "#ffffff")
+    g.stroke([face(top, m), face(bow, (0, -4, 22 * near), stern)], "#7f92c0", 3.5)
+
+
+@trophy("night_100", fit=(0.98, (256, 494)), acts=True, plays=True)
 def lighthouse(t):
     """A hundred nights the light did not go out. A rock breaks out of the sea with the lamp on it, the tower pulls
-    out under it like a telescope, the lamp catches and its two beams swing round."""
+    out under it like a telescope, the lamp catches and its two beams swing round. Play: a paper boat sails round the
+    rock, and the lighthouse bends down to it and walks it with its light all the way."""
+    thrift(t, 1.0)
     risen, pull, blaze = 27, 32, 64
     yaw = add(come(t, (0, -46), (12, -46), (risen + 4, 9), (risen + 24, -4), (risen + 44, 0), (END, 0)), t.live(sway(16)))
     s = Turned(yaw, cx=256, foot=404, step=grid(t, yaw, 45))
@@ -799,10 +1010,51 @@ def lighthouse(t):
     def sunk(i):
         """How far below its place the band i of the tower is: all that are not pulled out yet under it."""
         return lambda f: sum(H[j] * (1 - pulled[j](f)) for j in range(i, 4))
-    tower_ = pose(t, "tower", land, (256, 404), squash=press, step=whole)
+    bows = act(t, (0, 0), (10, 0), (30, -0.075), (52, -0.045), (76, 0.0), (102, 0.05), (124, 0.075), (146, -0.018), (160, 0.006), (172, 0), (END, 0))
+    if t.plays:
+        press = act(t, (0, 0), (8, -0.012), (30, 0.02), (60, 0.03), (76, 0.045), (92, 0.03), (124, 0.02), (146, -0.012), (160, 0), (END, 0))
+    tower_ = pose(t, "tower", land, (256, 404), squash=press, step=whole if not t.plays else 3, **(dict(lean=bows) if t.plays else {}))
     head = t.null("head", tower_, pivot=(256, 180), d=B(lambda f: (0, sunk(0)(f)), whole))
     first = blaze + 8 if t.enters else 0
     bk = [first, *range(first + 3, 120, 4), *range(122, END, 5), END] if t.enters else 6
+
+    lamp_on = act(t, (0, 0), (2, 0), (16, 1), (142, 1), (160, 0), (END, 0))
+    # The boat: where it is on its way round the rock (180: behind it, 360: before it), and its place on the canvas.
+    round_ = keyed((0, 196), (3, 200, "lin"), (60, 326, "lin"), (94, 394, "lin"), (151, 522), (END, 524))
+
+    def boat_at(f):
+        a = round_(f)
+        return 256 + 188 * sin(a), 425 + 22 * cos(a) + 4 * math.sin(f * 0.21)
+
+    def boat_view(f):
+        a = round_(f)
+        return View(a, 12 + 3 * math.sin(f * 0.16), 5 * math.sin(f * 0.21 + 1.2), c=boat_at(f), k=1.06 + 0.24 * cos(a))
+
+    def sails(front):
+        """The boat and the light that goes with it, behind the rock or before it."""
+        a, b = (31, 124) if front else (2, 152)
+        for a, b in (((a, b),) if front else ((2, 31), (124, 152))):
+            def lit_cone(k, more=0.0):
+                def now(f):
+                    x0, y0 = 256 + 270 * bows(f), 134 + 4 * press(f) * 60
+                    x1, y1 = boat_at(f)
+                    y1 -= 16
+                    l_ = math.dist((x0, y0), (x1, y1))
+                    u = ((x1 - x0) / l_, (y1 - y0) / l_)
+                    n, r0, r1 = (u[1], -u[0]), 13 * k, (60 + 8 * cos(round_(f))) * k
+                    p = lambda s, q: (x0 + u[0] * s + n[0] * q, y0 + u[1] * s + n[1] * q)
+                    end = l_ + more
+                    return Path([(*p(16, -r0),) * 3, (*p(end, -r1), *p(end, -r1), *p(end + 0.42 * r1, -r1)), (*p(end + 0.5 * r1, 0), *p(end + 0.5 * r1, -0.55 * r1), *p(end + 0.5 * r1, 0.55 * r1)),
+                                 (*p(end, r1), *p(end + 0.42 * r1, r1), *p(end, r1)), (*p(16, r0),) * 3])
+                return Morph(now, 3, a, b)
+            l = t.layer("spot", ip=a, op=b, o=B(lambda f, a=a, b=b: 92 * lamp_on(clamp(f, a, b)), 3, a, b))
+            from_ = B(lambda f: (256 + 270 * bows(f), 134), 3, a, b)
+            to = B(lambda f: (boat_at(f)[0], boat_at(f)[1] + 30), 3, a, b)
+            l.fill(lit_cone(1), Grad(1, from_, to, [(0, "#fff6c0", 0.2), (0.12, "#fff0a8", 0.75), (0.5, "#ffe26b", 0.5), (0.85, "#ffe26b", 0.42), (1, "#ffd23f", 0.12)]))
+            l.fill(lit_cone(0.55), Grad(1, from_, to, [(0, "#ffffff", 0.2), (0.12, "#ffffff", 0.7), (0.5, "#fff3b0", 0.4), (0.85, "#fff3b0", 0.3), (1, "#fff3b0", 0)]))
+            l = t.layer("boat", ip=a, op=b)
+            glow(l.group(d=B(boat_at, 3, a, b), s=(100, 60)), (0, 0), 92, "#ffe88a", 0.7, opacity=B(lambda f, a=a, b=b: 100 * lamp_on(clamp(f, a, b)), 3, a, b))
+            paper_boat(l, lambda f, a=a, b=b: boat_view(clamp(f, a, b)), 1 if front else -1, [a, *range(a + 3, b, 3), b])
 
     def beams(front):
         for j in (0, 1):
@@ -830,11 +1082,13 @@ def lighthouse(t):
                 a = aim(f) + 180 * j
                 return lamp[0] + 212 * reach(f) * max(abs(cos(a)), 0.36), lamp[1]
             l = t.layer("beam", head, ip=first, o=B(lambda f, seen=seen: 100 if seen(f) else 0, 1))
-            g = l.group(o=B(lambda f: min(100, 76 * power(f)), bk))
+            g = l.group(o=B(lambda f: min(100, 76 * power(f)) * (1 - lamp_on(f)), bk if not t.plays else 3))
             end = B(frozen(rim, seen), bk)
             g.fill(cone(1.0), Grad(2, lamp, end, [(0, "#fff6c0", 0), (0.13, "#fff6c0", 0.1), (0.24, "#fff0a8", 0.85), (0.36, "#ffe26b", 0.68), (0.65, "#ffd23f", 0.32), (0.98, "#ffd23f", 0), (1, "#ffd23f", 0)]))
             g.fill(cone(0.5), Grad(2, lamp, end, [(0, "#ffffff", 0), (0.13, "#ffffff", 0.1), (0.26, "#ffffff", 0.9), (0.45, "#fff3b0", 0.55), (0.92, "#fff3b0", 0), (1, "#fff3b0", 0)]))
     beams(False)
+    if t.plays:
+        sails(False)
 
     # ---- the rock ----
     rnd, n = random.Random(8), 9
@@ -950,6 +1204,8 @@ def lighthouse(t):
     fl = t.layer("flash", head, pivot=lamp, ip=blaze if t.enters else 0, s=B(lambda f: ((60 + 24 * power(f) + 10 * abs(sin(aim(f))) ** 3),) * 2, pk), o=B(lambda f: min(100, 84 * power(f)), pk))
     glow(fl, lamp, 112, "#fff0a0", 0.85)
     beams(True)
+    if t.plays:
+        sails(True)
 
     # ---- the near water ----
     front, crest = water("sea", 26, 486, 450, 12, 0.0, 498, "#154a9e", ("#5cc0ff", "#2a86ee", "#1c60ca", "#154a9e"))
@@ -969,6 +1225,6 @@ def lighthouse(t):
             mote(t, [(x, y), (x + (x - 256) * 0.05, y + 14), (x + (x - 256) * 0.09, y + 30)], t0, t0 + 24, shape=lambda g: drop(g, 0.8))
         for x, y, t0, k in ((92, 74, 96, 34), (424, 60, 116, 38)):
             spark(t, x, y, t0, k, dur=44, tint="#cfe0ff")
-    else:
+    elif not t.plays:
         for x, y, t0, k in ((92, 74, 14, 34), (424, 60, 74, 38), (104, 236, 128, 30)):
             spark(t, x, y, t0, k, dur=46, tint="#cfe0ff")
