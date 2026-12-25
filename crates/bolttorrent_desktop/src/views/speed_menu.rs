@@ -1,13 +1,14 @@
 //! The speed menu, one for both looks: Quiet mode, the ready-made limits of the download and the
 //! upload, which are the user's to edit (issue #60), and the way to Settings → Speed. Classic hangs
 //! it from the limits of its toolbar, Tablo from those of the title bar ([`SpeedMenu`] keeps it on
-//! screen there). The lists of one torrent's limits take their speeds and words from here too.
+//! screen). It is a panel of sliders (`views::speed_panel`) or the list built here, as was chosen in
+//! it last. The lists of one torrent's limits take their speeds and words from here too.
 
 use std::{cell::Cell, rc::Rc};
 
 use gpui_kit::component::menu::PopupMenu;
 use gpui_kit::{
-    Anchor, AnyElement, App, Bounds, Context, DismissEvent, Entity, FocusHandle,
+    Anchor, AnyElement, App, AppContext as _, Bounds, Context, DismissEvent, Entity, FocusHandle,
     Focusable as _, InteractiveElement as _, IntoElement, ParentElement as _, Pixels, Point,
     Styled as _, Subscription, Window, anchored, canvas, deferred, div, point,
     prelude::FluentBuilder as _, px,
@@ -22,7 +23,7 @@ use crate::{
     i18n::{L, Lf},
     model::{AppModel, SettingsSection, SpeedList},
     theme,
-    views::tablo::anim,
+    views::{speed_panel::SpeedPanel, tablo::anim},
 };
 
 /// The speeds the menus offer, as they were edited (`views::dialogs::speeds`).
@@ -102,6 +103,15 @@ pub fn limits_text(s: &EngineSettings) -> Option<String> {
 }
 
 /// What Quiet mode holds the speeds to.
+pub fn quiet_limits(s: &EngineSettings) -> String {
+    let up = kib(s.quiet_up_kib());
+    match s.alt.down_kib {
+        None => Lf!("upload up to {up}", "отдача до {up}"),
+        Some(d) => format!("↓ {} · ↑ {up}", kib(d)),
+    }
+}
+
+/// The same with its name.
 fn quiet_text(s: &EngineSettings) -> String {
     let up = kib(s.quiet_up_kib());
     match s.alt.down_kib {
@@ -143,12 +153,20 @@ pub fn edit_label() -> &'static str {
     L("Edit speeds…", "Изменить скорости…")
 }
 
-/// The menu, and how many lines and rules it has; none before the engine said its settings.
-pub fn build(
+pub fn settings_label() -> &'static str {
+    L("Speed settings…", "Настройки скорости…")
+}
+
+/// Opens the menu again as it was chosen: sliders or a list.
+pub type Again = Rc<dyn Fn(&mut Window, &mut App)>;
+
+/// The menu as a list; none before the engine said its settings.
+fn build(
     model: &Entity<AppModel>,
+    again: Again,
     window: &mut Window,
     cx: &mut App,
-) -> Option<(Entity<PopupMenu>, (usize, usize))> {
+) -> Option<Entity<PopupMenu>> {
     let s = model.read(cx).engine_now()?;
     let own = lists(model.read(cx));
     let quiet = s.speed_mode == SpeedMode::Quiet;
@@ -158,7 +176,6 @@ pub fn build(
         (L("Download", "Приём"), false, choices(down, &own.down)),
         (L("Upload", "Отдача"), true, choices(up, &own.up)),
     ];
-    let lines = 3 + lists.iter().map(|(_, _, c)| c.len() + 1).sum::<usize>();
     let model = model.clone();
     // Whole while the window has room for it: a long menu of gpui-component's stops halfway.
     let high = crate::chrome::room(window).height - px(16.);
@@ -193,8 +210,16 @@ pub fn build(
             }
             menu = menu.separator();
         }
-        let (m, edits) = (model.clone(), model.clone());
+        let (m, edits, sliders) = (model.clone(), model.clone(), model.clone());
         menu.item(
+            theme::menu_item(L("Show sliders", "Показать ползунки"))
+                .icon(theme::menu_icon(Some("settings-2"), false))
+                .on_click(move |_, window, cx| {
+                    sliders.update(cx, |m, cx| m.set_speed_list(false, cx));
+                    again(window, cx);
+                }),
+        )
+        .item(
             theme::menu_item(edit_label())
                 .icon(theme::menu_icon(Some("pencil"), false))
                 .on_click(move |_, _, cx| {
@@ -202,7 +227,7 @@ pub fn build(
                 }),
         )
         .item(
-            theme::menu_item(L("Speed settings…", "Настройки скорости…"))
+            theme::menu_item(settings_label())
                 .icon(theme::menu_icon(Some("gauge"), false))
                 .on_click(move |_, _, cx| {
                     m.update(cx, |m, cx| {
@@ -212,7 +237,7 @@ pub fn build(
         )
         .min_w(px(232.))
     });
-    Some((menu, (lines, 3)))
+    Some(menu)
 }
 
 /// What takes a speed that was pressed; none: no limit.
@@ -251,14 +276,44 @@ pub fn for_box(
     })
 }
 
-/// The speed menu of Tablo's title bar: where its button is, the menu while it is open, and
-/// the one on its way out.
+/// What hangs from the button.
+#[derive(Clone)]
+enum Hung {
+    List(Entity<PopupMenu>),
+    Sliders(Entity<SpeedPanel>),
+}
+
+impl Hung {
+    fn dismiss(&self, cx: &mut App) {
+        match self {
+            Hung::List(m) => m.update(cx, |_, cx| cx.emit(DismissEvent)),
+            Hung::Sliders(s) => s.update(cx, |s, cx| s.leave(cx)),
+        }
+    }
+
+    fn focus(&self, cx: &App) -> FocusHandle {
+        match self {
+            Hung::List(m) => m.read(cx).focus_handle(cx),
+            Hung::Sliders(s) => s.read(cx).focus_handle(cx),
+        }
+    }
+
+    fn drawn(&self) -> AnyElement {
+        match self {
+            Hung::List(m) => m.clone().into_any_element(),
+            Hung::Sliders(s) => s.clone().into_any_element(),
+        }
+    }
+}
+
+/// The speed menu of a bar: where its button is, the menu while it is open, and the one on its way
+/// out.
 #[derive(Default)]
 pub struct SpeedMenu {
     /// Its button, as it was drawn last.
     button: Rc<Cell<Bounds<Pixels>>>,
-    open: Option<(Entity<PopupMenu>, Point<Pixels>, Subscription)>,
-    gone: Option<(Entity<PopupMenu>, Point<Pixels>)>,
+    open: Option<(Hung, Point<Pixels>, Subscription)>,
+    gone: Option<(Hung, Point<Pixels>)>,
     /// What had the focus before the menu took it.
     back: Option<FocusHandle>,
 }
@@ -271,8 +326,10 @@ impl SpeedMenu {
     /// For the button: says where it is drawn.
     pub fn probe(&self) -> impl IntoElement + use<> {
         let at = self.button.clone();
-        canvas(move |b, _, _| at.set(b), |_, _, _, _| {})
+        div()
             .cover()
+            .debug_selector(|| "speed-button".into())
+            .child(canvas(move |b, _, _| at.set(b), |_, _, _, _| {}).cover())
     }
 
     /// A press on the button: the menu opens under it, or goes when it was there (the press itself
@@ -284,9 +341,42 @@ impl SpeedMenu {
         window: &mut Window,
         cx: &mut Context<V>,
     ) {
-        let model = model.clone();
-        let menu = move |window: &mut Window, cx: &mut App| build(&model, window, cx).map(|(menu, _)| menu);
-        Self::press_for(view, of, menu, window, cx);
+        if !of(view).put_away(cx) {
+            Self::show(view, of, model, window, cx);
+        }
+    }
+
+    /// The menu in the form that was chosen last.
+    fn show<V: 'static>(
+        view: &mut V,
+        of: fn(&mut V) -> &mut SpeedMenu,
+        model: &Entity<AppModel>,
+        window: &mut Window,
+        cx: &mut Context<V>,
+    ) {
+        let (this, m) = (cx.entity().downgrade(), model.clone());
+        // Once the one it is chosen in has gone: the other form takes its place, without a new
+        // entrance.
+        let again: Again = Rc::new(move |window, cx| {
+            let (this, m) = (this.clone(), m.clone());
+            window.defer(cx, move |window, cx| {
+                let _ = this.update(cx, |view, cx| {
+                    let _ = of(view).put_away(cx);
+                    of(view).gone = None;
+                    Self::show(view, of, &m, window, cx);
+                });
+            });
+        });
+        if model.read(cx).prefs.speed_list {
+            if let Some(menu) = build(model, again, window, cx) {
+                let sub = cx.subscribe_in(&menu, window, Self::on_dismiss(of));
+                Self::hang(view, of, Hung::List(menu), sub, window, cx);
+            }
+        } else if model.read(cx).engine_now().is_some() {
+            let panel = cx.new(|cx| SpeedPanel::new(model.clone(), again, window, cx));
+            let sub = cx.subscribe_in(&panel, window, Self::on_dismiss(of));
+            Self::hang(view, of, Hung::Sliders(panel), sub, window, cx);
+        }
     }
 
     /// The same for another menu that hangs from a button of its own.
@@ -297,21 +387,23 @@ impl SpeedMenu {
         window: &mut Window,
         cx: &mut Context<V>,
     ) {
-        let me = of(view);
-        if me.gone.is_some() {
-            return;
+        if !of(view).put_away(cx)
+            && let Some(menu) = make(window, cx)
+        {
+            let sub = cx.subscribe_in(&menu, window, Self::on_dismiss(of));
+            Self::hang(view, of, Hung::List(menu), sub, window, cx);
         }
-        if let Some((menu, _, _)) = &me.open {
-            let menu = menu.clone();
-            menu.update(cx, |_, cx| cx.emit(DismissEvent));
-            return;
-        }
-        let b = me.button.get();
-        let Some(menu) = make(window, cx) else {
-            return;
-        };
-        let at = point(b.right(), b.bottom() + px(4.));
-        let sub = cx.subscribe_in(&menu, window, move |view, _, _: &DismissEvent, window, cx| {
+    }
+
+    /// True when it was there: open, or leaving since this very press.
+    fn put_away(&self, cx: &mut App) -> bool {
+        self.gone.is_some() || self.close(cx)
+    }
+
+    fn on_dismiss<V: 'static, E: 'static>(
+        of: impl Fn(&mut V) -> &mut SpeedMenu + Copy + 'static,
+    ) -> impl Fn(&mut V, &Entity<E>, &DismissEvent, &mut Window, &mut Context<V>) + 'static {
+        move |view, _, _, window, cx| {
             let me = of(view);
             // It leaves as it was drawn; the subscription goes with it.
             me.gone = me.open.take().map(|(menu, at, _)| (menu, at));
@@ -319,13 +411,23 @@ impl SpeedMenu {
                 window.focus(&back, cx);
             }
             cx.notify();
-        });
-        let fh = menu.read(cx).focus_handle(cx);
+        }
+    }
+
+    fn hang<V: 'static>(
+        view: &mut V,
+        of: impl Fn(&mut V) -> &mut SpeedMenu,
+        menu: Hung,
+        sub: Subscription,
+        window: &mut Window,
+        cx: &mut Context<V>,
+    ) {
         let back = window.focused(cx);
-        window.focus(&fh, cx);
+        window.focus(&menu.focus(cx), cx);
         let me = of(view);
+        let b = me.button.get();
         me.back = back;
-        me.open = Some((menu, at, sub));
+        me.open = Some((menu, point(b.right(), b.bottom() + px(4.)), sub));
         cx.notify();
     }
 
@@ -334,7 +436,7 @@ impl SpeedMenu {
         let Some((menu, _, _)) = &self.open else {
             return false;
         };
-        menu.clone().update(cx, |_, cx| cx.emit(DismissEvent));
+        menu.clone().dismiss(cx);
         true
     }
 
@@ -355,7 +457,7 @@ impl SpeedMenu {
         let card = div()
             .relative()
             .debug_selector(|| "speed-menu".into())
-            .child(menu)
+            .child(menu.drawn())
             // On its way out it is only a picture: it takes no clicks.
             .when(!live, |d| d.child(div().absolute().inset_0().occlude()));
         Some(

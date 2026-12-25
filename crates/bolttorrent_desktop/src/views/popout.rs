@@ -734,6 +734,7 @@ impl Render for PopView {
             .child(bar)
             .child(body)
             .children(self.stats.as_ref().map(|s| s.read(cx).trophies()))
+            .child(crate::views::popup::host(window, cx))
             .child(crate::smooth::layer())
     }
 }

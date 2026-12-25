@@ -538,6 +538,7 @@ impl Render for AddWindow {
                 .absolute()
                 .size_0(),
             )
+            .child(crate::views::popup::host(window, cx))
             .child(crate::smooth::layer())
     }
 }

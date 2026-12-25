@@ -28,6 +28,8 @@ use crate::{
     theme::{self, Palette, glyph, size},
     views::{
         drag, fixes,
+        popup::RightMenu as _,
+        right,
         speed_menu::{self, SpeedMenu},
         tablo::{
             anim::{self, hit_area},
@@ -265,6 +267,7 @@ fn tool(
             }
         });
     hit_area(SharedString::from(id), group, TOOL_X, TOOL_Y)
+        .debug_selector(move || id.into())
         .occlude()
         .child(face)
 }
@@ -328,7 +331,6 @@ struct Pill {
 }
 
 /// What the state of the network says: its words and its tooltip.
-#[cfg(test)]
 pub fn pill_words(m: &AppModel) -> [String; 2] {
     let p = pill(&Palette::new(true, Kind::Intake, false, crate::prefs::Look::Tablo), m);
     [p.label, p.tip]
@@ -1162,6 +1164,7 @@ impl Render for TitleBarView {
                 )
             })
             .when(!net_tip.is_empty(), |this| this.tooltip(tip(net_tip)))
+            .right_menu(right::of(&self.model, |m, cx| right::network(&pill_words(m.read(cx)), m, cx)))
             .on_click(cx.listener(|this, _, _, cx| {
                 this.model.update(cx, |m, cx| m.open_net_state(cx));
             }));
@@ -1198,6 +1201,7 @@ impl Render for TitleBarView {
                 .child(theme::svg_icon_inherit_as("triangle-alert", 12., true))
                 .child(fixes_n.to_string())
                 .tooltip(tip(fixes::badge_tip(fixes_n)))
+                .right_menu(right::of(&self.model, right::troubles))
                 .on_click(cx.listener(|this, e: &ClickEvent, _, cx| {
                     this.model.update(cx, |m, cx| fixes::press_badge(m, e, cx));
                 }))
@@ -1254,6 +1258,7 @@ impl Render for TitleBarView {
             "Command palette — search actions, torrents & settings (Ctrl+P)",
             "Палитра команд: быстрый поиск действий, раздач и настроек (Ctrl+P)",
         )))
+        .right_menu(right::of(&self.model, right::commands))
         .on_click(cx.listener(|this, _, _, cx| {
             this.model.update(cx, |m, cx| m.toggle_palette(cx));
         }));
@@ -1318,6 +1323,7 @@ impl Render for TitleBarView {
         let speed_btn = tool("tb-speed", speed_face, speed_hover_fg, None)
             .debug_selector(|| "tb-speed".into())
             .when(!speed_open, |d| d.tooltip(tip(speed_tip)))
+            .right_menu(right::of(&self.model, right::speeds))
             // On the press, so that a second one puts the menu away.
             .on_mouse_down(
                 MouseButton::Left,
@@ -1377,6 +1383,7 @@ impl Render for TitleBarView {
             None,
         )
         .tooltip(tip(L("Settings (Ctrl+,)", "Настройки (Ctrl+,)")))
+        .right_menu(right::of(&self.model, right::gear))
         .on_click(cx.listener(|this, _, _, cx| {
             this.model
                 .update(cx, |m, cx| m.open_settings(true, None, cx));

@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::theme::Words as _;
+use crate::views::popup::RightMenu as _;
 use super::pass::{FLASH, PASS};
 
 /// One setting: a row of a group's card. See the module's documentation.
@@ -274,6 +275,7 @@ impl Row {
         // answers: at the control it would keep an empty place beside every changed one. In
         // «Изменено вами» it is a button before the control, in view on every row.
         let listed = mode == Mode::Changed;
+        let reset_again = reset.clone().filter(|_| !inert);
         let reset_btn = reset.filter(|_| !inert).map(|f| {
             let reset_id = SharedString::from(format!("{id}-reset"));
             let btn = if listed {
@@ -432,6 +434,11 @@ impl Row {
                         .rounded_bl(theme::r(6.)),
                 )
             });
+        let (name, back) = (title.clone(), reset_again);
+        row = row.right_menu(move |_, _| {
+            let back = back.clone().map(|f| move |window: &mut Window, cx: &mut App| f(&ClickEvent::default(), window, cx));
+            crate::views::right::setting(name.clone(), back)
+        });
         if !inert {
             let t = title.clone();
             let by_key = title.clone();

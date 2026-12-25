@@ -1,76 +1,16 @@
 //! Round 25, simpler ways in: the row menu with its lists, the palette's settings, the speed
 //! menu, adding and making a torrent, the journal's button.
 
-use gpui_kit::{Modifiers, MouseButton, TestAppContext};
+use gpui_kit::TestAppContext;
 
 use super::{Win, click_first_row, open};
 use crate::{
-    api::{Kind, Source, SpeedMode},
+    api::{Source, SpeedMode},
     i18n::L,
     layout::PaneDock,
     model::{AppModel, DetailsTab, Gate, PaneTab, SettingsSection, ToastTone},
     prefs::Look,
 };
-
-/// A right click in the middle of the row of `hash`.
-fn right_click(w: &mut Win, hash: &str) {
-    let row = format!("torrent-row-{hash}");
-    let at = w.cx.debug_bounds(row.leak()).expect("the row is drawn").center();
-    w.cx.simulate_mouse_move(at, None, Modifiers::none());
-    w.cx.simulate_mouse_down(at, MouseButton::Right, Modifiers::none());
-    w.cx.simulate_mouse_up(at, MouseButton::Right, Modifiers::none());
-    w.frames(2);
-}
-
-#[gpui_kit::test]
-fn the_row_menus_lists_open_in_its_place_and_lead_back(cx: &mut TestAppContext) {
-    let mut w = open(cx, Look::Tablo);
-    w.update_model(|m, cx| m.set_mode(Kind::Intake, cx));
-    let hash = w.download("Kdenlive");
-    right_click(&mut w, &hash);
-    for shown in ["menu-Pause", "menu-OpenFolder", "menu-QueueMenu", "menu-MoreMenu"] {
-        assert!(w.drawn(shown), "{shown}");
-    }
-    for gone in ["menu-QueueUp", "menu-Announce", "menu-SaveTorrent"] {
-        assert!(!w.drawn(gone), "{gone} waits in its list");
-    }
-    // The way back lies where the line that was pressed lay, under the pointer; a list with no
-    // room under it (a Mac's sizes) is lifted just enough to stay in the window.
-    let menu = w.cx.debug_bounds("row-menu").unwrap();
-    let line = w.cx.debug_bounds("menu-CopyMenu").unwrap();
-    w.click_at("menu-CopyMenu");
-    w.frames(1);
-    let back = w.cx.debug_bounds("menu-back").unwrap();
-    let list = w.cx.debug_bounds("row-menu").unwrap();
-    let window = w.cx.update(|window, _| window.viewport_size().height);
-    let in_place = (back.top() - line.top()).as_f32().abs() < 1.;
-    let lifted = back.top() < line.top() && (window - list.bottom()).as_f32() < 5.;
-    assert!(in_place || lifted, "{back:?}, {line:?}, {list:?} in {window:?}");
-    assert_eq!(list.size.width, menu.size.width);
-    assert!(w.drawn("menu-CopyMagnet") && !w.drawn("menu-Pause"));
-    w.click_at("menu-back");
-    w.frames(1);
-    assert!(w.drawn("menu-Pause") && !w.drawn("menu-back"));
-    // The keys: → into a list, ← and Esc out of it, Esc once more out of the menu.
-    w.keys("right");
-    w.frames(1);
-    assert!(w.drawn("menu-CopyMagnet"), "the line it came back to is lit");
-    w.keys("left");
-    w.frames(1);
-    assert!(w.drawn("menu-Pause"));
-    w.keys("down right");
-    w.frames(1);
-    assert!(w.drawn("menu-Announce"));
-    w.keys("escape");
-    w.frames(1);
-    assert!(w.drawn("menu-Pause"));
-    // A command from a list does its work and the menu goes.
-    w.keys("up enter enter");
-    w.frames(2);
-    let name = w.read(|m| m.torrent(&hash).unwrap().name.clone());
-    assert_eq!(w.clipboard(), Some(name));
-    assert!(!w.drawn("row-menu"));
-}
 
 #[gpui_kit::test]
 fn the_palette_finds_the_rows_of_settings(cx: &mut TestAppContext) {
@@ -113,7 +53,7 @@ fn the_palette_finds_the_rows_of_settings(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
-fn the_gauge_opens_the_speed_menu(cx: &mut TestAppContext) {
+fn the_gauge_opens_the_speed_menu_as_a_list(cx: &mut TestAppContext) {
     let limits = |w: &mut Win| {
         w.read(|m| {
             let s = m.engine_now().unwrap();
@@ -121,6 +61,7 @@ fn the_gauge_opens_the_speed_menu(cx: &mut TestAppContext) {
         })
     };
     let mut w = open(cx, Look::Tablo);
+    w.update_model(|m, cx| m.set_speed_list(true, cx));
     assert_eq!(limits(&mut w), (SpeedMode::Full, None, None));
     w.click_at("tb-speed");
     assert!(w.drawn("speed-menu"), "a press opens it");

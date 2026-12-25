@@ -17,6 +17,7 @@
 //! place (`MOVE`, in and out). The stack is laid out by hand from each toast's measured height,
 //! so the moves are offsets and nothing jumps.
 
+use crate::views::{popup::RightMenu as _, right};
 use crate::theme::{KeyStop as _, Words as _};
 use std::{cell::RefCell, collections::HashMap, rc::Rc, time::Duration};
 
@@ -361,7 +362,8 @@ fn card(
         .id(SharedString::from(format!("toast-{id}")))
         .debug_selector(|| "toast".to_owned())
         .when(live, |d| {
-            d.on_hover(cx.listener(move |this, over: &bool, _, cx| this.hover(id, *over, cx)))
+            let (said, closes) = (t.message().to_string(), t.power.is_none());
+            d.right_menu(right::by(cx, |v| &v.model, move |m, _| right::toast(said.clone(), id, closes, m))).on_hover(cx.listener(move |this, over: &bool, _, cx| this.hover(id, *over, cx)))
                 .on_mouse_down(
                     MouseButton::Left,
                     cx.listener(move |this, e: &MouseDownEvent, _, cx| {

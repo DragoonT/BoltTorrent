@@ -167,8 +167,7 @@ impl HeroView {
             .into_any_element()
     }
 
-    /// The menu of a tile's title: hide the tile or the whole row; the speed tile's chooses the
-    /// span of its chart too.
+    /// The menu of a tile: what it shows and what changes it, the span of its chart, hiding it.
     pub(super) fn tile_menu(
         &mut self,
         t: Tile,
@@ -176,42 +175,8 @@ impl HeroView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let (model, now) = (self.model.clone(), self.model.read(cx).chart_span());
-        let menu = PopupMenu::build(window, cx, move |mut menu, _, _| {
-            let (m1, m2, m3) = (model.clone(), model.clone(), model.clone());
-            if t == Tile::Speed {
-                menu = menu.item(theme::menu_title(L("Chart for", "График за")));
-                menu = Self::span_items(menu, &model, now).separator();
-            }
-            let blank = || theme::menu_icon(None, false);
-            menu.item(theme::menu_title(t.name()))
-                .item(
-                    theme::menu_item(L("Hide this tile", "Скрыть плитку")).icon(blank()).on_click(
-                        move |_, _, cx| {
-                            m1.update(cx, |m, cx| m.edit_layout(|l| l.tablo.toggle_tile(t), cx))
-                        },
-                    ),
-                )
-                .item(
-                    theme::menu_item(L("Hide the row of tiles", "Скрыть ряд плиток")).icon(blank()).on_click(
-                        move |_, _, cx| {
-                            m2.update(cx, |m, cx| m.edit_layout(|l| l.tablo.hero = false, cx))
-                        },
-                    ),
-                )
-                .separator()
-                .item(
-                    theme::menu_item(L("Layout settings…", "Настроить раскладку…")).icon(blank()).on_click(
-                        move |_, _, cx| {
-                            m3.update(cx, |m, cx| {
-                                m.open_settings(true, Some(SettingsSection::Layout), cx)
-                            })
-                        },
-                    ),
-                )
-                .min_w(px(220.))
-        });
-        self.show_menu(menu, at, window, cx);
+        let lines = crate::views::right::tile(t, &self.model, cx);
+        crate::views::popup::Menu::new(at, lines).named("hero-menu").least(220.).open(window, cx);
     }
 
     /// «Потом: ничего ⌄» of the queue tile: what happens once the queue is done, as a menu of the
@@ -345,15 +310,6 @@ impl HeroView {
             .on_drag(TileMove(t), move |_, at, _, cx| {
                 drag::Ghost::new(t.name(), Some("grip-vertical"), at, cx)
             })
-            .on_mouse_down(
-                MouseButton::Right,
-                cx.listener(move |this, ev: &MouseDownEvent, window, cx| {
-                    this.tile_menu(t, ev.position, window, cx);
-                    // The row of tiles takes the focus on a mouse down unless told not to:
-                    // the menu keeps it.
-                    window.prevent_default();
-                }),
-            )
             // The hint would cover the menu it explains.
             .when(self.menu.is_none(), |d| {
                 d.tooltip(tip(L(
@@ -363,6 +319,17 @@ impl HeroView {
             });
         let wrap = div()
             .id(SharedString::from(format!("tile-slot-{t:?}")))
+            .debug_selector(move || format!("tile-slot-{t:?}"))
+            // The whole tile, not its title alone; its chart asks for the same menu by itself.
+            .on_mouse_down(
+                MouseButton::Right,
+                cx.listener(move |this, ev: &MouseDownEvent, window, cx| {
+                    this.tile_menu(t, ev.position, window, cx);
+                    // The row of tiles takes the focus on a mouse down unless told not to:
+                    // the menu keeps it.
+                    window.prevent_default();
+                }),
+            )
             .relative()
             .flex()
             .map(|d| {

@@ -36,8 +36,6 @@ pub(super) enum Menu {
     Item(u64),
     Feed(String),
     Folder(String),
-    /// The folders a feed can go to.
-    MoveFeed(String),
     /// A rule, by its id.
     Rule(String),
     /// qBittorrent's rule files.

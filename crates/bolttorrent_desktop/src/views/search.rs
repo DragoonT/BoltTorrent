@@ -31,7 +31,6 @@ use crate::{
         have::{self, Have},
         list::viewport::{Lines, line_key},
         offers::Walk,
-        popup::Popup,
         rss::{no_source, source_of},
         search_filter as sf,
     },
@@ -223,8 +222,6 @@ pub struct SearchView {
     /// The chosen result and the one under the pointer.
     walk: Walk,
     /// The open menu, and what it is of.
-    popup: Option<Popup>,
-    menu: Menu,
     /// The torrents of the list, to tell what is there already.
     have: Have,
     order: Order,
@@ -302,8 +299,6 @@ impl SearchView {
             scroll: ScrollHandle::new(),
             lines: Lines::default(),
             walk: Walk::new(cx),
-            popup: None,
-            menu: Menu::History,
             have: Have::default(),
             order: Order::default(),
             fed: HashMap::new(),
@@ -438,7 +433,7 @@ impl SearchView {
     }
 
     fn close(&mut self, _: &mut Window, cx: &mut Context<Self>) {
-        if self.menus.close() || self.popup.take().is_some() {
+        if self.menus.close() {
             cx.notify();
             return;
         }

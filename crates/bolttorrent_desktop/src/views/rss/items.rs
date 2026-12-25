@@ -572,16 +572,12 @@ impl RssView {
         cx.stop_propagation();
     }
 
-    /// The lines of the open menu.
-    pub(super) fn menu_lines(&mut self, cx: &mut Context<Self>) -> Vec<Option<Item<Self>>> {
-        if self.popup.is_none() {
-            return Vec::new();
-        }
-        match self.menu.clone() {
+    /// The lines of a menu.
+    pub(super) fn menu_lines(&mut self, of: Menu, cx: &mut Context<Self>) -> Vec<Option<Item<Self>>> {
+        match of {
             Menu::Item(k) => self.item_menu(k, cx),
             Menu::Feed(id) => self.feed_menu(&id),
             Menu::Folder(path) => self.folder_menu(&path),
-            Menu::MoveFeed(id) => self.move_menu(&id),
             Menu::Rule(id) => self.rule_menu(&id),
             Menu::Rules => self.rules_menu(),
         }

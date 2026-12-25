@@ -31,6 +31,7 @@ fn the_speeds_of_classics_menu_are_edited(cx: &mut TestAppContext) {
 /// One window for a test: a second one in the same program hears each Enter twice.
 fn the_speeds_are_edited(cx: &mut TestAppContext, look: Look, button: &'static str) {
     let mut w = open(cx, look);
+    w.update_model(|m, cx| m.set_speed_list(true, cx));
     assert_eq!(speeds(&mut w), SpeedLists::default());
     // The line before the last one.
     w.click_at(button);
@@ -125,6 +126,7 @@ fn what_is_no_speed_is_not_taken(cx: &mut TestAppContext) {
 fn a_speed_is_typed_once(cx: &mut TestAppContext) {
     for (look, button) in [(Look::Tablo, "tb-speed"), (Look::Classic, "cl-limits")] {
         let mut w = open(cx, look);
+        w.update_model(|m, cx| m.set_speed_list(true, cx));
         let limits = |w: &mut Win| {
             w.read(|m| {
                 let s = m.engine_now().unwrap();
@@ -244,8 +246,14 @@ fn classics_row_menu_types_and_edits_too(cx: &mut TestAppContext) {
 /// The longest lists there can be, in the smallest window: the menu stays inside it.
 #[gpui_kit::test]
 fn a_menu_of_many_speeds_stays_in_the_window(cx: &mut TestAppContext) {
-    for (look, button, menu) in [(Look::Tablo, "tb-speed", "speed-menu"), (Look::Classic, "cl-limits", "row-menu")] {
+    for (look, button, list) in [
+        (Look::Tablo, "tb-speed", true),
+        (Look::Tablo, "tb-speed", false),
+        (Look::Classic, "cl-limits", true),
+        (Look::Classic, "cl-limits", false),
+    ] {
         let mut w = open(cx, look);
+        w.update_model(|m, cx| m.set_speed_list(list, cx));
         let many: Vec<u32> = (1..=SpeedLists::MOST as u32).map(|n| n * 1024).collect();
         let lists = SpeedLists { down: many.clone(), up: many.clone(), torrent: many };
         w.update_model(|m, cx| m.save_speeds(lists, cx));
@@ -254,7 +262,7 @@ fn a_menu_of_many_speeds_stays_in_the_window(cx: &mut TestAppContext) {
         w.frames(3);
         w.click_at(button);
         w.frames(3);
-        let at = w.cx.debug_bounds(menu).expect("the menu");
-        assert!(at.top() >= px(0.) && at.bottom() <= height && at.right() <= width, "{look:?}: {at:?}");
+        let at = w.cx.debug_bounds("speed-menu").expect("the menu");
+        assert!(at.top() >= px(0.) && at.bottom() <= height && at.right() <= width, "{look:?}, a list: {list}: {at:?}");
     }
 }

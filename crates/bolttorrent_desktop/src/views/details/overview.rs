@@ -8,6 +8,7 @@ use gpui_kit::{
 };
 
 use crate::views::after::After as _;
+use crate::views::{popup::RightMenu as _, right};
 use crate::{api::Torrent, i18n::L, theme::Palette};
 
 use super::{DetailsView, pieces::piece_map, ui};
@@ -110,6 +111,11 @@ impl DetailsView {
     }
 
     /// Copies the torrent's magnet link; the button says "Copied" for a moment.
+    /// A fact of the panel whose value is copied under the right button.
+    pub(super) fn copied(&self, line: gpui_kit::Div, name: &'static str, value: String) -> gpui_kit::Div {
+        line.right_menu(right::of(&self.model, move |m, _| right::fact(name, value.clone(), m)))
+    }
+
     pub(super) fn copy_magnet(&mut self, h: String, cx: &mut Context<Self>) {
         let task = self.call(
             L(

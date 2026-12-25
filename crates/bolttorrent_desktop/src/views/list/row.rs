@@ -79,6 +79,8 @@ impl ListView {
             cx.listener(move |this, ev: &MouseDownEvent, window, cx| {
                 this.kbd = false;
                 this.select(Some(h2.clone()), cx);
+                // The ground of the list has a menu too.
+                cx.stop_propagation();
                 this.open_row_menu(h2.clone(), ev.position, window, cx);
                 // The list around the row takes the focus on any mouse down unless told not
                 // to: the menu keeps it, so ↑ ↓ Enter Esc work in the menu.
@@ -585,7 +587,7 @@ impl ListView {
                 move |this, ev: &gpui_kit::ClickEvent, window, cx| {
                     cx.stop_propagation();
                     // A second click on «⋯» closes the menu it opened.
-                    if this.just_closed(0, ev) {
+                    if crate::views::popup::pressed_again(ev, window, cx) {
                         return;
                     }
                     this.select(Some(hm.clone()), cx);

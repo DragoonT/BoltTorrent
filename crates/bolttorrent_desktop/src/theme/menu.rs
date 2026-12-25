@@ -21,6 +21,7 @@ pub fn menu_item(label: impl Into<SharedString>) -> gpui_kit::component::menu::P
     gpui_kit::component::menu::PopupMenuItem::element(move |_, cx| {
         div()
             .rest()
+            .child(crate::views::popup::kit::note())
             .min_h(menu_line(&colors(cx)))
             .flex()
             .items_center()
@@ -68,6 +69,7 @@ pub fn menu_title_with(
         let high = menu_line(&p).min(fs(28.));
         div()
             .rest()
+            .child(crate::views::popup::kit::note())
             .min_h(high)
             .flex()
             .items_center()
@@ -103,6 +105,7 @@ pub fn menu_keyed(
         let p = colors(cx);
         div()
             .rest()
+            .child(crate::views::popup::kit::note())
             .min_h(menu_line(&p))
             .flex()
             .items_center()

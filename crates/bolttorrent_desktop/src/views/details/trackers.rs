@@ -12,6 +12,7 @@ use gpui_kit::{
 };
 
 use crate::views::after::After as _;
+use crate::views::{popup::{Line, RightMenu as _}, right};
 use crate::theme::Words as _;
 use crate::{
     api::{Kind, RemovedTracker, StateName, Torrent, Tracker, TrackerRow},
@@ -271,6 +272,7 @@ impl DetailsView {
         for (i, x) in t.trackers.iter().enumerate() {
             let (h, own) = (t.info_hash.clone(), own[i].clone());
             let address = own.as_ref().map_or(&x.host, |(_, r)| &r.url).clone();
+            let menu = self.tracker_menu(t, x, own.as_ref());
             let next = x.next_announce_secs.filter(|_| !x.updating).map(|s| {
                 let d = duration(s);
                 Lf!("in {d}", "через {d}")
@@ -287,6 +289,7 @@ impl DetailsView {
             list = list.child(
                 div()
                     .debug_selector(move || format!("dt-tr-line-{i}"))
+                    .right_menu(menu)
                     .py(px(7.))
                     .flex()
                     .gap(px(8.))
@@ -345,6 +348,17 @@ impl DetailsView {
             .child(list)
             .child(editor)
             .into_any_element()
+    }
+
+    /// What is under the right button on a tracker.
+    pub(super) fn tracker_menu(
+        &self,
+        t: &Torrent,
+        x: &Tracker,
+        own: Option<&(usize, TrackerRow)>,
+    ) -> impl Fn(&mut Window, &mut gpui_kit::App) -> Vec<Line> + use<> {
+        let (hash, host, url) = (t.info_hash.clone(), x.host.clone(), own.map(|(_, r)| r.url.clone()));
+        right::of(&self.model, move |m, _| right::tracker(&hash, &host, url.as_deref(), m))
     }
 
     /// The bin of a tracker's address: `index` is its place among the addresses.

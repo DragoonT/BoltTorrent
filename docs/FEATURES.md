@@ -77,6 +77,9 @@ A link to a file that is not a torrent (`.zip`, `.mp4`, an installer) downloads 
 - **Force start** runs a torrent past the queue
 - Upload and download limits for everything, for a category and for one torrent; peer limits for everything and for one
   torrent
+- The speed menu has a slider for the download and one for the upload, with your speeds as notches and the speed there is now on
+  the same scale. The wheel and the arrows move it by a notch, a number can be typed, and the limit there was is one press
+  away. A list instead of the sliders, if you like that better: the menu remembers it
 - The ready-made speeds of the menus are yours to edit, for download, for upload and for the limits of one torrent; “Other…”
   sets a speed you type once
 - **Quiet mode**: one switch caps the upload, and the download too if you give it a limit, so that games and calls keep
@@ -366,6 +369,28 @@ Besides the peers and trackers of your torrents:
 - `.torrent` files have an icon of their own, on Windows and on a Mac
 - A command palette (Ctrl+P) finds commands and settings, also by words such as “port closed”
 - [Updates itself](INSTALL.md#updates) with signed releases, or only tells you, or never checks
+
+### The right button
+
+Whatever can be pressed has a menu under the right button, and a text that can be copied is copied by it. A line with an arrow opens
+its list beside the menu; the pointer may go there straight, over the other lines.
+
+| Where | What is in its menu |
+|---|---|
+| A torrent, in the list or by its name over the details | everything that can be done to it |
+| The empty part of the list | add, share, find, pause and resume all, rows or table |
+| A filter or the category button | select, pause or resume what it shows |
+| A tile | what it shows: the span of the chart, the speed, the queue, Statistics; hide the tile |
+| The title: tabs, the network, the troubles, the speed, Commands, Settings | rename or move a tab, VPN and network settings, what to fix, Quiet mode and no limits, every page of Settings |
+| The status bar | copy a number, this session's statistics, free up space, the logs, pause all |
+| The details: folder, file, hash, dates, a tracker, an HTTP source, a peer, a file | copy it; open the folder, announce now, ban the peer, priorities |
+| A line of a log | copy it, go to its torrent, the log of that torrent alone |
+| A finished download, a torrent in Statistics | details, go to the torrent, its folder, copy its name |
+| A day in Statistics, an award | copy it, the month as a picture |
+| Search, RSS, sources of search | download, open the page, copy the link; check, read, move, rename a feed |
+| A setting | copy its name, put it back as installed |
+| A text box | cut, copy, paste, select all |
+| Classic: the names of the columns, the toolbar, the sidebar, the status bar | which columns, buttons and sections there are, and what to do with a whole group |
 
 ## Settings and backup
 

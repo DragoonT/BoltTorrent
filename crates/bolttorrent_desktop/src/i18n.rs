@@ -29,6 +29,13 @@ pub fn set_lang(l: Lang) {
         bolttorrent_lang::set_lang_here(Some(l));
     } else {
         bolttorrent_lang::set_lang(l);
+        // The menu under the right button of a text box (cut, copy, paste) is gpui-kit's, with words
+        // of its own; it speaks English where it does not know the language.
+        gpui_kit::component::set_locale(match l.as_str() {
+            "pt" => "pt-BR",
+            "zh" => "zh-CN",
+            code => code,
+        });
     }
 }
 

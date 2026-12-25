@@ -1,5 +1,6 @@
 //! How the log is drawn: the lines, the bar over them, the entries of the journal and the refused peers.
 
+use crate::views::{popup::RightMenu as _, right};
 use super::*;
 
 impl LogsView {
@@ -191,8 +192,10 @@ impl LogsView {
         });
         // The words of all the rows begin at one place: past the time, the icon and whose it is.
         let time_w = em(12., 3.2);
+        let (said, whose) = (super::event_line(e), entry.hash().filter(|h| there(h)).map(str::to_owned));
         let line = div()
             .group(row)
+            .right_menu(right::of(&self.model, move |m, _| right::log_line(said.clone(), whose.clone(), m)))
             .flex()
             .items_start()
             .gap(px(10.))
@@ -326,9 +329,11 @@ impl LogsView {
         }
         let hover = p.raise;
         for (i, b) in shown.iter().enumerate() {
+            let said = format!("{} {}", b.ip, b.why);
             rows = rows.child(
                 div()
                     .id(("pr", i))
+                    .right_menu(right::of(&self.model, move |m, _| right::log_line(said.clone(), None, m)))
                     .flex()
                     .gap(px(10.))
                     .px(px(12.))
@@ -451,9 +456,11 @@ impl LogsView {
             } else {
                 p.text
             };
+            let said = format!("{} {} {} {}", time(l.at_ms), level_name(l.level), l.target, l.text);
             rows = rows.child(
                 div()
                     .id(("lg", i))
+                    .right_menu(right::of(&self.model, move |m, _| right::log_line(said.clone(), None, m)))
                     .flex()
                     .gap(px(10.))
                     .px(px(12.))

@@ -637,7 +637,7 @@ pub fn dress_alone(window: &Window, cx: &mut App) {
 }
 
 /// Whether a text box has the keys now.
-fn typing(window: &Window) -> bool {
+pub(crate) fn typing(window: &Window) -> bool {
     window.context_stack().iter().any(|c| c.contains("Input"))
 }
 
@@ -782,6 +782,13 @@ impl Render for AppView {
         let (ready, look, stats_open, remote) = {
             let m = self.model.read(cx);
             (m.snap.is_some(), m.look(), m.stats_open, m.remote_open)
+        };
+        // The lock hides what a menu says as well.
+        let menu = if self.model.read(cx).win.locked {
+            crate::views::popup::close(window, cx);
+            None
+        } else {
+            Some(crate::views::popup::host(window, cx))
         };
 
         let body = if look == Look::Classic || remote {
@@ -1144,6 +1151,7 @@ impl Render for AppView {
                 .absolute()
                 .size_0(),
             )
+            .children(menu)
             .child(crate::smooth::layer())
     }
 }

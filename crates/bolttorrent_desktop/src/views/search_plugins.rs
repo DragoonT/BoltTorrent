@@ -19,7 +19,6 @@ use crate::{
     present::engine_text,
     views::{
         dialogs::{DialogFocus, Shown, links::short},
-        popup::Popup,
     },
 };
 
@@ -155,8 +154,6 @@ pub struct PluginsDialog {
     pending: Option<Pending>,
     /// The owner's Torznab indexers.
     indexers: Option<Vec<Indexer>>,
-    popup: Option<Popup>,
-    menu: Menu,
     _subs: Vec<Subscription>,
     /// A plugin «Удалить» was pressed on: hidden from the list, uninstalled when its toast's
     /// «Вернуть» has had its time (`UNDO_FOR`), and the number of that press.
@@ -199,8 +196,6 @@ impl PluginsDialog {
             link_left: None,
             pending: None,
             indexers: None,
-            popup: None,
-            menu: Menu::Add,
             _subs: Vec::new(),
             going: None,
             goings: 0,
@@ -208,7 +203,7 @@ impl PluginsDialog {
     }
 
     fn close(&mut self, _: &mut Window, cx: &mut Context<Self>) {
-        if self.popup.take().is_some() || self.pending.take().is_some() {
+        if self.pending.take().is_some() {
             cx.notify();
             return;
         }

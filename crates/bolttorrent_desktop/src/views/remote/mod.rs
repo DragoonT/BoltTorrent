@@ -995,7 +995,7 @@ impl RemoteScreen {
         let live = self.menu.as_ref().map(|m| (m.0.clone(), m.1, true));
         let gone = self.menu_gone.clone().map(|(m, at)| (m, at, false));
         let (v, (menu, at, live)) = v.zip(live.or(gone))?;
-        let card = div().relative().child(menu).when(!live, |d| {
+        let card = div().relative().child(crate::views::popup::kit::guarded(&menu, window, cx)).when(!live, |d| {
             d.child(crate::views::dialogs::inert_cover("rq-menu"))
         });
         Some(

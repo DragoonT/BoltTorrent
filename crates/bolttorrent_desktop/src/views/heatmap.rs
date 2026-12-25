@@ -12,6 +12,7 @@ use gpui_kit::{
     StatefulInteractiveElement as _, Styled as _, Window, div, prelude::FluentBuilder as _, px,
 };
 
+use crate::views::{popup::RightMenu as _, right};
 use crate::theme::Words as _;
 use crate::{
     api::{DayTotal, Kind},
@@ -205,7 +206,11 @@ impl Render for HeatmapView {
                             .bg(bg)
                             .border_1()
                             .border_color(border_c)
-                            .when(c.v.is_some(), |el| el.cursor_pointer())
+                            .when_some(c.v, |el, v| {
+                                let said = format!("{} — {}", day(c.date), bytes(v));
+                                el.cursor_pointer()
+                                    .right_menu(right::of(&self.model, move |m, _| right::day(c.date, said.clone(), m)))
+                            })
                             .on_hover(cx.listener(move |this, hovered: &bool, _, cx| {
                                 if *hovered {
                                     this.hover = Some(i);

@@ -67,6 +67,7 @@ use crate::{
         drag,
         list::{actions as row_actions, menu::RowAct, sort::{pauses, starts}},
         popout,
+        speed_menu::SpeedMenu,
         stats::StatsView,
     },
 };
@@ -363,6 +364,8 @@ pub struct ClassicView {
     /// The row menu, or a menu of the header, the sidebar, the status bar or the speed limits:
     /// one at a time, at the pointer or under its button.
     row_menu: Option<pop::Shown>,
+    /// The speed limits' (`views::speed_menu`).
+    speed: SpeedMenu,
     /// The open menu of the menu bar (its `tag` says which).
     bar: Option<pop::Shown>,
     probes: Probes,
@@ -480,6 +483,7 @@ impl ClassicView {
             kbd: false,
             scrolled_to: None,
             row_menu: None,
+            speed: SpeedMenu::default(),
             bar: None,
             probes: Probes::default(),
             update: Default::default(),
@@ -917,7 +921,8 @@ impl Render for ClassicView {
         let menu_open = [self.bar.as_ref(), self.row_menu.as_ref()]
             .into_iter()
             .flatten()
-            .any(|m| m.is_open());
+            .any(|m| m.is_open())
+            || self.speed.is_open();
         if f.ready && !f.stats_open && !modal && !menu_open {
             let stray = match window.focused(cx) {
                 None => true,
@@ -1040,6 +1045,7 @@ impl Render for ClassicView {
         });
 
         let row_menu = pop::draw(self, |v| &mut v.row_menu, "cl-row-menu", false, window, cx);
+        let speed_menu = self.speed.draw("cl-speed-menu", window, cx);
         let bar_menu = pop::draw(self, |v| &mut v.bar, "cl-bar-menu", true, window, cx);
 
         div()
@@ -1057,6 +1063,9 @@ impl Render for ClassicView {
                     .flatten()
                     .find(|m| m.is_open());
                 let Some(m) = open else {
+                    if this.speed.close(cx) {
+                        return;
+                    }
                     if this.leave_walk(window, cx) {
                         return;
                     }
@@ -1207,6 +1216,7 @@ impl Render for ClassicView {
             )
             .child(self.render_status(&f, window, cx))
             .children(row_menu)
+            .children(speed_menu)
             .children(bar_menu)
     }
 }

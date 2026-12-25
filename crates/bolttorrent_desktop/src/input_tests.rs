@@ -63,6 +63,8 @@ mod miles;
 mod remote;
 /// Issue #60: the ready-made speeds of the menus.
 mod speeds;
+/// Round 44: the speed menu as sliders.
+mod speed_panel;
 /// Issue #31: the thumb of every list taken with the mouse.
 mod scrollbar;
 /// Round 25: Tablo's table.
@@ -79,6 +81,8 @@ mod polish_update;
 mod dialogs;
 /// Round 25: tabs dragged into another order, hidden troubles, no box round what is picked.
 mod review25;
+/// Round 44: lists beside their line, the way of the pointer into them, a menu wherever one is looked for.
+mod menus;
 /// Round 25: the row menu, the palette, the speed menu, adding and making a torrent.
 mod flow25;
 /// Rounds 25 and 26: the size of Settings, its table of contents and Appearance's preview.

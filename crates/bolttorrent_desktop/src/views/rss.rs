@@ -20,7 +20,7 @@ use chrono::{Datelike as _, Timelike as _};
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::{
     AnyElement, AppContext as _, ClipboardItem, Context, Div, Entity, FontWeight,
-    InteractiveElement as _, IntoElement, ParentElement as _, Pixels, Point, ScrollHandle,
+    InteractiveElement as _, IntoElement, ParentElement as _, ScrollHandle,
     SharedString, Stateful, StatefulInteractiveElement as _, Styled as _, Subscription, Window, div,
     prelude::FluentBuilder as _, px,
 };
@@ -36,7 +36,6 @@ use crate::{
         have::Have,
         list::viewport::Lines,
         offers::Walk,
-        popup::Popup,
     },
 };
 
@@ -166,10 +165,6 @@ pub struct RssView {
     hovered_feed: Option<String>,
     /// The chosen article and the one under the pointer.
     walk: Walk,
-    popup: Option<Popup>,
-    menu: Menu,
-    /// Where it was opened: a second menu comes in its place.
-    menu_at: Point<Pixels>,
     /// The torrents of the list, to tell what is there already.
     have: Have,
     order: Order,
@@ -246,9 +241,6 @@ impl RssView {
             goings: 0,
             hovered_feed: None,
             walk: Walk::new(cx),
-            popup: None,
-            menu: Menu::Item(0),
-            menu_at: Point::default(),
             have: Have::default(),
             order: Order::default(),
             items_rev: 0,

@@ -6,8 +6,8 @@ use bolttorrent_services::archive_on;
 use gpui_kit::component::input::{Escape, InputEvent, Textarea, TextareaState};
 use gpui_kit::{
     AnyElement, AppContext as _, ClickEvent, Context, Div, Focusable as _, FontWeight,
-    InteractiveElement as _, IntoElement, MouseButton, MouseDownEvent, ParentElement as _, Render,
-    SharedString, Stateful, StatefulInteractiveElement as _, Styled as _, Window, div,
+    InteractiveElement as _, IntoElement, MouseButton, MouseDownEvent, ParentElement as _, Pixels, Point,
+    Render, SharedString, Stateful, StatefulInteractiveElement as _, Styled as _, Window, div,
     prelude::FluentBuilder as _, px,
 };
 
@@ -23,7 +23,7 @@ use crate::{
         dialogs::{
             Btn, Frame, Size, btn, dialog, field_err, glyph_el, hint, input_frame, tinted, wait,
         },
-        popup::{self, Item, Popup},
+        popup::{self, Item},
         rss::{empty_state, ibtn, is_web, open_web},
         search::PYTHON_DOWNLOAD,
         settings::ui::switch_at,
@@ -245,9 +245,7 @@ impl PluginsDialog {
                 .on_mouse_down(
                     MouseButton::Right,
                     cx.listener(move |this, e: &MouseDownEvent, window, cx| {
-                        this.menu = Menu::Site(a.clone());
-                        this.popup = Some(Popup::new(e.position, false, window, cx));
-                        cx.notify();
+                        this.open_menu(Menu::Site(a.clone()), e.position, window, cx);
                     }),
                 )
                 .child(
@@ -255,9 +253,9 @@ impl PluginsDialog {
                         .debug_selector(move || format!("src-m-{i}"))
                         .on_click(cx.listener(move |this, e: &ClickEvent, window, cx| {
                             cx.stop_propagation();
-                            this.menu = Menu::Site(b.clone());
-                            this.popup = Some(Popup::new(e.position(), false, window, cx));
-                            cx.notify();
+                            if !popup::pressed_again(e, window, cx) {
+                                this.open_menu(Menu::Site(b.clone()), e.position(), window, cx);
+                            }
                         })),
                 );
             rows.push(row.into_any_element());
@@ -279,9 +277,9 @@ impl PluginsDialog {
         )
         .when(!self.busy, |b| {
             b.on_click(cx.listener(|this, e: &ClickEvent, window, cx| {
-                this.menu = Menu::Add;
-                this.popup = Some(Popup::new(e.position(), false, window, cx));
-                cx.notify();
+                if !popup::pressed_again(e, window, cx) {
+                    this.open_menu(Menu::Add, e.position(), window, cx);
+                }
             }))
         });
         let sites = self.group(
@@ -509,11 +507,15 @@ impl PluginsDialog {
             .when_some(self.link_err.clone(), |d, e| d.child(field_err(e, p)))
     }
 
-    fn menu_lines(&self) -> Vec<Option<Item<Self>>> {
-        let Some(v) = self.view.as_ref().filter(|_| self.popup.is_some()) else {
+    fn open_menu(&mut self, of: Menu, at: Point<Pixels>, window: &mut Window, cx: &mut Context<Self>) {
+        popup::Menu::new(at, popup::lines(&cx.entity(), self.menu_lines(&of))).open(window, cx);
+    }
+
+    fn menu_lines(&self, of: &Menu) -> Vec<Option<Item<Self>>> {
+        let Some(v) = self.view.as_ref() else {
             return Vec::new();
         };
-        match &self.menu {
+        match of {
             Menu::Add => vec![
                 Some(popup::item("src-m-link", glyph::LINK, L("By a link to its plugin\u{2026}", "По ссылке на плагин\u{2026}"), |t: &mut Self, window, cx| {
                     t.ask(Pending::Link, window, cx)
@@ -610,7 +612,6 @@ impl Render for PluginsDialog {
         if !open && self.shown {
             self.shown = false;
             self.pending = None;
-            self.popup = None;
             self.link_open = false;
             self.refused.clear();
         }
@@ -646,8 +647,6 @@ impl Render for PluginsDialog {
                     .into_any_element()
             }
         };
-        let lines = self.menu_lines();
-        let menu = popup::layer(self.popup.as_ref(), lines, |v: &mut Self| &mut v.popup, &p, window, cx);
         dialog(
             Frame {
                 id: "plugins",
@@ -661,7 +660,7 @@ impl Render for PluginsDialog {
                     .into(),
                 ),
                 // As high as its list; the dialog scrolls it when the window is lower.
-                body: div().col().child(body).children(menu).into_any_element(),
+                body: div().col().child(body).into_any_element(),
                 footer: None,
                 at,
                 body_scrolls: false,

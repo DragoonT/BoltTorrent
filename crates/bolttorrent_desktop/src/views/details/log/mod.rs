@@ -450,6 +450,8 @@ impl DetailsView {
     }
 
     fn open_log_menu(&mut self, at: Point<Pixels>, peer: Option<String>, cx: &mut Context<Self>) {
+        // The panel around it has a menu too.
+        cx.stop_propagation();
         self.log.menu = Some(Menu {
             at,
             peer,

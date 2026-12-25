@@ -658,6 +658,7 @@ impl ListView {
             .on_mouse_down(
                 MouseButton::Right,
                 cx.listener(|this, ev: &MouseDownEvent, window, cx| {
+                    cx.stop_propagation();
                     this.open_columns(ev.position, window, cx);
                     // The menu keeps the focus, as a row's does.
                     window.prevent_default();
@@ -1130,7 +1131,7 @@ impl ListView {
                     .on_click(cx.listener(move |this, ev: &ClickEvent, window, cx| {
                         cx.stop_propagation();
                         // A second click on «⋯» closes the menu it opened.
-                        if this.just_closed(0, ev) {
+                        if crate::views::popup::pressed_again(ev, window, cx) {
                             return;
                         }
                         this.select(Some(hm.clone()), cx);
@@ -1151,7 +1152,7 @@ impl ListView {
     ) -> AnyElement {
         if let Some(m) = crate::mark::mark(t) {
             let h = t.info_hash.clone();
-            return sign(format!("tt-health-{h}"), m, self.popup.is_none(), selected, p)
+            return sign(format!("tt-health-{h}"), m, !self.menu_open(), selected, p)
                 .on_click(cx.listener(move |this, _, _, cx| {
                     cx.stop_propagation();
                     this.select(Some(h.clone()), cx);

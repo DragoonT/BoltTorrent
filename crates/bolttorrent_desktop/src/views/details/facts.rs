@@ -13,6 +13,8 @@ use crate::{
     theme::{self, KeyStop as _, Words as _, Palette},
     views::{
         explain::Explain,
+        popup::RightMenu as _,
+        right,
         tablo::{figures_width, text_width},
     },
 };
@@ -130,6 +132,8 @@ fn line(
     let cut = figures_width(window, &f.value, theme::fs(12.5), FontWeight::NORMAL) > room;
     let tip = f.tip.or_else(|| cut.then(|| f.value.clone()));
     let nothing = f.value == "—";
+    let said = f.value.clone();
+    let name = f.label;
     let id = f.id;
     let value = div()
         .id(SharedString::from(id))
@@ -173,6 +177,7 @@ fn line(
                 .children(f.help),
         )
         .child(div().rest().flex().child(value))
+        .right_menu(right::by(cx, |v| &v.model, move |m, _| if nothing { Vec::new() } else { right::fact(name, said.clone(), m) }))
         .into_any_element()
 }
 

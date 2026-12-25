@@ -34,7 +34,7 @@ fn ticked(
     f: Run,
 ) -> PopupMenuItem {
     let view = view.clone();
-    PopupMenuItem::new(label)
+    theme::menu_item(label)
         .checked(on)
         .icon(theme::menu_icon(icon, on))
         .on_click(move |_: &ClickEvent, window: &mut Window, cx: &mut App| {

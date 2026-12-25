@@ -16,7 +16,7 @@ use crate::{
     theme::{self, KeyStop as _, Words as _, Palette, glyph},
     views::{
         dialogs::{Btn, Size, btn, check, glyph_el, input_frame, select, spinner, tip},
-        popup::Popup,
+        popup,
         rss::{ibtn, text_scale},
         search_filter as sf,
     },
@@ -79,9 +79,9 @@ impl SearchView {
         let history = (!self.history.is_empty()).then(|| {
             ibtn("sx-hist", glyph::HISTORY, 28., L("Recent searches", "Недавние запросы"), false, p)
                 .on_click(cx.listener(|this, e: &gpui_kit::ClickEvent, window, cx| {
-                    this.menu = Menu::History;
-                    this.popup = Some(Popup::new(e.position(), false, window, cx));
-                    cx.notify();
+                    if !popup::pressed_again(e, window, cx) {
+                        this.open_menu(Menu::History, e.position(), false, window, cx);
+                    }
                 }))
         });
         div()

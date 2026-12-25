@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::theme::Words as _;
+use crate::views::right;
 
 /// The tabs the panel shows for a torrent: Files only with more than one file, HTTP sources only
 /// when it has some (or the user is about to add the first one, from Trackers): a tab most
@@ -266,6 +267,9 @@ impl DetailsView {
             .border_color(p.line)
             .text_size(theme::fs(13.))
             .on_action(cx.listener(Self::esc_in_panel))
+            .when_some(self.hash.clone(), |d, h| {
+                d.on_mouse_down(MouseButton::Right, right::whole(h, &self.model))
+            })
     }
 
     /// What scrolls between the panel's head and its foot.
@@ -466,6 +470,8 @@ impl DetailsView {
             .child(
                 div()
                     .id("panel-name")
+                    .debug_selector(|| "panel-name".into())
+                    .on_mouse_down(MouseButton::Right, right::whole(t.info_hash.clone(), &self.model))
                     .text(17., 21.)
                     .font_weight(FontWeight::SEMIBOLD)
                     .text_color(p.text)

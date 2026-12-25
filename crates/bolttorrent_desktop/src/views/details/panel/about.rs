@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::theme::Words as _;
+use crate::views::right;
 
 /// A value and a quieter tail: "41 GB · 3.4 copies".
 /// When it was added: how long ago within a day, the date alone further back. Together they said
@@ -108,6 +109,9 @@ impl DetailsView {
         let (f1, f2) = (t.folder.clone(), t.folder.clone());
         let tight = self.tight();
         let line = |label: &str, value, buttons| line(label, value, buttons, tight, p);
+        let place = |el: AnyElement, name: &'static str, path: String| {
+            right::over(el, &self.model, move |m, _| right::place(name, path.clone(), m)).into_any_element()
+        };
         let mut items = vec![line(
             L("Folder", "Папка"),
             mono("panel-folder-path", t.folder.clone(), p),
@@ -140,6 +144,7 @@ impl DetailsView {
                 .into_any_element(),
             ],
         )];
+        items = items.into_iter().map(|el| place(el, L("Folder", "Папка"), t.folder.clone())).collect();
         if let Some(f) = self
             .files
             .as_ref()
@@ -147,7 +152,8 @@ impl DetailsView {
             .and_then(|f| f.first())
         {
             let name = f.path.last().cloned().unwrap_or_default();
-            items.push(line(
+            let said = name.clone();
+            let file = line(
                 L("File", "Файл"),
                 div()
                     .id("panel-file")
@@ -164,7 +170,8 @@ impl DetailsView {
                     .tooltip(ui::tip(f.path.join(std::path::MAIN_SEPARATOR_STR)))
                     .into_any_element(),
                 Vec::new(),
-            ));
+            );
+            items.push(self.copied(div().child(file), L("File", "Файл"), said).into_any_element());
         }
         if let Some(files) = self.files.as_ref().filter(|f| f.len() > 1) {
             items.push(self.files_row(t, files, p, cx));
@@ -181,7 +188,7 @@ impl DetailsView {
         let tight = self.tight();
         let line = |label: &str, value, buttons| line(label, value, buttons, tight, p);
         let mut items: Vec<AnyElement> = Vec::new();
-        items.push(line(
+        let hash = line(
             L("Hash", "Хеш"),
             mono("panel-hash", t.info_hash.clone(), p),
             vec![
@@ -197,7 +204,8 @@ impl DetailsView {
                 }))
                 .into_any_element(),
             ],
-        ));
+        );
+        items.push(self.copied(div().child(hash), L("Hash", "Хеш"), t.info_hash.clone()).into_any_element());
         items.push(line(
             L("Link", "Ссылка"),
             div()

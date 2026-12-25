@@ -58,6 +58,8 @@ pub struct Prefs {
     pub journal_cleared: BTreeMap<String, JournalCleared>,
     /// The commands run last from the palette, the newest first (`views::palette`).
     pub palette_recent: Vec<String>,
+    /// The speed menu is a list, not sliders (`views::speed_menu`).
+    pub speed_list: bool,
     pub stats: StatsPrefs,
     /// How much time the speed charts show.
     pub charts: ChartPrefs,
@@ -230,6 +232,11 @@ impl LastDownload {
 /// Keeps in window.json the folders last chosen by hand (`Prefs::recent_folders`).
 pub fn save_recent_folders(path: &std::path::Path, list: &[String]) -> anyhow::Result<()> {
     keep(path, "recent_folders", list)
+}
+
+/// Keeps in window.json whether the speed menu is a list (`Prefs::speed_list`).
+pub fn save_speed_list(path: &std::path::Path, on: bool) -> anyhow::Result<()> {
+    keep(path, "speed_list", on)
 }
 
 /// Keeps in window.json which way «Создать .torrent» opens (`Prefs::create_for_tracker`).
@@ -477,6 +484,7 @@ impl Prefs {
             hidden_fixes: object_key(&m, "hidden_troubles"),
             journal_cleared: object_key(&m, "journal_cleared"),
             palette_recent: object_key(&m, "palette_recent"),
+            speed_list: m.get("speed_list").and_then(Value::as_bool).unwrap_or_default(),
             stats: StatsPrefs {
                 flow: key("stats_flow").and_then(Flow::parse).unwrap_or_default(),
                 period: key("stats_period").map(str::to_owned),

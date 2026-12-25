@@ -107,7 +107,7 @@ impl Pop {
                     run,
                 } => {
                     let view = view.clone();
-                    let mut item = gpui_kit::component::menu::PopupMenuItem::new(label)
+                    let mut item = theme::menu_item(label)
                         .checked(checked)
                         .disabled(disabled)
                         .on_click(move |_, window, cx| {

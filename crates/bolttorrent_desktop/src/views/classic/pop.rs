@@ -1,5 +1,5 @@
 //! The menus of the layout as they come and go: the row menu and the menus of the header, the
-//! sidebar, the status bar and the speed limits (one at a time, in `ClassicView::row_menu`),
+//! sidebar and the status bar (one at a time, in `ClassicView::row_menu`),
 //! and the menu bar's (`ClassicView::bar`). gpui-component draws the menu itself; this keeps
 //! it on screen while it leaves, drops it in from the side it opens on (`motion::drop` over
 //! POP_IN, back over POP_OUT), and lets the keys skip the motion: a menu opened or closed with
@@ -17,9 +17,8 @@ use crate::{motion, theme};
 use super::ClassicView;
 
 /// Tags of the menus in the row menu's place: any menu, and those whose button opens and closes
-/// them (the speed limits, the search box's conditions, the toolbar's rest).
+/// them (the search box's conditions, the toolbar's rest).
 pub(super) const MENU: usize = 0;
-pub(super) const LIMITS: usize = 1;
 pub(super) const FIND: usize = 3;
 pub(super) const MORE: usize = 4;
 
@@ -183,7 +182,7 @@ pub(super) fn draw(
         })
         .when(!leaving, |d| d.debug_selector(move || if bar { "bar-menu" } else { "row-menu" }.into()))
         .child(watch)
-        .child(s.menu.clone())
+        .child(crate::views::popup::kit::guarded(&s.menu, window, cx))
         // On its way out it takes no clicks.
         .when(leaving, |d| d.child(div().absolute().inset_0().occlude()));
     Some(

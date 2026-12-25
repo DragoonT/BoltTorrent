@@ -52,7 +52,7 @@ use crate::{
     layout::Panel,
     model::{DetailsTab, PaneTab},
     theme,
-    views::{add_window, mini, popout},
+    views::{add_window, mini, popout, popup},
 };
 
 mod figures;
@@ -246,6 +246,13 @@ impl Glass {
                 _ => mini::toggle(cx),
             });
             self.w.settle();
+        }
+        self.w.cx.update(popup::close);
+        // Out of its box, off a slider, out of the panel.
+        for _ in 0..3 {
+            if self.w.drawn("speed-menu") {
+                self.w.keys("escape");
+            }
         }
         let start = scene.args().start;
         let mode = start.mode;
