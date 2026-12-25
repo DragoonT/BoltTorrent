@@ -117,7 +117,7 @@ fn fact(icon: &'static str, text: String, p: &Palette) -> Div {
 fn state(of: &Of, days: &[DayTotal], today: NaiveDate, p: &Palette) -> Div {
     let s = of.s;
     let hidden = copy::hidden(s);
-    let column = div().w_full().col().gap(px(8.));
+    let column = div().w_full().col().gap(px(6.));
     if let Some(at) = s.earned_unix {
         let when = copy::earned_on(at);
         let text = if s.past {
@@ -205,7 +205,7 @@ fn steps(of: &Of, stage: &Entity<Stage>, p: &Palette, cx: &mut Context<Achieveme
         Lf!("Next: {name}. {left}", "Дальше: {name}. {left}", name = copy::name(s), left = copy::left(s, value))
     });
     let line = |text: String| div().text_center().text(12., 16.).text_color(p.text_3).child(text);
-    Some(div().w_full().col().gap(px(8.)).child(line(said)).child(row).children(next.map(line)))
+    Some(div().w_full().col().gap(px(6.)).child(line(said)).child(row).children(next.map(line)))
 }
 
 pub fn panel(
@@ -235,7 +235,7 @@ pub fn panel(
     let trophy = div()
         .id("ach-trophy")
         .debug_selector(|| format!("ach-picked-{}", s.award.rule().key))
-        .my(px(-6.))
+        .my(px(-12.))
         .flex_shrink_0()
         .rounded(theme::r(if classic { 6. } else { 14. }))
         .child(stage.read(cx).slots.slot(Place::Panel, s.award, dress(s, of.ahead), of.room.trophy))
@@ -290,15 +290,15 @@ pub fn panel(
                 .overflow_y_scroll()
                 .col()
                 .items_center()
-                .gap(px(14.))
+                .gap(px(12.))
                 .p(px(PANEL_PAD))
                 // Picking another award is quick and frequent: the panel's words only fade in. The
                 // trophies change at once: a big picture that dims and comes back is a blink.
                 .child(trophy)
                 .child(words)
-                .child(state.pt(px(4.)).opacity(of.fade))
+                .child(state.opacity(of.fade))
                 // At the foot of the panel, whatever is over it.
-                .children(steps.map(|d| d.mt_auto().pt(px(4.)))),
+                .children(steps.map(|d| d.mt_auto())),
         )
         .children(dialogs::scroll_thumb(scroll, p.line_2))
         .into_any_element()

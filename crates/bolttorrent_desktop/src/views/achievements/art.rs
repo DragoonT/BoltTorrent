@@ -1066,7 +1066,7 @@ mod tests {
         let rest = (0..3).find_map(|_| shown((place, None), key, cx));
         assert!(rest == drawn(key, Pose::REST));
         for again in 0..2 {
-            let mut play = Play::play(Instant::now());
+            let mut play = Play::touched(Instant::now());
             // It stands there until its first picture is drawn: that is what its clock waits for.
             let mut waits = 0;
             while !cx.update(|cx| begun(place, &play, cx)) {

@@ -271,7 +271,7 @@ impl Stage {
         match self.plays.get_mut(&self.large) {
             Some((_, play)) if play.tick(now).is_some() => play.touch(now),
             _ => {
-                self.plays.insert(self.large, (award, Play::play(now).ready()));
+                self.plays.insert(self.large, (award, Play::touched(now).ready()));
             }
         }
         self.pointer.1 = now;
@@ -343,7 +343,7 @@ impl Stage {
                     } else if large {
                         Play::calm(now)
                     } else if art::plays(s.award, s.dress.shown()) {
-                        Play::play(now)
+                        Play::touched(now)
                     } else {
                         Play::calm(now)
                     };
@@ -383,6 +383,13 @@ impl Stage {
     pub fn playing(&self) -> Vec<(Place, u32)> {
         let now = Instant::now();
         self.plays.keys().filter_map(|p| Some((*p, self.frame(*p, now)?.tick()))).collect()
+    }
+
+    /// What the large one does or is about to.
+    #[cfg(test)]
+    pub fn next_act(&self) -> Option<super::play::Act> {
+        let (_, play) = self.plays.get(&self.large)?;
+        Some(play.heads_for(play.tick(Instant::now())?))
     }
 
     /// Who moves now, and in which act: not those who only got ready.

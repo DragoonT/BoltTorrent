@@ -85,7 +85,7 @@ impl Room {
         let width = (vw - 2. * dialogs::DIALOG_EDGE).min(1640.);
         let panel = (width * 0.28).clamp(260., 400.).floor();
         // As wide as the panel lets it be, and the words under it stay in sight.
-        let trophy = (panel - 2. * PANEL_PAD).min((vh - 360.) * 0.6).clamp(180., 300.);
+        let trophy = (panel - 2. * PANEL_PAD).min((vh - 375.) * 0.6).clamp(180., 300.);
         let list = width - CARD_EDGES - panel - LIST_SIDE;
         let cols = ((list + GAP) / (CARD_MIN + GAP)).floor().max(2.);
         Room {

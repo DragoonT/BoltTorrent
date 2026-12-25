@@ -134,25 +134,35 @@ impl Glance {
                 }
             }
             Glance::Bars { values, best, level, ink } => {
-                let (_, hi) = ends(values.iter().copied());
+                let tall = heights(values);
                 let slot = w / values.len() as f32;
                 let bar = (slot * 0.62).clamp(1.5, 10.);
                 let bottom = top + h;
                 for (i, v) in values.iter().enumerate() {
                     let x = left + (i as f32 + 0.5) * slot;
-                    let tall = ((v / hi) as f32 * h).max(1.);
+                    let tall = (tall(*v) * h).max(1.);
                     let color = if *best == Some(i) { *ink } else { past };
                     let r = (bar / 4.).min(2.);
                     let at = [snap.edge(x - bar / 2.), bottom - tall, snap.edge(x + bar / 2.), bottom];
                     snap.rect(window, at, [r, r, 0., 0.], color);
                 }
                 if let Some(level) = level {
-                    let y = snap.edge(bottom - (level / hi) as f32 * h);
+                    let y = snap.edge(bottom - tall(*level) * h);
                     snap.rect(window, [left, y, left + w, y + snap.one()], [0.; 4], *ink);
                 }
             }
         }
     }
+}
+
+/// How high a bar stands, 0 to 1. One that is far above all the others only stands over them: it
+/// would leave nothing of them to see.
+fn heights(values: &[f64]) -> impl Fn(f64) -> f32 + use<> {
+    const FAR: f64 = 2.5;
+    let (_, hi) = ends(values.iter().copied());
+    let (_, next) = ends(values.iter().copied().filter(|v| *v < hi));
+    let common = if next > 0. && hi > next * FAR { next / 0.62 } else { hi };
+    move |v| (v / common.max(f64::MIN_POSITIVE)).min(1.) as f32
 }
 
 fn ends(values: impl Iterator<Item = f64>) -> (f64, f64) {
@@ -166,10 +176,12 @@ pub fn figure_w((number, unit): &(String, String), size: f32) -> f32 {
     number + if unit.is_empty() { 0. } else { wide(unit, 0.72) * theme::fs(13.).as_f32() + 6. }
 }
 
-/// The figure, and the picture at the end of its line.
-pub fn line(figure: Div, picture: Option<Div>) -> Div {
+/// The figure, and the picture at the end of its line. As high without one: the figures of a row
+/// stand level.
+pub fn line(figure: Div, picture: Option<Div>, skin: &Skin) -> Div {
     div()
         .flex()
+        .min_h(px(skin.fig + 3.))
         .items_end()
         .justify_between()
         .child(figure)
@@ -200,6 +212,16 @@ mod tests {
         };
         assert_eq!(now.iter().map(|(_, v)| *v).collect::<Vec<_>>(), [2., 2., 2.]);
         assert!(from < 2.);
+    }
+
+    /// A day ten times the others stands over them, and they are still to be seen.
+    #[test]
+    fn one_day_does_not_flatten_the_others() {
+        let tall = heights(&[12., 3., 155., 8.]);
+        assert_eq!(tall(155.), 1.);
+        assert!((tall(12.) - 0.62).abs() < 1e-4 && tall(3.) > 0.1);
+        let even = heights(&[4., 8., 6.]);
+        assert_eq!((even(8.), even(4.)), (1., 0.5));
     }
 
     #[test]

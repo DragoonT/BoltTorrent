@@ -143,7 +143,7 @@ impl Play {
     }
 
     /// It is there already and somebody touches it.
-    pub fn play(since: Instant) -> Play {
+    pub fn touched(since: Instant) -> Play {
         Play::new(since, Act::Play)
     }
 
@@ -268,6 +268,12 @@ impl Play {
         self.until = None;
     }
 
+    /// The act it is in or on its way into.
+    #[cfg(test)]
+    pub fn heads_for(&self, tick: u32) -> Act {
+        if tick < self.now.begins() + ACT { self.now.act } else { Act::Calm }
+    }
+
     /// The act on now.
     fn act(&self, tick: u32) -> Act {
         self.pose(tick).act
@@ -332,7 +338,7 @@ mod tests {
     #[test]
     fn a_touch_plays_then_lives_then_rests() {
         let since = Instant::now();
-        let mut play = Play::play(since);
+        let mut play = Play::touched(since);
         assert_eq!(play.pose(ACT), pose(Act::Play, 0));
         assert_eq!(play.pose(ACT * 2 - 1), pose(Act::Play, ACT - 1));
         assert_eq!(play.pose(ACT * 2), pose(Act::Calm, 0));
@@ -381,7 +387,7 @@ mod tests {
     #[test]
     fn touched_again_it_plays_again_and_never_from_the_middle() {
         let since = Instant::now();
-        let mut play = Play::play(since);
+        let mut play = Play::touched(since);
         play.touch(at(since, 0.3));
         assert_eq!(play.pose(ACT * 2), pose(Act::Calm, 0), "the one that runs is the answer");
         play.go_on(false, at(since, 0.6));
@@ -392,7 +398,7 @@ mod tests {
         assert_eq!(play.pose(ACT * 2 + 40), pose(Act::Play, 40));
         assert_eq!(play.pose(ACT * 3 + 1), pose(Act::Calm, 1));
         // Gone before the second one began: it is not played to nobody.
-        let mut play = Play::play(since);
+        let mut play = Play::touched(since);
         play.touch(at(since, 0.8));
         play.go_on(false, at(since, 0.9));
         assert_eq!(play.tick(at(since, 1.001)), None);
@@ -407,7 +413,7 @@ mod tests {
     fn it_waits_to_be_called_and_for_its_first_picture() {
         let since = Instant::now();
         let ms = |n: u64| since + Duration::from_millis(n);
-        let mut play = Play::play(since).ready();
+        let mut play = Play::touched(since).ready();
         play.wait(false, true, ms(5));
         assert!(play.stands() && play.tick(ms(5000)) == Some(ACT), "nobody called");
         play.wait(true, false, ms(5000));
@@ -428,7 +434,7 @@ mod tests {
     #[test]
     fn the_calm_takes_thirty_frames_a_second() {
         let since = Instant::now();
-        let mut play = Play::play(since);
+        let mut play = Play::touched(since);
         assert_eq!(play.eased(ACT + 7), ACT + 7);
         assert_eq!(play.eased(ACT * 2 + 7), ACT * 2 + 6);
         play.go_on(true, at(since, 1.25));

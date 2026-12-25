@@ -163,7 +163,7 @@ fn figure_tile(
         .min_w(px(150.))
         .min_h(px(if skin.classic { 108. } else { 132. }))
         .child(skin.head(f.title, None, None))
-        .child(glance::line(readout(digits, f.value.1, skin.fig, p), picture).mt(px(if skin.classic { 4. } else { 8. })))
+        .child(glance::line(readout(digits, f.value.1, skin.fig, p), picture, skin).mt(px(if skin.classic { 4. } else { 8. })))
         .when(!whole.is_empty(), |d| {
             d.child(
                 div()
