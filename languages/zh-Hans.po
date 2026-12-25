@@ -3159,67 +3159,67 @@ msgstr "{torrents}的 DHT 搜索完成：{peers}，其中 {new} 个是新的"
 #: crates/bolttorrent_desktop/src/views/list/facts.rs
 #, python-brace-format
 msgid "{sent} sent in all"
-msgstr ""
+msgstr "共上传 {sent}"
 
 #. Russian: {left} до предела
 #: crates/bolttorrent_desktop/src/views/list/facts.rs
 #, python-brace-format
 msgid "{left} to its limit"
-msgstr ""
+msgstr "距上限还差 {left}"
 
 #. Russian: {left} до целой копии
 #: crates/bolttorrent_desktop/src/views/list/facts.rs
 #, python-brace-format
 msgid "{left} to a full copy"
-msgstr ""
+msgstr "距完整一份还差 {left}"
 
 #. Russian: {left} до {ratio}
 #: crates/bolttorrent_desktop/src/views/list/facts.rs
 #, python-brace-format
 msgid "{left} to {ratio}"
-msgstr ""
+msgstr "距 {ratio} 还差 {left}"
 
 #. Russian: ещё {left}
 #: crates/bolttorrent_desktop/src/views/list/facts.rs
 #, python-brace-format
 msgid "{left} left"
-msgstr ""
+msgstr "还剩 {left}"
 
 #. Russian: Скачано {here} из {all}, осталось {left}
 #: crates/bolttorrent_desktop/src/views/list/facts.rs
 #, python-brace-format
 msgid "{here} of {all} is here, {left} to go"
-msgstr ""
+msgstr "已下载 {here}，共 {all}，还剩 {left}"
 
 #. Russian: Пиров подсказывает трекер {from}
 #: crates/bolttorrent_desktop/src/views/list/facts.rs
 #, python-brace-format
 msgid "Its peers come from the tracker {from}"
-msgstr ""
+msgstr "用户来自 Tracker {from}"
 
 #. Russian: Подключено: {all}
 #: crates/bolttorrent_desktop/src/views/list/facts.rs
 #, python-brace-format
 msgid "{all} connected"
-msgstr ""
+msgstr "已连接 {all}"
 
 #. Russian: Подключено: {all}, сейчас качают у вас: {some}
 #: crates/bolttorrent_desktop/src/views/list/facts.rs
 #, python-brace-format
 msgid "{all} connected, {some} of them downloading from you now"
-msgstr ""
+msgstr "已连接 {all}，其中 {some} 正在从你这里下载"
 
 #. Russian: Подключено: {all}, целиком есть у {some}
 #: crates/bolttorrent_desktop/src/views/list/facts.rs
 #, python-brace-format
 msgid "{all} connected, {some} of them have all of it"
-msgstr ""
+msgstr "已连接 {all}，其中 {some} 拥有完整内容"
 
 #. Russian: {week} за неделю
 #: crates/bolttorrent_desktop/src/views/list/facts.rs
 #, python-brace-format
 msgid "{week} this week"
-msgstr ""
+msgstr "本周 {week}"
 
 #. Russian: ещё {time}
 #: crates/bolttorrent_desktop/src/views/list/facts.rs
@@ -3233,7 +3233,7 @@ msgstr "剩余 {time}"
 #: crates/bolttorrent_desktop/src/views/list/facts.rs
 #, python-brace-format
 msgid "Will be here at about {at}"
-msgstr ""
+msgstr "预计 {at} 完成"
 
 #. Russian: пиров пока нет
 #: crates/bolttorrent_desktop/src/views/list/facts.rs
@@ -3261,24 +3261,24 @@ msgstr "已暂停"
 #. Russian: пока никто
 #: crates/bolttorrent_desktop/src/views/list/facts.rs
 msgid "nobody yet"
-msgstr ""
+msgstr "暂无"
 
 #. Russian: из {all}
 #: crates/bolttorrent_desktop/src/views/list/facts.rs
 #, python-brace-format
 msgid "of {all}"
-msgstr ""
+msgstr "共 {all}"
 
 #. Russian: За последние сутки её никто не качал
 #: crates/bolttorrent_desktop/src/views/list/facts.rs
 msgid "Nobody has taken it in the last 24 hours"
-msgstr ""
+msgstr "过去 24 小时没有人下载"
 
 #. Russian: Столбики — последние сутки: {sum}, больше всего в {at} ({most})
 #: crates/bolttorrent_desktop/src/views/list/facts.rs
 #, python-brace-format
 msgid "The columns are the last 24 hours: {sum}, most of it at {at} ({most})"
-msgstr ""
+msgstr "柱形为过去 24 小时：{sum}，{at} 最多（{most}）"
 
 #. Russian: Трекеры не работают
 #: crates/bolttorrent_desktop/src/views/list/find.rs
@@ -3407,19 +3407,19 @@ msgstr "为文件做种"
 #. Russian: качали в этот час
 #: crates/bolttorrent_desktop/src/views/list/lately.rs
 msgid "taken this hour"
-msgstr ""
+msgstr "本小时有人下载"
 
 #. Russian: качали {n} ч назад
 #: crates/bolttorrent_desktop/src/views/list/lately.rs
 #, python-brace-format
 msgid "taken {n} h ago"
-msgstr ""
+msgstr "{n} 小时前有人下载"
 
 #. Russian: качали {n} дн. назад
 #: crates/bolttorrent_desktop/src/views/list/lately.rs
 #, python-brace-format
 msgid "taken {n} d ago"
-msgstr ""
+msgstr "{n} 天前有人下载"
 
 #. Russian: Пробел
 #: crates/bolttorrent_desktop/src/views/list/menu.rs
@@ -5032,7 +5032,7 @@ msgstr "还差 {what}"
 #: crates/bolttorrent_desktop/src/views/achievements/copy.rs
 #, python-brace-format
 msgid "{digits} copies"
-msgstr ""
+msgstr "{digits} 份"
 
 #. Russian: Получено {earned} из {all}
 #: crates/bolttorrent_desktop/src/views/achievements/copy.rs
@@ -5062,13 +5062,13 @@ msgstr "新获得 {n} {awards}"
 #: crates/bolttorrent_desktop/src/views/achievements/detail.rs
 #, python-brace-format
 msgid "It comes on {day}"
-msgstr ""
+msgstr "将在 {day} 获得"
 
 #. Russian: Без пропусков — {day}
 #: crates/bolttorrent_desktop/src/views/achievements/detail.rs
 #, python-brace-format
 msgid "Without a missed day, on {day}"
-msgstr ""
+msgstr "一天不断的话，{day} 获得"
 
 #. Russian: месяц, месяца, месяцев
 #: crates/bolttorrent_desktop/src/views/achievements/detail.rs
@@ -5091,24 +5091,24 @@ msgstr[0] "年"
 #: crates/bolttorrent_desktop/src/views/achievements/detail.rs
 #, python-brace-format
 msgid "At the pace of this month, in about {when}"
-msgstr ""
+msgstr "按本月的速度，大约还需 {when}"
 
 #. Russian: Самая первая ваша награда
 #: crates/bolttorrent_desktop/src/views/achievements/detail.rs
 msgid "The first of all your awards"
-msgstr ""
+msgstr "你的第一个成就"
 
 #. Russian: Ваша награда № {n} из {all}
 #: crates/bolttorrent_desktop/src/views/achievements/detail.rs
 #, python-brace-format
 msgid "Number {n} of your {all} awards"
-msgstr ""
+msgstr "你的 {all} 个成就中的第 {n} 个"
 
 #. Russian: В тот день: ↑ {up}, ↓ {down}
 #: crates/bolttorrent_desktop/src/views/achievements/detail.rs
 #, python-brace-format
 msgid "That day: ↑ {up}, ↓ {down}"
-msgstr ""
+msgstr "当天：↑ {up}，↓ {down}"
 
 #. Russian: Получено по истории, {when}
 #: crates/bolttorrent_desktop/src/views/achievements/detail.rs
@@ -5136,34 +5136,34 @@ msgstr "尚未获得"
 #: crates/bolttorrent_desktop/src/views/achievements/detail.rs
 #, python-brace-format
 msgid "Step {at} of {all}"
-msgstr ""
+msgstr "第 {at} 级，共 {all} 级"
 
 #. Russian: Дальше: {name}. {left}
 #: crates/bolttorrent_desktop/src/views/achievements/detail.rs
 #, python-brace-format
 msgid "Next: {name}. {left}"
-msgstr ""
+msgstr "下一个：{name}。{left}"
 
 #. Russian: Ближе всего
 #: crates/bolttorrent_desktop/src/views/achievements/gallery.rs
 msgid "Nearest"
-msgstr ""
+msgstr "即将达成"
 
 #. Russian: {got} из {all}
 #: crates/bolttorrent_desktop/src/views/achievements/gallery.rs
 #, python-brace-format
 msgid "{got} of {all}"
-msgstr ""
+msgstr "{got} / {all}"
 
 #. Russian: Единственные в своём роде
 #: crates/bolttorrent_desktop/src/views/achievements/gallery.rs
 msgid "One of a kind"
-msgstr ""
+msgstr "独一无二"
 
 #. Russian: Секретные
 #: crates/bolttorrent_desktop/src/views/achievements/gallery.rs
 msgid "Secrets"
-msgstr ""
+msgstr "秘密成就"
 
 #. Russian: Особые
 #: crates/bolttorrent_desktop/src/views/achievements/gallery.rs
@@ -5227,22 +5227,22 @@ msgstr "{list}，另有 {more} 项"
 #. Russian: Лучший рейтинг одной раздачи
 #: crates/bolttorrent_desktop/src/views/achievements/paths.rs
 msgid "Best ratio of one torrent"
-msgstr ""
+msgstr "单个种子的最高分享率"
 
 #. Russian: Отданные копии
 #: crates/bolttorrent_desktop/src/views/achievements/paths.rs
 msgid "Copies given away"
-msgstr ""
+msgstr "送出的份数"
 
 #. Russian: Отдано всего
 #: crates/bolttorrent_desktop/src/views/achievements/paths.rs
 msgid "Sent in all"
-msgstr ""
+msgstr "总上传"
 
 #. Russian: Дни подряд с отдачей
 #: crates/bolttorrent_desktop/src/views/achievements/paths.rs
 msgid "Days in a row with uploads"
-msgstr ""
+msgstr "连续上传天数"
 
 #. Russian: Законченные загрузки
 #. Russian: Последние загрузки
@@ -5254,22 +5254,22 @@ msgstr "下载完成的任务"
 #. Russian: Скачано всего
 #: crates/bolttorrent_desktop/src/views/achievements/paths.rs
 msgid "Received in all"
-msgstr ""
+msgstr "总下载"
 
 #. Russian: Раздача через VPN без обрыва
 #: crates/bolttorrent_desktop/src/views/achievements/paths.rs
 msgid "VPN seeding without a drop"
-msgstr ""
+msgstr "VPN 做种不断线"
 
 #. Russian: С первого дня
 #: crates/bolttorrent_desktop/src/views/achievements/paths.rs
 msgid "Since the first day"
-msgstr ""
+msgstr "从第一天起"
 
 #. Russian: Ночи с отдачей
 #: crates/bolttorrent_desktop/src/views/achievements/paths.rs
 msgid "Nights with uploads"
-msgstr ""
+msgstr "有上传的夜晚"
 
 #. Russian: Пиры одновременно
 #. Russian: Пиров сразу
@@ -5282,7 +5282,7 @@ msgstr "同时用户数"
 #. Russian: Спасённые раздачи
 #: crates/bolttorrent_desktop/src/views/achievements/paths.rs
 msgid "Rare torrents saved"
-msgstr ""
+msgstr "拯救的稀有种子"
 
 #. Russian: Добавить торрент · BoltTorrent
 #: crates/bolttorrent_desktop/src/views/add_window.rs
@@ -7015,7 +7015,7 @@ msgstr "下载完成后做种上限"
 #. Russian: Перетащите, чтобы изменить ширину · двойной щелчок вернёт как было
 #: crates/bolttorrent_desktop/src/views/details/pane/edges.rs
 msgid "Drag to resize · double click to put it back"
-msgstr ""
+msgstr "拖动调整宽度 · 双击恢复原状"
 
 #. Russian: подключается
 #: crates/bolttorrent_desktop/src/views/details/pane/general.rs
@@ -14700,47 +14700,47 @@ msgstr "仅从现在起"
 #: crates/bolttorrent_desktop/src/views/right.rs
 #, python-brace-format
 msgid "Copied: {what}"
-msgstr ""
+msgstr "已复制：{what}"
 
 #. Russian: Здоровье Эфира
 #: crates/bolttorrent_desktop/src/views/right.rs
 msgid "Health of Air"
-msgstr ""
+msgstr "Air 的状态"
 
 #. Russian: Настройки подключения
 #: crates/bolttorrent_desktop/src/views/right.rs
 msgid "Connection settings"
-msgstr ""
+msgstr "连接设置"
 
 #. Russian: Скопировать состояние
 #: crates/bolttorrent_desktop/src/views/right.rs
 msgid "Copy the status"
-msgstr ""
+msgstr "复制状态"
 
 #. Russian: Настройки VPN…
 #: crates/bolttorrent_desktop/src/views/right.rs
 msgid "VPN settings…"
-msgstr ""
+msgstr "VPN 设置…"
 
 #. Russian: Настройки сети…
 #: crates/bolttorrent_desktop/src/views/right.rs
 msgid "Network settings…"
-msgstr ""
+msgstr "网络设置…"
 
 #. Russian: Показать, что починить
 #: crates/bolttorrent_desktop/src/views/right.rs
 msgid "Show what to fix"
-msgstr ""
+msgstr "显示需要修复的问题"
 
 #. Russian: Без пределов
 #: crates/bolttorrent_desktop/src/views/right.rs
 msgid "No limits"
-msgstr ""
+msgstr "不限速"
 
 #. Russian: Найти команду
 #: crates/bolttorrent_desktop/src/views/right.rs
 msgid "Find a command"
-msgstr ""
+msgstr "查找命令"
 
 #. Russian: График за
 #: crates/bolttorrent_desktop/src/views/right.rs
@@ -14760,62 +14760,62 @@ msgstr "隐藏磁贴行"
 #. Russian: Скопировать скорость
 #: crates/bolttorrent_desktop/src/views/right.rs
 msgid "Copy the speed"
-msgstr ""
+msgstr "复制速度"
 
 #. Russian: Настройки очереди…
 #: crates/bolttorrent_desktop/src/views/right.rs
 msgid "Queue settings…"
-msgstr ""
+msgstr "队列设置…"
 
 #. Russian: Открыть статистику
 #: crates/bolttorrent_desktop/src/views/right.rs
 msgid "Open Statistics"
-msgstr ""
+msgstr "打开统计"
 
 #. Russian: С запуска BoltTorrent
 #: crates/bolttorrent_desktop/src/views/right.rs
 msgid "Since BoltTorrent started"
-msgstr ""
+msgstr "自 BoltTorrent 启动以来"
 
 #. Russian: Выбрать адаптер…
 #: crates/bolttorrent_desktop/src/views/right.rs
 msgid "Choose the adapter…"
-msgstr ""
+msgstr "选择网卡…"
 
 #. Russian: Статистика этой сессии
 #: crates/bolttorrent_desktop/src/views/right.rs
 msgid "Statistics of this session"
-msgstr ""
+msgstr "本次会话的统计"
 
 #. Russian: Настройки соединений…
 #: crates/bolttorrent_desktop/src/views/right.rs
 msgid "Connection settings…"
-msgstr ""
+msgstr "连接设置…"
 
 #. Russian: Скопировать путь к папке
 #: crates/bolttorrent_desktop/src/views/right.rs
 msgid "Copy the folder's path"
-msgstr ""
+msgstr "复制文件夹路径"
 
 #. Russian: Сменить папку…
 #: crates/bolttorrent_desktop/src/views/right.rs
 msgid "Change the folder…"
-msgstr ""
+msgstr "更改文件夹…"
 
 #. Russian: Выделить их
 #: crates/bolttorrent_desktop/src/views/right.rs
 msgid "Select these"
-msgstr ""
+msgstr "选中这些"
 
 #. Russian: Приостановить их
 #: crates/bolttorrent_desktop/src/views/right.rs
 msgid "Pause these"
-msgstr ""
+msgstr "暂停这些"
 
 #. Russian: Продолжить их
 #: crates/bolttorrent_desktop/src/views/right.rs
 msgid "Resume these"
-msgstr ""
+msgstr "继续这些"
 
 #. Russian: Скопировать адрес
 #: crates/bolttorrent_desktop/src/views/right.rs
@@ -14827,52 +14827,52 @@ msgstr "复制地址"
 #. Russian: Адрес скопирован
 #: crates/bolttorrent_desktop/src/views/right.rs
 msgid "The address is copied"
-msgstr ""
+msgstr "地址已复制"
 
 #. Russian: Скопировать имя сайта
 #: crates/bolttorrent_desktop/src/views/right.rs
 msgid "Copy the site's name"
-msgstr ""
+msgstr "复制网站名称"
 
 #. Russian: Заменить адрес…
 #: crates/bolttorrent_desktop/src/views/right.rs
 msgid "Replace the address…"
-msgstr ""
+msgstr "替换地址…"
 
 #. Russian: Скопировать строку
 #: crates/bolttorrent_desktop/src/views/right.rs
 msgid "Copy the line"
-msgstr ""
+msgstr "复制此行"
 
 #. Russian: Перейти к торренту
 #: crates/bolttorrent_desktop/src/views/right.rs
 msgid "Go to the torrent"
-msgstr ""
+msgstr "转到该种子"
 
 #. Russian: Журнал этого торрента
 #: crates/bolttorrent_desktop/src/views/right.rs
 msgid "The log of this torrent"
-msgstr ""
+msgstr "该种子的日志"
 
 #. Russian: Этот месяц картинкой…
 #: crates/bolttorrent_desktop/src/views/right.rs
 msgid "This month as a picture…"
-msgstr ""
+msgstr "将本月保存为图片…"
 
 #. Russian: Скопировать вместе с условием
 #: crates/bolttorrent_desktop/src/views/right.rs
 msgid "Copy with what it is for"
-msgstr ""
+msgstr "连同条件一起复制"
 
 #. Russian: Скопировать название
 #: crates/bolttorrent_desktop/src/views/right.rs
 msgid "Copy its name"
-msgstr ""
+msgstr "复制名称"
 
 #. Russian: Вернуть как при установке
 #: crates/bolttorrent_desktop/src/views/right.rs
 msgid "Put back as installed"
-msgstr ""
+msgstr "恢复为安装时的设置"
 
 #. Russian: Папка «{name}» убрана, её ленты поднялись выше
 #: crates/bolttorrent_desktop/src/views/rss/acts.rs
@@ -15021,10 +15021,8 @@ msgstr "已复制订阅源地址"
 
 #. Russian: Переместить в папку
 #: crates/bolttorrent_desktop/src/views/rss/feeds.rs
-#, fuzzy
-#| msgid "Move to a folder…"
 msgid "Move to a folder"
-msgstr "移到文件夹…"
+msgstr "移到文件夹"
 
 #. Russian: Удалить ленту
 #: crates/bolttorrent_desktop/src/views/rss/feeds.rs
@@ -24767,41 +24765,41 @@ msgstr "无法读取网页界面设置"
 #: crates/bolttorrent_desktop/src/views/side/facts.rs
 #, python-brace-format
 msgid "tomorrow {time}"
-msgstr ""
+msgstr "明天 {time}"
 
 #. Russian: {weekday} в {time}
 #: crates/bolttorrent_desktop/src/views/side/facts.rs
 #, python-brace-format
 msgid "{weekday} at {time}"
-msgstr ""
+msgstr "{weekday} {time}"
 
 #. Russian: следующая
 #: crates/bolttorrent_desktop/src/views/side/facts.rs
 msgid "starts next"
-msgstr ""
+msgstr "下一个开始"
 
 #. Russian: ждёт
 #: crates/bolttorrent_desktop/src/views/side/facts.rs
 msgid "waits"
-msgstr ""
+msgstr "等待中"
 
 #. Russian: {goal}, {time}
 #: crates/bolttorrent_desktop/src/views/side/facts.rs
 #, python-brace-format
 msgid "{goal} in {time}"
-msgstr ""
+msgstr "{goal}：{time}"
 
 #. Russian: всё к {time}
 #: crates/bolttorrent_desktop/src/views/side/facts.rs
 #, python-brace-format
 msgid "all by {time}"
-msgstr ""
+msgstr "全部于 {time} 完成"
 
 #. Russian: {left} до {goal}
 #: crates/bolttorrent_desktop/src/views/side/facts.rs
 #, python-brace-format
 msgid "{left} to {goal}"
-msgstr ""
+msgstr "距 {goal} 还差 {left}"
 
 #. Russian: на паузе {stands}
 #: crates/bolttorrent_desktop/src/views/side/facts.rs
@@ -24839,7 +24837,7 @@ msgstr "还差 {n}"
 #: crates/bolttorrent_desktop/src/views/side/log.rs
 #, python-brace-format
 msgid "{times} since {when}"
-msgstr ""
+msgstr "自 {when} 起 {times}"
 
 #. Russian: Здесь появятся пропажи адаптера VPN, ошибки трекеров и отданные копии.
 #: crates/bolttorrent_desktop/src/views/side/log.rs
@@ -24854,17 +24852,17 @@ msgstr "下载了什么、分享了什么，会显示在这里。"
 #. Russian: Новые загрузки
 #: crates/bolttorrent_desktop/src/views/side/rules.rs
 msgid "New downloads"
-msgstr ""
+msgstr "新下载"
 
 #. Russian: Качать по
 #: crates/bolttorrent_desktop/src/views/side/rules.rs
 msgid "At a time"
-msgstr ""
+msgstr "同时下载"
 
 #. Russian: Требует внимания
 #: crates/bolttorrent_desktop/src/views/side.rs
 msgid "Needs attention"
-msgstr ""
+msgstr "需要处理"
 
 #. Russian: 16 недель
 #: crates/bolttorrent_desktop/src/views/side.rs
@@ -24993,7 +24991,7 @@ msgstr "限速最高为 {speed}。"
 #: crates/bolttorrent_desktop/src/views/speed_menu.rs
 #, python-brace-format
 msgid "upload up to {up}"
-msgstr ""
+msgstr "上传上限 {up}"
 
 #. Russian: Тихий режим: отдача до {up}
 #: crates/bolttorrent_desktop/src/views/speed_menu.rs
@@ -25025,56 +25023,56 @@ msgstr "速度设置…"
 #. Russian: Показать ползунки
 #: crates/bolttorrent_desktop/src/views/speed_menu.rs
 msgid "Show sliders"
-msgstr ""
+msgstr "显示滑块"
 
 #. Russian: сейчас ничего не идёт
 #: crates/bolttorrent_desktop/src/views/speed_panel.rs
 msgid "nothing goes now"
-msgstr ""
+msgstr "当前没有传输"
 
 #. Russian: сейчас {speed}, из них {over} сверх предела
 #: crates/bolttorrent_desktop/src/views/speed_panel.rs
 #, python-brace-format
 msgid "now {speed}, {over} of it over the limit"
-msgstr ""
+msgstr "当前 {speed}，其中 {over} 超出上限"
 
 #. Russian: сейчас {speed}
 #: crates/bolttorrent_desktop/src/views/speed_panel.rs
 #, python-brace-format
 msgid "now {speed}"
-msgstr ""
+msgstr "当前 {speed}"
 
 #. Russian: До {t} действуют пределы расписания
 #: crates/bolttorrent_desktop/src/views/speed_panel.rs
 #, python-brace-format
 msgid "Until {t} the limits are the schedule's"
-msgstr ""
+msgstr "{t} 之前使用计划中的限速"
 
 #. Russian: Сегодня действуют пределы расписания
 #: crates/bolttorrent_desktop/src/views/speed_panel.rs
 msgid "Today the limits are the schedule's"
-msgstr ""
+msgstr "今天使用计划中的限速"
 
 #. Russian: Нажмите, чтобы ввести скорость
 #: crates/bolttorrent_desktop/src/views/speed_panel.rs
 msgid "Press to type a speed"
-msgstr ""
+msgstr "点击输入速度"
 
 #. Russian: Вернуть, как было
 #: crates/bolttorrent_desktop/src/views/speed_panel.rs
 msgid "Back to what it was"
-msgstr ""
+msgstr "恢复原来的值"
 
 #. Russian: {now} · держит Тихий режим
 #: crates/bolttorrent_desktop/src/views/speed_panel.rs
 #, python-brace-format
 msgid "{now} · held by Quiet mode"
-msgstr ""
+msgstr "{now} · 受安静模式限制"
 
 #. Russian: Показать списком
 #: crates/bolttorrent_desktop/src/views/speed_panel.rs
 msgid "Show as a list"
-msgstr ""
+msgstr "显示为列表"
 
 #. Russian: Первая награда
 #: crates/bolttorrent_desktop/src/views/stats/badge.rs
@@ -25266,7 +25264,7 @@ msgstr "按月"
 #. Russian: самые высокие срезаны
 #: crates/bolttorrent_desktop/src/views/stats/chart.rs
 msgid "the tallest are cut"
-msgstr ""
+msgstr "最高的柱形已截短"
 
 #. Russian: История начинается сегодня: каждый следующий день встанет здесь столбиком, а цифры наверху начнут сравнивать его с прошлыми.
 #: crates/bolttorrent_desktop/src/views/stats/chart.rs
@@ -25817,7 +25815,7 @@ msgstr "平均每天"
 #. Russian: В среднем за месяц
 #: crates/bolttorrent_desktop/src/views/stats/plot.rs
 msgid "An average month"
-msgstr ""
+msgstr "月平均"
 
 #. Russian: От всего дня
 #: crates/bolttorrent_desktop/src/views/stats/plot.rs
@@ -25844,17 +25842,17 @@ msgstr "{of} 天中有 {n} 天上传"
 #. Russian: Лучший час за всё время
 #: crates/bolttorrent_desktop/src/views/stats/plot.rs
 msgid "The best hour so far"
-msgstr ""
+msgstr "迄今最佳的一小时"
 
 #. Russian: Лучший месяц за всё время
 #: crates/bolttorrent_desktop/src/views/stats/plot.rs
 msgid "The best month so far"
-msgstr ""
+msgstr "迄今最佳的一个月"
 
 #. Russian: Лучший день за всё время
 #: crates/bolttorrent_desktop/src/views/stats/plot.rs
 msgid "The best day so far"
-msgstr ""
+msgstr "迄今最佳的一天"
 
 #. Russian: Лучший день
 #: crates/bolttorrent_desktop/src/views/stats/tiles.rs
