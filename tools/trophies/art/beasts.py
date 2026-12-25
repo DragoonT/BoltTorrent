@@ -2,7 +2,7 @@
 from space import *  # noqa: F403
 from acting import _shear
 from art import trophy
-from art.thrift import fine, keyed2, spun, thrift
+from art.thrift import every, keyed2, spun, thrift
 
 
 Morph_, B_ = Morph, B
@@ -287,8 +287,8 @@ def whale(t):
     blue, water_ = enamel("#2f78e0"), enamel("#49b4ff")
     A = (250, 300)                    # the middle of the whale; everything of it turns about this point
     up, hit, blow = 25, 74, 94
-    pace = Pace((0, 6), (up - 3, 3), (82, 4), (118, 7)) if t.enters else fine(t, 9)
-    slow = Pace((0, 12), (up - 3, 4), (82, 6), (118, 10)) if t.enters else fine(t, 12, 4)
+    pace = Pace((0, 6), (up - 3, 3), (82, 4), (118, 7)) if t.enters else every(t, 9)
+    slow = Pace((0, 12), (up - 3, 4), (82, 6), (118, 10)) if t.enters else every(t, 12, 4)
     X = come(t, (0, 288), (up - 3, 288, "out"), (50, 222, "lin"), (hit, 222), (102, 240), (END, 240))
     # The play: down head first, the tail stands and waves, then it slips under; nobody sees it turn round there.
     under, back = 97, 108
@@ -319,7 +319,7 @@ def whale(t):
     # The water comes out of one spot and spreads.
     wells = keyed((0, 0.0, "out"), (14, 1), (END, 1))
     pool = t.null("water", pivot=(272, 440), s=B(lambda f: (100 * wells(f), 100 * wells(f) ** 1.5 * (1 + 0.16 * (settle(f, 9, 1, 20, 0.11) if f > 9 else 0))), 2) if t.enters else (100, 100))
-    waves = pace if t.enters else fine(t, 9)
+    waves = pace if t.enters else every(t, 9)
     sea(t, "sea back", 396, 7, 2, 0.7, enamel("#1c6fc4"), deep=44, x0=30, x1=482, foam=False, parent=pool, swell_=(lambda f, x: 1.15 * humps(f, x)) if t.enters or t.plays else None, step=waves, m=8, cycles=1)
     deep_ = ("#e4f6ff", "#8fd3ff", "#2f8fe0")
     if t.plays:
@@ -431,7 +431,7 @@ def whale(t):
     tall = come(t, (0, 0.0), (blow, 0.0, "out"), (blow + 9, 1.78), (blow + 22, 0.86), (blow + 34, 1.12), (blow + 45, 1), (END, 1))
     tall = add(tall, act(t, (0, 0), (4, 0.10), (14, -1, "hold"), (back + 6, -1, "out"), (back + 15, 0.34), (back + 28, -0.12), (back + 42, 0.06), (back + 54, 0), (END, 0)))
     lives = t.live(lambda f: math.sin(TAU * 2 * f / END))
-    jet = g.group(**rides(206, 160)).group(pivot=(206, 164), s=B(lambda f: (100 * clamp(0.35 + 0.65 * tall(f), 0, 1.1) * (1 - 0.035 * lives(f)), 100 * tall(f) * (1 + 0.07 * lives(f))), 3 if t.enters else fine(t, 8)),
+    jet = g.group(**rides(206, 160)).group(pivot=(206, 164), s=B(lambda f: (100 * clamp(0.35 + 0.65 * tall(f), 0, 1.1) * (1 - 0.035 * lives(f)), 100 * tall(f) * (1 + 0.07 * lives(f))), 3 if t.enters else every(t, 8)),
                                            o=B(lambda f: 100 if tall(f) > 0.03 else 0, 1) if t.enters or t.plays else 100)
     if not t.enters and not t.plays:
         # A few drops fall off its ends on to the back.
@@ -545,7 +545,7 @@ def ant(t):
                     (push + 9, -16), (push + 20, 6), (push + 32, -2), (push + 44, 0), (END, 0)), breath)
     aim = come(t, (0, 0), (land + 4, 0), (land + 18, 10), (catch, 0), (END, 0))
     tip = add(come(t, (0, -16), (out + 6, -16), (land, 5, "out"), (land + 10, -3), (catch, -5, "out"), (catch + 9, 6), (push, 7, "out"), (push + 10, -7), (push + 24, 2), (push + 38, 0), (END, 0)), t.live(sway(0.9, 1, 0.8)))
-    pace = Pace((0, 3), (catch - 2, 2), (push + 24, 4), (push + 48, 9)) if t.enters else fine(t, 9, 2)
+    pace = Pace((0, 3), (catch - 2, 2), (push + 24, 4), (push + 48, 9)) if t.enters else every(t, 9, 2)
     # The play: one hand alone is under it from 34 to 118; it stands lower then, so that the block has room.
     toss, last = 14, 122
     alone = act(t, (0, 0.0), (toss + 1, 0.0, "out"), (toss + 14, 1), (last - 12, 1), (last + 2, 0), (END, 0))
@@ -636,7 +636,7 @@ def ant(t):
     arm(t.layer("arm back", hop, ip=first), (264, 366), (0.36, 1, 1), (20, -112), 1, True)
     bx = t.layer("block", pivot=(0, 0), d=B(block, pace), r=B(rock, pace), s=B(lambda f: (100 * far(f),) * 2, 2) if t.enters else (100, 100), ip=land + 1 if t.enters else 0)
     glow(bx, (0, 0), 180, "#49b4ff", 0.3)
-    crate(bx, look_, 77, step=Pace((0, 2), (catch + 4, 9)) if t.enters else fine(t, swing(), 3), thrifty=t.plays)
+    crate(bx, look_, 77, step=Pace((0, 2), (catch + 4, 9)) if t.enters else every(t, swing(), 3), thrifty=t.plays)
     # ---- the body: the belly trails behind the rest of it
     l = t.layer("body", root, ip=first)
     lag = (lambda f: 0.34 * (sink(max(0, f - 5)) - sink(f)) * calm(f)) if t.enters else (lambda f: 0.4 * (sink(max(0, f - 5)) - sink(f)) * during(f, 2, last + 44)) if t.plays else zero
@@ -660,7 +660,7 @@ def ant(t):
             w = feelers[i](f) + whip(max(0, f - 2 * i))
             sad = 24 * during(f, catch + 1, push + 6, 9) if t.enters else 0.0
             return spline((360, 330), (x1 + sad * 0.2, y1 + w * 0.5 + sad * 0.6), (x2 - sad * 0.3, y2 + w * 1.3 + sad * 1.7), closed=False)
-        beat = Pace((0, 3), (push + 40, 9)) if t.enters else fine(t, 9)
+        beat = Pace((0, 3), (push + 40, 9)) if t.enters else every(t, 9)
         m = Morph(once(feel), beat)
         an.stroke(m, red.dark, 18)
         an.stroke(m, red.fill[1], 7)
@@ -758,7 +758,7 @@ def squirrel(t):
         back_ = 0
         carried = add(sway(1.6, 1, 0.6), act(t, (0, 0), (off - 9, 9), (off, 3), (down_, 0, "out"), (down_ + 9, 17), (down_ + 25, -8), (down_ + 41, 4), (down_ + 57, 0), (END, 0)))
         flat = jolt = (lambda f: 0.0)
-        pace = fine(t, 5)
+        pace = every(t, 5)
     live_carry = t.live(sway(1.6, 1, 0.6))
     walk = (lambda f: carried(f) + live_carry(f)) if t.enters else carried
     run_ = (lambda f: 1 - flat(f))
@@ -784,7 +784,7 @@ def squirrel(t):
     # ---- the wheel is a drum: a back with spokes, treads across, and the near ring. It falls into the stand.
     size_ = come(t, (0, 0.0, "out"), (land - 8, 0.80, "in"), (land, 1), (END, 1))
     drum = t.null("drum", whole_, pivot=c, d=B(lambda f: (0, come(t, (0, -40, "out"), (10, -58, "in"), (land, 4), (land + 6, -5), (land + 13, 0), (END, 0))(f)), 2), s=B(lambda f: (100 * size_(f),) * 2, 2)) if t.enters else None
-    turns = B(way, 3 if t.enters else fine(t, 30))
+    turns = B(way, 3 if t.enters else every(t, 30))
     ring_ = ell(*c, R)
 
     def spokes(r0, r1, n, a0=0.0):
@@ -799,7 +799,7 @@ def squirrel(t):
     w = g.group(pivot=c, r=turns)
     w.stroke(spokes(26, R - 8, 12), BRONZE.dark, 9, o=80)
     w.stroke(spokes(26, R - 8, 12), "#d58c57", 3.6, o=75)
-    back_turn = B(lambda f: -way(f), 3 if t.enters else fine(t, 30))
+    back_turn = B(lambda f: -way(f), 3 if t.enters else every(t, 30))
     for i in range(4):
         # A stone at every quarter; the light on it stays where it is.
         q = (c[0] + (R - 38) * cos(90 * i), c[1] + (R - 38) * sin(90 * i))
@@ -825,7 +825,7 @@ def squirrel(t):
     # One still layer with the opening of the wheel for its mask: whatever swings out of it is behind the rim.
     size, low = 0.86, c[1] + deck
     sq = t.layer("squirrel", drum, ip=2 if t.enters else 0).clip(ell(*c, R - 4))
-    root = sq.group(pivot=c, r=B(walk, 2 if t.enters else fine(t, 10, 2)))
+    root = sq.group(pivot=c, r=B(walk, 2 if t.enters else every(t, 10, 2)))
     tuck = (lambda f: during(f, off - 1, down_ + 1, 13)) if t.plays else (lambda f: 0.0)
     if t.plays:
         over = add(spun(off - 2, down_ - 2, 360, 14, 18), act(t, (0, 0), (off - 9, -7), (off + 2, 0), (down_ - 2, 0), (down_ + 5, 5), (down_ + 18, 0), (END, 0)))
@@ -901,7 +901,7 @@ def squirrel(t):
             dx, dy = x - 196, y - 250
             return x + dx * (math.cos(k) - 1) - dy * math.sin(k), y + dx * math.sin(k) + dy * (math.cos(k) - 1)
         return spline((206, 350), (150, 344), (102, 290), (92, 214), (126, 150), (184, 136), (222, 170), (212, 214), (178, 218), (170, 244), (186, 288), (216, 318)).map(curl)
-    part(g, Morph(once(plume), Pace((0, 4), (110, 6)) if t.enters else fine(t, 9)), fur, w=7, edge=8)
+    part(g, Morph(once(plume), Pace((0, 4), (110, 6)) if t.enters else every(t, 9)), fur, w=7, edge=8)
     for p in (spline((176, 326), (134, 268), (134, 206), closed=False), spline((150, 318), (116, 262), (118, 222), closed=False)):
         g.stroke(p, "#ffc48a", 8, o=65)
     b = run.group()
@@ -1021,8 +1021,8 @@ def black_cat(t):
     grins, winks, ink, small_ = 20, 32, 41, 74
     yaw = add(come(t, (0, -5), (ink, -5), (88, -15), (112, -13), (END, -13)), t.live(sway(7)))
     step = grid(t, yaw, ink) if t.enters else swing()
-    pace = Pace((0, 3), (92, 5), (140, 9)) if t.enters else fine(t, 9)
-    step = fine(t, step, 4)
+    pace = Pace((0, 3), (92, 5), (140, 9)) if t.enters else every(t, 9)
+    step = every(t, step, 4)
     head_yaw = add(yaw, come(t, (0, 5), (ink, 5), (74, 14), (100, 2), (END, 0)), t.live(sway(9, 1, 0.86)))
     strike, sits, leaves = 50, 80, 114          # the play: the paw flies out; the bat is down on its head; it goes home
     head_yaw = add(head_yaw, act(t, (0, 0), (18, -16), (strike - 6, -20), (strike + 8, -10), (sits - 4, 8), (sits + 6, 0), (END, 0)))
@@ -1061,7 +1061,7 @@ def black_cat(t):
             x, y = at(f)
             k = q(f)
             return lerp(256, x, k), lerp(190, y, k) - 70 * math.sin(math.pi * k)
-        l = t.layer("bat", pivot=(0, 0), ip=born if t.enters else 0, d=B(place, 3 if t.enters else fine(t, 6, 2)), r=B(tilt, fine(t, 6)),
+        l = t.layer("bat", pivot=(0, 0), ip=born if t.enters else 0, d=B(place, 3 if t.enters else every(t, 6, 2)), r=B(tilt, every(t, 6)),
                     s=B(lambda f: (100 * size * lerp(0.35, 1, q(f)),) * 2, 3) if t.enters else (100 * size, 100 * size))
         wing = svg("M0 0 Q15 -20 40 -16 Q31 -3 39 9 Q28 5 20 17 Q10 10 0 16 Z")[0]
         for sd in (-1, 1):
@@ -1165,7 +1165,7 @@ def black_cat(t):
     snout.fill(Path([(246, 180, 246, 176, 250, 188), (256, 192, 252, 191, 260, 191), (266, 180, 262, 188, 266, 176)]), "#ff9fc4")
     part(cat.group(d=near(12)), join(arc(256, 216, 74, 26, 160, 20, 6), arc(256, 232, 74, 26, 20, 160, 6)), enamel("#e0222f"), w=5, edge=3, ang=20)
     swings = add(t.live(sway(6, 1, 0.12)), act(t, (0, 0), (strike - 4, -5), (strike + 8, 19), (strike + 22, -14), (strike + 38, 8), (strike + 54, -4), (strike + 70, 0), (END, 0)), (lambda f: 24 * settle(f, small_ - 6, 1, 30, 0.04) * smooth((f - small_ + 6) / 6)) if t.enters else (lambda f: 0.0))
-    tag = cat.group(d=near(58)).group(pivot=(256, 250), r=B(swings, 3 if t.enters else fine(t, 9)))
+    tag = cat.group(d=near(58)).group(pivot=(256, 250), r=B(swings, 3 if t.enters else every(t, 9)))
     part(tag, ell(256, 284, 33), GOLD, w=6, edge=4)
     tag.fill(text("13", FONT, 36, 255, 284, -2), GOLD.dark)
     tag.stroke(ell(256, 250, 8), GOLD.dark, 8)
@@ -1267,7 +1267,7 @@ def frog(t):
     tear, leap, land = 26, 48, 76
     top, D = 276, 60                       # where the frog sits; half as deep as the block is
     yaw = add(come(t, (0, 82, "out"), (24, -24), (44, -8), (62, -16), (80, -12), (END, -12)), t.live(sway(13)))
-    keys = Glide([*range(0, 45, 6), 44, 53, 62, 71, 80, 100, 120, 140, 160], yaw, 40) if t.enters else fine(t, swing(), 4)
+    keys = Glide([*range(0, 45, 6), 44, 53, 62, 71, 80, 100, 120, 140, 160], yaw, 40) if t.enters else every(t, swing(), 4)
     shot, gulp, out_ = 22, 34, 104        # the play: the tongue flies out, the mouth is shut, the hiccup
 
     def view(f):
@@ -1347,7 +1347,7 @@ def frog(t):
                              (out_ + 3, -0.16), (out_ + 14, 0.09), (out_ + 26, -0.04), (out_ + 38, 0.015), (out_ + 50, 0), (END, 0)))
     air = come(t, (0, 1), (land - 7, 1), (land, 0), (END, 0))
     dip = (lambda f: 12 * press(f))
-    fr = pose(t, "frog", whole_, (256, top), d=lambda f: (way(f), high(f) + dip(f)), r=round_, squash=squash, k=size, step=2 if t.enters else fine(t, 9, 2))
+    fr = pose(t, "frog", whole_, (256, top), d=lambda f: (way(f), high(f) + dip(f)), r=round_, squash=squash, k=size, step=2 if t.enters else every(t, 9, 2))
     fk = late(Glide([*keys, *range(leap, land + 6, 4)], yaw, land + 6), leap, land + 6, 4) if t.enters else keys
     skin = Egg(view, (108, 76, 72), (0, -76, -2), step=keys)
     for s in (-1, 1):
@@ -1452,7 +1452,7 @@ def frog(t):
                 return lerp(dx / n * 9, 0.09 * (256 - x), k), lerp(dy / n * 9, 11, k)
             return lerp(0, dx / n * 9, follow(f)), lerp(2, dy / n * 9, follow(f))
         spot = h.group(d=B(lambda f, e=e, x=x: tuple(a - c for a, c in zip(e.at(f, 0, 2, 0.78), (x, 103))), keys))
-        gaze(spot, x, 103, 27, green.dark, lambda f: 1 - 0.96 * blink(f), B(look, 4 if t.enters else fine(t, 7)), glad=(lambda f: gulp + 2 <= f < gulp + 21) if t.plays else None, iris="#ffd83a", ring_=green.dark, slit=1.22)
+        gaze(spot, x, 103, 27, green.dark, lambda f: 1 - 0.96 * blink(f), B(look, 4 if t.enters else every(t, 7)), glad=(lambda f: gulp + 2 <= f < gulp + 21) if t.plays else None, iris="#ffd83a", ring_=green.dark, slit=1.22)
     for s in (-1, 1):
         h.fill(skin.lay(ell(s * 5.5, -42, 1.9, 1.9), fine=False), green.dark)
         h.fill(skin.lay(ell(s * 58, -20, 10, 8), fine=False) if not t.plays else Morph(lambda f, s=s: skin.lay(ell(s * (58 - 5 * full(f)), -20 + 4 * full(f), 10 + 7 * full(f), 8 + 8 * full(f)), fine=False).at(f), 3), "#ff9d78", o=72)
@@ -1487,7 +1487,7 @@ def frog(t):
         r_ = flat(rrect(x - 7, top - 9, 14, 40, 7), D + 4)
         rings.paint(r_, (SILVER.dark, 100, 13), lin((x - 8, 0), (x + 8, 0), *SILVER.fill[:6]))
 
-    l = t.layer("firefly", pivot=(0, 0), d=B(lambda f: (fly_x(f), fly_y(f)), 4 if t.enters else fine(t, 7, 1)), s=B(lambda f: (100 * fade(f),) * 2, 4) if t.enters else B(lambda f: (100 * fade(f),) * 2, 1) if t.plays else (100, 100), r=B(t.live(sway(8, 2, 0.25)) if not t.enters else (lambda f: 8 * smooth((f - F0) / 60)), 7))
+    l = t.layer("firefly", pivot=(0, 0), d=B(lambda f: (fly_x(f), fly_y(f)), 4 if t.enters else every(t, 7, 1)), s=B(lambda f: (100 * fade(f),) * 2, 4) if t.enters else B(lambda f: (100 * fade(f),) * 2, 1) if t.plays else (100, 100), r=B(t.live(sway(8, 2, 0.25)) if not t.enters else (lambda f: 8 * smooth((f - F0) / 60)), 7))
     light = l.group(o=B(add(lambda f: 82, t.live(sway(18, 3))), 7))
     glow(light, (0, 12), 58, "#ffe95a", 0.75)
     for s in (-1, 1):

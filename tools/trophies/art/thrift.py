@@ -12,7 +12,7 @@ LINEAR = {"o": {"x": [0.167], "y": [0.167]}, "i": {"x": [0.833], "y": [0.833]}}
 TOL = {"p": 0.35, "r": 0.2, "s": 0.3, "o": 1.5, "path": 0.55, "end": 1.2, "c": 0.012, "w": 0.3}
 
 
-def fine(t, calm, play=3):
+def every(t, calm, play=3):
     """The `step` of a motion: `calm` as it was in the other acts, every `play`-th frame in the play."""
     return [*range(0, END, play), END] if t.plays else calm
 

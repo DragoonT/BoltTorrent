@@ -3,10 +3,14 @@ in the fire, a seed lands like a hero, a flower opens over a pond, two sparks dr
 tumbles in with a storm inside, and a cloth falls over something unseen."""
 from space import *  # noqa: F403
 from art import trophy
+from art.thrift import every, keyed2, spun, thrift
 
 
 def beats(t, *busy, rest=9):
-    """The frames to write a motion at: every `rest`-th, and in the entrance finer from t0 to t1: (t0, t1, step)."""
+    """The frames to write a motion at: every `rest`-th, and in the entrance finer from t0 to t1: (t0, t1, step).
+    In a play every third one: `thrift` takes out what is not needed."""
+    if t.plays:
+        return every(t, rest)
     if not t.enters:
         return list(range(0, END + 1, rest))
     fine = {f for a, b, s in busy for f in (*range(a, b, s), b)}
