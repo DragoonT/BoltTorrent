@@ -126,7 +126,7 @@ impl Pane {
             Pane::Add => add_window::min_size(),
         };
         let big = match self {
-            Pane::Main => theme::size::window_default(),
+            Pane::Main => (theme::size::window_default().0, 820.),
             Pane::Mini => mini::SIZE,
             Pane::Out(p) => popout::default_size(p),
             Pane::Add => (add_window::min_size().0, add_window::MOST),

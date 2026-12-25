@@ -606,6 +606,12 @@ impl WindowsWindow {
             }
             unsafe { SetWindowPlacement(hwnd, &placement)? };
         } else {
+            // BoltTorrent: in its place at once, still hidden. A program may show it past GPUI
+            // (out of the tray, minimised to the taskbar), and then nobody would put it there: it
+            // came up where Windows puts a window that says nothing, three quarters of the screen.
+            let mut hidden = placement;
+            hidden.showCmd = SW_HIDE.0 as u32;
+            unsafe { SetWindowPlacement(hwnd, &hidden)? };
             this.state.initial_placement.set(Some(WindowOpenStatus {
                 placement,
                 state: WindowOpenState::Windowed,

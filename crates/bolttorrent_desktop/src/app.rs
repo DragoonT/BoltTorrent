@@ -21,7 +21,7 @@ use std::{
 use gpui_kit::component::{TitleBar, input::Undo};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    App, AppContext as _, AsyncApp, Bounds, Context, Div, DragMoveEvent, Entity, ExternalPaths,
+    App, AppContext as _, AsyncApp, Context, Div, DragMoveEvent, Entity, ExternalPaths,
     FileDropEvent, FocusHandle, InteractiveElement as _, IntoElement,
     ParentElement as _, Render, StatefulInteractiveElement as _, Styled as _, TitlebarOptions,
     Window, WindowAppearance, WindowBackgroundAppearance, WindowBounds, WindowOptions, actions,
@@ -306,6 +306,15 @@ impl AppView {
         .detach();
         let placing = (!offscreen && !model.read(cx).is_demo())
             .then(|| cx.observe_window_bounds(window, Self::placement_changed));
+        // Moved, and BoltTorrent quits before the place was saved.
+        cx.on_app_quit(|this, cx| {
+            if this.save_place.take().is_some() {
+                this.model.read(cx).save_main_place();
+                crate::later::finish();
+            }
+            std::future::ready(())
+        })
+        .detach();
         let m = &model;
         let details = cx.new(|cx| DetailsView::new(m.clone(), cx));
         let stats = cx.new(|cx| StatsView::new(m.clone(), cx));
@@ -1202,44 +1211,12 @@ impl MainWindow {
         // GPUI throws a size away that does not belong to the display the window opens on.
         let (w, h) = chrome::with_frame(self.size);
         let (min_w, min_h) = sz::window_min(prefs.appearance.text_scale());
-        // The real window opens where it was last time, as big, maximised if it was, on
-        // the display it was on (`AppView::placement_changed`). A display that is gone, or
-        // a place off it (GPUI checks), opens it in the middle of the main one. Pictures,
+        // The real window opens where it was last time (`AppView::placement_changed`); pictures,
         // films and the demo keep their own size.
-        let saved = self
-            .keeps_place
-            .then(|| prefs.main.clone())
-            .flatten()
-            .and_then(|p| {
-                let want = p.display.clone()?;
-                let d = cx
-                    .displays()
-                    .into_iter()
-                    .find(|d| d.uuid().ok().is_some_and(|u| u.to_string() == want))?;
-                Some((d.id(), p))
-            });
-        let (display_id, window_bounds) = match saved {
-            Some((id, p)) => {
-                let [x, y, bw, bh] = p.bounds;
-                let b = Bounds::new(
-                    gpui_kit::point(px(x), px(y)),
-                    size(px(bw.max(min_w)), px(bh.max(min_h))),
-                );
-                (
-                    Some(id),
-                    if p.maximized {
-                        WindowBounds::Maximized(b)
-                    } else {
-                        WindowBounds::Windowed(b)
-                    },
-                )
-            }
-            None => {
-                let display_id = cx.primary_display().map(|d| d.id());
-                let bounds = Bounds::centered(display_id, size(px(w), px(h)), cx);
-                (display_id, WindowBounds::Windowed(bounds))
-            }
-        };
+        let saved = prefs.main.as_ref().filter(|_| self.keeps_place);
+        let screens = crate::place::screens(cx);
+        let (display_id, window_bounds) =
+            crate::place::opens_at(saved, &screens, (w, h), (min_w, min_h));
         let base = TitleBar::window_options();
         WindowOptions {
             // A window behind others is drawn half as often: one off screen is looked at in
@@ -1518,6 +1495,11 @@ pub fn run(backend: Arc<dyn Backend>, mut o: RunOptions) -> i32 {
             // the window laid out, or a picked row and a setting asked for are not scrolled to.
             let made: Rc<OnceCell<Entity<AppModel>>> = Rc::default();
             let options = how.options(&prefs, cx);
+            // Out of sight at first: it comes up past GPUI, which knows that it was maximised.
+            #[cfg(windows)]
+            sys::opens_maximized(
+                !show && matches!(options.window_bounds, Some(WindowBounds::Maximized(_))),
+            );
             let make = move |cx: &mut App| {
                 cx.new(|cx| AppModel::new_with_prefs(backend, prefs, prefs_path, start, cx))
             };

@@ -47,7 +47,7 @@ mod imp {
         UI::WindowsAndMessaging::{
             GUI_INMENUMODE, GUITHREADINFO, GetGUIThreadInfo, GetSystemMetrics, IsIconic,
             IsWindowVisible, SM_CXSMICON, SW_HIDE,
-            SW_RESTORE, SW_SHOW, SW_SHOWMINNOACTIVE, SetForegroundWindow, ShowWindow,
+            SW_RESTORE, SetForegroundWindow, ShowWindow,
         },
     };
 
@@ -379,7 +379,7 @@ mod imp {
                 if IsIconic(window) != 0 {
                     ShowWindow(window, SW_RESTORE);
                 } else if IsWindowVisible(window) == 0 {
-                    ShowWindow(window, SW_SHOW);
+                    sys::show_hidden(window);
                 }
                 SetForegroundWindow(window);
             }
@@ -396,7 +396,7 @@ mod imp {
     #[cfg(windows)]
     pub fn minimize_window() {
         if let Some(window) = sys::main_window() {
-            unsafe { ShowWindow(window, SW_SHOWMINNOACTIVE) };
+            sys::show_minimized(window);
         }
     }
 }

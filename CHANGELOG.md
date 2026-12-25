@@ -11,6 +11,12 @@ items into the signed update file. -->
 
 ## Next
 
+### The window
+
+- BoltTorrent opens where you left it and as big as you left it, also when it starts minimised or in the tray: until now such a start came up
+  at a size Windows chose, and that size was kept. The first time it opens at 1430 × 766 in the middle of the screen, less where
+  the screen is smaller.
+
 ### Your VPN
 
 - Settings have a page **VPN**. It finds the VPN on your computer by itself, whatever its protocol: by its network adapter, or by the

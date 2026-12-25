@@ -22,7 +22,7 @@ pub enum Grow {
 mod imp {
     use std::{
         path::Path,
-        sync::atomic::{AtomicUsize, Ordering},
+        sync::atomic::{AtomicBool, AtomicUsize, Ordering},
     };
 
     use anyhow::{Context as _, bail};
@@ -53,8 +53,8 @@ mod imp {
             WindowsAndMessaging::{
                 GWL_EXSTYLE, GWL_STYLE, GetClientRect, GetCursorPos, GetWindowLongPtrW,
                 GetWindowPlacement,
-                GetWindowRect, IsWindow, IsWindowVisible, IsZoomed, SW_HIDE, SW_SHOWMINIMIZED, SW_SHOWNA,
-                ShowWindow, WINDOWPLACEMENT, WPF_RESTORETOMAXIMIZED,
+                GetWindowRect, IsWindow, IsWindowVisible, IsZoomed, SW_HIDE, SW_SHOW, SW_SHOWMAXIMIZED,
+                SW_SHOWMINIMIZED, SW_SHOWMINNOACTIVE, SW_SHOWNA, SetWindowPlacement, ShowWindow, WINDOWPLACEMENT, WPF_RESTORETOMAXIMIZED,
                 HTCAPTION, HWND_BOTTOM, HWND_TOPMOST,
                 LWA_ALPHA, MB_ICONERROR, MB_OK, MessageBoxW, PostMessageW, SC_MOVE,
                 SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOSIZE, SWP_NOZORDER, SWP_SHOWWINDOW, SetLayeredWindowAttributes,
@@ -106,6 +106,36 @@ mod imp {
 
     pub fn set_main_window(target: WindowTarget) {
         MAIN.0.store(target.0, Ordering::Relaxed);
+    }
+
+    /// The main window started out of sight and was maximised when it was last used: the first
+    /// time it is shown, it is shown so.
+    static MAXIMIZED: AtomicBool = AtomicBool::new(false);
+
+    pub fn opens_maximized(on: bool) {
+        MAXIMIZED.store(on, Ordering::Relaxed);
+    }
+
+    /// Shows a window that is hidden, where it is, and maximised if it is to open so.
+    pub fn show_hidden(hwnd: HWND) {
+        let how = if MAXIMIZED.swap(false, Ordering::Relaxed) { SW_SHOWMAXIMIZED } else { SW_SHOW };
+        unsafe { ShowWindow(hwnd, how) };
+    }
+
+    /// Shows a window that is hidden as a button in the taskbar alone; a press on it brings the
+    /// window up where it is, or maximised if it is to open so.
+    pub fn show_minimized(hwnd: HWND) {
+        let mut wp = WINDOWPLACEMENT {
+            length: std::mem::size_of::<WINDOWPLACEMENT>() as u32,
+            ..Default::default()
+        };
+        if MAXIMIZED.swap(false, Ordering::Relaxed) && unsafe { GetWindowPlacement(hwnd, &mut wp) } != 0 {
+            wp.showCmd = SW_SHOWMINNOACTIVE as u32;
+            wp.flags = WPF_RESTORETOMAXIMIZED;
+            unsafe { SetWindowPlacement(hwnd, &wp) };
+        } else {
+            unsafe { ShowWindow(hwnd, SW_SHOWMINNOACTIVE) };
+        }
     }
 
     /// The main window while it exists.

@@ -256,7 +256,7 @@ fn open_on(
     let model = cx.new(|cx| AppModel::new_with_prefs(backend, prefs, None, start, cx));
     let m = model.clone();
     // The same window on every system: the checks below point at places in it.
-    let (w, h) = crate::theme::Fit::DESIGN.window;
+    let (w, h) = (1200., 820.);
     let window = cx.open_window(
         gpui_kit::size(gpui_kit::px(w), gpui_kit::px(h)),
         |window, cx| {

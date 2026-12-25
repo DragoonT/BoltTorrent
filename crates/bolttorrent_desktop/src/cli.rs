@@ -110,7 +110,7 @@ pub const HELP: &str = "bolttorrent: BoltTorrent's window on GPUI + GPUI Kit
                              key <k>,
                              drag <path|path> <x>,<y>, dragto|drop <x>,<y>, dragout (files)
   --slow <x>                 the window's animations take x times longer
-  --size <W>x<H>             window size in logical pixels (default 1200x820)
+  --size <W>x<H>             window size in logical pixels (default 1430x766)
   --theme system|dark|light  the theme for this run
   --lang en|ru               the language for this run
   --look tablo|classic       the window's look for this run
