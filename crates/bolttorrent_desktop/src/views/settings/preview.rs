@@ -421,7 +421,9 @@ fn tablo_list(q: &Palette, n: usize, wide: bool) -> Div {
 // ---- Classic -----------------------------------------------------------------------------------
 
 fn classic_menu(q: &Palette) -> Div {
-    let mut menu = div()
+    // A name there is no room for goes to a second line, which is out of sight: whole or not at all.
+    let mut names = div().rest().h(px(25.)).flex().flex_wrap().gap_x(px(10.)).overflow_hidden();
+    let menu = div()
         .flex_shrink_0()
         .h(px(25.))
         .px(px(9.))
@@ -437,9 +439,9 @@ fn classic_menu(q: &Palette) -> Div {
         ("Torrent", "Раздача"),
         ("View", "Вид"),
     ] {
-        menu = menu.child(div().text_color(q.text_2).child(L(en, ru)));
+        names = names.child(div().h(px(25.)).flex().items_center().text_color(q.text_2).child(L(en, ru)));
     }
-    menu
+    menu.child(names)
 }
 
 fn classic_tools(q: &Palette) -> Div {
@@ -505,7 +507,7 @@ fn classic_split(q: &Palette, n: usize, wide: bool) -> Div {
     };
     let side = div()
         .flex_shrink_0()
-        .w((theme::fs(10.) * 9.5).max(px(115.)))
+        .w((theme::fs(10.) * 10.2).max(px(115.)))
         .p(px(4.))
         .col()
         .gap(px(1.))
