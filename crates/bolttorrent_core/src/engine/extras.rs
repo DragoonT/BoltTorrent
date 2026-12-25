@@ -286,10 +286,11 @@ impl Shared {
         if seed.kind != Kind::Intake || meta.private {
             return;
         }
-        let extra = self.extra_trackers();
+        // Asked first: a list that comes in between is then in `extra`, or comes with `give_the_list`.
         if self.waits_for_list() {
             self.extras.without_list.lock().push(meta.info_hash.clone());
         }
+        let extra = self.extra_trackers();
         if extra.is_empty() {
             return;
         }
@@ -315,12 +316,10 @@ impl Shared {
 
     /// The list came: the downloads added before it get its trackers, as they would have.
     async fn give_the_list(&self) {
-        if self.extras.without_list.lock().is_empty() {
-            return;
-        }
-        // An add holds it from its look at the list until the download is in the store.
+        // An add holds it from its look at the list until the download is in the store, so nothing
+        // is asked before it: who waits may not have said so yet.
         let _guard = self.op_lock.lock().await;
-        if self.shutdown.is_cancelled() {
+        if self.shutdown.is_cancelled() || self.extras.without_list.lock().is_empty() {
             return;
         }
         let extra = self.extra_trackers();
@@ -975,6 +974,24 @@ mod tests {
         assert_eq!(read(&net), Some((url.to_owned(), tiers)));
         net.add_trackers_url = "https://lists.example/all.txt2".into();
         assert_eq!(read(&net), None, "it is of another address");
+    }
+
+    /// Issue #79: the list comes while a download is being added, which has looked and found none.
+    #[tokio::test]
+    async fn a_list_that_comes_during_an_add_reaches_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let engine = offline_in(dir.path());
+        let sh = engine.shared.clone();
+        let add = sh.op_lock.lock().await;
+        let gives = tokio::spawn({
+            let sh = sh.clone();
+            async move { sh.give_the_list().await }
+        });
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        sh.extras.without_list.lock().push("the one being added".into());
+        drop(add);
+        gives.await.unwrap();
+        assert!(sh.extras.without_list.lock().is_empty(), "nobody looked at it");
     }
 
     #[test]
