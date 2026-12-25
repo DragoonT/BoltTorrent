@@ -5,6 +5,11 @@ use gpui_kit::{Bounds, MouseButton, MouseDownEvent, MouseUpEvent};
 use super::*;
 use crate::model::PaneTab;
 
+/// A width as the layout keeps it (at 100 % text), as it is drawn: a Mac's text is a little larger.
+fn drawn_w(w: f32) -> Pixels {
+    px(w * crate::theme::fs(16.).as_f32() / 16.)
+}
+
 fn at(w: &mut Win, selector: &str) -> Bounds<Pixels> {
     let s: &'static str = selector.to_owned().leak();
     w.cx.debug_bounds(s).unwrap_or_else(|| panic!("{selector} is not drawn"))
@@ -50,7 +55,7 @@ fn the_name_of_the_files_table_leaves_no_desert(cx: &mut TestAppContext) {
     let wider = at(&mut w, "ft-th-Name").size.width;
     assert!((wider - name.size.width - px(200.)).abs() < px(3.), "{wider:?}");
     let kept = w.read(|m| m.prefs.layout.classic.pane_widths.clone());
-    assert!((kept["files-name"] - f32::from(wider)).abs() < 3., "{kept:?}");
+    assert!((drawn_w(kept["files-name"]) - wider).abs() < px(3.), "{kept:?}");
     let again: crate::layout::Layout = serde_json::from_value(serde_json::to_value(w.read(|m| m.prefs.layout.clone())).unwrap()).unwrap();
     assert_eq!(again.classic.pane_widths, kept);
     // Never over the edge of the pane.
@@ -109,7 +114,7 @@ fn a_figure_is_never_cut(cx: &mut TestAppContext) {
     let mut w = on(cx, PaneTab::Peers);
     pull(&mut w, "pane-th-edge-peers-down", 300.);
     let down = at(&mut w, "pane-th-Down").size.width;
-    assert!((down - px(68.)).abs() < px(1.), "{down:?}");
+    assert!((down - drawn_w(68.)).abs() < px(1.), "{down:?}");
 }
 
 /// Dragged to its end the name's column still shows names: its buttons went under the bars.
@@ -119,7 +124,7 @@ fn a_narrow_name_is_a_name(cx: &mut TestAppContext) {
     assert!(w.drawn("ft-cp-f0"));
     pull(&mut w, "ft-th-edge-files-name", -3000.);
     let name = at(&mut w, "ft-th-Name");
-    assert!((name.size.width - px(140.)).abs() < px(2.), "{name:?}");
+    assert!((name.size.width - drawn_w(140.)).abs() < px(2.), "{name:?}");
     assert!(!w.drawn("ft-cp-f0"), "the menu of the line has it");
     // A width of the version before, narrower than that.
     w.update_model(|m, cx| m.edit_layout(|l| l.classic.set_pane_width("files-name", Some(36.)), cx));
@@ -165,7 +170,7 @@ fn a_kept_width_gives_way_in_a_narrower_window(cx: &mut TestAppContext) {
     // The width itself is not lost.
     w.cx.simulate_resize(gpui_kit::size(px(2000.), px(766.)));
     w.frames(3);
-    assert!((at(&mut w, "pane-th-Addr").size.width - px(600.)).abs() < px(1.));
+    assert!((at(&mut w, "pane-th-Addr").size.width - drawn_w(600.)).abs() < px(1.));
 }
 
 /// The address is as wide as the longest host asks for. The peer that has it leaves, and the columns
