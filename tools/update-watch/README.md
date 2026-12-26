@@ -18,7 +18,7 @@ py -3.12 tools\update-watch\watch.py button --work <that folder> --out <a folder
 
 | way | what happens |
 | --- | --- |
-| `button` | the pill in the title, then "Update and restart" |
+| `button` | one press on "Update", the pill in the title |
 | `quit` | quit, and the update goes in on the way out |
 | `start` | started with a version waiting |
 | `swap` | the handover alone, as `tools\deploy.ps1` asks for it, with the same files |

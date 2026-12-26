@@ -25,6 +25,7 @@ use crate::{
 use super::{
     news::NewsView,
     say::{Say, Trouble},
+    wipe::Place,
 };
 
 /// Where the new version is taken by hand.
@@ -189,8 +190,10 @@ impl NewsView {
                         )
                     }),
                     go("news-go", restart_words().into(), true)
+                        .relative()
+                        .child(m.updates.places.mark(Place::News))
                         .on_click(cx.listener(|this, _, _, cx| {
-                            this.model.update(cx, |m, cx| m.install_update(cx));
+                            this.model.update(cx, |m, cx| m.install_from(Some(Place::News), cx));
                         }))
                         .into_any_element(),
                 ],

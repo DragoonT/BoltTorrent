@@ -9,6 +9,13 @@ commit that makes the change; tools/release.ps1 gives it the version and the dat
 its cover and a link to its story (docs/releases), then the items under "###" headings. bolttorrent-sign puts the
 items into the signed update file. -->
 
+## Next
+
+- One press on **Update** in the title bar puts the new version in. Light gathers in the button while the files change, then bursts out of it
+  through the whole window, and behind it is the new version. To see first what is new, right-click the button. Afterwards **What's new in …**
+  stands in its place until you have looked. The gathering light is drawn by the version you update from, so you will see all of it from the
+  update after this one on.
+
 ## 2.9.0 — 2026-12-26
 
 ![BoltTorrent 2.9.0: a thousand torrents in 44 MB](docs/media/releases/2.9.0/cover.png)

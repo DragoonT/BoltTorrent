@@ -2,13 +2,14 @@
 //! fills while it downloads, «Обновить» on the accent when it is here, amber with a word when
 //! BoltTorrent needs the person. It is not there when there is nothing to say.
 //!
-//! It opens the news (`AppModel::open_news`) and never restarts by itself. It comes in once and
-//! then stands still: the ring is live data, set and not eased. In both bars nothing stands to the
+//! «Обновить» puts the version in at once, and the light of the update gathers in it (`super::wipe`); a right click opens
+//! the news before that (`AppModel::open_news`), and in every other state so does a click. It never restarts by itself.
+//! Once a version has gone in, «Что нового» stands here until it is read. The pill comes in once and then stands still: the ring is live data, set and not eased. In both bars nothing stands to the
 //! left of it but the empty stretch, so its coming, its going and its other word move nothing.
 
 use gpui_kit::{
     AnyElement, App, Context, Entity, FontWeight, Hsla, InteractiveElement as _, IntoElement as _,
-    ParentElement as _, PathBuilder, Pixels, StatefulInteractiveElement as _, Styled as _, Window,
+    MouseButton, ParentElement as _, PathBuilder, Pixels, StatefulInteractiveElement as _, Styled as _, Window,
     canvas, div, point, prelude::FluentBuilder as _, px,
 };
 
@@ -19,7 +20,7 @@ use crate::{
     views::{fixes, tablo::figures_width, tip::tip},
 };
 
-use super::say::Say;
+use super::{say::Say, wipe::Place};
 
 const PAD: f32 = 10.;
 const SIGN: f32 = 16.;
@@ -57,7 +58,7 @@ impl Pill {
         window: &mut Window,
         cx: &mut Context<V>,
     ) -> Option<AnyElement> {
-        let say = model.read(cx).update_say();
+        let say = model.read(cx).pill_say();
         let there = say != Say::Nothing;
         if there {
             if !self.drawn {
@@ -69,11 +70,15 @@ impl Pill {
         let v = self.presence.tick(there, motion::POP_IN, motion::POP_OUT, window, cx)?;
         let ready = matches!(self.last, Say::Ready(_));
         let lit = motion::fade(window, cx, "update-pill-ready", ready, motion::TOGGLE);
-        let el = pill(&self.last, word, lit, p, there);
+        let el = pill(&self.last, word, lit, p, there).relative().child(model.read(cx).updates.places.mark(Place::Pill));
         let el = el.when(there, |d| {
-            let model = model.clone();
+            let (press, news) = (model.clone(), model.clone());
             d.on_click(move |_, _, cx: &mut App| {
-                model.update(cx, |m, cx| m.open_news(cx));
+                press.update(cx, |m, cx| m.press_update(cx));
+            })
+            .on_mouse_down(MouseButton::Right, move |_, _, cx: &mut App| {
+                cx.stop_propagation();
+                news.update(cx, |m, cx| m.open_news(cx));
             })
         });
         Some(motion::drop(div().flex_shrink_0().child(el), v, false).into_any_element())
@@ -112,6 +117,7 @@ fn pill(
         Say::Trouble(..) => theme::svg_icon_inherit_as("triangle-alert", SIGN, true).into_any_element(),
         // Down to here, then in.
         Say::Out(_) => theme::svg_icon_as("arrow-down-to-line", SIGN, p.k, false).into_any_element(),
+        Say::New(_) => theme::svg_icon_as("newspaper", SIGN, p.k, false).into_any_element(),
         _ => theme::svg_icon_inherit_as("refresh-cw", SIGN, false).into_any_element(),
     };
     div()

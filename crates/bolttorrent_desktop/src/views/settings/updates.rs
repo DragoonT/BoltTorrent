@@ -134,7 +134,7 @@ impl SettingsView {
             .into_any_element()
         };
         Some(match say {
-            Say::Nothing => {
+            Say::Nothing | Say::New(_) => {
                 let checking = v.phase == UpdatePhase::Checking;
                 let button =
                     ui::button_if(id, Some("refresh-cw"), L("Check", "Проверить"), !checking, p);
@@ -196,7 +196,7 @@ pub fn state_words(v: &UpdateView, say: &Say, now: u64) -> String {
     let size = v.found.as_ref().map(|f| bytes(f.size)).unwrap_or_default();
     let version = say.version().unwrap_or_default();
     match say {
-        Say::Nothing => match &v.phase {
+        Say::Nothing | Say::New(_) => match &v.phase {
             UpdatePhase::Checking => L("Checking…", "Проверяем…").into(),
             UpdatePhase::Fresh => Lf!(
                 "This is the latest version · checked {when}",

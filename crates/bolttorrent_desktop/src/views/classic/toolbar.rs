@@ -676,7 +676,7 @@ impl ClassicView {
         let rest = find_need + limits_w + 32. + 3. * TOOL_GAP;
         // A Mac's window has no bar over this one: a newer version lights up here.
         let pill = if super::title_h() <= 0. {
-            crate::views::update::button::widths(&self.model.read(cx).update_say(), window)
+            crate::views::update::button::widths(&self.model.read(cx).pill_say(), window)
         } else {
             [0.; 2]
         };

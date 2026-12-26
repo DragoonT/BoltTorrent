@@ -158,11 +158,15 @@ more, `taken-over` says that the window may go. `tools\deploy.ps1` asks the same
 the lock on the data folder first. If nobody comes in 40 seconds, the old one starts the program again itself, and 15 seconds later it goes.
 A version up to 2.8.2 knows nothing of this and quits as before.
 
-*The light* (`views/update/wipe.rs`, `light.rs`): once the new window is drawn, it takes a picture of the old one, puts that over itself, lets
-the old one go, and a light rises from the foot of the window and wipes the picture away. The same comes after `tools\deploy.ps1`. Where no old
-window stands (a Mac, Linux, a version up to 2.8.2) the light comes over the bare ground at the first start of a new version, and in the tray it waits
-until somebody opens the window. GPUI has no shaders of our own, so the light is painted on the processor, half a million points a frame, about 6 ms in all.
-To look at it: `tools\gpui-film.ps1 -Name light -Act "1000 cover; 1200 open stats; 1800 rise" -Span 1700-3600`.
+*The light* (`views/update/wipe.rs`, `light.rs`) begins at the button that was pressed. One press on **Update** in the title bar starts the
+update; the window that stands dims, leans towards the button, and light gathers in it. The note says where (`Note::light`). Once the new
+window is drawn, it takes a picture of the old one, puts that over itself, lets the old one go, and the light bursts out of the button and
+goes round through the window; behind it is the new one. After `tools\deploy.ps1` and after an installer somebody ran by hand it is the same, from the pill or from the
+program's sign. Where no old window stands (a Mac, Linux, a version up to 2.8.2), or it is of 2.9.0, which let no light gather, the new one
+gathers it itself, over the bare ground or over the picture, and in the tray it waits until somebody opens the window. GPUI has no shaders of our own, so the light is
+painted on the processor, half a million points a frame, 7 to 9 ms in all; a computer that needs longer than 12 ms paints it smaller.
+To look at all of it in one window: `tools\gpui-film.ps1 -Name light -Act "1500 update" -Span 1450-5500 -Flags "--update plain"`; the burst alone:
+`-Act "1000 cover; 1200 open stats; 1800 burst" -Span 1700-4000`; the real way, two programs on a desktop of their own: `tools\update-watch`, `button --film`.
 
 **On a Mac** the file is `bolttorrent-update-macos-arm64.tar.xz` or `…-x86_64.tar.xz`, by the Mac's processor and not by the app's:
 an Intel copy on Apple silicon becomes a native one. It is unpacked beside the old app's place, on the same volume, and

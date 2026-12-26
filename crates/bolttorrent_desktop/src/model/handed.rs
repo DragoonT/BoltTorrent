@@ -60,7 +60,8 @@ impl AppModel {
         let Some(file) = self.prefs_file.path.as_deref().and_then(Path::parent).map(crate::handover::file) else {
             return;
         };
-        let note = Note { pid: std::process::id(), at_unix: unix_now(), window, open: self.open_now() };
+        let note =
+            Note { pid: std::process::id(), at_unix: unix_now(), window, light: self.light_held(), open: self.open_now() };
         if let Err(e) = note.write(&file) {
             tracing::warn!("Could not leave a note for the next start: {e:#}");
         }

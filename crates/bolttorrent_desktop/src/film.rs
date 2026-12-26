@@ -65,9 +65,10 @@ pub enum Act {
     Tray,
     /// Another one comes out of there, as hidden from the screen as the first.
     Show,
-    /// The window as it is stands over what comes next (`cover`), and the light wipes it away (`rise`), as after an update.
+    /// The window as it is stands over what comes next (`cover`), and the light bursts through it (`burst`), as after an
+    /// update from a version that let none gather. The whole way is `update`, or a press on the pill.
     Cover,
-    Rise,
+    Burst,
     /// Mouse wheel notches over a point: `wheel 300,400 -3` is one notch down at three lines
     /// a notch (Windows' default), as the platform reports it.
     Wheel(f32, f32, f32),
@@ -181,7 +182,7 @@ pub fn parse_acts(s: &str) -> Result<Vec<(u64, Act)>, String> {
             "tray" => Act::Tray,
             "show" => Act::Show,
             "cover" => Act::Cover,
-            "rise" => Act::Rise,
+            "burst" => Act::Burst,
             "wheel" => {
                 let (at, lines) = arg
                     .rsplit_once(' ')
@@ -203,7 +204,7 @@ pub fn parse_acts(s: &str) -> Result<Vec<(u64, Act)>, String> {
             _ => {
                 return Err(format!(
                     "«{verb}»: acts are open, close, air, intake, stats, update, applications, toast, move, walk, pull, down, up, \
-                     click, menu, key, type, wheel, drag, dragto, drop, dragout, tray, show, cover, rise"
+                     click, menu, key, type, wheel, drag, dragto, drop, dragout, tray, show, cover, burst"
                 ));
             }
         };
@@ -260,11 +261,11 @@ pub fn perform(act: &Act, model: &Entity<AppModel>, window: &mut Window, cx: &mu
             {
                 let picture = crate::sys::window_target(window).and_then(crate::sys::picture_of);
                 if let Some(old) = picture.and_then(crate::views::update::wipe::Shot::of) {
-                    model.update(cx, |m, cx| m.wipe_covers(old, None, cx));
+                    model.update(cx, |m, cx| m.wipe_covers(old, None, None, cx));
                 }
             }
         }
-        Act::Rise => model.update(cx, |m, cx| m.wipe_rises(cx)),
+        Act::Burst => model.update(cx, |m, cx| m.wipe_bursts(cx)),
         Act::Open(what) => model.update(cx, |m, cx| m.film_open(what, cx)),
         Act::Close => model.update(cx, |m, cx| m.escape(cx)),
         Act::Mode(kind) => model.update(cx, |m, cx| m.set_mode(*kind, cx)),

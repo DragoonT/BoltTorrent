@@ -30,6 +30,8 @@ pub enum Say {
     /// It is here: a restart puts it in.
     Ready(String),
     Trouble(Trouble, Option<String>),
+    /// This one has just gone in, and its news have not been looked at (the pill alone says so).
+    New(String),
 }
 
 /// `phase` is the view's own, or, while it looks again, the one before that
@@ -68,7 +70,7 @@ impl Say {
     /// The newer version it tells of.
     pub fn version(&self) -> Option<&str> {
         match self {
-            Say::Nothing => None,
+            Say::Nothing | Say::New(_) => None,
             Say::Out(v) | Say::Coming(v, _) | Say::Ready(v) => Some(v),
             Say::Trouble(_, v) => v.as_deref(),
         }
@@ -80,6 +82,7 @@ impl Say {
             Say::Nothing => String::new(),
             Say::Out(v) | Say::Coming(v, _) => v.clone(),
             Say::Ready(_) => L("Update", "Обновить").to_owned(),
+            Say::New(version) => Lf!("What's new in {version}", "Что нового в\u{a0}{version}"),
             Say::Trouble(Trouble::Image { .. }, _) => {
                 L("Not installed", "Не\u{a0}установлен").to_owned()
             }
@@ -101,9 +104,18 @@ impl Say {
                 "Скачиваем BoltTorrent {v}: {part}. Щёлкните, чтобы посмотреть, что нового",
                 part = crate::format::percent(f64::from(*part)),
             ),
+            // Its window stands until the next one's is there (`crate::handover`).
+            Say::Ready(v) if cfg!(windows) => Lf!(
+                "Click to update to {v}. This window stays, torrents pause for a second or two. Right-click to see what's new first",
+                "Щёлкните, чтобы обновить до\u{a0}{v}. Окно останется на\u{a0}месте, раздачи и\u{a0}загрузки прервутся на\u{a0}секунду-другую. Правый щелчок покажет, что нового",
+            ),
             Say::Ready(v) => Lf!(
-                "BoltTorrent {v} is downloaded. Click to see what's new and update",
-                "BoltTorrent {v} скачан. Щёлкните, чтобы посмотреть, что нового, и\u{a0}обновить",
+                "Click to update to {v}. BoltTorrent closes for a few seconds and opens again. Right-click to see what's new first",
+                "Щёлкните, чтобы обновить до\u{a0}{v}. BoltTorrent закроется на\u{a0}несколько секунд и\u{a0}откроется снова. Правый щелчок покажет, что нового",
+            ),
+            Say::New(v) => Lf!(
+                "BoltTorrent is updated to {v}. Click to see what's new",
+                "BoltTorrent обновлён до\u{a0}{v}. Щёлкните, чтобы посмотреть, что нового",
             ),
             Say::Trouble(Trouble::Image { .. }, _) => L(
                 "BoltTorrent runs from the disk image. Click to install it",

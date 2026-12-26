@@ -30,6 +30,9 @@ pub struct Note {
     pub at_unix: u64,
     /// The main window, where it can be told (Windows; not off screen).
     pub window: Option<Stood>,
+    /// The button round which the light of the update has gathered in that window: left, top, width and height in
+    /// points of it (`views::update::wipe`).
+    pub light: Option<[f32; 4]>,
     pub open: Open,
 }
 
@@ -221,6 +224,7 @@ mod tests {
             pid: 7,
             at_unix: 1000,
             window: Some(Stood { hwnd: 1, rect: [-8, -8, 1928, 1048], how: How::Maximized, front: true }),
+            light: Some([1070., 9., 107.5, 35.]),
             open: Open {
                 search: "arch".into(),
                 filters: [Filter::All, Filter::Active, Filter::Done],
@@ -238,7 +242,7 @@ mod tests {
         assert!(!file.exists());
         std::fs::write(&file, "{\"pid\": 1, \"at_unix\": 1000, \"open\": {\"stats\": true, \"later\": 1}}").unwrap();
         let read = Note::take(&file, 1000).expect("one of another version is read as far as it goes");
-        assert!(read.open.stats && read.window.is_none());
+        assert!(read.open.stats && read.window.is_none() && read.light.is_none());
         std::fs::write(&file, "\0\0\0").unwrap();
         assert_eq!(Note::take(&file, 1000), None);
         std::fs::remove_dir_all(&dir).unwrap();

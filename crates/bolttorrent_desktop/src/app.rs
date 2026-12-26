@@ -1592,11 +1592,15 @@ async fn come_in(
     {
         use crate::handover::How;
         let lights = match seen.filter(|_| there) {
-            Some((like, target)) => cover(sys::WindowTarget::of(like), target, model, opened, cx).await,
+            Some((like, target)) => cover(sys::WindowTarget::of(like), target, note.light, model, opened, cx).await,
             None => false,
         };
         if let Some((like, target)) = seen {
             sys::stand_alone(target, like.front);
+        }
+        if lights {
+            // At once: the light has waited long enough.
+            model.update(cx, |m, cx| m.wipe_bursts(cx));
         }
         if like.is_some_and(|w| w.how == How::Minimized) {
             tray::minimize_window();
@@ -1608,20 +1612,18 @@ async fn come_in(
             cx.background_executor().timer(Duration::from_millis(60)).await;
             sys::stand_alone(target, like.front);
         }
-        if lights {
-            model.update(cx, |m, cx| m.wipe_rises(cx));
-        }
     }
     #[cfg(not(windows))]
     let _ = (target, note);
 }
 
-/// The new window puts a picture of the old one over itself, for the light to wipe away. False: it did not, and it
-/// simply takes the old one's place.
+/// The new window puts a picture of the old one over itself, for the light to burst through; `held`: the button round which
+/// it has gathered there. False: it did not, and it simply takes the old one's place.
 #[cfg(windows)]
 async fn cover(
     old: sys::WindowTarget,
     new: sys::WindowTarget,
+    held: Option<[f32; 4]>,
     model: &Entity<AppModel>,
     opened: Option<gpui_kit::AnyWindowHandle>,
     cx: &mut AsyncApp,
@@ -1638,7 +1640,7 @@ async fn cover(
     let futures::future::Either::Left(((Some(old), new), _)) = futures::future::select(Box::pin(both), Box::pin(late)).await else {
         return false;
     };
-    model.update(cx, |m, cx| m.wipe_covers(old, new, cx));
+    model.update(cx, |m, cx| m.wipe_covers(old, new, held, cx));
     drawn(opened, cx).await;
     drawn(opened, cx).await;
     true
@@ -1836,7 +1838,7 @@ pub fn run(backend: Arc<dyn Backend>, mut o: RunOptions) -> i32 {
                 !show && matches!(options.window_bounds, Some(WindowBounds::Maximized(_))),
             );
             let was_open = note.as_ref().map(|n| n.open.clone());
-            // Where the old window does not stand to be wiped away, the light comes over the bare ground.
+            // Where the old window does not stand any more, the light comes over the bare ground.
             #[cfg(windows)]
             let stands = stood.is_some_and(|w| w.how.seen());
             #[cfg(not(windows))]

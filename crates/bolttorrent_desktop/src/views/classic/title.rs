@@ -48,7 +48,7 @@ use crate::{
             super_seed_label,
         },
     },
-    views::update::{button, say::Say},
+    views::update::{button, say::Say, wipe::Place},
 };
 
 #[cfg(target_os = "macos")]
@@ -910,7 +910,7 @@ impl ClassicView {
         // The pill of a newer version says its word where the menus leave it room.
         let model = self.model.clone();
         let word = {
-            let [full, _] = button::widths(&model.read(cx).update_say(), window);
+            let [full, _] = button::widths(&model.read(cx).pill_say(), window);
             let menus = self.probes.borrow().get(TITLE_END).map_or(0., |b| crate::chrome::inside(b.origin, window).x.as_f32());
             let free = crate::chrome::room(window).width.as_f32() - crate::chrome::captions() - menus;
             free >= full + 2. * PILL_GAP
@@ -926,6 +926,8 @@ impl ClassicView {
             }
         }
         let brand = div()
+            .relative()
+            .child(self.model.read(cx).updates.places.mark(Place::Sign))
             .flex()
             .items_center()
             .gap(px(10.))

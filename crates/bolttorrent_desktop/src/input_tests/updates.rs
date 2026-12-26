@@ -13,6 +13,7 @@ use crate::{
     },
     model::StartOptions,
     prefs::{Look, Prefs},
+    views::update::say::Say,
 };
 
 const LONG: Duration = Duration::from_secs(3600);
@@ -46,8 +47,8 @@ impl Win {
     }
 }
 
-/// Check, download and restart with the one button of the row, in both looks; the new version
-/// says it is there.
+/// Check, download and restart with the one button of the row, in both looks; the pill leads to
+/// what the new version brought.
 #[gpui_kit::test]
 fn one_button_leads_to_the_new_version(cx: &mut TestAppContext) {
     for look in [Look::Tablo, Look::Classic] {
@@ -66,7 +67,9 @@ fn one_button_leads_to_the_new_version(cx: &mut TestAppContext) {
         w.click_at("set-update-go");
         w.wait(|m| m.updates.view.updated_from.is_some());
         assert_eq!(w.read(|m| m.updates.view.updated_from.clone()), Some(before));
-        assert_eq!(w.toasts().len(), 1, "{look:?}: it says that it was updated");
+        let now = w.read(|m| m.updates.view.current.clone());
+        assert_eq!(w.read(|m| m.pill_say()), Say::New(now), "{look:?}");
+        assert!(w.toasts().is_empty(), "{look:?}: the pill says it");
     }
 }
 

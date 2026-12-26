@@ -1,5 +1,5 @@
-//! Over the window that stands until the next BoltTorrent's is there (`crate::handover`): it is a picture
-//! by now, and nothing in it answers. A restart is over in a moment as a rule; one that takes longer says so,
+//! Over the window from the press that puts a new version in until the next BoltTorrent's window is there
+//! (`crate::handover`): soon it is only a picture, and nothing in it answers. A restart is over in a moment as a rule; one that takes longer says so,
 //! in one line at the foot.
 
 use gpui_kit::{
@@ -14,8 +14,11 @@ use crate::{
     views::session_ctl::Leaving,
 };
 
+use super::wipe::Wipe;
+
 pub fn veil(m: &AppModel, p: &Palette) -> Option<AnyElement> {
-    if m.win.leaving != Leaving::Standing {
+    let begun = matches!(m.win.wipe, Wipe::Gathers { ebbs: None, .. });
+    if m.win.leaving != Leaving::Standing && !begun {
         return None;
     }
     // The news say it themselves, on their button.

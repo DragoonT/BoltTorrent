@@ -3,7 +3,7 @@
 
 use std::sync::Arc;
 
-use gpui_kit::TestAppContext;
+use gpui_kit::{Modifiers, MouseButton, TestAppContext};
 
 use super::{Win, open, open_on};
 use crate::{
@@ -16,6 +16,7 @@ use crate::{
     views::update::{
         news::NewsOf,
         say::{Say, Trouble},
+        wipe::{Place, Wipe},
     },
 };
 
@@ -35,6 +36,19 @@ impl Win {
     fn on_screen(&mut self, what: &'static str) -> bool {
         self.frames(2);
         self.cx.debug_bounds(what).is_some()
+    }
+
+    /// Draws until the light of an update has gone.
+    fn light_is_over(&mut self) {
+        for _ in 0..600 {
+            self.cx.executor().advance_clock(std::time::Duration::from_millis(100));
+            self.frames(2);
+            if self.read(|m| matches!(m.win.wipe, Wipe::Over)) {
+                return;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        panic!("the light never went");
     }
 
     /// Draws until `what` is there: pictures come from the disk.
@@ -60,15 +74,14 @@ fn fresh(v: &mut UpdateView) {
     (v.phase, v.found, v.fault) = (UpdatePhase::Fresh, None, None);
 }
 
-/// Nothing there when there is nothing; else it is in the bar of both looks, and a press shows
-/// the news and restarts nothing.
+/// Nothing there when there is nothing; else it is in the bar of both looks, and where no version waits to go in
+/// a press shows the news and restarts nothing.
 #[gpui_kit::test]
 fn the_pill_lights_up_and_opens_the_news(cx: &mut TestAppContext) {
     let part = UpdatePhase::Downloading { done: 1, total: 3 };
     let there = [
         (UpdatePlace::Installed, UpdatePhase::Found, None),
         (UpdatePlace::Installed, part, None),
-        (UpdatePlace::Installed, UpdatePhase::Ready, None),
         (UpdatePlace::Installed, UpdatePhase::Ready, Some(UpdateFault::NotAllowed)),
         (UpdatePlace::Installed, UpdatePhase::Installing, None),
         (UpdatePlace::Portable, UpdatePhase::Found, None),
@@ -114,8 +127,79 @@ fn a_new_look_does_not_put_the_pill_out(cx: &mut TestAppContext) {
     assert!(!w.on_screen("update-pill"), "it was taken back");
 }
 
+/// «Обновить» puts the version in at once; a right click shows first what is new in it, and so does a press while
+/// something is open that a restart would lose.
+#[gpui_kit::test]
+fn one_press_on_the_pill_updates(cx: &mut TestAppContext) {
+    for look in [Look::Tablo, Look::Classic] {
+        let mut w = open_at(cx, look, "plain", "");
+        assert!(w.on_screen("update-pill"));
+        let at = w.cx.debug_bounds("update-pill").unwrap().center();
+        w.cx.simulate_mouse_down(at, MouseButton::Right, Modifiers::none());
+        w.cx.simulate_mouse_up(at, MouseButton::Right, Modifiers::none());
+        w.settle();
+        assert_eq!(w.read(|m| m.dialogs.news), Some(NewsOf::Update), "{look:?}");
+        w.update_model(|m, cx| {
+            m.close_news(cx);
+            m.open_create(true, cx);
+            m.press_update(cx);
+        });
+        assert_eq!(w.read(|m| m.dialogs.news), Some(NewsOf::Update), "{look:?}: a form is open");
+        assert_eq!(w.read(|m| m.updates.view.phase.clone()), UpdatePhase::Ready);
+        w.update_model(|m, cx| {
+            m.close_news(cx);
+            m.open_create(false, cx);
+            // What is in the filter comes along.
+            m.set_search("a".into(), cx);
+        });
+        w.frames(2);
+        w.click_at("update-pill");
+        assert_eq!(w.read(|m| m.dialogs.news), None, "{look:?}: nothing to read first");
+        w.wait(|m| m.updates.view.updated_from.is_some());
+        assert!(matches!(w.read(|m| m.pill_say()), Say::New(_)), "{look:?}");
+    }
+}
+
+/// The light gathers in the button that was pressed, the next BoltTorrent is told where, and nothing under it
+/// answers. It goes out where nothing comes of it.
+#[gpui_kit::test]
+fn the_light_gathers_in_the_button_that_was_pressed(cx: &mut TestAppContext) {
+    let mut w = open_at(cx, Look::Tablo, "plain", "");
+    // The tests' windows are opened without any motion.
+    w.update_model(|m, cx| {
+        let mut a = m.prefs.appearance.clone();
+        a.motion = crate::appearance::MotionPref::Full;
+        m.set_appearance(a, cx);
+    });
+    w.frames(2);
+    assert!(w.on_screen("update-pill"));
+    let of = |b: gpui_kit::Bounds<gpui_kit::Pixels>| {
+        [b.origin.x, b.origin.y, b.size.width, b.size.height].map(gpui_kit::Pixels::as_f32)
+    };
+    let pill = of(w.cx.debug_bounds("update-pill").unwrap());
+    assert_eq!(w.read(|m| m.light_held()), None);
+    w.update_model(|m, cx| m.light_gathers(Some(Place::Pill), cx));
+    let held = w.read(|m| m.light_held()).expect("it gathers");
+    // The mark lies inside the pill's edge.
+    assert!(held.iter().zip(pill).all(|(a, b)| (a - b).abs() <= 2.), "{held:?} {pill:?}");
+    assert!(w.on_screen("veil"));
+    w.update_model(|m, cx| m.light_ebbs(cx));
+    assert_eq!(w.read(|m| m.light_held()), None);
+    assert!(!w.on_screen("veil"), "the window answers again");
+    w.light_is_over();
+
+    // Files on their way to another folder are waited for without it.
+    crate::api::demo::MOVES_RUNNING.set(true);
+    w.update_model(|m, cx| {
+        m.light_gathers(None, cx);
+        m.make_way(cx);
+    });
+    assert_eq!(w.read(|m| m.light_held()), None);
+    crate::api::demo::MOVES_RUNNING.set(false);
+}
+
 /// «Скачать», then «Обновить и перезапустить», with one button in one place; and afterwards the news
-/// of the version that runs, from the note.
+/// of the version that runs, from the pill.
 #[gpui_kit::test]
 fn one_button_of_the_news_leads_to_the_new_version(cx: &mut TestAppContext) {
     let mut w = open_at(cx, Look::Tablo, "plain", "");
@@ -139,12 +223,14 @@ fn one_button_of_the_news_leads_to_the_new_version(cx: &mut TestAppContext) {
     w.click_at("news-go");
     w.wait(|m| m.updates.view.updated_from.is_some());
     assert_eq!(w.read(|m| (m.dialogs.news, m.updates.view.current.clone())), (None, new.clone()));
-    let said = w.toasts_said();
-    assert!(said.len() == 1 && said[0].contains(&new), "{said:?}");
-    let id = w.read(|m| m.toaster.toasts[0].id);
-    w.update_model(|m, cx| m.run_toast_action(id, cx));
-    assert_eq!(w.read(|m| m.dialogs.news), Some(NewsOf::Current), "«Что нового» of the note");
+    assert!(w.toasts_said().is_empty(), "the pill says it");
+    assert_eq!(w.read(|m| m.pill_say()), Say::New(new));
+    w.light_is_over();
+    w.click_at("update-pill");
+    assert_eq!(w.read(|m| m.dialogs.news), Some(NewsOf::Current), "«Что нового» of the pill");
     assert!(w.on_screen("news-page-scroll") && !w.on_screen("news-line"), "nothing is left to do there");
+    w.update_model(|m, cx| m.close_news(cx));
+    assert!(!w.on_screen("update-pill"), "once it is read");
 }
 
 /// The pictures come, open larger, and Esc closes the picture first and the news after it.

@@ -35,7 +35,7 @@ use crate::{
             anim::{self, hit_area},
             figures_width,
         },
-        update::button,
+        update::{button, wipe::Place},
     },
 };
 
@@ -769,7 +769,7 @@ impl Render for TitleBarView {
         let pill = pill(&p, m);
         let (fixes_n, fixes_red) = self.mend.tally(m);
         let fixes_probe = fixes::badge_probe(m);
-        let say = m.update_say();
+        let say = m.pill_say();
         let maximized = window.is_maximized();
         let tabs = m.tabs();
         let shown = tabs.shown();
@@ -848,6 +848,8 @@ impl Render for TitleBarView {
         };
 
         let brand = div()
+            .relative()
+            .child(self.model.read(cx).updates.places.mark(Place::Sign))
             .flex()
             .flex_shrink_0()
             .items_center()

@@ -74,7 +74,7 @@ pub struct WindowState {
     pub snap_at: Option<Instant>,
     /// Quitting, see `leave`.
     pub leaving: Leaving,
-    /// The old version is wiped away.
+    /// The light of an update, and what of the old version it has not taken away yet.
     pub wipe: crate::views::update::wipe::Wipe,
     /// The log opens on its Peers page, once (`--open logpeers`).
     pub logs_peers: bool,
@@ -253,6 +253,7 @@ pub fn leave(m: &mut AppModel, cx: &mut Context<AppModel>) {
         return;
     }
     m.win.leaving = Leaving::AfterMoves;
+    m.light_ebbs(cx);
     m.backend().hold_new_moves();
     m.toast(
         L(

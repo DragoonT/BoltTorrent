@@ -3,8 +3,8 @@
 //! downloaded version when nobody is looking.
 //!
 //! A newer version is said once, by the pill in the title bar (`views::update`), which stays there: no
-//! note comes and goes for it. A note comes for what the person has to hear: that BoltTorrent was
-//! updated, that it could not be, and the answer to «Проверить обновления».
+//! note comes and goes for it. One press on it puts the version in, and afterwards it leads to what is new. A note
+//! comes for what the person has to hear: that BoltTorrent could not be updated, and the answer to «Проверить обновления».
 
 use std::{
     rc::Rc,
@@ -23,6 +23,7 @@ use crate::{
         update::{
             news::NewsOf,
             say::{Say, Trouble, say},
+            wipe::{Place, Places},
         },
     },
 };
@@ -34,14 +35,18 @@ const TRICKLE: u64 = 10 * 1024;
 /// The note that answers «Проверить обновления», and the one of an installation that failed.
 const CHECK: &str = "update-check";
 const FAILED: &str = "update-failed";
-/// The note that BoltTorrent was updated.
-const UPDATED: &str = "updated";
+/// The pill leads to the news of a version that has just gone in for so long, or until they are read.
+const NEW: Duration = Duration::from_secs(24 * 3600);
 
 /// New versions of BoltTorrent.
 #[derive(Default)]
 pub struct UpdatesState {
     /// How the services say it stands.
     pub view: UpdateView,
+    /// Where the buttons stand that the light of an update comes from.
+    pub places: Places,
+    /// Since when this version is here, while its news have not been looked at.
+    new_since: Option<Instant>,
     watch: UpdateWatch,
 }
 
@@ -67,6 +72,16 @@ impl AppModel {
         say(v, phase, self.update_mode())
     }
 
+    /// What the pill says: that, or that this version has just gone in.
+    pub fn pill_say(&self) -> Say {
+        match self.update_say() {
+            Say::Nothing if self.updates.new_since.is_some_and(|s| s.elapsed() < NEW) => {
+                Say::New(self.updates.view.current.clone())
+            }
+            say => say,
+        }
+    }
+
     /// The services' news about a version.
     pub(crate) fn take_update(&mut self, v: UpdateView, cx: &mut Context<Self>) {
         let old = std::mem::replace(&mut self.updates.view, v.clone());
@@ -84,13 +99,7 @@ impl AppModel {
             self.dialogs.news = None;
         }
         if v.updated_from.is_some() && old.updated_from.is_none() {
-            let text = Lf!(
-                "BoltTorrent is updated to {current}",
-                "BoltTorrent обновлён до {current}",
-                current = v.current,
-            );
-            let news = self.whats_new_action();
-            self.toast_instead(UPDATED, text, ToastTone::Ok, Some(15), news, cx);
+            self.updates.new_since = Some(Instant::now());
         }
         if let Some(f @ (UpdateFault::Install(_) | UpdateFault::NotAllowed)) = &v.fault
             && old.fault.as_ref() != Some(f)
@@ -138,8 +147,20 @@ impl AppModel {
 
     // ---- the news ----------------------------------------------------------------------------
 
-    /// What a press on the pill does: the news of the newer version with the button that puts it
-    /// in. From the disk image there is something to do first.
+    /// A press on the pill. A version that is here goes in at once; over something a restart would lose, and in every
+    /// other state, the news open and say what next.
+    pub fn press_update(&mut self, cx: &mut Context<Self>) {
+        match self.pill_say() {
+            Say::Ready(_) if self.updates.view.phase == UpdatePhase::Ready && !self.lost_by_a_restart() => {
+                self.install_from(Some(Place::Pill), cx);
+            }
+            Say::New(_) => self.open_whats_new(cx),
+            _ => self.open_news(cx),
+        }
+    }
+
+    /// The news of the newer version with the button that puts it in. From the disk image there is something to
+    /// do first.
     pub fn open_news(&mut self, cx: &mut Context<Self>) {
         match self.update_say() {
             Say::Nothing => self.dialogs.news = Some(NewsOf::Current),
@@ -159,8 +180,8 @@ impl AppModel {
 
     /// «Что нового»: what the version that runs brought.
     pub fn open_whats_new(&mut self, cx: &mut Context<Self>) {
-        // The note that leads here has done its work.
-        self.dismiss_topic(UPDATED, cx);
+        // The pill that leads here has done its work.
+        self.updates.new_since = None;
         self.dialogs.news = Some(NewsOf::Current);
         cx.notify();
     }
@@ -276,9 +297,15 @@ impl AppModel {
     /// Starts the installer of the downloaded version and quits; it starts BoltTorrent again, in
     /// the tray if that is where it was.
     pub fn install_update(&mut self, cx: &mut Context<Self>) {
+        self.install_from(None, cx);
+    }
+
+    /// The same; `button`: the one that was pressed for it, which its light gathers in.
+    pub fn install_from(&mut self, button: Option<Place>, cx: &mut Context<Self>) {
         if self.updates.view.phase != UpdatePhase::Ready {
             return;
         }
+        self.light_gathers(button, cx);
         let call = self.backend().updates().install(!self.shown);
         let what = L("Couldn't start the update", "Не удалось начать обновление");
         self.then_quit(what, call, cx);
@@ -305,6 +332,10 @@ impl AppModel {
         crate::later::finish();
         let without = crate::views::mini::out_of_sight(cx);
         let window = sys::main_stands().or(without.then_some(crate::handover::Stood::NOWHERE));
+        // Somebody else puts the new files in (the installer, a new build): it is seen all the same.
+        if window.is_some_and(|w| w.how.seen()) {
+            self.light_gathers(None, cx);
+        }
         self.leave_a_note(window);
         self.save_nothing_more();
         self.win.leaving = Leaving::Standing;
@@ -379,12 +410,28 @@ impl AppModel {
         let task = self.act(what, call, cx);
         let demo = self.is_demo();
         cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
-            if task.await.is_some() && !demo {
-                let _ = this.update(cx, |m, cx| {
-                    m.leave_a_note(None);
-                    m.make_way(cx);
-                });
+            let goes = task.await.is_some();
+            let Ok(light) = this.update(cx, |m, cx| {
+                if !goes {
+                    m.light_ebbs(cx);
+                }
+                m.light_needs()
+            }) else {
+                return;
+            };
+            if !goes {
+                return;
             }
+            if !light.is_zero() {
+                cx.background_executor().timer(light).await;
+            }
+            let _ = this.update(cx, |m, cx| {
+                if demo {
+                    return m.wipe_in_place(cx);
+                }
+                m.leave_a_note(None);
+                m.make_way(cx);
+            });
         })
         .detach();
     }
@@ -414,7 +461,13 @@ impl AppModel {
     /// of Settings, what a search found, a question), things that wait for the password, words
     /// typed into the filter.
     fn half_done(&self) -> bool {
-        self.adding.gate.is_some() || self.modal_open() || !self.win.held.is_empty() || !self.list.search.is_empty()
+        self.lost_by_a_restart() || !self.list.search.is_empty()
+    }
+
+    /// The same for somebody who looks at the window and presses the button: what is in the filter comes along
+    /// (`crate::handover`).
+    fn lost_by_a_restart(&self) -> bool {
+        self.adding.gate.is_some() || self.modal_open() || !self.win.held.is_empty()
     }
 
     /// Whether the window, out of sight for `unseen`, may restart to update: nothing comes in,
