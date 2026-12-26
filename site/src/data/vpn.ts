@@ -35,15 +35,15 @@ export const kept = [
   { t: 'The Web UI', d: 'Off at first. Once on, it closes any connection that arrives on the VPN’s adapter.' },
 ];
 export const not = [
-  { t: 'It does not set up a VPN.', d: 'You bring your own and turn it on. BoltTorrent refuses to seed through anything else.' },
+  { t: 'It does not sell you a VPN.', d: 'You bring your own. A WireGuard or AmneziaWG file BoltTorrent connects by itself, any other VPN you turn on in its program. It refuses to seed through anything else.' },
   { t: 'It does not make you invisible.', d: 'Peers and trackers see the address of your VPN and what you share.' },
   { t: 'It does not open a port at your VPN.', d: 'If yours forwards none, peers cannot call you. You still reach those whose own port is open.' },
-  { t: 'It does not cover the rest of the program.', d: 'Downloads, updates, RSS, search and e-mail use your regular connection.' },
+  { t: 'It does not cover the rest of the program.', d: 'Updates, RSS, search and e-mail use your regular connection, and so do downloads, unless you choose All torrents in Settings, VPN.' },
 ];
 export const steps = [
-  { t: 'Turn your VPN on.', d: 'Its adapter has to be there before you can pick it.' },
-  { t: 'Switch on Seed through a VPN.', d: 'It is in Settings, Network, at the end of the page.' },
-  { t: 'Pick the adapter in the list under the switch.', d: 'The ones that look like a VPN are marked VPN. You need not restart anything.' },
+  { t: 'Turn your VPN on.', d: 'Or drop its WireGuard file on the window, and BoltTorrent connects it by itself.' },
+  { t: 'Open Settings, VPN.', d: 'The VPN is in the list already: BoltTorrent finds it by its adapter or its proxy.' },
+  { t: 'Press Use, and choose Only my seeds.', d: 'Or All torrents, if the downloads are to go through it too. You need not restart anything.' },
 ];
 export const asked = [
   { q: 'Which VPNs work?', a: 'Any whose adapter Windows lists in Network Connections with an address: WireGuard, OpenVPN with Wintun or TAP, Tailscale and others. On a Mac it is one of the <code>utun</code> interfaces that the VPN app makes, on Linux any interface that is up, such as <code>wg0</code> or <code>tun0</code>.' },

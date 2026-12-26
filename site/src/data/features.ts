@@ -37,11 +37,15 @@ export const groups: Group[] = [
   { id: 'server', t: 'On a home server', items: [
     'Without a window on a computer that stays on, managed from a browser',
     'An image for Docker, for x86-64 and 64-bit ARM, which runs as an ordinary user',
-    'About 30 MB of memory for the server with an empty list, 130 MB with a thousand torrents',
+    'About 4 MB of memory for the server with an empty list, 20 to 35 MB with a thousand torrents',
     'On Linux without Docker, a program and a service file for systemd',
     'The first password is in its log, and the page asks you to set your own',
   ] },
-  { id: 'vpn', t: 'Seeding through a VPN', items: [
+  { id: 'vpn', t: 'Your VPN', items: [
+    'Connects WireGuard and AmneziaWG files by itself: no driver, no administrator, no second program',
+    'Finds a VPN that is on already, by its adapter or by the proxy of Hiddify, v2rayN, Clash and others',
+    'Says whether your address is hidden, which one others see, and when the VPN was gone in the last 7 days',
+    'All torrents through it, or only what you seed',
     'Every socket tied to the adapter you pick: trackers, peers and DNS',
     'Stops within a second when the adapter goes, returns by itself',
     'Files opened read-only, and nothing is ever downloaded there',
