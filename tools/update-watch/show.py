@@ -15,19 +15,11 @@ import time
 
 import world
 
-a = argparse.ArgumentParser()
-a.add_argument("--work", required=True, help="from and site of a run of the update's test")
-a.add_argument("--out", default=os.path.join(tempfile.gettempdir(), "bolttorrent-show"), help="made anew each time")
-a.add_argument("--lang", choices=("en", "ru"), default="en")
-a.add_argument("--theme", choices=("dark", "light"), default="dark")
-a.add_argument("--look", choices=("tablo", "classic"), default="tablo")
-o = a.parse_args()
-
 NAMES = ("Arch Linux 2026.12.01.iso", "Blender Open Movies 4K.mkv", "Debian 13.2 DVD.iso", "Freesound nature sounds.flac",
          "OpenStreetMap Europe extract.zip", "Ubuntu 26.04 Desktop.iso", "Moby-Dick audiobook.flac", "MIT Calculus lectures.mkv")
 TORRENTS = [(n, (12 + 5 * i) * 1_000_000) for i, n in enumerate(NAMES)]
 # Closed, it quits: it is only to look at.
-WINDOW = dict(lang=o.lang, theme=o.theme, look=o.look, tray=False)
+WINDOW = dict(tray=False)
 
 
 def until_gone(runs):
@@ -38,11 +30,11 @@ def until_gone(runs):
         gone = 0 if runs() else gone + 1
 
 
-def on_windows():
+def on_windows(o, window):
     import box
 
     theirs = box.shared()
-    b = box.Box(o.work, o.out, lambda kind, **more: None, TORRENTS, WINDOW)
+    b = box.Box(o.work, o.out, lambda kind, **more: None, TORRENTS, window)
     try:
         b.launch(None)
         b.run(None, "--shown")
@@ -54,35 +46,66 @@ def on_windows():
         shutil.rmtree(b.out, ignore_errors=True)
 
 
-def on_a_mac():
-    """The app of the test: «BoltTorrent Update Test», with an identifier of its own and no icon in the Dock."""
-    name, ident = "BoltTorrent Update Test.app", "dev.bolttorrent.updatetest"
-    app = os.path.expanduser(f"~/Applications/{name}")
-    if os.path.exists(app):
-        raise SystemExit(f"{app} is there already")
-    register = ("/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister")
-    quiet = dict(stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    _, config, _ = world.home(os.path.abspath(o.out), lambda kind, **more: None, TORRENTS, WINDOW)
-    try:
-        os.makedirs(os.path.dirname(app), exist_ok=True)
-        subprocess.run(["ditto", os.path.join(o.work, "from", name), app], check=True)
+NAME, IDENT = "BoltTorrent Update Test", "dev.bolttorrent.updatetest"
+
+
+class Mac:
+    """The app of the test: «BoltTorrent Update Test», with an identifier of its own. Nothing of it is left afterwards."""
+
+    def __init__(self, work, out, torrents, window):
+        self.work, self.out = work, os.path.abspath(out)
+        self.app = os.path.expanduser(f"~/Applications/{NAME}.app")
+        self.exe = os.path.join(self.app, "Contents/MacOS/bolttorrent")
+        if os.path.exists(self.app):
+            raise SystemExit(f"{self.app} is there already")
+        self.data, self.config, _ = world.home(self.out, lambda kind, **more: None, torrents, window)
+
+    def __enter__(self):
+        os.makedirs(os.path.dirname(self.app), exist_ok=True)
+        subprocess.run(["ditto", os.path.join(self.work, "from", f"{NAME}.app"), self.app], check=True)
+        return self
+
+    def open(self, *args):
         # As from the Dock: macOS starts it.
-        subprocess.run(["open", app, "--env", f"BOLTTORRENT_UPDATE_BASE={world.site(os.path.join(o.work, 'site'))}",
-                        "--args", "--config", config, "--shown"], check=True)
-        until_gone(lambda: app + "/" in subprocess.run(["ps", "-axo", "comm="], capture_output=True, text=True).stdout)
-    finally:
+        subprocess.run(["open", self.app, "--env", f"BOLTTORRENT_UPDATE_BASE={world.site(os.path.join(self.work, 'site'))}",
+                        "--args", "--config", self.config, "--shown", *args], check=True)
+
+    def runs(self):
+        return self.app + "/" in subprocess.run(["ps", "-axo", "comm="], capture_output=True, text=True).stdout
+
+    def __exit__(self, *_):
+        register = ("/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister")
+        quiet = dict(stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        until_gone(self.runs)
         # Nothing of it stays registered, wherever macOS has met it.
-        known, path = {app}, ""
+        known, path = {self.app}, ""
         for line in subprocess.run([register, "-dump"], capture_output=True, text=True, errors="replace").stdout.splitlines():
             if line.startswith("path:"):
                 path = line[5:].strip().rsplit(" (0x", 1)[0]
-            elif "identifier:" in line and ident in line:
+            elif "identifier:" in line and IDENT in line:
                 known.add(path)
         for p in known:
             subprocess.run([register, "-u", p], **quiet)
-        subprocess.run(["defaults", "delete", ident], **quiet)
-        shutil.rmtree(app, ignore_errors=True)
-        shutil.rmtree(o.out, ignore_errors=True)
+        subprocess.run(["defaults", "delete", IDENT], **quiet)
+        shutil.rmtree(self.app, ignore_errors=True)
+        shutil.rmtree(self.out, ignore_errors=True)
 
 
-on_a_mac() if sys.platform == "darwin" else on_windows()
+def main():
+    a = argparse.ArgumentParser()
+    a.add_argument("--work", required=True, help="from and site of a run of the update's test")
+    a.add_argument("--out", default=os.path.join(tempfile.gettempdir(), "bolttorrent-show"), help="made anew each time")
+    a.add_argument("--lang", choices=("en", "ru"), default="en")
+    a.add_argument("--theme", choices=("dark", "light"), default="dark")
+    a.add_argument("--look", choices=("tablo", "classic"), default="tablo")
+    o = a.parse_args()
+    window = dict(WINDOW, lang=o.lang, theme=o.theme, look=o.look)
+    if sys.platform != "darwin":
+        return on_windows(o, window)
+    with Mac(o.work, o.out, TORRENTS, window) as mac:
+        mac.open()
+        # Its window is closed by whoever looks at it (`__exit__` waits for that).
+
+
+if __name__ == "__main__":
+    main()

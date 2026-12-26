@@ -1,4 +1,4 @@
-# What one sees of an update on Windows
+# What one sees of an update
 
 `watch.py` runs a real BoltTorrent, with torrents that really send, updates it in a sandbox and writes down every change as it
 comes: windows (place, size, minimised, gone), processes with their exit codes, the three signs of a handover (`crates/bolttorrent_winint/src/handover.rs`),
@@ -26,6 +26,20 @@ py -3.12 tools\update-watch\watch.py button --work <that folder> --out <a folder
 `--state maximized`, `minimized` or `tray` puts the window there first (a maximized one with `swap` or `start`), `--film` leaves a picture of each window every 50 ms and a sheet of them,
 `--torrents 40` makes a longer list. Measure on a quiet computer, and the old and the new version in turns: on a busy one every number doubles.
 
+## On a Mac
+
+`mac.py` lets the test's app, «BoltTorrent Update Test», update itself, and `eyes.swift` writes down every change of what stands on the screen,
+as macOS tells it to anybody: which program's windows, where, in which order, who has the keys, whose menus and icons are there. A Mac has no
+desktop out of sight, so this one is seen for about twenty seconds and takes the keys (`--behind`: another program has them). `tools\mac-update-test.ps1
+-Prepare` makes the two versions, then, on the Mac:
+
+```
+python3 -X utf8 tools/update-watch/mac.py --work target/update-test --out /tmp/bolttorrent-watch
+```
+
+A and B are the old program and the new one. It is right when there is no moment without a window, B comes to stand over A first and takes the keys and
+the menus after that, and A goes last.
+
 ## To look at one with your own eyes
 
 `show.py` opens the same kind of BoltTorrent on the screen, with a newer version waiting: press "Update" in its title. It is a program
@@ -35,5 +49,5 @@ of its own, with its own list, beside the installed one, which is not touched. C
 py -3.12 tools\update-watch\show.py --work <that folder> --lang ru
 ```
 
-On a Mac too: after `tools\mac-update-test.ps1 -Folder Developer/BoltTorrent` run it there, in `~/Developer/BoltTorrent`, with
-`--work target/update-test`. The app is the test's own, «BoltTorrent Update Test», and has no icon in the Dock.
+On a Mac too: after `tools\mac-update-test.ps1 -Prepare -Folder Developer/BoltTorrent` run it there, in `~/Developer/BoltTorrent`, with
+`--work target/update-test`.
