@@ -11,7 +11,7 @@
 # the network. A copy of BoltTorrent that is installed is not touched.
 #
 #   quit     a downloaded version goes in when BoltTorrent quits; the next start knows it and clears up
-#   button   «Update and restart»: it closes, the files change places, the new one starts with the same config
+#   button   «Update and restart»: the files change places, the new one starts with the same config, and a window stands all the while
 #   start    a version that waited goes in at the next start, before there is a window
 #   bad      one that starts and ends at once: the old one comes back and says so. One that does not start at all never
 #            takes its place
@@ -72,6 +72,14 @@ back() { [ ! -e "$data/updates/result" ] && ! gone && [ "$(memo)" = "none settle
 start() { BOLTTORRENT_UPDATE_BASE=http://127.0.0.1:$port setsid "$app" --config "$box/config.toml" "$@" >> "$box/said.txt" 2>&1 < /dev/null & }
 quit() { "$app" --config "$box/config.toml" --do quit >> "$box/said.txt" 2>&1 || true; until_ 30 gone || true; }
 leave() { local p; quit; p=$(pid); [ -z "$p" ] || kill $p 2>/dev/null || true; }
+# Looks at the screen until there is $box/enough, and counts how often it sees no window.
+looks() {
+    local all=0 none=0
+    while [ ! -e "$box/enough" ]; do
+        all=$((all + 1)); xwininfo -root -tree | grep '"BoltTorrent"' > /dev/null || none=$((none + 1)); sleep 0.01
+    done
+    echo "$none of $all" > "$box/looks"
+}
 log() { sed 's/^/         /' "$data/updates/helper.log" 2>/dev/null || true; }
 reset() {
     leave
@@ -143,6 +151,7 @@ reset
 start --film "$box/film" --film-span 100000-100100 --act "15000 update"
 ok "$(until_ 60 ready && echo ready)" ready "downloaded"
 before=$(pid)
+looks & looker=$!
 until_ 60 test ! -d "/proc/$before" || true
 t0=$(date +%s.%N)
 ok "$(until_ 90 taken && echo new)" new "the new version is in its place and runs"
@@ -152,6 +161,8 @@ ok "$(tr '\0' ' ' < "/proc/${now:-self}/cmdline" | grep -c -- "--shown --config 
 ok "$(memo)" "$to settled" "it knows where it comes from"
 ok "$(tr '\0' '\n' < "/proc/${now:-self}/environ" | sed -n 's/^APPIMAGE=//p')" "$app" "and where it stands"
 ok "$(until_ 10 done_ && pid | wc -l)" 1 "the helper goes and one BoltTorrent stays"
+sleep 1; touch "$box/enough"; wait "$looker"
+ok "$(cut -d' ' -f1 "$box/looks")" 0 "a window stood all the while ($(cat "$box/looks") looks without one)"
 echo "         $(echo "$t1 $t0" | awk '{ printf "%.1f", $1 - $2 }') s from the old one's end to the new one's list"
 log
 fi
