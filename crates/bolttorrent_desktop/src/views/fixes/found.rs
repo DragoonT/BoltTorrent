@@ -746,12 +746,13 @@ fn guarded(f: &Facts, net: Kind, out: &mut Vec<Fix>) {
             } else {
                 let n = list.len() as u64;
                 format!(
-                    "{}: {what}",
+                    "{}{colon}{what}",
                     crate::i18n::count(
                         n,
                         ["download", "downloads"],
                         ["загрузка", "загрузки", "загрузок"]
-                    )
+                    ),
+                    colon = crate::i18n::colon()
                 )
             },
             text: if one {

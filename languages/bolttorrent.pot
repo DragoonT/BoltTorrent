@@ -1530,6 +1530,12 @@ msgstr ""
 msgid "The torrents in the table and their size together"
 msgstr ""
 
+#. Russian: DHT:
+#: crates/bolttorrent_desktop/src/views/classic/status.rs
+#: crates/bolttorrent_services/src/webui/assets/words.json
+msgid "DHT:"
+msgstr ""
+
 #. Russian: узел, узла, узлов
 #: crates/bolttorrent_desktop/src/views/classic/status.rs
 #: crates/bolttorrent_desktop/src/views/status_bar.rs
@@ -34251,11 +34257,6 @@ msgstr ""
 #. Russian: Находит пиров без трекеров
 #: crates/bolttorrent_services/src/webui/assets/words.json
 msgid "Finds peers without trackers"
-msgstr ""
-
-#. Russian: DHT:
-#: crates/bolttorrent_services/src/webui/assets/words.json
-msgid "DHT:"
 msgstr ""
 
 #. Russian: Уже ищут много раздач сразу. Попробуйте через минуту

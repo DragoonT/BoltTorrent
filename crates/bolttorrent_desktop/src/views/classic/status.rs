@@ -443,7 +443,7 @@ impl ClassicView {
                 Some(d) => div()
                     .flex()
                     .gap(px(4.))
-                    .child("DHT:")
+                    .child(L("DHT:", "DHT:"))
                     .child(strong(grouped(d.nodes as u64), p.text))
                     .child(plural(
                         d.nodes as u64,
@@ -539,7 +539,7 @@ impl ClassicView {
                     );
                     div()
                         .flex()
-                        .child(format!("{adapter}: "))
+                        .child(format!("{adapter}{colon}", colon = crate::i18n::colon()))
                         .child(strong(address.clone(), p.text))
                         .child(came)
                         .into_any_element()
