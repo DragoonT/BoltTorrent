@@ -24,7 +24,7 @@ use crate::{
 
 use super::{
     news::NewsView,
-    say::{Say, Trouble},
+    say::{Say, Trouble, window_stays},
     wipe::Place,
 };
 
@@ -280,8 +280,7 @@ impl NewsView {
 }
 
 fn will_happen() -> &'static str {
-    if cfg!(windows) {
-        // Its window stands until the next one's is there (`crate::handover`).
+    if window_stays() {
         return L(
             "This window stays. Torrents pause for a second or two, then carry on",
             "Окно останется на\u{a0}месте. Раздачи и\u{a0}загрузки прервутся на\u{a0}секунду-другую и\u{a0}продолжатся",

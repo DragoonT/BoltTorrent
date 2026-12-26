@@ -14,7 +14,7 @@ use crate::{
     theme::Palette,
     views::update::{
         foot::release_page,
-        say::{Say, Trouble},
+        say::{Say, Trouble, window_stays},
         text,
     },
 };
@@ -220,7 +220,7 @@ pub fn state_words(v: &UpdateView, say: &Say, now: u64) -> String {
             "Скачиваем версию {version}: {part} из {size}",
             part = percent(f64::from(*part)),
         ),
-        Say::Ready(_) if cfg!(windows) => Lf!(
+        Say::Ready(_) if window_stays() => Lf!(
             "Version {version} is downloaded and checked. The window stays, torrents pause for a second or two.",
             "Версия {version} скачана и\u{a0}проверена. Окно останется на\u{a0}месте, раздачи и\u{a0}загрузки прервутся на\u{a0}секунду-другую",
         ),

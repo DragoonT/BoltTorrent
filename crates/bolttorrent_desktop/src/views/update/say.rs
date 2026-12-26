@@ -66,6 +66,11 @@ pub fn say(v: &UpdateView, phase: &UpdatePhase, mode: UpdateMode) -> Say {
     }
 }
 
+/// The window stands until the next one's is there (`crate::handover`), so nobody is told that it closes.
+pub fn window_stays() -> bool {
+    cfg!(any(windows, target_os = "macos"))
+}
+
 impl Say {
     /// The newer version it tells of.
     pub fn version(&self) -> Option<&str> {
@@ -104,8 +109,7 @@ impl Say {
                 "Скачиваем BoltTorrent {v}: {part}. Щёлкните, чтобы посмотреть, что нового",
                 part = crate::format::percent(f64::from(*part)),
             ),
-            // Its window stands until the next one's is there (`crate::handover`).
-            Say::Ready(v) if cfg!(windows) => Lf!(
+            Say::Ready(v) if window_stays() => Lf!(
                 "Click to update to {v}. This window stays, torrents pause for a second or two. Right-click to see what's new first",
                 "Щёлкните, чтобы обновить до\u{a0}{v}. Окно останется на\u{a0}месте, раздачи и\u{a0}загрузки прервутся на\u{a0}секунду-другую. Правый щелчок покажет, что нового",
             ),
