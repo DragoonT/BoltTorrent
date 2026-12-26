@@ -18,7 +18,7 @@ export const wishes = [
 
 /* ---- what the others leave to you ---- */
 /** Looked up on 25 December 2026 in the menus and the source of qBittorrent 5.3.2 and Transmission 4.1.5, as they come, without plugins. BiglyBT has most of it too, so never write that nobody else does */
-export const others = { qb: '5.3.2', tr: '4.1.5', on: '25 December 2026' };
+export const others = { qb: '5.3.2', tr: '4.1.5', on: '26 December 2026' };
 interface Card { t: string; d: string; href: string; qb: string; tr: string }
 export const cards: Record<'watch' | 'why' | 'disk' | 'episodes' | 'undo', Card> = {
   watch: { t: 'Watch it before it is done', d: 'Press play when a film is half here, and jump to any place. The pieces for that place come first, and it opens in the player you already have.', href: '/features/#adding', qb: 'Opens what has come in so far. A request to play it properly is open since 2012.', tr: 'Has no button for it. People ask for one since 2023.' },
@@ -30,6 +30,9 @@ export const cards: Record<'watch' | 'why' | 'disk' | 'episodes' | 'undo', Card>
 /** true and false are a tick and a dash. The last row is one that we lose */
 type Cell = boolean | string;
 export const table: { t: string; us: Cell; qb: Cell; tr: Cell }[] = [
+  { t: 'Memory with a thousand torrents', us: '56 MB', qb: '123 MB', tr: '87 MB' },
+  { t: 'Connect your VPN by itself, from its file', us: true, qb: false, tr: false },
+  { t: 'Wait when the VPN is gone, and tell you', us: true, qb: 'Stops, if you tied it to the adapter', tr: false },
   { t: 'Play a film before it is done, from any place', us: true, qb: 'What is there so far', tr: false },
   { t: 'Say in words why a download is slow', us: true, qb: false, tr: false },
   { t: 'Pause when the disk is nearly full, and go on', us: true, qb: false, tr: false },

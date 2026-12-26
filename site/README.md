@@ -32,7 +32,7 @@ node scripts/pulse.mjs       # the days of the first page: versions, requests an
 npm run build && npm run words -- numbers    # texts that are new only by their numbers; read what it prints, then npm run words for the rest
 ```
 
-The memory on the first page is measured by hand, in Task Manager: `memory` in `src/data/home.ts` says how. The numbers of tests stand in `pulse.json`. Then look at `src/data/home.ts`, `features.ts`, `faq.ts` and `keys.ts`: they are written by hand from the README and the program's page Settings, Shortcuts.
+The memory on the first page is measured by hand, beside qBittorrent and Transmission: `memory` in `src/data/inside.ts` says how. The numbers of tests stand in `pulse.json`. Then look at `src/data/home.ts`, `features.ts`, `faq.ts` and `keys.ts`: they are written by hand from the README and the program's page Settings, Shortcuts.
 If the program's window has changed, change it in `src/app` too (below).
 
 ## Languages

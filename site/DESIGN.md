@@ -5,14 +5,14 @@ It joins two of the styles the owner chose from: the quiet one (warm paper, the 
 and the manual (the program taken apart in isometric line drawings, toys that work). And it is as round as the program itself:
 the same tiles, the same paper, the same corners, so that the site and the window look like one thing.
 
-**The first page tells one story: this one does what the others put off.** It is for somebody who has a torrent client already, so everything on it is measured against qBittorrent and Transmission. It begins with what it is, one button
-and the window, which works. Then wishes that have been open there for years and took hours here; five things that those two leave to their users, each at work, with one calm line on what they do instead; the three side by side in
-a table; what a power cut takes from each; the way over from qBittorrent; and that anybody may change it. Facts, answers, the files. It never says how young the program is, or how many versions it had: that makes nobody trust it.
-Each part says one thing, shows it at work, and can be taken in hand. The manual and its toys begin on the pages behind it.
+**The first page lets the visitor break the program.** One sentence holds it: the torrent client that looks after itself. It begins as the page of any program does, with what it is, one button and the window, large enough to be read. As the page goes on the window
+comes up and fills the screen, and all that is left to see of the lemon ground is a tile in it. On the tile stands a trouble that the visitor may make: a thousand torrents, a download that is held back, play pressed too early, a full disk, a VPN that is gone, a week without anybody, the wrong torrent
+removed, a plug that is pulled. The window copes with each of them in its own words, and the foot of the tile says what qBittorrent and Transmission do in the same place. At the end the tile is the ground again, with the download on it: "You did not break it."
+Below that, for whoever wants to know more: the three side by side, wishes that are years old elsewhere, the way over from qBittorrent, that anybody may change it, facts, answers, the files. It never says how young the program is.
 
 **What it says is true.** Every number on the first page is measured or comes from GitHub (`src/data/home.ts`, `src/data/pulse.json`), and the page says how. No word that nobody can check: not
 the smallest, the fastest, the first or the only one. What we say about another program was looked up in its menus and its source, with the version and the day
-beside it, and it is said without scorn; "nobody else has it" is never said (BiglyBT has most of it), and the last row of the table is one that we lose. Memory is no claim of ours. What is not there yet stands in the list of facts like everything else.
+beside it, and it is said without scorn; "nobody else has it" is never said (BiglyBT has most of it), and the last row of the table is one that we lose. Memory is a claim of ours only with a long list, where it was measured beside the others (`src/data/inside.ts`, `memory`), and the page says that with a short one Transmission takes less. What is not there yet stands in the list of facts like everything else.
 
 **What people should remember.** The bolt that strikes, and the window, dark on lemon: the same picture as in the README and in its films.
 
@@ -79,9 +79,7 @@ The pages show no screenshot of the window. `src/app` draws it in HTML and CSS f
 Its rules are in [src/app/README.md](src/app/README.md). The pictures inside the stories on `/releases/`, and the covers and the installer
 on `/brand/`, are what was published and stay as they are.
 
-On the first page the whole window stands on `.stage`, a lemon ground, and answers. A card there shows a part of it: `<Crop view="gate" at={[353, 290, 638]} alt="…" />`, left, top and width
-in the window's own pixels. A crop begins at an edge that the window really has (a dialog, a panel) and is cut off by the edge of the card. It shows one thing, large enough to be read,
-in the words of somebody who has just installed the program: no VPN, no Air.
+On the first page the window is the screen: `src/app/inside.ts` puts it together, in the theme Graphite with the lemon of the name (`data-tone="graphite"`), as in the README. It is laid out by the rules of the program for the size it has there (`fit` in `src/app/rows.ts`).
 
 ## Drawings
 
@@ -127,33 +125,19 @@ What a motion says is the same on every page. `src/styles/motion.css` holds what
 
 ### The first page
 
-It shows what the program is by letting it work, and what it says by letting it happen.
+`src/components/inside/Inside.astro`, `src/scripts/inside/`: `stage.ts` says where the window and the tile stand, `scenes.ts` what a trouble does.
 
-- **It opens once in a visit** (`src/styles/home-motion.css`, `home/hero.css`, about two seconds). The words come up line by line; the bolt of the name falls and strikes, the lemon ground bursts out of the place with the edges of a lightning, and the
-  window is thrown up onto it; in it the tiles, the columns and the rows take their places. The class `opens` is set in the head of the page before anything is painted, and `hero.ts` takes it away; whoever comes back from another sheet
-  finds the page as it was.
-- **Its window lives and works** (`src/app/alive.ts`, `doors.ts`). Each second the speeds waver and bytes come in, and the percent, the time left, the tiles and the queue follow by the program's own rules. Its buttons open its other
-  windows. If nobody touches it, our pointer uses it once, by real presses, and goes as soon as the visitor's own comes.
-- **A part tells its sentence by one thing that happens.** A line of a day and a line of fourteen years stand on one scale, and the scale has to be opened until the short one can be seen. The plug is pulled in the middle of a download, and out of
-  three bars falls what each program had not written down. A number is pulled out of the code and the window changes with it.
-- **Every card plays a scene of its own** (`src/scripts/home/scenes/`, the first card in `play.ts`), and `acts.ts` gives all of them their turns. For these:
-
-- **A scene is one simple thing that says what the card is about.** The play button is the sun of the film; a question lies on the graph and presses it flat, and is the answer once it has been asked; a drive fills up to a mark and everything stops
-  there; episodes come in at the top of a list; a row is gone and two keys strike it back; one sprout is a wood. Nothing in it that has to be explained, and never two ideas in one picture.
-- **It is a function of time.** `draw(t)` puts everything where it is at that moment, so any moment can be looked at: `acts.hold('do-why', 2.5)` in the console, `acts.go()` to go on. It begins and ends with something that is true and can stand:
-  without scripts, with `prefers-reduced-motion` and at rest the card is that picture. `Hand` puts places, styles and words on the parts of a window and takes all of it off again. What is not there at first is taken away before the card is seen (`opens`).
-- **The window stays true.** Its own words (`say` gives them in Russian), sums that are right at every moment, and nothing the program would not do.
-- **What moves, moves whole:** by `transform` and `clip-path`, never by a crossfade. Whoever lands is felt by the neighbours (`thud`), rows make room first (`give`), a press is the button itself getting smaller (`tap`), figures turn digit by digit (`odo`).
-- **The pointer is our own** (`pointer.ts`, the one of the films in the README), and it is there only where somebody has to press something.
-- **One has the word at a time, and then it is quiet.** A round begins when half of the card is seen and the one before has said what it has to say (`until`), so there is never more than one pointer. After its round the picture stands: nobody can read
-  one that begins again. It plays again only for whoever comes back to it. What stands there before the round must not look as if it had not loaded. A part that the visitor has taken into their own hands plays no scene any more, and does what they do.
-- **What lies further down comes when it is got to**, once (`reveal.ts`, the rest of `home-motion.css`), and each part in a way that means something: the marker writes "No ads. No account. No telemetry.", the facts come up into their rows, the
-  questions roll down, the ground of the download fills from below and the files come up out of it, and at the very end the bolt strikes into the name. Text comes up from behind its own lower edge, it does not fade. Whoever is taken somewhere by a link,
-  or scrolls past, finds everything in its place. Nothing that could already be read goes away again.
-- **The bolt is what this site moves with** (`scripts/strike.ts`, `styles/strike.css`, on every page). A button that is pointed at is split by a lightning from where the pointer comes in: it flickers once, its jagged edges run apart, and the button
-  jolts. The bolt of the name at the foot strikes into its place and throws the letters aside. Shards fly only where something has struck. A press on a download lets its sign fall, as the file does, runs a line through the button, and says
-  below what the system will ask at the first start.
-- **The first time counts.** Chrome compiles every new kind of gradient when it is first seen, and whatever moves stands still for 50 to 130 ms meanwhile. A stroke of one colour is an element or `--stroke` (`motion.css`), never a `linear-gradient`. What stays as it is lies on a canvas of its own and is not painted again (`wood.ts`).
+- **It opens once in a visit**: the words come up, the bolt falls and strikes into the window, and the window flickers and is on. The class `opens` is set in the head of the page before anything is painted.
+- **The scroll says where one is, the clock says what happens.** The window comes up exactly as fast as the page is scrolled, and each trouble has a stretch of the page for itself. What a trouble does runs by the clock, so nobody has to scroll to see it end, and the page never takes over scrolling.
+- **The tile goes to another place for each trouble**, over the details, over the list or over the tiles on top, so that what matters is seen beside it. New words are laid over the old ones behind the edge of a lightning.
+- **The visitor makes the trouble**: presses, drags the plug and the disk, or strikes Ctrl+Z on the real keyboard. If nobody does, our pointer does it once after a second, and goes as soon as the visitor's own comes. A press on what can be dragged does the whole of it.
+- **Each trouble has a gesture of its own** and never two ideas: a list gets smaller until a thousand rows can be seen, and falls asleep; a speed falls and a sentence comes; a sun goes over a film; a bar runs into a mark; lemon turns to amber and back; rows come in from above; a row is struck back; everything is black.
+- **The window stays true.** Its words are the program's (`why.rs`, `vpn/now.rs`; Russian in `src/app/russian.json`), its sums are right at every moment, and it does nothing the program would not do. What the site says inside it is marked `data-site`, so that it is translated as a text of the page.
+- **`Hand` takes everything back** when the visitor goes on, so a window that one comes back to is as it was drawn. `inside.to(3)` and `inside.press()` in the console go to a trouble and make it.
+- With `prefers-reduced-motion` everything is where it ends at once. On a phone the window stands still and the troubles are told in words: nobody installs the program there.
+- **What lies further down comes when it is got to**, once (`reveal.ts`, `home-motion.css`). The old wishes, the way over from qBittorrent and the lines of code are scenes in cards (`src/scripts/home/`): one has the word at a time, a scene is a function of time, `draw(t)`, and begins and ends with something that can stand.
+- **The bolt is what this site moves with** (`scripts/strike.ts`, `styles/strike.css`, on every page). A button that is pointed at is split by a lightning from where the pointer comes in. The bolt of the name at the foot strikes into its place and throws the letters aside. Shards fly only where something has struck.
+- **The first time counts.** Chrome compiles every new kind of gradient when it is first seen, and whatever moves stands still for 50 to 130 ms meanwhile. A stroke of one colour is an element, never a `linear-gradient`.
 
 The other openings: the rails of the swarm run in, the piles of the releases grow. Before the scripts come a picture is
 whole (the window, the keyboard, the bolt) or its place is empty and of the right size (the swarm); never a half of it. An opening starts from what stands there. Motion that a script starts must hold when it is pressed ten times in a second.

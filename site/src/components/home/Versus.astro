@@ -1,6 +1,7 @@
 ---
 // The three side by side, the row that we lose with them (data/home.ts)
 import { others, table } from '../../data/home';
+import { memory } from '../../data/inside';
 import { site } from '../../data/site';
 const cell = (c: boolean | string) => c;
 ---
@@ -15,5 +16,5 @@ const cell = (c: boolean | string) => c;
       <tbody>{table.map((r) => <tr><th scope="row">{r.t}</th>{[r.us, r.qb, r.tr].map((c, i) => <td class:list={[!i && 'us']} data-of={['BoltTorrent', 'qBittorrent', 'Transmission'][i]}>{cell(c) === true ? <><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4.5 12.9 9.6 17.8 19.5 7" /></svg><span class="vh">Yes</span></> : c === false ? <><i class="no" aria-hidden="true"></i><span class="vh">No</span></> : <span>{c}</span>}</td>)}</tr>)}</tbody>
     </table>
   </div>
-  <p class="vt-note">As they come, without plugins, looked up on {others.on}. Something wrong here? <a href={site.links.issues}>Tell us</a></p>
+  <p class="vt-note">As they come, without plugins, looked up on {others.on}. Memory is that of the open window on Windows 11, with 12 files and four silent trackers in each torrent, measured with qBittorrent {memory.versions.qb} and Transmission {memory.versions.tr}. Something wrong here? <a href={site.links.issues}>Tell us</a></p>
 </section>

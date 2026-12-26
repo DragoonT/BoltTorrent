@@ -75,8 +75,8 @@ export function keep(app: HTMLElement) {
   const NAMES = ['title', 'aria-label', 'placeholder'], named = (e: Element) => { for (const a of NAMES) { const v = e.getAttribute(a), s = v && say(v); if (s && s !== v) e.setAttribute(a, s); } };
   const turn = (n: Node) => {
     if (n.nodeType === 3) { const s = said(n as Text); if (s !== undefined && s !== (n as Text).data) (n as Text).data = s; return; }
-    if (n.nodeType !== 1) return;
+    if (n.nodeType !== 1 || (n as Element).hasAttribute('data-site')) return;
     named(n as Element); n.childNodes.forEach(turn);
   };
-  new MutationObserver((all) => all.forEach((m) => (m.type === 'childList' ? m.addedNodes.forEach(turn) : m.type === 'characterData' ? turn(m.target) : named(m.target as Element)))).observe(app, { childList: true, characterData: true, subtree: true, attributes: true, attributeFilter: NAMES });
+  new MutationObserver((all) => all.forEach((m) => ((m.target.nodeType === 1 ? (m.target as Element) : m.target.parentElement)?.closest('[data-site]') ? undefined : m.type === 'childList' ? m.addedNodes.forEach(turn) : m.type === 'characterData' ? turn(m.target) : named(m.target as Element)))).observe(app, { childList: true, characterData: true, subtree: true, attributes: true, attributeFilter: NAMES });
 }

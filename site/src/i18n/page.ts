@@ -19,6 +19,8 @@ const SKIP = new Set(['script', 'style', 'template']);
 export const ATTRIBUTES = ['aria-label', 'aria-valuetext', 'title', 'alt', 'placeholder', 'data-t', 'data-more', 'data-kind'];
 const letters = /\p{L}|\d,\d{3}/u;
 const isApp = (n: Node) => /(^|\s)app(\s|$)/.test(n.attributes.class ?? '');
+/** What the site says inside a drawn window (data-site): it has the words of the page, not those of the program */
+const ours = (n: Node): Node[] => (n.children ?? []).flatMap((c) => (c.type !== ELEMENT_NODE ? [] : c.attributes['data-site'] !== undefined ? [c] : ours(c)));
 const quiet = (n: Node) => SKIP.has(n.name) || n.attributes.translate === 'no';
 
 const plain = (s: string) => s.replace(/&#0*39;|&#x27;|&apos;/gi, "'").replace(/&quot;|&#0*34;/g, '"').replace(/&nbsp;|&#160;/g, '\u00a0').replace(/&#38;|&amp;/g, '&');
@@ -61,7 +63,7 @@ function walk(root: Node, see: (key: string, el: Node, tags: Node[], attribute?:
   const go = (n: Node, inside = false) => {
     if (n.type === ELEMENT_NODE) {
       if (quiet(n) || n.name === 'pre' || n.name === 'code') return;
-      if (isApp(n)) return app?.(n);
+      if (isApp(n)) { app?.(n); ours(n).forEach((c) => go(c)); return; }
       attributes(n);
     }
     if (!inside && n.type === ELEMENT_NODE && n.children.some((c) => c.type === TEXT_NODE && letters.test(plain(c.value).replace(/&\w+;/g, '')))) {
@@ -102,7 +104,7 @@ export function translate(source: string, lang: Lang, path: string, book: Book, 
   }, app && ((el) => {
     const go = (n: Node, here: Record<string, string>) => {
       if (n.type === TEXT_NODE) { const t = plain(n.value), turned = here[t.trim()] ?? app.say(squeeze(t)); if (turned !== undefined) n.value = html(turned); return; }
-      for (const a of ['title', 'aria-label', 'placeholder']) if (n.attributes?.[a]) { const turned = app.say(plain(n.attributes[a])); if (turned !== undefined) n.attributes[a] = attr(turned); }
+      if (n.attributes?.['data-site'] !== undefined) return; for (const a of ['title', 'aria-label', 'placeholder']) if (n.attributes?.[a]) { const turned = app.say(plain(n.attributes[a])); if (turned !== undefined) n.attributes[a] = attr(turned); }
       const more = n.attributes?.class ? app.own(n.attributes.class) : undefined; n.children?.forEach((c) => go(c, more ? { ...here, ...more } : here));
     };
     go(el, {});

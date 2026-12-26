@@ -1,43 +1,34 @@
 ---
-// The first page tells one story: this torrent client does what the others put off. Wishes that are years old there, what qBittorrent and Transmission leave to you, the three side by side, what a power cut takes from each, the way over, and
-// that it is yours to change. Then where to get it.
+// The first page opens the program and lets the visitor break it (components/inside). Then, for whoever wants to know more: the three side by side, wishes that are years old elsewhere, the way over from qBittorrent, that it is yours to
+// change, the facts, answers, and the files.
 import Sheet from '../layouts/Sheet.astro';
 import Window from '../app/Window.astro';
 import Files from '../components/Files.astro';
-import Hero from '../components/home/Hero.astro';
+import Inside from '../components/inside/Inside.astro';
 import Wishes from '../components/home/Wishes.astro';
-import Solid from '../components/home/Solid.astro';
-import Why from '../components/home/Why.astro';
-import Disk from '../components/home/Disk.astro';
-import Episodes from '../components/home/Episodes.astro';
-import Undo from '../components/home/Undo.astro';
 import Versus from '../components/home/Versus.astro';
-import Vs from '../components/home/Vs.astro';
-import Grows from '../components/home/Grows.astro';
 import Yours from '../components/home/Yours.astro';
-import { ic } from '../app/kit';
 import { site } from '../data/site';
 import { faq } from '../data/faq';
-import { asked, cards, film, moving } from '../data/home';
+import { asked, moving } from '../data/home';
 import '../styles/home.css';
 import '../styles/home-motion.css';
-import '../styles/home/hero.css';
 import '../styles/home/wishes.css';
-import '../styles/home/solid.css';
-import '../styles/home/help.css';
-import '../styles/home/cards.css';
-import '../styles/home/grows.css';
+import '../styles/home/versus.css';
 import '../styles/home/moving.css';
 import '../styles/home/yours.css';
+import '../styles/inside/inside.css';
 
 const answers = asked.map((id) => faq.flatMap((c) => c.list).find((q) => q.id === id)!);
 ---
 <Sheet>
   <script is:inline slot="head">
     // The page opens once in a visit, and again when it is loaded anew; whoever comes back from another sheet finds it as it was
-    try { const been = sessionStorage.getItem('opened'), how = performance.getEntriesByType('navigation')[0]; if (!been || how?.type === 'reload') document.documentElement.classList.add('opens'); sessionStorage.setItem('opened', '1'); } catch (e) {}
+    try { const been = sessionStorage.getItem('opened'), how = performance.getEntriesByType('navigation')[0]; if ((!been || how?.type === 'reload') && !location.hash) document.documentElement.classList.add('opens'); sessionStorage.setItem('opened', '1'); } catch (e) {}
   </script>
-  <Hero />
+  <Inside />
+
+  <Versus />
 
   <section class="since" id="since" aria-labelledby="h-old">
     <div class="cols">
@@ -47,43 +38,6 @@ const answers = asked.map((id) => faq.flatMap((c) => c.list).find((q) => q.id ==
     <Wishes />
     <p class="wishes-note">One scale for both. Press a dark line to look closer.</p>
   </section>
-
-  <section class="does" id="does" aria-labelledby="h-does">
-    <div class="cols">
-      <h2 class="ink" id="h-does" data-come>What qBittorrent and Transmission leave to you</h2>
-      <p class="ink lead" data-come>Links, files, a queue and seeding work as you know them. Here is what you had to do by hand until now.</p>
-    </div>
-    <ul class="cards">
-      <li class="card card-wide ink-card" id="do-watch" data-come="now">
-        <div class="card-say"><h3><a href={cards.watch.href}>{cards.watch.t}</a></h3><p>{cards.watch.d}</p><Vs of={cards.watch} /></div>
-        <div class="play" id="play" data-live>
-          <div class="play-film"><canvas aria-hidden="true"></canvas><button type="button" aria-label="Play" set:html={ic('play', 20, true) + ic('pause', 20, true)} /></div>
-          <div class="play-line">
-            <div class="play-pieces" aria-hidden="true">{film.have.map((h, i) => <i class:list={[h && 'have', i < film.at && 'on']} style={`--i:${i}`}></i>)}</div>
-            <i class="play-head" aria-hidden="true"></i>
-            <input type="range" min="0" max={film.long} step="1" value={film.time} aria-label="Where the film plays" />
-          </div>
-          <div class="play-times"><span data-time>0:18</span><small>2:30</small></div>
-          <div class="play-row">
-            <span class="play-st" set:html={ic('circle-arrow-down', 20, true) + ic('circle-check', 20)} />
-            <span class="play-n"><b translate="no">Caminandes S01E01</b><small><span data-have>1.3 GB</span> / <span>1.9 GB</span></small></span>
-            <span class="play-bar" aria-hidden="true"><i style={`transform:scaleX(${film.have.filter(Boolean).length / film.have.length})`}></i></span>
-            <span class="play-v"><span data-speed>31.2 MB/s</span></span>
-          </div>
-        </div>
-      </li>
-      <Why />
-      <Disk />
-      <Episodes />
-      <Undo />
-      <Grows />
-    </ul>
-    <p class="and ink" data-come>And there is more: <a href="/features/#finding">search without a browser</a>, <a href="/features/#server">a server without a window</a>, <a href="/keyboard/">a key for everything</a>, <a href="/vpn/">seeding through a VPN</a>. <a href="/features/">Everything it does</a></p>
-  </section>
-
-  <Versus />
-
-  <Solid />
 
   <section class="moving" id="moving" aria-labelledby="h-moving">
     <div class="stage">
@@ -116,10 +70,10 @@ const answers = asked.map((id) => faq.flatMap((c) => c.list).find((q) => q.id ==
       <h2 class="ink" id="h-facts" data-come><span class="hline">No ads.</span> <span class="hline">No account.</span> <span class="hline">No telemetry.</span></h2>
       <dl class="facts" data-come>
         <div><dt>Runs on</dt><dd>Windows 10 or 11, 64-bit, with Direct3D 11. A Mac with macOS 13 or later. Linux from Ubuntu 20.04, Debian 12 or RHEL 8 on, x86-64 or 64-bit ARM.</dd></div>
-        <div><dt>Engine</dt><dd>A fork of rqbit, in Rust. The window is drawn on the GPU, so a list of thousands stays quick.</dd></div>
+        <div><dt>Engine</dt><dd>A fork of rqbit, in Rust. The window is drawn on the GPU, so a list of thousands stays quick. In the tray, with a short list, it takes 4 to 10 MB.</dd></div>
         <div><dt>Updates</dt><dd>Signed. A new version goes in when it is in nobody’s way, and a file whose signature does not match is never run.</dd></div>
         <div><dt>Calls home</dt><dd>It asks GitHub twice a day whether a new version is out. You can switch that off. <a href="/help/#talks">Everything it talks to</a></dd></div>
-        <div><dt>Languages</dt><dd>English, Russian, Portuguese of Brazil, Hungarian, Italian and Chinese.</dd></div>
+        <div><dt>Languages</dt><dd>English, Russian, Portuguese of Brazil, Hungarian, Italian, Polish and Chinese.</dd></div>
         <div><dt>Not yet</dt><dd>A paid signature, so Windows and macOS ask once at the first start. And on Linux, nobody has told us how it runs on KDE or on an ARM machine.</dd></div>
         <div><dt>Licence</dt><dd>GPL-3.0-or-later. <a href={site.repo}>Read it</a>, build it, change it, share what you changed.</dd></div>
       </dl>
@@ -141,24 +95,17 @@ const answers = asked.map((id) => faq.flatMap((c) => c.list).find((q) => q.id ==
   </section>
 </Sheet>
 <script>
-  import { asPicture, looks } from '../scripts/home/looks';
-  import { play } from '../scripts/home/play';
+  import { stage } from '../scripts/inside/stage';
+  import { looks } from '../scripts/home/looks';
   import { wishes } from '../scripts/home/wishes';
   import { buttons, reveal } from '../scripts/home/reveal';
   import { acts, type Scene } from '../scripts/home/acts';
-  import { hero } from '../scripts/home/hero';
   import { arrive } from '../scripts/home/scenes/arrive';
-  import { disk } from '../scripts/home/scenes/disk';
-  import { episodes } from '../scripts/home/scenes/episodes';
-  import { grows } from '../scripts/home/scenes/grows';
-  import { undo } from '../scripts/home/scenes/undo';
-  import { why } from '../scripts/home/scenes/why';
-  import { solid } from '../scripts/home/solid';
   import { yours } from '../scripts/home/yours';
   import { $ } from '../scripts/util';
-  reveal(); buttons(); void hero($('.hero')); asPicture($('.hero'));
-  // each part with its scene; a part that the visitor has taken into their own hands says so and is left alone
-  const both = $('.both'), parts: [string, (e: HTMLElement, taken: () => void) => Scene][] = [['#wishes', wishes], ['#unplug', solid], ['#do-watch', (e, taken) => play($('#play', e), taken)], ['#do-why', why], ['#do-disk', disk], ['#do-episodes', episodes], ['#do-undo', undo], ['#do-grows', grows], ['#yours', yours]];
+  stage($('.ins')); reveal(); buttons();
+  // each part below with its scene; a part that the visitor has taken into their own hands says so and is left alone
+  const both = $('.both'), parts: [string, (e: HTMLElement, taken: () => void) => Scene][] = [['#wishes', wishes], ['#yours', yours]];
   const leave = acts([...parts.map(([id, scene]): [HTMLElement, Scene] => { const e = $(id); return [e, scene(e, () => leave(e))]; }), [both, arrive]]);
   looks($('#moving'), () => leave(both));
 </script>
