@@ -17,6 +17,8 @@ items into the signed update file. -->
   update after this one on.
 - On a Mac the window no longer goes away while an update goes in: the old one stays where it is until the new one stands in its place, as on
   Windows. You will see it from the update after this one on, because the version you update from has to know how.
+- **Ctrl+,** opens Settings in a Russian keyboard layout too, and in any other that has a letter on the comma's key. On Windows nothing
+  happened there until now.
 - BoltTorrent speaks French: the window, the notifications, the Web UI and the installer. If a phrase sounds wrong to you, tell us in an
   [issue](https://github.com/Piwqust/BoltTorrent/issues/new?template=translation.yml).
 

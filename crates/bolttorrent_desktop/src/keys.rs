@@ -16,6 +16,37 @@ pub fn bind<A: Action>(stroke: &'static str, action: A, context: Option<&'static
     KeyBinding::new(stroke, action, context)
 }
 
+/// A shortcut with a sign, also in the layouts that have a letter on its key. Windows names a key by what the layout
+/// has on it: the comma's is "б" in Russian, and Ctrl+, reached nobody there. So the shortcut is bound once more by
+/// the name its key has now, and again when the layout changes. Names of other layouts may stay: no key has them then.
+/// GPUI sees to this itself on a Mac and on Linux.
+#[cfg(windows)]
+pub fn bind_sign<A: Action>(
+    stroke: &'static str,
+    action: A,
+    context: &'static str,
+    cx: &mut gpui_kit::App,
+) {
+    use gpui_kit::KeyBindingContextPredicate;
+    let plain = KeyBinding::new(stroke, gpui_kit::NoAction, None);
+    let mut known = vec![plain.keystrokes()[0].inner().key.clone()];
+    let mut follow = move |cx: &mut gpui_kit::App| {
+        let context = KeyBindingContextPredicate::parse(context).ok().map(std::rc::Rc::new);
+        match KeyBinding::load(stroke, action.boxed_clone(), context, true, None, cx) {
+            Ok(b) => {
+                let name = &b.keystrokes()[0].inner().key;
+                if !known.contains(name) {
+                    known.push(name.clone());
+                    cx.bind_keys([b]);
+                }
+            }
+            Err(e) => tracing::warn!("No key for {stroke} in this keyboard layout: {e}"),
+        }
+    };
+    follow(cx);
+    cx.on_keyboard_layout_change(follow).detach();
+}
+
 /// The keystroke pressed here for one in the code's words.
 pub fn of(stroke: &str) -> String {
     if cfg!(target_os = "macos") {
@@ -43,9 +74,13 @@ pub fn chord(keys: &str) -> String {
     }
 }
 
-/// The keys of a binding as this program writes them everywhere: "Del", "Alt+↑", "Ctrl+P".
+/// The keys of a binding as this program writes them everywhere: "Del", "Alt+↑", "Ctrl+P". None for a key by the name
+/// another layout has for it (`bind_sign`): its shortcut is written by the sign.
 pub fn written(b: &KeyBinding) -> Option<String> {
     let k = b.keystrokes().first()?.inner();
+    if !k.key.is_ascii() {
+        return None;
+    }
     if cfg!(target_os = "macos") {
         return Some(gpui_kit::component::kbd::Kbd::format(k));
     }
@@ -227,6 +262,8 @@ mod tests {
             let b = bind(stroke, gpui_kit::NoAction, None);
             assert_eq!(written(&b).as_deref(), Some(want), "{stroke}");
         }
+        // The comma's key in a Russian layout.
+        assert_eq!(written(&bind("ctrl-б", gpui_kit::NoAction, None)), None);
     }
 
     /// Every binding is one GPUI understands here.

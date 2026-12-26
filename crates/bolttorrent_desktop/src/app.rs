@@ -163,6 +163,8 @@ pub fn bind_keys(cx: &mut App) {
         keys::bind("ctrl-z", BringBack, w),
         keys::bind("ctrl-shift-l", ToggleAdapter, w),
     ]);
+    #[cfg(windows)]
+    keys::bind_sign("ctrl-,", OpenSettings, WINDOW, cx);
     cx.on_action(|_: &ToggleMini, cx| cx.defer(mini::toggle));
     crate::views::list::bind_keys(cx);
     crate::views::classic::bind_keys(cx);
