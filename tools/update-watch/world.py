@@ -1,10 +1,14 @@
-"""A small world for a BoltTorrent under test, all on 127.0.0.1: an HTTP tracker that writes down each
+"""A small world for a BoltTorrent under test, on Windows and on a Mac, all on 127.0.0.1: an HTTP tracker that writes down each
 announce, a SOCKS5 proxy through which Intake reaches it (with a proxy it opens no port: no firewall
 question), and a peer that takes pieces for ever, so that the torrents really send."""
 import asyncio
+import functools
 import hashlib
+import http.server
+import json
 import os
 import random
+import shutil
 import struct
 import threading
 import time
@@ -166,3 +170,47 @@ class World:
             if ih:
                 self.on("peer-gone", hash=ih)
             w.close()
+
+
+class Quiet(http.server.SimpleHTTPRequestHandler):
+    def log_message(self, *_):
+        pass
+
+
+def site(folder):
+    """GitHub, as far as an update asks it: the address of `folder`."""
+    s = http.server.ThreadingHTTPServer(("127.0.0.1", 0), functools.partial(Quiet, directory=folder))
+    threading.Thread(target=s.serve_forever, daemon=True).start()
+    return f"http://127.0.0.1:{s.server_address[1]}"
+
+
+def home(out, on, torrents, window):
+    """What a BoltTorrent finds in `out`, which is made anew: a list of `torrents` (name, bytes) that are whole, somebody who takes
+    them, its window (`window`: more for window.json) and its config: (the data folder, the config file, the list)."""
+    if os.path.isdir(out) and os.listdir(out) and not os.path.isfile(os.path.join(out, "config.toml")):
+        raise SystemExit(f"{out} is not a folder of this script")
+    shutil.rmtree(out, ignore_errors=True)
+    data, files, config = os.path.join(out, "data"), os.path.join(out, "files"), os.path.join(out, "config.toml")
+    for folder in (files, os.path.join(data, "torrents")):
+        os.makedirs(folder)
+    w, seeds, now = World(on), [], int(time.time())
+    for i, (name, size) in enumerate(torrents):
+        ih, raw, pieces, plen = make_torrent(files, name, size, f"http://127.0.0.1:{w.ports['tracker']}/announce")
+        w.sizes[ih] = size, pieces, plen
+        torrent = os.path.join(data, "torrents", ih + ".torrent")
+        with open(torrent, "wb") as f:
+            f.write(raw)
+        seeds.append(dict(info_hash=ih, name=name, total_bytes=size, folder=files, torrent_file=torrent, added_unix=now - 90000 * (i + 1),
+                          uploaded_total=size * (i + 2), paused=False, kind="intake", finished_unix=now - 80000 * (i + 1),
+                          downloaded_total=size, queue_pos=i))
+    # Through a proxy it opens no port, so no firewall asks anybody.
+    settings = {"intake_proxy": f"socks5h://127.0.0.1:{w.ports['socks']}", "intake_dht": False, "intake_utp": False, "intake_lsd": False,
+                "intake_upnp": False}
+    look = {"lang": "en", "theme": "dark", "look": "tablo", "api_enabled": False, "tray": True, "last_tab": "intake",
+            "last_torrent": seeds[min(2, len(seeds) - 1)]["info_hash"], "layout": {"tabs": {"one_list": True}}, **window}
+    for name, what in (("seeds.json", {"seeds": seeds, "settings": settings}), ("window.json", look)):
+        with open(os.path.join(data, name), "w", encoding="utf8") as f:
+            json.dump(what, f)
+    with open(config, "w", encoding="utf8") as f:
+        f.write(f"interface = \"bolttorrent-update-test\"\ndata_dir = {json.dumps(data, ensure_ascii=False)}\n")
+    return data, config, seeds

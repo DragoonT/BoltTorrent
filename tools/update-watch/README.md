@@ -34,3 +34,6 @@ of its own, with its own list, beside the installed one, which is not touched. C
 ```
 py -3.12 tools\update-watch\show.py --work <that folder> --lang ru
 ```
+
+On a Mac too: after `tools\mac-update-test.ps1 -Folder Developer/BoltTorrent` run it there, in `~/Developer/BoltTorrent`, with
+`--work target/update-test`. The app is the test's own, «BoltTorrent Update Test», and has no icon in the Dock.
