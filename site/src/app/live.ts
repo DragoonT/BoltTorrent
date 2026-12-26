@@ -68,7 +68,7 @@ export function start(box: HTMLElement, { onPick, alive = false, say = () => und
       if (laid !== open) { const a = old.querySelector<HTMLElement>(page)!, b = next.querySelector<HTMLElement>(page)!; b.replaceWith(a.cloneNode(true)); morph(old, next); lay(a, b, { ms: 200 }); laid = open; } else morph(old, next);
       old.append(...gone);
     };
-    morphList(rows, lines, '.c-head');
+    morphList(rows, lines, '.c-head, .a-th');
     if (classic) panel('.c-pane', classicPane(now, tab as Tab, true), ':scope > :nth-child(2)');
     else {
       panel('.a-details', side(now, tab), ':scope > .body');

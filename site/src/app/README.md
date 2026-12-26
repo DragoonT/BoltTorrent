@@ -9,7 +9,7 @@ function that lets a second pass: `alive.ts` counts what comes in and works out 
 Its buttons open the other windows (`doors.ts`): each is a view from the list below, fetched when somebody points at the button. In them answers what can be done without the program: ticks, Download, the commands (`views/palette.live.ts`), themes and colours (`views/settings.live.ts`).
 
 * `index.ts` lists the views. `kit.ts` holds the parts they share, `demo.ts` the eight torrents of the program's demo, `tablo.ts` and `classic.ts`
-  the two looks. Every other view is a file in `views/`: a function that returns markup, and a `.css` beside it, imported in `all.css`.
+  the two looks, `rows.ts` Tablo's list (a table with headings since 2.9, its columns by the program's own plan), `inside.ts` the window of the first page. Every other view is a file in `views/`: a function that returns markup, and a `.css` beside it, imported in `all.css`.
 * A view is laid out at the program's own pixels, 1345.6 by 843.2, and `app.css` scales the whole window to the width it gets. So write `px`, never `rem`
   or `%` of the page, and never a media query. One picture pixel of a 1682 px screenshot is 0.8 px here.
 * Sizes come from `crates/bolttorrent_desktop/src` (theme.rs, views/). The text stands at 110 %, so `theme::fs(n)` becomes:

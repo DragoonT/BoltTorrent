@@ -30,7 +30,7 @@ html:not(.js) .yours-undo { display: none; }
 .yours-show .win { position: absolute; left: 0; top: 0; width: calc(1345.6 / var(--crop) * 100%); border-radius: 0; }
 .yours-show .app { width: 1020px; height: 1100px; }
 .yours-show :is([data-tile="queue"], [data-tile="today"]) { display: none; }
-.yours-show .a-row .strip { width: 64px; } .yours-show .a-net { visibility: hidden; }
+.yours-show .a-net { visibility: hidden; }
 /* The line over the list: the search gives its room first, then the last filter goes behind "More" */
 .yours-show .a-search { flex: 0 1 148px; min-width: 104px; } .yours-show .a-search > span { overflow: hidden; text-overflow: ellipsis; }
 .yours-less { display: none; } .yours-tight .yours-less { display: block; } .yours-tight .yours-more { display: none; }

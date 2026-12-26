@@ -1,6 +1,7 @@
 // The Tablo look with a torrent's details beside the list (title_bar.rs, hero/, list/header.rs, list/row.rs, details/panel/).
-import { columns, cx, dot, each, help, ic, meter, pieceMap, pieces, statusBar, tag, titleBar, when } from './kit';
-import { halfHour, speed, stateIcon, torrents, upHour, week, type Torrent } from './demo';
+import { columns, cx, dot, each, help, ic, meter, pieceMap, pieces, statusBar, titleBar, when } from './kit';
+import { halfHour, speed, torrents, upHour, week, type Torrent } from './demo';
+import { row, table } from './rows';
 
 export const readout = (n: string, unit: string, big = false) => `<span ${cx('a-readout', big && 'big')}><b>${n}</b><span ${cx(/^[%×]$/.test(unit) && 'a-sign')}>${unit}</span></span>`;
 const tile = (name: string, head: string, sub: string, body: string) => `<div class="a-tile" data-tile="${name}"><span class="t">${head}</span><span class="s">${sub}</span>${body}</div>`;
@@ -15,11 +16,7 @@ ${tile('upload', 'Upload', `${s.seeding} seeding`, readout(s.up, s.upUnit) + `<s
 ${tile('queue', 'Queue', `<span>${s.active} downloading</span>${when(s.waiting, `<span class="a-more"> · ${s.waiting} waiting</span>`)}`, `${s.active ? readout(...s.left) : `<span class="a-word">${s.waiting ? 'Waiting' : 'All done'}</span>`}<span class="a-space"></span>${meter(s.part)}<span class="then">Then: nothing${ic('chevron-down', 12)}</span>`)}
 ${tile('today', 'Today', 'received since midnight', readout(s.today ?? '18.7', 'GB') + `<span class="days">${each(week, ([d, v], i) => `<span ${cx(i === 6 && 'now')}><i><b style="height:${v ? Math.max(4, v * 100) : 0}%"></b></i>${d}</span>`)}</span>`)}</div>`;
 
-export const row = (t: Torrent, on = false, live = false) => {
-  const [icon, solid] = stateIcon[t.state], fast = t.state === 'down' ? t.down : t.up, whole = t.part === 1;
-  return `<${live ? 'button type="button"' : 'div'} ${cx('a-row', on && 'on', `is-${t.state}`)} data-id="${t.id}"${when(live, ` aria-pressed="${on}"`)}><span class="a-st">${ic(icon, 16, solid)}</span><span class="n"><span class="nm"><b>${t.name}</b>${when(whole && t.ratio >= 1, ic('shoot', 16, true))}${when(t.cat, tag(t.cat ?? ''))}</span><span class="l">${t.line}</span></span>
-<span class="strip">${meter(whole ? t.given : t.part, 6, whole)}</span><span class="p">${whole ? `${t.ratio.toFixed(t.ratio < .1 ? 2 : 1)}×` : `${Math.floor(t.part * 100)}%`}</span><span ${cx('v', !fast && 'off')}>${fast ? `${t.state === 'down' ? '↓' : '↑'} ${speed(fast)}` : t.state === 'queued' ? t.place : t.state === 'paused' ? 'paused' : '—'}</span></${live ? 'button' : 'div'}>`;
-};
+export { row } from './rows';
 
 export const filters: [string, string, (t: Torrent) => boolean][] = [['all', 'All', () => true], ['active', 'Active', (t) => t.state === 'down'], ['stopped', 'Stopped', (t) => t.state === 'paused' || t.state === 'done'], ['completed', 'Completed', (t) => t.part === 1]];
 /** The one line over the list: what is shown on the left, its order, the search and the ways to new torrents on the right. `wide` has room for every word. */
@@ -33,7 +30,7 @@ ${quiet('list-filter', '')}<span class="a-search">${ic('search')}${live ? '<inpu
 const word: Record<Torrent['state'], string> = { down: 'Downloading', queued: 'Queued', paused: 'Paused', up: 'Seeding', done: 'Limit reached' };
 /** The tabs of the details. A torrent of many files has them on a tab of their own; without it the rare ones stand under More. In Russian the words are longer, and more of them go there (the end of app.css).
  *  In a window that answers those that have a page can be pressed (views/side.ts). */
-export const detailTabs = (on: string, files = 0, live = false) => `<div ${cx('tabs', files > 0 && 'full')}>${each(files ? ['General', 'Files', 'Log', 'Peers', 'Trackers', 'Options', 'More'] : ['General', 'Log', 'Peers', 'Trackers', 'Options', 'More'], (n) => { const b = live && n !== 'Options' && n !== 'More'; return `<${b ? `button type="button" aria-pressed="${n === on}"` : 'span'} ${cx(n === on && 'on')} data-t="${n.toLowerCase()}">${n}${n === 'Files' ? `<small>${files}</small>` : n === 'More' ? ic('chevron-down', 12) : ''}</${b ? 'button' : 'span'}>`; })}</div>`;
+export const detailTabs = (on: string, files = 0, live = false) => `<div ${cx('tabs', files > 0 && 'full')}>${each(files ? ['General', 'Files', 'Log', 'Peers', 'Trackers', 'Options', 'More'] : ['General', 'Log', 'Peers', 'Trackers', 'HTTP sources', 'Options', 'More'], (n) => { const b = live && !['Options', 'More', 'HTTP sources'].includes(n); return `<${b ? `button type="button" aria-pressed="${n === on}"` : 'span'} ${cx(n === on && 'on')} data-t="${n.toLowerCase().split(' ')[0]}">${n}${n === 'Files' ? `<small>${files}</small>` : n === 'More' ? ic('chevron-down', 12) : ''}</${b ? 'button' : 'span'}>`; })}</div>`;
 const tabsOf = (t: Torrent, on: string, live = false) => detailTabs(on, t.files > 1 ? t.files : 0, live);
 export const detailHead = (t: Torrent, tab = 'General', live = false) => {
   const whole = t.part === 1, runs = t.state === 'down' || t.state === 'up', side = (v: string, s: string) => `<span ${cx(s.startsWith('peer') && `n-${+v % 10 === 1 && v !== '11' ? 'one' : /(^|[^1])[2-4]$/.test(v) ? 'few' : 'many'}`)}><b>${v}</b>${s}</span>`;
@@ -85,5 +82,5 @@ export const details = (t: Torrent, live = false) => `<div class="a-details" dat
 
 /** The frame of every view that keeps Tablo's list on the left: `list` and `side` are what stands in the two columns */
 export const frame = (list: string, side: string, bar = titleBar(), status = statusBar()) => `${bar}<div class="a-body"><div class="a-main">${list}</div>${side}</div>${status}`;
-export const list = (on = 'arch', live = false) => `${hero()}${listHead(live)}<div class="a-list">${each(torrents, (t) => row(t, t.id === on, live))}</div>`;
+export const list = (on = 'arch', live = false) => `${hero()}${listHead(live)}${table(each(torrents, (t) => row(t, t.id === on, live)))}`;
 export const tablo = (live = false) => frame(list('arch', live), details(torrents[0], live));

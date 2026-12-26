@@ -16,8 +16,8 @@ export const looks: { id: LookId; t: string; alt: { light: string; dark: string 
     { t: 'The queue', d: 'When everything will be done, and what the computer does then. It can go to sleep or shut down, with a minute for you to say no.', part: '[data-tile=queue]', from: 'top', to: [835, 84] },
     { t: 'Details of one torrent', d: 'What it does now, its log, peers, trackers, sources and options. The arrow at the top takes the panel out into a window of its own.', part: '.a-details', from: 'top', to: [1447, 84] },
     { t: 'The map of pieces', d: 'Black is what you have, in the order of the file. The words below it say how many copies of each piece your peers have.', part: '.a-map', from: 'right', to: [1651, 850] },
-    { t: 'A download', d: 'Size, time left and peers in one line, then how far it is and how fast. Right-click it for everything else.', part: '[data-id=arch]', from: 'left', to: [28, 364] },
-    { t: 'A seed', d: 'It is downloaded, so its bar shows how much it has given back, on the way to the limit or the next milestone.', part: '[data-id=godot] > .strip, [data-id=godot] > .p', from: 'bottom', to: [945, 691] },
+    { t: 'A download', d: 'Size, time left and peers in one line, then how far it is and how fast. Right-click it for everything else.', part: '[data-id=arch]', from: 'left', to: [28, 412] },
+    { t: 'A seed', d: 'It is downloaded, so its bar shows how much it has given back, on the way to the limit or the next milestone.', part: '[data-id=godot] .w', from: 'bottom', to: [560, 772] },
     { t: 'The bottom line', d: 'Peers, what this session has moved so far, how much room is left on the disk, and the log.', part: '.a-status', from: 'bottom', to: [232, 1037], ru: [240, 1037] },
   ] },
   { id: 'classic', t: 'Classic', alt: {
