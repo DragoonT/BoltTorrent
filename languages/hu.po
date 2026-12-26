@@ -23616,6 +23616,7 @@ msgstr "Alapértékre"
 
 #. Russian: Что нового в {version}
 #: crates/bolttorrent_desktop/src/views/settings/updates.rs
+#: crates/bolttorrent_desktop/src/views/update/say.rs
 #, python-brace-format
 msgid "What's new in {version}"
 msgstr "Újdonságok: {version}"
@@ -27105,11 +27106,23 @@ msgstr "Megjelent a BoltTorrent {v}. Kattints az újdonságokhoz"
 msgid "Downloading BoltTorrent {v}: {part}. Click to see what's new"
 msgstr "BoltTorrent {v} letöltése: {part}. Kattints az újdonságokhoz"
 
-#. Russian: BoltTorrent {v} скачан. Щёлкните, чтобы посмотреть, что нового, и обновить
+#. Russian: Щёлкните, чтобы обновить до {v}. Окно останется на месте, раздачи и загрузки прервутся на секунду-другую. Правый щелчок покажет, что нового
 #: crates/bolttorrent_desktop/src/views/update/say.rs
 #, python-brace-format
-msgid "BoltTorrent {v} is downloaded. Click to see what's new and update"
-msgstr "A BoltTorrent {v} letöltve. Kattints az újdonságokhoz és a frissítéshez"
+msgid "Click to update to {v}. This window stays, torrents pause for a second or two. Right-click to see what's new first"
+msgstr "Kattints a frissítéshez: {v}. Ez az ablak marad, a torrentek egy-két másodpercre szünetelnek. Jobb kattintással előbb megnézheted az újdonságokat"
+
+#. Russian: Щёлкните, чтобы обновить до {v}. BoltTorrent закроется на несколько секунд и откроется снова. Правый щелчок покажет, что нового
+#: crates/bolttorrent_desktop/src/views/update/say.rs
+#, python-brace-format
+msgid "Click to update to {v}. BoltTorrent closes for a few seconds and opens again. Right-click to see what's new first"
+msgstr "Kattints a frissítéshez: {v}. A BoltTorrent néhány másodpercre bezárul, majd újra megnyílik. Jobb kattintással előbb megnézheted az újdonságokat"
+
+#. Russian: BoltTorrent обновлён до {v}. Щёлкните, чтобы посмотреть, что нового
+#: crates/bolttorrent_desktop/src/views/update/say.rs
+#, python-brace-format
+msgid "BoltTorrent is updated to {v}. Click to see what's new"
+msgstr "A BoltTorrent frissült: {v}. Kattints az újdonságokért"
 
 #. Russian: BoltTorrent запущен с образа диска. Щёлкните, чтобы установить его
 #: crates/bolttorrent_desktop/src/views/update/say.rs
@@ -28383,12 +28396,6 @@ msgstr "Nem sikerült visszahozni: „{name}” ({why})."
 #, python-brace-format
 msgid "{back} of {of} are back. “{name}”: {why}."
 msgstr "{back} / {of} visszakerült. „{name}”: {why}."
-
-#. Russian: BoltTorrent обновлён до {current}
-#: crates/bolttorrent_desktop/src/model_update.rs
-#, python-brace-format
-msgid "BoltTorrent is updated to {current}"
-msgstr "A BoltTorrent frissült erre: {current}"
 
 #. Russian: Что делать
 #: crates/bolttorrent_desktop/src/model_update.rs
@@ -34246,6 +34253,11 @@ msgstr "A DHT talált: {peers}, ebből új: {fresh}"
 msgid "Finds peers without trackers"
 msgstr "Peereket talál tracker nélkül"
 
+#. Russian: DHT:
+#: crates/bolttorrent_services/src/webui/assets/words.json
+msgid "DHT:"
+msgstr "DHT:"
+
 #. Russian: Уже ищут много раздач сразу. Попробуйте через минуту
 #: crates/bolttorrent_services/src/webui/assets/words.json
 msgid "Many torrents are being searched for already. Try again in a minute"
@@ -34346,6 +34358,11 @@ msgstr "Inter, a BoltTorrent sajátja"
 #: crates/bolttorrent_services/src/webui/assets/words.json
 msgid "Forgot the password? Set a new one on the computer with BoltTorrent: Settings → Remote access"
 msgstr "Elfelejtetted a jelszót? Adj meg újat a BoltTorrent gépén: Beállítások → Távoli elérés"
+
+#. Russian: Свободно:
+#: crates/bolttorrent_services/src/webui/assets/words.json
+msgid "Free space:"
+msgstr "Szabad hely:"
 
 #. Russian: От {min} до {max}
 #: crates/bolttorrent_services/src/webui/assets/words.json
@@ -34878,6 +34895,12 @@ msgstr "A torrentek várnak, és maguktól folytatódnak. Semmi sem kerüli meg 
 #: crates/bolttorrent_services/src/webui/assets/words.json
 msgid "Wrong user name or password"
 msgstr "Hibás felhasználónév vagy jelszó"
+
+#~ msgid "BoltTorrent {v} is downloaded. Click to see what's new and update"
+#~ msgstr "A BoltTorrent {v} letöltve. Kattints az újdonságokhoz és a frissítéshez"
+
+#~ msgid "BoltTorrent is updated to {current}"
+#~ msgstr "A BoltTorrent frissült erre: {current}"
 
 #~ msgid "{left} to its limit"
 #~ msgstr "{left} a korlátig"

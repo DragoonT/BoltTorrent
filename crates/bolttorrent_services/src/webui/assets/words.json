@@ -343,6 +343,8 @@
     "skipShort": ["not downloaded", "не качать"],
     "portN": ["port {n}", "порт {n}"],
     "torrentsAre": ["Torrents:", "Раздач:"],
+    "freeIs": ["Free space:", "Свободно:"],
+    "dhtIs": ["DHT:", "DHT:"],
     "sessionIs": ["This session", "За сессию"],
     "nShown": ["{n} shown", "показано {n}"],
     "setPassword": ["Set a password", "Задать пароль"],

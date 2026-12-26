@@ -9,6 +9,7 @@ has to change for a new language.
 | --- | --- | --- |
 | English | in the code | 100 % |
 | Русский | in the code | 100 % |
+| Français | [fr.po](fr.po) | 100 % |
 | Magyar | [hu.po](hu.po) | 100 % |
 | Italiano | [it.po](it.po) | 100 % |
 | Polski | [pl.po](pl.po) | 100 % |

@@ -23616,6 +23616,7 @@ msgstr "Restaurar padrão"
 
 #. Russian: Что нового в {version}
 #: crates/bolttorrent_desktop/src/views/settings/updates.rs
+#: crates/bolttorrent_desktop/src/views/update/say.rs
 #, python-brace-format
 msgid "What's new in {version}"
 msgstr "Novidades na {version}"
@@ -27105,11 +27106,23 @@ msgstr "Saiu o BoltTorrent {v}. Clique para ver as novidades"
 msgid "Downloading BoltTorrent {v}: {part}. Click to see what's new"
 msgstr "Baixando o BoltTorrent {v}: {part}. Clique para ver as novidades"
 
-#. Russian: BoltTorrent {v} скачан. Щёлкните, чтобы посмотреть, что нового, и обновить
+#. Russian: Щёлкните, чтобы обновить до {v}. Окно останется на месте, раздачи и загрузки прервутся на секунду-другую. Правый щелчок покажет, что нового
 #: crates/bolttorrent_desktop/src/views/update/say.rs
 #, python-brace-format
-msgid "BoltTorrent {v} is downloaded. Click to see what's new and update"
-msgstr "O BoltTorrent {v} foi baixado. Clique para ver as novidades e atualizar"
+msgid "Click to update to {v}. This window stays, torrents pause for a second or two. Right-click to see what's new first"
+msgstr "Clique para atualizar para a {v}. Esta janela fica, os torrents pausam por um ou dois segundos. Clique com o botão direito para ver antes as novidades"
+
+#. Russian: Щёлкните, чтобы обновить до {v}. BoltTorrent закроется на несколько секунд и откроется снова. Правый щелчок покажет, что нового
+#: crates/bolttorrent_desktop/src/views/update/say.rs
+#, python-brace-format
+msgid "Click to update to {v}. BoltTorrent closes for a few seconds and opens again. Right-click to see what's new first"
+msgstr "Clique para atualizar para a {v}. O BoltTorrent fecha por alguns segundos e abre de novo. Clique com o botão direito para ver antes as novidades"
+
+#. Russian: BoltTorrent обновлён до {v}. Щёлкните, чтобы посмотреть, что нового
+#: crates/bolttorrent_desktop/src/views/update/say.rs
+#, python-brace-format
+msgid "BoltTorrent is updated to {v}. Click to see what's new"
+msgstr "O BoltTorrent foi atualizado para a {v}. Clique para ver as novidades"
 
 #. Russian: BoltTorrent запущен с образа диска. Щёлкните, чтобы установить его
 #: crates/bolttorrent_desktop/src/views/update/say.rs
@@ -28383,12 +28396,6 @@ msgstr "Não foi possível restaurar “{name}”: {why}."
 #, python-brace-format
 msgid "{back} of {of} are back. “{name}”: {why}."
 msgstr "Restaurados: {back} de {of}. “{name}”: {why}."
-
-#. Russian: BoltTorrent обновлён до {current}
-#: crates/bolttorrent_desktop/src/model_update.rs
-#, python-brace-format
-msgid "BoltTorrent is updated to {current}"
-msgstr "O BoltTorrent foi atualizado para {current}"
 
 #. Russian: Что делать
 #: crates/bolttorrent_desktop/src/model_update.rs
@@ -34246,6 +34253,11 @@ msgstr "O DHT encontrou {peers}, novos: {fresh}"
 msgid "Finds peers without trackers"
 msgstr "Encontra peers sem trackers"
 
+#. Russian: DHT:
+#: crates/bolttorrent_services/src/webui/assets/words.json
+msgid "DHT:"
+msgstr "DHT:"
+
 #. Russian: Уже ищут много раздач сразу. Попробуйте через минуту
 #: crates/bolttorrent_services/src/webui/assets/words.json
 msgid "Many torrents are being searched for already. Try again in a minute"
@@ -34346,6 +34358,11 @@ msgstr "Inter, a do BoltTorrent"
 #: crates/bolttorrent_services/src/webui/assets/words.json
 msgid "Forgot the password? Set a new one on the computer with BoltTorrent: Settings → Remote access"
 msgstr "Esqueceu a senha? Defina uma nova no computador com o BoltTorrent: Configurações → Acesso remoto"
+
+#. Russian: Свободно:
+#: crates/bolttorrent_services/src/webui/assets/words.json
+msgid "Free space:"
+msgstr "Espaço livre:"
 
 #. Russian: От {min} до {max}
 #: crates/bolttorrent_services/src/webui/assets/words.json
@@ -34878,6 +34895,12 @@ msgstr "Os torrents esperam e continuam sozinhos. Nada passa por fora da VPN"
 #: crates/bolttorrent_services/src/webui/assets/words.json
 msgid "Wrong user name or password"
 msgstr "Nome de usuário ou senha incorretos"
+
+#~ msgid "BoltTorrent {v} is downloaded. Click to see what's new and update"
+#~ msgstr "O BoltTorrent {v} foi baixado. Clique para ver as novidades e atualizar"
+
+#~ msgid "BoltTorrent is updated to {current}"
+#~ msgstr "O BoltTorrent foi atualizado para {current}"
 
 #~ msgid "{left} to its limit"
 #~ msgstr "{left} até o limite"

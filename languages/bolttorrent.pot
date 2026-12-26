@@ -23616,6 +23616,7 @@ msgstr ""
 
 #. Russian: Что нового в {version}
 #: crates/bolttorrent_desktop/src/views/settings/updates.rs
+#: crates/bolttorrent_desktop/src/views/update/say.rs
 #, python-brace-format
 msgid "What's new in {version}"
 msgstr ""
@@ -27105,10 +27106,22 @@ msgstr ""
 msgid "Downloading BoltTorrent {v}: {part}. Click to see what's new"
 msgstr ""
 
-#. Russian: BoltTorrent {v} скачан. Щёлкните, чтобы посмотреть, что нового, и обновить
+#. Russian: Щёлкните, чтобы обновить до {v}. Окно останется на месте, раздачи и загрузки прервутся на секунду-другую. Правый щелчок покажет, что нового
 #: crates/bolttorrent_desktop/src/views/update/say.rs
 #, python-brace-format
-msgid "BoltTorrent {v} is downloaded. Click to see what's new and update"
+msgid "Click to update to {v}. This window stays, torrents pause for a second or two. Right-click to see what's new first"
+msgstr ""
+
+#. Russian: Щёлкните, чтобы обновить до {v}. BoltTorrent закроется на несколько секунд и откроется снова. Правый щелчок покажет, что нового
+#: crates/bolttorrent_desktop/src/views/update/say.rs
+#, python-brace-format
+msgid "Click to update to {v}. BoltTorrent closes for a few seconds and opens again. Right-click to see what's new first"
+msgstr ""
+
+#. Russian: BoltTorrent обновлён до {v}. Щёлкните, чтобы посмотреть, что нового
+#: crates/bolttorrent_desktop/src/views/update/say.rs
+#, python-brace-format
+msgid "BoltTorrent is updated to {v}. Click to see what's new"
 msgstr ""
 
 #. Russian: BoltTorrent запущен с образа диска. Щёлкните, чтобы установить его
@@ -28382,12 +28395,6 @@ msgstr ""
 #: crates/bolttorrent_desktop/src/model_undo.rs
 #, python-brace-format
 msgid "{back} of {of} are back. “{name}”: {why}."
-msgstr ""
-
-#. Russian: BoltTorrent обновлён до {current}
-#: crates/bolttorrent_desktop/src/model_update.rs
-#, python-brace-format
-msgid "BoltTorrent is updated to {current}"
 msgstr ""
 
 #. Russian: Что делать
@@ -34246,6 +34253,11 @@ msgstr ""
 msgid "Finds peers without trackers"
 msgstr ""
 
+#. Russian: DHT:
+#: crates/bolttorrent_services/src/webui/assets/words.json
+msgid "DHT:"
+msgstr ""
+
 #. Russian: Уже ищут много раздач сразу. Попробуйте через минуту
 #: crates/bolttorrent_services/src/webui/assets/words.json
 msgid "Many torrents are being searched for already. Try again in a minute"
@@ -34345,6 +34357,11 @@ msgstr ""
 #. Russian: Забыли пароль? Задайте новый на компьютере с BoltTorrent: Настройки → Удалённый доступ
 #: crates/bolttorrent_services/src/webui/assets/words.json
 msgid "Forgot the password? Set a new one on the computer with BoltTorrent: Settings → Remote access"
+msgstr ""
+
+#. Russian: Свободно:
+#: crates/bolttorrent_services/src/webui/assets/words.json
+msgid "Free space:"
 msgstr ""
 
 #. Russian: От {min} до {max}

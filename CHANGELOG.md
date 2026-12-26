@@ -15,6 +15,8 @@ items into the signed update file. -->
   through the whole window, and behind it is the new version. To see first what is new, right-click the button. Afterwards **What's new in …**
   stands in its place until you have looked. The gathering light is drawn by the version you update from, so you will see all of it from the
   update after this one on.
+- BoltTorrent speaks French: the window, the notifications, the Web UI and the installer. If a phrase sounds wrong to you, tell us in an
+  [issue](https://github.com/Piwqust/BoltTorrent/issues/new?template=translation.yml).
 
 ## 2.9.0 — 2026-12-26
 

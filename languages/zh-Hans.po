@@ -23556,6 +23556,7 @@ msgstr "恢复默认"
 
 #. Russian: Что нового в {version}
 #: crates/bolttorrent_desktop/src/views/settings/updates.rs
+#: crates/bolttorrent_desktop/src/views/update/say.rs
 #, python-brace-format
 msgid "What's new in {version}"
 msgstr "{version} 更新内容"
@@ -27043,11 +27044,23 @@ msgstr "BoltTorrent {v} 已发布。点击查看新内容"
 msgid "Downloading BoltTorrent {v}: {part}. Click to see what's new"
 msgstr "正在下载 BoltTorrent {v}：{part}。点击查看新内容"
 
-#. Russian: BoltTorrent {v} скачан. Щёлкните, чтобы посмотреть, что нового, и обновить
+#. Russian: Щёлкните, чтобы обновить до {v}. Окно останется на месте, раздачи и загрузки прервутся на секунду-другую. Правый щелчок покажет, что нового
 #: crates/bolttorrent_desktop/src/views/update/say.rs
 #, python-brace-format
-msgid "BoltTorrent {v} is downloaded. Click to see what's new and update"
-msgstr "BoltTorrent {v} 已下载。点击查看新内容并更新"
+msgid "Click to update to {v}. This window stays, torrents pause for a second or two. Right-click to see what's new first"
+msgstr "点击更新到 {v}。此窗口会保留，种子暂停一两秒。右键点击可先查看新内容"
+
+#. Russian: Щёлкните, чтобы обновить до {v}. BoltTorrent закроется на несколько секунд и откроется снова. Правый щелчок покажет, что нового
+#: crates/bolttorrent_desktop/src/views/update/say.rs
+#, python-brace-format
+msgid "Click to update to {v}. BoltTorrent closes for a few seconds and opens again. Right-click to see what's new first"
+msgstr "点击更新到 {v}。BoltTorrent 会关闭几秒钟，然后重新打开。右键点击可先查看新内容"
+
+#. Russian: BoltTorrent обновлён до {v}. Щёлкните, чтобы посмотреть, что нового
+#: crates/bolttorrent_desktop/src/views/update/say.rs
+#, python-brace-format
+msgid "BoltTorrent is updated to {v}. Click to see what's new"
+msgstr "BoltTorrent 已更新到 {v}。点击查看新内容"
 
 #. Russian: BoltTorrent запущен с образа диска. Щёлкните, чтобы установить его
 #: crates/bolttorrent_desktop/src/views/update/say.rs
@@ -28318,12 +28331,6 @@ msgstr "无法恢复“{name}”：{why}。"
 #, python-brace-format
 msgid "{back} of {of} are back. “{name}”: {why}."
 msgstr "{of} 个中已恢复 {back} 个。“{name}”：{why}。"
-
-#. Russian: BoltTorrent обновлён до {current}
-#: crates/bolttorrent_desktop/src/model_update.rs
-#, python-brace-format
-msgid "BoltTorrent is updated to {current}"
-msgstr "BoltTorrent 已更新到 {current}"
 
 #. Russian: Что делать
 #: crates/bolttorrent_desktop/src/model_update.rs
@@ -34177,6 +34184,11 @@ msgstr "DHT 找到 {peers}，新增 {fresh} 个"
 msgid "Finds peers without trackers"
 msgstr "不靠 Tracker 查找用户"
 
+#. Russian: DHT:
+#: crates/bolttorrent_services/src/webui/assets/words.json
+msgid "DHT:"
+msgstr "DHT："
+
 #. Russian: Уже ищут много раздач сразу. Попробуйте через минуту
 #: crates/bolttorrent_services/src/webui/assets/words.json
 msgid "Many torrents are being searched for already. Try again in a minute"
@@ -34277,6 +34289,11 @@ msgstr "Inter，BoltTorrent 自带"
 #: crates/bolttorrent_services/src/webui/assets/words.json
 msgid "Forgot the password? Set a new one on the computer with BoltTorrent: Settings → Remote access"
 msgstr "忘了密码？请在运行 BoltTorrent 的电脑上重新设置：设置 → 远程访问"
+
+#. Russian: Свободно:
+#: crates/bolttorrent_services/src/webui/assets/words.json
+msgid "Free space:"
+msgstr "可用空间："
 
 #. Russian: От {min} до {max}
 #: crates/bolttorrent_services/src/webui/assets/words.json
@@ -34809,6 +34826,12 @@ msgstr "种子会等待并自动继续。没有任何流量绕过 VPN"
 #: crates/bolttorrent_services/src/webui/assets/words.json
 msgid "Wrong user name or password"
 msgstr "用户名或密码错误"
+
+#~ msgid "BoltTorrent {v} is downloaded. Click to see what's new and update"
+#~ msgstr "BoltTorrent {v} 已下载。点击查看新内容并更新"
+
+#~ msgid "BoltTorrent is updated to {current}"
+#~ msgstr "BoltTorrent 已更新到 {current}"
 
 #~ msgid "{left} to its limit"
 #~ msgstr "距上限还差 {left}"
