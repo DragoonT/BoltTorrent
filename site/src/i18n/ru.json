@@ -78,11 +78,8 @@
  "Remove Sintel": "Удалить Sintel",
  "Has no undo. You add it again.": "Отмены нет. Добавляете заново.",
  "Pull the plug": "Выдерните вилку",
- "It writes its progress down after every 16 MB. The others go by the clock.": "Он записывает, что уже скачал, после каждых 16 МБ. Остальные пишут по часам.",
- "What has to come again": "Сколько качать заново",
  "up to 6 minutes": "до 6 минут",
  "up to an hour": "до часа",
- "Of the last hour of a download, at most, with the settings each comes with.": "Из последнего часа загрузки, самое большее, с настройками по умолчанию.",
  "You did not break it.": "Не сломался.",
  "It is yours to keep.": "Забирайте себе.",
  "qBittorrent: Opens what has come in so far. A request to play it properly is open since 2012. Transmission: Has no button for it. People ask for one since 2023.": "qBittorrent: Открывает то, что уже скачалось. Нормальный просмотр просят с 2012 года. Transmission: Такой кнопки нет. Её просят с 2023 года.",
@@ -90,7 +87,6 @@
  "qBittorrent: Leaves that to another program. A VPN inside is asked for since 2025. Transmission: Leaves that to another program. A VPN inside was asked for in 2023 and declined.": "qBittorrent: Оставляет это другой программе. Встроенный VPN просят с 2025 года. Transmission: Оставляет это другой программе. Встроенный VPN просили в 2023 году и получили отказ.",
  "qBittorrent: Can do it once you have written the rule. Transmission: Has no feeds.": "qBittorrent: Умеет, если вы написали правило. Transmission: Лент нет.",
  "qBittorrent: Has no undo. You add it again. Transmission: Has no undo. You add it again.": "qBittorrent: Отмены нет, придётся добавить заново. Transmission: Отмены нет, придётся добавить заново.",
- "BoltTorrent: 56 MB. Transmission: 87 MB. qBittorrent: 123 MB.": "BoltTorrent: 56 МБ. Transmission: 87 МБ. qBittorrent: 123 МБ.",
  "Your player": "Ваш плеер",
  "Play": "Воспроизвести",
  "Where the film plays": "Место в фильме",
@@ -3223,5 +3219,12 @@
  "Linux, archive with install.sh, 46.2 MB": "Linux, архив с install.sh, 46,2 МБ",
  "Linux, the archive for ARM, 48.0 MB": "Linux, архив для ARM, 48,0 МБ",
  "The server without a window, 16.3 MB": "Сервер без окна, 16,3 МБ",
- "The server for ARM, 16.7 MB": "Сервер для ARM, 16,7 МБ"
+ "The server for ARM, 16.7 MB": "Сервер для ARM, 16,7 МБ",
+ "What is left of the last hour": "Что осталось от последнего часа",
+ "all but 16 MB": "всё, кроме 16 МБ",
+ "all but 6 minutes": "всё, кроме 6 минут",
+ "nothing": "ничего",
+ "At worst, with the settings each comes with: Transmission writes its progress down every 6 minutes, qBittorrent every hour.": "Это в худшем случае и с настройками по умолчанию: Transmission записывает скачанное раз в 6 минут, qBittorrent раз в час.",
+ "It writes its progress down after every 16 MB, so it goes on from where it was. The others go by the clock.": "Он записывает скачанное после каждых 16 МБ и продолжает с того же места. Остальные пишут по часам.",
+ "BoltTorrent: 56 MB. Transmission: 86 MB. qBittorrent: 123 MB.": "BoltTorrent: 56 МБ. Transmission: 86 МБ. qBittorrent: 123 МБ."
 }

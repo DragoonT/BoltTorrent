@@ -4,7 +4,7 @@
  *  that do not answer; 8 and 100 are the short lists where Transmission takes less than we do, and the page says so */
 export const memory = {
   at: [8, 100, 1000] as const,
-  of: [{ name: 'BoltTorrent', mb: [21, 31, 56] }, { name: 'Transmission', mb: [13, 29, 87] }, { name: 'qBittorrent', mb: [18, 32, 123] }],
+  of: [{ name: 'BoltTorrent', mb: [21, 31, 56] }, { name: 'Transmission', mb: [13, 29, 86] }, { name: 'qBittorrent', mb: [18, 32, 123] }],
   most: 130, versions: { us: '2.9.0', tr: '4.1.4', qb: '5.3.0' },
 };
 
@@ -19,11 +19,13 @@ export const troubles: readonly Trouble[] = [
   { id: 'vpn', nav: 'No VPN', slot: 'side', t: 'Cut the VPN', d: 'Give it the WireGuard file of your VPN and it connects by itself: no driver, no administrator, no second program. When the VPN goes, the torrents wait, and nothing goes around it.', press: 'Cut the connection', qb: 'Leaves that to another program. A VPN inside is asked for since 2025.', tr: 'Leaves that to another program. A VPN inside was asked for in 2023 and declined.' },
   { id: 'week', nav: 'A week alone', slot: 'top', t: 'Leave it alone for a week', d: 'New episodes come by themselves, and so does the next season. One press on the first one was all.', press: 'Skip a week', qb: 'Can do it once you have written the rule.', tr: 'Has no feeds.' },
   { id: 'undo', nav: 'Wrong one', slot: 'side', t: 'Remove the wrong one', d: 'For ten minutes one key brings it back, with its progress and its settings, as long as you kept the files.', press: 'Remove Sintel', qb: 'Has no undo. You add it again.', tr: 'Has no undo. You add it again.' },
-  { id: 'power', nav: 'Power cut', slot: 'side', t: 'Pull the plug', d: 'It writes its progress down after every 16 MB. The others go by the clock.', press: 'Pull the plug', qb: '', tr: '' },
+  { id: 'power', nav: 'Power cut', slot: 'side', t: 'Pull the plug', d: 'It writes its progress down after every 16 MB, so it goes on from where it was. The others go by the clock.', press: 'Pull the plug', qb: '', tr: '' },
 ];
 
 /** What the other two write beside a download that is slow (transferlistmodel.cpp, TorrentDelegate.cc) */
 export const theySay = { qb: 'Downloading', tr: 'Downloading from 9 of 22 connected peers' };
+/** What a power cut leaves of the last hour of a download, at worst, in the order of `lost` (data/home.ts) */
+export const kept = ['all but 16 MB', 'all but 6 minutes', 'nothing'] as const;
 /** What holds a download back, in the program's own words (why.rs): the speed that is left of it, in KB/s for each of the three that download */
 export const reasons = [
   { id: 'quiet', b: 'Turn on Quiet mode', icon: 'gauge', says: 'Quiet mode is on: 1 MB/s for all downloads together.', act: 'Full speed', left: [600, 240, 160] },
