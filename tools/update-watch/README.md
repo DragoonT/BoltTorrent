@@ -40,6 +40,20 @@ python3 -X utf8 tools/update-watch/mac.py --work target/update-test --out /tmp/b
 A and B are the old program and the new one. It is right when there is no moment without a window, B comes to stand over A first and takes the keys and
 the menus after that, and A goes last.
 
+## On Linux
+
+`linux.sh` puts one BoltTorrent in the place of another on GNOME, KDE, sway (tiled and floating), labwc and X11, each drawn into memory, takes pictures as
+fast as the desktop gives them and says where the window stood before and after, in how many pictures there is none, and when each sign of the
+handover came. With `--times 12` it does so twelve times in one session, which has to be alive at the end: GNOME 46 ends when a program ends
+whose window has a name for others.
+
+```
+tools/linux/wsl.sh 'cargo build --profile local -p bolttorrent-desktop && tools/update-watch/linux.sh --out /tmp/swap'
+```
+
+A desktop that tiles may show one or two pictures without a window, KDE 5 puts the new one a pixel off, both are taken for right. The way from the download to
+the new version, with two real AppImages, is `tools/linux/update-test.sh`.
+
 ## To look at one with your own eyes
 
 `show.py` opens the same kind of BoltTorrent on the screen, with a newer version waiting: press "Update" in its title. It is a program
