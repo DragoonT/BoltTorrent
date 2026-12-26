@@ -25,3 +25,12 @@ py -3.12 tools\update-watch\watch.py button --work <that folder> --out <a folder
 
 `--state maximized`, `minimized` or `tray` puts the window there first (a maximized one with `swap` or `start`), `--film` leaves a picture of each window every 50 ms and a sheet of them,
 `--torrents 40` makes a longer list. Measure on a quiet computer, and the old and the new version in turns: on a busy one every number doubles.
+
+## To look at one with your own eyes
+
+`show.py` opens the same kind of BoltTorrent on the screen, with a newer version waiting: press "Update" in its title. It is a program
+of its own, with its own list, beside the installed one, which is not touched. Close its window, and nothing of it is left.
+
+```
+py -3.12 tools\update-watch\show.py --work <that folder> --lang ru
+```
