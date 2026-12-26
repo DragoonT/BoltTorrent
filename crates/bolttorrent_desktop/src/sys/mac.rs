@@ -17,6 +17,10 @@ use objc2_foundation::{
 };
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 
+#[path = "mac/stand.rs"]
+mod stand;
+pub use stand::*;
+
 /// A window by its address: it is looked for among the app's windows before every use, so one
 /// that is gone is simply not found.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]

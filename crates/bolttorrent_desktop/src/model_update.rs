@@ -312,7 +312,7 @@ impl AppModel {
     }
 
     /// The next BoltTorrent is about to come: this one saves everything and closes its engine. Its window
-    /// stays until the next one's is there, where the system has a way for that (Windows).
+    /// stays until the next one's is there, where the system has a way for that (Windows, macOS).
     pub fn make_way(&mut self, cx: &mut Context<Self>) {
         if self.win.leaving != Leaving::Standing {
             self.win.makes_way = true;
@@ -321,17 +321,27 @@ impl AppModel {
     }
 
     /// The window stands from now on, and nothing is left behind it. False: it cannot, and quits.
-    #[cfg(windows)]
+    #[cfg(not(target_os = "linux"))]
     pub(crate) fn stand(&mut self, cx: &mut Context<Self>) -> bool {
         use crate::{handover::MakeWay, sys, tray::Tray};
         /// A restart is over in this time as a rule: nothing need be said of it.
         const A_MOMENT: Duration = Duration::from_millis(1500);
         let Some(way) = cx.try_global::<MakeWay>().cloned() else { return false };
+        // With nothing of it to be seen a Mac has nothing to gain by it.
+        #[cfg(target_os = "macos")]
+        if sys::main_stands().is_none() {
+            return false;
+        }
         self.save_what_waits(cx);
         self.save_main_place();
         crate::later::finish();
-        let without = crate::views::mini::out_of_sight(cx);
-        let window = sys::main_stands().or(without.then_some(crate::handover::Stood::NOWHERE));
+        #[cfg(windows)]
+        let window = {
+            let without = crate::views::mini::out_of_sight(cx);
+            sys::main_stands().or(without.then_some(crate::handover::Stood::NOWHERE))
+        };
+        #[cfg(target_os = "macos")]
+        let window = sys::main_stands();
         // Somebody else puts the new files in (the installer, a new build): it is seen all the same.
         if window.is_some_and(|w| w.how.seen()) {
             self.light_gathers(None, cx);
@@ -339,8 +349,22 @@ impl AppModel {
         self.leave_a_note(window);
         self.save_nothing_more();
         self.win.leaving = Leaving::Standing;
+        #[cfg(windows)]
         if window.is_some_and(|w| w.front) {
             sys::let_the_next_in_front();
+        }
+        #[cfg(target_os = "macos")]
+        if let Some(look) = sys::main_target().and_then(sys::look_at) {
+            sys::let_the_next_draw();
+            let asked = crate::handover::shows_itself(look);
+            cx.spawn(async move |_, _: &mut AsyncApp| {
+                if let Ok(done) = asked.recv().await {
+                    // Not sooner: macOS would let the next one in front before there is anything of it to see.
+                    sys::let_the_next_in_front();
+                    let _ = done.send(());
+                }
+            })
+            .detach();
         }
         let ends = way.stand();
         cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
@@ -365,7 +389,7 @@ impl AppModel {
         true
     }
 
-    #[cfg(not(windows))]
+    #[cfg(target_os = "linux")]
     pub(crate) fn stand(&mut self, _: &mut Context<Self>) -> bool {
         false
     }

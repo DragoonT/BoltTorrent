@@ -93,11 +93,6 @@ mod imp {
         fn hwnd(self) -> HWND {
             self.0 as HWND
         }
-
-        /// The window of the BoltTorrent before this one.
-        pub fn of(like: &crate::handover::Stood) -> Self {
-            Self(like.hwnd as usize)
-        }
     }
 
     /// The main window, for the tray's show and hide. Kept by its handle: its title changes
@@ -523,9 +518,22 @@ mod imp {
         Ok((pixels, r))
     }
 
-    /// What is inside a window's frame, as it looks: blue first, as GPUI wants a picture. Also of the window of the
-    /// BoltTorrent before this one, whose thread has to answer.
-    pub fn picture_of(target: WindowTarget) -> Option<Picture> {
+    /// Takes a picture when it is called, on any thread.
+    pub type Look = Box<dyn FnOnce() -> Option<Picture> + Send>;
+
+    /// For a picture of a window of this program.
+    pub fn look_at(target: WindowTarget) -> Option<Look> {
+        Some(Box::new(move || picture_of(target)))
+    }
+
+    /// For a picture of the window of the BoltTorrent before this one, whose thread has to answer.
+    pub fn look_at_the_last(like: &Stood, _pid: u32) -> Look {
+        let target = WindowTarget(like.hwnd as usize);
+        Box::new(move || picture_of(target))
+    }
+
+    /// What is inside a window's frame, as it looks: blue first, as GPUI wants a picture.
+    fn picture_of(target: WindowTarget) -> Option<Picture> {
         let hwnd = target.hwnd();
         let (pixels, whole) = print(hwnd).ok()?;
         let (mut inner, mut at) = (RECT::default(), POINT::default());
@@ -542,7 +550,7 @@ mod imp {
         }
         // Windows leaves the fourth byte as it likes.
         px.iter_mut().skip(3).step_by(4).for_each(|a| *a = 255);
-        (w > 1 && h > 1).then_some(Picture { px, w, h })
+        (w > 1 && h > 1).then_some(Picture { px, w, h, ..Picture::default() })
     }
 
     /// The window as it looks, RGB rows top to bottom, without its invisible borders.

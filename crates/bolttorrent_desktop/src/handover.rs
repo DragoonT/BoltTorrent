@@ -1,9 +1,9 @@
 //! The next BoltTorrent stands where this one stood, after an update or a new build.
 //!
 //! The one that leaves writes down what is open in its window (`Note`, `handover.json` in the data folder),
-//! and the next one opens on that. On Windows its window does not even go: with the engine closed and the
-//! data folder let go of (`bolttorrent_services::handover`) it stays, a still picture, while the files change and
-//! the next one starts. That one puts its window right behind it, fills it, and only then lets it go
+//! and the next one opens on that. On Windows and on a Mac its window does not even go: with the engine closed
+//! and the data folder let go of (`bolttorrent_services::handover`) it stays, a still picture, while the files change
+//! and the next one starts. That one puts its window right behind it, fills it, and only then lets it go
 //! (`app::come_in`). What takes longer than a moment is said on it in one line (`views::update::veil`).
 //!
 //! Nothing here runs two engines at once, and nothing depends on it: without a note, or with an old one, a
@@ -28,7 +28,7 @@ pub struct Note {
     /// Who wrote it, and when.
     pub pid: u32,
     pub at_unix: u64,
-    /// The main window, where it can be told (Windows; not off screen).
+    /// The main window, where it stands on (not on Linux, nor off screen).
     pub window: Option<Stood>,
     /// The button round which the light of the update has gathered in that window: left, top, width and height in
     /// points of it (`views::update::wipe`).
@@ -36,9 +36,10 @@ pub struct Note {
     pub open: Open,
 }
 
-/// How a window stood, in the screen's own pixels.
+/// How a window stood, in the screen's own pixels (on a Mac in points).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Stood {
+    /// What the system knows it by: its handle, on a Mac its number.
     pub hwnd: u64,
     /// Left, top, right, bottom, with the frame nobody sees.
     pub rect: [i32; 4],
@@ -64,7 +65,7 @@ pub enum How {
     Away,
 }
 
-#[cfg(windows)]
+#[cfg(not(target_os = "linux"))]
 impl How {
     /// There is something of it to see.
     pub fn seen(self) -> bool {
@@ -115,21 +116,26 @@ impl Note {
     }
 }
 
-#[cfg(windows)]
+#[cfg(not(target_os = "linux"))]
 pub use standing::*;
 
-/// Only Windows leaves a window standing.
-#[cfg(not(windows))]
+/// On Linux no window is left standing.
+#[cfg(target_os = "linux")]
 pub fn standing() -> bool {
     false
 }
 
+/// The next one has a picture of this window by now: nothing in it moves any more.
+#[cfg(not(target_os = "macos"))]
+pub fn still() -> bool {
+    false
+}
+
 /// The window that stays while everything behind it has gone.
-#[cfg(windows)]
+#[cfg(not(target_os = "linux"))]
 mod standing {
     use std::{
         ffi::OsString,
-        os::windows::process::CommandExt as _,
         sync::{
             Arc,
             atomic::{AtomicBool, Ordering},
@@ -201,12 +207,74 @@ mod standing {
             ends
         }
 
+        #[cfg(target_os = "macos")]
         fn start_again(&self) {
+            // By the place it was started from: a new app stands there by now, or the old one again.
+            if let Some(app) = bolttorrent_services::mac::bundle().filter(|app| app.exists()) {
+                let mut open = std::process::Command::new("/usr/bin/open");
+                let _ = open.arg("-n").arg(app).arg("--args").args(&self.again).spawn();
+            }
+        }
+
+        #[cfg(windows)]
+        fn start_again(&self) {
+            use std::os::windows::process::CommandExt as _;
             const CREATE_NO_WINDOW: u32 = 0x0800_0000;
             // The name it was started by: a new file has it by now, or the old one again.
             let Some(exe) = std::env::current_exe().ok().filter(|exe| exe.exists()) else { return };
             let _ = std::process::Command::new(exe).args(&self.again).creation_flags(CREATE_NO_WINDOW).spawn();
         }
+    }
+}
+
+#[cfg(target_os = "macos")]
+pub use shown::*;
+
+/// The picture the next one asks for (`sys::look_at_the_last`).
+#[cfg(target_os = "macos")]
+mod shown {
+    use std::{
+        sync::{
+            atomic::{AtomicBool, Ordering},
+            mpsc,
+        },
+        time::Duration,
+    };
+
+    use bolttorrent_services::handover;
+
+    use crate::sys::Look;
+
+    static STILL: AtomicBool = AtomicBool::new(false);
+
+    pub fn still() -> bool {
+        STILL.load(Ordering::Relaxed)
+    }
+
+    /// Takes `look` when the next one asks for it, off the window's thread. That thread hears of it first, by a sign it
+    /// answers: from then on nothing may move in the window.
+    pub fn shows_itself(look: Look) -> async_channel::Receiver<mpsc::Sender<()>> {
+        /// As long as the window stands (`standing::LONGEST`).
+        const LONGEST: Duration = Duration::from_secs(60);
+        /// Until what was drawn last is on the screen.
+        const DRAWN: Duration = Duration::from_millis(25);
+        let (tell, told) = async_channel::bounded(1);
+        let work = move || {
+            handover::when_asked(LONGEST, || {
+                STILL.store(true, Ordering::Relaxed);
+                let (done, wait) = mpsc::channel();
+                if tell.try_send(done).is_ok() {
+                    let _ = wait.recv_timeout(Duration::from_millis(100));
+                }
+                std::thread::sleep(DRAWN);
+                let p = look()?;
+                Some(handover::Seen { px: p.px, w: p.w, h: p.h, over: p.over })
+            });
+        };
+        if let Err(e) = std::thread::Builder::new().name("bolttorrent-look".into()).spawn(work) {
+            tracing::warn!("The next one gets no picture of the window: {e}");
+        }
+        told
     }
 }
 

@@ -257,9 +257,9 @@ pub fn perform(act: &Act, model: &Entity<AppModel>, window: &mut Window, cx: &mu
         // `app::run` does these two: they are not about what is in a window.
         Act::Tray | Act::Show => {}
         Act::Cover => {
-            #[cfg(windows)]
+            #[cfg(not(target_os = "linux"))]
             {
-                let picture = crate::sys::window_target(window).and_then(crate::sys::picture_of);
+                let picture = crate::sys::window_target(window).and_then(crate::sys::look_at).and_then(|look| look());
                 if let Some(old) = picture.and_then(crate::views::update::wipe::Shot::of) {
                     model.update(cx, |m, cx| m.wipe_covers(old, None, None, cx));
                 }

@@ -37,7 +37,7 @@ impl AppModel {
     }
 
     /// The data folder is the next BoltTorrent's from here on: this window writes nothing there any more.
-    #[cfg(windows)]
+    #[cfg(not(target_os = "linux"))]
     pub(crate) fn save_nothing_more(&mut self) {
         self.prefs_file.path = None;
     }

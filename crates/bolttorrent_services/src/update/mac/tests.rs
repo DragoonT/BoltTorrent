@@ -107,9 +107,13 @@ impl Lab {
 struct Pretend {
     /// How long the old BoltTorrent still runs.
     leaves: Cell<Duration>,
+    /// It has let go of everything but its window.
+    stands: bool,
     /// The versions that start; the others end at once.
     starts: Vec<&'static str>,
     opened: RefCell<Vec<(String, Vec<String>)>>,
+    /// The last one was opened beside the old one.
+    beside: Cell<bool>,
     up: Cell<bool>,
     result: PathBuf,
     ejected: RefCell<Vec<PathBuf>>,
@@ -119,10 +123,14 @@ impl World for Pretend {
     fn alive(&self, _: i32) -> bool {
         !self.leaves.get().is_zero()
     }
+    fn stands(&self, _: i32) -> bool {
+        self.stands
+    }
     fn runs(&self, _: &Path) -> bool {
         self.up.get()
     }
-    fn open(&self, o: &Open) -> io::Result<()> {
+    fn open(&self, o: &Open, beside: bool) -> io::Result<()> {
+        self.beside.set(beside);
         let v = version(&o.app);
         self.up.set(self.starts.contains(&v.as_str()));
         if self.up.get() {
@@ -159,10 +167,28 @@ fn a_new_version_is_made_ready_and_changes_places_with_the_old_one() {
     assert_eq!(version(&lab.installed), "2.7.0");
     verify(&lab.installed).unwrap();
     assert_eq!(*world.opened.borrow(), [("2.7.0".to_owned(), vec!["--shown".to_owned()])]);
+    assert!(!world.beside.get(), "the old one has gone");
     // The old one is there until the new one has started and clears up.
     assert_eq!(version(&lab.ready), "2.6.0");
     clear(&lab.ready);
     assert!(!lab.ready.exists() && lab.installed.exists());
+}
+
+/// Its window stays where it is meanwhile, and goes when the new one's is there (`winint::handover`).
+#[test]
+fn one_whose_window_stands_is_not_waited_for() {
+    let lab = lab();
+    lab.bring(ID, "2.7.0", "2.7.0", |_| {}).unwrap();
+    let world = Pretend {
+        leaves: Cell::new(Duration::from_secs(3600)),
+        stands: true,
+        starts: vec!["2.7.0"],
+        result: lab.updates.join("result"),
+        ..Pretend::default()
+    };
+    assert_eq!(finish(&lab.job(), &world, &|_| {}), code::OK);
+    assert_eq!((version(&lab.installed).as_str(), world.beside.get()), ("2.7.0", true));
+    assert!(world.leaves.get() > Duration::from_secs(3590), "at once");
 }
 
 #[test]

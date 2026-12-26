@@ -6,10 +6,14 @@
 //! how far a point is from the button or from the front, in tables for each frame; the noise on grids.
 
 /// A picture: rows from the top, blue first.
+#[derive(Default)]
 pub struct Picture {
     pub px: Vec<u8>,
     pub w: usize,
     pub h: usize,
+    /// Where the system draws something of its own over the window, and will draw it again (a Mac's three buttons): left, top,
+    /// width and height.
+    pub over: Vec<[usize; 4]>,
 }
 
 /// A window behind glass: as it is, blurred, and blurred so that no word can be read.
@@ -106,8 +110,8 @@ fn by_rows<T: Send>(rows: &mut [T], len: usize, fill: impl Fn(usize, &mut [T]) +
     });
 }
 
-// Only Windows leaves a window to take a picture of.
-#[cfg_attr(not(windows), allow(dead_code))]
+// On Linux no window is left to take a picture of.
+#[cfg_attr(target_os = "linux", allow(dead_code))]
 impl Picture {
     /// `w` by `h`, each pixel the middle of those that lie under it.
     pub fn less(&self, w: usize, h: usize) -> Picture {
@@ -127,7 +131,7 @@ impl Picture {
                 *to = sum.map(|v| (v / many) as u8);
             }
         });
-        Picture { px, w, h }
+        Picture { px, w, h, ..Picture::default() }
     }
 
     /// Lying on its side: a row of it is a column of this one.
@@ -139,7 +143,7 @@ impl Picture {
                 to.copy_from_slice(&self.px[at..at + 4]);
             }
         });
-        Picture { px, w: self.h, h: self.w }
+        Picture { px, w: self.h, h: self.w, ..Picture::default() }
     }
 
     /// Each row blurred: the middle of `2 * by + 1` pixels, three times over, which is as good as round.
@@ -161,7 +165,35 @@ impl Picture {
                 was.copy_from_slice(line);
             }
         });
-        Picture { px, w, h: self.h }
+        Picture { px, w, h: self.h, ..Picture::default() }
+    }
+
+    /// What lies under that which the system draws: the ground as it is to the left of it. Gives back what was there.
+    pub fn bare(&mut self) -> Vec<Vec<u8>> {
+        let places = self.over.clone();
+        places
+            .into_iter()
+            .map(|[x, y, wide, high]| {
+                let mut was = Vec::with_capacity(wide * high * 4);
+                for row in (y..y + high).map(|y| y * self.w) {
+                    let (at, beside) = ((row + x) * 4, (row + if x > 0 { x - 1 } else { (x + wide).min(self.w - 1) }) * 4);
+                    was.extend_from_slice(&self.px[at..at + wide * 4]);
+                    let ground: [u8; 4] = std::array::from_fn(|n| self.px[beside + n]);
+                    self.px[at..at + wide * 4].as_chunks_mut::<4>().0.fill(ground);
+                }
+                was
+            })
+            .collect()
+    }
+
+    /// And there it is again.
+    pub fn dress(&mut self, was: Vec<Vec<u8>>) {
+        for ([x, y, wide, _], was) in self.over.iter().zip(was) {
+            for (row, line) in was.chunks_exact(wide * 4).enumerate() {
+                let at = ((y + row) * self.w + x) * 4;
+                self.px[at..at + wide * 4].copy_from_slice(line);
+            }
+        }
     }
 
     fn blurred(&self, by: usize) -> Picture {
@@ -183,7 +215,7 @@ impl Picture {
     }
 }
 
-#[cfg_attr(not(windows), allow(dead_code))]
+#[cfg_attr(target_os = "linux", allow(dead_code))]
 impl Glass {
     /// `of` a window, `w` by `h`: as big as the light will be painted.
     pub fn of(of: &Picture, w: usize, h: usize) -> Option<Self> {
@@ -583,7 +615,7 @@ mod tests {
 
     fn plain(of: [u8; 3]) -> Glass {
         let (w, h) = (W * 2, H * 2);
-        Glass::of(&Picture { px: [of[0], of[1], of[2], 255].repeat(w * h), w, h }, W, H).unwrap()
+        Glass::of(&Picture { px: [of[0], of[1], of[2], 255].repeat(w * h), w, h, ..Picture::default() }, W, H).unwrap()
     }
 
     /// Blue, green, red and how much it hides, at a place.
@@ -671,9 +703,27 @@ mod tests {
         }
     }
 
+    /// A Mac's buttons stand still over the light: seen through the glass there is only the ground under them.
+    #[test]
+    fn what_the_system_draws_is_not_in_the_glass() {
+        let (ground, button) = ([10, 200, 30, 255], [90, 90, 250, 255]);
+        let px: Vec<u8> = (0..40 * 30)
+            .flat_map(|i| if (4..12).contains(&(i % 40)) && (3..11).contains(&(i / 40)) { button } else { ground })
+            .collect();
+        let mut p = Picture { px: px.clone(), w: 40, h: 30, over: vec![[4, 3, 8, 8]] };
+        let was = p.bare();
+        assert!(p.px.as_chunks::<4>().0.iter().all(|c| *c == ground));
+        p.dress(was);
+        assert!(p.px == px);
+        // At the edge there is nothing to its left.
+        let mut edge = Picture { px: [button, button, ground].concat(), w: 3, h: 1, over: vec![[0, 0, 2, 1]] };
+        edge.bare();
+        assert_eq!(edge.px, [ground; 3].concat());
+    }
+
     #[test]
     fn a_blur_keeps_what_is_even() {
-        let p = Picture { px: [10, 200, 30, 255].repeat(40 * 25), w: 40, h: 25 };
+        let p = Picture { px: [10, 200, 30, 255].repeat(40 * 25), w: 40, h: 25, ..Picture::default() };
         assert!(p.blurred(3).px.as_chunks::<4>().0.iter().all(|c| *c == [10, 200, 30, 255]));
         let less = p.less(13, 9);
         assert_eq!((less.w, less.h, less.px.len()), (13, 9, 13 * 9 * 4));

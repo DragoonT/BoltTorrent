@@ -1,7 +1,8 @@
 //! A Mac replaces its own app. The new `BoltTorrent.app` is unpacked beside the old one's place, on the
-//! same volume, and looked at while BoltTorrent still runs; once it has quit, a helper exchanges the
-//! two folders in one step of the file system, opens the new one and waits until it answers. One that
-//! does not start is exchanged back. At every moment there is a whole app in its place.
+//! same volume, and looked at while BoltTorrent still runs; once it has quit, or has let go of all but its
+//! window (`winint::handover`), a helper exchanges the two folders in one step of the file system, opens
+//! the new one and waits until it answers. One that does not start is exchanged back. At every moment there
+//! is a whole app in its place.
 //!
 //! The helper is the same program, started with [`HELPER`] and a file that says what to do ([`Job`]). It
 //! is in a session of its own: macOS ends what an app leaves behind in its own.
@@ -26,6 +27,7 @@ use objc2_foundation::{NSString, NSURL};
 use serde::{Deserialize, Serialize};
 
 use super::{UpdateFault, manifest::System, place::Place};
+use crate::winint;
 
 /// The argument that makes the program its own helper.
 pub const HELPER: &str = "--finish-update";
@@ -48,6 +50,8 @@ pub mod code {
 const LEAVE: Duration = Duration::from_secs(240);
 /// By then the new version has read what became of the update.
 const ANSWER: Duration = Duration::from_secs(90);
+/// How often it looks whether the old one has left.
+const STEP: Duration = Duration::from_millis(10);
 /// A process that has not come up by then does not come up.
 const APPEAR: Duration = Duration::from_secs(12);
 
@@ -384,7 +388,7 @@ fn flush(file: &Path) -> io::Result<()> {
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 pub struct Job {
-    /// The BoltTorrent that has to quit first.
+    /// The BoltTorrent that has to quit first, or to let go of everything but its window.
     pub wait: i32,
     pub swap: Option<Swap>,
     pub open: Option<Open>,
@@ -460,9 +464,12 @@ fn note(log: &Path, line: &str) {
 /// What the helper does to the running computer; the tests have one of their own.
 trait World {
     fn alive(&self, pid: i32) -> bool;
+    /// It runs, but nothing is left of it except its window (`winint::handover`).
+    fn stands(&self, pid: i32) -> bool;
     /// A program of that path runs, whoever started it.
     fn runs(&self, exe: &Path) -> bool;
-    fn open(&self, o: &Open) -> io::Result<()>;
+    /// `beside`: the one before it stands still, and keeps its place in front.
+    fn open(&self, o: &Open, beside: bool) -> io::Result<()>;
     fn eject(&self, volume: &Path);
     fn rest(&self, d: Duration);
 }
@@ -473,6 +480,10 @@ impl World for Live {
     fn alive(&self, pid: i32) -> bool {
         // SAFETY: signal 0 only asks.
         pid > 0 && unsafe { libc::kill(pid, 0) } == 0
+    }
+
+    fn stands(&self, pid: i32) -> bool {
+        u32::try_from(pid).is_ok_and(winint::handover::has_let_go)
     }
 
     fn runs(&self, exe: &Path) -> bool {
@@ -489,7 +500,7 @@ impl World for Live {
         }
     }
 
-    fn open(&self, o: &Open) -> io::Result<()> {
+    fn open(&self, o: &Open, beside: bool) -> io::Result<()> {
         #[link(name = "CoreServices", kind = "framework")]
         unsafe extern "C" {
             fn LSRegisterURL(url: *const c_void, update: u8) -> i32;
@@ -501,8 +512,12 @@ impl World for Live {
             unsafe { LSRegisterURL(Retained::as_ptr(&url).cast(), 1) };
         });
         let mut cmd = Command::new("/usr/bin/open");
-        if o.hidden {
+        if o.hidden || beside {
             cmd.arg("-g");
+        }
+        if beside {
+            // Else macOS would only bring up the one that stands.
+            cmd.arg("-n");
         }
         for v in &o.env {
             cmd.arg("--env").arg(v);
@@ -566,15 +581,16 @@ fn finish(job: &Job, world: &dyn World, log: &dyn Fn(&str)) -> i32 {
     };
     let began = Instant::now();
     let mut waited = Duration::ZERO;
-    while world.alive(job.wait) {
+    while world.alive(job.wait) && !world.stands(job.wait) {
         if waited >= LEAVE {
             log("BoltTorrent did not quit; nothing was changed");
             return if job.swap.is_some() { tell(code::RUNNING) } else { code::RUNNING };
         }
-        world.rest(Duration::from_millis(50));
-        waited += Duration::from_millis(50);
+        world.rest(STEP);
+        waited += STEP;
     }
-    log(&format!("BoltTorrent has quit after {} ms", began.elapsed().as_millis()));
+    let left = if world.alive(job.wait) { "let go, its window stands" } else { "quit" };
+    log(&format!("BoltTorrent has {left}: after {} ms", began.elapsed().as_millis()));
     let mut done = code::OK;
     if let Some(s) = &job.swap {
         let same = |p: &Path, version: &str| Bundle::read(p).is_ok_and(|b| b.id == s.id && b.version == version);
@@ -596,7 +612,7 @@ fn finish(job: &Job, world: &dyn World, log: &dyn Fn(&str)) -> i32 {
         tell(done);
     }
     if let Some(open) = &job.open {
-        let opened = world.open(open);
+        let opened = world.open(open, world.alive(job.wait));
         if let Err(e) = &opened {
             log(&format!("not opened: {e}"));
         }
@@ -608,7 +624,7 @@ fn finish(job: &Job, world: &dyn World, log: &dyn Fn(&str)) -> i32 {
                 Ok(()) => done = tell(code::NO_START),
                 Err((_, why)) => log(&format!("not exchanged back: {why}")),
             }
-            if let Err(e) = world.open(open) {
+            if let Err(e) = world.open(open, world.alive(job.wait)) {
                 log(&format!("not opened: {e}"));
             }
         }

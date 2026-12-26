@@ -1297,7 +1297,7 @@ pub struct LiveRun {
     pub win_rx: async_channel::Receiver<WindowAction>,
     pub starts_minimized: bool,
     /// How it lets go of everything but its window.
-    #[cfg(windows)]
+    #[cfg(not(target_os = "linux"))]
     pub make_way: crate::handover::MakeWay,
     /// Takes the files and links macOS hands over.
     #[cfg(target_os = "macos")]
@@ -1406,7 +1406,7 @@ pub fn view_in(window: &Window, cx: &App) -> Option<Entity<AppView>> {
 fn asks_to_close(model: Entity<AppModel>, window: &mut Window, cx: &mut App) {
     chrome::on_close(window, cx, move |_, cx| {
         // Nothing is left behind it: who closes the picture need not wait for the next one.
-        #[cfg(windows)]
+        #[cfg(not(target_os = "linux"))]
         if crate::handover::standing() {
             return true;
         }
@@ -1553,20 +1553,27 @@ async fn come_in(
     const COMING: Duration = Duration::from_millis(700);
     const PARTS: Duration = Duration::from_millis(80);
     const LOOK: Duration = Duration::from_millis(10);
-    #[cfg(windows)]
+    #[cfg(not(target_os = "linux"))]
     let (like, there) = {
         let now = note.window.and_then(|w| sys::stands(w.hwnd, note.pid));
+        // Put away, or on another Space by now: this one is shown where the user is.
+        #[cfg(target_os = "macos")]
+        let now = now.filter(|w| w.how.seen());
         // As it stands now: it may have been moved since the note was written.
         (now.or(note.window), now.is_some())
     };
-    #[cfg(windows)]
+    #[cfg(not(target_os = "linux"))]
     let seen = like.as_ref().zip(target).filter(|(like, _)| like.how.seen());
+    #[cfg(target_os = "macos")]
+    if !there && not_in_dock(cx) {
+        cx.update(|cx| cx.set_activation_policy(gpui_kit::ActivationPolicy::Regular));
+    }
     // Outside of an update of the app: Windows calls the window back at once.
-    #[cfg(windows)]
+    #[cfg(not(target_os = "linux"))]
     if let Some((like, target)) = seen {
         sys::stand_like(target, like, there);
     }
-    #[cfg(windows)]
+    #[cfg(not(target_os = "linux"))]
     if seen.is_some() && !there {
         // It has gone meanwhile.
         model.update(cx, |m, _| m.wipe_alone());
@@ -1588,41 +1595,112 @@ async fn come_in(
     }
     drawn(opened, cx).await;
     drawn(opened, cx).await;
-    #[cfg(windows)]
+    #[cfg(not(target_os = "linux"))]
     {
-        use crate::handover::How;
-        let lights = match seen.filter(|_| there) {
-            Some((like, target)) => cover(sys::WindowTarget::of(like), target, note.light, model, opened, cx).await,
+        // Under another program's window there is nothing to see of either.
+        #[cfg(target_os = "macos")]
+        let there_to_see = there && in_sight(opened, cx);
+        #[cfg(windows)]
+        let there_to_see = there;
+        let lights = match seen.filter(|_| there_to_see).zip(target.and_then(sys::look_at)) {
+            Some(((like, _), own)) => cover(sys::look_at_the_last(like, note.pid), own, note.light, model, opened, cx).await,
             None => false,
         };
+        #[cfg(target_os = "macos")]
+        if let Some((like, target)) = seen.filter(|_| there) {
+            take_place(like, target, note.pid, cx).await;
+        }
         if let Some((like, target)) = seen {
             sys::stand_alone(target, like.front);
         }
+        #[cfg(target_os = "macos")]
+        lights_again(opened, cx);
         if lights {
             // At once: the light has waited long enough.
             model.update(cx, |m, cx| m.wipe_bursts(cx));
         }
-        if like.is_some_and(|w| w.how == How::Minimized) {
+        #[cfg(windows)]
+        if like.is_some_and(|w| w.how == crate::handover::How::Minimized) {
             tray::minimize_window();
         }
         bolttorrent_services::handover::taken_over(note.pid);
         if let Some((like, target)) = seen.filter(|_| there) {
-            // The one that had the keys has gone: they are this one's, whether or not Windows gave them the
-            // first time.
+            // The one that had the keys has gone: they are this one's, whether or not the system gave them
+            // the first time.
             cx.background_executor().timer(Duration::from_millis(60)).await;
             sys::stand_alone(target, like.front);
+            #[cfg(target_os = "macos")]
+            lights_again(opened, cx);
         }
     }
-    #[cfg(not(windows))]
+    #[cfg(target_os = "linux")]
     let _ = (target, note);
+}
+
+/// The new window comes over the old one, which has the same picture, and then takes the keys: sooner the old one's buttons would
+/// be seen going grey. Its own are shown last (`sys::stand_alone`), in the colours the old ones had.
+#[cfg(target_os = "macos")]
+async fn take_place(like: &crate::handover::Stood, target: sys::WindowTarget, pid: u32, cx: &mut AsyncApp) {
+    use bolttorrent_services::handover::{has_let_go, taken_over};
+    const LOOK: Duration = Duration::from_millis(5);
+    const OVER: Duration = Duration::from_millis(30);
+    const KEYS: Duration = Duration::from_millis(250);
+    const GOES: Duration = Duration::from_secs(3);
+    sys::stand_over(target, like);
+    cx.background_executor().timer(OVER).await;
+    let mut waited = Duration::ZERO;
+    if not_in_dock(cx) {
+        // The icon that is kept in the Dock and the menus above are for a program that takes the keys when the other one has
+        // gone. Whoever has the keys for that moment does not come over the window.
+        sys::stay_above(target, true);
+        taken_over(pid);
+        while waited < GOES && has_let_go(pid) {
+            cx.background_executor().timer(LOOK).await;
+            waited += LOOK;
+        }
+        cx.update(|cx| cx.set_activation_policy(gpui_kit::ActivationPolicy::Regular));
+    }
+    if like.front {
+        cx.update(|_| sys::take_keys(target));
+        waited = Duration::ZERO;
+        while waited < KEYS && !cx.update(|_| sys::has_keys(target)) {
+            cx.background_executor().timer(LOOK).await;
+            waited += LOOK;
+        }
+    }
+    sys::stay_above(target, false);
+}
+
+/// It began without an icon in the Dock (`run`).
+#[cfg(target_os = "macos")]
+fn not_in_dock(cx: &mut AsyncApp) -> bool {
+    cx.update(|cx| cx.graphical_environment().is_none())
+}
+
+/// Something of the window is on the screen: macOS lets one that is covered draw nothing.
+#[cfg(target_os = "macos")]
+fn in_sight(window: Option<gpui_kit::AnyWindowHandle>, cx: &mut AsyncApp) -> bool {
+    window.is_some_and(|w| w.update(cx, |_, window, _| window.visibility().is_visible()).unwrap_or(false))
+}
+
+/// AppKit has put the three buttons where it wants them: they go back into the middle of our title bar.
+#[cfg(target_os = "macos")]
+fn lights_again(opened: Option<gpui_kit::AnyWindowHandle>, cx: &mut AsyncApp) {
+    if let Some(opened) = opened {
+        let _ = opened.update(cx, |_, window, cx| {
+            if let Some(view) = view_in(window, cx) {
+                chrome::place_lights(view.read(cx).bar_height, window);
+            }
+        });
+    }
 }
 
 /// The new window puts a picture of the old one over itself, for the light to burst through; `held`: the button round which
 /// it has gathered there. False: it did not, and it simply takes the old one's place.
-#[cfg(windows)]
+#[cfg(not(target_os = "linux"))]
 async fn cover(
-    old: sys::WindowTarget,
-    new: sys::WindowTarget,
+    old: sys::Look,
+    new: sys::Look,
     held: Option<[f32; 4]>,
     model: &Entity<AppModel>,
     opened: Option<gpui_kit::AnyWindowHandle>,
@@ -1634,7 +1712,7 @@ async fn cover(
     if crate::motion::reduced() {
         return false;
     }
-    let take = |of| cx.background_executor().spawn(async move { sys::picture_of(of).and_then(Shot::of) });
+    let take = |look: sys::Look| cx.background_executor().spawn(async move { look().and_then(Shot::of) });
     let both = futures::future::join(take(old), take(new));
     let late = cx.background_executor().timer(LONGEST);
     let futures::future::Either::Left(((Some(old), new), _)) = futures::future::select(Box::pin(both), Box::pin(late)).await else {
@@ -1650,6 +1728,10 @@ async fn cover(
 async fn drawn(window: Option<gpui_kit::AnyWindowHandle>, cx: &mut AsyncApp) {
     const LONGEST: Duration = Duration::from_millis(250);
     let Some(window) = window else { return };
+    #[cfg(target_os = "macos")]
+    if !in_sight(Some(window), cx) {
+        return;
+    }
     let (done, wait) = futures::channel::oneshot::channel();
     let asked = window.update(cx, |_, window, _| {
         window.refresh();
@@ -1717,6 +1799,17 @@ pub fn run(backend: Arc<dyn Backend>, mut o: RunOptions) -> i32 {
         }
         application.on_reopen(mini::show_main);
     }
+    // Beside the BoltTorrent it follows it would get a second icon in the Dock. Where the user keeps BoltTorrent there, the
+    // kept icon would then stay without a program: this one takes it when that one has gone (`take_place`).
+    #[cfg(target_os = "macos")]
+    let application = {
+        let beside = |n: &Note| n.window.is_some() && bolttorrent_services::handover::has_let_go(n.pid);
+        if o.note.as_ref().is_some_and(beside) && sys::kept_in_dock() {
+            application.with_windowing(gpui_kit::WindowingRequest::Headless)
+        } else {
+            application
+        }
+    };
     application
         .run(move |cx: &mut App| {
             theme::init_kit(cx);
@@ -1757,7 +1850,7 @@ pub fn run(backend: Arc<dyn Backend>, mut o: RunOptions) -> i32 {
             let follows = note.as_ref().is_some_and(|n| bolttorrent_services::handover::has_let_go(n.pid));
             if let Some(live) = &o.live {
                 cx.set_global(tray::Tray::default());
-                #[cfg(windows)]
+                #[cfg(not(target_os = "linux"))]
                 cx.set_global(live.make_way.clone());
                 if !follows {
                     live.sync_tray(o.offscreen, cx);
@@ -1766,7 +1859,7 @@ pub fn run(backend: Arc<dyn Backend>, mut o: RunOptions) -> i32 {
                 // list is saved and the trackers are told here, in the few seconds it gives.
                 let (services, rt) = (live.services.clone(), live.rt.clone());
                 cx.on_app_quit(move |_| {
-                    #[cfg(windows)]
+                    #[cfg(not(target_os = "linux"))]
                     if crate::handover::standing() {
                         // It is being done already, on a thread that ends with the program.
                         if shell::session_ending() {
@@ -1787,15 +1880,13 @@ pub fn run(backend: Arc<dyn Backend>, mut o: RunOptions) -> i32 {
             let starts_minimized = starts_minimized
                 || (o.live.is_some() && !o.offscreen && sys::opened_at_login());
             // After an update the window comes back as it was, whatever Settings say of a start.
-            #[cfg(windows)]
+            #[cfg(not(target_os = "linux"))]
             let stood = note.as_ref().and_then(|n| n.window).filter(|_| !o.offscreen);
-            #[cfg(windows)]
+            #[cfg(not(target_os = "linux"))]
             let (placed, starts_minimized) = (stood.is_some(), stood.map_or(starts_minimized, |w| !w.how.seen()));
-            #[cfg(target_os = "macos")]
-            let placed = false;
-            #[cfg(windows)]
+            #[cfg(not(target_os = "linux"))]
             let show = !o.offscreen && !starts_minimized && stood.is_none();
-            #[cfg(not(windows))]
+            #[cfg(target_os = "linux")]
             let show = !o.offscreen && !starts_minimized;
             let open_mini = o.start.open.as_deref() == Some("mini");
             let restore_mini = !o.offscreen && o.prefs.mini.open;
@@ -1839,9 +1930,9 @@ pub fn run(backend: Arc<dyn Backend>, mut o: RunOptions) -> i32 {
             );
             let was_open = note.as_ref().map(|n| n.open.clone());
             // Where the old window does not stand any more, the light comes over the bare ground.
-            #[cfg(windows)]
+            #[cfg(not(target_os = "linux"))]
             let stands = stood.is_some_and(|w| w.how.seen());
-            #[cfg(not(windows))]
+            #[cfg(target_os = "linux")]
             let stands = false;
             let lights = (note.is_some() || o.first_start) && !stands;
             let make = move |cx: &mut App| {
@@ -2069,7 +2160,7 @@ pub fn run(backend: Arc<dyn Backend>, mut o: RunOptions) -> i32 {
                                 }
                                 #[cfg(windows)]
                                 WindowAction::TaskbarCreated => cx.update(shell::taskbar_created),
-                                #[cfg(windows)]
+                                #[cfg(not(target_os = "linux"))]
                                 WindowAction::MakeWay => {
                                     // The files are changed by who asks: a downloaded version waits.
                                     live.services.hold_update();

@@ -1,22 +1,32 @@
-//! One BoltTorrent gives its place to the next one without a hole on the screen (Windows).
+//! One BoltTorrent gives its place to the next one without a hole on the screen (Windows and macOS).
 //!
 //! The one that leaves closes its engine, saves everything, lets go of the data folder and of every
 //! port, and then only its window is left, a still picture. Whoever changes the program's files does it
-//! now (a running exe can be renamed), and starts the next BoltTorrent, which opens its window right
+//! now (a running exe can be renamed, a running app moved), and starts the next BoltTorrent, which opens its window right
 //! behind that picture and says when it is there; then the old one goes. The two never run an engine at
 //! once: the next one starts its own only with the locks of the data folder in its hands, and those are
 //! let go of last.
 //!
-//! Three named events of the one that leaves, each with its process id in the name:
+//! Three signs of the one that leaves, each with its process id in the name (named events on Windows, `mac.rs` for a Mac):
 //!
-//! * `BoltTorrent-make-way-<pid>`: set by whoever is about to change its files (`tools\deploy.ps1`);
-//! * `BoltTorrent-let-go-<pid>`: set by itself, once it has nothing left but its window. The installer
+//! * `make-way`: set by whoever is about to change its files (`tools\deploy.ps1`);
+//! * `let-go`: set by itself, once it has nothing left but its window. The installer
 //!   takes it for closed from then on;
-//! * `BoltTorrent-taken-over-<pid>`: set by the next one, whose window is there.
+//! * `taken-over`: set by the next one, whose window is there.
 //!
 //! One that is older than this has none of them, and is waited for until it has ended.
 
 use std::time::Duration;
+
+/// A window as it looked: rows from the top, blue first; `over`: where the system draws something of its own over it, left,
+/// top, width and height.
+#[cfg(target_os = "macos")]
+pub struct Seen {
+    pub px: Vec<u8>,
+    pub w: usize,
+    pub h: usize,
+    pub over: Vec<[usize; 4]>,
+}
 
 #[cfg(windows)]
 mod imp {
@@ -139,7 +149,11 @@ mod imp {
     }
 }
 
-#[cfg(not(windows))]
+#[cfg(target_os = "macos")]
+#[path = "handover/mac.rs"]
+mod imp;
+
+#[cfg(not(any(windows, target_os = "macos")))]
 mod imp {
     use std::time::Duration;
 
@@ -167,7 +181,7 @@ mod imp {
 }
 
 /// This BoltTorrent can leave its window standing from now on; `make_way` is called once, on a thread of its
-/// own, when somebody asks it to. False: Windows gave no events, and it leaves as it always did.
+/// own, when somebody asks it to. False: the system gave no signs, and it leaves as it always did.
 pub fn listen(make_way: impl FnOnce() + Send + 'static) -> bool {
     imp::listen(make_way)
 }
@@ -202,7 +216,26 @@ pub fn taken_over(pid: u32) -> bool {
     imp::taken_over(pid)
 }
 
-#[cfg(all(test, windows))]
+/// Waits until the next BoltTorrent asks what this window looks like, and gives it what `look` finds. It ends without that
+/// when the place is taken over, or after `limit`.
+#[cfg(target_os = "macos")]
+pub fn when_asked(limit: Duration, look: impl FnOnce() -> Option<Seen>) {
+    imp::when_asked(limit, look);
+}
+
+/// What the window of the BoltTorrent `pid` looks like: it stands, and takes the picture itself.
+#[cfg(target_os = "macos")]
+pub fn look_at(pid: u32, limit: Duration) -> Option<Seen> {
+    imp::look_at(pid, limit)
+}
+
+/// The picture nobody came for goes.
+#[cfg(target_os = "macos")]
+pub fn forget_look() {
+    imp::forget();
+}
+
+#[cfg(all(test, any(windows, target_os = "macos")))]
 mod tests {
     use std::{process::Command, sync::mpsc, time::Duration};
 
@@ -225,6 +258,16 @@ mod tests {
         assert!(super::let_go());
         assert!(super::has_let_go(own) && super::wait_left(own, Duration::ZERO));
 
+        #[cfg(target_os = "macos")]
+        {
+            let px: Vec<u8> = (0..200 * 100 * 4).map(|i| (i % 251) as u8).collect();
+            let seen = super::Seen { px: px.clone(), w: 200, h: 100, over: vec![[1, 2, 3, 4], [5, 6, 7, 8]] };
+            let asked = std::thread::spawn(move || super::when_asked(long, || Some(seen)));
+            let got = super::look_at(own, long).expect("it shows itself");
+            assert!(got.px == px && (got.w, got.h) == (200, 100) && got.over == [[1, 2, 3, 4], [5, 6, 7, 8]]);
+            asked.join().unwrap();
+        }
+
         assert!(!super::wait_taken_over(Duration::from_millis(50)), "nobody has come");
         assert!(super::taken_over(own));
         assert!(super::wait_taken_over(Duration::ZERO));
@@ -233,13 +276,16 @@ mod tests {
     /// One that knows nothing of this (an older BoltTorrent) is waited for until it has ended.
     #[test]
     fn one_that_does_not_know_how_is_waited_for() {
-        let mut child = Command::new("ping").args(["-n", "3", "127.0.0.1"]).stdout(std::process::Stdio::null()).spawn().unwrap();
+        let (count, times) = if cfg!(windows) { ("-n", "3") } else { ("-c", "3") };
+        let mut child =
+            Command::new("ping").args([count, times, "127.0.0.1"]).stdout(std::process::Stdio::null()).spawn().unwrap();
         let pid = child.id();
+        // Somebody has to hear of its end, or a Mac keeps it.
+        let end = std::thread::spawn(move || child.wait().unwrap());
         assert!(!super::ask(pid) && !super::has_let_go(pid));
         assert!(!super::wait_left(pid, Duration::from_millis(50)));
         assert!(super::wait_left(pid, Duration::from_secs(30)));
-        child.wait().unwrap();
-        drop(child);
+        end.join().unwrap();
         assert!(super::wait_left(pid, Duration::ZERO), "gone");
     }
 }

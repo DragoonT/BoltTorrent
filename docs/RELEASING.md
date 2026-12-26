@@ -154,25 +154,35 @@ started before the old files are cleared away. If there is no room, or the setup
 (`handover.json` in the data folder), closes its engine and every port, and lets go of the data folder. Only its window stays, a still picture.
 The new one opens on what was written down, right behind it, and when it is drawn it tells the old one to go. Three events of Windows,
 named by the process, carry this (`crates/bolttorrent_winint/src/handover.rs`): `make-way` asks for it, `let-go` says that nothing is held any
-more, `taken-over` says that the window may go. `tools\deploy.ps1` asks the same way. Two engines never run at once: the new one needs
+more, `taken-over` says that the window may go. On a Mac they are Darwin notifications with a number (`handover/mac.rs`), and there is one
+question more: macOS lets no program photograph the window of another without asking the user, so the new one asks the old one for the picture
+and gets it in shared memory. `tools\deploy.ps1` and `tools/mac/install.sh` ask the same way. Two engines never run at once: the new one needs
 the lock on the data folder first. If nobody comes in 40 seconds, the old one starts the program again itself, and 15 seconds later it goes.
-A version up to 2.8.2 knows nothing of this and quits as before.
+A version up to 2.8.2 knows nothing of this and quits as before, on a Mac one up to 2.9.0.
 
 *The light* (`views/update/wipe.rs`, `light.rs`) begins at the button that was pressed. One press on **Update** in the title bar starts the
 update; the window that stands dims, leans towards the button, and light gathers in it. The note says where (`Note::light`). Once the new
 window is drawn, it takes a picture of the old one, puts that over itself, lets the old one go, and the light bursts out of the button and
 goes round through the window; behind it is the new one. After `tools\deploy.ps1` and after an installer somebody ran by hand it is the same, from the pill or from the
-program's sign. Where no old window stands (a Mac, Linux, a version up to 2.8.2), or it is of 2.9.0, which let no light gather, the new one
+program's sign. Where no old window stands (Linux, a Mac's full screen, a version that knew nothing of this), or it is of 2.9.0, which let no light gather, the new one
 gathers it itself, over the bare ground or over the picture, and in the tray it waits until somebody opens the window. GPUI has no shaders of our own, so the light is
 painted on the processor, half a million points a frame, 7 to 9 ms in all; a computer that needs longer than 12 ms paints it smaller.
 To look at all of it in one window: `tools\gpui-film.ps1 -Name light -Act "1500 update" -Span 1450-5500 -Flags "--update plain"`; the burst alone:
-`-Act "1000 cover; 1200 open stats; 1800 burst" -Span 1700-4000`; the real way, two programs on a desktop of their own: `tools\update-watch`, `button --film`.
+`-Act "1000 cover; 1200 open stats; 1800 burst" -Span 1700-4000`; the real way, two programs on a desktop of their own: `tools\update-watch`, `button --film`; on a Mac `mac.py` there.
 
 **On a Mac** the file is `bolttorrent-update-macos-arm64.tar.xz` or `…-x86_64.tar.xz`, by the Mac's processor and not by the app's:
 an Intel copy on Apple silicon becomes a native one. It is unpacked beside the old app's place, on the same volume, and
-its identifier, version, processor and signature are checked, all while BoltTorrent runs. When it has quit, the program
-itself as a helper (`--finish-update`, `update/mac.rs`) exchanges the two folders in one step of the file system, opens the
-new one and waits until it answers. One that does not start is exchanged back. `updates/helper.log` tells what it did.
+its identifier, version, processor and signature are checked, all while BoltTorrent runs. When it has quit or made way, the
+program itself as a helper (`--finish-update`, `update/mac.rs`) exchanges the two folders in one step of the file system, opens
+the new one, beside the one that stands, and waits until it answers. One that does not start is exchanged back.
+`updates/helper.log` tells what it did.
+
+Two programs of one app at once is what macOS is least used to (`sys/mac/stand.rs`, `app::take_place`). The new window comes over
+the old one first and takes the keys then, or the old one's three buttons would go grey; its own are hidden until it has them. The keys
+go only to whom the old one gives them (`let_the_next_in_front`), and it gives them when it is asked for the picture. In the
+Dock there are two icons for less than a second. Where the user keeps BoltTorrent in the Dock, the new one takes no icon until the
+old one has gone: else it might get a second one for good. A window under another program's is let draw nothing, so there the new
+one takes the old one's place without the light. In full screen, minimised or closed it quits and is opened again, as before.
 
 macOS does not mind: tried on 27.3 in `/Applications`, without a prompt. Its **App Management** guards the apps of a
 developer's team; for an app without one the system's log says "Unregistering bundle for protection". With a Developer ID

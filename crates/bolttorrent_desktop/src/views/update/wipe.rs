@@ -2,9 +2,9 @@
 //! it). While the files change, the light gathers in that button; then it bursts out of it, and behind it is the new
 //! window. The same comes after a new build (`tools\deploy.ps1`).
 //!
-//! On Windows the old window still stands when the new one is ready (`crate::handover`), and the light has gathered in
+//! On Windows and on a Mac the old window still stands when the new one is ready (`crate::handover`), and the light has gathered in
 //! it. The new one takes a picture of it, puts that over itself and lets the old one go, which nobody sees; then it goes on
-//! with the burst. Where there is no old window any more (macOS, Linux, a start in the tray), or an older version that knew
+//! with the burst. Where there is no old window any more (Linux, a start in the tray, a Mac's full screen), or an older version that knew
 //! nothing of this, the new one lets the light gather itself: over the bare ground, which stands there until the window
 //! has something to show, or until somebody opens it.
 
@@ -95,7 +95,7 @@ pub enum Wipe {
     Gathers {
         /// The button, where that is known.
         from: Option<Rect>,
-        /// The window as it was: it leans towards the light. Only Windows has such a picture.
+        /// The window as it was: it leans towards the light. On Linux there is no such picture.
         old: Option<Arc<Shot>>,
         /// None until the picture is there.
         since: Option<Instant>,
@@ -124,12 +124,14 @@ fn image(px: Vec<u8>, w: usize, h: usize) -> Option<Arc<RenderImage>> {
     Some(Arc::new(RenderImage::new(vec![image::Frame::new(picture)])))
 }
 
-#[cfg_attr(not(windows), allow(dead_code))]
+#[cfg_attr(target_os = "linux", allow(dead_code))]
 impl Shot {
     /// Takes a few hundredths of a second: not for the window's thread.
-    pub fn of(p: Picture) -> Option<Self> {
+    pub fn of(mut p: Picture) -> Option<Self> {
         let (w, h) = soft(p.w as f32, p.h as f32, SOFT);
+        let over = p.bare();
         let glass = Glass::of(&p, w, h)?;
+        p.dress(over);
         Some(Self { glass, whole: image(p.px, p.w, p.h)? })
     }
 }
@@ -149,13 +151,15 @@ impl AppModel {
         let from = self.updates.places.get(from.unwrap_or_else(|| self.light_place()));
         self.win.wipe = Wipe::Gathers { from, old: None, since: None, ebbs: None };
         cx.notify();
+        #[cfg(not(target_os = "linux"))]
+        let look = crate::sys::main_target().and_then(crate::sys::look_at);
         cx.spawn(async move |this, cx| {
             /// The window's own thread has to answer, and it has nothing else to do.
             const LONGEST: Duration = Duration::from_millis(150);
             let shot = cx.background_executor().spawn(async move {
-                #[cfg(windows)]
-                return crate::sys::main_target().and_then(crate::sys::picture_of).and_then(Shot::of);
-                #[cfg(not(windows))]
+                #[cfg(not(target_os = "linux"))]
+                return look.and_then(|look| look()).and_then(Shot::of);
+                #[cfg(target_os = "linux")]
                 None
             });
             let late = cx.background_executor().timer(LONGEST);
@@ -201,7 +205,7 @@ impl AppModel {
 
     /// The old window stands over this one from now on; `wipe_bursts` lets the light go through. `held`: the button round
     /// which it has gathered in the picture.
-    #[cfg(windows)]
+    #[cfg(not(target_os = "linux"))]
     pub fn wipe_covers(&mut self, old: Shot, new: Option<Shot>, held: Option<Rect>, cx: &mut Context<Self>) {
         self.win.wipe = Wipe::Covers { old: Some(Arc::new(old)), new: new.map(Arc::new), held, alone: false };
         cx.notify();
@@ -221,9 +225,9 @@ impl AppModel {
 
     /// The demo has put its version in without a restart: the light goes on in the same window.
     pub(crate) fn wipe_in_place(&mut self, cx: &mut Context<Self>) {
-        #[cfg(windows)]
-        if let Some((held, target)) = self.light_held().zip(crate::sys::main_target()) {
-            let shot = cx.background_executor().spawn(async move { crate::sys::picture_of(target).and_then(Shot::of) });
+        #[cfg(not(target_os = "linux"))]
+        if let Some((held, look)) = self.light_held().zip(crate::sys::main_target().and_then(crate::sys::look_at)) {
+            let shot = cx.background_executor().spawn(async move { look().and_then(Shot::of) });
             cx.spawn(async move |this, cx| {
                 let shot = shot.await;
                 let _ = this.update(cx, |m: &mut AppModel, cx| match shot {
@@ -423,7 +427,9 @@ impl Render for WipeView {
         // Nothing is known of a place: where the pill stands as a rule.
         let button = from.unwrap_or([room.width.as_f32() * 0.62, 8., 100., 30.]);
         let mut gone = 0.;
-        if stage != Stage::Waits {
+        // The next one has a picture of this window: it stays as it is there.
+        let still = self.last.is_some() && crate::handover::still();
+        if stage != Stage::Waits && !still {
             window.request_animation_frame();
             let calm = matches!(stage, Stage::Gathers { .. })
                 && self.last.as_ref().is_some_and(|(_, at)| at.elapsed() < CALM);
@@ -508,8 +514,8 @@ mod tests {
 
     #[test]
     fn a_picture_that_is_none_is_not_taken() {
-        assert!(Shot::of(Picture { px: Vec::new(), w: 0, h: 0 }).is_none());
-        let shot = Shot::of(Picture { px: vec![7; 40 * 30 * 4], w: 40, h: 30 }).unwrap();
+        assert!(Shot::of(Picture::default()).is_none());
+        let shot = Shot::of(Picture { px: vec![7; 40 * 30 * 4], w: 40, h: 30, over: vec![[2, 2, 9, 9]] }).unwrap();
         assert_eq!(shot.whole.size(0), size(gpui_kit::DevicePixels(40), gpui_kit::DevicePixels(30)));
     }
 
