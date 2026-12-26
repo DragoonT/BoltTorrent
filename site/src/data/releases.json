@@ -1,5 +1,5 @@
 {
- "changes": 343,
+ "changes": 390,
  "versions": [
   {
    "v": "2.1.0",
@@ -1310,6 +1310,181 @@
      "w": 1600,
      "h": 556,
      "alt": "BoltTorrent 2.8.2: every torrent has a face"
+    }
+   }
+  },
+  {
+   "v": "2.9.0",
+   "date": "2026-12-26",
+   "intro": [],
+   "groups": [
+    {
+     "t": "Memory and speed",
+     "items": [
+      "BoltTorrent takes much less memory, most of all with a long list: with a thousand torrents 44 MB, not 114, and in the tray, where it started, 20. What it used to keep ready for each torrent all day it keeps now only while that torrent has work: a torrent that is seeded and that nobody asks for costs next to nothing.",
+      "In the tray BoltTorrent takes 4 to 10 MB with a short list. Half a minute after the window went there it is put away altogether, and the video card’s driver with it. Open it again and everything is as you left it: the torrent, the filters, the place in the list, the word you were typing. Started in the tray, it makes no window until you ask for one. After a start the window comes up sooner.",
+      "While a long list loads at a start, no download begins before the queue has a place for it. Some began for a second and were stopped again.",
+      "After a start a long list reaches its trackers in seconds. A tracker that is down is found out once for all the torrents that have it and no longer keeps the others waiting: with a thousand torrents, each with three dead trackers and one that works, the one that works used to hear of the last of them after two minutes, and after much longer where the dead ones say nothing at all. Now it takes ten seconds. When a tracker comes back, all its torrents ask it again at once.",
+      "Downloads ask their trackers before finished torrents do, and the ones where you press “Announce now” go before all others.",
+      "On a slow or busy disk the window and the Web UI no longer stand still while a change is being saved."
+     ]
+    },
+    {
+     "t": "The list",
+     "items": [
+      "<b>Rows</b> are a table you read at a glance. Under a name stand its size and its labels, and beside it four columns with headings: the copies given away, or how much is here, over a thin bar; the last 24 hours; the total; and the speed, or when somebody took it last. Press a heading to sort by it, press it again to turn the order round.",
+      "A row shows what is in the torrent: the icon of a program, a frame of a film, a photo, the cover of an album, taken from the file itself. A <code>.dmg</code> has none on Windows and borrows the icon of the same program for Windows if that is in the list. Where there is no picture stands the kind of the file, ISO or ZIP.",
+      "Downloads and seeds in one list are told apart by their colour: a download is blue with an arrow down, a seed is white with your accent and an arrow up. What is paused or waits is paler.",
+      "Pause, play and the folder come up under the pointer, and “⋯” is always there. The trees, the flags and the dots of the peers have left the rows. You find them in the details and in the hints.",
+      "A torrent that was taken long ago says so (“over a week ago”). It used to say “nobody yet”.",
+      "Sorted by speed, the torrents that stand go by when they were taken last."
+     ]
+    },
+    {
+     "t": "The window",
+     "items": [
+      "The signs of pause, play and fast forward are solid everywhere: the outlined pause was four thin lines.",
+      "The marks of the milestones are alive: point at the sprout, the tree, the grove or the flag, and it sways as in a light wind that comes from the side of your pointer. The trees of a grove sway one after the other, and now and then a leaf comes down.",
+      "Icons no longer jump one after another as the pointer goes over them. Only a few move, softly and each in its own way, when you stop on them: the needle of the speed gauge swings over, the gear turns, waves run out from the RSS sign, the telescope looks up, something falls into the tray of Downloads. With animations off nothing moves.",
+      "On Windows an update no longer takes the window away. It stays where it is while the files change, and the new version takes its place: the same size, tab, torrent, filters, search and scroll, the same page of Settings. A window in the tray stays in the tray. You will see it from the update after this one.",
+      "An update shows that it is in: a wave of lime light rises from the foot of the window, takes the old version with it and leaves the new one behind. It takes a second and a half and holds nothing up. With animations off the new window is simply there.",
+      "On Windows a new version is unpacked as soon as it is downloaded. The update itself then begins at once, and one that waited for the next start goes in sooner.",
+      "On Windows BoltTorrent takes 40 MB less on the disk. Its very first window, a second program nobody opens any more, came along with every version (<code>bolttorrent-classic.exe</code>). An update takes it away. The look “Classic” is another thing and stays."
+     ]
+    },
+    {
+     "t": "Details",
+     "items": [
+      "<b>Peers</b> can be selected: click one, hold Ctrl or Shift for several, press Ctrl+A for all, go on with the arrows. Ctrl+C copies their addresses, and the menu copies or bans all of them at once. The line under the pointer is lighter.",
+      "In <b>Classic</b> you can drag the columns of <b>Trackers</b> too, as those of Peers and Files. A double click on the edge puts a column back.",
+      "In the <b>Log</b> of Classic, Ctrl+A selects its lines. It used to select all torrents in the list above."
+     ]
+    },
+    {
+     "t": "VPN",
+     "items": [
+      "<b>Settings → VPN</b> is new. On top stands whether your address is hidden and which one others see, with one switch beside it. Under that: which VPN it is and how fast it answers, whether peers can get in, and what happens when it goes away. The block turns amber when the VPN is gone and your torrents wait, and red when others see your usual address.",
+      "The switch turns on the VPN you used last. While that one connects the switch stands half-way, and you can cancel. With none to turn on it takes you to the list and says what is the matter.",
+      "What goes through the VPN is a choice of two large cards: all torrents, or only your seeds. You can choose before you turn the VPN on.",
+      "A strip shows the last 7 days: when the VPN was there, and when it was gone and your torrents waited. Point at a part to see when that was and for how long. BoltTorrent begins to remember this with this version and keeps the times alone, on your computer. While it is closed the strip stays empty.",
+      "If your downloads and your seeds go through two VPNs, the page shows which address others see for each.",
+      "When only your seeds go through a VPN and it is gone, <b>Settings → VPN</b> says that they wait for it. For a VPN whose name was never chosen by hand the page said that nothing goes through a VPN."
+     ]
+    },
+    {
+     "t": "Network",
+     "items": [
+      "Downloads tied to a network adapter can ask the system for the addresses of trackers: <b>Settings → Network → Ask the system for tracker addresses</b>. It is for a proxy program such as Mihomo in TUN mode that lets no DNS out through your Ethernet or Wi-Fi, so trackers were never found. Trackers and peers are still connected to through that adapter only. Off at first, never used with a VPN’s adapter."
+     ]
+    },
+    {
+     "t": "Statistics and awards",
+     "items": [
+      "The card over the chart opens and shuts softly when a day has more or less to tell, instead of jumping to another height.",
+      "Point at a trophy and you do not know what it will do: one that has more than one thing to show picks one of them, never the same twice in a row. That goes for the row in Statistics, the window of awards and the large one. Point at it again before it has come to rest and it starts anew, without a jump.",
+      "The rocket of <b>Terabyte</b> has new scenes. It bursts out of a cloud. Under the pointer its nose opens like a lid and the pilot climbs out and throws parcels to everybody, or the engine dies and catches again at the last moment.",
+      "The planet of <b>Ten terabytes</b> has new scenes. Its moon draws the ring. Under the pointer the storm on it opens and is an eye, or the moon jumps onto the ring and rides it like a roller coaster.",
+      "The balloon of <b>A hundred gigabytes</b> has a second play: a gull sits down on top of it, and it sinks.",
+      "The galaxy of <b>A hundred terabytes</b> has a second play: two jets of light shoot out of its core.",
+      "The wolf of <b>Full moon</b> has a second play: it takes a bite out of the moon.",
+      "The cup of <b>Fiftyfold</b> has a second play: a ray of light goes into its diamond and comes out as a rainbow.",
+      "The winged cup of <b>Hundredfold</b> has a second play: somebody lives in its fire.",
+      "The whale of <b>Whale</b> has a second play: its fountain brings up a rubber duck.",
+      "The medal of <b>A hundred copies</b> has a second play: it makes copies of itself.",
+      "The torch of <b>Marathon</b> has a second play: it is whirled and draws a wheel of fire.",
+      "The gold cup of <b>Tenfold</b> has a second play: its coins pop like popcorn.",
+      "The magnet of <b>Ten downloads</b> has a second play: its poles change, and the cubes cannot land on it.",
+      "The labels of <b>Tidy</b> have a second play: their signs jump off and get muddled."
+     ]
+    },
+    {
+     "t": "Search",
+     "items": [
+      "Choose which source to search directly beside the category menu: only enabled sources, all plugins, the built-in Internet Archive, or a single Torznab indexer or plugin. Long lists scroll inside a menu with a visible scrollbar, which opens at the one you chose.",
+      "The Search empty state stays clean with many sources installed (shows the first four names and how many more), keeps its icon from being squished, and drops the duplicate recent-searches list from the middle of the card (the clock icon in the search bar keeps your history).",
+      "The search tab bar stays visible even with a single search open, so you can always see which query the results belong to and close it with <code>×</code>."
+     ]
+    }
+   ],
+   "changes": 47,
+   "fixed": 0,
+   "story": {
+    "title": "A thousand torrents in 44 MB",
+    "lead": "A long list takes less than half of the memory it took, and reaches its trackers in seconds after a start. The rows are a table with a picture of what is inside, the VPN has a page with one switch, and trophies no longer do the same thing every time.",
+    "features": [
+     {
+      "alt": "Files that say only MKV, FLAC or EXE leap out of the list and open into what is in them: a lighthouse from a film, the cover of an album, a photo of a lake. They go back to their rows, and a press on a heading sorts the table",
+      "t": "A list you read at a glance",
+      "d": "Every row shows what is in it: the icon of the program, a frame of the film, the cover of the album, taken from the file itself. Downloads are blue, seeds are white and lemon, and the columns have headings. Press one to sort.",
+      "src": "/releases/2.9.0/rows.webp",
+      "w": 720,
+      "h": 480,
+      "film": "/releases/2.9.0/rows-film.webp",
+      "ms": 10000
+     },
+     {
+      "alt": "A thousand lit discs stand for a thousand torrents, 114 MB in 2.8.2. In 2.9 all of them fall asleep but the few that somebody asks for, and it is 44 MB. In the tray it goes down to 4 to 10 MB",
+      "t": "Less memory",
+      "d": "With a thousand torrents BoltTorrent takes 44 MB. The last version took 114. A torrent that nobody asks for costs next to nothing now, and in the tray a short list needs 4 to 10 MB.",
+      "src": "/releases/2.9.0/light.webp",
+      "w": 720,
+      "h": 480,
+      "film": "/releases/2.9.0/light-film.webp",
+      "ms": 13000
+     },
+     {
+      "alt": "A switch goes over the address 203.0.113.24 and others see 185.65.134.12. When the VPN goes away everything turns amber and three torrents wait. It comes back, and a strip keeps the time it was gone",
+      "t": "One switch for the VPN",
+      "d": "<b>Settings → VPN</b> says whether your address is hidden and which one others see. When the VPN goes away your torrents wait for it, and a strip shows when that happened in the last 7 days. <a href=\"https://github.com/Piwqust/BoltTorrent/blob/main/docs/VPN.md\">How it works</a>",
+      "src": "/releases/2.9.0/vpn.webp",
+      "w": 720,
+      "h": 480,
+      "film": "/releases/2.9.0/vpn-film.webp",
+      "ms": 12000
+     },
+     {
+      "alt": "Four trackers with a thousand torrents before each. In 2.8.2 every torrent finds out for itself that three are down: two minutes. In 2.9 one torrent knocks, three shutters come down for all, and the rest go to the tracker that works: ten seconds",
+      "t": "Trackers in ten seconds",
+      "d": "A tracker that is down is found out once for all the torrents that have it. With a thousand torrents and three dead trackers in each, the one that works used to hear of the last torrent after two minutes. Now it takes ten seconds.",
+      "src": "/releases/2.9.0/trackers.webp",
+      "w": 720,
+      "h": 480,
+      "film": "/releases/2.9.0/trackers-film.webp",
+      "ms": 11733
+     },
+     {
+      "alt": "Point at the magnet trophy and a cube jumps from one arm to the other. Point again: its poles change and the cubes hang in the air. Then the planet comes, and its moon rides the ring",
+      "t": "Trophies that surprise",
+      "d": "Point at a trophy and you do not know what it will do. Eleven of them have a second play, and the rocket and the planet have new ones. The same one never comes twice in a row.",
+      "src": "/releases/2.9.0/awards.webp",
+      "w": 720,
+      "h": 480,
+      "film": "/releases/2.9.0/awards-film.webp",
+      "ms": 12000
+     },
+     {
+      "alt": "A list of sources stands beside the categories. Open Films is chosen, Search is pressed, and four answers come, all from Open Films, in a tab of their own",
+      "t": "Choose where to search",
+      "d": "Beside the categories you pick the source: the ones you enabled, all plugins, the Internet Archive, or a single indexer. The list opens at the one you chose. By <a href=\"https://github.com/faahiero\">@faahiero</a>.",
+      "src": "/releases/2.9.0/search.webp",
+      "w": 720,
+      "h": 480,
+      "film": "/releases/2.9.0/search-film.webp",
+      "ms": 8500
+     }
+    ],
+    "also": "peers can be selected, several at once, to copy their addresses or ban them, and in Classic the columns of Trackers are dragged like the others. Pause, play and the folder come up under the pointer in a row. Saving a change no longer holds up the window or the Web UI on a slow disk. While a long list loads, no download begins before its turn. Downloads ask their trackers before finished torrents do. On Windows BoltTorrent takes 40 MB less on the disk: the very first window of the program, which nobody opens any more, is gone.",
+    "people": [
+     "faahiero",
+     "redfieldw",
+     "haasinc42",
+     "UkrZilla"
+    ],
+    "cover": {
+     "src": "/releases/2.9.0/cover.webp",
+     "w": 1600,
+     "h": 533,
+     "alt": "BoltTorrent 2.9.0: a thousand torrents in 44 MB"
     }
    }
   }
