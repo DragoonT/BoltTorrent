@@ -245,6 +245,10 @@ pub fn look_at(target: WindowTarget) -> Option<Look> {
     Some(Box::new(move || grab(number, size, &over)))
 }
 
+pub fn look_at_main() -> Option<Look> {
+    super::main_target().and_then(look_at)
+}
+
 /// For a picture of the window that stands before this program's own: it takes it itself.
 pub fn look_at_the_last(_: &Stood, pid: u32) -> Look {
     const LONGEST: Duration = Duration::from_millis(500);

@@ -1,7 +1,8 @@
 //! Linux: an AppImage replaces itself. It is one file, and `$APPIMAGE` says where it lies. The new one is
-//! downloaded beside it under a hidden name, so on the same disk; once BoltTorrent has quit, a helper tries
-//! the new one, exchanges the two files in one step of the file system, starts it and waits until it
-//! answers. One that does not start is exchanged back. At every moment there is a whole program in its place.
+//! downloaded beside it under a hidden name, so on the same disk; a helper tries the new one, and once BoltTorrent
+//! has quit, or has let go of all but its window (`winint::handover`), it exchanges the two files in one step of
+//! the file system, starts the new one and waits until it answers. One that does not start is exchanged back. At
+//! every moment there is a whole program in its place.
 //!
 //! The helper is the same program, started with [`HELPER`] and a file that says what to do ([`Job`]), out of the
 //! AppImage that is being replaced: what is mounted stays readable whatever its file is called then.
@@ -21,6 +22,7 @@ use std::{
 use serde::{Deserialize, Serialize};
 
 use super::{Package, UpdateFault, manifest::Pack, place::Place};
+use crate::winint;
 
 /// The argument that makes the program its own helper.
 pub const HELPER: &str = "--finish-update";
@@ -43,6 +45,8 @@ pub mod code {
 const LEAVE: Duration = Duration::from_secs(240);
 /// By then the new version has read what became of the update.
 const ANSWER: Duration = Duration::from_secs(90);
+/// How often it looks whether the old one has left.
+const STEP: Duration = Duration::from_millis(10);
 /// The new version has said its `--help` by then.
 const TRY: Duration = Duration::from_secs(60);
 
@@ -129,7 +133,7 @@ pub fn make_ready(ready: &Path, file: &Path) -> Result<(), UpdateFault> {
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 pub struct Job {
-    /// The BoltTorrent that has to quit first.
+    /// The BoltTorrent that has to quit first, or to let go of everything but its window.
     pub wait: i32,
     /// The AppImage, and what was there when the job was written.
     pub file: PathBuf,
@@ -173,6 +177,19 @@ fn from_outside(image: &Path) -> Command {
     cmd.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
     cmd.current_dir("/");
     cmd
+}
+
+/// The program once more, as if a click had started it: the AppImage where this one came from one, by its name, so that it is
+/// the new one if that stands there by now.
+pub fn start_again(args: &[OsString]) -> io::Result<()> {
+    let exe = std::env::current_exe()?;
+    let image = match place(&exe) {
+        Place::AppImage { file } => file,
+        _ => exe,
+    };
+    let mut cmd = from_outside(&image);
+    cmd.args(args);
+    on_its_own(cmd).map(|_| ())
 }
 
 /// It is in a session of its own and outlives this process.
@@ -225,6 +242,8 @@ fn note(log: &Path, line: &str) {
 /// What the helper does to the running computer; the tests have one of their own.
 trait World {
     fn alive(&self, pid: i32) -> bool;
+    /// It runs, but nothing is left of it except its window (`winint::handover`).
+    fn stands(&self, pid: i32) -> bool;
     /// The new version starts here at all: everything it needs is there.
     fn tries(&self, image: &Path) -> bool;
     fn open(&mut self, image: &Path, args: &[String]) -> io::Result<()>;
@@ -244,6 +263,10 @@ impl World for Live {
         // its number: its state is Z then, the word after its name in brackets.
         std::fs::read_to_string(format!("/proc/{pid}/stat"))
             .is_ok_and(|s| !s.rsplit(')').next().is_some_and(|rest| rest.trim_start().starts_with(['Z', 'X'])))
+    }
+
+    fn stands(&self, pid: i32) -> bool {
+        u32::try_from(pid).is_ok_and(winint::handover::has_let_go)
     }
 
     fn tries(&self, image: &Path) -> bool {
@@ -342,23 +365,29 @@ fn finish(job: &Job, world: &mut dyn World, log: &dyn Fn(&str)) -> i32 {
         }
         code
     };
+    // What takes time is done while BoltTorrent still closes, or before it has begun to.
     let began = Instant::now();
+    let whole = super::is_whole(&job.ready, &job.pack);
+    let ready = Stamp::of(&job.ready).ok();
+    let starts = whole && world.tries(&job.ready);
+    log(&format!("the new version was tried in {} ms", began.elapsed().as_millis()));
     let mut waited = Duration::ZERO;
-    while world.alive(job.wait) {
+    while world.alive(job.wait) && !world.stands(job.wait) {
         if waited >= LEAVE {
             log("BoltTorrent did not quit; nothing was changed");
             return tell(code::RUNNING);
         }
-        world.rest(Duration::from_millis(50));
-        waited += Duration::from_millis(50);
+        world.rest(STEP);
+        waited += STEP;
     }
-    log(&format!("BoltTorrent has quit after {} ms", began.elapsed().as_millis()));
+    let left = if world.alive(job.wait) { "let go, its window stands" } else { "quit" };
+    log(&format!("BoltTorrent has {left}: after {} ms", began.elapsed().as_millis()));
 
-    let same = Stamp::of(&job.file).is_ok_and(|now| now == job.was);
-    let mut done = if !same || !super::is_whole(&job.ready, &job.pack) {
+    let same = |file: &Path, was: Option<&Stamp>| was.is_some() && Stamp::of(file).ok().as_ref() == was;
+    let mut done = if !whole || !same(&job.file, Some(&job.was)) || !same(&job.ready, ready.as_ref()) {
         log("the AppImage is not the one that was there, or the new one has changed");
         code::GONE
-    } else if !world.tries(&job.ready) {
+    } else if !starts {
         // Before anything is changed: it is quicker than going back, and when BoltTorrent stays closed
         // nobody would notice until the next start.
         log("the new version does not start on this computer; nothing was changed");

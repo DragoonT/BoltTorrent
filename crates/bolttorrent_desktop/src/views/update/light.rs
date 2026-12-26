@@ -110,8 +110,6 @@ fn by_rows<T: Send>(rows: &mut [T], len: usize, fill: impl Fn(usize, &mut [T]) +
     });
 }
 
-// On Linux no window is left to take a picture of.
-#[cfg_attr(target_os = "linux", allow(dead_code))]
 impl Picture {
     /// `w` by `h`, each pixel the middle of those that lie under it.
     pub fn less(&self, w: usize, h: usize) -> Picture {
@@ -215,7 +213,6 @@ impl Picture {
     }
 }
 
-#[cfg_attr(target_os = "linux", allow(dead_code))]
 impl Glass {
     /// `of` a window, `w` by `h`: as big as the light will be painted.
     pub fn of(of: &Picture, w: usize, h: usize) -> Option<Self> {

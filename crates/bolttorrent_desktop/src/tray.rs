@@ -13,7 +13,6 @@ pub enum WindowAction {
     TaskbarCreated,
     /// The program's files are about to change (`tools\deploy.ps1`): the engine closes, the window stays till
     /// the next BoltTorrent's is there.
-    #[cfg(not(target_os = "linux"))]
     MakeWay,
     /// The token of whoever the user pressed: the window may come to the front with it.
     #[cfg(target_os = "linux")]

@@ -52,7 +52,10 @@ ksni = { version = "0.3", features = ["blocking"] }
 # GPUI brings all of these already.
 raw-window-handle = "0.6"
 wayland-client = { version = "0.31", features = ["system"] }
-wayland-protocols = { version = "0.32", features = ["client", "staging"] }
+wayland-protocols = { version = "0.32", features = ["client", "staging", "unstable"] }
+x11rb = "0.13"
+# What draws the window gives a picture of it (vendor/gpui_renderer_wgpu).
+gpui_renderer_wgpu = "0.3.0"
 
 [target.'cfg(target_os = "macos")'.dependencies]
 tray-icon = { version = "0.27", default-features = false }

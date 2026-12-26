@@ -1299,7 +1299,6 @@ pub struct LiveRun {
     pub win_rx: async_channel::Receiver<WindowAction>,
     pub starts_minimized: bool,
     /// How it lets go of everything but its window.
-    #[cfg(not(target_os = "linux"))]
     pub make_way: crate::handover::MakeWay,
     /// Takes the files and links macOS hands over.
     #[cfg(target_os = "macos")]
@@ -1430,6 +1429,11 @@ fn asks_to_close(model: Entity<AppModel>, window: &mut Window, cx: &mut App) {
 #[cfg(target_os = "linux")]
 fn asks_to_close(model: Entity<AppModel>, window: &mut Window, cx: &mut App) {
     chrome::on_close(window, cx, move |window, cx| {
+        // Nothing is left behind it: who closes the picture need not wait for the next one.
+        if crate::handover::standing() {
+            sys::takes_name_back();
+            return true;
+        }
         let (wanted, shown) = cx
             .try_global::<tray::Tray>()
             .map_or((false, false), |t| (t.wanted(), t.active()));
@@ -1679,6 +1683,121 @@ fn not_in_dock(cx: &mut AsyncApp) -> bool {
     cx.update(|cx| cx.graphical_environment().is_none())
 }
 
+/// On Linux: the window of this one is made last, over the one that stands, and its first frame is a picture of that. Only then
+/// that one goes, and the light bursts through the picture (`sys::before_it_is_seen` says how it gets to the same place).
+#[cfg(target_os = "linux")]
+async fn come_over(like: crate::handover::Stood, note: &Note, model: &Entity<AppModel>, cx: &mut AsyncApp) -> anyhow::Result<()> {
+    use crate::{handover::How, views::update::wipe::Shot};
+    use bolttorrent_services::handover::{has_let_go, placed, taken_over};
+    // As in `come_in`.
+    const ANSWER: Duration = Duration::from_secs(8);
+    const COMING: Duration = Duration::from_millis(700);
+    const PARTS: Duration = Duration::from_millis(80);
+    const LOOK: Duration = Duration::from_millis(10);
+    /// A window manager answers in a frame or two.
+    const MOVES: usize = 10;
+    /// Until a desktop has let the new window grow or fade in (GNOME 150 ms, KDE 200): nothing of it can be seen so long.
+    const COMES_IN: Duration = Duration::from_millis(260);
+    const GOES: Duration = Duration::from_secs(1);
+    let mut waited = Duration::ZERO;
+    while waited < ANSWER && cx.update(|cx| model.read(cx).still_empty()) {
+        cx.background_executor().timer(LOOK).await;
+        waited += LOOK;
+        if waited >= COMING && cx.update(|cx| model.read(cx).snap.is_some()) {
+            break;
+        }
+    }
+    let there = has_let_go(note.pid);
+    let mut lights = false;
+    if there {
+        if !crate::motion::reduced() {
+            let look = sys::look_at_the_last(&like, note.pid);
+            let old = cx.background_executor().spawn(async move { look().and_then(Shot::of) }).await;
+            if let Some(old) = old {
+                lights = true;
+                model.update(cx, |m, cx| m.wipe_covers(old, None, note.light, cx));
+            }
+        }
+        sys::comes_over(like, note.pid);
+    } else {
+        // It has gone meanwhile.
+        model.update(cx, |m, _| m.wipe_alone());
+    }
+    let opened = open_like(&like, model, cx).await?;
+    drawn(Some(opened), cx).await;
+    for _ in 0..MOVES {
+        if opened.update(cx, |_, window, _| sys::is_there(window, &like)).unwrap_or(true) {
+            break;
+        }
+        cx.background_executor().timer(LOOK).await;
+    }
+    // It has its place, and the old one may take its name back: the sooner the better (`sys::takes_name_back`).
+    drawn(Some(opened), cx).await;
+    sys::on_its_own();
+    placed(note.pid);
+    // What a part of the window asks for itself once it is drawn comes under the picture.
+    let least = if like.how == How::Tiled { PARTS } else { COMES_IN };
+    waited = Duration::ZERO;
+    while waited < least || (waited < COMING && cx.update(|cx| model.read(cx).still_coming())) {
+        cx.background_executor().timer(LOOK).await;
+        waited += LOOK;
+    }
+    let _ = opened.update(cx, |_, window, _| sys::lets_be_seen(window));
+    drawn(Some(opened), cx).await;
+    drawn(Some(opened), cx).await;
+    taken_over(note.pid);
+    if lights {
+        model.update(cx, |m, cx| m.wipe_bursts(cx));
+    }
+    // The desktop gives the keys to a window that comes up over the one that had them; else they are asked for.
+    let keys = like.how == How::Tiled || !like.front || opened.update(cx, |_, window, _| window.is_window_active()).unwrap_or(true);
+    if !keys {
+        let _ = opened.update(cx, |_, window, _| sys::raise(window, None));
+    }
+    // KDE numbers the windows of one name, and this one would be the second until it has another.
+    let old = note.pid;
+    cx.background_executor().spawn(async move { bolttorrent_services::handover::wait_hidden(old, GOES) }).await;
+    let _ = opened.update(cx, |_, window, cx| {
+        let title = crate::views::session_ctl::title_text(model.read(cx));
+        window.set_window_title(&format!("{title}…"));
+        window.set_window_title(&title);
+    });
+    Ok(())
+}
+
+/// The main window of a BoltTorrent that has been without one, as big as the one it follows.
+#[cfg(target_os = "linux")]
+async fn open_like(
+    like: &crate::handover::Stood,
+    model: &Entity<AppModel>,
+    cx: &mut AsyncApp,
+) -> anyhow::Result<gpui_kit::AnyWindowHandle> {
+    let [x, y, right, foot] = like.rect.map(|v| px(v as f32));
+    let normal = like.how != crate::handover::How::Maximized;
+    let opening = cx.update(|cx| {
+        mini::main_comes(cx);
+        let how = cx.global::<MainWindow>().clone();
+        let mut options = how.options(&model.read(cx).prefs, cx);
+        if normal {
+            let bounds = gpui_kit::Bounds { origin: gpui_kit::point(x, y), size: size(right - x, foot - y) };
+            options.window_bounds = Some(WindowBounds::Windowed(bounds));
+        }
+        let m = model.clone();
+        cx.open_window(options, move |window, cx| {
+            sys::before_it_is_seen(window);
+            how.root(m, window, cx)
+        })
+    });
+    let opened = opening.await?;
+    cx.update(|cx| {
+        take_up(opened, model, false, cx);
+        mini::main_is_back(opened.into(), cx);
+        model.update(cx, |m, cx| m.scroll_back(cx));
+        popout::restore_with_main(cx);
+    });
+    Ok(opened.into())
+}
+
 /// Something of the window is on the screen: macOS lets one that is covered draw nothing.
 #[cfg(target_os = "macos")]
 fn in_sight(window: Option<gpui_kit::AnyWindowHandle>, cx: &mut AsyncApp) -> bool {
@@ -1852,7 +1971,6 @@ pub fn run(backend: Arc<dyn Backend>, mut o: RunOptions) -> i32 {
             let follows = note.as_ref().is_some_and(|n| bolttorrent_services::handover::has_let_go(n.pid));
             if let Some(live) = &o.live {
                 cx.set_global(tray::Tray::default());
-                #[cfg(not(target_os = "linux"))]
                 cx.set_global(live.make_way.clone());
                 if !follows {
                     live.sync_tray(o.offscreen, cx);
@@ -1861,7 +1979,6 @@ pub fn run(backend: Arc<dyn Backend>, mut o: RunOptions) -> i32 {
                 // list is saved and the trackers are told here, in the few seconds it gives.
                 let (services, rt) = (live.services.clone(), live.rt.clone());
                 cx.on_app_quit(move |_| {
-                    #[cfg(not(target_os = "linux"))]
                     if crate::handover::standing() {
                         // It is being done already, on a thread that ends with the program.
                         if shell::session_ending() {
@@ -1882,14 +1999,9 @@ pub fn run(backend: Arc<dyn Backend>, mut o: RunOptions) -> i32 {
             let starts_minimized = starts_minimized
                 || (o.live.is_some() && !o.offscreen && sys::opened_at_login());
             // After an update the window comes back as it was, whatever Settings say of a start.
-            #[cfg(not(target_os = "linux"))]
             let stood = note.as_ref().and_then(|n| n.window).filter(|_| !o.offscreen);
-            #[cfg(not(target_os = "linux"))]
             let (placed, starts_minimized) = (stood.is_some(), stood.map_or(starts_minimized, |w| !w.how.seen()));
-            #[cfg(not(target_os = "linux"))]
             let show = !o.offscreen && !starts_minimized && stood.is_none();
-            #[cfg(target_os = "linux")]
-            let show = !o.offscreen && !starts_minimized;
             let open_mini = o.start.open.as_deref() == Some("mini");
             let restore_mini = !o.offscreen && o.prefs.mini.open;
             // `--open stats-window|details-window`: a panel in its own window, for pictures.
@@ -1932,10 +2044,7 @@ pub fn run(backend: Arc<dyn Backend>, mut o: RunOptions) -> i32 {
             );
             let was_open = note.as_ref().map(|n| n.open.clone());
             // Where the old window does not stand any more, the light comes over the bare ground.
-            #[cfg(not(target_os = "linux"))]
             let stands = stood.is_some_and(|w| w.how.seen());
-            #[cfg(target_os = "linux")]
-            let stands = false;
             let lights = (note.is_some() || o.first_start) && !stands;
             let make = move |cx: &mut App| {
                 cx.new(|cx| {
@@ -1955,8 +2064,11 @@ pub fn run(backend: Arc<dyn Backend>, mut o: RunOptions) -> i32 {
                 Some(w) => w.how == crate::handover::How::Away,
                 None => starts_minimized && (o.offscreen || cx.global::<tray::Tray>().active()),
             };
-            #[cfg(not(windows))]
+            #[cfg(target_os = "macos")]
             let without = starts_minimized;
+            // One that takes another's place opens its window last (`come_over`).
+            #[cfg(target_os = "linux")]
+            let without = starts_minimized || stands;
             // On Linux GPUI shows every window it makes.
             cx.set_global(MainWindow { show: cfg!(target_os = "linux"), ..how.clone() });
             let model = made.clone();
@@ -2069,6 +2181,18 @@ pub fn run(backend: Arc<dyn Backend>, mut o: RunOptions) -> i32 {
                         sys::park_window(target, o.size);
                     }
                     let window = opened.map(Into::into);
+                    #[cfg(target_os = "linux")]
+                    if let Some(like) = stood.filter(|w| w.how.seen()) {
+                        if let Err(e) = come_over(like, &note, &model, cx).await {
+                            sys::fatal(&sys::start::no_window(&format!("{e:#}")));
+                            EXIT_CODE.store(1, Ordering::SeqCst);
+                            cx.update(|cx| cx.quit());
+                            return;
+                        }
+                    } else {
+                        come_in(note.clone(), &model, window, main_target, cx).await;
+                    }
+                    #[cfg(not(target_os = "linux"))]
                     come_in(note, &model, window, main_target, cx).await;
                     if follows && let Some(live) = &o.live {
                         cx.update(|cx| live.sync_tray(o.offscreen, cx));
@@ -2078,7 +2202,7 @@ pub fn run(backend: Arc<dyn Backend>, mut o: RunOptions) -> i32 {
                     let offscreen = o.offscreen;
                     // Started minimised, not into the tray.
                     #[cfg(target_os = "linux")]
-                    if without && !offscreen && !cx.update(|cx| cx.global::<tray::Tray>().wanted()) {
+                    if without && !placed && !offscreen && !cx.update(|cx| cx.global::<tray::Tray>().wanted()) {
                         cx.update(|cx| keep_a_way_back(Duration::ZERO, cx));
                     }
                     #[cfg(not(target_os = "linux"))]
@@ -2162,7 +2286,6 @@ pub fn run(backend: Arc<dyn Backend>, mut o: RunOptions) -> i32 {
                                 }
                                 #[cfg(windows)]
                                 WindowAction::TaskbarCreated => cx.update(shell::taskbar_created),
-                                #[cfg(not(target_os = "linux"))]
                                 WindowAction::MakeWay => {
                                     // The files are changed by who asks: a downloaded version waits.
                                     live.services.hold_update();

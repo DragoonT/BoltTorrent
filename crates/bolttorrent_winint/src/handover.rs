@@ -1,4 +1,4 @@
-//! One BoltTorrent gives its place to the next one without a hole on the screen (Windows and macOS).
+//! One BoltTorrent gives its place to the next one without a hole on the screen.
 //!
 //! The one that leaves closes its engine, saves everything, lets go of the data folder and of every
 //! port, and then only its window is left, a still picture. Whoever changes the program's files does it
@@ -7,7 +7,7 @@
 //! once: the next one starts its own only with the locks of the data folder in its hands, and those are
 //! let go of last.
 //!
-//! Three signs of the one that leaves, each with its process id in the name (named events on Windows, `mac.rs` for a Mac):
+//! Three signs of the one that leaves, each with its process id in the name (named events on Windows, `mac.rs` for a Mac, `linux.rs`):
 //!
 //! * `make-way`: set by whoever is about to change its files (`tools\deploy.ps1`);
 //! * `let-go`: set by itself, once it has nothing left but its window. The installer
@@ -20,7 +20,7 @@ use std::time::Duration;
 
 /// A window as it looked: rows from the top, blue first; `over`: where the system draws something of its own over it, left,
 /// top, width and height.
-#[cfg(target_os = "macos")]
+#[cfg(unix)]
 pub struct Seen {
     pub px: Vec<u8>,
     pub w: usize,
@@ -153,32 +153,9 @@ mod imp {
 #[path = "handover/mac.rs"]
 mod imp;
 
-#[cfg(not(any(windows, target_os = "macos")))]
-mod imp {
-    use std::time::Duration;
-
-    pub fn listen(_make_way: impl FnOnce() + Send + 'static) -> bool {
-        false
-    }
-    pub fn ask(_pid: u32) -> bool {
-        false
-    }
-    pub fn let_go() -> bool {
-        false
-    }
-    pub fn has_let_go(_pid: u32) -> bool {
-        false
-    }
-    pub fn wait_left(_pid: u32, _wait: Duration) -> bool {
-        false
-    }
-    pub fn wait_taken_over(_wait: Duration) -> bool {
-        false
-    }
-    pub fn taken_over(_pid: u32) -> bool {
-        false
-    }
-}
+#[cfg(target_os = "linux")]
+#[path = "handover/linux.rs"]
+mod imp;
 
 /// This BoltTorrent can leave its window standing from now on; `make_way` is called once, on a thread of its
 /// own, when somebody asks it to. False: the system gave no signs, and it leaves as it always did.
@@ -218,24 +195,61 @@ pub fn taken_over(pid: u32) -> bool {
 
 /// Waits until the next BoltTorrent asks what this window looks like, and gives it what `look` finds. It ends without that
 /// when the place is taken over, or after `limit`.
-#[cfg(target_os = "macos")]
+#[cfg(unix)]
 pub fn when_asked(limit: Duration, look: impl FnOnce() -> Option<Seen>) {
     imp::when_asked(limit, look);
 }
 
 /// What the window of the BoltTorrent `pid` looks like: it stands, and takes the picture itself.
-#[cfg(target_os = "macos")]
+#[cfg(unix)]
 pub fn look_at(pid: u32, limit: Duration) -> Option<Seen> {
     imp::look_at(pid, limit)
 }
 
 /// The picture nobody came for goes.
-#[cfg(target_os = "macos")]
+#[cfg(unix)]
 pub fn forget_look() {
     imp::forget();
 }
 
-#[cfg(all(test, any(windows, target_os = "macos")))]
+/// On Wayland only a window that belongs to another is put where that one stands. The next BoltTorrent asks this one what the
+/// desktop calls its window; `name` finds it, and is asked once. `done` is called as soon as nobody needs it any more.
+#[cfg(target_os = "linux")]
+pub fn when_asked_for_name(limit: Duration, name: impl FnOnce() -> Option<String>, done: impl FnOnce()) {
+    imp::when_asked_for_name(limit, name, done);
+}
+
+/// What the desktop calls the window of the BoltTorrent `pid`.
+#[cfg(target_os = "linux")]
+pub fn name_of(pid: u32, limit: Duration) -> Option<String> {
+    imp::name_of(pid, limit)
+}
+
+/// The window of this BoltTorrent stands where that of the BoltTorrent `pid` does, which may take its name back.
+#[cfg(target_os = "linux")]
+pub fn placed(pid: u32) {
+    imp::placed(pid);
+}
+
+/// The window of this BoltTorrent is off the screen.
+#[cfg(target_os = "linux")]
+pub fn hidden() {
+    imp::hidden();
+}
+
+/// Waits until the BoltTorrent `pid` has gone or its window has.
+#[cfg(target_os = "linux")]
+pub fn wait_hidden(pid: u32, limit: Duration) -> bool {
+    imp::wait_hidden(pid, limit)
+}
+
+/// Nothing of the signs is left behind: they are this process's own (the system does it by itself elsewhere).
+#[cfg(target_os = "linux")]
+pub fn over() {
+    imp::over();
+}
+
+#[cfg(test)]
 mod tests {
     use std::{process::Command, sync::mpsc, time::Duration};
 
@@ -258,7 +272,7 @@ mod tests {
         assert!(super::let_go());
         assert!(super::has_let_go(own) && super::wait_left(own, Duration::ZERO));
 
-        #[cfg(target_os = "macos")]
+        #[cfg(unix)]
         {
             let px: Vec<u8> = (0..200 * 100 * 4).map(|i| (i % 251) as u8).collect();
             let seen = super::Seen { px: px.clone(), w: 200, h: 100, over: vec![[1, 2, 3, 4], [5, 6, 7, 8]] };
@@ -268,9 +282,29 @@ mod tests {
             asked.join().unwrap();
         }
 
+        #[cfg(target_os = "linux")]
+        {
+            let (tell, done) = mpsc::channel();
+            let name = || Some("window 7".into());
+            let asked = std::thread::spawn(move || super::when_asked_for_name(long, name, move || tell.send(()).unwrap()));
+            assert_eq!(super::name_of(own, long).as_deref(), Some("window 7"));
+            assert!(done.recv_timeout(Duration::from_millis(50)).is_err(), "it has not said that it stands there");
+            super::placed(own);
+            done.recv_timeout(long).unwrap();
+            asked.join().unwrap();
+            assert!(!super::wait_hidden(own, Duration::from_millis(50)));
+            super::hidden();
+            assert!(super::wait_hidden(own, Duration::ZERO));
+        }
+
         assert!(!super::wait_taken_over(Duration::from_millis(50)), "nobody has come");
         assert!(super::taken_over(own));
         assert!(super::wait_taken_over(Duration::ZERO));
+        #[cfg(target_os = "linux")]
+        {
+            super::over();
+            assert!(!super::has_let_go(own), "nothing is left of it");
+        }
     }
 
     /// One that knows nothing of this (an older BoltTorrent) is waited for until it has ended.

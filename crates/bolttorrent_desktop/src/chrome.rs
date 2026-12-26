@@ -197,6 +197,18 @@ pub fn decorations() -> Option<gpui_kit::WindowDecorations> {
     None
 }
 
+/// The round corners of a window that draws its own frame, for what is painted by hand. Elsewhere the system cuts them.
+pub fn round(window: &Window) -> gpui_kit::Corners<Pixels> {
+    #[cfg(target_os = "linux")]
+    let round = corners(window);
+    #[cfg(not(target_os = "linux"))]
+    let round = {
+        let _ = window;
+        gpui_kit::Corners::default()
+    };
+    round
+}
+
 /// The part of the window our views fill: all of it, but for the shadow of a frame of our own on
 /// Linux. Views ask for it instead of `viewport_size`.
 pub fn room(window: &Window) -> gpui_kit::Size<Pixels> {
@@ -284,7 +296,7 @@ mod tests {
     fn views_ask_for_their_own_room() {
         const WHOLE: &[&str] = &[
             "chrome.rs", "details/ui.rs", "details/inputs.rs",
-            "names.rs", "list/mod.rs", "classic/pops.rs", "dialogs/mod.rs",
+            "names.rs", "list/mod.rs", "classic/pops.rs", "dialogs/mod.rs", "linux/stand.rs",
         ];
         fn walk(dir: &std::path::Path, found: &mut Vec<String>) {
             for entry in std::fs::read_dir(dir).unwrap() {

@@ -103,6 +103,10 @@ pub fn sync(main: bool, window: &mut Window, cx: &mut App) {
     if cfg!(test) {
         return;
     }
+    if main {
+        let e = insets(window);
+        crate::sys::note_main(window, [e.left, e.top, e.right, e.bottom].map(Pixels::as_f32));
+    }
     let layout = cx.button_layout().unwrap_or_else(WindowButtonLayout::linux_default);
     let now = Captions::of(layout, window.window_decorations(), window.window_controls());
     if NOW.with_borrow(|was| *was != now) {

@@ -163,6 +163,8 @@ fn main() {
             }
         }
     };
+    #[cfg(target_os = "linux")]
+    bolttorrent_services::handover::over();
     std::process::exit(code);
 }
 
@@ -219,7 +221,7 @@ fn run_options(args: cli::Args, prefs_path: Option<std::path::PathBuf>) -> app::
 }
 
 /// What a running BoltTorrent holds: its engine with every port and task, and the data folder. All of it is let
-/// go of together, at the end or (not on Linux, `handover`) while the window still stands.
+/// go of together, at the end or (`handover`) while the window still stands.
 struct Hold {
     rt: tokio::runtime::Runtime,
     services: Services,
@@ -241,7 +243,6 @@ impl Hold {
 
     /// The same, and nothing is left of it: the window goes on without. A port of the Web UI, say, is the
     /// next one's from here on.
-    #[cfg(not(target_os = "linux"))]
     fn let_go(mut self) {
         self.close();
         self.rt.shutdown_timeout(Duration::from_secs(2));
@@ -364,7 +365,6 @@ fn run_live(mut args: cli::Args) -> anyhow::Result<i32> {
     // Off screen only when it is asked for by name: to see what BoltTorrent takes in the tray.
     let starts_minimized = !args.shown
         && (args.minimized || !offscreen && services.app_settings().start_minimized);
-    #[cfg(not(target_os = "linux"))]
     let again = again_args(&config_path, offscreen);
     let mut options = run_options(args, Some(data_dir.join("window.json")));
     options.note = note;
@@ -390,7 +390,6 @@ fn run_live(mut args: cli::Args) -> anyhow::Result<i32> {
         bolttorrent_services::quit::listen(move || {
             let _ = quit_tx.try_send(WindowAction::Do(shell::Task::Quit));
         });
-        #[cfg(not(target_os = "linux"))]
         let make_way = {
             // The new files are about to come: a build of our own does it (`tools\deploy.ps1`).
             let asked = win_tx.clone();
@@ -428,7 +427,6 @@ fn run_live(mut args: cli::Args) -> anyhow::Result<i32> {
             win_tx,
             win_rx,
             starts_minimized,
-            #[cfg(not(target_os = "linux"))]
             make_way,
             #[cfg(target_os = "macos")]
             open,
@@ -448,7 +446,6 @@ fn run_live(mut args: cli::Args) -> anyhow::Result<i32> {
 }
 
 /// The command line with which this BoltTorrent would start again as it is.
-#[cfg(not(target_os = "linux"))]
 fn again_args(config: &Path, offscreen: bool) -> Vec<OsString> {
     let config = std::path::absolute(config).unwrap_or_else(|_| config.to_owned());
     let mut args = vec!["--config".into(), config.into_os_string()];

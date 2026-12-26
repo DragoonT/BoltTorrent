@@ -158,13 +158,14 @@ more, `taken-over` says that the window may go. On a Mac they are Darwin notific
 question more: macOS lets no program photograph the window of another without asking the user, so the new one asks the old one for the picture
 and gets it in shared memory. `tools\deploy.ps1` and `tools/mac/install.sh` ask the same way. Two engines never run at once: the new one needs
 the lock on the data folder first. If nobody comes in 40 seconds, the old one starts the program again itself, and 15 seconds later it goes.
-A version up to 2.8.2 knows nothing of this and quits as before, on a Mac one up to 2.9.0.
+On Linux the signs are bits of a number in a page of shared memory (`handover/linux.rs`), and the new one comes over the old one instead of
+behind it (below, "On Linux"). A version up to 2.8.2 knows nothing of this and quits as before, on a Mac and on Linux one up to 2.9.0.
 
 *The light* (`views/update/wipe.rs`, `light.rs`) begins at the button that was pressed. One press on **Update** in the title bar starts the
 update; the window that stands dims, leans towards the button, and light gathers in it. The note says where (`Note::light`). Once the new
 window is drawn, it takes a picture of the old one, puts that over itself, lets the old one go, and the light bursts out of the button and
 goes round through the window; behind it is the new one. After `tools\deploy.ps1` and after an installer somebody ran by hand it is the same, from the pill or from the
-program's sign. Where no old window stands (Linux, a Mac's full screen, a version that knew nothing of this), or it is of 2.9.0, which let no light gather, the new one
+program's sign. Where no old window stands (a Mac's full screen, a window in the tray, a version that knew nothing of this), or it is of 2.9.0, which let no light gather, the new one
 gathers it itself, over the bare ground or over the picture, and in the tray it waits until somebody opens the window. GPUI has no shaders of our own, so the light is
 painted on the processor, half a million points a frame, 7 to 9 ms in all; a computer that needs longer than 12 ms paints it smaller.
 To look at all of it in one window: `tools\gpui-film.ps1 -Name light -Act "1500 update" -Span 1450-5500 -Flags "--update plain"`; the burst alone:
@@ -191,12 +192,27 @@ update it. One that runs from the disk image, from Downloads or from the hidden 
 (App Translocation) offers to move into Applications.
 
 **On Linux** the file is `bolttorrent-linux-x86_64.AppImage` or `…-arm64.AppImage`, the same one people download. It comes beside the old
-one, hidden (`.<its name>.update`), so on the same disk. When BoltTorrent has quit, the program itself as a helper (`--finish-update`,
-`update/linux.rs`) checks its sum again, asks it for `--help`, exchanges the two files in one step of the file system, starts the new one
+one, hidden (`.<its name>.update`), so on the same disk. The program itself as a helper (`--finish-update`, `update/linux.rs`) checks its sum
+again and asks it for `--help`; when BoltTorrent has quit or made way, it exchanges the two files in one step of the file system, starts the new one
 and waits until it answers. One that does not is exchanged back. `updates/helper.log` tells what it did.
 Where it stands is what the AppImage's own start says in `$APPIMAGE`, and only when the program lies in `$APPDIR`: whatever a terminal that is
 an AppImage starts inherits the same words. A copy from a package has `lib/bolttorrent/package`, which says from which kind, so that the
 window can say how to get the new version. The part for Linux names the oldest glibc; a computer with an older one does not hear of the version.
+
+The window on Linux (`sys/linux/stand.rs`, `app::come_over`). On Wayland a program does not know where its window is, cannot put it behind
+another's and cannot photograph it. So the new one gets ready without a window, asks the old one for a picture (the renderer reads
+its next frame back, `vendor/gpui_renderer_wgpu/src/shown.rs`) and opens over it with that picture. How it gets to the same place:
+
+- *GNOME, KDE and others where windows lie free:* a window that belongs to another is put right in its middle, and both are of one size
+  (`xdg-foreign`, `belongs.rs`). It also gets the keys. The desktop lets a new window grow or fade in, so there is nothing to see in it for a
+  quarter of a second (`shown::hold_back`). GNOME 46.2 and 51.2 and KDE 6.8 put it exactly there, KDE 5.27 one pixel off. A desktop
+  without the protocol (labwc 0.7) puts it wherever it puts new windows.
+- *GNOME 46 ends, and the whole session with it, when a program ends while its window has such a name.* So the old one names it only when
+  it is asked and takes the name back before anything else goes (`takes_name_back`): keep that in every way out.
+- *Maximized* it comes to the same place by itself. *A desktop that tiles* (sway, i3) has one place to give: the old window goes right before the
+  new one's first frame, which is drawn by then, and one or two frames show what is behind.
+- *On X11* the window goes where it is told, by as much more as the frame of the window manager takes.
+- From full screen, minimised or in the tray it quits and is opened again, as before. So does every copy from a package: it does not update itself.
 
 ## The Mac app
 

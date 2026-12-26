@@ -257,6 +257,7 @@ pub fn perform(act: &Act, model: &Entity<AppModel>, window: &mut Window, cx: &mu
         // `app::run` does these two: they are not about what is in a window.
         Act::Tray | Act::Show => {}
         Act::Cover => {
+            // On Linux the picture is of the next frame, which this one would wait for in vain.
             #[cfg(not(target_os = "linux"))]
             {
                 let picture = crate::sys::window_target(window).and_then(crate::sys::look_at).and_then(|look| look());

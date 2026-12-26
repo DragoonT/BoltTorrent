@@ -11,6 +11,9 @@ use gpui_kit::Window;
 
 #[path = "linux/start.rs"]
 pub mod start;
+#[path = "linux/stand.rs"]
+mod stand;
+pub use stand::*;
 
 /// Says why BoltTorrent cannot start, with whatever the desktop has for it: it is mostly started
 /// from a menu, where nobody reads the terminal.

@@ -2,9 +2,9 @@
 //! it). While the files change, the light gathers in that button; then it bursts out of it, and behind it is the new
 //! window. The same comes after a new build (`tools\deploy.ps1`).
 //!
-//! On Windows and on a Mac the old window still stands when the new one is ready (`crate::handover`), and the light has gathered in
+//! The old window still stands when the new one is ready (`crate::handover`), and the light has gathered in
 //! it. The new one takes a picture of it, puts that over itself and lets the old one go, which nobody sees; then it goes on
-//! with the burst. Where there is no old window any more (Linux, a start in the tray, a Mac's full screen), or an older version that knew
+//! with the burst. Where there is no old window any more (a start in the tray, a full screen), or an older version that knew
 //! nothing of this, the new one lets the light gather itself: over the bare ground, which stands there until the window
 //! has something to show, or until somebody opens it.
 
@@ -95,7 +95,7 @@ pub enum Wipe {
     Gathers {
         /// The button, where that is known.
         from: Option<Rect>,
-        /// The window as it was: it leans towards the light. On Linux there is no such picture.
+        /// The window as it was: it leans towards the light.
         old: Option<Arc<Shot>>,
         /// None until the picture is there.
         since: Option<Instant>,
@@ -124,7 +124,6 @@ fn image(px: Vec<u8>, w: usize, h: usize) -> Option<Arc<RenderImage>> {
     Some(Arc::new(RenderImage::new(vec![image::Frame::new(picture)])))
 }
 
-#[cfg_attr(target_os = "linux", allow(dead_code))]
 impl Shot {
     /// Takes a few hundredths of a second: not for the window's thread.
     pub fn of(mut p: Picture) -> Option<Self> {
@@ -151,17 +150,11 @@ impl AppModel {
         let from = self.updates.places.get(from.unwrap_or_else(|| self.light_place()));
         self.win.wipe = Wipe::Gathers { from, old: None, since: None, ebbs: None };
         cx.notify();
-        #[cfg(not(target_os = "linux"))]
-        let look = crate::sys::main_target().and_then(crate::sys::look_at);
+        let look = crate::sys::look_at_main();
         cx.spawn(async move |this, cx| {
             /// The window's own thread has to answer, and it has nothing else to do.
             const LONGEST: Duration = Duration::from_millis(150);
-            let shot = cx.background_executor().spawn(async move {
-                #[cfg(not(target_os = "linux"))]
-                return look.and_then(|look| look()).and_then(Shot::of);
-                #[cfg(target_os = "linux")]
-                None
-            });
+            let shot = cx.background_executor().spawn(async move { look.and_then(|look| look()).and_then(Shot::of) });
             let late = cx.background_executor().timer(LONGEST);
             let shot = match futures::future::select(shot, Box::pin(late)).await {
                 futures::future::Either::Left((shot, _)) => shot,
@@ -205,7 +198,6 @@ impl AppModel {
 
     /// The old window stands over this one from now on; `wipe_bursts` lets the light go through. `held`: the button round
     /// which it has gathered in the picture.
-    #[cfg(not(target_os = "linux"))]
     pub fn wipe_covers(&mut self, old: Shot, new: Option<Shot>, held: Option<Rect>, cx: &mut Context<Self>) {
         self.win.wipe = Wipe::Covers { old: Some(Arc::new(old)), new: new.map(Arc::new), held, alone: false };
         cx.notify();
@@ -225,8 +217,7 @@ impl AppModel {
 
     /// The demo has put its version in without a restart: the light goes on in the same window.
     pub(crate) fn wipe_in_place(&mut self, cx: &mut Context<Self>) {
-        #[cfg(not(target_os = "linux"))]
-        if let Some((held, look)) = self.light_held().zip(crate::sys::main_target().and_then(crate::sys::look_at)) {
+        if let Some((held, look)) = self.light_held().zip(crate::sys::look_at_main()) {
             let shot = cx.background_executor().spawn(async move { look().and_then(Shot::of) });
             cx.spawn(async move |this, cx| {
                 let shot = shot.await;
@@ -294,6 +285,37 @@ fn beyond(gone: f32, button: Rect, room: [f32; 2], step: f32) -> Vec<Rect> {
         y += high;
     }
     all.retain(|r| r[2] > 0. && r[3] > 0.);
+    all
+}
+
+/// `rows` of a window whose corners are round (`round`: from the upper left one, clockwise): there they are lines, each
+/// `line` high and as long as the corner leaves it.
+fn rounded(rows: Vec<Rect>, round: [f32; 4], room: [f32; 2], line: f32) -> Vec<Rect> {
+    let [upper_left, upper_right, lower_right, lower_left] = round;
+    let ([w, h], top, foot) = (room, upper_left.max(upper_right), lower_left.max(lower_right));
+    if top + foot <= 0. {
+        return rows;
+    }
+    // How much a corner of this radius takes of a line that far from its edge.
+    let takes = |radius: f32, far: f32| {
+        let up = (radius - far).max(0.);
+        radius - (radius * radius - up * up).max(0.).sqrt()
+    };
+    let mut all = Vec::with_capacity(rows.len() + 32);
+    for [x, from, wide, high] in rows {
+        let (mut y, end) = (from, from + high);
+        while y < end - 0.001 {
+            let whole = y >= top - 0.001 && y < h - foot - 0.001;
+            let next = if whole { end.min(h - foot) } else { end.min(y + line) };
+            let (above, below) = ((y + next) / 2., h - (y + next) / 2.);
+            let left = x.max(takes(upper_left, above)).max(takes(lower_left, below));
+            let right = (x + wide).min(w - takes(upper_right, above).max(takes(lower_right, below)));
+            if right > left {
+                all.push([left, y, right - left, next - y]);
+            }
+            y = next;
+        }
+    }
     all
 }
 
@@ -456,6 +478,8 @@ impl Render for WipeView {
         let scale = window.scale_factor();
         let step = (high * scale / 160.).ceil().max(4.) / scale;
         let ground: Option<Hsla> = (stands && whole.is_none()).then_some(p.bg);
+        // The picture of the old window has its own.
+        let corners = crate::chrome::round(window);
         div().absolute().inset_0().overflow_hidden().child(
             canvas(
                 |_, _, _| (),
@@ -466,7 +490,12 @@ impl Render for WipeView {
                             tracing::debug!("The light could not be drawn: {e:#}");
                         }
                     };
-                    let rows = if stands { beyond(gone, button, [w.as_f32(), h.as_f32()], step) } else { Vec::new() };
+                    let room = [w.as_f32(), h.as_f32()];
+                    let mut rows = if stands { beyond(gone, button, room, step) } else { Vec::new() };
+                    if ground.is_some() {
+                        let Corners { top_left, top_right, bottom_right, bottom_left } = corners;
+                        rows = rounded(rows, [top_left, top_right, bottom_right, bottom_left].map(Pixels::as_f32), room, 1. / scale);
+                    }
                     let rows = rows.into_iter().map(|[x, y, wide, high]| Bounds {
                         origin: point(all.origin.x + px(x), all.origin.y + px(y)),
                         size: size(px(wide), px(high)),
@@ -484,7 +513,7 @@ impl Render for WipeView {
                             origin: point(all.origin.x - dx, all.origin.y - dy),
                             size: size(w + dx * 2., h + dy * 2.),
                         };
-                        if let Err(e) = window.paint_image(all, wide, Corners::default(), light, 0, false) {
+                        if let Err(e) = window.paint_image(all, wide, corners, light, 0, false) {
                             tracing::debug!("The light could not be drawn: {e:#}");
                         }
                     }
@@ -530,6 +559,21 @@ mod tests {
         assert!(matches!(stage(BURSTS, false), Stage::Bursts { t, .. } if t < 1.));
         assert_eq!(stage(GATHERS + BURSTS, false), Stage::Over);
         assert_eq!(gathered(ms(60_000)), 1., "it waits as long as it takes");
+    }
+
+    #[test]
+    fn the_ground_has_the_corners_of_the_window() {
+        let (room, round) = ([300., 200.], [11., 0., 11., 6.]);
+        let area = |rows: &[Rect]| rows.iter().map(|r| r[2] * r[3]).sum::<f32>();
+        let all = rounded(vec![[0., 0., 300., 200.]], round, room, 0.5);
+        let cut: f32 = round.iter().map(|r| r * r * (1. - std::f32::consts::FRAC_PI_4)).sum();
+        assert!((area(&all) + cut - 60_000.).abs() < 1.5, "{}", area(&all));
+        assert!(all.len() < 80, "lines only where it is round");
+        assert!(!all.iter().any(|r| r[0] < 5. && r[1] < 1.) && all.iter().any(|r| r[1] < 1. && r[0] + r[2] == 300.));
+        // A row that ends before the corner, and one that begins in it.
+        let some = vec![[0., 0., 100., 4.], [298., 190., 2., 10.]];
+        assert!(rounded(some.clone(), round, room, 1.).iter().all(|r| r[0] + r[2] <= 100. || r[1] < 200. - 2.));
+        assert_eq!(rounded(some.clone(), [0.; 4], room, 1.), some);
     }
 
     /// The rows of the old window and the round place without it make up the whole window, wherever the button is.

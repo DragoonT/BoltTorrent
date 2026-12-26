@@ -75,6 +75,8 @@ impl Lab {
 struct Pretend {
     /// How long the old BoltTorrent still runs.
     leaves: Cell<Duration>,
+    /// It has let go of everything but its window.
+    stands: bool,
     /// What does not say its `--help`.
     broken: Vec<&'static str>,
     /// What starts and stays; the others end at once.
@@ -87,6 +89,9 @@ struct Pretend {
 impl World for Pretend {
     fn alive(&self, _: i32) -> bool {
         !self.leaves.get().is_zero()
+    }
+    fn stands(&self, _: i32) -> bool {
+        self.stands
     }
     fn tries(&self, image: &Path) -> bool {
         !self.broken.contains(&std::fs::read_to_string(image).unwrap().as_str())
@@ -133,6 +138,22 @@ fn a_new_version_changes_places_with_the_old_one_and_starts() {
     assert_eq!(lab.file.metadata().unwrap().mode() & 0o777, 0o755, "it can be started");
     clear(&lab.file);
     assert_eq!(lab.there(), (NEW.to_owned(), "nothing".to_owned()));
+}
+
+#[test]
+fn one_whose_window_stands_is_not_waited_for() {
+    let lab = lab();
+    let long = Duration::from_secs(3600);
+    let mut world = Pretend {
+        leaves: Cell::new(long),
+        stands: true,
+        starts: vec![NEW],
+        result: lab.dir.path().join("result"),
+        ..Pretend::default()
+    };
+    assert_eq!(finish(&lab.job(), &mut world, &|_| {}), code::OK);
+    assert_eq!(lab.there(), exchanged());
+    assert!(world.alive(1), "it goes when the next one is there");
 }
 
 #[test]

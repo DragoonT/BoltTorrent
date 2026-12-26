@@ -1,10 +1,10 @@
 //! The next BoltTorrent stands where this one stood, after an update or a new build.
 //!
 //! The one that leaves writes down what is open in its window (`Note`, `handover.json` in the data folder),
-//! and the next one opens on that. On Windows and on a Mac its window does not even go: with the engine closed
-//! and the data folder let go of (`bolttorrent_services::handover`) it stays, a still picture, while the files change
-//! and the next one starts. That one puts its window right behind it, fills it, and only then lets it go
-//! (`app::come_in`). What takes longer than a moment is said on it in one line (`views::update::veil`).
+//! and the next one opens on that. Its window does not even go: with the engine closed and the data folder let go
+//! of (`bolttorrent_services::handover`) it stays, a still picture, while the files change and the next one starts. That
+//! one puts its window right behind it, fills it, and only then lets it go (`app::come_in`). On Linux, where a program
+//! has no say in where a window is, it opens over it when it is ready (`app::come_over`). What takes longer than a moment is said on it in one line (`views::update::veil`).
 //!
 //! Nothing here runs two engines at once, and nothing depends on it: without a note, or with an old one, a
 //! start is a plain start.
@@ -28,7 +28,7 @@ pub struct Note {
     /// Who wrote it, and when.
     pub pid: u32,
     pub at_unix: u64,
-    /// The main window, where it stands on (not on Linux, nor off screen).
+    /// The main window, where it stands on (not off screen).
     pub window: Option<Stood>,
     /// The button round which the light of the update has gathered in that window: left, top, width and height in
     /// points of it (`views::update::wipe`).
@@ -36,10 +36,10 @@ pub struct Note {
     pub open: Open,
 }
 
-/// How a window stood, in the screen's own pixels (on a Mac in points).
+/// How a window stood, in the screen's own pixels (on a Mac and on Linux in points; on Wayland only its size is known).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Stood {
-    /// What the system knows it by: its handle, on a Mac its number.
+    /// What the system knows it by: its handle, on a Mac and on X11 its number; nothing on Wayland.
     pub hwnd: u64,
     /// Left, top, right, bottom, with the frame nobody sees.
     pub rect: [i32; 4],
@@ -59,17 +59,18 @@ impl Stood {
 pub enum How {
     Normal,
     Maximized,
+    /// Its place is the desktop's to give, and another window has it only when this one has gone (Linux).
+    Tiled,
     /// A button in the taskbar alone.
     Minimized,
     /// In the tray.
     Away,
 }
 
-#[cfg(not(target_os = "linux"))]
 impl How {
     /// There is something of it to see.
     pub fn seen(self) -> bool {
-        matches!(self, How::Normal | How::Maximized)
+        matches!(self, How::Normal | How::Maximized | How::Tiled)
     }
 }
 
@@ -116,23 +117,15 @@ impl Note {
     }
 }
 
-#[cfg(not(target_os = "linux"))]
 pub use standing::*;
 
-/// On Linux no window is left standing.
-#[cfg(target_os = "linux")]
-pub fn standing() -> bool {
-    false
-}
-
 /// The next one has a picture of this window by now: nothing in it moves any more.
-#[cfg(not(target_os = "macos"))]
+#[cfg(windows)]
 pub fn still() -> bool {
     false
 }
 
 /// The window that stays while everything behind it has gone.
-#[cfg(not(target_os = "linux"))]
 mod standing {
     use std::{
         ffi::OsString,
@@ -216,6 +209,13 @@ mod standing {
             }
         }
 
+        #[cfg(target_os = "linux")]
+        fn start_again(&self) {
+            if let Err(e) = bolttorrent_services::update::linux::start_again(&self.again) {
+                tracing::warn!("Could not start again: {e}");
+            }
+        }
+
         #[cfg(windows)]
         fn start_again(&self) {
             use std::os::windows::process::CommandExt as _;
@@ -227,11 +227,11 @@ mod standing {
     }
 }
 
-#[cfg(target_os = "macos")]
+#[cfg(unix)]
 pub use shown::*;
 
 /// The picture the next one asks for (`sys::look_at_the_last`).
-#[cfg(target_os = "macos")]
+#[cfg(unix)]
 mod shown {
     use std::{
         sync::{
@@ -261,18 +261,52 @@ mod shown {
         let (tell, told) = async_channel::bounded(1);
         let work = move || {
             handover::when_asked(LONGEST, || {
-                STILL.store(true, Ordering::Relaxed);
+                // On Linux the picture is of a frame that is drawn for it, and all of the light is in its button by then.
+                let mac = cfg!(target_os = "macos");
+                STILL.store(mac, Ordering::Relaxed);
                 let (done, wait) = mpsc::channel();
                 if tell.try_send(done).is_ok() {
-                    let _ = wait.recv_timeout(Duration::from_millis(100));
+                    let _ = wait.recv_timeout(Duration::from_millis(if mac { 100 } else { 600 }));
                 }
-                std::thread::sleep(DRAWN);
+                STILL.store(true, Ordering::Relaxed);
+                if mac {
+                    std::thread::sleep(DRAWN);
+                }
                 let p = look()?;
                 Some(handover::Seen { px: p.px, w: p.w, h: p.h, over: p.over })
             });
         };
         if let Err(e) = std::thread::Builder::new().name("bolttorrent-look".into()).spawn(work) {
             tracing::warn!("The next one gets no picture of the window: {e}");
+        }
+        told
+    }
+
+    /// What the window's thread has to do about the name of its window.
+    #[cfg(target_os = "linux")]
+    pub enum Name {
+        /// The next one asks for it.
+        Tell(mpsc::Sender<Option<String>>),
+        TakeBack,
+    }
+
+    /// The next one asks what the desktop calls this window: the window's thread is told, and answers.
+    #[cfg(target_os = "linux")]
+    pub fn names_itself() -> async_channel::Receiver<Name> {
+        const LONGEST: Duration = Duration::from_secs(60);
+        let (tell, told) = async_channel::bounded(2);
+        let work = move || {
+            let ask = || {
+                let (to, name) = mpsc::channel();
+                tell.try_send(Name::Tell(to)).ok()?;
+                name.recv_timeout(Duration::from_millis(250)).ok().flatten()
+            };
+            handover::when_asked_for_name(LONGEST, ask, || {
+                let _ = tell.try_send(Name::TakeBack);
+            });
+        };
+        if let Err(e) = std::thread::Builder::new().name("bolttorrent-name".into()).spawn(work) {
+            tracing::warn!("The next one does not learn the window's name: {e}");
         }
         told
     }

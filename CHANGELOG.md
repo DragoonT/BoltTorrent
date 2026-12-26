@@ -17,6 +17,8 @@ items into the signed update file. -->
   update after this one on.
 - On a Mac the window no longer goes away while an update goes in: the old one stays where it is until the new one stands in its place, as on
   Windows. You will see it from the update after this one on, because the version you update from has to know how.
+- The same on Linux, for the AppImage: the new version opens right over the old window, on GNOME, KDE and X11 in the very same place. Where the
+  desktop tiles its windows, one takes the other's place within a frame or two. This too begins with the update after this one.
 - **Ctrl+,** opens Settings in a Russian keyboard layout too, and in any other that has a letter on the comma's key. On Windows nothing
   happened there until now.
 - On Linux two copies of BoltTorrent may have data folders whose names differ in capital letters alone, such as `Data` and `data`. The second one

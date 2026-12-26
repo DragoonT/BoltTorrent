@@ -10,7 +10,7 @@ description = "BoltTorrent's Windows integration in HKCU (start with Windows, .t
 serde = { workspace = true, features = ["derive"] }
 serde_json.workspace = true
 
-[target.'cfg(target_os = "macos")'.dependencies]
+[target.'cfg(unix)'.dependencies]
 libc = "0.2"
 
 [target.'cfg(windows)'.dependencies.windows-sys]

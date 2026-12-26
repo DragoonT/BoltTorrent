@@ -378,6 +378,12 @@ pub fn main_is_back(main: AnyWindowHandle, cx: &mut App) {
     }
 }
 
+/// It is being made, by itself: whoever asks for it meanwhile gets that one.
+#[cfg(target_os = "linux")]
+pub fn main_comes(cx: &mut App) {
+    cx.global_mut::<Windows>().coming = true;
+}
+
 /// It could not be made: the next press tries again.
 pub fn main_did_not_come(cx: &mut App) {
     let state = cx.global_mut::<Windows>();

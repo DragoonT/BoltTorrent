@@ -312,7 +312,7 @@ impl AppModel {
     }
 
     /// The next BoltTorrent is about to come: this one saves everything and closes its engine. Its window
-    /// stays until the next one's is there, where the system has a way for that (Windows, macOS).
+    /// stays until the next one's is there, where the system has a way for that.
     pub fn make_way(&mut self, cx: &mut Context<Self>) {
         if self.win.leaving != Leaving::Standing {
             self.win.makes_way = true;
@@ -321,15 +321,14 @@ impl AppModel {
     }
 
     /// The window stands from now on, and nothing is left behind it. False: it cannot, and quits.
-    #[cfg(not(target_os = "linux"))]
     pub(crate) fn stand(&mut self, cx: &mut Context<Self>) -> bool {
         use crate::{handover::MakeWay, sys, tray::Tray};
         /// A restart is over in this time as a rule: nothing need be said of it.
         const A_MOMENT: Duration = Duration::from_millis(1500);
         let Some(way) = cx.try_global::<MakeWay>().cloned() else { return false };
-        // With nothing of it to be seen a Mac has nothing to gain by it.
-        #[cfg(target_os = "macos")]
-        if sys::main_stands().is_none() {
+        // With nothing of it to be seen there is nothing to gain by it; Windows has its place in the taskbar to keep.
+        #[cfg(unix)]
+        if !self.shown || sys::main_stands().is_none() {
             return false;
         }
         self.save_what_waits(cx);
@@ -340,7 +339,7 @@ impl AppModel {
             let without = crate::views::mini::out_of_sight(cx);
             sys::main_stands().or(without.then_some(crate::handover::Stood::NOWHERE))
         };
-        #[cfg(target_os = "macos")]
+        #[cfg(unix)]
         let window = sys::main_stands();
         // Somebody else puts the new files in (the installer, a new build): it is seen all the same.
         if window.is_some_and(|w| w.how.seen()) {
@@ -366,6 +365,8 @@ impl AppModel {
             })
             .detach();
         }
+        #[cfg(target_os = "linux")]
+        self.answers_the_next(cx);
         let ends = way.stand();
         cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
             cx.background_executor().timer(A_MOMENT).await;
@@ -378,8 +379,11 @@ impl AppModel {
         cx.spawn(async move |_, cx: &mut AsyncApp| {
             let _ = ends.recv().await;
             // All at once: the windows, the icon, and then the program.
+            #[cfg(not(target_os = "linux"))]
             sys::hide_every_window();
             cx.update(|cx| {
+                #[cfg(target_os = "linux")]
+                sys::remove_every_window(cx);
                 cx.set_global(Tray::default());
                 cx.quit();
             });
@@ -389,9 +393,47 @@ impl AppModel {
         true
     }
 
+    /// The next BoltTorrent asks what this window looks like, and what the desktop calls it (`sys::before_it_is_seen`).
     #[cfg(target_os = "linux")]
-    pub(crate) fn stand(&mut self, _: &mut Context<Self>) -> bool {
-        false
+    fn answers_the_next(&mut self, cx: &mut Context<Self>) {
+        use crate::{handover, sys, views::mini};
+        /// The picture is of a frame drawn for it: the window is drawn until there is one.
+        const FRAME: Duration = Duration::from_millis(15);
+        const FRAMES: usize = 40;
+        if let Some(look) = sys::look_at_main_then() {
+            let asked = handover::shows_itself(look);
+            cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
+                let Ok(done) = asked.recv().await else { return };
+                let light = this.update(cx, |m, _| m.light_needs()).unwrap_or_default();
+                cx.background_executor().timer(light).await;
+                let _ = done.send(());
+                for _ in 0..FRAMES {
+                    cx.background_executor().timer(FRAME).await;
+                    cx.update(|cx| cx.refresh_windows());
+                    if asked.is_closed() {
+                        break;
+                    }
+                }
+            })
+            .detach();
+        }
+        let asked = handover::names_itself();
+        cx.spawn(async move |_, cx: &mut AsyncApp| {
+            while let Ok(now) = asked.recv().await {
+                let handover::Name::Tell(answer) = now else {
+                    sys::takes_name_back();
+                    continue;
+                };
+                let name = cx.update(|cx| {
+                    mini::main_window(cx)?.update(cx, |_, window, _| sys::name_itself(window)).ok().flatten()
+                });
+                if let Err(e) = answer.send(name) {
+                    tracing::debug!("Too late for the window's name: {e}");
+                    sys::takes_name_back();
+                }
+            }
+        })
+        .detach();
     }
 
     /// The first start after an update from a version before 2.8.3, which kept one thing alone: that

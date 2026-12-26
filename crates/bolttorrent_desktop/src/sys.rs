@@ -526,6 +526,10 @@ mod imp {
         Some(Box::new(move || picture_of(target)))
     }
 
+    pub fn look_at_main() -> Option<Look> {
+        main_target().and_then(look_at)
+    }
+
     /// For a picture of the window of the BoltTorrent before this one, whose thread has to answer.
     pub fn look_at_the_last(like: &Stood, _pid: u32) -> Look {
         let target = WindowTarget(like.hwnd as usize);
