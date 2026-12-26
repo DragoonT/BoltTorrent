@@ -30,7 +30,7 @@ export const cards: Record<'watch' | 'why' | 'disk' | 'episodes' | 'undo', Card>
 /** true and false are a tick and a dash. The last row is one that we lose */
 type Cell = boolean | string;
 export const table: { t: string; us: Cell; qb: Cell; tr: Cell }[] = [
-  { t: 'Memory with a thousand torrents', us: '56 MB', qb: '123 MB', tr: '86 MB' },
+  { t: 'Memory with a thousand torrents', us: '56 MB', qb: '101 MB', tr: '86 MB' },
   { t: 'Connect your VPN by itself, from its file', us: true, qb: false, tr: false },
   { t: 'Wait when the VPN is gone, and tell you', us: true, qb: 'Stops, if you tied it to the adapter', tr: false },
   { t: 'Play a film before it is done, from any place', us: true, qb: 'What is there so far', tr: false },

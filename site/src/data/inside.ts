@@ -1,11 +1,11 @@
 // The first page lets the visitor break the program, and shows how it copes. Each trouble has a line on what the other two do in the same place: looked up in the menus and the source of qBittorrent 5.3.2 and
 // Transmission 4.1.5, as they come, without plugins (data/home.ts, others). BiglyBT and some small clients have parts of it too, so never write that nobody else does.
 /** Memory with so many torrents in the list, in megabytes: what Task Manager calls "Memory", the window open, five minutes after a start, on Windows 11 on 26 December 2026. A torrent of the test has 12 files, 1500 pieces and four trackers
- *  that do not answer; 8 and 100 are the short lists where Transmission takes less than we do, and the page says so */
+ *  that do not answer; 8 and 100 are short lists: there Transmission takes less than we do, and the page says so. qBittorrent holds 123 MB for the first two minutes and then lets go of a part, so all three are read after five */
 export const memory = {
   at: [8, 100, 1000] as const,
-  of: [{ name: 'BoltTorrent', mb: [21, 31, 56] }, { name: 'Transmission', mb: [13, 29, 86] }, { name: 'qBittorrent', mb: [18, 32, 123] }],
-  most: 130, versions: { us: '2.9.0', tr: '4.1.4', qb: '5.3.0' },
+  of: [{ name: 'BoltTorrent', mb: [21, 31, 56] }, { name: 'Transmission', mb: [13, 29, 86] }, { name: 'qBittorrent', mb: [17, 35, 101] }],
+  most: 108, versions: { us: '2.9.0', tr: '4.1.4', qb: '5.3.0' },
 };
 
 /** slot: where the lemon tile stands in the window while it is this one's turn: over the details (side), over the list (list), or over the tiles on top (top) */

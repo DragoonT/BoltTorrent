@@ -42,7 +42,6 @@
  "A torrent is awake while somebody asks for it. The others sleep and cost next to nothing.": "Раздача не спит, пока её кто-то качает. Остальные спят и почти ничего не занимают.",
  "torrents": "в списке",
  "Add 992 more": "Добавить ещё 992",
- "Measured on Windows 11 with real lists: 12 files in a torrent and four trackers that do not answer. With a short list Transmission takes less.": "Замер на Windows 11: в каждой раздаче 12 файлов и четыре трекера, которые не отвечают. На коротком списке Transmission занимает меньше.",
  "Slow it down": "Замедлите его",
  "Pick a way. It tells you in one sentence what is wrong, with a button beside it if one can help.": "Выберите как. Он одной фразой скажет, что мешает, и даст кнопку, если она поможет.",
  "Turn on Quiet mode": "Включить тихий режим",
@@ -120,7 +119,6 @@
  "Show the client on another computer in its window": "Показать в своём окне клиент на другом компьютере",
  "In the browser": "В браузере",
  "Share with browsers over WebTorrent": "Раздавать браузерам через WebTorrent",
- "As they come, without plugins, looked up on 26 December 2026. Memory is that of the open window on Windows 11, with 12 files and four silent trackers in each torrent, measured with qBittorrent 5.3.0 and Transmission 4.1.4. Something wrong here? <1>Tell us</1>": "Как есть после установки, без плагинов, проверено 26 декабря 2026 года. Память: открытое окно на Windows 11, в каждой раздаче 12 файлов и четыре молчащих трекера, для сравнения взяты qBittorrent 5.3.0 и Transmission 4.1.4. Нашли ошибку? <1>Напишите нам</1>",
  "There they wait for years.": "Там ждут годами.",
  "Here it took a day.": "Здесь хватило дня.",
  "Five wishes that people wrote down for qBittorrent, and for us. All of them are still open there.": "Пять просьб, с которыми люди пришли и в qBittorrent, и к нам. Там все они до сих пор открыты.",
@@ -3226,5 +3224,7 @@
  "nothing": "ничего",
  "At worst, with the settings each comes with: Transmission writes its progress down every 6 minutes, qBittorrent every hour.": "Это в худшем случае и с настройками по умолчанию: Transmission записывает скачанное раз в 6 минут, qBittorrent раз в час.",
  "It writes its progress down after every 16 MB, so it goes on from where it was. The others go by the clock.": "Он записывает скачанное после каждых 16 МБ и продолжает с того же места. Остальные пишут по часам.",
- "BoltTorrent: 56 MB. Transmission: 86 MB. qBittorrent: 123 MB.": "BoltTorrent: 56 МБ. Transmission: 86 МБ. qBittorrent: 123 МБ."
+ "As they come, without plugins, looked up on 26 December 2026. Memory is that of the open window on Windows 11 after five minutes, with 12 files and four silent trackers in each torrent, measured with qBittorrent 5.3.0 and Transmission 4.1.4. Something wrong here? <1>Tell us</1>": "Как есть после установки, без плагинов, проверено 26 декабря 2026 года. Память: открытое окно на Windows 11 через пять минут, в каждой раздаче 12 файлов и четыре молчащих трекера, для сравнения взяты qBittorrent 5.3.0 и Transmission 4.1.4. Нашли ошибку? <1>Напишите нам</1>",
+ "BoltTorrent: 56 MB. Transmission: 86 MB. qBittorrent: 101 MB.": "BoltTorrent: 56 МБ. Transmission: 86 МБ. qBittorrent: 101 МБ.",
+ "Measured on Windows 11, five minutes after the start: 12 files in a torrent and four trackers that do not answer. With a short list Transmission takes less.": "Замер на Windows 11, через пять минут после запуска: в раздаче 12 файлов и четыре трекера, которые не отвечают. На коротком списке Transmission занимает меньше."
 }
