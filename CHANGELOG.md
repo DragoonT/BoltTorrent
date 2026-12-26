@@ -19,6 +19,8 @@ items into the signed update file. -->
   Windows. You will see it from the update after this one on, because the version you update from has to know how.
 - **Ctrl+,** opens Settings in a Russian keyboard layout too, and in any other that has a letter on the comma's key. On Windows nothing
   happened there until now.
+- On Linux two copies of BoltTorrent may have data folders whose names differ in capital letters alone, such as `Data` and `data`. The second one
+  took them for one folder: it did not open, and what you opened it with went to the first.
 - BoltTorrent speaks French: the window, the notifications, the Web UI and the installer. If a phrase sounds wrong to you, tell us in an
   [issue](https://github.com/Piwqust/BoltTorrent/issues/new?template=translation.yml).
 

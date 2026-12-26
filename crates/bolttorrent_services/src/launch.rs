@@ -311,7 +311,10 @@ fn place(dir: &Path) -> anyhow::Result<(String, wire::Address)> {
     std::fs::create_dir_all(dir).with_context(|| format!("Could not create {}", dir.display()))?;
     let path = dir.canonicalize()?;
     // Keep this prefix distinct from `"bolttorrent"` used by `crate::sys::take_folder`.
-    let key = crate::sys::instance_key("bolttorrent-ipc", &path.to_string_lossy().to_lowercase());
+    let name = path.to_string_lossy();
+    // On Linux `Data` and `data` are two folders.
+    let name = if cfg!(target_os = "linux") { name.into_owned() } else { name.to_lowercase() };
+    let key = crate::sys::instance_key("bolttorrent-ipc", &name);
     let address = wire::address(&key);
     Ok((key, address))
 }
@@ -492,6 +495,17 @@ mod tests {
     }
 
     const SHORT: Duration = Duration::from_millis(200);
+
+    /// Two names that differ in case alone are one folder on Windows and on a Mac, and two on Linux.
+    #[test]
+    fn a_folder_is_known_by_its_name_as_the_system_reads_it() {
+        let dir = Dir::new("case");
+        let (big, small) = (dir.0.join("Data"), dir.0.join("data"));
+        let first = LaunchServer::claim(&big, Duration::ZERO).unwrap();
+        let second = LaunchServer::claim(&small, Duration::ZERO).unwrap();
+        assert!(first.is_some());
+        assert_eq!(second.is_some(), cfg!(target_os = "linux"));
+    }
 
     /// A connection whose first read says that nobody has come yet, `late` times over.
     struct Late {
