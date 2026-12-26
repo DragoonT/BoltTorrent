@@ -1,5 +1,10 @@
 # gpui_renderer_wgpu 0.3.0 (https://crates.io/crates/gpui_renderer_wgpu, Apache-2.0, see LICENSE-APACHE), without its
-# benchmarks and what only its tests need.
+# benchmarks and what only its tests need, and with these changes (marked "BoltTorrent:" in it; `git log --
+# vendor/gpui_renderer_wgpu` shows each):
+#   - A window gives a picture of what it shows, says a word before its next frame goes out, and can be there without anything
+#     to see in it (src/shown.rs). After an update the new program opens over the old one's window with that picture; Wayland
+#     lets no program read its own window, and desktops let a new one grow or fade in.
+# When GPUI gives such a picture outside its tests, take its release and delete this folder.
 
 [package]
 edition = "2024"

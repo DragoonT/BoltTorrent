@@ -269,6 +269,9 @@ pub struct WgpuRenderer {
     observed_error_generation: u64,
     last_surface_error: Option<String>,
     needs_redraw: bool,
+    /// BoltTorrent: which window it draws (`crate::shown::number`).
+    #[cfg(not(target_family = "wasm"))]
+    window: u64,
 }
 
 impl WgpuRenderer {
@@ -350,7 +353,7 @@ impl WgpuRenderer {
 
         let atlas = Arc::new(WgpuAtlas::from_context(context));
 
-        Self::new_internal(
+        let mut this = Self::new_internal(
             Some(Rc::clone(&gpu_context)),
             context,
             surface,
@@ -358,7 +361,9 @@ impl WgpuRenderer {
             surface_configured,
             compositor_gpu,
             atlas,
-        )
+        )?;
+        this.window = crate::shown::number(window_handle.as_raw());
+        Ok(this)
     }
 
     #[cfg(target_family = "wasm")]
@@ -522,6 +527,8 @@ impl WgpuRenderer {
             observed_error_generation: 0,
             last_surface_error: None,
             needs_redraw: false,
+            #[cfg(not(target_family = "wasm"))]
+            window: 0,
         })
     }
 }
@@ -1151,6 +1158,16 @@ impl WgpuRenderer {
             }
         };
 
+        // BoltTorrent: a window that is not to be seen yet.
+        let nothing;
+        #[cfg(not(target_family = "wasm"))]
+        let scene = if crate::shown::is_held(self.window) {
+            nothing = Scene::default();
+            &nothing
+        } else {
+            scene
+        };
+
         // The acquired texture is the authority on frame dimensions; the surface
         // configuration is only a request.
         let size = Size {
@@ -1165,6 +1182,24 @@ impl WgpuRenderer {
         {
             log::error!("{error:#}");
             return false;
+        }
+
+        // BoltTorrent: the same frame once more, for whoever asked for a picture of this window.
+        #[cfg(not(target_family = "wasm"))]
+        {
+            let wanted = crate::shown::wanted(self.window);
+            if !wanted.is_empty() {
+                match core.picture(scene, size, self.surface_config.format) {
+                    Ok(picture) => {
+                        let mut wanted = wanted.into_iter();
+                        if let Some(to) = wanted.next() {
+                            let _ = to.try_send(picture);
+                        }
+                    }
+                    Err(error) => log::warn!("No picture of the window: {error:#}"),
+                }
+            }
+            crate::shown::goes_out(self.window, &core.resources.device);
         }
 
         core.resources.queue.present(frame);
@@ -1308,6 +1343,34 @@ impl WgpuRendererCore {
             target_format,
             max_texture_size,
         }
+    }
+
+    /// BoltTorrent: `scene` as it goes to the desktop.
+    #[cfg(not(target_family = "wasm"))]
+    fn picture(
+        &mut self,
+        scene: &Scene,
+        size: Size<DevicePixels>,
+        format: wgpu::TextureFormat,
+    ) -> Result<crate::shown::Picture> {
+        let texture = self.resources.device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("shown"),
+            size: wgpu::Extent3d {
+                width: size.width.0 as u32,
+                height: size.height.0 as u32,
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+            view_formats: &[],
+            texture_binding_view_dimension: None,
+        });
+        let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
+        self.render_frame(scene, &view, size, wgpu::Color::TRANSPARENT, None)?;
+        crate::shown::read(&self.resources.device, &self.resources.queue, &texture)
     }
 
     fn resources(&self) -> &WgpuResources {
