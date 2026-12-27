@@ -644,7 +644,7 @@ impl<H: PeerConnectionHandler> PeerConnection<H> {
                     };
                 };
 
-                tokio::task::yield_now().await;
+                tokio::task::consume_budget().await;
 
                 let mut uploaded_add = None;
                 let bep52_reply = matches!(
@@ -809,7 +809,12 @@ impl<H: PeerConnectionHandler> PeerConnection<H> {
                     .await?;
                 trace!("received: {:?}", &message);
 
-                tokio::task::yield_now().await;
+                // BoltTorrent (issue #96): rqbit gave the thread away after every message, here and in the writer, and
+                // the runtime then asked the system for news each time: more than half of the processor time of a
+                // fast download. tokio's budget lets up to 128 messages through before the others have their
+                // turn. It is needed: the socket is read past the budget, and a peer that never stops sending would
+                // keep the thread, and this connection's writer waiting, for ever.
+                tokio::task::consume_budget().await;
 
                 if let Message::Extended(ExtendedMessage::Handshake(h)) = &message {
                     *extended_handshake_ref.write() = Some(h.peer_extended_messages());
@@ -852,13 +857,22 @@ impl<H: PeerConnectionHandler> PeerConnection<H> {
 
 #[cfg(test)]
 mod tests {
+    use std::{
+        pin::Pin,
+        sync::atomic::{AtomicUsize, Ordering},
+        task::{Context, Poll},
+    };
+
+    use tokio::io::{AsyncRead, AsyncReadExt};
+
     use super::*;
     use crate::{stream_connect::StreamConnectorArgs, vectored_traits::AsyncReadVectoredIntoCompat};
 
     /// More pieces than the message buffers hold bits for.
     const BITS: usize = 35_000;
 
-    struct Handler(tokio::sync::mpsc::UnboundedSender<usize>);
+    /// Tells the bits of each bitfield, and counts the keep-alives.
+    struct Handler(tokio::sync::mpsc::UnboundedSender<usize>, Arc<AtomicUsize>);
 
     impl PeerConnectionHandler for &'_ Handler {
         fn should_send_bitfield(&self) -> bool {
@@ -880,6 +894,8 @@ mod tests {
         async fn on_received_message(&self, msg: Message<'_>) -> anyhow::Result<()> {
             if let Message::Bitfield(b) = msg {
                 let _ = self.0.send(b.as_ref().iter().map(|b| b.count_ones() as usize).sum());
+            } else if self.1.fetch_add(1, Ordering::Relaxed) > 10_000 {
+                anyhow::bail!("nobody else had a turn");
             }
             Ok(())
         }
@@ -897,7 +913,7 @@ mod tests {
     async fn bitfields_longer_than_the_buffers_are_exchanged() {
         let (a, b) = tokio::io::duplex(4096);
         let (seen_tx, mut seen) = tokio::sync::mpsc::unbounded_channel();
-        let handler = Handler(seen_tx);
+        let handler = Handler(seen_tx, Default::default());
         let connector = Arc::new(StreamConnector::new(StreamConnectorArgs {
             enable_tcp: true,
             ..Default::default()
@@ -940,5 +956,80 @@ mod tests {
             r = b => panic!("{r:?}"),
             r = timeout(Duration::from_secs(10), both) => r.unwrap(),
         }
+    }
+
+    /// Keep-alives without end: there is always more to read, and no budget is asked.
+    struct Endless;
+
+    impl AsyncRead for Endless {
+        fn poll_read(
+            self: Pin<&mut Self>,
+            _: &mut Context<'_>,
+            buf: &mut tokio::io::ReadBuf<'_>,
+        ) -> Poll<std::io::Result<()>> {
+            let room = buf.remaining();
+            buf.put_slice(&vec![0; room]);
+            Poll::Ready(Ok(()))
+        }
+    }
+
+    /// Issue #96: a peer that never stops sending leaves the thread to the other tasks and its own writer now and
+    /// then, but not after each message.
+    #[tokio::test]
+    async fn a_peer_that_never_stops_sending_shares_the_thread() {
+        let (ours, mut theirs) = tokio::io::duplex(4096);
+        let (seen_tx, _seen) = tokio::sync::mpsc::unbounded_channel();
+        let messages = Arc::new(AtomicUsize::new(0));
+        let handler = Handler(seen_tx, messages.clone());
+        let connector = StreamConnector::new(StreamConnectorArgs {
+            enable_tcp: true,
+            ..Default::default()
+        });
+        let (have_tx, _) = tokio::sync::broadcast::channel(1);
+        let (tx, rx) = crate::channel::channel();
+        let conn = PeerConnection::new(
+            ([127, 0, 0, 1], 1).into(),
+            Id20::new([1; 20]),
+            Id20::new([2; 20]),
+            &handler,
+            None,
+            BlockingSpawner::new(1),
+            Arc::new(connector.await.unwrap()),
+        );
+        let peer = conn.manage_peer(Box::new(ManagePeerArgs {
+            handshake_supports_extended: false,
+            read_buf: ReadBuf::new(),
+            read: Box::new(Endless.into_vectored_compat()),
+            write: Box::new(ours),
+            outgoing_chan: rx,
+            have_broadcast: have_tx.subscribe(),
+        }));
+        assert!(tx.send(WriterRequest::Message(Message::Interested)).is_ok());
+
+        let others = tokio::spawn(async move {
+            let mut most = 0;
+            for _ in 0..50 {
+                tokio::task::yield_now().await;
+                most = most.max(messages.swap(0, Ordering::Relaxed));
+            }
+            let written = tokio::spawn(async move {
+                // The bitfield and the unchoke, then what was in the queue.
+                let mut got = vec![0; 5 + BITS + 5 + 5];
+                theirs.read_exact(&mut got).await.unwrap();
+                got.split_off(5 + BITS + 5)
+            });
+            while !written.is_finished() {
+                tokio::task::yield_now().await;
+                messages.store(0, Ordering::Relaxed);
+            }
+            (most, written.await.unwrap())
+        });
+        let (most, written) = tokio::select! {
+            biased;
+            r = others => r.unwrap(),
+            r = peer => panic!("{r:?}"),
+        };
+        assert!((2..=1000).contains(&most), "{most} messages in one turn");
+        assert_eq!(written, [0, 0, 0, 1, 2]);
     }
 }

@@ -41,6 +41,8 @@ items into the signed update file. -->
   next to `bolttorrent.exe`. If you have used the zip until now, nothing changes by itself: BoltTorrent goes on with your list in
   `%APPDATA%\bolttorrent`, and Settings, General, says how to move it. Only if BoltTorrent is installed on the computer as well, the portable one
   begins with a list of its own.
+- Fast transfers take less of the processor: about half as much as before in our test, where one copy downloaded from another on the same
+  computer.
 
 ## 2.9.0 — 2026-12-26
 
