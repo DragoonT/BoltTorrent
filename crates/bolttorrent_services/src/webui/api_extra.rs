@@ -377,7 +377,9 @@ async fn rss(ctx: &mut Ctx<'_>, name: &str) -> ApiResult {
             let Some(i) = rules.iter().position(|r| r.name == from) else {
                 return Err(conflict("Rule not found"));
             };
-            if rules.iter().any(|r| r.name == to) {
+            // A rule is not in its own way (issue #155), only a copy of it would be.
+            let renamed = (name == "renameRule").then_some(i);
+            if rules.iter().enumerate().any(|(n, r)| r.name == to && renamed != Some(n)) {
                 return Err(conflict("A rule with this name already exists"));
             }
             if name == "renameRule" {

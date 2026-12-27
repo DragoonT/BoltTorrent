@@ -55,6 +55,7 @@ items into the signed update file. -->
 - `torrents/removeTrackers` of the Web API, and with it the built-in page, removes a tracker with `|` in its address too, sent as it is or
   percent-encoded. Until now the answer was "All urls were not found".
 - A .torrent whose file name has `; name=` in it can be uploaded over the Web API. Until now it was refused with "Missing required parameter".
+- `rss/renameRule` of the Web API with the name the rule has already answers 200 and changes nothing, instead of "A rule with this name already exists".
 
 ## 2.9.1 — 2026-12-27
 

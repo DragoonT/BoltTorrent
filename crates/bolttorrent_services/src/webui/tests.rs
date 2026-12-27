@@ -1553,6 +1553,16 @@ async fn rss_folders_feeds_and_rules() {
         )
         .await;
     assert_eq!(status, 409);
+    // #155: its own name is no other rule's, but a copy cannot have it
+    let before = t.json("rss/rules").await;
+    ok(t.post("rss/renameRule", &[("ruleName", "Alpha rule"), ("newRuleName", "Alpha rule")]).await);
+    assert_eq!(t.json("rss/rules").await, before);
+    let copy = |to| [("sourceName", "Alpha rule"), ("cloneName", to)];
+    assert_eq!(t.post("rss/cloneRule", &copy("Alpha rule")).await.0, 409);
+    ok(t.post("rss/cloneRule", &copy("Copy")).await);
+    let taken = [("ruleName", "Copy"), ("newRuleName", "Alpha rule")];
+    assert_eq!(t.post("rss/renameRule", &taken).await.0, 409);
+    ok(t.post("rss/removeRule", &[("ruleName", "Copy")]).await);
     // a new rule as qBittorrent's own page makes it, empty at first: it takes nothing
     ok(t.post("rss/setRule", &[("ruleName", "New"), ("ruleDef", "{}")]).await);
     assert!(t.state.rss.rules().last().unwrap().has_no_feeds());

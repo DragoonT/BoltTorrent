@@ -54,6 +54,7 @@
 - `torrents/removeTrackers` в Web API, а с ним и встроенная страница, удаляет и трекер, в адресе которого есть `|`, если прислать адрес как есть или
   в процентной кодировке. Раньше ответ был «All urls were not found».
 - Файл .torrent, в имени которого есть `; name=`, можно загрузить через Web API. Раньше приходил отказ «Missing required parameter».
+- `rss/renameRule` в Web API с именем, которое у правила уже есть, отвечает 200 и ничего не меняет, а не пишет «A rule with this name already exists».
 
 ## 2.9.1 — 2026-12-27
 
