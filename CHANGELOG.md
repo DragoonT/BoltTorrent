@@ -134,6 +134,7 @@ items into the signed update file. -->
   minutes. A web seed that sends nothing but damaged pieces is still left alone for a while.
 - Opening the port works with more routers: those that dial in themselves (PPPoE) and offer the service `WANPPPConnection`, and those that offer
   version 2 of `WANIPConnection` only. When a router has two connections, the port is opened on the one that is connected.
+- In the router's list of forwarded ports BoltTorrent's entry is called **BoltTorrent**, with the protocol and the port. It used to be "rust UPnP".
 
 ## 2.9.1 — 2026-12-27
 

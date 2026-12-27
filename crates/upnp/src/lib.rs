@@ -251,6 +251,12 @@ async fn connected_ones(services: Vec<WanService>, http: Option<&dyn UpnpHttp>) 
     services.into_iter().filter(|_| connected.next().unwrap_or(false)).collect()
 }
 
+/// What the entry is called in the router's list (issue #156). Short and plain letters: some
+/// routers cut longer texts, others refuse them.
+fn entry_name(port: u16) -> String {
+    format!("BoltTorrent (TCP {port})")
+}
+
 /// None: the port is forwarded. Some: why the router refused. An error: it did not answer.
 async fn forward_port(
     service: &WanService,
@@ -266,8 +272,9 @@ async fn forward_port(
          <NewInternalPort>{port}</NewInternalPort>\
          <NewInternalClient>{local_ip}</NewInternalClient>\
          <NewEnabled>1</NewEnabled>\
-         <NewPortMappingDescription>rust UPnP</NewPortMappingDescription>\
+         <NewPortMappingDescription>{}</NewPortMappingDescription>\
          <NewLeaseDuration>{}</NewLeaseDuration>",
+        entry_name(port),
         lease_duration.as_secs()
     );
     let (status, response_text) = service.call("AddPortMapping", &arguments, http).await?;
@@ -842,7 +849,8 @@ mod tests {
         }
     }
 
-    /// Issue #130: the router is asked by the service it has.
+    /// Issues #130 and #156: the router is asked by the service it has, and the entry in its list
+    /// says whose it is.
     #[tokio::test]
     async fn a_port_is_asked_for_by_the_service_that_was_found() {
         let ppp = include_str!("resources/test/devices-ppp.xml");
@@ -865,6 +873,8 @@ mod tests {
             let (action, body) = router.calls.lock().unwrap().pop().unwrap();
             assert_eq!(action, format!("\"{kind}#AddPortMapping\""));
             assert!(body.contains(&format!("<u:AddPortMapping xmlns:u=\"{kind}\">")), "{body}");
+            let name = "<NewPortMappingDescription>BoltTorrent (TCP 49774)</NewPortMappingDescription>";
+            assert!(body.contains(name), "{body}");
             assert!(body.contains("<NewInternalClient>192.168.1.2</NewInternalClient>"), "{body}");
         }
     }
