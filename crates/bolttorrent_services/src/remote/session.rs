@@ -747,9 +747,8 @@ fn add_body(req: &RemoteAdd, files: &[(String, Vec<u8>)], boundary: &str) -> Vec
     if !req.tags.is_empty() {
         fields.push(("tags", req.tags.join(",")));
     }
-    if req.sequential {
-        fields.push(("sequentialDownload", flag(true)));
-    }
+    // Said either way: a server may have it on for its new downloads, and the tick here is what counts.
+    fields.push(("sequentialDownload", flag(req.sequential)));
     let mut body = Vec::new();
     for (k, v) in &fields {
         body.extend_from_slice(
@@ -1378,8 +1377,9 @@ mod tests {
             assert!(text.contains(part), "{part:?} in {text}");
         }
         let plain = String::from_utf8(add_body(&RemoteAdd::default(), &[], "BB")).unwrap();
-        for none in ["savepath", "autoTMM", "category", "tags", "sequential", "urls"] {
+        for none in ["savepath", "autoTMM", "category", "tags", "urls"] {
             assert!(!plain.contains(none), "{none}");
         }
+        assert!(plain.contains("name=\"sequentialDownload\"\r\n\r\nfalse\r\n"), "{plain}");
     }
 }

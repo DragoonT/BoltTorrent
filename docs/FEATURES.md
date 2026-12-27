@@ -62,7 +62,8 @@ A link to a file that is not a torrent (`.zip`, `.mp4`, an installer) downloads 
 
 - Watch a video or listen to audio before it is complete: the pieces it needs come first, seeking works, and there is an
   `.m3u8` playlist for VLC and similar players
-- Sequential order, or first and last pieces first
+- Sequential order, or first and last pieces first: for one torrent, in the add dialog, or for every new download in Settings
+  → Downloads
 - Each file can be skipped or have a normal or high priority
 - Unfinished files can stay in a folder of their own and can have the ending `.!qB` or one of yours
 - Parts of files you did not choose can be kept in one folder of their own, so a torrent's folder has only your files

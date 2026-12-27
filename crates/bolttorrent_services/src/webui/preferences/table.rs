@@ -211,6 +211,8 @@ pub(super) const ADDING: &[Pref<AddingSettings>] = &[
         }
     ),
     pref!("add_to_top_of_queue", add_to_top),
+    pref!("bolttorrent_sequential_download", sequential),
+    pref!("bolttorrent_first_last_piece_prio", first_last_pieces),
     // Two names of one thing: the newer one, taken last, counts.
     pref!("start_paused_enabled", start_paused),
     pref!("add_stopped_enabled", start_paused),

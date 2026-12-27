@@ -123,6 +123,15 @@ const SAYINGS: &[(&str, &str)] = &[
         "добавлять сразу|окно добавления|без вопросов|add dialog|add without asking",
     ),
     ("set-dl-paused", "добавлять остановленными|не начинать сразу|add paused|don't start automatically"),
+    (
+        "set-dl-order",
+        "по порядку|последовательно|последовательная загрузка|смотреть пока качается|\
+         sequential|sequential download|in order|watch while downloading",
+    ),
+    (
+        "set-dl-ends",
+        "первые и последние части|первые и последние куски|начало и конец|first and last pieces|first last|preview",
+    ),
     ("set-cat-new", "категория|категории|папка для фильмов|сериалы отдельно|category|categories|folder for films"),
     ("set-watch-on", "следить за папкой|автоматически добавлять|watch folder|monitored folder|add automatically"),
     (

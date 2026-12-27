@@ -18,6 +18,9 @@ items into the signed update file. -->
   Until now that was only in the menu of a right click.
 - Classic: with the details beside the list, the **Files** tab shows the names of the files. What is left, the
   priority and the play button give way to them there. The priority and **Play** are in the menu of a right click.
+- The add dialog has two more options, for one torrent or several: **Download in sequential order** and **Download first and last
+  pieces first**. In Settings → Downloads you can turn them on for every new download, also for those from links, watch folders, RSS
+  and the Web UI. Both are off unless you want them: a download in order can be slower and helps the other peers less.
 
 ## 2.9.1 — 2026-12-27
 

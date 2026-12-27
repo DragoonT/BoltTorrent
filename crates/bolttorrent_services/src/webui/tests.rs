@@ -1717,6 +1717,33 @@ async fn creator_makes_hybrid_and_v2_and_the_session_pauses() {
     assert_eq!(status, 405);
 }
 
+/// Issue #112: a torrent added here has the piece order of the settings, unless the call says another.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_add_takes_the_piece_order_of_the_settings_unless_it_says_another() {
+    let mut t = start(|_| {}).await;
+    t.login().await;
+    let on = r#"{"bolttorrent_sequential_download":true,"bolttorrent_first_last_piece_prio":true}"#;
+    assert_eq!(t.post("app/setPreferences", &[("json", on)]).await.0, 200);
+    let prefs = t.json("app/preferences").await;
+    assert_eq!(prefs["bolttorrent_sequential_download"], true);
+    assert_eq!(prefs["bolttorrent_first_last_piece_prio"], true);
+    let save = t.dir.path().join("downloads").display().to_string();
+    let asked = [
+        (vec![], (true, true)),
+        (vec![("sequentialDownload", "false")], (false, true)),
+        (vec![("sequentialDownload", "true"), ("firstLastPiecePrio", "false")], (true, false)),
+    ];
+    for (n, (said, order)) in (1u8..).zip(asked) {
+        let (torrent, hash) = make_torrent(&format!("{n}.bin"), &[n; 40_000], "http://tracker.example/announce");
+        let mut fields = vec![("savepath", save.as_str()), ("stopped", "true")];
+        fields.extend(said);
+        let (status, body) = t.add_files(&[("a.torrent", torrent)], &fields).await;
+        assert_eq!(status, 200, "{body}");
+        let info = t.json(&format!("torrents/info?hashes={hash}")).await;
+        assert_eq!((&info[0]["seq_dl"], &info[0]["f_l_piece_prio"]), (&Value::from(order.0), &Value::from(order.1)), "add {n}");
+    }
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn tracker_edits_use_full_urls_and_only_unambiguous_masks() {
     let mut t = start(|_| {}).await;

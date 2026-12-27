@@ -340,6 +340,8 @@ impl State {
                 PauseReason::Queue
             });
             t.t.ratio_limit = req.ratio_limit;
+            t.t.sequential = req.opts.sequential.unwrap_or(a.sequential);
+            t.t.first_last_pieces = req.opts.first_last_pieces.unwrap_or(a.first_last_pieces);
             if req
                 .opts
                 .add_to_top

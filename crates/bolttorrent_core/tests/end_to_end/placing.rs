@@ -879,3 +879,47 @@ async fn the_rest_downloads_into_a_folder_pointed_at() {
     engine.shutdown().await;
     source.stop().await;
 }
+
+/// Issue #112: the order of the pieces that Settings say for new downloads. The dialog's own choice and
+/// what a torrent brings from another client win over it, and nothing already in the list changes.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn new_downloads_take_the_piece_order_of_the_settings() {
+    init_logs();
+    let tmp = tempfile::tempdir().unwrap();
+    let tracker = FakeTracker::start().await;
+    let cfg = test_config(tmp.path());
+    let engine = start(&cfg).await;
+    let mut torrents = Vec::new();
+    for n in 10..14 {
+        torrents.push(make_single(tmp.path(), n, &tracker).await.torrent_file);
+    }
+    let request = |n: usize, opts: AddOptions| bolttorrent_core::AddRequest {
+        start_paused: true,
+        opts,
+        ..intake(Source::File(torrents[n].clone()), tmp.path().join(format!("dl-{n}")))
+    };
+    let before = engine.add_request(request(0, AddOptions::default())).await.unwrap();
+    engine
+        .set_adding(AddingSettings { sequential: true, first_last_pieces: true, ..adding(&engine) })
+        .await
+        .unwrap();
+    let by_default = engine.add_request(request(1, AddOptions::default())).await.unwrap();
+    let chosen = AddOptions { sequential: Some(false), ..AddOptions::default() };
+    let chosen = engine.add_request(request(2, chosen)).await.unwrap();
+    let carried = bolttorrent_core::Carried { first_last_pieces: true, ..Default::default() };
+    let carried = AddOptions { carried: Some(Box::new(carried)), ..AddOptions::default() };
+    let carried = engine.add_request(request(3, carried)).await.unwrap();
+    let check = |engine: &Engine| {
+        let order = |hash: &str| (row(engine, hash).sequential, row(engine, hash).first_last_pieces);
+        assert_eq!(order(&before), (false, false), "it was there before");
+        assert_eq!(order(&by_default), (true, true));
+        assert_eq!(order(&chosen), (false, true));
+        assert_eq!(order(&carried), (false, true), "as it was in the other client");
+    };
+    check(&engine);
+    engine.shutdown().await;
+    let engine = start(&cfg).await;
+    assert!(adding(&engine).sequential && adding(&engine).first_last_pieces);
+    check(&engine);
+    engine.shutdown().await;
+}

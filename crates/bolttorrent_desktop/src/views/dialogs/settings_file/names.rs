@@ -80,6 +80,8 @@ const NAMES: &[(&str, &str, &str, As)] = &[
     ("adding.show_dialog", "Show the add dialog", "Показывать окно добавления", Plain),
     ("adding.start_paused", "Add paused", "Добавлять на паузе", Plain),
     ("adding.add_to_top", "Put new ones at the top of the queue", "Ставить новые в\u{a0}начало очереди", Plain),
+    ("adding.sequential", "Download in sequential order", "Качать по порядку", Plain),
+    ("adding.first_last_pieces", "Download first and last pieces first", "Сначала начало и конец файлов", Plain),
     ("adding.stop_condition", "Pause after adding", "Пауза после добавления", Plain),
     ("adding.merge_trackers", "Add the trackers of a torrent that's already listed", "Добавлять трекеры, если раздача уже есть", Plain),
     ("adding.content_layout", "Torrent content layout", "Раскладка файлов", Plain),

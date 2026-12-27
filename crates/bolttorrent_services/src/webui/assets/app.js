@@ -338,7 +338,7 @@ function addDialog(text, given) {
   const names = el("div", { class: "t2 names cut2" }), pick = el("input", { type: "file", multiple: true, accept: ".torrent,application/x-bittorrent", hidden: true, onchange: () => { files = [...pick.files]; named(); } });
   const named = () => { const l = files.map((f) => f.name).join(", "); put(names, l || t("orChoose")); names.setAttribute("title", l); names.classList.toggle("has", files.length > 0); ready(); };
   const folder = field({ value: usual, "aria-label": t("savePath") }, "folder"), cat = choose([["", t("none")], ...Object.keys(S.categories).sort().map((v) => [v, v])], "", null, t("category"));
-  const rest = el("span", {}, ""), stopped = check(t("startStopped"), S.prefs.add_stopped_enabled, () => told2()), skip = check(t("skipCheck")), seq = check(t("sequential")), on = (c) => c.querySelector("input").checked;
+  const rest = el("span", {}, ""), stopped = check(t("startStopped"), S.prefs.add_stopped_enabled, () => told2()), skip = check(t("skipCheck")), seq = check(t("sequential"), S.prefs.bolttorrent_sequential_download), on = (c) => c.querySelector("input").checked;
   const told2 = () => put(rest, t(on(stopped) ? "addsPaused" : "startNow"));
   const go = submit(t("download"), "download"), lines = () => links.value.split("\n").filter((l) => l.trim()).length;
   const ready = () => { const n = files.length + lines(); go.disabled = !n; put(go.lastChild, n > 1 ? t("downloadMany", { torrents: count("torrents", n) }) : t("download")); };

@@ -101,6 +101,10 @@ pub struct AddingSettings {
     pub stop_condition: StopCondition,
     /// New downloads go first in the queue instead of last.
     pub add_to_top: bool,
+    /// New downloads take their pieces in order (`Seed::sequential`, issue #112).
+    pub sequential: bool,
+    /// New downloads take the first and last pieces of each file first (`Seed::first_last_pieces`).
+    pub first_last_pieces: bool,
     pub content_layout: ContentLayout,
     /// Adding a torrent that is already in the list adds its trackers to the one there.
     pub merge_trackers: bool,
@@ -135,6 +139,8 @@ impl Default for AddingSettings {
             start_paused: false,
             stop_condition: StopCondition::None,
             add_to_top: false,
+            sequential: false,
+            first_last_pieces: false,
             content_layout: ContentLayout::Original,
             merge_trackers: false,
             excluded_names: Vec::new(),
@@ -181,6 +187,9 @@ pub struct AddOptions {
     pub category: Option<String>,
     pub stop_condition: Option<StopCondition>,
     pub add_to_top: Option<bool>,
+    /// Its pieces in order, and the ends of each file first. Intake only; one with `carried` has its own there.
+    pub sequential: Option<bool>,
+    pub first_last_pieces: Option<bool>,
     /// Trust the files already on disk: every piece counts as verified and only a sample is
     /// read (one piece per file and a few more). Intake only. If a file differs, the sample
     /// usually notices and the full check runs anyway; a damaged piece outside the sample is
@@ -1515,6 +1524,7 @@ mod tests {
         let s: AddingSettings = serde_json::from_str("{}").unwrap();
         assert_eq!(s, AddingSettings::default());
         assert!(s.show_dialog && !s.start_paused && !s.auto_tmm);
+        assert!(!s.sequential && !s.first_last_pieces);
         assert_eq!(s.content_layout, ContentLayout::Original);
         assert_eq!(s.remove_mode, RemoveMode::Delete);
         // Only a new list starts with the Recycle Bin.

@@ -413,6 +413,32 @@ impl SettingsView {
             window,
             cx,
         );
+        let order = self.adding_switch(
+            "set-dl-order",
+            crate::views::list::menu::sequential_label(),
+            L(
+                "For new downloads: you can watch a film while it downloads. It can be slower, and it helps the other peers less, because the rare pieces are not taken first.",
+                "Для новых загрузок: фильм можно смотреть, пока он качается. Загрузка бывает медленнее и\u{a0}меньше помогает другим пирам: редкие куски берутся не\u{a0}первыми",
+            ),
+            |a| &mut a.sequential,
+            &a,
+            p,
+            window,
+            cx,
+        );
+        let ends = self.adding_switch(
+            "set-dl-ends",
+            crate::views::list::menu::first_last_label(),
+            L(
+                "For new downloads: a player opens a file sooner. Only a few pieces of each file are taken out of turn.",
+                "Для новых загрузок: плеер откроет файл раньше. Вне очереди берётся лишь несколько кусков каждого файла",
+            ),
+            |a| &mut a.first_last_pieces,
+            &a,
+            p,
+            window,
+            cx,
+        );
         let stop = self.adding_choice(
             "set-dl-stop",
             L("Pause after adding", "Пауза после добавления"),
@@ -460,7 +486,7 @@ impl SettingsView {
             .row(dialog)
             .row(paused)
             .row(top)
-            .rows([stop, merge]);
+            .rows([order, ends, stop, merge]);
 
         // ---- where the files go -----------------------------------------------------------
         let layout = self.adding_choice(

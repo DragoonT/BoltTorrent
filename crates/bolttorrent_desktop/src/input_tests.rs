@@ -130,6 +130,7 @@ mod polish_fix_window;
 mod links;
 /// Issue #104: added paused with no file chosen.
 mod no_files;
+mod piece_order;
 mod pane_columns;
 mod peers_pick;
 mod bans;

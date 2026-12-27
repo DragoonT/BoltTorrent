@@ -229,6 +229,8 @@ impl Shared {
             auto_tmm: plan.auto_tmm,
             category: plan.category.clone(),
             stop_when_checked: plan.stop_when_checked,
+            sequential: plan.sequential,
+            first_last_pieces: plan.first_last_pieces,
             names: crate::store::NAMES_NOW,
             root: Some(root),
             only_ours,

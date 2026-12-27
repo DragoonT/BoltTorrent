@@ -115,6 +115,8 @@ fn two_quick_changes_keep_each_other_in_every_saver(cx: &mut TestAppContext) {
         v.save_suffix(".part".into(), cx);
         v.save_adding(cx, |a| a.start_paused = true);
         v.save_adding(cx, |a| a.add_to_top = true);
+        v.save_adding(cx, |a| a.sequential = true);
+        v.save_adding(cx, |a| a.first_last_pieces = true);
         v.edit_engine_behaviour(cx, |b| b.peer_connect_timeout_secs = Some(7));
         v.edit_engine_behaviour(cx, |b| b.peer_read_write_timeout_secs = Some(77));
         v.save_engine("", cx, |o| o.peer_limit_global = Some(321));
@@ -137,6 +139,7 @@ fn two_quick_changes_keep_each_other_in_every_saver(cx: &mut TestAppContext) {
         assert!(s.preallocate && s.incomplete_ext && s.move_completed_files, "{who}");
         assert_eq!(s.incomplete_suffix, ".part", "{who}");
         assert!(s.adding.start_paused && s.adding.add_to_top, "{who}");
+        assert!(s.adding.sequential && s.adding.first_last_pieces, "{who}");
         assert_eq!(s.behaviour.peer_connect_timeout_secs, Some(7), "{who}");
         assert_eq!(s.behaviour.peer_read_write_timeout_secs, Some(77), "{who}");
         assert_eq!((s.peer_limit_global, s.max_active_seeds), (Some(321), Some(12)), "{who}");

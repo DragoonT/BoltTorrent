@@ -14,7 +14,10 @@ use crate::{
     api::{AddOptions, AddingSettings, Category, ContentLayout, Preview, Source, StopCondition},
     i18n::L,
     theme::{self, Palette, glyph},
-    views::dialogs::{Btn, Size, btn, check, select, tip},
+    views::{
+        dialogs::{Btn, Size, btn, check, select, tip},
+        list::menu::{first_last_label, sequential_label},
+    },
 };
 
 /// What the dialog will ask for; starts from the settings for each new torrent.
@@ -23,6 +26,8 @@ pub struct Choice {
     pub layout: ContentLayout,
     pub stop: StopCondition,
     pub top: bool,
+    pub sequential: bool,
+    pub first_last: bool,
     pub skip_check: bool,
     pub auto_tmm: bool,
 }
@@ -33,6 +38,8 @@ impl Choice {
             layout: a.content_layout,
             stop: a.stop_condition,
             top: a.add_to_top,
+            sequential: a.sequential,
+            first_last: a.first_last_pieces,
             skip_check: false,
             auto_tmm: a.auto_tmm,
         }
@@ -46,6 +53,8 @@ impl Choice {
             category,
             stop_condition: Some(self.stop),
             add_to_top: Some(self.top),
+            sequential: Some(self.sequential),
+            first_last_pieces: Some(self.first_last),
             skip_check: self.skip_check,
             files_chosen: true,
             ..AddOptions::default()
@@ -297,6 +306,23 @@ impl GateView {
             this.adding.top = !this.adding.top;
             cx.notify();
         }));
+        let order = check("g-order", c.sequential, false, sequential_label(), p)
+            .tooltip(tip(L(
+                "You can watch while it downloads. It can be slower, and it helps the other peers less.",
+                "Можно смотреть, пока качается. Загрузка бывает медленнее и меньше помогает другим пирам.",
+            )))
+            .debug_selector(|| "g-order".into())
+            .on_click(cx.listener(|this, _, _, cx| {
+                this.adding.sequential = !this.adding.sequential;
+                cx.notify();
+            }));
+        let ends = check("g-ends", c.first_last, false, first_last_label(), p)
+            .tooltip(tip(L("A player opens the file sooner.", "Плеер откроет файл раньше.")))
+            .debug_selector(|| "g-ends".into())
+            .on_click(cx.listener(|this, _, _, cx| {
+                this.adding.first_last = !this.adding.first_last;
+                cx.notify();
+            }));
         let skip = check(
             "g-skip",
             c.skip_check,
@@ -337,7 +363,7 @@ impl GateView {
                     .gap_y(px(8.))
                     .child(start)
                     .child(top)
-                    .when(!file, |d| d.child(auto).child(skip)),
+                    .when(!file, |d| d.child(auto).child(skip).child(order).child(ends)),
             )
             .children((!file).then(|| self.about_torrent(p, cx)).flatten())
             .into_any_element()

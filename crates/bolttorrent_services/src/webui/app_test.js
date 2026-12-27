@@ -529,6 +529,19 @@ const checks = {
     }
   },
 
+  async "the tick of the order begins as the settings say, and what it says is sent"() {
+    for (const order of [true, false]) {
+      const p = page(three(), { prefs: { bolttorrent_sequential_download: order } });
+      await p.settle();
+      await p.click("Add torrent");
+      const d = p.dialog(), links = d.querySelector("textarea");
+      links.value = "magnet:?xt=urn:btih:aa";
+      await fire(links, "input");
+      await p.submit(d);
+      assert.equal(p.calls.filter(([c]) => c === "torrents/add").at(-1)[1].sequentialDownload, String(order));
+    }
+  },
+
   async "a dialog stays and tells why the server said no"() {
     const p = page(three());
     await p.settle();

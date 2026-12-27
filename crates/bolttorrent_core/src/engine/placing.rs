@@ -33,6 +33,8 @@ pub(super) struct Plan {
     pub category: Option<String>,
     pub stop_when_checked: bool,
     pub add_to_top: bool,
+    pub sequential: bool,
+    pub first_last_pieces: bool,
     pub skip_check: bool,
     /// The name its own folder gets in place of the torrent's (`AddOptions::folder_name`).
     pub folder_name: Option<String>,
@@ -339,6 +341,8 @@ impl Shared {
             category,
             stop_when_checked: stop == StopCondition::FilesChecked && !req.start_paused,
             add_to_top: o.add_to_top.unwrap_or(a.add_to_top),
+            sequential: o.sequential.unwrap_or(a.sequential),
+            first_last_pieces: o.first_last_pieces.unwrap_or(a.first_last_pieces),
             skip_check: o.skip_check,
             folder_name,
             have,

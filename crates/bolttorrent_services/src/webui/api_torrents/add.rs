@@ -16,8 +16,8 @@ struct AddParams {
     down: Option<u32>,
     share: Option<SeedLimits>,
     auto_tmm: Option<bool>,
-    sequential: bool,
-    first_last: bool,
+    sequential: Option<bool>,
+    first_last: Option<bool>,
     top: Option<bool>,
     stop_condition: Option<StopCondition>,
     forced: bool,
@@ -92,6 +92,8 @@ async fn add_one(state: Arc<AppState>, source: Source, p: AddParams) -> anyhow::
                 category: p.category.clone(),
                 stop_condition: p.stop_condition,
                 add_to_top: p.top,
+                sequential: p.sequential,
+                first_last_pieces: p.first_last,
                 skip_check: p.skip_check,
                 ..AddOptions::default()
             },
@@ -123,12 +125,6 @@ async fn add_one(state: Arc<AppState>, source: Source, p: AddParams) -> anyhow::
     }
     if let Some(share) = p.share {
         state.engine.set_share_limits(&hash, share).await?;
-    }
-    if p.sequential {
-        state.engine.set_sequential(&hash, true).await?;
-    }
-    if p.first_last {
-        state.engine.set_first_last_pieces(&hash, true).await?;
     }
     if p.forced {
         state.engine.set_forced(&hash, true).await?;
@@ -198,8 +194,8 @@ pub(super) async fn add(ctx: &mut Ctx<'_>) -> ApiResult {
         share,
         // an explicit folder means manual mode, as in qBittorrent
         auto_tmm: p.bool("autoTMM").or(save.map(|_| false)),
-        sequential: p.bool("sequentialDownload").unwrap_or(false),
-        first_last: p.bool("firstLastPiecePrio").unwrap_or(false),
+        sequential: p.bool("sequentialDownload"),
+        first_last: p.bool("firstLastPiecePrio"),
         top: p.bool("addToTopOfQueue"),
         stop_condition: match p.text("stopCondition") {
             Some("MetadataReceived") => Some(StopCondition::MetadataReceived),
