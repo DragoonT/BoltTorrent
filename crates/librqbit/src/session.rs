@@ -201,7 +201,7 @@ pub struct Session {
     pub(crate) concurrent_initialize_semaphore: Arc<tokio::sync::Semaphore>,
     /// BoltTorrent (issues #54, #62): one border piece at a time is read.
     pub(crate) quiet_reads: Arc<crate::quiet_reads::QuietReads>,
-    pub ratelimits: Limits,
+    pub ratelimits: Arc<Limits>,
     /// Places for connected peers across all torrents of the session.
     pub(crate) peer_cap: Arc<crate::peer_cap::PeerCap>,
 
@@ -1292,10 +1292,10 @@ impl Session {
                 udp_tracker_client,
                 tracker_comms,
                 tracker_urls: Default::default(),
-                ratelimits: match opts.shared_upload_limit {
+                ratelimits: Arc::new(match opts.shared_upload_limit {
                     Some(limits) => limits.share_upload(opts.ratelimits.download_bps),
                     None => Limits::new(opts.ratelimits),
-                },
+                }),
                 trackers: opts.trackers.iter().map(TrackerUrl::from).collect(),
                 disable_trackers: opts.disable_trackers,
                 peer_limit: opts.peer_limit,

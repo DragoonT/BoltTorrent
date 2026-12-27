@@ -11,7 +11,7 @@ use tracing::debug_span;
 
 use crate::{
     Session,
-    torrent_state::{live::speed::{self, Measured}, peers::stats::AggregatePeerStatsAtomic},
+    torrent_state::{live::{SILENT_AFTER, speed::{self, Measured}}, peers::stats::AggregatePeerStatsAtomic},
 };
 
 mod seen_as;
@@ -103,12 +103,18 @@ impl Session {
         let stats = Arc::downgrade(&self.stats);
         self.spawn(debug_span!(parent: self.rs(), "torrent_speeds"), "torrent_speeds", async move {
             let mut last = Instant::now();
+            let mut looked = last;
             loop {
                 {
                     let stats = stats.upgrade().context("session is dead")?;
                     let now = Instant::now();
                     let step = now.duration_since(std::mem::replace(&mut last, now));
-                    stats.measured.lock().retain_mut(|torrent| torrent.measure(now, step));
+                    let mut measured = stats.measured.lock();
+                    measured.retain_mut(|torrent| torrent.measure(now, step));
+                    if now.duration_since(looked) >= SILENT_AFTER {
+                        looked = now;
+                        measured.iter().filter_map(Measured::torrent).for_each(|t| t.look_for_silent_peers());
+                    }
                 }
                 tokio::time::sleep(speed::STEP).await;
             }

@@ -265,6 +265,8 @@ pub(super) mod tests {
             bep52_queued: AtomicUsize::new(0),
             pex_taken_at: Mutex::new(None),
             read_ahead: state.cached.read_ahead(),
+            portions: Default::default(),
+            on_requests_to_repeat: Default::default(),
         };
         (src, session, state, handler, rx)
     }

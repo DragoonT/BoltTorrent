@@ -111,6 +111,7 @@ use crate::{
     chunk_tracker::{ChunkMarkingResult, ChunkTracker, HaveNeededSelected},
     file_ops::FileOps,
     journal::{JournalEvent, JournalWire, PeerEnd},
+    limits::{Limits, LimitsConfig, Owed, Portions},
     on_demand::OnDemand,
     peer_cap::PeerPlace,
     peer_connection::{
@@ -238,6 +239,8 @@ pub struct TorrentStateLive {
     cancellation_token: CancellationToken,
 
     session_stats: Arc<SessionStats>,
+    /// BoltTorrent: the session's speed limits, asked for each block that comes.
+    session_limits: Arc<Limits>,
 
     pub(crate) streams: Arc<TorrentStreams>,
     /// Tells the peers of a piece that is here now; made for the first of them (`Self::haves`).
@@ -298,6 +301,10 @@ const UPLOADS_LINGER: Duration = Duration::from_secs(if cfg!(test) { 1 } else { 
 /// least this many times; then the torrent stops with an error.
 const UNREADABLE_FOR: Duration = Duration::from_secs(60);
 const UNREADABLE_PIECES: u32 = 5;
+
+/// BoltTorrent (issue #158): a peer that owes us blocks for so long and sends nothing gets fewer
+/// requests while there is a download limit.
+pub(crate) const SILENT_AFTER: Duration = Duration::from_secs(5);
 
 /// BoltTorrent: how long a peer that owes us blocks may stay silent (libtorrent's request
 /// timeout). A seed that shares a slow line between many peers needs its time.
@@ -408,6 +415,7 @@ impl TorrentStateLive {
             cancellation_token,
             have_broadcast_tx: Default::default(),
             session_stats,
+            session_limits: session.ratelimits.clone(),
             streams: paused.streams,
             per_piece_locks: Default::default(),
             uploads: Default::default(),
@@ -552,6 +560,32 @@ impl TorrentStateLive {
         Ok(AddIncomingPeerResult::Added)
     }
 
+    /// BoltTorrent: the speed limits of the torrent and of the session.
+    fn limits(&self) -> [&Limits; 2] {
+        [&self.shared.ratelimits, &self.session_limits]
+    }
+
+    /// Whether any of them is set, also for the upload only.
+    fn has_limits(&self) -> bool {
+        self.limits().iter().any(|l| l.get_config() != LimitsConfig::default())
+    }
+
+    fn has_download_limit(&self) -> bool {
+        self.limits().iter().any(|l| l.get_download_bps().is_some())
+    }
+
+    /// BoltTorrent (issue #158): under a download limit, the peers that do not answer. Every
+    /// [`SILENT_AFTER`], for all torrents in one task.
+    pub(crate) fn look_for_silent_peers(&self) {
+        if self.has_download_limit() && self.shared.ratelimits.expects_something() {
+            for mut peer in self.peers.states.iter_mut() {
+                if let Some(live) = peer.value_mut().get_live_mut() {
+                    live.look_for_silence(SILENT_AFTER);
+                }
+            }
+        }
+    }
+
     /// BoltTorrent: a block a peer asked for waits for the upload limit.
     fn queue_upload(&self, tx: PeerTx, up: upload_queue::QueuedUpload) -> crate::Result<()> {
         if self.cancellation_token.is_cancelled() {
@@ -599,26 +633,21 @@ impl TorrentStateLive {
                 _ = tx.closed() => {
                     continue;
                 }
-                res = self.shared.ratelimits.prepare_for_upload(NonZeroU32::new(ci.size).unwrap()) => {
-                    res?;
-                }
+                _ = self.shared.ratelimits.prepare_for_upload(NonZeroU32::new(ci.size).unwrap()) => {}
             };
             if let Some(session) = self.shared.session.upgrade() {
                 tokio::select! {
                     _ = tx.closed() => {
                         continue;
                     }
-                    res = session.ratelimits.prepare_for_upload(NonZeroU32::new(ci.size).unwrap()) => {
-                        res?;
-                    }
+                    _ = session.ratelimits.prepare_for_upload(NonZeroU32::new(ci.size).unwrap()) => {}
                 }
                 if session.peer_rules.count_overhead() {
                     // BoltTorrent: the piece message's header counts too.
-                    crate::peer_rules::charge(
+                    crate::peer_rules::charge_upload(
                         &self.shared.ratelimits,
-                        Some(&session.ratelimits),
+                        &session.ratelimits,
                         crate::peer_rules::PIECE_HEADER_BYTES,
-                        true,
                     )
                     .await;
                 }
@@ -654,6 +683,8 @@ impl TorrentStateLive {
             bep52_queued: AtomicUsize::new(0),
             pex_taken_at: Mutex::new(None),
             read_ahead: self.cached.read_ahead(),
+            portions: Default::default(),
+            on_requests_to_repeat: Default::default(),
         };
         let _token_guard = handler.cancel_token.clone().drop_guard();
         let options = PeerConnectionOptions {
@@ -727,6 +758,8 @@ impl TorrentStateLive {
             bep52_queued: AtomicUsize::new(0),
             pex_taken_at: Mutex::new(None),
             read_ahead: state.cached.read_ahead(),
+            portions: Default::default(),
+            on_requests_to_repeat: Default::default(),
         };
         let _token_guard = handler.cancel_token.clone().drop_guard();
 
@@ -1811,6 +1844,10 @@ struct PeerHandler {
     /// BoltTorrent (issue #37): what this peer asks for and how it takes it, for the length of
     /// the next read.
     read_ahead: Mutex<crate::read_cache::ReadAhead>,
+    /// BoltTorrent (issue #158): what this peer has left of the torrent's and the session's limit.
+    portions: [Portions; 2],
+    /// BoltTorrent (issue #158): requests were taken back, or lost to a choke that is over.
+    on_requests_to_repeat: Notify,
 }
 
 impl PeerConnectionHandler for &'_ PeerHandler {
@@ -1963,6 +2000,7 @@ impl PeerConnectionHandler for &'_ PeerHandler {
             .with_live_mut(self.addr, "on_handshake", |live| {
                 live.encrypted = encrypted;
                 live.superseed_hidden = superseed;
+                live.owed = Owed::new(self.state.shared.clone(), self.state.session_limits.clone());
             });
         Ok(())
     }
@@ -2402,7 +2440,7 @@ impl PeerHandler {
                 let pieces = pieces.as_mut().ok_or(Error::ChunkTrackerEmpty)?;
                 let result = pieces.acquire_piece(AcquireRequest {
                     peer: self.addr,
-                    peer_avg_time: self.counters.average_piece_download_time(),
+                    peer_avg_time: self.time_of_a_piece(),
                     priority_pieces: self.state.streams.iter_next_pieces(&self.state.lengths),
                     file_priorities,
                     file_infos: &self.state.metadata.file_infos,
@@ -2562,6 +2600,60 @@ impl PeerHandler {
         })
     }
 
+    /// BoltTorrent: the headers of the messages count against the limits.
+    fn counts_overhead(&self) -> bool {
+        self.state.shared.session.upgrade().is_some_and(|s| s.peer_rules.count_overhead())
+    }
+
+    /// BoltTorrent (issue #158): `bytes` of a block came from this peer; waits until the download
+    /// limits have let them in.
+    async fn wait_for_limits(&self, bytes: u32) {
+        if self.rate_unlimited() {
+            return;
+        }
+        self.state.peers.with_live_mut(self.addr, "answered", |live| live.owed.answered(true));
+        // A limit was set or lowered while much was on its way: the peer may still take it back.
+        if let Some(share) = self.share_of_limits()
+            && self.requested_inflight_count().is_some_and(|n| n > 2 * share + 4)
+        {
+            self.state
+                .peers
+                .with_live_mut(self.addr, "hold_requests", |live| live.hold_requests_beyond(share));
+            self.on_requests_to_repeat.notify_one();
+        }
+        let header = if self.counts_overhead() { crate::peer_rules::PIECE_HEADER_BYTES } else { 0 };
+        let Some(bytes) = NonZeroU32::new(bytes + header) else { return };
+        for (limits, left) in self.state.limits().into_iter().zip(&self.portions) {
+            limits.came(bytes, left).await;
+        }
+    }
+
+    /// BoltTorrent: the blocks this peer may owe us under the download limits, if there are any.
+    fn share_of_limits(&self) -> Option<usize> {
+        if !self.state.has_download_limit() || self.rate_unlimited() {
+            return None;
+        }
+        let silent = self.is_silent();
+        self.state.limits().iter().filter_map(|l| l.share_of_a_peer(silent)).min()
+    }
+
+    /// BoltTorrent: the peer has not answered our requests yet, or not for a while.
+    fn is_silent(&self) -> bool {
+        self.state.peers.with_live(self.addr, |live| live.owed.is_silent()).unwrap_or(true)
+    }
+
+    /// BoltTorrent: how long a piece takes this peer, to tell from it which others are slow. When a
+    /// limit makes them all slow, no piece is taken from one that only waits for its turn.
+    fn time_of_a_piece(&self) -> Option<Duration> {
+        let own = self.counters.average_piece_download_time()?;
+        let size = self.state.lengths.default_piece_length();
+        let limited = self.state.limits().iter().filter_map(|l| l.time_of_a_piece(size)).max();
+        match limited {
+            Some(limited) if !self.rate_unlimited() => Some(own.max(limited)),
+            _ => Some(own),
+        }
+    }
+
     /// BoltTorrent: the cap on the requests one peer may have waiting with us.
     fn max_peer_requests(&self) -> Option<usize> {
         self.state
@@ -2676,6 +2768,51 @@ impl PeerHandler {
         }
     }
 
+    /// BoltTorrent (issue #158): waits until the limits let us ask for a block. The block itself is
+    /// paid for when it comes (`wait_for_limits`). True: the limits are not for this peer.
+    async fn wait_to_ask(&self, chunk: &ChunkInfo) -> bool {
+        if !self.state.has_limits() {
+            return false;
+        }
+        if self.rate_unlimited() {
+            return true;
+        }
+        let size = NonZeroU32::new(chunk.size).unwrap();
+        let silent = self.is_silent();
+        for (limits, left) in self.state.limits().into_iter().zip(&self.portions) {
+            limits.ask(size, left, silent).await;
+        }
+        if self.counts_overhead() {
+            let (torrent, session) = (&self.state.shared.ratelimits, &self.state.session_limits);
+            crate::peer_rules::charge_upload(torrent, session, crate::peer_rules::REQUEST_BYTES).await;
+        }
+        false
+    }
+
+    /// BoltTorrent (issue #158): waits for a request slot, and gives the slots first to the requests
+    /// that were made before and taken back or lost to a choke.
+    async fn repeat_lost_requests(&self) -> crate::Result<()> {
+        loop {
+            self.wait_for_request_slot().await;
+            let next = |live: &peer::LivePeerState| live.next_lost_request();
+            let Some(chunk) = self.state.peers.with_live(self.addr, next).flatten() else {
+                return Ok(());
+            };
+            let exempt = self.wait_to_ask(&chunk).await;
+            self.wait_for_request_slot().await;
+            // Lock order: peers, then state.
+            let needed = self.block_need(&chunk)? == BlockNeed::Needed;
+            self.state.peers.with_live_mut(self.addr, "repeat_request", |live| {
+                live.owed.exempt = exempt;
+                if needed {
+                    live.repeat_request(chunk);
+                } else {
+                    live.forget_lost_request(&chunk);
+                }
+            });
+        }
+    }
+
     // The job of this is to request chunks and also to keep peer alive.
     // The moment this ends, the peer is disconnected.
     async fn task_peer_chunk_requester(&self) -> crate::Result<()> {
@@ -2732,7 +2869,7 @@ impl PeerHandler {
             }
 
             update_interest(self, true)?;
-            aframe!(self.wait_for_request_slot()).await;
+            aframe!(self.repeat_lost_requests()).await?;
 
             // Acquire a piece using the strategy: try steal (10x) → reserve → steal (3x).
             let new_piece_notify = self.state.new_pieces_notify.notified();
@@ -2746,6 +2883,7 @@ impl PeerHandler {
                     tokio::select! {
                         _ = new_piece_notify => debug!("woken up, new pieces might be available"),
                         _ = peer_has_more => debug!("woken up, the peer has more pieces"),
+                        _ = self.on_requests_to_repeat.notified() => debug!("woken up, requests wait to be repeated"),
                         // Half of default rw timeout not to race with it.
                         _ = tokio::time::sleep(Duration::from_secs(5)) => debug!("woken up by sleep timer"),
                     }
@@ -2754,7 +2892,7 @@ impl PeerHandler {
             };
 
             for chunk in self.state.lengths.iter_chunk_infos(next) {
-                aframe!(self.wait_for_request_slot()).await;
+                aframe!(self.repeat_lost_requests()).await?;
 
                 // BoltTorrent: the piece may have gone to another peer while this one waited,
                 // and a piece taken from a peer has some of its blocks already.
@@ -2765,40 +2903,7 @@ impl PeerHandler {
                 }
 
                 // BoltTorrent: a peer the rules exempt is not rate limited.
-                let limited = !self.rate_unlimited();
-                if limited {
-                    self.state
-                        .shared
-                        .ratelimits
-                        .prepare_for_download(NonZeroU32::new(chunk.size).unwrap())
-                        .await?;
-                }
-
-                if limited && let Some(session) = self.state.torrent().session.upgrade() {
-                    session
-                        .ratelimits
-                        .prepare_for_download(NonZeroU32::new(chunk.size).unwrap())
-                        .await?;
-                    if session.peer_rules.count_overhead() {
-                        // The block's piece header comes in, our request goes out.
-                        let torrent = &self.state.shared.ratelimits;
-                        let s = Some(&session.ratelimits);
-                        crate::peer_rules::charge(
-                            torrent,
-                            s,
-                            crate::peer_rules::PIECE_HEADER_BYTES,
-                            false,
-                        )
-                        .await;
-                        crate::peer_rules::charge(
-                            torrent,
-                            s,
-                            crate::peer_rules::REQUEST_BYTES,
-                            true,
-                        )
-                        .await;
-                    }
-                }
+                let exempt = self.wait_to_ask(&chunk).await;
 
                 aframe!(self.wait_for_request_slot()).await;
                 if self.block_need(&chunk)? == BlockNeed::NotOurs {
@@ -2809,6 +2914,7 @@ impl PeerHandler {
                     .state
                     .peers
                     .with_live_mut(handle, "add chunk request", |live| {
+                        live.owed.exempt = exempt;
                         live.request_block(chunk)
                     }) {
                     Some(true) => {}
@@ -2843,6 +2949,7 @@ impl PeerHandler {
     /// BoltTorrent: moves the requests the choke dropped, and opens the pieces of this peer to
     /// the others or closes them again.
     fn set_peer_choking(&self, choking: bool) {
+        let limited = self.share_of_limits().is_some();
         let holds_pieces = self
             .state
             .lock_write("peer_choking")
@@ -2850,7 +2957,10 @@ impl PeerHandler {
             .is_ok_and(|p| p.set_choking(self.addr, choking));
         self.state
             .peers
-            .with_live_mut(self.addr, "peer_choking", |l| l.set_peer_choking(choking));
+            .with_live_mut(self.addr, "peer_choking", |l| l.set_peer_choking(choking, limited));
+        if !choking && limited {
+            self.on_requests_to_repeat.notify_one();
+        }
         if choking && holds_pieces {
             self.state.new_pieces_notify.notify_waiters();
         }
@@ -2885,6 +2995,12 @@ impl PeerHandler {
                 anyhow::bail!("peer sent us an invalid piece {:?}", piece,);
             }
         };
+
+        // BoltTorrent (issue #158): nothing more is read from this peer until the block is paid for.
+        // In a box, which a download without a limit does not need.
+        if self.state.has_download_limit() {
+            Box::pin(self.wait_for_limits(chunk_info.size)).await;
+        }
 
         // Peer chunk/byte counters.
         self.counters
@@ -3192,6 +3308,8 @@ impl PeerHandler {
             return false;
         }
 
+        // BoltTorrent: under a limit every peer has a part of what may be on its way.
+        let request_window = self.share_of_limits().map_or(request_window, |n| n.min(request_window));
         self.requested_inflight_count()
             .is_some_and(|requested| requested < request_window)
     }
@@ -3286,6 +3404,8 @@ mod tests {
             bep52_queued: AtomicUsize::new(0),
             pex_taken_at: Mutex::new(None),
             read_ahead: state.cached.read_ahead(),
+            portions: Default::default(),
+            on_requests_to_repeat: Default::default(),
         };
         let text = addr.to_string();
         // The rows of the list (issue #63) and the list of peers say the same.
@@ -3407,6 +3527,8 @@ mod tests {
             bep52_queued: AtomicUsize::new(0),
             pex_taken_at: Mutex::new(None),
             read_ahead: state.cached.read_ahead(),
+            portions: Default::default(),
+            on_requests_to_repeat: Default::default(),
         };
         let piece = {
             let mut g = state.lock_write("test");

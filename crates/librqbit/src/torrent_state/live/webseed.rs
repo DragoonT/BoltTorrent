@@ -370,18 +370,6 @@ impl TorrentStateLive {
     }
 
     async fn webseed_fetch(&self, ws: &WebSeed, piece: ValidPieceIndex) -> anyhow::Result<()> {
-        let session = self.shared.session.upgrade();
-        for chunk in self.lengths.iter_chunk_infos(piece) {
-            let Some(size) = NonZeroU32::new(chunk.size) else {
-                continue;
-            };
-            self.shared.ratelimits.prepare_for_download(size).await?;
-            if let Some(session) = session.as_ref() {
-                session.ratelimits.prepare_for_download(size).await?;
-            }
-        }
-        drop(session);
-
         let piece_len = self.lengths.piece_length(piece) as usize;
         let mut data = vec![0u8; piece_len];
         if ws.bep17 {
@@ -392,9 +380,9 @@ impl TorrentStateLive {
                 piece.get(),
                 &mut data,
                 SILENCE_TIMEOUT,
+                Some(self),
             )
             .await?;
-            self.add_fetched_bytes(piece_len as u64);
             return self
                 .shared
                 .spawner
@@ -422,10 +410,10 @@ impl TorrentStateLive {
                     in_file,
                     &mut data[filled..filled + len],
                     SILENCE_TIMEOUT,
+                    Some(self),
                 )
                 .await?;
                 debug!(file_idx, len, elapsed = ?started.elapsed(), "fetched from web seed");
-                self.add_fetched_bytes(len as u64);
             }
             filled += len;
             absolute += len as u64;
@@ -439,6 +427,16 @@ impl TorrentStateLive {
             .job(piece_len as u64)
             .write(|| self.webseed_store(ws, piece, &data))
             .await
+    }
+
+    /// So many bytes were read from a web seed: counts them and waits until the download limits have
+    /// let them in. Nothing more is read meanwhile, which slows the server down (issue #158).
+    async fn webseed_came(&self, bytes: usize) {
+        self.add_fetched_bytes(bytes as u64);
+        let Some(bytes) = u32::try_from(bytes).ok().and_then(NonZeroU32::new) else { return };
+        for limits in self.limits() {
+            limits.prepare_for_download(bytes).await;
+        }
     }
 
     /// Writes a fetched piece and checks it like a piece from peers.
@@ -506,13 +504,14 @@ impl TorrentStateLive {
     }
 }
 
-/// Fills `out` with the bytes of `url` from `offset` on.
+/// Fills `out` with the bytes of `url` from `offset` on, no faster than the limits of `torrent`.
 async fn fetch_range(
     client: &reqwest::Client,
     url: &url::Url,
     offset: u64,
     out: &mut [u8],
     silence: Duration,
+    torrent: Option<&TorrentStateLive>,
 ) -> anyhow::Result<()> {
     if out.is_empty() {
         return Ok(());
@@ -539,6 +538,9 @@ async fn fetch_range(
         let n = chunk.len().min(out.len() - filled);
         out[filled..filled + n].copy_from_slice(&chunk[..n]);
         filled += n;
+        if let Some(t) = torrent {
+            t.webseed_came(n).await;
+        }
     }
     Ok(())
 }
@@ -564,6 +566,7 @@ async fn fetch_piece_bep17(
     piece: u32,
     out: &mut [u8],
     silence: Duration,
+    torrent: Option<&TorrentStateLive>,
 ) -> anyhow::Result<()> {
     let request = client.get(bep17_url(base, info_hash, piece));
     let mut response = not_silent("request failed", silence, request.send()).await?;
@@ -588,6 +591,9 @@ async fn fetch_piece_bep17(
         }
         out[filled..filled + chunk.len()].copy_from_slice(&chunk);
         filled += chunk.len();
+        if let Some(t) = torrent {
+            t.webseed_came(chunk.len()).await;
+        }
     }
     if filled != out.len() {
         bail!("the HTTP seed sent {filled} of {} bytes", out.len());
@@ -648,7 +654,7 @@ mod tests {
         // Twice as long as the limit in all, but never silent for that long.
         let url = slow_server(vec![b"ab"; 10], pause).await;
         let mut out = [0u8; 20];
-        fetch_range(&client, &url, 0, &mut out, Duration::from_secs(1))
+        fetch_range(&client, &url, 0, &mut out, Duration::from_secs(1), None)
             .await
             .unwrap();
         assert_eq!(&out[..4], b"abab");
@@ -657,7 +663,7 @@ mod tests {
         let mut out = [0u8; 20];
         let e = tokio::time::timeout(
             Duration::from_secs(10),
-            fetch_range(&client, &url, 0, &mut out, Duration::from_millis(50)),
+            fetch_range(&client, &url, 0, &mut out, Duration::from_millis(50), None),
         )
         .await
         .unwrap()

@@ -42,7 +42,6 @@ librqbit-upnp.workspace = true
 i2p_sam.workspace = true
 
 tokio = { workspace = true, features = ["macros", "rt-multi-thread", "fs", "io-util"] }
-governor.workspace = true
 tokio-stream.workspace = true
 serde = { workspace = true, features = ["rc"] }
 serde_derive.workspace = true

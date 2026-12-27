@@ -29,6 +29,10 @@ impl Measured {
         Self { torrent: Arc::downgrade(torrent), moved: [0; 2], still_ms: 0 }
     }
 
+    pub(crate) fn torrent(&self) -> Option<Arc<TorrentStateLive>> {
+        self.torrent.upgrade()
+    }
+
     /// Takes the next step, `step` after the last one; false when the torrent is live no more.
     pub(crate) fn measure(&mut self, now: Instant, step: Duration) -> bool {
         let Some(t) = self.torrent.upgrade() else {

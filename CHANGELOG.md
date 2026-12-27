@@ -158,6 +158,9 @@ items into the signed update file. -->
 - Peers sorted by address go by the numbers in it: 10.0.0.2 comes before 10.0.0.10.
 - Names are sorted by the alphabet in every list: "ё" stands beside "е" and "č" beside "c", no longer after the last letter. The files of a torrent follow the same order.
 - On a small or strongly scaled screen the window fits: its smallest size is no longer more than the screen has room for, and a window left bigger than its screen opens at the screen's size.
+- BoltTorrent takes in no more than the download limit, whatever the peers do. Until now the limit held back only new requests, and what had
+  been asked for before came as fast as the peers could send it: many times the limit for seconds. A limit you set or lower during a download
+  holds within a few seconds, for web seeds too. If a limit felt right before, it may feel slower now: raise it.
 
 ## 2.9.1 — 2026-12-27
 

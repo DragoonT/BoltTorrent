@@ -193,20 +193,13 @@ pub fn is_public(ip: IpAddr) -> bool {
     }
 }
 
-/// Takes `bytes` of protocol overhead from the torrent's and the session's limit.
-pub(crate) async fn charge(torrent: &Limits, session: Option<&Limits>, bytes: u32, up: bool) {
+/// Takes `bytes` of protocol overhead from the torrent's and the session's upload limit.
+pub(crate) async fn charge_upload(torrent: &Limits, session: &Limits, bytes: u32) {
     let Some(n) = NonZeroU32::new(bytes) else {
         return;
     };
-    for limits in std::iter::once(torrent).chain(session) {
-        let r = if up {
-            limits.prepare_for_upload(n).await
-        } else {
-            limits.prepare_for_download(n).await
-        };
-        if let Err(e) = r {
-            tracing::debug!("could not count protocol overhead: {e:#}");
-        }
+    for limits in [torrent, session] {
+        limits.prepare_for_upload(n).await;
     }
 }
 

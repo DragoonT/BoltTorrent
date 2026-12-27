@@ -12,5 +12,6 @@ mod proxy;
 mod read_cache;
 mod robust;
 mod sizes;
+mod speed_limits;
 mod unread;
 mod v2;
