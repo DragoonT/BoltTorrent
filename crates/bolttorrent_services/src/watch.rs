@@ -8,7 +8,7 @@ use std::{
     collections::{HashMap, HashSet},
     path::{Path, PathBuf},
     sync::Arc,
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 use bolttorrent_core::{
@@ -21,9 +21,12 @@ use crate::state::AppState;
 #[cfg(windows)]
 mod windows;
 
+/// A .torrent that does not read is taken for a broken one when it has stood unchanged for this
+/// long: a share, a sync program or a browser may still be writing it (issue #120).
+const STILL_COMING: Duration = Duration::from_secs(60);
+
 pub async fn run(state: Arc<AppState>) {
-    let mut stuck = Stuck::default();
-    let mut links: HashSet<PathBuf> = HashSet::new();
+    let mut seen = Seen::default();
     while state.tasks.rest(Duration::from_secs(3)).await {
         let (on, dirs, folder) = {
             let s = state.settings.lock();
@@ -37,62 +40,106 @@ pub async fn run(state: Arc<AppState>) {
             continue;
         }
         // The folder may be on a share that does not answer: asked away from the runtime (issue #100).
-        off_workers(|| stuck.0.retain(|path, _| path.exists()));
+        off_workers(|| {
+            seen.stuck.0.retain(|path, _| path.exists());
+            seen.unread.0.retain(|path, _| path.exists());
+        });
         let mut failed = Vec::new();
         for dir in &dirs {
             for path in off_workers(|| torrents_in(Path::new(dir))) {
                 if state.tasks.are_stopping() {
                     return;
                 }
-                // a file still being written (a browser download) waits for the next round
-                let before = match off_workers(|| Watched::open(&path)) {
-                    Ok(before) => before,
-                    Err(e) => {
-                        if e.kind() == std::io::ErrorKind::InvalidInput && links.insert(path.clone()) {
-                            tracing::warn!(
-                                "Watch folder: {} is a link to another place and is left alone",
-                                path.display()
-                            );
-                        }
-                        continue;
-                    }
-                };
-                if before
-                    .metadata
-                    .modified()
-                    .ok()
-                    .and_then(|t| t.elapsed().ok())
-                    .is_some_and(|age| age < Duration::from_secs(2))
-                {
-                    continue;
-                }
-                let settings = state.engine.snapshot().settings.clone();
-                let after = settings.adding.watch_after;
-                let Some(before) = off_workers(|| stuck.still_new(&path, before, after)) else {
-                    continue;
-                };
-                let req = request(&path, Path::new(dir), &folder, &settings);
-                let result = state.engine.add_request(req).await;
-                if let Err(e) = &result {
-                    let text = format!("{e:#}");
-                    tracing::warn!("Watch folder: could not add {}: {text}", path.display());
-                    if !text.contains("already in the list") {
-                        let name = path.file_name().unwrap_or_default();
-                        failed.push(name.to_string_lossy().into_owned());
-                    }
-                }
-                match off_workers(|| stuck.put_away(&path, before, result.is_ok(), after)) {
-                    Err(e) => tracing::warn!(
-                        "Watch folder: {e:#}. The file stays there and is not added again"
-                    ),
-                    Ok(true) if result.is_ok() => {
-                        tracing::info!("Watch folder: added {}", path.display())
-                    }
-                    Ok(_) => {}
-                }
+                failed.extend(take(&state, &path, Path::new(dir), &folder, &mut seen).await);
             }
         }
         crate::notify::on_watch_failed(&state, &failed);
+    }
+}
+
+/// What the rounds before found.
+#[derive(Default)]
+struct Seen {
+    stuck: Stuck,
+    unread: Unread,
+    links: HashSet<PathBuf>,
+}
+
+/// Adds the file at `path` if it is ready, and puts it away. Its name when it was not added.
+async fn take(state: &AppState, path: &Path, dir: &Path, folder: &str, seen: &mut Seen) -> Option<String> {
+    let before = match off_workers(|| Watched::open(path)) {
+        Ok(before) => before,
+        Err(e) => {
+            if e.kind() == std::io::ErrorKind::InvalidInput && seen.links.insert(path.to_owned()) {
+                tracing::warn!(
+                    "Watch folder: {} is a link to another place and is left alone",
+                    path.display()
+                );
+            }
+            return None;
+        }
+    };
+    // a file still being written waits for the next round; a browser makes an empty one first
+    let age = before.metadata.modified().ok().and_then(|t| t.elapsed().ok());
+    if before.metadata.len() == 0 || age.is_some_and(|age| age < Duration::from_secs(2)) {
+        return None;
+    }
+    let settings = state.engine.snapshot().settings.clone();
+    let after = settings.adding.watch_after;
+    let before = off_workers(|| seen.stuck.still_new(path, before, after))?;
+    if seen.unread.waits(path, &before) {
+        return None;
+    }
+    let req = request(path, dir, folder, &settings);
+    let result = state.engine.add_request(req).await;
+    let mut failed = None;
+    if let Err(e) = &result {
+        let text = format!("{e:#}");
+        if does_not_read(&text) && !seen.unread.is_broken(path, &before) {
+            tracing::info!("Watch folder: {} is not a whole .torrent yet: {text}", path.display());
+            return None;
+        }
+        tracing::warn!("Watch folder: could not add {}: {text}", path.display());
+        if !text.contains("already in the list") {
+            let name = path.file_name().unwrap_or_default();
+            failed = Some(name.to_string_lossy().into_owned());
+        }
+    }
+    seen.unread.0.remove(path);
+    match off_workers(|| seen.stuck.put_away(path, before, result.is_ok(), after)) {
+        Err(e) => {
+            tracing::warn!("Watch folder: {e:#}. The file stays there and is not added again")
+        }
+        Ok(true) if result.is_ok() => tracing::info!("Watch folder: added {}", path.display()),
+        Ok(_) => {}
+    }
+    failed
+}
+
+/// The engine's words for bytes that are no .torrent (`Metainfo::parse`): of half a file too.
+fn does_not_read(text: &str) -> bool {
+    ["Invalid .torrent file", "Corrupt .torrent file"].iter().any(|s| text.starts_with(s))
+}
+
+/// Files that did not read as a .torrent, as they were then, and since when they are so.
+#[derive(Default)]
+struct Unread(HashMap<PathBuf, (Mark, Instant)>);
+
+impl Unread {
+    /// Whether nothing has changed since it did not read, and it is too early to give it up.
+    fn waits(&self, path: &Path, file: &Watched) -> bool {
+        (self.0.get(path)).is_some_and(|(mark, since)| mark.is(file) && since.elapsed() < STILL_COMING)
+    }
+
+    /// It did not read, once more or for the first time: whether nobody is writing it any more.
+    fn is_broken(&mut self, path: &Path, file: &Watched) -> bool {
+        if let Some((mark, since)) = self.0.get(path)
+            && mark.is(file)
+        {
+            return since.elapsed() >= STILL_COMING;
+        }
+        self.0.insert(path.to_owned(), (file.mark(), Instant::now()));
+        false
     }
 }
 
@@ -333,6 +380,63 @@ mod tests {
         assert_eq!(req.folder, PathBuf::from("D:\\dl"));
         assert_eq!(req.opts.category, None);
         assert_eq!(req.opts.layout, Some(ContentLayout::NoSubfolder));
+    }
+
+    /// Issue #120: half a file is no broken file. One that nobody writes any more is, once.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_torrent_that_comes_slowly_is_added_when_it_is_whole() {
+        let dir = tempfile::tempdir().unwrap();
+        let state = crate::testserver::offline_state(dir.path());
+        let watched = dir.path().join("watched");
+        std::fs::create_dir(&watched).unwrap();
+        let (slow, broken, empty) =
+            (watched.join("slow.torrent"), watched.join("broken.torrent"), watched.join("empty.torrent"));
+        let mut whole = b"d4:infod6:lengthi5e4:name5:a.bin12:piece lengthi16384e6:pieces20:".to_vec();
+        whole.extend([7; 20]);
+        whole.extend(b"ee");
+        // Written `ago`, so that nothing here waits for a clock.
+        let write = |path: &Path, bytes: &[u8], ago: u64| {
+            std::fs::write(path, bytes).unwrap();
+            let file = std::fs::File::options().write(true).open(path).unwrap();
+            file.set_modified(std::time::SystemTime::now() - Duration::from_secs(ago)).unwrap();
+        };
+        write(&slow, &whole[..40], 20);
+        write(&broken, b"<html>", 20);
+        write(&empty, b"", 9000);
+        let mut seen = Seen::default();
+        let downloads = dir.path().join("downloads").display().to_string();
+        async fn round(state: &AppState, dir: &Path, downloads: &str, seen: &mut Seen) -> Vec<String> {
+            let mut failed = Vec::new();
+            for path in torrents_in(dir) {
+                failed.extend(take(state, &path, dir, downloads, seen).await);
+            }
+            failed
+        }
+        let names = || {
+            let list = std::fs::read_dir(&watched).unwrap().flatten();
+            let mut names: Vec<_> = list.map(|e| e.file_name().into_string().unwrap()).collect();
+            names.sort();
+            names
+        };
+        for _ in 0..2 {
+            assert!(round(&state, &watched, &downloads, &mut seen).await.is_empty());
+            assert_eq!(names(), ["broken.torrent", "empty.torrent", "slow.torrent"]);
+        }
+        let a_minute_later = |seen: &mut Seen| {
+            for (_, since) in seen.unread.0.values_mut() {
+                *since = since.checked_sub(STILL_COMING).unwrap();
+            }
+        };
+        // The minute counts from the last change.
+        a_minute_later(&mut seen);
+        write(&slow, &whole[..60], 10);
+        assert_eq!(round(&state, &watched, &downloads, &mut seen).await, ["broken.torrent"]);
+        assert_eq!(names(), ["broken.torrent.error", "empty.torrent", "slow.torrent"]);
+        write(&slow, &whole, 5);
+        assert!(round(&state, &watched, &downloads, &mut seen).await.is_empty());
+        assert_eq!(names(), ["broken.torrent.error", "empty.torrent", "slow.torrent.added"]);
+        assert_eq!(state.engine.torrents_snapshot().torrents.len(), 1);
+        assert!(seen.unread.0.is_empty());
     }
 
     #[test]

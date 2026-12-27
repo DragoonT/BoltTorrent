@@ -56,6 +56,9 @@ items into the signed update file. -->
   percent-encoded. Until now the answer was "All urls were not found".
 - A .torrent whose file name has `; name=` in it can be uploaded over the Web API. Until now it was refused with "Missing required parameter".
 - `rss/renameRule` of the Web API with the name the rule has already answers 200 and changes nothing, instead of "A rule with this name already exists".
+- Watch folders: a .torrent that arrives slowly, from a share, a sync program or a browser, is added once it is whole. Until now half
+  of it was taken for a broken file, and on Linux and the Mac the torrent was lost. A file that does not read is renamed to `.error` only
+  when it has not changed for a minute, and an empty one is left alone.
 
 ## 2.9.1 — 2026-12-27
 
