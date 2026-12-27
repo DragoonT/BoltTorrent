@@ -401,6 +401,19 @@ async fn cross_site_requests_and_host_header_are_refused() {
         .post_with("app/version", &[], &[("sec-fetch-site", "cross-site")])
         .await;
     assert_eq!(evil.0, 401);
+    // #143: the browser says it is our page, though a proxy or a portal changed the rest
+    for (name, value) in [("origin", "null"), ("referer", "https://dash.example/")] {
+        let own = [("sec-fetch-site", "same-origin"), (name, value)];
+        assert_eq!(t.get_with("app/version", &own).await.0, 200, "{name}");
+        // it opens nothing else: not a foreign Host (DNS rebinding), not without a sign-in, not a
+        // change by GET
+        let rebound = [own[0], own[1], ("host", "evil.example")];
+        assert_eq!(t.get_with("app/version", &rebound).await.0, 401, "{name}");
+        assert_eq!(t.get_with("app/shutdown", &own).await.0, 405, "{name}");
+        let sid = t.sid.take();
+        assert_eq!(t.get_with("app/version", &own).await.0, 403, "{name}");
+        t.sid = sid;
+    }
     // Host header: our address and the listed domain only, matched whole
     let bad_host = t
         .post_with("app/version", &[], &[("host", "evil.example")])

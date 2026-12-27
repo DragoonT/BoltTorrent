@@ -49,6 +49,9 @@ items into the signed update file. -->
   same computer or the home network, and a closed port on the router went unnoticed. This goes for **Incoming connections** in Settings → Network,
   for the hint at a download that stands, and for `connection_status` of the Web API. Behind a VPN, a proxy or in a container peers of the internet
   can look like local ones, so there all peers count as before.
+- The Web UI works behind reverse proxies and in portals that change or hide `Origin` and `Referer`: when the browser itself says that the request
+  comes from the Web UI's own page (`Sec-Fetch-Site`), that decides, as in qBittorrent. Requests from other sites are refused as before. Browser
+  extensions that were given access to the address are let in too; they still have to sign in.
 
 ## 2.9.1 — 2026-12-27
 

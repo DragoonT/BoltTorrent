@@ -733,21 +733,29 @@ fn names_one_of(value: &str, targets: &[(String, Option<u16>)]) -> bool {
     })
 }
 
-/// qBittorrent's CSRF protection: a browser request from another site is refused. `Origin`
-/// and `Referer`, when sent, must name the same host and port as `Host` (or, behind a trusted
-/// reverse proxy, as `X-Forwarded-Host`: `hosts` has all that count); `Sec-Fetch-Site`
-/// (5.3) must not say the request came from another site. A client that sends none of them
-/// (a program, not a page) passes.
+/// qBittorrent's CSRF protection: a browser request from another site is refused.
+///
+/// `Sec-Fetch-Site`, when it is there, decides alone, as in qBittorrent (issue #143): the browser
+/// writes it itself, no page can set or drop it, and it compares what the browser really asked for,
+/// which a reverse proxy may have rewritten in `Host`. "same-origin" is our own page, "none" the
+/// person (an address typed in, a bookmark) or an extension they gave the right to. Anything else
+/// is another site.
+///
+/// Browsers send it only over HTTPS and to this computer. Without it `Origin` and `Referer`, when
+/// sent, must name the same host and port as `Host` (or, behind a trusted reverse proxy, as
+/// `X-Forwarded-Host`: `hosts` has all that count). A client that sends none of them (a program,
+/// not a page) passes.
+///
+/// It is no protection from a name that was pointed here (DNS rebinding): to the browser such a page
+/// is of the same origin. That is what `host_valid` and `bypass_allows` are for.
 pub fn same_origin(
     hosts: &[&str],
     origin: Option<&str>,
     referer: Option<&str>,
     fetch_site: Option<&str>,
 ) -> bool {
-    if let Some(site) = fetch_site
-        && matches!(site.trim(), "cross-site" | "same-site")
-    {
-        return false;
+    if let Some(site) = fetch_site.map(str::trim).filter(|s| !s.is_empty()) {
+        return ["same-origin", "none"].iter().any(|own| site.eq_ignore_ascii_case(own));
     }
     let targets: Vec<_> = hosts.iter().filter_map(|h| split_host(h)).collect();
     for value in [origin, referer].into_iter().flatten() {
@@ -1070,6 +1078,46 @@ mod tests {
         let proxied = &["127.0.0.1:8080", "qb.example.com"][..];
         assert!(same_origin(proxied, Some("https://qb.example.com"), None, None));
         assert!(!same_origin(proxied, Some("https://evil.example"), None, None));
+    }
+
+    /// Issue #143. `Sec-Fetch-Site` × `Origin` × `Referer`, whether it passes, and what the line
+    /// stands for.
+    #[test]
+    fn what_the_browser_says_of_the_site_decides() {
+        let own = "http://nas.lan:8080";
+        let table: &[(Option<&str>, Option<&str>, Option<&str>, bool, &str)] = &[
+            // Our own page, whatever happened to the other headers on the way.
+            (Some("same-origin"), Some(own), Some(own), true, "our page"),
+            (Some("same-origin"), Some("null"), None, true, "our page with a strict Referrer-Policy"),
+            (Some("same-origin"), None, Some("https://dash.example/"), true, "our page in a portal that rewrites Referer"),
+            (Some("same-origin"), Some("https://nas.example"), None, true, "behind a proxy that rewrites Host"),
+            (Some("Same-Origin"), None, None, true, "letters do not matter"),
+            // The person themselves; no page can make a request that says so.
+            (Some("none"), None, None, true, "an address typed in, a bookmark"),
+            (Some("none"), Some("chrome-extension://abcd"), None, true, "an extension with the right to this address"),
+            // CSRF: a page elsewhere makes the browser ask us, with the person's cookies.
+            (Some("cross-site"), Some("http://evil.example"), None, false, "a form or fetch of a foreign page"),
+            (Some("cross-site"), None, None, false, "an image or a link of a foreign page, its Referer hidden"),
+            (Some("cross-site"), Some(own), Some(own), false, "the browser is believed, not the names beside it"),
+            (Some("cross-site"), Some("null"), None, false, "a foreign page in a sandboxed frame or a data: address"),
+            // The neighbour: another program on this computer or another name of the domain.
+            (Some("same-site"), Some("http://nas.lan:9000"), None, false, "another port of the same computer"),
+            (Some("same-site"), None, None, false, "another subdomain, given to somebody else"),
+            // What no browser sends is nobody's we know.
+            (Some("same-origin, cross-site"), Some(own), None, false, "two values in one"),
+            (Some("something-new"), Some(own), None, false, "an unknown value"),
+            // An old browser, or plain HTTP to another computer: the names decide as before.
+            (None, None, None, true, "a program: Sonarr, curl"),
+            (Some(""), Some("http://evil.example"), None, false, "an empty one is none at all"),
+            (None, Some(own), Some(own), true, "our page"),
+            (None, Some("http://evil.example"), None, false, "CSRF without the header"),
+            (None, None, Some("http://evil.example/page"), false, "the same, told by Referer only"),
+            (None, Some("null"), None, false, "a sandboxed frame, or our page: it cannot be told"),
+            (None, Some("http://nas.lan:9000"), None, false, "another port of the same computer"),
+        ];
+        for (site, origin, referer, passes, what) in table {
+            assert_eq!(same_origin(&["nas.lan:8080"], *origin, *referer, *site), *passes, "{what}");
+        }
     }
 
     #[test]
