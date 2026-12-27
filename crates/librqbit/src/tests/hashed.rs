@@ -289,12 +289,19 @@ async fn pieces_of_a_file_that_changed_are_hashed_again() {
         run.stop().await;
     }
 
-    // Another size: not taken on trust at all, as before.
+    // Longer (issue #100): taken on trust, and its own pieces are hashed before their upload.
     let case = Case::new(TorrentFormat::V1).await;
     case.run().await.stop().await;
     std::fs::write(case.file("b.bin"), vec![2u8; 5 * PIECE / 2 + 1]).unwrap();
     let run = case.run().await;
-    assert_eq!(run.reads.lock().len(), 6, "every piece read, 2 in two files");
+    assert!(run.reads.lock().is_empty(), "a start reads nothing");
+    assert_eq!(run.upload(0..5), Ok(vec![2, 3, 4]));
+    run.stop().await;
+    // Shorter: not taken on trust at all.
+    std::fs::write(case.file("b.bin"), vec![2u8; 5 * PIECE / 2 - 1]).unwrap();
+    let run = case.run().await;
+    assert!(!run.reads.lock().is_empty());
+    assert_eq!(run.handle.unverified_pieces(), 0);
     run.stop().await;
 }
 

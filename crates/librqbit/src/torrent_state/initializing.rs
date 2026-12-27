@@ -262,10 +262,11 @@ impl TorrentStateInitializing {
     /// (`upload_gate::trustworthy_bitfield`). Asks the disk for file lengths only.
     async fn trustworthy(&self, have: &dyn BitV, chosen: Option<&[usize]>) -> anyhow::Result<()> {
         let bytes = have.as_bytes().to_vec();
+        let by_hand = self.unchecked.load(Ordering::Acquire);
         self.shared
             .spawner
             .block_in_place_with_semaphore(|| {
-                super::upload_gate::trustworthy_bitfield(&self.metadata, &*self.files, &bytes, chosen)
+                super::upload_gate::trustworthy_bitfield(&self.metadata, &*self.files, &bytes, chosen, by_hand)
             })
             .await
     }

@@ -175,3 +175,27 @@ async fn a_finished_download_counts_as_hashed_after_a_restart() {
     }
     b.stop().await;
 }
+
+/// A file that is longer than the torrent says keeps what is after its end, so it is as long at the next start:
+/// the saved map is taken on trust all the same, each piece hashed before its upload. One cut short is read.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_longer_file_is_no_reason_to_read_everything() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut b = Bench::new(dir.path(), 1).await;
+    b.sh().store.lock().settings.behaviour.verify_on_upload = true;
+    let made = files(700);
+    let seed = listed_real(&b.engine, &b.root, "Set", &made, 1).await;
+    for (rel, data) in &made {
+        put_file(&b.engine, &seed, rel, data);
+    }
+    let longer = [&made[2].1[..], &[9; 4321]].concat();
+    put_file(&b.engine, &seed, "c.bin", &longer);
+    b.attach(&seed, Vec::new()).await;
+    b.until("it is checked", || b.is_live(&seed)).await;
+    for _ in 0..2 {
+        b.restart(&seed).await;
+        assert_eq!(u64::from(b.handle(&seed).unverified_pieces()), PIECES, "taken on trust");
+        assert!(std::fs::read(seed.folder.join("c.bin")).unwrap() == longer);
+    }
+    b.stop().await;
+}

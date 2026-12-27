@@ -365,13 +365,13 @@ async fn a_pause_makes_a_hashed_piece_wait_for_a_new_hash() {
 }
 
 /// Taken on trust: the right length, nothing past the last piece, and every file holding a
-/// claimed piece there with exactly its length. A missing file nothing is claimed of is fine.
+/// claimed piece there with all of its length. A missing file nothing is claimed of is fine.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_saved_bitfield_is_trusted_only_with_its_length_tail_and_file_sizes() {
     let dir = tempfile::tempdir().unwrap();
     let meta = fixture(dir.path(), TorrentFormat::V1).await;
     let trust = |have: &[u8]| {
-        upload_gate::trustworthy_bitfield(&meta, &open_files(&meta, dir.path()), have, None)
+        upload_gate::trustworthy_bitfield(&meta, &open_files(&meta, dir.path()), have, None, false)
     };
     trust(&[0b1100_0000]).unwrap();
     trust(&[0]).unwrap();

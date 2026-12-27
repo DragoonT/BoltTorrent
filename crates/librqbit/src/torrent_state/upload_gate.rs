@@ -490,15 +490,18 @@ pub(crate) fn files_of_piece(meta: &TorrentMetadata, piece: ValidPieceIndex) -> 
 }
 
 /// Whether a saved bitfield can be taken on trust for this run: the right length, no bits past
-/// the last piece, and every file that holds a claimed piece on disk with exactly its length. One
-/// that is not among the `chosen` ones is there only for the pieces it shares with them, and may
-/// be as short as those let it (issue #54). Asks the storage for lengths only; nothing is created,
+/// the last piece, and every file that holds a claimed piece on disk with all of its length. A chosen
+/// one may be longer: what stands after its end stays there (issue #100), and is no reason to read
+/// everything at each start. One that is not among the `chosen` ones is there only for the pieces it
+/// shares with them, and may be as short as those let it (issue #54), but no longer than it should be.
+/// `by_hand`: the map was made by hand, from the lengths of the files alone: another length, another file. Asks the storage for lengths only; nothing is created,
 /// opened for writing or resized. The error says what does not fit.
 pub(crate) fn trustworthy_bitfield(
     meta: &TorrentMetadata,
     files: &dyn TorrentStorage,
     have: &[u8],
     chosen: Option<&[usize]>,
+    by_hand: bool,
 ) -> anyhow::Result<()> {
     let lengths = meta.lengths();
     ensure!(
@@ -521,16 +524,16 @@ pub(crate) fn trustworthy_bitfield(
         let Some(last) = range.find(|p| bits.get(*p).is_some_and(|b| *b)) else {
             continue;
         };
-        let needed = if chosen.is_none_or(|c| c.contains(&index)) {
-            file.len
+        let (needed, most) = if chosen.is_none_or(|c| c.contains(&index)) {
+            (file.len, if by_hand { file.len } else { u64::MAX })
         } else {
             let end = (last + 1) as u64
                 * u64::from(lengths.default_piece_length());
-            end.min(file.offset_in_torrent + file.len) - file.offset_in_torrent
+            (end.min(file.offset_in_torrent + file.len) - file.offset_in_torrent, file.len)
         };
         let name = &file.relative_filename;
         match files.length_on_disk(index)? {
-            Some(len) if (needed..=file.len).contains(&len) => {}
+            Some(len) if (needed..=most).contains(&len) => {}
             Some(len) => anyhow::bail!("{name:?} has {len} bytes, not {}", file.len),
             None => anyhow::bail!("{name:?} is missing"),
         }
