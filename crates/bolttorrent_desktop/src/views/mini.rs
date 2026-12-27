@@ -3,7 +3,10 @@
 //! tab for each it shows one of them and has a switch.
 
 use crate::theme::{KeyStop as _, Words as _, TextFont as _};
-use std::{cmp::Reverse, time::Duration};
+use std::{
+    cmp::Reverse,
+    time::{Duration, Instant},
+};
 
 use gpui_kit::{
     Animation, AnimationExt as _, AnyWindowHandle, App, AppContext as _, Bounds, Context, Div,
@@ -49,6 +52,8 @@ struct Windows {
     kept: Option<Entity<AppView>>,
     /// It is in the tray, and goes altogether a while later (`into_the_tray`).
     going: Option<Task<()>>,
+    /// BoltTorrent has just started, and this window is about to be in front (`comes_up`).
+    since: Option<Instant>,
     /// What is done in it as soon as it is back.
     then: Vec<InMain>,
     /// The leave to bring it to the front (`sys::raise`), from the last press elsewhere.
@@ -74,6 +79,7 @@ pub fn init(cx: &mut App, main: Option<AnyWindowHandle>, model: Entity<AppModel>
         coming: false,
         kept: None,
         going: None,
+        since: None,
         then: Vec::new(),
         #[cfg(target_os = "linux")]
         leave: None,
@@ -271,6 +277,38 @@ pub fn main_in_tray(cx: &App) -> bool {
     out_of_sight(cx) || sys::main_in_tray()
 }
 
+/// How long the first window may take to come to the front.
+const COMES: Duration = Duration::from_secs(10);
+
+/// BoltTorrent starts with its window open: what it is started with is asked about there, though
+/// that is not in front yet.
+pub fn comes_up(cx: &mut App) {
+    let main = main_window(cx);
+    let now = cx.background_executor().now();
+    if main.is_some() && cx.active_window() != main {
+        cx.global_mut::<Windows>().since = Some(now);
+    }
+}
+
+/// It has come: from now on it is in front only while it has the keys.
+pub fn main_has_come(cx: &mut App) {
+    if cx.has_global::<Windows>() {
+        cx.global_mut::<Windows>().since = None;
+    }
+}
+
+/// The main window is the one the user works in, or is about to be. Off screen it counts as that.
+pub fn main_in_front(cx: &App) -> bool {
+    if main_in_tray(cx) {
+        return false;
+    }
+    let Some(state) = cx.try_global::<Windows>() else { return true };
+    let now = cx.background_executor().now();
+    state.offscreen
+        || state.since.is_some_and(|since| now.saturating_duration_since(since) < COMES)
+        || state.main.is_some() && cx.active_window() == state.main && sys::main_has_the_keys()
+}
+
 /// BoltTorrent runs without its window: it is not there, not merely hidden.
 pub fn out_of_sight(cx: &App) -> bool {
     cx.try_global::<Windows>().is_some_and(|w| w.away)
@@ -307,6 +345,11 @@ pub fn into_the_tray(cx: &mut App) {
         }
     });
     cx.global_mut::<Windows>().going = Some(going);
+}
+
+/// It was asked back from there, and GPUI is still making it.
+pub fn main_is_coming(cx: &App) -> bool {
+    cx.try_global::<Windows>().is_some_and(|w| w.coming)
 }
 
 /// It came out of there in time.

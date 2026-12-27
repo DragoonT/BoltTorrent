@@ -32,7 +32,7 @@ mod imp {
         Foundation::{HWND, POINT, RECT},
         Graphics::{
             Dwm::{
-                DWMWA_EXTENDED_FRAME_BOUNDS, DWMWA_TRANSITIONS_FORCEDISABLED,
+                DWMWA_CLOAKED, DWMWA_EXTENDED_FRAME_BOUNDS, DWMWA_TRANSITIONS_FORCEDISABLED,
                 DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND,
                 DwmGetWindowAttribute, DwmSetWindowAttribute,
             },
@@ -51,10 +51,10 @@ mod imp {
         },
         UI::{
             HiDpi::{GetDpiForMonitor, GetDpiForWindow, MDT_EFFECTIVE_DPI},
-            Input::KeyboardAndMouse::ReleaseCapture,
+            Input::KeyboardAndMouse::{IsWindowEnabled, ReleaseCapture},
             WindowsAndMessaging::{
                 AllowSetForegroundWindow, EnumThreadWindows, GetForegroundWindow, GetWindowThreadProcessId, HWND_TOP,
-                IsIconic, SetForegroundWindow, WS_MAXIMIZE,
+                GW_HWNDNEXT, GetShellWindow, GetWindow, IsIconic, SetForegroundWindow, WS_EX_TOPMOST, WS_MAXIMIZE,
                 GWL_EXSTYLE, GWL_STYLE, GetClientRect, GetCursorPos, GetWindowLongPtrW,
                 GetWindowPlacement,
                 GetWindowRect, IsWindow, IsWindowVisible, IsZoomed, SW_HIDE, SW_SHOW, SW_SHOWMAXIMIZED,
@@ -160,6 +160,57 @@ mod imp {
     /// The main window is in the tray: hidden, not merely minimised.
     pub fn main_in_tray() -> bool {
         main_window().is_some_and(|hwnd| unsafe { IsWindowVisible(hwnd) } == 0)
+    }
+
+    /// The keys of the keyboard go to the main window. GPUI asks its own thread which of its windows
+    /// is active, and a thread has one while another program is in front, too.
+    pub fn main_has_the_keys() -> bool {
+        main_window().is_none_or(|hwnd| unsafe { GetForegroundWindow() == hwnd && IsIconic(hwnd) == 0 })
+    }
+
+    /// This window is about to go: the one right behind it gets the keys, so whoever clicked a link
+    /// is in the browser again. Left to itself Windows "activates another window" of its own choice
+    /// (`ShowWindow`, `SW_HIDE`), and that may be our main one, over the browser. We may give them away
+    /// while we have them (`SetForegroundWindow`: "the calling process is the foreground process").
+    pub fn give_keys_back(target: WindowTarget) {
+        unsafe {
+            if GetForegroundWindow() != target.hwnd() {
+                return;
+            }
+            let next = window_behind(target.hwnd()).unwrap_or_else(|| GetShellWindow());
+            if !next.is_null() {
+                SetForegroundWindow(next);
+            }
+        }
+    }
+
+    /// The next window down that a person could be working in: on screen, not minimised, not one that
+    /// floats over all others (the taskbar, our mini window) and not one that never takes the keys.
+    fn window_behind(hwnd: HWND) -> Option<HWND> {
+        let mut at = hwnd;
+        // A window may move while we go down: never round and round.
+        for _ in 0..2000 {
+            at = unsafe { GetWindow(at, GW_HWNDNEXT) };
+            if at.is_null() {
+                return None;
+            }
+            let (there, ex) = unsafe {
+                let there = IsWindowVisible(at) != 0 && IsIconic(at) == 0 && IsWindowEnabled(at) != 0;
+                (there, GetWindowLongPtrW(at, GWL_EXSTYLE) as u32)
+            };
+            if there && ex & (WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE) == 0 && !cloaked(at) {
+                return Some(at);
+            }
+        }
+        None
+    }
+
+    /// On another virtual desktop, or a Store app that sleeps: visible by its word only.
+    fn cloaked(hwnd: HWND) -> bool {
+        let mut how = 0u32;
+        let size = std::mem::size_of::<u32>() as u32;
+        let known = unsafe { DwmGetWindowAttribute(hwnd, DWMWA_CLOAKED as u32, (&raw mut how).cast(), size) };
+        known == 0 && how != 0
     }
 
     /// Shows a window that was hidden, as it was and without giving it the focus, or hides it.

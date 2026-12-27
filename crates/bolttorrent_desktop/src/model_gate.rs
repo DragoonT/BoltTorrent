@@ -1,5 +1,6 @@
 //! Where the add dialog stands (`Adding::gate`): over the main window, or in a small window of
-//! its own (`views::add_window`) when a link is opened while BoltTorrent is in the tray (issue #58).
+//! its own (`views::add_window`) when a link is opened while BoltTorrent is in the tray (issue #58)
+//! or the main window is not the one the user works in (issues #103 and #108).
 //! It is settled as the dialog opens, and kept: a window does not jump from under the pointer when
 //! the main one comes up beside it.
 
@@ -22,19 +23,21 @@ thread_local! {
 impl EventEmitter<RaiseGate> for AppModel {}
 
 impl AppModel {
-    /// The main window is in the tray and need not come up for an add dialog. It has to when it is
-    /// locked (the password comes first), and while it waits to be told how to look.
+    /// The main window is in the tray and need not come up for an add dialog.
     pub fn main_away(&self, cx: &App) -> bool {
-        mini::main_in_tray(cx)
-            && !self.win.locked
-            && !self.dialogs.picking_look
-            && self.prefs.look.is_some()
+        mini::main_in_tray(cx) && self.main_may_stay()
+    }
+
+    /// The add dialog can do without the main window. It cannot when that is locked (the password
+    /// comes first), and while it waits to be told how to look.
+    fn main_may_stay(&self) -> bool {
+        !self.win.locked && !self.dialogs.picking_look && self.prefs.look.is_some()
     }
 
     /// Something comes to the add dialog: `fresh`, it opens for it. One left open in a window that
     /// went into the tray comes out of there.
     pub(crate) fn place_gate(&mut self, fresh: bool, cx: &mut Context<Self>) {
-        let away = self.main_away(cx);
+        let away = self.main_away(cx) || fresh && self.adding.outside;
         if fresh || away {
             self.adding.apart = away;
         }
@@ -43,20 +46,32 @@ impl AppModel {
         }
     }
 
-    /// BoltTorrent was opened with these files and links. The main window comes up for them, unless
-    /// it is in the tray: then the dialog has a window of its own, and what is added without
-    /// asking is told in a notification.
+    /// BoltTorrent was opened with these files and links. Unless the user is in the main window, it
+    /// stays as it is, in the tray, minimised or behind others: the dialog has a window of its own,
+    /// and what is added without asking is told in a notification. A dialog that is open in the main
+    /// window already takes them, and comes up with it.
     pub fn opened_with(&mut self, items: &[String], cx: &mut Context<Self>) {
-        let apart = self.main_away(cx) && items.iter().any(|s| source_of(s).is_some());
+        let known = items.iter().any(|s| source_of(s).is_some());
+        let stays = known && self.main_may_stay() && !mini::main_in_front(cx);
+        let quiet = known && self.asks_nothing();
+        self.adding.outside = stays;
         self.take_incoming(items, cx);
-        if !apart {
+        self.adding.outside = false;
+        let apart = known && !quiet && self.adding.gate.is_some() && self.adding.apart;
+        if stays && quiet {
+            // Nobody is to use the leave this link came with later.
+            #[cfg(target_os = "linux")]
+            mini::take_leave(cx);
+        } else if !apart {
             cx.defer(mini::show_main);
         }
     }
 
-    /// Says it in a notification of the system while there is no window to read it in.
-    pub fn tell_unseen(&self, text: &str) {
-        if !self.shown {
+    /// Says it in a notification of the system while there is no window to read it in. `outside`:
+    /// it is about something that did not come through the main window, so that one has to be in
+    /// front for the user to see it there.
+    pub fn tell_unseen(&self, text: &str, outside: bool, cx: &App) {
+        if !self.shown || outside && !mini::main_in_front(cx) {
             #[cfg(test)]
             TOLD.with_borrow_mut(|told| told.push(text.to_owned()));
             self.backend().alerts().tell(text.to_owned());

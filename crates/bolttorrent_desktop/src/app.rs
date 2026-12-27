@@ -382,6 +382,7 @@ impl AppView {
             // A translation of the user's own that was saved in an editor is read when they come back.
             cx.observe_window_activation(window, |this, window, cx| {
                 if window.is_window_active() {
+                    mini::main_has_come(cx);
                     this.model.update(cx, |m, cx| m.look_at_own_languages(cx));
                 }
             }),
@@ -2110,6 +2111,9 @@ pub fn run(backend: Arc<dyn Backend>, mut o: RunOptions) -> i32 {
                 let film_model = model.clone();
                 let main_target = cx.update(|cx| {
                     mini::init(cx, opened.map(Into::into), model.clone(), o.offscreen);
+                    if show {
+                        mini::comes_up(cx);
+                    }
                     popout::init(cx, model.clone(), o.offscreen);
                     add_window::init(cx, model.clone(), o.offscreen);
                     if model.read(cx).win.locked

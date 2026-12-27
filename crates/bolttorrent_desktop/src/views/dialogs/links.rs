@@ -158,11 +158,12 @@ pub fn merges(m: &AppModel) -> bool {
 /// «Скачать» of the add dialog was pressed before the files of its link were found, and the
 /// dialog is gone. Now the search is over (`found`): the torrent is added with all its files,
 /// or a note says what went wrong and opens the link again. True when a new torrent came in (not
-/// only trackers merged into one that was here).
+/// only trackers merged into one that was here). `outside`: as in `AppModel::tell_unseen`.
 pub async fn add_found(
     model: &Entity<AppModel>,
     req: AddRequest,
     found: anyhow::Result<Preview>,
+    outside: bool,
     cx: &mut AsyncApp,
 ) -> bool {
     let link = req.source.clone();
@@ -179,7 +180,7 @@ pub async fn add_found(
     let added = matches!(&result, Ok((p, Some(_))) if p.already.is_none());
     model.update(cx, |m, cx| {
         let e = match result {
-            Ok((p, None)) => return tell_it_is_here(m, &p.name, p.info_hash, cx),
+            Ok((p, None)) => return tell_it_is_here(m, &p.name, p.info_hash, outside, cx),
             Ok((p, Some(hash))) => {
                 crate::views::have::added(m, &link, &hash);
                 if added {
@@ -193,33 +194,39 @@ pub async fn add_found(
             }
             Err(e) => e,
         };
-        tell_not_added(m, link, &e, cx);
+        tell_not_added(m, link, &e, outside, cx);
     });
     added
 }
 
 /// `tell_failed` in the engine's words; a page in the place of a torrent is told as one, with the
 /// way to it.
-pub fn tell_not_added(m: &mut AppModel, source: Source, e: &anyhow::Error, cx: &mut Context<AppModel>) {
+pub fn tell_not_added(
+    m: &mut AppModel,
+    source: Source,
+    e: &anyhow::Error,
+    outside: bool,
+    cx: &mut Context<AppModel>,
+) {
     if !gave_a_page(e) {
         let why = after_colon(&engine_text(&format!("{e:#}")));
-        return tell_failed(m, source, &why, cx);
+        return tell_failed(m, source, &why, outside, cx);
     }
     let open = ToastAction::new(open_page_label(), move |_, cx| {
         crate::views::rss::open_web(source.key(), cx)
     });
-    m.tell_unseen(page_words());
+    m.tell_unseen(page_words(), outside, cx);
     m.toast(page_words().to_owned(), ToastTone::Error, None, Some(open), cx);
 }
 
 /// Says why a torrent was not added, with the way to try it again in the dialog.
-pub fn tell_failed(m: &mut AppModel, source: Source, why: &str, cx: &mut Context<AppModel>) {
+pub fn tell_failed(m: &mut AppModel, source: Source, why: &str, outside: bool, cx: &mut Context<AppModel>) {
     let (name, why) = (name_of(&source), why.trim_end_matches(crate::i18n::STOPS));
     let text = Lf!("Couldn't add “{name}”: {why}", "Не удалось добавить «{name}»: {why}");
     let again = ToastAction::new(L("Retry", "Повторить"), move |m, cx| {
         m.ask_about(Kind::Intake, vec![source.clone()], cx)
     });
-    m.tell_unseen(&text);
+    m.tell_unseen(&text, outside, cx);
     m.toast(text, ToastTone::Error, None, Some(again), cx);
 }
 

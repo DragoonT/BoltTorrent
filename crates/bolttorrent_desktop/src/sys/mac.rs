@@ -81,6 +81,15 @@ pub fn main_in_tray() -> bool {
         && app().is_some_and(|a| !a.isHidden())
 }
 
+/// GPUI asks AppKit, which has no main window while another program is in front.
+pub fn main_has_the_keys() -> bool {
+    true
+}
+
+/// Not done here: macOS keeps BoltTorrent in front when one of its windows goes, and may have made it
+/// the active program before the link reaches us, so who was there before is not known.
+pub fn give_keys_back(_: WindowTarget) {}
+
 /// Brings the main window up, wherever it was: closed, in the Dock or behind other programs.
 pub fn show_main_window() {
     let (Some(app), Some(window)) = (app(), main_window()) else {

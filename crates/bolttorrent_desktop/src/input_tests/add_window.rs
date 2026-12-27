@@ -70,6 +70,38 @@ impl Win {
         }
     }
 
+    /// The user works in the main window.
+    fn work_here(&mut self) {
+        let main = self.main();
+        self.cx.update_window(main, |_, window, _| window.activate_window()).unwrap();
+        self.cx.run_until_parked();
+        assert_eq!(self.in_front(), Some(main));
+    }
+
+    /// The user works in another program, and the main window is on screen behind it.
+    fn work_elsewhere(&mut self) {
+        self.cx.deactivate_window();
+        self.cx.run_until_parked();
+        assert_eq!(self.in_front(), None);
+    }
+
+    /// "Show the add dialog" off, and the engine's own notification of a new torrent as `told`.
+    fn ask_nothing(&mut self, told: bool) {
+        self.update_model(|m, cx| m.set_mode(Kind::Intake, cx));
+        let mut adding = self.read(|m| m.snap.as_ref().unwrap().settings.adding.clone());
+        adding.show_dialog = false;
+        let call = self.read(|m| m.backend().settings().set_adding(adding));
+        self.update_model(|m, cx| m.act("", call, cx).detach());
+        self.wait(|m| !m.snap.as_ref().unwrap().settings.adding.show_dialog);
+        let mut alerts = futures::executor::block_on(self.read(|m| m.backend().alerts().settings())).unwrap();
+        alerts.added = told;
+        futures::executor::block_on(self.read(|m| m.backend().alerts().set_settings(alerts, None))).unwrap();
+    }
+
+    fn torrents(&mut self) -> usize {
+        self.read(|m| m.snap.as_ref().unwrap().torrents.len())
+    }
+
     fn others(&mut self) -> Vec<AnyWindowHandle> {
         let main = self.main();
         self.cx.windows().into_iter().filter(|w| *w != main).collect()
@@ -133,10 +165,11 @@ fn another_link_joins_the_window(cx: &mut TestAppContext) {
     assert!(w.read(|m| m.adding.gate.is_none() && m.adding.inbox.is_empty()));
 }
 
-/// With the main window on screen nothing is different: the dialog lies over it.
+/// While the user works in the main window nothing is different: the dialog lies over it.
 #[gpui_kit::test]
 fn an_open_window_keeps_its_dialog(cx: &mut TestAppContext) {
     let mut w = with_windows(cx, Look::Tablo);
+    w.work_here();
     w.launched(&[&link(1)]);
     assert!(w.others().is_empty());
     assert_eq!(w.in_front(), Some(w.main()), "and it comes to the front");
@@ -260,20 +293,13 @@ fn the_choice_of_the_look_comes_first(cx: &mut TestAppContext) {
 fn what_is_added_without_asking_opens_nothing(cx: &mut TestAppContext) {
     let mut w = in_the_tray(cx, Look::Tablo);
     w.update_model(|m, cx| m.set_shown(false, cx));
-    w.update_model(|m, cx| m.set_mode(Kind::Intake, cx));
-    let mut adding = w.read(|m| m.snap.as_ref().unwrap().settings.adding.clone());
-    adding.show_dialog = false;
-    let call = w.read(|m| m.backend().settings().set_adding(adding));
-    w.update_model(|m, cx| m.act("", call, cx).detach());
-    w.wait(|m| !m.snap.as_ref().unwrap().settings.adding.show_dialog);
-    // The demo's Settings ask for a notification of every torrent: that one comes from the engine.
-    let had = w.read(|m| m.snap.as_ref().unwrap().torrents.len());
+    // Settings ask for a notification of every torrent: that one comes from the engine.
+    w.ask_nothing(true);
+    let had = w.torrents();
     w.launched(&["C:\\Users\\you\\Downloads\\Debian 13.torrent"]);
-    w.tick_until("it is added", |w| w.read(|m| m.snap.as_ref().unwrap().torrents.len()) == had + 1);
+    w.tick_until("it is added", |w| w.torrents() == had + 1);
     assert_eq!(TOLD.take(), Vec::<String>::new());
-    let mut alerts = futures::executor::block_on(w.read(|m| m.backend().alerts().settings())).unwrap();
-    alerts.added = false;
-    futures::executor::block_on(w.read(|m| m.backend().alerts().set_settings(alerts, None))).unwrap();
+    w.ask_nothing(false);
     w.launched(&[FILE]);
     w.tick_until("a notification", |_| TOLD.with_borrow(|t| !t.is_empty()));
     let words = L("Added: Fedora-Workstation-Live-43", "Добавлено: Fedora-Workstation-Live-43");
@@ -407,4 +433,125 @@ fn the_small_window_is_not_the_last_one(cx: &mut TestAppContext) {
     assert!(!ended.get(), "BoltTorrent would have quit");
     assert_eq!(cx.windows().len(), 1);
     assert_eq!(cx.update(|cx| mini::main_window(cx)), cx.windows().first().copied());
+}
+
+/// Issues #103 and #108: the main window is behind the browser, on another screen or minimised. It
+/// stays there, and the dialog comes alone.
+#[gpui_kit::test]
+fn a_window_behind_stays_there(cx: &mut TestAppContext) {
+    for look in [Look::Tablo, Look::Classic] {
+        for minimised in [false, true] {
+            let mut w = with_windows(cx, look);
+            w.work_here();
+            w.work_elsewhere();
+            w.update_model(|m, cx| m.set_shown(!minimised, cx));
+            w.launched(&[&link(1)]);
+            let mut small = w.small();
+            assert_eq!(w.in_front(), Some(small.main()), "{look:?}: it is in front");
+            assert!(small.drawn("g-start") && !w.drawn("g-start"), "{look:?}");
+            assert!(w.read(|m| !m.modal_open()), "the main window has no dialog");
+            // The next one joins it.
+            w.launched(&[&link(2)]);
+            assert!(small.here("g-one-0") && small.here("g-one-1"));
+            small.keys("escape");
+            w.tick_a_little();
+            assert!(w.others().is_empty() && w.read(|m| m.adding.gate.is_none()), "{look:?}");
+            assert_ne!(w.in_front(), Some(w.main()), "{look:?}: it stays behind");
+            assert_eq!(TOLD.take(), Vec::<String>::new());
+            w.cx.update(|window, _| window.remove_window());
+        }
+    }
+}
+
+/// Nothing to ask: nothing comes to the front, and one notification says that the click worked.
+#[gpui_kit::test]
+fn what_is_added_behind_is_told_once(cx: &mut TestAppContext) {
+    let mut w = with_windows(cx, Look::Tablo);
+    w.ask_nothing(false);
+    w.work_here();
+    // Seen in the window: it needs no notification.
+    let had = w.torrents();
+    w.launched(&["C:\\Users\\you\\Downloads\\Debian 13.torrent"]);
+    w.tick_until("it is added", |w| w.torrents() == had + 1);
+    assert_eq!(TOLD.take(), Vec::<String>::new());
+    w.work_elsewhere();
+    w.launched(&[FILE]);
+    w.tick_until("a notification", |_| TOLD.with_borrow(|t| !t.is_empty()));
+    let words = L("Added: Fedora-Workstation-Live-43", "Добавлено: Fedora-Workstation-Live-43");
+    assert_eq!(TOLD.take(), [words]);
+    // It is there already: said as well.
+    w.launched(&["C:\\Users\\you\\Downloads\\Arch Linux 2026.12.01.torrent"]);
+    w.tick_until("a notification", |_| TOLD.with_borrow(|t| !t.is_empty()));
+    assert!(TOLD.take()[0].contains("Arch Linux"));
+    assert!(w.others().is_empty());
+    assert_eq!(w.in_front(), None);
+    // With the engine's own notification of it there is no second one.
+    w.ask_nothing(true);
+    let had = w.torrents();
+    w.launched(&[&link(5)]);
+    w.tick_until("it is added", |w| w.torrents() == had + 1);
+    w.tick_a_little();
+    assert_eq!(TOLD.take(), Vec::<String>::new());
+    assert_eq!(w.in_front(), None);
+}
+
+/// A file dropped on the window is seen there, though the program it is dragged from has the keys.
+#[gpui_kit::test]
+fn what_is_dropped_on_the_window_needs_no_notification(cx: &mut TestAppContext) {
+    let mut w = with_windows(cx, Look::Tablo);
+    w.ask_nothing(false);
+    w.work_elsewhere();
+    let had = w.torrents();
+    w.update_model(|m, cx| m.take_incoming(&[FILE.to_owned()], cx));
+    w.tick_until("it is added", |w| w.torrents() == had + 1);
+    w.tick_a_little();
+    assert_eq!(TOLD.take(), Vec::<String>::new());
+    assert!(w.read(|m| !m.toaster.toasts.is_empty()));
+}
+
+/// A dialog that is open in the main window takes the next link there, and the window comes up.
+#[gpui_kit::test]
+fn a_dialog_that_is_open_stays_where_it_is(cx: &mut TestAppContext) {
+    let mut w = with_windows(cx, Look::Tablo);
+    w.work_here();
+    w.launched(&[&link(1)]);
+    w.work_elsewhere();
+    w.launched(&[&link(2)]);
+    assert!(w.others().is_empty());
+    assert!(w.here("g-one-0") && w.here("g-one-1"));
+    assert_eq!(w.in_front(), Some(w.main()));
+}
+
+/// Locked, or not told yet how to look: the main window comes from behind and asks for that first.
+#[gpui_kit::test]
+fn a_window_behind_that_has_to_ask_first_comes_up(cx: &mut TestAppContext) {
+    let mut w = with_windows(cx, Look::Tablo);
+    super::lock(&mut w);
+    w.work_elsewhere();
+    w.launched(&[&link(1)]);
+    assert!(w.others().is_empty() && w.read(|m| m.adding.gate.is_none()));
+    assert_eq!(w.in_front(), Some(w.main()));
+    w.update_model(|m, cx| session_ctl::set_locked(m, false, cx));
+    w.update_model(|m, cx| m.cancel_all_gates(cx));
+    w.update_model(|m, _| m.dialogs.picking_look = true);
+    w.work_elsewhere();
+    w.launched(&[&link(2)]);
+    assert!(w.others().is_empty());
+    assert_eq!(w.in_front(), Some(w.main()));
+}
+
+/// A link starts BoltTorrent: its window is still on the way to the front, and asks. Later it is a
+/// window like any other.
+#[gpui_kit::test]
+fn a_link_that_starts_the_program_is_asked_about_in_its_window(cx: &mut TestAppContext) {
+    let mut w = with_windows(cx, Look::Tablo);
+    w.work_elsewhere();
+    w.cx.update(|_, cx| mini::comes_up(cx));
+    w.launched(&[&link(1)]);
+    assert!(w.others().is_empty() && w.drawn("g-start"));
+    w.work_here();
+    w.keys("escape");
+    w.work_elsewhere();
+    w.launched(&[&link(2)]);
+    w.small();
 }

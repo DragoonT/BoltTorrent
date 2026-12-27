@@ -29,9 +29,9 @@ pub fn show_action(hash: String) -> ToastAction {
 }
 
 /// Says that `name` is in the list already, with the way to it.
-pub fn tell_it_is_here(m: &mut AppModel, name: &str, hash: String, cx: &mut Context<AppModel>) {
+pub fn tell_it_is_here(m: &mut AppModel, name: &str, hash: String, outside: bool, cx: &mut Context<AppModel>) {
     let text = Lf!("“{name}” is already in the list", "«{name}» уже в списке");
-    m.tell_unseen(&text);
+    m.tell_unseen(&text, outside, cx);
     m.toast(text, ToastTone::Info, None, Some(show_action(hash)), cx);
 }
 

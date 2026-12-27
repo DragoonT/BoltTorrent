@@ -8,6 +8,9 @@ pub struct Adding {
     pub gate: Option<Gate>,
     /// It has a window of its own (`model_gate.rs`).
     pub apart: bool,
+    /// What is being taken right now came from outside, and the main window stays where it is
+    /// (`AppModel::opened_with`).
+    pub outside: bool,
     /// Dropped or passed files waiting for the add dialog, one after another, with the network
     /// each was meant for.
     pub inbox: Vec<(Kind, Source)>,
@@ -24,6 +27,7 @@ impl Default for Adding {
         Adding {
             gate: None,
             apart: false,
+            outside: false,
             inbox: Vec::new(),
             at: 1,
             added_links: HashMap::new(),
@@ -75,9 +79,24 @@ impl AppModel {
             }
             return;
         }
-        // What comes while the dialog is open joins what is in it.
-        let kind = self.adding.gate.as_ref().map_or(self.mode, |g| g.kind);
-        self.receive_as(kind, sources, cx);
+        self.receive_as(self.incoming_kind(), sources, cx);
+    }
+
+    /// What comes while the dialog is open joins what is in it.
+    fn incoming_kind(&self) -> Kind {
+        self.adding.gate.as_ref().map_or(self.mode, |g| g.kind)
+    }
+
+    /// What comes in now goes straight to the list: there is nothing to ask.
+    pub(crate) fn asks_nothing(&self) -> bool {
+        self.skips_dialog(self.open_kind(self.incoming_kind()))
+    }
+
+    /// "Show the add dialog" is off, and none waits for a torrent.
+    fn skips_dialog(&self, kind: Kind) -> bool {
+        // The dialog opened by hand asks for a torrent: this is it.
+        let asked = self.adding.gate.as_ref().is_some_and(|g| g.source.is_none());
+        !asked && crate::views::dialogs::quick::skips_dialog(self, kind)
     }
 
     /// Files or links to add to the open tab's network.
@@ -88,10 +107,8 @@ impl AppModel {
     /// `receive` for a network chosen otherwise (the half of the window they were dropped on).
     pub fn receive_as(&mut self, kind: Kind, sources: Vec<Source>, cx: &mut Context<Self>) {
         let kind = self.open_kind(kind);
-        // The dialog opened by hand asks for a torrent: this is it.
-        let asked = self.adding.gate.as_ref().is_some_and(|g| g.source.is_none());
-        if !asked && crate::views::dialogs::quick::skips_dialog(self, kind) {
-            // "Show the add dialog" is off: straight to the list with the defaults.
+        if self.skips_dialog(kind) {
+            // Straight to the list with the defaults.
             crate::views::dialogs::quick::add_now(self, sources, cx);
             return;
         }

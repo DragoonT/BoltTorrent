@@ -1,5 +1,5 @@
 //! The add dialog in a small window of its own (issue #58): a link is clicked in the browser while
-//! BoltTorrent is in the tray, and only what it asks comes up, not the whole program. The dialog is
+//! BoltTorrent is in the tray or behind, and only what it asks comes up, not the whole program. The dialog is
 //! the same `GateView` the main window has; `Adding::apart` says which of the two is open
 //! (`model_gate.rs` decides), and `sync` makes this window and takes it away.
 //!
@@ -106,9 +106,18 @@ fn sync(cx: &mut App) {
     if wanted && own.open.is_none() && !own.opening {
         open(cx);
     } else if !wanted && let Some(open) = cx.global_mut::<Own>().open.take() {
-        // Its view may be in the middle of what closed it.
+        // Its view may be in the middle of what closed it. After `mini::show_main`, which may have
+        // been asked for with the same press: then the main window has the keys by now.
         cx.defer(move |cx| {
-            let _ = open.window.update(cx, |_, window, _| window.remove_window());
+            let coming = mini::main_is_coming(cx);
+            cx.spawn(async move |cx: &mut AsyncApp| {
+                // Outside the update: the system calls the window back at once.
+                if let Some(target) = open.target.filter(|_| !coming) {
+                    sys::give_keys_back(target);
+                }
+                let _ = open.window.update(cx, |_, window, _| window.remove_window());
+            })
+            .detach();
         });
     }
 }

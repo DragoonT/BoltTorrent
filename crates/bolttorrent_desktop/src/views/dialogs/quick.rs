@@ -39,9 +39,10 @@ enum Was {
 }
 
 /// Adds every source to Intake, one after another, and says how it went: in the window, or in a
-/// notification while there is none (a link clicked with BoltTorrent in the tray).
+/// notification while nobody sees it there (a link clicked in the browser).
 pub fn add_now(m: &mut AppModel, sources: Vec<Source>, cx: &mut Context<AppModel>) {
     let b = m.backend();
+    let outside = m.adding.outside;
     let folder = m
         .app
         .as_ref()
@@ -85,11 +86,11 @@ pub fn add_now(m: &mut AppModel, sources: Vec<Source>, cx: &mut Context<AppModel
             }
             .await;
             let _ = this.update(cx, |m, cx| match result {
-                Ok((name, hash, Was::Here)) => tell_it_is_here(m, &name, hash, cx),
+                Ok((name, hash, Was::Here)) => tell_it_is_here(m, &name, hash, outside, cx),
                 Ok((name, hash, Was::Merged)) => {
                     crate::views::have::added(m, &from, &hash);
                     let text = merged_text(&name);
-                    m.tell_unseen(&text);
+                    m.tell_unseen(&text, outside, cx);
                     m.toast(text, ToastTone::Ok, None, Some(show_action(hash)), cx);
                 }
                 Ok((name, hash, Was::New)) => {
@@ -97,14 +98,16 @@ pub fn add_now(m: &mut AppModel, sources: Vec<Source>, cx: &mut Context<AppModel
                     let show = crate::views::have::show_action(m, &hash);
                     m.show_added(hash, cx);
                     if !told {
-                        m.tell_unseen(&added_words(std::slice::from_ref(&name)));
+                        m.tell_unseen(&added_words(std::slice::from_ref(&name)), outside, cx);
                     }
                     m.toast_joined("added", name, ToastTone::Ok, None, show, added_words, cx);
                 }
-                Err(e) if super::links::gave_a_page(&e) => super::links::tell_not_added(m, from, &e, cx),
+                Err(e) if super::links::gave_a_page(&e) => {
+                    super::links::tell_not_added(m, from, &e, outside, cx)
+                }
                 Err(e) => {
                     let what = L("Couldn't add the torrent", "Не удалось добавить");
-                    m.tell_unseen(&failed_text(what, &e));
+                    m.tell_unseen(&failed_text(what, &e), outside, cx);
                     m.failed(what, &e, cx);
                 }
             });

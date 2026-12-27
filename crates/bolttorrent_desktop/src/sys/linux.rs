@@ -40,6 +40,12 @@ pub fn main_target() -> Option<WindowTarget> {
 pub fn main_in_tray() -> bool {
     false
 }
+/// GPUI knows it from the desktop itself.
+pub fn main_has_the_keys() -> bool {
+    true
+}
+/// The desktop gives them to the window that had them before.
+pub fn give_keys_back(_: WindowTarget) {}
 pub fn set_window_shown(_: WindowTarget, _: bool) {}
 pub fn frame_mini(_: WindowTarget) {}
 pub fn park_window(_: WindowTarget, _: (f32, f32)) {}

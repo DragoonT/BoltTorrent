@@ -382,7 +382,7 @@ impl GateView {
                         });
                         if !matches!(stays, Ok(Some(()))) {
                             // The dialog was closed meanwhile: nobody would read it there.
-                            model.update(cx, |m, cx| links::tell_failed(m, source, &why, cx));
+                            model.update(cx, |m, cx| links::tell_failed(m, source, &why, apart, cx));
                         }
                     }
                 }

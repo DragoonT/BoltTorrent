@@ -27,6 +27,8 @@ pub(super) struct Early {
     req: AddRequest,
     note: SearchNote,
     keep: Option<String>,
+    /// It was asked for in the dialog's own window.
+    apart: bool,
 }
 
 /// «Ищем файлы…», on screen until the last of the links it tells of is settled.
@@ -88,12 +90,12 @@ async fn settle(
     found: anyhow::Result<Preview>,
     cx: &mut AsyncApp,
 ) {
-    let Early { req, note, keep } = early;
+    let Early { req, note, keep, apart } = early;
     model.update(cx, |m, cx| note.settle(m, cx));
     if note.off.get() {
         return;
     }
-    if links::add_found(model, req, found, cx).await
+    if links::add_found(model, req, found, apart, cx).await
         && let Some(folder) = keep
     {
         // The folder chosen by hand is kept once the torrent is in.
@@ -369,7 +371,8 @@ impl GateView {
         let mut waiting = Vec::new();
         for one in sought {
             let Some(req) = self.request(one, cx) else { continue };
-            let order = Early { req, note: note.clone(), keep: keep.then(|| self.folder.clone()) };
+            let keep = keep.then(|| self.folder.clone());
+            let order = Early { req, note: note.clone(), keep, apart: self.apart };
             if one.loading {
                 *one.early.borrow_mut() = Some(order);
             } else {

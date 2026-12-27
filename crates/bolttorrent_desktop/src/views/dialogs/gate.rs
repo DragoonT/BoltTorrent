@@ -305,7 +305,7 @@ impl GateView {
         // The dialog went meanwhile.
         if self.gate(self.model.read(cx)).is_none() {
             self.model.update(cx, |m, cx| {
-                m.tell_unseen(&crate::model::failed_text(what, e));
+                m.tell_unseen(&crate::model::failed_text(what, e), true, cx);
                 m.failed(what, e, cx);
             });
         }
