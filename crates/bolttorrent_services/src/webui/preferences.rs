@@ -5,6 +5,7 @@
 //! setting for is told as qBittorrent's default (`fixed`), so clients show a complete page.
 
 mod pref;
+mod scan_dirs;
 mod table;
 
 use std::{collections::HashSet, sync::Arc};
@@ -103,10 +104,6 @@ fn fixed(state: &AppState, s: &EngineSettings) -> Map<String, Value> {
         ("refresh_interval", 1500),
         ("torrent_file_size_limit", 100 * 1024 * 1024),
     ];
-    let watched = s.adding.watch.iter().map(|w| {
-        let target = w.save_path.as_ref().map_or(json!(1), |p| json!(p.display().to_string()));
-        (w.folder.display().to_string(), target)
-    });
     let proxied = s.intake_proxy.is_some();
     let lang = crate::state::saved_lang(state.engine.data_dir());
     let one_time = state.webui.is_one_time(&state.webui.settings.lock().password_hash);
@@ -117,7 +114,7 @@ fn fixed(state: &AppState, s: &EngineSettings) -> Map<String, Value> {
         ("bolttorrent_locale_chosen", json!(lang.is_some())),
         // The password was made for this run (issue #35): the page offers to set one that stays.
         ("bolttorrent_one_time_password", json!(one_time)),
-        ("scan_dirs", Value::Object(watched.collect())),
+        ("scan_dirs", scan_dirs::tell(&state.settings.lock(), &s.adding)),
         ("proxy_bittorrent", json!(proxied)),
         ("proxy_peer_connections", json!(proxied)),
         ("current_interface_name", {
@@ -164,6 +161,10 @@ async fn set_preferences_now(ctx: &mut Ctx<'_>) -> ApiResult {
             "\"Downloads at once\" is at least 1, or -1 for no limit",
         ));
     }
+    let folders = match j.sent.get("scan_dirs").filter(|_| j.changed("scan_dirs")) {
+        Some(sent) => Some(scan_dirs::read(sent, &services.app_settings(), &s.adding).await?),
+        None => None,
+    };
     let web = new_web_settings(&state, &j).await?;
 
     if j.fresh(WINDOW) {
@@ -191,6 +192,9 @@ async fn set_preferences_now(ctx: &mut Ctx<'_>) -> ApiResult {
     }
     if let Some(ad) = j.take(ADDING, &s.adding)? {
         engine.set_adding(ad).await.map_err(err)?;
+    }
+    if let Some(folders) = folders {
+        folders.keep(&services).await.map_err(err)?;
     }
     if let Some(n) = j.take(DISK, &s)? {
         engine

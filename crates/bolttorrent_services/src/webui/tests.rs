@@ -2838,6 +2838,76 @@ async fn preferences_that_were_only_for_show_act() {
     assert_eq!(t.post("app/setPreferences", &[("json", off)]).await.0, 200);
 }
 
+/// #141: the watched folders are written as they are read.
+#[tokio::test(flavor = "multi_thread")]
+async fn watched_folders_are_set_over_the_api() {
+    let mut t = start(|_| {}).await;
+    t.login().await;
+    let at = |name: &str| {
+        let dir = t.dir.path().join(name);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir.display().to_string()
+    };
+    let (usual, own, far, target) = (at("usual"), at("own"), at("far"), at("target"));
+    let services = crate::Services { state: t.state.clone() };
+    let send = async |v: Value| {
+        let json = serde_json::json!({ "scan_dirs": v }).to_string();
+        t.post("app/setPreferences", &[("json", &json)]).await
+    };
+    let told = async || t.json("app/preferences").await["scan_dirs"].clone();
+    assert_eq!(told().await, serde_json::json!({}));
+
+    let all = serde_json::json!({ (usual.clone()): 1, (own.clone()): 0, (far.clone()): target });
+    assert_eq!(send(all.clone()).await.0, 200);
+    assert_eq!(told().await, all);
+    let app = services.app_settings();
+    assert!(app.watch_enabled, "it watches them now");
+    assert_eq!(app.watch_dirs.len(), 3);
+
+    // What a folder has besides stays, also with another target and other letters.
+    let adding = || t.state.engine.torrents_snapshot().settings.adding.clone();
+    let mut a = adding();
+    a.watch.iter_mut().find(|w| w.folder == std::path::Path::new(&far)).unwrap().start_paused = Some(true);
+    a.watch.push(bolttorrent_core::WatchFolder {
+        folder: usual.clone().into(),
+        category: Some("films".into()),
+        ..Default::default()
+    });
+    t.state.engine.set_adding(a).await.unwrap();
+    assert_eq!(told().await, all, "a category is not said in these terms");
+    let fewer = serde_json::json!({ (far.clone()): "1", (usual.clone()): target });
+    assert_eq!(send(fewer).await.0, 200);
+    assert_eq!(told().await, serde_json::json!({ (far.clone()): 1, (usual.clone()): target }));
+    let watch = adding().watch;
+    let of = |dir: &str| watch.iter().find(|w| w.folder == std::path::Path::new(dir));
+    assert_eq!(of(&far).unwrap().start_paused, Some(true));
+    assert_eq!(of(&usual).unwrap().category.as_deref(), Some("films"));
+    assert!(of(&own).is_none(), "gone with its folder");
+
+    // One watched already may be away; a new one has to be there, and nothing is half changed.
+    std::fs::remove_dir(&far).unwrap();
+    let before = told().await;
+    let none = t.dir.path().join("none").display().to_string();
+    for (wrong, says) in [
+        (serde_json::json!({ (none.clone()): 1 }), "none"),
+        (serde_json::json!({ "watch": 1 }), "not a full folder path"),
+        (serde_json::json!({ (usual.clone()): 7 }), "7 for"),
+        (serde_json::json!({ (usual.clone()): "films" }), "films"),
+        (serde_json::json!([usual]), "object"),
+    ] {
+        let (status, body) = send(wrong).await;
+        assert_eq!(status, 400);
+        assert!(body.contains(says), "{body}");
+        assert_eq!(told().await, before);
+    }
+    assert_eq!(send(serde_json::json!({ (far.clone()): 0 })).await.0, 200);
+    assert_eq!(told().await, serde_json::json!({ (far.clone()): 0 }));
+
+    assert_eq!(send(serde_json::json!({})).await.0, 200);
+    assert_eq!(told().await, serde_json::json!({}));
+    assert!(services.app_settings().watch_dirs.is_empty() && adding().watch.is_empty());
+}
+
 #[test]
 fn a_damaged_file_gives_way_to_the_one_before() {
     let dir = tempfile::tempdir().unwrap();

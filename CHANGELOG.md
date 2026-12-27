@@ -40,6 +40,9 @@ items into the signed update file. -->
 - A link sent through the Web UI, from Sonarr or a browser extension that could not be added after all is no longer lost in silence: the
   journal has a line with its name and the reason, a notification comes, and the built-in page says it. For other programs the last ten are
   in `bolt_failed_links` of `sync/maindata`.
+- The watched folders can be set over the Web API: `scan_dirs` of `app/setPreferences` is saved now, in qBittorrent's terms (`0` the folder itself,
+  `1` the usual download folder, or a full path). Until now it was answered with 200 and forgotten. What a folder has besides, such as its
+  category, stays. `app/preferences` shows all the folders that are watched, not only those with options of their own.
 
 ## 2.9.1 — 2026-12-27
 
