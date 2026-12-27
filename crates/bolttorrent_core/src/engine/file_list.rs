@@ -140,8 +140,10 @@ impl Shared {
         if back.is_empty() && parts.is_empty() {
             let had_none = self.seed(hash).is_ok_and(|seed| seed.has_no_files());
             let chosen = self.select_files_there(hash, files).await;
-            if had_none && chosen.is_ok() && !self.waits_to_load(hash) {
-                // Its first files (issue #104): a download as any other from now on.
+            let has_some = self.seed(hash).is_ok_and(|seed| !seed.has_no_files());
+            if had_none && has_some && !self.waits_to_load(hash) {
+                // Its first files (issue #104): a download as any other from now on. By the record and not by the
+                // answer: the choice may be kept though something after it failed.
                 self.back_to_session(hash).await;
             }
             return chosen;
