@@ -28,9 +28,7 @@ use futures::{
 use leaky_bucket::RateLimiter;
 use librqbit_core::{
     compact_ip::{CompactSerialize, CompactSerializeFixedLen},
-    crate_version,
     hash_id::Id20,
-    peer_id::generate_azereus_style,
     spawn_utils::spawn_with_cancel,
 };
 use librqbit_dualstack_sockets::{BindDevice, UdpSocket};
@@ -1354,7 +1352,9 @@ impl DhtState {
 
             let peer_id = config
                 .peer_id
-                .unwrap_or_else(|| generate_azereus_style(*b"rQ", crate_version!()));
+                // BoltTorrent (issue #114): random from end to end, as BEP 5 has it. One that began with
+                // the letters of the client told them to everybody, in anonymous mode too.
+                .unwrap_or_else(|| Id20::new(rand::random()));
             info!("starting up DHT with peer id {:?}", peer_id);
             let bootstrap_addrs = config
                 .bootstrap_addrs

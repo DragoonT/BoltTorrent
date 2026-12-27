@@ -3,6 +3,7 @@
 use anyhow::Context;
 use futures::FutureExt;
 use futures::future::BoxFuture;
+use librqbit_core::Id20;
 use librqbit_core::directories::get_configuration_directory;
 use librqbit_core::spawn_utils::spawn;
 use librqbit_dualstack_sockets::BindDevice;
@@ -54,6 +55,30 @@ struct DhtSerialize<Table, PeerStore> {
     // option for backwards compat
     table_v6: Option<Table>,
     peer_store: Option<PeerStore>,
+}
+
+/// BoltTorrent (issue #114): a file from before the id was random gets a new id. Its nodes are kept; the peers it
+/// stored for others were given to the old id, so they go.
+fn without_the_clients_letters(
+    kept: DhtSerialize<RoutingTable, PeerStore>,
+) -> DhtSerialize<RoutingTable, PeerStore> {
+    if !kept.table.id().0.starts_with(b"-rQ") {
+        return kept;
+    }
+    let id = Id20::new(rand::random());
+    let anew = |old: &RoutingTable| {
+        let mut table = RoutingTable::new(id, None);
+        for node in old.iter() {
+            table.add_node(node.id(), node.addr());
+        }
+        table
+    };
+    DhtSerialize {
+        addr: kept.addr,
+        table: anew(&kept.table),
+        table_v6: kept.table_v6.as_ref().map(anew),
+        peer_store: None,
+    }
 }
 
 pub struct PersistentDht {
@@ -169,6 +194,7 @@ impl PersistentDht {
                     }
                 },
             };
+            let de = de.map(without_the_clients_letters);
             let (stored_port, routing_table, table_v6, peer_store) = de
                 .map(|de| {
                     (
@@ -292,6 +318,53 @@ mod tests {
         assert!(read > 10, "{read}");
         a.cancellation_token().cancel();
         b.cancellation_token().cancel();
+    }
+
+    /// Issue #114: the id of a node does not say which program it is, and one kept from before it was random is
+    /// changed once, with the nodes it knows left as they are.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn the_id_of_a_node_does_not_name_the_client() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("dht.json");
+        let mut old = [7u8; 20];
+        old[..8].copy_from_slice(b"-rQ9100-");
+        let mut table = RoutingTable::new(Id20::new(old), None);
+        for n in 1..=5u8 {
+            table.add_node(Id20::new([n * 40; 20]), SocketAddr::from(([127, 0, 0, n], 6881)));
+        }
+        let kept = DhtSerialize {
+            addr: SocketAddr::from(([0, 0, 0, 0], 0)),
+            table,
+            table_v6: None::<RoutingTable>,
+            peer_store: None::<PeerStore>,
+        };
+        std::fs::write(&file, serde_json::to_vec(&kept).unwrap()).unwrap();
+        let start = async || {
+            let persistence = DhtPersistenceConfig {
+                dump_interval: Some(Duration::from_millis(10)),
+                config_filename: Some(file.clone()),
+            };
+            PersistentDht::create(persistence, None, true, Some(vec![]), None, None, None, None)
+                .await
+                .unwrap()
+        };
+        let read = || {
+            let text = std::fs::read(&file).ok()?;
+            serde_json::from_slice::<DhtSerialize<RoutingTable, PeerStore>>(&text).ok()
+        };
+        let id_of = |dht: &Dht| dht.with_routing_tables(|v4, _| (v4.id(), v4.len()));
+        let dht = start().await;
+        let (id, nodes) = id_of(&dht);
+        assert_ne!(id.0[..3], *b"-rQ");
+        assert_eq!(nodes, 5);
+        for _ in 0..500 {
+            if read().is_some_and(|k| k.table.id() == id) {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        dht.cancellation_token().cancel();
+        assert_eq!(id_of(&start().await).0, id, "changed once, then kept");
     }
 
     #[test]
