@@ -142,7 +142,10 @@ impl Bench {
         self.attach(seed, vec![peer]).await;
     }
 
+    /// With `op_lock` held, as the look of every second is (`Shared::tick`). Without it a command of the engine that
+    /// ends just then decides beside this one, and both give away the same place or start the same torrent.
     async fn tick(&self) {
+        let _guard = self.sh().op_lock.lock().await;
         tick(&self.engine, &self.sessions).await;
         self.sh().sync_disk_names(self.sessions.get(Kind::Intake)).await;
     }
