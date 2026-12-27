@@ -70,6 +70,8 @@ pub enum Scenario {
     Chosen,
     /// Two finished downloads, one refused by its trackers every few minutes (`demo/again.rs`).
     Again,
+    /// Some forty addresses are banned by hand (issue #95).
+    Bans,
     /// Files from http(s) links (issue #46, `demo/links.rs`).
     Links,
     /// Plain, on a computer with VPNs to choose from (issue #75, `demo/vpn.rs`).
@@ -152,6 +154,7 @@ impl Scenario {
             "stops" => Some(Scenario::Stops),
             "slow" => Some(Scenario::Slow),
             "chosen" => Some(Scenario::Chosen),
+            "bans" => Some(Scenario::Bans),
             "links" => Some(Scenario::Links),
             "again" => Some(Scenario::Again),
             "vpns" => Some(Scenario::Vpns),

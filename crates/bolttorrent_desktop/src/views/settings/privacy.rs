@@ -1,9 +1,10 @@
 //! Privacy (the IP blocklist, banned peers and bans by range, the SOCKS5 proxy, the system proxy
 //! and anonymous mode), and the watched folders and categories of Downloads (in the «Группы» rows).
 
+use bolttorrent_core::netx::{bans_file, sorted_bans};
 use gpui_kit::{
-    Context, Div, Focusable as _, InteractiveElement as _, ParentElement as _, SharedString,
-    StatefulInteractiveElement as _, Styled as _, Window, div, px,
+    AppContext as _, AsyncApp, ClipboardItem, Context, Div, Focusable as _, InteractiveElement as _,
+    ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _, WeakEntity, Window, div, px,
 };
 
 use super::{Key, SettingsView, category_rules::rules_line, defaults, fields::same_path, fmt_num, help::Term, ui};
@@ -13,8 +14,11 @@ use crate::{
     i18n::{L, Lf, plural},
     model::Lane,
     theme::Palette,
-    views::dialogs::leaf,
+    views::dialogs::{downloads_dir, leaf},
 };
+
+/// How many banned addresses show before «Показать все».
+const BANS_SHOWN: usize = 10;
 
 impl SettingsView {
     pub(super) fn privacy(
@@ -127,36 +131,7 @@ impl SettingsView {
             ))
             .row(blocklist);
 
-        // ---- banned peers ---------------------------------------------------------------------
-        let words = "ban banned unban блокировка заблокированные разблокировать";
-        let mut banned = ui::Group::new(L("Banned peers", "Заблокированные пиры"))
-            .icon("ban")
-            .about(L(
-                "Addresses you banned yourself: here, or on the Peers tab of a torrent's details",
-                "Адреса, которые вы заблокировали сами: здесь или в подробностях раздачи, на вкладке «Пиры»",
-            ));
-        for (i, ip) in s.banned.iter().enumerate() {
-            let ip_c = ip.clone();
-            banned = banned.row(
-                ui::Row::new(SharedString::from(format!("set-banned-{i}")), ip.clone())
-                    .mono()
-                    .keywords(words)
-                    .control(
-                        ui::acts().child(
-                            ui::x_btn(
-                                SharedString::from(format!("set-unban-{i}")),
-                                "x",
-                                Lf!("Unban {ip}", "Разблокировать {ip}"),
-                                p,
-                            )
-                            .on_click(
-                                cx.listener(move |this, _, _, cx| this.unban(ip_c.clone(), cx)),
-                            ),
-                        ),
-                    ),
-            );
-        }
-        let banned = banned.row(self.ban_row(p, window, cx));
+        let banned = self.banned_peers(&s.banned, p, window, cx);
 
         // ---- proxy and anonymous mode ---------------------------------------------------------
         let air = self.air_on(cx);
@@ -225,6 +200,116 @@ impl SettingsView {
             .child(intake.build(p))
             .child(lists.build(p))
             .child(banned.build(p))
+    }
+
+    /// «Заблокированные пиры»: the list in the order of the addresses, how it is taken out, and a box for more.
+    fn banned_peers(
+        &mut self,
+        list: &[String],
+        p: &Palette,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> ui::Group {
+        let words = "ban banned unban блокировка заблокированные разблокировать";
+        let mut g = ui::Group::new(L("Banned peers", "Заблокированные пиры"))
+            .icon("ban")
+            .about(L(
+                "Addresses you banned yourself: here, or on the Peers tab of a torrent's details",
+                "Адреса, которые вы заблокировали сами: здесь или в подробностях раздачи, на вкладке «Пиры»",
+            ));
+        let sorted = sorted_bans(list);
+        let n = sorted.len();
+        if n > 0 {
+            let (text, to_file) = (sorted.join("\n"), list.to_vec());
+            let copy = ui::button("set-banned-copy", Some("copy"), L("Copy all", "Скопировать все"), p).on_click(
+                cx.listener(move |this, _, _, cx| {
+                    cx.write_to_clipboard(ClipboardItem::new_string(text.clone()));
+                    let said = Lf!("The list is copied ({n})", "Список скопирован ({n})", n = fmt_num(n as u64));
+                    this.toast_info(&said, cx);
+                }),
+            );
+            let save = ui::button("set-banned-save", Some("file"), L("Save to a file…", "Сохранить в файл…"), p)
+                .on_click(cx.listener(move |this, _, _, cx| this.save_bans(to_file.clone(), cx)));
+            g = g.row(
+                ui::Row::new("set-banned-all", L("The whole list", "Весь список"))
+                    .hint(Lf!(
+                        "Addresses and ranges: {n}. The file is an ipfilter.dat, for the list above or another program.",
+                        "Адресов и диапазонов: {n}. Файл в формате ipfilter.dat, для списка выше или другой программы",
+                        n = fmt_num(n as u64),
+                    ))
+                    .keywords("ban banned export copy save ipfilter dat блокировка экспорт скопировать сохранить")
+                    .control(div().flex().flex_wrap().justify_end().gap(px(6.)).child(copy).child(save)),
+            );
+        }
+        // The search looks through all of them.
+        let folds = n > BANS_SHOWN + 2;
+        let shown = if folds && !self.net.all_bans && !ui::searching() { BANS_SHOWN } else { n };
+        for (i, ip) in sorted.into_iter().take(shown).enumerate() {
+            let of = ip.to_owned();
+            g = g.row(
+                ui::Row::new(SharedString::from(format!("set-banned-{i}")), ip.to_owned())
+                    .mono()
+                    .slim()
+                    .keywords(words)
+                    .control(
+                        ui::acts().child(
+                            ui::x_btn(
+                                SharedString::from(format!("set-unban-{i}")),
+                                "x",
+                                Lf!("Unban {ip}", "Разблокировать {ip}"),
+                                p,
+                            )
+                            .on_click(cx.listener(move |this, _, _, cx| this.unban(vec![of.clone()], cx))),
+                        ),
+                    ),
+            );
+        }
+        if folds && !ui::searching() {
+            let (icon, label) = if self.net.all_bans {
+                ("chevron-up", L("Show fewer", "Свернуть").to_owned())
+            } else {
+                ("chevron-down", Lf!("Show all {all}", "Показать все: {all}", all = fmt_num(n as u64)))
+            };
+            let left = n - shown;
+            let title = if left > 0 {
+                Lf!("{left} more", "Ещё {left}", left = fmt_num(left as u64))
+            } else {
+                Lf!("All {n} are shown", "Показаны все: {n}", n = fmt_num(n as u64))
+            };
+            g = g.row(ui::Row::new("set-banned-rest", title).control(
+                ui::button("set-banned-fold", Some(icon), label, p).on_click(cx.listener(|this, _, _, cx| {
+                    this.net.all_bans = !this.net.all_bans;
+                    cx.notify();
+                })),
+            ));
+        }
+        g.row(self.ban_row(p, window, cx))
+    }
+
+    /// «Сохранить в файл…»: the banned addresses as an `ipfilter.dat`.
+    fn save_bans(&mut self, list: Vec<String>, cx: &mut Context<Self>) {
+        let rx = cx.prompt_for_new_path(&downloads_dir(), Some("banned-peers.dat"));
+        let model = self.model.clone();
+        cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
+            let what = L("Couldn't save the list", "Не удалось сохранить список");
+            let written = match rx.await {
+                Ok(Ok(Some(to))) => {
+                    let path = to.clone();
+                    let write = async move { std::fs::write(path, bans_file(&list)) };
+                    cx.background_spawn(write).await.map(|()| to).map_err(anyhow::Error::from)
+                }
+                Ok(Err(e)) => Err(e),
+                _ => return,
+            };
+            match written {
+                Ok(to) => {
+                    let said = Lf!("The list is saved to {path}", "Список сохранён в {path}", path = to.display());
+                    let _ = this.update(cx, |this, cx| this.toast_info(&said, cx));
+                }
+                Err(e) => model.update(cx, |m, cx| m.failed(what, &e, cx)),
+            }
+        })
+        .detach();
     }
 
     /// «Папки слежения» of Downloads. The app keeps the folders in `watch_dirs` with

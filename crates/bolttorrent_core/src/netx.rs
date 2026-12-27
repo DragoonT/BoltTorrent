@@ -425,6 +425,53 @@ fn prefix_len(from: IpAddr, to: IpAddr) -> Option<u32> {
     (aligned && host_bits <= width).then_some(width - host_bits)
 }
 
+/// A ban list in the order of its addresses, a block before what lies in it, so that neighbours stand together;
+/// what does not read comes last.
+pub fn sorted_bans(list: &[String]) -> Vec<&str> {
+    let mut out: Vec<_> = list.iter().map(|t| (BanRule::parse(t).ok(), t.as_str())).collect();
+    out.sort_by_key(|(rule, _)| match *rule {
+        Some(BanRule::Ip(ip)) => (false, Some((ip, std::cmp::Reverse(ip)))),
+        Some(BanRule::Range(from, to)) => (false, Some((from, std::cmp::Reverse(to)))),
+        None => (true, None),
+    });
+    out.into_iter().map(|(_, t)| t).collect()
+}
+
+/// A ban list as a file eMule, qBittorrent and our own blocklist read (`ipfilter.dat`): "from - to , level , name",
+/// a line for each rule, in the order of [`sorted_bans`].
+pub fn bans_file(list: &[String]) -> String {
+    let rules = sorted_bans(list).into_iter().filter_map(|t| BanRule::parse(t).ok());
+    rules
+        .map(|rule| {
+            let (from, to) = match rule {
+                BanRule::Ip(ip) => (ip, ip),
+                BanRule::Range(from, to) => (from, to),
+            };
+            format!("{from} - {to} , 000 , Banned in BoltTorrent\n")
+        })
+        .collect()
+}
+
+/// Rules typed or pasted together, with spaces, commas or line breaks between them; a range may have spaces
+/// around its dash. The first that does not read is the error.
+pub fn parse_bans(text: &str) -> Result<Vec<BanRule>, String> {
+    let mut parts: Vec<String> = Vec::new();
+    for word in text.split(|c: char| c.is_whitespace() || matches!(c, ',' | ';')).filter(|w| !w.is_empty()) {
+        match parts.last_mut() {
+            Some(last) if last.ends_with('-') || word.starts_with('-') => last.push_str(word),
+            _ => parts.push(word.to_owned()),
+        }
+    }
+    let mut out = Vec::new();
+    for part in parts {
+        let rule = BanRule::parse(&part).map_err(|_| part)?;
+        if !out.contains(&rule) {
+            out.push(rule);
+        }
+    }
+    Ok(out)
+}
+
 /// The single addresses and the ranges of a ban list; lines that do not read are skipped.
 pub fn split_bans(list: &[String]) -> (Vec<IpAddr>, librqbit::IpRanges) {
     let mut ips = Vec::new();
@@ -508,6 +555,42 @@ mod tests {
         assert!(r.contains("::ffff:192.168.1.1".parse().unwrap()));
         assert!(!r.contains("192.169.0.1".parse().unwrap()));
         assert!(!r.contains("::1".parse().unwrap()));
+    }
+
+    #[test]
+    fn bans_stand_in_the_order_of_their_addresses() {
+        let list = ["10.0.0.9", "2001:db8::1", "nonsense", "9.255.0.1", "10.0.0.10", "10.0.0.0/8", "10.0.0.0", "9.0.0.5-9.0.0.7"]
+            .map(str::to_owned);
+        let sorted =
+            ["9.0.0.5-9.0.0.7", "9.255.0.1", "10.0.0.0/8", "10.0.0.0", "10.0.0.9", "10.0.0.10", "2001:db8::1", "nonsense"];
+        assert_eq!(sorted_bans(&list), sorted);
+    }
+
+    #[tokio::test]
+    async fn a_file_of_bans_reads_back_as_a_blocklist() {
+        let list = ["1.2.4.0/24", "1.2.3.4", "2001:db8::/32", "5.0.0.1-5.0.0.9"].map(str::to_owned);
+        let text = bans_file(&list);
+        assert!(text.starts_with("1.2.3.4 - 1.2.3.4 , 000 , Banned in BoltTorrent\n1.2.4.0 - 1.2.4.255 , 000 , "), "{text}");
+        let read = librqbit::IpRanges::load_from_bytes(text.as_bytes()).await.unwrap();
+        assert_eq!(read.len(), 4);
+        let has = |ip: &str| read.has(ip.parse().unwrap());
+        for inside in ["1.2.3.4", "1.2.4.0", "1.2.4.255", "2001:db8::7", "5.0.0.9"] {
+            assert!(has(inside), "{inside}");
+        }
+        for outside in ["1.2.3.5", "1.2.5.0", "2001:db9::", "5.0.0.10"] {
+            assert!(!has(outside), "{outside}");
+        }
+    }
+
+    #[test]
+    fn several_bans_are_read_at_once() {
+        let read = |t: &str| parse_bans(t).map(|l| l.into_iter().map(BanRule::to_text).collect::<Vec<_>>());
+        assert_eq!(
+            read("1.2.3.4\r\n10.0.0.0/8, 5.0.0.1 - 5.0.0.9  [::1]:80 1.2.3.4\n").unwrap(),
+            ["1.2.3.4", "10.0.0.0/8", "5.0.0.1-5.0.0.9", "::1"],
+        );
+        assert_eq!(read("1.2.3.4 1.2.3.x 5.0.0.1"), Err("1.2.3.x".to_owned()));
+        assert_eq!(read(" \n"), Ok(vec![]));
     }
 
     #[test]

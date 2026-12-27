@@ -1,0 +1,92 @@
+//! Issue #95: the banned peers of Settings → Privacy as a list that is taken out, and one pasted in.
+
+use futures::executor::block_on;
+use gpui_kit::TestAppContext;
+
+use super::*;
+use crate::model::SettingsSection;
+
+fn on_privacy(cx: &mut TestAppContext, look: Look) -> Win {
+    let mut w = open(cx, look);
+    w.update_model(|m, cx| m.open_settings(true, Some(SettingsSection::Privacy), cx));
+    w.frames(3);
+    w
+}
+
+fn banned(w: &mut Win) -> Vec<String> {
+    w.read(|m| m.snap.as_ref().unwrap().settings.banned.clone())
+}
+
+#[gpui_kit::test]
+fn banned_peers_are_copied_and_saved_in_order(cx: &mut TestAppContext) {
+    for look in [Look::Classic, Look::Tablo] {
+        let mut w = on_privacy(cx, look);
+        assert!(!w.drawn("set-banned-copy") && !w.drawn("set-banned-save"), "nothing to take out");
+        let swarm = w.read(|m| m.backend().swarm());
+        for i in (1..=30).rev() {
+            block_on(swarm.ban_peer(&format!("10.0.0.{i}"))).unwrap();
+        }
+        block_on(swarm.ban_peer("9.8.0.0/16")).unwrap();
+        w.tick_until("they are listed", |w| banned(w).len() == 31 && w.drawn("set-banned-copy"));
+        // A few of them, and a line that opens the rest.
+        assert!(w.drawn("set-unban-9") && !w.drawn("set-unban-10"), "{look:?}");
+        w.scroll_to("set-banned-fold");
+        w.click_at("set-banned-fold");
+        w.frames(2);
+        assert!(w.drawn("set-unban-30"));
+        w.scroll_to("set-banned-fold");
+        w.click_at("set-banned-fold");
+        w.frames(2);
+        assert!(!w.drawn("set-unban-10"));
+
+        w.scroll_to("set-banned-copy");
+        w.click_at("set-banned-copy");
+        let text = w.clipboard().unwrap();
+        let lines: Vec<&str> = text.lines().collect();
+        assert_eq!((lines.len(), &lines[..3]), (31, &["9.8.0.0/16", "10.0.0.1", "10.0.0.2"][..]));
+
+        let dir = std::env::temp_dir().join(format!("bt-bans-{}-{look:?}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("banned-peers.dat");
+        w.click_at("set-banned-save");
+        let to = file.clone();
+        w.cx.simulate_new_path_selection(move |_| Some(to));
+        w.tick_until("the file is written", |w| {
+            w.read(|m| m.toaster.toasts.iter().any(|t| t.text.contains("banned-peers.dat")))
+        });
+        let text = std::fs::read_to_string(&file).unwrap();
+        assert!(text.starts_with("9.8.0.0 - 9.8.255.255 , 000 , "), "{text}");
+        assert_eq!(text.lines().count(), 31);
+        std::fs::remove_dir_all(&dir).unwrap();
+
+        // Unbanned by the line as it stands, not by its place in the engine's list.
+        w.scroll_to("set-unban-0");
+        w.click_at("set-unban-0");
+        w.tick_until("the range is let in", |w| !banned(w).contains(&"9.8.0.0/16".to_owned()));
+        assert_eq!(banned(&mut w).len(), 30);
+    }
+}
+
+#[gpui_kit::test]
+fn a_pasted_list_is_banned_whole_or_not_at_all(cx: &mut TestAppContext) {
+    let mut w = on_privacy(cx, Look::Classic);
+    let swarm = w.read(|m| m.backend().swarm());
+    block_on(swarm.ban_peer("1.2.3.4")).unwrap();
+    w.tick_until("one is banned", |w| banned(w).len() == 1);
+    w.scroll_to("set-unban-0");
+    let field = w.find(&["1.2.3.4, 10.0.0.0/8 or 1.2.3.4-1.2.3.200"]);
+    w.click(&field);
+    w.clip("1.2.3.4\n5.6.7.x\n8.8.8.0/24\n");
+    w.keys("ctrl-v");
+    w.keys("enter");
+    w.frames(2);
+    assert_eq!(banned(&mut w), ["1.2.3.4"]);
+    assert!(field.value(&mut w.cx).contains("5.6.7.x"), "what was pasted stays, to be mended");
+    w.keys("ctrl-a");
+    w.clip("1.2.3.4\n5.6.7.8 - 5.6.7.9\n8.8.8.0/24\n");
+    w.keys("ctrl-v");
+    w.keys("enter");
+    w.tick_until("all are banned", |w| banned(w) == ["1.2.3.4", "5.6.7.8/31", "8.8.8.0/24"]);
+    assert_eq!(field.value(&mut w.cx), "");
+    w.undo_until("those that were new are let in again", |w| banned(w) == ["1.2.3.4"]);
+}

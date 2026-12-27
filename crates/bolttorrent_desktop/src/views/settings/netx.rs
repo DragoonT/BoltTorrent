@@ -4,7 +4,7 @@
 //! when the section opens and go back with `set_net_extras`; each save says `saved`, so the
 //! toast offers «Отменить».
 
-
+use bolttorrent_core::netx::parse_bans;
 use gpui_kit::component::input::{InputEvent, Textarea, TextareaState};
 use gpui_kit::{
     AppContext as _, Context, Entity, Focusable as _, ParentElement as _,
@@ -14,7 +14,7 @@ use gpui_kit::{
 use super::{SettingsView, defaults, form::{Form, Look, Record, number}, help::Term, ui};
 use crate::theme::Words as _;
 use crate::{
-    api::{BanRule, Call, NetExtras, NetExtrasView, NetworkApi},
+    api::{BanRule, Call, NetExtras, NetExtrasView, NetworkApi, SwarmApi},
     i18n::{L, Lf, plural},
     theme::{self, Palette},
 };
@@ -38,6 +38,8 @@ pub(super) struct NetPage {
     list: Option<Entity<TextareaState>>,
     list_synced: Option<String>,
     list_error: Option<String>,
+    /// «Показать все» of the banned peers was pressed.
+    pub(super) all_bans: bool,
     _list_sub: Option<Subscription>,
 }
 
@@ -47,6 +49,7 @@ impl NetPage {
         self.form.forget();
         self.list_synced = None;
         self.list_error = None;
+        self.all_bans = false;
     }
 }
 
@@ -123,7 +126,7 @@ impl Record for NetBox {
 
     fn right(self, t: &str) -> bool {
         match self {
-            NetBox::Ban => BanRule::parse(t).is_ok(),
+            NetBox::Ban => parse_bans(t).is_ok_and(|l| !l.is_empty()),
             _ => self.apply(t, &mut NetExtras::default()).is_ok(),
         }
     }
@@ -799,8 +802,8 @@ impl SettingsView {
         );
         ui::Row::new("set-net-ban-row", title)
             .hint(L(
-                "One address, a subnet like 10.0.0.0/8 or a range from–to. Each refused peer goes to the log.",
-                "Один адрес, подсеть вроде 10.0.0.0/8 или диапазон «от–до». Каждый отклонённый пир попадает в\u{a0}журнал",
+                "An address, a subnet like 10.0.0.0/8 or a range from–to; or several, even a pasted list. Each refused peer goes to the log.",
+                "Адрес, подсеть вроде 10.0.0.0/8 или диапазон «от–до»; можно сразу несколько, хоть целым списком. Каждый отклонённый пир попадает в\u{a0}журнал",
             ))
             .error(error.clone())
             .keywords("ban block cidr range ip блокировка диапазон")
@@ -816,13 +819,23 @@ impl SettingsView {
             )
     }
 
-    /// «Заблокировать»: the typed rule goes to the engine; the box empties when it took it.
+    /// «Заблокировать»: the typed rules, one or a pasted list, go to the engine; the box empties when all of them read.
     /// «Отменить» unbans it.
     fn ban_typed(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let t = self.net.form.text(NetBox::Ban, cx);
-        let rule = match BanRule::parse(&t) {
-            Ok(rule) => rule,
-            Err(_) => {
+        let several = t.trim().contains(|c: char| c.is_whitespace() || matches!(c, ',' | ';'));
+        let rules = match parse_bans(&t) {
+            Ok(rules) if !rules.is_empty() => rules,
+            Err(bad) if several => {
+                let said = Lf!(
+                    "Nothing is banned yet: “{bad}” is not an address, a subnet or a range",
+                    "Пока ничего не заблокировано: «{bad}» — не адрес, не подсеть и не диапазон",
+                );
+                self.net.form.errors.insert(NetBox::Ban, said);
+                cx.notify();
+                return;
+            }
+            _ => {
                 self.net.form.errors.insert(
                     NetBox::Ban,
                     L(
@@ -836,41 +849,59 @@ impl SettingsView {
             }
         };
         self.net.form.errors.remove(&NetBox::Ban);
-        self.ban(rule.to_text(), cx);
+        // «Отменить» lets in again only those that were not banned before.
+        let known = self.engine(cx).map(|s| s.banned).unwrap_or_default();
+        let known: Vec<_> = known.iter().filter_map(|t| BanRule::parse(t).ok()).collect();
+        let new: Vec<String> = rules.into_iter().filter(|r| !known.contains(r)).map(BanRule::to_text).collect();
+        if new.is_empty() {
+            self.toast_info(L("Already banned", "Уже заблокировано"), cx);
+        } else {
+            self.ban(new, cx);
+        }
         if let Some(state) = self.net.form.boxes.get(&NetBox::Ban) {
             state.update(cx, |s, cx| s.set_value("", window, cx));
         }
         cx.notify();
     }
 
-    /// Bans an address or a range; «Отменить» unbans it.
-    pub(super) fn ban(&mut self, text: String, cx: &mut Context<Self>) {
-        let what = Lf!("Couldn't ban {text}", "Не удалось заблокировать {text}");
-        let t = text.clone();
-        let task = self.model.update(cx, |m, cx| {
-            let call = m.backend().swarm().ban_peer(&t);
-            m.act(what, call, cx)
-        });
-        self.saved_when(
-            async move { task.await.is_some() },
-            move |this, cx| this.unban(text, cx),
-            cx,
-        );
+    /// Bans addresses and ranges; «Отменить» unbans them.
+    pub(super) fn ban(&mut self, of: Vec<String>, cx: &mut Context<Self>) {
+        let what = match of.as_slice() {
+            [text] => Lf!("Couldn't ban {text}", "Не удалось заблокировать {text}"),
+            _ => L("Couldn't ban the addresses", "Не удалось заблокировать адреса").to_owned(),
+        };
+        self.set_bans(what, of, |s, a| s.ban_peer(a), Self::unban, cx);
     }
 
-    /// Unbans an address or a range; «Отменить» bans it again.
-    pub(super) fn unban(&mut self, text: String, cx: &mut Context<Self>) {
-        let what = Lf!("Couldn't unban {text}", "Не удалось разблокировать {text}");
-        let t = text.clone();
+    /// Unbans addresses and ranges; «Отменить» bans them again.
+    pub(super) fn unban(&mut self, of: Vec<String>, cx: &mut Context<Self>) {
+        let what = match of.as_slice() {
+            [text] => Lf!("Couldn't unban {text}", "Не удалось разблокировать {text}"),
+            _ => L("Couldn't unban the addresses", "Не удалось разблокировать адреса").to_owned(),
+        };
+        self.set_bans(what, of, |s, a| s.unban_peer(a), Self::ban, cx);
+    }
+
+    fn set_bans(
+        &mut self,
+        what: String,
+        of: Vec<String>,
+        change: fn(&dyn SwarmApi, &str) -> Call<()>,
+        back: fn(&mut Self, Vec<String>, &mut Context<Self>),
+        cx: &mut Context<Self>,
+    ) {
         let task = self.model.update(cx, |m, cx| {
-            let call = m.backend().swarm().unban_peer(&t);
-            m.act(what, call, cx)
+            let swarm = m.backend().swarm();
+            let calls: Vec<_> = of.iter().map(|a| change(&*swarm, a)).collect();
+            let all: Call<()> = Box::pin(async move {
+                for call in calls {
+                    call.await?;
+                }
+                Ok(())
+            });
+            m.act(what, all, cx)
         });
-        self.saved_when(
-            async move { task.await.is_some() },
-            move |this, cx| this.ban(text, cx),
-            cx,
-        );
+        self.saved_when(async move { task.await.is_some() }, move |this, cx| back(this, of, cx), cx);
     }
 }
 

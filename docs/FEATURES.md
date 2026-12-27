@@ -341,7 +341,8 @@ All of it: [VPN](VPN.md).
 - A SOCKS5 proxy: with it set, no torrent traffic of the regular network goes around it. The system proxy of `HTTP_PROXY`
   and `HTTPS_PROXY` is used only if you turn it on. Seeding through the VPN never uses either. A proxy chosen in **Settings → VPN**
   also carries DHT and uTP, if it can
-- An IP blocklist from a URL or a file (P2P or eMule format); bans of a peer, an address, a subnet or a range
+- An IP blocklist from a URL or a file (P2P or eMule format); bans of a peer, an address, a subnet or a range,
+  one or a pasted list, copied or saved as an `ipfilter.dat`
 - Anonymous mode
 - Lock the window with a password. Only its hash is kept
 - Saved passwords are encrypted: by Windows (DPAPI), on a Mac with a key from the login keychain
