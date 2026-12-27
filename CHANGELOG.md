@@ -138,6 +138,8 @@ items into the signed update file. -->
 - Peers can no longer be added by hand to a private torrent: its peers come from its trackers only, and a tracker may ban an account for others.
   **Add peers…** is grey there, and its hint says why. `torrents/addPeers` of the Web API refuses such a torrent, goes on with the others, and answers as qBittorrent
   does: how many peers each torrent took.
+- The name of a peer's client is one line of plain text of up to 64 characters, whatever the peer sends. Line breaks and characters that turn the
+  direction of the text used to spoil its row.
 
 ## 2.9.1 — 2026-12-27
 

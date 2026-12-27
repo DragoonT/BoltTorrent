@@ -146,7 +146,38 @@ pub(crate) fn client_from_peer_id(id: librqbit_core::Id20) -> Option<String> {
         K::BoltTorrent => "BoltTorrent".to_owned(),
         K::Other(code) => String::from_utf8_lossy(&code).into_owned(),
     };
-    Some(format!("{name} {version}"))
+    clean_client_name(&format!("{name} {version}"))
+}
+
+/// BoltTorrent (issue #148): a peer may send any text as its name, or any two bytes in its peer ID.
+/// What would break the line it stands in, or turn the text around it, is a space here, and it has
+/// an end. None: nothing is left to show.
+pub(crate) fn clean_client_name(text: &str) -> Option<String> {
+    const LONGEST: usize = 64;
+    let unseen = |c: char| {
+        c.is_control()
+            || matches!(
+                c,
+                '\u{61c}' | '\u{200b}'..='\u{200f}' | '\u{2028}'..='\u{202e}' | '\u{2060}'..='\u{206f}' | '\u{feff}'
+            )
+    };
+    let mut name = String::new();
+    let words = text.split(|c: char| c.is_whitespace() || unseen(c)).filter(|w| !w.is_empty());
+    let mut left = LONGEST;
+    for word in words {
+        if !name.is_empty() {
+            if left < 2 {
+                break;
+            }
+            name.push(' ');
+            left -= 1;
+        }
+        for c in word.chars().take(left) {
+            name.push(c);
+            left -= 1;
+        }
+    }
+    (!name.is_empty()).then_some(name)
 }
 
 #[derive(Serialize)]
@@ -188,6 +219,25 @@ mod tests {
         assert_eq!(super::relevance(&all, &theirs), 0.);
         let none = bitvec![u8, Msb0; 0, 0, 0, 0, 0];
         assert_eq!(super::relevance(&none, &all), 1.);
+    }
+
+    #[test]
+    fn a_client_name_is_one_line_of_plain_text() {
+        let clean = |t: &str| super::clean_client_name(t);
+        assert_eq!(clean("Evil\nClient\t\x07XXXXX").as_deref(), Some("Evil Client XXXXX"));
+        assert_eq!(clean("a\u{202e}b\u{2066}c\u{200f}").as_deref(), Some("a b c"));
+        assert_eq!(clean("  µTorrent  3.5.5 (Привет) ").as_deref(), Some("µTorrent 3.5.5 (Привет)"));
+        assert_eq!(clean("\r\n\u{200e} \0"), None);
+        // Cut at a character, and not with a space at the end.
+        assert_eq!(clean(&"й".repeat(500)), Some("й".repeat(64)));
+        assert_eq!(clean(&format!("{} b", "a".repeat(63))), Some("a".repeat(63)));
+        assert_eq!(clean(&"ab ".repeat(100)).unwrap().chars().count(), 64);
+        let mut id = [b'x'; 20];
+        id[..8].copy_from_slice(b"-\n\x071234-");
+        assert_eq!(
+            super::client_from_peer_id(librqbit_core::Id20::new(id)).as_deref(),
+            Some("1.2.3.4")
+        );
     }
 
     #[test]
