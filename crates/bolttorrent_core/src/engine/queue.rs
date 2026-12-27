@@ -250,7 +250,14 @@ impl Shared {
             {
                 continue;
             }
-            if kind == Kind::Intake && again::is_untold(&seed, &handle.stats()) {
+            let layout = || self.layouts.lock().get(&seed.info_hash).cloned();
+            if kind == Kind::Intake
+                && !handle.may_be_other_files().is_empty()
+                && let Some(layout) = layout()
+            {
+                off_workers(|| again::look_for_others(&handle, &layout));
+            }
+            if kind == Kind::Intake && again::is_untold(&seed, &handle, &handle.stats()) {
                 continue;
             }
             // One waiting for its check was looked at as it came into the session; it may have

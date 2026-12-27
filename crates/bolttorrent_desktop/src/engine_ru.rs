@@ -458,6 +458,10 @@ const SAYS: &[(&str, &str)] = &[
         "Parts of {} files that are not downloaded were found in the folder .unwanted, pieces that need no download {}",
         "Части файлов, которые не качаются, нашлись в папке .unwanted. Таких файлов {}, кусков качать не нужно {}",
     ),
+    (
+        "Another file lies in the place of {}. It is longer than the torrent says and has nothing of it, so it was left as it is. Move it away and check again, or choose \"Download the rest here\" to write over it",
+        "На месте файла {} лежит другой. Он длиннее, чем указано в торренте, и ничего из торрента в нём нет, поэтому он не тронут. Уберите его и проверьте файлы снова или выберите «Докачать недостающее сюда», чтобы записать поверх",
+    ),
     // A check that could not hash the pieces chosen files share with files that are gone.
     (
         "File check complete. Everything that could be checked is fine. Pieces that could not be checked {}, because they also hold bytes of files that are not downloaded and not on the disk. They will be downloaded again. If you know that your files are whole, choose \"Mark as complete\"",

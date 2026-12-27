@@ -83,8 +83,8 @@ impl TorrentStatePaused {
         hns.progress() >= hns.total()
     }
 
-    /// `added` are the files that were not chosen before: they get their length now, as the
-    /// ones chosen from the start did after the check.
+    /// `added` are the files that were not chosen before: they get their length when the torrent goes on, as the
+    /// ones chosen from the start do (issue #115).
     pub(crate) fn update_only_files(
         &mut self,
         only_files: &HashSet<usize>,
@@ -92,12 +92,25 @@ impl TorrentStatePaused {
     ) -> anyhow::Result<()> {
         self.chunk_tracker
             .update_only_files(&self.metadata.file_infos, only_files)?;
-        if !added.is_empty() {
-            let keeps_tail = |i: usize| self.chunk_tracker.keeps_tail(i, &self.metadata.file_infos);
-            let files = added.iter().copied();
-            size_chosen_files(&self.shared, &self.metadata, &*self.files, files, None, keeps_tail);
-            // Closes what that opened: nothing is written while the torrent is paused.
-            self.files = self.files.take()?;
+        let (chunks, infos) = (&self.chunk_tracker, &self.metadata.file_infos);
+        for &i in added {
+            let Some(file) = infos.get(i) else { continue };
+            if file.len > 0 && chunks.may_be_whole(file) {
+                continue;
+            }
+            let there = self.files.length_on_disk(i).ok().flatten();
+            let is_longer = there > Some(file.len);
+            if is_longer && chunks.keeps_tail(i, infos) {
+                // What it has after its end is the user's.
+                continue;
+            }
+            if is_longer && self.shared.asks_first() && chunks.has_nothing_of(i, infos) {
+                self.shared.note_other_files(vec![i], vec![i]);
+            }
+            let mut unsized_files = self.shared.left_unsized.lock();
+            if !unsized_files.contains(&i) {
+                unsized_files.push(i);
+            }
         }
         Ok(())
     }

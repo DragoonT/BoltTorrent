@@ -371,6 +371,13 @@ impl DiskLayout {
         }))
     }
 
+    /// Whether the file on the disk is longer than the torrent says. One that cannot be asked is not known to be.
+    pub(crate) fn is_longer(&self, index: usize) -> bool {
+        let length = self.places.lock().get(index).and_then(Option::as_ref).map(|p| p.length);
+        let there = self.look_on_disk(index).ok().flatten();
+        there.is_some_and(|there| Some(there.length) > length)
+    }
+
     /// Issue #72: the place file `index` belongs to (`TorrentStorage::file_place`).
     fn place_number(&self, index: usize) -> u64 {
         let places = self.places.lock();

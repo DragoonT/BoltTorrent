@@ -150,8 +150,8 @@ impl Stop {
                 "На диске мало места. Загрузка продолжится сама, когда место освободится.",
             ),
             Stop::PartFound => L(
-                "Only a part of its files is in the folder you chose. Download the rest there, or choose another folder.",
-                "В выбранной папке только часть её файлов. Докачайте остальное туда или выберите другую папку.",
+                "Its folder has only a part of its files, or other files under their names. Download the rest there, or choose another folder.",
+                "В её папке только часть её файлов или другие файлы под их именами. Докачайте остальное туда или выберите другую папку.",
             ),
             Stop::NoFiles => L(
                 "No files are chosen in it yet. Choose them on its Files tab, then start it.",

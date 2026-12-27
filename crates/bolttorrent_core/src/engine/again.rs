@@ -6,7 +6,7 @@
 //! as ever (issue #32).
 
 use super::*;
-use crate::status::FoundFiles;
+use crate::{disk::DiskLayout, status::FoundFiles};
 
 /// The files are not where the list has them.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -83,11 +83,10 @@ pub(super) fn is_blank(path: &Path, length: u64) -> bool {
 
 /// The check of a download the list has as complete ended with something missing, and the list has not
 /// heard of it yet: whether the files are its own is said by the next `collect`. Until then nothing is
-/// done to them (issue #100).
-pub(super) fn is_untold(seed: &Seed, stats: &librqbit::TorrentStats) -> bool {
-    seed.finished_unix.is_some()
-        && !stats.finished
-        && matches!(stats.state, TorrentStatsState::Live | TorrentStatsState::Paused)
+/// done to them (issue #100). So it is with any download that found somebody else's files (issue #115).
+pub(super) fn is_untold(seed: &Seed, handle: &ManagedTorrent, stats: &librqbit::TorrentStats) -> bool {
+    matches!(stats.state, TorrentStatsState::Live | TorrentStatsState::Paused)
+        && (seed.finished_unix.is_some() && !stats.finished || handle.other_files().is_some())
 }
 
 /// What the check of a download that was complete found, when it is not a matter of a damaged
@@ -117,6 +116,53 @@ pub(super) fn not_its_files(seed: &Seed, meta: &Metainfo, progress: &[u64]) -> O
         }
     }
     (found.total > 0 && (other || found.verified_bytes == 0)).then_some(found)
+}
+
+/// A download found somebody else's files under its names, longer than its own (issue #115): what its folder
+/// holds, as for one pointed at a folder with a part of its files, and it waits like that one.
+pub(super) fn beside_others(
+    seed: &Seed,
+    meta: &Metainfo,
+    progress: &[u64],
+    others: &librqbit::OtherFiles,
+) -> FoundFiles {
+    let mut found = FoundFiles { folder: seed.folder.clone(), ..FoundFiles::default() };
+    for file in wanted(seed, meta) {
+        let good = progress.get(file.index).copied().unwrap_or(0).min(file.length);
+        found.total += 1;
+        found.selected_bytes += file.length;
+        found.verified_bytes += good;
+        if good == 0 && !others.there.contains(&file.index) {
+            continue;
+        }
+        found.found += 1;
+        if good == file.length {
+            found.verified += 1;
+        } else if good > 0 {
+            found.partly += 1;
+        } else {
+            found.mismatched += 1;
+        }
+    }
+    found
+}
+
+/// Which they are, for the journal. No ": " in it: the window translates it link by link.
+pub(super) fn others_text(meta: &Metainfo, others: &librqbit::OtherFiles) -> String {
+    let name = others.files.first().and_then(|i| meta.files.iter().find(|f| f.index == *i));
+    let name = name.map(|f| meta.own_path(f).join("/").replace(": ", " - ")).unwrap_or_default();
+    format!(
+        "Another file lies in the place of {name}. It is longer than the torrent says and has nothing of it, so it \
+         was left as it is. Move it away and check again, or choose \"Download the rest here\" to write over it"
+    )
+}
+
+/// Before a paused download goes on: whether other files came into the places of those it has nothing of yet
+/// (issue #115). Its check may be long ago. Asks the disk.
+pub(super) fn look_for_others(handle: &ManagedTorrent, layout: &DiskLayout) {
+    let mut files = handle.may_be_other_files();
+    files.retain(|&i| layout.is_longer(i));
+    handle.found_other_files(files);
 }
 
 impl Engine {

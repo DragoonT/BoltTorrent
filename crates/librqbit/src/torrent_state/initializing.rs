@@ -561,7 +561,9 @@ impl TorrentStateInitializing {
         false
     }
 
-    pub async fn check(&self) -> anyhow::Result<TorrentStatePaused> {
+    /// `stands`: whether the torrent is paused, asked when every piece is known. Its files are left as they are
+    /// then (issue #115): a check is a question.
+    pub async fn check(&self, stands: impl Fn() -> bool) -> anyhow::Result<TorrentStatePaused> {
         // A check paused and started again is this same state: it reads every piece again, so
         // it counts from nothing, not on from where it stopped (it went past 100 %).
         self.progress.restart();
@@ -610,6 +612,13 @@ impl TorrentStateInitializing {
             }
         };
         mark_short();
+        let is_chosen = |idx: &usize| only_files.as_ref().is_none_or(|v| v.contains(idx));
+        // Issue #115: a longer file may be somebody else's. That is known when all of it was read: nothing is
+        // downloaded into it before.
+        let infos = &self.metadata.file_infos;
+        let is_longer = |i: usize| infos[i].len > 0 && !infos[i].attrs.padding && on_disk[i] > Some(infos[i].len);
+        let asks_first = self.shared.asks_first() && !only_seeds;
+        let doubts = asks_first && (0..infos.len()).any(|i| is_chosen(&i) && is_longer(i));
         // Issue #54: what is known of the pieces that chosen files share with files left out.
         let left_out = LeftOut {
             lengths,
@@ -743,15 +752,19 @@ impl TorrentStateInitializing {
                     let missing_now = all_asked.then_some(&missing);
                     if look == Look::Only {
                         let doubtful = misfit || self.unchecked.load(Ordering::Acquire);
-                        let known = self
-                            .known_first(
+                        let known = if doubts {
+                            *self.look.lock() = Look::NothingKnown;
+                            None
+                        } else {
+                            self.known_first(
                                 &*bitv_factory,
                                 &mut have_pieces,
                                 doubtful,
                                 missing_now,
                                 &wanted_first,
                             )
-                            .await?;
+                            .await?
+                        };
                         if let Some(known) = known {
                             unread = Some(known.unread);
                             break 'read Some(known.have);
@@ -779,7 +792,7 @@ impl TorrentStateInitializing {
                         self.drop_map(&*bitv_factory, &mut borders).await;
                         was_short = true;
                     }
-                    if have_pieces.is_none() && look == Look::BeforeFull {
+                    if have_pieces.is_none() && look == Look::BeforeFull && !doubts {
                         // Every piece would be read now, for hours maybe.
                         let known = self
                             .known_first(
@@ -941,26 +954,38 @@ impl TorrentStateInitializing {
             self.note_hashed(&bitv_factory, have, read_all.then_some(&before)).await
         };
 
+        // Issue #115: somebody else's files. The torrent stands until the user has said what to do.
+        let others: Vec<usize> = (0..infos.len())
+            .filter(|i| asks_first && is_chosen(i) && is_longer(*i) && chunk_tracker.has_nothing_of(*i, infos))
+            .collect();
+        *self.shared.other_files.lock() = None;
+        let asks = !others.is_empty();
+        if asks {
+            let there = (0..infos.len()).filter(|i| is_chosen(i) && on_disk[*i].is_some());
+            self.shared.note_other_files(others, there.collect());
+        }
+
         // Ensure file lengths are correct. While pieces wait for their check only the files with
         // something known to be missing get their length: the others stay as they are until then.
-        // Those of one that was complete and lacks something may not be its own (`stop_if_incomplete`).
-        // They get it when it goes on; one with pieces still to be read, when those are.
-        let may_size = !self.shared.options.stop_if_incomplete || hns.progress() >= hns.total();
-        let is_chosen = |idx: &usize| only_files.as_ref().is_none_or(|v| v.contains(idx));
-        let keeps_tail = |i: usize| chunk_tracker.keeps_tail(i, &self.metadata.file_infos);
-        *self.shared.left_unsized.lock() = if may_size || waits {
+        // Those of one that was complete and lacks something may not be its own (`stop_if_incomplete`),
+        // and one that stands was only asked about (issue #115). They get it when it goes on; one with pieces still to
+        // be read, when those are.
+        let lacks = self.shared.options.stop_if_incomplete && hns.progress() < hns.total();
+        let may_size = !lacks && !asks && !stands();
+        let keeps_tail = |i: usize| chunk_tracker.keeps_tail(i, infos);
+        *self.shared.left_unsized.lock() = if may_size || (lacks && waits) {
             Vec::new()
         } else {
-            let infos = self.metadata.file_infos.iter().enumerate();
-            let lacking = infos.filter(|(_, f)| f.len == 0 || !chunk_tracker.may_be_whole(f));
+            let lacking = infos.iter().enumerate();
+            let lacking = lacking.filter(|(_, f)| (f.len == 0 && !waits) || !chunk_tracker.may_be_whole(f));
             let lacking = lacking.filter(|(i, f)| !(on_disk[*i] > Some(f.len) && keeps_tail(*i)));
             lacking.map(|(i, _)| i).filter(is_chosen).collect()
         };
         self.shared
             .spawner
             .block_in_place_with_semaphore(|| {
-                let whole = |i: usize| chunk_tracker.may_be_whole(&self.metadata.file_infos[i]);
-                let chosen = (0..self.metadata.file_infos.len())
+                let whole = |i: usize| chunk_tracker.may_be_whole(&infos[i]);
+                let chosen = (0..infos.len())
                     .filter(|_| may_size)
                     .filter(is_chosen)
                     .filter(|idx| !waits || !whole(*idx));

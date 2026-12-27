@@ -211,12 +211,49 @@ pub struct ManagedTorrentShared {
     /// BoltTorrent (issue #42): how many times the torrent went live. A piece read while it was
     /// paused counts for nothing if it ran since.
     pub(crate) runs: AtomicU64,
-    /// BoltTorrent (issue #100): the files the last check left without their length
-    /// (`stop_if_incomplete`). They get it once, when the torrent goes on (`TorrentStateLive::size_left`).
+    /// BoltTorrent (issues #100 and #115): the files without their length, of a torrent that stands: a check
+    /// changes none. They get it once, when the torrent goes on (`TorrentStateLive::size_left`).
     pub(crate) left_unsized: parking_lot::Mutex<Vec<usize>>,
+    /// `AddTorrentOptions::ask_about_other_files`, until the word was given.
+    pub(crate) asks_first: std::sync::atomic::AtomicBool,
+    /// What it asks about. Until then it does not go live.
+    pub(crate) other_files: parking_lot::Mutex<Option<Box<OtherFiles>>>,
+}
+
+/// BoltTorrent (issue #115): somebody else's files under the names of chosen ones, by index.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct OtherFiles {
+    /// Longer than the torrent says, with nothing of the torrent in them.
+    pub files: Vec<usize>,
+    /// Every chosen file that is on the disk, these too.
+    pub there: Vec<usize>,
 }
 
 impl ManagedTorrentShared {
+    /// Adds to the ones it asks about.
+    pub(crate) fn note_other_files(&self, files: Vec<usize>, there: Vec<usize>) {
+        let mut g = self.other_files.lock();
+        let others = g.get_or_insert_default();
+        for (all, new) in [(&mut others.files, files), (&mut others.there, there)] {
+            all.extend(new);
+            all.sort_unstable();
+            all.dedup();
+        }
+    }
+
+    pub(crate) fn asks_first(&self) -> bool {
+        self.asks_first.load(Ordering::Acquire)
+    }
+
+    /// Of `chosen` (None: all): `ManagedTorrent::other_files`.
+    fn other_files_of(&self, chosen: Option<&[usize]>) -> Option<OtherFiles> {
+        let is_chosen = |i: &usize| chosen.is_none_or(|c| c.contains(i));
+        let mut others = (**self.other_files.lock().as_ref()?).clone();
+        others.files.retain(is_chosen);
+        others.there.retain(is_chosen);
+        (!others.files.is_empty()).then_some(others)
+    }
+
     pub(crate) fn piece_order(&self) -> crate::file_info::PieceOrder {
         crate::file_info::PieceOrder::from_bits(self.piece_order.load(Ordering::SeqCst))
     }
@@ -527,6 +564,39 @@ impl ManagedTorrent {
         self.locked.read().only_files.clone()
     }
 
+    /// BoltTorrent (issue #115): the chosen files under whose names somebody else's lie. While there are any, the
+    /// torrent stands, whoever starts it, and nothing is done to them.
+    pub fn other_files(&self) -> Option<OtherFiles> {
+        self.shared.other_files_of(self.locked.read().only_files.as_deref())
+    }
+
+    /// The word: the torrent downloads over them. It is not asked about any others either.
+    pub fn write_over_other_files(&self) {
+        self.shared.asks_first.store(false, Ordering::Release);
+        *self.shared.other_files.lock() = None;
+    }
+
+    /// The files of a paused torrent that get their length when it goes on and have nothing of the torrent
+    /// in them. One that is longer than the torrent says by now is for `found_other_files`: nobody has looked
+    /// at them since the check, which may be long ago.
+    pub fn may_be_other_files(&self) -> Vec<usize> {
+        let unsized_files = self.shared.left_unsized.lock().clone();
+        if unsized_files.is_empty() || !self.shared.asks_first() {
+            return Vec::new();
+        }
+        let g = self.locked.read();
+        let ManagedTorrentState::Paused(p) = &g.state else { return Vec::new() };
+        let is_chosen = |i: &usize| g.only_files.as_ref().is_none_or(|c| c.contains(i));
+        let is_empty = |i: &usize| p.chunk_tracker.has_nothing_of(*i, &p.metadata.file_infos);
+        unsized_files.into_iter().filter(|i| is_chosen(i) && is_empty(i)).collect()
+    }
+
+    pub fn found_other_files(&self, files: Vec<usize>) {
+        if !files.is_empty() && self.shared.asks_first() {
+            self.shared.note_other_files(files.clone(), files);
+        }
+    }
+
     pub fn with_state<R>(&self, f: impl FnOnce(&ManagedTorrentState) -> R) -> R {
         f(&self.locked.read().state)
     }
@@ -668,7 +738,7 @@ impl ManagedTorrent {
                                 )
                             };
 
-                            let check_result = init.check().await;
+                            let check_result = init.check(|| t.locked.read().paused).await;
                             let mut g = t.locked.write();
                             init.finish_check();
                             if !matches!(&g.state, ManagedTorrentState::Initializing(current) if Arc::ptr_eq(current, &init))
@@ -697,7 +767,8 @@ impl ManagedTorrent {
                                         t.state_change_notify.notify_waiters();
                                         return Ok(());
                                     }
-                                    let stops = t.shared.options.stop_if_incomplete && !paused.is_whole();
+                                    let stops = t.shared.options.stop_if_incomplete && !paused.is_whole()
+                                        || t.shared.other_files_of(g.only_files.as_deref()).is_some();
                                     g.paused |= stops;
                                     g.state = ManagedTorrentState::Paused(Box::new(paused));
                                     t.state_change_notify.notify_waiters();
@@ -750,6 +821,11 @@ impl ManagedTorrent {
                             t.state_change_notify.notify_waiters();
                             return Ok(());
                         }
+                    }
+                    if t.shared.other_files_of(g.only_files.as_deref()).is_some() {
+                        // Issue #115: somebody else's files, and nobody has said yet what to do with them.
+                        g.paused = true;
+                        return Ok(());
                     }
                     // One chosen again gets its length then.
                     let chosen = |i: &usize| g.only_files.as_ref().is_none_or(|c| c.contains(i));

@@ -214,7 +214,7 @@ impl Shared {
                 let first_look = previous_finished.is_none();
                 changed |= self.whole_now(seed, &mut telemetry, first_look, move_done_to, motw, at_unix);
             } else if has_pieces {
-                changed |= not_whole_now(seed, &mut telemetry, &metadata, &stats);
+                changed |= not_whole_now(seed, &handle, &mut telemetry, &metadata, &stats);
             }
             let selected_bytes = selected_seed_bytes(seed, &metadata);
             changed |= telemetry.update_copy_marks(seed, selected_bytes, at_unix);
@@ -378,22 +378,30 @@ fn check_text(unproven: u32) -> String {
 /// not there at all waits for the user (`again.rs`). Whether its record changed.
 fn not_whole_now(
     seed: &mut Seed,
+    handle: &ManagedTorrent,
     telemetry: &mut Telemetry,
     metadata: &HashMap<String, Arc<Metainfo>>,
     stats: &TorrentStats,
 ) -> bool {
-    if seed.finished_unix.is_some()
+    let others = handle.other_files().filter(|_| seed.found_part.is_none());
+    if (seed.finished_unix.is_some() || others.is_some())
         && seed.kind == Kind::Intake
         && let Some(meta) = metadata.get(&seed.info_hash)
-        && let Some(found) = again::not_its_files(seed, meta, &stats.file_progress)
+        && let Some(found) = (match &others {
+            Some(others) => Some(again::beside_others(seed, meta, &stats.file_progress, others)),
+            None => again::not_its_files(seed, meta, &stats.file_progress),
+        })
     {
+        if let Some(others) = &others {
+            telemetry.record_event(EventKind::TorrentError, Some(seed), &again::others_text(meta, others));
+        }
         let text = format!("Files in {}: {}", found.folder.display(), found.summary());
         telemetry.record_event(EventKind::CheckDone, Some(seed), &text);
         seed.found_part = Some(found);
         seed.forced = false;
         seed.set_pause_reason(Some(PauseReason::Manual));
     }
-    let mut changed = seed.finished_unix.take().is_some();
+    let mut changed = seed.finished_unix.take().is_some() || others.is_some();
     (seed.move_due, seed.done_due) = (false, false);
     if seed.pause_reason == Some(PauseReason::Ratio) {
         seed.set_pause_reason(None);

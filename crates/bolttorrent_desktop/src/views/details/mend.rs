@@ -140,11 +140,19 @@ impl DetailsView {
         let found = t.found_part.as_ref()?;
         let tight = self.tight();
         let (h1, h2) = (t.info_hash.clone(), t.info_hash.clone());
-        let words = Lf!(
-            "{found}. The rest is not downloaded until you say so.",
-            "{found}. Недостающее не качается, пока вы не скажете.",
-            found = use_folder::found_words(found),
-        );
+        let words = if found.mismatched > 0 {
+            Lf!(
+                "{found}. The rest is not downloaded until you say so: it would be written over files that do not match.",
+                "{found}. Недостающее не качается, пока вы не скажете: оно запишется поверх файлов, которые не совпадают.",
+                found = use_folder::found_words(found),
+            )
+        } else {
+            Lf!(
+                "{found}. The rest is not downloaded until you say so.",
+                "{found}. Недостающее не качается, пока вы не скажете.",
+                found = use_folder::found_words(found),
+            )
+        };
         let buttons = div()
             .flex()
             .flex_wrap()

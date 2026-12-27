@@ -197,10 +197,15 @@ async fn only_a_file_that_is_written_to_gets_its_length() {
         damaged[PIECE + 7] ^= 0xFF;
         put_file(&b.engine, &seed, "c.bin", &damaged);
         if waits {
-            // b/b.bin comes first, the others are read after it.
+            // Nothing is downloaded before the longer files are read: they may be somebody else's (issue #115).
             b.take_place();
             b.attach(&seed, vec![peer]).await;
-            b.until("what is missing is here", || b.missing(&seed) == Some(0)).await;
+            for _ in 0..20 {
+                b.tick().await;
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+            assert!(b.handle(&seed).live().is_none() && !seed.folder.join("b/b.bin").exists());
+            assert_eq!(read(&seed.folder, "c.bin").len(), damaged.len());
             b.free_place();
         } else {
             b.sh().store.lock().find_mut(&seed.info_hash).unwrap().only_files = Some(vec![1, 2]);
@@ -238,7 +243,7 @@ fn starts_right(now: &[u8], data: &[u8]) -> bool {
 }
 
 /// A whole file whose neighbour is gone: only the piece they share is missing, and what stands after the
-/// file's end stays. So it is with a small file that has no piece of its own, of which nobody can say
+/// file's end stays, with a place in the line of checks at once or later. So it is with a small file that has no piece of its own, of which nobody can say
 /// anything. The download then writes the shared piece and leaves the rest of them alone.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_neighbour_that_is_gone_costs_no_bytes() {
@@ -254,8 +259,9 @@ async fn a_neighbour_that_is_gone_costs_no_bytes() {
             b.take_place();
         }
         b.attach(&seed, Vec::new()).await;
-        b.until("it runs", || b.handle(&seed).live().is_some()).await;
+        b.tick().await;
         b.free_place();
+        b.until("it runs", || b.handle(&seed).live().is_some()).await;
         b.until("all is read", || b.missing(&seed).is_none()).await;
         b.tick().await;
         for i in [0, 2] {
@@ -305,8 +311,8 @@ async fn a_neighbour_that_is_left_out_costs_no_bytes() {
     b.stop().await;
 }
 
-/// Another file altogether under the name: it lacks pieces that are its alone, is downloaded over and gets
-/// its length, whether its neighbours are there or not.
+/// Another file altogether under the name: it lacks pieces that are its alone. When the user lets the download go
+/// on (issue #115), it is downloaded over and gets its length, whether its neighbours are there or not.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn another_file_under_the_name_gets_its_length() {
     let dir = tempfile::tempdir().unwrap();
@@ -317,6 +323,10 @@ async fn another_file_under_the_name_gets_its_length() {
     put_file(&b.engine, &seed, "a.bin", &noise(999, 6 * PIECE));
     put_file(&b.engine, &seed, "small.txt", &made[2].1);
     b.attach(&seed, vec![peer]).await;
+    b.until("it asks", || b.sh().seed(&seed.info_hash).unwrap().found_part.is_some()).await;
+    assert_eq!(read(&seed.folder, "a.bin").len(), 6 * PIECE);
+    // The word is enough: it goes on as it stands in its session.
+    b.engine.download_rest(&seed.info_hash).await.unwrap();
     b.until("it is finished", || b.row(&seed).finished).await;
     b.assert_whole(&seed, &made);
     b.stop().await;

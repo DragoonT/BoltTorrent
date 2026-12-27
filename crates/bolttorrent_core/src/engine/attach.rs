@@ -573,6 +573,8 @@ impl Shared {
             full_check_waits: true,
             // The list says first whether these are its files (`again::not_its_files`).
             stop_if_incomplete: intake && seed.finished_unix.is_some(),
+            // Nor does one that never was complete write over somebody else's (issue #115).
+            ask_about_other_files: intake && !seed.fetch_again,
             ..Default::default()
         };
         // Paused, its files are checked all the same, as before the line: Air's paused ones at

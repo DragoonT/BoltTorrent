@@ -72,6 +72,10 @@ items into the signed update file. -->
   of it is encoded that way.
 - At its first start BoltTorrent downloads into the **Downloads** folder that the system names: on the other drive if you have moved it there
   in Windows, and under its own name on Linux. Where you have used BoltTorrent before, your folder stays as it is. The windows for saving a file open there too.
+- Checking a stopped download no longer changes its files. Until now a check gave each unfinished file the length from the torrent, also when
+  the download had never been started, and an unrelated longer file of the same name lost its end. Files get their length when you start the download.
+- If a longer file with nothing of the torrent in it lies in the place of a download's file, the download does not start over it. BoltTorrent leaves the
+  file as it is, names it in the events and waits: move it away and check again, or choose **Download the rest here** to write over it.
 
 ## 2.9.1 — 2026-12-27
 

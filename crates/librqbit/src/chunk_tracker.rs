@@ -512,6 +512,17 @@ impl ChunkTracker {
         })
     }
 
+    /// BoltTorrent (issue #115): every piece of the file was looked at, and not one is what the torrent says,
+    /// though some lie in this file alone. A longer file of that kind is somebody else's.
+    pub(crate) fn has_nothing_of(&self, index: usize, file_infos: &FileInfos) -> bool {
+        let have = self.have.as_slice();
+        let is_unknown = |p: usize| self.unread.as_ref().is_some_and(|u| u.has(p));
+        let mut pieces = file_infos[index].piece_range_usize();
+        file_infos[index].len > 0
+            && pieces.all(|p| have.get(p).is_some_and(|b| !*b) && !is_unknown(p))
+            && !self.keeps_tail(index, file_infos)
+    }
+
     pub(crate) fn is_finished(&self) -> bool {
         self.get_hns().finished()
     }

@@ -140,7 +140,7 @@ pub use torrent_state::{
     AskedPiece, CheckFiles, CheckPhase, CheckStats, CheckedFile, FileStream, FoundPiece, HandMade,
     ManagedTorrent, ManagedTorrentShared, ManagedTorrentState, PieceToRead, RestOfCheck,
     TorrentFile, TorrentFileSource, TorrentMetadata, TorrentStateLive, TorrentStats,
-    TorrentStatsState, TrackerStatus, UploadCheckFailure,
+    TorrentStatsState, TrackerStatus, UploadCheckFailure, OtherFiles,
 };
 pub use type_aliases::FileInfos;
 pub use torrent_state::live::peer::{

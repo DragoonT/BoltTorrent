@@ -83,6 +83,48 @@ async fn a_sleeping_drive_holds_up_no_numbers() {
     session.stop().await;
 }
 
+/// Issue #115: stopped and never started, its check leaves every file as it is: a longer one, a shorter one and one
+/// that is ours. Started, they get their length, but not while it has to ask about the longer one.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_check_of_a_stopped_torrent_changes_no_file() {
+    let dir = tempfile::tempdir().unwrap();
+    let session = session_with(dir.path(), |_| {}).await;
+    for asks in [false, true] {
+        let files = dir.path().join(format!("asks {asks}"));
+        std::fs::create_dir_all(&files).unwrap();
+        let (a, b) = (files.join("a.bin"), files.join("b.bin"));
+        for path in [&a, &b] {
+            create_new_file_with_random_content(path, 4 * PIECE as usize);
+        }
+        let options = CreateTorrentOptions { piece_length: Some(PIECE as u32), ..Default::default() };
+        let made = crate::create_torrent(&files, options, &crate::spawn_utils::BlockingSpawner::new(1)).await.unwrap();
+        std::fs::write(&a, vec![7; 6 * PIECE as usize]).unwrap();
+        cut(&b, PIECE);
+        let options = AddTorrentOptions {
+            output_folder: Some(files.to_str().unwrap().to_owned()),
+            overwrite: true,
+            paused: true,
+            ask_about_other_files: asks,
+            ..Default::default()
+        };
+        let added = session.add_torrent(AddTorrent::from_bytes(made.as_bytes().unwrap()), Some(options)).await.unwrap();
+        let handle = added.into_handle().unwrap();
+        wait_for("checked", Duration::from_secs(10), || is_paused(&handle)).await;
+        assert_eq!((length(&a), length(&b)), (6 * PIECE, PIECE), "a check is a question");
+        session.unpause(&handle).await.unwrap();
+        if asks {
+            tokio::time::sleep(Duration::from_millis(300)).await;
+            assert!(is_paused(&handle) && handle.is_paused());
+            assert_eq!(handle.other_files().unwrap().files, [0]);
+            assert_eq!((length(&a), length(&b)), (6 * PIECE, PIECE));
+            handle.write_over_other_files();
+            session.unpause(&handle).await.unwrap();
+        }
+        wait_for("both have it", Duration::from_secs(10), || (length(&a), length(&b)) == (4 * PIECE, 4 * PIECE)).await;
+    }
+    session.stop().await;
+}
+
 /// Paused while the drive sleeps, it gets the length after the next resume.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn what_a_pause_cut_short_is_done_later() {

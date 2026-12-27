@@ -324,7 +324,7 @@ impl Shared {
                 continue;
             }
             // Its check may have ended after `collect` looked.
-            if self.store.lock().find(&hash).is_some_and(|s| again::is_untold(s, &stats)) {
+            if self.store.lock().find(&hash).is_some_and(|s| again::is_untold(s, &handle, &stats)) {
                 continue;
             }
             if wants_ending

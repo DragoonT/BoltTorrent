@@ -768,9 +768,14 @@ impl Shared {
             if seed.found_part.is_some() {
                 self.edit_seed(hash, |s| {
                     s.found_part = None;
+                    // Kept, so that a check on the way to its start does not ask again (issue #115).
+                    s.fetch_again = true;
                     Ok(())
                 })
                 .await?;
+                if let Some(handle) = torrent_handle(self.session(seed.kind).as_ref(), hash) {
+                    handle.write_over_other_files();
+                }
                 tracing::info!(
                     "\"{}\": the rest of its files download in {}",
                     seed.shown_name(),

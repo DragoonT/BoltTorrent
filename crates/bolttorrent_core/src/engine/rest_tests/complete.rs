@@ -203,6 +203,93 @@ async fn other_files_under_its_names_are_not_downloaded_over() {
     d.b.stop().await;
 }
 
+/// Issue #115: a download that never was complete, stopped, with somebody else's files under its names. Its check
+/// changes none of them, whatever their length. Started, it stands and names the longer one, also after a restart,
+/// and goes on when the user says so.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_new_download_asks_before_it_cuts_somebody_elses_file() {
+    let dir = tempfile::tempdir().unwrap();
+    let d = Done::new(dir.path(), 150, |s| s.set_pause_reason(Some(PauseReason::Manual))).await;
+    let (longer, shorter) = (noise(997, 5 * PIECE + 9), noise(996, PIECE));
+    put_file(&d.b.engine, &d.seed, "a.bin", &longer);
+    put_file(&d.b.engine, &d.seed, "b/b.bin", &shorter);
+    let folder = d.record().folder;
+    let untouched = || {
+        std::fs::read(folder.join("a.bin")).unwrap() == longer
+            && std::fs::read(folder.join("b/b.bin")).unwrap() == shorter
+            && !folder.join("c.bin").exists()
+    };
+    let hash = d.seed.info_hash.as_str();
+    d.b.attach(&d.seed, vec![d.peer]).await;
+    d.b.sh().paused_checks.lock().insert(hash.to_owned());
+    d.b.until("told", || d.record().found_part.is_some()).await;
+    assert!(untouched(), "a check changes no file");
+    let found = d.record().found_part.unwrap();
+    assert_eq!((found.total, found.found, found.mismatched, found.missing()), (3, 2, 2, 1));
+    let events = d.b.engine.events();
+    let named = |e: &&crate::status::Event| e.text.starts_with("Another file lies in the place of a.bin. ");
+    assert_eq!(events.iter().filter(named).count(), 1, "{events:?}");
+    let error = d.b.engine.pause_one(hash, false).await.unwrap_err();
+    assert!(error.to_string().contains("Download the rest here"), "{error:#}");
+    d.b.tick().await;
+    assert!(untouched());
+
+    // Into its session anew, as after a restart, and the word holds there.
+    let id = TorrentIdOrHash::Hash(d.b.handle(&d.seed).info_hash());
+    d.b.sessions.get(Kind::Intake).unwrap().forget_keep_fastresume(id).await.unwrap();
+    d.b.attach(&d.seed, vec![d.peer]).await;
+    d.b.tick().await;
+    d.b.engine.download_rest(hash).await.unwrap();
+    d.b.meet(&d.seed, d.peer).await;
+    d.b.until("complete", || d.b.row(&d.seed).finished).await;
+    d.b.tick().await;
+    d.b.assert_whole(&d.seed, &d.made);
+    assert!(d.record().found_part.is_none() && !d.record().fetch_again);
+    d.b.stop().await;
+}
+
+/// The same for one that is started as it is added, and for a file that comes after the check of a stopped one.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_start_looks_for_somebody_elses_file() {
+    let dir = tempfile::tempdir().unwrap();
+    let other = noise(995, 5 * PIECE);
+    for (name, later) in [("at once", false), ("later", true)] {
+        let root = dir.path().join(name);
+        let d = Done::new(&root, 160, |s| {
+            if later {
+                s.set_pause_reason(Some(PauseReason::Manual));
+            }
+        })
+        .await;
+        let file = d.record().folder.join("a.bin");
+        let hash = d.seed.info_hash.clone();
+        if later {
+            d.b.attach(&d.seed, vec![d.peer]).await;
+            d.b.sh().paused_checks.lock().insert(hash.clone());
+            d.b.until("checked", || {
+                matches!(d.b.handle(&d.seed).stats().state, TorrentStatsState::Paused)
+            })
+            .await;
+            assert!(!file.exists(), "a check makes no file");
+            put_file(&d.b.engine, &d.seed, "a.bin", &other);
+            d.edit(|s| s.set_pause_reason(None)).await;
+        } else {
+            put_file(&d.b.engine, &d.seed, "a.bin", &other);
+            d.b.attach(&d.seed, vec![d.peer]).await;
+        }
+        d.b.until("told", || d.record().found_part.is_some()).await;
+        d.b.tick().await;
+        assert!(std::fs::read(&file).unwrap() == other, "{name}");
+        assert_eq!(d.b.downloaded(&d.seed).await, 0, "{name}");
+        assert_eq!(d.record().pause_reason, Some(PauseReason::Manual));
+        d.b.engine.download_rest(&hash).await.unwrap();
+        d.b.meet(&d.seed, d.peer).await;
+        d.b.until("complete", || d.b.row(&d.seed).finished).await;
+        d.b.assert_whole(&d.seed, &d.made);
+        d.b.stop().await;
+    }
+}
+
 /// Unticking the files that are gone leaves a complete download complete: what is left of it is
 /// there. Ticking another one while they are gone does not turn it into a new download.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]

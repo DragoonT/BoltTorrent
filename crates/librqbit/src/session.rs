@@ -439,6 +439,11 @@ pub struct AddTorrentOptions {
     /// and the torrent is paused until the caller starts it.
     #[serde(default)]
     pub stop_if_incomplete: bool,
+    /// BoltTorrent (issue #115): a chosen file longer than the torrent says, with nothing of the torrent in
+    /// it, is not cut or written over without a word: the torrent stands until the caller lets it
+    /// (`ManagedTorrent::other_files`, `ManagedTorrent::write_over_other_files`).
+    #[serde(default)]
+    pub ask_about_other_files: bool,
     /// How the names of a .torrent file are read: the rules a torrent was first added with, so
     /// that its files are found under the names they were given. Ignored for a magnet link,
     /// whose files are new.
@@ -2337,6 +2342,8 @@ impl Session {
                 journal: self.journal.clone(),
                 runs: Default::default(),
                 left_unsized: Default::default(),
+                asks_first: std::sync::atomic::AtomicBool::new(opts.ask_about_other_files),
+                other_files: Default::default(),
                 upload_gate: Default::default(),
                 hashed: Default::default(),
             });
