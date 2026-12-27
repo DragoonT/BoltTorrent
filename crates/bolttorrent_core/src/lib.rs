@@ -20,6 +20,7 @@ pub mod known_vpn;
 pub mod memory;
 pub mod miles;
 mod more_peers;
+mod moved;
 #[cfg(target_os = "linux")]
 mod mounts;
 pub mod names;
@@ -65,6 +66,7 @@ pub use direct::{DirectLook, DirectRetry, DirectRow};
 pub use i2p::{I2pSettings, I2pState, I2pView};
 pub use known_vpn::{KnownVpn, VpnQuestion};
 pub use miles::copy_milestones;
+pub use moved::Moved;
 pub use librqbit::{EnvProxy, HttpRoute, ReadCacheStats, ReadMode, read_cache::TTL as READ_CACHE_TTL};
 pub use netx::{BanRule, HttpUser, NetExtras, NetExtrasStatus, NetExtrasView, http_route};
 pub use preflight::{Analysis, analyze};

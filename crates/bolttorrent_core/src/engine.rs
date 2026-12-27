@@ -672,6 +672,11 @@ impl Engine {
         &self.shared.cfg
     }
 
+    /// Set when the data folder was somewhere else the last time.
+    pub fn moved(&self) -> Option<crate::Moved> {
+        self.shared.store.lock().moved.clone()
+    }
+
     pub fn data_dir(&self) -> &Path {
         &self.shared.data_dir
     }

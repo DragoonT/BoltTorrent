@@ -307,6 +307,13 @@ impl Config {
             for part in [&mut cfg.data_dir, &mut cfg.vpn].into_iter().flatten().filter(|p| p.is_relative()) {
                 *part = std::path::absolute(own.join(&*part))?;
             }
+            // The folder was moved with the file in it: the one beside this config.toml is the one that is meant.
+            if let Some(vpn) = &mut cfg.vpn
+                && !vpn.exists()
+                && let Some(beside) = vpn.file_name().map(|n| own.join(n)).filter(|p| p.is_file())
+            {
+                *vpn = beside;
+            }
         }
         Ok(cfg)
     }
@@ -427,6 +434,19 @@ mod tests {
             let why = crate::SystemProbe::new(cfg.interface).probe().unwrap_err();
             assert_eq!(why, crate::adapter::NO_ADAPTER);
         }
+    }
+
+    #[test]
+    fn a_vpn_file_moved_with_the_config_is_found_beside_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let (old, file) = (dir.path().join("old").join("wg0.conf"), dir.path().join("config.toml"));
+        std::fs::write(&file, format!("vpn = '{}'", old.display())).unwrap();
+        assert_eq!(Config::load_or_create(&file).unwrap().vpn, Some(old.clone()), "nowhere: it is told of");
+        std::fs::write(dir.path().join("wg0.conf"), "").unwrap();
+        assert_eq!(Config::load_or_create(&file).unwrap().vpn, Some(dir.path().join("wg0.conf")));
+        std::fs::create_dir_all(old.parent().unwrap()).unwrap();
+        std::fs::write(&old, "").unwrap();
+        assert_eq!(Config::load_or_create(&file).unwrap().vpn, Some(old));
     }
 
     #[test]

@@ -1,0 +1,118 @@
+//! A data folder that lies in another place than when its files were written: moved by hand, on a drive that has
+//! another letter today, carried to another computer (issue #93). What is kept in it as a whole path is found again.
+
+use std::path::{Component, Path, PathBuf};
+
+use crate::store::Seed;
+
+/// Our copies of the .torrent files.
+pub(crate) const TORRENTS: &str = "torrents";
+
+/// Where the data folder was, and where it is.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Moved {
+    from: Vec<PathBuf>,
+    to: PathBuf,
+}
+
+/// What is left of `path` behind `root`. Windows does not tell capital letters apart.
+fn behind<'a>(path: &'a Path, root: &Path) -> Option<&'a Path> {
+    let mut rest = path.components();
+    for part in root.components() {
+        let own: Component = rest.next()?;
+        let same = own == part || cfg!(windows) && own.as_os_str().eq_ignore_ascii_case(part.as_os_str());
+        if !same {
+            return None;
+        }
+    }
+    Some(rest.as_path())
+}
+
+impl Moved {
+    /// Takes the .torrent files that lie in `to` for the ones the records name. The one beside the list wins, also
+    /// where the old one is still there: that belongs to the folder this one was copied from. A name that is not there
+    /// stays as it was. None: nothing was moved.
+    pub(crate) fn torrents(seeds: &mut [Seed], to: &Path) -> Option<Self> {
+        let own = to.join(TORRENTS);
+        let mut from: Vec<PathBuf> = Vec::new();
+        for seed in seeds {
+            let Some(folder) = seed.torrent_file.parent().filter(|f| **f != *own) else { continue };
+            if !folder.file_name().is_some_and(|n| n.eq_ignore_ascii_case(TORRENTS)) {
+                continue;
+            }
+            let Some(here) = seed.torrent_file.file_name().map(|n| own.join(n)).filter(|p| p.is_file()) else {
+                continue;
+            };
+            if let Some(root) = folder.parent()
+                && !from.iter().any(|f| f == root)
+            {
+                from.push(root.to_owned());
+            }
+            seed.torrent_file = here;
+        }
+        (!from.is_empty()).then(|| Self { from, to: to.to_owned() })
+    }
+
+    /// The new place of what lay in the data folder and came along with it. None: it was never in there, it is still
+    /// where it was, or it is not here either.
+    pub fn path(&self, path: &Path) -> Option<PathBuf> {
+        let rest = self.from.iter().find_map(|root| behind(path, root))?;
+        let here = self.to.join(rest);
+        (!path.exists() && here.exists()).then_some(here)
+    }
+
+    pub(crate) fn mend(&self, path: &mut PathBuf) {
+        if let Some(here) = self.path(path) {
+            *path = here;
+        }
+    }
+
+    /// The same for every text of saved settings that is such a path. Says whether there was one.
+    pub fn mend_json(&self, value: &mut serde_json::Value) -> bool {
+        use serde_json::Value;
+        match value {
+            Value::String(text) => {
+                let here = self.path(Path::new(text)).and_then(|p| p.to_str().map(str::to_owned));
+                here.map(|p| *text = p).is_some()
+            }
+            Value::Array(all) => all.iter_mut().fold(false, |any, v| self.mend_json(v) | any),
+            Value::Object(all) => all.values_mut().fold(false, |any, v| self.mend_json(v) | any),
+            _ => false,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn what_lay_in_the_folder_is_found_in_its_new_place() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (old, new) = (tmp.path().join("old"), tmp.path().join("new"));
+        std::fs::create_dir_all(new.join(TORRENTS)).unwrap();
+        std::fs::create_dir_all(new.join("downloads").join("Show")).unwrap();
+        std::fs::write(new.join(TORRENTS).join("a.torrent"), "a").unwrap();
+        let seed = |file: PathBuf| Seed { torrent_file: file, ..Seed::default() };
+        let (lost, others) = (old.join(TORRENTS).join("b.torrent"), tmp.path().join("mine").join("a.torrent"));
+        let mut seeds =
+            [seed(old.join(TORRENTS).join("a.torrent")), seed(lost.clone()), seed(others.clone())];
+        let moved = Moved::torrents(&mut seeds, &new).unwrap();
+        assert_eq!(seeds[0].torrent_file, new.join(TORRENTS).join("a.torrent"));
+        assert_eq!(seeds[1].torrent_file, lost, "not here either: the message names what is missing");
+        assert_eq!(seeds[2].torrent_file, others, "not one of our copies");
+        assert_eq!(Moved::torrents(&mut seeds[..1], &new), None, "once is enough");
+
+        let show = old.join("downloads").join("Show");
+        assert_eq!(moved.path(&show), Some(new.join("downloads").join("Show")));
+        assert_eq!(moved.path(&old.join("elsewhere")), None, "it did not come along");
+        assert_eq!(moved.path(&tmp.path().join("older").join("downloads")), None);
+        let mut json = serde_json::json!({"dirs": [show.to_str(), "D:\\Films"], "port": 1});
+        assert!(moved.mend_json(&mut json));
+        assert_eq!(json["dirs"][0].as_str(), new.join("downloads").join("Show").to_str());
+        assert_eq!(json["dirs"][1], "D:\\Films");
+        assert!(!moved.mend_json(&mut json));
+        std::fs::create_dir_all(&show).unwrap();
+        assert_eq!(moved.path(&show), None, "still where it was");
+    }
+}

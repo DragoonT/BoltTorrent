@@ -16,6 +16,8 @@ pub use librqbit::EncryptionMode;
 use librqbit::KeptEnds;
 use serde::{Deserialize, Serialize};
 
+use crate::moved::Moved;
+
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Kind {
@@ -932,6 +934,9 @@ pub struct Store {
     writer: Option<writer::Writer>,
     #[serde(skip)]
     path: PathBuf,
+    /// The data folder was somewhere else when this list was written.
+    #[serde(skip)]
+    pub moved: Option<Moved>,
     pub seeds: Vec<Seed>,
     #[serde(default)]
     pub settings: EngineSettings,
@@ -1014,6 +1019,7 @@ impl Store {
             Err(e) => return Err(e).with_context(|| format!("cannot read {}", path.display())),
         };
         store.path = path;
+        store.follow_the_folder();
         for seed in &mut store.seeds {
             let reason = match seed.pause_reason {
                 // Saved for older builds as a manual pause with the session's mark.
@@ -1028,6 +1034,34 @@ impl Store {
         // It was read into a list that doubles when it is full, and a record is some hundred bytes.
         store.seeds.shrink_to_fit();
         Ok(store)
+    }
+
+    /// The records name our copies of the .torrent files by their whole path.
+    fn follow_the_folder(&mut self) {
+        let Some(folder) = self.path.parent() else { return };
+        let Some(moved) = Moved::torrents(&mut self.seeds, folder) else { return };
+        tracing::info!("The data folder was moved to {}: the list follows it", folder.display());
+        // What was downloaded into the data folder came along with it (the server does that without a "Downloads").
+        for seed in &mut self.seeds {
+            moved.mend(&mut seed.folder);
+            let others = [
+                seed.final_folder.as_mut(),
+                seed.split.as_mut().map(|s| &mut s.folder),
+                seed.parts.as_mut().map(|p| &mut p.folder),
+            ];
+            for folder in others.into_iter().flatten() {
+                moved.mend(folder);
+            }
+        }
+        if let Ok(mut settings) = serde_json::to_value(&self.settings)
+            && moved.mend_json(&mut settings)
+        {
+            match serde_json::from_value(settings) {
+                Ok(settings) => self.settings = settings,
+                Err(e) => tracing::warn!("The settings still name folders of the old place: {e}"),
+            }
+        }
+        self.moved = Some(moved);
     }
 
     /// `room`: about how long it will be. A text of megabytes that grows from nothing is copied again and again,
@@ -1193,6 +1227,31 @@ pub fn write_atomic(path: &std::path::Path, bytes: &[u8]) -> anyhow::Result<()> 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// An installed copy's list: nothing in it changes, and nothing is written that 2.9.0 does not know.
+    #[test]
+    fn a_list_in_its_own_place_is_read_as_it_was() {
+        let dir = tempfile::tempdir().unwrap();
+        let torrents = dir.path().join("torrents");
+        std::fs::create_dir_all(&torrents).unwrap();
+        std::fs::write(torrents.join("ab.torrent"), "x").unwrap();
+        let path = dir.path().join("seeds.json");
+        let mut store = Store::load(path.clone()).unwrap();
+        for (hash, file) in [("ab", torrents.join("ab.torrent")), ("cd", torrents.join("gone.torrent"))] {
+            store.seeds.push(Seed {
+                info_hash: hash.into(),
+                torrent_file: file,
+                folder: dir.path().join("not there"),
+                ..Seed::default()
+            });
+        }
+        store.save().unwrap();
+        let before = std::fs::read(&path).unwrap();
+        let store = Store::load(path.clone()).unwrap();
+        assert_eq!(store.moved, None);
+        store.save().unwrap();
+        assert_eq!(std::fs::read(&path).unwrap(), before);
+    }
 
     #[test]
     #[ignore = "manual large-library disk benchmark"]

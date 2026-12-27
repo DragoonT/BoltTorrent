@@ -269,6 +269,27 @@ pub fn saved_lang(data_dir: &Path) -> Option<String> {
     Some(json.get("lang")?.as_str()?.to_owned())
 }
 
+/// The data folder was moved: what these files name in it (a folder for downloads, a watched one, the log's, the
+/// Web UI's certificate) is found in its new place. Before anything reads them.
+fn follow_the_folder(data_dir: &Path, moved: &bolttorrent_core::Moved) {
+    let _guard = WINDOW_JSON_LOCK.lock();
+    for name in ["window.json", "webui.json", "rss.json"] {
+        let file = data_dir.join(name);
+        // One that is not there or is damaged is for its own reader.
+        let Some(mut json) = std::fs::read(&file)
+            .ok()
+            .and_then(|b| serde_json::from_slice::<serde_json::Value>(&b).ok())
+        else {
+            continue;
+        };
+        if moved.mend_json(&mut json)
+            && let Err(e) = bolttorrent_core::store::save_json(&file, &json)
+        {
+            tracing::warn!("{name} still names folders of the old place: {e:#}");
+        }
+    }
+}
+
 pub struct AppState {
     pub engine: Arc<Engine>,
     pub rt: tokio::runtime::Handle,
@@ -346,6 +367,9 @@ impl AppState {
         let data_dir = engine.data_dir().to_path_buf();
         let safe = Safe::of(&data_dir);
         let settings_file = data_dir.join("window.json");
+        if let Some(moved) = engine.moved() {
+            follow_the_folder(&data_dir, &moved);
+        }
         let (saved, damaged): (Saved, _) = {
             let _guard = WINDOW_JSON_LOCK.lock();
             crate::files::load_by_parts(&settings_file)
@@ -806,6 +830,38 @@ mod tests {
             torrents: rows,
             ..Snapshot::empty("")
         }
+    }
+
+    #[test]
+    fn folders_inside_a_moved_data_folder_are_found_again() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (old, new) = (tmp.path().join("old"), tmp.path().join("new"));
+        for dir in ["torrents", "downloads"] {
+            std::fs::create_dir_all(new.join(dir)).unwrap();
+        }
+        for file in ["torrents/ab.torrent", "cert.pem"] {
+            std::fs::write(new.join(file), "x").unwrap();
+        }
+        let json = |v: serde_json::Value| v.to_string();
+        let seed = serde_json::json!({"info_hash": "ab", "name": "x", "total_bytes": 1, "folder": "D:\\Films",
+            "torrent_file": old.join("torrents").join("ab.torrent"), "added_unix": 1, "uploaded_total": 0, "paused": true});
+        std::fs::write(new.join("seeds.json"), json(serde_json::json!({"seeds": [seed]}))).unwrap();
+        std::fs::write(
+            new.join("window.json"),
+            json(serde_json::json!({"download_dir": old.join("downloads"), "lang": "ru", "watch_dirs": ["D:\\Watch"]})),
+        )
+        .unwrap();
+        std::fs::write(new.join("webui.json"), json(serde_json::json!({"cert_path": old.join("cert.pem")}))).unwrap();
+        let moved = bolttorrent_core::store::Store::load(new.join("seeds.json")).unwrap().moved.unwrap();
+        follow_the_folder(&new, &moved);
+        let read = |name: &str| -> serde_json::Value {
+            serde_json::from_slice(&std::fs::read(new.join(name)).unwrap()).unwrap()
+        };
+        let window = read("window.json");
+        assert_eq!(window["download_dir"].as_str(), new.join("downloads").to_str());
+        assert_eq!((&window["lang"], &window["watch_dirs"][0]), (&"ru".into(), &"D:\\Watch".into()));
+        assert_eq!(read("webui.json")["cert_path"].as_str(), new.join("cert.pem").to_str());
+        assert!(!new.join("rss.json").exists());
     }
 
     #[test]

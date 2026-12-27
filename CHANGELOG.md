@@ -47,6 +47,8 @@ items into the signed update file. -->
   the list as "No files chosen", takes no room on the disk, and starts only after you have ticked something on its **Files** tab.
 - When the check of a finished download finds other files under its names, nothing is done to them before you decide. In the second before the
   download stopped, such a file could be renamed, cut to another length or written over.
+- BoltTorrent's data folder can be moved, to another folder, drive or computer: the torrents in the list are found there. Until now each of them
+  said "File not found", because the list remembered where the folder had been. If you moved it earlier, your torrents come back with this version.
 
 ## 2.9.0 — 2026-12-26
 
