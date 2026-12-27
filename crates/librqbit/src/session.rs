@@ -2305,6 +2305,7 @@ impl Session {
                 http_seeds: parking_lot::RwLock::new(http_seeds),
                 journal: self.journal.clone(),
                 runs: Default::default(),
+                left_unsized: Default::default(),
                 upload_gate: Default::default(),
                 hashed: Default::default(),
             });

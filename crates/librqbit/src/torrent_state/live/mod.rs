@@ -1216,6 +1216,30 @@ impl TorrentStateLive {
         Err(res)
     }
 
+    /// BoltTorrent (issue #100): the files the check left without their length get it, each once. In a task
+    /// of its own: a drive may have to wake up for it, and whoever goes live holds the lock of the torrent,
+    /// which everybody waits for who asks for its numbers. What a pause cuts short is left for the next run.
+    pub(crate) fn size_left(&self) {
+        if self.shared.left_unsized.lock().is_empty() {
+            return;
+        }
+        self.start("size_left", async |state| {
+            let next = || state.shared.left_unsized.lock().first().copied();
+            while let Some(file) = next() {
+                let size = || {
+                    let one = std::iter::once(file);
+                    size_chosen_files(&state.shared, &state.metadata, &*state.files, one, None, |_| false);
+                };
+                state.shared.spawner.block_in_place_with_semaphore(size).await;
+                if state.cancellation_token.is_cancelled() {
+                    break;
+                }
+                state.shared.left_unsized.lock().retain(|i| *i != file);
+            }
+            Ok(())
+        });
+    }
+
     /// By file: `ChunkTracker::may_be_whole`.
     fn files_maybe_whole(&self) -> anyhow::Result<Vec<bool>> {
         let g = self.lock_read("files_maybe_whole");

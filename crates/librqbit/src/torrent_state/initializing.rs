@@ -943,14 +943,23 @@ impl TorrentStateInitializing {
         // Ensure file lengths are correct. While pieces wait for their check only the files with
         // something known to be missing get their length: the others stay as they are until then.
         // Those of one that was complete and lacks something may not be its own (`stop_if_incomplete`).
+        // They get it when it goes on; one with pieces still to be read, when those are.
         let may_size = !self.shared.options.stop_if_incomplete || hns.progress() >= hns.total();
+        let is_chosen = |idx: &usize| only_files.as_ref().is_none_or(|v| v.contains(idx));
+        *self.shared.left_unsized.lock() = if may_size || waits {
+            Vec::new()
+        } else {
+            let infos = self.metadata.file_infos.iter().enumerate();
+            let lacking = infos.filter(|(_, f)| !chunk_tracker.may_be_whole(f)).map(|(i, _)| i);
+            lacking.filter(is_chosen).collect()
+        };
         self.shared
             .spawner
             .block_in_place_with_semaphore(|| {
                 let whole = |i: usize| chunk_tracker.may_be_whole(&self.metadata.file_infos[i]);
                 let chosen = (0..self.metadata.file_infos.len())
                     .filter(|_| may_size)
-                    .filter(|idx| only_files.as_ref().is_none_or(|v| v.contains(idx)))
+                    .filter(is_chosen)
                     .filter(|idx| !waits || !whole(*idx));
                 size_chosen_files(&self.shared, &self.metadata, &*self.files, chosen, Some(&on_disk), whole);
             })

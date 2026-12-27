@@ -211,6 +211,9 @@ pub struct ManagedTorrentShared {
     /// BoltTorrent (issue #42): how many times the torrent went live. A piece read while it was
     /// paused counts for nothing if it ran since.
     pub(crate) runs: AtomicU64,
+    /// BoltTorrent (issue #100): the files the last check left without their length
+    /// (`stop_if_incomplete`). They get it once, when the torrent goes on (`TorrentStateLive::size_left`).
+    pub(crate) left_unsized: parking_lot::Mutex<Vec<usize>>,
 }
 
 impl ManagedTorrentShared {
@@ -748,15 +751,15 @@ impl ManagedTorrent {
                             return Ok(());
                         }
                     }
-                    if t.shared.options.stop_if_incomplete {
-                        // What its check left undone.
-                        p.size_files(g.only_files.as_deref());
-                    }
+                    // One chosen again gets its length then.
+                    let chosen = |i: &usize| g.only_files.as_ref().is_none_or(|c| c.contains(i));
+                    t.shared.left_unsized.lock().retain(chosen);
                     let paused = g.state.take().assert_paused();
                     let live = TorrentStateLive::new(paused, Arc::downgrade(t), token)?;
                     g.state = ManagedTorrentState::Live(live.clone());
                     t.state_change_notify.notify_waiters();
                     t.shared.journal(None, crate::JournalEvent::Started);
+                    live.size_left();
 
                     if let Some(peer_rx) = peer_rx {
                         spawn_peer_adder(&live, peer_rx);

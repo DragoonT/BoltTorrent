@@ -37,10 +37,12 @@ const HASHES: u32 = 6;
 
 /// Files on a disk that answers nothing for as long as the test wants.
 #[derive(Default)]
-struct Stuck {
+pub(super) struct Stuck {
     /// Reads of these bytes of the file wait.
     reads: parking_lot::Mutex<Range<u64>>,
     writes: AtomicBool,
+    /// A new length for a file waits.
+    pub(super) sizes: AtomicBool,
     /// Reads and writes that wait now, and the most writes at once.
     waiting: AtomicU32,
     most_writes: AtomicU32,
@@ -51,11 +53,12 @@ impl Stuck {
         *self.reads.lock() = (pieces.start * PIECE) as u64..(pieces.end * PIECE) as u64;
     }
 
-    fn waiting(&self) -> u32 {
+    pub(super) fn waiting(&self) -> u32 {
         self.waiting.load(Ordering::SeqCst)
     }
 
-    fn let_go(&self) {
+    pub(super) fn let_go(&self) {
+        self.sizes.store(false, Ordering::SeqCst);
         self.hold_reads(0..0);
         self.writes.store(false, Ordering::SeqCst);
     }
@@ -74,7 +77,7 @@ impl Stuck {
 }
 
 #[derive(Clone)]
-struct StuckFactory(Arc<Stuck>);
+pub(super) struct StuckFactory(pub(super) Arc<Stuck>);
 
 impl StorageFactory for StuckFactory {
     type Storage = StuckFiles;
@@ -91,7 +94,7 @@ impl StorageFactory for StuckFactory {
     }
 }
 
-struct StuckFiles {
+pub(super) struct StuckFiles {
     stuck: Arc<Stuck>,
     inner: Box<dyn TorrentStorage>,
 }
@@ -122,6 +125,10 @@ impl TorrentStorage for StuckFiles {
         self.inner.remove_directory_if_empty(path)
     }
     fn ensure_file_length(&self, file_id: usize, length: u64) -> anyhow::Result<()> {
+        let held = || self.stuck.sizes.load(Ordering::SeqCst);
+        if held() {
+            self.stuck.wait(held);
+        }
         self.inner.ensure_file_length(file_id, length)
     }
     fn take(&self) -> anyhow::Result<Box<dyn TorrentStorage>> {

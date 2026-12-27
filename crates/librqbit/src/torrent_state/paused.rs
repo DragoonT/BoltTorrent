@@ -83,22 +83,6 @@ impl TorrentStatePaused {
         hns.progress() >= hns.total()
     }
 
-    /// The chosen files of one that lacks something get their length. One with pieces still to be read
-    /// gets it when they are (`live/rest_check.rs`).
-    pub(crate) fn size_files(&self, chosen: Option<&[usize]>) {
-        if self.is_whole() || self.chunk_tracker.unread().is_some() {
-            return;
-        }
-        let files = (0..self.metadata.file_infos.len()).filter(|i| chosen.is_none_or(|c| c.contains(i)));
-        self.shared.spawner.block_in_place(|| self.give_length(files));
-    }
-
-    fn give_length(&self, files: impl Iterator<Item = usize>) {
-        let infos = &self.metadata.file_infos;
-        let whole = |i: usize| self.chunk_tracker.may_be_whole(&infos[i]);
-        size_chosen_files(&self.shared, &self.metadata, &*self.files, files, None, whole);
-    }
-
     /// `added` are the files that were not chosen before: they get their length now, as the
     /// ones chosen from the start did after the check.
     pub(crate) fn update_only_files(
@@ -109,7 +93,9 @@ impl TorrentStatePaused {
         self.chunk_tracker
             .update_only_files(&self.metadata.file_infos, only_files)?;
         if !added.is_empty() {
-            self.give_length(added.iter().copied());
+            let whole = |i: usize| self.chunk_tracker.may_be_whole(&self.metadata.file_infos[i]);
+            let files = added.iter().copied();
+            size_chosen_files(&self.shared, &self.metadata, &*self.files, files, None, whole);
             // Closes what that opened: nothing is written while the torrent is paused.
             self.files = self.files.take()?;
         }
