@@ -121,6 +121,8 @@ items into the signed update file. -->
   not let it listen on any port for another reason, the message tells that reason.
 - A SOCKS5 proxy that is given by its name is looked up in DNS once in five minutes, not again for every peer. When it does not answer, its
   other addresses are tried and the name is looked up anew; a DNS server that is silent for a moment no longer stops new connections.
+- In anonymous mode HTTP trackers get an ordinary `User-Agent`, `curl/7.81.0`, the one libtorrent sends in that mode. Until now they got none, and
+  some trackers refuse such a request. Peers, web seeds and other sites are still told no name.
 
 ## 2.9.1 — 2026-12-27
 

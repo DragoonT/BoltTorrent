@@ -57,6 +57,8 @@ pub(crate) struct BoundTrackerNet {
     device: BindDevice,
     names: Names,
     user_agent: String,
+    /// What announces and scrapes say instead.
+    tracker_user_agent: String,
     proxy: Option<SocksProxyConfig>,
     /// Announces (`TrackerNet::http_get`) accept an HTTPS certificate that does not check out.
     /// Other requests (a .torrent link, UPnP) always check it.
@@ -72,13 +74,14 @@ impl BoundTrackerNet {
         user_agent: String,
         proxy: Option<SocksProxyConfig>,
     ) -> Arc<Self> {
-        Self::new_with_tracker_tls(device, names, user_agent, proxy, false)
+        Self::new_with_tracker_tls(device, names, user_agent.clone(), user_agent, proxy, false)
     }
 
     pub fn new_with_tracker_tls(
         device: BindDevice,
         names: Names,
         user_agent: String,
+        tracker_user_agent: String,
         proxy: Option<SocksProxyConfig>,
         insecure_tracker_tls: bool,
     ) -> Arc<Self> {
@@ -86,6 +89,7 @@ impl BoundTrackerNet {
             device,
             names,
             user_agent,
+            tracker_user_agent,
             proxy,
             insecure_tracker_tls,
             kept: Default::default(),
@@ -150,7 +154,7 @@ impl BoundTrackerNet {
                 Some(conn) => conn,
                 None => self.connect(url, self.insecure_tracker_tls).await?,
             };
-            let request = self.request(url, http::Method::GET, Bytes::new())?;
+            let request = self.request(url, http::Method::GET, Bytes::new(), &self.tracker_user_agent)?;
             let answer = async { Answer::read(conn.ask(request).await?, MAX_BODY).await };
             match answer.await {
                 Ok(answer) => {
@@ -196,7 +200,7 @@ impl BoundTrackerNet {
         body: Bytes,
     ) -> anyhow::Result<(http::Response<Incoming>, ConnTask)> {
         let mut conn = self.connect(url, false).await?;
-        let mut request = self.request(url, method, body)?;
+        let mut request = self.request(url, method, body, &self.user_agent)?;
         let close = http::HeaderValue::from_static("close");
         request.headers_mut().insert(http::header::CONNECTION, close);
         request.headers_mut().extend(headers);
@@ -204,7 +208,13 @@ impl BoundTrackerNet {
         Ok((resp, conn.task))
     }
 
-    fn request(&self, url: &Url, method: http::Method, body: Bytes) -> anyhow::Result<Request> {
+    fn request(
+        &self,
+        url: &Url,
+        method: http::Method,
+        body: Bytes,
+        user_agent: &str,
+    ) -> anyhow::Result<Request> {
         let host = url.host_str().context("tracker URL has no host")?;
         let host_header = match url.port() {
             Some(p) => format!("{host}:{p}"),
@@ -215,8 +225,8 @@ impl BoundTrackerNet {
             .uri(&url[url::Position::BeforePath..url::Position::AfterQuery])
             .header(http::header::HOST, host_header);
         // An empty name (anonymous mode) sends no User-Agent at all.
-        if !self.user_agent.is_empty() {
-            req = req.header(http::header::USER_AGENT, self.user_agent.as_str());
+        if !user_agent.is_empty() {
+            req = req.header(http::header::USER_AGENT, user_agent);
         }
         Ok(req.header(http::header::ACCEPT, "*/*").body(Full::new(body))?)
     }
@@ -841,6 +851,32 @@ mod tests {
         assert!(net.kept.0.lock().all.is_empty());
     }
 
+    /// Issue #131: trackers can be told another name than everybody else, who can be told none.
+    #[tokio::test]
+    async fn trackers_have_a_user_agent_of_their_own() {
+        let server = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url: Url = format!("http://{}/a", server.local_addr().unwrap()).parse().unwrap();
+        let heads = tokio::spawn(async move {
+            let mut heads = Vec::new();
+            for _ in 0..2 {
+                let (mut s, _) = server.accept().await.unwrap();
+                let mut head = [0u8; 2048];
+                let n = s.read(&mut head).await.unwrap();
+                heads.push(String::from_utf8_lossy(&head[..n]).to_ascii_lowercase());
+                let ok = b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nde";
+                s.write_all(ok).await.unwrap();
+            }
+            heads
+        });
+        let (none, name) = (String::new(), "Somebody/1".to_owned());
+        let net = BoundTrackerNet::new_with_tracker_tls(loopback(), Names::Servers(vec![]), none, name, None, false);
+        TrackerNet::http_get(&*net, url.clone()).await.unwrap();
+        net.get_limited(url, 1024, 0).await.unwrap();
+        let heads = heads.await.unwrap();
+        assert!(heads[0].contains("user-agent: somebody/1\r\n"), "{heads:?}");
+        assert!(!heads[1].contains("user-agent"), "{heads:?}");
+    }
+
     /// A certificate names addresses where more about it can be had: its issuer's certificate,
     /// its revocation. Windows fetched the first by itself over the regular network, so a tracker
     /// could see the address Air hides. macOS does the same. Nobody may be asked.
@@ -923,6 +959,7 @@ mod tests {
             let net = BoundTrackerNet::new_with_tracker_tls(
                 device.clone(),
                 Names::Servers(vec![]),
+                "test".to_owned(),
                 "test".to_owned(),
                 None,
                 insecure,

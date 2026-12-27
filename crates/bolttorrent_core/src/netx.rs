@@ -30,8 +30,8 @@ pub struct NetExtras {
     /// "Automatically append trackers from URL to new downloads".
     pub add_trackers_url_enabled: bool,
     pub add_trackers_url: String,
-    /// libtorrent's anonymous mode for Intake: no client name or version to trackers and
-    /// peers, a peer id without a client prefix, no LSD, no announce IP.
+    /// libtorrent's anonymous mode for Intake: no client name or version to peers and another
+    /// one's to trackers, a peer id without a client prefix, no LSD, no announce IP.
     pub anonymous: bool,
     /// "Enable embedded tracker".
     pub tracker_enabled: bool,

@@ -223,11 +223,13 @@ impl Shared {
     pub(super) fn intake_extras(&self, opts: &mut SessionOptions, settings: &EngineSettings) {
         let net = &settings.net;
         if net.anonymous {
-            // libtorrent's anonymous mode: no client name to trackers (no User-Agent) and to
-            // peers (no "v" in the extension handshake), no client prefix in the peer id, no
-            // local peer discovery, no announce IP.
+            // libtorrent's anonymous mode: no client name to peers (no "v" in the extension
+            // handshake), web seeds and other sites, no client prefix in the peer id, no local peer
+            // discovery, no announce IP. HTTP trackers are told a common name, libtorrent's own in
+            // that mode (issue #131): some refuse a request without one, and it stands out.
             opts.peer_id = Some(anonymous_peer_id());
             opts.client_name_and_version = Some(String::new());
+            opts.tracker_user_agent = Some(crate::identity::NOBODY.to_owned());
             opts.disable_local_service_discovery = true;
         }
         opts.tracker_options = TrackerOptions {

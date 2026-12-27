@@ -737,6 +737,9 @@ pub struct SessionOptions {
     /// Override the client name and version used in User-Agent headers and
     /// peer extended handshakes. Defaults to "rqbit X.Y.Z".
     pub client_name_and_version: Option<String>,
+    /// BoltTorrent (issue #131): the User-Agent of announces and scrapes over HTTP, when it is not the
+    /// name above. Nobody else is told it.
+    pub tracker_user_agent: Option<String>,
 
     /// Protocol encryption (MSE) for incoming and outgoing peer connections.
     pub encryption: crate::mse::EncryptionMode,
@@ -804,6 +807,7 @@ impl Default for SessionOptions {
             dns_servers: Vec::new(),
             system_dns: false,
             client_name_and_version: None,
+            tracker_user_agent: None,
             encryption: Default::default(),
             tracker_options: Default::default(),
             max_concurrent_http_announces: None,
@@ -1063,6 +1067,8 @@ impl Session {
             let client_name_and_version = opts
                 .client_name_and_version
                 .unwrap_or_else(|| crate::client_name_and_version().to_owned());
+            let tracker_user_agent =
+                opts.tracker_user_agent.take().unwrap_or_else(|| client_name_and_version.clone());
 
             // BoltTorrent: the client's way is always given (`http_proxy`); reqwest never reads
             // the environment's proxies by itself. A session bound to a device keeps to it.
@@ -1071,7 +1077,7 @@ impl Session {
                 (None, Some(env)) if opts.bind_device_name.is_none() => crate::HttpRoute::Env(env),
                 _ => crate::HttpRoute::Direct,
             };
-            let make_client = |insecure_tls: bool| -> anyhow::Result<reqwest::Client> {
+            let make_client = |insecure_tls: bool, user_agent: &str| -> anyhow::Result<reqwest::Client> {
                 let builder = route.apply(http_client_builder())?;
                 let builder = if proxy_url.is_some() {
                     builder
@@ -1097,19 +1103,20 @@ impl Session {
                 };
 
                 // An empty name (anonymous mode) sends no User-Agent at all.
-                let builder = if client_name_and_version.is_empty() {
+                let builder = if user_agent.is_empty() {
                     builder
                 } else {
-                    builder.user_agent(&client_name_and_version)
+                    builder.user_agent(user_agent)
                 };
                 builder
                     .danger_accept_invalid_certs(insecure_tls)
                     .build()
                     .context("error building HTTP(S) client")
             };
-            let reqwest_client = make_client(false)?;
-            let tracker_client = if opts.accept_invalid_tracker_certs {
-                make_client(true)?
+            let reqwest_client = make_client(false, &client_name_and_version)?;
+            let insecure = opts.accept_invalid_tracker_certs;
+            let tracker_client = if insecure || tracker_user_agent != client_name_and_version {
+                make_client(insecure, &tracker_user_agent)?
             } else {
                 reqwest_client.clone()
             };
@@ -1128,6 +1135,7 @@ impl Session {
                     bd.clone(),
                     names,
                     client_name_and_version.clone(),
+                    tracker_user_agent.clone(),
                     proxy_config.clone(),
                     opts.accept_invalid_tracker_certs,
                 )

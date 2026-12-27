@@ -332,7 +332,7 @@ async fn everybody_hears_the_same_name() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn anonymous_mode_sends_no_client_name_or_prefix() {
+async fn anonymous_mode_tells_nobody_which_client_it_is() {
     init_logs();
     let tmp = tempfile::tempdir().unwrap();
     let peer = TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -344,10 +344,17 @@ async fn anonymous_mode_sends_no_client_name_or_prefix() {
     })
     .await;
 
-    let src = tmp.path().join("src");
-    let (torrent, hash, _) = torrent_with_tracker(&src, url, false).await;
+    let name = tmp.path().join("anon.bin");
+    std::fs::write(&name, noise(79, 600_000)).unwrap();
+    let options = CreateTorrentOptions {
+        web_seeds: vec![url.replace("/announce", "/anon.bin")],
+        trackers: vec![url],
+        piece_length: Some(64 * 1024),
+        ..Default::default()
+    };
+    let torrent = create_torrent(&name, options, &BlockingSpawner::new(2)).await.unwrap();
     let file = tmp.path().join("anon.torrent");
-    std::fs::write(&file, &torrent).unwrap();
+    std::fs::write(&file, torrent.as_bytes().unwrap()).unwrap();
     let downloads = tmp.path().join("downloads");
     std::fs::create_dir_all(&downloads).unwrap();
     engine
@@ -367,14 +374,20 @@ async fn anonymous_mode_sends_no_client_name_or_prefix() {
         "the client version is not sent: {ext}"
     );
 
-    // The tracker got no User-Agent and the same prefix-less peer id.
+    // The tracker is told a common name (issue #131) and the same prefix-less peer id, the web seed nothing.
+    wait_until("the tracker, its numbers and the web seed are asked", 20, || {
+        let heads = heads.lock();
+        ["announce?", "scrape?", "anon.bin"].iter().all(|to| heads.iter().any(|h| h.starts_with(&format!("GET /{to}"))))
+    })
+    .await;
     let heads = heads.lock().clone();
-    assert!(!heads.is_empty());
     for head in &heads {
-        assert!(
-            !head.to_ascii_lowercase().contains("user-agent"),
-            "no User-Agent: {head}"
-        );
+        let low = head.to_ascii_lowercase();
+        if head.starts_with("GET /anon.bin") {
+            assert!(!low.contains("user-agent"), "no User-Agent: {head}");
+            continue;
+        }
+        assert!(low.contains("user-agent: curl/7.81.0\r\n"), "{head}");
         // Its answer has no numbers, so it is asked for them alone (issue #56): without a peer id.
         if head.starts_with("GET /scrape?") {
             assert!(!head.contains("peer_id"), "{head}");
@@ -386,7 +399,6 @@ async fn anonymous_mode_sends_no_client_name_or_prefix() {
         );
         assert!(!head.contains("&ip="), "{head}");
     }
-    let _ = hash;
     engine.shutdown().await;
 }
 
