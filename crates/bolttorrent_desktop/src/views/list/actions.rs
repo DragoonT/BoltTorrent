@@ -1058,7 +1058,12 @@ pub(crate) fn run<V: 'static>(
             false,
             cx,
         ),
-        RowAct::AddPeers => model.update(cx, |m, cx| m.ask_add_peers(Some(h), cx)),
+        RowAct::AddPeers => model.update(cx, |m, cx| match super::menu::no_peers_by_hand(&t) {
+            Some(why) => {
+                m.say(why.to_owned(), ToastTone::Info, cx);
+            }
+            None => m.ask_add_peers(Some(h), cx),
+        }),
         RowAct::ReplaceTrackers => {
             let list = hashes(&|x| !x.trackers.is_empty());
             model.update(cx, |m, cx| m.ask_replace_trackers(Some(list), cx));

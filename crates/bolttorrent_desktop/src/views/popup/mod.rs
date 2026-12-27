@@ -79,6 +79,8 @@ struct Face {
     keys: Option<&'static str>,
     danger: bool,
     off: bool,
+    /// Why it is off: its tooltip.
+    why: Option<&'static str>,
     /// It is the one chosen, or it is on.
     on: bool,
 }
@@ -134,11 +136,17 @@ pub fn list(id: impl Into<SharedString>, icon: impl Into<Icon>, label: impl Into
 
 impl Face {
     fn new(id: SharedString, glyph: Icon, label: SharedString) -> Self {
-        Face { id, glyph: Some(glyph), label, keys: None, danger: false, off: false, on: false }
+        Face { id, glyph: Some(glyph), label, keys: None, danger: false, off: false, why: None, on: false }
     }
 }
 
 impl Act {
+    /// The words under a line that is off.
+    pub fn why(mut self, why: Option<&'static str>) -> Self {
+        self.face.why = why;
+        self
+    }
+
     pub fn keys(mut self, k: &'static str) -> Self {
         self.face.keys = Some(k);
         self
@@ -747,6 +755,7 @@ impl Host {
                 .when(lit == Some(i), |d| d.bg(hover));
             let line = if f.off {
                 line.opacity(0.4)
+                    .when_some(f.why.filter(|_| live), |d, why| d.tooltip(crate::views::tip::tip(why)))
             } else {
                 line.child(place).when(live, |d| {
                     d.active(move |s| s.bg(press))

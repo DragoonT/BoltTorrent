@@ -15,11 +15,24 @@ pub fn menu_line(p: &Palette) -> Pixels {
 /// A line of a gpui-kit menu, [`menu_line`] high. Give it a `menu_icon`, a blank one too, where
 /// another line of the menu has one.
 pub fn menu_item(label: impl Into<SharedString>) -> gpui_kit::component::menu::PopupMenuItem {
-    use gpui_kit::{ParentElement as _, Styled as _, div};
+    menu_item_why(label, None)
+}
+
+/// [`menu_item`] with the words of its tooltip: why the line is grey.
+pub fn menu_item_why(
+    label: impl Into<SharedString>,
+    why: Option<&'static str>,
+) -> gpui_kit::component::menu::PopupMenuItem {
+    use gpui_kit::{
+        InteractiveElement as _, ParentElement as _, StatefulInteractiveElement as _, Styled as _, div,
+        prelude::FluentBuilder as _,
+    };
     let label = label.into();
     let name = label.clone();
     gpui_kit::component::menu::PopupMenuItem::element(move |_, cx| {
         div()
+            .id(label.clone())
+            .when_some(why, |d, why| d.tooltip(crate::views::tip::tip(why)))
             .rest()
             .child(crate::views::popup::kit::note())
             .min_h(menu_line(&colors(cx)))

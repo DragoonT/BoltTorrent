@@ -2624,6 +2624,35 @@ async fn a_connection_from_this_computer_does_not_open_the_port() {
     t.state.engine.shutdown().await;
 }
 
+/// Issue #123: a private torrent takes no peers by hand, and the others of the request get theirs. The
+/// answer is qBittorrent's.
+#[tokio::test(flavor = "multi_thread")]
+async fn peers_are_added_to_public_torrents_only() {
+    let mut t = start_engine(|_| {}, true).await;
+    t.login().await;
+    let (public, a) = make_torrent("a.bin", &[7; 5000], "");
+    let (private, b) = make_torrent_with_privacy("b.bin", &[8; 5000], "http://127.0.0.1:9/announce", true);
+    for (name, bytes) in [("a.torrent", public), ("b.torrent", private)] {
+        assert_eq!(t.add_files(&[(name, bytes)], &[]).await.0, 200);
+    }
+    until("both run", || {
+        let rows = &t.state.engine.torrents_snapshot().torrents;
+        rows.iter().filter(|r| r.state == bolttorrent_core::SeedState::Downloading).count() == 2
+    })
+    .await;
+    let both = format!("{b}|{a}");
+    let peers = "127.0.0.1:9|nobody|127.0.0.1:0";
+    let (status, body) = t.post("torrents/addPeers", &[("hashes", &both), ("peers", peers)]).await;
+    assert_eq!(status, 200, "{body}");
+    let said: serde_json::Value = serde_json::from_str(&body).unwrap();
+    assert_eq!(said[&a], serde_json::json!({"added": 1, "failed": 2}));
+    assert_eq!((&said[&b]["added"], &said[&b]["failed"]), (&0.into(), &3.into()));
+    assert!(said[&b]["bolttorrent_error"].as_str().unwrap().contains("private"), "{body}");
+    let none = [("hashes", both.as_str()), ("peers", "nobody")];
+    assert_eq!(t.post("torrents/addPeers", &none).await.0, 400);
+    t.state.engine.shutdown().await;
+}
+
 /// A check of chosen files over the Web API (issue #42): the answers of its neighbours for a wrong
 /// hash or number, what `files` says after it, and that nothing is cut unless that was asked for.
 #[tokio::test(flavor = "multi_thread")]

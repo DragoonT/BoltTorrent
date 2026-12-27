@@ -44,7 +44,7 @@ use crate::{
         },
         dht_search::can_search_dht,
         menu::{
-            can_force, can_mark_complete, can_order, can_super_seed, force_label, playable,
+            can_force, can_mark_complete, can_order, can_super_seed, force_label, no_peers_by_hand, playable,
             super_seed_label,
         },
     },
@@ -160,6 +160,8 @@ enum Line {
         icon: Option<&'static str>,
         action: Box<dyn Action>,
         disabled: bool,
+        /// Why it is grey, for its tooltip.
+        why: Option<&'static str>,
         /// A check mark instead of an icon.
         check: Option<bool>,
     },
@@ -179,12 +181,14 @@ impl Clone for Line {
                 icon,
                 action,
                 disabled,
+                why,
                 check,
             } => Line::Item {
                 label: label.clone(),
                 icon: *icon,
                 action: action.boxed_clone(),
                 disabled: *disabled,
+                why: *why,
                 check: *check,
             },
             Line::Sub { label, icon, lines } => Line::Sub {
@@ -206,6 +210,7 @@ fn item_if(label: &str, icon: &'static str, action: impl Action, on: bool) -> Li
         icon: Some(icon),
         action: Box::new(action),
         disabled: !on,
+        why: None,
         check: None,
     }
 }
@@ -216,6 +221,7 @@ fn check(label: &str, on: bool, action: impl Action) -> Line {
         icon: None,
         action: Box::new(action),
         disabled: false,
+        why: None,
         check: Some(on),
     }
 }
@@ -368,12 +374,14 @@ fn lines(which: Menu, n: &Now) -> Vec<Line> {
                 SuperSeed,
                 t.is_some_and(can_super_seed),
             ),
-            item_if(
-                L("Add peers…", "Добавить пиров…"),
-                "user-plus",
-                AddPeersTo,
-                any,
-            ),
+            Line::Item {
+                label: L("Add peers…", "Добавить пиров…").to_owned(),
+                icon: Some("user-plus"),
+                action: Box::new(AddPeersTo),
+                disabled: t.is_none_or(|t| t.private),
+                why: t.and_then(no_peers_by_hand),
+                check: None,
+            },
             item_if(
                 crate::views::dialogs::replace_trackers::label(),
                 "replace",
@@ -645,12 +653,13 @@ fn build(
                 icon,
                 action,
                 disabled,
+                why,
                 check,
             } => {
                 let on = check == Some(true);
                 let item = match keys_of(&*action, layout, window) {
-                    Some(keys) => theme::menu_keyed(label, keys, disabled),
-                    None => theme::menu_item(label).disabled(disabled),
+                    Some(keys) if why.is_none() => theme::menu_keyed(label, keys, disabled),
+                    _ => theme::menu_item_why(label, why).disabled(disabled),
                 };
                 let layout = layout.clone();
                 let mut item = item.checked(on).on_click(move |_, window, cx| {
@@ -1243,6 +1252,11 @@ mod tests {
         let n = now_with(Some(air), Kind::Air);
         let got = items(&lines(Menu::Torrent, &n));
         assert!(got.iter().any(|i| i.0 == "Use existing folder…" && !i.2));
+        assert!(got.iter().any(|i| i.0 == "Add peers…" && !i.2));
+        let mut private = torrent("p", Kind::Intake, StateName::Downloading);
+        private.private = true;
+        let own = items(&lines(Menu::Torrent, &now_with(Some(private), Kind::Intake)));
+        assert!(own.iter().any(|i| i.0 == "Add peers…" && i.2));
         assert!(got.iter().any(|i| i.0 == "Move files…" && i.2), "Air's files stay");
         assert!(got.iter().any(|i| i.0 == "Stop super seeding" && !i.2));
         assert!(

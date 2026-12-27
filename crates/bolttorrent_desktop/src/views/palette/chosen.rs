@@ -117,13 +117,6 @@ pub(crate) fn selection_commands(t: &Torrent, many: bool) -> Vec<Command<RowAct>
             RowAct::UseFolder,
         ),
         (
-            "user-plus",
-            L("Add peers…", "Добавить пиров…").to_owned(),
-            "add peers ip connect пиры добавить",
-            None,
-            RowAct::AddPeers,
-        ),
-        (
             "replace",
             crate::views::dialogs::replace_trackers::label().to_owned(),
             "replace tracker address http https passkey announce заменить адрес трекера",
@@ -131,6 +124,15 @@ pub(crate) fn selection_commands(t: &Torrent, many: bool) -> Vec<Command<RowAct>
             RowAct::ReplaceTrackers,
         ),
     ];
+    if no_peers_by_hand(t).is_none() {
+        out.push((
+            "user-plus",
+            L("Add peers…", "Добавить пиров…").to_owned(),
+            "add peers ip connect пиры добавить",
+            None,
+            RowAct::AddPeers,
+        ));
+    }
     if can_search_dht(t) {
         out.push((
             "atom",

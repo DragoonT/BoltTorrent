@@ -73,6 +73,7 @@ the same call also starts a paused one. `hashes=all` leaves torrents at their li
 
 [Fields of a torrent](#fields-of-a-torrent) · [Fields of a file](#fields-of-a-file) · [Files](#files) ·
 [Folders and checks](#folders-and-checks) · [Trackers](#trackers) · [Peers from the DHT](#peers-from-the-dht) ·
+[Peers added by hand](#peers-added-by-hand) ·
 [Peers that are called back](#peers-that-are-called-back) ·
 [Logs](#logs) · [Settings](#settings) · [The state of the program](#the-state-of-the-program)
 
@@ -160,6 +161,12 @@ with the reason.
 torrent the `result` is `started`, `running`, `too_soon` (with `wait_secs`; one search every 20 seconds), `too_many`, `no_nodes`,
 `not_searching` or `refused` with a `reason`. Private torrents and those in Air are always refused. When a search ends, its entry
 in `log/main?hash=` has `bolt_found` and `bolt_new`: how many peers it found and how many of them the torrent did not know.
+
+### Peers added by hand
+
+`POST torrents/addPeers` answers as qBittorrent does, with `added` and `failed` for each torrent. One that takes no peers says why
+in `bolttorrent_error`, and the others of the request get theirs. A private torrent always refuses: its peers come only from its
+trackers.
 
 ### Peers that are called back
 

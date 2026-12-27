@@ -223,6 +223,16 @@ pub fn can_mark_complete(t: &Torrent) -> bool {
     t.kind == Kind::Intake && !t.finished && !t.state.on_files() && !t.no_files
 }
 
+/// Why no peers can be given to it by hand (issue #123); None: they can. The engine refuses them too.
+pub fn no_peers_by_hand(t: &Torrent) -> Option<&'static str> {
+    t.private.then(|| {
+        L(
+            "This torrent is private: its peers come only from its trackers.",
+            "Это закрытая раздача: её пиры приходят только от её трекеров.",
+        )
+    })
+}
+
 /// Force start jumps the queue, and Air never waits in one.
 pub fn can_force(t: &Torrent) -> bool {
     t.kind == Kind::Intake && !super::sort::rests(t) && !t.no_files
@@ -333,11 +343,15 @@ fn more_menu(t: &Torrent) -> Vec<Entry> {
         )));
     }
     items.extend([
-        Entry::Item(row(
-            L("Add peers…", "Добавить пиров…"),
-            glyph::ADD_PEER,
-            RowAct::AddPeers,
-        )),
+        Entry::Item(Item {
+            disabled: t.private,
+            why: no_peers_by_hand(t),
+            ..row(
+                L("Add peers…", "Добавить пиров…"),
+                glyph::ADD_PEER,
+                RowAct::AddPeers,
+            )
+        }),
         Entry::Item(row(
             crate::views::dialogs::replace_trackers::label(),
             glyph::REPLACE,
@@ -458,6 +472,8 @@ pub struct Item {
     pub count: Option<usize>,
     pub danger: bool,
     pub disabled: bool,
+    /// Why it is grey, for its tooltip.
+    pub why: Option<&'static str>,
     pub on: bool,
     pub pick: Pick,
 }
@@ -487,6 +503,7 @@ fn row(label: &str, g: char, act: RowAct) -> Item {
         count: None,
         danger: false,
         disabled: false,
+        why: None,
         on: false,
         pick: Pick::Row(act),
     }
@@ -689,6 +706,7 @@ fn choice(label: String, on: bool, pick: Pick) -> Entry {
         count: None,
         danger: false,
         disabled: false,
+        why: None,
         on,
         pick,
     })
@@ -707,6 +725,7 @@ pub fn filter_menu(scope: Option<Kind>, chips: &[(Filter, usize)], current: Filt
                 count: Some(n),
                 danger: false,
                 disabled: false,
+                why: None,
                 on: f == current,
                 pick: Pick::Filter(f),
             })
@@ -1189,6 +1208,16 @@ mod tests {
         t.private = true;
         assert!(!offered(&t));
         assert!(!offered(&torrent("y", Kind::Air, StateName::Seeding)));
+    }
+
+    /// Issue #123: the command stands grey, with the reason.
+    #[test]
+    fn peers_are_added_by_hand_to_a_public_torrent_only() {
+        let line = |t: &Torrent| item(&submenu(t, RowAct::MoreMenu).unwrap(), RowAct::AddPeers).unwrap().clone();
+        let mut t = torrent("x", Kind::Intake, StateName::Downloading);
+        assert_eq!((line(&t).disabled, line(&t).why), (false, None));
+        t.private = true;
+        assert!(line(&t).disabled && line(&t).why.is_some());
     }
 
     #[test]

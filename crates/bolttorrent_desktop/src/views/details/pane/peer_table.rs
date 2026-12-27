@@ -62,15 +62,19 @@ impl DetailsView {
             .child(
                 div()
                     .id("pane-add-peers")
-                    .text_color(k)
-                    .cursor_pointer()
-                    .key_stop()
-                    .hover(|s| s.underline())
                     .child(L("Add peers…", "Добавить пиров…"))
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        let h = h.clone();
-                        this.model.update(cx, |m, cx| m.ask_add_peers(Some(h), cx));
-                    })),
+                    .map(|d| match crate::views::list::menu::no_peers_by_hand(t) {
+                        Some(why) => d.text_color(p.faint).tooltip(crate::views::tip::tip(why)),
+                        None => d
+                            .text_color(k)
+                            .cursor_pointer()
+                            .key_stop()
+                            .hover(|s| s.underline())
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                let h = h.clone();
+                                this.model.update(cx, |m, cx| m.ask_add_peers(Some(h), cx));
+                            })),
+                    }),
             );
         let shown = sorted(rows, self.peer_sort, self.peer_back, all);
         if shown.is_empty() {

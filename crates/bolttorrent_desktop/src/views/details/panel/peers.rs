@@ -100,8 +100,17 @@ impl DetailsView {
             .text_size(theme::fs(12.5))
             .font_features(theme::tnum())
             .child(whom)
-            .child(
-                ib(
+            .child(match crate::views::list::menu::no_peers_by_hand(t) {
+                Some(why) => div()
+                    .id("panel-add-peers")
+                    .debug_selector(|| "panel-add-peers".into())
+                    .flex_shrink_0()
+                    .size(px(28.))
+                    .middle()
+                    .text_color(p.faint)
+                    .child(theme::svg_icon_inherit("user-plus", 16.))
+                    .tooltip(crate::views::tip::tip(why)),
+                None => ib(
                     "panel-add-peers".into(),
                     "user-plus",
                     L("Add peers…", "Добавить пиров…"),
@@ -111,7 +120,7 @@ impl DetailsView {
                     let h = h.clone();
                     this.model.update(cx, |m, cx| m.ask_add_peers(Some(h), cx));
                 })),
-            );
+            });
         let intake = t.kind == Kind::Intake && !t.finished;
         let key = if intake {
             super::super::peers::PeerSort::Down

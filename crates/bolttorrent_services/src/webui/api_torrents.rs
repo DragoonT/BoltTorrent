@@ -214,19 +214,29 @@ pub async fn call(ctx: &mut Ctx<'_>, name: &str) -> ApiResult {
         "replaceTrackers" => replace_trackers(ctx).await,
         "addPeers" => {
             let peers = pipe_list(ctx.need("peers")?);
-            let valid: Vec<String> = peers
-                .into_iter()
-                .filter(|p| p.parse::<std::net::SocketAddr>().is_ok())
-                .collect();
+            let sent = peers.len();
+            let can_be = |a: std::net::SocketAddr| a.port() != 0 && !a.ip().is_unspecified();
+            let valid: Vec<String> =
+                peers.into_iter().filter(|p| p.parse().is_ok_and(can_be)).collect();
             if valid.is_empty() {
                 return Err(bad("None of the supplied peers are valid"));
             }
+            // As qBittorrent answers: how many were taken and not, for each torrent. One that takes
+            // none (a private one, one that does not run) says why and holds up nobody.
             let services = ctx.services();
-            ctx.each(|h| {
-                let (s, v) = (services.clone(), valid.clone());
-                async move { s.add_peers(&h, v).await.map(|_| ()) }
-            })
-            .await
+            let mut out = Map::new();
+            for h in ctx.hashes()?.0 {
+                let said = match services.add_peers(&h, valid.clone()).await {
+                    Ok(_) => json!({"added": valid.len(), "failed": sent - valid.len()}),
+                    Err(e) => json!({
+                        "added": 0,
+                        "failed": sent,
+                        "bolttorrent_error": bolttorrent_core::status::sanitize(&format!("{e:#}")),
+                    }),
+                };
+                out.insert(h, said);
+            }
+            Ok(Reply::json(&out))
         }
         "increasePrio" | "decreasePrio" | "topPrio" | "bottomPrio" => queue(ctx, name).await,
         "filePrio" => file_prio(ctx).await,

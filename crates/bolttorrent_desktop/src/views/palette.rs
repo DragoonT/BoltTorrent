@@ -47,7 +47,7 @@ use crate::{
             dht_search::can_search_dht,
             actions as row_actions,
             sort::{pauses, starts},
-            menu::{RowAct, can_force, can_super_seed, force_label, playable, super_seed_label},
+            menu::{RowAct, can_force, can_super_seed, force_label, no_peers_by_hand, playable, super_seed_label},
         },
         settings::{self, SettingsView, found::Found},
         smoke,

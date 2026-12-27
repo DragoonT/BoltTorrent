@@ -1840,7 +1840,8 @@ fn menu_lines(entries: Vec<Entry>, t: &Torrent, view: &Entity<ListView>) -> Vec<
                 })
             }
         }
-        .off(it.disabled);
+        .off(it.disabled)
+        .why(it.why);
         if let Some(k) = it.hint {
             line = line.keys(k);
         }

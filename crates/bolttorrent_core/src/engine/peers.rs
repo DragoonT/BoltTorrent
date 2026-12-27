@@ -43,17 +43,21 @@ impl Engine {
             .unwrap_or_default())
     }
 
-    /// Connects the torrent to these peers using its session.
+    /// Connects the torrent to these peers using its session. A private one takes none by hand: its
+    /// peers come from its trackers alone (BEP 27, issue #123).
     /// Returns how many were new to it.
     pub fn add_peers(&self, hash: &str, peers: Vec<SocketAddr>) -> Answer<usize> {
         let hash = hash.to_owned();
         self.run(|sh| async move {
             let kind = sh.seed(&hash)?.kind;
             let session = sh.require_session(kind)?;
-            let live = torrent_handle(Some(&session), &hash)
-                .with_context(|| sh.not_open(&hash))?
-                .live()
-                .context("Torrent is not running")?;
+            let handle = torrent_handle(Some(&session), &hash)
+                .with_context(|| sh.not_open(&hash))?;
+            ensure!(
+                !handle.with_metadata(|m| m.is_private()).unwrap_or(false),
+                "This torrent is private: its peers come only from its trackers"
+            );
+            let live = handle.live().context("Torrent is not running")?;
             let mut added = 0;
             for addr in peers {
                 if addr.port() == 0 || addr.ip().is_unspecified() {

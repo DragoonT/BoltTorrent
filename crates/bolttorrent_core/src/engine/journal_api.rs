@@ -475,6 +475,12 @@ pub(super) mod tests {
         );
         assert!(error(engine.search_dht(&private.info_hash)).contains("private"));
         assert!(error(engine.search_dht(&paused.info_hash)).contains("not running"));
+        // Nor does a private one take peers by hand (issue #123).
+        let peer = vec!["127.0.0.1:9".parse().unwrap()];
+        let refused = engine.add_peers(&private.info_hash, peer.clone()).await.unwrap_err();
+        assert!(format!("{refused:#}").contains("private"), "{refused:#}");
+        assert_eq!(engine.peers(&private.info_hash).unwrap().len(), 0);
+        assert_eq!(engine.add_peers(&public.info_hash, peer).await.unwrap(), 1);
         assert!(engine.search_dht("00").is_err());
         // The same torrent in Air, even with a DHT in Air's session.
         let to = |kind| {

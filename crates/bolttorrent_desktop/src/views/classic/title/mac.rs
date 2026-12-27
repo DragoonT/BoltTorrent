@@ -280,6 +280,7 @@ fn bar(n: &Now) -> Vec<(&'static str, Vec<Line>)> {
         icon: None,
         action: a,
         disabled: false,
+        why: None,
         check: None,
     };
     macro_rules! act {
