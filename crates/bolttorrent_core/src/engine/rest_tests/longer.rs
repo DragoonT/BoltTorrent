@@ -321,3 +321,32 @@ async fn another_file_under_the_name_gets_its_length() {
     b.assert_whole(&seed, &made);
     b.stop().await;
 }
+
+/// An empty file that is gone is made when a finished download goes on after its check found something
+/// missing; one the user has written something into stays as it is.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn an_empty_file_is_made_and_never_emptied() {
+    for (salt, mine) in [(620, None), (630, Some("mine"))] {
+        let dir = tempfile::tempdir().unwrap();
+        let mut b = Bench::new(dir.path(), 1).await;
+        let mut made = files(salt);
+        made.push(("empty.txt", Vec::new()));
+        let seed = listed_real(&b.engine, &b.root, "Set", &made, 1).await;
+        let peer = b.seeder(&seed, &made).await;
+        b.sh().store.lock().find_mut(&seed.info_hash).unwrap().finished_unix = Some(5);
+        put_all(&b, &seed, &made);
+        let mut damaged = made[2].1.clone();
+        damaged[PIECE + 7] ^= 0xFF;
+        put_file(&b.engine, &seed, "c.bin", &damaged);
+        let empty = seed.folder.join("empty.txt");
+        match mine {
+            Some(text) => std::fs::write(&empty, text).unwrap(),
+            None => std::fs::remove_file(&empty).unwrap(),
+        }
+        b.attach(&seed, vec![peer]).await;
+        b.until("it is repaired", || read(&seed.folder, "c.bin") == made[2].1).await;
+        b.until("the empty file", || empty.exists()).await;
+        assert_eq!(std::fs::read_to_string(&empty).unwrap(), mine.unwrap_or_default());
+        b.stop().await;
+    }
+}

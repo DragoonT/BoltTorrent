@@ -1228,7 +1228,9 @@ impl TorrentStateLive {
             while let Some(file) = next() {
                 let size = || {
                     let one = std::iter::once(file);
-                    size_chosen_files(&state.shared, &state.metadata, &*state.files, one, None, |_| false);
+                    // An empty file has no piece and is only made: one with something in it stays as it is.
+                    let is_empty = |i: usize| state.metadata.file_infos[i].len == 0;
+                    size_chosen_files(&state.shared, &state.metadata, &*state.files, one, None, is_empty);
                 };
                 state.shared.spawner.block_in_place_with_semaphore(size).await;
                 if state.cancellation_token.is_cancelled() {

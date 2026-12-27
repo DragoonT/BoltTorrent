@@ -952,7 +952,7 @@ impl TorrentStateInitializing {
             Vec::new()
         } else {
             let infos = self.metadata.file_infos.iter().enumerate();
-            let lacking = infos.filter(|(_, f)| !chunk_tracker.may_be_whole(f));
+            let lacking = infos.filter(|(_, f)| f.len == 0 || !chunk_tracker.may_be_whole(f));
             let lacking = lacking.filter(|(i, f)| !(on_disk[*i] > Some(f.len) && keeps_tail(*i)));
             lacking.map(|(i, _)| i).filter(is_chosen).collect()
         };
