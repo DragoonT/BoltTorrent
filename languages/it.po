@@ -3663,6 +3663,11 @@ msgstr "Ferma super seeding"
 msgid "Details in a separate window"
 msgstr "Dettagli in una finestra separata"
 
+#. Russian: Выбрать файлы…
+#: crates/bolttorrent_desktop/src/views/list/menu.rs
+msgid "Choose files…"
+msgstr "Scegli i file…"
+
 #. Russian: Убрать из Эфира…
 #: crates/bolttorrent_desktop/src/views/list/menu.rs
 msgid "Remove from Air…"
@@ -7580,8 +7585,10 @@ msgid "Play while it downloads"
 msgstr "Guarda mentre si scarica"
 
 #. Russian: ещё {left}
+#. Russian: Ещё {left}
 #: crates/bolttorrent_desktop/src/views/details/panel/overview.rs
 #: crates/bolttorrent_desktop/src/views/hero/tiles.rs
+#: crates/bolttorrent_desktop/src/views/settings/privacy.rs
 #, python-brace-format
 msgid "{left} more"
 msgstr "+{left}"
@@ -7689,6 +7696,11 @@ msgstr "i peer hanno {of} di ciascuna"
 #, python-brace-format
 msgid "{free} is free on disk {disk}, and {need} is still to come."
 msgstr "Sul disco {disk} ci sono {free} liberi e restano da scaricare {need}."
+
+#. Russian: Выбрать файлы
+#: crates/bolttorrent_desktop/src/views/details/panel/parts.rs
+msgid "Choose files"
+msgstr "Scegli i file"
 
 #. Russian: Нужность {percent}
 #: crates/bolttorrent_desktop/src/views/details/panel/peers.rs
@@ -7961,7 +7973,7 @@ msgstr "Copia IP:porta"
 
 #. Russian: Скопировано: {addr}
 #: crates/bolttorrent_desktop/src/views/details/peer_extra.rs
-#: crates/bolttorrent_desktop/src/views/details/peers_picked.rs
+#: crates/bolttorrent_desktop/src/views/details/pick_list.rs
 #: crates/bolttorrent_desktop/src/views/settings/i2p.rs
 #, python-brace-format
 msgid "Copied {addr}"
@@ -7985,6 +7997,7 @@ msgstr "Blocca il peer"
 
 #. Russian: Скопировать адреса ({n})
 #: crates/bolttorrent_desktop/src/views/details/peer_extra.rs
+#: crates/bolttorrent_desktop/src/views/details/trackers_picked.rs
 #, python-brace-format
 msgid "Copy the addresses ({n})"
 msgstr "Copia gli indirizzi ({n})"
@@ -8054,19 +8067,6 @@ msgstr "di nuovo tra {wait}"
 msgid "Reconnecting in {wait}"
 msgstr "Riconnessione tra {wait}"
 
-#. Russian: Скопировано: {addresses}
-#: crates/bolttorrent_desktop/src/views/details/peers_picked.rs
-#, python-brace-format
-msgid "Copied {addresses}"
-msgstr "Copiato: {addresses}"
-
-#. Russian: адрес, адреса, адресов
-#: crates/bolttorrent_desktop/src/views/details/peers_picked.rs
-msgid "address"
-msgid_plural "addresses"
-msgstr[0] "indirizzo"
-msgstr[1] "indirizzi"
-
 #. Russian: Не удалось заблокировать пира
 #: crates/bolttorrent_desktop/src/views/details/peers_picked.rs
 msgid "Couldn't ban the peer"
@@ -8088,6 +8088,31 @@ msgstr "Impossibile bloccare i peer"
 #, python-brace-format
 msgid "Banned {peers}. Unban them in Settings → Privacy."
 msgstr "Bloccati: {peers}. Sbloccali in Impostazioni → Privacy."
+
+#. Russian: адрес, адреса, адресов
+#: crates/bolttorrent_desktop/src/views/details/pick_list.rs
+msgid "address"
+msgid_plural "addresses"
+msgstr[0] "indirizzo"
+msgstr[1] "indirizzi"
+
+#. Russian: Скопировано без личного ключа: {addr}
+#: crates/bolttorrent_desktop/src/views/details/pick_list.rs
+#, python-brace-format
+msgid "Copied without the personal key: {addr}"
+msgstr "Copiato senza la chiave personale: {addr}"
+
+#. Russian: Скопировано без личных ключей: {addresses}
+#: crates/bolttorrent_desktop/src/views/details/pick_list.rs
+#, python-brace-format
+msgid "Copied {addresses}, without the personal keys"
+msgstr "Copiato: {addresses}, senza le chiavi personali"
+
+#. Russian: Скопировано: {addresses}
+#: crates/bolttorrent_desktop/src/views/details/pick_list.rs
+#, python-brace-format
+msgid "Copied {addresses}"
+msgstr "Copiato: {addresses}"
 
 #. Russian: Карта кусков появится после проверки файлов.
 #: crates/bolttorrent_desktop/src/views/details/pieces.rs
@@ -9520,31 +9545,6 @@ msgstr "{files} già nella cartella, da sovrascrivere: {n}"
 msgid "Put back “{own}”"
 msgstr "Ripristina “{own}”"
 
-#. Russian: Ищем файлы: «{name}». Начнём, как найдутся.
-#: crates/bolttorrent_desktop/src/views/dialogs/gate/one.rs
-#, python-brace-format
-msgid "Looking for the files of “{name}”. The download starts once they are found."
-msgstr "Ricerca dei file di “{name}”. Il download inizia quando vengono trovati."
-
-#. Russian: Ищем файлы: «{name}». Добавим, как найдутся.
-#: crates/bolttorrent_desktop/src/views/dialogs/gate/one.rs
-#, python-brace-format
-msgid "Looking for the files of “{name}”. It is added once they are found."
-msgstr "Ricerca dei file di “{name}”. Verrà aggiunto quando saranno trovati."
-
-#. Russian: Ищем файлы {links}. Добавим, как найдутся.
-#: crates/bolttorrent_desktop/src/views/dialogs/gate/one.rs
-#, python-brace-format
-msgid "Looking for the files of {links}. Each is added once they are found."
-msgstr "Ricerca dei file di {links}. Ognuno verrà aggiunto quando i suoi file saranno trovati."
-
-#. Russian: ссылки, ссылок, ссылок
-#: crates/bolttorrent_desktop/src/views/dialogs/gate/one.rs
-msgid "link"
-msgid_plural "links"
-msgstr[0] "link"
-msgstr[1] "link"
-
 #. Russian: Как в торренте
 #: crates/bolttorrent_desktop/src/views/dialogs/gate/opts.rs
 #: crates/bolttorrent_desktop/src/views/rss/rule_editor.rs
@@ -9707,6 +9707,16 @@ msgstr "già nell'elenco, {how}"
 #: crates/bolttorrent_desktop/src/views/dialogs/gate/several.rs
 msgid " · its new trackers will be added"
 msgstr " · i nuovi tracker verranno aggiunti"
+
+#. Russian: не отмечен ни один файл, поэтому не добавится
+#: crates/bolttorrent_desktop/src/views/dialogs/gate/several.rs
+msgid "no files ticked, so it will not be added"
+msgstr "nessun file selezionato: non verrà aggiunto"
+
+#. Russian: без файлов, выберете их потом
+#: crates/bolttorrent_desktop/src/views/dialogs/gate/several.rs
+msgid "no files, to be chosen later"
+msgstr "senza file, li sceglierai dopo"
 
 #. Russian: не отмечен ни один файл
 #: crates/bolttorrent_desktop/src/views/dialogs/gate/several.rs
@@ -9908,6 +9918,16 @@ msgstr "La rete si sta avviando; il torrent la aspetta"
 #: crates/bolttorrent_desktop/src/views/dialogs/gate.rs
 msgid "Tick at least one file"
 msgstr "Seleziona almeno un file"
+
+#. Russian: Отметьте файл или снимите «Начать сразу»
+#: crates/bolttorrent_desktop/src/views/dialogs/gate.rs
+msgid "Tick a file, or untick “Start now”"
+msgstr "Seleziona un file o togli la spunta a “Avvia subito”"
+
+#. Russian: Без файлов, выберете их потом
+#: crates/bolttorrent_desktop/src/views/dialogs/gate.rs
+msgid "No files, to be chosen later"
+msgstr "Senza file, li sceglierai dopo"
 
 #. Russian: {n} из {files}, {size}
 #: crates/bolttorrent_desktop/src/views/dialogs/gate.rs
@@ -10180,6 +10200,33 @@ msgstr "Impostazioni di rete"
 #: crates/bolttorrent_desktop/src/views/dialogs/health.rs
 msgid "Health of Air · VPN seeding"
 msgstr "Salute di Air · seeding tramite VPN"
+
+#. Russian: Ищем файлы: «{name}». Начнём, как найдутся.
+#: crates/bolttorrent_desktop/src/views/dialogs/links.rs
+#, python-brace-format
+msgid "Looking for the files of “{name}”. The download starts once they are found."
+msgstr "Ricerca dei file di “{name}”. Il download inizia quando vengono trovati."
+
+#. Russian: Ищем файлы: «{name}». Добавим, как найдутся.
+#: crates/bolttorrent_desktop/src/views/dialogs/links.rs
+#, python-brace-format
+msgid "Looking for the files of “{name}”. It is added once they are found."
+msgstr "Ricerca dei file di “{name}”. Verrà aggiunto quando saranno trovati."
+
+#. Russian: Ищем файлы {links}. Добавим, как найдутся.
+#: crates/bolttorrent_desktop/src/views/dialogs/links.rs
+#, python-brace-format
+msgid "Looking for the files of {links}. Each is added once they are found."
+msgstr "Ricerca dei file di {links}. Ognuno verrà aggiunto quando i suoi file saranno trovati."
+
+#. Russian: ссылки, ссылок, ссылок
+#. Russian: ссылка, ссылки, ссылок
+#: crates/bolttorrent_desktop/src/views/dialogs/links.rs
+#: crates/bolttorrent_desktop/src/views/dialogs/quick.rs
+msgid "link"
+msgid_plural "links"
+msgstr[0] "link"
+msgstr[1] "link"
 
 #. Russian: Это страница. Скопируйте на ней ссылку на сам файл, .torrent или magnet.
 #: crates/bolttorrent_desktop/src/views/dialogs/links.rs
@@ -10573,6 +10620,18 @@ msgstr "Spostati in {dir}: {n}"
 #, python-brace-format
 msgid "“{name}” is already in the list. Its trackers were added."
 msgstr "“{name}” è già nell'elenco. I suoi tracker sono stati aggiunti."
+
+#. Russian: «{name}» не добавлен: BoltTorrent закрылся раньше, чем нашлись его файлы. Откройте ссылку ещё раз.
+#: crates/bolttorrent_desktop/src/views/dialogs/quick.rs
+#, python-brace-format
+msgid "“{name}” was not added: BoltTorrent was closed before its files were found. Open the link again."
+msgstr "“{name}” non è stato aggiunto: BoltTorrent è stato chiuso prima di trovarne i file. Apri di nuovo il link."
+
+#. Russian: Не добавлено: {links}. BoltTorrent закрылся раньше, чем нашлись их файлы. Откройте их ещё раз.
+#: crates/bolttorrent_desktop/src/views/dialogs/quick.rs
+#, python-brace-format
+msgid "Not added: {links}. BoltTorrent was closed before their files were found. Open them again."
+msgstr "Non aggiunti: {links}. BoltTorrent è stato chiuso prima di trovarne i file. Aprili di nuovo."
 
 #. Russian: Удалено, файлы в корзине: {n}
 #: crates/bolttorrent_desktop/src/views/dialogs/remove.rs
@@ -11479,12 +11538,14 @@ msgstr "Impostazioni che cambieranno"
 
 #. Russian: Показать все: {all}
 #: crates/bolttorrent_desktop/src/views/dialogs/settings_file.rs
+#: crates/bolttorrent_desktop/src/views/settings/privacy.rs
 #, python-brace-format
 msgid "Show all {all}"
 msgstr "Mostra tutto: {all}"
 
 #. Russian: Свернуть
 #: crates/bolttorrent_desktop/src/views/dialogs/settings_file.rs
+#: crates/bolttorrent_desktop/src/views/settings/privacy.rs
 msgid "Show fewer"
 msgstr "Mostra meno"
 
@@ -11511,6 +11572,7 @@ msgstr "Salvataggio…"
 
 #. Russian: Сохранить в файл…
 #: crates/bolttorrent_desktop/src/views/dialogs/settings_file.rs
+#: crates/bolttorrent_desktop/src/views/settings/privacy.rs
 msgid "Save to a file…"
 msgstr "Salva in un file…"
 
@@ -15013,6 +15075,11 @@ msgstr "Riprendi questi"
 #: crates/bolttorrent_desktop/src/views/settings/webui.rs
 msgid "Copy the address"
 msgstr "Copia l'indirizzo"
+
+#. Russian: Адрес скопирован, без личного ключа
+#: crates/bolttorrent_desktop/src/views/right.rs
+msgid "The address is copied, without the personal key"
+msgstr "Indirizzo copiato, senza la chiave personale"
 
 #. Russian: Адрес скопирован
 #: crates/bolttorrent_desktop/src/views/right.rs
@@ -19432,6 +19499,12 @@ msgstr "In questa pagina"
 msgid "Often needed:"
 msgstr "Usate spesso:"
 
+#. Russian: Чтобы всё это лежало рядом с переносным BoltTorrent, закройте его, перенесите всё из папки выше в эту и запустите снова:\n{folder}
+#: crates/bolttorrent_desktop/src/views/settings/general.rs
+#, python-brace-format
+msgid "To keep all this next to the portable BoltTorrent: quit it, move everything from the folder above into this one, and start it again:\n{folder}"
+msgstr "Per tenere tutto questo accanto al BoltTorrent portatile: chiudilo, sposta tutto il contenuto della cartella qui sopra in questa e riavvialo:\n{folder}"
+
 #. Russian: Оформление
 #: crates/bolttorrent_desktop/src/views/settings/general.rs
 #: crates/bolttorrent_desktop/src/model/types.rs
@@ -19477,16 +19550,16 @@ msgstr "Secondi nel tempo rimanente"
 msgid "“1 min 20 s” instead of “1 min” in the lists and details."
 msgstr "“1 min 20 s” invece di “1 min” negli elenchi e nei dettagli."
 
-#. Russian: Папка данных BoltTorrent
-#: crates/bolttorrent_desktop/src/views/settings/general.rs
-msgid "BoltTorrent's data folder"
-msgstr "Cartella dei dati di BoltTorrent"
-
 #. Russian: Список раздач, журнал событий, история по дням и копии .torrent\n{data_dir}
 #: crates/bolttorrent_desktop/src/views/settings/general.rs
 #, python-brace-format
 msgid "The torrent list, event log, daily history and .torrent copies\n{data_dir}"
 msgstr "L'elenco dei torrent, il log degli eventi, la cronologia giornaliera e le copie .torrent\n{data_dir}"
+
+#. Russian: Папка данных BoltTorrent
+#: crates/bolttorrent_desktop/src/views/settings/general.rs
+msgid "BoltTorrent's data folder"
+msgstr "Cartella dei dati di BoltTorrent"
 
 #. Russian: Язык и вид окна
 #: crates/bolttorrent_desktop/src/views/settings/general.rs
@@ -22237,15 +22310,26 @@ msgstr "Blocca un indirizzo o un intervallo"
 msgid "Ban"
 msgstr "Blocca"
 
-#. Russian: Один адрес, подсеть вроде 10.0.0.0/8 или диапазон «от–до». Каждый отклонённый пир попадает в журнал
+#. Russian: Адрес, подсеть вроде 10.0.0.0/8 или диапазон «от–до»; можно сразу несколько, хоть целым списком. Каждый отклонённый пир попадает в журнал
 #: crates/bolttorrent_desktop/src/views/settings/netx.rs
-msgid "One address, a subnet like 10.0.0.0/8 or a range from–to. Each refused peer goes to the log."
-msgstr "Un indirizzo, una sottorete come 10.0.0.0/8 o un intervallo da–a. Ogni peer rifiutato finisce nel log."
+msgid "An address, a subnet like 10.0.0.0/8 or a range from–to; or several, even a pasted list. Each refused peer goes to the log."
+msgstr "Un indirizzo, una sottorete come 10.0.0.0/8 o un intervallo inizio–fine; oppure più voci, anche un elenco incollato. Ogni peer rifiutato finisce nel log."
+
+#. Russian: Пока ничего не заблокировано: «{bad}» — не адрес, не подсеть и не диапазон
+#: crates/bolttorrent_desktop/src/views/settings/netx.rs
+#, python-brace-format
+msgid "Nothing is banned yet: “{bad}” is not an address, a subnet or a range"
+msgstr "Ancora nessun blocco: “{bad}” non è né un indirizzo, né una sottorete, né un intervallo"
 
 #. Russian: Нужен IP-адрес, блок CIDR вроде 10.0.0.0/8 или диапазон вроде 1.2.3.4-1.2.3.200
 #: crates/bolttorrent_desktop/src/views/settings/netx.rs
 msgid "Enter an IP address, a CIDR block like 10.0.0.0/8 or a range like 1.2.3.4-1.2.3.200"
 msgstr "Inserisci un indirizzo IP, un blocco CIDR come 10.0.0.0/8 o un intervallo come 1.2.3.4-1.2.3.200"
+
+#. Russian: Уже заблокировано
+#: crates/bolttorrent_desktop/src/views/settings/netx.rs
+msgid "Already banned"
+msgstr "Già bloccato"
 
 #. Russian: Не удалось заблокировать {text}
 #: crates/bolttorrent_desktop/src/views/settings/netx.rs
@@ -22253,11 +22337,21 @@ msgstr "Inserisci un indirizzo IP, un blocco CIDR come 10.0.0.0/8 o un intervall
 msgid "Couldn't ban {text}"
 msgstr "Impossibile bloccare {text}"
 
+#. Russian: Не удалось заблокировать адреса
+#: crates/bolttorrent_desktop/src/views/settings/netx.rs
+msgid "Couldn't ban the addresses"
+msgstr "Impossibile bloccare gli indirizzi"
+
 #. Russian: Не удалось разблокировать {text}
 #: crates/bolttorrent_desktop/src/views/settings/netx.rs
 #, python-brace-format
 msgid "Couldn't unban {text}"
 msgstr "Impossibile sbloccare {text}"
+
+#. Russian: Не удалось разблокировать адреса
+#: crates/bolttorrent_desktop/src/views/settings/netx.rs
+msgid "Couldn't unban the addresses"
+msgstr "Impossibile sbloccare gli indirizzi"
 
 #. Russian: Показывать страны пиров
 #: crates/bolttorrent_desktop/src/views/settings/peerlist.rs
@@ -22435,22 +22529,6 @@ msgstr "https://… o /home/you/list.p2p"
 msgid "BoltTorrent never connects to the addresses on this list"
 msgstr "BoltTorrent non si connette mai agli indirizzi di questo elenco"
 
-#. Russian: Заблокированные пиры
-#: crates/bolttorrent_desktop/src/views/settings/privacy.rs
-msgid "Banned peers"
-msgstr "Peer bloccati"
-
-#. Russian: Адреса, которые вы заблокировали сами: здесь или в подробностях раздачи, на вкладке «Пиры»
-#: crates/bolttorrent_desktop/src/views/settings/privacy.rs
-msgid "Addresses you banned yourself: here, or on the Peers tab of a torrent's details"
-msgstr "Indirizzi che hai bloccato tu: qui o nella scheda Peer dei dettagli di un torrent"
-
-#. Russian: Разблокировать {ip}
-#: crates/bolttorrent_desktop/src/views/settings/privacy.rs
-#, python-brace-format
-msgid "Unban {ip}"
-msgstr "Sblocca {ip}"
-
 #. Russian: Пиры и HTTP-трекеры идут через прокси; с socks5h:// через него идут и запросы имён. Пока прокси задан, выключены DHT, LSD, UPnP, uTP и UDP-трекеры. Пусто: выключено.
 #: crates/bolttorrent_desktop/src/views/settings/privacy.rs
 msgid "Peers and HTTP trackers go through it; with socks5h:// name lookups do too. While it is set, DHT, LSD, UPnP, uTP and UDP trackers are off. Empty: off."
@@ -22470,6 +22548,72 @@ msgstr "Proxy e anonimato"
 #: crates/bolttorrent_desktop/src/views/settings/privacy.rs
 msgid "How to hide from others where your downloads go"
 msgstr "Come nascondere agli altri dove vanno i tuoi download"
+
+#. Russian: Заблокированные пиры
+#: crates/bolttorrent_desktop/src/views/settings/privacy.rs
+msgid "Banned peers"
+msgstr "Peer bloccati"
+
+#. Russian: Адреса, которые вы заблокировали сами: здесь или в подробностях раздачи, на вкладке «Пиры»
+#: crates/bolttorrent_desktop/src/views/settings/privacy.rs
+msgid "Addresses you banned yourself: here, or on the Peers tab of a torrent's details"
+msgstr "Indirizzi che hai bloccato tu: qui o nella scheda Peer dei dettagli di un torrent"
+
+#. Russian: Скопировать все
+#: crates/bolttorrent_desktop/src/views/settings/privacy.rs
+msgid "Copy all"
+msgstr "Copia tutto"
+
+#. Russian: Список скопирован ({n})
+#: crates/bolttorrent_desktop/src/views/settings/privacy.rs
+#, python-brace-format
+msgid "The list is copied ({n})"
+msgstr "Elenco copiato ({n})"
+
+#. Russian: Весь список
+#: crates/bolttorrent_desktop/src/views/settings/privacy.rs
+msgid "The whole list"
+msgstr "L'elenco completo"
+
+#. Russian: Адресов и диапазонов: {n}. Файл в формате ipfilter.dat, для списка выше или другой программы
+#: crates/bolttorrent_desktop/src/views/settings/privacy.rs
+#, python-brace-format
+msgid "Addresses and ranges: {n}. The file is an ipfilter.dat, for the list above or another program."
+msgstr "Indirizzi e intervalli: {n}. Il file è un ipfilter.dat, per la lista qui sopra o per un altro programma."
+
+#. Russian: Разблокировать {ip}
+#: crates/bolttorrent_desktop/src/views/settings/privacy.rs
+#, python-brace-format
+msgid "Unban {ip}"
+msgstr "Sblocca {ip}"
+
+#. Russian: «{q}»: ещё {left} среди заблокированных
+#: crates/bolttorrent_desktop/src/views/settings/privacy.rs
+#, python-brace-format
+msgid "“{q}”: {left} more among the banned peers"
+msgstr "“{q}”: altri {left} tra i peer bloccati"
+
+#. Russian: Допишите адрес, чтобы найти нужный
+#: crates/bolttorrent_desktop/src/views/settings/privacy.rs
+msgid "Type more of the address to find the one you need"
+msgstr "Scrivi una parte più lunga dell'indirizzo per trovare quello che cerchi"
+
+#. Russian: Показаны все: {n}
+#: crates/bolttorrent_desktop/src/views/settings/privacy.rs
+#, python-brace-format
+msgid "All {n} are shown"
+msgstr "Mostrati tutti: {n}"
+
+#. Russian: Не удалось сохранить список
+#: crates/bolttorrent_desktop/src/views/settings/privacy.rs
+msgid "Couldn't save the list"
+msgstr "Impossibile salvare l'elenco"
+
+#. Russian: Список сохранён в {path}
+#: crates/bolttorrent_desktop/src/views/settings/privacy.rs
+#, python-brace-format
+msgid "The list is saved to {path}"
+msgstr "Elenco salvato in {path}"
 
 #. Russian: Следить за папками
 #: crates/bolttorrent_desktop/src/views/settings/privacy.rs
@@ -23771,6 +23915,11 @@ msgstr "Questa copia viene da un archivio. Scarica quello nuovo, estrailo ed ese
 #: crates/bolttorrent_desktop/src/views/settings/updates.rs
 msgid "Update it the way you installed it."
 msgstr "Aggiornalo nello stesso modo in cui l'hai installato."
+
+#. Russian: Папку bolttorrent-data не удаляйте: в ней ваш список и настройки.
+#: crates/bolttorrent_desktop/src/views/settings/updates.rs
+msgid "Keep the folder bolttorrent-data: your list and settings are in it."
+msgstr "Non eliminare la cartella bolttorrent-data: contiene il tuo elenco e le impostazioni."
 
 #. Russian: BoltTorrent сам ничего не ищет. Проверить можно кнопкой выше
 #: crates/bolttorrent_desktop/src/views/settings/updates.rs
@@ -27787,6 +27936,23 @@ msgstr "Inviato in 24 ore, grafico"
 msgid "Speed and chart"
 msgstr "Velocità e grafico"
 
+#. Russian: BoltTorrent не может писать в свою папку:\n{folder}\n\nВ ней эта переносная копия хранит список и настройки. Перенесите программу вместе с этой папкой туда, где можно менять файлы, и запустите снова.\n\n{why}
+#: crates/bolttorrent_desktop/src/main.rs
+#, python-brace-format
+msgid "BoltTorrent can't write to its folder:\n{folder}\n\nThis portable copy keeps your list and settings there. Move the program with that folder to a place where you may change files, and start it again.\n\n{why}"
+msgstr "BoltTorrent non può scrivere nella sua cartella:\n{folder}\n\nQuesta copia portatile vi conserva l'elenco e le impostazioni. Sposta il programma insieme a quella cartella in un posto dove puoi modificare i file, poi riavvialo.\n\n{why}"
+
+#. Russian: В этой папке нет списка раздач:\n{folder}\n\nЕё называет строка data_dir в файле {config}. Если папка на диске, который сейчас не подключён, подключите его и запустите BoltTorrent снова.
+#: crates/bolttorrent_desktop/src/main.rs
+#, python-brace-format
+msgid "There is no list of torrents in this folder:\n{folder}\n\nThe line data_dir names it in {config}. If the folder is on a drive that is not connected, connect it and start BoltTorrent again."
+msgstr "In questa cartella non c'è un elenco di torrent:\n{folder}\n\nLa indica la riga data_dir in {config}. Se la cartella è su un'unità non collegata, collega l'unità e riavvia BoltTorrent."
+
+#. Russian: Начать в этой папке новый, пустой список?
+#: crates/bolttorrent_desktop/src/main.rs
+msgid "Begin a new, empty list in that folder?"
+msgstr "Creare un nuovo elenco vuoto in quella cartella?"
+
 #. Russian: Эту папку данных уже использует другой BoltTorrent
 #: crates/bolttorrent_desktop/src/main.rs
 msgid "Another BoltTorrent already uses this data folder"
@@ -29684,6 +29850,12 @@ msgstr "Poco spazio su disco"
 msgid "Not all files"
 msgstr "Non tutti i file"
 
+#. Russian: Файлы не выбраны
+#: crates/bolttorrent_desktop/src/stops.rs
+#: crates/bolttorrent_services/src/webui/assets/words.json
+msgid "No files chosen"
+msgstr "Nessun file scelto"
+
 #. Russian: Предел достигнут
 #: crates/bolttorrent_desktop/src/stops.rs
 #: crates/bolttorrent_services/src/webui/assets/words.json
@@ -29716,6 +29888,11 @@ msgstr "poco spazio su disco"
 msgid "not all files"
 msgstr "non tutti i file"
 
+#. Russian: файлы не выбраны
+#: crates/bolttorrent_desktop/src/stops.rs
+msgid "no files chosen"
+msgstr "nessun file scelto"
+
 #. Russian: предел достигнут
 #: crates/bolttorrent_desktop/src/stops.rs
 msgid "limit reached"
@@ -29746,6 +29923,11 @@ msgstr "riprende quando c'è spazio"
 msgid "the rest waits for your choice"
 msgstr "il resto aspetta la tua scelta"
 
+#. Russian: выберите их на вкладке «Файлы»
+#: crates/bolttorrent_desktop/src/stops.rs
+msgid "choose them on the Files tab"
+msgstr "sceglili nella scheda File"
+
 #. Russian: Поставлена на паузу вручную или добавлена на паузе.
 #: crates/bolttorrent_desktop/src/stops.rs
 msgid "Paused by hand, or added paused."
@@ -29770,6 +29952,11 @@ msgstr "Spazio su disco insufficiente. Il download riprende da solo appena c'è 
 #: crates/bolttorrent_desktop/src/stops.rs
 msgid "Only a part of its files is in the folder you chose. Download the rest there, or choose another folder."
 msgstr "Nella cartella scelta c'è solo una parte dei suoi file. Scarica lì il resto, o scegli un'altra cartella."
+
+#. Russian: В ней ещё не выбраны файлы. Выберите их на вкладке «Файлы» и запустите её.
+#: crates/bolttorrent_desktop/src/stops.rs
+msgid "No files are chosen in it yet. Choose them on its Files tab, then start it."
+msgstr "Non è ancora stato scelto nessun file. Scegli i file nella sua scheda File, poi avvialo."
 
 #. Russian: Раздача дошла до своего предела и остановлена.
 #: crates/bolttorrent_desktop/src/stops.rs
@@ -32385,6 +32572,11 @@ msgstr "Impossibile cancellare i dati salvati sulle parti della sua cartella"
 msgid "{} is not a valid folder path"
 msgstr "{} non è un percorso di cartella valido"
 
+#. Russian: В этой раздаче ещё не выбраны файлы. Выберите их на вкладке «Файлы» и запустите её
+#: crates/bolttorrent_desktop/src/engine_ru.rs
+msgid "No files are chosen in this torrent yet. Choose them on its Files tab, then start it"
+msgstr "In questo torrent non è ancora stato scelto nessun file. Scegli i file nella sua scheda File, poi avvialo"
+
 #. Russian: В указанной папке нашлась только часть её файлов. Чтобы BoltTorrent докачал остальное туда же, выберите «Докачать недостающее сюда»
 #: crates/bolttorrent_desktop/src/engine_ru.rs
 msgid "Only a part of its files was found in the folder it was pointed at. To let BoltTorrent download the rest there, choose \"Download the rest here\""
@@ -34162,6 +34354,11 @@ msgstr "Recupero elenco file"
 msgid "Too little space left on the disk. It goes on by itself once there is room"
 msgstr "Spazio su disco insufficiente. Riprende da solo quando si libera spazio"
 
+#. Russian: В нём ещё не выбраны файлы. Выберите их на вкладке «Файлы» и запустите его
+#: crates/bolttorrent_services/src/webui/assets/words.json
+msgid "No files are chosen in it yet. Choose them on its Files tab, then start it"
+msgstr "Non è ancora stato scelto nessun file. Scegli i file nella sua scheda File, poi avvialo"
+
 #. Russian: В папке только часть его файлов. В BoltTorrent выберите, докачать ли туда остальное
 #: crates/bolttorrent_services/src/webui/assets/words.json
 msgid "Only part of its files is in its folder. Choose in BoltTorrent whether to download the rest there"
@@ -34896,6 +35093,9 @@ msgstr "I torrent aspettano e riprendono da soli. Niente passa fuori dalla VPN"
 #: crates/bolttorrent_services/src/webui/assets/words.json
 msgid "Wrong user name or password"
 msgstr "Nome utente o password errati"
+
+#~ msgid "One address, a subnet like 10.0.0.0/8 or a range from–to. Each refused peer goes to the log."
+#~ msgstr "Un indirizzo, una sottorete come 10.0.0.0/8 o un intervallo da–a. Ogni peer rifiutato finisce nel log."
 
 #~ msgid "BoltTorrent {v} is downloaded. Click to see what's new and update"
 #~ msgstr "BoltTorrent {v} è stato scaricato. Clicca per vedere le novità e aggiornare"
