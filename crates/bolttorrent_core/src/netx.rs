@@ -6,7 +6,10 @@
 //! adapter and gets none of it. The settings live in `seeds.json` (`EngineSettings::net`);
 //! the engine side is `engine/extras.rs`.
 
-use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
+use std::{
+    collections::HashSet,
+    net::{IpAddr, Ipv4Addr, Ipv6Addr},
+};
 
 use anyhow::{bail, ensure};
 use librqbit::{EnvProxy, HttpRoute};
@@ -284,7 +287,7 @@ pub fn merge_trackers(
 }
 
 /// A manual ban: one address or a range of them (qBittorrent 5.3 "Allow banning IP range").
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum BanRule {
     Ip(IpAddr),
     /// From and to, both included, of one family.
@@ -462,14 +465,40 @@ pub fn parse_bans(text: &str) -> Result<Vec<BanRule>, String> {
             _ => parts.push(word.to_owned()),
         }
     }
-    let mut out = Vec::new();
+    let (mut out, mut seen) = (Vec::new(), HashSet::new());
     for part in parts {
         let rule = BanRule::parse(&part).map_err(|_| part)?;
-        if !out.contains(&rule) {
+        if seen.insert(rule) {
             out.push(rule);
         }
     }
     Ok(out)
+}
+
+/// What a change makes of a ban list ([`change_bans`]).
+pub struct BansChanged {
+    pub list: Vec<String>,
+    /// Those that were not banned before.
+    pub added: Vec<String>,
+    /// Those that were taken out.
+    pub removed: Vec<String>,
+}
+
+/// The ban list `known` without the rules of `remove` and with those of `add`. None: they change nothing. One
+/// that does not read is the error, and then none of them counts.
+pub fn change_bans(known: &[String], add: &[String], remove: &[String]) -> anyhow::Result<Option<BansChanged>> {
+    let read = |list: &[String]| list.iter().map(|t| BanRule::parse(t)).collect::<anyhow::Result<Vec<_>>>();
+    let (add, remove) = (read(add)?, HashSet::<BanRule>::from_iter(read(remove)?));
+    let mut here = HashSet::new();
+    let (removed, mut list): (Vec<String>, Vec<String>) = known.iter().cloned().partition(|t| {
+        let rule = BanRule::parse(t).ok();
+        let goes = rule.is_some_and(|r| remove.contains(&r));
+        here.extend(rule.filter(|_| !goes));
+        goes
+    });
+    let added: Vec<String> = add.into_iter().filter(|r| here.insert(*r)).map(BanRule::to_text).collect();
+    list.extend_from_slice(&added);
+    Ok((!added.is_empty() || !removed.is_empty()).then_some(BansChanged { list, added, removed }))
 }
 
 /// The single addresses and the ranges of a ban list; lines that do not read are skipped.
@@ -591,6 +620,17 @@ mod tests {
         );
         assert_eq!(read("1.2.3.4 1.2.3.x 5.0.0.1"), Err("1.2.3.x".to_owned()));
         assert_eq!(read(" \n"), Ok(vec![]));
+    }
+
+    #[test]
+    fn a_change_of_the_bans_counts_only_what_is_new() {
+        let list = |t: &str| t.split_whitespace().map(str::to_owned).collect::<Vec<_>>();
+        let known = list("1.1.1.1 junk 10.0.0.0/8");
+        let c = change_bans(&known, &list("10.0.0.0-10.255.255.255 2.2.2.2 2.2.2.2:80"), &list("1.1.1.1 3.3.3.3"));
+        let c = c.unwrap().unwrap();
+        assert_eq!((c.list, c.added, c.removed), (list("junk 10.0.0.0/8 2.2.2.2"), list("2.2.2.2"), list("1.1.1.1")));
+        assert!(change_bans(&known, &list("1.1.1.1"), &list("3.3.3.3")).unwrap().is_none());
+        assert!(change_bans(&known, &list("4.4.4.4 4.4.4.x"), &[]).is_err());
     }
 
     #[test]

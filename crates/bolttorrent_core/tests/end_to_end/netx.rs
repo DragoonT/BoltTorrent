@@ -411,3 +411,33 @@ async fn quitting_does_not_wait_for_the_web_list() {
     let took = from.elapsed();
     assert!(took < Duration::from_secs(3), "it took {took:?}");
 }
+
+/// Issue #95: a long list is banned in one step, and let in again in one; with an entry that does not read none of
+/// it is.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn many_are_banned_together_or_none() {
+    let tmp = tempfile::tempdir().unwrap();
+    let engine = engine_with(tmp.path(), |s| s.settings.banned = vec!["9.9.9.9".to_owned(), "10.0.0.7".to_owned()]).await;
+    let banned = || engine.snapshot().settings.banned.clone();
+    let on_disk = || Store::load(test_config(tmp.path()).data_dir().join("seeds.json")).unwrap().settings.banned;
+    let before = banned();
+    let all: Vec<String> =
+        (0..5000).map(|i| std::net::Ipv4Addr::from_bits(0x0a00_0000 + i * 7).to_string()).collect();
+
+    let with_a_bad_one = [&all[..], &["5.6.7.x".to_owned()]].concat();
+    let err = engine.set_bans(with_a_bad_one.clone(), vec![]).await.unwrap_err();
+    assert!(format!("{err:#}").contains("5.6.7.x"), "{err:#}");
+    assert!(engine.set_bans(vec![], with_a_bad_one).await.is_err());
+    assert_eq!((banned(), on_disk()), (before.clone(), before));
+
+    let at = std::time::Instant::now();
+    engine.set_bans(all.clone(), vec!["9.9.9.9".to_owned()]).await.unwrap();
+    println!("{} addresses banned in {:?}", all.len(), at.elapsed());
+    assert_eq!(banned().len(), 5000, "the one there already stays one");
+    assert_eq!((banned()[0].as_str(), on_disk()), ("10.0.0.7", banned()));
+    let at = std::time::Instant::now();
+    engine.set_bans(vec![], all).await.unwrap();
+    println!("and let in in {:?}", at.elapsed());
+    assert_eq!((banned(), on_disk()), (vec![], vec![]));
+    engine.shutdown().await;
+}

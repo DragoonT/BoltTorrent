@@ -212,8 +212,6 @@ fn the_demo_has_earned_some_awards_and_not_others() {
 
 #[test]
 fn helpers_read_addresses_like_the_mock() {
-    assert_eq!(ip_of("[::1]:6881"), "::1");
-    assert_eq!(ip_of("1.2.3.4:51413"), "1.2.3.4");
     assert!(is_peer_addr("203.0.113.7:51413"));
     assert!(is_peer_addr("[2001:db8::1]:6881"));
     assert!(!is_peer_addr("example.com:80"));

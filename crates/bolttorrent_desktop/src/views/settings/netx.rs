@@ -14,7 +14,7 @@ use gpui_kit::{
 use super::{SettingsView, defaults, form::{Form, Look, Record, number}, help::Term, ui};
 use crate::theme::Words as _;
 use crate::{
-    api::{BanRule, Call, NetExtras, NetExtrasView, NetworkApi, SwarmApi},
+    api::{BanRule, Call, NetExtras, NetExtrasView, NetworkApi},
     i18n::{L, Lf, plural},
     theme::{self, Palette},
 };
@@ -851,7 +851,7 @@ impl SettingsView {
         self.net.form.errors.remove(&NetBox::Ban);
         // «Отменить» lets in again only those that were not banned before.
         let known = self.engine(cx).map(|s| s.banned).unwrap_or_default();
-        let known: Vec<_> = known.iter().filter_map(|t| BanRule::parse(t).ok()).collect();
+        let known: std::collections::HashSet<_> = known.iter().filter_map(|t| BanRule::parse(t).ok()).collect();
         let new: Vec<String> = rules.into_iter().filter(|r| !known.contains(r)).map(BanRule::to_text).collect();
         if new.is_empty() {
             self.toast_info(L("Already banned", "Уже заблокировано"), cx);
@@ -870,7 +870,7 @@ impl SettingsView {
             [text] => Lf!("Couldn't ban {text}", "Не удалось заблокировать {text}"),
             _ => L("Couldn't ban the addresses", "Не удалось заблокировать адреса").to_owned(),
         };
-        self.set_bans(what, of, |s, a| s.ban_peer(a), Self::unban, cx);
+        self.set_bans(what, of, true, cx);
     }
 
     /// Unbans addresses and ranges; «Отменить» bans them again.
@@ -879,29 +879,18 @@ impl SettingsView {
             [text] => Lf!("Couldn't unban {text}", "Не удалось разблокировать {text}"),
             _ => L("Couldn't unban the addresses", "Не удалось разблокировать адреса").to_owned(),
         };
-        self.set_bans(what, of, |s, a| s.unban_peer(a), Self::ban, cx);
+        self.set_bans(what, of, false, cx);
     }
 
-    fn set_bans(
-        &mut self,
-        what: String,
-        of: Vec<String>,
-        change: fn(&dyn SwarmApi, &str) -> Call<()>,
-        back: fn(&mut Self, Vec<String>, &mut Context<Self>),
-        cx: &mut Context<Self>,
-    ) {
+    /// One call for all of them; «Отменить» is the same call the other way round.
+    fn set_bans(&mut self, what: String, of: Vec<String>, ban: bool, cx: &mut Context<Self>) {
+        let (add, remove) = if ban { (of.clone(), Vec::new()) } else { (Vec::new(), of.clone()) };
         let task = self.model.update(cx, |m, cx| {
-            let swarm = m.backend().swarm();
-            let calls: Vec<_> = of.iter().map(|a| change(&*swarm, a)).collect();
-            let all: Call<()> = Box::pin(async move {
-                for call in calls {
-                    call.await?;
-                }
-                Ok(())
-            });
-            m.act(what, all, cx)
+            let call = m.backend().swarm().set_bans(add, remove);
+            m.act(what, call, cx)
         });
-        self.saved_when(async move { task.await.is_some() }, move |this, cx| back(this, of, cx), cx);
+        let back = move |this: &mut Self, cx: &mut Context<Self>| if ban { this.unban(of, cx) } else { this.ban(of, cx) };
+        self.saved_when(async move { task.await.is_some() }, back, cx);
     }
 }
 

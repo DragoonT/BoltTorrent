@@ -72,13 +72,16 @@ impl Engine {
 
     /// Refuses this peer (an IP, or IP:port) in both sessions from now on and disconnects it.
     pub fn ban_peer(&self, addr: &str) -> Answer<()> {
-        let addr = addr.to_owned();
-        self.run(|sh| async move { sh.set_ban(&addr, true).await })
+        self.set_bans(vec![addr.to_owned()], Vec::new())
     }
 
     pub fn unban_peer(&self, ip: &str) -> Answer<()> {
-        let ip = ip.to_owned();
-        self.run(|sh| async move { sh.set_ban(&ip, false).await })
+        self.set_bans(Vec::new(), vec![ip.to_owned()])
+    }
+
+    /// `ban_peer` for all of `add` and `unban_peer` for all of `remove`, with one save: all of them or none.
+    pub fn set_bans(&self, add: Vec<String>, remove: Vec<String>) -> Answer<()> {
+        self.run(|sh| async move { sh.set_bans(&add, &remove).await })
     }
 
     /// The torrent's HTTP sources, BEP 19 web seeds and BEP 17 HTTP seeds in one list: the
@@ -217,25 +220,24 @@ impl Shared {
         rows
     }
 
-    async fn set_ban(&self, addr: &str, banned: bool) -> anyhow::Result<()> {
-        // An address, a CIDR block or a from-to range (qBittorrent 5.3).
-        let rule = crate::netx::BanRule::parse(addr)?;
+    async fn set_bans(&self, add: &[String], remove: &[String]) -> anyhow::Result<()> {
         let _guard = self.op_lock.lock().await;
-        let mut list = self.store.lock().settings.banned.clone();
-        let before = list.clone();
-        list.retain(|known| crate::netx::BanRule::parse(known).ok() != Some(rule));
-        if banned {
-            list.push(rule.to_text());
-            tracing::info!("Banned {} in both sessions", rule.to_text());
-        }
-        if list == before {
+        let known = self.store.lock().settings.banned.clone();
+        let Some(change) = crate::netx::change_bans(&known, add, remove)? else {
             return Ok(());
-        }
+        };
         self.edit_settings(|s| {
-            s.banned = list;
+            s.banned = change.list;
             Ok(())
         })
         .await?;
+        for (what, of) in [("Banned", &change.added), ("Unbanned", &change.removed)] {
+            match of.as_slice() {
+                [] => {}
+                [one] => tracing::info!("{what} {one} in both sessions"),
+                _ => tracing::info!("{what} {} addresses and ranges in both sessions", of.len()),
+            }
+        }
         self.apply_filters_to_sessions();
         self.publish();
         Ok(())

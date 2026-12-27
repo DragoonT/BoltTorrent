@@ -284,12 +284,9 @@ async fn set_preferences_now(ctx: &mut Ctx<'_>) -> ApiResult {
             .filter(|l| !l.is_empty())
             .map(str::to_owned)
             .collect();
-        for ip in s.banned.iter().filter(|b| !want.contains(b)) {
-            engine.unban_peer(ip).await.map_err(err)?;
-        }
-        for ip in want.iter().filter(|w| !s.banned.contains(w)) {
-            engine.ban_peer(ip).await.map_err(err)?;
-        }
+        let stays: HashSet<&String> = want.iter().collect();
+        let gone = s.banned.iter().filter(|b| !stays.contains(b)).cloned().collect();
+        engine.set_bans(want, gone).await.map_err(err)?;
     }
 
     // ---- the Web UI itself (its listener changes after this answer is sent)

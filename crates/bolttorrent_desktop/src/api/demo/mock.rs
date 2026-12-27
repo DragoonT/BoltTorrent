@@ -711,18 +711,6 @@ pub(super) fn check_files(files: &[MockFile], share: f64) -> (Option<CheckingFil
     (reading, rows)
 }
 
-/// `addr` without its port and brackets: "[::1]:6881" → "::1", "1.2.3.4:5" → "1.2.3.4".
-pub(super) fn ip_of(addr: &str) -> String {
-    let s = addr.strip_prefix('[').unwrap_or(addr);
-    let s = match s.rfind(':') {
-        Some(i) if i + 1 < s.len() && s[i + 1..].bytes().all(|b| b.is_ascii_digit()) => {
-            s[..i].strip_suffix(']').unwrap_or(&s[..i])
-        }
-        _ => s,
-    };
-    s.strip_suffix(']').unwrap_or(s).to_owned()
-}
-
 /// `/^\[?[0-9a-f.:]+\]?:\d+$/i`: an address with a port.
 pub(super) fn is_peer_addr(s: &str) -> bool {
     let s = s.trim();

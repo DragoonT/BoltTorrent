@@ -3,7 +3,6 @@
 use gpui_kit::{App, Context, FocusHandle, Pixels, Point, Window};
 
 use crate::{
-    api::Call,
     i18n::{L, Lf, count},
     views::list::viewport::Lines,
 };
@@ -82,15 +81,7 @@ impl DetailsView {
         };
         self.fire_then_toast(
             what,
-            move |s| -> Call<()> {
-                let calls: Vec<_> = of.iter().map(|a| s.ban_peer(a)).collect();
-                Box::pin(async move {
-                    for call in calls {
-                        call.await?;
-                    }
-                    Ok(())
-                })
-            },
+            move |s| s.set_bans(of, Vec::new()),
             ok,
             cx,
         );

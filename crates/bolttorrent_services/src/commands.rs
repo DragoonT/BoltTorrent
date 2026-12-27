@@ -639,12 +639,8 @@ impl Services {
         self.state.engine.restore_categories(categories, filed).await
     }
 
-    pub async fn ban_peer(&self, addr: &str) -> Result<()> {
-        self.state.engine.ban_peer(addr).await
-    }
-
-    pub async fn unban_peer(&self, ip: &str) -> Result<()> {
-        self.state.engine.unban_peer(ip).await
+    pub async fn set_bans(&self, add: Vec<String>, remove: Vec<String>) -> Result<()> {
+        self.state.engine.set_bans(add, remove).await
     }
 
     /// qBittorrent's adding options (Settings → Downloads).

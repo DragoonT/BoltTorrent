@@ -73,7 +73,7 @@ pub use dirs::recent_folders;
 
 pub use scenario::{DemoAwards, DemoOptions, Scenario};
 use mock::{
-    MockFile, MockTorrent, Rng, Seed, address_id, check_files, contains_any, few, host_of, ip_of,
+    MockFile, MockTorrent, Rng, Seed, address_id, check_files, contains_any, few, host_of,
     is_peer_addr, make_hash, make_torrent, peers_for, seeds,
 };
 use begin::{encode_uri_component, or_one, LOGS};

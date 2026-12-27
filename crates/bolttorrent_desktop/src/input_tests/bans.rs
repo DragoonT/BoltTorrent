@@ -23,10 +23,9 @@ fn banned_peers_are_copied_and_saved_in_order(cx: &mut TestAppContext) {
         let mut w = on_privacy(cx, look);
         assert!(!w.drawn("set-banned-copy") && !w.drawn("set-banned-save"), "nothing to take out");
         let swarm = w.read(|m| m.backend().swarm());
-        for i in (1..=30).rev() {
-            block_on(swarm.ban_peer(&format!("10.0.0.{i}"))).unwrap();
-        }
-        block_on(swarm.ban_peer("9.8.0.0/16")).unwrap();
+        let mut all: Vec<String> = (1..=30).rev().map(|i| format!("10.0.0.{i}")).collect();
+        all.push("9.8.0.0/16".to_owned());
+        block_on(swarm.set_bans(all, Vec::new())).unwrap();
         w.tick_until("they are listed", |w| banned(w).len() == 31 && w.drawn("set-banned-copy"));
         // A few of them, and a line that opens the rest.
         assert!(w.drawn("set-unban-9") && !w.drawn("set-unban-10"), "{look:?}");
@@ -71,7 +70,7 @@ fn banned_peers_are_copied_and_saved_in_order(cx: &mut TestAppContext) {
 fn a_pasted_list_is_banned_whole_or_not_at_all(cx: &mut TestAppContext) {
     let mut w = on_privacy(cx, Look::Classic);
     let swarm = w.read(|m| m.backend().swarm());
-    block_on(swarm.ban_peer("1.2.3.4")).unwrap();
+    block_on(swarm.set_bans(vec!["1.2.3.4".to_owned()], Vec::new())).unwrap();
     w.tick_until("one is banned", |w| banned(w).len() == 1);
     w.scroll_to("set-unban-0");
     let field = w.find(&["1.2.3.4, 10.0.0.0/8 or 1.2.3.4-1.2.3.200"]);

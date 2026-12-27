@@ -13,14 +13,8 @@ impl SwarmApi for LiveCalls {
         self.call(async move |s| Ok(s.add_peers(&hash, peers).await?.try_into()?))
     }
 
-    fn ban_peer(&self, addr: &str) -> Call<()> {
-        let addr = addr.to_owned();
-        self.call(async move |s| s.ban_peer(&addr).await)
-    }
-
-    fn unban_peer(&self, ip: &str) -> Call<()> {
-        let ip = ip.to_owned();
-        self.call(async move |s| s.unban_peer(&ip).await)
+    fn set_bans(&self, add: Vec<String>, remove: Vec<String>) -> Call<()> {
+        self.call(async move |s| s.set_bans(add, remove).await)
     }
 
     fn piece_availability(&self, hash: &str) -> Call<Vec<u32>> {

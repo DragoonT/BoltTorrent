@@ -13,24 +13,11 @@ impl SwarmApi for DemoCalls {
         ready(Ok(peers.iter().filter(|p| is_peer_addr(p)).count() as u32))
     }
 
-    fn ban_peer(&self, addr: &str) -> Call<()> {
+    fn set_bans(&self, add: Vec<String>, remove: Vec<String>) -> Call<()> {
         self.now(|s| {
-            // A range or CIDR as the engine keeps it; a peer's address as before.
-            let ip = match BanRule::parse(addr) {
-                Ok(rule @ BanRule::Range(..)) => rule.to_text(),
-                _ => ip_of(addr),
-            };
-            if !s.settings.banned.contains(&ip) {
-                s.settings.banned.push(ip);
+            if let Some(change) = bolttorrent_core::netx::change_bans(&s.settings.banned, &add, &remove)? {
+                s.settings.banned = change.list;
             }
-            s.emit();
-            Ok(())
-        })
-    }
-
-    fn unban_peer(&self, ip: &str) -> Call<()> {
-        self.now(|s| {
-            s.settings.banned.retain(|x| x != ip);
             s.emit();
             Ok(())
         })

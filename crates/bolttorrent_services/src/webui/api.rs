@@ -1164,9 +1164,7 @@ async fn transfer_call(ctx: &Ctx<'_>, name: &str) -> ApiResult {
         }
         "banPeers" => {
             let peers = pipe_list(ctx.need("peers")?);
-            for p in peers {
-                engine.ban_peer(&p).await?;
-            }
+            engine.set_bans(peers, Vec::new()).await?;
             Ok(Reply::ok())
         }
         // qBittorrent 5.3: the whole session (Air and Intake); resuming starts exactly what the

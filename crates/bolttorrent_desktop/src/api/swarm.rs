@@ -7,8 +7,8 @@ pub trait SwarmApi: Send + Sync + 'static {
     fn peers(&self, hash: &str) -> Call<Vec<PeerDetail>>;
     /// "ip:port" per line; returns how many were accepted.
     fn add_peers(&self, hash: &str, peers: Vec<String>) -> Call<u32>;
-    fn ban_peer(&self, addr: &str) -> Call<()>;
-    fn unban_peer(&self, ip: &str) -> Call<()>;
+    /// Bans the addresses and ranges of `add` and lets in those of `remove`, all of them or none, in one save.
+    fn set_bans(&self, add: Vec<String>, remove: Vec<String>) -> Call<()>;
     /// How many connected peers have each piece; empty while the torrent is not running.
     fn piece_availability(&self, hash: &str) -> Call<Vec<u32>>;
     fn trackers(&self, hash: &str) -> Call<Vec<TrackerRow>>;
