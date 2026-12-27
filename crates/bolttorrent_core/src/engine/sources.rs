@@ -354,6 +354,15 @@ impl Shared {
             });
         }
         let session = session.context(network_unavailable(kind))?;
+        // Issue #124: a link that names no tracker is of a public torrent, and those the user adds
+        // to new downloads may know who has it. One with trackers may be private: only they are asked.
+        let mut lookup_trackers = Vec::new();
+        if kind == Kind::Intake && magnet.trackers.is_empty() {
+            lookup_trackers = self.extra_trackers().concat();
+            if self.intake_proxied() {
+                lookup_trackers.retain(|t| !is_udp_tracker(t));
+            }
+        }
         let mut link = url.to_owned();
         if kind == Kind::Air {
             let skipped;
@@ -379,6 +388,7 @@ impl Shared {
                 AddTorrent::from_url(link),
                 Some(AddTorrentOptions {
                     list_only: true,
+                    lookup_trackers,
                     output_folder: Some(self.data_dir.to_string_lossy().into_owned()),
                     ..Default::default()
                 }),

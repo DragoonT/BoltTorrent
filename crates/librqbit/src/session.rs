@@ -495,6 +495,12 @@ pub struct AddTorrentOptions {
     // Custom trackers
     pub trackers: Option<Vec<String>>,
 
+    /// BoltTorrent (issue #124): trackers of the user's own that are asked for the files of a magnet
+    /// link that names no tracker, beside the DHT. Only with `list_only`: they do not get into the
+    /// .torrent, for whether it is a private one is known only then.
+    #[serde(default)]
+    pub lookup_trackers: Vec<String>,
+
     /// With `trackers` set: announce only to those, not to the ones in the .torrent file.
     #[serde(default)]
     pub replace_trackers: bool,
@@ -815,8 +821,10 @@ fn torrent_file_from_info_bytes(
 ) -> anyhow::Result<Bytes> {
     #[derive(Serialize)]
     struct Tmp<'a> {
-        announce: &'a str,
-        #[serde(rename = "announce-list")]
+        // A link without trackers makes a file without them, not one with an empty address.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        announce: Option<&'a str>,
+        #[serde(rename = "announce-list", skip_serializing_if = "<[&[url::Url]]>::is_empty")]
         announce_list: &'a [&'a [url::Url]],
         info: bencode::raw_value::RawValue<&'a [u8]>,
         /// A magnet link's `ws=` web seeds, kept in the .torrent made from it.
@@ -827,8 +835,8 @@ fn torrent_file_from_info_bytes(
     let mut w = Vec::new();
     let v = Tmp {
         info: bencode::raw_value::RawValue(info_bytes),
-        announce: trackers.first().map(|s| s.as_str()).unwrap_or(""),
-        announce_list: &[trackers],
+        announce: trackers.first().map(|s| s.as_str()),
+        announce_list: if trackers.is_empty() { &[] } else { &[trackers] },
         url_list: web_seeds,
     };
     bencode_serialize_to_writer(&v, &mut w)?;
@@ -2162,9 +2170,24 @@ impl Session {
                     } else {
                         PeerDiscovery::Public
                     };
-                    let peer_rx =
-                        make_peer_rx(discovery, opts.initial_peers.clone().unwrap_or_default(), None)
-                            .context("no peer discovery source available to resolve the magnet")?;
+                    let mut asked = in_tiers.clone();
+                    if opts.list_only && !magnet_has_trackers {
+                        // An I2P one would make it an I2P torrent, which no DHT is asked for.
+                        let own = opts.lookup_trackers.iter().filter_map(|t| url::Url::parse(t).ok());
+                        let own = own.filter(|t| is_supported_tracker(t) && !crate::i2p::is_i2p_tracker(t));
+                        asked.extend(own.map(|t| (self.tracker_urls.of(&t), None)));
+                    }
+                    let peer_rx = self
+                        .make_peer_rx(
+                            info_hash,
+                            asked,
+                            start,
+                            opts.force_tracker_interval,
+                            opts.initial_peers.clone().unwrap_or_default(),
+                            discovery,
+                            None,
+                        )
+                        .context("no peer discovery source available to resolve the magnet")?;
                     let resolved_magnet = self
                         .resolve_magnet(info_hash, peer_rx, &trackers, &web_seeds, opts.peer_opts)
                         .await?;

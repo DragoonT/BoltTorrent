@@ -19,6 +19,7 @@ mod disk_files;
 mod features;
 mod i2p;
 mod left_out;
+mod links;
 mod moved;
 mod netx;
 mod no_files;

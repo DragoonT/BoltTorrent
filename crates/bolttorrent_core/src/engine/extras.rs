@@ -262,7 +262,7 @@ impl Shared {
     }
 
     /// The trackers to add to a new download: the list's, then the URL's.
-    fn extra_trackers(&self) -> Vec<Vec<String>> {
+    pub(super) fn extra_trackers(&self) -> Vec<Vec<String>> {
         let net = self.store.lock().settings.net.clone();
         let mut tiers = Vec::new();
         if net.add_trackers_enabled {

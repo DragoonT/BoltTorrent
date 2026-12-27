@@ -62,6 +62,9 @@ items into the signed update file. -->
 - A torrent made from files that something still writes to, such as a recording that goes on, is refused: BoltTorrent names the file that
   changed and writes no .torrent. Until now it said the torrent was ready, though nobody could ever have downloaded it whole. The
   same goes for torrents made through the Web API.
+- With **Add these trackers to new downloads** on, BoltTorrent also asks those trackers for the files of a magnet link that names no tracker.
+  Until now it turned to them only once the files were known, and without the DHT that was never. A link with its own trackers is still
+  asked of them alone, because its torrent may be private. A torrent from a link without trackers no longer has an empty line among them.
 
 ## 2.9.1 — 2026-12-27
 
