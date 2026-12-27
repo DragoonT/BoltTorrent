@@ -16,7 +16,7 @@ use peer_binary_protocol::Message;
 use tracing::{debug, debug_span, info, warn};
 
 use crate::{
-    chunk_tracker::Vouched,
+    chunk_tracker::{Vouched, is_shared},
     peer_connection::WriterRequest,
     torrent_state::{
         check_progress::{CheckProgress, files_in},
@@ -387,16 +387,19 @@ impl TorrentStateLive {
     }
 
     /// The chosen files the piece lies in are written to from now on, and get their length before anybody is
-    /// asked for it: afterwards a file longer than it should be may pass for a whole one (issue #100).
+    /// asked for it: afterwards a file longer than it should be may pass for a whole one (issue #100). A
+    /// longer one that shares the piece keeps its tail (`ChunkTracker::keeps_tail`).
     async fn size_files_of(&self, piece: ValidPieceIndex, chosen: Option<&[usize]>) {
-        let files = self.metadata.file_infos.iter().enumerate();
+        let infos = &self.metadata.file_infos;
+        let shares = |i: usize| is_shared(&self.lengths, infos, piece.get_usize(), i);
+        let files = infos.iter().enumerate();
         let files = files
             .filter(|(i, f)| f.piece_range.contains(&piece.get()) && chosen.is_none_or(|c| c.contains(i)))
             .map(|(i, _)| i);
         self.shared
             .spawner
             .block_in_place_with_semaphore(|| {
-                size_chosen_files(&self.shared, &self.metadata, &*self.files, files, None, |_| false);
+                size_chosen_files(&self.shared, &self.metadata, &*self.files, files, None, shares);
             })
             .await;
     }
@@ -418,13 +421,13 @@ impl TorrentStateLive {
             );
         }
         // The files left as they were at the start, as after any check.
-        let whole = self.files_maybe_whole()?;
+        let keep_tail = self.files_keep_tail()?;
         self.shared
             .spawner
             .block_in_place_with_semaphore(|| {
                 let chosen = (0..self.metadata.file_infos.len())
                     .filter(|idx| chosen.as_ref().is_none_or(|c| c.contains(idx)));
-                size_chosen_files(&self.shared, &self.metadata, &*self.files, chosen, None, |i| whole[i]);
+                size_chosen_files(&self.shared, &self.metadata, &*self.files, chosen, None, |i| keep_tail[i]);
             })
             .await;
         if self.is_finished() {

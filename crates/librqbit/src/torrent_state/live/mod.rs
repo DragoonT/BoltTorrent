@@ -1240,11 +1240,12 @@ impl TorrentStateLive {
         });
     }
 
-    /// By file: `ChunkTracker::may_be_whole`.
-    fn files_maybe_whole(&self) -> anyhow::Result<Vec<bool>> {
-        let g = self.lock_read("files_maybe_whole");
+    /// By file: `ChunkTracker::keeps_tail`.
+    fn files_keep_tail(&self) -> anyhow::Result<Vec<bool>> {
+        let g = self.lock_read("files_keep_tail");
         let chunks = g.get_chunks()?;
-        Ok(self.metadata.file_infos.iter().map(|f| chunks.may_be_whole(f)).collect())
+        let infos = &self.metadata.file_infos;
+        Ok((0..infos.len()).map(|i| chunks.keeps_tail(i, infos)).collect())
     }
 
     pub(crate) fn update_only_files(
@@ -1253,14 +1254,14 @@ impl TorrentStateLive {
         added: &[usize],
     ) -> anyhow::Result<()> {
         // Before their pieces are asked for.
-        let whole = self.files_maybe_whole()?;
+        let keep_tail = self.files_keep_tail()?;
         size_chosen_files(
             &self.shared,
             &self.metadata,
             &*self.files,
             added.iter().copied(),
             None,
-            |i| whole[i],
+            |i| keep_tail[i],
         );
         let hns = self
             .lock_write("update_only_files")

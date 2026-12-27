@@ -9,6 +9,7 @@ use tracing::{debug, trace};
 use crate::{
     bitv::{BitV, BoxBitV},
     file_info::{FileInfo, PieceOrder},
+    torrent_state::check_progress::files_in,
     type_aliases::{BF, BS, FileInfos, FilePriorities},
 };
 
@@ -153,6 +154,13 @@ pub enum ChunkMarkingResult {
     PreviouslyCompleted,
     NotCompleted,
     Completed,
+}
+
+/// BoltTorrent (issue #100): a file other than `index` has bytes in the piece. Padding is no file.
+pub(crate) fn is_shared(lengths: &Lengths, file_infos: &FileInfos, piece: usize, index: usize) -> bool {
+    let size = u64::from(lengths.default_piece_length());
+    let start = piece as u64 * size;
+    files_in(file_infos, start, start + size).any(|(i, f)| i != index && !f.attrs.padding)
 }
 
 impl ChunkTracker {
@@ -489,6 +497,18 @@ impl ChunkTracker {
         let have = self.have.as_slice();
         file_info.piece_range_usize().all(|p| {
             have.get(p).is_some_and(|b| *b) || self.unread.as_ref().is_some_and(|u| u.has(p))
+        })
+    }
+
+    /// BoltTorrent (issue #100): what stands after the end of the file is to stay: it lacks nothing but pieces
+    /// that other files lie in too. Such a piece says nothing against this one, it may be a neighbour that is
+    /// gone or left out. One that lacks a piece of its own is damaged, unfinished or another file.
+    pub(crate) fn keeps_tail(&self, index: usize, file_infos: &FileInfos) -> bool {
+        let have = self.have.as_slice();
+        file_infos[index].piece_range_usize().all(|p| {
+            have.get(p).is_some_and(|b| *b)
+                || self.unread.as_ref().is_some_and(|u| u.has(p))
+                || is_shared(&self.lengths, file_infos, p, index)
         })
     }
 

@@ -51,8 +51,8 @@ items into the signed update file. -->
 - BoltTorrent's data folder can be moved, to another folder, drive or computer: the torrents in the list are found there. Until now each of them
   said "File not found", because the list remembered where the folder had been. If you moved it earlier, your torrents come back with this version.
 - A file that is whole and has something more after its end keeps it. A start of BoltTorrent, a check or an add used to cut those bytes off without
-  a word. Now it happens only when you choose **Cut off the extra** on the **Files** tab. A file that lacks a part still gets its right length
-  when it is downloaded.
+  a word. Now they go when you choose **Cut off the extra** on the **Files** tab. BoltTorrent itself still gives the right length to a file that
+  its check finds unfinished or damaged, and to a longer one you had left out and tick later: it takes that for another file and downloads it.
 
 ## 2.9.0 — 2026-12-26
 

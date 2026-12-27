@@ -21,15 +21,15 @@ pub struct TorrentStatePaused {
 
 /// Gives the chosen files their length on disk. One that cannot get it is only logged: the
 /// first piece written to it fails with the reason. `on_disk`: the lengths they have, when they were
-/// looked at a moment ago. `may_be_whole`: a file nothing is missing of as far as is known
-/// (`ChunkTracker::may_be_whole`). What such a one has after its end is the user's, and stays (issue #100).
+/// looked at a moment ago. `keeps_tail`: a longer file that is not cut (`ChunkTracker::keeps_tail`): what it has
+/// after its end is the user's (issue #100).
 pub(crate) fn size_chosen_files(
     shared: &ManagedTorrentShared,
     metadata: &TorrentMetadata,
     files: &dyn TorrentStorage,
     chosen: impl Iterator<Item = usize>,
     on_disk: Option<&[Option<u64>]>,
-    may_be_whole: impl Fn(usize) -> bool,
+    keeps_tail: impl Fn(usize) -> bool,
 ) {
     for idx in chosen {
         let Some(fi) = metadata.file_infos.get(idx) else {
@@ -46,7 +46,7 @@ pub(crate) fn size_chosen_files(
             };
             there.is_some_and(|there| there > fi.len)
         };
-        if may_be_whole(idx) && is_longer() {
+        if keeps_tail(idx) && is_longer() {
             continue;
         }
         // Issue #72: the pieces that were hashed are still here after it.
@@ -93,9 +93,9 @@ impl TorrentStatePaused {
         self.chunk_tracker
             .update_only_files(&self.metadata.file_infos, only_files)?;
         if !added.is_empty() {
-            let whole = |i: usize| self.chunk_tracker.may_be_whole(&self.metadata.file_infos[i]);
+            let keeps_tail = |i: usize| self.chunk_tracker.keeps_tail(i, &self.metadata.file_infos);
             let files = added.iter().copied();
-            size_chosen_files(&self.shared, &self.metadata, &*self.files, files, None, whole);
+            size_chosen_files(&self.shared, &self.metadata, &*self.files, files, None, keeps_tail);
             // Closes what that opened: nothing is written while the torrent is paused.
             self.files = self.files.take()?;
         }

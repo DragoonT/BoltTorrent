@@ -218,3 +218,106 @@ async fn only_a_file_that_is_written_to_gets_its_length() {
         b.stop().await;
     }
 }
+
+/// Files that share pieces, as in most torrents: a.bin ends in the piece small.txt lies in, and big.bin begins
+/// there.
+fn unaligned(salt: u64) -> Files {
+    vec![
+        ("a.bin", noise(salt + 1, 3 * PIECE + 5000)),
+        ("big.bin", noise(salt + 2, 4 * PIECE)),
+        ("small.txt", noise(salt + 3, 700)),
+    ]
+}
+
+fn with_tail(data: &[u8]) -> Vec<u8> {
+    [data, &[7; 2 * PIECE]].concat()
+}
+
+fn starts_right(now: &[u8], data: &[u8]) -> bool {
+    now.len() == data.len() + 2 * PIECE && now[..data.len()] == *data && now[data.len()..].iter().all(|b| *b == 7)
+}
+
+/// A whole file whose neighbour is gone: only the piece they share is missing, and what stands after the
+/// file's end stays. So it is with a small file that has no piece of its own, of which nobody can say
+/// anything. The download then writes the shared piece and leaves the rest of them alone.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_neighbour_that_is_gone_costs_no_bytes() {
+    for (salt, waits) in [(580, false), (590, true)] {
+        let dir = tempfile::tempdir().unwrap();
+        let mut b = Bench::new(dir.path(), 1).await;
+        let made = unaligned(salt);
+        let seed = listed_real(&b.engine, &b.root, "Set", &made, 1).await;
+        let peer = b.seeder(&seed, &made).await;
+        put_file(&b.engine, &seed, "a.bin", &with_tail(&made[0].1));
+        put_file(&b.engine, &seed, "small.txt", &with_tail(&made[2].1));
+        if waits {
+            b.take_place();
+        }
+        b.attach(&seed, Vec::new()).await;
+        b.until("it runs", || b.handle(&seed).live().is_some()).await;
+        b.free_place();
+        b.until("all is read", || b.missing(&seed).is_none()).await;
+        b.tick().await;
+        for i in [0, 2] {
+            let (rel, data) = &made[i];
+            assert!(starts_right(&read(&seed.folder, rel), data), "{rel}, waits: {waits}");
+        }
+        b.meet(&seed, peer).await;
+        b.until("it is finished", || b.row(&seed).finished).await;
+        assert!(read(&seed.folder, "big.bin") == made[1].1);
+        for i in [0, 2] {
+            let (rel, data) = &made[i];
+            assert!(starts_right(&read(&seed.folder, rel), data), "{rel}, finished, waits: {waits}");
+        }
+        b.stop().await;
+    }
+}
+
+/// The neighbour is not chosen, and gone: a finished download starts and is checked.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_neighbour_that_is_left_out_costs_no_bytes() {
+    let dir = tempfile::tempdir().unwrap();
+    let b = Bench::new(dir.path(), 1).await;
+    let made = unaligned(600);
+    let seed = listed_real(&b.engine, &b.root, "Set", &made, 1).await;
+    {
+        let mut store = b.sh().store.lock();
+        let record = store.find_mut(&seed.info_hash).unwrap();
+        (record.finished_unix, record.only_files) = (Some(5), Some(vec![0]));
+    }
+    put_file(&b.engine, &seed, "a.bin", &with_tail(&made[0].1));
+    for way in ["a start", "Check files", "a resume"] {
+        match way {
+            "a start" => b.attach(&seed, Vec::new()).await,
+            "Check files" => b.engine.recheck(&seed.info_hash).await.unwrap(),
+            _ => {
+                b.engine.set_paused(&seed.info_hash, true).await.unwrap();
+                b.engine.set_paused(&seed.info_hash, false).await.unwrap();
+            }
+        }
+        b.until(way, || b.handle(&seed).live().is_some()).await;
+        for _ in 0..20 {
+            b.tick().await;
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+        assert!(starts_right(&read(&seed.folder, "a.bin"), &made[0].1), "{way}");
+    }
+    b.stop().await;
+}
+
+/// Another file altogether under the name: it lacks pieces that are its alone, is downloaded over and gets
+/// its length, whether its neighbours are there or not.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn another_file_under_the_name_gets_its_length() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut b = Bench::new(dir.path(), 1).await;
+    let made = unaligned(610);
+    let seed = listed_real(&b.engine, &b.root, "Set", &made, 1).await;
+    let peer = b.seeder(&seed, &made).await;
+    put_file(&b.engine, &seed, "a.bin", &noise(999, 6 * PIECE));
+    put_file(&b.engine, &seed, "small.txt", &made[2].1);
+    b.attach(&seed, vec![peer]).await;
+    b.until("it is finished", || b.row(&seed).finished).await;
+    b.assert_whole(&seed, &made);
+    b.stop().await;
+}

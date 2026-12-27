@@ -946,12 +946,14 @@ impl TorrentStateInitializing {
         // They get it when it goes on; one with pieces still to be read, when those are.
         let may_size = !self.shared.options.stop_if_incomplete || hns.progress() >= hns.total();
         let is_chosen = |idx: &usize| only_files.as_ref().is_none_or(|v| v.contains(idx));
+        let keeps_tail = |i: usize| chunk_tracker.keeps_tail(i, &self.metadata.file_infos);
         *self.shared.left_unsized.lock() = if may_size || waits {
             Vec::new()
         } else {
             let infos = self.metadata.file_infos.iter().enumerate();
-            let lacking = infos.filter(|(_, f)| !chunk_tracker.may_be_whole(f)).map(|(i, _)| i);
-            lacking.filter(is_chosen).collect()
+            let lacking = infos.filter(|(_, f)| !chunk_tracker.may_be_whole(f));
+            let lacking = lacking.filter(|(i, f)| !(on_disk[*i] > Some(f.len) && keeps_tail(*i)));
+            lacking.map(|(i, _)| i).filter(is_chosen).collect()
         };
         self.shared
             .spawner
@@ -961,7 +963,7 @@ impl TorrentStateInitializing {
                     .filter(|_| may_size)
                     .filter(is_chosen)
                     .filter(|idx| !waits || !whole(*idx));
-                size_chosen_files(&self.shared, &self.metadata, &*self.files, chosen, Some(&on_disk), whole);
+                size_chosen_files(&self.shared, &self.metadata, &*self.files, chosen, Some(&on_disk), keeps_tail);
             })
             .await;
         if save_hashed {
