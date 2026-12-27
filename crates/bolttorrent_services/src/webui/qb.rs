@@ -7,6 +7,7 @@ use serde_json::{Map, Value, json};
 
 use bolttorrent_core::{
     Asked, FilePriority, Kind, LimitChoice, PauseReason, SeedState, ShareAction, TorrentRow,
+    UpDown,
 };
 
 use crate::state::AppState;
@@ -389,13 +390,14 @@ pub fn paths(t: &TorrentRow, info: &StaticInfo) -> (String, String, String) {
     }
 }
 
-/// One torrent of `torrents/info` and `sync/maindata`.
+/// One torrent of `torrents/info` and `sync/maindata`. `moved`: its bytes since the program started.
 pub fn torrent_json(
     t: &TorrentRow,
     info: &StaticInfo,
     priority: i64,
     last_activity: u64,
     now: u64,
+    moved: UpDown,
 ) -> Map<String, Value> {
     let (save_path, content_path, download_path) = paths(t, info);
     let seeds = t
@@ -464,7 +466,8 @@ pub fn torrent_json(
     put("dlspeed", json!(t.down_speed_bps));
     put("download_path", json!(download_path));
     put("downloaded", json!(t.downloaded_bytes));
-    put("downloaded_session", json!(t.downloaded_bytes));
+    // The list can be a moment older than the count.
+    put("downloaded_session", json!(moved.down.min(t.downloaded_bytes)));
     put("eta", json!(t.eta_secs.unwrap_or(MAX_ETA).min(MAX_ETA)));
     put("f_l_piece_prio", json!(t.first_last_pieces));
     put("force_start", json!(t.forced));
@@ -544,7 +547,7 @@ pub fn torrent_json(
     put("trackers_count", json!(info.trackers.len()));
     put("up_limit", json!(kib(t.up_limit_kib)));
     put("uploaded", json!(t.uploaded_bytes));
-    put("uploaded_session", json!(t.uploaded_bytes));
+    put("uploaded_session", json!(moved.up.min(t.uploaded_bytes)));
     put("upspeed", json!(t.up_speed_bps));
     put("error", json!(t.error.clone().unwrap_or_default()));
     // BoltTorrent's own: Air (a release of one's own files) or Intake (a download)
@@ -704,13 +707,27 @@ mod tests {
         }
     }
 
+    /// Issue #140: the bytes of this run beside those of all time.
+    #[test]
+    fn the_session_is_not_all_time() {
+        let t = TorrentRow { uploaded_bytes: 700, downloaded_bytes: 9000, ..Default::default() };
+        let told = |up, down| {
+            let m = torrent_json(&t, &StaticInfo::default(), 0, 0, 0, UpDown { up, down });
+            assert_eq!((&m["uploaded"], &m["downloaded"]), (&json!(700), &json!(9000)));
+            (m["uploaded_session"].clone(), m["downloaded_session"].clone())
+        };
+        assert_eq!(told(0, 0), (json!(0), json!(0)), "right after a start");
+        assert_eq!(told(20, 5), (json!(20), json!(5)));
+        assert_eq!(told(701, 0), (json!(700), json!(0)), "never more than in all");
+    }
+
     #[test]
     fn tracker_status_uses_the_best_announce_and_counts_working_trackers() {
         use bolttorrent_core::status::TrackerRow;
 
         let mut t = row(SeedState::Seeding);
         let mut info = StaticInfo::default();
-        let json = |t: &TorrentRow, info: &StaticInfo| torrent_json(t, info, 0, 0, 0);
+        let json = |t: &TorrentRow, info: &StaticInfo| torrent_json(t, info, 0, 0, 0, UpDown::default());
         assert_eq!(json(&t, &info)["tracker_status"], "disabled");
         info.trackers = vec!["http://a.example/ann?…".into(), "http://b.example/ann".into()];
         assert_eq!(json(&t, &info)["tracker_status"], "not_contacted");
@@ -792,7 +809,7 @@ mod tests {
     fn a_stopped_torrent_says_why_beside_its_state() {
         let info = StaticInfo::default();
         let said = |t: &TorrentRow| {
-            let m = torrent_json(t, &info, 0, 0, 0);
+            let m = torrent_json(t, &info, 0, 0, 0, UpDown::default());
             (m["state"].as_str().unwrap().to_owned(), m["stop_reason"].as_str().unwrap().to_owned())
         };
         let stopped = |state, reason| {
@@ -813,7 +830,7 @@ mod tests {
         let mut t = stopped(SeedState::Paused, PauseReason::Manual);
         (t.finished, t.no_files, t.selected_bytes, t.progress_bytes) = (false, true, 0, 0);
         assert_eq!(said(&t), ("stoppedDL".to_owned(), "no_files".to_owned()));
-        let m = torrent_json(&t, &info, 0, 0, 0);
+        let m = torrent_json(&t, &info, 0, 0, 0, UpDown::default());
         assert_eq!((&m["size"], &m["progress"], &m["amount_left"]), (&json!(0), &json!(0.0), &json!(0)));
         assert!(!filter_matches("completed", &m) && filter_matches("stopped", &m));
         let queued = stopped(SeedState::Queued, PauseReason::Queue);
@@ -829,7 +846,7 @@ mod tests {
     fn what_was_asked_and_has_not_begun_is_told() {
         let info = StaticInfo::default();
         let mut t = row(SeedState::Seeding);
-        let told = |t: &TorrentRow| torrent_json(t, &info, 0, 0, 0)["bolttorrent_asked"].clone();
+        let told = |t: &TorrentRow| torrent_json(t, &info, 0, 0, 0, UpDown::default())["bolttorrent_asked"].clone();
         assert_eq!(told(&t), Value::Null);
         for (asked, word) in
             [(Asked::Pause, "stop"), (Asked::Start, "start"), (Asked::Check, "recheck")]
@@ -847,7 +864,7 @@ mod tests {
         let info = StaticInfo::default();
         let waits = |state| {
             let t = row(state);
-            let m = torrent_json(&t, &info, 0, 0, 0);
+            let m = torrent_json(&t, &info, 0, 0, 0, UpDown::default());
             (m["state"].clone(), m["bolttorrent_waits"].clone())
         };
         assert_eq!(
@@ -862,12 +879,12 @@ mod tests {
         // Air's torrents wait in the same line of checks and read the same (issue #17).
         let mut air = row(SeedState::CheckWaiting);
         air.kind = Kind::Air;
-        let m = torrent_json(&air, &info, 0, 0, 0);
+        let m = torrent_json(&air, &info, 0, 0, 0, UpDown::default());
         assert_eq!(
             (&m["state"], &m["bolttorrent_waits"], &m["progress"]),
             (&json!("checkingResumeData"), &json!("check"), &json!(0.0))
         );
-        let loading = torrent_json(&row(SeedState::LoadWaiting), &info, 0, 0, 0);
+        let loading = torrent_json(&row(SeedState::LoadWaiting), &info, 0, 0, 0, UpDown::default());
         assert!(filter_matches("checking", &loading));
     }
 
@@ -882,7 +899,7 @@ mod tests {
         t.selected_bytes = 10_000;
         t.progress_bytes = 2_000;
         let told = |t: &TorrentRow| {
-            let m = torrent_json(t, &info, 0, 0, 0);
+            let m = torrent_json(t, &info, 0, 0, 0, UpDown::default());
             [
                 "state",
                 "progress",
@@ -909,7 +926,7 @@ mod tests {
         assert_eq!(told(&t), here("checkingResumeData", 5_000, Value::Null));
         t.state = SeedState::Paused;
         assert_eq!(told(&t), here("stoppedDL", 5_000, Value::Null));
-        assert!(!filter_matches("completed", &torrent_json(&t, &info, 0, 0, 0)));
+        assert!(!filter_matches("completed", &torrent_json(&t, &info, 0, 0, 0, UpDown::default())));
     }
 
     #[test]
@@ -943,7 +960,7 @@ mod tests {
             (t.finished, t.progress_bytes) = (true, t.selected_bytes);
             t
         };
-        let json_of = |t: &TorrentRow| torrent_json(t, &info, 0, 0, 0);
+        let json_of = |t: &TorrentRow| torrent_json(t, &info, 0, 0, 0, UpDown::default());
         assert!(filter_matches("completed", &json_of(&finished(SeedState::Seeding))));
         assert!(filter_matches("completed", &json_of(&finished(SeedState::Paused))));
         for state in [
@@ -994,7 +1011,7 @@ mod tests {
     #[test]
     fn a_check_says_how_far_it_read_not_the_guess_before_it() {
         let info = StaticInfo::default();
-        let field = |t: &TorrentRow, k: &str| torrent_json(t, &info, 0, 0, 0)[k].clone();
+        let field = |t: &TorrentRow, k: &str| torrent_json(t, &info, 0, 0, 0, UpDown::default())[k].clone();
         let mut t = row(SeedState::Checking { fraction: 0.25 });
         t.finished = true;
         t.selected_bytes = 10_000;
@@ -1061,7 +1078,7 @@ mod tests {
         let info = StaticInfo::default();
         let mut t = row(SeedState::Paused);
         t.added_unix = 1000;
-        let at = |t: &TorrentRow, now| torrent_json(t, &info, 0, last_activity(t, 0, now), now);
+        let at = |t: &TorrentRow, now| torrent_json(t, &info, 0, last_activity(t, 0, now), now, UpDown::default());
         assert_eq!(at(&t, 5000), at(&t, 9000));
         t.finished = true;
         t.finished_unix = Some(3000);
@@ -1102,13 +1119,13 @@ mod tests {
         let (save, content, _) = paths(&t, &info);
         assert_eq!((save.as_str(), content), (films.as_str(), t.folder.display().to_string()));
         assert_eq!(root_name(&t).as_deref(), Some("Куклы"));
-        let json = torrent_json(&t, &info, 0, 0, 0);
+        let json = torrent_json(&t, &info, 0, 0, 0, UpDown::default());
         assert_eq!(json["root_path"], t.folder.display().to_string());
         // Straight into a folder that happens to have the torrent's name.
         t.folder = Path::new("films").join("Dollhouse.S01 - ТВ3");
         t.root = None;
         assert_eq!(paths(&t, &info).0, t.folder.display().to_string());
         assert_eq!(root_name(&t), None);
-        assert_eq!(torrent_json(&t, &info, 0, 0, 0)["root_path"], "");
+        assert_eq!(torrent_json(&t, &info, 0, 0, 0, UpDown::default())["root_path"], "");
     }
 }

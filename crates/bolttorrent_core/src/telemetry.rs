@@ -171,6 +171,8 @@ pub(crate) struct Telemetry {
     pub observed: HashMap<String, Observation>,
     pending: HashMap<String, PendingTraffic>,
     spells: HashMap<String, UploadSpell>,
+    /// Bytes up and down of each torrent since the program started: only of those that moved any.
+    moved: HashMap<String, UpDown>,
     /// The incoming counter of Air's session at the last look, and when that was.
     air_seen: Option<(u64, u64)>,
     /// Issue #37: every event goes into the journal of torrents too.
@@ -212,6 +214,7 @@ impl Telemetry {
             observed: HashMap::new(),
             pending: HashMap::new(),
             spells: HashMap::new(),
+            moved: HashMap::new(),
             air_seen: None,
             told: None,
         };
@@ -448,6 +451,24 @@ impl Telemetry {
             pending.disk = pending.disk.saturating_add(disk);
             pending.peers_max = pending.peers_max.max(peers);
         }
+        self.count_moved(&seed.info_hash, up, down);
+    }
+
+    fn count_moved(&mut self, hash: &str, up: u64, down: u64) {
+        if up == 0 && down == 0 {
+            return;
+        }
+        if let Some(moved) = self.moved.get_mut(hash) {
+            moved.up = moved.up.saturating_add(up);
+            moved.down = moved.down.saturating_add(down);
+        } else {
+            self.moved.insert(hash.to_owned(), UpDown { up, down });
+        }
+    }
+
+    /// Bytes of each torrent since the program started. One that is not here moved nothing.
+    pub fn moved(&self) -> &HashMap<String, UpDown> {
+        &self.moved
     }
 
     /// What a direct download (issue #46) received since the last look: it counts with the
@@ -459,6 +480,7 @@ impl Telemetry {
         });
         traffic.down = traffic.down.saturating_add(bytes);
         traffic.disk = traffic.disk.saturating_add(bytes);
+        self.count_moved(id, 0, bytes);
     }
 
     pub fn record_direct_event(&mut self, kind: EventKind, id: &str, name: &str, text: &str) {
@@ -541,6 +563,7 @@ impl Telemetry {
     pub fn remove_seed(&mut self, hash: &str) -> Vec<(u64, u64)> {
         self.observed.remove(hash);
         self.spells.remove(hash);
+        self.moved.remove(hash);
         self.trend.take(hash)
     }
 

@@ -25,6 +25,12 @@ impl Engine {
         self.shared.telemetry.lock().received(hash, since)
     }
 
+    /// Bytes up and down of each torrent since the program started, whatever was paused or
+    /// restarted meanwhile. One that is not here moved nothing.
+    pub fn moved_since_start(&self) -> std::collections::HashMap<String, crate::UpDown> {
+        self.shared.telemetry.lock().moved().clone()
+    }
+
     /// What the torrent uploaded by the quarter of a day, a month back.
     pub fn upload_days(&self, hash: &str) -> UploadDays {
         self.shared.telemetry.lock().upload_days(hash)

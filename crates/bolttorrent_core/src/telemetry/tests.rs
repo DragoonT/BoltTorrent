@@ -84,6 +84,28 @@ fn live_copy_marks_keep_all_crossings_and_log_the_highest() {
     assert_eq!(seed.first_copy_unix, Some(100));
 }
 
+/// Issue #140: the bytes of this run, apart from the totals the list has kept.
+#[test]
+fn a_run_counts_its_own_bytes_and_only_of_what_moved() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut telemetry = Telemetry::load(dir.path()).unwrap();
+    let kept = |hash: &str| Seed { info_hash: hash.into(), uploaded_total: 700, downloaded_total: 9000, ..Seed::default() };
+    let (mut a, mut resting) = (kept("a"), kept("resting"));
+    telemetry.add_traffic(&mut a, (0, 0, 0), 0, 1000);
+    telemetry.add_traffic(&mut resting, (0, 0, 0), 0, 1000);
+    assert!(telemetry.moved().is_empty(), "nothing is kept for a torrent at rest");
+    telemetry.add_traffic(&mut a, (10, 5, 5), 1, 1001);
+    // attached again: its counter begins anew
+    telemetry.observed.remove("a");
+    telemetry.add_traffic(&mut a, (3, 0, 0), 1, 1002);
+    assert_eq!((a.uploaded_total, a.downloaded_total), (713, 9005));
+    assert_eq!((telemetry.moved().len(), telemetry.moved()["a"]), (1, UpDown { up: 13, down: 5 }));
+    telemetry.count_direct("link", "file.iso", 40);
+    assert_eq!(telemetry.moved()["link"], UpDown { up: 0, down: 40 });
+    telemetry.remove_seed("a");
+    assert!(!telemetry.moved().contains_key("a"));
+}
+
 #[test]
 fn hourly_upload_uses_deltas_and_keeps_a_rolling_clock_window() {
     let dir = tempfile::tempdir().unwrap();

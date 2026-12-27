@@ -10,7 +10,7 @@ use std::{
 use hyper::{Method, StatusCode, header};
 use serde_json::{Map, Value, json};
 
-use bolttorrent_core::{Batch, SpeedMode, TorrentRow};
+use bolttorrent_core::{Batch, SpeedMode, TorrentRow, UpDown};
 
 use super::{
     api_app, api_extra, api_torrents, auth,
@@ -688,12 +688,14 @@ type Infos = HashMap<String, Arc<qb::StaticInfo>>;
 pub fn torrents_map(state: &AppState) -> Map<String, Value> {
     let snap = state.engine.torrents_snapshot();
     let infos = qb::static_infos(state, &snap.torrents);
-    list_json(&snap.torrents, &infos, &mut state.webui.activity.lock(), qb::unix_now())
+    let moved = state.engine.moved_since_start();
+    list_json(&snap.torrents, &infos, &moved, &mut state.webui.activity.lock(), qb::unix_now())
 }
 
 fn list_json(
     torrents: &[TorrentRow],
     infos: &Infos,
+    moved: &HashMap<String, UpDown>,
     activity: &mut HashMap<String, u64>,
     now: u64,
 ) -> Map<String, Value> {
@@ -709,7 +711,14 @@ fn list_json(
         let prio = ranks.get(&t.info_hash).copied().unwrap_or(0);
         out.insert(
             t.info_hash.clone(),
-            Value::Object(qb::torrent_json(t, info, prio, *last, now)),
+            Value::Object(qb::torrent_json(
+                t,
+                info,
+                prio,
+                *last,
+                now,
+                moved.get(&t.info_hash).copied().unwrap_or_default(),
+            )),
         );
     }
     out
@@ -732,9 +741,10 @@ fn trackers_map(torrents: &[TorrentRow], infos: &Infos) -> Map<String, Value> {
 fn main_data(state: &AppState) -> Value {
     let snap = state.engine.torrents_snapshot();
     let infos = qb::static_infos(state, &snap.torrents);
+    let moved = state.engine.moved_since_start();
     let now = qb::unix_now();
     json!({
-        "torrents": list_json(&snap.torrents, &infos, &mut state.webui.activity.lock(), now),
+        "torrents": list_json(&snap.torrents, &infos, &moved, &mut state.webui.activity.lock(), now),
         "categories": categories_json(state),
         "tags": all_tags(state),
         "server_state": server_state(state),
@@ -1431,7 +1441,7 @@ mod tests {
         let mut activity = HashMap::new();
         let mut mem = auth::Memory::default();
         let mut poll = |rows: &[TorrentRow], rid: i64, secs: u64| {
-            let data = json!({ "torrents": list_json(rows, &infos, &mut activity, NOW + secs) });
+            let data = json!({ "torrents": list_json(rows, &infos, &HashMap::new(), &mut activity, NOW + secs) });
             answer_sync(&mut mem, rid, data, |old, new| {
                 hold_clocks(old, new);
                 main_delta(old, new)

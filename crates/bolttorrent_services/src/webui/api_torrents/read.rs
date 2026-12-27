@@ -82,6 +82,7 @@ pub(super) fn properties(ctx: &Ctx) -> ApiResult {
         .filter(|p| p.progress.is_some_and(|p| p >= 1.0))
         .count();
     let opt = |v: Option<u64>| v.map_or(-1, |v| v as i64);
+    let moved = ctx.state.engine.moved_since_start().get(&t.info_hash).copied().unwrap_or_default();
     // json! has a recursion limit: two halves
     let mut out = json!({
         "addition_date": t.added_unix,
@@ -123,10 +124,10 @@ pub(super) fn properties(ctx: &Ctx) -> ApiResult {
         "share_ratio": qb::ratio(&t),
         "time_elapsed": if t.finished { t.seeding_secs } else { elapsed },
         "total_downloaded": t.downloaded_bytes,
-        "total_downloaded_session": t.downloaded_bytes,
+        "total_downloaded_session": moved.down.min(t.downloaded_bytes),
         "total_size": t.total_bytes,
         "total_uploaded": t.uploaded_bytes,
-        "total_uploaded_session": t.uploaded_bytes,
+        "total_uploaded_session": moved.up.min(t.uploaded_bytes),
         "total_wasted": 0,
         "up_limit": t.up_limit_kib.map_or(-1, |k| i64::from(k) * 1024),
         "up_speed": t.up_speed_bps,

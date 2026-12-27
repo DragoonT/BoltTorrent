@@ -43,6 +43,8 @@ items into the signed update file. -->
 - The watched folders can be set over the Web API: `scan_dirs` of `app/setPreferences` is saved now, in qBittorrent's terms (`0` the folder itself,
   `1` the usual download folder, or a full path). Until now it was answered with 200 and forgotten. What a folder has besides, such as its
   category, stays. `app/preferences` shows all the folders that are watched, not only those with options of their own.
+- In the Web API, `uploaded_session` and `downloaded_session` of a torrent are what it moved since BoltTorrent started. Until now they
+  repeated the totals of all time, also right after a start. The same goes for both `…_session` fields of `torrents/properties`.
 
 ## 2.9.1 — 2026-12-27
 
