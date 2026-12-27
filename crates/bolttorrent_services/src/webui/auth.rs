@@ -1085,7 +1085,8 @@ mod tests {
     #[test]
     fn what_the_browser_says_of_the_site_decides() {
         let own = "http://nas.lan:8080";
-        let table: &[(Option<&str>, Option<&str>, Option<&str>, bool, &str)] = &[
+        type Sent = Option<&'static str>;
+        let table: &[(Sent, Sent, Sent, bool, &str)] = &[
             // Our own page, whatever happened to the other headers on the way.
             (Some("same-origin"), Some(own), Some(own), true, "our page"),
             (Some("same-origin"), Some("null"), None, true, "our page with a strict Referrer-Policy"),
