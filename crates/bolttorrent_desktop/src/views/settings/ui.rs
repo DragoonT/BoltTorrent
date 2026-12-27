@@ -80,6 +80,7 @@
 //!   (round 12, «Справка рядом»: a «?» after the title for a word people may not know; it opens a
 //!   card with what it is, an example and when to change it, from `help.rs`; several terms in one
 //!   card. A row with a «?» shows only the first sentence of its hint; the rest goes to the card).
+//!   A list that may be long is one [`Row::made`] of the rows in sight (the banned peers).
 //! * Ready rows: [`switch_row`] (on/off), [`check_row`] (a SQUARE tick box before the title, for
 //!   items of a list: which notifications, which columns), `SettingsView::num_row`
 //!   ([`super::Num`]: a number box with its unit and «без предела» inside), and

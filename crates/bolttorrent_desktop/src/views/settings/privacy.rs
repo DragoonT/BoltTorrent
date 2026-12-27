@@ -1,10 +1,10 @@
 //! Privacy (the IP blocklist, banned peers and bans by range, the SOCKS5 proxy, the system proxy
 //! and anonymous mode), and the watched folders and categories of Downloads (in the «Группы» rows).
 
-use bolttorrent_core::netx::{bans_file, sorted_bans};
+use bolttorrent_core::netx::bans_file;
 use gpui_kit::{
     AppContext as _, AsyncApp, ClipboardItem, Context, Div, Focusable as _, InteractiveElement as _,
-    ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _, WeakEntity, Window, div, px,
+    IntoElement as _, ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _, WeakEntity, Window, div, px,
 };
 
 use super::{Key, SettingsView, category_rules::rules_line, defaults, fields::same_path, fmt_num, help::Term, ui};
@@ -14,11 +14,16 @@ use crate::{
     i18n::{L, Lf, plural},
     model::Lane,
     theme::Palette,
-    views::dialogs::{downloads_dir, leaf},
+    views::{
+        dialogs::{downloads_dir, leaf},
+        list::viewport::line_key,
+    },
 };
 
 /// How many banned addresses show before «Показать все».
 const BANS_SHOWN: usize = 10;
+/// How many of a long list a search shows at most.
+const BANS_FOUND: usize = 50;
 
 impl SettingsView {
     pub(super) fn privacy(
@@ -217,19 +222,19 @@ impl SettingsView {
                 "Addresses you banned yourself: here, or on the Peers tab of a torrent's details",
                 "Адреса, которые вы заблокировали сами: здесь или в подробностях раздачи, на вкладке «Пиры»",
             ));
-        let sorted = sorted_bans(list);
-        let n = sorted.len();
+        let bans = self.net.bans(list);
+        let n = bans.sorted.len();
         if n > 0 {
-            let (text, to_file) = (sorted.join("\n"), list.to_vec());
+            let (of_copy, of_file) = (bans.clone(), bans.clone());
             let copy = ui::button("set-banned-copy", Some("copy"), L("Copy all", "Скопировать все"), p).on_click(
                 cx.listener(move |this, _, _, cx| {
-                    cx.write_to_clipboard(ClipboardItem::new_string(text.clone()));
+                    cx.write_to_clipboard(ClipboardItem::new_string(of_copy.sorted.join("\n")));
                     let said = Lf!("The list is copied ({n})", "Список скопирован ({n})", n = fmt_num(n as u64));
                     this.toast_info(&said, cx);
                 }),
             );
             let save = ui::button("set-banned-save", Some("file"), L("Save to a file…", "Сохранить в файл…"), p)
-                .on_click(cx.listener(move |this, _, _, cx| this.save_bans(to_file.clone(), cx)));
+                .on_click(cx.listener(move |this, _, _, cx| this.save_bans(of_file.list.clone(), cx)));
             g = g.row(
                 ui::Row::new("set-banned-all", L("The whole list", "Весь список"))
                     .hint(Lf!(
@@ -241,28 +246,52 @@ impl SettingsView {
                     .control(div().flex().flex_wrap().justify_end().gap(px(6.)).child(copy).child(save)),
             );
         }
-        // The search looks through all of them.
         let folds = n > BANS_SHOWN + 2;
-        let shown = if folds && !self.net.all_bans && !ui::searching() { BANS_SHOWN } else { n };
-        for (i, ip) in sorted.into_iter().take(shown).enumerate() {
-            let of = ip.to_owned();
-            g = g.row(
-                ui::Row::new(SharedString::from(format!("set-banned-{i}")), ip.to_owned())
-                    .mono()
-                    .slim()
-                    .keywords(words)
-                    .control(
-                        ui::acts().child(
-                            ui::x_btn(
-                                SharedString::from(format!("set-unban-{i}")),
-                                "x",
-                                Lf!("Unban {ip}", "Разблокировать {ip}"),
-                                p,
-                            )
-                            .on_click(cx.listener(move |this, _, _, cx| this.unban(vec![of.clone()], cx))),
-                        ),
-                    ),
-            );
+        let row = |i: usize, cx: &mut Context<Self>| {
+            let ip = &bans.sorted[i];
+            let of = ip.to_string();
+            ui::Row::new(SharedString::from(format!("set-banned-{i}")), ip.clone()).mono().slim().keywords(words).control(
+                ui::acts().child(
+                    ui::x_btn(
+                        SharedString::from(format!("set-unban-{i}")),
+                        "x",
+                        Lf!("Unban {ip}", "Разблокировать {ip}"),
+                        p,
+                    )
+                    .on_click(cx.listener(move |this, _, _, cx| this.unban(vec![of.clone()], cx))),
+                ),
+            )
+        };
+        let shown = if folds && !self.net.all_bans { BANS_SHOWN } else { n };
+        if ui::searching() {
+            // Of a long list, those that hold what was typed.
+            let asked = &self.net.asked;
+            let of = |i: &usize| !folds || asked.iter().any(|a| !a.marks(&bans.sorted[*i]).is_empty());
+            let found: Vec<usize> = (0..n).filter(of).collect();
+            for i in found.iter().take(BANS_FOUND) {
+                g = g.row(row(*i, cx));
+            }
+            let left = found.len().saturating_sub(BANS_FOUND);
+            if left > 0 && let Some(q) = asked.iter().find(|a| !a.marks(&bans.sorted[found[0]]).is_empty()) {
+                let title = Lf!(
+                    "“{q}”: {left} more among the banned peers",
+                    "«{q}»: ещё {left} среди заблокированных",
+                    q = q.text(),
+                    left = fmt_num(left as u64),
+                );
+                let hint = L("Type more of the address to find the one you need", "Допишите адрес, чтобы найти нужный");
+                g = g.row(ui::Row::new("set-banned-more", title).hint(hint));
+            }
+        } else if n > 0 {
+            let key = |i: usize| line_key(&bans.sorted[i]);
+            let part = self.net.ban_lines.part(&self.scroll, shown, 41., key, None, window);
+            let rows = part.range.clone().map(|i| {
+                // Each has the line over it, the first one unseen: all are as high.
+                let line = if i > 0 { p.line } else { p.line.opacity(0.) };
+                (key(i), div().border_t_1().border_color(line).child(row(i, cx).draw(p)).into_any_element())
+            });
+            let rows = rows.collect();
+            g = g.row(ui::Row::made("set-banned-rows", self.net.ban_lines.list(part, rows, &self.scroll, cx.entity_id())));
         }
         if folds && !ui::searching() {
             let (icon, label) = if self.net.all_bans {

@@ -164,6 +164,9 @@ $views = [ordered]@{
     "settings-downloads-unreached" = "look=classic&scenario=unreached&open=settings&section=downloads&theme=light"
     # Issue #95: a long list of banned peers, folded.
     "settings-bans"                = "scenario=bans&open=settings&section=privacy&settings-show=jump:set-banned-all"
+    # Five thousand of them, all shown: only the rows in sight are drawn.
+    "settings-bans-long"           = "scenario=bans-long&open=settings&section=privacy&settings-show=bans"
+    "settings-bans-long-classic"   = "look=classic&scenario=bans-long&open=settings&section=privacy&settings-show=bans"
     "settings-privacy-dark"        = "open=settings&section=privacy&theme=dark"
     "settings-privacy-light"       = "open=settings&section=privacy&theme=light"
     "settings-privacy-classic"     = "look=classic&open=settings&section=privacy&theme=light"

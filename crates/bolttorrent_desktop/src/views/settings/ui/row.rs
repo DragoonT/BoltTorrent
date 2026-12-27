@@ -28,6 +28,8 @@ pub struct Row {
     slim: bool,
     /// The terms its «?» explains (none: no «?»).
     pub(super) help: Vec<Term>,
+    /// It is this and nothing else (`Row::made`).
+    made: Option<AnyElement>,
 }
 
 /// What «Вернуть как было» of a row runs (kept so «Изменено вами» can run it too).
@@ -58,7 +60,14 @@ impl Row {
             ends: (false, false),
             slim: false,
             help: Vec::new(),
+            made: None,
         }
+    }
+
+    /// A row that is `of` alone: many slim rows of which only those in sight are drawn. A search has to be given
+    /// the rows themselves.
+    pub fn made(id: impl Into<SharedString>, of: impl IntoElement) -> Self {
+        Row { made: Some(of.into_any_element()), ..Row::new(id, "") }
     }
 
     /// The row's id (`set-…`).
@@ -213,7 +222,10 @@ impl Row {
     }
 
     /// The row as the card shows it (`.g-row`).
-    pub fn draw(self, p: &Palette) -> AnyElement {
+    pub fn draw(mut self, p: &Palette) -> AnyElement {
+        if let Some(made) = self.made.take() {
+            return made;
+        }
         let (ask, mode) = pass_ask();
         // The row a link or the search asked for says where it is.
         let jumped = PASS.with(|f| {
@@ -250,6 +262,7 @@ impl Row {
             ends,
             slim,
             help,
+            made: _,
         } = self;
         let indent = sub.is_some();
         let inert = sub == Some(false);

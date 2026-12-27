@@ -47,9 +47,9 @@ pub struct StartOptions {
     pub stats_flow: Option<crate::prefs::Flow>,
     /// `stats-hover=<column>[,<weekday>,<hour>]`: Statistics as if pointed at (for pictures).
     pub stats_hover: Option<String>,
-    /// `settings-show=changed|tall|help:<row id>|jump:<row id>`: Settings opens on «Изменено
-    /// вами», as high as the window, with a row's «?» card out, or brought to a row by «Часто
-    /// нужно» (for pictures).
+    /// `settings-show=changed|tall|bans|help:<row id>|jump:<row id>`: Settings opens on «Изменено
+    /// вами», as high as the window, on all the banned peers, with a row's «?» card out, or brought to a row
+    /// by «Часто нужно» (for pictures).
     pub settings_show: Option<String>,
 }
 

@@ -32,8 +32,8 @@ fn banned_peers_are_copied_and_saved_in_order(cx: &mut TestAppContext) {
         w.scroll_to("set-banned-fold");
         w.click_at("set-banned-fold");
         w.frames(2);
-        assert!(w.drawn("set-unban-30"));
         w.scroll_to("set-banned-fold");
+        assert!(w.drawn("set-unban-30") && !w.drawn("set-unban-0"), "only those in sight");
         w.click_at("set-banned-fold");
         w.frames(2);
         assert!(!w.drawn("set-unban-10"));
@@ -88,4 +88,45 @@ fn a_pasted_list_is_banned_whole_or_not_at_all(cx: &mut TestAppContext) {
     w.tick_until("all are banned", |w| banned(w) == ["1.2.3.4", "5.6.7.8/31", "8.8.8.0/24"]);
     assert_eq!(field.value(&mut w.cx), "");
     w.undo_until("those that were new are let in again", |w| banned(w) == ["1.2.3.4"]);
+}
+
+/// Thousands of them cost no more to look at than a few: only the rows in sight are there, and a search shows those
+/// that hold what was typed, as many as anybody reads.
+#[gpui_kit::test]
+fn a_very_long_list_is_drawn_by_the_screenful(cx: &mut TestAppContext) {
+    let rows = |w: &mut Win| {
+        let of = (0..5000).filter(|i| w.cx.debug_bounds(format!("set-unban-{i}").leak()).is_some());
+        of.collect::<Vec<usize>>()
+    };
+    for look in [Look::Classic, Look::Tablo] {
+        let mut w = on_privacy(cx, look);
+        let all = (0..5000u32).map(|i| std::net::Ipv4Addr::from_bits(0x0a00_0000 + i).to_string()).collect();
+        block_on(w.read(|m| m.backend().swarm()).set_bans(all, Vec::new())).unwrap();
+        w.tick_until("they are listed", |w| banned(w).len() == 5000 && w.drawn("set-banned-fold"));
+        w.scroll_to("set-banned-fold");
+        w.click_at("set-banned-fold");
+        w.frames(3);
+        let seen = rows(&mut w);
+        assert!((10..60).contains(&seen.len()), "{look:?}: {seen:?}");
+        // Further down there are others, and the list goes on under them.
+        for _ in 0..10 {
+            let at = gpui_kit::point(px(600.), px(400.));
+            let delta = gpui_kit::ScrollDelta::Pixels(gpui_kit::point(px(0.), px(-4000.)));
+            w.cx.simulate_event(gpui_kit::ScrollEvent { position: at, delta, ..Default::default() });
+            w.frames(2);
+        }
+        let later = rows(&mut w);
+        assert!((10..60).contains(&later.len()) && later[0] > 800 && later[0] < 1100, "{look:?}: {later:?}");
+
+        for (typed, found, more) in [("10.0.19.", 50, true), ("10.0.19.135", 1, false), ("banned", 0, false)] {
+            w.update_model(|m, cx| m.open_settings(false, None, cx));
+            w.update_model(|m, cx| m.open_settings(true, Some(SettingsSection::Privacy), cx));
+            w.frames(3);
+            let find = w.find(&["Find a setting", "Найти настройку"]);
+            w.click(&find);
+            w.type_text(typed);
+            w.frames(3);
+            assert_eq!((rows(&mut w).len(), w.drawn("set-banned-more")), (found, more), "{look:?}: {typed}");
+        }
+    }
 }

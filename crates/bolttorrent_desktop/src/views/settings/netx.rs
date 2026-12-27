@@ -4,19 +4,22 @@
 //! when the section opens and go back with `set_net_extras`; each save says `saved`, so the
 //! toast offers «Отменить».
 
-use bolttorrent_core::netx::parse_bans;
+use std::rc::Rc;
+
+use bolttorrent_core::netx::{parse_bans, sorted_bans};
 use gpui_kit::component::input::{InputEvent, Textarea, TextareaState};
 use gpui_kit::{
-    AppContext as _, Context, Entity, Focusable as _, ParentElement as _,
+    AppContext as _, Context, Entity, Focusable as _, ParentElement as _, SharedString,
     StatefulInteractiveElement as _, Styled as _, Subscription, Window, div, px,
 };
 
-use super::{SettingsView, defaults, form::{Form, Look, Record, number}, help::Term, ui};
+use super::{SettingsView, ask::Ask, defaults, form::{Form, Look, Record, number}, help::Term, ui};
 use crate::theme::Words as _;
 use crate::{
     api::{BanRule, Call, NetExtras, NetExtrasView, NetworkApi},
     i18n::{L, Lf, plural},
     theme::{self, Palette},
+    views::list::viewport::Lines,
 };
 
 /// The one-line boxes of the extras.
@@ -40,10 +43,32 @@ pub(super) struct NetPage {
     list_error: Option<String>,
     /// «Показать все» of the banned peers was pressed.
     pub(super) all_bans: bool,
+    bans: Rc<Bans>,
+    /// The places of their rows: only those in sight are drawn.
+    pub(super) ban_lines: Lines,
+    /// What the search under way looks for: of a long list only the addresses that hold it are given to it.
+    pub(super) asked: Vec<Ask>,
     _list_sub: Option<Subscription>,
 }
 
+/// The banned peers as they stand on the page, kept until the list changes.
+#[derive(Default)]
+pub(super) struct Bans {
+    /// As the engine has them.
+    pub(super) list: Vec<String>,
+    /// In the order of the addresses.
+    pub(super) sorted: Vec<SharedString>,
+}
+
 impl NetPage {
+    pub(super) fn bans(&mut self, list: &[String]) -> Rc<Bans> {
+        if self.bans.list != list {
+            let sorted = sorted_bans(list).into_iter().map(|t| t.to_owned().into()).collect();
+            self.bans = Rc::new(Bans { list: list.to_vec(), sorted });
+        }
+        self.bans.clone()
+    }
+
     /// The section opens again: the boxes show the saved values again, without errors.
     pub(super) fn forget(&mut self) {
         self.form.forget();

@@ -757,6 +757,9 @@ impl Render for SettingsView {
                 let (name, row) = name.split_once('@').unwrap_or((name, "set-catrule-part-row"));
                 self.cat_page.open = Some(name.to_owned());
                 self.jump = Some((SharedString::from(row.to_owned()), 0));
+            } else if show == "bans" {
+                self.net.all_bans = true;
+                self.jump = Some(("set-banned-all".into(), 0));
             } else {
                 self.tall = true;
             }

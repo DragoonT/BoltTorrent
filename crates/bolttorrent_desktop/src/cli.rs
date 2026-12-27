@@ -482,9 +482,9 @@ pub fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Args, String> {
                 out.start.stats_hover = Some(v);
             }
             "--settings-show" => {
-                let what = "changed, tall, help:<row id>, jump:<row id> or cat:<category>";
+                let what = "changed, tall, bans, help:<row id>, jump:<row id> or cat:<category>";
                 let v = value(what)?;
-                let known = matches!(v.as_str(), "changed" | "tall");
+                let known = matches!(v.as_str(), "changed" | "tall" | "bans");
                 let prefixed = ["help:", "jump:", "cat:"].iter().any(|p| v.starts_with(p));
                 if !(known || prefixed) {
                     return Err(bad(&key, what));

@@ -24,6 +24,7 @@ use crate::{
     api::{AppSettings, Snapshot},
     i18n::{L, Lf},
     model::SettingsSection,
+    text_match::other_layout,
     theme::{self, KeyStop as _, Words as _, Palette},
 };
 
@@ -155,9 +156,11 @@ impl SettingsView {
         self.load_for_search(cx);
     }
 
-    /// All rows of the pages, built but not shown. Pages are built only while a frame is drawn.
+    /// All rows of the pages, built but not shown, for a search for `q`. Pages are built only while a frame is
+    /// drawn.
     fn all_rows(
         &mut self,
+        q: &str,
         app: &AppSettings,
         snap: &Snapshot,
         p: &Palette,
@@ -165,11 +168,13 @@ impl SettingsView {
         cx: &mut Context<Self>,
     ) -> Rows {
         let mut out = Vec::new();
+        self.net.asked = std::iter::once(q.to_owned()).chain(other_layout(q)).map(|q| Ask::new(&q)).collect();
         for s in menu_order().filter(|s| row_search(*s)) {
             ui::search_begin();
             let _ = self.page(s, app, snap, p, window, cx);
             out.push((s, ui::search_end()));
         }
+        self.net.asked.clear();
         out
     }
 
@@ -188,7 +193,7 @@ impl SettingsView {
             return Vec::new();
         }
         let p = theme::colors(cx);
-        let mut rows = self.all_rows(&app, &snap, &p, window, cx);
+        let mut rows = self.all_rows(q, &app, &snap, &p, window, cx);
         // The shortcuts are the palette's own commands.
         rows.retain(|(s, _)| *s != SettingsSection::Keys);
         let (ask, _) = read(q, &rows);
@@ -220,7 +225,7 @@ impl SettingsView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Results {
-        let rows = self.all_rows(app, snap, p, window, cx);
+        let rows = self.all_rows(q, app, snap, p, window, cx);
         let (ask, read) = read(q, &rows);
         let ask = Rc::new(ask);
         let mut pages = Vec::new();
