@@ -308,7 +308,7 @@ pub fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Args, String> {
                 )
             }
             "--open" => {
-                const OPEN: [&str; 47] = [
+                const OPEN: [&str; 48] = [
                     // What a newer version brings (`--update`), and what this one did.
                     "news",
                     "whatsnew",
@@ -329,6 +329,8 @@ pub fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Args, String> {
                     "fixes",
                     // The lock, the question before quitting, the log's Peers page.
                     "lock",
+                    // The lock after somebody asked to quit (issue #161).
+                    "lock-quit",
                     "confirm",
                     "logpeers",
                     "details",

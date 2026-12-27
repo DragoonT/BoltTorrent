@@ -231,6 +231,10 @@ impl AppModel {
             Some("keys") => self.dialogs.keys_open = true,
             Some("palette") => self.dialogs.palette_open = true,
             Some("lock") => self.win.locked = true,
+            Some("lock-quit") => {
+                self.win.locked = true;
+                self.win.held = vec![crate::views::session_ctl::Held::Quit];
+            }
             Some("confirm") => {
                 let n = crate::views::session_ctl::active_now(self);
                 self.win.confirm = Some(crate::views::session_ctl::exit_question(
