@@ -17,10 +17,15 @@ use tokio::sync::mpsc::{UnboundedSender, unbounded_channel};
 use tracing::{Instrument, Span, debug, debug_span, info, trace, warn};
 use url::Url;
 
-const SERVICE_TYPE_WAN_IP_CONNECTION: &str = "urn:schemas-upnp-org:service:WANIPConnection:1";
+/// BoltTorrent (issue #130): the services that forward ports. All three take the same
+/// `AddPortMapping`. A router that dials in (PPPoE) often has only the last one.
+pub const WAN_SERVICE_TYPES: [&str; 3] = [
+    "urn:schemas-upnp-org:service:WANIPConnection:1",
+    "urn:schemas-upnp-org:service:WANIPConnection:2",
+    "urn:schemas-upnp-org:service:WANPPPConnection:1",
+];
 const SSDP_MULTICAST_IP: SocketAddr =
     SocketAddr::V4(SocketAddrV4::new(Ipv4Addr::new(239, 255, 255, 250), 1900));
-pub const SSDP_SEARCH_WAN_IPCONNECTION_ST: &str = "urn:schemas-upnp-org:service:WANIPConnection:1";
 pub const SSDP_SEARCH_ROOT_ST: &str = "upnp:rootdevice";
 
 pub fn make_ssdp_search_request(kind: &str) -> String {
@@ -188,44 +193,84 @@ impl Refused {
 /// How long a router may think about a forwarding: one that goes off meanwhile never answers.
 const ANSWER: Duration = Duration::from_secs(20);
 
+/// The service of a router that forwards ports.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+struct WanService {
+    control_url: Url,
+    /// One of `WAN_SERVICE_TYPES`: what the router offers, and what it is asked by.
+    kind: &'static str,
+}
+
+impl WanService {
+    /// Asks for `action`, whose arguments are `inside`.
+    async fn call(
+        &self,
+        action: &str,
+        inside: &str,
+        http: Option<&dyn UpnpHttp>,
+    ) -> anyhow::Result<(u16, String)> {
+        let kind = self.kind;
+        let body = format!(
+            r#"<?xml version="1.0"?>
+<s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/">
+<s:Body><u:{action} xmlns:u="{kind}">{inside}</u:{action}></s:Body>
+</s:Envelope>
+"#
+        );
+        let request = lan_client()?
+            .post(self.control_url.clone())
+            .header("Content-Type", "text/xml")
+            .header("SOAPAction", format!("\"{kind}#{action}\""))
+            .body(body);
+        send_request(request, http).await
+    }
+
+    /// Whether the router says that this is the connection it is on the internet by.
+    async fn is_connected(&self, http: Option<&dyn UpnpHttp>) -> bool {
+        match tokio::time::timeout(ANSWER, self.call("GetStatusInfo", "", http)).await {
+            Ok(Ok((200..300, body))) => {
+                tag(&body, "NewConnectionStatus").is_some_and(|s| s.eq_ignore_ascii_case("connected"))
+            }
+            _ => false,
+        }
+    }
+}
+
+/// Of the services of one router those to forward ports with: the connected ones, else all. One is
+/// not asked about.
+async fn connected_ones(services: Vec<WanService>, http: Option<&dyn UpnpHttp>) -> Vec<WanService> {
+    if services.len() < 2 {
+        return services;
+    }
+    let asked = services.iter().map(|s| s.is_connected(http));
+    let connected = futures::future::join_all(asked).await;
+    if !connected.contains(&true) {
+        return services;
+    }
+    let mut connected = connected.into_iter();
+    services.into_iter().filter(|_| connected.next().unwrap_or(false)).collect()
+}
+
 /// None: the port is forwarded. Some: why the router refused. An error: it did not answer.
 async fn forward_port(
-    control_url: Url,
+    service: &WanService,
     local_ip: IpAddr,
     port: u16,
     lease_duration: Duration,
     http: Option<&dyn UpnpHttp>,
 ) -> anyhow::Result<Option<String>> {
-    let request_body = format!(
-        r#"
-        <s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/"
-            s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/">
-            <s:Body>
-                <u:AddPortMapping xmlns:u="{SERVICE_TYPE_WAN_IP_CONNECTION}">
-                    <NewRemoteHost></NewRemoteHost>
-                    <NewExternalPort>{port}</NewExternalPort>
-                    <NewProtocol>TCP</NewProtocol>
-                    <NewInternalPort>{port}</NewInternalPort>
-                    <NewInternalClient>{local_ip}</NewInternalClient>
-                    <NewEnabled>1</NewEnabled>
-                    <NewPortMappingDescription>rust UPnP</NewPortMappingDescription>
-                    <NewLeaseDuration>{}</NewLeaseDuration>
-                </u:AddPortMapping>
-            </s:Body>
-        </s:Envelope>
-    "#,
+    let arguments = format!(
+        "<NewRemoteHost></NewRemoteHost>\
+         <NewExternalPort>{port}</NewExternalPort>\
+         <NewProtocol>TCP</NewProtocol>\
+         <NewInternalPort>{port}</NewInternalPort>\
+         <NewInternalClient>{local_ip}</NewInternalClient>\
+         <NewEnabled>1</NewEnabled>\
+         <NewPortMappingDescription>rust UPnP</NewPortMappingDescription>\
+         <NewLeaseDuration>{}</NewLeaseDuration>",
         lease_duration.as_secs()
     );
-
-    let request = lan_client()?
-        .post(control_url)
-        .header("Content-Type", "text/xml")
-        .header(
-            "SOAPAction",
-            format!("\"{SERVICE_TYPE_WAN_IP_CONNECTION}#AddPortMapping\""),
-        )
-        .body(request_body);
-    let (status, response_text) = send_request(request, http).await?;
+    let (status, response_text) = service.call("AddPortMapping", &arguments, http).await?;
 
     trace!(status = %status, text=response_text, "AddPortMapping response");
     if !(200..300).contains(&status) {
@@ -318,6 +363,8 @@ struct UpnpEndpoint {
     discover_response: UpnpDiscoverResponse,
     data: RootDesc,
     nics: Vec<NetworkInterface>,
+    /// Those that ports are forwarded with (`connected_ones`).
+    services: Vec<WanService>,
 }
 
 impl UpnpEndpoint {
@@ -352,17 +399,24 @@ impl UpnpEndpoint {
         }
     }
 
-    fn get_wan_ip_control_urls(&self) -> impl Iterator<Item = (tracing::Span, Url)> + '_ {
-        self.iter_services()
-            .filter(|(_, s)| s.service_type == SERVICE_TYPE_WAN_IP_CONNECTION)
-            .map(|(span, s)| (span, self.discover_response.location.join(&s.control_url)))
-            .filter_map(|(span, url)| match url {
-                Ok(url) => Some((span, url)),
-                Err(e) => {
-                    debug!("bad control url: {e:#}");
-                    None
+    /// Every service of the device that forwards ports.
+    fn wan_services(&self) -> Vec<WanService> {
+        let mut found: Vec<WanService> = Vec::new();
+        for (_, s) in self.iter_services() {
+            let Some(kind) = WAN_SERVICE_TYPES.into_iter().find(|k| *k == s.service_type.trim()) else {
+                continue;
+            };
+            match self.location().join(&s.control_url) {
+                Ok(control_url) => {
+                    let service = WanService { control_url, kind };
+                    if !found.contains(&service) {
+                        found.push(service);
+                    }
                 }
-            })
+                Err(e) => debug!("bad control url: {e:#}"),
+            }
+        }
+        found
     }
 }
 
@@ -446,9 +500,10 @@ pub fn parse_upnp_discover_response(
     })
 }
 
+/// Searches for every one of `kinds`. A device that answers several searches, or twice, is told once.
 pub async fn discover_once(
     tx: &UnboundedSender<UpnpDiscoverResponse>,
-    kind: &str,
+    kinds: &[&str],
     timeout: Duration,
     bind_device: Option<&BindDevice>,
 ) -> anyhow::Result<()> {
@@ -466,11 +521,13 @@ pub async fn discover_once(
         socket2::SockRef::from(system).set_multicast_if_v4(&ip)?;
     }
 
-    let message = make_ssdp_search_request(kind);
-    socket
-        .send_to(message.as_bytes(), SSDP_MULTICAST_IP)
-        .await
-        .with_context(|| format!("failed to send SSDP search request to {SSDP_MULTICAST_IP}"))?;
+    for kind in kinds {
+        let message = make_ssdp_search_request(kind);
+        socket
+            .send_to(message.as_bytes(), SSDP_MULTICAST_IP)
+            .await
+            .with_context(|| format!("failed to send SSDP search request to {SSDP_MULTICAST_IP}"))?;
+    }
 
     let mut buffer = [0; 2048];
 
@@ -478,7 +535,7 @@ pub async fn discover_once(
     let mut timed_out = false;
     tokio::pin!(timeout);
 
-    let mut discovered = 0;
+    let mut discovered = HashSet::new();
 
     while !timed_out {
         tokio::select! {
@@ -489,8 +546,9 @@ pub async fn discover_once(
                 let response = &buffer[..len];
                 match parse_upnp_discover_response(response, addr) {
                     Ok(r) => {
-                        tx.send(r)?;
-                        discovered += 1;
+                        if discovered.insert(r.location.clone()) {
+                            tx.send(r)?;
+                        }
                     },
                     Err(e) => warn!(response=?BStr::new(response), "failed to parse SSDP response: {e:#}"),
                 };
@@ -498,7 +556,7 @@ pub async fn discover_once(
         }
     }
 
-    debug!("discovered {discovered} endpoints");
+    debug!("discovered {} endpoints", discovered.len());
     Ok(())
 }
 
@@ -556,11 +614,14 @@ impl UpnpPortForwarder {
                 .await?;
         let nics = network_interface::NetworkInterface::show()
             .context("error listing network interfaces")?;
-        Ok(UpnpEndpoint {
+        let mut endpoint = UpnpEndpoint {
             discover_response,
             data: services,
             nics,
-        })
+            services: Vec::new(),
+        };
+        endpoint.services = connected_ones(endpoint.wan_services(), self.http.as_deref()).await;
+        Ok(endpoint)
     }
 
     async fn discover_once(
@@ -569,7 +630,7 @@ impl UpnpPortForwarder {
     ) -> anyhow::Result<()> {
         discover_once(
             tx,
-            SSDP_SEARCH_WAN_IPCONNECTION_ST,
+            &WAN_SERVICE_TYPES,
             self.opts.discover_timeout,
             self.bind_device.as_ref(),
         )
@@ -597,7 +658,7 @@ impl UpnpPortForwarder {
         }
     }
 
-    async fn manage_port(&self, control_url: Url, mut local_ip: LocalIp, port: u16) -> ! {
+    async fn manage_port(&self, service: &WanService, mut local_ip: LocalIp, port: u16) -> ! {
         let lease_duration = self.opts.lease_duration;
         let every = lease_duration / 2;
         let mut interval = tokio::time::interval(every);
@@ -616,7 +677,7 @@ impl UpnpPortForwarder {
                 continue;
             }
             let asked = forward_port(
-                control_url.clone(),
+                service,
                 ip,
                 port,
                 lease_duration,
@@ -656,9 +717,9 @@ impl UpnpPortForwarder {
         }
     }
 
-    async fn manage_service(&self, control_url: Url, local_ip: LocalIp) -> anyhow::Result<()> {
+    async fn manage_service(&self, service: WanService, local_ip: LocalIp) -> anyhow::Result<()> {
         futures::future::join_all(self.ports.iter().cloned().map(|port| {
-            self.manage_port(control_url.clone(), local_ip, port)
+            self.manage_port(&service, local_ip, port)
                 .instrument(debug_span!("manage_port", port = port))
         }))
         .await;
@@ -669,7 +730,7 @@ impl UpnpPortForwarder {
         let (discover_tx, mut discover_rx) = unbounded_channel();
         let discovery = self.discovery(discover_tx);
 
-        let mut spawned_tasks = HashSet::<Url>::new();
+        let mut spawned_tasks = HashSet::<WanService>::new();
 
         let mut endpoints = FuturesUnordered::new();
         let mut service_managers = FuturesUnordered::new();
@@ -694,9 +755,9 @@ impl UpnpPortForwarder {
                         local_ip = Some(IpAddr::V4(ip));
                         bound = true;
                     }
-                    for (span, control_url) in endpoint.get_wan_ip_control_urls() {
-                        if spawned_tasks.contains(&control_url) {
-                            debug!("already spawned for {}", control_url);
+                    for service in &endpoint.services {
+                        if spawned_tasks.contains(service) {
+                            debug!("already spawned for {}", service.control_url);
                             continue;
                         }
                         let ip = match local_ip {
@@ -714,9 +775,10 @@ impl UpnpPortForwarder {
                                 }
                             }
                         };
-                        spawned_tasks.insert(control_url.clone());
+                        spawned_tasks.insert(service.clone());
                         let local = endpoint.local(ip, bound);
-                        service_managers.push(self.manage_service(control_url, local).instrument(span))
+                        let span = debug_span!(parent: endpoint.span(), "service", url = %service.control_url);
+                        service_managers.push(self.manage_service(service.clone(), local).instrument(span))
                     }
                 },
                 _ = service_managers.next(), if !service_managers.is_empty() => {
@@ -739,6 +801,89 @@ mod tests {
 <detail><UPnPError xmlns="urn:schemas-upnp-org:control-1-0"><errorCode>718</errorCode>
 <errorDescription>Conflict In
    Mapping Entry</errorDescription></UPnPError></detail></s:Fault></s:Body></s:Envelope>"#;
+
+    fn ip_service(url: &str) -> WanService {
+        WanService { control_url: Url::parse(url).unwrap(), kind: WAN_SERVICE_TYPES[0] }
+    }
+
+    fn endpoint(device: &str) -> UpnpEndpoint {
+        UpnpEndpoint {
+            discover_response: UpnpDiscoverResponse {
+                received_from: "192.168.1.1:1900".parse().unwrap(),
+                location: Url::parse("http://192.168.1.1:49152/root.xml").unwrap(),
+            },
+            data: from_str(device).unwrap(),
+            nics: Vec::new(),
+            services: Vec::new(),
+        }
+    }
+
+    /// A router that writes down what it is asked: the SOAPAction and the body. Of its connections
+    /// the one whose address has `up` in it is connected.
+    #[derive(Default)]
+    struct Asked {
+        up: &'static str,
+        calls: Arc<std::sync::Mutex<Vec<(String, String)>>>,
+    }
+
+    impl UpnpHttp for Asked {
+        fn request(&self, r: reqwest::Request) -> BoxFuture<'static, anyhow::Result<(u16, String)>> {
+            let action = r.headers()["SOAPAction"].to_str().unwrap().to_owned();
+            let body = String::from_utf8(r.body().unwrap().as_bytes().unwrap().to_vec()).unwrap();
+            let is_up = !self.up.is_empty() && r.url().path().contains(self.up);
+            let status = if is_up { "Connected" } else { "Disconnected" };
+            let answer = if action.contains("GetStatusInfo") {
+                format!("<u:GetStatusInfoResponse><NewConnectionStatus>{status}</NewConnectionStatus></u:GetStatusInfoResponse>")
+            } else {
+                String::new()
+            };
+            self.calls.lock().unwrap().push((action, body));
+            Box::pin(async move { Ok((200, answer)) })
+        }
+    }
+
+    /// Issue #130: the router is asked by the service it has.
+    #[tokio::test]
+    async fn a_port_is_asked_for_by_the_service_that_was_found() {
+        let ppp = include_str!("resources/test/devices-ppp.xml");
+        for (device, kind) in [
+            (include_str!("resources/test/devices-0.xml").to_owned(), WAN_SERVICE_TYPES[0]),
+            (
+                include_str!("resources/test/devices-0.xml").replace("WANIPConnection:1<", "WANIPConnection:2<"),
+                WAN_SERVICE_TYPES[1],
+            ),
+            // Only the connection that dials in.
+            (ppp.replace("service:WANIPConnection:1", "service:Other:1"), WAN_SERVICE_TYPES[2]),
+        ] {
+            let router = Asked::default();
+            let services = connected_ones(endpoint(&device).wan_services(), Some(&router)).await;
+            assert_eq!(services.iter().map(|s| s.kind).collect::<Vec<_>>(), [kind]);
+            assert!(router.calls.lock().unwrap().is_empty(), "there is nothing to choose from");
+            let ip = IpAddr::from([192, 168, 1, 2]);
+            let lease = Duration::from_secs(60);
+            assert_eq!(forward_port(&services[0], ip, 49774, lease, Some(&router)).await.unwrap(), None);
+            let (action, body) = router.calls.lock().unwrap().pop().unwrap();
+            assert_eq!(action, format!("\"{kind}#AddPortMapping\""));
+            assert!(body.contains(&format!("<u:AddPortMapping xmlns:u=\"{kind}\">")), "{body}");
+            assert!(body.contains("<NewInternalClient>192.168.1.2</NewInternalClient>"), "{body}");
+        }
+    }
+
+    /// Of two connections the one in use; when none says so, both.
+    #[tokio::test]
+    async fn of_two_connections_the_connected_one_is_asked() {
+        let device = include_str!("resources/test/devices-ppp.xml");
+        for (up, wanted) in [
+            ("ppp", vec![WAN_SERVICE_TYPES[2]]),
+            ("ipc", vec![WAN_SERVICE_TYPES[0]]),
+            ("", vec![WAN_SERVICE_TYPES[0], WAN_SERVICE_TYPES[2]]),
+        ] {
+            let router = Asked { up, ..Default::default() };
+            let services = connected_ones(endpoint(device).wan_services(), Some(&router)).await;
+            assert_eq!(services.iter().map(|s| s.kind).collect::<Vec<_>>(), wanted, "{up}");
+            assert_eq!(router.calls.lock().unwrap().len(), 2);
+        }
+    }
 
     #[test]
     fn the_routers_reason_is_told() {
@@ -786,11 +931,11 @@ mod tests {
         let asked = Arc::new(std::sync::atomic::AtomicU32::new(0));
         let pf = UpnpPortForwarder::new(vec![4240], None, None).unwrap().with_http(Arc::new(Router(asked.clone())));
         let ip = LocalIp { router: None, last: IpAddr::from([192, 168, 1, 2]) };
-        let url = Url::parse("http://192.168.1.1/ctl").unwrap();
+        let service = ip_service("http://192.168.1.1/ctl");
         let after = |secs| tokio::time::sleep(Duration::from_secs(secs));
         let count = || asked.load(std::sync::atomic::Ordering::SeqCst);
         tokio::select! {
-            _ = pf.manage_port(url, ip, 4240) => unreachable!(),
+            _ = pf.manage_port(&service, ip, 4240) => unreachable!(),
             _ = async {
                 after(5).await;
                 assert_eq!(count(), 1);
@@ -829,11 +974,11 @@ mod tests {
         let asked = Arc::new(std::sync::atomic::AtomicU32::new(0));
         let pf = UpnpPortForwarder::new(vec![4240], None, None).unwrap().with_http(Arc::new(Router(asked.clone())));
         let ip = LocalIp { router: None, last: IpAddr::from([192, 168, 1, 2]) };
-        let url = Url::parse("http://192.168.1.1/ctl").unwrap();
+        let service = ip_service("http://192.168.1.1/ctl");
         let after = |secs| tokio::time::sleep(Duration::from_secs(secs));
         let count = || asked.load(std::sync::atomic::Ordering::SeqCst);
         tokio::select! {
-            _ = pf.manage_port(url, ip, 4240) => unreachable!(),
+            _ = pf.manage_port(&service, ip, 4240) => unreachable!(),
             _ = async {
                 after(455).await;
                 assert_eq!(count(), 5, "refused at 0, 30, 90 and 210 s, and asked again at 450");
