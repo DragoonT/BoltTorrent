@@ -151,7 +151,7 @@ fn a_result_taken_at_once_is_in_the_list(cx: &mut TestAppContext) {
     let before = w.read(|m| m.snap.as_ref().map_or(0, |s| s.torrents.len()));
     w.keys("down ctrl-enter");
     w.tick_until("the torrent is added", |w| {
-        w.read(|m| m.snap.as_ref().map_or(0, |s| s.torrents.len()) > before)
+        w.read(|m| m.snap.as_ref().map_or(0, |s| s.torrents.len()) > before && m.adding.under_way.is_empty())
     });
     w.frames(2);
     assert!(w.read(|m| m.dialogs.search_open && m.adding.gate.is_none()));

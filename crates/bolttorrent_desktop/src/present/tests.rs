@@ -292,6 +292,10 @@ fn a_check_that_reads_nothing_promises_no_share() {
         (Asked::Pause, "pausing… · once BoltTorrent is free"),
         (Asked::Start, "starting… · once BoltTorrent is free"),
         (Asked::Check, "will be checked · once BoltTorrent is free"),
+        // Issue #113: on its way into the list.
+        (Asked::Add, "adding… · waiting for the disk"),
+        (Asked::AddInTurn, "adding… · waiting for its turn"),
+        (Asked::Look, "looking at its files · waiting for the disk"),
     ] {
         t.asked = Some(asked);
         assert_eq!(line(&t, None), says);

@@ -142,6 +142,8 @@ pub struct DetailsView {
     /// The torrent shown, and the open tab.
     hash: Option<String>,
     tab: DetailsTab,
+    /// It is still being added (issue #113), and the engine knows nothing of it.
+    coming: bool,
     /// The drawer coming in and going out (Tablo): it slides from the right edge and back.
     shown: crate::motion::Presence,
     /// The torrent as the drawer last showed it, to draw it while it leaves.
@@ -309,6 +311,7 @@ impl DetailsView {
         cx.observe(&model, |this, model, cx| {
             this.follow_screen(cx);
             this.follow_file_check(cx);
+            this.follow_coming(cx);
             // Tablo's panel left the screen (the selection went, Statistics opened, the column
             // closed): its loads stop now, not at its next draw, which may never come. It
             // loads afresh when it shows again.
@@ -334,6 +337,7 @@ impl DetailsView {
             back: None,
             hash: None,
             tab: DetailsTab::Overview,
+            coming: false,
             shown: crate::motion::Presence::default(),
             last: None,
             popup_gone: Cell::new(None),
@@ -405,7 +409,8 @@ impl DetailsView {
 
     // ---- engine calls ----------------------------------------------------------------------
 
-    /// One engine call through `AppModel::act` (its failure becomes a toast).
+    /// One engine call through `AppModel::act` (its failure becomes a toast). Of a torrent that is still being
+    /// added (issue #113) the engine knows nothing yet: that is said, and nothing is asked.
     fn call<T: Send + 'static>(
         &self,
         what: &str,
@@ -414,6 +419,11 @@ impl DetailsView {
     ) -> Task<Option<T>> {
         let what = what.to_owned();
         self.model.update(cx, |m, cx| {
+            let coming = self.hash.as_deref().and_then(|h| m.torrent(h)).filter(|t| t.is_coming());
+            if let Some(name) = coming.map(|t| t.name.clone()) {
+                m.say_still_coming(&name, cx);
+                return Task::ready(None);
+            }
             let b = m.backend();
             let call = make(&b);
             m.act(what, call, cx)

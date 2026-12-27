@@ -165,7 +165,7 @@ impl AppModel {
     }
 
     pub fn ask_remove(&mut self, hashes: Option<Vec<String>>, cx: &mut Context<Self>) {
-        let hashes = hashes.filter(|h| !h.is_empty());
+        let hashes = hashes.map(|h| self.without_coming(h, cx)).filter(|h| !h.is_empty());
         // "Confirm when removing" off (qBittorrent): removed from the list at once, the files
         // stay.
         if let Some(list) = &hashes
@@ -185,7 +185,7 @@ impl AppModel {
     /// `ask_remove` with the box for the files ticked: Shift+Del. It always asks: "Confirm when
     /// removing" off is about torrents that can be brought back.
     pub fn ask_delete(&mut self, hashes: Vec<String>, cx: &mut Context<Self>) {
-        self.dialogs.removing = Some(hashes).filter(|h| !h.is_empty());
+        self.dialogs.removing = Some(self.without_coming(hashes, cx)).filter(|h| !h.is_empty());
         self.dialogs.remove_ticked = true;
         cx.notify();
     }

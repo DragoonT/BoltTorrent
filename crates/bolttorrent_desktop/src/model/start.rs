@@ -140,6 +140,7 @@ impl AppModel {
                     }),
                 })
             }
+            Some("adding") if self.is_demo() => self.show_adding(cx),
             Some("settings") => self.open_settings(true, o.section, cx),
             Some("updates") => {
                 self.show_updates(crate::views::settings::updates::UPDATE_ROW, cx)

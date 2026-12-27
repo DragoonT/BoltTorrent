@@ -18,6 +18,11 @@ pub struct Adding {
     pub at: usize,
     /// Links being added without the dialog whose files are still looked for (`quick::add_now`).
     pub sought: Vec<Source>,
+    /// Torrents the engine was asked to add and has not answered about (`under_way.rs`).
+    pub under_way: Vec<super::under_way::UnderWay>,
+    pub(super) last_way: u64,
+    /// «Повторить» after a refusal: what the dialog that opens now gets back (`gate::kept`).
+    pub again: Option<crate::views::dialogs::gate::Kept>,
     /// Links added in this run and the torrents they gave (`views::have`).
     pub added_links: HashMap<String, String>,
     /// What a search plugin fetched and the link it was offered under.
@@ -33,6 +38,9 @@ impl Default for Adding {
             inbox: Vec::new(),
             at: 1,
             sought: Vec::new(),
+            under_way: Vec::new(),
+            last_way: 0,
+            again: None,
             added_links: HashMap::new(),
             fetched_links: HashMap::new(),
         }
@@ -172,6 +180,13 @@ impl AppModel {
             }
         }
         cx.notify();
+    }
+
+    /// The files of a link came, or never will.
+    pub fn sought_no_more(&mut self, source: &Source) {
+        if let Some(i) = self.adding.sought.iter().position(|s| s == source) {
+            self.adding.sought.remove(i);
+        }
     }
 
     /// The dialog goes back to its first page: the link in it was wrong.

@@ -334,7 +334,7 @@ fn an_article_knows_its_torrent(cx: &mut TestAppContext) {
     w.frames(2);
     w.keys("enter");
     let new = |w: &mut Win| states(w).into_iter().map(|(h, _)| h).find(|h| !had.contains(h));
-    w.tick_until("it is in the list", |w| new(w).is_some());
+    w.tick_until("it is in the list", |w| new(w).is_some() && w.read(|m| m.adding.under_way.is_empty()));
     let hash = new(&mut w).unwrap();
     // As after a new start: the window has forgotten which link gave what.
     w.update_model(|m, _| m.adding.added_links.clear());

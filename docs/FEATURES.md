@@ -37,6 +37,8 @@ torrent's name and size, the download folder, one line with the other options, a
 - Options as in qBittorrent: add paused, stop once the file list is there or the files are checked, first in the queue,
   skip the hash check, content layout (original, with a subfolder, without one), file names left out by mask
 - A torrent that is in the list already is shown there, and its new trackers are added to it with one button
+- A slow disk does not keep you in the add dialog: it closes, and the torrent stands in the list as "Adding…" until the
+  disk has answered. If it cannot be added, **Retry** brings the dialog back with what you had chosen
 - A link you click in the browser brings up the add dialog alone, in a small window of its own on the screen with the
   pointer. The main window stays where it is: in the tray, minimized, behind the browser or on another monitor
 - The add dialog can be switched off (Settings → Downloads): then a torrent is added at once with your settings, no

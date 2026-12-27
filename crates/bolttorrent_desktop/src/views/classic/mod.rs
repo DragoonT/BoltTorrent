@@ -776,7 +776,7 @@ impl ClassicView {
 
     /// The torrents an action of the toolbar or the menus works on: the picked rows, else the
     /// selected one; only rows the table shows (a filter of the sidebar, the network of the
-    /// merged list or the search may hide a picked or selected one).
+    /// merged list or the search may hide a picked or selected one), and only what the engine has already (issue #113).
     fn targets(&self, cx: &App) -> Vec<Torrent> {
         let m = self.model.read(cx);
         if m.stats_open {
@@ -790,14 +790,14 @@ impl ClassicView {
             if !self.rows.contains(sel) {
                 return Vec::new();
             }
-            return m.torrent(sel).cloned().into_iter().collect();
+            return m.torrent(sel).filter(|t| !t.is_coming()).cloned().into_iter().collect();
         }
         let picked: std::collections::HashSet<_> = m.list.picked.iter().collect();
         let visible: std::collections::HashSet<_> =
             self.rows.iter().filter(|h| picked.contains(h)).collect();
         m.list_torrents()
             .into_iter()
-            .filter(|t| visible.contains(&t.info_hash))
+            .filter(|t| visible.contains(&t.info_hash) && !t.is_coming())
             .cloned()
             .collect()
     }

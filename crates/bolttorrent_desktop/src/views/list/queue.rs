@@ -28,9 +28,9 @@ pub fn line<'a>(all: &[&'a Torrent]) -> Vec<&'a Torrent> {
     v
 }
 
-/// It has a place in the queue, running, waiting or paused.
+/// It has a place in the queue, running, waiting or paused. Not one the engine does not have yet: it cannot be moved.
 pub fn in_line(t: &Torrent) -> bool {
-    t.kind == Kind::Intake && !t.finished && t.queue_pos.is_some()
+    t.kind == Kind::Intake && !t.finished && t.queue_pos.is_some() && !t.is_coming()
 }
 
 /// Where rows let go in the queue go: right before a download of it, or right after one.

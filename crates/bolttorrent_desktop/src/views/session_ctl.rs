@@ -434,6 +434,7 @@ pub fn tells_news(old: &Snapshot, new: &Snapshot) -> bool {
         || old.torrents.iter().zip(&new.torrents).any(|(a, b)| {
             a.info_hash != b.info_hash
                 || a.state != b.state
+                || a.asked != b.asked
                 || a.pause_reason != b.pause_reason
                 || a.name != b.name
                 || a.category != b.category

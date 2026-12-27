@@ -157,6 +157,19 @@ impl DetailsView {
         }
     }
 
+    /// The torrent on show has come into the engine's list: what could not be asked of it before is asked now.
+    pub(super) fn follow_coming(&mut self, cx: &mut Context<Self>) {
+        let m = self.model.read(cx);
+        let coming = self.hash.as_deref().and_then(|h| m.torrent(h)).is_some_and(crate::api::Torrent::is_coming);
+        if std::mem::replace(&mut self.coming, coming) && !coming && self.hash.is_some() {
+            self.restart(cx);
+            self.load_info(cx);
+            if self.tab != DetailsTab::Files {
+                self.reload_files(cx);
+            }
+        }
+    }
+
     /// How often the piece map refreshes: often while pieces change.
     fn pieces_every(&self, cx: &Context<Self>) -> Duration {
         // (`wait_shown` below holds the loads while the window is off screen.)

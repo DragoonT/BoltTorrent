@@ -159,6 +159,8 @@ struct State {
     /// Tests: the next call fails with this.
     #[cfg(test)]
     refuse: Option<String>,
+    #[cfg(test)]
+    refuse_late: std::collections::VecDeque<String>,
     /// Tests: what was asked of the settings file, a line each.
     #[cfg(test)]
     settings_file: Vec<String>,
@@ -557,6 +559,12 @@ impl DemoBackend {
     #[cfg(test)]
     pub fn refuse_next(&self, why: &str) {
         self.state.lock().refuse = Some(why.to_owned());
+    }
+
+    /// The next add that is not refused yet is, once the disk has answered (issue #113).
+    #[cfg(test)]
+    pub fn refuse_late(&self, why: &str) {
+        self.state.lock().refuse_late.push_back(why.to_owned());
     }
 
     /// What was asked of the settings file so far.

@@ -121,6 +121,18 @@ impl Names {
         self.files.chosen().clone()
     }
 
+    /// All the names as they are, to be given back (`kept.rs`).
+    pub(super) fn given(&self) -> FileNames {
+        self.files.clone()
+    }
+
+    pub(super) fn give(&mut self, files: FileNames) {
+        self.folders = files.folders();
+        self.files = files;
+        self.rev += 1;
+        self.look_again();
+    }
+
     /// The box a name is being changed in.
     pub(super) fn input(&self) -> Option<&Entity<InputState>> {
         self.editing.as_ref().map(|e| &e.input)

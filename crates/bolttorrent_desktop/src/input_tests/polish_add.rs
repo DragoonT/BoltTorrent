@@ -10,11 +10,11 @@ use crate::{
 };
 
 impl Win {
-    /// The names of the torrents in the list, as their files have them.
+    /// The names of the torrents in the engine's list, as their files have them.
     fn in_list(&mut self) -> Vec<String> {
         self.read(|m| {
             let all = &m.snap.as_ref().expect("a snapshot").torrents;
-            all.iter().map(|t| t.original_name.clone()).collect()
+            all.iter().filter(|t| !t.is_coming()).map(|t| t.original_name.clone()).collect()
         })
     }
 

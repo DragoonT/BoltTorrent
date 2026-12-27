@@ -128,6 +128,8 @@ mod polish_settings;
 mod polish_fix_window;
 /// Issue #46: files from links.
 mod links;
+/// Issue #113: a disk that takes its time over an add.
+mod add_at_once;
 /// Issue #104: added paused with no file chosen.
 mod no_files;
 mod piece_order;

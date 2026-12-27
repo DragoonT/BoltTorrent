@@ -10,6 +10,8 @@ pub fn asked_word(asked: Asked) -> &'static str {
         Asked::Pause => L("Pausing…", "Пауза…"),
         Asked::Start => L("Starting…", "Запуск…"),
         Asked::Check => L("Will be checked", "Будет проверена"),
+        Asked::Add | Asked::AddInTurn => L("Adding…", "Добавляется…"),
+        Asked::Look => L("Looking at its files", "Смотрим файлы"),
     }
 }
 
@@ -19,12 +21,18 @@ fn asked_low(asked: Asked) -> &'static str {
         Asked::Pause => L("pausing…", "пауза…"),
         Asked::Start => L("starting…", "запуск…"),
         Asked::Check => L("will be checked", "будет проверена"),
+        Asked::Add | Asked::AddInTurn => L("adding…", "добавляется…"),
+        Asked::Look => L("looking at its files", "смотрим файлы"),
     }
 }
 
 /// What the wait is for, after either.
-fn asked_after() -> &'static str {
-    L("once BoltTorrent is free", "когда программа освободится")
+fn asked_after(asked: Asked) -> &'static str {
+    match asked {
+        Asked::Pause | Asked::Start | Asked::Check => L("once BoltTorrent is free", "когда программа освободится"),
+        Asked::Add | Asked::Look => L("waiting for the disk", "ждём ответа диска"),
+        Asked::AddInTurn => L("waiting for its turn", "ждёт своей очереди"),
+    }
 }
 
 pub fn state_word(t: &Torrent) -> &'static str {
@@ -334,7 +342,7 @@ pub fn all_done_in<'a>(list: impl IntoIterator<Item = &'a Torrent>) -> Option<u6
 pub fn check_aside(t: &Torrent) -> Option<(&'static str, &'static str)> {
     // Short: a narrow column cuts what follows the word.
     if let Some(asked) = t.asked {
-        Some((asked_word(asked), asked_after()))
+        Some((asked_word(asked), asked_after(asked)))
     } else if t.check_waits() {
         Some((
             L("Waiting for check", "Ждёт проверки"),
@@ -389,7 +397,7 @@ pub fn line(t: &Torrent, queue_no: Option<u32>, left: TimeLeft) -> String {
         return file_line(t, d, left);
     }
     if let Some(asked) = t.asked {
-        return format!("{} · {}", asked_low(asked), asked_after());
+        return format!("{} · {}", asked_low(asked), asked_after(asked));
     }
     match t.state {
         StateName::Error => {

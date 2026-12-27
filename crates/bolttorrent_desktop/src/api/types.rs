@@ -79,7 +79,33 @@ pub enum ContentHint {
     Other,
 }
 
-pub use bolttorrent_core::status::{Asked, TrackerRow as Tracker};
+pub use bolttorrent_core::status::TrackerRow as Tracker;
+
+/// What a torrent waits for while the engine is at something else: the engine's own `Asked`, and what only the
+/// window knows, that a torrent is being added (issue #113, `model/under_way.rs`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Asked {
+    Pause,
+    Start,
+    Check,
+    /// It is being added, and the engine does not have it in its list yet.
+    Add,
+    /// The same, behind others that came with it.
+    AddInTurn,
+    /// The engine has it, and still looks at its files on the disk.
+    Look,
+}
+
+impl From<bolttorrent_core::status::Asked> for Asked {
+    fn from(value: bolttorrent_core::status::Asked) -> Self {
+        use bolttorrent_core::status::Asked as Core;
+        match value {
+            Core::Pause => Asked::Pause,
+            Core::Start => Asked::Start,
+            Core::Check => Asked::Check,
+        }
+    }
+}
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Peer {
@@ -1218,6 +1244,12 @@ pub struct LogLine {
 }
 
 impl Torrent {
+    /// A row of the window alone (issue #113): the engine does not have this torrent yet, so there is nobody to
+    /// give a command to.
+    pub fn is_coming(&self) -> bool {
+        matches!(self.asked, Some(Asked::Add | Asked::AddInTurn))
+    }
+
     /// Its files wait for their check: only a few downloads are checked at once (the engine's
     /// `CheckWaiting`). Shown under "Checking", without a percent.
     pub fn check_waits(&self) -> bool {

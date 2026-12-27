@@ -202,7 +202,8 @@ impl DetailsView {
             .children(head)
             .child(self.panel_scroll(body, p, cx))
             .children(files_apply)
-            .child(self.panel_foot(t, p, window, cx))
+            // Nothing can be done with it before the engine has it (issue #113).
+            .children((!t.is_coming()).then(|| self.panel_foot(t, p, window, cx)))
     }
 
     /// Esc closes an open select or a menu first, then leaves a text box (Options puts back what

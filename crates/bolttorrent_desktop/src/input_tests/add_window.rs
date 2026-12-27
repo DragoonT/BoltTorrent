@@ -31,7 +31,7 @@ pub(super) fn with_windows(cx: &mut TestAppContext, look: Look) -> Win {
     with_demo(cx, look, Arc::new(demo))
 }
 
-fn with_demo(cx: &mut TestAppContext, look: Look, demo: Arc<DemoBackend>) -> Win {
+pub(super) fn with_demo(cx: &mut TestAppContext, look: Look, demo: Arc<DemoBackend>) -> Win {
     with_the_rest(open_on(cx, look, demo, Prefs::default(), StartOptions::default()))
 }
 
@@ -56,14 +56,14 @@ impl Win {
     }
 
     /// What `route_launch` brings from a second start.
-    fn launched(&mut self, items: &[&str]) {
+    pub(super) fn launched(&mut self, items: &[&str]) {
         let items: Vec<String> = items.iter().map(|s| (*s).to_owned()).collect();
         self.update_model(|m, cx| m.opened_with(&items, cx));
         self.tick_a_little();
     }
 
     /// The window waits a moment for a file to be read before it comes up.
-    fn tick_a_little(&mut self) {
+    pub(super) fn tick_a_little(&mut self) {
         for _ in 0..20 {
             self.cx.executor().advance_clock(Duration::from_millis(50));
             self.cx.run_until_parked();
@@ -79,7 +79,7 @@ impl Win {
     }
 
     /// The user works in another program, and the main window is on screen behind it.
-    fn work_elsewhere(&mut self) {
+    pub(super) fn work_elsewhere(&mut self) {
         self.cx.deactivate_window();
         self.cx.run_until_parked();
         assert_eq!(self.in_front(), None);
@@ -99,16 +99,16 @@ impl Win {
     }
 
     fn torrents(&mut self) -> usize {
-        self.read(|m| m.snap.as_ref().unwrap().torrents.len())
+        self.read(|m| m.snap.as_ref().unwrap().torrents.iter().filter(|t| !t.is_coming()).count())
     }
 
-    fn others(&mut self) -> Vec<AnyWindowHandle> {
+    pub(super) fn others(&mut self) -> Vec<AnyWindowHandle> {
         let main = self.main();
         self.cx.windows().into_iter().filter(|w| *w != main).collect()
     }
 
     /// The small window, to be looked at and used like any other.
-    fn small(&mut self) -> Win {
+    pub(super) fn small(&mut self) -> Win {
         let others = self.others();
         assert_eq!(others.len(), 1, "one small window");
         let cx = VisualTestContext::from_window(others[0], &self.cx);
@@ -187,13 +187,13 @@ fn an_open_window_keeps_its_dialog(cx: &mut TestAppContext) {
 fn a_download_starts_from_the_small_window(cx: &mut TestAppContext) {
     let mut w = in_the_tray(cx, Look::Tablo);
     w.update_model(|m, cx| m.set_shown(false, cx));
-    let had = w.read(|m| m.snap.as_ref().unwrap().torrents.len());
+    let had = w.torrents();
     w.launched(&[FILE]);
     let mut small = w.small();
     small.tick_until("the file is read", |s| s.drawn("g-more") && s.here("g-file-0"));
     small.keys("enter");
     w.tick_until("it is in the list", |w| {
-        w.read(|m| m.snap.as_ref().unwrap().torrents.len()) == had + 1
+        w.torrents() == had + 1
     });
     w.tick_a_little();
     assert!(w.others().is_empty());

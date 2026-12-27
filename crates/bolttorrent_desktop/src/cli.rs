@@ -308,7 +308,7 @@ pub fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Args, String> {
                 )
             }
             "--open" => {
-                const OPEN: [&str; 46] = [
+                const OPEN: [&str; 47] = [
                     // What a newer version brings (`--update`), and what this one did.
                     "news",
                     "whatsnew",
@@ -333,6 +333,7 @@ pub fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Args, String> {
                     "logpeers",
                     "details",
                     "gate",
+                    "adding",
                     "settings",
                     "logs",
                     "rss",

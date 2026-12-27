@@ -197,6 +197,13 @@ pub(super) fn convert_snapshot(
     }
 }
 
+/// What the biggest of these files is, and its ending: as `Services::main_file` has it once the torrent is in the list.
+pub(crate) fn main_file<'a>(files: impl Iterator<Item = (&'a [String], u64)>) -> (ContentHint, Arc<str>) {
+    let name = files.max_by_key(|(_, length)| *length).and_then(|(path, _)| path.last());
+    let main = service::MainFile::named(name.map_or("", String::as_str));
+    (content_hint(main.content), main.ending)
+}
+
 fn content_hint(content: &str) -> ContentHint {
     match content {
         "video" => ContentHint::Video,
@@ -284,7 +291,7 @@ pub(super) fn torrent(t: &core::TorrentRow, record: Arc<TorrentRecord>) -> Torre
         share_action: t.share_action,
         share_from: t.share_from,
         limits_hit: t.limits_hit,
-        asked: t.asked,
+        asked: t.asked.map(Into::into),
         paused_with_all: t.paused_with_all,
         kind: t.kind.into(),
         state,

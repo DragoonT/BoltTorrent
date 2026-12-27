@@ -18,7 +18,7 @@ use crate::{
     api::{AddRequest, Kind, Link, Source},
     format::bytes,
     i18n::{L, Lf, count},
-    model::{AppModel, Gate, ToastTone},
+    model::{AppModel, Gate},
     theme::{self, Palette, glyph},
     views::{
         dialogs::{
@@ -41,6 +41,11 @@ mod names;
 mod one;
 /// Several at once: the list, and one press for all of them.
 mod several;
+/// The press itself: the engine is asked, and answers when the disk has.
+mod hand;
+/// What was chosen, for the dialog that comes back after a refusal.
+mod kept;
+pub use kept::Kept;
 /// The folder it goes into, and what the disk says of it.
 pub(crate) mod folder;
 /// The folders it offers: the last ones, the categories' («Недавние папки»).
@@ -136,6 +141,8 @@ pub struct GateView {
     /// Several at once (`several.rs`); empty: only `one`. The open one's place in it is kept by a
     /// blank.
     all: Vec<one::One>,
+    /// Chosen before the engine refused these: theirs again once their files are read (`kept.rs`).
+    again: Vec<kept::KeptOne>,
     at: Option<usize>,
     last_id: u64,
     /// The link box's complaint.
@@ -220,6 +227,7 @@ impl GateView {
             kind: Kind::Intake,
             one: one::One::new(Default::default(), None, cx),
             all: Vec::new(),
+            again: Vec::new(),
             at: None,
             last_id: 0,
             src_error: None,
@@ -327,6 +335,7 @@ impl GateView {
         self.seen = None;
         self.one = self.blank(cx);
         self.all.clear();
+        self.again.clear();
         self.at = None;
     }
 
@@ -385,6 +394,7 @@ impl GateView {
         self.kind = g.kind;
         self.one = self.blank(cx);
         self.all.clear();
+        self.again.clear();
         self.at = None;
         self.src_error = None;
         self.trouble = None;
@@ -656,19 +666,16 @@ impl GateView {
             return;
         }
         // A name still in its box counts; one that cannot be holds the start back.
-        if !self.take_name(cx) {
+        if self.busy || !self.take_name(cx) {
             return;
         }
-        let (Some(p), Some(source)) = (self.one.preview.clone(), self.one.source.clone()) else {
+        let (Some(preview), Some(source)) = (self.one.preview.clone(), self.one.source.clone()) else {
             return;
         };
-        let air = self.kind == Kind::Air;
-        let kind = self.kind;
-        let gate_gen = self.gate_gen;
         let own_files = || AddRequest {
             source: source.clone(),
-            kind,
-            folder: (p.air.as_ref().map(|c| c.folder.clone()))
+            kind: Kind::Air,
+            folder: (preview.air.as_ref().map(|c| c.folder.clone()))
                 .or_else(|| self.air_folder.clone())
                 .unwrap_or_default(),
             only_files: None,
@@ -676,60 +683,11 @@ impl GateView {
             ratio_limit: None,
             opts: Default::default(),
         };
-        let req = if air { Some(own_files()) } else { self.request(&self.one, cx) };
+        let req = if self.kind == Kind::Air { Some(own_files()) } else { self.request(&self.one, cx) };
         let Some(req) = req else { return };
-        let from = req.source.clone();
-        // A folder chosen by hand is kept for the next time once the torrent is in.
-        let keep = (!air && self.keeps_folder(cx)).then(|| req.folder.clone());
-        self.busy = true;
-        cx.notify();
-        let model = self.model.clone();
-        let call = model.read(cx).backend().torrents().add(req);
-        let task = self.act(L("Couldn't add the torrent", "Не удалось добавить"), call, cx);
-        let apart = self.apart;
-        cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
-            let hash = task.await;
-            let _ = this.update(cx, |this, cx| {
-                if this.gate_gen == gate_gen {
-                    this.busy = false;
-                    cx.notify();
-                }
-            });
-            let Some(hash) = hash else { return };
-            let text = match air {
-                true => Lf!(
-                    "“{name}” — checking the files, then seeding through the VPN",
-                    "«{name}» — проверяем файлы и раздаём через VPN",
-                    name = p.name,
-                ),
-                false => String::new(),
-            };
-            let same_gate = this
-                .update(cx, |this, _| this.gate_gen == gate_gen)
-                .unwrap_or(false);
-            model.update(cx, |m, cx| {
-                crate::views::have::added(m, &from, &hash);
-                if let Some(folder) = &keep {
-                    m.remember_add_folder(folder, cx);
-                }
-                if same_gate {
-                    m.leave_gate(&[source], cx);
-                    m.set_mode(kind, cx);
-                    m.select(Some(hash.clone()), cx);
-                }
-                if apart && !m.shown {
-                    return;
-                }
-                let show = crate::views::have::show_action(m, &hash);
-                if air {
-                    m.toast(text, ToastTone::Ok, None, show, cx);
-                } else {
-                    let words = crate::model_toasts::added_words;
-                    m.toast_joined("added", p.name.clone(), ToastTone::Ok, None, show, words, cx);
-                }
-            });
-        })
-        .detach();
+        let order = hand::Order { id: self.one.id, req, preview, merges: false };
+        self.trouble = None;
+        self.hand_over(vec![order], vec![source], cx);
     }
 
     /// Whether this key is the Enter that downloads.

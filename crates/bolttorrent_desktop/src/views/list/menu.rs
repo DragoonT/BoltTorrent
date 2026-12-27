@@ -557,6 +557,12 @@ pub fn with_details_shown(mut menu: Vec<Entry>) -> Vec<Entry> {
 /// the window's (`actions::bind_keys`); a command picked on one of several picked rows applies
 /// to all of them.
 pub fn row_menu(t: &Torrent, kind: Kind) -> Vec<Entry> {
+    if t.is_coming() {
+        return vec![
+            hinted(L("Details", "Подробнее"), glyph::INFO, RowAct::Details, "Enter"),
+            hinted(L("Copy name", "Скопировать название"), glyph::COPY, RowAct::CopyName, "Ctrl+C"),
+        ];
+    }
     if t.direct.is_some() {
         return file_menu(t);
     }

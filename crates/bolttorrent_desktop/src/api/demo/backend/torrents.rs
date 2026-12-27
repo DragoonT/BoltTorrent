@@ -47,6 +47,10 @@ impl TorrentsApi for DemoCalls {
         }
         self.later(200, move |s| {
             let link = req.source.key().to_owned();
+            #[cfg(test)]
+            if let Some(why) = s.refuse_late.pop_front() {
+                bail!(why);
+            }
             let hash = s.add(req)?;
             // As the services do: an article taken by hand is downloaded too.
             if let Some(x) = s.rss_list.iter_mut().find(|x| x.link == link) {

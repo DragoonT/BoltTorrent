@@ -127,6 +127,10 @@ pub fn why(t: &Torrent, s: &Snapshot, w: &World) -> Option<Why> {
     if t.error.is_some() || t.direct.is_some() {
         return None;
     }
+    // On its way into the list (issue #113): its state says what it is waiting for.
+    if t.is_coming() || t.asked == Some(crate::api::Asked::Look) {
+        return None;
+    }
     if t.kind == Kind::Air || t.finished {
         // Nobody waits for it: only what the list marks is worth a word.
         return mark::mark(t).map(Why::Mark);

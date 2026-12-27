@@ -8,7 +8,7 @@
 //! the engine's news (`on_event`: snapshots, log, events). What the window does with the state is in
 //! `model/`, a file for a subject: `types` (tabs, filters, toasts as types), `tabs` (lists and what is
 //! selected in them), `details`, `dialogs` (what is open and what Esc closes), `adding` (what the add
-//! dialog is about), `look` (language, theme, layout), `settings` (changes on their way to the engine),
+//! dialog is about), `under_way` (what the engine has not answered yet), `look` (language, theme, layout), `settings` (changes on their way to the engine),
 //! `saved` (window.json), `journal`, `air`, `folders`, `start` (`--open` and the like), `handed` (what is
 //! open, for the next BoltTorrent after an update). Beside it: `model_toasts`, `model_chart`,
 //! `model_undo`, `model_update`, `model_gate`, `model_folders`.
@@ -26,6 +26,7 @@ mod air;
 mod folders;
 mod handed;
 mod adding;
+mod under_way;
 
 use std::{
     collections::{BTreeMap, HashMap, HashSet},
@@ -73,6 +74,7 @@ pub use types::{
 };
 pub use start::{OpensWith, StartOptions};
 pub use settings::{Lane, Saving};
+pub use under_way::QUICK;
 pub use adding::source_of;
 pub use air::{ADAPTER_ROW, AIR_ROW};
 pub use folders::QB_ROW;
@@ -379,6 +381,7 @@ impl AppModel {
         match ev {
             BackendEvent::Snapshot(s) => {
                 self.tell_watched(cx);
+                let s = self.with_under_way(s);
                 if s.link.is_up() {
                     self.note_air_worked();
                 }

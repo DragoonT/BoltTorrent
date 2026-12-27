@@ -10,6 +10,7 @@ use crate::{
     model::{AppModel, ToastAction, ToastTone},
     present::{after_colon, engine_text},
     views::dialogs::gate::{
+        Kept,
         here::{show_action, tell_it_is_here},
         link_source,
     },
@@ -179,11 +180,13 @@ pub fn merges(m: &AppModel) -> bool {
 /// «Скачать» of the add dialog was pressed before the files of its link were found, and the
 /// dialog is gone. Now the search is over (`found`): the torrent is added with all its files,
 /// or a note says what went wrong and opens the link again. True when a new torrent came in (not
-/// only trackers merged into one that was here). `outside`: as in `AppModel::tell_unseen`.
+/// only trackers merged into one that was here). `kept`: what was chosen in the dialog, which comes back with it.
+/// `outside`: as in `AppModel::tell_unseen`.
 pub async fn add_found(
     model: &Entity<AppModel>,
     req: AddRequest,
     found: anyhow::Result<Preview>,
+    kept: Kept,
     outside: bool,
     cx: &mut AsyncApp,
 ) -> bool {
@@ -194,8 +197,13 @@ pub async fn add_found(
         if p.already.is_some() && !merges_into(&p, merge) {
             return Ok((p, None));
         }
-        let hash = torrents.add(req).await?;
-        Ok((p, Some(hash)))
+        let new = p.already.is_none();
+        let way = new.then(|| model.update(cx, |m, cx| m.add_begins(&req, &p, true, cx)));
+        let answer = torrents.add(req).await;
+        if let Some(way) = way {
+            model.update(cx, |m, cx| m.add_ends(way, answer.as_deref().ok(), cx));
+        }
+        Ok((p, Some(answer?)))
     }
     .await;
     let added = matches!(&result, Ok((p, Some(_))) if p.already.is_none());
@@ -215,7 +223,7 @@ pub async fn add_found(
             }
             Err(e) => e,
         };
-        tell_not_added(m, link, &e, outside, cx);
+        tell_not_added(m, link, &e, Some(kept), outside, cx);
     });
     added
 }
@@ -226,12 +234,13 @@ pub fn tell_not_added(
     m: &mut AppModel,
     source: Source,
     e: &anyhow::Error,
+    kept: Option<Kept>,
     outside: bool,
     cx: &mut Context<AppModel>,
 ) {
     if !gave_a_page(e) {
         let why = after_colon(&engine_text(&format!("{e:#}")));
-        return tell_failed(m, source, &why, outside, cx);
+        return tell_failed(m, source, &why, kept, outside, cx);
     }
     let open = ToastAction::new(open_page_label(), move |_, cx| {
         crate::views::rss::open_web(source.key(), cx)
@@ -240,11 +249,33 @@ pub fn tell_not_added(
     m.toast(page_words().to_owned(), ToastTone::Error, None, Some(open), cx);
 }
 
+/// Why these were not added, each by its name and the reason.
+pub fn failed_words<'a>(mut failed: impl ExactSizeIterator<Item = (&'a str, &'a str)>) -> String {
+    let n = failed.len();
+    let (name, why) = failed.next().unwrap_or_default();
+    let why = why.trim_end_matches(crate::i18n::STOPS);
+    if n < 2 {
+        return Lf!("Couldn't add “{name}”: {why}", "Не удалось добавить «{name}»: {why}");
+    }
+    Lf!(
+        "Not added: {torrents}. The first, “{name}”: {why}",
+        "Не добавлено: {torrents}. Первый, «{name}»: {why}",
+        torrents = count(n as u64, ["torrent", "torrents"], ["торрент", "торрента", "торрентов"]),
+    )
+}
+
 /// Says why a torrent was not added, with the way to try it again in the dialog.
-pub fn tell_failed(m: &mut AppModel, source: Source, why: &str, outside: bool, cx: &mut Context<AppModel>) {
-    let (name, why) = (name_of(&source), why.trim_end_matches(crate::i18n::STOPS));
-    let text = Lf!("Couldn't add “{name}”: {why}", "Не удалось добавить «{name}»: {why}");
+fn tell_failed(
+    m: &mut AppModel,
+    source: Source,
+    why: &str,
+    kept: Option<Kept>,
+    outside: bool,
+    cx: &mut Context<AppModel>,
+) {
+    let text = failed_words([(name_of(&source).as_str(), why)].into_iter());
     let again = ToastAction::new(L("Retry", "Повторить"), move |m, cx| {
+        m.adding.again = kept.clone();
         m.ask_about(Kind::Intake, vec![source.clone()], cx)
     });
     m.tell_unseen(&text, outside, cx);

@@ -88,7 +88,7 @@ pub fn starts(t: &Torrent) -> bool {
     match t.asked {
         Some(Asked::Pause) => true,
         Some(Asked::Start) => false,
-        Some(Asked::Check) | None => paused_now(t) || t.state == StateName::Error,
+        Some(Asked::Check | Asked::Add | Asked::AddInTurn | Asked::Look) | None => paused_now(t) || t.state == StateName::Error,
     }
 }
 

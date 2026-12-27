@@ -28,6 +28,9 @@ items into the signed update file. -->
   torrent there could be forgotten.
 - On a Mac, finished files can be moved to another drive or share that cannot itself promise not to write over a file, such as
   exFAT, FAT32 or a folder of another computer. Until now the copy was made and then the move failed at its last step.
+- A slow disk no longer keeps you in the add dialog. If it has not answered in a quarter of a second, the dialog closes and the torrent stands in the
+  list as "Adding…", with what it waits for. This also holds for several torrents at once and for the small window of a link from the browser. If the
+  torrent cannot be added after all, BoltTorrent says why, and **Retry** brings the dialog back with the files, names and options you had chosen.
 
 ## 2.9.1 — 2026-12-27
 

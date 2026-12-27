@@ -96,7 +96,7 @@ pub fn add_now(m: &mut AppModel, sources: Vec<Source>, cx: &mut Context<AppModel
                 if here && !super::links::merges_into(&p, merge) {
                     return Ok((p.name, p.info_hash, Was::Here));
                 }
-                let hash = b.torrents().add(AddRequest {
+                let req = AddRequest {
                     source,
                     kind: Kind::Intake,
                     folder: folder.clone(),
@@ -104,17 +104,20 @@ pub fn add_now(m: &mut AppModel, sources: Vec<Source>, cx: &mut Context<AppModel
                     start_paused: paused,
                     ratio_limit: ratio,
                     opts: Default::default(),
-                })
-                .await?;
-                Ok((p.name, hash, if here { Was::Merged } else { Was::New }))
+                };
+                if here {
+                    return Ok((p.name, b.torrents().add(req).await?, Was::Merged));
+                }
+                let way = this.update(cx, |m, cx| {
+                    m.sought_no_more(&from);
+                    m.add_begins(&req, &p, true, cx)
+                })?;
+                let answer = b.torrents().add(req).await;
+                this.update(cx, |m, cx| m.add_ends(way, answer.as_deref().ok(), cx))?;
+                Ok((p.name, answer?, Was::New))
             }
             .await;
-            let settled = this.update(cx, |m, _| {
-                if let Some(i) = m.adding.sought.iter().position(|s| *s == from) {
-                    m.adding.sought.remove(i);
-                }
-            });
-            if settled.is_err() {
+            if this.update(cx, |m, _| m.sought_no_more(&from)).is_err() {
                 return;
             }
             let _ = this.update(cx, |m, cx| match result {
@@ -135,7 +138,7 @@ pub fn add_now(m: &mut AppModel, sources: Vec<Source>, cx: &mut Context<AppModel
                     m.toast_joined("added", name, ToastTone::Ok, None, show, added_words, cx);
                 }
                 Err(e) if super::links::gave_a_page(&e) => {
-                    super::links::tell_not_added(m, from, &e, outside, cx)
+                    super::links::tell_not_added(m, from, &e, None, outside, cx)
                 }
                 Err(e) => {
                     let what = L("Couldn't add the torrent", "Не удалось добавить");

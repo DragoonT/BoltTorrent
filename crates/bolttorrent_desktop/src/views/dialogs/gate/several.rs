@@ -9,27 +9,26 @@
 use std::collections::HashSet;
 
 use gpui_kit::{
-    AnyElement, App, AsyncApp, Context, Div, InteractiveElement as _, IntoElement as _,
-    ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _, WeakEntity,
+    AnyElement, App, Context, Div, InteractiveElement as _, IntoElement as _,
+    ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _,
     Window, div, prelude::FluentBuilder as _, px,
 };
 
 use super::{
     GateView, files,
-    here::{brings_trackers, how_it_is, show_action},
+    hand::Order,
+    here::{brings_trackers, how_it_is},
     one::{Id, One},
 };
 use crate::{
     api::{Kind, Source},
     format::bytes,
     i18n::{L, Lf, count, plural},
-    model::{AppModel, Gate, ToastTone},
-    present::{after_colon, engine_text},
+    model::{AppModel, Gate},
     theme::{self, Palette, glyph},
     views::{
         details::ui,
-        dialogs::{Btn, Size, btn, check, links, quick, scroll_thumb, svg_btn},
-        have,
+        dialogs::{Btn, Size, btn, check, links, scroll_thumb, svg_btn},
         list::viewport::line_key,
     },
 };
@@ -53,6 +52,10 @@ impl GateView {
     /// Takes what the model has for the dialog: a new opening starts over, a torrent that came
     /// joins those that are here, one that is dealt with goes. True for a new opening.
     pub(super) fn follow(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        // Torrents that were refused come back with what was chosen of them.
+        let m = self.model.read(cx);
+        let back = m.adding.again.as_ref().is_some_and(|kept| self.gate(m).is_some() && kept.is_for(m.adding.sources()));
+        let again = back.then(|| self.model.update(cx, |m, _| m.adding.again.take())).flatten();
         let m = self.model.read(cx);
         let Some(gate) = self.gate(m).cloned() else {
             if self.seen.take().is_some() {
@@ -81,6 +84,10 @@ impl GateView {
         self.seen = Some(gate.clone());
         if another {
             self.reset(&gate, window, cx);
+        }
+        if let Some(kept) = again {
+            // Over the first page, which had nothing chosen in it, it is as good as opened anew.
+            self.take_kept(kept, another || known.is_empty(), cx);
         }
         self.sort_out(wanted, cx);
         another
@@ -332,85 +339,16 @@ impl GateView {
                 continue;
             }
             let Some(mut req) = self.request(one, cx) else { continue };
-            let merges = one.preview.as_ref().is_some_and(|p| p.already.is_some());
+            let Some(preview) = one.preview.clone() else { continue };
+            let merges = preview.already.is_some();
             if merges {
                 req.opts.merge_trackers = Some(true);
             }
-            let name = one.preview.as_ref().map(|p| p.name.clone()).unwrap_or_default();
-            now.push((one.id, req, name, merges));
+            done.extend(one.source.clone());
+            now.push(Order { id: one.id, req, preview, merges });
         }
-        let keep = self.keeps_folder(cx).then(|| self.folder.clone());
         self.start_early(&early, cx);
-        self.busy = true;
-        cx.notify();
-        let (model, gate_gen) = (self.model.clone(), self.gate_gen);
-        let torrents = model.read(cx).backend().torrents();
-        let apart = self.apart;
-        cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
-            let mut first = None;
-            for (id, req, name, merges) in now {
-                let source = req.source.clone();
-                let answer = torrents.add(req).await;
-                match answer {
-                    Ok(hash) => {
-                        done.push(source.clone());
-                        model.update(cx, |m, cx| {
-                            have::added(m, &source, &hash);
-                            let unseen = apart && !m.shown;
-                            if merges {
-                                if unseen {
-                                    return;
-                                }
-                                let text = quick::merged_text(&name);
-                                m.toast(text, ToastTone::Ok, None, Some(show_action(hash)), cx);
-                                return;
-                            }
-                            if let Some(folder) = &keep {
-                                m.remember_add_folder(folder, cx);
-                            }
-                            first.get_or_insert(hash);
-                            if unseen {
-                                return;
-                            }
-                            let words = crate::model_toasts::added_words;
-                            m.toast_joined("added", name, ToastTone::Ok, None, None, words, cx);
-                        });
-                    }
-                    Err(e) => {
-                        let why = after_colon(&engine_text(&format!("{e:#}")));
-                        let stays = this.update(cx, |this, _| {
-                            let same = this.gate_gen == gate_gen;
-                            this.one_mut(id).filter(|_| same).map(|one| {
-                                one.refused = Some(why.clone());
-                                one.on = false;
-                            })
-                        });
-                        if !matches!(stays, Ok(Some(()))) {
-                            // The dialog was closed meanwhile: nobody would read it there.
-                            model.update(cx, |m, cx| links::tell_failed(m, source, &why, apart, cx));
-                        }
-                    }
-                }
-            }
-            let same = this
-                .update(cx, |this, cx| {
-                    let same = this.gate_gen == gate_gen;
-                    this.busy &= !same;
-                    cx.notify();
-                    same
-                })
-                .unwrap_or(false);
-            if same {
-                model.update(cx, |m, cx| {
-                    m.leave_gate(&done, cx);
-                    if let Some(hash) = first {
-                        m.set_mode(Kind::Intake, cx);
-                        m.select(Some(hash), cx);
-                    }
-                });
-            }
-        })
-        .detach();
+        self.hand_over(now, done, cx);
     }
 
     /// The way of all of them, while seeding through a VPN is on: Air takes them one by one.

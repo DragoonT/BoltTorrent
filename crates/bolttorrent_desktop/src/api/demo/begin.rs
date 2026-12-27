@@ -153,6 +153,8 @@ impl State {
             #[cfg(test)]
             refuse: None,
             #[cfg(test)]
+            refuse_late: Default::default(),
+            #[cfg(test)]
             settings_file: Vec::new(),
             qb_at: None,
             qb_imported: false,

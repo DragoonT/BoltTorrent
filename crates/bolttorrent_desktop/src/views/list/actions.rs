@@ -244,8 +244,16 @@ pub fn wire<E: InteractiveElement, V: 'static>(
 
 // ---- targets -----------------------------------------------------------------------------
 
-/// The torrents a command works on (see the module's comment), in the open tab's order.
+/// The torrents a command works on (see the module's comment), in the open tab's order. One that is still being
+/// added (issue #113) takes no commands.
 pub(crate) fn targets(m: &AppModel, hash: Option<&str>) -> Vec<Torrent> {
+    let mut all = with_coming(m, hash);
+    all.retain(|t| !t.is_coming());
+    all
+}
+
+/// `targets`, and the ones that are still being added.
+fn with_coming(m: &AppModel, hash: Option<&str>) -> Vec<Torrent> {
     // The Statistics tab replaces the list. Keep the selection for the return trip,
     // without offering commands on invisible rows in the menus or via shortcuts.
     if m.stats_open && hash.is_none() {
@@ -618,6 +626,9 @@ pub(crate) fn report(
 
 /// Pauses a running torrent, resumes a paused or finished one, lets a failed one try again.
 pub(crate) fn toggle_pause<V: 'static>(model: &Entity<AppModel>, t: &Torrent, cx: &mut Context<V>) {
+    if t.is_coming() {
+        return model.update(cx, |m, cx| m.say_still_coming(&t.name, cx));
+    }
     if rests(t) {
         return reveal(model, t, cx);
     }
@@ -813,7 +824,7 @@ pub(crate) fn run<V: 'static>(
 ) {
     let (all, t) = {
         let m = model.read(cx);
-        let all = targets(m, hash);
+        let all = with_coming(m, hash);
         let t = anchor(m, hash, &all);
         (all, t)
     };
@@ -821,6 +832,16 @@ pub(crate) fn run<V: 'static>(
         return;
     };
     let mut all = all;
+    // Its details show what there is of it, and its name is known; for the rest the engine has to have it.
+    if !matches!(act, RowAct::CopyName | RowAct::Details) {
+        all.retain(|x| !x.is_coming());
+        if t.is_coming() {
+            match all.first() {
+                Some(here) => t = here.clone(),
+                None => return model.update(cx, |m, cx| m.say_still_coming(&t.name, cx)),
+            }
+        }
+    }
     if !super::menu::for_a_file(act) {
         // Picked together with torrents, a file from a link (issue #46) is left out.
         all.retain(|x| x.direct.is_none());

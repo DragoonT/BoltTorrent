@@ -109,7 +109,7 @@ fn the_add_dialog_leads_to_ones_own_files(cx: &mut TestAppContext) {
 
 #[gpui_kit::test]
 fn a_magnet_is_downloaded_before_its_files_are_found(cx: &mut TestAppContext) {
-    let count = |m: &AppModel| m.snap.as_ref().unwrap().torrents.len();
+    let count = |m: &AppModel| m.snap.as_ref().unwrap().torrents.iter().filter(|t| !t.is_coming()).count();
     let mut w = open(cx, Look::Tablo);
     let had = w.read(count);
     let link = |dn: &str| vec![Source::Magnet(format!("magnet:?xt=urn:btih:ab12&dn={dn}"))];

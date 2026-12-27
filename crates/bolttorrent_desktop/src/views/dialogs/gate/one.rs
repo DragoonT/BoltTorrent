@@ -10,7 +10,7 @@ use std::{
 
 use gpui_kit::{App, AsyncApp, Context, Entity, WeakEntity};
 
-use super::{GateView, WAIT_H, files, names, opts, why_not};
+use super::{GateView, Kept, WAIT_H, files, kept::KeptOne, names, opts, why_not};
 use crate::{
     api::{AddRequest, Kind, Preview, Snapshot, Source},
     i18n::L,
@@ -29,6 +29,8 @@ pub(super) struct Early {
     keep: Option<String>,
     /// It was asked for in the dialog's own window.
     apart: bool,
+    /// What was chosen in the dialog, for the one that comes back if it is not added.
+    kept: Kept,
 }
 
 /// «Ищем файлы…», on screen until the last of the links it tells of is settled.
@@ -73,12 +75,12 @@ async fn settle(
     found: anyhow::Result<Preview>,
     cx: &mut AsyncApp,
 ) {
-    let Early { req, note, keep, apart } = early;
+    let Early { req, note, keep, apart, kept } = early;
     model.update(cx, |m, cx| note.settle(m, cx));
     if note.off.get() {
         return;
     }
-    if links::add_found(model, req, found, apart, cx).await
+    if links::add_found(model, req, found, kept, apart, cx).await
         && let Some(folder) = keep
     {
         // The folder chosen by hand is kept once the torrent is in.
@@ -194,8 +196,9 @@ impl One {
         ticked.map(|f| f.length).sum()
     }
 
-    /// Its files came: which of them are taken, what they are called, which category wants it.
-    fn take(&mut self, p: Preview, kind: Kind, snap: Option<&Snapshot>) {
+    /// Its files came: which of them are taken, what they are called, which category wants it. `before`: chosen
+    /// already, in a dialog whose torrent was refused.
+    fn take(&mut self, p: Preview, kind: Kind, snap: Option<&Snapshot>, before: Option<KeptOne>) {
         let same = self.last_hash.as_deref() == Some(p.info_hash.as_str());
         self.last_hash = Some(p.info_hash.clone());
         let settings = snap.map(|s| &s.settings);
@@ -220,6 +223,9 @@ impl One {
                 // Every file excluded: all offered ticked, the owner decides.
                 self.sel = offered;
             }
+        }
+        if let Some(before) = before {
+            before.give_back(self, &p);
         }
         self.listed = Rc::new(files::Listed::of(&p, (kind == Kind::Intake).then_some(&self.names)));
         let categories = settings.map(|s| s.categories.as_slice()).unwrap_or_default();
@@ -308,12 +314,14 @@ impl GateView {
         }
         let snap = self.model.read(cx).snap.clone();
         let (kind, alone) = (self.kind, self.all.is_empty());
+        let source = self.one_mut(id).filter(|one| one.req == req && found.is_ok()).and_then(|one| one.source.clone());
+        let before = source.and_then(|source| self.chosen_before(&source));
         let Some(one) = self.one_mut(id).filter(|one| one.req == req) else {
             return self.look_for_next(cx);
         };
         one.loading = false;
         match found {
-            Ok(p) => one.take(p, kind, snap.as_deref()),
+            Ok(p) => one.take(p, kind, snap.as_deref(), before),
             Err(e) => {
                 one.error = Some(why_not(&e));
                 one.page = links::gave_a_page(&e);
@@ -355,7 +363,8 @@ impl GateView {
         for one in sought {
             let Some(req) = self.request(one, cx) else { continue };
             let keep = keep.then(|| self.folder.clone());
-            let order = Early { req, note: note.clone(), keep, apart: self.apart };
+            let kept = self.kept(std::iter::once(one));
+            let order = Early { req, note: note.clone(), keep, apart: self.apart, kept };
             if one.loading {
                 *one.early.borrow_mut() = Some(order);
             } else {

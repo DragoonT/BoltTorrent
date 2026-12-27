@@ -5,6 +5,8 @@
 //! the engine and the services as the window has them.
 
 mod convert;
+/// For a row the window makes itself (`model/under_way.rs`).
+pub(crate) use convert::main_file;
 #[cfg(test)]
 mod tests;
 

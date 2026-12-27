@@ -55,7 +55,7 @@ fn a_pasted_link_to_a_file_is_downloaded(cx: &mut TestAppContext) {
             w.read(|m| m.adding.gate.is_none())
         });
         w.tick_until("it is in the list", |w| {
-            w.read(|m| m.snap.as_ref().unwrap().torrents.iter().any(|t| t.name.contains("setup.zip")))
+            w.read(|m| m.snap.as_ref().unwrap().torrents.iter().any(|t| t.name.contains("setup.zip") && !t.is_coming()))
         });
         let t = named(&mut w, "studio");
         assert_eq!(t.direct.as_ref().map(|d| d.host.as_str()), Some("download.example.com"));
