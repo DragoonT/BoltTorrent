@@ -29,6 +29,8 @@ items into the signed update file. -->
 - On a Mac, a folder on another computer or a NAS works also when that share does not know the Mac's own order to put a
   file safely on the disk. Moving finished files there or downloading a file by its link could fail, and the progress of a
   torrent there could be forgotten.
+- On a Mac, finished files can be moved to another drive or share that cannot itself promise not to write over a file, such as
+  exFAT, FAT32 or a folder of another computer. Until now the copy was made and then the move failed at its last step.
 
 ## 2.9.1 — 2026-12-27
 

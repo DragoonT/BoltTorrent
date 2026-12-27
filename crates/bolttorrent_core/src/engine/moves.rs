@@ -649,6 +649,11 @@ fn copy_across(
             let stamp = Stamp::read(&std::fs::File::open(&tmp)?)?;
             crate::store::save_json(proof, &stamp).map_err(std::io::Error::other)?;
         }
+        // On a Mac tempfile takes "not supported here" for an error: SMB, FAT and exFAT cannot promise at the
+        // rename that nothing is written over. `rename_noreplace` looks first there.
+        #[cfg(target_os = "macos")]
+        crate::disk::rename_noreplace(&tmp, dst)?;
+        #[cfg(not(target_os = "macos"))]
         tmp.persist_noclobber(dst).map_err(|e| e.error)?;
         Ok(original)
     };
