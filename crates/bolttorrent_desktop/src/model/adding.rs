@@ -16,6 +16,8 @@ pub struct Adding {
     pub inbox: Vec<(Kind, Source)>,
     /// Which of the things added together the add dialog shows ("2 of 20"), from 1.
     pub at: usize,
+    /// Links being added without the dialog whose files are still looked for (`quick::add_now`).
+    pub sought: Vec<Source>,
     /// Links added in this run and the torrents they gave (`views::have`).
     pub added_links: HashMap<String, String>,
     /// What a search plugin fetched and the link it was offered under.
@@ -30,6 +32,7 @@ impl Default for Adding {
             outside: false,
             inbox: Vec::new(),
             at: 1,
+            sought: Vec::new(),
             added_links: HashMap::new(),
             fetched_links: HashMap::new(),
         }

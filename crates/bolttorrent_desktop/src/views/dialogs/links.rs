@@ -6,7 +6,7 @@ use gpui_kit::{AsyncApp, Context, Entity};
 
 use crate::{
     api::{AddRequest, Kind, Preview, Source},
-    i18n::{L, Lf},
+    i18n::{L, Lf, count},
     model::{AppModel, ToastAction, ToastTone},
     present::{after_colon, engine_text},
     views::dialogs::gate::{
@@ -103,6 +103,27 @@ pub fn name_of(source: &Source) -> String {
         _ if stem.is_empty() => short(key),
         Source::Url(_) => unescaped(stem, false),
         _ => stem.to_owned(),
+    }
+}
+
+/// What is said while the files of these links are looked for; `start`: the downloads begin as soon as they can.
+pub fn search_words(of: &[Source], start: bool) -> String {
+    match (of, start) {
+        ([one], true) => Lf!(
+            "Looking for the files of “{name}”. The download starts once they are found.",
+            "Ищем файлы: «{name}». Начнём, как найдутся.",
+            name = name_of(one),
+        ),
+        ([one], false) => Lf!(
+            "Looking for the files of “{name}”. It is added once they are found.",
+            "Ищем файлы: «{name}». Добавим, как найдутся.",
+            name = name_of(one),
+        ),
+        _ => Lf!(
+            "Looking for the files of {links}. Each is added once they are found.",
+            "Ищем файлы {links}. Добавим, как найдутся.",
+            links = count(of.len() as u64, ["link", "links"], ["ссылки", "ссылок", "ссылок"]),
+        ),
     }
 }
 

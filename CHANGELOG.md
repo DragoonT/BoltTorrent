@@ -25,9 +25,10 @@ items into the signed update file. -->
   took them for one folder: it did not open, and what you opened it with went to the first.
 - BoltTorrent speaks French: the window, the notifications, the Web UI and the installer. If a phrase sounds wrong to you, tell us in an
   [issue](https://github.com/Piwqust/BoltTorrent/issues/new?template=translation.yml).
-- A magnet link or a .torrent opened from the browser no longer brings the main window over it. The add dialog comes alone, in a small window
-  on the screen with the pointer, also when BoltTorrent is minimized, behind the browser or on another monitor. If you switched the dialog
-  off, no window comes up at all, and a notification says what was added. On Windows, closing the small window takes you back to the browser.
+- A magnet link or a .torrent opened from the browser no longer brings the main window over it. The add dialog comes alone, in a small window on the
+  screen with the pointer, also when BoltTorrent is minimized, behind the browser or on another monitor. If you switched the dialog off, no window
+  comes up at all: a notification says at once that the files of the link are looked for, and another what was added. On Windows, closing the small
+  window takes you back to the browser.
 - With **Show notifications** off, BoltTorrent is silent about links opened from outside and about a failed "Pause all" from the tray, too.
 - Speeds hold steady. Each is the average of the last five seconds, where it used to be of less than half a second and jumped with every piece. The
   peak beside the speed graph is never lower than the speed itself, and a steady transfer no longer has drops to zero in the graph.

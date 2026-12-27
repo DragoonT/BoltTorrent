@@ -243,6 +243,7 @@ pub fn leave(m: &mut AppModel, cx: &mut Context<AppModel>) {
         return cx.quit();
     }
     if !m.backend().moves_running() {
+        crate::views::dialogs::quick::tell_let_go(m);
         if m.win.makes_way && m.stand(cx) {
             return;
         }

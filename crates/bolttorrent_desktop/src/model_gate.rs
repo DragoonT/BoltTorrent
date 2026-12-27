@@ -72,9 +72,14 @@ impl AppModel {
     /// front for the user to see it there.
     pub fn tell_unseen(&self, text: &str, outside: bool, cx: &App) {
         if !self.shown || outside && !mini::main_in_front(cx) {
-            #[cfg(test)]
-            TOLD.with_borrow_mut(|told| told.push(text.to_owned()));
-            self.backend().alerts().tell(text.to_owned());
+            self.tell(text);
         }
+    }
+
+    /// Says it in a notification of the system.
+    pub fn tell(&self, text: &str) {
+        #[cfg(test)]
+        TOLD.with_borrow_mut(|told| told.push(text.to_owned()));
+        self.backend().alerts().tell(text.to_owned());
     }
 }

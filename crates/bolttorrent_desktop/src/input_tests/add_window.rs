@@ -489,10 +489,42 @@ fn what_is_added_behind_is_told_once(cx: &mut TestAppContext) {
     w.ask_nothing(true);
     let had = w.torrents();
     w.launched(&[&link(5)]);
+    assert_eq!(TOLD.take().len(), 1, "that its files are looked for");
     w.tick_until("it is added", |w| w.torrents() == had + 1);
     w.tick_a_little();
     assert_eq!(TOLD.take(), Vec::<String>::new());
     assert_eq!(w.in_front(), None);
+}
+
+/// The files of a magnet may take a minute to be found, or never be: the click is answered at once, and the end is
+/// told as well. A quit in that minute says what goes with it.
+#[gpui_kit::test]
+fn a_link_that_is_looked_for_is_told_at_once(cx: &mut TestAppContext) {
+    let mut w = with_windows(cx, Look::Tablo);
+    w.ask_nothing(false);
+    w.work_elsewhere();
+    let had = w.torrents();
+    crate::api::demo::ON_HOLD.set(true);
+    w.launched(&[&link(5)]);
+    let words = "Looking for the files of “Torrent 5”. The download starts once they are found.";
+    assert_eq!((TOLD.take(), w.torrents()), (vec![words.to_owned()], had));
+    crate::api::demo::ON_HOLD.set(false);
+    w.tick_until("a notification", |_| TOLD.with_borrow(|t| !t.is_empty()));
+    assert_eq!(TOLD.take(), ["Added: Torrent 5"]);
+    w.launched(&["magnet:?xt=urn:btih:5a8062c076fa85e8056451c0d9aa04349ae27909&dn=nobody"]);
+    assert_eq!(TOLD.take().len(), 1);
+    w.tick_until("a notification", |_| TOLD.with_borrow(|t| !t.is_empty()));
+    assert!(TOLD.take()[0].starts_with("Couldn't add the torrent"));
+    // Nothing is looked for any more: nothing is lost by a quit.
+    w.update_model(|m, _| crate::views::dialogs::quick::tell_let_go(m));
+    assert_eq!(TOLD.take(), Vec::<String>::new());
+    crate::api::demo::ON_HOLD.set(true);
+    w.launched(&[&link(6)]);
+    TOLD.take();
+    w.update_model(session_ctl::leave);
+    let told = TOLD.take();
+    assert!(told.len() == 1 && told[0].starts_with("“Torrent 6” was not added"), "{told:?}");
+    crate::api::demo::ON_HOLD.set(false);
 }
 
 /// A file dropped on the window is seen there, though the program it is dragged from has the keys.

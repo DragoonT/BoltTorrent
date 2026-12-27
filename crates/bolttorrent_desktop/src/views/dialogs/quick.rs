@@ -8,7 +8,7 @@ use gpui_kit::{AsyncApp, Context, WeakEntity};
 use super::gate::here::{show_action, tell_it_is_here};
 use crate::{
     api::{AddRequest, Kind, Source},
-    i18n::{L, Lf},
+    i18n::{L, Lf, count},
     model::{AppModel, ToastTone, failed_text},
     model_toasts::added_words,
 };
@@ -27,6 +27,24 @@ pub fn merged_text(name: &str) -> String {
         "“{name}” is already in the list. Its trackers were added.",
         "«{name}» уже в списке. Трекеры добавлены.",
     )
+}
+
+/// BoltTorrent quits: the links whose files are still looked for go with it, which is said while it can be.
+pub fn tell_let_go(m: &mut AppModel) {
+    let text = match std::mem::take(&mut m.adding.sought).as_slice() {
+        [] => return,
+        [one] => Lf!(
+            "“{name}” was not added: BoltTorrent was closed before its files were found. Open the link again.",
+            "«{name}» не добавлен: BoltTorrent закрылся раньше, чем нашлись его файлы. Откройте ссылку ещё раз.",
+            name = super::links::name_of(one),
+        ),
+        all => Lf!(
+            "Not added: {links}. BoltTorrent was closed before their files were found. Open them again.",
+            "Не добавлено: {links}. BoltTorrent закрылся раньше, чем нашлись их файлы. Откройте их ещё раз.",
+            links = count(all.len() as u64, ["link", "links"], ["ссылка", "ссылки", "ссылок"]),
+        ),
+    };
+    m.tell(&text);
 }
 
 /// What the list had of an added torrent.
@@ -59,6 +77,12 @@ pub fn add_now(m: &mut AppModel, sources: Vec<Source>, cx: &mut Context<AppModel
             )
         })
         .unwrap_or((false, Some(2.0)));
+    // The files of a link may take a minute to be found: nobody is to think that the click did nothing.
+    let sought: Vec<Source> = sources.iter().filter(|s| !matches!(s, Source::File(_))).cloned().collect();
+    if !sought.is_empty() {
+        m.tell_unseen(&super::links::search_words(&sought, !paused), outside, cx);
+        m.adding.sought.extend(sought);
+    }
     cx.spawn(async move |this: WeakEntity<AppModel>, cx: &mut AsyncApp| {
         // Settings may have asked for a notification of each torrent that is added.
         let told = b.alerts().settings().await.is_ok_and(|a| a.show && a.added);
@@ -85,6 +109,14 @@ pub fn add_now(m: &mut AppModel, sources: Vec<Source>, cx: &mut Context<AppModel
                 Ok((p.name, hash, if here { Was::Merged } else { Was::New }))
             }
             .await;
+            let settled = this.update(cx, |m, _| {
+                if let Some(i) = m.adding.sought.iter().position(|s| *s == from) {
+                    m.adding.sought.remove(i);
+                }
+            });
+            if settled.is_err() {
+                return;
+            }
             let _ = this.update(cx, |m, cx| match result {
                 Ok((name, hash, Was::Here)) => tell_it_is_here(m, &name, hash, outside, cx),
                 Ok((name, hash, Was::Merged)) => {

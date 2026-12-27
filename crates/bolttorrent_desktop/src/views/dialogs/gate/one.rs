@@ -13,7 +13,7 @@ use gpui_kit::{App, AsyncApp, Context, Entity, WeakEntity};
 use super::{GateView, WAIT_H, files, names, opts, why_not};
 use crate::{
     api::{AddRequest, Kind, Preview, Snapshot, Source},
-    i18n::{L, Lf, count},
+    i18n::L,
     model::{AppModel, ToastAction, ToastTone},
     views::dialogs::links,
 };
@@ -43,24 +43,7 @@ pub(super) struct SearchNote {
 impl SearchNote {
     /// For these links; `start`: the downloads begin as soon as they can.
     fn say(of: &[Source], start: bool, m: &mut AppModel, cx: &mut Context<AppModel>) -> Self {
-        let n = of.len();
-        let text = match (of, start) {
-            ([one], true) => Lf!(
-                "Looking for the files of “{name}”. The download starts once they are found.",
-                "Ищем файлы: «{name}». Начнём, как найдутся.",
-                name = links::name_of(one),
-            ),
-            ([one], false) => Lf!(
-                "Looking for the files of “{name}”. It is added once they are found.",
-                "Ищем файлы: «{name}». Добавим, как найдутся.",
-                name = links::name_of(one),
-            ),
-            _ => Lf!(
-                "Looking for the files of {links}. Each is added once they are found.",
-                "Ищем файлы {links}. Добавим, как найдутся.",
-                links = count(n as u64, ["link", "links"], ["ссылки", "ссылок", "ссылок"]),
-            ),
-        };
+        let (n, text) = (of.len(), links::search_words(of, start));
         let off = Rc::new(Cell::new(false));
         let stop = {
             let off = off.clone();
