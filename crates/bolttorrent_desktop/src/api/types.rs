@@ -494,6 +494,8 @@ pub struct EngineSettings {
     pub utp: bool,
     /// Intake's network features, on the regular network.
     pub intake_dht: bool,
+    /// Peer exchange, in I2P too.
+    pub intake_pex: bool,
     pub intake_utp: bool,
     pub intake_lsd: bool,
     pub intake_upnp: bool,

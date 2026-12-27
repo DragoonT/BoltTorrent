@@ -202,6 +202,7 @@ impl State {
                 dht: false,
                 utp: false,
                 intake_dht: true,
+                intake_pex: true,
                 intake_utp: false,
                 intake_lsd: true,
                 intake_upnp: true,

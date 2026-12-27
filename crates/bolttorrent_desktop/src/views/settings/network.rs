@@ -222,6 +222,17 @@ impl SettingsView {
         );
     }
 
+    /// Peer exchange of the downloads; «Отменить» turns it back.
+    pub(super) fn set_pex(&mut self, on: bool, cx: &mut Context<Self>) {
+        self.change_engine(
+            L("Couldn't change the network settings", "Не удалось изменить настройки сети"),
+            cx,
+            move |s| s.intake_pex = on,
+            move |b| b.network().set_pex(on),
+            move |this, cx| this.set_pex(!on, cx),
+        );
+    }
+
     /// One session's encryption; «Отменить» puts `old` back.
     pub(super) fn set_enc(&mut self, kind: Kind, mode: Encryption, old: Encryption, cx: &mut Context<Self>) {
         if mode == old {
@@ -1006,10 +1017,10 @@ impl SettingsView {
             };
         let in_dht = switch(
             "set-in-dht",
-            L("Find peers without a tracker (DHT, PEX)", "Поиск пиров без трекера (DHT, PEX)"),
+            L("Find peers without a tracker (DHT)", "Поиск пиров без трекера (DHT)"),
             L(
-                "More peers, and magnet links work without a tracker. Peers also tell each other about more peers.",
-                "Больше пиров, magnet-ссылки работают без трекера. Пиры ещё и рассказывают друг другу о\u{a0}других пирах",
+                "More peers, and magnet links work without a tracker.",
+                "Больше пиров, magnet-ссылки работают без трекера",
             ),
             net.dht,
             dn.dht,
@@ -1018,8 +1029,24 @@ impl SettingsView {
             window,
             cx,
         )
-        .keywords("pex dht")
-        .help(Term::Dht)
+        .help(Term::Dht);
+        let in_pex = ui::switch_row(
+            "set-in-pex",
+            s.intake_pex,
+            L("Peer exchange (PEX)", "Обмен пирами (PEX)"),
+            p,
+            window,
+            cx,
+        )
+        .hint(L(
+            "Connected peers tell each other about more peers. With this and DHT off, only trackers and your home network give peers.",
+            "Подключённые пиры рассказывают друг другу о\u{a0}других. Если выключить и\u{a0}это, и\u{a0}DHT, пиров дают только трекеры и\u{a0}домашняя сеть",
+        ))
+        .flips(s.intake_pex, d.pex(), cx, |this, cx, to| {
+            let mut on = this.engine(cx).is_some_and(|s| s.intake_pex);
+            to(&mut on);
+            this.set_pex(on, cx)
+        })
         .help(Term::Pex);
         let (more, dm) = (s.rules.search_when_slow, d.rules.search_when_slow);
         let in_more = ui::switch_row(
@@ -1099,6 +1126,7 @@ impl SettingsView {
             ))
             .rows(proxied)
             .row(in_dht)
+            .row(in_pex)
             .row(in_more)
             .row(in_upnp)
             .rows(router)

@@ -18,6 +18,8 @@ pub trait NetworkApi: Send + Sync + 'static {
     fn set_peer_rules(&self, rules: PeerRules) -> Call<()>;
     /// LSD and UPnP exist only for Intake; Air refuses them.
     fn set_network(&self, kind: Kind, net: NetworkSettings) -> Call<()>;
+    /// Peer exchange of the downloads; nothing restarts for it.
+    fn set_pex(&self, on: bool) -> Call<()>;
     /// Restarts that tab's session.
     fn set_encryption(&self, kind: Kind, mode: Encryption) -> Call<()>;
     /// A number fixes the port; None picks a new free one and keeps it.

@@ -234,6 +234,8 @@ pub struct Session {
     ban_journal: parking_lot::Mutex<HashMap<(Option<Id20>, IpAddr), std::time::Instant>>,
     /// BoltTorrent: rate-limit exemptions, upload slots and request caps, changed at run time.
     pub(crate) peer_rules: Arc<crate::peer_rules::PeerRules>,
+    /// BoltTorrent: peers tell each other of more peers, by IP and in I2P (`set_pex`).
+    pex: std::sync::atomic::AtomicBool,
     /// BoltTorrent: the SAM session, when I2P is on.
     pub(crate) i2p: Option<Arc<crate::i2p::I2pRuntime>>,
     /// BoltTorrent (issue #37): blocks read for peers (`read_cache`).
@@ -751,6 +753,8 @@ pub struct SessionOptions {
     pub accept_invalid_tracker_certs: bool,
     /// BoltTorrent: the peer connection rules at start; `Session::set_peer_rules` changes them.
     pub peer_rules: crate::peer_rules::PeerRulesConfig,
+    /// BoltTorrent: no peer exchange, of IP peers and of I2P ones; `Session::set_pex` changes it.
+    pub disable_pex: bool,
     /// BoltTorrent: I2P peers and trackers through a SAM bridge. None = off (`.i2p` trackers
     /// are then not asked at all).
     pub i2p: Option<crate::i2p::I2pOptions>,
@@ -812,6 +816,7 @@ impl Default for SessionOptions {
             max_concurrent_http_announces: None,
             accept_invalid_tracker_certs: false,
             peer_rules: Default::default(),
+            disable_pex: false,
             i2p: None,
             env_proxy: None,
             read_cache: None,
@@ -1309,6 +1314,7 @@ impl Session {
                 ban_log: Default::default(),
                 ban_journal: Default::default(),
                 peer_rules: Arc::new(crate::peer_rules::PeerRules::new(opts.peer_rules)),
+                pex: (!opts.disable_pex).into(),
                 i2p,
                 read_cache: opts.read_cache.unwrap_or_default(),
                 torrent_files: Default::default(),
@@ -2817,9 +2823,31 @@ impl Session {
         self.peer_net_for(trackers.iter())
     }
 
-    /// BoltTorrent: whether I2P PEX runs (I2P on and its PEX not turned off).
+    /// BoltTorrent: whether I2P PEX runs (I2P on, its PEX not turned off, nor all of PEX).
     pub(crate) fn i2p_pex(&self) -> bool {
-        self.i2p.as_ref().is_some_and(|rt| rt.pex)
+        self.pex() && self.i2p.as_ref().is_some_and(|rt| rt.pex)
+    }
+
+    /// BoltTorrent: whether peers and we tell each other of more peers (PEX).
+    pub fn pex(&self) -> bool {
+        self.pex.load(Ordering::Relaxed)
+    }
+
+    /// BoltTorrent: turns PEX on or off at once (no restart). The connected peers hear of it.
+    pub fn set_pex(&self, on: bool) {
+        if self.pex.swap(on, Ordering::Relaxed) != on {
+            self.readvertise_extended_handshake();
+        }
+    }
+
+    /// BoltTorrent: tells the connected peers what changed in our extended handshake (BEP 10 lets
+    /// it be sent again).
+    fn readvertise_extended_handshake(&self) {
+        for t in self.db.read().torrents.values() {
+            if let Some(live) = t.live() {
+                live.readvertise_extended_handshake();
+            }
+        }
     }
 
     /// Banned by hand: the address itself or a banned range holding it.
@@ -2938,16 +2966,12 @@ impl Session {
                 }
             }
         }
-        // A new request cap is told to the connected peers at once (BEP 10 lets a handshake be
-        // sent again). When the cap is lifted, the peers keep the last one until they
-        // reconnect: nothing is dropped any more, they only ask for less at once.
+        // A new request cap is told to the connected peers at once. When the cap is lifted, the
+        // peers keep the last one until they reconnect: nothing is dropped any more, they only
+        // ask for less at once.
         let new_cap = self.peer_rules.max_peer_requests();
         if new_cap != old_cap && new_cap > 0 {
-            for t in self.db.read().torrents.values() {
-                if let Some(live) = t.live() {
-                    live.readvertise_extended_handshake();
-                }
-            }
+            self.readvertise_extended_handshake();
         }
     }
 

@@ -30,6 +30,10 @@ impl NetworkApi for LiveCalls {
         })
     }
 
+    fn set_pex(&self, on: bool) -> Call<()> {
+        self.call(async move |s| s.set_pex(on).await)
+    }
+
     fn set_encryption(&self, kind: Kind, mode: Encryption) -> Call<()> {
         self.call(async move |s| s.set_encryption(kind.into(), mode.into()).await)
     }

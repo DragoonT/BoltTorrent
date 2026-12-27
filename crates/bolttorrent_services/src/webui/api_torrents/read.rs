@@ -179,10 +179,10 @@ pub(super) fn trackers(ctx: &Ctx) -> ApiResult {
     let info = qb::static_info(ctx.state, &t.info_hash);
     let snap = ctx.state.engine.torrents_snapshot();
     let s = &snap.settings;
-    let (dht, lsd) = if t.kind == Kind::Intake {
-        (s.intake_dht, s.intake_lsd)
+    let (dht, pex, lsd) = if t.kind == Kind::Intake {
+        (s.intake_dht, s.pex(), s.intake_lsd)
     } else {
-        (ctx.state.engine.network().0, false)
+        (ctx.state.engine.network().0, true, false)
     };
     let pseudo = |name: &str, on: bool| {
         let (status, msg) = if info.private {
@@ -199,7 +199,7 @@ pub(super) fn trackers(ctx: &Ctx) -> ApiResult {
     };
     let mut out = vec![
         pseudo("** [DHT] **", dht),
-        pseudo("** [PeX] **", true),
+        pseudo("** [PeX] **", pex),
         pseudo("** [LSD] **", lsd),
     ];
     // Issue #28: the whole address, as qBittorrent gives it: a client sends it back to

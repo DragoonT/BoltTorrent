@@ -139,6 +139,7 @@ pub(super) fn convert_snapshot(
             upload_limit_kib: settings.upload_limit_kib,
             download_limit_kib: settings.download_limit_kib,
             intake_dht: settings.intake_dht,
+            intake_pex: settings.pex(),
             intake_utp: settings.intake_utp,
             intake_lsd: settings.intake_lsd,
             intake_upnp: settings.intake_upnp,

@@ -130,6 +130,10 @@ pub fn settings_in(
             now.remove(name);
         }
     }
+    // A copy from before PEX had a switch of its own: the DHT's was for both.
+    if copy.contains_key("intake_dht") && !copy.contains_key("intake_pex") {
+        now.remove("intake_pex");
+    }
     for (k, v) in copy {
         match now.get_mut(&k) {
             Some(slot) => overlay(slot, v),
@@ -215,6 +219,8 @@ fn restarts_intake(before: &EngineSettings, after: &EngineSettings) -> bool {
             peer_limit_default: none.peer_limit_default,
             // Told to the running sessions (`apply_peer_limit`).
             peer_limit_global: none.peer_limit_global,
+            // Told to the running session (`Session::set_pex`).
+            intake_pex: none.intake_pex,
             speed_mode: none.speed_mode,
             upload_limit_kib: none.upload_limit_kib,
             download_limit_kib: none.download_limit_kib,

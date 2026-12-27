@@ -13,6 +13,14 @@ impl Engine {
         self.run(|sh| async move { sh.set_network(kind, dht, utp, lsd, upnp).await })
     }
 
+    /// Peer exchange of the downloads (PEX, in I2P too). Saved; no session restarts for it.
+    pub fn set_pex(&self, on: bool) -> Answer<()> {
+        self.update_settings(move |s| {
+            s.intake_pex = Some(on);
+            Ok(())
+        })
+    }
+
     pub fn set_ports(&self, air: Option<i64>, intake: Option<i64>) -> Answer<()> {
         self.run(|sh| async move { sh.set_ports(air, intake).await })
     }
@@ -103,6 +111,10 @@ impl Shared {
                     }
                 }
                 Kind::Intake => {
+                    // PEX followed the DHT until now: from here on it has a switch of its own.
+                    if s.intake_dht != dht {
+                        s.intake_pex = Some(s.pex());
+                    }
                     s.intake_dht = dht;
                     s.intake_utp = utp;
                     s.intake_lsd = lsd;

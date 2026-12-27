@@ -40,6 +40,14 @@ impl NetworkApi for DemoCalls {
         self.now(|s| s.set_network(kind, net))
     }
 
+    fn set_pex(&self, on: bool) -> Call<()> {
+        self.now(|s| {
+            s.settings.intake_pex = on;
+            s.emit();
+            Ok(())
+        })
+    }
+
     fn set_encryption(&self, kind: Kind, mode: Encryption) -> Call<()> {
         self.now(|s| {
             match kind {

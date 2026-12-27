@@ -734,6 +734,46 @@ async fn a_flood_of_peer_exchange_is_cut() {
     assert_eq!(known(), 1 + 100);
     seed.stop().await;
 }
+/// With PEX off (issue #122) a peer is told so, and nobody it names is taken in; turned on, both
+/// change without a restart.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn peer_exchange_can_be_turned_off() {
+    use peer_binary_protocol::extended::{ExtendedMessage, PeerExtendedMessageIds, ut_pex::UtPex};
+    async fn offered(p: &mut FakePeer) -> Option<u8> {
+        loop {
+            if let Message::Extended(ExtendedMessage::Handshake(hs)) = p.next(Duration::from_secs(5)).await.unwrap() {
+                return hs.m.ut_pex;
+            }
+        }
+    }
+    async fn name(p: &mut FakePeer, last: u8) {
+        // Port 0: nothing is dialled.
+        let pex = UtPex::from_addrs([SocketAddr::from(([10, 9, 0, last], 0))].into_iter(), std::iter::empty());
+        let mut buf = vec![0u8; 4096];
+        let len = Message::Extended(ExtendedMessage::UtPex(pex.as_borrowed()))
+            .serialize(&mut buf, &PeerExtendedMessageIds::my)
+            .unwrap();
+        p.w.write_all(&buf[..len]).await.unwrap();
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let (first, _, torrent) = seeder(&dir.path().join("s"), 4).await;
+    first.stop().await;
+    let s = session_with(dir.path(), |o| o.disable_pex = true).await;
+    let handle = leech(&s, &torrent, &dir.path().join("l"), None).await;
+    let known = || handle.live().unwrap().stats_snapshot().peer_stats.seen;
+    let mut p = FakePeer::connect(s.listen_addr().unwrap(), handle.info_hash()).await;
+    assert_eq!(offered(&mut p).await, Some(0));
+    name(&mut p, 1).await;
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    assert_eq!(known(), 1, "the peer it named is not taken in");
+    s.set_pex(true);
+    assert!(offered(&mut p).await.is_some_and(|id| id != 0), "told to those who are connected");
+    name(&mut p, 2).await;
+    wait_for("the named peer", Duration::from_secs(5), || known() == 2).await;
+    s.set_pex(false);
+    assert_eq!(offered(&mut p).await, Some(0));
+    s.stop().await;
+}
 /// A peer that came in while the torrent was finished is called back, on the port it listens
 /// on, when the user chooses more files.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]

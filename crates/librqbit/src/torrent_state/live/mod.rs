@@ -1882,14 +1882,15 @@ impl PeerConnectionHandler for &'_ PeerHandler {
                         "received noncompliant PEX message from {}, ignoring",
                         self.addr
                     );
-                } else {
+                } else if self.ut_pex_on() {
                     self.on_pex_message(pex);
                 }
             }
-            Message::Extended(ExtendedMessage::Dyn(crate::i2p::MY_EXTENDED_I2P_PEX, msg))
-                if self.i2p_pex_on() =>
-            {
-                self.on_i2p_pex(&msg);
+            Message::Extended(ExtendedMessage::Dyn(crate::i2p::MY_EXTENDED_I2P_PEX, msg)) => {
+                // Sent before the peer heard that it is off: no news.
+                if self.i2p_pex_on() {
+                    self.on_i2p_pex(&msg);
+                }
             }
             message => {
                 warn!(

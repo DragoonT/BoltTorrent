@@ -495,6 +495,7 @@ pub(super) const WEB: &[Pref<WebUiSettings>] = &[
 /// Told here; `set_preferences_now` takes each by itself, when it says something new.
 pub(super) const ALONE: &[Pref<EngineSettings>] = &[
     pref!("listen_port", |s| s.intake_port.unwrap_or(0).into()),
+    pref!("pex", |s| s.pex().into()),
     pref!("encryption", |s| encryption_number(s.intake_encryption).into()),
     pref!("current_network_interface", |s| text(&s.intake_adapter)),
     pref!("bolttorrent_incomplete_files_ext", |s| s.incomplete_suffix.tell()),

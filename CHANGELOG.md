@@ -126,6 +126,9 @@ items into the signed update file. -->
 - Downloads tied to one network adapter take incoming peers over IPv6 too, at the same port, when the adapter has an IPv6 address. Until now
   only IPv4 was listened on there, and behind some providers IPv6 is the only way in. Air listens as before.
 - With a SOCKS5 proxy, downloads tied to an adapter without IPv6 no longer skip IPv6 peers: the proxy makes the connection, and it may well have IPv6.
+- **Find peers without a tracker** in Settings → Network turned off the DHT only, though it named PEX too: peers went on telling BoltTorrent of
+  other peers. There are two switches now, **DHT** and **Peer exchange (PEX)**, and off means that nothing is told and nothing taken, in I2P too. If you had
+  the old switch off, both are off after the update. The Web UI has both, and `pex` of the Web API is read and set.
 
 ## 2.9.1 — 2026-12-27
 

@@ -122,6 +122,7 @@ fn two_quick_changes_keep_each_other_in_every_saver(cx: &mut TestAppContext) {
         v.save_engine("", cx, |o| o.peer_limit_global = Some(321));
         v.save_engine("", cx, |o| o.max_active_seeds = Some(12));
         v.edit_net(Kind::Intake, cx, |n| n.lsd = !n.lsd);
+        v.set_pex(false, cx);
         v.edit_net(Kind::Intake, cx, |n| n.upnp = !n.upnp);
         v.edit_net(Kind::Air, cx, |n| n.dht = !n.dht);
         v.edit_net(Kind::Air, cx, |n| n.utp = !n.utp);
@@ -144,6 +145,7 @@ fn two_quick_changes_keep_each_other_in_every_saver(cx: &mut TestAppContext) {
         assert_eq!(s.behaviour.peer_read_write_timeout_secs, Some(77), "{who}");
         assert_eq!((s.peer_limit_global, s.max_active_seeds), (Some(321), Some(12)), "{who}");
         assert_eq!((s.intake_lsd, s.intake_upnp), (!before.intake_lsd, !before.intake_upnp), "{who}");
+        assert!(s.intake_dht && !s.intake_pex, "{who}");
         assert_eq!((s.dht, s.utp), (!before.dht, !before.utp), "{who}");
         assert_eq!((s.air_port, s.intake_port), (Some(51001), Some(51002)), "{who}");
         let has = |n: &str| s.categories.iter().any(|c| c.name == n);

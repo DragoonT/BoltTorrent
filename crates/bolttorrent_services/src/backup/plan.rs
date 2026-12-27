@@ -283,6 +283,9 @@ impl Planner<'_, '_> {
         // As in the copy: what stands in the settings, not what config.toml adds to it.
         let (dht, utp) = self.state.engine.network();
         (was.dht, was.utp) = (Some(dht), Some(utp));
+        for s in [&mut was, &mut shown] {
+            s.intake_pex = Some(s.pex());
+        }
         // The same as now: config.toml goes on saying it.
         for (next, now, here) in [(&mut next.dht, dht, here.dht), (&mut next.utp, utp, here.utp)] {
             if *next == Some(now) {

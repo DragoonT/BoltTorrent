@@ -122,6 +122,9 @@ pub struct EngineSettings {
     pub air_vpns: Vec<crate::known_vpn::KnownVpn>,
     pub intake_adapter: Option<String>,
     pub intake_dht: bool,
+    /// Peers and we tell each other of more peers. None: as `intake_dht`, which was the one switch
+    /// of both before 2.9.2 ([`Self::pex`]).
+    pub intake_pex: Option<bool>,
     pub intake_utp: bool,
     pub intake_lsd: bool,
     pub intake_upnp: bool,
@@ -201,6 +204,7 @@ impl Default for EngineSettings {
             air_vpns: Vec::new(),
             intake_adapter: None,
             intake_dht: true,
+            intake_pex: None,
             intake_utp: false,
             intake_lsd: true,
             intake_upnp: true,
@@ -229,6 +233,13 @@ impl Default for EngineSettings {
             i2p: Default::default(),
             behaviour: crate::behaviour::Behaviour::default(),
         }
+    }
+}
+
+impl EngineSettings {
+    /// Whether Intake's peers and we tell each other of more peers (PEX).
+    pub fn pex(&self) -> bool {
+        self.intake_pex.unwrap_or(self.intake_dht)
     }
 }
 
@@ -1661,6 +1672,7 @@ mod tests {
         assert!(seed.category.is_none() && seed.tags.is_empty());
         assert_eq!(s.settings.max_active_downloads, 4);
         assert!(!s.settings.intake_dht);
+        assert!(!s.settings.pex(), "the switch said (DHT, PEX)");
         assert_eq!(s.settings.max_active_seeds, None);
         assert_eq!(s.settings.peer_limit_global, None);
         assert!(s.settings.categories.is_empty() && s.settings.banned.is_empty());
@@ -1724,7 +1736,7 @@ mod tests {
         let settings: EngineSettings = serde_json::from_str(r#"{"dht":true,"utp":false}"#).unwrap();
         assert_eq!((settings.dht, settings.utp), (Some(true), Some(false)));
         assert!(settings.intake_dht && settings.intake_lsd && settings.intake_upnp);
-        assert!(!settings.intake_utp);
+        assert!(!settings.intake_utp && settings.pex());
     }
 
     /// A torrent paused by the session's pause is saved so that an older build (which knows

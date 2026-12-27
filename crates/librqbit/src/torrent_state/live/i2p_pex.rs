@@ -46,6 +46,11 @@ impl TorrentStateLive {
             if tx.is_closed() {
                 return Ok(());
             }
+            // Turned off meanwhile; it may come back while this peer is connected.
+            if !self.shared.session.upgrade().is_some_and(|s| s.i2p_pex()) {
+                wait = Duration::from_secs(60);
+                continue;
+            }
             let live = self.live_i2p_peers(this_peer);
             let hash_of = |a: &SocketAddr| i2p_sam::addr::lookup(a).map(|k| (*a, k.hash));
             let added: Vec<(SocketAddr, [u8; 32])> = live
@@ -99,9 +104,9 @@ impl PeerHandler {
         pex && net.i2p()
     }
 
-    /// ut_pex (IP peers): not for an I2P torrent without mixed mode.
+    /// ut_pex (IP peers): on in the session, and not for an I2P torrent without mixed mode.
     pub(super) fn ut_pex_on(&self) -> bool {
-        self.torrent_net().0.ip()
+        self.state.shared.session.upgrade().is_some_and(|s| s.pex()) && self.torrent_net().0.ip()
     }
 
     pub(super) fn on_i2p_pex(&self, msg: &bencode::BencodeValue<ByteBuf<'_>>) {
@@ -134,6 +139,21 @@ mod tests {
 
     fn pex_of(hashes: &[[u8; 32]]) -> Vec<u8> {
         crate::i2p::i2p_pex_message(hashes, &[])
+    }
+
+    /// Issue #122: with PEX off nobody is told of the others.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn nothing_is_told_with_pex_off() {
+        use crate::peer_connection::PeerConnectionHandler;
+        let (_src, session, state, handler, _rx) = serving(TorrentFormat::V1).await;
+        handler.wants_pex.store(true, std::sync::atomic::Ordering::Relaxed);
+        state.peers.reachable.came("127.0.0.1:4321".parse().unwrap());
+        session.set_pex(false);
+        let handler = &handler;
+        assert!(!handler.ut_pex_on() && handler.take_pex().is_none());
+        session.set_pex(true);
+        assert!(handler.ut_pex_on() && handler.take_pex().is_some());
+        session.stop().await;
     }
 
     /// One I2P PEX message is taken from a peer per interval; a flood in between is ignored.

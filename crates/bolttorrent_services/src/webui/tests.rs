@@ -2965,6 +2965,28 @@ async fn preferences_sent_back_as_they_came_change_nothing() {
     assert_eq!(app.schedule.days, [1, 3, 5]);
 }
 
+/// Issue #122: `pex` is a setting of its own.
+#[tokio::test(flavor = "multi_thread")]
+async fn peer_exchange_is_read_and_written() {
+    let mut t = start(|_| {}).await;
+    t.login().await;
+    async fn both(t: &T) -> (serde_json::Value, serde_json::Value) {
+        let p = t.json("app/preferences").await;
+        (p["dht"].clone(), p["pex"].clone())
+    }
+    assert_eq!(both(&t).await, (true.into(), true.into()));
+    for (sent, dht, pex) in [
+        (r#"{"pex": false}"#, true, false),
+        (r#"{"dht": true, "pex": true}"#, true, true),
+        (r#"{"dht": false}"#, false, true),
+        (r#"{"dht": true, "pex": false}"#, true, false),
+        (r#"{"dht": false, "pex": false}"#, false, false),
+    ] {
+        assert_eq!(t.post("app/setPreferences", &[("json", sent)]).await.0, 200);
+        assert_eq!(both(&t).await, (dht.into(), pex.into()), "{sent}");
+    }
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn preferences_that_were_only_for_show_act() {
     let mut t = start(|_| {}).await;

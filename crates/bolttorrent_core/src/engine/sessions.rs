@@ -419,6 +419,7 @@ impl Shared {
                 ..Default::default()
             },
             peer_rules: settings.rules.for_session(Kind::Intake),
+            disable_pex: !settings.pex(),
             shared_upload_limit: Some(self.upload_limiter.clone()),
             max_connected_peers: settings.peer_limit_global.map(|n| n as usize),
             // The engine lets as many checks start as the setting says, in both sessions together

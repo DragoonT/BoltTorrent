@@ -431,6 +431,10 @@ impl Services {
             .await
     }
 
+    pub async fn set_pex(&self, on: bool) -> Result<()> {
+        self.state.engine.set_pex(on).await
+    }
+
     pub async fn set_encryption(&self, kind: Kind, mode: EncryptionMode) -> Result<()> {
         self.state.engine.set_encryption(kind, mode).await
     }

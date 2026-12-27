@@ -473,6 +473,7 @@ fn make(state: &AppState, take: &BackupParts, with: With) -> anyhow::Result<(Str
         // "As in config.toml" is said as what it is: that file does not travel.
         let (dht, utp) = state.engine.network();
         (own.dht, own.utp) = (Some(dht), Some(utp));
+        own.intake_pex = Some(own.pex());
         let (settings, at_default) = settings_out(&own)?;
         let at_default = at_default.into_iter().map(str::to_owned).collect();
         parts.insert("engine", serde_json::to_value(EnginePart { settings, at_default })?);

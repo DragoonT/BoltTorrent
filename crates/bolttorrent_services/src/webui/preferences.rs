@@ -71,7 +71,6 @@ fn fixed(state: &AppState, s: &EngineSettings) -> Map<String, Value> {
     ];
     const ON: &[&str] = &[
         "proxy_torrents_only",
-        "pex",
         "queueing_enabled",
         "enable_os_cache",
         "confirm_torrent_deletion",
@@ -221,6 +220,12 @@ async fn set_preferences_now(ctx: &mut Ctx<'_>) -> ApiResult {
             .set_network(Kind::Intake, n.intake_dht, n.intake_utp, n.intake_lsd, n.intake_upnp)
             .await
             .map_err(err)?;
+    }
+    // After the DHT: a client that sends that one alone leaves PEX as it is.
+    if j.changed("pex")
+        && let Some(on) = j.bool("pex")
+    {
+        engine.set_pex(on).await.map_err(err)?;
     }
     if let Some(e) = j.i64("encryption")
         && encryption_number(s.intake_encryption) != e

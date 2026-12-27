@@ -238,21 +238,29 @@ impl SettingsView {
             )
             .help(Term::I2pMixed)
             .sub(on);
+        let all_pex = self.engine(cx).is_none_or(|s| s.intake_pex);
         let pex = self
             .form_switch::<I2pBox>(
                 "set-i2p-pex",
                 |s| &mut s.pex,
                 s,
                 L("I2P peer exchange", "Обмен пирами в\u{a0}I2P"),
-                L(
-                    "Learn of I2P peers from the I2P peers you are connected to.",
-                    "Узнавать о\u{a0}пирах I2P от подключённых пиров I2P",
-                ),
+                if all_pex {
+                    L(
+                        "Learn of I2P peers from the I2P peers you are connected to.",
+                        "Узнавать о\u{a0}пирах I2P от подключённых пиров I2P",
+                    )
+                } else {
+                    L(
+                        "Off while peer exchange (PEX) is off in Finding peers.",
+                        "Не работает, пока в\u{a0}группе «Поиск пиров» выключен обмен пирами (PEX)",
+                    )
+                },
                 p,
                 window,
                 cx,
             )
-            .sub(on)
+            .sub(on && all_pex)
             .keywords("pex")
             .help(Term::Pex);
         let mut main = ui::Group::new("I2P")

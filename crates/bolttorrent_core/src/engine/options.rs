@@ -91,6 +91,9 @@ impl Shared {
                 s.ratelimits.set_download_bps(down);
             }
         }
+        if let Some(s) = &session {
+            s.set_pex(after.pex());
+        }
         if before.rules != after.rules {
             self.apply_peer_rules(&after);
         }
