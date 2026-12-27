@@ -198,22 +198,6 @@ fn magnet_trackers(link: &str) -> Vec<String> {
         .collect()
 }
 
-fn is_magnet(source: &Source) -> bool {
-    let text = match source {
-        Source::Magnet(s) | Source::Url(s) => s.as_str(),
-        Source::File(p) => {
-            return p
-                .to_string_lossy()
-                .trim_start()
-                .to_ascii_lowercase()
-                .starts_with("magnet:");
-        }
-    };
-    text.trim_start()
-        .to_ascii_lowercase()
-        .starts_with("magnet:")
-}
-
 /// The category whose masks a new torrent matches (issue #19), by its name and the files it
 /// downloads: those chosen, else all but the excluded names (Intake). Its metadata is known
 /// here, a magnet link's too: it is fetched before the add is planned.
@@ -332,8 +316,9 @@ impl Shared {
             }
         }
         let stop = o.stop_condition.unwrap_or(a.stop_condition);
-        if stop == StopCondition::MetadataReceived && is_magnet(&req.source) {
-            // The metadata of a magnet link is fetched before it is added: it is added stopped.
+        if stop == StopCondition::MetadataReceived {
+            // A .torrent has its metadata, and that of a magnet link was fetched before this: each is added
+            // stopped (issue #139, as in qBittorrent).
             req.start_paused = true;
         }
         Ok(Plan {
@@ -1022,13 +1007,9 @@ mod tests {
     use super::*;
 
     #[test]
-    fn magnet_trackers_and_kinds_of_source() {
+    fn the_trackers_of_a_magnet_link() {
         let link = "magnet:?xt=urn:btih:abc&tr=udp%3A%2F%2Fa%3A1&dn=x&tr.1=http://b/announce";
         assert_eq!(magnet_trackers(link), ["udp://a:1", "http://b/announce"]);
-        assert!(is_magnet(&Source::Magnet(link.into())));
-        assert!(is_magnet(&Source::File(" MAGNET:?xt".into())));
-        assert!(!is_magnet(&Source::File("C:\\a.torrent".into())));
-        assert!(!is_magnet(&Source::Url("https://x/a.torrent".into())));
     }
 
     #[test]

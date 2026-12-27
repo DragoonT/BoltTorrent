@@ -37,8 +37,8 @@ pub enum ContentLayout {
 pub enum StopCondition {
     #[default]
     None,
-    /// Once the file list is known: a magnet link is added stopped after its metadata came.
-    /// A .torrent file has it already, so for one this is the same as None, as in qBittorrent.
+    /// Once the file list is known: a magnet link is added stopped after its metadata came, a .torrent
+    /// file, which has it already, at once (as in qBittorrent).
     MetadataReceived,
     /// After the files on disk were checked.
     FilesChecked,

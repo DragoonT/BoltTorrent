@@ -323,7 +323,24 @@ async fn stop_conditions_and_skipping_the_check() {
     assert!(row(&engine, &hash).finished, "the check found every piece");
     engine.remove(&hash, false).await.unwrap();
 
-    // "Metadata received" means nothing for a .torrent file: it starts.
+    // "Metadata received": a .torrent has its metadata already and is added stopped, a file as well as an
+    // address, by the option as well as by the setting. Started by the user, it runs.
+    let torrent = HttpReply::Body(std::fs::read(&tor.torrent_file).unwrap());
+    let http = FakeHttp::start(vec![("/a.torrent", torrent)]).await;
+    engine
+        .set_adding(AddingSettings { stop_condition: StopCondition::MetadataReceived, ..adding(&engine) })
+        .await
+        .unwrap();
+    for source in [Source::File(tor.torrent_file.clone()), Source::Url(format!("http://{}/a.torrent", http.addr))] {
+        let hash = engine.add_request(intake(source, checked.clone())).await.unwrap();
+        let r = row(&engine, &hash);
+        assert_eq!((r.pause_reason, r.state), (Some(PauseReason::Manual), SeedState::Paused));
+        engine.remove(&hash, false).await.unwrap();
+    }
+    engine
+        .set_adding(AddingSettings { stop_condition: StopCondition::None, ..adding(&engine) })
+        .await
+        .unwrap();
     let hash = engine
         .add_request(bolttorrent_core::AddRequest {
             opts: AddOptions {
@@ -334,6 +351,8 @@ async fn stop_conditions_and_skipping_the_check() {
         })
         .await
         .unwrap();
+    assert_eq!(row(&engine, &hash).pause_reason, Some(PauseReason::Manual));
+    engine.resume(vec![hash.clone()]).await.unwrap();
     wait_until("seeding", 20, || {
         row(&engine, &hash).state == SeedState::Seeding
     })

@@ -443,8 +443,8 @@ impl SettingsView {
             "set-dl-stop",
             L("Pause after adding", "Пауза после добавления"),
             L(
-                "The download pauses by itself once a magnet link's file list arrives, or once files already on disk are checked. So you can pick files before it downloads.",
-                "Загрузка сама встанет на паузу: когда придёт список файлов magnet-ссылки или когда проверены файлы, что уже лежат на диске. Так можно выбрать файлы до скачивания",
+                "The download pauses by itself as soon as its file list is known, or once files already on disk are checked. A .torrent has its list from the start, a magnet link gets it first. So you can pick files before it downloads.",
+                "Загрузка сама встанет на паузу: как только известен список файлов или когда проверены файлы, что уже лежат на диске. В\u{a0}.torrent список есть сразу, для magnet-ссылки он сначала придёт. Так можно выбрать файлы до скачивания",
             ),
             &[
                 (StopCondition::None, L("Never", "Нет")),

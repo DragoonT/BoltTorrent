@@ -101,6 +101,8 @@ items into the signed update file. -->
   that check is over. If it finds damage, the download goes on, and they come when it is really complete.
 - When you change the category of a torrent in automatic mode while its files are being moved, they go on to the folder of the new category
   as soon as that move is over. Until now they stayed in the folder of the old one.
+- **Pause after adding** set to **File list received** holds a .torrent file too, from every way of adding it, as qBittorrent does now. Until now
+  only magnet links were paused, and a .torrent began to download at once.
 
 ## 2.9.1 — 2026-12-27
 
