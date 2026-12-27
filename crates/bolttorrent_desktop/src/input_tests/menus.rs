@@ -48,6 +48,19 @@ impl Win {
         self.frames(1);
     }
 
+    /// Whether a hint comes when the pointer rests there.
+    fn hint_at(&mut self, at: Point<Pixels>) -> bool {
+        self.cx.simulate_mouse_move(at, None, Modifiers::none());
+        self.wait_ms(700);
+        self.settle();
+        self.is_there("tip")
+    }
+
+    /// How many of these lines have one.
+    fn hints(&mut self, lines: &[Bounds<Pixels>]) -> usize {
+        lines.iter().filter(|l| self.hint_at(l.center())).count()
+    }
+
     fn window_size(&mut self) -> gpui_kit::Size<Pixels> {
         self.cx.update(|window, _| window.viewport_size())
     }
@@ -173,6 +186,48 @@ fn a_press_opens_a_list_at_once(cx: &mut TestAppContext) {
     w.cx.simulate_click(point(px(6.), px(300.)), Modifiers::none());
     w.frames(2);
     assert!(!w.is_there("row-menu"));
+}
+
+/// Issue #123: "Add peers…" of a private torrent does nothing, and its hint says why.
+#[gpui_kit::test]
+fn a_grey_line_says_why(cx: &mut TestAppContext) {
+    let mut w = open(cx, Look::Tablo);
+    let hash = w.download("Calculus");
+    w.right_click(&format!("torrent-row-{hash}"));
+    w.click_at("menu-MoreMenu");
+    let line = w.area_named("menu-AddPeers").center();
+    assert!(w.hint_at(line));
+    w.cx.simulate_click(line, Modifiers::none());
+    w.frames(2);
+    assert!(w.read(|m| m.dialogs.add_peers_for.is_none()));
+}
+
+/// The same line in Classic, whose menus are gpui-kit's: a torrent's own and the one in the bar.
+#[gpui_kit::test]
+fn a_grey_line_says_why_in_classics_menus_too(cx: &mut TestAppContext) {
+    let mut w = open(cx, Look::Classic);
+    for (name, wanted) in [("Calculus", 1), ("Kdenlive", 0)] {
+        let row = format!("torrent-row-{}", w.download(name));
+        w.click_at(row.clone().leak());
+        w.click_at("cl-menu-torrent");
+        w.frames(1);
+        assert_eq!(w.hints(&kit::drawn()), wanted, "the bar, {name}");
+        w.keys("escape escape");
+        w.frames(2);
+        w.right_click(&row);
+        w.frames(1);
+        let menu = kit::drawn();
+        // «More ›» stands before the last line; a list has no place of its own there.
+        let last = menu[menu.len() - 1];
+        w.glide(last.center(), last.center() - point(px(0.), last.size.height + px(10.)), 12);
+        w.wait_ms(200);
+        w.frames(2);
+        let list = kit::drawn().split_off(menu.len());
+        assert!(list.len() > 3, "the list is open: {}", list.len());
+        assert_eq!(w.hints(&list), wanted, "the row, {name}");
+        w.keys("escape escape");
+        w.frames(2);
+    }
 }
 
 /// Wherever the menu opens and however low the window is, the menu and its list are inside.
