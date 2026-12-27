@@ -24,7 +24,7 @@ const PIECES: usize = 1200;
 /// Blocks per second.
 const LIMIT: usize = 16;
 /// Seconds of the limit that may come at once after a rest.
-const BURST: f64 = 1.;
+const BURST: f64 = 0.1;
 /// The most that is asked for ahead: three seconds of the limit, and one in the hands of each peer.
 const AHEAD: usize = 3 * LIMIT + PEERS;
 const WITHIN: Duration = Duration::from_secs(60);
@@ -125,7 +125,9 @@ impl Bench {
         while from.elapsed() < Duration::from_secs(4) {
             let came = self.came() - before;
             // The burst, a block that was paid for just before and one that goes over.
-            let most = (LIMIT as f64 * (from.elapsed().as_secs_f64() + BURST)) as usize + 2;
+            // A stop of a second at most is made up for, a quarter faster.
+            let time = from.elapsed().as_secs_f64();
+            let most = (LIMIT as f64 * ((time * 1.25).min(time + 1.) + BURST)) as usize + 2;
             assert!(came <= most, "{came} blocks after {:?}", from.elapsed());
             tokio::time::sleep(Duration::from_millis(20)).await;
         }

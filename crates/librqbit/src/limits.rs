@@ -39,8 +39,13 @@ pub struct LimitsConfig {
     pub download_bps: Option<NonZeroU32>,
 }
 
-/// So much of the limit may come at once after a rest, and one block.
-const BURST: Duration = Duration::from_secs(1);
+/// So much of the limit may come at once after a rest (issue #150; it was a whole second), and one
+/// block. Not less: the system wakes a sleeper up to 16 ms late, and this makes up for it.
+const BURST: Duration = Duration::from_millis(100);
+/// Nothing went for longer than this: a rest. What a shorter stop has cost (a disk that is busy, a
+/// thread that had to wait) is made up for, at no more than 5/4 of the limit: with the burst alone a
+/// limit of 100 MiB/s gave a third of it on a busy computer.
+const REST: Duration = Duration::from_secs(1);
 /// A peer waits for so much of the limit at once and uses it up block by block: with each block in
 /// line by itself, a limit of hundreds of megabytes per second cost twice the processor time.
 /// From some 4 MiB/s down it is one block.
@@ -64,15 +69,15 @@ const MOST_OWED: Duration = Duration::from_secs(1);
 
 /// Lets bytes through at the pace of the limit, in the order they came.
 struct Pace {
-    /// When all that was let through is paid for.
-    paid: Mutex<Instant>,
+    /// When all that was let through is paid for, and the same at 5/4 of the limit.
+    paid: Mutex<(Instant, Instant)>,
     /// Only the first in line looks at the clock.
     line: tokio::sync::Mutex<()>,
 }
 
 impl Pace {
     fn new(paid: Instant) -> Self {
-        Self { paid: Mutex::new(paid), line: Default::default() }
+        Self { paid: Mutex::new((paid, paid)), line: Default::default() }
     }
 
     async fn turn(&self, bps: NonZeroU32, size: NonZeroU32) {
@@ -82,18 +87,21 @@ impl Pace {
 
     /// Call as the first in line. What is bigger than the burst goes too, and the next one waits longer.
     async fn pay(&self, bps: NonZeroU32, size: NonZeroU32) {
-        let paid = *self.paid.lock();
-        if paid > Instant::now() {
-            tokio::time::sleep_until(paid).await;
+        let (paid, at_most) = *self.paid.lock();
+        let turn = paid.max(at_most);
+        if turn > Instant::now() {
+            tokio::time::sleep_until(turn).await;
         }
         let now = Instant::now();
-        let from = paid.max(now.checked_sub(BURST).unwrap_or(now));
-        *self.paid.lock() = from + time_of(u64::from(size.get()), bps);
+        let burst = now.checked_sub(BURST).unwrap_or(now);
+        let from = if now.duration_since(paid) > REST { burst } else { paid };
+        let time = time_of(u64::from(size.get()), bps);
+        *self.paid.lock() = (from + time, at_most.max(burst) + time * 4 / 5);
     }
 
     /// The time until everything is paid for.
     fn debt(&self) -> Duration {
-        self.paid.lock().saturating_duration_since(Instant::now())
+        self.paid.lock().0.saturating_duration_since(Instant::now())
     }
 }
 
@@ -490,6 +498,45 @@ mod tests {
         assert!(took >= Duration::from_secs(5) && took <= Duration::from_millis(6100), "{took:?}");
     }
 
+    /// Issue #150: neither at the start nor after a rest does twice the limit come in one second.
+    #[tokio::test(start_paused = true)]
+    async fn a_rest_saves_up_a_tenth_of_a_second() {
+        let l = limit(MIB);
+        let mut went = Vec::new();
+        for _ in 0..2 {
+            let from = Instant::now();
+            while from.elapsed() < Duration::from_secs(3) {
+                l.acquire(BLOCK).await;
+                went.push(Instant::now());
+            }
+            tokio::time::sleep(Duration::from_secs(8)).await;
+        }
+        let in_a_second = |from: Instant| went.iter().filter(|t| (from..from + Duration::from_secs(1)).contains(t)).count();
+        let most = went.iter().map(|t| in_a_second(*t)).max().unwrap();
+        // 64 blocks are a second of the limit, 6 the tenth, and one goes over.
+        assert!((64..=72).contains(&most), "{most} blocks in a second");
+    }
+
+    /// Time that was lost to a short stop is made up for, but not all at once.
+    #[tokio::test(start_paused = true)]
+    async fn a_short_stop_costs_no_speed() {
+        let l = limit(MIB);
+        let from = Instant::now();
+        let mut blocks = 0;
+        while from.elapsed() < Duration::from_secs(20) {
+            let second = Instant::now();
+            let before = blocks;
+            while second.elapsed() < Duration::from_millis(1700) {
+                l.acquire(BLOCK).await;
+                blocks += 1;
+            }
+            assert!(blocks - before <= 64 * 17 / 8 + 8, "{} blocks in 1.7 s", blocks - before);
+            tokio::time::sleep(Duration::from_millis(300)).await;
+        }
+        let speed = f64::from(blocks) / from.elapsed().as_secs_f64() / 64.;
+        assert!((0.97..1.01).contains(&speed), "{speed} MiB/s");
+    }
+
     /// Who waits under a limit goes on when it is lifted, and under the new one when it is changed.
     #[tokio::test(start_paused = true)]
     async fn nobody_waits_for_a_limit_that_is_gone() {
@@ -559,7 +606,7 @@ mod tests {
                 bytes += u64::from(CHUNK_SIZE);
             }
             let speed = bytes as f64 / from.elapsed().as_secs_f64() / f64::from(mib * MIB);
-            assert!((0.99..1.21).contains(&speed), "{speed} of {mib} MiB/s");
+            assert!((0.99..1.03).contains(&speed), "{speed} of {mib} MiB/s");
         }
     }
 }

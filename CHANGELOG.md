@@ -161,6 +161,7 @@ items into the signed update file. -->
 - BoltTorrent takes in no more than the download limit, whatever the peers do. Until now the limit held back only new requests, and what had
   been asked for before came as fast as the peers could send it: many times the limit for seconds. A limit you set or lower during a download
   holds within a few seconds, for web seeds too. If a limit felt right before, it may feel slower now: raise it.
+- With a speed limit, a download or an upload that starts or goes on after a rest no longer takes twice the limit in its first second.
 
 ## 2.9.1 — 2026-12-27
 
