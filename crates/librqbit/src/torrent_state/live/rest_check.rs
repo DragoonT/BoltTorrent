@@ -268,12 +268,14 @@ impl TorrentStateLive {
         let files = files_in(&self.metadata.file_infos, start, end).filter(|(_, f)| !f.attrs.padding);
         let mut there = true;
         for (index, file) in files {
+            // Before the look: a piece that comes after it makes the file anew, and that is no file that
+            // was here and is gone.
+            let have = self
+                .lock_read("file_gone")
+                .get_chunks()?
+                .per_file_have_bytes()[index];
             if self.files.length_on_disk(index)?.is_none() {
                 there = false;
-                let have = self
-                    .lock_read("file_gone")
-                    .get_chunks()?
-                    .per_file_have_bytes()[index];
                 anyhow::ensure!(
                     have == 0,
                     "{} is gone from the disk. Check the files again to download it once more",
