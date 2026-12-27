@@ -1,7 +1,7 @@
 //! Where a new torrent comes from: a file, a link to one, a magnet link. Each becomes the bytes
 //! of a .torrent, over the network of the session it is for, and is kept from the preview to the add.
 
-use librqbit::AddTorrentResponse;
+use librqbit::{AddTorrentResponse, TorrentLink};
 
 use super::{
     trackers::{filter_magnet_trackers, is_retracker, is_retracker_host, is_udp_tracker},
@@ -59,13 +59,22 @@ pub(super) struct ResolvedMagnet {
     pub(super) peers: Vec<SocketAddr>,
 }
 
-/// A .torrent file downloaded for a preview.
+/// What a link gave for a preview.
 pub(super) struct FetchedUrl {
     pub(super) kind: Kind,
     pub(super) url: String,
     pub(super) hash: Id20,
-    pub(super) bytes: Bytes,
+    pub(super) gave: Gave,
     pub(super) at: Instant,
+}
+
+/// What an http(s) link to a torrent gives.
+#[derive(Clone)]
+pub(super) enum Gave {
+    /// A .torrent file.
+    File(Bytes),
+    /// A redirect to this magnet link (issue #127).
+    Magnet(String),
 }
 
 /// A release is often updated under the same address: after this long the address is asked again.
@@ -86,7 +95,7 @@ pub(super) enum LinkScheme {
 }
 
 enum LocalFetch {
-    Body(Bytes),
+    Got(TorrentLink),
     /// A redirect away from this computer: fetched through the session.
     Elsewhere(String),
 }
@@ -127,7 +136,10 @@ impl Engine {
             .chain(
                 urls.iter()
                     .filter(|fetched| fetched.hash == id)
-                    .map(|fetched| &fetched.bytes),
+                    .filter_map(|fetched| match &fetched.gave {
+                        Gave::File(bytes) => Some(bytes),
+                        Gave::Magnet(_) => None,
+                    }),
             );
         let first = versions.next()?;
         versions.all(|bytes| bytes == first).then(|| first.to_vec())
@@ -138,11 +150,10 @@ impl Shared {
     pub(super) async fn preview(
         &self,
         kind: Kind,
-        source: Source,
+        mut source: Source,
         air_folder: Option<PathBuf>,
     ) -> anyhow::Result<Preview> {
-        let bytes = self.load_source(kind, &source, true).await?.bytes;
-        let source_for_so = source.clone();
+        let bytes = self.load_source(kind, &mut source, true).await?.bytes;
         let (meta, air) = tokio::task::spawn_blocking(move || {
             let meta = Metainfo::parse(&bytes)?;
             if air_folder.is_some() {
@@ -157,7 +168,7 @@ impl Shared {
         .await??;
         let already = self.store.lock().find(&meta.info_hash).map(|s| s.kind);
         let select_only = (kind == Kind::Intake)
-            .then(|| magnet_select_only(&source_for_so, &meta.files))
+            .then(|| magnet_select_only(&source, &meta.files))
             .flatten();
         Ok(Preview {
             select_only,
@@ -179,23 +190,34 @@ impl Shared {
         })
     }
 
+    /// A link that redirects to a magnet link becomes that link in `source`: its trackers, its
+    /// choice of files and all else are taken as if it had been given.
     pub(super) async fn load_source(
         &self,
         kind: Kind,
-        source: &Source,
+        source: &mut Source,
         preview: bool,
     ) -> anyhow::Result<ResolvedMagnet> {
-        match source {
+        let link = match &*source {
+            Source::File(path) => path.to_string_lossy().into_owned(),
+            Source::Magnet(url) | Source::Url(url) => url.clone(),
+        };
+        if link_scheme(&link)? == LinkScheme::Http {
+            match self.load_url(kind, &link).await? {
+                Gave::File(bytes) => return Ok(ResolvedMagnet { bytes, peers: Vec::new() }),
+                Gave::Magnet(magnet) => *source = Source::Magnet(magnet),
+            }
+        }
+        match &*source {
             Source::File(path) => {
                 let text = path.to_string_lossy();
                 let path = match link_scheme(&text)? {
-                    LinkScheme::Http => return self.load_url(kind, &text).await,
                     LinkScheme::Magnet => return self.load_magnet(kind, &text, preview).await,
                     LinkScheme::File => url::Url::parse(text.trim())
                         .ok()
                         .and_then(|u| u.to_file_path().ok())
                         .context("Invalid file:// link")?,
-                    LinkScheme::None => path.clone(),
+                    LinkScheme::Http | LinkScheme::None => path.clone(),
                 };
                 let bytes = tokio::fs::read(&path)
                     .await
@@ -205,29 +227,17 @@ impl Shared {
                     peers: Vec::new(),
                 })
             }
-            Source::Magnet(url) => match link_scheme(url)? {
-                LinkScheme::Http => self.load_url(kind, url).await,
-                _ => self.load_magnet(kind, url, preview).await,
-            },
-            Source::Url(url) => {
-                ensure!(
-                    link_scheme(url)? == LinkScheme::Http,
-                    "Expected an http:// or https:// link to a .torrent file"
-                );
-                self.load_url(kind, url).await
-            }
+            Source::Magnet(url) => self.load_magnet(kind, url, preview).await,
+            Source::Url(_) => bail!("Expected an http:// or https:// link to a .torrent file"),
         }
     }
 
     /// Fetch once per session kind for preview and add.
-    async fn load_url(&self, kind: Kind, url: &str) -> anyhow::Result<ResolvedMagnet> {
+    async fn load_url(&self, kind: Kind, url: &str) -> anyhow::Result<Gave> {
         let session = self.require_session(kind)?;
         let url = url.trim();
-        if let Some(bytes) = self.fetched(kind, url) {
-            return Ok(ResolvedMagnet {
-                bytes,
-                peers: Vec::new(),
-            });
+        if let Some(gave) = self.fetched(kind, url) {
+            return Ok(gave);
         }
         let token = session.cancellation_token().clone();
         // Neither the proxy of the settings nor one the system gives every program (HTTP_PROXY,
@@ -242,19 +252,19 @@ impl Shared {
                 // it is asked directly, and only a redirect away from this computer goes the
                 // session's way.
                 match fetch_local_torrent(url).await? {
-                    LocalFetch::Body(bytes) => return Ok(bytes),
+                    LocalFetch::Got(gave) => return Ok(gave),
                     LocalFetch::Elsewhere(next) => {
                         return session
-                            .fetch_torrent_url(&next, MAX_TORRENT_DOWNLOAD, MAX_TORRENT_REDIRECTS)
+                            .fetch_torrent_link(&next, MAX_TORRENT_DOWNLOAD, MAX_TORRENT_REDIRECTS)
                             .await;
                     }
                 }
             }
             session
-                .fetch_torrent_url(url, MAX_TORRENT_DOWNLOAD, MAX_TORRENT_REDIRECTS)
+                .fetch_torrent_link(url, MAX_TORRENT_DOWNLOAD, MAX_TORRENT_REDIRECTS)
                 .await
         };
-        let bytes = tokio::select! {
+        let gave = tokio::select! {
             biased;
             _ = token.cancelled() => bail!(network_unavailable(kind)),
             result = tokio::time::timeout(Duration::from_secs(60), fetch) => result
@@ -262,37 +272,46 @@ impl Shared {
                 .map_err(|e| anyhow!("Could not download .torrent file: {}", sanitize(&format!("{e:#}"))))?,
         };
         drop(session);
-        self.keep_fetched(kind, url, bytes)
+        match gave {
+            TorrentLink::File(bytes) => self.keep_fetched(kind, url, bytes),
+            TorrentLink::Magnet(link) => self.keep_magnet(kind, url, link),
+        }
     }
 
-    /// The .torrent this link gave a moment ago.
-    pub(super) fn fetched(&self, kind: Kind, url: &str) -> Option<Bytes> {
+    /// What this link gave a moment ago.
+    pub(super) fn fetched(&self, kind: Kind, url: &str) -> Option<Gave> {
         (self.urls.lock().iter())
             .find(|f| f.kind == kind && f.url == url && f.at.elapsed() < FETCHED_URL_LIFE)
-            .map(|f| f.bytes.clone())
+            .map(|f| f.gave.clone())
     }
 
     /// Keeps what a link gave, from a preview to its add.
-    pub(super) fn keep_fetched(&self, kind: Kind, url: &str, bytes: Bytes) -> anyhow::Result<ResolvedMagnet> {
+    pub(super) fn keep_fetched(&self, kind: Kind, url: &str, bytes: Bytes) -> anyhow::Result<Gave> {
         // A .torrent is a bencoded dictionary: anything else is most often a web page.
         ensure!(bytes.first() == Some(&b'd'), NOT_A_TORRENT);
         let meta = Metainfo::parse(&bytes)?;
         let hash = Id20::from_str(&meta.info_hash).map_err(|e| anyhow!("{e}"))?;
-        let resolved = ResolvedMagnet {
-            bytes,
-            peers: Vec::new(),
-        };
+        Ok(self.keep_gave(kind, url, hash, Gave::File(bytes)))
+    }
+
+    /// Keeps the magnet link a link redirected to: it may do so only once.
+    pub(super) fn keep_magnet(&self, kind: Kind, url: &str, link: String) -> anyhow::Result<Gave> {
+        let (_, hash) = read_magnet(&link)?;
+        Ok(self.keep_gave(kind, url, hash, Gave::Magnet(link)))
+    }
+
+    fn keep_gave(&self, kind: Kind, url: &str, hash: Id20, gave: Gave) -> Gave {
         let mut urls = self.urls.lock();
         urls.retain(|f| f.kind != kind || f.url != url);
         urls.push_front(FetchedUrl {
             kind,
             url: url.to_owned(),
             hash,
-            bytes: resolved.bytes.clone(),
+            gave: gave.clone(),
             at: Instant::now(),
         });
         urls.truncate(32);
-        Ok(resolved)
+        gave
     }
 
     /// The torrent is in the list now: its link is asked again the next time.
@@ -308,12 +327,7 @@ impl Shared {
     ) -> anyhow::Result<ResolvedMagnet> {
         let url = url.trim();
         ensure!(url.starts_with("magnet:"), "Expected a magnet: link");
-        // BEP 52: a link with only a v2 hash (`btmh`) is known by it truncated to 20 bytes.
-        let magnet = Magnet::parse(url).context("Invalid magnet link")?;
-        let hash = magnet
-            .as_id20()
-            .or_else(|| magnet.as_id32().map(|h| h.truncate_for_dht()))
-            .context("Magnet link has no info hash")?;
+        let (magnet, hash) = read_magnet(url)?;
         let minute = Duration::from_secs(60);
         let timeout_message = "Could not fetch magnet metadata within 60 seconds";
         // Somebody waits in front of a preview: it stands in no queue.
@@ -455,6 +469,17 @@ pub(super) fn link_scheme(source: &str) -> anyhow::Result<LinkScheme> {
     }
 }
 
+/// A magnet link and the hash its torrent is known by.
+fn read_magnet(link: &str) -> anyhow::Result<(Magnet, Id20)> {
+    let magnet = Magnet::parse(link).context("Invalid magnet link")?;
+    // BEP 52: a link with only a v2 hash (`btmh`) is known by it truncated to 20 bytes.
+    let hash = magnet
+        .as_id20()
+        .or_else(|| magnet.as_id32().map(|h| h.truncate_for_dht()))
+        .context("Magnet link has no info hash")?;
+    Ok((magnet, hash))
+}
+
 /// Whether the link points at this computer (localhost, 127.x.x.x, ::1).
 pub(super) fn is_loopback_url(link: &str) -> bool {
     url::Url::parse(link.trim()).is_ok_and(|u| match u.host() {
@@ -486,10 +511,13 @@ async fn fetch_local_torrent(link: &str) -> anyhow::Result<LocalFetch> {
             let location = response
                 .headers()
                 .get(reqwest::header::LOCATION)
-                .and_then(|v| v.to_str().ok())
+                .map(|v| String::from_utf8_lossy(v.as_bytes()).trim().to_owned())
                 .context("the server redirected without saying where")?;
+            if link_scheme(&location).is_ok_and(|s| s == LinkScheme::Magnet) {
+                return Ok(LocalFetch::Got(TorrentLink::Magnet(location)));
+            }
             let next = url
-                .join(location)
+                .join(&location)
                 .context("the server redirected to a bad address")?;
             if is_loopback_url(next.as_str()) {
                 url = next;
@@ -509,7 +537,7 @@ async fn fetch_local_torrent(link: &str) -> anyhow::Result<LocalFetch> {
             );
             body.extend_from_slice(&chunk);
         }
-        return Ok(LocalFetch::Body(body.into()));
+        return Ok(LocalFetch::Got(TorrentLink::File(body.into())));
     }
     bail!("too many redirects")
 }

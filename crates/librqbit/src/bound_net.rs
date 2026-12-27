@@ -427,6 +427,10 @@ fn redirect(url: &Url, status: u16, headers: &http::HeaderMap) -> anyhow::Result
         return Ok(None);
     };
     let next = url.join(to).map_err(|e| BadAnswer(format!("bad redirect location: {e}")))?;
+    // Nothing to ask there: whoever wants the link finds it in the answer (`HttpAnswer::magnet`).
+    if next.scheme() == "magnet" {
+        return Ok(None);
+    }
     Ok(Some(next))
 }
 

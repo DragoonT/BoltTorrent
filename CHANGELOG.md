@@ -65,6 +65,8 @@ items into the signed update file. -->
 - With **Add these trackers to new downloads** on, BoltTorrent also asks those trackers for the files of a magnet link that names no tracker.
   Until now it turned to them only once the files were known, and without the DHT that was never. A link with its own trackers is still
   asked of them alone, because its torrent may be private. A torrent from a link without trackers no longer has an empty line among them.
+- A link to a site or an indexer such as Jackett that leads on to a magnet link is added as that magnet link, with the folder, the category and
+  everything else you chose for it. This goes for the add dialog, RSS, the search and the Web UI. Until now such links were refused.
 
 ## 2.9.1 — 2026-12-27
 

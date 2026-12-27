@@ -42,7 +42,7 @@ impl Engine {
 
 impl Shared {
     pub(super) async fn add_request(&self, mut req: AddRequest) -> anyhow::Result<(String, Option<Analysis>)> {
-        let source = self.load_source(req.kind, &req.source, false).await?;
+        let source = self.load_source(req.kind, &mut req.source, false).await?;
         let meta = Arc::new(Metainfo::parse(&source.bytes)?);
         if req.kind == Kind::Air {
             meta.ensure_names_fit()?;

@@ -263,10 +263,14 @@ impl Shared {
     }
 
     /// Asks once: a .torrent is read whole and kept for the preview and the add, so a link that
-    /// works one time works for it as before.
+    /// works one time works for it as before. So is a magnet link it redirects to.
     async fn ask_link(&self, session: &Session, link: &str) -> anyhow::Result<Option<Looked>> {
         let mut answer = self.open_link(session, link, plain_headers()).await
             .map_err(|e| anyhow!("Could not open the link: {}", sanitize(&format!("{e:#}"))))?;
+        if let Some(magnet) = answer.magnet() {
+            self.keep_magnet(Kind::Intake, link, magnet)?;
+            return Ok(None);
+        }
         if !(200..300).contains(&answer.status) {
             bail!("{}", direct::refusal(answer.status).0);
         }
@@ -305,7 +309,7 @@ impl Shared {
         if is_loopback_url(link) && self.store.lock().settings.intake_adapter.is_none() {
             let local = |u: &url::Url| is_loopback_url(u.as_str());
             let answer = librqbit::get_local(url, headers.clone(), local).await?;
-            let away = (300..400).contains(&answer.status)
+            let away = ((300..400).contains(&answer.status) && answer.magnet().is_none())
                 .then(|| answer.headers.get(header::LOCATION)?.to_str().ok())
                 .flatten();
             return match away {

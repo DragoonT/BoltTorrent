@@ -3226,6 +3226,35 @@ impl Session {
         }
     }
 
+    /// What a link to a torrent gives: a .torrent file, or the magnet link it redirects to
+    /// (issue #127). It goes the way of `http_get`, and the body is limited.
+    pub async fn fetch_torrent_link(
+        &self,
+        url: &str,
+        max_bytes: usize,
+        max_redirects: usize,
+    ) -> anyhow::Result<TorrentLink> {
+        let url = url::Url::parse(url.trim()).context("invalid URL")?;
+        let mut answer = self
+            .http_get(url, Default::default(), max_redirects)
+            .await
+            .context("error downloading the .torrent file")?;
+        if let Some(link) = answer.magnet() {
+            return Ok(TorrentLink::Magnet(link));
+        }
+        if !(200..300).contains(&answer.status) {
+            bail!("the server answered with HTTP status {}", answer.status);
+        }
+        let mut body = Vec::new();
+        while let Some(chunk) = answer.chunk().await? {
+            if body.len() + chunk.len() > max_bytes {
+                bail!("the file is larger than {max_bytes} bytes");
+            }
+            body.extend_from_slice(&chunk);
+        }
+        Ok(TorrentLink::File(body.into()))
+    }
+
     /// Downloads a .torrent file over HTTP(S). In a session bound to an adapter the request
     /// and its DNS lookups go through the adapter only. The body size and the number of
     /// redirects are limited.
@@ -3306,6 +3335,12 @@ impl Session {
 
         Ok((torrent, handle))
     }
+}
+
+/// See [`Session::fetch_torrent_link`].
+pub enum TorrentLink {
+    File(Bytes),
+    Magnet(String),
 }
 
 pub(crate) struct ResolveMagnetResult {

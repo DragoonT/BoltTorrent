@@ -130,7 +130,7 @@ pub use peer_rules::PeerRulesConfig;
 pub use scrape::{MAX_SCRAPE, ScrapeReads, SwarmReport};
 pub use session::{
     AddTorrent, AddTorrentOptions, AddTorrentResponse, DhtSearch, DhtSessionConfig, ListOnlyResponse,
-    SUPPORTED_SCHEMES, Session, SessionOptions, SessionPersistenceConfig,
+    SUPPORTED_SCHEMES, Session, SessionOptions, SessionPersistenceConfig, TorrentLink,
 };
 pub use stream_connect::{ConnectionKind, ConnectionOptions};
 pub use torrent_state::live::peer::stats::snapshot::{
