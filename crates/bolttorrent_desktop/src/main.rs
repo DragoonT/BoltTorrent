@@ -268,7 +268,27 @@ fn own_folder_takes_files(lang: Option<i18n::Lang>) -> anyhow::Result<()> {
     ))
 }
 
+/// config.toml of a portable copy names a folder without a list. An empty one is begun there only if the person
+/// says so; an error where nobody can be asked.
+#[cfg(windows)]
+fn begin_an_empty_list(folder: &Path, config: &Path, silent: bool) -> anyhow::Result<bool> {
+    let what = i18n::Lf!(
+        "There is no list of torrents in this folder:\n{folder}\n\nThe line data_dir names it in {config}. If the folder is on a drive that is not connected, connect it and start BoltTorrent again.",
+        "В\u{a0}этой папке нет списка раздач:\n{folder}\n\nЕё называет строка data_dir в\u{a0}файле {config}. Если папка на диске, который сейчас не подключён, подключите его и\u{a0}запустите BoltTorrent снова.",
+        folder = folder.display(),
+        config = config.display(),
+    );
+    anyhow::ensure!(!silent, what);
+    let ask = i18n::L(
+        "Begin a new, empty list in that folder?",
+        "Начать в\u{a0}этой папке новый, пустой список?",
+    );
+    Ok(sys::ask(&format!("{what}\n\n{ask}")))
+}
+
 fn run_live(mut args: cli::Args) -> anyhow::Result<i32> {
+    #[cfg(windows)]
+    let config_is_ours = args.config.is_none();
     let config_path = match args.config.take() {
         Some(path) => path,
         None => {
@@ -304,6 +324,14 @@ fn run_live(mut args: cli::Args) -> anyhow::Result<i32> {
         let saved = std::fs::read_to_string(data_dir.join("window.json"));
         prefs::Prefs::from_json(&saved.unwrap_or_default()).lang
     }));
+    #[cfg(windows)]
+    if config_is_ours
+        && args.task != Some(shell::Task::Quit)
+        && let Some(folder) = bolttorrent_services::portable::list_is_missing(&cfg)
+        && !begin_an_empty_list(folder, &config_path, args.offscreen)?
+    {
+        return Ok(0);
+    }
     #[cfg(target_os = "macos")]
     if !args.offscreen {
         sys::speak(i18n::lang());

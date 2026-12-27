@@ -40,9 +40,9 @@ enum Home {
 }
 
 /// `own`: the folder beside the exe, `None` when there is none, else whether it holds a list or settings.
-/// `usual_list`: there is a list in the usual place.
+/// `usual`: the same of the usual place.
 #[cfg_attr(not(windows), allow(dead_code))]
-fn choose(own: Option<bool>, usual_list: bool, installed: Installed) -> Home {
+fn choose(own: Option<bool>, usual: bool, installed: Installed) -> Home {
     match (own, installed) {
         (None, _) => Home::Usual,
         (Some(true), _) => Home::Own,
@@ -50,7 +50,7 @@ fn choose(own: Option<bool>, usual_list: bool, installed: Installed) -> Home {
         (Some(false), Installed::This) => Home::Usual,
         // Whoever had the zip before this folder was in it. The list is left where it is and never copied:
         // two copies of one list would seed the same torrents twice.
-        (Some(false), Installed::No) if usual_list => Home::UsualFirst,
+        (Some(false), Installed::No) if usual => Home::UsualFirst,
         (Some(false), _) => Home::Own,
     }
 }
@@ -61,9 +61,11 @@ fn has_list(dir: &Path) -> bool {
     ["seeds.json", "seeds.json.bak"].iter().any(|f| dir.join(f).is_file())
 }
 
+/// A config.toml alone counts, whatever is in it: it may name another folder for the list (`data_dir`), on a drive
+/// that is not there now, or hold the settings of the VPN. One that cannot be read is told of at the start, as ever.
 #[cfg_attr(not(windows), allow(dead_code))]
 fn is_used(dir: &Path) -> bool {
-    has_list(dir) || dir.join("config.toml").is_file()
+    has_list(dir) || dir.join("config.toml").try_exists().unwrap_or(true)
 }
 
 /// Looks beside the exe. Once, before anything asks for `Config::default_dir`.
@@ -76,7 +78,7 @@ pub fn settle() {
         Some(true) => Installed::This,
         Some(false) => Installed::Another,
     };
-    match choose(Some(is_used(&own)), has_list(&Config::default_dir()), installed) {
+    match choose(Some(is_used(&own)), is_used(&Config::default_dir()), installed) {
         Home::Usual => {}
         Home::Own => Config::keep_in(own),
         Home::UsualFirst => {
@@ -93,6 +95,20 @@ pub fn home() -> Option<&'static Path> {
 /// The folder beside the exe that could hold what lies in `data_dir`, once the person moves it there.
 pub fn waits_for(data_dir: &Path) -> Option<&'static Path> {
     WAITS.get().map(PathBuf::as_path).filter(|_| data_dir == Config::default_dir())
+}
+
+/// The folder that config.toml names for the list (`data_dir`), when there is none in it: a drive that is not
+/// connected, another computer. Only for a portable copy, which is carried about: it must not begin an empty list
+/// there without a word.
+pub fn list_is_missing(config: &Config) -> Option<&Path> {
+    if home().is_none() && WAITS.get().is_none() {
+        return None;
+    }
+    missing_in(config, &Config::default_dir())
+}
+
+fn missing_in<'a>(config: &'a Config, default: &Path) -> Option<&'a Path> {
+    config.data_dir.as_deref().filter(|dir| *dir != default && !has_list(dir))
 }
 
 /// Whether files can be made in this folder.
@@ -146,6 +162,46 @@ mod tests {
         assert!(is_used(dir.path()) && !has_list(dir.path()));
         std::fs::write(dir.path().join("seeds.json.bak"), "").unwrap();
         assert!(has_list(dir.path()));
+    }
+
+    /// Each is a usual place that somebody with the old zip may have.
+    #[test]
+    fn whatever_the_old_zip_left_is_gone_on_with() {
+        let kept = |files: &[(&str, &str)]| {
+            let dir = tempfile::tempdir().unwrap();
+            for (name, text) in files {
+                std::fs::write(dir.path().join(name), text).unwrap();
+            }
+            choose(Some(false), is_used(dir.path()), Installed::No)
+        };
+        assert_eq!(kept(&[]), Home::Own);
+        assert_eq!(kept(&[("window.json", "{}")]), Home::Own, "a demo leaves that");
+        assert_eq!(kept(&[("seeds.json", "{}")]), Home::UsualFirst);
+        assert_eq!(kept(&[("seeds.json.bak", "{}")]), Home::UsualFirst);
+        for config in ["data_dir = \"E:\\\\bolt\"", "vpn = \"wg0.conf\"", "not a config ["] {
+            assert_eq!(kept(&[("config.toml", config)]), Home::UsualFirst, "{config}");
+        }
+    }
+
+    #[test]
+    fn a_list_that_is_not_where_the_config_says_is_noticed() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (usual, other) = (tmp.path().join("usual"), tmp.path().join("other"));
+        std::fs::create_dir_all(&usual).unwrap();
+        let file = usual.join("config.toml");
+        let read = |text: String| {
+            std::fs::write(&file, text).unwrap();
+            Config::load_or_create(&file).unwrap()
+        };
+        let named = read(format!("data_dir = '{}'", other.display()));
+        assert_eq!(missing_in(&named, &usual), Some(&*other), "the folder is not there");
+        std::fs::create_dir_all(&other).unwrap();
+        assert_eq!(missing_in(&named, &usual), Some(&*other), "an empty one is no list either");
+        std::fs::write(other.join("seeds.json"), "{}").unwrap();
+        assert_eq!(missing_in(&named, &usual), None);
+        assert_eq!(named.data_dir(), other, "and it is the one that is used");
+        assert_eq!(missing_in(&read(String::new()), &usual), None, "a first start");
+        assert_eq!(missing_in(&read("data_dir = '.'".into()), &usual), None);
     }
 
     #[test]

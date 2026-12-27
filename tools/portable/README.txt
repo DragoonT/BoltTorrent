@@ -9,7 +9,7 @@ A new version: quit BoltTorrent and unpack the new zip over the old files. Do no
 this folder: your list is in it.
 
 You have a list in %APPDATA%\bolttorrent already (the portable copy kept it there up to
-version 2.9.0)? As long as this folder holds no list, BoltTorrent goes on using that one,
+version 2.9.0)? As long as this folder holds no list and no config.toml, BoltTorrent goes on using that one,
 unless BoltTorrent is also installed on this computer: then the list there belongs to the
 installed one. To move it here:
 
@@ -18,6 +18,10 @@ installed one. To move it here:
   3. Move everything from there into this folder. Move, do not copy: two copies of one list
      would seed the same torrents twice.
   4. Start bolttorrent.exe.
+
+If you wrote a line data_dir into config.toml, the list is in the folder named there and
+BoltTorrent goes on using it. To have it here too, move everything from that folder as well
+and delete the line.
 
 Saved passwords (mail, remote servers) can be read only by the same Windows user on the same
 computer. On another one, type them again.
@@ -45,6 +49,10 @@ BoltTorrent, переносная копия
   3. Перенесите всё оттуда в эту папку. Именно перенесите, а не скопируйте: две копии одного
      списка раздавали бы одни и те же торренты дважды.
   4. Запустите bolttorrent.exe.
+
+Если вы вписали в config.toml строку data_dir, список лежит в папке, которую она называет, и
+BoltTorrent берёт его оттуда. Чтобы и он был здесь, перенесите сюда всё и из той папки, а
+строку удалите.
 
 Сохранённые пароли (почта, удалённые серверы) читаются только у того же пользователя Windows
 на том же компьютере. На другом введите их заново.

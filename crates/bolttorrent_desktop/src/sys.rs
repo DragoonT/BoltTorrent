@@ -724,6 +724,17 @@ mod imp {
         }
     }
 
+    /// A question before there is a window; «No» is what Enter and Esc press.
+    pub fn ask(text: &str) -> bool {
+        use windows_sys::Win32::UI::WindowsAndMessaging::{IDYES, MB_DEFBUTTON2, MB_ICONWARNING, MB_YESNO};
+        let (t, c) = (wide(text), wide("BoltTorrent"));
+        // SAFETY: both texts end with a 0 and live until the box is closed.
+        let pressed = unsafe {
+            MessageBoxW(std::ptr::null_mut(), t.as_ptr(), c.as_ptr(), MB_YESNO | MB_DEFBUTTON2 | MB_ICONWARNING)
+        };
+        pressed == IDYES
+    }
+
     /// Lets `println!` reach the terminal this program was started from (release builds have
     /// no console of their own).
     pub fn attach_console() {

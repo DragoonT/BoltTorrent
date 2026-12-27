@@ -28,7 +28,8 @@ files and leave `bolttorrent-data` where it is.
 
 - **You used the zip up to 2.9.0?** Its list is in `%APPDATA%\bolttorrent`, and BoltTorrent goes on using it while `bolttorrent-data` is
   empty and no BoltTorrent is installed. To move it: quit BoltTorrent, move everything from `%APPDATA%\bolttorrent` into `bolttorrent-data`,
-  and start it again. Move, do not copy: two copies of one list would seed the same torrents twice
+  and start it again. Move, do not copy: two copies of one list would seed the same torrents twice. A `data_dir` in your `config.toml`
+  stays in force: the list is in the folder it names. If there is no list there, the portable copy says so and asks before it begins an empty one
 - **An installed BoltTorrent on the same computer** keeps its own list. The portable one starts with an empty list and leaves that one alone
 - **On another computer** type your saved passwords again (mail, remote servers): only the same Windows user on the same computer can
   read them. The folders of your downloads have to be there under the same paths
@@ -229,6 +230,9 @@ How it works inside: [Releasing BoltTorrent](RELEASING.md#how-the-app-updates-it
 They survive every update, and an uninstall too. **Settings → General → BoltTorrent's data folder → Open** shows the folder.
 In it are your list (`seeds.json`), a copy of each `.torrent`, your settings, RSS feeds and rules, statistics and awards. What
 you downloaded is not there: that is in the folders you chose.
+
+The folder may lie elsewhere: quit BoltTorrent, move everything but `config.toml` to the new place, and write that place into `config.toml`
+as [`data_dir`](#the-configuration-file). A portable copy's folder is simply carried along with the program.
 
 ## Backup and another computer
 
