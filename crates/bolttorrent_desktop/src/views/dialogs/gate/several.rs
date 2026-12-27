@@ -257,7 +257,12 @@ impl GateView {
             return (here, false);
         }
         if one.sel.is_empty() {
-            return calm(L("no files ticked", "не отмечен ни один файл"));
+            // Without files it is added only to stand paused (issue #104).
+            return calm(match self.ticked_enough(one) {
+                false => L("no files ticked, so it will not be added", "не отмечен ни один файл, поэтому не добавится"),
+                true if one.on => L("no files, to be chosen later", "без файлов, выберете их потом"),
+                true => L("no files ticked", "не отмечен ни один файл"),
+            });
         }
         let (n, all) = (one.sel.len(), p.files.len());
         let mut text = if let Some(d) = &p.direct {
@@ -547,6 +552,7 @@ impl GateView {
         let one = &self.all[i];
         let id = one.id;
         let (said, bad) = self.said(one, cx);
+        let line = format!("g-one-said-{i}: {said}");
         let can_go = self.can_go(one, self.model.read(cx));
         let on = one.on && can_go;
         let name = match &one.preview {
@@ -565,6 +571,7 @@ impl GateView {
             )
             .child(
                 div()
+                    .debug_selector(move || line)
                     .text_size(theme::fs(12.))
                     .line_height(theme::fs(16.))
                     .text_color(if bad { p.red } else { p.text_3 })

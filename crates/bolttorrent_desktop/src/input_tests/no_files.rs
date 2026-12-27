@@ -1,6 +1,6 @@
 //! Issue #104: a torrent added paused with no file chosen, from the add dialog to its Files tab.
 
-use gpui_kit::TestAppContext;
+use gpui_kit::{TestAppContext, px};
 
 use super::{Win, add_names::Temp, open};
 use crate::{
@@ -66,5 +66,41 @@ fn a_paused_torrent_is_added_without_files(cx: &mut TestAppContext) {
         futures::executor::block_on(files.set_files(&hash, vec![1])).unwrap();
         w.row_act(RowAct::Resume, &hash);
         w.wait(|m| m.torrent(&hash).is_some_and(|t| t.state != StateName::Paused && !t.no_files));
+    }
+}
+
+/// In a list of several, the line of one without files says whether it goes with the press.
+#[gpui_kit::test]
+fn a_line_without_files_says_what_becomes_of_it(cx: &mut TestAppContext) {
+    let dir = Temp::new("no-files-list");
+    for look in [Look::Tablo, Look::Classic] {
+        let mut w = open(cx, look);
+        let had = w.read(|m| m.snap.as_ref().unwrap().torrents.len());
+        let both = vec![dir.film(), dir.torrent("Other.2026", &[("a.mkv", 7), ("b.mkv", 9)])];
+        w.cx.simulate_resize(gpui_kit::size(px(1200.), px(1100.)));
+        w.update_model(|m, cx| m.receive_as(Kind::Intake, both, cx));
+        w.tick_until("both are read", |w| w.here("g-one-open-0") && w.here("g-one-open-1"));
+        w.click_on("g-one-open-0");
+        w.click_at("g-none");
+        w.keys("escape");
+        w.frames(2);
+        assert!(w.drawn("g-one-said-0: no files ticked, so it will not be added"), "{look:?}");
+        w.click_at("g-more");
+        w.frames(3);
+        w.click_at("g-start-now");
+        w.frames(2);
+        // Taken out of the list by having no files, it is ticked by hand.
+        if !w.drawn("g-one-said-0: no files, to be chosen later") {
+            w.click_on("g-one-ck-0");
+            w.frames(2);
+        }
+        assert!(w.drawn("g-one-said-0: no files, to be chosen later"), "{look:?}");
+        w.click_at("g-start");
+        w.wait(|m| m.adding.gate.is_none());
+        let empty = w.read(|m| {
+            let all = &m.snap.as_ref().unwrap().torrents;
+            (all.len(), all.iter().filter(|t| t.no_files).count())
+        });
+        assert_eq!(empty, (had + 2, 1), "{look:?}");
     }
 }
