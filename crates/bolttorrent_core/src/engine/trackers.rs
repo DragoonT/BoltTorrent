@@ -277,7 +277,8 @@ impl Engine {
         self.run(|sh| async move { sh.restore_tracker(&hash, tracker).await })
     }
 
-    /// Announces to every tracker of a running torrent now.
+    /// Announces to every tracker of a running torrent now; to one that does not allow it yet, as soon
+    /// as it does (`TrackerRow::waits_by_hand`).
     pub fn reannounce(&self, hash: &str) -> anyhow::Result<()> {
         let kind = self.shared.seed(hash)?.kind;
         let session = self.shared.require_session(kind)?;

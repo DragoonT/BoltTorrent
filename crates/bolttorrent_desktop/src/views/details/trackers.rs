@@ -53,11 +53,47 @@ pub(super) fn short_error(x: &Tracker) -> String {
     said.strip_prefix(&format!("{}{}", x.host, crate::i18n::colon())).map(str::to_owned).unwrap_or(said)
 }
 
-/// What the words of a tracker leave out: when it answered, or its error in its own words, and a
-/// warning.
+/// What the words of a tracker leave out: when it answered, or its error in its own words, a
+/// warning, and why "Announce now" waits.
 pub(super) fn status_hint(x: &Tracker) -> String {
     let said = x.error.clone().unwrap_or_else(|| tracker_sub(x).into());
-    std::iter::once(said).chain(x.warning.clone()).collect::<Vec<_>>().join("\n")
+    let why = x.waits_by_hand.then(|| {
+        L(
+            "The tracker does not want to be asked sooner. BoltTorrent asks it as soon as it may.",
+            "Трекер просит не обращаться к нему раньше. BoltTorrent спросит его, как только будет можно.",
+        )
+        .into()
+    });
+    std::iter::once(said).chain(x.warning.clone()).chain(why).collect::<Vec<_>>().join("\n")
+}
+
+/// "Announce now" was pressed, and the tracker allows it later (issue #152): until when it waits.
+pub(super) fn waits_words(x: &Tracker) -> Option<String> {
+    let d = duration(x.next_announce_secs.filter(|_| x.waits_by_hand && !x.updating)?);
+    Some(Lf!("Waits, the tracker allows it in {d}", "Ждёт: трекер разрешит через {d}"))
+}
+
+/// What to say after "Announce now" for these torrents: that they are asked, or, when not one of
+/// their trackers allows it now, when the first of them does.
+pub(crate) fn announce_said<'a>(torrents: impl IntoIterator<Item = &'a Torrent>) -> String {
+    held_back(torrents)
+        .unwrap_or_else(|| L("Asking the trackers now", "Спрашиваем трекеры сейчас").to_owned())
+}
+
+/// The second half of [`announce_said`]; None: somebody is asked now.
+pub(crate) fn held_back<'a>(torrents: impl IntoIterator<Item = &'a Torrent>) -> Option<String> {
+    let mut soonest = None;
+    for x in torrents.into_iter().flat_map(|t| &t.trackers) {
+        if !x.holds_back() {
+            return None;
+        }
+        soonest = Some(soonest.map_or(x.min_announce_secs, |s: u32| s.min(x.min_announce_secs)));
+    }
+    let d = duration(u64::from(soonest?));
+    Some(Lf!(
+        "The trackers allow it only in {d}. BoltTorrent will ask them then.",
+        "Трекеры разрешат это только через {d}. Тогда BoltTorrent и\u{a0}спросит их.",
+    ))
 }
 
 /// Under the name of a tracker: the swarm it counted while it works, or that it tells no numbers
@@ -213,7 +249,7 @@ impl DetailsView {
             Kind::Air => s.settings.dht,
             Kind::Intake => s.settings.intake_dht,
         });
-        let h = t.info_hash.clone();
+        let (h, said) = (t.info_hash.clone(), announce_said([t]));
         let ask = (!t.trackers.is_empty()).then(|| {
             button(
                 "dt-announce",
@@ -230,7 +266,7 @@ impl DetailsView {
                 this.fire_then_toast(
                     L("Couldn't announce", "Не удалось обратиться к трекерам"),
                     move |s| s.reannounce(&h),
-                    L("Asking the trackers now", "Спрашиваем трекеры сейчас").to_owned(),
+                    said.clone(),
                     cx,
                 );
             }))
@@ -276,9 +312,9 @@ impl DetailsView {
             let x = &t.trackers[i];
             let (h, own) = (t.info_hash.clone(), own[i].clone());
             let address = own.as_ref().map_or(&*x.host, |(_, r)| &r.url).to_owned();
-            let next = x.next_announce_secs.filter(|_| !x.updating).map(|s| {
-                let d = duration(s);
-                Lf!("in {d}", "через {d}")
+            let next = waits_words(x).or_else(|| {
+                let d = duration(x.next_announce_secs.filter(|_| !x.updating)?);
+                Some(Lf!("in {d}", "через {d}"))
             });
             let sub = div()
                 .id(SharedString::from(format!("dt-tr-sub-{i}")))
@@ -551,6 +587,32 @@ mod tests {
     use super::*;
     use crate::i18n::{Lang, own_lang, set_lang};
 
+    /// Issue #152: what is said after "Announce now", and what the tab says while it waits.
+    #[test]
+    fn an_announce_that_waits_is_said_only_when_nobody_is_asked() {
+        use crate::views::list::sort::tests::torrent;
+        let _g = own_lang();
+        set_lang(Lang::En);
+        let held = |secs| Tracker { min_announce_secs: secs, next_announce_secs: Some(1700), ..tr() };
+        let mut t = torrent("a", Kind::Intake, StateName::Seeding);
+        t.trackers = vec![held(480), held(600)];
+        let said = "The trackers allow it only in 8\u{a0}min. BoltTorrent will ask them then.";
+        assert_eq!(announce_said([&t]), said);
+        // One that may be asked is asked; so is one that failed.
+        t.trackers[0].min_announce_secs = 0;
+        assert_eq!(announce_said([&t]), "Asking the trackers now");
+        t.trackers[0] = Tracker { error: Some("down".into()), ..held(480) };
+        assert_eq!(held_back([&t]), None);
+        t.trackers.clear();
+        assert_eq!(held_back([&t]), None);
+
+        let waits = Tracker { waits_by_hand: true, next_announce_secs: Some(480), ..held(480) };
+        assert_eq!(waits_words(&waits).as_deref(), Some("Waits, the tracker allows it in 8\u{a0}min"));
+        assert!(status_hint(&waits).contains("does not want to be asked sooner"));
+        assert_eq!(waits_words(&Tracker { updating: true, ..waits }), None);
+        assert_eq!(waits_words(&held(480)), None);
+    }
+
     fn tr() -> Tracker {
         Tracker {
             host: "bt.example.org".into(),
@@ -563,6 +625,8 @@ mod tests {
             updating: false,
             warning: None,
             sent_peers: None,
+            min_announce_secs: 0,
+            waits_by_hand: false,
         }
     }
 

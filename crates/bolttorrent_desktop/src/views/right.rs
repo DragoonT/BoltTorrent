@@ -509,6 +509,11 @@ pub fn source(url: &str, model: &Entity<AppModel>) -> Vec<Line> {
 pub fn announce(hash: &str, model: &Entity<AppModel>) -> Act {
     let hash = hash.to_owned();
     on("r-announce", glyph::ANNOUNCE, L("Announce now", "Обновить трекеры"), model, move |m, cx| {
+        let mut torrents = m.snap.iter().flat_map(|s| &s.torrents);
+        let held = crate::views::details::held_back(torrents.find(|t| t.info_hash == hash));
+        if let Some(text) = held {
+            m.say(text, ToastTone::Info, cx);
+        }
         let call = m.backend().swarm().reannounce(&hash);
         m.act(L("Couldn't announce", "Не удалось обратиться к трекерам"), call, cx).detach();
     })

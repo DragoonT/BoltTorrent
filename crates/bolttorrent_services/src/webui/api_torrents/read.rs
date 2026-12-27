@@ -232,7 +232,8 @@ pub(super) fn trackers(ctx: &Ctx) -> ApiResult {
             "num_leeches": leeches,
             "num_downloaded": -1,
             "next_announce": next,
-            "min_announce": next,
+            // When the tracker allows it: "reannounce" waits for that.
+            "min_announce": live.map_or(0, |l| l.min_announce_secs),
             "endpoints": [],
         }));
     }

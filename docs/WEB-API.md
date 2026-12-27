@@ -155,6 +155,10 @@ once and keeps the rest of each URL with its key, for example `from=http://track
 list is saved once. The answer counts the changed `torrents` and `trackers` and lists in `failed` the torrents that kept theirs,
 with the reason.
 
+In `torrents/trackers`, `min_announce` is how many seconds it takes until the tracker allows an announce (0: now), and `next_announce` how
+many until the next one is made. `torrents/reannounce` during that time is not refused: the announce waits until it is allowed, and
+`next_announce` becomes that time.
+
 ### Peers from the DHT
 
 `POST torrents/searchDht` with `hashes` (or `all`) looks for peers in the DHT at once, without announcing to trackers. For each

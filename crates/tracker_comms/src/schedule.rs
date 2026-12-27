@@ -154,11 +154,13 @@ impl Slot {
         self.due = due;
     }
 
-    fn call(&mut self, call: Call, finished: bool, now: Ms) {
+    /// Some: it stays at rest, because the tracker allows nothing sooner.
+    fn call(&mut self, call: Call, finished: bool, now: Ms) -> Option<Held> {
         match (call, self.step) {
             (Call::MorePeers, Step::Rests) => {
-                if self.names_least {
-                    self.due = self.due.min(self.allowed);
+                if self.names_least && self.allowed < self.due {
+                    self.due = self.allowed;
+                    return (self.due > now).then_some(Held { until: self.due, by_hand: false });
                 }
             }
             (Call::Now, Step::Rests | Step::HostDown) => {
@@ -166,6 +168,7 @@ impl Slot {
                 let owes = finished && self.told.is_some_and(|t| !t.completed);
                 if self.allowed > now && !owes {
                     self.rest_until(self.due.min(self.allowed));
+                    return Some(Held { until: self.due, by_hand: true });
                 } else {
                     self.by_hand = true;
                     self.rest_until(now);
@@ -175,7 +178,15 @@ impl Slot {
             (call, Step::Asked) => self.called = self.called.max(Some((call, finished))),
             (Call::MorePeers, _) => {}
         }
+        None
     }
+}
+
+/// BoltTorrent (issue #152): a call that waits until the tracker allows it.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) struct Held {
+    pub until: Ms,
+    pub by_hand: bool,
 }
 
 struct Entry {
@@ -621,12 +632,21 @@ impl Schedule {
         found.into_iter().map(|e| e.torrent.clone()).collect()
     }
 
-    /// `finished`: the torrent was downloaded since it runs.
-    pub fn call(&mut self, id: u32, call: Call, finished: bool, wants_peers: bool, now: Ms) {
-        let Some(entry) = self.torrents.get_mut(&id) else { return };
+    /// `finished`: the torrent was downloaded since it runs. Gives the trackers that do not allow it
+    /// yet.
+    pub fn call(
+        &mut self,
+        id: u32,
+        call: Call,
+        finished: bool,
+        wants_peers: bool,
+        now: Ms,
+    ) -> Vec<(TrackerUrl, Held)> {
+        let Some(entry) = self.torrents.get_mut(&id) else { return Vec::new() };
         entry.wants_peers = wants_peers;
+        let mut held = Vec::new();
         for slot in &mut entry.slots {
-            slot.call(call, finished, now);
+            held.extend(slot.call(call, finished, now).map(|h| (slot.url.clone(), h)));
         }
         // Those in a line go to the front one.
         for i in 0..entry.slots.len() {
@@ -640,6 +660,7 @@ impl Schedule {
             }
         }
         self.look.push(id);
+        held
     }
 
     pub fn set_wants_peers(&mut self, id: u32, wants_peers: bool) {
@@ -732,16 +753,16 @@ impl Schedule {
         true
     }
 
-    /// The announce is over.
-    pub fn finish(&mut self, key: Key, end: End, now: Ms) {
+    /// The announce is over. Gives the call that came meanwhile, if the tracker does not allow it yet.
+    pub fn finish(&mut self, key: Key, end: End, now: Ms) -> Option<Held> {
         // Called off meanwhile: the torrent stopped.
-        let Some(flight) = self.flights.remove(&key) else { return };
+        let flight = self.flights.remove(&key)?;
         self.free(&flight);
         let is_down = match &end {
             End::Nobody(error) => self.host_failed(flight.host, error, now),
             _ => false,
         };
-        let Some(entry) = self.torrents.get_mut(&key.torrent) else { return };
+        let entry = self.torrents.get_mut(&key.torrent)?;
         let i = usize::from(key.slot);
         if matches!(end, End::Answered { .. }) {
             let tier = entry.slots[i].tier;
@@ -770,10 +791,10 @@ impl Schedule {
                 slot.rest_until(now + retry_delay(slot.failures.into()));
             }
         }
-        if let Some((call, finished)) = slot.called.take() {
-            slot.call(call, finished, now);
-        }
+        let called = slot.called.take();
+        let held = called.and_then(|(call, finished)| slot.call(call, finished, now));
         self.look.push(key.torrent);
+        held
     }
 
     fn free(&mut self, flight: &Flight) {

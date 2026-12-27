@@ -912,7 +912,7 @@ pub(crate) fn run<V: 'static>(
             L("Couldn't announce", "Не удалось обратиться к трекерам"),
             hashes(&|_| true),
             |b, h| b.swarm().reannounce(h),
-            Some(L("Asking the trackers now", "Спрашиваем трекеры сейчас").to_owned()),
+            Some(crate::views::details::announce_said(&all)),
             cx,
         ),
         RowAct::SearchDht => super::dht_search::run(model, hashes(&can_search_dht), cx),

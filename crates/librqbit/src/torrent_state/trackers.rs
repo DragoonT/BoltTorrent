@@ -29,6 +29,29 @@ impl Told {
     }
 }
 
+/// Rounded up: at the end of them the time has come.
+fn whole_secs(d: Duration) -> u32 {
+    let secs = d.as_secs() + u64::from(d.subsec_nanos() > 0);
+    u32::try_from(secs).unwrap_or(u32::MAX)
+}
+
+/// How soon after its last answer a tracker may be asked again, in seconds, and whether "announce
+/// now" waits for that (the highest bit).
+#[derive(Clone, Copy, Debug, Default)]
+struct Least(u32);
+
+impl Least {
+    const CALLED: u32 = 1 << 31;
+
+    fn new(after: Duration) -> Self {
+        Self(whole_secs(after).min(Self::CALLED - 1))
+    }
+
+    fn after(self) -> Duration {
+        Duration::from_secs(u64::from(self.0 & !Self::CALLED))
+    }
+}
+
 /// What is known about one tracker of a torrent.
 #[derive(Clone, Debug)]
 pub struct TrackerStatus {
@@ -41,9 +64,11 @@ pub struct TrackerStatus {
     seeders: Told,
     leechers: Told,
     sent_peers: Told,
+    least: Least,
     pub last_ok: Option<SystemTime>,
-    /// When it is announced to again, as it was reckoned at the last answer.
-    next: Option<SystemTime>,
+    /// It is announced to again so many seconds after `last_ok`, as it was reckoned then or at a call
+    /// since.
+    next: u32,
     /// The last error, cleared by the next successful announce.
     pub error: Option<Arc<str>>,
     /// Few have one.
@@ -62,8 +87,9 @@ impl TrackerStatus {
             seeders: Told::default(),
             leechers: Told::default(),
             sent_peers: Told::default(),
+            least: Least::default(),
             last_ok: None,
-            next: None,
+            next: 0,
             error: None,
             warning: None,
             swarm: None,
@@ -100,13 +126,39 @@ impl TrackerStatus {
 
     /// How long until it is announced to again. None: it has not answered yet, or failed since.
     pub fn next_announce(&self, now: SystemTime) -> Option<Duration> {
-        let next = self.next.filter(|_| self.error.is_none())?;
-        Some(next.duration_since(now).unwrap_or_default())
+        self.until(Duration::from_secs(self.next.into()), now)
+    }
+
+    /// BoltTorrent (issue #152): how long until the tracker allows an announce, by hand too. Zero:
+    /// now. None: as `next_announce`.
+    pub fn min_announce(&self, now: SystemTime) -> Option<Duration> {
+        self.until(self.least.after(), now)
+    }
+
+    /// How long until `after` has passed since the last answer.
+    fn until(&self, after: Duration, now: SystemTime) -> Option<Duration> {
+        let then = self.last_ok.filter(|_| self.error.is_none())?.checked_add(after)?;
+        Some(then.duration_since(now).unwrap_or_default())
+    }
+
+    /// BoltTorrent (issue #152): "announce now" was pressed, and waits until the tracker allows it:
+    /// that is the next announce.
+    pub fn waits_by_hand(&self, now: SystemTime) -> bool {
+        self.least.0 & Least::CALLED != 0 && self.next_announce(now).is_some_and(|d| !d.is_zero())
     }
 
     fn record(&mut self, run: u32, event: &TrackerEvent, now: SystemTime) {
         if matches!(event, TrackerEvent::Due | TrackerEvent::Asked) {
             self.asked_by = run;
+            self.least.0 &= !Least::CALLED;
+            return;
+        }
+        if let TrackerEvent::Held { wait, by_hand } = event {
+            let since = self.last_ok.and_then(|ok| now.duration_since(ok).ok()).unwrap_or_default();
+            self.next = whole_secs(since + *wait);
+            if *by_hand {
+                self.least.0 |= Least::CALLED;
+            }
             return;
         }
         // The torrent may have been started anew meanwhile, and be asking already.
@@ -114,10 +166,11 @@ impl TrackerStatus {
             self.asked_by = 0;
         }
         match event {
-            TrackerEvent::Due | TrackerEvent::Asked | TrackerEvent::LetGo => {}
-            TrackerEvent::Announced { seeders, leechers, peers, interval, warning } => {
+            TrackerEvent::Due | TrackerEvent::Asked | TrackerEvent::LetGo | TrackerEvent::Held { .. } => {}
+            TrackerEvent::Announced { seeders, leechers, peers, interval, least, warning } => {
                 self.last_ok = Some(now);
-                self.next = now.checked_add(*interval);
+                self.least = Least::new(*least);
+                self.next = whole_secs(*interval);
                 self.error = None;
                 self.warning = warning.clone().map(Box::new);
                 self.sent_peers = Told::new(u32::try_from(*peers).unwrap_or(u32::MAX));
@@ -244,7 +297,10 @@ impl ManagedTorrentShared {
                 let again = was_failing;
                 self.journal(None, JournalEvent::TrackerFailed { host: host(), error, again });
             }
-            TrackerEvent::Due | TrackerEvent::LetGo | TrackerEvent::Counted(_) => {}
+            TrackerEvent::Due
+            | TrackerEvent::LetGo
+            | TrackerEvent::Held { .. }
+            | TrackerEvent::Counted(_) => {}
         }
     }
 }
@@ -294,6 +350,7 @@ mod tests {
             leechers: Some(2),
             peers: 5,
             interval: Duration::from_secs(interval),
+            least: Duration::ZERO,
             warning: warning.map(Into::into),
         }
     }
@@ -331,6 +388,39 @@ mod tests {
         t.record(1, &answer(60, None), after(100));
         assert_eq!((t.error.as_deref(), t.warning()), (None, None));
         assert_eq!(t.next_announce(after(100)), Some(Duration::from_secs(60)));
+    }
+
+    /// Issue #152: a call by hand moves the next announce to when the tracker allows it, and says so
+    /// until it is made.
+    #[test]
+    fn a_call_by_hand_waits_until_the_tracker_allows_it() {
+        let mut t = TrackerStatus::new(url("http://a.test/1"), None);
+        let at = SystemTime::now();
+        let after = |secs| at + Duration::from_secs(secs);
+        let secs = |d: Option<Duration>| d.map(|d| d.as_secs());
+        assert_eq!(t.min_announce(at), None);
+        let answer = |least| {
+            let TrackerEvent::Announced { seeders, leechers, peers, interval, warning, .. } = answer(1800, None)
+            else {
+                unreachable!()
+            };
+            let least = Duration::from_secs(least);
+            TrackerEvent::Announced { seeders, leechers, peers, interval, least, warning }
+        };
+        t.record(1, &answer(600), at);
+        let told = |t: &TrackerStatus, now| {
+            (secs(t.next_announce(now)), secs(t.min_announce(now)), t.waits_by_hand(now))
+        };
+        assert_eq!(told(&t, after(4)), (Some(1796), Some(596), false));
+        // More peers are wanted: that is nobody's press.
+        t.record(1, &TrackerEvent::Held { wait: Duration::from_secs(596), by_hand: false }, after(4));
+        assert_eq!(told(&t, after(4)), (Some(596), Some(596), false));
+        t.record(1, &TrackerEvent::Held { wait: Duration::from_secs(590), by_hand: true }, after(10));
+        assert_eq!(told(&t, after(100)), (Some(500), Some(500), true));
+        t.record(1, &TrackerEvent::Asked, after(600));
+        assert!(!t.waits_by_hand(after(600)));
+        t.record(1, &answer(0), after(601));
+        assert_eq!(told(&t, after(601)), (Some(1800), Some(0), false));
     }
 
     /// The end of the old run may come when the new one asks already.

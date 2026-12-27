@@ -155,12 +155,15 @@ pub fn restore_port(m: &mut AppModel, kind: Kind, cx: &mut Context<AppModel>) {
 
 /// «Обновить»: the torrents ask their trackers again now.
 pub fn ask_again(m: &mut AppModel, hashes: Vec<String>, cx: &mut Context<AppModel>) {
+    let these: std::collections::HashSet<&String> = hashes.iter().collect();
+    let asked = m.snap.iter().flat_map(|s| &s.torrents).filter(|t| these.contains(&t.info_hash));
+    let said = crate::views::details::announce_said(asked);
     crate::views::list::actions::bulk_in(
         m,
         L("Couldn't announce", "Не удалось обратиться к трекерам"),
         hashes,
         |b, h| b.swarm().reannounce(h),
-        Some(L("Asking the trackers now", "Спрашиваем трекеры сейчас").to_owned()),
+        Some(said),
         cx,
     );
 }
@@ -238,6 +241,8 @@ mod tests {
             updating: false,
             warning: None,
             sent_peers: None,
+            min_announce_secs: 0,
+            waits_by_hand: false,
         }
     }
 

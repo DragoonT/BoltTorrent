@@ -50,6 +50,8 @@ pub struct FakeTracker {
     pub peers: TrackerPeers,
     /// The announce interval the tracker asks for, seconds (2 unless changed).
     pub interval_secs: Arc<std::sync::atomic::AtomicU64>,
+    /// Its "min interval"; 0: it names none.
+    pub least_secs: Arc<std::sync::atomic::AtomicU64>,
 }
 
 pub fn percent_decode(s: &str) -> Vec<u8> {
@@ -84,6 +86,8 @@ impl FakeTracker {
         let fail = Arc::new(Mutex::new(None));
         let peers = TrackerPeers::default();
         let interval_secs = Arc::new(std::sync::atomic::AtomicU64::new(2));
+        let least_secs = Arc::new(std::sync::atomic::AtomicU64::new(0));
+        let least = least_secs.clone();
         let (l2, f2, p2, i2) = (
             log.clone(),
             fail.clone(),
@@ -102,6 +106,7 @@ impl FakeTracker {
                     f2.clone(),
                     p2.clone(),
                     interval,
+                    least.load(Ordering::SeqCst),
                 ));
             }
         });
@@ -111,6 +116,7 @@ impl FakeTracker {
             fail,
             peers,
             interval_secs,
+            least_secs,
         }
     }
 
@@ -141,6 +147,7 @@ pub async fn handle_announce(
     fail: Arc<Mutex<Option<String>>>,
     peers: TrackerPeers,
     interval_secs: u64,
+    least_secs: u64,
 ) {
     let from = s.peer_addr().unwrap();
     let mut buf = vec![0u8; 8192];
@@ -193,8 +200,12 @@ pub async fn handle_announce(
     let mut body = match fail.lock().clone() {
         Some(msg) => format!("d14:failure reason{}:{}e", msg.len(), msg).into_bytes(),
         None => {
+            let least = match least_secs {
+                0 => String::new(),
+                n => format!("12:min intervali{n}e"),
+            };
             let mut body =
-                format!("d8:completei1e10:incompletei0e8:intervali{interval_secs}e5:peers")
+                format!("d8:completei1e10:incompletei0e8:intervali{interval_secs}e{least}5:peers")
                     .into_bytes();
             if let Some(peer) = peer {
                 body.extend_from_slice(b"6:");

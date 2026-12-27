@@ -60,7 +60,12 @@ pub(super) fn set(st: &mut State) {
         };
         t.trackers = vec![
             of("bt4.example.net", None, None, 2460),
-            of("open.stealth.si", Some(118), Some(9), 780),
+            // "Announce now" was pressed, and it waits (issue #152).
+            crate::api::Tracker {
+                min_announce_secs: 480,
+                waits_by_hand: true,
+                ..of("open.stealth.si", Some(118), Some(9), 480)
+            },
             crate::api::Tracker {
                 error: Some("tracker timed out after 20 s".into()),
                 ..of("tracker.moeking.example", Some(40), Some(2), 210)

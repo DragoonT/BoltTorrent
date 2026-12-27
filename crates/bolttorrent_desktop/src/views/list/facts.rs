@@ -570,6 +570,8 @@ mod tests {
             updating: false,
             warning: None,
             sent_peers: None,
+            min_announce_secs: 0,
+            waits_by_hand: false,
         }];
         // From the first moment, and the same words once it is long silent.
         for running in [10, 4 * 3600] {

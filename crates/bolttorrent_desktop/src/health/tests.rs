@@ -63,6 +63,8 @@ fn dead(t: &mut Torrent, host: &str, error: bool) {
         updating: false,
         warning: None,
         sent_peers: None,
+        min_announce_secs: 0,
+        waits_by_hand: false,
     });
 }
 

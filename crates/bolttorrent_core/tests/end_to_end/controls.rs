@@ -313,6 +313,33 @@ async fn file_priorities_are_kept_and_skip_leaves_a_file_out() {
     engine.shutdown().await;
 }
 
+/// Issue #152: "announce now" to a tracker that does not allow it yet waits, and the row says until
+/// when.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn an_announce_by_hand_that_waits_says_until_when() {
+    init_logs();
+    let tmp = tempfile::tempdir().unwrap();
+    let tracker = FakeTracker::start().await;
+    tracker.interval_secs.store(1800, Ordering::SeqCst);
+    tracker.least_secs.store(600, Ordering::SeqCst);
+    let tor = make_single(tmp.path(), 1, &tracker).await;
+    let engine = start(&test_config(tmp.path())).await;
+    engine.add(&tor.torrent_file, tmp.path()).await.unwrap();
+    let told = || {
+        let row = row(&engine, &tor.hash);
+        let x = row.trackers.first()?;
+        Some((x.next_announce_secs?, x.min_announce_secs, x.waits_by_hand))
+    };
+    wait_until("the tracker answered", 20, || told().is_some()).await;
+    let (next, least, waits) = told().unwrap();
+    assert!((1700..=1800).contains(&next) && (500..=600).contains(&least) && !waits, "{next} {least}");
+    engine.reannounce(&tor.hash).unwrap();
+    wait_until("it waits", 10, || told().is_some_and(|(.., waits)| waits)).await;
+    let (next, least, _) = told().unwrap();
+    assert!((500..=600).contains(&next) && next.abs_diff(u64::from(least)) <= 1, "{next} {least}");
+    assert_eq!(tracker.announces_for(&tor.hash).len(), 1, "nothing was sent");
+}
+
 /// Trackers are listed with keys masked, added and removed live; "announce now" reaches
 /// the trackers before their interval; a private Air torrent keeps its only tracker.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]

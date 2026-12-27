@@ -26,7 +26,7 @@ use crate::{
     address::TrackerUrl,
     announce::{Announced, Event},
     net::{BadAnswer, TrackerNet},
-    schedule::{Ask, Call, End, Ms, News, Schedule, Stop, Told, Turn},
+    schedule::{Ask, Call, End, Held, Ms, News, Schedule, Stop, Told, Turn},
     scrape::Scraped,
     tracker_comms_udp::UdpTrackerClient,
 };
@@ -78,9 +78,15 @@ pub enum TrackerEvent {
         leechers: Option<u32>,
         peers: usize,
         interval: Duration,
+        /// The tracker does not want to be asked sooner than this, even by hand. Zero: it said
+        /// nothing of that.
+        least: Duration,
         /// The tracker's "warning message" (BEP 3): the announce worked, with a remark.
         warning: Option<Arc<str>>,
     },
+    /// BoltTorrent (issue #152): an announce was called for, and the tracker allows it only after
+    /// this long: it is made then. `by_hand`: by "announce now".
+    Held { wait: Duration, by_hand: bool },
     /// The announce failed, or was not made: somebody else's just found nobody at the host.
     Failed(Arc<str>),
     /// BoltTorrent (issue #56): the announce that just worked came without the numbers of seeds
@@ -402,6 +408,13 @@ async fn drive(shared: Weak<Shared>, wake: Arc<Notify>) {
     }
 }
 
+impl Held {
+    fn event(self, now: Ms) -> TrackerEvent {
+        let wait = Duration::from_millis(self.until.saturating_sub(now));
+        TrackerEvent::Held { wait, by_hand: self.by_hand }
+    }
+}
+
 impl Drop for Shared {
     fn drop(&mut self) {
         self.wake.notify_one();
@@ -460,8 +473,12 @@ impl Shared {
         for torrent in called {
             let Some(call) = calls.get(&torrent.info_hash) else { continue };
             let stats = torrent.about.get();
-            let mut schedule = self.schedule.lock();
-            schedule.call(torrent.id, *call, stats.is_downloaded(), stats.wants_peers(), self.now());
+            let now = self.now();
+            let (done, wants_peers) = (stats.is_downloaded(), stats.wants_peers());
+            let held = self.schedule.lock().call(torrent.id, *call, done, wants_peers, now);
+            for (tracker, held) in held {
+                torrent.tell(&tracker, held.event(now));
+            }
         }
     }
 
@@ -501,7 +518,14 @@ impl Shared {
                 let next = torrent.force_interval.unwrap_or(interval);
                 torrent.tell(
                     &url,
-                    TrackerEvent::Announced { seeders, leechers, peers: peers.len(), interval: next, warning },
+                    TrackerEvent::Announced {
+                        seeders,
+                        leechers,
+                        peers: peers.len(),
+                        interval: next,
+                        least: min_interval.min(next),
+                        warning,
+                    },
                 );
                 torrent.give(peers);
                 if seeders.is_none() && leechers.is_none() && !no_scrape {
@@ -525,7 +549,11 @@ impl Shared {
                 }
             }
         };
-        self.schedule.lock().finish(key, end, self.now());
+        let now = self.now();
+        let held = self.schedule.lock().finish(key, end, now);
+        if let Some(held) = held {
+            torrent.tell(&url, held.event(now));
+        }
         self.wake.notify_one();
     }
 

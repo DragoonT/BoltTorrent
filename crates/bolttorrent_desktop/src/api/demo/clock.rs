@@ -204,6 +204,8 @@ impl State {
                 Vec::new()
             };
             for tr in &mut t.t.trackers {
+                tr.min_announce_secs = tr.min_announce_secs.saturating_sub(1);
+                tr.waits_by_hand &= tr.min_announce_secs > 0;
                 if let Some(n) = tr.next_announce_secs {
                     tr.next_announce_secs = Some(if n > 0 { n - 1 } else { 1800 });
                 }

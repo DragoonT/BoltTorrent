@@ -107,6 +107,17 @@ pub struct TrackerRow {
     pub warning: Option<Arc<str>>,
     /// How many addresses of peers its last successful answer held (issue #56).
     pub sent_peers: Option<u32>,
+    /// Seconds until the tracker allows an announce, by hand too (issue #152); 0: now, or not known.
+    pub min_announce_secs: u32,
+    /// "Announce now" was pressed and waits for that: `next_announce_secs` is when it is made.
+    pub waits_by_hand: bool,
+}
+
+impl TrackerRow {
+    /// The tracker allows no announce now: one by hand waits.
+    pub fn holds_back(&self) -> bool {
+        self.min_announce_secs > 0 && self.error.is_none() && !self.updating
+    }
 }
 
 /// One number of a swarm (its seeds or its peers) as a tracker told it (issue #56).

@@ -735,6 +735,8 @@ mod tests {
             host: "a.example".into(),
             seeders: None, leechers: None, last_ok_secs: None, next_announce_secs: None,
             error: None, contacted: false, updating: false, warning: None, sent_peers: None,
+            min_announce_secs: 0,
+            waits_by_hand: false,
         };
         let mut failed = pending.clone();
         failed.contacted = true;

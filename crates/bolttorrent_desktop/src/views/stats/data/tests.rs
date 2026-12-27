@@ -435,6 +435,8 @@ fn torrents_rank_and_group() {
         updating: false,
         warning: None,
         sent_peers: None,
+        min_announce_secs: 0,
+        waits_by_hand: false,
     }];
     a.trackers = tracker.clone();
     let list = [a, b, c];

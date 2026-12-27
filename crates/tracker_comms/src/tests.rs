@@ -221,6 +221,8 @@ struct FakeTorrent {
     told: Arc<Mutex<Vec<(String, String)>>>,
     /// The numbers trackers told when asked for them alone, by host.
     counted: Arc<Mutex<Vec<(String, Scraped)>>>,
+    /// The calls that wait until the tracker allows them: the seconds, and whether by hand.
+    held: Arc<Mutex<Vec<(u64, bool)>>>,
 }
 
 impl FakeTorrent {
@@ -268,6 +270,9 @@ impl TorrentStatsProvider for FakeTorrent {
         let host = tracker.host().to_string();
         let what = match event {
             TrackerEvent::Counted(n) => return self.counted.lock().push((host, n)),
+            TrackerEvent::Held { wait, by_hand } => {
+                return self.held.lock().push((wait.as_secs_f32().round() as u64, by_hand));
+            }
             TrackerEvent::Due => "due".to_owned(),
             TrackerEvent::Asked => "asked".to_owned(),
             TrackerEvent::LetGo => "let go".to_owned(),
@@ -571,6 +576,8 @@ async fn the_min_interval_holds_back_announces_by_hand() {
         t.now.notify_waiters();
         after(100).await;
         assert_eq!(asked(), 1, "sooner than the tracker allows");
+        // Issue #152: and it is told until when it waits.
+        assert_eq!(std::mem::take(&mut *torrent.held.lock()), [(290, true)]);
         after(200).await;
         assert_eq!(asked(), 2, "as soon as it allows");
         after(1700).await;
@@ -584,6 +591,7 @@ async fn the_min_interval_holds_back_announces_by_hand() {
         after(1).await;
         assert_eq!(asked(), 4, "completed");
         assert_eq!(s.net.asked()[3].field("event"), "completed");
+        assert_eq!(*torrent.held.lock(), [(290, true)], "not of the end of the download");
     }
 }
 
@@ -600,13 +608,18 @@ async fn wanting_more_peers_never_asks_sooner_than_the_tracker_allows() {
         let min = Host { min_interval, interval: 1800, ..ANSWERS };
         let options = TrackerOptions { all_in_tier, ..Default::default() };
         let s = Session::new(&[("min", min)], options).await;
-        let t = s.start(&FakeTorrent::default(), &["min"]);
+        let torrent = FakeTorrent::default();
+        let t = s.start(&torrent, &["min"]);
         // They are wanted all the time, about once a minute.
         for _ in 0..61 {
             t.now.more_peers();
             after(60).await;
         }
         assert_eq!(s.net.times("min")[..3], times, "all in a tier: {all_in_tier}");
+        // The next announce is told anew once after each answer, not at every call.
+        let held = torrent.held.lock();
+        assert!(held.len() <= 13 && held.iter().all(|(_, by_hand)| !by_hand), "{held:?}");
+        assert_eq!(held.is_empty(), min_interval.is_none());
     }
 }
 

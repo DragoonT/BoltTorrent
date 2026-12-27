@@ -140,6 +140,9 @@ items into the signed update file. -->
   does: how many peers each torrent took.
 - The name of a peer's client is one line of plain text of up to 64 characters, whatever the peer sends. Line breaks and characters that turn the
   direction of the text used to spoil its row.
+- **Announce now** says so when a tracker allows it only later: its line in the Trackers tab reads **Waits, the tracker allows it in 8 min**, and BoltTorrent
+  asks it then by itself. If all trackers of the torrent hold back, a short message says it right after the press. In the Web API `next_announce` and
+  `min_announce` are the true times now.
 
 ## 2.9.1 — 2026-12-27
 

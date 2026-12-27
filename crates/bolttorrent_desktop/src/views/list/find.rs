@@ -214,6 +214,8 @@ mod tests {
             updating: false,
             warning: warning.map(Into::into),
             sent_peers: None,
+            min_announce_secs: 0,
+            waits_by_hand: false,
         }
     }
 

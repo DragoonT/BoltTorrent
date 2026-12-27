@@ -76,7 +76,8 @@ impl SwarmApi for DemoCalls {
         self.now(|s| {
             let t = s.find(hash)?;
             for tr in &mut t.t.trackers {
-                tr.next_announce_secs = Some(1);
+                tr.waits_by_hand = tr.holds_back();
+                tr.next_announce_secs = Some(u64::from(tr.min_announce_secs).max(1));
             }
             let name = t.t.name.clone();
             s.add_log(

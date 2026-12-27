@@ -43,7 +43,7 @@ mod share;
 mod tracker_table;
 mod trackers;
 mod trackers_picked;
-pub(crate) use trackers::tracker_sub;
+pub(crate) use trackers::{announce_said, held_back, tracker_sub};
 pub(crate) mod ui;
 mod v2;
 mod why_plate;

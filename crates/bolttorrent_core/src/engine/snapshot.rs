@@ -669,6 +669,7 @@ fn row_in_session(
             };
         }
     }
+    let runs = stats.live.is_some();
     row.trackers = handle.read_trackers(|t| TrackerRow {
         host: t.url.host().clone(),
         seeders: t.seeders(),
@@ -683,6 +684,9 @@ fn row_in_session(
         updating: t.is_updating(),
         warning: t.warning().map(sanitize_shared),
         sent_peers: t.sent_peers(),
+        min_announce_secs: (t.min_announce(at.now).filter(|_| runs))
+            .map_or(0, |d| u32::try_from(d.as_secs()).unwrap_or(u32::MAX)),
+        waits_by_hand: runs && t.waits_by_hand(at.now),
     });
     row.seeders = row.trackers.iter().filter_map(|t| t.seeders).max();
     row.leechers = row.trackers.iter().filter_map(|t| t.leechers).max();

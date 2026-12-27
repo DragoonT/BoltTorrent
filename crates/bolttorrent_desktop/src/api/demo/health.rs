@@ -112,6 +112,8 @@ impl State {
             updating: false,
             warning: None,
             sent_peers: None,
+            min_announce_secs: 0,
+            waits_by_hand: false,
         };
         for t in &mut self.torrents {
             let t = &mut t.t;

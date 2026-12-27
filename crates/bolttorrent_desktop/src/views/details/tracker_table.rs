@@ -26,7 +26,7 @@ use crate::{
 use super::{
     DetailsView,
     pane::{edges::Edge, text_scale},
-    trackers::{short_error, sign, status_hint},
+    trackers::{short_error, sign, status_hint, waits_words},
     trackers_picked::{Trackers, lines_of},
     ui,
 };
@@ -107,6 +107,9 @@ fn status_words(x: &Tracker) -> String {
     match x.state() {
         TrackerState::NotWorking => crate::mark::capital(&short_error(x)),
         s => {
+            if let Some(waits) = waits_words(x) {
+                return waits;
+            }
             let word = tracker_state_word(s);
             match x.warning.as_ref().filter(|_| s == TrackerState::Working) {
                 Some(w) => format!("{word} · {w}"),

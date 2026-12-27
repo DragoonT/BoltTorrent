@@ -63,6 +63,8 @@ fn tracker(error: Option<&str>) -> Tracker {
         updating: false,
         warning: None,
         sent_peers: None,
+        min_announce_secs: 0,
+        waits_by_hand: false,
     }
 }
 
