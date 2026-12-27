@@ -482,7 +482,7 @@ impl SearchView {
             .filter(|p| p.error.is_none())
             .collect();
         out.sort_by(|a, b| {
-            crate::alphabet::cmp_names(&a.display_name(), &b.display_name())
+            crate::alphabet::cmp_names(a.display_name(), b.display_name())
                 .then_with(|| a.id.cmp(&b.id))
         });
         out

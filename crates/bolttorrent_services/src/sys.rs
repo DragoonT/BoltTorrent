@@ -186,44 +186,6 @@ mod imp {
         cmd.spawn().map(|_| ())
     }
 
-    /// The choice alone: nothing is opened here.
-    #[cfg(test)]
-    mod show_tests {
-        use super::*;
-
-        fn ways(target: &Path, works: bool) -> Vec<Way> {
-            let mut asked = Vec::new();
-            let done = show_by(target, |way| {
-                asked.push(way);
-                if works { Ok(()) } else { Err(std::io::Error::other("no")) }
-            });
-            assert_eq!(done.is_ok(), works);
-            asked
-        }
-
-        #[test]
-        fn a_folder_goes_to_the_users_file_manager_and_a_file_is_only_selected() {
-            let dir = tempfile::tempdir().unwrap();
-            // A folder may be named like a program, and a program is a file like any other.
-            let folder = dir.path().join("Game.exe");
-            let program = dir.path().join("setup.exe");
-            std::fs::create_dir(&folder).unwrap();
-            std::fs::write(&program, b"MZ").unwrap();
-            assert_eq!(ways(&folder, true), [Way::Folder]);
-            assert_eq!(ways(&program, true), [Way::Select]);
-            assert_eq!(ways(&dir.path().join("gone.exe"), true), [Way::Select]);
-            assert_eq!(ways(&folder, false), [Way::Folder, Way::Explorer]);
-            assert_eq!(ways(&program, false), [Way::Select, Way::Explorer]);
-        }
-
-        #[test]
-        fn a_folder_is_never_taken_for_the_program_beside_it() {
-            let told = |p: &str| String::from_utf16(&as_folder(p.as_ref())).unwrap();
-            assert_eq!(told(r"D:\One"), "D:\\One\\\0");
-            assert_eq!(told(r"D:\"), "D:\\\0");
-        }
-    }
-
     /// Opens the Recycle Bin.
     pub fn open_bin() -> std::io::Result<()> {
         Command::new("explorer.exe").arg("shell:RecycleBinFolder").spawn().map(|_| ())
@@ -326,6 +288,44 @@ mod imp {
             Ok(f) => Ok(Some(f)),
             Err(e) if e.raw_os_error() == Some(ERROR_SHARING_VIOLATION as i32) => Ok(None),
             Err(e) => Err(e),
+        }
+    }
+
+    /// The choice alone: nothing is opened here.
+    #[cfg(test)]
+    mod show_tests {
+        use super::*;
+
+        fn ways(target: &Path, works: bool) -> Vec<Way> {
+            let mut asked = Vec::new();
+            let done = show_by(target, |way| {
+                asked.push(way);
+                if works { Ok(()) } else { Err(std::io::Error::other("no")) }
+            });
+            assert_eq!(done.is_ok(), works);
+            asked
+        }
+
+        #[test]
+        fn a_folder_goes_to_the_users_file_manager_and_a_file_is_only_selected() {
+            let dir = tempfile::tempdir().unwrap();
+            // A folder may be named like a program, and a program is a file like any other.
+            let folder = dir.path().join("Game.exe");
+            let program = dir.path().join("setup.exe");
+            std::fs::create_dir(&folder).unwrap();
+            std::fs::write(&program, b"MZ").unwrap();
+            assert_eq!(ways(&folder, true), [Way::Folder]);
+            assert_eq!(ways(&program, true), [Way::Select]);
+            assert_eq!(ways(&dir.path().join("gone.exe"), true), [Way::Select]);
+            assert_eq!(ways(&folder, false), [Way::Folder, Way::Explorer]);
+            assert_eq!(ways(&program, false), [Way::Select, Way::Explorer]);
+        }
+
+        #[test]
+        fn a_folder_is_never_taken_for_the_program_beside_it() {
+            let told = |p: &str| String::from_utf16(&as_folder(p.as_ref())).unwrap();
+            assert_eq!(told(r"D:\One"), "D:\\One\\\0");
+            assert_eq!(told(r"D:\"), "D:\\\0");
         }
     }
 }
