@@ -483,6 +483,15 @@ impl ChunkTracker {
             .unwrap_or(true)
     }
 
+    /// BoltTorrent (issue #100): no piece of the file is known to be missing or damaged: each is here, or
+    /// waits for its check.
+    pub(crate) fn may_be_whole(&self, file_info: &FileInfo) -> bool {
+        let have = self.have.as_slice();
+        file_info.piece_range_usize().all(|p| {
+            have.get(p).is_some_and(|b| *b) || self.unread.as_ref().is_some_and(|u| u.has(p))
+        })
+    }
+
     pub(crate) fn is_finished(&self) -> bool {
         self.get_hns().finished()
     }

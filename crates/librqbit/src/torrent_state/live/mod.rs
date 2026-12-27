@@ -1216,18 +1216,27 @@ impl TorrentStateLive {
         Err(res)
     }
 
+    /// By file: `ChunkTracker::may_be_whole`.
+    fn files_maybe_whole(&self) -> anyhow::Result<Vec<bool>> {
+        let g = self.lock_read("files_maybe_whole");
+        let chunks = g.get_chunks()?;
+        Ok(self.metadata.file_infos.iter().map(|f| chunks.may_be_whole(f)).collect())
+    }
+
     pub(crate) fn update_only_files(
         &self,
         only_files: &HashSet<usize>,
         added: &[usize],
     ) -> anyhow::Result<()> {
         // Before their pieces are asked for.
+        let whole = self.files_maybe_whole()?;
         size_chosen_files(
             &self.shared,
             &self.metadata,
             &*self.files,
             added.iter().copied(),
             None,
+            |i| whole[i],
         );
         let hns = self
             .lock_write("update_only_files")

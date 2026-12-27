@@ -941,18 +941,18 @@ impl TorrentStateInitializing {
         };
 
         // Ensure file lengths are correct. While pieces wait for their check only the files with
-        // bytes known to be missing get their length: the others stay as they are until then.
+        // something known to be missing get their length: the others stay as they are until then.
         // Those of one that was complete and lacks something may not be its own (`stop_if_incomplete`).
         let may_size = !self.shared.options.stop_if_incomplete || hns.progress() >= hns.total();
-        let short: Vec<usize> = on_disk::short_files(&self.metadata.file_infos, &on_disk).collect();
         self.shared
             .spawner
             .block_in_place_with_semaphore(|| {
+                let whole = |i: usize| chunk_tracker.may_be_whole(&self.metadata.file_infos[i]);
                 let chosen = (0..self.metadata.file_infos.len())
                     .filter(|_| may_size)
                     .filter(|idx| only_files.as_ref().is_none_or(|v| v.contains(idx)))
-                    .filter(|idx| !waits || short.contains(idx));
-                size_chosen_files(&self.shared, &self.metadata, &*self.files, chosen, Some(&on_disk));
+                    .filter(|idx| !waits || !whole(*idx));
+                size_chosen_files(&self.shared, &self.metadata, &*self.files, chosen, Some(&on_disk), whole);
             })
             .await;
         if save_hashed {

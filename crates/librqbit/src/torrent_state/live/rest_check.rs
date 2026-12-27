@@ -190,6 +190,9 @@ impl TorrentStateLive {
                 .spawner
                 .block_in_place_with_semaphore(|| self.read_unread(piece))
                 .await?;
+            if !there {
+                self.size_files_of(piece, chosen().as_deref()).await;
+            }
             self.settle_unread(&[piece], there)?;
             self.rest
                 .progress
@@ -383,6 +386,21 @@ impl TorrentStateLive {
         Ok(())
     }
 
+    /// The chosen files the piece lies in are written to from now on, and get their length before anybody is
+    /// asked for it: afterwards a file longer than it should be may pass for a whole one (issue #100).
+    async fn size_files_of(&self, piece: ValidPieceIndex, chosen: Option<&[usize]>) {
+        let files = self.metadata.file_infos.iter().enumerate();
+        let files = files
+            .filter(|(i, f)| f.piece_range.contains(&piece.get()) && chosen.is_none_or(|c| c.contains(i)))
+            .map(|(i, _)| i);
+        self.shared
+            .spawner
+            .block_in_place_with_semaphore(|| {
+                size_chosen_files(&self.shared, &self.metadata, &*self.files, files, None, |_| false);
+            })
+            .await;
+    }
+
     /// Every piece is known now: here, or to be downloaded.
     async fn rest_is_read(&self, chosen: Option<Vec<usize>>) -> anyhow::Result<()> {
         {
@@ -400,12 +418,13 @@ impl TorrentStateLive {
             );
         }
         // The files left as they were at the start, as after any check.
+        let whole = self.files_maybe_whole()?;
         self.shared
             .spawner
             .block_in_place_with_semaphore(|| {
                 let chosen = (0..self.metadata.file_infos.len())
                     .filter(|idx| chosen.as_ref().is_none_or(|c| c.contains(idx)));
-                size_chosen_files(&self.shared, &self.metadata, &*self.files, chosen, None);
+                size_chosen_files(&self.shared, &self.metadata, &*self.files, chosen, None, |i| whole[i]);
             })
             .await;
         if self.is_finished() {

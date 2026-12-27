@@ -21,19 +21,32 @@ pub struct TorrentStatePaused {
 
 /// Gives the chosen files their length on disk. One that cannot get it is only logged: the
 /// first piece written to it fails with the reason. `on_disk`: the lengths they have, when they were
-/// looked at a moment ago.
+/// looked at a moment ago. `may_be_whole`: a file nothing is missing of as far as is known
+/// (`ChunkTracker::may_be_whole`). What such a one has after its end is the user's, and stays (issue #100).
 pub(crate) fn size_chosen_files(
     shared: &ManagedTorrentShared,
     metadata: &TorrentMetadata,
     files: &dyn TorrentStorage,
     chosen: impl Iterator<Item = usize>,
     on_disk: Option<&[Option<u64>]>,
+    may_be_whole: impl Fn(usize) -> bool,
 ) {
     for idx in chosen {
         let Some(fi) = metadata.file_infos.get(idx) else {
             continue;
         };
         if fi.attrs.padding {
+            continue;
+        }
+        let is_longer = || {
+            // Of a file with no bytes of its own `on_disk` has not asked.
+            let there = match on_disk.filter(|_| fi.len > 0) {
+                Some(lengths) => lengths.get(idx).copied().flatten(),
+                None => files.length_on_disk(idx).ok().flatten(),
+            };
+            there.is_some_and(|there| there > fi.len)
+        };
+        if may_be_whole(idx) && is_longer() {
             continue;
         }
         // Issue #72: the pieces that were hashed are still here after it.
@@ -77,9 +90,13 @@ impl TorrentStatePaused {
             return;
         }
         let files = (0..self.metadata.file_infos.len()).filter(|i| chosen.is_none_or(|c| c.contains(i)));
-        self.shared
-            .spawner
-            .block_in_place(|| size_chosen_files(&self.shared, &self.metadata, &*self.files, files, None));
+        self.shared.spawner.block_in_place(|| self.give_length(files));
+    }
+
+    fn give_length(&self, files: impl Iterator<Item = usize>) {
+        let infos = &self.metadata.file_infos;
+        let whole = |i: usize| self.chunk_tracker.may_be_whole(&infos[i]);
+        size_chosen_files(&self.shared, &self.metadata, &*self.files, files, None, whole);
     }
 
     /// `added` are the files that were not chosen before: they get their length now, as the
@@ -92,7 +109,7 @@ impl TorrentStatePaused {
         self.chunk_tracker
             .update_only_files(&self.metadata.file_infos, only_files)?;
         if !added.is_empty() {
-            size_chosen_files(&self.shared, &self.metadata, &*self.files, added.iter().copied(), None);
+            self.give_length(added.iter().copied());
             // Closes what that opened: nothing is written while the torrent is paused.
             self.files = self.files.take()?;
         }
