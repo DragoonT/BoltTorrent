@@ -11,6 +11,22 @@ items into the signed update file. -->
 
 ## Next
 
+![BoltTorrent 2.9.1: out of your way](docs/media/releases/2.9.1/cover.png)
+
+**Out of your way.** [What is new, in films](docs/releases/2.9.1.md)
+
+### Links and adding
+
+- On Windows and Linux, a magnet link or a .torrent opened from the browser no longer brings the main window over it. The add dialog comes alone, in a
+  small window on the screen with the pointer, also when BoltTorrent is minimized, behind the browser or on another monitor. If you switched the
+  dialog off, no window comes up at all: a notification says at once that the files of the link are looked for, and another what was added. On
+  Windows, closing the small window takes you back to the browser. On a Mac the system itself may still bring BoltTorrent to the front.
+- With **Show notifications** off, BoltTorrent is silent about links opened from outside and about a failed "Pause all" from the tray, too.
+- A torrent can be added with no file ticked, to choose the files later: untick **Start now** under the options of the add dialog. It stands in
+  the list as "No files chosen", takes no room on the disk, and waits until you tick something on its **Files** tab and resume it.
+
+### The window
+
 - One press on **Update** in the title bar puts the new version in. Light gathers in the button while the files change, then bursts out of it
   through the whole window, and behind it is the new version. To see first what is new, right-click the button. Afterwards **What's new in …**
   stands in its place until you have looked. The gathering light is drawn by the version you update from, so you will see all of it from the
@@ -19,40 +35,45 @@ items into the signed update file. -->
   Windows. You will see it from the update after this one on, because the version you update from has to know how.
 - The same on Linux, for the AppImage: the new version opens right over the old window, on GNOME, KDE and X11 in the very same place. Where the
   desktop tiles its windows, one takes the other's place within a frame or two. This too begins with the update after this one.
-- **Ctrl+,** opens Settings in a Russian keyboard layout too, and in any other that has a letter on the comma's key. On Windows nothing
-  happened there until now.
-- On Linux two copies of BoltTorrent may have data folders whose names differ in capital letters alone, such as `Data` and `data`. The second one
-  took them for one folder: it did not open, and what you opened it with went to the first.
-- BoltTorrent speaks French: the window, the notifications, the Web UI and the installer. If a phrase sounds wrong to you, tell us in an
-  [issue](https://github.com/Piwqust/BoltTorrent/issues/new?template=translation.yml).
-- On Windows and Linux, a magnet link or a .torrent opened from the browser no longer brings the main window over it. The add dialog comes alone, in a
-  small window on the screen with the pointer, also when BoltTorrent is minimized, behind the browser or on another monitor. If you switched the
-  dialog off, no window comes up at all: a notification says at once that the files of the link are looked for, and another what was added. On
-  Windows, closing the small window takes you back to the browser. On a Mac the system itself may still bring BoltTorrent to the front.
-- With **Show notifications** off, BoltTorrent is silent about links opened from outside and about a failed "Pause all" from the tray, too.
-- Speeds hold steady. Each is the average of the last five seconds, where it used to be of less than half a second and jumped with every piece. The
+- Speeds hold steady. Each is the average of the last five seconds, where it used to be of half a second and jumped with every piece. The
   peak beside the speed graph is never lower than the speed itself, and a steady transfer no longer has drops to zero in the graph.
 - **Trackers** in the details can be selected as the peers can: click one, hold Ctrl or Shift for several, press Ctrl+A for all. Ctrl+C or the
   menu copies their addresses. The personal key in the address of a private tracker is not copied, and BoltTorrent says so.
 - The peers you banned stand in the order of their addresses in Settings → Privacy, so you see which ranges they come from. **Copy all** takes the
   whole list, and **Save to a file…** writes an `ipfilter.dat` for BoltTorrent or another program. A long list is folded, and the box for a new
   ban takes several addresses at once, or the lines of such a file.
+- **Ctrl+,** opens Settings in a Russian keyboard layout too, and in any other that has a letter on the comma's key. On Windows nothing
+  happened there until now.
+- BoltTorrent speaks French: the window, the notifications, the Web UI and the installer. If a phrase sounds wrong to you, tell us in an
+  [issue](https://github.com/Piwqust/BoltTorrent/issues/new?template=translation.yml).
+
+### Speed and disks
+
+- A download to a hard disk stands still much less. Now and then BoltTorrent has the disk write everything out, so that a power cut costs little,
+  and Windows lets nobody write to the file meanwhile. On a hard disk that happens more seldom now. In our test, with 50 MB coming in every
+  second, the download stood still for 5 seconds of a minute, not 17. After a power cut up to half a minute of it is downloaded again.
+- Fast transfers take less of the processor: about half as much as before in our test, where one copy downloaded from another on the same
+  computer.
 - When a hard disk has to wake up before a file on it can be opened, the numbers in the window no longer stand still until it is awake.
+
+### Portable, and the data folder
+
 - The portable zip for Windows is portable: the list, the settings and everything else of BoltTorrent's own are in the folder `bolttorrent-data`
   next to `bolttorrent.exe`. If you have used the zip until now, nothing changes by itself: BoltTorrent goes on with your list in
   `%APPDATA%\bolttorrent`, and Settings, General, says how to move it. Only if BoltTorrent is installed on the computer as well, the portable one
   begins with a list of its own.
-- Fast transfers take less of the processor: about half as much as before in our test, where one copy downloaded from another on the same
-  computer.
-- A torrent can be added with no file ticked, to choose the files later: untick **Start now** under the options of the add dialog. It stands in
-  the list as "No files chosen", takes no room on the disk, and starts only after you have ticked something on its **Files** tab.
-- When the check of a finished download finds other files under its names, nothing is done to them before you decide. In the second before the
-  download stopped, such a file could be renamed, cut to another length or written over.
 - BoltTorrent's data folder can be moved, to another folder, drive or computer: the torrents in the list are found there. Until now each of them
   said "File not found", because the list remembered where the folder had been. If you moved it earlier, your torrents come back with this version.
+- On Linux two copies of BoltTorrent may have data folders whose names differ in capital letters alone, such as `Data` and `data`. The second one
+  took them for one folder: it did not open, and what you opened it with went to the first.
+
+### Your files
+
 - A file that is whole and has something more after its end keeps it. A start of BoltTorrent, a check or an add used to cut those bytes off without
   a word. Now they go when you choose **Cut off the extra** on the **Files** tab. BoltTorrent itself still gives the right length to a file that
   its check finds unfinished or damaged, and to a longer one you had left out and tick later: it takes that for another file and downloads it.
+- When the check of a finished download finds other files under its names, nothing is done to them before you decide. In the second before the
+  download stopped, such a file could be renamed, cut to another length or written over.
 
 ## 2.9.0 — 2026-12-26
 
