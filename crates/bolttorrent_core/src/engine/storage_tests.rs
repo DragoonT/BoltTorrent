@@ -1523,6 +1523,10 @@ async fn a_check_on_completion_waits_for_a_move() {
     sh.moving.lock().remove(&hash);
     assert!(sh.run_placing().await, "checked once the move is over");
     assert!(sh.placing.rechecks.lock().is_empty());
+    // It could not begin, for want of a session: still due, and not tried again with every tick.
+    assert!(sh.seed(&hash).unwrap().check_due);
+    sh.check_completed(&hash);
+    assert!(sh.placing.rechecks.lock().is_empty());
 }
 
 /// Review of #2: the choice of new files is taken back after the session made one of them in

@@ -19,6 +19,8 @@ use crate::adding::{self, AddingSettings, ContentLayout, Filed, RemoveMode, Stop
 pub(super) struct Pending {
     /// Downloads to check again ("Recheck torrents on completion").
     pub(super) rechecks: Mutex<Vec<String>>,
+    /// Those whose check could not begin (their drive is away), and when it is tried again.
+    recheck_after: Mutex<HashMap<String, Instant>>,
     /// The torrent's own name and its saved .torrent file, to copy to `copy_finished_to`.
     copies: Mutex<Vec<(String, PathBuf)>>,
     /// Finished files of downloads still downloading, moved to their folder one by one.
@@ -500,6 +502,13 @@ impl Shared {
 
     /// Queues the check on completion for the end of this tick (`run_placing`).
     pub(super) fn check_completed(&self, hash: &str) {
+        {
+            let mut after = self.placing.recheck_after.lock();
+            after.retain(|_, at| *at > Instant::now());
+            if after.contains_key(hash) {
+                return;
+            }
+        }
         let mut rechecks = self.placing.rechecks.lock();
         if !rechecks.iter().any(|h| h == hash) {
             rechecks.push(hash.to_owned());
@@ -549,6 +558,7 @@ impl Shared {
             checked = true;
             if let Err(e) = self.recheck_locked(&hash).await {
                 tracing::warn!("Could not check the completed download again: {e:#}");
+                self.placing.recheck_after.lock().insert(hash, Instant::now() + Duration::from_secs(60));
             } else {
                 tracing::info!("Checking the completed download {hash} again");
             }
