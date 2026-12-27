@@ -25,7 +25,7 @@ fn copy_all(from: &Path, to: &Path) {
 }
 
 /// One torrent of Air and one of Intake, whose files lie in the data folder, as a server without a "Downloads" keeps
-/// them. `old_stays`: the folder is copied, and what is left of the old one is damaged.
+/// them. `old_stays`: the folder is copied, its old .torrent files are damaged, and it goes after the copy's first start.
 async fn moves(old_stays: bool) {
     init_logs();
     let tmp = tempfile::tempdir().unwrap();
@@ -59,7 +59,6 @@ async fn moves(old_stays: bool) {
     let new = tmp.path().join("another place");
     if old_stays {
         copy_all(&old, &new);
-        std::fs::remove_dir_all(old.join("downloads")).unwrap();
         for file in std::fs::read_dir(old.join("torrents")).unwrap().flatten() {
             std::fs::write(file.path(), "stale").unwrap();
         }
@@ -77,10 +76,13 @@ async fn moves(old_stays: bool) {
         }
         assert_eq!(row(&engine, &tor.hash).folder, new.join("downloads"));
         engine.shutdown().await;
+        if old.exists() {
+            std::fs::remove_dir_all(&old).unwrap();
+        }
     }
     let text = std::fs::read_to_string(new.join("seeds.json")).unwrap();
     assert!(!text.contains(whole.trim_matches('"')), "nothing leads to the old place any more");
-    assert_eq!(old.exists(), old_stays, "and it is not made again");
+    assert!(!old.exists(), "and it is not made again");
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]

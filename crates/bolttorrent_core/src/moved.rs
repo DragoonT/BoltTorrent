@@ -53,12 +53,17 @@ impl Moved {
         (!from.is_empty()).then(|| Self { from, to: to.to_owned() })
     }
 
-    /// The new place of what lay in the data folder and came along with it. None: it was never in there, it is still
-    /// where it was, or it is not here either.
+    fn here(&self, path: &Path) -> Option<PathBuf> {
+        self.from.iter().find_map(|root| behind(path, root)).map(|rest| self.to.join(rest))
+    }
+
+    /// The new place of what lay in the data folder and came along with it, also where the old one is still there: that
+    /// is the original's, and may be gone tomorrow. None: it was never in there, or it did not come along.
     pub fn path(&self, path: &Path) -> Option<PathBuf> {
-        let rest = self.from.iter().find_map(|root| behind(path, root))?;
-        let here = self.to.join(rest);
-        (!path.exists() && here.exists()).then_some(here)
+        let here = self.here(path)?;
+        // An empty folder may have been made here: it takes the place only of one that is gone.
+        let is_full = here.is_file() || std::fs::read_dir(&here).is_ok_and(|mut all| all.next().is_some());
+        (is_full || here.exists() && !path.exists()).then_some(here)
     }
 
     pub(crate) fn mend(&self, path: &mut PathBuf) {
@@ -113,6 +118,8 @@ mod tests {
         assert_eq!(json["dirs"][1], "D:\\Films");
         assert!(!moved.mend_json(&mut json));
         std::fs::create_dir_all(&show).unwrap();
-        assert_eq!(moved.path(&show), None, "still where it was");
+        assert_eq!(moved.path(&show), None, "it is still there, and here is only an empty folder");
+        std::fs::write(new.join("downloads").join("Show").join("1.mkv"), "x").unwrap();
+        assert_eq!(moved.path(&show), Some(new.join("downloads").join("Show")), "a copy has its own");
     }
 }
