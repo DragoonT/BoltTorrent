@@ -7,12 +7,13 @@ use std::{
     collections::{BTreeSet, HashSet},
     path::{Path, PathBuf},
     sync::Arc,
+    time::Duration,
 };
 
 use anyhow::{Context, ensure};
 use librqbit::{Session, TorrentStatsState, file_info::PieceOrder};
 
-use super::{Answer, Engine, Shared, endings, path_key, paths, read_seed_metainfo, torrent_handle};
+use super::{Answer, Engine, Shared, endings, off_workers, path_key, paths, read_seed_metainfo, torrent_handle};
 use crate::{
     disk::{self, DiskLayout},
     file_found::FilesCheckEnd,
@@ -295,13 +296,21 @@ impl Shared {
             .filter(|(h, _)| !waiting.contains(*h))
             .map(|(h, l)| (h.clone(), l.clone()))
             .collect();
+        let mut patience = Duration::from_millis(50);
         for (hash, layout) in layouts {
             let Some(handle) = torrent_handle(Some(session), &hash) else {
                 continue;
             };
             // Complete ones, most of a long list, are done here: nothing of them has changed.
             let wants_ending = layout.wants_ending(&chosen);
-            if !wants_ending && handle.bytes_in_files().is_some_and(|have| layout.in_order(have)) {
+            let have = handle.bytes_in_files();
+            // `op_lock` is held here, and the window's numbers wait for it: in a second, then (issue #100).
+            // Not asked of one still being checked: the wait would let its check end behind `waiting`.
+            if have.is_some() && layout.is_busy(patience) {
+                patience = Duration::ZERO;
+                continue;
+            }
+            if !wants_ending && have.is_some_and(|have| layout.in_order(have)) {
                 continue;
             }
             // Before the progress: a file with a piece not read yet may be whole, and keeps the
@@ -320,7 +329,7 @@ impl Shared {
                 others.push((hash, layout, stats.file_progress, unread));
                 continue;
             }
-            for problem in layout.sync_names_but(&stats.file_progress, not_read(&unread)) {
+            for problem in off_workers(|| layout.sync_names_but(&stats.file_progress, not_read(&unread))) {
                 tracing::debug!("{problem}");
             }
             changed |= self.forget_past_endings(&hash, &layout);
@@ -333,7 +342,7 @@ impl Shared {
         if !others.is_empty() {
             changed |= self.take_ending(&chosen, &others).await;
             for (hash, layout, progress, unread) in others {
-                for problem in layout.sync_names_but(&progress, not_read(&unread)) {
+                for problem in off_workers(|| layout.sync_names_but(&progress, not_read(&unread))) {
                     tracing::debug!("{problem}");
                 }
                 changed |= self.forget_past_endings(&hash, &layout);

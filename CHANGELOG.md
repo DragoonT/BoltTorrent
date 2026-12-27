@@ -36,6 +36,7 @@ items into the signed update file. -->
 - The peers you banned stand in the order of their addresses in Settings → Privacy, so you see which ranges they come from. **Copy all** takes the
   whole list, and **Save to a file…** writes an `ipfilter.dat` for BoltTorrent or another program. A long list is folded, and the box for a new
   ban takes several addresses at once.
+- When a hard disk has to wake up before a file on it can be opened, the numbers in the window no longer stand still until it is awake.
 
 ## 2.9.0 — 2026-12-26
 

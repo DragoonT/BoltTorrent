@@ -40,6 +40,44 @@ async fn longest_stop<T>(folder: &Path, command: impl Future<Output = T>) -> (Du
     (Duration::from_millis(longest.load(Ordering::SeqCst)), done)
 }
 
+/// Issue #100: while a file is being opened on a drive that wakes up, the look of every second goes past
+/// its download, so the numbers in the window go on.
+#[tokio::test]
+async fn a_file_that_opens_slowly_does_not_hold_the_look_of_every_second() {
+    let dir = tempfile::tempdir().unwrap();
+    let engine = offline(dir.path());
+    let hash = listed(&engine, dir.path()).await;
+    let session = crate::engine::trust::tests::session(&engine, dir.path()).await;
+    let sh = engine.shared.clone();
+    let seed = sh.seed(&hash).unwrap();
+    sh.attach(&session, &seed, Vec::new(), false).await;
+    let is_live = || {
+        let handle = torrent_handle(Some(&session), &hash);
+        handle.is_some_and(|h| matches!(h.stats().state, TorrentStatsState::Live))
+    };
+    for _ in 0..500 {
+        sh.tick().await;
+        if is_live() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    assert!(is_live());
+    let layout = sh.layouts.lock().get(&hash).cloned().unwrap();
+    let (held, is_held) = std::sync::mpsc::channel();
+    let opens = std::thread::spawn(move || {
+        layout.while_busy(|| {
+            held.send(()).unwrap();
+            std::thread::sleep(WAKES_IN);
+        });
+    });
+    is_held.recv().unwrap();
+    let began = Instant::now();
+    sh.sync_disk_names(Some(&session)).await;
+    assert!(began.elapsed() < WAKES_IN / 2, "it waited for {:?}", began.elapsed());
+    opens.join().unwrap();
+}
+
 /// One thread for all tasks: whatever waits on it stops the rest.
 #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn a_sleeping_drive_stops_only_the_command_that_asks_it() {

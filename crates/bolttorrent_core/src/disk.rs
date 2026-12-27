@@ -29,6 +29,7 @@ use std::{
         Arc, Weak,
         atomic::{AtomicBool, AtomicU64, Ordering},
     },
+    time::Duration,
 };
 
 use anyhow::{Context, bail, ensure};
@@ -238,6 +239,18 @@ impl DiskLayout {
     /// been opened, moved or named since (issue #63: with thousands of torrents nearly all are complete).
     pub(crate) fn in_order(&self, have: u64) -> bool {
         self.places.lock().in_order == Some(have)
+    }
+
+    /// Somebody looks for a file of it or opens one, and is not done after `wait`: a drive that sleeps
+    /// takes seconds for that.
+    pub(crate) fn is_busy(&self, wait: Duration) -> bool {
+        self.places.try_lock_for(wait).is_none()
+    }
+
+    #[cfg(test)]
+    pub(crate) fn while_busy(&self, work: impl FnOnce()) {
+        let _places = self.places.lock();
+        work();
     }
 
     /// The next second looks at the files again, whatever this one found.
