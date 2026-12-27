@@ -132,8 +132,8 @@ fn follow_the_program(state: &Arc<AppState>) {
     }
     let st = state.clone();
     state.tasks.spawn(async move {
-        let gone = |named: &std::path::Path| matches!(named.try_exists(), Ok(false));
-        let follow = move || winint::follow_autostart(&Root::user(), &exe, gone);
+        let portable = crate::portable::home().is_some();
+        let follow = move || winint::follow_autostart(&Root::user(), &exe, |named| is_gone(named, portable));
         match tokio::task::spawn_blocking(follow).await {
             Ok(Ok(true)) => {
                 tracing::info!("BoltTorrent was moved: Windows starts it from its new place from now on");
@@ -144,6 +144,14 @@ fn follow_the_program(state: &Arc<AppState>) {
             Ok(Err(e)) => tracing::warn!("Windows still starts BoltTorrent from where it was before: {e}"),
         }
     });
+}
+
+/// Whether the BoltTorrent at `named` is there no more. While only its drive is away it may come back, and an installed
+/// copy leaves the start to it. A portable one does not: the stick it is on has another letter today.
+#[cfg(windows)]
+fn is_gone(named: &std::path::Path, portable: bool) -> bool {
+    use bolttorrent_core::disk::{volume_is_there, volume_root};
+    matches!(named.try_exists(), Ok(false)) && (portable || volume_is_there(&volume_root(named)))
 }
 
 /// Not a copy with settings of its own (`--config`), and not one that lies where cargo built it.
@@ -240,6 +248,20 @@ fn exe() -> anyhow::Result<std::path::PathBuf> {
 #[cfg(all(test, windows))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_copy_on_a_drive_that_is_away_is_gone_only_for_a_portable_one() {
+        let dir = tempfile::tempdir().unwrap();
+        let exe = dir.path().join("bolttorrent.exe");
+        assert!(is_gone(&exe, false) && is_gone(&exe, true));
+        std::fs::write(&exe, "").unwrap();
+        assert!(!is_gone(&exe, false) && !is_gone(&exe, true));
+        let free = ('D'..='Z').rev().map(|c| format!("{c}:\\")).find(|root| !std::path::Path::new(root).exists());
+        if let Some(root) = free {
+            let away = std::path::Path::new(&root).join("BoltTorrent").join("bolttorrent.exe");
+            assert!(!is_gone(&away, false) && is_gone(&away, true));
+        }
+    }
 
     #[test]
     fn only_the_usual_copy_follows_the_start_with_windows() {
