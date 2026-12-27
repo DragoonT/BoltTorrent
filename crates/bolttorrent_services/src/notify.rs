@@ -550,6 +550,14 @@ fn after_done_text(action: AfterDone, l: Translate) -> Option<&'static str> {
     })
 }
 
+/// A link taken over the Web API that could not be added: whoever sent it has had "accepted"
+/// for an answer long ago (#153).
+pub fn on_not_added(state: &AppState, name: &str, why: &str) {
+    if state.alerts.get().show {
+        show(state, localize("Link not added", "Ссылка не добавлена"), format!("{name}: {why}"));
+    }
+}
+
 /// .torrent files of a watch folder that could not be added, said once for a round.
 pub fn on_watch_failed(state: &AppState, names: &[String]) {
     if names.is_empty() || !state.alerts.get().show {

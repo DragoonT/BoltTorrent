@@ -269,11 +269,8 @@ pub(super) async fn add(ctx: &mut Ctx<'_>) -> ApiResult {
         pending += 1;
         let (state, params) = (ctx.state.clone(), params.clone());
         ctx.state.rt.spawn(async move {
-            if let Err(e) = add_one(state, source, params).await {
-                tracing::warn!(
-                    "Web UI: could not add {}: {e:#}",
-                    bolttorrent_core::status::sanitize(&url)
-                );
+            if let Err(e) = add_one(state.clone(), source, params).await {
+                crate::webui::failed::tell(&state, &url, &e);
             }
         });
     }

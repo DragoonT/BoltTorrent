@@ -494,6 +494,31 @@ const checks = {
     }
   },
 
+  // #153: a link that was taken and could not be added after all, told once.
+  async "a link that was not added is told of once"() {
+    const failed = (...ids) => ids.map((id) => ({ id, time: 1, name: `Link ${id}`, hash: null, reason: "No metadata" }));
+    const said = (p) => p.body.querySelectorAll(".toast").map((x) => x.textContent);
+    let p = page(three());
+    await p.settle();
+    p.server.state = { bolt_failed_links: failed(7) };
+    await p.tick();
+    assert.deepEqual(said(p), ["Not added: Link 7. No metadata"]);
+    p.js("toast('something else')");
+    await p.tick();
+    assert.deepEqual(said(p), ["something else"], "not again");
+    p.server.state = { bolt_failed_links: failed(9, 8, 7) };
+    await p.tick();
+    assert.deepEqual(said(p), ["Links not added: Link 9, Link 8"]);
+    // The page was closed meanwhile; and a device that opens it for the first time.
+    for (const [stored, words] of [[{ "bt-failedLink": "8" }, ["Not added: Link 9. No metadata"]], [{}, []]]) {
+      const server = failed(9, 8);
+      p = page(three(), { stored });
+      p.server.state = { bolt_failed_links: server };
+      await p.settle(); await p.tick();
+      assert.deepEqual(said(p), words);
+    }
+  },
+
   // The pane is made anew only when it says something else, and the keyboard stays on the button it was on.
   async "a button of a tracker keeps the focus while the list is asked for again"() {
     const p = page({ h1: torrent("One", { hash: "h1" }) }), rows = (next, seeds) => [{ url: "udp://a.example:1/a", tier: 0, status: 2, num_seeds: seeds, num_leeches: 1, msg: "", next_announce: next }];

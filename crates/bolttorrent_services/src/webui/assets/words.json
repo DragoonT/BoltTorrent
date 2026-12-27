@@ -181,6 +181,8 @@
     "download": ["Download", "Скачать"],
     "downloadMany": ["Download {torrents}", "Скачать {torrents}"],
     "nAdded": ["Added: {torrents}", "Добавлено: {torrents}"],
+    "linkNotAdded": ["Not added: {name}. {why}", "Не добавлено: {name}. {why}"],
+    "linksNotAdded": ["Links not added: {names}", "Ссылки не добавлены: {names}"],
     "letGo": ["Let go to add", "Отпустите, чтобы добавить"],
     "needTorrent": ["A .torrent file is needed", "Нужен файл .torrent"],
     "newCategoryDots": ["New category…", "Новая категория…"],

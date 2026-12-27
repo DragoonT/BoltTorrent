@@ -312,6 +312,8 @@ pub fn on_event(state: &Arc<AppState>, e: &Event) {
                 }
             }
         }
+        // A link that was not added: `notify::on_not_added` told of it.
+        EventKind::TorrentError if e.info_hash.is_none() && e.name.is_some() => {}
         EventKind::TorrentError => {
             if a.show && a.io_errors && state.alerts.may_tell(&hash, 2, 600, now_unix()) {
                 crate::notify::show(

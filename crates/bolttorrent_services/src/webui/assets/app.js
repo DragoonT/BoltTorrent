@@ -1134,6 +1134,7 @@ async function tick() {
     S.trouble = "";
     merge(d);
     render();
+    tellFailed();
     if (back) loadDetails();
     if (V.shell && S.look === "tablo" && Date.now() - S.pastAt > 15000) { S.pastAt = Date.now(); get("transfer/speedHistory").then((h) => { if (h && h.down) { S.past = h; if (V.shell) again(live.hero); } }, () => {}); }
   } catch (e) {
@@ -1149,6 +1150,16 @@ async function tick() {
 }
 // What was just asked for shows at once, not with the next round.
 const refresh = () => { tick(); };
+// Links the server took and could not add after all. The last one told is kept on this device: one that failed while the
+// page was closed is told when it opens, and on a new device the old ones are not.
+function tellFailed() {
+  const l = S.server.bolt_failed_links || [], seen = kept("failedLink");
+  if (!l.length) { if (!seen) kept("failedLink", "0"); return; }
+  if (seen && l[0].id <= +seen) return;
+  kept("failedLink", String(l[0].id));
+  const fresh = l.filter((f) => seen && f.id > +seen);
+  if (fresh.length) toast(fresh.length > 1 ? t("linksNotAdded", { names: fresh.map((f) => f.name).join(", ") }) : t("linkNotAdded", { name: fresh[0].name, why: fresh[0].reason }));
+}
 
 async function start() {
   try {

@@ -266,21 +266,28 @@ impl Telemetry {
         self.push_event(
             kind,
             seed.map(|s| s.kind),
-            seed.map(|s| (s.info_hash.as_str(), s.shown_name())),
+            seed.map(|s| s.info_hash.as_str()),
+            seed.map(|s| s.shown_name()),
             text,
             at_unix,
         );
     }
 
+    /// A download that never came to the list: it has a name and no torrent.
+    pub fn record_not_added(&mut self, name: &str, text: &str) {
+        self.push_event(EventKind::TorrentError, Some(Kind::Intake), None, Some(name), text, unix_now());
+    }
+
     pub fn record_link_event(&mut self, kind: EventKind, scope: Kind, text: &str) {
-        self.push_event(kind, Some(scope), None, text, unix_now());
+        self.push_event(kind, Some(scope), None, None, text, unix_now());
     }
 
     fn push_event(
         &mut self,
         kind: EventKind,
         scope: Option<Kind>,
-        torrent: Option<(&str, &str)>,
+        hash: Option<&str>,
+        name: Option<&str>,
         text: &str,
         at_unix: u64,
     ) {
@@ -289,8 +296,8 @@ impl Telemetry {
             at_unix,
             kind,
             scope,
-            info_hash: torrent.map(|(hash, _)| hash.to_owned()),
-            name: torrent.map(|(_, name)| name.to_owned()),
+            info_hash: hash.map(str::to_owned),
+            name: name.map(str::to_owned),
             text: sanitize(text),
             hidden: false,
         };
@@ -455,7 +462,7 @@ impl Telemetry {
     }
 
     pub fn record_direct_event(&mut self, kind: EventKind, id: &str, name: &str, text: &str) {
-        self.push_event(kind, Some(Kind::Intake), Some((id, name)), text, unix_now());
+        self.push_event(kind, Some(Kind::Intake), Some(id), Some(name), text, unix_now());
     }
 
     /// A look at Air's running session: the peers that connected since the last one, and the
@@ -509,7 +516,8 @@ impl Telemetry {
             self.push_event(
                 EventKind::Upload,
                 Some(spell.kind),
-                Some((hash, &spell.name)),
+                Some(hash),
+                Some(&spell.name),
                 &text,
                 spell.last,
             );

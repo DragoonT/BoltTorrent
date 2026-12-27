@@ -37,6 +37,9 @@ items into the signed update file. -->
   the new one. `peer_id_prefix` in config.toml changes the peer id, now for downloads as well as for seeding through a VPN.
 - The server starts also when the folder of the alternative Web UI is gone or its drive is not connected. Until now it ended with
   "Folder not found" and nothing was seeded. The log says that the page is missing, the setting stays, and the page is back with the folder.
+- A link sent through the Web UI, from Sonarr or a browser extension that could not be added after all is no longer lost in silence: the
+  journal has a line with its name and the reason, a notification comes, and the built-in page says it. For other programs the last ten are
+  in `bolt_failed_links` of `sync/maindata`.
 
 ## 2.9.1 — 2026-12-27
 

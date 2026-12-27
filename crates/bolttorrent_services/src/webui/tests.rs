@@ -3044,6 +3044,38 @@ async fn answers_are_packed_and_files_are_kept() {
     assert_eq!(ask(&t, "", &[("if-none-match", &tag)]).await.status(), 200);
 }
 
+/// #153: "pending" is not the last word on a link that cannot be added.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_link_that_was_not_added_is_told_with_its_reason() {
+    let mut t = start(|_| {}).await;
+    t.login().await;
+    let hash = "0123456789abcdef0123456789abcdef01234567";
+    let link = format!("magnet:?xt=urn:btih:{hash}&dn=My+film&tr=http%3A%2F%2Ft.invalid%2Fa%3Fpasskey%3Dsecret");
+    let (status, answer) = t.post("torrents/add", &[("urls", &link)]).await;
+    assert_eq!(status, 202, "{answer}");
+    let events = || t.state.engine.events();
+    until("the journal has it", || events().iter().any(|e| e.name.as_deref() == Some("My film"))).await;
+    let event = events().into_iter().find(|e| e.name.as_deref() == Some("My film")).unwrap();
+    assert_eq!((event.kind, event.info_hash), (bolttorrent_core::EventKind::TorrentError, None));
+    assert!(event.text.starts_with("The link was not added: "), "{}", event.text);
+    until("the page can tell", || !t.state.webui.failed.lock().is_empty()).await;
+    let main = t.json("sync/maindata").await;
+    let failed = &main["server_state"]["bolt_failed_links"][0];
+    assert_eq!((&failed["name"], &failed["hash"]), (&"My film".into(), &hash.into()));
+    assert!(event.text.ends_with(failed["reason"].as_str().unwrap()));
+    assert!(!main.to_string().contains("secret"));
+
+    // One that is in the list already is no trouble for the journal.
+    let (torrent, _) = make_torrent("there.bin", b"content", "http://t.invalid/a");
+    assert_eq!(t.add_files(&[("a.torrent", torrent.clone())], &[]).await.0, 200);
+    let file = t.dir.path().join("again.torrent");
+    std::fs::write(&file, torrent).unwrap();
+    let before = events().len();
+    t.post("torrents/add", &[("urls", &file.display().to_string())]).await;
+    until("it is told", || t.state.webui.failed.lock().json()[0]["name"] == "again.torrent").await;
+    assert_eq!(events().len(), before);
+}
+
 /// The page's own script over a made-up browser (`app_test.js`); skipped with a note when this
 /// computer has no Node.
 #[test]

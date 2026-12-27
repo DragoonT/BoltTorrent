@@ -217,13 +217,14 @@ whether that would show other people your usual address (`exposes`). A way has a
 
 ### The state of the program
 
-`transfer/info` and the `server_state` of `sync/maindata` have three more objects:
+`transfer/info` and the `server_state` of `sync/maindata` have a few more objects:
 
 | Object | What is in it |
 | --- | --- |
 | `bolt_startup` | how far a long start is: the `step` (`opening`, `loading` or `checking`), `done` of `total`, `progress`, `eta`, and how many torrents wait, are checked and seed. Null once it is over |
 | `bolt_dht` | the DHT's nodes, buckets, searches and traffic, for downloads (`intake`) and Air (`air`) apart |
 | `bolt_read_cache` | what the read cache saved |
+| `bolt_failed_links` | the last ten links that `torrents/add` answered with `pending_count` and that could not be added after all, the newest first: `id` (it only grows), `time`, `name`, the `hash` of a magnet and the `reason`. They are also in the journal |
 
 Two calls are for the page itself. `GET transfer/speedHistory` returns the last half hour of the speed chart: `down` and `up`,
 oldest first, each number the average of `step` seconds in bytes a second. `GET app/windowLook` returns the themes and the

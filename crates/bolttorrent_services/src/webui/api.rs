@@ -584,6 +584,8 @@ pub fn server_state(state: &AppState) -> Map<String, Value> {
         "bolt_read_cache": read_cache_json(cache),
         // BoltTorrent's own (issue #37): the DHT of each session, or null while it is off.
         "bolt_dht": stats.dht.as_ref().map(dht_json),
+        // BoltTorrent's own (#153): links answered with "pending" that were not added after all.
+        "bolt_failed_links": state.webui.failed.lock().json(),
     });
     match v {
         Value::Object(m) => m,

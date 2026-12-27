@@ -72,6 +72,12 @@ impl Engine {
         self.shared.event(EventKind::TorrentError, seed.as_ref(), text);
     }
 
+    /// Writes into the journal that a link was not added, by its name: there is no torrent to
+    /// write it to.
+    pub fn note_not_added(&self, name: &str, text: &str) {
+        self.shared.telemetry.lock().record_not_added(name, text);
+    }
+
     /// Events newer than the caller's last revision, newest first.
     pub fn events_since(&self, revision: u64) -> (u64, Vec<Event>) {
         self.shared.telemetry.lock().events_since(revision)

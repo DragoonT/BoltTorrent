@@ -27,6 +27,7 @@ mod complete;
 mod delete_files;
 mod recheck_files;
 mod dyndns;
+mod failed;
 mod form;
 mod http;
 mod look;
@@ -102,6 +103,8 @@ pub struct WebUi {
     air_link: Mutex<Option<AirLinkCache>>,
     /// Stopped for good (`stop_listening`): nothing starts it again.
     closed: std::sync::atomic::AtomicBool,
+    /// Links answered with "pending" that could not be added after all.
+    pub(crate) failed: Mutex<failed::FailedLinks>,
     /// The hash of a password made for this run only (`keep_for_this_run`), else empty.
     one_time: Mutex<String>,
 }
@@ -140,6 +143,7 @@ impl WebUi {
             air_cache: Mutex::new(None),
             air_link: Mutex::new(None),
             closed: std::sync::atomic::AtomicBool::new(false),
+            failed: Mutex::default(),
             one_time: Mutex::default(),
         };
         if plain_on_disk && let Err(e) = web.save() {
