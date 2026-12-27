@@ -134,6 +134,8 @@ pub(crate) struct ManagedTorrentOptions {
     pub initial_peers: Vec<SocketAddr>,
     /// `AddTorrentOptions::no_place_for`.
     pub no_place_for: Vec<usize>,
+    /// `AddTorrentOptions::stop_if_incomplete`.
+    pub stop_if_incomplete: bool,
     #[cfg(feature = "disable-upload")]
     pub _disable_upload: bool,
 }
@@ -692,9 +694,11 @@ impl ManagedTorrent {
                                         t.state_change_notify.notify_waiters();
                                         return Ok(());
                                     }
+                                    let stops = t.shared.options.stop_if_incomplete && !paused.is_whole();
+                                    g.paused |= stops;
                                     g.state = ManagedTorrentState::Paused(Box::new(paused));
                                     t.state_change_notify.notify_waiters();
-                                    _start(&t, peer_rx, paused_now, session, Some(g), token)
+                                    _start(&t, peer_rx, paused_now || stops, session, Some(g), token)
                                 }
                                 Err(err)
                                     if err.is::<known_first::NothingKnown>()
@@ -743,6 +747,10 @@ impl ManagedTorrent {
                             t.state_change_notify.notify_waiters();
                             return Ok(());
                         }
+                    }
+                    if t.shared.options.stop_if_incomplete {
+                        // What its check left undone.
+                        p.size_files(g.only_files.as_deref());
                     }
                     let paused = g.state.take().assert_paused();
                     let live = TorrentStateLive::new(paused, Arc::downgrade(t), token)?;

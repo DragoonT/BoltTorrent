@@ -434,6 +434,11 @@ pub struct AddTorrentOptions {
     /// starts the checks lets the short ones of other torrents go first.
     #[serde(default)]
     pub full_check_waits: bool,
+    /// BoltTorrent (issue #100): it was complete. When its check finds that something is missing, the
+    /// files under its names may be somebody else's: nothing is done to them, not even their length,
+    /// and the torrent is paused until the caller starts it.
+    #[serde(default)]
+    pub stop_if_incomplete: bool,
     /// How the names of a .torrent file are read: the rules a torrent was first added with, so
     /// that its files are found under the names they were given. Ignored for a magnet link,
     /// whose files are new.
@@ -2282,6 +2287,7 @@ impl Session {
                         opts.initial_peers.unwrap_or_default()
                     },
                     no_place_for: opts.no_place_for.clone(),
+                    stop_if_incomplete: opts.stop_if_incomplete,
                     #[cfg(feature = "disable-upload")]
                     _disable_upload: self._disable_upload,
                 },

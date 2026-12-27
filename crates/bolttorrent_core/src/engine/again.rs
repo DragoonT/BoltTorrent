@@ -81,6 +81,15 @@ pub(super) fn is_blank(path: &Path, length: u64) -> bool {
     crate::disk::room_taken(path, length) == 0
 }
 
+/// The check of a download the list has as complete ended with something missing, and the list has not
+/// heard of it yet: whether the files are its own is said by the next `collect`. Until then nothing is
+/// done to them (issue #100).
+pub(super) fn is_untold(seed: &Seed, stats: &librqbit::TorrentStats) -> bool {
+    seed.finished_unix.is_some()
+        && !stats.finished
+        && matches!(stats.state, TorrentStatsState::Live | TorrentStatsState::Paused)
+}
+
 /// What the check of a download that was complete found, when it is not a matter of a damaged
 /// piece or two, which are downloaded again as ever: a file with room for a whole piece that has
 /// none right, or nothing right at all. Under their names lie other files (the ones a download

@@ -933,6 +933,8 @@ pub(in crate::engine) mod tests {
             sh.loaded(&waits.info_hash);
             tick(&engine, &sessions).await;
             assert_eq!(pieces_after_check(&sessions, &seed).await, [true, true, false]);
+            // It was complete and lacks a piece: it runs once the list knows (issue #100).
+            tick(&engine, &sessions).await;
             assert_eq!(handle.is_paused(), paused);
             stop(&sessions).await;
         }

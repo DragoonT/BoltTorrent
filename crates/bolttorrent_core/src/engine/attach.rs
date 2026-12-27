@@ -571,6 +571,8 @@ impl Shared {
             saved_bitfield_unchecked: hand_made,
             // One that has to be read whole after all goes back into the line of checks (issue #62).
             full_check_waits: true,
+            // The list says first whether these are its files (`again::not_its_files`).
+            stop_if_incomplete: intake && seed.finished_unix.is_some(),
             ..Default::default()
         };
         // Paused, its files are checked all the same, as before the line: Air's paused ones at

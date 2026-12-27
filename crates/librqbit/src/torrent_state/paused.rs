@@ -65,6 +65,23 @@ pub(crate) fn size_chosen_files(
 }
 
 impl TorrentStatePaused {
+    pub(crate) fn is_whole(&self) -> bool {
+        let hns = self.hns();
+        hns.progress() >= hns.total()
+    }
+
+    /// The chosen files of one that lacks something get their length. One with pieces still to be read
+    /// gets it when they are (`live/rest_check.rs`).
+    pub(crate) fn size_files(&self, chosen: Option<&[usize]>) {
+        if self.is_whole() || self.chunk_tracker.unread().is_some() {
+            return;
+        }
+        let files = (0..self.metadata.file_infos.len()).filter(|i| chosen.is_none_or(|c| c.contains(i)));
+        self.shared
+            .spawner
+            .block_in_place(|| size_chosen_files(&self.shared, &self.metadata, &*self.files, files, None));
+    }
+
     /// `added` are the files that were not chosen before: they get their length now, as the
     /// ones chosen from the start did after the check.
     pub(crate) fn update_only_files(

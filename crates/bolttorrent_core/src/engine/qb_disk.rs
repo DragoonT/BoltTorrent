@@ -13,7 +13,7 @@ use std::{
 use anyhow::{Context, ensure};
 use librqbit::{Session, TorrentStatsState, file_info::PieceOrder};
 
-use super::{Answer, Engine, Shared, endings, off_workers, path_key, paths, read_seed_metainfo, torrent_handle};
+use super::{Answer, Engine, Shared, again, endings, off_workers, path_key, paths, read_seed_metainfo, torrent_handle};
 use crate::{
     disk::{self, DiskLayout},
     file_found::FilesCheckEnd,
@@ -321,6 +321,10 @@ impl Shared {
                 stats.state,
                 TorrentStatsState::Live | TorrentStatsState::Paused
             ) {
+                continue;
+            }
+            // Its check may have ended after `collect` looked.
+            if self.store.lock().find(&hash).is_some_and(|s| again::is_untold(s, &stats)) {
                 continue;
             }
             if wants_ending

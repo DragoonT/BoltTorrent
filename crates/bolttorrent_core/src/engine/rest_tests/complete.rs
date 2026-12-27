@@ -229,3 +229,43 @@ async fn choosing_files_of_a_lost_download_does_not_start_it() {
     assert_eq!(d.b.downloaded(&d.seed).await, 0);
     d.b.stop().await;
 }
+
+/// The check ends right after the look at the session: until the next one, a second later, nobody has said
+/// yet that the files are not this torrent's. In that second nothing is done to them, with a peer there that
+/// has everything: they get no other name, no other length and no byte.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn nothing_is_done_to_other_files_before_the_list_knows_of_them() {
+    let dir = tempfile::tempdir().unwrap();
+    let d = Done::new(dir.path(), 140, |s| s.finished_unix = Some(5)).await;
+    d.put("a.bin");
+    d.put("c.bin");
+    let other = noise(998, 4 * PIECE + 77);
+    put_file(&d.b.engine, &d.seed, "b/b.bin", &other);
+    d.b.attach(&d.seed, vec![d.peer]).await;
+    // The look that starts the check, and none after it.
+    d.b.tick().await;
+    let is_over = || !matches!(d.b.handle(&d.seed).stats().state, TorrentStatsState::Initializing { .. });
+    for _ in 0..1000 {
+        if is_over() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+    assert!(is_over() && d.record().found_part.is_none());
+    // The rest of that look.
+    let session = d.b.sessions.get(Kind::Intake);
+    d.b.sh().reconcile(Kind::Intake, session).await;
+    d.b.sh().sync_disk_names(session).await;
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    let file = d.record().folder.join("b/b.bin");
+    let now = std::fs::read(&file).ok();
+    assert_eq!(now.as_ref().map(Vec::len), Some(other.len()), "its name and its length");
+    assert!(now.unwrap() == other, "written over");
+
+    d.b.tick().await;
+    assert_eq!(d.record().found_part.unwrap().mismatched, 1);
+    d.b.tick().await;
+    assert!(std::fs::read(&file).unwrap() == other);
+    assert_eq!(d.b.downloaded(&d.seed).await, 0);
+    d.b.stop().await;
+}

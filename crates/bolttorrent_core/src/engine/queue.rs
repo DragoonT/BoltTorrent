@@ -250,6 +250,9 @@ impl Shared {
             {
                 continue;
             }
+            if kind == Kind::Intake && again::is_untold(&seed, &handle.stats()) {
+                continue;
+            }
             // One waiting for its check was looked at as it came into the session; it may have
             // waited for long when the user starts it.
             if kind == Kind::Intake

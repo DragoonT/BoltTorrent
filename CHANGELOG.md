@@ -45,6 +45,8 @@ items into the signed update file. -->
   computer.
 - A torrent can be added with no file ticked, to choose the files later: untick **Start now** under the options of the add dialog. It stands in
   the list as "No files chosen", takes no room on the disk, and starts only after you have ticked something on its **Files** tab.
+- When the check of a finished download finds other files under its names, nothing is done to them before you decide. In the second before the
+  download stopped, such a file could be renamed, cut to another length or written over.
 
 ## 2.9.0 — 2026-12-26
 

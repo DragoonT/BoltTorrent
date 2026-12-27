@@ -283,7 +283,9 @@ async fn a_damaged_chosen_file_is_found_and_mended() {
     let hash = engine.add_request(qb.request()).await.unwrap();
     wait_until("checked", 60, || {
         let r = row(&engine, &hash);
-        engine.files(&hash).unwrap()[0].have_bytes == 2 * PIECE as u64 && !r.finished
+        // It runs once the list knows that something is missing.
+        let runs = r.state == bolttorrent_core::SeedState::Downloading;
+        engine.files(&hash).unwrap()[0].have_bytes == 2 * PIECE as u64 && !r.finished && runs
     })
     .await;
     assert_eq!(map(&engine, &hash).await, [0, 1, 7, 8, 9]);
