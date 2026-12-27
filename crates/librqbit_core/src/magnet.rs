@@ -1,4 +1,4 @@
-use std::{net::SocketAddr, str::FromStr};
+use std::{borrow::Cow, net::SocketAddr, str::FromStr};
 
 use anyhow::Context;
 
@@ -26,6 +26,32 @@ pub struct Magnet {
 pub enum MagnetError {
     #[error("magnet link has neither v1 (btih) nor v2 (btmh) info hash")]
     NoInfoHash,
+}
+
+/// A magnet link whose first `?` some browser or desktop percent-encoded, sometimes with all that
+/// follows, as it was meant (issue #126). Any other link comes back as it is: an encoded `&` or
+/// `?` in the address of a tracker belongs to that address.
+pub fn mended_magnet(link: &str) -> Cow<'_, str> {
+    let is = |from: usize, what: &str| {
+        link.get(from..from + what.len()).is_some_and(|s| s.eq_ignore_ascii_case(what))
+    };
+    if !is(0, "magnet:%3f") {
+        return Cow::Borrowed(link);
+    }
+    let rest = &link["magnet:%3f".len()..];
+    if rest.contains('=') {
+        return Cow::Owned(format!("magnet:?{rest}"));
+    }
+    // All of it was encoded once more, so it is decoded once.
+    let (bytes, mut out, mut i) = (rest.as_bytes(), Vec::with_capacity(rest.len()), 0);
+    while let Some(&byte) = bytes.get(i) {
+        let mut one = [0];
+        let encoded = byte == b'%'
+            && bytes.get(i + 1..i + 3).is_some_and(|two| hex::decode_to_slice(two, &mut one).is_ok());
+        out.push(if encoded { one[0] } else { byte });
+        i += if encoded { 3 } else { 1 };
+    }
+    Cow::Owned(format!("magnet:?{}", String::from_utf8_lossy(&out)))
 }
 
 impl Magnet {
@@ -87,7 +113,7 @@ impl Magnet {
                 peer_addrs: Vec::new(),
             });
         }
-        let url = url::Url::parse(url).context("magnet link must be a valid URL")?;
+        let url = url::Url::parse(&mended_magnet(url)).context("magnet link must be a valid URL")?;
         if url.scheme() != "magnet" {
             anyhow::bail!("expected scheme magnet");
         }
@@ -350,6 +376,39 @@ mod tests {
             assert!(e.to_string().contains("did not find infohash"), "{none}: {e:#}");
         }
         assert!(Magnet::parse("magnet:?xt=urn:btih:nonsense").is_err());
+    }
+
+    /// Issue #126.
+    #[test]
+    fn an_encoded_question_mark_is_read() {
+        use super::mended_magnet;
+        let hex = "a621779b5e3d486e127c3efbca9b6f8d135f52e5";
+        let tracker = "http://t.example/ann?key=1&more=2";
+        let tr = "http%3A%2F%2Ft.example%2Fann%3Fkey%3D1%26more%3D2";
+        let good = format!("magnet:?xt=urn:btih:{hex}&dn=A+B%26C&tr={tr}");
+        let all: String = good["magnet:".len()..]
+            .bytes()
+            .map(|b| if b.is_ascii_alphanumeric() { char::from(b).to_string() } else { format!("%{b:02X}") })
+            .collect();
+        for link in [
+            good.clone(),
+            good.replacen('?', "%3F", 1),
+            good.replacen('?', "%3f", 1),
+            format!("magnet:{all}"),
+        ] {
+            assert_eq!(mended_magnet(&link), good);
+            let m = Magnet::parse(&link).unwrap();
+            assert_eq!(m.as_id20().unwrap().as_string(), hex);
+            assert_eq!((m.name.as_deref(), &m.trackers[..]), (Some("A B&C"), &[tracker.to_owned()][..]));
+        }
+        // Whatever a stranger writes, and wherever it is cut, it is read or refused.
+        let odd = format!("magnet:%3Fxt%3Durn%3Abtih%3A{hex}%26dn%3D%D0%%zé%2");
+        for whole in [odd.as_str(), &good, "MAGNET:%3F%", "magnét:%3F", "магнит", "magnet:%3é"] {
+            for (at, _) in whole.char_indices() {
+                let _ = (Magnet::parse(&whole[..at]), Magnet::parse(&whole[at..]));
+            }
+        }
+        assert_eq!(Magnet::parse(&odd).unwrap().as_id20().unwrap().as_string(), hex);
     }
 
     #[test]

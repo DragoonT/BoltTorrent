@@ -57,7 +57,8 @@ mod root;
 
 /// A magnet or an http(s) link to a .torrent, as typed or pasted (`linkSource` of Gate.tsx).
 pub fn link_source(s: &str) -> Option<Source> {
-    let t = s.trim();
+    let mended = bolttorrent_core::mended_magnet(s.trim());
+    let t = &*mended;
     let lower = t.to_ascii_lowercase();
     if lower.starts_with("magnet:?") {
         return Some(Source::Magnet(t.to_owned()));
@@ -1666,6 +1667,10 @@ mod tests {
         assert_eq!(
             link_source("HTTPS://x.org/a.torrent"),
             Some(Source::Url("HTTPS://x.org/a.torrent".into()))
+        );
+        assert_eq!(
+            link_source("magnet:%3Fxt%3Durn%3Abtih%3Aabc%26dn%3DA"),
+            Some(Source::Magnet("magnet:?xt=urn:btih:abc&dn=A".into()))
         );
         assert_eq!(link_source("https://a b"), None);
         assert_eq!(link_source("C:\\a.torrent"), None);

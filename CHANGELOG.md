@@ -68,6 +68,8 @@ items into the signed update file. -->
 - A link to a site or an indexer such as Jackett that leads on to a magnet link is added as that magnet link, with the folder, the category and
   everything else you chose for it. This goes for the add dialog, RSS, the search and the Web UI. Until now such links were refused.
 - A magnet link that has the hash of another network beside its own (`urn:sha1:`, `urn:ed2k:`) is added. It used to be refused.
+- A magnet link that arrives with `%3F` in place of its question mark, as some browsers and Linux desktops pass it on, is understood, also when all
+  of it is encoded that way.
 
 ## 2.9.1 — 2026-12-27
 

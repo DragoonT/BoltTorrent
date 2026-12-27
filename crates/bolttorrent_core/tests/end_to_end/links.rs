@@ -62,7 +62,7 @@ async fn a_link_that_redirects_to_a_magnet_is_that_magnet() {
     let http = FakeHttp::start(vec![
         ("/one", HttpReply::Redirect("/there".into())),
         ("/there", HttpReply::Redirect(magnet(&one.hash))),
-        ("/two", HttpReply::Redirect(magnet(&two.hash))),
+        ("/two", HttpReply::Redirect(magnet(&two.hash).replacen('?', "%3F", 1))),
         ("/bad", HttpReply::Redirect("magnet:?dn=x".into())),
     ])
     .await;

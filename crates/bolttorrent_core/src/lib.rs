@@ -66,6 +66,8 @@ pub use librqbit::{
     DhtSearch, JournalEvent, JournalLevel, JournalTopic, JournalWire, PeerEnd,
     dht::SearchNow as DhtSearchResult,
 };
+/// A magnet link as it was meant, when its `?` came encoded.
+pub use librqbit::mended_magnet;
 pub use direct::{DirectLook, DirectRetry, DirectRow};
 pub use i2p::{I2pSettings, I2pState, I2pView};
 pub use known_vpn::{KnownVpn, VpnQuestion};

@@ -191,7 +191,8 @@ impl Shared {
     }
 
     /// A link that redirects to a magnet link becomes that link in `source`: its trackers, its
-    /// choice of files and all else are taken as if it had been given.
+    /// choice of files and all else are taken as if it had been given. So does one whose `?` came
+    /// encoded.
     pub(super) async fn load_source(
         &self,
         kind: Kind,
@@ -207,6 +208,11 @@ impl Shared {
                 Gave::File(bytes) => return Ok(ResolvedMagnet { bytes, peers: Vec::new() }),
                 Gave::Magnet(magnet) => *source = Source::Magnet(magnet),
             }
+        }
+        if let Source::Magnet(url) = source
+            && let std::borrow::Cow::Owned(mended) = librqbit::mended_magnet(url.trim())
+        {
+            *url = mended;
         }
         match &*source {
             Source::File(path) => {

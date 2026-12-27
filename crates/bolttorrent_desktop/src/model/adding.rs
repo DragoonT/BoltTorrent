@@ -284,7 +284,8 @@ impl AppModel {
 
 /// A dropped path, pasted text or command-line item as something to add.
 pub fn source_of(item: &str) -> Option<Source> {
-    let s = item.trim();
+    let mended = bolttorrent_core::mended_magnet(item.trim());
+    let s = &*mended;
     let lower = s.to_lowercase();
     if lower.starts_with("magnet:?") {
         return Some(Source::Magnet(s.to_owned()));
@@ -308,6 +309,10 @@ mod tests {
     fn links_and_files_become_sources() {
         assert_eq!(
             source_of(" magnet:?xt=urn:btih:abc "),
+            Some(Source::Magnet("magnet:?xt=urn:btih:abc".into()))
+        );
+        assert_eq!(
+            source_of("magnet:%3Fxt=urn:btih:abc"),
             Some(Source::Magnet("magnet:?xt=urn:btih:abc".into()))
         );
         assert_eq!(
