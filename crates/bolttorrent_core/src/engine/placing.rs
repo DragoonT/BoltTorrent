@@ -504,7 +504,7 @@ impl Shared {
             changed = true;
         }
         if completed {
-            if adding.recheck_on_completion {
+            if adding.recheck_on_completion && seed.came_since_check {
                 self.placing.rechecks.lock().push(seed.info_hash.clone());
             }
             if adding.copy_finished_to.is_some() {

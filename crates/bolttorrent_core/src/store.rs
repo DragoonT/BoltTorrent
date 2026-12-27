@@ -748,6 +748,11 @@ pub struct Seed {
     /// before it was kept: nobody knows.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub only_ours: bool,
+    /// Intake (issue #137): something of it was downloaded since all of its files were last read from
+    /// the first piece to the last. "Check every download again when it completes" is for that, not for
+    /// files that were here and have been read already.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub came_since_check: bool,
 }
 
 /// Where parts of files left out are kept (`EngineSettings::parts_folder` as it was when they were

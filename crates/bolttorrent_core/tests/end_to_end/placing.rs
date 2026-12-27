@@ -457,6 +457,48 @@ async fn completion_checks_again_and_copies_the_torrent_files() {
     source.stop().await;
 }
 
+/// How often the journal has `kind` of this torrent.
+fn told(engine: &Engine, hash: &str, kind: EventKind) -> usize {
+    engine.events().iter().filter(|e| e.kind == kind && e.info_hash.as_deref() == Some(hash)).count()
+}
+
+/// Issue #137: "check again when it completes" is for what was downloaded. Files that are all there are
+/// read once; when one piece of them had to come, everything is read again.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn files_that_are_there_are_read_once() {
+    init_logs();
+    let tmp = tempfile::tempdir().unwrap();
+    let tracker = FakeTracker::start().await;
+    let engine = start(&test_config(tmp.path())).await;
+    engine
+        .set_adding(AddingSettings { recheck_on_completion: true, ..adding(&engine) })
+        .await
+        .unwrap();
+    for (sequence, damaged) in [(8, false), (9, true)] {
+        let tor = make_single(tmp.path(), sequence, &tracker).await;
+        let source = serve(&tor, &tracker).await;
+        let folder = tmp.path().join(format!("dl{sequence}"));
+        std::fs::create_dir_all(&folder).unwrap();
+        let mut data = std::fs::read(&tor.source_file).unwrap();
+        if damaged {
+            data[10] ^= 0xff;
+        }
+        std::fs::write(folder.join(tor.source_file.file_name().unwrap()), &data).unwrap();
+        let hash = engine.add_request(intake(Source::File(tor.torrent_file.clone()), folder)).await.unwrap();
+        let reads = if damaged { 2 } else { 1 };
+        wait_until("complete and read", 40, || {
+            row(&engine, &hash).state == SeedState::Seeding && told(&engine, &hash, EventKind::CheckDone) >= reads
+        })
+        .await;
+        // A second read would begin with the next look.
+        tokio::time::sleep(std::time::Duration::from_millis(2500)).await;
+        assert_eq!(told(&engine, &hash, EventKind::CheckDone), reads, "damaged: {damaged}");
+        assert_eq!(row(&engine, &hash).state, SeedState::Seeding);
+        source.stop().await;
+    }
+    engine.shutdown().await;
+}
+
 /// Removing a category by mistake and taking it back: the torrents are filed as before, and one
 /// in automatic mode is in it again. A new name goes to the torrents, the watched folders and
 /// the categories inside.

@@ -93,6 +93,8 @@ impl Shared {
             seed.stalled_secs = 0;
             // A full check replaces a bitfield marked by hand (issue #29).
             seed.marked_complete = false;
+            // No saved piece is left: what is there from here on was read, or is downloaded after this.
+            seed.came_since_check = false;
         }
         // Keep a ratio stop until the recheck can verify the selected files again.
         self.attach(&session, &seed, Vec::new(), true).await;

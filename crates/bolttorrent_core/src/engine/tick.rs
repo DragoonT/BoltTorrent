@@ -89,6 +89,11 @@ impl Shared {
             let down_before = seed.downloaded_total;
             telemetry.add_traffic(seed, handle.traffic_totals(), peers, at_unix);
 
+            if seed.downloaded_total > down_before && !seed.came_since_check && kind == Kind::Intake {
+                seed.came_since_check = true;
+                changed = true;
+            }
+
             let obs = telemetry
                 .observed
                 .get_mut(&seed.info_hash)

@@ -95,6 +95,8 @@ items into the signed update file. -->
 - **Each episode once** in an RSS rule means more now: it counts whole seasons too. If the rule took `S01E01`, it no longer downloads `S01`, the whole
   season, beside it, and once it took the season, it skips its episodes. Until now it took both. If you want the season as well, make
   a rule for it without this tick. Titles that name neither a season nor an episode are taken as before.
+- **Check every download again when it completes** reads the files a second time only when something of them was downloaded. A torrent whose
+  files are all there already is read once.
 
 ## 2.9.1 — 2026-12-27
 
