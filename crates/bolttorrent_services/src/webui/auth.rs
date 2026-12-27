@@ -43,6 +43,18 @@ pub struct Session {
     /// A client that sent Basic credentials: a digest of what it sent and of the stored hash,
     /// so the next request with the same credentials skips the slow PBKDF2 check.
     basic: Option<[u8; 32]>,
+    /// "Stay signed in" (issue #165): when the browser was last given the cookie, which there has an end of
+    /// its own. None for a cookie that goes with the browser.
+    kept: Option<Instant>,
+}
+
+/// How long a browser keeps the cookie of "Stay signed in" when sessions never end: a year since it was
+/// last here.
+const KEPT_WITHOUT_END: u32 = 365 * 24 * 3600;
+
+/// `Max-Age` of the cookie of "Stay signed in".
+pub fn kept_secs(timeout_secs: u32) -> u32 {
+    if timeout_secs == 0 { KEPT_WITHOUT_END } else { timeout_secs }
 }
 
 impl Session {
@@ -51,6 +63,7 @@ impl Session {
             last_seen: Instant::now(),
             memory: HashMap::new(),
             basic: None,
+            kept: None,
         }
     }
 
@@ -425,13 +438,14 @@ impl Auth {
         }
     }
 
-    /// Signs in and returns the new session id.
+    /// Signs in and returns the new session id. `stay`: the browser keeps the cookie when it is closed.
     pub async fn login(
         &self,
         ip: IpAddr,
         settings: &WebUiSettings,
         username: &str,
         password: &str,
+        stay: bool,
     ) -> Result<String, LoginError> {
         self.check_credentials(ip, settings, username, password)
             .await?;
@@ -450,7 +464,8 @@ impl Auth {
             };
             sessions.remove(&oldest);
         }
-        sessions.insert(sid.clone(), Session::new());
+        let session = Session { kept: stay.then(Instant::now), ..Session::new() };
+        sessions.insert(sid.clone(), session);
         tracing::info!("Web UI: {ip} signed in");
         Ok(sid)
     }
@@ -473,6 +488,19 @@ impl Auth {
             }
             None => false,
         }
+    }
+
+    /// Whether the cookie of "Stay signed in" goes out again with this answer. Each request prolongs the session,
+    /// but not what the browser keeps: a twentieth of the time, at most an hour, is as far as the two part.
+    pub fn renews_cookie(&self, sid: &str, timeout_secs: u32) -> bool {
+        let after = Duration::from_secs(u64::from(kept_secs(timeout_secs))) / 20;
+        let mut sessions = self.sessions.lock();
+        let Some(given) = sessions.get_mut(sid).and_then(|s| s.kept.as_mut()) else { return false };
+        let due = given.elapsed() >= after.min(Duration::from_secs(3600));
+        if due {
+            *given = Instant::now();
+        }
+        due
     }
 
     /// The entry of a client that needs no sign-in (bypass rules): keyed by its address, so
@@ -546,6 +574,14 @@ impl Auth {
         self.clients
             .lock()
             .retain(|_, s| !client_expired(s.last_seen, timeout_secs));
+    }
+
+    /// As if the cookies of "Stay signed in" had been given out earlier.
+    #[cfg(test)]
+    pub fn age_kept_cookies(&self, by: Duration) {
+        for at in self.sessions.lock().values_mut().filter_map(|s| s.kept.as_mut()) {
+            *at = at.checked_sub(by).unwrap();
+        }
     }
 
     #[cfg(test)]
@@ -1156,24 +1192,24 @@ mod tests {
         };
         let a = ip("203.0.113.1");
         assert_eq!(
-            auth.login(a, &settings, "admin", "wrong").await,
+            auth.login(a, &settings, "admin", "wrong", false).await,
             Err(LoginError::Wrong)
         );
         assert_eq!(
-            auth.login(a, &settings, "admin", "wrong").await,
+            auth.login(a, &settings, "admin", "wrong", false).await,
             Err(LoginError::Banned)
         );
         // banned: even the right password is refused
         assert_eq!(
-            auth.login(a, &settings, "admin", "rightpass").await,
+            auth.login(a, &settings, "admin", "rightpass", false).await,
             Err(LoginError::Banned)
         );
         let b = ip("203.0.113.2");
-        let s1 = auth.login(b, &settings, "admin", "rightpass").await.unwrap();
-        let s2 = auth.login(b, &settings, "admin", "rightpass").await.unwrap();
+        let s1 = auth.login(b, &settings, "admin", "rightpass", false).await.unwrap();
+        let s2 = auth.login(b, &settings, "admin", "rightpass", false).await.unwrap();
         assert!(auth.touch(&s1, 3600) && auth.touch(&s2, 3600));
         // the limit pushes out the least recently used one
-        let s3 = auth.login(b, &settings, "admin", "rightpass").await.unwrap();
+        let s3 = auth.login(b, &settings, "admin", "rightpass", false).await.unwrap();
         assert!(!auth.touch(&s1, 3600));
         assert!(auth.touch(&s3, 3600));
         assert_eq!(auth.session_count(), 2);

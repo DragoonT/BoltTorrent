@@ -1085,21 +1085,22 @@ function door() {
   box1.append(eye);
   // The mistake goes away with the first letter typed: it has been read by then.
   const tell = (text, wrong) => { say.replaceChildren(...(text ? [icon("circle-alert", 17), el("span", {}, text)] : [])); box1.classList.toggle("bad", !!wrong); pass.setAttribute("aria-invalid", String(!!wrong)); };
-  const go = submit(t("signIn"));
+  // Off, and not remembered: on a computer that others use as well the cookie is to go with the browser.
+  const go = submit(t("signIn")), stay = check(t("staySigned"), false), kept = stay.querySelector("input");
   const enter = async (e) => {
     e.preventDefault();
     if (go.disabled) return;
     if (!pass.value) { tell(t("typePass"), true); pass.focus(); return; }
     go.disabled = true; put(go.lastChild, t("signingIn"));
     try {
-      const r = await fetch("api/v2/auth/login", { method: "POST", credentials: "same-origin", body: new URLSearchParams({ username: user.querySelector("input").value.trim(), password: pass.value }) });
+      const r = await fetch("api/v2/auth/login", { method: "POST", credentials: "same-origin", body: new URLSearchParams({ username: user.querySelector("input").value.trim(), password: pass.value, ...(kept.checked && { bolt_stay_signed_in: "true" }) }) });
       if (r.status === 403) tell(t("banned"));
       else if (!r.ok) { const wrong = (await r.text()) === "Fails."; tell(t(wrong ? "wrong" : "refused"), wrong); if (wrong) { pass.focus(); pass.select(); } }
       else { start(); return; }
     } catch (x) { tell(x instanceof TypeError ? t("lost") : x.message); }
     go.disabled = false; put(go.lastChild, t("signIn"));
   };
-  root().replaceChildren(el("main", { class: "door" }, el("div", { class: "tile" }, icon("bolt", 46)), el("h1", {}, "BoltTorrent"), el("p", { class: "t2" }, t("torrentsOn", { address: location.hostname })), el("form", { novalidate: true, onsubmit: enter }, user, box1, say, go), el("p", { class: "help" }, t("forgot"))));
+  root().replaceChildren(el("main", { class: "door" }, el("div", { class: "tile" }, icon("bolt", 46)), el("h1", {}, "BoltTorrent"), el("p", { class: "t2" }, t("torrentsOn", { address: location.hostname })), el("form", { novalidate: true, onsubmit: enter }, user, box1, stay, say, go), el("p", { class: "help" }, t("forgot"))));
   if (!touch.matches) pass.focus();
 }
 // The page cannot begin: only the reason is shown, and it tries again.

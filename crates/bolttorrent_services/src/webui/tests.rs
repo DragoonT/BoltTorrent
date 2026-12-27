@@ -2240,6 +2240,63 @@ async fn a_browser_gets_a_cookie_of_this_port() {
     assert_eq!(t.post_with("app/version", &[], &[("cookie", &cookie)]).await.0, 403);
 }
 
+/// Issue #165.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_browser_that_stays_signed_in_keeps_its_cookie_as_long_as_the_session() {
+    let t = start(|s| s.session_timeout_secs = 3600).await;
+    let browser = ("user-agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64)");
+    let form = |stay: &'static str| {
+        [("username", "admin"), ("password", PASS), ("bolt_stay_signed_in", stay)]
+    };
+    let told = |h: &reqwest::header::HeaderMap| h.get("set-cookie").map(|v| v.to_str().unwrap().to_owned());
+    let bare = |cookie: &str| cookie.split(';').next().unwrap().to_owned();
+    let later = || t.state.webui.auth.age_kept_cookies(Duration::from_secs(181));
+    let name = format!("QBT_SID_{}", t.port);
+
+    // without the box, and without the field: a cookie that goes with the browser, and only at the sign-in
+    for login in [&form("true")[..2], &form("false")[..]] {
+        let (status, body, headers) = t.post_with("auth/login", login, &[browser]).await;
+        assert_eq!((status, body.as_str()), (200, "Ok."));
+        let cookie = told(&headers).unwrap();
+        assert_eq!(cookie, format!("{}; HttpOnly; SameSite=Strict; path=/", bare(&cookie)));
+        later();
+        let sent = bare(&cookie);
+        let (_, _, headers) = t.post_with("app/version", &[], &[browser, ("cookie", &sent)]).await;
+        assert_eq!(told(&headers), None);
+    }
+
+    // with it: as long as the session, and once more while the page is used, not with every answer
+    let (status, body, headers) = t.post_with("auth/login", &form("true"), &[browser]).await;
+    assert_eq!((status, body.as_str()), (200, "Ok."));
+    let cookie = told(&headers).unwrap();
+    let sent = bare(&cookie);
+    assert!(sent.starts_with(&format!("{name}=")));
+    assert_eq!(cookie, format!("{sent}; Max-Age=3600; HttpOnly; SameSite=Strict; path=/"));
+    let with = [browser, ("cookie", sent.as_str())];
+    let (_, _, headers) = t.post_with("app/version", &[], &with).await;
+    assert_eq!(told(&headers), None);
+    later();
+    let (_, _, headers) = t.post_with("app/version", &[], &with).await;
+    assert_eq!(told(&headers).as_deref(), Some(&*cookie));
+    let (_, _, headers) = t.post_with("app/version", &[], &with).await;
+    assert_eq!(told(&headers), None);
+
+    // a session without an end: a long time, but not for ever
+    let mut s = t.state.webui.settings.lock().clone();
+    s.session_timeout_secs = 0;
+    t.state.webui.store_settings(s).unwrap();
+    let (_, _, headers) = t.post_with("auth/login", &form("true"), &[browser]).await;
+    assert!(told(&headers).unwrap().contains("; Max-Age=31536000; HttpOnly"));
+
+    // signing out: gone in the browser and on the server, also when the cookie was due again
+    t.state.webui.auth.age_kept_cookies(Duration::from_secs(3601));
+    let (_, _, headers) = t.post_with("auth/logout", &[], &with).await;
+    assert_eq!(headers.get_all("set-cookie").iter().count(), 1);
+    assert!(told(&headers).unwrap().starts_with(&format!("{name}=; Max-Age=0; ")));
+    let (status, _, headers) = t.post_with("app/version", &[], &with).await;
+    assert_eq!((status, told(&headers)), (403, None));
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn two_clients_without_a_sign_in_each_get_their_own_changes() {
     let t = start(|s| s.bypass_local_auth = true).await;

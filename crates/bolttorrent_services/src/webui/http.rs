@@ -676,11 +676,13 @@ pub struct Caller {
 }
 
 impl Caller {
-    pub fn set_cookie(&self, value: &str) -> (header::HeaderName, String) {
+    /// `kept`: the seconds the browser keeps it for, also when it is closed in between; None: until it is closed.
+    pub fn set_cookie(&self, value: &str, kept: Option<u32>) -> (header::HeaderName, String) {
         let secure = if self.secure { "; Secure" } else { "" };
+        let age = kept.map(|secs| format!("; Max-Age={secs}")).unwrap_or_default();
         (
             header::SET_COOKIE,
-            format!("{}={value}; HttpOnly; SameSite=Strict; path=/{secure}", self.cookie),
+            format!("{}={value}{age}; HttpOnly; SameSite=Strict; path=/{secure}", self.cookie),
         )
     }
 }
@@ -877,11 +879,18 @@ async fn handle(conn: &Arc<Conn>, req: Request<Incoming>) -> Response<Full<Bytes
             alt_file(&settings.alt_webui_path, &path, caller.session.is_some()).await
         }
     };
-    if let Some(tab) = new_tab
-        && caller.session.is_some()
-        && reply.headers.iter().all(|(name, _)| name != header::SET_COOKIE)
-    {
-        reply.headers.push(caller.set_cookie(&tab));
+    // signing in and out say themselves what becomes of the cookie
+    if is_api && reply.headers.iter().all(|(name, _)| name != header::SET_COOKIE) {
+        let timeout = settings.session_timeout_secs;
+        if let Some(auth::SessionKey::Sid(sid)) = &caller.session {
+            if conn.state.webui.auth.renews_cookie(sid, timeout) {
+                reply.headers.push(caller.set_cookie(sid, Some(auth::kept_secs(timeout))));
+            }
+        } else if let Some(tab) = new_tab
+            && caller.session.is_some()
+        {
+            reply.headers.push(caller.set_cookie(&tab, None));
+        }
     }
     let reply = reply.unless_kept(headers).gzipped(headers).await;
     finish(reply, &settings, is_api, builtin)

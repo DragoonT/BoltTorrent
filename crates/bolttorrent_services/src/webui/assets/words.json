@@ -288,6 +288,7 @@
     "signedInAt": ["Signed in at {address}", "Вы вошли на {address}"],
     "torrentsOn": ["Torrents on {address}", "Торренты на {address}"],
     "signingIn": ["Signing in…", "Входим…"],
+    "staySigned": ["Stay signed in", "Оставаться в системе"],
     "typePass": ["Type the password", "Введите пароль"],
     "showPass": ["Show the password", "Показать пароль"],
     "hidePass": ["Hide the password", "Скрыть пароль"],

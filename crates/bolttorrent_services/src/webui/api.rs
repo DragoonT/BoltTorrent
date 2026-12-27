@@ -353,6 +353,8 @@ async fn auth_call(ctx: &mut Ctx<'_>, name: &str) -> ApiResult {
         "login" => {
             let user = ctx.p.get("username").unwrap_or("").to_owned();
             let pass = ctx.p.get("password").unwrap_or("").to_owned();
+            // BoltTorrent's own (issue #165): the browser keeps the cookie when it is closed
+            let stay = ctx.p.get("bolt_stay_signed_in") == Some("true");
             if auth::bypassed(ctx.caller.ip, ctx.settings) {
                 if matches!(ctx.caller.session, Some(auth::SessionKey::Client(..))) {
                     // let in without a password: whatever it sent is never checked or counted
@@ -370,12 +372,13 @@ async fn auth_call(ctx: &mut Ctx<'_>, name: &str) -> ApiResult {
             }
             match web
                 .auth
-                .login(ctx.caller.ip, ctx.settings, &user, &pass)
+                .login(ctx.caller.ip, ctx.settings, &user, &pass, stay)
                 .await
             {
                 Ok(sid) => {
                     let mut r = Reply::text(StatusCode::OK, "Ok.");
-                    r.headers.push(ctx.caller.set_cookie(&sid));
+                    let kept = stay.then(|| auth::kept_secs(ctx.settings.session_timeout_secs));
+                    r.headers.push(ctx.caller.set_cookie(&sid, kept));
                     Ok(r)
                 }
                 Err(auth::LoginError::Banned) => Err(ApiError(

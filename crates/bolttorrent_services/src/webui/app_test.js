@@ -833,6 +833,24 @@ const checks = {
     assert.ok(p.app.querySelector(".table"), "and in");
   },
 
+  async "staying signed in is asked for only with a tick"() {
+    const p = page(three());
+    await p.settle();
+    for (const tick of [false, true]) {
+      p.choose("h1");
+      await p.settle();
+      await p.click("Sign out");
+      const form = p.app.querySelector(".door form"), box = form.querySelector("input[type=checkbox]");
+      assert.deepEqual([box.checked, box.parent.textContent], [false, "Stay signed in"], "never ticked by itself");
+      form.querySelectorAll("input")[1].value = "x";
+      box.checked = tick;
+      await fire(form, "submit");
+      await p.settle();
+      const sent = p.calls.filter(([c]) => c === "auth/login").at(-1)[1];
+      assert.equal(sent.bolt_stay_signed_in, tick ? "true" : undefined);
+    }
+  },
+
   async "a long start shows its step and how far it got, then goes"() {
     const p = page(three());
     await p.settle();

@@ -24,6 +24,9 @@ Both the Web UI and the local API are off until you switch them on, in **Setting
 - With **HTTPS** give a certificate and its key in PEM files. Without it the password travels unprotected: fine at home, but
   do not open the port to the internet that way
 - After 5 wrong passwords in a row an address is banned for an hour. Both numbers are settings
+- **Stay signed in** on the sign-in page keeps you signed in after the browser is closed, for as long as the session timeout in the settings
+  says, counted from your last visit (with a timeout of 0, a year). Leave it off on a computer that others use. After a restart of
+  BoltTorrent everybody signs in again. Other programs can ask for it with `bolt_stay_signed_in=true` in `auth/login`
 - The page has the two looks of the program's window: **Classic**, a table as in qBittorrent, opens first, **Tablo** is one
   button away. The browser remembers which. Light or dark follows the device, the colours are the themes chosen in the window,
   until you choose others under **Appearance** in the page's **Settings**. The size of the text (90 to 130 %) and its font are chosen

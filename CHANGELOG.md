@@ -110,6 +110,9 @@ items into the signed update file. -->
 - On Windows, **Start with Windows** goes on working after BoltTorrent was moved to another folder, as a portable copy may be: at its next start it puts its new
   place into the entry. Until now the setting stayed on and Windows started nothing. An entry for another copy that is still there, or one you
   switched off in the Task Manager, stays as it is.
+- The sign-in page of the Web UI has a box, **Stay signed in**. With it you are still signed in after the browser was closed, for as long as the session timeout
+  in the settings says, counted from your last visit. Without it the sign-in ends with the browser, as before. After a restart of BoltTorrent
+  you sign in again either way.
 
 ## 2.9.1 — 2026-12-27
 
