@@ -125,4 +125,6 @@ features = [
     "Win32_Graphics_Gdi",
     "Win32_UI_WindowsAndMessaging",
     "Win32_UI_Shell",
+    # `ITEMIDLIST` of the file that is selected (`sys::reveal`).
+    "Win32_UI_Shell_Common",
 ]

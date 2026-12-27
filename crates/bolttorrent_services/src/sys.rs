@@ -77,15 +77,151 @@ mod imp {
         (ok != 0).then_some(free)
     }
 
-    /// Opens Explorer on the folder, or with the file selected.
+    /// A way to show something in a file manager.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    enum Way {
+        /// The folder, in the file manager the user has for folders.
+        Folder,
+        /// The file, selected in its folder.
+        Select,
+        /// Either of them, in Explorer.
+        Explorer,
+    }
+
+    /// Opens the user's file manager on the folder, or with the file selected (issue #164).
     pub(super) fn show(target: &Path) -> std::io::Result<()> {
+        show_by(target, |way| match way {
+            Way::Folder => open_folder(target),
+            Way::Select => select(target),
+            Way::Explorer => explorer(target),
+        })
+    }
+
+    /// Only a folder is ever opened: opened, a file would start.
+    fn show_by(target: &Path, mut go: impl FnMut(Way) -> std::io::Result<()>) -> std::io::Result<()> {
+        go(if target.is_dir() { Way::Folder } else { Way::Select }).or_else(|e| {
+            tracing::info!("{} goes to Explorer: {e}", target.display());
+            go(Way::Explorer)
+        })
+    }
+
+    /// The folder as the shell is told of it: with a `\` at its end, or "D:\One" could be taken for
+    /// a "D:\One.exe" beside it.
+    fn as_folder(folder: &Path) -> Vec<u16> {
+        use std::os::windows::ffi::OsStrExt as _;
+        let mut name: Vec<u16> = folder.as_os_str().encode_wide().collect();
+        if !matches!(name.last(), Some(&c) if c == u16::from(b'\\') || c == u16::from(b'/')) {
+            name.push(b'\\'.into());
+        }
+        name.push(0);
+        name
+    }
+
+    /// COM on this thread for as long as it lives: what the shell calls may need it.
+    struct Com(bool);
+
+    impl Com {
+        fn start() -> Self {
+            use windows_sys::Win32::System::Com::{
+                COINIT_APARTMENTTHREADED, COINIT_DISABLE_OLE1DDE, CoInitializeEx,
+            };
+            let flags = (COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE) as u32;
+            Self(unsafe { CoInitializeEx(std::ptr::null(), flags) } >= 0)
+        }
+    }
+
+    impl Drop for Com {
+        fn drop(&mut self) {
+            if self.0 {
+                unsafe { windows_sys::Win32::System::Com::CoUninitialize() };
+            }
+        }
+    }
+
+    /// With the verb the user's file manager has made the first for folders, not always "open".
+    fn open_folder(folder: &Path) -> std::io::Result<()> {
+        use windows_sys::Win32::UI::{
+            Shell::{SEE_MASK_FLAG_NO_UI, SEE_MASK_NOASYNC, SHELLEXECUTEINFOW, ShellExecuteExW},
+            WindowsAndMessaging::SW_SHOWNORMAL,
+        };
+        let _com = Com::start();
+        let file = as_folder(folder);
+        let mut what = SHELLEXECUTEINFOW {
+            cbSize: size_of::<SHELLEXECUTEINFOW>() as u32,
+            // The thread may end at once, and Explorer is asked before anybody is told of a failure.
+            fMask: SEE_MASK_NOASYNC | SEE_MASK_FLAG_NO_UI,
+            lpFile: file.as_ptr(),
+            nShow: SW_SHOWNORMAL,
+            ..Default::default()
+        };
+        if unsafe { ShellExecuteExW(&mut what) } == 0 {
+            return Err(std::io::Error::last_os_error());
+        }
+        Ok(())
+    }
+
+    fn select(file: &Path) -> std::io::Result<()> {
+        use std::os::windows::ffi::OsStrExt as _;
+        use windows_sys::Win32::UI::Shell::{ILCreateFromPathW, ILFree, SHOpenFolderAndSelectItems};
+        let _com = Com::start();
+        let name: Vec<u16> = file.as_os_str().encode_wide().chain([0]).collect();
+        unsafe {
+            let item = ILCreateFromPathW(name.as_ptr());
+            if item.is_null() {
+                return Err(std::io::Error::other("Windows does not find it"));
+            }
+            let r = SHOpenFolderAndSelectItems(item, 0, std::ptr::null(), 0);
+            ILFree(item);
+            if r < 0 { Err(std::io::Error::from_raw_os_error(r)) } else { Ok(()) }
+        }
+    }
+
+    fn explorer(target: &Path) -> std::io::Result<()> {
         let mut cmd = Command::new("explorer.exe");
-        if target.is_file() {
-            cmd.raw_arg(format!("/select,\"{}\"", target.display()));
-        } else {
+        if target.is_dir() {
             cmd.arg(target);
+        } else {
+            cmd.raw_arg(format!("/select,\"{}\"", target.display()));
         }
         cmd.spawn().map(|_| ())
+    }
+
+    /// The choice alone: nothing is opened here.
+    #[cfg(test)]
+    mod show_tests {
+        use super::*;
+
+        fn ways(target: &Path, works: bool) -> Vec<Way> {
+            let mut asked = Vec::new();
+            let done = show_by(target, |way| {
+                asked.push(way);
+                if works { Ok(()) } else { Err(std::io::Error::other("no")) }
+            });
+            assert_eq!(done.is_ok(), works);
+            asked
+        }
+
+        #[test]
+        fn a_folder_goes_to_the_users_file_manager_and_a_file_is_only_selected() {
+            let dir = tempfile::tempdir().unwrap();
+            // A folder may be named like a program, and a program is a file like any other.
+            let folder = dir.path().join("Game.exe");
+            let program = dir.path().join("setup.exe");
+            std::fs::create_dir(&folder).unwrap();
+            std::fs::write(&program, b"MZ").unwrap();
+            assert_eq!(ways(&folder, true), [Way::Folder]);
+            assert_eq!(ways(&program, true), [Way::Select]);
+            assert_eq!(ways(&dir.path().join("gone.exe"), true), [Way::Select]);
+            assert_eq!(ways(&folder, false), [Way::Folder, Way::Explorer]);
+            assert_eq!(ways(&program, false), [Way::Select, Way::Explorer]);
+        }
+
+        #[test]
+        fn a_folder_is_never_taken_for_the_program_beside_it() {
+            let told = |p: &str| String::from_utf16(&as_folder(p.as_ref())).unwrap();
+            assert_eq!(told(r"D:\One"), "D:\\One\\\0");
+            assert_eq!(told(r"D:\"), "D:\\\0");
+        }
     }
 
     /// Opens the Recycle Bin.

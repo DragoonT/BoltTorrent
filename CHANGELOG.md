@@ -153,6 +153,7 @@ items into the signed update file. -->
 - **Open folder** says so when the folder is not there any more, or when a download has not made it yet, and opens the nearest one above it. Until now
   that one opened without a word.
 - **Open folder** of a torrent that is a single file opens its folder with the file selected, in the list, the details, the tray and the notification.
+- Windows: folders open in the file manager you have set for them, such as Directory Opus or Total Commander. Until now it was always Explorer.
 
 ## 2.9.1 — 2026-12-27
 
