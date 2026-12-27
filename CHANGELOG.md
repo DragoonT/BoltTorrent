@@ -54,6 +54,7 @@ items into the signed update file. -->
   extensions that were given access to the address are let in too; they still have to sign in.
 - `torrents/removeTrackers` of the Web API, and with it the built-in page, removes a tracker with `|` in its address too, sent as it is or
   percent-encoded. Until now the answer was "All urls were not found".
+- A .torrent whose file name has `; name=` in it can be uploaded over the Web API. Until now it was refused with "Missing required parameter".
 
 ## 2.9.1 — 2026-12-27
 

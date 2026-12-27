@@ -111,6 +111,29 @@ fn find(hay: &[u8], needle: &[u8], from: usize) -> Option<usize> {
         .map(|p| p + from)
 }
 
+/// The `key=value` parameters of a header's value, the keys in small letters. A `;` between
+/// quotation marks belongs to the value (issue #154), and so does `\"`, which is a mark in it. Any
+/// other backslash is itself: some browsers send a whole Windows path.
+fn parameters(value: &str) -> Vec<(String, String)> {
+    let mut parts = vec![String::new()];
+    let (mut quoted, mut chars) = (false, value.chars().peekable());
+    while let Some(c) = chars.next() {
+        let part = parts.last_mut().expect("there is always one");
+        match c {
+            '\\' if quoted && chars.peek() == Some(&'"') => part.extend(chars.next()),
+            '"' => quoted = !quoted,
+            ';' if !quoted => parts.push(String::new()),
+            c => part.push(c),
+        }
+    }
+    parts
+        .iter()
+        .skip(1)
+        .filter_map(|p| p.split_once('='))
+        .map(|(k, v)| (k.trim().to_ascii_lowercase(), v.trim().to_owned()))
+        .collect()
+}
+
 /// The parts of a multipart/form-data body. Malformed parts are skipped.
 fn multipart_parts(boundary: &str, body: &[u8]) -> Vec<Part> {
     let delim = format!("--{boundary}");
@@ -156,14 +179,11 @@ fn multipart_parts(boundary: &str, body: &[u8]) -> Vec<Part> {
             if !k.trim().eq_ignore_ascii_case("content-disposition") {
                 continue;
             }
-            for attr in v.split(';').skip(1) {
-                let Some((ak, av)) = attr.trim().split_once('=') else {
-                    continue;
-                };
-                let av = av.trim().trim_matches('"').to_owned();
-                match ak.trim().to_ascii_lowercase().as_str() {
-                    "name" => name = Some(av),
-                    "filename" => filename = Some(av),
+            // The first of each: a second one is not for us.
+            for (key, value) in parameters(v) {
+                match key.as_str() {
+                    "name" => name = name.or(Some(value)),
+                    "filename" => filename = filename.or(Some(value)),
                     _ => {}
                 }
             }
@@ -220,6 +240,32 @@ mod tests {
         // a boundary cut short, a head without an end
         for body in ["--X", "--X\r\n", "--X\r\nname\r\n\r\n", "--X\r\n\r\n--X", "X--X\r\n\r\n"] {
             Params::parse(None, Some("multipart/form-data; boundary=X"), body.as_bytes());
+        }
+    }
+
+    /// Issue #154: the name of a file is what the person called it.
+    #[test]
+    fn a_file_name_does_not_change_the_field() {
+        let sent = |disposition: &str| {
+            let body = format!("--X\r\nContent-Disposition: form-data; {disposition}\r\n\r\nd4:infoe\r\n--X--\r\n");
+            let p = Params::parse(None, Some("multipart/form-data; boundary=X"), body.as_bytes());
+            let files = p.files.get("torrents").cloned().unwrap_or_default();
+            assert_eq!(files.len(), 1, "{disposition}");
+            assert_eq!(files[0].data, b"d4:infoe");
+            files[0].filename.clone()
+        };
+        for (disposition, name) in [
+            (r#"name="torrents"; filename="x; name=y; z.torrent""#, "x; name=y; z.torrent"),
+            (r#"name="torrents"; filename="x; filename=y.torrent""#, "x; filename=y.torrent"),
+            (r#"name="torrents"; filename="a; b.torrent""#, "a; b.torrent"),
+            (r#"name="torrents"; filename="the \"best\"; name=y.torrent""#, r#"the "best"; name=y.torrent"#),
+            (r#"filename="a=b.torrent"; name="torrents""#, "a=b.torrent"),
+            (r#"name=torrents; filename=a.torrent"#, "a.torrent"),
+            (r#"Name="torrents"; FileName="C:\new\a.torrent""#, r"C:\new\a.torrent"),
+            (r#"name="torrents"; filename="a.torrent"; name="other""#, "a.torrent"),
+            (r#"name="torrents"; filename="never closed; x"#, "never closed; x"),
+        ] {
+            assert_eq!(sent(disposition), name);
         }
     }
 
