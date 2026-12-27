@@ -273,7 +273,9 @@ fn a_removed_tracker_comes_back(cx: &mut TestAppContext) {
         });
         w.frames(2);
     }
-    assert_eq!(block_on(swarm.trackers(&h)).unwrap(), before[1..], "one went");
+    // Each has a new place then: which of them is there is asked, not where.
+    let ids = |rows: &[crate::api::TrackerRow]| rows.iter().map(|r| r.id).collect::<Vec<_>>();
+    assert_eq!(ids(&block_on(swarm.trackers(&h)).unwrap()), ids(&before[1..]), "one went");
     let undo = w.read(|m| m.toaster.toasts.iter().find(|t| t.action.is_some()).map(|t| t.id));
     w.update_model(|m, cx| m.run_toast_action(undo.expect("a toast offers it back"), cx));
     w.frames(2);
@@ -281,7 +283,7 @@ fn a_removed_tracker_comes_back(cx: &mut TestAppContext) {
     // From the list as it was drawn before: gone, and nothing else in its place.
     block_on(swarm.remove_tracker(&h, before[0].id)).unwrap();
     assert!(block_on(swarm.remove_tracker(&h, before[0].id)).is_err());
-    assert_eq!(block_on(swarm.trackers(&h)).unwrap(), before[1..]);
+    assert_eq!(ids(&block_on(swarm.trackers(&h)).unwrap()), ids(&before[1..]));
     w.cx.simulate_mouse_move(point(px(5.), px(5.)), None, Modifiers::none());
 }
 
