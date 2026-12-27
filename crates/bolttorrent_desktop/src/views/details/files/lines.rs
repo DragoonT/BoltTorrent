@@ -286,7 +286,7 @@ impl DetailsView {
             row.children(bar)
                 .when(tc.act_w > 0., |d| d.child(div().flex_shrink_0().w(px(tc.act_w))))
                 .child(size_cell(bytes(size), p).w(px(size_w())))
-                .when(tc.editable, |d| {
+                .when(tc.cols.left, |d| {
                     let left = if some_on && !sums.unknown_yet() {
                         bytes(left)
                     } else {
@@ -323,6 +323,8 @@ impl DetailsView {
         // copy (the menu of the line has both), and in the smallest that of its mark too: the amber
         // bar says the same.
         let (small, smallest) = (width < 1100., width < 860. || tc.name_alone);
+        // Without its column the high priority is a mark beside the name, as in Tablo.
+        let high = on && tc.editable && !tc.cols.prio && tc.row(idx).is_some_and(|r| r.priority == Priority::High);
         // The file's own path (a filtered list shows it flattened).
         let real = tc
             .row(idx)
@@ -363,11 +365,15 @@ impl DetailsView {
                         .child(crate::theme::svg_icon(file_svg(&name), 12., p.text_3))
                         .child(
                             div()
+                                .id(SharedString::from(format!("ft-n-{idx}")))
+                                .debug_selector(move || format!("ft-name-{idx}"))
                                 .min_w_0()
                                 .truncate()
                                 .text_color(if on { p.text } else { p.text_3 })
+                                .when(tc.name_alone, |d| d.tooltip(ui::tip(name.clone())))
                                 .child(name.clone()),
                         )
+                        .children(high.then(|| high_mark(idx, p)))
                         .children((reading && !smallest).then(|| checking_tag(idx, p)))
                         .when(!(reading && small || tc.name_alone), |d| d.child(pencil).child(copy)),
                 )
@@ -442,7 +448,7 @@ impl DetailsView {
                 )
             })
             .child(size_cell(bytes(f.length), p).w(px(size_w())))
-            .when(tc.editable, |d| d.child(size_cell(left, p).w(px(size_w()))))
+            .when(tc.cols.left, |d| d.child(size_cell(left, p).w(px(size_w()))))
             .into_any_element()
     }
 
@@ -733,6 +739,33 @@ impl DetailsView {
         })
     }
 
+    pub(in crate::views::details) fn set_priority(
+        &mut self,
+        hash: String,
+        files: Vec<u32>,
+        to: Priority,
+        cx: &mut Context<Self>,
+    ) {
+        let task = self.call(
+            L("Couldn't change the priority", "Не удалось сменить приоритет"),
+            move |b| b.files().set_file_priority(&hash, files, to),
+            cx,
+        );
+        cx.spawn(async move |this: gpui_kit::WeakEntity<Self>, cx: &mut gpui_kit::AsyncApp| {
+            task.await;
+            let _ = this.update(cx, |this, cx| this.reload_files(cx));
+        })
+        .detach();
+    }
+
+    pub(in crate::views::details) fn play_file(&mut self, hash: String, file: u32, cx: &mut Context<Self>) {
+        self.fire(
+            L("Couldn't open the player", "Не удалось открыть плеер"),
+            move |b| b.files().open_in_player(&hash, Some(file)),
+            cx,
+        );
+    }
+
     /// `.ft-act`: the priority (Intake, ticked files) and Play for media files.
     fn file_actions(
         &self,
@@ -744,9 +777,9 @@ impl DetailsView {
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
         let p = tc.p;
-        let media = on && bolttorrent_services::is_media(name);
+        let media = on && tc.cols.play && bolttorrent_services::is_media(name);
         let row = tc.row(f.index);
-        let prio = (tc.editable && on).then_some(()).and(row).map(|r| {
+        let prio = (tc.cols.prio && on).then_some(()).and(row).map(|r| {
             let hi = r.priority == Priority::High;
             let idx = f.index;
             let pick: OnPick = Rc::new(move |this: &mut Self, i: usize, cx: &mut Context<Self>| {
@@ -756,21 +789,7 @@ impl DetailsView {
                 } else {
                     Priority::Normal
                 };
-                let task = this.call(
-                    L(
-                        "Couldn't change the priority",
-                        "Не удалось сменить приоритет",
-                    ),
-                    move |b| b.files().set_file_priority(&h, vec![idx], to),
-                    cx,
-                );
-                cx.spawn(
-                    async move |this: gpui_kit::WeakEntity<Self>, cx: &mut gpui_kit::AsyncApp| {
-                        task.await;
-                        let _ = this.update(cx, |this, cx| this.reload_files(cx));
-                    },
-                )
-                .detach();
+                this.set_priority(h, vec![idx], to, cx);
             });
             let width = prio_width();
             self.select_with_popup(
@@ -821,14 +840,7 @@ impl DetailsView {
                     &tip,
                     p,
                 )
-                .on_click(cx.listener(move |this, _, _, cx| {
-                    let h = h.clone();
-                    this.fire(
-                        L("Couldn't open the player", "Не удалось открыть плеер"),
-                        move |b| b.files().open_in_player(&h, Some(idx)),
-                        cx,
-                    );
-                })),
+                .on_click(cx.listener(move |this, _, _, cx| this.play_file(h.clone(), idx, cx))),
             );
         }
         Some(act.into_any_element())

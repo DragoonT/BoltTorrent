@@ -16,6 +16,8 @@ items into the signed update file. -->
   files go** now says that it is about that tick.
 - Unticked files that are still on the disk can be deleted with a button over the list on the **Files** tab, **Delete unticked**.
   Until now that was only in the menu of a right click.
+- Classic: with the details beside the list, the **Files** tab shows the names of the files. What is left, the
+  priority and the play button give way to them there. The priority and **Play** are in the menu of a right click.
 
 ## 2.9.1 — 2026-12-27
 

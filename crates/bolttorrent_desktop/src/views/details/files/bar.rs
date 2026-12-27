@@ -17,8 +17,8 @@ impl DetailsView {
         p: &Palette,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let act_w = act_width(editable, media);
-        let (done_w, name_w, spare) = self.file_columns(editable, media, flat, window, cx);
+        let shown = self.file_columns(editable, media, flat, window, cx);
+        let (act_w, done_w, name_w, spare) = (shown.act_w(), shown.done, shown.name, shown.spare);
         // (key, width (None: what is left), right-aligned), as `file_row` lays its cells out.
         let mut cols: Vec<(Option<FileKey>, Option<f32>, bool)> = vec![
             (Some(FileKey::Name), None, false),
@@ -26,12 +26,12 @@ impl DetailsView {
         ];
         if act_w > 0. {
             // Air's place for ▶ has no name: its files have no priority.
-            cols.push((editable.then_some(FileKey::Priority), Some(act_w), false));
+            cols.push((shown.prio.then_some(FileKey::Priority), Some(act_w), false));
         }
         // «Priority» over the select, which stands at the end of its place, before ▶'s.
         let prio_at = act_w - prio_width() - if media { 32. } else { 0. };
         cols.push((Some(FileKey::Size), Some(size_w()), true));
-        if editable {
+        if shown.left {
             cols.push((Some(FileKey::Left), Some(size_w()), true));
         }
         let mut head = div()
@@ -211,12 +211,17 @@ impl DetailsView {
         if compact && all > 1 {
             bar = bar.child(self.files_order_tools(editable, order, window, p, cx));
         }
-        // Tablo's panel has no room for it beside the order: a line of its own, under the ticks.
-        let narrow = compact && self.room.is_some_and(|r| r < 540. * super::super::panel::text_scale());
+        // Tablo's panel has no room for it beside the order, Classic's narrow pane none beside the
+        // playlist: a line of its own, under the ticks.
+        let narrow = if compact {
+            self.room.is_some_and(|r| r < 540. * scale())
+        } else {
+            self.pane_width(window, cx) < 440. * scale()
+        };
         let mut under = None;
         if let Some(unticked) = editable.then(|| self.unticked_button(p, cx)).flatten() {
             if narrow {
-                under = Some(div().flex().px(px(6.)).pb(px(6.)).child(unticked));
+                under = Some(div().flex().px(px(if compact { 6. } else { 14. })).pb(px(6.)).child(unticked));
             } else {
                 bar = bar.child(unticked);
             }

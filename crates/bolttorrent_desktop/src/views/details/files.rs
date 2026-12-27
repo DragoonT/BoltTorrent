@@ -110,6 +110,8 @@ const PERCENT_W: f32 = 38.;
 const NAME_KEY: &str = "files-name";
 /// The least it is dragged to: a tick, an icon and the beginning of a name.
 const NAME_LEAST: f32 = 140.;
+/// While it has less than this, the columns that matter less give way to it ([`FileCols::make_room`]).
+const NAME_ENOUGH: f32 = 200.;
 /// Narrower than this it has the names alone, without the pencil, the copy button and the mark of the
 /// check beside them: the menu of the line and the bar have it all.
 const NAME_ALONE: f32 = 240.;
@@ -130,12 +132,57 @@ fn actions_width(prio: bool, media: bool, play_slot: bool) -> f32 {
     }
 }
 
-/// The width of the actions' place at the end of a Classic line ([`TreeCtx::act_w`]).
-fn act_width(editable: bool, media: bool) -> f32 {
-    match (editable, media) {
-        (true, _) => 42. + 86. * scale(),
-        (false, true) => 26.,
-        (false, false) => 0.,
+/// Classic's columns of the files beside the name, and what the name has of the pane.
+#[derive(Clone, Copy, Debug, Default)]
+pub(in crate::views::details) struct FileCols {
+    /// The width of «Done».
+    done: f32,
+    /// What is left to download; the priority; Play.
+    left: bool,
+    pub(in crate::views::details) prio: bool,
+    pub(in crate::views::details) play: bool,
+    /// Some of them have gone for the name's sake.
+    tight: bool,
+    /// The name's own width, and what stays empty at the right end.
+    name: f32,
+    spare: f32,
+}
+
+impl FileCols {
+    fn of(editable: bool, media: bool, done: f32) -> Self {
+        Self { done, left: editable, prio: editable, play: media, ..Self::default() }
+    }
+
+    /// The width of the actions' place at the end of a line ([`TreeCtx::act_w`]).
+    fn act_w(&self) -> f32 {
+        match (self.prio, self.play) {
+            (true, _) => 42. + 86. * scale(),
+            (false, true) => 26.,
+            (false, false) => 0.,
+        }
+    }
+
+    /// The most the name can have in a pane `room` wide.
+    fn name_room(&self, room: f32) -> f32 {
+        let mut rest = 24. + 12. + self.done + 8. + size_w() + 8.;
+        if self.act_w() > 0. {
+            rest += self.act_w() + 8.;
+        }
+        if self.left {
+            rest += size_w() + 8.;
+        }
+        (room - rest).max(0.)
+    }
+
+    /// Columns go, the least needed first, until the name has `enough`.
+    fn make_room(&mut self, room: f32, enough: f32) {
+        let drops: [fn(&mut Self) -> &mut bool; 3] = [|c| &mut c.left, |c| &mut c.prio, |c| &mut c.play];
+        for column in drops {
+            if self.name_room(room) >= enough {
+                return;
+            }
+            self.tight |= std::mem::take(column(self));
+        }
     }
 }
 use crate::views::{
@@ -233,9 +280,8 @@ impl DetailsView {
             p,
             cx,
         );
-        let act_w = act_width(editable, any_media);
-        let (done_w, name_w, spare) = if compact {
-            (0., 0., 0.)
+        let cols = if compact {
+            FileCols::of(editable, any_media, 0.)
         } else {
             self.file_columns(editable, any_media, !q.is_empty(), window, cx)
         };
@@ -255,10 +301,11 @@ impl DetailsView {
             narrow,
             two_lines,
             line_w: self.room.unwrap_or(0.),
-            act_w,
-            done_w,
-            spare,
-            name_alone: !compact && name_w < NAME_ALONE * scale(),
+            act_w: cols.act_w(),
+            done_w: cols.done,
+            spare: cols.spare,
+            cols,
+            name_alone: !compact && (cols.tight || cols.name < NAME_ALONE * scale()),
             chosen_check: t.file_check.is_some(),
             play_slot: any_media,
         };
@@ -329,13 +376,14 @@ impl DetailsView {
             .child(tools)
             .children(columns)
             .child(tree)
-            .children(self.file_menu_layer(t, window, p, cx))
+            .children(self.file_menu_layer(t, &cols, window, p, cx))
             .into_any_element()
     }
 
-    /// Classic's columns in the pane as it is now: how wide «Done» and the name are, and what stays empty
-    /// at the right end. The name takes as much as the longest one asks for, or what the user gave it: with
-    /// short names in a wide window the eye had to travel across the whole screen to the rest (issue #81).
+    /// Classic's columns in the pane as it is now. The name takes as much as the longest one asks for, or what
+    /// the user gave it: with short names in a wide window the eye had to travel across the whole screen to the
+    /// rest (issue #81). In a narrow pane the columns that matter less give way to it, as those of the peers do:
+    /// what is left, the priority, Play (the line's menu has both).
     fn file_columns(
         &self,
         editable: bool,
@@ -343,11 +391,15 @@ impl DetailsView {
         flat: bool,
         window: &mut Window,
         cx: &Context<Self>,
-    ) -> (f32, f32, f32) {
+    ) -> FileCols {
         let room = self.pane_width(window, cx);
-        let done = done_w(room);
-        let whole = self.file_name_room(editable, media, room);
-        let wants = self.own_width(NAME_KEY, cx).map(|w| w.max(NAME_LEAST * scale())).unwrap_or_else(|| {
+        let own = self.own_width(NAME_KEY, cx).map(|w| w.max(NAME_LEAST * scale()));
+        let mut c = FileCols::of(editable, media, done_w(room));
+        // Dragged narrower than that, it needs no more.
+        let enough = own.map_or(NAME_ENOUGH * scale(), |w| w.min(NAME_ENOUGH * scale()));
+        c.make_room(room, enough);
+        let whole = c.name_room(room);
+        let wants = own.unwrap_or_else(|| {
             let long = self.file_tree.as_ref().map_or(&[][..], |t| t.longest(flat));
             let size = crate::theme::fs(13.);
             // The tick, the icon, the pencil and the copy button with the gaps between them.
@@ -358,20 +410,8 @@ impl DetailsView {
             });
             asks.fold(320. * scale(), f32::max)
         });
-        (done, whole.min(wants), (whole - wants).max(0.))
-    }
-
-    /// The most the name's column can have in a pane `room` wide.
-    fn file_name_room(&self, editable: bool, media: bool, room: f32) -> f32 {
-        let act = act_width(editable, media);
-        let mut rest = 24. + 12. + done_w(room) + 8. + size_w() + 8.;
-        if act > 0. {
-            rest += act + 8.;
-        }
-        if editable {
-            rest += size_w() + 8.;
-        }
-        (room - rest).max(0.)
+        (c.name, c.spare) = (whole.min(wants), (whole - wants).max(0.));
+        c
     }
 
     /// The order the files of `t` are in: the one kept in the layout, by name for a torrent

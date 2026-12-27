@@ -333,6 +333,7 @@ pub(super) fn reading_cell(
 pub(super) fn high_mark(idx: u32, p: &Palette) -> gpui_kit::Stateful<Div> {
     div()
         .id(SharedString::from(format!("ft-hi-{idx}")))
+        .debug_selector(move || format!("ft-hi-{idx}"))
         .flex_shrink_0()
         .text_color(p.text_2)
         .child(icon(glyph::UP, 12.))

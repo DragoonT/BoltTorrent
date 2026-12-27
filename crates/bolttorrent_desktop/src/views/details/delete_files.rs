@@ -12,7 +12,7 @@ use gpui_kit::{
 
 use crate::views::after::After as _;
 use crate::{
-    api::{DeletedFiles, FileDeletion, FileRow, Kind, StateName, Torrent},
+    api::{DeletedFiles, FileDeletion, FileRow, Kind, Priority, StateName, Torrent},
     format::{bytes, count},
     i18n::{L, Lf, here, has_trash, plural},
     model::{AppModel, ToastRun, ToastTone},
@@ -248,6 +248,7 @@ impl DetailsView {
     pub(super) fn file_menu_layer(
         &self,
         t: &Torrent,
+        cols: &super::files::FileCols,
         window: &Window,
         p: &Palette,
         cx: &mut Context<Self>,
@@ -277,6 +278,39 @@ impl DetailsView {
                     });
                 }),
             ));
+        }
+        // What the line has no room for in a narrow pane of Classic.
+        if !cols.prio && t.kind == Kind::Intake {
+            let of: HashSet<u32> = menu.files.iter().copied().collect();
+            let ticked: Vec<&FileRow> =
+                (self.files.iter().flatten()).filter(|f| f.included && of.contains(&f.index)).collect();
+            if !ticked.is_empty() {
+                let high = ticked.iter().all(|f| f.priority == Priority::High);
+                let to = if high { Priority::Normal } else { Priority::High };
+                let files: Vec<u32> = ticked.iter().map(|f| f.index).collect();
+                let hash = t.info_hash.clone();
+                card = card.child(
+                    ui::popup_item("file-menu-high", L("High priority", "Высокий приоритет"), high, true, p)
+                        .debug_selector(|| "file-menu-high".into())
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.close_file_menu(cx);
+                            this.set_priority(hash.clone(), files.clone(), to, cx);
+                        })),
+                );
+            }
+        }
+        if !cols.play
+            && let [one] = menu.files[..]
+            && let Some(f) = self.files.iter().flatten().find(|f| f.index == one && f.included)
+            && f.path.last().is_some_and(|name| bolttorrent_services::is_media(name))
+        {
+            let hash = t.info_hash.clone();
+            card = card.child(item("file-menu-play", L("Play", "Смотреть")).on_click(cx.listener(
+                move |this, _, _, cx| {
+                    this.close_file_menu(cx);
+                    this.play_file(hash.clone(), one, cx);
+                },
+            )));
         }
         for line in self.check_items(t, &menu.files, menu.folder, p, cx) {
             card = card.child(line);

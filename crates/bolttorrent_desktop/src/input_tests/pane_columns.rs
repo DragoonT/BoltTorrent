@@ -232,3 +232,65 @@ fn the_trackers_columns_are_dragged(cx: &mut TestAppContext) {
     }
     assert_eq!(all(&mut w), first);
 }
+
+/// Issue #111: beside the table the bars lay over the names of the files. A file is told by its name: what is
+/// left, the priority and Play go for it, the line's menu has the last two, and a wide pane has them all.
+#[gpui_kit::test]
+fn a_narrow_pane_keeps_the_names_of_the_files(cx: &mut TestAppContext) {
+    let mut w = on(cx, PaneTab::Files);
+    let hash = w.download("Sintel");
+    w.update_model(move |m, cx| m.select(Some(hash), cx));
+    w.frames(6);
+    let columns = |w: &mut Win| ["ft-th-Left", "ft-th-Priority"].map(|c| w.drawn(c));
+    assert_eq!(columns(&mut w), [true, true]);
+    let beside = |w: &mut Win, pane_w: f32| {
+        w.update_model(|m, cx| {
+            m.edit_layout(
+                |l| {
+                    l.classic.pane = crate::layout::PaneDock::Right;
+                    l.classic.pane_w = pane_w;
+                },
+                cx,
+            )
+        });
+        w.frames(3);
+    };
+    for pane_w in [400., 480.] {
+        beside(&mut w, pane_w);
+        assert_eq!(columns(&mut w), [false, false], "{pane_w}");
+        let (name, done) = (at(&mut w, "ft-th-Name"), at(&mut w, "ft-th-Progress"));
+        assert!(name.size.width >= drawn_w(200.) - px(1.), "{pane_w}: {name:?}");
+        let file = at(&mut w, "ft-name-1");
+        assert!(file.size.width > drawn_w(80.) && file.right() <= done.left(), "{pane_w}: {file:?}");
+        assert!(at(&mut w, "ft-th-Size").right() <= px(1430.));
+    }
+
+    // Its priority is in its menu, and a mark beside the name says it.
+    beside(&mut w, 400.);
+    let right_click = |w: &mut Win| {
+        let position = at(w, "ft-name-1").center();
+        let (button, modifiers) = (MouseButton::Right, Modifiers::none());
+        w.cx.simulate_event(MouseDownEvent { position, button, modifiers, click_count: 1, first_mouse: false });
+        w.cx.simulate_event(MouseUpEvent { position, button, modifiers, click_count: 1 });
+        w.frames(2);
+    };
+    assert!(!w.drawn("ft-hi-1"));
+    right_click(&mut w);
+    assert!(w.drawn("file-menu-play"));
+    w.click_at("file-menu-high");
+    w.tick_until("the mark comes", |w| w.drawn("ft-hi-1"));
+    right_click(&mut w);
+    w.click_at("file-menu-high");
+    w.tick_until("the mark goes", |w| !w.drawn("ft-hi-1"));
+
+    // A width the user gave the name is kept, and comes back with the room.
+    w.update_model(|m, cx| m.edit_layout(|l| l.classic.set_pane_width("files-name", Some(300.)), cx));
+    w.frames(3);
+    assert!(at(&mut w, "ft-th-Size").right() <= px(1430.));
+    w.update_model(|m, cx| m.edit_layout(|l| l.classic.pane = crate::layout::PaneDock::Bottom, cx));
+    w.frames(3);
+    assert_eq!(columns(&mut w), [true, true]);
+    assert!((at(&mut w, "ft-th-Name").size.width - drawn_w(300.)).abs() < px(2.));
+    right_click(&mut w);
+    assert!(w.drawn("file-menu-copy") && !w.drawn("file-menu-high") && !w.drawn("file-menu-play"));
+}
