@@ -375,6 +375,7 @@ impl Shared {
         }
         for seed in again {
             if let Some(session) = sessions.get(seed.kind) {
+                self.passing.over(&seed.info_hash);
                 self.try_again(session, &seed).await;
             }
         }
@@ -391,7 +392,7 @@ impl Shared {
     }
 
     /// The torrents in error: the ones that never got into their session too.
-    fn errored(&self) -> HashSet<String> {
+    pub(super) fn errored(&self) -> HashSet<String> {
         let faults = self.seed_errors.lock();
         let telemetry = self.telemetry.lock();
         let failed = telemetry.observed.iter().filter(|(_, o)| o.errored);
@@ -447,7 +448,7 @@ impl Shared {
     /// Starts a torrent in error again the way a start of the program does: from the pieces it
     /// is known to have, without reading every byte. Its error comes back when the cause is
     /// still there.
-    async fn try_again(&self, session: &Arc<Session>, seed: &Seed) {
+    pub(super) async fn try_again(&self, session: &Arc<Session>, seed: &Seed) {
         let hash = &seed.info_hash;
         let retry = async {
             let id = Id20::from_str(hash).map_err(|e| anyhow!("{e}"))?;

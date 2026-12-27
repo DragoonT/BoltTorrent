@@ -179,6 +179,8 @@ mod file_check;
 mod rest;
 /// Pieces taken on trust, hashed before upload, and "Mark as complete" (issues #21, #29).
 mod trust;
+/// Issue #121: what stopped for a moment is started again by itself.
+mod passing;
 
 #[cfg(test)]
 mod names_tests;
@@ -381,6 +383,8 @@ struct Shared {
     peer_detail_samples: Mutex<HashMap<(Id20, String), PeerTrafficSample>>,
     creating: Mutex<Option<Arc<CreateTorrentProgress>>>,
     seed_errors: Mutex<HashMap<String, String>>,
+    /// The downloads that stopped for a reason that passes by itself. Taken last, for a moment.
+    passing: passing::Passing,
     next_air_start_after: Mutex<Option<Instant>>,
     next_intake_start_after: Mutex<Option<Instant>>,
     upload_limiter: Arc<Limits>,
@@ -607,6 +611,7 @@ impl Engine {
             peer_detail_samples: Mutex::new(HashMap::new()),
             creating: Mutex::new(None),
             seed_errors: Mutex::new(HashMap::new()),
+            passing: Default::default(),
             next_air_start_after: Mutex::new(None),
             next_intake_start_after: Mutex::new(None),
             upload_limiter,
@@ -766,10 +771,12 @@ impl Shared {
 
     fn record_fault(&self, seed: &Seed, error: anyhow::Error) {
         let text = sanitize(&format!("{error:#}"));
+        let tell = self.passing.stopped(seed, &error, &text);
         let mut errors = self.seed_errors.lock();
         if errors
             .insert(seed.info_hash.clone(), text.clone())
             .is_none()
+            && tell
         {
             self.event(EventKind::TorrentError, Some(seed), &text);
         }

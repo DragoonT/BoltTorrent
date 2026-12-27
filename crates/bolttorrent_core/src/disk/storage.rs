@@ -103,7 +103,16 @@ impl DiskStorage {
         let Slot::Open { file, .. } = &*slot else {
             bail!("the file is closed");
         };
-        f(file)
+        let written = f(file);
+        if written.as_ref().is_err_and(librqbit::passes_by_itself) {
+            // Issue #121: tried again soon, and the handle of a share that was away works no more.
+            drop(slot);
+            let mut slot = lock.write();
+            if matches!(*slot, Slot::Open { .. }) {
+                *slot = Slot::Shut;
+            }
+        }
+        written
     }
 }
 

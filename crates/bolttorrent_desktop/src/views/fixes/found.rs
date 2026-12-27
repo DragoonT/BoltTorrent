@@ -652,8 +652,8 @@ pub(super) fn torrent(f: &Facts, t: &Torrent) -> Option<Fix> {
             )
             .to_owned(),
             L(
-                "Close that program and check again",
-                "Закройте эту программу и проверьте снова",
+                "BoltTorrent tries again every 5 minutes. To go on at once, close that program and check again",
+                "BoltTorrent пробует снова каждые 5 минут. Чтобы не ждать, закройте эту программу и проверьте снова",
             ),
         )),
         Some(21) => Some((

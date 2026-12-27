@@ -54,6 +54,7 @@ mod rest_check;
 mod retries;
 pub(crate) mod speed;
 mod superseed;
+pub(crate) mod unwritable;
 mod v2_hashes;
 mod webseed;
 mod i2p_pex;
@@ -257,6 +258,8 @@ pub struct TorrentStateLive {
     /// BoltTorrent: since when written pieces could not be read back for their hash check, and
     /// how many ([`Self::check_written_piece`]). `None` while the checks work.
     unreadable_since: Mutex<Option<(Instant, u32)>>,
+    /// BoltTorrent (issue #121): the files that could not be written to a moment ago.
+    unwritable: unwritable::Unwritable,
 
     /// BoltTorrent (issue #54): what came for border pieces and is not written yet.
     held_back: border_writes::HeldBack,
@@ -413,6 +416,7 @@ impl TorrentStateLive {
             held_back_outgoing: Default::default(),
             piece_trees: Default::default(),
             unreadable_since: Default::default(),
+            unwritable: Default::default(),
             held_back: Default::default(),
             reading_borders: Default::default(),
             unreadable_borders: Default::default(),
@@ -1450,11 +1454,16 @@ impl TorrentStateLive {
         let files_before = self.shared.hashed.before_read(&*self.files, piece);
         let e = match self.file_ops().check_piece(piece) {
             Ok(matches) => {
-                *self.unreadable_since.lock() = None;
                 if matches {
                     self.shared.hashed.matched(&*self.files, files_before);
                 }
-                return self.with_held_back(piece, matches);
+                match self.with_held_back(piece, matches) {
+                    Ok(matches) => {
+                        *self.unreadable_since.lock() = None;
+                        return Ok(matches);
+                    }
+                    Err(e) => e,
+                }
             }
             Err(e) => e.context(format!("error checking piece={piece}")),
         };
@@ -2373,6 +2382,8 @@ impl PeerHandler {
 
         // Steal info to process after releasing the peer lock
         let mut steal_info: Option<(SocketAddr, ValidPieceIndex)> = None;
+        // BoltTorrent (issue #121): of files that cannot be written to now.
+        let held = self.state.unwritable.held();
 
         let result = self
             .state
@@ -2394,7 +2405,9 @@ impl PeerHandler {
                     priority_pieces: self.state.streams.iter_next_pieces(&self.state.lengths),
                     file_priorities,
                     file_infos: &self.state.metadata.file_infos,
-                    peer_has_piece: |p| bf.get(p.get() as usize).map(|v| *v) == Some(true),
+                    peer_has_piece: |p| {
+                        bf.get(p.get() as usize).map(|v| *v) == Some(true) && !unwritable::is_held(&held, p)
+                    },
                     can_steal: |p| {
                         self.state.piece_lock(p).try_write().is_some()
                     },
@@ -2962,14 +2975,14 @@ impl PeerHandler {
             state.on_piece_write(chunk_info.piece_index);
             if !cfg!(feature = "_disable_disk_write_net_benchmark") {
                 match state.write_block(addr, piece, chunk_info) {
-                    Ok(()) => {}
+                    Ok(()) => state.block_written(chunk_info),
                     Err(e) => {
-                        error!(
-                            id = state.shared.id,
-                            info_hash = ?state.shared.info_hash,
-                            "FATAL: error writing chunk to disk: {e:#}"
-                        );
-                        return state.on_fatal_error(e);
+                        // The piece may go to another peer from here on.
+                        drop(ppl_guard);
+                        state.block_not_written(chunk_info, e)?;
+                        state.on_session_counters(|c| c.wasted_bytes(piece.len() as u64));
+                        state.give_back(addr, chunk_info.piece_index);
+                        return Ok(());
                     }
                 };
             }

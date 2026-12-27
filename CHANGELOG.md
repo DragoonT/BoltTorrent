@@ -76,6 +76,8 @@ items into the signed update file. -->
   the download had never been started, and an unrelated longer file of the same name lost its end. Files get their length when you start the download.
 - If a longer file with nothing of the torrent in it lies in the place of a download's file, the download does not start over it. BoltTorrent leaves the
   file as it is, names it in the events and waits: move it away and check again, or choose **Download the rest here** to write over it.
+- If another program holds a file for a moment, or a network share does not answer in time, a download goes on by itself. It tries that file again for
+  about a minute. If that does not help, it stops with the error as before and is started again every 5 minutes, without a new message each time.
 
 ## 2.9.1 — 2026-12-27
 

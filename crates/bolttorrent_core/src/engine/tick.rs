@@ -46,6 +46,7 @@ impl Shared {
             // written by the next look.
             self.write_events();
         }
+        self.try_stopped();
         self.start_recoveries();
         self.start_pending_moves();
         self.look_after_parts();
@@ -171,7 +172,17 @@ impl Shared {
                 telemetry.record_event(EventKind::CheckDone, Some(seed), &text);
                 self.journal_checked(&seed.info_hash, &stats);
             }
-            if new_error {
+            if seed.downloaded_total > down_before {
+                self.passing.over(&seed.info_hash);
+            }
+            let tell = new_error
+                && handle.with_state(|s| match s {
+                    ManagedTorrentState::Error(e) => {
+                        self.passing.stopped(seed, e, stats.error.as_deref().unwrap_or_default())
+                    }
+                    _ => true,
+                });
+            if tell {
                 telemetry.record_event(
                     EventKind::TorrentError,
                     Some(seed),

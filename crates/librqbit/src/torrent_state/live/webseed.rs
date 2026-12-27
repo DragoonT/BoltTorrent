@@ -240,7 +240,7 @@ impl TorrentStateLive {
             match self.webseed_fetch(&ws, piece).await {
                 Ok(()) => ws.on_success(),
                 Err(e) => {
-                    self.webseed_release(ws.addr, piece);
+                    self.give_back(ws.addr, piece);
                     let delay = ws.on_failure();
                     warn!(
                         id = self.shared.id,
@@ -255,6 +255,7 @@ impl TorrentStateLive {
 
     fn webseed_acquire(&self, addr: PeerHandle) -> crate::Result<Option<ValidPieceIndex>> {
         let result = {
+            let held = self.unwritable.held();
             let mut g = self.lock_write("webseed_acquire");
             let TorrentStateLocked {
                 pieces,
@@ -270,7 +271,7 @@ impl TorrentStateLive {
                 priority_pieces: self.streams.iter_next_pieces(&self.lengths),
                 file_priorities,
                 file_infos: &self.metadata.file_infos,
-                peer_has_piece: |_| true,
+                peer_has_piece: |p| !super::unwritable::is_held(&held, p),
                 can_steal: |p| self.piece_lock(p).try_write().is_some(),
             })
         };
@@ -283,20 +284,6 @@ impl TorrentStateLive {
             }
             AcquireResult::NoneAvailable => None,
         })
-    }
-
-    /// Gives back a piece the web seed could not deliver, if it still holds it.
-    fn webseed_release(&self, addr: PeerHandle, piece: ValidPieceIndex) {
-        {
-            let mut g = self.lock_write("webseed_release");
-            if let Ok(pieces) = g.get_pieces_mut()
-                && pieces.get_inflight(piece).is_some_and(|i| i.peer == addr)
-            {
-                pieces.take_inflight(piece);
-                pieces.mark_piece_hash_failed(piece);
-            }
-        }
-        self.new_pieces_notify.notify_waiters();
     }
 
     async fn webseed_fetch(&self, ws: &WebSeed, piece: ValidPieceIndex) -> anyhow::Result<()> {
@@ -400,12 +387,12 @@ impl TorrentStateLive {
                 &Piece::from_data(piece.get(), chunk.offset, block),
                 &chunk,
             ) {
-                tracing::error!(
-                    id = self.shared.id,
-                    "FATAL: error writing chunk from a web seed to disk: {e:#}"
-                );
-                return self.on_fatal_error(e);
+                drop(piece_lock);
+                self.block_not_written(&chunk, e)?;
+                self.give_back(addr, piece);
+                return Ok(());
             }
+            self.block_written(&chunk);
         }
 
         let download_time = {

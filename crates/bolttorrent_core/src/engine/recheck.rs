@@ -87,6 +87,7 @@ impl Shared {
             return Err(e.context("Could not clear the saved piece verification data"));
         }
         self.seed_errors.lock().remove(hash);
+        self.passing.over(hash);
         self.telemetry.lock().observed.remove(hash);
         if let Some(seed) = self.store.lock().find_mut(hash) {
             seed.stalled_secs = 0;

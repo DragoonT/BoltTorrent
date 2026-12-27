@@ -45,6 +45,9 @@ pub(super) struct Stuck {
     pub(super) sizes: AtomicBool,
     /// Reads and writes that wait now, and the most writes at once.
     waiting: AtomicU32,
+    /// Every write fails so.
+    pub(super) fails: parking_lot::Mutex<Option<std::io::ErrorKind>>,
+    failed: AtomicU32,
     most_writes: AtomicU32,
 }
 
@@ -115,6 +118,10 @@ impl TorrentStorage for StuckFiles {
         if held() {
             let now = self.stuck.wait(held);
             self.stuck.most_writes.fetch_max(now, Ordering::SeqCst);
+        }
+        if let Some(kind) = *self.stuck.fails.lock() {
+            self.stuck.failed.fetch_add(1, Ordering::SeqCst);
+            return Err(std::io::Error::from(kind).into());
         }
         self.inner.pwrite_all(file_id, offset, buf)
     }
@@ -367,4 +374,39 @@ async fn a_disk_that_writes_slowly_holds_the_peers_back() {
     assert!(std::fs::read(at.join("data.bin")).unwrap() == *data);
     sending.abort_all();
     session.stop().await;
+}
+
+/// Issue #121: another program holds the file for three seconds. The download waits for it, asks for little meanwhile,
+/// and goes on by itself. A disk without room stops it at once.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_file_held_for_a_moment_does_not_stop_the_download() {
+    use std::io::ErrorKind;
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let (seed, _, wanted) = seeder(&root.join("seed"), 60).await;
+    let session = session_with(root, |_| {}).await;
+    for (kind, passes) in [(ErrorKind::TimedOut, true), (ErrorKind::StorageFull, false)] {
+        let stuck = Arc::new(Stuck::default());
+        *stuck.fails.lock() = Some(kind);
+        let out = root.join(format!("{kind:?}"));
+        let download = leech(&session, &wanted, &out, Some(StuckFactory(stuck.clone()).boxed())).await;
+        add_peer(&download, seed.listen_addr().unwrap());
+        let is_error = || download.with_state(|s| matches!(s, crate::ManagedTorrentState::Error(_)));
+        if !passes {
+            wait_for("the error", Duration::from_secs(10), is_error).await;
+            continue;
+        }
+        tokio::time::sleep(Duration::from_secs(3)).await;
+        let stats = download.stats();
+        assert!(!is_error() && stats.progress_bytes == 0, "nothing is here that was not written");
+        let failed = stuck.failed.load(Ordering::SeqCst);
+        assert!((2..60 * 3).contains(&failed), "{failed} writes in three seconds");
+        *stuck.fails.lock() = None;
+        let done = tokio::time::timeout(Duration::from_secs(30), download.wait_until_completed()).await;
+        done.expect("it goes on by itself").unwrap();
+        assert!(std::fs::read(out.join("data.bin")).unwrap() == std::fs::read(root.join("seed/data.bin")).unwrap());
+        session.delete(download.id().into(), false).await.unwrap();
+    }
+    session.stop().await;
+    seed.stop().await;
 }
