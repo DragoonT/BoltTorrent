@@ -14,6 +14,8 @@ items into the signed update file. -->
 - Removing a download that never finished offers to delete its files as well: when all of them came through BoltTorrent and go
   to the Recycle Bin, **Delete the files too** is ticked already. Take the tick off and they stay. The setting **Where deleted
   files go** now says that it is about that tick.
+- Unticked files that are still on the disk can be deleted with a button over the list on the **Files** tab, **Delete unticked**.
+  Until now that was only in the menu of a right click.
 
 ## 2.9.1 — 2026-12-27
 

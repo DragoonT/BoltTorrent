@@ -195,3 +195,43 @@ fn a_seeds_files_are_never_offered_for_deletion(cx: &mut TestAppContext) {
     assert!(w.drawn("file-menu-copy"));
     assert!(!w.drawn("file-menu-delete") && !w.drawn("file-menu-rename"));
 }
+
+/// Issue #111: unticked files still on the disk have a button over the list, not only a line of a
+/// menu. While the bar with Apply asks about those unticked just now it is not there, and the lines
+/// under it stay where they are.
+#[gpui_kit::test]
+fn unticked_files_have_a_button_over_the_list(cx: &mut TestAppContext) {
+    let _lang = crate::i18n::own_lang();
+    crate::i18n::set_lang(Lang::En);
+    for look in [Look::Classic, Look::Tablo] {
+        let mut w = open(cx, look);
+        let hash = files_of(&mut w, look, sintel);
+        const BUTTON: &str = "dt-delete-unticked";
+        assert!(!w.drawn(BUTTON), "{look:?}: nothing is unticked");
+        tick(&mut w, 1);
+        assert!(w.drawn("dt-delete-files") && !w.drawn(BUTTON), "{look:?}: the bar asks already");
+        w.click_at("dt-apply");
+        w.tick_until("the button comes", |w| w.drawn(BUTTON) && !w.drawn("dt-apply"));
+
+        // Another one unticked, and back.
+        let line = |w: &mut Win| bounds(w, "ft-line-0".to_owned()).unwrap().top();
+        let stood = line(&mut w);
+        tick(&mut w, 2);
+        assert!(w.drawn("dt-delete-files") && !w.drawn(BUTTON), "{look:?}");
+        assert_eq!(line(&mut w), stood, "{look:?}: the lines stay");
+        tick(&mut w, 2);
+        assert!(w.drawn(BUTTON), "{look:?}");
+        // Ticked again, there is nothing to delete.
+        tick(&mut w, 1);
+        assert!(!w.drawn(BUTTON), "{look:?}");
+        assert_eq!(line(&mut w), stood, "{look:?}: the lines stay");
+        tick(&mut w, 1);
+
+        w.click_at(BUTTON);
+        assert_eq!(asked(&mut w), "Delete “02 — part 2.mkv” from the disk?", "{look:?}");
+        w.click_at("confirm-ok");
+        assert_eq!(said(&mut w, ToastTone::Ok), "Deleted from the disk: 1 file", "{look:?}");
+        assert_eq!(skipped(&mut w, &hash), (vec![1], vec![1]), "{look:?}");
+        w.tick_until("nothing is left to delete", |w| !w.drawn(BUTTON));
+    }
+}

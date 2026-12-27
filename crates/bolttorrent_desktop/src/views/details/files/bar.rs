@@ -211,6 +211,16 @@ impl DetailsView {
         if compact && all > 1 {
             bar = bar.child(self.files_order_tools(editable, order, window, p, cx));
         }
+        // Tablo's panel has no room for it beside the order: a line of its own, under the ticks.
+        let narrow = compact && self.room.is_some_and(|r| r < 540. * super::super::panel::text_scale());
+        let mut under = None;
+        if let Some(unticked) = editable.then(|| self.unticked_button(p, cx)).flatten() {
+            if narrow {
+                under = Some(div().flex().px(px(6.)).pb(px(6.)).child(unticked));
+            } else {
+                bar = bar.child(unticked);
+            }
+        }
         // Where there is no room for it, «⋯» at the foot has it.
         if media && !self.tight() {
             let h = t.info_hash.clone();
@@ -238,7 +248,7 @@ impl DetailsView {
             let focused = b.focus_handle(cx).is_focused(window);
             div().px(px(16.)).pt(px(6.)).child(ui::input(b, focused, p).max_w(px(420.)))
         });
-        div().col().children(filter).child(bar).into_any_element()
+        div().col().children(filter).child(bar).children(under).into_any_element()
     }
 
     /// Tablo's order of the files, narrow enough for the panel: what by (a select) and which

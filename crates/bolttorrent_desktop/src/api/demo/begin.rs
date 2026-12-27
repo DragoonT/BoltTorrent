@@ -533,6 +533,9 @@ impl State {
         if scenario == Scenario::Chosen {
             check_files::set(self);
         }
+        if scenario == Scenario::Unticked {
+            drop_files::set(self);
+        }
         if scenario == Scenario::Bans {
             let near = (1..=36).map(|i| format!("198.51.100.{}", i * 47 % 251));
             let more = ["203.0.113.0/24", "2001:db8:5::/48", "192.0.2.7", "192.0.2.40-192.0.2.77"].map(str::to_owned);

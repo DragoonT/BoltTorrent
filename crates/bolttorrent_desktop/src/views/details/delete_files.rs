@@ -5,7 +5,7 @@
 use std::{cell::Cell, collections::HashSet, path::PathBuf, rc::Rc};
 
 use gpui_kit::{
-    AnyElement, AsyncApp, ClipboardItem, Context, Div, FocusHandle, InteractiveElement as _,
+    AnyElement, AsyncApp, ClipboardItem, Context, Div, FocusHandle, InteractiveElement as _, IntoElement as _,
     MouseDownEvent, ParentElement as _, Pixels, Point, StatefulInteractiveElement as _, Styled as _,
     WeakEntity, Window, div, px,
 };
@@ -17,7 +17,7 @@ use crate::{
     i18n::{L, Lf, here, has_trash, plural},
     model::{AppModel, ToastRun, ToastTone},
     present::{after_colon, engine_text},
-    theme::Palette,
+    theme::{Palette, glyph},
     views::session_ctl::{self, Confirm},
 };
 
@@ -319,13 +319,48 @@ impl DetailsView {
         Some(ui::menu_at("file-menu", menu, card, Self::esc_file_menu, close, window, cx))
     }
 
+    /// Files unticked now, not applied yet, with data on the disk: the bar with Apply asks about them.
+    fn just_unticked(&self) -> Vec<&FileRow> {
+        let Some(sel) = self.sel.as_ref().filter(|s| self.dirty && !s.is_empty()) else {
+            return Vec::new();
+        };
+        (self.files.iter().flatten())
+            .filter(|f| f.included && f.have_bytes > 0 && !sel.contains(&f.index))
+            .collect()
+    }
+
+    /// Over the files, while unticked ones have data on the disk: the menu's "Delete all unticked"
+    /// where it can be seen (issue #111). While the bar with Apply asks about files unticked just
+    /// now it is not drawn, and its place stays: the lines do not move under a pointer that ticks.
+    pub(super) fn unticked_button(&self, p: &Palette, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let sel = self.sel.as_ref()?;
+        // Asked in this order: a torrent may have ten thousand files.
+        let mut there = (self.files.iter().flatten())
+            .filter(|f| !f.included && !f.deleted && f.have_bytes > 0)
+            .peekable();
+        there.peek()?;
+        let n = there.filter(|f| !sel.contains(&f.index)).count();
+        let shown = n > 0 && !sel.is_empty() && self.just_unticked().is_empty();
+        let label = Lf!("Delete unticked ({n})…", "Удалить неотмеченные ({n})…");
+        let button = button("dt-delete-unticked", Variant::Quiet, true, Some(glyph::DELETE), label, !shown, p);
+        Some(if shown {
+            button
+                .debug_selector(|| "dt-delete-unticked".into())
+                .tooltip(ui::tip(L(
+                    "Unticked files that are still on the disk. You will be asked first",
+                    "Неотмеченные файлы, которые ещё лежат на\u{a0}диске. Сначала будет вопрос",
+                )))
+                .on_click(cx.listener(|this, _, _, cx| this.ask_delete_files(this.deletable(None), cx)))
+                .into_any_element()
+        } else {
+            button.invisible().into_any_element()
+        })
+    }
+
     /// Beside Apply: files unticked now, with data on the disk, stay there unless they are deleted
     /// too. None when nothing of them is there, or nothing would be left in the torrent.
     pub(super) fn unticked_part(&self, p: &Palette, cx: &mut Context<Self>) -> Option<Div> {
-        let sel = self.sel.as_ref().filter(|s| !s.is_empty())?;
-        let gone: Vec<&FileRow> = (self.files.iter().flatten())
-            .filter(|f| f.included && f.have_bytes > 0 && !sel.contains(&f.index))
-            .collect();
+        let gone = self.just_unticked();
         if gone.is_empty() {
             return None;
         }

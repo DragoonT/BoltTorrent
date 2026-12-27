@@ -16,6 +16,17 @@ pub(super) struct Dropped {
     gone: HashSet<u32>,
 }
 
+/// `--scenario unticked`.
+pub(super) fn set(st: &mut State) {
+    st.settings.adding.remove_mode = RemoveMode::RecycleBin;
+    let sintel = st.torrents.iter_mut().find(|t| t.t.name.starts_with("Sintel"));
+    if let Some(t) = sintel {
+        let only = (0..t.files.len() as u32).filter(|i| ![1, 2, 4].contains(i)).collect();
+        t.choosing(&only);
+        t.only = Some(only);
+    }
+}
+
 impl MockTorrent {
     fn chosen(&self, i: u32) -> bool {
         self.only.as_ref().is_none_or(|o| o.contains(&i))

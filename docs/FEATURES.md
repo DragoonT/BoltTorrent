@@ -122,7 +122,8 @@ A link to a file that is not a torrent (`.zip`, `.mp4`, an installer) downloads 
 - **Move files…** takes a torrent to another folder or drive
 - **Use existing folder…** points a torrent at a folder that already has its files, under any name. They are checked by
   reading only, and nothing in the old folder is touched
-- Delete some files of a torrent from the disk and go on seeding the rest
+- Delete some files of a torrent from the disk and go on seeding the rest: from a file's menu, or with **Delete unticked**
+  over the list, which is there while unticked files are still on the disk
 - Check a whole torrent again, or only the files you pick: one film of a huge torrent is checked quickly. BoltTorrent
   offers to cut off what is extra at the end of a file
 - **Mark as complete…** starts seeding a download whose files you copied in yourself, without a full check. Each piece is

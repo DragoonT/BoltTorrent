@@ -68,6 +68,9 @@ pub enum Scenario {
     /// Chosen files of a download checked, each with another result, and such a check under way
     /// (issue #42, `demo/check_files.rs`).
     Chosen,
+    /// Normal, deleted files go to the bin, and a finished download has unticked files still on the
+    /// disk (issues #109 and #111, `demo/drop_files.rs`).
+    Unticked,
     /// Two finished downloads, one refused by its trackers every few minutes (`demo/again.rs`).
     Again,
     /// Some forty addresses are banned by hand (issue #95).
@@ -156,6 +159,7 @@ impl Scenario {
             "stops" => Some(Scenario::Stops),
             "slow" => Some(Scenario::Slow),
             "chosen" => Some(Scenario::Chosen),
+            "unticked" => Some(Scenario::Unticked),
             "bans" => Some(Scenario::Bans),
             "bans-long" => Some(Scenario::BansLong),
             "links" => Some(Scenario::Links),
