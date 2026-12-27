@@ -222,14 +222,11 @@ async fn a_deleted_file_comes_back_while_the_rest_waits() {
     let damaged = read(&pack.folder(), "a.bin");
     b.engine.set_only_files(&seed.info_hash, vec![0, 1, 2]).await.unwrap();
     assert!(b.sh().seed(&seed.info_hash).unwrap().deleted_files.is_empty());
-    b.until("it runs", || b.missing(seed) == Some(2 * P)).await;
-    // Still 0 to 4 and 7; and 8 and 9, to be sampled as any saved piece of a torrent opened again.
-    assert_eq!(b.row(seed).rest.unwrap().bytes, 8 * P);
-    assert!(pack.have().is_empty());
-    b.meet(seed, pack.peer).await;
+    // From the peer it had, called back at once: the two pieces may be here before anybody looks (issue #51).
     b.until("the middle of b is here", || b.missing(seed) == Some(0)).await;
     b.tick().await;
     let row = b.row(seed);
+    // Still 0 to 4 and 7; and 8 and 9, to be sampled as any saved piece of a torrent opened again.
     assert_eq!((row.state, row.rest.unwrap().bytes), (SeedState::CheckWaiting, 8 * P));
     assert_eq!((pack.have(), pack.downloaded().await), (vec![5, 6], 4 * P));
     assert!(read(&pack.folder(), "a.bin") == damaged, "nothing is written over what was not read");
