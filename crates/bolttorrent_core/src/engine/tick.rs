@@ -452,6 +452,10 @@ fn not_whole_now(
         seed.forced = false;
         seed.set_pause_reason(Some(PauseReason::Manual));
     }
+    if others.is_some() {
+        // Put there since it was added: not to be offered for the bin with it.
+        seed.only_ours = false;
+    }
     let mut changed = seed.finished_unix.take().is_some() || others.is_some();
     (seed.move_due, seed.done_due, seed.check_due) = (false, false, false);
     if seed.pause_reason == Some(PauseReason::Ratio) {

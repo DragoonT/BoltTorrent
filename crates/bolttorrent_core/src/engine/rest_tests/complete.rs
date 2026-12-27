@@ -209,7 +209,12 @@ async fn other_files_under_its_names_are_not_downloaded_over() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_new_download_asks_before_it_cuts_somebody_elses_file() {
     let dir = tempfile::tempdir().unwrap();
-    let d = Done::new(dir.path(), 150, |s| s.set_pause_reason(Some(PauseReason::Manual))).await;
+    // Nothing was there when it was added; the files of somebody else came later.
+    let stopped = |s: &mut Seed| {
+        s.set_pause_reason(Some(PauseReason::Manual));
+        s.only_ours = true;
+    };
+    let d = Done::new(dir.path(), 150, stopped).await;
     let (longer, shorter) = (noise(997, 5 * PIECE + 9), noise(996, PIECE));
     put_file(&d.b.engine, &d.seed, "a.bin", &longer);
     put_file(&d.b.engine, &d.seed, "b/b.bin", &shorter);
@@ -226,6 +231,7 @@ async fn a_new_download_asks_before_it_cuts_somebody_elses_file() {
     assert!(untouched(), "a check changes no file");
     let found = d.record().found_part.unwrap();
     assert_eq!((found.total, found.found, found.mismatched, found.missing()), (3, 2, 2, 1));
+    assert!(!d.record().only_ours, "nor are they offered for the bin with it");
     let events = d.b.engine.events();
     let named = |e: &&crate::status::Event| e.text.starts_with("Another file lies in the place of a.bin. ");
     assert_eq!(events.iter().filter(named).count(), 1, "{events:?}");

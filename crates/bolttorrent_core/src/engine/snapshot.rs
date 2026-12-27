@@ -567,7 +567,7 @@ fn row_of_record(seed: &Seed, listed: &Listed, at: &Lists) -> TorrentRow {
         auto_tmm: seed.auto_tmm,
         folder_by_hand: seed.folder_by_hand,
         private: meta.is_some_and(|meta| meta.private),
-        ours_to_bin: seed.only_ours && seed.finished_unix.is_none(),
+        ours_to_bin: seed.only_ours && seed.finished_unix.is_none() && seed.found_part.is_none(),
         ..TorrentRow::default()
     }
 }
