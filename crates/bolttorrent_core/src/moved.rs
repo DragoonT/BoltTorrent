@@ -87,6 +87,8 @@ impl Moved {
     /// In a copy it is set aside: it is the original that finishes it, and here it would remove files the original
     /// has in its list. An error when that cannot be done, for then nothing may start.
     pub(crate) fn take_over(&self) -> anyhow::Result<()> {
+        // The direct downloads, an unfinished one with the part of its file.
+        mend_file(&self.to.join("direct.json"), &|path| self.path(path));
         let is_copy = self.from.iter().any(|root| root.join("seeds.json").exists());
         // Also what is to be made there yet.
         let place = |path: &Path| self.path(path).or_else(|| self.here(path).filter(|_| !path.exists()));
@@ -172,5 +174,30 @@ mod tests {
         assert_eq!(moved.path(&show), None, "it is still there, and here is only an empty folder");
         std::fs::write(new.join("downloads").join("Show").join("1.mkv"), "x").unwrap();
         assert_eq!(moved.path(&show), Some(new.join("downloads").join("Show")), "a copy has its own");
+    }
+
+    #[test]
+    fn direct_downloads_follow_the_folder() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (old, new) = (tmp.path().join("old"), tmp.path().join("new"));
+        std::fs::create_dir_all(new.join(TORRENTS)).unwrap();
+        std::fs::create_dir_all(new.join("downloads")).unwrap();
+        std::fs::write(new.join(TORRENTS).join("a.torrent"), "a").unwrap();
+        std::fs::write(new.join("downloads").join("film.iso.!qB"), "half").unwrap();
+        let direct = |folder: PathBuf| crate::direct::Direct {
+            name: "film.iso".into(),
+            ending: ".!qB".into(),
+            have: 4,
+            folder,
+            ..serde_json::from_value(serde_json::json!({
+                "id": "1", "url": "https://h/film.iso", "name": "", "folder": "", "ending": "", "added_unix": 1
+            }))
+            .unwrap()
+        };
+        let file = new.join("direct.json");
+        crate::direct::save(&file, &[direct(old.join("downloads")), direct("D:\\Films".into())]).unwrap();
+        let mut seeds = [Seed { torrent_file: old.join(TORRENTS).join("a.torrent"), ..Seed::default() }];
+        Moved::torrents(&mut seeds, &new).unwrap().take_over().unwrap();
+        assert_eq!(crate::direct::load(&file), [direct(new.join("downloads")), direct("D:\\Films".into())]);
     }
 }
