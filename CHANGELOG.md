@@ -35,6 +35,8 @@ items into the signed update file. -->
 - BoltTorrent tells trackers and other peers its own name: `BoltTorrent/` and its version, and a peer id that begins with `-Bo`.
   Until now it said `rqbit 9.1.0`, the name of the engine it is built on. If a private tracker had allowed that name, ask it to allow
   the new one. `peer_id_prefix` in config.toml changes the peer id, now for downloads as well as for seeding through a VPN.
+- The server starts also when the folder of the alternative Web UI is gone or its drive is not connected. Until now it ended with
+  "Folder not found" and nothing was seeded. The log says that the page is missing, the setting stays, and the page is back with the folder.
 
 ## 2.9.1 — 2026-12-27
 

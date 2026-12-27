@@ -449,7 +449,7 @@ pub(crate) async fn prepare(
     let mut next = cur.clone();
     edit(&mut next)?;
     let next = next.normalized();
-    next.validate()?;
+    next.validate_change(&cur)?;
     let ready = if cur.listener_changed(&next) {
         let same_files = WebUiSettings {
             cert_path: cur.cert_path.clone(),
@@ -645,6 +645,15 @@ async fn upkeep(state: &Arc<AppState>) {
 
 /// Background work of the Web UI: Dynamic DNS and `upkeep`.
 pub(crate) fn start_jobs(state: &Arc<AppState>) {
+    let settings = state.webui.settings.lock().clone();
+    if settings.alt_webui_missing() {
+        tracing::warn!(
+            "Web UI: the folder of the alternative Web UI is not there: {}. Its pages answer \
+             \"Not Found\" until it is; the API works, and alternative_webui_enabled=false in \
+             app/setPreferences brings the built-in page back",
+            settings.alt_webui_path
+        );
+    }
     state.tasks.spawn(dyndns::run(state.clone()));
     let st = state.clone();
     state.tasks.spawn(async move {

@@ -96,7 +96,7 @@ impl SettingsView {
                 let mut next = view.settings.clone();
                 let to = !*flag(&mut next);
                 *flag(&mut next) = to;
-                match web_precheck(&next) {
+                match web_precheck(&view.settings, &next) {
                     Some(e) => {
                         this.web.refused = Some((id, e));
                         this.web.opened = Some(id);
@@ -277,18 +277,24 @@ mod tests {
             https: true,
             ..WebUiSettings::default()
         };
-        assert!(web_precheck(&s).is_some(), "HTTPS without its files");
+        let was = WebUiSettings { enabled: true, ..WebUiSettings::default() };
+        assert!(web_precheck(&was, &s).is_some(), "HTTPS without its files");
         s.cert_path = "C:\\c.pem".into();
         s.key_path = "C:\\k.pem".into();
-        assert!(web_precheck(&s).is_none());
+        assert!(web_precheck(&was, &s).is_none());
         s.alt_webui_enabled = true;
         assert!(
-            web_precheck(&s).is_some(),
+            web_precheck(&was, &s).is_some(),
             "another web UI without its folder"
         );
+        s.alt_webui_path = "C:\\no such folder\\ui".into();
+        assert!(web_precheck(&was, &s).is_some(), "a folder that is not there");
+        let mut other = s.clone();
+        other.csrf = false;
+        assert!(web_precheck(&s, &other).is_none(), "it went away later: another switch still flips");
         s.enabled = false;
         assert!(
-            web_precheck(&s).is_none(),
+            web_precheck(&was, &s).is_none(),
             "nothing is checked while it is off"
         );
     }

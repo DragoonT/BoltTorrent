@@ -718,7 +718,7 @@ impl Planner<'_, '_> {
             }
             None => {}
         }
-        next.validate().with_context(|| self.copy.unreadable("webui"))?;
+        next.validate_change(&here).with_context(|| self.copy.unreadable("webui"))?;
         let changed = self.changes(Part::WebUi, "webui", &was, &serde_json::to_value(&next)?);
         if changed || !next.dyndns_password.is_empty() {
             self.p.webui = Some(next);

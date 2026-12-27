@@ -176,7 +176,7 @@ impl NetworkApi for DemoCalls {
 
     fn set_webui(&self, settings: WebUiSettings, password: Option<String>) -> Call<()> {
         let settings = settings.normalized();
-        let checked = settings.validate().and_then(|()| match &password {
+        let checked = settings.validate_change(&self.web.lock().settings).and_then(|()| match &password {
             Some(p) if p.chars().count() < 6 => {
                 bail!("The password must be at least 6 characters long")
             }

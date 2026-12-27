@@ -499,6 +499,66 @@ fn a_later_launch_reaches_the_server() {
     run.join().unwrap().unwrap();
 }
 
+/// A page that is not there (a deleted folder, a drive that is not connected) stops no seeding (#118).
+#[test]
+fn a_server_comes_up_without_the_folder_of_its_other_web_ui() {
+    let s = Server::new(&[]);
+    let ui = s.dir.path().join("ui");
+    std::fs::create_dir_all(ui.join("public")).unwrap();
+    std::fs::write(ui.join("public").join("index.html"), "another page").unwrap();
+    let folder = ui.display().to_string();
+    let set = |prefs: serde_json::Value| {
+        url::form_urlencoded::Serializer::new(String::new())
+            .append_pair("json", &prefs.to_string())
+            .finish()
+    };
+    let page = || async {
+        reqwest::Client::builder()
+            .no_proxy()
+            .build()
+            .unwrap()
+            .get(format!("http://127.0.0.1:{}/", s.port))
+            .send()
+            .await
+            .unwrap()
+    };
+    let run = s.start();
+    block_on(async {
+        let sid = s.sign_in().await;
+        let on = set(serde_json::json!({"alternative_webui_enabled": true, "alternative_webui_path": folder}));
+        assert_eq!(s.call(&sid, "app/setPreferences", &on).await.status().as_u16(), 200);
+        s.call(&sid, "app/shutdown", "").await;
+    });
+    run.join().unwrap().unwrap();
+    std::fs::rename(&ui, s.dir.path().join("elsewhere")).unwrap();
+
+    let run = s.start();
+    block_on(async {
+        let sid = s.sign_in().await;
+        assert_eq!(s.call(&sid, "app/version", "").await.status().as_u16(), 200);
+        let prefs: serde_json::Value = s.call(&sid, "app/preferences", "").await.json().await.unwrap();
+        assert_eq!(prefs["alternative_webui_enabled"], true, "the setting stays");
+        assert_eq!(prefs["alternative_webui_path"], folder.as_str());
+        assert_eq!(page().await.status().as_u16(), 404);
+        // Something else can be changed meanwhile, but whoever sets a folder is told it is not there.
+        let other = set(serde_json::json!({"web_ui_session_timeout": 7200}));
+        assert_eq!(s.call(&sid, "app/setPreferences", &other).await.status().as_u16(), 200);
+        let wrong = set(serde_json::json!({"alternative_webui_path": format!("{folder}-2")}));
+        let r = s.call(&sid, "app/setPreferences", &wrong).await;
+        assert_eq!(r.status().as_u16(), 400);
+        assert!(r.text().await.unwrap().contains("Folder not found"));
+        // The folder is back: its page is served without a restart.
+        std::fs::rename(s.dir.path().join("elsewhere"), &ui).unwrap();
+        assert_eq!(page().await.text().await.unwrap(), "another page");
+        std::fs::remove_dir_all(&ui).unwrap();
+        let off = set(serde_json::json!({"alternative_webui_enabled": false}));
+        assert_eq!(s.call(&sid, "app/setPreferences", &off).await.status().as_u16(), 200);
+        assert_eq!(page().await.status().as_u16(), 200, "the built-in page");
+        s.call(&sid, "app/shutdown", "").await;
+    });
+    run.join().unwrap().unwrap();
+}
+
 /// The owner's rule for `seeds.json`: a damaged list is never written over and nobody is asked.
 #[test]
 fn a_damaged_list_stops_the_start_and_stays() {

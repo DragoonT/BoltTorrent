@@ -135,6 +135,33 @@ impl WebUiSettings {
         self
     }
 
+    /// `validate`, and the folder of the alternative Web UI is there when it is what changes. One
+    /// that went away later (a drive that is not connected) stops nothing: not a start, and no
+    /// change of something else.
+    pub fn validate_change(&self, from: &Self) -> anyhow::Result<()> {
+        self.validate()?;
+        ensure!(
+            !self.alt_webui_changed(from) || !self.alt_webui_missing(),
+            "Folder not found: {}",
+            self.alt_webui_path
+        );
+        Ok(())
+    }
+
+    /// The alternative Web UI is switched on, or gets another folder.
+    pub fn alt_webui_changed(&self, from: &Self) -> bool {
+        let of = |s: &Self| (s.enabled && s.alt_webui_enabled).then(|| s.alt_webui_path.trim().to_owned());
+        of(self) != of(from)
+    }
+
+    /// The alternative Web UI is in use and its folder is not there.
+    pub fn alt_webui_missing(&self) -> bool {
+        self.enabled
+            && self.alt_webui_enabled
+            && !std::path::Path::new(self.alt_webui_path.trim()).is_dir()
+    }
+
+    /// Everything that can be told from the settings alone.
     pub fn validate(&self) -> anyhow::Result<()> {
         ensure!(self.port >= 1024, "Choose a port from 1024 to 65535");
         if self.address != "*" {
@@ -157,11 +184,6 @@ impl WebUiSettings {
             ensure!(
                 !self.alt_webui_path.is_empty(),
                 "Choose the folder of the alternative Web UI"
-            );
-            ensure!(
-                std::path::Path::new(&self.alt_webui_path).is_dir(),
-                "Folder not found: {}",
-                self.alt_webui_path
             );
         }
         if self.bypass_whitelist_enabled {

@@ -22,9 +22,9 @@ pub(in crate::views::settings) enum WebBox {
     DynPass,
 }
 
-/// What the Web UI would refuse in `s` because a switch needs a field below it, in the
-/// reader's words (the service says it in English, as an error).
-pub(super) fn web_precheck(s: &WebUiSettings) -> Option<String> {
+/// What the Web UI would refuse in `s`, changed from `was`, because a switch needs a field below
+/// it, in the reader's words (the service says it in English, as an error).
+pub(super) fn web_precheck(was: &WebUiSettings, s: &WebUiSettings) -> Option<String> {
     if !s.enabled {
         return None;
     }
@@ -48,7 +48,7 @@ pub(super) fn web_precheck(s: &WebUiSettings) -> Option<String> {
                 .to_owned(),
             );
         }
-        if !std::path::Path::new(dir).is_dir() {
+        if s.alt_webui_changed(was) && s.alt_webui_missing() {
             return Some(Lf!("Folder not found: {dir}", "Папка не найдена: {dir}"));
         }
     }
