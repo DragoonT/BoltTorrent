@@ -6,7 +6,30 @@
 //! standard library leaves it at the error. The `fsync` that such a folder does know sends the data to the server,
 //! and more cannot be asked of it. Everywhere else these are the standard library's calls and nothing more.
 
-use std::{fs::File, io};
+use std::{
+    fs::File,
+    io,
+    path::{Path, PathBuf},
+};
+
+/// BoltTorrent (issue #144): the file that `path` stands for: its target when it is a symbolic link, also one that is not
+/// there. Whoever puts a new file in the place of an old one by its name does it there, beside the target, or the
+/// link becomes an ordinary file and the real one stays old.
+pub fn behind_links(path: &Path) -> io::Result<PathBuf> {
+    let mut path = path.to_owned();
+    // As many as Linux follows.
+    for _ in 0..40 {
+        match std::fs::symlink_metadata(&path) {
+            Ok(m) if m.file_type().is_symlink() => {}
+            Err(e) if e.kind() != io::ErrorKind::NotFound => return Err(e),
+            _ => return Ok(path),
+        }
+        let target = std::fs::read_link(&path)?;
+        // A relative one begins in the folder of the link; an absolute one takes its place.
+        path = path.parent().map_or_else(|| target.clone(), |dir| dir.join(&target));
+    }
+    Err(io::Error::other(format!("{} is a link that leads back to itself", path.display())))
+}
 
 pub fn sync_all(file: &File) -> io::Result<()> {
     let done = file.sync_all();

@@ -1205,7 +1205,12 @@ fn write_generation<T: serde::de::DeserializeOwned>(path: &std::path::Path, byte
 /// a file of its own. So a save writes the list to the disk once, not twice. Where a drive has no second name for a
 /// file (exFAT), its bytes are written again.
 fn keep_as(path: &Path, backup: &Path, bytes: &[u8]) -> anyhow::Result<()> {
-    let second = path.with_extension("json.kept");
+    // The files themselves: a second name of a link would be one more link.
+    let (path, backup) = (&librqbit::sync::behind_links(path)?, &librqbit::sync::behind_links(backup)?);
+    // Beside a file of the user's it must not be the name of another one.
+    let mut second = backup.clone().into_os_string();
+    second.push(".new");
+    let second = PathBuf::from(second);
     let _ = std::fs::remove_file(&second);
     if std::fs::hard_link(path, &second).and_then(|()| std::fs::rename(&second, backup)).is_ok() {
         return Ok(());
@@ -1214,10 +1219,12 @@ fn keep_as(path: &Path, backup: &Path, bytes: &[u8]) -> anyhow::Result<()> {
     write_atomic(backup, bytes)
 }
 
-/// Writes a complete document to a separate file before publishing its name.
+/// Writes a complete document to a separate file before publishing its name. Behind a symbolic link that is the name of
+/// its target: the link stays (issue #144).
 pub fn write_atomic(path: &std::path::Path, bytes: &[u8]) -> anyhow::Result<()> {
     use std::io::Write as _;
-    let dir = path.parent().context("missing JSON file name")?;
+    let real = librqbit::sync::behind_links(path).with_context(|| format!("cannot write {}", path.display()))?;
+    let dir = real.parent().context("missing JSON file name")?;
     // Not `NamedTempFile::new_in`: it marks its files temporary, and the list would keep the mark.
     let mut file = tempfile::Builder::new().make_in(dir, |p| std::fs::File::create_new(p))?;
     file.write_all(bytes)?;
@@ -1229,7 +1236,7 @@ pub fn write_atomic(path: &std::path::Path, bytes: &[u8]) -> anyhow::Result<()> 
     // even a reader that lets it be replaced (another thread, the installer counting the torrents,
     // the virus scan of the version written a moment before). `rename` then replaces it the way
     // Unix does, where the drive allows.
-    std::fs::rename(file.path(), path)?;
+    std::fs::rename(file.path(), &real)?;
     file.disable_cleanup(true);
     Ok(())
 }
@@ -1237,6 +1244,46 @@ pub fn write_atomic(path: &std::path::Path, bytes: &[u8]) -> anyhow::Result<()> 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Issue #144: a list, and its copy, that are links into another folder: each save goes there, and they stay links.
+    #[test]
+    fn a_save_goes_through_a_symbolic_link() {
+        #[cfg(unix)]
+        use std::os::unix::fs::symlink;
+        #[cfg(windows)]
+        use std::os::windows::fs::symlink_file as symlink;
+        let dir = tempfile::tempdir().unwrap();
+        let (data, kept) = (dir.path().join("data"), dir.path().join("kept"));
+        for folder in [&data, &kept] {
+            std::fs::create_dir(folder).unwrap();
+        }
+        let (list, backup) = (data.join("seeds.json"), data.join("seeds.json.bak"));
+        if let Err(e) = symlink(kept.join("list.json"), &list) {
+            // Windows without the right to make links.
+            assert!(cfg!(windows), "{e}");
+            return;
+        }
+        // One from its own folder, one that leads to another link.
+        symlink("../kept/copy", &backup).unwrap();
+        symlink(kept.join("copy.json"), kept.join("copy")).unwrap();
+        let is_link = |p: &Path| std::fs::symlink_metadata(p).unwrap().is_symlink();
+        let read = |name: &str| serde_json::from_slice::<Vec<u32>>(&std::fs::read(kept.join(name)).unwrap()).unwrap();
+        for n in 1..=3u32 {
+            // The first one finds nothing behind the links.
+            save_json_with_backup(&list, &vec![n]).unwrap();
+            assert!(is_link(&list) && is_link(&backup) && is_link(&kept.join("copy")), "save {n}");
+            assert_eq!((read("list.json"), read("copy.json")), (vec![n], vec![n.max(2) - 1]), "save {n}");
+        }
+        let left = |p: &Path| std::fs::read_dir(p).unwrap().count();
+        assert_eq!((left(&data), left(&kept)), (2, 3), "nothing else is left behind");
+        // The folder of the target is gone: an error, and the link stays.
+        std::fs::remove_dir_all(&kept).unwrap();
+        assert!(save_json(&list, &vec![9u32]).is_err() && is_link(&list));
+        // One that leads to itself.
+        let round = data.join("round.json");
+        symlink(&round, &round).unwrap();
+        assert!(save_json(&round, &1u32).is_err());
+    }
 
     /// An installed copy's list: nothing in it changes, and nothing is written that 2.9.0 does not know.
     #[test]

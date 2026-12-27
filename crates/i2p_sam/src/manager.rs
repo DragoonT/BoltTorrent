@@ -232,6 +232,7 @@ impl SamManager {
     /// Sets a key the bridge refused aside (kept next to it) so that a new one is made.
     fn set_key_aside(&self) {
         if let Some(path) = self.cfg.key_file.as_ref() {
+            let path = &librqbit_core::sync::behind_links(path).unwrap_or_else(|_| path.clone());
             let bad = path.with_extension("bad");
             let _ = std::fs::remove_file(&bad);
             if let Err(e) = std::fs::rename(path, &bad) {
@@ -440,6 +441,7 @@ fn write_private(path: &std::path::Path, private: &str) -> anyhow::Result<()> {
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir)?;
     }
+    let path = &librqbit_core::sync::behind_links(path)?;
     let tmp = path.with_extension("tmp");
     {
         let mut f = std::fs::File::create(&tmp)?;

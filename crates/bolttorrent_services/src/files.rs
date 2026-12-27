@@ -138,8 +138,10 @@ pub fn load<T: DeserializeOwned + Default>(path: &Path) -> T {
     match serde_json::from_slice(&bytes) {
         Ok(v) => v,
         Err(e) => {
-            let bad = bad_name(path);
-            let archived = bolttorrent_core::disk::rename_noreplace(path, &bad);
+            // A link stays one: what it leads to is set aside.
+            let real = bolttorrent_core::sync::behind_links(path).unwrap_or_else(|_| path.to_owned());
+            let bad = bad_name(&real);
+            let archived = bolttorrent_core::disk::rename_noreplace(&real, &bad);
             match &archived {
                 Ok(()) => tracing::warn!(
                     "{} is damaged ({e}); kept as {}",

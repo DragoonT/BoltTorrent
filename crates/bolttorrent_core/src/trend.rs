@@ -928,7 +928,7 @@ impl Trend {
             Ok(doc) => (Self::from_doc(&doc), true),
             Err(e) => {
                 tracing::warn!("{} is damaged ({e}); starting a new one", path.display());
-                let _ = std::fs::rename(&path, path.with_extension("json.damaged"));
+                crate::telemetry::set_damaged_aside(&path);
                 (Self::default(), false)
             }
         }

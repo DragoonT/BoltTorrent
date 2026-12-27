@@ -80,6 +80,8 @@ items into the signed update file. -->
   about a minute. If that does not help, it stops with the error as before and is started again every 5 minutes, without a new message each time.
 - On Linux and the Mac, a download whose drive is not mounted no longer makes its folder on the system disk and goes on there. BoltTorrent remembers
   the drive each download is on, and without it a download that has no files yet says **Is its drive connected?**, as one with files does. Connect the drive and resume it.
+- If `seeds.json` or another file of BoltTorrent's data folder is a symbolic link, saving writes the file it leads to, and the link stays. Until
+  now the first save put an ordinary file in the place of the link, and the real one stayed old.
 
 ## 2.9.1 — 2026-12-27
 

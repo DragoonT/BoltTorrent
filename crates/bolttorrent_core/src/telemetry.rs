@@ -179,6 +179,13 @@ pub(crate) struct Telemetry {
     pub told: Option<Arc<librqbit::Journal>>,
 }
 
+/// Keeps a file that cannot be read beside the new one that is begun; behind a symbolic link that is where it leads.
+pub(crate) fn set_damaged_aside(path: &Path) {
+    if let Ok(real) = librqbit::sync::behind_links(path) {
+        let _ = std::fs::rename(&real, real.with_extension("json.damaged"));
+    }
+}
+
 impl Telemetry {
     pub fn load(data_dir: &Path) -> anyhow::Result<Self> {
         let path = data_dir.join("events.json");
@@ -190,7 +197,7 @@ impl Telemetry {
                         "{} is damaged ({e}); starting a new journal",
                         path.display()
                     );
-                    let _ = std::fs::rename(&path, path.with_extension("json.damaged"));
+                    set_damaged_aside(&path);
                     VecDeque::new()
                 }
             },

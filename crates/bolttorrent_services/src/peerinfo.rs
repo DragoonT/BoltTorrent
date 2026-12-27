@@ -219,6 +219,7 @@ pub(crate) fn store(path: &Path, gz: &[u8]) -> anyhow::Result<()> {
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir)?;
     }
+    let path = &bolttorrent_core::sync::behind_links(path)?;
     let tmp = path.with_extension("mmdb.tmp");
     {
         let mut f = std::fs::File::create(&tmp)?;
