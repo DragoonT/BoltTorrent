@@ -825,7 +825,7 @@ impl SettingsView {
                     .bordered(false)
                     .font_family(theme::font_mono())
                     .text(12., 18.)
-                    .h(px(4. * f32::from(theme::fs(18.)) + 8.)),
+                    .h(px(6. * f32::from(theme::fs(18.)) + 8.)),
             ),
         )
         .changed(

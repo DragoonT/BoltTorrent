@@ -537,7 +537,7 @@ async fn feeds_without_a_network_are_due_when_a_session_comes_up() {
     rss.merge(&fine, ParsedFeed::default(), 1000);
     assert!(rss.due(30, 1001).is_empty());
     rss.network_is_back();
-    assert_eq!(rss.due(30, 1001), [net.clone()]);
+    assert_eq!(rss.due(30, 1001), std::slice::from_ref(&net));
     rss.set_error(&net, "still none".into(), true, 1002);
     assert!(rss.due(30, 1003).is_empty(), "once");
 
@@ -613,7 +613,7 @@ async fn a_feed_waits_as_long_as_its_server_says() {
     for rss in [rss, Rss::load(dir.path())] {
         rss.network_is_back();
         assert!(rss.due(30, now_unix() + 3500).is_empty());
-        assert_eq!(rss.due(30, now_unix() + 3601), [id.clone()]);
+        assert_eq!(rss.due(30, now_unix() + 3601), std::slice::from_ref(&id));
     }
 }
 

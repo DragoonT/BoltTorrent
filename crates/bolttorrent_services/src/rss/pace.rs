@@ -235,7 +235,7 @@ mod tests {
         };
         let all = futures::future::join_all((0..4).map(|_| sites.read("a", Asked::Round, PAUSE * 4, end, once))).await;
         assert!(all.iter().all(Result::is_ok), "the refused one was asked again in the same round");
-        let asked = asked.lock();
+        let asked = std::mem::take(&mut *asked.lock());
         assert_eq!(asked.len(), 5);
         assert!(asked[1] - asked[0] >= wait, "{asked:?}");
 
