@@ -192,6 +192,22 @@ async fn complete_is_said_after_the_check_on_completion() {
     w.close().await;
 }
 
+/// With every seeding place taken the check is made all the same, or "Download complete" would wait for a place. After
+/// it the torrent waits for one like any other.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_check_on_completion_needs_no_seeding_place() {
+    let mut w = just_downloaded().await;
+    w.sh().store.lock().settings.max_active_seeds = Some(0);
+    full_tick(&w).await;
+    assert_eq!((w.seed().check_due, w.seed().pause_reason), (true, None));
+    w.settle().await;
+    full_tick(&w).await;
+    assert_eq!(told(&w, EventKind::DownloadDone), 1);
+    w.tick().await;
+    assert_eq!((w.seed().check_due, w.seed().pause_reason), (false, Some(PauseReason::Queue)));
+    w.close().await;
+}
+
 /// The program stops in the middle of that check, or before it began: it is said after the next start,
 /// once the files are read.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

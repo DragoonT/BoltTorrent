@@ -164,7 +164,9 @@ impl Shared {
                     let looks = !finished
                         && torrent_handle(session, &seed.info_hash)
                             .is_some_and(|h| h.waits_for_its_own_reads());
-                    if errored || seed.forced || slow || looks {
+                    // Its check on completion reads the disk and is waited for by whoever wants to know that it is
+                    // complete: it needs no place, and waits for none. Then it seeds, if there is one.
+                    if errored || seed.forced || slow || looks || seed.check_due {
                         // A forced one ignores the queues and takes no place in them.
                         seed.set_pause_reason(None);
                     } else if !finished {
