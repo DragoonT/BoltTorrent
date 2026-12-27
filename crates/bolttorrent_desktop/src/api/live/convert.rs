@@ -240,6 +240,7 @@ pub(super) fn torrent(t: &core::TorrentRow, record: Arc<TorrentRecord>) -> Torre
     Torrent {
         record,
         direct: t.direct.clone(),
+        ours_to_bin: t.ours_to_bin,
         error: t.error.clone(),
         total_bytes: t.total_bytes,
         selected_bytes: t.selected_bytes,

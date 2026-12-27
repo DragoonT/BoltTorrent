@@ -78,10 +78,10 @@ pub const TEXTS: &[(&str, &str)] = &[
      "macOS не\u{a0}дала BoltTorrent обновить себя. Включите его в\u{a0}«Системные настройки → Конфиденциальность и\u{a0}безопасность → Управление приложениями» и\u{a0}повторите."),
 
     // ---- files and the Trash
-    ("Files in the Recycle Bin can be restored. If one doesn't fit there, Windows asks before deleting it; at a share limit or from the Web UI it stays.",
-     "Files in the Trash can be restored. A disk without a Trash keeps its files."),
-    ("Из корзины файлы можно вернуть. Если файл туда не\u{a0}помещается, Windows спросит, удалять ли его, а\u{a0}по пределу раздачи и\u{a0}из Web\u{a0}UI он останется",
-     "Из Корзины файлы можно вернуть. На диске, где Корзины нет, файлы остаются"),
+    ("This is for files deleted with a torrent: without the tick “Delete the files too” they stay on the disk. Files in the Recycle Bin can be restored. If one doesn't fit there, Windows asks before deleting it; at a share limit or from the Web UI it stays.",
+     "This is for files deleted with a torrent: without the tick “Delete the files too” they stay on the disk. Files in the Trash can be restored. A disk without a Trash keeps its files."),
+    ("Это о\u{a0}файлах, которые удаляют вместе с\u{a0}раздачей: без галочки «Удалить и\u{a0}файлы» они остаются на\u{a0}диске. Из корзины файлы можно вернуть. Если файл туда не\u{a0}помещается, Windows спросит, удалять ли его, а\u{a0}по пределу раздачи и\u{a0}из Web\u{a0}UI он останется",
+     "Это о\u{a0}файлах, которые удаляют вместе с\u{a0}раздачей: без галочки «Удалить и\u{a0}файлы» они остаются на\u{a0}диске. Из Корзины файлы можно вернуть. На диске, где Корзины нет, файлы остаются"),
     ("Open the Recycle Bin", "Open the Trash"),
     ("Открыть корзину", "Открыть Корзину"),
     ("Couldn't open the Recycle Bin", "Couldn't open the Trash"),

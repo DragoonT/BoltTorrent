@@ -158,6 +158,10 @@ impl Shared {
             }
             tokio::time::sleep(Duration::from_millis(250)).await;
         }
+        // Looked at after that wait: what was there of the one before is not somebody's file.
+        let only_ours = req.kind == Kind::Intake
+            && carried.is_none()
+            && off_workers(|| qb_disk::starts_incomplete(plan.skip_check, &meta, &folder));
         let _guard = self.lock_open().await?;
         if req.kind == Kind::Intake {
             self.check_download_paths(&folder, &meta)?;
@@ -227,6 +231,7 @@ impl Shared {
             stop_when_checked: plan.stop_when_checked,
             names: crate::store::NAMES_NOW,
             root: Some(root),
+            only_ours,
             ..Seed::default()
         };
         seed.set_endings(&meta.endings);

@@ -607,6 +607,7 @@ pub(crate) mod tests {
             rest: None,
             file_check: None,
             direct: None,
+            ours_to_bin: false,
         }
     }
 

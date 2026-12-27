@@ -738,6 +738,11 @@ pub struct Seed {
     /// None: it was not looked at so yet.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub parts: Option<Parts>,
+    /// Intake: when it was added none of its files was on the disk, and it was never complete
+    /// since: what lies there came through here (`TorrentRow::ours_to_bin`). False in a record from
+    /// before it was kept: nobody knows.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub only_ours: bool,
 }
 
 /// Where parts of files left out are kept (`EngineSettings::parts_folder` as it was when they were

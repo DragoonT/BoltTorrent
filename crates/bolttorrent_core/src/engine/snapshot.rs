@@ -172,6 +172,7 @@ impl Shared {
         // Of the torrents: a file from a link needs no loading and no check.
         let startup = self.startup(&intake_link, &rows);
         rows.extend(directs);
+        self.leave_those_with_a_bin(&mut rows, at.settings.adding.remove_mode);
         let telemetry = self.telemetry.lock();
         Snapshot {
             link,
@@ -238,6 +239,7 @@ impl Shared {
             listed.follow(seed, metadata.get(&seed.info_hash), at.at_unix);
             let observed = telemetry.observed.get(&seed.info_hash);
             listed.running_secs = observed.map_or(0, |o| o.running_secs(now));
+            listed.down_counted = observed.map_or(0, |o| o.traffic.1);
             row_of_record(seed, listed, at)
         });
         rows.collect()
@@ -256,8 +258,8 @@ impl Shared {
         let hash = &listed.record.info_hash;
         row.note = self.file_move_note(hash).map(|note| sanitize(&note));
         let handle = listed.id.and_then(|id| session?.get(TorrentIdOrHash::Hash(id)));
-        if let Some(handle) = handle {
-            row_in_session(row, listed, &handle, at, previous, samples);
+        if let Some(handle) = &handle {
+            row_in_session(row, listed, handle, at, previous, samples);
         }
         match at.moves.get(hash) {
             Some(&Some(fraction)) => row.state = SeedState::Moving { fraction },
@@ -282,6 +284,18 @@ impl Shared {
         if row.kind == Kind::Intake && !row.finished {
             row.queue_pos = Some(listed.queue_pos);
         }
+        // Asked of the session only for a record that says so (`row_of_record`).
+        row.ours_to_bin = row.ours_to_bin
+            && !row.finished
+            && matches!(row.state, SeedState::Downloading | SeedState::Queued | SeedState::Paused)
+            && row.rest.is_none()
+            && row.file_check.is_none()
+            && handle.is_some_and(|h| {
+                // In every file, the ones left out too, against what came since it was added: the
+                // record's count and what the session has got since that was made.
+                let since = h.traffic_totals().1.saturating_sub(listed.down_counted);
+                h.bytes_in_files().is_some_and(|there| there <= row.downloaded_bytes.saturating_add(since))
+            });
     }
 
     /// The fastest a network was on this day, bytes a second (averages of a few seconds, as all speeds are).
@@ -329,6 +343,8 @@ struct Listed {
     made_in: u64,
     /// How long it has been running, seconds.
     running_secs: u64,
+    /// How much of what its session has got is in the record's count already.
+    down_counted: u64,
     only_files: Option<Box<[usize]>>,
     queue_pos: u32,
     paused: bool,
@@ -523,6 +539,7 @@ fn row_of_record(seed: &Seed, listed: &Listed, at: &Lists) -> TorrentRow {
         auto_tmm: seed.auto_tmm,
         folder_by_hand: seed.folder_by_hand,
         private: meta.is_some_and(|meta| meta.private),
+        ours_to_bin: seed.only_ours && seed.finished_unix.is_none(),
         ..TorrentRow::default()
     }
 }

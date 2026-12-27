@@ -775,6 +775,53 @@ pub(crate) fn ensure_recycle_bin(folder: &Path) -> anyhow::Result<()> {
     Ok(())
 }
 
+/// The largest file the Recycle Bin of each folder's drive takes, 0 where there is none or it is
+/// switched off. Waits for the drives; each of them is asked once.
+pub(crate) fn bins_take(folders: Vec<PathBuf>) -> Vec<(PathBuf, u64)> {
+    #[cfg(windows)]
+    let mut asked = std::collections::HashMap::new();
+    #[cfg_attr(not(windows), allow(unused_mut))]
+    let mut take = |folder: &Path| {
+        #[cfg(test)]
+        if let Some(bin) = test_bin(folder) {
+            return if bin.is_some() { u64::MAX } else { 0 };
+        }
+        #[cfg(windows)]
+        return volume_root(folder).map_or(0, |root| {
+            *asked.entry(root).or_insert_with(|| match has_recycle_bin(folder) {
+                true if bin_setting(folder, "NukeOnDelete").unwrap_or(0) == 0 => {
+                    recycle_bin_capacity(folder).unwrap_or(0)
+                }
+                _ => 0,
+            })
+        });
+        #[cfg(target_os = "linux")]
+        return if crate::mounts::has_trash(folder) { u64::MAX } else { 0 };
+        #[cfg(target_os = "macos")]
+        return if on_a_local_drive(folder) { u64::MAX } else { 0 };
+    };
+    folders
+        .into_iter()
+        .map(|folder| {
+            let most = take(&folder);
+            (folder, most)
+        })
+        .collect()
+}
+
+/// A network share has no Trash on a Mac.
+#[cfg(target_os = "macos")]
+fn on_a_local_drive(folder: &Path) -> bool {
+    use std::os::unix::ffi::OsStrExt as _;
+    // The folder of a download that has nothing yet may not be made.
+    let Some(there) = folder.ancestors().find(|f| f.exists()) else { return false };
+    let Ok(path) = std::ffi::CString::new(there.as_os_str().as_bytes()) else { return false };
+    // SAFETY: all zeros is a valid statfs, the path ends with a 0.
+    let mut s: libc::statfs = unsafe { std::mem::zeroed() };
+    let known = unsafe { libc::statfs(path.as_ptr(), &raw mut s) } == 0;
+    known && s.f_flags & libc::MNT_LOCAL as u32 != 0
+}
+
 /// Why a file stays that the Recycle Bin cannot take, now or later (`recycle`).
 pub(crate) const UNFIT: &str = "it does not fit into the Recycle Bin";
 
@@ -894,42 +941,11 @@ fn recycle_or_ask(paths: &[PathBuf]) -> anyhow::Result<Vec<Kept>> {
 /// gives a drive nobody changed it for.
 #[cfg(windows)]
 fn recycle_bin_capacity(folder: &Path) -> Option<u64> {
-    use windows_sys::Win32::{
-        Storage::FileSystem::{GetDiskFreeSpaceExW, GetVolumeNameForVolumeMountPointW},
-        System::Registry::{HKEY_CURRENT_USER, RRF_RT_REG_DWORD, RegGetValueW},
-    };
-    let root = volume_root(folder)?;
-    let mut name = [0u16; 64];
-    // SAFETY: `root` ends with a 0 and `name` is as long as we say.
-    let known = unsafe {
-        GetVolumeNameForVolumeMountPointW(root.as_ptr(), name.as_mut_ptr(), name.len() as u32)
-    };
-    if known != 0 {
-        let end = name.iter().position(|&c| c == 0)?;
-        let name = String::from_utf16_lossy(&name[..end]);
-        let guid = &name[name.find('{')?..=name.find('}')?];
-        let wide = |s: &str| s.encode_utf16().chain(Some(0)).collect::<Vec<u16>>();
-        let key = wide(&format!(
-            "Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\BitBucket\\Volume\\{guid}"
-        ));
-        let mut megabytes = 0u32;
-        let mut size = 4u32;
-        // SAFETY: both names end with a 0, and a DWORD goes into 4 writable bytes.
-        let read = unsafe {
-            RegGetValueW(
-                HKEY_CURRENT_USER,
-                key.as_ptr(),
-                wide("MaxCapacity").as_ptr(),
-                RRF_RT_REG_DWORD,
-                std::ptr::null_mut(),
-                std::ptr::from_mut(&mut megabytes).cast(),
-                &mut size,
-            )
-        };
-        if read == 0 {
-            return Some(u64::from(megabytes) << 20);
-        }
+    use windows_sys::Win32::Storage::FileSystem::GetDiskFreeSpaceExW;
+    if let Some(megabytes) = bin_setting(folder, "MaxCapacity") {
+        return Some(u64::from(megabytes) << 20);
     }
+    let root = volume_root(folder)?;
     let mut total = 0;
     // SAFETY: `root` ends with a 0, `total` is writable, the rest is not asked for.
     let known = unsafe {
@@ -945,6 +961,46 @@ fn recycle_bin_capacity(folder: &Path) -> Option<u64> {
         let first = total.min(40 << 30);
         (first / 10 + (total - first) / 20) / 10 * 9
     })
+}
+
+/// What the user set for the Recycle Bin of a drive, by the name Windows keeps it under.
+#[cfg(windows)]
+fn bin_setting(folder: &Path, value: &str) -> Option<u32> {
+    use windows_sys::Win32::{
+        Storage::FileSystem::GetVolumeNameForVolumeMountPointW,
+        System::Registry::{HKEY_CURRENT_USER, RRF_RT_REG_DWORD, RegGetValueW},
+    };
+    let root = volume_root(folder)?;
+    let mut name = [0u16; 64];
+    // SAFETY: `root` ends with a 0 and `name` is as long as we say.
+    let known = unsafe {
+        GetVolumeNameForVolumeMountPointW(root.as_ptr(), name.as_mut_ptr(), name.len() as u32)
+    };
+    if known == 0 {
+        return None;
+    }
+    let end = name.iter().position(|&c| c == 0)?;
+    let name = String::from_utf16_lossy(&name[..end]);
+    let guid = &name[name.find('{')?..=name.find('}')?];
+    let wide = |s: &str| s.encode_utf16().chain(Some(0)).collect::<Vec<u16>>();
+    let key = wide(&format!(
+        "Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\BitBucket\\Volume\\{guid}"
+    ));
+    let mut set = 0u32;
+    let mut size = 4u32;
+    // SAFETY: both names end with a 0, and a DWORD goes into 4 writable bytes.
+    let read = unsafe {
+        RegGetValueW(
+            HKEY_CURRENT_USER,
+            key.as_ptr(),
+            wide(value).as_ptr(),
+            RRF_RT_REG_DWORD,
+            std::ptr::null_mut(),
+            std::ptr::from_mut(&mut set).cast(),
+            &mut size,
+        )
+    };
+    (read == 0).then_some(set)
 }
 
 /// Without a question or a window: a file that would be deleted for good stays.
@@ -1405,6 +1461,12 @@ mod tests {
             .expect("a free drive letter");
         let file = free.join("x.bin");
         assert!(!has_recycle_bin(&file));
+        // A folder that is not made yet is asked about as its drive is.
+        let took = bins_take(vec![dir.path().to_owned(), file.clone(), dir.path().join("not yet")]);
+        assert!(took[0].1 == took[2].1 && took[1].1 == 0, "{took:?}");
+        if bin_setting(dir.path(), "NukeOnDelete").unwrap_or(0) == 0 {
+            assert_eq!(took[0].1, recycle_bin_capacity(dir.path()).unwrap());
+        }
         let err = ensure_recycle_bin(&file).unwrap_err();
         assert!(format!("{err:#}").contains("without a Recycle Bin"), "{err:#}");
     }

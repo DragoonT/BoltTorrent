@@ -9,6 +9,12 @@ commit that makes the change; tools/release.ps1 gives it the version and the dat
 its cover and a link to its story (docs/releases), then the items under "###" headings. bolttorrent-sign puts the
 items into the signed update file. -->
 
+## Next
+
+- Removing a download that never finished offers to delete its files as well: when all of them came through BoltTorrent and go
+  to the Recycle Bin, **Delete the files too** is ticked already. Take the tick off and they stay. The setting **Where deleted
+  files go** now says that it is about that tick.
+
 ## 2.9.1 — 2026-12-27
 
 ![BoltTorrent 2.9.1: out of your way](docs/media/releases/2.9.1/cover.png)

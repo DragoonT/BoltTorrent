@@ -535,3 +535,60 @@ fn the_keys_at_hand_open_and_close_with_a_key(cx: &mut TestAppContext) {
         assert!(open(&mut w));
     }
 }
+
+/// Issue #109: the question about downloads nobody finished opens with their files ticked, when they
+/// go to the bin and are ours. One other torrent among them, or files that would go for good: unticked.
+#[gpui_kit::test]
+fn leftovers_of_a_download_are_ticked(cx: &mut TestAppContext) {
+    let _lang = crate::i18n::own_lang();
+    crate::i18n::set_lang(crate::i18n::Lang::En);
+    let mut w = open_with(cx, Look::Tablo, Scenario::Plain, Prefs::default(), StartOptions::default());
+    let of = |w: &mut Win, ours: bool| -> Vec<String> {
+        w.read(|m| {
+            let all = m.snap.as_ref().unwrap().torrents.iter();
+            all.filter(|t| t.kind == Kind::Intake && t.ours_to_bin == ours).map(|t| t.info_hash.clone()).collect()
+        })
+    };
+    let (ours, others) = (of(&mut w, true), of(&mut w, false));
+    assert!(ours.len() > 1 && !others.is_empty());
+    // Ticked, the button says so; unticked it only removes.
+    let ticked = |w: &mut Win, ask: Vec<String>| {
+        w.update_model(|m, cx| m.ask_remove(Some(ask), cx));
+        w.frames(2);
+        let ticked = w.drawn("rm-they-go");
+        w.keys("escape");
+        ticked
+    };
+    assert!(!ticked(&mut w, ours[..1].to_vec()), "for good: never by itself");
+    let mode = |w: &mut Win, mode: crate::api::RemoveMode| {
+        w.update_model(|m, cx| {
+            let mut adding = m.snap.as_ref().unwrap().settings.adding.clone();
+            adding.remove_mode = mode;
+            let call = m.backend().settings().set_adding(adding);
+            m.act("", call, cx).detach();
+        });
+        w.wait(move |m| m.snap.as_ref().unwrap().settings.adding.remove_mode == mode);
+    };
+    mode(&mut w, crate::api::RemoveMode::RecycleBin);
+    assert!(ticked(&mut w, ours[..1].to_vec()));
+    assert!(ticked(&mut w, ours.clone()));
+    assert!(!ticked(&mut w, others[..1].to_vec()), "a finished one");
+    assert!(!ticked(&mut w, vec![ours[0].clone(), others[0].clone()]), "one of them is finished");
+    assert!(ticked(&mut w, ours[..1].to_vec()), "asked anew each time");
+
+    // The tick comes off, and nothing moves; the next question has it again.
+    w.update_model(|m, cx| m.ask_remove(Some(ours[..1].to_vec()), cx));
+    let at = |w: &mut Win, s: &'static str| w.cx.debug_bounds(s).unwrap();
+    let (tick, go) = (at(&mut w, "rm-files"), at(&mut w, "rm-go"));
+    w.click_at("rm-files");
+    assert!(!w.drawn("rm-they-go"));
+    assert_eq!((at(&mut w, "rm-files"), at(&mut w, "rm-go").bottom()), (tick, go.bottom()));
+    w.keys("escape");
+    assert!(ticked(&mut w, ours[..1].to_vec()));
+    // Enter answers as it stands: with the files, so there is nothing to bring back.
+    let n = w.read(|m| m.snap.as_ref().unwrap().torrents.len());
+    w.update_model(|m, cx| m.ask_remove(Some(ours[..1].to_vec()), cx));
+    w.keys("enter");
+    w.tick_until("it is gone", |w| w.read(|m| m.snap.as_ref().unwrap().torrents.len()) == n - 1);
+    w.tick_until("told", |w| w.toast_texts().iter().any(|t| t.contains("files in the")));
+}

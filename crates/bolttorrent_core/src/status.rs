@@ -477,6 +477,11 @@ pub struct TorrentRow {
     /// one file (`name`, in `folder`), no peers, trackers or pieces, and never seeds: `Done` and
     /// `finished` once it is here.
     pub direct: Option<crate::direct::DirectRow>,
+    /// Intake: a download never finished whose files all came through here, on a drive with a
+    /// Recycle Bin that has room for them, while deleted files go there. Removed with its files
+    /// it takes nothing that was somebody's before, and nothing for good. False whenever any of
+    /// it is not known.
+    pub ours_to_bin: bool,
 }
 
 impl std::ops::Deref for TorrentRow {

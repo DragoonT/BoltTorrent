@@ -708,6 +708,8 @@ impl Shared {
                 finished_unix: d.finished_unix,
                 pause_reason: reason,
                 paused_with_all: d.paused_with_all,
+                // Its unfinished file is made by us, under an ending of ours.
+                ours_to_bin: d.finished_unix.is_none() && d.error.is_none() && d.fetched >= have,
                 direct: Some(DirectRow {
                     host: d.host(),
                     size_known: d.total.is_some(),

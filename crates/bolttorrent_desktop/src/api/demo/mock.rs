@@ -603,6 +603,8 @@ pub(super) fn make_torrent(r: &mut Rng, hash_n: &mut u32, s: &Seed, now: u64) ->
         rest: None,
         file_check: None,
         direct: None,
+        // The window asks for the setting itself.
+        ours_to_bin: intake && s.amount < 1.0 && matches!(state, StateName::Downloading | StateName::Queued | StateName::Paused),
     };
     let mut t = t;
     // The milestones passed, spread over the days since it was added (the oldest before the

@@ -211,6 +211,9 @@ pub struct Torrent {
     /// Not a torrent but a file from an http(s) link (issue #46): Intake's, one file, no peers,
     /// trackers or pieces, never seeds. `Done` and `finished` once it is here.
     pub direct: Option<DirectRow>,
+    /// A download never finished, all of it came through here, and with its files it goes to the
+    /// Recycle Bin whole (the engine's own word). False when any of that is not known.
+    pub ours_to_bin: bool,
 }
 
 impl std::ops::Deref for Torrent {

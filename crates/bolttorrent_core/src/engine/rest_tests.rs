@@ -19,6 +19,7 @@ mod endings;
 mod hashed;
 mod longer;
 mod names;
+mod ours;
 
 type Files = Vec<(&'static str, Vec<u8>)>;
 

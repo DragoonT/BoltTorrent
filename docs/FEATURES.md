@@ -138,6 +138,8 @@ A link to a file that is not a torrent (`.zip`, `.mp4`, an installer) downloads 
 - With **Delete the files too** ticked, the files go to the Recycle Bin (on a Mac, the Trash) or are deleted for good, as
   you choose in Settings → Downloads. On a new install it is the bin. BoltTorrent cannot undo this, and files that another
   torrent uses stay
+- For a download that was never finished the box is ticked already when its files go to the bin and all of them came
+  through BoltTorrent. It is not when some of them were in the folder before
 - **Free up space**: click the free space at the bottom of the window. What you downloaded is listed biggest first, or
   longest without uploads. Tick what can go, then delete it or move it to another disk
 - Downloaded files get the Mark of the Web, on a Mac the quarantine mark, so the system checks them before opening. On by

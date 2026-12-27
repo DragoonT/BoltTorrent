@@ -38,7 +38,7 @@ pub struct RemoveView {
     focus: DialogFocus,
     shown: Shown<Rc<Asked>>,
     with_files: bool,
-    /// The hashes the dialog was opened for: a new set unticks the box.
+    /// The hashes the dialog was opened for: a new set starts the box anew.
     for_hashes: Option<Vec<String>>,
     /// The torrents as they were when it opened.
     asked: Rc<Asked>,
@@ -54,6 +54,8 @@ struct Item {
     name: String,
     kind: Kind,
     finished: bool,
+    /// Unfinished, all of it came through here, and the bin takes it (`Torrent::ours_to_bin`).
+    ours: bool,
     /// How much of it is on the disk.
     bytes: u64,
 }
@@ -66,6 +68,9 @@ struct Asked {
     air: bool,
     some_air: bool,
     unfinished: bool,
+    /// Leftovers of downloads nobody finished, every one of them: their files go too unless the
+    /// tick is taken off (issue #109).
+    ours: bool,
     bytes: u64,
 }
 
@@ -75,6 +80,7 @@ impl Asked {
             air: list.iter().all(|t| t.kind == Kind::Air),
             some_air: list.iter().any(|t| t.kind == Kind::Air),
             unfinished: list.iter().all(|t| !t.finished),
+            ours: !list.is_empty() && list.iter().all(|t| t.ours),
             bytes: list.iter().filter(|t| t.kind == Kind::Intake).map(|t| t.bytes).sum(),
             list,
         }
@@ -88,6 +94,7 @@ impl Asked {
             name: t.name.clone(),
             kind: t.kind,
             finished: t.finished,
+            ours: t.kind == Kind::Intake && !t.finished && t.ours_to_bin,
             bytes: t.progress_bytes,
         };
         Self::of(hashes.iter().filter_map(|h| by.get(h.as_str()).map(item)).collect())
@@ -332,14 +339,16 @@ impl Render for RemoveView {
         let opened = self.focus.sync(open, window, cx);
         if open && let Some(there) = there {
             self.looked_in = snap;
-            // Every opening starts unticked (but for Shift+Del), also one for the same torrents
-            // while the last one is still fading out: deleting the files is never carried over.
+            // Every opening starts as these torrents ask for, also one for the same ones while the
+            // last is still fading out: deleting the files is never carried over. That is unticked,
+            // but for Shift+Del and for what is left of unfinished downloads: a part of a film is of
+            // no use to anybody, and it can be taken out of the bin.
             let shrank = !opened && {
                 let was: HashSet<&String> = self.for_hashes.iter().flatten().collect();
                 there.list.iter().all(|t| was.contains(&t.hash))
             };
             if opened || other && !shrank {
-                self.with_files = ticked;
+                self.with_files = ticked || bin && there.ours;
                 self.scroll = ScrollHandle::new();
                 self.asked = Rc::new(there);
             } else if there.list.len() < self.asked.list.len() {
@@ -387,6 +396,7 @@ impl Render for RemoveView {
         let lines = if about.some_air && !about.air { 3. } else { 2. };
         body = body.child(
             div()
+                .debug_selector(move || (if with_files { "rm-they-go" } else { "rm-they-stay" }).into())
                 .min_h(theme::fs(20.) * lines)
                 .line_height(theme::fs(20.))
                 .text_color(if for_good { p.red } else { p.text_2 })

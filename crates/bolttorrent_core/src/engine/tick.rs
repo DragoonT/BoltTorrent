@@ -240,6 +240,7 @@ impl Shared {
         // Every file is there, whatever was missing before.
         let mut changed = std::mem::take(&mut seed.fetch_again);
         changed |= seed.found_part.take().is_some();
+        changed |= std::mem::take(&mut seed.only_ours);
         // Finished now, and by downloading: files that were there already (a torrent
         // added over them, a check of all of them, one marked complete by hand) are no
         // "Download complete".

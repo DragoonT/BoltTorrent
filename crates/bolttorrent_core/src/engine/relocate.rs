@@ -677,6 +677,7 @@ impl Shared {
             s.final_folder = None;
             s.move_due = false;
             s.done_due = false;
+            s.only_ours = false;
             if intake && moved {
                 s.folder_by_hand = true;
                 s.auto_tmm = false;

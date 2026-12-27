@@ -120,6 +120,8 @@ mod attach;
 mod direct;
 /// A torrent off the list.
 mod remove;
+
+mod bins;
 /// A torrent just removed from the list, brought back.
 mod undo;
 mod unwanted;
@@ -286,7 +288,7 @@ fn raise_open_files() {
 /// Where several of these locks are held at once, they are taken in this order, or two threads
 /// wait for each other for good: `options_lock`, `moves_in_flight`, `op_lock`, `commits`,
 /// `peer_upload_samples`, `last_list`, `view`, `store`, `share_watch`, `metadata`, `seed_errors`,
-/// `telemetry`, `peer_detail_samples` or `rotation`, then `notice` and `blocklist`, or what is known
+/// `telemetry`, `peer_detail_samples` or `rotation` or `bins`, then `notice` and `blocklist`, or what is known
 /// of the checks (`verified`, `check_first`, `paused_checks`, `absent_files`, `has_fastresume`,
 /// `rechecks_due`, the two of `file_checks`), or the queues of finished downloads (`placing`,
 /// `motw`, `move_failures`, `pending_moves`, `moving_soon`, `moving`, `move_shares`). `magnets` goes
@@ -372,6 +374,8 @@ struct Shared {
     peer_upload_samples: Mutex<PeerUploadSamples>,
     /// Taken with the samples, by whoever makes a snapshot (`snapshot.rs`).
     last_list: Mutex<snapshot::LastList>,
+    /// What the Recycle Bins of the unfinished downloads' folders take (`bins.rs`).
+    bins: Arc<Mutex<bins::Bins>>,
     /// Somebody looks at the torrents (`Engine::set_watched`).
     watched: AtomicBool,
     peer_detail_samples: Mutex<HashMap<(Id20, String), PeerTrafficSample>>,
@@ -598,6 +602,7 @@ impl Engine {
             downloads_were_up: Mutex::new(false),
             peer_upload_samples: Mutex::new(HashMap::new()),
             last_list: Mutex::default(),
+            bins: Arc::default(),
             watched: AtomicBool::new(true),
             peer_detail_samples: Mutex::new(HashMap::new()),
             creating: Mutex::new(None),
