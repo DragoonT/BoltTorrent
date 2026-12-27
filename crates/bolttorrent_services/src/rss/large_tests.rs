@@ -19,6 +19,7 @@ fn library(dir: &Path) -> Rss {
             fails: 0,
             passing: 0,
             passes: false,
+            not_before: None,
             at_once: false,
         });
         d.folders.push(folder.into());

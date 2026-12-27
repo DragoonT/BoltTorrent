@@ -85,6 +85,10 @@ items into the signed update file. -->
 - An RSS feed that could not be reached, for example because the computer had just started and the network or the VPN was not up yet, is tried
   again after 1, 2, 5 and 10 minutes, not only after its whole interval. When the connection for downloads or for seeding comes up, such feeds
   are checked at once. A feed whose address is wrong still waits its interval.
+- RSS feeds of one site are checked two at a time, with a pause of two seconds between them; those of other sites go on beside them. Until now
+  all went out at once, and a site with many feeds in your list refused some of them. If a site says that it is busy (429 or 503), BoltTorrent waits
+  as long as the site asks and tries those feeds again. **Check all feeds now** can take a few minutes for a site with many feeds. The pause is
+  `rss_fetch_delay` in the Web API, in seconds.
 
 ## 2.9.1 — 2026-12-27
 

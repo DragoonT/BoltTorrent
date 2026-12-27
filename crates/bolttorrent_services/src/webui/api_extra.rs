@@ -295,16 +295,10 @@ async fn rss(ctx: &mut Ctx<'_>, name: &str) -> ApiResult {
             };
             let s = services.clone();
             state.rt.spawn(async move {
-                let r = if ids.is_empty() {
-                    s.rss_refresh(None).await
-                } else {
-                    let mut last = Ok(());
-                    for id in ids {
-                        if let Err(e) = s.rss_refresh(Some(id)).await {
-                            last = Err(e);
-                        }
-                    }
-                    last
+                let r = match <[String; 1]>::try_from(ids) {
+                    Ok([one]) => s.rss_refresh(Some(one)).await,
+                    Err(none) if none.is_empty() => s.rss_refresh(None).await,
+                    Err(some) => s.rss_refresh_some(some).await,
                 };
                 if let Err(e) = r {
                     tracing::warn!("Web UI: RSS refresh: {e:#}");

@@ -224,6 +224,7 @@ const NAMES: &[(&str, &str, &str, As)] = &[
     ("rss.auto_download", "Download by the RSS rules", "Скачивать по правилам RSS", Plain),
     ("rss.download_repacks", "Download REPACK/PROPER episodes", "Скачивать эпизоды REPACK/PROPER", Plain),
     ("rss.max_articles", "Articles kept per feed", "Записей хранить в\u{a0}ленте", Plain),
+    ("rss.fetch_delay", "Pause between feeds of one site", "Пауза между лентами одного сайта", Secs),
     ("rss.smart_filters", "Smart episode filter", "Умный фильтр эпизодов", Whole),
     // ---- the Web UI
     ("webui.enabled", "Turn on the Web UI", "Включить веб-интерфейс", Plain),

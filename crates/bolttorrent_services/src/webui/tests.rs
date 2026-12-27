@@ -1588,6 +1588,7 @@ async fn mail_and_rss_preferences() {
         "autorun_on_torrent_added_program": "notepad.exe \"%F\"",
         "rss_processing_enabled": false,
         "rss_max_articles_per_feed": 120,
+        "rss_fetch_delay": 5,
         "rss_download_repack_proper_episodes": false,
         "rss_smart_episode_filters": "s(\\d+)e(\\d+)\n(\\d+)x(\\d+)",
     });
@@ -1604,6 +1605,7 @@ async fn mail_and_rss_preferences() {
     assert_eq!(p["autorun_on_torrent_added_program"], "notepad.exe \"%F\"");
     assert_eq!(p["rss_processing_enabled"], false);
     assert_eq!(p["rss_max_articles_per_feed"], 120);
+    assert_eq!(p["rss_fetch_delay"], 5);
     assert_eq!(p["rss_download_repack_proper_episodes"], false);
     assert_eq!(
         p["rss_smart_episode_filters"],

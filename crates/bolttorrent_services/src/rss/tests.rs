@@ -565,6 +565,58 @@ async fn feeds_without_a_network_are_due_when_a_session_comes_up() {
     links.came_up().await;
 }
 
+/// Issue #134: 25 feeds of one site that has room for two, and says 429 once and 503 once.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn many_feeds_of_one_site_are_read_two_at_a_time() {
+    use crate::testserver::{Reply, offline_state, serve};
+    use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
+    let (open, most, asked) = (Arc::new(AtomicUsize::new(0)), Arc::new(AtomicUsize::new(0)), Arc::new(AtomicUsize::new(0)));
+    let (o, m, a) = (open.clone(), most.clone(), asked.clone());
+    let srv = serve(move |_| {
+        m.fetch_max(o.fetch_add(1, SeqCst) + 1, SeqCst);
+        std::thread::sleep(Duration::from_millis(20));
+        let busy = |code| Reply::Full(code, "Retry-After: 1\r\n".into(), Vec::new());
+        let reply = match a.fetch_add(1, SeqCst) {
+            4 => busy(429),
+            15 => busy(503),
+            _ => Reply::ok("<rss><channel><title>T</title><item><title>A</title><link>magnet:?xt=urn:btih:01</link></item></channel></rss>"),
+        };
+        o.fetch_sub(1, SeqCst);
+        reply
+    })
+    .await;
+    let dir = tempfile::tempdir().unwrap();
+    let state = offline_state(dir.path());
+    state.rss.set_options(RssOptions { fetch_delay: 0, ..Default::default() }).unwrap();
+    let ids: Vec<String> = (0..25).map(|n| state.rss.add_feed(&format!("{srv}/{n}"), None).unwrap()).collect();
+    let round = refresh_all(&state, ids, true, Asked::Round);
+    assert!(state.rss.due(30, now_unix()).is_empty(), "they are under way");
+    let got = round.await;
+    assert!(got.iter().all(Result::is_ok), "{got:?}");
+    assert_eq!((most.load(SeqCst), asked.load(SeqCst)), (2, 27));
+    let feeds = state.rss.feeds();
+    assert!(feeds.iter().all(|f| f.error.is_none() && f.items == 1));
+    assert!(state.rss.under_way.lock().is_empty());
+}
+
+/// A server that wants to be left alone for an hour is, also by the quick tries and after a restart.
+#[tokio::test]
+async fn a_feed_waits_as_long_as_its_server_says() {
+    use crate::testserver::{Reply, serve};
+    let srv = serve(|_| Reply::Full(429, "Retry-After: 3600\r\n".into(), Vec::new())).await;
+    let dir = tempfile::tempdir().unwrap();
+    let rss = Rss::load(dir.path());
+    let id = rss.add_feed(&format!("{srv}/x"), None).unwrap();
+    let http = reqwest::Client::builder().no_proxy().build().unwrap();
+    rss.refresh_feed(&http, &Indexers::load(dir.path()), &id, false).await.unwrap_err();
+    assert!(!rss.feeds()[0].soon);
+    for rss in [rss, Rss::load(dir.path())] {
+        rss.network_is_back();
+        assert!(rss.due(30, now_unix() + 3500).is_empty());
+        assert_eq!(rss.due(30, now_unix() + 3601), [id.clone()]);
+    }
+}
+
 /// Which failures may pass by themselves, told by a real server.
 #[tokio::test]
 async fn failures_that_pass_are_told_from_those_that_stay() {

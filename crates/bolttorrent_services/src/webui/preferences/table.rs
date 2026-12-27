@@ -163,6 +163,9 @@ pub(super) const RSS: &[Pref<RssOptions>] = &[
     pref!("rss_max_articles_per_feed", |r| r.max_articles.into(), |r, j| {
         j.with_i64("rss_max_articles_per_feed", |n| r.max_articles = whole(n, 0))
     }),
+    pref!("rss_fetch_delay", |r| r.fetch_delay.into(), |r, j| {
+        j.with_i64("rss_fetch_delay", |n| r.fetch_delay = whole(n, 0))
+    }),
     pref!("rss_auto_downloading_enabled", auto_download),
     pref!("rss_download_repack_proper_episodes", download_repacks),
     pref!("rss_smart_episode_filters", |r| r.smart_filters.join("\n").into(), |r, j| {

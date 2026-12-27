@@ -80,7 +80,6 @@ fn fixed(state: &AppState, s: &EngineSettings) -> Map<String, Value> {
     const EMPTY: &[&str] = &["add_trackers_url_list", "web_ui_api_key", "current_interface_address"];
     const NUMBERS: &[(&str, u64)] = &[
         ("upnp_lease_duration", 0),
-        ("rss_fetch_delay", 2),
         ("async_io_threads", 10),
         ("hashing_threads", 1),
         ("file_pool_size", 100),

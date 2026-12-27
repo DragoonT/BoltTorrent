@@ -25,12 +25,16 @@ mod carry;
 mod feeds;
 /// The torrent an article leads to.
 mod links;
+/// How many feeds of one site are read at a time, and how fast.
+mod pace;
 /// The auto-download rules.
 mod rules;
 use adds::*;
 pub use carry::{RssCarried, RssCarry};
 pub use feeds::*;
 pub use links::*;
+use pace::{Asked, Sites};
+pub use pace::{DEFAULT_FETCH_DELAY, MAX_FETCH_DELAY};
 pub use rules::*;
 
 use crate::{
@@ -92,6 +96,8 @@ pub struct RssOptions {
     pub smart_filters: Vec<String>,
     /// The smart filter takes a REPACK or PROPER of an episode it took already.
     pub download_repacks: bool,
+    /// Seconds between two feeds of one site.
+    pub fetch_delay: u32,
 }
 
 impl Default for RssOptions {
@@ -102,6 +108,7 @@ impl Default for RssOptions {
             auto_download: true,
             smart_filters: rss_match::default_smart_filters(),
             download_repacks: true,
+            fetch_delay: DEFAULT_FETCH_DELAY,
         }
     }
 }
@@ -133,6 +140,9 @@ struct Feed {
     /// The last one was of that kind.
     #[serde(default)]
     passes: bool,
+    /// Its server wants to be left alone until then (`Retry-After`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    not_before: Option<u64>,
     /// The network is back: its turn comes at once.
     #[serde(skip)]
     at_once: bool,
@@ -298,6 +308,10 @@ pub struct Rss {
     looked: Mutex<Option<Looked>>,
     /// The names the rules have in quotation marks, ready to use; the window reads its rules with them too.
     pub(crate) names: Arc<RuleNames>,
+    /// The sites that are asked now.
+    sites: Sites,
+    /// Feeds whose turn has come and that are being read or wait for their site: they are not due again.
+    under_way: Mutex<HashSet<String>>,
     /// One rules pass at a time, so two refreshes never add the same item twice.
     apply: tokio::sync::Mutex<()>,
     /// Bumped on every change of feeds or items; the window hears `rss-changed`.
@@ -332,6 +346,8 @@ impl Rss {
             versions: Mutex::new(HashMap::new()),
             looked: Mutex::new(None),
             names: Arc::default(),
+            sites: Sites::default(),
+            under_way: Mutex::default(),
             apply: tokio::sync::Mutex::new(()),
             changed: watch::channel(0).0,
             wake: Notify::new(),
@@ -358,6 +374,7 @@ impl Rss {
 
     pub fn set_options(&self, mut next: RssOptions) -> anyhow::Result<()> {
         next.max_articles = next.max_articles.min(MAX_MAX_ARTICLES);
+        next.fetch_delay = next.fetch_delay.min(MAX_FETCH_DELAY);
         next.smart_filters = next
             .smart_filters
             .iter()
@@ -397,7 +414,13 @@ pub async fn run(state: Arc<AppState>) {
         if state.rss.options().fetching {
             let due = state.rss.due(mins, now_unix());
             if !due.is_empty() {
-                refresh_all(&state, due, false).await;
+                // In a task of its own: many feeds of one site take minutes, and one added meanwhile, or a
+                // feed of another site, does not wait for them.
+                let (round, st) = (refresh_all(&state, due, false, Asked::Round), state.clone());
+                state.tasks.spawn(async move {
+                    round.await;
+                    st.rss.wake.notify_one();
+                });
             }
         }
         // In a task of its own: magnets that nobody has may keep it busy for a long time, and
@@ -477,14 +500,25 @@ impl crate::Services {
 
     /// Fetches one feed now (its error comes back) or every enabled feed, then applies the rules.
     pub async fn rss_refresh(&self, id: Option<String>) -> anyhow::Result<()> {
+        let (ids, asked) = match id {
+            Some(id) => (vec![id], Asked::Alone),
+            None => (self.state.rss.enabled_ids(), Asked::Round),
+        };
+        self.refresh_now(ids, asked).await
+    }
+
+    /// Fetches these feeds now, those of one site a few at a time, then applies the rules.
+    pub async fn rss_refresh_some(&self, ids: Vec<String>) -> anyhow::Result<()> {
+        self.refresh_now(ids, Asked::Round).await
+    }
+
+    async fn refresh_now(&self, ids: Vec<String>, asked: Asked) -> anyhow::Result<()> {
         let st = &self.state;
-        let one = id.is_some();
-        let ids = id.map_or_else(|| st.rss.enabled_ids(), |id| vec![id]);
-        let results = refresh_all(st, ids, true).await;
+        let results = refresh_all(st, ids, true, asked).await;
         let st2 = st.clone();
         st.tasks.spawn_careful(async move { apply_rules(&st2).await });
         match results.into_iter().next() {
-            Some(Err(e)) if one => Err(e),
+            Some(Err(e)) if asked == Asked::Alone => Err(e),
             _ => Ok(()),
         }
     }

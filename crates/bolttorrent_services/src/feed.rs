@@ -528,6 +528,21 @@ pub struct Failure {
     text: String,
     /// It may be gone in a minute: no connection, no answer in time, a server in trouble.
     pub passes: bool,
+    /// The server has no time now (429, 503).
+    pub busy: bool,
+    /// It says so to everything that asks it (429), not about this address alone.
+    pub all: bool,
+    /// How long it wants to be left alone (`Retry-After`).
+    pub wait: Option<Duration>,
+}
+
+/// The longest `Retry-After` that is kept: a server that says a week has made a mistake.
+const MAX_RETRY_AFTER: Duration = Duration::from_secs(6 * 3600);
+
+/// `Retry-After`: seconds, or the moment itself.
+fn retry_after(said: &str, now: u64) -> Option<Duration> {
+    let secs = number(said).or_else(|| Some(parse_date(said)?.saturating_sub(now)))?;
+    Some(Duration::from_secs(secs).clamp(Duration::from_secs(1), MAX_RETRY_AFTER))
 }
 
 impl std::fmt::Display for Failure {
@@ -539,15 +554,33 @@ impl std::fmt::Display for Failure {
 impl std::error::Error for Failure {}
 
 impl Failure {
-    /// Whether what stopped `e` may pass by itself.
-    pub fn passes(e: &anyhow::Error) -> bool {
-        e.downcast_ref::<Self>().is_some_and(|f| f.passes)
+    pub fn of(e: &anyhow::Error) -> Option<&Self> {
+        e.downcast_ref()
     }
 
-    fn of_status(status: reqwest::StatusCode) -> Self {
-        use reqwest::StatusCode;
+    /// The same said to one that comes later: `wait` is what is left of the time.
+    pub fn after(&self, wait: Duration) -> Self {
+        Self { wait: Some(wait), ..self.clone() }
+    }
+
+    fn of_answer(resp: &reqwest::Response) -> Self {
+        use reqwest::{StatusCode, header::RETRY_AFTER};
+        let status = resp.status();
+        let busy = [StatusCode::TOO_MANY_REQUESTS, StatusCode::SERVICE_UNAVAILABLE].contains(&status);
+        let said = resp.headers().get(RETRY_AFTER).filter(|_| busy).and_then(|v| v.to_str().ok());
         let ours = [StatusCode::TOO_MANY_REQUESTS, StatusCode::REQUEST_TIMEOUT].contains(&status);
-        Self { text: format!("the server answered {status}"), passes: status.is_server_error() || ours }
+        Self {
+            text: format!("the server answered {status}"),
+            passes: status.is_server_error() || ours,
+            busy,
+            all: status == StatusCode::TOO_MANY_REQUESTS,
+            wait: said.and_then(|v| retry_after(v, crate::files::now_unix())),
+        }
+    }
+
+    #[cfg(test)]
+    pub fn busy_for_tests(wait: Option<Duration>) -> Self {
+        Self { text: "busy".into(), passes: true, busy: true, all: true, wait }
     }
 }
 
@@ -567,7 +600,7 @@ pub fn http_error(e: reqwest::Error) -> anyhow::Error {
         "the request failed"
     };
     let detail = e.without_url().to_string();
-    Failure { text: format!("{kind} ({detail})"), passes }.into()
+    Failure { text: format!("{kind} ({detail})"), passes, busy: false, all: false, wait: None }.into()
 }
 
 /// Which version of a feed the server sent, in its own words.
@@ -654,7 +687,7 @@ async fn get_text(
         return Ok(None);
     }
     if !status.is_success() {
-        return Err(Failure::of_status(status).into());
+        return Err(Failure::of_answer(&resp).into());
     }
     let said = |name: header::HeaderName| {
         let v = resp.headers().get(name)?;
@@ -721,6 +754,15 @@ mod tests {
 
     /// 2026-12-07 10:00 UTC, a Monday.
     const MONDAY_10: u64 = 1_796_637_600;
+
+    #[test]
+    fn a_server_names_the_wait_in_seconds_or_by_the_clock() {
+        let secs = |s: &str| retry_after(s, MONDAY_10).map(|d| d.as_secs());
+        assert_eq!(secs("120"), Some(120));
+        assert_eq!(secs("Mon, 07 Dec 2026 10:05:00 GMT"), Some(300));
+        assert_eq!(secs("Mon, 07 Dec 2026 09:00:00 GMT"), Some(1), "over already");
+        assert_eq!((secs("0"), secs("604800"), secs("soon")), (Some(1), Some(6 * 3600), None));
+    }
 
     #[test]
     fn dates() {

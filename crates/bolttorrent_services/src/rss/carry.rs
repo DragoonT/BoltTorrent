@@ -159,6 +159,7 @@ impl Rss {
             options.smart_filters = self.data.lock().options.smart_filters.clone();
         }
         options.max_articles = options.max_articles.min(super::MAX_MAX_ARTICLES);
+        options.fetch_delay = options.fetch_delay.min(super::MAX_FETCH_DELAY);
         // The copy's feed ids as they are here.
         let mut ids: HashMap<String, String> = HashMap::new();
         let rules = {
@@ -205,6 +206,7 @@ impl Rss {
                     fails: 0,
                     passing: 0,
                     passes: false,
+                    not_before: None,
                     at_once: false,
                 });
                 ids.insert(f.id.clone(), id);

@@ -87,6 +87,7 @@ impl Rss {
             fails: 0,
             passing: 0,
             passes: false,
+            not_before: None,
             at_once: false,
         });
         // an imported rule that named this feed by its address now names it by its id
@@ -414,10 +415,13 @@ impl Rss {
     pub fn due(&self, mins: u32, now: u64) -> Vec<String> {
         let every = u64::from(mins.max(1)) * 60;
         let d = self.data.lock();
+        let under_way = self.under_way.lock();
         d.feeds
             .iter()
             .filter(|f| {
                 f.enabled
+                    && !under_way.contains(&f.id)
+                    && f.not_before.is_none_or(|t| now >= t)
                     && (f.at_once || f.last_unix.is_none_or(|t| now >= t.saturating_add(f.wait_secs(every))))
             })
             .map(|f| f.id.clone())
@@ -506,8 +510,19 @@ impl Rss {
         self.bump();
     }
 
-    /// A fetch that failed. `passes`: it may work in a minute (`feed::Failure`).
+    /// A fetch that failed, with what its server said about the next one.
+    fn failed(&self, id: &str, e: &anyhow::Error, now: u64) {
+        let known = Failure::of(e);
+        let not_before = known.and_then(|f| f.wait).map(|w| now + w.as_secs());
+        self.note_error(id, format!("{e:#}"), known.is_some_and(|f| f.passes), not_before, now);
+    }
+
+    /// `passes`: it may work in a minute (`feed::Failure`).
     pub(super) fn set_error(&self, id: &str, error: String, passes: bool, now: u64) {
+        self.note_error(id, error, passes, None, now);
+    }
+
+    fn note_error(&self, id: &str, error: String, passes: bool, not_before: Option<u64>, now: u64) {
         let mut d = self.data.lock();
         if let Some(f) = d.feeds.iter_mut().find(|f| f.id == id) {
             f.last_unix = Some(now);
@@ -515,6 +530,7 @@ impl Rss {
             f.fails = f.fails.saturating_add(1);
             f.passing = f.passing.saturating_add(u32::from(passes));
             f.passes = passes;
+            f.not_before = not_before;
             f.at_once = false;
             self.save(&d);
         }
@@ -522,9 +538,22 @@ impl Rss {
         self.bump();
     }
 
-    /// Fetches one feed and takes in its items; the error is also kept on the feed. `whole`: read
-    /// it again even if the server would say that nothing has changed (a refresh by hand).
+    /// `read_feed`, at once and once; the error is also kept on the feed.
+    #[cfg(test)]
     pub async fn refresh_feed(
+        &self,
+        http: &reqwest::Client,
+        indexers: &Indexers,
+        id: &str,
+        whole: bool,
+    ) -> anyhow::Result<usize> {
+        let read = self.read_feed(http, indexers, id, whole).await;
+        read.inspect_err(|e| self.failed(id, e, now_unix()))
+    }
+
+    /// Fetches one feed and takes in its items. `whole`: read it again even if the server would say
+    /// that nothing has changed (a refresh by hand).
+    async fn read_feed(
         &self,
         http: &reqwest::Client,
         indexers: &Indexers,
@@ -564,9 +593,7 @@ impl Rss {
                 Ok(fresh)
             }
             Err(e) => {
-                let text = format!("{e:#}");
-                tracing::warn!("RSS: {name}: {text}");
-                self.set_error(id, text, Failure::passes(&e), now_unix());
+                tracing::warn!("RSS: {name}: {e:#}");
                 Err(e)
             }
         }
@@ -583,19 +610,47 @@ impl Rss {
     }
 }
 
-pub(super) async fn refresh_all(
+/// A feed that is being read or waits for its site (`Rss::under_way`).
+struct UnderWay(Arc<AppState>, String);
+
+impl Drop for UnderWay {
+    fn drop(&mut self) {
+        self.0.rss.under_way.lock().remove(&self.1);
+    }
+}
+
+/// Reads these feeds: different sites side by side, those of one site as `pace` lets them. They
+/// count as under way from this call on.
+pub(super) fn refresh_all(
     state: &Arc<AppState>,
     ids: Vec<String>,
     whole: bool,
-) -> Vec<anyhow::Result<usize>> {
-    refresh_each(&state.rss, ids, |id| {
-        let st = state.clone();
-        async move { st.rss.refresh_feed(&st.http(), &st.indexers, &id, whole).await }
-    })
-    .await
+    asked: Asked,
+) -> impl Future<Output = Vec<anyhow::Result<usize>>> + Send + use<> {
+    let state = state.clone();
+    let end = tokio::time::Instant::now() + pace::ROUND_WAIT;
+    let pause = Duration::from_secs(state.rss.options().fetch_delay.into());
+    let hosts: HashMap<String, String> =
+        state.rss.feed_urls().into_iter().map(|(id, url)| (id, host(&url).to_lowercase())).collect();
+    state.rss.under_way.lock().extend(ids.iter().cloned());
+    let marks: HashMap<String, UnderWay> = ids.iter().map(|id| (id.clone(), UnderWay(state.clone(), id.clone()))).collect();
+    async move {
+        let marks = Mutex::new(marks);
+        refresh_each(&state.rss, ids, |id| {
+            let (st, mark) = (state.clone(), marks.lock().remove(&id));
+            let host = hosts.get(&id).cloned().unwrap_or_default();
+            async move {
+                let _mark = mark;
+                let read = || async { st.rss.read_feed(&st.http(), &st.indexers, &id, whole).await };
+                let got = st.rss.sites.read(&host, asked, pause, end, read).await;
+                got.inspect_err(|e| st.rss.failed(&id, e, now_unix()))
+            }
+        })
+        .await
+    }
 }
 
-/// Runs `refresh` for every feed at once, results in the order of `ids`. A refresh that panics
+/// Runs `refresh` for every feed side by side, results in the order of `ids`. A refresh that panics
 /// still leaves an error and the time on its feed, so the feed waits its turn instead of being
 /// fetched (and panicking) again on every pass.
 pub(super) async fn refresh_each<F, Fut>(rss: &Rss, ids: Vec<String>, refresh: F) -> Vec<anyhow::Result<usize>>
@@ -669,7 +724,7 @@ impl Feed {
     fn works(&mut self) {
         self.error = None;
         (self.fails, self.passing) = (0, 0);
-        (self.passes, self.at_once) = (false, false);
+        (self.passes, self.at_once, self.not_before) = (false, false, None);
     }
 
     /// The wait of `SOON_SECS` it is in, if any.
@@ -679,7 +734,7 @@ impl Feed {
     }
 
     fn is_tried_soon(&self) -> bool {
-        self.error.is_some() && self.soon_secs().is_some()
+        self.error.is_some() && self.not_before.is_none() && self.soon_secs().is_some()
     }
 
     /// The wait after its last fetch. The quick tries do not count for what comes after them.
