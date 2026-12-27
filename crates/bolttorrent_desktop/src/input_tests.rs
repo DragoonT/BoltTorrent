@@ -130,6 +130,7 @@ mod polish_fix_window;
 mod links;
 mod pane_columns;
 mod peers_pick;
+mod trackers_pick;
 /// The window's frame on Linux.
 #[cfg(target_os = "linux")]
 mod linux;

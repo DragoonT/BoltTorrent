@@ -499,22 +499,25 @@ pub fn source(url: &str, model: &Entity<AppModel>) -> Vec<Line> {
     ]
 }
 
+/// Asks all trackers of the torrent `hash`.
+pub fn announce(hash: &str, model: &Entity<AppModel>) -> Act {
+    let hash = hash.to_owned();
+    on("r-announce", glyph::ANNOUNCE, L("Announce now", "Обновить трекеры"), model, move |m, cx| {
+        let call = m.backend().swarm().reannounce(&hash);
+        m.act(L("Couldn't announce", "Не удалось обратиться к трекерам"), call, cx).detach();
+    })
+}
+
 /// A tracker of the torrent `hash`; `address` is its whole one when it is known.
 pub fn tracker(hash: &str, host: &str, address: Option<&str>, model: &Entity<AppModel>) -> Vec<Line> {
-    let (one, all) = (hash.to_owned(), vec![hash.to_owned()]);
+    let all = vec![hash.to_owned()];
     let mut out = Vec::new();
     if let Some(a) = address {
         out.push(copy_address(a, model).into());
     }
     out.push(copy("r-copy", L("Copy the site's name", "Скопировать имя сайта"), host, model).into());
     out.push(Line::Rule);
-    out.push(
-        on("r-announce", glyph::ANNOUNCE, L("Announce now", "Обновить трекеры"), model, move |m, cx| {
-            let call = m.backend().swarm().reannounce(&one);
-            m.act(L("Couldn't announce", "Не удалось обратиться к трекерам"), call, cx).detach();
-        })
-        .into(),
-    );
+    out.push(announce(hash, model).into());
     out.push(
         on("r-replace", glyph::EDIT, L("Replace the address…", "Заменить адрес…"), model, move |m, cx| {
             m.ask_replace_trackers(Some(all.clone()), cx)

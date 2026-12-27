@@ -24,7 +24,7 @@ use crate::{
 
 use super::{
     DetailsView,
-    peers_picked::bannable,
+    peers_picked::{Peers, bannable},
     ui::{self, Variant, button, icon_button},
 };
 
@@ -42,6 +42,10 @@ pub struct Extra {
     pub(super) picked: super::check_files::Picked,
     /// The peers picked in their list, by address (`peers_picked.rs`).
     pub(super) peers: super::pick::Pick<String>,
+    /// The trackers picked in theirs (`trackers_picked.rs`).
+    pub(super) trackers: super::pick::Pick<super::trackers_picked::Line>,
+    /// What the table of trackers goes by; None: it is the narrow list, in the torrent's own order.
+    pub(super) trackers_by: Option<crate::layout::TrackerOrder>,
     /// What the panel's list of peers goes by; None: it is the table, with an order of its own.
     pub(super) panel_peers_by: Option<super::peers::PeerSort>,
     /// The box for new trackers is open.
@@ -191,15 +195,15 @@ impl DetailsView {
     pub(super) fn open_peer_menu(
         &mut self,
         at: Point<Pixels>,
-        x: &PeerDetail,
+        addr: &str,
         cx: &mut Context<Self>,
     ) {
         // The panel around it has a menu too.
         cx.stop_propagation();
         self.extra.menu = Some(PeerMenu {
             at,
-            addr: x.addr.clone(),
-            host: x.host.clone(),
+            addr: addr.to_owned(),
+            host: self.peers.iter().flatten().find(|x| x.addr == addr).and_then(|x| x.host.clone()),
             focus: cx.focus_handle(),
             focused: std::cell::Cell::new(false),
         });
@@ -324,7 +328,7 @@ impl DetailsView {
         };
         let place = (menu.at, &menu.focus, &menu.focused);
         // Of several picked, what is done to all of them.
-        let picked = self.peers_picked();
+        let picked = self.picked_of::<Peers>(cx);
         if picked.len() > 1 {
             let card = self.several_peers_menu(picked, p, cx);
             return Some(ui::menu_at("peer-menu", place, card, Self::esc_peer_menu, close, window, cx));
@@ -408,7 +412,10 @@ impl DetailsView {
             .child(
                 ui::popup_item("peer-menu-copy", &copy, false, true, p)
                     .debug_selector(|| "peer-menu-copy".into())
-                    .on_click(cx.listener(move |this, _, _, cx| this.copy_peers(&of, cx))),
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.copy_addresses(&of, cx);
+                        this.close_peer_menu(cx);
+                    })),
             )
             .when(!to_ban.is_empty(), |card| {
                 let ban = Lf!("Ban the selected peers ({n})", "Заблокировать выделенных ({n})", n = to_ban.len());

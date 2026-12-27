@@ -12,7 +12,7 @@ use gpui_kit::{
 };
 
 use crate::views::after::After as _;
-use crate::views::{popup::{Line, RightMenu as _}, right};
+use crate::views::list::viewport::line_key;
 use crate::theme::Words as _;
 use crate::{
     api::{Kind, RemovedTracker, StateName, Torrent, Tracker, TrackerRow},
@@ -24,6 +24,7 @@ use crate::{
 
 use super::{
     DetailsView, tracker_table,
+    trackers_picked::{Trackers, lines_of},
     ui::{self, Variant, button, icon_button},
 };
 
@@ -256,24 +257,25 @@ impl DetailsView {
         // Classic's pane, where there is room for the numbers under one another.
         let pane = self.pane_width(window, cx);
         let wide = self.docked && !self.panel && pane >= tracker_table::least_width();
-        if wide && !t.trackers.is_empty() {
+        let wide = wide && !t.trackers.is_empty();
+        self.extra.trackers_by = wide.then(|| self.model.read(cx).prefs.layout.trackers);
+        if wide {
+            let table = self.tracker_table(t, &own, pane, window, p, cx);
             return div()
                 .pt(px(14.))
                 .pb(px(20.))
                 .col()
                 .child(top.px(px(16.)).pb(px(6.)))
-                .child(self.tracker_table(t, &own, pane, p, cx))
+                .child(self.pick_keys::<Trackers>(table, cx))
                 .child(div().px(px(16.)).child(editor))
                 .into_any_element();
         }
-        let mut list = div()
-            .col()
-            .when(!t.trackers.is_empty(), |d| d.border_t_1().border_color(p.line))
-            .text(13., 18.6);
-        for (i, x) in t.trackers.iter().enumerate() {
+        let known = lines_of(t);
+        let key = |i: usize| line_key(&known[i]);
+        let rows = self.lines_in_sight(&self.tracker_lines, known.len(), 52., key, window, cx, |i, cx| {
+            let x = &t.trackers[i];
             let (h, own) = (t.info_hash.clone(), own[i].clone());
             let address = own.as_ref().map_or(&*x.host, |(_, r)| &r.url).to_owned();
-            let menu = self.tracker_menu(t, x, own.as_ref());
             let next = x.next_announce_secs.filter(|_| !x.updating).map(|s| {
                 let d = duration(s);
                 Lf!("in {d}", "через {d}")
@@ -287,10 +289,12 @@ impl DetailsView {
                 .font_features(theme::tnum())
                 .child(line_of(x))
                 .tooltip(ui::tip(status_hint(x)));
-            list = list.child(
+            let row = div()
+                .id(SharedString::from(format!("dt-tr-line-{i}")))
+                .debug_selector(move || format!("dt-tr-line-{i}"));
+            // Its ground reaches the panel's edges, the words stay where they are.
+            self.picks::<Trackers>(row, known[i].clone(), p, cx).mx(px(-16.)).px(px(16.)).child(
                 div()
-                    .debug_selector(move || format!("dt-tr-line-{i}"))
-                    .right_menu(menu)
                     .py(px(7.))
                     .flex()
                     .gap(px(8.))
@@ -337,8 +341,14 @@ impl DetailsView {
                                     })),
                             ),
                     ),
-            );
-        }
+            )
+            .into_any_element()
+        });
+        let list = div()
+            .col()
+            .when(!t.trackers.is_empty(), |d| d.border_t_1().border_color(p.line))
+            .text(13., 18.6)
+            .child(rows);
         div()
             .max_w(px(760.))
             .pt(px(14.))
@@ -346,20 +356,9 @@ impl DetailsView {
             .pb(px(20.))
             .col()
             .child(top)
-            .child(list)
+            .child(self.pick_keys::<Trackers>(list, cx))
             .child(editor)
             .into_any_element()
-    }
-
-    /// What is under the right button on a tracker.
-    pub(super) fn tracker_menu(
-        &self,
-        t: &Torrent,
-        x: &Tracker,
-        own: Option<&(usize, TrackerRow)>,
-    ) -> impl Fn(&mut Window, &mut gpui_kit::App) -> Vec<Line> + use<> {
-        let (hash, host, url) = (t.info_hash.clone(), x.host.clone(), own.map(|(_, r)| r.url.clone()));
-        right::of(&self.model, move |m, _| right::tracker(&hash, &host, url.as_deref(), m))
     }
 
     /// The bin of a tracker's address: `index` is its place among the addresses.
@@ -382,6 +381,8 @@ impl DetailsView {
         )
         .debug_selector(move || format!("dt-url-rm-{index}"))
         .on_click(cx.listener(move |this, ev: &gpui_kit::ClickEvent, _, cx| {
+            // Not the line's click as well.
+            cx.stop_propagation();
             // The second click of a double one lands on the tracker that moved up into this
             // place.
             if ev.click_count() < 2 {
@@ -529,7 +530,7 @@ impl DetailsView {
 
 /// The address behind each tracker's line with its place among the addresses, where it is plain
 /// which one that is: one line and one address with that host.
-fn own_rows(t: &Torrent, rows: Option<&[TrackerRow]>) -> Vec<Option<(usize, TrackerRow)>> {
+pub(super) fn own_rows(t: &Torrent, rows: Option<&[TrackerRow]>) -> Vec<Option<(usize, TrackerRow)>> {
     let rows = rows.unwrap_or_default();
     t.trackers
         .iter()

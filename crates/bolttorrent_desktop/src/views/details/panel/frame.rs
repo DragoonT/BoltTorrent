@@ -1,6 +1,7 @@
 //! The panel itself: which page it shows, its head, its tabs and its foot.
 
 use super::*;
+use super::super::{peers_picked::Peers, trackers_picked::Trackers};
 use crate::theme::Words as _;
 use crate::views::right;
 
@@ -219,7 +220,8 @@ impl DetailsView {
             && !self.close_comment_menu(cx)
             && !self.close_file_menu(cx)
             && !self.drop_picked_files(cx)
-            && !self.drop_picked_peers(cx)
+            && !self.drop_picked::<Peers>(cx)
+            && !(self.tab == DetailsTab::Trackers && self.drop_picked::<Trackers>(cx))
             && !self.esc_in_field(window, cx)
         {
             cx.propagate();

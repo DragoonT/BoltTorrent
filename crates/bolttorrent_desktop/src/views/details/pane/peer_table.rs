@@ -1,7 +1,7 @@
 //! «Пиры» of the pane: the table and its lines.
 
 use super::*;
-use super::super::peers_picked::bannable;
+use super::super::peers_picked::{Peers, bannable};
 use crate::theme::Words as _;
 
 impl DetailsView {
@@ -329,7 +329,7 @@ impl DetailsView {
         let rows = self.peer_list(&shown, 30., window, cx, |i, x, cx| {
             self.peer_line(i, x, &cols, p, cx, &cell, &line)
         });
-        let table = self.peers_keys(div().col().child(header).child(rows), cx);
+        let table = self.pick_keys::<Peers>(div().col().child(header).child(rows), cx);
         let menu = self.peer_menu_layer(window, p, cx);
         body.child(head)
             .child(table)
@@ -361,7 +361,7 @@ impl DetailsView {
             .id(SharedString::from(format!("pane-peer-{i}")))
             .debug_selector(|| format!("pane-peer-{}", x.addr));
         let mut row = self
-            .peer_picks(row, &x, p, cx)
+            .picks::<Peers>(row, x.addr.clone(), p, cx)
             .text_color(fg)
             .child(cell(16., false).child(if x.encrypted {
                 theme::svg_icon("lock-keyhole", 12., p.green).into_any_element()

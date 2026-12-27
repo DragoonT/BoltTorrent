@@ -1,6 +1,7 @@
 //! «Пиры» of the panel.
 
 use super::*;
+use super::super::peers_picked::Peers;
 use crate::theme::Words as _;
 
 /// The address of a peer without its port, which tells nobody anything (the hint has it): whole
@@ -270,7 +271,7 @@ impl DetailsView {
                 .id(SharedString::from(format!("panel-peer-{i}")))
                 .debug_selector(move || format!("panel-peer-{i}"));
             // Its ground reaches the panel's edges, the words stay where they are.
-            self.peer_picks(row, &x, p, cx)
+            self.picks::<Peers>(row, x.addr.clone(), p, cx)
                 .mx(px(-16.))
                 .px(px(16.))
                 .child(
@@ -288,7 +289,7 @@ impl DetailsView {
                 .into_any_element()
         });
         body.child(head)
-            .child(self.peers_keys(table.child(rows), cx))
+            .child(self.pick_keys::<Peers>(table.child(rows), cx))
             .children(self.peer_menu_layer(window, p, cx))
             .into_any_element()
     }

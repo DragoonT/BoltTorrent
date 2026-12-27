@@ -4,7 +4,7 @@ use std::cmp::Ordering;
 
 use gpui_kit::{AnyElement, Context, Div, Window};
 
-use crate::{api::PeerDetail, format::duration, i18n::Lf, views::list::viewport::line_key};
+use crate::{api::PeerDetail, format::duration, i18n::Lf, views::list::viewport::{Lines, line_key}};
 
 use super::DetailsView;
 
@@ -127,16 +127,26 @@ impl DetailsView {
         row: impl Fn(usize, PeerDetail, &mut Context<Self>) -> AnyElement,
     ) -> Div {
         let key = |i: usize| line_key(&shown[i].addr);
-        let part = self
-            .peer_lines
-            .part(&self.scroll, shown.len(), guess, key, None, window);
-        let drawn = part
-            .range
-            .clone()
-            .map(|i| (key(i), row(i, shown[i].clone(), cx)))
-            .collect();
-        self.peer_lines
-            .list(part, drawn, &self.scroll, cx.entity_id())
+        self.lines_in_sight(&self.peer_lines, shown.len(), guess, key, window, cx, |i, cx| {
+            row(i, shown[i].clone(), cx)
+        })
+    }
+
+    /// Of `n` lines of a list those that are in sight, with the room of the others.
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn lines_in_sight(
+        &self,
+        lines: &Lines,
+        n: usize,
+        guess: f32,
+        key: impl Fn(usize) -> u64,
+        window: &Window,
+        cx: &mut Context<Self>,
+        row: impl Fn(usize, &mut Context<Self>) -> AnyElement,
+    ) -> Div {
+        let part = lines.part(&self.scroll, n, guess, &key, None, window);
+        let drawn = part.range.clone().map(|i| (key(i), row(i, cx))).collect();
+        lines.list(part, drawn, &self.scroll, cx.entity_id())
     }
 }
 

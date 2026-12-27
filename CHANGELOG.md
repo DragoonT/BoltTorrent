@@ -31,6 +31,8 @@ items into the signed update file. -->
 - With **Show notifications** off, BoltTorrent is silent about links opened from outside and about a failed "Pause all" from the tray, too.
 - Speeds hold steady. Each is the average of the last five seconds, where it used to be of less than half a second and jumped with every piece. The
   peak beside the speed graph is never lower than the speed itself, and a steady transfer no longer has drops to zero in the graph.
+- **Trackers** in the details can be selected as the peers can: click one, hold Ctrl or Shift for several, press Ctrl+A for all. Ctrl+C or the
+  menu copies their addresses.
 
 ## 2.9.0 — 2026-12-26
 

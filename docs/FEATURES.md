@@ -231,8 +231,8 @@ A link to a file that is not a torrent (`.zip`, `.mp4`, an installer) downloads 
   off says when it is connected to again. Add peers by hand, copy the addresses of those you select, or
   ban them
 - Trackers with what each of them says: the seeds and peers it counts, how many peers it sent, when it is asked next. A table
-  that sorts by any column in Classic. Add, remove, edit, announce now, and replace the start of an address in many torrents
-  at once. Personal keys are hidden
+  that sorts by any column in Classic. Add, remove, edit, announce now, copy the
+  addresses of those you select, and replace the start of an address in many torrents at once. Personal keys are hidden
 - Availability among peers, and a map of the pieces
 - HTTP sources: web seeds (BEP 19), HTTP seeds (BEP 17) and a magnet's `ws=`, to add, edit and remove
 - A speed chart over half an hour or a day, and the upload over a week or a month

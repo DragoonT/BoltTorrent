@@ -6,14 +6,13 @@
 use std::cmp::Ordering;
 
 use gpui_kit::{
-    AnyElement, Context, Div, FontWeight, InteractiveElement as _, IntoElement, ParentElement as _,
-    SharedString, StatefulInteractiveElement as _, Styled as _, div, prelude::FluentBuilder as _, px,
+    Context, Div, FontWeight, InteractiveElement as _, IntoElement, ParentElement as _,
+    SharedString, StatefulInteractiveElement as _, Styled as _, Window, div, prelude::FluentBuilder as _, px,
 };
 
 use bolttorrent_core::status::Told;
 
 use crate::theme::Words as _;
-use crate::views::popup::RightMenu as _;
 use crate::{
     api::{Torrent, Tracker, TrackerRow},
     format::{duration, grouped},
@@ -21,13 +20,14 @@ use crate::{
     layout::{TrackerKey, TrackerOrder},
     present::{TrackerState, tracker_state_word},
     theme::{self, Palette},
-    views::tree::natural,
+    views::{list::viewport::line_key, tree::natural},
 };
 
 use super::{
     DetailsView,
     pane::{edges::Edge, text_scale},
     trackers::{short_error, sign, status_hint},
+    trackers_picked::{Trackers, lines_of},
     ui,
 };
 
@@ -73,7 +73,7 @@ pub(super) fn least_width() -> f32 {
 
 /// How the trackers of `list` follow one another; a number that is not known goes after those
 /// that are, whichever way round the order is.
-fn sorted(list: &[Tracker], order: TrackerOrder) -> Vec<usize> {
+pub(super) fn sorted(list: &[Tracker], order: TrackerOrder) -> Vec<usize> {
     let way = |o: Ordering| if order.descending() { o.reverse() } else { o };
     // What the cell shows: the number, else what the tracker sent, else nothing.
     let told = |t: Told, x: &Tracker| match t {
@@ -148,6 +148,7 @@ impl DetailsView {
         t: &Torrent,
         own: &[Option<(usize, TrackerRow)>],
         pane: f32,
+        window: &Window,
         p: &Palette,
         cx: &mut Context<Self>,
     ) -> Div {
@@ -236,69 +237,67 @@ impl DetailsView {
         }
         let head = self.with_edges(head, "dt-tr-th", edges, p, cx);
 
-        let rows: Vec<AnyElement> = sorted(&t.trackers, order)
-            .into_iter()
-            .map(|i| {
-                let (x, own) = (&t.trackers[i], own[i].clone());
-                let address = own.as_ref().map_or(&*x.host, |(_, r)| &r.url).to_owned();
-                let menu = self.tracker_menu(t, x, own.as_ref());
-                let waits = x.state() == TrackerState::NotContacted;
-                let silent = x.silent();
-                let count = |id: &str, w: f32, (text, known): (String, bool)| {
-                    let sel = format!("dt-tr-{id}-{i}");
-                    cell(Width::Of(w), true)
-                        .id(SharedString::from(sel.clone()))
-                        .debug_selector(move || sel.clone())
-                        .text_color(if known { p.text } else { p.text_3 })
-                        .child(text)
-                        .when(silent, |d| d.tooltip(ui::tip(silent_hint(x))))
-                };
-                let next = match x.next_announce_secs {
-                    _ if x.updating => L("now", "сейчас").to_owned(),
-                    Some(s) => Lf!("in {d}", "через {d}", d = duration(s)),
-                    None => "—".to_owned(),
-                };
-                let sel = format!("dt-tr-row-{i}");
-                line(div())
+        let (at, known) = (sorted(&t.trackers, order), lines_of(t));
+        let key = |n: usize| line_key(&known[at[n]]);
+        let rows = self.lines_in_sight(&self.tracker_lines, at.len(), ROW, key, window, cx, |n, cx| {
+            let i = at[n];
+            let (x, own) = (&t.trackers[i], own[i].clone());
+            let address = own.as_ref().map_or(&*x.host, |(_, r)| &r.url).to_owned();
+            let waits = x.state() == TrackerState::NotContacted;
+            let silent = x.silent();
+            let count = |id: &str, w: f32, (text, known): (String, bool)| {
+                let sel = format!("dt-tr-{id}-{i}");
+                cell(Width::Of(w), true)
+                    .id(SharedString::from(sel.clone()))
                     .debug_selector(move || sel.clone())
-                    .right_menu(menu)
-                    .font_features(theme::tnum())
-                    .child(
-                        cell(name_w, false).child(
-                            div()
-                                .id(SharedString::from(format!("dt-tr-host-{i}")))
-                                .min_w_0()
-                                .truncate()
-                                .text_color(p.text)
-                                .child(SharedString::from(x.host.clone()))
-                                .tooltip(ui::tip(address)),
-                        ),
-                    )
-                    .child(
-                        cell(Width::Share(STATUS_SHARE), false).gap(px(8.)).child(sign(x, p)).child(
-                            div()
-                                .id(SharedString::from(format!("dt-tr-sub-{i}")))
-                                .min_w_0()
-                                .truncate()
-                                .text_color(if waits { p.text_3 } else { p.text })
-                                .child(status_words(x))
-                                .tooltip(ui::tip(status_hint(x))),
-                        ),
-                    )
-                    .child(count("seeds", seeds_w, number(x.seeds_told(), None)))
-                    .child(count(
-                        "peers",
-                        peers_w,
-                        number(x.peers_told(), x.sent_peers.filter(|_| silent)),
-                    ))
-                    .child(cell(Width::Of(next_w), true).text_color(p.text_2).child(next))
-                    .child(div().w(px(BIN)).flex_shrink_0().children(own.map(|(index, row)| {
-                        self.remove_tracker_button(t.info_hash.clone(), index, row, true, p, cx)
-                    })))
-                    .into_any_element()
-            })
-            .collect();
-        div().col().child(head).children(rows)
+                    .text_color(if known { p.text } else { p.text_3 })
+                    .child(text)
+                    .when(silent, |d| d.tooltip(ui::tip(silent_hint(x))))
+            };
+            let next = match x.next_announce_secs {
+                _ if x.updating => L("now", "сейчас").to_owned(),
+                Some(s) => Lf!("in {d}", "через {d}", d = duration(s)),
+                None => "—".to_owned(),
+            };
+            let sel = format!("dt-tr-row-{i}");
+            let row = line(div()).id(SharedString::from(sel.clone())).debug_selector(move || sel.clone());
+            self.picks::<Trackers>(row, known[i].clone(), p, cx)
+                .font_features(theme::tnum())
+                .child(
+                    cell(name_w, false).child(
+                        div()
+                            .id(SharedString::from(format!("dt-tr-host-{i}")))
+                            .min_w_0()
+                            .truncate()
+                            .text_color(p.text)
+                            .child(SharedString::from(x.host.clone()))
+                            .tooltip(ui::tip(address)),
+                    ),
+                )
+                .child(
+                    cell(Width::Share(STATUS_SHARE), false).gap(px(8.)).child(sign(x, p)).child(
+                        div()
+                            .id(SharedString::from(format!("dt-tr-sub-{i}")))
+                            .min_w_0()
+                            .truncate()
+                            .text_color(if waits { p.text_3 } else { p.text })
+                            .child(status_words(x))
+                            .tooltip(ui::tip(status_hint(x))),
+                    ),
+                )
+                .child(count("seeds", seeds_w, number(x.seeds_told(), None)))
+                .child(count(
+                    "peers",
+                    peers_w,
+                    number(x.peers_told(), x.sent_peers.filter(|_| silent)),
+                ))
+                .child(cell(Width::Of(next_w), true).text_color(p.text_2).child(next))
+                .child(div().w(px(BIN)).flex_shrink_0().children(own.map(|(index, row)| {
+                    self.remove_tracker_button(t.info_hash.clone(), index, row, true, p, cx)
+                })))
+                .into_any_element()
+        });
+        div().col().child(head).child(rows)
     }
 }
 

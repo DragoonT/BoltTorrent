@@ -36,11 +36,13 @@ mod peer_extra;
 mod peers;
 mod peers_picked;
 mod pick;
+mod pick_list;
 mod pieces;
 mod rename;
 mod share;
 mod tracker_table;
 mod trackers;
+mod trackers_picked;
 pub(crate) use trackers::tracker_sub;
 pub(crate) mod ui;
 mod v2;
@@ -186,13 +188,16 @@ pub struct DetailsView {
 
     /// The files by folders (`files.rs`); None until the tab is drawn.
     file_tree: Option<files::FileTree>,
-    /// The file list's and the peer table's rows as they were measured.
+    /// The rows of the files, the peers and the trackers as they were measured.
     file_lines: Lines,
     peer_lines: Lines,
+    tracker_lines: Lines,
 
     peers: Option<Vec<PeerDetail>>,
     /// Their list has the keys (`peers_picked.rs`).
     peers_focus: FocusHandle,
+    /// So has the list of trackers (`trackers_picked.rs`).
+    trackers_focus: FocusHandle,
     /// The peers' order. It stays from torrent to torrent.
     peer_sort: PeerSort,
     /// A second click turned it round.
@@ -355,9 +360,11 @@ impl DetailsView {
             files_pointed: false,
             peers: None,
             peers_focus: cx.focus_handle(),
+            trackers_focus: cx.focus_handle(),
             file_tree: None,
             file_lines: Lines::default(),
             peer_lines: Lines::default(),
+            tracker_lines: Lines::default(),
             peer_sort: PeerSort::Up,
             peer_back: false,
             peers_all: false,
