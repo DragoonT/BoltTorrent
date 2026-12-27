@@ -680,6 +680,7 @@ impl Shared {
             s.only_ours = false;
             // Every piece in it was read just now.
             s.came_since_check = false;
+            s.check_due = false;
             if intake && moved {
                 s.folder_by_hand = true;
                 s.auto_tmm = false;

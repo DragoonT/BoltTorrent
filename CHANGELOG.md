@@ -97,6 +97,8 @@ items into the signed update file. -->
   a rule for it without this tick. Titles that name neither a season nor an episode are taken as before.
 - **Check every download again when it completes** reads the files a second time only when something of them was downloaded. A torrent whose
   files are all there already is read once.
+- With **Check every download again when it completes** on, the program for finished downloads, the notification and the e-mail wait until
+  that check is over. If it finds damage, the download goes on, and they come when it is really complete.
 
 ## 2.9.1 — 2026-12-27
 

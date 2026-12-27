@@ -127,7 +127,10 @@ impl Shared {
                     // failed, the files were being moved, the program stopped first): again.
                     crate::share::retry_removal(&mut watch, seed, selected_bytes, &settings, now);
                 }
+                // Not in the middle of its check on completion: a limit may take it off the list
+                // before anybody was told that it is complete (issue #138).
                 if !held
+                    && !seed.check_due
                     && seed.finished_unix.is_some()
                     && let Some((text, stops)) =
                         reach_limit(seed, selected_bytes, &settings, &mut watch, now)

@@ -134,7 +134,8 @@ A link to a file that is not a torrent (`.zip`, `.mp4`, an installer) downloads 
 - A torrent that was complete is never downloaded again unless you say so. When its files are not found, it stands and
   says where it looked
 - Checks wait their turn. How many run at once is a setting (1 to 4), and **Check first** moves one up
-- Every download can be checked once more when it completes (Settings → Downloads)
+- Every download can be checked once more when it completes (Settings → Downloads). The program for finished downloads, the
+  notification and the e-mail wait for that check
 - Seed at once after a start and check each piece on its first upload (Settings → Advanced). Off by default. A piece
   checked once is not read for it again, after a restart either, while its file keeps its place, size and modification time
 - **Remove** takes a torrent off the list and keeps its files. It can be brought back for ten minutes: **Bring back** in

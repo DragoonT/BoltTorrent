@@ -503,18 +503,21 @@ impl Shared {
             seed.set_pause_reason(Some(PauseReason::Manual));
             changed = true;
         }
-        if completed {
-            if adding.recheck_on_completion && seed.came_since_check {
-                self.placing.rechecks.lock().push(seed.info_hash.clone());
-            }
-            if adding.copy_finished_to.is_some() {
-                self.placing
-                    .copies
-                    .lock()
-                    .push((seed.name.clone(), seed.torrent_file.clone()));
-            }
+        if completed && adding.copy_finished_to.is_some() {
+            self.placing
+                .copies
+                .lock()
+                .push((seed.name.clone(), seed.torrent_file.clone()));
         }
         changed
+    }
+
+    /// Queues the check on completion for the end of this tick (`run_placing`).
+    pub(super) fn check_completed(&self, hash: &str) {
+        let mut rechecks = self.placing.rechecks.lock();
+        if !rechecks.iter().any(|h| h == hash) {
+            rechecks.push(hash.to_owned());
+        }
     }
 
     /// The work `placing_collected` left: copies of finished .torrent files, then the checks
@@ -546,6 +549,10 @@ impl Shared {
         let mut later = Vec::new();
         let mut checked = false;
         for hash in rechecks {
+            // Queued again by a look at it while its check was being started, or not due any more.
+            if !self.seed(&hash).is_ok_and(|s| s.check_due && s.came_since_check) {
+                continue;
+            }
             if self.moving.lock().contains_key(&hash) && !self.held_moves.lock().contains_key(&hash)
             {
                 // Its files are moving (to the folder for completed downloads, or one by one):

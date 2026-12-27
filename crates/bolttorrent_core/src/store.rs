@@ -656,7 +656,8 @@ pub struct Seed {
     /// move, or one the program's end came before, is made later.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub move_due: bool,
-    /// Intake: "Download complete" is said after that move.
+    /// Intake: "Download complete" is said after that move, and after the check on completion
+    /// (`check_due`).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub done_due: bool,
     /// Intake, on Linux and the Mac (issue #116): the folder of the drive `folder` is on, as it was mounted when the
@@ -753,6 +754,10 @@ pub struct Seed {
     /// files that were here and have been read already.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub came_since_check: bool,
+    /// Intake (issue #138): complete, and its check on completion is not over: still to begin while
+    /// `came_since_check`, under way after that. "Download complete" waits for its end (`done_due`).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub check_due: bool,
 }
 
 /// Where parts of files left out are kept (`EngineSettings::parts_folder` as it was when they were

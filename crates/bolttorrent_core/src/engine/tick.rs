@@ -230,7 +230,14 @@ impl Shared {
             }
             if has_pieces && stats.finished {
                 let first_look = previous_finished.is_none();
-                changed |= self.whole_now(seed, &mut telemetry, first_look, move_done_to, motw, at_unix);
+                let whole = Whole {
+                    first_look,
+                    checked,
+                    check_again: adding.recheck_on_completion,
+                    move_done_to,
+                    motw,
+                };
+                changed |= self.whole_now(seed, &mut telemetry, whole, at_unix);
             } else if has_pieces {
                 changed |= not_whole_now(seed, &handle, &mut telemetry, &metadata, &stats);
             }
@@ -244,17 +251,10 @@ impl Shared {
         changed
     }
 
-    /// Every chosen file of it is there: said when it was not before, and queued for its move to
-    /// its own folder when it has one to go to. Whether its record changed.
-    fn whole_now(
-        &self,
-        seed: &mut Seed,
-        telemetry: &mut Telemetry,
-        first_look: bool,
-        move_done_to: bool,
-        motw: bool,
-        at_unix: u64,
-    ) -> bool {
+    /// Every chosen file of it is there: queued for its check on completion and for its move to its own
+    /// folder when they are due, and said once both are over. Whether its record changed.
+    fn whole_now(&self, seed: &mut Seed, telemetry: &mut Telemetry, whole: Whole, at_unix: u64) -> bool {
+        let Whole { first_look, checked, check_again, move_done_to, motw } = whole;
         // Every file is there, whatever was missing before.
         let mut changed = std::mem::take(&mut seed.fetch_again);
         changed |= seed.found_part.take().is_some();
@@ -270,6 +270,9 @@ impl Shared {
         if seed.finished_unix.is_none() {
             seed.finished_unix = Some(at_unix);
             changed = true;
+            // Issue #137: only what was downloaded is worth a second look.
+            seed.check_due = check_again && seed.kind == Kind::Intake && seed.came_since_check;
+            seed.done_due = just_done && seed.check_due;
             // Files kept apart (`Seed::split`) come into its folder then too. A folder
             // pointed at by hand stays where it is.
             let moves = (move_done_to && !seed.folder_by_hand)
@@ -291,6 +294,7 @@ impl Shared {
             }
         } else if let Some(finished_unix) = seed.finished_unix
             && (seed.final_folder.is_some() || seed.move_due || seed.split.is_some())
+            && !self.move_waits(&seed.info_hash, finished_unix)
             && self.final_move_due(&seed.info_hash, first_look)
         {
             // Finished before the program stopped, and not moved yet; or its move
@@ -308,8 +312,25 @@ impl Shared {
                 finished_unix,
                 done_event: seed.done_due,
             });
+            queued = true;
         }
-        if just_done && !queued {
+        let say = if !seed.check_due {
+            just_done && !queued
+        } else if seed.came_since_check {
+            // Its check has not begun: just completed, or the program stopped before it could.
+            self.check_completed(&seed.info_hash);
+            false
+        } else if !checked {
+            false
+        } else {
+            // Every piece was read since it completed, and is good.
+            seed.check_due = false;
+            changed = true;
+            // A move that still waits says it at its end, when the files are where they stay.
+            let moves = queued || seed.finished_unix.is_some_and(|at| self.move_waits(&seed.info_hash, at));
+            !moves && std::mem::take(&mut seed.done_due)
+        };
+        if say {
             telemetry.record_event(
                 EventKind::DownloadDone,
                 Some(seed),
@@ -377,6 +398,17 @@ impl Shared {
     }
 }
 
+/// What `Shared::whole_now` goes by, besides the record.
+struct Whole {
+    first_look: bool,
+    /// None of its files waits for its check.
+    checked: bool,
+    /// "Check every download again when it completes" is on.
+    check_again: bool,
+    move_done_to: bool,
+    motw: bool,
+}
+
 /// What a check that is over is told as. `unproven`: how many pieces are all that is missing and
 /// could not be hashed, for want of the bytes of files left out (issue #54).
 fn check_text(unproven: u32) -> String {
@@ -420,7 +452,7 @@ fn not_whole_now(
         seed.set_pause_reason(Some(PauseReason::Manual));
     }
     let mut changed = seed.finished_unix.take().is_some() || others.is_some();
-    (seed.move_due, seed.done_due) = (false, false);
+    (seed.move_due, seed.done_due, seed.check_due) = (false, false, false);
     if seed.pause_reason == Some(PauseReason::Ratio) {
         seed.set_pause_reason(None);
         changed = true;

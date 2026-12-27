@@ -1379,7 +1379,12 @@ async fn a_check_on_completion_waits_for_a_move() {
     let (engine, hash, _layout) = still_downloading(root).await;
     let sh = &engine.shared;
     sh.moving.lock().insert(hash.clone(), root.join("dl/m"));
-    sh.placing.rechecks.lock().push(hash.clone());
+    {
+        let mut store = sh.store.lock();
+        let seed = store.find_mut(&hash).unwrap();
+        (seed.check_due, seed.came_since_check) = (true, true);
+    }
+    sh.check_completed(&hash);
     let _guard = sh.op_lock.lock().await;
     assert!(!sh.run_placing().await, "not checked while it moves");
     assert_eq!(*sh.placing.rechecks.lock(), vec![hash.clone()]);
@@ -2027,7 +2032,11 @@ async fn completion_respects_a_manual_move_and_reports_only_after_the_move() {
     fs::write(root.join("in/other"), b"also").unwrap();
     sh.store.lock().settings.move_completed_to = Some(root.join("out"));
     for h in [&hash, &other] {
-        sh.store.lock().find_mut(h).unwrap().finished_unix = Some(2);
+        {
+            let mut store = sh.store.lock();
+            let seed = store.find_mut(h).unwrap();
+            (seed.finished_unix, seed.done_due) = (Some(2), true);
+        }
         sh.waits_to_move(h);
         sh.pending_moves.lock().push_back(PendingMove {
             hash: h.clone(),

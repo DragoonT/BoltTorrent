@@ -94,6 +94,7 @@ impl Shared {
             if target.is_none() && seed.split.is_none() {
                 // The user does not want it moved any more.
                 self.forget_move_due(hash);
+                drop(turn);
                 self.report_done(&pending);
                 continue;
             }
@@ -105,6 +106,7 @@ impl Shared {
                     self.move_failures.lock().remove(hash);
                     // There already, when no file had to move.
                     self.forget_move_due(hash);
+                    drop(turn);
                     self.report_done(&pending);
                 }
                 Err(e) if e.downcast_ref::<MoveBusy>().is_some() => {
@@ -137,6 +139,7 @@ impl Shared {
                     } else {
                         tracing::debug!("{text} (try {failures})");
                     }
+                    drop(turn);
                     self.report_done(&pending);
                 }
             }
@@ -163,22 +166,35 @@ impl Shared {
         self.move_shares.lock().entry(hash.to_owned()).or_default();
     }
 
+    /// Whether the move of the download that completed at `finished_unix` waits for its turn or has it.
+    pub(in crate::engine) fn move_waits(&self, hash: &str, finished_unix: u64) -> bool {
+        // In the order `run_pending_moves` takes the two.
+        let queue = self.pending_moves.lock();
+        queue.iter().any(|p| p.hash == hash && p.finished_unix == finished_unix)
+            || self.moving_soon.lock().contains(hash)
+    }
+
     /// The "Download complete" event that waited for the move, recorded now that the files are
-    /// where they stay (the new folder, or the old one when the move failed).
+    /// where they stay (the new folder, or the old one when the move failed). With its check on
+    /// completion still to end, the end of that says it (`whole_now`): its turn must be over before
+    /// this is called, or that end would leave it to the move.
     fn report_done(&self, pending: &PendingMove) {
         self.move_shares.lock().remove(&pending.hash);
         if !pending.done_event {
             return;
         }
-        let Ok(seed) = self.seed(&pending.hash) else {
-            return;
+        let seed = {
+            let mut store = self.store.lock();
+            let Some(seed) = store.find_mut(&pending.hash) else { return };
+            if seed.kind != Kind::Intake
+                || seed.finished_unix != Some(pending.finished_unix)
+                || seed.check_due
+                || !std::mem::take(&mut seed.done_due)
+            {
+                return;
+            }
+            seed.clone()
         };
-        if seed.kind != Kind::Intake || seed.finished_unix != Some(pending.finished_unix) {
-            return;
-        }
-        if let Some(seed) = self.store.lock().find_mut(&pending.hash) {
-            seed.done_due = false;
-        }
         self.event(EventKind::DownloadDone, Some(&seed), "Download complete");
         self.publish();
     }

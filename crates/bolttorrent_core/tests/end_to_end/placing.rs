@@ -440,7 +440,8 @@ async fn completion_checks_again_and_copies_the_torrent_files() {
     let checked_since = |engine: &Engine| {
         let events = engine.events();
         let of_it = |kind| events.iter().position(|e| e.kind == kind && e.info_hash.as_deref() == Some(&hash));
-        of_it(EventKind::DownloadDone).is_some_and(|done| of_it(EventKind::CheckDone).is_some_and(|check| check < done))
+        // Issue #138: complete is said after the check, not before.
+        of_it(EventKind::DownloadDone).is_some_and(|done| of_it(EventKind::CheckDone).is_some_and(|check| done < check))
     };
     wait_until("downloaded", 30, || row(&engine, &hash).finished).await;
     wait_until("checked once more", 20, || checked_since(&engine)).await;
@@ -494,6 +495,7 @@ async fn files_that_are_there_are_read_once() {
         tokio::time::sleep(std::time::Duration::from_millis(2500)).await;
         assert_eq!(told(&engine, &hash, EventKind::CheckDone), reads, "damaged: {damaged}");
         assert_eq!(row(&engine, &hash).state, SeedState::Seeding);
+        assert_eq!(told(&engine, &hash, EventKind::DownloadDone), usize::from(damaged), "said once");
         source.stop().await;
     }
     engine.shutdown().await;
