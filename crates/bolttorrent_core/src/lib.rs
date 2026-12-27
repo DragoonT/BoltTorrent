@@ -36,6 +36,7 @@ pub mod status;
 pub mod store;
 pub mod task;
 mod telemetry;
+pub use telemetry::SHARED_SECS;
 pub mod tracker_server;
 pub mod trend;
 mod unwanted;

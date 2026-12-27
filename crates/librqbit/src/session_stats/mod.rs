@@ -45,8 +45,8 @@ impl SessionStats {
         SessionStats {
             counters: Default::default(),
             peers: Default::default(),
-            down_speed_estimator: SpeedEstimator::new(5),
-            up_speed_estimator: SpeedEstimator::new(5),
+            down_speed_estimator: Default::default(),
+            up_speed_estimator: Default::default(),
             startup_time: Instant::now(),
             measured: Default::default(),
             seen_as: Default::default(),
@@ -97,11 +97,13 @@ impl Session {
     pub(crate) fn start_measuring_torrents(self: &Arc<Self>) {
         let stats = Arc::downgrade(&self.stats);
         self.spawn(debug_span!(parent: self.rs(), "torrent_speeds"), "torrent_speeds", async move {
+            let mut last = Instant::now();
             loop {
                 {
                     let stats = stats.upgrade().context("session is dead")?;
                     let now = Instant::now();
-                    stats.measured.lock().retain_mut(|torrent| torrent.measure(now));
+                    let step = now.duration_since(std::mem::replace(&mut last, now));
+                    stats.measured.lock().retain_mut(|torrent| torrent.measure(now, step));
                 }
                 tokio::time::sleep(speed::STEP).await;
             }

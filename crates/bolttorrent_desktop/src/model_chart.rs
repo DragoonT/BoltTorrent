@@ -234,12 +234,14 @@ fn add_second(h: &mut History, smp: &Sample) {
     // After a minute without news the computer slept.
     let gap = smp.at_unix - h.end_unix;
     let ran = if gap > 60 { 1 } else { gap };
+    // The seconds of a late look have a share each, and this is one of them (`with_sample`).
+    let shares = if gap <= bolttorrent_core::SHARED_SECS { gap } else { 1 };
     let last = n - 1;
     h.secs[last] = (u64::from(h.secs[last]) + ran).min(h.step) as u32;
-    h.up[last] += smp.up;
-    h.air_up[last] += smp.air_up;
-    h.down[last] += smp.down;
-    h.disk[last] += smp.disk;
+    h.up[last] += smp.up * shares;
+    h.air_up[last] += smp.air_up * shares;
+    h.down[last] += smp.down * shares;
+    h.disk[last] += smp.disk * shares;
     h.end_unix = smp.at_unix;
 }
 
@@ -269,7 +271,7 @@ mod tests {
         add_second(&mut h, &second(1100, 5));
         assert_eq!(h.up, [1, 0, 8]);
         add_second(&mut h, &second(1202, 2));
-        assert_eq!((h.secs.clone(), h.up.clone()), (vec![0, 60, 3], vec![0, 8, 2]));
+        assert_eq!((h.secs.clone(), h.up.clone()), (vec![0, 60, 3], vec![0, 8, 6]));
         assert_eq!(h.peak_up, [0, 8, 0]);
         // Asleep for a day: only the last second ran.
         add_second(&mut h, &second(90_000, 4));

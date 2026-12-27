@@ -29,6 +29,8 @@ items into the signed update file. -->
   on the screen with the pointer, also when BoltTorrent is minimized, behind the browser or on another monitor. If you switched the dialog
   off, no window comes up at all, and a notification says what was added. On Windows, closing the small window takes you back to the browser.
 - With **Show notifications** off, BoltTorrent is silent about links opened from outside and about a failed "Pause all" from the tray, too.
+- Speeds hold steady. Each is the average of the last five seconds, where it used to be of less than half a second and jumped with every piece. The
+  peak beside the speed graph is never lower than the speed itself, and a steady transfer no longer has drops to zero in the graph.
 
 ## 2.9.0 — 2026-12-26
 

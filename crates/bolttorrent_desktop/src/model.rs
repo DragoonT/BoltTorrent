@@ -633,8 +633,10 @@ pub fn with_sample(h: Option<History>, s: &Snapshot) -> Option<History> {
         });
     }
     let gap = ((smp.at_unix - h.end_unix) as usize).min(SPAN);
+    // The engine's look was late, and each of its seconds has this one's share.
+    let shared = gap as u64 <= bolttorrent_core::SHARED_SECS;
     let grow = |a: &mut Vec<u64>, v: u64| {
-        a.extend(std::iter::repeat_n(0, gap - 1));
+        a.extend(std::iter::repeat_n(if shared { v } else { 0 }, gap - 1));
         a.push(v);
         if a.len() > SPAN {
             a.drain(..a.len() - SPAN);
@@ -669,9 +671,14 @@ mod tests {
         let h2 = with_sample(Some(h.clone()), &s).unwrap();
         assert_eq!(h2.end_unix, h.end_unix + 2);
         assert_eq!((h2.up.len(), h2.secs.len()), (SPAN, SPAN));
-        // The skipped second is a zero, the new one is the sample.
-        assert_eq!(h2.up[SPAN - 2], 0);
-        assert_eq!(h2.up[SPAN - 1], s.sample.unwrap().up);
+        // The skipped second has the share of the new one, the sample: no hole in a steady transfer.
+        assert!(s.sample.unwrap().up > 0);
+        assert_eq!(h2.up[SPAN - 2..], [s.sample.unwrap().up; 2]);
+        // A real pause is one.
+        let paused = History { end_unix: h.end_unix - 10, ..h.clone() };
+        let paused = with_sample(Some(paused), &s).unwrap();
+        assert_eq!(paused.up[SPAN - 12..SPAN - 1], [0; 11]);
+        assert_eq!(paused.up[SPAN - 1], s.sample.unwrap().up);
         assert_eq!(h2.air_up[SPAN - 1], s.sample.unwrap().air_up);
         assert!(h2.air_up[SPAN - 1] < h2.up[SPAN - 1], "Intake seeds too");
 

@@ -284,7 +284,7 @@ impl Shared {
         }
     }
 
-    /// The most a network moved in a second of this day.
+    /// The fastest a network was on this day, bytes a second (averages of a few seconds, as all speeds are).
     fn note_peak(&self, now: SystemTime, air: u64, intake: u64) {
         if air.max(intake) == 0 {
             return;

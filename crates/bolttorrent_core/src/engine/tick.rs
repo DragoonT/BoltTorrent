@@ -302,7 +302,7 @@ impl Shared {
 
     pub(super) fn flush_sample(&self) {
         let local = chrono::Local::now();
-        let (sample, detail) = self.telemetry.lock().tick(local.timestamp().max(0) as u64);
+        let (sample, detail) = self.telemetry.lock().tick_at(local.timestamp_millis().max(0) as u64);
         let mut store = self.store.lock();
         let day = store
             .daily

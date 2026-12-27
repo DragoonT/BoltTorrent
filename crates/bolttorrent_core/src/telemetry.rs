@@ -62,6 +62,10 @@ pub(crate) enum Fetching {
 /// The longest step of a counter: the PC slept, or the program hung, for the rest.
 const LONGEST_STEP_SECS: u64 = 60;
 
+/// A look that brings this many new seconds was only late (the disk, a command): each of them gets
+/// its share of what moved. With more there was a pause, and it all goes to the last one.
+pub const SHARED_SECS: u64 = 3;
+
 /// How far back the clock may step as part of its ordinary correction.
 const CLOCK_SLACK_SECS: u64 = 5;
 
@@ -159,6 +163,8 @@ pub(crate) struct Telemetry {
     half_hour: HalfHour,
     /// This run has counted a second: the ones before it are an earlier run's.
     counted: bool,
+    /// When the last look was, unix milliseconds.
+    looked_ms: u64,
     /// What is remembered past the half hour; `trend_new`: nothing was kept before this start.
     trend: Trend,
     trend_new: bool,
@@ -200,6 +206,7 @@ impl Telemetry {
             file: Arc::default(),
             half_hour: HalfHour::default(),
             counted: false,
+            looked_ms: 0,
             trend,
             trend_new: !kept,
             observed: HashMap::new(),
@@ -217,9 +224,8 @@ impl Telemetry {
     fn resume(&mut self, now: u64) {
         for (at, secs, moved, shares) in self.trend.recent(now) {
             self.half_hour.pad(at, false);
-            // The whole of a step, the rest of the division in its first second.
-            let of = |v: u64, i: u64| v / secs + if i == 0 { v % secs } else { 0 };
             for i in 0..secs {
+                let of = |v: u64, i: u64| share_of(v, i, secs);
                 let sample = Sample {
                     at_unix: at + i,
                     up: of(moved.up, i),
@@ -535,8 +541,29 @@ impl Telemetry {
         self.trend.put(hash, days);
     }
 
+    /// A look at a whole second.
+    #[cfg(test)]
     pub fn tick(&mut self, at_unix: u64) -> (Sample, TickDetail) {
-        self.follow_clock(at_unix);
+        self.tick_at(at_unix * 1000)
+    }
+
+    /// How many new seconds a look at `at_ms` brings after the last one counted, `last`. Looks come
+    /// about a second apart, and never exactly: by the clock's seconds alone one early by a
+    /// hair falls into the second that is counted already, and the next one leaves a hole (issue #102).
+    /// So the time between the looks says how many, and the clock only keeps it within a second of itself.
+    fn new_seconds(&self, at_ms: u64, last: u64) -> u64 {
+        let ms = |v: u64| i64::try_from(v).unwrap_or(i64::MAX);
+        let since_last = ms(at_ms) - ms(last.saturating_mul(1000));
+        let between = (ms(at_ms) - ms(self.looked_ms) + 500).div_euclid(1000);
+        let least = (since_last - 1500).div_euclid(1000) + 1;
+        let most = (since_last + 500).div_euclid(1000);
+        u64::try_from(between.clamp(least, most)).unwrap_or(0)
+    }
+
+    /// Counts what moved since the last look, at `at_ms` (unix milliseconds).
+    pub fn tick_at(&mut self, at_ms: u64) -> (Sample, TickDetail) {
+        let at_unix = at_ms / 1000;
+        self.follow_clock(at_ms);
         if !self.spells.is_empty() {
             let date = local_date(at_unix);
             let ended: Vec<_> = self
@@ -585,18 +612,54 @@ impl Telemetry {
                 peers: s.peers_max,
             })
             .collect();
-        self.trend.add(at_unix, moved, parts.iter().copied());
         let first = !std::mem::replace(&mut self.counted, true);
         let last = self.half_hour.last().map(|last| last.at_unix);
-        if let Some(last) = last.filter(|last| at_unix <= *last) {
-            sample.at_unix = last;
-            self.half_hour.add_to_last(sample, &parts);
-        } else {
-            // A look that came late still looked; after a minute the computer slept, and before
-            // the first look BoltTorrent was closed.
-            let late = last.is_some_and(|last| at_unix - last <= LONGEST_STEP_SECS);
-            self.half_hour.pad(at_unix, late && !first);
-            self.half_hour.push(sample, true, &parts);
+        let new = match last {
+            Some(last) if !first => self.new_seconds(at_ms, last),
+            last => last.map_or(1, |last| at_unix.saturating_sub(last)),
+        };
+        self.looked_ms = at_ms;
+        match last {
+            Some(last) if new == 0 => {
+                sample.at_unix = last;
+                self.trend.add(last, moved, parts.iter().copied());
+                self.half_hour.add_to_last(sample, &parts);
+            }
+            Some(last) if !first && new <= SHARED_SECS => {
+                for i in 0..new {
+                    let of = |v| share_of(v, i, new);
+                    let at_unix = last + 1 + i;
+                    let share = Sample {
+                        at_unix,
+                        up: of(sample.up),
+                        air_up: of(sample.air_up),
+                        down: of(sample.down),
+                        disk: of(sample.disk),
+                    };
+                    let moved = Moved {
+                        up: share.up,
+                        air_up: share.air_up,
+                        down: share.down,
+                        disk: share.disk,
+                    };
+                    let parts: Vec<Part> = parts
+                        .iter()
+                        .map(|p| Part { up: of(p.up), down: of(p.down), ..*p })
+                        .filter(|p| p.up > 0 || p.down > 0)
+                        .collect();
+                    self.trend.add(at_unix, moved, parts.iter().copied());
+                    self.half_hour.push(share, true, &parts);
+                }
+                sample.at_unix = last + new;
+            }
+            _ => {
+                // A look that came late still looked; after a minute the computer slept, and before
+                // the first look BoltTorrent was closed.
+                let late = last.is_some_and(|last| at_unix.saturating_sub(last) <= LONGEST_STEP_SECS);
+                self.trend.add(at_unix, moved, parts.iter().copied());
+                self.half_hour.pad(at_unix, late && !first);
+                self.half_hour.push(sample, true, &parts);
+            }
         }
         (sample, detail)
     }
@@ -604,7 +667,8 @@ impl Telemetry {
     /// The clock was set back (a PC that started with a wrong time, then asked a time server):
     /// what was recorded moves with it, so the graph goes on from here. Without this every
     /// second would be added to the last one until the clock is there again.
-    fn follow_clock(&mut self, at_unix: u64) {
+    fn follow_clock(&mut self, at_ms: u64) {
+        let at_unix = at_ms / 1000;
         let Some(last) = self.half_hour.last().map(|last| last.at_unix) else {
             return;
         };
@@ -613,6 +677,7 @@ impl Telemetry {
         }
         let back = last - at_unix + 1;
         self.half_hour.set_back(back);
+        self.looked_ms = at_ms.saturating_sub(1000);
         for spell in self.spells.values_mut() {
             spell.start = spell.start.saturating_sub(back);
             spell.last = spell.last.saturating_sub(back);
@@ -761,6 +826,11 @@ pub(crate) fn hide_removals(telemetry: &Mutex<Telemetry>, hashes: &[String]) {
     if let Err(e) = hide_events(telemetry, &ids, true) {
         tracing::warn!("The journal still says removed: {e:#}");
     }
+}
+
+/// Second `i` of `secs` gets its part of `v`; the first has the rest of the division too.
+fn share_of(v: u64, i: u64, secs: u64) -> u64 {
+    v / secs + if i == 0 { v % secs } else { 0 }
 }
 
 fn counter_delta(last: u64, now: u64) -> u64 {

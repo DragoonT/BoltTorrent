@@ -37,6 +37,8 @@ pub struct Half {
     raw: Vec<Option<f32>>,
     top: f32,
     limit: Option<f32>,
+    /// The fastest five seconds in it: what the speed beside it is measured over too.
+    peak: f32,
 }
 
 /// Both directions over the same time.
@@ -114,21 +116,25 @@ impl Half {
         let point = step as f32 * vals.len() as f32 / line.len().max(1) as f32;
         let reach = ((SMOOTH / point.max(1.) - 1.) / 2.).round().max(0.) as usize;
         // Twice: after one pass a single burst is a block with square shoulders.
-        let line = smooth(&smooth(&line, reach), reach);
+        let once = smooth(&line, reach);
+        let line = smooth(&once, reach);
+        // At either end the average is of fewer seconds, and one fast second is no peak.
+        let whole = once.get(reach..once.len().saturating_sub(reach)).unwrap_or_default();
+        let peak = whole.iter().chain(&line).flatten().fold(0., |a: f32, b| a.max(*b));
         let (top, limit) = scale(&line, limit.map(|k| k as f32 * 1024.));
         // The steps of a longer history are averages already.
         let raw = if step == 1 { fastest } else { Vec::new() };
-        Self { line, raw, top, limit }
+        Self { line, raw, top, limit, peak }
     }
 
-    /// What its edge says: the limit that ends its scale, else the highest speed. None where
-    /// nothing moved.
-    fn edge(&self) -> Option<(bool, u64)> {
+    /// What its edge says: the limit that ends its scale, else the highest speed, the one `now`
+    /// included (issue #102: it stands beside it). None where nothing moved.
+    fn edge(&self, now: u64) -> Option<(bool, u64)> {
         if let Some(limit) = self.limit.filter(|l| *l >= self.top) {
             return Some((true, limit as u64));
         }
-        let peak = self.line.iter().flatten().fold(0., |a: f32, b| a.max(*b));
-        (peak >= 1.).then_some((false, peak as u64))
+        let peak = (self.peak as u64).max(now);
+        (peak >= 1).then_some((false, peak))
     }
 }
 
@@ -214,7 +220,7 @@ pub fn draw<V: 'static>(
         let value = said(hover.map_or(Some(now as f32), |i| half.line[i]));
         let aside = match hover.filter(|_| down) {
             Some(i) => moment(halves.when(i), span, span == ChartSpan::HalfHour),
-            None => half.edge().map_or_else(String::new, |(held, top)| {
+            None => half.edge(now).map_or_else(String::new, |(held, top)| {
                 let top = speed(top);
                 let words = if held {
                     Lf!("limit {speed}", "предел {speed}", speed = top)
@@ -443,7 +449,7 @@ mod tests {
         // A trickle does not fill its half.
         let h = Halves::new(&history(1, vec![10; 300], vec![0; 300]), 180, 480, (None, None));
         assert_eq!((h.down.top, h.up.top), (LEAST, LEAST));
-        assert_eq!((h.down.edge(), h.up.edge()), (Some((false, 10)), None), "the peak it had, not the scale's");
+        assert_eq!((h.down.edge(0), h.up.edge(0)), (Some((false, 10)), None), "the peak it had, not the scale's");
         let none = Halves::new(&History::default(), 180, 480, (None, None));
         assert!(none.down.line.is_empty() && none.up.line.is_empty());
     }
@@ -457,9 +463,31 @@ mod tests {
         assert_eq!(scale(&line, Some(4.5 * mb)), (5. * mb, Some(4.5 * mb)));
         assert_eq!(scale(&line, Some(6. * mb)), (6. * mb, Some(6. * mb)));
         assert_eq!(scale(&line, Some(50. * mb)), (5. * mb, None), "it would flatten the line");
-        let edge = |limit| Half::new(&[5 << 20; 60], &[1; 60], 1, 480, Some(limit)).edge().unwrap();
+        let edge = |limit| Half::new(&[5 << 20; 60], &[1; 60], 1, 480, Some(limit)).edge(0).unwrap();
         assert_eq!((edge(5 * 1024), edge(6 * 1024)), ((true, 5 << 20), (true, 6 << 20)));
         assert_eq!((edge(4 * 1024), edge(50 * 1024)), ((false, 5 << 20), (false, 5 << 20)));
+    }
+
+    /// Issue #102: "50.6 MB/s, peak 39.8 MB/s". The line is smoother than the speed beside it.
+    #[test]
+    fn the_peak_is_never_below_the_speed_beside_it() {
+        // Faster and slower by turns, ten seconds each; the speed now is the last five.
+        let vals: Vec<u64> = (0..180).map(|i| if i / 10 % 2 == 0 { 50_000_000 } else { 9_000_000 }).collect();
+        for end in 60..180 {
+            let seen = &vals[..end];
+            let h = Halves::new(&history(1, seen.to_vec(), seen.to_vec()), usize::MAX, 480, (None, None));
+            let now = seen[end - 5..].iter().sum::<u64>() / 5;
+            for half in [&h.down, &h.up] {
+                let (held, peak) = half.edge(now).unwrap();
+                assert!(!held && peak >= now, "{peak} beside {now} at {end}");
+                assert_eq!(peak, 50_000_000, "and it does not come and go, at {end}");
+            }
+        }
+        let half = Half::new(&[1_000_000; 60], &[1; 60], 1, 480, None);
+        assert_eq!(half.edge(1_300_000), Some((false, 1_300_000)));
+        assert_eq!(half.edge(0), Some((false, 1_000_000)));
+        // The first second of all is in no line yet.
+        assert_eq!(Half::default().edge(700), Some((false, 700)));
     }
 
     #[test]

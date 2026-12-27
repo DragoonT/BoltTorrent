@@ -381,6 +381,68 @@ fn a_clock_set_back_takes_the_graph_with_it() {
     assert_eq!(telemetry.history(ChartSpan::HalfHour).end_unix, 10_002);
 }
 
+/// Issue #102: looks a second apart that come now a little early, now a little late, over the second's edge. A
+/// steady transfer has no holes and no double seconds, and every byte is in it once.
+#[test]
+fn looks_that_jitter_around_the_second_leave_no_holes() {
+    let steady = [0i64; 8];
+    let edge = [-30, 20, -10, 40, -40, 0, 10, -20];
+    // A look may wait for a command for 400 ms.
+    let waits = [0, 390, 0, 0, 250, 0, 399, 0];
+    for (phase, jitter) in [(0, steady), (0, edge), (999, edge), (500, edge), (0, waits), (650, waits), (999, waits)] {
+        let dir = tempfile::tempdir().unwrap();
+        let mut t = Telemetry::load(dir.path()).unwrap();
+        let mut seed = Seed { info_hash: "a".into(), kind: Kind::Intake, ..Seed::default() };
+        let mut at_ms = 0;
+        for i in 0..200u64 {
+            at_ms = (20_000_000 + phase + i as i64 * 1000 + jitter[i as usize % 8]) as u64;
+            t.add_traffic(&mut seed, (0, (i + 1) * 1000, 0), 2, at_ms / 1000);
+            let (sample, _) = t.tick_at(at_ms);
+            assert_eq!(sample.down, 1000, "the day gets it as it came");
+        }
+        let h = t.history(ChartSpan::HalfHour);
+        assert_eq!(h.down, [1000; 200], "phase {phase}, {jitter:?}");
+        assert_eq!(h.secs, [1; 200]);
+        assert!(h.end_unix.abs_diff(at_ms / 1000) <= 1);
+        assert_eq!(t.received("a", 0).minutes.iter().sum::<u64>(), 200_000);
+        assert_eq!(t.history(ChartSpan::Week).down.iter().sum::<u64>(), 200_000);
+    }
+}
+
+/// A look that a command held up for a second or two: its seconds share what moved. After a longer pause
+/// it is as it was, and an extra look between two others makes no second of its own.
+#[test]
+fn a_skipped_second_has_its_share_and_a_pause_has_none() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut t = Telemetry::load(dir.path()).unwrap();
+    let mut seed = Seed { info_hash: "a".into(), kind: Kind::Intake, ..Seed::default() };
+    let mut down = 0;
+    let mut look = |at_ms, more| {
+        down += more;
+        t.add_traffic(&mut seed, (0, down, 0), 2, at_ms / 1000);
+        t.tick_at(at_ms);
+        let h = t.history(ChartSpan::HalfHour);
+        assert_eq!(h.down.iter().sum::<u64>(), down);
+        assert_eq!(t.received("a", 0).minutes.iter().sum::<u64>(), down);
+        assert_eq!(t.window(ChartSpan::HalfHour, 0, u64::MAX)[0].down, down);
+        (h.end_unix, h.down, h.secs)
+    };
+    look(20_000_200, 100);
+    look(20_001_200, 100);
+    assert_eq!(look(20_003_200, 201).1, [100, 100, 101, 100]);
+    assert_eq!(look(20_006_250, 300).1[4..], [100; 3]);
+    // The session stops between two looks.
+    assert_eq!(look(20_006_500, 10).1[4..], [100, 100, 110]);
+    assert_eq!(look(20_007_250, 90).1[4..], [100, 100, 110, 90]);
+    // Six seconds without a look are a pause, two minutes are sleep.
+    let (end, bytes, secs) = look(20_013_250, 60);
+    assert_eq!((end, &bytes[8..]), (20_013, &[0, 0, 0, 0, 0, 60][..]));
+    assert!(secs.iter().all(|s| *s == 1));
+    let (end, bytes, secs) = look(20_133_250, 5);
+    assert_eq!((end, bytes.len(), bytes[133]), (20_133, 134, 5));
+    assert_eq!((secs[14..133].iter().sum::<u32>(), secs[133]), (0, 1));
+}
+
 #[test]
 fn a_night_asleep_is_not_seeding_time_and_reaches_no_limit() {
     let start = Instant::now();
