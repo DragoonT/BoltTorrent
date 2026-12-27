@@ -1260,8 +1260,11 @@ mod tests {
         let (list, backup) = (data.join("seeds.json"), data.join("seeds.json.bak"));
         if let Err(e) = symlink(kept.join("list.json"), &list) {
             // Windows without the right to make links.
-            assert!(cfg!(windows), "{e}");
+            eprintln!("not tried: {e}");
+            #[cfg(windows)]
             return;
+            #[cfg(unix)]
+            panic!("no links here");
         }
         // One from its own folder, one that leads to another link.
         symlink("../kept/copy", &backup).unwrap();
