@@ -976,7 +976,17 @@ impl Shared {
             return;
         }
         let _guard = self.op_lock.lock().await;
-        self.follow_failed(hash, Some(&base), &e);
+        self.not_followed(hash, &base, &e).await;
+    }
+
+    /// The move to `base` failed. It is due no more, unless the category was changed once more meanwhile:
+    /// the folder of the last one gets its try. Call with `op_lock` held.
+    pub(super) async fn not_followed(&self, hash: &str, base: &Path, e: &anyhow::Error) {
+        self.follow_failed(hash, Some(base), e);
+        let follows = self.seed(hash).is_ok_and(|s| s.auto_tmm && s.kind == Kind::Intake);
+        if follows && matches!(self.auto_place(hash).await, Ok(Some(now)) if now != base) {
+            return;
+        }
         self.follow_over(hash).await;
     }
 

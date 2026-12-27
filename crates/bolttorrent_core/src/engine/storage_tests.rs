@@ -981,6 +981,16 @@ async fn following_a_category_survives_a_restart_and_ends() {
     assert_eq!(fs::read(root.join("b/file")).unwrap(), b"other");
     let told = engine.events().into_iter().filter(|e| e.kind == EventKind::TorrentError).count();
     assert_eq!(told, 1);
+
+    // The category changed once more while the move to the folder of B was failing: that of C gets its try.
+    let sh = &engine.shared;
+    busy(&engine);
+    file_under(&engine, &hash, "C").await.unwrap();
+    free(&engine);
+    sh.not_followed(&hash, &root.join("b"), &anyhow!("in the way")).await;
+    assert!(sh.seed(&hash).unwrap().follow_due);
+    follow(&engine).await;
+    assert_eq!(sh.seed(&hash).unwrap().folder, root.join("c"));
 }
 
 #[tokio::test]
