@@ -13,7 +13,7 @@ use std::{
 
 use bolttorrent_core::{
     AddOptions, AddRequest, AddingSettings, EngineSettings, Kind, Source, TorrentFileAfter,
-    WatchFolder,
+    WatchFolder, task::off_workers,
 };
 
 use crate::state::AppState;
@@ -36,25 +36,16 @@ pub async fn run(state: Arc<AppState>) {
         if !on || dirs.is_empty() || !state.engine.snapshot().intake_link.is_up() {
             continue;
         }
-        stuck.0.retain(|path, _| path.exists());
+        // The folder may be on a share that does not answer: asked away from the runtime (issue #100).
+        off_workers(|| stuck.0.retain(|path, _| path.exists()));
         let mut failed = Vec::new();
         for dir in &dirs {
-            let Ok(list) = std::fs::read_dir(dir) else {
-                continue;
-            };
-            for entry in list.flatten() {
+            for path in off_workers(|| torrents_in(Path::new(dir))) {
                 if state.tasks.are_stopping() {
                     return;
                 }
-                let path = entry.path();
-                let is_torrent = path
-                    .extension()
-                    .is_some_and(|e| e.eq_ignore_ascii_case("torrent"));
-                if !is_torrent || !path.is_file() {
-                    continue;
-                }
                 // a file still being written (a browser download) waits for the next round
-                let before = match Watched::open(&path) {
+                let before = match off_workers(|| Watched::open(&path)) {
                     Ok(before) => before,
                     Err(e) => {
                         if e.kind() == std::io::ErrorKind::InvalidInput && links.insert(path.clone()) {
@@ -77,7 +68,7 @@ pub async fn run(state: Arc<AppState>) {
                 }
                 let settings = state.engine.snapshot().settings.clone();
                 let after = settings.adding.watch_after;
-                let Some(before) = stuck.still_new(&path, before, after) else {
+                let Some(before) = off_workers(|| stuck.still_new(&path, before, after)) else {
                     continue;
                 };
                 let req = request(&path, Path::new(dir), &folder, &settings);
@@ -90,7 +81,7 @@ pub async fn run(state: Arc<AppState>) {
                         failed.push(name.to_string_lossy().into_owned());
                     }
                 }
-                match stuck.put_away(&path, before, result.is_ok(), after) {
+                match off_workers(|| stuck.put_away(&path, before, result.is_ok(), after)) {
                     Err(e) => tracing::warn!(
                         "Watch folder: {e:#}. The file stays there and is not added again"
                     ),
@@ -103,6 +94,13 @@ pub async fn run(state: Arc<AppState>) {
         }
         crate::notify::on_watch_failed(&state, &failed);
     }
+}
+
+/// The .torrent files that lie in `dir`; none of a folder that cannot be read.
+fn torrents_in(dir: &Path) -> Vec<PathBuf> {
+    let Ok(list) = std::fs::read_dir(dir) else { return Vec::new() };
+    let is_torrent = |p: &PathBuf| p.extension().is_some_and(|e| e.eq_ignore_ascii_case("torrent"));
+    list.flatten().map(|entry| entry.path()).filter(|p| is_torrent(p) && p.is_file()).collect()
 }
 
 /// Files that were taken but could not be renamed or deleted (a share without the right to, a
@@ -335,6 +333,19 @@ mod tests {
         assert_eq!(req.folder, PathBuf::from("D:\\dl"));
         assert_eq!(req.opts.category, None);
         assert_eq!(req.opts.layout, Some(ContentLayout::NoSubfolder));
+    }
+
+    #[test]
+    fn only_torrent_files_of_a_watched_folder_are_taken() {
+        let dir = tempfile::tempdir().unwrap();
+        for name in ["a.torrent", "B.TORRENT", "c.torrent.added", "d.txt"] {
+            std::fs::write(dir.path().join(name), b"x").unwrap();
+        }
+        std::fs::create_dir(dir.path().join("e.torrent")).unwrap();
+        let mut found = torrents_in(dir.path());
+        found.sort();
+        assert_eq!(found, [dir.path().join("B.TORRENT"), dir.path().join("a.torrent")]);
+        assert!(torrents_in(&dir.path().join("gone")).is_empty());
     }
 
     #[test]

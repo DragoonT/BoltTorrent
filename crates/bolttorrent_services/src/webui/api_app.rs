@@ -45,7 +45,8 @@ pub async fn call(ctx: &mut Ctx<'_>, name: &str) -> ApiResult {
         )),
         "getFreeSpaceAtPath" => {
             let path = ctx.p.text("path").unwrap_or("").to_owned();
-            let free = crate::sys::free_space(std::path::Path::new(&path)).unwrap_or(0);
+            let free = ctx.state.rt.spawn_blocking(move || crate::sys::free_space(std::path::Path::new(&path)));
+            let free = free.await.ok().flatten().unwrap_or(0);
             Ok(Reply::text(StatusCode::OK, free.to_string()))
         }
         "networkInterfaceList" => {

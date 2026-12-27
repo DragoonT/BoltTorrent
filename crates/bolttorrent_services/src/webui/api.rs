@@ -1052,7 +1052,10 @@ async fn transfer_call(ctx: &Ctx<'_>, name: &str) -> ApiResult {
     let quiet = s.speed_mode == SpeedMode::Quiet;
     match name {
         "info" => {
-            let all = server_state(ctx.state);
+            // Asks the drive of the download folder for its room: not on a thread every request needs.
+            let state = ctx.state.clone();
+            let all = ctx.state.rt.spawn_blocking(move || server_state(&state)).await;
+            let all = all.map_err(anyhow::Error::from)?;
             let keep = [
                 "dl_info_speed",
                 "dl_info_data",

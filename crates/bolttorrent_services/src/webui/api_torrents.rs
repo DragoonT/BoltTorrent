@@ -306,7 +306,8 @@ pub async fn call(ctx: &mut Ctx<'_>, name: &str) -> ApiResult {
             if !folder.is_absolute() {
                 return Err(bad(FULL_PATH));
             }
-            std::fs::create_dir_all(&folder)
+            tokio::fs::create_dir_all(&folder)
+                .await
                 .map_err(|e| conflict(format!("Cannot create save path: {e}")))?;
             set_location(ctx, folder).await
         }
