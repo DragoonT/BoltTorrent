@@ -2,13 +2,17 @@
 //! torrents.
 
 use super::*;
-use crate::views::after::After as _;
+use crate::{api::Shown, views::after::After as _};
 
 /// How long an answer about free space stands before it is asked again.
 const FREE_EVERY: Duration = Duration::from_secs(30);
 
 /// Settings → General's row that brings qBittorrent's torrents over (`AppModel::open_qb_import`).
 pub const QB_ROW: &str = "set-qb-import";
+
+fn could_not_open() -> &'static str {
+    L("Couldn't open the folder", "Не удалось открыть папку")
+}
 
 /// What was last heard of the folders and of qBittorrent, and when it was asked.
 #[derive(Default)]
@@ -25,18 +29,51 @@ pub struct FoldersSeen {
 }
 
 impl AppModel {
-    /// The tray's finished download: its folder in Explorer, as the notification's «Открыть
-    /// папку» does.
+    /// "Open folder" of a torrent, wherever it is pressed.
     pub fn open_folder_of(&mut self, hash: &str, cx: &mut Context<Self>) {
-        let Some(folder) = self.torrent(hash).map(|t| t.folder.clone()) else {
-            return;
-        };
+        let Some(t) = self.torrent(hash) else { return };
+        let (folder, nothing_yet) = (t.folder.clone(), !t.finished && t.progress_bytes == 0);
         let call = self.backend.disks().reveal(&folder);
-        self.act(
-            L("Couldn't open the folder", "Не удалось открыть папку"),
-            call,
-            cx,
-        )
+        self.show_files(could_not_open(), folder, nothing_yet, call, cx);
+    }
+
+    /// Any other folder or file in the file manager.
+    pub fn open_path(&mut self, path: String, cx: &mut Context<Self>) {
+        let call = self.backend.disks().reveal(&path);
+        self.show_files(could_not_open(), path, false, call, cx);
+    }
+
+    /// Lets the file manager open (`call`), and says so when `path` is not there and the folder
+    /// above it opened instead (issue #162). `nothing_yet`: a download that has made no file.
+    pub fn show_files(
+        &mut self,
+        what: &'static str,
+        path: String,
+        nothing_yet: bool,
+        call: Call<Shown>,
+        cx: &mut Context<Self>,
+    ) {
+        let task = self.act(what, call, cx);
+        cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
+            let Some(Shown::Above(_)) = task.await else { return };
+            let said = if nothing_yet {
+                L(
+                    "This download has not made its folder yet. The nearest one above it is open.",
+                    "Эта загрузка ещё не создала свою папку. Открыта ближайшая папка выше.",
+                )
+                .to_owned()
+            } else {
+                Lf!(
+                    "{path} is not there. The nearest folder above it is open.",
+                    "Нет на месте: {path}. Открыта ближайшая папка выше.",
+                )
+            };
+            // The file manager comes over the window: it stays until somebody can look back.
+            let _ = this.update(cx, |m, cx| {
+                m.tell_unseen(&said, false, cx);
+                m.toast(said, ToastTone::Info, Some(12), None, cx);
+            });
+        })
         .detach();
     }
 

@@ -373,8 +373,7 @@ pub fn bar_ground(model: &Entity<AppModel>, cx: &App) -> Vec<Line> {
 fn open_folder(dir: String, model: &Entity<AppModel>) -> Act {
     let none = dir.is_empty();
     on("r-folder", glyph::FOLDER_OPEN, L("Open folder", "Открыть папку"), model, move |m, cx| {
-        let call = m.backend().disks().reveal(&dir);
-        m.act(L("Couldn't open the folder", "Не удалось открыть папку"), call, cx).detach();
+        m.open_path(dir.clone(), cx)
     })
     .off(none)
 }
@@ -582,11 +581,12 @@ pub fn toast(text: String, id: u64, closes: bool, model: &Entity<AppModel>) -> V
 
 // ---- the side column, Statistics, awards ------------------------------------------------------------
 
-/// A torrent in a list of names: a finished download of the side column, one of the best.
-pub fn named(name: String, folder: Option<String>, hash: Option<String>, model: &Entity<AppModel>) -> Vec<Line> {
+/// A torrent in a list of names: a finished download of the side column, one of the best. `opens`:
+/// with its folder.
+pub fn named(name: String, opens: bool, hash: Option<String>, model: &Entity<AppModel>) -> Vec<Line> {
     let mut out: Vec<Line> = Vec::new();
     if let Some(h) = hash {
-        let show = h.clone();
+        let (show, whose) = (h.clone(), h.clone());
         out.push(
             on("r-details", "info", L("Details", "Подробнее"), model, move |m, cx| {
                 m.open_details(Some(h.clone()), None, cx)
@@ -599,9 +599,14 @@ pub fn named(name: String, folder: Option<String>, hash: Option<String>, model: 
             })
             .into(),
         );
-    }
-    if let Some(dir) = folder {
-        out.push(open_folder(dir, model).into());
+        if opens {
+            out.push(
+                on("r-folder", glyph::FOLDER_OPEN, L("Open folder", "Открыть папку"), model, move |m, cx| {
+                    m.open_folder_of(&whose, cx)
+                })
+                .into(),
+            );
+        }
     }
     out.push(Line::Rule);
     out.push(copy("r-copy", L("Copy name", "Скопировать название"), name, model).into());

@@ -382,17 +382,12 @@ impl DetailsView {
             Fact::new("pane-tracker", L("Tracker", "Трекер"), tracker_text),
             Fact::new("pane-next", L("Next announce", "Повтор анонса"), next),
         ];
-        let (folder, hash) = (t.folder.clone(), t.info_hash.clone());
+        let (folder, hash, whose) = (t.folder.clone(), t.info_hash.clone(), t.info_hash.clone());
         let place = vec![
             Fact::new("pane-folder", L("Folder", "Папка"), folder.clone())
                 .tip(Some(Lf!("{folder} — click to open", "{folder} — нажмите, чтобы открыть")))
                 .press(move |this, cx| {
-                    let folder = folder.clone();
-                    this.fire(
-                        L("Couldn't open the folder", "Не удалось открыть папку"),
-                        move |b| b.disks().reveal(&folder),
-                        cx,
-                    );
+                    this.model.update(cx, |m, cx| m.open_folder_of(&whose, cx));
                 }),
             Fact::new("pane-added", L("Added", "Добавлена"), ago(t.added_unix, now)),
             Fact::new("pane-seeding", L("Seeding time", "Время раздачи"), seeding),

@@ -686,14 +686,7 @@ pub(crate) fn pause_what(paused: bool) -> &'static str {
 }
 
 pub(crate) fn reveal<V: 'static>(model: &Entity<AppModel>, t: &Torrent, cx: &mut Context<V>) {
-    let folder = t.folder.clone();
-    call(
-        model,
-        L("Couldn't open the folder", "Не удалось открыть папку"),
-        move |b| b.disks().reveal(&folder),
-        cx,
-    )
-    .detach();
+    model.update(cx, |m, cx| m.open_folder_of(&t.info_hash, cx));
 }
 
 /// The torrent in the owner's player.

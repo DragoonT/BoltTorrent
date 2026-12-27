@@ -231,15 +231,7 @@ impl FixesView {
                 .detach();
             }),
             Act::Again(hash) => model.update(cx, |m, cx| again::ask(m, hash, cx)),
-            Act::Reveal(folder) => model.update(cx, |m, cx| {
-                let call = m.backend().disks().reveal(&folder);
-                m.act(
-                    L("Couldn't open the folder", "Не удалось открыть папку"),
-                    call,
-                    cx,
-                )
-                .detach();
-            }),
+            Act::Reveal(hash) => model.update(cx, |m, cx| m.open_folder_of(&hash, cx)),
         }
     }
 

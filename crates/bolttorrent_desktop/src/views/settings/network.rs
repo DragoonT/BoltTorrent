@@ -603,14 +603,11 @@ impl SettingsView {
             ui::button("set-config", Some("file-text"), L("Show file", "Показать файл"), p).on_click(cx.listener(
                 move |this, _, _, cx| {
                     let path = config.clone();
-                    this.call(
-                        L(
-                            "Couldn't open config.toml",
-                            "Не удалось открыть config.toml",
-                        ),
-                        cx,
-                        move |b| b.disks().reveal(&path),
-                    );
+                    this.model.update(cx, |m, cx| {
+                        let call = m.backend().disks().reveal(&path);
+                        let what = L("Couldn't open config.toml", "Не удалось открыть config.toml");
+                        m.show_files(what, path, false, call, cx);
+                    });
                 },
             )),
         );

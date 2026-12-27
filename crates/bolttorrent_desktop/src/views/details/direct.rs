@@ -120,7 +120,7 @@ impl DetailsView {
         let h = t.info_hash.clone();
         let tags = if t.tags.is_empty() { dash() } else { t.tags.join(", ") };
         let of_file = L("Open folder", "Открыть папку").to_owned();
-        let folder = t.folder.clone();
+        let (folder, hash) = (t.folder.clone(), t.info_hash.clone());
         let mut link = vec![
             Fact::new("pane-from", L("From", "Откуда"), d.host.clone())
                 .tip(Some(L("Copy link", "Скопировать ссылку").to_owned()))
@@ -149,8 +149,7 @@ impl DetailsView {
                 Fact::new("pane-folder", L("Folder", "Папка"), folder.clone())
                     .tip(Some(format!("{folder}\n{of_file}")))
                     .press(move |this, cx| {
-                        let f = folder.clone();
-                        this.fire(L("Couldn't open the folder", "Не удалось открыть папку"), move |b| b.disks().reveal(&f), cx);
+                        this.model.update(cx, |m, cx| m.open_folder_of(&hash, cx));
                     }),
                 Fact::new("pane-category", L("Category", "Категория"), t.category.clone().unwrap_or_else(dash)),
                 Fact::new("pane-tags", L("Tags", "Метки"), tags),

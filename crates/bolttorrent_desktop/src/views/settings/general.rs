@@ -148,12 +148,7 @@ impl SettingsView {
             .control(
                 ui::button("set-data-dir", Some("folder-open"), L("Open", "Открыть"), p).on_click(
                     cx.listener(move |this, _, _, cx| {
-                        let dir = data_dir.clone();
-                        this.call(
-                            L("Couldn't open the folder", "Не удалось открыть папку"),
-                            cx,
-                            move |b| b.disks().reveal(&dir),
-                        );
+                        this.model.update(cx, |m, cx| m.open_path(data_dir.clone(), cx));
                     }),
                 ),
             );
@@ -528,7 +523,7 @@ impl SettingsView {
         let Some(folder) = crate::i18n::own_folder() else { return };
         let _ = std::fs::create_dir_all(folder);
         let folder = folder.to_string_lossy().into_owned();
-        self.call(L("Couldn't open the folder", "Не удалось открыть папку"), cx, move |b| b.disks().reveal(&folder));
+        self.model.update(cx, |m, cx| m.open_path(folder, cx));
     }
 
     /// The window's language; «Отменить» brings the old one back.

@@ -132,6 +132,7 @@ mod links;
 mod add_at_once;
 /// Issue #104: added paused with no file chosen.
 mod no_files;
+mod open_folder;
 mod piece_order;
 mod pane_columns;
 mod peers_pick;

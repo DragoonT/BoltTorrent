@@ -150,6 +150,8 @@ items into the signed update file. -->
   password quits at once, or **Don't quit** stays. Signing out, updates and the installer never wait for it.
 - A search result or an RSS item with a very long download link, as Prowlarr and Jackett give them, is downloaded. Until now a link of more than 2048
   characters was refused as no web address. One that is still too long says so.
+- **Open folder** says so when the folder is not there any more, or when a download has not made it yet, and opens the nearest one above it. Until now
+  that one opened without a word.
 
 ## 2.9.1 — 2026-12-27
 

@@ -473,15 +473,7 @@ impl CreateView {
                 )
                 .on_click(cx.listener(move |this, _, _, cx| {
                     let file = file.clone();
-                    this.model.update(cx, |m, cx| {
-                        let call = m.backend().disks().reveal(&file);
-                        m.act(
-                            L("Couldn't open the folder", "Не удалось открыть папку"),
-                            call,
-                            cx,
-                        )
-                        .detach();
-                    });
+                    this.model.update(cx, |m, cx| m.open_path(file, cx));
                 }))
                 .into_any_element(),
                 btn(

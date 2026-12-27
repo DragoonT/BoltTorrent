@@ -306,12 +306,7 @@ impl SettingsView {
         let reveal: ui::OnClick = Box::new(cx.listener({
             let dir = dir_s.clone();
             move |this, _, _, cx| {
-                let dir = dir.clone();
-                this.call(
-                    L("Couldn't open the folder", "Не удалось открыть папку"),
-                    cx,
-                    move |b| b.disks().reveal(&dir),
-                );
+                this.model.update(cx, |m, cx| m.open_path(dir.clone(), cx));
             }
         }));
         let folder = ui::Row::new("set-log-dir", L("Log folder", "Папка журнала"))

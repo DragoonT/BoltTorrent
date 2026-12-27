@@ -30,7 +30,7 @@ pub enum Act {
     Check(String),
     /// A complete download whose files are gone: they download again, once it is confirmed.
     Again(String),
-    /// A folder in Explorer.
+    /// The torrent's folder in the file manager.
     Reveal(String),
 }
 
@@ -557,7 +557,7 @@ pub(super) fn torrent(f: &Facts, t: &Torrent) -> Option<Fix> {
             label,
             "folder-open",
             Tone::Plain,
-            Act::Reveal(t.folder.clone()),
+            Act::Reveal(hash()),
         )
     };
     if t.direct.is_some() {

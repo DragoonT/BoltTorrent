@@ -104,6 +104,17 @@ const FILES_GONE: &str = "The files do not match the torrent: verified 214748364
 thread_local! {
     /// The answer of the demo's `Backend::moves_running` in a test.
     pub static MOVES_RUNNING: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    /// What the file manager was asked to show in a test.
+    pub static REVEALED: std::cell::RefCell<Vec<String>> = const { std::cell::RefCell::new(Vec::new()) };
+    /// Nothing of it is on the disk any more.
+    pub static FOLDERS_GONE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+#[cfg(test)]
+fn revealed(what: &str) -> Call<crate::api::Shown> {
+    use crate::api::Shown;
+    REVEALED.with_borrow_mut(|r| r.push(what.to_owned()));
+    ready(Ok(if FOLDERS_GONE.get() { Shown::Above("D:\\".into()) } else { Shown::Itself }))
 }
 
 // ---- seeded randomness --------------------------------------------------------------------

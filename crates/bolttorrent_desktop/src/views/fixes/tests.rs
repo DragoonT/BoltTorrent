@@ -323,7 +323,7 @@ fn each_error_of_a_torrent_names_its_own_way_out() {
         assert_eq!(
             acts(&x),
             [
-                &Act::Reveal("D:\\Downloads\\x".into()),
+                &Act::Reveal("c".into()),
                 &Act::Check("c".into())
             ],
             "{code}"

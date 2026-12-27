@@ -446,7 +446,7 @@ fn line(
                     .child(r.about),
             )
         })
-        .right_menu(right::by(cx, |v| &v.model, move |m, _| right::named(whole.clone(), None, hash.clone(), m)))
+        .right_menu(right::by(cx, |v| &v.model, move |m, _| right::named(whole.clone(), false, hash.clone(), m)))
         .when_some(r.hash, |d, hash| {
             d.cursor_pointer()
                 .key_stop()

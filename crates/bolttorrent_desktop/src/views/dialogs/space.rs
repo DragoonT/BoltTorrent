@@ -645,11 +645,7 @@ impl SpaceView {
                 .tooltip(tip(L("Open the folder", "Открыть папку")))
                 .on_click(cx.listener(move |this, _, _, cx| {
                     cx.stop_propagation();
-                    this.model.update(cx, |m, cx| {
-                        let call = m.backend().disks().reveal(&folder);
-                        m.act(L("Couldn't open the folder", "Не удалось открыть папку"), call, cx)
-                            .detach();
-                    });
+                    this.model.update(cx, |m, cx| m.open_path(folder.clone(), cx));
                 })),
             )
             .when(several, |s| {

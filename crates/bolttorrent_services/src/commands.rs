@@ -751,12 +751,8 @@ impl Services {
         Ok(())
     }
 
-    pub async fn reveal(&self, path: PathBuf) -> Result<()> {
-        self.state
-            .rt
-            .spawn_blocking(move || sys::reveal(&path))
-            .await??;
-        Ok(())
+    pub async fn reveal(&self, path: PathBuf) -> Result<sys::Shown> {
+        Ok(self.state.rt.spawn_blocking(move || sys::reveal(&path)).await??)
     }
 
     pub fn cancel_after_done(&self) {

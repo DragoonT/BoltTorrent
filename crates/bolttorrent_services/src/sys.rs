@@ -14,6 +14,31 @@ pub fn existing(path: &Path) -> Option<PathBuf> {
     None
 }
 
+/// What `reveal` opened.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Shown {
+    /// What it was asked for.
+    Itself,
+    /// That is not there: this, the nearest above it that is.
+    Above(PathBuf),
+}
+
+/// Opens the file manager on the folder, or with the file selected. Waits for the drive.
+pub fn reveal(path: &Path) -> std::io::Result<Shown> {
+    let (target, shown) = target_of(path)?;
+    show(&target)?;
+    Ok(shown)
+}
+
+/// What there is to open for `path`: itself, or the nearest above it (issue #162).
+fn target_of(path: &Path) -> std::io::Result<(PathBuf, Shown)> {
+    let Some(target) = existing(path) else {
+        return Err(std::io::Error::new(std::io::ErrorKind::NotFound, "Folder not found"));
+    };
+    let shown = if target == path { Shown::Itself } else { Shown::Above(target.clone()) };
+    Ok((target, shown))
+}
+
 /// The drive a folder is on (or would be): its size and what is left. Waits for the drive.
 pub fn disk_room(path: &Path) -> Option<bolttorrent_core::disk::DiskRoom> {
     bolttorrent_core::disk::disk_room(&existing(path)?)
@@ -53,18 +78,12 @@ mod imp {
     }
 
     /// Opens Explorer on the folder, or with the file selected.
-    pub fn reveal(path: &Path) -> std::io::Result<()> {
-        let Some(target) = super::existing(path) else {
-            return Err(std::io::Error::new(
-                std::io::ErrorKind::NotFound,
-                "Folder not found",
-            ));
-        };
+    pub(super) fn show(target: &Path) -> std::io::Result<()> {
         let mut cmd = Command::new("explorer.exe");
         if target.is_file() {
             cmd.raw_arg(format!("/select,\"{}\"", target.display()));
         } else {
-            cmd.arg(&target);
+            cmd.arg(target);
         }
         cmd.spawn().map(|_| ())
     }
@@ -208,10 +227,7 @@ mod imp {
 
     /// Opens Finder on the folder, or with the file selected.
     #[cfg(target_os = "macos")]
-    pub fn reveal(path: &Path) -> io::Result<()> {
-        let Some(target) = super::existing(path) else {
-            return Err(io::Error::new(io::ErrorKind::NotFound, "Folder not found"));
-        };
+    pub(super) fn show(target: &Path) -> io::Result<()> {
         if target.is_dir() && target.extension().is_none_or(|e| e != "app") {
             tell("/usr/bin/open", &[target.as_os_str()])
         } else {
@@ -227,14 +243,8 @@ mod imp {
         tell("/usr/bin/open", &[home.join(".Trash").as_os_str()])
     }
 
-    /// Opens the file manager on the folder, or with the file selected.
     #[cfg(target_os = "linux")]
-    pub fn reveal(path: &Path) -> io::Result<()> {
-        let Some(target) = super::existing(path) else {
-            return Err(io::Error::new(io::ErrorKind::NotFound, "Folder not found"));
-        };
-        linux::open::reveal(&target)
-    }
+    pub(super) use linux::open::reveal as show;
 
     /// Opens a file with the app macOS associates with it (a playlist in the user's player).
     #[cfg(target_os = "macos")]
@@ -436,6 +446,7 @@ mod imp {
     }
 }
 
+use imp::show;
 pub use imp::*;
 
 /// A data folder taken by this process (`take_folder`), until this is dropped.
@@ -487,6 +498,23 @@ mod folder_tests {
     use std::time::Duration;
 
     use super::*;
+
+    /// Issue #162: what is not there is told of, never passed over in silence. Nothing is opened here.
+    #[test]
+    fn a_folder_that_is_gone_is_told_from_one_that_is_there() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("a.mkv");
+        std::fs::write(&file, b"x").unwrap();
+        for there in [dir.path(), &file] {
+            assert_eq!(target_of(there).unwrap(), (there.to_path_buf(), Shown::Itself));
+        }
+        let above = dir.path().to_path_buf();
+        for gone in ["one", "one/two"] {
+            let got = target_of(&dir.path().join(gone)).unwrap();
+            assert_eq!(got, (above.clone(), Shown::Above(above.clone())));
+        }
+        assert!(target_of("not there at all".as_ref()).is_err());
+    }
 
     #[test]
     fn a_data_folder_belongs_to_one_at_a_time() {

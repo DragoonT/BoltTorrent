@@ -1,6 +1,6 @@
 //! The folders and drives of this computer.
 
-use super::{Call, DirLook, DiskRoom};
+use super::{Call, DirLook, DiskRoom, Shown};
 
 pub trait DisksApi: Send + Sync + 'static {
     fn free_space(&self, path: &str) -> Call<Option<u64>>;
@@ -23,8 +23,8 @@ pub trait DisksApi: Send + Sync + 'static {
     fn program_there(&self, command: &str) -> Call<bool>;
     /// Opens the Recycle Bin (the Trash).
     fn open_bin(&self) -> Call<()>;
-    /// Opens the folder (or selects the file) in Explorer.
-    fn reveal(&self, path: &str) -> Call<()>;
+    /// Opens the folder (or selects the file) in the file manager, or the nearest one above it.
+    fn reveal(&self, path: &str) -> Call<Shown>;
 }
 
 /// `DisksApi::already_there`: what is on the disk. Waits for the drive.

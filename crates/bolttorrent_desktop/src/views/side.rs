@@ -403,7 +403,7 @@ impl SideView {
                         this.model.update(cx, |m, cx| m.show_in_list(hash, cx));
                     }))
                     .right_menu(right::of(&self.model, move |m, _| {
-                        right::named(name.clone(), None, Some(whose.clone()), m)
+                        right::named(name.clone(), false, Some(whose.clone()), m)
                     })),
             );
         }
@@ -417,8 +417,8 @@ impl SideView {
         let mut rows = div().mx(px(-6.)).col();
         for (i, t) in list.iter().enumerate() {
             let hint = format!("{}\n{} · {}\n{}", t.name, t.size, t.when, L("Open folder", "Открыть папку"));
-            let (folder, hash) = (t.folder.clone(), t.hash.clone());
-            let (name, dir) = (t.name.clone(), t.folder.clone());
+            let (whose, hash) = (t.hash.clone(), t.hash.clone());
+            let name = t.name.clone();
             let me = SharedString::from(format!("side-done-{i}"));
             let over = self.hovered.as_ref() == Some(&me);
             // Under the pointer the sign of the file gives way to what the press opens.
@@ -439,14 +439,10 @@ impl SideView {
                     }))
                     .tooltip(tip(hint))
                     .on_click(cx.listener(move |this, _, _, cx| {
-                        let folder = folder.clone();
-                        this.model.update(cx, |m, cx| {
-                            let call = m.backend().disks().reveal(&folder);
-                            m.act(L("Couldn't open the folder", "Не удалось открыть папку"), call, cx).detach();
-                        });
+                        this.model.update(cx, |m, cx| m.open_folder_of(&whose, cx));
                     }))
                     .right_menu(right::of(&self.model, move |m, _| {
-                        right::named(name.clone(), Some(dir.clone()), Some(hash.clone()), m)
+                        right::named(name.clone(), true, Some(hash.clone()), m)
                     })),
             );
         }

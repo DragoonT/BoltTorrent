@@ -734,10 +734,7 @@ fn line(warn: bool, text: String, p: &Palette) -> Div {
 }
 
 fn show_file(file: String) -> ToastAction {
-    ToastAction::new(L("Show in folder", "Показать в папке"), move |m, cx| {
-        let call = m.backend().disks().reveal(&file);
-        m.act(L("Couldn't open the folder", "Не удалось открыть папку"), call, cx).detach();
-    })
+    ToastAction::new(L("Show in folder", "Показать в папке"), move |m, cx| m.open_path(file.clone(), cx))
 }
 
 impl Render for SettingsFileView {

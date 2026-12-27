@@ -1,6 +1,7 @@
 //! `DisksApi` of the demo.
 
 use super::*;
+use crate::api::Shown;
 
 impl DisksApi for DemoCalls {
     fn free_space(&self, path: &str) -> Call<Option<u64>> {
@@ -52,7 +53,10 @@ impl DisksApi for DemoCalls {
         ready(Ok(()))
     }
 
-    fn reveal(&self, _path: &str) -> Call<()> {
-        ready(Ok(()))
+    fn reveal(&self, _path: &str) -> Call<Shown> {
+        #[cfg(test)]
+        return super::super::revealed(_path);
+        #[cfg(not(test))]
+        ready(Ok(Shown::Itself))
     }
 }

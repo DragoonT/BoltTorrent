@@ -722,16 +722,12 @@ impl DetailsView {
         };
         let h = t.info_hash.clone();
         let playable = crate::views::list::menu::playable(t);
-        let folder_btn = |id: String, folder: String, cx: &mut Context<Self>| {
-            round(id, glyph::FOLDER_OPEN, p)
+        let folder_btn = |h: String, cx: &mut Context<Self>| {
+            round(format!("panel-folder-{h}"), glyph::FOLDER_OPEN, p)
+                .debug_selector(|| "panel-folder".into())
                 .tooltip(ui::tip(L("Open folder", "Открыть папку")))
                 .on_click(cx.listener(move |this, _, _, cx| {
-                    let f = folder.clone();
-                    this.fire(
-                        L("Couldn't open the folder", "Не удалось открыть папку"),
-                        move |b| b.disks().reveal(&f),
-                        cx,
-                    );
+                    this.model.update(cx, |m, cx| m.open_folder_of(&h, cx));
                 }))
         };
         let play_btn = |h: String, tip: &str, cx: &mut Context<Self>| {
@@ -763,7 +759,7 @@ impl DetailsView {
         if t.direct.is_some() {
             // Nothing to check and nothing to seed.
             if act != MainAct::OpenFolder {
-                rounds.push(folder_btn(format!("panel-folder-{h}"), t.folder.clone(), cx));
+                rounds.push(folder_btn(h.clone(), cx));
             }
             if playable {
                 rounds.push(play_btn(h.clone(), L("Play in your player", "Смотреть в плеере"), cx));
@@ -787,11 +783,7 @@ impl DetailsView {
             }
             rounds.push(check_btn(h.clone(), cx));
         } else {
-            rounds.push(folder_btn(
-                format!("panel-folder-{h}"),
-                t.folder.clone(),
-                cx,
-            ));
+            rounds.push(folder_btn(h.clone(), cx));
             rounds.push(if t.kind == Kind::Intake && playable {
                 play_btn(
                     h.clone(),
@@ -851,15 +843,10 @@ impl DetailsView {
                     .on_click(cx.listener(move |this, _, _, cx| this.mend(&t2, cx)))
             }
             MainAct::OpenFolder => {
-                let f = t.folder.clone();
+                let hash = h.clone();
                 wide.debug_selector(|| "panel-open".into())
                     .on_click(cx.listener(move |this, _, _, cx| {
-                        let f = f.clone();
-                        this.fire(
-                            L("Couldn't open the folder", "Не удалось открыть папку"),
-                            move |b| b.disks().reveal(&f),
-                            cx,
-                        );
+                        this.model.update(cx, |m, cx| m.open_folder_of(&hash, cx));
                     }))
             }
             MainAct::Rest => {

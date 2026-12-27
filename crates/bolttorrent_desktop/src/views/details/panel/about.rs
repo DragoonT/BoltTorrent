@@ -106,7 +106,7 @@ impl DetailsView {
         top: f32,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let (f1, f2) = (t.folder.clone(), t.folder.clone());
+        let (whose, f2) = (t.info_hash.clone(), t.folder.clone());
         let tight = self.tight();
         let line = |label: &str, value, buttons| line(label, value, buttons, tight, p);
         let place = |el: AnyElement, name: &'static str, path: String| {
@@ -123,12 +123,7 @@ impl DetailsView {
                     p,
                 )
                 .on_click(cx.listener(move |this, _, _, cx| {
-                    let f = f1.clone();
-                    this.fire(
-                        L("Couldn't open the folder", "Не удалось открыть папку"),
-                        move |b| b.disks().reveal(&f),
-                        cx,
-                    );
+                    this.model.update(cx, |m, cx| m.open_folder_of(&whose, cx));
                 }))
                 .into_any_element(),
                 ib(

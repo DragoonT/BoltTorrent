@@ -190,11 +190,7 @@ impl AppModel {
             "Some saved settings could not be read and are back to their defaults. The file as it was is kept.",
             "Часть сохранённых настроек не прочиталась: вместо них стандартные. Прежний файл сохранён",
         );
-        let show = ToastAction::new(L("Show", "Показать"), move |m, cx| {
-            let call = m.backend.disks().reveal(&copy);
-            let what = L("Couldn't open the folder", "Не удалось открыть папку");
-            m.act(what, call, cx).detach();
-        });
+        let show = ToastAction::new(L("Show", "Показать"), move |m, cx| m.open_path(copy.clone(), cx));
         self.toast(text, ToastTone::Error, None, Some(show), cx);
     }
 

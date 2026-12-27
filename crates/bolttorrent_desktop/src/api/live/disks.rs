@@ -51,7 +51,7 @@ impl DisksApi for LiveCalls {
         self.call(async move |s| s.open_bin().await)
     }
 
-    fn reveal(&self, path: &str) -> Call<()> {
+    fn reveal(&self, path: &str) -> Call<Shown> {
         let path = PathBuf::from(path);
         self.call(async move |s| s.reveal(path).await)
     }
