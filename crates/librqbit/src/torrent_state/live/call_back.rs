@@ -133,7 +133,7 @@ impl TorrentStateLive {
     }
 
     fn net_allows(&self, session: &Session, addr: SocketAddr) -> bool {
-        !(session.ipv4_only && addr.is_ipv6())
+        session.connector.reaches(&addr)
             && session.peer_net_for(self.shared.trackers.read().iter()).allows(&addr)
     }
 

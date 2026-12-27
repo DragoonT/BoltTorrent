@@ -333,7 +333,8 @@ All of it: [VPN](VPN.md).
 
 - DHT, peer exchange, local peer discovery (LSD), uTP, UPnP and NAT-PMP, protocol encryption (prefer, require, allow or
   off)
-- Downloads can be tied to one network adapter (Settings → Network). Names of trackers are then asked through it too, or of
+- Downloads can be tied to one network adapter (Settings → Network). Peers can come in over its IPv4 and its IPv6 address, at
+  one port. Names of trackers are then asked through it too, or of
   the system if you turn that on: for a TUN proxy that lets no DNS out through the adapter. Never of the system when the
   adapter is a VPN's
 - BitTorrent v2 and hybrid torrents (BEP 52): `btmh` magnet links, merkle checks, piece layers from peers, both swarms of

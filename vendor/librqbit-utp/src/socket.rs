@@ -804,6 +804,13 @@ impl UtpSocketUdp {
             max_vsocks.get() * rx_bufsize
         };
         try_set_udp_rcvbuf(system, so_recvbuf);
+        // BoltTorrent: bound to an adapter, IPv4 has a socket of its own beside the one for IPv6.
+        if let Some(v4) = sock.v4_socket() {
+            if let Err(e) = v4.set_dontfrag_v4(true) {
+                warn!("error setting IPV4_DONTFRAG: {e:#}");
+            }
+            try_set_udp_rcvbuf(v4, so_recvbuf);
+        }
 
         Self::new_with_opts(sock, Default::default(), opts)
     }

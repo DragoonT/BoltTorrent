@@ -22,6 +22,8 @@
 #           closed port. No program can stop that; it is counted apart, and nothing else may be there.
 #   turn    the tunnel is called tun0, a name that is given in turn: the same VPN with another address of its network goes on,
 #           another VPN under that name gets nothing of Air before the user has said yes
+#   downloads  no Air, but downloads that are tied to the tunnel: peers come to its IPv4 and its IPv6 address, over TCP and uTP,
+#           and each socket the program has is tied to it, also when its IPv6 address becomes another one
 #   denied  the kernel does not let the engine tie a socket to the adapter (Linux before 5.7, some containers): Air must not start
 #
 # Needs root, ip, wg, tcpdump, dnsmasq, python3. The namespaces have no way to the real network, and are taken away at the
@@ -34,7 +36,7 @@ for tool in ip wg tcpdump dnsmasq python3 setpriv; do
 done
 here=$PWD
 owner=$(stat -c %U .)
-cases=("$@"); [ $# -gt 0 ] || cases=(full split plain bare turn denied loose)
+cases=("$@"); [ $# -gt 0 ] || cases=(full split plain bare turn downloads denied loose)
 export LC_ALL=C
 
 # The engine runs as an ordinary user: tying a socket to an adapter needs no rights.
@@ -90,7 +92,7 @@ run_case() {
     problem() { problems+="$*"$'\n'; }
     # Lines of a log after the last `now`, waited for: seen <log> <pattern> <seconds>. A computer busy with builds gets
     # four times as long.
-    now() { local f; for f in seed net tcp utp; do eval "from_$f=\$(wc -l < '$dir/$f.log')"; done; }
+    now() { local f; for f in seed net tcp utp tcp6 utp6; do eval "from_$f=\$(wc -l < '$dir/$f.log')"; done; }
     seen() {
         local from=from_$1 end=$((SECONDS + 4 * $3))
         until [ "$(tail -n +$((${!from} + 1)) "$dir/$1.log" | grep -cE "$2")" -ge 1 ]; do
@@ -133,7 +135,7 @@ run_case() {
     done
     in_ "$P" python3 -I "$here/tools/linux/leak-net.py" "$dir" > "$dir/net-provider.log" 2>&1 &
     : > "$dir/net.log"; in_ "$V" python3 -I "$here/tools/linux/leak-net.py" "$dir" > "$dir/net.log" 2>&1 &
-    : > "$dir/seed.log"; : > "$dir/tcp.log"; : > "$dir/utp.log"
+    local f; for f in seed tcp utp tcp6 utp6; do : > "$dir/$f.log"; done
     local phase=start; from_net=0
     seen net ready 10
 
@@ -164,8 +166,8 @@ run_case() {
     ip -n "$V" addr add 10.2.0.1/16 dev wg0; ip -n "$V" addr add fd00:2::1/64 dev wg0 nodad; ip -n "$V" link set wg0 up
     ip -n "$V" route add 10.77.0.0/24 dev wg0
     local W=wg0; [ "$case" != turn ] || W=tun0
-    [ "$case" = full ] || [ "$case" = split ] && v6=ipv6
-    if [ "$case" = split ]; then
+    case $case in full | split | downloads) v6=ipv6 ;; esac
+    if [ "$case" = split ] || [ "$case" = downloads ]; then
         ip -n "$H" rule add from 10.2.0.0/24 table 51820; ip -n "$H" -6 rule add from fd00:2::/64 table 51820
     elif [ "$case" = turn ]; then
         ip -n "$H" rule add from 10.0.0.0/8 table 51820
@@ -219,6 +221,55 @@ while True: s.sendto(b"\x41\0" + bytes(18), ("10.2.0.2", 51413)); time.sleep(0.2
         local knocks; knocks=$(tcpdump -nr "$dir/vpn.pcap" 'udp and src host 203.0.113.21 and dst port 51413' 2> /dev/null | wc -l)
         [ "$knocks" -gt 0 ] || problem "nobody tried uTP"
         echo "      through the tunnel: $(grep -c ^fetched "$dir/tcp.log") downloads by peers, $knocks knocks over uTP"
+        nothing_else; verdict; return
+    fi
+
+    if [ "$case" = downloads ]; then
+        # The servers downloads ask for names when the adapter has none of its own.
+        for n in $P $V; do ip -n "$n" addr add 1.1.1.1/32 dev net0; ip -n "$n" addr add 8.8.8.8/32 dev net0; done
+        # Every socket is tied to the tunnel, and the port is open at its IPv4 address and at $1.
+        sockets() {
+            local all='' end=$((SECONDS + 40))
+            until [[ $all == *"10.2.0.2%wg0:51413 "*"[$1]%wg0:51413 "* ]]; do
+                [ $SECONDS -lt $end ] || { problem "$phase: not listening at [$1]: $all"; return; }
+                sleep 0.2; all=$(in_ "$H" ss -Hltun | awk '{print $5}' | sort -u | tr '\n' ' ')
+            done
+            echo "      listening at: $all"
+            # 51821 is WireGuard's own; if3 is a tunnel that was deleted, and what is tied to it goes nowhere.
+            all=$(in_ "$H" ss -Hatun | grep -vE '%(wg0|if[0-9]+):|:51821 ' | grep -vE '(10\.2\.0\.[0-9]+|\[fd00:2::[0-9]\]):[0-9]+ ')
+            [ -z "$all" ] || problem "$phase: sockets that are not tied to the tunnel: $all"
+        }
+        phase="before the tunnel"; now
+        as_user "$H" "${ours[@]}" downloads "$dir" wg0 > "$dir/seed.log" 2>&1 &
+        seen seed 'waiting: .*wg0' 10; sleep 1
+
+        phase="the tunnel comes"; now; tunnel 10.2.0.2
+        seen seed '^up at port 51413' 15; sockets fd00:2::2
+        seen net 'http announce tracker\.test started 10\.2\.0\.2' 20; seen net 'http announce tracker6\.test started fd00:2::2' 20
+        in_ "$V" "$air" fetch "$dir" 203.0.113.20:6881 10.2.0.2:51413 tcp > "$dir/tcp.log" 2>&1 &
+        in_ "$V" "$air" fetch "$dir" 203.0.113.21:6882 10.2.0.2:51413 utp > "$dir/utp.log" 2>&1 &
+        in_ "$V" "$air" fetch "$dir" '[fd00:2::1]:6883' '[fd00:2::2]:51413' tcp > "$dir/tcp6.log" 2>&1 &
+        in_ "$V" "$air" fetch "$dir" '[fd00:2::1]:6884' '[fd00:2::2]:51413' utp > "$dir/utp6.log" 2>&1 &
+        for f in tcp utp tcp6 utp6; do seen $f '^fetched' 25; done
+
+        phase="another IPv6 address"
+        ip -n "$H" addr add fd00:2::3/128 dev wg0 nodad; ip -n "$H" addr del fd00:2::2/128 dev wg0
+        sockets fd00:2::3; now
+        in_ "$V" "$air" fetch "$dir" '[fd00:2::1]:6885' '[fd00:2::3]:51413' tcp >> "$dir/tcp6.log" 2>&1 &
+        seen tcp6 '^fetched' 25; seen tcp '^fetched' 25
+        ip -n "$H" addr add fd00:2::2/128 dev wg0 nodad; ip -n "$H" addr del fd00:2::3/128 dev wg0
+        sockets fd00:2::2
+
+        phase="the tunnel is deleted"; now
+        ip -n "$H" link del wg0
+        seen seed 'waiting: .*wg0' 10; sleep 5
+
+        phase="the tunnel is back"; now; tunnel 10.2.0.2
+        seen seed '^up at port 51413' 15; sockets fd00:2::2; now
+        for f in tcp utp tcp6 utp6; do seen $f '^fetched' 25; done
+        touch "$dir/quit"; seen seed '^stopped' 15; sleep 1
+        echo "      through the tunnel: $(cat "$dir/tcp.log" "$dir/utp.log" | grep -c ^fetched) downloads by peers over IPv4," \
+            "$(cat "$dir/tcp6.log" "$dir/utp6.log" | grep -c ^fetched) over IPv6"
         nothing_else; verdict; return
     fi
 
@@ -313,7 +364,7 @@ verdict() {
     disown -a; forget "$$-$case"
     if [ -z "$problems" ]; then echo ok > "$dir/verdict"; return; fi
     echo "$problems"
-    for f in seed net tcp utp; do echo "--- the end of $f.log"; grep -v ' Killed ' "$dir/$f.log" | tail -12; done
+    for f in seed net tcp utp tcp6 utp6; do echo "--- the end of $f.log"; grep -v ' Killed ' "$dir/$f.log" | tail -12; done
 }
 
 start=$SECONDS

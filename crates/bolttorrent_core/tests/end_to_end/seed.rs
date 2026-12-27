@@ -242,6 +242,14 @@ async fn intake_accepts_on_the_selected_loopback() {
     })
     .await;
     drop(peer);
+    // At its IPv6 address too, and again at the same port once the session has begun anew (issue #128).
+    if std::net::TcpListener::bind("[::1]:0").is_ok() {
+        drop(TcpStream::connect(("::1", port)).await.unwrap());
+        engine.set_intake_adapter(None).await.unwrap();
+        engine.set_intake_adapter(Some(loopback)).await.unwrap();
+        assert_eq!(intake_port(&engine), port);
+        drop(TcpStream::connect(("::1", port)).await.unwrap());
+    }
     engine.shutdown().await;
 }
 

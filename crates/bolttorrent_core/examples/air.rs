@@ -6,6 +6,8 @@
 //!     air seed  <dir> <adapter> [ipv6] [plain]   the engine as the program runs it, until <dir>/quit
 //!                                          is there; plain: DHT and uTP off, as after the first start;
 //!                                          <dir>/yes answers the question whose VPN it is
+//!     air downloads <dir> <adapter>        the engine with its downloads tied to the adapter, one.torrent among
+//!                                          them, all of it there; Air waits for an adapter that never comes
 //!     air fetch <dir> <own address> <peer> tcp|utp   downloads one.torrent from it again and again
 //!     air loose <dir>                      seeds one.torrent past every adapter
 //!     air adapters                         what the system says about each adapter
@@ -22,7 +24,7 @@ use std::{
 
 use anyhow::{Context, bail};
 use bolttorrent_core::{
-    AddRequest, Config, Engine, Kind, Link, Source, SystemProbe, store::Store,
+    AddRequest, Config, Engine, IntakeLink, Kind, Link, Source, SystemProbe, store::Store,
 };
 use librqbit::{
     AddTorrent, AddTorrentOptions, ConnectionOptions, CreateTorrentOptions, ListenerMode,
@@ -150,10 +152,56 @@ async fn seed(dir: &Path, adapter: &str, words: &[&str]) -> anyhow::Result<()> {
     Ok(())
 }
 
+async fn downloads(dir: &Path, adapter: &str) -> anyhow::Result<()> {
+    let cfg = Config {
+        interface: "nowhere".to_owned(),
+        intake_listen_port: PORT,
+        data_dir: Some(dir.join("data")),
+        ..Default::default()
+    };
+    std::fs::create_dir_all(cfg.data_dir())?;
+    let mut store = Store::load(cfg.data_dir().join("seeds.json"))?;
+    store.settings.intake_adapter = Some(adapter.to_owned());
+    // Whatever can go another way is on.
+    store.settings.intake_utp = true;
+    store.settings.intake_dht = true;
+    store.settings.intake_lsd = true;
+    store.settings.intake_upnp = true;
+    store.save()?;
+    let probe = std::sync::Arc::new(SystemProbe::new("nowhere"));
+    let engine = Engine::start(cfg, probe, tokio::runtime::Handle::current())?;
+    let request = AddRequest {
+        source: Source::File(dir.join("one.torrent")),
+        kind: Kind::Intake,
+        folder: dir.to_owned(),
+        only_files: None,
+        start_paused: false,
+        ratio_limit: None,
+        opts: Default::default(),
+    };
+    engine.add_request(request).await.context("one.torrent")?;
+    let mut before = String::new();
+    while !dir.join("quit").exists() {
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        let now = match &engine.snapshot().intake_link {
+            IntakeLink::Up { listen_port } => format!("up at port {}", listen_port.unwrap_or(0)),
+            IntakeLink::Error { reason } => format!("waiting: {reason}"),
+            IntakeLink::Starting { reason } => format!("starting: {reason}"),
+        };
+        if now != before {
+            say(&now);
+            before = now;
+        }
+    }
+    engine.shutdown().await;
+    say("stopped");
+    Ok(())
+}
+
 async fn fetch(dir: &Path, own: SocketAddr, peer: SocketAddr, utp: bool) -> anyhow::Result<()> {
     let torrent = std::fs::read(dir.join("one.torrent"))?;
     for round in 0u32.. {
-        let to = dir.join(format!("fetched-{}-{round}", if utp { "utp" } else { "tcp" }));
+        let to = dir.join(format!("fetched-{}-{}-{round}", if utp { "utp" } else { "tcp" }, own.port()));
         let session = Session::new_with_opts(
             to.clone(),
             SessionOptions {
@@ -232,6 +280,7 @@ async fn main() -> anyhow::Result<()> {
     match args[..] {
         ["make", d] => make(&dir(d)).await,
         ["seed", d, adapter, ref words @ ..] => seed(&dir(d), adapter, words).await,
+        ["downloads", d, adapter] => downloads(&dir(d), adapter).await,
         ["fetch", d, own, peer, how @ ("tcp" | "utp")] => {
             fetch(&dir(d), own.parse()?, peer.parse()?, how == "utp").await
         }

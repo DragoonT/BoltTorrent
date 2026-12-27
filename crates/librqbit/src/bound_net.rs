@@ -791,12 +791,12 @@ async fn query_tcp(
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use std::sync::atomic::{AtomicUsize, Ordering};
     use tokio::net::TcpListener;
 
-    fn loopback() -> BindDevice {
+    pub(crate) fn loopback() -> BindDevice {
         let device = librqbit_dualstack_sockets::list_adapters()
             .unwrap()
             .into_iter()

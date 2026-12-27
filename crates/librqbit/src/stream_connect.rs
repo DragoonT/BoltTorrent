@@ -273,6 +273,12 @@ impl StreamConnector {
             .inspect_err(|_| stat.errors(1))
     }
 
+    /// Whether there is a way to addresses of this family. Through a proxy there is one to each: it
+    /// makes the connection, and we have to reach nobody but it (issue #128).
+    pub(crate) fn reaches(&self, addr: &SocketAddr) -> bool {
+        !self.ipv4_only || addr.is_ipv4() || self.proxy_config.is_some()
+    }
+
     async fn tcp_connect(
         &self,
         addr: SocketAddr,
@@ -324,7 +330,7 @@ impl StreamConnector {
             return Ok((ConnectionKind::I2p, Box::new(r), Box::new(w)));
         }
 
-        if self.ipv4_only && addr.is_ipv6() {
+        if !self.reaches(&addr) {
             return Err(Error::Anyhow(anyhow::anyhow!(
                 "ipv6 disabled, skipping connection to {}",
                 addr

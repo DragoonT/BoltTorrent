@@ -42,6 +42,6 @@ impl PollSendToVectored for crate::socket::MaybeDualstackSocket<tokio::net::UdpS
         target: SocketAddr,
     ) -> Poll<std::io::Result<usize>> {
         let target = self.convert_addr_for_send(target);
-        self.socket().poll_send_to_vectored(cx, bufs, target)
+        self.socket_for(&target).poll_send_to_vectored(cx, bufs, target)
     }
 }

@@ -123,6 +123,12 @@ mod adapter_tests {
                 let (n, from) = timeout(TIMEOUT, a.recv_from(&mut buf)).await.unwrap().unwrap();
                 assert_eq!((&buf[..n], from), (&b"pong"[..], there_addr));
             }
+            // As uTP sends its data.
+            let parts = [std::io::IoSlice::new(b"in "), std::io::IoSlice::new(b"parts")];
+            let sent = std::future::poll_fn(|cx| crate::PollSendToVectored::poll_send_to_vectored(&a, cx, &parts, there_addr));
+            assert_eq!(sent.await.unwrap(), 8);
+            let (n, from) = timeout(TIMEOUT, there.recv_from(&mut buf)).await.unwrap().unwrap();
+            assert_eq!((&buf[..n], from), (&b"in parts"[..], SocketAddr::new(ip, port)));
         }
         // A port that is taken on one of the addresses is taken.
         assert!(UdpSocket::bind_udp(SocketAddr::new("::".parse().unwrap(), port), opts).is_err());

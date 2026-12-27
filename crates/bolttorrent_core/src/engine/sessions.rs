@@ -60,7 +60,7 @@ impl Shared {
             };
         }
         match self
-            .build_session(Kind::Air, adapter.ipv4, adapter.of_ours(), |port| {
+            .build_session(Kind::Air, (adapter.ipv4, None), adapter.of_ours(), |port| {
                 self.air_options(&adapter, port)
             })
             .await
@@ -208,7 +208,7 @@ impl Shared {
     async fn build_session(
         &self,
         kind: Kind,
-        ipv4: Option<Ipv4Addr>,
+        (ipv4, ipv6): (Option<Ipv4Addr>, Option<Ipv6Addr>),
         ours: Option<librqbit::dualstack::VirtualState>,
         options: impl Fn(u16) -> SessionOptions,
     ) -> anyhow::Result<(Arc<Session>, Option<String>)> {
@@ -250,13 +250,20 @@ impl Shared {
         if let Some(port) = wanted {
             let ours_until = self.ports_had.lock().get(&port).map(|ended| *ended + OWN_PORT_PATIENCE);
             let result = loop {
+                let waits = ours_until.is_some_and(|t| Instant::now() < t) && !self.shutdown.is_cancelled();
                 // Check UDP even when uTP is off so enabling it later can keep this port.
-                let available = probe_listen_port(SocketAddr::new(ip, port), fixed == 0);
+                let available = probe_listen_port(SocketAddr::new(ip, port), fixed == 0).and_then(|()| {
+                    // IPv4 goes on without IPv6 when somebody else has the port there. The session
+                    // before this one lets go of it in a moment.
+                    match ipv6.filter(|_| waits).map(|ip| probe_listen_port(SocketAddr::new(ip.into(), port), fixed == 0)) {
+                        Some(Err(e)) if e.kind() == std::io::ErrorKind::AddrInUse => Err(e),
+                        _ => Ok(()),
+                    }
+                });
                 let result = match available {
                     Ok(()) => self.open_session(options(port)).await,
                     Err(e) => Err(e.into()),
                 };
-                let waits = ours_until.is_some_and(|t| Instant::now() < t) && !self.shutdown.is_cancelled();
                 match result {
                     Err(e) if waits && port_unavailable(&e) => {
                         tracing::debug!("{label} {port} is not free yet: {e:#}");
@@ -379,6 +386,7 @@ impl Shared {
         listen.listen_addr.set_port(listen_port);
         if binding.is_some() {
             listen.listen_addr = (Ipv4Addr::UNSPECIFIED, listen_port).into();
+            listen.also_ipv6 = !ipv4_only;
         }
         if net.utp {
             listen.mode = ListenerMode::TcpAndUtp;
@@ -449,10 +457,10 @@ impl Shared {
         let binding = self.intake_binding()?;
         let persistence = self.data_dir.join("session-intake");
         self.move_intake_fastresume(&persistence).await?;
-        let ipv4 = binding.as_ref().and_then(|b| b.adapter.ipv4);
+        let own = binding.as_ref().map_or((None, None), |b| (b.adapter.ipv4, b.adapter.ipv6));
         let ours = binding.as_ref().and_then(|b| b.adapter.of_ours());
         let (session, notice) = self
-            .build_session(Kind::Intake, ipv4, ours, |port| {
+            .build_session(Kind::Intake, own, ours, |port| {
                 self.intake_options(port, persistence.clone(), binding.as_ref())
             })
             .await?;

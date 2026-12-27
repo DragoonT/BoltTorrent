@@ -106,3 +106,10 @@ async fn a_proxy_is_found_by_its_name() {
     let peers = ["203.0.113.5:6881", "203.0.113.6:6881", "[2001:db8::5]:6881"];
     assert_eq!(asked_for(false, &peers).await.len(), 3);
 }
+
+/// Issue #128: our own side has no IPv6, and that is nothing to the proxy.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_proxy_is_asked_for_ipv6_peers_from_an_adapter_without_ipv6() {
+    let asked = asked_for(true, &["203.0.113.5:6881", "[2001:db8::5]:6881"]).await;
+    assert_eq!(asked, ["203.0.113.5:6881".parse().unwrap(), "[2001:db8::5]:6881".parse().unwrap()]);
+}

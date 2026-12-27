@@ -501,7 +501,12 @@ impl MaybeDualstackSocket<tokio::net::UdpSocket> {
         }
     }
 
-    fn socket_for(&self, target: &SocketAddr) -> &tokio::net::UdpSocket {
+    /// BoltTorrent: the second socket, for IPv4, where there is one (see `v4`).
+    pub fn v4_socket(&self) -> Option<&tokio::net::UdpSocket> {
+        self.v4.as_ref()
+    }
+
+    pub(crate) fn socket_for(&self, target: &SocketAddr) -> &tokio::net::UdpSocket {
         match &self.v4 {
             Some(v4) if target.is_ipv4() => v4,
             _ => &self.socket,

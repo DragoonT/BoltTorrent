@@ -302,6 +302,14 @@ impl UdpSocket {
         }
     }
 
+    /// The system's second one, for IPv4, where one cannot do both families.
+    pub fn v4_socket(&self) -> Option<&tokio::net::UdpSocket> {
+        match self {
+            Self::System(s) => s.v4_socket(),
+            Self::Virtual { .. } => None,
+        }
+    }
+
     pub fn bind_addr(&self) -> SocketAddr {
         match self {
             Self::System(s) => s.bind_addr(),

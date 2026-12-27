@@ -220,7 +220,6 @@ pub struct Session {
     // Feature flags
     #[cfg(feature = "disable-upload")]
     _disable_upload: bool,
-    pub ipv4_only: bool,
     pub peer_limit: Option<usize>,
     client_name_and_version: String,
     /// Where the peer stream's addresses came from (trackers, DHT, local discovery).
@@ -1292,7 +1291,6 @@ impl Session {
                     Some(limits) => limits.share_upload(opts.ratelimits.download_bps),
                     None => Limits::new(opts.ratelimits),
                 },
-                ipv4_only: opts.ipv4_only,
                 trackers: opts.trackers.iter().map(TrackerUrl::from).collect(),
                 disable_trackers: opts.disable_trackers,
                 peer_limit: opts.peer_limit,
@@ -1367,11 +1365,11 @@ impl Session {
             );
 
             if let Some(mut listen) = listen_result {
-                if let Some(tcp) = listen.tcp_socket.take() {
+                for tcp in [listen.tcp_socket.take(), listen.tcp_socket_v6.take()].into_iter().flatten() {
                     let max_pending_incoming_handshake_checks =
                         listen.max_pending_incoming_handshake_checks;
                     session.spawn(
-                        debug_span!(parent: session.rs(), "tcp_listen", addr = ?listen.addr),
+                        debug_span!(parent: session.rs(), "tcp_listen", addr = ?tcp.bind_addr()),
                         "tcp_listen",
                         {
                             let this = session.clone();

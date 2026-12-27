@@ -123,6 +123,9 @@ items into the signed update file. -->
   other addresses are tried and the name is looked up anew; a DNS server that is silent for a moment no longer stops new connections.
 - In anonymous mode HTTP trackers get an ordinary `User-Agent`, `curl/7.81.0`, the one libtorrent sends in that mode. Until now they got none, and
   some trackers refuse such a request. Peers, web seeds and other sites are still told no name.
+- Downloads tied to one network adapter take incoming peers over IPv6 too, at the same port, when the adapter has an IPv6 address. Until now
+  only IPv4 was listened on there, and behind some providers IPv6 is the only way in. Air listens as before.
+- With a SOCKS5 proxy, downloads tied to an adapter without IPv6 no longer skip IPv6 peers: the proxy makes the connection, and it may well have IPv6.
 
 ## 2.9.1 — 2026-12-27
 

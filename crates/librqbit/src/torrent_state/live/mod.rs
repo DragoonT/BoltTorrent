@@ -865,7 +865,7 @@ impl TorrentStateLive {
             .upgrade()
             .ok_or(Error::SessionDestroyed)?;
 
-        if session.ipv4_only && addr.is_ipv6() {
+        if !session.connector.reaches(&addr) {
             debug!(?addr, "skipping ipv6 peer (ipv4_only=true)");
             self.peers.mark_peer_not_needed(addr);
             return Ok(false);
