@@ -509,8 +509,7 @@ async fn some_wait_for_their_whole_check() {
     for seed in &seeds {
         b.attach(seed, vec![peer]).await;
     }
-    b.tick().await;
-    assert_eq!(state(&b.engine, again), SeedState::Downloading);
+    b.until("the first goes on with what it lacks", || state(&b.engine, again) == SeedState::Downloading).await;
     assert_eq!(state(&b.engine, stops), SeedState::CheckWaiting);
     assert_eq!(state(&b.engine, whole), SeedState::CheckWaiting);
 

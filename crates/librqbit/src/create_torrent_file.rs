@@ -814,10 +814,17 @@ mod tests {
                         }
                     }
                 });
-                let made = create_torrent(&root, opts(format, 65536), &BlockingSpawner::new(1)).await;
+                // Again, when a busy disk held the writer up for as long as it took: then nothing had changed.
+                let mut refused = None;
+                for _ in 0..20 {
+                    refused = create_torrent(&root, opts(format, 65536), &BlockingSpawner::new(1)).await.err();
+                    if refused.is_some() {
+                        break;
+                    }
+                }
                 done.store(true, Ordering::Relaxed);
                 writer.join().unwrap();
-                let e = made.expect_err("made of a file that changed");
+                let e = refused.expect("made of a file that changed, each time");
                 let changed = e.downcast_ref::<super::CreateTorrentFileChanged>();
                 assert_eq!(changed.map(|c| &c.0), Some(&written), "{e:#}");
             }

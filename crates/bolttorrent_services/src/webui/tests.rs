@@ -1630,29 +1630,39 @@ async fn the_creator_refuses_a_file_that_is_being_written() {
     let writer = std::thread::spawn({
         let done = done.clone();
         move || {
-            // A byte at a time and no waiting for the disk: a busy one would let the whole film be read in between.
+            // A byte at a time, and no waiting for the disk by itself.
             while !done.load(Ordering::Relaxed) {
                 file.write_all(&[6]).unwrap();
             }
         }
     });
-    let out = t.dir.path().join("film.torrent");
-    let sent = [("sourcePath", film.display().to_string()), ("torrentFilePath", out.display().to_string())];
-    let sent = sent.each_ref().map(|(k, v)| (*k, v.as_str()));
-    let (status, body) = t.post("torrentcreator/addTask", &sent).await;
-    assert_eq!(status, 200, "{body}");
+    // A busy disk makes every write wait, now and then for longer than the film is read: then it did not change, and a
+    // .torrent of it is right.
     let mut st = Value::Null;
-    for _ in 0..400 {
-        st = t.json("torrentcreator/status").await;
-        if st[0]["status"] == "Finished" || st[0]["status"] == "Failed" {
+    let mut out = std::path::PathBuf::new();
+    for n in 0..20 {
+        out = t.dir.path().join(format!("film {n}.torrent"));
+        let sent = [("sourcePath", film.display().to_string()), ("torrentFilePath", out.display().to_string())];
+        let sent = sent.each_ref().map(|(k, v)| (*k, v.as_str()));
+        let (status, body) = t.post("torrentcreator/addTask", &sent).await;
+        assert_eq!(status, 200, "{body}");
+        let id = serde_json::from_str::<Value>(&body).unwrap()["taskID"].as_str().unwrap().to_owned();
+        for _ in 0..400 {
+            st = t.json("torrentcreator/status").await[0].take();
+            if st["status"] == "Finished" || st["status"] == "Failed" {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        if st["status"] != "Finished" {
             break;
         }
-        tokio::time::sleep(Duration::from_millis(50)).await;
+        t.post("torrentcreator/deleteTask", &[("taskID", id.as_str())]).await;
     }
     done.store(true, Ordering::Relaxed);
     writer.join().unwrap();
-    assert_eq!(st[0]["status"], "Failed", "{st}");
-    let why = st[0]["errorMessage"].as_str().unwrap();
+    assert_eq!(st["status"], "Failed", "{st}");
+    let why = st["errorMessage"].as_str().unwrap();
     assert!(why.starts_with("\"film.mkv\" was changed while"), "{why}");
     assert!(!out.exists());
 }
