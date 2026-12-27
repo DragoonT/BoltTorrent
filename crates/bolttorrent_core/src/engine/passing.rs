@@ -31,9 +31,10 @@ impl Passing {
         }
         let Some(trouble) = all.get_mut(&seed.info_hash) else { return true };
         trouble.next = next;
-        let is_new = !trouble.told.iter().any(|t| t == text);
+        let text = whichever_piece(text);
+        let is_new = !trouble.told.contains(&text);
         if is_new {
-            trouble.told.push(text.to_owned());
+            trouble.told.push(text);
         }
         is_new
     }
@@ -66,23 +67,41 @@ impl Passing {
     }
 }
 
+/// `text` without the number of the piece that was read: the next try stumbles over another one.
+fn whichever_piece(text: &str) -> String {
+    const PIECE: &str = "piece=";
+    let Some(at) = text.find(PIECE).map(|at| at + PIECE.len()) else { return text.to_owned() };
+    let rest = text[at..].trim_start_matches(|c: char| c.is_ascii_digit());
+    format!("{}{rest}", &text[..at])
+}
+
 impl Shared {
     /// Starts those again whose time has come. Whether their drives are there is asked before `op_lock` is
-    /// taken: a share that is away answers after half a minute.
+    /// taken: a share that is away answers after half a minute. Each drive is asked once, for all that are on it.
     pub(super) fn try_stopped(self: &Arc<Self>) {
-        for hash in self.passing.due() {
+        let due = self.passing.due();
+        if due.is_empty() {
+            return;
+        }
+        let mut on_drives: HashMap<PathBuf, Vec<(String, PathBuf)>> = HashMap::new();
+        for hash in due {
+            match self.seed(&hash) {
+                Ok(seed) => {
+                    let of_drive = on_drives.entry(crate::disk::volume_root(&seed.folder)).or_default();
+                    of_drive.push((hash, seed.folder));
+                }
+                Err(_) => self.passing.over(&hash),
+            }
+        }
+        for (drive, mut downloads) in on_drives {
             let sh = self.clone();
             tokio::spawn(async move {
-                let Ok(seed) = sh.seed(&hash) else {
-                    sh.passing.over(&hash);
-                    return;
-                };
-                let folder = seed.folder;
                 let look = tokio::task::spawn_blocking(move || {
-                    crate::disk::volume_is_there(&crate::disk::volume_root(&folder))
-                        && crate::disk::ensure_reachable(&folder.join("file")).is_ok()
+                    let there = crate::disk::volume_is_there(&drive);
+                    downloads.retain(|(_, folder)| there && crate::disk::ensure_reachable(&folder.join("file")).is_ok());
+                    downloads
                 });
-                if look.await.unwrap_or(false) {
+                for (hash, _) in look.await.unwrap_or_default() {
                     sh.try_stopped_one(&hash).await;
                 }
             });
@@ -136,6 +155,12 @@ mod tests {
             sh.record_fault(&seed, held());
         }
         assert_eq!((events(), stands()), (1, true), "told once");
+        for piece in [3, 14] {
+            let unread = || held().context(format!("error checking piece={piece}"));
+            sh.seed_errors.lock().clear();
+            sh.record_fault(&seed, unread());
+        }
+        assert_eq!(events(), 2, "of another piece it is the same trouble");
         sh.try_stopped();
         tokio::time::sleep(Duration::from_millis(100)).await;
         assert!(stands(), "not before its time");
