@@ -51,7 +51,7 @@ items into the signed update file. -->
   can look like local ones, so there all peers count as before.
 - The Web UI works behind reverse proxies and in portals that change or hide `Origin` and `Referer`: when the browser itself says that the request
   comes from the Web UI's own page (`Sec-Fetch-Site`), that decides, as in qBittorrent. Requests from other sites are refused as before. Browser
-  extensions that were given access to the address are let in too; they still have to sign in.
+  extensions that were given access to the address are let in too, and need a sign-in like any other client.
 - `torrents/removeTrackers` of the Web API, and with it the built-in page, removes a tracker with `|` in its address too, sent as it is or
   percent-encoded. Until now the answer was "All urls were not found".
 - A .torrent whose file name has `; name=` in it can be uploaded over the Web API. Until now it was refused with "Missing required parameter".
@@ -84,7 +84,7 @@ items into the signed update file. -->
   now the first save put an ordinary file in the place of the link, and the real one stayed old.
 - An RSS feed that could not be reached, for example because the computer had just started and the network or the VPN was not up yet, is tried
   again after 1, 2, 5 and 10 minutes, not only after its whole interval. When the connection for downloads or for seeding comes up, such feeds
-  are checked at once. A feed whose address is wrong still waits its interval.
+  are checked at once. A feed that its site does not have (404) still waits its interval.
 - RSS feeds of one site are checked two at a time, with a pause of two seconds between them; those of other sites go on beside them. Until now
   all went out at once, and a site with many feeds in your list refused some of them. If a site says that it is busy (429 or 503), BoltTorrent waits
   as long as the site asks and tries those feeds again; an indexer of Jackett or Prowlarr that is busy holds up no other. **Check all feeds now** can take a few minutes for a site with many feeds. The pause is
@@ -109,7 +109,7 @@ items into the signed update file. -->
   itself stay as they are.
 - On Windows, **Start with Windows** goes on working after BoltTorrent was moved to another folder, as a portable copy may be: at its next start it puts its new
   place into the entry. Until now the setting stayed on and Windows started nothing. An entry for another copy that is still there, or one you
-  switched off in the Task Manager, stays as it is.
+  switched off in Task Manager, stays as it is.
 - The sign-in page of the Web UI has a box, **Stay signed in**. With it you are still signed in after the browser was closed, for as long as the session timeout
   in the settings says, counted from your last visit. Without it the sign-in ends with the browser, as before. After a restart of BoltTorrent
   you sign in again either way.
@@ -130,7 +130,7 @@ items into the signed update file. -->
   other peers. There are two switches now, **DHT** and **Peer exchange (PEX)**, and off means that nothing is told and nothing taken, in I2P too. If you had
   the old switch off, both are off after the update. The Web UI has both, and `pex` of the Web API is read and set.
 - A web seed with a few damaged pieces gives all the others without a pause. A piece whose hash does not match is left for later and
-  asked for again seldomer each time. Until now BoltTorrent asked for the same one again and again and rested after each try, up to five
+  asked for less and less often. Until now BoltTorrent asked for the same one again and again and rested after each try, up to five
   minutes. A web seed that sends nothing but damaged pieces is still left alone for a while.
 - Opening the port works with more routers: those that dial in themselves (PPPoE) and offer the service `WANPPPConnection`, and those that offer
   version 2 of `WANIPConnection` only. When a router has two connections, the port is opened on the one that is connected.
