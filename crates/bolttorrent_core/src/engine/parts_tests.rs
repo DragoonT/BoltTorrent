@@ -214,6 +214,49 @@ async fn a_power_cut_is_undone_or_finished_by_the_next_start() {
     case.w.close().await;
 }
 
+/// The data folder is copied, or moved, while the parts are on their way (issue #93). A copy touches nothing of what the
+/// original has under way: neither what is not in the list yet nor what is to go. A moved one finishes it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_copied_data_folder_leaves_the_parts_to_the_original() {
+    for (until, moved) in [(At::Written, false), (At::Listed, false), (At::Listed, true)] {
+        let mut case = Case::new(|w| leftover(w, "b.bin.!qB")).await;
+        let (hash, old) = (case.w.hash.clone(), case.w.home().join("b.bin.!qB"));
+        let (state, copy) = (case.w.root().join("state"), case.w.root().join("elsewhere"));
+        // The folder for parts lies in the data folder.
+        let parts = state.join("own parts");
+        let (from, to) = (state.clone(), copy.clone());
+        LOOKS.lock().push((
+            hash.clone(),
+            Arc::new(move |at| {
+                if at == until {
+                    copy_all(&from, &to);
+                }
+                at == At::Listed
+            }),
+        ));
+        case.turn_on(&parts).await;
+        LOOKS.lock().retain(|(h, _)| *h != hash);
+        case.w.close().await;
+        let part = Path::new("own parts").join(&hash).join("1.part");
+        assert!(state.join(&part).exists() && old.exists(), "it was cut off");
+        if moved {
+            fs::remove_dir_all(&state).unwrap();
+        }
+        let engine = offline_in(&copy);
+        assert!(copy.join(&part).exists(), "the copy keeps its own");
+        assert_eq!(state.join(&part).exists(), !moved, "{until:?}: nothing of the original is gone");
+        assert_eq!(old.exists(), !moved, "{until:?}");
+        let listed = engine.shared.seed(&hash).unwrap().parts.is_some_and(|p| p.folder == copy.join("own parts"));
+        assert_eq!(listed, until == At::Listed);
+        drop(engine);
+        if !moved {
+            case.w.engine_again();
+            assert!(state.join(&part).exists() && !old.exists(), "the original finishes it");
+            case.w.close().await;
+        }
+    }
+}
+
 fn copy_all(from: &Path, to: &Path) {
     fs::create_dir_all(to).unwrap();
     for entry in fs::read_dir(from).unwrap().flatten() {

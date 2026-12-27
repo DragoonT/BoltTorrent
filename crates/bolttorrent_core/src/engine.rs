@@ -481,6 +481,9 @@ impl Engine {
         crate::config::create_own(&data_dir.join("torrents"))
             .with_context(|| format!("cannot create {}", data_dir.display()))?;
         let mut store = Store::load(data_dir.join("seeds.json"))?;
+        if let Some(moved) = &store.moved {
+            moved.take_over()?;
+        }
         store.start_writer()?;
         for chosen in [&mut store.settings.intake_adapter, &mut store.settings.air_adapter] {
             if cfg.vpn.is_some() {

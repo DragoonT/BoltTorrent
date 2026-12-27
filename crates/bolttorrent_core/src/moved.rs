@@ -3,6 +3,8 @@
 
 use std::path::{Component, Path, PathBuf};
 
+use anyhow::Context;
+
 use crate::store::Seed;
 
 /// Our copies of the .torrent files.
@@ -50,6 +52,8 @@ impl Moved {
             }
             seed.torrent_file = here;
         }
+        // The same folder under another name (a link, a drive letter of its own) was not moved.
+        from.retain(|root| !crate::disk::same_folder(root, to).unwrap_or(false));
         (!from.is_empty()).then(|| Self { from, to: to.to_owned() })
     }
 
@@ -74,16 +78,63 @@ impl Moved {
 
     /// The same for every text of saved settings that is such a path. Says whether there was one.
     pub fn mend_json(&self, value: &mut serde_json::Value) -> bool {
-        use serde_json::Value;
-        match value {
-            Value::String(text) => {
-                let here = self.path(Path::new(text)).and_then(|p| p.to_str().map(str::to_owned));
-                here.map(|p| *text = p).is_some()
+        mend_texts(value, &|path| self.path(path))
+    }
+
+    /// What was under way when the folder was carried off: moves of files (`moves`), of the parts of files left out
+    /// (`parts`), deletions (`drops`, `removed`). Before anything goes on with it.
+    ///
+    /// In a copy it is set aside: it is the original that finishes it, and here it would remove files the original
+    /// has in its list. An error when that cannot be done, for then nothing may start.
+    pub(crate) fn take_over(&self) -> anyhow::Result<()> {
+        let is_copy = self.from.iter().any(|root| root.join("seeds.json").exists());
+        // Also what is to be made there yet.
+        let place = |path: &Path| self.path(path).or_else(|| self.here(path).filter(|_| !path.exists()));
+        for folder in ["moves", "parts", "drops", "removed"] {
+            for entry in std::fs::read_dir(self.to.join(folder)).into_iter().flatten().flatten() {
+                let path = entry.path();
+                if !path.extension().is_some_and(|x| x == "json" || x == "left" || x == "removed") || !path.is_file() {
+                    continue;
+                }
+                if is_copy {
+                    let mut aside = path.clone().into_os_string();
+                    aside.push(".copied");
+                    std::fs::rename(&path, &aside)
+                        .with_context(|| format!("Could not set {} aside", path.display()))?;
+                    tracing::warn!("{} is left to the folder this one was copied from", path.display());
+                } else {
+                    mend_file(&path, &place);
+                }
             }
-            Value::Array(all) => all.iter_mut().fold(false, |any, v| self.mend_json(v) | any),
-            Value::Object(all) => all.values_mut().fold(false, |any, v| self.mend_json(v) | any),
-            _ => false,
         }
+        Ok(())
+    }
+}
+
+fn mend_texts(value: &mut serde_json::Value, place: &dyn Fn(&Path) -> Option<PathBuf>) -> bool {
+    use serde_json::Value;
+    match value {
+        Value::String(text) => {
+            let here = place(Path::new(text)).and_then(|p| p.to_str().map(str::to_owned));
+            here.map(|p| *text = p).is_some()
+        }
+        Value::Array(all) => all.iter_mut().fold(false, |any, v| mend_texts(v, place) | any),
+        Value::Object(all) => all.values_mut().fold(false, |any, v| mend_texts(v, place) | any),
+        _ => false,
+    }
+}
+
+/// One that is not there or is damaged is for its own reader.
+fn mend_file(file: &Path, place: &dyn Fn(&Path) -> Option<PathBuf>) {
+    let Some(mut json) =
+        std::fs::read(file).ok().and_then(|b| serde_json::from_slice::<serde_json::Value>(&b).ok())
+    else {
+        return;
+    };
+    if mend_texts(&mut json, place)
+        && let Err(e) = crate::store::save_json(file, &json)
+    {
+        tracing::warn!("{} still names folders of the old place: {e:#}", file.display());
     }
 }
 
