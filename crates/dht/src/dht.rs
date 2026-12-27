@@ -1189,7 +1189,7 @@ impl DhtWorker {
                     message.ip,
                     message.kind,
                 )
-                .unwrap();
+                .expect("byte strings, numbers and lists, whatever a stranger put in them, written to memory");
                 match socket.send_to(&buf, addr).await {
                     Ok(_) => self.dht.counters.sent(buf.len()),
                     Err(e) => {
