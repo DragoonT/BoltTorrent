@@ -52,6 +52,8 @@ items into the signed update file. -->
 - The Web UI works behind reverse proxies and in portals that change or hide `Origin` and `Referer`: when the browser itself says that the request
   comes from the Web UI's own page (`Sec-Fetch-Site`), that decides, as in qBittorrent. Requests from other sites are refused as before. Browser
   extensions that were given access to the address are let in too; they still have to sign in.
+- `torrents/removeTrackers` of the Web API, and with it the built-in page, removes a tracker with `|` in its address too, sent as it is or
+  percent-encoded. Until now the answer was "All urls were not found".
 
 ## 2.9.1 — 2026-12-27
 

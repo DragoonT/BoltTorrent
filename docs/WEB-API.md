@@ -60,7 +60,8 @@ sign-in. What is different:
 `torrents/trackers` returns full tracker URLs with personal keys, as qBittorrent does, so a client can send them back. The
 window, the logs and the built-in page show them masked (`bolttorrent_masked_url`). Send the full address in `origUrl` (or
 `url`) for `torrents/editTracker` and in `urls` for `torrents/removeTrackers`. A masked address works only if it identifies
-one tracker on each matching torrent. An ambiguous address returns HTTP 409. Use a full URL for `newUrl`.
+one tracker on each matching torrent. An ambiguous address returns HTTP 409. Use a full URL for `newUrl`. An address with a
+`|` in it can be sent to `torrents/removeTrackers` percent-encoded, as qBittorrent 5 wants it, or as it is.
 
 `torrents/start` never asks a question. A torrent named in `hashes` that stopped at its limit seeds on without limits, unless
 the same call also starts a paused one. `hashes=all` leaves torrents at their limits stopped.

@@ -19,12 +19,57 @@ pub(super) async fn edit_tracker(ctx: &Ctx<'_>) -> ApiResult {
     Ok(Reply::new(StatusCode::NO_CONTENT, "text/plain", ""))
 }
 
+/// The tracker addresses `urls` of `removeTrackers` asks for. They are divided by `|`, and an
+/// address can have one inside (issue #142): qBittorrent 5 wants each percent-encoded, so each is
+/// looked for as it is and decoded; older clients send it bare, so a part that does not begin like
+/// an address belongs to the one before it. `known`: the addresses of the torrents asked about.
+/// What is none of them stays as it was sent (a masked one, a wrong one): the engine judges it.
+fn asked_trackers(urls: &str, known: &HashSet<String>) -> Vec<String> {
+    use crate::plugins::meta::percent_decode;
+    // As it is first: an address can have a real `%7C` in it.
+    let find = |text: &str| -> Option<String> {
+        let text = text.trim();
+        [text.to_owned(), percent_decode(text)].into_iter().find(|url| known.contains(url))
+    };
+    if let Some(one) = find(urls) {
+        return vec![one];
+    }
+    let begins = |part: &str| {
+        let part = percent_decode(part.trim()).to_ascii_lowercase();
+        ["http://", "https://", "udp://"].iter().any(|scheme| part.starts_with(scheme))
+    };
+    let mut whole: Vec<String> = Vec::new();
+    for part in urls.split('|') {
+        match whole.last_mut() {
+            Some(last) if !begins(part) => {
+                last.push('|');
+                last.push_str(part);
+            }
+            _ => whole.push(part.to_owned()),
+        }
+    }
+    let as_sent = |part: String| find(&part).unwrap_or(part);
+    whole
+        .iter()
+        .flat_map(|url| match find(url) {
+            Some(url) => vec![url],
+            None => pipe_list(url).into_iter().map(as_sent).collect(),
+        })
+        .collect()
+}
+
 pub(super) async fn remove_trackers(ctx: &Ctx<'_>) -> ApiResult {
-    let urls = pipe_list(ctx.need("urls")?);
     let (hashes, _) = ctx.hashes()?;
     if hashes.is_empty() {
         return Err(not_found("Torrent hash was not found"));
     }
+    let engine = &ctx.state.engine;
+    let known = hashes
+        .iter()
+        .flat_map(|hash| engine.tracker_urls(hash).unwrap_or_default())
+        .map(|t| t.url)
+        .collect();
+    let urls = asked_trackers(ctx.need("urls")?, &known);
     ctx.state.engine.remove_tracker_urls(hashes, urls).await?;
     Ok(Reply::ok())
 }
@@ -279,5 +324,34 @@ pub(super) async fn set_location(ctx: &Ctx<'_>, folder: PathBuf) -> ApiResult {
     match refused {
         Some(e) if !all => Err(e.into()),
         _ => Ok(Reply::ok()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Issue #142.
+    #[test]
+    fn a_tracker_address_can_have_a_bar_in_it() {
+        let bar = "http://t.example/a?b=c|d|e";
+        let percent = "http://t.example/a%7Cb";
+        let plain = "udp://t.example:80/announce";
+        let known: HashSet<String> = [bar, percent, plain].map(str::to_owned).into();
+        let asked = |urls: &str| asked_trackers(urls, &known);
+        // as qBittorrent 5 wants it, whole or the bars alone, and as older clients send it
+        assert_eq!(asked("http%3A%2F%2Ft.example%2Fa%3Fb%3Dc%7Cd%7Ce"), [bar]);
+        assert_eq!(asked("http://t.example/a?b=c%7Cd%7Ce"), [bar]);
+        assert_eq!(asked(bar), [bar]);
+        // a real %7C stays one
+        assert_eq!(asked(percent), [percent]);
+        assert_eq!(asked("http://t.example/a%257Cb"), [percent]);
+        // several at once, mixed
+        assert_eq!(asked(&format!("{plain}|{bar}|{percent}")), [plain, bar, percent]);
+        assert_eq!(asked(&format!("{bar}|udp%3A%2F%2Ft.example%3A80%2Fannounce")), [bar, plain]);
+        // what is not known goes on as it was sent, and does not hide its neighbour
+        assert_eq!(asked("http://t.example/x?\u{2026}|http://none.example/"), ["http://t.example/x?\u{2026}", "http://none.example/"]);
+        assert_eq!(asked(&format!("{plain}|DHT")), [plain, "DHT"]);
+        assert!(asked("|").is_empty());
     }
 }

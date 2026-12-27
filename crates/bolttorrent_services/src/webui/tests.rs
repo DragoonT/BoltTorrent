@@ -1825,6 +1825,28 @@ async fn tracker_edits_use_full_urls_and_only_unambiguous_masks() {
     assert!(engine.trackers(&second).unwrap().is_empty());
 }
 
+/// Issue #142.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_tracker_with_a_bar_in_its_address_can_be_removed() {
+    let mut t = start(|_| {}).await;
+    t.login().await;
+    let bar = "http://tracker.invalid/a?b=c|d|e";
+    let (torrent, hash) = make_torrent("bar.bin", &[3; 20_000], bar);
+    assert_eq!(t.add_files(&[("a.torrent", torrent)], &[("stopped", "true")]).await.0, 200);
+    let engine = &t.state.engine;
+    let there = || engine.tracker_urls(&hash).unwrap().iter().any(|r| r.url == bar);
+    for sent in [bar, "http%3A%2F%2Ftracker.invalid%2Fa%3Fb%3Dc%7Cd%7Ce"] {
+        assert!(there());
+        let (status, body) = t.post("torrents/removeTrackers", &[("hash", &hash), ("urls", sent)]).await;
+        assert_eq!(status, 200, "{body}");
+        assert!(!there(), "{sent}");
+        engine.add_trackers(&hash, vec![bar.into()]).await.unwrap();
+    }
+    let wrong = [("hash", hash.as_str()), ("urls", "http://tracker.invalid/a?b=c")];
+    assert_eq!(t.post("torrents/removeTrackers", &wrong).await.0, 409);
+    assert!(there());
+}
+
 /// Issue #70: what the built-in page sends for trackers, on several torrents and for new downloads.
 #[tokio::test(flavor = "multi_thread")]
 async fn trackers_are_given_to_several_torrents_and_to_new_ones() {
