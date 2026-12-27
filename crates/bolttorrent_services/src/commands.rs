@@ -185,9 +185,14 @@ impl Services {
         Ok(batch)
     }
 
-    /// A notification in the window's own words (nothing in background checks).
-    pub fn tell(&self, title: &'static str, text: String) {
-        crate::notify::show(&self.state, title, text);
+    /// A notification in the window's own words (nothing in background checks). False: Settings
+    /// want none at all.
+    pub fn tell(&self, title: &'static str, text: String) -> bool {
+        let wanted = self.state.alerts.get().show;
+        if wanted {
+            crate::notify::show(&self.state, title, text);
+        }
+        wanted
     }
 
     pub async fn recheck_many(&self, hashes: Vec<String>) -> Result<Batch> {

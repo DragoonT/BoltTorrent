@@ -25,6 +25,7 @@ items into the signed update file. -->
   took them for one folder: it did not open, and what you opened it with went to the first.
 - BoltTorrent speaks French: the window, the notifications, the Web UI and the installer. If a phrase sounds wrong to you, tell us in an
   [issue](https://github.com/Piwqust/BoltTorrent/issues/new?template=translation.yml).
+- With **Show notifications** off, BoltTorrent is silent about links opened from outside and about a failed "Pause all" from the tray, too.
 
 ## 2.9.0 — 2026-12-26
 

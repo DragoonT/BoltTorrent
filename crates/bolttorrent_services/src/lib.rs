@@ -696,6 +696,12 @@ mod tests {
             ServiceEvent::OpenItems(opened) if opened == items
         ));
 
+        // "Show notifications" off silences what the window says in one, too.
+        assert!(services.tell("BoltTorrent", "Added".into()));
+        let silent = Alerts { show: false, ..services.alerts() };
+        services.set_alerts(silent, None).unwrap();
+        assert!(!services.tell("BoltTorrent", "Added".into()));
+
         let settings = services.app_settings();
         assert!(settings.keep_awake && settings.disk_guard);
         assert_eq!(settings.disk_guard_min_gb, 2);
