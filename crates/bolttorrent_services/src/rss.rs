@@ -40,7 +40,7 @@ pub use rules::*;
 use crate::{
     feed::{self, ParsedFeed, ParsedItem},
     files::{self, now_unix},
-    rss_match::{self, Expr, RuleNames, SmartFilter},
+    rss_match::{self, Expr, RuleNames, SmartFilter, Taken},
     search::Indexers,
     state::AppState,
 };
@@ -240,6 +240,18 @@ struct Data {
     /// Every folder, in the user's order (also the empty ones).
     folders: Vec<String>,
     options: RssOptions,
+    /// `SMART_SYNTAX` once the default expressions were brought up to date: what the user takes out
+    /// later stays out. Not in files of 2.9.1.
+    smart_syntax: u32,
+}
+
+/// The default expressions of the smart filter have been changed this often.
+const SMART_SYNTAX: u32 = 1;
+
+/// Brings the default expressions of an older list up to date, once.
+fn renew_filters(options: &mut RssOptions, syntax: &mut u32) -> bool {
+    let old = std::mem::replace(syntax, SMART_SYNTAX) < SMART_SYNTAX;
+    old && rss_match::add_new_defaults(&mut options.smart_filters)
 }
 
 #[derive(Serialize, Clone, Debug, PartialEq)]
@@ -324,7 +336,10 @@ impl Rss {
     pub fn load(data_dir: &Path) -> Self {
         let file = data_dir.join("rss.json");
         let mut data: Data = files::load(&file);
-        let mut migrated = false;
+        let mut migrated = {
+            let d = &mut data;
+            renew_filters(&mut d.options, &mut d.smart_syntax)
+        };
         for r in &mut data.rules {
             migrated |= migrate_rule(r);
         }

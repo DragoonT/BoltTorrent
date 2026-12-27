@@ -89,6 +89,9 @@ items into the signed update file. -->
   all went out at once, and a site with many feeds in your list refused some of them. If a site says that it is busy (429 or 503), BoltTorrent waits
   as long as the site asks and tries those feeds again. **Check all feeds now** can take a few minutes for a site with many feeds. The pause is
   `rss_fetch_delay` in the Web API, in seconds.
+- An RSS rule with **Each episode once** knows a day however it is written: `2026.12.11`, `2026-12-11`, `2026_12_11` and `2026 12 11` are one episode,
+  also when the rule took it in an earlier version. Until now each of them was downloaded. Expressions you wrote yourself for the
+  smart episode filter stay as they are.
 
 ## 2.9.1 — 2026-12-27
 

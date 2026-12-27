@@ -35,7 +35,8 @@ pub struct Rule {
     /// `1x2;8-15;5;30-;`: season 1, episodes 2, 5, 8 to 15 and from 30 on.
     pub episode_filter: String,
     pub smart_filter: bool,
-    /// Episodes the smart filter has taken ("1x2", "2026.12.11", "1x2-REPACK").
+    /// Episodes the smart filter has taken ("1x2", "2026.12.11", "1x2-REPACK"). A date may stand here
+    /// as 2.9.1 or qBittorrent wrote it ("2026-12-11"): `rss_match::Taken` reads every form.
     pub previously_matched: Vec<String>,
     /// "Ignore subsequent matches for N days" (0 = off).
     pub ignore_days: u32,
@@ -112,7 +113,7 @@ pub(super) struct Judge<'a> {
     pub(super) rule: &'a Rule,
     pub(super) m: Matcher,
     pub(super) last: Option<u64>,
-    prev: Vec<String>,
+    prev: Taken,
 }
 
 impl<'a> Judge<'a> {
@@ -121,7 +122,7 @@ impl<'a> Judge<'a> {
             rule,
             m: Matcher::new(rule, names)?,
             last: rule.last_match,
-            prev: rule.previously_matched.clone(),
+            prev: Taken::new(&rule.previously_matched),
         })
     }
 
@@ -146,7 +147,7 @@ impl<'a> Judge<'a> {
             Vec::new()
         };
         self.last = Some(when);
-        self.prev.extend(eps.iter().cloned());
+        self.prev.add(&eps);
         Some(eps)
     }
 }

@@ -10,7 +10,7 @@
 //! begins with, so it leaves "Wanted", "After Ted" and "Ted Lasso"; qBittorrent's wildcards cannot
 //! say that, and `rss_qb` writes it as a regular expression there.
 
-use std::sync::LazyLock;
+use std::{collections::HashSet, sync::LazyLock};
 
 use anyhow::{Context, bail};
 use parking_lot::Mutex;
@@ -18,14 +18,32 @@ use regex::{Regex, RegexBuilder};
 
 use crate::recent::Recent;
 
-/// qBittorrent's default expressions of the smart episode filter (s01e01, 01x01, 2017.01.01,
-/// 01.01.2017).
-pub const DEFAULT_SMART_FILTERS: [&str; 4] = [
+/// The default expressions of the smart episode filter: qBittorrent's (s01e01, 01x01, 2017.01.01,
+/// 01.01.2017), and behind each of a date the same with spaces or `_` in it, which 2.9.1 did not have
+/// (issue #135). Those keep to real months and days: numbers between spaces are more often something else.
+pub const DEFAULT_SMART_FILTERS: [&str; 6] = [
     r"s(\d+)e(\d+)",
     r"(\d+)x(\d+)",
     r"(\d{4}[.\-]\d{1,2}[.\-]\d{1,2})",
+    r"(?:_|\b)((?:19|20)\d\d[\x20_](?:0[1-9]|1[0-2])[\x20_](?:0[1-9]|[12]\d|3[01]))(?:_|\b)",
     r"(\d{1,2}[.\-]\d{1,2}[.\-]\d{4})",
+    r"(?:_|\b)((?:0[1-9]|[12]\d|3[01])[\x20_](?:0[1-9]|[12]\d|3[01])[\x20_](?:19|20)\d\d)(?:_|\b)",
 ];
+
+/// Puts the default expressions that 2.9.1 did not have behind those it had. The user's own stay as
+/// they are, and a list without our expressions of a date gets none. True when it changed the list.
+pub(crate) fn add_new_defaults(filters: &mut Vec<String>) -> bool {
+    let mut changed = false;
+    for pair in DEFAULT_SMART_FILTERS[2..].chunks(2) {
+        if let Some(at) = filters.iter().position(|f| f == pair[0])
+            && !filters.iter().any(|f| f == pair[1])
+        {
+            filters.insert(at + 1, pair[1].to_owned());
+            changed = true;
+        }
+    }
+    changed
+}
 
 pub fn default_smart_filters() -> Vec<String> {
     DEFAULT_SMART_FILTERS
@@ -471,6 +489,8 @@ impl SmartFilter {
         if parts.is_empty() {
             return Ok(Self(None));
         }
+        // The ends of a word hold only the first and the last of them, unlike in qBittorrent. It stays so: with
+        // them everywhere "S01E02v2" would be no episode, and what a rule has of such titles would come again.
         let pattern = format!(r"(?:_|\b)(?:{})(?:_|\b)", parts.join(")|(?:"));
         let re = RegexBuilder::new(&pattern)
             .case_insensitive(true)
@@ -481,31 +501,36 @@ impl SmartFilter {
         Ok(Self(Some(re)))
     }
 
-    /// The episode a title is about ("1x2" for S01E02, "2026.12.11" for a date), or None.
+    /// The episode a title is about ("1x2" for S01E02, "2026.12.11" for a date), or None. The first
+    /// that is found, but a date written with spaces gives way to any other: 2.9.1 did not see it, and
+    /// what it remembered of such a title has to be found again.
     pub fn episode(&self, title: &str) -> Option<String> {
         let re = self.0.as_ref()?;
-        let c = re.captures(title)?;
-        let parts: Vec<String> = c
-            .iter()
-            .skip(1)
-            .flatten()
-            .map(|m| m.as_str())
-            .filter(|s| !s.is_empty())
-            .map(|s| {
-                s.parse::<i32>()
-                    .map_or_else(|_| s.to_owned(), |n| n.to_string())
-            })
-            .collect();
-        (!parts.is_empty()).then(|| parts.join("x"))
+        let (mut at, mut spaced) = (0, None);
+        while let Some(c) = re.captures_at(title, at) {
+            let parts: Vec<&str> = c.iter().skip(1).flatten().map(|m| m.as_str()).filter(|s| !s.is_empty()).collect();
+            if parts.is_empty() {
+                break;
+            }
+            let key = parts.iter().map(|s| s.parse::<i32>().map_or_else(|_| one_form(s), |n| n.to_string()));
+            let key = key.collect::<Vec<_>>().join("x");
+            if !parts.iter().any(|s| s.contains([' ', '_']) && one_date(s).is_some()) {
+                return Some(key);
+            }
+            spaced.get_or_insert(key);
+            let from = c.get(0)?.start();
+            at = from + title[from..].chars().next().map_or(1, char::len_utf8);
+        }
+        spaced
     }
 
     /// qBittorrent's `matchesSmartEpisodeFilter`: None = refused (this episode was taken
     /// already); Some(episodes to remember when the article is taken).
-    pub fn check(&self, previous: &[String], title: &str, repacks: bool) -> Option<Vec<String>> {
+    pub fn check(&self, previous: &Taken, title: &str, repacks: bool) -> Option<Vec<String>> {
         let Some(ep) = self.episode(title) else {
             return Some(Vec::new());
         };
-        if !previous.contains(&ep) {
+        if !previous.has(&ep) {
             return Some(vec![ep]);
         }
         if !repacks {
@@ -521,7 +546,7 @@ impl SmartFilter {
             if repack { "-REPACK" } else { "" },
             if proper { "-PROPER" } else { "" }
         );
-        if previous.contains(&full) {
+        if previous.has(&full) {
             return None;
         }
         let mut out = vec![full];
@@ -530,6 +555,59 @@ impl SmartFilter {
             out.push(format!("{ep}-PROPER"));
         }
         Some(out)
+    }
+}
+
+/// A date in one form, "2026.12.01", whichever way it is written; None when it is none. Where the day
+/// comes first or the month does cannot be told from "11.12.2026", so such a date keeps its order: to
+/// take it for another day would cost an episode.
+fn one_date(s: &str) -> Option<String> {
+    let parts: Vec<&str> = s.split(['.', '-', '_', ' ']).collect();
+    let [a, b, c] = parts[..] else { return None };
+    if parts.iter().any(|p| p.is_empty() || p.len() > 4 || !p.bytes().all(|b| b.is_ascii_digit())) {
+        return None;
+    }
+    let real = |m: i64, d: i64| (1..=12).contains(&m) && (1..=31).contains(&d);
+    let day = |y: i64, m: i64, d: i64| Some(format!("{y:04}.{m:02}.{d:02}"));
+    let (x, y, z) = (int(a), int(b), int(c));
+    match (a.len(), b.len(), c.len()) {
+        (4, 1 | 2, 1 | 2) if real(y, z) => day(x, y, z),
+        (1 | 2, 1 | 2, 4) => match (real(y, x), real(x, y)) {
+            (true, true) if x != y => Some(format!("{x:02}.{y:02}.{z:04}")),
+            (true, _) => day(z, y, x),
+            (_, true) => day(z, x, y),
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
+/// What a rule remembers of an episode, with its dates in one form: 2.9.1 and qBittorrent keep them as
+/// the title had them ("2026-12-11-REPACK").
+fn one_form(key: &str) -> String {
+    let end = ["-REPACK", "-PROPER"].iter().filter_map(|m| key.find(m)).min().unwrap_or(key.len());
+    let (episode, mark) = key.split_at(end);
+    let parts: Vec<String> = episode.split('x').map(|p| one_date(p).unwrap_or_else(|| p.to_owned())).collect();
+    parts.join("x") + mark
+}
+
+/// The episodes a rule has taken, as the filter asks for them.
+#[derive(Default)]
+pub struct Taken(HashSet<String>);
+
+impl Taken {
+    pub fn new(remembered: &[String]) -> Self {
+        let mut out = Self::default();
+        out.add(remembered);
+        out
+    }
+
+    pub fn add(&mut self, keys: &[String]) {
+        self.0.extend(keys.iter().map(|k| one_form(k)));
+    }
+
+    fn has(&self, key: &str) -> bool {
+        self.0.contains(key)
     }
 }
 
@@ -677,19 +755,19 @@ mod tests {
             s.episode("News 2026.12.11 720p").as_deref(),
             Some("2026.12.11")
         );
-        assert_eq!(s.episode("News 11-12-2026").as_deref(), Some("11-12-2026"));
+        assert_eq!(s.episode("News 11-12-2026").as_deref(), Some("11.12.2026"));
         assert_eq!(s.episode("A film (2026)"), None);
 
         // the second copy of an episode is refused, a REPACK of it is not, once
-        let prev = vec!["1x2".to_owned()];
+        let prev = Taken::new(&["1x2".to_owned()]);
         assert_eq!(
-            s.check(&[], "Show.S01E02.720p", true),
+            s.check(&Taken::default(), "Show.S01E02.720p", true),
             Some(vec!["1x2".into()])
         );
         assert_eq!(s.check(&prev, "Show.S01E02.1080p", true), None);
         let rp = s.check(&prev, "Show.S01E02.REPACK.720p", true).unwrap();
         assert_eq!(rp, ["1x2-REPACK"]);
-        let prev2 = vec!["1x2".to_owned(), "1x2-REPACK".to_owned()];
+        let prev2 = Taken::new(&["1x2".to_owned(), "1x2-REPACK".to_owned()]);
         assert_eq!(s.check(&prev2, "Show.S01E02.REPACK.1080p", true), None);
         assert_eq!(s.check(&prev, "Show.S01E02.REPACK", false), None);
         let both = s.check(&prev, "Show.S01E02.PROPER.REPACK", true).unwrap();
@@ -701,6 +779,68 @@ mod tests {
         assert!(validate_smart_filters(&["(".to_owned()]).is_err());
         let none = SmartFilter::new(&[]).unwrap();
         assert_eq!(none.episode("Show S01E02"), None);
+    }
+
+    /// Issue #135: a day is one episode however it is written.
+    #[test]
+    fn a_date_is_one_episode_however_it_is_written() {
+        let s = SmartFilter::new(&default_smart_filters()).unwrap();
+        let of = |t: &str| s.episode(t);
+        for t in ["Show 2026.12.01 720p", "Show 2026-12-01", "Show 2026 12 01 1080p", "Show_2026_12_01_x264", "Show.2026.12.1", "Show 2026-12.01"] {
+            assert_eq!(of(t).as_deref(), Some("2026.12.01"), "{t}");
+        }
+        // The day first, or the month: told where only one of them can be it.
+        for t in ["Show 13.12.2026", "Show 12-13-2026", "Show 13 12 2026", "Show_12_13_2026"] {
+            assert_eq!(of(t).as_deref(), Some("2026.12.13"), "{t}");
+        }
+        for t in ["Show 11.12.2026", "Show 11-12-2026", "Show 11 12 2026"] {
+            assert_eq!(of(t).as_deref(), Some("11.12.2026"), "{t}");
+        }
+        // Where a date or numbers like one are not the episode.
+        for (t, ep) in [
+            ("Show 2026 S01E02", Some("1x2")),
+            ("Show 2026 12 11 S01E02", Some("1x2")),
+            ("Show S01E02 2026 12 11", Some("1x2")),
+            ("Show 10 12 2026.12.11", Some("2026.12.11")),
+            ("Show.2026.12.11.S01E02", Some("2026.12.11")),
+            ("Show 2026 10 1080p", None),
+            ("Show 2026 5.1 AAC", None),
+            ("Show 2026 13 40", None),
+            ("Show 1080 12 11", None),
+            ("A film (2026)", None),
+        ] {
+            assert_eq!(of(t).as_deref(), ep, "{t}");
+        }
+
+        // What is remembered in any form refuses the others; a REPACK of it comes once.
+        for had in ["2026.12.11", "2026-12-11", "2026.12-11"] {
+            let prev = Taken::new(&[had.to_owned()]);
+            for t in ["Show 2026.12.11", "Show 2026-12-11", "Show 2026 12 11"] {
+                assert_eq!(s.check(&prev, t, true), None, "{had}: {t}");
+            }
+            assert_eq!(s.check(&prev, "Show 2026 12 12", true), Some(vec!["2026.12.12".into()]));
+            assert_eq!(s.check(&prev, "Show 2026 12 11 REPACK", true), Some(vec!["2026.12.11-REPACK".into()]));
+            let prev = Taken::new(&[had.to_owned(), format!("{had}-REPACK")]);
+            assert_eq!(s.check(&prev, "Show 2026.12.11 REPACK", true), None);
+        }
+        assert_eq!(one_form("13-12-2026-REPACK-PROPER"), "2026.12.13-REPACK-PROPER");
+        for own in ["1x2", "2x1-PROPER", "foxtrot", "2026-50-99", "1-2-3", "x", "", "11.12.13"] {
+            assert_eq!(one_form(own), own);
+        }
+    }
+
+    #[test]
+    fn a_list_of_2_9_1_gets_the_new_expressions() {
+        let old: Vec<String> = [0, 1, 2, 4].map(|n| DEFAULT_SMART_FILTERS[n].to_owned()).into();
+        let mut list = old.clone();
+        assert!(add_new_defaults(&mut list) && !add_new_defaults(&mut list));
+        assert_eq!(list, default_smart_filters());
+        // The user's own stay, in their places.
+        let mut list = vec!["ep(\\d+)".to_owned(), old[2].clone(), "last".into()];
+        assert!(add_new_defaults(&mut list));
+        assert_eq!(list, ["ep(\\d+)", &old[2], DEFAULT_SMART_FILTERS[3], "last"]);
+        let mut list = vec!["ep(\\d+)".to_owned()];
+        assert!(!add_new_defaults(&mut list) && list.len() == 1);
     }
 
     #[test]

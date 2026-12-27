@@ -617,6 +617,66 @@ async fn a_feed_waits_as_long_as_its_server_says() {
     }
 }
 
+/// A list as 2.9.1 wrote it: nothing the rule had is taken again after the update, in no other way to write
+/// its day, and the new expressions come in once.
+#[test]
+fn a_rule_of_2_9_1_takes_nothing_again() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("rss.json");
+    let old_filters = [0, 1, 2, 4].map(|n| rss_match::DEFAULT_SMART_FILTERS[n]);
+    let had = ["2026.12.11", "2026-12-12", "2026-12-12-REPACK", "13.12.2026", "1x2"];
+    std::fs::write(
+        &file,
+        serde_json::json!({
+            "feeds": [{"id": "f", "url": "https://example.org/rss", "enabled": true, "last_unix": 1000, "error": null, "fails": 0}],
+            "items": [
+                {"id": "a", "feed_id": "f", "title": "Show 2026 12 14", "link": "magnet:?xt=urn:btih:0a", "seen_unix": 900},
+                {"id": "b", "feed_id": "f", "title": "Show 2026.12.11", "link": "magnet:?xt=urn:btih:0b", "seen_unix": 900},
+            ],
+            "rules": [{"id": "r", "name": "Show", "enabled": true, "feeds": [], "must_contain": "Show",
+                "smart_filter": true, "previously_matched": had, "syntax": 1}],
+            "downloaded": ["a", "b"],
+            "taken": [],
+            "options": {"fetching": true, "max_articles": 300, "auto_download": true, "smart_filters": old_filters,
+                "download_repacks": true},
+        })
+        .to_string(),
+    )
+    .unwrap();
+    let rss = Rss::load(dir.path());
+    assert_eq!(rss.options(), RssOptions::default(), "the new expressions are in");
+    assert!(rss.plan(2000).is_empty());
+
+    let titles = [
+        "Show 2026-12-11", "Show 2026 12 11", "Show_2026_12_11", "Show 2026.12.12", "Show 2026 12 12 REPACK",
+        "Show 2026.12.13", "Show 13-12-2026", "Show.S01E02.720p", "Show 2026 12 11 S01E02", "Show 2026 S01E02",
+    ];
+    let items = |titles: &[&str], from: usize| ParsedFeed {
+        title: None,
+        items: titles.iter().enumerate().map(|(n, t)| item(t, &format!("magnet:?xt=urn:btih:{:040x}", from + n), &format!("g{}", from + n), None)).collect(),
+    };
+    rss.merge("f", items(&titles, 100), 2000);
+    assert_eq!(rss.plan(3000), [], "each of them it had");
+    // A new day comes once, whichever way it is written.
+    rss.merge("f", items(&["Show 2026 12 15", "Show 2026.12.15", "Show 2026-12-15"], 200), 2000);
+    let planned = rss.plan(3000);
+    assert_eq!(planned.len(), 1);
+    rss.mark_downloaded(&planned[0].item_id, None);
+    rss.accept("r", planned[0].when, &planned[0].episodes);
+    assert_eq!(rss.rules()[0].previously_matched.last().unwrap(), "2026.12.15");
+    assert!(Rss::load(dir.path()).plan(3000).is_empty());
+
+    // Who takes the new expressions out again is not given them at the next start.
+    let own = RssOptions { smart_filters: old_filters.map(str::to_owned).into(), ..rss.options() };
+    rss.set_options(own.clone()).unwrap();
+    let rss = Rss::load(dir.path());
+    assert_eq!(rss.options(), own);
+    // A copy of the settings from 2.9.1 brings its own list up to date as well.
+    let copy = RssCarry { options: own, ..Default::default() };
+    rss.carry_in(copy).unwrap();
+    assert_eq!(rss.options(), RssOptions::default());
+}
+
 /// Which failures may pass by themselves, told by a real server.
 #[tokio::test]
 async fn failures_that_pass_are_told_from_those_that_stay() {

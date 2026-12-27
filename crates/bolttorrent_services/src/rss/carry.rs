@@ -7,7 +7,7 @@ use std::collections::{HashMap, HashSet};
 use serde::{Deserialize, Serialize};
 
 use super::{
-    FOLDER_SEP, Feed, Matcher, NO_FEEDS, Rss, RssOptions, Rule, clean_folder, feed_address,
+    FOLDER_SEP, Feed, Matcher, NO_FEEDS, Rss, RssOptions, Rule, clean_folder, feed_address, renew_filters,
     trim_memory,
 };
 use crate::{
@@ -36,6 +36,15 @@ pub struct RssCarry {
     pub options: RssOptions,
     /// The torrents the rules took (`Data::taken`).
     pub taken: Vec<String>,
+    /// As `Data::smart_syntax`. Not in copies of 2.9.1.
+    pub smart_syntax: u32,
+}
+
+impl RssCarry {
+    /// A copy that an older version wrote, as this one would write it.
+    pub fn renew(&mut self) {
+        renew_filters(&mut self.options, &mut self.smart_syntax);
+    }
 }
 
 /// What bringing a copy's RSS in does or did.
@@ -113,6 +122,7 @@ impl Rss {
             rules: d.rules.clone(),
             options: d.options.clone(),
             taken: d.taken.clone(),
+            smart_syntax: d.smart_syntax,
         }
     }
 
@@ -146,7 +156,8 @@ impl Rss {
     /// Adds the copy's feeds that are not here (by their address) with its folders, puts its
     /// rules in place of the same ones here and adds the others, takes its options and what
     /// its rules took. Nothing here is removed.
-    pub fn carry_in(&self, c: RssCarry) -> anyhow::Result<RssCarried> {
+    pub fn carry_in(&self, mut c: RssCarry) -> anyhow::Result<RssCarried> {
+        c.renew();
         let mut out = RssCarried::default();
         let mut options = c.options;
         options.smart_filters = options

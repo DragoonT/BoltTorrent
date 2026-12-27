@@ -632,6 +632,7 @@ impl Planner<'_, '_> {
         // The category of a rule by the name it has here: "films" of the copy is "Films" then.
         let here = self.state.engine.snapshot().settings.categories.clone();
         let categories = self.p.categories.as_ref().unwrap_or(&here).clone();
+        rss.renew();
         for rule in &mut rss.rules {
             if let Some(name) = &mut rule.category
                 && let Some(known) = categories.iter().find(|c| c.name.eq_ignore_ascii_case(name))
