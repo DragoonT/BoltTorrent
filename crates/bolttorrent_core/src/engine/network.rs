@@ -161,7 +161,6 @@ impl Shared {
             .and_then(|b| b.adapter.ipv4);
         let pick = |ip, exclude: [Option<u16>; 2]| {
             port_free_for_tcp_and_udp(ip, &exclude)
-                .context("Could not find a free TCP and UDP port")
         };
         let air = match air {
             Some(port) => port,

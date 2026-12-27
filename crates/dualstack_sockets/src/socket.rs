@@ -76,6 +76,19 @@ pub fn probe_listen_port(addr: SocketAddr, udp: bool) -> io::Result<()> {
     Ok(())
 }
 
+/// BoltTorrent: whether the system makes IPv6 sockets at all. A kernel started with `ipv6.disable=1`
+/// and some containers make none, and `[::]`, which is for IPv4 as well, cannot be opened there.
+pub fn ipv6_is_there() -> bool {
+    #[cfg(windows)]
+    const NO_SUCH_FAMILY: i32 = windows_sys::Win32::Networking::WinSock::WSAEAFNOSUPPORT;
+    #[cfg(unix)]
+    const NO_SUCH_FAMILY: i32 = libc::EAFNOSUPPORT;
+    match Socket::new(Domain::IPV6, socket2::Type::DGRAM, Some(socket2::Protocol::UDP)) {
+        Ok(_) => true,
+        Err(e) => e.raw_os_error() != Some(NO_SUCH_FAMILY),
+    }
+}
+
 /// Where a listener would take connections from one at `ip`: everywhere at once and, when `ip`
 /// is that itself, at any address of this computer.
 #[cfg(target_os = "macos")]

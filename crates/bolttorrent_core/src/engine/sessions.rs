@@ -7,7 +7,7 @@ use std::net::Ipv6Addr;
 use librqbit::{
     ConnectionOptions, ListenerMode, ListenerOptions, PeerConnectionOptions,
     dht::DhtPersistenceConfig,
-    dualstack::socket::probe_listen_port,
+    dualstack::socket::{ipv6_is_there, probe_listen_port},
     storage::readonly::ReadOnlyStorageFactory,
 };
 
@@ -275,8 +275,7 @@ impl Shared {
         }
 
         for _ in 0..20 {
-            let port = port_free_for_tcp_and_udp(ip, &[wanted])
-                .context("Could not find a free TCP and UDP port")?;
+            let port = port_free_for_tcp_and_udp(ip, &[wanted])?;
             match self.open_session(options(port)).await {
                 Ok(session) => {
                     if fixed == 0 {
@@ -373,7 +372,10 @@ impl Shared {
         if binding.is_some_and(|b| b.adapter.of_ours().is_some()) {
             (net.lsd, net.upnp) = (false, false);
         }
-        let mut listen = ListenerOptions::default();
+        // An adapter without IPv6 (most Wi-Fi at home) can't take the dual-stack [::] sockets, and a
+        // system without it makes none (issue #117).
+        let ipv4_only = binding.map_or_else(|| !ipv6_is_there(), |b| b.adapter.ipv6.is_none());
+        let mut listen = ListenerOptions { ipv4_only, ..Default::default() };
         listen.listen_addr.set_port(listen_port);
         if binding.is_some() {
             listen.listen_addr = (Ipv4Addr::UNSPECIFIED, listen_port).into();
@@ -396,8 +398,7 @@ impl Shared {
             hold_quiet_reads: true,
             dns_servers: binding.map_or_else(Vec::new, IntakeBinding::dns_servers),
             system_dns: binding.is_some_and(|b| b.asks_system(settings.net.system_dns)),
-            // an adapter without IPv6 (most Wi-Fi at home) can't take the dual-stack [::] sockets
-            ipv4_only: binding.is_some_and(|b| b.adapter.ipv6.is_none()),
+            ipv4_only,
             fastresume: true,
             disable_persistence_restore: true,
             persistence: Some(SessionPersistenceConfig::Json {
@@ -585,12 +586,16 @@ fn why_not_started(e: &anyhow::Error) -> String {
 pub(super) fn port_probe_ip(kind: Kind, ipv4: Option<Ipv4Addr>) -> IpAddr {
     ipv4.map(IpAddr::V4).unwrap_or(match kind {
         Kind::Air => Ipv4Addr::UNSPECIFIED.into(),
-        Kind::Intake => Ipv6Addr::UNSPECIFIED.into(),
+        Kind::Intake if ipv6_is_there() => Ipv6Addr::UNSPECIFIED.into(),
+        Kind::Intake => Ipv4Addr::UNSPECIFIED.into(),
     })
 }
 
-/// A port on `ip` that both a TCP listener and a UDP socket can take right now.
-pub(super) fn port_free_for_tcp_and_udp(ip: IpAddr, exclude: &[Option<u16>]) -> Option<u16> {
+/// A port on `ip` that both a TCP listener and a UDP socket can take right now. When there is none for
+/// one and the same reason, and it is not that they are busy, the error tells it.
+pub(super) fn port_free_for_tcp_and_udp(ip: IpAddr, exclude: &[Option<u16>]) -> anyhow::Result<u16> {
+    let mut why: Option<std::io::Error> = None;
+    let mut is_one_reason = true;
     for _ in 0..64 {
         // Windows hands out blocks of ephemeral ports that can include excluded ranges.
         // Try explicit, independently chosen ports so one reserved block cannot stall startup.
@@ -598,11 +603,20 @@ pub(super) fn port_free_for_tcp_and_udp(ip: IpAddr, exclude: &[Option<u16>]) -> 
         if exclude.contains(&Some(port)) {
             continue;
         }
-        if probe_listen_port(SocketAddr::new(ip, port), true).is_ok() {
-            return Some(port);
+        match probe_listen_port(SocketAddr::new(ip, port), true) {
+            Ok(()) => return Ok(port),
+            Err(e) => {
+                is_one_reason &= why.as_ref().is_none_or(|was| was.raw_os_error() == e.raw_os_error());
+                why = Some(e);
+            }
         }
     }
-    None
+    match why {
+        Some(e) if is_one_reason && e.kind() != std::io::ErrorKind::AddrInUse => {
+            Err(e).context("The system does not let BoltTorrent listen on any port")
+        }
+        _ => bail!("Could not find a free TCP and UDP port"),
+    }
 }
 
 /// WSAEACCES (10013, reserved port range) or WSAEADDRINUSE (10048) while binding the listener. On

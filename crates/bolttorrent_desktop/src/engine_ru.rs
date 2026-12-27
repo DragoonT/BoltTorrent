@@ -1138,6 +1138,10 @@ const SAYS: &[(&str, &str)] = &[
     ("Adapter \"{}\" has no IPv4 address", "У адаптера {} нет IP-адреса"),
     ("Adapter \"{}\"", "Адаптер {}"),
     (
+        "The system does not let BoltTorrent listen on any port",
+        "Система не даёт BoltTorrent принимать соединения ни на одном порту",
+    ),
+    (
         "The system does not let BoltTorrent keep its connections to one adapter, so it opens none. Linux 5.7 or newer lets it; a container needs the right NET_RAW",
         "Система не даёт BoltTorrent держать соединения в\u{a0}одном адаптере, поэтому он не открывает ни одного. Это умеет Linux 5.7 и новее, а контейнеру нужно право NET_RAW",
     ),

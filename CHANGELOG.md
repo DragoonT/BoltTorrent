@@ -116,6 +116,9 @@ items into the signed update file. -->
 - On Windows, a file that BoltTorrent moves to another folder on the same drive gets the rights of the new folder, as a copied file would: from a private folder for
   unfinished downloads into a shared one everybody there may read it, and the other way round no longer. Until now it kept those of the old folder. A
   file with rights of its own, or with a second name (a hard link), stays as it is, and so do files on a network share.
+- Downloads start on a Linux system where IPv6 is switched off in the kernel, as on some NAS boxes and in some containers. Until now
+  BoltTorrent said "Could not find a free TCP and UDP port" again and again, and nothing was downloaded or seeded. When the system does
+  not let it listen on any port for another reason, the message tells that reason.
 
 ## 2.9.1 — 2026-12-27
 

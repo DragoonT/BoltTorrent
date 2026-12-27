@@ -1,6 +1,6 @@
 use std::{
     collections::HashMap,
-    net::{Ipv4Addr, Ipv6Addr, SocketAddr, SocketAddrV4, SocketAddrV6},
+    net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, SocketAddrV4, SocketAddrV6},
     str::{FromStr, from_utf8},
     sync::{
         Arc,
@@ -96,8 +96,13 @@ pub struct LocalServiceDiscoveryOptions<'a> {
 
 impl LocalServiceDiscovery {
     pub async fn new(opts: LocalServiceDiscoveryOptions<'_>) -> anyhow::Result<Self> {
+        // BoltTorrent: where there is no IPv6, neighbours are still found over IPv4.
+        let everywhere: IpAddr = match librqbit_dualstack_sockets::socket::ipv6_is_there() {
+            true => Ipv6Addr::UNSPECIFIED.into(),
+            false => Ipv4Addr::UNSPECIFIED.into(),
+        };
         let socket = MulticastUdpSocket::new(
-            (Ipv6Addr::UNSPECIFIED, LSD_PORT).into(),
+            (everywhere, LSD_PORT).into(),
             LSD_IPV4,
             LSD_IPV6,
             None,
