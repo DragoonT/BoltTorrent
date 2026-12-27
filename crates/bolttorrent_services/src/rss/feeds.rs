@@ -630,8 +630,8 @@ pub(super) fn refresh_all(
     let state = state.clone();
     let end = tokio::time::Instant::now() + pace::ROUND_WAIT;
     let pause = Duration::from_secs(state.rss.options().fetch_delay.into());
-    let hosts: HashMap<String, String> =
-        state.rss.feed_urls().into_iter().map(|(id, url)| (id, host(&url).to_lowercase())).collect();
+    let hosts: HashMap<String, pace::Host> =
+        state.rss.feed_urls().into_iter().map(|(id, url)| (id, pace::Host::of(&url))).collect();
     state.rss.under_way.lock().extend(ids.iter().cloned());
     let marks: HashMap<String, UnderWay> = ids.iter().map(|id| (id.clone(), UnderWay(state.clone(), id.clone()))).collect();
     async move {

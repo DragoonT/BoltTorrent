@@ -36,6 +36,33 @@ struct Site {
     by_hand: usize,
 }
 
+/// Whom a feed is asked of.
+#[derive(Clone, Default)]
+pub(super) struct Host {
+    name: String,
+    /// It hands on what others say, as Jackett and Prowlarr do: each feed of it is another site, and one that has had
+    /// enough says nothing of the rest.
+    of_many: bool,
+}
+
+impl Host {
+    pub fn of(address: &str) -> Self {
+        let name = host(address).to_lowercase();
+        let Ok(url) = url::Url::parse(address) else { return Self { name, of_many: false } };
+        let at_home = match url.host() {
+            Some(url::Host::Ipv4(ip)) => ip.is_loopback() || ip.is_private() || ip.is_link_local(),
+            Some(url::Host::Ipv6(ip)) => ip.is_loopback() || ip.is_unique_local() || ip.is_unicast_link_local(),
+            // "localhost", or the name of a container.
+            Some(url::Host::Domain(name)) => !name.contains('.'),
+            None => false,
+        };
+        // Behind a name of their own they are told by the way they are asked (Torznab).
+        let path = url.path().to_lowercase();
+        let torznab = path.contains("/torznab") || path.ends_with("/api") && url.query_pairs().any(|(k, _)| k == "t");
+        Self { name, of_many: at_home || torznab }
+    }
+}
+
 /// The sites being asked, by host.
 #[derive(Default)]
 pub(super) struct Sites {
@@ -127,12 +154,13 @@ impl Sites {
     /// names, in the same round, if that is before `end`.
     pub(super) async fn read<T, Fut: Future<Output = anyhow::Result<T>>>(
         &self,
-        host: &str,
+        host: &Host,
         asked: Asked,
         pause: Duration,
         end: Instant,
         read: impl Fn() -> Fut,
     ) -> anyhow::Result<T> {
+        let Host { name: host, of_many } = host;
         let mut tries = 0;
         loop {
             let turn = self.turn(host, asked, pause, end).await?;
@@ -141,8 +169,8 @@ impl Sites {
             let Err(e) = result else { return result };
             let Some(said) = Failure::of(&e).filter(|f| f.busy) else { return Err(e) };
             let until = Instant::now() + said.wait.unwrap_or(BUSY_WAIT);
-            // One feed in trouble (a 503 of one indexer of Jackett) is not the whole site.
-            if said.all || said.wait.is_some() {
+            // One feed in trouble (a 503 for one page) is not the whole site.
+            if !of_many && (said.all || said.wait.is_some()) {
                 self.close(host, until, said);
             }
             drop(turn);
@@ -165,6 +193,44 @@ mod tests {
         Failure::busy_for_tests(wait).into()
     }
 
+    fn site(name: &str) -> Host {
+        Host { name: name.to_owned(), of_many: false }
+    }
+
+    #[test]
+    fn who_hands_on_what_others_say() {
+        for (address, of_many) in [
+            ("http://127.0.0.1:9117/api/v2.0/indexers/one/results/torznab/?apikey=x&t=search", true),
+            ("http://192.168.1.5:9696/3/api?apikey=x&t=search&q=", true),
+            ("http://[::1]:9117/feed", true),
+            ("http://prowlarr:9696/3/api?t=search", true),
+            ("https://jackett.example.org/api/v2.0/indexers/one/results/torznab/api?t=search", true),
+            ("https://home.example.org/prowlarr/3/api?apikey=x&t=search", true),
+            ("https://tracker.example.org/rss.php?t=movies", false),
+            ("https://example.org/api?q=1", false),
+            ("https://8.8.8.8/feed", false),
+            ("not an address", false),
+        ] {
+            assert_eq!(Host::of(address).of_many, of_many, "{address}");
+        }
+        assert_eq!(Host::of("https://User@Example.org:81/x").name, "example.org:81");
+    }
+
+    /// One indexer over its limit for an hour, and nine others of the same Jackett.
+    #[tokio::test]
+    async fn one_of_many_that_is_busy_holds_up_nobody_else() {
+        let (sites, end) = (Sites::default(), Instant::now() + ROUND_WAIT);
+        let jackett = Host::of("http://127.0.0.1:9117/torznab");
+        let (sites, jackett) = (&sites, &jackett);
+        let all = futures::future::join_all((0..10).map(|n| {
+            let ask = move || async move { if n == 0 { Err(busy(Some(Duration::from_secs(3600)))) } else { Ok(n) } };
+            sites.read(jackett, Asked::Round, PAUSE, end, ask)
+        }))
+        .await;
+        assert_eq!(all.iter().filter(|r| r.is_ok()).count(), 9);
+        assert!(Failure::of(all[0].as_ref().unwrap_err()).unwrap().wait.is_some(), "it waits by itself");
+    }
+
     #[tokio::test]
     async fn two_of_a_site_at_a_time_and_other_sites_beside_it() {
         let sites = Sites::default();
@@ -179,10 +245,10 @@ mod tests {
             open.fetch_sub(1, SeqCst);
             Ok(())
         };
-        let many = futures::future::join_all((0..12).map(|_| sites.read("a", Asked::Round, PAUSE, end, slow)));
+        let many = futures::future::join_all((0..12).map(|_| sites.read(&site("a"), Asked::Round, PAUSE, end, slow)));
         let other = async {
             tokio::time::sleep(PAUSE).await;
-            sites.read("b", Asked::Round, PAUSE, end, || async { Ok(open.load(SeqCst)) }).await.unwrap()
+            sites.read(&site("b"), Asked::Round, PAUSE, end, || async { Ok(open.load(SeqCst)) }).await.unwrap()
         };
         let (all, beside) = tokio::join!(many, other);
         assert!(all.iter().all(Result::is_ok) && beside > 0);
@@ -199,7 +265,7 @@ mod tests {
         let order = Mutex::new(Vec::new());
         let (sites, order) = (&sites, &order);
         let ask = |n: usize, asked| {
-            sites.read("a", asked, PAUSE, end, move || async move {
+            sites.read(&site("a"), asked, PAUSE, end, move || async move {
                 order.lock().push(n);
                 tokio::time::sleep(PAUSE * 4).await;
                 Ok(())
@@ -218,7 +284,7 @@ mod tests {
             asked.fetch_add(1, SeqCst);
             Err::<(), _>(busy(None))
         };
-        assert!(sites.read("a", Asked::Alone, PAUSE, end, refuse).await.is_err());
+        assert!(sites.read(&site("a"), Asked::Alone, PAUSE, end, refuse).await.is_err());
         assert_eq!(asked.load(SeqCst), 1);
     }
 
@@ -233,7 +299,7 @@ mod tests {
             a.push(Instant::now());
             if a.len() == 1 { Err(busy(Some(wait))) } else { Ok(()) }
         };
-        let all = futures::future::join_all((0..4).map(|_| sites.read("a", Asked::Round, PAUSE * 4, end, once))).await;
+        let all = futures::future::join_all((0..4).map(|_| sites.read(&site("a"), Asked::Round, PAUSE * 4, end, once))).await;
         assert!(all.iter().all(Result::is_ok), "the refused one was asked again in the same round");
         let asked = std::mem::take(&mut *asked.lock());
         assert_eq!(asked.len(), 5);
@@ -246,7 +312,7 @@ mod tests {
             n.fetch_add(1, SeqCst);
             Err::<(), _>(busy(Some(long)))
         };
-        let all = futures::future::join_all((0..4).map(|_| sites.read("b", Asked::Round, PAUSE, end, refuse))).await;
+        let all = futures::future::join_all((0..4).map(|_| sites.read(&site("b"), Asked::Round, PAUSE, end, refuse))).await;
         assert_eq!(n.load(SeqCst), 1);
         for e in all.into_iter().map(Result::unwrap_err) {
             assert!(Failure::of(&e).unwrap().wait.unwrap() > long / 2, "{e:#}");
@@ -261,10 +327,10 @@ mod tests {
             n.fetch_add(1, SeqCst);
             Err::<(), _>(busy(Some(PAUSE)))
         };
-        assert!(sites.read("a", Asked::Round, PAUSE, Instant::now() + ROUND_WAIT, refuse).await.is_err());
+        assert!(sites.read(&site("a"), Asked::Round, PAUSE, Instant::now() + ROUND_WAIT, refuse).await.is_err());
         assert_eq!(n.load(SeqCst), TRIES as usize);
         // The round's time is over: once, and no waiting.
-        assert!(sites.read("b", Asked::Round, PAUSE, Instant::now(), refuse).await.is_err());
+        assert!(sites.read(&site("b"), Asked::Round, PAUSE, Instant::now(), refuse).await.is_err());
         assert_eq!(n.load(SeqCst), TRIES as usize + 1);
     }
 }

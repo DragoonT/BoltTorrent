@@ -87,7 +87,7 @@ items into the signed update file. -->
   are checked at once. A feed whose address is wrong still waits its interval.
 - RSS feeds of one site are checked two at a time, with a pause of two seconds between them; those of other sites go on beside them. Until now
   all went out at once, and a site with many feeds in your list refused some of them. If a site says that it is busy (429 or 503), BoltTorrent waits
-  as long as the site asks and tries those feeds again. **Check all feeds now** can take a few minutes for a site with many feeds. The pause is
+  as long as the site asks and tries those feeds again; an indexer of Jackett or Prowlarr that is busy holds up no other. **Check all feeds now** can take a few minutes for a site with many feeds. The pause is
   `rss_fetch_delay` in the Web API, in seconds.
 - An RSS rule with **Each episode once** knows a day however it is written: `2026.12.11`, `2026-12-11`, `2026_12_11` and `2026 12 11` are one episode,
   also when the rule took it in an earlier version. Until now each of them was downloaded. Expressions you wrote yourself for the
