@@ -173,7 +173,7 @@ fn way_back(before: Seed, now: &Seed) -> Vec<Back> {
         display_name category tags super_seeding web_seeds http_seeds sequential first_last_pieces renames
         deleted_files final_folder move_due done_due layout auto_tmm stop_when_checked session_paused paused_with_all
         stalled_secs split names root folder_by_hand found_part marked_complete incomplete_suffix suffixes_before
-        fetch_again looked_aside parts only_ours drive came_since_check check_due
+        fetch_again looked_aside parts only_ours drive came_since_check check_due follow_due
     }
     // A counter among the limits.
     let SeedShare {

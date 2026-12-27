@@ -758,6 +758,10 @@ pub struct Seed {
     /// `came_since_check`, under way after that. "Download complete" waits for its end (`done_due`).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub check_due: bool,
+    /// Intake, in automatic mode (issue #119): its category or that one's folder changed while its files
+    /// were being moved. Once that is over they go on to the folder of the category it has then.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub follow_due: bool,
 }
 
 /// Where parts of files left out are kept (`EngineSettings::parts_folder` as it was when they were

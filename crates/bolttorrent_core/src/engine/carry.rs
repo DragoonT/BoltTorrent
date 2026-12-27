@@ -330,7 +330,7 @@ impl Returning {
         // No bitfield comes with it: a full check reads its pieces.
         seed.marked_complete = false;
         // No file moves because of a copy.
-        (seed.move_due, seed.done_due, seed.check_due) = (false, false, false);
+        (seed.move_due, seed.done_due, seed.check_due, seed.follow_due) = (false, false, false, false);
         Ok(Self { seed, meta: Arc::new(meta), torrent })
     }
 

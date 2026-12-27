@@ -416,6 +416,8 @@ struct Shared {
     /// moves them one after another.
     pending_moves: Mutex<VecDeque<PendingMove>>,
     move_worker: AtomicBool,
+    /// Whether a worker takes downloads to the folder of their new category (`start_follows`).
+    follow_worker: AtomicBool,
     /// `Engine::hold_new_moves`.
     moves_held: AtomicBool,
     /// The downloads the worker took from `pending_moves` and has not finished with.
@@ -627,6 +629,7 @@ impl Engine {
             moves_in_flight: tokio::sync::RwLock::new(()),
             pending_moves: Mutex::new(VecDeque::new()),
             move_worker: AtomicBool::new(false),
+            follow_worker: AtomicBool::new(false),
             moves_held: AtomicBool::new(false),
             moving_soon: Mutex::new(HashSet::new()),
             blocklist: Mutex::new(None),

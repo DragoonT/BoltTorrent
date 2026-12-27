@@ -15,7 +15,7 @@ pub(in crate::engine) struct PendingMove {
 }
 
 /// Lowers the "a worker runs the pending moves" flag when the worker ends, however it ends.
-pub(super) struct WorkerFlag<'a>(pub(super) &'a AtomicBool);
+pub(in crate::engine) struct WorkerFlag<'a>(pub(in crate::engine) &'a AtomicBool);
 
 impl Drop for WorkerFlag<'_> {
     fn drop(&mut self) {
@@ -101,7 +101,7 @@ impl Shared {
             // Without a folder to go to, the files kept apart come into its own.
             let folder = target.clone().unwrap_or_else(|| seed.folder.clone());
             let (name, old) = (seed.shown_name(), &seed.folder);
-            match self.move_if_current(hash, target, Some(&pending)).await {
+            match self.move_if_current(hash, target, Some(&pending), false).await {
                 Ok(()) => {
                     self.move_failures.lock().remove(hash);
                     // There already, when no file had to move.

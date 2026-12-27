@@ -36,7 +36,7 @@ impl Engine {
     /// there with its saved pieces. Returns when the move is done.
     pub fn move_storage(&self, hash: &str, folder: PathBuf) -> Answer<()> {
         let hash = hash.to_owned();
-        self.run(|sh| async move { sh.move_storage(&hash, folder).await })
+        self.run(|sh| async move { sh.move_if_current(&hash, Some(folder), None, true).await })
     }
 }
 
@@ -49,16 +49,18 @@ impl Shared {
         hash: &str,
         target: PathBuf,
     ) -> anyhow::Result<()> {
-        self.move_if_current(hash, Some(target), None).await
+        self.move_if_current(hash, Some(target), None, false).await
     }
 
     /// Moves the download to `target`, or with None brings the files it keeps in another
-    /// folder (`Seed::split`) into its own. The files of both folders go.
+    /// folder (`Seed::split`) into its own. The files of both folders go. `by_hand`: to a folder the
+    /// user chose.
     async fn move_if_current(
         self: &Arc<Self>,
         hash: &str,
         target: Option<PathBuf>,
         pending: Option<&PendingMove>,
+        by_hand: bool,
     ) -> anyhow::Result<()> {
         // What a move of single files left is done first (`files.rs`).
         self.settle_leftover(hash, pending.is_none()).await?;
@@ -244,6 +246,10 @@ impl Shared {
                 .lock()
                 .insert(hash.to_owned(), new_folder.clone());
             self.move_shares.lock().insert(hash.to_owned(), share.clone());
+            if by_hand && let Some(seed) = self.store.lock().find_mut(hash) {
+                // The user's folder stands. A category it gets from here on is followed again.
+                seed.follow_due = false;
+            }
             self.publish();
             (seed, meta, (new_folder, stays))
         };
@@ -405,10 +411,12 @@ impl Shared {
                 folder.display()
             );
         }
-        ensure!(
-            !self.moving.lock().contains_key(hash),
-            "The files of this download are being moved. Wait until the move finishes"
-        );
+        if self.moving.lock().contains_key(hash) {
+            return Err(MoveBusy(
+                "The files of this download are being moved. Wait until the move finishes".into(),
+            )
+            .into());
+        }
         Ok(())
     }
 

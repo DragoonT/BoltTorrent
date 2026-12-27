@@ -99,6 +99,8 @@ items into the signed update file. -->
   files are all there already is read once.
 - With **Check every download again when it completes** on, the program for finished downloads, the notification and the e-mail wait until
   that check is over. If it finds damage, the download goes on, and they come when it is really complete.
+- When you change the category of a torrent in automatic mode while its files are being moved, they go on to the folder of the new category
+  as soon as that move is over. Until now they stayed in the folder of the old one.
 
 ## 2.9.1 — 2026-12-27
 

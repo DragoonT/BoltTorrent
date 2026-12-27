@@ -8,6 +8,7 @@
 //! for Air before it gets here).
 
 use super::{
+    moves::waiting::{MoveBusy, WorkerFlag},
     trackers::parse_tracker_url,
     *,
 };
@@ -854,8 +855,53 @@ impl Shared {
         }
     }
 
-    /// Moves a download in automatic mode into its folder, when it is not there yet.
+    /// Moves a download in automatic mode into its folder, when it is not there yet. While its files
+    /// are on their way somewhere, that is noted and done after (`start_follows`): several changes in the
+    /// meantime end in the last one.
     async fn move_to_auto_folder(self: &Arc<Self>, hash: &str) -> anyhow::Result<()> {
+        let base = {
+            let _guard = self.op_lock.lock().await;
+            if self.is_on_its_way(hash) {
+                return self.follow_later(hash).await;
+            }
+            match self.auto_place(hash).await? {
+                Some(base) => base,
+                None => return Ok(()),
+            }
+        };
+        match self.move_storage(hash, base).await {
+            Err(e) if e.downcast_ref::<MoveBusy>().is_some() => {
+                let _guard = self.op_lock.lock().await;
+                self.follow_later(hash).await
+            }
+            moved => moved.with_context(|| {
+                let name = self.seed(hash).map(|s| s.shown_name().to_owned()).unwrap_or_default();
+                format!("\"{name}\" could not move to the folder of its category")
+            }),
+        }
+    }
+
+    /// Whether its files are being moved, checked in another folder or deleted: over by itself after a
+    /// while. A move that was interrupted and waits for the user is not.
+    fn is_on_its_way(&self, hash: &str) -> bool {
+        self.moving.lock().contains_key(hash) && !self.held_moves.lock().contains_key(hash)
+            || self.drops.lock().get(hash) == Some(&drop_files::DropState::Working)
+    }
+
+    /// Call with `op_lock` held.
+    async fn follow_later(&self, hash: &str) -> anyhow::Result<()> {
+        self.edit_seed(hash, |s| {
+            s.follow_due = true;
+            Ok(())
+        })
+        .await?;
+        Ok(())
+    }
+
+    /// Where a download in automatic mode has to go now; None when it is there, or stays where it is.
+    /// One that still downloads elsewhere is told where to go when it is finished. Call with `op_lock`
+    /// held.
+    async fn auto_place(&self, hash: &str) -> anyhow::Result<Option<PathBuf>> {
         let (seed, settings) = {
             let store = self.store.lock();
             let seed = store
@@ -865,39 +911,109 @@ impl Shared {
             (seed, store.settings.clone())
         };
         let Some(base) = auto_folder(&settings, seed.category.as_deref()) else {
-            return Ok(());
+            return Ok(None);
         };
         if seed.folder_by_hand {
             // Pointed at by hand: it stays where it is (`set_auto_tmm` refuses to turn it on).
-            return Ok(());
+            return Ok(None);
         }
         if seed.finished_unix.is_none() && seed.final_folder.is_some() {
             // Still in the folder for incomplete downloads: it moves when it is finished.
-            let _guard = self.op_lock.lock().await;
             self.edit_seed(hash, |s| {
-                if s.final_folder.is_some() {
-                    s.final_folder = Some(base);
-                }
+                s.final_folder = Some(base);
                 Ok(())
             })
             .await?;
             self.publish();
-            return Ok(());
+            return Ok(None);
         }
         let meta = match self.metainfo(hash) {
             Ok(meta) => meta,
             Err(_) => Arc::new(read_seed_metainfo(&seed)?.1),
         };
         let target = seed.content_in(meta.multi_file, &base);
-        if path_key(&target)? == path_key(&seed.folder)? {
-            return Ok(());
+        Ok((path_key(&target)? != path_key(&seed.folder)?).then_some(base))
+    }
+
+    /// Issue #119: takes the downloads whose category changed while their files moved on to the folder
+    /// of the one they have now, one after another. Called every tick.
+    pub(super) fn start_follows(self: &Arc<Self>) {
+        let due: Vec<String> = {
+            let store = self.store.lock();
+            store.seeds.iter().filter(|s| s.follow_due).map(|s| s.info_hash.clone()).collect()
+        };
+        if due.is_empty()
+            || self.moves_held.load(Ordering::SeqCst)
+            || self.follow_worker.swap(true, Ordering::SeqCst)
+        {
+            return;
         }
-        self.move_storage(hash, base).await.with_context(|| {
-            format!(
-                "\"{}\" could not move to the folder of its category",
-                seed.shown_name()
-            )
-        })
+        let sh = self.clone();
+        tokio::spawn(async move {
+            let _flag = WorkerFlag(&sh.follow_worker);
+            for hash in due {
+                if sh.shutdown.is_cancelled() || sh.moves_held.load(Ordering::SeqCst) {
+                    // `Seed::follow_due` keeps it for the next start.
+                    return;
+                }
+                sh.follow_now(&hash).await;
+            }
+        });
+    }
+
+    /// One download of `start_follows`. What fails is told once and not tried again: the user sees it in
+    /// the old folder and moves it, or gives it a category again.
+    async fn follow_now(self: &Arc<Self>, hash: &str) {
+        let base = {
+            let _guard = self.op_lock.lock().await;
+            let Ok(seed) = self.seed(hash) else { return };
+            if !seed.follow_due || self.is_on_its_way(hash) || self.held_moves.lock().contains_key(hash) {
+                return;
+            }
+            let place = if seed.auto_tmm && seed.kind == Kind::Intake {
+                self.auto_place(hash).await
+            } else {
+                Ok(None)
+            };
+            match place {
+                Ok(Some(base)) => base,
+                Ok(None) => return self.follow_over(hash).await,
+                Err(e) => {
+                    self.follow_failed(hash, None, &e);
+                    return self.follow_over(hash).await;
+                }
+            }
+        };
+        // Due until it is there: changed once more meanwhile, or cut off by the end of the program, it
+        // goes on from the next look.
+        let Err(e) = self.move_storage(hash, base.clone()).await else { return };
+        if e.downcast_ref::<MoveBusy>().is_some() {
+            return;
+        }
+        let _guard = self.op_lock.lock().await;
+        self.follow_failed(hash, Some(&base), &e);
+        self.follow_over(hash).await;
+    }
+
+    async fn follow_over(&self, hash: &str) {
+        let over = self.edit_seed(hash, |s| {
+            s.follow_due = false;
+            Ok(())
+        });
+        if let Err(e) = over.await {
+            tracing::warn!("{e:#}");
+        }
+    }
+
+    fn follow_failed(&self, hash: &str, to: Option<&Path>, e: &anyhow::Error) {
+        let Ok(seed) = self.seed(hash) else { return };
+        let text = match to {
+            Some(to) => format!("Could not move to {}: {e:#}", to.display()),
+            None => format!("{e:#}"),
+        };
+        tracing::warn!("\"{}\": {text}", seed.shown_name());
+        self.event(EventKind::TorrentError, Some(&seed), &text);
+        self.publish();
     }
 }
 

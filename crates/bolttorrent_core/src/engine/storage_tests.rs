@@ -861,6 +861,128 @@ fn shutdown_during_move(timed: bool) {
     });
 }
 
+/// Issue #119: `file`, whole and in automatic mode, in the folder of category A; B and C have theirs.
+async fn in_category_a() -> (tempfile::TempDir, Engine, String) {
+    let (dir, engine, hash) = setup().await;
+    let root = dir.path();
+    fs::write(root.join("in/file"), b"data").unwrap();
+    let categories = [("A", "in"), ("B", "b"), ("C", "c")].map(|(n, f)| Category::new(n, Some(root.join(f))));
+    engine.set_categories(categories.into()).await.unwrap();
+    engine
+        .shared
+        .edit_seed(&hash, |s| {
+            (s.finished_unix, s.category, s.auto_tmm) = (Some(1), Some("A".into()), true);
+            Ok(())
+        })
+        .await
+        .unwrap();
+    (dir, engine, hash)
+}
+
+async fn file_under(engine: &Engine, hash: &str, category: &str) -> anyhow::Result<()> {
+    engine.set_torrent_meta(hash, None, Some(category.into()), Vec::new()).await.map(drop)
+}
+
+/// The ticks' part in it, until nothing is due any more.
+async fn follow(engine: &Engine) {
+    let sh = &engine.shared;
+    for _ in 0..1000 {
+        sh.start_follows();
+        let due = sh.store.lock().seeds.iter().any(|s| s.follow_due);
+        if !due && !sh.follow_worker.load(Ordering::SeqCst) {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+    panic!("a download follows its category for ever");
+}
+
+/// Issue #119: the category changes twice while the files are on their way to the folder of B: they end
+/// in the one of the last, with one more move.
+#[test]
+fn a_category_changed_during_a_move_is_followed_after_it() {
+    let rt = tokio::runtime::Builder::new_current_thread().max_blocking_threads(1).enable_all().build().unwrap();
+    rt.block_on(async {
+        for last in ["C", "A", "B"] {
+            let (dir, engine, hash) = in_category_a().await;
+            let root = dir.path();
+            let sh = &engine.shared;
+            // The only thread that moves files is busy: the move to B stands in the middle.
+            let (release, wait) = tokio::sync::oneshot::channel::<()>();
+            let blocked = tokio::task::spawn_blocking(move || wait.blocking_recv());
+            let moved = tokio::spawn(engine.set_torrent_meta(&hash, None, Some("B".into()), Vec::new()));
+            while !sh.moving.lock().contains_key(&hash) {
+                tokio::time::sleep(Duration::from_millis(1)).await;
+            }
+            for category in ["C", "A", last] {
+                file_under(&engine, &hash, category).await.unwrap();
+            }
+            sh.start_follows();
+            tokio::time::sleep(Duration::from_millis(20)).await;
+            let seed = sh.seed(&hash).unwrap();
+            assert!(seed.follow_due && seed.folder == root.join("in"), "nothing begins before that move is over");
+            release.send(()).unwrap();
+            blocked.await.unwrap().unwrap();
+            moved.await.unwrap().unwrap();
+            assert_eq!(sh.seed(&hash).unwrap().folder, root.join("b"));
+            follow(&engine).await;
+            let seed = sh.seed(&hash).unwrap();
+            let folder = root.join(match last { "A" => "in", "B" => "b", _ => "c" });
+            assert_eq!((seed.category.as_deref(), &seed.folder, seed.auto_tmm), (Some(last), &folder, true));
+            assert_eq!(fs::read(folder.join("file")).unwrap(), b"data");
+            assert!(engine.events().iter().all(|e| e.kind != EventKind::TorrentError));
+        }
+    });
+}
+
+/// It is on the list, so a program that stops before the files could follow makes up for it. A folder the
+/// user chose meanwhile stands, manual mode too, and what cannot be moved is told once.
+#[tokio::test]
+async fn following_a_category_survives_a_restart_and_ends() {
+    let (dir, engine, hash) = in_category_a().await;
+    let root = dir.path();
+    let busy = |engine: &Engine| engine.shared.moving.lock().insert(hash.clone(), root.join("x"));
+    let free = |engine: &Engine| engine.shared.moving.lock().remove(&hash);
+    busy(&engine);
+    file_under(&engine, &hash, "C").await.unwrap();
+    engine.shutdown().await;
+    drop(engine);
+    let engine = offline(root);
+    follow(&engine).await;
+    assert_eq!(engine.shared.seed(&hash).unwrap().folder, root.join("c"));
+
+    // Moved by hand before its turn came.
+    busy(&engine);
+    file_under(&engine, &hash, "B").await.unwrap();
+    free(&engine);
+    engine.move_storage(&hash, root.join("mine")).await.unwrap();
+    follow(&engine).await;
+    assert_eq!(engine.shared.seed(&hash).unwrap().folder, root.join("mine"));
+
+    // Out of automatic mode by then.
+    busy(&engine);
+    file_under(&engine, &hash, "C").await.unwrap();
+    engine.set_auto_tmm(&hash, false).await.unwrap();
+    free(&engine);
+    follow(&engine).await;
+    assert_eq!(engine.shared.seed(&hash).unwrap().folder, root.join("mine"));
+
+    // Somebody else's file is in the way.
+    fs::create_dir_all(root.join("b")).unwrap();
+    fs::write(root.join("b/file"), b"other").unwrap();
+    busy(&engine);
+    engine.set_auto_tmm(&hash, true).await.unwrap();
+    file_under(&engine, &hash, "B").await.unwrap();
+    free(&engine);
+    follow(&engine).await;
+    follow(&engine).await;
+    let seed = engine.shared.seed(&hash).unwrap();
+    assert_eq!((seed.folder, seed.category.as_deref()), (root.join("mine"), Some("B")));
+    assert_eq!(fs::read(root.join("b/file")).unwrap(), b"other");
+    let told = engine.events().into_iter().filter(|e| e.kind == EventKind::TorrentError).count();
+    assert_eq!(told, 1);
+}
+
 #[tokio::test]
 async fn unfinished_download_neither_moves_nor_reports_a_stale_completion() {
     let (dir, engine, hash) = setup().await;
@@ -1019,12 +1141,12 @@ async fn files_kept_apart_are_found_and_moved_from_both_folders() {
     })
     .await
     .unwrap();
-    sh.move_if_current(&hash, None, None).await.unwrap();
+    sh.move_if_current(&hash, None, None, false).await.unwrap();
     let seed = sh.seed(&hash).unwrap();
     assert_eq!((seed.folder.clone(), seed.split.clone()), (root.join("out/m"), None));
     assert_eq!(fs::read(root.join("out/m/b")).unwrap(), b"b");
     assert!(!apart.exists());
-    let again = sh.move_if_current(&hash, None, None).await.unwrap_err();
+    let again = sh.move_if_current(&hash, None, None, false).await.unwrap_err();
     assert!(format!("{again:#}").contains("already in"), "{again:#}");
 }
 
