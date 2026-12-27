@@ -1,6 +1,6 @@
 //! Network: whether others can connect to you, told by who did, and what the router answered. No
-//! server outside is asked. Peers of the home network count too, so it says who came in and never
-//! that the port is open.
+//! server outside is asked. Peers of the home network do not count, except where one from the
+//! internet can look like them (behind a VPN), so it says who came in and never that the port is open.
 
 use gpui_kit::{Context, StatefulInteractiveElement as _};
 

@@ -523,7 +523,7 @@ pub fn server_state(state: &AppState) -> Map<String, Value> {
     let free = crate::sys::free_space(std::path::Path::new(&dir)).unwrap_or(0);
     let connection = if !snap.intake_link.is_up() && !snap.link.is_up() {
         "disconnected"
-    } else if stats.incoming > 0 {
+    } else if stats.reached > 0 {
         "connected"
     } else {
         "firewalled"

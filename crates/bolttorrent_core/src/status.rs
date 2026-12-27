@@ -315,6 +315,9 @@ pub struct SessionStats {
     pub tcp: ConnStat,
     pub utp: ConnStat,
     pub incoming: u64,
+    /// The peers among them that tell that a port can be reached from outside (`IntakeReach`,
+    /// `AirReach`).
+    pub reached: u64,
     pub blocked_incoming: u64,
     pub blocked_outgoing: u64,
     /// None when DHT is off.
@@ -620,7 +623,8 @@ pub struct AirReach {
     pub answers_past: bool,
 }
 
-/// Whether peers can reach the download session: the incoming connections since it came up.
+/// Whether peers can reach the download session: how many got in from outside since it came up. Not
+/// this computer and the home network (`Shared::intake_reached`).
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub struct IntakeReach {
     pub incoming: u64,

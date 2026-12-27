@@ -2446,6 +2446,40 @@ async fn delete_files_of_a_torrent_that_seeds() {
     t.state.engine.shutdown().await;
 }
 
+/// Issue #157: whoever connects from this computer says nothing about the router's port.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_connection_from_this_computer_does_not_open_the_port() {
+    use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
+    let mut t = start_engine(|_| {}, true).await;
+    t.login().await;
+    let content = vec![7; 5000];
+    let (torrent, hash) = make_torrent("a.bin", &content, "");
+    std::fs::write(t.dir.path().join("downloads").join("a.bin"), &content).unwrap();
+    let (status, body) = t.add_files(&[("a.torrent", torrent)], &[]).await;
+    assert_eq!(status, 200, "{body}");
+    until("it seeds", || {
+        t.state.engine.torrents_snapshot().torrents.iter().any(|r| r.state == bolttorrent_core::SeedState::Seeding)
+    })
+    .await;
+    let link = t.state.engine.snapshot().intake_link.clone();
+    let bolttorrent_core::IntakeLink::Up { listen_port: Some(port) } = link else { panic!("{link:?}") };
+
+    // A whole handshake for the torrent, and its answer.
+    let id: Vec<u8> = (0..20).map(|i| u8::from_str_radix(&hash[i * 2..i * 2 + 2], 16).unwrap()).collect();
+    let hello = [b"\x13BitTorrent protocol\0\0\0\0\0\0\0\0", &id[..], b"-XX0001-abcdefghijkl"].concat();
+    let mut peer = tokio::net::TcpStream::connect(("127.0.0.1", port)).await.unwrap();
+    peer.write_all(&hello).await.unwrap();
+    let mut answer = [0; 68];
+    peer.read_exact(&mut answer).await.unwrap();
+    assert_eq!(answer[28..48], id[..], "it was taken for a peer");
+
+    let stats = t.state.engine.session_stats();
+    assert_eq!((stats.incoming, stats.reached), (1, 0));
+    assert_eq!(t.state.engine.net_extras().status.incoming, 0, "the window says the same");
+    assert_eq!(t.json("transfer/info").await["connection_status"], "firewalled");
+    t.state.engine.shutdown().await;
+}
+
 /// A check of chosen files over the Web API (issue #42): the answers of its neighbours for a wrong
 /// hash or number, what `files` says after it, and that nothing is cut unless that was asked for.
 #[tokio::test(flavor = "multi_thread")]

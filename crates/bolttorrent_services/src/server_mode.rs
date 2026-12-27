@@ -423,19 +423,7 @@ fn say(text: &str) {
     let _ = out.flush();
 }
 
-/// Set by the container image (`docker/Dockerfile`).
-const CONTAINER: &str = "BOLTTORRENT_CONTAINER";
-
-/// In our image, or in another container that says what it is: Docker's and podman's do.
-pub(crate) fn in_container() -> bool {
-    use std::sync::LazyLock;
-    static INSIDE: LazyLock<bool> = LazyLock::new(|| {
-        let marks = ["/.dockerenv", "/run/.containerenv"];
-        std::env::var_os(CONTAINER).is_some()
-            || cfg!(target_os = "linux") && marks.iter().any(|m| Path::new(m).exists())
-    });
-    *INSIDE
-}
+pub(crate) use bolttorrent_core::adapter::in_container;
 
 /// What Air is bound to. A container has a network of its own (`eth0`), and an adapter of Air's name
 /// in there may be that one: Air's traffic would leave without any VPN. So in a container only a

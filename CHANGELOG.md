@@ -45,6 +45,10 @@ items into the signed update file. -->
   category, stays. `app/preferences` shows all the folders that are watched, not only those with options of their own.
 - In the Web API, `uploaded_session` and `downloaded_session` of a torrent are what it moved since BoltTorrent started. Until now they
   repeated the totals of all time, also right after a start. The same goes for both `…_session` fields of `torrents/properties`.
+- Whether others can connect to you is told by peers from the internet now. Until now any connection counted, also one from the
+  same computer or the home network, and a closed port on the router went unnoticed. This goes for **Incoming connections** in Settings → Network,
+  for the hint at a download that stands, and for `connection_status` of the Web API. Behind a VPN, a proxy or in a container peers of the internet
+  can look like local ones, so there all peers count as before.
 
 ## 2.9.1 — 2026-12-27
 

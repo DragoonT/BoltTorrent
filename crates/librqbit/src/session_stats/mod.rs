@@ -21,6 +21,8 @@ gen_stats!(SessionCountersAtomic SessionCountersSnapshot, [
     fetched_bytes u64,
     uploaded_bytes u64,
     incoming u64,
+    incoming_peers u64,
+    incoming_public u64,
     blocked_incoming u64,
     blocked_outgoing u64,
     wasted_bytes u64,
@@ -29,6 +31,9 @@ gen_stats!(SessionCountersAtomic SessionCountersSnapshot, [
 ], []);
 
 pub struct SessionStats {
+    /// BoltTorrent (issue #157): `incoming` is every connection somebody opened to
+    /// us; `incoming_peers` those that said the BitTorrent handshake, I2P aside, and
+    /// `incoming_public` those of them that came from an address of the internet.
     pub counters: SessionCountersAtomic,
     pub peers: Arc<AggregatePeerStatsAtomic>,
     pub down_speed_estimator: SpeedEstimator,

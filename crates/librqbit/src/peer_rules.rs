@@ -177,6 +177,22 @@ pub fn is_lan(ip: IpAddr) -> bool {
     }
 }
 
+/// An address of the internet: a peer that comes from there got through the router. Not one of a
+/// provider's own network either (100.64.0.0/10, Tailscale's too).
+pub fn is_public(ip: IpAddr) -> bool {
+    match ip {
+        IpAddr::V4(a) => {
+            let [first, second, ..] = a.octets();
+            let carrier = first == 100 && (64..128).contains(&second);
+            !is_lan(ip) && !carrier && !a.is_unspecified()
+        }
+        IpAddr::V6(a) => match a.to_ipv4_mapped() {
+            Some(v4) => is_public(IpAddr::V4(v4)),
+            None => !is_lan(ip) && !a.is_unspecified(),
+        },
+    }
+}
+
 /// Takes `bytes` of protocol overhead from the torrent's and the session's limit.
 pub(crate) async fn charge(torrent: &Limits, session: Option<&Limits>, bytes: u32, up: bool) {
     let Some(n) = NonZeroU32::new(bytes) else {
@@ -215,6 +231,19 @@ mod tests {
         }
         for ip in ["8.8.8.8", "100.64.0.1", "2001:db8::1", "::ffff:1.1.1.1"] {
             assert!(!is_lan(ip.parse().unwrap()), "{ip}");
+        }
+    }
+
+    #[test]
+    fn public_addresses() {
+        for ip in ["8.8.8.8", "100.63.255.255", "100.128.0.1", "2a00:1450::1", "::ffff:1.1.1.1"] {
+            assert!(is_public(ip.parse().unwrap()), "{ip}");
+        }
+        for ip in [
+            "127.0.0.1", "192.168.1.5", "172.17.0.1", "169.254.3.3", "100.64.0.1", "100.127.255.255", "0.0.0.0",
+            "::", "::1", "fd00::1", "fe80::1", "::ffff:192.168.0.1", "::ffff:100.64.0.1",
+        ] {
+            assert!(!is_public(ip.parse().unwrap()), "{ip}");
         }
     }
 

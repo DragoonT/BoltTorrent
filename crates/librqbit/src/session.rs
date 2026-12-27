@@ -1516,6 +1516,14 @@ impl Session {
         {
             bail!("seems like we are connecting to ourselves, ignoring");
         }
+        // BoltTorrent (issue #157): whether the port can be reached is told by peers, not by
+        // whatever opens a connection. One that came over I2P says nothing about the port.
+        if !over_i2p {
+            self.stats.counters.incoming_peers.fetch_add(1, Ordering::Relaxed);
+            if crate::peer_rules::is_public(incoming_ip) {
+                self.stats.counters.incoming_public.fetch_add(1, Ordering::Relaxed);
+            }
+        }
         if mse_hash.is_some_and(|hash| hash != h.info_hash) {
             bail!("the handshake is for another torrent than the encryption handshake");
         }

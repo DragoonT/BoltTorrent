@@ -53,6 +53,33 @@ fn looks_like_vpn(name: &str, description: &str) -> bool {
     .any(|s| text.contains(s))
 }
 
+/// In our container image (`docker/Dockerfile` sets the variable), or in another container that says
+/// what it is: Docker's and podman's do.
+pub fn in_container() -> bool {
+    use std::{path::Path, sync::LazyLock};
+    static INSIDE: LazyLock<bool> = LazyLock::new(|| {
+        let marks = ["/.dockerenv", "/run/.containerenv"];
+        std::env::var_os("BOLTTORRENT_CONTAINER").is_some()
+            || cfg!(target_os = "linux") && marks.iter().any(|m| Path::new(m).exists())
+    });
+    *INSIDE
+}
+
+/// Whether the system goes to the internet through a VPN, looked up once a minute at most.
+pub(crate) fn out_through_vpn() -> bool {
+    use std::time::{Duration, Instant};
+    static KNOWN: parking_lot::Mutex<Option<(Instant, bool)>> = parking_lot::Mutex::new(None);
+    let mut known = KNOWN.lock();
+    if let Some((at, vpn)) = *known
+        && at.elapsed() < Duration::from_secs(60)
+    {
+        return vpn;
+    }
+    let vpn = adapters("", None).is_ok_and(|all| all.iter().any(|a| a.default_route && a.vpn));
+    *known = Some((Instant::now(), vpn));
+    vpn
+}
+
 #[derive(Clone)]
 pub(crate) struct IntakeBinding {
     pub adapter: AdapterInfo,

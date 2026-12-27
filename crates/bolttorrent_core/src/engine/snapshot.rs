@@ -41,6 +41,7 @@ impl Engine {
             totals.utp.successes += c.utp.v4.successes + c.utp.v6.successes;
             totals.utp.errors += c.utp.v4.errors + c.utp.v6.errors;
             totals.incoming += snap.counters.incoming;
+            totals.reached += if is_intake { self.shared.intake_reached() } else { snap.counters.incoming };
             totals.blocked_incoming += snap.counters.blocked_incoming;
             totals.blocked_outgoing += snap.counters.blocked_outgoing;
             totals.wasted_bytes += snap.counters.wasted_bytes;
@@ -86,7 +87,37 @@ impl Engine {
     }
 }
 
+/// `Shared::intake_reached` of a session with these counts. `translated`: whether what comes from
+/// the internet can have an address of the inside here.
+fn reached(peers: u64, public: u64, translated: impl FnOnce() -> bool) -> u64 {
+    if peers > public && translated() { peers } else { public }
+}
+
 impl Shared {
+    /// How many peers got to the downloads' port from outside since the session came up (issue
+    /// #157): the sign that it is open, in the window and in the Web API. At home those are the
+    /// peers with an address of the internet; the same computer and the home network say nothing
+    /// about the router. Behind a VPN, a proxy or a container's network a peer from the internet
+    /// can come with an address of the inside, and nothing better is ever seen: there all count.
+    pub(super) fn intake_reached(&self) -> u64 {
+        let (session, by_vpn) = {
+            let v = self.view.lock();
+            let by_vpn = v.intake_binding.as_ref().map(|b| (b.vpn, b.adapter.bind_name()));
+            (v.sessions.intake.clone(), by_vpn)
+        };
+        let Some(session) = session else { return 0 };
+        let c = session.stats_snapshot().counters;
+        reached(c.incoming_peers, c.incoming_public, || {
+            let by_proxy = self.store.lock().settings.intake_proxy.is_some();
+            by_proxy
+                || crate::adapter::in_container()
+                || match by_vpn {
+                    Some((vpn, name)) => vpn || name == self.air_adapter(),
+                    None => crate::adapter::out_through_vpn(),
+                }
+        })
+    }
+
     pub(super) fn publish(&self) {
         // Periodic and user-triggered publishes share the upload samples, and the list as the
         // last of them had it.
@@ -139,10 +170,7 @@ impl Shared {
             answers_past,
         };
         let intake_reach = IntakeReach {
-            incoming: sessions
-                .intake
-                .as_ref()
-                .map_or(0, |s| s.stats_snapshot().counters.incoming),
+            incoming: self.intake_reached(),
             up_since_unix: intake_up_since_unix,
         };
         let at = self.lists(now, at_unix, settings);
@@ -668,6 +696,16 @@ fn private_address(ip: Ipv4Addr) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Issue #157.
+    #[test]
+    fn a_peer_of_the_inside_counts_only_where_the_outside_can_look_like_it() {
+        assert_eq!(reached(0, 0, || unreachable!("nobody came")), 0);
+        assert_eq!(reached(3, 3, || unreachable!("all are from outside")), 3);
+        assert_eq!(reached(3, 0, || false), 0, "the home network, this computer");
+        assert_eq!(reached(3, 1, || false), 1);
+        assert_eq!(reached(3, 0, || true), 3, "Docker's 172.17.0.1, a VPN's gateway");
+    }
 
     /// The rows of the engine's next snapshot, and how many records were made for them.
     fn next_rows(engine: &Engine) -> (Vec<TorrentRow>, usize) {
