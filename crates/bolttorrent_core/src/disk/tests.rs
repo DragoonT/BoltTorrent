@@ -749,3 +749,45 @@ fn a_file_has_another_place_after_a_rename_or_a_move() {
     assert_ne!(layout.place_number(1), b);
     assert_ne!(DiskLayout::new(other.path(), &m, false, false).place_number(1), b);
 }
+
+fn listed(folder: &Path) -> Vec<String> {
+    let mut names: Vec<String> =
+        std::fs::read_dir(folder).unwrap().map(|e| e.unwrap().file_name().into_string().unwrap()).collect();
+    names.sort();
+    names
+}
+
+/// Issue #146: read back from the list of the folder, for `exists` says yes to either name.
+#[test]
+fn a_folder_gets_the_case_of_its_new_name() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    std::fs::create_dir(root.join("sub")).unwrap();
+    std::fs::write(root.join("sub/a"), b"a").unwrap();
+    let had = rename_folder_case(root, "SUB").unwrap();
+    if cfg!(target_os = "linux") {
+        // Another folder there, not the one meant.
+        assert_eq!((had, listed(root)), (None, vec!["sub".to_owned()]));
+    } else {
+        assert_eq!((had.as_deref(), listed(root)), (Some("sub"), vec!["SUB".to_owned()]));
+        assert_eq!(rename_folder_case(root, "SUB").unwrap(), None);
+    }
+    assert_eq!(rename_folder_case(root, "other").unwrap(), None);
+    assert_eq!(rename_folder_case(&root.join("gone"), "sub").unwrap(), None);
+}
+
+/// The way through a name in between: nothing is left under that name, whichever step fails.
+#[test]
+fn a_folder_renamed_in_two_steps_is_never_lost() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    std::fs::create_dir(root.join("sub")).unwrap();
+    std::fs::write(root.join("sub/a"), b"a").unwrap();
+    rename_through(&root.join("sub"), &root.join("Sub")).unwrap();
+    assert_eq!(listed(root), ["Sub"]);
+    std::fs::write(root.join("taken"), b"other").unwrap();
+    rename_through(&root.join("Sub"), &root.join("taken")).unwrap_err();
+    assert_eq!(listed(root), ["Sub", "taken"]);
+    assert_eq!(std::fs::read(root.join("Sub/a")).unwrap(), b"a");
+    assert_eq!(std::fs::read(root.join("taken")).unwrap(), b"other");
+}

@@ -494,6 +494,44 @@ impl Shared {
         }
         clean(|c| &c.1);
 
+        // Issue #146: with another case only, Windows and a Mac took the files for being there already, and
+        // the folder kept its name. It gets the new one itself, wherever files of it are.
+        let old_name = from.last().map_or("", String::as_str);
+        let above: PathBuf = from[..from.len() - 1].iter().collect();
+        let mut parents: Vec<PathBuf> = Vec::new();
+        if old_name.to_lowercase() == new_name.to_lowercase() {
+            for (index, old, _) in &changes {
+                let parent = seed.file_folder(*index).join(&above);
+                if old.components().count() > from.len() && !parents.contains(&parent) {
+                    parents.push(parent);
+                }
+            }
+        }
+        let name_folder = |parent: &Path, name: &str| {
+            off_workers(|| match &layout {
+                Some(layout) => layout.rename_folder(parent, name),
+                None => disk::rename_folder_case(parent, name),
+            })
+        };
+        let mut folders: Vec<(&PathBuf, String)> = Vec::new();
+        let undo_folders = |folders: &[(&PathBuf, String)]| {
+            for (parent, name) in folders {
+                if let Err(back) = name_folder(parent, name) {
+                    tracing::warn!("Could not name the folder {} again: {back:#}", parent.join(name).display());
+                }
+            }
+        };
+        for parent in &parents {
+            match name_folder(parent, &new_name) {
+                Ok(had) => folders.extend(had.map(|had| (parent, had))),
+                Err(e) => {
+                    undo(&done);
+                    undo_folders(&folders);
+                    return Err(e);
+                }
+            }
+        }
+
         // Kept in seeds.json against the .torrent's own names.
         let original = std::fs::read(&seed.torrent_file)
             .ok()
@@ -518,6 +556,7 @@ impl Shared {
         if let Err(e) = saved {
             // The list keeps the old names, so the files get them back.
             undo(&done);
+            undo_folders(&folders);
             return Err(e);
         }
         self.metadata

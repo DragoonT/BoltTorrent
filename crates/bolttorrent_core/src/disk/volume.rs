@@ -529,6 +529,76 @@ pub(crate) fn rename_file(from: &Path, to: &Path) -> anyhow::Result<()> {
         .with_context(|| format!("Could not rename {} to {}", from.display(), to.display()))
 }
 
+/// The name the folder `parent`/`name` has in the list of `parent` when it is not `name` letter by letter:
+/// on a volume that does not tell case apart it answers to `name` and is listed as before.
+fn listed_otherwise(parent: &Path, name: &str) -> std::io::Result<Option<std::ffi::OsString>> {
+    if !std::fs::metadata(parent.join(name)).is_ok_and(|m| m.is_dir()) {
+        return Ok(None);
+    }
+    let mut other = None;
+    for entry in std::fs::read_dir(parent)? {
+        let listed = entry?.file_name();
+        if listed == *name {
+            return Ok(None);
+        }
+        if listed.to_string_lossy().to_lowercase() == name.to_lowercase() {
+            other = Some(listed);
+        }
+    }
+    Ok(other)
+}
+
+/// Issue #146: gives the folder `parent`/`name` just this name where only the case of its letters
+/// differs. Files put into it by the new name leave the folder as it was. Returns the name it had, None
+/// when nothing was to be done. Nobody may have a file in it open: Windows refuses then.
+pub(crate) fn rename_folder_case(parent: &Path, name: &str) -> anyhow::Result<Option<String>> {
+    let listed = || listed_otherwise(parent, name).with_context(|| format!("Could not read {}", parent.display()));
+    let Some(had) = listed()? else {
+        return Ok(None);
+    };
+    let (from, to) = (parent.join(&had), parent.join(name));
+    let said = || format!("Could not rename {} to {}", from.display(), to.display());
+    let had = Some(had.to_string_lossy().into_owned());
+    match rename_noreplace(&from, &to) {
+        Err(e) if is_in_use(&e) => return Err(e).with_context(said),
+        // Some network drives answer yes and keep the old name, some take both names for one and say no.
+        _ if listed()?.is_none() => return Ok(had),
+        _ => {}
+    }
+    rename_through(&from, &to).with_context(said)?;
+    Ok(had)
+}
+
+/// Renames the folder `from` to `to` through a name in between. When the second step fails it gets its
+/// name back; when that fails too, the error says where it is.
+pub(super) fn rename_through(from: &Path, to: &Path) -> anyhow::Result<()> {
+    let between = (1..)
+        .map(|n| {
+            let mut name = to.as_os_str().to_owned();
+            name.push(format!(".bolttorrent-{n}"));
+            PathBuf::from(name)
+        })
+        .find(|p| std::fs::symlink_metadata(p).is_err())
+        .expect("one of them is free");
+    rename_noreplace(from, &between)?;
+    let Err(e) = rename_noreplace(&between, to) else {
+        return Ok(());
+    };
+    for _ in 0..20 {
+        if rename_noreplace(&between, from).is_ok() {
+            return Err(e.into());
+        }
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+    Err(e).with_context(|| format!("Its files are in {} now", between.display()))
+}
+
+/// Refused for now: a program has the file, or one in the folder, open.
+fn is_in_use(e: &std::io::Error) -> bool {
+    // ERROR_SHARING_VIOLATION
+    e.kind() == std::io::ErrorKind::PermissionDenied || cfg!(windows) && e.raw_os_error() == Some(32)
+}
+
 /// Removes the folders under `root` that held `rels` and are empty now (deepest first).
 pub(crate) fn remove_empty_parents(root: &Path, rels: impl IntoIterator<Item = impl AsRef<Path>>) {
     let mut dirs: Vec<PathBuf> = rels

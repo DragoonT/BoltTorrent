@@ -103,6 +103,8 @@ items into the signed update file. -->
   as soon as that move is over. Until now they stayed in the folder of the old one.
 - **Pause after adding** set to **File list received** holds a .torrent file too, from every way of adding it, as qBittorrent does now. Until now
   only magnet links were paused, and a .torrent began to download at once.
+- On Windows and on a Mac, renaming a folder of a torrent so that only capital and small letters change renames it on the disk too. Until now
+  only the list had the new name.
 
 ## 2.9.1 — 2026-12-27
 

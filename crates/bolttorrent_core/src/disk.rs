@@ -755,6 +755,40 @@ impl DiskLayout {
         self.mark_changed();
         Ok(moved)
     }
+
+    /// `rename_folder_case` of `parent`/`name`, whose files have that folder in their names already. They
+    /// are shut for it and opened again by the next read or write. Waits a moment for one that is being read.
+    pub(crate) fn rename_folder(&self, parent: &Path, name: &str) -> anyhow::Result<Option<String>> {
+        let folder = parent.join(name);
+        let end = std::time::Instant::now() + Duration::from_secs(1);
+        loop {
+            {
+                // Nothing is opened while this is held. A slot is only tried: who has one may wait for it.
+                let places = self.places.lock();
+                let slots = self.open.lock().upgrade();
+                let mut busy = false;
+                for (index, place) in places.iter().enumerate() {
+                    let Some(slot) = slots.as_ref().and_then(|s| s.get(index)) else { continue };
+                    if !place.as_ref().is_some_and(|p| p.full().starts_with(&folder)) {
+                        continue;
+                    }
+                    match slot.try_write() {
+                        Some(mut slot) if matches!(*slot, Slot::Open { .. }) => *slot = Slot::Shut,
+                        Some(_) => {}
+                        None => busy = true,
+                    }
+                }
+                let late = std::time::Instant::now() >= end;
+                if !busy || late {
+                    let done = rename_folder_case(parent, name);
+                    if done.is_ok() || late {
+                        return done;
+                    }
+                }
+            }
+            std::thread::sleep(Duration::from_millis(50));
+        }
+    }
 }
 
 /// Another ending of unfinished files (issue #37, `engine/endings.rs`).

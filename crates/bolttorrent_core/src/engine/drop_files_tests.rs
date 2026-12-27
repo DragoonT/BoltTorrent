@@ -1043,6 +1043,47 @@ async fn a_paused_download_stays_paused() {
     w.close().await;
 }
 
+/// Issue #146: a folder whose name changes only its case gets it on the disk too, open files or not, and
+/// everything is read from there. One somebody else has a file of open keeps its name, in the list as well.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_folder_renamed_by_case_is_renamed_on_the_disk() {
+    let files = ["a.bin", "sub/b.bin", "sub/deep/c.bin"];
+    let mut w = World::new(&[(files[0], 5000), (files[1], 40000), (files[2], 9000)]).await;
+    let part = |s: &str| s.split('/').map(str::to_owned).collect::<Vec<_>>();
+    let own = |w: &World| w.engine().files(&w.hash).unwrap()[2].path.join("/");
+    let on_disk = |w: &World| tree(&w.home()).into_iter().filter(|p| !p.ends_with('/')).collect::<Vec<_>>();
+    for open in [true, false] {
+        if open {
+            w.sound(&[true; 4], &files).await;
+        } else {
+            // Not in a session: nothing of it is open.
+            w.close().await;
+            w.engine_again();
+        }
+        let (sub, new) = if open { ("sub", "SUB") } else { ("SUB", "Sub") };
+        w.engine().rename_path(&w.hash, part(sub), new.into()).await.unwrap();
+        assert_eq!(on_disk(&w), [format!("{new}/b.bin"), format!("{new}/deep/c.bin"), "a.bin".into()]);
+        assert_eq!(own(&w), format!("{new}/deep/c.bin"));
+    }
+    w.engine().rename_path(&w.hash, part("Sub/deep"), "Deep".into()).await.unwrap();
+    assert_eq!(on_disk(&w), ["Sub/Deep/c.bin", "Sub/b.bin", "a.bin"]);
+    w.open().await;
+    w.sound(&[true; 4], &files).await;
+
+    #[cfg(windows)]
+    {
+        let held = fs::File::open(w.home().join("Sub/Deep/c.bin")).unwrap();
+        w.engine().rename_path(&w.hash, part("Sub"), "sub".into()).await.unwrap_err();
+        assert_eq!(on_disk(&w), ["Sub/Deep/c.bin", "Sub/b.bin", "a.bin"]);
+        assert_eq!(own(&w), "Sub/Deep/c.bin");
+        drop(held);
+        w.engine().rename_path(&w.hash, part("Sub"), "sub".into()).await.unwrap();
+        assert_eq!(on_disk(&w), ["a.bin", "sub/Deep/c.bin", "sub/b.bin"]);
+        w.sound(&[true; 4], &files).await;
+    }
+    w.close().await;
+}
+
 /// Everything a download can go through after files were deleted from it: what is kept goes
 /// with it, and the neighbours stay whole.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]

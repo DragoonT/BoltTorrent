@@ -427,6 +427,7 @@ const SAYS: &[(&str, &str)] = &[
         "Could not rename {} to {}",
         "Не удалось переименовать {} в {}",
     ),
+    ("Its files are in {} now", "Её файлы сейчас в {}"),
     // ---- files that are gone, and removing with files
     (
         "Could not open {}. Is its drive connected?",
