@@ -389,6 +389,8 @@ impl Shared {
         from: Vec<String>,
         new_name: String,
     ) -> anyhow::Result<()> {
+        // As `names::plan` takes it.
+        let new_name = new_name.trim();
         let _guard = self.op_lock.lock().await;
         let seed = self.seed(hash)?;
         ensure!(
@@ -409,7 +411,7 @@ impl Shared {
         for file in &mut named.files {
             file.path = meta.own_path(file).to_vec();
         }
-        let moved = disk::plan_rename(&named, &from, &new_name)?;
+        let moved = disk::plan_rename(&named, &from, new_name)?;
         if moved.is_empty() {
             return Ok(());
         }
@@ -522,7 +524,7 @@ impl Shared {
             }
         };
         for parent in &parents {
-            match name_folder(parent, &new_name) {
+            match name_folder(parent, new_name) {
                 Ok(had) => folders.extend(had.map(|had| (parent, had))),
                 Err(e) => {
                     undo(&done);

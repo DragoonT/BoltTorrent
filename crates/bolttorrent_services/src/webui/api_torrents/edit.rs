@@ -169,15 +169,15 @@ pub(super) async fn file_prio(ctx: &Ctx<'_>) -> ApiResult {
 }
 
 /// `renameFile` / `renameFolder`: the paths as `files` shows them (the torrent's own folder
-/// first). The engine renames the last part in place.
+/// first). The engine renames the last part in place, without the spaces around it. Nothing is taken off
+/// the paths here: names out of a torrent may begin or end with a space.
 pub(super) async fn rename_path(ctx: &Ctx<'_>) -> ApiResult {
     let t = ctx.torrent()?;
-    let old = ctx.need("oldPath")?.trim().replace('\\', "/");
+    let old = ctx.need("oldPath")?.replace('\\', "/");
     let new = ctx
         .p
         .get("newPath")
         .ok_or_else(|| bad("Missing required parameter: 'newPath'"))?
-        .trim()
         .replace('\\', "/");
     let root = qb::root_name(&t);
     let inside = |p: &str| -> Result<Vec<String>, ApiError> {

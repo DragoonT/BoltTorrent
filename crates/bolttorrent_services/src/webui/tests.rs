@@ -3528,6 +3528,11 @@ async fn files_and_folders_are_renamed_before_the_start() {
         // A name that is taken, or that cannot be, is refused and changes nothing.
         assert_eq!(rename(&t, "renameFile", "Серия 1.mkv", "EXTRAS").await.0, 409);
         assert_eq!(rename(&t, "renameFolder", "Extras", "dot.").await.0, 409);
+        // Issue #147: spaces around a new name come with pasting it, and only spaces are no name.
+        assert_eq!(rename(&t, "renameFile", "Extras/s2.mkv", "Extras/  lead.mkv ").await.0, 200);
+        assert_eq!(rename(&t, "renameFile", "Extras/lead.mkv", "Extras/   ").await.0, 409);
+        assert_eq!(names(&t).await[0], format!("{root}Extras/lead.mkv"));
+        assert_eq!(rename(&t, "renameFile", "Extras/lead.mkv", "Extras/s2.mkv").await.0, 200);
         assert_eq!(names(&t).await, [format!("{root}Extras/s2.mkv"), format!("{root}Серия 1.mkv")]);
         let seed = t.json(&format!("torrents/info?hashes={hash}")).await[0].clone();
         assert_eq!(seed["name"], "In the list");

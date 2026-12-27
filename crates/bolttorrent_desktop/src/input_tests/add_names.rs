@@ -187,7 +187,8 @@ fn a_changed_name_is_put_back(cx: &mut TestAppContext) {
         assert!(!w.drawn("g-name-box"), "{name} is taken");
     };
     rename(&mut w, "g-ren-1", "a.mkv");
-    rename(&mut w, "g-ren-Sample", "Extras");
+    // Issue #147: the spaces that came with it are no part of the name.
+    rename(&mut w, "g-ren-Sample", "  Extras ");
     w.right_click_on("g-dir-Extras");
     assert!(w.drawn("g-menu-back"));
     // Esc closes the menu, not the dialog.

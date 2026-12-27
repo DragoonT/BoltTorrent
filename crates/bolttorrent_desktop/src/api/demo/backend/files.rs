@@ -56,6 +56,7 @@ impl FilesApi for DemoCalls {
     }
 
     fn rename_path(&self, hash: &str, from: Vec<String>, new_name: String) -> Call<()> {
+        let new_name = new_name.trim().to_owned();
         self.now(|s| {
             bolttorrent_core::disk::validate_file_name(&new_name)?;
             let t = s.find(hash)?;

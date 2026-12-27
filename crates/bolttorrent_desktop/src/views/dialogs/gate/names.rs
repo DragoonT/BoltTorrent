@@ -326,8 +326,11 @@ impl GateView {
         let Some(e) = &self.one.names.editing else {
             return true;
         };
-        let name = e.input.read(cx).value().to_string();
+        let typed = e.input.read(cx).value().to_string();
         let mut path = e.path.clone();
+        // Spaces around a new name are left out; a name the torrent has with them stays as it is.
+        let own = path.last() == Some(&typed) || self.one.names.files.own_name(&path) == Some(typed.as_str());
+        let name = if own { typed.clone() } else { typed.trim().to_owned() };
         let root = path.is_empty();
         let refused = if root {
             self.take_root(&name).err().map(str::to_owned)
@@ -339,7 +342,7 @@ impl GateView {
         };
         if let Some(why) = refused {
             if let Some(e) = &mut self.one.names.editing {
-                (e.error, e.refused) = (Some(why), name);
+                (e.error, e.refused) = (Some(why), typed);
             }
             self.one.names.show.set(true);
             cx.notify();

@@ -98,15 +98,17 @@ impl DetailsView {
         if r.busy {
             return;
         }
-        let name = r.input.read(cx).value().to_string();
-        if r.path.last() == Some(&name) {
+        let typed = r.input.read(cx).value().to_string();
+        // The torrent's own name may have spaces around it, a new one has none (the engine's rule).
+        let name = typed.trim().to_owned();
+        if r.path.last().is_some_and(|now| *now == typed || *now == name) {
             self.cancel_rename(cx);
             return;
         }
         // The engine checks again; this says it at once, without a round trip.
         if let Err(e) = bolttorrent_core::disk::validate_file_name(&name) {
             r.error = Some(engine_text(&format!("{e:#}")));
-            r.refused = name;
+            r.refused = typed;
             cx.notify();
             return;
         }

@@ -20,12 +20,14 @@ use crate::{
 /// `new_name` changes among `files` (index, path): the new path of every file it moves. Refused
 /// when the name is not valid or when two files would end up with the same path (Windows ignores
 /// case), or a file where a folder is. `ending` marks the unfinished files: no name ends in it.
+/// Spaces around the new name come with pasting it and are no part of it (issue #147).
 pub(crate) fn plan(
     files: &[(usize, &[String])],
     from: &[String],
     new_name: &str,
     ending: &str,
 ) -> anyhow::Result<Vec<(usize, Vec<String>)>> {
+    let new_name = new_name.trim();
     validate_file_name_with(new_name, ending)?;
     let moved = moved(files, from, |_| new_name.to_owned())?;
     if from.last().is_some_and(|name| name == new_name) {
@@ -377,10 +379,24 @@ mod tests {
         assert_eq!(n, sample());
     }
 
+    /// Issue #147. A name the torrent itself has with spaces stays, and typed again it is back.
+    #[test]
+    fn spaces_around_a_typed_name_are_left_out() {
+        let mut n = names(&["Pack/ own.bin", "Pack/b.bin"]);
+        n.rename(&path("Pack/b.bin"), " \u{a0} two words.bin  ").unwrap();
+        assert_eq!(now(&n), ["Pack/ own.bin", "Pack/two words.bin"]);
+        n.rename(&path("Pack/two words.bin"), " two words.bin").unwrap();
+        n.rename(&path("Pack/ own.bin"), "own.bin").unwrap();
+        assert_eq!(now(&n), ["Pack/own.bin", "Pack/two words.bin"]);
+        n.rename(&path("Pack/own.bin"), " own.bin").unwrap();
+        n.rename(&path("Pack"), " Set ").unwrap();
+        assert_eq!(now(&n), ["Set/ own.bin", "Set/two words.bin"]);
+    }
+
     #[test]
     fn a_name_that_cannot_be_leaves_everything_as_it_was() {
         let mut n = sample();
-        for bad in ["", " ", ".", "..", "x/y", "x\\y", "a:b", "end.", "end ", "x.!qB"] {
+        for bad in ["", " ", ".", "..", "x/y", "x\\y", "a:b", "end.", " end. ", "x.!qB"] {
             assert!(n.rename(&path("a.mkv"), bad).is_err(), "{bad:?}");
         }
         // Reserved by Windows; a name like any other on a Mac.

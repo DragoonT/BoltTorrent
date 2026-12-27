@@ -105,6 +105,8 @@ items into the signed update file. -->
   only magnet links were paused, and a .torrent began to download at once.
 - On Windows and on a Mac, renaming a folder of a torrent so that only capital and small letters change renames it on the disk too. Until now
   only the list had the new name.
+- Spaces at the beginning and the end of a new file or folder name are left out, in the window and in the Web API. Names that a torrent has
+  itself stay as they are.
 
 ## 2.9.1 — 2026-12-27
 
