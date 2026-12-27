@@ -115,6 +115,9 @@ fn main() {
         }
         sys::start::prepare(args.offscreen);
     }
+    // Before anybody asks where the data is.
+    #[cfg(windows)]
+    bolttorrent_services::portable::settle();
     if let Some(x) = args.slow {
         motion::set_slow(x);
     }
@@ -249,12 +252,37 @@ impl Hold {
     }
 }
 
+/// A portable copy whose folder cannot be written says so. It never goes to another folder by itself: the
+/// person would see an empty list there.
+fn own_folder_takes_files(lang: Option<i18n::Lang>) -> anyhow::Result<()> {
+    let Some(own) = bolttorrent_services::portable::home() else { return Ok(()) };
+    let Err(why) = bolttorrent_services::portable::try_writing(own) else { return Ok(()) };
+    i18n::set_lang(lang.unwrap_or_else(|| {
+        let saved = std::fs::read_to_string(own.join("window.json"));
+        prefs::Prefs::from_json(&saved.unwrap_or_default()).lang
+    }));
+    anyhow::bail!(i18n::Lf!(
+        "BoltTorrent can't write to its folder:\n{folder}\n\nThis portable copy keeps your list and settings there. Move the program with that folder to a place where you may change files, and start it again.\n\n{why}",
+        "BoltTorrent не\u{a0}может писать в\u{a0}свою папку:\n{folder}\n\nВ\u{a0}ней эта переносная копия хранит список и\u{a0}настройки. Перенесите программу вместе с\u{a0}этой папкой туда, где можно менять файлы, и\u{a0}запустите снова.\n\n{why}",
+        folder = own.display(),
+    ))
+}
+
 fn run_live(mut args: cli::Args) -> anyhow::Result<i32> {
-    let config_path = args
-        .config
-        .take()
-        .unwrap_or_else(|| Config::default_dir().join("config.toml"));
+    let config_path = match args.config.take() {
+        Some(path) => path,
+        None => {
+            let path = Config::default_dir().join("config.toml");
+            if !path.exists() {
+                own_folder_takes_files(args.lang)?;
+            }
+            path
+        }
+    };
     let cfg = Config::load_or_create(&config_path)?;
+    if cfg.data_dir.is_none() {
+        own_folder_takes_files(args.lang)?;
+    }
     let data_dir = cfg.data_dir();
     let mut items = items_of(std::mem::take(&mut args.items), &std::env::current_dir()?);
     if let Some(task) = args.task {
@@ -348,6 +376,7 @@ fn run_live(mut args: cli::Args) -> anyhow::Result<i32> {
         bolttorrent_services::update::VERSION,
         data_dir.display()
     );
+    bolttorrent_services::portable::log(&data_dir);
     let handle = &rt.handle().clone();
     let probe = Arc::new(SystemProbe::new(cfg.interface.clone()));
     let Some(engine) = recover_list::start(cfg, probe, handle.clone(), !args.offscreen,

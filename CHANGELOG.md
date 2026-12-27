@@ -37,6 +37,10 @@ items into the signed update file. -->
   whole list, and **Save to a file…** writes an `ipfilter.dat` for BoltTorrent or another program. A long list is folded, and the box for a new
   ban takes several addresses at once.
 - When a hard disk has to wake up before a file on it can be opened, the numbers in the window no longer stand still until it is awake.
+- The portable zip for Windows is portable: the list, the settings and everything else of BoltTorrent's own are in the folder `bolttorrent-data`
+  next to `bolttorrent.exe`. If you have used the zip until now, nothing changes by itself: BoltTorrent goes on with your list in
+  `%APPDATA%\bolttorrent`, and Settings, General, says how to move it. Only if BoltTorrent is installed on the computer as well, the portable one
+  begins with a list of its own.
 
 ## 2.9.0 — 2026-12-26
 

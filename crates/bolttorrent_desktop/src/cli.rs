@@ -98,7 +98,8 @@ pub const HELP: &str = "bolttorrent: BoltTorrent's window on GPUI + GPUI Kit
   --offscreen                keep the window off screen, without focus or taskbar button
   --minimized                start minimized, or in the tray when enabled
   --shown                    open the window even if it is set to start minimized
-  --config <file>            use a custom config.toml (default: %APPDATA%\\bolttorrent\\config.toml)
+  --config <file>            use a custom config.toml (default: %APPDATA%\\bolttorrent\\config.toml,
+                             or the one in bolttorrent-data next to bolttorrent.exe)
   --do <task>                add, magnet, create, search, rss, pause-all, resume-all, quit
                              (quit closes the open BoltTorrent; with none open it does nothing)
   --shot <file.png>          photograph the window into a PNG and exit (use with --offscreen)

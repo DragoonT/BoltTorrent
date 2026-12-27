@@ -180,6 +180,9 @@ jobs:
           Copy-Item LICENSE, NOTICE, THIRD-PARTY-NOTICES.md, README.md, CHANGELOG.md $stage
           # the window's icons are the «with icons» set (MIT): its licence goes next to the exe, as the installer does
           Copy-Item "crates\bolttorrent_setup\assets\LICENSE-with-icons.txt" $stage
+          # The folder that keeps the list and settings beside the exe (`bolttorrent_services::portable`).
+          $data = New-Item -ItemType Directory -Force "stage\BoltTorrent\bolttorrent-data"
+          Copy-Item "tools\portable\README.txt" $data
           Compress-Archive -Path "$stage\*" -DestinationPath "$out\bolttorrent-$env:VERSION-windows-x64.zip"
 
           # The installer: tools\make-setup.ps1 builds bolttorrent-setup.exe (the exes above are

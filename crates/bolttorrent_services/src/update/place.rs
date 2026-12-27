@@ -71,6 +71,24 @@ pub fn of(exe: &Path) -> Place {
     of_with(exe, dir.as_deref())
 }
 
+/// Whether the installed BoltTorrent of this user is `exe`; None: none is installed.
+#[cfg(windows)]
+pub fn installed(exe: &Path) -> Option<bool> {
+    let entry = crate::winint::Root::user();
+    let dir = entry.reg().get(&entry.at(UNINSTALL_KEY), "InstallLocation");
+    installed_with(exe, dir.as_deref())
+}
+
+/// An entry whose folder has no program any more is left over from a removed one.
+#[cfg_attr(not(windows), allow(dead_code))]
+fn installed_with(exe: &Path, entry: Option<&str>) -> Option<bool> {
+    if matches!(of_with(exe, entry), Place::Installed { .. }) {
+        return Some(true);
+    }
+    let dir = entry?.trim().trim_matches('"');
+    (!dir.is_empty() && Path::new(dir).join("bolttorrent.exe").is_file()).then_some(false)
+}
+
 /// `entry`: the folder Settings > Apps names for BoltTorrent.
 #[cfg_attr(not(windows), allow(dead_code))]
 fn of_with(exe: &Path, entry: Option<&str>) -> Place {
@@ -175,6 +193,15 @@ mod tests {
         assert_eq!(of_with(&exe, Some(&format!("{}\\", text.to_uppercase()))), installed);
         assert_eq!(of_with(&exe, Some("C:\\elsewhere")), Place::Loose);
         assert_eq!(of_with(&exe, Some("")), Place::Loose);
+
+        // A portable copy asks whether there is an installed one beside it.
+        let stick = t.path().join("stick").join("bolttorrent.exe");
+        assert_eq!(installed_with(&stick, None), None);
+        assert_eq!(installed_with(&stick, Some(&text)), None, "removed by hand, the entry is left");
+        std::fs::write(&exe, "MZ").unwrap();
+        assert_eq!(installed_with(&stick, Some(&format!("\"{text}\""))), Some(false));
+        assert_eq!(installed_with(&stick, Some("")), None);
+        assert_eq!(installed_with(&exe, Some(&text)), Some(true));
 
         // The installed folder copied to a stick: the record is there, the entry names another.
         std::fs::write(dir.join(RECORD), r#"{"version":"2.1.0","files":[]}"#).unwrap();

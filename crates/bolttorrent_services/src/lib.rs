@@ -25,6 +25,7 @@ pub mod launch;
 mod notify;
 mod peerinfo;
 mod pieces;
+pub mod portable;
 pub mod plugins;
 mod qb_import;
 /// The title of a release taken apart, and an RSS rule made of it.

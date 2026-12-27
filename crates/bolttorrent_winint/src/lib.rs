@@ -160,6 +160,11 @@ pub fn autostart(root: &Root) -> bool {
     root.reg.get(&root.run_key(), RUN_VALUE).is_some() && !autostart_refused(root)
 }
 
+/// The same for this `exe` alone.
+pub fn autostart_of(root: &Root, exe: &Path) -> bool {
+    autostart(root) && points_to(autostart_command(root), exe)
+}
+
 /// Switched off in Task Manager or in Settings › Apps › Startup: Windows keeps the Run entry and
 /// notes the refusal here, with an odd first byte (2 or 6: on, 3 or 7: off).
 fn autostart_refused(root: &Root) -> bool {
@@ -511,6 +516,7 @@ pub(crate) mod tests {
             assert!(!autostart(r));
             set_autostart(r, true, exe).unwrap();
             assert!(autostart(r));
+            assert!(autostart_of(r, exe) && !autostart_of(r, Path::new("E:\\stick\\bolttorrent.exe")));
             assert_eq!(
                 r.reg().get(&r.run_key(), RUN_VALUE).unwrap(),
                 "\"C:\\Apps\\BoltTorrent\\bolttorrent.exe\" --minimized"

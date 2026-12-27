@@ -17,7 +17,7 @@ use crate::{
     theme::{self, Palette},
     views::{
         dialogs::{Btn, Size, btn, svg_btn, tip},
-        settings::updates::{fault_words, package_words},
+        settings::updates::{and_keep_the_folder, fault_words, package_words},
         tablo::figures_width,
     },
 };
@@ -226,11 +226,13 @@ impl NewsView {
                 )
             }
             _ if portable => (
-                L(
-                    "This is a portable copy: download the new one and replace the files.",
-                    "Эта копия переносная: скачайте новую и\u{a0}замените файлы.",
-                )
-                .into(),
+                and_keep_the_folder(
+                    L(
+                        "This is a portable copy: download the new one and replace the files.",
+                        "Эта копия переносная: скачайте новую и\u{a0}замените файлы.",
+                    )
+                    .into(),
+                ),
                 false,
                 vec![by_hand(Btn::Primary)],
             ),

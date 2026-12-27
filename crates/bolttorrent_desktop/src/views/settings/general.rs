@@ -22,6 +22,15 @@ use crate::{
     views::dialogs::{OnPick, select, settings_file},
 };
 
+/// A portable copy goes on with the list in the usual place, and its own folder is empty.
+fn how_to_carry(own: &std::path::Path) -> String {
+    Lf!(
+        "To keep all this next to the portable BoltTorrent: quit it, move everything from the folder above into this one, and start it again:\n{folder}",
+        "Чтобы всё это лежало рядом с\u{a0}переносным BoltTorrent, закройте его, перенесите всё из\u{a0}папки выше в\u{a0}эту и\u{a0}запустите снова:\n{folder}",
+        folder = own.display(),
+    )
+}
+
 /// The window's settings of a new install, as the services fill them in (they have no
 /// `Default`; `defaults.rs` reads them the same way).
 fn fresh() -> &'static bolttorrent_services::AppSettings {
@@ -124,12 +133,17 @@ impl SettingsView {
             cx,
         );
         let data_dir = app.data_dir.clone();
+        let mut data_hint = Lf!(
+            "The torrent list, event log, daily history and .torrent copies\n{data_dir}",
+            "Список раздач, журнал событий, история по дням и\u{a0}копии .torrent\n{data_dir}",
+            data_dir = app.data_dir,
+        );
+        if let Some(own) = bolttorrent_services::portable::waits_for(app.data_dir.as_ref()) {
+            data_hint.push_str("\n\n");
+            data_hint.push_str(&how_to_carry(own));
+        }
         let data = ui::Row::new("set-data-row", L("BoltTorrent's data folder", "Папка данных BoltTorrent"))
-            .hint(Lf!(
-                "The torrent list, event log, daily history and .torrent copies\n{data_dir}",
-                "Список раздач, журнал событий, история по дням и\u{a0}копии .torrent\n{data_dir}",
-                data_dir = app.data_dir,
-            ))
+            .hint(data_hint)
             .keywords("folder data папка")
             .control(
                 ui::button("set-data-dir", Some("folder-open"), L("Open", "Открыть"), p).on_click(

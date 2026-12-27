@@ -47,6 +47,8 @@ use manifest::{MANIFEST_FILE, MANIFEST_MAX, Manifest, PUBLIC_KEYS, Pack, System,
 use news::News;
 pub use news::{Highlight, OwnNews, Picture, Section, VersionNews};
 use place::Place;
+#[cfg(windows)]
+pub(crate) use place::installed;
 
 /// This build's version.
 /// (`tools\update-test.ps1` builds the app once more as a higher version without touching the

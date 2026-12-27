@@ -4,6 +4,7 @@ use std::{
     net::{IpAddr, SocketAddr},
     path::{Path, PathBuf},
     str::FromStr,
+    sync::OnceLock,
 };
 
 use anyhow::Context;
@@ -159,7 +160,8 @@ ipv6 = false
 # Only if a tracker rejects the client: an 8-character peer id prefix.
 # peer_id_prefix = "-qB4650-"
 
-# Where the torrent list and resume data are kept (default: %APPDATA%\bolttorrent).
+# Where the torrent list and resume data are kept (default: %APPDATA%\bolttorrent, or the folder
+# bolttorrent-data next to a portable bolttorrent.exe).
 # data_dir = "D:\\bolttorrent-data"
 
 # DHT for public torrents only. The DHT socket and DNS lookups for bootstrap
@@ -204,6 +206,7 @@ fn template() -> std::borrow::Cow<'static, str> {
             " (Windows reserves\n# some port ranges for Hyper-V/WSL; if the port is unavailable, a random one is used.)",
             "\n# If the port is unavailable, a random one is used.",
         )
+        .replace(", or the folder\n# bolttorrent-data next to a portable bolttorrent.exe", "")
         .replace("%APPDATA%\\bolttorrent", folder)
         .replace("D:\\\\bolttorrent-data", other_folder)
         .into()
@@ -218,11 +221,28 @@ pub const EXAMPLE_DIR: &str = if cfg!(target_os = "macos") {
     "D:\\"
 };
 
+/// See `Config::keep_in`.
+static OWN_DIR: OnceLock<PathBuf> = OnceLock::new();
+
 impl Config {
-    /// `%APPDATA%\bolttorrent`; macOS: `~/Library/Application Support/BoltTorrent`;
+    /// A portable copy of Windows: `dir` is the default folder of this process from here on. Said once, at
+    /// the start, before anybody asks for `default_dir`.
+    pub fn keep_in(dir: PathBuf) {
+        let _ = OWN_DIR.set(dir);
+    }
+
+    /// The folder of a portable copy (`keep_in`).
+    pub fn own_dir() -> Option<&'static Path> {
+        OWN_DIR.get().map(PathBuf::as_path)
+    }
+
+    /// A portable copy's own folder, else `%APPDATA%\bolttorrent`; macOS: `~/Library/Application Support/BoltTorrent`;
     /// Linux: `$XDG_DATA_HOME/bolttorrent` or `~/.local/share/bolttorrent` (or
     /// `./bolttorrent-data` when the system does not say where that is).
     pub fn default_dir() -> PathBuf {
+        if let Some(own) = Self::own_dir() {
+            return own.to_owned();
+        }
         let base = if cfg!(target_os = "macos") {
             std::env::home_dir().map(|h| h.join("Library/Application Support/BoltTorrent"))
         } else if cfg!(target_os = "linux") {
@@ -346,7 +366,7 @@ mod tests {
     #[test]
     fn the_first_file_speaks_of_the_system_it_is_on() {
         let text = template();
-        for word in ["Windows", "Network Connections", "APPDATA", "D:"] {
+        for word in ["Windows", "Network Connections", "APPDATA", "D:", "portable"] {
             assert!(!text.contains(word), "{word}: {text}");
         }
         assert!(EXAMPLE_DIR.starts_with('/'));

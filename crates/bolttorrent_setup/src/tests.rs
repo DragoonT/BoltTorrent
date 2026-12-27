@@ -759,6 +759,23 @@ fn seeds(b: &Bench) -> PathBuf {
     data
 }
 
+/// `bolttorrent_services::portable`: a list beside the exe is nobody's to delete, and the person is told.
+#[test]
+fn the_folder_of_a_portable_copy_survives_an_update_and_an_uninstall() {
+    let mut b = Bench::new();
+    b.install(&b.v1.clone(), Options::default()).unwrap();
+    let list = b.dir().join("bolttorrent-data").join("seeds.json");
+    std::fs::create_dir_all(list.parent().unwrap()).unwrap();
+    std::fs::write(&list, "[]").unwrap();
+    let req = update(&b);
+    b.run(&b.v2.clone(), &req).unwrap();
+    assert!(list.is_file());
+    let out = b.uninstall(true).unwrap();
+    assert!(list.is_file() && !b.dir().join(APP_EXE).exists());
+    let dir = b.dir().display().to_string();
+    assert!(out.notes.iter().any(|n| n.contains(&dir)), "{:?}", out.notes);
+}
+
 #[test]
 fn uninstall_removes_bolttorrent_and_keeps_the_list() {
     let mut b = Bench::new();

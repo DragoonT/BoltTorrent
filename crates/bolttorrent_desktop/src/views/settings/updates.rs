@@ -205,10 +205,10 @@ pub fn state_words(v: &UpdateView, say: &Say, now: u64) -> String {
             ),
             _ => L("Not checked for a newer version yet", "Ещё не проверяли, есть ли версия новее").into(),
         },
-        Say::Out(_) if v.place == UpdatePlace::Portable => Lf!(
+        Say::Out(_) if v.place == UpdatePlace::Portable => and_keep_the_folder(Lf!(
             "Version {version} is out. This is a portable copy: download the new one and replace the files.",
             "Вышла версия {version}. Эта копия переносная: скачайте новую и замените файлы",
-        ),
+        )),
         Say::Out(_) if let UpdatePlace::Package(from) = v.place => Lf!(
             "Version {version} is out. {how}",
             "Вышла версия {version}. {how}",
@@ -267,6 +267,19 @@ pub fn package_words(from: Package) -> &'static str {
             "Обновите его так\u{a0}же, как ставили.",
         ),
     }
+}
+
+/// After the words that a portable copy's files are to be replaced: not the folder with the list, if this
+/// copy has one.
+pub fn and_keep_the_folder(words: String) -> String {
+    if bolttorrent_services::portable::home().is_none() {
+        return words;
+    }
+    let keep = L(
+        "Keep the folder bolttorrent-data: your list and settings are in it.",
+        "Папку bolttorrent-data не\u{a0}удаляйте: в\u{a0}ней ваш список и\u{a0}настройки.",
+    );
+    format!("{words}\n{keep}")
 }
 
 fn mode_words(mode: UpdateMode, place: UpdatePlace) -> &'static str {

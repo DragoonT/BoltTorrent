@@ -64,7 +64,7 @@ $install = @'
 | File | For |
 | --- | --- |
 | **bolttorrent-setup.exe** | The installer: for your user only, no administrator rights, with a Start menu shortcut and an entry in Settings → Apps. It updates itself from here |
-| **bolttorrent-{VERSION}-windows-x64.zip** | The portable copy: unpack it anywhere and run `bolttorrent.exe`. It tells you about new versions, you replace the files |
+| **bolttorrent-{VERSION}-windows-x64.zip** | The portable copy: unpack it anywhere and run `bolttorrent.exe`. Its list and settings are in `bolttorrent-data` beside it. It tells you about new versions, you replace the files |
 | **bolttorrent-macos-arm64.dmg** | Mac with Apple silicon (M-series chip) |
 | **bolttorrent-macos-x86_64.dmg** | Mac with an Intel processor |
 | **bolttorrent-macos-universal.dmg** | Either Mac: both in one app, twice the size |

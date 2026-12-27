@@ -141,8 +141,12 @@ pub(crate) fn starts_with_system() -> bool {
     return crate::mac::autostart();
     #[cfg(target_os = "linux")]
     return crate::linux::desktop::autostart();
+    // A portable copy has a list of its own: the installed one's entry is not its switch.
     #[cfg(windows)]
-    winint::autostart(&Root::user())
+    match exe() {
+        Ok(exe) if crate::portable::home().is_some() => winint::autostart_of(&Root::user(), &exe),
+        _ => winint::autostart(&Root::user()),
+    }
 }
 
 fn start_with_system(on: bool) -> anyhow::Result<()> {

@@ -22,8 +22,18 @@ What BoltTorrent needs to run: [System requirements](FEATURES.md#system-requirem
 The program goes to `%LOCALAPPDATA%\Programs\BoltTorrent`; another folder can be chosen under **Options** in the installer.
 
 **Without installing:** the [releases page](https://github.com/Piwqust/BoltTorrent/releases/latest) has a portable `bolttorrent-…-windows-x64.zip`. Unpack it
-and run `bolttorrent.exe`. It keeps its list and settings in the same `%APPDATA%\bolttorrent` as an installed copy; the
-[configuration file](#the-configuration-file) can say another folder. A portable copy does not update itself.
+where you may change files and run `bolttorrent.exe`. Its list and settings are in the folder `bolttorrent-data` next to it, so you can
+carry the whole folder to another place or computer. A portable copy does not update itself: unpack the new zip over the old
+files and leave `bolttorrent-data` where it is.
+
+- **You used the zip up to 2.9.0?** Its list is in `%APPDATA%\bolttorrent`, and BoltTorrent goes on using it while `bolttorrent-data` is
+  empty and no BoltTorrent is installed. To move it: quit BoltTorrent, move everything from `%APPDATA%\bolttorrent` into `bolttorrent-data`,
+  and start it again. Move, do not copy: two copies of one list would seed the same torrents twice
+- **An installed BoltTorrent on the same computer** keeps its own list. The portable one starts with an empty list and leaves that one alone
+- **On another computer** type your saved passwords again (mail, remote servers): only the same Windows user on the same computer can
+  read them. The folders of your downloads have to be there under the same paths
+- **Without the folder `bolttorrent-data`** the program uses `%APPDATA%\bolttorrent`, as an installed copy does. `--config` goes before both
+- **As a server** (`--server`) it keeps its data where [the server](SERVER.md) always does, not in `bolttorrent-data`
 
 ## Mac
 
@@ -202,7 +212,7 @@ where it was. **What's new** can be opened again at any time, also with the vers
   it. If macOS does not let it, switch BoltTorrent on in **System Settings → Privacy & Security → App Management** and try again
 - **On Linux** the AppImage updates itself, in the folder where it lies and under the name you gave it. In a folder you may not
   write to it only tells you. A copy from a `.deb`, an `.rpm`, a `.flatpak` or the archive tells you too: install the new one over the old one
-- **A portable copy** only tells you about new versions: replace the files yourself
+- **A portable copy** only tells you about new versions: replace the files yourself, and keep the folder `bolttorrent-data`
 
 How it works inside: [Releasing BoltTorrent](RELEASING.md#how-the-app-updates-itself).
 
@@ -211,6 +221,7 @@ How it works inside: [Releasing BoltTorrent](RELEASING.md#how-the-app-updates-it
 | | |
 | --- | --- |
 | Windows | `%APPDATA%\bolttorrent` |
+| Windows, portable | `bolttorrent-data` next to `bolttorrent.exe` ([more](#windows)) |
 | Mac | `~/Library/Application Support/BoltTorrent` |
 | Linux | `~/.local/share/bolttorrent`, or `bolttorrent` in `$XDG_DATA_HOME` |
 | Linux, Flatpak | `~/.var/app/io.github.piwqust.BoltTorrent/data/bolttorrent` |

@@ -379,7 +379,7 @@ impl MiniPrefs {
 }
 
 pub fn path() -> Option<PathBuf> {
-    if cfg!(target_os = "macos") {
+    if cfg!(target_os = "macos") || bolttorrent_services::portable::home().is_some() {
         return Some(bolttorrent_core::Config::default_dir().join("window.json"));
     }
     std::env::var_os("APPDATA").map(|d| PathBuf::from(d).join("bolttorrent").join("window.json"))
