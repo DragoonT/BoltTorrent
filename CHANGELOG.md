@@ -155,6 +155,7 @@ items into the signed update file. -->
 - **Open folder** of a torrent that is a single file opens its folder with the file selected, in the list, the details, the tray and the notification.
 - Windows: folders open in the file manager you have set for them, such as Directory Opus or Total Commander. Until now it was always Explorer.
 - Sorted by the date completed, by the time left, by category or by any other column, torrents that have nothing in it stand last in both directions.
+- Peers sorted by address go by the numbers in it: 10.0.0.2 comes before 10.0.0.10.
 
 ## 2.9.1 — 2026-12-27
 

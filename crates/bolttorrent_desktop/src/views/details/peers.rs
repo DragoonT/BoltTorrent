@@ -1,6 +1,9 @@
 //! The peers of both looks' tables: by what they go, and the lines of them in sight.
 
-use std::cmp::Ordering;
+use std::{
+    cmp::Ordering,
+    net::{IpAddr, SocketAddr},
+};
 
 use gpui_kit::{AnyElement, Context, Div, Window};
 
@@ -44,6 +47,23 @@ impl PeerSort {
     }
 }
 
+/// An address as the table goes by it (issue #169): IPv4 by number, then IPv6, then what is no IP address
+/// (I2P) by its letters.
+#[derive(Debug, PartialEq, Eq, PartialOrd, Ord)]
+enum Place {
+    Ip(IpAddr, u16),
+    Name(String),
+}
+
+impl Place {
+    fn of(addr: &str) -> Self {
+        match addr.parse::<SocketAddr>() {
+            Ok(a) => Self::Ip(a.ip().to_canonical(), a.port()),
+            Err(_) => Self::Name(addr.to_lowercase()),
+        }
+    }
+}
+
 /// The peers in the table's order: the chosen column, biggest first for numbers; `back` turns
 /// it round. A value the peer has not told is last either way.
 pub fn sorted(rows: &[PeerDetail], key: PeerSort, back: bool, all: bool) -> Vec<&PeerDetail> {
@@ -62,7 +82,6 @@ pub fn sorted(rows: &[PeerDetail], key: PeerSort, back: bool, all: bool) -> Vec<
     let shown = rows.iter().filter(|p| all || p.state == "live");
     let text = |p: &PeerDetail| -> Option<String> {
         match key {
-            PeerSort::Addr => Some(p.addr.to_lowercase()),
             PeerSort::Client => Some(p.client.as_deref().unwrap_or("").to_lowercase()),
             PeerSort::Country => p.country.clone(),
             PeerSort::Flags => Some(p.flags.clone()),
@@ -81,8 +100,13 @@ pub fn sorted(rows: &[PeerDetail], key: PeerSort, back: bool, all: bool) -> Vec<
         }
     };
     match key {
-        PeerSort::Addr
-        | PeerSort::Client
+        PeerSort::Addr => {
+            // Read once each: hundreds of them are sorted every second.
+            let mut v: Vec<_> = shown.map(|p| (Some(Place::of(&p.addr)), p)).collect();
+            v.sort_by(|a, b| order(&a.0, &b.0, back, Place::cmp));
+            v.into_iter().map(|x| x.1).collect()
+        }
+        PeerSort::Client
         | PeerSort::Country
         | PeerSort::Flags
         | PeerSort::Files => {
@@ -162,6 +186,26 @@ mod tests {
             up_bps: up,
             ..Default::default()
         }
+    }
+
+    #[test]
+    fn addresses_go_by_their_numbers() {
+        let i2p = "abcd.b32.i2p";
+        let order = [
+            "10.0.0.2:6881", "10.0.0.10:80", "10.0.0.10:6881", "10.0.0.20:1", "100.1.1.1:1",
+            "[2001:db8::9]:1", "[2001:db8::10]:1", i2p,
+        ];
+        let mut rows: Vec<PeerDetail> = order.iter().map(|a| peer(a, "live", 0)).collect();
+        rows.sort_by(|a, b| a.addr.cmp(&b.addr));
+        let by = |back| -> Vec<&str> {
+            sorted(&rows, PeerSort::Addr, back, true).iter().map(|p| p.addr.as_str()).collect()
+        };
+        assert_eq!(by(false), order);
+        let mut turned = order;
+        turned.reverse();
+        assert_eq!(by(true), turned);
+        // An IPv4 address told as an IPv6 one stands among its own.
+        assert_eq!(Place::of("[::ffff:10.0.0.2]:6881"), Place::of("10.0.0.2:6881"));
     }
 
     #[test]
