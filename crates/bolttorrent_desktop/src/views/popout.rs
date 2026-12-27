@@ -263,7 +263,17 @@ fn open_as(
             let id = cx.primary_display().map(|d| d.id());
             (id, Bounds::centered(id, size(px(w), px(h)), cx))
         });
-    let (min_w, min_h) = min_size(panel);
+    let free = cx.displays().into_iter().find(|d| Some(d.id()) == display_id).map(|d| d.visible_bounds());
+    let (least, bounds) = match free {
+        Some(free) => (
+            crate::place::least_on(free.size, min_size(panel)),
+            Bounds::new(bounds.origin, bounds.size.min(&free.size)),
+        ),
+        None => {
+            let (w, h) = min_size(panel);
+            (size(px(w), px(h)), bounds)
+        }
+    };
     let options = WindowOptions {
         display_id,
         show: !offscreen,
@@ -275,7 +285,7 @@ fn open_as(
             traffic_light_position: Some(chrome::lights(crate::theme::Fit::DESIGN.classic_title)),
             ..TitleBar::title_bar_options()
         }),
-        window_min_size: Some(size(px(min_w), px(min_h))),
+        window_min_size: Some(least),
         window_decorations: chrome::decorations(),
         ..TitleBar::window_options()
     };

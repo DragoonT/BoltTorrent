@@ -157,6 +157,7 @@ items into the signed update file. -->
 - Sorted by the date completed, by the time left, by category or by any other column, torrents that have nothing in it stand last in both directions.
 - Peers sorted by address go by the numbers in it: 10.0.0.2 comes before 10.0.0.10.
 - Names are sorted by the alphabet in every list: "ё" stands beside "е" and "č" beside "c", no longer after the last letter. The files of a torrent follow the same order.
+- On a small or strongly scaled screen the window fits: its smallest size is no longer more than the screen has room for, and a window left bigger than its screen opens at the screen's size.
 
 ## 2.9.1 — 2026-12-27
 

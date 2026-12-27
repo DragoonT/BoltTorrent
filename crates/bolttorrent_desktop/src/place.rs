@@ -4,7 +4,7 @@
 //! What is kept is the window's normal place (`prefs::MainPlacement`): a window snapped to half of
 //! the screen, or maximised, keeps the one it had before that, and opens at it again.
 
-use gpui_kit::{App, Bounds, DisplayId, Pixels, WindowBounds, point, px, size};
+use gpui_kit::{App, Bounds, DisplayId, Pixels, Size, WindowBounds, point, px, size};
 
 use crate::prefs::MainPlacement;
 
@@ -35,15 +35,28 @@ pub fn screens(cx: &App) -> Vec<Screen> {
     out
 }
 
+/// How a window opens: on this screen, there, and never smaller than `least`.
+pub struct Opens {
+    pub screen: Option<DisplayId>,
+    pub bounds: WindowBounds,
+    pub least: Size<Pixels>,
+}
+
+/// The smallest size of a window on a screen with so much room free: `least`, or all there is where
+/// that is less, for a window whose edges cannot be seen cannot be made to fit (issue #166).
+pub fn least_on(free: Size<Pixels>, least: (f32, f32)) -> Size<Pixels> {
+    size(px(least.0), px(least.1)).min(&free)
+}
+
 /// The screen and the place on it: `saved`, while its screen is still there and it lies on it, else
-/// as big in the middle of the main one; `first` with nothing saved. Never more than the main
-/// screen has room for, nor less than `least`.
+/// as big in the middle of the main one; `first` with nothing saved. Never more than the screen has
+/// room for, nor less than `least` where it has that much.
 pub fn opens_at(
     saved: Option<&MainPlacement>,
     screens: &[Screen],
     first: (f32, f32),
     least: (f32, f32),
-) -> (Option<DisplayId>, WindowBounds) {
+) -> Opens {
     let saved = saved.filter(|p| !(cfg!(windows) && nobody_chose(p, screens)));
     let state = |b| match saved {
         Some(p) if p.maximized => WindowBounds::Maximized(b),
@@ -53,21 +66,36 @@ pub fn opens_at(
         && let Some(screen) = screen_of(p, screens)
     {
         let [x, y, w, h] = p.bounds;
-        let big = size(px(w.max(least.0)), px(h.max(least.1)));
-        let b = Bounds::new(point(px(x), px(y)), big);
+        let least = least_on(screen.free.size, least);
+        let mut b = Bounds::new(point(px(x), px(y)), size(px(w), px(h)).max(&least));
+        // As big as its screen or bigger, as the smallest window once was on a small one. One that lies
+        // over two screens is meant to be.
+        if !screens.iter().any(|s| s.id != screen.id && s.all.intersects(&b)) {
+            if b.size.width >= screen.free.size.width {
+                (b.origin.x, b.size.width) = (screen.free.origin.x, screen.free.size.width);
+            }
+            if b.size.height >= screen.free.size.height {
+                (b.origin.y, b.size.height) = (screen.free.origin.y, screen.free.size.height);
+            }
+        }
         // GPUI puts a window whose middle is elsewhere at a size of its own.
         if screen.all.contains(&b.center()) {
-            return (Some(screen.id), state(b));
+            return Opens { screen: Some(screen.id), bounds: state(b), least };
         }
     }
     let (w, h) = saved.map_or(first, |p| (p.bounds[2], p.bounds[3]));
-    let want = size(px(w.max(least.0)), px(h.max(least.1)));
+    let want = size(px(w), px(h));
     match screens.first() {
         Some(main) => {
-            let b = Bounds::centered_at(main.free.center(), want.min(&main.free.size));
-            (Some(main.id), state(b))
+            let least = least_on(main.free.size, least);
+            let b = Bounds::centered_at(main.free.center(), want.max(&least).min(&main.free.size));
+            Opens { screen: Some(main.id), bounds: state(b), least }
         }
-        None => (None, state(Bounds::new(point(px(0.), px(0.)), want))),
+        None => {
+            let least = size(px(least.0), px(least.1));
+            let b = Bounds::new(point(px(0.), px(0.)), want.max(&least));
+            Opens { screen: None, bounds: state(b), least }
+        }
     }
 }
 
@@ -105,6 +133,44 @@ mod tests {
             screen(1, "main", [0., 0., 3072., 1728.], 48.),
             screen(2, "beside", [3072., -108., 1152., 2048.], 48.),
         ]
+    }
+
+    /// `super::opens_at` without the smallest size.
+    fn opens_at(
+        saved: Option<&MainPlacement>,
+        screens: &[Screen],
+        first: (f32, f32),
+        least: (f32, f32),
+    ) -> (Option<DisplayId>, WindowBounds) {
+        let at = super::opens_at(saved, screens, first, least);
+        (at.screen, at.bounds)
+    }
+
+    /// Issue #166: 1366 × 768 at 150 %, with a taskbar. The design's 960 × 640 do not go there.
+    #[test]
+    fn on_a_small_screen_the_window_fits_and_can_be_made_to() {
+        let small = [screen(1, "main", [0., 0., 911., 512.], 32.)];
+        // The size its old smallest one left behind, one that fits, and none.
+        let left = place([20., 10., 960., 640.], false, "main");
+        let fits = place([20., 10., 800., 300.], false, "main");
+        for (saved, want) in [
+            (None, [0., 0., 911., 480.]),
+            (Some(&left), [0., 0., 911., 480.]),
+            (Some(&fits), [0., 0., 911., 480.]),
+        ] {
+            let at = super::opens_at(saved, &small, FIRST, LEAST);
+            let [_, _, w, h] = numbers(&at.bounds);
+            assert_eq!([w, h], [want[2], want[3]], "{saved:?}");
+            assert_eq!(at.least, size(px(911.), px(480.)));
+        }
+        let at = super::opens_at(Some(&left), &small, FIRST, LEAST);
+        assert_eq!(numbers(&at.bounds), [0., 0., 911., 480.]);
+        // Where there is room it is the design's, as ever.
+        assert_eq!(super::opens_at(None, &two(), FIRST, LEAST).least, size(px(960.), px(640.)));
+        // A window over two screens keeps its size, though neither has room for it.
+        let wide = place([2000., 100., 2100., 900.], false, "main");
+        let (_, at) = opens_at(Some(&wide), &two(), FIRST, LEAST);
+        assert_eq!(numbers(&at), wide.bounds);
     }
 
     fn place(bounds: [f32; 4], maximized: bool, display: &str) -> MainPlacement {

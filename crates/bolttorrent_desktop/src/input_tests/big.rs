@@ -5,7 +5,7 @@ use std::{sync::Arc, time::Instant};
 
 use gpui_kit::{Modifiers, TestAppContext, point, px};
 
-use super::{Win, open_on};
+use super::{Win, open, open_on};
 use crate::{
     api::{
         Backend as _, Kind, SavedTab, SearchResult, SearchSession, Source,
@@ -333,4 +333,24 @@ fn results_are_drawn_where_they_are_seen(cx: &mut TestAppContext) {
     let second = w.cx.debug_bounds("sx-r-1").expect("the second result");
     assert!(first.size.height > second.size.height, "the long name takes more lines");
     only_what_is_seen(&mut w, "sx-r-", N, (first.center().x.as_f32(), 500.));
+}
+
+/// Issue #166: the choice of the look on a small screen scrolls to its end, and stands still where it fits.
+#[gpui_kit::test]
+fn the_choice_of_the_look_scrolls_in_a_low_window(cx: &mut TestAppContext) {
+    let mut w = open(cx, Look::Tablo);
+    w.update_model(|m, _| m.dialogs.picking_look = true);
+    let end = |w: &mut Win, h: f32| {
+        w.cx.simulate_resize(gpui_kit::size(px(911.), px(h)));
+        w.frames(3);
+        for _ in 0..4 {
+            wheel(w, (450., h / 2.), -300.);
+        }
+        w.frames(3);
+        w.cx.debug_bounds("pick-hint").expect("drawn").bottom().as_f32()
+    };
+    let low = end(&mut w, 480.);
+    assert!(low <= 480., "the last line ends at {low}");
+    let high = end(&mut w, 900.);
+    assert!((600. ..860.).contains(&high), "in the middle: {high}");
 }

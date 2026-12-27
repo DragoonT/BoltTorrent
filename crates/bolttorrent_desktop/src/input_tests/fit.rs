@@ -133,6 +133,10 @@ impl Pane {
         };
         let size = |(w, h), text| Size { w, h, text };
         let mut out = vec![size(min(1.25), 125), size(big, 125), size(big, 100), size(min(1.), 100)];
+        // The room of a screen of 1366 × 768 at 150 %, less than the design's smallest (issue #166).
+        if self == Pane::Main && !theme::on_mac() {
+            out.push(size((911., 480.), 100));
+        }
         out.dedup();
         if self == Pane::Mini {
             // It has one size and nothing to scroll.

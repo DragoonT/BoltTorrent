@@ -578,7 +578,11 @@ impl AppView {
             }
             theme::apply(cx, dark, want.1, mica, want.2, &want.3);
             // Bigger text in the smallest window of a Mac: the window takes the room for it.
-            let (now, min) = (chrome::room(window), sz::window_min(want.3.text_scale()));
+            let (now, mut min) = (chrome::room(window), sz::window_min(want.3.text_scale()));
+            if let Some(screen) = window.display(cx) {
+                let least = crate::place::least_on(screen.visible_bounds().size, min);
+                min = (least.width.as_f32(), least.height.as_f32());
+            }
             if self.applied.as_ref().is_some_and(|a| a.3.text_size < want.3.text_size)
                 && (now.width < px(min.0) || now.height < px(min.1))
                 && theme::on_mac()
@@ -1335,25 +1339,28 @@ impl MainWindow {
         // Size and display are chosen together: with several monitors of different scale
         // GPUI throws a size away that does not belong to the display the window opens on.
         let (w, h) = chrome::with_frame(self.size);
-        let (min_w, min_h) = sz::window_min(prefs.appearance.text_scale());
+        let mut least = sz::window_min(prefs.appearance.text_scale());
+        if !self.keeps_place {
+            // A picture is as small as it was asked for, to see the window of a small screen.
+            least = (least.0.min(w), least.1.min(h));
+        }
         // The real window opens where it was last time (`AppView::placement_changed`); pictures,
         // films and the demo keep their own size.
         let saved = prefs.main.as_ref().filter(|_| self.keeps_place);
         let screens = crate::place::screens(cx);
-        let (display_id, window_bounds) =
-            crate::place::opens_at(saved, &screens, (w, h), (min_w, min_h));
+        let at = crate::place::opens_at(saved, &screens, (w, h), least);
         let base = TitleBar::window_options();
         WindowOptions {
             // A window behind others is drawn half as often: one off screen is looked at in
             // films and measured, as the one in front would be.
             inactive_frame_interval: base.inactive_frame_interval.filter(|_| !self.offscreen),
-            display_id,
+            display_id: at.screen,
             app_id: Some(sys::app_id().into()),
             // `--offscreen`: created hidden and never activated; `sys` shows it parked
             // and transparent, so automatic checks flash nothing on the user's screen.
             show: self.show,
             focus: self.show,
-            window_bounds: Some(window_bounds),
+            window_bounds: Some(at.bounds),
             window_background: if self.mica && prefs.appearance.mica {
                 WindowBackgroundAppearance::MicaBackdrop
             } else {
@@ -1363,7 +1370,7 @@ impl MainWindow {
                 title: Some("BoltTorrent".into()),
                 ..TitleBar::title_bar_options()
             }),
-            window_min_size: Some(size(px(min_w), px(min_h))),
+            window_min_size: Some(at.least),
             window_decorations: chrome::decorations(),
             ..base
         }

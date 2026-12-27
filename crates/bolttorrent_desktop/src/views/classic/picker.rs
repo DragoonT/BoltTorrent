@@ -38,6 +38,8 @@ pub struct LookPicker {
     /// Picked: the choice fades out from this moment.
     closing: Option<Instant>,
     was_open: bool,
+    /// Lower than the cards, the window scrolls to the end of them (issue #166).
+    scroll: gpui_kit::ScrollHandle,
 }
 
 const LOOKS: [Look; 2] = [Look::Tablo, Look::Classic];
@@ -52,6 +54,7 @@ impl LookPicker {
             hovered: None,
             closing: None,
             was_open: false,
+            scroll: gpui_kit::ScrollHandle::new(),
         }
     }
 
@@ -628,6 +631,56 @@ impl Render for LookPicker {
             );
         }
 
+        // In the middle where there is room; a lower window scrolls it.
+        let bar = crate::theme::Fit::DESIGN.classic_title;
+        let low = crate::chrome::room(window).height.as_f32() - bar;
+        let page = div()
+            .min_h(px(low))
+            .col()
+            .items_center()
+            .justify_center()
+            .gap(px(28.))
+            .pb(px(40.))
+            .mt(px(motion::RISE * gone))
+            .child(
+                div()
+                    .col()
+                    .items_center()
+                    .gap(px(8.))
+                    .child(
+                        div()
+                            .font_family(theme::font_display())
+                            .text_size(theme::fs(28.))
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(p.text)
+                            .child(L(
+                                "How should BoltTorrent look?",
+                                "Как будет выглядеть BoltTorrent?",
+                            )),
+                    )
+                    .child(
+                        div()
+                            .text_size(theme::fs(13.5))
+                            .text_color(p.text_2)
+                            .child(L(
+                                "Pick the look you like. You can change it in Settings → Appearance.",
+                                "Выберите вид окна по душе. Сменить можно в Настройках → Оформление.",
+                            )),
+                    ),
+            )
+            .child(cards)
+            .child(
+                div()
+                    .debug_selector(|| "pick-hint".into())
+                    .text_size(theme::fs(12.))
+                    .text_color(p.text_3)
+                    // A click on a card picks it at once; the keys go in two steps.
+                    .child(L(
+                        "Click a look or choose with ← → and Enter",
+                        "Щёлкните вид или выберите ← → и Enter",
+                    )),
+            );
+
         div()
             .id("look-picker")
             .track_focus(&self.focus)
@@ -654,7 +707,7 @@ impl Render for LookPicker {
             }))
             .child(
                 div()
-                    .h(px(crate::theme::Fit::DESIGN.classic_title))
+                    .h(px(bar))
                     .flex_shrink_0()
                     .flex()
                     .child(
@@ -678,50 +731,19 @@ impl Render for LookPicker {
             )
             .child(
                 div()
+                    .relative()
                     .flex_1()
-                    .col()
-                    .items_center()
-                    .justify_center()
-                    .gap(px(28.))
-                    .pb(px(40.))
-                    .mt(px(motion::RISE * gone))
+                    .min_h_0()
                     .child(
                         div()
-                            .col()
-                            .items_center()
-                            .gap(px(8.))
-                            .child(
-                                div()
-                                    .font_family(theme::font_display())
-                                    .text_size(theme::fs(28.))
-                                    .font_weight(FontWeight::SEMIBOLD)
-                                    .text_color(p.text)
-                                    .child(L(
-                                        "How should BoltTorrent look?",
-                                        "Как будет выглядеть BoltTorrent?",
-                                    )),
-                            )
-                            .child(
-                                div()
-                                    .text_size(theme::fs(13.5))
-                                    .text_color(p.text_2)
-                                    .child(L(
-                                        "Pick the look you like. You can change it in Settings → Appearance.",
-                                        "Выберите вид окна по душе. Сменить можно в Настройках → Оформление.",
-                                    )),
-                            ),
+                            .id("pick-scroll")
+                            .debug_selector(|| "pick-scroll".into())
+                            .size_full()
+                            .overflow_y_scroll()
+                            .track_scroll(&self.scroll)
+                            .child(page),
                     )
-                    .child(cards)
-                    .child(
-                        div()
-                            .text_size(theme::fs(12.))
-                            .text_color(p.text_3)
-                            // A click on a card picks it at once; the keys go in two steps.
-                            .child(L(
-                                "Click a look or choose with ← → and Enter",
-                                "Щёлкните вид или выберите ← → и Enter",
-                            )),
-                    ),
+                    .children(crate::views::dialogs::scroll_thumb(&self.scroll, p.line_2)),
             )
             .into_any_element()
     }
