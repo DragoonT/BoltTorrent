@@ -136,7 +136,11 @@ async fn program_values_name_the_folder_once() {
     let (m, s) = (root.join("in/m"), root.join("in/s"));
     assert_eq!(values(&multi), (m.clone(), Some(m)));
     assert_eq!(values(&single), (root.join("in/x.bin"), None));
-    assert_eq!(values(&boxed), (s.join("s.bin"), Some(s)));
+    assert_eq!(values(&boxed), (s.join("s.bin"), Some(s.clone())));
+    // Issue #163: the one file is what "Open folder" selects.
+    let one = |hash: &str| engine.one_file(hash);
+    assert_eq!((one(&single), one(&boxed)), (Some(root.join("in/x.bin")), Some(s.join("s.bin"))));
+    assert_eq!((one(&multi), one("none")), (None, None));
     // A root of another name than the torrent's.
     let mine = root.join("elsewhere/Mine");
     let edit = |s: &mut Seed| {

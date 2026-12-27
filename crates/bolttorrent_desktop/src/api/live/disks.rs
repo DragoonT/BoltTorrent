@@ -55,4 +55,9 @@ impl DisksApi for LiveCalls {
         let path = PathBuf::from(path);
         self.call(async move |s| s.reveal(path).await)
     }
+
+    fn reveal_torrent(&self, hash: &str, folder: &str) -> Call<Shown> {
+        let (hash, folder) = (hash.to_owned(), PathBuf::from(folder));
+        self.call(async move |s| s.reveal_torrent(hash, folder).await)
+    }
 }

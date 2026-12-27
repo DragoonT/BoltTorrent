@@ -632,7 +632,8 @@ pub fn on_done(state: &Arc<AppState>, e: &Event) {
         let sound = state.alerts.get().sound;
         {
             let folder = row.map(|t| t.folder.clone());
-            let events = state.events.clone();
+            // The notification may outlive the engine: it keeps nothing of it.
+            let (events, whose, id) = (state.events.clone(), Arc::downgrade(state), hash.clone());
             state.rt.spawn_blocking(move || {
                 let mut toast = make_toast(title, &text, icon.as_deref(), sound);
                 if folder.is_some() {
@@ -645,7 +646,10 @@ pub fn on_done(state: &Arc<AppState>, e: &Event) {
                             match action.as_deref() {
                                 Some("folder") => {
                                     if let Some(folder) = &folder
-                                        && let Err(e) = crate::sys::reveal(folder)
+                                        && let Err(e) = match whose.upgrade() {
+                                            Some(state) => state.reveal_torrent(&id, folder),
+                                            None => crate::sys::reveal(folder),
+                                        }
                                     {
                                         tracing::warn!("Could not open {}: {e}", folder.display());
                                     }

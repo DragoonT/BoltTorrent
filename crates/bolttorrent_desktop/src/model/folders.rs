@@ -33,7 +33,7 @@ impl AppModel {
     pub fn open_folder_of(&mut self, hash: &str, cx: &mut Context<Self>) {
         let Some(t) = self.torrent(hash) else { return };
         let (folder, nothing_yet) = (t.folder.clone(), !t.finished && t.progress_bytes == 0);
-        let call = self.backend.disks().reveal(&folder);
+        let call = self.backend.disks().reveal_torrent(hash, &folder);
         self.show_files(could_not_open(), folder, nothing_yet, call, cx);
     }
 

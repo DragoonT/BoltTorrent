@@ -152,6 +152,7 @@ items into the signed update file. -->
   characters was refused as no web address. One that is still too long says so.
 - **Open folder** says so when the folder is not there any more, or when a download has not made it yet, and opens the nearest one above it. Until now
   that one opened without a word.
+- **Open folder** of a torrent that is a single file opens its folder with the file selected, in the list, the details, the tray and the notification.
 
 ## 2.9.1 — 2026-12-27
 

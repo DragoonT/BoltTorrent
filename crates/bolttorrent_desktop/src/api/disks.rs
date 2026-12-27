@@ -25,6 +25,8 @@ pub trait DisksApi: Send + Sync + 'static {
     fn open_bin(&self) -> Call<()>;
     /// Opens the folder (or selects the file) in the file manager, or the nearest one above it.
     fn reveal(&self, path: &str) -> Call<Shown>;
+    /// `reveal` for a torrent in `folder`: one that is a single file has it selected.
+    fn reveal_torrent(&self, hash: &str, folder: &str) -> Call<Shown>;
 }
 
 /// `DisksApi::already_there`: what is on the disk. Waits for the drive.

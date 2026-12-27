@@ -17,6 +17,18 @@ pub struct ProgramValues {
 }
 
 impl Engine {
+    /// The file of a torrent (or a link) that is one file, where it is once whole; None for one of
+    /// several, and while the files are not known. The disk is not asked.
+    pub fn one_file(&self, hash: &str) -> Option<PathBuf> {
+        if let Some(file) = self.shared.direct_file(hash) {
+            return Some(file);
+        }
+        let seed = self.shared.seed(hash).ok()?;
+        let meta = self.shared.metainfo(hash).ok()?;
+        let [file] = &meta.files[..] else { return None };
+        Some(file.path.iter().fold(seed.folder, |p, part| p.join(part)))
+    }
+
     pub fn program_values(&self, hash: &str) -> anyhow::Result<ProgramValues> {
         if let Some(file) = self.shared.direct_file(hash) {
             return Ok(ProgramValues { content_path: file, files: 1, ..Default::default() });

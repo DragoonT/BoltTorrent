@@ -59,4 +59,11 @@ impl DisksApi for DemoCalls {
         #[cfg(not(test))]
         ready(Ok(Shown::Itself))
     }
+
+    fn reveal_torrent(&self, _hash: &str, _folder: &str) -> Call<Shown> {
+        #[cfg(test)]
+        return super::super::revealed(&format!("{_hash} {_folder}"));
+        #[cfg(not(test))]
+        ready(Ok(Shown::Itself))
+    }
 }

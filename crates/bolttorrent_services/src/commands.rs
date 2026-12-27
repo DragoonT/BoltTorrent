@@ -755,6 +755,12 @@ impl Services {
         Ok(self.state.rt.spawn_blocking(move || sys::reveal(&path)).await??)
     }
 
+    /// "Open folder" of a torrent: its file selected when it is one file and there, else `folder`.
+    pub async fn reveal_torrent(&self, hash: String, folder: PathBuf) -> Result<sys::Shown> {
+        let state = self.state.clone();
+        Ok(self.state.rt.spawn_blocking(move || state.reveal_torrent(&hash, &folder)).await??)
+    }
+
     pub fn cancel_after_done(&self) {
         self.state.cancel_after_done(None);
     }

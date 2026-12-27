@@ -39,7 +39,8 @@ fn a_folder_that_is_gone_is_told_of(cx: &mut TestAppContext) {
         let mut w = open(cx, look);
         let whole = first(&mut w, |t| t.finished && t.direct.is_none());
         let before = said(&mut w).len();
-        assert_eq!(open_folder(&mut w, &whole).len(), 1);
+        // The torrent is named, so the one file of a single one can be selected (issue #163).
+        assert_eq!(open_folder(&mut w, &whole), [format!("{} {}", whole.info_hash, whole.folder)]);
         assert_eq!(said(&mut w).len(), before, "{look:?}: it is there, there is nothing to say");
         FOLDERS_GONE.set(true);
         open_folder(&mut w, &whole);

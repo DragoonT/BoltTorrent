@@ -1,9 +1,13 @@
-use std::{collections::HashMap, sync::Arc};
+use std::{
+    collections::HashMap,
+    path::{Path, PathBuf},
+    sync::Arc,
+};
 
 use parking_lot::Mutex;
 use bolttorrent_core::TorrentRow;
 
-use crate::state::AppState;
+use crate::{state::AppState, sys::Shown};
 
 /// What the biggest chosen file of a torrent is: what a torrent is known by in a list.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -36,10 +40,21 @@ impl AppState {
         })
     }
 
+    /// `Services::reveal_torrent`. Waits for the drive.
+    pub fn reveal_torrent(&self, hash: &str, folder: &Path) -> std::io::Result<Shown> {
+        crate::sys::reveal(&to_show(self.engine.one_file(hash), folder))
+    }
+
     /// Content of the largest chosen file.
     pub fn content_hint(&self, t: &TorrentRow) -> &'static str {
         self.main_file(t).content
     }
+}
+
+/// What "Open folder" opens (issue #163): the one `file`, selected, or the `folder` of several. While it
+/// downloads the file may have another ending or lie elsewhere: then the folder, too.
+fn to_show(file: Option<PathBuf>, folder: &Path) -> PathBuf {
+    file.filter(|f| f.is_file()).unwrap_or_else(|| folder.to_path_buf())
 }
 
 fn ending_of(name: &str) -> String {
@@ -95,6 +110,18 @@ mod tests {
         assert_eq!(of("backup-2026.tar.zst"), ("archive", "zst".to_owned()));
         assert_eq!(of("readme"), ("other", String::new()));
         assert_eq!(of(""), ("other", String::new()));
+    }
+
+    /// Issue #163: the one file where it is, and the folder while it is not there under that name.
+    #[test]
+    fn open_folder_selects_the_one_file_that_is_there() {
+        let dir = tempfile::tempdir().unwrap();
+        let film = dir.path().join("film.mkv");
+        let shown = |file: Option<&PathBuf>| to_show(file.cloned(), dir.path());
+        assert_eq!(shown(Some(&film)), dir.path(), "it still has another ending");
+        std::fs::write(&film, b"x").unwrap();
+        assert_eq!(shown(Some(&film)), film);
+        assert_eq!(shown(None), dir.path(), "one of several files");
     }
 
     #[test]
