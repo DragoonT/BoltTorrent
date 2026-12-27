@@ -341,7 +341,7 @@ pub fn quit<V: 'static>(model: &Entity<AppModel>, cx: &mut Context<V>) {
     if exit_needs_asking(model.read(cx)) {
         model.update(cx, ask_exit);
     } else {
-        cx.quit();
+        model.update(cx, leave);
     }
 }
 

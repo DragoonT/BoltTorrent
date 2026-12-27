@@ -29,8 +29,25 @@ pub fn merged_text(name: &str) -> String {
     )
 }
 
-/// BoltTorrent quits: the links whose files are still looked for go with it, which is said while it can be.
+/// BoltTorrent quits: the links whose files are still looked for go with it, and so may the torrents the disk is
+/// still waited for with. That is said while it can be.
 pub fn tell_let_go(m: &mut AppModel) {
+    let cut_off = m.adds_cut_off();
+    if let Some(name) = cut_off.first() {
+        // The engine may still have got to it: that shows only when it starts again.
+        let text = match cut_off.len() {
+            1 => Lf!(
+                "BoltTorrent was closed while “{name}” was being added. If it is not in the list next time, add it again.",
+                "BoltTorrent закрыт, пока добавлялся «{name}». Если в следующий раз его не будет в списке, добавьте ещё раз.",
+            ),
+            n => Lf!(
+                "BoltTorrent was closed while {torrents} were being added. Add again those that are not in the list next time.",
+                "BoltTorrent закрыт, пока добавлялись {torrents}. Тех, которых в следующий раз не будет в списке, добавьте ещё раз.",
+                torrents = count(n as u64, ["torrent", "torrents"], ["торрент", "торрента", "торрентов"]),
+            ),
+        };
+        m.tell(&text);
+    }
     let text = match std::mem::take(&mut m.adding.sought).as_slice() {
         [] => return,
         [one] => Lf!(

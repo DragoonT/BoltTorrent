@@ -31,6 +31,7 @@ items into the signed update file. -->
 - A slow disk no longer keeps you in the add dialog. If it has not answered in a quarter of a second, the dialog closes and the torrent stands in the
   list as "Adding…", with what it waits for. This also holds for several torrents at once and for the small window of a link from the browser. If the
   torrent cannot be added after all, BoltTorrent says why, and **Retry** brings the dialog back with the files, names and options you had chosen.
+- If you quit while torrents are still being added, or while the files of a link are looked for, a notification says that they may be missing from the list.
 
 ## 2.9.1 — 2026-12-27
 

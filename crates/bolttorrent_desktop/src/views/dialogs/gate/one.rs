@@ -76,7 +76,10 @@ async fn settle(
     cx: &mut AsyncApp,
 ) {
     let Early { req, note, keep, apart, kept } = early;
-    model.update(cx, |m, cx| note.settle(m, cx));
+    model.update(cx, |m, cx| {
+        m.sought_no_more(&req.source);
+        note.settle(m, cx)
+    });
     if note.off.get() {
         return;
     }
@@ -358,7 +361,11 @@ impl GateView {
         if sources.is_empty() {
             return;
         }
-        let note = model.update(cx, |m, cx| SearchNote::say(&sources, start, m, cx));
+        let note = model.update(cx, |m, cx| {
+            let note = SearchNote::say(&sources, start, m, cx);
+            m.adding.sought.extend(sources);
+            note
+        });
         let mut waiting = Vec::new();
         for one in sought {
             let Some(req) = self.request(one, cx) else { continue };

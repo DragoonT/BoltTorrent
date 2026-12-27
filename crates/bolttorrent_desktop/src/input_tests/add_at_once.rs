@@ -5,13 +5,13 @@ use std::{sync::Arc, time::Duration};
 
 use gpui_kit::TestAppContext;
 
-use super::{Win, add_names::Temp, open, open_on};
+use super::{Win, add_names::Temp, add_window::with_windows, open, open_on};
 use crate::{
     api::{Asked, Kind, Source, StateName, Torrent, demo::{DemoBackend, DemoOptions, ON_HOLD}},
     model::{AppModel, QUICK, StartOptions, ToastTone},
     model_gate::TOLD,
     prefs::{Look, Prefs},
-    views::list::menu::row_menu,
+    views::{dialogs::quick::tell_let_go, list::menu::row_menu},
 };
 
 /// The disk does not answer until this goes.
@@ -280,4 +280,30 @@ fn from_the_small_window(cx: &mut TestAppContext, late: bool) {
         let told = TOLD.take();
         assert_eq!((told.len(), w.listed("Film.2026").is_some()), if late { (1, false) } else { (0, true) }, "{told:?}");
     }
+}
+
+/// Without the dialog the row says the same, and a quit tells what it cuts off, a search begun in the dialog too.
+#[gpui_kit::test]
+fn a_quit_tells_of_the_adds_it_cuts_off(cx: &mut TestAppContext) {
+    let dir = Temp::new("quit");
+    let mut w = with_windows(cx, Look::Tablo);
+    w.add_dialog(Kind::Intake, dir.film(), "g-file-1");
+    let disk = Disk::sleeps();
+    w.keys("enter");
+    w.update_model(|m, _| tell_let_go(m));
+    let told = TOLD.take();
+    assert!(told.len() == 1 && told[0].contains("“Film.2026” was being added"), "{told:?}");
+    drop(disk);
+    w.wait(|m| m.adding.under_way.is_empty() && m.adding.gate.is_none());
+    w.update_model(|m, _| tell_let_go(m));
+    assert_eq!(TOLD.take(), Vec::<String>::new());
+    // «Скачать» before the files of a link were found.
+    let _disk = Disk::sleeps();
+    let link = Source::Magnet(format!("magnet:?xt=urn:btih:{:040x}&dn=Torrent+9", 9));
+    w.update_model(|m, cx| m.receive_as(Kind::Intake, vec![link], cx));
+    w.frames(1);
+    w.click_at("g-start");
+    w.update_model(|m, _| tell_let_go(m));
+    let told = TOLD.take();
+    assert!(told.len() == 1 && told[0].starts_with("“Torrent 9” was not added"), "{told:?}");
 }

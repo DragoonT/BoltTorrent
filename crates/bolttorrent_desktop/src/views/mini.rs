@@ -242,7 +242,7 @@ fn close(cx: &mut App) {
             show_main(cx);
             model.update(cx, session_ctl::ask_exit);
         } else {
-            cx.quit();
+            model.update(cx, session_ctl::leave);
         }
     }
 }

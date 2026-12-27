@@ -113,6 +113,15 @@ impl AppModel {
         }
     }
 
+    /// The adds a quit would cut off: the engine does not have them in its list yet.
+    pub fn adds_cut_off(&self) -> Vec<String> {
+        let here = |u: &UnderWay| {
+            self.snap.iter().any(|s| s.torrents.iter().any(|t| u.is(t) && !t.is_coming()))
+        };
+        let open = self.adding.under_way.iter().filter(|u| u.taken.is_none() && !here(u));
+        open.map(|u| u.row.name.clone()).collect()
+    }
+
     /// The engine's snapshot with the rows of the adds under way.
     pub(super) fn with_under_way(&mut self, s: Arc<Snapshot>) -> Arc<Snapshot> {
         let ways = &mut self.adding.under_way;

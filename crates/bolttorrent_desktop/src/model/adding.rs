@@ -16,7 +16,8 @@ pub struct Adding {
     pub inbox: Vec<(Kind, Source)>,
     /// Which of the things added together the add dialog shows ("2 of 20"), from 1.
     pub at: usize,
-    /// Links being added without the dialog whose files are still looked for (`quick::add_now`).
+    /// Links whose files are looked for without the dialog: added without it (`quick::add_now`), or let go of
+    /// by it (`one::start_early`).
     pub sought: Vec<Source>,
     /// Torrents the engine was asked to add and has not answered about (`under_way.rs`).
     pub under_way: Vec<super::under_way::UnderWay>,
