@@ -1,6 +1,6 @@
 use crate::i18n::Lang;
 use super::*;
-use super::text::{WEB_MAX, base36};
+use super::text::{FETCH_MAX, WEB_MAX, base36};
 use super::parts::pattern_error;
 
 fn rule(name: &str, must: &str, not: &str) -> RssRule {
@@ -114,6 +114,25 @@ fn hidden_letters_and_endless_addresses_are_not_pages() {
     assert!(is_web(&fits));
     // Letters of other languages stay: they are part of many addresses.
     assert!(is_web("https://ru.wikipedia.org/wiki/Торрент"));
+}
+
+/// Issue #160: what is fetched may be longer than what a browser is handed.
+#[test]
+fn a_long_link_of_an_indexer_is_downloaded_but_is_no_page() {
+    let of = |len: usize| {
+        let start = "http://127.0.0.1:9696/1/download?link=";
+        format!("{start}{}", "a".repeat(len - start.len()))
+    };
+    let long = of(5000);
+    assert_eq!(source_of(&long), Some(Source::Url(long.clone())));
+    assert!(!is_web(&long));
+    assert!(source_of(&of(FETCH_MAX)).is_some());
+    let endless = of(FETCH_MAX + 1);
+    assert_eq!(source_of(&endless), None);
+    // What is refused says why.
+    assert!(no_source(&endless).contains("слишком длинная") || no_source(&endless).contains("too long"));
+    assert_ne!(no_source(&endless), no_source("calculator:"));
+    assert_eq!(source_of(&format!("{long}\u{202e}")), None);
 }
 
 /// A feed removed, or added back, while its rule has unsaved edits: the rule follows the

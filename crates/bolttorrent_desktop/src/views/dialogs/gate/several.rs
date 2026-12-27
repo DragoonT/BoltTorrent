@@ -572,7 +572,7 @@ impl GateView {
                         .on_click(cx.listener(move |this, _, _, cx| this.load(id, cx))),
                 )
             })
-            .when_some(one.source.clone().filter(|_| one.page), |row, page| {
+            .when_some(one.source.clone().filter(|s| one.page && crate::views::rss::is_web(s.key())), |row, page| {
                 row.child(
                     button("page", glyph::OPEN, links::open_page_label())
                         .on_click(move |_, _, cx| crate::views::rss::open_web(page.key(), cx)),

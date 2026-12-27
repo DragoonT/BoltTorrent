@@ -1588,7 +1588,7 @@ impl GateView {
             _ => button("g-edit-link", L("Edit link", "Изменить ссылку"))
                 .on_click(cx.listener(|this, _, window, cx| this.edit_link(window, cx))),
         };
-        let again = match self.one.source.clone().filter(|_| self.one.page) {
+        let again = match self.one.source.clone().filter(|s| self.one.page && crate::views::rss::is_web(s.key())) {
             // Asked again, a page is a page.
             Some(page) => button("g-open-page", super::links::open_page_label())
                 .debug_selector(|| "g-open-page".into())

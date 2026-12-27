@@ -242,11 +242,13 @@ pub fn tell_not_added(
         let why = after_colon(&engine_text(&format!("{e:#}")));
         return tell_failed(m, source, &why, kept, outside, cx);
     }
-    let open = ToastAction::new(open_page_label(), move |_, cx| {
-        crate::views::rss::open_web(source.key(), cx)
+    let open = crate::views::rss::is_web(source.key()).then(|| {
+        ToastAction::new(open_page_label(), move |_, cx| {
+            crate::views::rss::open_web(source.key(), cx)
+        })
     });
     m.tell_unseen(page_words(), outside, cx);
-    m.toast(page_words().to_owned(), ToastTone::Error, None, Some(open), cx);
+    m.toast(page_words().to_owned(), ToastTone::Error, None, open, cx);
 }
 
 /// Why these were not added, each by its name and the reason.

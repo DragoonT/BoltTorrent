@@ -22,9 +22,13 @@ pub(crate) fn source_of(link: &str) -> Option<Source> {
     if has_scheme(l, "magnet:") {
         Some(Source::Magnet(l.to_owned()))
     } else {
-        is_web(l).then(|| Source::Url(l.to_owned()))
+        (is_address(l) && l.len() <= FETCH_MAX).then(|| Source::Url(l.to_owned()))
     }
 }
+
+/// The longest link BoltTorrent fetches itself, in bytes: indexers put whole encoded addresses into
+/// theirs (issue #160). The network's library takes none of 64 KiB and more.
+pub(super) const FETCH_MAX: usize = 65_000;
 
 /// The longest web address that is opened, in bytes: no page anybody links to needs more, and
 /// a longer one is a way to hide what follows its start.
@@ -50,17 +54,21 @@ pub(crate) fn is_hidden(c: char) -> bool {
 /// Windows opens an address with whatever program its scheme names, so nothing else is ever
 /// handed to it.
 pub(crate) fn is_web(url: &str) -> bool {
+    url.len() <= WEB_MAX && is_address(url)
+}
+
+/// A web address of any length, with nothing in it that hides or ends it.
+fn is_address(url: &str) -> bool {
     let rest = ["https://", "http://"]
         .into_iter()
         .find(|s| has_scheme(url, s))
         .map(|s| &url[s.len()..]);
-    url.len() <= WEB_MAX
-        && rest.is_some_and(|r| {
-            !r.is_empty()
-                && !r.contains(|c: char| {
-                    c.is_whitespace() || c.is_control() || is_hidden(c) || c == '"'
-                })
-        })
+    rest.is_some_and(|r| {
+        !r.is_empty()
+            && !r.contains(|c: char| {
+                c.is_whitespace() || c.is_control() || is_hidden(c) || c == '"'
+            })
+    })
 }
 
 /// Opens a page in the browser, if it is one.
@@ -84,8 +92,14 @@ pub(crate) fn source_error(e: &str) -> String {
     crate::present::engine_text(short.unwrap_or(e))
 }
 
-/// What is said of a result or an article with no usable link.
-pub(crate) fn no_source() -> &'static str {
+/// What is said of a result or an article whose `link` is none that `source_of` takes.
+pub(crate) fn no_source(link: &str) -> &'static str {
+    if is_address(link.trim()) {
+        return L(
+            "The link is too long, so BoltTorrent can't download it.",
+            "Ссылка слишком длинная, поэтому BoltTorrent не может по ней скачать.",
+        );
+    }
     L(
         "The link is neither a magnet link nor a web address, so there is nothing to download.",
         "Это не magnet-ссылка и не веб-адрес, скачивать по ней нечего.",

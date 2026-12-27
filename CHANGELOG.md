@@ -148,6 +148,8 @@ items into the signed update file. -->
   until you had chosen a folder once.
 - While the window is locked, **Quit** in the tray, in the menus and by the keys asks for the password whatever **Ask before quitting** says. The right
   password quits at once, or **Don't quit** stays. Signing out, updates and the installer never wait for it.
+- A search result or an RSS item with a very long download link, as Prowlarr and Jackett give them, is downloaded. Until now a link of more than 2048
+  characters was refused as no web address. One that is still too long says so.
 
 ## 2.9.1 — 2026-12-27
 

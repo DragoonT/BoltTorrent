@@ -906,7 +906,7 @@ impl SearchView {
             match source_of(&r.link) {
                 Some(source) => self.add(source, now, cx),
                 None => self.model.update(cx, |m, cx| {
-                    m.say(no_source(), ToastTone::Error, cx);
+                    m.say(no_source(&r.link), ToastTone::Error, cx);
                 }),
             }
             return;

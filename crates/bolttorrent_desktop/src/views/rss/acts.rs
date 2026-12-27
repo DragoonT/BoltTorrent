@@ -124,7 +124,7 @@ impl RssView {
         self.confirm = None;
         let Some(source) = source_of(&link) else {
             self.model.update(cx, |m, cx| {
-                m.say(no_source(), ToastTone::Error, cx);
+                m.say(no_source(&link), ToastTone::Error, cx);
             });
             return;
         };
