@@ -178,7 +178,7 @@ A link to a file that is not a torrent (`.zip`, `.mp4`, an installer) downloads 
   is no network yet, or because its server is in trouble, is asked again after 1, 2, 5 and 10 minutes; one that goes on
   failing is asked less and less often
 - Rules that download by themselves: words, wildcards or regex, episode filters, a smart filter that takes each episode
-  once, “ignore matches for N days”, category, folder, tags, content layout. A rule can be copied
+  once and no whole season beside its episodes, “ignore matches for N days”, category, folder, tags, content layout. A rule can be copied
 - Rules read as words and have a switch each. While you change one, you see what fits it
 - **Download new episodes** on an item fills in the series, the first episode and the quality for you
 - Rules are imported and exported in qBittorrent's format

@@ -261,8 +261,8 @@ impl RssView {
                 check("rr-smart", smart, false, L("Each episode once", "Каждую серию один раз"), p)
                     .text_size(theme::fs(13.))
                     .tooltip(tip(L(
-                        "Whichever feed or quality it comes in first. A corrected release (REPACK, PROPER) counts as Settings \u{2192} RSS say.",
-                        "Из какой ленты и в каком качестве она пришла раньше, та и скачается. Исправленный релиз (REPACK, PROPER) берётся, как указано в настройках RSS.",
+                        "Whichever feed or quality it comes in first. A whole season is skipped if the rule took an episode of it, and its episodes if it took the season. A corrected release (REPACK, PROPER) counts as Settings \u{2192} RSS say.",
+                        "Из какой ленты и в каком качестве она пришла раньше, та и скачается. Сезон целиком пропускается, если правило уже взяло из него серию, а серии пропускаются, если взят весь сезон. Исправленный релиз (REPACK, PROPER) берётся, как указано в настройках RSS.",
                     )))
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.edit_rule(cx, |r| {

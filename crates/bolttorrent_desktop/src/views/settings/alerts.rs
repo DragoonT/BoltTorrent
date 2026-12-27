@@ -811,8 +811,8 @@ impl SettingsView {
             L("Smart episode filter", "Умный фильтр эпизодов"),
         )
         .hint(L(
-            "Regular expressions, one a line, that find the episode in a title: S01E02, 1x02, a date like 2026.12.11. A rule with the smart filter takes each episode once. Saved when you leave the box.",
-            "Регулярные выражения по одному в строке: по ним в названии находится эпизод (S01E02, 1x02, дата вроде 2026.12.11). Правило с умным фильтром берёт каждый эпизод один раз. Сохраняется, когда уходите из поля.",
+            "Regular expressions, one a line, that find the episode in a title: S01E02, 1x02, a date like 2026.12.11. A rule with the smart filter takes each episode once, and a whole season (S01) only when it has none of its episodes. Saved when you leave the box.",
+            "Регулярные выражения по одному в строке: по ним в названии находится эпизод (S01E02, 1x02, дата вроде 2026.12.11). Правило с умным фильтром берёт каждый эпизод один раз, а сезон целиком (S01), только если не брало эпизодов из него. Сохраняется, когда уходите из поля.",
         ))
         .error(err.clone())
         .keywords("regex regular expressions регулярные выражения")

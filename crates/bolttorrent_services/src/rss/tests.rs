@@ -617,6 +617,28 @@ async fn a_feed_waits_as_long_as_its_server_says() {
     }
 }
 
+/// Issue #136, in one pass and over several: the season after an episode, an episode after the season.
+#[test]
+fn a_rule_takes_a_season_or_its_episodes() {
+    let first_and_then = |titles: [&str; 3]| {
+        let dir = tempfile::tempdir().unwrap();
+        let rss = Rss::load(dir.path());
+        let id = rss.add_feed("https://example.org/rss", None).unwrap();
+        rss.set_rules(vec![Rule { smart_filter: true, ..rule("TV-Show", "") }]).unwrap();
+        let of = |n: usize| item(titles[n], &format!("magnet:?xt=urn:btih:{n:040x}"), &format!("g{n}"), Some(1000 + n as u64));
+        rss.merge(&id, ParsedFeed { title: None, items: vec![of(0), of(1)] }, 2000);
+        let planned = rss.plan(3000);
+        assert_eq!(planned.iter().map(|p| p.title.as_str()).collect::<Vec<_>>(), [titles[0]]);
+        rss.mark_downloaded(&planned[0].item_id, None);
+        rss.accept(&planned[0].rule_id, planned[0].when, &planned[0].episodes);
+        let rss = Rss::load(dir.path());
+        rss.merge(&id, ParsedFeed { title: None, items: vec![of(0), of(1), of(2)] }, 4000);
+        assert_eq!(rss.plan(5000), []);
+    };
+    first_and_then(["TV-Show.2025.S01E01.720p", "TV-Show.2025.S01.720p", "TV-Show.2025.S01.COMPLETE.1080p"]);
+    first_and_then(["TV-Show.2025.S01.720p", "TV-Show.2025.S01E01.720p", "TV-Show.2025.S01E02.1080p"]);
+}
+
 /// A list as 2.9.1 wrote it: nothing the rule had is taken again after the update, in no other way to write
 /// its day, and the new expressions come in once.
 #[test]

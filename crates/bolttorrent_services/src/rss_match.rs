@@ -524,13 +524,19 @@ impl SmartFilter {
         spaced
     }
 
-    /// qBittorrent's `matchesSmartEpisodeFilter`: None = refused (this episode was taken
-    /// already); Some(episodes to remember when the article is taken).
+    /// None = refused: this episode was taken already, or its whole season, or for a season itself or an
+    /// episode of it (issue #136). Some(what to remember when the article is taken). As qBittorrent's
+    /// `matchesSmartEpisodeFilter` but for two things: it knows no seasons, and since 5.2 it refuses every
+    /// title without an episode. Here such a title passes: a rule may be for films too.
     pub fn check(&self, previous: &Taken, title: &str, repacks: bool) -> Option<Vec<String>> {
-        let Some(ep) = self.episode(title) else {
+        let whole = || self.0.as_ref().and_then(|_| season(title));
+        let Some(ep) = self.episode(title).or_else(whole) else {
             return Some(Vec::new());
         };
         if !previous.has(&ep) {
+            if previous.has_around(&ep) {
+                return None;
+            }
             return Some(vec![ep]);
         }
         if !repacks {
@@ -591,9 +597,68 @@ fn one_form(key: &str) -> String {
     parts.join("x") + mark
 }
 
-/// The episodes a rule has taken, as the filter asks for them.
+/// The season of an episode's key: "1" of "1x2" and "1x2-REPACK".
+fn season_of(key: &str) -> Option<&str> {
+    let number = |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit());
+    let (season, episode) = key.split('-').next()?.split_once('x')?;
+    (number(season) && number(episode)).then_some(season)
+}
+
+/// The whole season a title is about, S01 or "Season 1", as a key of its own: "1x". Only where the title
+/// leaves no doubt. "Show S2 - 05", "S01 Part 2" and "S01-S03" are none: such a title passes as one without
+/// an episode does, for to take an episode for its season would refuse all the others.
+fn season(title: &str) -> Option<String> {
+    static SEASON: LazyLock<Regex> = LazyLock::new(|| {
+        let word = "(?:season|сезон)";
+        fixed(&format!(
+            r"{SIDE}(?:s(\d{{1,3}})|{word}{SIGN}{{0,3}}(\d{{1,3}})|(\d{{1,3}})(?:-?(?:ый|ой|й|st|nd|rd|th))?[ ._]{word})(?:{SIGN}|$)"
+        ))
+    });
+    // Anywhere: a word for an episode, "- 05" of an anime.
+    static EPISODE: LazyLock<Regex> = LazyLock::new(|| {
+        fixed(&format!(
+            r"{SIDE}(?:e[ ._-]?\d+|ep[ ._-]?\d*|episodes?|сери\p{{L}}*|эпизод\p{{L}}*|выпуск\p{{L}}*)(?:{SIGN}|$)|\s[-–]\s\d{{1,4}}(?:v\d)?(?:{SIGN}|$)"
+        ))
+    });
+    // Behind the season: a part of it or something beside it, and the numbers that are the quality's.
+    static PART: LazyLock<Regex> = LazyLock::new(|| {
+        fixed(&format!(
+            r"{SIDE}(?:s\d+|seasons?|сезон\p{{L}}*|parts?|pt|cour|vol|volume|dis[ck]s?|cd|част\p{{L}}*|диск\p{{L}}*|extras?|specials?|bonus|ova|oad|ona|movies?|trailers?|teasers?|soundtrack|ost)\d*(?:{SIGN}|$)"
+        ))
+    });
+    static QUALITY: LazyLock<Regex> = LazyLock::new(|| {
+        let ends = crate::release::ENDS.join("|");
+        fixed(&format!(r"(?:{ends}|[1-9][. ][0-2]|\d+[ .]?(?:bits?|fps|[gm]i?b)|(?:19|20)\d\d)(?:{SIGN}|$)"))
+    });
+    static NUMBER: LazyLock<Regex> = LazyLock::new(|| fixed(&format!(r"{SIDE}\d{{1,4}}(?:{SIGN}|$)")));
+
+    let found = SEASON.captures(title)?;
+    let last = found.iter().skip(1).flatten().next()?;
+    // The sign behind it stays with the rest.
+    let word_end = title[last.end()..].find(|c: char| !c.is_alphanumeric()).map_or(title.len(), |n| last.end() + n);
+    let end = if found.get(3).is_some() { found.get(0)?.end() } else { word_end };
+    let rest = &title[end..];
+    let rest = QUALITY.replace_all(rest, " ");
+    if EPISODE.is_match(title) || PART.is_match(&title[end..]) || NUMBER.is_match(&rest) {
+        return None;
+    }
+    Some(format!("{}x", last.as_str().parse::<u32>().ok()?))
+}
+
+/// The beginning of a word.
+const SIDE: &str = r"(?:^|[^\p{L}\p{N}])";
+
+fn fixed(pattern: &str) -> Regex {
+    RegexBuilder::new(pattern).case_insensitive(true).build().expect("a fixed pattern")
+}
+
+/// The episodes and seasons a rule has taken, as the filter asks for them.
 #[derive(Default)]
-pub struct Taken(HashSet<String>);
+pub struct Taken {
+    keys: HashSet<String>,
+    /// The seasons it has an episode of.
+    begun: HashSet<String>,
+}
 
 impl Taken {
     pub fn new(remembered: &[String]) -> Self {
@@ -603,11 +668,22 @@ impl Taken {
     }
 
     pub fn add(&mut self, keys: &[String]) {
-        self.0.extend(keys.iter().map(|k| one_form(k)));
+        for key in keys.iter().map(|k| one_form(k)) {
+            self.begun.extend(season_of(&key).map(str::to_owned));
+            self.keys.insert(key);
+        }
     }
 
     fn has(&self, key: &str) -> bool {
-        self.0.contains(key)
+        self.keys.contains(key)
+    }
+
+    /// An episode of the season `key` is here, or the season of the episode.
+    fn has_around(&self, key: &str) -> bool {
+        match key.strip_suffix('x') {
+            Some(season) => self.begun.contains(season),
+            None => season_of(key).is_some_and(|s| self.has(&format!("{s}x"))),
+        }
     }
 }
 
@@ -773,7 +849,7 @@ mod tests {
         let both = s.check(&prev, "Show.S01E02.PROPER.REPACK", true).unwrap();
         assert!(both.contains(&"1x2-REPACK-PROPER".to_owned()));
         assert!(both.contains(&"1x2-PROPER".to_owned()));
-        // a title without an episode always passes and leaves nothing to remember
+        // a title without an episode or a season always passes and leaves nothing to remember
         assert_eq!(s.check(&prev, "A film", true), Some(Vec::new()));
 
         assert!(validate_smart_filters(&["(".to_owned()]).is_err());
@@ -827,6 +903,51 @@ mod tests {
         for own in ["1x2", "2x1-PROPER", "foxtrot", "2026-50-99", "1-2-3", "x", "", "11.12.13"] {
             assert_eq!(one_form(own), own);
         }
+    }
+
+    /// Issue #136: a season and its episodes are one thing.
+    #[test]
+    fn a_whole_season_is_not_taken_beside_its_episodes() {
+        for t in [
+            "TV-Show.2025.S01.720p", "Show S01", "Show.S1.COMPLETE.1080p.NF.WEB-DL.DDP5.1.H.264-GRP", "Show Season 1 (2025) 1080p",
+            "Show S01 1080p BluRay 10 bit DD 5 1 x265-GRP", "Room 104 S01 1080p", "[Grp] Show 1st Season [1080p]", "Шоу (1 сезон) WEB-DLRip",
+            "Шоу Сезон 1 1080p", "Show_S01_1080p",
+        ] {
+            assert_eq!(season(t).as_deref(), Some("1x"), "{t}");
+        }
+        assert_eq!(season("Show S12 REPACK 1080p").as_deref(), Some("12x"));
+        // What may be one episode, a part, or more than the season.
+        for t in [
+            "[Grp] Show S2 - 05 (1080p)", "[Grp] Show S2 - 05v2 [1080p]", "[Grp] Show - 05 (Season 2) [1080p]", "Show S2 05 [1080p]",
+            "Show Season 2 Episode 5", "Show S01 E05", "Show S01 Ep.05", "Show S01.EP05 1080p", "Show S01-S03 1080p", "Show S01 S02", "Show Seasons 1-3",
+            "Show S01-03", "Show S01 Part 2 1080p", "Show S01 Disc 1", "Show S01 Extras 1080p", "Show S01 [01-12] [1080p]",
+            "Шоу / Сезон: 1 / Серии: 1-5 из 10", "Шоу 1 сезон 5 серия", "Show S01E02", "Show 2026", "Cars1", "", "S",
+        ] {
+            assert_eq!(season(t), None, "{t}");
+        }
+
+        let s = SmartFilter::new(&default_smart_filters()).unwrap();
+        let took = |keys: &[&str]| Taken::new(&keys.iter().map(|k| (*k).to_owned()).collect::<Vec<_>>());
+        let (one, whole, again) = ("Show.S01E01.720p", "Show.S01.720p", "Show Season 1 1080p");
+        assert_eq!(s.check(&took(&[]), whole, true), Some(vec!["1x".into()]));
+        for had in ["1x1", "1x7", "1x7-REPACK", "1x"] {
+            assert_eq!(s.check(&took(&[had]), whole, true), None, "{had}");
+            assert_eq!(s.check(&took(&[had]), again, true), None, "{had}");
+        }
+        for t in [one, "Show S01E09 REPACK", "Show 1x05"] {
+            assert_eq!(s.check(&took(&["1x"]), t, true), None, "{t}");
+        }
+        // Other seasons, days and the later episodes of an anime go on.
+        assert_eq!(s.check(&took(&["1x", "2x3", "11x1"]), "Show S03", true), Some(vec!["3x".into()]));
+        assert_eq!(s.check(&took(&["1x", "11x1"]), "Show S02E01", true), Some(vec!["2x1".into()]));
+        assert_eq!(s.check(&took(&["2026.12.11"]), "Show S01", true), Some(vec!["1x".into()]));
+        assert_eq!(s.check(&took(&["2x1"]), "[Grp] Show S2 - 06 (1080p)", true), Some(Vec::new()));
+        // A corrected season comes once, where the season itself was taken.
+        assert_eq!(s.check(&took(&["1x"]), "Show S01 REPACK", true), Some(vec!["1x-REPACK".into()]));
+        assert_eq!(s.check(&took(&["1x", "1x-REPACK"]), "Show S01 REPACK", true), None);
+        assert_eq!(s.check(&took(&["1x1"]), "Show S01 REPACK", true), None);
+        // Without expressions the filter does nothing, as before.
+        assert_eq!(SmartFilter::new(&[]).unwrap().check(&took(&["1x"]), whole, true), Some(Vec::new()));
     }
 
     #[test]

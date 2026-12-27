@@ -92,6 +92,9 @@ items into the signed update file. -->
 - An RSS rule with **Each episode once** knows a day however it is written: `2026.12.11`, `2026-12-11`, `2026_12_11` and `2026 12 11` are one episode,
   also when the rule took it in an earlier version. Until now each of them was downloaded. Expressions you wrote yourself for the
   smart episode filter stay as they are.
+- **Each episode once** in an RSS rule means more now: it counts whole seasons too. If the rule took `S01E01`, it no longer downloads `S01`, the whole
+  season, beside it, and once it took the season, it skips its episodes. Until now it took both. If you want the season as well, make
+  a rule for it without this tick. Titles that name neither a season nor an episode are taken as before.
 
 ## 2.9.1 — 2026-12-27
 

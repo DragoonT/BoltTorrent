@@ -35,7 +35,7 @@ pub struct Rule {
     /// `1x2;8-15;5;30-;`: season 1, episodes 2, 5, 8 to 15 and from 30 on.
     pub episode_filter: String,
     pub smart_filter: bool,
-    /// Episodes the smart filter has taken ("1x2", "2026.12.11", "1x2-REPACK"). A date may stand here
+    /// Episodes the smart filter has taken ("1x2", "2026.12.11", "1x2-REPACK"), and whole seasons ("1x"). A date may stand here
     /// as 2.9.1 or qBittorrent wrote it ("2026-12-11"): `rss_match::Taken` reads every form.
     pub previously_matched: Vec<String>,
     /// "Ignore subsequent matches for N days" (0 = off).
