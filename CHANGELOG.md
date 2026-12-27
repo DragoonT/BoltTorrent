@@ -67,6 +67,7 @@ items into the signed update file. -->
   asked of them alone, because its torrent may be private. A torrent from a link without trackers no longer has an empty line among them.
 - A link to a site or an indexer such as Jackett that leads on to a magnet link is added as that magnet link, with the folder, the category and
   everything else you chose for it. This goes for the add dialog, RSS, the search and the Web UI. Until now such links were refused.
+- A magnet link that has the hash of another network beside its own (`urn:sha1:`, `urn:ed2k:`) is added. It used to be refused.
 
 ## 2.9.1 — 2026-12-27
 

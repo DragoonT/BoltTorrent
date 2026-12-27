@@ -91,6 +91,10 @@ impl Magnet {
         if url.scheme() != "magnet" {
             anyhow::bail!("expected scheme magnet");
         }
+        // `xt.1`, `xt.2`, ... may be other torrents: the first of them, and only without a plain one.
+        let numbered = !url.query_pairs().any(|(key, value)| {
+            key == "xt" && (value.starts_with("urn:btih:") || value.starts_with("urn:btmh:1220"))
+        });
         let mut info_hash_found = false;
         let mut id20: Option<Id20> = None;
         let mut id32: Option<Id32> = None;
@@ -101,7 +105,7 @@ impl Magnet {
         let mut peer_addrs = Vec::<SocketAddr>::new();
         for (key, value) in url.query_pairs() {
             match key.as_ref() {
-                "xt" => {
+                k if k == "xt" || numbered && k.starts_with("xt.") && !info_hash_found => {
                     if let Some(ih) = value.as_ref().strip_prefix("urn:btih:") {
                         let i = Id20::from_str(ih)?;
                         id20.replace(i);
@@ -110,9 +114,8 @@ impl Magnet {
                         let i = Id32::from_str(ih)?;
                         id32.replace(i);
                         info_hash_found = true;
-                    } else {
-                        anyhow::bail!("expected xt to start with btih or btmh");
                     }
+                    // Another network's (`urn:sha1:`, `urn:ed2k:`): of no use here, and no harm.
                 }
                 // `tr.1`, `tr.2`, ... number the trackers in some links.
                 k if k == "tr" || k.starts_with("tr.") => trackers.push(value.into()),
@@ -321,6 +324,32 @@ mod tests {
         // 56 base32 characters of a v2 hash: 35 bytes, not a hash of 32.
         let bad = format!("magnet:?xt=urn:btmh:1220{}", "A".repeat(56));
         assert!(Magnet::parse(&bad).is_err());
+    }
+
+    /// Issue #125.
+    #[test]
+    fn hashes_of_other_networks_are_passed_over() {
+        let hex = "a621779b5e3d486e127c3efbca9b6f8d135f52e5";
+        let (ours, sha1, ed2k) =
+            (format!("xt=urn:btih:{hex}"), "xt=urn:sha1:AAAA", "xt=urn:ed2k:bbbb");
+        for link in [
+            format!("magnet:?{ours}&{sha1}&{ed2k}&dn=a"),
+            format!("magnet:?{sha1}&{ours}&{ed2k}&dn=a"),
+            format!("magnet:?{ed2k}&{sha1}&dn=a&{ours}"),
+            format!("magnet:?xt.1=urn:sha1:AAAA&xt.2=urn:btih:{hex}&dn=a"),
+            format!("magnet:?xt.1=urn:btih:{}&{ours}&xt.2=urn:btih:{}&dn=a", "0".repeat(40), "1".repeat(40)),
+        ] {
+            let m = Magnet::parse(&link).unwrap();
+            assert_eq!(m.as_id20().unwrap().as_string(), hex, "{link}");
+            assert_eq!(m.name.as_deref(), Some("a"));
+        }
+        let v2 = format!("magnet:?xt.1=urn:btih:{hex}&xt=urn:btmh:1220{}", "ab".repeat(32));
+        assert_eq!(Magnet::parse(&v2).unwrap().as_id20(), None);
+        for none in [ed2k, sha1, "xt=", "xt=urn:btih", "dn=a", ""] {
+            let e = Magnet::parse(&format!("magnet:?{none}")).err().unwrap();
+            assert!(e.to_string().contains("did not find infohash"), "{none}: {e:#}");
+        }
+        assert!(Magnet::parse("magnet:?xt=urn:btih:nonsense").is_err());
     }
 
     #[test]
