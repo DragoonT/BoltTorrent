@@ -21,9 +21,6 @@ items into the signed update file. -->
 - The add dialog has two more options, for one torrent or several: **Download in sequential order** and **Download first and last
   pieces first**. In Settings → Downloads you can turn them on for every new download, also for those from links, watch folders, RSS
   and the Web UI. Both are off unless you want them: a download in order can be slower and helps the other peers less.
-- BoltTorrent tells trackers and other peers its own name: `BoltTorrent/` and its version, and a peer id that begins with `-Bo`.
-  Until now it said `rqbit 9.1.0`, the name of the engine it is built on. If a private tracker had allowed that name, ask it to allow
-  the new one. `peer_id_prefix` in config.toml changes the peer id, now for downloads as well as for seeding through a VPN.
 - In the DHT, BoltTorrent no longer shows which program it is. Until now its number there began with the engine's letters, in
   anonymous mode too.
 - On a Mac, a folder on another computer or a NAS works also when that share does not know the Mac's own order to put a
