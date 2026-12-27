@@ -781,7 +781,9 @@ impl DiskLayout {
                 let late = std::time::Instant::now() >= end;
                 if !busy || late {
                     let done = rename_folder_case(parent, name);
-                    if done.is_ok() || late {
+                    // Without the folder under either name, one more try would find nothing to do and call
+                    // that done: the error says where it is.
+                    if done.is_ok() || late || !folder.is_dir() {
                         return done;
                     }
                 }
