@@ -189,6 +189,13 @@ impl Shared {
         .map_err(|e| {
             if e.is::<librqbit::CreateTorrentCancelled>() {
                 anyhow!("Torrent creation cancelled")
+            } else if let Some(changed) = e.downcast_ref::<librqbit::CreateTorrentFileChanged>() {
+                // Named as the user knows it: from the chosen file or folder on.
+                let file = path.parent().and_then(|dir| changed.0.strip_prefix(dir).ok());
+                anyhow!(
+                    "\"{}\" was changed while the torrent was being made. Try again when no program writes to it",
+                    file.unwrap_or(&changed.0).display()
+                )
             } else {
                 anyhow!("Could not create torrent: {e:#}")
             }

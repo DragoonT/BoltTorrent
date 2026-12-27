@@ -19,7 +19,7 @@ use librqbit_core::{Id20, Id32};
 use sha1w::ISha1;
 
 use crate::spawn_utils::BlockingSpawner;
-use crate::storage::kept::KEPT_FOLDER;
+use crate::storage::{FileStamp, kept::KEPT_FOLDER};
 
 /// How far the hashing of a new torrent got.
 #[derive(Debug, Default)]
@@ -52,6 +52,12 @@ impl CreateTorrentProgress {
 #[derive(Debug, thiserror::Error)]
 #[error("torrent creation cancelled")]
 pub struct CreateTorrentCancelled;
+
+/// BoltTorrent (issue #151): a file was written to, replaced or removed between the first look at
+/// it and the end of the hashing. The torrent would describe a file that nobody has.
+#[derive(Debug, thiserror::Error)]
+#[error("{0:?} was changed while the torrent was being made")]
+pub struct CreateTorrentFileChanged(pub PathBuf);
 
 /// BitTorrent v1, v2 (BEP 52) or both in one info dict (hybrid), as qBittorrent offers.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -95,6 +101,18 @@ struct InputFile {
     /// Path components inside the torrent (multi-file mode).
     components: Vec<Vec<u8>>,
     len: u64,
+    /// As it was before the hashing.
+    stamp: FileStamp,
+}
+
+impl InputFile {
+    fn is_unchanged(&self) -> anyhow::Result<bool> {
+        match std::fs::metadata(&self.path) {
+            Ok(m) => Ok(FileStamp::of_metadata(&m) == self.stamp),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(false),
+            Err(e) => Err(e).with_context(|| format!("error reading the size of {:?}", self.path)),
+        }
+    }
 }
 
 fn is_dotfile(name: &OsStr) -> bool {
@@ -371,9 +389,11 @@ async fn create_torrent_raw<'a>(
     let mut input_files = Vec::with_capacity(input_paths.len());
     let mut total_bytes = 0u64;
     for file in input_paths {
-        let len = std::fs::metadata(&file)
-            .with_context(|| format!("error reading the size of {file:?}"))?
-            .len();
+        let stamp = FileStamp::of_metadata(
+            &std::fs::metadata(&file)
+                .with_context(|| format!("error reading the size of {file:?}"))?,
+        );
+        let len = stamp.len;
         total_bytes += len;
         let components = if single_file_mode {
             vec![name.as_ref().to_vec()]
@@ -388,6 +408,7 @@ async fn create_torrent_raw<'a>(
             path: file,
             components,
             len,
+            stamp,
         });
     }
     if v2 {
@@ -465,17 +486,19 @@ async fn create_torrent_raw<'a>(
                 break;
             }
             length += size as u64;
+            // It grows, perhaps faster than it is read: the end may never come.
+            if length > file.len {
+                return Err(CreateTorrentFileChanged(file.path.clone()).into());
+            }
             progress.done.fetch_add(size as u64, Ordering::Relaxed);
+        }
+        if length != file.len {
+            return Err(CreateTorrentFileChanged(file.path.clone()).into());
         }
         offset += length;
 
         let mut attrs = None;
         if v2 {
-            anyhow::ensure!(
-                length == file.len,
-                "{:?} changed while it was hashed",
-                file.path
-            );
             let pieces_root = if length > 0 {
                 let (root, layer) = v2_hasher.finish();
                 if let Some(layer) = layer {
@@ -525,6 +548,16 @@ async fn create_torrent_raw<'a>(
             v1_hasher.feed_zeros(pad);
             output_files.push(pad_file(pad));
             offset += pad;
+        }
+    }
+
+    // All of them at the end: one hashed first can be written to while the others are read.
+    for file in &input_files {
+        if progress.is_cancelled() {
+            return Err(CreateTorrentCancelled.into());
+        }
+        if !spawner.block_in_place(|| file.is_unchanged())? {
+            return Err(CreateTorrentFileChanged(file.path.clone()).into());
         }
     }
 
@@ -748,6 +781,48 @@ mod tests {
             parsed.comment.as_ref().map(|c| c.as_ref().to_vec()),
             Some(b"hello".to_vec())
         );
+    }
+
+    /// Issue #151: the files are written to all the time the torrent is being made.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_file_that_changes_meanwhile_makes_no_torrent() {
+        use std::{
+            io::{Seek, Write},
+            sync::atomic::{AtomicBool, Ordering},
+        };
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("Release");
+        std::fs::create_dir(&root).unwrap();
+        // Hashed first, long done when the torrent is.
+        let written = root.join("a.mkv");
+        std::fs::write(&written, vec![1u8; 100_000]).unwrap();
+        std::fs::write(root.join("b.mkv"), vec![2u8; 32 << 20]).unwrap();
+        // One grows, the other gets a new beginning and keeps its length.
+        for grows in [true, false] {
+            for format in [super::TorrentFormat::V1, super::TorrentFormat::V2] {
+                let done = std::sync::Arc::new(AtomicBool::new(false));
+                let mut file = std::fs::File::options().append(grows).write(true).open(&written).unwrap();
+                let writer = std::thread::spawn({
+                    let done = done.clone();
+                    move || {
+                        while !done.load(Ordering::Relaxed) {
+                            if !grows {
+                                file.rewind().unwrap();
+                            }
+                            file.write_all(b"head").unwrap();
+                            file.sync_all().unwrap();
+                        }
+                    }
+                });
+                let made = create_torrent(&root, opts(format, 65536), &BlockingSpawner::new(1)).await;
+                done.store(true, Ordering::Relaxed);
+                writer.join().unwrap();
+                let e = made.expect_err("made of a file that changed");
+                let changed = e.downcast_ref::<super::CreateTorrentFileChanged>();
+                assert_eq!(changed.map(|c| &c.0), Some(&written), "{e:#}");
+            }
+        }
+        create(&root, opts(super::TorrentFormat::V1, 65536)).await;
     }
 
     #[test]

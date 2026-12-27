@@ -844,6 +844,12 @@ mod tests {
         let said = say(Lang::En, Way::Link, read);
         assert!(said.starts_with("Couldn't create the link: "), "{said}");
         assert!(said.ends_with(" Check that the files can be read."), "{said}");
+        let changed = "\"Films: 2026\\a.mkv\" was changed while the torrent was being made. Try again when no program writes to it";
+        assert_eq!(say(Lang::En, Way::Tracker, changed), format!("Couldn't create the .torrent: {changed}."));
+        assert_eq!(
+            say(Lang::Ru, Way::Tracker, changed),
+            "Не получилось создать .torrent: файл «Films: 2026\\a.mkv» изменился, пока создавался торрент. Попробуйте ещё раз, когда в него ничего не пишется."
+        );
     }
 
     #[test]

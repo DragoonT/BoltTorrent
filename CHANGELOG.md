@@ -59,6 +59,9 @@ items into the signed update file. -->
 - Watch folders: a .torrent that arrives slowly, from a share, a sync program or a browser, is added once it is whole. Until now half
   of it was taken for a broken file, and on Linux and the Mac the torrent was lost. A file that does not read is renamed to `.error` only
   when it has not changed for a minute, and an empty one is left alone.
+- A torrent made from files that something still writes to, such as a recording that goes on, is refused: BoltTorrent names the file that
+  changed and writes no .torrent. Until now it said the torrent was ready, though nobody could ever have downloaded it whole. The
+  same goes for torrents made through the Web API.
 
 ## 2.9.1 — 2026-12-27
 

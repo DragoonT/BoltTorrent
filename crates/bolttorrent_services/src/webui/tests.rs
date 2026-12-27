@@ -1615,6 +1615,46 @@ async fn mail_and_rss_preferences() {
     assert!(!body.is_empty());
 }
 
+/// Issue #151: a recording that goes on makes no .torrent, and the task names the file.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_creator_refuses_a_file_that_is_being_written() {
+    use std::{io::Write, sync::atomic::{AtomicBool, Ordering}};
+    let mut t = start(|_| {}).await;
+    t.login().await;
+    let film = t.dir.path().join("film.mkv");
+    std::fs::write(&film, vec![5u8; 16 << 20]).unwrap();
+    let mut file = std::fs::File::options().append(true).open(&film).unwrap();
+    let done = Arc::new(AtomicBool::new(false));
+    let writer = std::thread::spawn({
+        let done = done.clone();
+        move || {
+            while !done.load(Ordering::Relaxed) {
+                file.write_all(&[6; 1000]).unwrap();
+                file.sync_all().unwrap();
+            }
+        }
+    });
+    let out = t.dir.path().join("film.torrent");
+    let sent = [("sourcePath", film.display().to_string()), ("torrentFilePath", out.display().to_string())];
+    let sent = sent.each_ref().map(|(k, v)| (*k, v.as_str()));
+    let (status, body) = t.post("torrentcreator/addTask", &sent).await;
+    assert_eq!(status, 200, "{body}");
+    let mut st = Value::Null;
+    for _ in 0..400 {
+        st = t.json("torrentcreator/status").await;
+        if st[0]["status"] == "Finished" || st[0]["status"] == "Failed" {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    done.store(true, Ordering::Relaxed);
+    writer.join().unwrap();
+    assert_eq!(st[0]["status"], "Failed", "{st}");
+    let why = st[0]["errorMessage"].as_str().unwrap();
+    assert!(why.starts_with("\"film.mkv\" was changed while"), "{why}");
+    assert!(!out.exists());
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn creator_makes_hybrid_and_v2_and_the_session_pauses() {
     let mut t = start(|_| {}).await;

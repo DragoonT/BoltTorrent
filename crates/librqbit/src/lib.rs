@@ -102,7 +102,7 @@ pub use error::{Error, Result};
 pub use api::Api;
 pub use api_error::{ApiError, WithStatus, WithStatusError};
 pub use create_torrent_file::{
-    CreateTorrentCancelled, CreateTorrentOptions, CreateTorrentProgress, CreateTorrentResult,
+    CreateTorrentCancelled, CreateTorrentFileChanged, CreateTorrentOptions, CreateTorrentProgress, CreateTorrentResult,
     TorrentFormat, create_torrent,
 };
 pub use dht;

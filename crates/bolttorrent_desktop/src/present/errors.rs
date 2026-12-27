@@ -271,6 +271,15 @@ fn whole_text(text: &str) -> Option<String> {
     if lang() == Lang::En {
         return None;
     }
+    // bolttorrent_core's engine/create.rs (issue #151).
+    if let Some(name) = (text.strip_prefix('"'))
+        .and_then(|t| t.strip_suffix("\" was changed while the torrent was being made. Try again when no program writes to it"))
+    {
+        return Some(Lf!(
+            "“{name}” was changed while the torrent was being made. Try again when no program writes to it",
+            "файл «{name}» изменился, пока создавался торрент. Попробуйте ещё раз, когда в него ничего не пишется",
+        ));
+    }
     // "a.mkv, b.mkv and 3 more"
     let more = |files: &str| match files.rsplit_once(" and ").map(|(head, n)| (head, n.strip_suffix(" more"))) {
         Some((head, Some(n))) => Lf!("{head} and {n} more", "{head} и ещё {n}"),
