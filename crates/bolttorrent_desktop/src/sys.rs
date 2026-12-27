@@ -724,7 +724,8 @@ mod imp {
         }
     }
 
-    /// A question before there is a window; «No» is what Enter and Esc press.
+    /// A question before there is a window. Enter presses «No»; Esc and the cross do nothing, for a box with Yes and No has
+    /// no Cancel: it waits for an answer.
     pub fn ask(text: &str) -> bool {
         use windows_sys::Win32::UI::WindowsAndMessaging::{IDYES, MB_DEFBUTTON2, MB_ICONWARNING, MB_YESNO};
         let (t, c) = (wide(text), wide("BoltTorrent"));
