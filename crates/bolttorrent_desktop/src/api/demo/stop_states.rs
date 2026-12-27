@@ -111,6 +111,10 @@ pub(super) fn set(st: &mut State) {
             "Open" => {
                 let look = found_look(x, "D:\\Study\\Algebra");
                 found_in(x, &look);
+                // One of them is somebody else's (issue #115).
+                if let Some(found) = &mut x.t.found_part {
+                    (found.partly, found.mismatched) = (0, 1);
+                }
             }
             _ => {}
         }
