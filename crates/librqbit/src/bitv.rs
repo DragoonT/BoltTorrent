@@ -104,11 +104,15 @@ struct DiskFlushRequest {
     _pending: PendingFlush,
 }
 
-/// While Windows flushes a file nobody writes to it. A flush that took some time is followed by
-/// this many times as long without one, so that a download to a slow disk stands still for a
-/// quarter of the time at most.
-const REST_AFTER_FLUSH: u32 = 3;
-const LONGEST_REST: Duration = Duration::from_secs(10);
+/// How long the data is not flushed after a flush that took so long. While Windows flushes a file nobody writes to it,
+/// so the download stands still: for a quarter of the time at most, as long as the disk is quick.
+///
+/// A hard disk needs seconds for it, and Windows has written most of the data by itself when the next one is far
+/// enough. Measured on one with 3 GiB at 50 MiB/s (issue #105): with a flush every 10 s it stood still for 22 of 78 s,
+/// with 30 s between them for 5 of 65. A power cut costs the pieces of that time: they are fetched again.
+fn rest_after(flush: Duration) -> Duration {
+    if flush < Duration::from_secs(1) { flush * 3 } else { Duration::from_secs(30) }
+}
 
 pub struct DiskBackedBitV {
     bv: BitBox<u8, Msb0>,
@@ -313,8 +317,7 @@ impl Flusher {
                 return Ok(());
             }
             keeper.failing = false;
-            let rest = started.elapsed() * REST_AFTER_FLUSH;
-            keeper.rested = Instant::now() + rest.min(LONGEST_REST);
+            keeper.rested = Instant::now() + rest_after(started.elapsed());
         }
         let file = &mut keeper.file;
         self.spawner.block_in_place_with_semaphore(|| file.write(&req.saved)).await
@@ -424,6 +427,13 @@ impl BitV for Box<dyn BitV> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_slow_disk_is_asked_seldom() {
+        assert_eq!(rest_after(Duration::from_millis(20)), Duration::from_millis(60));
+        assert_eq!(rest_after(Duration::from_millis(900)), Duration::from_millis(2700));
+        assert_eq!(rest_after(Duration::from_secs(4)), Duration::from_secs(30));
+    }
 
     // The data of the pieces must be on the disk before the bitfield that vouches for them:
     // otherwise a power cut leaves a file with holes that counts as checked.
