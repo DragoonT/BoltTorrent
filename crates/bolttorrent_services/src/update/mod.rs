@@ -898,8 +898,7 @@ impl Updates {
             }
         };
         let mut result = match result {
-            Ok(true) => file
-                .sync_all()
+            Ok(true) => bolttorrent_core::sync::sync_all(&file)
                 .and_then(|()| {
                     drop(file);
                     std::fs::rename(&part, &target)
@@ -1210,7 +1209,7 @@ fn write_whole(path: &Path, data: &[u8]) -> std::io::Result<()> {
     let tmp = path.with_extension("tmp");
     let mut f = std::fs::File::create(&tmp)?;
     f.write_all(data)?;
-    f.sync_all()?;
+    bolttorrent_core::sync::sync_all(&f)?;
     drop(f);
     std::fs::rename(tmp, path)
 }

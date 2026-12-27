@@ -968,7 +968,7 @@ impl Shared {
     /// Flushes the file, then saves how much of it is there.
     async fn keep_direct(self: &Arc<Self>, id: &str, file: &mut tokio::io::BufWriter<tokio::fs::File>, have: u64) -> std::io::Result<()> {
         file.flush().await?;
-        file.get_ref().sync_data().await?;
+        librqbit::sync::sync_data_async(file.get_ref()).await?;
         self.directs.edit(id, |d| d.have = have);
         let _ = self.save_directs().await;
         Ok(())

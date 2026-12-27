@@ -61,7 +61,7 @@ fn cut_one(path: &Path, read: &Stamp, length: u64) -> anyhow::Result<(u64, Optio
     let there = file.metadata()?.len();
     ensure!(there > length, "{} is not longer than it should be", path.display());
     file.set_len(length).with_context(|| format!("Could not cut {}", path.display()))?;
-    file.sync_all().with_context(|| format!("Could not cut {}", path.display()))?;
+    librqbit::sync::sync_all(&file).with_context(|| format!("Could not cut {}", path.display()))?;
     Ok((there - length, Stamp::read(&file).ok()))
 }
 

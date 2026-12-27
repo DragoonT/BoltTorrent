@@ -26,6 +26,9 @@ items into the signed update file. -->
   the new one. `peer_id_prefix` in config.toml changes the peer id, now for downloads as well as for seeding through a VPN.
 - In the DHT, BoltTorrent no longer shows which program it is. Until now its number there began with the engine's letters, in
   anonymous mode too.
+- On a Mac, a folder on another computer or a NAS works also when that share does not know the Mac's own order to put a
+  file safely on the disk. Moving finished files there or downloading a file by its link could fail, and the progress of a
+  torrent there could be forgotten.
 
 ## 2.9.1 — 2026-12-27
 

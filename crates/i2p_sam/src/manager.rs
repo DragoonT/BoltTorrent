@@ -444,7 +444,7 @@ fn write_private(path: &std::path::Path, private: &str) -> anyhow::Result<()> {
     {
         let mut f = std::fs::File::create(&tmp)?;
         f.write_all(private.as_bytes())?;
-        f.sync_all()?;
+        librqbit_core::sync::sync_all(&f)?;
     }
     std::fs::rename(&tmp, path)?;
     Ok(())

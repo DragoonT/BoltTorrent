@@ -5263,6 +5263,7 @@ dependencies = [
  "encoding_rs",
  "hex 0.4.3",
  "itertools 0.15.0",
+ "libc",
  "librqbit-bencode",
  "librqbit-buffers",
  "librqbit-clone-to-owned",
@@ -5338,6 +5339,7 @@ version = "9.1.0"
 dependencies = [
  "anyhow",
  "data-encoding",
+ "librqbit-core",
  "librqbit-sha1-wrapper",
  "parking_lot",
  "rand 0.10.3",

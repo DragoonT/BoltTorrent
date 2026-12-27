@@ -118,6 +118,7 @@ pub use librqbit_core::{Id20, merkle::sha256};
 pub use librqbit_core::speed_estimator::SpeedEstimator;
 pub use librqbit_dualstack_sockets as dualstack;
 pub use librqbit_core::spawn_utils::spawn as librqbit_spawn;
+pub use librqbit_core::sync;
 pub use listen::{ListenerMode, ListenerOptions};
 pub use mse::EncryptionMode;
 pub use read_cache::{ReadCache, ReadCacheConfig, ReadCacheStats, ReadMode};

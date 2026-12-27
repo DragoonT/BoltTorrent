@@ -336,7 +336,7 @@ fn write_torrent_output(output: &Path, bytes: &[u8]) -> anyhow::Result<()> {
             .prefix(".bolttorrent-")
             .make_in(dir, |p| std::fs::File::create_new(p))?;
         tmp.write_all(bytes)?;
-        tmp.as_file().sync_all()?;
+        librqbit::sync::sync_all(tmp.as_file())?;
         std::fs::rename(tmp.path(), output)?;
         tmp.disable_cleanup(true);
         Ok(())

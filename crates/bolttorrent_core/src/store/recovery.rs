@@ -127,7 +127,7 @@ impl Recovery {
                 .prefix("seeds.json.damaged-")
                 .tempfile_in(&self.root)?;
             archive.write_all(original)?;
-            archive.as_file().sync_all()?;
+            librqbit::sync::sync_all(archive.as_file())?;
             archive.keep().map_err(|e| e.error)?;
         }
         ensure!(

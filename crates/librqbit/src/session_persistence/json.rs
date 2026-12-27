@@ -403,7 +403,7 @@ impl BitVFactory for JsonSessionPersistenceStore {
         // BoltTorrent (issue #30): on the disk before it takes the name. After a power cut a
         // renamed file whose data was never flushed can read back as zeros, and a map brought
         // over from another client is in no other place.
-        dst.sync_all()
+        librqbit_core::sync::sync_all_async(&dst)
             .await
             .with_context(|| format!("error flushing {tmp_filename:?}"))?;
         drop(dst);

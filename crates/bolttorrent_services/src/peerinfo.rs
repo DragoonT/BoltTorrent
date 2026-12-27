@@ -223,7 +223,7 @@ pub(crate) fn store(path: &Path, gz: &[u8]) -> anyhow::Result<()> {
     {
         let mut f = std::fs::File::create(&tmp)?;
         f.write_all(&bytes)?;
-        f.sync_all()?;
+        bolttorrent_core::sync::sync_all(&f)?;
     }
     std::fs::rename(&tmp, path)?;
     Ok(())

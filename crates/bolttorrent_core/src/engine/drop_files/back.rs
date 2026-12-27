@@ -118,7 +118,7 @@ pub(in crate::engine) fn rebuild(
             ensure!(copied == len, "what was kept of it is not all there");
         }
         dst.flush()?;
-        dst.sync_all()?;
+        librqbit::sync::sync_all(&dst)?;
         drop(dst);
         std::fs::create_dir_all(to.parent().context("bug: no parent")?)?;
         disk::rename_noreplace(&unfinished, to)?;

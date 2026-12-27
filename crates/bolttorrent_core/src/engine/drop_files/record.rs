@@ -118,7 +118,7 @@ pub(in crate::engine) fn write_side(
             ensure!(copied == there, "the file got shorter meanwhile");
         }
         dst.flush()?;
-        dst.sync_all()?;
+        librqbit::sync::sync_all(&dst)?;
         drop(dst);
         disk::put_in_place(&unfinished, side, from)
     })();

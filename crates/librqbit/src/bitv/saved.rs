@@ -76,7 +76,7 @@ pub(crate) fn write_whole(path: &Path, bytes: &[u8]) -> anyhow::Result<()> {
     let mut file =
         std::fs::File::create(&tmp).with_context(|| format!("error creating {tmp:?}"))?;
     file.write_all(bytes).with_context(|| format!("error writing {tmp:?}"))?;
-    file.sync_all().with_context(|| format!("error flushing {tmp:?}"))?;
+    librqbit_core::sync::sync_all(&file).with_context(|| format!("error flushing {tmp:?}"))?;
     drop(file);
     std::fs::rename(&tmp, path).with_context(|| format!("error renaming {tmp:?} to {path:?}"))
 }
@@ -142,7 +142,7 @@ impl SavedFile {
             return Ok(());
         }
         self.file.pwrite_all(0, &saved.bytes)?;
-        if let Err(e) = self.file.sync_all() {
+        if let Err(e) = librqbit_core::sync::sync_all(&self.file) {
             tracing::error!(filename=?self.path(), "error fsyncing bitv: {e:#}");
         }
         Ok(())

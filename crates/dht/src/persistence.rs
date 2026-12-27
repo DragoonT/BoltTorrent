@@ -123,7 +123,7 @@ fn dump_dht(dht: &Dht, filename: &Path, tempfile_name: &Path) -> anyhow::Result<
         .into_inner()
         .map_err(|e| e.into_error())
         .with_context(error_writing)?;
-    file.sync_all().with_context(error_writing)?;
+    librqbit_core::sync::sync_all(&file).with_context(error_writing)?;
     drop(file);
 
     std::fs::rename(tempfile_name, filename)

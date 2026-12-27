@@ -4,6 +4,9 @@
 //! * `preflight` checks a .torrent against a folder without hashing.
 //! * `store` remembers what is being seeded.
 
+/// A file to the disk, on a share of another computer too.
+pub use librqbit::sync;
+
 pub mod adapter;
 pub mod adding;
 pub mod behaviour;

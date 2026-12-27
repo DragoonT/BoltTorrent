@@ -1219,7 +1219,7 @@ pub fn write_atomic(path: &std::path::Path, bytes: &[u8]) -> anyhow::Result<()> 
     #[cfg(test)]
     stalled::pass(path);
     // After a power cut a renamed file whose data was never flushed can read back as zeros.
-    file.as_file().sync_all()?;
+    librqbit::sync::sync_all(file.as_file())?;
     // Not `persist`: its MoveFileEx says "Access is denied" while anything has the old file open,
     // even a reader that lets it be replaced (another thread, the installer counting the torrents,
     // the virus scan of the version written a moment before). `rename` then replaces it the way

@@ -16,7 +16,7 @@ sha1-ring = ["sha1w/sha1-ring"]
 
 [dependencies]
 tracing.workspace = true
-tokio = { workspace = true, features = ["rt-multi-thread", "macros", "time"] }
+tokio = { workspace = true, features = ["rt-multi-thread", "macros", "time", "fs"] }
 hex.workspace = true
 anyhow.workspace = true
 url.workspace = true
@@ -38,6 +38,10 @@ memchr.workspace = true
 thiserror.workspace = true
 chardetng.workspace = true
 encoding_rs.workspace = true
+
+# `sync`: the plain fsync.
+[target.'cfg(target_os = "macos")'.dependencies]
+libc = "0.2"
 
 [dev-dependencies]
 tokio = { workspace = true, features = ["rt", "macros"] }

@@ -485,7 +485,7 @@ impl DiskLayout {
                 .chain(0..self.unflushed.len())
                 .find_map(|index| self.flush_handle(index).ok().flatten());
             match file {
-                Some(file) => file.sync_data().context("Could not flush the drive's cache")?,
+                Some(file) => librqbit::sync::sync_data(&file).context("Could not flush the drive's cache")?,
                 // No file is left there, or each is in use in a way that does not let us.
                 None => bail!("Could not flush the drive's cache"),
             }

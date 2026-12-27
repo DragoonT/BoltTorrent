@@ -643,7 +643,7 @@ fn copy_across(
         if let Ok(modified) = input.metadata().and_then(|m| m.modified()) {
             let _ = output.as_file().set_modified(modified);
         }
-        output.as_file().sync_all()?;
+        librqbit::sync::sync_all(output.as_file())?;
         let tmp = output.into_temp_path();
         if let Some(proof) = proof {
             let stamp = Stamp::read(&std::fs::File::open(&tmp)?)?;

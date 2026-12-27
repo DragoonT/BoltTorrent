@@ -11,6 +11,7 @@ mod v2;
 pub mod peer_id;
 pub mod spawn_utils;
 pub mod speed_estimator;
+pub mod sync;
 pub mod torrent_metainfo;
 pub use hash_id::{Id20, Id32};
 

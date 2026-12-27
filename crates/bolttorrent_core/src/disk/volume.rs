@@ -112,7 +112,7 @@ pub(super) fn send_to_drive(file: &File) -> std::io::Result<()> {
     if unsafe { libc::fsync(file.as_raw_fd()) } == 0 {
         return Ok(());
     }
-    file.sync_data()
+    librqbit::sync::sync_data(file)
 }
 
 /// Linux has no such call. `sync_file_range` writes the data alone: where on the drive it lies

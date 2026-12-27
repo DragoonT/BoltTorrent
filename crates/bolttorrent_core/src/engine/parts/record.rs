@@ -65,7 +65,7 @@ pub(super) fn copy(from: &Path, to: &Path) -> anyhow::Result<()> {
         let mut dst = OpenOptions::new().write(true).create_new(true).open(&unfinished)?;
         std::io::copy(&mut src, &mut dst)?;
         dst.flush()?;
-        dst.sync_all()?;
+        librqbit::sync::sync_all(&dst)?;
         drop(dst);
         disk::put_in_place(&unfinished, to, from)
     })();
