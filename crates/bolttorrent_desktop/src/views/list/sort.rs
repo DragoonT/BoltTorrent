@@ -194,7 +194,28 @@ pub fn sorted<'a>(list: &[&'a Torrent], kind: Kind, key: SortKey) -> Vec<&'a Tor
             }),
         },
     }
+    if let Some(c) = column_of(key) {
+        table::lacking_last(&mut v, c);
+    }
     v
+}
+
+/// Turns `sorted` round. What a column has no value of stays last (issue #167).
+pub fn turn(sorted: &mut [&Torrent], key: SortKey) {
+    sorted.reverse();
+    if let Some(c) = column_of(key) {
+        table::lacking_last(sorted, c);
+    }
+}
+
+/// The column a key sorts by, where a value of it can be missing.
+fn column_of(key: SortKey) -> Option<Column> {
+    match key {
+        SortKey::Col(c) => Some(c),
+        SortKey::Size => Some(Column::Size),
+        SortKey::Progress => Some(Column::Progress),
+        _ => None,
+    }
 }
 
 /// When the order is worth working out again: for the keys that do not move with the speeds,
@@ -735,7 +756,7 @@ pub(crate) mod tests {
         let order = |by, turned| {
             let mut v = sorted_in(&list, None, by);
             if turned {
-                v.reverse();
+                turn(&mut v, by);
             }
             names(&v)
         };
@@ -745,6 +766,42 @@ pub(crate) mod tests {
         let sent = SortKey::Col(Column::Uploaded);
         assert_eq!(order(sent, false), ["half", "seed", "done"]);
         assert_eq!(order(sent, true), ["done", "seed", "half"]);
+    }
+
+    /// Issue #167: what has no value of a column is last both ways, in both looks.
+    #[test]
+    fn what_is_missing_stands_last_both_ways() {
+        let of = |name: &str, finished: Option<u64>, tag: Option<&str>| {
+            let mut t = torrent(name, Kind::Intake, StateName::Queued);
+            (t.finished, t.finished_unix) = (finished.is_some(), finished);
+            t.tags = tag.map(str::to_owned).into_iter().collect();
+            t.availability = finished.map(|x| x as f32);
+            t.up_limit_kib = finished.map(|x| x as u32);
+            t
+        };
+        let list = [
+            &of("new-1", None, None),
+            &of("late", Some(30), Some("b")),
+            &of("new-2", None, None),
+            &of("early", Some(10), Some("a")),
+        ];
+        for c in [Column::Finished, Column::Tags, Column::Availability, Column::Limits] {
+            let mut seen = Vec::new();
+            for turned in [false, true] {
+                let mut tablo = sorted_in(&list, None, SortKey::Col(c));
+                if turned {
+                    turn(&mut tablo, SortKey::Col(c));
+                }
+                let then = (turned && c == Column::Tags).then_some((Column::Name, false));
+                let classic = table::order(&list, table::Sort { col: c, desc: turned, then });
+                for (look, v) in [("tablo", names(&tablo)), ("classic", names(&classic))] {
+                    assert!(v[2..].iter().all(|n| n.starts_with("new")), "{look} {c:?} {turned}: {v:?}");
+                    seen.push((look, v[0].clone()));
+                }
+            }
+            assert_ne!(seen[0].1, seen[2].1, "{c:?}: the rest does turn round");
+            assert_ne!(seen[1].1, seen[3].1, "{c:?}");
+        }
     }
 
     #[test]

@@ -758,7 +758,7 @@ impl ListView {
                 sort::rested_by(&mut sorted, |t| self.lately.ago(t, f.now));
             }
             if order.turned {
-                sorted.reverse();
+                sort::turn(&mut sorted, order.by);
             }
             let (rows, at, names) = gathered(&sorted, by, order.turned, f.now);
             if self.order_for.is_some_and(|k| k.asked.2 != by) {

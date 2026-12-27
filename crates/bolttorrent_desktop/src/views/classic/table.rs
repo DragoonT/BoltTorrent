@@ -454,6 +454,31 @@ pub(crate) fn cmp(col: Col, a: &Torrent, b: &Torrent) -> Ordering {
     }
 }
 
+/// Whether the column has nothing to say of it, a dash in place of a value: such ones stand last
+/// whichever way round the order is (issue #167).
+fn lacks(col: Col, t: &Torrent) -> bool {
+    match col {
+        Col::Size => t.direct.as_ref().is_some_and(|d| !d.size_known && !t.finished),
+        Col::Progress => share_shown(t).is_none(),
+        Col::Seeds => seeds(t) == (None, None),
+        Col::Eta => eta(t).is_none(),
+        Col::Availability => t.availability.is_none(),
+        Col::Category => t.category.is_none(),
+        Col::Tags => t.tags.is_empty(),
+        Col::Tracker | Col::TrackerStatus => t.trackers.is_empty(),
+        Col::Finished => t.finished_unix.is_none(),
+        Col::Limits => {
+            t.down_limit_kib.is_none() && t.up_limit_kib.is_none() && t.ratio_limit.is_none()
+        }
+        _ => false,
+    }
+}
+
+/// Those without a value in `col` to the end; the rest, and they among themselves, stay as they are.
+pub(crate) fn lacking_last(v: &mut [&Torrent], col: Col) {
+    v.sort_by_key(|t| lacks(col, t));
+}
+
 /// The rows in the order of `sort`; ties go by the column sorted before, then keep the
 /// engine's order (`base`).
 pub fn order<'a>(base: &[&'a Torrent], sort: Sort) -> Vec<&'a Torrent> {
@@ -464,12 +489,16 @@ pub fn order<'a>(base: &[&'a Torrent], sort: Sort) -> Vec<&'a Torrent> {
         if sort.desc {
             v.reverse();
         }
+        lacking_last(&mut v, sort.col);
         return v;
     };
     let way = |o: Ordering, desc: bool| if desc { o.reverse() } else { o };
     v.sort_by(|a, b| {
-        way(cmp(sort.col, a, b), sort.desc).then_with(|| way(cmp(then, a, b), then_desc))
+        way(cmp(sort.col, a, b), sort.desc)
+            .then_with(|| lacks(then, a).cmp(&lacks(then, b)))
+            .then_with(|| way(cmp(then, a, b), then_desc))
     });
+    lacking_last(&mut v, sort.col);
     v
 }
 
