@@ -145,7 +145,7 @@ async fn once(
         .basic_auth(&settings.dyndns_username, Some(&password))
         .header(
             reqwest::header::USER_AGENT,
-            format!("BoltTorrent/{}", env!("CARGO_PKG_VERSION")),
+            bolttorrent_core::identity::NAME,
         )
         .timeout(Duration::from_secs(30))
         .send()

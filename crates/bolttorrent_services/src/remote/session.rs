@@ -187,7 +187,7 @@ fn transport_fault(e: &reqwest::Error, https: bool) -> RemoteFault {
 fn client(route: &Route, pinned: Option<String>, seen: Seen) -> Result<reqwest::Client> {
     let tls = cert::config(pinned, seen).map_err(|e| RemoteFault::Handshake(e.to_string()))?;
     let builder = reqwest::Client::builder()
-        .user_agent(concat!("BoltTorrent/", env!("CARGO_PKG_VERSION")))
+        .user_agent(bolttorrent_core::identity::NAME)
         .tls_backend_preconfigured(tls)
         .connect_timeout(CONNECT_TIMEOUT)
         .timeout(TIMEOUT)

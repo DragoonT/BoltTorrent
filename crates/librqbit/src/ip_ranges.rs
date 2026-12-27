@@ -87,8 +87,8 @@ impl IpRanges {
 
     /// Loads a list from an http(s) or file:// URL or a local path. The HTTP request uses a
     /// client of its own on the system's routing, the way `route` says, never a session's
-    /// (bound or proxied) client.
-    pub async fn load(source: &str, route: &crate::HttpRoute) -> Result<Self> {
+    /// (bound or proxied) client. `user_agent` is what the site is told.
+    pub async fn load(source: &str, route: &crate::HttpRoute, user_agent: &str) -> Result<Self> {
         let source = source.trim();
         let lower = source.to_ascii_lowercase();
         if lower.starts_with("http://")
@@ -97,7 +97,7 @@ impl IpRanges {
         {
             let client = route
                 .apply(reqwest::Client::builder())?
-                .user_agent(crate::client_name_and_version())
+                .user_agent(user_agent)
                 .build()
                 .context("error building HTTP client")?;
             return Self::load_from_url(&client, source).await;

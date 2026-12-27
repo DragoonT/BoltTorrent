@@ -32,6 +32,9 @@ items into the signed update file. -->
   list as "Adding…", with what it waits for. This also holds for several torrents at once and for the small window of a link from the browser. If the
   torrent cannot be added after all, BoltTorrent says why, and **Retry** brings the dialog back with the files, names and options you had chosen.
 - If you quit while torrents are still being added, or while the files of a link are looked for, a notification says that they may be missing from the list.
+- BoltTorrent tells trackers and other peers its own name: `BoltTorrent/` and its version, and a peer id that begins with `-Bo`.
+  Until now it said `rqbit 9.1.0`, the name of the engine it is built on. If a private tracker had allowed that name, ask it to allow
+  the new one. `peer_id_prefix` in config.toml changes the peer id, now for downloads as well as for seeding through a VPN.
 
 ## 2.9.1 — 2026-12-27
 

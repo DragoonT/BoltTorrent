@@ -75,8 +75,8 @@ pub struct Config {
     pub upload_limit_kib: Option<u32>,
     /// Upload limit in Quiet mode, in KiB/s.
     pub quiet_upload_kib: u32,
-    /// Exactly 8 characters, e.g. `-qB4650-`. Only if the tracker rejects the default
-    /// client identity. Empty = the default of the underlying library.
+    /// Exactly 8 characters, e.g. `-qB4650-`. Only if the tracker rejects BoltTorrent's own
+    /// (`identity.rs`). The peer id alone: the User-Agent says BoltTorrent all the same.
     pub peer_id_prefix: Option<String>,
     /// How often the adapter is checked, in milliseconds.
     pub check_interval_ms: u64,
@@ -157,7 +157,8 @@ ipv6 = false
 # Upload limit in Quiet mode, in KiB/s.
 # quiet_upload_kib = 256
 
-# Only if a tracker rejects the client: an 8-character peer id prefix.
+# Only if a tracker rejects the client: an 8-character peer id prefix, for downloads and for seeding
+# through a VPN. The User-Agent stays BoltTorrent's.
 # peer_id_prefix = "-qB4650-"
 
 # Where the torrent list and resume data are kept (default: %APPDATA%\bolttorrent, or the folder

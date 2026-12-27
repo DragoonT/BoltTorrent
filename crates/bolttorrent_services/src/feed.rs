@@ -509,7 +509,7 @@ fn on_text(
 /// (`route`): straight out, or through the environment's proxies with "Use the system proxy".
 pub fn client(way: &HttpRoute) -> reqwest::Client {
     let builder = reqwest::Client::builder()
-        .user_agent(concat!("BoltTorrent/", env!("CARGO_PKG_VERSION")))
+        .user_agent(bolttorrent_core::identity::NAME)
         .connect_timeout(Duration::from_secs(15))
         .timeout(Duration::from_secs(45));
     way.apply(builder)
@@ -667,6 +667,27 @@ fn unpack(packed: &[u8]) -> anyhow::Result<Vec<u8>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Issue #114: feeds and indexers hear the name trackers and peers hear, with the program's version.
+    #[tokio::test]
+    async fn feeds_hear_the_name_trackers_hear() {
+        use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
+        let name = concat!("BoltTorrent/", env!("CARGO_PKG_VERSION"));
+        assert_eq!(bolttorrent_core::identity::NAME, name, "tools\\release.ps1 gives both crates the version");
+        let site = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}/feed", site.local_addr().unwrap());
+        let head = async {
+            let (mut s, _) = site.accept().await.unwrap();
+            let mut buf = [0u8; 4096];
+            let n = s.read(&mut buf).await.unwrap();
+            s.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").await.unwrap();
+            String::from_utf8_lossy(&buf[..n]).to_ascii_lowercase()
+        };
+        let client = client(&HttpRoute::Direct);
+        let (head, answer) = tokio::join!(head, client.get(url).send());
+        answer.unwrap();
+        assert!(head.contains(&format!("user-agent: {}\r\n", name.to_ascii_lowercase())), "{head}");
+    }
 
     /// 2026-12-07 10:00 UTC, a Monday.
     const MONDAY_10: u64 = 1_796_637_600;

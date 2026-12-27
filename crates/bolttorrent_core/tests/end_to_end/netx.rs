@@ -11,7 +11,7 @@ use librqbit::{
     spawn_utils::BlockingSpawner,
 };
 use parking_lot::Mutex;
-use bolttorrent_core::{EncryptionMode, Engine, NetExtras, Source, store::Store};
+use bolttorrent_core::{EncryptionMode, Engine, Kind, NetExtras, Source, store::Store};
 use tokio::{
     io::{AsyncReadExt, AsyncWriteExt},
     net::TcpListener,
@@ -191,6 +191,146 @@ async fn recording_tracker(peer: u16) -> (String, Arc<Mutex<Vec<String>>>) {
     (url, heads)
 }
 
+/// What a peer that is connected to hears first: the peer id and the extension handshake.
+async fn introduction(peer: &TcpListener) -> (Vec<u8>, String) {
+    let (mut s, _) = tokio::time::timeout(Duration::from_secs(20), peer.accept())
+        .await
+        .expect("a connection to the peer the tracker named")
+        .unwrap();
+    let mut hs = [0u8; 68];
+    s.read_exact(&mut hs).await.unwrap();
+    assert_eq!(&hs[1..20], b"BitTorrent protocol");
+    let peer_id = hs[48..68].to_vec();
+    // Answer with extensions on, then read until the extension handshake comes.
+    let mut answer = hs;
+    answer[20..28].copy_from_slice(&[0, 0, 0, 0, 0, 0x10, 0, 0]);
+    answer[48..68].copy_from_slice(b"-XX0001-123456789012");
+    s.write_all(&answer).await.unwrap();
+    let ext = tokio::time::timeout(Duration::from_secs(10), async {
+        loop {
+            let len = s.read_u32().await.unwrap() as usize;
+            let mut msg = vec![0u8; len];
+            s.read_exact(&mut msg).await.unwrap();
+            if len >= 2 && msg[0] == 20 && msg[1] == 0 {
+                return msg[2..].to_vec();
+            }
+        }
+    })
+    .await
+    .expect("an extension handshake");
+    (peer_id, String::from_utf8_lossy(&ext).into_owned())
+}
+
+/// A UDP tracker (BEP 15) that knows nobody and keeps the peer ids it is told.
+async fn recording_udp_tracker() -> (String, Arc<Mutex<Vec<Vec<u8>>>>) {
+    let socket = tokio::net::UdpSocket::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("udp://{}/announce", socket.local_addr().unwrap());
+    let ids = Arc::new(Mutex::new(Vec::new()));
+    let log = ids.clone();
+    tokio::spawn(async move {
+        let mut buf = [0u8; 2048];
+        while let Ok((n, from)) = socket.recv_from(&mut buf).await {
+            if n < 16 {
+                continue;
+            }
+            // The action and the transaction id go back; then the connection id, or the numbers.
+            let mut answer = buf[8..16].to_vec();
+            if n >= 98 {
+                log.lock().push(buf[36..56].to_vec());
+                answer.extend_from_slice(&[0, 0, 7, 8, 0, 0, 0, 0, 0, 0, 0, 0]);
+            } else {
+                answer.extend_from_slice(&[0, 0, 0, 0, 0, 0, 0, 1]);
+            }
+            let _ = socket.send_to(&answer, from).await;
+        }
+    });
+    (url, ids)
+}
+
+/// Issue #114: trackers over HTTP and UDP, peers and web seeds hear one name, BoltTorrent's, from downloads and
+/// from Air, and nothing says the library's. `peer_id_prefix` changes the peer id and leaves the name.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn everybody_hears_the_same_name() {
+    init_logs();
+    let name = bolttorrent_core::identity::NAME;
+    assert!(name.starts_with("BoltTorrent/"));
+    for (kind, prefix) in [
+        (Kind::Intake, None),
+        (Kind::Air, None),
+        (Kind::Intake, Some("-XY1234-")),
+        (Kind::Air, Some("-XY1234-")),
+    ] {
+        let case = format!("{kind:?}, {prefix:?}");
+        let tmp = tempfile::tempdir().unwrap();
+        let peer = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let (http, heads) = recording_tracker(peer.local_addr().unwrap().port()).await;
+        let (udp, udp_ids) = recording_udp_tracker().await;
+        let mut cfg = test_config(tmp.path());
+        cfg.peer_id_prefix = prefix.map(str::to_owned);
+        let mut store = Store::load(cfg.data_dir().join("seeds.json")).unwrap();
+        // The fake peer speaks the plain protocol.
+        store.settings.intake_encryption = EncryptionMode::Off;
+        store.settings.air_encryption = EncryptionMode::Off;
+        store.save().unwrap();
+        let probe = FakeProbe::new(&cfg.interface, kind == Kind::Air);
+        let engine = Engine::start(cfg, probe, Handle::current()).unwrap();
+        wait_until("Intake starts", 15, || engine.snapshot().intake_link.is_up()).await;
+        if kind == Kind::Air {
+            wait_link(&engine).await;
+        }
+
+        let src = tmp.path().join("src");
+        std::fs::create_dir_all(&src).unwrap();
+        std::fs::write(src.join("name.bin"), noise(78, 600_000)).unwrap();
+        let created = create_torrent(
+            &src.join("name.bin"),
+            CreateTorrentOptions {
+                trackers: vec![http.clone(), udp],
+                web_seeds: vec![http.replace("/announce", "/name.bin")],
+                piece_length: Some(64 * 1024),
+                ..Default::default()
+            },
+            &BlockingSpawner::new(2),
+        )
+        .await
+        .unwrap();
+        let file = tmp.path().join("name.torrent");
+        std::fs::write(&file, created.as_bytes().unwrap()).unwrap();
+        // A download has nothing yet, Air has the file.
+        let folder = if kind == Kind::Air { src } else { tmp.path().join("downloads") };
+        std::fs::create_dir_all(&folder).unwrap();
+        let request = bolttorrent_core::AddRequest { kind, ..intake(Source::File(file), folder) };
+        engine.add_request(request).await.unwrap();
+
+        let (peer_id, ext) = introduction(&peer).await;
+        let begins = prefix.map_or(b"-Bo".as_slice(), str::as_bytes);
+        assert!(peer_id.starts_with(begins), "{case}: {:?}", String::from_utf8_lossy(&peer_id));
+        assert!(ext.contains(&format!("1:v{}:{name}", name.len())), "{case}: {ext}");
+        wait_until("both trackers and the web seed are asked", 20, || {
+            let heads = heads.lock();
+            let asked = |path: &str| heads.iter().any(|h| h.starts_with(&format!("GET {path}")));
+            asked("/announce?") && (kind == Kind::Air || asked("/name.bin")) && !udp_ids.lock().is_empty()
+        })
+        .await;
+        for head in heads.lock().iter() {
+            let agent = head.lines().find_map(|l| {
+                let (key, value) = l.split_once(':')?;
+                key.eq_ignore_ascii_case("user-agent").then(|| value.trim().to_owned())
+            });
+            assert_eq!(agent.as_deref(), Some(name), "{case}: {head}");
+            assert!(!head.to_ascii_lowercase().contains("rqbit"), "{case}: {head}");
+            if let Some(id) = head.split_once("peer_id=").map(|(_, rest)| rest) {
+                let id = percent_decode(id.split(['&', ' ']).next().unwrap());
+                assert_eq!(id, peer_id, "{case}: the tracker and the peer are told the same");
+            }
+        }
+        for id in udp_ids.lock().iter() {
+            assert_eq!(id, &peer_id, "{case}: UDP");
+        }
+        engine.shutdown().await;
+    }
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn anonymous_mode_sends_no_client_name_or_prefix() {
     init_logs();
@@ -215,38 +355,12 @@ async fn anonymous_mode_sends_no_client_name_or_prefix() {
         .await
         .unwrap();
 
-    // The peer Intake connects to sees the handshake and the extension handshake.
-    let (mut s, _) = tokio::time::timeout(Duration::from_secs(20), peer.accept())
-        .await
-        .expect("Intake connected to the peer the tracker named")
-        .unwrap();
-    let mut hs = [0u8; 68];
-    s.read_exact(&mut hs).await.unwrap();
-    assert_eq!(&hs[1..20], b"BitTorrent protocol");
-    let peer_id = &hs[48..68];
+    let (peer_id, ext) = introduction(&peer).await;
     assert!(
         peer_id.iter().all(u8::is_ascii_alphanumeric),
         "a peer id without a client prefix: {:?}",
-        String::from_utf8_lossy(peer_id)
+        String::from_utf8_lossy(&peer_id)
     );
-    // Answer with extensions on, then read until the extension handshake comes.
-    let mut answer = hs;
-    answer[20..28].copy_from_slice(&[0, 0, 0, 0, 0, 0x10, 0, 0]);
-    answer[48..68].copy_from_slice(b"-XX0001-123456789012");
-    s.write_all(&answer).await.unwrap();
-    let ext = tokio::time::timeout(Duration::from_secs(10), async {
-        loop {
-            let len = s.read_u32().await.unwrap() as usize;
-            let mut msg = vec![0u8; len];
-            s.read_exact(&mut msg).await.unwrap();
-            if len >= 2 && msg[0] == 20 && msg[1] == 0 {
-                return msg[2..].to_vec();
-            }
-        }
-    })
-    .await
-    .expect("an extension handshake");
-    let ext = String::from_utf8_lossy(&ext).into_owned();
     assert!(ext.starts_with('d') && ext.contains("1:m"), "{ext}");
     assert!(
         !ext.contains("1:v"),
@@ -267,7 +381,7 @@ async fn anonymous_mode_sends_no_client_name_or_prefix() {
             continue;
         }
         assert!(
-            head.contains(&format!("peer_id={}", String::from_utf8_lossy(peer_id))),
+            head.contains(&format!("peer_id={}", String::from_utf8_lossy(&peer_id))),
             "{head}"
         );
         assert!(!head.contains("&ip="), "{head}");

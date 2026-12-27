@@ -125,15 +125,6 @@ impl Shared {
 
     fn air_options(&self, adapter: &AdapterInfo, listen_port: u16) -> SessionOptions {
         let cfg = &self.cfg;
-        let mut peer_id = None;
-        if let Some(prefix) = &cfg.peer_id_prefix {
-            let mut id = [0u8; 20];
-            id[..8].copy_from_slice(prefix.as_bytes());
-            for b in &mut id[8..] {
-                *b = rand::random_range(b'0'..=b'9');
-            }
-            peer_id = Some(Id20::new(id));
-        }
         let (dht, utp) = self.network();
         let mut opts = SessionOptions {
             // Off by default. When on: bound to the adapter, bootstrap names resolved by the
@@ -152,7 +143,6 @@ impl Shared {
             persistence: Some(SessionPersistenceConfig::Json {
                 folder: Some(self.data_dir.join("session")),
             }),
-            peer_id,
             listen: Some(ListenerOptions {
                 // uTP listens on the UDP port with the TCP port's number, on the adapter's
                 // address; outgoing uTP uses the same socket.
@@ -472,6 +462,7 @@ impl Shared {
         let token = self.shutdown.child_token();
         let cancel_on_error = token.clone().drop_guard();
         opts.cancellation_token = Some(token);
+        crate::identity::introduce(&mut opts, self.cfg.peer_id_prefix.as_deref());
         let session = Session::new_with_opts(self.data_dir.join("unused-downloads"), opts)
             .await
             .context("session")?;

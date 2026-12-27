@@ -116,7 +116,7 @@ pub(super) async fn fetch_blocklist(
     route: &librqbit::HttpRoute,
 ) -> anyhow::Result<IpRanges> {
     let load = async {
-        let list = IpRanges::load(source, route).await?;
+        let list = IpRanges::load(source, route, crate::identity::NAME).await?;
         // A page with an error in place of the list, for one.
         ensure!(!list.is_empty(), "there are no IP ranges in it");
         Ok(list)
@@ -140,7 +140,31 @@ pub(super) async fn fetch_blocklist(
 
 #[cfg(test)]
 mod tests {
-    use super::retry_in;
+    use super::{fetch_blocklist, retry_in};
+    use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
+
+    #[tokio::test]
+    async fn the_site_of_a_blocklist_hears_our_name() {
+        let site = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}/list.txt", site.local_addr().unwrap());
+        let asked = tokio::spawn(async move {
+            let (mut s, _) = site.accept().await.unwrap();
+            let (mut head, mut chunk) = (Vec::new(), [0u8; 1024]);
+            while !head.ends_with(b"\r\n\r\n") {
+                let n = s.read(&mut chunk).await.unwrap();
+                assert_ne!(n, 0);
+                head.extend_from_slice(&chunk[..n]);
+            }
+            let list = "bad:10.0.0.1-10.0.0.2\n";
+            let answer = format!("HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{list}", list.len());
+            s.write_all(answer.as_bytes()).await.unwrap();
+            String::from_utf8(head).unwrap().to_ascii_lowercase()
+        });
+        fetch_blocklist(&url, &librqbit::HttpRoute::Direct).await.unwrap();
+        let head = asked.await.unwrap();
+        let name = format!("user-agent: {}\r\n", crate::identity::NAME.to_ascii_lowercase());
+        assert!(head.contains(&name) && !head.contains("rqbit"), "{head}");
+    }
 
     #[test]
     fn the_pauses_grow_to_an_hour() {

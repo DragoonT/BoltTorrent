@@ -22,6 +22,7 @@ pub enum AzureusStyleKind {
     QBittorrent,
     UTorrent,
     RQBit,
+    BoltTorrent,
     Other([u8; 2]),
 }
 
@@ -40,6 +41,7 @@ impl AzureusStyleKind {
             b"qB" => AzureusStyleKind::QBittorrent,
             b"UT" => AzureusStyleKind::UTorrent,
             b"rQ" => AzureusStyleKind::RQBit,
+            b"Bo" => AzureusStyleKind::BoltTorrent,
             other => AzureusStyleKind::Other(*other),
         }
     }
@@ -77,8 +79,8 @@ fn version_digit_to_id(d: u8) -> Option<u8> {
 fn version_digit_from_id(d: u8) -> Option<u8> {
     match d {
         b'0'..=b'9' => Some(d - b'0'),
-        b'A'..=b'Z' => Some(d - b'0' - 10),
-        b'a'..=b'z' => Some(d - b'0' - 10 - 26),
+        b'A'..=b'Z' => Some(d - b'A' + 10),
+        b'a'..=b'z' => Some(d - b'a' + 36),
         b'.' => Some(62),
         b'-' => Some(63),
         _ => None,
@@ -109,7 +111,15 @@ pub fn generate_peer_id(fingerprint: &[u8]) -> Id20 {
 
 #[cfg(test)]
 mod tests {
+    use super::{version_digit_from_id, version_digit_to_id};
     use crate::peer_id::generate_azereus_style;
+
+    #[test]
+    fn a_version_is_read_as_it_was_written() {
+        for n in 0..64 {
+            assert_eq!(version_digit_from_id(version_digit_to_id(n).unwrap()), Some(n));
+        }
+    }
 
     #[test]
     fn test_azereus_peer_id_generation() {

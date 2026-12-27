@@ -265,7 +265,8 @@ dns = ["1.1.1.1"]          # DNS for tracker names, queried through the adapter
 intake_listen_port = 0     # its incoming port; 0 picks a free one, UPnP asks the router to open it
 
 quiet_upload_kib = 256     # upload cap in Quiet mode, KiB/s, until you set one in Settings → Speed
-# peer_id_prefix = "-qB4650-"   # exactly 8 characters, if a tracker rejects rqbit's id
+# peer_id_prefix = "-rQ9100-"   # exactly 8 characters in place of -Bo2910-, for a tracker that knows BoltTorrent by its
+                                # id from before; downloads and Air. The User-Agent stays BoltTorrent/2.9.1
 # data_dir = "D:\\bolttorrent"     # where the list and history live
 ```
 

@@ -143,6 +143,7 @@ pub(crate) fn client_from_peer_id(id: librqbit_core::Id20) -> Option<String> {
         K::QBittorrent => "qBittorrent".to_owned(),
         K::UTorrent => "µTorrent".to_owned(),
         K::RQBit => "rqbit".to_owned(),
+        K::BoltTorrent => "BoltTorrent".to_owned(),
         K::Other(code) => String::from_utf8_lossy(&code).into_owned(),
     };
     Some(format!("{name} {version}"))

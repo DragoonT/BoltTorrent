@@ -114,7 +114,7 @@ pub use journal::{
     JournalWire, PeerEnd,
 };
 pub use tracker_comms::{TrackerOptions, TrackerUrl};
-pub use librqbit_core::{Id20, merkle::sha256};
+pub use librqbit_core::{Id20, crate_version, merkle::sha256};
 pub use librqbit_core::speed_estimator::SpeedEstimator;
 pub use librqbit_dualstack_sockets as dualstack;
 pub use librqbit_core::spawn_utils::spawn as librqbit_spawn;
