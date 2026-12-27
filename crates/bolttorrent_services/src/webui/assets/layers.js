@@ -182,7 +182,7 @@ const cancel = (close) => btn(t("cancel"), null, close);
 let said = null;
 function toast(text, undo) {
   if (said) said.drop(true);
-  const why = new Set(); let rest = undo ? 6000 : 4000, from = 0, timer = 0;
+  const why = new Set(); let rest = Math.max(undo ? 6000 : 4000, text.length * 70), from = 0, timer = 0;
   const box = el("div", { class: "toast", popover: "manual", role: "status" }, el("span", { class: "cut2" }, text), undo && el("button", { type: "button", class: "press", onclick: () => { undo(); drop(); } }, t("undo")));
   const drop = (now) => { clearTimeout(timer); if (said && said.node === box) said = null; document.removeEventListener("visibilitychange", seen); if (now) box.remove(); else { box.dataset.closing = ""; gone(box, 180); } };
   const run = () => { clearTimeout(timer); if (!why.size) { from = performance.now(); timer = setTimeout(drop, rest); } };

@@ -29,7 +29,7 @@ const VIEWS = {
   ...Object.fromEntries(OPENS.map((f) => [f, { view: "list", open: f }])),
   // The settings are longer than any window: what lies below, a screen at a time.
   ...Object.fromEntries([2, 3, 4, 5, 6, 7].map((n) => [`settingsDialog-${n}`, { view: "list", open: "settingsDialog", page: n - 1 }])),
-  startup: { view: "startup" }, onetime: { view: "onetime" }, empty: { view: "empty" }, door: { view: "door" }, refused: { view: "refused" }, lost: { view: "list", lost: true }, nothing: { view: "list", query: "zzz" },
+  startup: { view: "startup" }, onetime: { view: "onetime" }, empty: { view: "empty" }, door: { view: "door" }, refused: { view: "refused" }, lost: { view: "list", lost: true }, nothing: { view: "list", query: "zzz" }, failed: { view: "list", failed: true },
 };
 const jobs = [];
 for (const lang of LANGS) for (const [size, [w, h]] of Object.entries(SIZES)) for (const look of ["classic", "tablo"]) for (const [name, v] of Object.entries(VIEWS)) {
@@ -52,6 +52,7 @@ async function look(job) {
   if (job.tab || job.open) { S.tab = job.tab || "general"; S.sel = new Set([one()]); S.open = Boolean(job.tab) || job.size !== "phone"; render(true); if (S.open) await until(() => D.data[S.tab], "the details"); }
   if (job.several || ["removeDialog", "categoryDialog", "tagsDialog", "trackersDialog"].includes(job.open)) { S.sel = new Set(S.all.map((x) => x.hash)); S.open = job.size !== "phone"; S.many = !S.open; render(true); }
   if (job.lost) { S.trouble = window.eval("t")("lost"); clearTimeout(S.timer); render(true); }
+  if (job.failed) window.eval("toast")(window.eval("t")("linkNotAdded", { name: "Kdenlive, editing lessons, the second season, 1080p", why: "Could not fetch magnet metadata within 60 seconds: no peer that has it was found" }));
   if (job.query) { S.query = V.query.value = job.query; render(true); }
   if (job.open) {
     const at = job.open === "speedMenu" ? V.gauge : V.shell.querySelector(".bar1").lastElementChild, call = window.eval(job.open);

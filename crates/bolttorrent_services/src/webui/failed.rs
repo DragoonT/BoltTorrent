@@ -11,11 +11,17 @@ use crate::state::AppState;
 
 /// How many are kept, the newest first.
 const KEPT: usize = 10;
+/// A list of dead links is one notification, not a hundred: the next one comes after this long.
+const QUIET_MS: u64 = 60_000;
 /// The longest name, in characters.
 const LONGEST: usize = 200;
 
 #[derive(Default)]
-pub(crate) struct FailedLinks(VecDeque<Failed>);
+pub(crate) struct FailedLinks {
+    list: VecDeque<Failed>,
+    /// When a notification was shown last.
+    shown_ms: Option<u64>,
+}
 
 struct Failed {
     /// Grows with every one, over restarts too: it is made of the time.
@@ -28,14 +34,23 @@ struct Failed {
 
 impl FailedLinks {
     fn push(&mut self, name: String, hash: Option<String>, why: String, now_ms: u64) {
-        let id = self.0.front().map_or(0, |f| f.id + 1).max(now_ms);
-        self.0.push_front(Failed { id, name, hash, why });
-        self.0.truncate(KEPT);
+        let id = self.list.front().map_or(0, |f| f.id + 1).max(now_ms);
+        self.list.push_front(Failed { id, name, hash, why });
+        self.list.truncate(KEPT);
+    }
+
+    /// Whether a notification may be shown now; the journal has every link.
+    fn may_show(&mut self, now_ms: u64) -> bool {
+        let quiet = self.shown_ms.is_some_and(|at| now_ms.abs_diff(at) < QUIET_MS);
+        if !quiet {
+            self.shown_ms = Some(now_ms);
+        }
+        !quiet
     }
 
     #[cfg(test)]
     pub(crate) fn is_empty(&self) -> bool {
-        self.0.is_empty()
+        self.list.is_empty()
     }
 
     /// `bolt_failed_links`.
@@ -43,7 +58,7 @@ impl FailedLinks {
         let one = |f: &Failed| {
             json!({ "id": f.id, "time": f.id / 1000, "name": f.name, "hash": f.hash, "reason": f.why })
         };
-        self.0.iter().map(one).collect()
+        self.list.iter().map(one).collect()
     }
 }
 
@@ -72,13 +87,15 @@ pub(crate) fn tell(state: &Arc<AppState>, link: &str, error: &anyhow::Error) {
     let (name, hash) = called(link);
     let why = sanitize(&format!("{error:#}").replace(link, &name));
     tracing::warn!("Web UI: could not add {name}: {why}");
+    let now_ms = crate::files::now_unix() * 1000;
     // One that is there already is no trouble: only who sent it is told, on the page.
     if !why.contains("already in the list") {
         let head = crate::notify::localize("The link was not added", "Ссылка не\u{a0}добавлена");
         state.engine.note_not_added(&name, &format!("{head}: {why}"));
-        crate::notify::on_not_added(state, &name, &why);
+        if state.webui.failed.lock().may_show(now_ms) {
+            crate::notify::on_not_added(state, &name, &why);
+        }
     }
-    let now_ms = crate::files::now_unix() * 1000;
     state.webui.failed.lock().push(name, hash, why, now_ms);
 }
 
@@ -112,5 +129,7 @@ mod tests {
         let ids: Vec<u64> = v.as_array().unwrap().iter().map(|f| f["id"].as_u64().unwrap()).collect();
         assert_eq!((ids.len(), v[0]["name"].as_str()), (KEPT, Some("n11")));
         assert!(ids.windows(2).all(|w| w[0] > w[1]), "{ids:?}");
+        let shown: Vec<bool> = [100_000, 100_001, 159_999, 160_000, 5].map(|at| l.may_show(at)).into();
+        assert_eq!(shown, [true, false, false, true, true], "one a minute, also when the clock was set back");
     }
 }
