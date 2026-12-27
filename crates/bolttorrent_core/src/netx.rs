@@ -455,9 +455,66 @@ pub fn bans_file(list: &[String]) -> String {
         .collect()
 }
 
+/// What stands for the end of a line of an `ipfilter.dat` in a box of one line: its names have spaces and commas.
+const LINE_END: char = '|';
+
+/// A pasted `ipfilter.dat` for a box of one line, which would make spaces of the line ends. None: it is no such
+/// file, and nothing is lost with them.
+pub fn bans_in_one_line(text: &str) -> Option<String> {
+    let lines: Vec<&str> = text.lines().map(str::trim).filter(|l| !l.is_empty()).collect();
+    let is_file = lines.len() > 1 && lines.iter().any(|l| dat_line(l).is_some());
+    is_file.then(|| lines.iter().map(|l| l.replace(LINE_END, " ")).collect::<Vec<_>>().join(&format!(" {LINE_END} ")))
+}
+
+/// A line of an `ipfilter.dat`, "from - to , level , name": its addresses and its level. None: it is no such line.
+fn dat_line(line: &str) -> Option<(&str, u32)> {
+    let mut fields = line.split(',');
+    let (addresses, level) = (fields.next()?.trim(), fields.next()?.trim());
+    // "1.2.3.4, 5" is an address and something that is none.
+    let whole = addresses.contains('-') || fields.next().is_some();
+    (whole && level.len() <= 3).then_some((addresses, level.parse().ok()?))
+}
+
+/// The addresses of such a line; its IPv4 ones may be written with zeros (`001.002.004.000`).
+fn dat_rule(addresses: &str) -> anyhow::Result<BanRule> {
+    let bare = |ip: &str| match ip.trim() {
+        ip if ip.contains(':') => ip.to_owned(),
+        ip => {
+            let number = |n: &str| if n.len() > 3 { n.to_owned() } else { n.parse::<u8>().map_or(n.to_owned(), |n| n.to_string()) };
+            ip.split('.').map(number).collect::<Vec<_>>().join(".")
+        }
+    };
+    BanRule::parse(&addresses.split('-').map(bare).collect::<Vec<_>>().join("-"))
+}
+
 /// Rules typed or pasted together, with spaces, commas or line breaks between them; a range may have spaces
-/// around its dash. The first that does not read is the error.
+/// around its dash. The lines of an `ipfilter.dat` too ([`bans_file`]); a level over 127 lets its addresses in, so
+/// they are no ban. The first that does not read is the error.
 pub fn parse_bans(text: &str) -> Result<Vec<BanRule>, String> {
+    let (mut out, mut seen) = (Vec::new(), HashSet::new());
+    let ends: &[char] = if text.contains('\n') { &['\n'] } else { &[LINE_END] };
+    for line in text.split(ends) {
+        let rules = match dat_line(line) {
+            Some((addresses, level)) => {
+                // Two lines run together: the second would be taken for a part of the name.
+                let last = |field: &str| field.split_whitespace().last().is_some_and(|w| dat_rule(w).is_ok());
+                let fields: Vec<&str> = line.split(',').collect();
+                let run = |w: &[&str]| last(w[0]) && w[1].trim().parse::<u32>().is_ok();
+                if let Some(w) = fields[2..].windows(2).find(|w| run(w)) {
+                    return Err(w[0].trim().to_owned());
+                }
+                let rule = dat_rule(addresses).map_err(|_| addresses.to_owned())?;
+                if level <= 127 { vec![rule] } else { Vec::new() }
+            }
+            None => parse_words(line)?,
+        };
+        out.extend(rules.into_iter().filter(|r| seen.insert(*r)));
+    }
+    Ok(out)
+}
+
+/// The rules of a line that is only addresses.
+fn parse_words(text: &str) -> Result<Vec<BanRule>, String> {
     let mut parts: Vec<String> = Vec::new();
     for word in text.split(|c: char| c.is_whitespace() || matches!(c, ',' | ';')).filter(|w| !w.is_empty()) {
         match parts.last_mut() {
@@ -465,14 +522,7 @@ pub fn parse_bans(text: &str) -> Result<Vec<BanRule>, String> {
             _ => parts.push(word.to_owned()),
         }
     }
-    let (mut out, mut seen) = (Vec::new(), HashSet::new());
-    for part in parts {
-        let rule = BanRule::parse(&part).map_err(|_| part)?;
-        if seen.insert(rule) {
-            out.push(rule);
-        }
-    }
-    Ok(out)
+    parts.into_iter().map(|part| BanRule::parse(&part).map_err(|_| part)).collect()
 }
 
 /// What a change makes of a ban list ([`change_bans`]).
@@ -620,6 +670,30 @@ mod tests {
         );
         assert_eq!(read("1.2.3.4 1.2.3.x 5.0.0.1"), Err("1.2.3.x".to_owned()));
         assert_eq!(read(" \n"), Ok(vec![]));
+    }
+
+    #[test]
+    fn a_saved_file_of_bans_can_be_pasted_back() {
+        let read = |t: &str| parse_bans(t).map(|l| l.into_iter().map(BanRule::to_text).collect::<Vec<_>>());
+        let list = ["1.2.3.4", "1.2.4.0/24", "5.0.0.1-5.0.0.9", "2001:db8::/32"].map(str::to_owned);
+        let file = bans_file(&list);
+        assert_eq!(read(&file).unwrap(), list);
+        // The box has one line.
+        let line = bans_in_one_line(&file.replace('\n', "\r\n")).unwrap();
+        assert!(!line.contains(['\n', '\r']), "{line}");
+        assert_eq!(read(&line).unwrap(), list);
+        assert_eq!(bans_in_one_line("1.2.3.4\n5.0.0.1-5.0.0.9\n"), None);
+        // eMule's own, with zeros, a name with commas and a line that lets in; and addresses alone among them.
+        let other = "001.002.004.000 - 001.002.004.255 , 000 , Some, name | 7\n9.9.9.9 - 9.9.9.9 , 200 , friend\n8.8.8.8 7.7.7.7";
+        for text in [other, &bans_in_one_line(other).unwrap()] {
+            assert_eq!(read(text).unwrap(), ["1.2.4.0/24", "8.8.8.8", "7.7.7.7"], "{text}");
+        }
+        // What does not read is the error, wherever it stands.
+        for (bad, why) in [("5.6.7.x - 5.6.7.9 , 000 , x", "5.6.7.x - 5.6.7.9"), ("5.6.7.x", "5.6.7.x")] {
+            assert_eq!(read(&bans_in_one_line(&format!("{file}{bad}\n")).unwrap()), Err(why.to_owned()));
+        }
+        assert!(read(&file.replace('\n', " ")).is_err(), "lines run together are not one ban");
+        assert_eq!(read("1.2.3.4, 5"), Err("5".to_owned()));
     }
 
     #[test]

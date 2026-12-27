@@ -6,10 +6,10 @@
 
 use std::rc::Rc;
 
-use bolttorrent_core::netx::{parse_bans, sorted_bans};
-use gpui_kit::component::input::{InputEvent, Textarea, TextareaState};
+use bolttorrent_core::netx::{bans_in_one_line, parse_bans, sorted_bans};
+use gpui_kit::component::input::{InputEvent, Paste, Textarea, TextareaState};
 use gpui_kit::{
-    AppContext as _, Context, Entity, Focusable as _, ParentElement as _, SharedString,
+    AppContext as _, Context, Entity, Focusable as _, InteractiveElement as _, ParentElement as _, SharedString,
     StatefulInteractiveElement as _, Styled as _, Subscription, Window, div, px,
 };
 
@@ -825,6 +825,7 @@ impl SettingsView {
                 this.ban_typed(window, cx)
             }),
         );
+        let text_box = ui::text_box(&state, focus.clone(), focused, error.is_some(), None, p);
         ui::Row::new("set-net-ban-row", title)
             .hint(L(
                 "An address, a subnet like 10.0.0.0/8 or a range from–to; or several, even a pasted list. Each refused peer goes to the log.",
@@ -833,13 +834,21 @@ impl SettingsView {
             .error(error.clone())
             .keywords("ban block cidr range ip блокировка диапазон")
             .help(Term::Cidr)
-            .focus_on_label(focus.clone())
+            .focus_on_label(focus)
             .wide()
             .control(
                 div()
                     .w_full()
                     .row(6.)
-                    .child(ui::text_box(&state, focus, focused, error.is_some(), None, p))
+                    // A saved file keeps its lines apart.
+                    .capture_action(cx.listener(move |_, _: &Paste, window, cx| {
+                        let pasted = cx.read_from_clipboard().and_then(|c| c.text());
+                        if let Some(line) = pasted.and_then(|t| bans_in_one_line(&t)) {
+                            cx.stop_propagation();
+                            state.update(cx, |s, cx| s.replace(line, window, cx));
+                        }
+                    }))
+                    .child(text_box)
                     .child(ban),
             )
     }
@@ -848,7 +857,7 @@ impl SettingsView {
     /// «Отменить» unbans it.
     fn ban_typed(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let t = self.net.form.text(NetBox::Ban, cx);
-        let several = t.trim().contains(|c: char| c.is_whitespace() || matches!(c, ',' | ';'));
+        let several = t.trim().contains(|c: char| c.is_whitespace() || matches!(c, ',' | ';' | '|'));
         let rules = match parse_bans(&t) {
             Ok(rules) if !rules.is_empty() => rules,
             Err(bad) if several => {

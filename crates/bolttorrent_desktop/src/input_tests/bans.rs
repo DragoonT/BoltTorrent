@@ -130,3 +130,28 @@ fn a_very_long_list_is_drawn_by_the_screenful(cx: &mut TestAppContext) {
         }
     }
 }
+
+/// The file saved here, opened and pasted into the box, bans the same again.
+#[gpui_kit::test]
+fn a_saved_file_is_pasted_back(cx: &mut TestAppContext) {
+    let mut w = on_privacy(cx, Look::Tablo);
+    let list = ["1.2.3.4", "5.6.7.8/31", "8.8.8.0/24"].map(str::to_owned);
+    let file = bolttorrent_core::netx::bans_file(&list);
+    block_on(w.read(|m| m.backend().swarm()).set_bans(vec!["9.9.9.9".to_owned()], Vec::new())).unwrap();
+    w.tick_until("one is banned", |w| w.drawn("set-unban-0"));
+    w.scroll_to("set-unban-0");
+    let field = w.find(&["1.2.3.4, 10.0.0.0/8 or 1.2.3.4-1.2.3.200"]);
+    w.click(&field);
+    w.clip(&format!("{file}5.6.7.x\n"));
+    w.keys("ctrl-v");
+    w.keys("enter");
+    w.frames(2);
+    assert_eq!(banned(&mut w), ["9.9.9.9"]);
+    assert!(field.value(&mut w.cx).ends_with(" | 5.6.7.x"), "{}", field.value(&mut w.cx));
+    w.keys("ctrl-a");
+    w.clip(&file);
+    w.keys("ctrl-v");
+    w.keys("enter");
+    w.tick_until("all are banned", |w| banned(w)[1..] == list);
+    assert_eq!(field.value(&mut w.cx), "");
+}
