@@ -187,6 +187,8 @@ impl Shared {
         self.edit_seed(hash, |s| {
             // Kept, so that a restart before its first piece does not ask again.
             s.fetch_again = true;
+            // Into this very folder, whatever drive it was on.
+            s.drive = None;
             s.finished_unix = None;
             s.found_part = None;
             s.set_pause_reason(None);

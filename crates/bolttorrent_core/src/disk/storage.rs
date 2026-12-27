@@ -149,6 +149,7 @@ impl TorrentStorage for DiskStorage {
                     place.found(there.as_deref());
                 }
             }
+            self.layout.ensure_drive(&places)?;
         }
         self.slots = self.layout.new_slots(metadata.file_infos.len());
         Ok(())

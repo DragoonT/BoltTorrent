@@ -46,6 +46,53 @@ pub fn volume_is_there(root: &Path) -> bool {
     root.is_dir()
 }
 
+/// Issue #116: the folder of the drive that `folder` is on now, when it is one that can go: what is made under
+/// it while the drive is away lands on the system's own. None on Windows, where the letter goes with the drive.
+pub(crate) fn mounted_root(folder: &Path) -> Option<PathBuf> {
+    #[cfg(test)]
+    if let Some((drive, there)) = MOUNTS.lock().iter().find(|(d, _)| folder.starts_with(d)) {
+        return there.then(|| drive.clone());
+    }
+    #[cfg(target_os = "linux")]
+    return crate::mounts::mounted_root(folder);
+    #[cfg(target_os = "macos")]
+    {
+        let root = volume_root(folder);
+        (root != Path::new("/") && is_mounted(&root)).then_some(root)
+    }
+    #[cfg(windows)]
+    {
+        let _ = folder;
+        None
+    }
+}
+
+/// Whether a drive is mounted on `root` (`mounted_root`) now.
+pub(crate) fn is_mounted(root: &Path) -> bool {
+    #[cfg(test)]
+    if let Some((_, there)) = MOUNTS.lock().iter().find(|(d, _)| d == root) {
+        return *there;
+    }
+    #[cfg(target_os = "linux")]
+    return crate::mounts::is_mounted(root);
+    #[cfg(target_os = "macos")]
+    {
+        use std::os::unix::fs::MetadataExt as _;
+        // A folder left in /Volumes is on the drive of /Volumes.
+        let on = |p: &Path| std::fs::metadata(p).ok().map(|m| m.dev());
+        on(root).is_some_and(|drive| root.parent().and_then(on) != Some(drive))
+    }
+    #[cfg(windows)]
+    {
+        let _ = root;
+        true
+    }
+}
+
+/// Folders drives are mounted on for a test, and whether they are now.
+#[cfg(test)]
+pub(crate) static MOUNTS: parking_lot::Mutex<Vec<(PathBuf, bool)>> = parking_lot::Mutex::new(Vec::new());
+
 /// Issue #32: a file under neither of its names is missing only if the folders above it answer.
 /// The nearest one that is there must be a folder, or a link (a junction, a folder a drive is
 /// mounted on) that leads to one. A link to a drive that is gone, or a folder that cannot be

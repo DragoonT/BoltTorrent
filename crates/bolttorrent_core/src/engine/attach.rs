@@ -497,6 +497,15 @@ impl Shared {
         let tracker_tiers = trackers
             .as_ref()
             .map(|urls| Shared::tracker_tiers_of(seed, &meta, urls));
+        let noted = intake.then(|| off_workers(|| drive_now(seed))).flatten();
+        let noted = noted.map(|drive| Seed { drive: Some(drive), ..seed.clone() });
+        if let Some(noted) = &noted
+            && let Some(listed) = self.store.lock().find_mut(&seed.info_hash)
+        {
+            // On the disk with the next save: nothing depends on it before the next start.
+            listed.drive.clone_from(&noted.drive);
+        }
+        let seed = noted.as_ref().unwrap_or(seed);
         let layout = intake.then(|| self.disk_layout(seed, &meta));
         if let Some(layout) = &layout
             && !found.is_empty()
@@ -632,6 +641,17 @@ impl Shared {
         }
         Ok(())
     }
+}
+
+/// Issue #116: the drive its folder is on, when the record does not say so yet. One that is away stays noted,
+/// whatever its folder is on meanwhile.
+fn drive_now(seed: &Seed) -> Option<Box<Path>> {
+    let noted = seed.drive.as_deref().filter(|d| seed.folder.starts_with(d));
+    if noted.is_some_and(|d| !crate::disk::is_mounted(d)) {
+        return None;
+    }
+    let now = crate::disk::mounted_root(&seed.folder)?;
+    (noted != Some(&now)).then(|| now.into_boxed_path())
 }
 
 /// The .torrent file of `seed` in our own folder: the session reads it again when a peer or a check asks for it.

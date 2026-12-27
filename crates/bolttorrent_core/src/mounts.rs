@@ -99,6 +99,11 @@ impl Table {
         Path::new("/").join(names[..parts].iter().collect::<PathBuf>())
     }
 
+    /// The folder of the drive `folder` is on now, when that is not the system's own.
+    fn mounted_root(&self, folder: &Path) -> Option<&Path> {
+        longest(&self.mounted, folder).filter(|m| *m != Path::new("/"))
+    }
+
     fn is_there(&self, root: &Path) -> bool {
         root.is_dir()
             && (!self.listed.iter().any(|m| m == root) || self.mounted.iter().any(|m| m == root))
@@ -122,6 +127,18 @@ pub(crate) fn root_of(folder: &Path) -> PathBuf {
 /// Whether the drive with this root (`root_of`) is mounted.
 pub(crate) fn is_there(root: &Path) -> bool {
     table().is_there(root)
+}
+
+/// `disk::mounted_root`. The sandbox of Flatpak shows a folder it was given as a drive of its own, and it may be given
+/// others tomorrow: only what is a drive outside too counts there.
+pub(crate) fn mounted_root(folder: &Path) -> Option<PathBuf> {
+    let root = table().mounted_root(folder)?.to_owned();
+    (crate::flatpak::id().is_none() || root_of(folder) == root).then_some(root)
+}
+
+/// `disk::is_mounted`.
+pub(crate) fn is_mounted(root: &Path) -> bool {
+    table().mounted.iter().any(|m| m == root)
 }
 
 /// The folder's nearest one that exists, with the links on the way followed.
@@ -212,6 +229,19 @@ mod tests {
         t.mounted.push(here.clone());
         assert!(t.is_there(&here));
         assert!(t.is_there(Path::new("/")) && !t.is_there(&here.join("gone")));
+    }
+
+    /// Issue #116: what a download remembers of its folder.
+    #[test]
+    fn the_drive_a_folder_is_on_now() {
+        let mut t = table();
+        let stick = Path::new("/run/media/ann/My Stick");
+        let root = |t: &Table, p: &str| t.mounted_root(Path::new(p)).map(Path::to_owned);
+        assert_eq!(root(&t, "/run/media/ann/My Stick/dl"), Some(stick.to_owned()));
+        assert_eq!(root(&t, "/home/ann/dl"), None);
+        assert_eq!(root(&t, "/mnt/films/dl"), None, "listed and not mounted");
+        t.mounted.retain(|m| m != stick);
+        assert_eq!(root(&t, "/run/media/ann/My Stick/dl"), None);
     }
 
     #[test]

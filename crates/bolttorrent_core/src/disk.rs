@@ -111,6 +111,8 @@ pub(crate) struct DiskLayout {
     /// `settle` is at work.
     settling: AtomicBool,
     preallocate: bool,
+    /// `Seed::drive`.
+    drive: Option<Box<Path>>,
     /// The files deleted from the disk with what is kept of each, and their full length.
     kept: BTreeMap<usize, (KeptEnds, u64)>,
     incomplete_ext: AtomicBool,
@@ -137,18 +139,20 @@ impl DiskLayout {
         preallocate: bool,
         incomplete_ext: bool,
     ) -> Arc<Self> {
-        Self::with_parts(folder, meta, |_| None, preallocate, incomplete_ext)
+        Self::with_parts(folder, None, meta, |_| None, preallocate, incomplete_ext)
     }
 
     /// `part_of`: `Seed::part_of`.
     fn with_parts(
         folder: &Path,
+        drive: Option<Box<Path>>,
         meta: &Metainfo,
         part_of: impl Fn(usize) -> Option<(PathBuf, KeptEnds)>,
         preallocate: bool,
         incomplete_ext: bool,
     ) -> Arc<Self> {
         let count = meta.files.iter().map(|f| f.index + 1).max().unwrap_or(0);
+        let folder_of_drive = folder;
         let folder: Arc<Path> = folder.into();
         let mut places: Vec<Option<Place>> = (0..count).map(|_| None).collect();
         let mut kept = BTreeMap::new();
@@ -174,6 +178,7 @@ impl DiskLayout {
             open: Mutex::new(Weak::new()),
             settling: AtomicBool::new(false),
             preallocate,
+            drive: drive.filter(|d| folder_of_drive.starts_with(d)),
             kept,
             incomplete_ext: AtomicBool::new(incomplete_ext),
             endings: Mutex::new(meta.endings.clone()),
@@ -213,7 +218,7 @@ impl DiskLayout {
         incomplete_ext: bool,
     ) -> Arc<Self> {
         let part_of = |index| seed.part_of(index);
-        let layout = Self::with_parts(&seed.folder, meta, part_of, preallocate, incomplete_ext);
+        let layout = Self::with_parts(&seed.folder, seed.drive.clone(), meta, part_of, preallocate, incomplete_ext);
         if let Some(split) = &seed.split {
             let folder: Arc<Path> = split.folder.as_path().into();
             for (index, place) in layout.places.lock().iter_mut().enumerate() {
@@ -329,6 +334,20 @@ impl DiskLayout {
         Ok(found)
     }
 
+    /// Issue #116: the drive the download was on is not mounted, and none of its files is there: they are on
+    /// that drive, and what is made now would lie in its place on the system's own. With one of them there the
+    /// drives of this computer were only put together another way.
+    fn ensure_drive(&self, places: &Places) -> anyhow::Result<()> {
+        let Some(drive) = self.drive.as_deref().filter(|d| !is_mounted(d)) else { return Ok(()) };
+        let mut there = places.iter().flatten().filter_map(Place::on_disk);
+        ensure!(
+            there.any(|path| path.is_file()),
+            "Could not open {}. Is its drive connected?",
+            drive.display()
+        );
+        Ok(())
+    }
+
     /// Issue #32: the length of file `index` on the disk now, under either of its names; None
     /// when it is under neither. Where it is is noted, as `find` notes it for a read. A drive
     /// that is not connected (or a share that does not answer) is an error, never a file that
@@ -356,7 +375,9 @@ impl DiskLayout {
         let found = self.find(place)?;
         place.found(found.as_deref());
         let Some(path) = found else {
-            ensure_reachable(&place.full())?;
+            let full = place.full();
+            self.ensure_drive(&places)?;
+            ensure_reachable(&full)?;
             return Ok(None);
         };
         let meta = std::fs::metadata(&path)
@@ -414,6 +435,10 @@ impl DiskLayout {
             place.found(found.as_deref());
         }
         let known = place.is_found();
+        if !known {
+            self.ensure_drive(&places)?;
+        }
+        let place = places.get_mut(index).and_then(Option::as_mut).context("no such file")?;
         let path = match place.on_disk() {
             Some(path) => path.into_owned(),
             None => {

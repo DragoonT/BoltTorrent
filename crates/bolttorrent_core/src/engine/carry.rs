@@ -325,6 +325,8 @@ impl Returning {
         seed.stop_when_checked = false;
         // Asked for over there, where the files were missing.
         seed.fetch_again = false;
+        // The drives of the other computer.
+        seed.drive = None;
         // No bitfield comes with it: a full check reads its pieces.
         seed.marked_complete = false;
         // No file moves because of a copy.

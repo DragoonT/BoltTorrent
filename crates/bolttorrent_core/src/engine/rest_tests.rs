@@ -15,6 +15,7 @@ use crate::status::{FileCheck, RestRow};
 mod chosen;
 mod complete;
 mod dropped;
+mod drives;
 mod endings;
 mod hashed;
 mod longer;

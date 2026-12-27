@@ -659,6 +659,11 @@ pub struct Seed {
     /// Intake: "Download complete" is said after that move.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub done_due: bool,
+    /// Intake, on Linux and the Mac (issue #116): the folder of the drive `folder` is on, as it was mounted when the
+    /// download last went into its session. While it is not, nothing is made in its place (`DiskLayout`).
+    /// One that `folder` is not under says nothing any more.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub drive: Option<Box<std::path::Path>>,
     /// Which share limits follow the global ones, the inactive seeding time and the action
     /// (`share`).
     #[serde(default, skip_serializing_if = "crate::share::SeedShare::is_default")]

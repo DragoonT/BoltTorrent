@@ -78,6 +78,8 @@ items into the signed update file. -->
   file as it is, names it in the events and waits: move it away and check again, or choose **Download the rest here** to write over it.
 - If another program holds a file for a moment, or a network share does not answer in time, a download goes on by itself. It tries that file again for
   about a minute. If that does not help, it stops with the error as before and is started again every 5 minutes, without a new message each time.
+- On Linux and the Mac, a download whose drive is not mounted no longer makes its folder on the system disk and goes on there. BoltTorrent remembers
+  the drive each download is on, and without it a download that has no files yet says **Is its drive connected?**, as one with files does. Connect the drive and resume it.
 
 ## 2.9.1 — 2026-12-27
 
