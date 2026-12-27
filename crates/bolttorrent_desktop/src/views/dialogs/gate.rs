@@ -48,7 +48,7 @@ mod kept;
 pub use kept::Kept;
 /// The folder it goes into, and what the disk says of it.
 pub(crate) mod folder;
-/// The folders it offers: the last ones, the categories' («Недавние папки»).
+/// The folders it offers: the last ones, those in use, the categories' («Недавние папки»).
 mod folder_menu;
 /// A torrent that is in the list already.
 pub(super) mod here;
@@ -1067,6 +1067,9 @@ impl Render for GateView {
             self.ensure_inputs(window, cx);
         }
         let fresh = self.follow(window, cx) || opened;
+        if gate.is_some() {
+            self.count_folders(cx);
+        }
         self.after_space(cx);
         self.names_for_pictures(window, cx);
         self.look_there(cx);

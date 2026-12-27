@@ -29,8 +29,8 @@ torrent's name and size, the download folder, one line with the other options, a
 - Tick files one by one, or whole folders. Ctrl+F finds files by a part of the name, a mask (`*.mkv`, `episode 0?`) or
   `/regex/`, and **Only these** ticks what it found
 - Rename files, folders and the download's own folder before it starts
-- The folder menu has your last ten folders and those of your categories, with the free space on each drive. The last
-  folder is remembered
+- The folder menu has ten folders, the last you chose and then those most of your downloads are in, and the folders of
+  your categories, with the free space on each drive. The last folder is remembered
 - You are told before the start how much space the ticked files lack, whether the drive is connected, whether the folder
   can be written to, and which files are in it already
 - Added paused, a torrent may have no file ticked at all: you choose them later on its Files tab, and it starts only then

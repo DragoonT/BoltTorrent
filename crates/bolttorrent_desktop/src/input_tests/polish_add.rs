@@ -217,6 +217,60 @@ fn the_last_folders_are_offered(cx: &mut TestAppContext) {
     assert!(recent(&mut w).is_empty() && w.read(|m| !m.prefs.remembers_download_folder()));
 }
 
+/// Issue #171: nothing was ever chosen by hand here, but the list came with folders of its own:
+/// the card has a menu all the same, with the most used of them first, each once. A download's own
+/// folder, the one for incomplete downloads, one pointed at by hand and Air's are none of them.
+#[gpui_kit::test]
+fn the_folders_of_the_list_are_offered(cx: &mut TestAppContext) {
+    let dir = Temp::new("in-use");
+    for look in [Look::Tablo, Look::Classic] {
+        let mut w = open(cx, look);
+        w.update_model(|m, cx| {
+            m.set_recent_folders(Vec::new(), cx);
+            let snap = std::sync::Arc::make_mut(m.snap.as_mut().expect("a snapshot"));
+            // Without the categories' folders the download folder is all there is.
+            snap.settings.categories.clear();
+            snap.torrents.retain(|t| t.kind == Kind::Air || t.folder.starts_with("D:\\Downloads\\"));
+            let mut all = snap.torrents.iter_mut().filter(|t| t.kind == Kind::Intake);
+            let mut next = || all.next().expect("enough downloads");
+            let own = |t: &crate::api::Torrent| t.root.clone().expect("a folder of its own");
+            let t = next();
+            t.folder = format!("E:\\Games\\{}", own(t));
+            for _ in 0..2 {
+                let t = next();
+                t.folder = format!("F:\\{}", own(t));
+            }
+            let t = next();
+            t.folder = format!("D:\\Incomplete\\{}", own(t));
+            t.final_folder = Some("F:\\".into());
+            let t = next();
+            t.folder = format!("E:\\Found\\{}", own(t));
+            t.folder_by_hand = true;
+        });
+        w.add_dialog(Kind::Intake, dir.torrent("One", &[("a.bin", 5)]), "g-ren-0");
+        w.click_at("g-folder");
+        assert!(w.drawn("g-folders"), "{look:?}: a menu, not the system's picker");
+        let top = |w: &mut Win, id: &'static str| w.cx.debug_bounds(id).map(|b| b.top());
+        let (most, one) = (top(&mut w, "fm-F:\\"), top(&mut w, "fm-E:\\Games"));
+        assert!(most.is_some() && most < one, "{look:?}: {most:?} {one:?}");
+        for none in ["D:\\Incomplete", "E:\\Found", "E:\\Releases"] {
+            assert!(!w.here(&format!("fm-{none}")), "{look:?}: {none}");
+        }
+        assert!(!w.drawn("fm-clear"), "{look:?}: nothing recent to clear");
+        w.click_on("fm-E:\\Games");
+        w.click_at("g-start");
+        w.wait(|m| m.adding.gate.is_none());
+        assert_eq!(w.read(|m| m.prefs.recent_folders.clone()), ["E:\\Games"], "{look:?}");
+
+        // Nothing is remembered: none of them is offered.
+        w.add_dialog(Kind::Intake, dir.torrent("Two", &[("b.bin", 5)]), "g-ren-0");
+        w.click_at("g-folder");
+        w.click_at("fm-remember");
+        w.click_at("g-folder");
+        assert!(!w.here("fm-F:\\") && !w.here("fm-E:\\Games"), "{look:?}");
+    }
+}
+
 /// Issue #65: the category is the first line, in sight without the options, and the folder under it
 /// follows, also for several torrents at once. Without categories there is no such line.
 #[gpui_kit::test]

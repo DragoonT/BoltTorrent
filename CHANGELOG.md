@@ -143,6 +143,9 @@ items into the signed update file. -->
 - **Announce now** says so when a tracker allows it only later: its line in the Trackers tab reads **Waits, the tracker allows it in 8 min**, and BoltTorrent
   asks it then by itself. If all trackers of the torrent hold back, a short message says it right after the press. In the Web API `next_announce` and
   `min_announce` are the true times now.
+- The folder menu in the add dialog also offers the folders your downloads are in already, the most used first. Until now, with a list
+  brought over from qBittorrent or another computer and no folders set for categories, **Change…** opened only the system's folder picker
+  until you had chosen a folder once.
 
 ## 2.9.1 — 2026-12-27
 

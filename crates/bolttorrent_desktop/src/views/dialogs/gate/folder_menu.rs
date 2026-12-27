@@ -1,5 +1,6 @@
-//! The menu of the folder's card: the download folder, the ones chosen last («Недавние папки»)
-//! and those of the categories, each with what is free on its disk, and the system's picker.
+//! The menu of the folder's card: the download folder, the ones chosen last («Недавние папки»),
+//! those the downloads of the list are in and those of the categories, each with what is free on
+//! its disk, and the system's picker.
 
 use std::{
     cell::{Cell, RefCell},
@@ -23,7 +24,7 @@ use crate::{
     api::{Category, DirLook},
     format::bytes,
     i18n::{L, Lf},
-    model_folders::same_folder,
+    model_folders::{RECENT, folders_in_use, same_folder},
     motion, theme,
 };
 
@@ -43,6 +44,8 @@ enum Group {
     /// The download folder of Settings.
     Usual,
     Recent,
+    /// Downloads of the list were saved there.
+    InUse,
     /// Of the category of this name.
     Category(String),
 }
@@ -62,6 +65,10 @@ pub(super) struct FolderMenu {
     gone: Option<Entity<PopupMenu>>,
     /// What had the focus before the menu took it.
     back: Option<FocusHandle>,
+    /// `folders_in_use`, and what it was counted for: the opening of the dialog and how many
+    /// torrents there were.
+    in_use: Vec<String>,
+    counted: Option<(u64, usize)>,
 }
 
 impl FolderMenu {
@@ -81,8 +88,9 @@ impl FolderMenu {
 }
 
 /// The folders to choose from: each once, the download folder first, then the last chosen, then
-/// the categories' own. One a category has is offered as the category's.
-fn choices(usual: &str, recent: &[String], categories: &[Category]) -> Vec<Choice> {
+/// those in use while the menu is short, then the categories' own. One a category has is offered
+/// as the category's.
+fn choices(usual: &str, recent: &[String], in_use: &[String], categories: &[Category]) -> Vec<Choice> {
     let mut all: Vec<Choice> = Vec::new();
     let of_categories = categories
         .iter()
@@ -91,11 +99,16 @@ fn choices(usual: &str, recent: &[String], categories: &[Category]) -> Vec<Choic
     if !usual.is_empty() {
         all.push(Choice { folder: usual.to_owned(), group: Group::Usual });
     }
-    for folder in recent {
+    let recent = recent.iter().map(|f| (f, Group::Recent));
+    let most = all.len() + RECENT;
+    for (folder, group) in recent.chain(in_use.iter().map(|f| (f, Group::InUse))) {
+        if all.len() == most {
+            break;
+        }
         let known = all.iter().any(|c| same_folder(&c.folder, folder))
             || of_categories.iter().any(|(_, f)| same_folder(f, folder));
         if !known {
-            all.push(Choice { folder: folder.clone(), group: Group::Recent });
+            all.push(Choice { folder: folder.clone(), group });
         }
     }
     all.extend(of_categories.into_iter().map(|(name, folder)| Choice {
@@ -185,12 +198,42 @@ impl GateView {
         let m = self.model.read(cx);
         let usual = m.app.as_ref().map_or("", |a| a.download_dir.as_str());
         let categories = m.snap.as_deref().map(|s| s.settings.categories.as_slice());
-        choices(usual, &m.prefs.recent_folders, categories.unwrap_or_default())
+        choices(usual, &m.prefs.recent_folders, self.in_use(cx), categories.unwrap_or_default())
+    }
+
+    /// The folders in use, unless no folders are to be remembered.
+    fn in_use(&self, cx: &App) -> &[String] {
+        let remembers = self.model.read(cx).prefs.remembers_download_folder();
+        if remembers { &self.folders.in_use } else { &[] }
+    }
+
+    /// Counts the folders in use when the dialog opens, and again only when the list has grown or
+    /// shrunk since: at a start it may come after the dialog.
+    pub(super) fn count_folders(&mut self, cx: &App) {
+        let m = self.model.read(cx);
+        let Some(snap) = m.snap.as_deref() else { return };
+        let now = Some((self.gate_gen, snap.torrents.len()));
+        if self.folders.counted == now {
+            return;
+        }
+        // Offered already under another name.
+        let usual = m.app.as_ref().map(|a| a.download_dir.as_str());
+        let of_categories = snap.settings.categories.iter().filter_map(|c| c.folder.as_deref());
+        self.folders.in_use = folders_in_use(&snap.torrents, usual.into_iter().chain(of_categories));
+        self.folders.counted = now;
     }
 
     /// Whether the card opens the menu: there is another folder to offer than the one it shows.
     pub(super) fn offers_folders(&self, cx: &App) -> bool {
-        self.folder_choices(cx).iter().any(|c| !same_folder(&c.folder, &self.folder))
+        let m = self.model.read(cx);
+        let usual = m.app.as_ref().map(|a| a.download_dir.as_str());
+        let categories = m.snap.iter().flat_map(|s| &s.settings.categories);
+        // Asked at every drawing: the first other folder is enough, no list is made.
+        (usual.into_iter())
+            .chain(m.prefs.recent_folders.iter().map(String::as_str))
+            .chain(self.in_use(cx).iter().map(String::as_str))
+            .chain(categories.filter_map(|c| c.folder.as_deref()))
+            .any(|f| !f.trim().is_empty() && !same_folder(f, &self.folder))
     }
 
     /// A press on the card: the menu, or the system's picker when there is nothing to offer.
@@ -248,7 +291,7 @@ impl GateView {
         // Deleted since: nothing to go to. One whose disk is away may come back, and says so.
         let left: Vec<Choice> = choices
             .into_iter()
-            .filter(|c| c.group != Group::Recent || look(c).is_none_or(|l| l.there || !l.drive))
+            .filter(|c| !matches!(c.group, Group::Recent | Group::InUse) || look(c).is_none_or(|l| l.there || !l.drive))
             .collect();
         let now = self.folder.clone();
         let here = left.iter().position(|c| same_folder(&c.folder, &now));
@@ -264,6 +307,7 @@ impl GateView {
                 let head = match &c.group {
                     Group::Usual => None,
                     Group::Recent => Some(L("Recent", "Недавние")),
+                    Group::InUse => Some(L("Where your downloads are", "Где лежат ваши загрузки")),
                     Group::Category(_) => Some(L("Categories", "Категории")),
                 };
                 if head != title {
@@ -274,7 +318,7 @@ impl GateView {
                 }
                 let of = match &c.group {
                     Group::Usual => Some(L("Download folder", "Папка загрузок")),
-                    Group::Recent => None,
+                    Group::Recent | Group::InUse => None,
                     Group::Category(name) => Some(name.as_str()),
                 };
                 let away = looks.borrow().get(&c.folder).is_some_and(|l| !l.drive);
@@ -406,16 +450,31 @@ mod tests {
             Category::new("Old", Some(String::new())),
         ];
         let recent = ["E:\\Series", "E:\\Films", "D:\\Downloads"].map(folder);
-        let all = choices(&folder("D:\\Downloads"), &recent, &cats);
+        let in_use = ["E:\\Films", "E:\\Games", "E:\\Series", "D:\\Downloads"].map(folder);
+        let all = choices(&folder("D:\\Downloads"), &recent, &in_use, &cats);
         let seen: Vec<(String, Group)> = all.into_iter().map(|c| (c.folder, c.group)).collect();
         assert_eq!(
             seen,
             [
                 (folder("D:\\Downloads"), Group::Usual),
                 (folder("E:\\Series"), Group::Recent),
+                (folder("E:\\Games"), Group::InUse),
                 (folder("E:\\Films"), Group::Category("Films".into())),
             ]
         );
+    }
+
+    #[test]
+    fn those_in_use_leave_the_menu_short() {
+        let named = |by: &str, n: usize| (0..n).map(|i| format!("/{by}{i}")).collect::<Vec<_>>();
+        let count = |recent: usize| {
+            let all = choices("/usual", &named("r", recent), &named("u", 2 * RECENT), &[]);
+            let of = |g: Group| all.iter().filter(|c| c.group == g).count();
+            (of(Group::Recent), of(Group::InUse))
+        };
+        assert_eq!(count(0), (0, RECENT));
+        assert_eq!(count(7), (7, RECENT - 7));
+        assert_eq!(count(RECENT), (RECENT, 0));
     }
 
     #[test]
