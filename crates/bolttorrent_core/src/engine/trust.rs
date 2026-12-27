@@ -441,7 +441,7 @@ pub(super) mod tests {
     }
 
     /// `set_files` with other bytes for another torrent.
-    fn files_of(other: u64) -> Vec<(&'static str, Vec<u8>)> {
+    pub(in crate::engine) fn files_of(other: u64) -> Vec<(&'static str, Vec<u8>)> {
         vec![
             ("a.bin", noise(1 + other, 2 * PIECE)),
             ("b/b.bin", noise(2 + other, 3 * PIECE)),

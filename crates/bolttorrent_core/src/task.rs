@@ -1,7 +1,7 @@
 //! Work handed to the runtime.
 
 use futures::future::BoxFuture;
-use tokio::{runtime::Handle, sync::oneshot, task::JoinError};
+use tokio::{runtime::{Handle, RuntimeFlavor}, sync::oneshot, task::JoinError};
 
 /// Runs `work` on the runtime `rt`; the answer comes with the future it returns, which may be dropped:
 /// the work goes on. All such tasks are of one type: tokio's machinery of a task is compiled anew for
@@ -23,6 +23,14 @@ pub fn run_on<R: Send + 'static>(
             Err(_) => Err(task.await.expect_err("the answer goes before the task ends")),
         }
     }
+}
+
+/// Runs `work`, which waits for a disk, where it is called, and lets the runtime's other tasks go on
+/// meanwhile: a drive that wakes up or a share that does not answer takes none of its few threads. What
+/// is held stays held, and the order of things is the same. A runtime of one thread just runs it.
+pub fn off_workers<R>(work: impl FnOnce() -> R) -> R {
+    let has_others = Handle::try_current().is_ok_and(|rt| rt.runtime_flavor() == RuntimeFlavor::MultiThread);
+    if has_others { tokio::task::block_in_place(work) } else { work() }
 }
 
 #[cfg(test)]
@@ -63,5 +71,12 @@ mod tests {
             tokio::time::sleep(Duration::from_millis(5)).await;
         }
         panic!("the work stopped");
+    }
+
+    /// On a runtime of one thread there is nobody to hand the other tasks to.
+    #[tokio::test]
+    async fn work_that_waits_for_a_disk_runs_on_any_runtime() {
+        assert_eq!(off_workers(|| off_workers(|| 7)), 7);
+        assert_eq!(tokio::task::spawn_blocking(|| off_workers(|| 8)).await.unwrap(), 8);
     }
 }

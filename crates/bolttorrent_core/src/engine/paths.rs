@@ -89,6 +89,10 @@ impl Shared {
     /// whose files are in two folders for a while (`Seed::split`) has them in its own folder
     /// as well: they come back there.
     pub(super) fn files_for_kind(&self, kind: Kind) -> Owned {
+        off_workers(|| self.look_up_files(kind))
+    }
+
+    fn look_up_files(&self, kind: Kind) -> Owned {
         let mut seeds: Vec<Seed> = self
             .store
             .lock()
@@ -233,6 +237,10 @@ impl Shared {
         folder: &Path,
         part: &Metainfo,
     ) -> anyhow::Result<Option<(PathBuf, String)>> {
+        off_workers(|| self.find_elsewhere(folder, part))
+    }
+
+    fn find_elsewhere(&self, folder: &Path, part: &Metainfo) -> anyhow::Result<Option<(PathBuf, String)>> {
         let root = path_key(folder)?;
         let wanted: HashSet<PathBuf> = download_names(&root, part).collect();
         // By the name the file has in the torrent, not by the key it is compared by.
@@ -350,6 +358,10 @@ impl Shared {
         folder: &Path,
         meta: &Metainfo,
     ) -> anyhow::Result<()> {
+        off_workers(|| self.compare_with_intake(folder, meta))
+    }
+
+    fn compare_with_intake(&self, folder: &Path, meta: &Metainfo) -> anyhow::Result<()> {
         self.ensure_not_deleting(folder, meta)?;
         let intake = self.files_for_kind(Kind::Intake);
         for (rel, _) in meta.paths() {
@@ -451,11 +463,17 @@ impl Shared {
 
     /// Both names are reserved even before a queued download has opened its files.
     /// A move reserves its new paths as well until the record changes folders.
+    ///
+    /// Asks the drives where the folder of every download of the list leads (issue #100).
     pub(super) fn check_download_paths(
         &self,
         folder: &Path,
         meta: &Metainfo,
     ) -> anyhow::Result<()> {
+        off_workers(|| self.compare_with_all(folder, meta))
+    }
+
+    fn compare_with_all(&self, folder: &Path, meta: &Metainfo) -> anyhow::Result<()> {
         check_output_paths(folder, meta)?;
         self.ensure_apart_from_air(folder, meta)?;
         self.ensure_not_deleting(folder, meta)?;
@@ -547,6 +565,8 @@ pub(super) fn normalize_path_case(part: &std::ffi::OsStr) -> PathBuf {
 }
 
 pub(super) fn path_key(path: &Path) -> anyhow::Result<PathBuf> {
+    #[cfg(test)]
+    tests::wait_for_the_drive(path);
     // The list is a text file: with such a folder in it nothing of it could be saved any more.
     ensure!(
         path.to_str().is_some(),
@@ -733,3 +753,7 @@ pub(super) fn check_output_paths(folder: &Path, meta: &Metainfo) -> anyhow::Resu
     }
     Ok(())
 }
+
+#[cfg(test)]
+#[path = "paths_tests.rs"]
+mod tests;

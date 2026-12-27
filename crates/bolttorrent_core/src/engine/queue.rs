@@ -257,7 +257,7 @@ impl Shared {
                 && (matches!(handle.stats().state, TorrentStatsState::Paused)
                     || self.check_first.lock().contains(&seed.info_hash))
                 && let Ok(meta) = self.metainfo(&seed.info_hash)
-                && let Err(e) = paths::ensure_files_in_place(&seed, &meta)
+                && let Err(e) = off_workers(|| paths::ensure_files_in_place(&seed, &meta))
             {
                 self.record_fault(&seed, e);
                 continue;

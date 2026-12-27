@@ -219,6 +219,7 @@ use paths::{normalize_path_case, path_key};
 use qb_disk::piece_order;
 use moves::waiting::PendingMove;
 use trust::upload_failure_text;
+use crate::task::off_workers;
 
 #[derive(Clone)]
 pub struct Engine {

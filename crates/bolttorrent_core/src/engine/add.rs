@@ -130,11 +130,13 @@ impl Shared {
             Some(name) => base.join(name),
             None => base.to_owned(),
         };
-        let final_folder = (req.kind == Kind::Intake
-            && carried.is_none()
-            && qb_disk::starts_incomplete(plan.skip_check, &meta, &content_in(&req.folder)))
-        .then(|| self.incomplete_target(&mut req.folder, plan.category.as_deref()))
-        .flatten();
+        let final_folder = off_workers(|| {
+            (req.kind == Kind::Intake
+                && carried.is_none()
+                && qb_disk::starts_incomplete(plan.skip_check, &meta, &content_in(&req.folder)))
+            .then(|| self.incomplete_target(&mut req.folder, plan.category.as_deref()))
+            .flatten()
+        });
         let (folder, root) = if let Some(analysis) = &air {
             let root = if meta.multi_file { Root::Found } else { Root::None };
             (analysis.folder.clone(), root)
@@ -142,7 +144,7 @@ impl Shared {
             let root = if own_root.is_some() { Root::Own } else { Root::None };
             (content_in(&req.folder), root)
         };
-        let meta = endings::without_absent(meta, &folder);
+        let meta = off_workers(|| endings::without_absent(meta, &folder));
         // Removed with its files a moment ago and added again: they are gone in a moment.
         for _ in 0..40 {
             if self.ensure_not_deleting(&folder, &meta).is_ok() {
@@ -252,7 +254,7 @@ impl Shared {
                 }
             }
         }
-        self.give_parts_a_place(&mut seed, &meta, &source.bytes);
+        off_workers(|| self.give_parts_a_place(&mut seed, &meta, &source.bytes));
         let saved = self.commit(|store| {
             let queue_before: Vec<u32> = store.seeds.iter().map(|s| s.queue_pos).collect();
             if seed.kind == Kind::Intake && plan.add_to_top {

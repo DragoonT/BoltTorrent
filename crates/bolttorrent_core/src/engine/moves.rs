@@ -206,7 +206,7 @@ impl Shared {
                         .join(file.path.iter().collect::<PathBuf>());
                     let mut there = false;
                     for name in crate::disk::names_of(&path, &seed.endings()) {
-                        there = there || name.try_exists()?;
+                        there = there || off_workers(|| name.try_exists())?;
                     }
                     ensure!(
                         there,
@@ -219,7 +219,7 @@ impl Shared {
                 let rel: PathBuf = file.path.iter().collect();
                 for path in crate::disk::names_of(&new_folder.join(rel), &seed.endings()) {
                     ensure!(
-                        !path.try_exists()?,
+                        !off_workers(|| path.try_exists())?,
                         "{} already exists. Choose an empty folder, or move that file away first",
                         path.display()
                     );
