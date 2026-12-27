@@ -546,9 +546,31 @@ struct MoveProgress<'a> {
     done: u64,
     logged: Instant,
     share: &'a MoveShare,
+    /// It was said already that a file kept the rights of its old folder.
+    rights_told: bool,
 }
 
 impl MoveProgress<'_> {
+    /// Issue #149: a file renamed into another folder has the rights it inherited in the old one. The move went
+    /// well whatever comes of this.
+    fn settle_rights(&mut self, src: &Path, dst: &Path) {
+        #[cfg(windows)]
+        if let Err(e) = crate::disk::take_rights_of_folder(src, dst) {
+            // Once: there may be thousands of files.
+            if std::mem::replace(&mut self.rights_told, true) {
+                tracing::debug!("{} keeps the rights of its old folder: {e}", dst.display());
+            } else {
+                tracing::warn!(
+                    "\"{}\": moved, but {} keeps the rights of its old folder: {e}",
+                    self.name,
+                    dst.display()
+                );
+            }
+        }
+        #[cfg(not(windows))]
+        let _ = (src, dst, &mut self.rights_told);
+    }
+
     fn report(&mut self, extra: u64) {
         self.share.set(self.done.saturating_add(extra), self.total);
         if self.total > 0 && self.logged.elapsed() >= Duration::from_secs(3) {
@@ -575,7 +597,10 @@ fn move_file(
             .with_context(|| format!("Could not create {}", dir.display()))?;
     }
     match crate::disk::rename_noreplace(src, dst) {
-        Ok(()) => return Ok(()),
+        Ok(()) => {
+            progress.settle_rights(src, dst);
+            return Ok(());
+        }
         Err(e) if e.kind() == std::io::ErrorKind::CrossesDevices => {}
         Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
             bail!("{} already exists", dst.display());

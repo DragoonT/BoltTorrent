@@ -50,6 +50,9 @@ mod naming;
 mod place;
 /// Whether two paths lead to one place.
 mod identity;
+/// Who may read a file that went to another folder.
+#[cfg(windows)]
+mod rights;
 /// What the session reads and writes through.
 mod storage;
 /// Drives, their room, and renames that never replace.
@@ -57,6 +60,10 @@ mod volume;
 pub(crate) use identity::*;
 pub use naming::*;
 use place::Place;
+#[cfg(windows)]
+pub(crate) use rights::take_rights_of_folder;
+#[cfg(all(test, windows))]
+pub(crate) use rights::tests as rights_tests;
 pub(crate) use storage::*;
 pub use volume::*;
 

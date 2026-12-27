@@ -705,6 +705,7 @@ fn both_move_paths_preserve_a_destination_created_after_preflight() {
         done: 0,
         logged: Instant::now(),
         share: &Default::default(),
+        rights_told: false,
     };
     assert!(move_file(&src, &dst, &mut progress, None).is_err());
     assert!(copy_to_volume(&src, &dst, &mut progress, None).is_err());
@@ -739,6 +740,7 @@ fn a_copy_to_another_drive_keeps_the_mark_and_the_holes() {
         done: 0,
         logged: Instant::now(),
         share: &MoveShare::default(),
+        rights_told: false,
     };
     copy_to_volume(&src, &dst, &mut progress, None).unwrap();
     assert!(fs::read(&dst).unwrap() == original);

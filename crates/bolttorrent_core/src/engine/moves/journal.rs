@@ -559,7 +559,9 @@ impl Journal {
                     }
                 },
             };
-            if !renamed {
+            if renamed {
+                progress.settle_rights(&src, &dst);
+            } else {
                 copy_across(&src, &dst, &mut progress, Some(&self.receipt(entry, true)))?;
                 copies.push((index, dst));
             }
@@ -903,6 +905,7 @@ impl Journal {
             done: 0,
             logged: Instant::now(),
             share: &self.share,
+            rights_told: false,
         }
     }
 

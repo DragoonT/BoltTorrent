@@ -645,6 +645,7 @@ fn interrupted_batch(volume: Option<&Path>) {
         done: 0,
         logged: Instant::now(),
         share: &plan.share,
+        rights_told: false,
     };
     move_file(
         &from.join("one"),
@@ -664,4 +665,33 @@ fn interrupted_batch(volume: Option<&Path>) {
     assert_eq!(fs::read(from.join("one")).unwrap(), b"1234");
     assert_eq!(fs::read(from.join("two")).unwrap(), b"5678");
     assert_eq!(fs::read_dir(root.path().join("moves")).unwrap().count(), 0);
+}
+
+/// Issue #149: a move there and back, each time with the rights of the folder the file is in.
+#[cfg(windows)]
+#[tokio::test]
+async fn moved_files_have_the_rights_of_their_folder() {
+    use crate::disk::rights_tests::{rights, two_folders};
+    for live in [false, true] {
+        let (dir, engine, hash) = setup().await;
+        let (private, shared, _) = two_folders(dir.path());
+        fs::write(private.join("usual"), b"").unwrap();
+        for (from, to) in [(&private, &shared), (&shared, &private)] {
+            fs::write(from.join("file"), b"data").unwrap();
+            fs::write(to.join("usual"), b"").unwrap();
+            let planned = journal::Planned { rel: "file".into(), from: None, file: Some(0) };
+            let files = live.then(|| [0].into());
+            let journal =
+                Journal::begin_with(engine.data_dir(), &hash, from, to, &[planned], files).unwrap();
+            if live {
+                assert!(journal.transfer_live(None, "file").unwrap().is_empty());
+            } else {
+                journal.transfer("file").unwrap();
+            }
+            assert_ne!(rights(&from.join("usual")), rights(&to.join("usual")));
+            assert_eq!(rights(&to.join("file")), rights(&to.join("usual")), "{live}");
+            journal.clear().unwrap();
+            fs::remove_file(to.join("file")).unwrap();
+        }
+    }
 }

@@ -113,6 +113,9 @@ items into the signed update file. -->
 - The sign-in page of the Web UI has a box, **Stay signed in**. With it you are still signed in after the browser was closed, for as long as the session timeout
   in the settings says, counted from your last visit. Without it the sign-in ends with the browser, as before. After a restart of BoltTorrent
   you sign in again either way.
+- On Windows, a file that BoltTorrent moves to another folder on the same drive gets the rights of the new folder, as a copied file would: from a private folder for
+  unfinished downloads into a shared one everybody there may read it, and the other way round no longer. Until now it kept those of the old folder. A
+  file with rights of its own, or with a second name (a hard link), stays as it is, and so do files on a network share.
 
 ## 2.9.1 — 2026-12-27
 
