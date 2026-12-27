@@ -174,7 +174,9 @@ A link to a file that is not a torrent (`.zip`, `.mp4`, an installer) downloads 
 
 ## RSS
 
-- RSS and Atom feeds in folders, with read marks and the article's links. A feed that fails is asked less and less often
+- RSS and Atom feeds in folders, with read marks and the article's links. A feed that fails because there
+  is no network yet, or because its server is in trouble, is asked again after 1, 2, 5 and 10 minutes; one that goes on
+  failing is asked less and less often
 - Rules that download by themselves: words, wildcards or regex, episode filters, a smart filter that takes each episode
   once, “ignore matches for N days”, category, folder, tags, content layout. A rule can be copied
 - Rules read as words and have a switch each. While you change one, you see what fits it

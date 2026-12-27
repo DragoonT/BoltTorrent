@@ -665,6 +665,7 @@ impl From<service::RssFeed> for RssFeed {
             folder: v.folder,
             unread: v.unread as u32,
             fails: v.fails,
+            soon: v.soon,
         }
     }
 }

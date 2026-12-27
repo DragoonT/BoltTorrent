@@ -317,6 +317,7 @@ impl State {
                     folder: "Linux".into(),
                     unread: 0,
                     fails: 0,
+                    soon: false,
                 },
                 RssFeed {
                     id: "f2".into(),
@@ -329,6 +330,7 @@ impl State {
                     folder: "Films".into(),
                     unread: 0,
                     fails: 0,
+                    soon: false,
                 },
                 RssFeed {
                     id: "f3".into(),
@@ -341,6 +343,7 @@ impl State {
                     folder: "Films\\Series".into(),
                     unread: 0,
                     fails: 0,
+                    soon: false,
                 },
                 RssFeed {
                     id: "f4".into(),
@@ -353,6 +356,7 @@ impl State {
                     folder: String::new(),
                     unread: 0,
                     fails: 3,
+                    soon: false,
                 },
             ],
             rss_list: Vec::new(),

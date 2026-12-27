@@ -203,6 +203,9 @@ impl Rss {
                     error: None,
                     folder,
                     fails: 0,
+                    passing: 0,
+                    passes: false,
+                    at_once: false,
                 });
                 ids.insert(f.id.clone(), id);
                 out.feeds_new += 1;

@@ -522,9 +522,39 @@ pub fn straight() -> reqwest::Client {
     reqwest::Client::builder().no_proxy().build().unwrap_or_default()
 }
 
+/// Why a server gave no answer that can be read, with what it means for the next try.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Failure {
+    text: String,
+    /// It may be gone in a minute: no connection, no answer in time, a server in trouble.
+    pub passes: bool,
+}
+
+impl std::fmt::Display for Failure {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.text)
+    }
+}
+
+impl std::error::Error for Failure {}
+
+impl Failure {
+    /// Whether what stopped `e` may pass by itself.
+    pub fn passes(e: &anyhow::Error) -> bool {
+        e.downcast_ref::<Self>().is_some_and(|f| f.passes)
+    }
+
+    fn of_status(status: reqwest::StatusCode) -> Self {
+        use reqwest::StatusCode;
+        let ours = [StatusCode::TOO_MANY_REQUESTS, StatusCode::REQUEST_TIMEOUT].contains(&status);
+        Self { text: format!("the server answered {status}"), passes: status.is_server_error() || ours }
+    }
+}
+
 /// An error of the HTTP client in plain words, without the address: feed and indexer addresses
 /// carry passkeys and API keys that must not reach the log or the window.
 pub fn http_error(e: reqwest::Error) -> anyhow::Error {
+    let passes = !(e.is_redirect() || e.is_builder());
     let kind = if e.is_timeout() {
         "the server did not answer in time"
     } else if e.is_connect() {
@@ -537,7 +567,7 @@ pub fn http_error(e: reqwest::Error) -> anyhow::Error {
         "the request failed"
     };
     let detail = e.without_url().to_string();
-    anyhow!("{kind} ({detail})")
+    Failure { text: format!("{kind} ({detail})"), passes }.into()
 }
 
 /// Which version of a feed the server sent, in its own words.
@@ -624,7 +654,7 @@ async fn get_text(
         return Ok(None);
     }
     if !status.is_success() {
-        bail!("the server answered {status}");
+        return Err(Failure::of_status(status).into());
     }
     let said = |name: header::HeaderName| {
         let v = resp.headers().get(name)?;

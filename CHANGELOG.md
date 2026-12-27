@@ -82,6 +82,9 @@ items into the signed update file. -->
   the drive each download is on, and without it a download that has no files yet says **Is its drive connected?**, as one with files does. Connect the drive and resume it.
 - If `seeds.json` or another file of BoltTorrent's data folder is a symbolic link, saving writes the file it leads to, and the link stays. Until
   now the first save put an ordinary file in the place of the link, and the real one stayed old.
+- An RSS feed that could not be reached, for example because the computer had just started and the network or the VPN was not up yet, is tried
+  again after 1, 2, 5 and 10 minutes, not only after its whole interval. When the connection for downloads or for seeding comes up, such feeds
+  are checked at once. A feed whose address is wrong still waits its interval.
 
 ## 2.9.1 — 2026-12-27
 

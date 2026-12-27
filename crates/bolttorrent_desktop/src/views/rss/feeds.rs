@@ -616,6 +616,10 @@ pub(super) fn trouble(f: &RssFeed) -> Option<String> {
     let why = source_error(f.error.as_ref()?);
     let why = why.trim_end_matches(crate::i18n::STOPS);
     Some(match f.fails {
+        _ if f.soon => Lf!(
+            "This feed didn't open: {why}. The next try is in a few minutes.",
+            "Лента не открылась: {why}. Следующая попытка через несколько минут.",
+        ),
         0 | 1 => Lf!("This feed didn't open: {why}.", "Лента не открылась: {why}."),
         _ => Lf!(
             "This feed doesn't open: {why}. It is checked less often until it does.",
@@ -627,6 +631,17 @@ pub(super) fn trouble(f: &RssFeed) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Issue #133: a feed that is tried again in a minute does not say that it is checked less often.
+    #[test]
+    fn a_feed_that_is_tried_again_soon_says_so() {
+        let mut f = crate::views::rss::tests::feed("a", "");
+        assert_eq!(trouble(&f), None);
+        (f.error, f.fails, f.soon) = (Some("the server answered 503".into()), 3, true);
+        assert!(trouble(&f).unwrap().contains("in a few minutes"));
+        f.soon = false;
+        assert!(trouble(&f).unwrap().contains("less often"));
+    }
 
     #[test]
     fn only_a_feeds_address_goes_into_the_box() {

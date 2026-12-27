@@ -14,7 +14,7 @@ use std::{
 
 use anyhow::{Context, bail};
 use parking_lot::Mutex;
-use bolttorrent_core::{AddRequest, ContentLayout, EngineSettings, Kind, Source};
+use bolttorrent_core::{AddRequest, ContentLayout, EngineSettings, Kind, Snapshot, Source};
 use serde::{Deserialize, Serialize};
 use tokio::sync::{Notify, watch};
 
@@ -66,6 +66,10 @@ const GIVEN_UP: u32 = u32::MAX;
 
 /// A feed is read whole this often even when its server says that nothing has changed.
 const FULL_READ_SECS: u64 = 24 * 3600;
+
+/// After a failure that may pass by itself (no network yet, a server that starts again) the feed is
+/// asked again this soon, never later than its interval. Then it waits as any that keeps failing.
+const SOON_SECS: [u64; 4] = [60, 120, 300, 600];
 
 /// A feed that keeps failing waits its interval, then twice that, four times… at most a day.
 const MAX_BACKOFF_SECS: u64 = 24 * 3600;
@@ -123,6 +127,15 @@ struct Feed {
     /// Fetches that failed in a row (the wait grows with them).
     #[serde(default)]
     fails: u32,
+    /// Those of them that may pass by themselves (`feed::Failure`). Not in files of 2.9.1.
+    #[serde(default)]
+    passing: u32,
+    /// The last one was of that kind.
+    #[serde(default)]
+    passes: bool,
+    /// The network is back: its turn comes at once.
+    #[serde(skip)]
+    at_once: bool,
 }
 
 fn yes() -> bool {
@@ -232,6 +245,8 @@ pub struct RssFeed {
     pub unread: usize,
     /// Fetches that failed in a row.
     pub fails: u32,
+    /// It failed for a reason that may pass, and is tried again in a few minutes.
+    pub soon: bool,
 }
 
 #[derive(Serialize, Clone, Debug, PartialEq)]
@@ -376,6 +391,7 @@ pub async fn run(state: Arc<AppState>) {
     // the engine and the window start first
     tokio::time::sleep(Duration::from_secs(5)).await;
     let mut adding: Option<tokio::task::JoinHandle<()>> = None;
+    let mut links = Links::new(state.engine.subscribe());
     loop {
         let mins = state.settings.lock().rss_refresh_mins;
         if state.rss.options().fetching {
@@ -393,6 +409,37 @@ pub async fn run(state: Arc<AppState>) {
         tokio::select! {
             _ = tokio::time::sleep(Duration::from_secs(30)) => {}
             _ = state.rss.wake.notified() => {}
+            () = links.came_up() => state.rss.network_is_back(),
+        }
+    }
+}
+
+/// Watches the two sessions for one that comes up: the network or the VPN it needs is there.
+struct Links {
+    snapshots: watch::Receiver<Arc<Snapshot>>,
+    /// Air and Intake, as last seen.
+    up: [bool; 2],
+}
+
+impl Links {
+    fn new(snapshots: watch::Receiver<Arc<Snapshot>>) -> Self {
+        Self { snapshots, up: [false; 2] }
+    }
+
+    /// Comes back when a session that was down is up. One that is up already at the first call counts.
+    async fn came_up(&mut self) {
+        loop {
+            let now = {
+                let s = self.snapshots.borrow_and_update();
+                [s.link.is_up(), s.intake_link.is_up()]
+            };
+            let was = std::mem::replace(&mut self.up, now);
+            if now.iter().zip(was).any(|(now, was)| *now && !was) {
+                return;
+            }
+            if self.snapshots.changed().await.is_err() {
+                return std::future::pending().await;
+            }
         }
     }
 }

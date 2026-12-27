@@ -1,6 +1,7 @@
 //! The feeds: their list with its folders, and the reading of one with what is new in it.
 
 use super::*;
+use crate::feed::Failure;
 
 /// A change of the feed list that is not a feed's own settings.
 #[derive(Clone, Debug, PartialEq)]
@@ -56,6 +57,7 @@ impl Rss {
                     folder: f.folder.clone(),
                     unread,
                     fails: f.fails,
+                    soon: d.options.fetching && f.enabled && f.is_tried_soon(),
                 }
             })
             .collect()
@@ -83,6 +85,9 @@ impl Rss {
             error: None,
             folder: String::new(),
             fails: 0,
+            passing: 0,
+            passes: false,
+            at_once: false,
         });
         // an imported rule that named this feed by its address now names it by its id
         for r in &mut d.rules {
@@ -198,8 +203,7 @@ impl Rss {
         let f = &mut d.feeds[index];
         f.url = url.to_owned();
         f.last_unix = None;
-        f.error = None;
-        f.fails = 0;
+        f.works();
         if let Err(e) = files::save(&self.file, &*d) {
             d.feeds[index] = before;
             return Err(e);
@@ -399,6 +403,13 @@ impl Rss {
             .collect()
     }
 
+    /// A session came up after there was no network: the feeds that failed for such a reason are due.
+    pub(super) fn network_is_back(&self) {
+        for f in self.data.lock().feeds.iter_mut().filter(|f| f.passes && f.error.is_some()) {
+            f.at_once = true;
+        }
+    }
+
     /// Enabled feeds whose turn has come; a failing feed waits longer each time.
     pub fn due(&self, mins: u32, now: u64) -> Vec<String> {
         let every = u64::from(mins.max(1)) * 60;
@@ -407,8 +418,7 @@ impl Rss {
             .iter()
             .filter(|f| {
                 f.enabled
-                    && f.last_unix
-                        .is_none_or(|t| now >= t.saturating_add(wait_secs(every, f.fails)))
+                    && (f.at_once || f.last_unix.is_none_or(|t| now >= t.saturating_add(f.wait_secs(every))))
             })
             .map(|f| f.id.clone())
             .collect()
@@ -424,8 +434,7 @@ impl Rss {
             return 0;
         };
         feed.last_unix = Some(now);
-        feed.error = None;
-        feed.fails = 0;
+        feed.works();
         if parsed.title.is_some() {
             feed.title = parsed.title;
         }
@@ -490,20 +499,23 @@ impl Rss {
         let mut d = self.data.lock();
         if let Some(f) = d.feeds.iter_mut().find(|f| f.id == id) {
             f.last_unix = Some(now);
-            f.error = None;
-            f.fails = 0;
+            f.works();
             self.save(&d);
         }
         drop(d);
         self.bump();
     }
 
-    pub(super) fn set_error(&self, id: &str, error: String, now: u64) {
+    /// A fetch that failed. `passes`: it may work in a minute (`feed::Failure`).
+    pub(super) fn set_error(&self, id: &str, error: String, passes: bool, now: u64) {
         let mut d = self.data.lock();
         if let Some(f) = d.feeds.iter_mut().find(|f| f.id == id) {
             f.last_unix = Some(now);
             f.error = Some(error);
             f.fails = f.fails.saturating_add(1);
+            f.passing = f.passing.saturating_add(u32::from(passes));
+            f.passes = passes;
+            f.at_once = false;
             self.save(&d);
         }
         drop(d);
@@ -554,8 +566,8 @@ impl Rss {
             Err(e) => {
                 let text = format!("{e:#}");
                 tracing::warn!("RSS: {name}: {text}");
-                self.set_error(id, text.clone(), now_unix());
-                bail!(text)
+                self.set_error(id, text, Failure::passes(&e), now_unix());
+                Err(e)
             }
         }
     }
@@ -612,7 +624,7 @@ where
                     "The refresh was cancelled"
                 };
                 tracing::error!("RSS: feed {id}: {text} ({e})");
-                rss.set_error(id, text.to_owned(), now_unix());
+                rss.set_error(id, text.to_owned(), false, now_unix());
                 out.push((*n, Err(anyhow::anyhow!(text))));
             }
         }
@@ -650,6 +662,31 @@ fn within(path: &str, folder: &str) -> bool {
         || path
             .strip_prefix(folder)
             .is_some_and(|r| r.starts_with(FOLDER_SEP))
+}
+
+impl Feed {
+    /// It answered: what failed before is forgotten.
+    fn works(&mut self) {
+        self.error = None;
+        (self.fails, self.passing) = (0, 0);
+        (self.passes, self.at_once) = (false, false);
+    }
+
+    /// The wait of `SOON_SECS` it is in, if any.
+    fn soon_secs(&self) -> Option<u64> {
+        let n = self.passing.checked_sub(1).filter(|_| self.passes)?;
+        SOON_SECS.get(n as usize).copied()
+    }
+
+    fn is_tried_soon(&self) -> bool {
+        self.error.is_some() && self.soon_secs().is_some()
+    }
+
+    /// The wait after its last fetch. The quick tries do not count for what comes after them.
+    pub(super) fn wait_secs(&self, every: u64) -> u64 {
+        let quick = self.passing.min(SOON_SECS.len() as u32);
+        self.soon_secs().map_or_else(|| wait_secs(every, self.fails.saturating_sub(quick)), |s| s.min(every))
+    }
 }
 
 /// The wait after the last fetch: the interval, doubled with each failure in a row.

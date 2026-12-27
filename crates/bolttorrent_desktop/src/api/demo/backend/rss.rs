@@ -39,6 +39,7 @@ impl RssApi for DemoCalls {
                 folder: String::new(),
                 unread: 0,
                 fails: 0,
+                soon: false,
             });
             if let Some((_, items)) = s.looked.take_if(|(u, _)| s.feeds.last().is_some_and(|f| f.url == *u)) {
                 s.fill_rss();
@@ -95,6 +96,7 @@ impl RssApi for DemoCalls {
                 f.url = url;
                 f.error = None;
                 f.fails = 0;
+                f.soon = false;
             }
             s.rss_changed();
             Ok(())

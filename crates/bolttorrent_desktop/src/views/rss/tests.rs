@@ -138,7 +138,7 @@ fn rules_follow_their_feeds() {
     assert_eq!(rules[0].feeds, ["a2", "b", "c"]);
 }
 
-fn feed(id: &str, folder: &str) -> RssFeed {
+pub(super) fn feed(id: &str, folder: &str) -> RssFeed {
     RssFeed {
         id: id.into(),
         url: format!("https://x/{id}"),
@@ -150,6 +150,7 @@ fn feed(id: &str, folder: &str) -> RssFeed {
         folder: folder.into(),
         unread: 0,
         fails: 0,
+        soon: false,
     }
 }
 

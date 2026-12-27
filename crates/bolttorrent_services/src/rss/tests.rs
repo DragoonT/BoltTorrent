@@ -473,14 +473,119 @@ fn a_failing_feed_backs_off() {
     let dir = tempfile::tempdir().unwrap();
     let rss = Rss::load(dir.path());
     let a = rss.add_feed("https://example.org/x", None).unwrap();
-    rss.set_error(&a, "down".into(), 1000);
-    rss.set_error(&a, "down".into(), 1000);
-    rss.set_error(&a, "down".into(), 1000);
+    rss.set_error(&a, "down".into(), false, 1000);
+    rss.set_error(&a, "down".into(), false, 1000);
+    rss.set_error(&a, "down".into(), false, 1000);
     assert_eq!(rss.feeds()[0].fails, 3);
     assert!(rss.due(30, 1000 + 1800).is_empty(), "waits 4 × 30 min");
     assert!(rss.due(30, 1000 + 4 * 1800).contains(&a));
     rss.merge(&a, ParsedFeed::default(), 9000);
     assert_eq!(rss.feeds()[0].fails, 0, "a fetch that works resets it");
+}
+
+/// Issue #133: BoltTorrent starts before the network is up, and the feeds do not wait their whole interval.
+#[test]
+fn a_feed_that_failed_for_the_network_is_asked_again_soon() {
+    let dir = tempfile::tempdir().unwrap();
+    let rss = Rss::load(dir.path());
+    let a = rss.add_feed("https://example.org/x", None).unwrap();
+    let waits = |rss: &Rss, mins: u32| {
+        let first = (0..=20 * 60).find(|m| rss.due(mins, 1000 + m * 60).contains(&a));
+        first.expect("due within twenty hours")
+    };
+    // 1, 2, 5, 10 minutes, then the interval and twice, four times that
+    let mut seen = Vec::new();
+    for _ in 0..7 {
+        rss.set_error(&a, "no network".into(), true, 1000);
+        seen.push((waits(&rss, 30), rss.feeds()[0].soon));
+    }
+    let soon = [(1, true), (2, true), (5, true), (10, true)];
+    assert_eq!(seen, [&soon[..], &[(30, false), (60, false), (120, false)]].concat());
+    rss.merge(&a, ParsedFeed::default(), 1000);
+    assert_eq!((waits(&rss, 30), rss.feeds()[0].soon), (30, false));
+
+    // never later than its interval; what does not pass by itself waits it
+    for _ in 0..3 {
+        rss.set_error(&a, "no network".into(), true, 1000);
+    }
+    assert_eq!(waits(&rss, 3), 3);
+    rss.set_error(&a, "404".into(), false, 1000);
+    assert_eq!((waits(&rss, 30), rss.feeds()[0].soon), (30, false));
+
+    // it is kept over a restart, and one written by 2.9.1 is read
+    rss.merge(&a, ParsedFeed::default(), 1000);
+    rss.set_error(&a, "no network".into(), true, 1000);
+    assert_eq!(waits(&Rss::load(dir.path()), 30), 1);
+    let file = dir.path().join("rss.json");
+    let mut old: serde_json::Value = serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
+    let feed = old["feeds"][0].as_object_mut().unwrap();
+    assert!(feed.remove("passing").is_some() && feed.remove("passes").is_some());
+    std::fs::write(&file, old.to_string()).unwrap();
+    let rss = Rss::load(dir.path());
+    assert_eq!((waits(&rss, 30), rss.feeds()[0].fails), (30, 1));
+}
+
+#[tokio::test]
+async fn feeds_without_a_network_are_due_when_a_session_comes_up() {
+    let dir = tempfile::tempdir().unwrap();
+    let rss = Rss::load(dir.path());
+    let [net, gone, fine] = ["net", "gone", "fine"].map(|n| rss.add_feed(&format!("https://example.org/{n}"), None).unwrap());
+    for _ in 0..9 {
+        rss.set_error(&net, "no network".into(), true, 1000);
+    }
+    rss.set_error(&gone, "404".into(), false, 1000);
+    rss.merge(&fine, ParsedFeed::default(), 1000);
+    assert!(rss.due(30, 1001).is_empty());
+    rss.network_is_back();
+    assert_eq!(rss.due(30, 1001), [net.clone()]);
+    rss.set_error(&net, "still none".into(), true, 1002);
+    assert!(rss.due(30, 1003).is_empty(), "once");
+
+    // it is told once for each time a session comes up
+    let state = crate::testserver::offline_state(dir.path());
+    let with = |up: bool| {
+        let mut s = (*state.engine.snapshot()).clone();
+        s.intake_link = match up {
+            true => bolttorrent_core::IntakeLink::Up { listen_port: None },
+            false => bolttorrent_core::IntakeLink::Starting { reason: String::new() },
+        };
+        Arc::new(s)
+    };
+    let (tx, rx) = watch::channel(with(false));
+    let mut links = Links::new(rx);
+    let quiet = Duration::from_millis(20);
+    assert!(tokio::time::timeout(quiet, links.came_up()).await.is_err());
+    tx.send_replace(with(true));
+    links.came_up().await;
+    tx.send_replace(with(true));
+    assert!(tokio::time::timeout(quiet, links.came_up()).await.is_err());
+    tx.send_replace(with(false));
+    assert!(tokio::time::timeout(quiet, links.came_up()).await.is_err());
+    tx.send_replace(with(true));
+    links.came_up().await;
+}
+
+/// Which failures may pass by themselves, told by a real server.
+#[tokio::test]
+async fn failures_that_pass_are_told_from_those_that_stay() {
+    use crate::testserver::{Reply, free_port, serve};
+    let srv = serve(|path| match path {
+        "/page" => Reply::ok("<html><body>sign in</body></html>"),
+        p => Reply::status(p[1..].parse().unwrap()),
+    })
+    .await;
+    let dir = tempfile::tempdir().unwrap();
+    let rss = Rss::load(dir.path());
+    let http = reqwest::Client::builder().no_proxy().build().unwrap();
+    let nobody = format!("http://127.0.0.1:{}/", free_port());
+    let at = |p: &str| format!("{srv}/{p}");
+    let list = [(nobody, true), (at("500"), true), (at("503"), true), (at("429"), true), (at("404"), false), (at("403"), false), (at("page"), false)];
+    for (url, soon) in list {
+        let id = rss.add_feed(&url, None).unwrap();
+        assert!(rss.refresh_feed(&http, &Indexers::load(dir.path()), &id, false).await.is_err());
+        let f = rss.feeds().pop().unwrap();
+        assert_eq!((f.id, f.soon), (id, soon), "{url}: {:?}", f.error);
+    }
 }
 
 #[test]
@@ -751,7 +856,7 @@ async fn an_unchanged_feed_is_not_read_again_and_a_packed_one_is_unpacked() {
     let id = rss.add_feed(&format!("{srv}/feed"), None).unwrap();
     let http = reqwest::Client::builder().no_proxy().build().unwrap();
     assert_eq!(rss.refresh_feed(&http, &Indexers::load(dir.path()), &id, false).await.unwrap(), 1);
-    rss.set_error(&id, "down".into(), 5);
+    rss.set_error(&id, "down".into(), false, 5);
     assert_eq!(rss.refresh_feed(&http, &Indexers::load(dir.path()), &id, false).await.unwrap(), 0);
     let f = rss.feeds().remove(0);
     assert_eq!((f.items, f.error, f.fails), (1, None, 0), "a good answer");

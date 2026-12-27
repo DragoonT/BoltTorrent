@@ -1009,6 +1009,8 @@ pub struct RssFeed {
     pub unread: u32,
     /// Fetches that failed in a row (each waits longer).
     pub fails: u32,
+    /// It failed for a reason that may pass, and is tried again in a few minutes.
+    pub soon: bool,
 }
 
 #[derive(Clone, Debug, PartialEq)]
