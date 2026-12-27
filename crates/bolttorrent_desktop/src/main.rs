@@ -324,14 +324,6 @@ fn run_live(mut args: cli::Args) -> anyhow::Result<i32> {
         let saved = std::fs::read_to_string(data_dir.join("window.json"));
         prefs::Prefs::from_json(&saved.unwrap_or_default()).lang
     }));
-    #[cfg(windows)]
-    if config_is_ours
-        && args.task != Some(shell::Task::Quit)
-        && let Some(folder) = bolttorrent_services::portable::list_is_missing(&cfg)
-        && !begin_an_empty_list(folder, &config_path, args.offscreen)?
-    {
-        return Ok(0);
-    }
     #[cfg(target_os = "macos")]
     if !args.offscreen {
         sys::speak(i18n::lang());
@@ -350,6 +342,14 @@ fn run_live(mut args: cli::Args) -> anyhow::Result<i32> {
     };
     // `--do quit` reached the open BoltTorrent above; with none open there is nothing to start for it
     if args.task == Some(shell::Task::Quit) {
+        return Ok(0);
+    }
+    // Not before it is known that no other one is open: that one takes a link, and may not have saved its first list yet.
+    #[cfg(windows)]
+    if config_is_ours
+        && let Some(folder) = bolttorrent_services::portable::list_is_missing(&cfg)
+        && !begin_an_empty_list(folder, &config_path, args.offscreen)?
+    {
         return Ok(0);
     }
     #[cfg(target_os = "linux")]
