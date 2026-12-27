@@ -1656,11 +1656,8 @@ pub fn file_safe(name: &str) -> String {
 
 /// Where "Save .torrent…" starts: Downloads, else the torrent's folder.
 pub fn save_dir(folder: &str) -> PathBuf {
-    if let Some(home) = std::env::home_dir() {
-        let d = home.join("Downloads");
-        if d.is_dir() {
-            return d;
-        }
+    if let Some(d) = bolttorrent_services::downloads_folder().filter(|d| d.is_dir()) {
+        return d;
     }
     let f = PathBuf::from(folder);
     if !folder.is_empty() && f.is_dir() {
@@ -1672,10 +1669,11 @@ pub fn save_dir(folder: &str) -> PathBuf {
 
 /// Where a save dialog opens: the user's Downloads, else the home folder.
 pub fn downloads_dir() -> PathBuf {
-    let home = std::env::home_dir()
-        .unwrap_or_else(|| PathBuf::from(if cfg!(windows) { "C:\\" } else { "/" }));
-    let d = home.join("Downloads");
-    if d.is_dir() { d } else { home }
+    let home = || {
+        std::env::home_dir()
+            .unwrap_or_else(|| PathBuf::from(if cfg!(windows) { "C:\\" } else { "/" }))
+    };
+    bolttorrent_services::downloads_folder().filter(|d| d.is_dir()).unwrap_or_else(home)
 }
 
 /// Asks where to save a `.torrent` file and exports either an existing torrent (`cached == false`)

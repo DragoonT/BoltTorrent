@@ -8,6 +8,8 @@ pub mod behaviour;
 pub mod log_file;
 mod commands;
 mod content;
+mod downloads;
+pub use downloads::downloads_folder;
 mod dpapi;
 mod feed;
 mod find;

@@ -70,6 +70,8 @@ items into the signed update file. -->
 - A magnet link that has the hash of another network beside its own (`urn:sha1:`, `urn:ed2k:`) is added. It used to be refused.
 - A magnet link that arrives with `%3F` in place of its question mark, as some browsers and Linux desktops pass it on, is understood, also when all
   of it is encoded that way.
+- At its first start BoltTorrent downloads into the **Downloads** folder that the system names: on the other drive if you have moved it there
+  in Windows, and under its own name on Linux. Where you have used BoltTorrent before, your folder stays as it is. The windows for saving a file open there too.
 
 ## 2.9.1 — 2026-12-27
 

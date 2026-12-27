@@ -348,14 +348,6 @@ pub struct AppState {
     pub qb_running: Mutex<Option<(usize, usize)>>,
 }
 
-fn default_download_dir() -> String {
-    std::env::home_dir()
-        .map(|p| p.join("Downloads"))
-        .unwrap_or_else(|| PathBuf::from("."))
-        .display()
-        .to_string()
-}
-
 impl AppState {
     pub fn new(
         engine: Arc<Engine>,
@@ -381,7 +373,10 @@ impl AppState {
         let settings = AppSettings {
             theme: saved.theme.unwrap_or_else(|| "system".to_owned()),
             after_done: AfterDone::Nothing,
-            download_dir: saved.download_dir.unwrap_or_else(default_download_dir),
+            download_dir: saved.download_dir.unwrap_or_else(|| {
+                let before = engine.snapshot().settings.adding.save_path.clone();
+                crate::downloads::when_none_is_chosen(before.as_deref()).display().to_string()
+            }),
             interface: cfg.interface.clone(),
             config_path: config_path.display().to_string(),
             data_dir: data_dir.display().to_string(),
