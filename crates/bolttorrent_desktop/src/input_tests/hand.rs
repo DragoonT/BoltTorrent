@@ -129,8 +129,11 @@ fn a_button_moves_its_icon_for_a_hand_that_stays(cx: &mut TestAppContext) {
     };
     let (gear, commands) = (at(&mut w, "tb-settings"), at(&mut w, "tb-palette"));
     alive::played();
+    // A computer with much to do draws the two moves far apart, and that is no staying.
+    crate::motion::set_slow(50.);
     w.hand_at(gear.0, gear.1);
     w.hand_at(gear.0, gear.1 + 300.);
+    crate::motion::set_slow(0.5);
     rest(&mut w);
     assert!(!alive::played().contains(&"settings"), "it only passed");
     w.hand_at(gear.0, gear.1);
