@@ -10,11 +10,12 @@ use gpui_kit::{
 
 use crate::theme::Words as _;
 use crate::{
+    alphabet::cmp_names,
     api::{Category, Torrent, TorrentMeta},
     i18n::{L, Lf},
     model::{AppModel, Lane, SpeedList, ToastAction, ToastTone},
     theme::{self, Palette},
-    views::{list::{actions as row_actions, sort::cmp_names}, speed_menu},
+    views::{list::actions as row_actions, speed_menu},
 };
 
 use super::{ClassicView, Pop, ui::tok};
@@ -60,7 +61,7 @@ pub(super) fn categories(m: &AppModel) -> Vec<String> {
 /// The tags the torrents have, by name.
 pub(super) fn tags<'a>(list: impl IntoIterator<Item = &'a Torrent>) -> Vec<String> {
     let mut v: Vec<String> = list.into_iter().flat_map(|t| t.tags.iter().cloned()).collect();
-    v.sort_by(|a, b| cmp_names(a, b, true).then_with(|| a.cmp(b)));
+    v.sort_by(|a, b| cmp_names(a, b).then_with(|| a.cmp(b)));
     v.dedup();
     v
 }

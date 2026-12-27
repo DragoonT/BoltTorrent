@@ -5,9 +5,9 @@
 use std::{cmp::Ordering, collections::HashMap, sync::Arc};
 
 use crate::{
+    alphabet::cmp_names,
     api::{RemoteStatus, RemoteTorrent, RemoteView},
     i18n::L,
-    views::list::sort::cmp_names,
 };
 
 /// The filter by state.
@@ -278,7 +278,7 @@ fn known_first<T: Ord>(a: Option<T>, b: Option<T>, desc: bool) -> Ordering {
 fn compare(a: &RemoteTorrent, b: &RemoteTorrent, s: Sort) -> Ordering {
     let way = |o: Ordering| if s.desc { o.reverse() } else { o };
     match s.by {
-        Col::Name => way(cmp_names(&a.name, &b.name, true)),
+        Col::Name => way(cmp_names(&a.name, &b.name)),
         Col::Queue => known_first(
             (a.queue > 0).then_some(a.queue),
             (b.queue > 0).then_some(b.queue),
@@ -293,11 +293,10 @@ fn compare(a: &RemoteTorrent, b: &RemoteTorrent, s: Sort) -> Ordering {
         Col::Up => way(a.up_speed.cmp(&b.up_speed)),
         Col::Eta => known_first(a.eta, b.eta, s.desc),
         Col::Ratio => way(a.ratio.total_cmp(&b.ratio)),
-        Col::Category => known_first(
-            (!a.category.is_empty()).then(|| a.category.to_lowercase()),
-            (!b.category.is_empty()).then(|| b.category.to_lowercase()),
-            s.desc,
-        ),
+        Col::Category => match (a.category.is_empty(), b.category.is_empty()) {
+            (false, false) => way(cmp_names(&a.category, &b.category)),
+            (none, other) => none.cmp(&other),
+        },
         Col::Added => way(a.added_on.cmp(&b.added_on)),
     }
 }
@@ -341,7 +340,7 @@ pub fn derive(v: &RemoteView, f: &Filter, s: Sort) -> Derived {
     }
     rows.sort_by(|a, b| {
         compare(a, b, s)
-            .then_with(|| cmp_names(&a.name, &b.name, true))
+            .then_with(|| cmp_names(&a.name, &b.name))
             .then_with(|| a.hash.cmp(&b.hash))
     });
     Derived { rows, counts }

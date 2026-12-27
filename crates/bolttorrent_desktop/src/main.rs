@@ -4,6 +4,7 @@
 // The kit's own words for what the macros of GPUI write (`#[derive(Action)]`).
 extern crate gpui_kit as gpui;
 
+mod alphabet;
 mod api;
 mod app;
 mod appearance;

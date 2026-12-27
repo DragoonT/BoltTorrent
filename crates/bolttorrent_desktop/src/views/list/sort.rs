@@ -8,6 +8,7 @@ use std::{
 };
 
 use crate::{
+    alphabet::cmp_names,
     api::{Asked, Kind, StateName, Torrent},
     i18n::L,
     layout::{Column, GroupBy},
@@ -92,33 +93,6 @@ pub fn starts(t: &Torrent) -> bool {
     }
 }
 
-/// Compare runs without allocating a vector or a string per run. A byte boundary
-/// between ASCII digits and other characters is always a UTF-8 character boundary.
-fn natural(mut a: &str, mut b: &str) -> Ordering {
-    fn split(s: &str) -> (&str, &str, bool) {
-        let digits = s.as_bytes()[0].is_ascii_digit();
-        let end = s.bytes().position(|b| b.is_ascii_digit() != digits).unwrap_or(s.len());
-        (&s[..end], &s[end..], digits)
-    }
-    while !a.is_empty() && !b.is_empty() {
-        let (x, rest_a, dx) = split(a);
-        let (y, rest_b, dy) = split(b);
-        let cmp = if dx && dy {
-            let (x, y) = (x.trim_start_matches('0'), y.trim_start_matches('0'));
-            x.len().cmp(&y.len()).then_with(|| x.cmp(y))
-        } else { x.cmp(y) };
-        if cmp != Ordering::Equal { return cmp; }
-        (a, b) = (rest_a, rest_b);
-    }
-    a.len().cmp(&b.len())
-}
-
-pub fn cmp_names(a: &str, b: &str, numeric: bool) -> Ordering {
-    let (la, lb) = (a.to_lowercase(), b.to_lowercase());
-    let base = if numeric { natural(&la, &lb) } else { la.cmp(&lb) };
-    base.then_with(|| b.cmp(a))
-}
-
 /// The order key includes the ordered sequence of hashes. Keep only the permutation
 /// until it changes, so scrolling never needs a new hash map of the entire library.
 pub(crate) fn indices(all: &[&Torrent], sorted: &[&Torrent]) -> Vec<usize> {
@@ -142,11 +116,11 @@ pub fn sorted<'a>(list: &[&'a Torrent], kind: Kind, key: SortKey) -> Vec<&'a Tor
         v.sort_by(|a, b| {
             f(b).partial_cmp(&f(a))
                 .unwrap_or(Ordering::Equal)
-                .then_with(|| cmp_names(&a.name, &b.name, false))
+                .then_with(|| cmp_names(&a.name, &b.name))
         })
     };
     match key {
-        SortKey::Name => v.sort_by(|a, b| cmp_names(&a.name, &b.name, true)),
+        SortKey::Name => v.sort_by(|a, b| cmp_names(&a.name, &b.name)),
         SortKey::Speed => by(&mut v, &|t| match kind {
             Kind::Intake => t.down_bps as f64 * 1e3 + t.up_bps as f64,
             Kind::Air => t.up_bps as f64,
@@ -167,7 +141,7 @@ pub fn sorted<'a>(list: &[&'a Torrent], kind: Kind, key: SortKey) -> Vec<&'a Tor
         SortKey::Col(c) => v.sort_by(|a, b| {
             let o = table::cmp(c, a, b);
             let o = if c.first_desc() { o.reverse() } else { o };
-            o.then_with(|| cmp_names(&a.name, &b.name, false))
+            o.then_with(|| cmp_names(&a.name, &b.name))
         }),
         SortKey::State => match kind {
             // Unfinished in queue order first, then the finished ones, newest first.
@@ -190,7 +164,7 @@ pub fn sorted<'a>(list: &[&'a Torrent], kind: Kind, key: SortKey) -> Vec<&'a Tor
                 order_of(a.state)
                     .cmp(&order_of(b.state))
                     .then_with(|| b.up_bps.cmp(&a.up_bps))
-                    .then_with(|| cmp_names(&a.name, &b.name, false))
+                    .then_with(|| cmp_names(&a.name, &b.name))
             }),
         },
     }
@@ -480,7 +454,7 @@ pub fn sorted_in<'a>(list: &[&'a Torrent], scope: Option<Kind>, key: SortKey) ->
             v.sort_by(|a, b| {
                 f(b).partial_cmp(&f(a))
                     .unwrap_or(Ordering::Equal)
-                    .then_with(|| cmp_names(&a.name, &b.name, false))
+                    .then_with(|| cmp_names(&a.name, &b.name))
             });
         }
         SortKey::State => v.sort_by(|a, b| {
@@ -493,7 +467,7 @@ pub fn sorted_in<'a>(list: &[&'a Torrent], scope: Option<Kind>, key: SortKey) ->
                 _ => order_of(a.state)
                     .cmp(&order_of(b.state))
                     .then_with(|| b.up_bps.cmp(&a.up_bps))
-                    .then_with(|| cmp_names(&a.name, &b.name, false)),
+                    .then_with(|| cmp_names(&a.name, &b.name)),
             })
         }),
         // Names, progress, dates and amounts mean the same on both networks.

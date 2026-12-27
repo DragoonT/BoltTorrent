@@ -12,12 +12,12 @@ use std::{
 use gpui_kit::App;
 
 use crate::{
+    alphabet::cmp_names,
     api::{Kind, Snapshot},
     i18n::{Lang, lang},
     layout::GroupBy,
     model::AppModel,
     theme::Palette,
-    views::list::sort::cmp_names,
 };
 
 use super::{ClassicView, Sort, Status, filters::Part, groups, ui::look_of};
@@ -116,7 +116,7 @@ impl Tally {
             .map(count)
             .collect();
         t.tags = tags.into_iter().map(|(a, n)| (a.to_owned(), n)).collect();
-        t.tags.sort_by(|a, b| cmp_names(&a.0, &b.0, true).then_with(|| a.0.cmp(&b.0)));
+        t.tags.sort_by(|a, b| cmp_names(&a.0, &b.0).then_with(|| a.0.cmp(&b.0)));
         t.folders = folders.into_iter().map(|(a, n)| (a.to_owned(), n)).collect();
         t.folders.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
         t

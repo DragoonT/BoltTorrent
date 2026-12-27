@@ -6,7 +6,8 @@ use std::collections::BTreeMap;
 
 use crate::{api::Torrent, i18n::L};
 
-use super::{query, sort::cmp_names};
+use super::query;
+use crate::alphabet::cmp_names;
 
 /// Parse pasted magnets, hash prefixes and conditions (`query`) once per edit, not once per
 /// torrent.
@@ -168,7 +169,7 @@ pub fn tracker_groups(
         }
     }
     let mut by_site: Vec<(String, usize)> = by_site.into_iter().collect();
-    by_site.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| cmp_names(&a.0, &b.0, false)));
+    by_site.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| cmp_names(&a.0, &b.0)));
     let kept = match chosen {
         Some(TrackerFilter::Site(s)) if !by_site.iter().take(sites).any(|(x, _)| x == s) => {
             let n = by_site.iter().find(|(x, _)| x == s).map_or(0, |(_, n)| *n);

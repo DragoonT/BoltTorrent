@@ -8,9 +8,10 @@
 use std::cmp::Ordering;
 
 use crate::{
+    alphabet::cmp_names,
     api::{FileRow, Priority},
     layout::{FileKey, FileOrder},
-    views::tree::{Node, TreeFile, natural},
+    views::tree::{Node, TreeFile},
 };
 
 /// What a line of the list shows for each key.
@@ -52,7 +53,7 @@ impl Facts {
 /// `a` against `b` by the order's key alone, the order's way round.
 fn by_key(order: FileOrder, a: (&str, &Facts), b: (&str, &Facts)) -> Ordering {
     let o = match order.by {
-        FileKey::Name => natural(a.0, b.0),
+        FileKey::Name => cmp_names(a.0, b.0),
         FileKey::Size => a.1.size.cmp(&b.1.size),
         FileKey::Progress => {
             let done = |f: &Facts| f.done.unwrap_or(-1.);
@@ -67,7 +68,7 @@ fn by_key(order: FileOrder, a: (&str, &Facts), b: (&str, &Facts)) -> Ordering {
 /// The whole comparison: the key, then the natural name from A, then `tie`.
 pub fn compare<T: Ord>(order: FileOrder, a: (&str, &Facts, T), b: (&str, &Facts, T)) -> Ordering {
     by_key(order, (a.0, a.1), (b.0, b.1))
-        .then_with(|| natural(a.0, b.0))
+        .then_with(|| cmp_names(a.0, b.0))
         .then_with(|| a.2.cmp(&b.2))
 }
 

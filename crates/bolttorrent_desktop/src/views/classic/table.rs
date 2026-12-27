@@ -20,6 +20,7 @@ use gpui_kit::{
 
 use crate::views::{popup::RightMenu as _, right};
 use crate::{
+    alphabet::cmp_names,
     api::{ContentHint, Kind, StateName, Torrent},
     format::{TimeLeft, bytes, decimal, duration, percent_sign, speed, when},
     i18n::{L, Lf, lang},
@@ -35,7 +36,7 @@ use crate::{
             menu::{self, Entry, Item, Pick, RowAct, row_menu},
             queue,
             queue_drag::QueueList as _,
-            sort::{cmp_names, order_key, share_of, sorted_in},
+            sort::{order_key, share_of, sorted_in},
         },
     },
 };
@@ -410,7 +411,7 @@ pub(crate) fn cmp(col: Col, a: &Torrent, b: &Torrent) -> Ordering {
     let f = |x: f64, y: f64| x.partial_cmp(&y).unwrap_or(Ordering::Equal);
     match col {
         Col::Num => Ordering::Equal,
-        Col::Name => cmp_names(&a.name, &b.name, true),
+        Col::Name => cmp_names(&a.name, &b.name),
         Col::Size => size_of(a).cmp(&size_of(b)),
         Col::Progress => f(share_of(a).0, share_of(b).0),
         Col::Status => rank(a).cmp(&rank(b)),
@@ -434,7 +435,7 @@ pub(crate) fn cmp(col: Col, a: &Torrent, b: &Torrent) -> Ordering {
             let (x, y) = (tracker_rank(a), tracker_rank(b));
             x.0.cmp(&y.0).then_with(|| f(x.1, y.1))
         }
-        Col::Folder => cmp_names(&a.folder, &b.folder, true),
+        Col::Folder => cmp_names(&a.folder, &b.folder),
         Col::Added => a.added_unix.cmp(&b.added_unix),
         Col::Finished => a
             .finished_unix

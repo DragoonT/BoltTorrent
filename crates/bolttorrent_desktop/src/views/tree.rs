@@ -1,7 +1,9 @@
 //! The grouping of components/FileTree.tsx (rqbit's FileListInput): files by their folders,
 //! folders first, names in natural order, a single top folder unwrapped.
 
-use std::{cmp::Ordering, collections::HashMap};
+use std::collections::HashMap;
+
+use crate::alphabet::cmp_names;
 
 /// A file of the tree: its index in the torrent and where it sits.
 #[derive(Clone, Debug, PartialEq)]
@@ -69,49 +71,6 @@ impl Node {
     }
 }
 
-/// Names compared the way `localeCompare(.., { numeric: true })` does: digit runs by value,
-/// the rest without case.
-pub fn natural(a: &str, b: &str) -> Ordering {
-    let (mut x, mut y) = (a.chars().peekable(), b.chars().peekable());
-    loop {
-        match (x.peek().copied(), y.peek().copied()) {
-            (None, None) => return a.cmp(b),
-            (None, Some(_)) => return Ordering::Less,
-            (Some(_), None) => return Ordering::Greater,
-            (Some(c), Some(d)) if c.is_ascii_digit() && d.is_ascii_digit() => {
-                let take = |it: &mut std::iter::Peekable<std::str::Chars>| {
-                    let mut s = String::new();
-                    while let Some(&c) = it.peek() {
-                        if !c.is_ascii_digit() {
-                            break;
-                        }
-                        s.push(c);
-                        it.next();
-                    }
-                    s
-                };
-                let (m, n) = (take(&mut x), take(&mut y));
-                let (mt, nt) = (m.trim_start_matches('0'), n.trim_start_matches('0'));
-                let o = mt.len().cmp(&nt.len()).then_with(|| mt.cmp(nt));
-                if o != Ordering::Equal {
-                    return o;
-                }
-            }
-            (Some(c), Some(d)) => {
-                let o = c
-                    .to_lowercase()
-                    .cmp(d.to_lowercase())
-                    .then_with(|| c.is_uppercase().cmp(&d.is_uppercase()));
-                if o != Ordering::Equal {
-                    return o;
-                }
-                x.next();
-                y.next();
-            }
-        }
-    }
-}
-
 fn inner(name: String, id: String, list: Vec<TreeFile>, depth: usize) -> Node {
     let mut direct: Vec<TreeFile> = Vec::new();
     let mut groups: Vec<(String, Vec<TreeFile>)> = Vec::new();
@@ -132,8 +91,8 @@ fn inner(name: String, id: String, list: Vec<TreeFile>, depth: usize) -> Node {
         }
     }
     let leaf = |f: &TreeFile| f.path.get(depth).cloned().unwrap_or_default();
-    direct.sort_by(|a, b| natural(&leaf(a), &leaf(b)));
-    groups.sort_by(|a, b| natural(&a.0, &b.0));
+    direct.sort_by(|a, b| cmp_names(&leaf(a), &leaf(b)));
+    groups.sort_by(|a, b| cmp_names(&a.0, &b.0));
     Node {
         name,
         dirs: groups
@@ -173,13 +132,6 @@ mod tests {
             length: 1,
             have: None,
         }
-    }
-
-    #[test]
-    fn names_sort_by_number() {
-        assert_eq!(natural("part 2", "part 10"), Ordering::Less);
-        assert_eq!(natural("B", "a"), Ordering::Greater);
-        assert_eq!(natural("a", "a"), Ordering::Equal);
     }
 
     #[test]

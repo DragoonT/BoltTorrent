@@ -12,12 +12,12 @@ use gpui_kit::{
 
 use crate::theme::Words as _;
 use crate::{
+    alphabet::cmp_names,
     api::{StateName, Torrent},
     format::{bytes, local, speed},
     i18n::L,
     layout::GroupBy,
     theme::{self, Palette},
-    views::list::sort::cmp_names,
 };
 
 use super::{ClassicView, site, size, ui::tok};
@@ -132,7 +132,7 @@ pub fn gather_by<'a>(
     let mut groups: Vec<_> = groups.into_iter().collect();
     groups.sort_by(|((i, a), _), ((j, b), _)| {
         i.cmp(j)
-            .then_with(|| cmp_names(a, b, true))
+            .then_with(|| cmp_names(a, b))
             .then_with(|| a.cmp(b))
     });
     let mut rows = Vec::with_capacity(sorted.len());
@@ -288,7 +288,7 @@ pub fn stamp(by: GroupBy, t: &Torrent, h: &mut impl std::hash::Hasher) {
 /// How two labels that may be missing compare: the missing ones last.
 pub fn cmp_labels(a: Option<&str>, b: Option<&str>) -> Ordering {
     match (a, b) {
-        (Some(a), Some(b)) => cmp_names(a, b, true),
+        (Some(a), Some(b)) => cmp_names(a, b),
         (Some(_), None) => Ordering::Less,
         (None, Some(_)) => Ordering::Greater,
         (None, None) => Ordering::Equal,

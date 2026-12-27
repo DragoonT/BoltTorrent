@@ -14,13 +14,14 @@ use bolttorrent_core::status::Told;
 
 use crate::theme::Words as _;
 use crate::{
+    alphabet::cmp_names,
     api::{Torrent, Tracker, TrackerRow},
     format::{duration, grouped},
     i18n::{L, Lf, longer},
     layout::{TrackerKey, TrackerOrder},
     present::{TrackerState, tracker_state_word},
     theme::{self, Palette},
-    views::{list::viewport::line_key, tree::natural},
+    views::list::viewport::line_key,
 };
 
 use super::{
@@ -87,7 +88,7 @@ pub(super) fn sorted(list: &[Tracker], order: TrackerOrder) -> Vec<usize> {
     out.sort_by(|&i, &j| {
         let (a, b) = (&list[i], &list[j]);
         let by = match order.by {
-            TrackerKey::Tracker => way(natural(&a.host, &b.host)),
+            TrackerKey::Tracker => way(cmp_names(&a.host, &b.host)),
             TrackerKey::Status => way(a.state().cmp(&b.state())),
             TrackerKey::Seeds => numbers(told(a.seeds_told(), a), told(b.seeds_told(), b)),
             TrackerKey::Peers => numbers(told(a.peers_told(), a), told(b.peers_told(), b)),
@@ -96,7 +97,7 @@ pub(super) fn sorted(list: &[Tracker], order: TrackerOrder) -> Vec<usize> {
                 (a, b) => b.is_some().cmp(&a.is_some()),
             },
         };
-        by.then_with(|| natural(&a.host, &b.host)).then(i.cmp(&j))
+        by.then_with(|| cmp_names(&a.host, &b.host)).then(i.cmp(&j))
     });
     out
 }
