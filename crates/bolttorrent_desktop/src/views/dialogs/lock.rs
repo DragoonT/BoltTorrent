@@ -151,10 +151,12 @@ impl Render for LockView {
                         "Downloads and seeding go on.",
                         "Загрузка и раздача продолжаются.",
                     )))
-                    .child(div().child(L(
-                        "Enter the password to open the window.",
-                        "Введите пароль, чтобы открыть окно.",
-                    )))
+                    .when(!quits, |d| {
+                        d.child(div().child(L(
+                            "Enter the password to open the window.",
+                            "Введите пароль, чтобы открыть окно.",
+                        )))
+                    })
                     .when(waits, |d| {
                         d.child(div().child(L(
                             "What you opened waits for the password.",
@@ -197,6 +199,22 @@ impl Render for LockView {
                     ),
             )
             .children(self.error.clone().map(|e| field_err(e, &p)))
+            // Whoever comes back to a quit somebody else asked for.
+            .when(quits, |d| {
+                d.child(
+                    btn("lock-stay", Btn::Ghost, Size::Md, None, L("Don't quit", "Не выходить"), false, &p)
+                        .on_click(cx.listener(|this, _, window, cx| {
+                            this.model.update(cx, |m, cx| {
+                                m.win.held.retain(|h| *h != Held::Quit);
+                                cx.notify();
+                            });
+                            // The button goes, and the keys belong to the password again.
+                            if let Some(i) = &this.input {
+                                window.focus(&i.read(cx).focus_handle(cx), cx);
+                            }
+                        })),
+                )
+            })
             // The usual reason a right password does not fit.
             .when(window.capslock().on, |d| {
                 d.child(

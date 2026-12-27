@@ -146,6 +146,8 @@ items into the signed update file. -->
 - The folder menu in the add dialog also offers the folders your downloads are in already, the most used first. Until now, with a list
   brought over from qBittorrent or another computer and no folders set for categories, **Change…** opened only the system's folder picker
   until you had chosen a folder once.
+- While the window is locked, **Quit** in the tray, in the menus and by the keys asks for the password whatever **Ask before quitting** says. The right
+  password quits at once, or **Don't quit** stays. Signing out, updates and the installer never wait for it.
 
 ## 2.9.1 — 2026-12-27
 

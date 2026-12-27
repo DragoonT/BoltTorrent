@@ -2448,6 +2448,55 @@ fn what_comes_under_the_lock_waits_for_the_password(cx: &mut TestAppContext) {
     }
 }
 
+/// Issue #161: quitting by hand waits for the password whatever "Ask before quitting" says, and the
+/// right one quits at once; who quits for an update or the installer never waits.
+#[gpui_kit::test]
+fn quitting_under_the_lock_asks_for_the_password(cx: &mut TestAppContext) {
+    use crate::views::session_ctl::{self as ctl, Held, Leaving};
+    for look in [Look::Tablo, Look::Classic] {
+        let mut w = open(cx, look);
+        assert!(!w.read(ctl::exit_needs_asking), "{look:?}: the option is off");
+        lock(&mut w);
+        assert!(w.read(ctl::exit_needs_asking), "{look:?}: the tray and the close button ask");
+        w.update_model(ctl::ask_exit);
+        assert_eq!(w.read(|m| (m.win.leaving, m.win.held.clone())), (Leaving::No, vec![Held::Quit]));
+        // Whoever comes back may stay after all.
+        w.click_at("lock-stay");
+        assert!(w.read(|m| m.win.held.is_empty() && m.win.locked), "{look:?}");
+        w.update_model(ctl::ask_exit);
+        let pass = w.find(&["Password", "Пароль"]);
+        assert!(pass.focused(&mut w.cx), "{look:?}");
+        w.type_text("wrong");
+        w.keys("enter");
+        assert_eq!(w.read(|m| m.win.leaving), Leaving::No, "{look:?}");
+        w.keys("ctrl-a");
+        w.type_text(PASS);
+        w.keys("enter");
+        assert_eq!(w.read(|m| m.win.leaving), Leaving::Now, "{look:?}: nothing else to ask");
+    }
+    let mut w = open(cx, Look::Classic);
+    lock(&mut w);
+    w.update_model(ctl::leave);
+    assert_eq!(w.read(|m| m.win.leaving), Leaving::Now, "--do quit does not wait");
+}
+
+/// A link opened under the lock is not lost by the quit that waited beside it.
+#[gpui_kit::test]
+fn a_quit_under_the_lock_loses_no_link(cx: &mut TestAppContext) {
+    use crate::views::session_ctl::{self as ctl, Leaving};
+    let mut w = open(cx, Look::Classic);
+    lock(&mut w);
+    let magnet = "magnet:?xt=urn:btih:5a8062c076fa85e8056451c0d9aa04349ae27909&dn=A";
+    w.update_model(|m, cx| m.take_incoming(&[magnet.to_owned()], cx));
+    w.update_model(ctl::ask_exit);
+    w.update_model(|m, cx| ctl::set_locked(m, false, cx));
+    assert_eq!(w.read(|m| m.win.leaving), Leaving::No);
+    let question = w.read(|m| m.win.confirm.clone().expect("it asks"));
+    assert!(w.read(|m| m.adding.gate.is_some()));
+    w.update_model(|m, cx| (question.run)(m, cx));
+    assert_eq!(w.read(|m| m.win.leaving), Leaving::Now);
+}
+
 /// The lock comes over a torrent being added: it and those behind it come again afterwards.
 #[gpui_kit::test]
 fn the_lock_keeps_the_torrents_waiting_to_be_added(cx: &mut TestAppContext) {

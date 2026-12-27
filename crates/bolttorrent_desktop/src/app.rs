@@ -1459,7 +1459,7 @@ fn asks_to_close(model: Entity<AppModel>, window: &mut Window, cx: &mut App) {
     });
 }
 
-/// Closing quits here: "Confirm on exit" asks first.
+/// Closing quits here: the lock and "Confirm on exit" ask first.
 fn may_quit(model: &Entity<AppModel>, cx: &mut App) -> bool {
     let asks = crate::views::session_ctl::exit_needs_asking(model.read(cx));
     if asks {
@@ -2304,7 +2304,7 @@ pub fn run(backend: Arc<dyn Backend>, mut o: RunOptions) -> i32 {
                                     cx.update(|cx| live.sync_tray(offscreen, cx));
                                 }
                                 WindowAction::Quit => {
-                                    // "Confirm on exit" (Behaviour): the window comes up and asks.
+                                    // The lock or "Confirm on exit" (Behaviour): the window comes up and asks.
                                     let ask = cx.update(|cx| {
                                         crate::views::session_ctl::exit_needs_asking(model.read(cx))
                                     });

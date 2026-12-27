@@ -40,7 +40,7 @@ pub enum Held {
     Items(Vec<String>),
     /// A command of the tray or the taskbar that opens a dialog.
     Task(Task),
-    /// Quitting, when "Ask before quitting" has a question to ask.
+    /// Quitting.
     Quit,
 }
 
@@ -208,7 +208,13 @@ pub fn set_locked(m: &mut AppModel, locked: bool, cx: &mut Context<AppModel>) {
         }
         // Over whatever the rest opened.
         if held.contains(&Held::Quit) {
-            ask_exit(m, cx);
+            if exit_needs_asking(m) {
+                ask_exit(m, cx);
+            } else if m.adding.gate.is_some() {
+                ask(m, exit_unadded(Rc::new(leave)), cx);
+            } else {
+                leave(m, cx);
+            }
         }
     }
     cx.notify();
@@ -228,10 +234,20 @@ pub fn ask(m: &mut AppModel, c: Confirm, cx: &mut Context<AppModel>) {
     cx.notify();
 }
 
-/// Whether quitting now should ask first: the option is on and something is active, or
-/// BoltTorrent could not close at once.
+/// Quitting waits for the password: the window is locked, and there is one. Signing out waits for
+/// nobody.
+fn exit_needs_password(m: &AppModel) -> bool {
+    m.win.locked
+        && m.app.as_ref().is_none_or(|a| a.behaviour.lock_hash.is_some())
+        && !bolttorrent_services::sys::windows_is_closing()
+}
+
+/// Whether quitting now should ask first: the window is locked, the option is on and something is
+/// active, or BoltTorrent could not close at once. Only for who quits by hand: the installer, an
+/// update and the next version go through `leave`.
 pub fn exit_needs_asking(m: &AppModel) -> bool {
-    m.backend().moves_running()
+    exit_needs_password(m)
+        || m.backend().moves_running()
         || m.app.as_ref().is_some_and(|a| a.behaviour.confirm_exit) && active_now(m) > 0
 }
 
@@ -305,6 +321,23 @@ fn exit_after_moves(run: ToastRun) -> Confirm {
     }
 }
 
+/// The question before quitting while the add dialog stands open with what was opened under the lock.
+fn exit_unadded(run: ToastRun) -> Confirm {
+    Confirm {
+        about: None,
+        title: L("Quit BoltTorrent?", "Выйти из BoltTorrent?").to_owned(),
+        text: L(
+            "What you opened while the window was locked has not been added yet. If you quit now, it won't be.",
+            "То, что вы открыли, пока окно было заблокировано, ещё не добавлено. Если выйти сейчас, оно и не добавится.",
+        )
+        .to_owned(),
+        ok: L("Quit", "Выйти").to_owned(),
+        danger: false,
+        run,
+        other: None,
+    }
+}
+
 /// The question before quitting with `n` torrents active.
 pub fn exit_question(n: usize, run: ToastRun) -> Confirm {
     Confirm {
@@ -324,7 +357,7 @@ pub fn exit_question(n: usize, run: ToastRun) -> Confirm {
 
 /// Asks whether to quit; "Quit" quits. A locked window asks for its password first.
 pub fn ask_exit(m: &mut AppModel, cx: &mut Context<AppModel>) {
-    if m.win.locked {
+    if exit_needs_password(m) {
         return hold(m, Held::Quit, cx);
     }
     let run: ToastRun = Rc::new(leave);
