@@ -60,14 +60,21 @@ impl Engine {
     pub fn trackers(&self, hash: &str) -> anyhow::Result<Vec<TrackerListRow>> {
         let seed = self.shared.seed(hash)?;
         let meta = self.shared.metainfo(hash)?;
+        let asked = torrent_handle(self.shared.session(seed.kind).as_ref(), hash).map(|h| h.trackers());
+        let asked = asked.unwrap_or_default();
         Ok(effective_trackers(&seed, &meta)
             .into_iter()
             .enumerate()
-            .map(|(index, t)| TrackerListRow {
-                index,
-                id: tracker_id(&t.url),
-                url: sanitize(&t.url),
-                tier: t.tier,
+            .map(|(index, t)| {
+                let url = sanitize(&t.url);
+                TrackerListRow {
+                    index,
+                    id: tracker_id(&t.url),
+                    masked: url != t.url.trim(),
+                    url,
+                    tier: t.tier,
+                    place: parse_tracker_url(&t.url).and_then(|u| asked.iter().position(|a| *a == u)),
+                }
             })
             .collect())
     }

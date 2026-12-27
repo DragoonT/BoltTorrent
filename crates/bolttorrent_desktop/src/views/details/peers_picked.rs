@@ -39,7 +39,7 @@ impl PickList for Peers {
     }
     fn copy(v: &mut DetailsView, cx: &mut Context<DetailsView>) {
         let of = v.picked_of::<Self>(cx);
-        v.copy_addresses(&of, cx);
+        v.copy_addresses(&of, false, cx);
         v.close_peer_menu(cx);
     }
     fn open_menu(

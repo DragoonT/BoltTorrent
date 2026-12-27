@@ -413,7 +413,7 @@ impl DetailsView {
                 ui::popup_item("peer-menu-copy", &copy, false, true, p)
                     .debug_selector(|| "peer-menu-copy".into())
                     .on_click(cx.listener(move |this, _, _, cx| {
-                        this.copy_addresses(&of, cx);
+                        this.copy_addresses(&of, false, cx);
                         this.close_peer_menu(cx);
                     })),
             )

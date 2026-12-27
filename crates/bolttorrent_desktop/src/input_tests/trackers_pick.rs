@@ -126,3 +126,21 @@ fn trackers_are_picked_in_classics_table(cx: &mut TestAppContext) {
 fn trackers_are_picked_in_the_narrow_list(cx: &mut TestAppContext) {
     picks(cx, Look::Tablo);
 }
+
+/// The key of a private tracker is not copied, and that is said; asked for before the addresses are read, they are
+/// read first.
+#[gpui_kit::test]
+fn a_copied_address_says_that_its_key_is_left_out(cx: &mut TestAppContext) {
+    let mut w = super::open(cx, Look::Classic);
+    let private = |t: &crate::api::Torrent| t.trackers.iter().any(|x| x.host.ends_with("example.org"));
+    let hash = w.read(|m| m.snap.as_ref().unwrap().torrents.iter().find(|t| private(t)).unwrap().info_hash.clone());
+    w.update_model(|m, cx| m.open_details(Some(hash), Some(DetailsTab::Trackers), cx));
+    w.frames(4);
+    press(&mut w, "dt-tr-row-0", MouseButton::Left, Modifiers::none());
+    assert!(copied(&mut w)[0].contains("/ann?pk="));
+    let said = |w: &mut Win, what: &str| w.read(|m| m.toaster.toasts.iter().any(|t| t.text.contains(what)));
+    assert!(said(&mut w, "without the personal key"));
+    press(&mut w, "dt-tr-row-0", MouseButton::Right, Modifiers::none());
+    w.click_at("r-copy-url");
+    assert!(said(&mut w, "The address is copied, without the personal key"));
+}

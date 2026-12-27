@@ -575,7 +575,9 @@ mod tests {
         let row = |id, url: &str| TrackerRow {
             id,
             url: url.into(),
+            masked: false,
             tier: 0,
+            place: None,
         };
         let mut t = torrent("x", Kind::Intake, StateName::Seeding);
         let at = |host: &str| Tracker {

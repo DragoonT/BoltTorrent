@@ -883,7 +883,11 @@ pub struct TrackerListRow {
     pub id: u64,
     /// The URL with its personal key masked.
     pub url: String,
+    /// There was a key to mask.
+    pub masked: bool,
     pub tier: u32,
+    /// Which of `TorrentRow::trackers` it is, where several may have one host. None: it is not asked now.
+    pub place: Option<usize>,
 }
 
 /// A tracker taken off a torrent, with its place in the list (`Engine::restore_tracker`). The

@@ -356,6 +356,10 @@ async fn trackers_are_added_removed_and_announced_now() {
         list[1].url.ends_with("?…") && !list[1].url.contains("SECRET123"),
         "the personal key is masked: {list:?}"
     );
+    // Both are on 127.0.0.1: which line of the list is whose is known by the place, not by the host.
+    let places = if first.url() < keyed { [Some(0), Some(1)] } else { [Some(1), Some(0)] };
+    assert_eq!([list[0].place, list[1].place], places);
+    assert_eq!([list[0].masked, list[1].masked], [false, true]);
     wait_until("the added tracker is announced to", 10, || {
         !second.announces_for(&hash).is_empty()
     })

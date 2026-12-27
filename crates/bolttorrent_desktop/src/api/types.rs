@@ -278,7 +278,11 @@ pub struct TrackerRow {
     /// The address itself in a number: what removing it goes by.
     pub id: u64,
     pub url: String,
+    /// There was a key to mask.
+    pub masked: bool,
     pub tier: u32,
+    /// Which of `Torrent::trackers` it is; None: none of them.
+    pub place: Option<usize>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]

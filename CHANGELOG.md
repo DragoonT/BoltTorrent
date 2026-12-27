@@ -32,7 +32,7 @@ items into the signed update file. -->
 - Speeds hold steady. Each is the average of the last five seconds, where it used to be of less than half a second and jumped with every piece. The
   peak beside the speed graph is never lower than the speed itself, and a steady transfer no longer has drops to zero in the graph.
 - **Trackers** in the details can be selected as the peers can: click one, hold Ctrl or Shift for several, press Ctrl+A for all. Ctrl+C or the
-  menu copies their addresses.
+  menu copies their addresses. The personal key in the address of a private tracker is not copied, and BoltTorrent says so.
 - The peers you banned stand in the order of their addresses in Settings → Privacy, so you see which ranges they come from. **Copy all** takes the
   whole list, and **Save to a file…** writes an `ipfilter.dat` for BoltTorrent or another program. A long list is folded, and the box for a new
   ban takes several addresses at once, or the lines of such a file.

@@ -594,7 +594,9 @@ impl From<core::TrackerListRow> for TrackerRow {
         Self {
             id: v.id,
             url: v.url,
+            masked: v.masked,
             tier: v.tier,
+            place: v.place,
         }
     }
 }

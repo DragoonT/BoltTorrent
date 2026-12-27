@@ -155,16 +155,21 @@ impl DetailsView {
         cx.stop_propagation();
     }
 
-    /// The addresses, one on a line.
-    pub(super) fn copy_addresses(&mut self, of: &[String], cx: &mut Context<Self>) {
+    /// The addresses, one on a line. `masked`: a personal key was left out of one.
+    pub(super) fn copy_addresses(&mut self, of: &[String], masked: bool, cx: &mut Context<Self>) {
+        let addresses = || count(of.len() as u64, ["address", "addresses"], ["адрес", "адреса", "адресов"]);
         let said = match of {
             [] => return,
+            [addr] if masked => {
+                Lf!("Copied without the personal key: {addr}", "Скопировано без личного ключа: {addr}")
+            }
             [addr] => Lf!("Copied {addr}", "Скопировано: {addr}"),
-            _ => Lf!(
-                "Copied {addresses}",
-                "Скопировано: {addresses}",
-                addresses = count(of.len() as u64, ["address", "addresses"], ["адрес", "адреса", "адресов"]),
+            _ if masked => Lf!(
+                "Copied {addresses}, without the personal keys",
+                "Скопировано без личных ключей: {addresses}",
+                addresses = addresses(),
             ),
+            _ => Lf!("Copied {addresses}", "Скопировано: {addresses}", addresses = addresses()),
         };
         cx.write_to_clipboard(ClipboardItem::new_string(of.join("\n")));
         self.model.update(cx, |m, cx| m.say(said, ToastTone::Info, cx));

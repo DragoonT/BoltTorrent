@@ -254,7 +254,9 @@ impl State {
             .map(|(index, url)| TrackerRow {
                 id: address_id(&url),
                 url,
+                masked: private && index < n,
                 tier: if index < n { 0 } else { 1 },
+                place: (index < n).then_some(index),
             })
             .collect())
     }

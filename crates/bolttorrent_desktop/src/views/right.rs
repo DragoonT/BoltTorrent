@@ -8,7 +8,7 @@ use gpui_kit::{
 };
 
 use crate::{
-    api::{AfterDone, ChartSpan, Kind, SpeedMode, Torrent},
+    api::{AfterDone, ChartSpan, Kind, SpeedMode, Torrent, TrackerRow},
     format::speed,
     i18n::{L, Lf},
     layout::Tile,
@@ -481,12 +481,18 @@ pub fn place(name: &'static str, path: String, model: &Entity<AppModel>) -> Vec<
     ]
 }
 
-/// An address with what may be a key in it: it is copied, and not written on the screen.
-fn copy_address(address: &str, model: &Entity<AppModel>) -> Act {
+/// An address with what may be a key in it: it is copied, and not written on the screen. `masked`: the key is not in
+/// it any more, which is said.
+fn copy_address(address: &str, masked: bool, model: &Entity<AppModel>) -> Act {
     let (text, model) = (address.to_owned(), model.clone());
     act("r-copy-url", glyph::COPY, L("Copy the address", "Скопировать адрес"), move |_, cx| {
         cx.write_to_clipboard(ClipboardItem::new_string(text.clone()));
-        model.update(cx, |m, cx| m.say(L("The address is copied", "Адрес скопирован"), ToastTone::Ok, cx));
+        let said = if masked {
+            L("The address is copied, without the personal key", "Адрес скопирован, без личного ключа")
+        } else {
+            L("The address is copied", "Адрес скопирован")
+        };
+        model.update(cx, |m, cx| m.say(said, ToastTone::Ok, cx));
     })
 }
 
@@ -494,7 +500,7 @@ fn copy_address(address: &str, model: &Entity<AppModel>) -> Act {
 pub fn source(url: &str, model: &Entity<AppModel>) -> Vec<Line> {
     let site = bolttorrent_core::host_of(url);
     vec![
-        copy_address(url, model).into(),
+        copy_address(url, false, model).into(),
         copy("r-copy", L("Copy the site's name", "Скопировать имя сайта"), site, model).into(),
     ]
 }
@@ -508,12 +514,12 @@ pub fn announce(hash: &str, model: &Entity<AppModel>) -> Act {
     })
 }
 
-/// A tracker of the torrent `hash`; `address` is its whole one when it is known.
-pub fn tracker(hash: &str, host: &str, address: Option<&str>, model: &Entity<AppModel>) -> Vec<Line> {
+/// A tracker of the torrent `hash`; `address` is its own, when it is known.
+pub fn tracker(hash: &str, host: &str, address: Option<&TrackerRow>, model: &Entity<AppModel>) -> Vec<Line> {
     let all = vec![hash.to_owned()];
     let mut out = Vec::new();
     if let Some(a) = address {
-        out.push(copy_address(a, model).into());
+        out.push(copy_address(&a.url, a.masked, model).into());
     }
     out.push(copy("r-copy", L("Copy the site's name", "Скопировать имя сайта"), host, model).into());
     out.push(Line::Rule);
