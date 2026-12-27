@@ -63,6 +63,8 @@ pub(crate) struct SocksProxyConfig {
     pub port: u16,
     pub username_password: Option<(String, String)>,
     pub remote_dns: bool,
+    /// Its addresses, when `host` is a name. One for the session: a clone has the same.
+    pub names: Arc<crate::proxy_names::ProxyNames>,
 }
 
 #[derive(Default, Debug, Clone)]
@@ -124,24 +126,37 @@ impl SocksProxyConfig {
             port,
             username_password: up,
             remote_dns: url.scheme() == "socks5h",
+            names: Default::default(),
         })
     }
 
-    async fn connect(&self, addr: SocketAddr) -> tokio_socks::Result<tokio::net::TcpStream> {
-        let proxy_addr = (self.host.as_str(), self.port);
-
-        let stream = if let Some((username, password)) = self.username_password.as_ref() {
-            tokio_socks::tcp::Socks5Stream::connect_with_password(
-                proxy_addr,
-                addr,
-                username.as_str(),
-                password.as_str(),
-            )
-            .await?
-        } else {
-            tokio_socks::tcp::Socks5Stream::connect(proxy_addr, addr).await?
+    async fn connect(&self, addr: SocketAddr) -> anyhow::Result<tokio::net::TcpStream> {
+        let ask = || async {
+            let found = tokio::net::lookup_host((self.host.as_str(), self.port)).await;
+            let found = found.with_context(|| format!("could not resolve {}", self.host))?;
+            Ok(found.map(|a| a.ip()).collect())
         };
+        let to = |ip| async move { Ok(tokio::net::TcpStream::connect((ip, self.port)).await?) };
+        let stream = self.names.connect(&self.host, ask, to).await?;
+        Ok(self.negotiate(stream, addr).await?)
+    }
 
+    /// Asks the proxy at the other end of `stream` for a connection to `target`.
+    pub(crate) async fn negotiate<'a, S>(
+        &self,
+        stream: S,
+        target: impl tokio_socks::IntoTargetAddr<'a>,
+    ) -> tokio_socks::Result<S>
+    where
+        S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin,
+    {
+        use tokio_socks::tcp::Socks5Stream;
+        let stream = match self.username_password.as_ref() {
+            Some((name, password)) => {
+                Socks5Stream::connect_with_password_and_socket(stream, target, name, password).await?
+            }
+            None => Socks5Stream::connect_with_socket(stream, target).await?,
+        };
         Ok(stream.into_inner())
     }
 }
@@ -322,7 +337,7 @@ impl StreamConnector {
                     if let Some(net) = self.bound_net.as_ref() {
                         return net.connect_proxy(addr).await.map_err(Error::Anyhow);
                     }
-                    proxy.connect(addr).await.map(librqbit_dualstack_sockets::TcpStream::System).map_err(Error::from)
+                    proxy.connect(addr).await.map(librqbit_dualstack_sockets::TcpStream::System).map_err(Error::Anyhow)
                 })
                 .await?;
             let (r, w) = tokio::io::split(stream);

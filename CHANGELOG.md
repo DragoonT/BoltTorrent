@@ -119,6 +119,8 @@ items into the signed update file. -->
 - Downloads start on a Linux system where IPv6 is switched off in the kernel, as on some NAS boxes and in some containers. Until now
   BoltTorrent said "Could not find a free TCP and UDP port" again and again, and nothing was downloaded or seeded. When the system does
   not let it listen on any port for another reason, the message tells that reason.
+- A SOCKS5 proxy that is given by its name is looked up in DNS once in five minutes, not again for every peer. When it does not answer, its
+  other addresses are tried and the name is looked up anew; a DNS server that is silent for a moment no longer stops new connections.
 
 ## 2.9.1 — 2026-12-27
 

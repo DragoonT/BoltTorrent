@@ -8,6 +8,7 @@ mod i2p;
 mod journal;
 mod peer_rules;
 mod protocol_features;
+mod proxy;
 mod read_cache;
 mod robust;
 mod sizes;

@@ -120,22 +120,12 @@ impl BoundTrackerNet {
             .proxy
             .as_ref()
             .context("missing SOCKS proxy configuration")?;
-        let ips = resolve_host(&self.device, &self.names, &proxy.host).await?;
-        let stream = connect_any(&self.device, &ips, proxy.port).await?;
-        let negotiate = async {
-            if let Some((username, password)) = proxy.username_password.as_ref() {
-                tokio_socks::tcp::Socks5Stream::connect_with_password_and_socket(
-                    stream, target, username, password,
-                )
-                .await
-            } else {
-                tokio_socks::tcp::Socks5Stream::connect_with_socket(stream, target).await
-            }
-        };
-        Ok(timeout(CONNECT_TIMEOUT, negotiate)
+        let ask = || resolve_host(&self.device, &self.names, &proxy.host);
+        let to = |ip| async move { connect_any(&self.device, &[ip], proxy.port).await };
+        let stream = proxy.names.connect(&proxy.host, ask, to).await?;
+        Ok(timeout(CONNECT_TIMEOUT, proxy.negotiate(stream, target))
             .await
-            .context("SOCKS handshake timed out")??
-            .into_inner())
+            .context("SOCKS handshake timed out")??)
     }
 
     async fn request_once(

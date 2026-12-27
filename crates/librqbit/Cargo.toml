@@ -98,6 +98,7 @@ windows = { workspace = true, features = ["Win32", "Win32_System", "Win32_System
 
 [dev-dependencies]
 pollster.workspace = true
+tokio = { workspace = true, features = ["test-util"] }
 axum = { workspace = true, features = ["tokio", "http1"] }
 tracing-subscriber = { workspace = true, features = ["fmt", "std"] }
 tempfile.workspace = true

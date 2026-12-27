@@ -73,6 +73,7 @@ mod peer_info_reader;
 mod peer_sources;
 pub mod peer_book;
 pub mod peer_rules;
+mod proxy_names;
 mod piece_tracker;
 mod quiet_reads;
 mod read_buf;
