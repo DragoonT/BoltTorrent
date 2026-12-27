@@ -4,6 +4,7 @@
 //! with the error. Nothing counts as written that was not: the piece begins anew.
 
 use std::{
+    collections::HashMap,
     ops::Range,
     time::{Duration, Instant},
 };
@@ -45,8 +46,9 @@ pub fn passes_by_itself(error: &anyhow::Error) -> bool {
 
 /// The files that could not be written to.
 struct Failing {
-    /// Their pieces.
-    pieces: Vec<Range<u32>>,
+    /// By their numbers, each with its pieces. The first and the last of those may hold other files too, whose blocks
+    /// are written all the while: they say nothing of this one.
+    files: HashMap<usize, Range<u32>>,
     since: Instant,
     times: u32,
     /// Nobody asks for those pieces before.
@@ -66,14 +68,10 @@ enum Next {
 }
 
 impl Unwritable {
-    fn failed(&self, pieces: Vec<Range<u32>>, now: Instant) -> Next {
+    fn failed(&self, files: impl IntoIterator<Item = (usize, Range<u32>)>, now: Instant) -> Next {
         let mut g = self.0.lock();
-        let failing = g.get_or_insert(Failing { pieces: Vec::new(), since: now, times: 0, until: now });
-        for range in pieces {
-            if !failing.pieces.contains(&range) {
-                failing.pieces.push(range);
-            }
-        }
+        let failing = g.get_or_insert_with(|| Failing { files: HashMap::new(), since: now, times: 0, until: now });
+        failing.files.extend(files);
         if now < failing.until {
             return Next::Waits;
         }
@@ -86,12 +84,14 @@ impl Unwritable {
         Next::Wait(pause)
     }
 
-    /// A block of `piece` is on the disk: its files can be written to.
-    fn worked(&self, piece: u32) {
+    /// A block is on the disk: the files it lies in can be written to. They are asked for only when some fail.
+    fn worked<F: Iterator<Item = usize>>(&self, files: impl FnOnce() -> F) {
         let mut g = self.0.lock();
         if let Some(failing) = &mut *g {
-            failing.pieces.retain(|r| !r.contains(&piece));
-            if failing.pieces.is_empty() {
+            for file in files() {
+                failing.files.remove(&file);
+            }
+            if failing.files.is_empty() {
                 *g = None;
             }
         }
@@ -100,7 +100,7 @@ impl Unwritable {
     /// The pieces not to ask for now.
     pub(super) fn held(&self) -> Vec<Range<u32>> {
         match &*self.0.lock() {
-            Some(failing) if Instant::now() < failing.until => failing.pieces.clone(),
+            Some(failing) if Instant::now() < failing.until => failing.files.values().cloned().collect(),
             _ => Vec::new(),
         }
     }
@@ -111,19 +111,22 @@ pub(super) fn is_held(held: &[Range<u32>], piece: ValidPieceIndex) -> bool {
 }
 
 impl TorrentStateLive {
+    /// The files `block` has bytes of, each with its pieces.
+    fn files_of_block(&self, block: &ChunkInfo) -> impl Iterator<Item = (usize, Range<u32>)> {
+        let start = self.lengths.chunk_absolute_offset(block);
+        let files = files_in(&self.metadata.file_infos, start, start + u64::from(block.size));
+        files.filter(|(_, f)| !f.attrs.padding).map(|(index, f)| (index, f.piece_range.clone()))
+    }
+
     pub(super) fn block_written(&self, block: &ChunkInfo) {
-        self.unwritable.worked(block.piece_index.get());
+        self.unwritable.worked(|| self.files_of_block(block).map(|(index, _)| index));
     }
 
     /// `block` from `addr` could not be written. Ok: its piece is to be given back (`give_back`) and comes again.
     /// Else the torrent stops.
     pub(super) fn block_not_written(&self, block: &ChunkInfo, error: anyhow::Error) -> anyhow::Result<()> {
         if passes_by_itself(&error) {
-            let infos = &self.metadata.file_infos;
-            let start = self.lengths.chunk_absolute_offset(block);
-            let files = files_in(infos, start, start + u64::from(block.size));
-            let pieces = files.filter(|(_, f)| !f.attrs.padding).map(|(_, f)| f.piece_range.clone());
-            match self.unwritable.failed(pieces.collect(), Instant::now()) {
+            match self.unwritable.failed(self.files_of_block(block), Instant::now()) {
                 Next::Waits => return Ok(()),
                 Next::Wait(pause) => {
                     warn!(
@@ -165,8 +168,6 @@ impl TorrentStateLive {
 }
 
 #[cfg(test)]
-// One file, the pieces it lies in.
-#[allow(clippy::single_range_in_vec_init)]
 mod tests {
     use super::*;
 
@@ -175,20 +176,33 @@ mod tests {
         let (u, start) = (Unwritable::default(), Instant::now());
         let at = |secs| start + Duration::from_secs(secs);
         let secs = |s| Next::Wait(Duration::from_secs(s));
+        let file = [(5, 0..4)];
         let mut now = 0;
         for pause in [1, 2, 4, 8, 15, 15, 15] {
-            assert_eq!(u.failed(vec![0..4], at(now)), secs(pause));
-            assert_eq!(u.failed(vec![0..4], at(now)), Next::Waits, "on its way already");
+            assert_eq!(u.failed(file.clone(), at(now)), secs(pause));
+            assert_eq!(u.failed(file.clone(), at(now)), Next::Waits, "on its way already");
+            // Another file does not make up for this one, not even one that shares its last piece and is written
+            // before it each time.
+            u.worked(|| [6].into_iter());
             now += pause;
         }
-        assert_eq!(u.failed(vec![0..4], at(now)), Next::Stop, "after {now} s");
-        // Another file does not make up for this one.
-        u.worked(9);
-        assert_eq!(u.failed(vec![0..4], at(now)), Next::Stop);
-        u.worked(3);
-        assert_eq!(u.failed(vec![0..4], at(now)), secs(1));
+        assert_eq!(u.failed(file.clone(), at(now)), Next::Stop, "after {now} s");
+        u.worked(|| [5].into_iter());
+        assert_eq!(u.failed(file.clone(), at(now)), secs(1));
         // One failure long ago is no reason to stop at the next.
-        assert_eq!(u.failed(vec![0..4], at(now + 600)), secs(2));
+        assert_eq!(u.failed(file, at(now + 600)), secs(2));
+    }
+
+    #[test]
+    fn each_file_that_fails_is_left_alone_until_it_works() {
+        let (u, now) = (Unwritable::default(), Instant::now());
+        // Two small ones in one piece, and nobody is asked for it before both work.
+        u.failed([(1, 3..4), (2, 3..4)], now);
+        u.worked(|| [1].into_iter());
+        assert_eq!(u.held(), [3..4]);
+        u.worked(|| [2].into_iter());
+        assert!(u.held().is_empty() && u.0.lock().is_none());
+        u.worked(|| -> std::iter::Empty<usize> { panic!("nothing fails: the files are not looked up") });
     }
 
     #[test]
