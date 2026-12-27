@@ -62,6 +62,7 @@ impl Shared {
     /// the counters first and lets the queue decide afterwards.
     pub(super) async fn check_again(&self, hash: &str) -> anyhow::Result<()> {
         let seed = self.seed(hash)?;
+        ensure!(!seed.has_no_files(), load::NO_FILES);
         let session = self.require_session(seed.kind)?;
         self.settle_held_move(hash, true)?;
         self.ensure_not_moving(hash)?;

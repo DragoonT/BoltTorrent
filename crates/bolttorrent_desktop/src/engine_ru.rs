@@ -408,6 +408,10 @@ const SAYS: &[(&str, &str)] = &[
         "{} — это не путь к папке",
     ),
     (
+        "No files are chosen in this torrent yet. Choose them on its Files tab, then start it",
+        "В этой раздаче ещё не выбраны файлы. Выберите их на вкладке «Файлы» и запустите её",
+    ),
+    (
         "Only a part of its files was found in the folder it was pointed at. To let BoltTorrent download the rest there, choose \"Download the rest here\"",
         "В указанной папке нашлась только часть её файлов. Чтобы BoltTorrent докачал остальное туда же, выберите «Докачать недостающее сюда»",
     ),

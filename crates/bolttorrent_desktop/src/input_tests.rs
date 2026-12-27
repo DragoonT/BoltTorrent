@@ -128,6 +128,8 @@ mod polish_settings;
 mod polish_fix_window;
 /// Issue #46: files from links.
 mod links;
+/// Issue #104: added paused with no file chosen.
+mod no_files;
 mod pane_columns;
 mod peers_pick;
 mod bans;

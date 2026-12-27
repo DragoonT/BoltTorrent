@@ -194,7 +194,7 @@ fn reasons(t: &Torrent) -> Vec<String> {
     v.extend(check_aside(t).map(|(_, aside)| aside.to_owned()));
     match Stop::of(t) {
         Some(Stop::Limit) => v.extend(limit_facts_short(t)),
-        Some(stop @ (Stop::LowDisk | Stop::PartFound)) => v.push(stop.aside(t)),
+        Some(stop @ (Stop::LowDisk | Stop::PartFound | Stop::NoFiles)) => v.push(stop.aside(t)),
         _ => {}
     }
     if let Some(d) = &t.direct {

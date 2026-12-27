@@ -361,6 +361,9 @@ impl Shared {
             self.record_fault(seed, anyhow!(reason));
         } else if self.moving.lock().contains_key(&seed.info_hash) {
             // Its files are on their way; the move attaches it when done.
+        } else if seed.has_no_files() {
+            // Nothing to check, to fetch or to give; the choice of files brings it in
+            // (`select_files`).
         } else {
             // A deletion of its files that was cut off is finished first (issue #34); what was
             // looked at before is not true any more then.

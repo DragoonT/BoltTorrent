@@ -480,7 +480,14 @@ pub async fn call(ctx: &mut Ctx<'_>, name: &str) -> ApiResult {
             let (hashes, all) = ctx.hashes()?;
             Ctx::accepted(all, async move {
                 let mut batch = bolttorrent_core::Batch::default();
+                let snap = engine.torrents_snapshot();
+                let empty = |h: &String| snap.torrents.iter().any(|t| t.info_hash == *h && t.no_files);
+                let several = hashes.len() > 1;
                 for h in hashes {
+                    if on && several && empty(&h) {
+                        // As `start` does with several: no files are chosen in it (issue #104).
+                        continue;
+                    }
                     match engine.set_forced(&h, on).await {
                         Ok(()) => batch.done.push(h),
                         Err(e) => batch.failed.push((h, format!("{e:#}"))),

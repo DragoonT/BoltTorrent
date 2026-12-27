@@ -188,6 +188,7 @@ pub fn stop_reason(t: &TorrentRow) -> &'static str {
         Some(PauseReason::Queue) => "queue",
         Some(PauseReason::DiskGuard) => "low_disk",
         Some(PauseReason::Session) => "session",
+        Some(PauseReason::Manual) if t.no_files => "no_files",
         Some(PauseReason::Manual) if t.found_part.is_some() => "partial_files",
         Some(PauseReason::Manual) if t.paused_with_all => "pause_all",
         Some(PauseReason::Manual) => "user",
@@ -809,6 +810,12 @@ mod tests {
         assert_eq!(said(&t), up("pause_all"));
         t.found_part = Some(Default::default());
         assert_eq!(said(&t), up("partial_files"));
+        let mut t = stopped(SeedState::Paused, PauseReason::Manual);
+        (t.finished, t.no_files, t.selected_bytes, t.progress_bytes) = (false, true, 0, 0);
+        assert_eq!(said(&t), ("stoppedDL".to_owned(), "no_files".to_owned()));
+        let m = torrent_json(&t, &info, 0, 0, 0);
+        assert_eq!((&m["size"], &m["progress"], &m["amount_left"]), (&json!(0), &json!(0.0), &json!(0)));
+        assert!(!filter_matches("completed", &m) && filter_matches("stopped", &m));
         let queued = stopped(SeedState::Queued, PauseReason::Queue);
         assert_eq!(said(&queued), ("queuedUP".to_owned(), "queue".to_owned()));
         // Running, or in error with the reason that had held it: `state` says what it is.

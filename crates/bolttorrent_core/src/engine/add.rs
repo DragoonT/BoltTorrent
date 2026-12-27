@@ -86,7 +86,13 @@ impl Shared {
                 req.only_files = Some(files);
             }
             if let Some(files) = &mut req.only_files {
-                meta.validate_selection(files)?;
+                // None at all, to be chosen later (issue #104): only while it stands, and not of one that
+                // another client has begun.
+                if req.start_paused && req.opts.carried.is_none() {
+                    meta.validate_indices(files)?;
+                } else {
+                    meta.validate_selection(files)?;
+                }
             }
         } else {
             req.only_files = None;

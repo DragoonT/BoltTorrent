@@ -43,6 +43,8 @@ items into the signed update file. -->
   begins with a list of its own.
 - Fast transfers take less of the processor: about half as much as before in our test, where one copy downloaded from another on the same
   computer.
+- A torrent can be added with no file ticked, to choose the files later: untick **Start now** under the options of the add dialog. It stands in
+  the list as "No files chosen", takes no room on the disk, and starts only after you have ticked something on its **Files** tab.
 
 ## 2.9.0 — 2026-12-26
 

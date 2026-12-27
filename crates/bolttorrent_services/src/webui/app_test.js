@@ -739,6 +739,7 @@ const checks = {
       h7: torrent("idle", { ...limits, state: "stoppedUP", stop_reason: "limit", max_inactive_seeding_time: 120 }),
       h8: torrent("raised", { ...limits, state: "stoppedUP", stop_reason: "limit", max_ratio: 9 }),
       h9: torrent("older", { state: "stoppedUP" }),
+      h10: stopped("no_files", { state: "stoppedDL", progress: 0, size: 0 }),
     }, { prefs: { locale } });
     const read = async (locale) => {
       const p = list(locale);
@@ -755,12 +756,12 @@ const checks = {
     const { p, said: ru } = await read("ru");
     assert.deepEqual(ru.limit, ["Предел достигнут", "Рейтинг 3,00 из 3,00 (из категории «films»), раздавался 7 д 0 ч из 7 д 0 ч"]);
     for (const said of [en, ru]) {
-      const words = ["limit", "user", "pause_all", "session", "low_disk", "partial_files", "older"].map((k) => said[k][0]);
+      const words = ["limit", "user", "pause_all", "session", "low_disk", "partial_files", "no_files", "older"].map((k) => said[k][0]);
       assert.equal(new Set(words).size, words.length, words.join("|"));
       assert.ok(!words.some((w) => /Completed|Завершён|Готов/.test(w)));
     }
     const side = p.side();
-    assert.deepEqual([side["Завершены"], side["Остановлены"]], ["7", "9"]);
+    assert.deepEqual([side["Завершены"], side["Остановлены"]], ["7", "10"]);
   },
 
   async "a late answer does not wipe the sign-in form"() {

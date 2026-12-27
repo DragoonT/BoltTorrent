@@ -151,9 +151,7 @@ impl AppModel {
         cx.notify();
     }
 
-    /// The torrent's Options (its category, tags and limits), where its details are. A pane
-    /// that Classic's layout hid comes back for them.
-    pub fn open_options(&mut self, hash: String, cx: &mut Context<Self>) {
+    fn bring_pane_back(&mut self, cx: &mut Context<Self>) {
         let detached = self.prefs.layout.windows.details.open;
         if self.look() == Look::Classic
             && !detached
@@ -161,6 +159,18 @@ impl AppModel {
         {
             self.edit_layout(|l| l.classic.pane = crate::layout::PaneDock::Bottom, cx);
         }
+    }
+
+    /// The torrent's files, for one that has none chosen yet (issue #104).
+    pub fn choose_files(&mut self, hash: String, cx: &mut Context<Self>) {
+        self.bring_pane_back(cx);
+        self.open_details(Some(hash), Some(DetailsTab::Files), cx);
+    }
+
+    /// The torrent's Options (its category, tags and limits), where its details are. A pane
+    /// that Classic's layout hid comes back for them.
+    pub fn open_options(&mut self, hash: String, cx: &mut Context<Self>) {
+        self.bring_pane_back(cx);
         // They stand there already: the panel answers as it does to «Подробнее».
         if self.panes.panel_tab == DetailsTab::Options
             && self.details_shown(&hash)

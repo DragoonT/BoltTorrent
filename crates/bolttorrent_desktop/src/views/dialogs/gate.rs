@@ -1203,7 +1203,7 @@ impl Render for GateView {
             } else if air {
                 air_ready
             } else {
-                !self.one.sel.is_empty()
+                self.ticked_enough(&self.one)
                     && !self.folder.is_empty()
                     && !refused
                     && !self.one.names.refused()
@@ -1218,8 +1218,12 @@ impl Render for GateView {
                 let (n, all) = (chosen.len(), files.len());
                 summary = if n == all {
                     String::new()
-                } else if n == 0 {
+                } else if n == 0 && all < 2 {
                     L("Tick at least one file", "Отметьте хотя бы один файл").to_owned()
+                } else if n == 0 && self.start_now {
+                    L("Tick a file, or untick “Start now”", "Отметьте файл или снимите «Начать сразу»").to_owned()
+                } else if n == 0 {
+                    L("No files, to be chosen later", "Без файлов, выберете их потом").to_owned()
                 } else {
                     Lf!(
                         "{n} of {files}, {size}",

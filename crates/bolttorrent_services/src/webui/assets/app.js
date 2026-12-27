@@ -72,6 +72,7 @@ function told(x) {
   if (x.state === "queuedUP") return say("clock", "dim", `${word} · ${sent}`);
   if (x.state === "queuedDL") return say("clock", "dim", x.bolttorrent_unchecked > 0 ? word : x.progress > 0 ? part : t("notStarted", { size: all }), x.priority > 0 ? t("place", { n: place(x) }) : "");
   if (isStopped(x)) {
+    if (x.stop_reason === "no_files") return say("circle-pause", "dim", word, t("paused"));
     if (x.stop_reason === "limit") return say("circle-check", "dim", x.max_ratio >= 0 && x.ratio >= x.max_ratio ? `${sent} · ${t("reached", { ratio: times(x.max_ratio) })}` : `${sent} · ${word}`);
     // Why it is paused, when it was not simply told to.
     const why = x.bolttorrent_unchecked > 0 || (x.stop_reason && x.stop_reason !== "user") ? `${word} · ` : "";

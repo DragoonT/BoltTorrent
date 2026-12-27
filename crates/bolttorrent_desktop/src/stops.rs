@@ -33,6 +33,8 @@ pub enum Stop {
     LowDisk,
     /// Only a part of its files was found in the folder chosen for it (issue #14).
     PartFound,
+    /// Added with no file chosen (issue #104).
+    NoFiles,
     /// Seeding stopped at a share limit.
     Limit,
     /// A file from a link (issue #46) is here, and nothing is left to do.
@@ -41,14 +43,15 @@ pub enum Stop {
 
 impl Stop {
     #[cfg(test)]
-    pub const EVERY: [Stop; 6] =
-        [Stop::ByHand, Stop::All, Stop::Session, Stop::LowDisk, Stop::PartFound, Stop::Limit];
+    pub const EVERY: [Stop; 7] =
+        [Stop::ByHand, Stop::All, Stop::Session, Stop::LowDisk, Stop::PartFound, Stop::NoFiles, Stop::Limit];
 
     pub fn of(t: &Torrent) -> Option<Self> {
         match t.state {
             StateName::Done if t.direct.is_some() => Some(Stop::Here),
             StateName::Done => Some(Stop::Limit),
             StateName::Paused => Some(match t.pause_reason {
+                _ if t.no_files => Stop::NoFiles,
                 _ if t.found_part.is_some() => Stop::PartFound,
                 Some(PauseReason::DiskGuard) => Stop::LowDisk,
                 Some(PauseReason::Session) => Stop::Session,
@@ -67,6 +70,7 @@ impl Stop {
             Stop::Session => L("Session paused", "Сессия на паузе"),
             Stop::LowDisk => L("Low disk space", "Мало места"),
             Stop::PartFound => L("Not all files", "Не все файлы"),
+            Stop::NoFiles => L("No files chosen", "Файлы не выбраны"),
             Stop::Limit => L("Limit reached", "Предел достигнут"),
             Stop::Here => L("Downloaded", "Скачан"),
         }
@@ -80,6 +84,7 @@ impl Stop {
             Stop::Session => L("session paused", "сессия на паузе"),
             Stop::LowDisk => L("low disk space", "мало места"),
             Stop::PartFound => L("not all files", "не все файлы"),
+            Stop::NoFiles => L("no files chosen", "файлы не выбраны"),
             Stop::Limit => L("limit reached", "предел достигнут"),
             Stop::Here => L("downloaded", "скачан"),
         }
@@ -103,6 +108,7 @@ impl Stop {
             Stop::PartFound => {
                 L("the rest waits for your choice", "остальное ждёт вашего решения").to_owned()
             }
+            Stop::NoFiles => L("choose them on the Files tab", "выберите их на вкладке «Файлы»").to_owned(),
             Stop::Limit => limit_facts(t).unwrap_or_else(changed_since),
             Stop::Here => String::new(),
         }
@@ -118,6 +124,7 @@ impl Stop {
             "session" => Stop::Session,
             "low_disk" => Stop::LowDisk,
             "partial_files" => Stop::PartFound,
+            "no_files" => Stop::NoFiles,
             "limit" => Stop::Limit,
             _ => return None,
         })
@@ -145,6 +152,10 @@ impl Stop {
             Stop::PartFound => L(
                 "Only a part of its files is in the folder you chose. Download the rest there, or choose another folder.",
                 "В выбранной папке только часть её файлов. Докачайте остальное туда или выберите другую папку.",
+            ),
+            Stop::NoFiles => L(
+                "No files are chosen in it yet. Choose them on its Files tab, then start it.",
+                "В ней ещё не выбраны файлы. Выберите их на вкладке «Файлы» и запустите её.",
             ),
             Stop::Limit => L(
                 "Seeding stopped at its share limit.",

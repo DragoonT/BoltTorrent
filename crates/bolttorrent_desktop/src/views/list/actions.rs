@@ -414,7 +414,18 @@ pub(crate) fn report_batch(
     // Past their limits, they were not started: one question about all of them (issue #39).
     crate::stops::ask(m, batch.past_limit.clone(), batch.done.len(), crate::stops::Go::Resume, cx);
     match batch_trouble(m, what, &batch) {
-        Some(text) => m.toast(text, ToastTone::Error, None, None, cx),
+        Some(text) => {
+            // It says that files have to be chosen first, and leads there (issue #104).
+            let empty = match &batch.failed[..] {
+                [(hash, _)] => m.torrent(hash).filter(|t| t.no_files).map(|t| t.info_hash.clone()),
+                _ => None,
+            };
+            let choose = empty.map(|hash| ToastAction {
+                label: crate::views::details::choose_files_label().to_owned(),
+                run: Rc::new(move |m: &mut AppModel, cx: &mut Context<AppModel>| m.choose_files(hash.clone(), cx)),
+            });
+            m.toast(text, ToastTone::Error, None, choose, cx)
+        }
         None if left.is_some() => return,
         None if !batch.own_pause.is_empty() => {
             let n = batch.own_pause.len();
@@ -1049,6 +1060,7 @@ pub(crate) fn run<V: 'static>(
             let list = hashes(&|_| true);
             crate::views::dialogs::use_folder::use_folder_dialog(model.clone(), list, cx);
         }
+        RowAct::ChooseFiles => model.update(cx, |m, cx| m.choose_files(h, cx)),
         RowAct::DownloadRest => {
             for h in hashes(&|x| x.found_part.is_some()) {
                 model.update(cx, |m, cx| crate::views::dialogs::use_folder::download_rest(m, h, cx));

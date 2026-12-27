@@ -146,7 +146,7 @@ pub fn why(t: &Torrent, s: &Snapshot, w: &World) -> Option<Why> {
                 gb: w.guard_gb,
             }),
             // Its person knows; the button under it says how it goes on.
-            Stop::ByHand | Stop::PartFound | Stop::Limit | Stop::Here => None,
+            Stop::ByHand | Stop::PartFound | Stop::NoFiles | Stop::Limit | Stop::Here => None,
         },
         StateName::Checking if t.check_waits() => {
             Some(Why::CheckWaits { at_once: s.settings.behaviour.max_checking })

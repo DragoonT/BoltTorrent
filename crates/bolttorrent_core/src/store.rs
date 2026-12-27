@@ -565,6 +565,7 @@ pub struct Seed {
     pub paused: bool,
     #[serde(default)]
     pub kind: Kind,
+    /// The files it downloads. None: all of them. Empty: none is chosen yet (`has_no_files`).
     #[serde(default)]
     pub only_files: Option<Vec<usize>>,
     #[serde(default)]
@@ -844,7 +845,17 @@ impl Seed {
         self.root(multi_file) == crate::adding::Root::Own
     }
 
+    /// Added with no file chosen (issue #104). It stands until some are: nothing starts it
+    /// (`set_pause_reason`), and it never goes into a session (`attach_ready`), where "0 of 0 bytes"
+    /// would be a finished download.
+    pub fn has_no_files(&self) -> bool {
+        self.only_files.as_ref().is_some_and(Vec::is_empty)
+    }
+
+    /// The one place where a torrent starts, waits or stops. One with no file chosen stays paused,
+    /// whatever is asked.
     pub(crate) fn set_pause_reason(&mut self, reason: Option<PauseReason>) {
+        let reason = if self.has_no_files() { Some(PauseReason::Manual) } else { reason };
         self.pause_reason = reason;
         self.paused = reason.is_some();
         self.session_paused = reason == Some(PauseReason::Session);

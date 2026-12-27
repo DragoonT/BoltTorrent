@@ -228,6 +228,7 @@ impl GateView {
                 "In its turn. Untick to add it paused.",
                 "По очереди. Без галочки торрент добавится на паузе.",
             )))
+            .debug_selector(|| "g-start-now".into())
             .on_click(cx.listener(|this, _, _, cx| {
                 this.start_now = !this.start_now;
                 cx.notify();

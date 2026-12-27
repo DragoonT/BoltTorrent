@@ -1,7 +1,7 @@
 //! `--scenario stops` (issue #39): one torrent stopped by each cause there is, so that their words
 //! and hints can be looked at side by side: each share limit (one from its category), a limit
 //! raised since, one paused by hand that is past its limit (resuming it asks first), "Pause all",
-//! the session's pause, a full disk, files found in part, the queue and an error.
+//! the session's pause, a full disk, files found in part, no files chosen, the queue and an error.
 
 use crate::api::types::{ContentHint, Kind, LimitChoice, PauseReason, ShareAction, StateName};
 
@@ -36,6 +36,7 @@ pub(super) fn seeds() -> Vec<Seed> {
         paused(PauseReason::Manual, of("Kdenlive — editing lessons", 6.2, Video, 0.07, 2)),
         paused(PauseReason::Session, of("Project Gutenberg, July 2026", 11.0, Book, 0.32, 3)),
         paused(PauseReason::DiskGuard, of("OpenStreetMap — Europe extract", 28.9, Archive, 0.22, 2)),
+        paused(PauseReason::Manual, of("Night Sky 4K", 14.2, Video, 0.0, 0)),
         paused(PauseReason::Manual, of("Open course 18.06: linear algebra", 6.2, Video, 0.5, 4)),
         Seed {
             down: Some(4.8 * MB),
@@ -102,6 +103,10 @@ pub(super) fn set(st: &mut State) {
             "Elephants" => t.uploaded_bytes = shared(2.0),
             "Tears" => t.uploaded_bytes = shared(3.07),
             "Kdenlive" => t.paused_with_all = true,
+            "Night" => {
+                (t.no_files, t.selected_bytes) = (true, 0);
+                x.only = Some(Default::default());
+            }
             "Ubuntu" => t.share.ratio = LimitChoice::Own(12.0),
             "Open" => {
                 let look = found_look(x, "D:\\Study\\Algebra");

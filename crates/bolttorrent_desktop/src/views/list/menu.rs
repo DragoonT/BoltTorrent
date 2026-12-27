@@ -56,6 +56,8 @@ pub enum RowAct {
     UseFolder,
     /// A download that found only a part of its files there downloads the rest there.
     DownloadRest,
+    /// The Files tab of a download that has none chosen yet.
+    ChooseFiles,
     QueueBottom,
     /// qBittorrent's "Download in sequential order".
     Sequential,
@@ -218,12 +220,12 @@ pub fn can_super_seed(t: &Torrent) -> bool {
 /// "Mark as complete…" (issue #29): a download that is not complete yet, and not being checked
 /// or moved now.
 pub fn can_mark_complete(t: &Torrent) -> bool {
-    t.kind == Kind::Intake && !t.finished && !t.state.on_files()
+    t.kind == Kind::Intake && !t.finished && !t.state.on_files() && !t.no_files
 }
 
 /// Force start jumps the queue, and Air never waits in one.
 pub fn can_force(t: &Torrent) -> bool {
-    t.kind == Kind::Intake && !super::sort::rests(t)
+    t.kind == Kind::Intake && !super::sort::rests(t) && !t.no_files
 }
 
 /// It has a place in the queue of downloads.
@@ -566,6 +568,13 @@ pub fn row_menu(t: &Torrent, kind: Kind) -> Vec<Entry> {
             crate::views::dialogs::use_folder::rest_label(),
             glyph::DOWNLOAD,
             RowAct::DownloadRest,
+        ))
+    } else if t.no_files {
+        // Nothing to resume before that (issue #104).
+        Entry::Item(row(
+            L("Choose files…", "Выбрать файлы…"),
+            glyph::LIST,
+            RowAct::ChooseFiles,
         ))
     } else {
         hinted(

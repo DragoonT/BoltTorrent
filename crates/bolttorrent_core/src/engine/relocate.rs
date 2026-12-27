@@ -430,6 +430,7 @@ impl Shared {
         // What a move of single files left goes first, as before a move (`files.rs`).
         self.settle_leftover(hash, true).await?;
         let seed = self.seed(hash)?;
+        ensure!(!seed.has_no_files(), load::NO_FILES);
         let intake = seed.kind == Kind::Intake;
         // Looking at the folder and opening its files may take a while: outside the lock.
         let s = seed.clone();

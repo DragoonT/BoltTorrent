@@ -494,7 +494,7 @@ mod tests {
         assert_eq!(say(&of(whole, "user", Some(2.))).0, "Paused", "the server knows better");
         assert_eq!(say(&of(RemoteStatus::Stopped, "low_disk", None)).0, "Low disk space");
         // Every word our own Web API sends is known here.
-        for word in ["limit", "user", "pause_all", "session", "low_disk", "partial_files"] {
+        for word in ["limit", "user", "pause_all", "session", "low_disk", "partial_files", "no_files"] {
             assert!(Stop::from_word(word).is_some(), "{word}");
         }
         for status in [whole, RemoteStatus::Stopped] {

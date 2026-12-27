@@ -299,9 +299,14 @@ impl Metainfo {
     }
 
     pub fn validate_selection(&self, selection: &mut Vec<usize>) -> anyhow::Result<()> {
+        anyhow::ensure!(!selection.is_empty(), "Select at least one file");
+        self.validate_indices(selection)
+    }
+
+    /// `validate_selection` where no file at all is a choice too (`Seed::has_no_files`).
+    pub fn validate_indices(&self, selection: &mut Vec<usize>) -> anyhow::Result<()> {
         selection.sort_unstable();
         selection.dedup();
-        anyhow::ensure!(!selection.is_empty(), "Select at least one file");
         for index in selection {
             anyhow::ensure!(
                 self.files.binary_search_by_key(index, |f| f.index).is_ok(),

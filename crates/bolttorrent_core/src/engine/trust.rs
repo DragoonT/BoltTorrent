@@ -253,6 +253,9 @@ impl Shared {
                 "Only downloads can be marked complete".to_owned(),
             ));
         }
+        if seed.has_no_files() {
+            return Ok(CompleteReport::refusal(&seed, load::NO_FILES.to_owned()));
+        }
         if self.moving.lock().contains_key(hash) {
             return Ok(CompleteReport::refusal(
                 &seed,

@@ -59,6 +59,12 @@ pub(super) struct IntakeLoad {
     blocked: HashMap<String, PathBuf>,
 }
 
+/// Why nothing is done with a download that has no file chosen (`Seed::has_no_files`).
+pub(super) const NO_FILES: &str =
+    "No files are chosen in this torrent yet. Choose them on its Files tab, then start it";
+
+const NOT_OPEN: &str = "Torrent is not open in the session";
+
 impl Shared {
     /// The downloads that are not loaded into the Intake session yet.
     pub(super) fn unloaded(&self) -> HashSet<String> {
@@ -411,10 +417,12 @@ impl Shared {
 
     /// Why a download has no torrent in its session: at a start it may only wait for its turn.
     pub(super) fn not_open(&self, hash: &str) -> &'static str {
-        if self.waits_to_load(hash) {
+        if self.store.lock().find(hash).is_some_and(Seed::has_no_files) {
+            NO_FILES
+        } else if self.waits_to_load(hash) {
             "The download waits for its turn to load. Try again in a moment"
         } else {
-            "Torrent is not open in the session"
+            NOT_OPEN
         }
     }
 
@@ -425,10 +433,9 @@ impl Shared {
         hash: &str,
     ) -> anyhow::Result<Arc<ManagedTorrent>> {
         torrent_handle(Some(session), hash).with_context(|| {
-            if self.waits_to_load(hash) {
-                self.not_open(hash)
-            } else {
-                "The torrent is not open in the session yet. Try again in a moment"
+            match self.not_open(hash) {
+                NOT_OPEN => "The torrent is not open in the session yet. Try again in a moment",
+                why => why,
             }
         })
     }

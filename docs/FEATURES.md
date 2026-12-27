@@ -33,6 +33,7 @@ torrent's name and size, the download folder, one line with the other options, a
   folder is remembered
 - You are told before the start how much space the ticked files lack, whether the drive is connected, whether the folder
   can be written to, and which files are in it already
+- Added paused, a torrent may have no file ticked at all: you choose them later on its Files tab, and it starts only then
 - Options as in qBittorrent: add paused, stop once the file list is there or the files are checked, first in the queue,
   skip the hash check, content layout (original, with a subfolder, without one), file names left out by mask
 - A torrent that is in the list already is shown there, and its new trackers are added to it with one button
@@ -244,7 +245,7 @@ A link to a file that is not a torrent (`.zip`, `.mp4`, an installer) downloads 
 - **Why is it slow?** The details of a slow or waiting download name the reason in one sentence: its place in the queue, a
   speed limit, no seeds, silent trackers, a full or slow disk, nobody able to connect to you. Where something helps, its
   button is there
-- The list says why a torrent stopped: Paused, Low disk space, Not all files, Limit reached
+- The list says why a torrent stopped: Paused, Low disk space, Not all files, No files chosen, Limit reached
 - **What to fix**: everything that went wrong, in one list with a button for each. What you know about can be hidden
 - **Settings → Network** says whether others can connect to you, which port to open on the router, or asks the router for
   you

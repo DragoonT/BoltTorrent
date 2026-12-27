@@ -371,6 +371,7 @@ impl Shared {
                 !forced || seed.found_part.is_none(),
                 relocate::REST_FIRST
             );
+            ensure!(!forced || !seed.has_no_files(), load::NO_FILES);
             seed.forced = forced;
             if forced && seed.paused {
                 // Force start starts it, like resuming, whatever had stopped it: past its limits

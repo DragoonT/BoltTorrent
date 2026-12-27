@@ -105,6 +105,7 @@ later goes to the log.
 | `session` | waits for the paused session |
 | `low_disk` | has too little free space on its disk |
 | `partial_files` | has only part of its files in the folder chosen for it |
+| `no_files` | was added with no file chosen and does not start before some are |
 | `queue` | waits its turn in the queue |
 
 ### Fields of a file

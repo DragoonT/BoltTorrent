@@ -277,6 +277,8 @@ impl State {
             peers: vec![0; self.hist.up.len()],
         };
         t.only = req.only_files.map(|o| o.into_iter().collect());
+        t.t.no_files = t.only.as_ref().is_some_and(HashSet::is_empty);
+        anyhow::ensure!(!t.t.no_files || req.start_paused, "Select at least one file");
         t.t.selected_bytes = match &t.only {
             Some(only) => t
                 .files
@@ -377,6 +379,9 @@ impl State {
             if paused && several && is(self, &|t| t.state == StateName::Done) {
                 continue;
             }
+            if !paused && several && is(self, &|t| t.no_files) {
+                continue;
+            }
             if !paused && is(self, &|t| t.state != StateName::Error && limits::past(t, match_all)) {
                 batch.past_limit.push(h.clone());
                 continue;
@@ -472,6 +477,9 @@ impl State {
 
     pub(super) fn set_paused(&mut self, h: &str, paused: bool) -> anyhow::Result<()> {
         let t = self.find(h)?;
+        if !paused && t.t.no_files {
+            bail!("No files are chosen in this torrent yet. Choose them on its Files tab, then start it");
+        }
         if !paused && t.t.found_part.is_some() {
             bail!(
                 "Only a part of its files was found in the folder it was pointed at. To let \
@@ -573,6 +581,7 @@ impl State {
             .map(|(_, f)| f.length)
             .sum();
         t.t.progress_bytes = t.t.progress_bytes.min(t.t.selected_bytes);
+        t.t.no_files = only.is_empty();
         t.only = Some(only);
         self.emit();
         Ok(())

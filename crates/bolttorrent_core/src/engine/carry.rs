@@ -295,7 +295,11 @@ impl Returning {
             seed.high_files.retain(|i| !seed.deleted_files.contains_key(i));
         }
         if let Some(files) = &mut seed.only_files {
-            meta.validate_selection(files)?;
+            meta.validate_indices(files)?;
+        }
+        if seed.has_no_files() {
+            // Not chosen there yet, or nothing is left of what was: it is not a finished one.
+            seed.finished_unix = None;
         }
         let known: BTreeSet<usize> = meta.files.iter().map(|f| f.index).collect();
         seed.high_files.retain(|i| known.contains(i));

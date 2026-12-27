@@ -75,6 +75,9 @@ fn every() -> Vec<(&'static str, Torrent)> {
                 let mut t = finished(StateName::Paused, reason);
                 t.found_part = Some(Default::default());
                 out.push(("found in part", t));
+                let mut t = of(StateName::Paused);
+                (t.pause_reason, t.no_files) = (Some(reason), true);
+                out.push(("no files", t));
                 let mut t = finished(StateName::Paused, reason);
                 t.check = Some(CheckRow { phase: CheckPhase::Waiting, file: None });
                 out.push(("check paused", t));

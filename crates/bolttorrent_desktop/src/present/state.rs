@@ -475,7 +475,7 @@ pub fn line(t: &Torrent, queue_no: Option<u32>, left: TimeLeft) -> String {
             }
             if t.finished {
                 parts.extend([downloaded(), sent(t)]);
-            } else {
+            } else if !t.no_files {
                 parts.push(of(t.progress_bytes, t.selected_bytes));
             }
             parts.extend(rest_words(t));

@@ -204,7 +204,7 @@ pub(in crate::views::details) fn main_button(
 ) -> Stateful<Div> {
     let loud = act.loud();
     let (bg, fg, hover, disc) = match act {
-        MainAct::OpenFolder | MainAct::Mend | MainAct::Again | MainAct::Rest => (
+        MainAct::OpenFolder | MainAct::Mend | MainAct::Again | MainAct::Rest | MainAct::Choose => (
             p.k,
             p.k_ink,
             theme::mix(p.k, gpui_kit::white(), 0.88),
@@ -284,6 +284,13 @@ pub enum MainAct {
     /// A download pointed at a folder that holds a part of its files: "Download the rest here"
     /// (it does not resume without being told so, issue #14).
     Rest,
+    /// A download with no file chosen yet: its Files tab (issue #104).
+    Choose,
+}
+
+/// Where a torrent with no file chosen is led.
+pub fn choose_files_label() -> &'static str {
+    L("Choose files", "Выбрать файлы")
 }
 
 /// `shown_tabs` of this torrent; a file from a link (issue #46) has its own few.
@@ -303,6 +310,8 @@ impl MainAct {
             MainAct::Mend
         } else if t.found_part.is_some() {
             MainAct::Rest
+        } else if paused && t.no_files {
+            MainAct::Choose
         } else if paused && t.kind == Kind::Intake && t.finished {
             MainAct::OpenFolder
         } else if paused {
@@ -315,7 +324,7 @@ impl MainAct {
     /// All of it in the accent only when there is something to do; Pause and Resume are never
     /// the loudest thing on screen.
     pub fn loud(self) -> bool {
-        matches!(self, MainAct::OpenFolder | MainAct::Mend | MainAct::Again | MainAct::Rest)
+        matches!(self, MainAct::OpenFolder | MainAct::Mend | MainAct::Again | MainAct::Rest | MainAct::Choose)
     }
 
     pub fn glyph(self) -> char {
@@ -324,6 +333,7 @@ impl MainAct {
             MainAct::Resume => glyph::PLAY,
             MainAct::OpenFolder | MainAct::Mend => glyph::FOLDER_OPEN,
             MainAct::Rest | MainAct::Again => glyph::DOWNLOAD,
+            MainAct::Choose => glyph::LIST,
         }
     }
 }

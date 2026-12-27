@@ -58,7 +58,7 @@ pub(in crate::views::details) use parts::{
     ib, label_w, line, main_button, mono, round, row, rows, sec, tabs_of, PLAYER_FACE,
 };
 use parts::{row_with, sec_with};
-pub use parts::{MainAct, text_scale};
+pub use parts::{MainAct, choose_files_label, text_scale};
 use frame::shown_tabs;
 pub(in crate::views::details) use about::added_words;
 
@@ -159,12 +159,16 @@ mod tests {
         let mut part = torrent("p", Kind::Intake, StateName::Paused);
         part.found_part = Some(Default::default());
         assert_eq!(MainAct::of(&part), MainAct::Rest);
+        let mut empty = torrent("e", Kind::Intake, StateName::Paused);
+        empty.no_files = true;
+        assert_eq!(MainAct::of(&empty), MainAct::Choose);
         for (act, loud) in [
             (MainAct::Pause, false),
             (MainAct::Resume, false),
             (MainAct::OpenFolder, true),
             (MainAct::Mend, true),
             (MainAct::Rest, true),
+            (MainAct::Choose, true),
         ] {
             assert_eq!(act.loud(), loud, "{act:?}");
         }

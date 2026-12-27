@@ -385,7 +385,9 @@
     "low_disk": ["Low disk space", "Мало места"],
     "low_disk_hint": ["Too little space left on the disk. It goes on by itself once there is room", "На диске мало места. Продолжится сам, когда место появится"],
     "partial_files": ["Not all files", "Не все файлы"],
-    "partial_files_hint": ["Only part of its files is in its folder. Choose in BoltTorrent whether to download the rest there", "В папке только часть его файлов. В BoltTorrent выберите, докачать ли туда остальное"]
+    "partial_files_hint": ["Only part of its files is in its folder. Choose in BoltTorrent whether to download the rest there", "В папке только часть его файлов. В BoltTorrent выберите, докачать ли туда остальное"],
+    "no_files": ["No files chosen", "Файлы не выбраны"],
+    "no_files_hint": ["No files are chosen in it yet. Choose them on its Files tab, then start it", "В нём ещё не выбраны файлы. Выберите их на вкладке «Файлы» и запустите его"]
   },
   "LIMITS": {
     "ratio": ["ratio {a} of {b}", "рейтинг {a} из {b}"],

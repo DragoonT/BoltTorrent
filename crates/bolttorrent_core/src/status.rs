@@ -374,6 +374,8 @@ pub struct TorrentRecord {
     /// Intake: only a part of its files was found in the folder pointed at by hand; it waits
     /// for "Download the rest here" (`Seed::found_part`).
     pub found_part: Option<FoundFiles>,
+    /// Intake: added with no file chosen, it stands until some are (`Seed::has_no_files`).
+    pub no_files: bool,
 }
 
 /// A torrent as it is now. Its record reads as fields of its own (`row.name`); writing to one

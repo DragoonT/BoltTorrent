@@ -218,7 +218,7 @@ impl GateView {
             Some(_) if one.double => false,
             Some(_) => match self.twin_of(one, m) {
                 Some(_) => one.gives,
-                None => !one.sel.is_empty(),
+                None => self.ticked_enough(one),
             },
         }
     }

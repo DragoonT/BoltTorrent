@@ -15,15 +15,15 @@ use librqbit::{
 };
 
 /// A torrent of several files and the folder that holds its own folder.
-struct Multi {
+pub(super) struct Multi {
     /// The folder to seed it from.
-    parent: PathBuf,
+    pub(super) parent: PathBuf,
     name: String,
-    torrent: PathBuf,
+    pub(super) torrent: PathBuf,
     hash: String,
 }
 
-async fn make_multi(
+pub(super) async fn make_multi(
     root: &Path,
     name: &str,
     files: &[(&str, usize)],
@@ -58,7 +58,7 @@ async fn make_multi(
     }
 }
 
-async fn serve_multi(t: &Multi, tracker: &FakeTracker) -> Arc<Session> {
+pub(super) async fn serve_multi(t: &Multi, tracker: &FakeTracker) -> Arc<Session> {
     let session = Session::new_with_opts(t.parent.clone(), local_peer_options())
         .await
         .unwrap();
@@ -92,7 +92,7 @@ fn engine(cfg: &Config) -> Engine {
     .unwrap()
 }
 
-async fn started(cfg: &Config) -> Engine {
+pub(super) async fn started(cfg: &Config) -> Engine {
     let engine = engine(cfg);
     wait_until("Intake is up", 20, || {
         matches!(

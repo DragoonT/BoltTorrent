@@ -406,6 +406,12 @@ impl GateView {
         self.by_hand && self.model.read(cx).prefs.remembers_download_folder()
     }
 
+    /// Enough of `one` is ticked to add it: a file, or none of several when it is added paused, to be
+    /// chosen later (issue #104). A torrent of one file has nothing to choose from.
+    pub(super) fn ticked_enough(&self, one: &One) -> bool {
+        !one.sel.is_empty() || !self.start_now && one.preview.as_ref().is_some_and(|p| p.files.len() > 1)
+    }
+
     /// What the engine is asked for `one`, a download, with the dialog's choices.
     pub(super) fn request(&self, one: &One, cx: &Context<Self>) -> Option<AddRequest> {
         let known = one.preview.as_ref();

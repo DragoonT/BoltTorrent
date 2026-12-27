@@ -714,7 +714,11 @@ impl DetailsView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let act = MainAct::of(t);
+        let act = match MainAct::of(t) {
+            // The files are in sight already.
+            MainAct::Choose if self.tab == DetailsTab::Files => MainAct::Resume,
+            act => act,
+        };
         let h = t.info_hash.clone();
         let playable = crate::views::list::menu::playable(t);
         let folder_btn = |id: String, folder: String, cx: &mut Context<Self>| {
@@ -804,6 +808,7 @@ impl DetailsView {
             MainAct::OpenFolder => L("Open folder", "Открыть папку"),
             MainAct::Mend | MainAct::Again => Self::mend_label(t),
             MainAct::Rest => crate::views::dialogs::use_folder::rest_label(),
+            MainAct::Choose => choose_files_label(),
         };
         // The same in fewer words, for a column too narrow for all of them.
         let short = match act {
@@ -866,6 +871,9 @@ impl DetailsView {
                         });
                     }))
             }
+            MainAct::Choose => wide
+                .debug_selector(|| "panel-choose".into())
+                .on_click(cx.listener(|this, _, _, cx| this.turn_to(DetailsTab::Files, cx))),
             MainAct::Pause | MainAct::Resume => {
                 let (hp, paused) = (h.clone(), act == MainAct::Resume);
                 wide.debug_selector(|| "panel-pause".into())

@@ -85,6 +85,7 @@ use peers::PeerSort;
 use ui::{Variant, button};
 
 pub use mend::{mend, mend_label};
+pub use panel::choose_files_label;
 use mend::mend_short;
 use loads::wait_shown;
 

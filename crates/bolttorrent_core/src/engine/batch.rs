@@ -166,6 +166,9 @@ fn pause_step(
     errored: bool,
     some_held: bool,
 ) -> Option<Step> {
+    if !paused && seed.has_no_files() {
+        return None;
+    }
     let reason = seed.pause_reason;
     let at_limit = reason == Some(PauseReason::Ratio);
     let several = matches!(which, Which::Picked(_));
@@ -286,6 +289,7 @@ impl Shared {
             // Told or lifted, the ones at their limits are not left out without a word.
             let some_held = past_limit == PastLimit::SeedOn && store.seeds.iter().any(|s| {
                 is_wanted(s)
+                    && !s.has_no_files()
                     && matches!(
                         s.pause_reason,
                         Some(PauseReason::Manual | PauseReason::DiskGuard | PauseReason::Session)
@@ -314,6 +318,10 @@ impl Shared {
                         batch.fail(&seed.info_hash, &anyhow!(super::relocate::REST_FIRST));
                     }
                     continue;
+                }
+                // Among many it is left as it is without a word (issue #104).
+                if !paused && seed.has_no_files() && matches!(which, Which::One(_)) {
+                    batch.fail(&seed.info_hash, &anyhow!(super::load::NO_FILES));
                 }
                 let failed = errored.contains(&seed.info_hash);
                 let Some(step) = pause_step(seed, &which, paused, failed, some_held) else {

@@ -3286,3 +3286,66 @@ async fn files_and_folders_are_renamed_before_the_start() {
         assert_eq!(status, 200);
     }
 }
+
+/// Issue #104: added paused with no file chosen. It is `stoppedDL`, 0 bytes and never `completed`; started alone
+/// it is refused with the reason, among others passed over, and `filePrio` makes it a download as any other.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_torrent_with_no_file_chosen_waits_for_one() {
+    use serde_json::json;
+
+    let mut t = start_engine(|_| {}, true).await;
+    t.login().await;
+    let files = [("a.bin", vec![1; 30_000]), ("b.bin", vec![2; 20_000])];
+    let (torrent, hash) = make_folder_torrent("Season", &files);
+    let (one, other) = make_torrent("one.bin", &[3; 9000], "http://127.0.0.1:9/announce");
+    let save = t.dir.path().join("downloads");
+    let (path, one_path) = (t.dir.path().join("s.torrent"), t.dir.path().join("o.torrent"));
+    std::fs::write(&path, torrent).unwrap();
+    std::fs::write(&one_path, one).unwrap();
+    for (path, only_files) in [(path, Some(Vec::new())), (one_path, None)] {
+        let req = bolttorrent_core::AddRequest {
+            source: bolttorrent_core::Source::File(path),
+            kind: bolttorrent_core::Kind::Intake,
+            folder: save.clone(),
+            only_files,
+            start_paused: true,
+            ratio_limit: None,
+            opts: Default::default(),
+        };
+        t.state.engine.add_request(req).await.unwrap();
+    }
+    let info = format!("torrents/info?hashes={hash}");
+    let web = &t;
+    let stands = || async {
+        let x = web.json(&info).await[0].clone();
+        assert_eq!((&x["state"], &x["stop_reason"]), (&json!("stoppedDL"), &json!("no_files")), "{x}");
+        assert_eq!((&x["size"], &x["progress"], &x["completion_on"]), (&json!(0), &json!(0.0), &json!(-1)));
+        let done = web.json("torrents/info?filter=completed").await;
+        assert!(done.as_array().unwrap().is_empty());
+    };
+    stands().await;
+    for (call, more) in [("torrents/start", None), ("torrents/setForceStart", Some(("value", "true")))] {
+        let pairs: Vec<(&str, &str)> = [("hashes", hash.as_str())].into_iter().chain(more).collect();
+        let (status, body) = t.post(call, &pairs).await;
+        assert_eq!(status, 409, "{call}: {body}");
+        assert!(body.contains("No files are chosen"), "{call}: {body}");
+        for hashes in [format!("{hash}|{other}"), "all".to_owned()] {
+            let pairs: Vec<(&str, &str)> = [("hashes", hashes.as_str())].into_iter().chain(more).collect();
+            let (status, body) = t.post(call, &pairs).await;
+            assert_eq!(status, 200, "{call} {hashes}: {body}");
+        }
+        stands().await;
+    }
+    let chosen = [("hash", hash.as_str()), ("id", "1"), ("priority", "1")];
+    let (status, body) = t.post("torrents/filePrio", &chosen).await;
+    assert_eq!(status, 200, "{body}");
+    let x = t.json(&info).await[0].clone();
+    assert_eq!((&x["state"], &x["size"], &x["stop_reason"]), (&json!("stoppedDL"), &json!(20_000), &json!("user")));
+    let (status, body) = t.post("torrents/start", &[("hashes", &hash)]).await;
+    assert_eq!(status, 200, "{body}");
+    until("it runs", || {
+        let snap = t.state.engine.torrents_snapshot();
+        snap.torrents.iter().any(|x| x.info_hash == hash && x.state == bolttorrent_core::SeedState::Downloading)
+    })
+    .await;
+}

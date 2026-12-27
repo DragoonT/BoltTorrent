@@ -138,7 +138,13 @@ impl Shared {
         // Files left out now may leave parts for the folder for them (issue #55).
         self.parts_due(hash);
         if back.is_empty() && parts.is_empty() {
-            return self.select_files_there(hash, files).await;
+            let had_none = self.seed(hash).is_ok_and(|seed| seed.has_no_files());
+            let chosen = self.select_files_there(hash, files).await;
+            if had_none && chosen.is_ok() && !self.waits_to_load(hash) {
+                // Its first files (issue #104): a download as any other from now on.
+                self.back_to_session(hash).await;
+            }
+            return chosen;
         }
         self.ensure_not_moving(hash)?;
         self.metainfo(hash)?.validate_selection(&mut files)?;

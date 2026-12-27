@@ -391,6 +391,7 @@ fn says(record: &TorrentRecord, seed: &Seed, meta: Option<&Metainfo>, at_unix: u
         apart_folder,
         info_hash_v2: _, // of the files alone
         found_part,
+        no_files,
     } = record;
     *info_hash == seed.info_hash
         && name == seed.shown_name()
@@ -405,6 +406,7 @@ fn says(record: &TorrentRecord, seed: &Seed, meta: Option<&Metainfo>, at_unix: u
         && path(final_folder, seed.final_folder.as_ref())
         && path(apart_folder, seed.split.as_ref().map(|s| &s.folder))
         && *found_part == seed.found_part
+        && *no_files == seed.has_no_files()
 }
 
 fn root_of<'a>(seed: &'a Seed, meta: Option<&Metainfo>) -> Option<std::borrow::Cow<'a, str>> {
@@ -439,6 +441,7 @@ fn record_of(seed: &Seed, meta: Option<&Metainfo>, at_unix: u64) -> TorrentRecor
         apart_folder: seed.split.as_ref().map(|s| s.folder.clone()),
         info_hash_v2: meta.and_then(|meta| meta.info_hash_v2.clone()),
         found_part: seed.found_part.clone(),
+        no_files: seed.has_no_files(),
     }
 }
 
@@ -715,7 +718,7 @@ mod tests {
         let engine = offline_in(dir.path());
         list_of(&engine, 1);
         next_rows(&engine);
-        let changes: [fn(&mut Seed); 9] = [
+        let changes: [fn(&mut Seed); 10] = [
             |s| s.name = "Other".into(),
             |s| s.display_name = Some("Shown".into()),
             |s| s.category = Some("Films".into()),
@@ -725,6 +728,7 @@ mod tests {
             |s| s.up_hours.add(unix_now(), 5000),
             |s| s.copy_marks = vec![crate::store::CopyMark { copies: 1, at_unix: None }],
             |s| s.root = Some(crate::adding::Root::None),
+            |s| s.only_files = Some(Vec::new()),
         ];
         for (i, change) in changes.into_iter().enumerate() {
             change(&mut engine.shared.store.lock().seeds[0]);
