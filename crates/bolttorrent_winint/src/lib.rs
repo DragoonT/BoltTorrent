@@ -9,7 +9,10 @@ pub mod handover;
 pub mod quit;
 pub mod reg;
 
-use std::{path::Path, sync::Arc};
+use std::{
+    path::{Path, PathBuf},
+    sync::Arc,
+};
 
 use reg::{Hkcu, Reg, Value};
 
@@ -195,6 +198,34 @@ pub fn set_autostart(root: &Root, on: bool, exe: &Path) -> std::io::Result<()> {
     } else {
         root.reg.delete_value(&root.run_key(), RUN_VALUE)
     }
+}
+
+/// The program in an entry that `set_autostart` wrote for a BoltTorrent other than `exe`. One that somebody
+/// wrote by hand, with arguments of its own, is theirs.
+fn autostart_elsewhere(root: &Root, exe: &Path) -> Option<PathBuf> {
+    let command = autostart_command(root).filter(|_| autostart(root))?;
+    let named = PathBuf::from(command.strip_prefix('"')?.split('"').next()?);
+    (command == autostart_value(&named) && starts_bolttorrent(&command, exe) && !points_to(Some(command), exe))
+        .then_some(named)
+}
+
+/// Issue #159: BoltTorrent was moved, and Windows still starts it where it was. An entry whose program is
+/// not there any more (`is_gone`, which may wait for a drive) names `exe` from now on. One for another copy
+/// that is there stays, and so does one refused in Task Manager. Says whether it changed anything.
+pub fn follow_autostart(
+    root: &Root,
+    exe: &Path,
+    is_gone: impl FnOnce(&Path) -> bool,
+) -> std::io::Result<bool> {
+    let Some(named) = autostart_elsewhere(root, exe).filter(|named| is_gone(named)) else {
+        return Ok(false);
+    };
+    // The user may have changed it while the drive was asked.
+    if autostart_elsewhere(root, exe).as_ref() != Some(&named) {
+        return Ok(false);
+    }
+    root.reg.set(&root.run_key(), RUN_VALUE, &autostart_value(exe))?;
+    Ok(true)
 }
 
 // ---- associations --------------------------------------------------------------------------
@@ -550,6 +581,55 @@ pub(crate) mod tests {
             note(3);
             set_autostart(r, false, exe).unwrap();
             assert_eq!(r.reg().get_value(&r.startup_approved_key(), RUN_VALUE), None);
+        });
+    }
+
+    #[test]
+    fn the_start_with_windows_follows_a_program_that_was_moved() {
+        on_both(|r| {
+            let old = Path::new("E:\\Old place\\bolttorrent.exe");
+            let new = Path::new("C:\\New place\\bolttorrent.exe");
+            let entry = || autostart_command(r);
+            let note = |first: u8| {
+                let v = Value::Raw { kind: 3, data: vec![first; 12] };
+                r.reg().set_value(&r.startup_approved_key(), RUN_VALUE, &v).unwrap();
+            };
+            // off stays off
+            assert!(!follow_autostart(r, new, |_| true).unwrap());
+            assert_eq!(entry(), None);
+
+            // another copy that is there keeps its entry
+            set_autostart(r, true, old).unwrap();
+            assert!(!follow_autostart(r, new, |named| named != old).unwrap());
+            assert_eq!(entry(), Some(autostart_value(old)));
+
+            // refused in the Task Manager: it stays refused
+            note(3);
+            assert!(!follow_autostart(r, new, |_| true).unwrap());
+            assert_eq!(entry(), Some(autostart_value(old)));
+            assert!(!autostart(r));
+
+            // allowed there, and the old one is gone
+            note(2);
+            assert!(follow_autostart(r, new, |named| named == old).unwrap());
+            assert!(autostart_of(r, new));
+            assert!(!follow_autostart(r, new, |_| panic!("its own entry is not asked about")).unwrap());
+
+            // switched off while the drive was asked
+            set_autostart(r, true, old).unwrap();
+            let off = |_: &Path| set_autostart(r, false, old).is_ok();
+            assert!(!follow_autostart(r, new, off).unwrap());
+            assert_eq!(entry(), None);
+
+            // what somebody wrote by hand, and another program under our name
+            for theirs in [
+                "\"E:\\Old place\\bolttorrent.exe\" --minimized --config D:\\second.toml",
+                "\"E:\\Old place\\qbittorrent.exe\" --minimized",
+            ] {
+                r.reg().set(&r.run_key(), RUN_VALUE, theirs).unwrap();
+                assert!(!follow_autostart(r, new, |_| true).unwrap());
+                assert_eq!(entry().as_deref(), Some(theirs));
+            }
         });
     }
 

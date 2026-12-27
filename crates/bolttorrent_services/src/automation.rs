@@ -25,6 +25,8 @@ pub fn start(state: &Arc<AppState>) {
     notify::sync_sender(state);
     #[cfg(windows)]
     sync_file_icon(state);
+    #[cfg(windows)]
+    follow_the_program(state);
     #[cfg(target_os = "linux")]
     follow_the_program(state);
     let st = state.clone();
@@ -120,6 +122,37 @@ fn sync_file_icon(state: &AppState) {
     }
 }
 
+/// Issue #159: "Start with Windows" names the program by its path, and a portable copy may be somewhere else
+/// today. Beside the start, because a share that does not answer is waited for.
+#[cfg(windows)]
+fn follow_the_program(state: &Arc<AppState>) {
+    let Ok(exe) = exe() else { return };
+    if state.background || cfg!(test) || !is_the_usual_one(&state.settings.lock().config_path, &exe) {
+        return;
+    }
+    let st = state.clone();
+    state.tasks.spawn(async move {
+        let gone = |named: &std::path::Path| matches!(named.try_exists(), Ok(false));
+        let follow = move || winint::follow_autostart(&Root::user(), &exe, gone);
+        match tokio::task::spawn_blocking(follow).await {
+            Ok(Ok(true)) => {
+                tracing::info!("BoltTorrent was moved: Windows starts it from its new place from now on");
+                st.settings.lock().start_with_windows = starts_with_system();
+                let _ = st.events.send(ServiceEvent::AppSettingsChanged);
+            }
+            Ok(Ok(false)) | Err(_) => {}
+            Ok(Err(e)) => tracing::warn!("Windows still starts BoltTorrent from where it was before: {e}"),
+        }
+    });
+}
+
+/// Not a copy with settings of its own (`--config`), and not one that lies where cargo built it.
+#[cfg(windows)]
+fn is_the_usual_one(config_path: &str, exe: &std::path::Path) -> bool {
+    std::path::Path::new(config_path) == bolttorrent_core::Config::default_dir().join("config.toml")
+        && !exe.parent().is_some_and(|dir| dir.join(".cargo-lock").exists())
+}
+
 /// The desktop's files name the program by its path: an AppImage may be somewhere else today. Not
 /// for a copy with a data folder of its own (`--config`): the usual one is what is started.
 #[cfg(target_os = "linux")]
@@ -202,4 +235,21 @@ impl Services {
 #[cfg(windows)]
 fn exe() -> anyhow::Result<std::path::PathBuf> {
     std::env::current_exe().map_err(|e| anyhow::anyhow!("Could not find BoltTorrent's own file: {e}"))
+}
+
+#[cfg(all(test, windows))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_the_usual_copy_follows_the_start_with_windows() {
+        let dir = tempfile::tempdir().unwrap();
+        let exe = dir.path().join("bolttorrent.exe");
+        let usual = bolttorrent_core::Config::default_dir().join("config.toml").display().to_string();
+        assert!(is_the_usual_one(&usual, &exe));
+        let own = dir.path().join("config.toml").display().to_string();
+        assert!(!is_the_usual_one(&own, &exe), "--config");
+        std::fs::write(dir.path().join(".cargo-lock"), "").unwrap();
+        assert!(!is_the_usual_one(&usual, &exe), "a build folder");
+    }
 }

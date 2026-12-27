@@ -107,6 +107,9 @@ items into the signed update file. -->
   only the list had the new name.
 - Spaces at the beginning and the end of a new file or folder name are left out, in the window and in the Web API. Names that a torrent has
   itself stay as they are.
+- On Windows, **Start with Windows** goes on working after BoltTorrent was moved to another folder, as a portable copy may be: at its next start it puts its new
+  place into the entry. Until now the setting stayed on and Windows started nothing. An entry for another copy that is still there, or one you
+  switched off in the Task Manager, stays as it is.
 
 ## 2.9.1 — 2026-12-27
 
