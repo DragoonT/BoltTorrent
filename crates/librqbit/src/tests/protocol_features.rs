@@ -470,6 +470,61 @@ mod web {
             .into_response()
     }
 
+    /// The bytes of these pieces come out wrong.
+    const SPOILT: [usize; 3] = [3, 9, 20];
+
+    async fn spoilt(state: State<Files>, path: Path<String>, headers: HeaderMap) -> Response {
+        let range = headers[header::RANGE].to_str().unwrap().to_owned();
+        let from: usize = range["bytes=".len()..].split_once('-').unwrap().0.parse().unwrap();
+        let all = state.0.root.join("all wrong").exists();
+        if all || SPOILT.contains(&(from / 16384)) {
+            state.0.failed.fetch_add(1, Ordering::Relaxed);
+            return (StatusCode::PARTIAL_CONTENT, vec![0u8; 16384]).into_response();
+        }
+        serve(state, path, headers).await
+    }
+
+    /// Issue #129: three wrong pieces do not hold up the other 29, and are not asked for in a loop.
+    /// A web seed with nothing but wrong pieces rests.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn a_few_wrong_pieces_do_not_stop_a_web_seed() {
+        let src = tempfile::tempdir().unwrap();
+        create_new_file_with_random_content(&src.path().join("a.bin"), 32 * 16384);
+        let files =
+            Files { root: src.path().to_owned(), served: Default::default(), failed: Default::default() };
+        let app = Router::new().route("/{*path}", get(spoilt)).with_state(files.clone());
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let server = tokio::spawn(async move { axum::serve(listener, app).await });
+        let torrent = crate::create_torrent(
+            &src.path().join("a.bin"),
+            CreateTorrentOptions {
+                piece_length: Some(16384),
+                web_seeds: vec![format!("http://127.0.0.1:{port}/a.bin")],
+                ..Default::default()
+            },
+            &crate::spawn_utils::BlockingSpawner::new(1),
+        )
+        .await
+        .unwrap();
+        for (all_wrong, good, least, most) in [(false, 29, 3, 3), (true, 0, 5, 7)] {
+            if all_wrong {
+                std::fs::write(src.path().join("all wrong"), "").unwrap();
+            }
+            files.failed.store(0, Ordering::Relaxed);
+            let out = tempfile::tempdir().unwrap();
+            let session = session(out.path(), EncryptionMode::Prefer).await;
+            let handle = leech(&session, torrent.as_bytes().unwrap(), out.path(), Vec::new()).await;
+            // The seed used to rest 5 s after the first wrong piece.
+            tokio::time::sleep(Duration::from_secs(4)).await;
+            assert_eq!(handle.stats().progress_bytes, good * 16384);
+            let wrong = files.failed.load(Ordering::Relaxed);
+            assert!((least..=most).contains(&wrong), "asked for a wrong piece {wrong} times");
+            session.stop().await;
+        }
+        server.abort();
+    }
+
     async fn broken(State(files): State<Files>) -> StatusCode {
         files.failed.fetch_add(1, Ordering::Relaxed);
         StatusCode::INTERNAL_SERVER_ERROR

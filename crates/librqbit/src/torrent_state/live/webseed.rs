@@ -4,13 +4,16 @@
 //! Each web seed gets a few workers. A worker reserves a queued piece the way a peer does
 //! (it never steals one; a slow web seed's piece can be stolen by a peer), fetches the
 //! piece's byte ranges from the files that hold it, writes it and checks its hash as usual.
-//! A web seed that fails (an HTTP error, a short answer, a wrong hash) gives the piece back
-//! and backs off, longer after each failure in a row.
+//! A web seed that fails (an HTTP error, a short answer) gives the piece back and backs off,
+//! longer after each failure in a row. A piece with a wrong hash is that piece's fault (issue
+//! #129): the web seed goes on with the others and is asked for it again when nothing else is
+//! left, seldomer each time. Only several such pieces in a row make the web seed back off.
 //!
 //! Only for torrents that download: never in a seed-only torrent or session, and never in
 //! a session bound to a network adapter (see `Session::web_seed_client`).
 
 use std::{
+    collections::HashMap,
     net::{IpAddr, Ipv6Addr, SocketAddr},
     num::NonZeroU32,
     sync::Arc,
@@ -41,6 +44,11 @@ const SILENCE_TIMEOUT: Duration = Duration::from_secs(60);
 const MAX_PIECE: u32 = 256 * 1024 * 1024;
 const FIRST_BACKOFF: Duration = Duration::from_secs(5);
 const MAX_BACKOFF: Duration = Duration::from_secs(300);
+/// So long a piece with a wrong hash is not asked for again, twice as long each time.
+const FIRST_BAD_WAIT: Duration = Duration::from_secs(30);
+const MAX_BAD_WAIT: Duration = Duration::from_secs(30 * 60);
+/// So many pieces with a wrong hash in a row, and the web seed itself is to blame.
+const BAD_IN_A_ROW: u32 = 5;
 
 struct WebSeed {
     url: url::Url,
@@ -54,7 +62,53 @@ struct WebSeed {
     bep17: bool,
     client: reqwest::Client,
     backoff: Mutex<Backoff>,
+    bad: Mutex<BadPieces>,
 }
+
+/// The pieces whose hash did not match when they came from this web seed.
+#[derive(Default)]
+struct BadPieces {
+    pieces: HashMap<ValidPieceIndex, BadPiece>,
+    /// Since the last good piece.
+    in_a_row: u32,
+}
+
+struct BadPiece {
+    times: u32,
+    again: Instant,
+}
+
+impl BadPieces {
+    /// Whether it is the first time that this piece is wrong.
+    fn note(&mut self, piece: ValidPieceIndex, now: Instant) -> bool {
+        self.in_a_row = self.in_a_row.saturating_add(1);
+        let bad = self.pieces.entry(piece).or_insert(BadPiece { times: 0, again: now });
+        bad.again = now
+            + FIRST_BAD_WAIT.saturating_mul(1u32 << bad.times.min(16)).min(MAX_BAD_WAIT);
+        bad.times = bad.times.saturating_add(1);
+        bad.times == 1
+    }
+
+    fn good(&mut self, piece: ValidPieceIndex) {
+        self.in_a_row = 0;
+        self.pieces.remove(&piece);
+    }
+}
+
+/// The error of a piece that came whole, with a wrong hash.
+#[derive(Debug)]
+struct WrongHash {
+    /// This piece was not wrong before.
+    is_news: bool,
+}
+
+impl std::fmt::Display for WrongHash {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("the data does not match the piece's hash")
+    }
+}
+
+impl std::error::Error for WrongHash {}
 
 #[derive(Default)]
 struct Backoff {
@@ -210,6 +264,7 @@ impl TorrentStateLive {
                 bep17,
                 client: client.clone(),
                 backoff: Default::default(),
+                bad: Default::default(),
             });
             for worker in 0..WORKERS {
                 self.spawn(
@@ -231,14 +286,30 @@ impl TorrentStateLive {
             let piece = if self.is_finished_and_no_active_streams() {
                 None
             } else {
-                self.webseed_acquire(ws.addr)?
+                self.webseed_acquire(&ws)?
             };
             let Some(piece) = piece else {
                 let _ = tokio::time::timeout(Duration::from_secs(5), new_pieces).await;
                 continue;
             };
             match self.webseed_fetch(&ws, piece).await {
-                Ok(()) => ws.on_success(),
+                Ok(()) => {
+                    ws.on_success();
+                    ws.bad.lock().good(piece);
+                }
+                // It is in the queue again already.
+                Err(e) if e.is::<WrongHash>() => {
+                    let host = host_of(&ws.url);
+                    if e.downcast_ref::<WrongHash>().is_some_and(|w| w.is_news) {
+                        warn!(id = self.shared.id, web_seed = %host, %piece, "web seed: {e:#}. The others are taken first");
+                    } else {
+                        debug!(id = self.shared.id, web_seed = %host, %piece, "web seed, again: {e:#}");
+                    }
+                    if ws.bad.lock().in_a_row >= BAD_IN_A_ROW {
+                        let delay = ws.on_failure();
+                        debug!(id = self.shared.id, web_seed = %host, "nothing but wrong pieces, resting for {delay:?}");
+                    }
+                }
                 Err(e) => {
                     self.give_back(ws.addr, piece);
                     let delay = ws.on_failure();
@@ -253,7 +324,8 @@ impl TorrentStateLive {
         }
     }
 
-    fn webseed_acquire(&self, addr: PeerHandle) -> crate::Result<Option<ValidPieceIndex>> {
+    fn webseed_acquire(&self, ws: &WebSeed) -> crate::Result<Option<ValidPieceIndex>> {
+        let addr = ws.addr;
         let result = {
             let held = self.unwritable.held();
             let mut g = self.lock_write("webseed_acquire");
@@ -263,17 +335,28 @@ impl TorrentStateLive {
                 ..
             } = &mut **g;
             let pieces = pieces.as_mut().ok_or(Error::ChunkTrackerEmpty)?;
-            pieces.acquire_piece(AcquireRequest {
-                peer: addr,
-                // Never steals from a peer that sends: a web seed only takes pieces nobody is
-                // fetching, or a peer that chokes us holds.
-                peer_avg_time: None,
-                priority_pieces: self.streams.iter_next_pieces(&self.lengths),
-                file_priorities,
-                file_infos: &self.metadata.file_infos,
-                peer_has_piece: |p| !super::unwritable::is_held(&held, p),
-                can_steal: |p| self.piece_lock(p).try_write().is_some(),
-            })
+            let mut acquire = |may: &dyn Fn(&ValidPieceIndex) -> bool| {
+                pieces.acquire_piece(AcquireRequest {
+                    peer: addr,
+                    // Never steals from a peer that sends: a web seed only takes pieces nobody is
+                    // fetching, or a peer that chokes us holds.
+                    peer_avg_time: None,
+                    priority_pieces: self.streams.iter_next_pieces(&self.lengths),
+                    file_priorities,
+                    file_infos: &self.metadata.file_infos,
+                    peer_has_piece: |p| !super::unwritable::is_held(&held, p) && may(&p),
+                    can_steal: |p| self.piece_lock(p).try_write().is_some(),
+                })
+            };
+            let bad = ws.bad.lock();
+            let now = Instant::now();
+            match acquire(&|p| !bad.pieces.contains_key(p)) {
+                // Nothing else is left: those that were wrong, when their time has come.
+                AcquireResult::NoneAvailable if bad.pieces.values().any(|b| b.again <= now) => {
+                    acquire(&|p| bad.pieces.get(p).is_some_and(|b| b.again <= now))
+                }
+                got => got,
+            }
         };
         Ok(match result {
             AcquireResult::Reserved(piece) => Some(piece),
@@ -312,12 +395,11 @@ impl TorrentStateLive {
             )
             .await?;
             self.add_fetched_bytes(piece_len as u64);
-            let addr = ws.addr;
             return self
                 .shared
                 .spawner
                 .job(piece_len as u64)
-                .write(|| self.webseed_store(addr, piece, &data))
+                .write(|| self.webseed_store(ws, piece, &data))
                 .await;
         }
         let mut absolute = self.lengths.piece_offset(piece);
@@ -352,21 +434,21 @@ impl TorrentStateLive {
             bail!("the files of the torrent do not cover piece {piece}");
         }
 
-        let addr = ws.addr;
         self.shared
             .spawner
             .job(piece_len as u64)
-            .write(|| self.webseed_store(addr, piece, &data))
+            .write(|| self.webseed_store(ws, piece, &data))
             .await
     }
 
     /// Writes a fetched piece and checks it like a piece from peers.
     fn webseed_store(
         &self,
-        addr: PeerHandle,
+        ws: &WebSeed,
         piece: ValidPieceIndex,
         data: &[u8],
     ) -> anyhow::Result<()> {
+        let addr = ws.addr;
         // While the per-piece lock is held, nobody can steal the piece.
         let piece_lock = {
             let g = self.lock_read("webseed_check_owner");
@@ -413,11 +495,13 @@ impl TorrentStateLive {
         if self.check_written_piece(piece)? {
             self.on_piece_verified(piece, download_time)
         } else {
+            // Before it is in the queue again, where another worker would take it at once.
+            let is_news = ws.bad.lock().note(piece, Instant::now());
             self.lock_write("webseed_hash_failed")
                 .get_pieces_mut()?
                 .mark_piece_hash_failed(piece);
             self.new_pieces_notify.notify_waiters();
-            bail!("the data does not match the piece's hash")
+            Err(WrongHash { is_news }.into())
         }
     }
 }
@@ -513,9 +597,27 @@ async fn fetch_piece_bep17(
 
 #[cfg(test)]
 mod tests {
-    use std::time::Duration;
+    use std::time::{Duration, Instant};
 
-    use super::{bep17_url, fetch_range, file_url, without_i2p_hosts};
+    use super::{BadPieces, bep17_url, fetch_range, file_url, without_i2p_hosts};
+
+    #[test]
+    fn a_wrong_piece_is_asked_for_seldomer_each_time() {
+        let lengths = librqbit_core::lengths::Lengths::new(1 << 20, 1 << 14).unwrap();
+        let piece = |i| lengths.validate_piece_index(i).unwrap();
+        let (mut bad, now) = (BadPieces::default(), Instant::now());
+        assert!(bad.note(piece(3), now));
+        assert!(bad.note(piece(9), now));
+        let mut waits = vec![(bad.pieces[&piece(3)].again - now).as_secs()];
+        for _ in 0..8 {
+            assert!(!bad.note(piece(3), now));
+            waits.push((bad.pieces[&piece(3)].again - now).as_secs());
+        }
+        assert_eq!(waits, [30, 60, 120, 240, 480, 960, 1800, 1800, 1800]);
+        assert_eq!(bad.in_a_row, 10);
+        bad.good(piece(3));
+        assert_eq!((bad.in_a_row, bad.pieces.len()), (0, 1));
+    }
 
     /// Serves `parts` of an answer with a pause before each, then keeps the connection open.
     async fn slow_server(parts: Vec<&'static [u8]>, pause: Duration) -> url::Url {
