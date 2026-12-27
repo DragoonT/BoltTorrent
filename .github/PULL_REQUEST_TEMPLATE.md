@@ -24,5 +24,5 @@ on Windows and on a Mac. The commands: https://github.com/Piwqust/BoltTorrent/bl
 - [ ] I agree to the licence: GPL-3.0-or-later, or Apache-2.0 in the engine crates that come from rqbit ([more](https://github.com/Piwqust/BoltTorrent/blob/main/CONTRIBUTING.md#licence))
 
 <!-- What happens next: the maintainer reviews it, usually within a week. Your commits go into BoltTorrent's history
-with your name, dates and messages, by way of the maintainer's working repository, so when your change ships this
-pull request is closed rather than merged. -->
+as they are, with your name, and this pull request shows as Merged; what we change goes on top of them. The next version
+brings it to everybody. -->

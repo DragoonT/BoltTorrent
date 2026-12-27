@@ -43,11 +43,12 @@ For maintainers. A release is a tag; GitHub Actions builds it, signs it and leav
    Whoever changes the draft's text through the API names its `tag_name` again in the same call: GitHub forgets it otherwise and
    publishes the version under a tag of its own making.
 7. `py -3.12 -I -X utf8 tools/github_tasks.py released 2.2.0 --quiet`: every issue done in the version gets the status
-   Done, every pull request it carries is closed, the milestone "Next release" becomes "2.2.0", and a new
+   Done, every pull request it carries gets its note, the milestone "Next release" becomes "2.2.0", and a new
    "Next release" takes what is still in work.
 
 Between releases, issues and pull requests move with the same script: `take N` when work on them starts (In progress),
-`ready N` when the change is in the code (In review). `list` shows where everything stands. Labels come from the form's
+`ready N` when the change is in the code (In review), `decline N` when it is not taken (Not planned, with the reason), `answered N` and `later N`.
+A pull request goes in with `merge N` and shows as Merged after the next push. `list` shows where everything stands, `check` names each status that is wrong. Labels come from the form's
 answers and from the changed files (the [Labels workflow](../.github/workflows/labels.yml) runs `label N` on everything
 new); `label N --add "area: window"` adds what they could not tell. The table of labels is `LABELS` in the script, and
 `labels` gives it to GitHub. With `--quiet` they only mark

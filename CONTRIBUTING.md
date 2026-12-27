@@ -89,14 +89,16 @@ The script rejects missing or blank pictures. Inspect the text and spacing in th
 
 GitHub asks the maintainer for a review as soon as you open it. That usually takes less than a week, and
 sometimes adds a few commits on top of yours.
-BoltTorrent's history on GitHub is made from the maintainer's working repository: the same commits, with a few
-private files left out. Your commits go into it with your name, your dates and your messages. They get there
-through that repository, not through a merge on GitHub, so a pull request is closed rather than merged when its
-version ships.
+When it is taken, it is merged: your own commits become part of BoltTorrent's history, with your name, your dates and
+your messages, and GitHub shows the pull request as **Merged**. What we would like to have otherwise we change on top, in
+commits of our own; you do not have to redo anything for that. The change reaches everybody with the next version.
+The merge is made in the maintainer's working repository, from which GitHub's history is written, so it can
+take a day after the review.
 
 Issues go the same way. The status at the top of an issue shows where it stands: Backlog until someone picks it
 up, In progress while it is being worked on, In review when it is done in the code, Done once the version with it
-is out. The milestone "Next release" holds what the next version brings.
+is out. Not planned means that we do not take it, and a comment there says why. The milestone "Next release" holds what
+the next version brings.
 
 Labels tell the kind of task (`bug`, `enhancement`, `translation`, `documentation`), the part of the app (`area: …`)
 and the system, when it is about one (`windows`, `macos`, `linux`). They are set from the form's answers and from the

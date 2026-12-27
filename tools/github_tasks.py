@@ -9,14 +9,22 @@ before; each step posts at most one note per task.
     py -3.12 -I -X utf8 tools/github_tasks.py list                            # what is open, its status, its branch
     py -3.12 -I -X utf8 tools/github_tasks.py take 12 --note-file n12.md      # start on #12: In progress, milestone
     py -3.12 -I -X utf8 tools/github_tasks.py take 5 --note-file pr5.md       # a pull request: also fetched into pr/5
+    py -3.12 -I -X utf8 tools/github_tasks.py merge 5                         # a pull request into the code, so that GitHub says Merged
     py -3.12 -I -X utf8 tools/github_tasks.py ready 12 --note-file r12.md     # done in the code: In review
+    py -3.12 -I -X utf8 tools/github_tasks.py decline 12 --note-file d12.md   # not taken: the reason, and Not planned at once
+    py -3.12 -I -X utf8 tools/github_tasks.py answered 12 --note-file a12.md  # a question, or it is there already: the answer, and Done
+    py -3.12 -I -X utf8 tools/github_tasks.py later 12 --note-file l12.md     # a good idea for another day: the answer, stays in Backlog
+    py -3.12 -I -X utf8 tools/github_tasks.py check                           # does every status say the truth? after each round of work
     py -3.12 -I -X utf8 tools/github_tasks.py label 12 --add "area: window"   # its labels: read from the form, plus yours
     py -3.12 -I -X utf8 tools/github_tasks.py labels                          # GitHub's labels as LABELS below has them
     py -3.12 -I -X utf8 tools/github_tasks.py trailers                        # Fixes/Co-authored-by of the release commit
     py -3.12 -I -X utf8 tools/github_tasks.py released 2.5.0 --notes n.json   # after Publish: {"12": "…{url}…", "5": "…"}
 
 Statuses as BoltTorrent uses them: Backlog (nobody has started), In progress (someone works on it),
-In review (done in the code, waits for a release), Done (the release with it is out).
+In review (done in the code, waits for a release), Done (the release with it is out, or the question is answered),
+Not planned (we do not take it, and the reason is written there). An answer and its status go out together: whoever is
+told no and still sees an open task waits for something that never comes.
+A pull request we take ends as Merged, never as Closed: its author's own commits become part of GitHub's history (`merge`).
 Labels say what kind of task it is, which part of the app and which system (LABELS). The workflow "Labels" runs `label` on
 every new issue and pull request, and `take` does it again for one that came without the form.
 `--note TEXT` instead of a file; `--quiet` (take, ready, released) marks without a note, which is the owner's rule since
@@ -29,6 +37,7 @@ import os
 import re
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 from urllib.parse import quote
 
@@ -380,11 +389,203 @@ def cmd_ready(a):
     item = api(f"repos/{REPO}/issues/{a.number}")
     print(f"#{a.number} {item['title']}")
     if "pull_request" in item:
-        sys.exit("a pull request stays open until its release: `released` closes it")
+        sys.exit("a pull request has no status of its own: `merge` brings it in, and GitHub says Merged after the push")
     text = read_note(a)
     mark_taken(item)
     set_status(a.number, "In review")
     post(a.number, "ready", text)
+
+
+def answer(a, kind, status, text_needed=True):
+    """What `decline`, `answered` and `later` share: the note, then the status that says the same."""
+    check_account()
+    item = api(f"repos/{REPO}/issues/{a.number}")
+    n = item["number"]
+    print(f"#{n} {item['title']}")
+    if "pull_request" in item and kind != "decline":
+        sys.exit("that is for issues: a pull request is taken (`merge`) or not (`decline`)")
+    text = (a.note or (Path(a.note_file).read_text(encoding="utf-8") if a.note_file else "")).strip()
+    said = [c for c in api_list(f"repos/{REPO}/issues/{n}/comments") if c["user"]["login"] == MAINTAINER]
+    if text:
+        check_note(text, a.no_lint)
+        post(n, kind, text)
+    elif not said and text_needed:
+        sys.exit("nobody has answered there yet: write why (--note or --note-file)")
+    else:
+        print("   answered already: only the status")
+    if "pull_request" in item:
+        api(f"repos/{REPO}/pulls/{n}", "PATCH", {"state": "closed"})
+    else:
+        set_status(n, status)
+    if item.get("milestone"):
+        api(f"repos/{REPO}/issues/{n}", "PATCH", {"milestone": None})      # it is no part of the next version
+    if status == "Backlog" and item["assignees"]:
+        api(f"repos/{REPO}/issues/{n}/assignees", "DELETE", {"assignees": [x["login"] for x in item["assignees"]]})
+
+
+def cmd_decline(a):
+    answer(a, "decline", "Not planned")
+
+
+def cmd_answered(a):
+    answer(a, "answered", "Done")
+
+
+def cmd_later(a):
+    answer(a, "later", "Backlog")
+
+
+# ---- a pull request into the code ---------------------------------------------------------------------------
+# GitHub calls a pull request Merged when its last commit, the very one its author pushed, is part of `main` there.
+# Our `main` is another history (tools/publish.ps1 writes GitHub's from it), so the merge has two sides: here a merge
+# commit with the author's commits brought onto our `main`; on GitHub the same merge commit, its second parent being the
+# author's own commit. The pair is written down in tools/public_history.py, which makes GitHub's side.
+HISTORY = "tools/public_history.py"
+PUBLIC = "public"
+# What a reviewer must have read with special care: it runs somewhere by itself, or nobody can read it.
+RUNS = re.compile(r"^\.github/|(^|/)build\.rs$|(^|/)Cargo\.(toml|lock)$|^vendor/|\.(ps1|sh|py|js|mjs|cmd|bat|yml|yaml)$|^docker/")
+
+
+def git(*args, cwd=None, ok=False):
+    r = subprocess.run(["git", "-C", str(cwd or ROOT), *args], capture_output=True, text=True, encoding="utf-8", errors="replace")
+    if r.returncode and not ok:
+        sys.exit(f"git {' '.join(args[:3])} failed: {(r.stderr or r.stdout).strip()[:600]}")
+    return r.stdout.strip() if not r.returncode else None
+
+
+def patch_id(*revs):
+    diff = subprocess.run(["git", "-C", str(ROOT), "diff", *revs], capture_output=True).stdout
+    out = subprocess.run(["git", "-C", str(ROOT), "patch-id", "--stable"], input=diff, capture_output=True).stdout.decode()
+    return out.split()[0] if out else ""
+
+
+def join(n, head, title, by, trailer="", joined=False):
+    """The author's commits onto SOURCE as a merge commit, and the pair of both sides written down."""
+    side = f"pr/{n}-joined"
+    base = git("merge-base", head, PUBLIC)
+    commits = git("rev-list", "--reverse", "--no-merges", f"{base}..{head}").split()
+    if not commits:
+        sys.exit(f"#{n} has no commit of its own that is not on GitHub's main already")
+    if git("symbolic-ref", "--short", "HEAD") != SOURCE:
+        sys.exit(f"this checkout is not on {SOURCE}: the merge is made there")
+    if not joined:
+        place = Path(tempfile.mkdtemp(prefix=f"bolttorrent-pr-{n}-"))
+        git("worktree", "add", "--quiet", "--force", "-B", side, str(place), SOURCE)
+        if git("cherry-pick", "--allow-empty", "--keep-redundant-commits", *commits, cwd=place, ok=True) is None:
+            sys.exit(f"its commits do not go onto {SOURCE} by themselves. In {place}: settle the files, `git add` them, "
+                     f"`git cherry-pick --continue` (author and message stay as they are). Then `git worktree remove` that folder "
+                     f"and run this again with --joined")
+        git("worktree", "remove", "--force", str(place))
+    elif git("rev-parse", "--verify", "--quiet", f"refs/heads/{side}", ok=True) is None:
+        sys.exit(f"there is no {side}: run it without --joined first")
+    if patch_id(base, head) != patch_id(f"{SOURCE}...{side}"):
+        print(f"   on {SOURCE} the change is not letter for letter what GitHub shows: compare `git diff {base[:9]} {head[:9]}` "
+              f"with `git diff {SOURCE}...{side}`")
+    message = f"Merge pull request #{n}: {title}, by {by}\n\nRefs #{n}" + (f"\n\n{trailer}" if trailer else "")
+    git("merge", "--no-ff", "--quiet", "-m", message, side)
+    ours = git("rev-parse", "HEAD")
+    file = ROOT / HISTORY
+    text = file.read_bytes().decode("utf-8")
+    nl = "\r\n" if "\r\n" in text else "\n"
+    start = text.index("SIGNED_MERGES = {")
+    end = text.index("}", start)
+    file.write_bytes((text[:end] + f'    "{ours}": "{head}",  # #{n}{nl}' + text[end:]).encode("utf-8"))
+    note = f"The public side of the merge of #{n} is its author's own commits" + (f"\n\n{trailer}" if trailer else "")
+    git("commit", "--quiet", "-m", note, "--", HISTORY)
+    git("branch", "--quiet", "-D", side)
+    return ours
+
+
+def cmd_merge(a):
+    check_account()
+    if not (ROOT / HISTORY).is_file():
+        sys.exit("this works in the maintainer's working repository only: anywhere else press Merge on GitHub")
+    n = a.number
+    pull = api(f"repos/{REPO}/pulls/{n}")
+    print(f"#{n} {pull['title']}, by {pull['user']['login']}")
+    if pull.get("merged"):
+        sys.exit("it is merged already")
+    if pull["state"] != "open":
+        sys.exit("it is closed, and GitHub calls only an open one merged: reopen it first")
+    head = pull["head"]["sha"]
+    if DRY:
+        print("   would fetch it, bring its commits onto main as a merge and pin both sides")
+        return
+    run(["git", "fetch", "--quiet", f"https://github.com/{REPO}.git", f"+refs/pull/{n}/head:refs/heads/pr/{n}"])
+    if git("rev-parse", f"refs/heads/pr/{n}") != head:
+        sys.exit("its author has just pushed: look at it again")
+    if a.reviewed != head[:len(a.reviewed or "-")] or len(a.reviewed or "") < 7:
+        files = api_list(f"repos/{REPO}/pulls/{n}/files")
+        print(f"   {len(files)} files, +{pull['additions']} -{pull['deletions']}, head {head[:12]}")
+        for f in files:
+            careful = " <- runs by itself or cannot be read: every line" if RUNS.search(f["filename"]) or "patch" not in f else ""
+            print(f"   {f['status']:<9} {f['filename']}{careful}")
+        sys.exit(f"read every changed line (git diff {PUBLIC}...pr/{n}): from the push on it is in our code, whatever we mend on top. "
+                 f"Then: merge {n} --reviewed {head[:12]}")
+    name = pull["user"]["login"]
+    ours = join(n, head, pull["title"].strip().rstrip("."), f"@{name}", a.trailer or "", a.joined)
+    print(f"   merged into {SOURCE} as {ours[:9]}. What we change of it are commits of our own on top. After the checks\n"
+          f"   tools\\publish.ps1 -NoTag and tools\\publish.ps1 -Push: then GitHub says Merged (`check` looks whether it does)")
+
+
+# ---- does every status say the truth ------------------------------------------------------------------------
+# Closed before 2026-12-27 though their commits are in the code; their authors were told how that came.
+OLD_PULLS = {3, 4, 5, 48, 71, 73, 76, 84, 106}
+
+
+def cmd_check(_):
+    wrong = []
+    items = api_list(f"repos/{REPO}/issues?state=all")
+    talk = {}
+    for c in api_list(f"repos/{REPO}/issues/comments"):
+        talk.setdefault(int(c["issue_url"].rsplit("/", 1)[1]), []).append(c)
+    subjects = run(["git", "log", release_commits(), "--format=%b"])
+    in_code = {int(x) for x in re.findall(r"(?m)^(?:Refs|Fixes) #(\d+)", subjects)}
+    branches = local_branches()
+    for i in items:
+        n, status, comments = i["number"], status_of(i), talk.get(i["number"], [])
+        ours = [c for c in comments if c["user"]["login"] == MAINTAINER]
+        by_author = ((i.get("closed_by") or {}).get("login") == i["user"]["login"])
+        mine = i["user"]["login"] == MAINTAINER
+
+        def bad(text):
+            wrong.append((n, f"{text}  ({i['title'][:50]})"))
+        if "pull_request" in i:
+            if i["state"] == "closed" and not i["pull_request"].get("merged_at") and n not in OLD_PULLS and not mine and not by_author:
+                if carried(n):
+                    bad("its commits are in our code, and GitHub says Closed: it had to go in with `merge`")
+                elif not ours:
+                    bad("closed without a word: `decline` it with the reason")
+            elif i["state"] == "open" and carried(n):
+                bad("in the code and not merged on GitHub yet: publish.ps1 -NoTag, -Push")
+            elif i["state"] == "open" and not i["assignees"]:
+                bad("an open pull request nobody has taken")
+            continue
+        if i["state"] == "open":
+            last_is_ours = comments and comments[-1]["user"]["login"] == MAINTAINER
+            if status in ("Done", "Not planned"):
+                bad(f"open, but its status is {status}")
+            if status == "Backlog" and last_is_ours and marker("later") not in comments[-1]["body"]:
+                bad("answered and still waiting in Backlog: `decline` when we do not take it, `answered` when that was all, "
+                    "`later` when we want it another day")
+            if status == "Backlog" and n in in_code:
+                bad("in the code already, but Backlog: `take`, then `ready`")
+            if status == "In progress" and n in in_code and not any(re.match(rf"^issues/{n}(-|$)|^issues/.*\b{n}\b", b) for b in branches):
+                bad("in the code already, but In progress: `ready` once it is checked and installed")
+            if status == "In review" and n not in in_code:
+                bad(f"In review, but no commit on {SOURCE} since the last version names it (Refs #{n})")
+            if status in ("In progress", "In review") and not (i.get("milestone") and i["assignees"]):
+                bad(f"{status} without the milestone or the assignee: `take` sets both")
+        else:
+            if (i["state_reason"] == "not_planned") != (status == "Not planned") or status not in ("Done", "Not planned"):
+                bad(f"closed as {i['state_reason']}, but its status is {status}")
+            if status == "Not planned" and not ours and not by_author:
+                bad("Not planned without a word: `decline` it with the reason")
+    for n, text in sorted(wrong):
+        print(f"#{n:<4} {text}")
+    print(f"{len(items)} issues and pull requests, {len({n for n, _ in wrong})} to put right")
+    if wrong:
+        sys.exit(1)
 
 
 def release_commits():
@@ -464,9 +665,7 @@ def cmd_released(a):
         if "pull_request" in i:
             post(n, f"released-{a.version}", texts[n])
             if i["state"] == "open":
-                api(f"repos/{REPO}/pulls/{n}", "PATCH", {"state": "closed"})
-                if not DRY:
-                    print("   closed")
+                print("   in the version, and GitHub does not say Merged: it went in without `merge`. Left open: look at it")
         else:
             if i["state"] == "open" or status_of(i) != "Done":
                 set_status(n, "Done")
@@ -478,6 +677,8 @@ def cmd_released(a):
     for n in left:
         api(f"repos/{REPO}/issues/{n}", "PATCH", {"milestone": new})
     print(f"new '{MILESTONE}'; still in work and moved there: {', '.join(f'#{n}' for n in left) or 'nothing'}")
+    if not DRY:
+        cmd_check(a)
 
 
 def main():
@@ -485,14 +686,22 @@ def main():
     p = argparse.ArgumentParser(description=(__doc__ or "").split("\n\n")[0])
     sub = p.add_subparsers(dest="cmd", required=True)
     sub.add_parser("list")
-    for name in ("take", "ready"):
+    sub.add_parser("check")
+    for name in ("take", "ready", "decline", "answered", "later"):
         s = sub.add_parser(name)
         s.add_argument("number", type=int)
         s.add_argument("--note", help="the note to the person, written for this task")
         s.add_argument("--note-file", help="the note in a file (UTF-8)")
-        s.add_argument("--quiet", action="store_true", help="mark the task without a note")
+        if name in ("take", "ready"):
+            s.add_argument("--quiet", action="store_true", help="mark the task without a note")
         s.add_argument("--no-lint", action="store_true", help="for a note written by hand, without the unslop lint")
         s.add_argument("--dry-run", action="store_true")
+    s = sub.add_parser("merge")
+    s.add_argument("number", type=int)
+    s.add_argument("--reviewed", metavar="HEAD", help="the head you have read, as the first run names it: a later push of the author counts anew")
+    s.add_argument("--joined", action="store_true", help="after commits that did not go onto main by themselves were settled by hand")
+    s.add_argument("--trailer", help="a last line for the two commits, such as Co-Authored-By")
+    s.add_argument("--dry-run", action="store_true")
     s = sub.add_parser("label")
     s.add_argument("number", type=int)
     s.add_argument("--add", action="append", default=[], metavar="LABEL", help="a label you choose yourself; repeat for more")
@@ -511,7 +720,8 @@ def main():
     DRY = getattr(a, "dry_run", False)
     SOURCE = getattr(a, "source", "main")
     {"list": cmd_list, "label": cmd_label, "labels": cmd_labels, "take": cmd_take, "ready": cmd_ready,
-     "trailers": cmd_trailers, "released": cmd_released}[a.cmd](a)
+     "trailers": cmd_trailers, "released": cmd_released, "merge": cmd_merge, "decline": cmd_decline,
+     "answered": cmd_answered, "later": cmd_later, "check": cmd_check}[a.cmd](a)
 
 
 if __name__ == "__main__":
