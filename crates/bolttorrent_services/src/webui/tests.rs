@@ -1630,9 +1630,9 @@ async fn the_creator_refuses_a_file_that_is_being_written() {
     let writer = std::thread::spawn({
         let done = done.clone();
         move || {
+            // A byte at a time and no waiting for the disk: a busy one would let the whole film be read in between.
             while !done.load(Ordering::Relaxed) {
-                file.write_all(&[6; 1000]).unwrap();
-                file.sync_all().unwrap();
+                file.write_all(&[6]).unwrap();
             }
         }
     });
