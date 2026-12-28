@@ -307,3 +307,30 @@ fn a_quit_tells_of_the_adds_it_cuts_off(cx: &mut TestAppContext) {
     let told = TOLD.take();
     assert!(told.len() == 1 && told[0].starts_with("“Torrent 9” was not added"), "{told:?}");
 }
+
+/// A search that was called off is over: a quit does not tell of it, and tells of the same link looked for anew.
+#[gpui_kit::test]
+fn a_quit_is_silent_about_a_search_called_off(cx: &mut TestAppContext) {
+    let mut w = with_windows(cx, Look::Tablo);
+    let disk = Disk::sleeps();
+    let link = Source::Magnet(format!("magnet:?xt=urn:btih:{:040x}&dn=Torrent+9", 9));
+    let begin = |w: &mut Win| {
+        w.update_model(|m, cx| m.receive_as(Kind::Intake, vec![link.clone()], cx));
+        w.frames(1);
+        w.click_at("g-start");
+        assert_eq!(w.read(|m| m.adding.sought.clone()), std::slice::from_ref(&link));
+    };
+    begin(&mut w);
+    w.update_model(|m, cx| {
+        let id = m.toaster.toasts.iter().find(|t| t.action.is_some()).expect("«Ищем файлы…»").id;
+        m.run_toast_action(id, cx);
+    });
+    w.update_model(|m, _| tell_let_go(m));
+    assert_eq!(TOLD.take(), Vec::<String>::new());
+    // The answer to the first search takes nothing from the second.
+    begin(&mut w);
+    drop(disk);
+    w.wait(|m| m.adding.sought.is_empty() && m.adding.under_way.is_empty());
+    let left = w.read(|m| m.toaster.toasts.iter().filter(|t| t.action.is_some() && t.ttl == 0).count());
+    assert_eq!(left, 0, "its note goes with it");
+}

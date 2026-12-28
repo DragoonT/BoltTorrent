@@ -37,7 +37,8 @@ pub(super) struct Early {
 #[derive(Clone)]
 pub(super) struct SearchNote {
     toast: u64,
-    left: Rc<Cell<usize>>,
+    /// Those not settled yet.
+    left: Rc<RefCell<Vec<Source>>>,
     /// «Отменить» was pressed: what is found is not added.
     off: Rc<Cell<bool>>,
 }
@@ -45,24 +46,34 @@ pub(super) struct SearchNote {
 impl SearchNote {
     /// For these links; `start`: the downloads begin as soon as they can.
     fn say(of: &[Source], start: bool, m: &mut AppModel, cx: &mut Context<AppModel>) -> Self {
-        let (n, text) = (of.len(), links::search_words(of, start));
+        let text = links::search_words(of, start);
         let off = Rc::new(Cell::new(false));
+        let left = Rc::new(RefCell::new(of.to_vec()));
         let stop = {
-            let off = off.clone();
+            let (off, left) = (off.clone(), left.clone());
             ToastAction {
                 label: L("Cancel", "Отменить").to_owned(),
-                run: Rc::new(move |_: &mut AppModel, _: &mut Context<AppModel>| off.set(true)),
+                run: Rc::new(move |m: &mut AppModel, _: &mut Context<AppModel>| {
+                    off.set(true);
+                    // Nobody waits for them any more: a quit has nothing to tell of them.
+                    left.take().iter().for_each(|source| m.sought_no_more(source));
+                }),
             }
         };
         // It stays: a link may be looked for for a minute.
         let toast = m.toast(text, ToastTone::Info, Some(0), Some(stop), cx);
-        Self { toast, left: Rc::new(Cell::new(n)), off }
+        Self { toast, left, off }
     }
 
-    /// One of its links is settled.
-    fn settle(&self, m: &mut AppModel, cx: &mut Context<AppModel>) {
-        self.left.set(self.left.get().saturating_sub(1));
-        if self.left.get() == 0 {
+    /// One of its links is settled. One that was called off is so already, and the same link may be looked for
+    /// again by now.
+    fn settle(&self, source: &Source, m: &mut AppModel, cx: &mut Context<AppModel>) {
+        let mut left = self.left.borrow_mut();
+        if let Some(i) = left.iter().position(|s| s == source) {
+            left.remove(i);
+            m.sought_no_more(source);
+        }
+        if left.is_empty() {
             m.dismiss(self.toast, cx);
         }
     }
@@ -76,10 +87,7 @@ async fn settle(
     cx: &mut AsyncApp,
 ) {
     let Early { req, note, keep, apart, kept } = early;
-    model.update(cx, |m, cx| {
-        m.sought_no_more(&req.source);
-        note.settle(m, cx)
-    });
+    model.update(cx, |m, cx| note.settle(&req.source, m, cx));
     if note.off.get() {
         return;
     }
