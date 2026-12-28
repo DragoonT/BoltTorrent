@@ -285,14 +285,14 @@ impl DetailsView {
             };
             row.children(bar)
                 .when(tc.act_w > 0., |d| d.child(div().flex_shrink_0().w(px(tc.act_w))))
-                .child(size_cell(bytes(size), p).w(px(size_w())))
+                .child(size_cell(bytes(size), p).w(px(tc.cols.size)))
                 .when(tc.cols.left, |d| {
                     let left = if some_on && !sums.unknown_yet() {
                         bytes(left)
                     } else {
                         "—".to_owned()
                     };
-                    d.child(size_cell(left, p).w(px(size_w())))
+                    d.child(size_cell(left, p).w(px(tc.cols.left_w)))
                 })
                 .into_any_element()
         }
@@ -447,8 +447,8 @@ impl DetailsView {
                         .children(act),
                 )
             })
-            .child(size_cell(bytes(f.length), p).w(px(size_w())))
-            .when(tc.cols.left, |d| d.child(size_cell(left, p).w(px(size_w()))))
+            .child(size_cell(bytes(f.length), p).w(px(tc.cols.size)))
+            .when(tc.cols.left, |d| d.child(size_cell(left, p).w(px(tc.cols.left_w))))
             .into_any_element()
     }
 

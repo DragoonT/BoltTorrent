@@ -116,9 +116,33 @@ const NAME_ENOUGH: f32 = 200.;
 /// check beside them: the menu of the line and the bar have it all.
 const NAME_ALONE: f32 = 240.;
 
-/// Its column of a size, and of what is left of it.
-fn size_w() -> f32 {
-    64. * scale()
+/// The other columns with a width of their own in the layout (issue #179), in the order of the header.
+const KEYS: [&str; 4] = ["files-done", "files-priority", "files-size", "files-left"];
+/// The least a bar is dragged to, and a size, which is never cut.
+const LEAST_DONE: f32 = 70.;
+const LEAST_SIZE: f32 = 58.;
+/// Play at the end of the actions' place, with the gap before it.
+const PLAY_W: f32 = 32.;
+
+/// The least the columns of [`KEYS`] are dragged to: nothing that stands in them is cut.
+fn least_widths() -> [f32; 4] {
+    let s = scale();
+    [LEAST_DONE * s, prio_width() + PLAY_W, LEAST_SIZE * s, LEAST_SIZE * s]
+}
+
+/// How much the name of a column takes in the header, with the arrow of the order beside it.
+fn label_w(key: FileKey, window: &Window) -> f32 {
+    let size = crate::theme::fs(11.5);
+    (crate::views::tablo::text_width(window, key.label(), size, FontWeight::NORMAL) + 3. + 12. + 1.).ceil()
+}
+
+/// What the columns beside the name are by themselves in a pane `room` wide: as wide as what stands in them, and
+/// as their names, which are longer in some languages.
+fn usual_widths(room: f32, window: &Window) -> [f32; 4] {
+    let s = scale();
+    let least = [done_w(room), 42. + prio_width().max(86. * s), 64. * s, 64. * s];
+    let mut keys = [FileKey::Progress, FileKey::Priority, FileKey::Size, FileKey::Left].into_iter();
+    least.map(|w| keys.next().map_or(w, |key| w.max(label_w(key, window))))
 }
 
 /// The width of what [`DetailsView::file_actions`] puts at the end of Tablo's line: the
@@ -135,8 +159,11 @@ fn actions_width(prio: bool, media: bool, play_slot: bool) -> f32 {
 /// Classic's columns of the files beside the name, and what the name has of the pane.
 #[derive(Clone, Copy, Debug, Default)]
 pub(in crate::views::details) struct FileCols {
-    /// The width of «Done».
+    /// The widths of «Done», of the priority with Play, of the size and of what is left.
     done: f32,
+    act: f32,
+    size: f32,
+    left_w: f32,
     /// What is left to download; the priority; Play.
     left: bool,
     pub(in crate::views::details) prio: bool,
@@ -146,17 +173,19 @@ pub(in crate::views::details) struct FileCols {
     /// The name's own width, and what stays empty at the right end.
     name: f32,
     spare: f32,
+    /// How much wider a column can be dragged: what is empty, and what the name can do without.
+    give: f32,
 }
 
 impl FileCols {
-    fn of(editable: bool, media: bool, done: f32) -> Self {
-        Self { done, left: editable, prio: editable, play: media, ..Self::default() }
+    fn of(editable: bool, media: bool, [done, act, size, left_w]: [f32; 4]) -> Self {
+        Self { done, act, size, left_w, left: editable, prio: editable, play: media, ..Self::default() }
     }
 
     /// The width of the actions' place at the end of a line ([`TreeCtx::act_w`]).
     fn act_w(&self) -> f32 {
         match (self.prio, self.play) {
-            (true, _) => 42. + 86. * scale(),
+            (true, _) => self.act,
             (false, true) => 26.,
             (false, false) => 0.,
         }
@@ -164,12 +193,12 @@ impl FileCols {
 
     /// The most the name can have in a pane `room` wide.
     fn name_room(&self, room: f32) -> f32 {
-        let mut rest = 24. + 12. + self.done + 8. + size_w() + 8.;
+        let mut rest = 24. + 12. + self.done + 8. + self.size + 8.;
         if self.act_w() > 0. {
             rest += self.act_w() + 8.;
         }
         if self.left {
-            rest += size_w() + 8.;
+            rest += self.left_w + 8.;
         }
         (room - rest).max(0.)
     }
@@ -281,7 +310,7 @@ impl DetailsView {
             cx,
         );
         let cols = if compact {
-            FileCols::of(editable, any_media, 0.)
+            FileCols::of(editable, any_media, [0.; 4])
         } else {
             self.file_columns(editable, any_media, !q.is_empty(), window, cx)
         };
@@ -394,9 +423,19 @@ impl DetailsView {
     ) -> FileCols {
         let room = self.pane_width(window, cx);
         let own = self.own_width(NAME_KEY, cx).map(|w| w.max(NAME_LEAST * scale()));
-        let mut c = FileCols::of(editable, media, done_w(room));
+        let usual = usual_widths(room, window);
+        let mut widths = usual;
+        for ((w, key), least) in widths.iter_mut().zip(KEYS).zip(least_widths()) {
+            *w = self.own_width(key, cx).map_or(*w, |own| own.max(least));
+        }
+        let mut c = FileCols::of(editable, media, widths);
         // Dragged narrower than that, it needs no more.
         let enough = own.map_or(NAME_ENOUGH * scale(), |w| w.min(NAME_ENOUGH * scale()));
+        if c.name_room(room) < enough {
+            // Widths kept from a wider pane push no column out of this one.
+            let mut own = widths.into_iter();
+            c = FileCols::of(editable, media, usual.map(|w| own.next().map_or(w, |own| own.min(w))));
+        }
         c.make_room(room, enough);
         let whole = c.name_room(room);
         let wants = own.unwrap_or_else(|| {
@@ -411,6 +450,7 @@ impl DetailsView {
             asks.fold(320. * scale(), f32::max)
         });
         (c.name, c.spare) = (whole.min(wants), (whole - wants).max(0.));
+        c.give = (whole - enough.min(c.name)).max(0.);
         c
     }
 

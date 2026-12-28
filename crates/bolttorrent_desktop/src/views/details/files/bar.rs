@@ -19,21 +19,22 @@ impl DetailsView {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let shown = self.file_columns(editable, media, flat, window, cx);
-        let (act_w, done_w, name_w, spare) = (shown.act_w(), shown.done, shown.name, shown.spare);
+        let (act_w, name_w, spare) = (shown.act_w(), shown.name, shown.spare);
         // (key, width (None: what is left), right-aligned), as `file_row` lays its cells out.
         let mut cols: Vec<(Option<FileKey>, Option<f32>, bool)> = vec![
             (Some(FileKey::Name), None, false),
-            (Some(FileKey::Progress), Some(done_w), false),
+            (Some(FileKey::Progress), Some(shown.done), false),
         ];
         if act_w > 0. {
             // Air's place for ▶ has no name: its files have no priority.
             cols.push((shown.prio.then_some(FileKey::Priority), Some(act_w), false));
         }
-        // «Priority» over the select, which stands at the end of its place, before ▶'s.
-        let prio_at = act_w - prio_width() - if media { 32. } else { 0. };
-        cols.push((Some(FileKey::Size), Some(size_w()), true));
+        // «Priority» over the select, which stands at the end of its place, before ▶'s; a long word begins earlier.
+        let prio_at = act_w - prio_width() - if media { PLAY_W } else { 0. };
+        let prio_at = prio_at.min(act_w - label_w(FileKey::Priority, window));
+        cols.push((Some(FileKey::Size), Some(shown.size), true));
         if shown.left {
-            cols.push((Some(FileKey::Left), Some(size_w()), true));
+            cols.push((Some(FileKey::Left), Some(shown.left_w), true));
         }
         let mut head = div()
             .flex_shrink_0()
@@ -82,22 +83,28 @@ impl DetailsView {
                     .when(on, |d| d.text_color(p.text))
                     .when(!on, |d| d.hover(move |s| s.text_color(hover)))
                     .active(move |s| s.text_color(press))
-                    .child(key.label())
+                    // In a column dragged narrower than its name the end of the name goes, not its beginning.
+                    .child(div().min_w_0().truncate().child(key.label()))
                     .children(arrow)
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.model.update(cx, |m, cx| m.set_file_order(next, cx));
                     })),
             );
         }
-        let name = super::super::pane::edges::Edge {
-            key: NAME_KEY,
-            x: 24. + name_w + 4.,
-            sign: 1.,
-            w: name_w,
-            least: NAME_LEAST * scale(),
-            room: spare,
-        };
-        self.with_edges(head, id, vec![name], p, cx).into_any_element()
+        // Each is dragged by its right edge: what is empty at the end gives the difference, then the name.
+        let edge = |key, x: f32, w, least, room| super::super::pane::edges::Edge { key, x: x + 4., sign: 1., w, least, room };
+        let mut x = 24. + name_w;
+        let mut edges = vec![edge(NAME_KEY, x, name_w, NAME_LEAST * scale(), spare)];
+        let there = [true, act_w > 0., true, shown.left];
+        let widths = [shown.done, act_w, shown.size, shown.left_w];
+        for (i, (key, least)) in KEYS.into_iter().zip(least_widths()).enumerate().filter(|(i, _)| there[*i]) {
+            x += 8. + widths[i];
+            // Air's place for ▶ is as wide as ▶.
+            if i != 1 || shown.prio {
+                edges.push(edge(key, x, widths[i], least, shown.give));
+            }
+        }
+        self.with_edges(head, id, edges, p, cx).into_any_element()
     }
 
     /// Classic's header pinned over the top of the pane while the one over the lines is
@@ -313,6 +320,11 @@ impl DetailsView {
             // As wide as the longest of them asks for.
             _ => 92. * longer(&[("Done", "Готово"), ("Priority", "Приоритет"), ("Left", "Осталось")]),
         };
+        // Wide enough for the longest of them, as wide as its letters are and at any size of the text.
+        let widest = FileKey::ALL.into_iter().filter(|k| editable || k.for_air()).map(|k| {
+            crate::views::tablo::text_width(window, k.label(), crate::theme::fs(12.), FontWeight::NORMAL)
+        });
+        let width = widest.fold(width, |w: f32, label| w.max((label + 32.).ceil()));
         let select = self.select_with_popup(
             "ft-order",
             order.by.label(),

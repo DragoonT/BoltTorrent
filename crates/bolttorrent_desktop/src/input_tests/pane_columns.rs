@@ -294,3 +294,76 @@ fn a_narrow_pane_keeps_the_names_of_the_files(cx: &mut TestAppContext) {
     right_click(&mut w);
     assert!(w.drawn("file-menu-copy") && !w.drawn("file-menu-high") && !w.drawn("file-menu-play"));
 }
+
+/// Issue #179: every column of the files has an edge, its right one.
+#[gpui_kit::test]
+fn the_files_columns_are_dragged(cx: &mut TestAppContext) {
+    let mut w = on(cx, PaneTab::Files);
+    let of = ["Name", "Progress", "Priority", "Size", "Left"];
+    let all = |w: &mut Win| of.map(|c| at(w, &format!("ft-th-{c}")));
+    let first = all(&mut w);
+    for (i, key) in [(1, "done"), (2, "priority"), (3, "size"), (4, "left")] {
+        let edge = format!("ft-th-edge-files-{key}");
+        let was = all(&mut w);
+        pull(&mut w, &edge, 40.);
+        let now = all(&mut w);
+        assert!((now[i].size.width - was[i].size.width - px(40.)).abs() < px(3.), "{key}: {was:?} {now:?}");
+        assert_eq!(now[..i], was[..i], "{key}: those before it stay");
+        assert!((now[i].left() - was[i].left()).abs() < px(1.), "{key}: it grows under the pointer");
+        // Never out of the pane: the name gives what is empty, and more of itself, but stays a name.
+        pull(&mut w, &edge, 5000.);
+        let most = all(&mut w);
+        assert!(most[4].right() <= px(1430. - 11.), "{key}: {most:?}");
+        assert!(most[0].size.width >= drawn_w(200.) - px(2.), "{key}: {most:?}");
+        pull(&mut w, &edge, -5000.);
+        let least = all(&mut w)[i].size.width;
+        assert!(least >= drawn_w(58.) - px(1.) && least < was[i].size.width, "{key}: {least:?}");
+        double_click(&mut w, &edge);
+        assert_eq!(all(&mut w)[i].size.width, first[i].size.width, "{key}: as it was");
+    }
+    assert_eq!(all(&mut w), first);
+    assert!(w.read(|m| m.prefs.layout.classic.pane_widths.is_empty()));
+
+    // Kept from a wide pane they push no column out of a narrow one, and are back with the room.
+    w.update_model(|m, cx| {
+        m.edit_layout(
+            |l| {
+                for key in ["files-done", "files-size", "files-left"] {
+                    l.classic.set_pane_width(key, Some(200.));
+                }
+            },
+            cx,
+        )
+    });
+    w.frames(3);
+    assert!((at(&mut w, "ft-th-Size").size.width - drawn_w(200.)).abs() < px(2.));
+    w.cx.simulate_resize(gpui_kit::size(px(960.), px(766.)));
+    w.frames(3);
+    let narrow = all(&mut w);
+    assert!(narrow[0].size.width >= drawn_w(200.) - px(2.) && narrow[4].right() <= px(960.), "{narrow:?}");
+    w.cx.simulate_resize(gpui_kit::size(px(1430.), px(766.)));
+    w.frames(3);
+    assert!((at(&mut w, "ft-th-Size").size.width - drawn_w(200.)).abs() < px(2.));
+}
+
+/// Issue #179: a name of a column is seen whole in every language there is, with the arrow of the order beside it.
+#[gpui_kit::test]
+fn the_names_of_the_files_columns_are_whole(cx: &mut TestAppContext) {
+    use crate::i18n::{Lang, own_lang, set_lang};
+    let _g = own_lang();
+    let mut w = on(cx, PaneTab::Files);
+    for lang in Lang::packed() {
+        set_lang(lang);
+        w.update_model(|m, cx| m.edit_layout(|_| (), cx));
+        w.frames(3);
+        for key in crate::layout::FileKey::ALL {
+            let cell = at(&mut w, &format!("ft-th-{key:?}"));
+            let text = w.cx.update(|window, _| {
+                let size = crate::theme::fs(11.5);
+                crate::views::tablo::text_width(window, key.label(), size, gpui_kit::FontWeight::NORMAL)
+            });
+            assert!(cell.size.width >= px(text + 15.), "{lang:?} {}: {cell:?}, {text}", key.label());
+        }
+    }
+    set_lang(Lang::En);
+}
