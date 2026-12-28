@@ -466,6 +466,35 @@ fn a_season_is_counted_anew_and_the_others_are_not() {
     assert_eq!(told(&lines)[1..], ["Show - S01E01 - Two.mkv", "BelowOne", "Show - S00E01 - Extra.mkv"]);
 }
 
+/// One name that cannot be the rule of the others: it stays the name of that file.
+#[test]
+fn a_new_season_is_not_learnt_from_what_stands_apart() {
+    // Counted through: where the second season begins, the first one ends.
+    let files: Vec<String> = (1..=36).map(|n| format!("ep {n:02} - T.mkv")).collect();
+    let show = of("Show", &files.iter().map(String::as_str).collect::<Vec<_>>());
+    assert_eq!(show.learn(&Choice::default(), 12, "Show - S02E01 - T.mkv"), None);
+    // The first ones left out, it is a rule for the rest.
+    let rest = Choice { ticked: (0..12).map(|i| (i, false)).collect(), ..Choice::default() };
+    let next = show.learn(&rest, 12, "Show - S02E01 - T.mkv").unwrap();
+    assert_eq!(told(&show.plan(&next).unwrap())[35], "Show - S02E24 - T.mkv");
+    // The folder says which files are of that season, and all of them have a place.
+    let files = ["Season 1/ep 12 - A.mkv", "Season 2/ep 13 - B.mkv", "Season 2/ep 14 - C.mkv"];
+    let next = of("Show", &files).learn(&Choice::default(), 1, "Show - S02E01 - B.mkv").unwrap();
+    assert_eq!(told(&of("Show", &files).plan(&next).unwrap())[2], "Show - S02E02 - C.mkv");
+
+    let zero = ["ep 0 - Pilot.mkv", "ep 1 - A.mkv", "ep 2 - B.mkv"];
+    assert_eq!(learned("Show", &zero, "Show - S00E00 - Pilot.mkv"), None);
+    assert_eq!(learned("Show", &zero, "Show - S00E01 - Pilot.mkv"), None);
+    assert_eq!(learned("Show", &zero, "Show - S02E00 - Pilot.mkv"), None);
+    assert_eq!(learned("Show", &zero[1..], "Show - S00E01 - A.mkv"), None);
+    assert_eq!(learned("Show", &["Tape 0 x.mkv", "Tape 1 y.mkv", "Tape 2 z.mkv"], "Show S00E00 x.mkv"), None);
+    // The season is the one they have: only the looks are learnt, or a count that begins with 0.
+    assert_eq!(learned("Show", &zero, "Show 1x00 Pilot.mkv").unwrap()[1], "Show 1x01 A.mkv");
+    assert_eq!(learned("Show", &zero, "Show - S01E01 - Pilot.mkv").unwrap()[2], "Show - S01E03 - B.mkv");
+    // Nobody else is there to be taken along.
+    assert_eq!(learned("Show", &zero[..1], "Show - S00E01 - Pilot.mkv").unwrap(), ["Show - S00E01 - Pilot.mkv"]);
+}
+
 #[test]
 fn a_date_has_no_number_of_an_episode() {
     let files = ["2024-03-05 Guest.mkv", "2024-03-06 Host.mkv", "2024-04-05 Other.mkv"];
