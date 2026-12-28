@@ -401,25 +401,44 @@ async fn two_torrents_share_it() {
     case.w.close().await;
 }
 
-/// While one torrent leaves with the last part, another one comes with its first.
-#[test]
-fn it_is_made_while_it_is_removed() {
-    let dir = tempfile::tempdir().unwrap();
-    let folder = crate::disk::parts_beside(dir.path());
+/// While one torrent comes with its first part or leaves with its last, others try the same folder and come into the list:
+/// none of them finds it unfit.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn neighbours_do_not_get_in_each_others_way() {
+    let mut case = new_download().await;
+    let (bytes, meta) = read_seed_metainfo(&case.w.seed()).unwrap();
+    let mut fresh = case.w.seed();
+    // Nothing of it is on the disk.
+    fresh.folder = case.w.root().join("dl").join("Fresh");
+    let (folder, sh) = (case.folder.clone(), case.sh().clone());
+    let is_over = AtomicBool::new(false);
     std::thread::scope(|s| {
-        let comes = s.spawn(|| {
-            for i in 0..300 {
-                let of = folder.join(format!("{i:040}"));
-                crate::disk::make_parts_dir(&of).unwrap();
-                fs::write(of.join("1.part"), b"x").unwrap();
-                fs::remove_dir_all(&of).unwrap();
-            }
-        });
-        while !comes.is_finished() {
-            drop_parts_folder(&folder);
-            std::thread::sleep(Duration::from_micros(500));
+        for letter in ["b", "c"] {
+            let (folder, is_over) = (&folder, &is_over);
+            s.spawn(move || {
+                let hash = letter.repeat(40);
+                while !is_over.load(Ordering::Acquire) {
+                    crate::disk::make_parts_dir(&folder.join(&hash)).unwrap();
+                    fs::write(folder.join(&hash).join("1.part"), b"x").unwrap();
+                    sweep(folder, &hash, |_| false);
+                    drop_parts_folder(folder);
+                }
+            });
         }
+        let comes = s.spawn(|| {
+            (0..500).filter(|_| {
+                let mut seed = Seed { parts: None, ..fresh.clone() };
+                sh.give_parts_a_place(&mut seed, &meta, &bytes, false);
+                can_hold_parts(&folder).is_err() || seed.parts.is_none()
+            })
+            .count()
+        });
+        let refused = comes.join();
+        is_over.store(true, Ordering::Release);
+        assert_eq!(refused.unwrap(), 0);
     });
+    drop(sh);
+    case.w.close().await;
 }
 
 /// The person moved the whole folder by hand, the hidden one with it, and shows where the files are now.

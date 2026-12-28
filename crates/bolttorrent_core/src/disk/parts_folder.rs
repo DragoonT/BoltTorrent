@@ -50,38 +50,62 @@ pub(crate) fn is_name_taken(folder: &Path) -> bool {
     is_beside(folder) && std::fs::symlink_metadata(folder).is_ok_and(|m| !m.is_dir())
 }
 
-/// Makes the folder of a torrent in the folder for parts. The one beside the downloads is hidden, and another torrent
-/// that leaves may remove it, empty, at this very moment.
-pub(crate) fn make_parts_dir(dir: &Path) -> std::io::Result<()> {
-    use std::io::ErrorKind::{NotFound, PermissionDenied};
-    let folder = dir.parent().filter(|f| is_beside(f));
-    if folder.is_some_and(is_name_taken) {
-        return Err(std::io::Error::other(format!("{} is not a folder", dir.parent().unwrap_or(dir).display())));
-    }
+/// One thing at a time is done with such a folder: made, tried or removed. Held for a moment, never over a copy; another
+/// folder, on a drive that does not answer say, has a lock of its own.
+fn with_folder<T>(folder: &Path, work: impl FnOnce() -> T) -> T {
+    static LOCKS: Mutex<BTreeMap<PathBuf, Weak<Mutex<()>>>> = Mutex::new(BTreeMap::new());
+    let lock = {
+        let mut locks = LOCKS.lock();
+        locks.retain(|_, lock| lock.strong_count() > 0);
+        let known = locks.get(folder).and_then(Weak::upgrade);
+        known.unwrap_or_else(|| {
+            let lock = Arc::default();
+            locks.insert(folder.to_owned(), Arc::downgrade(&lock));
+            lock
+        })
+    };
+    let _held = lock.lock();
+    work()
+}
+
+/// `create_dir_all`, tried again when somebody else does something with the folder at this very moment: another program, or
+/// this one by another name of it. Windows denies what is asked of a folder on its way out.
+fn make(dir: &Path) -> std::io::Result<()> {
+    use std::io::ErrorKind::{AlreadyExists, NotFound, PermissionDenied};
     let mut tries = 0;
     loop {
         match std::fs::create_dir_all(dir) {
-            // Windows denies what is asked of a folder on its way out. A folder nobody may write to says the same.
-            Err(e)
-                if folder.is_some()
-                    && (e.kind() == NotFound && tries < 200 || e.kind() == PermissionDenied && tries < 20) =>
-            {
+            Err(e) if matches!(e.kind(), AlreadyExists | NotFound | PermissionDenied) && tries < 10 => {
                 tries += 1;
                 std::thread::sleep(Duration::from_millis(2));
             }
-            Err(e) => return Err(e),
-            Ok(()) => break,
+            made => return made,
         }
     }
-    if let Some(folder) = folder {
+}
+
+/// Makes the folder of a torrent in the folder for parts. The one beside the downloads is hidden.
+pub(crate) fn make_parts_dir(dir: &Path) -> std::io::Result<()> {
+    let Some(folder) = dir.parent().filter(|f| is_beside(f)) else { return std::fs::create_dir_all(dir) };
+    with_folder(folder, || {
+        if is_name_taken(folder) {
+            return Err(std::io::Error::other(format!("{} is not a folder", folder.display())));
+        }
+        make(dir)?;
         hide(folder);
-    }
-    Ok(())
+        Ok(())
+    })
 }
 
 /// The folder beside the downloads goes when nothing is left in it. Any other one is the person's own.
 pub(crate) fn drop_parts_folder(folder: &Path) {
-    if is_beside(folder) && !is_name_taken(folder) {
+    if is_beside(folder) {
+        with_folder(folder, || drop_if_empty(folder));
+    }
+}
+
+fn drop_if_empty(folder: &Path) {
+    if !is_name_taken(folder) {
         let _ = std::fs::remove_dir(folder);
     }
 }
@@ -89,15 +113,19 @@ pub(crate) fn drop_parts_folder(folder: &Path) {
 /// Whether parts can be written into the folder beside the downloads. It is there afterwards only if it was before.
 /// Where they are saved is made by the download itself: nothing is asked of a folder that is not there yet.
 pub(crate) fn can_hold_parts(folder: &Path) -> anyhow::Result<()> {
-    ensure!(!is_name_taken(folder), "{} is not a folder", folder.display());
-    if !folder.parent().is_some_and(Path::is_dir) {
-        return Ok(());
-    }
-    let tried = (|| {
-        std::fs::create_dir_all(folder)?;
-        hide(folder);
-        tempfile::Builder::new().prefix(".bolttorrent-").tempfile_in(folder)?.close()
-    })();
-    drop_parts_folder(folder);
-    tried.with_context(|| format!("Could not write to {}", folder.display()))
+    with_folder(folder, || {
+        ensure!(!is_name_taken(folder), "{} is not a folder", folder.display());
+        if !folder.parent().is_some_and(Path::is_dir) {
+            return Ok(());
+        }
+        let tried = try_folder(folder);
+        drop_if_empty(folder);
+        tried.with_context(|| format!("Could not write to {}", folder.display()))
+    })
+}
+
+fn try_folder(folder: &Path) -> std::io::Result<()> {
+    make(folder)?;
+    hide(folder);
+    tempfile::Builder::new().prefix(".bolttorrent-").tempfile_in(folder)?.close()
 }
