@@ -563,6 +563,31 @@ impl DailyArchive {
     }
 }
 
+/// What a download had when the last of its files was left out (issue #178), see `Seed::leave_all_out`.
+#[derive(Debug, Default, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct BeforeNone {
+    /// The files it downloaded; None: all of them.
+    pub files: Option<Vec<usize>>,
+    pub finished_unix: Option<u64>,
+    /// `Manual` or `Ratio`; None: it ran, or waited for something that is not its person.
+    pub pause_reason: Option<PauseReason>,
+    pub forced: bool,
+    /// By file index: how much of each was here. Empty: not known.
+    pub have: Vec<u64>,
+}
+
+impl BeforeNone {
+    /// How much of a file is on the disk, as far as is known.
+    pub(crate) fn have_of(&self, index: usize, length: u64) -> u64 {
+        let chosen = self.files.as_ref().is_none_or(|files| files.contains(&index));
+        if chosen && self.finished_unix.is_some() {
+            return length;
+        }
+        self.have.get(index).copied().unwrap_or(0).min(length)
+    }
+}
+
 #[derive(Debug, Default, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Seed {
     /// Lower-case hex info hash.
@@ -578,9 +603,12 @@ pub struct Seed {
     pub paused: bool,
     #[serde(default)]
     pub kind: Kind,
-    /// The files it downloads. None: all of them. Empty: none is chosen yet (`has_no_files`).
+    /// The files it downloads. None: all of them. Empty: none is chosen (`has_no_files`).
     #[serde(default)]
     pub only_files: Option<Vec<usize>>,
+    /// Intake, while none of its files is chosen: what it had before the last of them was left out.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub before_none: Option<Box<BeforeNone>>,
     #[serde(default)]
     pub queue_pos: u32,
     #[serde(default)]
@@ -882,11 +910,38 @@ impl Seed {
         self.root(multi_file) == crate::adding::Root::Own
     }
 
-    /// Added with no file chosen (issue #104). It stands until some are: nothing starts it
+    /// Added with no file chosen (issue #104), or all of them were left out later (issue #178,
+    /// `leave_all_out`). It stands until some are: nothing starts it
     /// (`set_pause_reason`), and it never goes into a session (`attach_ready`), where "0 of 0 bytes"
     /// would be a finished download.
     pub fn has_no_files(&self) -> bool {
         self.only_files.as_ref().is_some_and(Vec::is_empty)
+    }
+
+    /// None of its files is chosen from now on: it stands as one nobody has begun, and what it had is kept
+    /// for when some are chosen again (`take_back`). `have`: how much of each file is here, where that is known.
+    pub(crate) fn leave_all_out(&mut self, have: Vec<u64>) {
+        let had = BeforeNone {
+            files: self.only_files.replace(Vec::new()),
+            finished_unix: self.finished_unix.take(),
+            // The queue, the session's pause and the disk guard judge anew.
+            pause_reason: self.pause_reason.filter(|r| matches!(r, PauseReason::Manual | PauseReason::Ratio)),
+            forced: std::mem::take(&mut self.forced),
+            have,
+        };
+        self.high_files.clear();
+        self.before_none = Some(Box::new(had));
+        self.set_pause_reason(Some(PauseReason::Manual));
+    }
+
+    /// Takes `leave_all_out` back: files are about to be chosen again. One that was added without any has
+    /// nothing to take back.
+    pub(crate) fn take_back(&mut self) {
+        let Some(had) = self.before_none.take() else { return };
+        self.only_files = had.files;
+        self.finished_unix = had.finished_unix;
+        self.forced = had.forced;
+        self.set_pause_reason(had.pause_reason);
     }
 
     /// The one place where a torrent starts, waits or stops. One with no file chosen stays paused,

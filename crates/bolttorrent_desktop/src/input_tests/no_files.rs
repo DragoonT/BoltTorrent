@@ -1,10 +1,11 @@
-//! Issue #104: a torrent added paused with no file chosen, from the add dialog to its Files tab.
+//! Issue #104: a torrent added paused with no file chosen, from the add dialog to its Files tab. Issue #178: all
+//! files of one in the list are left out there.
 
 use gpui_kit::{TestAppContext, px};
 
-use super::{Win, add_names::Temp, open};
+use super::{Win, add_names::Temp, delete_files::files_of, open};
 use crate::{
-    api::{Kind, StateName},
+    api::{Kind, StateName, Torrent},
     model::{DetailsTab, PaneTab, ToastAction},
     prefs::Look,
     stops::Stop,
@@ -102,5 +103,42 @@ fn a_line_without_files_says_what_becomes_of_it(cx: &mut TestAppContext) {
             (all.len(), all.iter().filter(|t| t.no_files).count())
         });
         assert_eq!(empty, (had + 2, 1), "{look:?}");
+    }
+}
+
+/// The bar says what becomes of it, Apply does it, and with files ticked again the torrent goes on as it did.
+#[gpui_kit::test]
+fn all_files_are_left_out_on_the_files_tab(cx: &mut TestAppContext) {
+    for look in [Look::Tablo, Look::Classic] {
+        for whole in [false, true] {
+            let mut w = open(cx, look);
+            let several: Vec<String> = w.read(|m| {
+                let runs = |t: &&Torrent| {
+                    let state = if whole { StateName::Seeding } else { StateName::Downloading };
+                    t.kind == Kind::Intake && t.state == state && t.finished == whole && !t.no_files
+                };
+                m.snap.as_ref().unwrap().torrents.iter().filter(runs).map(|t| t.info_hash.clone()).collect()
+            });
+            let files = w.read(|m| m.backend());
+            let rows = |hash: &str| futures::executor::block_on(files.files().rows(hash)).unwrap();
+            let hash = several.into_iter().find(|h| rows(h).len() > 1 && rows(h).iter().all(|f| f.included));
+            let hash = hash.expect("a torrent of several files");
+            files_of(&mut w, look, |t| t.info_hash == hash);
+            let was = w.read(|m| m.torrent(&hash).unwrap().clone());
+            w.click_at("ft-all");
+            w.frames(2);
+            w.click_at("dt-apply");
+            w.wait(|m| m.torrent(&hash).is_some_and(|t| t.no_files));
+            let t = w.read(|m| m.torrent(&hash).unwrap().clone());
+            assert_eq!((t.state, Stop::of(&t), t.finished), (StateName::Paused, Some(Stop::NoFiles), false));
+            w.tick_until("the bar goes", |w| !w.drawn("dt-apply"));
+
+            w.click_at("ft-all");
+            w.frames(2);
+            w.click_at("dt-apply");
+            w.wait(|m| m.torrent(&hash).is_some_and(|t| !t.no_files));
+            let t = w.read(|m| m.torrent(&hash).unwrap().clone());
+            assert_eq!((t.state, t.finished, t.finished_unix), (was.state, whole, was.finished_unix), "{look:?}");
+        }
     }
 }

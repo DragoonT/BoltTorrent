@@ -328,7 +328,8 @@ impl DetailsView {
         for line in self.check_items(t, &menu.files, menu.folder, p, cx) {
             card = card.child(line);
         }
-        if t.kind == Kind::Intake {
+        // One file at least stays: with none chosen there is nothing to delete beside it.
+        if t.kind == Kind::Intake && !t.no_files {
             let these = self.deletable(Some(&menu.files));
             let unticked = self.deletable(None);
             let all = (unticked.len() > 1 && unticked != these).then(|| {

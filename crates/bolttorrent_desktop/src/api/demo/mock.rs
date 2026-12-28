@@ -14,6 +14,8 @@ pub(super) struct MockTorrent {
     pub(super) t: Torrent,
     pub(super) files: Vec<MockFile>,
     pub(super) only: Option<HashSet<u32>>,
+    /// Issue #178: as it was before the last of its files was left out.
+    pub(super) before_none: Option<Box<(Torrent, Option<HashSet<u32>>)>>,
     /// Target speeds the live values drift around.
     pub(super) up_base: f64,
     pub(super) down_base: f64,
@@ -42,6 +44,7 @@ impl Clone for MockTorrent {
                 })
                 .collect(),
             only: self.only.clone(),
+            before_none: self.before_none.clone(),
             up_base: self.up_base,
             down_base: self.down_base,
             pieces: self.pieces,
@@ -670,6 +673,7 @@ pub(super) fn make_torrent(r: &mut Rng, hash_n: &mut u32, s: &Seed, now: u64) ->
         t,
         files,
         only: None,
+        before_none: None,
         up_base: s.up.unwrap_or(0.0),
         down_base: s.down.unwrap_or(0.0),
         pieces: (total_f / (4.0 * MB)).round().clamp(64.0, 4000.0) as u32,

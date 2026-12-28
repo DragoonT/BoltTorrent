@@ -63,7 +63,9 @@ impl Engine {
                             if included && seed.finished_unix.is_some() {
                                 file.length
                             } else {
-                                0
+                                // Issue #178: none is chosen, and what is here stays here.
+                                let had = seed.before_none.as_ref();
+                                had.map_or(0, |had| had.have_of(file.index, file.length))
                             }
                         }),
                     ),
@@ -141,17 +143,25 @@ impl Shared {
 
     /// Changes the files a download fetches. Call with `op_lock` held.
     async fn select_files(&self, hash: &str, mut files: Vec<usize>) -> anyhow::Result<()> {
+        if files.is_empty() {
+            return self.leave_all_out(hash).await;
+        }
         let (back, parts) = (self.deleted_among(hash, &files), self.parts_among(hash, &files));
         // Files left out now may leave parts for the folder for them (issue #55).
         self.parts_due(hash);
         if back.is_empty() && parts.is_empty() {
-            let had_none = self.seed(hash).is_ok_and(|seed| seed.has_no_files());
+            let (had_none, had) =
+                self.seed(hash).map_or((false, false), |seed| (seed.has_no_files(), seed.before_none.is_some()));
             let chosen = self.select_files_there(hash, files).await;
             let has_some = self.seed(hash).is_ok_and(|seed| !seed.has_no_files());
             if had_none && has_some && !self.waits_to_load(hash) {
-                // Its first files (issue #104): a download as any other from now on. By the record and not by the
+                // Files again (issues #104, #178): a download as any other from now on. By the record and not by the
                 // answer: the choice may be kept though something after it failed.
                 self.back_to_session(hash).await;
+                if had && self.seed(hash).is_ok_and(|seed| seed.paused) && self.has_fastresume.lock().contains(hash) {
+                    // Paused too it says at once what it has: a short look at most, its pieces are known.
+                    self.paused_checks.lock().insert(hash.to_owned());
+                }
             }
             return chosen;
         }
@@ -167,6 +177,46 @@ impl Shared {
         let chosen = self.select_files_there(hash, files).await;
         self.back_to_session(hash).await;
         chosen
+    }
+
+    /// None of its files is wanted any more (issue #178). It leaves its session, where "0 of 0 bytes" would be a
+    /// finished download, and stands as one added without files (`Seed::has_no_files`). Nothing on the disk is
+    /// touched, and its saved pieces stay for when files are chosen again. Call with `op_lock` held.
+    async fn leave_all_out(&self, hash: &str) -> anyhow::Result<()> {
+        self.ensure_not_moving(hash)?;
+        self.ensure_drop_over(hash)?;
+        let seed = self.seed(hash)?;
+        ensure!(
+            seed.kind == Kind::Intake,
+            "File selection is available only for downloads"
+        );
+        if seed.has_no_files() {
+            return Ok(());
+        }
+        self.stop_folder_checks(std::iter::once(hash));
+        self.end_file_check(hash, FilesCheckEnd::Interrupted).await;
+        let mut have = Vec::new();
+        if let Some(session) = self.collected(Kind::Intake)
+            && let Some(handle) = torrent_handle(Some(&session), hash)
+        {
+            let stats = handle.stats();
+            if matches!(stats.state, TorrentStatsState::Live | TorrentStatsState::Paused) {
+                have = stats.file_progress;
+            }
+            self.take_out(&session, &handle).await?;
+        }
+        let left = self.edit_seed(hash, |seed| {
+            seed.leave_all_out(have);
+            Ok(())
+        });
+        if let Err(e) = left.await {
+            self.back_to_session(hash).await;
+            return Err(e);
+        }
+        // What was wrong with files that nobody wants now is no trouble.
+        self.seed_errors.lock().remove(hash);
+        self.passing.over(hash);
+        self.finish_action(Kind::Intake).await
     }
 
     /// `select_files` for files none of which was deleted from the disk.
@@ -185,7 +235,9 @@ impl Shared {
         let session = self.collected(seed.kind);
         let handle = torrent_handle(session.as_ref(), hash);
         // Out of qBittorrent's folder `.unwanted` (issue #54).
-        let seed = self.out_of_unwanted(seed, &files).await?;
+        let mut seed = self.out_of_unwanted(seed, &files).await?;
+        // Files again after none (issue #178): it is the download it was before that, with these.
+        seed.take_back();
         // Before the session can make them (`qb_disk.rs`).
         let apart = self.keep_new_files_apart(&seed, &files).await?;
         if let (Some(session), Some(handle)) = (&session, &handle) {
@@ -211,7 +263,11 @@ impl Shared {
         let complete = handle.as_ref().is_some_and(|h| h.stats().finished)
             || seed.finished_unix.is_some() && fewer
             || handle.is_none() && self.is_lost(&seed).await;
+        let selected = self.metainfo(hash)?.selected_bytes(Some(&files));
+        let settings = self.store.lock().settings.clone();
         let result = self.edit_seed(hash, |seed| {
+            let had_none = seed.before_none.is_some();
+            seed.take_back();
             seed.high_files.retain(|i| files.contains(i));
             seed.only_files = Some(files);
             if !complete {
@@ -219,6 +275,10 @@ impl Shared {
                 if seed.pause_reason == Some(PauseReason::Ratio) {
                     seed.set_pause_reason(None);
                 }
+            }
+            if had_none && crate::share::due_removal(seed, selected, &settings).is_some() {
+                // Of fewer bytes the same upload is a higher ratio: a choice of files takes no torrent off the list.
+                seed.set_pause_reason(Some(PauseReason::Manual));
             }
             Ok(())
         })
@@ -290,10 +350,6 @@ impl Shared {
         selected.dedup();
         high.sort_unstable();
         high.dedup();
-        ensure!(
-            !selected.is_empty(),
-            "At least one file must be downloaded. To stop the whole download, pause it"
-        );
         self.select_files(hash, selected).await?;
         let seed = self.edit_seed(hash, |seed| {
             seed.high_files = high;

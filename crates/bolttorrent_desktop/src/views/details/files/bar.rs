@@ -383,44 +383,42 @@ impl DetailsView {
         let s = bytes(size);
         let empty = sel.is_empty();
         let h = t.info_hash.clone();
-        let mut apply = button(
+        let apply = button(
             "dt-apply",
             Variant::Primary,
             false,
             None,
             L("Apply", "Применить"),
-            empty,
+            false,
             p,
         )
-        .debug_selector(|| "dt-apply".into());
-        if !empty {
-            apply = apply.on_click(cx.listener(move |this, _, _, cx| {
-                let (hash, h) = (h.clone(), h.clone());
-                let pick: Vec<u32> = this.sel.iter().flatten().copied().collect();
-                let task = this.call(
-                    L(
-                        "Couldn't change the file selection",
-                        "Не удалось сменить выбор файлов",
-                    ),
-                    move |b| b.files().set_files(&h, pick),
-                    cx,
-                );
-                cx.spawn(
-                    async move |this: gpui_kit::WeakEntity<Self>, cx: &mut gpui_kit::AsyncApp| {
-                        if task.await.is_some() {
-                            let _ = this.update(cx, |this, cx| {
-                                // Another torrent's ticks by now are not applied yet.
-                                if this.hash.as_deref() == Some(hash.as_str()) {
-                                    this.dirty = false;
-                                    this.reload_files(cx);
-                                }
-                            });
-                        }
-                    },
-                )
-                .detach();
-            }));
-        }
+        .debug_selector(|| "dt-apply".into())
+        .on_click(cx.listener(move |this, _, _, cx| {
+            let (hash, h) = (h.clone(), h.clone());
+            let pick: Vec<u32> = this.sel.iter().flatten().copied().collect();
+            let task = this.call(
+                L(
+                    "Couldn't change the file selection",
+                    "Не удалось сменить выбор файлов",
+                ),
+                move |b| b.files().set_files(&h, pick),
+                cx,
+            );
+            cx.spawn(
+                async move |this: gpui_kit::WeakEntity<Self>, cx: &mut gpui_kit::AsyncApp| {
+                    if task.await.is_some() {
+                        let _ = this.update(cx, |this, cx| {
+                            // Another torrent's ticks by now are not applied yet.
+                            if this.hash.as_deref() == Some(hash.as_str()) {
+                                this.dirty = false;
+                                this.reload_files(cx);
+                            }
+                        });
+                    }
+                },
+            )
+            .detach();
+        }));
         let discard = button(
             "dt-discard",
             Variant::Ghost,
@@ -440,7 +438,16 @@ impl DetailsView {
             this.reload_files(cx);
             cx.notify();
         }));
-        let selected = Lf!("{n} selected, {s}", "Выбрано {n}, {s}");
+        // Issue #178: none at all is a choice too, and what becomes of the torrent is said before it.
+        let selected = if empty {
+            L(
+                "Nothing ticked: the torrent will stop, and its files stay on the disk",
+                "Ничего не отмечено: раздача остановится, а\u{a0}файлы останутся на\u{a0}диске",
+            )
+            .to_owned()
+        } else {
+            Lf!("{n} selected, {s}", "Выбрано {n}, {s}")
+        };
         let buttons = div().flex().gap(px(8.)).child(discard).child(apply);
         Some(
             div()

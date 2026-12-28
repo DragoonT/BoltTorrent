@@ -182,6 +182,7 @@ impl Shared {
         let _guard = self.op_lock.lock().await;
         let seed = self.seed(hash)?;
         ensure!(seed.kind == Kind::Intake, "Air only seeds and downloads nothing");
+        ensure!(!seed.has_no_files(), load::NO_FILES);
         self.require_session(Kind::Intake)?;
         self.ensure_not_moving(hash)?;
         self.edit_seed(hash, |s| {
