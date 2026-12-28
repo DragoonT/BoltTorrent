@@ -890,7 +890,11 @@ impl ListView {
         let room = w - 2. * PAD - 8. - num_w - 2. - sign_w;
         let still = !matches!(
             t.state,
-            StateName::Seeding | StateName::Downloading | StateName::Checking | StateName::Moving
+            StateName::Seeding
+                | StateName::Downloading
+                | StateName::Checking
+                | StateName::Reserving
+                | StateName::Moving
         );
         let (text, nothing) = if whole(t) {
             let c = copies(t);

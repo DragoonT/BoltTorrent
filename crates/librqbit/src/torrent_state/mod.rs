@@ -9,6 +9,7 @@ mod metadata;
 pub(crate) mod on_disk;
 mod part_sums;
 pub mod paused;
+mod reserving;
 pub mod stats;
 mod streaming;
 mod trackers;
@@ -67,6 +68,7 @@ use self::paused::TorrentStatePaused;
 pub use self::stats::{
     CheckFiles, CheckPhase, CheckStats, CheckedFile, RestOfCheck, TorrentStats, TorrentStatsState,
 };
+pub use self::reserving::ReservedRoom;
 pub use self::streaming::FileStream;
 pub use self::upload_gate::UploadCheckFailure;
 
@@ -214,6 +216,8 @@ pub struct ManagedTorrentShared {
     /// BoltTorrent (issues #100 and #115): the files without their length, of a torrent that stands: a check
     /// changes none. They get it once, when the torrent goes on (`TorrentStateLive::size_left`).
     pub(crate) left_unsized: parking_lot::Mutex<Vec<usize>>,
+    /// BoltTorrent (issue #176): room for whole files is being taken.
+    pub(crate) reserving: reserving::Reserving,
     /// `AddTorrentOptions::ask_about_other_files`, until the word was given.
     pub(crate) asks_first: std::sync::atomic::AtomicBool,
     /// What it asks about. Until then it does not go live.
@@ -230,6 +234,16 @@ pub struct OtherFiles {
 }
 
 impl ManagedTorrentShared {
+    /// These get their length when the torrent goes on (`left_unsized`).
+    pub(crate) fn leave_unsized(&self, files: &[usize]) {
+        let mut left = self.left_unsized.lock();
+        for file in files {
+            if !left.contains(file) {
+                left.push(*file);
+            }
+        }
+    }
+
     /// Adds to the ones it asks about.
     pub(crate) fn note_other_files(&self, files: Vec<usize>, there: Vec<usize>) {
         let mut g = self.other_files.lock();
@@ -1087,6 +1101,7 @@ impl ManagedTorrent {
             live: None,
             check: None,
             rest: None,
+            reserving: None,
         };
 
         {
@@ -1096,6 +1111,7 @@ impl ManagedTorrent {
                     resp.state = S::Initializing { paused: g.paused };
                     resp.progress_bytes = i.get_checked_bytes();
                     resp.check = Some(i.check_stats());
+                    resp.reserving = self.shared.reserving.told();
                 }
                 ManagedTorrentState::Paused(p) => {
                     resp.state = S::Paused;
@@ -1122,6 +1138,7 @@ impl ManagedTorrent {
                         .unwrap_or_default();
                     resp.live = Some(live_stats);
                     resp.rest = l.rest_of_check();
+                    resp.reserving = self.shared.reserving.told();
                 }
                 ManagedTorrentState::Error(e) => {
                     resp.state = S::Error;

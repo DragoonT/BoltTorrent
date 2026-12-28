@@ -116,6 +116,28 @@ impl DiskStorage {
     }
 }
 
+impl DiskStorage {
+    /// `write` with nobody else reading or writing the file meanwhile; `f` gets its path too.
+    fn write_alone<R>(
+        &self,
+        index: usize,
+        f: impl FnOnce(&Path, &File) -> anyhow::Result<R>,
+    ) -> anyhow::Result<R> {
+        // Opens it.
+        self.write(index, |_| Ok(()))?;
+        let path = {
+            let places = self.layout.places.lock();
+            let place = places.get(index).and_then(Option::as_ref);
+            place.and_then(|p| p.on_disk().map(Cow::into_owned)).context("no such file")?
+        };
+        let slot = self.slot(index)?.write();
+        let Slot::Open { file, writable: true } = &*slot else {
+            bail!("the file is closed");
+        };
+        f(&path, file)
+    }
+}
+
 impl TorrentStorage for DiskStorage {
     /// Finds the files that are there. Nothing is opened or created yet.
     fn init(
@@ -261,6 +283,62 @@ impl TorrentStorage for DiskStorage {
         });
         self.layout.mark_changed();
         sized
+    }
+
+    fn reserves(&self) -> bool {
+        self.layout.preallocate
+    }
+
+    fn takes_portions(&self, file_id: usize, length: u64) -> bool {
+        if !self.reserves() || self.layout.kept.contains_key(&file_id) {
+            return false;
+        }
+        let places = self.layout.places.lock();
+        let Some(place) = places.get(file_id).and_then(Option::as_ref) else { return false };
+        let there = place.on_disk();
+        let has = there.as_ref().and_then(|p| std::fs::metadata(p).ok()).map_or(0, |m| m.len());
+        let portion = reserve::portion_of(there.as_deref().unwrap_or(place.folder()));
+        portion.is_some_and(|portion| length > has && length - has > portion)
+    }
+
+    /// Issue #176. Between two portions the file is let go of: a pause or a removal (`take`) gets it then.
+    fn size_in_portions(
+        &self,
+        file_id: usize,
+        length: u64,
+        go_on: &mut dyn FnMut(u64) -> bool,
+    ) -> anyhow::Result<bool> {
+        if !self.takes_portions(file_id, length) {
+            self.ensure_file_length(file_id, length)?;
+            return Ok(true);
+        }
+        let first = {
+            let mut places = self.layout.places.lock();
+            let place = places.get_mut(file_id).and_then(Option::as_mut).context("no such file")?;
+            place.preallocated = true;
+            place.on_disk().and_then(|p| std::fs::metadata(p).ok()).map_or(0, |m| m.len())
+        };
+        let mut at = 0;
+        loop {
+            self.layout.mark_changed();
+            let taken = self.write_alone(file_id, |path, file| {
+                let taken = reserve::next_portion(path, file, at, length);
+                if taken.as_ref().is_err_and(|e| e.kind() == std::io::ErrorKind::StorageFull) {
+                    // The storage of a check is the only one that writes.
+                    reserve::give_back(file, first, !self.checked);
+                }
+                Ok(taken?)
+            });
+            self.layout.mark_changed();
+            at = taken?;
+            self.write(file_id, |file| Ok(reserve::settle_portion(file)?))?;
+            if at >= length {
+                return Ok(true);
+            }
+            if !go_on(at) {
+                return Ok(false);
+            }
+        }
     }
 
     fn data_flusher(&self) -> Option<librqbit::storage::DataFlusher> {

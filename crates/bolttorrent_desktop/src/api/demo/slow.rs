@@ -56,6 +56,23 @@ pub(super) fn seeds() -> Vec<Seed> {
     ]
 }
 
+/// `--scenario reserving`: one has nothing yet, one had a part of its files; two usual ones beside them.
+pub(super) fn reserving() -> Vec<Seed> {
+    use ContentHint::*;
+    let of = |name, size: f64, content, amount, queue| Seed {
+        ratio: Some(2.0),
+        queue: Some(queue),
+        ..Seed::new(name, Kind::Intake, size * GB, content, amount)
+    };
+    let takes = |seed| Seed { state: Some(StateName::Reserving), ..seed };
+    vec![
+        takes(of("Blender Open Movies 4K", 19.6, Video, 0.0, 0)),
+        takes(of("Photo archive 2019–2023 (RAW)", 182.0, Image, 0.21, 1)),
+        Seed { down: Some(4.8 * MB), peers: Some(22), ..of("Arch Linux 2026.12.01", 1.3, Disk, 0.64, 2) },
+        Seed { ratio: Some(2.0), ..Seed::new("Sintel 4K", Kind::Intake, 4.4 * GB, Video, 1.0) },
+    ]
+}
+
 pub(super) fn set(st: &mut State) {
     let downloading = |s: &StateName| *s == StateName::Downloading;
     st.settings.max_active_downloads =

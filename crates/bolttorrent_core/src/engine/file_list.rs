@@ -14,6 +14,7 @@ impl Engine {
         let verifying = self.shared.verifying.lock().get(hash).cloned();
         // Issue #32: of a download that runs already, the files that wait for their check.
         let mut rest = None;
+        let mut reserving = false;
         let (progress, check) = match (verifying, handle) {
             (Some(job), _) => (Vec::new(), Some((job.check.files(), false))),
             (None, Some(handle)) => {
@@ -25,6 +26,8 @@ impl Engine {
                     .check_files()
                     .filter(|c| checking::shows_check(&c.stats, paused))
                     .map(|c| (c, paused));
+                // Issue #176: that is over, and what it found is there.
+                reserving = stats.reserving.is_some();
                 rest = stats.rest.map(|rest| (rest, handle.unread_files()));
                 (stats.file_progress, check)
             }
@@ -40,6 +43,10 @@ impl Engine {
             .map(|file| {
                 let included = only.as_ref().is_none_or(|files| files.contains(&file.index));
                 let (check, have_bytes) = match &check {
+                    Some((c, _)) if reserving => {
+                        let have = c.good.get(file.index).copied().unwrap_or(0).min(file.length);
+                        (None, if metadata.deleted.contains_key(&file.index) { 0 } else { have })
+                    }
                     Some((c, paused)) => {
                         let (state, have) =
                             checking::file_in_check(c, *paused, file.index, file.length);

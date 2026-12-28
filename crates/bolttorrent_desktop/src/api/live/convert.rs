@@ -237,6 +237,7 @@ pub(super) fn torrent(t: &core::TorrentRow, record: Arc<TorrentRecord>) -> Torre
         SeedState::Checking { fraction } => (StateName::Checking, Some(fraction)),
         // Under "Checking", with no fraction yet: `Torrent::check_waits`.
         SeedState::CheckWaiting => (StateName::Checking, None),
+        SeedState::Reserving { fraction } => (StateName::Reserving, Some(fraction)),
         SeedState::Moving { fraction } => (StateName::Moving, Some(fraction)),
         SeedState::Seeding => (StateName::Seeding, None),
         SeedState::Downloading => (StateName::Downloading, None),

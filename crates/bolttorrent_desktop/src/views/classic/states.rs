@@ -74,7 +74,7 @@ impl Status {
             Status::Stalled => {
                 t.state == S::Downloading && t.down_bps == 0 && t.stalled_secs >= STALLED_SECS
             }
-            Status::Downloading => t.state == S::Downloading || (t.state == S::Moving && !t.finished),
+            Status::Downloading => matches!(t.state, S::Downloading | S::Reserving) || (t.state == S::Moving && !t.finished),
             Status::Seeding => t.state == S::Seeding,
             // Issue #24: not one still to be opened or checked in this run, whatever the list
             // said of it last time: «Проверка, перенос» holds those.

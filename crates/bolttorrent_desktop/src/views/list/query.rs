@@ -131,7 +131,7 @@ fn between(s: &str, per: f64) -> Option<Want> {
 fn status(s: &str) -> Option<Status> {
     const NAMES: [(Status, &[&str]); 9] = [
         (Status::Active, &["active", "активные", "активна"]),
-        (Status::Downloading, &["downloading", "качается", "качаются", "загрузка"]),
+        (Status::Downloading, &["downloading", "reserving", "качается", "качаются", "загрузка"]),
         (Status::Seeding, &["seeding", "раздаётся", "раздаются", "раздается", "раздача"]),
         (Status::Completed, &["completed", "завершены", "завершён", "завершен", "done", "готово"]),
         (Status::Paused, &["paused", "пауза", "на паузе", "stopped", "остановлены", "остановлена"]),

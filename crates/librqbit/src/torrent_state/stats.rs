@@ -140,6 +140,9 @@ pub struct TorrentStats {
     /// downloads (or is paused).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub rest: Option<RestOfCheck>,
+    /// BoltTorrent (issue #176): room for its files is being taken on their drive, for a while already.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub reserving: Option<super::ReservedRoom>,
 }
 
 /// BoltTorrent (issue #32): the pieces of a live or paused torrent that may be on the disk and
@@ -234,6 +237,7 @@ mod tests {
             live: None,
             check: None,
             rest: None,
+            reserving: None,
         }
     }
 

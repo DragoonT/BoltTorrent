@@ -258,7 +258,10 @@ fn finished(list: &[&Torrent], now: u64) -> (Vec<Finished>, Option<String>) {
 fn after(m: &AppModel, list: &[&Torrent]) -> After {
     let waiting = (list.iter())
         .filter(|t| {
-            matches!(t.state, StateName::Downloading | StateName::Queued | StateName::Checking)
+            matches!(
+                t.state,
+                StateName::Downloading | StateName::Queued | StateName::Checking | StateName::Reserving
+            )
                 || (t.state == StateName::Moving && !t.finished)
         })
         .count();

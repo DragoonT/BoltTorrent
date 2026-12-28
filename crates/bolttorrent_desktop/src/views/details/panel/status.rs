@@ -79,6 +79,12 @@ pub(super) fn status(t: &Torrent, place: Option<u32>, p: &Palette) -> (Hsla, boo
                 percent(f64::from(t.check_fraction.unwrap_or(0.))),
             ),
         },
+        StateName::Reserving => (
+            p.text_2,
+            false,
+            L("Reserving disk space", "Занимает место на диске").into(),
+            percent(f64::from(t.check_fraction.unwrap_or(0.))),
+        ),
         StateName::Moving => (
             p.text_2,
             false,

@@ -26,6 +26,7 @@ fn every() -> Vec<(&'static str, Torrent)> {
         StateName::WaitingNetwork,
         StateName::Loading,
         StateName::Checking,
+        StateName::Reserving,
         StateName::Moving,
         StateName::Seeding,
         StateName::Downloading,
@@ -53,6 +54,7 @@ fn every() -> Vec<(&'static str, Torrent)> {
                 t.check_fraction = Some(0.4);
                 out.push(("checked", t));
             }
+            StateName::Reserving => out.push(("takes its room", of(state))),
             StateName::Moving => out.push(("moved", of(state))),
             StateName::Seeding => out.push(("seeds", of(state))),
             StateName::Downloading => out.push(("downloads", of(state))),

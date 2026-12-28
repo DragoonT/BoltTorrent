@@ -97,7 +97,7 @@ pub(crate) fn movable(t: &Torrent) -> bool {
 /// what waits stand under headings of their own (`by_state`) the two are one queue still: a waiting
 /// one let go among the running ones begins, and stands there.
 fn lane<'a>(rows: &[&'a Torrent], lines: &[Line], hash: &str, by_state: bool) -> Vec<(usize, &'a Torrent)> {
-    let turns = |t: &Torrent| matches!(t.state, StateName::Downloading | StateName::Queued);
+    let turns = |t: &Torrent| matches!(t.state, StateName::Downloading | StateName::Reserving | StateName::Queued);
     let (mut head, mut own) = (0, None);
     let mut all = Vec::new();
     for (i, line) in lines.iter().enumerate() {

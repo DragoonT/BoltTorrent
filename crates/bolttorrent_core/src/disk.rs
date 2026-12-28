@@ -53,6 +53,8 @@ mod identity;
 /// Who may read a file that went to another folder.
 #[cfg(windows)]
 mod rights;
+/// The room for a whole file, in portions.
+mod reserve;
 /// What the session reads and writes through.
 mod storage;
 /// Drives, their room, and renames that never replace.
@@ -64,6 +66,8 @@ use place::Place;
 pub(crate) use rights::take_rights_of_folder;
 #[cfg(all(test, windows))]
 pub(crate) use rights::tests as rights_tests;
+#[cfg(test)]
+pub(crate) use reserve::{SLOW_DRIVES, SlowDrive};
 pub(crate) use storage::*;
 pub use volume::*;
 

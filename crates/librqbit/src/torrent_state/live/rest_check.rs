@@ -399,7 +399,7 @@ impl TorrentStateLive {
         self.shared
             .spawner
             .block_in_place_with_semaphore(|| {
-                size_chosen_files(&self.shared, &self.metadata, &*self.files, files, None, shares);
+                size_chosen_files(&self.shared, &self.metadata, &*self.files, files, None, shares, || self.runs());
             })
             .await;
     }
@@ -427,7 +427,7 @@ impl TorrentStateLive {
             .block_in_place_with_semaphore(|| {
                 let chosen = (0..self.metadata.file_infos.len())
                     .filter(|idx| chosen.as_ref().is_none_or(|c| c.contains(idx)));
-                size_chosen_files(&self.shared, &self.metadata, &*self.files, chosen, None, |i| keep_tail[i]);
+                size_chosen_files(&self.shared, &self.metadata, &*self.files, chosen, None, |i| keep_tail[i], || self.runs());
             })
             .await;
         if self.is_finished() {

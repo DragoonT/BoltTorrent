@@ -211,6 +211,9 @@ fn a_check_comes_before_the_download() {
     (t.state, t.down_bps) = (StateName::Checking, 0);
     t.check_fraction = Some(0.3);
     assert_eq!(of(&t, &s), Some(Why::Checking));
+    t.state = StateName::Reserving;
+    assert_eq!(of(&t, &s), Some(Why::Reserving));
+    t.state = StateName::Checking;
     t.check_fraction = None;
     assert_eq!(of(&t, &s), Some(Why::CheckWaits { at_once: 3 }));
 }
@@ -380,6 +383,7 @@ fn every_cause_has_words_a_sign_and_no_dash() {
         Why::PausedSession,
         Why::LowDisk { disk: "D:".into(), gb: 2 },
         Why::Checking,
+        Why::Reserving,
         Why::CheckWaits { at_once: 1 },
         Why::Searching { dht: true },
         Why::Searching { dht: false },

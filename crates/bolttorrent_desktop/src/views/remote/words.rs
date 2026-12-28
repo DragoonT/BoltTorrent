@@ -372,6 +372,7 @@ pub fn look(t: &RemoteTorrent, p: &Palette) -> Look {
         }
         RemoteStatus::Queued => still(p.gray, "clock", L("Queued", "В очереди")),
         RemoteStatus::Checking => still(p.amber, "scan-search", L("Checking", "Проверка")),
+        RemoteStatus::Reserving => still(p.amber, "hard-drive", L("Reserving space", "Занимает место")),
         RemoteStatus::Metadata => still(p.blue, "hourglass", L("Reading link", "Читает ссылку")),
         RemoteStatus::Moving => still(p.amber, "folder-input", L("Moving", "Перенос")),
         RemoteStatus::Missing => still(p.red, "triangle-alert", L("Files missing", "Нет файлов")),

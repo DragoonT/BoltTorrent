@@ -2360,6 +2360,7 @@ impl Session {
                 journal: self.journal.clone(),
                 runs: Default::default(),
                 left_unsized: Default::default(),
+                reserving: Default::default(),
                 asks_first: std::sync::atomic::AtomicBool::new(opts.ask_about_other_files),
                 other_files: Default::default(),
                 upload_gate: Default::default(),

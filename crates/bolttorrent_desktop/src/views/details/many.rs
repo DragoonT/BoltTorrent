@@ -126,7 +126,7 @@ fn run(
 fn all_done_in(list: &[&Torrent]) -> Option<u64> {
     let comes = |t: &Torrent| match t.state {
         StateName::Downloading => t.down_bps > 0 && t.eta_secs.is_some(),
-        state => state == StateName::Queued,
+        state => matches!(state, StateName::Queued | StateName::Reserving),
     };
     let mut left = list.iter().filter(|t| t.kind == Kind::Intake && !t.finished);
     left.all(|t| comes(t)).then(|| present::all_done_in(list.iter().copied())).flatten()
@@ -490,6 +490,11 @@ mod tests {
         // The queue's tile, of the same ones, says the same.
         let queue = crate::views::tablo::glance::Queue::of([&of(Some(60), 5), &waits]);
         assert_eq!(queue.eta, Some(120));
+        // And what gets its room on the disk is still to come (issue #176).
+        waits.state = StateName::Reserving;
+        let queue = crate::views::tablo::glance::Queue::of([&of(Some(60), 5), &waits]);
+        assert_eq!((queue.eta, queue.running), (Some(120), 2));
+        assert_eq!(all_done_in(&[&of(Some(60), 5), &waits]), Some(120));
         waits.state = StateName::Paused;
         assert_eq!(all_done_in(&[&of(Some(60), 5), &waits]), None, "a paused one never ends");
     }

@@ -791,3 +791,108 @@ fn a_folder_renamed_in_two_steps_is_never_lost() {
     assert_eq!(std::fs::read(root.join("Sub/a")).unwrap(), b"a");
     assert_eq!(std::fs::read(root.join("taken")).unwrap(), b"other");
 }
+
+/// Issue #176, by the system's own calls: the room for a large file comes in portions. Stopped after the first
+/// one it keeps what it has and what is in it, and goes on to a whole file.
+#[test]
+fn room_comes_in_portions_and_a_stopped_one_goes_on() {
+    const LENGTH: u64 = 600 << 20;
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("film.mkv");
+    std::fs::write(&path, b"begun").unwrap();
+    let disk = storage(&DiskLayout::new(dir.path(), &meta(&["film.mkv"]), true, false), 1);
+    assert!(disk.reserves());
+    assert_eq!(disk.takes_portions(0, LENGTH), !cfg!(windows), "Windows gives all of it at once");
+    let mut said = Vec::new();
+    let whole = disk.size_in_portions(0, LENGTH, &mut |at| {
+        said.push(at);
+        false
+    });
+    let there = std::fs::metadata(&path).unwrap();
+    if cfg!(windows) {
+        assert!(whole.unwrap() && said.is_empty());
+    } else {
+        assert!(!whole.unwrap() && said.len() == 1 && said[0] < LENGTH, "{said:?}");
+        assert!(there.len() < LENGTH && there.len() <= said[0], "no length without its room: {}", there.len());
+    }
+    let mut last = 0;
+    let whole = disk.size_in_portions(0, LENGTH, &mut |at| {
+        assert!(at > last && at < LENGTH);
+        last = at;
+        true
+    });
+    assert!(whole.unwrap());
+    let there = std::fs::metadata(&path).unwrap();
+    assert_eq!(there.len(), LENGTH);
+    assert!(!is_sparse(&there));
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt as _;
+        assert!(there.blocks() * 512 < LENGTH + (1 << 20), "no more than it needs: {}", there.blocks() * 512);
+    }
+    let mut buf = [9u8; 8];
+    disk.pread_exact(0, 0, &mut buf).unwrap();
+    assert_eq!(&buf, b"begun\0\0\0");
+    disk.pread_exact(0, LENGTH - 8, &mut buf).unwrap();
+    assert_eq!(buf, [0u8; 8]);
+    assert!(disk.size_in_portions(0, LENGTH, &mut |_| panic!("it is whole")).unwrap());
+}
+
+/// More than the drive has is said before anything is taken, and the file stays as it was.
+#[cfg(unix)]
+#[test]
+fn too_little_room_is_said_at_once() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("film.mkv");
+    std::fs::write(&path, b"begun").unwrap();
+    let disk = storage(&DiskLayout::new(dir.path(), &meta(&["film.mkv"]), true, false), 1);
+    let before = std::time::Instant::now();
+    let refused = disk.size_in_portions(0, 1 << 46, &mut |at| panic!("{at} taken")).unwrap_err();
+    assert!(before.elapsed() < Duration::from_secs(5));
+    assert_eq!(refused.downcast_ref::<std::io::Error>().unwrap().kind(), std::io::ErrorKind::StorageFull);
+    assert_eq!(std::fs::read(&path).unwrap(), b"begun");
+}
+
+/// `BT_RESERVE_IN`: the folder of the drive to measure, `BT_RESERVE_GB`: the large file.
+#[test]
+#[ignore = "a measurement"]
+fn how_long_room_takes() {
+    let root = std::env::var_os("BT_RESERVE_IN").map_or_else(std::env::temp_dir, PathBuf::from);
+    let gb: u64 = std::env::var("BT_RESERVE_GB").ok().and_then(|n| n.parse().ok()).unwrap_or(2);
+    let names: Vec<String> = (0..1000).map(|i| format!("{i}.bin")).collect();
+    let names: Vec<&str> = names.iter().map(String::as_str).collect();
+    // Twice: the first is slower for reasons of its own.
+    for (what, reserve, portions) in [("warm", true, true), ("off", false, false), ("before", true, false), ("now", true, true), ("off", false, false), ("before", true, false), ("now", true, true)] {
+        let dir = tempfile::tempdir_in(&root).unwrap();
+        let disk = storage(&DiskLayout::new(dir.path(), &meta(&names), reserve, false), names.len());
+        let began = std::time::Instant::now();
+        for i in 0..names.len() {
+            if portions {
+                assert!(disk.size_in_portions(i, 200_000, &mut |_| true).unwrap());
+            } else {
+                disk.ensure_file_length(i, 200_000).unwrap();
+            }
+        }
+        println!("{what}: 1000 files of 200 KB in {:?}", began.elapsed());
+    }
+    for (what, portions) in [("before", false), ("now", true)] {
+        let dir = tempfile::tempdir_in(&root).unwrap();
+        let disk = storage(&DiskLayout::new(dir.path(), &meta(&["film.mkv"]), true, false), 1);
+        let (length, began, mut worst, mut last) = (gb << 30, std::time::Instant::now(), Duration::ZERO, Duration::ZERO);
+        if portions {
+            let whole = disk.size_in_portions(0, length, &mut |_| {
+                worst = worst.max(began.elapsed() - last);
+                last = began.elapsed();
+                true
+            });
+            assert!(whole.unwrap());
+        } else {
+            disk.ensure_file_length(0, length).unwrap();
+        }
+        let room = began.elapsed();
+        disk.pwrite_all(0, length / 2, &[7; 16384]).unwrap();
+        let first = began.elapsed() - room;
+        disk.data_flusher().unwrap()().unwrap();
+        println!("{what}: {gb} GB in {room:?} (longest portion {worst:?}), a piece {first:?}, its flush {:?}", began.elapsed() - room - first);
+    }
+}

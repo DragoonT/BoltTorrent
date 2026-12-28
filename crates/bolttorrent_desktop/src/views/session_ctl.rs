@@ -89,7 +89,7 @@ pub fn session_paused(m: &AppModel) -> bool {
 /// Torrents that are downloading or seeding now (what "active" means when quitting).
 pub fn active(list: &[Torrent]) -> usize {
     list.iter()
-        .filter(|t| matches!(t.state, StateName::Downloading | StateName::Seeding))
+        .filter(|t| matches!(t.state, StateName::Downloading | StateName::Reserving | StateName::Seeding))
         .count()
 }
 

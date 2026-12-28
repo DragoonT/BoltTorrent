@@ -269,6 +269,8 @@ pub fn look_of(t: &Torrent, p: &Palette) -> Look {
             L("Waiting for check", "Ждёт проверки"),
         ),
         StateName::Checking => l(p.amber, "scan-search", L("Checking", "Проверка")),
+        // Short, for the Status column; the pane and the row say it in full.
+        StateName::Reserving => l(p.amber, "hard-drive", L("Reserving space", "Занимает место")),
         StateName::Moving => l(p.amber, "folder-input", L("Moving", "Перенос")),
         StateName::WaitingAdapter => l(p.gray, "unplug", L("No adapter", "Ждёт адаптер")),
         StateName::WaitingNetwork => l(p.gray, "wifi-off", L("No network", "Ждёт сеть")),

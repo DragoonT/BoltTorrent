@@ -981,6 +981,10 @@ impl TorrentStateInitializing {
             let lacking = lacking.filter(|(i, f)| !(on_disk[*i] > Some(f.len) && keeps_tail(*i)));
             lacking.map(|(i, _)| i).filter(is_chosen).collect()
         };
+        if self.files.reserves() {
+            // The check is over: what each file has, for as long as it takes.
+            self.progress.claim(lengths, infos, chunk_tracker.get_have_pieces().as_slice());
+        }
         self.shared
             .spawner
             .block_in_place_with_semaphore(|| {
@@ -989,7 +993,9 @@ impl TorrentStateInitializing {
                     .filter(|_| may_size)
                     .filter(is_chosen)
                     .filter(|idx| !waits || !whole(*idx));
-                size_chosen_files(&self.shared, &self.metadata, &*self.files, chosen, Some(&on_disk), keeps_tail);
+                // Issue #176: a pause (a removal is one too) or the end of the session does not wait for all of it.
+                let go_on = || !self.is_pause_requested() && !session.cancellation_token().is_cancelled();
+                size_chosen_files(&self.shared, &self.metadata, &*self.files, chosen, Some(&on_disk), keeps_tail, go_on);
             })
             .await;
         if save_hashed {

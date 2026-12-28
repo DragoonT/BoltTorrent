@@ -22,7 +22,8 @@ pub struct TorrentStatePaused {
 /// Gives the chosen files their length on disk. One that cannot get it is only logged: the
 /// first piece written to it fails with the reason. `on_disk`: the lengths they have, when they were
 /// looked at a moment ago. `keeps_tail`: a longer file that is not cut (`ChunkTracker::keeps_tail`): what it has
-/// after its end is the user's (issue #100).
+/// after its end is the user's (issue #100). `go_on`: asked while room for whole files is taken, which can last
+/// (issue #176); told to stop, it leaves the rest to the next start (`left_unsized`).
 pub(crate) fn size_chosen_files(
     shared: &ManagedTorrentShared,
     metadata: &TorrentMetadata,
@@ -30,8 +31,24 @@ pub(crate) fn size_chosen_files(
     chosen: impl Iterator<Item = usize>,
     on_disk: Option<&[Option<u64>]>,
     keeps_tail: impl Fn(usize) -> bool,
+    go_on: impl Fn() -> bool,
 ) {
-    for idx in chosen {
+    let reserves = files.reserves();
+    // Only then they are gone through twice: for how much there is to do.
+    let (counted, chosen) = if reserves { (chosen.collect(), None) } else { (Vec::new(), Some(chosen)) };
+    let length = |idx: usize| metadata.file_infos.get(idx).filter(|f| !f.attrs.padding).map_or(0, |f| f.len);
+    let is_there = |idx: usize| on_disk.is_some_and(|all| all.get(idx).copied().flatten() == Some(length(idx)));
+    let to_do = |idx: usize| if is_there(idx) { 0 } else { length(idx) };
+    let _run = shared.reserving.begin(counted.iter().map(|i| to_do(*i)).sum());
+    let mut left = counted.len();
+    for idx in counted.iter().copied().chain(chosen.into_iter().flatten()) {
+        if reserves {
+            if !go_on() {
+                shared.leave_unsized(&counted[counted.len() - left..]);
+                return;
+            }
+            left -= 1;
+        }
         let Some(fi) = metadata.file_infos.get(idx) else {
             continue;
         };
@@ -60,7 +77,20 @@ pub(crate) fn size_chosen_files(
         };
         let _ours = grows.then(|| shared.hashed.own_write(files, idx));
         let now = Instant::now();
-        if let Err(err) = files.ensure_file_length(idx, fi.len) {
+        let sized = if reserves {
+            files.size_in_portions(idx, fi.len, &mut |of_file| {
+                shared.reserving.reached(of_file);
+                go_on()
+            })
+        } else {
+            files.ensure_file_length(idx, fi.len).map(|()| true)
+        };
+        shared.reserving.file_done(to_do(idx));
+        if matches!(sized, Ok(false)) {
+            shared.leave_unsized(&counted[counted.len() - left - 1..]);
+            return;
+        }
+        if let Err(err) = sized {
             warn!(
                 id=?shared.id, info_hash = ?shared.info_hash,
                 "Error setting length for file {:?} to {}: {:#?}",
@@ -107,10 +137,7 @@ impl TorrentStatePaused {
             if is_longer && self.shared.asks_first() && chunks.has_nothing_of(i, infos) {
                 self.shared.note_other_files(vec![i], vec![i]);
             }
-            let mut unsized_files = self.shared.left_unsized.lock();
-            if !unsized_files.contains(&i) {
-                unsized_files.push(i);
-            }
+            self.shared.leave_unsized(&[i]);
         }
         Ok(())
     }

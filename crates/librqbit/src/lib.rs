@@ -139,7 +139,7 @@ pub use torrent_state::live::peer::stats::snapshot::{
 };
 pub use torrent_state::{
     AskedPiece, CheckFiles, CheckPhase, CheckStats, CheckedFile, FileStream, FoundPiece, HandMade,
-    ManagedTorrent, ManagedTorrentShared, ManagedTorrentState, PieceToRead, RestOfCheck,
+    ManagedTorrent, ManagedTorrentShared, ManagedTorrentState, PieceToRead, ReservedRoom, RestOfCheck,
     TorrentFile, TorrentFileSource, TorrentMetadata, TorrentStateLive, TorrentStats,
     TorrentStatsState, TrackerStatus, UploadCheckFailure, OtherFiles,
 };

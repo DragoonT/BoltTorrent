@@ -237,6 +237,8 @@ pub struct TorrentStateLive {
     down_speed_estimator: SpeedEstimator,
     up_speed_estimator: SpeedEstimator,
     cancellation_token: CancellationToken,
+    /// `size_left` is at it.
+    sizes_left: AtomicBool,
 
     session_stats: Arc<SessionStats>,
     /// BoltTorrent: the session's speed limits, asked for each block that comes.
@@ -413,6 +415,7 @@ impl TorrentStateLive {
             down_speed_estimator,
             up_speed_estimator,
             cancellation_token,
+            sizes_left: AtomicBool::new(false),
             have_broadcast_tx: Default::default(),
             session_stats,
             session_limits: session.ratelimits.clone(),
@@ -1257,17 +1260,29 @@ impl TorrentStateLive {
     /// of its own: a drive may have to wake up for it, and whoever goes live holds the lock of the torrent,
     /// which everybody waits for who asks for its numbers. What a pause cuts short is left for the next run.
     pub(crate) fn size_left(&self) {
-        if self.shared.left_unsized.lock().is_empty() {
+        if self.shared.left_unsized.lock().is_empty() || self.sizes_left.swap(true, Ordering::AcqRel) {
             return;
         }
         self.start("size_left", async |state| {
-            let next = || state.shared.left_unsized.lock().first().copied();
+            let next = || {
+                let left = state.shared.left_unsized.lock();
+                if left.is_empty() {
+                    // Under the lock: one left from now on is for a task of its own.
+                    state.sizes_left.store(false, Ordering::Release);
+                }
+                left.first().copied()
+            };
+            let _run = state.files.reserves().then(|| {
+                let left = state.shared.left_unsized.lock();
+                let lengths = left.iter().filter_map(|i| state.metadata.file_infos.get(*i)).map(|f| f.len);
+                state.shared.reserving.begin(lengths.sum())
+            });
             while let Some(file) = next() {
                 let size = || {
                     let one = std::iter::once(file);
                     // An empty file has no piece and is only made: one with something in it stays as it is.
                     let is_empty = |i: usize| state.metadata.file_infos[i].len == 0;
-                    size_chosen_files(&state.shared, &state.metadata, &*state.files, one, None, is_empty);
+                    size_chosen_files(&state.shared, &state.metadata, &*state.files, one, None, is_empty, || state.runs());
                 };
                 state.shared.spawner.block_in_place_with_semaphore(size).await;
                 if state.cancellation_token.is_cancelled() {
@@ -1277,6 +1292,11 @@ impl TorrentStateLive {
             }
             Ok(())
         });
+    }
+
+    /// No pause, removal or end of the session has stopped it.
+    fn runs(&self) -> bool {
+        !self.cancellation_token.is_cancelled()
     }
 
     /// By file: `ChunkTracker::keeps_tail`.
@@ -1292,20 +1312,28 @@ impl TorrentStateLive {
         only_files: &HashSet<usize>,
         added: &[usize],
     ) -> anyhow::Result<()> {
-        // Before their pieces are asked for.
+        // Before their pieces are asked for. Not those room is to be taken for in portions (issue #176):
+        // they are too short, so none passes for a whole one, and whoever chose them holds the torrent's lock.
         let keep_tail = self.files_keep_tail()?;
+        let long = |i: &usize| {
+            self.metadata.file_infos.get(*i).is_some_and(|f| !f.attrs.padding && self.files.takes_portions(*i, f.len))
+        };
+        let (later, now): (Vec<usize>, Vec<usize>) = added.iter().partition(|i| long(i));
         size_chosen_files(
             &self.shared,
             &self.metadata,
             &*self.files,
-            added.iter().copied(),
+            now.into_iter(),
             None,
             |i| keep_tail[i],
+            || self.runs(),
         );
+        self.shared.leave_unsized(&later);
         let hns = self
             .lock_write("update_only_files")
             .get_pieces_mut()?
             .update_only_files(&self.metadata.file_infos, only_files)?;
+        self.size_left();
         // Issue #54: other files share pieces now.
         self.on_border_news();
         // Issue #37: the files left out may be deleted now.

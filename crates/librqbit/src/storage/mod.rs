@@ -182,6 +182,29 @@ pub trait TorrentStorage: Send + Sync {
     /// E.g. for filesystem backend ensure that the file has a certain length, and grow/shrink as needed.
     fn ensure_file_length(&self, file_id: usize, length: u64) -> anyhow::Result<()>;
 
+    /// BoltTorrent (issue #176): `ensure_file_length` also takes the room for the file on its drive, and that
+    /// can last: it is done with `size_in_portions`.
+    fn reserves(&self) -> bool {
+        false
+    }
+
+    /// Whether `size_in_portions` takes more than one portion now.
+    fn takes_portions(&self, _file_id: usize, _length: u64) -> bool {
+        false
+    }
+
+    /// `ensure_file_length`, asking `go_on` after each portion with the bytes of the file that have their
+    /// room by then. False: it was told to stop. What the file has stays, and the next time goes on from it.
+    fn size_in_portions(
+        &self,
+        file_id: usize,
+        length: u64,
+        _go_on: &mut dyn FnMut(u64) -> bool,
+    ) -> anyhow::Result<bool> {
+        self.ensure_file_length(file_id, length)?;
+        Ok(true)
+    }
+
     /// Replace the current storage with a dummy, and return a new one that should be used instead.
     /// This is used to make the underlying object useless when e.g. pausing the torrent.
     fn take(&self) -> anyhow::Result<Box<dyn TorrentStorage>>;
@@ -336,6 +359,23 @@ impl<U: TorrentStorage + ?Sized> TorrentStorage for Box<U> {
 
     fn ensure_file_length(&self, file_id: usize, length: u64) -> anyhow::Result<()> {
         (**self).ensure_file_length(file_id, length)
+    }
+
+    fn reserves(&self) -> bool {
+        (**self).reserves()
+    }
+
+    fn takes_portions(&self, file_id: usize, length: u64) -> bool {
+        (**self).takes_portions(file_id, length)
+    }
+
+    fn size_in_portions(
+        &self,
+        file_id: usize,
+        length: u64,
+        go_on: &mut dyn FnMut(u64) -> bool,
+    ) -> anyhow::Result<bool> {
+        (**self).size_in_portions(file_id, length, go_on)
     }
 
     fn take(&self) -> anyhow::Result<Box<dyn TorrentStorage>> {
