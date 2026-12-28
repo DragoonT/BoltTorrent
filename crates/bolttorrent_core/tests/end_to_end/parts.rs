@@ -78,6 +78,8 @@ async fn only_the_chosen_files_are_in_the_folder() {
     engine.set_only_files(&hash, vec![0, 1, 2]).await.unwrap();
     wait_until("all of b", 60, || engine.files(&hash).unwrap()[1].have_bytes == 50_000).await;
     seeding(&engine, &hash).await;
+    // The list counts once a second, on a busy computer later. No more than that comes.
+    wait_until("they are counted", 20, || row(&engine, &hash).downloaded_bytes > before).await;
     tokio::time::sleep(Duration::from_millis(1500)).await;
     assert_eq!(row(&engine, &hash).downloaded_bytes - before, 2 * PIECE as u64);
     assert_eq!(std::fs::read(home.join("b.bin")).unwrap(), pack.original("b.bin"));
