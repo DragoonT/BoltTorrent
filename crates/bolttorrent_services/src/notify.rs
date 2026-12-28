@@ -100,6 +100,9 @@ pub fn split_command(line: &str) -> Vec<String> {
 //   argument code: they may get no text value (%N %L %G %F %R %D %T) in their arguments; the
 //   script reads BOLTTORRENT_* instead. Numbers and hashes (%C %Z %I %J %K %H) are fine.
 // * `STARTERS` start the command their arguments name, on a Mac and on Linux: the same rule.
+// * The program's own path may hold what the user chose (%D, %L, %G) and numbers, but none of
+//   `TORRENTS_WORDS`: they would let the torrent's author choose the program. The path with its
+//   values in place is judged again before it is started (`programs::check`).
 // * A .cmd or .bat file is allowed (Windows passes it the values escaped), but a careless line
 //   in it (`echo %1`) can still run part of a name; Settings shows `program_warning` then.
 
@@ -163,21 +166,28 @@ fn is_wsl_launcher(stem: &str) -> bool {
 /// The parameters whose value is text (a name, a path, a category...).
 const TEXT_PARAMS: &[char] = &['N', 'L', 'G', 'F', 'R', 'D', 'T'];
 
+/// Those of them that are the torrent's own words: its name, the paths with that name in them,
+/// its tracker.
+const TORRENTS_WORDS: &[char] = &['N', 'F', 'R', 'T'];
+
+/// Whether `arg` holds one of these parameters.
+pub(crate) fn has_param(arg: &str, params: &[char]) -> bool {
+    let b: Vec<char> = arg.chars().collect();
+    b.windows(2).any(|w| w[0] == '%' && params.contains(&w[1]))
+}
+
 /// The program's file name without its folder and without `.exe` / `.com`, in lower case.
-fn program_stem(template: &str) -> Option<String> {
-    let program = split_command(template.trim()).into_iter().next()?;
+fn program_stem(program: &str) -> String {
     let file = program
         .rsplit(['\\', '/'])
         .next()
-        .unwrap_or(&program)
+        .unwrap_or(program)
         .trim()
         .to_ascii_lowercase();
-    let stem = file
-        .strip_suffix(".exe")
+    file.strip_suffix(".exe")
         .or_else(|| file.strip_suffix(".com"))
         .unwrap_or(&file)
-        .to_owned();
-    Some(stem)
+        .to_owned()
 }
 
 /// One of `SCRIPT_HOSTS`, or of `STARTERS` where those are programs of the system.
@@ -200,22 +210,34 @@ fn is_listed(stem: &str, list: &[&str]) -> bool {
 
 /// A text parameter (%N, %F...) somewhere in the arguments (not in the program's own path).
 fn text_param_in_args(template: &str) -> bool {
-    split_command(template.trim()).iter().skip(1).any(|a| {
-        let b: Vec<char> = a.chars().collect();
-        b.windows(2)
-            .any(|w| w[0] == '%' && TEXT_PARAMS.contains(&w[1]))
-    })
+    split_command(template.trim()).iter().skip(1).any(|a| has_param(a, TEXT_PARAMS))
 }
 
 /// Refuses a command line that would let a torrent's name run as a command (see above).
 pub fn check_program(template: &str) -> Result<(), String> {
-    let Some(stem) = program_stem(template) else {
+    let Some(program) = split_command(template.trim()).into_iter().next() else {
         return Ok(());
     };
-    let program = split_command(template.trim())
-        .into_iter()
-        .next()
-        .unwrap_or_default();
+    if has_param(&program, TORRENTS_WORDS) {
+        return Err(format!(
+            "{program}: {}",
+            localize(
+                "%N, %F, %R and %T cannot stand in the path of the program itself: they come from the torrent, \
+                 so its author would choose what is started. Write the path of your program in full; \
+                 in its arguments they may stay",
+                "%N, %F, %R и %T нельзя ставить в путь самой программы: их значения приходят из торрента, \
+                 и его автор выбирал бы, что запустить. Укажите путь к программе целиком; \
+                 в аргументах их можно оставить",
+            )
+        ));
+    }
+    check_started(template, &program)
+}
+
+/// The same about `program`, the path of the line's program: as it is written, or with the values in
+/// place, as it is started.
+pub(crate) fn check_started(template: &str, program: &str) -> Result<(), String> {
+    let stem = program_stem(program);
     if is_listed(&stem, SHELLS) || is_wsl_launcher(&stem) {
         if cfg!(unix) {
             return Err(format!(
@@ -685,15 +707,7 @@ pub fn on_done(state: &Arc<AppState>, e: &Event) {
             });
         }
     }
-    if let Some(p) = program.filter(|p| !p.trim().is_empty())
-        && !state.refused.refuses(&state.engine, &hash, &p)
-    {
-        if let Some(target) = not_moved {
-            tracing::warn!(
-                "\"{name}\" could not be moved to {}: the program gets its old folder {folder}",
-                target.display()
-            );
-        }
+    if let Some(p) = program.filter(|p| !p.trim().is_empty()) {
         let values = row.map_or_else(
             || crate::programs::Values {
                 name: name.clone(),
@@ -706,6 +720,15 @@ pub fn on_done(state: &Arc<AppState>, e: &Event) {
             },
             |row| crate::programs::Values::of(&state.engine, row),
         );
+        if state.refused.refuses(&state.engine, &hash, &p, &values) {
+            return;
+        }
+        if let Some(target) = not_moved {
+            tracing::warn!(
+                "\"{name}\" could not be moved to {}: the program gets its old folder {folder}",
+                target.display()
+            );
+        }
         match crate::programs::run(&p, &values, alerts.console) {
             Ok(()) => tracing::info!("Started the program for \"{name}\""),
             Err(e) => tracing::warn!("Could not start the program for \"{name}\": {e}"),
@@ -934,6 +957,31 @@ mod tests {
         assert!(program_warning(r#""C:\Tools\done.cmd" "%N""#).is_some());
         assert!(program_warning(r#""C:\Tools\done.cmd" %H"#).is_none());
         assert!(program_warning("notify.exe %N").is_none());
+    }
+
+    /// Issue #183: a torrent's name, paths and tracker never choose the program.
+    #[test]
+    fn the_torrent_does_not_choose_the_program() {
+        for bad in [
+            "%N",
+            "\"%F\" x",
+            r"%R\setup.exe",
+            r#""C:\Tools\%N.exe" x"#,
+            "/usr/local/bin/%T",
+            "/usr/local/bin/%%N",
+            r"%D\%N\done.exe %H",
+        ] {
+            let err = check_program(bad).unwrap_err();
+            assert!(err.contains("%N, %F, %R and %T"), "{bad}: {err}");
+        }
+        for fine in [
+            r#""%D\tools\done.exe" "%N" "%F" "%R" %T"#,
+            r"C:\Tools\%L\done.exe %N",
+            "/home/me/%G/done %N",
+            "/home/me/%C-files %N",
+        ] {
+            assert!(check_program(fine).is_ok(), "{fine}");
+        }
     }
 
     /// Issue #182: on a Mac as on Linux. On Windows a program of such a name is somebody's own.

@@ -151,6 +151,33 @@ async fn program_values_name_the_folder_once() {
     assert_eq!(values(&multi), (mine.clone(), Some(mine)));
 }
 
+/// Issue #183: what a torrent of the list brings is known by its path, the folder of an app too.
+#[tokio::test]
+async fn a_file_is_known_as_brought_by_its_torrent() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let engine = offline(root);
+    add(&engine, root, M, AddOptions::default()).await.unwrap();
+    add(&engine, root, ("x.bin", false, 1), AddOptions::default()).await.unwrap();
+    let loose = AddOptions {
+        layout: Some(ContentLayout::NoSubfolder),
+        ..AddOptions::default()
+    };
+    add(&engine, root, ("n", true, 3), loose).await.unwrap();
+    let by = |path: &str| engine.brought_by(&root.join(path)).unwrap();
+    assert_eq!(by("in/m/a").as_deref(), Some("m"));
+    assert_eq!(by("in/m/../m/b").as_deref(), Some("m"));
+    assert_eq!(by("in/m").as_deref(), Some("m"));
+    assert_eq!(by("in/x.bin").as_deref(), Some("x.bin"));
+    assert_eq!(by("in/b").as_deref(), Some("n"));
+    // What lies beside them, there or not, is the user's.
+    fs::create_dir_all(root.join("in/tools")).unwrap();
+    fs::write(root.join("in/tools/done"), "mine").unwrap();
+    for own in ["in/tools/done", "in/m/other", "in/mm", "in/x.bi", "elsewhere/a"] {
+        assert_eq!(by(own), None, "{own}");
+    }
+}
+
 /// A move takes the root folder along by its name, not the torrent's; the old one goes once
 /// empty, the folder it was put into stays.
 #[tokio::test]

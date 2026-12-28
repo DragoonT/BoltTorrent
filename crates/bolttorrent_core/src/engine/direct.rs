@@ -134,6 +134,11 @@ impl Directs {
         self.get(id).map(|d| d.added_unix)
     }
 
+    /// The file each has or gets, with its name in the list.
+    pub(super) fn files(&self) -> Vec<(PathBuf, String)> {
+        self.list.lock().iter().map(|d| (d.file(), d.shown_name().to_owned())).collect()
+    }
+
     pub(super) fn get(&self, id: &str) -> Option<Direct> {
         self.list.lock().iter().find(|d| d.id == id).cloned()
     }
