@@ -28960,7 +28960,7 @@ msgstr "La porta {old} è occupata: {tab} è in ascolto sulla porta {new}"
 #: crates/bolttorrent_desktop/src/present/errors.rs
 #, python-brace-format
 msgid "Port {old} is in use or reserved by Windows: {tab} listens on port {new}"
-msgstr "La porta {old} è occupata o riservata da Windows: {tab} è in ascolto sulla porta {new}"
+msgstr "Porta {old} occupata o riservata: {tab} usa la {new}"
 
 #. Russian: . Закройте программу, которая его держит, или удалите его сами; «Проверить снова» попробует сразу
 #: crates/bolttorrent_desktop/src/present/errors.rs

@@ -29025,7 +29025,7 @@ msgstr "Port {old} jest zajęty: {tab} nasłuchuje na porcie {new}"
 #: crates/bolttorrent_desktop/src/present/errors.rs
 #, python-brace-format
 msgid "Port {old} is in use or reserved by Windows: {tab} listens on port {new}"
-msgstr "Port {old} jest zajęty lub zarezerwowany przez Windows: {tab} nasłuchuje na porcie {new}"
+msgstr "Port {old} zajęty lub zarezerwowany: {tab} używa {new}"
 
 #. Russian: . Закройте программу, которая его держит, или удалите его сами; «Проверить снова» попробует сразу
 #: crates/bolttorrent_desktop/src/present/errors.rs

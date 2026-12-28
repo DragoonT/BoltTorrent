@@ -28960,7 +28960,7 @@ msgstr "Foglalt port: {old} – {tab} ezen figyel: {new}"
 #: crates/bolttorrent_desktop/src/present/errors.rs
 #, python-brace-format
 msgid "Port {old} is in use or reserved by Windows: {tab} listens on port {new}"
-msgstr "A(z) {old} port foglalt, vagy a Windows tartja fenn: {tab} a(z) {new} porton figyel"
+msgstr "Foglalt vagy fenntartott: {old} – {tab} új portja: {new}"
 
 #. Russian: . Закройте программу, которая его держит, или удалите его сами; «Проверить снова» попробует сразу
 #: crates/bolttorrent_desktop/src/present/errors.rs
