@@ -146,11 +146,35 @@ impl Renaming {
             }
         }
 
+        let found = file.parts.season.map(|s| s.n);
+        // The files that get their numbers by the same rule.
+        let is_with = |f: &&FileOf| {
+            f.index != file.index
+                && f.kind == Kind::Episode
+                && f.parts.season.map(|s| s.n) == found
+                && choice.ticked.get(&f.index) != Some(&false)
+                && !choice.typed.contains_key(&f.index)
+        };
+        // «Episode 0» and the specials stand apart: the others are not in that season for it.
+        let is_apart = first == 0
+            || read.season.as_ref().is_some_and(|(n, _)| *n == 0)
+            || matches!(file.parts.episode, Episode::Found { first: 0, .. } | Episode::Unclear { n: 0, .. });
+        let is_another = season.is_some() || found.is_none() && next.season != choice.season;
+        if is_apart && is_another && self.files.iter().any(|f| is_with(&f)) {
+            return None;
+        }
         let by_hand = match file.parts.episode {
             Episode::Found { first: had, last: until, span } => {
                 let by = shift(file, (had, until), (first, last), span.range())?;
+                // Where the first ones would fall below 1, the season typed is not the season of all.
+                let falls = |f: &FileOf| {
+                    matches!(f.parts.episode, Episode::Found { first, .. }
+                        if first > 0 && first.checked_add_signed(by).is_none_or(|n| n == 0))
+                };
+                if by < 0 && self.files.iter().filter(is_with).any(falls) {
+                    return None;
+                }
                 // Of this season's files only: the others may be counted otherwise.
-                let found = file.parts.season.map(|s| s.n);
                 let shift = Shift { season, by };
                 let had_one = choice.numbers(found).1 != 0 || next.seasons.contains_key(&found);
                 if shift != Shift::default() || had_one {

@@ -344,6 +344,18 @@ impl DiskLayout {
         Ok(found)
     }
 
+    /// `find`, for a file that may have been found before: one a rename left with a name nobody would look
+    /// by (`engine/rename.rs`) stays known where it is, as long as it is there.
+    fn find_again(&self, place: &Place) -> anyhow::Result<Option<PathBuf>> {
+        if let Some(at) = place.on_disk().filter(|_| place.kept.is_none() && !place.has_its_name()) {
+            let is_strange = ending_of(&at, &place.full(), &self.endings.lock()).is_none();
+            if is_strange && at.try_exists()? {
+                return Ok(Some(at.into_owned()));
+            }
+        }
+        self.find(place)
+    }
+
     /// Issue #116: the drive the download was on is not mounted, and none of its files is there: they are on
     /// that drive, and what is made now would lie in its place on the system's own. With one of them there the
     /// drives of this computer were only put together another way.
@@ -382,7 +394,7 @@ impl DiskLayout {
             "Could not open {}. Is its drive connected?",
             place.folder().display()
         );
-        let found = self.find(place)?;
+        let found = self.find_again(place)?;
         place.found(found.as_deref());
         let Some(path) = found else {
             let full = place.full();

@@ -410,6 +410,8 @@ struct Shared {
     /// The downloads with a record of a rename on the disk (`rename.rs`): one under way, or one that
     /// left a file without its name.
     left_names: Mutex<HashSet<String>>,
+    /// The downloads, in the list or not, with a record of a rename that was set aside (`rename/aside.rs`).
+    names_aside: Mutex<HashSet<String>>,
     /// Interrupted moves with files to copy back, started by the next tick.
     recoveries: Mutex<Vec<moves::journal::Unfinished>>,
     /// How far each of them is, and the just finished ones waiting for their turn to move.
@@ -629,6 +631,7 @@ impl Engine {
             deleting: Mutex::new(HashMap::new()),
             drops: Mutex::new(HashMap::new()),
             left_names: Mutex::default(),
+            names_aside: Mutex::default(),
             recoveries: Mutex::new(Vec::new()),
             move_shares: Mutex::new(HashMap::new()),
             moves_in_flight: tokio::sync::RwLock::new(()),

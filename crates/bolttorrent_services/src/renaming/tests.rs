@@ -466,6 +466,35 @@ fn a_season_is_counted_anew_and_the_others_are_not() {
     assert_eq!(told(&lines)[1..], ["Show - S01E01 - Two.mkv", "BelowOne", "Show - S00E01 - Extra.mkv"]);
 }
 
+/// One name that cannot be the rule of the others: it stays the name of that file.
+#[test]
+fn a_new_season_is_not_learnt_from_what_stands_apart() {
+    // Counted through: where the second season begins, the first one ends.
+    let files: Vec<String> = (1..=36).map(|n| format!("ep {n:02} - T.mkv")).collect();
+    let show = of("Show", &files.iter().map(String::as_str).collect::<Vec<_>>());
+    assert_eq!(show.learn(&Choice::default(), 12, "Show - S02E01 - T.mkv"), None);
+    // The first ones left out, it is a rule for the rest.
+    let rest = Choice { ticked: (0..12).map(|i| (i, false)).collect(), ..Choice::default() };
+    let next = show.learn(&rest, 12, "Show - S02E01 - T.mkv").unwrap();
+    assert_eq!(told(&show.plan(&next).unwrap())[35], "Show - S02E24 - T.mkv");
+    // The folder says which files are of that season, and all of them have a place.
+    let files = ["Season 1/ep 12 - A.mkv", "Season 2/ep 13 - B.mkv", "Season 2/ep 14 - C.mkv"];
+    let next = of("Show", &files).learn(&Choice::default(), 1, "Show - S02E01 - B.mkv").unwrap();
+    assert_eq!(told(&of("Show", &files).plan(&next).unwrap())[2], "Show - S02E02 - C.mkv");
+
+    let zero = ["ep 0 - Pilot.mkv", "ep 1 - A.mkv", "ep 2 - B.mkv"];
+    assert_eq!(learned("Show", &zero, "Show - S00E00 - Pilot.mkv"), None);
+    assert_eq!(learned("Show", &zero, "Show - S00E01 - Pilot.mkv"), None);
+    assert_eq!(learned("Show", &zero, "Show - S02E00 - Pilot.mkv"), None);
+    assert_eq!(learned("Show", &zero[1..], "Show - S00E01 - A.mkv"), None);
+    assert_eq!(learned("Show", &["Tape 0 x.mkv", "Tape 1 y.mkv", "Tape 2 z.mkv"], "Show S00E00 x.mkv"), None);
+    // The season is the one they have: only the looks are learnt, or a count that begins with 0.
+    assert_eq!(learned("Show", &zero, "Show 1x00 Pilot.mkv").unwrap()[1], "Show 1x01 A.mkv");
+    assert_eq!(learned("Show", &zero, "Show - S01E01 - Pilot.mkv").unwrap()[2], "Show - S01E03 - B.mkv");
+    // Nobody else is there to be taken along.
+    assert_eq!(learned("Show", &zero[..1], "Show - S00E01 - Pilot.mkv").unwrap(), ["Show - S00E01 - Pilot.mkv"]);
+}
+
 #[test]
 fn a_date_has_no_number_of_an_episode() {
     let files = ["2024-03-05 Guest.mkv", "2024-03-06 Host.mkv", "2024-04-05 Other.mkv"];
@@ -489,4 +518,38 @@ fn one_number_in_two_folders_is_said() {
     assert!(names(&lines).is_some());
     let apart = Choice { ticked: [(2, false)].into(), ..Choice::default() };
     assert_eq!(files.plan(&apart).unwrap()[0].same_number, None);
+}
+
+/// It is the new names that are compared, however they came about.
+#[test]
+fn one_number_is_said_by_what_the_new_names_say() {
+    let same = |files: &[&str], choice: &Choice| -> Vec<Option<usize>> {
+        of("Show", files).plan(choice).unwrap().iter().map(|l| l.same_number).collect()
+    };
+    let typed = |names: &[(usize, &str)], choice: Choice| Choice {
+        typed: names.iter().map(|(at, name)| (*at, (*name).to_owned())).collect(),
+        ..choice
+    };
+    let two = ["ep 1 - A.mkv", "ep 2 - B.mkv"];
+    // Typed for one, made for the other; the show under any name.
+    assert_eq!(same(&two, &typed(&[(0, "Show - S01E02 - A.mkv")], Choice::default())), [Some(1), Some(0)]);
+    assert_eq!(same(&two, &typed(&[(0, "S01E03.mkv"), (1, "Other 1x03.mkv")], Choice::default())), [Some(1), Some(0)]);
+    assert_eq!(same(&two, &typed(&[(0, "Show - S02E02 - A.mkv")], Choice::default())), [None, None]);
+    // Two episodes in one file, and one of the two beside it.
+    assert_eq!(
+        same(&["S01E01-E02 - A.mkv", "S01E02 - B.mkv", "S01E02-E03 - C.mkv", "S01E04.mkv"], &Choice::default()),
+        [Some(1), Some(0), Some(0), None]
+    );
+    // A pattern without the season: two seasons become one. With the season in letters of its own it says one.
+    let seasons = ["Season 1/ep 1.mkv", "Season 2/ep 1.mkv", "Season 2/ep 2.mkv"];
+    assert_eq!(same(&seasons, &pattern("{show} E{episode}.{ext}")), [Some(1), Some(0), None]);
+    assert_eq!(same(&seasons, &pattern("{show} S05E{episode}.{ext}")), [Some(1), Some(0), None]);
+    assert_eq!(same(&seasons, &Choice::default()), [None; 3]);
+    // One without a season beside one that has it: the folder says the rest.
+    assert_eq!(same(&seasons, &typed(&[(2, "Show E01 again.mkv")], Choice::default())), [None, Some(2), Some(1)]);
+    // No number in the new names, none to compare.
+    assert_eq!(same(&seasons, &pattern("{show} {rest}.{ext}")), [None; 3]);
+    let lines = of("Show", &two);
+    let lines = lines.plan(&typed(&[(1, "Show S03E07-E08.mkv")], Choice::default())).unwrap();
+    assert_eq!(lines[1].number, Some((3, 7, 8)));
 }

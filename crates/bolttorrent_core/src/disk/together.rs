@@ -40,7 +40,8 @@ impl DiskLayout {
         work(&mut Held { layout: self, places: self.places.lock() })
     }
 
-    /// Every file that was looked for has its own name, or that of an unfinished one.
+    /// No file is known to have another name than its own, or that of an unfinished one. One not found yet
+    /// is not told of.
     pub(crate) fn all_named(&self) -> bool {
         let places = self.places.lock();
         let endings = self.endings.lock();
@@ -58,6 +59,11 @@ impl Held<'_> {
             Some(at) => Spot::At(at.into_owned()),
             None => Spot::Nowhere,
         })
+    }
+
+    /// Its own name in its folder.
+    pub(crate) fn full(&self, index: usize) -> Option<PathBuf> {
+        Some(self.places.get(index)?.as_ref()?.full())
     }
 
     /// Each of these files has this path in its folder from now on, and is there on the disk. One that
