@@ -87,8 +87,10 @@ impl Case {
         self.round().await;
     }
 
+    /// The next round, after whatever time was to be waited.
     async fn round(&self) {
         self.w.settle().await;
+        self.sh().parts.due.lock().values_mut().for_each(|from| *from = None);
         self.sh().parts_round().await;
         self.w.settle().await;
     }

@@ -24,7 +24,7 @@ pub(super) static SILENT: Mutex<Vec<(PathBuf, Arc<Mutex<()>>)>> = Mutex::new(Vec
 
 impl Shared {
     /// Asks `ask` of each folder, the drives side by side. The answers that come in time.
-    async fn ask_drives<T: Send + 'static>(
+    pub(super) async fn ask_drives<T: Send + 'static>(
         &self,
         folders: impl IntoIterator<Item = PathBuf>,
         ask: impl Fn(&Path) -> T + Send + Sync + 'static,
@@ -184,31 +184,39 @@ impl Shared {
         tokio::task::spawn_blocking(look).await.ok().flatten().unwrap_or(false)
     }
 
-    /// The downloads whose parts cannot be in the folder beside them: something else has its name, or a download
-    /// stopped and the folder cannot be written. A full disk is not that.
+    /// The downloads whose parts cannot be in the folder beside them: something else has its name, or one
+    /// stopped and the folder cannot be written. A full disk is not that. The folder is tried once for each error.
     pub(super) async fn cannot_be_beside(&self, used: &HashMap<PathBuf, Vec<String>>, looks: bool) -> Vec<String> {
         let session = self.session(Kind::Intake);
-        let stopped = |hash: &String| {
+        let is_stopped = |hash: &&String| {
             let handle = torrent_handle(session.as_ref(), hash);
             handle.is_some_and(|h| matches!(h.stats().state, TorrentStatsState::Error))
         };
-        let beside: Vec<(PathBuf, Vec<String>, bool)> = used
-            .iter()
-            .filter(|(folder, _)| is_beside(folder))
-            .map(|(folder, hashes)| (folder.clone(), hashes.clone(), hashes.iter().any(stopped)))
-            .filter(|(_, _, any_stopped)| looks || *any_stopped)
-            .collect();
-        if beside.is_empty() {
-            return Vec::new();
-        }
-        let stopped: HashSet<PathBuf> = beside.iter().filter(|(_, _, any)| *any).map(|(f, _, _)| f.clone()).collect();
-        let cannot = move |folder: &Path| {
-            is_name_taken(folder) || stopped.contains(folder) && make_parts_folder(folder).is_err()
+        let beside = used.iter().filter(|(folder, _)| is_beside(folder));
+        let stopped: HashSet<String> = beside.clone().flat_map(|(_, hashes)| hashes).filter(is_stopped).cloned().collect();
+        let anew: HashMap<PathBuf, Vec<String>> = {
+            let mut tried = self.parts.tried.lock();
+            tried.retain(|hash| stopped.contains(hash));
+            let is_anew = |hash: &&String| stopped.contains(*hash) && !tried.contains(*hash);
+            let anew = beside.clone().map(|(f, hashes)| (f.clone(), hashes.iter().filter(is_anew).cloned().collect()));
+            anew.filter(|(_, hashes): &(_, Vec<_>)| !hashes.is_empty()).collect()
         };
-        let asked = self.ask_drives(beside.iter().map(|(folder, _, _)| folder.clone()), cannot).await;
-        let unfit: HashSet<PathBuf> = asked.into_iter().filter(|(_, cannot)| *cannot).map(|(f, _)| f).collect();
-        let mut hashes: Vec<String> =
-            beside.into_iter().filter(|(f, _, _)| unfit.contains(f)).flat_map(|(_, hashes, _)| hashes).collect();
+        let folders: Vec<PathBuf> = beside.map(|(f, _)| f).filter(|f| looks || anew.contains_key(*f)).cloned().collect();
+        let to_try: HashSet<PathBuf> = anew.keys().cloned().collect();
+        let ask = move |f: &Path| {
+            let is_taken = is_name_taken(f);
+            (is_taken, !is_taken && to_try.contains(f) && make_parts_folder(f).is_err())
+        };
+        let mut hashes = Vec::new();
+        for (folder, (is_taken, is_unfit)) in self.ask_drives(folders, ask).await {
+            let anew = anew.get(&folder).cloned().unwrap_or_default();
+            self.parts.tried.lock().extend(anew.iter().cloned());
+            if is_taken {
+                hashes.extend(used[&folder].iter().cloned());
+            } else if is_unfit {
+                hashes.extend(anew);
+            }
+        }
         hashes.retain(|hash| !self.parts.refused.lock().contains_key(hash));
         hashes
     }

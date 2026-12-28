@@ -59,14 +59,17 @@ const LOOK_EVERY: Duration = Duration::from_secs(5);
 /// they may be on many drives, some of them asleep or across the network.
 const LOOK_BESIDE: u32 = 12;
 
+/// How long a download that was looked at, on the disk too, and could not be brought in line is left alone.
+const REST: Duration = Duration::from_secs(5 * 60);
+
 /// A sparse file takes its room in steps, at both ends.
 const ROOM_STEPS: u64 = 256 * 1024;
 
 /// What `Shared` holds of it.
 #[derive(Default)]
 pub(super) struct PartsState {
-    /// Downloads to bring in line with the settings.
-    due: Mutex<BTreeSet<String>>,
+    /// Downloads to bring in line with the settings, and from when on.
+    due: Mutex<BTreeMap<String, Option<Instant>>>,
     /// The list was looked through for those once.
     looked: AtomicBool,
     /// A round is under way.
@@ -82,6 +85,8 @@ pub(super) struct PartsState {
     /// Downloads whose parts could not be brought into this folder, or out of it: not tried again before the next
     /// start, or another choice.
     refused: Mutex<HashMap<String, PathBuf>>,
+    /// Stopped downloads the folder beside which was tried for this error: a try writes to the drive.
+    tried: Mutex<HashSet<String>>,
     /// Folders the small files of a torrent that left the list are still to go from. They go in a
     /// moment, on a thread of their own, and the torrent may be back by then.
     leaving: Arc<leaving::Leaving>,
@@ -159,8 +164,10 @@ fn with_incomplete(seed: &Seed) -> Endings {
 /// What became of a download that was due.
 enum Settled {
     Done,
-    /// Not now: it is checked, moved or not in its session yet.
+    /// Not now: it is checked, moved or not in its session yet. The next round asks again, and no drive for it.
     Later,
+    /// Not now, as a look at the disk showed: it is left alone for a while (`REST`).
+    Rest,
 }
 
 pub(super) fn has(have: &[u8], piece: u32) -> bool {
@@ -575,7 +582,7 @@ impl Shared {
 
     /// The download is looked at when its turn comes (`look_after_parts`).
     pub(super) fn parts_due(&self, hash: &str) {
-        self.parts.due.lock().insert(hash.to_owned());
+        self.parts.due.lock().insert(hash.to_owned(), None);
     }
 
     /// From each `tick`: a round of what is to be done, when it is time and none is under way.
@@ -603,7 +610,7 @@ impl Shared {
             let mut due = self.parts.due.lock();
             if choice.1 && choice.0 != PartsIn::Among && !self.parts.looked.swap(true, Ordering::AcqRel) {
                 let is_due = |s: &&Seed| s.kind == Kind::Intake && s.only_files.is_some() && is_away(s);
-                due.extend(store.seeds.iter().filter(is_due).map(|s| s.info_hash.clone()));
+                due.extend(store.seeds.iter().filter(is_due).map(|s| (s.info_hash.clone(), None)));
             }
             let refused = self.parts.refused.lock();
             let mut used: HashMap<PathBuf, Vec<String>> = HashMap::new();
@@ -612,7 +619,7 @@ impl Shared {
                     used.entry(parts.folder.clone()).or_default().push(s.info_hash.clone());
                     // The download went elsewhere, in whatever way.
                     if is_beside(&parts.folder) && is_away(s) && !refused.contains_key(&s.info_hash) {
-                        due.insert(s.info_hash.clone());
+                        due.entry(s.info_hash.clone()).or_insert(None);
                     }
                 }
             }
@@ -648,8 +655,14 @@ impl Shared {
                 self.parts.again.lock().remove(&hash);
             }
         }
-        let due: Vec<String> = self.parts.due.lock().iter().cloned().collect();
+        let now = Instant::now();
+        let is_time = |(hash, from): (&String, &Option<Instant>)| from.is_none_or(|at| at <= now).then(|| hash.clone());
+        let due: Vec<String> = self.parts.due.lock().iter().filter_map(is_time).collect();
         if let Some(own) = own.filter(|_| !due.is_empty()) {
+            // One that is away is asked for once, not by each download that waits for it.
+            if !self.ask_drives([own.clone()], Path::is_dir).await.iter().any(|(_, is_here)| *is_here) {
+                return;
+            }
             self.name_folder_as(&own, None).await;
         }
         for hash in due {
@@ -663,11 +676,12 @@ impl Shared {
                 if [&aim.folder, &seed.folder].into_iter().chain(was).any(|f| self.is_silent(f)) {
                     continue;
                 }
-                if is_beside(&aim.folder) {
-                    self.name_folder_as(&aim.folder, Some(&hash)).await;
-                }
                 match self.settle_parts(&hash, aim).await {
                     Ok(Settled::Later) => continue,
+                    Ok(Settled::Rest) => {
+                        self.parts.due.lock().insert(hash, Some(Instant::now() + REST));
+                        continue;
+                    }
                     Ok(Settled::Done) => {}
                     Err((folder, e)) => self.parts_stay(&hash, folder, &e),
                 }
@@ -801,6 +815,16 @@ impl Shared {
     async fn settle_parts_in(self: &Arc<Self>, hash: &str, aim: Aim) -> anyhow::Result<Settled> {
         let to = aim.folder.clone();
         let target = to.as_path();
+        let asked = {
+            let _guard = self.op_lock.lock().await;
+            self.may_settle(hash).map(|_| ())
+        };
+        if let Err(settled) = asked {
+            return Ok(settled);
+        }
+        if is_beside(target) {
+            self.name_folder_as(target, Some(hash)).await;
+        }
         let (seed, have) = {
             let _guard = self.op_lock.lock().await;
             match self.may_settle(hash) {
@@ -831,7 +855,7 @@ impl Shared {
         });
         let looked = looked.await.context("Could not look at the files of the torrent")??;
         let Some((bytes, meta, layout, print, items)) = looked else {
-            return Ok(Settled::Later);
+            return Ok(Settled::Rest);
         };
 
         // Closing the program waits for it from here on, as for a move.
@@ -843,10 +867,11 @@ impl Shared {
             }
             let (now, session, handle) = match self.may_settle(hash) {
                 Ok(now) => now,
-                Err(settled) => return Ok(settled),
+                Err(Settled::Done) => return Ok(Settled::Done),
+                Err(_) => return Ok(Settled::Rest),
             };
             if !is_same_record(&seed, &now) {
-                return Ok(Settled::Later);
+                return Ok(Settled::Rest);
             }
             let Some(items) = items else {
                 self.parts_looked_at(hash, target);
@@ -854,7 +879,7 @@ impl Shared {
             };
             // Another torrent may have come for one of its files.
             if print != self.whose_files() {
-                return Ok(Settled::Later);
+                return Ok(Settled::Rest);
             }
             self.end_file_check(hash, FilesCheckEnd::Interrupted).await;
             // None: it stopped with an error meanwhile.
@@ -871,7 +896,7 @@ impl Shared {
                 (compared, _) => {
                     self.back_to_session(hash).await;
                     compared.context("Could not look at the files of the torrent")?;
-                    return Ok(Settled::Later);
+                    return Ok(Settled::Rest);
                 }
             };
             self.parts_come(hash, target);

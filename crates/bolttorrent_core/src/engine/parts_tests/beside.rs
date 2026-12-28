@@ -401,6 +401,69 @@ async fn a_neighbour_does_not_hide_that_it_was_deleted() {
     case.w.close().await;
 }
 
+/// Nothing asks a drive again and again: a download that stopped has its folder tried once for that error, and one that
+/// cannot be brought in line now is left alone for a while after the look.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_drive_is_not_kept_awake() {
+    let mut case = new_download().await;
+    case.put_beside().await;
+    case.w.reopen().await;
+    let (hash, handle) = (case.w.hash.clone(), case.w.settle().await);
+    let stop = async || {
+        for _ in 0..200 {
+            if let Some(live) = handle.live() {
+                let _ = live.on_fatal_error(anyhow!("no answer"));
+                return;
+            }
+            case.w.tick().await;
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        panic!("it does not run");
+    };
+    let used = HashMap::from([(case.folder.clone(), vec![hash.clone()])]);
+    let looks = async || {
+        let mut writes = 0;
+        for _ in 0..4 {
+            let at = fs::metadata(&case.folder).unwrap().modified().unwrap();
+            tokio::time::sleep(Duration::from_millis(50)).await;
+            assert!(case.sh().cannot_be_beside(&used, false).await.is_empty());
+            writes += usize::from(fs::metadata(&case.folder).unwrap().modified().unwrap() != at);
+        }
+        writes
+    };
+    stop().await;
+    assert_eq!(looks().await, 1);
+    case.sh().attach_anew(&hash).await;
+    assert_eq!(looks().await, 0, "it goes on");
+    case.w.close().await;
+
+    // What it chooses changes in the middle of each look.
+    let mut case = new_download().await;
+    let (hash, seen) = (case.w.hash.clone(), Arc::new(AtomicU32::new(0)));
+    let (sh, count, of) = (Arc::downgrade(case.sh()), seen.clone(), hash.clone());
+    LOOKS.lock().push((
+        hash.clone(),
+        Arc::new(move |at| {
+            if at == At::Looked {
+                let n = count.fetch_add(1, Ordering::Relaxed);
+                let sh = sh.upgrade().unwrap();
+                sh.store.lock().find_mut(&of).unwrap().incomplete_suffix = Some(format!("!x{n}"));
+            }
+            false
+        }),
+    ));
+    case.sh().parts_due(&hash);
+    for _ in 0..3 {
+        case.sh().parts_round().await;
+    }
+    assert_eq!(seen.load(Ordering::Relaxed), 1);
+    case.sh().parts_due(&hash);
+    case.sh().parts_round().await;
+    assert_eq!(seen.load(Ordering::Relaxed), 2, "asked for, it is looked at at once");
+    LOOKS.lock().retain(|(h, _)| *h != hash);
+    case.w.close().await;
+}
+
 /// A share whose server is gone keeps its answer for minutes: the folders on other drives are looked at all the same, what
 /// is on it is asked once and not again, and nothing is concluded about it.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
