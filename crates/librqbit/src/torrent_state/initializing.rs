@@ -28,7 +28,7 @@ use crate::{
 const MAX_FASTRESUME_CHECKS: usize = 64;
 
 use super::{
-    ManagedTorrentShared, TorrentMetadata,
+    DiskWork, ManagedTorrentShared, TorrentMetadata,
     check_progress::CheckProgress,
     hashed::Mark,
     known_first::{FullCheckWaits, Look, NothingKnown},
@@ -390,6 +390,19 @@ impl TorrentStateInitializing {
     /// BoltTorrent (issue #9): where the check is and the file it reads.
     pub fn check_stats(&self) -> CheckStats {
         self.progress.stats(&self.metadata.file_infos)
+    }
+
+    /// BoltTorrent (issue #181): how far the check is, while it reads.
+    pub(crate) fn disk_work(&self) -> Option<DiskWork> {
+        let (since, moved) = self.progress.times()?;
+        Some(DiskWork {
+            done: self.get_checked_bytes(),
+            total: self.metadata.lengths().total_length(),
+            file: self.check_stats().file.map(|f| f.index),
+            since,
+            moved,
+            at_once: false,
+        })
     }
 
     /// BoltTorrent (issue #9): what the check found of each file so far.

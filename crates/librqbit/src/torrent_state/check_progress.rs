@@ -2,12 +2,15 @@
 //! reads the pieces in their order, so its place in the torrent tells what it read of each file
 //! and which one it reads now; a piece found whole counts for every file it lies in.
 
-use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU32, AtomicU64, Ordering};
+use std::{
+    sync::atomic::{AtomicBool, AtomicU8, AtomicU32, AtomicU64, Ordering},
+    time::Instant,
+};
 
 use bitvec::{order::Msb0, slice::BitSlice};
 use librqbit_core::lengths::{Lengths, ValidPieceIndex};
 
-use crate::file_info::FileInfo;
+use crate::{file_info::FileInfo, moment::Moment};
 
 use super::stats::{CheckFiles, CheckPhase, CheckStats, CheckedFile};
 
@@ -24,6 +27,9 @@ pub(crate) struct CheckProgress {
     good: Box<[AtomicU64]>,
     /// The file could not be read.
     unreadable: Box<[AtomicBool]>,
+    /// Issue #181: when it began to read, and when it was last done with a piece.
+    began: Moment,
+    moved: Moment,
 }
 
 impl CheckProgress {
@@ -36,6 +42,8 @@ impl CheckProgress {
             sample_total: AtomicU32::new(0),
             good: (0..files).map(|_| AtomicU64::new(0)).collect(),
             unreadable: (0..files).map(|_| AtomicBool::new(false)).collect(),
+            began: Moment::default(),
+            moved: Moment::default(),
         }
     }
 
@@ -56,6 +64,12 @@ impl CheckProgress {
     }
 
     pub fn set_phase(&self, phase: CheckPhase) {
+        if phase == CheckPhase::Waiting {
+            self.began.forget();
+        } else if self.began.get().is_none() {
+            self.began.is_now();
+            self.moved.forget();
+        }
         let v = match phase {
             CheckPhase::Waiting => 0,
             CheckPhase::Sample => 1,
@@ -72,6 +86,11 @@ impl CheckProgress {
         }
     }
 
+    /// Since when it reads, and when it was last done with a piece. None while it reads nothing.
+    pub fn times(&self) -> Option<(Instant, Option<Instant>)> {
+        Some((self.began.get()?, self.moved.get()))
+    }
+
     pub fn bytes(&self) -> u64 {
         self.bytes.load(Ordering::Relaxed)
     }
@@ -84,6 +103,7 @@ impl CheckProgress {
     pub fn advance(&self, len: u64) {
         let now = self.bytes.fetch_add(len, Ordering::Relaxed) + len;
         self.position.store(now, Ordering::Relaxed);
+        self.moved.is_now();
     }
 
     /// The check of single pieces (issue #32) reads the one that starts at `position`.
@@ -94,6 +114,7 @@ impl CheckProgress {
     /// It has read so much more.
     pub fn advance_bytes(&self, len: u64) {
         self.bytes.fetch_add(len, Ordering::Relaxed);
+        self.moved.is_now();
     }
 
     /// A sample reads its piece number `done` (from 0) of `total`, which starts at `position`.
@@ -101,6 +122,9 @@ impl CheckProgress {
         self.sample_total.store(total, Ordering::Relaxed);
         self.sample_done.store(done, Ordering::Relaxed);
         self.position.store(position, Ordering::Relaxed);
+        if done > 0 {
+            self.moved.is_now();
+        }
     }
 
     /// The piece was found whole: it counts for each file it lies in.
