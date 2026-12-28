@@ -715,8 +715,12 @@ impl Shared {
     /// Finishes a deletion of files that was cut off, if there is one for this torrent: before
     /// it goes into its session. Returns whether the list changed. Call with `op_lock` held.
     pub(super) async fn finish_left_drop(&self, hash: &str) -> anyhow::Result<bool> {
+        let was_aside = self.settle_names_aside(hash)?;
         if self.names_left(hash) {
             self.settle_left_names(hash)?;
+            return Ok(true);
+        }
+        if was_aside {
             return Ok(true);
         }
         if self.drops.lock().get(hash) != Some(&DropState::Left) {

@@ -16,12 +16,13 @@
 //!
 //! The record goes once each of its files is known to have its name and none has one in between, and no
 //! sooner: that a file is not found proves nothing. With the record on the disk (`Shared::left_names`) the
-//! names are settled before anything else is done with the files.
+//! names are settled before anything else is done with the files. What it says of a folder that is not the
+//! download's any more is set aside, and stops nothing (`rename/aside.rs`).
 //!
 //! While files get their names nothing is read or written of the download (`DiskLayout::hold`), so
 //! only the renames themselves are done then; all that asks the disk comes before or after.
 
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 
 use serde::{Deserialize, Serialize};
 
@@ -31,6 +32,8 @@ use super::{
 };
 use crate::disk::{self, DiskLayout, Endings, Spot};
 
+mod aside;
+
 /// Said when a rename that was cut off cannot be finished.
 const LEFT: &str = "The renaming of its files was interrupted";
 
@@ -39,6 +42,9 @@ const LEFT: &str = "The renaming of its files was interrupted";
 struct Record {
     hash: String,
     files: Vec<Step>,
+    /// Of a download that was removed with its files (`aside.rs`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    removed: Option<aside::Removed>,
 }
 
 /// A file on the disk and its way.
@@ -598,7 +604,7 @@ impl Shared {
             };
             let steps = self.steps(seed, endings, &spots, changes, &is_whole)?;
             let mut at: Vec<Option<PathBuf>> = steps.iter().map(|s| Some(s.from.clone())).collect();
-            let record = Record { hash: hash.to_owned(), files: steps };
+            let record = Record { hash: hash.to_owned(), files: steps, removed: None };
             if !record.files.is_empty() {
                 self.left_names.lock().insert(hash.to_owned());
                 let ready = record.save(&self.data_dir);
@@ -822,14 +828,24 @@ impl Shared {
             return Ok(());
         }
         off_workers(|| {
-            if let Some(record) = read_record(&record_path(&self.data_dir, hash))? {
+            if let Some(mut record) = read_record(&record_path(&self.data_dir, hash))? {
+                let Ok(seed) = self.seed(hash) else {
+                    self.set_names_aside(&record)?;
+                    self.forget_names(hash);
+                    return Ok(());
+                };
+                let elsewhere: Vec<Step> = record
+                    .files
+                    .extract_if(.., |s| !aside::same_path(seed.file_folder(s.index), &s.folder))
+                    .collect();
+                if !elsewhere.is_empty() {
+                    self.set_names_aside(&Record { files: elsewhere, ..record.clone() })?;
+                    record.save(&self.data_dir)?;
+                }
                 let is_open = torrent_handle(self.session(Kind::Intake).as_ref(), hash).is_some();
                 let layout = self.layouts.lock().get(hash).cloned().filter(|_| is_open);
-                if self.settle_on_disk(&record, layout.as_deref())? {
-                    tracing::warn!("{LEFT}, and not every file could be told: all of them are read again");
-                    self.verified.lock().remove(hash);
-                    let id = Id20::from_str(hash).map_err(|e| anyhow!("{e}"))?;
-                    drop_files::forget_pieces(&self.data_dir, id)?;
+                if self.settle_on_disk(&record, &seed, layout.as_deref())? {
+                    self.read_again(hash)?;
                 }
             }
             self.forget_names(hash);
@@ -837,28 +853,26 @@ impl Shared {
         })
     }
 
+    /// A file of a rename could not be told from another one, and was left alone.
+    fn read_again(&self, hash: &str) -> anyhow::Result<()> {
+        tracing::warn!("{LEFT}, and not every file could be told: all of them are read again");
+        self.verified.lock().remove(hash);
+        let id = Id20::from_str(hash).map_err(|e| anyhow!("{e}"))?;
+        Ok(drop_files::forget_pieces(&self.data_dir, id)?)
+    }
+
     /// True: a file could not be told from another one, and was left alone.
-    fn settle_on_disk(&self, record: &Record, layout: Option<&DiskLayout>) -> anyhow::Result<bool> {
-        let listed: Option<HashMap<usize, PathBuf>> = match self.seed(&record.hash) {
-            Ok(seed) => {
-                let (_, meta) = read_seed_metainfo(&seed)?;
-                Some(meta.files.iter().map(|f| (f.index, meta.own_path(f).iter().collect())).collect())
-            }
-            Err(_) => None,
-        };
+    fn settle_on_disk(
+        &self,
+        record: &Record,
+        seed: &Seed,
+        layout: Option<&DiskLayout>,
+    ) -> anyhow::Result<bool> {
+        let listed = names_in_list(seed)?;
         let mut steps = record.files.clone();
-        if listed.is_none() {
-            // Off the list since, and its files are the user's to name: only a name in between is ours.
-            for step in steps.iter().filter(|s| s.via.is_some()) {
-                if volume(&step.folder).ok() != Some(step.volume) && !step.via.as_deref().is_some_and(is_there) {
-                    return Err(away(&step.folder));
-                }
-            }
-            steps.retain(|s| s.via.as_deref().is_some_and(is_there));
-        }
         let rels: Vec<PathBuf> = steps
             .iter()
-            .map(|s| match listed.as_ref().and_then(|l| l.get(&s.index)) {
+            .map(|s| match listed.get(&s.index) {
                 Some(rel) => rel.clone(),
                 None => s.from.strip_prefix(&s.folder).unwrap_or(&s.from).to_owned(),
             })
@@ -866,10 +880,7 @@ impl Shared {
         let goals: Vec<PathBuf> = steps
             .iter()
             .zip(&rels)
-            .map(|(s, rel)| match listed {
-                Some(_) => disk::with_incomplete_ext(&s.folder.join(rel), &s.ending),
-                None => s.from.clone(),
-            })
+            .map(|(s, rel)| disk::with_incomplete_ext(&s.folder.join(rel), &s.ending))
             .collect();
         let Located { mut at, doubt } = match layout {
             None => locate(&steps, &goals)?,
@@ -913,12 +924,44 @@ impl Shared {
                 tracing::warn!("\"{hash}\": {e:#}");
             }
         }
+        self.recover_names_aside();
+    }
+
+    /// The files of a download that is about to be removed with them, and have another name than the list
+    /// says: a rename that could not be settled (`settle_left_names`) left them so.
+    pub(super) fn files_with_wrong_names(&self, seed: &Seed) -> Vec<PathBuf> {
+        let hash = seed.info_hash.as_str();
+        if !self.names_left(hash) {
+            return Vec::new();
+        }
+        let look = || -> anyhow::Result<Vec<PathBuf>> {
+            let record = read_record(&record_path(&self.data_dir, hash))?.unwrap_or_default();
+            let (listed, endings) = (names_in_list(seed)?, seed.endings());
+            let own = |s: &Step| Some(s.folder.join(listed.get(&s.index)?));
+            let goals: Vec<PathBuf> = record.files.iter().map(|s| own(s).unwrap_or(s.from.clone())).collect();
+            let at = locate(&record.files, &goals)?.at;
+            let wrong = at.into_iter().zip(&goals).zip(&record.files).filter_map(|((at, goal), step)| {
+                let own = own(step).unwrap_or_else(|| goal.clone());
+                at.filter(|at| !disk::names_of(&own, &endings).contains(at))
+            });
+            Ok(wrong.collect())
+        };
+        off_workers(look).unwrap_or_else(|e| {
+            tracing::warn!("\"{}\": {e:#}", seed.shown_name());
+            Vec::new()
+        })
     }
 }
 
 /// What the layout knows of the files of `changes`, in their order.
 fn spots_of(held: &disk::Held, changes: &[Change]) -> anyhow::Result<Vec<Spot>> {
     changes.iter().map(|c| held.spot(c.index)).collect()
+}
+
+/// The path the list has for each file, in the folder it is in.
+fn names_in_list(seed: &Seed) -> anyhow::Result<HashMap<usize, PathBuf>> {
+    let (_, meta) = read_seed_metainfo(seed)?;
+    Ok(meta.files.iter().map(|f| (f.index, meta.own_path(f).iter().collect())).collect())
 }
 
 /// The .torrent's own names, by the rules the record reads them.
