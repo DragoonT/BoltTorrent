@@ -35,6 +35,9 @@ items into the signed update file. -->
 - RSS feeds and indexers can go through the SOCKS5 proxy of your downloads: **Settings → Privacy → RSS and indexers through the proxy**, or on the **VPN** page
   when a program's proxy was chosen there. It is off until you turn it on. If the proxy doesn't answer, the feed says so and nothing goes around it. An indexer on this
   computer, such as Jackett or Prowlarr, is still asked directly. Search plugins and updates go as before. In the Web API it is qBittorrent's `proxy_rss`.
+- **Run external program**: on a Mac, programs that start others, such as `sudo`, `ssh`, `nice` or `caffeinate`, no longer get a torrent's name or paths in their
+  arguments, as on Linux before. On every system the same goes for more shells and interpreters, such as `ksh`, `tcsh`, `nu`, `swift` and `irb`. A name written to do harm
+  could have run as a command there. If your command line is one of these, the journal says so: let your script read `BOLTTORRENT_NAME` and the others instead.
 
 ## 2.9.2 — 2026-12-28
 

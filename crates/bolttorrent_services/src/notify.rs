@@ -99,16 +99,18 @@ pub fn split_command(line: &str) -> Vec<String> {
 // * `SCRIPT_HOSTS` run a script file safely with arguments, but `-c`, `-e`, `-Command`... make an
 //   argument code: they may get no text value (%N %L %G %F %R %D %T) in their arguments; the
 //   script reads BOLTTORRENT_* instead. Numbers and hashes (%C %Z %I %J %K %H) are fine.
+// * `STARTERS` start the command their arguments name, on a Mac and on Linux: the same rule.
 // * A .cmd or .bat file is allowed (Windows passes it the values escaped), but a careless line
 //   in it (`echo %1`) can still run part of a name; Settings shows `program_warning` then.
 
 /// Programs that read their command line, or the variables in it, as commands.
 /// `env`, `xargs` and `busybox` start whatever command their arguments name; `awk` and `sed`
-/// take their program text as an argument; `wmic` and `msbuild` run what they are given.
+/// take their program text as an argument; `wmic` and `msbuild` run what they are given. With a
+/// `g` in front they are GNU's on a Mac (Homebrew).
 const SHELLS: &[&str] = &[
     "cmd", "powershell", "pwsh", "powershell_ise", "conhost", "wt", "mshta", "rundll32",
     "regsvr32", "forfiles", "schtasks", "runas", "env", "xargs", "busybox", "awk", "gawk",
-    "mawk", "nawk", "sed", "wmic", "msbuild",
+    "mawk", "nawk", "sed", "wmic", "msbuild", "genv", "gxargs", "gsed",
 ];
 
 /// WSL distribution launchers (`ubuntu2204.exe run ...`, `debian.exe -c ...`, `kali.exe`): they
@@ -119,21 +121,33 @@ const WSL_LAUNCHERS: &[&str] = &[
     "wslhost",
 ];
 
-/// Programs that run a script file with arguments, or code given in an argument.
+/// Programs that run a script file with arguments, or code given in an argument. On Windows some of
+/// them are a .bat or .cmd file (`irb.bat`, `elixir.bat`, `groovy.bat`).
 const SCRIPT_HOSTS: &[&str] = &[
     "wscript", "cscript", "wsl", "bash", "sh", "zsh", "dash", "fish", "python", "pythonw",
     "python3", "py", "pyw", "node", "deno", "bun", "perl", "ruby", "php", "lua", "tclsh",
     "wish", "java", "javaw", "jshell", "osascript", "git-bash", "mintty", "rscript", "julia",
+    "ksh", "mksh", "csh", "tcsh", "ash", "yash", "rbash", "nu", "elvish", "xonsh", "swift", "elixir",
+    "iex", "erl", "groovy", "groovysh", "irb", "pry", "jruby", "ghc", "ghci", "pypy", "ipython",
+    "luajit",
 ];
 
-/// Linux programs that start the command their arguments name, or hand them to a shell here or on
-/// another computer.
+/// Programs of a Mac and of Linux that start the command their arguments name, or hand them to a
+/// shell here or on another computer. On Windows these names are anybody's. `open` is not one of
+/// them: it hands a file to an app.
 const STARTERS: &[&str] = &[
     "ssh", "su", "sudo", "doas", "pkexec", "nohup", "setsid", "nice", "ionice", "timeout", "time",
     "stdbuf", "watch", "parallel", "script", "expect", "screen", "tmux", "gdb", "vim", "emacs",
     "xterm", "konsole", "gnome-terminal", "kitty", "alacritty", "systemd-run", "flatpak-spawn",
-    "make", "nix-shell",
+    "make", "nix-shell", "vi", "nvim",
+    // A Mac's own, and GNU's there.
+    "caffeinate", "launchctl", "sandbox-exec", "xcrun", "lldb", "dtruss", "gnohup", "gnice",
+    "gtimeout", "gtime", "gstdbuf", "gmake",
 ];
+
+/// Those of `STARTERS` that are installed with their version in the name (`emacs-29.1`, `gdb12`).
+/// The others are ordinary words: `script2` or `watch1` is somebody's own file.
+const VERSIONED_STARTERS: &[&str] = &["emacs", "emacs-", "vim", "gdb", "lldb", "lldb-"];
 
 /// A WSL distribution's launcher: one of `WSL_LAUNCHERS`, alone or followed by a version or
 /// an edition (`ubuntu22.04`, `opensuse-leap-15.6`, `oraclelinux_9_1`).
@@ -166,6 +180,14 @@ fn program_stem(template: &str) -> Option<String> {
     Some(stem)
 }
 
+/// One of `SCRIPT_HOSTS`, or of `STARTERS` where those are programs of the system.
+fn runs_its_arguments(stem: &str) -> bool {
+    let host = stem.strip_suffix(".bat").or_else(|| stem.strip_suffix(".cmd")).unwrap_or(stem);
+    is_listed(host, SCRIPT_HOSTS)
+        || cfg!(unix) && (STARTERS.contains(&stem) || is_listed(stem, VERSIONED_STARTERS))
+}
+
+/// By its name, alone or followed by a version.
 fn is_listed(stem: &str, list: &[&str]) -> bool {
     list.contains(&stem)
         // python3.12, node22...
@@ -224,9 +246,7 @@ pub fn check_program(template: &str) -> Result<(), String> {
             )
         ));
     }
-    let runs_code = is_listed(&stem, SCRIPT_HOSTS)
-        || cfg!(target_os = "linux") && is_listed(&stem, STARTERS);
-    if runs_code && text_param_in_args(template) {
+    if runs_its_arguments(&stem) && text_param_in_args(template) {
         return Err(format!(
             "{program}: {}",
             localize(
@@ -902,13 +922,6 @@ mod tests {
         ] {
             assert!(check_program(refused).is_err(), "{refused}");
         }
-        #[cfg(target_os = "linux")]
-        {
-            assert!(check_program("ssh nas notify %N").is_err());
-            assert!(check_program("/usr/bin/sudo sh -c \"echo '%F'\"").is_err());
-            assert!(check_program("ssh nas /home/me/done.sh %H").is_ok());
-            assert!(check_program("notify-send \"Downloaded\" %N").is_ok());
-        }
         // R and Julia are script hosts: a script file is fine, names in arguments are not
         assert!(check_program(r"Rscript.exe C:\Tools\done.R %H").is_ok());
         assert!(check_program("Rscript -e \"x('%N')\"").is_err());
@@ -921,6 +934,80 @@ mod tests {
         assert!(program_warning(r#""C:\Tools\done.cmd" "%N""#).is_some());
         assert!(program_warning(r#""C:\Tools\done.cmd" %H"#).is_none());
         assert!(program_warning("notify.exe %N").is_none());
+    }
+
+    /// Issue #182: on a Mac as on Linux. On Windows a program of such a name is somebody's own.
+    #[test]
+    fn programs_that_start_others_get_no_names_on_a_mac_and_on_linux() {
+        for starter in [
+            "ssh nas notify %N",
+            "/usr/bin/sudo sh -c \"echo '%F'\"",
+            "/usr/bin/nice -n 10 notify %N",
+            "nohup notify %D",
+            "script -q /dev/null notify %N",
+            "/usr/bin/caffeinate -i notify %F",
+            "sandbox-exec -p x notify %R",
+            "launchctl submit -l x -- notify %N",
+            "xcrun notify %T",
+            "/opt/homebrew/bin/gtimeout 60 notify %L",
+            "/opt/homebrew/bin/emacs-29.1 --eval \"(x \\\"%N\\\")\"",
+            "vim9.1 -c \"x %G\"",
+        ] {
+            assert_eq!(check_program(starter).is_err(), cfg!(unix), "{starter}");
+        }
+        for fine in [
+            "ssh nas /home/me/done.sh %H",
+            "caffeinate -i /Users/me/done.sh %C",
+            "notify-send \"Downloaded\" %N",
+            "open -a IINA %F",
+            "/usr/bin/open -R \"%F\"",
+            "/Applications/IINA.app \"%F\"",
+            // names that only begin like one of them
+            "/Users/me/bin/script2 %N",
+            "/Users/me/bin/watch1 %N",
+            "/Users/me/bin/nicely %N",
+            "/Users/me/bin/timekeeper %F",
+            "/Users/me/bin/make-poster %F",
+            "/Users/me/bin/openssh-copy %F",
+        ] {
+            assert!(check_program(fine).is_ok(), "{fine}");
+        }
+    }
+
+    #[test]
+    fn more_shells_and_interpreters_get_no_names() {
+        for host in [
+            "ksh -c \"notify '%N'\"",
+            "/bin/csh -c \"notify %N\"",
+            "/bin/tcsh -c \"notify %N\"",
+            "ash -c x%F",
+            "mksh -c x%F",
+            "nu.exe -c \"x '%N'\"",
+            "/usr/bin/swift -e \"x(\\\"%N\\\")\"",
+            "elixir -e x%N",
+            r"C:\Elixir\bin\elixir.bat -e x%N",
+            "groovy -e x%N",
+            r"C:\Ruby33-x64\bin\irb.bat -e x%N",
+            "irb3.3 x %N",
+            "ghci -e x%N",
+            "pypy3.10 -c x%N",
+        ] {
+            assert!(check_program(host).is_err(), "{host}");
+        }
+        for fine in [
+            "ksh /home/me/done.sh %H",
+            "nu.exe C:\\Tools\\done.nu",
+            "swift /Users/me/done.swift",
+            "nuget.exe %N",
+            "splash.exe %N",
+            "ashampoo.exe %F",
+            "swiftly.exe %N",
+            "SwiftConverter.exe %F",
+            "groovebox %N",
+            r#""C:\Tools\nuclear.bat" %N"#,
+        ] {
+            assert!(check_program(fine).is_ok(), "{fine}");
+        }
     }
 
     #[cfg(windows)]
