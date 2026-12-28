@@ -942,6 +942,36 @@ async fn a_stuck_file_that_was_deleted_keeps_no_record() {
     w.close().await;
 }
 
+/// A record set aside for a drive that is gone for good does not hide a deletion that waits to be finished.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_record_set_aside_hides_no_unfinished_deletion() {
+    let mut w = World::new(SEASON).await;
+    w.close().await;
+    w.engine_again();
+    let folder = PathBuf::from(if cfg!(windows) { r"Q:\gone" } else { "/nowhere/gone" });
+    let step = Step {
+        index: 0,
+        volume: 1,
+        from: folder.join("ep 1.mkv"),
+        to: folder.join("ep 2.mkv"),
+        ending: String::new(),
+        via: Some(folder.join(format!("{}00000000-1", disk::BETWEEN))),
+        stamp: Stamp::at(&w.home().join("ep 1.mkv")).unwrap().unwrap(),
+        folder,
+    };
+    let guard = w.sh().op_lock.lock().await;
+    fs::create_dir_all(w.sh().data_dir.join("renames")).unwrap();
+    let record = Record { hash: w.hash.clone(), files: vec![step], removed: None };
+    w.sh().set_names_aside(&record).unwrap();
+    // Without a record of its own the deletion is over: that is all there is to say.
+    w.sh().drops.lock().insert(w.hash.clone(), crate::engine::drop_files::DropState::Left);
+    w.sh().finish_left_drop(&w.hash).await.unwrap();
+    assert!(!w.sh().drops.lock().contains_key(&w.hash));
+    drop(guard);
+    assert_eq!(aside(&w).len(), 1);
+    w.close().await;
+}
+
 /// What cannot be is refused before anything is touched, and a strange file is never written over.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn what_cannot_be_is_refused_as_a_whole() {
