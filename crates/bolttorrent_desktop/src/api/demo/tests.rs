@@ -249,3 +249,41 @@ fn the_session_pause_is_the_engines_state_not_the_torrents() {
     assert!(empty.torrents().session_paused(Some(Kind::Air)));
     assert!(!empty.torrents().session_paused(Some(Kind::Intake)));
 }
+
+/// Issue #170: many names at once, all or none, and the first ones back.
+#[test]
+fn files_are_renamed_together_and_put_back() {
+    use crate::api::FilesApi as _;
+    let d = demo(Scenario::Normal);
+    let of = |kind: Kind| {
+        let s = d.state.lock();
+        let mut all = s.torrents.iter().filter(|t| t.t.kind == kind && t.files.len() > 2);
+        all.next().map(|t| t.t.info_hash.clone()).unwrap()
+    };
+    let hash = of(Kind::Intake);
+    let paths = || d.calls.rows(&hash).now_or_never_result().unwrap().into_iter().map(|f| f.path).collect::<Vec<_>>();
+    let rename = |names: &[(u32, &str)]| {
+        let names = names.iter().map(|(i, n)| (*i, (*n).to_owned())).collect();
+        d.calls.rename_files(&hash, names).now_or_never_result()
+    };
+    let has = || d.calls.has_new_names(&hash).now_or_never_result().unwrap();
+    let own = paths();
+    assert!(!has());
+    assert!(rename(&[(0, "one"), (1, "a/b")]).is_err());
+    let mut other = own[1].clone();
+    other.pop();
+    other.extend(own[0].last().cloned());
+    if other == own[0] {
+        assert!(rename(&[(1, own[0].last().unwrap().to_uppercase().as_str())]).is_err());
+    }
+    assert_eq!(paths(), own);
+    rename(&[(0, " one.mkv "), (1, "two.mkv")]).unwrap();
+    assert_eq!(paths()[0].last().unwrap(), "one.mkv");
+    assert!(has());
+    d.calls.restore_names(&hash).now_or_never_result().unwrap();
+    assert_eq!(paths(), own);
+    assert!(!has());
+    let air = of(Kind::Air);
+    let said = d.calls.rename_files(&air, [(0, "x".to_owned())].into()).now_or_never_result();
+    assert!(said.unwrap_err().to_string().contains("Air"));
+}

@@ -300,6 +300,7 @@ impl State {
             lost_since: None,
             previews: HashMap::new(),
             prio: HashMap::new(),
+            own_names: HashMap::new(),
             extra_trackers: HashMap::new(),
             gone_trackers: HashMap::new(),
             journal: journal::DemoJournal::default(),
@@ -485,6 +486,7 @@ impl State {
             Scenario::NoAdapter
             | Scenario::Plain
             | Scenario::Unreached
+            | Scenario::Season
             | Scenario::Vpns
             | Scenario::VpnOn
             | Scenario::VpnLost
@@ -554,6 +556,9 @@ impl State {
         }
         if scenario == Scenario::Links {
             links::set(self);
+        }
+        if scenario == Scenario::Season {
+            season::set(self);
         }
         if scenario == Scenario::Found {
             let many = |t: &MockTorrent| {

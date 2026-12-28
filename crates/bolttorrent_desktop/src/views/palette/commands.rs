@@ -759,7 +759,7 @@ fn on_the_selection(m: &AppModel) -> Vec<PaletteItem> {
         return Vec::new();
     };
     let of = if targets.len() == 1 { first.name.clone() } else { torrents(targets.len()) };
-    selection_commands(first, targets.len() > 1)
+    selection_commands(first, targets.len() > 1, m.has_other_names(&first.info_hash))
         .into_iter()
         .map(|(svg, title, words, key, act)| {
             command(svg, title, words, key, PaletteAction::Row(act)).about(&of)

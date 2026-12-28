@@ -21,6 +21,7 @@ pub mod logs_peers;
 pub mod logs_report;
 pub mod quick;
 pub mod remove;
+pub mod rename_files;
 pub mod replace_trackers;
 pub mod session_stats;
 pub mod settings_file;

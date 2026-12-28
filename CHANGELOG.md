@@ -11,6 +11,12 @@ items into the signed update file. -->
 
 ## Next
 
+- **Rename files…** gives a whole season names that Plex, Jellyfin and your TV understand, all at once. You see one name
+  as an example and correct it like any text, and the others follow. BoltTorrent asks only where it is not sure: a file
+  without a number, two files that would get one name, a name that is too long. Subtitles go with their video, and the
+  torrent goes on seeding. It is in the torrent's menu, on the Files tab and in a folder's menu
+- **Undo** in the note after a rename brings back the names from right before it, those you typed yourself too.
+  **Put the torrent's own names back**, in the torrent's menu, gives every file its first name at any time
 - Settings → Downloads → When adding can now delete the original `.torrent` file after you open or drop it and
   a new download is added. This is off by default. Duplicates and files that could not be added stay in place.
 - **Play in your player** is there for every video or audio torrent, also for one that was added paused: it starts the download, within the

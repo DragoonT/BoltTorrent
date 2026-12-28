@@ -7,7 +7,15 @@ use crate::input_tests::fit::sources::Dictionary;
 
 /// Names made of the same letters as the window's own words: a folder and an RSS folder of the demo, a
 /// country's code, a site cut short.
-const NAMES: &[&str] = &["Downloads", "Series", "GB", "Internet Archive — 19…"];
+const NAMES: &[&str] = &[
+    "Downloads",
+    "Series",
+    "GB",
+    "Internet Archive — 19…",
+    // A folder of the season in the demo, and the rule read from the names of its files.
+    "Season 1",
+    "episode {} - {} - {}",
+];
 
 /// A name, a path, a key (a Mac's has its signs before it), or a page that is not translated: what a
 /// version brought is in English and Russian.

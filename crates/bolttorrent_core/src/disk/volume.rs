@@ -515,11 +515,16 @@ pub fn rename_noreplace(from: &Path, to: &Path) -> std::io::Result<()> {
     }
 }
 
+/// Two names that differ in case only: one file on Windows and a Mac. Where they are two, the rename itself
+/// refuses (`rename_noreplace`).
+pub(crate) fn only_case_differs(from: &Path, to: &Path) -> bool {
+    from.to_string_lossy().to_lowercase() == to.to_string_lossy().to_lowercase()
+}
+
 /// Renames a file, making its folder first. Never over another file; a change of case only
 /// is allowed (the same file on Windows and macOS).
 pub(crate) fn rename_file(from: &Path, to: &Path) -> anyhow::Result<()> {
-    let same_file = from.to_string_lossy().to_lowercase() == to.to_string_lossy().to_lowercase();
-    if !same_file && std::fs::symlink_metadata(to).is_ok() {
+    if !only_case_differs(from, to) && std::fs::symlink_metadata(to).is_ok() {
         bail!("{} already exists", to.display());
     }
     if let Some(dir) = to.parent() {

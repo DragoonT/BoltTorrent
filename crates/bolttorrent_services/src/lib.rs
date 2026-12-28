@@ -30,6 +30,8 @@ mod pieces;
 pub mod portable;
 pub mod plugins;
 mod qb_import;
+/// "Rename files": the new names of many files of a torrent at once (issue #170).
+pub mod renaming;
 /// The title of a release taken apart, and an RSS rule made of it.
 pub mod release;
 /// A qBittorrent on another computer, driven through its WebAPI (issue #16).

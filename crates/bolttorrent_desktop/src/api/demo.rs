@@ -4,7 +4,7 @@
 //! the Statistics page has its own year of daily traffic.
 //!
 //! Scenario (`--scenario`): normal | lost | empty | starting | firstday | young | noadapter | troubles |
-//! unwell | plain | few | miles | full | loading | checks | found | waking | trackers.
+//! unwell | plain | few | miles | full | loading | checks | found | waking | trackers | season.
 //! `--reach none`: nobody reached Air.
 //!
 //! Here: the engine's state (`State`) and `DemoBackend`. In `demo/`: `scenario` (the options), `mock` (the
@@ -12,6 +12,7 @@
 //! of `Backend` and its domains), and the subjects: `torrents`, `peers`, `feeds`, `awards`, `network`, `limits`, …
 
 mod scenario;
+mod season;
 mod mock;
 mod begin;
 mod clock;
@@ -71,6 +72,11 @@ pub mod remote;
 mod dirs;
 pub use dirs::recent_folders;
 
+#[cfg(test)]
+thread_local! {
+    /// The next renames of many files are refused, as by a program that holds one of them.
+    pub static REFUSE_RENAMES: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
 pub use scenario::{DemoAwards, DemoOptions, Scenario};
 use mock::{
     MockFile, MockTorrent, Rng, Seed, address_id, check_files, contains_any, few, host_of,
@@ -218,6 +224,8 @@ struct State {
     lost_since: Option<u64>,
     previews: HashMap<String, MockTorrent>,
     prio: HashMap<String, HashMap<u32, Priority>>,
+    /// The paths the files of a renamed torrent had first, for "Put the original names back".
+    own_names: HashMap<String, Vec<Vec<String>>>,
     extra_trackers: HashMap<String, Vec<String>>,
     /// Trackers taken off with their state, by their address: "Undo" puts them back.
     gone_trackers: HashMap<String, Tracker>,

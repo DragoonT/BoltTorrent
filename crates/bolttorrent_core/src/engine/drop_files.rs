@@ -37,7 +37,7 @@ mod back;
 mod record;
 pub(super) use back::{is_same_file, rebuild};
 pub(super) use record::{
-    UNFINISHED, forget_hashed, has_unread, is_whole as is_kept_whole, saved_pieces, side_of as kept_file, write_side,
+    UNFINISHED, forget_hashed, forget_pieces, has_unread, is_whole as is_kept_whole, saved_pieces, side_of as kept_file, write_side,
 };
 
 /// The event of files deleted while their torrent stays begins with this; their number follows.
@@ -464,8 +464,10 @@ impl Shared {
     /// Files of this download are being deleted now, or a deletion that was cut off waits for
     /// its drive: nothing else may touch its files.
     pub(super) fn ensure_drop_over(&self, hash: &str) -> anyhow::Result<()> {
-        match self.drops.lock().get(hash) {
-            None => Ok(()),
+        let state = self.drops.lock().get(hash).cloned();
+        match state {
+            // Nor while a rename that was cut off has left one with a wrong name.
+            None => self.settle_left_names(hash),
             Some(DropState::Working) => {
                 bail!("Files of this download are being deleted. Wait until that is done")
             }
@@ -713,12 +715,15 @@ impl Shared {
     /// Finishes a deletion of files that was cut off, if there is one for this torrent: before
     /// it goes into its session. Returns whether the list changed. Call with `op_lock` held.
     pub(super) async fn finish_left_drop(&self, hash: &str) -> anyhow::Result<bool> {
+        // The names first: the deletion goes by them.
+        let had_names = self.names_left(hash) || self.names_aside.lock().contains(hash);
+        self.settle_left_names(hash)?;
         if self.drops.lock().get(hash) != Some(&DropState::Left) {
-            return Ok(false);
+            return Ok(had_names);
         }
         let Some(record) = record::read(&self.data_dir, hash)? else {
             self.drops.lock().remove(hash);
-            return Ok(false);
+            return Ok(had_names);
         };
         if record.back {
             let seed = self.seed(hash)?;
@@ -781,7 +786,7 @@ impl Shared {
     /// cut off made.
     pub(super) fn forget_deleted_files(&self, seed: &Seed, files_go: bool) {
         self.forget_parts(seed);
-        let left = self.drops.lock().remove(&seed.info_hash).is_some();
+        let left = self.drops.lock().remove(&seed.info_hash) == Some(DropState::Left);
         if left && let Ok(Some(record)) = record::read(&self.data_dir, &seed.info_hash) {
             record.forget(&self.data_dir);
         }

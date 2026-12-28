@@ -124,6 +124,9 @@ A link to a file that is not a torrent (`.zip`, `.mp4`, an installer) downloads 
 ## Files and checks
 
 - Rename a torrent in the list, its files and its folders
+- **Rename files…** gives all files of a season new names at once, for a media library or as you like: correct one name and
+  the others follow, or write the rule yourself. It asks only about what is unclear, subtitles go with their video, and
+  **Undo** takes one rename back, **Put the torrent's own names back** all of them, at any time
 - **Move files…** takes a torrent to another folder or drive
 - **Use existing folder…** points a torrent at a folder that already has its files, under any name. They are checked by
   reading only, and nothing in the old folder is touched

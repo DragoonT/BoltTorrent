@@ -1067,6 +1067,14 @@ const SAYS: &[(&str, &str)] = &[
         "A deletion of its files is not finished. Connect their drive and check the files",
         "Удаление её файлов не закончено. Подключите их диск и проверьте файлы",
     ),
+    // A rename of many files at once (issue #170).
+    (
+        "The renaming of its files was interrupted. Is the drive of {} connected?",
+        "Переименование её файлов прервалось. Подключён ли диск с\u{a0}{}?",
+    ),
+    ("The renaming of its files was interrupted", "Переименование её файлов прервалось"),
+    ("Could not note what is being renamed, so nothing was", "Не удалось записать, что переименовывается, поэтому ничего не изменилось"),
+    ("\"{}\" cannot be renamed", "«{}» не переименовать"),
     (
         "The deletion of its files is not finished. Is the drive of {} connected?",
         "Удаление её файлов не закончено. Подключён ли диск с {}?",
@@ -1187,6 +1195,7 @@ const SAYS: &[(&str, &str)] = &[
         "{} на диске без корзины, поэтому ничего не удалено. Удалите файлы вручную или выберите «Сразу насовсем» в\u{a0}настройках загрузок",
     ),
     ("{} already exists. Choose a different name", "{} уже есть. Выберите другое имя"),
+    ("{} already exists", "{} уже есть"),
     (
         "{} is being seeded in Air ({}). Choose a different name",
         "{} раздаётся в Эфире («{}»). Выберите другое имя",

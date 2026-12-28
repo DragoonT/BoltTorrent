@@ -40,6 +40,8 @@ pub struct Dialogs {
     pub speeds: Option<SpeedAsk>,
     /// «Заменить адрес трекера» for these torrents (issue #28).
     pub replacing_trackers: Option<Vec<String>>,
+    /// "Rename files" of a torrent (issue #170).
+    pub rename_files: Option<RenameFiles>,
     /// The settings go into a file, or come from one (issue #37).
     pub settings_file: Option<SettingsFile>,
     /// Which opening of it this is: the same file chosen again is read again.
@@ -67,6 +69,7 @@ impl Dialogs {
             || self.create_open
             || self.add_peers_for.is_some()
             || self.replacing_trackers.is_some()
+            || self.rename_files.is_some()
             || self.settings_file.is_some()
             || self.session_stats_open
             || self.space_open
@@ -92,6 +95,7 @@ impl Dialogs {
         self.create_open = false;
         self.add_peers_for = None;
         self.replacing_trackers = None;
+        self.rename_files = None;
         self.settings_file = None;
         self.session_stats_open = false;
         self.space_open = false;
@@ -113,6 +117,8 @@ impl Dialogs {
             || self.removing.take().is_some()
             || self.add_peers_for.take().is_some()
             || self.replacing_trackers.take().is_some()
+            // It asks first when something typed there would be lost.
+            || self.rename_files.as_mut().map(|r| r.closing = true).is_some()
             || std::mem::take(&mut self.session_stats_open)
             || self.speeds.take().is_some()
             || self.editing.take().is_some()

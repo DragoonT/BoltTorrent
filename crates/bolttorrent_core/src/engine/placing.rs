@@ -57,6 +57,8 @@ pub(super) struct Deletion {
     /// (`journal::originals_without_copies`): they go as its files go, once they can
     /// (`Shared::hand_over_left`).
     pub originals: Vec<PathBuf>,
+    /// Its files that have another name than the list says (`Shared::files_with_wrong_names`).
+    pub renamed: Vec<PathBuf>,
 }
 
 impl Deletion {
@@ -72,6 +74,7 @@ impl Deletion {
             files.extend(f);
             dirs.extend(d);
         }
+        files.extend(self.renamed);
         // What was kept of files deleted before (issue #34) is no file of the user's: it goes for
         // good, the Recycle Bin is not asked to keep it.
         let small: Vec<PathBuf> = self
@@ -587,6 +590,7 @@ impl Shared {
         };
         let seed = deletion.seed.clone();
         let kept = tokio::task::spawn_blocking(move || deletion.run()).await;
+        self.forget_deleted_names(&seed.info_hash);
         {
             let mut deleting = self.deleting.lock();
             deleting.remove(&seed.info_hash);
