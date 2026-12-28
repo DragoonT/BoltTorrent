@@ -1,6 +1,5 @@
 //! See `rename.rs`.
 use super::*;
-use crate::adding;
 use crate::engine::drop_files::tests::{World, copy_tree, tree};
 use std::fs;
 
@@ -746,13 +745,13 @@ async fn a_held_file_of_a_removed_download_goes_after_it() {
         let mut w = World::new(SEASON).await;
         let bin = w.root().join("bin");
         let bins = |bin: Option<PathBuf>| {
-            let mut bins = adding::TEST_BINS.lock();
+            let mut bins = crate::adding::TEST_BINS.lock();
             bins.retain(|(root, _)| *root != w.home());
             bins.push((w.home(), bin));
         };
         let recycles = matches!(goes, Goes::Recycled | Goes::Stays);
         if recycles {
-            w.sh().store.lock().settings.adding.remove_mode = adding::RemoveMode::RecycleBin;
+            w.sh().store.lock().settings.adding.remove_mode = crate::adding::RemoveMode::RecycleBin;
             bins(Some(bin.clone()));
         }
         let data = w.data("ep 1.mkv").to_vec();
@@ -785,7 +784,7 @@ async fn a_held_file_of_a_removed_download_goes_after_it() {
         if goes == Goes::Recycled {
             assert_eq!(tree(&bin).iter().filter(|n| !n.ends_with('/')).count(), 4);
         }
-        adding::TEST_BINS.lock().retain(|(root, _)| *root != w.home());
+        crate::adding::TEST_BINS.lock().retain(|(root, _)| *root != w.home());
         w.close().await;
     }
 }
