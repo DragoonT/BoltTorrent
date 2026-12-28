@@ -304,6 +304,47 @@ async fn parts_that_cannot_go_along_stay_and_count() {
     }
 }
 
+/// An unfinished download went where its parts cannot follow, and then the old hidden folder is deleted. Nothing is left to
+/// wait for: the parts are among the files, and the pieces are asked for again. It is not called complete without a chosen
+/// file's last bytes.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn parts_lost_behind_a_move_are_downloaded_again() {
+    let mut case = new_download().await;
+    case.put_beside().await;
+    case.w.close().await;
+    // The end of a, in the piece it shares with b, has not come yet.
+    let mut a = case.w.data("a.bin").to_vec();
+    a[4000..].fill(0);
+    fs::write(case.w.home().join("a.bin"), a).unwrap();
+    case.w.open().await;
+    case.w.engine().recheck(&case.w.hash).await.unwrap();
+    case.w.settle().await;
+    case.sh().edit_seed(&case.w.hash, |s| {
+        s.finished_unix = None;
+        Ok(())
+    })
+    .await
+    .unwrap();
+    let (old, to) = (case.folder.clone(), case.goes_to());
+    fs::create_dir_all(&to).unwrap();
+    fs::write(to.join(HIDDEN), b"mine").unwrap();
+    case.w.engine().move_storage(&case.w.hash, to.clone()).await.unwrap();
+    case.round().await;
+    assert_eq!(case.told(), Some(old.clone()), "there they are read");
+    case.w.close().await;
+    fs::remove_dir_all(&old).unwrap();
+    case.w.open().await;
+    for _ in 0..3 {
+        case.round().await;
+    }
+    assert_eq!(case.told(), None);
+    assert!(case.sh().no_place_for(&case.w.seed()).is_empty());
+    assert_eq!(case.w.have().await, [false, false, false, true]);
+    assert!(!case.w.settle().await.stats().finished, "a is not whole");
+    assert_eq!((case.w.seed().finished_unix, fs::read(to.join(HIDDEN)).unwrap()), (None, b"mine".to_vec()));
+    case.w.close().await;
+}
+
 /// The name is taken by a file, or by a link to a folder of somebody's: nothing goes there or through it, and the
 /// download does without. The same when it happens to one that has its parts there already.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

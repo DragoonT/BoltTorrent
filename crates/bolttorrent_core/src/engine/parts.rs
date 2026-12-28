@@ -1077,7 +1077,8 @@ fn is_away(seed: &Seed) -> bool {
 /// Its parts are where it was once, not beside it.
 fn is_stray(seed: &Seed) -> bool {
     let parts = seed.parts.as_ref().filter(|p| !p.files.is_empty() && is_beside(&p.folder));
-    parts.and_then(|p| p.folder.parent()).is_some_and(|base| !seed.folder.starts_with(base))
+    // An old record does not say whether it has a folder of its own: either place will do then.
+    parts.is_some_and(|p| [true, false].iter().all(|multi_file| p.folder != seed.parts_beside(*multi_file)))
 }
 
 /// Nothing was changed in the record that says where its files are and which of them are chosen.

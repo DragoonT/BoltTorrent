@@ -74,10 +74,7 @@ impl Shared {
         self.parts.here.lock().entry(key).or_insert(there);
         // Beside the download it is made with the first part: it is only missing when something else has its name,
         // or when the download is elsewhere by now.
-        let is_to_come = || {
-            let base = parts.folder.parent().filter(|_| is_beside(&parts.folder) && !is_name_taken(&parts.folder));
-            base.is_some_and(|base| seed.folder.starts_with(base))
-        };
+        let is_to_come = || is_beside(&parts.folder) && !is_name_taken(&parts.folder) && !is_stray(seed);
         if is_here {
             return Vec::new();
         }
@@ -226,7 +223,8 @@ impl Shared {
 
     /// The downloads whose parts cannot be in the folder beside them: something else has its name, or one
     /// stopped and the folder cannot be written. A full disk is not that, and of a drive that is away nothing is known.
-    /// The folder is tried once for each error.
+    /// The folder is tried once for each error. And those that went elsewhere, where the parts could not follow, once the
+    /// parts are gone from where they stayed: there is nothing left to wait for.
     pub(super) async fn cannot_be_beside(&self, used: &HashMap<PathBuf, Vec<String>>, looks: bool) -> Vec<String> {
         let session = self.session(Kind::Intake);
         let is_stopped = |hash: &&String| {
@@ -245,13 +243,22 @@ impl Shared {
         let folders: Vec<PathBuf> = beside.map(|(f, _)| f).filter(|f| looks || anew.contains_key(*f)).cloned().collect();
         let to_try: HashSet<PathBuf> = anew.keys().cloned().collect();
         let drives = self.drives_of(&folders);
+        let left_behind: HashMap<PathBuf, Vec<String>> = {
+            let refused: Vec<String> = self.parts.refused.lock().keys().cloned().collect();
+            let is_left = |hash: &&String| refused.contains(*hash) && self.seed(hash).is_ok_and(|s| is_stray(&s));
+            folders.iter().map(|f| (f.clone(), used[f].iter().filter(is_left).cloned().collect())).collect()
+        };
         let ask = move |f: &Path| {
             let place = standing_of(f, drives.get(f).map(PathBuf::as_path));
+            let is_gone = |hash: &&String| {
+                std::fs::symlink_metadata(f.join(hash)).is_err_and(|e| super::paths::is_absent(&e))
+            };
+            let gone: Vec<String> = left_behind.get(f).into_iter().flatten().filter(is_gone).cloned().collect();
             let is_tried = matches!(place, Standing::Here | Standing::Absent) && to_try.contains(f);
-            (place, is_tried && make_parts_folder(f).is_err())
+            (place, is_tried && make_parts_folder(f).is_err(), gone)
         };
         let mut hashes = Vec::new();
-        for (folder, (place, is_unfit)) in self.ask_drives(folders, ask).await {
+        for (folder, (place, is_unfit, gone)) in self.ask_drives(folders, ask).await {
             if place == Standing::Away {
                 continue;
             }
@@ -259,8 +266,11 @@ impl Shared {
             self.parts.tried.lock().extend(anew.iter().cloned());
             if place == Standing::Taken {
                 hashes.extend(used[&folder].iter().cloned());
-            } else if is_unfit {
-                hashes.extend(anew);
+            } else {
+                hashes.extend(gone.iter().filter(|hash| !is_unfit || !anew.contains(hash)).cloned());
+                if is_unfit {
+                    hashes.extend(anew);
+                }
             }
         }
         let (now, stuck) = (Instant::now(), self.parts.stuck.lock());
