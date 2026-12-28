@@ -13,7 +13,7 @@ use gpui_kit::{TestAppContext, px};
 
 use super::{Win, open_on};
 use crate::{
-    api::{Backend, live::LiveBackend},
+    api::live::LiveBackend,
     model::StartOptions,
     prefs::{Look, Prefs},
     views::dialogs::rename_files,
