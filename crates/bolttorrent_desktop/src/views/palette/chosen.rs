@@ -137,7 +137,7 @@ pub(crate) fn selection_commands(t: &Torrent, many: bool, other_names: bool) -> 
             out.push((
                 "undo-2",
                 rename_files::back_label().to_owned(),
-                "former original names back undo rename files вернуть прежние имена файлов отменить",
+                "former original names of the torrent back undo rename files вернуть прежние исходные имена файлов из торрента отменить",
                 None,
                 RowAct::FormerNames,
             ));

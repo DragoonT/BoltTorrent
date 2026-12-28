@@ -15,7 +15,8 @@ items into the signed update file. -->
   as an example and correct it like any text, and the others follow. BoltTorrent asks only where it is not sure: a file
   without a number, two files that would get one name, a name that is too long. Subtitles go with their video, and the
   torrent goes on seeding. It is in the torrent's menu, on the Files tab and in a folder's menu
-- **Put the former names back** takes all of it back, right after renaming or any time later
+- **Undo** in the note after a rename brings back the names from right before it, those you typed yourself too.
+  **Put the torrent's own names back**, in the torrent's menu, gives every file its first name at any time
 
 ## 2.9.2 — 2026-12-28
 

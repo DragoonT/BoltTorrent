@@ -63,6 +63,8 @@ mod miles;
 mod remote;
 /// Issue #170: the files of a season renamed at once.
 mod rename_files;
+/// The same over the real engine and real files.
+mod rename_real;
 /// Issue #60: the ready-made speeds of the menus.
 mod speeds;
 /// Round 44: the speed menu as sliders.

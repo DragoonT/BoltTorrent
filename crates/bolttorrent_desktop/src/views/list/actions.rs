@@ -63,7 +63,7 @@ actions!(
         AddPeersTo,
         /// «Заменить адрес трекера…» of the targets (issue #28)
         ReplaceTrackerAddress,
-        /// "Rename files…" of the selected torrent, and its former names back (issue #170)
+        /// "Rename files…" of the selected torrent, and the torrent's own names back (issue #170)
         RenameTorrentFiles,
         PutNamesBack,
         /// Alt+Home / Alt+End in the list

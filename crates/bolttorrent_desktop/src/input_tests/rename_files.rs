@@ -344,7 +344,7 @@ fn names_are_put_back_from_the_note_and_from_the_menu(cx: &mut TestAppContext) {
     w.right_click_on(&format!("torrent-row-{hash}"));
     w.click_on("menu-MoreMenu");
     w.click_on("menu-FormerNames");
-    w.wait(|m| m.toaster.toasts.iter().any(|t| t.text == "The former names are back"));
+    w.wait(|m| m.toaster.toasts.iter().any(|t| t.text == "The torrent's own names are back"));
     assert_eq!(w.season_names(), before);
     w.right_click_on(&format!("torrent-row-{hash}"));
     w.click_on("menu-MoreMenu");
@@ -466,6 +466,44 @@ fn what_was_typed_is_not_lost_without_a_question(cx: &mut TestAppContext) {
     // The next time it begins anew.
     ask(&mut w, "Keeper");
     assert_eq!(w.boxed("rf-example"), format!("{SHOW} - S01E01 - 2024-03-01 - First fire"));
+}
+
+/// "Undo" takes back its own rename: not what was there before it, nor what came after.
+#[gpui_kit::test]
+fn undo_leaves_what_others_have_named(cx: &mut TestAppContext) {
+    let mut w = season(cx, Look::Tablo);
+    let hash = w.download("Keeper");
+    let files = w.read(|m| m.backend()).files();
+    let name = |w: &mut Win, at: usize, to: &str| {
+        let path = w.season_names()[at].split('/').map(str::to_owned).collect();
+        block_on(files.rename_path(&hash, path, to.into())).unwrap();
+    };
+    let (second, third) = (w.file("episode 2 "), w.file("episode 3 "));
+    name(&mut w, second, "episode 2 - My own title.mkv");
+    block_on(files.rename_path(&hash, vec!["Season 1".into()], "Season 2".into())).unwrap();
+    let before = w.season_names();
+    let rename = |w: &mut Win| {
+        ask(w, "Keeper");
+        w.answer_all();
+        w.press_there("rf-go");
+        w.wait(|m| m.dialogs.rename_files.is_none());
+        w.read(|m| m.toaster.toasts.last().unwrap().action.as_ref().unwrap().run.clone())
+    };
+    let undo = rename(&mut w);
+    w.update_model(|m, cx| undo(m, cx));
+    w.wait(|m| m.toaster.toasts.iter().any(|t| t.text == "The former names are back"));
+    assert_eq!(w.season_names(), before);
+
+    let undo = rename(&mut w);
+    name(&mut w, third, "mine.mkv");
+    w.update_model(|m, cx| undo(m, cx));
+    w.wait(|m| m.toaster.toasts.iter().any(|t| t.text.starts_with("Put back: 51 files. The others")));
+    let names = w.season_names();
+    assert!((0..names.len()).all(|at| names[at] == if at == third { "Season 2/mine.mkv" } else { before[at].as_str() }));
+    // Once more there is nothing of it left.
+    w.update_model(|m, cx| undo(m, cx));
+    w.wait(|m| m.toaster.toasts.iter().any(|t| t.text.starts_with("Nothing was put back")));
+    assert_eq!(w.season_names(), names);
 }
 
 /// Only the rows in sight are drawn, however many there are, and the last one can be scrolled to.

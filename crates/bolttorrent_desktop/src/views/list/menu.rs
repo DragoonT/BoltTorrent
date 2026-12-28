@@ -81,7 +81,7 @@ pub enum RowAct {
     MarkComplete,
     /// The start of the tracker addresses of all the targets changes, keys kept (issue #28).
     ReplaceTrackers,
-    /// "Rename files…", and the former names of all of them again (issue #170).
+    /// "Rename files…", and the torrent's own names for all of them again (issue #170).
     RenameFiles,
     FormerNames,
 }

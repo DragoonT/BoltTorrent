@@ -11,12 +11,17 @@ mod marks;
 pub mod plan;
 mod table;
 
-use std::{collections::HashMap, rc::Rc, sync::Arc, time::Duration};
+use std::{
+    collections::{BTreeMap, HashMap},
+    rc::Rc,
+    sync::Arc,
+    time::Duration,
+};
 
 use bolttorrent_services::renaming::{Choice, How};
 use gpui_kit::{
     AppContext as _, AsyncApp, Context, Entity, Focusable as _, IntoElement, Render, ScrollHandle, Styled as _,
-    Subscription, WeakEntity, Window,
+    Subscription, Task, WeakEntity, Window,
     component::input::{InputEvent, InputState, TextareaState},
     div,
 };
@@ -47,8 +52,11 @@ pub fn label() -> &'static str {
 
 /// And the one that takes it back.
 pub fn back_label() -> &'static str {
-    L("Put the former names back", "Вернуть прежние имена")
+    L("Put the torrent's own names back", "Вернуть имена из торрента")
 }
+
+/// What one rename did: each file by its index, the name it had and the one it got.
+type Done = Vec<(u32, String, String)>;
 
 /// A download whose files are known. Air seeds the person's own files as they are called.
 pub fn can(t: &Torrent) -> bool {
@@ -612,7 +620,9 @@ impl RenameFilesView {
         job.said = None;
         cx.notify();
         let (ask, names) = (job.ask.clone(), job.out.names(&r));
-        let n = names.len();
+        let renamed: Done = (r.files.iter())
+            .filter_map(|f| Some((f.index, f.name().to_owned(), names.get(&f.index)?.trim().to_owned())))
+            .collect();
         let api = self.model.read(cx).backend().files();
         let model = self.model.clone();
         cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
@@ -626,7 +636,7 @@ impl RenameFilesView {
                 None => api.rename_files(&ask.hash, names).await.map(|()| None),
                 Some(rows) => rows.map(Some),
             };
-            let renamed = matches!(done, Ok(None));
+            let went = matches!(done, Ok(None));
             // It may have been closed meanwhile, or opened for another torrent.
             let heard = this.update(cx, |this, cx| {
                 let Some(job) = this.job.as_mut().filter(|j| j.busy && j.ask.hash == ask.hash) else { return false };
@@ -642,8 +652,8 @@ impl RenameFilesView {
                 true
             });
             model.update(cx, |m, cx| {
-                if renamed {
-                    m.files_renamed(&ask.hash, n, cx);
+                if went {
+                    m.files_renamed(&ask.hash, renamed, cx);
                 } else if !heard.unwrap_or(false)
                     && let Err(e) = &done
                 {
@@ -823,37 +833,82 @@ impl AppModel {
         cx.notify();
     }
 
-    pub(crate) fn files_renamed(&mut self, hash: &str, n: usize, cx: &mut Context<Self>) {
+    pub(crate) fn files_renamed(&mut self, hash: &str, done: Done, cx: &mut Context<Self>) {
         self.names_changed(hash, cx);
-        let files = files_n(n);
-        let of = hash.to_owned();
-        // The note may be as narrow as Classic's sidebar; the menu has the whole words.
-        let back = ToastAction::new(L("Undo", "Вернуть"), move |m, cx| m.put_names_back(of.clone(), cx));
+        let files = files_n(done.len());
+        let (of, done) = (hash.to_owned(), Rc::new(done));
+        // The menu goes back to the torrent's own names, this to what was there a moment ago. The note may be as
+        // narrow as Classic's sidebar.
+        let back = ToastAction::new(L("Undo", "Отменить"), move |m, cx| m.undo_rename(of.clone(), done.clone(), cx));
         // Long enough to look at what came of it.
         self.toast(Lf!("Renamed: {files}", "Переименовано: {files}"), ToastTone::Ok, Some(20), Some(back), cx);
     }
 
-    /// "Put the former names back".
+    /// Takes back one rename: the files get the names they had right before it, whatever those were. One that was
+    /// renamed once more since keeps its name.
+    fn undo_rename(&mut self, hash: String, done: Rc<Done>, cx: &mut Context<Self>) {
+        let files = self.backend().files();
+        let of = hash.clone();
+        let back = cx.spawn(async move |_: WeakEntity<Self>, _: &mut AsyncApp| {
+            let rows = files.rows(&of).await?;
+            let now: HashMap<u32, &str> =
+                rows.iter().filter_map(|r| Some((r.index, r.path.last()?.as_str()))).collect();
+            let names: BTreeMap<u32, String> = (done.iter())
+                .filter(|(index, _, new)| now.get(index) == Some(&new.as_str()))
+                .map(|(index, old, _)| (*index, old.clone()))
+                .collect();
+            let n = names.len();
+            if n > 0 {
+                files.rename_files(&of, names).await?;
+            }
+            Ok(match n {
+                0 => L(
+                    "Nothing was put back: the files were renamed once more since",
+                    "Ничего не изменилось: файлы с\u{a0}тех пор переименовали ещё раз",
+                )
+                .to_owned(),
+                _ if n < done.len() => Lf!(
+                    "Put back: {files}. The others were renamed once more since",
+                    "Возвращено: {files}. Остальные с\u{a0}тех пор переименовали ещё раз",
+                    files = files_n(n),
+                ),
+                _ => L("The former names are back", "Прежние имена на месте").to_owned(),
+            })
+        });
+        self.putting_back(hash, back, cx);
+    }
+
+    /// "Put the torrent's own names back".
     pub fn put_names_back(&mut self, hash: String, cx: &mut Context<Self>) {
         let call = self.backend().files().restore_names(&hash);
-        let what = L("Couldn't put the former names back", "Не удалось вернуть прежние имена");
-        let done = self.act(what, call, cx);
+        let back = cx.background_executor().spawn(async move {
+            call.await?;
+            Ok(L("The torrent's own names are back", "Имена снова как в\u{a0}торренте").to_owned())
+        });
+        self.putting_back(hash, back, cx);
+    }
+
+    /// `back` answers with what is to be said of it.
+    fn putting_back(&mut self, hash: String, back: Task<anyhow::Result<String>>, cx: &mut Context<Self>) {
         const TOPIC: &str = "former-names";
         // Thousands of files take some seconds.
         let slow = cx.after_time(Duration::from_millis(400), |m, cx| {
-            let text = L("Putting the former names back…", "Возвращаем прежние имена…");
+            let text = L("Putting the names back…", "Возвращаем имена…");
             m.toast_joined(TOPIC, "", ToastTone::Info, Some(0), None, |_| text.to_owned(), cx);
         });
         cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
-            let done = done.await;
+            let done = back.await;
             drop(slow);
-            let _ = this.update(cx, |m, cx| m.dismiss_topic(TOPIC, cx));
-            if done.is_some() {
-                let _ = this.update(cx, |m, cx| {
-                    m.names_changed(&hash, cx);
-                    m.say(L("The former names are back", "Прежние имена на месте").to_owned(), ToastTone::Ok, cx);
-                });
-            }
+            let _ = this.update(cx, |m, cx| {
+                m.dismiss_topic(TOPIC, cx);
+                match done {
+                    Ok(said) => {
+                        m.names_changed(&hash, cx);
+                        m.say(said, ToastTone::Ok, cx);
+                    }
+                    Err(e) => m.failed(L("Couldn't put the names back", "Не удалось вернуть имена"), &e, cx),
+                }
+            });
         })
         .detach();
     }

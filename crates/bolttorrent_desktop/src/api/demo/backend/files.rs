@@ -126,6 +126,8 @@ impl FilesApi for DemoCalls {
             if REFUSE_RENAMES.get() {
                 bail!("\"a.mkv\" cannot be renamed");
             }
+            // The torrent's own names are allowed whatever they are, as in the engine.
+            let own = s.own_names.get(hash).cloned().unwrap_or_default();
             let t = s.find(hash)?;
             let mut paths: Vec<Vec<String>> = t.files.iter().map(|f| f.path.clone()).collect();
             for (index, name) in names {
@@ -134,7 +136,9 @@ impl FilesApi for DemoCalls {
                 };
                 let name = name.trim();
                 if *old != name {
-                    bolttorrent_core::disk::validate_file_name(name)?;
+                    if own.get(index as usize).and_then(|p| p.last()).is_none_or(|own| own != name) {
+                        bolttorrent_core::disk::validate_file_name(name)?;
+                    }
                     *old = name.to_owned();
                 }
             }

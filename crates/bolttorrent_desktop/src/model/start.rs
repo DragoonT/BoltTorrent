@@ -354,7 +354,7 @@ impl AppModel {
             self.parts_note(&crate::api::PartsGone { folder, torrents: 48, pieces: 210 }, cx);
         }
         if which == "renamed" {
-            self.files_renamed("", 5000, cx);
+            self.files_renamed("", vec![Default::default(); 5000], cx);
         }
         if which == "rank" {
             let list: Vec<Grown> = (self.snap.iter().flat_map(|s| &s.torrents))
