@@ -185,7 +185,7 @@ impl Sites {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
+    use std::sync::{LazyLock, atomic::{AtomicUsize, Ordering::SeqCst}};
 
     const PAUSE: Duration = Duration::from_millis(5);
 
@@ -193,9 +193,8 @@ mod tests {
         Failure::busy_for_tests(wait).into()
     }
 
-    fn site(name: &str) -> Host {
-        Host { name: name.to_owned(), of_many: false }
-    }
+    static A: LazyLock<Host> = LazyLock::new(|| Host { name: "a".to_owned(), of_many: false });
+    static B: LazyLock<Host> = LazyLock::new(|| Host { name: "b".to_owned(), of_many: false });
 
     #[test]
     fn who_hands_on_what_others_say() {
@@ -245,10 +244,10 @@ mod tests {
             open.fetch_sub(1, SeqCst);
             Ok(())
         };
-        let many = futures::future::join_all((0..12).map(|_| sites.read(&site("a"), Asked::Round, PAUSE, end, slow)));
+        let many = futures::future::join_all((0..12).map(|_| sites.read(&A, Asked::Round, PAUSE, end, slow)));
         let other = async {
             tokio::time::sleep(PAUSE).await;
-            sites.read(&site("b"), Asked::Round, PAUSE, end, || async { Ok(open.load(SeqCst)) }).await.unwrap()
+            sites.read(&B, Asked::Round, PAUSE, end, || async { Ok(open.load(SeqCst)) }).await.unwrap()
         };
         let (all, beside) = tokio::join!(many, other);
         assert!(all.iter().all(Result::is_ok) && beside > 0);
@@ -265,7 +264,7 @@ mod tests {
         let order = Mutex::new(Vec::new());
         let (sites, order) = (&sites, &order);
         let ask = |n: usize, asked| {
-            sites.read(&site("a"), asked, PAUSE, end, move || async move {
+            sites.read(&A, asked, PAUSE, end, move || async move {
                 order.lock().push(n);
                 tokio::time::sleep(PAUSE * 4).await;
                 Ok(())
@@ -284,7 +283,7 @@ mod tests {
             asked.fetch_add(1, SeqCst);
             Err::<(), _>(busy(None))
         };
-        assert!(sites.read(&site("a"), Asked::Alone, PAUSE, end, refuse).await.is_err());
+        assert!(sites.read(&A, Asked::Alone, PAUSE, end, refuse).await.is_err());
         assert_eq!(asked.load(SeqCst), 1);
     }
 
@@ -299,7 +298,7 @@ mod tests {
             a.push(Instant::now());
             if a.len() == 1 { Err(busy(Some(wait))) } else { Ok(()) }
         };
-        let all = futures::future::join_all((0..4).map(|_| sites.read(&site("a"), Asked::Round, PAUSE * 4, end, once))).await;
+        let all = futures::future::join_all((0..4).map(|_| sites.read(&A, Asked::Round, PAUSE * 4, end, once))).await;
         assert!(all.iter().all(Result::is_ok), "the refused one was asked again in the same round");
         let asked = std::mem::take(&mut *asked.lock());
         assert_eq!(asked.len(), 5);
@@ -312,7 +311,7 @@ mod tests {
             n.fetch_add(1, SeqCst);
             Err::<(), _>(busy(Some(long)))
         };
-        let all = futures::future::join_all((0..4).map(|_| sites.read(&site("b"), Asked::Round, PAUSE, end, refuse))).await;
+        let all = futures::future::join_all((0..4).map(|_| sites.read(&B, Asked::Round, PAUSE, end, refuse))).await;
         assert_eq!(n.load(SeqCst), 1);
         for e in all.into_iter().map(Result::unwrap_err) {
             assert!(Failure::of(&e).unwrap().wait.unwrap() > long / 2, "{e:#}");
@@ -327,10 +326,10 @@ mod tests {
             n.fetch_add(1, SeqCst);
             Err::<(), _>(busy(Some(PAUSE)))
         };
-        assert!(sites.read(&site("a"), Asked::Round, PAUSE, Instant::now() + ROUND_WAIT, refuse).await.is_err());
+        assert!(sites.read(&A, Asked::Round, PAUSE, Instant::now() + ROUND_WAIT, refuse).await.is_err());
         assert_eq!(n.load(SeqCst), TRIES as usize);
         // The round's time is over: once, and no waiting.
-        assert!(sites.read(&site("b"), Asked::Round, PAUSE, Instant::now(), refuse).await.is_err());
+        assert!(sites.read(&B, Asked::Round, PAUSE, Instant::now(), refuse).await.is_err());
         assert_eq!(n.load(SeqCst), TRIES as usize + 1);
     }
 }
