@@ -241,6 +241,11 @@ struct FileOf {
 }
 
 impl FileOf {
+    /// Subtitles or sound with no video to go with, and with no number.
+    fn is_loose(&self) -> bool {
+        self.kind == Kind::Companion && self.follows.is_none() && !matches!(self.parts.episode, Episode::Found { .. })
+    }
+
     fn name(&self) -> &str {
         self.path.last().map_or("", String::as_str)
     }
@@ -393,6 +398,8 @@ impl Renaming {
                     Kind::Sample => Some(Why::Sample),
                     Kind::Picture => Some(Why::Picture),
                     Kind::Other => Some(Why::Other),
+                    // "Subs/English.srt": nobody can tell what it goes with, and it is no episode of its own.
+                    Kind::Companion if reader.is_none() && file.is_loose() => Some(Why::Other),
                     Kind::Episode | Kind::Companion => None,
                 };
                 if let Some(why) = left_out {

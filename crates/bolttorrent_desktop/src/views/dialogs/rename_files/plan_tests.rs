@@ -273,6 +273,7 @@ fn where_there_are_no_episodes_it_is_said_once() {
         &["IMG_0001.jpg", "IMG_0002.jpg"],
         &["CD1/01 - Intro.mp3", "CD1/02 - Song.mp3", "CD2/01 - Live.mp3"],
         &["Film.2021.1080p.mkv", "Film.2021.1080p.srt"],
+        &["Film.2021.1080p.mkv", "Subs/English.srt", "Subs/French.srt"],
         &["01 - Intro.flac", "02 - Song.flac", "03 - End.flac", "Bonus/Making of.mkv"],
         &["01 - Intro.dts", "02 - Song.dts"],
         &album,
@@ -283,6 +284,10 @@ fn where_there_are_no_episodes_it_is_said_once() {
         assert_eq!(open_cards(&out), [(Kind::NoEpisodes, r.named().to_vec())], "{files:?}");
         assert_eq!((out.goes, out.more, out.stopped()), (0, 0, false), "{files:?}");
     }
+    // Of a film whose name is corrected nobody asks which episode its subtitles are.
+    let film = reading(&["Film.2021.1080p.mkv", "Subs/English.srt"]);
+    let out = work(&film, &Want { example: Some((0, "Film (2021).mkv".into())), ..Want::default() });
+    assert_eq!((new_names(&out), out.open()), (vec!["Film (2021).mkv", "-"], 0));
     // A series whose numbers are missing is asked about.
     assert!(!reading(&["Alien.mkv", "Brazil.mkv"]).no_episodes && !reading(&SEASON).no_episodes);
 

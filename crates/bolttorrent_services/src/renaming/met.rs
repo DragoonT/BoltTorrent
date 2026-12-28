@@ -193,7 +193,7 @@ pub(super) const MET: &[Torrent] = &[
         ("Show.S01E02.mkv", "Show - S01E02.mkv"),
         ("Subs/Show.S01E01/2_English.srt", "Show - S01E01.2_English.srt"),
         ("Subs/Show.S01E02/2_English.srt", "Show - S01E02.2_English.srt"),
-        ("Subs/3_English.srt", "Unclear(3)"),
+        ("Subs/3_English.srt", "Other"),
     ]),
     ("Show", &[
         ("Show.S01E01.mkv", "Show - S01E01.mkv"),

@@ -169,7 +169,7 @@ fn an_album_is_no_series() {
     // A series with its music keeps both apart.
     assert_eq!(
         auto("Show", &["episode 1 - Pilot.mkv", "episode 2.mkv", "OST/01 - Theme.flac", "OST/02 - Rain.flac", "OST/03 - End.flac"])[..3],
-        ["Show - S01E01 - Pilot.mkv", "Show - S01E02.mkv", "NoNumber"]
+        ["Show - S01E01 - Pilot.mkv", "Show - S01E02.mkv", "Other"]
     );
     // The sound of a video goes with it, by its name, its title or its number alone.
     assert_eq!(
@@ -246,6 +246,18 @@ fn the_range_of_the_episodes_is_no_part_of_the_name_of_the_show() {
     assert_eq!(of("War 1917-1918", &["1917.mkv", "1918.mkv"]).show(), "War 1917-1918");
     assert_eq!(of("1917-1918", &["1917.mkv", "1918.mkv"]).show(), "1917-1918");
     assert_eq!(of("7-8", &["7.mkv", "8.mkv"]).show(), "7-8");
+}
+
+/// Subtitles that go with no video, and have no number, are no episode anybody has to be asked about.
+#[test]
+fn loose_subtitles_are_left_alone() {
+    assert_eq!(auto("Film (2021)", &["Film.2021.1080p.mkv", "Subs/English.srt", "Subs/2_English.srt"]), ["NoNumber", "Other", "Other"]);
+    let files = ["episode 1.mkv", "episode 2.mkv", "Subs/episode 2.srt", "Subs/English.srt"];
+    let new = ["Show - S01E01.mkv", "Show - S01E02.mkv", "Show - S01E02.srt", "Other"];
+    assert_eq!(auto("Show", &files), new);
+    // Ticked by the person it is one of the files, and asks for its number.
+    let ticked = Choice { ticked: [(3, true)].into(), ..Choice::default() };
+    assert_eq!(told(&of("Show", &files).plan(&ticked).unwrap())[3], "NoNumber");
 }
 
 /// What one name leaves open the others of its folder may say.
