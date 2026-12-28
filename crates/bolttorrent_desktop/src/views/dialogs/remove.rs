@@ -7,7 +7,7 @@
 //! are those it opened with, and ticking the box moves nothing.
 
 use crate::theme::Words as _;
-use std::{collections::{HashMap, HashSet}, rc::Rc, sync::Arc};
+use std::{collections::{HashMap, HashSet}, rc::Rc, sync::Arc, time::{Duration, Instant}};
 
 use gpui_kit::{
     AsyncApp, Context, Entity, FontWeight, InteractiveElement as _, IntoElement,
@@ -38,6 +38,10 @@ pub struct RemoveView {
     focus: DialogFocus,
     shown: Shown<Rc<Asked>>,
     with_files: bool,
+    /// Nobody ticked the box: it stands ticked for what the torrents are (`Asked::ours`), as long as they are.
+    by_itself: bool,
+    /// When that tick went, for a press that was on its way to it (`JUST_NOW`).
+    unticked: Option<Instant>,
     /// The hashes the dialog was opened for: a new set starts the box anew.
     for_hashes: Option<Vec<String>>,
     /// The torrents as they were when it opened.
@@ -46,6 +50,10 @@ pub struct RemoveView {
     looked_in: Option<Arc<Snapshot>>,
     scroll: ScrollHandle,
 }
+
+/// The tick the question came with goes when a download gets whole under it. A press on the box so soon after was
+/// meant to take that tick off, and must not put another one there.
+const JUST_NOW: Duration = Duration::from_secs(1);
 
 /// What it says of a torrent.
 #[derive(Clone)]
@@ -113,6 +121,8 @@ impl RemoveView {
             focus: DialogFocus::new(cx),
             shown: Shown::default(),
             with_files: false,
+            by_itself: false,
+            unticked: None,
             for_hashes: None,
             asked: Rc::default(),
             looked_in: None,
@@ -124,9 +134,28 @@ impl RemoveView {
         self.model.update(cx, |m, cx| m.ask_remove(None, cx));
     }
 
+    /// Every torrent asked about is still a leftover that goes to the bin.
+    fn still_ours(&self, cx: &Context<Self>) -> bool {
+        let m = self.model.read(cx);
+        let asked = m.dialogs.removing.as_deref().unwrap_or_default();
+        to_bin(m) && Asked::there(asked, m.snap.as_deref().map_or(&[][..], |s| &s.torrents)).ours
+    }
+
+    /// A press on the box.
+    fn tick_files(&mut self, cx: &mut Context<Self>) {
+        let now = cx.background_executor().now();
+        if self.unticked.is_some_and(|at| now.duration_since(at) < JUST_NOW) {
+            return;
+        }
+        self.with_files = !self.with_files;
+        self.by_itself = false;
+        cx.notify();
+    }
+
     fn remove(&mut self, cx: &mut Context<Self>) {
         let model = self.model.clone();
-        let with_files = self.with_files;
+        // What the engine told of after the last frame counts too: the files of a whole download stay.
+        let with_files = self.with_files && (!self.by_itself || self.still_ours(cx));
         let recycles;
         let list: Vec<(String, Kind)> = {
             let m = model.read(cx);
@@ -347,8 +376,15 @@ impl Render for RemoveView {
                 let was: HashSet<&String> = self.for_hashes.iter().flatten().collect();
                 there.list.iter().all(|t| was.contains(&t.hash))
             };
-            if opened || other && !shrank {
-                self.with_files = ticked || bin && there.ours;
+            let ours = bin && there.ours;
+            let begins = opened || other && !shrank;
+            if !begins && self.by_itself && !ours {
+                (self.with_files, self.by_itself) = (false, false);
+                self.unticked = Some(cx.background_executor().now());
+            }
+            if begins {
+                self.with_files = ticked || ours;
+                (self.by_itself, self.unticked) = (ours && !ticked, None);
                 self.scroll = ScrollHandle::new();
                 self.asked = Rc::new(there);
             } else if there.list.len() < self.asked.list.len() {
@@ -427,10 +463,7 @@ impl Render for RemoveView {
                     .when(for_good, |d| d.bg(p.red.opacity(0.1)))
                     .font_weight(FontWeight::SEMIBOLD)
                     .text_color(p.text)
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.with_files = !this.with_files;
-                        cx.notify();
-                    })),
+                    .on_click(cx.listener(|this, _, _, cx| this.tick_files(cx))),
             );
         }
 

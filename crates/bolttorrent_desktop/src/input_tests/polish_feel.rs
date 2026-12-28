@@ -592,3 +592,74 @@ fn leftovers_of_a_download_are_ticked(cx: &mut TestAppContext) {
     w.tick_until("it is gone", |w| w.read(|m| m.snap.as_ref().unwrap().torrents.len()) == n - 1);
     w.tick_until("told", |w| w.toast_texts().iter().any(|t| t.contains("files in the")));
 }
+
+/// The download gets whole while the question about it is open: the tick it came with goes, and with it the danger to
+/// a finished film. One that somebody put there stays.
+#[gpui_kit::test]
+fn the_tick_of_leftovers_goes_when_the_download_is_whole(cx: &mut TestAppContext) {
+    let finish = |m: &mut crate::model::AppModel, hash: &str, cx: &mut gpui_kit::Context<crate::model::AppModel>| {
+        let mut s = m.snap.as_deref().unwrap().clone();
+        let t = s.torrents.iter_mut().find(|t| t.info_hash == hash).unwrap();
+        (t.finished, t.ours_to_bin) = (true, false);
+        m.win.snap_at = None;
+        m.on_event(crate::api::BackendEvent::Snapshot(std::sync::Arc::new(s)), cx);
+    };
+    #[derive(Clone, Copy, Debug, PartialEq)]
+    enum By {
+        Itself,
+        Hand,
+        ShiftDel,
+    }
+    for by in [By::Itself, By::Hand, By::ShiftDel] {
+        let mut w = open_with(cx, Look::Tablo, Scenario::Plain, Prefs::default(), StartOptions::default());
+        w.update_model(|m, cx| {
+            let mut s = m.snap.as_deref().unwrap().clone();
+            s.settings.adding.remove_mode = crate::api::RemoveMode::RecycleBin;
+            m.win.snap_at = None;
+            m.on_event(crate::api::BackendEvent::Snapshot(std::sync::Arc::new(s)), cx);
+        });
+        let hash = w.read(|m| {
+            m.snap.as_ref().unwrap().torrents.iter().find(|t| t.ours_to_bin).unwrap().info_hash.clone()
+        });
+        let ask = vec![hash.clone()];
+        w.update_model(|m, cx| if by == By::ShiftDel { m.ask_delete(ask, cx) } else { m.ask_remove(Some(ask), cx) });
+        w.frames(2);
+        if by == By::Hand {
+            w.click_at("rm-files");
+            w.click_at("rm-files");
+        }
+        assert!(w.drawn("rm-they-go"), "{by:?}");
+        w.update_model(|m, cx| finish(m, &hash, cx));
+        w.frames(2);
+        assert_eq!(w.drawn("rm-they-go"), by != By::Itself, "{by:?}");
+        if by == By::Itself {
+            // A press that was on its way to take the tick off does not put one there; a later one does.
+            w.click_at("rm-files");
+            assert!(!w.drawn("rm-they-go"));
+            w.run_ms(1_100);
+            w.click_at("rm-files");
+            assert!(w.drawn("rm-they-go"));
+        }
+    }
+    // Enter in the same moment as the news, before a frame has shown it.
+    let mut w = open_with(cx, Look::Tablo, Scenario::Plain, Prefs::default(), StartOptions::default());
+    w.update_model(|m, cx| {
+        let mut s = m.snap.as_deref().unwrap().clone();
+        s.settings.adding.remove_mode = crate::api::RemoveMode::RecycleBin;
+        m.win.snap_at = None;
+        m.on_event(crate::api::BackendEvent::Snapshot(std::sync::Arc::new(s)), cx);
+    });
+    let hash = w.read(|m| m.snap.as_ref().unwrap().torrents.iter().find(|t| t.ours_to_bin).unwrap().info_hash.clone());
+    w.update_model(|m, cx| m.ask_remove(Some(vec![hash.clone()]), cx));
+    w.frames(2);
+    assert!(w.drawn("rm-they-go"));
+    let model = w.model.clone();
+    w.cx.update(|window, cx| {
+        model.update(cx, |m, cx| finish(m, &hash, cx));
+        window.dispatch_keystroke(gpui_kit::Keystroke::parse("enter").unwrap(), cx);
+    });
+    w.tick_until("it can be brought back", |w| {
+        let model = w.model.clone();
+        w.cx.update(|_, cx| model.read(cx).last_gone(cx).is_some())
+    });
+}
