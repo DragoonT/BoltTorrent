@@ -99,6 +99,15 @@ impl ContentCache {
 mod tests {
     use super::*;
 
+    /// Play is offered by the first and makes its playlist by the second (issue #174).
+    #[test]
+    fn what_is_shown_as_a_film_or_music_plays() {
+        for ending in "mkv mp4 avi mov m4v webm ts m2ts wmv mpg flac mp3 m4a ogg opus wav ape aac wv dsf".split(' ') {
+            assert!(matches!(content_by(ending), "video" | "audio"), "{ending}");
+            assert!(crate::is_media(&format!("a.{ending}")), "{ending}");
+        }
+    }
+
     #[test]
     fn a_file_is_known_by_its_ending() {
         let of = |name: &str| {

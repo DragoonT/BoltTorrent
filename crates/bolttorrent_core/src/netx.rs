@@ -63,6 +63,10 @@ pub struct NetExtras {
     /// the adapter's DNS servers through it (issue #83). Their connections stay on the adapter.
     /// Without an adapter the system is asked anyway; through a VPN it never is (`adapter.rs`).
     pub system_dns: bool,
+    /// "RSS and indexers through the proxy" (issue #175), qBittorrent's "Use proxy for RSS purposes":
+    /// feeds, indexers and the search of archive.org go through the downloads' SOCKS5 proxy
+    /// (`Engine::feeds_http_route`). Off, as they always went. Without a proxy it changes nothing.
+    pub feeds_by_proxy: bool,
 }
 
 impl Default for NetExtras {
@@ -86,6 +90,7 @@ impl Default for NetExtras {
             validate_https_trackers: true,
             system_proxy: false,
             system_dns: false,
+            feeds_by_proxy: false,
         }
     }
 }
@@ -150,10 +155,13 @@ pub enum HttpUser {
     /// Intake's session: HTTP trackers, .torrent links, web seeds, the tracker list, the peers'
     /// countries. `adapter`: it is bound to one, which is then its only way.
     Intake { adapter: bool },
-    /// BoltTorrent's own requests on the regular network: feeds, indexers, search plugins,
-    /// updates, DynDNS, the blocklist. The settings' SOCKS5 proxy was never theirs (qBittorrent's
-    /// "for RSS" and "for general purposes" stay off).
+    /// BoltTorrent's own requests on the regular network: search plugins, updates, DynDNS, the
+    /// blocklist. The settings' SOCKS5 proxy is never theirs (qBittorrent's "for general purposes"
+    /// stays off).
     App,
+    /// Feeds, indexers and the search of archive.org: BoltTorrent's own too, but they go through the
+    /// SOCKS5 proxy with "RSS and indexers through the proxy" (the caller gives it only then).
+    Feeds,
 }
 
 /// Which way an HTTP request goes. The proxies of the environment (`env`, from HTTP_PROXY and
@@ -176,7 +184,8 @@ pub fn http_route(
         (HttpUser::Air, _) => HttpRoute::Direct,
         (HttpUser::Intake { .. }, Some(own)) => HttpRoute::Own(own.to_owned()),
         (HttpUser::Intake { adapter: true }, None) => HttpRoute::Direct,
-        (HttpUser::Intake { adapter: false }, None) | (HttpUser::App, _) => from_env(),
+        (HttpUser::Feeds, Some(own)) => HttpRoute::OwnOutside(own.to_owned()),
+        (HttpUser::Intake { adapter: false } | HttpUser::Feeds, None) | (HttpUser::App, _) => from_env(),
     }
 }
 
@@ -824,7 +833,7 @@ mod tests {
         // An old seeds.json without the block reads as the defaults.
         let old: NetExtras = serde_json::from_str("{}").unwrap();
         assert_eq!(old, NetExtras::default());
-        assert!(!old.system_proxy);
+        assert!(!old.system_proxy && !old.feeds_by_proxy);
     }
 
     /// Every user, with the setting off and on, with and without the settings' proxy, with the
@@ -867,6 +876,10 @@ mod tests {
             (HttpUser::App, true, None, &unset, Direct),
             (HttpUser::App, false, own, &set, Direct),
             (HttpUser::App, true, own, &set, env()),
+            (HttpUser::Feeds, false, None, &set, Direct),
+            (HttpUser::Feeds, true, None, &set, env()),
+            (HttpUser::Feeds, false, own, &set, HttpRoute::OwnOutside(socks.to_owned())),
+            (HttpUser::Feeds, true, own, &set, HttpRoute::OwnOutside(socks.to_owned())),
         ];
         for (who, on, own_proxy, vars, want) in table {
             assert_eq!(

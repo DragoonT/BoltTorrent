@@ -229,6 +229,41 @@ fn request(path: &Path, dir: &Path, download_dir: &str, settings: &EngineSetting
     }
 }
 
+/// Only the desktop add command can request this. Reuse the watcher's identity checks,
+/// but never rename a manual file, even when adding it fails.
+pub(crate) struct ManualFile {
+    path: PathBuf,
+    before: Watched,
+}
+
+impl ManualFile {
+    pub(crate) fn prepare(path: &Path, data: &Path) -> Option<Self> {
+        if !path.extension()?.eq_ignore_ascii_case("torrent") {
+            return None;
+        }
+        off_workers(|| {
+            if !path.symlink_metadata().ok()?.is_file() {
+                return None;
+            }
+            // Never clean up the engine's own copies, even through a directory link.
+            let real = path.canonicalize().ok()?;
+            if real.starts_with(data.canonicalize().ok()?.join("torrents")) {
+                return None;
+            }
+            Some(Self { path: path.to_owned(), before: Watched::open(path).ok()? })
+        })
+    }
+
+    pub(crate) fn delete(self) {
+        let Self { path, before } = self;
+        match off_workers(|| finish(&path, before, true, TorrentFileAfter::IfAdded)) {
+            Ok(true) => {}
+            Ok(false) => tracing::warn!("The original .torrent changed, leaving {} in place", path.display()),
+            Err(e) => tracing::warn!("Could not delete the original .torrent: {e:#}"),
+        }
+    }
+}
+
 struct Watched {
     metadata: std::fs::Metadata,
     // Keeping the original handle alive also prevents reuse of its file ID during the add.
@@ -380,6 +415,74 @@ mod tests {
         assert_eq!(req.folder, PathBuf::from("D:\\dl"));
         assert_eq!(req.opts.category, None);
         assert_eq!(req.opts.layout, Some(ContentLayout::NoSubfolder));
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn manual_cleanup_only_after_a_new_download() {
+        let dir = tempfile::tempdir().unwrap();
+        let state = crate::testserver::offline_state(dir.path());
+        let services = crate::Services { state: state.clone() };
+        let path = dir.path().join("manual.TORRENT");
+        let mut bytes = b"d4:infod6:lengthi5e4:name5:a.bin12:piece lengthi16384e6:pieces20:".to_vec();
+        bytes.extend([7; 20]);
+        bytes.extend(b"ee");
+        let mut req = AddRequest {
+            source: Source::File(path.clone()),
+            kind: Kind::Intake,
+            folder: dir.path().join("downloads"),
+            only_files: None,
+            start_paused: true,
+            ratio_limit: None,
+            opts: AddOptions::default(),
+        };
+        std::fs::write(&path, &bytes).unwrap();
+        services.add_any(req.clone()).await.unwrap();
+        assert!(path.exists());
+
+        let mut settings = services.snapshot().settings.adding.clone();
+        settings.delete_manual_torrent = true;
+        services.set_adding(settings).await.unwrap();
+        assert!(services.snapshot().settings.adding.delete_manual_torrent);
+        req.opts.merge_trackers = Some(false);
+        assert!(services.add_any(req.clone()).await.is_err());
+        assert!(path.exists());
+        req.opts.merge_trackers = Some(true);
+        services.add_any(req.clone()).await.unwrap();
+        assert!(path.exists());
+
+        std::fs::write(&path, b"broken").unwrap();
+        assert!(services.add_any(req.clone()).await.is_err());
+        assert_eq!(std::fs::read(&path).unwrap(), b"broken");
+
+        // A different info hash, but the original download already owns a.bin.
+        let piece = bytes.len() - 3;
+        bytes[piece] = 8;
+        std::fs::write(&path, &bytes).unwrap();
+        assert!(services.add_any(req.clone()).await.is_err());
+        assert_eq!(std::fs::read(&path).unwrap(), bytes);
+
+        // A separate destination allows the new download. Keep its saved copy.
+        req.folder = dir.path().join("other");
+        let hash = services.add_any(req).await.unwrap();
+        assert!(!path.exists());
+        let copy = state.engine.data_dir().join("torrents").join(format!("{hash}.torrent"));
+        assert_eq!(std::fs::read(&copy).unwrap(), bytes);
+        assert!(ManualFile::prepare(&copy, state.engine.data_dir()).is_none());
+    }
+
+    #[test]
+    fn manual_cleanup_leaves_replacements_and_non_torrents_alone() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("manual.torrent");
+        let other = dir.path().join("notes.txt");
+        std::fs::write(&path, b"original").unwrap();
+        std::fs::write(&other, b"other").unwrap();
+        assert!(ManualFile::prepare(&other, dir.path()).is_none());
+        let file = ManualFile::prepare(&path, dir.path()).unwrap();
+        std::fs::rename(&path, dir.path().join("old")).unwrap();
+        std::fs::write(&path, b"replacement").unwrap();
+        file.delete();
+        assert_eq!(std::fs::read(&path).unwrap(), b"replacement");
     }
 
     /// Issue #120: half a file is no broken file. One that nobody writes any more is, once.

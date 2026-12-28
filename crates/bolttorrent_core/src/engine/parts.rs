@@ -119,7 +119,7 @@ enum Settled {
     Later,
 }
 
-fn has(have: &[u8], piece: u32) -> bool {
+pub(super) fn has(have: &[u8], piece: u32) -> bool {
     have.get(piece as usize / 8).is_some_and(|b| b & (0x80 >> (piece % 8)) != 0)
 }
 

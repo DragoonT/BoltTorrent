@@ -541,6 +541,14 @@ impl DemoBackend {
         s.emit();
     }
 
+    /// Changes a torrent behind the window's back.
+    #[cfg(test)]
+    pub fn change(&self, hash: &str, edit: impl FnOnce(&mut Torrent)) {
+        let mut s = self.state.lock();
+        edit(&mut s.find(hash).expect("it is in the list").t);
+        s.emit();
+    }
+
     /// Changes the engine's settings behind the window's back.
     #[cfg(test)]
     pub fn edit_settings(&self, edit: impl FnOnce(&mut EngineSettings)) {

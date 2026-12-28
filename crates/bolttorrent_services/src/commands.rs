@@ -5,7 +5,7 @@ use std::{
     sync::Arc,
 };
 
-use anyhow::{Context, Result, anyhow};
+use anyhow::{Context, Result, anyhow, bail};
 use bolttorrent_core::{
     AdapterRow, AddRequest, Batch, Category, ChartSpan, CreateRequest, Created, DailyArchive,
     DayTotals, DeletedFiles, EncryptionMode, EngineOptions, Event, FileDeletion, FilePriority,
@@ -125,7 +125,20 @@ impl Services {
 
     /// `add` for the window: what the link gives is downloaded, a torrent or a file.
     pub async fn add_any(&self, req: AddRequest) -> Result<String> {
-        self.told_rss(&req.source.clone(), self.state.engine.add_any(req)).await
+        let engine = &self.state.engine;
+        if req.kind == Kind::Intake
+            && let Source::File(path) = &req.source
+            && path.is_absolute()
+            && engine.snapshot().settings.adding.delete_manual_torrent
+            && let Some(file) = crate::watch::ManualFile::prepare(path, engine.data_dir())
+        {
+            let (hash, added) = engine.add_request_with_status(req).await?;
+            if added {
+                file.delete();
+            }
+            return Ok(hash);
+        }
+        self.told_rss(&req.source.clone(), engine.add_any(req)).await
     }
 
     pub async fn add(&self, req: AddRequest) -> Result<String> {
@@ -799,7 +812,9 @@ impl Services {
         Ok(s.stream_url(hash, file_index))
     }
 
-    /// Writes a playlist to the temporary files and opens it in the default player.
+    /// Writes a playlist to the temporary files and opens it in the default player. A download that
+    /// is not complete is started for it; when nothing of it can play, the reason is the answer and no
+    /// player opens (issue #174).
     pub async fn open_in_player(&self, hash: &str, file_index: Option<usize>) -> Result<()> {
         // A file from a link (issue #46) is whole when this is offered: it is opened as it is.
         if let Some(file) = self.state.engine.direct_file(hash) {
@@ -812,9 +827,17 @@ impl Services {
             .clone()
             .context("Player is still starting. Try again in a second")?;
         let url = |i: usize| streams.stream_url(hash, i);
+        let files = match file_index {
+            Some(i) => vec![i],
+            None => crate::server::media_files(&self.state, hash)?.into_iter().map(|(i, _)| i).collect(),
+        };
+        if files.is_empty() {
+            bail!("None of the files chosen for download is a video or audio file");
+        }
+        let ready = self.state.engine.ready_to_play(hash, files).await?;
         let body = match file_index {
             Some(i) => format!("#EXTM3U\n{}\n", url(i)),
-            None => crate::server::playlist(&self.state, hash, url)?,
+            None => crate::server::playlist_of(&self.state, hash, |i| ready.contains(&i), url)?,
         };
         let file = std::env::temp_dir().join(format!(
             "bolttorrent-{}-{}.m3u8",

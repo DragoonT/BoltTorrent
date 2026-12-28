@@ -204,10 +204,11 @@ fn order_toggles(t: &Torrent) -> Vec<Entry> {
     ]
 }
 
-/// Whether a torrent has something to play in the owner's player now.
+/// Whether a torrent has something to play in the owner's player. It need not have begun: Play starts
+/// it, and says why when it cannot (issue #174).
 pub fn playable(t: &Torrent) -> bool {
     matches!(t.content, ContentHint::Video | ContentHint::Audio)
-        && (t.kind == Kind::Air || t.progress_bytes > 0)
+        && !t.no_files
         // A file from a link (issue #46) is opened as it is, once it is whole.
         && (t.direct.is_none() || t.finished)
 }
@@ -980,10 +981,13 @@ mod tests {
         let got = labels(&row_menu(&part, Kind::Intake));
         assert_eq!(got[0], "Download the rest here");
         assert!(!got.contains(&"Resume".to_owned()));
-        assert!(
-            !got.contains(&"Play in your player".to_owned()),
-            "nothing to play before a byte came in"
-        );
+        assert!(!got.contains(&"Play in your player".to_owned()), "its files are no films");
+        let mut film = torrent("f", Kind::Intake, StateName::Paused);
+        film.content = ContentHint::Video;
+        assert_eq!(film.progress_bytes, 0);
+        assert!(playable(&film), "Play starts it (issue #174)");
+        film.no_files = true;
+        assert!(!playable(&film), "none of its files is chosen yet");
         assert!(
             !whole(&t).contains(&"Start super seeding".to_owned()),
             "super seeding waits for the download to finish"

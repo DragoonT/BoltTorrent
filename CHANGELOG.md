@@ -18,6 +18,16 @@ items into the signed update file. -->
 - Pausing or removing a download stops the reserving within moments. What is reserved stays, and resuming goes on from there.
 - On a Mac, a big download into reserved space no longer stands still after its first pieces while macOS fills the whole file with zeros. That is now done
   as the space is reserved, so the list shows how far it is.
+- Settings → Downloads → When adding can now delete the original `.torrent` file after you open or drop it and
+  a new download is added. This is off by default. Duplicates and files that could not be added stay in place.
+- **Play in your player** is there for every video or audio torrent, also for one that was added paused: it starts the download, within the
+  queue and its limits, and the player gets the beginning first. A file that is complete plays whatever state its torrent is in: paused, right after a
+  start, and one you seed through the VPN also while the VPN is off. Nothing is started or sent for that. When something cannot play yet, a message says why.
+- The **Peers** tab has a box to find a peer by address, client, country or flag. It is there from ten peers on, in both looks. The order stays, and
+  **Ctrl+A**, copying and banning are about the peers it shows. A letter alone is a flag, as the table writes them: `D` finds those we download from.
+- RSS feeds and indexers can go through the SOCKS5 proxy of your downloads: **Settings → Privacy → RSS and indexers through the proxy**, or on the **VPN** page
+  when a program's proxy was chosen there. It is off until you turn it on. If the proxy doesn't answer, the feed says so and nothing goes around it. An indexer on this
+  computer, such as Jackett or Prowlarr, is still asked directly. Search plugins and updates go as before. In the Web API it is qBittorrent's `proxy_rss`.
 
 ## 2.9.2 — 2026-12-28
 

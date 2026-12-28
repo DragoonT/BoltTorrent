@@ -20,9 +20,24 @@ pub struct AddRequest {
     pub opts: crate::adding::AddOptions,
 }
 
+pub(super) struct Added {
+    pub(super) hash: String,
+    analysis: Option<Analysis>,
+    merged: bool,
+}
+
 impl Engine {
     pub fn add_request(&self, req: AddRequest) -> Answer<String> {
-        self.run(|sh| async move { Ok(sh.add_request(req).await?.0) })
+        self.run(|sh| async move { Ok(sh.add_request(req).await?.hash) })
+    }
+
+    /// The hash and whether a new torrent was saved. Merging trackers is also a success,
+    /// but must never cost the user the .torrent file they opened.
+    pub fn add_request_with_status(&self, req: AddRequest) -> Answer<(String, bool)> {
+        self.run(|sh| async move {
+            let added = sh.add_request(req).await?;
+            Ok((added.hash, !added.merged))
+        })
     }
 
     /// Adds an Air torrent. The files must already be complete in the chosen folder.
@@ -36,12 +51,12 @@ impl Engine {
             ratio_limit: None,
             opts: Default::default(),
         };
-        self.run(|sh| async move { sh.add_request(req).await?.1.context("missing Air analysis") })
+        self.run(|sh| async move { sh.add_request(req).await?.analysis.context("missing Air analysis") })
     }
 }
 
 impl Shared {
-    pub(super) async fn add_request(&self, mut req: AddRequest) -> anyhow::Result<(String, Option<Analysis>)> {
+    pub(super) async fn add_request(&self, mut req: AddRequest) -> anyhow::Result<Added> {
         let source = self.load_source(req.kind, &mut req.source, false).await?;
         let meta = Arc::new(Metainfo::parse(&source.bytes)?);
         if req.kind == Kind::Air {
@@ -49,7 +64,7 @@ impl Shared {
         }
         if let Some(hash) = self.merge_duplicate(&req, &meta).await? {
             self.forget_urls(&hash);
-            return Ok((hash, None));
+            return Ok(Added { hash, analysis: None, merged: true });
         }
         // A magnet's `so=` chooses the files when the caller did not (read before the excluded
         // names fill `only_files`).
@@ -319,6 +334,6 @@ impl Shared {
             self.attach(session, &seed, source.peers, false).await;
         }
         self.finish_action(seed.kind).await?;
-        Ok((hash, air))
+        Ok(Added { hash, analysis: air, merged: false })
     }
 }

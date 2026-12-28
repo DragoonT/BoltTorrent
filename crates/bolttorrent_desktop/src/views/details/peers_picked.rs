@@ -32,9 +32,10 @@ impl PickList for Peers {
     fn lines(v: &DetailsView) -> &Lines {
         &v.peer_lines
     }
-    fn order(v: &DetailsView, _: &App) -> Vec<String> {
+    fn order(v: &DetailsView, cx: &App) -> Vec<String> {
         let (key, back) = v.extra.panel_peers_by.map_or((v.peer_sort, v.peer_back), |key| (key, false));
-        let rows = v.peers.as_deref().unwrap_or_default();
+        let ask = v.peers_ask(cx);
+        let rows = v.peers.iter().flatten().filter(|x| ask.finds(x));
         sorted(rows, key, back, v.peers_all).into_iter().map(|x| x.addr.clone()).collect()
     }
     fn copy(v: &mut DetailsView, cx: &mut Context<DetailsView>) {

@@ -26,6 +26,7 @@ mod no_files;
 mod parts;
 mod pieces;
 mod placing;
+mod play;
 mod ports;
 mod protocol;
 mod review_fixes;

@@ -202,6 +202,7 @@ and changes nothing.
 | `bolttorrent_incomplete_files_ext` | the ending of unfinished files, such as `.part`; `incomplete_files_ext` turns it on and off |
 | `bolttorrent_sequential_download` | new downloads take their pieces in order; `sequentialDownload` of `torrents/add` wins over it |
 | `bolttorrent_first_last_piece_prio` | new downloads take the first and last pieces of each file first; `firstLastPiecePrio` wins over it |
+| `proxy_rss` (qBittorrent's) | feeds go through the SOCKS5 proxy, here with the indexers and the search of archive.org |
 | `bolttorrent_use_system_proxy` | use the proxy of `HTTP_PROXY` and `HTTPS_PROXY` |
 | `bolttorrent_use_system_dns` | downloads tied to a network adapter ask the system for the addresses of trackers |
 | `bolttorrent_verify_on_upload` | seed at once and check each piece on its first upload |

@@ -126,6 +126,7 @@ impl DetailsView {
         self.dirty = false;
         self.open_dirs.clear();
         self.clear_files_q = true;
+        self.clear_peers_q = true;
         self.file_hover = None;
         self.file_key = None;
         self.files_pointed = false;
