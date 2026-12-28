@@ -49,7 +49,7 @@ impl DiskLayout {
         work(&mut Held { layout: self, places: self.places.lock() })
     }
 
-    /// The files that have a name another file may have by now: neither their own nor that
+    /// The files that have a name another file may have by now: neither their own, in whatever case, nor that
     /// of an unfinished one, nor one in between. `sync_names_but` has to leave them (`Shared::mend_left_names`).
     pub(crate) fn strange_names(&self) -> BTreeSet<usize> {
         let places = self.places.lock();
@@ -59,7 +59,7 @@ impl DiskLayout {
                 return false;
             };
             let full = place.full();
-            !is_between(&at) && ending_of(&at, &full, &endings).is_none()
+            !is_between(&at) && !only_case_differs(&at, &full) && ending_of(&at, &full, &endings).is_none()
         };
         let of_all = places.iter().enumerate();
         of_all.filter(|(_, p)| p.as_ref().is_some_and(is_strange)).map(|(index, _)| index).collect()

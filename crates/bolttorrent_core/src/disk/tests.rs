@@ -816,3 +816,26 @@ fn a_file_that_is_gone_is_not_made_anew_after_a_rename() {
     layout.open_for_writing(1, false).unwrap();
     assert!(dir.path().join("d").exists() && !dir.path().join("c").exists());
 }
+
+/// A rename that changed the case only got stuck with the new name: the second gives the file its own again.
+/// What lies at that name already is the file itself.
+#[cfg(any(windows, target_os = "macos"))]
+#[test]
+fn a_file_with_the_wrong_case_gets_its_name() {
+    let dir = tempfile::tempdir().unwrap();
+    let layout = DiskLayout::new(dir.path(), &meta(&["a", "b"]), false, false);
+    for name in ["A", "x"] {
+        std::fs::write(dir.path().join(name), [1; 10]).unwrap();
+    }
+    let at = |name: &str| Some(dir.path().join(name));
+    layout.hold(|held| {
+        held.renamed([(0, PathBuf::from("a"), at("A")), (1, PathBuf::from("b"), at("x"))].into_iter());
+    });
+    // The other one may be somebody else's by now.
+    assert_eq!(layout.strange_names(), [1].into());
+    let problems = layout.sync_names_but(&[10, 10], |i| i == 1);
+    assert!(problems.is_empty(), "{problems:?}");
+    assert_eq!((layout.on_disk(0), layout.on_disk(1)), (at("a"), at("x")));
+    let names: Vec<_> = std::fs::read_dir(dir.path()).unwrap().map(|e| e.unwrap().file_name()).collect();
+    assert!(names.iter().any(|n| n == "a"), "{names:?}");
+}
