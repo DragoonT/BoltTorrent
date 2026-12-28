@@ -528,6 +528,10 @@ fn part_text(s: &str) -> Option<String> {
         ),
         ("Torrent is not running", "Раздача не запущена"),
         ("Torrent is still being checked", "Раздача ещё проверяется"),
+        (
+            "Disk space for the download is being reserved. It plays once that is done",
+            "Загрузка занимает место на диске. Когда закончит, её можно будет смотреть",
+        ),
         ("Torrent is in an error state", "У раздачи ошибка"),
         ("Torrent metadata unavailable", "Нет данных торрента"),
         (

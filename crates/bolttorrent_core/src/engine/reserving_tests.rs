@@ -161,6 +161,27 @@ async fn a_stopped_one_loses_no_data() {
     assert_eq!(w.settle().await.stats().progress_bytes, had);
 }
 
+/// Play (issue #174) while room is taken: a file that is whole plays, and of another it says what goes on.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn play_says_that_room_is_taken() {
+    let mut w = World::listed(FILES, Default::default()).await;
+    w.engine().set_disk_options(true, None, false, false).await.unwrap();
+    std::fs::create_dir_all(w.home()).unwrap();
+    for name in ["a.bin", "b.bin"] {
+        std::fs::write(w.home().join(name), w.data(name)).unwrap();
+    }
+    w.open().await;
+    w.settle().await;
+    w.close().await;
+    std::fs::File::options().write(true).open(w.home().join("c.bin")).unwrap().set_len(0).unwrap();
+    slow(&w, Duration::from_millis(200));
+    w.open().await;
+    reserving(&w).await;
+    assert_eq!(w.engine().ready_to_play(&w.hash, vec![0]).await.unwrap(), [0]);
+    let refused = w.engine().ready_to_play(&w.hash, vec![2]).await.unwrap_err();
+    assert!(refused.to_string().contains("is being reserved"), "{refused:#}");
+}
+
 /// As reported: removed in the middle of it, with the files, and added again at once.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn removed_in_the_middle_it_can_be_added_again() {

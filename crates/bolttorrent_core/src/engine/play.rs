@@ -14,6 +14,7 @@ use super::{batch::{PastLimit, Which}, *};
 const TO_START: Duration = Duration::from_secs(5);
 
 const CHECKED: &str = "Torrent is still being checked";
+const RESERVES: &str = "Disk space for the download is being reserved. It plays once that is done";
 const FAILED: &str = "Torrent is in an error state";
 const LEFT_OUT: &str = "File is not selected for download";
 
@@ -122,6 +123,8 @@ impl Shared {
             match stats.state {
                 // Paused before its check, as each one is after a start: that check does not come.
                 state if checking::held(state, seed.pause_reason.is_some()) => why = CHECKED,
+                // Issue #176: its check is over, and what it found whole is saved.
+                TorrentStatsState::Initializing { .. } if stats.reserving.is_some() => why = RESERVES,
                 TorrentStatsState::Initializing { .. } => bail!(CHECKED),
                 TorrentStatsState::Error => bail!(FAILED),
                 TorrentStatsState::Live | TorrentStatsState::Paused => {
