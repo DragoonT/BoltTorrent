@@ -167,12 +167,27 @@ async fn where_it_cannot_be_the_download_goes_on() {
     }
 }
 
+/// Whether anybody may make something in `dir`, in this folder alone.
+fn may_write(dir: &Path, may: bool) {
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt as _;
+        let args = if may { ["/remove:d", "*S-1-1-0"] } else { ["/deny", "*S-1-1-0:(WD,AD)"] };
+        // CREATE_NO_WINDOW
+        let done = std::process::Command::new("icacls").arg(dir).args(args).creation_flags(0x0800_0000).output();
+        assert!(done.unwrap().status.success());
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt as _;
+        std::fs::set_permissions(dir, std::fs::Permissions::from_mode(if may { 0o755 } else { 0o555 })).unwrap();
+    }
+}
+
 /// Nobody may make a folder where the torrent is saved, only in the torrent's own one: a drive whose root belongs to
 /// the system. The download does without, and is complete.
-#[cfg(windows)]
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_folder_nobody_may_write_to() {
-    use std::os::windows::process::CommandExt as _;
     init_logs();
     let tmp = tempfile::tempdir().unwrap();
     let tracker = FakeTracker::start().await;
@@ -181,17 +196,17 @@ async fn a_folder_nobody_may_write_to() {
     let engine = started(&test_config(tmp.path())).await;
     let dl = tmp.path().join("dl");
     std::fs::create_dir_all(dl.join("Pack")).unwrap();
-    let icacls = |args: &[&str]| {
-        // CREATE_NO_WINDOW
-        let done = std::process::Command::new("icacls").arg(&dl).args(args).creation_flags(0x0800_0000).output();
-        assert!(done.unwrap().status.success());
-    };
-    // Everyone: no new files and folders, in this folder alone.
-    icacls(&["/deny", "*S-1-1-0:(WD,AD)"]);
+    may_write(&dl, false);
+    if std::fs::create_dir(dl.join("try")).is_ok() {
+        // As root on Linux: there is no such folder for it.
+        engine.shutdown().await;
+        source.stop().await;
+        return;
+    }
     let hash = engine.add_request(request(&pack, dl.clone())).await.unwrap();
     seeding(&engine, &hash).await;
     let seen = (names(&dl), names(&dl.join("Pack")));
-    icacls(&["/remove:d", "*S-1-1-0"]);
+    may_write(&dl, true);
     assert_eq!(seen.0, ["Pack"]);
     assert_eq!(seen.1, ["a.bin", "b.bin", "c.bin"]);
     assert!(row(&engine, &hash).finished);
