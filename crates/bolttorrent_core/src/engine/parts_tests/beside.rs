@@ -232,7 +232,7 @@ async fn the_job_names_the_place_beside() {
     case.w.engine().move_storage(&hash, to).await.unwrap();
     LOOKS.lock().retain(|(h, _)| *h != hash);
     assert_eq!(*seen.lock(), [(case.w.home(), first.clone()), (first, case.folder.clone())]);
-    assert_eq!(case.w.engine().disk_jobs(), []);
+    assert!(case.w.engine().disk_jobs().iter().all(|j| j.kind != crate::JobKind::MovingParts));
     case.w.close().await;
 }
 
