@@ -217,17 +217,16 @@ struct Located {
 }
 
 /// Looks for every file of `steps` under its names; `goals`: the ones they should have. One place is
-/// one file's only, and a file nobody can vouch for is nowhere. An error: a drive is away.
+/// one file's only, and a file nobody can vouch for is nowhere. An error: a drive is away, or another one
+/// is in its place.
 fn locate(steps: &[Step], goals: &[PathBuf]) -> anyhow::Result<Located> {
     let key = |p: &Path| if cfg!(target_os = "linux") { p.to_string_lossy().into_owned() } else { as_one(p) };
     let mut there: HashMap<String, Option<Stamp>> = HashMap::new();
     let mut at: Vec<Option<PathBuf>> = vec![None; steps.len()];
     let mut taken: HashSet<String> = HashSet::new();
-    let mut volumes: HashMap<&Path, bool> = HashMap::new();
+    let mut volumes: HashMap<&Path, Option<u64>> = HashMap::new();
     for step in steps {
-        volumes
-            .entry(&step.folder)
-            .or_insert_with(|| volume(&step.folder).ok() == Some(step.volume));
+        volumes.entry(&step.folder).or_insert_with(|| volume(&step.folder).ok());
     }
     let names: Vec<Vec<&PathBuf>> = steps
         .iter()
@@ -248,35 +247,64 @@ fn locate(steps: &[Step], goals: &[PathBuf]) -> anyhow::Result<Located> {
     // Nobody but a rename of this torrent gives such a name.
     for (i, step) in steps.iter().enumerate() {
         if let Some(via) = &step.via
-            && volumes[step.folder.as_path()]
             && is_there(via)
         {
             taken.insert(key(via));
             at[i] = Some(via.clone());
         }
     }
-    for is_same in [Stamp::has_number_of, Stamp::looks_like] {
-        // Which places could be whose; only what one file alone could be is taken.
-        let mut found: Vec<Vec<String>> = vec![Vec::new(); steps.len()];
-        let mut wanted: HashMap<String, usize> = HashMap::new();
-        for (i, step) in steps.iter().enumerate().filter(|(i, _)| at[*i].is_none()) {
-            for name in &names[i] {
-                let key = key(name);
-                if !taken.contains(&key) && there[&key].as_ref().is_some_and(|s| is_same(&step.stamp, s)) {
-                    *wanted.entry(key.clone()).or_default() += 1;
-                    found[i].push(key);
+    // Linux and a Mac may give a drive another number at each start. One file found on it proves it, or all
+    // of them by their looks where the drive keeps no numbers of files.
+    let unlike: HashSet<&Path> = steps
+        .iter()
+        .zip(&names)
+        .filter(|(s, names)| !names.iter().any(|n| there[&key(n)].as_ref().is_some_and(|now| s.stamp.may_be(now))))
+        .map(|(s, _)| s.folder.as_path())
+        .collect();
+    let proven = |at: &[Option<PathBuf>]| -> HashSet<&Path> {
+        let found = |(s, at): &(&Step, &Option<PathBuf>)| at.is_some() || !unlike.contains(s.folder.as_path());
+        steps.iter().zip(at).filter(found).map(|(s, _)| s.folder.as_path()).collect()
+    };
+    let mut stamps: Vec<Stamp> = steps.iter().map(|s| s.stamp.clone()).collect();
+    for by_new_number in [false, true] {
+        if by_new_number {
+            let proven = proven(&at);
+            let mut changed = false;
+            for (step, stamp) in steps.iter().zip(&mut stamps) {
+                let folder = step.folder.as_path();
+                if let Some(now) = volumes[folder].filter(|now| *now != step.volume && proven.contains(folder)) {
+                    *stamp = stamp.on_volume(step.volume, now);
+                    changed = true;
+                }
+            }
+            if !changed {
+                break;
+            }
+        }
+        for is_same in [Stamp::has_number_of, Stamp::looks_like] {
+            // Which places could be whose; only what one file alone could be is taken.
+            let mut found: Vec<Vec<String>> = vec![Vec::new(); steps.len()];
+            let mut wanted: HashMap<String, usize> = HashMap::new();
+            for i in (0..steps.len()).filter(|i| at[*i].is_none()) {
+                for name in &names[i] {
+                    let key = key(name);
+                    if !taken.contains(&key) && there[&key].as_ref().is_some_and(|s| is_same(&stamps[i], s)) {
+                        *wanted.entry(key.clone()).or_default() += 1;
+                        found[i].push(key);
+                    }
+                }
+            }
+            for (i, keys) in found.into_iter().enumerate() {
+                if let [only] = keys.as_slice()
+                    && wanted[only] == 1
+                {
+                    at[i] = names[i].iter().find(|n| key(n) == *only).map(|n| (*n).clone());
+                    taken.insert(only.clone());
                 }
             }
         }
-        for (i, keys) in found.into_iter().enumerate() {
-            if let [only] = keys.as_slice()
-                && wanted[only] == 1
-            {
-                at[i] = names[i].iter().find(|n| key(n) == *only).map(|n| (*n).clone());
-                taken.insert(only.clone());
-            }
-        }
     }
+    let proven = proven(&at);
     let mut doubt = false;
     for (i, step) in steps.iter().enumerate() {
         if let Some(now) = &mut at[i] {
@@ -290,7 +318,8 @@ fn locate(steps: &[Step], goals: &[PathBuf]) -> anyhow::Result<Located> {
             }
             continue;
         }
-        if !volumes[step.folder.as_path()] {
+        let folder = step.folder.as_path();
+        if volumes[folder] != Some(step.volume) && !proven.contains(folder) {
             return Err(away(&step.folder));
         }
         let strange = names[i].iter().any(|n| {

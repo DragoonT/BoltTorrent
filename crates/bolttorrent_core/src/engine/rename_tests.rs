@@ -434,22 +434,56 @@ async fn a_file_is_never_taken_for_another_one() {
 /// other drive when the very files are on it.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_drive_with_another_number_is_known_by_its_files() {
-    let mut w = World::new(SEASON).await;
-    copy_at(&w, At::Between, |_| ());
-    w.engine().rename_files(&w.hash, names([(0, "ep 2.mkv"), (1, "ep 1.mkv")])).await.unwrap();
-    cut(&mut w).await;
-    let path = record_path(&w.root().join("state"), &w.hash);
-    let mut record: serde_json::Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
-    for file in record["files"].as_array_mut().unwrap() {
-        file["volume"] = 7.into();
-        file["stamp"]["volume"] = 7.into();
+    #[derive(Debug, Clone, Copy, PartialEq)]
+    enum Drive {
+        /// It keeps the numbers of its files, and one of them was written to since the record.
+        Lasting,
+        /// It numbers the files anew too (exFAT), with all three under names in between.
+        InBetween,
+        /// The same, no name in between: they are known by size and time together.
+        ByLooks,
+        /// Another drive with a copy: its numbers of files last, and are others.
+        Another,
     }
-    fs::write(&path, record.to_string()).unwrap();
-    w.open().await;
-    w.settle().await;
-    assert_eq!(on_disk(&w), ALL);
-    no_record(&w);
-    w.close().await;
+    for drive in [Drive::Lasting, Drive::InBetween, Drive::ByLooks, Drive::Another] {
+        let mut w = World::new(SEASON).await;
+        let (step, new) = match drive {
+            Drive::InBetween => (At::Between, [(0, "ep 2.mkv"), (1, "ep 1.mkv"), (2, "EP 1.mkv")]),
+            _ => (At::Renamed, [(0, "1.mkv"), (1, "2.mkv"), (2, "3.mkv")]),
+        };
+        copy_at(&w, step, move |home| {
+            if drive == Drive::Lasting {
+                let later = std::time::SystemTime::now() + Duration::from_secs(9);
+                fs::File::options().write(true).open(home.join("1.mkv")).unwrap().set_modified(later).unwrap();
+            }
+        });
+        w.engine().rename_files(&w.hash, names(new)).await.unwrap();
+        cut(&mut w).await;
+        let path = record_path(&w.root().join("state"), &w.hash);
+        let mut record: serde_json::Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+        for file in record["files"].as_array_mut().unwrap() {
+            file["volume"] = 7.into();
+            file["stamp"]["volume"] = 7.into();
+            if drive != Drive::Lasting {
+                file["stamp"]["id"] = 7.into();
+                file["stamp"]["lasting_id"] = (drive == Drive::Another).into();
+            }
+        }
+        fs::write(&path, record.to_string()).unwrap();
+        w.open().await;
+        w.tick().await;
+        if drive == Drive::Another {
+            let fault = w.sh().seed_errors.lock().get(&w.hash).cloned();
+            assert!(fault.is_some_and(|f| f.contains("Is the drive of")));
+            assert!(path.exists() && w.home().join("1.mkv").exists());
+        } else {
+            w.settle().await;
+            assert_eq!(on_disk(&w), ALL, "{drive:?}");
+            no_record(&w);
+            w.sound(&[true; 4], &ALL).await;
+        }
+        w.close().await;
+    }
 }
 
 /// A complete file somebody deleted stops the rename, by its name; nothing of it counts as here later.
@@ -581,6 +615,8 @@ async fn a_rename_cut_off_waits_for_its_drive() {
             was
         };
         let drive = on(None);
+        let (home, elsewhere) = (w.root().join("dl"), w.root().join("elsewhere"));
+        fs::rename(&home, &elsewhere).unwrap();
         w.open().await;
         w.tick().await;
         assert!(torrent_handle(w.sh().session(Kind::Intake).as_ref(), &w.hash).is_none());
@@ -591,9 +627,7 @@ async fn a_rename_cut_off_waits_for_its_drive() {
         if remove {
             w.engine().remove(&w.hash, false).await.unwrap();
             w.close().await;
-            // Still away at the next start, with nothing of it to be seen.
-            let (home, elsewhere) = (w.root().join("dl"), w.root().join("elsewhere"));
-            fs::rename(&home, &elsewhere).unwrap();
+            // Still away at the next start.
             w.engine_again();
             assert!(path.exists() && w.sh().names_left(&w.hash));
             w.close().await;
@@ -605,6 +639,7 @@ async fn a_rename_cut_off_waits_for_its_drive() {
             w.close().await;
             continue;
         }
+        fs::rename(&elsewhere, &home).unwrap();
         on(Some(drive));
         w.engine().recheck(&w.hash).await.unwrap();
         w.sound(&[true; 4], &ALL).await;

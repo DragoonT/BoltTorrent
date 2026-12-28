@@ -69,6 +69,16 @@ impl Stamp {
             }
     }
 
+    /// The same on the drive `was`, which has the number `now` by now.
+    pub(in crate::engine) fn on_volume(&self, was: u64, now: u64) -> Self {
+        Self { volume: if self.volume == was { now } else { self.volume }, ..self.clone() }
+    }
+
+    /// The same by its size and time, on a drive of any number that keeps no numbers of files to tell it by.
+    pub(in crate::engine) fn may_be(&self, other: &Self) -> bool {
+        !(self.lasting_id && other.lasting_id) && self.on_volume(self.volume, other.volume).looks_like(other)
+    }
+
     /// The very file, by the number the drive gives it for good. What is in it may have changed.
     pub(in crate::engine) fn has_number_of(&self, other: &Self) -> bool {
         self.lasting_id && other.lasting_id && self.volume == other.volume && self.id == other.id
