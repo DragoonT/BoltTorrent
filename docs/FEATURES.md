@@ -138,6 +138,8 @@ A link to a file that is not a torrent (`.zip`, `.mp4`, an installer) downloads 
   notification and the e-mail wait for that check
 - Seed at once after a start and check each piece on its first upload (Settings → Advanced). Off by default. A piece
   checked once is not read for it again, after a restart either, while its file keeps its place, size and modification time
+- **Check only a few pieces of each torrent**, a second switch under it, off by default: when they are right, the rest are
+  sent without being read whole first. For big pieces on hard disks and slow peers
 - **Remove** takes a torrent off the list and keeps its files. It can be brought back for ten minutes: **Bring back** in
   the note, or Ctrl+Z
 - With **Delete the files too** ticked, the files go to the Recycle Bin (on a Mac, the Trash) or are deleted for good, as

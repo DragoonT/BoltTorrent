@@ -204,6 +204,7 @@ and changes nothing.
 | `bolttorrent_use_system_proxy` | use the proxy of `HTTP_PROXY` and `HTTPS_PROXY` |
 | `bolttorrent_use_system_dns` | downloads tied to a network adapter ask the system for the addresses of trackers |
 | `bolttorrent_verify_on_upload` | seed at once and check each piece on its first upload |
+| `bolttorrent_trust_after_sample` | with it, check only a few pieces of each torrent; when they are right, the rest are sent without being read whole first |
 | `bolttorrent_read_mode` | the read cache: `off`, `asked`, `ahead` or `whole`. qBittorrent's `disk_cache` turns it on and sets its memory, 0 turns it off |
 | `bolttorrent_read_cache_mib` | its memory, 1 to 4096 MiB |
 | `bolttorrent_longest_read_kib` | the longest single read, 64 to 8192 KiB |
@@ -238,7 +239,7 @@ whether that would show other people your usual address (`exposes`). A way has a
 | --- | --- |
 | `bolt_startup` | how far a long start is: the `step` (`opening`, `loading` or `checking`), `done` of `total`, `progress`, `eta`, and how many torrents wait, are checked and seed. Null once it is over |
 | `bolt_dht` | the DHT's nodes, buckets, searches and traffic, for downloads (`intake`) and Air (`air`) apart |
-| `bolt_read_cache` | what the read cache saved |
+| `bolt_read_cache` | what the read cache saved. `read_to_check` is the bytes read to check pieces before their first upload; they are not in `wasted`, the bytes read in vain |
 | `bolt_failed_links` | the last ten links that `torrents/add` answered with `pending_count` and that could not be added after all, the newest first: `id` (it only grows), `time`, `name`, the `hash` of a magnet and the `reason`. They are also in the journal |
 
 Two calls are for the page itself. `GET transfer/speedHistory` returns the last half hour of the speed chart: `down` and `up`,

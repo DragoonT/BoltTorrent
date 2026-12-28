@@ -600,7 +600,8 @@ pub fn server_state(state: &AppState) -> Map<String, Value> {
 /// `mode`: how much is read at once (`bolttorrent_read_mode`). Requests are counted once each,
 /// as a hit (`coalesced`: those that waited for another peer's read), a miss or a bypass (the
 /// cache's RAM was taken); `reads` are the disk reads made for them and `read` their bytes;
-/// `wasted`: bytes read that no request used; `resident` and `reserved`: bytes held now and
+/// `wasted`: bytes read that no request used; `read_to_check`: bytes of the pieces read whole to be
+/// hashed before their first upload, none of them in `wasted` (issue #172); `resident` and `reserved`: bytes held now and
 /// taken by running reads, together never more than `capacity` (0: the cache is off).
 fn read_cache_json(c: &bolttorrent_core::ReadCacheStats) -> Value {
     json!({
@@ -620,6 +621,7 @@ fn read_cache_json(c: &bolttorrent_core::ReadCacheStats) -> Value {
         "read": c.read_bytes,
         "reads": c.reads,
         "wasted": c.wasted_bytes,
+        "read_to_check": c.check_bytes,
     })
 }
 

@@ -163,6 +163,10 @@ items into the signed update file. -->
   been asked for before came as fast as the peers could send it: many times the limit for seconds. A limit you set or lower during a download
   holds within a few seconds, for web seeds too. If a limit felt right before, it may feel slower now: raise it.
 - With a speed limit, a download or an upload that starts or goes on after a rest no longer takes twice the limit in its first second.
+- "Seed at once, check each piece on its first upload" (Settings → Advanced) has a second switch under it, off by default: **Check only a few pieces of each torrent**.
+  When these are right, the rest are sent without being read whole first. With big pieces on hard disks and slow peers it saves most of the reading. The price: a piece damaged
+  where nobody can see it may be sent, and the other side throws it away. A file whose size or time changed is checked again. The statistics show what was read for this check
+  in a line of its own, no longer as "Read in vain".
 
 ## 2.9.1 — 2026-12-27
 

@@ -129,6 +129,7 @@ const NAMES: &[(&str, &str, &str, As)] = &[
     ("behaviour.mark_of_the_web", "Mark downloads as from the internet", "Помечать скачанное как полученное из интернета", Plain),
     ("behaviour.max_checking", "Torrents checked at once", "Проверять раздач одновременно", Plain),
     ("behaviour.verify_on_upload", "Seed at once, check each piece on its first upload", "Раздавать сразу, проверяя кусок при первой отдаче", Plain),
+    ("behaviour.trust_after_sample", "Check only a few pieces of each torrent", "Проверять только несколько кусков каждой раздачи", Plain),
     ("behaviour.read_mode", "Read cache", "Кэш чтения", Plain),
     ("behaviour.read_cache_mib", "Read cache: memory for it", "Кэш чтения: памяти под него", Mb),
     ("behaviour.longest_read_kib", "Read cache: longest read", "Кэш чтения: за раз не\u{a0}больше", Kb),

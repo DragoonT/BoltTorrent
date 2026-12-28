@@ -255,6 +255,7 @@ fn demo_read_cache(b: &bolttorrent_core::behaviour::Behaviour) -> bolttorrent_co
         requested_bytes: 45_800 * 16 * 1024,
         read_bytes: 46_350 * 16 * 1024,
         wasted_bytes: 550 * 16 * 1024,
+        check_bytes: if b.verify_on_upload { 9_400 * 16 * 1024 } else { 0 },
         resident_bytes: capacity / 2,
         ..Default::default()
     }

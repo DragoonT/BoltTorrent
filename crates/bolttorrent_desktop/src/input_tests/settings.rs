@@ -284,6 +284,26 @@ fn the_read_cache_is_chosen_and_taken_back(cx: &mut TestAppContext) {
     w.undo_until("off again", |w| w.read(mode) == Some(ReadMode::Off));
 }
 
+/// Issue #172: the choice under "Seed at once" is for those who turned that on, and off by itself.
+#[gpui_kit::test]
+fn a_few_pieces_are_enough_only_under_seeding_at_once(cx: &mut TestAppContext) {
+    let now = |m: &AppModel| {
+        m.engine_now().map(|s| (s.behaviour.verify_on_upload, s.behaviour.trust_after_sample))
+    };
+    let mut w = open(cx, Look::Tablo);
+    w.section(SettingsSection::Advanced);
+    assert_eq!(w.read(now), Some((false, false)));
+    w.scroll_to("set-after-sample");
+    w.click_at("set-after-sample");
+    w.settle();
+    assert_eq!(w.read(now), Some((false, false)), "nothing to choose yet");
+    w.click_at("set-verify-upload");
+    w.tick_until("the first is on", |w| w.read(now) == Some((true, false)));
+    w.click_at("set-after-sample");
+    w.tick_until("and the second", |w| w.read(now) == Some((true, true)));
+    w.undo_until("off again", |w| w.read(now) == Some((true, false)));
+}
+
 /// Issue #41: what happens once everything is downloaded is on the Downloads page too, is found
 /// by the words people ask for it with, and «Отменить» takes it back.
 #[gpui_kit::test]

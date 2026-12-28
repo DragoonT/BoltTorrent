@@ -151,6 +151,11 @@ fn read_cache(c: &ReadCacheStats) -> Option<(&'static str, Vec<(&'static str, St
                 L("Disk reads", "Чтений с\u{a0}диска"),
                 format!("{} ({})", grouped(c.reads), bytes(c.read_bytes)),
             ),
+            // Issue #172: not in vain, and no setting of the cache changes it.
+            (
+                L("Read to check before the upload", "Прочитано для проверки перед отдачей"),
+                bytes(c.check_bytes),
+            ),
             (L("Read in vain", "Прочитано зря"), bytes(c.wasted_bytes)),
             (
                 L("Memory in use", "Занято памяти"),
@@ -387,12 +392,15 @@ mod tests {
                 misses: 20,
                 bypassed: 5,
                 reads: 1_025,
+                check_bytes: 3 << 30,
                 ..on.read_cache
             },
             ..on
         };
         assert_eq!(lines(&used)[2].1[0].1, "75%");
         assert!(lines(&used)[2].1[1].1.starts_with("1,025 ("), "{:?}", lines(&used)[2]);
+        let check = ("Read to check before the upload", bytes(3 << 30));
+        assert_eq!(lines(&used)[2].1[2], check);
     }
 
     fn sample() -> SessionStats {

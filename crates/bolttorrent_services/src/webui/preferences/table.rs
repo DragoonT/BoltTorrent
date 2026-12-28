@@ -335,6 +335,8 @@ pub(super) const BEHAVIOUR: &[Pref<Behaviour>] = &[
     }),
     // Issue #21: seed at once, each piece hashed before its first upload.
     pref!("bolttorrent_verify_on_upload", verify_on_upload),
+    // Issue #172: and once a few of a torrent's pieces are right, the rest without it.
+    pref!("bolttorrent_trust_after_sample", trust_after_sample),
 ];
 
 pub(super) const RATIO: &[Pref<EngineSettings>] = &[

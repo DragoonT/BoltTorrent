@@ -168,6 +168,7 @@ impl SettingsView {
             cx,
         );
         let on_upload = self.verify_on_upload_row(s, de.verify_on_upload, p, window, cx);
+        let after_sample = self.after_sample_row(s, de.trust_after_sample, p, window, cx);
         let checks = ui::Group::new(L("Checking files", "Проверка файлов"))
             .icon("scan-search")
             .about(L(
@@ -175,7 +176,8 @@ impl SettingsView {
                 "Сколько раздач одновременно читают свои файлы при проверке",
             ))
             .row(at_once)
-            .row(on_upload);
+            .row(on_upload)
+            .row(after_sample);
 
         let cache = self.read_cache_group(app, s, p, window, cx);
 
@@ -213,11 +215,43 @@ impl SettingsView {
             cx,
         )
         .hint(L(
-            "Downloads with saved check data start seeding without reading their files. Each piece is checked before it is first sent; a damaged one is never sent, and its torrent is checked again in full. Applies from the next start.",
-            "Загрузки с\u{a0}сохранёнными данными проверки начинают раздачу, не\u{a0}читая файлы. Каждый кусок проверяется перед первой отдачей; повреждённый не\u{a0}отправляется, а\u{a0}раздача проверяется заново целиком. Действует со\u{a0}следующего запуска.",
+            "Downloads with saved check data start seeding without reading their files. Each piece is checked before it is first sent; a damaged one is never sent, and its torrent is checked again in full. On hard disks, with big pieces and slow peers, this can read many times what is sent. Applies from the next start.",
+            "Загрузки с\u{a0}сохранёнными данными проверки начинают раздачу, не\u{a0}читая файлы. Каждый кусок проверяется перед первой отдачей; повреждённый не\u{a0}отправляется, а\u{a0}раздача проверяется заново целиком. На жёстких дисках при больших кусках и\u{a0}медленных пирах так читается во\u{a0}много раз больше, чем отдаётся. Действует со\u{a0}следующего запуска.",
         ))
         .keywords("trust saved fastresume verify upload first seed start доверять сохранённые раздавать сразу отдача")
         .flips(on, default, cx, |this, cx, to| this.edit_engine_behaviour(cx, |b| to(&mut b.verify_on_upload)))
+    }
+
+    /// Issue #172: under the switch above, a few right pieces speak for the others of their torrent
+    /// (the engine's `Behaviour::trust_after_sample`).
+    fn after_sample_row(
+        &mut self,
+        s: &EngineSettings,
+        default: bool,
+        p: &Palette,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> ui::Row {
+        ui::switch_row(
+            "set-after-sample",
+            s.behaviour.trust_after_sample,
+            L(
+                "Check only a few pieces of each torrent",
+                "Проверять только несколько кусков каждой раздачи",
+            ),
+            p,
+            window,
+            cx,
+        )
+        .hint(L(
+            "Once a few pieces of a torrent, and one of each file, turned out right, the rest are sent without being read whole first. This saves most of the reading on hard disks with big pieces and slow peers. The price: a piece damaged where nobody can see it may be sent; the other side throws it away. A file whose size or time changed is checked again.",
+            "Когда несколько кусков раздачи и\u{a0}хотя\u{a0}бы один в\u{a0}каждом файле оказались верными, остальные отправляются без чтения целиком. На жёстких дисках при больших кусках и\u{a0}медленных пирах это убирает почти всё лишнее чтение. Цена: незаметно повреждённый кусок может уйти пиру, и\u{a0}тот его выбросит. Файл, у\u{a0}которого изменились размер или время, проверяется снова.",
+        ))
+        .keywords("sample hash trust hdd disk reads выборка хеш доверять жёсткий диск чтение")
+        .sub(s.behaviour.verify_on_upload)
+        .flips(s.behaviour.trust_after_sample, default, cx, |this, cx, to| {
+            this.edit_engine_behaviour(cx, |b| to(&mut b.trust_after_sample))
+        })
     }
 
     /// «Первые узлы DHT»: `host:port`, separated by commas, the whole width; saved when the box

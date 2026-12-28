@@ -796,6 +796,7 @@ async fn the_read_cache_over_the_api() {
     assert_eq!((&cache["enabled"], &cache["mode"]), (&json!(true), &json!("asked")));
     assert_eq!(cache["capacity"], 32u64 << 20);
     assert_eq!((&cache["window"], &cache["hits"]), (&json!(256 * 1024), &json!(0)));
+    assert_eq!((&cache["wasted"], &cache["read_to_check"]), (&json!(0), &json!(0)));
     assert_eq!(t.json("transfer/info").await["bolt_read_cache"]["capacity"], 32u64 << 20);
 }
 
@@ -1182,6 +1183,14 @@ async fn add_list_filter_sync_and_change_torrents() {
     let b = t.state.engine.torrents_snapshot().settings.behaviour.clone();
     assert!(b.verify_on_upload && b.max_checking == 2);
     assert_eq!(t.json("app/preferences").await["bolttorrent_verify_on_upload"], true);
+    // Issue #172: only a few pieces of each torrent, off until it is asked for.
+    assert_eq!(prefs["bolttorrent_trust_after_sample"], false);
+    assert!(!b.trust_after_sample);
+    let json = r#"{"bolttorrent_trust_after_sample": true}"#;
+    assert_eq!(t.post("app/setPreferences", &[("json", json)]).await.0, 200);
+    let b = t.state.engine.torrents_snapshot().settings.behaviour.clone();
+    assert!(b.verify_on_upload && b.is_sample_enough());
+    assert_eq!(t.json("app/preferences").await["bolttorrent_trust_after_sample"], true);
 
     // Issue #37: qBittorrent's switch for the ending of unfinished files stays a boolean, the
     // ending itself is a text of its own beside it; one that cannot be is refused.
