@@ -9,6 +9,11 @@ commit that makes the change; tools/release.ps1 gives it the version and the dat
 its cover and a link to its story (docs/releases), then the items under "###" headings. bolttorrent-sign puts the
 items into the signed update file. -->
 
+## Next
+
+- Settings → Downloads → When adding can now delete the original `.torrent` file after you open or drop it and
+  a new download is added. This is off by default. Duplicates and files that could not be added stay in place.
+
 ## 2.9.2 — 2026-12-28
 
 ![BoltTorrent 2.9.2: a limit is a limit](docs/media/releases/2.9.2/cover.png)

@@ -78,6 +78,7 @@ const NAMES: &[(&str, &str, &str, As)] = &[
     ("incomplete_suffix", "Ending to add", "Какое окончание добавлять", Plain),
     ("preallocate", "Reserve disk space for whole files", "Сразу занимать место под файлы целиком", Plain),
     ("adding.show_dialog", "Show the add dialog", "Показывать окно добавления", Plain),
+    ("adding.delete_manual_torrent", "Delete the original .torrent", "Удалять исходный файл .torrent", Plain),
     ("adding.start_paused", "Add paused", "Добавлять на паузе", Plain),
     ("adding.add_to_top", "Put new ones at the top of the queue", "Ставить новые в\u{a0}начало очереди", Plain),
     ("adding.sequential", "Download in sequential order", "Качать по порядку", Plain),

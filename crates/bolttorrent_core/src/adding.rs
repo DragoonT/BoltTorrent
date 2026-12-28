@@ -96,6 +96,8 @@ pub struct AddingSettings {
     /// The window opens the add dialog for a dropped or opened torrent; off, it adds it to
     /// Intake with the defaults below.
     pub show_dialog: bool,
+    /// Only for a new download opened by hand in the desktop app. Watch folders use watch_after.
+    pub delete_manual_torrent: bool,
     /// New downloads are added paused ("Do not start the download automatically").
     pub start_paused: bool,
     pub stop_condition: StopCondition,
@@ -136,6 +138,7 @@ impl Default for AddingSettings {
     fn default() -> Self {
         Self {
             show_dialog: true,
+            delete_manual_torrent: false,
             start_paused: false,
             stop_condition: StopCondition::None,
             add_to_top: false,
@@ -1524,6 +1527,7 @@ mod tests {
         let s: AddingSettings = serde_json::from_str("{}").unwrap();
         assert_eq!(s, AddingSettings::default());
         assert!(s.show_dialog && !s.start_paused && !s.auto_tmm);
+        assert!(!s.delete_manual_torrent);
         assert!(!s.sequential && !s.first_last_pieces);
         assert_eq!(s.content_layout, ContentLayout::Original);
         assert_eq!(s.remove_mode, RemoveMode::Delete);
