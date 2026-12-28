@@ -401,6 +401,19 @@ async fn two_torrents_share_it() {
     case.w.close().await;
 }
 
+/// The disk is full while a torrent is added: its parts belong beside it all the same.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_full_disk_is_no_folder_that_cannot_be_used() {
+    let mut case = new_download().await;
+    let (bytes, meta) = read_seed_metainfo(&case.w.seed()).unwrap();
+    let mut seed = Seed { parts: None, folder: case.w.root().join("dl").join("Fresh"), ..case.w.seed() };
+    crate::disk::FULL_DISKS.lock().push(case.w.root().to_owned());
+    case.sh().give_parts_a_place(&mut seed, &meta, &bytes, false);
+    crate::disk::FULL_DISKS.lock().retain(|d| d != case.w.root());
+    assert_eq!(seed.parts.map(|p| (p.folder, p.files.len())), Some((case.folder.clone(), 1)));
+    case.w.close().await;
+}
+
 /// While one torrent comes with its first part or leaves with its last, others try the same folder and come into the list:
 /// none of them finds it unfit.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]

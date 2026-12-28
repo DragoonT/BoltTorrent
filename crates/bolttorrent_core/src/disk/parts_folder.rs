@@ -120,11 +120,29 @@ pub(crate) fn can_hold_parts(folder: &Path) -> anyhow::Result<()> {
         }
         let tried = try_folder(folder);
         drop_if_empty(folder);
+        // A full disk holds nothing now, the download's own files no more than these. It is no reason to give the folder up.
+        let tried = if tried.as_ref().is_err_and(is_full) { Ok(()) } else { tried };
         tried.with_context(|| format!("Could not write to {}", folder.display()))
     })
 }
 
+fn is_full(e: &std::io::Error) -> bool {
+    use std::io::ErrorKind::{QuotaExceeded, StorageFull};
+    // One that came with a path has its reason inside.
+    let inside = e.get_ref().and_then(|e| e.source()).and_then(|e| e.downcast_ref::<std::io::Error>());
+    [Some(e), inside].into_iter().flatten().any(|e| matches!(e.kind(), StorageFull | QuotaExceeded))
+}
+
+/// Folders on a disk that is full, for a test.
+#[cfg(test)]
+pub(crate) static FULL_DISKS: Mutex<Vec<PathBuf>> = Mutex::new(Vec::new());
+
 fn try_folder(folder: &Path) -> std::io::Result<()> {
+    #[cfg(test)]
+    if FULL_DISKS.lock().iter().any(|d| folder.starts_with(d)) {
+        // As the system says it.
+        return Err(std::io::Error::from_raw_os_error(if cfg!(windows) { 112 } else { 28 }));
+    }
     make(folder)?;
     hide(folder);
     tempfile::Builder::new().prefix(".bolttorrent-").tempfile_in(folder)?.close()
