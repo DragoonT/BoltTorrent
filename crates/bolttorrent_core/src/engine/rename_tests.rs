@@ -79,7 +79,11 @@ fn listed(w: &World) -> Vec<String> {
 }
 
 fn on_disk(w: &World) -> Vec<String> {
-    tree(&w.home()).into_iter().filter(|p| !p.ends_with('/')).collect()
+    on_disk_in(&w.home())
+}
+
+fn on_disk_in(home: &Path) -> Vec<String> {
+    tree(home).into_iter().filter(|p| !p.ends_with('/')).collect()
 }
 
 fn no_record(w: &World) {
@@ -488,6 +492,34 @@ async fn a_drive_with_another_number_is_known_by_its_files() {
     }
 }
 
+/// A file with a second name outside the torrent, as a media library gives it, and one written to between the
+/// record and the cut: both are known by the number of the file, at whatever step the power goes.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn files_with_two_names_or_written_to_are_known() {
+    for step in [At::Recorded, At::Between, At::Renamed, At::ListSaved] {
+        let mut w = World::new(SEASON).await;
+        w.close().await;
+        fs::hard_link(w.home().join("ep 1.mkv"), w.home().join("library.mkv")).unwrap();
+        w.open().await;
+        w.settle().await;
+        copy_at(&w, step, |home| {
+            let later = std::time::SystemTime::now() + Duration::from_secs(9);
+            for name in on_disk_in(home).iter().filter(|n| *n != "library.mkv") {
+                fs::File::options().write(true).open(home.join(name)).unwrap().set_modified(later).unwrap();
+            }
+        });
+        let new = names([(0, "ep 2.mkv"), (1, "ep 1.mkv"), (2, "x.mkv")]);
+        w.engine().rename_files(&w.hash, new).await.unwrap();
+        cut(&mut w).await;
+        w.open().await;
+        w.settle().await;
+        assert_eq!(on_disk(&w).len(), 5, "{step:?}");
+        no_record(&w);
+        w.sound(&[true; 4], &ALL).await;
+        w.close().await;
+    }
+}
+
 /// A complete file somebody deleted stops the rename, by its name; nothing of it counts as here later.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_deleted_file_is_not_renamed_in_the_list() {
@@ -892,6 +924,29 @@ async fn a_file_another_torrent_has_by_now_is_left_alone() {
     w.close().await;
 }
 
+/// The stuck file is deleted by hand: the record goes by itself, and nothing waits for a restart.
+#[cfg(windows)]
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_stuck_file_that_was_deleted_keeps_no_record() {
+    let mut w = World::new(SEASON).await;
+    drop(stuck(&w).await);
+    let between = on_disk(&w).into_iter().find(|n| n.starts_with(disk::BETWEEN)).unwrap();
+    fs::remove_file(w.home().join(between)).unwrap();
+    for _ in 0..100 {
+        sync(&w).await;
+        if !w.sh().names_left(&w.hash) {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    assert!(!w.sh().names_left(&w.hash));
+    no_record(&w);
+    // As any file deleted by hand: the session knows its name, and makes no empty one in its place.
+    let layout = w.sh().layouts.lock().get(&w.hash).cloned().unwrap();
+    assert_eq!(layout.on_disk(0), Some(w.home().join("ep 1.mkv")));
+    w.close().await;
+}
+
 /// Removed while one is held and brought back at once: "Check again" finds the file once it is let go of, and
 /// so does a removal with the files.
 #[cfg(windows)]
@@ -917,29 +972,6 @@ async fn a_download_brought_back_finds_what_was_set_aside() {
         assert!(aside(&w).is_empty());
         w.close().await;
     }
-}
-
-/// The stuck file is deleted by hand: the record goes by itself, and nothing waits for a restart.
-#[cfg(windows)]
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn a_stuck_file_that_was_deleted_keeps_no_record() {
-    let mut w = World::new(SEASON).await;
-    drop(stuck(&w).await);
-    let between = on_disk(&w).into_iter().find(|n| n.starts_with(disk::BETWEEN)).unwrap();
-    fs::remove_file(w.home().join(between)).unwrap();
-    for _ in 0..100 {
-        sync(&w).await;
-        if !w.sh().names_left(&w.hash) {
-            break;
-        }
-        tokio::time::sleep(Duration::from_millis(20)).await;
-    }
-    assert!(!w.sh().names_left(&w.hash));
-    no_record(&w);
-    // As any file deleted by hand: the session knows its name, and makes no empty one in its place.
-    let layout = w.sh().layouts.lock().get(&w.hash).cloned().unwrap();
-    assert_eq!(layout.on_disk(0), Some(w.home().join("ep 1.mkv")));
-    w.close().await;
 }
 
 /// A record set aside for a drive that is gone for good does not hide a deletion that waits to be finished.
