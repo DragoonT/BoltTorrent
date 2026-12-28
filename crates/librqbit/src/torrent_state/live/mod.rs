@@ -2794,10 +2794,14 @@ impl PeerHandler {
     async fn repeat_lost_requests(&self) -> crate::Result<()> {
         loop {
             self.wait_for_request_slot().await;
-            let next = |live: &peer::LivePeerState| live.next_lost_request();
-            let Some(chunk) = self.state.peers.with_live(self.addr, next).flatten() else {
+            let next = |live: &peer::LivePeerState| Some((live.next_lost_request()?, live.lost_may_still_come()));
+            let Some((chunk, may_come)) = self.state.peers.with_live(self.addr, next).flatten() else {
                 return Ok(());
             };
+            if let Some(wait) = may_come {
+                tokio::time::sleep(wait).await;
+                continue;
+            }
             let exempt = self.wait_to_ask(&chunk).await;
             self.wait_for_request_slot().await;
             // Lock order: peers, then state.

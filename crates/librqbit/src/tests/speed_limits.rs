@@ -4,7 +4,7 @@
 #![allow(clippy::cast_possible_truncation)]
 
 use std::{
-    collections::VecDeque,
+    collections::{HashSet, VecDeque},
     num::NonZeroU32,
     path::Path,
     sync::{
@@ -38,12 +38,17 @@ struct Seeds {
     /// Requests they hold, and those we took back.
     held: AtomicUsize,
     taken_back: AtomicUsize,
+    /// They had sent everything before they heard of a cancel.
+    deaf: AtomicBool,
+    /// Blocks one of them was asked for again, and sent again.
+    twice: AtomicUsize,
 }
 
 impl Seeds {
     async fn play(self: Arc<Self>, mut p: FakePeer, data: Arc<Vec<u8>>) {
         p.offer_all(PIECES).await;
         let mut queue = VecDeque::<Request>::new();
+        let mut sent = HashSet::new();
         let mut choked = 0;
         let mut next = Instant::now();
         loop {
@@ -53,6 +58,7 @@ impl Seeds {
                     queue.push_back(r);
                     self.held.fetch_add(1, SeqCst);
                 }
+                Ok(Message::Cancel(_)) if self.deaf.load(SeqCst) => {}
                 Ok(Message::Cancel(r)) => {
                     let before = queue.len();
                     queue.retain(|q| (q.index, q.begin) != (r.index, r.begin));
@@ -76,6 +82,9 @@ impl Seeds {
                 next = Instant::now() + Duration::from_millis(50);
                 self.held.fetch_sub(1, SeqCst);
                 p.answer(&r, &data).await;
+                if !sent.insert((r.index, r.begin)) {
+                    self.twice.fetch_add(1, SeqCst);
+                }
             }
         }
     }
@@ -174,6 +183,21 @@ async fn a_limit_set_during_a_download_holds_at_once() {
     assert!(b.seeds.taken_back.load(SeqCst) > PEERS * 64);
     b.session.ratelimits.set_download_bps(None);
     b.completes().await;
+}
+
+/// Fast seeds have sent what was asked for before they hear that we take it back: it is not asked for again.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn what_was_on_its_way_does_not_come_twice() {
+    let dir = tempfile::tempdir().unwrap();
+    let b = Bench::new(dir.path(), None, 0).await;
+    wait_for("full windows", WITHIN, || b.held() == PEERS * 128).await;
+    b.seeds.deaf.store(true, SeqCst);
+    b.session.ratelimits.set_download_bps(blocks(4 * LIMIT));
+    b.seeds.answer.store(true, SeqCst);
+    wait_for("the old blocks and some new ones", WITHIN, || b.came() >= PEERS * 128 + 2 * LIMIT).await;
+    let twice = b.seeds.twice.load(SeqCst);
+    assert!(twice <= 2 * PEERS, "{twice} blocks came twice");
+    b.session.stop().await;
 }
 
 /// Most of the peers never answer: they do not take the places of those that do, neither from the

@@ -55,6 +55,10 @@ struct LastMet {
     client: Option<String>,
 }
 
+/// BoltTorrent (issue #158): so long after requests were taken back, and after each block that comes of them, more may
+/// be on their way.
+const OLD_BLOCKS_COME: Duration = Duration::from_millis(1500);
+
 /// BoltTorrent: the least time before a peer that is named again is called back; it doubles each
 /// time nothing comes of it, up to about an hour.
 const CALL_BACK_AFTER: Duration = Duration::from_secs(if cfg!(test) { 1 } else { 120 });
@@ -467,6 +471,9 @@ pub(crate) struct LivePeerState {
     // request window and are sent again when it unchokes us. Also those we took back because a
     // download limit was set or lowered (`hold_requests_beyond`).
     lost_requests: HashMap<InflightRequest, Instant>,
+    /// BoltTorrent (issue #158): when requests were taken back, and since when no block has come that was asked for
+    /// before that.
+    taken_back: Option<(Instant, Instant)>,
 
     /// BoltTorrent (issue #158): the requests on their way, as the download limits count them.
     pub owed: Owed,
@@ -529,6 +536,7 @@ impl LivePeerState {
             seeder: false,
             inflight_requests: Default::default(),
             lost_requests: Default::default(),
+            taken_back: None,
             owed: Default::default(),
             late_cancelled_request_tolerance: 0,
             request_slots_changed: Default::default(),
@@ -661,6 +669,10 @@ impl LivePeerState {
     pub fn hold_requests_beyond(&mut self, keep: usize) {
         let mut asked: Vec<_> = self.inflight_requests.iter().map(|(c, t)| (*t, c.absolute_index, *c)).collect();
         asked.sort_unstable_by_key(|(t, index, _)| (*t, *index));
+        if asked.len() > keep {
+            let now = Instant::now();
+            self.taken_back = Some((now, now));
+        }
         for (sent, _, chunk) in asked.into_iter().skip(keep) {
             self.inflight_requests.remove(&chunk);
             self.lost_requests.insert(chunk, sent);
@@ -680,6 +692,16 @@ impl LivePeerState {
         if !self.owed.exempt && self.owed.look(waits) && waits {
             self.hold_requests_beyond(FOR_THE_SILENT);
         }
+    }
+
+    /// How long to wait before they are made again. A fast peer had sent the blocks of many before it heard of our
+    /// cancel: they are on their way, and asked for now they would come twice and use up the limit twice.
+    pub fn lost_may_still_come(&self) -> Option<Duration> {
+        let (_, since) = self.taken_back?;
+        if self.owed.is_paying() {
+            return Some(OLD_BLOCKS_COME);
+        }
+        OLD_BLOCKS_COME.checked_sub(since.elapsed()).filter(|d| !d.is_zero())
     }
 
     /// The first of the requests that wait to be made again.
@@ -710,6 +732,11 @@ impl LivePeerState {
             .remove(chunk)
             .or_else(|| self.lost_requests.remove(chunk))
         {
+            match &mut self.taken_back {
+                Some((at, since)) if sent <= *at => *since = Instant::now(),
+                // Blocks come in the order they were asked for: after this one nothing older does.
+                over => *over = None,
+            }
             self.owed.set(self.inflight_requests.len());
             self.request_slots_changed.notify_waiters();
             return RemoveInflightRequestResult::Expected(sent.elapsed());
@@ -777,6 +804,43 @@ mod tests {
     use librqbit_core::lengths::Lengths;
 
     /// The blocks the peer is asked for, from what was queued to it.
+    /// Issue #158: a limit takes requests back, and the peer had sent some of their blocks before it heard of it.
+    #[test]
+    fn what_was_taken_back_waits_until_the_old_blocks_are_in() {
+        let (tx, mut rx) = channel();
+        let mut live = LivePeerState::new(Id20::new([0; 20]), tx, false, ConnectionKind::Tcp);
+        live.set_peer_choking(false, true);
+        for i in 0..5 {
+            assert!(live.request_block(block(i)));
+        }
+        assert_eq!(live.lost_may_still_come(), None);
+        live.hold_requests_beyond(2);
+        assert_eq!((live.requested_inflight_count(), requested(&mut rx).len()), (2, 5));
+        let quiet = |live: &mut LivePeerState| live.taken_back.as_mut().unwrap().1 -= OLD_BLOCKS_COME;
+        assert!(live.lost_may_still_come().is_some(), "nobody knows yet what is on its way");
+        quiet(&mut live);
+        assert_eq!(live.lost_may_still_come(), None);
+        // One of those taken back comes all the same: there may be more.
+        assert!(matches!(live.remove_inflight_request(&block(2)), RemoveInflightRequestResult::Expected(_)));
+        assert!(live.lost_may_still_come().is_some());
+        quiet(&mut live);
+        std::thread::sleep(Duration::from_millis(20));
+        assert_eq!(live.next_lost_request(), Some(block(3)));
+        live.repeat_request(block(3));
+        assert_eq!(requested(&mut rx), vec![3]);
+        // The answer to a newer request: whatever was older is in, or never comes.
+        live.remove_inflight_request(&block(3));
+        assert!(live.taken_back.is_none() && live.next_lost_request() == Some(block(4)));
+        assert_eq!(live.late_cancelled_request_tolerance, 1);
+    }
+
+    /// The one block of piece `i`.
+    fn block(i: u32) -> ChunkInfo {
+        let lengths = Lengths::new(16384 * 8, 16384).unwrap();
+        let p = lengths.validate_piece_index(i).unwrap();
+        lengths.iter_chunk_infos(p).next().unwrap()
+    }
+
     fn requested(rx: &mut PeerRx) -> Vec<u32> {
         std::iter::from_fn(|| rx.try_recv().ok())
             .filter_map(|m| match m {
@@ -788,11 +852,7 @@ mod tests {
 
     #[test]
     fn requests_lost_to_a_choke_are_sent_again() {
-        let lengths = Lengths::new(16384 * 8, 16384).unwrap();
-        let chunk = |i: u32| {
-            let p = lengths.validate_piece_index(i).unwrap();
-            lengths.iter_chunk_infos(p).next().unwrap()
-        };
+        let chunk = block;
         let (tx, mut rx) = channel();
         let mut live = LivePeerState::new(Id20::new([0; 20]), tx, false, ConnectionKind::Tcp);
         live.set_peer_choking(false, false);

@@ -421,6 +421,11 @@ impl Owed {
         self.silent
     }
 
+    /// Nothing is read from it now: what came last waits for the limits.
+    pub fn is_paying(&self) -> bool {
+        self.paying
+    }
+
     /// A block came; `paying`: the limits are asked for it now.
     pub fn answered(&mut self, paying: bool) {
         (self.heard, self.paying) = (true, paying);
