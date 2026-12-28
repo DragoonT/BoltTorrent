@@ -16,7 +16,8 @@
 //!
 //! The record goes once each of its files is known to have its name and none has one in between, and no
 //! sooner: that a file is not found proves nothing. With the record on the disk (`Shared::left_names`) the
-//! names are settled before anything else is done with the files. What it says of a folder that is not the
+//! names are settled before anything else is done with the files. A file that lies under a name another
+//! torrent has by now is that one's, and is left alone. What it says of a folder that is not the
 //! download's any more is set aside, and stops nothing (`rename/aside.rs`).
 //!
 //! While files get their names nothing is read or written of the download (`DiskLayout::hold`), so
@@ -36,6 +37,20 @@ mod aside;
 
 /// Said when a rename that was cut off cannot be finished.
 const LEFT: &str = "The renaming of its files was interrupted";
+
+/// How long an open download with a record waits before its files are looked for again.
+const LOOK_AGAIN: Duration = Duration::from_secs(30);
+
+/// The look for the files of an open download that a rename left with wrong names. Not under `op_lock`: a
+/// drive that sleeps is woken by it, and the names are settled once it has answered.
+#[derive(Default)]
+pub(super) struct NamesLook {
+    /// None: there was no look yet.
+    due: Option<Instant>,
+    task: Option<tokio::task::JoinHandle<bool>>,
+    /// No file was known to have a wrong name at the last tick.
+    was_named: bool,
+}
 
 /// The renames under way or cut off, in `renames/<hash>.json` of the data folder.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -116,7 +131,7 @@ fn tangle(steps: &mut [Step], hash: &str) {
         }
         step.via = loop {
             n += 1;
-            let path = step.to.with_file_name(format!("bolttorrent-renaming-{short}-{n}"));
+            let path = step.to.with_file_name(format!("{}{short}-{n}", disk::BETWEEN));
             if !is_there(&path) {
                 break Some(path);
             }
@@ -230,9 +245,12 @@ fn locate(steps: &[Step], goals: &[PathBuf]) -> anyhow::Result<Located> {
     let mut there: HashMap<String, Option<Stamp>> = HashMap::new();
     let mut at: Vec<Option<PathBuf>> = vec![None; steps.len()];
     let mut taken: HashSet<String> = HashSet::new();
-    let mut volumes: HashMap<&Path, Option<u64>> = HashMap::new();
+    let mut volumes: HashMap<&Path, u64> = HashMap::new();
     for step in steps {
-        volumes.entry(&step.folder).or_insert_with(|| volume(&step.folder).ok());
+        if let std::collections::hash_map::Entry::Vacant(entry) = volumes.entry(&step.folder) {
+            // A share that does not answer takes its time for every name asked of it.
+            entry.insert(volume(&step.folder).map_err(|_| away(&step.folder))?);
+        }
     }
     let names: Vec<Vec<&PathBuf>> = steps
         .iter()
@@ -259,17 +277,9 @@ fn locate(steps: &[Step], goals: &[PathBuf]) -> anyhow::Result<Located> {
             at[i] = Some(via.clone());
         }
     }
-    // Linux and a Mac may give a drive another number at each start. One file found on it proves it, or all
-    // of them by their looks where the drive keeps no numbers of files.
-    let unlike: HashSet<&Path> = steps
-        .iter()
-        .zip(&names)
-        .filter(|(s, names)| !names.iter().any(|n| there[&key(n)].as_ref().is_some_and(|now| s.stamp.may_be(now))))
-        .map(|(s, _)| s.folder.as_path())
-        .collect();
+    // Linux and a Mac may give a drive another number at each start. One file found on it proves it.
     let proven = |at: &[Option<PathBuf>]| -> HashSet<&Path> {
-        let found = |(s, at): &(&Step, &Option<PathBuf>)| at.is_some() || !unlike.contains(s.folder.as_path());
-        steps.iter().zip(at).filter(found).map(|(s, _)| s.folder.as_path()).collect()
+        steps.iter().zip(at).filter(|(_, at)| at.is_some()).map(|(s, _)| s.folder.as_path()).collect()
     };
     let mut stamps: Vec<Stamp> = steps.iter().map(|s| s.stamp.clone()).collect();
     for by_new_number in [false, true] {
@@ -278,8 +288,8 @@ fn locate(steps: &[Step], goals: &[PathBuf]) -> anyhow::Result<Located> {
             let mut changed = false;
             for (step, stamp) in steps.iter().zip(&mut stamps) {
                 let folder = step.folder.as_path();
-                if let Some(now) = volumes[folder].filter(|now| *now != step.volume && proven.contains(folder)) {
-                    *stamp = stamp.on_volume(step.volume, now);
+                if volumes[folder] != step.volume && proven.contains(folder) {
+                    *stamp = stamp.on_volume(step.volume, volumes[folder]);
                     changed = true;
                 }
             }
@@ -325,7 +335,7 @@ fn locate(steps: &[Step], goals: &[PathBuf]) -> anyhow::Result<Located> {
             continue;
         }
         let folder = step.folder.as_path();
-        if volumes[folder] != Some(step.volume) && !proven.contains(folder) {
+        if volumes[folder] != step.volume && !proven.contains(folder) {
             return Err(away(&step.folder));
         }
         let strange = names[i].iter().any(|n| {
@@ -337,13 +347,26 @@ fn locate(steps: &[Step], goals: &[PathBuf]) -> anyhow::Result<Located> {
     Ok(Located { at, doubt })
 }
 
-/// `locate` for a download in its session, which knows where it reads its files; `own`: the names they have
-/// in the list. Only those it does not know are looked for on the disk.
+/// The path each file of `steps` has in the list, and its whole name on the disk by that.
+fn wanted_names(steps: &[Step], listed: &HashMap<usize, PathBuf>) -> (Vec<PathBuf>, Vec<PathBuf>) {
+    let wanted = |s: &Step| {
+        let rel = match listed.get(&s.index) {
+            Some(rel) => rel.clone(),
+            None => s.from.strip_prefix(&s.folder).unwrap_or(&s.from).to_owned(),
+        };
+        let goal = disk::with_incomplete_ext(&s.folder.join(&rel), &s.ending);
+        (rel, goal)
+    };
+    steps.iter().map(wanted).unzip()
+}
+
+/// `locate` for a download in its session, which knows where it reads its files; `rels`: the paths they
+/// have in the list. Only those it does not know are looked for on the disk.
 fn locate_open(
     layout: &DiskLayout,
     steps: &[Step],
     goals: &[PathBuf],
-    own: &[PathBuf],
+    rels: &[PathBuf],
 ) -> anyhow::Result<Located> {
     let spots = layout
         .hold(|held| steps.iter().map(|s| held.spot(s.index)).collect::<anyhow::Result<Vec<_>>>())?;
@@ -360,7 +383,7 @@ fn locate_open(
             Spot::Kept => {}
             // It may have got or lost the ending of unfinished files since: right as it is.
             Spot::At(now) if is_there(&now) && seen.insert(now.clone()) => {
-                at[i] = Some(now).filter(|now| !disk::names_of(&own[i], &endings).contains(now));
+                at[i] = Some(now).filter(|now| !disk::names_of(&step.folder.join(&rels[i]), &endings).contains(now));
             }
             _ => rest.push(i),
         }
@@ -785,18 +808,79 @@ impl Shared {
         self.left_names.lock().contains(hash)
     }
 
-    /// `sync_disk_names` gave the last file its name: the record goes. Call with `op_lock` held.
-    pub(super) fn forget_mended_names(&self) {
-        let left: Vec<String> = self.left_names.lock().iter().cloned().collect();
+    /// The record of an open download goes when `sync_disk_names` gave the last file its name. What that
+    /// cannot do, or a file somebody deleted, is settled now and then (`NamesLook`). Call with `op_lock` held.
+    pub(super) async fn mend_left_names(&self) {
+        let left = self.left_names.lock().clone();
+        self.names_looks.lock().retain(|hash, _| left.contains(hash));
         for hash in left {
             let layout = self.layouts.lock().get(&hash).cloned();
             let is_open = torrent_handle(self.session(Kind::Intake).as_ref(), &hash).is_some();
-            if let Some(layout) = layout.filter(|l| is_open && l.all_named())
-                && off_workers(|| self.all_have_names(&hash, &layout))
-            {
+            let Some(layout) = layout.filter(|_| is_open) else { continue };
+            let mut look = self.names_looks.lock().remove(&hash).unwrap_or_default();
+            let was_named = std::mem::replace(&mut look.was_named, layout.all_named());
+            if look.was_named && !was_named && off_workers(|| self.all_have_names(&hash, &layout)) {
                 self.forget_names(&hash);
+                continue;
+            }
+            let mut patience = Duration::ZERO;
+            if look.task.is_none() && look.due.is_none_or(|due| Instant::now() >= due) {
+                look.due = Some(Instant::now() + LOOK_AGAIN);
+                look.task = self.look_for_left_names(&hash, layout);
+                patience = Duration::from_millis(50);
+            }
+            let done = match &mut look.task {
+                Some(task) => tokio::time::timeout(patience, task).await.ok(),
+                None => None,
+            };
+            if let Some(done) = done {
+                look.task = None;
+                if matches!(done, Ok(true))
+                    && let Err(e) = self.settle_left_names(&hash)
+                {
+                    tracing::debug!("\"{hash}\": {e:#}");
+                }
+            }
+            if self.names_left(&hash) {
+                self.names_looks.lock().insert(hash, look);
             }
         }
+    }
+
+    /// Asks the disk for the files of a record. True: it answers, and by now it does so at once.
+    fn look_for_left_names(
+        &self,
+        hash: &str,
+        layout: Arc<DiskLayout>,
+    ) -> Option<tokio::task::JoinHandle<bool>> {
+        let seed = self.seed(hash).ok()?;
+        let path = record_path(&self.data_dir, hash);
+        Some(tokio::task::spawn_blocking(move || {
+            let look = || -> anyhow::Result<Located> {
+                let steps = read_record(&path)?.unwrap_or_default().files;
+                let (rels, goals) = wanted_names(&steps, &names_in_list(&seed)?);
+                locate_open(&layout, &steps, &goals, &rels)
+            };
+            look().is_ok()
+        }))
+    }
+
+    /// Takes the files out of `at` that lie under a name another torrent of the list or Air has by now: they
+    /// are that one's. `goals`: the names of this download, which it keeps. Returns which they were.
+    fn leave_to_others(&self, hash: &str, goals: &[PathBuf], at: &mut [Option<PathBuf>]) -> Vec<usize> {
+        let strange = |(at, goal): (&Option<PathBuf>, &PathBuf)| {
+            at.clone().filter(|at| at != goal && !disk::is_between(at))
+        };
+        let elsewhere: Vec<PathBuf> = at.iter().zip(goals).filter_map(strange).collect();
+        let taken = self.taken_by_others(hash, &elsewhere);
+        let mut lost = Vec::new();
+        for (i, at) in at.iter_mut().enumerate() {
+            if let Some(path) = at.take_if(|at| taken.contains(&*at)) {
+                tracing::warn!("{LEFT}, and {} belongs to another torrent now", path.display());
+                lost.push(i);
+            }
+        }
+        lost
     }
 
     /// Each file of the record is known to have its own name, or that of an unfinished one, and none has the
@@ -829,6 +913,10 @@ impl Shared {
     /// for them; nothing when there is no such rename. An error says what stands in the way, and leaves
     /// the record: before anything else is done with the files this is to be asked. Call with `op_lock` held.
     pub(super) fn settle_left_names(&self, hash: &str) -> anyhow::Result<()> {
+        let is_open = torrent_handle(self.session(Kind::Intake).as_ref(), hash).is_some();
+        if !is_open {
+            self.settle_names_aside(hash)?;
+        }
         if !self.names_left(hash) {
             return Ok(());
         }
@@ -847,10 +935,13 @@ impl Shared {
                     self.set_names_aside(&Record { files: elsewhere, ..record.clone() })?;
                     record.save(&self.data_dir)?;
                 }
-                let is_open = torrent_handle(self.session(Kind::Intake).as_ref(), hash).is_some();
                 let layout = self.layouts.lock().get(hash).cloned().filter(|_| is_open);
                 if self.settle_on_disk(&record, &seed, layout.as_deref())? {
                     self.read_again(hash)?;
+                    if is_open {
+                        // Its session goes by pieces of a file it has no more.
+                        self.rechecks_due.lock().insert(hash.to_owned());
+                    }
                 }
             }
             self.forget_names(hash);
@@ -873,27 +964,14 @@ impl Shared {
         seed: &Seed,
         layout: Option<&DiskLayout>,
     ) -> anyhow::Result<bool> {
-        let listed = names_in_list(seed)?;
         let mut steps = record.files.clone();
-        let rels: Vec<PathBuf> = steps
-            .iter()
-            .map(|s| match listed.get(&s.index) {
-                Some(rel) => rel.clone(),
-                None => s.from.strip_prefix(&s.folder).unwrap_or(&s.from).to_owned(),
-            })
-            .collect();
-        let goals: Vec<PathBuf> = steps
-            .iter()
-            .zip(&rels)
-            .map(|(s, rel)| disk::with_incomplete_ext(&s.folder.join(rel), &s.ending))
-            .collect();
-        let Located { mut at, doubt } = match layout {
+        let (rels, goals) = wanted_names(&steps, &names_in_list(seed)?);
+        let Located { mut at, mut doubt } = match layout {
             None => locate(&steps, &goals)?,
-            Some(layout) => {
-                let own: Vec<PathBuf> = steps.iter().zip(&rels).map(|(s, rel)| s.folder.join(rel)).collect();
-                locate_open(layout, &steps, &goals, &own)?
-            }
+            Some(layout) => locate_open(layout, &steps, &goals, &rels)?,
         };
+        let lost = self.leave_to_others(&record.hash, &goals, &mut at);
+        doubt |= !lost.is_empty();
         let mut kept = Vec::new();
         for ((step, goal), at) in steps.iter_mut().zip(&goals).zip(&at) {
             step.to.clone_from(goal);
@@ -906,6 +984,15 @@ impl Shared {
                 let done = carry(&steps, &mut at, || ());
                 let files = steps.iter().zip(&rels).zip(&at);
                 held.renamed(files.map(|((s, rel), at)| (s.index, rel.clone(), at.clone())));
+                let is_gone = |held: &disk::Held, step: &Step| {
+                    let own = held.full(step.index);
+                    matches!(held.spot(step.index), Ok(Spot::At(at)) if Some(&at) != own.as_ref() && !is_there(&at))
+                };
+                for (i, step) in steps.iter().enumerate() {
+                    if lost.contains(&i) || is_gone(held, step) {
+                        held.lost(step.index);
+                    }
+                }
                 done
             }),
         };
@@ -936,24 +1023,29 @@ impl Shared {
     /// says: a rename that could not be settled (`settle_left_names`) left them so.
     pub(super) fn files_with_wrong_names(&self, seed: &Seed) -> Vec<PathBuf> {
         let hash = seed.info_hash.as_str();
-        if !self.names_left(hash) {
-            return Vec::new();
-        }
-        let look = || -> anyhow::Result<Vec<PathBuf>> {
-            let record = read_record(&record_path(&self.data_dir, hash))?.unwrap_or_default();
-            let (listed, endings) = (names_in_list(seed)?, seed.endings());
-            let own = |s: &Step| Some(s.folder.join(listed.get(&s.index)?));
-            let goals: Vec<PathBuf> = record.files.iter().map(|s| own(s).unwrap_or(s.from.clone())).collect();
-            let at = locate(&record.files, &goals)?.at;
-            let wrong = at.into_iter().zip(&goals).zip(&record.files).filter_map(|((at, goal), step)| {
-                let own = own(step).unwrap_or_else(|| goal.clone());
-                at.filter(|at| !disk::names_of(&own, &endings).contains(at))
+        let look = |path: &Path| -> anyhow::Result<Vec<PathBuf>> {
+            let mut steps = read_record(path)?.unwrap_or_default().files;
+            steps.retain(|s| aside::same_path(seed.file_folder(s.index), &s.folder));
+            let (rels, goals) = wanted_names(&steps, &names_in_list(seed)?);
+            let mut at = locate(&steps, &goals)?.at;
+            self.leave_to_others(hash, &goals, &mut at);
+            let endings = seed.endings();
+            let wrong = at.into_iter().zip(&steps).zip(&rels).filter_map(|((at, step), rel)| {
+                at.filter(|at| !disk::names_of(&step.folder.join(rel), &endings).contains(at))
             });
             Ok(wrong.collect())
         };
-        off_workers(look).unwrap_or_else(|e| {
-            tracing::warn!("\"{}\": {e:#}", seed.shown_name());
-            Vec::new()
+        off_workers(|| {
+            let mut records = self.names_set_aside(hash);
+            records.extend(self.names_left(hash).then(|| record_path(&self.data_dir, hash)));
+            let mut wrong = Vec::new();
+            for path in records {
+                match look(&path) {
+                    Ok(files) => wrong.extend(files),
+                    Err(e) => tracing::warn!("\"{}\": {e:#}", seed.shown_name()),
+                }
+            }
+            wrong
         })
     }
 }

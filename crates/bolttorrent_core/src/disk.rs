@@ -699,7 +699,7 @@ impl DiskLayout {
             if *current == *wanted {
                 continue;
             }
-            if std::fs::symlink_metadata(&wanted).is_ok() {
+            if !only_case_differs(&current, &wanted) && std::fs::symlink_metadata(&wanted).is_ok() {
                 problems.push(format!(
                     "Could not rename {}: {} already exists",
                     current.display(),

@@ -79,18 +79,34 @@ impl Shared {
     /// `op_lock` held.
     pub(in crate::engine) fn hand_over_names(&self, seed: &Seed, deletion: Option<&placing::Deletion>) {
         let hash = seed.info_hash.as_str();
+        let removed = deletion.map(|d| Removed {
+            name: seed.shown_name().to_owned(),
+            mode: d.mode,
+            own_folder: seed.owns_folder(d.meta.multi_file),
+        });
+        if removed.is_some() {
+            // Removed before without its files, brought back, and removed with them now.
+            off_workers(|| {
+                for path in self.names_set_aside(hash) {
+                    let Ok(Some(record)) = read_record(&path) else { continue };
+                    let is_here = |s: &Step| same_path(seed.file_folder(s.index), &s.folder);
+                    if record.removed.is_none()
+                        && record.files.iter().all(is_here)
+                        && let Err(e) =
+                            crate::store::save_json(&path, &Record { removed: removed.clone(), ..record })
+                    {
+                        tracing::warn!("\"{}\": {e:#}", seed.shown_name());
+                    }
+                }
+            });
+        }
         if !self.names_left(hash) {
             return;
         }
         off_workers(|| {
             let done = read_record(&record_path(&self.data_dir, hash)).and_then(|record| {
-                let Some(mut record) = record else { return Ok(()) };
-                record.removed = deletion.map(|d| Removed {
-                    name: seed.shown_name().to_owned(),
-                    mode: d.mode,
-                    own_folder: seed.owns_folder(d.meta.multi_file),
-                });
-                self.set_names_aside(&record)
+                let Some(record) = record else { return Ok(()) };
+                self.set_names_aside(&Record { removed: removed.clone(), ..record })
             });
             match done {
                 Ok(()) => self.forget_names(hash),
@@ -100,6 +116,14 @@ impl Shared {
         });
     }
 
+    /// The records set aside of a download.
+    pub(super) fn names_set_aside(&self, hash: &str) -> Vec<PathBuf> {
+        if !self.names_aside.lock().contains(hash) {
+            return Vec::new();
+        }
+        set_aside(&self.data_dir).into_iter().filter(|(of, _)| of == hash).map(|(_, path)| path).collect()
+    }
+
     /// The files of a removed download are deleted: a record of them that was set aside goes, unless one is
     /// still there.
     pub(in crate::engine) fn forget_deleted_names(&self, hash: &str) {
@@ -107,12 +131,12 @@ impl Shared {
             return;
         }
         off_workers(|| {
-            for (_, path) in set_aside(&self.data_dir).into_iter().filter(|(of, _)| of == hash) {
+            for path in self.names_set_aside(hash) {
                 if matches!(read_record(&path), Ok(Some(record)) if record.is_over()) {
                     let _ = std::fs::remove_file(&path);
                 }
             }
-            if !set_aside(&self.data_dir).iter().any(|(of, _)| of == hash) {
+            if self.names_set_aside(hash).is_empty() {
                 self.names_aside.lock().remove(hash);
             }
         });
@@ -139,7 +163,7 @@ impl Shared {
         off_workers(|| {
             let mut held = None;
             let mut is_over = true;
-            for (_, path) in set_aside(&self.data_dir).into_iter().filter(|(of, _)| of == hash) {
+            for path in self.names_set_aside(hash) {
                 let done = read_record(&path).and_then(|record| match record {
                     Some(record) => self.settle_one_aside(record, &path),
                     None => Ok(true),
@@ -173,7 +197,7 @@ impl Shared {
             let mut steps: Vec<Step> = group.iter().map(|s| (*s).clone()).collect();
             let goals: Vec<PathBuf> =
                 steps.iter().map(|s| listed(s).unwrap_or_else(|| s.from.clone())).collect();
-            let Located { mut at, doubt } = match locate(&steps, &goals) {
+            let Located { mut at, mut doubt } = match locate(&steps, &goals) {
                 Ok(located) => located,
                 Err(e) => {
                     tracing::debug!("{e:#}");
@@ -181,6 +205,7 @@ impl Shared {
                     continue;
                 }
             };
+            doubt |= !self.leave_to_others(&record.hash, &goals, &mut at).is_empty();
             // `from` is where each is to go from here on.
             for (step, goal) in steps.iter_mut().zip(goals) {
                 step.from = goal;

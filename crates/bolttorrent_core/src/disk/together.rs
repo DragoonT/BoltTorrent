@@ -2,6 +2,8 @@
 //! nothing opens a file, so none is opened by a name that is another's by then. Files that are open
 //! stay so, and are read on. Everything that asks the disk is done before or after that.
 
+use std::collections::BTreeSet;
+
 use super::*;
 
 /// The places of a download's files, held for a rename.
@@ -18,6 +20,13 @@ pub(crate) enum Spot {
     /// Not looked for yet, or not there when it was.
     Nowhere,
     At(PathBuf),
+}
+
+/// What the names in between begin with (`engine/rename.rs`). Only a rename gives such a one.
+pub(crate) const BETWEEN: &str = "bolttorrent-renaming-";
+
+pub(crate) fn is_between(path: &Path) -> bool {
+    path.file_name().is_some_and(|name| name.to_string_lossy().starts_with(BETWEEN))
 }
 
 /// The names there are on the disk of the file `full`, each with the ending of unfinished files it
@@ -38,6 +47,22 @@ pub(crate) fn ending_there(path: &Path, full: &Path, endings: &Endings) -> Strin
 impl DiskLayout {
     pub(crate) fn hold<T>(&self, work: impl FnOnce(&mut Held) -> T) -> T {
         work(&mut Held { layout: self, places: self.places.lock() })
+    }
+
+    /// The files that have a name another file may have by now: neither their own, in whatever case, nor that
+    /// of an unfinished one, nor one in between. `sync_names_but` has to leave them (`Shared::mend_left_names`).
+    pub(crate) fn strange_names(&self) -> BTreeSet<usize> {
+        let places = self.places.lock();
+        let endings = self.endings.lock();
+        let is_strange = |place: &Place| {
+            let Some(at) = place.on_disk().filter(|_| place.kept.is_none() && !place.has_its_name()) else {
+                return false;
+            };
+            let full = place.full();
+            !is_between(&at) && !only_case_differs(&at, &full) && ending_of(&at, &full, &endings).is_none()
+        };
+        let of_all = places.iter().enumerate();
+        of_all.filter(|(_, p)| p.as_ref().is_some_and(is_strange)).map(|(index, _)| index).collect()
     }
 
     /// No file is known to have another name than its own, or that of an unfinished one. One not found yet
@@ -64,6 +89,16 @@ impl Held<'_> {
     /// Its own name in its folder.
     pub(crate) fn full(&self, index: usize) -> Option<PathBuf> {
         Some(self.places.get(index)?.as_ref()?.full())
+    }
+
+    /// The file is gone, or another torrent's by now. It counts as one that was there under its own name and
+    /// somebody deleted: no empty one is made in its place before a check.
+    pub(crate) fn lost(&mut self, index: usize) {
+        if let Some(place) = self.places.get_mut(index).and_then(Option::as_mut) {
+            let own = place.full();
+            place.found(Some(&own));
+        }
+        self.layout.mark_changed();
     }
 
     /// Each of these files has this path in its folder from now on, and is there on the disk. One that

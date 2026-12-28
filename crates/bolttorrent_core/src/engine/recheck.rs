@@ -68,6 +68,8 @@ impl Shared {
         self.ensure_not_moving(hash)?;
         // A file without its name would be a missing one.
         self.settle_left_names(hash)?;
+        // It may have asked for the check that begins here.
+        self.rechecks_due.lock().remove(hash);
         let seed = self.ensure_there_to_check(&session, seed).await?;
         // Issue #42: every file is read now, the chosen ones too.
         self.end_file_check(hash, FilesCheckEnd::AllChecked).await;

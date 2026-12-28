@@ -286,6 +286,11 @@ impl Shared {
         fn not_read(unread: &[u64]) -> impl Fn(usize) -> bool + '_ {
             |index| unread.get(index).is_some_and(|bytes| *bytes > 0)
         }
+        // A name a rename left may be another torrent's by now: `mend_left_names` asks.
+        let strange_names = |hash: &str, layout: &DiskLayout| match self.names_left(hash) {
+            true => layout.strange_names(),
+            false => BTreeSet::new(),
+        };
         let mut changed = false;
         let mut others: Vec<endings::Candidate> = Vec::new();
         let layouts: Vec<(String, Arc<DiskLayout>)> = self
@@ -332,7 +337,9 @@ impl Shared {
                 others.push((hash, layout, stats.file_progress, unread));
                 continue;
             }
-            for problem in off_workers(|| layout.sync_names_but(&stats.file_progress, not_read(&unread))) {
+            let strange = strange_names(&hash, &layout);
+            let keep = |index| not_read(&unread)(index) || strange.contains(&index);
+            for problem in off_workers(|| layout.sync_names_but(&stats.file_progress, keep)) {
                 tracing::debug!("{problem}");
             }
             changed |= self.forget_past_endings(&hash, &layout);
@@ -345,13 +352,15 @@ impl Shared {
         if !others.is_empty() {
             changed |= self.take_ending(&chosen, &others).await;
             for (hash, layout, progress, unread) in others {
-                for problem in off_workers(|| layout.sync_names_but(&progress, not_read(&unread))) {
+                let strange = strange_names(&hash, &layout);
+                let keep = |index| not_read(&unread)(index) || strange.contains(&index);
+                for problem in off_workers(|| layout.sync_names_but(&progress, keep)) {
                     tracing::debug!("{problem}");
                 }
                 changed |= self.forget_past_endings(&hash, &layout);
             }
         }
-        self.forget_mended_names();
+        self.mend_left_names().await;
         changed
     }
 

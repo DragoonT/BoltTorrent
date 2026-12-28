@@ -325,6 +325,66 @@ impl Shared {
         free
     }
 
+    /// Which of `paths` another torrent than `hash` has in the list, Air's included, by any name it may give
+    /// its files. What cannot be told counts as another's. Asks the disk.
+    pub(super) fn taken_by_others(&self, hash: &str, paths: &[PathBuf]) -> HashSet<PathBuf> {
+        let mut taken = HashSet::new();
+        let mut keys: HashMap<PathBuf, &PathBuf> = HashMap::new();
+        for path in paths {
+            match path_key(path) {
+                Ok(key) => {
+                    keys.insert(key, path);
+                }
+                Err(_) => {
+                    taken.insert(path.clone());
+                }
+            }
+        }
+        if keys.is_empty() {
+            return taken;
+        }
+        let moving = self.moving.lock().clone();
+        let others: Vec<Seed> =
+            self.store.lock().seeds.iter().filter(|s| s.info_hash != hash).cloned().collect();
+        let mut roots: HashMap<PathBuf, Option<PathBuf>> = HashMap::new();
+        for seed in &others {
+            let moves_to = moving.get(&seed.info_hash);
+            let mut root = |folder: &PathBuf| {
+                // A folder that cannot be asked for holds none of them: they are there.
+                roots.entry(folder.clone()).or_insert_with(|| path_key(folder).ok()).clone()
+            };
+            let folders: Vec<PathBuf> = std::iter::once(&seed.folder)
+                .chain(seed.split.as_ref().map(|s| &s.folder))
+                .chain(moves_to)
+                .filter_map(&mut root)
+                .filter(|root| keys.keys().any(|key| key.starts_with(root)))
+                .collect();
+            if folders.is_empty() {
+                continue;
+            }
+            let names = self
+                .metainfo(&seed.info_hash)
+                .or_else(|_| read_seed_metainfo(seed).map(|(_, meta)| Arc::new(meta)))
+                .and_then(|meta| {
+                    let mut names = names_of_seed(seed, &meta)?;
+                    if let Some(root) = moves_to.and_then(&mut root) {
+                        names.extend(download_names(&root, &meta));
+                    }
+                    Ok(names)
+                });
+            match names {
+                Ok(names) => taken.extend(names.iter().filter_map(|n| keys.get(n)).map(|p| (*p).clone())),
+                // Its files are not known: everything in its folders counts as its.
+                Err(_) => taken.extend(
+                    keys.iter()
+                        .filter(|(key, _)| folders.iter().any(|root| key.starts_with(root)))
+                        .map(|(_, path)| (*path).clone()),
+                ),
+            }
+        }
+        taken
+    }
+
     pub(super) fn air_files(&self) -> Arc<Owned> {
         let remembered = self.air_files.lock().clone();
         remembered.unwrap_or_else(|| Arc::new(self.files_for_kind(Kind::Air)))

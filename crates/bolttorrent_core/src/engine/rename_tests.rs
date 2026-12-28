@@ -79,7 +79,11 @@ fn listed(w: &World) -> Vec<String> {
 }
 
 fn on_disk(w: &World) -> Vec<String> {
-    tree(&w.home()).into_iter().filter(|p| !p.ends_with('/')).collect()
+    on_disk_in(&w.home())
+}
+
+fn on_disk_in(home: &Path) -> Vec<String> {
+    tree(home).into_iter().filter(|p| !p.ends_with('/')).collect()
 }
 
 fn no_record(w: &World) {
@@ -444,12 +448,10 @@ async fn a_drive_with_another_number_is_known_by_its_files() {
         Lasting,
         /// It numbers the files anew too (exFAT), with all three under names in between.
         InBetween,
-        /// The same, no name in between: they are known by size and time together.
-        ByLooks,
-        /// Another drive with a copy: its numbers of files last, and are others.
+        /// The same, no name in between: it may be another stick with a copy of the files.
         Another,
     }
-    for drive in [Drive::Lasting, Drive::InBetween, Drive::ByLooks, Drive::Another] {
+    for drive in [Drive::Lasting, Drive::InBetween, Drive::Another] {
         let mut w = World::new(SEASON).await;
         let (step, new) = match drive {
             Drive::InBetween => (At::Between, [(0, "ep 2.mkv"), (1, "ep 1.mkv"), (2, "EP 1.mkv")]),
@@ -470,7 +472,7 @@ async fn a_drive_with_another_number_is_known_by_its_files() {
             file["stamp"]["volume"] = 7.into();
             if drive != Drive::Lasting {
                 file["stamp"]["id"] = 7.into();
-                file["stamp"]["lasting_id"] = (drive == Drive::Another).into();
+                file["stamp"]["lasting_id"] = false.into();
             }
         }
         fs::write(&path, record.to_string()).unwrap();
@@ -486,6 +488,34 @@ async fn a_drive_with_another_number_is_known_by_its_files() {
             no_record(&w);
             w.sound(&[true; 4], &ALL).await;
         }
+        w.close().await;
+    }
+}
+
+/// A file with a second name outside the torrent, as a media library gives it, and one written to between the
+/// record and the cut: both are known by the number of the file, at whatever step the power goes.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn files_with_two_names_or_written_to_are_known() {
+    for step in [At::Recorded, At::Between, At::Renamed, At::ListSaved] {
+        let mut w = World::new(SEASON).await;
+        w.close().await;
+        fs::hard_link(w.home().join("ep 1.mkv"), w.home().join("library.mkv")).unwrap();
+        w.open().await;
+        w.settle().await;
+        copy_at(&w, step, |home| {
+            let later = std::time::SystemTime::now() + Duration::from_secs(9);
+            for name in on_disk_in(home).iter().filter(|n| *n != "library.mkv") {
+                fs::File::options().write(true).open(home.join(name)).unwrap().set_modified(later).unwrap();
+            }
+        });
+        let new = names([(0, "ep 2.mkv"), (1, "ep 1.mkv"), (2, "x.mkv")]);
+        w.engine().rename_files(&w.hash, new).await.unwrap();
+        cut(&mut w).await;
+        w.open().await;
+        w.settle().await;
+        assert_eq!(on_disk(&w).len(), 5, "{step:?}");
+        no_record(&w);
+        w.sound(&[true; 4], &ALL).await;
         w.close().await;
     }
 }
@@ -809,6 +839,168 @@ async fn a_removal_tells_of_a_file_with_a_wrong_name() {
     w.engine_again();
     assert_eq!(on_disk(&w), ["1.mkv"]);
     assert!(aside(&w).is_empty());
+    w.close().await;
+}
+
+/// Another torrent of one file, which is the first one of `w` under the name `name`, put into its folder.
+async fn add_other(w: &World, name: &str) {
+    use librqbit::{CreateTorrentOptions, create_torrent, spawn_utils::BlockingSpawner};
+    let source = w.root().join("other").join(name);
+    fs::create_dir_all(source.parent().unwrap()).unwrap();
+    fs::write(&source, w.data("ep 1.mkv")).unwrap();
+    let options = CreateTorrentOptions { piece_length: Some(16384), ..Default::default() };
+    let made = create_torrent(&source, options, &BlockingSpawner::new(2)).await.unwrap();
+    let file = w.root().join("other.torrent");
+    fs::write(&file, made.as_bytes().unwrap()).unwrap();
+    w.engine().add_request(crate::AddRequest {
+        source: crate::Source::File(file),
+        kind: Kind::Intake,
+        folder: w.home(),
+        only_files: None,
+        start_paused: true,
+        ratio_limit: None,
+        opts: Default::default(),
+    })
+    .await
+    .unwrap();
+}
+
+/// A file has the name the rename wanted, and another torrent of the list has it by that name now. It is
+/// neither deleted with the first torrent nor renamed for it, out of its session or in it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_file_another_torrent_has_by_now_is_left_alone() {
+    for with_files in [true, false] {
+        let mut w = World::new(SEASON).await;
+        // The names are changed and the list is not; the old name of the first is taken meanwhile.
+        copy_at(&w, At::Renamed, |home| fs::write(home.join("ep 1.mkv"), b"somebody's").unwrap());
+        w.engine().rename_files(&w.hash, names([(0, "1.mkv"), (1, "2.mkv")])).await.unwrap();
+        cut(&mut w).await;
+        w.engine_again();
+        assert!(w.sh().names_left(&w.hash), "it could not be settled");
+        add_other(&w, "1.mkv").await;
+        if with_files {
+            w.engine().remove(&w.hash, true).await.unwrap();
+        } else {
+            // The way is free, and it is not its file any more.
+            fs::remove_file(w.home().join("ep 1.mkv")).unwrap();
+            w.close().await;
+            w.engine_again();
+            assert!(!w.sh().names_left(&w.hash) && !w.home().join("ep 1.mkv").exists());
+            assert!(w.home().join("ep 2.mkv").exists());
+        }
+        assert!(fs::read(w.home().join("1.mkv")).unwrap() == w.data("ep 1.mkv"));
+        w.close().await;
+    }
+
+    let mut w = World::new(SEASON).await;
+    let layout = w.sh().layouts.lock().get(&w.hash).cloned().unwrap();
+    let (own, wrong) = (w.home().join("ep 1.mkv"), w.home().join("1.mkv"));
+    fs::rename(&own, &wrong).unwrap();
+    layout.hold(|held| held.renamed(std::iter::once((0, "ep 1.mkv".into(), Some(wrong.clone())))));
+    let step = Step {
+        index: 0,
+        folder: w.home(),
+        volume: volume(&w.home()).unwrap(),
+        from: own.clone(),
+        to: wrong.clone(),
+        ending: String::new(),
+        via: None,
+        stamp: Stamp::at(&wrong).unwrap().unwrap(),
+    };
+    Record { hash: w.hash.clone(), files: vec![step], removed: None }.save(&w.sh().data_dir).unwrap();
+    // Its record is not known yet, so that nothing settles it before the other one is there.
+    add_other(&w, "1.mkv").await;
+    let _guard = w.sh().op_lock.lock().await;
+    w.sh().left_names.lock().insert(w.hash.clone());
+    layout.hold(|held| held.renamed(std::iter::once((0, "ep 1.mkv".into(), Some(wrong.clone())))));
+    if !wrong.exists() {
+        fs::rename(&own, &wrong).unwrap();
+    }
+    w.sh().settle_left_names(&w.hash).unwrap();
+    assert!(wrong.exists() && !own.exists());
+    assert!(!w.sh().names_left(&w.hash) && layout.on_disk(0) == Some(own));
+    assert!(w.sh().rechecks_due.lock().contains(&w.hash));
+    drop(_guard);
+    w.close().await;
+}
+
+/// The stuck file is deleted by hand: the record goes by itself, and nothing waits for a restart.
+#[cfg(windows)]
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_stuck_file_that_was_deleted_keeps_no_record() {
+    let mut w = World::new(SEASON).await;
+    drop(stuck(&w).await);
+    let between = on_disk(&w).into_iter().find(|n| n.starts_with(disk::BETWEEN)).unwrap();
+    fs::remove_file(w.home().join(between)).unwrap();
+    for _ in 0..100 {
+        sync(&w).await;
+        if !w.sh().names_left(&w.hash) {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    assert!(!w.sh().names_left(&w.hash));
+    no_record(&w);
+    // As any file deleted by hand: the session knows its name, and makes no empty one in its place.
+    let layout = w.sh().layouts.lock().get(&w.hash).cloned().unwrap();
+    assert_eq!(layout.on_disk(0), Some(w.home().join("ep 1.mkv")));
+    w.close().await;
+}
+
+/// Removed while one is held and brought back at once: "Check again" finds the file once it is let go of, and
+/// so does a removal with the files.
+#[cfg(windows)]
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_download_brought_back_finds_what_was_set_aside() {
+    for remove in [false, true] {
+        let mut w = World::new(SEASON).await;
+        w.sh().store.lock().find_mut(&w.hash).unwrap().finished_unix = Some(5);
+        let held = stuck(&w).await;
+        w.engine().remove_many(vec![w.hash.clone()], false, true).await.unwrap();
+        assert_eq!(aside(&w).len(), 1);
+        let back = w.engine().bring_back(vec![w.hash.clone()]).await.unwrap();
+        assert!(back.failed.is_empty(), "{:?}", back.failed);
+        drop(held);
+        if remove {
+            w.engine().remove(&w.hash, true).await.unwrap();
+            assert!(!w.home().exists());
+        } else {
+            w.engine().recheck(&w.hash).await.unwrap();
+            assert_eq!(on_disk(&w), ALL);
+            w.sound(&[true; 4], &ALL).await;
+        }
+        assert!(aside(&w).is_empty());
+        w.close().await;
+    }
+}
+
+/// A record set aside for a drive that is gone for good does not hide a deletion that waits to be finished.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_record_set_aside_hides_no_unfinished_deletion() {
+    let mut w = World::new(SEASON).await;
+    w.close().await;
+    w.engine_again();
+    let folder = PathBuf::from(if cfg!(windows) { r"Q:\gone" } else { "/nowhere/gone" });
+    let step = Step {
+        index: 0,
+        volume: 1,
+        from: folder.join("ep 1.mkv"),
+        to: folder.join("ep 2.mkv"),
+        ending: String::new(),
+        via: Some(folder.join(format!("{}00000000-1", disk::BETWEEN))),
+        stamp: Stamp::at(&w.home().join("ep 1.mkv")).unwrap().unwrap(),
+        folder,
+    };
+    let guard = w.sh().op_lock.lock().await;
+    fs::create_dir_all(w.sh().data_dir.join("renames")).unwrap();
+    let record = Record { hash: w.hash.clone(), files: vec![step], removed: None };
+    w.sh().set_names_aside(&record).unwrap();
+    // Without a record of its own the deletion is over: that is all there is to say.
+    w.sh().drops.lock().insert(w.hash.clone(), crate::engine::drop_files::DropState::Left);
+    w.sh().finish_left_drop(&w.hash).await.unwrap();
+    assert!(!w.sh().drops.lock().contains_key(&w.hash));
+    drop(guard);
+    assert_eq!(aside(&w).len(), 1);
     w.close().await;
 }
 
