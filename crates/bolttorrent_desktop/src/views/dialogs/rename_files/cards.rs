@@ -63,6 +63,10 @@ impl RenameFilesView {
         let example = self.job.as_ref().and_then(|j| j.want.example.as_ref()).map(|e| e.0);
         // What is wrong with a name is said where it is being typed.
         let elsewhere = |c: &Card| {
+            // On the way to 41 it is 4, which another file has.
+            let on_the_way = c.kind == Kind::Twice
+                && typing.is_some_and(|key| !key.is_of(c) && key.asked().is_some_and(|at| c.files.contains(&at)));
+            on_the_way ||
             editing.is_some_and(|at| c.files.contains(&at)) || c.kind != Kind::NoNumbers && c.files.len() == 1 && example == Some(c.files[0])
         };
         let mut before = std::collections::HashMap::new();
@@ -71,7 +75,7 @@ impl RenameFilesView {
         for (card, asks) in out.cards.iter().filter(|(c, _)| !elsewhere(c)) {
             open += usize::from(*asks);
             // The question stays while somebody types in it.
-            if *asks || typing.is_some_and(|at| card.files.contains(&at)) {
+            if *asks || typing.is_some_and(|key| key.is_of(card)) {
                 let nth = before.entry(plan::season_of(&out.choice, &out.rows[card.files[0]].parts)).or_insert(0);
                 cards.push(self.question(card, r, out, *nth, window, p, cx));
                 *nth += usize::from(*asks && card.kind == Kind::Number);

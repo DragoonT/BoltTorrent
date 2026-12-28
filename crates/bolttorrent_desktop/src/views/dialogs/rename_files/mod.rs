@@ -127,6 +127,26 @@ struct Job {
     said: Option<Said>,
 }
 
+impl Key {
+    /// The file it is of, where it stands in a question.
+    fn asked(self) -> Option<usize> {
+        match self {
+            Key::Name(at) | Key::Number(at) | Key::First(at) => Some(at),
+            _ => None,
+        }
+    }
+
+    /// Whether this question has the box.
+    fn is_of(self, card: &Card) -> bool {
+        self.asked().is_some_and(|at| card.files.contains(&at))
+            && match self {
+                Key::Number(_) => card.kind == Kind::Number,
+                Key::First(_) => card.kind == Kind::Alike,
+                _ => !matches!(card.kind, Kind::Number | Kind::Alike | Kind::NoNumbers | Kind::NumberLeftOut),
+            }
+    }
+}
+
 /// What the foot says besides how things stand.
 #[derive(Clone, Debug, PartialEq)]
 enum Said {
@@ -693,26 +713,25 @@ impl RenameFilesView {
         }
     }
 
-    /// The files of the question somebody types in now.
-    fn typing_in(&self, window: &Window, cx: &gpui_kit::App) -> Option<usize> {
-        self.fields.iter().find_map(|(key, f)| match key {
-            Key::Name(at) | Key::Number(at) | Key::First(at) if f.text.focused(window, cx) => Some(*at),
-            _ => None,
-        })
+    /// The box of a question somebody types in now.
+    fn typing_in(&self, window: &Window, cx: &gpui_kit::App) -> Option<Key> {
+        let of_question = |key: &Key| matches!(key, Key::Name(_) | Key::Number(_) | Key::First(_));
+        self.fields.iter().find(|(key, f)| of_question(key) && f.text.focused(window, cx)).map(|(key, _)| *key)
     }
 }
 
 impl Job {
     /// The question about this file was answered: it stays in sight.
     fn answer(&mut self, at: usize) {
-        let card = self.out.cards.iter().find(|(c, _)| c.files.contains(&at)).map(|(c, _)| c.clone());
+        let of = |open: bool| self.out.cards.iter().find(move |(c, o)| *o == open && c.files.contains(&at));
+        let card = of(true).or(of(false)).map(|(c, _)| c.clone());
         if let Some(card) = card.filter(|c| !matches!(c.kind, Kind::NoNumbers | Kind::NumberLeftOut)) {
             self.answer_card(card);
         }
     }
 
     fn answer_card(&mut self, card: Card) {
-        if !self.want.answered.iter().any(|a| a.meets(&card.files)) {
+        if !self.want.answered.iter().any(|a| a.kind == card.kind && a.meets(&card.files)) {
             self.want.answered.push(card);
         }
     }

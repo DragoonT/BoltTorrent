@@ -421,6 +421,7 @@ pub struct Outcome {
 }
 
 impl Outcome {
+    #[cfg(test)]
     pub fn open(&self) -> usize {
         self.cards.iter().filter(|c| c.1).count()
     }
@@ -598,7 +599,9 @@ pub fn work(r: &Reading, want: &Want) -> Outcome {
     out.goes = out.rows.iter().filter(|r| r.goes()).count();
     let (cards, more) = questions(r, want, pattern_of(&choice.how), &out.rows);
     out.more = more;
-    let answered = want.answered.iter().filter(|a| !cards.iter().any(|c| c.meets(&a.files)));
+    // One that is open again is no answered one. That its number is another file's too is a question of its own.
+    let again = |a: &Card, c: &Card| c.meets(&a.files) && (c.kind != Kind::Twice || a.kind == Kind::Twice);
+    let answered = want.answered.iter().filter(|a| !cards.iter().any(|c| again(a, c)));
     out.cards = answered.map(|a| (a.clone(), false)).collect();
     out.cards.extend(cards.into_iter().map(|c| (c, true)));
     // They keep their places while they are answered.
@@ -679,17 +682,28 @@ fn alike(r: &Reading, want: &Want, rows: &[Row], seen: &BTreeSet<usize>) -> Vec<
     let folder = |at: usize| r.files[at].folder();
     let twins = |at: &usize| rows[*at].same_number.filter(|_| rows[*at].goes() && !want.left.contains(at) && !seen.contains(at));
     let mut again: BTreeSet<&[String]> = BTreeSet::new();
-    let mut beside: BTreeMap<(u32, u32, u32), Vec<usize>> = BTreeMap::new();
+    let mut beside: BTreeMap<usize, Vec<usize>> = BTreeMap::new();
+    // The first of those that have a number in common: "E01-E02" and "E02" have, too.
+    let first = |mut at: usize| {
+        while let Some(before) = rows[at].same_number.filter(|other| *other < at) {
+            at = before;
+        }
+        at
+    };
     for at in &r.main {
-        let (Some(other), Some(number)) = (twins(at), rows[*at].number) else { continue };
+        let Some(other) = twins(at) else { continue };
         if folder(other) == folder(*at) {
-            beside.entry(number).or_default().push(*at);
+            beside.entry(first(*at)).or_default().push(*at);
         } else if r.place[other] < r.place[*at] {
             again.insert(folder(*at));
         }
     }
     let mut cards: Vec<Card> = beside.into_values().map(|files| Card { kind: Kind::Twice, files }).collect();
-    cards.retain(|c| c.files.len() > 1);
+    // Two of one name that got a (2) are known to be of one number.
+    let known = |c: &Card| {
+        want.answered.iter().any(|a| a.kind == Kind::Same && c.files.iter().all(|at| a.files.contains(at)))
+    };
+    cards.retain(|c| c.files.len() > 1 && !known(c));
     cards.truncate(ASKED);
     let files = r.main.iter().filter(|at| again.contains(folder(**at)) && rows[**at].number.is_some());
     let files: Vec<usize> = files.copied().collect();

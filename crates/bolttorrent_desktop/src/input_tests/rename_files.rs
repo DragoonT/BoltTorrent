@@ -229,6 +229,16 @@ fn each_question_is_answered_in_its_own_box_or_left(cx: &mut TestAppContext) {
     w.press_there("rf-go");
     assert!(w.renaming_open());
 
+    // A number another file has is a question of its own, once it is written to the end.
+    let fourth = w.file("episode 4 ");
+    w.write(&format!("rf-number-{finale}"), "4");
+    assert!(w.here(&card(finale)) && !w.here(&card(fourth)));
+    w.keys("enter");
+    w.frames(2);
+    assert!(w.here(&card(fourth)) && w.here(&format!("rf-again-{finale}")));
+    w.press_there(&format!("rf-again-{finale}"));
+    assert!(w.here(&card(finale)) && !w.here(&card(fourth)));
+
     // The question stays while it is being answered, and folds with Enter.
     w.write(&format!("rf-number-{finale}"), "41");
     assert!(w.here(&card(finale)));
