@@ -474,14 +474,15 @@ impl DetailsView {
                 .border_color(p.line)
                 .text_size(crate::theme::fs(13.))
                 .children(self.unticked_part(p, cx))
-                .child(self.apply_part(selected, buttons, p))
+                .child(self.apply_part(selected, if empty { 240. } else { 110. }, buttons, p))
                 .into_any_element(),
         )
     }
 
     /// Words and their buttons in the bar with Apply. Two such parts stand side by side, or one
-    /// under the other where there is no room; in a narrow panel the buttons go under the words.
-    pub(in crate::views::details) fn apply_part(&self, words: String, buttons: Div, p: &Palette) -> Div {
+    /// under the other where there is no room; in a narrow panel the buttons go under the words, which have
+    /// `least` of room beside them.
+    pub(in crate::views::details) fn apply_part(&self, words: String, least: f32, buttons: Div, p: &Palette) -> Div {
         let w = self.room.map_or(300., |r| (r - 32.).min(300.));
         div()
             .flex_1()
@@ -490,7 +491,7 @@ impl DetailsView {
             .flex_wrap()
             .items_center()
             .gap(px(8.))
-            .child(div().flex_1().min_w(px(110. * scale())).text_color(p.text_2).child(words))
-            .child(buttons.flex_shrink_0())
+            .child(div().flex_1().min_w(px(least * scale())).text_color(p.text_2).child(words))
+            .child(buttons.flex_shrink_0().ml_auto())
     }
 }

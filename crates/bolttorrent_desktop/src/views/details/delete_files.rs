@@ -428,7 +428,7 @@ impl DetailsView {
                 .on_click(
                     cx.listener(move |this, _, _, cx| this.ask_delete_files(files.clone(), cx)),
                 );
-        Some(self.apply_part(words, div().child(delete), p))
+        Some(self.apply_part(words, 110., div().child(delete), p))
     }
 
     /// Looks at the files on the disk, then asks; yes deletes them.
