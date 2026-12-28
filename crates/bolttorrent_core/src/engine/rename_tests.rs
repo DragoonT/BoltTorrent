@@ -322,6 +322,77 @@ async fn a_stuck_file_is_settled_before_anything_else() {
     }
 }
 
+/// Whoever looks for a stuck file finds it where it is: a check that goes on, a pause of a complete download.
+/// The record stays until it has its name.
+#[cfg(windows)]
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_look_never_loses_a_stuck_file() {
+    let mut w = World::new(SEASON).await;
+    w.sh().store.lock().find_mut(&w.hash).unwrap().finished_unix = Some(5);
+    let held = stuck(&w).await;
+    let layout = w.sh().layouts.lock().get(&w.hash).cloned().unwrap();
+    let known = layout.on_disk(0).unwrap();
+    assert!(!layout.is_longer(0));
+    assert_eq!(layout.on_disk(0).as_ref(), Some(&known));
+    w.engine().set_paused(&w.hash, true).await.unwrap();
+    w.tick().await;
+    w.engine().set_paused(&w.hash, false).await.unwrap();
+    w.settle().await;
+    assert_eq!(w.sh().seed_errors.lock().get(&w.hash), None);
+    assert_eq!(layout.on_disk(0).as_ref(), Some(&known));
+    assert_eq!(w.have().await, [true; 4]);
+    // Not known to the session any more, by whatever way: it is on the disk all the same.
+    layout.found_already(&[(0, None)]);
+    sync(&w).await;
+    assert!(w.sh().names_left(&w.hash));
+    drop(held);
+    w.engine().rename_files(&w.hash, names([(3, "n.txt")])).await.unwrap();
+    assert!(on_disk(&w).contains(&"ep 1.mkv".to_owned()), "{:?}", on_disk(&w));
+    no_record(&w);
+    w.sound(&[true; 4], &ALL).await;
+    w.close().await;
+}
+
+/// A download runs while the rest of its files wait for their check (issue #32). The check reads the stuck
+/// one where it is, and nothing of it is downloaded into a new file.
+#[cfg(windows)]
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_check_that_goes_on_reads_a_stuck_file() {
+    let mut w = World::new(SEASON).await;
+    w.close().await;
+    let saved = w.root().join("state/session-intake");
+    for file in tree(&saved).iter().filter(|f| !f.ends_with(".bitv")) {
+        let _ = fs::remove_file(saved.join(file));
+    }
+    fs::File::options().write(true).open(w.home().join("s2/ep 1.mkv")).unwrap().set_len(10000).unwrap();
+    w.open().await;
+    let handle = || torrent_handle(w.sh().session(Kind::Intake).as_ref(), &w.hash).unwrap();
+    for _ in 0..500 {
+        if handle().rest_of_check().is_some() {
+            break;
+        }
+        w.tick().await;
+        tokio::time::sleep(Duration::from_millis(2)).await;
+    }
+    assert!(handle().rest_of_check().is_some());
+    let held = stuck(&w).await;
+    for _ in 0..1000 {
+        if handle().rest_of_check().is_none() {
+            break;
+        }
+        w.tick().await;
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+    sync(&w).await;
+    assert!(w.sh().names_left(&w.hash) && !w.home().join("ep 1.mkv").exists());
+    drop(held);
+    sync(&w).await;
+    assert!(!w.sh().names_left(&w.hash));
+    let disk = on_disk(&w);
+    w.close().await;
+    assert_eq!(disk, ALL);
+}
+
 /// Two of one size change names and the power goes; one of them is lost. The other is never taken for
 /// it. And two that nothing tells apart are left where they are.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]

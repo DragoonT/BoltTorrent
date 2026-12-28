@@ -14,8 +14,9 @@
 //! not surely one of the record is never touched, and its torrent is read again instead. A drive that
 //! is away keeps the download out of its session with that reason, and the next look at it tries again.
 //!
-//! The record lives as long as a file really has a wrong name, and no longer: with the record on the
-//! disk (`Shared::left_names`) the names are settled before anything else is done with the files.
+//! The record goes once each of its files is known to have its name and none has one in between, and no
+//! sooner: that a file is not found proves nothing. With the record on the disk (`Shared::left_names`) the
+//! names are settled before anything else is done with the files.
 //!
 //! While files get their names nothing is read or written of the download (`DiskLayout::hold`), so
 //! only the renames themselves are done then; all that asks the disk comes before or after.
@@ -299,6 +300,47 @@ fn locate(steps: &[Step], goals: &[PathBuf]) -> anyhow::Result<Located> {
         doubt |= strange && (step.via.is_some() || !is_there(&goals[i]));
     }
     Ok(Located { at, doubt })
+}
+
+/// `locate` for a download in its session, which knows where it reads its files; `own`: the names they have
+/// in the list. Only those it does not know are looked for on the disk.
+fn locate_open(
+    layout: &DiskLayout,
+    steps: &[Step],
+    goals: &[PathBuf],
+    own: &[PathBuf],
+) -> anyhow::Result<Located> {
+    let spots = layout
+        .hold(|held| steps.iter().map(|s| held.spot(s.index)).collect::<anyhow::Result<Vec<_>>>())?;
+    let endings = layout.endings();
+    let mut at = vec![None; steps.len()];
+    let mut seen = HashSet::new();
+    let mut rest: Vec<usize> = Vec::new();
+    for (i, (step, spot)) in steps.iter().zip(spots).enumerate() {
+        if let Some(via) = step.via.as_ref().filter(|via| is_there(via)) {
+            at[i] = Some(via.clone());
+            continue;
+        }
+        match spot {
+            Spot::Kept => {}
+            // It may have got or lost the ending of unfinished files since: right as it is.
+            Spot::At(now) if is_there(&now) && seen.insert(now.clone()) => {
+                at[i] = Some(now).filter(|now| !disk::names_of(&own[i], &endings).contains(now));
+            }
+            _ => rest.push(i),
+        }
+    }
+    if rest.is_empty() {
+        return Ok(Located { at, doubt: false });
+    }
+    let (steps, goals): (Vec<Step>, Vec<PathBuf>) =
+        rest.iter().map(|&i| (steps[i].clone(), goals[i].clone())).unzip();
+    let found = locate(&steps, &goals)?;
+    for (i, now) in rest.into_iter().zip(found.at) {
+        // Where the session reads another file of its own is not a place for this one.
+        at[i] = now.filter(|now| !seen.contains(now));
+    }
+    Ok(Located { at, doubt: found.doubt })
 }
 
 /// The torrent's own name of each file, as a rename takes it. One in qBittorrent's folder
@@ -713,10 +755,34 @@ impl Shared {
         for hash in left {
             let layout = self.layouts.lock().get(&hash).cloned();
             let is_open = torrent_handle(self.session(Kind::Intake).as_ref(), &hash).is_some();
-            if is_open && layout.is_some_and(|l| l.all_named()) {
+            if let Some(layout) = layout.filter(|l| is_open && l.all_named())
+                && off_workers(|| self.all_have_names(&hash, &layout))
+            {
                 self.forget_names(&hash);
             }
         }
+    }
+
+    /// Each file of the record is known to have its own name, or that of an unfinished one, and none has the
+    /// one in between. Asks the disk for what the layout does not know.
+    fn all_have_names(&self, hash: &str, layout: &DiskLayout) -> bool {
+        let record = match read_record(&record_path(&self.data_dir, hash)) {
+            Ok(Some(record)) => record,
+            Ok(None) => return true,
+            Err(_) => return false,
+        };
+        let endings = layout.endings();
+        let spots = layout.hold(|held| {
+            record.files.iter().map(|s| held.spot(s.index).ok().zip(held.full(s.index))).collect::<Vec<_>>()
+        });
+        record.files.iter().zip(spots).all(|(step, spot)| {
+            !step.via.as_deref().is_some_and(is_there)
+                && spot.is_some_and(|(spot, own)| match spot {
+                    Spot::Kept => true,
+                    Spot::At(at) => disk::names_of(&own, &endings).contains(&at),
+                    Spot::Nowhere => !disk::names_there(&own, &endings).is_empty(),
+                })
+        })
     }
 
     /// Gives the files of a rename that was cut off, or could not be taken back, the names the list has
@@ -778,21 +844,9 @@ impl Shared {
             .collect();
         let Located { mut at, doubt } = match layout {
             None => locate(&steps, &goals)?,
-            // Its session knows where it reads them.
             Some(layout) => {
-                let spots = layout.hold(|held| {
-                    steps.iter().map(|s| held.spot(s.index)).collect::<anyhow::Result<Vec<_>>>()
-                })?;
-                let endings = self.seed(&record.hash)?.endings();
-                let mut seen = HashSet::new();
-                // One that has its name by now may have got or lost the ending of unfinished files since.
-                let mut at = |(spot, own): (Spot, PathBuf)| match spot {
-                    Spot::At(at) if disk::names_of(&own, &endings).contains(&at) => None,
-                    Spot::At(at) if is_there(&at) && seen.insert(at.clone()) => Some(at),
-                    _ => None,
-                };
-                let own = steps.iter().zip(&rels).map(|(s, rel)| s.folder.join(rel));
-                Located { at: spots.into_iter().zip(own).map(&mut at).collect(), doubt: false }
+                let own: Vec<PathBuf> = steps.iter().zip(&rels).map(|(s, rel)| s.folder.join(rel)).collect();
+                locate_open(layout, &steps, &goals, &own)?
             }
         };
         let mut kept = Vec::new();
