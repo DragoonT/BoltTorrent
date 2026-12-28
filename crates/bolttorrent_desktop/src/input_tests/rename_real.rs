@@ -307,3 +307,42 @@ fn a_torrent_without_episodes_is_told_so(cx: &mut TestAppContext) {
     let setup = listed(&mut w, &r.hash).iter().position(|n| n == "setup.exe").is_some();
     assert!(setup && w.here("rf-example") && w.here("rf-own-rule"));
 }
+
+/// The switch of the expression turned on and off again asked for no rule of a series.
+#[gpui_kit::test]
+fn the_switch_on_and_off_names_nothing(cx: &mut TestAppContext) {
+    let r = real("switch", "Editor", &["setup.exe", "01 - readme.txt", "02 - notes.txt"]);
+    let mut w = window(cx, &r);
+    let before = disk(&r.home);
+    ask(&mut w, &r.hash);
+    for press in ["rf-by-hand", "rf-expression", "rf-expression", "rf-go"] {
+        w.click_on(press);
+        w.frames(2);
+    }
+    assert!(w.read(|m| m.dialogs.rename_files.is_some()), "there is nothing to rename");
+    assert_eq!(disk(&r.home), before);
+}
+
+/// The example of a program is its largest file, not the note beside it.
+#[gpui_kit::test]
+fn the_example_is_the_largest_file(cx: &mut TestAppContext) {
+    // `real` makes each file larger than the one before.
+    let r = real("largest", "Editor", &["readme.txt", "setup.exe"]);
+    let mut w = window(cx, &r);
+    ask(&mut w, &r.hash);
+    w.click_on("rf-example");
+    let b = w.box_in_focus().unwrap();
+    assert_eq!(b.value(&mut w.cx), "setup");
+}
+
+/// A torrent's own name may begin with a space.
+#[gpui_kit::test]
+fn undo_gives_a_name_with_a_space_before_it_back(cx: &mut TestAppContext) {
+    let r = real("space", "Lamp", &[" episode 1.mkv", "episode 2.mkv"]);
+    let mut w = window(cx, &r);
+    let before = disk(&r.home);
+    ask(&mut w, &r.hash);
+    go(&mut w);
+    undo(&mut w);
+    assert_eq!(disk(&r.home), before);
+}

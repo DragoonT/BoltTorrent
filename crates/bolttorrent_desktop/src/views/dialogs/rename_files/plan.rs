@@ -105,12 +105,26 @@ impl Reading {
             place[*i] = n;
             files[*i].mates.iter().for_each(|m| place[*m] = n);
         }
-        // Videos without a number may be a series all the same: that is a question. One of them alone is a film.
+        // Videos without a number may be a series all the same: that is a question. One of them alone is a film, and
+        // a few beside more tracks are the clips of an album.
         let none = |at: &usize| base.get(*at).is_some_and(|l| l.why == Some(Why::NoNumber));
-        let endings: BTreeSet<String> = main.iter().map(|at| files[*at].ending().to_lowercase()).collect();
-        let no_episodes = main.iter().all(none) && (main.len() < 2 || endings.iter().all(|e| is_sound(e)));
+        let mut endings: BTreeMap<String, usize> = BTreeMap::new();
+        main.iter().for_each(|at| *endings.entry(files[*at].ending().to_lowercase()).or_default() += 1);
+        let tracks: usize = endings.iter().filter(|(ending, _)| is_sound(ending)).map(|(_, n)| n).sum();
+        let no_episodes = main.iter().all(none) && (main.len() < 2 || tracks * 2 > main.len());
         let (name, suffix) = (name.to_owned(), suffix.to_owned());
         Self { files, main, extra, no_episodes, place, name, suffix, reader }
+    }
+
+    /// The file the example shows where there are no episodes: the largest of those most alike, and not the note beside a
+    /// program or the clip beside an album. Of tracks the first.
+    pub fn foremost(&self) -> Option<usize> {
+        if self.main.is_empty() {
+            return self.extra.iter().copied().max_by_key(|at| self.files[*at].length);
+        }
+        let alike = |at: usize| self.main.iter().filter(|i| self.files[**i].ending().eq_ignore_ascii_case(self.files[at].ending())).count();
+        let most = self.main.iter().map(|at| alike(*at)).max()?;
+        self.main.iter().copied().find(|at| alike(*at) == most)
     }
 
     /// The files names are for: all of them where there is no episode or track among them.
@@ -491,7 +505,7 @@ impl Outcome {
     /// What the engine is asked for.
     pub fn names(&self, r: &Reading) -> BTreeMap<u32, String> {
         let files = r.files.iter().zip(&self.rows).filter(|(_, row)| row.goes());
-        files.filter_map(|(f, row)| Some((f.index, row.new.clone()?))).collect()
+        files.filter_map(|(f, row)| Some((f.index, row.new.as_deref()?.trim().to_owned()))).collect()
     }
 }
 

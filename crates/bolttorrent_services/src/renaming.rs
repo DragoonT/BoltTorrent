@@ -231,6 +231,8 @@ struct FileOf {
     /// Where its ending begins, the dot included.
     ending: usize,
     parts: Parts,
+    /// Its own name says that it is an episode, with more than a number.
+    is_said: bool,
     /// `compared` of its path, and how much of that is its folder.
     key: String,
     folder_key: usize,
@@ -239,6 +241,11 @@ struct FileOf {
 }
 
 impl FileOf {
+    /// Subtitles or sound with no video to go with, and with no number.
+    fn is_loose(&self) -> bool {
+        self.kind == Kind::Companion && self.follows.is_none() && !matches!(self.parts.episode, Episode::Found { .. })
+    }
+
     fn name(&self) -> &str {
         self.path.last().map_or("", String::as_str)
     }
@@ -320,9 +327,7 @@ impl Renaming {
     pub fn new(name: &str, files: impl IntoIterator<Item = (usize, Vec<String>)>, suffix: &str) -> Self {
         let paths: Vec<(usize, Vec<String>)> =
             files.into_iter().filter(|(_, path)| !path.is_empty()).collect();
-        let with_video = paths.iter().any(|(_, p)| {
-            parts::is_video(p.last().unwrap()) && parts::kind(p, true) == Kind::Episode
-        });
+        let with_video = is_of_videos(name, &paths);
         let mut files: Vec<FileOf> = paths
             .into_iter()
             .map(|(index, path)| {
@@ -342,11 +347,11 @@ impl Renaming {
                 let key = compared(&path);
                 let folder_key = key.rfind('\\').map_or(0, |at| at + 1);
                 let parts = Parts::default();
-                FileOf { index, path, whole, begins, kind, ending, parts, key, folder_key, follows: None }
+                FileOf { index, path, whole, begins, kind, ending, parts, is_said: false, key, folder_key, follows: None }
             })
             .collect();
         let show = show(name, &files);
-        read_all(name, &show, &mut files);
+        read_all(name, &show, &mut files, with_video);
         follow(&mut files);
         Self { files, show, suffix: suffix.to_owned() }
     }
@@ -393,6 +398,8 @@ impl Renaming {
                     Kind::Sample => Some(Why::Sample),
                     Kind::Picture => Some(Why::Picture),
                     Kind::Other => Some(Why::Other),
+                    // "Subs/English.srt": nobody can tell what it goes with, and it is no episode of its own.
+                    Kind::Companion if reader.is_none() && file.is_loose() => Some(Why::Other),
                     Kind::Episode | Kind::Companion => None,
                 };
                 if let Some(why) = left_out {
@@ -637,7 +644,7 @@ fn show(name: &str, files: &[FileOf]) -> String {
 }
 
 /// Reads every name, then takes the parts with what the names beside each say.
-fn read_all(name: &str, show: &str, files: &mut [FileOf]) {
+fn read_all(name: &str, show: &str, files: &mut [FileOf], with_video: bool) {
     let words = parts::show_words(show);
     let of_torrent = parts::season_in(name, false).map(|(n, at)| Season { n, span: Span::new(At::Torrent, at) });
     let mut reads: Vec<parts::Read> =
@@ -646,17 +653,12 @@ fn read_all(name: &str, show: &str, files: &mut [FileOf]) {
         let folder = folders.iter().rev().find_map(|f| parts::season_of_folder(f));
         folder.map(|(n, _)| n).or(of_torrent.map(|s| s.n))
     };
-    let is_series = of_torrent.is_some() || parts::says_episodes(name);
-    if !is_series && !files.iter().any(|f| parts::is_video(f.name())) {
+    if !with_video && files.iter().any(|f| f.kind == Kind::Episode && parts::is_sound(f.name())) {
         let mut folders: HashMap<&[String], Vec<&mut parts::Read>> = HashMap::new();
         for (file, read) in files.iter().zip(&mut reads).filter(|(f, _)| f.kind == Kind::Episode) {
             folders.entry(&file.path[..file.path.len() - 1]).or_default().push(read);
         }
-        for (folders, mut reads) in folders {
-            if season_over(folders).is_none() && !folders.iter().any(|f| parts::says_episodes(f)) {
-                parts::tracks(&mut reads);
-            }
-        }
+        folders.into_values().for_each(|mut reads| parts::tracks(&mut reads));
     }
     for (file, read) in files.iter().zip(&mut reads).filter(|(_, read)| read.season_in_title) {
         // «4 сезон/08. Сезон 5 на носу»: the folder says it, and in the name it is a title.
@@ -696,10 +698,36 @@ fn read_all(name: &str, show: &str, files: &mut [FileOf]) {
         }
     }
     for (file, read) in files.iter_mut().zip(&reads) {
+        file.is_said = read.said != parts::Said::Not;
         let shared = begin(file, read).is_some_and(|b| alike.get(&b).is_some_and(|n| *n > 1));
         file.parts = parts::parts(&file.path, file.ending, read, &words, shared);
         file.parts.season = file.parts.season.or(of_torrent);
     }
+}
+
+/// Whether the videos are what the torrent is about. An album with a clip beside it is one of music.
+fn is_of_videos(name: &str, paths: &[(usize, Vec<String>)]) -> bool {
+    let words = parts::show_words(name);
+    let stem = |p: &Vec<String>| {
+        let name = p.last().unwrap();
+        name[..parts::ending_at(name)].to_lowercase()
+    };
+    let videos: Vec<String> = (paths.iter().map(|(_, p)| p))
+        .filter(|p| parts::is_video(p.last().unwrap()) && parts::kind(p, true) == Kind::Episode)
+        .map(stem)
+        .collect();
+    // The sound of a video begins with its name.
+    let music = (paths.iter().map(|(_, p)| p))
+        .filter(|p| parts::is_music(p.last().unwrap()) && parts::kind(p, true) != Kind::Sample)
+        .filter(|p| !videos.iter().any(|v| stem(p).starts_with(v.as_str())))
+        .count();
+    if music <= videos.len() {
+        return !videos.is_empty();
+    }
+    // More music than videos: they have to be a series.
+    let reads: Vec<parts::Read> = videos.iter().map(|v| parts::read(v, &words)).collect();
+    let numbered = reads.iter().filter(|r| r.numbers().is_some()).count();
+    reads.iter().any(|r| r.said != parts::Said::Not && r.numbers().is_some()) || numbered > 2
 }
 
 /// Finds the video of each companion: one that begins with its whole name, the nearest; else the
@@ -754,12 +782,33 @@ fn follow(files: &mut [FileOf]) {
                     return Some((near(by_number.get(&(Some(season), first, last))?)?, 0));
                 }
             }
-            Some((near(by_number.get(&number(file)?)?)?, file.ending))
+            let video = near(by_number.get(&number(file)?)?)?;
+            (!is_song(file, &files[video])).then_some((video, file.ending))
         })
         .collect();
     for (file, follows) in files.iter_mut().zip(found) {
         file.follows = follows;
+        // Sound that goes with no video is no episode by a number alone.
+        if follows.is_none() && file.kind == Kind::Companion && !file.is_said && parts::is_sound(file.name()) {
+            file.parts.episode = Episode::None;
+        }
     }
+}
+
+/// Music that has no more in common with this video than the number of a track: "OST/01 - Theme.flac" and
+/// "episode 1 - Pilot.mkv".
+fn is_song(file: &FileOf, video: &FileOf) -> bool {
+    if file.is_said || !parts::is_music(file.name()) {
+        return false;
+    }
+    let part = |f: &FileOf, span: Option<Span>| span.map(|s| f.shown(&s).to_lowercase()).filter(|s| !s.is_empty());
+    let before = |f: &FileOf| match f.parts.episode {
+        Episode::Found { span, .. } if span.at == At::Name => f.name()[..span.range().start].to_lowercase(),
+        _ => String::new(),
+    };
+    let title = part(file, file.parts.title);
+    let named_alike = !before(file).is_empty() && before(file) == before(video);
+    title.is_some() && title != part(video, video.parts.title) && !named_alike
 }
 
 #[cfg(test)]

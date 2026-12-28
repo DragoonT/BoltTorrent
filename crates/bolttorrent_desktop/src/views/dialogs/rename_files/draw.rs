@@ -454,18 +454,16 @@ impl RenameFilesView {
 
     fn turn_expression(&mut self, cx: &mut Context<Self>) {
         self.change(cx, |job, _| {
-            let becomes = shown(pattern_of(&job.want.choice.how));
-            let by_hand = job.want.by_hand.get_or_insert(ByHand { becomes, ..ByHand::default() });
-            by_hand.expression = !by_hand.expression;
-            // The words of one mean nothing in the other: a rule that leaves every name as it is stands there to begin
-            // with. The ending is put behind it.
-            if by_hand.expression {
-                by_hand.now = Some(r"(.+)\.\w+".to_owned());
-                by_hand.becomes = "{1}".to_owned();
+            let is_on = job.want.by_hand.as_ref().is_some_and(|b| b.expression);
+            // The words of one mean nothing in the other. Off, it is as it was before: no rule at all, where there was none.
+            job.want.by_hand = if is_on {
+                job.before_expression.take()
             } else {
-                by_hand.now = None;
-                by_hand.becomes = shown(DEFAULT_PATTERN);
-            }
+                job.before_expression = job.want.by_hand.take();
+                // A rule that leaves every name as it is stands there to begin with. The ending is put behind it.
+                let now = Some(r"(.+)\.\w+".to_owned());
+                Some(ByHand { now, becomes: "{1}".to_owned(), expression: true })
+            };
         });
     }
 

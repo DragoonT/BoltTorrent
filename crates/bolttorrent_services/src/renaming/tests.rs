@@ -156,9 +156,27 @@ fn an_album_is_no_series() {
     assert_eq!(auto("Audio", &["episode 3.mp3", "intro.mp3"]), ["Audio - S01E03.mp3", "NoNumber"]);
     assert_eq!(auto("Радио", &["Выпуск 4 - Гость.mp3", "выпуск 5.ogg"]), ["Радио - S01E04 - Гость.mp3", "Радио - S01E05.ogg"]);
     assert_eq!(auto("Podcast", &["#101 - Guest.mp3", "#102 - Other.mp3"])[1], "Podcast - S01E102 - Other.mp3");
-    // The folder or the torrent says it for all of them.
-    assert_eq!(auto("Drama", &["Season 2/01 - Fire.mp3"]), ["Drama - S02E01 - Fire.mp3"]);
-    assert_eq!(auto("Радио. Выпуски 1-2", &["01.mp3", "02.mp3"])[1], "Радио - S01E02.mp3");
+    // Neither the folder nor the torrent says it for them: a soundtrack has the name of its film.
+    same("Drama", &["Season 2/01 - Fire.mp3"]);
+    same("Star Wars Episode IV - A New Hope (Soundtrack)", &["01 - Main Title.flac", "02 - Imperial Attack.flac"]);
+    same("Show Season 2 OST", &["01 - Theme.flac", "02 - Rain.flac"]);
+    same("Show S02 (Soundtrack)", &["101 - Theme.mp3", "102 - Rain.mp3"]);
+    same("Band - Album DTS", &["01 - Intro.dts", "02 - Song.dts"]);
+    same("Band - Album 5.1", &["01 - Intro.ac3", "02 - Song.ac3"]);
+    // A clip or two beside it, numbered or not.
+    same("Band - Album", &["01 - Intro.flac", "02 - Song.flac", "Bonus/Making of.mkv"]);
+    same("Band - Album", &["01 - A.mp3", "02 - B.mp3", "03 - C.mp3", "DVD/01 - Clip.vob", "DVD/02 - Other.vob"]);
+    // A series with its music keeps both apart.
+    assert_eq!(
+        auto("Show", &["episode 1 - Pilot.mkv", "episode 2.mkv", "OST/01 - Theme.flac", "OST/02 - Rain.flac", "OST/03 - End.flac"])[..3],
+        ["Show - S01E01 - Pilot.mkv", "Show - S01E02.mkv", "Other"]
+    );
+    // The sound of a video goes with it, by its name, its title or its number alone.
+    assert_eq!(
+        auto("Show", &["Show - 01.mkv", "Show - 02.mkv", "Sound/Show - 01 [Studio].dts", "Sound/02.flac", "Rus/01.mka"])[2..],
+        ["Show - S01E01 [Studio].dts", "Show - S01E02.flac", "Show - S01E01.mka"]
+    );
+    same("Film (2020)", &["Film.2020.mkv", "Film.2020.rus.ac3", "Film.2020.eng.dts", "Film.2020.jpn.flac"]);
     // Beside a video the same names are its sound, or nobody's.
     assert_eq!(
         auto("Show", &["01 - One.mkv", "01 - One.flac", "Music/02 - Theme.mp3"]),
@@ -228,6 +246,18 @@ fn the_range_of_the_episodes_is_no_part_of_the_name_of_the_show() {
     assert_eq!(of("War 1917-1918", &["1917.mkv", "1918.mkv"]).show(), "War 1917-1918");
     assert_eq!(of("1917-1918", &["1917.mkv", "1918.mkv"]).show(), "1917-1918");
     assert_eq!(of("7-8", &["7.mkv", "8.mkv"]).show(), "7-8");
+}
+
+/// Subtitles that go with no video, and have no number, are no episode anybody has to be asked about.
+#[test]
+fn loose_subtitles_are_left_alone() {
+    assert_eq!(auto("Film (2021)", &["Film.2021.1080p.mkv", "Subs/English.srt", "Subs/2_English.srt"]), ["NoNumber", "Other", "Other"]);
+    let files = ["episode 1.mkv", "episode 2.mkv", "Subs/episode 2.srt", "Subs/English.srt"];
+    let new = ["Show - S01E01.mkv", "Show - S01E02.mkv", "Show - S01E02.srt", "Other"];
+    assert_eq!(auto("Show", &files), new);
+    // Ticked by the person it is one of the files, and asks for its number.
+    let ticked = Choice { ticked: [(3, true)].into(), ..Choice::default() };
+    assert_eq!(told(&of("Show", &files).plan(&ticked).unwrap())[3], "NoNumber");
 }
 
 /// What one name leaves open the others of its folder may say.

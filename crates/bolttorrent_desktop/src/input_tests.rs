@@ -65,6 +65,8 @@ mod remote;
 mod rename_files;
 /// The same over the real engine and real files.
 mod rename_real;
+/// And over an open session that seeds and downloads meanwhile.
+mod rename_open;
 /// Issue #60: the ready-made speeds of the menus.
 mod speeds;
 /// Round 44: the speed menu as sliders.

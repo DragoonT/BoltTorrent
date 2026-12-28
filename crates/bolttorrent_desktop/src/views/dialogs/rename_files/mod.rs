@@ -123,6 +123,8 @@ struct Job {
     /// The file the example shows.
     example: usize,
     by_hand: bool,
+    /// The rule that stood there when "Regular expression" was turned on.
+    before_expression: Option<ByHand>,
     /// The box the parts are put into.
     last_box: Key,
     ready: bool,
@@ -237,6 +239,7 @@ impl RenameFilesView {
             planning: false,
             example: 0,
             by_hand: false,
+            before_expression: None,
             last_box: Key::Becomes,
             ready: false,
             rest: false,
@@ -304,10 +307,10 @@ impl RenameFilesView {
     fn first_example(&mut self, cx: &mut Context<Self>) {
         let Some(job) = &mut self.job else { return };
         let Some(r) = job.reading.clone() else { return };
-        // Of a program or an image of a disc, not the note beside it.
-        let largest = r.extra.iter().max_by_key(|at| r.files[**at].length).filter(|_| r.main.is_empty());
-        if let Some(first) = pool(&r, &job.want, &job.out).first().or(largest).or(r.main.first()) {
-            job.example = *first;
+        let foremost = r.foremost().filter(|_| r.no_episodes);
+        let read = || pool(&r, &job.want, &job.out).first().or(r.main.first()).copied();
+        if let Some(first) = foremost.or_else(read) {
+            job.example = first;
         }
         job.sync = true;
         cx.notify();
@@ -628,7 +631,7 @@ impl RenameFilesView {
         cx.notify();
         let (ask, names) = (job.ask.clone(), job.out.names(&r));
         let renamed: Done = (r.files.iter())
-            .filter_map(|f| Some((f.index, f.name().to_owned(), names.get(&f.index)?.trim().to_owned())))
+            .filter_map(|f| Some((f.index, f.name().to_owned(), names.get(&f.index)?.clone())))
             .collect();
         let api = self.model.read(cx).backend().files();
         let model = self.model.clone();
