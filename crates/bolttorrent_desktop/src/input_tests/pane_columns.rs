@@ -16,7 +16,11 @@ fn at(w: &mut Win, selector: &str) -> Bounds<Pixels> {
 }
 
 fn on(cx: &mut TestAppContext, tab: PaneTab) -> Win {
-    let mut w = open_with(cx, Look::Classic, Scenario::Normal, Prefs::default(), StartOptions::default());
+    with_prefs(cx, tab, Prefs::default())
+}
+
+fn with_prefs(cx: &mut TestAppContext, tab: PaneTab, prefs: Prefs) -> Win {
+    let mut w = open_with(cx, Look::Classic, Scenario::Normal, prefs, StartOptions::default());
     w.cx.simulate_resize(gpui_kit::size(px(1430.), px(766.)));
     w.update_model(move |m, cx| {
         m.set_mode(Kind::Intake, cx);
@@ -366,4 +370,31 @@ fn the_names_of_the_files_columns_are_whole(cx: &mut TestAppContext) {
         }
     }
     set_lang(Lang::En);
+}
+
+/// The next start reads the widths from window.json; one of an older version has the name's alone, and the other
+/// columns are as they are by themselves.
+#[gpui_kit::test]
+fn the_next_start_has_the_widths_of_the_files_columns(cx: &mut TestAppContext) {
+    let file = std::env::temp_dir().join(format!("bt-files-widths-{}.json", std::process::id()));
+    let all = |w: &mut Win| {
+        ["Name", "Progress", "Priority", "Size", "Left"].map(|c| at(w, &format!("ft-th-{c}")).size.width)
+    };
+    let mut w = on(cx, PaneTab::Files);
+    let usual = all(&mut w);
+    for (key, by) in [("name", 30.), ("done", 50.), ("priority", 20.), ("size", 25.), ("left", 35.)] {
+        pull(&mut w, &format!("ft-th-edge-files-{key}"), by);
+    }
+    let dragged = all(&mut w);
+    assert!((0..5).all(|i| dragged[i] > usual[i] + px(15.)), "{usual:?} {dragged:?}");
+    w.read(|m| m.prefs.save_to(Some(&file))).unwrap();
+    let mut again = with_prefs(cx, PaneTab::Files, Prefs::load_from(Some(&file)));
+    assert_eq!(all(&mut again), dragged);
+
+    std::fs::write(&file, r#"{"look":"classic","layout":{"classic":{"pane_widths":{"files-name":350}}}}"#).unwrap();
+    let mut old = with_prefs(cx, PaneTab::Files, Prefs::load_from(Some(&file)));
+    let now = all(&mut old);
+    assert!((now[0] - drawn_w(350.)).abs() < px(2.), "{now:?}");
+    assert_eq!(now[1..], usual[1..]);
+    std::fs::remove_file(&file).unwrap();
 }
