@@ -45,7 +45,11 @@ use crate::{
 use record::{Entry, Record};
 
 mod back;
+mod leaving;
+mod look;
 mod record;
+
+pub(super) use leaving::sweep;
 
 /// How often it is looked whether the folders are there.
 const LOOK_EVERY: Duration = Duration::from_secs(5);
@@ -439,32 +443,6 @@ pub(super) fn came_along(seed: &Seed, folder: &Path, multi_file: bool) -> Option
     (!has(&was.folder) && has(&there)).then_some(there)
 }
 
-/// Removes the small files of a torrent but those to `keep`, and its folder when nothing is left in
-/// it, with the one beside the downloads when it was the last there. Only what is named as such a file is touched.
-pub(super) fn sweep(folder: &Path, hash: &str, keep: impl Fn(usize) -> bool) {
-    let dir = folder.join(hash);
-    // Never through a link: the folder is made by this program, or it is not ours.
-    if hash.len() != 40 || is_name_taken(folder) || !std::fs::symlink_metadata(&dir).is_ok_and(|m| m.is_dir()) {
-        return;
-    }
-    for entry in std::fs::read_dir(&dir).into_iter().flatten().flatten() {
-        let name = entry.file_name();
-        let Some(name) = name.to_str() else { continue };
-        let (of, finished) = match name.strip_suffix(drop_files::UNFINISHED) {
-            Some(of) => (of, false),
-            None => (name, true),
-        };
-        let index = of.strip_suffix(crate::disk::PART_EXT).and_then(|n| n.parse::<usize>().ok());
-        if index.is_some_and(|index| !finished || !keep(index))
-            && let Err(e) = std::fs::remove_file(entry.path())
-        {
-            tracing::debug!("Could not remove {}: {e}", entry.path().display());
-        }
-    }
-    let _ = std::fs::remove_dir(&dir);
-    drop_parts_folder(folder);
-}
-
 impl Engine {
     /// Where the parts of files left out go (issues #55, #180), chosen by the person. A folder for all of them is
     /// made when it is not there. Downloads whose parts are elsewhere are brought in line one after the other; with
@@ -594,27 +572,6 @@ impl Shared {
     /// The download is looked at when its turn comes (`look_after_parts`).
     pub(super) fn parts_due(&self, hash: &str) {
         self.parts.due.lock().insert(hash.to_owned());
-    }
-
-    /// The files of `seed` that cannot be written now, the folder of their parts being away.
-    /// Remembers what was seen, so that a change of it is seen too.
-    pub(super) fn no_place_for(&self, seed: &Seed) -> Vec<usize> {
-        let Some(parts) = seed.parts.as_ref().filter(|p| !p.files.is_empty()) else {
-            return Vec::new();
-        };
-        let is_here = parts.folder.is_dir() && !is_name_taken(&parts.folder);
-        self.parts.here.lock().entry(parts.folder.clone()).or_insert(is_here);
-        // Beside the download it is made with the first part: it is only missing when something else has its name,
-        // or when the download is elsewhere by now.
-        let is_to_come = || {
-            let base = parts.folder.parent().filter(|_| is_beside(&parts.folder) && !is_name_taken(&parts.folder));
-            base.is_some_and(|base| seed.folder.starts_with(base))
-        };
-        if is_here || is_to_come() { Vec::new() } else { parts.files.keys().copied().collect() }
-    }
-
-    pub(super) fn parts_gone(&self) -> Option<PartsGone> {
-        self.parts.gone.lock().clone()
     }
 
     /// From each `tick`: a round of what is to be done, when it is time and none is under way.
@@ -754,130 +711,6 @@ impl Shared {
         self.save_logged().await;
     }
 
-    /// Whether the folders in use are there, what changed for their downloads, and what the window
-    /// says of one that is not.
-    async fn watch_folders(&self, used: &HashMap<PathBuf, Vec<String>>, looks_beside: bool) {
-        let folders: Vec<PathBuf> = used.keys().filter(|f| looks_beside || !is_beside(f)).cloned().collect();
-        let look = move || folders.into_iter().map(|f| (f.is_dir(), f)).collect::<Vec<_>>();
-        let Ok(now) = tokio::task::spawn_blocking(look).await else { return };
-        let mut gone: Option<(PathBuf, usize)> = None;
-        let mut emptied: Vec<String> = Vec::new();
-        {
-            let mut here = self.parts.here.lock();
-            here.retain(|folder, _| used.contains_key(folder));
-            for (is_here, folder) in now {
-                if is_beside(&folder) {
-                    // It comes with the first part and goes with the last one: nobody is told. But when somebody
-                    // deleted it, the pieces it had a part of are to be downloaded again.
-                    if here.insert(folder.clone(), is_here) == Some(true) && !is_here {
-                        emptied.extend(used[&folder].iter().cloned());
-                    }
-                    continue;
-                }
-                if here.insert(folder.clone(), is_here).is_some_and(|was| was != is_here) {
-                    self.parts.again.lock().extend(used[&folder].iter().cloned());
-                }
-                // One message for all of it: of two folders the one more downloads need.
-                let count = used[&folder].len();
-                if !is_here && gone.as_ref().is_none_or(|(_, most)| count > *most) {
-                    gone = Some((folder, count));
-                }
-            }
-        }
-        for hash in emptied {
-            if self.has_shared_pieces(&hash).await {
-                self.parts.again.lock().insert(hash);
-            }
-        }
-        let known = self.parts_gone();
-        let Some((folder, count)) = gone else {
-            *self.parts.gone.lock() = None;
-            return;
-        };
-        if known.is_some_and(|k| k.folder == folder && k.torrents as usize == count) {
-            return;
-        }
-        let seeds: Vec<Seed> = used[&folder].iter().filter_map(|h| self.seed(h).ok()).collect();
-        let pieces = tokio::task::spawn_blocking(move || seeds.iter().map(pieces_apart).sum::<u32>());
-        let pieces = pieces.await.unwrap_or(0);
-        let torrents = u32::try_from(count).unwrap_or(u32::MAX);
-        tracing::warn!(
-            "The folder for parts of files left out is not there: {}. {torrents} downloads, {pieces} pieces",
-            folder.display()
-        );
-        *self.parts.gone.lock() = Some(PartsGone { folder, torrents, pieces });
-    }
-
-    /// It has a piece with a part in the folder for them, as far as its session knows.
-    async fn has_shared_pieces(&self, hash: &str) -> bool {
-        let handle = torrent_handle(self.session(Kind::Intake).as_ref(), hash);
-        let (Some(handle), Ok(seed)) = (handle, self.seed(hash)) else { return false };
-        let Ok((have, _)) = handle.have_pieces() else { return false };
-        let look = move || {
-            let layout = TorrentLayout::of(read_seed_metainfo(&seed).ok()?.0, seed.name_rules()).ok()?;
-            let mut pieces = kept_apart(&seed).flat_map(|(index, _)| shared_pieces(&layout, index));
-            Some(pieces.any(|p| has(&have, p)))
-        };
-        tokio::task::spawn_blocking(look).await.ok().flatten().unwrap_or(false)
-    }
-
-    /// The downloads whose parts cannot be in the folder beside them: something else has its name, or a download
-    /// stopped and the folder cannot be written. A full disk is not that.
-    async fn cannot_be_beside(&self, used: &HashMap<PathBuf, Vec<String>>, looks: bool) -> Vec<String> {
-        let session = self.session(Kind::Intake);
-        let stopped = |hash: &String| {
-            let handle = torrent_handle(session.as_ref(), hash);
-            handle.is_some_and(|h| matches!(h.stats().state, TorrentStatsState::Error))
-        };
-        let beside: Vec<(PathBuf, Vec<String>, bool)> = used
-            .iter()
-            .filter(|(folder, _)| is_beside(folder))
-            .map(|(folder, hashes)| (folder.clone(), hashes.clone(), hashes.iter().any(stopped)))
-            .filter(|(_, _, any_stopped)| looks || *any_stopped)
-            .collect();
-        if beside.is_empty() {
-            return Vec::new();
-        }
-        let look = move || {
-            let cannot = |(folder, _, any_stopped): &(PathBuf, Vec<String>, bool)| {
-                is_name_taken(folder) || *any_stopped && can_hold_parts(folder).is_err()
-            };
-            beside.into_iter().filter(cannot).flat_map(|(_, hashes, _)| hashes).collect::<Vec<_>>()
-        };
-        let mut hashes = tokio::task::spawn_blocking(look).await.unwrap_or_default();
-        hashes.retain(|hash| !self.parts.refused.lock().contains_key(hash));
-        hashes
-    }
-
-    /// The parts of its files left out are among its files from now on, as without a folder for them. What the
-    /// folder has of them goes along when it can be read.
-    async fn leave_beside(&self, hash: &str) {
-        let _guard = self.op_lock.lock().await;
-        let Ok(seed) = self.seed(hash) else { return };
-        let Some(parts) = seed.parts.clone().filter(|p| !p.files.is_empty()) else { return };
-        if self.ensure_not_moving(hash).is_err()
-            || self.ensure_drop_over(hash).is_err()
-            || self.ensure_no_leftover(hash).is_err()
-            || self.held_moves.lock().contains_key(hash)
-        {
-            return;
-        }
-        let working = self.works.begin(What::MoveParts, hash, None, None);
-        working.pace().goes(&parts.folder, &seed.folder);
-        match self.out_of_parts(hash, &parts.files.keys().copied().collect()).await {
-            Ok(()) => {
-                tracing::warn!(
-                    "\"{}\": {} cannot be used, so the parts of its files left out are among its files",
-                    seed.shown_name(),
-                    parts.folder.display()
-                );
-                self.seed_errors.lock().remove(hash);
-                self.back_to_session(hash).await;
-            }
-            Err(e) => self.parts_stay(hash, parts.folder, &e),
-        }
-    }
-
     /// Its files are in another folder now: the parts that were beside them go there too. The download is out of its
     /// session and marked as moving. What fails here is tried once more by the next round; until the list names
     /// the new small files the old ones are the ones that count, a power cut included.
@@ -915,26 +748,6 @@ impl Shared {
         if let Err(e) = done {
             tracing::warn!("\"{name}\": the parts of its files left out are not beside it yet: {e:#}");
         }
-    }
-
-    /// The download leaves its session and comes back, so that its storage finds the parts, or does
-    /// without them. False: not now.
-    async fn attach_anew(&self, hash: &str) -> bool {
-        let _guard = self.op_lock.lock().await;
-        let Ok(session) = self.require_session(Kind::Intake) else { return false };
-        let Some(handle) = torrent_handle(Some(&session), hash) else {
-            // Off the list, or on its way in: it looks for itself.
-            return true;
-        };
-        if self.ensure_not_moving(hash).is_err() || handle.is_checking() {
-            return false;
-        }
-        if let Err(e) = self.take_out(&session, &handle).await {
-            tracing::warn!("{e:#}");
-            return false;
-        }
-        self.back_to_session(hash).await;
-        true
     }
 
     /// Whether the download can be brought in line now, and with what of it. Call with `op_lock` held.
@@ -1181,36 +994,6 @@ impl Shared {
         }
     }
 
-    /// The torrent is off the list for good: the parts of its files go.
-    pub(super) fn forget_parts(&self, seed: &Seed) {
-        if let Some(parts) = seed.parts.clone().filter(|p| !p.files.is_empty()) {
-            let (hash, leaving) = (seed.info_hash.clone(), self.parts.leaving.clone());
-            leaving.lock().insert(hash.clone(), parts.folder);
-            self.on_blocking(move || sweep_leaving(&leaving, &hash));
-        }
-        self.parts.due.lock().remove(&seed.info_hash);
-        self.parts.again.lock().remove(&seed.info_hash);
-        self.parts.refused.lock().remove(&seed.info_hash);
-    }
-
-    /// The torrent has its small files in `folder` from now on: what was to go from there when it left
-    /// the list the last time stays, for they are the same files. Before the list says so.
-    pub(super) fn parts_come(&self, hash: &str, folder: &Path) {
-        let mut leaving = self.parts.leaving.lock();
-        let is_it = |from: &PathBuf| crate::disk::same_folder(from, folder).unwrap_or(true);
-        if leaving.get(hash).is_some_and(is_it) {
-            leaving.remove(hash);
-        }
-    }
-}
-
-/// The small files of a torrent that left the list go, unless it is back (`Shared::parts_come`, which
-/// waits for this).
-fn sweep_leaving(leaving: &Mutex<HashMap<String, PathBuf>>, hash: &str) {
-    let mut leaving = leaving.lock();
-    if let Some(folder) = leaving.remove(hash) {
-        sweep(&folder, hash, |_| false);
-    }
 }
 
 /// Nothing was changed in the record that says where its files are and which of them are chosen.
@@ -1223,23 +1006,6 @@ fn is_same_record(a: &Seed, b: &Seed) -> bool {
         && a.torrent_file == b.torrent_file
         && a.deleted_files.keys().eq(b.deleted_files.keys())
         && a.endings().all().eq(b.endings().all())
-}
-
-/// How many pieces of a download chosen files share with files whose parts are kept apart. The
-/// sizes and the list of chosen files say it: nothing on the disk is asked but the .torrent.
-fn pieces_apart(seed: &Seed) -> u32 {
-    let (Some(parts), Ok((bytes, _))) = (&seed.parts, read_seed_metainfo(seed)) else {
-        return 0;
-    };
-    let Ok(layout) = TorrentLayout::of(bytes, seed.name_rules()) else { return 0 };
-    let chosen = |index: usize| seed.only_files.as_ref().is_none_or(|c| c.contains(&index));
-    let pieces: BTreeSet<u32> = parts
-        .files
-        .keys()
-        .flat_map(|index| shared_pieces(&layout, *index))
-        .filter(|p| layout.files_of_piece(*p).any(chosen))
-        .collect();
-    u32::try_from(pieces.len()).unwrap_or(u32::MAX)
 }
 
 #[cfg(test)]

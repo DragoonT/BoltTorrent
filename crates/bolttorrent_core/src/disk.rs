@@ -46,6 +46,8 @@ use crate::preflight::{DeletedFile, Metainfo, validate_component};
 
 /// The names of the files: their own, the ending while they are unfinished, renames.
 mod naming;
+/// The folder for parts of files left out.
+mod parts_folder;
 /// Where a file belongs and where it is.
 mod place;
 /// Whether two paths lead to one place.
@@ -63,6 +65,7 @@ mod together;
 mod volume;
 pub(crate) use identity::*;
 pub use naming::*;
+pub(crate) use parts_folder::*;
 use place::Place;
 #[cfg(windows)]
 pub(crate) use rights::take_rights_of_folder;

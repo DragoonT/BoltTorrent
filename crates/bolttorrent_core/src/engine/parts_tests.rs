@@ -4,6 +4,7 @@
 use std::fs;
 
 use super::{
+    leaving::sweep_leaving,
     super::drop_files::tests::{PACK, World, tree},
     *,
 };
